@@ -85,7 +85,7 @@ int halo2_mode_title_has_map(int title, const char *map_name);
 long mpbots_lobby_bot_players(void);
 #endif
 
-/* an Xbox map pack's map's name, pack and tag (port/linux/game/map_packs.c) */
+/* an Xbox map pack's map's name, pack and tag (port/common/content/game/map_packs.c) */
 int map_pack_listing(char const *map, char *title, int title_size, char *pack, int pack_size, char *tag, int tag_size);
 
 enum
@@ -3018,7 +3018,7 @@ static void announce(const char *invite, const struct hosted_game *game)
 	form_add(form, sizeof(form), "name", text);
 	form_add(form, sizeof(form), "map", game->map);
 	/* (an Xbox map pack's map: its name, its pack's and the pack's tag, for
-	players without the pack: port/linux/game/map_packs.c) */
+	players without the pack: port/common/content/game/map_packs.c) */
 	{
 		char title[96], pack[96], tag[16];
 

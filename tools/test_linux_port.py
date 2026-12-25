@@ -342,7 +342,7 @@ def test_menu_settings_exist():
     # (and Forge's monitor's keys, set in config.toml: port/linux/game/forge.c)
     guide |= {"controls.forge_" + name for name in ("up", "down", "fast", "grab", "rotate", "nearer", "farther",
                                                    "copy", "delete", "upright", "speed", "nudge", "menu", "monitor")}
-    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/linux/src/xinput_sdl.c").read_text())) - guide
+    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/common/input/host/xinput_sdl.c").read_text())) - guide
     # (controls.controller_layout is the controller's, not a key's: controller_layout.c)
     assert controls == {name for name in known if name.startswith("controls.")} - {"controls.controller_layout"} - guide
     assert controls == set(re.findall(r'\{ "(controls\.[a-z_]+)", L"', functions))
@@ -560,7 +560,7 @@ def test_p2p_signatures_and_listings(tmp_path):
     def build(name, *defines):
         program = tmp_path / name
         built = subprocess.run(["clang", *flags, *defines, "-O1", "-no-pie", "-Wl,--unresolved-symbols=ignore-all",
-                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/linux/game/content_sha256.c",
+                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/common/content/game/content_sha256.c",
                                 "port/linux/src/p2p_lobby.c", "port/linux/src/p2p_copies.c",
                                 "port/linux/src/delta_compat.c",
                                 "port/third_party/monocypher/monocypher.c",
@@ -638,7 +638,7 @@ def test_network_format_is_the_recorded_one():
     assert not problems, "\n".join(problems)
 
 
-# ---------- the tag validator (port/linux/game/tag_validate.c)
+# ---------- the tag validator (port/common/content/game/tag_validate.c)
 
 RETAIL_MAPS = Path("assets/maps")
 MAP_VALIDATE = Path("build/linux/map_validate")
@@ -681,7 +681,8 @@ def test_menus_quit_on_android():
     request = re.search(r"^void platform_request_quit\(.*?^\}", platform, re.M | re.S).group(0)
     assert re.search(r"#ifdef HALO_ANDROID\s*android_quit_requested = TRUE;\s*#else", request)
     pump = re.search(r"^void platform_pump_events\(.*?^\}", platform, re.M | re.S).group(0)
-    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*exit\(EXIT_SUCCESS\);", pump)
+    # (Android's quit's exit: PLATFORM_EXIT_SUCCESS, tools/test_android_quit_exit.py)
+    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*PLATFORM_EXIT_SUCCESS\(\);", pump)
     assert "SDL_PushEvent" not in (root / "port/android/host_imports.list").read_text()
 
 

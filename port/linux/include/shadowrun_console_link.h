@@ -2,7 +2,7 @@
 SHADOWRUN_CONSOLE_LINK.H
 
 The Shadowrun game type's console link on the desktop
-(port/linux/game/shadowrun_console_link.c): a client's half of the link a
+(port/common/modes/shadowrun/game/shadowrun_console_link.c): a client's half of the link a
 Shadowthingy XBE hosts on UDP port 5161 (port/xbox/src/xbox_shadowrun_link.c
 in the Shadowthingy repository), for a game whose host is a console without
 Delta Peer. The datagrams are the console's, byte for byte. The host's half

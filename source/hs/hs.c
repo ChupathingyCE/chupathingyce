@@ -3393,7 +3393,7 @@ struct hud_waypoint_arrow_definition
 typedef void (*hs_token_enumerator)(
 	void);
 
-/* port: the mods folder's console functions (port/linux/game/mods.c) */
+/* port: the mods folder's console functions (port/common/content/game/mods.c) */
 #ifdef HALO_MODS
 #define HS_MODS_FUNCTIONS 3
 #else
@@ -13828,7 +13828,7 @@ static struct hs_function_definition const physics_get_gravity_definition=
 
 #ifdef HALO_MODS
 /* port: the mods' tags played over the map's on this machine (the mods
-folder: port/linux/game/mods.c), at the console */
+folder: port/common/content/game/mods.c), at the console */
 void mods_reload(void);
 void mods_enable(boolean enabled);
 void mods_list(void);
@@ -18199,7 +18199,7 @@ static boolean hs_expression_names_cheat(
 	return FALSE;
 }
 
-boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+boolean shadowrun_mode_active(void); /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 static boolean hs_compile_and_evaluate_command(
 	char const *expression);
@@ -18266,7 +18266,7 @@ static boolean hs_compile_and_evaluate_command(
 		return FALSE;
 	}
 	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
-	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
+	(port/common/modes/shadowrun/game/shadowrun_mode.c); elsewhere they are unknown, as before */
 	if (shadowrun_mode_active())
 	{
 		/* port: the prototype's cheats, Halo's debug teleport and every
@@ -18313,7 +18313,7 @@ static boolean hs_compile_and_evaluate_command(
 		}
 		/* port: the Shadowrun prototype's unused content: "shadowrun_spawn
 		<tag path>|list" and "shadowrun_recording <name>|list [object]"
-		(port/linux/game/shadowrun_abilities.c) */
+		(port/common/modes/shadowrun/game/shadowrun_abilities.c) */
 		{
 			char const *text = hs_host_player_command(expression, "shadowrun_spawn");
 			boolean shadowrun_abilities_spawn_command(char const *arguments);
@@ -18326,7 +18326,7 @@ static boolean hs_compile_and_evaluate_command(
 				return TRUE;
 		}
 		/* port: the Shadowrun prototype's "ai_drop_equipment_when_dead <ai>
-		<type>" (its 0xB0EE0: port/linux/game/shadowrun_abilities.c) */
+		<type>" (its 0xB0EE0: port/common/modes/shadowrun/game/shadowrun_abilities.c) */
 		{
 			char const *text = hs_host_player_command(expression, "ai_drop_equipment_when_dead");
 
@@ -18338,7 +18338,7 @@ static boolean hs_compile_and_evaluate_command(
 			}
 		}
 		/* port: the Shadowrun prototype's "cheats_loadout <n>" (its 0xAFFB0:
-		port/linux/game/shadowrun_abilities.c), no script's there */
+		port/common/modes/shadowrun/game/shadowrun_abilities.c), no script's there */
 		{
 			char const *text = hs_host_player_command(expression, "cheats_loadout");
 

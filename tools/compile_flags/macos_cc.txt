@@ -4,25 +4,41 @@
 flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/platform_msvc_semantics.h -Ibuild/macos/lp64/port/linux/src -Ibuild/macos/lp64/port/linux/include -Ibuild/macos/lp64/port/third_party/tomlc17 -Ibuild/macos/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/macos/lp64/source -Ibuild/macos/lp64/source/cseries -Ibuild/macos/third_party/SDL3/include -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter <homebrew>/include -idirafter build/macos/lp64/port/include/xdk
   build/macos/generated/hud_hires_assets.c -> build/macos/obj-arm64/build/macos/generated/hud_hires_assets.o
   build/macos/generated/ui_fonts.c -> build/macos/obj-arm64/build/macos/generated/ui_fonts.o
+  build/macos/lp64/port/common/content/host/cabinet.c -> build/macos/obj-arm64/port/common/content/host/cabinet.o
+  build/macos/lp64/port/common/content/host/ce_installer.c -> build/macos/obj-arm64/port/common/content/host/ce_installer.o
+  build/macos/lp64/port/common/content/host/ce_map_checksum.c -> build/macos/obj-arm64/port/common/content/host/ce_map_checksum.o
+  build/macos/lp64/port/common/content/host/gametype_folder.c -> build/macos/obj-arm64/port/common/content/host/gametype_folder.o
+  build/macos/lp64/port/common/content/host/map_art.c -> build/macos/obj-arm64/port/common/content/host/map_art.o
+  build/macos/lp64/port/common/content/host/map_compressed.c -> build/macos/obj-arm64/port/common/content/host/map_compressed.o
+  build/macos/lp64/port/common/content/host/map_compressed_files.c -> build/macos/obj-arm64/port/common/content/host/map_compressed_files.o
+  build/macos/lp64/port/common/content/host/map_facts.c -> build/macos/obj-arm64/port/common/content/host/map_facts.o
+  build/macos/lp64/port/common/content/host/map_file_hash.c -> build/macos/obj-arm64/port/common/content/host/map_file_hash.o
+  build/macos/lp64/port/common/content/host/map_index.c -> build/macos/obj-arm64/port/common/content/host/map_index.o
+  build/macos/lp64/port/common/content/host/map_pack_folders.c -> build/macos/obj-arm64/port/common/content/host/map_pack_folders.o
+  build/macos/lp64/port/common/content/host/map_quick_check.c -> build/macos/obj-arm64/port/common/content/host/map_quick_check.o
+  build/macos/lp64/port/common/content/host/map_report.c -> build/macos/obj-arm64/port/common/content/host/map_report.o
+  build/macos/lp64/port/common/content/host/pc_disc.c -> build/macos/obj-arm64/port/common/content/host/pc_disc.o
+  build/macos/lp64/port/common/content/host/port_mods.c -> build/macos/obj-arm64/port/common/content/host/port_mods.o
+  build/macos/lp64/port/common/content/host/xiso.c -> build/macos/obj-arm64/port/common/content/host/xiso.o
+  build/macos/lp64/port/common/input/host/controller_layout.c -> build/macos/obj-arm64/port/common/input/host/controller_layout.o
+  build/macos/lp64/port/common/input/host/gyro_aim.c -> build/macos/obj-arm64/port/common/input/host/gyro_aim.o
+  build/macos/lp64/port/common/input/host/touch_input.c -> build/macos/obj-arm64/port/common/input/host/touch_input.o
+  build/macos/lp64/port/common/input/host/touch_menu.c -> build/macos/obj-arm64/port/common/input/host/touch_menu.o
+  build/macos/lp64/port/common/input/host/xinput_sdl.c -> build/macos/obj-arm64/port/common/input/host/xinput_sdl.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-arm64/port/linux/src/about.o
-  build/macos/lp64/port/linux/src/ark_files.c -> build/macos/obj-arm64/port/linux/src/ark_files.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-arm64/port/linux/src/browser.o
   build/macos/lp64/port/linux/src/browser_ping.c -> build/macos/obj-arm64/port/linux/src/browser_ping.o
-  build/macos/lp64/port/linux/src/cabinet.c -> build/macos/obj-arm64/port/linux/src/cabinet.o
   build/macos/lp64/port/linux/src/ce_client.c -> build/macos/obj-arm64/port/linux/src/ce_client.o
   build/macos/lp64/port/linux/src/ce_correction.c -> build/macos/obj-arm64/port/linux/src/ce_correction.o
   build/macos/lp64/port/linux/src/ce_deltas.c -> build/macos/obj-arm64/port/linux/src/ce_deltas.o
   build/macos/lp64/port/linux/src/ce_game_state.c -> build/macos/obj-arm64/port/linux/src/ce_game_state.o
   build/macos/lp64/port/linux/src/ce_input.c -> build/macos/obj-arm64/port/linux/src/ce_input.o
-  build/macos/lp64/port/linux/src/ce_installer.c -> build/macos/obj-arm64/port/linux/src/ce_installer.o
   build/macos/lp64/port/linux/src/ce_join.c -> build/macos/obj-arm64/port/linux/src/ce_join.o
-  build/macos/lp64/port/linux/src/ce_map_checksum.c -> build/macos/obj-arm64/port/linux/src/ce_map_checksum.o
   build/macos/lp64/port/linux/src/ce_objects_read.c -> build/macos/obj-arm64/port/linux/src/ce_objects_read.o
   build/macos/lp64/port/linux/src/ce_reader.c -> build/macos/obj-arm64/port/linux/src/ce_reader.o
   build/macos/lp64/port/linux/src/ce_settings.c -> build/macos/obj-arm64/port/linux/src/ce_settings.o
   build/macos/lp64/port/linux/src/ce_wire.c -> build/macos/obj-arm64/port/linux/src/ce_wire.o
   build/macos/lp64/port/linux/src/clan_emblem.c -> build/macos/obj-arm64/port/linux/src/clan_emblem.o
-  build/macos/lp64/port/linux/src/controller_layout.c -> build/macos/obj-arm64/port/linux/src/controller_layout.o
   build/macos/lp64/port/linux/src/crash_report.c -> build/macos/obj-arm64/port/linux/src/crash_report.o
   build/macos/lp64/port/linux/src/d3d8_gl.c -> build/macos/obj-arm64/port/linux/src/d3d8_gl.o
   build/macos/lp64/port/linux/src/d3d8_resources.c -> build/macos/obj-arm64/port/linux/src/d3d8_resources.o
@@ -62,10 +78,8 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/forge_store.c -> build/macos/obj-arm64/port/linux/src/forge_store.o
   build/macos/lp64/port/linux/src/game_files.c -> build/macos/obj-arm64/port/linux/src/game_files.o
   build/macos/lp64/port/linux/src/game_report.c -> build/macos/obj-arm64/port/linux/src/game_report.o
-  build/macos/lp64/port/linux/src/gametype_folder.c -> build/macos/obj-arm64/port/linux/src/gametype_folder.o
   build/macos/lp64/port/linux/src/gl_functions.c -> build/macos/obj-arm64/port/linux/src/gl_functions.o
   build/macos/lp64/port/linux/src/guide_layout.c -> build/macos/obj-arm64/port/linux/src/guide_layout.o
-  build/macos/lp64/port/linux/src/gyro_aim.c -> build/macos/obj-arm64/port/linux/src/gyro_aim.o
   build/macos/lp64/port/linux/src/halo2_files.c -> build/macos/obj-arm64/port/linux/src/halo2_files.o
   build/macos/lp64/port/linux/src/halo_linker_common.c -> build/macos/obj-arm64/port/linux/src/halo_linker_common.o
   build/macos/lp64/port/linux/src/hud_hires.c -> build/macos/obj-arm64/port/linux/src/hud_hires.o
@@ -77,19 +91,10 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/log_paths.c -> build/macos/obj-arm64/port/linux/src/log_paths.o
   build/macos/lp64/port/linux/src/log_send.c -> build/macos/obj-arm64/port/linux/src/log_send.o
   build/macos/lp64/port/linux/src/map_archive.c -> build/macos/obj-arm64/port/linux/src/map_archive.o
-  build/macos/lp64/port/linux/src/map_art.c -> build/macos/obj-arm64/port/linux/src/map_art.o
-  build/macos/lp64/port/linux/src/map_compressed.c -> build/macos/obj-arm64/port/linux/src/map_compressed.o
-  build/macos/lp64/port/linux/src/map_compressed_files.c -> build/macos/obj-arm64/port/linux/src/map_compressed_files.o
   build/macos/lp64/port/linux/src/map_download.c -> build/macos/obj-arm64/port/linux/src/map_download.o
-  build/macos/lp64/port/linux/src/map_facts.c -> build/macos/obj-arm64/port/linux/src/map_facts.o
-  build/macos/lp64/port/linux/src/map_file_hash.c -> build/macos/obj-arm64/port/linux/src/map_file_hash.o
   build/macos/lp64/port/linux/src/map_host_download.c -> build/macos/obj-arm64/port/linux/src/map_host_download.o
-  build/macos/lp64/port/linux/src/map_index.c -> build/macos/obj-arm64/port/linux/src/map_index.o
-  build/macos/lp64/port/linux/src/map_pack_folders.c -> build/macos/obj-arm64/port/linux/src/map_pack_folders.o
-  build/macos/lp64/port/linux/src/map_quick_check.c -> build/macos/obj-arm64/port/linux/src/map_quick_check.o
   build/macos/lp64/port/linux/src/map_repo.c -> build/macos/obj-arm64/port/linux/src/map_repo.o
   build/macos/lp64/port/linux/src/map_repo_game.c -> build/macos/obj-arm64/port/linux/src/map_repo_game.o
-  build/macos/lp64/port/linux/src/map_report.c -> build/macos/obj-arm64/port/linux/src/map_report.o
   build/macos/lp64/port/linux/src/map_share_files.c -> build/macos/obj-arm64/port/linux/src/map_share_files.o
   build/macos/lp64/port/linux/src/mcc_environment_shader_gl.c -> build/macos/obj-arm64/port/linux/src/mcc_environment_shader_gl.o
   build/macos/lp64/port/linux/src/mcc_local_package.c -> build/macos/obj-arm64/port/linux/src/mcc_local_package.o
@@ -118,13 +123,11 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/p2p_probe.c -> build/macos/obj-arm64/port/linux/src/p2p_probe.o
   build/macos/lp64/port/linux/src/p2p_signal.c -> build/macos/obj-arm64/port/linux/src/p2p_signal.o
   build/macos/lp64/port/linux/src/party_teams_plan.c -> build/macos/obj-arm64/port/linux/src/party_teams_plan.o
-  build/macos/lp64/port/linux/src/pc_disc.c -> build/macos/obj-arm64/port/linux/src/pc_disc.o
   build/macos/lp64/port/linux/src/plasma_model_shader.c -> build/macos/obj-arm64/port/linux/src/plasma_model_shader.o
   build/macos/lp64/port/linux/src/plasma_occlusion_gl.c -> build/macos/obj-arm64/port/linux/src/plasma_occlusion_gl.o
   build/macos/lp64/port/linux/src/playlist_download.c -> build/macos/obj-arm64/port/linux/src/playlist_download.o
   build/macos/lp64/port/linux/src/playlist_manifest.c -> build/macos/obj-arm64/port/linux/src/playlist_manifest.o
   build/macos/lp64/port/linux/src/port_folders.c -> build/macos/obj-arm64/port/linux/src/port_folders.o
-  build/macos/lp64/port/linux/src/port_mods.c -> build/macos/obj-arm64/port/linux/src/port_mods.o
   build/macos/lp64/port/linux/src/preview_cache.c -> build/macos/obj-arm64/port/linux/src/preview_cache.o
   build/macos/lp64/port/linux/src/retry_backoff.c -> build/macos/obj-arm64/port/linux/src/retry_backoff.o
   build/macos/lp64/port/linux/src/save_folder.c -> build/macos/obj-arm64/port/linux/src/save_folder.o
@@ -146,8 +149,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/thread_stop.c -> build/macos/obj-arm64/port/linux/src/thread_stop.o
   build/macos/lp64/port/linux/src/title_overrides.c -> build/macos/obj-arm64/port/linux/src/title_overrides.o
   build/macos/lp64/port/linux/src/title_tool.c -> build/macos/obj-arm64/port/linux/src/title_tool.o
-  build/macos/lp64/port/linux/src/touch_input.c -> build/macos/obj-arm64/port/linux/src/touch_input.o
-  build/macos/lp64/port/linux/src/touch_menu.c -> build/macos/obj-arm64/port/linux/src/touch_menu.o
   build/macos/lp64/port/linux/src/ui_overlay.c -> build/macos/obj-arm64/port/linux/src/ui_overlay.o
   build/macos/lp64/port/linux/src/ui_overlay_style.c -> build/macos/obj-arm64/port/linux/src/ui_overlay_style.o
   build/macos/lp64/port/linux/src/ui_point.c -> build/macos/obj-arm64/port/linux/src/ui_point.o
@@ -169,8 +170,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/xgpu_shader_cache.c -> build/macos/obj-arm64/port/linux/src/xgpu_shader_cache.o
   build/macos/lp64/port/linux/src/xgpu_shader_keys.c -> build/macos/obj-arm64/port/linux/src/xgpu_shader_keys.o
   build/macos/lp64/port/linux/src/xgpu_text.c -> build/macos/obj-arm64/port/linux/src/xgpu_text.o
-  build/macos/lp64/port/linux/src/xinput_sdl.c -> build/macos/obj-arm64/port/linux/src/xinput_sdl.o
-  build/macos/lp64/port/linux/src/xiso.c -> build/macos/obj-arm64/port/linux/src/xiso.o
   build/macos/lp64/port/linux/src/xnet.c -> build/macos/obj-arm64/port/linux/src/xnet.o
 
 flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/platform_msvc_semantics.h -Ibuild/macos/lp64/port/linux/src -Ibuild/macos/lp64/port/linux/include -Ibuild/macos/lp64/port/third_party/tomlc17 -Ibuild/macos/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/macos/lp64/source -Ibuild/macos/lp64/source/cseries -Ibuild/macos/third_party/SDL3/include -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter <homebrew>/include -idirafter build/macos/lp64/port/include/xdk -DHALO_BINK_FFMPEG -Ibuild/macos/third_party/ffmpeg-arm64/src -Ibuild/macos/third_party/ffmpeg-arm64/build
@@ -221,33 +220,64 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   port/third_party/musl-math/src/tan.c -> build/macos/obj-arm64/port/third_party/musl-math/src/tan.o
 
 flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu89 -D__STRICT_ANSI__ -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=implicit-int -Wno-error=return-type -D_ANSI_SOURCE -ferror-limit=0 -Wno-everything -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=pointer-integer-compare -Werror=implicit-function-declaration -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/halo_msvc_semantics.h -DDEBUG -Dxbox -Ibuild/macos/lp64/port/linux/include -iquote build/macos/lp64/port/linux/game -Ibuild/macos/lp64/source -Ibuild/macos/lp64/port/third_party/stb -Ibuild/macos/lp64/source/main -Ibuild/macos/lp64/source/cseries -Ibuild/macos/lp64/source/sound -Ibuild/macos/lp64/source/bink -I"build/macos/lp64/source/saved films" -I"build/macos/lp64/source/saved games" -Ibuild/macos/lp64/source/cache -Ibuild/macos/lp64/source/units -Ibuild/macos/lp64/source/text -Ibuild/macos/lp64/source/tag_files -Ibuild/macos/lp64/source/structures -Ibuild/macos/lp64/source/shell -Ibuild/macos/lp64/source/shaders -Ibuild/macos/lp64/source/scenario -Ibuild/macos/lp64/source/render -Ibuild/macos/lp64/source/rasterizer -Ibuild/macos/lp64/source/physics -Ibuild/macos/lp64/source/objects -Ibuild/macos/lp64/source/objects/widgets -Ibuild/macos/lp64/source/networking -Ibuild/macos/lp64/source/models -Ibuild/macos/lp64/source/memory -Ibuild/macos/lp64/source/memory/zlib -Ibuild/macos/lp64/source/math -Ibuild/macos/lp64/source/tool -Ibuild/macos/lp64/source/items -Ibuild/macos/lp64/source/interface -Ibuild/macos/lp64/source/input -Ibuild/macos/lp64/source/hs -Ibuild/macos/lp64/source/game -Ibuild/macos/lp64/source/effects -Ibuild/macos/lp64/source/editor -Ibuild/macos/lp64/source/dialogs -Ibuild/macos/lp64/source/devices -Ibuild/macos/lp64/source/cutscene -Ibuild/macos/lp64/source/camera -Ibuild/macos/lp64/source/bungie_net -Ibuild/macos/lp64/source/bitmaps -Ibuild/macos/lp64/source/ai -idirafter source -idirafter port/third_party/stb -idirafter source/main -idirafter source/cseries -idirafter source/sound -idirafter source/bink -idirafter "source/saved films" -idirafter "source/saved games" -idirafter source/cache -idirafter source/units -idirafter source/text -idirafter source/tag_files -idirafter source/structures -idirafter source/shell -idirafter source/shaders -idirafter source/scenario -idirafter source/render -idirafter source/rasterizer -idirafter source/physics -idirafter source/objects -idirafter source/objects/widgets -idirafter source/networking -idirafter source/models -idirafter source/memory -idirafter source/memory/zlib -idirafter source/math -idirafter source/tool -idirafter source/items -idirafter source/interface -idirafter source/input -idirafter source/hs -idirafter source/game -idirafter source/effects -idirafter source/editor -idirafter source/dialogs -idirafter source/devices -idirafter source/cutscene -idirafter source/camera -idirafter source/bungie_net -idirafter source/bitmaps -idirafter source/ai -idirafter build/macos/lp64/port/include/xdk
+  build/macos/lp64/port/common/content/game/ce_bsp.c -> build/macos/obj-arm64/port/common/content/game/ce_bsp.o
+  build/macos/lp64/port/common/content/game/ce_functions.c -> build/macos/obj-arm64/port/common/content/game/ce_functions.o
+  build/macos/lp64/port/common/content/game/ce_gearbox_maps.c -> build/macos/obj-arm64/port/common/content/game/ce_gearbox_maps.o
+  build/macos/lp64/port/common/content/game/ce_hud.c -> build/macos/obj-arm64/port/common/content/game/ce_hud.o
+  build/macos/lp64/port/common/content/game/ce_map_checks.c -> build/macos/obj-arm64/port/common/content/game/ce_map_checks.o
+  build/macos/lp64/port/common/content/game/ce_models.c -> build/macos/obj-arm64/port/common/content/game/ce_models.o
+  build/macos/lp64/port/common/content/game/ce_repairs.c -> build/macos/obj-arm64/port/common/content/game/ce_repairs.o
+  build/macos/lp64/port/common/content/game/ce_resources.c -> build/macos/obj-arm64/port/common/content/game/ce_resources.o
+  build/macos/lp64/port/common/content/game/content_audio.c -> build/macos/obj-arm64/port/common/content/game/content_audio.o
+  build/macos/lp64/port/common/content/game/content_bitmap_format.c -> build/macos/obj-arm64/port/common/content/game/content_bitmap_format.o
+  build/macos/lp64/port/common/content/game/content_sha256.c -> build/macos/obj-arm64/port/common/content/game/content_sha256.o
+  build/macos/lp64/port/common/content/game/content_vorbis.c -> build/macos/obj-arm64/port/common/content/game/content_vorbis.o
+  build/macos/lp64/port/common/content/game/gametype_files.c -> build/macos/obj-arm64/port/common/content/game/gametype_files.o
+  build/macos/lp64/port/common/content/game/loading_picture.c -> build/macos/obj-arm64/port/common/content/game/loading_picture.o
+  build/macos/lp64/port/common/content/game/map_families.c -> build/macos/obj-arm64/port/common/content/game/map_families.o
+  build/macos/lp64/port/common/content/game/map_kind.c -> build/macos/obj-arm64/port/common/content/game/map_kind.o
+  build/macos/lp64/port/common/content/game/map_packs.c -> build/macos/obj-arm64/port/common/content/game/map_packs.o
+  build/macos/lp64/port/common/content/game/mod_hud_pictures.c -> build/macos/obj-arm64/port/common/content/game/mod_hud_pictures.o
+  build/macos/lp64/port/common/content/game/mod_sounds.c -> build/macos/obj-arm64/port/common/content/game/mod_sounds.o
+  build/macos/lp64/port/common/content/game/mods.c -> build/macos/obj-arm64/port/common/content/game/mods.o
+  build/macos/lp64/port/common/content/game/pal_tags.c -> build/macos/obj-arm64/port/common/content/game/pal_tags.o
+  build/macos/lp64/port/common/content/game/tag_schema_collision.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_collision.o
+  build/macos/lp64/port/common/content/game/tag_schema_effects.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_effects.o
+  build/macos/lp64/port/common/content/game/tag_schema_groups.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_groups.o
+  build/macos/lp64/port/common/content/game/tag_schema_models.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_models.o
+  build/macos/lp64/port/common/content/game/tag_schema_objects.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_objects.o
+  build/macos/lp64/port/common/content/game/tag_schema_pc.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_pc.o
+  build/macos/lp64/port/common/content/game/tag_schema_render.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_render.o
+  build/macos/lp64/port/common/content/game/tag_schema_scenario.c -> build/macos/obj-arm64/port/common/content/game/tag_schema_scenario.o
+  build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-arm64/port/common/content/game/tag_validate.o
+  build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-arm64/port/common/content/game/tag_validate_report.o
+  build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-arm64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_abilities.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_console_link.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_content.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_content.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_enemies.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_enemies.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_functions.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_functions.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_grapple.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_grapple.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_layouts.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_layouts.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_mode.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_mode.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_network.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
+  build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
   build/macos/lp64/port/linux/game/ai_nav.c -> build/macos/obj-arm64/port/linux/game/ai_nav.o
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_falloff.o
   build/macos/lp64/port/linux/game/ammo_counter_lighting.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_lighting.o
-  build/macos/lp64/port/linux/game/ark_mode.c -> build/macos/obj-arm64/port/linux/game/ark_mode.o
   build/macos/lp64/port/linux/game/audio_probe.c -> build/macos/obj-arm64/port/linux/game/audio_probe.o
   build/macos/lp64/port/linux/game/authored_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/authored_emitter_lighting.o
   build/macos/lp64/port/linux/game/browser_screen.c -> build/macos/obj-arm64/port/linux/game/browser_screen.o
-  build/macos/lp64/port/linux/game/ce_bsp.c -> build/macos/obj-arm64/port/linux/game/ce_bsp.o
-  build/macos/lp64/port/linux/game/ce_functions.c -> build/macos/obj-arm64/port/linux/game/ce_functions.o
   build/macos/lp64/port/linux/game/ce_game.c -> build/macos/obj-arm64/port/linux/game/ce_game.o
-  build/macos/lp64/port/linux/game/ce_gearbox_maps.c -> build/macos/obj-arm64/port/linux/game/ce_gearbox_maps.o
-  build/macos/lp64/port/linux/game/ce_hud.c -> build/macos/obj-arm64/port/linux/game/ce_hud.o
-  build/macos/lp64/port/linux/game/ce_map_checks.c -> build/macos/obj-arm64/port/linux/game/ce_map_checks.o
-  build/macos/lp64/port/linux/game/ce_models.c -> build/macos/obj-arm64/port/linux/game/ce_models.o
   build/macos/lp64/port/linux/game/ce_objects.c -> build/macos/obj-arm64/port/linux/game/ce_objects.o
-  build/macos/lp64/port/linux/game/ce_repairs.c -> build/macos/obj-arm64/port/linux/game/ce_repairs.o
   build/macos/lp64/port/linux/game/ce_replay.c -> build/macos/obj-arm64/port/linux/game/ce_replay.o
-  build/macos/lp64/port/linux/game/ce_resources.c -> build/macos/obj-arm64/port/linux/game/ce_resources.o
   build/macos/lp64/port/linux/game/ce_session.c -> build/macos/obj-arm64/port/linux/game/ce_session.o
   build/macos/lp64/port/linux/game/chat.c -> build/macos/obj-arm64/port/linux/game/chat.o
   build/macos/lp64/port/linux/game/conduct_rules.c -> build/macos/obj-arm64/port/linux/game/conduct_rules.o
   build/macos/lp64/port/linux/game/console_shell.c -> build/macos/obj-arm64/port/linux/game/console_shell.o
-  build/macos/lp64/port/linux/game/content_audio.c -> build/macos/obj-arm64/port/linux/game/content_audio.o
-  build/macos/lp64/port/linux/game/content_bitmap_format.c -> build/macos/obj-arm64/port/linux/game/content_bitmap_format.o
-  build/macos/lp64/port/linux/game/content_sha256.c -> build/macos/obj-arm64/port/linux/game/content_sha256.o
-  build/macos/lp64/port/linux/game/content_vorbis.c -> build/macos/obj-arm64/port/linux/game/content_vorbis.o
   build/macos/lp64/port/linux/game/controls_screen.c -> build/macos/obj-arm64/port/linux/game/controls_screen.o
   build/macos/lp64/port/linux/game/coop_enemies.c -> build/macos/obj-arm64/port/linux/game/coop_enemies.o
   build/macos/lp64/port/linux/game/coop_progress.c -> build/macos/obj-arm64/port/linux/game/coop_progress.o
@@ -268,7 +298,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/game_events.c -> build/macos/obj-arm64/port/linux/game/game_events.o
   build/macos/lp64/port/linux/game/game_list_claims.c -> build/macos/obj-arm64/port/linux/game/game_list_claims.o
   build/macos/lp64/port/linux/game/game_stats.c -> build/macos/obj-arm64/port/linux/game/game_stats.o
-  build/macos/lp64/port/linux/game/gametype_files.c -> build/macos/obj-arm64/port/linux/game/gametype_files.o
   build/macos/lp64/port/linux/game/guide.c -> build/macos/obj-arm64/port/linux/game/guide.o
   build/macos/lp64/port/linux/game/guide_logs.c -> build/macos/obj-arm64/port/linux/game/guide_logs.o
   build/macos/lp64/port/linux/game/guide_record.c -> build/macos/obj-arm64/port/linux/game/guide_record.o
@@ -287,7 +316,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/latency_meter.c -> build/macos/obj-arm64/port/linux/game/latency_meter.o
   build/macos/lp64/port/linux/game/lighting_config.c -> build/macos/obj-arm64/port/linux/game/lighting_config.o
   build/macos/lp64/port/linux/game/line_of_sight.c -> build/macos/obj-arm64/port/linux/game/line_of_sight.o
-  build/macos/lp64/port/linux/game/loading_picture.c -> build/macos/obj-arm64/port/linux/game/loading_picture.o
   build/macos/lp64/port/linux/game/loading_screen.c -> build/macos/obj-arm64/port/linux/game/loading_screen.o
   build/macos/lp64/port/linux/game/lobby_screen.c -> build/macos/obj-arm64/port/linux/game/lobby_screen.o
   build/macos/lp64/port/linux/game/lua_chimera_api.c -> build/macos/obj-arm64/port/linux/game/lua_chimera_api.o
@@ -297,9 +325,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/lua_scripting.c -> build/macos/obj-arm64/port/linux/game/lua_scripting.o
   build/macos/lp64/port/linux/game/lua_twiddlings.c -> build/macos/obj-arm64/port/linux/game/lua_twiddlings.o
   build/macos/lp64/port/linux/game/lua_twiddlings_objects.c -> build/macos/obj-arm64/port/linux/game/lua_twiddlings_objects.o
-  build/macos/lp64/port/linux/game/map_families.c -> build/macos/obj-arm64/port/linux/game/map_families.o
-  build/macos/lp64/port/linux/game/map_kind.c -> build/macos/obj-arm64/port/linux/game/map_kind.o
-  build/macos/lp64/port/linux/game/map_packs.c -> build/macos/obj-arm64/port/linux/game/map_packs.o
   build/macos/lp64/port/linux/game/map_share_client.c -> build/macos/obj-arm64/port/linux/game/map_share_client.o
   build/macos/lp64/port/linux/game/map_share_host.c -> build/macos/obj-arm64/port/linux/game/map_share_host.o
   build/macos/lp64/port/linux/game/map_share_wire.c -> build/macos/obj-arm64/port/linux/game/map_share_wire.o
@@ -371,11 +396,8 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/menu_settings.c -> build/macos/obj-arm64/port/linux/game/menu_settings.o
   build/macos/lp64/port/linux/game/menu_style.c -> build/macos/obj-arm64/port/linux/game/menu_style.o
   build/macos/lp64/port/linux/game/menu_tags.c -> build/macos/obj-arm64/port/linux/game/menu_tags.o
-  build/macos/lp64/port/linux/game/mod_hud_pictures.c -> build/macos/obj-arm64/port/linux/game/mod_hud_pictures.o
-  build/macos/lp64/port/linux/game/mod_sounds.c -> build/macos/obj-arm64/port/linux/game/mod_sounds.o
   build/macos/lp64/port/linux/game/moderation_screen.c -> build/macos/obj-arm64/port/linux/game/moderation_screen.o
   build/macos/lp64/port/linux/game/modern_lighting_scene.c -> build/macos/obj-arm64/port/linux/game/modern_lighting_scene.o
-  build/macos/lp64/port/linux/game/mods.c -> build/macos/obj-arm64/port/linux/game/mods.o
   build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-arm64/port/linux/game/mpbots.o
   build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-arm64/port/linux/game/mpbots_lobby.o
   build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-arm64/port/linux/game/mpbots_roles.o
@@ -409,7 +431,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/opensauce_survey.c -> build/macos/obj-arm64/port/linux/game/opensauce_survey.o
   build/macos/lp64/port/linux/game/opensauce_transforms.c -> build/macos/obj-arm64/port/linux/game/opensauce_transforms.o
   build/macos/lp64/port/linux/game/opensauce_units.c -> build/macos/obj-arm64/port/linux/game/opensauce_units.o
-  build/macos/lp64/port/linux/game/pal_tags.c -> build/macos/obj-arm64/port/linux/game/pal_tags.o
   build/macos/lp64/port/linux/game/party_teams.c -> build/macos/obj-arm64/port/linux/game/party_teams.o
   build/macos/lp64/port/linux/game/plasma_collision.c -> build/macos/obj-arm64/port/linux/game/plasma_collision.o
   build/macos/lp64/port/linux/game/plasma_collision_models.c -> build/macos/obj-arm64/port/linux/game/plasma_collision_models.o
@@ -427,17 +448,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-arm64/port/linux/game/rocket_lighting.o
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-arm64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-arm64/port/linux/game/server_browser.o
-  build/macos/lp64/port/linux/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/linux/game/shadowrun_abilities.o
-  build/macos/lp64/port/linux/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/linux/game/shadowrun_buy_menu.o
-  build/macos/lp64/port/linux/game/shadowrun_console_link.c -> build/macos/obj-arm64/port/linux/game/shadowrun_console_link.o
-  build/macos/lp64/port/linux/game/shadowrun_content.c -> build/macos/obj-arm64/port/linux/game/shadowrun_content.o
-  build/macos/lp64/port/linux/game/shadowrun_enemies.c -> build/macos/obj-arm64/port/linux/game/shadowrun_enemies.o
-  build/macos/lp64/port/linux/game/shadowrun_functions.c -> build/macos/obj-arm64/port/linux/game/shadowrun_functions.o
-  build/macos/lp64/port/linux/game/shadowrun_grapple.c -> build/macos/obj-arm64/port/linux/game/shadowrun_grapple.o
-  build/macos/lp64/port/linux/game/shadowrun_layouts.c -> build/macos/obj-arm64/port/linux/game/shadowrun_layouts.o
-  build/macos/lp64/port/linux/game/shadowrun_mode.c -> build/macos/obj-arm64/port/linux/game/shadowrun_mode.o
-  build/macos/lp64/port/linux/game/shadowrun_network.c -> build/macos/obj-arm64/port/linux/game/shadowrun_network.o
-  build/macos/lp64/port/linux/game/shadowrun_test_carry.c -> build/macos/obj-arm64/port/linux/game/shadowrun_test_carry.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-arm64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-arm64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-arm64/port/linux/game/stats_log.o
@@ -454,21 +464,9 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/stubbs_possession.c -> build/macos/obj-arm64/port/linux/game/stubbs_possession.o
   build/macos/lp64/port/linux/game/stubbs_regions.c -> build/macos/obj-arm64/port/linux/game/stubbs_regions.o
   build/macos/lp64/port/linux/game/stubbs_vegetation.c -> build/macos/obj-arm64/port/linux/game/stubbs_vegetation.o
-  build/macos/lp64/port/linux/game/tag_schema_collision.c -> build/macos/obj-arm64/port/linux/game/tag_schema_collision.o
-  build/macos/lp64/port/linux/game/tag_schema_effects.c -> build/macos/obj-arm64/port/linux/game/tag_schema_effects.o
-  build/macos/lp64/port/linux/game/tag_schema_groups.c -> build/macos/obj-arm64/port/linux/game/tag_schema_groups.o
-  build/macos/lp64/port/linux/game/tag_schema_models.c -> build/macos/obj-arm64/port/linux/game/tag_schema_models.o
-  build/macos/lp64/port/linux/game/tag_schema_objects.c -> build/macos/obj-arm64/port/linux/game/tag_schema_objects.o
   build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-arm64/port/linux/game/tag_schema_opensauce.o
-  build/macos/lp64/port/linux/game/tag_schema_pc.c -> build/macos/obj-arm64/port/linux/game/tag_schema_pc.o
-  build/macos/lp64/port/linux/game/tag_schema_render.c -> build/macos/obj-arm64/port/linux/game/tag_schema_render.o
-  build/macos/lp64/port/linux/game/tag_schema_scenario.c -> build/macos/obj-arm64/port/linux/game/tag_schema_scenario.o
-  build/macos/lp64/port/linux/game/tag_schema_shadowrun.c -> build/macos/obj-arm64/port/linux/game/tag_schema_shadowrun.o
-  build/macos/lp64/port/linux/game/tag_validate.c -> build/macos/obj-arm64/port/linux/game/tag_validate.o
-  build/macos/lp64/port/linux/game/tag_validate_report.c -> build/macos/obj-arm64/port/linux/game/tag_validate_report.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-arm64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-arm64/port/linux/game/titles.o
-  build/macos/lp64/port/linux/game/touch_game.c -> build/macos/obj-arm64/port/linux/game/touch_game.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-arm64/port/linux/game/ui_map_list.o
   build/macos/lp64/port/linux/game/view_dark.c -> build/macos/obj-arm64/port/linux/game/view_dark.o
   build/macos/lp64/port/linux/game/voice_game.c -> build/macos/obj-arm64/port/linux/game/voice_game.o
@@ -1429,25 +1427,41 @@ flags: --target=arm64-apple-macos13.0 -std=gnu11 -O2 -g -w -std=gnu11 -DOPUS_BUI
 flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/platform_msvc_semantics.h -Ibuild/macos/lp64/port/linux/src -Ibuild/macos/lp64/port/linux/include -Ibuild/macos/lp64/port/third_party/tomlc17 -Ibuild/macos/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/macos/lp64/source -Ibuild/macos/lp64/source/cseries -Ibuild/macos/third_party/SDL3/include -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter <homebrew>/include -idirafter build/macos/lp64/port/include/xdk
   build/macos/generated/hud_hires_assets.c -> build/macos/obj-x86_64/build/macos/generated/hud_hires_assets.o
   build/macos/generated/ui_fonts.c -> build/macos/obj-x86_64/build/macos/generated/ui_fonts.o
+  build/macos/lp64/port/common/content/host/cabinet.c -> build/macos/obj-x86_64/port/common/content/host/cabinet.o
+  build/macos/lp64/port/common/content/host/ce_installer.c -> build/macos/obj-x86_64/port/common/content/host/ce_installer.o
+  build/macos/lp64/port/common/content/host/ce_map_checksum.c -> build/macos/obj-x86_64/port/common/content/host/ce_map_checksum.o
+  build/macos/lp64/port/common/content/host/gametype_folder.c -> build/macos/obj-x86_64/port/common/content/host/gametype_folder.o
+  build/macos/lp64/port/common/content/host/map_art.c -> build/macos/obj-x86_64/port/common/content/host/map_art.o
+  build/macos/lp64/port/common/content/host/map_compressed.c -> build/macos/obj-x86_64/port/common/content/host/map_compressed.o
+  build/macos/lp64/port/common/content/host/map_compressed_files.c -> build/macos/obj-x86_64/port/common/content/host/map_compressed_files.o
+  build/macos/lp64/port/common/content/host/map_facts.c -> build/macos/obj-x86_64/port/common/content/host/map_facts.o
+  build/macos/lp64/port/common/content/host/map_file_hash.c -> build/macos/obj-x86_64/port/common/content/host/map_file_hash.o
+  build/macos/lp64/port/common/content/host/map_index.c -> build/macos/obj-x86_64/port/common/content/host/map_index.o
+  build/macos/lp64/port/common/content/host/map_pack_folders.c -> build/macos/obj-x86_64/port/common/content/host/map_pack_folders.o
+  build/macos/lp64/port/common/content/host/map_quick_check.c -> build/macos/obj-x86_64/port/common/content/host/map_quick_check.o
+  build/macos/lp64/port/common/content/host/map_report.c -> build/macos/obj-x86_64/port/common/content/host/map_report.o
+  build/macos/lp64/port/common/content/host/pc_disc.c -> build/macos/obj-x86_64/port/common/content/host/pc_disc.o
+  build/macos/lp64/port/common/content/host/port_mods.c -> build/macos/obj-x86_64/port/common/content/host/port_mods.o
+  build/macos/lp64/port/common/content/host/xiso.c -> build/macos/obj-x86_64/port/common/content/host/xiso.o
+  build/macos/lp64/port/common/input/host/controller_layout.c -> build/macos/obj-x86_64/port/common/input/host/controller_layout.o
+  build/macos/lp64/port/common/input/host/gyro_aim.c -> build/macos/obj-x86_64/port/common/input/host/gyro_aim.o
+  build/macos/lp64/port/common/input/host/touch_input.c -> build/macos/obj-x86_64/port/common/input/host/touch_input.o
+  build/macos/lp64/port/common/input/host/touch_menu.c -> build/macos/obj-x86_64/port/common/input/host/touch_menu.o
+  build/macos/lp64/port/common/input/host/xinput_sdl.c -> build/macos/obj-x86_64/port/common/input/host/xinput_sdl.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-x86_64/port/linux/src/about.o
-  build/macos/lp64/port/linux/src/ark_files.c -> build/macos/obj-x86_64/port/linux/src/ark_files.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-x86_64/port/linux/src/browser.o
   build/macos/lp64/port/linux/src/browser_ping.c -> build/macos/obj-x86_64/port/linux/src/browser_ping.o
-  build/macos/lp64/port/linux/src/cabinet.c -> build/macos/obj-x86_64/port/linux/src/cabinet.o
   build/macos/lp64/port/linux/src/ce_client.c -> build/macos/obj-x86_64/port/linux/src/ce_client.o
   build/macos/lp64/port/linux/src/ce_correction.c -> build/macos/obj-x86_64/port/linux/src/ce_correction.o
   build/macos/lp64/port/linux/src/ce_deltas.c -> build/macos/obj-x86_64/port/linux/src/ce_deltas.o
   build/macos/lp64/port/linux/src/ce_game_state.c -> build/macos/obj-x86_64/port/linux/src/ce_game_state.o
   build/macos/lp64/port/linux/src/ce_input.c -> build/macos/obj-x86_64/port/linux/src/ce_input.o
-  build/macos/lp64/port/linux/src/ce_installer.c -> build/macos/obj-x86_64/port/linux/src/ce_installer.o
   build/macos/lp64/port/linux/src/ce_join.c -> build/macos/obj-x86_64/port/linux/src/ce_join.o
-  build/macos/lp64/port/linux/src/ce_map_checksum.c -> build/macos/obj-x86_64/port/linux/src/ce_map_checksum.o
   build/macos/lp64/port/linux/src/ce_objects_read.c -> build/macos/obj-x86_64/port/linux/src/ce_objects_read.o
   build/macos/lp64/port/linux/src/ce_reader.c -> build/macos/obj-x86_64/port/linux/src/ce_reader.o
   build/macos/lp64/port/linux/src/ce_settings.c -> build/macos/obj-x86_64/port/linux/src/ce_settings.o
   build/macos/lp64/port/linux/src/ce_wire.c -> build/macos/obj-x86_64/port/linux/src/ce_wire.o
   build/macos/lp64/port/linux/src/clan_emblem.c -> build/macos/obj-x86_64/port/linux/src/clan_emblem.o
-  build/macos/lp64/port/linux/src/controller_layout.c -> build/macos/obj-x86_64/port/linux/src/controller_layout.o
   build/macos/lp64/port/linux/src/crash_report.c -> build/macos/obj-x86_64/port/linux/src/crash_report.o
   build/macos/lp64/port/linux/src/d3d8_gl.c -> build/macos/obj-x86_64/port/linux/src/d3d8_gl.o
   build/macos/lp64/port/linux/src/d3d8_resources.c -> build/macos/obj-x86_64/port/linux/src/d3d8_resources.o
@@ -1487,10 +1501,8 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/forge_store.c -> build/macos/obj-x86_64/port/linux/src/forge_store.o
   build/macos/lp64/port/linux/src/game_files.c -> build/macos/obj-x86_64/port/linux/src/game_files.o
   build/macos/lp64/port/linux/src/game_report.c -> build/macos/obj-x86_64/port/linux/src/game_report.o
-  build/macos/lp64/port/linux/src/gametype_folder.c -> build/macos/obj-x86_64/port/linux/src/gametype_folder.o
   build/macos/lp64/port/linux/src/gl_functions.c -> build/macos/obj-x86_64/port/linux/src/gl_functions.o
   build/macos/lp64/port/linux/src/guide_layout.c -> build/macos/obj-x86_64/port/linux/src/guide_layout.o
-  build/macos/lp64/port/linux/src/gyro_aim.c -> build/macos/obj-x86_64/port/linux/src/gyro_aim.o
   build/macos/lp64/port/linux/src/halo2_files.c -> build/macos/obj-x86_64/port/linux/src/halo2_files.o
   build/macos/lp64/port/linux/src/halo_linker_common.c -> build/macos/obj-x86_64/port/linux/src/halo_linker_common.o
   build/macos/lp64/port/linux/src/hud_hires.c -> build/macos/obj-x86_64/port/linux/src/hud_hires.o
@@ -1502,19 +1514,10 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/log_paths.c -> build/macos/obj-x86_64/port/linux/src/log_paths.o
   build/macos/lp64/port/linux/src/log_send.c -> build/macos/obj-x86_64/port/linux/src/log_send.o
   build/macos/lp64/port/linux/src/map_archive.c -> build/macos/obj-x86_64/port/linux/src/map_archive.o
-  build/macos/lp64/port/linux/src/map_art.c -> build/macos/obj-x86_64/port/linux/src/map_art.o
-  build/macos/lp64/port/linux/src/map_compressed.c -> build/macos/obj-x86_64/port/linux/src/map_compressed.o
-  build/macos/lp64/port/linux/src/map_compressed_files.c -> build/macos/obj-x86_64/port/linux/src/map_compressed_files.o
   build/macos/lp64/port/linux/src/map_download.c -> build/macos/obj-x86_64/port/linux/src/map_download.o
-  build/macos/lp64/port/linux/src/map_facts.c -> build/macos/obj-x86_64/port/linux/src/map_facts.o
-  build/macos/lp64/port/linux/src/map_file_hash.c -> build/macos/obj-x86_64/port/linux/src/map_file_hash.o
   build/macos/lp64/port/linux/src/map_host_download.c -> build/macos/obj-x86_64/port/linux/src/map_host_download.o
-  build/macos/lp64/port/linux/src/map_index.c -> build/macos/obj-x86_64/port/linux/src/map_index.o
-  build/macos/lp64/port/linux/src/map_pack_folders.c -> build/macos/obj-x86_64/port/linux/src/map_pack_folders.o
-  build/macos/lp64/port/linux/src/map_quick_check.c -> build/macos/obj-x86_64/port/linux/src/map_quick_check.o
   build/macos/lp64/port/linux/src/map_repo.c -> build/macos/obj-x86_64/port/linux/src/map_repo.o
   build/macos/lp64/port/linux/src/map_repo_game.c -> build/macos/obj-x86_64/port/linux/src/map_repo_game.o
-  build/macos/lp64/port/linux/src/map_report.c -> build/macos/obj-x86_64/port/linux/src/map_report.o
   build/macos/lp64/port/linux/src/map_share_files.c -> build/macos/obj-x86_64/port/linux/src/map_share_files.o
   build/macos/lp64/port/linux/src/mcc_environment_shader_gl.c -> build/macos/obj-x86_64/port/linux/src/mcc_environment_shader_gl.o
   build/macos/lp64/port/linux/src/mcc_local_package.c -> build/macos/obj-x86_64/port/linux/src/mcc_local_package.o
@@ -1543,13 +1546,11 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/p2p_probe.c -> build/macos/obj-x86_64/port/linux/src/p2p_probe.o
   build/macos/lp64/port/linux/src/p2p_signal.c -> build/macos/obj-x86_64/port/linux/src/p2p_signal.o
   build/macos/lp64/port/linux/src/party_teams_plan.c -> build/macos/obj-x86_64/port/linux/src/party_teams_plan.o
-  build/macos/lp64/port/linux/src/pc_disc.c -> build/macos/obj-x86_64/port/linux/src/pc_disc.o
   build/macos/lp64/port/linux/src/plasma_model_shader.c -> build/macos/obj-x86_64/port/linux/src/plasma_model_shader.o
   build/macos/lp64/port/linux/src/plasma_occlusion_gl.c -> build/macos/obj-x86_64/port/linux/src/plasma_occlusion_gl.o
   build/macos/lp64/port/linux/src/playlist_download.c -> build/macos/obj-x86_64/port/linux/src/playlist_download.o
   build/macos/lp64/port/linux/src/playlist_manifest.c -> build/macos/obj-x86_64/port/linux/src/playlist_manifest.o
   build/macos/lp64/port/linux/src/port_folders.c -> build/macos/obj-x86_64/port/linux/src/port_folders.o
-  build/macos/lp64/port/linux/src/port_mods.c -> build/macos/obj-x86_64/port/linux/src/port_mods.o
   build/macos/lp64/port/linux/src/preview_cache.c -> build/macos/obj-x86_64/port/linux/src/preview_cache.o
   build/macos/lp64/port/linux/src/retry_backoff.c -> build/macos/obj-x86_64/port/linux/src/retry_backoff.o
   build/macos/lp64/port/linux/src/save_folder.c -> build/macos/obj-x86_64/port/linux/src/save_folder.o
@@ -1571,8 +1572,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/thread_stop.c -> build/macos/obj-x86_64/port/linux/src/thread_stop.o
   build/macos/lp64/port/linux/src/title_overrides.c -> build/macos/obj-x86_64/port/linux/src/title_overrides.o
   build/macos/lp64/port/linux/src/title_tool.c -> build/macos/obj-x86_64/port/linux/src/title_tool.o
-  build/macos/lp64/port/linux/src/touch_input.c -> build/macos/obj-x86_64/port/linux/src/touch_input.o
-  build/macos/lp64/port/linux/src/touch_menu.c -> build/macos/obj-x86_64/port/linux/src/touch_menu.o
   build/macos/lp64/port/linux/src/ui_overlay.c -> build/macos/obj-x86_64/port/linux/src/ui_overlay.o
   build/macos/lp64/port/linux/src/ui_overlay_style.c -> build/macos/obj-x86_64/port/linux/src/ui_overlay_style.o
   build/macos/lp64/port/linux/src/ui_point.c -> build/macos/obj-x86_64/port/linux/src/ui_point.o
@@ -1594,8 +1593,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/xgpu_shader_cache.c -> build/macos/obj-x86_64/port/linux/src/xgpu_shader_cache.o
   build/macos/lp64/port/linux/src/xgpu_shader_keys.c -> build/macos/obj-x86_64/port/linux/src/xgpu_shader_keys.o
   build/macos/lp64/port/linux/src/xgpu_text.c -> build/macos/obj-x86_64/port/linux/src/xgpu_text.o
-  build/macos/lp64/port/linux/src/xinput_sdl.c -> build/macos/obj-x86_64/port/linux/src/xinput_sdl.o
-  build/macos/lp64/port/linux/src/xiso.c -> build/macos/obj-x86_64/port/linux/src/xiso.o
   build/macos/lp64/port/linux/src/xnet.c -> build/macos/obj-x86_64/port/linux/src/xnet.o
 
 flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/platform_msvc_semantics.h -Ibuild/macos/lp64/port/linux/src -Ibuild/macos/lp64/port/linux/include -Ibuild/macos/lp64/port/third_party/tomlc17 -Ibuild/macos/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/macos/lp64/source -Ibuild/macos/lp64/source/cseries -Ibuild/macos/third_party/SDL3/include -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter <homebrew>/include -idirafter build/macos/lp64/port/include/xdk -DHALO_BINK_FFMPEG -Ibuild/macos/third_party/ffmpeg-x86_64/src -Ibuild/macos/third_party/ffmpeg-x86_64/build
@@ -1646,33 +1643,64 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   port/third_party/musl-math/src/tan.c -> build/macos/obj-x86_64/port/third_party/musl-math/src/tan.o
 
 flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu89 -D__STRICT_ANSI__ -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=implicit-int -Wno-error=return-type -D_ANSI_SOURCE -ferror-limit=0 -Wno-everything -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=pointer-integer-compare -Werror=implicit-function-declaration -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/halo_msvc_semantics.h -DDEBUG -Dxbox -Ibuild/macos/lp64/port/linux/include -iquote build/macos/lp64/port/linux/game -Ibuild/macos/lp64/source -Ibuild/macos/lp64/port/third_party/stb -Ibuild/macos/lp64/source/main -Ibuild/macos/lp64/source/cseries -Ibuild/macos/lp64/source/sound -Ibuild/macos/lp64/source/bink -I"build/macos/lp64/source/saved films" -I"build/macos/lp64/source/saved games" -Ibuild/macos/lp64/source/cache -Ibuild/macos/lp64/source/units -Ibuild/macos/lp64/source/text -Ibuild/macos/lp64/source/tag_files -Ibuild/macos/lp64/source/structures -Ibuild/macos/lp64/source/shell -Ibuild/macos/lp64/source/shaders -Ibuild/macos/lp64/source/scenario -Ibuild/macos/lp64/source/render -Ibuild/macos/lp64/source/rasterizer -Ibuild/macos/lp64/source/physics -Ibuild/macos/lp64/source/objects -Ibuild/macos/lp64/source/objects/widgets -Ibuild/macos/lp64/source/networking -Ibuild/macos/lp64/source/models -Ibuild/macos/lp64/source/memory -Ibuild/macos/lp64/source/memory/zlib -Ibuild/macos/lp64/source/math -Ibuild/macos/lp64/source/tool -Ibuild/macos/lp64/source/items -Ibuild/macos/lp64/source/interface -Ibuild/macos/lp64/source/input -Ibuild/macos/lp64/source/hs -Ibuild/macos/lp64/source/game -Ibuild/macos/lp64/source/effects -Ibuild/macos/lp64/source/editor -Ibuild/macos/lp64/source/dialogs -Ibuild/macos/lp64/source/devices -Ibuild/macos/lp64/source/cutscene -Ibuild/macos/lp64/source/camera -Ibuild/macos/lp64/source/bungie_net -Ibuild/macos/lp64/source/bitmaps -Ibuild/macos/lp64/source/ai -idirafter source -idirafter port/third_party/stb -idirafter source/main -idirafter source/cseries -idirafter source/sound -idirafter source/bink -idirafter "source/saved films" -idirafter "source/saved games" -idirafter source/cache -idirafter source/units -idirafter source/text -idirafter source/tag_files -idirafter source/structures -idirafter source/shell -idirafter source/shaders -idirafter source/scenario -idirafter source/render -idirafter source/rasterizer -idirafter source/physics -idirafter source/objects -idirafter source/objects/widgets -idirafter source/networking -idirafter source/models -idirafter source/memory -idirafter source/memory/zlib -idirafter source/math -idirafter source/tool -idirafter source/items -idirafter source/interface -idirafter source/input -idirafter source/hs -idirafter source/game -idirafter source/effects -idirafter source/editor -idirafter source/dialogs -idirafter source/devices -idirafter source/cutscene -idirafter source/camera -idirafter source/bungie_net -idirafter source/bitmaps -idirafter source/ai -idirafter build/macos/lp64/port/include/xdk
+  build/macos/lp64/port/common/content/game/ce_bsp.c -> build/macos/obj-x86_64/port/common/content/game/ce_bsp.o
+  build/macos/lp64/port/common/content/game/ce_functions.c -> build/macos/obj-x86_64/port/common/content/game/ce_functions.o
+  build/macos/lp64/port/common/content/game/ce_gearbox_maps.c -> build/macos/obj-x86_64/port/common/content/game/ce_gearbox_maps.o
+  build/macos/lp64/port/common/content/game/ce_hud.c -> build/macos/obj-x86_64/port/common/content/game/ce_hud.o
+  build/macos/lp64/port/common/content/game/ce_map_checks.c -> build/macos/obj-x86_64/port/common/content/game/ce_map_checks.o
+  build/macos/lp64/port/common/content/game/ce_models.c -> build/macos/obj-x86_64/port/common/content/game/ce_models.o
+  build/macos/lp64/port/common/content/game/ce_repairs.c -> build/macos/obj-x86_64/port/common/content/game/ce_repairs.o
+  build/macos/lp64/port/common/content/game/ce_resources.c -> build/macos/obj-x86_64/port/common/content/game/ce_resources.o
+  build/macos/lp64/port/common/content/game/content_audio.c -> build/macos/obj-x86_64/port/common/content/game/content_audio.o
+  build/macos/lp64/port/common/content/game/content_bitmap_format.c -> build/macos/obj-x86_64/port/common/content/game/content_bitmap_format.o
+  build/macos/lp64/port/common/content/game/content_sha256.c -> build/macos/obj-x86_64/port/common/content/game/content_sha256.o
+  build/macos/lp64/port/common/content/game/content_vorbis.c -> build/macos/obj-x86_64/port/common/content/game/content_vorbis.o
+  build/macos/lp64/port/common/content/game/gametype_files.c -> build/macos/obj-x86_64/port/common/content/game/gametype_files.o
+  build/macos/lp64/port/common/content/game/loading_picture.c -> build/macos/obj-x86_64/port/common/content/game/loading_picture.o
+  build/macos/lp64/port/common/content/game/map_families.c -> build/macos/obj-x86_64/port/common/content/game/map_families.o
+  build/macos/lp64/port/common/content/game/map_kind.c -> build/macos/obj-x86_64/port/common/content/game/map_kind.o
+  build/macos/lp64/port/common/content/game/map_packs.c -> build/macos/obj-x86_64/port/common/content/game/map_packs.o
+  build/macos/lp64/port/common/content/game/mod_hud_pictures.c -> build/macos/obj-x86_64/port/common/content/game/mod_hud_pictures.o
+  build/macos/lp64/port/common/content/game/mod_sounds.c -> build/macos/obj-x86_64/port/common/content/game/mod_sounds.o
+  build/macos/lp64/port/common/content/game/mods.c -> build/macos/obj-x86_64/port/common/content/game/mods.o
+  build/macos/lp64/port/common/content/game/pal_tags.c -> build/macos/obj-x86_64/port/common/content/game/pal_tags.o
+  build/macos/lp64/port/common/content/game/tag_schema_collision.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_collision.o
+  build/macos/lp64/port/common/content/game/tag_schema_effects.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_effects.o
+  build/macos/lp64/port/common/content/game/tag_schema_groups.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_groups.o
+  build/macos/lp64/port/common/content/game/tag_schema_models.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_models.o
+  build/macos/lp64/port/common/content/game/tag_schema_objects.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_objects.o
+  build/macos/lp64/port/common/content/game/tag_schema_pc.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_pc.o
+  build/macos/lp64/port/common/content/game/tag_schema_render.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_render.o
+  build/macos/lp64/port/common/content/game/tag_schema_scenario.c -> build/macos/obj-x86_64/port/common/content/game/tag_schema_scenario.o
+  build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate.o
+  build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate_report.o
+  build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-x86_64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_abilities.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_console_link.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_content.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_content.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_enemies.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_enemies.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_functions.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_functions.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_grapple.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_grapple.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_layouts.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_layouts.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_mode.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_mode.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_network.o
+  build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_test_carry.o
+  build/macos/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
   build/macos/lp64/port/linux/game/ai_nav.c -> build/macos/obj-x86_64/port/linux/game/ai_nav.o
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_falloff.o
   build/macos/lp64/port/linux/game/ammo_counter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_lighting.o
-  build/macos/lp64/port/linux/game/ark_mode.c -> build/macos/obj-x86_64/port/linux/game/ark_mode.o
   build/macos/lp64/port/linux/game/audio_probe.c -> build/macos/obj-x86_64/port/linux/game/audio_probe.o
   build/macos/lp64/port/linux/game/authored_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/authored_emitter_lighting.o
   build/macos/lp64/port/linux/game/browser_screen.c -> build/macos/obj-x86_64/port/linux/game/browser_screen.o
-  build/macos/lp64/port/linux/game/ce_bsp.c -> build/macos/obj-x86_64/port/linux/game/ce_bsp.o
-  build/macos/lp64/port/linux/game/ce_functions.c -> build/macos/obj-x86_64/port/linux/game/ce_functions.o
   build/macos/lp64/port/linux/game/ce_game.c -> build/macos/obj-x86_64/port/linux/game/ce_game.o
-  build/macos/lp64/port/linux/game/ce_gearbox_maps.c -> build/macos/obj-x86_64/port/linux/game/ce_gearbox_maps.o
-  build/macos/lp64/port/linux/game/ce_hud.c -> build/macos/obj-x86_64/port/linux/game/ce_hud.o
-  build/macos/lp64/port/linux/game/ce_map_checks.c -> build/macos/obj-x86_64/port/linux/game/ce_map_checks.o
-  build/macos/lp64/port/linux/game/ce_models.c -> build/macos/obj-x86_64/port/linux/game/ce_models.o
   build/macos/lp64/port/linux/game/ce_objects.c -> build/macos/obj-x86_64/port/linux/game/ce_objects.o
-  build/macos/lp64/port/linux/game/ce_repairs.c -> build/macos/obj-x86_64/port/linux/game/ce_repairs.o
   build/macos/lp64/port/linux/game/ce_replay.c -> build/macos/obj-x86_64/port/linux/game/ce_replay.o
-  build/macos/lp64/port/linux/game/ce_resources.c -> build/macos/obj-x86_64/port/linux/game/ce_resources.o
   build/macos/lp64/port/linux/game/ce_session.c -> build/macos/obj-x86_64/port/linux/game/ce_session.o
   build/macos/lp64/port/linux/game/chat.c -> build/macos/obj-x86_64/port/linux/game/chat.o
   build/macos/lp64/port/linux/game/conduct_rules.c -> build/macos/obj-x86_64/port/linux/game/conduct_rules.o
   build/macos/lp64/port/linux/game/console_shell.c -> build/macos/obj-x86_64/port/linux/game/console_shell.o
-  build/macos/lp64/port/linux/game/content_audio.c -> build/macos/obj-x86_64/port/linux/game/content_audio.o
-  build/macos/lp64/port/linux/game/content_bitmap_format.c -> build/macos/obj-x86_64/port/linux/game/content_bitmap_format.o
-  build/macos/lp64/port/linux/game/content_sha256.c -> build/macos/obj-x86_64/port/linux/game/content_sha256.o
-  build/macos/lp64/port/linux/game/content_vorbis.c -> build/macos/obj-x86_64/port/linux/game/content_vorbis.o
   build/macos/lp64/port/linux/game/controls_screen.c -> build/macos/obj-x86_64/port/linux/game/controls_screen.o
   build/macos/lp64/port/linux/game/coop_enemies.c -> build/macos/obj-x86_64/port/linux/game/coop_enemies.o
   build/macos/lp64/port/linux/game/coop_progress.c -> build/macos/obj-x86_64/port/linux/game/coop_progress.o
@@ -1693,7 +1721,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/game_events.c -> build/macos/obj-x86_64/port/linux/game/game_events.o
   build/macos/lp64/port/linux/game/game_list_claims.c -> build/macos/obj-x86_64/port/linux/game/game_list_claims.o
   build/macos/lp64/port/linux/game/game_stats.c -> build/macos/obj-x86_64/port/linux/game/game_stats.o
-  build/macos/lp64/port/linux/game/gametype_files.c -> build/macos/obj-x86_64/port/linux/game/gametype_files.o
   build/macos/lp64/port/linux/game/guide.c -> build/macos/obj-x86_64/port/linux/game/guide.o
   build/macos/lp64/port/linux/game/guide_logs.c -> build/macos/obj-x86_64/port/linux/game/guide_logs.o
   build/macos/lp64/port/linux/game/guide_record.c -> build/macos/obj-x86_64/port/linux/game/guide_record.o
@@ -1712,7 +1739,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/latency_meter.c -> build/macos/obj-x86_64/port/linux/game/latency_meter.o
   build/macos/lp64/port/linux/game/lighting_config.c -> build/macos/obj-x86_64/port/linux/game/lighting_config.o
   build/macos/lp64/port/linux/game/line_of_sight.c -> build/macos/obj-x86_64/port/linux/game/line_of_sight.o
-  build/macos/lp64/port/linux/game/loading_picture.c -> build/macos/obj-x86_64/port/linux/game/loading_picture.o
   build/macos/lp64/port/linux/game/loading_screen.c -> build/macos/obj-x86_64/port/linux/game/loading_screen.o
   build/macos/lp64/port/linux/game/lobby_screen.c -> build/macos/obj-x86_64/port/linux/game/lobby_screen.o
   build/macos/lp64/port/linux/game/lua_chimera_api.c -> build/macos/obj-x86_64/port/linux/game/lua_chimera_api.o
@@ -1722,9 +1748,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/lua_scripting.c -> build/macos/obj-x86_64/port/linux/game/lua_scripting.o
   build/macos/lp64/port/linux/game/lua_twiddlings.c -> build/macos/obj-x86_64/port/linux/game/lua_twiddlings.o
   build/macos/lp64/port/linux/game/lua_twiddlings_objects.c -> build/macos/obj-x86_64/port/linux/game/lua_twiddlings_objects.o
-  build/macos/lp64/port/linux/game/map_families.c -> build/macos/obj-x86_64/port/linux/game/map_families.o
-  build/macos/lp64/port/linux/game/map_kind.c -> build/macos/obj-x86_64/port/linux/game/map_kind.o
-  build/macos/lp64/port/linux/game/map_packs.c -> build/macos/obj-x86_64/port/linux/game/map_packs.o
   build/macos/lp64/port/linux/game/map_share_client.c -> build/macos/obj-x86_64/port/linux/game/map_share_client.o
   build/macos/lp64/port/linux/game/map_share_host.c -> build/macos/obj-x86_64/port/linux/game/map_share_host.o
   build/macos/lp64/port/linux/game/map_share_wire.c -> build/macos/obj-x86_64/port/linux/game/map_share_wire.o
@@ -1796,11 +1819,8 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/menu_settings.c -> build/macos/obj-x86_64/port/linux/game/menu_settings.o
   build/macos/lp64/port/linux/game/menu_style.c -> build/macos/obj-x86_64/port/linux/game/menu_style.o
   build/macos/lp64/port/linux/game/menu_tags.c -> build/macos/obj-x86_64/port/linux/game/menu_tags.o
-  build/macos/lp64/port/linux/game/mod_hud_pictures.c -> build/macos/obj-x86_64/port/linux/game/mod_hud_pictures.o
-  build/macos/lp64/port/linux/game/mod_sounds.c -> build/macos/obj-x86_64/port/linux/game/mod_sounds.o
   build/macos/lp64/port/linux/game/moderation_screen.c -> build/macos/obj-x86_64/port/linux/game/moderation_screen.o
   build/macos/lp64/port/linux/game/modern_lighting_scene.c -> build/macos/obj-x86_64/port/linux/game/modern_lighting_scene.o
-  build/macos/lp64/port/linux/game/mods.c -> build/macos/obj-x86_64/port/linux/game/mods.o
   build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-x86_64/port/linux/game/mpbots.o
   build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-x86_64/port/linux/game/mpbots_lobby.o
   build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-x86_64/port/linux/game/mpbots_roles.o
@@ -1834,7 +1854,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/opensauce_survey.c -> build/macos/obj-x86_64/port/linux/game/opensauce_survey.o
   build/macos/lp64/port/linux/game/opensauce_transforms.c -> build/macos/obj-x86_64/port/linux/game/opensauce_transforms.o
   build/macos/lp64/port/linux/game/opensauce_units.c -> build/macos/obj-x86_64/port/linux/game/opensauce_units.o
-  build/macos/lp64/port/linux/game/pal_tags.c -> build/macos/obj-x86_64/port/linux/game/pal_tags.o
   build/macos/lp64/port/linux/game/party_teams.c -> build/macos/obj-x86_64/port/linux/game/party_teams.o
   build/macos/lp64/port/linux/game/plasma_collision.c -> build/macos/obj-x86_64/port/linux/game/plasma_collision.o
   build/macos/lp64/port/linux/game/plasma_collision_models.c -> build/macos/obj-x86_64/port/linux/game/plasma_collision_models.o
@@ -1852,17 +1871,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-x86_64/port/linux/game/rocket_lighting.o
   build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-x86_64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-x86_64/port/linux/game/server_browser.o
-  build/macos/lp64/port/linux/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_abilities.o
-  build/macos/lp64/port/linux/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_buy_menu.o
-  build/macos/lp64/port/linux/game/shadowrun_console_link.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_console_link.o
-  build/macos/lp64/port/linux/game/shadowrun_content.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_content.o
-  build/macos/lp64/port/linux/game/shadowrun_enemies.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_enemies.o
-  build/macos/lp64/port/linux/game/shadowrun_functions.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_functions.o
-  build/macos/lp64/port/linux/game/shadowrun_grapple.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_grapple.o
-  build/macos/lp64/port/linux/game/shadowrun_layouts.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_layouts.o
-  build/macos/lp64/port/linux/game/shadowrun_mode.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_mode.o
-  build/macos/lp64/port/linux/game/shadowrun_network.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_network.o
-  build/macos/lp64/port/linux/game/shadowrun_test_carry.c -> build/macos/obj-x86_64/port/linux/game/shadowrun_test_carry.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-x86_64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-x86_64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-x86_64/port/linux/game/stats_log.o
@@ -1879,21 +1887,9 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/stubbs_possession.c -> build/macos/obj-x86_64/port/linux/game/stubbs_possession.o
   build/macos/lp64/port/linux/game/stubbs_regions.c -> build/macos/obj-x86_64/port/linux/game/stubbs_regions.o
   build/macos/lp64/port/linux/game/stubbs_vegetation.c -> build/macos/obj-x86_64/port/linux/game/stubbs_vegetation.o
-  build/macos/lp64/port/linux/game/tag_schema_collision.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_collision.o
-  build/macos/lp64/port/linux/game/tag_schema_effects.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_effects.o
-  build/macos/lp64/port/linux/game/tag_schema_groups.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_groups.o
-  build/macos/lp64/port/linux/game/tag_schema_models.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_models.o
-  build/macos/lp64/port/linux/game/tag_schema_objects.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_objects.o
   build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_opensauce.o
-  build/macos/lp64/port/linux/game/tag_schema_pc.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_pc.o
-  build/macos/lp64/port/linux/game/tag_schema_render.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_render.o
-  build/macos/lp64/port/linux/game/tag_schema_scenario.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_scenario.o
-  build/macos/lp64/port/linux/game/tag_schema_shadowrun.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_shadowrun.o
-  build/macos/lp64/port/linux/game/tag_validate.c -> build/macos/obj-x86_64/port/linux/game/tag_validate.o
-  build/macos/lp64/port/linux/game/tag_validate_report.c -> build/macos/obj-x86_64/port/linux/game/tag_validate_report.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-x86_64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-x86_64/port/linux/game/titles.o
-  build/macos/lp64/port/linux/game/touch_game.c -> build/macos/obj-x86_64/port/linux/game/touch_game.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-x86_64/port/linux/game/ui_map_list.o
   build/macos/lp64/port/linux/game/view_dark.c -> build/macos/obj-x86_64/port/linux/game/view_dark.o
   build/macos/lp64/port/linux/game/voice_game.c -> build/macos/obj-x86_64/port/linux/game/voice_game.o

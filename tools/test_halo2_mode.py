@@ -46,7 +46,8 @@ def guarded_lines(text):
 def test_every_engine_call_into_the_mode_is_behind_the_define():
     calls = re.compile(r"\bhalo2_mode_\w+\s*\(")
     checked = 0
-    for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")):
+    for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")) + \
+            list((ROOT / "port" / "common").rglob("*.c")):
         text = read(path)
         if not calls.search(text):
             continue
@@ -134,8 +135,8 @@ def test_a_level_has_no_file_in_its_cache_slot():
     guarded = guarded_lines(text)
     lines = text.splitlines()
     # (its header the mode's, nothing copied, its reads the mode's)
-    # (through ark_direct.h, the calls it shares with Project Ark's mode:
-    # ARK_DIRECT_LEVELS is defined only with HALO_HALO2 or HALO_ARK)
+    # (through ark_direct.h: ARK_DIRECT_LEVELS is defined only with
+    # HALO_HALO2)
     direct = [stack for stack in guarded_lines(text.replace("ARK_DIRECT_LEVELS", "HALO_HALO2"))]
     for needle in ("ark_direct_header(cache_map_name", "ark_direct_read(", "direct_slot_release("):
         found = [number for number, line in enumerate(lines) if needle in line]
@@ -265,9 +266,8 @@ def test_a_pick_made_in_the_setup_screen_gets_its_maps_folder():
     platform = read(ROOT / "port" / "linux" / "src" / "sdl_platform.c")
     video = platform[platform.index("BOOL platform_video_initialize(unsigned long width, unsigned long height)\n{"):]
     video = video[:video.index("\n}\n")]
-    returns = video.count("platform_ark_game_logged();")
-    assert returns == 3
-    assert video.count("title_maps_folder_ready();") == returns
+    # (once before each of its three returns of TRUE)
+    assert video.count("title_maps_folder_ready();") == 3
     for at in [m.start() for m in re.finditer(r"launcher_at_start\(\);", video)]:
         assert video.index("title_maps_folder_ready();", at) < video.index("return TRUE;", at)
     ready = platform[platform.index("static void title_maps_folder_ready(void)\n{"):]
