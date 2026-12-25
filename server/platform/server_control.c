@@ -2602,7 +2602,7 @@ static void handle_setup(struct connection *connection, struct control_request *
 		address_text(connection->address, address, sizeof(address));
 		notice("a wrong or spent setup code, from %s", address);
 		respond_error(connection, 403, owner_count() ? "the server has an owner already" :
-			"the setup code is not right, or has run out (sv_account_setup on the console makes a new one)", NULL);
+			"the setup code is not right (the newest is in control_setup_code.txt in the data folder)", NULL);
 		return;
 	}
 	if (!add_account(user, CONTROL_ROLE_OWNER, password, problem, sizeof(problem)))
@@ -2617,7 +2617,7 @@ static void handle_setup(struct connection *connection, struct control_request *
 	forget_setup_code_file();
 	notice("the control panel's owner account was made: %s", user);
 	server_audit("web", user, CONTROL_ROLE_OWNER, "setup", user, NULL, 1, NULL);
-	respond_ok(connection, "the owner's account is made: log in with it, and set up a second factor");
+	respond_ok(connection, "the owner's account is made: log in with it");
 }
 
 /* POST /v1/invite {"code", "user", "password"}: an account from an
@@ -3777,6 +3777,17 @@ static void handle_request(struct connection *connection, struct control_request
 		/* (the permission checked here, and again by the main thread, which
 		has the last word) */
 		needed = control_command_permission(command, &changes);
+		if (needed == CONTROL_PERMISSION_CONSOLE)
+		{
+			/* (no role has it: said plainly, with where the command does
+			work, in place of "your role does not allow this") */
+			char problem[256];
+
+			snprintf(problem, sizeof(problem), "%.*s works on the server's console only, where it runs (a container's: "
+				"docker attach). The control panel's People tab manages accounts", (int)strcspn(command, " "), command);
+			respond_error(connection, 403, problem, NULL);
+			return;
+		}
 		if (needed && !require(connection, &auth, needed))
 			return;
 		if (query && (changes || !needed))
@@ -5160,6 +5171,7 @@ int server_control_cmd(const char *line)
 	const char *root = platform_data_root() && platform_data_root()[0] ? platform_data_root() : ".";
 	const char *body;
 	int status = 0;
+	int setup_start;
 	int length;
 	int fd;
 	FILE *file;
@@ -5214,6 +5226,11 @@ int server_control_cmd(const char *line)
 		fprintf(stderr, "chupathingyce-server cmd: the command is too long\n");
 		return 2;
 	}
+	/* (sv_setup_start: the first-run setup ended with no browser, by the
+	API's own request for it, which the kept token may make) */
+	while (*line == ' ')
+		line++;
+	setup_start = !strcmp(line, "sv_setup_start");
 	host_sockets_start();
 	fd = host_socket(address.ss_family, SOCK_STREAM, 0);
 	if (fd < 0 || connect(fd, (struct sockaddr *)&address, address_length))
@@ -5226,15 +5243,30 @@ int server_control_cmd(const char *line)
 			host_socket_close(fd);
 		return 1;
 	}
-	length = snprintf(request, sizeof(request),
-		"POST /v1/command HTTP/1.1\r\n"
-		"Host: %s\r\n"
-		"Authorization: Bearer %s\r\n"
-		"Content-Type: application/json\r\n"
-		"Content-Length: %d\r\n"
-		"Connection: close\r\n"
-		"\r\n"
-		"{\"command\": %s}", where, token, (int)strlen(command) + 13, command);
+	if (setup_start)
+	{
+		length = snprintf(request, sizeof(request),
+			"POST /v1/setup/start HTTP/1.1\r\n"
+			"Host: %s\r\n"
+			"Authorization: Bearer %s\r\n"
+			"Content-Type: application/json\r\n"
+			"Content-Length: 2\r\n"
+			"Connection: close\r\n"
+			"\r\n"
+			"{}", where, token);
+	}
+	else
+	{
+		length = snprintf(request, sizeof(request),
+			"POST /v1/command HTTP/1.1\r\n"
+			"Host: %s\r\n"
+			"Authorization: Bearer %s\r\n"
+			"Content-Type: application/json\r\n"
+			"Content-Length: %d\r\n"
+			"Connection: close\r\n"
+			"\r\n"
+			"{\"command\": %s}", where, token, (int)strlen(command) + 13, command);
+	}
 	crypto_wipe(token, sizeof(token));
 	{
 		int sent = 0;
@@ -5298,6 +5330,11 @@ int server_control_cmd(const char *line)
 			fputs(output, stdout);
 			if (output[0] && output[strlen(output) - 1] != '\n')
 				fputc('\n', stdout);
+		}
+		else if (output && setup_start && status == 200 && json_field_text(body, "message", output, size))
+		{
+			printf("%s\n", output);
+			ok = 1;
 		}
 		else if (output && json_field_text(body, "error", output, size))
 		{

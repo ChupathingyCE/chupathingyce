@@ -543,7 +543,21 @@ Everything you pick is saved like any other setting and can be changed
 later in Settings and Playlists. A setting fixed in the server's
 environment (`HALO_DEDICATED_NAME`, say) is shown but not changed here.
 A server that already has an owner, or one started with `HALO_DEDICATED`,
-starts as before. `sv_setup_start` on the console ends the wait too.
+starts as before.
+
+No browser? `sv_setup_start` ends the wait too, with the settings the
+server has: on its console, or from another shell in the data folder:
+
+```sh
+chupathingyce-server cmd sv_setup_start
+```
+
+**Locked out?** If the owner's password is lost and nobody else is an
+owner, stop the server, delete `control_accounts.txt` in the data folder,
+and start it again. With no accounts left, it prints a new setup link (and
+writes it to `control_setup_code.txt`). Whoever can delete that file
+already runs the server, so nothing is given away. Bans, moderators and
+settings are in other files and stay.
 
 Join passwords are not a setting: Halo's join request has no password
 field, so one would break every other build that joins.
