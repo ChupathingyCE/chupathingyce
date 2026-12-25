@@ -5428,18 +5428,6 @@ boolean forge_play_start(
 	return TRUE;
 }
 
-char const *forge_variant_title(
-	void)
-{
-	return forge_globals.variant_title;
-}
-
-boolean forge_snap_enabled(
-	void)
-{
-	return forge_globals.snap;
-}
-
 boolean forge_properties_get(
 	struct forge_properties *properties)
 {
@@ -5660,18 +5648,6 @@ boolean forge_game_active(
 	/* (a layout played is the game's own game, its menus, scores and
 	controls: not Forge's) */
 	return forge_globals.game_active && !forge_globals.playing;
-}
-
-boolean forge_variant_playing(
-	void)
-{
-	return forge_globals.game_active && forge_globals.playing;
-}
-
-boolean forge_monitor_active(
-	void)
-{
-	return forge_globals.active;
 }
 
 /* whether the HUD leaves the Spartan's action prompt undrawn for local
@@ -5943,12 +5919,6 @@ static void forge_category_choose(
 		forge_spawn_choose((short)(forge_marker_category_first(category) + item_index));
 	else
 		forge_spawn(forge_globals.palette[forge_globals.palette_first[category] + item_index].tag_index);
-}
-
-short forge_budget_objects(
-	void)
-{
-	return forge_objects_counted();
 }
 
 boolean forge_camera_input(

@@ -2434,34 +2434,6 @@ short forge_ai_tags_faction_of(
 	return NONE;
 }
 
-unsigned long forge_ai_tags_bytes(
-	void)
-{
-	unsigned long bytes = 0;
-	short index;
-
-	for (index = 0; index < forge_ai_tags.source_count; index++)
-		bytes += forge_ai_tags.sources[index].kept_size;
-	return bytes;
-}
-
-unsigned long forge_ai_tags_data_bytes(
-	void)
-{
-	unsigned long bytes = 0;
-	short index;
-
-	for (index = 0; index < forge_ai_tags.source_count; index++)
-		bytes += forge_ai_tags.sources[index].data_bytes;
-	return bytes;
-}
-
-unsigned long forge_ai_tags_load_milliseconds(
-	void)
-{
-	return forge_ai_tags.milliseconds;
-}
-
 /* ---------- other maps' objects (forge_ai_tags_import) */
 
 /* forge.c's: whether objects of other maps may be brought into this game
@@ -2867,13 +2839,6 @@ boolean forge_ai_tags_map_readable(
 		return FALSE;
 	CloseHandle(file);
 	return TRUE;
-}
-
-void forge_ai_tags_catalog_forget(
-	void)
-{
-	release(forge_ai_catalog.entries);
-	csmemset(&forge_ai_catalog, 0, sizeof(forge_ai_catalog));
 }
 
 #endif
