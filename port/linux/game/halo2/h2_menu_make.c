@@ -567,6 +567,19 @@ static struct h2_menu_file_glyph *h2m_glyph_slot(struct h2_menu_file_font *font,
 	return slot < H2_MENU_GLYPHS ? &font->glyphs[slot] : &font->medals[slot - H2_MENU_GLYPHS];
 }
 
+/* (h2_menu.h) a button icon's top at the font's ascent and its foot a
+seventh of the ascent below the baseline, as Halo 2's own icons sit in
+its smallest menu font (conduit-9: 22x25 icons, ascent 22); an icon
+already inside that is drawn its own size, never bigger */
+real h2_menu_icon_fit(short ascent, real height)
+{
+	real most = (real)ascent * 8.0f / 7.0f;
+
+	if (ascent <= 0 || height <= most)
+		return 1.0f;
+	return most / height;
+}
+
 /* a font's glyphs (characters 32..127, the button icons; the report's font,
 conduit-13, Halo 2's medals) made a page (a bitmap tag of the level) and
 kept in font: FALSE if not */
@@ -621,6 +634,15 @@ H2_ALIGN static boolean h2m_font_make(struct build *build, char const *directory
 		if (h2_map_source_layout(build->cache)->menu_units >= 2 && !strncmp(name, "conduit", 7) && glyph->origin_x > 0)
 			glyph->advance = (short)(glyph->advance + glyph->origin_x);
 		glyph->origin_y = (short)read16(g + 10);
+		/* (a button icon bigger than the letters: stepped on by the size
+		it is drawn at, h2_menu_icon_fit - the lines measured as drawn) */
+		if (c >= H2_MENU_FIRST_ICON - H2_MENU_FIRST_GLYPH && c < H2_MENU_GLYPHS)
+		{
+			real fit = h2_menu_icon_fit(font->ascent, (real)h);
+
+			glyph->advance = (short)((real)glyph->advance * fit + (glyph->advance < 0 ? -0.5f : 0.5f));
+			glyph->origin_x = (short)((real)glyph->origin_x * fit + (glyph->origin_x < 0 ? -0.5f : 0.5f));
+		}
 		glyph->width = (unsigned short)w;
 		glyph->height = (unsigned short)h;
 		if (x + w + 1 > H2M_FONT_PAGE_WIDTH)

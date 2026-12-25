@@ -2064,6 +2064,10 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 			real gy = frame->y - (baseline + (real)g->origin_y) * frame->scale;
 			real gs = g->scale > 0 ? (real)g->scale : 1.0f;
 
+			/* (a button icon bigger than the letters: drawn at the line's
+			size, h2_menu_icon_fit, its top kept at the ascent) */
+			if (c >= H2_MENU_FIRST_ICON - H2_MENU_FIRST_GLYPH)
+				gs *= h2_menu_icon_fit(font->ascent, (real)g->height * gs);
 			h2_menu_quad(page, gx, gy, gx + (real)g->width * gs * frame->scale, gy + (real)g->height * gs * frame->scale,
 				(real)g->x / (real)font->page_width, (real)g->y / (real)font->page_height,
 				(real)(g->x + g->width) / (real)font->page_width, (real)(g->y + g->height) / (real)font->page_height, glyph_color,
