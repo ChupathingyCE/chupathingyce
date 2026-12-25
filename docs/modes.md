@@ -78,13 +78,14 @@ The modes and the Bomb game types share one set of rules in
 | Loadouts | what a player's unit starts with, over the game type's custom loadout | Bomb's melee-only sword |
 | Host-given weapons | the host takes a unit's weapons and puts one in its hands, at spawn and as the game goes on | Gun Game's level weapon, Infection's skull |
 | Pickups | whether a unit may take a weapon, grenades, equipment or a seat, and let go of what it holds, on every machine | Gun Game, Infection's zombies |
-| Traits | a player's speed, shields and melee damage by what they are in the game | Infection's zombies |
+| Traits | a player's speed, shields, damage, jump, gravity and melee reach by what they are in the game | Bomb's traits, Infection's zombies |
 | Kill rules | what a kill changes, by its damage (melee, a shot) | Hardcore's restore, Gun Game's demotion, Infection's turning |
 | The game's state, scores, clock and end | a mode's own state in its engine's place, and who won | Infection's round |
 | Team change | whether CHANGE TEAMS waits for the next respawn or round, and whether it is offered | Bomb's rounds, Infection's roles |
 
-The Bomb game types keep their engine, their traits and their Delta
-capabilities ([bomb.md](bomb.md)). With no mode and no Bomb game type every
+The Bomb game types keep their engine and their Delta capabilities
+([bomb.md](bomb.md)). Their traits are set as before (a client takes its
+host's TRAITS), and the game asks for them through the layer. With no mode and no Bomb game type every
 one of these does nothing, and a stock game plays as it always did:
 `tools/test_determinism.py --variant` replays a recorded Slayer, CTF, Bomb,
 Grifball and Open Pitch game from before the layer tick for tick.

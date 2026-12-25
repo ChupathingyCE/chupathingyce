@@ -104,6 +104,18 @@ waits for their next respawn or the next round, so a round plays out (the
 Bomb game types), and whether players may ask for one at all */
 boolean game_mode_team_change_waits(void);
 boolean game_mode_team_change_allowed(void);
+/* traits: a player's by what they are in the game. A Bomb game type's come
+from its engine (game_engine_bomb.c: a client's from its host's TRAITS, and
+jump, gravity and melee reach only with bomb_movement on both ends), a
+mode's from the mode (Infection's zombies: their shields, below). Whether
+the game plays by traits; a player's damage scale from one player to
+another; and a player's jump, gravity and melee reach multipliers (1 for
+none) */
+boolean game_mode_traits_active(void);
+real game_mode_damage_multiplier(long damaging_player_index, long damaged_player_index);
+real game_mode_jump_multiplier(long player_index);
+real game_mode_gravity_multiplier(long player_index);
+real game_mode_melee_reach_multiplier(long player_index);
 
 /* a mode's own state in place of its engine's (Infection's, in Slayer's):
 the size written, 0 for none; and whether the mode took the read (read:
@@ -126,8 +138,8 @@ long game_mode_did_player_win(long player_index);
 long game_mode_respawn_ticks(long ticks);
 /* whether the mode sets the teams itself (no auto team balance) */
 boolean game_mode_sets_teams(void);
-/* a player's shields by the mode: FALSE for none, NONE where the game
-type says */
+/* a player's shields by the traits: FALSE for none, TRUE for shields,
+NONE where the game type says (a mode's rule over a Bomb game type's) */
 long game_mode_player_shields(long player_index);
 /* what a player may not do: pick up grenades and equipment, take a seat (a
 unit's player), let go of a weapon */

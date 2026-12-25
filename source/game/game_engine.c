@@ -6118,11 +6118,8 @@ boolean game_engine_has_shield(
 	if (game_engine && player_index!=NONE)
 		has_shield = !TEST_FLAG(global_variant.universal_variant.flags, _game_variant_no_shields_bit);
 #ifdef HALO_GAME_BROWSER
-	/* port: a Bomb game type's player traits (its carrier's overshield) */
-	if (game_engine && player_index != NONE && game_engine_traits_shields(player_index) != NONE)
-		has_shield = (boolean)game_engine_traits_shields(player_index);
-	/* port: ... and a mode's (Infection's zombies, where the game takes
-	their shields: game_modes.c) */
+	/* port: the traits' shields (game_modes.c: a Bomb game type's carrier's
+	overshield, Infection's zombies where the game takes theirs) */
 	if (game_engine && player_index != NONE && game_mode_player_shields(player_index) != NONE)
 		has_shield = (boolean)game_mode_player_shields(player_index);
 #endif
@@ -9316,8 +9313,8 @@ real game_engine_get_damage_multiplier(
 		HALO2({ extern real h2_rules_carrier_damage_scale(long damaging_player_index); if (damaging_player_index != damaged_player_index) result *= h2_rules_carrier_damage_scale(damaging_player_index); /* port: Halo 2's flag and ball carriers deal extra damage (h2_rules.c) */ }) HALO2({ extern real h3_gametypes_damage_scale(long damaging_player_index, long damaged_player_index); result *= h3_gametypes_damage_scale(damaging_player_index, damaged_player_index); /* port: Halo 3's juggernaut and VIP traits (h3_gametypes.c) */ })
 	}
 #ifdef HALO_GAME_BROWSER
-	/* port: a Bomb game type's player traits (game_engine_bomb.c) */
-	result *= game_engine_traits_damage_multiplier(damaging_player_index, damaged_player_index);
+	/* port: the traits' damage (game_modes.c: a Bomb game type's) */
+	result *= game_mode_damage_multiplier(damaging_player_index, damaged_player_index);
 #endif
 
 	return result;
