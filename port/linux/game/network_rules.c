@@ -1248,6 +1248,11 @@ int network_rules_snapshot_due(int never_sent, int again_due, int players_change
 	return never_sent || again_due || players_changed || sent_epoch != epoch;
 }
 
+int network_rules_client_keeps_object(int revives, int unit, int dead_here, int dead_on_host)
+{
+	return !(revives && unit && dead_here && !dead_on_host);
+}
+
 int network_rules_host_takes(uint32_t epoch, uint32_t host_epoch, int kind, int size, int count, int from_stream,
 	int in_batch)
 {
