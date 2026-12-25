@@ -2516,6 +2516,18 @@ static const struct config_setting config_settings[] =
 		"default): the Xbox's last title update's, on Xbox and MCC maps alike;\n"
 		"MCC's maps have them already. \"disc\": the Xbox disc's, before any\n"
 		"update. From the next map. Set it as the host has it." },
+	/* (the one Play row of each game: which set of its files it plays,
+	halo2_files.c's halo2_files_row_set; h3_menu_basic.c reads Halo 3's) */
+	{ "halo2.menus", _config_string, "\"xbox\"", "HALO_H2_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 2's files and menus, where both sets are here: \"xbox\" (the\n"
+		"default) plays your Xbox files, \"mcc\" plays MCC's. With one set here,\n"
+		"that one plays. HALO 2 MENUS in Settings. At the next start." },
+	{ "halo3.menus", _config_string, "\"xbox360\"", "HALO_H3_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 3's files and menus, where both sets are here: \"xbox360\" (the\n"
+		"default) plays your Xbox 360 files, \"mcc\" plays MCC's. With one set\n"
+		"here, that one plays. HALO 3 MENUS in Settings. At the next start." },
 #endif
 #if defined(HALO_HALO2)
 	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
@@ -3477,6 +3489,8 @@ static const struct
 #if defined(HALO_HALO2)
 	{ "halo2", 0,
 		"Halo 2 mode's own." },
+	{ "halo3", 0,
+		"Halo 3 mode's own." },
 #endif
 #ifdef HALO_LUA
 	{ "lua", 0,
@@ -6214,6 +6228,8 @@ static const struct
 	{ "shadowrun.version", { "complete", "2004", "2005", "r6", NULL }, "\"complete\"" },
 #ifdef HALO_HALO2
 	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
+	{ "halo2.menus", { "xbox", "mcc", NULL }, "\"xbox\"" },
+	{ "halo3.menus", { "xbox360", "mcc", NULL }, "\"xbox360\"" },
 #endif
 #if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },

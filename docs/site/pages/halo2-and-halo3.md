@@ -53,7 +53,7 @@ An `.iso` doesn't go in the folder: add it with **ADD MAPS FROM A FILE**. A Game
 ## Playing
 
 1. Open the setup screen.
-2. Go to **PLAY** and pick **Halo 2 (MCC)**, **Halo 2 (Xbox)**, **Halo 3 (MCC)** or **Halo 3 (Xbox 360)**. A pick without its files is grayed out, and its help line says where they go.
+2. Go to **PLAY** and pick **Halo 2** or **Halo 3**. A game without its files is grayed out, and its help line says where they go. With both a game's Xbox (or Xbox 360) files and its MCC files, it plays the Xbox's; **HALO 2 MENUS** or **HALO 3 MENUS** in Settings switches it.
 3. The game's own menus open.
 
 **QUIT** on Halo 2's main menu takes you back to **PLAY**, so you can pick another game.
