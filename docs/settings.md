@@ -371,8 +371,14 @@ sun, in Halo 2's own direction. With the bgfx renderer it also lights the
 level's bump maps again for each pixel from the lightmap's direction, so
 walls, rocks and sand show their relief. It also draws a larger, softer
 bloom and shades corners from the depth buffer (in a network game never
-darker than `display.lighting_unit_floor`). A Halo 3 level keeps its own
-look.
+darker than `display.lighting_unit_floor`). With bgfx, in one view (not
+split screen), vehicles, characters and scenery also cast real shadows from
+the level's sun, in a shadow map, onto the level and onto themselves, in
+place of their projected shadows near the camera. Only light from the sun
+is taken away, so a shade the lightmap already has is not darkened again.
+In a network game no player or vehicle is shaded below
+`display.lighting_unit_floor`. `HALO_H2_MAX_SUN_SHADOWS=0` turns them off.
+A Halo 3 level keeps its own look.
 
 The settings it sets stay in config.toml for hand tuning, with no rows of
 their own. One you set yourself keeps your value, and LIGHTING then shows

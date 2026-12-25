@@ -6433,6 +6433,7 @@ static void bg_h2_pair_set(const char *vertex_source, const char *fragment_sourc
 }
 
 static void bg_h2_occlusion(float z_near, float z_far, float strength);
+static void bg_sun_install(void);
 
 static void bg_h2_install(void)
 {
@@ -6444,6 +6445,7 @@ static void bg_h2_install(void)
 	halo_custom_fragment_bgfx = 1;
 	halo_occlusion_pass = bg_h2_occlusion;
 	h2_materials_custom_program = bg_h2_pair_set;
+	bg_sun_install();
 }
 
 /* the draw's program when a pass of Halo 2's is set (*taken TRUE; NULL: not
@@ -6504,6 +6506,11 @@ static void bg_h2_uniforms_set(void)
 		bg_h2.fragment_uniforms[0][1];
 	bgfx_set_uniform(bg.h2u, &bg_h2.fragment_uniforms[0][0], (uint16_t)bg_h2.fragment_count);
 }
+
+/* display.lighting "max": the sun's shadow map */
+extern int nv2a_world_output;
+#define BG_SUN_UNIFORM_DEPTH_RANGE 16
+#include "h2_sun_shadows_bgfx.inl"
 #endif
 
 static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
@@ -6881,6 +6888,17 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	}
 	else
 	{
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		/* (display.lighting "max": into the sun's shadow map first, if it casts; and
+		after it, the sun's shadow over it, if it takes one) */
+		BOOL sun_shade = FALSE;
+
+		if (!wire)
+		{
+			bg_sun_cast(program, immediate, bg_topology(type), state, rgba, stencil, back_stencil);
+			sun_shade = flags == 0 && bg_sun_receives(state);
+		}
+#endif
 		/* (a constant alpha beside a constant color: twice, bg_blend_two_constants) */
 		two_passes = bg_blend_two_constants(state, passes, constants);
 		if (two_passes)
@@ -6889,6 +6907,14 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 			bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_NONE);
 			bgfx_set_state(passes[1], constants[1]);
 		}
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		if (sun_shade && !two_passes)
+		{
+			bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_NONE);
+			bg_sun_shade(program, immediate, bg_topology(type), stencil, back_stencil);
+		}
+		else
+#endif
 		bgfx_submit(bg.view, handle, 0, BGFX_DISCARD_ALL);
 	}
 #ifdef HALO_SHADER_PREP
@@ -10642,6 +10668,9 @@ static void bg_present(void)
 	bg.view_used = FALSE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);
 	bgfx_set_view_clear(0, BGFX_CLEAR_NONE, 0, 1.0f, 0);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	bg_sun_frame_end();
+#endif
 }
 
 /* ---------- bgfx's callbacks: its errors to the log, screenshots as BMP */

@@ -422,7 +422,9 @@ void render_objects(
 	{
 		if (first_person_pass != rasterizer_debug_options.draw_first_person_weapon_first)
 		{
+			HALO2_HOOK_SUN_SHADOWS_CAST(0)
 			first_person_weapon_draw();
+			HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		}
 		else
 		{

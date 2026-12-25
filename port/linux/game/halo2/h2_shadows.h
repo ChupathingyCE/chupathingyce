@@ -96,6 +96,10 @@ radians: Zanzibar's 168 and 36 degrees); FALSE if it has none */
 struct h2_cache;
 boolean h2_shadows_sun_from_cache(struct h2_cache *cache, float *yaw, float *pitch);
 boolean h2_shadows_sun_get(real_vector3d *toward);
+/* (h2_sun_shadows.c) the level's sun, toward it, unit: its sky's light,
+else the lightmap's incident directions averaged (found once a structure);
+FALSE: neither */
+boolean h2_shadows_level_sun(real_vector3d *toward);
 
 /* the level cache's header words the sun is kept in (h2_level.c writes
 them; a level made before they were is given them from its map once, by
