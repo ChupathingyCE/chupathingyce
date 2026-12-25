@@ -107,7 +107,7 @@ static const int live_acts[NUMBER_OF_DELTA_SOCIAL_ACTS] =
 {
 	BROWSER_SOCIAL_REQUEST, BROWSER_SOCIAL_ACCEPT, BROWSER_SOCIAL_DECLINE, BROWSER_SOCIAL_REMOVE, BROWSER_SOCIAL_BLOCK,
 	BROWSER_SOCIAL_UNBLOCK, BROWSER_SOCIAL_CANCEL, BROWSER_SOCIAL_INVITE, BROWSER_SOCIAL_INVITE_ACCEPT,
-	BROWSER_SOCIAL_INVITE_DECLINE,
+	BROWSER_SOCIAL_INVITE_DECLINE, BROWSER_SOCIAL_MESSAGE_READ, BROWSER_SOCIAL_MESSAGE_ACCEPT, BROWSER_SOCIAL_MESSAGE_DECLINE,
 };
 
 static int live_social_act(int act, const char *handle)
@@ -134,6 +134,9 @@ static int live_social_act_answer(int serial, char *link, int size, char *line, 
 		/* (an accepted invite's link, once) */
 		if (result.action == BROWSER_SOCIAL_INVITE_ACCEPT && !browser_social_take_join(link, size))
 			return DELTA_SERVICE_REFUSED;
+		/* (an accepted message: a game invite's link, none for the others) */
+		if (result.action == BROWSER_SOCIAL_MESSAGE_ACCEPT && !browser_social_take_join(link, size) && link && size > 0)
+			link[0] = 0;
 		return DELTA_SERVICE_OK;
 	}
 	if (line && line_size > 0)

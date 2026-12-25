@@ -592,8 +592,60 @@ int social_state_fields(char *fields, int size, const char *cursor, int limit)
 	}
 	if (cursor && cursor[0])
 		return fields_done(fields, size, snprintf(fields, (size_t)size,
-			"\"since\": \"%s\", \"limit\": %d, \"clan\": true, \"pending\": true", cursor, limit));
-	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"limit\": %d, \"clan\": true, \"pending\": true", limit));
+			"\"since\": \"%s\", \"limit\": %d, \"clan\": true, \"pending\": true, \"messages\": true", cursor, limit));
+	return fields_done(fields, size, snprintf(fields, (size_t)size,
+		"\"limit\": %d, \"clan\": true, \"pending\": true, \"messages\": true", limit));
+}
+
+int social_message_kind(const char *kind)
+{
+	static const char *const kinds[] = { "", "friend_request", "game_invite", "party_invite", "clan_invite" };
+	int index;
+
+	for (index = 1; kind && index < (int)(sizeof(kinds) / sizeof(kinds[0])); index++)
+	{
+		if (!strcmp(kind, kinds[index]))
+			return index;
+	}
+	return SOCIAL_MESSAGE_OTHER;
+}
+
+int social_message_id_valid(const char *id)
+{
+	static const char *const kinds[] = { "friend:", "invite:", "party:", "clan:" };
+	size_t index, length, start = 0;
+
+	if (!id)
+		return 0;
+	length = strlen(id);
+	for (index = 0; index < sizeof(kinds) / sizeof(kinds[0]); index++)
+	{
+		if (!strncmp(id, kinds[index], strlen(kinds[index])))
+			start = strlen(kinds[index]);
+	}
+	if (!start || length <= start || length >= SOCIAL_MESSAGE_ID_SIZE)
+		return 0;
+	for (index = start; index < length; index++)
+	{
+		char c = id[index];
+
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == ':'))
+			return 0;
+	}
+	return 1;
+}
+
+int social_message_fields(char *fields, int size, const char *action, const char *id)
+{
+	if (size <= 0)
+		return -1;
+	fields[0] = 0;
+	if (!action || (strcmp(action, "read") && strcmp(action, "accept") && strcmp(action, "decline")) ||
+		!social_message_id_valid(id))
+	{
+		return -1;
+	}
+	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"action\": \"%s\", \"id\": \"%s\"", action, id));
 }
 
 int social_invite_id_valid(const char *id)

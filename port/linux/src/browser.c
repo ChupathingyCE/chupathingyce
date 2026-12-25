@@ -3890,8 +3890,14 @@ how many, never who. */
 /* the /v1/game/friends actions, by BROWSER_SOCIAL_* ("" for the others) */
 static const char *const social_action_names[NUMBER_OF_BROWSER_SOCIAL_ACTIONS] =
 {
-	"accept", "decline", "remove", "block", "request", "", "", "cancel", "unblock", "", "",
+	"accept", "decline", "remove", "block", "request", "", "", "cancel", "unblock", "", "", "", "", "",
 };
+
+static int social_message_action(int action)
+{
+	return action == BROWSER_SOCIAL_MESSAGE_READ || action == BROWSER_SOCIAL_MESSAGE_ACCEPT ||
+		action == BROWSER_SOCIAL_MESSAGE_DECLINE;
+}
 
 static int social_friends_action(int action)
 {
@@ -3966,6 +3972,12 @@ static void social_action(int action, const char *handle, char *response, struct
 		path = "/v1/social/join";
 		ok = social_join_fields(fields, sizeof(fields), handle) >= 0;
 	}
+	else if (social_message_action(action))
+	{
+		path = "/v1/social/messages";
+		ok = social_message_fields(fields, sizeof(fields), action == BROWSER_SOCIAL_MESSAGE_READ ? "read" :
+			action == BROWSER_SOCIAL_MESSAGE_ACCEPT ? "accept" : "decline", handle) >= 0;
+	}
 	else if (action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE)
 	{
 		path = "/v1/social/invites";
@@ -4000,6 +4012,37 @@ static void social_action(int action, const char *handle, char *response, struct
 	social_poll_soon(&browser.social_poll);
 	if (no_key || !status)
 		social_done(BROWSER_SOCIAL_REFUSED, SOCIAL_NOT_ANSWERING);
+	else if (social_message_action(action))
+	{
+		/* (the whole state asked for next: the list changed; an accepted
+		game invite's join kept for browser_social_take_join; one already
+		gone is as good as read or declined) */
+		browser.social_whole = 1;
+		if (status == 200)
+		{
+			if (action == BROWSER_SOCIAL_MESSAGE_ACCEPT && !delta_profile_parse_join(response, browser.social_join,
+				sizeof(browser.social_join)))
+				browser.social_join[0] = 0;
+			social_done(BROWSER_SOCIAL_DONE, "");
+		}
+		else if (status == 404 && action != BROWSER_SOCIAL_MESSAGE_ACCEPT)
+			social_done(BROWSER_SOCIAL_DONE, "");
+		else if (status == 404)
+			social_done(BROWSER_SOCIAL_REFUSED, "That message is gone.");
+		else if (status == 429)
+			social_done(BROWSER_SOCIAL_REFUSED, "Too many tries. Wait a minute.");
+		else
+		{
+			delta_profile_parse_text(response, "reason", text, sizeof(text));
+			if (text[0] && strcmp(text, "gone"))
+				social_done(BROWSER_SOCIAL_REFUSED, social_join_refusal(text));
+			else
+			{
+				delta_profile_parse_text(response, "error", text, sizeof(text));
+				social_done(BROWSER_SOCIAL_REFUSED, text[0] && status >= 400 && status < 500 ? text : "Can't do that right now.");
+			}
+		}
+	}
 	else if (action == BROWSER_SOCIAL_INVITE_DECLINE)
 	{
 		/* (one already gone is as good as declined) */
@@ -4048,7 +4091,8 @@ static void social_action(int action, const char *handle, char *response, struct
 	pthread_mutex_unlock(&browser_lock);
 	platform_log("DELTA: %s %s", action == BROWSER_SOCIAL_JOIN ? "join" : action == BROWSER_SOCIAL_INVITE ? "invite" :
 		action == BROWSER_SOCIAL_INVITE_ACCEPT ? "invite accept" : action == BROWSER_SOCIAL_INVITE_DECLINE ? "invite decline" :
-		social_action_names[action], status == 200 ? "done" : status ? "refused" : "no answer");
+		action == BROWSER_SOCIAL_MESSAGE_READ ? "message read" : action == BROWSER_SOCIAL_MESSAGE_ACCEPT ? "message accept" :
+		action == BROWSER_SOCIAL_MESSAGE_DECLINE ? "message decline" : social_action_names[action], status == 200 ? "done" : status ? "refused" : "no answer");
 	if (parsed == 1 && logged_status != BROWSER_SOCIAL_LOADED)
 		social_log(BROWSER_SOCIAL_LOADED, read);
 }
@@ -4086,7 +4130,7 @@ static void update_social(void)
 {
 	static char *response;
 	static struct social_state *read;
-	char fields[128], error[256], cursor[SOCIAL_CURSOR_SIZE], handle[SOCIAL_HANDLE_SIZE];
+	char fields[128], error[256], cursor[SOCIAL_CURSOR_SIZE], handle[sizeof(browser.social_result.handle)];
 	int linked, due, action, status, no_key, parsed, before, after;
 	int rings = p2p_doorbell_rings();
 
@@ -6079,8 +6123,9 @@ int browser_social_act(int action, const char *handle)
 
 	if (action < 0 || action >= NUMBER_OF_BROWSER_SOCIAL_ACTIONS)
 		return 0;
-	/* (an invite's answer names it by its ID) */
-	if (action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE ? !social_invite_id_valid(handle) :
+	/* (an invite's answer names it by its ID, a message's by its own) */
+	if (social_message_action(action) ? !social_message_id_valid(handle) :
+		action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE ? !social_invite_id_valid(handle) :
 		!social_handle_valid(handle))
 		return 0;
 	pthread_once(&browser_once, start_thread);
