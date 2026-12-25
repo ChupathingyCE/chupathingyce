@@ -2232,9 +2232,18 @@ void h3_menu_basic_update(void)
 		/* (back from a game: its lobby, kept; none: the main screen) */
 		if (h3_net_lobby_kept(NULL))
 			screen_open(_basic_screen_lobby);
+		/* (back from a match's game: MATCHMAKING, as the 360's matchmaking lobby, to search again) */
+		else if (basic.matched)
+		{
+			basic.matched = FALSE;
+			basic.online_lobby = FALSE;
+			h3_match_open();
+			screen_open(_basic_screen_matchmaking);
+		}
 		else if (basic.screen != _basic_screen_browser || h3_net_mode() != H3_NET_SEARCHING)
 			screen_open(_basic_screen_main);
-		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" : "the main screen");
+		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" :
+			basic.screen == _basic_screen_matchmaking ? "MATCHMAKING" : "the main screen");
 	}
 	/* (an invite's lobby: whether its host's game was reached - its map known) */
 	if (basic.online_lobby && !basic.online_reached && h3_net_mode() == H3_NET_JOINED)
