@@ -5032,6 +5032,7 @@ void players_update_before_game(
 						else if (players_coop_may_spawn())
 						{
 							player_spawn(iterator.datum_index);
+							HALO2({ /* port: a Halo 2 campaign's co-op player who joins in progress carries a teammate's weapons (h2_rules.c) */ extern void h2_rules_coop_join_weapons(long, long); h2_rules_coop_join_weapons(iterator.datum_index, NONE); })
 							if (!HALO2_ELSE(h2_coop_start_teleport(iterator.datum_index, NONE), FALSE))
 								player_place_beside_teammate(iterator.datum_index);
 						}
