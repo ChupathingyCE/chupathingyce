@@ -52,6 +52,13 @@ void h3_campaign_gather(
 /* a level with no mission - a multiplayer level: its machines gathered alone, so that its automatic doors open */
 void h3_campaign_gather_machines(
 	struct h3_cache *cache);
+/* (the network, h3_equipment.c's message) such a level's device groups its switches set: the host's word on group
+which as an entry of 44 bytes (FALSE: no such group), and a client told one */
+boolean h3_campaign_net_group_entry(
+	int which,
+	unsigned char *entry);
+void h3_campaign_net_group_told(
+	unsigned char const *entry);
 
 /* (the level's make) Halo 3's squad h3_squad is this engine's encounter
 (NONE: not made) */

@@ -12631,13 +12631,16 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 stands them so). Out of the way are the scenario's machine placements (0x138, 0x88 each; their palette 0x144) that
 start open - the placement's device flags (0x70) bit 0, or its position group's (0x6E; the device groups 0x12C, 0x28
 each) initial value (0x20) - and its automatic doors, which open for whoever comes: powered (device flags bit 1 clear),
-operating by themselves (machine flags 0x74, bit 0 clear), a door (the machine's 0x190: 0) with a radius (0x18C). The
-others are shut: walls across their way. The count */
+operating by themselves (machine flags 0x74, bit 0 clear), a door (the machine's 0x190: 0) with a radius (0x18C) -, and
+the doors a switch opens: a shut machine whose position group a control placement (0x168, 0x78 each; its group at
+0x6E) has too - the players open it in the game, and a computer player that comes to it from its switch's side does
+(h3_campaign_devices.inc); HALO_H3_NAV_SWITCH_DOORS=0: those shut, as before. The others are shut: walls across their
+way. The count */
 H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3], boolean *shut, long maximum)
 {
 	struct h3_cache *cache = build->cache;
-	long count, palette_count, group_count = 0, found = 0, i;
-	unsigned long placements, palette, groups = 0;
+	long count, palette_count, group_count = 0, control_count = 0, found = 0, i, k;
+	unsigned long placements, palette, groups = 0, controls = 0;
 
 	if (h3_cache_read16(cache, build->scenario) != 1 || env_float("HALO_H3_NAV_DOORS", 1.0f) == 0.0f ||
 		!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_MACHINES), 0x88, &count, &placements) ||
@@ -12647,12 +12650,17 @@ H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3]
 	}
 	if (!h3_cache_block(cache, build->scenario + H3_SCNR(0x12C), 0x28, &group_count, &groups))
 		group_count = 0;
+	if (env_float("HALO_H3_NAV_SWITCH_DOORS", 1.0f) == 0.0f || env_float("HALO_H3_SWITCHES", 1.0f) == 0.0f ||
+		!h3_cache_block(cache, build->scenario + H3_SCNR(0x168), 0x78, &control_count, &controls))
+	{
+		control_count = 0;
+	}
 	for (i = 0; i < count && found < maximum; i++)
 	{
 		unsigned char e[0x88];
 		struct h3_cache_tag t;
 		long tag, index, group;
-		boolean open, automatic;
+		boolean open, automatic, switched = FALSE;
 
 		if (!h3_cache_read(cache, placements + 0x88 * (unsigned long)i, 0x88, e))
 			continue;
@@ -12668,11 +12676,19 @@ H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3]
 			open = h3_cache_readf(cache, groups + 0x28 * (unsigned long)group + 0x20) > 0.5f;
 		automatic = !(read32(e + 0x70) & 2) && !(read32(e + 0x74) & 1) && h3_cache_read16(cache, t.address + 0x190) == 0 &&
 			h3_cache_readf(cache, t.address + 0x18C) > 0.0f;
+		for (k = 0; k < control_count && group >= 0 && !switched; k++)
+		{
+			unsigned char c[0x78];
+
+			switched = h3_cache_read(cache, controls + 0x78 * (unsigned long)k, 0x78, c) && (short)read16(c) >= 0 && !(read32(c + 4) & 0x9) &&
+				(short)read16(c + 0x6E) == group;
+		}
 		memcpy(places[found], e + 8, 12);
-		shut[found] = !open && !automatic;
+		shut[found] = !open && !automatic && !switched;
 		platform_log("h3 level: nav: %s at %.1f %.1f %.1f %s", tag_short_name(h3_cache_tag_name(cache, tag)), readf(e + 8), readf(e + 12),
 			readf(e + 16), open ? "starts open: the way under it stays walkable" : automatic ?
-			"is an automatic door: the way under it stays walkable" : "is shut: no way across it");
+			"is an automatic door: the way under it stays walkable" : switched ? "is opened by a switch: the way under it stays walkable" :
+			"is shut: no way across it");
 		found++;
 	}
 	return found;

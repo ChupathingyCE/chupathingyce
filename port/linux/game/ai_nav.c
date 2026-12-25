@@ -2949,4 +2949,79 @@ void ai_nav_test_update(void)
 	}
 }
 
+#ifdef HALO_HALO2
+/* (Halo 3 mode: a multiplayer level's door that a switch opens, halo2/h3_campaign_devices.inc) the walkable surfaces
+the door's object stands across are closed in both copies while it is shut, and those are opened again once it is
+open. Asked again and again by its number: nothing is done while the door is as it was last told; a copy made anew
+has the door's surfaces open again, which is seen by the first of them. Not before the map's regions are made: they
+are made with the way through the door, so a search after it opens is not refused as unreachable.
+(At the file's end: the lines above keep their numbers, which the Halo 1 build's allocations carry.) */
+enum
+{
+	AI_NAV_DOORS = 16,
+	AI_NAV_DOOR_SURFACES = 128,
+};
+
+static struct
+{
+	boolean shut;
+	long count;
+	long surfaces[AI_NAV_DOOR_SURFACES];
+} ai_nav_doors[AI_NAV_DOORS];
+
+void ai_nav_door_set(long door, long object_index, boolean shut)
+{
+	struct collision_bsp const *bsp;
+	struct object_datum *object;
+	long surface_index, k;
+
+	if (door < 0 || door >= AI_NAV_DOORS || !ai_nav_map_ready() || ai_nav_paths.source != global_structure_bsp_get())
+		return;
+	/* (a copy made anew: what was closed is open again) */
+	if (ai_nav_doors[door].shut && (!ai_nav_doors[door].count || ai_nav_doors[door].surfaces[0] >= ai_nav_paths.structure.pathfinding_surfaces.count ||
+		TEST_FLAG(ai_nav_paths.walkable[ai_nav_doors[door].surfaces[0]], AI_NAV_WALKABLE_FLAG_BIT)))
+	{
+		ai_nav_doors[door].shut = FALSE;
+		ai_nav_doors[door].count = 0;
+	}
+	if (ai_nav_doors[door].shut == (shut != FALSE))
+		return;
+	if (!shut)
+	{
+		for (k = 0; k < ai_nav_doors[door].count; k++)
+		{
+			ai_nav_paths.walkable[ai_nav_doors[door].surfaces[k]] |= (byte)FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			ai_nav_paths.vehicle_walkable[ai_nav_doors[door].surfaces[k]] |= (byte)FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+		}
+		platform_log("ai nav: door %ld is open: %ld walkable surfaces opened again", door, ai_nav_doors[door].count);
+		ai_nav_doors[door].shut = FALSE;
+		ai_nav_doors[door].count = 0;
+		return;
+	}
+	if (!(object = object_try_and_get(object_index)))
+		return;
+	bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.structure.collision_bsp, 0, struct collision_bsp);
+	for (surface_index = 0; surface_index < bsp->surfaces.count && ai_nav_doors[door].count < AI_NAV_DOOR_SURFACES; surface_index++)
+	{
+		real_point3d corners[AI_NAV_SURFACE_CORNERS], middle;
+		real reach;
+		long corner_count;
+
+		if (ai_nav_paths_walkable_surface(bsp, surface_index, corners, &corner_count, &middle, &reach) &&
+			ai_nav_paths_distance3d(&middle, &object->object.bounding_sphere_center) < object->object.bounding_sphere_radius + reach + 0.5f &&
+			ai_nav_paths_surface_blocked(object_index, corners, corner_count, &middle))
+		{
+			ai_nav_paths.walkable[surface_index] &= (byte)~FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			ai_nav_paths.vehicle_walkable[surface_index] &= (byte)~FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			ai_nav_doors[door].surfaces[ai_nav_doors[door].count++] = surface_index;
+		}
+	}
+	ai_nav_doors[door].shut = ai_nav_doors[door].count > 0;
+	if (ai_nav_doors[door].shut)
+		platform_log("ai nav: door %ld is shut at (%.1f %.1f %.1f): %ld walkable surfaces closed until it opens", door,
+		object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z,
+		ai_nav_doors[door].count);
+}
+#endif
+
 #endif
