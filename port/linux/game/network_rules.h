@@ -942,4 +942,12 @@ unanswered */
 int network_rules_search_answered(uint32_t address, int direct_ip_host, uint32_t now,
 	struct network_rules_search_budget *budget);
 
+/* whether a host drops a machine in the game that has loaded its level:
+silent (milliseconds since it was last heard) for longer than timeout, or,
+in its first frames (since_loaded: milliseconds since it said it was
+loaded, under grace), for longer than grace. Those frames make the map's
+pipelines, which can take a slow GPU, a software renderer or a copy with no
+pipeline cache more than the timeout */
+int network_rules_loaded_machine_timed_out(uint32_t silence, uint32_t since_loaded, uint32_t timeout, uint32_t grace);
+
 #endif /* __NETWORK_RULES_H */

@@ -1961,7 +1961,7 @@ static void sw_walls(long object_index, struct object_datum *object)
 	real_vector3d *u = &object->object.translational_velocity;
 	long i, entry = NONE;
 	int mode;
-	boolean flyer = FALSE, roof = FALSE;
+	boolean flyer = FALSE, roof = FALSE, beach_only = FALSE;
 	struct sv_rule const *rule;
 
 	if (!sw_live_count || !(mode = sw_walls_on()))
@@ -1973,6 +1973,8 @@ static void sw_walls(long object_index, struct object_datum *object)
 		entry = sw_map_entry(&roof);
 		if (roof && !flyer)
 			return;
+		/* (asked once an object, not for each triangle: it compares the map's name) */
+		beach_only = sw_highground_beach_only();
 	}
 	for (i = 0; i < sw_live_count; i++)
 	{
@@ -1988,7 +1990,7 @@ static void sw_walls(long object_index, struct object_datum *object)
 		round the base cliffs were not measured; this build's walk round the base met one at (-34, 1, 17), inside the play
 		space - left out until it is confirmed to act in the original game. HALO_H3_SPEC_WALLS=highground-all:
 		the whole entry) */
-		if (mode == 2 && sw_highground_beach_only() && t->sphere[1] > -30.0f)
+		if (beach_only && t->sphere[1] > -30.0f)
 			continue;
 		if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach * reach)
 			continue;

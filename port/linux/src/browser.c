@@ -4241,8 +4241,10 @@ static void update_party(void)
 	if (polling)
 		action[0] = value[0] = 0;
 	if (social_party_fields(fields, sizeof(fields), action, value, name, local_platform_name()) < 0 ||
-		/* (the leader's go to another title's game names it) */
-		(!strcmp(action, "go") && delta_title_append_field(fields, sizeof(fields), title_current()) < 0))
+		/* (another title's copy names it on every ask: the party's title is
+		its leader's, and a go to that title's game says so; Halo 1's asks
+		are as they were) */
+		delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
 	{
 		/* (nothing sent: said, so a refusal like this is never silent) */
 		platform_log("DELTA: party %s not sent: the game can't send that", wanted ? action : "read");

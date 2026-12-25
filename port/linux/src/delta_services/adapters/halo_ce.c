@@ -11,7 +11,7 @@ plays exactly as before; this is where its menus will ask them.
 - sessions: the game list's announce and list (no title: Halo CE's);
 - content: Halo CE's joins check their maps themselves (ce_join.c);
 - presence: the game's invite, as browser.c sends it today;
-- social: the friends state the Guide reads;
+- social: the friends state the Guide reads, and its party;
 - playlists: the site's FIND GAME playlists.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
@@ -69,6 +69,33 @@ static int live_social_join_answer(int serial, char *link, int size, char *line,
 	if (result.state == BROWSER_SOCIAL_BUSY)
 		return DELTA_SERVICE_WAITING;
 	if (result.state == BROWSER_SOCIAL_DONE && browser_social_take_join(link, size))
+		return DELTA_SERVICE_OK;
+	if (line && line_size > 0)
+		snprintf(line, (size_t)line_size, "%s", result.message);
+	return DELTA_SERVICE_REFUSED;
+}
+
+/* (the party's actions: the Guide's PARTY's asks, their answers by serial) */
+static int live_party_act(const char *action, const char *value)
+{
+	struct browser_social_result result;
+
+	if (!browser_party_act(action, value, ""))
+		return 0;
+	browser_party_result(&result);
+	return result.serial > 0 ? result.serial : 0;
+}
+
+static int live_party_answer(int serial, char *line, int line_size)
+{
+	struct browser_social_result result;
+
+	browser_party_result(&result);
+	if (result.serial != serial)
+		return DELTA_SERVICE_REFUSED;
+	if (result.state == BROWSER_SOCIAL_BUSY)
+		return DELTA_SERVICE_WAITING;
+	if (result.state == BROWSER_SOCIAL_DONE)
 		return DELTA_SERVICE_OK;
 	if (line && line_size > 0)
 		snprintf(line, (size_t)line_size, "%s", result.message);
@@ -143,6 +170,10 @@ void delta_adapter_live_backend(struct delta_services_backend *backend)
 	backend->match_state = live_match_state;
 	backend->social_join = live_social_join;
 	backend->social_join_answer = live_social_join_answer;
+	backend->party_get = browser_party_get;
+	backend->party_act = live_party_act;
+	backend->party_answer = live_party_answer;
+	backend->party_go = browser_party_go;
 	backend->social_act = live_social_act;
 	backend->social_act_answer = live_social_act_answer;
 	backend->logon = live_logon;

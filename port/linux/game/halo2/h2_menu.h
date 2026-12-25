@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 29,   /* (29: the button icons stepped on at the size they are drawn, h2_menu_icon_fit; 28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: more menu screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
+	H2_MENU_FILE_VERSION = 30,   /* (30: the co-op sign-in screen; 29: the button icons stepped on at the size they are drawn, h2_menu_icon_fit; 28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: more menu screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
@@ -144,6 +144,9 @@ enum
 	/* (the choice dialog - a question, two answers: the pause's Restart
 	Level, Save and Quit, Leave Game) */
 	H2_MENU_SCREEN_CONFIRM,
+	/* (the four controllers' sign-in before a Cooperative campaign: each
+	joins with A and leaves with B) */
+	H2_MENU_SCREEN_SIGNIN,
 	H2_MENU_SCREENS,
 	/* (the owner of the game shell's background - its frame and its
 	scrolling bands -, drawn under every screen but the main menu) */

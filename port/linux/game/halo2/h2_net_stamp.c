@@ -18,7 +18,10 @@ the level builders make (objects, their order, their tags) and with any
 change to the layout or meaning of a Halo 2 or Halo 3 mode's message kind.
 The host sends it to a machine when that machine has loaded
 (_distributed_message_h2_build_stamp, reliably: a version byte, the title,
-the stamp as 16 bits little endian, four bytes of 0). A joiner whose stamp
+the stamp as 16 bits little endian, a byte of the host's physics - bit 0:
+its vehicles' hulls on Rukus, halo2.physics_engine "rukus", which the
+joiner then plays with too (h2_jolt_hull.c) - and three bytes of 0; a
+build before the byte sent 0 there, classic). A joiner whose stamp
 is another leaves the game and says why. A build before this one drops the
 message as a kind it does not know and plays on as it did. A host before
 this one sends none: its joiner, H2_NET_STAMP_WAIT after its game has
@@ -38,6 +41,7 @@ refusal with one build.
 #include "network_distributed.h"
 #include "halo2_mode.h"
 #include "halo_join_reasons.h"
+#include "h2_jolt_hull.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +88,10 @@ static struct
 	unsigned long looked_generation;
 	/* (a joiner) this stretch's game was left for its missing stamp */
 	boolean gave_up;
-} h2_net_stamp;
+	/* (a joiner) the host's physics byte, -1 none heard yet (each host that
+	keeps a joiner tells its stamp after each load, so it is never stale) */
+	int host_physics;
+} h2_net_stamp = { FALSE, 0, 0, 0, 0, 0, 0, FALSE, -1 };
 
 static unsigned int h2_net_stamp_own(void)
 {
@@ -97,6 +104,11 @@ static unsigned int h2_net_stamp_own(void)
 		own = test && atoi(test) > 0 ? atoi(test) & 0xFFFF : H2_NET_BUILD_STAMP;
 	}
 	return (unsigned int)own;
+}
+
+int h2_net_stamp_host_physics(void)
+{
+	return h2_net_stamp.host_physics;
 }
 
 unsigned short h2_net_stamp_entry_size(void)
@@ -117,6 +129,7 @@ void h2_net_stamp_send(long machine_index)
 	message.entry[1] = (unsigned char)halo2_mode_game();
 	message.entry[2] = (unsigned char)(stamp & 0xFF);
 	message.entry[3] = (unsigned char)(stamp >> 8);
+	message.entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;
 	distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h2_build_stamp, 1,
 		(word)sizeof(message));
 }
@@ -154,6 +167,9 @@ void h2_net_stamp_handle(void const *entries, short count, long machine_index)
 	}
 	theirs = (unsigned int)entry[2] | (unsigned int)entry[3] << 8;
 	h2_net_stamp.heard_at = system_milliseconds() | 1;
+	if (h2_net_stamp.host_physics != (int)entry[4])
+		platform_log("halo2: the host plays its vehicles on %s", (entry[4] & H2_NET_STAMP_PHYSICS_RUKUS) ? "Rukus" : "the classic physics");
+	h2_net_stamp.host_physics = (int)entry[4];
 	if (theirs == mine)
 	{
 		if (h2_net_stamp.said != (long)theirs)

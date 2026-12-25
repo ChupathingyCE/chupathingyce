@@ -311,6 +311,9 @@ and left, the defenders' posts. The map's teleporters are logged once.
 #ifdef HALO_HALO2
 #include "halo2/h3_ai.h"
 boolean halo3_mode_active(void);
+#else
+/* (a build without Halo 2 mode: never a Halo 3 level) */
+#define halo3_mode_active() FALSE
 #endif
 
 /* the platform layer's */
@@ -983,6 +986,11 @@ struct mpbots_bot
 	a while: mpbots_vehicle_approach); since when its unit lives (spawned) */
 	long vehicle_deadline_tick;
 	long spawn_tick;
+	/* port: a Halo 3 turret it goes for: the nearest it has come to the
+	seat's entrance, when and where it stood (mpbots_vehicle_approach) */
+	real vehicle_near_distance;
+	long vehicle_near_tick;
+	real_point3d vehicle_near_point;
 	long vehicle_avoid_index;
 	long vehicle_avoid_until_tick;
 	/* port: the vehicle it goes for is a turret (its gunner's seat, with no
@@ -3725,6 +3733,7 @@ static void mpbots_shortcut_drop(struct mpbots_bot *bot, char const *why);
 /* asks for a path from where the bot's unit is to its goal */
 static void mpbots_vehicle_forget(struct mpbots_bot *bot);
 static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, long ticks);
+static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, long ticks);
 
 /* port: a goal the bot finds no way to (ai_nav.c: no hop joins its
 region to the bot's): given up, and not gone for again a while - an item
@@ -4929,6 +4938,22 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 		given up, a new search) */
 		if (mpbots_tactics_search_answer(search->bot_index, &search->goal_point, reached, state->heap_count <= 1))
 			bot->path.valid = FALSE;
+		/* port: (a turret it finds no way up to, on a Halo 3 level - Valhalla's on its rock, gone for from the low
+		ground south of it: the search's nearest point was under the rock, and bot after bot stood there jumping at
+		its face for the 25 s it gives a vehicle: given up at once and left be a while, as a vehicle it gave up on.
+		Not a search that ran out of room - far, not shut off) */
+		if (bot->goal_kind == _mpbots_goal_vehicle && bot->vehicle_turret && !reached && !bot->via_teleporter &&
+			state->heap_count <= 1 && state->node_count < PATH_NODE_LIST_SIZE && halo3_mode_active())
+		{
+			struct object_datum *turret = object_try_and_get(bot->vehicle_index);
+
+			mpbots_globals.vehicle_giveups++;
+			platform_log("mpbots: bot %ld gave up on %s (no way up to it)", (long)(bot - mpbots_globals.bots) + 1,
+				turret ? tag_get_name(turret->definition_index) : "a turret");
+			mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
+			mpbots_vehicle_forget(bot);
+			bot->path.valid = FALSE;
+		}
 		/* (an item it finds no way to: another, and not this one a while) */
 		if (bot->goal_kind == _mpbots_goal_item && !reached && !bot->via_teleporter)
 		{
@@ -7994,6 +8019,7 @@ static void mpbots_vehicle_consider(struct mpbots_bot *bot, struct mpbots_tick *
 	bot->vehicle_tick = now;
 	/* (the walk there: some 2 units a second, and a while; 25 s at least) */
 	bot->vehicle_deadline_tick = now + TICKS_PER_SECOND * (long)MAX(25.0f, best_distance / 1.6f + 8.0f);
+	bot->vehicle_near_tick = 0;
 	bot->vehicle_presses = 0;
 	bot->vehicle_press_tick = 0;
 	mpbots_vehicle_goal(bot, unit_index);
@@ -8065,6 +8091,7 @@ static void mpbots_turret_consider(struct mpbots_bot *bot, struct mpbots_tick *t
 	bot->vehicle_turret = TRUE;
 	bot->vehicle_tick = now;
 	bot->vehicle_deadline_tick = now + TICKS_PER_SECOND * 25;
+	bot->vehicle_near_tick = 0;
 	bot->vehicle_presses = 0;
 	bot->vehicle_press_tick = 0;
 	mpbots_vehicle_goal(bot, unit_index);
@@ -8135,6 +8162,31 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 		mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
 		mpbots_vehicle_forget(bot);
 		return;
+	}
+	/* port: (a Halo 3 turret above it that it has come no nearer to in 4 s, nor walked 2 units from
+	where it stood - Valhalla's on its rock, the bot below the rock's face jumping at it, the search's
+	nearest point to the seat there: given up and left be a while, not its whole 25 s, nor the next bot
+	the same. A bot walking round to a ramp keeps on. Halo 1 games as before) */
+	if (bot->vehicle_turret && halo3_mode_active())
+	{
+		real away = mpbots_distance3d(target, position);
+
+		if (!bot->vehicle_near_tick || away < bot->vehicle_near_distance - 0.5f ||
+			mpbots_distance2d(&bot->vehicle_near_point, position) > 2.0f)
+		{
+			bot->vehicle_near_distance = away;
+			bot->vehicle_near_tick = now;
+			bot->vehicle_near_point = *position;
+		}
+		else if (now - bot->vehicle_near_tick > TICKS_PER_SECOND * 4 && target->z - position->z > 1.5f)
+		{
+			mpbots_globals.vehicle_giveups++;
+			platform_log("mpbots: bot %ld gave up on %s (stuck below it), %.1f away", (long)(bot - mpbots_globals.bots) + 1,
+				tag_get_name(vehicle->definition_index), away);
+			mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
+			mpbots_vehicle_forget(bot);
+			return;
+		}
 	}
 	distance = mpbots_distance2d(target, position);
 	/* (port: a turret's entrance may lie against its mount, never quite

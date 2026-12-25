@@ -142,7 +142,7 @@ H3_ALIGN static boolean foliage_draw_wanted(struct build const *build)
 
 H3_ALIGN static boolean foliage_logging(void)
 {
-	return getenv("HALO_H3_FOLIAGE_LOG") && atoi(getenv("HALO_H3_FOLIAGE_LOG")) != 0;
+	return HALO_ENV_TICK("HALO_H3_FOLIAGE_LOG") && atoi(HALO_ENV_TICK("HALO_H3_FOLIAGE_LOG")) != 0;
 }
 
 /* the slot the make fills: its BSP's (a part's, or the level's first) */
