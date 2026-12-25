@@ -5995,6 +5995,12 @@ static struct
 	long maximum_players;
 } network_game_server_port_settings;
 
+#ifdef HALO_CONSOLE_ONLINE_HOST_PLAYERS
+/* port: whether the games this console hosts are for the internet too (the
+console port's: halo_console_features.h) */
+boolean console_host_online(void);
+#endif
+
 static void network_game_server_port_settings_apply(
 	struct network_game_server *server)
 {
@@ -6008,6 +6014,12 @@ static void network_game_server_port_settings_apply(
 		server->game.maximum_players = (byte)PIN(network_game_server_port_settings.maximum_players, 2,
 			MAXIMUM_HOSTED_PLAYER_COUNT);
 	}
+#ifdef HALO_CONSOLE_ONLINE_HOST_PLAYERS
+	/* (a game the console hosts for the internet, never more than it
+	hosts online) */
+	if (console_host_online())
+		server->game.maximum_players = (byte)MIN(server->game.maximum_players, HALO_CONSOLE_ONLINE_HOST_PLAYERS);
+#endif
 #ifdef HALO_CONSOLE_COOP_PLAYERS
 	/* (a co-op game, a gametype with no game engine, never more than the
 	console plays: network_game_server_port_set_cooperative) */
@@ -6026,6 +6038,10 @@ static void network_game_server_port_multiplayer_maximum(
 	server->game.maximum_players = network_game_server_port_settings.maximum_players > 0 ?
 		(byte)PIN(network_game_server_port_settings.maximum_players, 2, MAXIMUM_HOSTED_PLAYER_COUNT) :
 		(byte)MAXIMUM_HOSTED_PLAYER_COUNT;
+#ifdef HALO_CONSOLE_ONLINE_HOST_PLAYERS
+	if (console_host_online())
+		server->game.maximum_players = (byte)MIN(server->game.maximum_players, HALO_CONSOLE_ONLINE_HOST_PLAYERS);
+#endif
 	if (server->game.maximum_players != before)
 	{
 		network_event("capacity: a multiplayer game type, %d players at most (was %d, co-op's)",
