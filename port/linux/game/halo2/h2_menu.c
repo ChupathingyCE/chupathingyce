@@ -5230,6 +5230,27 @@ static struct h2_menu_file_screen h2_menu_master[2];
 lists those won and the next (h2_progress_unlocked) - a new profile saw The Heretic alone, the list could not move,
 and The Heretic (a cutscene) seemed to be all there was. As MCC's PC Halo 2 does, every level can be chosen
 (inferred: from a playtest report). HALO_H2_ALL_LEVELS=0: the Xbox's rule */
+/* how many play a Cooperative campaign on this machine: one for each
+controller connected, up to four. The Xbox's co-op was two players; two
+stay the least (one controller: the second player's view waits for one),
+so two controllers play as they always did. HALO_H2_COOP_PLAYERS (2 to 4):
+that many, whatever is connected (tests) */
+static short h2_menu_coop_players(void)
+{
+	char const *setting = getenv("HALO_H2_COOP_PLAYERS");
+	short count = 0;
+	short controller;
+
+	if (setting && setting[0] >= '2' && setting[0] <= '4' && !setting[1])
+		return (short)(setting[0] - '0');
+	for (controller = 0; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+	{
+		if (input_has_gamepad(controller))
+			count++;
+	}
+	return count < 2 ? 2 : count;
+}
+
 static long h2_menu_levels_open(void)
 {
 	static int all = -1;
@@ -5907,9 +5928,10 @@ static void h2_menu_choose(short screen, long item)
 			return;
 		case H2_MENU_SCREEN_CAMPAIGN_OPTIONS:
 			/* (Halo 2's: New Campaign the first level, its difficulty chosen;
-			Select Level the level, then its difficulty; Cooperative two
-			players split screen - this engine's Xbox co-op, two players
-			spawned (coop_game_initialize) - the level, then its difficulty) */
+			Select Level the level, then its difficulty; Cooperative split
+			screen - this engine's Xbox co-op, a player spawned for each
+			controller, two to four (h2_menu_coop_players) - the level, then
+			its difficulty) */
 			player_spawn_count = 1;
 			if (!strcmp(id, "solo"))
 			{
@@ -5920,8 +5942,8 @@ static void h2_menu_choose(short screen, long item)
 			}
 			else if (!strcmp(id, "coop"))
 			{
-				player_spawn_count = 2;
-				platform_log("h2 menu: cooperative: two players, split screen");
+				player_spawn_count = h2_menu_coop_players();
+				platform_log("h2 menu: cooperative: %d players, split screen", (int)player_spawn_count);
 				h2_menu_open(H2_MENU_SCREEN_LEVELS);
 			}
 			else if (!strcmp(id, "resume_solo_campaign"))
