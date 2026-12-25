@@ -370,6 +370,7 @@ static void player_control_modify_desired_angles(
 static void player_action_clear(
 	struct input_blob *input);
 static void player_control_action_test_check_reset_input_blob(
+	short local_player_index,
 	struct input_blob *input);
 static void get_local_player_input_blob(
 	short local_player_index,
@@ -1780,7 +1781,7 @@ static void get_local_player_input_blob(
 			TEST_FLAG(input->player_control_flags, _player_control_rotate_grenades_bit),
 			input->throttle.i, input->throttle.j);
 	}
-	player_control_action_test_check_reset_input_blob(input);
+	player_control_action_test_check_reset_input_blob(local_player_index, input);
 	match_assert_valid_real(
 		"c:\\halo\\SOURCE\\game\\player_control.c",
 		0x2B6,
@@ -2029,6 +2030,7 @@ static boolean player_control_skip_press_new(
 }
 
 static void player_control_action_test_check_reset_input_blob(
+	short local_player_index,
 	struct input_blob *input)
 {
 	struct player_control_globals_data *globals;
@@ -2036,8 +2038,9 @@ static void player_control_action_test_check_reset_input_blob(
 	if (player_control_skip_press_new(input->accept != 0) &&
 		(cinematic_can_be_skipped() HALO2(&& __extension__ ({ boolean h2_bugfix1_cinematic_skip_allowed(void); /* port: Halo 2's skip rules (h2_bugfix1.c) */ h2_bugfix1_cinematic_skip_allowed(); })) || network_coop_skip_offered()))
 	{
-		/* port: in network co-op the players vote to skip (network_coop.c) */
-		if (!network_coop_vote_skip())
+		/* port: in network co-op the players vote to skip, each their own
+		vote (network_coop.c) */
+		if (!network_coop_vote_skip(local_player_index))
 			main_skip_cinematic();
 	}
 
