@@ -852,6 +852,22 @@ void game_engine_slayer_network_state_byte_swap(
 }
 #endif
 
+/* port: the game modes layer's (game_modes.c): a player's own Slayer score,
+and the host's change of it (Gun Game's level is the score) */
+long game_engine_slayer_player_score(
+	long player_index)
+{
+	return slayer_get_score(player_index, _get_score_individual);
+}
+
+void game_engine_slayer_adjust_player_score(
+	long player_index,
+	long score_delta)
+{
+	if (score_delta && !network_game_distributed_client())
+		slayer_engine_adjust_score(player_index, score_delta);
+}
+
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 /* port: a Custom Edition server's scores (port/linux/game/ce_game.c): by
 team and by absolute player index (a roster slot), count of each */

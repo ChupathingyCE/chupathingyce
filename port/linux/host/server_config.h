@@ -214,6 +214,10 @@ enum
 	bytes, the count plus one (server_gametype_mode_options) */
 	SERVER_GAMETYPE_FRAG_GRENADES,
 	SERVER_GAMETYPE_PLASMA_GRENADES,
+	/* Gun Game's own (docs/modes.md): the further options' weapon order
+	and melee demotion bytes (server_gametype_mode_options) */
+	SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER,
+	SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES,
 
 	SERVER_GAMETYPE_FIELDS,
 	/* a side's vehicles, "pc": every one the map places, as Halo PC places

@@ -163,6 +163,7 @@ network_test_update, which does nothing there */
 #include "units/units.h"
 #include "units/unit_definitions.h"
 #include "items/weapons.h"
+#include "game/game_engine_slayer.h" /* a Gun Game's scores, logged */
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
 #include "items/items.h"
@@ -2730,6 +2731,38 @@ void network_test_update(
 			}
 		}
 #ifdef HALO_GAME_BROWSER
+		/* (a Gun Game, as each machine has it: every player's score, the
+		weapon of their level and the weapons they hold, for
+		tools/test_gun_game_match.py) */
+		if (game_mode_gun_game_levels() > 0)
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+				long wanted = game_mode_gun_game_weapon(iterator.datum_index);
+				long held = NONE;
+				short slot, count = 0;
+
+				if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+					continue;
+				for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+				{
+					if (unit->unit.weapon_object_indices[slot] == NONE)
+						continue;
+					count++;
+					held = weapon_get(unit->unit.weapon_object_indices[slot])->definition_index;
+				}
+				platform_log("network test: gun game: tick %ld player %ld score %ld of %ld level's weapon \"%s\" holds %d: \"%s\"",
+					game_time_get(), (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
+					game_engine_slayer_player_score(iterator.datum_index), game_mode_gun_game_levels(),
+					wanted != NONE ? tag_get_name(wanted) : "none", (int)count,
+					held != NONE ? tag_get_name(held) : "nothing");
+			}
+		}
 		/* (the teams' scores in a Bomb game, as each machine has them) */
 		if (game_engine_bomb_round() > 0)
 		{

@@ -5390,7 +5390,8 @@ static short const host_page_fields[NUMBER_OF_HOST_PAGES][24] =
 /* (GENERAL's last, past its room in the table above; and the game modes
 layer's MODE and HARDCORE, docs/modes.md) */
 static short const host_general_more[] = { SERVER_GAMETYPE_ODDBALL_TRAIT_WITHOUT_BALL, SERVER_GAMETYPE_RACE_TYPE,
-	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_HEADHUNTER, SERVER_GAMETYPE_HARDCORE };
+	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER,
+	SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES, SERVER_GAMETYPE_HEADHUNTER, SERVER_GAMETYPE_HARDCORE };
 
 /* the base's values, for the settings the game type does not give */
 static void host_edit_base(void)
@@ -5415,8 +5416,7 @@ static long host_edit_value(short field)
 	if (host_setup.gametype.set[field])
 		return host_setup.gametype.values[field];
 	/* (the further options' settings: the base's own) */
-	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER ||
-		field == SERVER_GAMETYPE_FRAG_GRENADES || field == SERVER_GAMETYPE_PLASMA_GRENADES)
+	if (server_gametype_field_is_mode_option(field))
 	{
 		return server_gametype_base_mode_value(PIN(host_setup.gametype.values[SERVER_GAMETYPE_BASE], 0,
 			server_builtin_count - 1), field);
@@ -5445,6 +5445,10 @@ static boolean host_edit_shown(short field)
 	/* (no Hardcore on a Bomb game type) */
 	case SERVER_GAMETYPE_HARDCORE:
 		return host_edit_engine() != SERVER_ENGINE_BOMB;
+	/* (a mode's own rows under MODE, while it is the mode: Gun Game's 3) */
+	case SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER:
+	case SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES:
+		return host_edit_value(SERVER_GAMETYPE_MODE) == 3;
 	}
 	if (field >= SERVER_GAMETYPE_RED_WARTHOG && field <= SERVER_GAMETYPE_RED_GUN_TURRET)
 		return host_edit_value(SERVER_GAMETYPE_RED_VEHICLES) == SERVER_VEHICLES_CUSTOM;

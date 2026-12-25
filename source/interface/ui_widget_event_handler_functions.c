@@ -4504,6 +4504,9 @@ static void playlist_profile_mode_row(
 	long offset,
 	boolean save)
 {
+	/* (MODE's items, in menu_tags.c's order: the mode byte of each, NONE,
+	SWAT and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
+	static byte const mode_items[] = { 0, 1, 3 };
 	byte *modes = player_ui_get_edit_mode_options();
 	struct widget_instance *option_spinner = list_item ? list_item->child : NULL;
 
@@ -4511,6 +4514,24 @@ static void playlist_profile_mode_row(
 		option_spinner = option_spinner->next;
 	if (!option_spinner || !modes)
 		return;
+	if (offset == 0)
+	{
+		short item;
+
+		if (save)
+		{
+			item = option_spinner->parameters.list.selected_index;
+			modes[offset] = mode_items[VALID_INDEX(item, NUMBEROF(mode_items)) ? item : 0];
+			return;
+		}
+		option_spinner->parameters.list.selected_index = 0;
+		for (item = 0; item < (short)NUMBEROF(mode_items); item++)
+		{
+			if (mode_items[item] == modes[offset])
+				option_spinner->parameters.list.selected_index = item;
+		}
+		return;
+	}
 	if (save)
 		modes[offset] = (byte)(option_spinner->parameters.list.selected_index == 1);
 	else
