@@ -102,6 +102,7 @@ skin's words' height below the one before.
 #include "titles.h"
 #include "lang.h"
 #include "h2_party.h"
+#include "h2_voice.h"
 #include "units/units.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_client_manager.h"
@@ -1070,6 +1071,8 @@ enum
 	_h2_menu_dialog_friends,
 	/* (FRIENDS' PARTY: the squad, a Delta party - h2_party.c) */
 	_h2_menu_dialog_party,
+	/* (Edit Profile's Voice Output: VOICE, Delta voice chat - h2_voice.c) */
+	_h2_menu_dialog_voice,
 };
 static short h2_menu_dialog;
 /* (PARTY opened from FRIENDS - B goes back to it - or from XBOX LIVE's X) */
@@ -3049,8 +3052,8 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		/* (no controls page in this build) */
 		{ H2_MENU_SCREEN_PLAYER, "keyboard_menu_settings" },
 #endif
-		/* (the Xbox's voice and Xbox Live rows: no voice chat, no Xbox Live here) */
-		{ H2_MENU_SCREEN_PLAYER, "voice_output" },
+		/* (the Xbox's Voice Masking and Xbox Live rows: no masks, no Xbox
+		Live here; Voice Output opens VOICE, h2_voice.c) */
 		{ H2_MENU_SCREEN_PLAYER, "voice_masking" },
 		{ H2_MENU_SCREEN_PLAYER, "xbox_live_settings" },
 		{ H2_MENU_SCREEN_VIDEO, "resolution" },
@@ -3200,13 +3203,18 @@ static void h2_menu_lobby_bitmap(struct h2_menu_frame const *frame, char const *
 each, at the rows' left (pregame_lobby_speaker): the retail split screen
 and system link captures show it beside every player. HALO_H2_LOBBY_SPEAKER=0:
 none, as before */
-static void h2_menu_lobby_speaker(struct h2_menu_frame const *frame, long row)
+static void h2_menu_lobby_speaker(struct h2_menu_frame const *frame, long row, struct network_player const *player)
 {
 	struct h2_menu_file const *f = h2_menu.file;
 	char const *setting = getenv("HALO_H2_LOBBY_SPEAKER");
 	long k, seen = 0;
+	float alpha, tint[3];
 
 	if ((setting && !atoi(setting)) || !h2_menu_xbox())
+		return;
+	/* (Delta voice: bright while the player talks, dim while not, red
+	while muted here - h2_voice.c) */
+	if (!h2_voice_lobby_speaker(player, &alpha, tint))
 		return;
 	for (k = 0; k < f->bitmap_count; k++)
 	{
@@ -3214,7 +3222,9 @@ static void h2_menu_lobby_speaker(struct h2_menu_frame const *frame, long row)
 			continue;
 		if (seen++ == row)
 		{
-			h2_menu_draw_bitmap(frame, &f->bitmaps[k], h2_menu.bitmap_tags[k], (real)f->bitmaps[k].x, (real)f->bitmaps[k].y, 1.0f, 0.0f);
+			h2_menu_tint[0] = tint[0], h2_menu_tint[1] = tint[1], h2_menu_tint[2] = tint[2];
+			h2_menu_draw_bitmap(frame, &f->bitmaps[k], h2_menu.bitmap_tags[k], (real)f->bitmaps[k].x, (real)f->bitmaps[k].y, alpha, 0.0f);
+			h2_menu_tint_clear();
 			return;
 		}
 	}
@@ -3684,7 +3694,7 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 				}
 				h2_menu_draw_bitmaps(frame, owner, row == 0, x, y, 1.0f, (real)(system_milliseconds() - h2_menu.start_time) / 1000.0f);
 				h2_menu_tint_clear();
-				h2_menu_lobby_speaker(frame, row);
+				h2_menu_lobby_speaker(frame, row, player);
 				h2_menu_lobby_emblem(frame, owner, player, x, y, (real)lobby->player_step);
 				for (t = 0; t < h2_menu.file->text_count; t++)
 				{
@@ -5236,6 +5246,11 @@ static void h2_menu_campaign_refresh(short screen)
 		h2_party_fill(shown);
 		return;
 	}
+	if (h2_menu_dialog == _h2_menu_dialog_voice)
+	{
+		h2_voice_fill(shown);
+		return;
+	}
 	if (h2_menu_dialog == _h2_menu_dialog_friends)
 	{
 		struct delta_social_friend friends[ARK_MENU_FRIENDS_MOST];
@@ -5740,6 +5755,27 @@ static void h2_menu_choose(short screen, long item)
 	and mouse keys, over the menu) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "keyboard_menu_settings") && h2_menu_controls_page(0, FALSE))
 		return;
+	/* (Voice Output: VOICE, in CAMPAIGN OPTIONS' look - h2_voice.c) */
+	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "voice_output"))
+	{
+		h2_menu_dialog = _h2_menu_dialog_voice;
+		h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+		return;
+	}
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_voice)
+	{
+		if (!strcmp(id, "vback"))
+		{
+			h2_menu_back();
+			return;
+		}
+		if (h2_voice_choose(id))
+		{
+			h2_menu_sound(_h2_menu_sound_forward);
+			h2_menu_campaign_refresh(screen);
+		}
+		return;
+	}
 	/* (MEDIA, EXTRAS: their dialogs, in CAMPAIGN OPTIONS' look; CAMPAIGN
 	its own) */
 	if (screen == H2_MENU_SCREEN_MAIN)
@@ -7540,7 +7576,8 @@ made again as the Delta state comes) */
 	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
 		(h2_menu_dialog == _h2_menu_dialog_friends || h2_menu_dialog == _h2_menu_dialog_party));
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
-		(h2_menu_dialog == _h2_menu_dialog_friends || h2_menu_dialog == _h2_menu_dialog_party))
+		(h2_menu_dialog == _h2_menu_dialog_friends || h2_menu_dialog == _h2_menu_dialog_party ||
+			h2_menu_dialog == _h2_menu_dialog_voice))
 	{
 		static unsigned long made;
 
