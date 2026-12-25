@@ -21,6 +21,8 @@ rules:
   human turned beats the clock);
 - the option bytes of the built-in, where the mode plays (team Slayer
   alone), its kind byte and name;
+- a zombie's blow with its skull at a human riding a vehicle's seat that
+  shows strikes the rider, not the vehicle (in the active round alone);
 - this build plays it, and who is refused from a host's Infection.
 
 The rules are compiled as the builds with the layer have them
@@ -315,6 +317,31 @@ int main(void)
 	network_rules_infection_round_tick(&round_, 151, alive, 1, choose, NULL, picked, &picked_count);
 	CHECK(round_.state.phase == NETWORK_RULES_INFECTION_WAITING && picked_count == 0, "one living player at the countdown's end: waiting again");
 	alive[1] = 1;
+
+	/* a zombie's blow at a rider: the rider's, not the vehicle's */
+	{
+		struct network_rules_infection_blow blow = {NETWORK_RULES_INFECTION_ACTIVE, NETWORK_RULES_INFECTION_ZOMBIE, 1,
+			NETWORK_RULES_INFECTION_HUMAN, 1, 1, 0};
+		struct network_rules_infection_blow other;
+
+		CHECK(network_rules_infection_blow_strikes_rider(&blow), "a zombie's skull blow strikes a human in a seat");
+		other = blow; other.seat_hidden = 1;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not in a hidden seat");
+		other = blow; other.striker_holds_skull = 0;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not without its skull");
+		other = blow; other.striker_role = NETWORK_RULES_INFECTION_HUMAN;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not a human's blow");
+		other = blow; other.rider_role = NETWORK_RULES_INFECTION_ZOMBIE;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not at a zombie");
+		other = blow; other.rider_alive = 0;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not at a dead rider");
+		other = blow; other.rider_in_vehicle_seat = 0;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not at one in no vehicle's seat");
+		other = blow; other.phase = NETWORK_RULES_INFECTION_COUNTDOWN;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not before the round");
+		other = blow; other.phase = NETWORK_RULES_INFECTION_FINISHED;
+		CHECK(!network_rules_infection_blow_strikes_rider(&other), "... not after it");
+	}
 
 	/* the option bytes, and where the mode plays */
 	network_rules_mode_options_builtin(NETWORK_RULES_MODE_INFECTION, 0, options);

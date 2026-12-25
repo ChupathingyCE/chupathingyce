@@ -44,6 +44,7 @@ their engine, their traits and their Delta capabilities
 #include "players.h"
 #include "objects/objects.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
@@ -971,6 +972,44 @@ real game_mode_melee_damage_multiplier(
 	if (!unit || !infection_unit_holds_skull(unit))
 		return 1.0f;
 	return options_now()[NETWORK_RULES_OPTION_SKULL_DAMAGE] / 100.0f;
+}
+
+boolean game_mode_melee_strikes_rider(
+	long unit_index,
+	long rider_index)
+{
+	struct network_rules_infection_blow blow;
+	struct unit_datum *unit;
+	struct unit_datum *rider;
+	struct object_datum *vehicle;
+
+	if (!infection())
+		return FALSE;
+	unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+	rider = rider_index != NONE ? unit_try_and_get(rider_index) : NULL;
+	if (!unit || !rider || unit->unit.player_index == NONE || rider->unit.player_index == NONE)
+		return FALSE;
+	csmemset(&blow, 0, sizeof(blow));
+	blow.phase = infection_globals.round.state.phase;
+	blow.striker_role = infection_player_role(unit->unit.player_index);
+	blow.striker_holds_skull = infection_unit_holds_skull(unit);
+	blow.rider_role = infection_player_role(rider->unit.player_index);
+	blow.rider_alive = !TEST_FLAG(rider->object.damage_flags, _object_dead_bit);
+	vehicle = rider->object.parent_object_index != NONE ? object_try_and_get_and_verify_type(
+		rider->object.parent_object_index, _object_mask_vehicle) : NULL;
+	if (rider->object.type == _object_type_biped && vehicle)
+	{
+		struct unit_definition *definition = unit_definition_get(vehicle->definition_index);
+		short seat = rider->unit.parent_seat_index;
+
+		if (seat >= 0 && seat < definition->unit.seats.count)
+		{
+			blow.rider_in_vehicle_seat = TRUE;
+			blow.seat_hidden = TEST_FLAG(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat, struct unit_seat)->flags,
+				_unit_seat_invisible_bit) != 0;
+		}
+	}
+	return network_rules_infection_blow_strikes_rider(&blow) != 0;
 }
 
 boolean game_mode_can_delete_flag(

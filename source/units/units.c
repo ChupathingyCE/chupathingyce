@@ -9473,7 +9473,13 @@ void unit_cause_player_melee_damage(
 						struct object_datum *hit_object = object_get(hit_object_index);
 
 						if (hit_object->object.type!=_object_type_weapon &&
-							hit_object->object.parent_object_index!=NONE)
+							hit_object->object.parent_object_index!=NONE
+#ifdef HALO_GAME_BROWSER
+							/* port: a mode's blow that strikes the rider
+							itself (Infection's zombie: game_modes.c) */
+							&& !game_mode_melee_strikes_rider(unit_index, hit_object_index)
+#endif
+							)
 						{
 							hit_object_index = hit_object->object.parent_object_index;
 							hit_object = object_get(hit_object_index);
