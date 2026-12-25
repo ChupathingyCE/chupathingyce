@@ -213,8 +213,8 @@ symbols in this file:
 #include "real_math.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_buy_menu.h" /* port: port/common/modes/shadowrun/game/shadowrun_buy_menu.c */
 #include "shadowrun_test_carry.h"
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
@@ -767,7 +767,7 @@ static void handle_one_player_input(
 	}
 
 	/* port: the Shadowrun prototype's buy menu, magic wheel and casts take
-	their buttons and stick first (port/linux/game/shadowrun_buy_menu.c) */
+	their buttons and stick first (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 	if (shadowrun_mode_active())
 	{
 		shadowrun_buy_menu_player_input(local_player_index, &input.throttle.i, &input.throttle.j,
@@ -1389,7 +1389,7 @@ static void get_local_player_input_blob(
 					else
 					{
 						control->look_acceleration_time = 0.f;
-					} HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by Halo 2's look ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
+					} HALO2({ void h2_spec_look_pitch_ramp(short, real, real, real *); /* port: Halo 2 ramps the pitch as it does the yaw, by its own time and scale (h2_spec_play.c) */ h2_spec_look_pitch_ramp(local_player_index, clamped_pitch, time_delta_sec, &look_delta.pitch); }) HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by Halo 2's look ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
 
 					{
 						real_euler_angles2d target_angular_position;
@@ -1402,7 +1402,7 @@ static void get_local_player_input_blob(
 							&target_angular_position,
 							&target_angular_velocity);
 						{
-							/* no magnetism for the mouse (port/linux/src/xinput_sdl.c) */
+							/* no magnetism for the mouse (port/common/input/host/xinput_sdl.c) */
 							extern int halo_linux_mouse_aiming(short gamepad_index);
 
 							if (halo_linux_mouse_aiming(gamepad_index))
@@ -1450,7 +1450,7 @@ static void get_local_player_input_blob(
 						input->facing_delta.pitch = facing_scale * look_delta.pitch; HALO2({ void h2_spec_seat_look(long, short, real, real, real *); /* port: a Halo 2 driver's look rate (h2_spec_play.c) */ h2_spec_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); void vehphys1_seat_look(long, short, real, real, real *); /* port: a Halo 3 driver's look 2.0 -> 5.0 deg an update (h2_vehphys1.inc) */ vehphys1_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); })
 					}
 					{
-						/* direct mouse aim (port/linux/src/xinput_sdl.c) */
+						/* direct mouse aim (port/common/input/host/xinput_sdl.c) */
 						extern int halo_linux_mouse_look(short gamepad_index, real *yaw, real *pitch);
 						real mouse_yaw;
 						real mouse_pitch;
@@ -1487,7 +1487,7 @@ static void get_local_player_input_blob(
 					}
 #ifdef HALO_PORT_GYRO_AIM
 					{
-						/* port: the controller's gyroscope (port/linux/src/xinput_sdl.c),
+						/* port: the controller's gyroscope (port/common/input/host/xinput_sdl.c),
 						as the mouse's turn above, with its own invert; with
 						input.gyro_aim = "zoom" only while zoomed in, for fine aiming
 						(read and dropped otherwise, so that zooming in does not jump;
@@ -1581,7 +1581,7 @@ static void get_local_player_input_blob(
 							_unit_control_crouch_modifier_bit,
 							player_control_crouch_filter ?
 								player_control_crouch_filter(local_player_index, effective_buttons[_button_crouch]!=0) :
-								effective_buttons[_button_crouch]);
+								effective_buttons[_button_crouch]); HALO2({ boolean h2_spec_crouch_latch(short, boolean, boolean, real, boolean, boolean); /* port: Halo 2's crouch latches at its press, with the stick under half way or in the air (h2_spec_play.c) */ SET_FLAG(input->unit_control_flags, _unit_control_crouch_modifier_bit, h2_spec_crouch_latch(local_player_index, effective_buttons[_button_crouch] != 0, TEST_FLAG(biped->biped.flags, _biped_airborne_bit), magnitude_squared2d(&input->throttle), input_abstraction_port_crouch(gamepad_index), TEST_FLAG(input->unit_control_flags, _unit_control_crouch_modifier_bit))); })
 					}
 				}
 

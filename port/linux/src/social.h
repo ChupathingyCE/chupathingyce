@@ -235,6 +235,14 @@ struct social_friend
 	from before titles does, and for a friend not online or who hides it;
 	-1: one this build doesn't know) */
 	int title;
+	/* their party, as the site shows it to friends (party_size 0: none, or
+	not said): its size and largest, its title, whether this player is in
+	it and whether it takes them now */
+	int party_size;
+	int party_largest;
+	int party_title;
+	int party_with_you;
+	int party_joinable;
 	/* what they're doing and who their lobby takes, as their copy says it
 	("custom", "friends"; "" not said: a site or a copy from before) */
 	char activity[SOCIAL_PRESENCE_KEY_SIZE];
@@ -313,6 +321,8 @@ struct social_party_go
 	char join[SOCIAL_PARTY_LINK_SIZE];
 	char reason[16];
 	char error[96];
+	/* the leader's game's title (titles.h's; 0: Halo 1's, or not said) */
+	int title;
 };
 
 struct social_party
@@ -329,6 +339,9 @@ struct social_party
 	struct social_party_member members[SOCIAL_PARTY_LARGEST];
 	char tag[SOCIAL_PARTY_TAG_SIZE];
 	struct social_party_go go;
+	/* what the party plays, its leader's title (titles.h's; 0: not said, a
+	site from before titled parties: Halo 1's) */
+	int title;
 };
 
 /* a friend's invite to their party */
@@ -340,6 +353,8 @@ struct social_party_invite
 	int size;
 	long long time;
 	long long expires;
+	/* the party's title (titles.h's; 0: Halo 1's) */
+	int title;
 };
 
 /* ---------- RECENT: the Delta players this player shared a game with
@@ -601,7 +616,8 @@ const char *social_party_rule_next(const char *rule, int direction);
 /* /v1/party's request members besides the key: an action ("create",
 "invite" a handle, "accept" or "decline" a party ID, "join" a code,
 "leave", "kick" or "lead" a member ID, "rule" (who can join), "code" (a
-new party code), "go" an invite), with this copy's name (a quote or a
+new party code), "go" an invite, "join_friend" a friend's handle: the
+party they're in), with this copy's name (a quote or a
 backslash in it left out) and platform; -1 when something is not
 what the site could take, or does not fit */
 int social_party_fields(char *fields, int size, const char *action, const char *value, const char *name,

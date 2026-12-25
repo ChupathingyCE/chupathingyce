@@ -1582,7 +1582,7 @@ static void actors_update(short scene)
 	struct object_iterator iterator;
 	struct object_datum *object;
 
-	if (!h3m_actors.count || (getenv("HALO_H3_MENU_ACTORS") && !atoi(getenv("HALO_H3_MENU_ACTORS"))))
+	if (!h3m_actors.count || (HALO_ENV_TICK("HALO_H3_MENU_ACTORS") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_ACTORS"))))
 		return;
 	object_iterator_new(&iterator, _object_mask_all, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
@@ -2496,6 +2496,9 @@ static FILE *host_fopen(char const *path, char const *mode)
 default one, which has no folder) */
 static boolean profile_path(char *path, size_t size, int place)
 {
+	/* (the profile folder last found: with none in use, the engine forgets the one last used each time a level loads -
+	player_ui_remember_player1_profile -, and the front end's own level, read just after, then fell back to the defaults) */
+	static char known_directory[300];
 	long profile_index = player_ui_get_active_player_profile_index(0);
 	char directory[300];
 	char const *folder;
@@ -2506,7 +2509,11 @@ static boolean profile_path(char *path, size_t size, int place)
 	directory[0] = 0;
 	if (place)
 		profile_index = NONE;
-	if (profile_index != NONE && player_profile_get_enclosing_directory_path(profile_index, directory) && (n = strlen(directory)) > 0)
+	if (profile_index != NONE && player_profile_get_enclosing_directory_path(profile_index, directory) && directory[0])
+		snprintf(known_directory, sizeof(known_directory), "%s", directory);
+	else
+		snprintf(directory, sizeof(directory), "%s", place ? "" : known_directory);
+	if (!place && (n = strlen(directory)) > 0)
 	{
 		snprintf(path, size, "%s%shalo3_profile.txt", directory, directory[n - 1] == '\\' || directory[n - 1] == '/' ? "" : "\\");
 		return TRUE;
@@ -2901,6 +2908,40 @@ boolean h3_menu_crouch_toggles(void)
 	if (!h3p.read)
 		profile_read();
 	return h3p.options[_h3m_slot_controls][5] == H3M_CROUCH_TOGGLE;
+}
+
+/* SCREEN BRIGHTNESS for the basic front end (h3_menu_basic.c: files without mainmenu.map have no settings pane):
+the step in force, 0 darkest to 4 brightest, 2 the picture as drawn; delta moves it one step (round, as the pane's
+spinner goes) and keeps it with Halo 3's settings, as the settings pane does. NONE while Halo 3 is not the game
+being played. Read again once another profile plays (the basic front end's PROFILE row), so one profile's settings
+are never saved over another's */
+int h3_menu_brightness_step(int delta)
+{
+	static boolean read_once;
+	static long read_for;
+	short *brightness = &h3p.options[_h3m_slot_display][1];
+	long profile_index;
+	short wanted;
+
+	if (!halo3_mode_active())
+		return NONE;
+	profile_index = player_ui_get_active_player_profile_index(0);
+	if (!h3p.read || !read_once || profile_index != read_for)
+	{
+		profile_read();
+		read_once = TRUE;
+		read_for = profile_index;
+	}
+	wanted = (short)((*brightness + (delta < 0 ? 4 : delta > 0 ? 1 : 0)) % 5);
+	if (wanted != *brightness)
+	{
+		*brightness = wanted;
+		game_settings_apply();
+		profile_save();
+		/* (a profile made for the save is the one these settings are now read for) */
+		read_for = player_ui_get_active_player_profile_index(0);
+	}
+	return *brightness;
 }
 
 static unsigned long profile_color(short row)
@@ -3698,6 +3739,8 @@ static void named_string(struct h3_cache *cache, struct h3m_screen const *screen
 }
 
 static void screen_open(short screen, short focus);
+static boolean h3o_network_accept(short focus);
+static void h3o_live_gone(void);
 
 static void h3m_load(void)
 {
@@ -4035,6 +4078,29 @@ static void h3m_load(void)
 			platform_log("h3 menu: back to the custom games lobby (%s)", h3o.network == H3_NET_LOCAL ? "local" : "system link");
 		}
 	}
+	/* (loaded again under XBOX LIVE GAMES: a join its host refused once connected - its files, full - sends this
+	machine through this engine's main menu, and the front end's level is loaded anew at its main menu. The list
+	again, with why, as it was left - or as the lobby's game going would have left it) */
+	if (h3m.loaded && h3m.depth == 1 && (h3o.live_gone_said || (h3o.live && !h3_net_lobby_kept(NULL))))
+	{
+		char said[sizeof(h3o.live_note)];
+		boolean was_said = h3o.live_gone_said;
+
+		snprintf(said, sizeof(said), "%s", h3o.live_note);
+		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
+		if (was_said)
+		{
+			screen_open(_h3m_screen_network, 0);
+			h3o_network_accept(0);
+			snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", said);
+			h3o.live_note_row = NONE;
+			h3o.live_gone_said = TRUE;
+		}
+		else
+			h3o_live_gone();
+		h3m.leaving = NONE;
+		platform_log("h3 menu: back to XBOX LIVE GAMES (%s)", h3o.live_note);
+	}
 	appearance_apply();
 	platform_log("h3 menu: %ld animations, %ld collections", h3m.animation_count, h3m.collection_count);
 	platform_log("h3 menu: %s: %ld textures, %ld camera points, %ld text colours", h3m.loaded ? "Halo 3's front end" : "not read: this engine's menus",
@@ -4068,23 +4134,17 @@ static int wide_compare(wchar_t const *a, wchar_t const *b)
 	return (int)*a - (int)*b;
 }
 
+/* (the lobby not shown - custom games' or Forge's - keeps its own map: lobby_map_for) */
+static short h3m_map_other = -1;
 static short map_order[NUMBEROF(h3m_maps)];
 static short map_order_count;
 static boolean map_order_made;
 
-/* whether a map is listed: the disc's always (as before), a map pack's level when its map is in the folder */
+/* whether a map is listed: its map is in the folder and is one of the files in use (halo2_mode.c) - the disc's levels
+too, which were listed unseen: a folder may lack one, or hold the other set's (MCC's map in a folder of the disc's) */
 static boolean map_installed(short map)
 {
-	char path[512];
-	FILE *file;
-
-	if (map < H3M_DISC_MAPS)
-		return TRUE;
-	snprintf(path, sizeof(path), "%s%s.map", H3_MAPS_FOLDER, h3m_maps[map]);
-	if (!(file = fopen(path, "rb")))
-		return FALSE;
-	fclose(file);
-	return TRUE;
+	return halo2_mode_multiplayer_map(h3m_maps[map]);
 }
 
 /* the maps listed, in their names' order */
@@ -4108,7 +4168,24 @@ static short map_rows(void)
 			}
 		map_order_made = h3m.map_names[0][0] != 0;
 		if (map_order_made)
-			platform_log("h3 menu: %d maps listed (%d of the map packs')", (int)map_order_count, (int)(map_order_count - H3M_DISC_MAPS));
+		{
+			short disc = 0;
+			boolean listed = FALSE, other_listed = FALSE;
+
+			for (k = 0; k < map_order_count; k++)
+			{
+				disc += map_order[k] < H3M_DISC_MAPS;
+				listed |= map_order[k] == h3m.map;
+				other_listed |= map_order[k] == h3m_map_other;
+			}
+			platform_log("h3 menu: %d maps listed (%d of the disc's %d, %d of the map packs')", (int)map_order_count, (int)disc,
+				(int)H3M_DISC_MAPS, (int)(map_order_count - disc));
+			/* (the lobbies' maps, the custom games' and Forge's: listed ones) */
+			if (map_order_count > 0 && !listed)
+				h3m.map = map_order[0];
+			if (map_order_count > 0 && h3m_map_other >= 0 && !other_listed)
+				h3m_map_other = map_order[0];
+		}
 	}
 	return map_order_count;
 }
@@ -4457,7 +4534,7 @@ static void screen_blur_draw(struct h3m_bitmap const *b, float top, float left)
 	y0 = (h3m_top + h3m_scale_y * top) / h3m_view_height;
 	x1 = x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]) / h3m_view_width;
 	y1 = y0 + h3m_scale_y * (float)(b->bounds[2] - b->bounds[0]) / h3m_view_height;
-	if (getenv("HALO_H3_MENU_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_MENU_LOG"))
 	{
 		static int logged;
 
@@ -4473,7 +4550,7 @@ static void screen_blur_draw(struct h3m_bitmap const *b, float top, float left)
 	was blurred in the upper left (a soft band over the horizon) and not behind the panel; the
 	lobby's column, nearly the frame's height, hid it. Given mirrored, so it lands where the
 	widget is. HALO_H3_MENU_BLUR_FLIP=0: as before) */
-	if (!(getenv("HALO_H3_MENU_BLUR_FLIP") && !atoi(getenv("HALO_H3_MENU_BLUR_FLIP"))))
+	if (!(HALO_ENV_TICK("HALO_H3_MENU_BLUR_FLIP") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_BLUR_FLIP"))))
 	{
 		float top_given = 1.0f - y1, bottom_given = 1.0f - y0;
 
@@ -4955,7 +5032,7 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 	/* (a text's scale and rotation animations: one transform of its pixels about the animation's
 	origins on its bounds, as a bitmap's corners take - scaled, then turned clockwise. Before,
 	texts were neither scaled nor turned) */
-	transformed = (h3m_extra.scale || h3m_extra.rotate) && !(getenv("HALO_H3_MENU_TEXT_TRANSFORM") && !atoi(getenv("HALO_H3_MENU_TEXT_TRANSFORM")));
+	transformed = (h3m_extra.scale || h3m_extra.rotate) && !(HALO_ENV_TICK("HALO_H3_MENU_TEXT_TRANSFORM") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_TEXT_TRANSFORM")));
 	if (transformed)
 	{
 		float wide = width, high = bottom - top, ox, oy, sx = 1.0f, sy = 1.0f, c = 1.0f, sn = 0.0f, px, py, qx, qy;
@@ -5160,7 +5237,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 
 	static unsigned long logged_screens;
 
-	if (getenv("HALO_H3_MENU_LOG") && which < 32 && !(logged_screens & (1UL << which)))
+	if (HALO_ENV_TICK("HALO_H3_MENU_LOG") && which < 32 && !(logged_screens & (1UL << which)))
 	{
 		logged_screens |= 1UL << which;
 		for (k = 0; k < screen->text_count; k++)
@@ -5448,7 +5525,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			title update's there - 1.2 on the captures. This is the disc's own game, no update:
 			1.0; HALO_H3_MENU_VERSION another, empty none. Dim, as the captures. None by default - Xenia, the
 			disc with no title update, shows nothing there) */
-			char const *version = getenv("HALO_H3_MENU_VERSION") ? getenv("HALO_H3_MENU_VERSION") : "";
+			char const *version = HALO_ENV_TICK("HALO_H3_MENU_VERSION") ? HALO_ENV_TICK("HALO_H3_MENU_VERSION") : "";
 
 			if (!version[0])
 				continue;
@@ -5764,6 +5841,8 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 				if (h3o.live_list && h3o.online[row].bots > 0)
 					snprintf(line + strlen(line), sizeof(line) - strlen(line), "  +%d bot%s", (int)h3o.online[row].bots,
 						h3o.online[row].bots == 1 ? "" : "s");
+				if (h3o.live_list && h3o.online[row].locked)
+					snprintf(line + strlen(line), sizeof(line) - strlen(line), "  (password)");
 				for (j = 0; line[j] && n < (long)NUMBEROF(variant) - 1; j++)
 					variant[n++] = (wchar_t)line[j];
 				variant[n] = 0;
@@ -5905,7 +5984,7 @@ static void screen_draw(short which, short focus)
 		/* (the Forge lobby: no game type's picture; the Theater's: the unknown film's alone) */
 		/* (Forge's own - the sandbox engine's icon over the map's picture, as Xenia's - drawn below) */
 		if ((which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater || which == _h3m_screen_lobby_matchmaking) &&
-			((!strcmp(b->name, "gametype_image") && (which != _h3m_screen_lobby_forge || (getenv("HALO_H3_MENU_FORGE_ICON") && !atoi(getenv("HALO_H3_MENU_FORGE_ICON"))))) ||
+			((!strcmp(b->name, "gametype_image") && (which != _h3m_screen_lobby_forge || (HALO_ENV_TICK("HALO_H3_MENU_FORGE_ICON") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_FORGE_ICON"))))) ||
 			!strcmp(b->name, "difficulty_image") ||
 			((which == _h3m_screen_lobby_theater || which == _h3m_screen_lobby_matchmaking) && !strcmp(b->name, "map_image"))))
 			continue;
@@ -6182,7 +6261,7 @@ static void screen_draw(short which, short focus)
 		/* (the unfocused row by default: the 360's lobby shows the local player's
 		row so, name alone in the bar - the focused one's raised name and
 		service tag under it crowded the bar. HALO_H3_ROSTER_HILITE=1: focused) */
-		boolean hilite = getenv("HALO_H3_ROSTER_HILITE") && atoi(getenv("HALO_H3_ROSTER_HILITE"));
+		boolean hilite = HALO_ENV_TICK("HALO_H3_ROSTER_HILITE") && atoi(HALO_ENV_TICK("HALO_H3_ROSTER_HILITE"));
 		/* (ring_of_light: the voice ring left of the bar - the reference lobby shows it, empty, by the player's row) */
 		static char const *const plain[] = { "base_color", "player_emblem", "rank_tray", "skill_level", "experience", "name", "ring_of_light" };
 		static char const *const lit[] = { "base_color", "base_color_hilite", "player_emblem_hilite", "rank_tray_hilite", "skill_level_hilite",
@@ -6231,7 +6310,7 @@ static void screen_draw(short which, short focus)
 				/* (in the Forge lobby the bar is the player's team's - red, as Xenia's (its bar 114 40 51 on the
 				screen; the steel's 0x5E6A73 is drawn 129 137 147 here, so 0x531D25) -, HALO_H3_FORGE_TEAM_COLOR RRGGBB) */
 				unsigned long rgb = which == _h3m_screen_lobby_forge ?
-					(getenv("HALO_H3_FORGE_TEAM_COLOR") ? strtoul(getenv("HALO_H3_FORGE_TEAM_COLOR"), NULL, 16) : 0x531D25UL) : player_color();
+					(HALO_ENV_TICK("HALO_H3_FORGE_TEAM_COLOR") ? strtoul(HALO_ENV_TICK("HALO_H3_FORGE_TEAM_COLOR"), NULL, 16) : 0x531D25UL) : player_color();
 
 				/* (a team game's rows in their team's colour - red as the Forge lobby's, blue Halo 3's -, another
 				player's in the default steel) */
@@ -6354,11 +6433,11 @@ static void track_update(unsigned long now, boolean restart)
 {
 	static short track = NONE, order[H3M_TRACKS], order_at = H3M_TRACKS;
 	static unsigned long started;
-	boolean drift = !(getenv("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(getenv("HALO_H3_MENU_CAMERA_DRIFT")));
+	boolean drift = !(HALO_ENV_TICK("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_CAMERA_DRIFT")));
 	/* (the script's own speed: "camera_set_animation_relative_with_speed ... camera_path_mainN none
 	xxxanchorxxx 0.5", then "sleep 1599" - a track's 799 frames last 53 s, and the next one
 	starts with a cut: no fade in the script. Speed 1 was assumed before) */
-	float speed = getenv("HALO_H3_MENU_TRACK_SPEED") ? (float)atof(getenv("HALO_H3_MENU_TRACK_SPEED")) : 0.5f;
+	float speed = HALO_ENV_TICK("HALO_H3_MENU_TRACK_SPEED") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_TRACK_SPEED")) : 0.5f;
 	struct h3m_track const *t;
 	float frame_real, blend, place[7], anchor[4], turned[3], q[4], axis[3];
 	long frame, next;
@@ -6371,7 +6450,7 @@ static void track_update(unsigned long now, boolean restart)
 	{
 		static boolean dumped;
 
-		if (!dumped && getenv("HALO_H3_MENU_TRACK_DUMP"))
+		if (!dumped && HALO_ENV_TICK("HALO_H3_MENU_TRACK_DUMP"))
 		{
 			short k;
 
@@ -6400,7 +6479,7 @@ static void track_update(unsigned long now, boolean restart)
 	if (track != NONE)
 	{
 		t = &h3m_path.tracks[track];
-		if ((float)(now - started) * 0.03f * speed >= (float)(t->frames - 1) && drift && !getenv("HALO_H3_MENU_TRACK_FRAME"))
+		if ((float)(now - started) * 0.03f * speed >= (float)(t->frames - 1) && drift && !HALO_ENV_TICK("HALO_H3_MENU_TRACK_FRAME"))
 			track = NONE;
 	}
 	if (track == NONE)
@@ -6431,8 +6510,8 @@ static void track_update(unsigned long now, boolean restart)
 				order_at = 0;
 			}
 			track = order[order_at++];
-			if (getenv("HALO_H3_MENU_TRACK"))
-				track = (short)(atoi(getenv("HALO_H3_MENU_TRACK")) % H3M_TRACKS);
+			if (HALO_ENV_TICK("HALO_H3_MENU_TRACK"))
+				track = (short)(atoi(HALO_ENV_TICK("HALO_H3_MENU_TRACK")) % H3M_TRACKS);
 			else if (!drift)
 				track = 0;
 			if (!h3m_path.tracks[track].places)
@@ -6446,8 +6525,8 @@ static void track_update(unsigned long now, boolean restart)
 	}
 	t = &h3m_path.tracks[track];
 	frame_real = (float)(now - started) * 0.03f * speed;
-	if (getenv("HALO_H3_MENU_TRACK_FRAME"))
-		frame_real = (float)atof(getenv("HALO_H3_MENU_TRACK_FRAME"));
+	if (HALO_ENV_TICK("HALO_H3_MENU_TRACK_FRAME"))
+		frame_real = (float)atof(HALO_ENV_TICK("HALO_H3_MENU_TRACK_FRAME"));
 	else if (!drift)
 		frame_real = (float)(t->frames / 3);
 	h3m_track_shown = track;
@@ -6476,7 +6555,7 @@ static void track_update(unsigned long now, boolean restart)
 	/* (the anchor's facing: its yaw about z) */
 	anchor[0] = anchor[1] = 0.0f;
 	{
-		float yaw = h3m_path.anchor_yaw + (getenv("HALO_H3_MENU_TRACK_YAW") ? (float)atof(getenv("HALO_H3_MENU_TRACK_YAW")) * 0.0174533f : 0.0f);
+		float yaw = h3m_path.anchor_yaw + (HALO_ENV_TICK("HALO_H3_MENU_TRACK_YAW") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_TRACK_YAW")) * 0.0174533f : 0.0f);
 
 		anchor[2] = sinf(0.5f * yaw);
 		anchor[3] = cosf(0.5f * yaw);
@@ -6489,7 +6568,7 @@ static void track_update(unsigned long now, boolean restart)
 	{
 		/* (the camera node looks along its own x, z up - as this engine's nodes; tests:
 		HALO_H3_MENU_TRACK_AXIS=1 -x, 2 +y, 3 -y, 4 -z (up x), 5 +z (up x)) */
-		int which = getenv("HALO_H3_MENU_TRACK_AXIS") ? atoi(getenv("HALO_H3_MENU_TRACK_AXIS")) : 0;
+		int which = HALO_ENV_TICK("HALO_H3_MENU_TRACK_AXIS") ? atoi(HALO_ENV_TICK("HALO_H3_MENU_TRACK_AXIS")) : 0;
 		static float const forwards[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, -1 }, { 0, 0, 1 } };
 		static float const ups[6][3] = { { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 1, 0, 0 }, { 1, 0, 0 } };
 
@@ -6502,11 +6581,11 @@ static void track_update(unsigned long now, boolean restart)
 		up.i = turned[0], up.j = turned[1], up.k = turned[2];
 	}
 	/* (tests: HALO_H3_MENU_TRACK_AT="x y z yaw pitch" - the tracks' camera held there, degrees: the scene seen from outside) */
-	if (getenv("HALO_H3_MENU_TRACK_AT"))
+	if (HALO_ENV_TICK("HALO_H3_MENU_TRACK_AT"))
 	{
 		float at[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 
-		sscanf(getenv("HALO_H3_MENU_TRACK_AT"), "%f %f %f %f %f", &at[0], &at[1], &at[2], &at[3], &at[4]);
+		sscanf(HALO_ENV_TICK("HALO_H3_MENU_TRACK_AT"), "%f %f %f %f %f", &at[0], &at[1], &at[2], &at[3], &at[4]);
 		position.x = at[0], position.y = at[1], position.z = at[2];
 		at[3] *= 0.0174533f, at[4] *= 0.0174533f;
 		forward.i = cosf(at[4]) * cosf(at[3]), forward.j = cosf(at[4]) * sinf(at[3]), forward.k = sinf(at[4]);
@@ -6518,7 +6597,7 @@ static void track_update(unsigned long now, boolean restart)
 	{
 		static unsigned long logged;
 
-		if (getenv("HALO_H3_MENU_LOG") && (long)(now - logged) > 5000)
+		if (HALO_ENV_TICK("HALO_H3_MENU_LOG") && (long)(now - logged) > 5000)
 		{
 			logged = now;
 			platform_log("h3 menu: track %d frame %ld: camera %.1f %.1f %.1f forward %.2f %.2f %.2f up %.2f %.2f %.2f", (int)track + 1, frame,
@@ -6538,19 +6617,19 @@ static void camera_update(short set, unsigned long now)
 	static short shown_item = NONE;
 	static short leg;
 	static unsigned long leg_end;
-	boolean drift = !(getenv("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(getenv("HALO_H3_MENU_CAMERA_DRIFT")));
+	boolean drift = !(HALO_ENV_TICK("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_CAMERA_DRIFT")));
 	short current = set;
 	char name[40];
 	long k;
 
 	/* (tests: HALO_H3_MENU_CAMERA=name - that camera point, held, whatever is focused) */
-	if (getenv("HALO_H3_MENU_CAMERA") && (k = camera_find(getenv("HALO_H3_MENU_CAMERA"))) != NONE)
+	if (HALO_ENV_TICK("HALO_H3_MENU_CAMERA") && (k = camera_find(HALO_ENV_TICK("HALO_H3_MENU_CAMERA"))) != NONE)
 	{
 		if (h3m.camera_shown != k)
 			camera_to(k, 0);
 		return;
 	}
-	if (current == NONE && h3m_path.anchored && !(getenv("HALO_H3_MENU_TRACKS") && !atoi(getenv("HALO_H3_MENU_TRACKS"))))
+	if (current == NONE && h3m_path.anchored && !(HALO_ENV_TICK("HALO_H3_MENU_TRACKS") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_TRACKS"))))
 	{
 		track_update(now, shown_item != NONE - 1);
 		shown_item = NONE - 1;
@@ -6709,8 +6788,8 @@ static void music_update(unsigned long now)
 	{
 		started = TRUE;
 		generation = h3m.generation;
-		music.state = getenv("HALO_H3_MENU_MUSIC") && !atoi(getenv("HALO_H3_MENU_MUSIC")) ? 2 : -1;
-		air.gain = getenv("HALO_H3_MENU_AMBIENCE") ? (float)atof(getenv("HALO_H3_MENU_AMBIENCE")) : 0.5f;
+		music.state = HALO_ENV_TICK("HALO_H3_MENU_MUSIC") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_MUSIC")) ? 2 : -1;
+		air.gain = HALO_ENV_TICK("HALO_H3_MENU_AMBIENCE") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_AMBIENCE")) : 0.5f;
 		air.state = air.gain > 0.0f ? -1 : 2;
 	}
 	loop_update(&music, now);
@@ -6726,7 +6805,7 @@ static unsigned long h3m_idle_since;
 static boolean attract_update(unsigned long now, short screen)
 {
 	static short next;
-	float seconds = getenv("HALO_H3_MENU_ATTRACT_SECONDS") ? (float)atof(getenv("HALO_H3_MENU_ATTRACT_SECONDS")) : 300.0f;
+	float seconds = HALO_ENV_TICK("HALO_H3_MENU_ATTRACT_SECONDS") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_ATTRACT_SECONDS")) : 300.0f;
 
 	if (bink_playback_active())
 	{
@@ -6923,7 +7002,6 @@ static short scene_of_stack(void);
 /* (the custom games lobby and the Forge lobby keep a map each - a new profile's The Pit and Construct, as
 Xenia shows them: h3m.map is the shown lobby's, the other's kept here, swapped as Forge's lobby is opened or left for the
 custom games') */
-static short h3m_map_other = -1;
 static boolean h3m_map_forge;
 
 static void lobby_map_for(short screen)
@@ -6931,6 +7009,9 @@ static void lobby_map_for(short screen)
 	boolean forge = screen == _h3m_screen_lobby_forge;
 	short k, t;
 
+	/* (a lobby's map is a listed one: the list, made here if not yet, moves it when it is not) */
+	if (screen == _h3m_screen_lobby || forge)
+		map_rows();
 	if ((screen != _h3m_screen_lobby && !forge) || forge == h3m_map_forge)
 		return;
 	if (h3m_map_other < 0)
@@ -6939,6 +7020,9 @@ static void lobby_map_for(short screen)
 		for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
 			if (!strcmp(h3m_maps[k], "construct"))
 				h3m_map_other = k;
+		/* (a listed one, where Construct is not) */
+		if (!map_installed(h3m_map_other) && map_rows() > 0)
+			h3m_map_other = map_order[0];
 	}
 	t = h3m.map;
 	h3m.map = h3m_map_other;
@@ -7171,6 +7255,7 @@ static boolean h3o_network_accept(short focus)
 		}
 		h3o.sub = NONE;
 		h3o.live_list = TRUE;
+		h3o.live_gone_said = FALSE;
 		h3o.online_at = 0;
 		h3o.live_note[0] = 0;
 		h3o.live_note_row = NONE;
@@ -7243,9 +7328,35 @@ static boolean h3o_browser_accept(short focus)
 	return TRUE;
 }
 
+/* an Xbox LIVE lobby's game is gone - its host left, the join refused or not reached -: XBOX LIVE GAMES again, its line
+saying why (the host's refusal or this machine's own check's - full, another version, its files -, as Halo 2's join
+says it). Its screen is the custom games lobby */
+static void h3o_live_gone(void)
+{
+	char const *refusal = h3_net_join_refusal();
+	char line[sizeof(h3o.live_note)];
+
+	snprintf(line, sizeof(line), "%s", refusal[0] ? refusal : h3o.live_reached ? "The game is no longer available." :
+		"That game could not be joined.");
+	h3o.live = FALSE;
+	h3o.network = H3_NET_LOCAL;
+	h3o.start_pending = FALSE;
+	platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
+	screen_open(_h3m_screen_network, 0);
+	h3o_network_accept(0);
+	snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
+	h3o.live_note_row = NONE;
+	/* (the list says why: said again if the front end's level is loaded again under it, h3m_load) */
+	h3o.live_gone_said = TRUE;
+}
+
 /* (each frame) LOCAL's START GAME waiting for its players; SYSTEM LINK GAMES' rows */
 static void h3o_update(short screen)
 {
+	h3o_online_follow(screen == _h3m_screen_browser && h3o.live_list);
+	/* (the list left: its reason is no longer said again) */
+	if (h3o.live_gone_said && !(screen == _h3m_screen_browser && h3o.live_list))
+		h3o.live_gone_said = FALSE;
 	if (h3o.start_pending)
 	{
 		struct h3_net_player players[16];
@@ -7305,20 +7416,7 @@ static void h3o_update(short screen)
 	}
 	if (h3o.live && screen == _h3m_screen_lobby && !h3_net_lobby_kept(NULL))
 	{
-		/* (never reached: the host's refusal said - another version, full, files -, as Halo 2's join says it) */
-		char const *refusal = !h3o.live_reached ? network_game_client_refusal() : "";
-		char line[96];
-
-		snprintf(line, sizeof(line), "%s", h3o.live_reached ? "The game is no longer available." : refusal && refusal[0] ? refusal :
-			"That game could not be joined.");
-		h3o.live = FALSE;
-		h3o.network = H3_NET_LOCAL;
-		h3o.start_pending = FALSE;
-		platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
-		screen_open(_h3m_screen_network, 0);
-		h3o_network_accept(0);
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
-		h3o.live_note_row = NONE;
+		h3o_live_gone();
 		return;
 	}
 	/* (XBOX LIVE GAMES' join asked for and not begun - internet play off, the invite cut short -: said) */
@@ -7862,7 +7960,7 @@ boolean h3_menu_main_up(void)
 
 boolean h3_menu_wanted(void)
 {
-	char const *setting = getenv("HALO_H3_MENU");
+	char const *setting = HALO_ENV_TICK("HALO_H3_MENU");
 
 	return !h3m.declined && !(setting && !atoi(setting));
 }
@@ -7885,7 +7983,7 @@ void h3_menu_update(void)
 	{
 		static real saved_far_clip;
 		static boolean far_clip_set;
-		real wanted = getenv("HALO_H3_MENU_FAR_CLIP") ? (real)atof(getenv("HALO_H3_MENU_FAR_CLIP")) : H3M_FAR_CLIP;
+		real wanted = HALO_ENV_TICK("HALO_H3_MENU_FAR_CLIP") ? (real)atof(HALO_ENV_TICK("HALO_H3_MENU_FAR_CLIP")) : H3M_FAR_CLIP;
 
 		if (h3_menu_scene() && wanted > 0.0f && !far_clip_set)
 		{
@@ -7913,19 +8011,20 @@ void h3_menu_update(void)
 		only the sky model's terrain beyond the dome, one flat tone to a straight horizon, and the skyline stood on
 		that edge. The terrain and the skyline are hazed vertex by vertex in the make now (h3_level.c, haze_texel).
 		HALO_H3_MENU_FOG=1: the plane, the earlier look) */
-		int wanted = h3_menu_scene() && getenv("HALO_H3_MENU_FOG") && atoi(getenv("HALO_H3_MENU_FOG"));
+		int wanted = h3_menu_scene() && HALO_ENV_TICK("HALO_H3_MENU_FOG") && atoi(HALO_ENV_TICK("HALO_H3_MENU_FOG"));
 
 		if (wanted != ground_set)
 		{
 			ground_set = wanted;
-			h3_frame_sky_ground_set(wanted, getenv("HALO_H3_MENU_FOG_PLANE") ? (float)atof(getenv("HALO_H3_MENU_FOG_PLANE")) : -308.5f,
-				getenv("HALO_H3_MENU_FOG_GAIN") ? (float)atof(getenv("HALO_H3_MENU_FOG_GAIN")) : 1.0f);
+			h3_frame_sky_ground_set(wanted, HALO_ENV_TICK("HALO_H3_MENU_FOG_PLANE") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FOG_PLANE")) : -308.5f,
+				HALO_ENV_TICK("HALO_H3_MENU_FOG_GAIN") ? (float)atof(HALO_ENV_TICK("HALO_H3_MENU_FOG_GAIN")) : 1.0f);
 		}
 	}
 	/* (the custom games lobby's network game: h3_net.c - whatever level is up) */
 	h3_net_update();
 	if (!h3_menu_scene())
 	{
+		h3o_online_follow(FALSE);
 		h3_frame_screen_effect_set(NULL);
 		/* (a level started without the menu - HALO_H3_START_MISSION, a map asked for -: the saved
 		settings read and set in the game all the same - brightness, subtitles, crouch; before, the defaults) */
@@ -7970,7 +8069,7 @@ void h3_menu_update(void)
 	{
 		boolean on = TRUE;
 		short k;
-		char const *setting = getenv("HALO_H3_MENU_SCREEN_EFFECT");
+		char const *setting = HALO_ENV_TICK("HALO_H3_MENU_SCREEN_EFFECT");
 
 		if (setting && atoi(setting) == 2)
 		{
@@ -7991,11 +8090,37 @@ void h3_menu_update(void)
 		return;
 	rows = screen_row_count(screen);
 	scripted = test_press();
+	/* (XBOX LIVE GAMES' password line: the keyboard types it; left with the list) */
+	if (h3o.password.on && (screen != _h3m_screen_browser || !h3o.live_list))
+		h3_net_password_close(&h3o.password);
+	if (h3o.password.on)
+		h3_net_password_keys(&h3o.password);
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
 	{
 		if (!pressed((short)input, now) && scripted != input)
 			continue;
 		h3m_idle_since = now;
+		/* (a password being typed: up and down change its caret's character, left and right move the caret, A tries it,
+		B leaves the line; no other button is a menu's - the keyboard's X, E and Q are letters of it) */
+		if (h3o.password.on)
+		{
+			if (input == _h3m_up || input == _h3m_down)
+				h3_net_password_letter(&h3o.password, (short)(input == _h3m_up ? 1 : -1));
+			else if (input == _h3m_left || input == _h3m_right)
+				h3_net_password_move(&h3o.password, (short)(input == _h3m_left ? -1 : 1));
+			else if (input == _h3m_back)
+				h3_net_password_close(&h3o.password);
+			else if (input == _h3m_accept)
+			{
+				sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
+				return;
+			}
+			else
+				continue;
+			sound_play(input == _h3m_back ? H3_MENU_SOUND_BACK : input == _h3m_left || input == _h3m_right ? H3_MENU_SOUND_CURSOR_HORIZONTAL :
+				H3_MENU_SOUND_CURSOR);
+			break;
+		}
 		switch (input)
 		{
 		/* (Halo 3's interface sounds, one for every action: the cursor's, A, B, Start, and the
@@ -8207,7 +8332,7 @@ int h3_menu_draw(void)
 			since = system_milliseconds();
 		}
 		if (h3_frame_enabled() && !h3_frame_scene_lit() && system_milliseconds() - since < 1500 &&
-			!(getenv("HALO_H3_MENU_WAIT") && !atoi(getenv("HALO_H3_MENU_WAIT"))))
+			!(HALO_ENV_TICK("HALO_H3_MENU_WAIT") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_WAIT"))))
 		{
 			return TRUE;
 		}
@@ -8219,7 +8344,7 @@ int h3_menu_draw(void)
 	{
 		float sx = width / (float)H3M_FRAME_WIDTH, sy = height / (float)H3M_FRAME_HEIGHT;
 
-		if (sy > sx && sy < sx * 1.02f && !(getenv("HALO_H3_MENU_FILL") && !atoi(getenv("HALO_H3_MENU_FILL"))))
+		if (sy > sx && sy < sx * 1.02f && !(HALO_ENV_TICK("HALO_H3_MENU_FILL") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_FILL"))))
 		{
 			h3m_scale_y = sy;
 			h3m_top = 0.0f;
@@ -8236,14 +8361,14 @@ int h3_menu_draw(void)
 	H3M_CROSSFADE_MS under the screens' own transition; before, the camera cut under the black
 	curtain's blink. The frame is kept each frame no fade runs. A STAND-IN's length: no 360 capture
 	of a transition was found. HALO_H3_MENU_CROSSFADE=0: the cut; HALO_H3_MENU_CROSSFADE_MS) */
-	if (halo_screen_hold_pass && !(getenv("HALO_H3_MENU_CROSSFADE") && !atoi(getenv("HALO_H3_MENU_CROSSFADE"))) && animations_on())
+	if (halo_screen_hold_pass && !(HALO_ENV_TICK("HALO_H3_MENU_CROSSFADE") && !atoi(HALO_ENV_TICK("HALO_H3_MENU_CROSSFADE"))) && animations_on())
 	{
 		static short scene_before = NONE - 2;
 		static unsigned long fade_at;
 		static boolean fading;
 		short scene = scene_of_stack();
 		unsigned long now = ui_now();
-		long length = getenv("HALO_H3_MENU_CROSSFADE_MS") ? atol(getenv("HALO_H3_MENU_CROSSFADE_MS")) : H3M_CROSSFADE_MS;
+		long length = HALO_ENV_TICK("HALO_H3_MENU_CROSSFADE_MS") ? atol(HALO_ENV_TICK("HALO_H3_MENU_CROSSFADE_MS")) : H3M_CROSSFADE_MS;
 
 		if (scene != scene_before)
 		{
@@ -8267,7 +8392,7 @@ int h3_menu_draw(void)
 		unsigned long now = ui_now();
 		short top = (short)(h3m.depth - 1), k;
 		boolean frame = h3m.screens[_h3m_screen_start_menu].read &&
-			!(getenv("HALO_H3_START_MENU_FRAME") && !atoi(getenv("HALO_H3_START_MENU_FRAME")));
+			!(HALO_ENV_TICK("HALO_H3_START_MENU_FRAME") && !atoi(HALO_ENV_TICK("HALO_H3_START_MENU_FRAME")));
 		boolean leaving;
 
 		if (h3m.leaving != NONE && (!animations_on() || (long)(now - h3m.leaving_at) >= H3M_LEAVE_MS))

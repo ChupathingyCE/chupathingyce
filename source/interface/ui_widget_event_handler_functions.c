@@ -6925,6 +6925,7 @@ boolean ui_widget_port_cooperative_level_choose(
 
 	if (!server || !map_name)
 		return FALSE;
+	HALO2({ /* port: a Halo 2 campaign level, in Halo 2 mode (port/linux/game/halo2/h2_campaign.c) */ extern long h2_campaign_level_index(char const *); if (HALO2_MODE() && h2_campaign_level_index(map_name) != NONE) return network_game_server_port_change_cooperative_level(server, map_name, difficulty); })
 	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
 	opensauce_session.c, which the original Xbox's build leaves out) */
 #ifdef HALO_GAME_BROWSER

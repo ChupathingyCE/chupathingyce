@@ -73,6 +73,37 @@ struct h3x_group
 };
 
 #include "h3_x360_tags.inc"
+#include "h3_x360_odst_tags.inc"
+
+/* a game's tables: Halo 3's (build 11855) or Halo 3: ODST's (build 13895),
+both to MCC's layout of that game */
+struct h3x_tables
+{
+	struct h3x_field const *fields;
+	struct h3x_struct const *structs;
+	struct h3x_group const *groups;
+	long group_count;
+	unsigned char const *script_type_sizes;
+	unsigned long script_type_count;
+	/* (MCC's scenario: its script expressions block) */
+	unsigned long scnr_expressions;
+	/* (the script value types of objects: object .. effect scenery) */
+	unsigned short script_object_first, script_object_last;
+	/* (Halo 3's lightmap BSPs are its sLdT's block elements, made Lbsp tags here;
+	ODST's 360 maps have Lbsp tags of their own, as MCC's) */
+	boolean lightmaps_in_sldt;
+};
+static struct h3x_tables const h3x_tables_halo3 =
+{
+	h3x_fields, h3x_structs, h3x_groups, (long)(sizeof(h3x_groups) / sizeof(h3x_groups[0])),
+	h3x_script_type_sizes, sizeof(h3x_script_type_sizes), 0x49C, 0x41, 0x47, TRUE
+};
+static struct h3x_tables const h3x_tables_odst =
+{
+	h3xo_fields, h3xo_structs, h3xo_groups, (long)(sizeof(h3xo_groups) / sizeof(h3xo_groups[0])),
+	h3xo_script_type_sizes, sizeof(h3xo_script_type_sizes), H3XO_SCNR_EXPRESSIONS, H3XO_SCRIPT_OBJECT_FIRST,
+	H3XO_SCRIPT_OBJECT_LAST, FALSE
+};
 
 enum
 {
@@ -83,8 +114,7 @@ enum
 	size, and this much more (h3x_output_budget) */
 	H3X_OUTPUT_FACTOR = 4,
 	H3X_OUTPUT_ROOM = 16 * 1024 * 1024,
-	/* (MCC's scenario: its script expressions, 0x18 each) */
-	MCC_SCNR_EXPRESSIONS = 0x49C,
+	/* (a script expression: 0x18 bytes; MCC's scenario's block of them: the game's tables') */
 	H3X_EXPRESSION_SIZE = 0x18,
 	/* (MCC's sLdT: the per-pixel lightmap BSPs, tag references) */
 	MCC_SLDT_LIGHTMAP_BSPS = 0x4,
@@ -95,6 +125,7 @@ enum
 
 struct translation
 {
+	struct h3x_tables const *tables;
 	unsigned char const *in;
 	unsigned long in_size;
 	unsigned long base;
@@ -223,12 +254,12 @@ H3X_ALIGN static unsigned long h3x_output_budget(unsigned long tags_size)
 /* one element of structure: at in_at of the input to out_at of the output */
 H3X_ALIGN static void translate_element(struct translation *t, long structure, unsigned long in_at, unsigned long out_at)
 {
-	struct h3x_struct const *s = &h3x_structs[structure];
+	struct h3x_struct const *s = &t->tables->structs[structure];
 	long i;
 
 	for (i = 0; i < s->count && !t->failed; i++)
 	{
-		struct h3x_field const *f = &h3x_fields[s->first + i];
+		struct h3x_field const *f = &t->tables->fields[s->first + i];
 		unsigned char const *in = t->in + in_at + f->x360;
 
 		if (f->x360 + (unsigned long)f->size > s->x360_size || f->mcc + (unsigned long)f->size > s->mcc_size)
@@ -297,7 +328,7 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 output (0: none, or not in the input) */
 H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long address, long count)
 {
-	struct h3x_struct const *s = &h3x_structs[structure];
+	struct h3x_struct const *s = &t->tables->structs[structure];
 	unsigned long from, to;
 	long i;
 
@@ -324,14 +355,14 @@ size for a constant (two bytes: a short at 0x10; four: a word; one: a
 byte) - H3_Scripting.xml's sizes */
 H3X_ALIGN static void expressions_fix(struct translation *t, unsigned long scenario)
 {
-	unsigned long count = 0, at, i;
+	unsigned long count = 0, at, i, block = scenario + t->tables->scnr_expressions;
 
-	if (scenario + MCC_SCNR_EXPRESSIONS + 8 > t->out_size)
+	if (block + 8 > t->out_size)
 		return;
-	count = (unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS] | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 1] << 8) |
-		((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 2] << 16) | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 3] << 24);
-	at = ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 4] | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 5] << 8) |
-		((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 6] << 16) | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 7] << 24)) << 2;
+	count = (unsigned long)t->out[block] | ((unsigned long)t->out[block + 1] << 8) |
+		((unsigned long)t->out[block + 2] << 16) | ((unsigned long)t->out[block + 3] << 24);
+	at = ((unsigned long)t->out[block + 4] | ((unsigned long)t->out[block + 5] << 8) |
+		((unsigned long)t->out[block + 6] << 16) | ((unsigned long)t->out[block + 7] << 24)) << 2;
 	if (!count || at + count * H3X_EXPRESSION_SIZE > t->out_size)
 		return;
 	for (i = 0; i < count; i++)
@@ -343,7 +374,7 @@ H3X_ALIGN static void expressions_fix(struct translation *t, unsigned long scena
 
 		/* (9: a constant, of its type's size) */
 		if (kind == 9)
-			size = type < sizeof(h3x_script_type_sizes) ? h3x_script_type_sizes[type] : 4;
+			size = type < t->tables->script_type_count ? t->tables->script_type_sizes[type] : 4;
 		memcpy(v, e + 0x10, 4);
 		/* (a constant of the object types - object, unit, vehicle, weapon,
 		device, scenery, effect scenery: 0x41..0x47, four bytes - is the
@@ -351,7 +382,8 @@ H3X_ALIGN static void expressions_fix(struct translation *t, unsigned long scena
 		two 16-bit words, so the index is the low word as an object name's is.
 		Read as one 32-bit word it was the high word, and every script call
 		naming a door, switch or object by name read 0xFFFF) */
-		if (kind == 9 && type >= 0x41 && type <= 0x47 && v[2] == 0xFF && v[3] == 0xFF)
+		/* (ODST's object types are 0x43..0x49: its script value types' table has two more before them) */
+		if (kind == 9 && type >= t->tables->script_object_first && type <= t->tables->script_object_last && v[2] == 0xFF && v[3] == 0xFF)
 		{
 			e[0x10] = v[1];
 			e[0x11] = v[0];
@@ -372,30 +404,47 @@ H3X_ALIGN static void expressions_fix(struct translation *t, unsigned long scena
 	}
 }
 
-H3X_ALIGN static long group_structure(unsigned long tag)
+H3X_ALIGN static long group_structure(struct h3x_tables const *tables, unsigned long tag)
 {
 	long i;
 
-	for (i = 0; i < (long)(sizeof(h3x_groups) / sizeof(h3x_groups[0])); i++)
+	for (i = 0; i < tables->group_count; i++)
 	{
-		if (h3x_groups[i].tag == tag)
-			return h3x_groups[i].structure;
+		if (tables->groups[i].tag == tag)
+			return tables->groups[i].structure;
 	}
 	return NONE;
 }
 
 /* ---------- public code */
 
+H3X_ALIGN boolean h3x_header_is_odst(unsigned char const *header, unsigned long size)
+{
+	static char const odst_build[] = "13895.";
+	char build[33];
+	unsigned long k;
+
+	if (!header || size < H3X_BUILD_OFFSET + 32)
+		return FALSE;
+	for (k = 0; k < 32 && header[H3X_BUILD_OFFSET + k]; k++)
+		build[k] = (char)header[H3X_BUILD_OFFSET + k];
+	build[k] = 0;
+	/* (13895.09.04.27.2201.atlas_relea: "atlas", ODST's name inside the studio) */
+	return !strncmp(build, odst_build, sizeof(odst_build) - 1) || strstr(build, ".atlas_") != NULL;
+}
+
 H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_size, unsigned long virtual_base,
-	unsigned long index_address, struct h3x_section *section, char *why, long why_size)
+	unsigned long index_address, boolean odst, struct h3x_section *section, char *why, long why_size)
 {
 	struct translation t;
+	struct h3x_tables const *tables = odst ? &h3x_tables_odst : &h3x_tables_halo3;
 	unsigned long index, groups, tag_table;
-	long group_count, tag_count, i, extra = 0, lbsp_structure = group_structure('Lbsp');
+	long group_count, tag_count, i, extra = 0, lbsp_structure = tables->lightmaps_in_sldt ? group_structure(tables, 'Lbsp') : NONE;
 	unsigned long *group_tags = NULL;
 
 	memset(section, 0, sizeof(*section));
 	memset(&t, 0, sizeof(t));
+	t.tables = tables;
 	t.in = tags;
 	t.in_size = tags_size;
 	t.base = virtual_base;
@@ -427,7 +476,7 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 		unsigned short g = (unsigned short)((e[0] << 8) | e[1]);
 		unsigned long at;
 
-		if (g < group_count && group_tags[g] == 'sLdT' &&
+		if (tables->lightmaps_in_sldt && g < group_count && group_tags[g] == 'sLdT' &&
 			(at = in_offset(&t, be32(e + 4), H3X_SLDT_LIGHTMAP_BSPS + 8)) != 0xFFFFFFFFUL)
 		{
 			long n = (long)be32(tags + at + H3X_SLDT_LIGHTMAP_BSPS);
@@ -459,7 +508,7 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 		if (g >= group_count)
 			continue;
 		section->tag_groups[i] = group_tags[g];
-		structure = group_structure(group_tags[g]);
+		structure = group_structure(tables, group_tags[g]);
 		if (structure == NONE)
 		{
 			section->untranslated++;
@@ -520,18 +569,21 @@ H3X_ALIGN void h3x_section_free(struct h3x_section *section)
 }
 
 /* the string table's sets (Assembly's Formats/Halo3/H3_StringIDs.xml, for
-build 11855: set n's first string's place; set 0's strings from 0x4B7 on
-come after every other set's) */
-H3X_ALIGN long h3x_string_index(unsigned long string_id)
+build 11855, and Formats/ODST/ODST_StringIDs.xml, for ODST's 13895: set n's
+first string's place; set 0's strings from its first set's size on - 0x4B7,
+ODST's 0x519 - come after every other set's) */
+H3X_ALIGN long h3x_string_index(boolean odst, unsigned long string_id)
 {
-	static unsigned long const set_start[] = { 0xC11, 0x4B7, 0xA7D, 0xB0F, 0xBAF, 0xB63, 0xBBF, 0xBF0, 0xC04 };
+	static unsigned long const halo3_start[] = { 0xC11, 0x4B7, 0xA7D, 0xB0F, 0xBAF, 0xB63, 0xBBF, 0xBF0, 0xC04 };
+	static unsigned long const odst_start[] = { 0xD4B, 0x519, 0xBA3, 0xC3E, 0xCE2, 0xC96, 0xCF7, 0xD26, 0xD3E };
+	unsigned long const *set_start = odst ? odst_start : halo3_start;
 	unsigned long set = (string_id >> 16) & 0xFF, index = string_id & 0xFFFF;
 
 	if (!string_id)
 		return 0;
 	if (set == 0)
-		return (long)(index < 0x4B7 ? index : index - 0x4B7 + set_start[0]);
-	if (set >= sizeof(set_start) / sizeof(set_start[0]))
+		return (long)(index < set_start[1] ? index : index - set_start[1] + set_start[0]);
+	if (set >= sizeof(halo3_start) / sizeof(halo3_start[0]))
 		return NONE;
 	return (long)(index + set_start[set]);
 }

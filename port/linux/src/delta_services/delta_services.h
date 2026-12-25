@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 struct social_state;
 struct social_match;
+struct social_party;
 
 /* the services, in docs/delta/services.md's order; numbers kept */
 enum
@@ -147,6 +148,15 @@ struct delta_services_backend
 	/* that ask's answer: DELTA_SERVICE_OK (link: its halo://join link,
 	taken once), _WAITING, or _REFUSED (line: why, in the site's words) */
 	int (*social_join_answer)(int serial, char *link, int size, char *line, int line_size);
+	/* the party (social.h's) when its serial is not *serial (delta_party.h) */
+	void (*party_get)(struct social_party *party, int *serial);
+	/* a party action asked for (social_party_fields' action and value): the
+	ask's serial (above 0), or 0 when one is still out */
+	int (*party_act)(const char *action, const char *value);
+	/* that ask's answer: DELTA_SERVICE_OK, _WAITING, or _REFUSED (line: why) */
+	int (*party_answer)(int serial, char *line, int line_size);
+	/* the leader's game told to the party */
+	void (*party_go)(const char *invite);
 	/* an action on a player (delta_social.h's DELTA_SOCIAL_ACT_*; a handle,
 	or an invite's ID): the ask's serial (above 0), 0 when one is still out */
 	int (*social_act)(int act, const char *handle);

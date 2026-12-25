@@ -1613,6 +1613,10 @@ real first_person_aim_offset(
 	{
 		return 0.0f;
 	}
+	/* port: (a Halo 3 level draws its own lowered reticle - its camera turned up over the aim, zoomed too:
+	h3_frame.c, h3_hud.c -, so the setting moved its view a second time, its reticle off the aim, and the view
+	jumped back as a zoom began. Its own place under either choice) */
+	HALO2(if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) return 0.0f;)
 	perspective = director_get_perspective(local_player_index);
 	if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
 		return 0.0f;
@@ -3269,7 +3273,7 @@ void main_set_map_name(
 #ifdef HALO_MAP_LIST
 	/* port: with a map pack's own menus (game.pack_menus), a level only the
 	pack has is the pack's: its menus name cex_museum, which is
-	cex_museum@cex here (port/linux/game/map_packs.c) */
+	cex_museum@cex here (port/common/content/game/map_packs.c) */
 	void map_pack_menus_map_name(char const *map_name, char *name, long size);
 	char pack_map_name[NUMBEROF(main_globals.soloplayer_map_name)];
 
@@ -4912,7 +4916,7 @@ void main_loop(
 #endif
 #ifdef HALO_CUSTOM_EDITION
 			/* what a Custom Edition or HaloMD map's loading left to tell the
-			player (port/linux/game/ce_resources.c) */
+			player (port/common/content/game/ce_resources.c) */
 			MAIN_STAGE("ce_resources_update");
 			ce_resources_update();
 #endif
@@ -8097,13 +8101,22 @@ static void main_test_goto(
 	/* ("@goto x y z yaw": the first local player's view turned to yaw
 	degrees, level, too; "@goto x y z yaw local" or "... remote": this
 	machine's players alone moved, or the other machines', the view not
-	turned - a network game's players apart) */
+	turned - a network game's players apart; "@goto x y z yaw pitch": the
+	view turned and tilted, pitch degrees, down below 0 - lighting shots) */
+	float pitch = 0.0f;
+
+	if (fields == 5 && sscanf(who, "%f", &pitch) == 1)
+	{
+		who[0] = 0;
+		fields = 4;
+		pitch = pitch < -85.0f ? -85.0f : pitch > 85.0f ? 85.0f : pitch;
+	}
 	if (fields == 4)
 	{
 		/* (0 to 360: valid_euler_angles2d halts on a negative yaw) */
 		yaw = fmodf(yaw, 360.0f);
 		player_control_get(0)->desired_angles.yaw = DEGREES_TO_RADIANS(yaw < 0.0f ? yaw + 360.0f : yaw);
-		player_control_get(0)->desired_angles.pitch = 0.0f;
+		player_control_get(0)->desired_angles.pitch = DEGREES_TO_RADIANS(pitch);
 	}
 
 	data_iterator_new(&iterator, player_data);

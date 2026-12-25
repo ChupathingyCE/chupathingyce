@@ -844,7 +844,7 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 			its regions, h3_characters.c - is no new one: counted, it let the
 			read's head and hands go to their parents, a Marine's helmet left
 			on his neck) */
-			if (c && !(getenv("HALO_H3_DAMAGE_REGIONS") && !atoi(getenv("HALO_H3_DAMAGE_REGIONS"))))
+			if (c && !(HALO_ENV_TICK("HALO_H3_DAMAGE_REGIONS") && !atoi(HALO_ENV_TICK("HALO_H3_DAMAGE_REGIONS"))))
 			{
 				char name[32];
 
@@ -929,7 +929,7 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 			n = (short)m->node_count++;
 		}
 		node_map[i] = n;
-		if (getenv("HALO_H3_NODE_LOG") && strstr(h3_cache_tag_name(cache, mode_tag), getenv("HALO_H3_NODE_LOG")))
+		if (HALO_ENV_TICK("HALO_H3_NODE_LOG") && strstr(h3_cache_tag_name(cache, mode_tag), HALO_ENV_TICK("HALO_H3_NODE_LOG")))
 		{
 			float const *q = (float const *)(c + 0x18), *tr = (float const *)(c + 0xC);
 
@@ -969,7 +969,7 @@ H2_ALIGN static void h3w_model_nodes_add(struct h2w_model *m, struct h3_cache *c
 					long q;
 					boolean copy = FALSE;
 
-					for (q = 0; q < m->marker_count && !copy && !(getenv("HALO_H3_MARKER_COPIES") && atoi(getenv("HALO_H3_MARKER_COPIES"))); q++)
+					for (q = 0; q < m->marker_count && !copy && !(HALO_ENV_TICK("HALO_H3_MARKER_COPIES") && atoi(HALO_ENV_TICK("HALO_H3_MARKER_COPIES"))); q++)
 						copy = m->markers[q].node == o->node && !strcmp(m->markers[q].name, o->name) &&
 							!memcmp(m->markers[q].translation, o->translation, sizeof(o->translation)) &&
 							!memcmp(m->markers[q].rotation, o->rotation, sizeof(o->rotation));

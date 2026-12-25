@@ -76,8 +76,6 @@ final class Updater {
     /** the logcat tag, the native side's (port/android/host/host.h) */
     private static final String LOG_TAG = "chupathingyce";
     private static final int TIMEOUT_MILLISECONDS = 20000;
-    /** the native 64-bit build's release asset (build.gradle) */
-    static final String ASSET_64BIT = "chupathingyce-android64";
     /** the most a download (a release's zip, about 25 MB) or the app in it may be */
     private static final long MAXIMUM_UPDATE_SIZE = 256L * 1024 * 1024;
     /** the most the release's list of its update files, or a signature, may be */
@@ -650,23 +648,8 @@ final class Updater {
 
     /* ---------- updating */
 
-    /** whether this is the native 64-bit build (build.gradle's native64) */
-    static boolean native64() {
-        return BuildConfig.HALO_UPDATE_ASSET.equals(ASSET_64BIT);
-    }
-
-    /**
-     * This version's native 64-bit build installed over this one (the same
-     * app, ID and key: the data and the saves stay), for a device whose
-     * Java runtime holds the fixed addresses the usual build needs
-     * (LauncherActivity). Release builds only: others have no release.
-     */
-    static void switchTo64Bit(Activity activity) {
-        update(activity, BuildConfig.HALO_VERSION, ASSET_64BIT, null);
-    }
-
     private static void update(Activity activity, String latest, String assetBase, Feed feed) {
-        // (the native 64-bit build's is chupathingyce-android64-*: build.gradle)
+        // (chupathingyce-android64-*: build.gradle's HALO_UPDATE_ASSET)
         String configuration = BuildConfig.DEBUG ? "debug" : "release";
         String asset = assetBase + "-" + configuration + ".zip";
         File directory = new File(activity.getCacheDir(), UpdateProvider.DIRECTORY);

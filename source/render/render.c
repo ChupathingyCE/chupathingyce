@@ -905,7 +905,10 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		lights_preprocess_scene();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
+		HALO2_HOOK_SUN_SHADOWS_BEGIN(rasterizer_camera, rasterizer_target == _render_target_primary)
+		HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		render_objects();
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 		/* port: with OpenSauce's motion blur on, the depth the objects
 		leave, for it to keep them sharp (opensauce_postprocess.c; a no-op
 		otherwise) */
@@ -918,7 +921,9 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_preprocess();
 		HALO2(HALO2_DRAW_LABEL("structure", NULL))
+		HALO2_HOOK_SUN_SHADOWS_CAST(2)
 		structure_render_lightmaps();
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		if (sky_late)
 		{

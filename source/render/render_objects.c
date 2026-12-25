@@ -422,7 +422,9 @@ void render_objects(
 	{
 		if (first_person_pass != rasterizer_debug_options.draw_first_person_weapon_first)
 		{
+			HALO2_HOOK_SUN_SHADOWS_CAST(0)
 			first_person_weapon_draw();
+			HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		}
 		else
 		{
@@ -526,6 +528,7 @@ static void find_rendered_objects(
 #endif
 
 	object_marker_end();
+	HALO2({ /* port: a Halo 2 level's scripts' hidden objects (object_hide, h2_scripts.c) left out, and what they carry */ extern boolean h2_scripts_object_hidden(long object_index); short from, to; for (from = 0, to = 0; from < render_object_globals.rendered_object_count; from++) if (!h2_scripts_object_hidden(render_object_globals.rendered_object_indices[from])) render_object_globals.rendered_object_indices[to++] = render_object_globals.rendered_object_indices[from]; render_object_globals.rendered_object_count = to; })
 
 	if (render_object_globals.rendered_object_count == MAXIMUM_RENDERED_OBJECTS &&
 		!reported_rendered_object_overflow)

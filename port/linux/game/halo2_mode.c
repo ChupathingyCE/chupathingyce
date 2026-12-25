@@ -80,6 +80,7 @@ const char *halo2_files_none_why(int game, const char *set);
 int halo3odst_files_folder(char *path, unsigned long size);
 void h2_memory_mode_started(void);
 void h3_memory_mode_started(void);
+void h3_cache_check_folder(char const *maps_directory);
 int platform_gamepad_describe(int index, char *name, size_t size);
 
 /* (halo2_mode_game's: Halo 3 mode on ODST's maps) */
@@ -198,6 +199,9 @@ int halo2_mode_game(
 				/* (Halo 3 mode only: its threads' stacks sized before most
 				are made - h3_memory.c) */
 				h3_memory_mode_started();
+				/* (HALO_H3_CACHE_CHECK=1, debug only: each of its maps read
+				once, a line on what was read - halo2/h3_cache_check.c) */
+				h3_cache_check_folder(HALO3_MODE_MAPS_PATH);
 			}
 		}
 		/* (Halo 3: ODST, hidden: picked only by its id, never listed; Halo 3
@@ -218,7 +222,7 @@ int halo2_mode_game(
 				h3_memory_mode_started();
 			}
 		}
-		/* (each game's own controls: port/linux/src/controller_layout.c; Halo 2's
+		/* (each game's own controls: port/common/input/host/controller_layout.c; Halo 2's
 		layout kept in config.toml, Halo 3's in its profile - h3_menu.c) */
 		controller_layout_set_game(game);
 		if (game == 2)
@@ -232,6 +236,20 @@ boolean halo2_mode_active(
 	void)
 {
 	return halo2_mode_game() != 0;
+}
+
+/* (rasterizer_transparent_geometry.c, rasterizer_memory_pool.c) whether a
+Halo 2 or Halo 3 frame keeps the desktop's transparent groups and rasterizer
+pool, as before they were raised (halo_port_capacity.h):
+HALO_H2_FRAME_LIMITS_OLD=1, a test */
+boolean halo2_frame_limits_old(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_FRAME_LIMITS_OLD") && atoi(getenv("HALO_H2_FRAME_LIMITS_OLD"));
+	return old != 0;
 }
 
 boolean halo3_mode_active(
@@ -870,6 +888,26 @@ unsigned long halo2_mode_game_state_base(
 #endif
 }
 
+#ifdef HALO_HALO2
+/* Halo 3's files in use are one set, MCC's or the Xbox 360's (halo2_files.h:
+the found folder's, told by its shared.map), and a map plays only with its
+own set's shared maps. A folder may hold files of both (MCC's maps with the
+disc's mainmenu.map, a disc's folder with some of MCC's maps): whether a
+Halo 3 map's format is the set's in use. Either when the set isn't known; the
+sets' names are halo2_files.h's HALO2_FILES_SET_* */
+static boolean halo3_mode_format_in_use(
+	short format)
+{
+	char const *set = halo3_files_set();
+
+	if (format != _map_format_halo3_mcc && format != _map_format_halo3_xbox360)
+		return FALSE;
+	if (!set)
+		return TRUE;
+	return format == (!strcmp(set, "xbox360") ? _map_format_halo3_xbox360 : _map_format_halo3_mcc);
+}
+#endif
+
 boolean halo2_mode_map_installed(
 	char const *map_name)
 {
@@ -887,7 +925,7 @@ boolean halo2_mode_map_installed(
 	}
 	format = map_format_of_file(source);
 	if (halo3_mode_active())
-		return format == _map_format_halo3_mcc || format == _map_format_halo3_xbox360;
+		return halo3_mode_format_in_use(format);
 	return format == _map_format_halo2_mcc || format == _map_format_halo2_xbox;
 #else
 	(void)map_name;
@@ -914,6 +952,26 @@ boolean halo2_mode_refuses_map(
 	name = strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
 	if (!_stricmp(name, "ui") || halo2_mode_map_installed(map_name))
 		return FALSE;
+	/* (Halo 3's, of the set of files not in use: said so) */
+	if (halo3_mode_active())
+	{
+		char source[300], file[64];
+		char const *own = halo2_mode_file_name(map_name, file, sizeof(file));
+		short format = own && snprintf(source, sizeof(source), "%s%s.map", HALO3_MODE_MAPS_PATH, own) < (int)sizeof(source) ?
+			map_format_of_file(source) : NONE;
+
+		if (format == _map_format_halo3_mcc || format == _map_format_halo3_xbox360)
+		{
+			boolean mcc = format == _map_format_halo3_mcc;
+
+			error(_error_silent, "halo3: %s is one of %s Halo 3 files, and the files in use are %s: refused", map_name,
+				mcc ? "MCC's" : "the Xbox 360's", mcc ? "the Xbox 360's" : "MCC's");
+			if (reason && reason_size > 0)
+				snprintf(reason, (size_t)reason_size, "%s is one of %s Halo 3 files. This game is playing %s.", name,
+					mcc ? "MCC's" : "the Xbox 360's", mcc ? "the Xbox 360 files" : "MCC's files");
+			return TRUE;
+		}
+	}
 	error(_error_silent, "halo2: %s is no Halo %d map: refused (Halo %d mode plays its own maps)", map_name,
 		halo3_mode_active() ? 3 : 2, halo3_mode_active() ? 3 : 2);
 	if (reason && reason_size > 0)
@@ -952,7 +1010,7 @@ static boolean halo2_mode_title_files_multiplayer_map(
 		/* (Halo 3's multiplayer levels are under levels\multi, its map packs'
 		under levels\dlc; its campaign's under levels\solo, its front end's
 		under levels\ui) */
-		if (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360)
+		if (!halo3_mode_format_in_use(entry.format))
 			return FALSE;
 		return entry.scenario[0] && (strstr(entry.scenario, "\\multi\\") != NULL || strstr(entry.scenario, "\\dlc\\") != NULL);
 	}
@@ -993,8 +1051,21 @@ int halo2_mode_title_of_map(
 	if (halo2_mode_game() == 3)
 		return halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 :
 			halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 : 0;
-	return halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 :
-		halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 : 0;
+	if (halo2_mode_title_files_multiplayer_map(2, map_name))
+		return 2;
+	if (halo2_mode_title_files_multiplayer_map(3, map_name))
+		return 3;
+#ifdef HALO_HALO2
+	/* (a Halo 2 campaign level: a network co-op game's, by its scenario's
+	path - the campaign's level names, not the files here) */
+	{
+		extern long h2_campaign_level_index(char const *map_name);
+
+		if (h2_campaign_level_index(map_name) != NONE)
+			return 2;
+	}
+#endif
+	return 0;
 }
 
 void halo2_mode_map_loaded(
@@ -1253,15 +1324,16 @@ boolean halo3_mode_without_ui_map(void)
 		if (!halo2_mode_file("d:\\maps\\", "ui"))
 		{
 			if (asked && asked[0] && strlen(asked) < 40 && !strchr(asked, '\\') && !strchr(asked, '/') &&
-				halo2_mode_file(HALO3_MODE_MAPS_PATH, asked))
+				halo2_mode_map_installed(asked))
 			{
 				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", asked, asked);
 			}
 			else if (halo2_mode_file("d:\\maps\\", "bloodgulch"))
 				snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\test\\bloodgulch\\bloodgulch");
+			/* (one of the set of files in use: a folder may hold the other set's too) */
 			for (k = 0; !halo3_mode_shell_map[0] && k < sizeof(levels) / sizeof(*levels); k++)
 			{
-				if (halo2_mode_file(HALO3_MODE_MAPS_PATH, levels[k]))
+				if (halo2_mode_map_installed(levels[k]))
 					snprintf(halo3_mode_shell_map, sizeof(halo3_mode_shell_map), "levels\\multi\\%s\\%s", levels[k], levels[k]);
 			}
 			without = halo3_mode_shell_map[0] != 0;
@@ -2757,6 +2829,21 @@ static unsigned long identity_file_bits(
 	return bits ? bits : 1;
 }
 
+/* why the mode refused the last join (halo2_mode_join_refused: the host's
+files are not this machine's, its map is not here), as the player was told;
+"" for none. Halo 3's front ends say it on their game lists (h3_net.c) */
+static char halo2_mode_join_refusal_text[192];
+
+char const *halo2_mode_join_refusal(void)
+{
+	return halo2_mode_join_refusal_text;
+}
+
+void halo2_mode_join_refusal_clear(void)
+{
+	halo2_mode_join_refusal_text[0] = 0;
+}
+
 /* whether a host's map identity (version: halo2_mode_map_identity on the
 host; 0 from a host older than it, checked for nothing) is not this
 machine's for the map: then the player is told which files differ (the
@@ -2781,6 +2868,7 @@ static boolean identity_refused(
 	name = halo2_mode_file_name(map_name, file, sizeof(file));
 	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
 		(int)sizeof(message));
+	snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
 	/* (Halo 2's front end: its own error dialog, which shows in a full
 	screen game too; Halo 3's: the message box) */
@@ -2872,13 +2960,20 @@ boolean halo2_mode_join_refused(
 		int game = halo2_mode_game();
 		char file[64];
 
-		if (map_name && map_name[0] && !halo2_mode_multiplayer_map(map_name))
+		/* (Halo 2: a campaign level, a network co-op game's, whose file is
+		in the player's Halo 2 files) */
+		extern long h2_campaign_level_index(char const *map_name);
+		boolean campaign = game == 2 && map_name && h2_campaign_level_index(map_name) != NONE &&
+			halo2_mode_map_installed(map_name);
+
+		if (map_name && map_name[0] && !campaign && !halo2_mode_multiplayer_map(map_name))
 		{
 			char message[192];
 			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
 			snprintf(message, sizeof(message), "%s isn't in your Halo %d files.",
 				name ? halo2_mode_title_map_title(game, name) : map_name, game);
+			snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
 			platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;

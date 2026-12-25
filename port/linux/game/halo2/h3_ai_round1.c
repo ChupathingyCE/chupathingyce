@@ -90,10 +90,10 @@ static void a1_switches(void)
 
 	if (a1.round >= 0)
 		return;
-	a1.round = !(getenv("HALO_H3_AI_ROUND1") && !atoi(getenv("HALO_H3_AI_ROUND1")));
+	a1.round = !(HALO_ENV_TICK("HALO_H3_AI_ROUND1") && !atoi(HALO_ENV_TICK("HALO_H3_AI_ROUND1")));
 	for (k = 0; k < 6; k++)
 		a1.steps[k] = a1.round && !(getenv(names[k]) && !atoi(getenv(names[k])));
-	a1.log = getenv("HALO_H3_AI1_LOG") ? atoi(getenv("HALO_H3_AI1_LOG")) : 0;
+	a1.log = HALO_ENV_TICK("HALO_H3_AI1_LOG") ? atoi(HALO_ENV_TICK("HALO_H3_AI1_LOG")) : 0;
 }
 
 /* a Halo 3 campaign level, these behaviours on and the step's switch on */
@@ -1032,7 +1032,7 @@ H2_ALIGN void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scena
 			step 3 keeps the ones nearest the player, as for any follow task. Without them its actors had no places but their
 			spawn's and never came. HALO_ODST_FOLLOW_AREAS=0: as before) */
 			if (odst && t1.task_area_count == task->area_first && (task->follow == 1 || task->follow == 3) && objective->zone >= 0 &&
-				objective->zone < zone_count && !(getenv("HALO_ODST_FOLLOW_AREAS") && !atoi(getenv("HALO_ODST_FOLLOW_AREAS"))))
+				objective->zone < zone_count && !(HALO_ENV_TICK("HALO_ODST_FOLLOW_AREAS") && !atoi(HALO_ENV_TICK("HALO_ODST_FOLLOW_AREAS"))))
 			{
 				long first = t1.zone_first_area[objective->zone];
 				long last = objective->zone + 1 < zone_count ? t1.zone_first_area[objective->zone + 1] : t1.area_count;

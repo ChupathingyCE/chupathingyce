@@ -6428,6 +6428,11 @@ static void distributed_handle_message(
 		}
 		return;
 	}
+	/* (OpenCE's kill feed policy, 114, past this build's own kinds: this
+	build shows no feed of others' kills for it to turn off, so it is
+	dropped unread and unlogged, from any machine) */
+	if (header.type == NETWORK_RULES_KILL_FEED_KIND)
+		return;
 	/* (a kind this build does not know: dropped before anything reads it) */
 	if (!distributed_kind_known(header.type))
 	{
