@@ -5,7 +5,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/generated/hud_hires_assets.c -> build/server-x64/obj/build/server-x64/generated/hud_hires_assets.o
   build/server-x64/generated/ui_fonts.c -> build/server-x64/obj/build/server-x64/generated/ui_fonts.o
   build/server-x64/lp64/port/linux/src/about.c -> build/server-x64/obj/port/linux/src/about.o
-  build/server-x64/lp64/port/linux/src/ark_files.c -> build/server-x64/obj/port/linux/src/ark_files.o
   build/server-x64/lp64/port/linux/src/bink_ffmpeg.c -> build/server-x64/obj/port/linux/src/bink_ffmpeg.o
   build/server-x64/lp64/port/linux/src/bink_null.c -> build/server-x64/obj/port/linux/src/bink_null.o
   build/server-x64/lp64/port/linux/src/browser.c -> build/server-x64/obj/port/linux/src/browser.o
@@ -219,7 +218,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/server-x64/obj/port/linux/game/ambient_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/ammo_counter_falloff.c -> build/server-x64/obj/port/linux/game/ammo_counter_falloff.o
   build/server-x64/lp64/port/linux/game/ammo_counter_lighting.c -> build/server-x64/obj/port/linux/game/ammo_counter_lighting.o
-  build/server-x64/lp64/port/linux/game/ark_mode.c -> build/server-x64/obj/port/linux/game/ark_mode.o
   build/server-x64/lp64/port/linux/game/audio_probe.c -> build/server-x64/obj/port/linux/game/audio_probe.o
   build/server-x64/lp64/port/linux/game/authored_emitter_lighting.c -> build/server-x64/obj/port/linux/game/authored_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/browser_screen.c -> build/server-x64/obj/port/linux/game/browser_screen.o

@@ -5,7 +5,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/generated/hud_hires_assets.c -> build/linux64/obj/build/linux64/generated/hud_hires_assets.o
   build/linux64/generated/ui_fonts.c -> build/linux64/obj/build/linux64/generated/ui_fonts.o
   build/linux64/lp64/port/linux/src/about.c -> build/linux64/obj/port/linux/src/about.o
-  build/linux64/lp64/port/linux/src/ark_files.c -> build/linux64/obj/port/linux/src/ark_files.o
   build/linux64/lp64/port/linux/src/browser.c -> build/linux64/obj/port/linux/src/browser.o
   build/linux64/lp64/port/linux/src/browser_ping.c -> build/linux64/obj/port/linux/src/browser_ping.o
   build/linux64/lp64/port/linux/src/cabinet.c -> build/linux64/obj/port/linux/src/cabinet.o
@@ -225,7 +224,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/linux64/obj/port/linux/game/ambient_emitter_lighting.o
   build/linux64/lp64/port/linux/game/ammo_counter_falloff.c -> build/linux64/obj/port/linux/game/ammo_counter_falloff.o
   build/linux64/lp64/port/linux/game/ammo_counter_lighting.c -> build/linux64/obj/port/linux/game/ammo_counter_lighting.o
-  build/linux64/lp64/port/linux/game/ark_mode.c -> build/linux64/obj/port/linux/game/ark_mode.o
   build/linux64/lp64/port/linux/game/audio_probe.c -> build/linux64/obj/port/linux/game/audio_probe.o
   build/linux64/lp64/port/linux/game/authored_emitter_lighting.c -> build/linux64/obj/port/linux/game/authored_emitter_lighting.o
   build/linux64/lp64/port/linux/game/browser_screen.c -> build/linux64/obj/port/linux/game/browser_screen.o

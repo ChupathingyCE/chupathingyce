@@ -66,87 +66,6 @@ port/linux/game/ai_nav.c                                            gameplay    
 port/linux/game/ambient_emitter_lighting.c                          render            port-game
 port/linux/game/ammo_counter_falloff.c                              render            port-game
 port/linux/game/ammo_counter_lighting.c                             render            port-game
-port/linux/game/ark/ark_left_out.c                                  modes/ark         ark
-port/linux/game/ark/ark_state_trace.c                               modes/ark         ark
-port/linux/game/ark/h2_ai.c                                         modes/ark         ark
-port/linux/game/ark/h2_ai_budget.c                                  modes/ark         ark
-port/linux/game/ark/h2_animation.c                                  modes/ark         ark
-port/linux/game/ark/h2_biped.c                                      modes/ark         ark
-port/linux/game/ark/h2_bloom.c                                      modes/ark         ark
-port/linux/game/ark/h2_build_heap.c                                 modes/ark         ark
-port/linux/game/ark/h2_cache.c                                      modes/ark         ark
-port/linux/game/ark/h2_campaign.c                                   modes/ark         ark
-port/linux/game/ark/h2_cinematics.c                                 modes/ark         ark
-port/linux/game/ark/h2_collision_damage.c                           modes/ark         ark
-port/linux/game/ark/h2_damage.c                                     modes/ark         ark
-port/linux/game/ark/h2_dialogue.c                                   modes/ark         ark
-port/linux/game/ark/h2_effects.c                                    modes/ark         ark
-port/linux/game/ark/h2_emblem.c                                     modes/ark         ark
-port/linux/game/ark/h2_emblem_protocol.c                            modes/ark         ark
-port/linux/game/ark/h2_engine_stubs.c                               modes/ark         ark
-port/linux/game/ark/h2_font.c                                       modes/ark         ark
-port/linux/game/ark/h2_gestalt.c                                    modes/ark         ark
-port/linux/game/ark/h2_hud.c                                        modes/ark         ark
-port/linux/game/ark/h2_hud_make.c                                   modes/ark         ark
-port/linux/game/ark/h2_item_physics.c                               modes/ark         ark
-port/linux/game/ark/h2_level.c                                      modes/ark         ark
-port/linux/game/ark/h2_lighting.c                                   modes/ark         ark
-port/linux/game/ark/h2_load_tags.c                                  modes/ark         ark
-port/linux/game/ark/h2_loading.c                                    modes/ark         ark
-port/linux/game/ark/h2_machine_riders.c                             modes/ark         ark
-port/linux/game/ark/h2_map_picture.c                                modes/ark         ark
-port/linux/game/ark/h2_materials.c                                  modes/ark         ark
-port/linux/game/ark/h2_materials_render.c                           modes/ark         ark
-port/linux/game/ark/h2_medals.c                                     modes/ark         ark
-port/linux/game/ark/h2_medals_protocol.c                            modes/ark         ark
-port/linux/game/ark/h2_menu_make.c                                  modes/ark         ark
-port/linux/game/ark/h2_objanim.c                                    modes/ark         ark
-port/linux/game/ark/h2_object_lighting.c                            modes/ark         ark
-port/linux/game/ark/h2_object_sleep.c                               modes/ark         ark
-port/linux/game/ark/h2_particle_styles.c                            modes/ark         ark
-port/linux/game/ark/h2_phantoms.c                                   modes/ark         ark
-port/linux/game/ark/h2_plasma_shield.c                              modes/ark         ark
-port/linux/game/ark/h2_play_distance.c                              modes/ark         ark
-port/linux/game/ark/h2_player_models.c                              modes/ark         ark
-port/linux/game/ark/h2_player_physics.c                             modes/ark         ark
-port/linux/game/ark/h2_port_stubs.c                                 modes/ark         ark
-port/linux/game/ark/h2_progress.c                                   modes/ark         ark
-port/linux/game/ark/h2_projectiles.c                                modes/ark         ark
-port/linux/game/ark/h2_ragdoll_rules.c                              modes/ark         ark
-port/linux/game/ark/h2_range.c                                      modes/ark         ark
-port/linux/game/ark/h2_render_nodes.c                               modes/ark         ark
-port/linux/game/ark/h2_render_only.c                                modes/ark         ark
-port/linux/game/ark/h2_rules.c                                      modes/ark         ark
-port/linux/game/ark/h2_run.c                                        modes/ark         ark
-port/linux/game/ark/h2_script_text.c                                modes/ark         ark
-port/linux/game/ark/h2_scripts.c                                    modes/ark         ark
-port/linux/game/ark/h2_shadows.c                                    modes/ark         ark
-port/linux/game/ark/h2_sound.c                                      modes/ark         ark
-port/linux/game/ark/h2_sound_codec.c                                modes/ark         ark
-port/linux/game/ark/h2_tag_dump.c                                   modes/ark         ark
-port/linux/game/ark/h2_texture_sidecar.c                            modes/ark         ark
-port/linux/game/ark/h2_texture_source.c                             modes/ark         ark
-port/linux/game/ark/h2_texture_stream.c                             modes/ark         ark
-port/linux/game/ark/h2_vehicle_boost.c                              modes/ark         ark
-port/linux/game/ark/h2_vehicle_damage.c                             modes/ark         ark
-port/linux/game/ark/h2_vehicle_physics.c                            modes/ark         ark
-port/linux/game/ark/h2_vehicle_wrecks.c                             modes/ark         ark
-port/linux/game/ark/h2_vehicles.c                                   modes/ark         ark
-port/linux/game/ark/h2_weapon_counter.c                             modes/ark         ark
-port/linux/game/ark/h2_weapons.c                                    modes/ark         ark
-port/linux/game/ark/h3_cache.c                                      modes/ark         ark
-port/linux/game/ark/h3_cache_check.c                                modes/ark         ark
-port/linux/game/ark/h3_x360.c                                       modes/ark         ark
-port/linux/game/ark/map_loaders.c                                   modes/ark         ark
-port/linux/game/ark/mcc_content.c                                   modes/ark         ark
-port/linux/game/ark/mt_pool.c                                       modes/ark         ark
-port/linux/game/ark/player_models.c                                 modes/ark         ark
-port/linux/game/ark/scene_pack.c                                    modes/ark         ark
-port/linux/game/ark/scene_pack_blocks.c                             modes/ark         ark
-port/linux/game/ark/scene_packs.c                                   modes/ark         ark
-port/linux/game/ark/tag_relocate.c                                  modes/ark         ark
-port/linux/game/ark/xbox_adpcm_encoder.c                            modes/ark         ark
-port/linux/game/ark_mode.c                                          modes/ark         port-game
 port/linux/game/audio_probe.c                                       debug-tools       port-game
 port/linux/game/authored_emitter_lighting.c                         render            port-game
 port/linux/game/browser_screen.c                                    online-core       port-game
@@ -195,7 +114,7 @@ port/linux/game/guide_logs.c                                        ui          
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_switch.c                                      ui                port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
-port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2           ark
+port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h2_ai_budget.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_animation.c                                modes/halo2       halo2
@@ -206,7 +125,7 @@ port/linux/game/halo2/h2_build_heap.c                               modes/halo2 
 port/linux/game/halo2/h2_burst.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_cache.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_campaign.c                                 modes/halo2       halo2
-port/linux/game/halo2/h2_caps.c                                     modes/halo2       halo2           ark
+port/linux/game/halo2/h2_caps.c                                     modes/halo2       halo2
 port/linux/game/halo2/h2_ce_check.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_ce_convert.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_ce_hud.c                                   modes/halo2       halo2
@@ -277,7 +196,7 @@ port/linux/game/halo2/h2_run.c                                      modes/halo2 
 port/linux/game/halo2/h2_script_text.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_scripts.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_shadows.c                                  modes/halo2       halo2
-port/linux/game/halo2/h2_skulls.c                                   modes/halo2       halo2           ark
+port/linux/game/halo2/h2_skulls.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_sound_codec.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_spec_play.c                                modes/halo2       halo2
@@ -287,7 +206,7 @@ port/linux/game/halo2/h2_tag_dump.c                                 modes/halo2 
 port/linux/game/halo2/h2_texture_sidecar.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_texture_source.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_texture_stream.c                           modes/halo2       halo2
-port/linux/game/halo2/h2_tlsf.c                                     modes/halo2       halo2           ark
+port/linux/game/halo2/h2_tlsf.c                                     modes/halo2       halo2
 port/linux/game/halo2/h2_vehicle_boost.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_vehicle_damage.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_vehicle_physics.c                          modes/halo2       halo2
@@ -353,11 +272,11 @@ port/linux/game/halo2/h3_weapon_camera.c                            modes/halo2 
 port/linux/game/halo2/h3_camo.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_weapons.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_x360.c                                     modes/halo2       halo2
-port/linux/game/halo2/lang.c                                        modes/halo2       halo2           ark
+port/linux/game/halo2/lang.c                                        modes/halo2       halo2
 port/linux/game/halo2/map_loaders.c                                 modes/halo2       halo2
 port/linux/game/halo2/mcc_content.c                                 modes/halo2       halo2
-port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2           ark
-port/linux/game/halo2/mcc_sound_list.c                              modes/halo2       halo2           ark
+port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2
+port/linux/game/halo2/mcc_sound_list.c                              modes/halo2       halo2
 port/linux/game/halo2/mt_pool.c                                     modes/halo2       halo2
 port/linux/game/halo2/ogg_sound.c                                   modes/halo2       halo2
 port/linux/game/halo2/player_models.c                               modes/halo2       halo2
@@ -366,8 +285,8 @@ port/linux/game/halo2/ragdolls_solver.c                             modes/halo2 
 port/linux/game/halo2/scene_pack.c                                  modes/halo2       halo2
 port/linux/game/halo2/scene_pack_blocks.c                           modes/halo2       halo2
 port/linux/game/halo2/scene_pack_ce.c                               modes/halo2       halo2
-port/linux/game/halo2/scene_pack_recipes.c                          modes/halo2       halo2           ark
-port/linux/game/halo2/scene_pack_room.c                             modes/halo2       halo2           ark
+port/linux/game/halo2/scene_pack_recipes.c                          modes/halo2       halo2
+port/linux/game/halo2/scene_pack_room.c                             modes/halo2       halo2
 port/linux/game/halo2/scene_packs.c                                 modes/halo2       halo2
 port/linux/game/halo2/tag_relocate.c                                modes/halo2       halo2
 port/linux/game/halo2/xbox_adpcm_encoder.c                          modes/halo2       halo2
@@ -613,7 +532,6 @@ port/linux/host/server_windows.c                                    server      
 
 # port/linux/src
 port/linux/src/about.c                                              services          platform
-port/linux/src/ark_files.c                                          modes/ark         platform
 port/linux/src/bink_ffmpeg.c                                        audio             platform        movies
 port/linux/src/bink_null.c                                          audio             platform        movies
 port/linux/src/browser.c                                            online-core       platform

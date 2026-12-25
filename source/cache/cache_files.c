@@ -232,8 +232,8 @@ version is which family: port/linux/game/content_map_header.h */
 /* port: Custom Edition's, or OpenSauce's larger one for a map read with its
 memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
-#if defined(HALO_ARK) || defined(HALO_HALO2)
-#include "ark_direct.h" /* port: Halo 2 mode's or Project Ark's levels made as they load */
+#if defined(HALO_HALO2)
+#include "ark_direct.h" /* port: Halo 2 mode's levels made as they load */
 #endif
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
@@ -1912,7 +1912,7 @@ boolean cache_files_map_present(
 	if (halo2_mode_map_installed(map_name))
 		return TRUE;
 #endif
-	ARK(if (ark_mode_map_installed(map_name)) return TRUE;) family = map_family_parse(map_name, file, sizeof(file));
+	family = map_family_parse(map_name, file, sizeof(file));
 	/* (a pack's Xbox map: its maps_<pack> folder's file, of the host's
 	fingerprint when the host says which) */
 #ifdef HALO_MAP_LIST
@@ -2140,7 +2140,7 @@ boolean cache_files_map_installed(
 	if (halo2_mode_map_installed(map_name))
 		return TRUE;
 #endif
-	ARK(if (ark_mode_map_installed(map_name)) return TRUE;) family = map_family_parse(map_name, file, sizeof(file));
+	family = map_family_parse(map_name, file, sizeof(file));
 #ifdef HALO_MAP_LIST
 	if (family == _map_family_pack)
 	{
@@ -2666,7 +2666,7 @@ long scenario_tags_load(
 #ifdef ARK_DIRECT_LEVELS
 			/* port: a Halo 2 mode or Project Ark level, made into the tag cache
 			from the player's own map as it loads - no level file, nothing
-			read from a cache file (port/linux/game/ark_mode.c) */
+			read from a cache file (port/linux/game/halo2_mode.c) */
 			extern boolean cache_file_open_is_direct(void);
 			extern void cache_file_open_direct_header_set(struct cache_file_header const *header);
 

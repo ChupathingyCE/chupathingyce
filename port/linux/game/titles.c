@@ -2,7 +2,7 @@
 TITLES.C
 
 This copy's title (titles.h): the mode it plays. Project Ark's Halo 2 or
-Halo 3 while that mode is on (picked, with its files here), Stubbs while
+Halo 3 while Halo 2 mode is on (picked, with its files here), Stubbs while
 Stubbs mode is, the Shadowrun prototype while its mode is, else Halo 1:
 vanilla, the packs, SPV3, Custom Edition and MCC's Halo 1 maps all play
 Halo 1. Asked once a run, as each mode is.
@@ -14,7 +14,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cseries.h"
 #include "game/game_engine.h"
-#include "ark_mode.h"
 #include "halo2_mode.h"
 #include "stubbs_mode.h"
 #include "shadowrun_mode.h"
@@ -36,13 +35,6 @@ int title_current(
 		return TITLE_HALO2;
 	case 3:
 		return halo3odst_mode_active() ? TITLE_HALO3ODST : TITLE_HALO3;
-	}
-	switch (ark_mode_game())
-	{
-	case _ark_game_halo2:
-		return TITLE_HALO2;
-	case _ark_game_halo3:
-		return TITLE_HALO3;
 	}
 	if (stubbs_mode_active())
 		return TITLE_STUBBS;
