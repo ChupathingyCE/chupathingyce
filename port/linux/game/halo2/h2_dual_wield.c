@@ -85,7 +85,8 @@ enum
 	/* STAND-INS on a Halo 3 level, where none of these is measured yet: Halo 2's measured values and rules.
 	- the hold before a take (the same 8 updates), and the reach of a take (DW_REACH below, ~0.54 wu);
 	- the strike (B) drops the left weapon in the same update, then the right one strikes; no grenade is thrown while
-	  two weapons are held (the grenade control is the left weapon's trigger);
+	  two weapons are held (the grenade control is the left weapon's trigger), nor while that trigger stays held after
+	  the left weapon goes (h2_dual_wield_holds_grenade);
 	- a seat entered drops the left weapon after its rounds top up the right one's reserve; death drops it;
 	- both triggers pressed in one update: the left fires first, the right an update later */
 	DW_H3_TAKE_HOLD = DW_TAKE_HOLD,
