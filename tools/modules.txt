@@ -607,9 +607,11 @@ port/linux/src/delta_services/adapters/halo2_core_stubs.c           delta       
 port/linux/src/delta_services/adapters/halo3_core_stubs.c           delta             platform        not-console
 port/linux/src/delta_services/adapters/halo_ce.c                    delta             platform        not-console
 port/linux/src/delta_services/delta_appearance.c                    delta             platform        not-console
+port/linux/src/delta_services/delta_clans.c                         delta             platform        not-console
 port/linux/src/delta_services/delta_config_files.c                  delta             platform        not-console
 port/linux/src/delta_services/delta_content.c                       delta             platform        not-console
 port/linux/src/delta_services/delta_identity.c                      delta             platform        not-console
+port/linux/src/delta_services/delta_inbox.c                         delta             platform        not-console
 port/linux/src/delta_services/delta_party.c                         delta             platform        not-console
 port/linux/src/delta_services/delta_planned.c                       delta             platform        not-console
 port/linux/src/delta_services/delta_playlists.c                     delta             platform        not-console

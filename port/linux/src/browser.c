@@ -393,6 +393,11 @@ static struct
 	int game_clan_id;
 	/* (invite and kick, DELTA's: the member's handle) */
 	char game_clan_handle[24];
+	/* (Halo 2's CLAN: a rank given - "officer" or "member" -, and a new
+	clan's name and tag: browser_profile_clan_rank, _create) */
+	char game_clan_rank[12];
+	char game_clan_name[40];
+	char game_clan_tag[12];
 	/* the profile was read again (its clan without the roster's handles
 	and presence): the next friends poll asks for the whole state */
 	int social_whole;
@@ -2236,6 +2241,8 @@ static void update_game_profile(void)
 	char clan_action[sizeof(browser.game_clan_action)];
 	char friends_requests[24], friends_join[24], friends_presence[24], friends_page[24];
 	char clan_handle[sizeof(browser.game_clan_handle)];
+	char clan_rank[sizeof(browser.game_clan_rank)], clan_name[sizeof(browser.game_clan_name)];
+	char clan_tag[sizeof(browser.game_clan_tag)];
 	char revoke[sizeof(browser.device_revoke)];
 	int wanted, unlink, privacy_count, status, no_key, ok, clan_id, index, sign_out;
 
@@ -2259,6 +2266,9 @@ static void update_game_profile(void)
 	browser.game_friends_page[0] = 0;
 	memcpy(clan_action, browser.game_clan_action, sizeof(clan_action));
 	memcpy(clan_handle, browser.game_clan_handle, sizeof(clan_handle));
+	memcpy(clan_rank, browser.game_clan_rank, sizeof(clan_rank));
+	memcpy(clan_name, browser.game_clan_name, sizeof(clan_name));
+	memcpy(clan_tag, browser.game_clan_tag, sizeof(clan_tag));
 	clan_id = browser.game_clan_id;
 	browser.game_clan_action[0] = 0;
 	sign_out = browser.device_sign_out_wanted;
@@ -2406,7 +2416,14 @@ static void update_game_profile(void)
 	}
 	if (clan_action[0])
 	{
-		if (clan_handle[0])
+		/* (a new clan's name and tag, and a rank: only the letters the site's
+		rules take - browser_profile_clan_create's -, nothing to escape) */
+		if (!strcmp(clan_action, "create"))
+			snprintf(fields, sizeof(fields), "\"action\": \"create\", \"name\": \"%s\", \"tag\": \"%s\"", clan_name, clan_tag);
+		else if (clan_handle[0] && clan_rank[0])
+			snprintf(fields, sizeof(fields), "\"action\": \"%s\", \"handle\": \"%s\", \"rank\": \"%s\"", clan_action,
+				clan_handle, clan_rank);
+		else if (clan_handle[0])
 			snprintf(fields, sizeof(fields), "\"action\": \"%s\", \"handle\": \"%s\"", clan_action, clan_handle);
 		else
 			snprintf(fields, sizeof(fields), "\"action\": \"%s\", \"clan\": %d", clan_action, clan_id);
@@ -2418,7 +2435,9 @@ static void update_game_profile(void)
 		{
 			game_action_done(BROWSER_PROFILE_ACTION_DONE, !strcmp(clan_action, "accept") ? "Joined" :
 				!strcmp(clan_action, "leave") ? "Left" : !strcmp(clan_action, "invite") ? "Invite sent" :
-				!strcmp(clan_action, "kick") ? "Removed" : "Declined");
+				!strcmp(clan_action, "kick") ? "Removed" : !strcmp(clan_action, "create") ? "Clan created" :
+				!strcmp(clan_action, "rank") ? "Rank changed" : !strcmp(clan_action, "transfer") ? "Clan handed over" :
+				!strcmp(clan_action, "uninvite") ? "Invite taken back" : "Declined");
 			browser.game_profile_serial++;
 		}
 		else if (status >= 400 && status < 500 && status != 429)
@@ -3992,8 +4011,14 @@ how many, never who. */
 /* the /v1/game/friends actions, by BROWSER_SOCIAL_* ("" for the others) */
 static const char *const social_action_names[NUMBER_OF_BROWSER_SOCIAL_ACTIONS] =
 {
-	"accept", "decline", "remove", "block", "request", "", "", "cancel", "unblock", "", "",
+	"accept", "decline", "remove", "block", "request", "", "", "cancel", "unblock", "", "", "", "", "",
 };
+
+static int social_message_action(int action)
+{
+	return action == BROWSER_SOCIAL_MESSAGE_READ || action == BROWSER_SOCIAL_MESSAGE_ACCEPT ||
+		action == BROWSER_SOCIAL_MESSAGE_DECLINE;
+}
 
 static int social_friends_action(int action)
 {
@@ -4068,6 +4093,12 @@ static void social_action(int action, const char *handle, char *response, struct
 		path = "/v1/social/join";
 		ok = social_join_fields(fields, sizeof(fields), handle) >= 0;
 	}
+	else if (social_message_action(action))
+	{
+		path = "/v1/social/messages";
+		ok = social_message_fields(fields, sizeof(fields), action == BROWSER_SOCIAL_MESSAGE_READ ? "read" :
+			action == BROWSER_SOCIAL_MESSAGE_ACCEPT ? "accept" : "decline", handle) >= 0;
+	}
 	else if (action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE)
 	{
 		path = "/v1/social/invites";
@@ -4102,6 +4133,37 @@ static void social_action(int action, const char *handle, char *response, struct
 	social_poll_soon(&browser.social_poll);
 	if (no_key || !status)
 		social_done(BROWSER_SOCIAL_REFUSED, SOCIAL_NOT_ANSWERING);
+	else if (social_message_action(action))
+	{
+		/* (the whole state asked for next: the list changed; an accepted
+		game invite's join kept for browser_social_take_join; one already
+		gone is as good as read or declined) */
+		browser.social_whole = 1;
+		if (status == 200)
+		{
+			if (action == BROWSER_SOCIAL_MESSAGE_ACCEPT && !delta_profile_parse_join(response, browser.social_join,
+				sizeof(browser.social_join)))
+				browser.social_join[0] = 0;
+			social_done(BROWSER_SOCIAL_DONE, "");
+		}
+		else if (status == 404 && action != BROWSER_SOCIAL_MESSAGE_ACCEPT)
+			social_done(BROWSER_SOCIAL_DONE, "");
+		else if (status == 404)
+			social_done(BROWSER_SOCIAL_REFUSED, "That message is gone.");
+		else if (status == 429)
+			social_done(BROWSER_SOCIAL_REFUSED, "Too many tries. Wait a minute.");
+		else
+		{
+			delta_profile_parse_text(response, "reason", text, sizeof(text));
+			if (text[0] && strcmp(text, "gone"))
+				social_done(BROWSER_SOCIAL_REFUSED, social_join_refusal(text));
+			else
+			{
+				delta_profile_parse_text(response, "error", text, sizeof(text));
+				social_done(BROWSER_SOCIAL_REFUSED, text[0] && status >= 400 && status < 500 ? text : "Can't do that right now.");
+			}
+		}
+	}
 	else if (action == BROWSER_SOCIAL_INVITE_DECLINE)
 	{
 		/* (one already gone is as good as declined) */
@@ -4150,7 +4212,8 @@ static void social_action(int action, const char *handle, char *response, struct
 	pthread_mutex_unlock(&browser_lock);
 	platform_log("DELTA: %s %s", action == BROWSER_SOCIAL_JOIN ? "join" : action == BROWSER_SOCIAL_INVITE ? "invite" :
 		action == BROWSER_SOCIAL_INVITE_ACCEPT ? "invite accept" : action == BROWSER_SOCIAL_INVITE_DECLINE ? "invite decline" :
-		social_action_names[action], status == 200 ? "done" : status ? "refused" : "no answer");
+		action == BROWSER_SOCIAL_MESSAGE_READ ? "message read" : action == BROWSER_SOCIAL_MESSAGE_ACCEPT ? "message accept" :
+		action == BROWSER_SOCIAL_MESSAGE_DECLINE ? "message decline" : social_action_names[action], status == 200 ? "done" : status ? "refused" : "no answer");
 	if (parsed == 1 && logged_status != BROWSER_SOCIAL_LOADED)
 		social_log(BROWSER_SOCIAL_LOADED, read);
 }
@@ -4188,7 +4251,7 @@ static void update_social(void)
 {
 	static char *response;
 	static struct social_state *read;
-	char fields[128], error[256], cursor[SOCIAL_CURSOR_SIZE], handle[SOCIAL_HANDLE_SIZE];
+	char fields[128], error[256], cursor[SOCIAL_CURSOR_SIZE], handle[sizeof(browser.social_result.handle)];
 	int linked, due, action, status, no_key, parsed, before, after;
 	int rings = p2p_doorbell_rings();
 
@@ -6182,8 +6245,9 @@ int browser_social_act(int action, const char *handle)
 
 	if (action < 0 || action >= NUMBER_OF_BROWSER_SOCIAL_ACTIONS)
 		return 0;
-	/* (an invite's answer names it by its ID) */
-	if (action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE ? !social_invite_id_valid(handle) :
+	/* (an invite's answer names it by its ID, a message's by its own) */
+	if (social_message_action(action) ? !social_message_id_valid(handle) :
+		action == BROWSER_SOCIAL_INVITE_ACCEPT || action == BROWSER_SOCIAL_INVITE_DECLINE ? !social_invite_id_valid(handle) :
 		!social_handle_valid(handle))
 		return 0;
 	pthread_once(&browser_once, start_thread);
@@ -6480,7 +6544,7 @@ void browser_profile_clan(const char *action, int clan)
 	pthread_mutex_lock(&browser_lock);
 	snprintf(browser.game_clan_action, sizeof(browser.game_clan_action), "%s", action);
 	browser.game_clan_id = clan;
-	browser.game_clan_handle[0] = 0;
+	browser.game_clan_handle[0] = browser.game_clan_rank[0] = 0;
 	browser.game_action = BROWSER_PROFILE_ACTION_WORKING;
 	browser.game_message[0] = 0;
 	pthread_mutex_unlock(&browser_lock);
@@ -6489,12 +6553,49 @@ void browser_profile_clan(const char *action, int clan)
 #ifndef HALO_CONSOLE_NO_GUIDE
 int browser_profile_clan_member(const char *action, const char *handle)
 {
-	if ((strcmp(action, "invite") && strcmp(action, "kick")) || !social_handle_valid(handle))
+	if ((strcmp(action, "invite") && strcmp(action, "kick") && strcmp(action, "uninvite") && strcmp(action, "transfer")) ||
+		!social_handle_valid(handle))
+	{
 		return 0;
+	}
 	pthread_once(&browser_once, start_thread);
 	pthread_mutex_lock(&browser_lock);
 	snprintf(browser.game_clan_action, sizeof(browser.game_clan_action), "%s", action);
 	snprintf(browser.game_clan_handle, sizeof(browser.game_clan_handle), "%s", handle);
+	browser.game_clan_rank[0] = 0;
+	browser.game_clan_id = 0;
+	browser.game_action = BROWSER_PROFILE_ACTION_WORKING;
+	browser.game_message[0] = 0;
+	pthread_mutex_unlock(&browser_lock);
+	return 1;
+}
+
+int browser_profile_clan_rank(const char *handle, const char *rank)
+{
+	if (!rank || (strcmp(rank, "officer") && strcmp(rank, "member")) || !social_handle_valid(handle))
+		return 0;
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	snprintf(browser.game_clan_action, sizeof(browser.game_clan_action), "%s", "rank");
+	snprintf(browser.game_clan_handle, sizeof(browser.game_clan_handle), "%s", handle);
+	snprintf(browser.game_clan_rank, sizeof(browser.game_clan_rank), "%s", rank);
+	browser.game_clan_id = 0;
+	browser.game_action = BROWSER_PROFILE_ACTION_WORKING;
+	browser.game_message[0] = 0;
+	pthread_mutex_unlock(&browser_lock);
+	return 1;
+}
+
+int browser_profile_clan_create(const char *name, const char *tag)
+{
+	if (!social_clan_name_valid(name) || !social_clan_tag_valid(tag))
+		return 0;
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	snprintf(browser.game_clan_action, sizeof(browser.game_clan_action), "%s", "create");
+	snprintf(browser.game_clan_name, sizeof(browser.game_clan_name), "%s", name);
+	snprintf(browser.game_clan_tag, sizeof(browser.game_clan_tag), "%s", tag);
+	browser.game_clan_handle[0] = browser.game_clan_rank[0] = 0;
 	browser.game_clan_id = 0;
 	browser.game_action = BROWSER_PROFILE_ACTION_WORKING;
 	browser.game_message[0] = 0;
