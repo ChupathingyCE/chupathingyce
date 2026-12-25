@@ -3593,7 +3593,7 @@ void shadowrun_buy_menu_rasterize(
 	struct font_header *font;
 	long unit_index;
 	long player_index;
-	short line_height, width, middle;
+	short line_height, middle;
 	short view;
 	real essence;
 	long essence_maximum;
@@ -3659,7 +3659,6 @@ void shadowrun_buy_menu_rasterize(
 	without the descent, 0x8E230 and 0x95C60) */
 	line_height = (short)(font->ascending_height + font->leading_height +
 		(local_player_count() > 1 ? 0 : font->descending_height));
-	width = (short)(window.x1 - window.x0);
 	/* (its middle is half the window's right, 0x8E6B9) */
 	middle = (short)(window.x1 / 2);
 

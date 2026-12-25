@@ -361,7 +361,7 @@ symbols in this file:
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"

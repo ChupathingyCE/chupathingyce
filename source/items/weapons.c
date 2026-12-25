@@ -247,8 +247,8 @@ short pal_tags_first_person_frames(long graph_index, short animation_index, shor
 
 #include "muzzle_lighting.h" /* port: port/linux/game/muzzle_lighting.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
 
 /* ---------- constants */
 

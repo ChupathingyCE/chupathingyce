@@ -490,8 +490,8 @@ symbols in this file:
 
 #include <time.h>
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_network.h" /* port: port/linux/game/shadowrun_network.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_network.h" /* port: port/common/modes/shadowrun/game/shadowrun_network.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c (a console's empty ones) */
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */

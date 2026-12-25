@@ -618,6 +618,18 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\content\game\tag_validate.c -> build\windows64\obj\port\common\content\game\tag_validate.o
   port\common\content\game\tag_validate_report.c -> build\windows64\obj\port\common\content\game\tag_validate_report.o
   port\common\input\game\touch_game.c -> build\windows64\obj\port\common\input\game\touch_game.o
+  port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
+  port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
+  port\common\modes\shadowrun\game\shadowrun_console_link.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_console_link.o
+  port\common\modes\shadowrun\game\shadowrun_content.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_content.o
+  port\common\modes\shadowrun\game\shadowrun_enemies.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_enemies.o
+  port\common\modes\shadowrun\game\shadowrun_functions.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_functions.o
+  port\common\modes\shadowrun\game\shadowrun_grapple.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_grapple.o
+  port\common\modes\shadowrun\game\shadowrun_layouts.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_layouts.o
+  port\common\modes\shadowrun\game\shadowrun_mode.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_mode.o
+  port\common\modes\shadowrun\game\shadowrun_network.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_network.o
+  port\common\modes\shadowrun\game\shadowrun_test_carry.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_test_carry.o
+  port\common\modes\shadowrun\game\tag_schema_shadowrun.c -> build\windows64\obj\port\common\modes\shadowrun\game\tag_schema_shadowrun.o
   port\linux\game\ai_nav.c -> build\windows64\obj\port\linux\game\ai_nav.o
   port\linux\game\ambient_emitter_lighting.c -> build\windows64\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows64\obj\port\linux\game\ammo_counter_falloff.o
@@ -801,17 +813,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\rocket_lighting.c -> build\windows64\obj\port\linux\game\rocket_lighting.o
   port\linux\game\script_rcon.c -> build\windows64\obj\port\linux\game\script_rcon.o
   port\linux\game\server_browser.c -> build\windows64\obj\port\linux\game\server_browser.o
-  port\linux\game\shadowrun_abilities.c -> build\windows64\obj\port\linux\game\shadowrun_abilities.o
-  port\linux\game\shadowrun_buy_menu.c -> build\windows64\obj\port\linux\game\shadowrun_buy_menu.o
-  port\linux\game\shadowrun_console_link.c -> build\windows64\obj\port\linux\game\shadowrun_console_link.o
-  port\linux\game\shadowrun_content.c -> build\windows64\obj\port\linux\game\shadowrun_content.o
-  port\linux\game\shadowrun_enemies.c -> build\windows64\obj\port\linux\game\shadowrun_enemies.o
-  port\linux\game\shadowrun_functions.c -> build\windows64\obj\port\linux\game\shadowrun_functions.o
-  port\linux\game\shadowrun_grapple.c -> build\windows64\obj\port\linux\game\shadowrun_grapple.o
-  port\linux\game\shadowrun_layouts.c -> build\windows64\obj\port\linux\game\shadowrun_layouts.o
-  port\linux\game\shadowrun_mode.c -> build\windows64\obj\port\linux\game\shadowrun_mode.o
-  port\linux\game\shadowrun_network.c -> build\windows64\obj\port\linux\game\shadowrun_network.o
-  port\linux\game\shadowrun_test_carry.c -> build\windows64\obj\port\linux\game\shadowrun_test_carry.o
   port\linux\game\spv3_initc.c -> build\windows64\obj\port\linux\game\spv3_initc.o
   port\linux\game\spv3_mode.c -> build\windows64\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows64\obj\port\linux\game\stats_log.o
@@ -829,7 +830,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\stubbs_regions.c -> build\windows64\obj\port\linux\game\stubbs_regions.o
   port\linux\game\stubbs_vegetation.c -> build\windows64\obj\port\linux\game\stubbs_vegetation.o
   port\linux\game\tag_schema_opensauce.c -> build\windows64\obj\port\linux\game\tag_schema_opensauce.o
-  port\linux\game\tag_schema_shadowrun.c -> build\windows64\obj\port\linux\game\tag_schema_shadowrun.o
   port\linux\game\team_change.c -> build\windows64\obj\port\linux\game\team_change.o
   port\linux\game\titles.c -> build\windows64\obj\port\linux\game\titles.o
   port\linux\game\ui_map_list.c -> build\windows64\obj\port\linux\game\ui_map_list.o

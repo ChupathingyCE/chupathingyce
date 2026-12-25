@@ -123,7 +123,7 @@ symbols in this file:
 #endif
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "text/font_group.h"
 #include "text/text_group.h"
 #include "units/unit_definitions.h"
@@ -1596,7 +1596,7 @@ void hud_draw_screen(
 				hud_show_action_response(player_index);
 				hud_play_unit_sounds(player, hud_scripted_globals->show_hud);
 				/* port: the Shadowrun prototype's 2005 HUD style draws its own
-				in their place (port/linux/game/shadowrun_buy_menu.c) */
+				in their place (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 				if (!shadowrun_mode_hud_replaces_stock() && !HALO2_HUD_SHOWN())
 					hud_render_unit_interface(player);
 				hud_render_nav_points(render.local_player_index);

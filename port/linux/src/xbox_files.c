@@ -701,7 +701,7 @@ static const struct
 	const char *game;
 } platform_game_assets[] =
 {
-	/* the Shadowrun prototype (port/linux/game/shadowrun_mode.c): one
+	/* the Shadowrun prototype (port/common/modes/shadowrun/game/shadowrun_mode.c): one
 	folder per build of it, all read as its pack's: its 2004 build
 	(02.03.22.0274, the multiplayer arenas), its 2005 build (01.12.07.0132,
 	The Artifact) and Halo Classic Hub's RNA Yard R6 of the 2005 build (its

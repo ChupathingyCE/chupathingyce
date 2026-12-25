@@ -62,7 +62,7 @@ struct shadowrun_layout
 	real blue[16][4];
 };
 
-#include "shadowrun_layouts_data.h"
+#include "../../../../linux/game/shadowrun_layouts_data.h"
 
 enum
 {

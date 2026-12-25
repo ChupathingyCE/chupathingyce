@@ -78,7 +78,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_buy_menu.h"
 #include "shadowrun_network.h"
 #include "shadowrun_enemies.h"
-#include "mcc_grenades.h"
+#include "../../../../linux/game/mcc_grenades.h"
 #include "game/game_globals.h"
 #include "game/game_allegiance.h"
 #include "items/weapons.h"
@@ -1385,8 +1385,6 @@ static void shadowrun_cast_tree_of_life(
 {
 	struct collision_result collision;
 	real_point3d origin;
-	real scale;
-	long tree_index;
 
 	if (abilities->tree_index != NONE && object_try_and_get(abilities->tree_index))
 		return;
@@ -5673,8 +5671,8 @@ shadowrun_mode_cheat_refused), and so is choosing a loadout. */
 
 #include "interface/ui_widget.h"
 #include "input/input.h"
-#include "../src/settings_rows.h"
-#include "../src/ui_overlay.h"
+#include "../../../../linux/src/settings_rows.h"
+#include "../../../../linux/src/ui_overlay.h"
 #include "halo_ui_pointer.h"
 #include "halo_menu_screens.h"
 

@@ -20,7 +20,7 @@
     "port/common/content/game/tag_schema_objects.c",
     "port/common/content/game/tag_schema_render.c",
     "port/common/content/game/tag_schema_scenario.c",
-    "port/linux/game/tag_schema_shadowrun.c"
+    "port/common/modes/shadowrun/game/tag_schema_shadowrun.c"
   ],
   "game_flags": [
     "-DXBOX_ADDRESS_SPACE_BASE=0x300000000000ULL",

@@ -78,8 +78,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <stdio.h>
 #ifdef HALO_GAME_BROWSER
-#include "../src/delta_wire.h"
-#include "../src/delta_peer.h"
+#include "../../../../linux/src/delta_wire.h"
+#include "../../../../linux/src/delta_peer.h"
 #include "shadowrun_console_link.h"
 #endif
 

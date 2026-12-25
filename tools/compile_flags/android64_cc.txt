@@ -252,6 +252,18 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/common/content/game/tag_validate.c -> build/android64/obj/port/common/content/game/tag_validate.o
   build/android64/lp64/port/common/content/game/tag_validate_report.c -> build/android64/obj/port/common/content/game/tag_validate_report.o
   build/android64/lp64/port/common/input/game/touch_game.c -> build/android64/obj/port/common/input/game/touch_game.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_content.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_content.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_enemies.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_enemies.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_functions.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_functions.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_grapple.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_grapple.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_layouts.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_layouts.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_mode.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_mode.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_network.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_network.o
+  build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_test_carry.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_test_carry.o
+  build/android64/lp64/port/common/modes/shadowrun/game/tag_schema_shadowrun.c -> build/android64/obj/port/common/modes/shadowrun/game/tag_schema_shadowrun.o
   build/android64/lp64/port/linux/game/ai_nav.c -> build/android64/obj/port/linux/game/ai_nav.o
   build/android64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/android64/obj/port/linux/game/ambient_emitter_lighting.o
   build/android64/lp64/port/linux/game/ammo_counter_falloff.c -> build/android64/obj/port/linux/game/ammo_counter_falloff.o
@@ -436,17 +448,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/rocket_lighting.c -> build/android64/obj/port/linux/game/rocket_lighting.o
   build/android64/lp64/port/linux/game/script_rcon.c -> build/android64/obj/port/linux/game/script_rcon.o
   build/android64/lp64/port/linux/game/server_browser.c -> build/android64/obj/port/linux/game/server_browser.o
-  build/android64/lp64/port/linux/game/shadowrun_abilities.c -> build/android64/obj/port/linux/game/shadowrun_abilities.o
-  build/android64/lp64/port/linux/game/shadowrun_buy_menu.c -> build/android64/obj/port/linux/game/shadowrun_buy_menu.o
-  build/android64/lp64/port/linux/game/shadowrun_console_link.c -> build/android64/obj/port/linux/game/shadowrun_console_link.o
-  build/android64/lp64/port/linux/game/shadowrun_content.c -> build/android64/obj/port/linux/game/shadowrun_content.o
-  build/android64/lp64/port/linux/game/shadowrun_enemies.c -> build/android64/obj/port/linux/game/shadowrun_enemies.o
-  build/android64/lp64/port/linux/game/shadowrun_functions.c -> build/android64/obj/port/linux/game/shadowrun_functions.o
-  build/android64/lp64/port/linux/game/shadowrun_grapple.c -> build/android64/obj/port/linux/game/shadowrun_grapple.o
-  build/android64/lp64/port/linux/game/shadowrun_layouts.c -> build/android64/obj/port/linux/game/shadowrun_layouts.o
-  build/android64/lp64/port/linux/game/shadowrun_mode.c -> build/android64/obj/port/linux/game/shadowrun_mode.o
-  build/android64/lp64/port/linux/game/shadowrun_network.c -> build/android64/obj/port/linux/game/shadowrun_network.o
-  build/android64/lp64/port/linux/game/shadowrun_test_carry.c -> build/android64/obj/port/linux/game/shadowrun_test_carry.o
   build/android64/lp64/port/linux/game/spv3_initc.c -> build/android64/obj/port/linux/game/spv3_initc.o
   build/android64/lp64/port/linux/game/spv3_mode.c -> build/android64/obj/port/linux/game/spv3_mode.o
   build/android64/lp64/port/linux/game/stats_log.c -> build/android64/obj/port/linux/game/stats_log.o
@@ -464,7 +465,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/stubbs_regions.c -> build/android64/obj/port/linux/game/stubbs_regions.o
   build/android64/lp64/port/linux/game/stubbs_vegetation.c -> build/android64/obj/port/linux/game/stubbs_vegetation.o
   build/android64/lp64/port/linux/game/tag_schema_opensauce.c -> build/android64/obj/port/linux/game/tag_schema_opensauce.o
-  build/android64/lp64/port/linux/game/tag_schema_shadowrun.c -> build/android64/obj/port/linux/game/tag_schema_shadowrun.o
   build/android64/lp64/port/linux/game/team_change.c -> build/android64/obj/port/linux/game/team_change.o
   build/android64/lp64/port/linux/game/titles.c -> build/android64/obj/port/linux/game/titles.o
   build/android64/lp64/port/linux/game/ui_map_list.c -> build/android64/obj/port/linux/game/ui_map_list.o
