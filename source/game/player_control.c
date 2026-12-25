@@ -1581,7 +1581,7 @@ static void get_local_player_input_blob(
 							_unit_control_crouch_modifier_bit,
 							player_control_crouch_filter ?
 								player_control_crouch_filter(local_player_index, effective_buttons[_button_crouch]!=0) :
-								effective_buttons[_button_crouch]);
+								effective_buttons[_button_crouch]); HALO2({ boolean h2_spec_crouch_latch(short, boolean, boolean, real, boolean, boolean); /* port: Halo 2's crouch latches at its press, with the stick under half way or in the air (h2_spec_play.c) */ SET_FLAG(input->unit_control_flags, _unit_control_crouch_modifier_bit, h2_spec_crouch_latch(local_player_index, effective_buttons[_button_crouch] != 0, TEST_FLAG(biped->biped.flags, _biped_airborne_bit), magnitude_squared2d(&input->throttle), input_abstraction_port_crouch(gamepad_index), TEST_FLAG(input->unit_control_flags, _unit_control_crouch_modifier_bit))); })
 					}
 				}
 

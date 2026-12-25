@@ -54,6 +54,7 @@ opt-in OFF until 20 against 60 is confirmed; the Warthog's reverse
 closed-loop; the lunge toward enemy bipeds only, from the ground only;
 flips only for a tank at rest; the Wraith dash table 16 wide.
 MELEE_REACH: whom a strike lunges at by Halo 2's reach and angle rule.
+CROUCH_LATCH: a crouch pressed at a run waits for a new press.
 PITCH_RAMP: the pitch ramps at a held stick as the yaw does.
 */
 
@@ -156,6 +157,8 @@ static struct
 	int pyramid;
 	/* (whom a strike lunges at: Halo 2's reach and angle) */
 	int melee_reach;
+	/* (a crouch pressed at a run waits for the stick under half way) */
+	int crouch_latch;
 	/* (the pitch ramps as the yaw does) */
 	int pitch_ramp;
 } sw;
@@ -244,6 +247,7 @@ static void spec_switches(void)
 	/* (MELEE_REACH: whom a strike lunges at, by Halo 2's own reach rule, h2_spec_melee_reachable; =0 the measured
 	1.55 wu between the bodies' centers within 45 degrees of the aim) */
 	sw.melee_reach = spec_switch("MELEE_REACH", 1);
+	sw.crouch_latch = spec_switch("CROUCH_LATCH", 1);
 	sw.pitch_ramp = spec_switch("PITCH_RAMP", 1);
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 	/* (the switches in the log in Halo 2 mode only: a Halo 1 game reads them, unused) */
@@ -354,6 +358,43 @@ crouch at full stick never held without this */
 boolean h2_spec_crouch_full_stick(void)
 {
 	return spec_level() && sw.move;
+}
+
+/* CROUCH_LATCH (player_control.c, after this engine sets the crouch bit from the pad): Halo 2's crouch is a latch
+(Kirk's Halo 2 decompilation, the pad's read): the frame the button goes down it crouches only in the air or with the
+movement stick less than half way out (its length squared under 0.25); held, it stays as that frame left it, even
+with the stick pushed out after; let go, it stands. So a crouch pressed at a full run does nothing until pressed
+again, and one pressed standing still holds at a full stick (the 0.90 wu/s crouch walk measured). The keyboard's
+crouch key crouches at any speed (Halo PC's rule, kept). DOWN the pad's button now (its press seen here as the
+frame it is first down, as the original's first frame);
+HALO_H2_SPEC_CROUCH_LATCH=0: the button as it is, at any stick */
+boolean h3_level_direct_loaded(void);
+static struct { boolean held, down; } spec_crouch[4];
+
+/* the latch: *HELD the crouch, *WAS_DOWN the button's state the frame before, DOWN now */
+boolean h2_spec_crouch_latch_rule(boolean *held, boolean *was_down, boolean down, boolean airborne, real stick_squared)
+{
+	if (down && !*was_down)
+		*held = airborne || stick_squared < 0.25f;
+	else if (!down)
+		*held = FALSE;
+	*was_down = down;
+	return *held;
+}
+
+boolean h2_spec_crouch_latch(short local_player_index, boolean down, boolean airborne, real stick_squared, boolean keyboard, boolean crouch)
+{
+	if (local_player_index < 0 || local_player_index >= 4)
+		return crouch;
+	if (!spec_level() || !sw.move || !sw.crouch_latch || h3_level_direct_loaded())
+	{
+		spec_crouch[local_player_index].held = spec_crouch[local_player_index].down = FALSE;
+		return crouch;
+	}
+	h2_spec_crouch_latch_rule(&spec_crouch[local_player_index].held, &spec_crouch[local_player_index].down, down, airborne, stick_squared);
+	if (keyboard)
+		return crouch;
+	return spec_crouch[local_player_index].held;
 }
 
 /* (bipeds.c, a player's biped's movement: the crouch its speeds and acceleration are blended by) in Halo 2
