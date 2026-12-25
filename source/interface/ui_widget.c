@@ -6409,7 +6409,7 @@ static void render_state_bitmap(
 			return;
 		scale = hud_globals_get_scale(local_player_count() > 1) * glyph_scale;
 		point.x = (short)(HALO2_ELSE(__extension__ ({ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); /* port: Halo 2's font: the button after its space, not pulled back over it (as hud_messaging.c's) */ h2_font_is_halo2(draw_string_get_font()) && icon->offset.x < 0 ? 0 : icon->offset.x; }), icon->offset.x) * scale + cursor_bounds->x0 + 1.0f);
-		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f);
+		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f); HALO2({ /* port: Halo 2's font: the button's middle where Halo 2's button glyph's is on the line (h2_font.c), not Halo CE's icons' offsets', which sat it low */ boolean h2_font_button_middle(long font_index, rectangle2d const *cursor, real *middle); long draw_string_get_font(void); real middle; if (h2_font_button_middle(draw_string_get_font(), cursor_bounds, &middle)) point.y = (short)(middle + 0.5f * (clip ? clip->y1 - clip->y0 : 1.0f) * bitmap->height * scale + 0.5f); })
 #ifdef HALO_GAME_BROWSER
 		if (!draw_string_measuring)
 #endif

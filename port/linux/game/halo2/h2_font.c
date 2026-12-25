@@ -550,6 +550,26 @@ boolean h2_font_is_halo2(long font_index)
 	return FALSE;
 }
 
+/* (ui_widget.c) where a prompt's button's middle goes on a text line in
+font `font_index`, made from Halo 2's font file, from the line's cursor
+(draw_unicode_string_compute_bounds: its top the ascent above the
+baseline): Halo 2's button glyph's (conduit-13's U+E45A, 34x34, its origin
+the ascent) top is the line's ascent, its foot a sixteenth of the ascent
+below the baseline, so its middle 17/32 of the ascent down from the
+ascent's line. FALSE in another font */
+boolean h2_font_button_middle(long font_index, rectangle2d const *cursor, real *middle)
+{
+	struct font_header *font;
+
+	if (!h2_font_is_halo2(font_index) || !cursor || !middle)
+		return FALSE;
+	font = font_definition_get(font_index);
+	if (font->ascending_height <= 0)
+		return FALSE;
+	*middle = (real)cursor->y0 + (real)font->ascending_height * 17.0f / 32.0f;
+	return TRUE;
+}
+
 boolean h2_font_files_xbox(void)
 {
 	return h2f_fonts_units >= 2;
