@@ -41,8 +41,8 @@ MANIFEST = Path("tools/modules.txt")
 
 # the folders whose sources the manifest has to list: every C, C++,
 # Objective-C or assembly file under them (but tests and third-party code)
-COVERED = ("source/", "port/linux/game/", "port/linux/src/", "port/linux/host/", "port/windows/", "port/android/",
-           "port/macos/", "port/unix/", "port/console/", "server/platform/")
+COVERED = ("source/", "port/common/", "port/linux/game/", "port/linux/src/", "port/linux/host/", "port/windows/",
+           "port/android/", "port/macos/", "port/unix/", "port/console/", "server/platform/")
 UNCOVERED = re.compile(r"(^|/)(tests|third_party)/")
 SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".m", ".mm", ".S")
 
