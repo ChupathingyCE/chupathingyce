@@ -88,11 +88,13 @@ source/ai/path_structure_bsp.c 8c09da87d3489e3b
 source/ai/path_structure_bsp.c aae66f59b7dbf067
 source/ai/path_structure_bsp.c b66448cb806a1b51
 source/ai/path_structure_bsp.c e9be767ebd0cdc6f
+source/cache/cache_files.c 5834d0ba5eb629e7
 source/cache/cache_files.c 97f5b4fe3c71dffe
 source/cache/cache_files.c a688af74ad0ec532
 source/cache/cache_files.c eb506a7bf6ef6961
 source/cache/cache_files.c f1dee2d9e1acbff7
 source/cache/cache_files.c fa03950a21e49170
+source/cache/cache_files_windows.c 5834d0ba5eb629e7
 source/cache/cache_files_windows.c f1dee2d9e1acbff7
 source/cache/xbox_sound_cache.c 709f9706ad0f947a
 source/cache/xbox_sound_cache.c 7555a619c9c535fc
