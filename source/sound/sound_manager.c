@@ -775,6 +775,10 @@ boolean sound_stereo_3d_enabled;
 /* (and, of a sound's like ones at its class's limit, the one that has played
 longest gives its channel up, as in Halo 2: sound_find_like_channel) */
 boolean sound_like_channel_oldest;
+/* (and a Halo 2 sound's promotion: the stage and pitch range of the start
+being made, h2_sound_promotion_start; a sound's stage is kept in its
+pad_96) */
+static short sound_promotion_stage_halo2, sound_promotion_range_halo2;
 #endif
 
 /* ---------- public code */
@@ -2468,7 +2472,13 @@ static short sound_find_like_channel(
 				long age = (long)(sound_manager_globals.render_time -
 					sound_get(channel_get(channel_indices[index])->sound_index)->start_time);
 
-				if (age >= sound_class_get(definition->sound_class)->preemption_time && age > oldest_age)
+				extern boolean h2_sound_promotion_has(long);
+
+				/* (and, of a promoted sound's, one of an earlier stage than
+				the new one's, whatever its age) */
+				if ((age >= sound_class_get(definition->sound_class)->preemption_time && age > oldest_age) ||
+					(h2_sound_promotion_has(sound->definition_index) &&
+						sound->pad_96 > sound_get(channel_get(channel_indices[index])->sound_index)->pad_96))
 				{
 					oldest_age = age;
 					oldest_channel_index = channel_indices[index];
@@ -2739,6 +2749,8 @@ long sound_new_impulse(
 							short promotion_result =
 								sound_definition_promote(definition_index);
 
+							HALO2({ extern boolean h2_sound_promotion_start(long, long, short *, short *); /* port: Halo 2's promotion: how often a sound may start, and the pitch range its stage plays from (h2_sound.c) */ if (promotion_result == _sound_promotion_dont && !h2_sound_promotion_start(definition_index, (long)sound_manager_globals.render_time, &sound_promotion_stage_halo2, &sound_promotion_range_halo2)) promotion_result = NONE; })
+
 							if (promotion_result == _sound_promotion_dont)
 							{
 								sound_index = datum_new(sound_data);
@@ -2794,6 +2806,7 @@ long sound_new_impulse(
 											definition,
 											sound->pitch,
 											NONE);
+									HALO2({ /* port: a Halo 2 sound's promotion stage, and the pitch range it picks (h2_sound.c) */ sound->pad_96 = sound_promotion_stage_halo2; if (sound_promotion_range_halo2 != NONE) sound->pitch_range_index = sound_promotion_range_halo2; })
 									sound->permutation_index =
 										sound_definition_next_permutation(
 											definition,
@@ -3985,6 +3998,7 @@ static void prioritize_sounds(
 	{
 		struct sound_datum *sound = sound_get(sound_index);
 
+		HALO2({ extern boolean h2_sound_promotion_superseded(long, short, long); /* port: a Halo 2 sound of an earlier promotion stage than one that started with it gives way to it (h2_sound.c) */ if (sound->playing_channel_index == NONE && sound->type == _sound_impulse && h2_sound_promotion_superseded(sound->definition_index, sound->pad_96, sound->start_time)) { long next_index = data_next_index(sound_data, sound_index); sound_stop(sound_index); sound_index = next_index; continue; } })
 		if (sound->start_time <= sound_manager_globals.render_time)
 		{
 			if (sound->playing_channel_index != NONE ||
