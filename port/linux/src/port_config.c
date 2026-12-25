@@ -9519,6 +9519,12 @@ const char *config_launcher_mode_named(void)
 	return "";
 }
 
+int config_launcher_mode_asks_chosen(void)
+{
+	return !config_launcher_older_environment("HALO_LAUNCHER_MODE_CHOICE") && config_launcher_mode_set() &&
+		config_launcher_mode_word_asks();
+}
+
 int config_launcher_mode_answered(void)
 {
 	return config_launcher_mode_set() || config_chosen("launcher.mode_choice");
