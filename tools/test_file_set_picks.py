@@ -82,7 +82,9 @@ def test_join_across_sets_switches_picks():
     assert "halo2_mode_join_switches(link)" in function(mode, "boolean halo2_mode_join_invite(char const *link, int open)")
     assert "halo2_mode_switch_to_files(pick, games[k].invite, 0)" in read(STUBS)
     assert "halo2_mode_join_switches(entry->id)" in read(H2_MENU)
-    assert "halo2_mode_switch_to_files(basic.online[focus].files_pick" in read(H3_BASIC)
+    # (the row's own invite, or the one its password opened)
+    assert "halo2_mode_switch_to_files(game->files_pick, invite, 0)" in function(
+        read(H3_BASIC), "static void online_join(short row, char const *invite)")
 
 
 def test_halo3_front_end_and_maps_follow_the_set_in_use():
