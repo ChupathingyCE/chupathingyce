@@ -4373,6 +4373,16 @@ boolean network_damage_host_tables_allocate(
 	if (damage_host)
 		return TRUE;
 	damage_host = (struct damage_host_tables *)system_malloc(sizeof(*damage_host));
+#ifdef HALO_XBOX_CONSOLE
+	/* (in debug.txt with the heap's large allocations, which system_malloc
+	isn't: port/xbox/src/xbox_memory.c) */
+	{
+		void xbox_memory_heap_allocation(char const *file, long line, unsigned long size, void const *address);
+
+		xbox_memory_heap_allocation("network_damage.c (the host's tables)", MAXIMUM_TRACKED_PLAYERS,
+			sizeof(*damage_host), damage_host);
+	}
+#endif
 	if (!damage_host)
 	{
 		if (!damage_host_missing_logged)

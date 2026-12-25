@@ -3855,6 +3855,10 @@ static boolean network_game_server_late_joiners_allocate(
 	if (late_joiner_players)
 		return TRUE;
 	late_joiner_players = system_malloc(size);
+#ifdef HALO_XBOX_CONSOLE
+	{ void xbox_memory_heap_allocation(char const *file, long line, unsigned long size, void const *address);
+	  xbox_memory_heap_allocation("network_server_manager.c (late joiners)", 0, size, late_joiner_players); }
+#endif
 	if (!late_joiner_players)
 	{
 		error(_error_silent, "network server: no memory for the late joiners' players (%lu KB)", size / 1024);
