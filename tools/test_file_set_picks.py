@@ -85,6 +85,24 @@ def test_join_across_sets_switches_picks():
     assert "halo2_mode_switch_to_files(basic.online[focus].files_pick" in read(H3_BASIC)
 
 
+def test_halo3_front_end_and_maps_follow_the_set_in_use():
+    # a folder may hold files of both sets (MCC's maps with the disc's mainmenu.map): the set in use decides
+    mode = read(MODE)
+    in_use = function(mode, "static boolean halo3_mode_format_in_use(")
+    assert "halo3_files_set()" in in_use
+    assert "halo3_mode_format_in_use(format)" in function(mode, "boolean halo2_mode_map_installed(")
+    assert "halo3_mode_format_in_use(entry.format)" in function(mode, "static boolean halo2_mode_title_files_multiplayer_map(")
+    # (the definition: its prototype and the stub of the builds without the front end come first)
+    text = read(H3_BASIC)
+    basic = text[text.rindex("boolean h3_menu_basic_active(void)\n{"):]
+    basic = basic[:basic.index("\n}\n")]
+    assert 'halo2_mode_map_installed("levels\\\\ui\\\\mainmenu\\\\mainmenu")' in basic
+    menu = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "halo2_mode_multiplayer_map(h3m_maps[map])" in function(menu, "static boolean map_installed(short map)")
+    missing = function(read(FILES), "static void missing_of(")
+    assert 'map_kind(folder, "mainmenu.map") != shared_map_kind(folder)' in missing
+
+
 def test_older_folders_move_on_a_client_only_and_never_over_one():
     text = read(FILES)
     move = function(text, "void halo2_files_move_sets(const char *root)")

@@ -106,6 +106,8 @@ unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_wanted(void);
 boolean halo3_mode_without_ui_map(void);
+/* (halo2_files.h) the set of Halo 3's files in use: "mcc", "xbox360"; NULL for none */
+const char *halo3_files_set(void);
 boolean halo2_mode_join_invite(char const *link, int open);
 void draw_quad(rectangle2d *rectangle, pixel32 color);
 const char *config_string(char const *name);
@@ -1803,8 +1805,10 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 
 /* ---------- public code */
 
-/* whether the basic front end is this copy's Halo 3 front end: Halo 3 mode, a front end wanted, no mainmenu.map in
-the player's Halo 3 files */
+/* whether the basic front end is this copy's Halo 3 front end: Halo 3 mode, a front end wanted, and the set of files
+in use has no mainmenu.map. The set in use decides (MCC's has none, the Xbox 360's has), not the file alone: a folder
+of MCC's files that also holds the disc's mainmenu.map plays MCC's maps, which Halo 3's own front end - made from
+the disc's map, listing the disc's levels - is not the menu of */
 boolean h3_menu_basic_active(void)
 {
 	char const *mission = getenv("HALO_H3_START_MISSION");
@@ -1816,11 +1820,18 @@ boolean h3_menu_basic_active(void)
 		FILE *file = fopen(H3_MAPS_FOLDER "mainmenu.map", "rb");
 
 		basic.looked = TRUE;
-		basic.without_menu_map = file == NULL;
+		/* (halo2_mode.c: in the folder and of the set of files in use) */
+		basic.without_menu_map = !halo2_mode_map_installed("levels\\ui\\mainmenu\\mainmenu");
 		if (file)
 			fclose(file);
-		else
+		if (!file)
 			platform_log("h3 menu: no mainmenu.map in the Halo 3 files: the basic front end (custom games from maps\\info)");
+		else if (basic.without_menu_map)
+			platform_log("h3 menu: the folder's mainmenu.map is not one of the Halo 3 files in use (%s): the basic front end "
+				"(custom games from maps\\info)", halo3_files_set() ? halo3_files_set() : "set not known");
+		else
+			platform_log("h3 menu: Halo 3's own front end: mainmenu.map is one of the Halo 3 files in use (%s)",
+				halo3_files_set() ? halo3_files_set() : "set not known");
 	}
 	return basic.without_menu_map;
 }
