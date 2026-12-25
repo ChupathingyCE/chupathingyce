@@ -1775,6 +1775,11 @@ static const struct config_setting config_settings[] =
 		_environment_value, _platform_all | _platform_xbox,
 		"Quick messages for the controller, separated by |. D-pad up picks one,\n"
 		"and D-pad down sends it. Leave it empty for none." },
+	{ "chat.quick_all_button", _config_string, "\"off\"", "HALO_CHAT_QUICK_ALL_BUTTON", _environment_value,
+		_platform_all | _platform_xbox,
+		"Hold this button while D-pad down sends a quick message, and it goes\n"
+		"to everyone instead of your team: \"back\", \"white\", \"black\" or\n"
+		"\"off\"." },
 
 	/* ---- game */
 	{ "game.start_with_one_player", _config_boolean, DEFAULT_START_ALONE, "HALO_START_WITH_ONE_PLAYER", _environment_value,
@@ -2502,6 +2507,13 @@ static const struct config_setting config_settings[] =
 		"objects move: \"full\", \"reduced\" (fewer at once) or \"off\" (each stays\n"
 		"where the level puts it). Empty, the default, is \"full\" (\"reduced\"\n"
 		"on the Vita). Changes at once." },
+	/* (h2_jolt_hull.c's h2_jolt_hull_setting, read as each map starts) */
+	{ "halo2.physics_engine", _config_string, "\"classic\"", "HALO_H2_PHYSICS_ENGINE", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only, a test: \"rukus\" puts the Warthogs' and the\n"
+		"Scorpion's hulls on Rukus, our physics module, under Halo 2's own\n"
+		"handling. \"classic\", the default, plays them as before. In a game\n"
+		"you join, the host's choice is used. From the next map." },
 	/* (player_models.c's player_models_enabled, read once) */
 	{ "halo2.player_models", _config_boolean, "false", "HALO_PLAYER_MODELS", _environment_value,
 		_platform_all | _platform_when_used,
@@ -6175,6 +6187,7 @@ static const struct
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
 	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
 	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },
+	{ "halo2.physics_engine", { "classic", "rukus", NULL }, "\"classic\"" },
 #endif
 	{ "shadowrun.menus", { "2004", "2005", "r6", NULL }, "\"r6\"" },
 	{ "shadowrun.campaign", { "artifact", "sp2", NULL }, "\"artifact\"" },

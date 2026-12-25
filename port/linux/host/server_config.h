@@ -280,6 +280,14 @@ int server_gametype_value_parse(int field, const char *text, int *value, char *e
 /* the setting a key is ("players.lives"), or -1 */
 int server_gametype_field_find(const char *key);
 
+/* a Halo PC, Custom Edition or Mac game type file's bytes (its blam.lst,
+size bytes) as a game type: its name (as much as fits), the base its game
+and teams make, and every setting it has. 1, with what was cut or
+brought in range in notes ("; " between them, empty if nothing was), else
+0 and why in error. The file is only read */
+int server_gametype_from_blam(const unsigned char *bytes, size_t size, struct server_gametype *gametype, char *notes,
+	int notes_size, char *error, int error_size);
+
 /* ---------- the settings file */
 
 enum
