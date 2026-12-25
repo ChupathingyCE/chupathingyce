@@ -2023,7 +2023,15 @@ boolean h3_menu_basic_active(void)
 		basic.without_menu_map = !halo2_mode_map_installed("levels\\ui\\mainmenu\\mainmenu");
 		if (file)
 			fclose(file);
-		if (!file)
+		/* (ODST: its own rows, CAMPAIGN and FIREFIGHT, whatever mainmenu.map is beside its maps. Halo 3's own front
+		end, made from a 360 mainmenu.map, lists that map's levels and has no Firefight: with the disc's ODST files
+		and the Mythic disc's mainmenu.map it would offer Halo 3's campaign) */
+		if (halo3odst_mode_active() && !basic.without_menu_map)
+		{
+			basic.without_menu_map = TRUE;
+			platform_log("h3 menu: ODST: its own front end (CAMPAIGN, FIREFIGHT), not the mainmenu.map's");
+		}
+		else if (!file)
 			platform_log("h3 menu: no mainmenu.map in the Halo 3 files: the basic front end (custom games from maps\\info)");
 		else if (basic.without_menu_map)
 			platform_log("h3 menu: the folder's mainmenu.map is not one of the Halo 3 files in use (%s): the basic front end "
