@@ -76,10 +76,12 @@ this front end alone, never to this engine's menus or its Guide).
 #include "text/font_group.h"
 #include "game/players.h"
 #include "interface/player_ui.h"
+#include "interface/ui_widget.h"
 #include "saved games/player_profile.h"
 #include "h3_font.h"
 #include "h3_frame.h"
 #include "h3_net.h"
+#include "h3_coop.h"
 #include "halo_join_reasons.h"
 #include "h2_nameplate.h"
 
@@ -5460,7 +5462,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			char const *source = NULL;
 
 			struct h3_net_player players[16];
-			long present = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) : 1;
+			/* (the campaign lobby's: this machine's players - the first controller and each one joined, h3_coop.c) */
+			long present = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) :
+				which == _h3m_screen_lobby_campaign ? h3_coop_lobby_count() : 1;
 
 			/* (the lobby's players: this engine's network game's, else this machine's and the bots to come -
 			"2 Players (16 max)", the disc's plural) */
@@ -7397,9 +7401,10 @@ static boolean h3o_network_accept(short focus)
 		screen_close();
 		return TRUE;
 	}
-	if (under != _h3m_screen_lobby)
+	/* (and in the campaign lobby: its mission hosted as network co-op, h3_coop.c) */
+	if (under != _h3m_screen_lobby && under != _h3m_screen_lobby_campaign)
 	{
-		platform_log("h3 menu: network: System Link is offered in the custom games lobby");
+		platform_log("h3 menu: network: System Link is offered in the custom games and campaign lobbies");
 		return FALSE;
 	}
 	if (h3o.sub == NONE)
@@ -7410,7 +7415,10 @@ static boolean h3o_network_accept(short focus)
 	if (h3o.sub == 0)
 	{
 		h3o.sub = NONE;
-		h3o_game(&game);
+		if (under == _h3m_screen_lobby_campaign)
+			h3o_campaign_game(&game);
+		else
+			h3o_game(&game);
 		if (h3_net_mode() == H3_NET_SYSTEM_LINK && !h3_net_hosting_listed())
 		{
 			screen_close();
@@ -7508,6 +7516,40 @@ static void h3o_live_gone(void)
 /* (each frame) LOCAL's START GAME waiting for its players; SYSTEM LINK GAMES' rows */
 static void h3o_update(short screen)
 {
+	/* (tests: HALO_TEST_H3_COOP_HOST="<seconds>[:<mission>]": that many seconds after the menu is up, the campaign
+	lobby's mission - or the one of that index - hosted on System Link as network co-op, as its NETWORK row's HOST GAME
+	does, and started 30 s later, as its START GAME does) */
+	{
+		static unsigned long hosted_at, up_at;
+		static boolean done;
+		char const *test = getenv("HALO_TEST_H3_COOP_HOST");
+		unsigned long now = system_milliseconds();
+
+		if (test && test[0] && !done)
+		{
+			struct h3_net_game game;
+
+			if (!up_at)
+				up_at = now | 1;
+			if (!hosted_at && now - up_at >= (unsigned long)(atof(test) * 1000.0))
+			{
+				if (strchr(test, ':'))
+					h3m.mission = (short)PIN(atoi(strchr(test, ':') + 1), 0, (short)NUMBEROF(h3m_missions) - 1);
+				h3o_campaign_game(&game);
+				hosted_at = h3_net_host(H3_NET_SYSTEM_LINK, &game) ? now | 1 : 0;
+				h3o.network = H3_NET_SYSTEM_LINK;
+				platform_log("h3 menu: test: the campaign lobby's %s hosted as System Link co-op (%s)", game.map, hosted_at ? "hosted" : "not hosted");
+				done = !hosted_at;
+			}
+			else if (hosted_at && now - hosted_at >= 30000)
+			{
+				h3o_campaign_game(&game);
+				h3_net_set_game(&game);
+				platform_log("h3 menu: test: START GAME (%s)", h3_net_start() ? "started" : "not started");
+				done = TRUE;
+			}
+		}
+	}
 	h3o_online_follow(screen == _h3m_screen_browser && h3o.live_list);
 	/* (DIRECT IP: its host no longer looked for and no game joined - not found, refused before the join -: why, in the
 	dialog) */
@@ -7638,6 +7680,7 @@ static boolean accept(void)
 			platform_log("h3 menu: %s solo game: %s on %s", h3p.solo_saved ? "resume" : "start", level, h3m_difficulties[difficulty]);
 			h3_menu_campaign_saved(mission, difficulty);
 			main_set_difficulty(difficulty);
+			h3_coop_solo_start();
 			main_set_map_name(level);
 			break;
 		}
@@ -7679,7 +7722,26 @@ static boolean accept(void)
 			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", h3m_missions[h3m.mission], h3m_missions[h3m.mission]);
 			platform_log("h3 menu: campaign: %s on %s", level, h3m_difficulties[h3m.difficulty]);
 			h3_menu_campaign_saved(h3m_missions[h3m.mission], h3m.difficulty);
+			/* (System Link hosted from this lobby: the mission started as the hosted game's, network co-op - every
+			machine in it loads the level -, h3_coop.c) */
+			if (h3_net_is_host())
+			{
+				struct h3_net_game game;
+
+				h3o_campaign_game(&game);
+				h3_net_set_game(&game);
+				accepted = h3_net_start();
+				break;
+			}
+			if (h3_net_mode() == H3_NET_JOINED)
+			{
+				platform_log("h3 menu: campaign: the party leader starts the mission");
+				accepted = FALSE;
+				break;
+			}
 			main_set_difficulty(h3m.difficulty);
+			/* (the first controller's player and one for each controller joined: split screen co-op, h3_coop.c) */
+			h3_coop_lobby_start();
 			main_set_map_name(level);
 		}
 		break;
@@ -8219,6 +8281,8 @@ void h3_menu_update(void)
 	}
 	/* (the custom games lobby's network game: h3_net.c - whatever level is up) */
 	h3_net_update();
+	/* (co-op: one local player again once the front end is back, h3_coop.c) */
+	h3_coop_menu_update(main_menu_is_active() || h3_menu_scene());
 	if (!h3_menu_scene())
 	{
 		h3o_online_follow(FALSE);
@@ -8252,6 +8316,8 @@ void h3_menu_update(void)
 	}
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
+	/* (the campaign lobby: controllers 2 to 4 join and leave, h3_coop.c) */
+	h3_coop_lobby_update(screen == _h3m_screen_lobby_campaign);
 	h3o_update(screen);
 	/* (a refused join's reason: this front end's dialog, over whatever screen is up - opened again if the front end's
 	level was loaded anew under it - until it is read) */
