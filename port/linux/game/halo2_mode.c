@@ -3097,6 +3097,9 @@ Halo's own game has none of them. pad_switch: the controller's own switch
 weapon button is down. HALO_CONTROLS_LOG=1: a line each time the keys held
 change, before and after */
 static boolean halo2_controls_dual_key[MAXIMUM_GAMEPADS];
+/* the keyboard's actions down at the controller's last reading (h2_dual_wield.c: a Halo 3 pad's bumpers are the
+pad's own, not the keys that share their controls) */
+static unsigned long halo2_controls_keys[MAXIMUM_GAMEPADS];
 
 unsigned long halo2_mode_controls_keyboard(
 	short controller_index,
@@ -3115,6 +3118,7 @@ unsigned long halo2_mode_controls_keyboard(
 		FLAG(HALO_KEYBOARD_RELOAD_LEFT));
 	if (game == 0 || controller_index < 0 || controller_index >= MAXIMUM_GAMEPADS)
 		return held;
+	halo2_controls_keys[controller_index] = keys;
 	halo2_controls_dual_key[controller_index] = FALSE;
 	if (TEST_FLAG(keys, HALO_KEYBOARD_DUAL_WIELD))
 	{
@@ -3168,6 +3172,12 @@ boolean halo2_mode_controls_dual_key(
 	short controller_index)
 {
 	return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS && halo2_controls_dual_key[controller_index];
+}
+
+unsigned long halo2_mode_controls_keys_down(
+	short controller_index)
+{
+	return controller_index >= 0 && controller_index < MAXIMUM_GAMEPADS ? halo2_controls_keys[controller_index] : 0;
 }
 
 /* (h2_hud.c's dual wield prompt) the left hand's key as the prompts show a
