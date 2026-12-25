@@ -122,6 +122,7 @@ boolean network_game_distributed_client(void);
 boolean halo3_mode_active(void);
 boolean h3_level_direct_loaded(void);
 boolean h3_level_ctf_stand_parent(short team, float place[3]);
+boolean h3_level_ctf_stand_place(short team, boolean asymmetric, float place[3], boolean *own);
 /* team_change.c's: a player put on a team by a game type's own rule */
 boolean team_change_rules_move(long player_index, short team);
 /* h2_territories.c's */
@@ -1576,7 +1577,7 @@ static void h3gt_stands_bind(void)
 		struct object_datum *vehicle;
 		real best = 1e12f;
 		boolean by_parent = !(getenv("HALO_H3_FLAG_STAND_PARENT") && !atoi(getenv("HALO_H3_FLAG_STAND_PARENT")));
-		float parent[3];
+		float parent[3], placed[3];
 		real_point3d parent_place;
 
 		h3gt_stands.stands[team].vehicle = NONE;
@@ -1600,9 +1601,13 @@ static void h3gt_stands_bind(void)
 			else if (radius < H3GT_STAND_VEHICLE_RADIUS || d > radius * radius || d >= best)
 				continue;
 			best = d;
-			offset.i = point->position.x - vehicle->object.position.x;
-			offset.j = point->position.y - vehicle->object.position.y;
-			offset.k = point->position.z - vehicle->object.position.z;
+			/* (the stand as the level places it for symmetric games: a One Flag game may have put the team's point
+			elsewhere by now) */
+			if (!h3_level_ctf_stand_place(team, FALSE, placed, NULL))
+				placed[0] = point->position.x, placed[1] = point->position.y, placed[2] = point->position.z;
+			offset.i = placed[0] - vehicle->object.position.x;
+			offset.j = placed[1] - vehicle->object.position.y;
+			offset.k = placed[2] - vehicle->object.position.z;
 			cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
 			h3gt_stands.stands[team].vehicle = vehicles.index;
 			h3gt_stands.stands[team].local.x = dot_product3d(&offset, &vehicle->object.forward);
@@ -1612,6 +1617,143 @@ static void h3gt_stands_bind(void)
 		if (h3gt_stands.stands[team].vehicle != NONE)
 			platform_log("h3 gametypes: team %d's flag stand at %.1f %.1f %.1f rides %s", (int)team, point->position.x, point->position.y,
 				point->position.z, tag_get_name(object_get(h3gt_stands.stands[team].vehicle)->definition_index));
+	}
+}
+
+/* ---------- One Flag on the level's own asymmetric stands
+
+A level places each team's flag stand for every game, for symmetric games only or for asymmetric games only. This
+engine's single flag game stood on the two symmetric stands. A One Flag game on a level with a stand for asymmetric
+games only (Orbital's, in front of the lower base) is played on the asymmetric ones: the defenders' flag stands
+where the level places the defending side's asymmetric stand, and the attackers bring it to the attacking side's.
+
+The level names the sides by team: the team with the asymmetric stand defends. When the sides change with the round
+the other team defends the same stand, as on the disc, where the teams trade places: here the two stands' teams are
+exchanged, and so are the teams of the level's starting places, so each side starts from the base it now holds. Every
+machine does it alike, from the flag's team, which the host's game carries. Any other game has the stands and the
+starting places as the level was made.
+
+STAND-IN: the starting places exchanged are every one with a team; whether the level also places respawn areas for
+asymmetric games only is not read. HALO_H3_ONE_FLAG_PLACES=0: the symmetric stands, as before. */
+
+static struct
+{
+	unsigned long generation;
+	boolean placed;         /* (the stands' points are the asymmetric ones) */
+	boolean exchanged;      /* (the starting places' teams are exchanged) */
+	short defender;         /* (the team defending now) */
+	short side;             /* (the level's defending side: the team with the stand for asymmetric games only) */
+} h3gt_one_flag = { 0, FALSE, FALSE, NONE, 0 };
+
+/* the team whose placed stand - and the vehicle it rides, if any - team's stand is now (NONE: a stand for asymmetric
+games only, which rides nothing) */
+static short h3gt_stand_source(short team)
+{
+	if (!h3gt_one_flag.placed)
+		return team;
+	return team == h3gt_one_flag.defender ? (short)NONE : (short)(1 - h3gt_one_flag.side);
+}
+
+static void h3gt_one_flag_starts_exchange(void)
+{
+	struct scenario *scenario = global_scenario_get();
+	long k;
+
+	for (k = 0; scenario && k < scenario->players.count; k++)
+	{
+		struct player_starting_location *start = TAG_BLOCK_GET_ELEMENT(&scenario->players, k, struct player_starting_location);
+
+		if (start->team_index == 0 || start->team_index == 1)
+			start->team_index ^= 1;
+	}
+	h3gt_one_flag.exchanged = !h3gt_one_flag.exchanged;
+}
+
+/* (each tick of any game, every machine) */
+static void h3gt_one_flag_update(void)
+{
+	extern unsigned long halo_map_generation;
+	struct game_variant const *variant = game_engine_running() ? game_engine_get_variant() : NULL;
+	boolean wanted, own[2] = { FALSE, FALSE };
+	float places[2][3];
+	short side, team, defender = NONE;
+	struct object_iterator weapons;
+	struct object_datum *object;
+	long flag = NONE;
+
+	if (!h3_level_direct_loaded() || !variant)
+		return;
+	/* (a level made anew has its stands and starting places as made) */
+	if (h3gt_one_flag.generation != halo_map_generation)
+	{
+		h3gt_one_flag.generation = halo_map_generation;
+		h3gt_one_flag.placed = h3gt_one_flag.exchanged = FALSE;
+		h3gt_one_flag.defender = NONE;
+	}
+	wanted = variant->game_engine_index == game_engine_ctf && h3gt_builtin() != _h3gt_builtin_none &&
+		h3gt.builtin_settings.ctf_game == _h3_ctf_single_flag && variant->game_engine_variant.ctf.single_flag_time > 0 &&
+		!(getenv("HALO_H3_ONE_FLAG_PLACES") && !atoi(getenv("HALO_H3_ONE_FLAG_PLACES"))) &&
+		h3_level_ctf_stand_place(0, TRUE, places[0], &own[0]) && h3_level_ctf_stand_place(1, TRUE, places[1], &own[1]) && (own[0] || own[1]);
+	if (!wanted)
+	{
+		if (h3gt_one_flag.exchanged)
+			h3gt_one_flag_starts_exchange();
+		for (team = 0; team < 2 && h3gt_one_flag.placed; team++)
+		{
+			struct scenario_netgame_flag *point = h3gt_stand_point(team);
+			float place[3];
+
+			if (point && h3_level_ctf_stand_place(team, FALSE, place, NULL))
+				point->position.x = place[0], point->position.y = place[1], point->position.z = place[2];
+		}
+		h3gt_one_flag.placed = FALSE;
+		h3gt_one_flag.defender = NONE;
+		return;
+	}
+	/* (the flag's team defends) */
+	object_iterator_new(&weapons, _object_mask_weapon, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&weapons)) != NULL)
+	{
+		if (weapon_is_flag(weapons.index) && VALID_INDEX(object->object.owner_team_index, 2))
+		{
+			flag = weapons.index;
+			defender = object->object.owner_team_index;
+			break;
+		}
+	}
+	if (defender == NONE)
+		defender = h3gt_one_flag.defender;
+	if (defender == NONE || (defender == h3gt_one_flag.defender && h3gt_one_flag.placed))
+		return;
+	/* (the level's defending side: the team with a stand for asymmetric games only) */
+	side = own[0] ? 0 : 1;
+	for (team = 0; team < 2; team++)
+	{
+		struct scenario_netgame_flag *point = h3gt_stand_point(team);
+		float const *place = places[team == defender ? side : 1 - side];
+
+		if (point)
+			point->position.x = place[0], point->position.y = place[1], point->position.z = place[2];
+	}
+	if ((defender != side) != h3gt_one_flag.exchanged)
+		h3gt_one_flag_starts_exchange();
+	h3gt_one_flag.placed = TRUE;
+	h3gt_one_flag.defender = defender;
+	h3gt_one_flag.side = side;
+	platform_log("h3 gametypes %ld: One Flag on the level's asymmetric stands: team %d defends the flag at %.1f %.1f %.1f, team %d brings it to "
+		"%.1f %.1f %.1f%s", (long)game_time_get(), (int)defender, places[side][0], places[side][1], places[side][2], 1 - (int)defender,
+		places[1 - side][0], places[1 - side][1], places[1 - side][2], h3gt_one_flag.exchanged ?
+		" (the sides changed: the starting places' teams exchanged)" : "");
+	/* (the host: the flag at home is stood on the stand it now has) */
+	if (h3gt_host() && flag != NONE && (object = object_try_and_get(flag)) != NULL && object->object.parent_object_index == NONE &&
+		!TEST_FLAG(((struct weapon_datum *)object)->weapon.flags, H3GT_FLAG_HANDLED_BIT))
+	{
+		real_vector3d forward = object->object.forward, up = object->object.up;
+		real_point3d home;
+
+		home.x = places[side][0], home.y = places[side][1], home.z = places[side][2];
+		object_set_position(flag, &home, &forward, &up);
+		csmemset(&object->object.translational_velocity, 0, sizeof(object->object.translational_velocity));
 	}
 }
 
@@ -1647,9 +1789,10 @@ static void h3gt_stands_update(void)
 	/* (a stand on a vehicle: at the same spot of it) */
 	for (team = 0; team < 2; team++)
 	{
-		struct scenario_netgame_flag *point = h3gt_stands.stands[team].vehicle != NONE ? h3gt_stand_point(team) : NULL;
-		struct object_datum *vehicle = point ? (struct object_datum *)object_try_and_get(h3gt_stands.stands[team].vehicle) : NULL;
-		real_point3d const *local = &h3gt_stands.stands[team].local;
+		short source = h3gt_stand_source(team);
+		struct scenario_netgame_flag *point = source != NONE && h3gt_stands.stands[source].vehicle != NONE ? h3gt_stand_point(team) : NULL;
+		struct object_datum *vehicle = point ? (struct object_datum *)object_try_and_get(h3gt_stands.stands[source].vehicle) : NULL;
+		real_point3d const *local = &h3gt_stands.stands[source != NONE ? source : team].local;
 		real_vector3d left;
 
 		if (!vehicle)
@@ -1689,7 +1832,8 @@ static void h3gt_stands_update(void)
 				continue;
 			}
 		}
-		home = h3gt_stands.stands[team].vehicle != NONE ? point->position : h3gt_stands.stands[team].home;
+		home = h3gt_stand_source(team) != NONE && h3gt_stands.stands[h3gt_stand_source(team)].vehicle != NONE ? point->position :
+			h3gt_stands.stands[team].home;
 		if (!h3gt_stands.stands[team].held)
 		{
 			if (object->object.position.z > home.z - H3GT_STAND_FALL)
@@ -1719,6 +1863,7 @@ void h3_gametypes_update(void)
 	long kind = h3gt_kind(), now;
 	boolean juggernaut = h3gt_juggernaut_game(), builtin = h3gt_builtin() != _h3gt_builtin_none;
 
+	h3gt_one_flag_update();
 	h3gt_stands_update();
 	if (kind == _h3gt_none && !juggernaut && !builtin)
 		return;

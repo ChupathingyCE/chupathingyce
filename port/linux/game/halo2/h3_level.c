@@ -27800,6 +27800,21 @@ H3_ALIGN static short netgame_path(struct netgame *ng, char const *path)
 vehicle is placed (netgame_gather; h3_gametypes.c keeps the stand on the vehicle made there) */
 static struct { boolean known; float place[3]; } h3_ctf_stand_parents[2];
 
+/* each team's Capture the Flag stand as the level places it for symmetric games ([0]) and for asymmetric ones - One
+Flag - ([1]): a flag placement says which games it is for (every game, symmetric games only, asymmetric games only).
+own: the asymmetric one is a placement for asymmetric games only */
+static struct { boolean known[2], own; float place[2][3]; } h3_ctf_stand_places[2];
+
+boolean h3_level_ctf_stand_place(short team, boolean asymmetric, float place[3], boolean *own)
+{
+	if (team < 0 || team > 1 || !h3_ctf_stand_places[team].known[asymmetric ? 1 : 0])
+		return FALSE;
+	memcpy(place, h3_ctf_stand_places[team].place[asymmetric ? 1 : 0], 3 * sizeof(float));
+	if (own)
+		*own = asymmetric && h3_ctf_stand_places[team].own;
+	return TRUE;
+}
+
 boolean h3_level_ctf_stand_parent(short team, float place[3])
 {
 	if (team < 0 || team > 1 || !h3_ctf_stand_parents[team].known)
@@ -27849,6 +27864,7 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	memset(flag_spare, 0, sizeof(flag_spare));
 	memset(flag_parent, 0xFF, sizeof(flag_parent));
 	memset(h3_ctf_stand_parents, 0, sizeof(h3_ctf_stand_parents));
+	memset(h3_ctf_stand_places, 0, sizeof(h3_ctf_stand_places));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
 	{
@@ -28138,14 +28154,35 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 						/* (the placement's symmetry, just before its multiplayer properties: 0 every game, 1
 						symmetric games only, 2 asymmetric games only - the MCC and 360 files alike) */
 						unsigned char symmetry[4];
+						unsigned long games = 0;
 
 						if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x34,
-								sizeof(symmetry), symmetry) && read32(symmetry) == 2)
+								sizeof(symmetry), symmetry))
 						{
-							flag_spare[ng->flag_count - 1] = 1;
+							games = read32(symmetry);
 						}
+						if (games == 2)
+							flag_spare[ng->flag_count - 1] = 1;
 						else if (!(team >= 0 && team < 8))
 							flag_spare[ng->flag_count - 1] = 2;
+						/* (a team's stand for each kind of game: the first placed for it; one placed for asymmetric
+						games only before one placed for every game) */
+						if (team >= 0 && team < 8 && games <= 2)
+						{
+							int kind;
+
+							for (kind = 0; kind < 2; kind++)
+							{
+								boolean only = games == (unsigned long)(kind ? 2 : 1);
+
+								if (games == (unsigned long)(kind ? 1 : 2) || (h3_ctf_stand_places[f->team].known[kind] && !(kind && only && !h3_ctf_stand_places[f->team].own)))
+									continue;
+								h3_ctf_stand_places[f->team].known[kind] = TRUE;
+								memcpy(h3_ctf_stand_places[f->team].place[kind], f->position, sizeof(f->position));
+								if (kind && only)
+									h3_ctf_stand_places[f->team].own = TRUE;
+							}
+						}
 						/* (the placement's parent object, an object name's index: in its multiplayer properties - Sandtrap's
 						stands name their Elephants there -, else the object placement's own at 0x46) */
 						flag_parent[ng->flag_count - 1] = (short)read16(mp + 0x12);
