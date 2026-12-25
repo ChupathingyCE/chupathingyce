@@ -2457,18 +2457,9 @@ static void mix_stream(struct sdl_stream *stream, float *output, float *send, un
 (silent_clock_thread) hand over as a device closes or opens */
 static pthread_mutex_t mix_running = PTHREAD_MUTEX_INITIALIZER;
 
-static void mix_chunk(float *output, unsigned long frames);
-
 static void mix(float *output, unsigned long frames)
 {
-	pthread_mutex_lock(&mix_running);
-	mix_chunk(output, frames);
-	pthread_mutex_unlock(&mix_running);
-}
-
-static void mix_chunk(float *output, unsigned long frames)
-{
-	unsigned long started = mix_clock();
+	unsigned long started;
 	struct sdl_stream *stream;
 	DSI3DL2LISTENER properties;
 	BOOL enabled = reverb_enabled, changed = FALSE;
@@ -2476,6 +2467,8 @@ static void mix_chunk(float *output, unsigned long frames)
 	unsigned long serial = 0, index;
 	float level;
 
+	pthread_mutex_lock(&mix_running);
+	started = mix_clock();
 	memset(output, 0, frames * output_channels * sizeof(float));
 	memset(reverb.send, 0, frames * sizeof(float));
 	mix_voices_now = mix_hrtf_voices_now = 0;
@@ -2532,6 +2525,7 @@ static void mix_chunk(float *output, unsigned long frames)
 	capture_clip_audio(output, frames, output_channels);
 #endif
 	mix_cost_add(started, frames);
+	pthread_mutex_unlock(&mix_running);
 }
 
 /* ---------- output */

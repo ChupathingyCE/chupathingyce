@@ -21,8 +21,10 @@ def body(start):
 
 def test_one_mixer_at_a_time():
     mix = body("static void mix(float *output, unsigned long frames)\n{")
-    assert mix.index("pthread_mutex_lock(&mix_running);") < mix.index("mix_chunk(output, frames);") < \
-        mix.index("pthread_mutex_unlock(&mix_running);")
+    assert mix.index("pthread_mutex_lock(&mix_running);") < mix.index("pthread_mutex_lock(&mixer_lock);")
+    assert mix.rindex("mix_cost_add(started, frames);") < mix.rindex("pthread_mutex_unlock(&mix_running);")
+    # (no way out of it that keeps the lock)
+    assert "return" not in mix
     # (both mixers go through it)
     assert "mix(buffer, frames);" in body("static void SDLCALL audio_callback(")
     assert "mix(buffer, 240);" in body("static void *silent_clock_thread(")
