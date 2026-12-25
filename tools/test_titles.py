@@ -336,6 +336,17 @@ def test_halo3_says_a_refused_join_in_its_own_dialog():
     assert "JOIN_FAILED_TITLE" in basic and "JOIN_FAILED_TITLE" in live
 
 
+def test_halo3_waits_for_an_invites_host_that_is_loading():
+    # (a host that the tunnel reaches but that sends no advertisement is loading a level: its invite's join waits
+    # for it rather than giving up at the invite's 45 s)
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    reached = net[net.index("static boolean invite_host_reached(void)\n{"):]
+    assert "p2p_join_failure() == 0" in reached[:reached.index("\n}\n")]
+    update = net[net.index("void h3_net_update(void)\n{"):]
+    assert "advertised <= 0 && h3n.invite_frame_at" in update and "invite_host_reached()" in update
+    assert "elapsed - MIN(silent, elapsed) > limit || (h3n.invite[0] && elapsed > H3_NET_INVITE_LOADING_MS)" in update
+
+
 def test_back_prompt_names_the_title_it_restarts_in():
     # (after a game of another title or set of files, the back prompt names
     # the pick launcher_title_return starts again in, not always Halo)

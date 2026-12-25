@@ -170,6 +170,9 @@ enum
 	/* (an invite's game heard full this long is given up: a full game is closed, and the join waited for it to open
 	until its time was up) */
 	H3_NET_INVITE_FULL_MS = 6000,
+	/* (an invite's host that is reached and advertises no game is loading a level: that time is not counted against the
+	join's, which is given up after this long in all) */
+	H3_NET_INVITE_LOADING_MS = 150000,
 };
 
 /* a game joined by its invite from outside the front end (another title's game list, a link opened: h3_net_join_invite),
@@ -223,6 +226,10 @@ static struct
 	when it is heard full) */
 	boolean invite_closed;
 	unsigned long invite_full_since;
+	/* (the time its host was reached and advertised no game - loading a level -, not counted against the join's; the
+	last frame it was looked at) */
+	unsigned long invite_silent_ms, invite_frame_at;
+	boolean invite_loading_said;
 	boolean named;
 	/* (SYSTEM LINK GAMES' rows kept a few seconds after their game was last heard) */
 	struct h3_net_listed kept[H3_NET_ADVERTISED_GAMES];
@@ -966,6 +973,16 @@ static void invite_begin(void)
 }
 #endif
 
+#if defined(HALO_GAME_BROWSER)
+/* whether the host of the invite being joined is reached through internet play's tunnel: the tunnel to the host its
+join asked for is up (p2p_join_failure says 0). Its own pings are not asked: on a LAN or one machine their round trip
+can measure 0 ms, which p2p_peer_ping reports as never measured */
+static boolean invite_host_reached(void)
+{
+	return p2p_join_failure() == 0;
+}
+#endif
+
 char const *h3_net_join_refusal(void)
 {
 	return network_game_client_refusal()[0] ? network_game_client_refusal() : h3_net_refusal_text[0] ? h3_net_refusal_text :
@@ -1597,8 +1614,23 @@ void h3_net_update(void)
 			else
 			{
 				struct network_invite_advertisement heard;
+				long advertised = network_game_client_invite_host_advertisement(h3n.invite, &heard);
+				char const *test_loading = getenv("HALO_TEST_H3_INVITE_LOADING");
 
-				h3n.invite_closed = network_game_client_invite_host_advertisement(h3n.invite, &heard) > 0 && !heard.open;
+				h3n.invite_closed = advertised > 0 && !heard.open;
+				/* (its host reached through the tunnel and advertising nothing: it is loading a level - a server sends no
+				advertisement while it loads -, and that time is not counted against the join's. Before, a join begun as
+				its host started a game ran out its time during the load and said "The host didn't answer") */
+				if (advertised <= 0 && h3n.invite_frame_at && !(test_loading && !atoi(test_loading)) && invite_host_reached())
+				{
+					h3n.invite_silent_ms += MIN(now - h3n.invite_frame_at, 1000UL);
+					if (!h3n.invite_loading_said && h3n.invite_silent_ms >= 3000)
+					{
+						h3n.invite_loading_said = TRUE;
+						platform_log("h3 net: the invite's host is reached and advertises no game: loading a level, waited for");
+					}
+				}
+				h3n.invite_frame_at = now;
 				if (!h3n.invite_closed || heard.player_count < heard.maximum_player_count)
 					h3n.invite_full_since = 0;
 				else if (!h3n.invite_full_since)
@@ -1640,19 +1672,29 @@ void h3_net_update(void)
 			if (h3n.player_added)
 				platform_log("h3 net: joined: this machine's player is in the host's lobby");
 		}
-		/* (not reached in time: SYSTEM LINK GAMES again - h3_menu.c sees the mode) */
-		if (state < 2 && now - h3n.join_time > (unsigned long)(h3n.invite[0] ? H3_NET_INVITE_JOIN_MS : H3_NET_JOIN_MS))
+		/* (not reached in time: SYSTEM LINK GAMES again - h3_menu.c sees the mode. An invite's: the time its host was
+		loading not counted, up to H3_NET_INVITE_LOADING_MS in all) */
 		{
-			platform_log("h3 net: the game was not reached in %d s", (h3n.invite[0] ? H3_NET_INVITE_JOIN_MS : H3_NET_JOIN_MS) / 1000);
-			/* (an invite's: why, for the front ends' lists - its game stayed closed, or its host was never heard) */
-			if (h3n.invite[0] && !h3n.join_initiated)
-				snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", h3n.invite_closed ? JOIN_REASON_NOT_OPEN : JOIN_REASON_NO_ANSWER);
-			/* (an address's: its host never answered the join) */
-			if (h3n.by_address)
-				snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", JOIN_REASON_NO_ANSWER);
-			let_go();
-			h3n.mode = H3_NET_NONE;
-			return;
+			/* (tests: HALO_TEST_H3_INVITE_JOIN_MS: an invite's time, shorter than a level's load, and
+			HALO_TEST_H3_INVITE_LOADING=0: a host that is loading is not waited for, as before) */
+			char const *test_ms = getenv("HALO_TEST_H3_INVITE_JOIN_MS");
+			unsigned long limit = (unsigned long)(h3n.invite[0] ? (test_ms && atol(test_ms) > 0 ? atol(test_ms) :
+				H3_NET_INVITE_JOIN_MS) : H3_NET_JOIN_MS);
+			unsigned long elapsed = now - h3n.join_time, silent = h3n.invite[0] ? h3n.invite_silent_ms : 0;
+
+			if (state < 2 && (elapsed - MIN(silent, elapsed) > limit || (h3n.invite[0] && elapsed > H3_NET_INVITE_LOADING_MS)))
+			{
+				platform_log("h3 net: the game was not reached in %lu s (%lu s of it its host loading)", elapsed / 1000, silent / 1000);
+				/* (an invite's: why, for the front ends' lists - its game stayed closed, or its host was never heard) */
+				if (h3n.invite[0] && !h3n.join_initiated)
+					snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", h3n.invite_closed ? JOIN_REASON_NOT_OPEN : JOIN_REASON_NO_ANSWER);
+				/* (an address's: its host never answered the join) */
+				if (h3n.by_address)
+					snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", JOIN_REASON_NO_ANSWER);
+				let_go();
+				h3n.mode = H3_NET_NONE;
+				return;
+			}
 		}
 	}
 	{
