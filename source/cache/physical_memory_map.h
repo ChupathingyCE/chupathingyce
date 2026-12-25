@@ -54,7 +54,7 @@ load to the top of that, 0x81A23000, which is past where the desktops'
 game state starts (0x81A00000, halo_port_capacity.h). A desktop whose own
 maps are that release's commits this much and puts its game state
 TAG_CACHE_ASIA_GAME_STATE_SHIFT higher, from start to end
-(port/linux/game/stubbs_mode.c, stubbs_mode_asia_maps); the others, and
+(port/common/modes/stubbs/game/stubbs_mode.c, stubbs_mode_asia_maps); the others, and
 the consoles, refuse those maps plainly */
 #define TAG_CACHE_ASIA_SIZE 0x167D000
 #define TAG_CACHE_ASIA_GAME_STATE_SHIFT 0x40000

@@ -1666,7 +1666,7 @@ static void modes_find(void)
 		if (pack)
 			mode_add(pack->id, pack->name, pack->tag, name, 1);
 		/* (Stubbs the Zombie's maps, early and rough still:
-		port/linux/game/stubbs_mode.c; not on a console. Only with the
+		port/common/modes/stubbs/game/stubbs_mode.c; not on a console. Only with the
 		player's own copy here, never a download) */
 		else if (!SDL_strcasecmp(suffix, "stubbs"))
 		{

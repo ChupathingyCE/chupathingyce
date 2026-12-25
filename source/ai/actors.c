@@ -319,7 +319,7 @@ symbols in this file:
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
 #include "networking/network_game_globals.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
 #include "map_kind.h" /* port: whether the map is the Xbox's (actors_port_unit_dead_without_dying) */
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -2654,7 +2654,7 @@ long actor_create_for_unit(
 					Halo's: one of its humans lands on Halo's infection form
 					and would be refused as "swarm". A Stubbs actor keeps a
 					type of its own kind instead (Stubbs mode only:
-					port/linux/game/stubbs_mode.c) */
+					port/common/modes/stubbs/game/stubbs_mode.c) */
 					if (stubbs_mode_active() && actor_is_swarm != actor_type_get_swarm(actor->meta.type))
 						actor->meta.type = actor_is_swarm ? _actor_infection_form : _actor_marine;
 #endif

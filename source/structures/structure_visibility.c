@@ -121,8 +121,8 @@ symbols in this file:
 #include "rasterizer/rasterizer_vertex_byte_order.h" /* port: (the surface walk's vertices) */
 #include "tag_files/tag_groups.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_looks.h" /* port: port/common/modes/stubbs/game/stubbs_looks.c */
 
 /* ---------- constants */
 
