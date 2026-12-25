@@ -134,6 +134,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "h2_rules.h"
+#include "h3_coop.h"
 #include "render/render.h"
 #include "h2_territories.h"
 #include "h2_assault.h"
@@ -1497,6 +1498,10 @@ boolean h2_rules_spawn_location_spread(
 	struct scenario *scenario;
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
 	long row;
+
+	/* (a Halo 3 campaign level's co-op player with no starting location of its own: h3_coop.c) */
+	if (h3_coop_spawn_spread(player_index, location, moved))
+		return TRUE;
 	real_vector3d forward;
 	real step;
 
@@ -1582,6 +1587,9 @@ boolean h2_rules_spawn_location(
 	second beside the first for co-op -, not this engine's pick at random
 	among them: 01a's second stands outside the inhibitor the training holds
 	the player in, its trigger volume tv_start_spot) */
+	/* (a Halo 3 campaign level in co-op: each campaign player's own starting location, h3_coop.c) */
+	if (h3_coop_spawn_location(player_index, location_index))
+		return TRUE;
 	if (h2_rules_level() && !game_engine_running() && absolute >= 0)
 	{
 		scenario = global_scenario_get();

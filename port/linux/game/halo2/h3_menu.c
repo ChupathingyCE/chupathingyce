@@ -76,10 +76,12 @@ this front end alone, never to this engine's menus or its Guide).
 #include "text/font_group.h"
 #include "game/players.h"
 #include "interface/player_ui.h"
+#include "interface/ui_widget.h"
 #include "saved games/player_profile.h"
 #include "h3_font.h"
 #include "h3_frame.h"
 #include "h3_net.h"
+#include "h3_coop.h"
 #include "h3_appearance.h"
 #include "title_profile.h"
 #include "player_models.h"
@@ -5414,7 +5416,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			char const *source = NULL;
 
 			struct h3_net_player players[16];
-			long present = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) : 1;
+			/* (the campaign lobby's: this machine's players - the first controller and each one joined, h3_coop.c) */
+			long present = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) :
+				which == _h3m_screen_lobby_campaign ? h3_coop_lobby_count() : 1;
 
 			/* (the lobby's players: this engine's network game's, else this machine's and the bots to come -
 			"2 Players (16 max)", the disc's plural) */
@@ -7474,6 +7478,7 @@ static boolean accept(void)
 			platform_log("h3 menu: %s solo game: %s on %s", h3p.solo_saved ? "resume" : "start", level, h3m_difficulties[difficulty]);
 			h3_menu_campaign_saved(mission, difficulty);
 			main_set_difficulty(difficulty);
+			h3_coop_solo_start();
 			main_set_map_name(level);
 			break;
 		}
@@ -7516,6 +7521,8 @@ static boolean accept(void)
 			platform_log("h3 menu: campaign: %s on %s", level, h3m_difficulties[h3m.difficulty]);
 			h3_menu_campaign_saved(h3m_missions[h3m.mission], h3m.difficulty);
 			main_set_difficulty(h3m.difficulty);
+			/* (the first controller's player and one for each controller joined: split screen co-op, h3_coop.c) */
+			h3_coop_lobby_start();
 			main_set_map_name(level);
 		}
 		break;
@@ -8022,6 +8029,8 @@ void h3_menu_update(void)
 	}
 	/* (the custom games lobby's network game: h3_net.c - whatever level is up) */
 	h3_net_update();
+	/* (co-op: one local player again once the front end is back, h3_coop.c) */
+	h3_coop_menu_update(main_menu_is_active() || h3_menu_scene());
 	if (!h3_menu_scene())
 	{
 		h3o_online_follow(FALSE);
@@ -8054,6 +8063,8 @@ void h3_menu_update(void)
 	}
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
+	/* (the campaign lobby: controllers 2 to 4 join and leave, h3_coop.c) */
+	h3_coop_lobby_update(screen == _h3m_screen_lobby_campaign);
 	h3o_update(screen);
 	camera_update(scene_of_stack(), now);
 	actors_update(scene_of_stack());

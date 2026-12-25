@@ -62,6 +62,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "cseries.h"
 #include "cseries_windows.h"
 #include "h3_level.h"
+#include "h3_coop.h"
 #include "h3_cache.h"
 #include "h3_x360.h"
 #include "h2_level.h"
@@ -30887,14 +30888,62 @@ part_sandbox_done:
 						kept++;
 					}
 				}
+				/* (co-op: h3_coop.c names each campaign player's location) */
+				h3_coop_starts_reset();
 				if (chiefs && !getenv("HALO_H3_ALL_STARTS"))
 				{
 					long n = 0;
+					/* (co-op - more than one local player, or a network co-op game -: after the Chief's, the first
+					location of each co-op player - 1 to 3 at 0x16 - at the first Chief's insertion point (0x14), else
+					at any. Alone, the Chief's only, as before) */
+					boolean coop = !ng->multiplayer && !h3_odst && h3_coop_wanted();
+					unsigned char coop_start[H3_COOP_MAXIMUM_PLAYERS][0x18];
+					boolean coop_found[H3_COOP_MAXIMUM_PLAYERS] = { FALSE }, coop_matched[H3_COOP_MAXIMUM_PLAYERS] = { FALSE };
+					short first_insertion = NONE, slot;
 
 					for (count = 0; count < kept; count++)
 					{
-						if (read16(h[count] + 0x16) == 0)
+						if (read16(h[count] + 0x16) == 0 && first_insertion == NONE)
+							first_insertion = (short)read16(h[count] + 0x14);
+					}
+					for (count = 0; count < kept; count++)
+					{
+						short player_of = (short)read16(h[count] + 0x16);
+
+						if (coop && player_of > 0 && player_of < H3_COOP_MAXIMUM_PLAYERS && !coop_matched[player_of])
+						{
+							boolean matched = (short)read16(h[count] + 0x14) == first_insertion;
+
+							if (!coop_found[player_of] || matched)
+							{
+								memcpy(coop_start[player_of], h[count], 0x18);
+								coop_found[player_of] = TRUE;
+								coop_matched[player_of] = matched;
+							}
+						}
+						if (player_of == 0)
 							memmove(h[n++], h[count], 0x18);
+					}
+					if (coop && n > 0)
+						h3_coop_start_set(0, 0);
+					for (slot = 1; coop && slot < H3_COOP_MAXIMUM_PLAYERS && n < 64; slot++)
+					{
+						if (!coop_found[slot])
+						{
+							platform_log("h3 level: co-op player %d: no starting location of its own (a step behind the first player)", (int)slot);
+							continue;
+						}
+						memcpy(h[n], coop_start[slot], 0x18);
+						h3_coop_start_set(slot, n);
+						platform_log("h3 level: co-op player %d starts at location %ld (insertion point %d%s)", (int)slot, n,
+							(int)(short)read16(h[n] + 0x14), coop_matched[slot] ? ", the Chief's" : ", not the Chief's");
+						n++;
+					}
+					/* (ODST co-op: the first insertion point's locations kept here, one a player in turn) */
+					if (h3_odst && !ng->multiplayer && h3_coop_wanted() && !__extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }))
+					{
+						for (slot = 0; slot < H3_COOP_MAXIMUM_PLAYERS && slot < n; slot++)
+							h3_coop_start_set(slot, slot);
 					}
 					kept = n;
 				}
