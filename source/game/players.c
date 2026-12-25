@@ -2817,6 +2817,35 @@ static long players_coop_unit_where(
 	return found_index;
 }
 
+#ifdef HALO_HALO2
+/* port: a Halo 2 campaign's network co-op player at its own starting
+location, at the level's start, not on the teammate (h2_rules.c); FALSE
+where it isn't one, or there was no room there */
+static boolean h2_coop_start_teleport(
+	long player_index,
+	long teammate_unit_index)
+{
+	extern boolean h2_rules_coop_start_position(long, long, real_point3d *);
+	real_point3d position;
+
+	/* (NONE: the first other player's unit in the game) */
+	if (teammate_unit_index == NONE)
+	{
+		struct data_iterator iterator;
+		struct player_datum *other;
+
+		data_iterator_new(&iterator, player_data);
+		while ((other = data_iterator_next(&iterator)) != NULL && teammate_unit_index == NONE)
+		{
+			if (iterator.datum_index != player_index && other->unit_index != NONE)
+				teammate_unit_index = other->unit_index;
+		}
+	}
+	return h2_rules_coop_start_position(player_index, teammate_unit_index, &position) &&
+		player_teleport(player_index, NONE, &position);
+}
+#endif
+
 /* the teammate a network co-op respawn is for, while player_spawn makes
 the player (players_respawn_network_coop), else NONE */
 static long players_coop_spawn_beside_index = NONE;
@@ -2893,6 +2922,7 @@ static boolean players_respawn_network_coop(
 			result = FALSE;
 		/* (beside the safe teammate, else any with room; with none, left
 		behind the teammate, where player_spawn put them) */
+		else if (HALO2_ELSE(h2_coop_start_teleport(iterator.datum_index, safe_unit_index), FALSE)) {}
 		else if (!player_teleport(iterator.datum_index, safe_unit_index,
 				&object_get(safe_unit_index)->object.bounding_sphere_center) &&
 			!player_place_beside_teammate(iterator.datum_index))
@@ -3084,7 +3114,9 @@ static void players_coop_rescue_stranded(
 		teammate_index = players_coop_unit_where(players_coop_unit_grounded);
 		if (teammate_index == NONE)
 			teammate_index = players_coop_unit_where(players_coop_unit_in_structure);
-		if (teammate_index != NONE)
+		if (teammate_index != NONE && HALO2_ELSE(h2_coop_start_teleport(iterator.datum_index, teammate_index), FALSE))
+			rescued = TRUE;
+		else if (teammate_index != NONE)
 		{
 			rescued = player_teleport(iterator.datum_index, teammate_index,
 				&object_get(teammate_index)->object.bounding_sphere_center);
@@ -4980,7 +5012,8 @@ void players_update_before_game(
 						else if (players_coop_may_spawn())
 						{
 							player_spawn(iterator.datum_index);
-							player_place_beside_teammate(iterator.datum_index);
+							if (!HALO2_ELSE(h2_coop_start_teleport(iterator.datum_index, NONE), FALSE))
+								player_place_beside_teammate(iterator.datum_index);
 						}
 					}
 					else if (!players_globals->all_dead)
