@@ -1110,6 +1110,9 @@ enum
 	_h2_menu_dialog_player,
 	_h2_menu_dialog_recent,
 	_h2_menu_dialog_sign_in,
+	/* (XBOX LIVE's MESSAGES and one message's options: h2_menu_messages.inc) */
+	_h2_menu_dialog_messages,
+	_h2_menu_dialog_message,
 };
 static short h2_menu_dialog;
 static char h2_menu_target[32];
@@ -1182,6 +1185,8 @@ static void h2_menu_hide_unavailable(struct h2_menu_file *f)
 	if (hidden)
 		platform_log("h2 menu: %ld rows with nothing behind them left off the lists", hidden);
 }
+
+static void h2_menu_messages_live_addition(struct h2_menu_file_screen *screen);
 
 static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 {
@@ -1466,6 +1471,7 @@ static void h2_menu_load(void)
 		h2_menu_main_additions(&f->screens[H2_MENU_SCREEN_MAIN]);
 		h2_menu_controller_additions(&f->screens[H2_MENU_SCREEN_CONTROLLER]);
 		h2_menu_hide_unavailable(f);
+		h2_menu_messages_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
 		/* (the lobby's loads too: the lobby is shown over the main menu, and
 		its load clears the focus the main menu comes back with) */
 		if (h2_menu_main_chosen[0])
@@ -5229,6 +5235,13 @@ static long h2_menu_levels_open(void)
 
 static boolean h2_menu_social_fill(struct h2_menu_file_screen *shown);
 static void h2_menu_social_friend_rows(struct h2_menu_file_screen *shown, long *count);
+/* (h2_menu_messages.inc's, included after the friends list's dialogs) */
+static boolean h2_menu_messages_fill(struct h2_menu_file_screen *shown);
+static boolean h2_menu_messages_choose(char const *id);
+static boolean h2_menu_messages_act_done(int act, int answer, char const *link, char const *line);
+static boolean h2_menu_messages_back(short screen, unsigned long now);
+static void h2_menu_messages_open(void);
+static void h2_menu_messages_live_update(struct h2_menu_file_screen *screen);
 
 static void h2_menu_campaign_refresh(short screen)
 {
@@ -5768,6 +5781,8 @@ static boolean h2_menu_social_fill(struct h2_menu_file_screen *shown)
 {
 	long count = 0;
 
+	if (h2_menu_messages_fill(shown))
+		return TRUE;
 	if (h2_menu_dialog == _h2_menu_dialog_player)
 	{
 		unsigned flags, read = delta_social_flags(TITLE_HALO2, h2_menu_social.handle);
@@ -6027,6 +6042,8 @@ static void h2_menu_social_act_update(void)
 	h2_menu_social.busy = FALSE;
 	platform_log("h2 menu: friends: act %d: %s%s%s", h2_menu_social.act, delta_service_result_text(answer),
 		line[0] ? ": " : "", line);
+	if (h2_menu_messages_act_done(h2_menu_social.act, answer, link, line))
+		return;
 	if (answer != DELTA_SERVICE_OK)
 	{
 		h2_menu_error_open(answer == DELTA_SERVICE_WAITING || !line[0] ? "Can't do that right now." : line);
@@ -6175,6 +6192,8 @@ static boolean h2_menu_social_choose(char const *id)
 {
 	void h2_menu_main_choose_again(char const *id);
 
+	if (h2_menu_messages_choose(id))
+		return TRUE;
 	if (h2_menu_dialog == _h2_menu_dialog_friends)
 	{
 		if (!strcmp(id, "friend_add"))
@@ -6323,6 +6342,9 @@ static boolean h2_menu_social_back(short screen, unsigned long now)
 	h2_menu_social_switch(_h2_menu_dialog_friends);
 	return TRUE;
 }
+
+/* (XBOX LIVE's MESSAGES: Halo 2's message list, its own file) */
+#include "h2_menu_messages.inc"
 
 /* (h2_menu_main_menu_update, once a second) what the player is doing told
 to Delta's presence: the menus, a campaign, split screen, a custom game or
@@ -6776,6 +6798,13 @@ static void h2_menu_choose(short screen, long item)
 			h2_menu_back();
 			return;
 		case H2_MENU_SCREEN_LIVE:
+			/* (MESSAGES: Halo 2's message list, Delta's - h2_menu_messages.inc) */
+			if (!strcmp(id, "ark_messages"))
+			{
+				h2_menu_sound(_h2_menu_sound_forward);
+				h2_menu_messages_open();
+				return;
+			}
 			/* (Quick Match and OptiMatch: the first public game of internet
 			play's server browser joined - its lobby Halo 2's, as a hosted
 			game's) */
@@ -7132,6 +7161,10 @@ static void h2_menu_keyboard_done(void)
 		while (length > 0 && h2_menu_keyboard.code[length - 1] == ' ')
 			h2_menu_keyboard.code[--length] = 0;
 		snprintf(handle, sizeof(handle), "%s", h2_menu_keyboard.code[0] == '@' ? h2_menu_keyboard.code + 1 : h2_menu_keyboard.code);
+		/* (handles are lowercase; the keyboard capitalizes a name's first
+		letter) */
+		for (length = 0; handle[length]; length++)
+			handle[length] = (char)tolower((unsigned char)handle[length]);
 		if (!handle[0])
 		{
 			snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Enter a handle");
@@ -8194,10 +8227,13 @@ static void h2_menu_update(unsigned long now)
 	/* (Xbox Live's FRIENDS: open or not, told once as it changes; its rows
 made again as the Delta state comes) */
 	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog >= _h2_menu_dialog_friends);
-	if (h2_menu_social_back(screen, now))
+	if (h2_menu_social_back(screen, now) || h2_menu_messages_back(screen, now))
 		return;
+	if (screen == H2_MENU_SCREEN_LIVE)
+		h2_menu_messages_live_update(s);
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && (h2_menu_dialog == _h2_menu_dialog_friends ||
-		h2_menu_dialog == _h2_menu_dialog_recent || h2_menu_dialog == _h2_menu_dialog_player))
+		h2_menu_dialog == _h2_menu_dialog_recent || h2_menu_dialog == _h2_menu_dialog_player ||
+		h2_menu_dialog == _h2_menu_dialog_messages || h2_menu_dialog == _h2_menu_dialog_message))
 	{
 		static unsigned long made;
 

@@ -574,6 +574,12 @@ enum
 	browser_social_take_join as a join's; declined */
 	BROWSER_SOCIAL_INVITE_ACCEPT,
 	BROWSER_SOCIAL_INVITE_DECLINE,
+	/* a message (social.h's) read, accepted or declined, by its ID in
+	place of a handle (/v1/social/messages): an accepted game invite's
+	halo://join link taken by browser_social_take_join as a join's */
+	BROWSER_SOCIAL_MESSAGE_READ,
+	BROWSER_SOCIAL_MESSAGE_ACCEPT,
+	BROWSER_SOCIAL_MESSAGE_DECLINE,
 	NUMBER_OF_BROWSER_SOCIAL_ACTIONS
 };
 enum
@@ -589,7 +595,8 @@ struct browser_social_result
 	int serial;
 	int state;
 	int action;
-	char handle[24];
+	/* a handle, an invite's ID or a message's (SOCIAL_MESSAGE_ID_SIZE) */
+	char handle[64];
 	/* a short line for a refusal ("Their game is full.") */
 	char message[96];
 };

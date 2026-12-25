@@ -263,6 +263,61 @@ struct social_invite
 	int title;
 };
 
+/* ---------- messages (the site's /v1/social/messages, and "messages" in
+the state: newer sites'): everything waiting for this player's answer -
+friend requests, game invites, party invites and clan recruits - as one
+list, newest first, with what this player has read (kept on Delta, so the
+count is the same on every copy). Text only; by handle, never an address
+or a player ID */
+
+enum
+{
+	SOCIAL_MAXIMUM_MESSAGES = 24,
+	/* "friend:<handle>:<time>", "invite:<ID>", "party:<ID>:<time>",
+	"clan:<ID>:<time>" */
+	SOCIAL_MESSAGE_ID_SIZE = 64,
+	SOCIAL_MESSAGE_TEXT_SIZE = 96,
+};
+
+/* a message's kind (the site's "kind") */
+enum
+{
+	SOCIAL_MESSAGE_OTHER = 0,
+	SOCIAL_MESSAGE_FRIEND_REQUEST,
+	SOCIAL_MESSAGE_GAME_INVITE,
+	SOCIAL_MESSAGE_PARTY_INVITE,
+	SOCIAL_MESSAGE_CLAN_INVITE,
+};
+
+struct social_message
+{
+	char id[SOCIAL_MESSAGE_ID_SIZE];
+	int kind;
+	char from[SOCIAL_HANDLE_SIZE];
+	char display[SOCIAL_TAG_SIZE];
+	long long time;
+	long long expires;
+	int unread;
+	/* the site's plain line ("Wants to be your friend.") */
+	char text[SOCIAL_MESSAGE_TEXT_SIZE];
+	/* a game invite's: its pending invite's ID, the title it leads to
+	(titles.h's; 0 Halo 1's or not said, -1 one not known here) */
+	char invite[SOCIAL_INVITE_ID_SIZE];
+	int title;
+	/* a clan recruit's: the clan's name and tag */
+	char clan[SOCIAL_GAME_TEXT_SIZE];
+	char clan_tag[12];
+};
+
+/* a kind by the site's word ("friend_request"): SOCIAL_MESSAGE_* */
+int social_message_kind(const char *kind);
+/* whether text is a message's ID as the site makes them (sent back as it
+is) */
+int social_message_id_valid(const char *id);
+/* POST /v1/social/messages: a message read, accepted or declined
+(action "read", "accept", "decline") by its ID; -1 when not valid */
+int social_message_fields(char *fields, int size, const char *action, const char *id);
+
 /* ---------- parties (the site's /v1/party, and the party in the state):
 up to SOCIAL_PARTY_LARGEST players who follow their leader into games */
 
@@ -408,6 +463,12 @@ struct social_state
 	/* RECENT as the site says, newest first */
 	int recent_count;
 	struct social_recent recent[SOCIAL_MAXIMUM_RECENT];
+	/* the messages (messages_said: the site sent them - a site from before
+	doesn't), newest first, and how many are unread */
+	int messages_said;
+	int message_count;
+	int messages_unread;
+	struct social_message messages[SOCIAL_MAXIMUM_MESSAGES];
 };
 
 /* the name a profile shows: its display name, else its handle */

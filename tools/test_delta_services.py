@@ -366,7 +366,7 @@ int main(void)
 		delta_social_summary_line(&summary, text, sizeof(text));
 		CHECK(!strcmp(text, "Not signed in to Delta"), "the offline line");
 		fake_linked = 1;
-		CHECK(delta_social_messages(TITLE_HALO2) == DELTA_SERVICE_NOT_YET, "messages: not yet");
+		CHECK(delta_social_messages(TITLE_HALO2) == 0, "messages: none from a site that sends none");
 		CHECK(delta_social_own_tag(text, sizeof(text), a, 24) == 1 && !strcmp(a, "alpaca"), "own tag");
 
 		/* (Halo 2's FRIENDS: everyone with the game's own flags, invites first) */

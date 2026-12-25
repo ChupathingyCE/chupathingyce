@@ -37,7 +37,7 @@ static struct
 {
 	int serial;
 	int act;
-	char handle[DELTA_SOCIAL_INVITE_ID_SIZE];
+	char handle[64];
 } act_out;
 
 /* (an invite counts as sent lately for the next SENT_ACTIONS actions) */
@@ -449,13 +449,15 @@ int delta_social_act(int act, const char *handle, char *line, int size)
 {
 	const struct delta_services_backend *backend = delta_services_backend();
 	int serial, invite_answer = act == DELTA_SOCIAL_ACT_INVITE_ACCEPT || act == DELTA_SOCIAL_ACT_INVITE_DECLINE;
+	int message = act == DELTA_SOCIAL_ACT_MESSAGE_READ || act == DELTA_SOCIAL_ACT_MESSAGE_ACCEPT ||
+		act == DELTA_SOCIAL_ACT_MESSAGE_DECLINE;
 	char spare[2];
 
 	if (!line || size <= 0)
 		line = spare, size = (int)sizeof(spare);
 	line[0] = 0;
 	if (act < 0 || act >= NUMBER_OF_DELTA_SOCIAL_ACTS || !handle ||
-		!(invite_answer ? social_invite_id_valid(handle) : social_handle_valid(handle)))
+		!(message ? social_message_id_valid(handle) : invite_answer ? social_invite_id_valid(handle) : social_handle_valid(handle)))
 	{
 		delta_services_copy(line, size, "Can't do that.");
 		return DELTA_SERVICE_BAD;
@@ -567,6 +569,19 @@ int delta_social_join_any(int title, const char *handle, int *other, char *line,
 
 int delta_social_messages(int title)
 {
+	int state = read_state();
+
 	(void)title;
-	return DELTA_SERVICE_NOT_YET;
+	if (state != DELTA_SERVICE_OK)
+		return state;
+	return kept.state.messages_unread > 0 ? kept.state.messages_unread : 0;
+}
+
+const struct social_state *delta_social_state(int *answer)
+{
+	int state = read_state();
+
+	if (answer)
+		*answer = state;
+	return state == DELTA_SERVICE_OK ? &kept.state : NULL;
 }
