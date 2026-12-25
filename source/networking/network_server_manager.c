@@ -5267,12 +5267,18 @@ void network_game_server_change_game_variant(
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x7BF,
 		server->state == _network_game_server_state_pregame);
 
-	/* port: (Shadowrun) a game hosted with no game type yet (a console's
-	first game, before a game type was ever chosen: game_engine_playlist_next)
-	took co-op's most players (COOPERATIVE_HOSTED_PLAYER_COUNT, 4 on the
-	original Xbox); a multiplayer game type chosen for it takes the hosted
-	game's most again, or a console left a fifth player's game closed */
-	if (shadowrun_mode_active() && server->game.variant.game_engine_index == game_engine_none &&
+	/* port: a game hosted with no game type yet (a console's first game,
+	before a game type was ever chosen: game_engine_playlist_next) took
+	co-op's most players (COOPERATIVE_HOSTED_PLAYER_COUNT, 4 on the original
+	Xbox); a multiplayer game type chosen for it takes the hosted game's
+	most again, or a console left a fifth player's game closed. Shadowrun's
+	games, and every game of a console with its own co-op limit
+	(HALO_CONSOLE_COOP_PLAYERS) */
+	if (
+#ifndef HALO_CONSOLE_COOP_PLAYERS
+		shadowrun_mode_active() &&
+#endif
+		server->game.variant.game_engine_index == game_engine_none &&
 		variant->game_engine_index != game_engine_none)
 	{
 		network_game_server_port_multiplayer_maximum(server);
