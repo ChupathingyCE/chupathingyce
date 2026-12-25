@@ -227,7 +227,10 @@ static char const *const basic_skills[] = { "easy", "normal", "heroic", "legenda
 /* Halo 3: ODST (halo3odst_mode_active): offline, its own rows on the main screen, CAMPAIGN and FIREFIGHT, in place of
 the custom games'. The campaign's levels that play here, in the game's order (c100, the drop, and c200, the epilogue,
 are cinematics alone: left out), and the ten Firefight arenas - eight levels' own, two on sc130 and two on h100, each
-started at its insertion point (NONE: the level's first Firefight start). Names as the files' maps\info give them. A
+started at its insertion point (NONE: the level's first Firefight start, where the level has one arena. The two-arena
+levels' are named: their scripts' survival_mode_a and _b, by the insertion point each wakes - sc130's 4 and 5, h100's
+7 and 8 -, in maps\info's order; the level's first Firefight start is sc130's Alpha Site's and h100's Crater
+(Night)'s). Names as the files' maps\info give them. A
 row shows only when its level's file is in the player's ODST files */
 static struct
 {
@@ -247,8 +250,8 @@ static struct
 } const basic_odst_arenas[] =
 {
 	{ "sc100", "Crater", NONE }, { "sc110", "Lost Platoon", NONE }, { "sc120", "Rally Point", NONE },
-	{ "sc130", "Security Zone", NONE }, { "sc130", "Alpha Site", 5 }, { "sc140", "Windward", NONE },
-	{ "l200", "Chasm Ten", NONE }, { "l300", "Last Exit", NONE }, { "h100", "Crater (Night)", NONE },
+	{ "sc130", "Security Zone", 4 }, { "sc130", "Alpha Site", 5 }, { "sc140", "Windward", NONE },
+	{ "l200", "Chasm Ten", NONE }, { "l300", "Last Exit", NONE }, { "h100", "Crater (Night)", 7 },
 	{ "h100", "Rally (Night)", 8 },
 };
 enum
