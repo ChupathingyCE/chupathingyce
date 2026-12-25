@@ -3554,6 +3554,50 @@ H2_ALIGN static void camera_time_evaluate(short function_index, long thread_inde
 custom_animation_relative (... object), their _loop forms,
 scenery_animation_start (scenery graph animation), _relative (... object),
 _loop: the object played as the animation's root moves */
+/* the calls that animate an object by a name no script makes (each its
+call's node and the name): Halo 2's scripts animate it, but no
+object_create of any script names it, nor an object_create_containing's
+text - 07a's x08 animates tentacle_arbiter, the Gravemind's tentacle
+round the Arbiter, in nine scenes (tc_arb_03 to tc_arb_11) and destroys it
+at the end, but its setup scripts make every other tentacle and never that
+one: a "not automatically" placement, so the Arbiter hung in the air with
+nothing holding him (Halo 2's own game, its scripts and placement rules
+the same, never makes it either). Such an object is made by its name at
+the first call that animates it, once a level; HALO_H2_SCRIPT_ORPHANS_OLD=1
+leaves them out, as before */
+enum { MAXIMUM_ORPHAN_CALLS = 64, MAXIMUM_ORPHAN_NAMES = 640 };
+static struct { unsigned short call; short name; } orphan_calls[MAXIMUM_ORPHAN_CALLS];
+static long orphan_call_count;
+static unsigned char orphans_made[MAXIMUM_ORPHAN_NAMES / 8];
+
+/* the object the call running now animates, made when it is one of those */
+static long orphan_object_make(void)
+{
+	long expression = hs_runtime_executing_expression(), i;
+
+	if (expression == NONE || !orphan_call_count)
+		return NONE;
+	for (i = 0; i < orphan_call_count; i++)
+	{
+		short name = orphan_calls[i].name;
+		long object_index;
+
+		if (orphan_calls[i].call != (unsigned short)(expression & 0xFFFF))
+			continue;
+		if (orphans_made[name >> 3] & (1 << (name & 7)))
+			return NONE;
+		orphans_made[name >> 3] |= (unsigned char)(1 << (name & 7));
+		object_index = object_index_from_name_index(name);
+		if (object_index == NONE)
+			object_index = object_new_by_name(name);
+		platform_log("h2 scripts: %s animates %s, which no script makes: %s", hs_runtime_get_executing_thread_name(),
+			TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->object_names, name, struct scenario_object_name)->name,
+			object_index != NONE ? "made" : "not made");
+		return object_index;
+	}
+	return NONE;
+}
+
 H2_ALIGN static void object_animation_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -3563,6 +3607,8 @@ H2_ALIGN static void object_animation_evaluate(short function_index, long thread
 
 	if (!a || !function)
 		return;
+	if (a[0] == NONE)
+		a[0] = orphan_object_make();
 	loop = strstr(function->name, "_loop") != NULL;
 	scenery = !strncmp(function->name, "scenery_", 8);
 	if (strstr(function->name, "_relative"))
@@ -4511,6 +4557,66 @@ static char const *string_at(struct conversion const *c, long offset)
 		c->strings + offset : NULL;
 }
 
+/* (orphan_calls above) the calls of the level's scripts that animate an
+object by a name no object_create names */
+static void orphans_find(struct conversion const *c)
+{
+	static unsigned char created[MAXIMUM_ORPHAN_NAMES / 8];
+	char const *containing[64];
+	long containing_count = 0, pass, i, k;
+	struct tag_block const *names = &c->scenario->object_names;
+
+	orphan_call_count = 0;
+	memset(orphans_made, 0, sizeof(orphans_made));
+	memset(created, 0, sizeof(created));
+	if (getenv("HALO_H2_SCRIPT_ORPHANS_OLD"))
+		return;
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (i = 0; i < c->node_count; i++)
+		{
+			struct hs_syntax_node const *node = &c->nodes[i], *function, *argument;
+			char const *function_name, *text;
+			short name;
+
+			if (!node->datum_header || (node->flags & (NODE_PRIMITIVE | NODE_SCRIPT)) ||
+				!(function = node_get(c, node->data)) || !(function->flags & NODE_PRIMITIVE) ||
+				!(function_name = string_at(c, function->string_offset)) ||
+				!(argument = node_get(c, function->next_node_index)) || !(argument->flags & NODE_PRIMITIVE))
+			{
+				continue;
+			}
+			name = (argument->flags & NODE_GLOBAL) ? NONE : (short)(argument->data & 0xFFFF);
+			if (pass == 0 && !strncmp(function_name, "object_create", 13))
+			{
+				if (strstr(function_name, "_containing"))
+				{
+					if ((text = string_at(c, argument->string_offset)) != NULL && containing_count < (long)NUMBEROF(containing))
+						containing[containing_count++] = text;
+				}
+				else if (name >= 0 && name < MAXIMUM_ORPHAN_NAMES)
+					created[name >> 3] |= (unsigned char)(1 << (name & 7));
+			}
+			if (pass == 1 && (!strncmp(function_name, "scenery_animation_start", 23) || !strncmp(function_name, "custom_animation", 16)) &&
+				name >= 0 && name < MAXIMUM_ORPHAN_NAMES && name < names->count && !(created[name >> 3] & (1 << (name & 7))) &&
+				orphan_call_count < MAXIMUM_ORPHAN_CALLS)
+			{
+				char const *object_name = TAG_BLOCK_GET_ELEMENT(names, name, struct scenario_object_name)->name;
+
+				for (k = 0; k < containing_count && !strstr(object_name, containing[k]); k++)
+					;
+				if (k < containing_count)
+					continue;
+				orphan_calls[orphan_call_count].call = (unsigned short)i;
+				orphan_calls[orphan_call_count].name = name;
+				orphan_call_count++;
+			}
+		}
+	}
+	if (orphan_call_count)
+		platform_log("h2 scripts: %ld calls animate an object by a name no script makes", orphan_call_count);
+}
+
 /* a node made a constant of its own type (its type's default) */
 static void node_make_inert(struct conversion *c, struct hs_syntax_node *node)
 {
@@ -4921,6 +5027,7 @@ when none is so named) */
 			}
 		}
 	}
+	orphans_find(&c);
 	h2_scripts_globals.loop_count = 0;
 	h2_scripts_globals.loops_started = 0;
 	h2_scripts_globals.loops_not_carried = 0;

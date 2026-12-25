@@ -1075,6 +1075,18 @@ boolean hs_runtime_waiting_on_call(
 	return !TEST_FLAG(caller->flags, _hs_syntax_node_script_bit) && caller->function_index == _hs_function_sleep_until;
 }
 
+long hs_runtime_executing_expression(
+	void)
+{
+	struct hs_stack_frame *frame;
+
+	if (hs_runtime_globals.executing_thread_index == NONE)
+		return NONE;
+	frame = hs_thread_get(hs_runtime_globals.executing_thread_index)->stack;
+
+	return frame ? frame->expression_index : NONE;
+}
+
 boolean hs_runtime_thread_is_console(
 	long thread_index)
 {
