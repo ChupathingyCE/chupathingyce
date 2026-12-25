@@ -504,7 +504,11 @@ boolean h2_emblem_net_lobby_message(long machine_index, void const *message, lon
 	int narrow_size;
 	struct distributed_message_header const *header;
 	boolean h3_appearance_net_lobby_message(long machine_index, void const *message, long size);
+	boolean h2_nameplate_lobby_message(long machine_index, void const *message, long size);
 
+	/* (the lobby's nameplates, both modes: h2_nameplate.c) */
+	if (h2_nameplate_lobby_message(machine_index, message, size))
+		return TRUE;
 	/* (Halo 3 mode: a joiner's appearances, the same way) */
 	if (h3_appearance_net_lobby_message(machine_index, message, size))
 		return TRUE;

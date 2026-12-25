@@ -812,6 +812,11 @@ certificate's size, and what it says when device is not NULL), else 0
 struct identity_device;
 int browser_identity_card(const unsigned char *account, unsigned char *certificate, int *certificate_size,
 	unsigned char *issuer, struct identity_device *device);
+/* the account's nameplate grant for a title (Delta's title number: 2 Halo 2,
+3 Halo 3) that came with this copy's device certificate, in date by this
+machine's clock, and the certificate's issuer's (IDENTITY_NAMEPLATE_SIZE and
+IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
+int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *issuer);
 /* the device key's signature of message (64 bytes), and its public key
 (may be NULL): 1, else 0 (no device key) */
 int browser_identity_sign(const unsigned char *message, int size, unsigned char *signature, unsigned char *public_key);

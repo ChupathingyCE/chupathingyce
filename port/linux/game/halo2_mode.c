@@ -2501,6 +2501,13 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 3)
 			h3_host_migration_lobby_tick();
 	}
+	/* (the lobby's nameplates, granted on Delta: h2_nameplate.c) */
+	{
+		void h2_nameplate_lobby_tick(void);
+
+		if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
+			h2_nameplate_lobby_tick();
+	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
 	/* (Halo 3 mode: Halo 3's own front end - the Xbox 360 mainmenu.map's,

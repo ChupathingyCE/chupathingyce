@@ -84,7 +84,8 @@ enum
 	every unit's left weapon, to its clients when it changes and twice a
 	second (h2_dual_wield.c). Kept whatever the build, as the two above.
 	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
-	and 56 a dedicated server's playlist there, h2_lobby_info.c) */
+	56 a dedicated server's playlist there, h2_lobby_info.c, and 58 the
+	lobby's nameplates there, h2_nameplate.c) */
 	_distributed_message_h2_dual_wield = 55,
 	/* (Halo 2 and Halo 3 modes) the host's build stamp, to a machine when it
 	has loaded, reliably: a joiner of another build leaves and says why
