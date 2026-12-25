@@ -114,6 +114,9 @@ static struct
 	boolean live_gone_said;
 	/* (XBOX LIVE GAMES: a locked row's password being typed, in its description) */
 	struct h3_net_password password;
+	/* a refused join's reason, in the dialog's screen until it is read */
+	boolean refusal_on;
+	char refusal[400];
 	boolean live_reached;   /* (the joined game's lobby heard: its map) */
 	unsigned long live_join_asked;
 	/* LOCAL's START GAME: the game hosted, its start asked for once this machine's player and the bots are in */

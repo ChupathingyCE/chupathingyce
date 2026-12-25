@@ -80,6 +80,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_font.h"
 #include "h3_frame.h"
 #include "h3_net.h"
+#include "halo_join_reasons.h"
 #include "h3_appearance.h"
 #include "title_profile.h"
 #include "player_models.h"
@@ -4220,7 +4221,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
 	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_lobbies_shown);
 	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
-	case _h3m_screen_dialog: return 2;
+	case _h3m_screen_dialog: return (short)(h3o.refusal_on ? 1 : 2);
 	case _h3m_screen_browser: return (short)h3o.listed_count;
 	case _h3m_screen_options: return h3o.row_count;
 	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
@@ -4447,7 +4448,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		wide_from_ascii(out, size, h3m_networks[row]);
 		break;
 	case _h3m_screen_dialog:
-		wide_from_ascii(out, size, row ? "NO" : "YES");
+		wide_from_ascii(out, size, h3o.refusal_on ? "OK" : row ? "NO" : "YES");
 		break;
 	case _h3m_screen_browser:
 		if (row >= 0 && row < h3o.listed_count)
@@ -5258,7 +5259,19 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		if (!group_shown(which, focus, t->group))
 			continue;
 		/* (the dialog's title and message - SWITCH NETWORK?, the disc's texts) */
-		if (which == _h3m_screen_dialog && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
+		if (which == _h3m_screen_dialog && h3o.refusal_on && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
+		{
+			/* (a refused join: why, in this dialog - the reason's lines one under the other) */
+			char made[sizeof(h3o.refusal)];
+			long a, b2;
+
+			for (a = b2 = 0; h3o.refusal[a] && b2 < (long)sizeof(made) - 1; a++)
+				if (h3o.refusal[a] != '\n' || (b2 && made[b2 - 1] != '\n'))
+					made[b2++] = h3o.refusal[a];
+			made[b2] = 0;
+			wide_from_ascii(text, H3M_TEXT, !strcmp(t->name, "title") ? JOIN_FAILED_TITLE : made);
+		}
+		else if (which == _h3m_screen_dialog && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
 		{
 			if (!string_by_text(!strcmp(t->name, "title") ? "Switch network?" : "You can only play Matchmaking on Xbox LIVE", text, H3M_TEXT))
 				wide_from_ascii(text, H3M_TEXT, !strcmp(t->name, "title") ? "Switch network?" : "");
@@ -7342,6 +7355,9 @@ static void h3o_live_gone(void)
 	h3o.network = H3_NET_LOCAL;
 	h3o.start_pending = FALSE;
 	platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
+	/* (a game never reached: why, in the dialog - the host's refusal, this machine's own check's) */
+	if (!h3o.live_reached)
+		h3_net_refused_say(line);
 	screen_open(_h3m_screen_network, 0);
 	h3o_network_accept(0);
 	snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
@@ -7569,6 +7585,14 @@ static boolean accept(void)
 		screen_open(_h3m_screen_dialog, 0);
 		break;
 	case _h3m_screen_dialog:
+		/* (a refused join's reason: read) */
+		if (h3o.refusal_on)
+		{
+			h3o.refusal_on = FALSE;
+			platform_log("h3 menu: dialog read");
+			screen_close();
+			break;
+		}
 		/* (YES would switch the party to Xbox LIVE: not offered here - the dialog closes; NO closes it) */
 		if (focus == 0)
 			platform_log("h3 menu: switch network: Xbox LIVE is not offered here");
@@ -7820,6 +7844,12 @@ static void back(void)
 			return;
 		}
 	}
+	/* (a refused join's dialog: read) */
+	if (h3m.stack[h3m.depth - 1] == _h3m_screen_dialog && h3o.refusal_on)
+	{
+		h3o.refusal_on = FALSE;
+		platform_log("h3 menu: dialog read");
+	}
 	/* (SYSTEM LINK GAMES' B, Cancel: no longer listening) */
 	if (h3m.stack[h3m.depth - 1] == _h3m_screen_browser)
 		h3_net_search(FALSE);
@@ -8055,6 +8085,16 @@ void h3_menu_update(void)
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
 	h3o_update(screen);
+	/* (a refused join's reason: this front end's dialog, over whatever screen is up - opened again if the front end's
+	level was loaded anew under it - until it is read) */
+	if (h3_net_refused_take(h3o.refusal, sizeof(h3o.refusal)))
+	{
+		h3o.refusal_on = TRUE;
+		platform_log("h3 menu: dialog: %s", h3o.refusal);
+	}
+	if (h3o.refusal_on && h3m.stack[h3m.depth - 1] != _h3m_screen_dialog && h3m.depth < (short)NUMBEROF(h3m.stack))
+		screen_open(_h3m_screen_dialog, 0);
+	screen = h3m.stack[h3m.depth - 1];
 	camera_update(scene_of_stack(), now);
 	actors_update(scene_of_stack());
 	/* (the lobby's characters' idles played: h3_menu_characters.c) */

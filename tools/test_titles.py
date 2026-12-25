@@ -260,6 +260,33 @@ def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
     assert "halo2_mode_join_refusal()" in refusal[:refusal.index("\n}\n")]
 
 
+def test_halo3_says_a_refused_join_in_its_own_dialog():
+    # (Halo 3 mode with its front end: no system message box for a refused join; the reason goes to the
+    # front end's dialog. Every other mode keeps the message box)
+    mode = (ROOT / "port/linux/game/halo2_mode.c").read_text(encoding="utf-8")
+    message = mode[mode.index("boolean halo2_mode_join_message(char const *text)\n{"):]
+    message = message[:message.index("\n}\n")]
+    assert "!halo2_mode_front_end_joins()" in message and "h3_net_refused_say(text);" in message
+    assert "platform_show_message" not in message
+    joins = mode[mode.index("boolean halo2_mode_front_end_joins(void)\n{"):]
+    assert "halo2_mode_game() == 3" in joins[:joins.index("\n}\n")]
+    assert mode.count("if (!halo2_mode_join_message(message))\n") == 2
+    stamp = (ROOT / "port/linux/game/halo2/h2_net_stamp.c").read_text(encoding="utf-8")
+    assert "else if (!halo2_mode_join_message(text))\n\t\tplatform_show_message(JOIN_FAILED_TITLE, text);" in stamp
+    client = (ROOT / "source/networking/network_client_manager.c").read_text(encoding="utf-8")
+    shown = [line for line in client.splitlines() if "platform_show_message(JOIN_FAILED_TITLE" in line]
+    hooks = [line for line in client.splitlines() if "halo2_mode_join_message(" in line]
+    assert len(shown) == 3 and len(hooks) == 3
+    for line in hooks:
+        assert line.strip().startswith("HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(")
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "h3_net_refused_take(basic.dialog, sizeof(basic.dialog))" in basic
+    assert "h3_net_refused_take(h3o.refusal, sizeof(h3o.refusal))" in live
+    assert "JOIN_FAILED_TITLE" in basic and "JOIN_FAILED_TITLE" in live
+
+
+
 def test_back_prompt_names_the_title_it_restarts_in():
     # (after a game of another title or set of files, the back prompt names
     # the pick launcher_title_return starts again in, not always Halo)

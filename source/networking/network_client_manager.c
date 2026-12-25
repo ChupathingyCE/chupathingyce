@@ -2797,6 +2797,7 @@ void network_game_client_rejected_by_game(
 	if (network_game_client_opence_refusal(rejection_code))
 	{
 		csprintf(network_game_client_refusal_text, "%s", network_game_client_opence_refusal(rejection_code));
+		HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(network_game_client_refusal_text)))) /* port (Halo 3 mode with its front end: said in the front end's own dialog, port/linux/game/halo2_mode.c) */
 		platform_show_message(JOIN_FAILED_TITLE, network_game_client_refusal_text);
 	}
 	/* port: the join went to the pregame screen at once (and a machine
@@ -3890,6 +3891,7 @@ static void network_game_client_refuse(
 	if (tell)
 	{
 		csprintf(message, "%s\n\n%s%s%s", JOIN_REASON_TEXT(reason), hint, details[0] ? "\n\n" : "", details);
+		HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(message)))) /* port (Halo 3 mode with its front end: said in the front end's own dialog, port/linux/game/halo2_mode.c) */
 		platform_show_message(JOIN_FAILED_TITLE, message);
 	}
 }
@@ -3914,6 +3916,7 @@ static void network_game_client_refuse_text(
 	if (tell)
 	{
 		csprintf(message, "%s\n\n%s", reason, hint);
+		HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(message)))) /* port (Halo 3 mode with its front end: said in the front end's own dialog, port/linux/game/halo2_mode.c) */
 		platform_show_message(JOIN_FAILED_TITLE, message);
 	}
 }

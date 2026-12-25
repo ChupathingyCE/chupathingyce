@@ -68,6 +68,7 @@ interface font.
 #include "text/draw_string.h"
 #include "rasterizer/rasterizer.h"
 #include "../../src/ui_overlay.h"
+#include "halo_join_reasons.h"
 #if defined(HALO_GAME_BROWSER)
 #include "../../src/browser.h"
 #include "titles.h"
@@ -322,6 +323,9 @@ static struct
 	struct h3_net_password password;
 	unsigned long online_join_asked;
 	boolean online_lobby, online_reached;
+	/* a refused join's reason, shown over the screen until A or B reads it */
+	boolean dialog_on;
+	char dialog[400];
 	/* (PROFILE: the profile colours, read once from the files' globals; the name being typed) */
 	boolean colors_read;
 	unsigned long colors[BASIC_COLORS];
@@ -2081,6 +2085,12 @@ void h3_menu_basic_update(void)
 		screen_open(_basic_screen_lobby);
 		platform_log("h3 menu: basic: the custom games lobby for a game joined by its invite");
 	}
+	/* (a refused join's reason: this front end's dialog) */
+	if (h3_net_refused_take(basic.dialog, sizeof(basic.dialog)))
+	{
+		basic.dialog_on = TRUE;
+		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
+	}
 	if (basic.declined)
 		return;
 	if (!was_on)
@@ -2128,6 +2138,9 @@ void h3_menu_basic_update(void)
 			basic.online_at = 0;
 			screen_open(_basic_screen_online);
 			note_stay(line);
+			/* (a game never reached: why, in the dialog too - the host's refusal, this machine's own check's) */
+			if (!basic.online_reached)
+				h3_net_refused_say(line);
 			platform_log("h3 menu: basic: the joined game is gone (%s): ONLINE GAMES", line);
 		}
 		else
@@ -2177,12 +2190,22 @@ void h3_menu_basic_update(void)
 	scripted = test_press();
 	if (basic.screen == _basic_screen_profile && basic.naming)
 		name_keys();
-	if (basic.password.on)
+	if (basic.password.on && !basic.dialog_on)
 		h3_net_password_keys(&basic.password);
 	for (input = 0; input < NUMBER_OF_BASIC_INPUTS; input++)
 	{
 		if (!pressed(input, now) && scripted != input)
 			continue;
+		/* (the dialog: A or B reads it; nothing else is pressed under it) */
+		if (basic.dialog_on)
+		{
+			if (input == _basic_accept || input == _basic_back)
+			{
+				basic.dialog_on = FALSE;
+				platform_log("h3 menu: basic: dialog read");
+			}
+			break;
+		}
 		/* (a note that stayed: read) */
 		if (basic.note_stays)
 			basic.note[0] = 0, basic.note_stays = FALSE;
@@ -2487,6 +2510,37 @@ int h3_menu_basic_draw(void const *bounds)
 		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
 			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" :
 				basic.naming || basic.password.on ? "Cancel" : "Back");
+	}
+	/* (a refused join's reason: a dialog over the screen, its lines wrapped, until A or B reads it) */
+	if (basic.dialog_on)
+	{
+		char const *at = basic.dialog;
+		float top = 180.0f;
+		long lines = 0;
+
+		rect_draw(0.0f, 0.0f, 640.0f, 480.0f, 0x00000090u);
+		rect_draw(110.0f, 150.0f, 420.0f, 170.0f, 0x0B1A30F8u);
+		rect_draw(110.0f, 150.0f, 420.0f, 1.0f, BASIC_LINE);
+		rect_draw(110.0f, 319.0f, 420.0f, 1.0f, BASIC_LINE);
+		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, JOIN_FAILED_TITLE);
+		/* (each of the reason's lines, wrapped; an empty line between its parts) */
+		while (*at && lines < 7)
+		{
+			char part[BASIC_NOTE];
+			long length = (long)strcspn(at, "\n");
+
+			snprintf(part, sizeof(part), "%.*s", (int)length, at);
+			if (part[0])
+				lines += wrapped_width_draw(126.0f, top + 14.0f * (float)lines, 388.0f, 7 - lines, 10.0f, BASIC_TEXT, part);
+			at += length;
+			if (*at == '\n')
+			{
+				at++;
+				if (*at == '\n')
+					lines++;
+			}
+		}
+		prompt_draw(126.0f, 298.0f, UI_BUTTON_A, "ENTER", "OK");
 	}
 	return TRUE;
 }

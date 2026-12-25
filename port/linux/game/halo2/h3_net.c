@@ -64,6 +64,8 @@ void h3_net_password_move(struct h3_net_password *password, short delta) { (void
 void h3_net_password_shown(struct h3_net_password const *password, char *out, long size) { (void)password; if (size > 0) out[0] = 0; }
 int h3_net_password_try(struct h3_net_password *password, char *code, long size) { (void)password; (void)code; (void)size; return -1; }
 char const *h3_net_join_refusal(void) { return ""; }
+void h3_net_refused_say(char const *text) { (void)text; }
+boolean h3_net_refused_take(char *text, long size) { (void)text; (void)size; return FALSE; }
 
 #else
 
@@ -398,6 +400,47 @@ void h3_net_leave(char const *why)
 	let_go();
 	h3n.mode = H3_NET_NONE;
 	h3n.away = h3n.loading = FALSE;
+}
+
+/* ---------- a refused join's reason, for the front ends' dialog (h3_net.h) */
+
+static struct
+{
+	char text[400];
+	boolean waiting;
+	/* (the reason last said and when: the same one is said once - the host's refusal reaches the front end as the
+	client's message and again as its lobby's game goes) */
+	char last[400];
+	unsigned long last_at;
+} h3_refused;
+
+void h3_net_refused_say(char const *text)
+{
+	unsigned long now = system_milliseconds();
+	size_t length, last_length = strlen(h3_refused.last);
+
+	if (!text || !text[0])
+		return;
+	length = strlen(text);
+	if (h3_refused.last_at && now - h3_refused.last_at < 15000 && last_length &&
+		!strncmp(text, h3_refused.last, MIN(length, last_length)))
+	{
+		return;
+	}
+	snprintf(h3_refused.text, sizeof(h3_refused.text), "%s", text);
+	snprintf(h3_refused.last, sizeof(h3_refused.last), "%s", text);
+	h3_refused.last_at = now | 1;
+	h3_refused.waiting = TRUE;
+	platform_log("h3 net: a refused join's reason for the front end's dialog: %s", text);
+}
+
+boolean h3_net_refused_take(char *text, long size)
+{
+	if (!h3_refused.waiting)
+		return FALSE;
+	h3_refused.waiting = FALSE;
+	snprintf(text, (size_t)size, "%s", h3_refused.text);
+	return TRUE;
 }
 
 void h3_net_search(boolean on)

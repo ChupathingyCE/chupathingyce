@@ -197,6 +197,12 @@ games not yet (the player is told) */
 struct network_game_client;
 boolean halo2_mode_join_refused(char const *map_name, unsigned long version, struct network_game_client *client);
 
+/* (builds with the modes) Halo 3 mode with its front end in use: a refused join's reason is taken for the front
+end's own dialog (TRUE); FALSE: the caller says it as before, in the system's message box */
+boolean halo2_mode_join_message(char const *text);
+/* (builds with the modes) whether joins are made from Halo 3's front end, which then opens its lobby for them */
+boolean halo2_mode_front_end_joins(void);
+
 /* a Halo 2 or Halo 3 mode map's identity, the version a host sends in its
 game record (cache_files_map_version): which files it is (its top 4 bits:
 1 the Xbox's, 2 MCC's, 3 the Xbox 360's) and a digest of the map file and

@@ -88,6 +88,13 @@ int h3_net_password_try(struct h3_net_password *password, char *code, long size)
 (full, closed, another version; its files are not this machine's, its map is not here); "" when it was not refused */
 char const *h3_net_join_refusal(void);
 
+/* why a join was refused, for the front ends' own dialog: said (halo2_mode.c's halo2_mode_join_message - the host's
+refusal, this machine's own check's - and the front ends, as a joined lobby's game goes; the same reason within a few
+seconds is said once), and taken by the front end that is up, which shows it until it is read. Before, the system's
+message box said it, beside the front end's own line */
+void h3_net_refused_say(char const *text);
+boolean h3_net_refused_take(char *text, long size);
+
 short h3_net_mode(void);
 /* a lobby hosted (LOCAL: split screen; SYSTEM LINK: the LAN's) with the game chosen; FALSE if no server could be made */
 boolean h3_net_host(short mode, struct h3_net_game const *game);
