@@ -3695,15 +3695,6 @@ static boolean network_game_client_idle_pregame(
 	{
 		if (!network_connection_active(client->connection))
 		{
-#ifdef HALO_GUIDE
-			/* port: a match's server closes its game after the carnage report, as it goes back to waiting for the
-			next match: the end of that game, not "The System Link game has closed down" */
-			if (guide_match_in_game())
-			{
-				network_event("the match's server closed its game after the game");
-				return FALSE;
-			}
-#endif
 			display_error_when_main_menu_loaded(4);
 
 			return FALSE;
@@ -3858,6 +3849,15 @@ static boolean network_game_client_idle_postgame(
 	{
 		if (!network_connection_active(client->connection))
 		{
+#ifdef HALO_GUIDE
+			/* port: a match's server closes its game after the carnage report, as it goes back to waiting for the
+			next match: the end of that game, not "The System Link game has closed down" */
+			if (guide_match_in_game())
+			{
+				network_event("the match's server closed its game after the game");
+				return FALSE;
+			}
+#endif
 			display_error_when_main_menu_loaded(4);
 
 			return FALSE;
