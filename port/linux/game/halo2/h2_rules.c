@@ -1540,7 +1540,9 @@ boolean h2_rules_spawn_location(
 		scenario = global_scenario_get();
 		if (scenario->players.count <= 0)
 			return FALSE;
-		*location_index = absolute < scenario->players.count ? absolute : 0;
+		/* (a third or fourth co-op player: the first or second's again,
+		a step behind it - h2_rules_spawn_location_spread) */
+		*location_index = absolute % scenario->players.count;
 		return TRUE;
 	}
 	if (!h2_rules_game() || absolute < 0 || absolute >= H2_RULES_PLAYERS)
