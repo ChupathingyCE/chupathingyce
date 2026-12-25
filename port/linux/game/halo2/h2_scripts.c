@@ -1960,7 +1960,7 @@ the track (this port's choice; no script read checks it) */
 H2_ALIGN static void device_set_position_track_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
-	boolean played = FALSE;
+	boolean played = FALSE, started = FALSE;
 
 	if (!a)
 		return;
@@ -1974,6 +1974,16 @@ H2_ALIGN static void device_set_position_track_evaluate(short function_index, lo
 		the device standing still) */
 		played = !getenv("HALO_H2_NO_DEVICE_TRACKS") &&
 			h2_cinematics_device_track(a[0], a[1] ? (char const *)xbox_pointer(a[1]) : "", argument_real(a, 2));
+		/* (a track its graph does not have: Halo 2 plays the device's
+		default position animation, "position", on that channel instead -
+		device_change_position_animation's fallback, string id 0x8000080 -
+		and its position still goes back to 0. 01b's dck_hog sets
+		"track:rail" on the dock's linear rail, whose graph has only
+		"position": without the fallback the rail, and the Warthog on it,
+		stood still while the script animated it. The boolean stays
+		Halo 2's: FALSE. HALO_H2_NO_POSITION_FALLBACK: as before) */
+		started = played || (!getenv("HALO_H2_NO_DEVICE_TRACKS") && !getenv("HALO_H2_NO_POSITION_FALLBACK") &&
+			h2_cinematics_device_track(a[0], "position", argument_real(a, 2)));
 		device_animation_start(a[0], 0.0f, 0.0f);
 		/* (the device placed at the new track's start - its position 0,
 		as above - before it is re-placed; h2_cinematics_device_track posed its nodes at the last
@@ -1981,7 +1991,7 @@ H2_ALIGN static void device_set_position_track_evaluate(short function_index, lo
 		posed again until it moves: 06b's Key stood at the top of its shaft
 		for the riders (its collision there) while the overlay turned and the
 		players fell to the shaft's floor) */
-		if (played && !getenv("HALO_H2_OLD_TRACK_SWITCH"))
+		if (started && !getenv("HALO_H2_OLD_TRACK_SWITCH"))
 		{
 			struct device_datum *device = device_get(a[0]);
 
