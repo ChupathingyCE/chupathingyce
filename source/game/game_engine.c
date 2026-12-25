@@ -10562,6 +10562,8 @@ static void game_engine_update_item_spawn(
 				struct object_placement_data placement_data;
 				long object_index;
 
+				HALO2({ long h3_gametypes_set_item(long); boolean h3_level_direct_loaded(void); /* port: on a Halo 3 level, a built-in variant's weapon set: the weapon placed replaced or taken off the map (h3_gametypes.c) */ if (h3_level_direct_loaded() && (definition_index = h3_gametypes_set_item(definition_index)) == -2) continue; })
+
 				/* port: the gametype's no weapons on the map */
 				if (definition_index != NONE && game_variant_options_get()->no_map_weapons &&
 					object_definition_get(definition_index)->object.type == _object_type_weapon)

@@ -57,6 +57,14 @@ const struct server_builtin server_builtins[] =
 	/* (Halo 3 mode: its built-in variants Rockets and One Flag, read from the level - "elimination" is Halo 3's there) */
 	{ "rockets", SERVER_ENGINE_SLAYER },
 	{ "one_flag", SERVER_ENGINE_CTF },
+	/* (... and the rest of the level's built-in variants, each on its game type's engine) */
+	{ "duel", SERVER_ENGINE_SLAYER }, { "lowball", SERVER_ENGINE_ODDBALL }, { "ninja_ball", SERVER_ENGINE_ODDBALL },
+	{ "rocketball", SERVER_ENGINE_ODDBALL }, { "tank_flag", SERVER_ENGINE_CTF }, { "attrition_ctf", SERVER_ENGINE_CTF },
+	{ "neutral_assault", SERVER_ENGINE_CTF }, { "one_bomb", SERVER_ENGINE_CTF }, { "attrition_assault", SERVER_ENGINE_CTF },
+	{ "low_ammo_infection", SERVER_ENGINE_SLAYER }, { "alpha_zombie", SERVER_ENGINE_SLAYER }, { "hide_and_seek", SERVER_ENGINE_SLAYER },
+	{ "mosh_pit", SERVER_ENGINE_KING }, { "land_grab", SERVER_ENGINE_KING }, { "flag_rally", SERVER_ENGINE_KING },
+	{ "mad_dash", SERVER_ENGINE_ODDBALL }, { "ninjanaut", SERVER_ENGINE_ODDBALL }, { "one_sided_vip", SERVER_ENGINE_SLAYER },
+	{ "escort", SERVER_ENGINE_SLAYER }, { "influential_vip", SERVER_ENGINE_SLAYER },
 #endif
 };
 
@@ -78,6 +86,10 @@ static const struct server_choice base_choices[] =
 	{ "territories", 24 }, { "ffa_territories", 25 }, { "juggernaut", 26 },
 	{ "assault", 27 }, { "single_bomb", 28 }, { "neutral_bomb", 29 },
 	{ "infection", 30 }, { "vip", 31 }, { "rockets", 32 }, { "one_flag", 33 },
+	{ "duel", 34 }, { "lowball", 35 }, { "ninja_ball", 36 }, { "rocketball", 37 }, { "tank_flag", 38 }, { "attrition_ctf", 39 },
+	{ "neutral_assault", 40 }, { "one_bomb", 41 }, { "attrition_assault", 42 }, { "low_ammo_infection", 43 }, { "alpha_zombie", 44 },
+	{ "hide_and_seek", 45 }, { "mosh_pit", 46 }, { "land_grab", 47 }, { "flag_rally", 48 }, { "mad_dash", 49 }, { "ninjanaut", 50 },
+	{ "one_sided_vip", 51 }, { "escort", 52 }, { "influential_vip", 53 },
 #endif
 };
 
