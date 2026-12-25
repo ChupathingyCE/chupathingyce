@@ -80,6 +80,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_font.h"
 #include "h3_frame.h"
 #include "h3_net.h"
+#include "h3_match.h"
 #include "h3_appearance.h"
 #include "title_profile.h"
 #include "appearance_sync.h"
@@ -262,6 +263,10 @@ enum
 	lobby's X - OPTIONS, the game's options and the bots: h3_net.c) */
 	_h3m_screen_browser,
 	_h3m_screen_options,
+	/* (matchmaking on Delta - h3_match.c -: the lobby's PLAYLIST, SELECT MATCHMAKING PLAYLIST (the selection screen);
+	START MATCHMAKING's search, the 360's own searching screen over the lobby) */
+	_h3m_screen_playlists,
+	_h3m_screen_searching,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -293,6 +298,8 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\dialog\\dialog",
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
+	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
+	"ui\\halox\\matchmaking\\matchmaking_searching",
 };
 
 /* this engine's controls page (menu_controls.c), where the build has it */
@@ -410,7 +417,7 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", "*", "*", "*",
 	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*", "*", "*", "*", NULL,
 	/* (SELECT NETWORK MODE - the selection screen's network_mode group, its picture) */
-	"network_mode", NULL, "network_mode", NULL };
+	"network_mode", NULL, "network_mode", NULL, "hopper_image", NULL };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
 	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
@@ -418,6 +425,7 @@ static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 	"pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline",
 	"a_confirm_b_cancel", "a_confirm_b_cancel", "a_select_b_done", "a_select_b_done", "a_select_b_done",
 	"a_select_b_cancel", "a_select_b_back", "a_select_b_cancel", "a_select_b_cancel", "a_select_b_back",
+	"a_select_b_cancel", "matchmaking_search_online",
 };
 
 /* (a lobby: its header, status, roster and the scene's screen effect) */
@@ -426,7 +434,7 @@ static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 	(s) == _h3m_screen_settings_stick || ((s) >= _h3m_screen_settings_model && (s) <= _h3m_screen_settings_emblem))
 #define H3M_IS_OVERLAY(s) ((s) == _h3m_screen_selection || (s) == _h3m_screen_selection_map || (s) == _h3m_screen_difficulty || \
 	(s) == _h3m_screen_level || (s) == _h3m_screen_switch_lobby || (s) == _h3m_screen_network || (s) == _h3m_screen_dialog || \
-	(s) == _h3m_screen_browser || (s) == _h3m_screen_options)
+	(s) == _h3m_screen_browser || (s) == _h3m_screen_options || (s) == _h3m_screen_playlists)
 #define H3M_IS_LOBBY(s) ((s) == _h3m_screen_lobby || (s) == _h3m_screen_lobby_forge || (s) == _h3m_screen_lobby_theater || \
 	(s) == _h3m_screen_lobby_campaign || (s) == _h3m_screen_lobby_matchmaking)
 
@@ -554,9 +562,18 @@ enum { H3M_MAIN_FIRST = 1 };
 screen that said so. A row is an index of this; h3m_main_items' and the scenes' numbers stay Halo 3's.
 FORGE (4) is left off too: its START FORGE opens Halo: CE's editor, not Halo 3's. It returns here, and in
 h3m_lobbies_shown, when Halo 3 Forge exists) */
+#if defined(HALO_GUIDE)
+/* (MATCHMAKING listed: Delta's playlists - h3_match.c) */
+static short const h3m_main_shown[] = { 0, 1, 2, 3 };
+#else
 static short const h3m_main_shown[] = { 0, 1, 3 };
+#endif
 /* (SWITCH LOBBY's rows, the same three left off: the lobbies' numbers) */
+#if defined(HALO_GUIDE)
+static short const h3m_lobbies_shown[] = { 0, 1, 2 };
+#else
 static short const h3m_lobbies_shown[] = { 0, 2 };
+#endif
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
@@ -3883,6 +3900,16 @@ static void h3m_load(void)
 		}
 		platform_log("h3 menu: %s: %d bitmaps, %d texts, %d lists, strings %ld+%ld", h3m_screen_tags[s], (int)screen->bitmap_count,
 			(int)screen->text_count, (int)screen->list_count, screen->string_first, screen->string_count);
+		/* (HALO_H3_MENU_LOG: each text's and picture's name, the place each is drawn) */
+		if (getenv("HALO_H3_MENU_LOG"))
+		{
+			for (k = 0; k < screen->text_count; k++)
+				platform_log("h3 menu:   text %s (%s) at %d %d %d %d", screen->texts[k].name, screen->texts[k].value_name,
+					(int)screen->texts[k].bounds[0], (int)screen->texts[k].bounds[1], (int)screen->texts[k].bounds[2], (int)screen->texts[k].bounds[3]);
+			for (k = 0; k < screen->bitmap_count; k++)
+				platform_log("h3 menu:   picture %s at %d %d %d %d", screen->bitmaps[k].name, (int)screen->bitmaps[k].bounds[0],
+					(int)screen->bitmaps[k].bounds[1], (int)screen->bitmaps[k].bounds[2], (int)screen->bitmaps[k].bounds[3]);
+		}
 	}
 	h3m.arrow_tags[0] = h3_cache_find_tag(cache, 'bitm', "ui\\halox\\start_menu\\panes\\common\\spinner\\left_arrow");
 	h3m.arrow_tags[1] = h3_cache_find_tag(cache, 'bitm', "ui\\halox\\start_menu\\panes\\common\\spinner\\right_arrow");
@@ -4226,6 +4253,8 @@ static short screen_row_count(short screen)
 	case _h3m_screen_options: return h3o.row_count;
 	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_matchmaking: return 4;
+	case _h3m_screen_playlists: return h3_match_playlist_count();
+	case _h3m_screen_searching: return 0;
 	case _h3m_screen_selection: return (short)(H3M_LIST_HEADERS + NUMBEROF(h3m_types));
 	case _h3m_screen_settings_button: return h3m_spinners[_h3m_slot_controls][2].count > 0 ? h3m_spinners[_h3m_slot_controls][2].count : 1;
 	case _h3m_screen_settings_stick: return h3m_spinners[_h3m_slot_controls][3].count > 0 ? h3m_spinners[_h3m_slot_controls][3].count : 1;
@@ -4381,8 +4410,11 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	}
 	case _h3m_screen_lobby_matchmaking:
 		/* (the matchmaking lobby's rows as a 360's - SWITCH LOBBY, NETWORK, PLAYLIST, START
-		MATCHMAKING -: shown; this machine has no Xbox LIVE playlists, none is offered) */
-		wide_from_ascii(out, size, row == 0 ? "Switch Lobby" : row == 1 ? "Network: Local" : row == 2 ? "Playlist: (Not Available)" : "Start Matchmaking");
+		MATCHMAKING -, on Delta's playlists: h3_menu_net.inc) */
+		h3o_match_row(row, out, size);
+		break;
+	case _h3m_screen_playlists:
+		h3o_playlist_text(row, FALSE, out, size);
 		break;
 	case _h3m_screen_lobby_campaign:
 	{
@@ -5314,6 +5346,8 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				h3o_live_description(text, H3M_TEXT);
 			else if (which == _h3m_screen_options)
 				h3o_row_description(focus, text, H3M_TEXT);
+			else if (which == _h3m_screen_playlists)
+				h3o_playlist_text(focus, TRUE, text, H3M_TEXT);
 			else if (which == _h3m_screen_browser && h3o.live_list)
 				h3o_online_description(focus, text, H3M_TEXT);
 			else if (which == _h3m_screen_browser)
@@ -5332,6 +5366,17 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 					snprintf(made, sizeof(made), "Looking for games on System Link...");
 				wide_from_ascii(text, H3M_TEXT, made);
 			}
+		}
+		else if (which == _h3m_screen_playlists && !strcmp(t->name, "title"))
+		{
+			if (!string_by_text("SELECT MATCHMAKING PLAYLIST", text, H3M_TEXT))
+				wide_from_ascii(text, H3M_TEXT, "SELECT MATCHMAKING PLAYLIST");
+		}
+		/* (the 360's searching screen: the playlist, the search's stage and time - h3_menu_net.inc) */
+		else if (which == _h3m_screen_searching)
+		{
+			if (!h3o_searching_text(t->name, text, H3M_TEXT))
+				continue;
 		}
 		else if ((which == _h3m_screen_selection || which == _h3m_screen_selection_map || which == _h3m_screen_network ||
 			which == _h3m_screen_browser || which == _h3m_screen_options) && !strcmp(t->name, "title"))
@@ -5403,7 +5448,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			/* (in capitals, as a 360 shows its lobbies' headers: the reference capture's "CUSTOM GAMES LOBBY") */
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby ? "CUSTOM GAMES LOBBY" : which == _h3m_screen_lobby_forge ? "FORGE LOBBY" :
 				which == _h3m_screen_lobby_theater ? "THEATER LOBBY" : which == _h3m_screen_lobby_campaign ? "CAMPAIGN LOBBY" :
-				which == _h3m_screen_lobby_matchmaking ? "MATCHMAKING LOBBY" : "");
+				which == _h3m_screen_lobby_matchmaking || (which == _h3m_screen_lobby && h3o.matched) ? "MATCHMAKING LOBBY" : "");
 		else if (!strcmp(t->name, "player_name"))
 			local_profile_name(text, H3M_TEXT);
 		else if (!strcmp(t->name, "players_in_game"))
@@ -5415,7 +5460,8 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			char const *source = NULL;
 
 			struct h3_net_player players[16];
-			long present = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) : 1;
+			long present = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) :
+				which == _h3m_screen_lobby_matchmaking ? h3o_match_roster(players, 16) : 1;
 
 			/* (the lobby's players: this engine's network game's, else this machine's and the bots to come -
 			"2 Players (16 max)", the disc's plural) */
@@ -5450,12 +5496,17 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		/* (the matchmaking and theater lobbies' status as Xenia's, dim - nothing to start there) */
 		else if (!strcmp(t->name, "lobby_status") && (which == _h3m_screen_lobby_matchmaking || which == _h3m_screen_lobby_theater))
 		{
-			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby_matchmaking ?
-				"Matchmaking can only be played on Xbox LIVE. Go to Network and select Xbox LIVE to play." :
-				"No film was selected. Select a film in the film list.");
+			boolean bright = FALSE;
+
+			/* (matchmaking's: the search's line, or why it can't search - h3_match.c) */
+			if (which == _h3m_screen_lobby_matchmaking)
+				bright = h3o_match_status(text, H3M_TEXT);
+			else
+				wide_from_ascii(text, H3M_TEXT, "No film was selected. Select a film in the film list.");
 			widget_state(t->animation, FALSE, animation, offset);
 			text_color(t, animation, argb);
-			argb[0] *= 0.45f;
+			if (!bright)
+				argb[0] *= 0.45f;
 			text_draw(text, t->bounds, offset, argb, t->flags, t->font);
 			continue;
 		}
@@ -5586,10 +5637,21 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 	/* the legend (A Select  B Back): its text at the button key's place */
 	if (screen->legend_present)
 	{
-		wchar_t legend_shown[H3M_TEXT + 64];
+		wchar_t legend_shown[H3M_TEXT + 64], searching_legend[64];
+		wchar_t const *legend_text = screen->legend_text;
 		short legend_font;
 		float animation[4], offset[2], argb[4];
 		short bounds[4];
+
+		/* (the searching screen's: B stops the leader's search, a member's B goes back to the lobby) */
+		if (which == _h3m_screen_searching)
+		{
+			struct h3_match_view view;
+
+			h3_match_view(&view);
+			wide_from_utf8(searching_legend, NUMBEROF(searching_legend), view.can_cancel ? "\xEE\x84\x81 Stop Searching" : "\xEE\x84\x81 Back");
+			legend_text = searching_legend;
+		}
 
 		memcpy(bounds, screen->legend.bounds, sizeof(bounds));
 		if (bounds[3] <= bounds[1])
@@ -5598,10 +5660,10 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		text_color(&screen->legend, animation, argb);
 		/* (the keys in the font the legend with its pictures is drawn in: the body text's where
 		the legend's own has no button pictures - its own would draw the keys' words in another face) */
-		legend_font = text_font(screen->legend.font, screen->legend_text);
+		legend_font = text_font(screen->legend.font, legend_text);
 		if (legend_font == NONE)
 			legend_font = screen->legend.font;
-		text_draw(legend_keys(screen->legend_text, legend_shown, NUMBEROF(legend_shown), legend_font), bounds, offset, argb,
+		text_draw(legend_keys(legend_text, legend_shown, NUMBEROF(legend_shown), legend_font), bounds, offset, argb,
 			screen->legend.flags | FLAG(3) | FLAG(18), legend_font);
 	}
 }
@@ -5755,7 +5817,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		/* (as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
 		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's XBOX LIVE from a lobby only) */
 		boolean offered = (which != _h3m_screen_main || h3m_main_offered[h3m_main_shown[row]]) &&
-			(which != _h3m_screen_lobby_matchmaking || row != 3) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
+			(which != _h3m_screen_lobby_matchmaking || h3o_match_offered(row)) && (which != _h3m_screen_playlists || h3o_playlist_offered(row)) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
 			(which != _h3m_screen_network || row != 0 || h3o_live_offered()) && (which != _h3m_screen_lobby || row != _h3m_lobby_start ||
 			h3_net_mode() != H3_NET_JOINED) && (which != _h3m_screen_browser || (h3o.listed[row].open && h3o.listed[row].compatible)) &&
 			(which != _h3m_screen_selection || (type_of_row(row) >= 0 && h3m_types[type_of_row(row)].game >= 0)) &&
@@ -6256,9 +6318,11 @@ static void screen_draw(short which, short focus)
 	/* the lobby's roster: the local player's row as the roster's skin draws it - its bar, emblem,
 	name, rank tray, skill and experience -, Halo 3's unfocused row (HALO_H3_ROSTER_HILITE=1:
 	its focused row, the name raised and the service tag under it) */
-	if (H3M_IS_LOBBY(which) && screen->list_count > 1 && h3m_roster.bitmap_count)
+	/* (the searching screen's roster: its one list, the party searching) */
+	if (((H3M_IS_LOBBY(which) && screen->list_count > 1) || (which == _h3m_screen_searching && screen->list_count > 0)) &&
+		h3m_roster.bitmap_count)
 	{
-		struct h3m_list const *roster = &screen->lists[1];
+		struct h3m_list const *roster = &screen->lists[which == _h3m_screen_searching ? 0 : 1];
 		/* (the unfocused row by default: the 360's lobby shows the local player's
 		row so, name alone in the bar - the focused one's raised name and
 		service tag under it crowded the bar. HALO_H3_ROSTER_HILITE=1: focused) */
@@ -6275,7 +6339,8 @@ static void screen_draw(short which, short focus)
 		/* (the custom games lobby's players, a row each - its network game's: other machines', the bots -, as the
 		360's roster lists its party; the other lobbies this machine's player alone) */
 		struct h3_net_player players[16];
-		long player_count = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) : 0, r;
+		long player_count = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) :
+			which == _h3m_screen_lobby_matchmaking || which == _h3m_screen_searching ? h3o_match_roster(players, 16) : 0, r;
 
 		if (player_count > roster->rows && roster->rows > 0)
 			player_count = roster->rows;
@@ -6695,7 +6760,7 @@ static short scene_of_stack(void)
 		case _h3m_screen_difficulty: case _h3m_screen_level: case _h3m_screen_lobby_campaign: scene = _h3m_main_campaign; break;
 		case _h3m_screen_lobby: scene = _h3m_main_custom_games; break;
 		case _h3m_screen_lobby_forge: scene = _h3m_main_forge; break;
-		case _h3m_screen_lobby_matchmaking: scene = _h3m_main_matchmaking; break;
+		case _h3m_screen_lobby_matchmaking: case _h3m_screen_searching: scene = _h3m_main_matchmaking; break;
 		case _h3m_screen_lobby_theater: scene = _h3m_main_theater; break;
 		}
 	}
@@ -7123,7 +7188,7 @@ static void lobby_row_open(boolean switching, short lobby)
 		screen_open(_h3m_screen_switch_lobby, row);
 	}
 	else
-		screen_open(_h3m_screen_network, H3M_NETWORK_LOCAL);
+		screen_open(_h3m_screen_network, lobby == _h3m_main_matchmaking ? 0 : H3M_NETWORK_LOCAL);
 }
 
 /* (the lobby chosen in SWITCH LOBBY in the place of the one under the list - the party taken there, as the 360 does;
@@ -7247,6 +7312,18 @@ static boolean h3o_network_accept(short focus)
 	struct h3_net_game game;
 
 	h3o_defaults();
+	/* (the matchmaking lobby's: Xbox LIVE is matchmaking's network - Delta's -, chosen; Local and System Link have
+	no matchmaking) */
+	if (under == _h3m_screen_lobby_matchmaking)
+	{
+		if (focus != 0)
+		{
+			platform_log("h3 menu: network: matchmaking is played on Xbox LIVE");
+			return FALSE;
+		}
+		screen_close();
+		return TRUE;
+	}
 	if (focus == 0)
 	{
 		if (!h3o_live_offered())
@@ -7343,6 +7420,14 @@ static void h3o_live_gone(void)
 	h3o.network = H3_NET_LOCAL;
 	h3o.start_pending = FALSE;
 	platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
+	/* (a match's: the matchmaking lobby again, where the Guide's search goes on - a failed join back in the queue) */
+	if (h3o.matched)
+	{
+		h3o.matched = FALSE;
+		h3m.depth = 1;
+		screen_open(_h3m_screen_lobby_matchmaking, 3);
+		return;
+	}
 	screen_open(_h3m_screen_network, 0);
 	h3o_network_accept(0);
 	snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
@@ -7355,6 +7440,7 @@ static void h3o_live_gone(void)
 static void h3o_update(short screen)
 {
 	h3o_online_follow(screen == _h3m_screen_browser && h3o.live_list);
+	h3o_match_update(screen);
 	/* (the list left: its reason is no longer said again) */
 	if (h3o.live_gone_said && !(screen == _h3m_screen_browser && h3o.live_list))
 		h3o.live_gone_said = FALSE;
@@ -7560,14 +7646,57 @@ static boolean accept(void)
 		}
 		break;
 	case _h3m_screen_lobby_matchmaking:
-		if (focus == 0 || focus == 1)
+	{
+		struct h3_match_view view;
+
+		h3_match_view(&view);
+		if (focus == 0)
 		{
-			lobby_row_open(focus == 0, _h3m_main_matchmaking);
+			lobby_row_open(TRUE, _h3m_main_matchmaking);
 			break;
 		}
-		/* (as Xenia's on Local - PLAYLIST and START MATCHMAKING ask SWITCH NETWORK? (to Xbox LIVE)) */
-		platform_log("h3 menu: matchmaking: Local - switch network? (Xbox LIVE is not offered here)");
-		screen_open(_h3m_screen_dialog, 0);
+		/* (NETWORK: SELECT NETWORK MODE; a guest's signs in to Delta, the Guide's FRIENDS) */
+		if (focus == 1)
+		{
+			if (view.state > _h3_match_offline && view.guest)
+				accepted = h3_match_help() != 0;
+			else
+				lobby_row_open(FALSE, _h3m_main_matchmaking);
+			break;
+		}
+		/* (a search on: its screen again) */
+		if (h3o_match_searching(view.state))
+		{
+			screen_open(_h3m_screen_searching, 0);
+			break;
+		}
+		/* (it can't search: the Guide where that is fixed - internet play's setting, PARTY) */
+		if (view.state != _h3_match_ready)
+		{
+			platform_log("h3 menu: matchmaking: can't search: %s", view.status);
+			accepted = h3_match_help() != 0;
+			break;
+		}
+		if (focus == 2)
+			screen_open(_h3m_screen_playlists, view.chosen != NONE ? view.chosen : 0);
+		else if (h3_match_start())
+		{
+			h3o_match_state = _h3_match_searching;
+			screen_open(_h3m_screen_searching, 0);
+		}
+		else
+			accepted = FALSE;
+		break;
+	}
+	case _h3m_screen_playlists:
+		/* (SELECT MATCHMAKING PLAYLIST: the playlist picked; one that can't be searched, its line says why) */
+		if (h3_match_choose(focus))
+			screen_close();
+		else
+			accepted = FALSE;
+		break;
+	case _h3m_screen_searching:
+		accepted = FALSE;
 		break;
 	case _h3m_screen_dialog:
 		/* (YES would switch the party to Xbox LIVE: not offered here - the dialog closes; NO closes it) */
@@ -7824,12 +7953,16 @@ static void back(void)
 	/* (SYSTEM LINK GAMES' B, Cancel: no longer listening) */
 	if (h3m.stack[h3m.depth - 1] == _h3m_screen_browser)
 		h3_net_search(FALSE);
+	/* (the searching screen's B: the leader's search stopped - a member's goes on, the leader's) */
+	if (h3m.stack[h3m.depth - 1] == _h3m_screen_searching)
+		h3_match_cancel();
 	/* (the custom games lobby left: its game let go - the party's, as the 360's Leave) */
 	if (h3m.stack[h3m.depth - 1] == _h3m_screen_lobby && h3m.depth > 1)
 	{
 		h3_net_leave("the lobby left");
 		h3o.network = H3_NET_LOCAL;
 		h3o.live = FALSE;
+		h3o.matched = FALSE;
 		h3o.start_pending = FALSE;
 	}
 	if (h3m.depth > 1)
@@ -8062,9 +8195,16 @@ void h3_menu_update(void)
 		h3o.live_join_asked = 0;
 		h3o.live_list = FALSE;
 		h3o.live_note[0] = 0;
+		/* (a match's game, joined by the Guide for a search: its lobby headed MATCHMAKING LOBBY) */
+		{
+			struct h3_match_view view;
+
+			h3_match_view(&view);
+			h3o.matched = view.state == _h3_match_found;
+		}
 		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
 		h3m.leaving = NONE;
-		platform_log("h3 menu: the custom games lobby for a game joined by its invite");
+		platform_log("h3 menu: the custom games lobby for a game joined by its invite%s", h3o.matched ? " (a match's)" : "");
 	}
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];

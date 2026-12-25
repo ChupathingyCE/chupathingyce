@@ -24,6 +24,10 @@ void guide_open(void);
 void guide_close(void);
 /* opened on PARTY (the menus' DELTA rows) */
 void guide_open_party(void);
+/* opened on FRIENDS, where a player who isn't signed in signs in */
+void guide_open_friends(void);
+/* whether this copy is signed in to Delta */
+boolean guide_signed_in(void);
 /* the Guide opened on WORKSHOP (back from its search's on-screen keyboard) */
 void guide_open_workshop(void);
 /* the Guide opened on SETTINGS, on the row of that config key */
@@ -116,6 +120,13 @@ boolean guide_match_joining(void);
 them: "lockout", "slayer"), and whether it was joined: TRUE while a game
 is found */
 boolean guide_match_found(char *map, int map_size, char *game_type, int game_type_size, boolean *joined);
+/* a playlist's size: teams (0 free for all), the fewest and most
+players, the largest party it takes; FALSE past the last */
+boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party);
+/* the search under way: its playlist's ID, its seconds, the players
+searching, whether a server is being looked for; FALSE when none is on
+(no game found last time: no_game TRUE) */
+boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game);
 /* FIND GAME's link (halo://find/<playlist>, browser.c holds it), taken: 1
 with its playlist's ID in key, -1 for one that didn't read, 0 for none */
 short guide_match_take_link(char *key, int size);

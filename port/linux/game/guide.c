@@ -3747,6 +3747,33 @@ boolean guide_match_found(char *map, int map_size, char *game_type, int game_typ
 	return found;
 }
 
+boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party)
+{
+	struct social_match_playlist const *playlist;
+
+	if (index < 0 || index >= guide_match_playlist_count())
+		return FALSE;
+	playlist = &guide.match.playlists[index];
+	*teams = playlist->teams;
+	*minimum = playlist->minimum;
+	*maximum = playlist->maximum;
+	*largest_party = playlist->largest_party;
+	return TRUE;
+}
+
+boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game)
+{
+	boolean on = match_state() == SOCIAL_MATCH_SEARCHING;
+
+	social_copy_text(playlist, size, on ? guide.match.playlist : "");
+	*seconds = on ? guide.match.seconds + (match_preview() != _match_preview_off ? 0 :
+		(int)((system_milliseconds() - guide.match_heard) / 1000)) : 0;
+	*searching = on ? guide.match.searching : 0;
+	*looking = on && guide.match.looking;
+	*no_game = match_state() == SOCIAL_MATCH_NO_GAME;
+	return on;
+}
+
 short guide_match_take_link(char *key, int size)
 {
 	return (short)browser_find_take_link(key, size);
@@ -7128,6 +7155,18 @@ void guide_open_party(void)
 	guide_open();
 	if (guide.open)
 		section_go(SOCIAL_SECTION_PARTY);
+}
+
+void guide_open_friends(void)
+{
+	guide_open();
+	if (guide.open)
+		section_go(SOCIAL_SECTION_FRIENDS);
+}
+
+boolean guide_signed_in(void)
+{
+	return friends_signed_in();
 }
 
 void guide_open_workshop(void)
