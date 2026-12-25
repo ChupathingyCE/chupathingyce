@@ -1491,12 +1491,65 @@ real h2_sound_doppler_factor(
 	return sound_class < SOUND_CLASS_COUNT ? classes.doppler[sound_class] : 1.f;
 }
 
-static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_classes *classes)
+/* the tag of `group` the globals' sound globals name (Halo 2's globals
+tag, its sound globals block at +0xC0: the sound classes' reference at +0,
+the sound effects' at +8, the sound mix's at +0x10, each 8 bytes - as the
+Xbox's Halo 2 reads them), the classic one of MCC's two; its map (0 or 1)
+to *which. NONE: none named
+(HALO_H2_SOUND_GLOBALS_REFERENCE=0: never, the first by its name as before) */
+enum
+{
+	GLOBALS_SOUND_GLOBALS = 0xC0,
+	SOUND_GLOBALS_CLASSES = 0x0,
+	SOUND_GLOBALS_MIX = 0x10,
+	SOUND_GLOBALS_BYTES = 0x18
+};
+
+static long sound_globals_reference(struct h2_caches const *caches, unsigned long offset, unsigned long group, long *which)
 {
 	long c;
-	float *minimum = classes->minimum, *maximum = classes->maximum;
 
-	memset(classes, 0, sizeof(*classes));
+	if (!setting("HALO_H2_SOUND_GLOBALS_REFERENCE", 1))
+		return NONE;
+	for (c = 0; c < 2; c++)
+	{
+		long matg, count, tag;
+		unsigned long elements;
+		struct h2_cache_tag t;
+
+		if (!caches->cache[c] || (matg = h2_cache_tag_find(caches->cache[c], 'matg', "globals\\globals")) == NONE ||
+			!h2_cache_tag_get(caches->cache[c], matg, &t) || !t.address ||
+			!h2_cache_block(caches->cache[c], t.address + GLOBALS_SOUND_GLOBALS, SOUND_GLOBALS_BYTES, &count, &elements) || count < 1)
+		{
+			continue;
+		}
+		tag = h2_cache_reference(caches->cache[c], elements + offset);
+		/* (MCC's globals name its remastered sound's tag, under
+		sound_remastered\, with the classic one beside it under sound\: this
+		engine plays the classic sounds, so it takes the classic tag) */
+		if (tag != NONE && !strncmp(h2_cache_tag_name(caches->cache[c], tag), "sound_remastered\\", 17))
+		{
+			char classic[160];
+			long twin;
+
+			snprintf(classic, sizeof(classic), "sound\\%s", h2_cache_tag_name(caches->cache[c], tag) + 17);
+			if ((twin = h2_cache_tag_find(caches->cache[c], group, classic)) != NONE)
+				tag = twin;
+		}
+		if (tag != NONE && h2_cache_tag_get(caches->cache[c], tag, &t) && t.group_tag == group && t.address && t.size)
+		{
+			*which = c;
+			return tag;
+		}
+	}
+	return NONE;
+}
+
+/* (the tags of a group, with the one named marked: HALO_H2_SOUND_DUMP=1) */
+static void sound_globals_tags_log(struct h2_caches const *caches, unsigned long group, long which, long chosen)
+{
+	long c;
+
 	for (c = 0; c < 2; c++)
 	{
 		long count, i;
@@ -1508,8 +1561,41 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 		{
 			struct h2_cache_tag t;
 
+			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == group)
+				platform_log("h2 sound: %s tag %s in %s.map, %lu bytes%s", group == 'sncl' ? "sound classes" : "sound mix",
+					h2_cache_tag_name(caches->cache[c], i), h2_cache_name(caches->cache[c]), (unsigned long)t.size,
+					c == which && i == chosen ? " (the one used)" : "");
+		}
+	}
+}
+
+static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_classes *classes)
+{
+	long c;
+	float *minimum = classes->minimum, *maximum = classes->maximum;
+	long named_which = NONE;
+	long named = sound_globals_reference(caches, SOUND_GLOBALS_CLASSES, 'sncl', &named_which);
+
+	memset(classes, 0, sizeof(*classes));
+	if (setting("HALO_H2_SOUND_DUMP", 0))
+		sound_globals_tags_log(caches, 'sncl', named_which, named);
+	for (c = 0; c < 2; c++)
+	{
+		long count, i;
+
+		if (!caches->cache[c])
+			continue;
+		if (named != NONE && c != named_which)
+			continue;
+		count = h2_cache_tag_count(caches->cache[c]);
+		for (i = 0; i < count; i++)
+		{
+			struct h2_cache_tag t;
+
+			if (named != NONE && i != named)
+				continue;
 			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'sncl' && t.address && t.size &&
-				!strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_classes"))
+				(named != NONE || !strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_classes")))
 			{
 				long entries;
 				unsigned long elements;
@@ -1545,6 +1631,12 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 						classes->reverb_db[k] = u.value >= -100.f && u.value <= 20.f ? u.value : -6.02f;
 						u.bits = (unsigned long)p[72] | (unsigned long)p[73] << 8 | (unsigned long)p[74] << 16 | (unsigned long)p[75] << 24;
 						classes->doppler[k] = u.value >= 0.f && u.value <= 8.f ? u.value : 1.f;
+						if (setting("HALO_H2_SOUND_DUMP", 0))
+							platform_log("h2 sound: %s class %ld: %d a tag, %d an object, preemption %ld ms, priority %d, distances %.2f..%.2f, "
+								"gain %.1f..%.1f dB, reverb %.1f dB, Doppler %.2f", h2_cache_tag_name(caches->cache[c], i), k,
+								(int)classes->per_tag[k], (int)classes->per_object[k], classes->preemption[k], (int)classes->priority[k],
+								minimum[k], maximum[k], classes->gain_lower_db[k], classes->gain_upper_db[k], classes->reverb_db[k],
+								classes->doppler[k]);
 					}
 					classes->read = TRUE;
 					return;
@@ -1554,42 +1646,85 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 	}
 }
 
-/* Halo 2's sound mix (the maps' sound\sound_mix, 0x58 bytes on the Xbox and
-in MCC's alike): its "stereo to 3D" gain (dB, +0x2C), the gain each channel
-of a stereo sound placed in the world goes into its one 3D voice at (the
-SDL mixer sums them there: dsound_sdl_stereo_3d_gain). FALSE: none read */
+/* Halo 2's sound mix (the sound mix tag the globals name, else the maps'
+sound\sound_mix; 0x58 bytes on the Xbox and in MCC's alike), all of it,
+in dB but the times: six gains Halo 2's mix does not take (+0); the levels Halo 2 gives
+its sound processor's sends (+0x18: the direct front and rear, the split
+front and rear, the mono send, the stereo to 3D gain, one more (+0x30), the surround and stereo center mixes' front and center levels,
+the stereo send); and the master fade's times (s, +0x48: out, in, the
+music's out). Of these this engine's mixer has the stereo to 3D gain: the
+gain each channel of a stereo sound placed in the world goes into its one
+3D voice at (the SDL mixer sums them there: dsound_sdl_stereo_3d_gain);
+the rest are logged (HALO_H2_SOUND_DUMP=1), for a mixer that has their
+sends - a center speaker, a rear pair - and the master fade. */
+enum
+{
+	SOUND_MIX_BYTES = 0x58,
+	SOUND_MIX_FIELDS = SOUND_MIX_BYTES / 4,
+	SOUND_MIX_STEREO_TO_3D = 0x2C / 4
+};
+
+static char const *const sound_mix_field_names[SOUND_MIX_FIELDS] =
+{
+	"+0x00", "+0x04", "+0x08", "+0x0C", "+0x10", "+0x14", "direct front", "direct rear", "split front", "split rear",
+	"mono send", "stereo to 3D", "+0x30", "surround center mix: front", "surround center mix: center",
+	"stereo center mix: front", "stereo center mix: center", "stereo send", "master fade out (s)", "master fade in (s)",
+	"music fade out (s)", "(unused)"
+};
+
+static float sound_mix[SOUND_MIX_FIELDS];
 static float mix_stereo_to_3d_db;
 static boolean mix_read;
 
 static void sound_mix_read(struct h2_caches const *caches)
 {
 	long c;
+	long named_which = NONE;
+	long named = sound_globals_reference(caches, SOUND_GLOBALS_MIX, 'snmx', &named_which);
+	boolean dump = setting("HALO_H2_SOUND_DUMP", 0) != 0;
 
 	mix_read = FALSE;
+	if (dump)
+		sound_globals_tags_log(caches, 'snmx', named_which, named);
 	for (c = 0; c < 2; c++)
 	{
 		long count, i;
 
-		if (!caches->cache[c])
+		if (!caches->cache[c] || (named != NONE && c != named_which))
 			continue;
 		count = h2_cache_tag_count(caches->cache[c]);
 		for (i = 0; i < count; i++)
 		{
 			struct h2_cache_tag t;
 
-			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'snmx' && t.address && t.size >= 0x58 &&
-				!strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_mix"))
+			if (named != NONE && i != named)
+				continue;
+			if (h2_cache_tag_get(caches->cache[c], i, &t) && t.group_tag == 'snmx' && t.address && t.size >= SOUND_MIX_BYTES &&
+				(named != NONE || !strcmp(h2_cache_tag_name(caches->cache[c], i), "sound\\sound_mix")))
 			{
-				unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], t.address, 0x58);
-				union { unsigned long bits; float value; } u;
+				unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], t.address, SOUND_MIX_BYTES);
+				long k;
 
 				if (!p)
 					continue;
-				u.bits = (unsigned long)p[0x2C] | (unsigned long)p[0x2D] << 8 | (unsigned long)p[0x2E] << 16 | (unsigned long)p[0x2F] << 24;
-				if (!(u.value >= -64.f && u.value <= 12.f))
+				for (k = 0; k < SOUND_MIX_FIELDS; k++)
+				{
+					unsigned long bits = (unsigned long)p[4 * k] | (unsigned long)p[4 * k + 1] << 8 |
+						(unsigned long)p[4 * k + 2] << 16 | (unsigned long)p[4 * k + 3] << 24;
+					uint32_t bits32 = (uint32_t)bits;
+
+					memcpy(&sound_mix[k], &bits32, sizeof(sound_mix[k]));
+				}
+				if (!(sound_mix[SOUND_MIX_STEREO_TO_3D] >= -64.f && sound_mix[SOUND_MIX_STEREO_TO_3D] <= 12.f))
 					continue;
-				mix_stereo_to_3d_db = u.value;
+				mix_stereo_to_3d_db = sound_mix[SOUND_MIX_STEREO_TO_3D];
 				mix_read = TRUE;
+				if (dump)
+				{
+					for (k = 0; k < SOUND_MIX_FIELDS; k++)
+						platform_log("h2 sound: the sound mix %s: %s %.2f", h2_cache_tag_name(caches->cache[c], i), sound_mix_field_names[k],
+							sound_mix[k]);
+				}
 				return;
 			}
 		}
