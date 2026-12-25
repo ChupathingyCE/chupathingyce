@@ -37,6 +37,9 @@ and the debug keyboard that the game's console reads.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef HALO_ANDROID
+#include <unistd.h>
+#endif
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 #include <signal.h>
 #include <errno.h>
@@ -3494,6 +3497,40 @@ void platform_video_swap(void)
 	next_frame = now - next_frame > interval ? now + interval : next_frame + interval;
 }
 
+#ifdef HALO_ANDROID
+/* (Android) a quit's exit: exit's handlers run as everywhere - the game's
+own, registered as it runs (its logs, its crash reports, the last uploads),
+then this one, registered as the game's library loads -, then _exit, before
+the destructors of the libraries loaded ahead of the game's (Android's UI
+renderer, libhwui). exit() alone ran those while Android's own threads
+(hwui's render thread) still used them, and the quit ended in an abort and
+a crash report (game issue #3893) */
+static volatile int android_exit_quietly;
+
+static void android_exit_quietly_at_exit(void)
+{
+	if (!android_exit_quietly)
+		return;
+	fflush(NULL);
+	_exit(EXIT_SUCCESS);
+}
+
+__attribute__((constructor)) static void android_exit_quietly_register(void)
+{
+	atexit(android_exit_quietly_at_exit);
+}
+
+/* the game ends, as asked: exit(EXIT_SUCCESS), Android's way */
+static void android_exit_success(void)
+{
+	android_exit_quietly = 1;
+	exit(EXIT_SUCCESS);
+}
+#define PLATFORM_EXIT_SUCCESS() android_exit_success()
+#else
+#define PLATFORM_EXIT_SUCCESS() exit(EXIT_SUCCESS)
+#endif
+
 /* The quit event comes while a frame is presented (D3DDevice_Present pumps
 the events), and the game exited from there with its OpenGL context still
 current. Crash reports from 0.9.0c (game issue #829) then crashed in the
@@ -3534,7 +3571,7 @@ void platform_exit_window_closed(void)
 		xgpu_bgfx_closing();
 #endif
 	platform_release_window();
-	exit(EXIT_SUCCESS);
+	PLATFORM_EXIT_SUCCESS();
 }
 
 SDL_Window *platform_sdl_window(void)
@@ -4321,7 +4358,7 @@ void platform_pump_events(void)
 	if (android_quit_requested)
 	{
 		platform_log("quit from the menus");
-		exit(EXIT_SUCCESS);
+		PLATFORM_EXIT_SUCCESS();
 	}
 #endif
 	platform_show_pending_message();
