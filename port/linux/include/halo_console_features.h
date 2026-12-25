@@ -539,8 +539,11 @@ HALO_CONSOLE_HOST_PLAYERS
 	tables hold (HALO_CONSOLE_PLAYERS) and whatever Delta says: the original
 	Xbox hosts 16 (8 online: HALO_CONSOLE_ONLINE_HOST_PLAYERS) and joins
 	games of up to 32 in its builds of 32 (network_server_manager.c's
-	hosted maximum; docs/delta/peer.md, "Platform policy"). Without it a
-	host takes as many as its tables hold
+	hosted maximum; docs/delta/peer.md, "Platform policy"). Its host's
+	tables are sized for it too: the hit checks' (network_damage.c), the
+	player slots it gives (network_game_manager.c), and its server's and
+	own client's queues (network_connection.c). Without it a host takes as
+	many as its tables hold
 HALO_CONSOLE_CLIENT_GUARD_TICKS
 	the most ticks a client's frame runs once the spiral guard is on
 	(game_time_client_guard_cap, source/game/game_time.c; 5 without it),

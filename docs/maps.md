@@ -104,6 +104,15 @@ Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in 
 - **A `maps` folder inside works too.** Copy the disc's or MCC's `maps`
   folder whole into the pick's folder (`maps_halo3_xbox360/maps/shared.map`)
   and it's found.
+- **So does a whole disc, one folder down.** A disc extracted to a folder of
+  its own name, put inside the pick's folder, is found too:
+  `maps_halo3_xbox360/Halo 3/maps/shared.map`, with `default.xex` beside
+  `maps`. Only one folder down, and only the one holding that game's files.
+- **What isn't found, the row says.** A pick's folder that holds an `.iso`
+  (add it with ADD MAPS FROM A FILE instead), a Games on Demand package
+  (its `00007000` folder or `Data0000` files: unpack it first), MCC's files,
+  or a `shared.map` with none of Halo 3's levels is passed over, and the
+  pick's help line in PLAY says what was found there.
 - **Inside `assets_halo` works too.** The game also looks for the same
   folders in `assets_halo` (`assets_halo/maps_halo2_xbox`), and for
   `assets_halo/halo2` or `assets_halo/halo3`.
@@ -162,7 +171,7 @@ Each pick's row in PLAY says what it has:
 
 | Row says | What it means |
 | --- | --- |
-| Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo. Or add your disc image in MAPS." |
+| Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo. Or add your disc image in MAPS." When the folder is there but its files aren't the pick's, it says what it found: "Looked in maps_halo3_xbox360: none of Halo 3's own levels. It needs the Xbox 360 maps folder's files." |
 | bloodgulch.map needed | The files are here, but not Halo's `bloodgulch.map` (the Xbox's, Custom Edition's or MCC's): "Halo 2 needs Halo's bloodgulch.map: from your Xbox maps in assets_halo/maps, or Custom Edition's, or MCC's." |
 | Ready | It plays. A help line may say what the files lack, below. |
 

@@ -682,7 +682,7 @@ the game's thread sets under browser_lock when it puts in another key. */
 enum
 {
 	/* (a certificate answer: two certificates in hex, and the account) */
-	IDENTITY_RESPONSE = 2048,
+	IDENTITY_RESPONSE = 4096,
 };
 
 static struct identity_state identity;
@@ -696,6 +696,11 @@ static unsigned char shown_issuer[IDENTITY_ISSUER_SIZE];
 static struct identity_device shown_device;
 /* the copy ID the certificate is for (the player key's when it enrolled) */
 static unsigned char identity_copy[IDENTITY_ID_SIZE];
+/* (under browser_lock) the account's nameplate grants (CPLT, a title each)
+the site answered with its certificate, as they checked against its issuer
+(browser_identity_nameplate); kept in delta_nameplates.txt beside it */
+static unsigned char shown_nameplates[IDENTITY_NAMEPLATES_MOST][IDENTITY_NAMEPLATE_SIZE];
+static int shown_nameplate_count;
 /* (under browser_lock) another player key was put in */
 static int identity_key_changed;
 /* the last thing debug.txt was told (an identity answer), said once */
@@ -796,6 +801,71 @@ static void identity_new_device(void)
 	identity_read = 1;
 }
 
+/* the nameplate grants of a certificate answer's "nameplates" (their hex,
+one after another), or of delta_nameplates.txt's line: those of the shown
+certificate's account and issuer that check (their dates aside: a grant
+past its time is dropped by browser_identity_nameplate), in place of the
+last; none for none. The file written when save */
+static void take_nameplates(const char *hex, int length, int save)
+{
+	unsigned char grants[IDENTITY_NAMEPLATES_MOST][IDENTITY_NAMEPLATE_SIZE];
+	struct identity_issuer issuer;
+	struct identity_nameplate nameplate;
+	char path[1024], text[2 * IDENTITY_NAMEPLATES_MOST * IDENTITY_NAMEPLATE_SIZE + 4];
+	int count = 0, index;
+
+	pthread_mutex_lock(&browser_lock);
+	for (index = 0; shown_valid && hex && length > 0 && index + 2 * IDENTITY_NAMEPLATE_SIZE <= length &&
+		count < IDENTITY_NAMEPLATES_MOST; index += 2 * IDENTITY_NAMEPLATE_SIZE)
+	{
+		if (!identity_unhex(hex + index, 2 * IDENTITY_NAMEPLATE_SIZE, grants[count], IDENTITY_NAMEPLATE_SIZE) ||
+			!identity_parse_issuer(shown_issuer, IDENTITY_ISSUER_SIZE, &issuer) ||
+			identity_check_nameplate(grants[count], IDENTITY_NAMEPLATE_SIZE, &issuer,
+				identity_parse_nameplate(grants[count], IDENTITY_NAMEPLATE_SIZE, &nameplate) ? nameplate.issued : 0,
+				&nameplate) != IDENTITY_OK ||
+			memcmp(nameplate.account, shown_device.account, IDENTITY_ID_SIZE))
+		{
+			continue;
+		}
+		count++;
+	}
+	memcpy(shown_nameplates, grants, sizeof(grants));
+	shown_nameplate_count = count;
+	pthread_mutex_unlock(&browser_lock);
+	if (!save)
+		return;
+	identity_path("delta_nameplates.txt", path, sizeof(path));
+	if (!count)
+	{
+		remove(path);
+		return;
+	}
+	text[0] = 0;
+	for (index = 0; index < count; index++)
+		identity_hex(grants[index], IDENTITY_NAMEPLATE_SIZE, text + strlen(text));
+	strcat(text, "\n");
+	if (!posix_browser_replace_key(path, (const unsigned char *)text, (int)strlen(text)))
+		platform_log("Delta identity: could not save the nameplates");
+	platform_log("Delta identity: %d nameplate grant%s", count, count == 1 ? "" : "s");
+}
+
+static void read_nameplates_file(void)
+{
+	char path[1024], line[2 * IDENTITY_NAMEPLATES_MOST * IDENTITY_NAMEPLATE_SIZE + 4];
+	FILE *file;
+
+	identity_path("delta_nameplates.txt", path, sizeof(path));
+	file = fopen(path, "r");
+	if (!file)
+		return;
+	line[0] = 0;
+	if (!fgets(line, sizeof(line), file))
+		line[0] = 0;
+	fclose(file);
+	line[strcspn(line, "\r\n")] = 0;
+	take_nameplates(line, (int)strlen(line), 0);
+}
+
 /* a certificate the site answered (or the file kept), taken when it checks;
 a saved one past its time is kept to refresh, never to enroll again */
 static int take_certificate(const unsigned char *certificate, int certificate_size, const unsigned char *issuer,
@@ -893,6 +963,7 @@ static void read_certificate_file(void)
 	if (ok && take_certificate(certificate, length / 2, issuer, IDENTITY_ISSUER_SIZE, 0, 1))
 	{
 		memcpy(identity_copy, saved_copy, IDENTITY_ID_SIZE);
+		read_nameplates_file();
 		return;
 	}
 	/* (one that doesn't check is enrolled again) */
@@ -1013,6 +1084,14 @@ static void identity_certificate(int status, const char *response, int enrolling
 		return;
 	}
 	write_certificate_file(certificate, certificate_size, issuer, issuer_size);
+	/* (the account's nameplates, which ride with each certificate: none
+	answered is none now, a grant taken back) */
+	{
+		static char plates[2 * IDENTITY_NAMEPLATES_MOST * IDENTITY_NAMEPLATE_SIZE + 4];
+		int plates_length = identity_json_member(response, "nameplates", plates, (int)sizeof(plates));
+
+		take_nameplates(plates, plates_length, 1);
+	}
 	identity_say(IDENTITY_ANSWER_OK, enrolling ? "this device is enrolled" : "the device certificate is fresh");
 }
 
@@ -1187,6 +1266,28 @@ int browser_identity_card(const unsigned char *account, unsigned char *certifica
 	}
 	pthread_mutex_unlock(&browser_lock);
 	return ok;
+}
+
+int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *issuer)
+{
+	struct identity_nameplate nameplate;
+	time_t now = time(NULL);
+	int index, found = 0;
+
+	pthread_mutex_lock(&browser_lock);
+	for (index = 0; shown_valid && now > 0 && index < shown_nameplate_count && !found; index++)
+	{
+		found = identity_parse_nameplate(shown_nameplates[index], IDENTITY_NAMEPLATE_SIZE, &nameplate) &&
+			nameplate.title == title && (unsigned long)now < nameplate.expires &&
+			!memcmp(nameplate.account, shown_device.account, IDENTITY_ID_SIZE);
+		if (found)
+		{
+			memcpy(grant, shown_nameplates[index], IDENTITY_NAMEPLATE_SIZE);
+			memcpy(issuer, shown_issuer, IDENTITY_ISSUER_SIZE);
+		}
+	}
+	pthread_mutex_unlock(&browser_lock);
+	return found;
 }
 
 int browser_identity_sign(const unsigned char *message, int size, unsigned char *signature, unsigned char *public_key)

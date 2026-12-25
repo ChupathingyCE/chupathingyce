@@ -81,6 +81,10 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_frame.h"
 #include "h3_net.h"
 #include "h3_match.h"
+#include "h2_nameplate.h"
+
+/* (the roster bar's nameplates: roster_unfocused_ui's images on the 360's files) */
+#define H3M_NAMEPLATE_BARS 4
 #include "h3_appearance.h"
 #include "title_profile.h"
 #include "appearance_sync.h"
@@ -3361,6 +3365,24 @@ static void textures_read(struct h3_cache *cache)
 			free(bgra);
 		}
 		h3_bitmap_free(pixels[k]);
+		/* (the roster's bar: its nameplates, the tag's other images - the 360's four, plain, Seventh
+		Column, Pro, Bungie -, each read as a texture of its own; a tag with fewer has none of them) */
+		if (!texture->image && h3_cache_tag_name(cache, texture->tag) && strstr(h3_cache_tag_name(cache, texture->tag), "roster_unfocused_ui"))
+		{
+			long image, other;
+
+			for (image = 1; image < H3M_NAMEPLATE_BARS && h3m.texture_count < H3M_MAXIMUM_TEXTURES; image++)
+			{
+				for (other = 0; other < h3m.texture_count && !(h3m.textures[other].tag == texture->tag && h3m.textures[other].image == image); other++)
+					;
+				if (other < h3m.texture_count)
+					continue;
+				memset(&h3m.textures[other], 0, sizeof(h3m.textures[0]));
+				h3m.textures[other].tag = texture->tag;
+				h3m.textures[other].image = image;
+				h3m.texture_count++;
+			}
+		}
 		if (h3_cache_tag_get(cache, texture->tag, &t) && h3_cache_block(cache, t.address + 0x54, 0x40, &count, &sequences))
 		{
 			for (s = 0; s < count && s < H3M_MAXIMUM_SEQUENCES; s++)
@@ -4716,10 +4738,13 @@ static void origin_of(short kind, float const *point, float wide, float high, fl
 sprite of the first sequence, NONE the sequence's first), tinted by argb */
 /* (the part of a bitmap its widget draws, top to bottom: all of it but for a piece of the main menu's panel) */
 static float h3m_bitmap_rows[2] = { 0.0f, 1.0f };
+/* (a roster row's bar being drawn: its nameplate's image of the bar's tag, 0 its first) */
+static short h3m_plate_bar;
 
 static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short sequence, short frame, float const *argb)
 {
-	struct h3m_texture const *texture = texture_of(b->tag);
+	struct h3m_texture const *texture = h3m_plate_bar > 0 && texture_of_image(b->tag, h3m_plate_bar) ?
+		texture_of_image(b->tag, h3m_plate_bar) : texture_of(b->tag);
 	float rect[4] = { 0.0f, 1.0f, 0.0f, 1.0f }, wide, high, x0, y0;
 
 	float xs[4], ys[4];
@@ -6348,6 +6373,7 @@ static void screen_draw(short which, short focus)
 		{
 			memset(&players[0], 0, sizeof(players[0]));
 			players[0].local = TRUE;
+			players[0].machine = players[0].controller = NONE;
 			players[0].team = which == _h3m_screen_lobby_forge ? 0 : (char)NONE;
 			player_count = 1;
 		}
@@ -6390,6 +6416,19 @@ static void screen_draw(short which, short focus)
 
 				for (c = 0; c < 3; c++)
 					color[1 + c] *= (float)((rgb >> (16 - 8 * c)) & 0xFF) / 255.0f;
+			}
+			/* (the bar: the player's nameplate, Delta's - h2_nameplate.c -, of the roster's four
+			(roster_unfocused_ui's images, roster_focused_ui's sprites: plain, Seventh Column, Pro, Bungie).
+			The 360's files have them; MCC's have one plain bar) */
+			if (!strncmp(drawn[q]->name, "base_color", 10))
+			{
+				int bar = players[r].machine != NONE ? h3_nameplate_bar(h2_nameplate_level(players[r].machine, players[r].controller)) : 0;
+
+				h3m_plate_bar = (short)bar;
+				bitmap_draw(drawn[q], (float)(top + drawn[q]->bounds[0]) + offset[1], (float)(left + drawn[q]->bounds[1]) + offset[0], -1,
+					focused && bar > 0 ? (short)bar : NONE, color);
+				h3m_plate_bar = 0;
+				continue;
 			}
 			/* (the rank: the sheets' first sprite - a new profile's, this engine keeps no rank) */
 			bitmap_draw(drawn[q], (float)(top + drawn[q]->bounds[0]) + offset[1], (float)(left + drawn[q]->bounds[1]) + offset[0], -1,

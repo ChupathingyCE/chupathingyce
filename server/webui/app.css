@@ -179,6 +179,8 @@ button.small { padding: 4px 10px; font-size: 13px; }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 12px; }
 .row.end { justify-content: flex-end; margin: 12px 0 0; }
 
+.first-run-games { margin: 6px 0 4px; padding-left: 1.6em; color: var(--muted); font-size: 13px; columns: 2; column-gap: 24px; }
+.first-run-games:empty { display: none; }
 .codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; margin: 0 0 12px; padding: 0; list-style: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; }
 #totp-setup, #totp-off-form, #totp-recovery, #totp-facts { margin-top: 12px; }
 [data-panel="account"] h2:not(:first-child) { margin-top: 20px; }
@@ -246,6 +248,7 @@ dialog label { margin-top: 8px; }
   .row > label { flex: 1 1 100%; }
   .row > button { flex: 1 1 auto; }
   th, td { padding: 6px 5px; }
+  .first-run-games { columns: 1; }
   /* (every tab in view: smaller, on as many lines as they take) */
   .tabs button { padding: 8px 8px; font-size: 11px; letter-spacing: 0.04em; }
   /* (a table's rows as cards: each cell under its column's name, the

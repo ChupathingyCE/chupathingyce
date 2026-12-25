@@ -211,7 +211,16 @@ types played by their rules, so OpenCE players join them on a server
 announcing network version 35 or later. The built-ins are `swat`,
 `hardcore` (team Slayer), `hc_ctf`, `hc_oddball` and `hc_king`. A game type
 file with a Slayer base can set `mode = "swat"` (or `"none"`), and one with
-any base but Bomb `hardcore = true`. Chupathingy players on a build without
+any base but Bomb `hardcore = true`. Gun Game is the built-in `gun_game`, or
+a free for all Slayer base with `mode = "gun_game"`; its own settings are
+`gun_game.weapon_order` (`"strongest"`, `"weakest"` or `"random"`) and
+`gun_game.melee_demotes`. Infection is the built-in `infection`, or a team
+Slayer base with `mode = "infection"`; its own settings are
+`infection.first_zombies` (1 to 16), `infection.zombie_speed` (100 to 200,
+percent), `infection.skull_damage` (100 to 250, percent),
+`infection.zombie_respawn` (1 to 30 seconds), `infection.countdown` (0 to 30
+seconds) and `infection.zombie_shields`. On a Halo 3 mode server `infection`
+is Halo 3's own. Chupathingy players on a build without
 the modes are dropped from such a game with a notice, as from a Bomb game.
 
 Headhunter (King's) is `headhunter` and `team_headhunter`, or any King game

@@ -136,6 +136,39 @@ static const char *answer(const char *line, int json)
 			"\"entries\": 5, \"editable\": false, \"shipped\": true, \"active\": false, \"next\": false}], \"active\": "
 			"\"playlists/free_for_all.txt\", \"next\": null, \"folder\": \"playlists\"}";
 	}
+	/* (a shipped playlist's games, for the first-run setup's list) */
+	if (json && !strncmp(line, "sv_playlist ", 12))
+	{
+		static const char *const games[][2] = {
+			{ "bloodgulch", "slayer" }, { "prisoner", "slayer" }, { "hangemhigh", "slayer" },
+			{ "chillout", "slayer" }, { "damnation", "rockets" }, { "derelict", "slayer" },
+			{ "longest", "slayer" }, { "wizard", "snipers" },
+		};
+		const char *name = line + 12;
+		size_t length = 0;
+		size_t index;
+		/* (free_for_all 8 games, team_slayer 6, big_maps 5, as sv_playlists
+		says) */
+		size_t count = !strcmp(name, "free_for_all") ? 8 : !strcmp(name, "team_slayer") ? 6 :
+			!strcmp(name, "big_maps") ? 5 : 0;
+
+		if (!count)
+		{
+			snprintf(output, sizeof(output), "{\"error\": \"no playlist by that name\"}");
+			return output;
+		}
+		length += (size_t)snprintf(output + length, sizeof(output) - length, "{\"name\": \"%s\", \"path\": "
+			"\"playlists/%s.txt\", \"editable\": false, \"shipped\": true, \"active\": %s, \"entries\": [", name, name,
+			count == 8 ? "true" : "false");
+		for (index = 0; index < count; index++)
+		{
+			length += (size_t)snprintf(output + length, sizeof(output) - length, "%s{\"number\": %u, \"map\": \"%s\", "
+				"\"game_type\": \"%s\", \"problem\": null}", index ? ", " : "", (unsigned)(index + 1), games[index][0],
+				count == 6 ? "team_slayer" : games[index][1]);
+		}
+		snprintf(output + length, sizeof(output) - length, "]}");
+		return output;
+	}
 	snprintf(output, sizeof(output), "ran %s\n", line);
 	return output;
 }

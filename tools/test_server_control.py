@@ -796,6 +796,67 @@ def test_help_and_start_up_name_game_types_and_playlists(harness):
     assert "admin/playlists/" in harness.wait_for("Playlists ")
 
 
+def test_start_up_keeps_the_clients_lines_off_the_terminal(tmp_path):
+    """The dedicated server keeps the game client's screen, Direct3D, audio,
+    menu and HUD lines off its terminal (server_log_quiet.h), and only the
+    server: the game's platform_log writes every line as before. The lines
+    still reach the log file and the control panel."""
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    quiet = [
+        "screen: 640x480 drawn at 640x480",
+        "Direct3D: running without a window (nothing is displayed)",
+        "renderer=none",
+        'audio: the Xbox\'s HRTF (audio.spatial "headphones") on',
+        "anti-aliasing: off",
+        "gametypes folder: ~/.local/share/chupathingyce/gametypes",
+        "menus: EDIT GAMETYPES opens the game type editor (3 handlers)",
+        "menus: 752 widgets, 189 string lists and 53 bitmaps added to the map's 983 tags",
+        "high-res hud: 77 of 199 bitmaps in this map (42 not in it)",
+        "high-res text: 188 fields made ahead in 949 ms",
+    ]
+    kept = [
+        "settings: wrote the defaults to ./config.toml",
+        "logs folder: ./logs",
+        "data root: .",
+        "ChupathingyCE Dedicated Server 0.9.3a (release config) Linux x64",
+        "OpenCE network version 41 (joins 11-45); Delta 1, wire chupa-45a",
+        "dedicated: plays Halo: the playlist playlists/free_for_all.txt, 13 games; up to 16 players",
+        "Internet play: hosting on UDP 2302",
+        "Delta: the next games this machine hosts announce the usual number",
+        "screens: not a prefix of ours",
+        "",
+    ]
+    lines = quiet + kept
+    program = tmp_path / "quiet.c"
+    program.write_text(
+        '#include <stdio.h>\n#include "server_log_quiet.h"\n'
+        "static const char *const lines[] = {\n"
+        + "".join("\t" + json.dumps(line) + ",\n" for line in lines)
+        + "};\nint main(void)\n{\n\tunsigned index;\n"
+        "\tfor (index = 0; index < sizeof(lines) / sizeof(lines[0]); index++)\n"
+        '\t\tprintf("%d\\n", server_log_quiet(lines[index]));\n\treturn 0;\n}\n')
+    binary = tmp_path / "quiet"
+    result = subprocess.run([cc, "-std=c99", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'port' / 'linux' / 'src'}",
+                             str(program), "-o", str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    answers = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout.split()
+    assert answers == ["1"] * len(quiet) + ["0"] * len(kept)
+    # (the terminal's write alone is gated, on the server alone; the log file
+    # and the control panel's log take every line)
+    source = (ROOT / "port" / "linux" / "src" / "xbox_kernel.c").read_text()
+    body = source[source.index("void platform_log(const char *format, ...)\n{"):]
+    body = body[:body.index("\n}\n")]
+    gate = body.index("if (!server_log_quiet(buffer))")
+    assert body.rindex("#ifdef HALO_SERVER", 0, gate) > body.rindex("#endif", 0, gate)
+    assert body.index("fputs(buffer, stderr);") > gate
+    assert body.count("server_log_quiet(") == 1
+    assert body.index("server_control_log(buffer);") > body.index("fputs(buffer, stderr);")
+    include = source.index('#include "server_log_quiet.h"')
+    assert source[:include].endswith("#ifdef HALO_SERVER\n")
+
+
 def test_the_page_has_a_game_types_tab_with_real_controls():
     """The control panel's Game types tab: a tab and a panel of its own
     (they were the last rows of Playlists), every element the script asks
@@ -1150,5 +1211,31 @@ def test_second_factors_are_sealed_with_a_key_kept_elsewhere(harness_binary, tmp
     try:
         assert any("cannot be read" in line for line in running.lines)
         assert not elsewhere.exists() and not (tmp_path / "data2" / "control_totp.key").exists()
+    finally:
+        running.stop()
+
+
+def test_first_run_setup_shows_the_playlists_games(harness_binary, tmp_path):
+    """The first-run setup lists the chosen playlist's games under its
+    select, read with sv_playlist, and again when another is chosen."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    form = page[page.index('id="first-run-form"'):page.index("</form>", page.index('id="first-run-form"'))]
+    assert form.index('id="first-run-playlist"') < form.index('id="first-run-games"') < form.index('type="submit"')
+    games = script[script.index("async function firstRunGames()"):]
+    games = games[:games.index("\n  }\n")]
+    assert "query('sv_playlist ' + name)" in games and "entry.game_type" in games and "entry.map" in games
+    assert "$('first-run-playlist').addEventListener('change', firstRunGames);" in script
+    assert script.index("firstRunGames();") < script.index("$('first-run-name').focus();")
+    # (the read the list makes, as the owner's session makes it)
+    data = tmp_path / "data"
+    running = Harness(harness_binary, data, extra={"HARNESS_SETUP_MODE": "1"})
+    try:
+        owner, _ = owner_and_moderator(running)
+        response = http(running, "POST", "/v1/query", owner, {"command": "sv_playlist team_slayer"})
+        assert response.status == 200, response.body
+        entries = response.json()["entries"]
+        assert len(entries) == 6 and {entry["game_type"] for entry in entries} == {"team_slayer"}
+        assert all(entry["map"] for entry in entries)
     finally:
         running.stop()

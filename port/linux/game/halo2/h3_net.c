@@ -920,6 +920,8 @@ long h3_net_players(struct h3_net_player *players, long maximum)
 		row->bot = mpbots_machine_is_bot(player->machine_index) != 0;
 		row->local = machine != NONE && player->machine_index == machine;
 		row->host = player->machine_index == 0;
+		row->machine = (short)player->machine_index;
+		row->controller = (short)player->controller_index;
 		count++;
 	}
 	return count;

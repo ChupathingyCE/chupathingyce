@@ -1172,6 +1172,18 @@ static long game_engine_did_team_win(
 }
 
 
+/* port: the ticks of the gametype's time limit played: the game's time, or
+a mode's own (Infection's runs from its round's start: game_modes.c) */
+static long game_engine_time_limit_played(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	return game_mode_time_played();
+#else
+	return game_time_get();
+#endif
+}
+
 /* port: the ticks left of the gametype's time limit (game_variant_options),
 none below zero. NONE without a time limit */
 static long game_engine_time_limit_ticks_left(
@@ -1181,7 +1193,7 @@ static long game_engine_time_limit_ticks_left(
 
 	if (game_variant_options_get()->time_limit <= 0)
 		return NONE;
-	left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+	left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_engine_time_limit_played();
 
 	return MAX(left, 0);
 }
@@ -1264,7 +1276,7 @@ static void game_engine_generate_title_string(
 	if (game_variant_options_get()->time_limit > 0 &&
 		game_engine_globals.postgame_state == game_engine_mode_active)
 	{
-		long left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+		long left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_engine_time_limit_played();
 		wchar_t time_string[32];
 
 		ticks_to_unicode_time_string(MAX(left, 0), NUMBEROF(time_string), time_string);
@@ -4384,7 +4396,7 @@ static void game_engine_rasterize_time_left(
 
 	time_limit = game_variant_options_get()->time_limit;
 	if (mode == _match_timer_remaining && time_limit > 0)
-		ticks = time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+		ticks = time_limit * 60L * TICKS_PER_SECOND - game_engine_time_limit_played();
 	else
 		ticks = game_time_get();
 	ticks_to_unicode_time_string(MAX(ticks, 0), NUMBEROF(time_string), time_string);
@@ -5787,6 +5799,10 @@ void game_engine_player_killed(
 
 	dead_player->respawn_timer =
 		dead_player->respawn_penalty + global_variant.universal_variant.respawn_time;
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode's own respawn time (Infection's option: game_modes.c) */
+	dead_player->respawn_timer = game_mode_respawn_ticks(dead_player->respawn_timer);
+#endif
 	if (team_change)
 		dead_player->respawn_timer = global_variant.universal_variant.respawn_time;
 	else if (global_variant.universal_variant.respawn_time_growth > 0)
@@ -5824,6 +5840,10 @@ void game_engine_player_killed(
 	next unit is the other team's, which the clients take it from:
 	network_player_attach_unit) */
 	if (global_variant.universal_variant.teams && game_variant_options_get()->auto_team_balance && !team_change &&
+#ifdef HALO_GAME_BROWSER
+		/* (not where a mode sets the teams: Infection's are its roles) */
+		!game_mode_sets_teams() &&
+#endif
 		!network_game_distributed_client() && VALID_INDEX(dead_player->team_index, 2) && !dead_player->quit_out_of_game)
 	{
 		struct data_iterator iterator;
@@ -6101,6 +6121,10 @@ boolean game_engine_has_shield(
 	/* port: a Bomb game type's player traits (its carrier's overshield) */
 	if (game_engine && player_index != NONE && game_engine_traits_shields(player_index) != NONE)
 		has_shield = (boolean)game_engine_traits_shields(player_index);
+	/* port: ... and a mode's (Infection's zombies, where the game takes
+	their shields: game_modes.c) */
+	if (game_engine && player_index != NONE && game_mode_player_shields(player_index) != NONE)
+		has_shield = (boolean)game_mode_player_shields(player_index);
 #endif
 
 	return has_shield;
@@ -6427,6 +6451,12 @@ boolean game_engine_should_end_game(
 	{
 		should_end_game = TRUE;
 	}
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode that ends its own game (Infection's round, with everyone
+	on one team or past the limit's minutes: game_modes.c) */
+	if (game_engine && game_mode_ends_own_game())
+		should_end_game = FALSE;
+#endif
 
 	return should_end_game;
 }
@@ -8053,6 +8083,11 @@ long game_engine_did_player_win(
 			result = game_engine->did_player_win(player_index);
 		else
 			result = game_engine_did_player_win_default(player_index);
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's own winner (Infection's round: game_modes.c) */
+		if (game_mode_did_player_win(player_index) != GAME_MODE_NO_VERDICT)
+			result = game_mode_did_player_win(player_index);
+#endif
 	}
 
 	return result;
@@ -8274,6 +8309,11 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_headhunter(&temporary);
 	else if (csstrcmp(name, "team_headhunter") == 0)
 		result = *build_game_variant_team_headhunter(&temporary);
+	else if (csstrcmp(name, "gun_game") == 0)
+		result = *build_game_variant_gun_game(&temporary);
+	/* (Halo 3 mode's own Infection takes the name there, below) */
+	else if (csstrcmp(name, "infection") == 0)
+		result = *build_game_variant_infection(&temporary);
 #endif
 
 	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) HALO2(if (HALO2_MODE()) { extern boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *variant); h3_gametypes_variant_by_name(name, &result); /* port: Halo 3's Infection and VIP, and its Juggernaut and Territories times (h3_gametypes.c) */ }) *variant = result;
@@ -8422,6 +8462,43 @@ struct game_variant *build_game_variant_swat(
 	result.universal_variant.goal_radar = _radar_nav_point;
 	result.universal_variant.respawn_time = 150;
 	result.universal_variant.weapon_set = _game_engine_weapons_no_grenades;
+	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
+	*variant = result;
+	return variant;
+}
+
+/* (Gun Game: free for all Slayer, no grenades, no vehicles, a 3-second
+respawn, no suicide penalty; no weapons on the map is the PC options', and
+the score to win is the weapon list's length on the map: game_modes.c) */
+struct game_variant *build_game_variant_gun_game(
+	struct game_variant *variant)
+{
+	struct game_variant result;
+
+	build_game_variant_slayer(&result);
+	ustrncpy(result.human_readable_game_description, L"Gun Game",
+		NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.respawn_time = 90;
+	result.universal_variant.suicide_penalty = 0;
+	result.universal_variant.weapon_set = _game_engine_weapons_no_grenades;
+	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
+	*variant = result;
+	return variant;
+}
+
+/* (Infection: Team Slayer, no vehicles, a 5-second respawn, no suicide
+penalty; the 5-minute limit and friendly fire off are the PC options', and
+the round, the teams and the scores Infection's own: game_modes.c) */
+struct game_variant *build_game_variant_infection(
+	struct game_variant *variant)
+{
+	struct game_variant result;
+
+	build_game_variant_team_slayer(&result);
+	ustrncpy(result.human_readable_game_description, L"Infection",
+		NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.respawn_time = 150;
+	result.universal_variant.suicide_penalty = 0;
 	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
 	*variant = result;
 	return variant;
@@ -11413,7 +11490,13 @@ long game_engine_write_network_state(
 	switch (game_engine_get_type())
 	{
 	case game_engine_ctf: HALO2({ extern boolean assault_active(void); extern long assault_write_network_state(byte *, long); if (assault_active()) { written = assault_write_network_state(buffer, size); break; } /* port: Assault's state in CTF's place (h2_assault.c) */ }) written = game_engine_ctf_write_network_state(buffer, size); break;
-	case game_engine_slayer: written = game_engine_slayer_write_network_state(buffer, size); break;
+	case game_engine_slayer:
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's own state in Slayer's place (Infection's: game_modes.c) */
+		if ((written = game_mode_network_state_write(buffer, size)) != 0)
+			break;
+#endif
+		written = game_engine_slayer_write_network_state(buffer, size); break;
 	case game_engine_oddball: written = game_engine_oddball_write_network_state(buffer, size); break;
 	case game_engine_king: HALO2({ extern boolean territories_active(void); extern long territories_write_network_state(byte *, long); if (territories_active()) { written = territories_write_network_state(buffer, size); break; } /* port: Territories' state in King's place (h2_territories.c) */ }) written = game_engine_king_write_network_state(buffer, size); break;
 	case game_engine_race: written = game_engine_race_write_network_state(buffer, size); break;
@@ -11546,7 +11629,13 @@ void game_engine_read_network_state(
 	switch (game_engine_get_type())
 	{
 	case game_engine_ctf: HALO2({ extern boolean assault_active(void); extern boolean assault_read_network_state(byte const *, long, boolean); if (assault_active()) { read = assault_read_network_state(buffer, size, first); break; } }) read = game_engine_ctf_read_network_state(buffer, size, first); break;
-	case game_engine_slayer: read = game_engine_slayer_read_network_state(buffer, size, first); break;
+	case game_engine_slayer:
+#ifdef HALO_GAME_BROWSER
+		/* port: a mode's own state in Slayer's place (Infection's: game_modes.c) */
+		if (game_mode_network_state_read(buffer, size, &read))
+			break;
+#endif
+		read = game_engine_slayer_read_network_state(buffer, size, first); break;
 	case game_engine_oddball: read = game_engine_oddball_read_network_state(buffer, size, first); break;
 	case game_engine_king: HALO2({ extern boolean territories_active(void); extern boolean territories_read_network_state(byte const *, long, boolean); if (territories_active()) { read = territories_read_network_state(buffer, size, first); break; } }) read = game_engine_king_read_network_state(buffer, size, first); break;
 	case game_engine_race: read = game_engine_race_read_network_state(buffer, size, first); break;

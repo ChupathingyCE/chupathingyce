@@ -53,6 +53,7 @@ skin's words' height below the one before.
 #include "h2_map_source.h"
 #include "h2_menu.h"
 #include "h2_emblem.h"
+#include "h2_nameplate.h"
 #include "player_models.h"
 #include "title_profile.h"
 #include "appearance_sync.h"
@@ -1794,6 +1795,12 @@ static real h2_menu_fade = 1.0f;
 static real h2_menu_tint[3] = { 1.0f, 1.0f, 1.0f };
 /* (a lobby row drawn flat, h2_menu_row_flat: its skin's bar left out) */
 static boolean h2_menu_row_bar_hidden;
+/* (a lobby row's nameplate - h2_nameplate.c -: the image of the pregame
+lobby's item_background its player's level draws, 0 the plain bar, and
+its tint and alpha when the row is drawn flat; every image is a bitmap of
+the skin's, h2_menu_make.c's) */
+static short h2_menu_row_plate;
+static real h2_menu_plate_tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
 /* an element's frame and alpha now, its animation `animation` played from
 the screen's opening (and `delay` milliseconds): its keyframes evenly over
@@ -2692,8 +2699,15 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			below that many) */
 			if (owner == H2_MENU_SCREEN_LOBBY && strstr(b->tag, "network_squad_br_arrows") && h2_menu_lobby_rows_fit())
 				continue;
-			if (h2_menu_row_bar_hidden && strstr(b->tag, "item_background"))
+			/* (a row's nameplate: its image alone of the lobby bar's
+			seven; a flat row's bar left out but for a plate's image) */
+			if ((owner & H2_MENU_OWNER_SKIN) && strstr(b->tag, "pregame_lobby_item_background") && b->frame != h2_menu_row_plate)
 				continue;
+			if (h2_menu_row_bar_hidden && strstr(b->tag, "item_background") &&
+				!(h2_menu_row_plate > 0 && strstr(b->tag, "pregame_lobby_item_background")))
+			{
+				continue;
+			}
 			/* (the co-op sign-in's controller pictures: a quarter's each,
 			drawn by h2_menu_signin_draw_icons) */
 			if (owner == H2_MENU_SCREEN_SIGNIN && strstr(b->tag, "controller_signin"))
@@ -2736,6 +2750,17 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			{
 				real tall = (real)b->height * (b->scale[1] > 0.0f ? b->scale[1] : 1.0f);
 
+				/* (a flat row's nameplate: in its player's colour, in the row's place) */
+				if (h2_menu_row_plate > 0 && h2_menu_row_bar_hidden && strstr(b->tag, "pregame_lobby_item_background"))
+				{
+					real kept[3];
+
+					memcpy(kept, h2_menu_tint, sizeof(kept));
+					memcpy(h2_menu_tint, h2_menu_plate_tint + 1, sizeof(kept));
+					h2_menu_draw_bitmap(frame, b, tag, x + (real)b->x, y + (real)b->y + tall, alpha * h2_menu_plate_tint[0], seconds);
+					memcpy(h2_menu_tint, kept, sizeof(kept));
+					continue;
+				}
 				h2_menu_draw_bitmap(frame, b, tag, x + (real)b->x, y + (real)b->y + tall, alpha, seconds);
 			}
 			else if (owner < H2_MENU_SCREENS)
@@ -3043,6 +3068,7 @@ static void h2_menu_row_flat(struct h2_menu_frame const *frame, unsigned char ow
 static void h2_menu_tint_clear(void)
 {
 	h2_menu_row_bar_hidden = FALSE;
+	h2_menu_row_plate = 0;
 	h2_menu_tint[0] = h2_menu_tint[1] = h2_menu_tint[2] = 1.0f;
 }
 
@@ -3806,6 +3832,9 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 				real x = (real)lobby->player_x, y = (real)lobby->player_y + (real)lobby->player_step * (real)row;
 				long t;
 
+				/* (its nameplate, its player's level's image: Halo 2's
+				widget_groups.cpp, level > 1 ? level - 1 : 0) */
+				h2_menu_row_plate = (short)h2_nameplate_image(h2_nameplate_level(player->machine_index, player->controller_index));
 				/* (the Xbox's: the row its player's primary colour - its team's
 				in a team game -, its name white, as the retail game's rows) */
 				if (h2_menu_xbox() && h2_emblem_ready())
@@ -3823,7 +3852,19 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 						unsigned long rgb = game->variant.universal_variant.teams ? h2_emblem_team_rgb((short)player->team_index) :
 							h2_emblem_color_rgb((short)worn.colors[0]);
 
-						h2_menu_row_flat(frame, owner, x, y, rgb);
+						/* (a plate: its image in the colour instead, as Halo 2 draws every
+						row - the images are white at 99/255, the flat row's own, their
+						pattern fainter -; the plain plate the flat row as before) */
+						if (h2_menu_row_plate > 0)
+						{
+							h2_menu_row_bar_hidden = TRUE;
+							h2_menu_plate_tint[0] = 1.0f;
+							h2_menu_plate_tint[1] = (real)((rgb >> 16) & 0xFF) / 255.0f;
+							h2_menu_plate_tint[2] = (real)((rgb >> 8) & 0xFF) / 255.0f;
+							h2_menu_plate_tint[3] = (real)(rgb & 0xFF) / 255.0f;
+						}
+						else
+							h2_menu_row_flat(frame, owner, x, y, rgb);
 					}
 					red = green = blue = 1.0f;
 				}
