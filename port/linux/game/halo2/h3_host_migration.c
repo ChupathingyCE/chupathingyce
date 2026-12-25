@@ -179,7 +179,9 @@ boolean h3_level_direct_loaded(void);
 boolean dedicated_server_active(void);
 boolean game_in_progress(void);
 long game_time_get(void);
+#ifdef HALO_GUIDE
 void guide_toast(char const *title, char const *line);
+#endif
 void transport_get_nonce(void *nonce, long size);
 short distributed_client_machines(long *machine_indices, short maximum);
 long distributed_host_silent_milliseconds(void);
@@ -325,7 +327,9 @@ unsigned short h3_host_migration_entry_size(void)
 static void h3hm_say(char const *line)
 {
 	platform_log("h3 host migration: %s", line);
+#ifdef HALO_GUIDE
 	guide_toast("HALO 3", line);
+#endif
 }
 
 /* the name of a machine's first player in the game as this machine has it */
