@@ -395,7 +395,7 @@ config.toml still works with the OpenGL renderer).
 | `display.light_effects` | desktop, Android | `auto` | `off` | the default | the default |
 | `display.doors_block_light` | desktop, Android | `true` | `false` | the default | the default |
 | `display.per_pixel_lighting` | desktop, Android | `false` | the default | the default | `true` |
-| `display.glow` | 64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android with bgfx | `off` | the default | the default | `on` |
+| `display.glow` | 64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android and macOS with bgfx | `off` | the default | the default | `on` |
 
 <!-- end of lighting table -->
 
