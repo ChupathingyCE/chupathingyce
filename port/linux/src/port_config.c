@@ -1038,6 +1038,12 @@ static const struct config_setting config_settings[] =
 		"true: your camouflaged first-person weapon is drawn in front of walls.\n"
 		"false (the default): walls close by cut it away, as on the Xbox.\n"
 		"Drawing only. Based on work by goatbutt and the OpenH1 team." },
+	{ "display.shield_look", _config_string, "\"classic\"", "HALO_SHIELD_LOOK", _environment_value, _platform_all,
+		"How players' stock energy shields are drawn: \"classic\" (the default)\n"
+		"as on the Xbox, or \"enhanced\", with arcs while a shield is down and\n"
+		"a flare as it recharges. A map's own custom shields are kept. In a\n"
+		"network game only if the host allows it (network.allow_shield_look).\n"
+		"Drawing only. Based on work by chester (OpenCE)." },
 	{ "display.doors_block_light", _config_boolean, "true", "HALO_DOORS_BLOCK_LIGHT", _environment_value,
 		_platform_all,
 		"A closed door stops a light behind it from lighting your side, such as\n"
@@ -1767,6 +1773,10 @@ static const struct config_setting config_settings[] =
 		"A file of your own blocked words in the save folder, one per line.\n"
 		"Write \"whole <word>\" to block only the whole word. Lines that start\n"
 		"with # are comments." },
+	{ "chat.colors", _config_boolean, "true", "HALO_CHAT_COLORS", _environment_value, _platform_all | _platform_xbox,
+		"Show the color codes in names and chat lines (\"^1\" red, \"^2\" green and\n"
+		"so on, as Chimera players write them). Off shows them in the usual\n"
+		"colors. The codes are hidden either way." },
 	{ "chat.streamer_mode", _config_boolean, "false", "HALO_CHAT_STREAMER_MODE", _environment_value, _platform_all | _platform_xbox,
 		"Show other players in chat by their team's name. Blocked words are\n"
 		"always starred out." },
@@ -2016,11 +2026,26 @@ static const struct config_setting config_settings[] =
 		"In games you host, let players show names above heads\n"
 		"(display.player_names). Off plays as the Xbox did: a name shows only\n"
 		"on the player aimed at." },
+	{ "network.allow_shield_look", _config_boolean, "false", "HALO_NET_ALLOW_SHIELD_LOOK", _environment_value,
+		_platform_all,
+		"In games you host, let players draw the Enhanced shield look\n"
+		"(display.shield_look). Off keeps the Classic look for everyone, as\n"
+		"the Xbox did. Online co-op always lets players choose." },
 	{ "network.allow_follow_camera", _config_boolean, "false", "HALO_NET_ALLOW_FOLLOW_CAMERA", _environment_value,
 		_platform_all,
 		"In games you host, let players watch a living player's view while\n"
 		"they wait to respawn (display.follow_camera). Off plays as the Xbox\n"
 		"did: the death camera alone." },
+#ifdef HALO_HALO2
+	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
+	{ "network.host_migration", _config_boolean, "false", "HALO_NET_HOST_MIGRATION", _environment_value,
+		_platform_all,
+		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
+		"player's machine takes the game over and it goes on. A host with it\n"
+		"on tells its players each other's addresses; a player with it on can\n"
+		"become the host. The host's bots, the lobby and the scores move too.\n"
+		"LAN games only for now. Off ends the game when the host leaves." },
+#endif
 	{ "network.late_join_hold", _config_boolean, "false", "HALO_NET_LATE_JOIN_HOLD", _environment_value,
 		_platform_all,
 		"In games you host, players who join a game in progress watch until\n"
@@ -2174,11 +2199,18 @@ static const struct config_setting config_settings[] =
 		"The list of MCC Workshop items the Delta Guide's Workshop shows (with\n"
 		"MCC on this computer). Empty shows only the items Steam has installed." },
 #endif
+#endif
+	/* (the original Xbox's too, which has no game browser: the games it
+	hosts for the internet, warthog-xbox's game/xbox_host_status.c) */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_XBOX_CONSOLE)
 	{ "network.list_hosted_games", _config_boolean, "true", "HALO_NET_LIST_GAMES", _environment_value,
 		_platform_all | _platform_server | _platform_xbox,
 		"List the public games you host without a password on the game list,\n"
-		"and send their carnage reports. On the original Xbox: its online\n"
-		"co-op games." },
+		"and send their carnage reports. On the original Xbox: the games it\n"
+		"hosts with internet play on (8 players at most; off, its games are\n"
+		"for System Link alone)." },
+#endif
+#ifdef HALO_GAME_BROWSER
 	{ "network.report_hosted_games", _config_boolean, "true", "HALO_NET_REPORT_HOSTED", _environment_value,
 		_platform_all | _platform_server,
 		"Send the stats of games you host to the game list." },
@@ -2986,9 +3018,9 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_PORT_VOICE_AUDIO
 	{ "debug.voice_test", _config_string, "\"\"", "HALO_VOICE_TEST", _environment_value, _platform_all,
 		"Voice chat tests: \"tone\" (a 440 Hz tone) or a WAV file (16-bit, 48 kHz)\n"
-		"said in place of the microphone, all the time, and each voice heard\n"
-		"logged once a second. Leave it empty for none. Release builds ignore\n"
-		"it." },
+		"said in place of the microphone, all the time, or \"listen\" (nothing\n"
+		"said), and each voice heard logged once a second. Leave it empty for\n"
+		"none. Release builds ignore it." },
 #endif
 #ifndef HALO_CONSOLE_NO_AUDIO_PROBE
 	{ "debug.audio_probe", _config_string, "\"\"", "HALO_AUDIO_PROBE", _environment_value, _platform_all | _platform_xbox,
@@ -6675,6 +6707,7 @@ static const struct
 #if !defined(HALO_CONSOLE_NO_HIRES) && !defined(HALO_XBOX360_CONSOLE)
 	{ "display.high_res_hud", "high_res_hud", { NULL, "false" } },
 #endif
+	{ "display.shield_look", "shield_look", { NULL, "classic" } },
 #ifndef HALO_CONSOLE_NO_HIRES
 	{ "display.high_res_text", "high_res_text", { NULL, "false" } },
 #endif
@@ -6889,6 +6922,7 @@ static const struct
 	{ "display.doors_block_light", "false" },
 	{ "display.scoreboard_background", "false" },
 	{ "display.high_res_hud", "false" },
+	{ "display.shield_look", "classic" },
 	{ "display.high_res_text", "false" },
 	{ "display.high_res_text_fields", "false" },
 	{ "display.hud_safe_zone", "xbox" },

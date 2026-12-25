@@ -11,6 +11,13 @@ OBJECTS.C
 #include "objects.h"
 #include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
+/* port: a flag weapon a mode deletes in a game (Infection's skulls) */
+#ifdef HALO_GAME_BROWSER
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) game_mode_can_delete_flag(weapon_index)
+#else
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) FALSE
+#endif
 #include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
 #include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
@@ -161,11 +168,11 @@ boolean network_objects_creating_host_object(void);
 region permutations across BSP switches) */
 void network_objects_preserve_scenery_permutations(short scenery_index, long object_index);
 #ifndef HALO_CONSOLE_NO_FORGE
-/* (port: Forge's placement, port/linux/game/forge.c: the object chosen, as
+/* (port: Forge's placement, port/common/modes/forge/game/forge.c: the object chosen, as
 it is, not the game type's in its place) */
 extern int forge_placing_exact;
 /* (port: the map's own objects a Forge layout takes away, and which object
-each placement made for the editor: port/linux/game/forge_map_objects.inc) */
+each placement made for the editor: port/common/modes/forge/game/forge_map_objects.inc) */
 extern int forge_map_objects_active;
 boolean forge_map_placement_skipped(struct scenario_object_datum const *placement);
 void forge_map_placement_made(struct scenario_object_datum const *placement, long object_index);
@@ -1992,7 +1999,8 @@ static void object_delete_initial_recursive(
 	{
 		/* port: (but a Headhunter skull on the ground: headhunter.c) */
 		match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 829,
-			!(weapon_is_flag(object_index)) || headhunter_can_delete_skull(object_index));
+			!(weapon_is_flag(object_index)) || headhunter_can_delete_skull(object_index) ||
+			GAME_MODE_CAN_DELETE_FLAG(object_index));
 	}
 	
 	if (object->object.first_child_object_index!=NONE)

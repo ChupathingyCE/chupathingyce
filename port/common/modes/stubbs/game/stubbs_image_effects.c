@@ -65,7 +65,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <math.h>
 #include <string.h>
-#include "content_bytes.h"
+#include "../../../../linux/game/content_bytes.h"
 
 /* (cache_files.c) */
 boolean tag_index_is_group(long tag_index, long group_tag);

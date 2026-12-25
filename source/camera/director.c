@@ -119,8 +119,8 @@ symbols in this file:
 
 #include "director.h"
 #include "mcc_camera.h" /* port: port/linux/game/mcc_camera.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 
 #include "camera_scripting.h"
 #include "dead_camera.h"
@@ -144,7 +144,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #ifndef HALO_CONSOLE_NO_FORGE
-#include "forge.h" /* port: port/linux/game/forge.c */
+#include "forge.h" /* port: port/common/modes/forge/game/forge.c */
 #endif
 
 /* network_game_globals.c's */
@@ -491,7 +491,7 @@ short director_desired_perspective(
 	HALO2({ boolean h3_weapon_camera_following(long unit_index); if (h3_weapon_camera_following(unit_index)) {
 		*perspective = _director_perspective_third_person; following = TRUE; } })
 	/* port: Stubbs mode's camera behind Stubbs, the same for drawing and
-	aiming (port/linux/game/stubbs_player.c) */
+	aiming (port/common/modes/stubbs/game/stubbs_player.c) */
 	if (stubbs_mode_active() && stubbs_player_camera_following(unit_index, perspective))
 		following = TRUE;
 
@@ -980,7 +980,7 @@ static boolean director_update_controls(
 	controls->local_player_index = local_player_index;
 	controls->seconds_elapsed = director_globals.dtime;
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c) flies the flying
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c) flies the flying
 	camera by its own controls; the player's are not read */
 	{
 		struct forge_camera_input forge_input;
@@ -1241,7 +1241,7 @@ void director_update(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: Forge's monitor (port/linux/game/forge.c): the flying camera at
+/* port: Forge's monitor (port/common/modes/forge/game/forge.c): the flying camera at
 position looking along forward, as debug_camera_load puts it (fly), or the
 player's own camera again */
 void director_forge_camera(

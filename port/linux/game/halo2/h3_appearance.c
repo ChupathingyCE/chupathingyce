@@ -27,6 +27,7 @@ the lobby on, for the machines still in it.
 #include "bungie_net/common/message_header.h"
 
 #include "h3_appearance.h"
+#include "appearance_sync.h"
 #include "h2_emblem_protocol.h"
 #include "title_profile.h"
 #include "player_models.h"
@@ -264,7 +265,11 @@ boolean h3_appearance_profile_set(long profile_index, struct h3_appearance const
 	title_profile_set(profile_index, TITLE_PROFILE_HALO3, "colors", text);
 	snprintf(text, sizeof(text), "%u %u %u %u %u %u", appearance->emblem[0], appearance->emblem[1], appearance->emblem[2],
 		appearance->emblem[3], appearance->emblem[4], appearance->emblem[5]);
-	return title_profile_set(profile_index, TITLE_PROFILE_HALO3, "emblem", text);
+	if (!title_profile_set(profile_index, TITLE_PROFILE_HALO3, "emblem", text))
+		return FALSE;
+	/* (Delta's copy a few seconds later: appearance_sync.c) */
+	appearance_sync_edited(profile_index, TITLE_PROFILE_HALO3);
+	return TRUE;
 }
 
 /* (tests, HALO_H3_TEST_PROFILE="<appearance>[;<appearance>...]": a copy with no profile makes one for its first player and
