@@ -2819,18 +2819,6 @@ static void platform_renderer_record_clear(void)
 }
 #endif
 
-#ifdef HALO_ARK
-/* Project Ark (port/linux/game/ark_mode.c): which of its games is picked,
-asked once the window is up and the launcher has applied this run's mode
-(--mode, launcher.mode, a Play list pick), so the log says so before
-anything loads. ark_mode_game keeps its first answer for the run */
-static void platform_ark_game_logged(void)
-{
-	int ark_mode_game(void);
-
-	ark_mode_game();
-}
-#endif
 
 BOOL platform_video_initialize(unsigned long width, unsigned long height)
 {
@@ -3026,9 +3014,6 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 		/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
 		title_maps_folder_ready();
 #endif
-#ifdef HALO_ARK
-		platform_ark_game_logged();
-#endif
 		return TRUE;
 	}
 #endif
@@ -3045,9 +3030,6 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #if defined(HALO_HALO2) && !defined(HALO_ANDROID)
 		/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
 		title_maps_folder_ready();
-#endif
-#ifdef HALO_ARK
-		platform_ark_game_logged();
 #endif
 		return TRUE;
 	}
@@ -3176,9 +3158,6 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #if defined(HALO_HALO2) && !defined(HALO_ANDROID)
 	/* (the pick final now: a Halo 2 or Halo 3 pick's maps folder) */
 	title_maps_folder_ready();
-#endif
-#ifdef HALO_ARK
-	platform_ark_game_logged();
 #endif
 	return TRUE;
 }

@@ -693,7 +693,7 @@ static const struct config_setting config_settings[] =
 		"spread on screen. It makes no difference at 70." },
 	{ "display.reticle_scale", _config_real, "1.0", "HALO_RETICLE_SCALE", _environment_value, _platform_all,
 		"The reticle's size, 0.5 to 2. 1 is the Xbox's." },
-#if defined(HALO_HALO2) || defined(HALO_ARK)
+#if defined(HALO_HALO2)
 	/* (Halo 2 mode's HUD SIZE: h2_hud.c's h2_hud_user_scale, h2_menu.c's
 	Video Setup) */
 	{ "display.hud_scale", _config_real, "1.0", "HALO_HUD_SCALE", _environment_value,
@@ -1850,7 +1850,7 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_server,
 		"In a Grifball: Open Pitch game you host, a melee hit that doesn't kill\n"
 		"the bomb carrier knocks the bomb out of their hands." },
-#if defined(HALO_HALO2) || defined(HALO_ARK)
+#if defined(HALO_HALO2)
 	/* (Halo 2 mode's Subtitles: h2_menu.c's screen writes it, h2_script_text.c
 	shows a cutscene's lines only when it is "on") */
 	{ "game.h2_subtitles", _config_string, "\"auto\"", "HALO_H2_SUBTITLES", _environment_value,
@@ -2479,7 +2479,7 @@ static const struct config_setting config_settings[] =
 		"MCC's maps have them already. \"disc\": the Xbox disc's, before any\n"
 		"update. From the next map. Set it as the host has it." },
 #endif
-#if defined(HALO_HALO2) || defined(HALO_ARK)
+#if defined(HALO_HALO2)
 	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
 	change) */
 	{ "halo2.materials", _config_string, "\"full\"", "HALO_H2_MATERIALS", _environment_value,
@@ -3429,7 +3429,7 @@ static const struct
 #endif
 	{ "shadowrun", 0,
 		"The Shadowrun prototype's mode: which build's look, where they differ." },
-#if defined(HALO_HALO2) || defined(HALO_ARK)
+#if defined(HALO_HALO2)
 	{ "halo2", 0,
 		"Halo 2 mode's own." },
 #endif
@@ -6170,7 +6170,7 @@ static const struct
 #ifdef HALO_HALO2
 	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
 #endif
-#if defined(HALO_HALO2) || defined(HALO_ARK)
+#if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
 	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
 	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },

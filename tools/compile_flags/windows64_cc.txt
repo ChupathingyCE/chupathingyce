@@ -5,7 +5,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   build\windows64\generated\hud_hires_assets.c -> build\windows64\obj\build\windows64\generated\hud_hires_assets.o
   build\windows64\generated\ui_fonts.c -> build\windows64\obj\build\windows64\generated\ui_fonts.o
   port\linux\src\about.c -> build\windows64\obj\port\linux\src\about.o
-  port\linux\src\ark_files.c -> build\windows64\obj\port\linux\src\ark_files.o
   port\linux\src\browser.c -> build\windows64\obj\port\linux\src\browser.o
   port\linux\src\browser_ping.c -> build\windows64\obj\port\linux\src\browser_ping.o
   port\linux\src\cabinet.c -> build\windows64\obj\port\linux\src\cabinet.o
@@ -591,7 +590,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\ambient_emitter_lighting.c -> build\windows64\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows64\obj\port\linux\game\ammo_counter_falloff.o
   port\linux\game\ammo_counter_lighting.c -> build\windows64\obj\port\linux\game\ammo_counter_lighting.o
-  port\linux\game\ark_mode.c -> build\windows64\obj\port\linux\game\ark_mode.o
   port\linux\game\audio_probe.c -> build\windows64\obj\port\linux\game\audio_probe.o
   port\linux\game\authored_emitter_lighting.c -> build\windows64\obj\port\linux\game\authored_emitter_lighting.o
   port\linux\game\browser_screen.c -> build\windows64\obj\port\linux\game\browser_screen.o
