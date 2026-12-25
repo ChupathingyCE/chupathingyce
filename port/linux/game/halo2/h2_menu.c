@@ -4104,6 +4104,7 @@ middle, its words under it. The Xbox's file keeps its own places.
 #define H2_MENU_SIGNIN_HALF_WIDTH 225.0f  /* (its words' box) */
 #define H2_MENU_SIGNIN_ROW_TOP 340.0f     /* (the upper quarters' picture's top) */
 #define H2_MENU_SIGNIN_ROW_STEP 380.0f    /* (the lower quarters' below it) */
+#define H2_MENU_SIGNIN_XBOX_LOWER 6     /* (the Xbox file's player words moved down: h2_menu_signin_draw_text) */
 
 static boolean h2_menu_signin_own_layout(void)
 {
@@ -4200,6 +4201,16 @@ static void h2_menu_signin_draw_text(struct h2_menu_frame const *frame, long tex
 		shown.bounds[2] = (short)(top + tops[kind] - talls[kind]);
 		shown.bounds[1] = (short)(middle - H2_MENU_SIGNIN_HALF_WIDTH);
 		shown.bounds[3] = (short)(middle + H2_MENU_SIGNIN_HALF_WIDTH);
+	}
+	/* (the Xbox's file: its player's words a little lower, "Profile:" in
+	its places drawn over the controller picture's foot) */
+	else if (kind == _h2_menu_signin_profile || kind == _h2_menu_signin_gamertag ||
+		kind == _h2_menu_signin_profile_heading || kind == _h2_menu_signin_gamertag_heading)
+	{
+		short lower = (short)H2_MENU_SIGNIN_XBOX_LOWER;
+
+		shown.bounds[0] = (short)(shown.bounds[0] - lower);
+		shown.bounds[2] = (short)(shown.bounds[2] - lower);
 	}
 	shown.color[0] = 1.0f;
 	switch (kind)
