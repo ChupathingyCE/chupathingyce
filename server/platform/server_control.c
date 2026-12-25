@@ -163,9 +163,11 @@ the server runs as alone */
 starts, taken out as the server stops or when the panel is off */
 #define LISTEN_FILE "control_listen.txt"
 #define ACCOUNTS_FILE "control_accounts.txt"
-/* the key the accounts' second factors are sealed with in ACCOUNTS_FILE: in
-the data folder, or where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a
-secrets mount, say, kept out of the data folder's backups) */
+/* the key the accounts' second factors are sealed with in ACCOUNTS_FILE,
+where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a secrets mount, say, kept
+out of the data folder's backups). With none set there is no key and no
+sealing: a key beside the file it seals keeps nobody out who can read the
+one. This name in the data folder is an older server's key, still read */
 #define TOTP_KEY_FILE "control_totp.key"
 /* the setup code, for an owner who cannot see the console (a container's
 volume, a service): written while there is no owner, deleted once there is */
@@ -881,13 +883,14 @@ static int accounts_have_sealed(void)
 	return found;
 }
 
-/* the key the second factors are sealed with (TOTP_KEY_FILE): read, or
-made (random, readable by the server's user only) where there is none;
-1, else 0 (they are kept in clear, as before). None is made where the
-key's file was set (HALO_DEDICATED_CONTROL_TOTP_KEY_FILE), or the accounts
-file has secrets sealed already: a key missing there is a mount or a
-backup gone, and a new one opens nothing. Then account changes refuse
-(panel.totp_key_missing) until it is back */
+/* the key the second factors are sealed with: read where
+HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (the host's own, made by them),
+or an older server's in the data folder (TOTP_KEY_FILE); 1, else 0 (no key
+file set: they are kept in the accounts file as they are, which is as
+private as a key beside it would be). None is ever made: a key missing
+where one was set, or where the accounts file has secrets sealed already,
+is a mount or a backup gone, and a new one opens nothing. Then account
+changes refuse (panel.totp_key_missing) until it is back */
 static int load_totp_key(void)
 {
 	const char *setting = getenv("HALO_DEDICATED_CONTROL_TOTP_KEY_FILE");
@@ -929,24 +932,6 @@ static int load_totp_key(void)
 			"No new key is made: put the key back and restart. Accounts with a second factor are left out, and "
 			"account changes refuse until then", path, strerror(errno));
 	}
-	else if (random_bytes(key, sizeof(key)))
-	{
-		int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-
-		control_hex_text(key, sizeof(key), text);
-		ok = fd >= 0 && write(fd, text, 2 * CONTROL_TOTP_KEY_BYTES) == 2 * CONTROL_TOTP_KEY_BYTES &&
-			write(fd, "\n", 1) == 1 && !fsync(fd);
-		if (fd >= 0)
-			close(fd);
-		if (ok)
-			notice("made %s, the key the control panel's second factors are sealed with: back it up with %s",
-				path, ACCOUNTS_FILE);
-		else
-		{
-			unlink(path);
-			notice("cannot write %s: second factors are kept in clear", path);
-		}
-	}
 	control_account_totp_key(ok ? key : NULL);
 	crypto_wipe(key, sizeof(key));
 	crypto_wipe(text, sizeof(text));
@@ -959,6 +944,8 @@ static void load_accounts(void)
 	char line[CONTROL_ACCOUNT_LINE + 2];
 	FILE *file;
 	struct stat information;
+	char recovery_id[CONTROL_ID_LENGTH + 1];
+	uint8_t recovery[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_HASH_BYTES];
 	int line_number = 0;
 	int clear = 0;
 	int sealing;
@@ -995,6 +982,18 @@ static void load_accounts(void)
 			panel.invite_count++;
 		else if (control_require_2fa_parse(line, &value))
 			panel.require_2fa = value;
+		else if (control_recovery_parse(line, recovery_id, recovery, &value))
+		{
+			/* (an account's recovery codes: the line after its own. One for
+			no account here is dropped at the next write) */
+			int account = account_with_id(recovery_id);
+
+			if (account >= 0)
+			{
+				memcpy(panel.accounts[account].recovery, recovery, sizeof(recovery));
+				panel.accounts[account].recovery_count = value;
+			}
+		}
 		else
 		{
 			panel.skipped++;
@@ -1058,12 +1057,14 @@ static int write_accounts(char *problem, size_t problem_size)
 	}
 	fprintf(out,
 		"# The ChupathingyCE Dedicated Server's control panel accounts (server/docs/moderation.md).\n"
-		"# Passwords are kept as Argon2id hashes; second factors' secrets are sealed with the key in\n"
-		"# " TOTP_KEY_FILE " (where there is one). Keep this file private, and back it up with that key.\n"
+		"# Passwords are kept as Argon2id hashes. Keep this file private: it holds the second factors'\n"
+		"# secrets (sealed, where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE names a key: back that key up too).\n"
 		"v1 require_2fa %d\n", panel.require_2fa ? 1 : 0);
 	for (index = 0; index < panel.count; index++)
 	{
 		if (control_account_line(&panel.accounts[index], line, sizeof(line)) > 0)
+			fprintf(out, "%s\n", line);
+		if (panel.accounts[index].has_totp && control_recovery_line(&panel.accounts[index], line, sizeof(line)) > 0)
 			fprintf(out, "%s\n", line);
 	}
 	for (index = 0; index < panel.invite_count; index++)
@@ -2336,7 +2337,8 @@ static void session_body(struct json_body *body, const struct control_web_sessio
 	{
 		const struct control_account *account = &panel.accounts[auth->account];
 
-		json_printf(body, ", \"totp\": %s, \"require_2fa\": %s, \"key\": ", account->has_totp ? "true" : "false",
+		json_printf(body, ", \"totp\": %s, \"recovery_codes\": %d, \"require_2fa\": %s, \"key\": ",
+			account->has_totp ? "true" : "false", account->has_totp ? account->recovery_count : 0,
 			panel.require_2fa ? "true" : "false");
 		if (account->has_key)
 		{
@@ -2397,7 +2399,7 @@ static void handle_login(struct connection *connection, struct control_request *
 	char token[CONTROL_MAXIMUM_TOKEN];
 	char user[CONTROL_ACCOUNT_NAME_SIZE + 8];
 	char password[CONTROL_PASSWORD_MAXIMUM + 2];
-	char code[16];
+	char code[CONTROL_RECOVERY_TEXT + 10];
 	char *outs[] = { token, user, password, code };
 	const size_t sizes[] = { sizeof(token), sizeof(user), sizeof(password), sizeof(code) };
 	char address[64];
@@ -2507,6 +2509,8 @@ static void handle_login(struct connection *connection, struct control_request *
 	}
 	if (panel.accounts[index].has_totp)
 	{
+		int second;
+
 		if (!code[0])
 		{
 			struct json_body body;
@@ -2516,8 +2520,19 @@ static void handle_login(struct connection *connection, struct control_request *
 			respond_json(connection, 401, &body, NULL);
 			return;
 		}
-		if (!control_totp_check(panel.accounts[index].totp_secret, code, (int64_t)time(NULL),
-			&panel.accounts[index].totp_last_step))
+		/* (the app's code, or one of the account's recovery codes, spent by
+		this) */
+		second = control_totp_check(panel.accounts[index].totp_secret, code, (int64_t)time(NULL),
+			&panel.accounts[index].totp_last_step);
+		if (!second && control_recovery_take(&panel.accounts[index], code))
+		{
+			second = 1;
+			notice("a web login with a recovery code: %s, from %s (%d left)", panel.accounts[index].name, address,
+				panel.accounts[index].recovery_count);
+			server_audit("web", panel.accounts[index].name, panel.accounts[index].role, "recovery_code", NULL, NULL, 1,
+				NULL);
+		}
+		if (!second)
 		{
 			control_limiter_failed(&control.limiter, connection->tag, now);
 			control_backoff_failed(&panel.backoff[index], connection->tag, now);
@@ -2533,7 +2548,8 @@ static void handle_login(struct connection *connection, struct control_request *
 			}
 			return;
 		}
-		/* (the step a code was taken at: kept, so it is not taken again) */
+		/* (the step a code was taken at, or the recovery code spent: kept, so
+		it is not taken again) */
 		{
 			char problem[256];
 
@@ -2692,6 +2708,7 @@ static void handle_invite(struct connection *connection, struct control_request 
 		crypto_wipe(password, sizeof(password));
 		panel.accounts[account].has_totp = 0;
 		crypto_wipe(panel.accounts[account].totp_secret, sizeof(panel.accounts[account].totp_secret));
+		panel.accounts[account].recovery_count = 0;
 		remove_invite(index);
 		if (!write_accounts(problem, sizeof(problem)))
 		{
@@ -3069,6 +3086,8 @@ static void handle_account(struct connection *connection, struct control_request
 		char code[16];
 		char *outs[] = { code };
 		const size_t sizes[] = { sizeof(code) };
+		uint8_t recovery_random[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_BYTES];
+		char recovery_codes[CONTROL_RECOVERY_CODES][CONTROL_RECOVERY_TEXT + 1];
 		int64_t step = 0;
 
 		if (!body_fields(connection, request, names, outs, sizes, 1, 0))
@@ -3086,26 +3105,48 @@ static void handle_account(struct connection *connection, struct control_request
 			respond_error(connection, 400, "the code is not right: check the app's time, or begin again", NULL);
 			return;
 		}
+		if (!random_bytes(recovery_random, sizeof(recovery_random)))
+		{
+			respond_error(connection, 503, "no random bytes", NULL);
+			return;
+		}
 		memcpy(account->totp_secret, session->totp_secret, sizeof(account->totp_secret));
 		account->totp_last_step = step;
 		account->has_totp = 1;
+		control_recovery_make(account, recovery_random, recovery_codes);
+		crypto_wipe(recovery_random, sizeof(recovery_random));
 		if (!write_accounts(problem, sizeof(problem)))
 		{
 			account->has_totp = 0;
+			account->recovery_count = 0;
+			crypto_wipe(recovery_codes, sizeof(recovery_codes));
 			respond_error(connection, 500, problem, NULL);
 			return;
 		}
 		session->totp_pending = 0;
 		crypto_wipe(session->totp_secret, sizeof(session->totp_secret));
 		server_audit("web", account->name, account->role, "totp_enable", account->name, NULL, 1, NULL);
-		respond_ok(connection, "your second factor is on: logins ask for a code from now");
+		/* (the recovery codes: shown this once) */
+		{
+			struct json_body body;
+			int index;
+
+			json_begin(&body);
+			json_printf(&body, "{\"ok\": true, \"message\": \"your second factor is on: logins ask for a code from "
+				"now\", \"recovery_codes\": [");
+			for (index = 0; index < CONTROL_RECOVERY_CODES; index++)
+				json_printf(&body, "%s\"%s\"", index ? ", " : "", recovery_codes[index]);
+			json_printf(&body, "]}");
+			crypto_wipe(recovery_codes, sizeof(recovery_codes));
+			respond_json(connection, 200, &body, NULL);
+		}
 		return;
 	}
 	if (!strcmp(path, "/totp/disable"))
 	{
 		static const char *const names[] = { "password", "code" };
 		char password[CONTROL_PASSWORD_MAXIMUM + 2];
-		char code[16];
+		char code[CONTROL_RECOVERY_TEXT + 10];
 		char *outs[] = { password, code };
 		const size_t sizes[] = { sizeof(password), sizeof(code) };
 		int right;
@@ -3123,8 +3164,10 @@ static void handle_account(struct connection *connection, struct control_request
 			crypto_wipe(password, sizeof(password));
 			return;
 		}
+		/* (the app's code, or a recovery code: a lost phone's way out) */
 		right = control_account_check(account, password) > 0 && account->has_totp &&
-			control_totp_check(account->totp_secret, code, (int64_t)time(NULL), &account->totp_last_step);
+			(control_totp_check(account->totp_secret, code, (int64_t)time(NULL), &account->totp_last_step) ||
+			control_recovery_take(account, code));
 		crypto_wipe(password, sizeof(password));
 		if (!right)
 		{
@@ -3134,6 +3177,8 @@ static void handle_account(struct connection *connection, struct control_request
 		}
 		account->has_totp = 0;
 		crypto_wipe(account->totp_secret, sizeof(account->totp_secret));
+		account->recovery_count = 0;
+		crypto_wipe(account->recovery, sizeof(account->recovery));
 		if (!write_accounts(problem, sizeof(problem)))
 		{
 			respond_error(connection, 500, problem, NULL);

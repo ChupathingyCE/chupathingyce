@@ -118,7 +118,7 @@ h1, h2 {
 }
 
 h1 { font-size: 15px; }
-h2 + h2, .row + h2, .table-wrap + h2, .hint + h2 { margin-top: 20px; }
+h2 + h2, .row + h2, .table-wrap + h2, .hint + h2, .facts + h2, .check + h2, .codes + h2 { margin-top: 20px; }
 #set-value { min-width: 8em; }
 #site-roles { margin-bottom: 12px; }
 .count { color: var(--muted); font-weight: 500; letter-spacing: 0.02em; text-transform: none; }
@@ -179,6 +179,9 @@ button.small { padding: 4px 10px; font-size: 13px; }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 12px; }
 .row.end { justify-content: flex-end; margin: 12px 0 0; }
 
+.codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 28px; margin: 0 0 12px; padding: 0; list-style: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; }
+#totp-setup, #totp-off-form, #totp-recovery, #totp-facts { margin-top: 12px; }
+[data-panel="account"] h2:not(:first-child) { margin-top: 20px; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
 .facts dt { color: var(--muted); font-size: 13px; }
 .facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

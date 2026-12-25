@@ -519,9 +519,17 @@ user alone. The server deletes the file once the account is made. There is
 never a default password.
 
 Open the link, choose a name and a password (8 characters or more), and
-you are logged in. No file to edit. A second factor is there if you want
-one (My account: scan the QR code with an authenticator app), and worth
-having on a panel you open to the internet.
+you are logged in. No file to edit.
+
+**A second factor** is there if you want one, and worth having on a panel
+you open to the internet. In My account, tick **Authenticator app**, scan
+the QR code with any authenticator app, and enter the code it shows. The
+page then shows eight recovery codes, once: keep them somewhere safe. Each
+logs you in one time in a code's place if your phone is gone, and turns the
+second factor off with your password. To turn it off, clear the box and
+give your password and a code. Lost the phone and the recovery codes? An
+owner makes you a reset link in People, or on the console
+`sv_account_reset <name>`.
 
 ### First-run setup, no console needed
 
@@ -578,17 +586,19 @@ On the console: `sv_account_list`, `sv_account_invite <role>`,
 `sv_account_reset <name>`, `sv_account_setup`.
 
 The accounts are `control_accounts.txt` in the data folder (readable by its
-owner alone): passwords as salted Argon2id hashes; second factors' secrets
-sealed with the key in `control_totp.key` (made at the first start, readable
-by its owner alone). A copy of the accounts file without that key gives
-no one a second factor's codes. To keep the key out of the data folder's
-backups, set `HALO_DEDICATED_CONTROL_TOTP_KEY_FILE` to a file elsewhere (a
-secrets mount, say; make that key yourself, `openssl rand -hex 32`). If
+owner alone): passwords as salted Argon2id hashes, and the second factors'
+secrets. To seal those secrets, so that a copy of the accounts file (a
+backup, say) gives no one a second factor's codes, set
+`HALO_DEDICATED_CONTROL_TOTP_KEY_FILE` to a key file kept elsewhere (a
+secrets mount, say; make that key yourself, `openssl rand -hex 32`). A
+server that made a `control_totp.key` in its data folder before 0.9.3a
+keeps using it. If
 the key is missing while the accounts file has sealed secrets, or where
 that setting points, the server makes no new key: it says so, leaves out
 the accounts with a second factor, and refuses account changes until the
-key is back. Older accounts files with secrets in clear are
+key is back. With a key, secrets an accounts file has in clear are
 sealed at the next start. Back up both, and keep the backups private.
+Recovery codes are kept as hashes, on a line under their account.
 
 ### One person in the panel and in the game
 
@@ -695,13 +705,15 @@ already in the server's game. With the link: outbound HTTPS to the site.
   same, so a stolen session guesses no faster. Behind a reverse proxy,
   `HALO_DEDICATED_CONTROL_TRUSTED_PROXY` lets these count each client
   ([admin.md](admin.md)). Addresses are counted by a keyed hash, never
-  kept. The setup code and invitations are 128-bit, single use, and expire.
+  kept. The setup code and invitations are 128-bit and single use, and
+  invitations expire.
 - A second factor, once on, is replaced only by turning it off first,
-  which takes the password and a current code.
+  which takes the password and a current code (or a recovery code).
 - Stolen sessions: HttpOnly, SameSite=Strict cookies (Secure over HTTPS),
   12 hours idle, 7 days at most, a CSRF token on every change, the
   page's origin checked, a strict Content-Security-Policy.
-- A leaked password: a second factor (TOTP, each code once), which the
+- A leaked password: a second factor (TOTP, each code once; eight
+  recovery codes, each once, counted against the same limits), which the
   owner can require of everyone.
 - A modified game claiming to be a moderator: it must sign with the
   moderator key; names and hardware ids are never trusted for roles. A
@@ -716,8 +728,8 @@ already in the server's game. With the link: outbound HTTPS to the site.
   game's messages.
 
 **What it does not defend against.** Someone with a shell on the server, or
-the data folder's files (they hold the accounts' hashes, the key their
-second factors are sealed with unless it is kept elsewhere, the link's
+the data folder's files (they hold the accounts' hashes, their second
+factors' secrets unless a key kept elsewhere seals them, the link's
 credential and the TLS key). A moderator acting badly
 within their role (the audit file shows it). A LAN game is not encrypted;
 internet play goes through the invite tunnel, which is.
