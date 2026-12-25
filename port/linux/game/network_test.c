@@ -2306,7 +2306,7 @@ static void network_test_password(
 	char const *password = config_string("debug.network_test_password");
 	char const *file = config_string("debug.network_test_invite_file");
 
-	if (network_test.mode == _network_test_host)
+	if (network_test.mode == _network_test_host HALO2(|| (network_test.mode == _network_test_watch && halo2_mode_active()))) /* (Halo 2 and Halo 3 modes: a dedicated server's too - its listing locked, for the game lists' password lines) */
 	{
 		char link[160];
 

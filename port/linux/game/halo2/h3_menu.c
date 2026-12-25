@@ -3698,6 +3698,8 @@ static void named_string(struct h3_cache *cache, struct h3m_screen const *screen
 }
 
 static void screen_open(short screen, short focus);
+static boolean h3o_network_accept(short focus);
+static void h3o_live_gone(void);
 
 static void h3m_load(void)
 {
@@ -4034,6 +4036,29 @@ static void h3m_load(void)
 			h3m.leaving = NONE;
 			platform_log("h3 menu: back to the custom games lobby (%s)", h3o.network == H3_NET_LOCAL ? "local" : "system link");
 		}
+	}
+	/* (loaded again under XBOX LIVE GAMES: a join its host refused once connected - its files, full - sends this
+	machine through this engine's main menu, and the front end's level is loaded anew at its main menu. The list
+	again, with why, as it was left - or as the lobby's game going would have left it) */
+	if (h3m.loaded && h3m.depth == 1 && (h3o.live_gone_said || (h3o.live && !h3_net_lobby_kept(NULL))))
+	{
+		char said[sizeof(h3o.live_note)];
+		boolean was_said = h3o.live_gone_said;
+
+		snprintf(said, sizeof(said), "%s", h3o.live_note);
+		screen_open(_h3m_screen_lobby, _h3m_lobby_start);
+		if (was_said)
+		{
+			screen_open(_h3m_screen_network, 0);
+			h3o_network_accept(0);
+			snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", said);
+			h3o.live_note_row = NONE;
+			h3o.live_gone_said = TRUE;
+		}
+		else
+			h3o_live_gone();
+		h3m.leaving = NONE;
+		platform_log("h3 menu: back to XBOX LIVE GAMES (%s)", h3o.live_note);
 	}
 	appearance_apply();
 	platform_log("h3 menu: %ld animations, %ld collections", h3m.animation_count, h3m.collection_count);
@@ -5764,6 +5789,8 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 				if (h3o.live_list && h3o.online[row].bots > 0)
 					snprintf(line + strlen(line), sizeof(line) - strlen(line), "  +%d bot%s", (int)h3o.online[row].bots,
 						h3o.online[row].bots == 1 ? "" : "s");
+				if (h3o.live_list && h3o.online[row].locked)
+					snprintf(line + strlen(line), sizeof(line) - strlen(line), "  (password)");
 				for (j = 0; line[j] && n < (long)NUMBEROF(variant) - 1; j++)
 					variant[n++] = (wchar_t)line[j];
 				variant[n] = 0;
@@ -7171,6 +7198,7 @@ static boolean h3o_network_accept(short focus)
 		}
 		h3o.sub = NONE;
 		h3o.live_list = TRUE;
+		h3o.live_gone_said = FALSE;
 		h3o.online_at = 0;
 		h3o.live_note[0] = 0;
 		h3o.live_note_row = NONE;
@@ -7243,9 +7271,35 @@ static boolean h3o_browser_accept(short focus)
 	return TRUE;
 }
 
+/* an Xbox LIVE lobby's game is gone - its host left, the join refused or not reached -: XBOX LIVE GAMES again, its line
+saying why (the host's refusal or this machine's own check's - full, another version, its files -, as Halo 2's join
+says it). Its screen is the custom games lobby */
+static void h3o_live_gone(void)
+{
+	char const *refusal = h3_net_join_refusal();
+	char line[sizeof(h3o.live_note)];
+
+	snprintf(line, sizeof(line), "%s", refusal[0] ? refusal : h3o.live_reached ? "The game is no longer available." :
+		"That game could not be joined.");
+	h3o.live = FALSE;
+	h3o.network = H3_NET_LOCAL;
+	h3o.start_pending = FALSE;
+	platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
+	screen_open(_h3m_screen_network, 0);
+	h3o_network_accept(0);
+	snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
+	h3o.live_note_row = NONE;
+	/* (the list says why: said again if the front end's level is loaded again under it, h3m_load) */
+	h3o.live_gone_said = TRUE;
+}
+
 /* (each frame) LOCAL's START GAME waiting for its players; SYSTEM LINK GAMES' rows */
 static void h3o_update(short screen)
 {
+	h3o_online_follow(screen == _h3m_screen_browser && h3o.live_list);
+	/* (the list left: its reason is no longer said again) */
+	if (h3o.live_gone_said && !(screen == _h3m_screen_browser && h3o.live_list))
+		h3o.live_gone_said = FALSE;
 	if (h3o.start_pending)
 	{
 		struct h3_net_player players[16];
@@ -7305,20 +7359,7 @@ static void h3o_update(short screen)
 	}
 	if (h3o.live && screen == _h3m_screen_lobby && !h3_net_lobby_kept(NULL))
 	{
-		/* (never reached: the host's refusal said - another version, full, files -, as Halo 2's join says it) */
-		char const *refusal = !h3o.live_reached ? network_game_client_refusal() : "";
-		char line[96];
-
-		snprintf(line, sizeof(line), "%s", h3o.live_reached ? "The game is no longer available." : refusal && refusal[0] ? refusal :
-			"That game could not be joined.");
-		h3o.live = FALSE;
-		h3o.network = H3_NET_LOCAL;
-		h3o.start_pending = FALSE;
-		platform_log("h3 menu: xbox live: the lobby's game is gone (%s)", line);
-		screen_open(_h3m_screen_network, 0);
-		h3o_network_accept(0);
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", line);
-		h3o.live_note_row = NONE;
+		h3o_live_gone();
 		return;
 	}
 	/* (XBOX LIVE GAMES' join asked for and not begun - internet play off, the invite cut short -: said) */
@@ -7926,6 +7967,7 @@ void h3_menu_update(void)
 	h3_net_update();
 	if (!h3_menu_scene())
 	{
+		h3o_online_follow(FALSE);
 		h3_frame_screen_effect_set(NULL);
 		/* (a level started without the menu - HALO_H3_START_MISSION, a map asked for -: the saved
 		settings read and set in the game all the same - brightness, subtitles, crouch; before, the defaults) */
@@ -7991,11 +8033,37 @@ void h3_menu_update(void)
 		return;
 	rows = screen_row_count(screen);
 	scripted = test_press();
+	/* (XBOX LIVE GAMES' password line: the keyboard types it; left with the list) */
+	if (h3o.password.on && (screen != _h3m_screen_browser || !h3o.live_list))
+		h3_net_password_close(&h3o.password);
+	if (h3o.password.on)
+		h3_net_password_keys(&h3o.password);
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
 	{
 		if (!pressed((short)input, now) && scripted != input)
 			continue;
 		h3m_idle_since = now;
+		/* (a password being typed: up and down change its caret's character, left and right move the caret, A tries it,
+		B leaves the line; no other button is a menu's - the keyboard's X, E and Q are letters of it) */
+		if (h3o.password.on)
+		{
+			if (input == _h3m_up || input == _h3m_down)
+				h3_net_password_letter(&h3o.password, (short)(input == _h3m_up ? 1 : -1));
+			else if (input == _h3m_left || input == _h3m_right)
+				h3_net_password_move(&h3o.password, (short)(input == _h3m_left ? -1 : 1));
+			else if (input == _h3m_back)
+				h3_net_password_close(&h3o.password);
+			else if (input == _h3m_accept)
+			{
+				sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
+				return;
+			}
+			else
+				continue;
+			sound_play(input == _h3m_back ? H3_MENU_SOUND_BACK : input == _h3m_left || input == _h3m_right ? H3_MENU_SOUND_CURSOR_HORIZONTAL :
+				H3_MENU_SOUND_CURSOR);
+			break;
+		}
 		switch (input)
 		{
 		/* (Halo 3's interface sounds, one for every action: the cursor's, A, B, Start, and the

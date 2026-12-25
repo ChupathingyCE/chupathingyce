@@ -2753,6 +2753,21 @@ static unsigned long identity_file_bits(
 	return bits ? bits : 1;
 }
 
+/* why the mode refused the last join (halo2_mode_join_refused: the host's
+files are not this machine's, its map is not here), as the player was told;
+"" for none. Halo 3's front ends say it on their game lists (h3_net.c) */
+static char halo2_mode_join_refusal_text[192];
+
+char const *halo2_mode_join_refusal(void)
+{
+	return halo2_mode_join_refusal_text;
+}
+
+void halo2_mode_join_refusal_clear(void)
+{
+	halo2_mode_join_refusal_text[0] = 0;
+}
+
 /* whether a host's map identity (version: halo2_mode_map_identity on the
 host; 0 from a host older than it, checked for nothing) is not this
 machine's for the map: then the player is told which files differ (the
@@ -2777,6 +2792,7 @@ static boolean identity_refused(
 	name = halo2_mode_file_name(map_name, file, sizeof(file));
 	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
 		(int)sizeof(message));
+	snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
 	/* (Halo 2's front end: its own error dialog, which shows in a full
 	screen game too; Halo 3's: the message box) */
@@ -2875,6 +2891,7 @@ boolean halo2_mode_join_refused(
 
 			snprintf(message, sizeof(message), "%s isn't in your Halo %d files.",
 				name ? halo2_mode_title_map_title(game, name) : map_name, game);
+			snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
 			platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
