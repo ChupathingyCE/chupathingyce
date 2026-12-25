@@ -159,6 +159,15 @@ dive's climb) */
 #define H2VP_DRIFT_BRAKE 0.1f
 #define H2VP_FIGHTER_THROTTLE 0.4f
 #define H2VP_DIVE_CLIMB 0.4f
+/* (Halo 3's Banshee, its fighter block's own values where they differ from these:
+the trick's wait 2.2 s (its maximum trick frequency), its roll and loop 1.8 s
+each, no climb or dive scale (0); the strafe 7.5, the drift's brake 0.1 are
+these) */
+#define H2VP_H3_TRICK_WAIT 2.2f
+#define H2VP_H3_TRICK_SECONDS 1.8f
+#define H2VP_H3_DIVE_CLIMB 0.0f
+/* (a Halo 3 level's fighter on those values; HALO_H3_FIGHTER_TAG=0: Halo 2's, as before) */
+static boolean h2vp_h3_fighter(void);
 
 #define H2VP_DT (1.0f / 30.0f)
 #define H2VP_PI 3.1415927f
@@ -262,6 +271,15 @@ static struct
 	/* (halo_map_generation when the level's values were taken) */
 	unsigned long generation;
 } h2vp = { NONE };
+
+static boolean h2vp_h3_fighter(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_FIGHTER_TAG") && !atoi(getenv("HALO_H3_FIGHTER_TAG")));
+	return h2vp.halo3 && on;
+}
 
 /* (HALO_H2_VEHICLE_LOG=2: each wheel's compression, normal, side and
 forward force, a mass's) */
@@ -1328,6 +1346,9 @@ in for a loop; 0 none */
 static real h2vp_trick_fraction(struct h2vp_vehicle const *s)
 {
 	real duration = s->trick == H2VP_TRICK_LOOP ? H2VP_TRICK_LOOP_SECONDS : s->trick ? H2VP_TRICK_ROLL_SECONDS : 0.0f;
+
+	if (h2vp_h3_fighter() && s->trick)
+		duration = H2VP_H3_TRICK_SECONDS;
 	real elapsed = s->trick_ticks * H2VP_DT, fraction;
 
 	if (!s->trick || elapsed >= duration)
@@ -1385,7 +1406,7 @@ static void h2vp_fighter(struct h2vp_vehicle *s, struct vehicle_datum const *veh
 	unsigned char asked;
 
 	/* (a trick, the last one's wait over) */
-	if (s->trick_ticks > (unsigned char)(H2VP_TRICK_WAIT * TICKS_PER_SECOND + 0.5f) && power > 0.0f &&
+	if (s->trick_ticks > (unsigned char)((h2vp_h3_fighter() ? H2VP_H3_TRICK_WAIT : H2VP_TRICK_WAIT) * TICKS_PER_SECOND + 0.5f) && power > 0.0f &&
 		(asked = h2vp_trick_asked(vehicle, brake_control)) != H2VP_TRICK_NONE)
 	{
 		s->trick = asked;
@@ -1415,7 +1436,7 @@ static void h2vp_fighter(struct h2vp_vehicle *s, struct vehicle_datum const *veh
 
 	/* (the push along its forward: its speed, its boost, faster diving) */
 	pitch = (real)atan2(step->forward.k, sqrt(step->forward.i * step->forward.i + step->forward.j * step->forward.j));
-	climb = PIN((real)fabs(pitch), 0.0f, 0.58904862f) * (pitch < 0.0f ? 1.0f : -1.0f) * H2VP_DIVE_CLIMB * 1.6976527f + 1.0f;
+	climb = PIN((real)fabs(pitch), 0.0f, 0.58904862f) * (pitch < 0.0f ? 1.0f : -1.0f) * (h2vp_h3_fighter() ? H2VP_H3_DIVE_CLIMB : H2VP_DIVE_CLIMB) * 1.6976527f + 1.0f;
 	maximum_speed = d->speed[0] * boost_power * climb;
 	speed = s->speed * boost_power * climb;
 	target = step->forward;

@@ -86,6 +86,14 @@ void platform_log(char const *format, ...);
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 unsigned long system_milliseconds(void);
 int bots_player_is_bot(long player_index);
+int mpbots_player_is_bot(long player_index);
+
+/* whether a player is a bot: Halo 1's (bots.c, stubbed in Halo 2 mode) or
+the multiplayer bots' (mpbots.c), the ones a Halo 2 game has */
+static boolean h2_emblem_is_bot(long player_index)
+{
+	return bots_player_is_bot(player_index) || mpbots_player_is_bot(player_index);
+}
 boolean player_profile_emblem_get(long player_profile_index, byte *values);
 boolean player_profile_emblem_set(long player_profile_index, byte const *values);
 
@@ -984,7 +992,7 @@ boolean h2_emblem_player(long player_index, struct h2_emblem *emblem)
 	h2_emblem_default(emblem);
 	if (!player)
 		return FALSE;
-	if (bots_player_is_bot(player_index))
+	if (h2_emblem_is_bot(player_index))
 	{
 		h2_emblem_from_seed(h2_emblem_name_seed(player->name, NUMBEROF(player->name)), emblem);
 		return TRUE;
@@ -994,7 +1002,17 @@ boolean h2_emblem_player(long player_index, struct h2_emblem *emblem)
 		h2_emblem_local(player->local_player_index, emblem);
 		return TRUE;
 	}
-	return h2_emblem_network_player(&player->network_player_data, emblem);
+	if (h2_emblem_network_player(&player->network_player_data, emblem))
+		return TRUE;
+	/* (tests: HALO_H2_TEST_EMBLEMS=1 - another machine's player whose emblem
+	is not known, a test run's players, one from its name as a bot's; they
+	wore the default, white on the armour) */
+	if (HALO_ENV_ONCE("HALO_H2_TEST_EMBLEMS") && atoi(HALO_ENV_ONCE("HALO_H2_TEST_EMBLEMS")) != 0)
+	{
+		h2_emblem_from_seed(h2_emblem_name_seed(player->name, NUMBEROF(player->name)), emblem);
+		return TRUE;
+	}
+	return FALSE;
 }
 
 /* ---------- objects */

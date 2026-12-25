@@ -227,7 +227,10 @@ static char const *const basic_skills[] = { "easy", "normal", "heroic", "legenda
 /* Halo 3: ODST (halo3odst_mode_active): offline, its own rows on the main screen, CAMPAIGN and FIREFIGHT, in place of
 the custom games'. The campaign's levels that play here, in the game's order (c100, the drop, and c200, the epilogue,
 are cinematics alone: left out), and the ten Firefight arenas - eight levels' own, two on sc130 and two on h100, each
-started at its insertion point (NONE: the level's first Firefight start). Names as the files' maps\info give them. A
+started at its insertion point (NONE: the level's first Firefight start, where the level has one arena. The two-arena
+levels' are named: their scripts' survival_mode_a and _b, by the insertion point each wakes - sc130's 4 and 5, h100's
+7 and 8 -, in maps\info's order; the level's first Firefight start is sc130's Alpha Site's and h100's Crater
+(Night)'s). Names as the files' maps\info give them. A
 row shows only when its level's file is in the player's ODST files */
 static struct
 {
@@ -247,8 +250,8 @@ static struct
 } const basic_odst_arenas[] =
 {
 	{ "sc100", "Crater", NONE }, { "sc110", "Lost Platoon", NONE }, { "sc120", "Rally Point", NONE },
-	{ "sc130", "Security Zone", NONE }, { "sc130", "Alpha Site", 5 }, { "sc140", "Windward", NONE },
-	{ "l200", "Chasm Ten", NONE }, { "l300", "Last Exit", NONE }, { "h100", "Crater (Night)", NONE },
+	{ "sc130", "Security Zone", 4 }, { "sc130", "Alpha Site", 5 }, { "sc140", "Windward", NONE },
+	{ "l200", "Chasm Ten", NONE }, { "l300", "Last Exit", NONE }, { "h100", "Crater (Night)", 7 },
 	{ "h100", "Rally (Night)", 8 },
 };
 enum
@@ -2010,7 +2013,7 @@ of MCC's files that also holds the disc's mainmenu.map plays MCC's maps, which H
 the disc's map, listing the disc's levels - is not the menu of */
 boolean h3_menu_basic_active(void)
 {
-	char const *mission = getenv("HALO_H3_START_MISSION");
+	char const *mission = HALO_ENV_TICK("HALO_H3_START_MISSION");
 
 	if (!halo3_mode_active() || !h3_menu_wanted() || (mission && mission[0]))
 		return FALSE;
@@ -2023,7 +2026,15 @@ boolean h3_menu_basic_active(void)
 		basic.without_menu_map = !halo2_mode_map_installed("levels\\ui\\mainmenu\\mainmenu");
 		if (file)
 			fclose(file);
-		if (!file)
+		/* (ODST: its own rows, CAMPAIGN and FIREFIGHT, whatever mainmenu.map is beside its maps. Halo 3's own front
+		end, made from a 360 mainmenu.map, lists that map's levels and has no Firefight: with the disc's ODST files
+		and the Mythic disc's mainmenu.map it would offer Halo 3's campaign) */
+		if (halo3odst_mode_active() && !basic.without_menu_map)
+		{
+			basic.without_menu_map = TRUE;
+			platform_log("h3 menu: ODST: its own front end (CAMPAIGN, FIREFIGHT), not the mainmenu.map's");
+		}
+		else if (!file)
 			platform_log("h3 menu: no mainmenu.map in the Halo 3 files: the basic front end (custom games from maps\\info)");
 		else if (basic.without_menu_map)
 			platform_log("h3 menu: the folder's mainmenu.map is not one of the Halo 3 files in use (%s): the basic front end "
