@@ -374,7 +374,7 @@ static long sw_press_wait(long weapon_index)
 	/* (measured on the original game: "a new press fires as soon as 3 updates have passed since the last
 	round, whatever the weapon's held rate" - measured; the spike rifle tapped every 3 fires every 3. The earlier
 	inference max(3, top-rate interval) is gone; HALO_H3_SPEC_PRESS_TOP_RATE=1 brings it back) */
-	if (!(getenv("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(getenv("HALO_H3_SPEC_PRESS_TOP_RATE"))))
+	if (!(HALO_ENV_TICK("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(HALO_ENV_TICK("HALO_H3_SPEC_PRESS_TOP_RATE"))))
 		return wait;
 	if (!h3_spec_round9() || !definition || definition->weapon.triggers.count < 1)
 		return wait;

@@ -126,7 +126,7 @@ campaign as in Firefight. Before, in Firefight alone: the campaign knew no devic
 first scene before the drop pod opened. HALO_ODST_CAMPAIGN_OBJECTS=0: Firefight alone, as before) */
 static boolean h3s_odst_objects(void)
 {
-	return h3s_odst && (h3_survival_asked() || !(getenv("HALO_ODST_CAMPAIGN_OBJECTS") && !atoi(getenv("HALO_ODST_CAMPAIGN_OBJECTS"))));
+	return h3s_odst && (h3_survival_asked() || !(HALO_ENV_TICK("HALO_ODST_CAMPAIGN_OBJECTS") && !atoi(HALO_ENV_TICK("HALO_ODST_CAMPAIGN_OBJECTS"))));
 }
 #define H3S_AT(h3) ((unsigned long)(h3) + (!h3s_odst || (h3) < 0x34 ? 0 : (h3) < 0x168 ? 0x1C : (h3) < 0x39C ? 0x34 : 0x40))
 
@@ -2019,7 +2019,7 @@ static boolean h3cin_enabled(void)
 	/* (Halo 3: ODST's, read now, are not played unless asked: the camera stays where it is through them -
 	nothing here moves it yet -, and a level would open on a still, letterboxed minute.
 	HALO_ODST_CINEMATICS=1: played as Halo 3's) */
-	if (h3s_odst && !(getenv("HALO_ODST_CINEMATICS") && atoi(getenv("HALO_ODST_CINEMATICS"))))
+	if (h3s_odst && !(HALO_ENV_TICK("HALO_ODST_CINEMATICS") && atoi(HALO_ENV_TICK("HALO_ODST_CINEMATICS"))))
 		return FALSE;
 	if (run && !strncmp(run, "fast", 4) && !(run_cinematics && atoi(run_cinematics)))
 		return FALSE;
@@ -2467,7 +2467,7 @@ static long h3s_gp_count;
 
 static boolean gp_on(void)
 {
-	return h3s_odst && !(getenv("HALO_ODST_GP") && !atoi(getenv("HALO_ODST_GP")));
+	return h3s_odst && !(HALO_ENV_TICK("HALO_ODST_GP") && !atoi(HALO_ENV_TICK("HALO_ODST_GP")));
 }
 
 /* the slot of a progress value named by an expression (NONE: none) */
@@ -3323,7 +3323,7 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		files: not known, as before. HALO_ODST_SEAT_UNIT=0: not known) */
 		if (function == _h3s_vehicle_test_seat_unit)
 		{
-			if (!h3s_odst || (getenv("HALO_ODST_SEAT_UNIT") && !atoi(getenv("HALO_ODST_SEAT_UNIT"))))
+			if (!h3s_odst || (HALO_ENV_TICK("HALO_ODST_SEAT_UNIT") && !atoi(HALO_ENV_TICK("HALO_ODST_SEAT_UNIT"))))
 				return FALSE;
 			function = _h3s_vehicle_test_seat;
 		}
@@ -6448,12 +6448,12 @@ static void script_run_steps(long script, long tick)
 			/* (a condition not known here is taken as true) */
 			if (evaluate((unsigned long)step->b, &value, 0))
 			{
-				if (h3_survival_asked() && getenv("HALO_H3_SURVIVAL_IF_LOG"))
+				if (h3_survival_asked() && HALO_ENV_TICK("HALO_H3_SURVIVAL_IF_LOG"))
 				{
 					char text[200];
 
 					expression_print((unsigned long)step->b, text, sizeof(text), 0);
-					if (strstr(text, getenv("HALO_H3_SURVIVAL_IF_LOG")))
+					if (strstr(text, HALO_ENV_TICK("HALO_H3_SURVIVAL_IF_LOG")))
 						platform_log("h3 campaign: %s: if %s -> %g", s->name, text, value);
 				}
 				if (value == 0.0f)
@@ -6463,7 +6463,7 @@ static void script_run_steps(long script, long tick)
 				break;
 			}
 			/* (Firefight's log: which conditions are not known, a few) */
-			if (h3_survival_asked() && getenv("HALO_H3_SURVIVAL_LOG"))
+			if (h3_survival_asked() && HALO_ENV_TICK("HALO_H3_SURVIVAL_LOG"))
 			{
 				static int unknown_logged;
 				char text[200];
@@ -10396,8 +10396,8 @@ remake_later:
 	if (h3s.log && HALO_ENV_TICK("HALO_H3_AI_DEBUG") && atoi(HALO_ENV_TICK("HALO_H3_AI_DEBUG")) >= 2 && (h3s.clock % 150) == 0)
 		bipeds_debug();
 	/* (HALO_H3_AI_DEBUG: where each script's thread is, once it has settled; HALO_H3_THREAD_DUMP_EVERY=n: every n ticks too) */
-	if (h3s.log && (h3s.clock == 120 || (getenv("HALO_H3_THREAD_DUMP_EVERY") && atol(getenv("HALO_H3_THREAD_DUMP_EVERY")) > 0 &&
-		h3s.clock % atol(getenv("HALO_H3_THREAD_DUMP_EVERY")) == 0)))
+	if (h3s.log && (h3s.clock == 120 || (HALO_ENV_TICK("HALO_H3_THREAD_DUMP_EVERY") && atol(HALO_ENV_TICK("HALO_H3_THREAD_DUMP_EVERY")) > 0 &&
+		h3s.clock % atol(HALO_ENV_TICK("HALO_H3_THREAD_DUMP_EVERY")) == 0)))
 	{
 		/* (no size given, so the check below catches a step kind added without its name - the AI merge left
 		ai_grenades' NULL in the thread dump) */

@@ -793,7 +793,7 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 	it for an AI. STAND-IN; HALO_ODST_AI_DOOR_REACH=n another, 0 the tag's) */
 	if (h3s_odst_objects() && h3_survival_asked())
 	{
-		float reach = getenv("HALO_ODST_AI_DOOR_REACH") ? (float)atof(getenv("HALO_ODST_AI_DOOR_REACH")) : 4.0f;
+		float reach = HALO_ENV_TICK("HALO_ODST_AI_DOOR_REACH") ? (float)atof(HALO_ENV_TICK("HALO_ODST_AI_DOOR_REACH")) : 4.0f;
 
 		if (reach > m->radius)
 			ai_r2 = reach * reach;

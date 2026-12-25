@@ -595,7 +595,7 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 		static long last[64];
 		long e = seat->unused[6];
 
-		if (getenv("HALO_H3_SEAT_LOG") && atoi(getenv("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
+		if (HALO_ENV_TICK("HALO_H3_SEAT_LOG") && atoi(HALO_ENV_TICK("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
 			game_time_get() - last[e] >= 30 && ((struct unit_datum *)unit)->unit.player_index != NONE)
 		{
 			last[e] = game_time_get();
@@ -614,7 +614,7 @@ boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const 
 	float cone, radius, place[3], forward[3], f;
 	real_vector3d facing;
 
-	if ((getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
+	if ((HALO_ENV_TICK("HALO_H3_SEAT_CONE") && !atoi(HALO_ENV_TICK("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
 		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !object_try_and_get(vehicle_index))
 		return FALSE;
 	h3_seat_model_to_world(vehicle_index, place, forward, at, &facing);

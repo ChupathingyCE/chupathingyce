@@ -82,7 +82,7 @@ void h3_survival_pick(boolean on, long insertion)
 
 long h3_insertion_asked(void)
 {
-	char const *setting = getenv("HALO_H3_INSERTION");
+	char const *setting = HALO_ENV_TICK("HALO_H3_INSERTION");
 
 	if (setting && setting[0])
 		return atoi(setting);
