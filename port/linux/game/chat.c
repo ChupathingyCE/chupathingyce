@@ -2835,10 +2835,19 @@ static long colored_text(wchar_t const *text, wchar_t *out, byte *codes, long si
 			continue;
 		}
 		out[length] = *text;
-		codes[length++] = colors ? code : 0;
+		if (codes)
+			codes[length] = colors ? code : 0;
+		length++;
 	}
 	out[length] = 0;
 	return length;
+}
+
+/* (#2974) a name without its color codes, as chat shows it: the lobby's,
+the scoreboard's and the kill feed's. Its length */
+long chat_plain_name(wchar_t const *name, wchar_t *out, long size)
+{
+	return colored_text(name, out, NULL, size);
 }
 
 /* the parts of an entry's line, each in its own color */
@@ -3423,6 +3432,47 @@ static void overlay_runs(char const *text, byte const *codes, int start, int len
 		x += ui_overlay_text_width(UI_FONT_MENU, OVERLAY_TEXT_SIZE, run);
 		at = next;
 	}
+}
+
+/* (#2974) a name for the overlay: UTF-8 without its color codes into out
+(size bytes) and each byte's code into codes (all 0 with chat.colors off).
+Its length */
+int chat_overlay_name(wchar_t const *name, char *out, byte *codes, int size)
+{
+	return overlay_colored(name, FALSE, out, codes, size);
+}
+
+/* (#2974) a name chat_overlay_name made, drawn at x and y as
+ui_overlay_text_glow draws it, each run of one code in its color and the
+rest in color: its width */
+float chat_overlay_name_draw(int font, float size, float x, float y, unsigned int color, char const *text,
+	byte const *codes)
+{
+	char run[OVERLAY_TEXT_BYTES];
+	real_argb_color base;
+	float start = x;
+	int at = 0, end = (int)strlen(text);
+
+	base.red = (real)((color >> 24) & 0xFF) / 255.0f;
+	base.green = (real)((color >> 16) & 0xFF) / 255.0f;
+	base.blue = (real)((color >> 8) & 0xFF) / 255.0f;
+	base.alpha = (real)(color & 0xFF) / 255.0f;
+	while (at < end)
+	{
+		real_argb_color shown = base;
+		int next = at;
+
+		while (next < end && codes[next] == codes[at])
+			next++;
+		if (next - at >= (int)sizeof(run))
+			next = at + (int)sizeof(run) - 1;
+		memcpy(run, text + at, (size_t)(next - at));
+		run[next - at] = 0;
+		x += ui_overlay_text_glow(font, size, x, y, UI_ALIGN_LEFT,
+			quake_color(codes[at], base.alpha, &shown) ? overlay_color(shown, 1.0f) : color, 0, run);
+		at = next;
+	}
+	return x - start;
 }
 
 /* one entry, its bottom at bottom, in the area left to right, no higher

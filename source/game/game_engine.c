@@ -2064,7 +2064,7 @@ static boolean scoreboard_player_bot(
 they share it (port/linux/game/profile_names.c; in buffer, as long as the
 column), else their own; a bot's with BOT after it (its name cut short to
 fit) */
-static wchar_t const *scoreboard_player_name(
+static wchar_t const *scoreboard_player_name_with_codes(
 	long player_index,
 	struct player_datum const *player,
 	wchar_t *buffer,
@@ -2092,6 +2092,35 @@ static wchar_t const *scoreboard_player_name(
 		return buffer;
 	}
 	return player->name;
+}
+
+#ifdef HALO_PORT_CHAT
+long chat_plain_name(wchar_t const *name, wchar_t *out, long size);
+#endif
+
+/* port: that name without its Quake color codes, as chat shows it
+(port/linux/game/chat.c, #2974): the scoreboard's, the kill feed's and the
+nameplates' */
+static wchar_t const *scoreboard_player_name(
+	long player_index,
+	struct player_datum const *player,
+	wchar_t *buffer,
+	long size)
+{
+	wchar_t const *name = scoreboard_player_name_with_codes(player_index, player, buffer, size);
+#ifdef HALO_PORT_CHAT
+	wchar_t with_codes[64];
+	long length = 0;
+
+	while (name[length] && length < (long)NUMBEROF(with_codes) - 1 && (name != player->name || length < (long)NUMBEROF(player->name)))
+		length++;
+	csmemcpy(with_codes, name, length * sizeof(wchar_t));
+	with_codes[length] = 0;
+	chat_plain_name(with_codes, buffer, size);
+	return buffer;
+#else
+	return name;
+#endif
 }
 
 /* port: a player's name as the scoreboard shows it (scoreboard_player_name),
