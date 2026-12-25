@@ -1767,6 +1767,10 @@ static const struct config_setting config_settings[] =
 		"A file of your own blocked words in the save folder, one per line.\n"
 		"Write \"whole <word>\" to block only the whole word. Lines that start\n"
 		"with # are comments." },
+	{ "chat.colors", _config_boolean, "true", "HALO_CHAT_COLORS", _environment_value, _platform_all | _platform_xbox,
+		"Show the color codes in names and chat lines (\"^1\" red, \"^2\" green and\n"
+		"so on, as Chimera players write them). Off shows them in the usual\n"
+		"colors. The codes are hidden either way." },
 	{ "chat.streamer_mode", _config_boolean, "false", "HALO_CHAT_STREAMER_MODE", _environment_value, _platform_all | _platform_xbox,
 		"Show other players in chat by their team's name. Blocked words are\n"
 		"always starred out." },
