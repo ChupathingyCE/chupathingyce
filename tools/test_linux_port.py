@@ -681,7 +681,8 @@ def test_menus_quit_on_android():
     request = re.search(r"^void platform_request_quit\(.*?^\}", platform, re.M | re.S).group(0)
     assert re.search(r"#ifdef HALO_ANDROID\s*android_quit_requested = TRUE;\s*#else", request)
     pump = re.search(r"^void platform_pump_events\(.*?^\}", platform, re.M | re.S).group(0)
-    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*exit\(EXIT_SUCCESS\);", pump)
+    # (Android's quit's exit: PLATFORM_EXIT_SUCCESS, tools/test_android_quit_exit.py)
+    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*PLATFORM_EXIT_SUCCESS\(\);", pump)
     assert "SDL_PushEvent" not in (root / "port/android/host_imports.list").read_text()
 
 
