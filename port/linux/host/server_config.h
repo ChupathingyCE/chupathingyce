@@ -218,6 +218,14 @@ enum
 	and melee demotion bytes (server_gametype_mode_options) */
 	SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER,
 	SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES,
+	/* Infection's own (docs/modes.md): the further options' bytes 2 to 7,
+	in their order */
+	SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SPEED,
+	SERVER_GAMETYPE_INFECTION_SKULL_DAMAGE,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_RESPAWN,
+	SERVER_GAMETYPE_INFECTION_COUNTDOWN,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS,
 
 	SERVER_GAMETYPE_FIELDS,
 	/* a side's vehicles, "pc": every one the map places, as Halo PC places

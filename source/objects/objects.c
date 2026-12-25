@@ -11,6 +11,13 @@ OBJECTS.C
 #include "objects.h"
 #include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
+/* port: a flag weapon a mode deletes in a game (Infection's skulls) */
+#ifdef HALO_GAME_BROWSER
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) game_mode_can_delete_flag(weapon_index)
+#else
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) FALSE
+#endif
 #include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
 #include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
@@ -1992,7 +1999,8 @@ static void object_delete_initial_recursive(
 	{
 		/* port: (but a Headhunter skull on the ground: headhunter.c) */
 		match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 829,
-			!(weapon_is_flag(object_index)) || headhunter_can_delete_skull(object_index));
+			!(weapon_is_flag(object_index)) || headhunter_can_delete_skull(object_index) ||
+			GAME_MODE_CAN_DELETE_FLAG(object_index));
 	}
 	
 	if (object->object.first_child_object_index!=NONE)

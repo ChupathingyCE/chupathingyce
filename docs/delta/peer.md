@@ -891,8 +891,8 @@ as before. Machines without Delta are never waited for.
 ## Game modes
 
 The game modes layer ([modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md)) plays OpenCE's game types by
-their version 35 rules: SWAT, Hardcore and Gun Game in this build,
-Infection to come. Nothing of a mode travels over Delta Peer: every rule
+their version 35 rules: SWAT, Hardcore, Gun Game and Infection in this
+build. Nothing of a mode travels over Delta Peer: every rule
 comes from the gametype's 16 further option bytes in the game settings
 record, which machines without Delta carry too, and from the engine's own state.
 Delta carries only who can play:

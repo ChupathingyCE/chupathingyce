@@ -4505,8 +4505,8 @@ static void playlist_profile_mode_row(
 	boolean save)
 {
 	/* (MODE's items, in menu_tags.c's order: the mode byte of each, NONE,
-	SWAT and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
-	static byte const mode_items[] = { 0, 1, 3 };
+	SWAT, INFECTION and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
+	static byte const mode_items[] = { 0, 1, 2, 3 };
 	byte *modes = player_ui_get_edit_mode_options();
 	struct widget_instance *option_spinner = list_item ? list_item->child : NULL;
 

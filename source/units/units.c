@@ -648,6 +648,7 @@ symbols in this file:
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "units.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "networking/opence_wire.h" /* port: OpenCE's optional rules */
 
@@ -3135,6 +3136,12 @@ boolean unit_can_enter_seat(
 	unit = unit_get(unit_index);
 	target_unit = unit_get(target_unit_index);
 
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode's player who takes no seat (Infection's zombies:
+	game_modes.c) */
+	if (game_mode_refuses_seat(unit_index))
+		result = FALSE;
+#endif
 	if (unit_index==target_unit_index)
 	{
 		result = FALSE;

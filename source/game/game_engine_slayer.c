@@ -85,6 +85,9 @@ symbols in this file:
 #include "text/text_group.h"
 #include "text/unicode.h"
 #include "units/units.h"
+#ifdef HALO_GAME_BROWSER
+#include "game/game_modes.h" /* port: a mode that keeps the scores (docs/modes.md) */
+#endif
 
 /* ---------- constants */
 
@@ -473,6 +476,11 @@ static void slayer_engine_player_killed_player(
 {
 	struct player_datum *dead_player = player_get(dead_player_index);
 
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode that keeps the scores itself (Infection: game_modes.c) */
+	if (game_mode_owns_scores())
+		return;
+#endif
 	/* (a client of the distributed netcode has the host's scores,
 	game_engine_slayer_read_network_state: its copy of a kill may come before
 	or after the state with it, and would count twice) */
@@ -668,6 +676,10 @@ static void slayer_player_update(
 
 	/* (a client ends the game when the host has) */
 	if (!network_game_distributed_client() &&
+#ifdef HALO_GAME_BROWSER
+		/* port: (not where a mode ends its own game: game_modes.c) */
+		!game_mode_ends_own_game() &&
+#endif
 		slayer_get_score(index, _get_score_team) >=
 		game_engine_get_variant()->universal_variant.score_to_win)
 	{
@@ -867,6 +879,31 @@ void game_engine_slayer_adjust_player_score(
 	if (score_delta && !network_game_distributed_client())
 		slayer_engine_adjust_score(player_index, score_delta);
 }
+
+/* port: a team's score (the automated network test logs it) */
+long game_engine_slayer_team_score(
+	long team_index)
+{
+	return VALID_INDEX(team_index, NUMBEROF(slayer_globals.team_score)) ? slayer_globals.team_score[team_index] : 0;
+}
+
+#ifdef HALO_GAME_BROWSER
+/* port: a mode's own scores (Infection's, from its state: game_modes.c):
+each player's by absolute index, and the two teams' */
+void game_engine_slayer_mode_scores(
+	long const *individual_scores,
+	long count,
+	long first_team_score,
+	long second_team_score)
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(slayer_globals.individual_score); index++)
+		slayer_globals.individual_score[index] = individual_scores[index];
+	slayer_globals.team_score[0] = first_team_score;
+	slayer_globals.team_score[1] = second_team_score;
+}
+#endif
 
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 /* port: a Custom Edition server's scores (port/linux/game/ce_game.c): by

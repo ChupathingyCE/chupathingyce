@@ -2763,6 +2763,42 @@ void network_test_update(
 					held != NONE ? tag_get_name(held) : "nothing");
 			}
 		}
+		/* (an Infection game, as each machine has it: the round's phase and
+		every player's role, team, score and speed, and whether a living one
+		holds a skull, for tools/test_infection_match.py) */
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+			long phase = 0, score = 0;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				long role = game_mode_infection_report(iterator.datum_index, &phase, &score);
+				struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+				long ball = get_ball_definition_index();
+				short slot, weapons = 0, skulls = 0;
+
+				if (role == NONE)
+					break;
+				for (slot = 0; unit && slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+				{
+					if (unit->unit.weapon_object_indices[slot] == NONE)
+						continue;
+					weapons++;
+					skulls += weapon_get(unit->unit.weapon_object_indices[slot])->definition_index == ball;
+				}
+				platform_log("network test: infection: tick %ld phase %ld player %ld role %ld team %ld score %ld speed %.2f "
+					"%s weapons %d skulls %d shields %.2f slayer %ld teams %ld %ld left %ld",
+					game_time_get(), phase, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), role,
+					(long)player->team_index, score, player->speed_multiplier,
+					unit && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? "alive" : "dead", (int)weapons,
+					(int)skulls, unit ? unit->object.maximum_shield_vitality : 0.0f,
+					game_engine_slayer_player_score(iterator.datum_index),
+					game_engine_slayer_team_score(0), game_engine_slayer_team_score(1),
+					game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_mode_time_played());
+			}
+		}
 		/* (the teams' scores in a Bomb game, as each machine has them) */
 		if (game_engine_bomb_round() > 0)
 		{

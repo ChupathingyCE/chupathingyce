@@ -3110,6 +3110,7 @@ menu_tags_unloaded, as the pause menu's buttons are. */
 /* the rows' helps, each value's */
 #define EDITOR_MODE_HELP_NONE "No mode. The game plays by the rules above."
 #define EDITOR_MODE_HELP_SWAT "SWAT. No shields, and one shot to the head kills."
+#define EDITOR_MODE_HELP_INFECTION "Infection, in teams. Zombies turn the humans they\nkill. The humans win by lasting the time."
 #define EDITOR_MODE_HELP_GUN_GAME "Gun Game, free for all. Every kill gives you the\nnext weapon. The last weapon's kill wins."
 #define EDITOR_HARDCORE_HELP_OFF "The usual motion tracker and aim assist."
 #define EDITOR_HARDCORE_HELP_ON "No motion tracker and no aim assist. A kill brings\nyour health and shields back to full."
@@ -3340,10 +3341,11 @@ static void editor_rows_xbox(void)
 {
 	/* (in the order of playlist_profile_mode_row's modes:
 	ui_widget_event_handler_functions.c) */
-	static char const *const modes[] = { "NONE", "SWAT", "GUN GAME" };
+	static char const *const modes[] = { "NONE", "SWAT", "INFECTION", "GUN GAME" };
 	static char const *const hardcore[] = { "OFF", "ON" };
 	/* (as the Chupathingy menus' are: port/assets/menus/ce/strings.xml) */
-	static char const *const mode_helps[] = { EDITOR_MODE_HELP_NONE, EDITOR_MODE_HELP_SWAT, EDITOR_MODE_HELP_GUN_GAME };
+	static char const *const mode_helps[] = { EDITOR_MODE_HELP_NONE, EDITOR_MODE_HELP_SWAT, EDITOR_MODE_HELP_INFECTION,
+		EDITOR_MODE_HELP_GUN_GAME };
 	static char const *const hardcore_helps[] = { EDITOR_HARDCORE_HELP_OFF, EDITOR_HARDCORE_HELP_ON };
 	struct cache_file_tag_instance *instances;
 	long index;
