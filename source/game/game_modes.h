@@ -136,6 +136,9 @@ boolean game_mode_refuses_seat(long unit_index);
 boolean game_mode_keeps_weapon(long player_index, long weapon_index);
 /* the mode's scale of a player's melee damage (the host's) */
 real game_mode_melee_damage_multiplier(long player_index);
+/* whether a unit's melee blow at a rider strikes the rider, not the
+vehicle it rides (Infection's zombie with its skull at a human) */
+boolean game_mode_melee_strikes_rider(long unit_index, long rider_index);
 /* a flag weapon the mode may delete in a game (Infection's skulls) */
 boolean game_mode_can_delete_flag(long weapon_index);
 /* Infection, as this machine has it (the automated network test logs it):
