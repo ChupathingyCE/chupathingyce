@@ -715,6 +715,7 @@ source/render/render_particles.c a54d868cff4ab424
 source/render/render_particles.c be1ff8a91d2f7e76
 source/render/render_particles.c f1dee2d9e1acbff7
 source/render/render_sprite.c 0947c6c26b5f513a
+source/render/render_sprite.c 1d5b4e76a044516c
 source/render/render_sprite.c 1fb5cb1c183a5bc1
 source/render/render_sprite.c 37ce690a4995df94
 source/render/render_sprite.c f95b7138bff4678f

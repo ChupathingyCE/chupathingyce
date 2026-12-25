@@ -302,7 +302,7 @@ void build_sprites_end(
 					&data->centroid,
 					geometry_flags);
 			}
-			rasterizer_dynamic_vertices_delete(group->vertex_buffer_index);
+			rasterizer_dynamic_vertices_delete(group->vertex_buffer_index); HALO2({ void rasterizer_dynamic_vertices_give_back(long, long); /* port: a Halo 2 level's sprites give back the vertices they asked for and did not use: 03b's particle models asked for 16384 a run and the frame's 65536 ran out, a run of them not drawn (HALO_H2_SPRITE_VERTICES_KEPT_OLD: kept, a test) */ if (h2_scripts_level_fast() && !TEST_FLAG(data->flags, _build_sprites_screen_space_bit) && !getenv("HALO_H2_SPRITE_VERTICES_KEPT_OLD")) rasterizer_dynamic_vertices_give_back(group->vertex_buffer_index, (long)NUMBER_OF_VERTICES_PER_QUADRILATERAL * group->sprite_count); })
 		}
 	}
 

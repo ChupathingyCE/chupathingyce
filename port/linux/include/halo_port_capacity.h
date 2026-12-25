@@ -183,6 +183,11 @@ without its widget */
 #define HALO_PORT_MAXIMUM_EFFECTS 2048 /* (256) */
 #define HALO_PORT_MAXIMUM_EFFECT_LOCATIONS 4096 /* (512) */
 #define HALO_PORT_MAXIMUM_PARTICLES 8192 /* (1024) */
+/* the frame's sprite, contrail and glow vertices (rasterizer.h: without
+this, eight a particle - 65536 here): a Halo 2 particle model is drawn a quad
+a triangle, up to 16384 vertices a run, and 03b's busiest frames filled four
+such runs and had no room for the contrails after them */
+#define HALO_PORT_MAXIMUM_DYNAMIC_UNLIT_VERTICES 262144 /* (4096) */
 #define HALO_PORT_MAXIMUM_PARTICLE_SYSTEMS 256 /* (64) */
 #define HALO_PORT_MAXIMUM_SYSTEM_PARTICLES 4096 /* (512) */
 #define HALO_PORT_MAXIMUM_CONTRAILS 1024 /* (256) */
