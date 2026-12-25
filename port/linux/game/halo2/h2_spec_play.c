@@ -53,6 +53,7 @@ removed; MELEE_STRIKE_20 (a lunging strike kept at the standing value)
 opt-in OFF until 20 against 60 is confirmed; the Warthog's reverse
 closed-loop; the lunge toward enemy bipeds only, from the ground only;
 flips only for a tank at rest; the Wraith dash table 16 wide.
+PITCH_RAMP: the pitch ramps at a held stick as the yaw does.
 */
 
 #include "cseries.h"
@@ -152,6 +153,8 @@ static struct
 	int melee_speed, warthog_contact, warthog_slope, look_table, flip_ground;
 	/* (the strike over the weapon's damage pyramid, the lunge up to the target) */
 	int pyramid;
+	/* (the pitch ramps as the yaw does) */
+	int pitch_ramp;
 } sw;
 
 int halo2_mode_game(void);
@@ -235,6 +238,7 @@ static void spec_switches(void)
 	/* (MELEE_PYRAMID: a Halo 2 weapon's strike reaches over its own damage pyramid and the lunge carries the player up
 	to his target; =0 this engine's fixed fan and the five-update pull) */
 	sw.pyramid = spec_switch("MELEE_PYRAMID", 1);
+	sw.pitch_ramp = spec_switch("PITCH_RAMP", 1);
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 	/* (the switches in the log in Halo 2 mode only: a Halo 1 game reads them, unused) */
 	if (!halo2_mode_game())
@@ -1373,6 +1377,50 @@ void h2_spec_foot_look(long unit_index, short local_player_index, real stick_yaw
 	foot_look[local_player_index].ramp_yaw = sign * rate * 0.0174532925f * share;
 	foot_look[local_player_index].set_frame = TRUE;
 }
+
+/* PITCH_RAMP (player_control.c, a local player's look from the pad, after the engine's own yaw ramp): Halo 2 ramps
+the pitch too (Kirk's Halo 2 decompilation, the pad's read): held at or past the globals' pegging threshold (0.85 of
+the stick, after its dead zone and the diagonal's scale), the pitch rate grows from the default (60 deg/s) by the
+globals' pitch acceleration scale over its acceleration time - x2.5 over 0.8 s, the same as the yaw's -, to 150
+deg/s; under it, back to the default. This engine ramped the yaw alone: the pitch stayed at 2 deg an update however
+long the stick was held. On foot and seated alike, zoomed or not (the original's). The time held is the frames' own
+(the original's frame time). HALO_H2_SPEC_PITCH_RAMP=0: no pitch ramp */
+static struct { real held; } spec_pitch[4];
+
+/* the ramp's scale this frame (the original's rule, as its yaw's): *HELD seconds held at or past THRESHOLD */
+real h2_spec_pitch_ramp_scale(real *held, real stick, real seconds, real threshold, real time, real scale)
+{
+	real result = 1.0f;
+
+	if (threshold <= 0.0f || time <= 0.0f || scale <= 1.0f || (stick < 0.0f ? -stick : stick) < threshold)
+	{
+		*held = 0.0f;
+		return 1.0f;
+	}
+	result = 1.0f + (scale - 1.0f) * (*held / time > 1.0f ? 1.0f : *held / time);
+	if (*held < 1000.0f)
+		*held += seconds;
+	return result;
+}
+
+void h2_spec_look_pitch_ramp(short local_player_index, real stick_pitch, real time_delta_sec, real *pitch_delta)
+{
+	struct game_globals *globals;
+	struct game_globals_player_control *constants;
+
+	if (local_player_index < 0 || local_player_index >= 4)
+		return;
+	if (!spec_level() || !sw.pitch_ramp || h3_level_direct_loaded() || !(globals = scenario_get_game_globals()) ||
+		globals->player_control.count < 1)
+	{
+		spec_pitch[local_player_index].held = 0.0f;
+		return;
+	}
+	constants = TAG_BLOCK_GET_ELEMENT(&globals->player_control, 0, struct game_globals_player_control);
+	*pitch_delta *= h2_spec_pitch_ramp_scale(&spec_pitch[local_player_index].held, stick_pitch, time_delta_sec,
+		constants->look_pegging_threshold, constants->look_unused[0], constants->look_unused[1]);
+}
+
 
 void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw, real facing_scale, real *yaw_delta)
 {

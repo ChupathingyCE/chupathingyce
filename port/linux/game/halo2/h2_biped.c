@@ -5636,6 +5636,11 @@ H2_ALIGN static void globals_write(struct h2_biped_host const *host, long kit_gl
 			p->look_default_yaw_rate = readf(g + 0x44);
 			p->look_autolevel_scale = readf(g + 0x5C);
 			p->minimum_autolevel_enabled_ticks = (short)read16(g + 0x6E);
+			/* (the pitch's own look acceleration time and scale, 0x54 and 0x58 - the yaw's are 0x4C and 0x50 -: kept
+			in this engine's unused look words for h2_spec_look_pitch_ramp; 0.8 s and x2.5 in MCC's globals and the
+			Xbox's, the yaw's own) */
+			p->look_unused[0] = readf(g + 0x54) > 0.0f && readf(g + 0x54) < 10.0f ? readf(g + 0x54) : 0.0f;
+			p->look_unused[1] = readf(g + 0x58) >= 1.0f && readf(g + 0x58) < 10.0f ? readf(g + 0x58) : 1.0f;
 			writef(o + 0x18, readf(g + 0x18));
 			writef(o + 0x1C, readf(g + 0x1C));
 			/* the aim assist's magnetism (friction 0.6, adhesion 0.7, the
@@ -5679,9 +5684,9 @@ H2_ALIGN static void globals_write(struct h2_biped_host const *host, long kit_gl
 				}
 			}
 			if (getenv("HALO_H2_DEBUG"))
-				platform_log("h2 player control: look %.2f s x%.2f edge %.2f rates %.0f/%.0f autolevel %.2f crosshair %.3f", p->look_acceleration_time,
+				platform_log("h2 player control: look %.2f s x%.2f edge %.2f rates %.0f/%.0f autolevel %.2f crosshair %.3f; pitch ramp %.2f s x%.2f", p->look_acceleration_time,
 					p->look_acceleration_scale, p->look_pegging_threshold, p->look_default_yaw_rate, p->look_default_pitch_rate,
-					p->look_autolevel_scale, readf(o + 0x1C));
+					p->look_autolevel_scale, readf(o + 0x1C), readf(g + 0x54), readf(g + 0x58));
 		}
 	}
 	/* the player information (H2: block at 0x130, one element laid out as
