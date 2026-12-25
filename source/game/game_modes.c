@@ -19,6 +19,14 @@ Where each rule lives:
 - Hardcore's aim: aim_assist.c (the controller) and
   port/linux/game/network_distributed.c (the mouse, with the host's policy);
 - Hardcore's restore: game_engine_player_killed.
+
+The layer's shared rules (game_modes.h, "the layer's shared rules") are
+what the modes and the Bomb game types both use: loadouts and host-given
+weapons (game_engine_postspawn_player_update, game_engine_update), pickup
+rules (game_engine_allow_pick_up), the damage of a kill (objects/damage.c)
+and team change (port/linux/game/team_change.c). The Bomb game types keep
+their engine, their traits and their Delta capabilities
+(game_engine_bomb.c); what they share with the modes is asked through here.
 */
 
 /* ---------- headers */
@@ -44,6 +52,15 @@ Where each rule lives:
 until it does) */
 static byte game_mode_options[GAME_MODE_OPTIONS_SIZE] = { 0 };
 static boolean game_mode_options_given = FALSE;
+
+/* the layer's own state of the game on its map */
+static struct
+{
+	/* the damage category of the kill being counted, or NONE */
+	short kill_damage_category;
+	/* the layer is putting a weapon in a unit's hands */
+	boolean giving_weapon;
+} game_mode_globals = { NONE, FALSE };
 
 /* ---------- private code */
 
@@ -230,6 +247,101 @@ void game_mode_player_killed(
 		SET_FLAG(unit->object.damage_flags, _object_shield_depleted_bit, FALSE);
 		SET_FLAG(unit->object.damage_flags, _object_shield_charging_bit, FALSE);
 	}
+}
+
+/* ---------- the layer's shared rules */
+
+/* whether the game is one of the Bomb game types (engine 6), which play no
+mode and no Hardcore and keep their own rules behind the layer's */
+static boolean bomb_game(void)
+{
+	struct game_variant const *variant = game_engine_get_variant();
+
+	return variant && variant->game_engine_index == game_engine_bomb;
+}
+
+void game_mode_new_map(
+	struct game_variant *variant)
+{
+	(void)variant;
+	game_mode_globals.kill_damage_category = NONE;
+	game_mode_globals.giving_weapon = FALSE;
+}
+
+void game_mode_update(
+	void)
+{
+}
+
+void game_mode_loadout_given(
+	long unit_index)
+{
+	/* a melee-only Bomb game's sword, if the map has one (the host's) */
+	if (bomb_game())
+		game_engine_bomb_give_sword(unit_index);
+}
+
+void game_mode_player_spawned(
+	long player_index)
+{
+	(void)player_index;
+}
+
+boolean game_mode_give_weapon(
+	long unit_index,
+	long definition_index)
+{
+	struct object_placement_data placement_data;
+	long weapon_index;
+	boolean given;
+
+	if (!host() || unit_index == NONE || definition_index == NONE)
+		return FALSE;
+	unit_port_delete_weapons(unit_index);
+	object_placement_data_new(&placement_data, definition_index, NONE);
+	weapon_index = object_new(&placement_data);
+	if (weapon_index == NONE)
+		return FALSE;
+	game_mode_globals.giving_weapon = TRUE;
+	given = unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_replace);
+	game_mode_globals.giving_weapon = FALSE;
+	if (!given)
+		object_delete(weapon_index);
+	return given;
+}
+
+boolean game_mode_giving_weapon(
+	void)
+{
+	return game_mode_globals.giving_weapon;
+}
+
+boolean game_mode_allow_pick_up(
+	long unit_index,
+	long weapon_index)
+{
+	(void)unit_index;
+	(void)weapon_index;
+	return TRUE;
+}
+
+void game_mode_kill_damage(
+	short category)
+{
+	game_mode_globals.kill_damage_category = category;
+}
+
+boolean game_mode_team_change_waits(
+	void)
+{
+	/* (a round-based game type's: Bomb's) */
+	return game_engine_bomb_rounds();
+}
+
+boolean game_mode_team_change_allowed(
+	void)
+{
+	return TRUE;
 }
 
 /* ---------- the built-ins */

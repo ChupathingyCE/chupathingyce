@@ -41,6 +41,25 @@ Headhunter on King (on any other each plays as the plain game type),
 Hardcore on any engine but Bomb,
 whose game types keep their own rules ([bomb.md](bomb.md)).
 
+## The layer
+
+The modes and the Bomb game types share one set of rules in
+`source/game/game_modes.c`, and the engine's code asks only these:
+
+| Shared rule | What it decides | Who uses it |
+| --- | --- | --- |
+| Loadouts | what a player's unit starts with, over the game type's custom loadout | Bomb's melee-only sword |
+| Host-given weapons | the host takes a unit's weapons and puts one in its hands, at spawn and as the game goes on | the modes that hand out weapons |
+| Pickups | whether a unit may take a weapon, on every machine | the modes that limit them |
+| Kill rules | what a kill changes, by its damage (melee, a shot) | Hardcore's restore |
+| Team change | whether CHANGE TEAMS waits for the next respawn or round, and whether it is offered | Bomb's rounds |
+
+The Bomb game types keep their engine, their traits and their Delta
+capabilities ([bomb.md](bomb.md)). With no mode and no Bomb game type every
+one of these does nothing, and a stock game plays as it always did:
+`tools/test_determinism.py --variant` replays a recorded Slayer, CTF, Bomb,
+Grifball and Open Pitch game from before the layer tick for tick.
+
 ## The built-in game types
 
 | Game type | Base | Settings |

@@ -1209,11 +1209,19 @@ static void object_damage_aftermath(
 
 			game_stats_kill_damage(damage->definition_index);
 #endif
+#ifdef HALO_GAME_BROWSER
+			/* port: (and its category, for the game modes layer's kill
+			rules: game_modes.c) */
+			game_mode_kill_damage(damage_effect->damage.category);
+#endif
 			game_statistics_record_kill(
 				object_index,
 				damage->owner_player_index,
 				damage->owner_object_index,
 				damage->owner_team_index);
+#ifdef HALO_GAME_BROWSER
+			game_mode_kill_damage(NONE);
+#endif
 #ifdef HALO_PORT_GAME_REPORTS
 			game_stats_kill_damage(NONE);
 #endif
