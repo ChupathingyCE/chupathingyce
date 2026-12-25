@@ -382,8 +382,9 @@ per-surface flags).
 
 At 96 MB and 393216 surfaces three of the larger multiplayer levels did
 not fit with all of their instanced geometry, and pieces of them were
-missing. The 64-bit desktop clients, whose window is 1 GB of address space
-backed only where it is written (port/linux/src/platform.h), keep
+missing. The 64-bit desktop clients and the 64-bit dedicated server, whose
+window is 1 GB of address space backed only where it is written
+(port/linux/src/platform.h), keep
 HALO_PORT_H3_TAG_CACHE_SIZE of it for the tag cache and hold
 HALO_PORT_H3_SURFACES_PER_STRUCTURE surfaces: room for every level's own
 count, with nothing left out. A level takes memory only for what it
@@ -392,10 +393,14 @@ budget of its own there (HALO_PORT_H3_WHOLE_LEVELS): what a level's data
 hold is what is made, and one that would still pass the room is made
 smaller as before.
 
-The other builds - 32-bit ones, the dedicated server with its 512 MB
-window, the consoles and handhelds - keep the sizes they had. */
+The dedicated server has the clients' sizes because a level's instanced
+geometry is its collision too: a server that made a level with less of it
+would stop players and shots at other places than its clients show.
 
-#if defined(HALO_HALO2) && defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_ANDROID) && \
+The other builds - 32-bit ones, the consoles and handhelds - keep the
+sizes they had. */
+
+#if defined(HALO_HALO2) && defined(HALO_64BIT) && !defined(HALO_ANDROID) && \
 	!defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && \
 	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_VITA) && !defined(HALO_PSP) && !defined(HALO_IOS) && \
 	!defined(HALO_TVOS) && !defined(HALO_WINDOW_REBASE) && !defined(HALO_WINDOW_TRANSLATED)
