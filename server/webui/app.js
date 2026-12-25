@@ -230,10 +230,31 @@
       }));
       const active = playlists.find((list) => list.active);
       if (active) $('first-run-playlist').value = active.name;
+      firstRunGames();
       $('first-run-name').focus();
     } catch (error) {
       if (error instanceof Unauthorized) return loggedOut(error.message);
       $('first-run-error').textContent = error.message;
+    }
+  }
+
+  // the chosen playlist's games, under its select
+  async function firstRunGames() {
+    const name = $('first-run-playlist').value;
+    const games = $('first-run-games');
+    if (!name) {
+      games.replaceChildren();
+      return;
+    }
+    try {
+      const list = await query('sv_playlist ' + name);
+      if ($('first-run-playlist').value !== name) return;
+      games.replaceChildren(...(list.entries || []).map((entry) => {
+        return element('li', typeWords(entry.game_type) + ' on ' + entry.map);
+      }));
+    } catch (error) {
+      if (error instanceof Unauthorized) return loggedOut(error.message);
+      games.replaceChildren();
     }
   }
 
@@ -2016,6 +2037,7 @@
     $('token-form').addEventListener('submit', tokenLogin);
     $('setup-form').addEventListener('submit', setup);
     $('first-run-form').addEventListener('submit', firstRunStart);
+    $('first-run-playlist').addEventListener('change', firstRunGames);
     $('first-run-link-go').addEventListener('click', firstRunLink);
     $('first-run-done').addEventListener('click', () => firstRunDone('status'));
     $('set-form').addEventListener('submit', saveSetting);

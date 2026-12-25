@@ -1152,3 +1152,29 @@ def test_second_factors_are_sealed_with_a_key_kept_elsewhere(harness_binary, tmp
         assert not elsewhere.exists() and not (tmp_path / "data2" / "control_totp.key").exists()
     finally:
         running.stop()
+
+
+def test_first_run_setup_shows_the_playlists_games(harness_binary, tmp_path):
+    """The first-run setup lists the chosen playlist's games under its
+    select, read with sv_playlist, and again when another is chosen."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    form = page[page.index('id="first-run-form"'):page.index("</form>", page.index('id="first-run-form"'))]
+    assert form.index('id="first-run-playlist"') < form.index('id="first-run-games"') < form.index('type="submit"')
+    games = script[script.index("async function firstRunGames()"):]
+    games = games[:games.index("\n  }\n")]
+    assert "query('sv_playlist ' + name)" in games and "entry.game_type" in games and "entry.map" in games
+    assert "$('first-run-playlist').addEventListener('change', firstRunGames);" in script
+    assert script.index("firstRunGames();") < script.index("$('first-run-name').focus();")
+    # (the read the list makes, as the owner's session makes it)
+    data = tmp_path / "data"
+    running = Harness(harness_binary, data, extra={"HARNESS_SETUP_MODE": "1"})
+    try:
+        owner, _ = owner_and_moderator(running)
+        response = http(running, "POST", "/v1/query", owner, {"command": "sv_playlist team_slayer"})
+        assert response.status == 200, response.body
+        entries = response.json()["entries"]
+        assert len(entries) == 6 and {entry["game_type"] for entry in entries} == {"team_slayer"}
+        assert all(entry["map"] for entry in entries)
+    finally:
+        running.stop()
