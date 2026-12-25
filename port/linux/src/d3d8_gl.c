@@ -10350,6 +10350,7 @@ static void menu_blur_pass(float passes)
 	struct render_target_entry *back_buffer;
 	GLuint *targets = bloom_pass_state.targets;
 	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	GLuint composite;
 	int source, destination, pass;
 	float step = 1.0f;
 
@@ -10374,6 +10375,15 @@ static void menu_blur_pass(float passes)
 	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
 	if (!bloom_pass_ready(width, height))
 		return;
+	/* (with multisampling the frame is in the multisampled renderbuffer, as
+	for the bloom: resolved first, for its texture to hold the screen just
+	drawn, and the blur put over the renderbuffer. Read from the texture
+	and drawn into it as they were, the default MSAA 2x blurred a frame
+	that was not this one into a texture the next resolve wrote over: the
+	screen under a dialog stayed sharp) */
+	render_target_resolve(&back_buffer->target);
+	composite = back_buffer->target.samples ? framebuffer_find(back_buffer->target.multisample, 0, TRUE) :
+		framebuffer_get(back_buffer->target.texture, 0);
 	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	glBindVertexArray(bloom_pass_state.vertex_array);
@@ -10404,8 +10414,10 @@ static void menu_blur_pass(float passes)
 	}
 	/* (in the frame's place: its colour replaced, its alpha kept) */
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, composite, frame_width, frame_height,
 		targets[source], 0.0f, 0.0f, 0.5f);
+	if (back_buffer->target.samples)
+		back_buffer->target.unresolved = TRUE;
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_TRUE);
 	glBindVertexArray(device.vertex_array);

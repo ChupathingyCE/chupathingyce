@@ -579,6 +579,13 @@ long network_rules_infection_ticks_left(struct network_rules_infection_state con
 	return left < 0 ? 0 : left;
 }
 
+int network_rules_infection_blow_strikes_rider(struct network_rules_infection_blow const *blow)
+{
+	return blow->phase == NETWORK_RULES_INFECTION_ACTIVE && blow->striker_role == NETWORK_RULES_INFECTION_ZOMBIE &&
+		blow->striker_holds_skull && blow->rider_role == NETWORK_RULES_INFECTION_HUMAN && blow->rider_alive &&
+		blow->rider_in_vehicle_seat && !blow->seat_hidden;
+}
+
 /* (every change of the state is a revision) */
 static void infection_changed(struct network_rules_infection_round *round)
 {

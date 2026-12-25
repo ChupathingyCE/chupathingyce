@@ -33,7 +33,7 @@ is theirs, hooked into our King engine and this layer.
 | --- | --- | --- |
 | SWAT | Slayer | No shields, whatever the variant says. A shot to the head of a player's biped kills: a bullet, a sniper round, plasma, a needle or shotgun pellets, not melee or an explosion. |
 | Gun Game | free for all Slayer | A player's score is their level, and the level's weapon is all they hold: the map's weapons of the eight a loadout names, strongest first (rocket launcher, shotgun, sniper rifle, plasma rifle, assault rifle, needler, plasma pistol, pistol), weakest first, or shuffled by the host each game. A kill gives the next weapon; a kill with the last one wins, so the score to win is the list's length on that map. Nobody picks anything up. A weapon that runs dry is replaced with a full one. A melee kill takes the victim back one weapon (an option), and no score goes below 0. |
-| Infection | team Slayer | The red team is the humans, the blue team the zombies. Once two players are alive the host counts down, then picks the first zombies at random (never everyone). A zombie holds a skull (the map's Oddball ball) and nothing else, moves faster, and may lose its shields; it takes no weapons, grenades, powerups or seats, and does not let go of the skull. Its melee with the skull hits harder. A human killed by a zombie, by themselves or by the world comes back a zombie; a kill of the other side scores 1. The zombies win when no human is left, the humans when no zombie is left or the time limit has passed since the round began. Nobody changes teams by hand. |
+| Infection | team Slayer | The red team is the humans, the blue team the zombies. Once two players are alive the host counts down, then picks the first zombies at random (never everyone). A zombie holds a skull (the map's Oddball ball) and nothing else, moves faster, and may lose its shields; it takes no weapons, grenades, powerups or seats, and does not let go of the skull. Its melee with the skull hits harder, and hits a human riding a vehicle, not the vehicle (a hidden seat still shields them). A human killed by a zombie, by themselves or by the world comes back a zombie; a kill of the other side scores 1. The zombies win when no human is left, the humans when no zombie is left or the time limit has passed since the round began. Nobody changes teams by hand. |
 | Headhunter | King | A player killed by an enemy drops a skull and every skull they carried; anyone walking over one picks it up, and stepping into the hill delivers them all, a point each. King's time on the hill scores nothing, and its announcer says nothing of the hill. Ten skulls at once earn a Skullamanjaro. A player killed on the hill delivers what they carried. Skulls nobody picks up go after a while. Names over heads show the skulls carried, and the chat tells each player theirs. |
 | Hardcore | any game type but Bomb | No motion tracker is drawn. No aim assist of any kind, for any input device: neither the autoaim that bends shots nor the magnetism that pulls the view. A player who kills another (not themselves, not a teammate) is restored: health to full, and shields to full where they were below it, no longer depleted or charging; an overshield past full is kept. |
 
@@ -78,13 +78,14 @@ The modes and the Bomb game types share one set of rules in
 | Loadouts | what a player's unit starts with, over the game type's custom loadout | Bomb's melee-only sword |
 | Host-given weapons | the host takes a unit's weapons and puts one in its hands, at spawn and as the game goes on | Gun Game's level weapon, Infection's skull |
 | Pickups | whether a unit may take a weapon, grenades, equipment or a seat, and let go of what it holds, on every machine | Gun Game, Infection's zombies |
-| Traits | a player's speed, shields and melee damage by what they are in the game | Infection's zombies |
+| Traits | a player's speed, shields, damage, jump, gravity and melee reach by what they are in the game | Bomb's traits, Infection's zombies |
 | Kill rules | what a kill changes, by its damage (melee, a shot) | Hardcore's restore, Gun Game's demotion, Infection's turning |
 | The game's state, scores, clock and end | a mode's own state in its engine's place, and who won | Infection's round |
 | Team change | whether CHANGE TEAMS waits for the next respawn or round, and whether it is offered | Bomb's rounds, Infection's roles |
 
-The Bomb game types keep their engine, their traits and their Delta
-capabilities ([bomb.md](bomb.md)). With no mode and no Bomb game type every
+The Bomb game types keep their engine and their Delta capabilities
+([bomb.md](bomb.md)). Their traits are set as before (a client takes its
+host's TRAITS), and the game asks for them through the layer. With no mode and no Bomb game type every
 one of these does nothing, and a stock game plays as it always did:
 `tools/test_determinism.py --variant` replays a recorded Slayer, CTF, Bomb,
 Grifball and Open Pitch game from before the layer tick for tick.

@@ -176,7 +176,12 @@ void shield_look_update(void)
 
 	if (!enabled && !enhanced)
 		return;
+#ifdef HALO_MODS
 	current_scans = port_mods_scans();
+#else
+	/* (no mods folder: the dedicated server) */
+	current_scans = 0;
+#endif
 	if (enhanced && (!enabled || scans != current_scans))
 		shield_look_reset();
 	scans = current_scans;

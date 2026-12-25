@@ -578,6 +578,40 @@ def test_who_can_moderate(harness_binary, tmp_path):
         running.stop()
 
 
+def test_people_makes_a_player_admin_in_one_click(harness_binary, tmp_path):
+    """People lists the players in the game for the owner, and a player whose
+    game proved who they are (a moderator key or a Delta profile) is made an
+    admin or a moderator with one button: sv_mod_add with their number,
+    after checking the same player is still at that number. A moderator's
+    session may not run it."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    people = page[page.index('data-panel="people"'):page.index('data-panel="audit"')]
+    assert people.index('id="people-players"') < people.index("<h2>Accounts</h2>")
+    assert 'id="people-players-body"' in people
+    shown = script[script.index("function showPeoplePlayers(data)"):script.index("async function addModerator(")]
+    assert "button('Make admin'" in shown and "button('Make moderator'" in shown
+    assert "player.profile ? '@' + player.profile : player.moderator_key" in shown
+    assert "if (signed) {" in shown and "await stillThere(player)" in shown
+    assert "'sv_mod_add ' + player.number + ' ' + role" in shown
+    load = script[script.index("async function loadPeople()"):script.index("function showPeoplePlayers(data)")]
+    assert "$('people-players').hidden = !owner;" in load and "api('/v1/players')" in load
+    running = Harness(harness_binary, tmp_path / "data", extra={"HARNESS_PLAYERS": "1"})
+    try:
+        owner, moderator = owner_and_moderator(running)
+        players = http(running, "GET", "/v1/players", owner).json()["players"]
+        signed = [player["number"] for player in players if player["profile"] or player["moderator_key"]]
+        assert signed == [1, 2, 3]
+        start = len(running.lines)
+        response = http(running, "POST", "/v1/command", owner, {"command": "sv_mod_add 2 admin"})
+        assert response.status == 200 and response.json()["ok"], response.body
+        assert "sv_mod_add 2 admin" in running.wait_for("audit:", start)
+        refused = http(running, "POST", "/v1/command", moderator, {"command": "sv_mod_add 2 admin"})
+        assert refused.status == 403 or not refused.json()["ok"]
+    finally:
+        running.stop()
+
+
 def test_first_run_setup(harness_binary, tmp_path):
     """A server started with no playlist for the first-run setup: the setup
     code is on the console and in control_setup_code.txt (its owner's alone),
@@ -871,9 +905,10 @@ def test_the_page_has_a_game_types_tab_with_real_controls():
     asked = set(re.findall(r"\$\('([\w-]+)'\)", script))
     assert len(asked) > 100 and sorted(asked - ids) == []
     tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
-    assert tabs.index("gametypes") == tabs.index("playlists") + 1
-    for tab in tabs:
-        assert f'data-panel="{tab}"' in page and re.search(rf"\b{tab}: load\w+,", script), tab
+    assert tabs.index("gametypes") == tabs.index("maps") + 1
+    panels = re.findall(r'data-panel="(\w+)"', page)
+    for tab in panels:
+        assert re.search(rf"\b{tab}: load\w+,", script), tab
     panel = page[page.index('data-panel="gametypes"'):page.index('data-panel="settings"')]
     playlists = page[page.index('data-panel="playlists"'):page.index('data-panel="gametypes"')]
     for wanted in ("gametypes-body", "gametype-new-form", "gametype-import", 'type="file"', "gametype-fields",
@@ -887,6 +922,33 @@ def test_the_page_has_a_game_types_tab_with_real_controls():
         assert wanted in script, wanted
     # (the old editor: a raw key and a typed value)
     assert "gametype-key" not in page and "gametype-value" not in page
+
+
+def test_the_panel_has_nine_tabs():
+    """The control panel's tabs, nine on one line at 1280: Reports, Bans and
+    History are Moderation's panels, Playlists is under Maps and Audit under
+    Log. Each panel keeps its own role check (data-needs), and an old link
+    to a panel (#bans) opens its tab."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    tabs = re.findall(r'role="tab" data-tab="(\w+)"', page)
+    assert tabs == ["status", "players", "moderation", "maps", "gametypes", "settings", "people", "log", "account"]
+    sections = dict(re.findall(r'<section class="panel" data-panel="(\w+)"([^>]*)>', page))
+    homes = {panel: (re.search(r'data-in="(\w+)"', rest) or [None, panel])[1] for panel, rest in sections.items()}
+    assert set(homes.values()) == set(tabs)
+    assert [panel for panel in sections if homes[panel] == "moderation"] == ["reports", "bans", "history"]
+    assert [panel for panel in sections if homes[panel] == "maps"] == ["maps", "playlists"]
+    assert [panel for panel in sections if homes[panel] == "log"] == ["log", "audit"]
+    # (the role checks the old tabs had, on their panels)
+    needs = {panel: re.search(r'data-needs="(\d+)"', rest) for panel, rest in sections.items()}
+    assert {panel: int(found[1]) for panel, found in needs.items() if found} == \
+        {"reports": 2, "history": 16, "playlists": 64}
+    assert 'id="reports-badge"' in page[page.index('data-tab="moderation"'):page.index('data-tab="maps"')]
+    select = script[script.index("  function select(name) {"):script.index("  function stopPolling()")]
+    assert "panel.dataset.in" in select and "scrollIntoView" in select
+    assert "panelsOf(name)" in select
+    refresh = script[script.index("  async function refresh(background) {"):]
+    assert "background ? panels.slice(0, 1) : panels" in refresh[:refresh.index("\n  }\n")]
 
 
 def owner_and_moderator(running):

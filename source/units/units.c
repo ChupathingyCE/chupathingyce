@@ -9405,7 +9405,7 @@ void unit_cause_player_melee_damage(
 	facing = &unit->unit.aiming_vector;
 #ifdef HALO_GAME_BROWSER
 	melee_reach = unit->unit.player_index!=NONE ?
-		game_engine_traits_melee_multiplier(unit->unit.player_index) : 1.f;
+		game_mode_melee_reach_multiplier(unit->unit.player_index) : 1.f;
 #endif
 
 	{
@@ -9437,7 +9437,7 @@ void unit_cause_player_melee_damage(
 					((real)outer_index * perpendicular.k + (real)inner_index * cross.k) * 0.1f;
 				HALO2({ boolean h2_spec_melee_pyramid_ray(long, long, long, real_vector3d *); /* port: a Halo 2 weapon's strike reaches over its damage pyramid (h2_spec_play.c) */ h2_spec_melee_pyramid_ray(unit_index, outer_index, inner_index, &ray); })
 #ifdef HALO_GAME_BROWSER
-				/* port: a Bomb game type's melee reach trait (game_engine_bomb.c) */
+				/* port: the traits' melee reach (game_modes.c: a Bomb game type's) */
 				if (melee_reach!=1.f)
 					scale_vector3d(&ray, melee_reach, &ray);
 #endif
@@ -9473,7 +9473,13 @@ void unit_cause_player_melee_damage(
 						struct object_datum *hit_object = object_get(hit_object_index);
 
 						if (hit_object->object.type!=_object_type_weapon &&
-							hit_object->object.parent_object_index!=NONE)
+							hit_object->object.parent_object_index!=NONE
+#ifdef HALO_GAME_BROWSER
+							/* port: a mode's blow that strikes the rider
+							itself (Infection's zombie: game_modes.c) */
+							&& !game_mode_melee_strikes_rider(unit_index, hit_object_index)
+#endif
+							)
 						{
 							hit_object_index = hit_object->object.parent_object_index;
 							hit_object = object_get(hit_object_index);

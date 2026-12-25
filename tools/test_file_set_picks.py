@@ -63,11 +63,11 @@ def test_bare_ids_still_name_the_game():
     picks = picks[:picks.index("};")]
     assert "{ HALO2_FILES_MODE_ID, 2, NULL, HALO2_FILES_FOLDER }" in picks
     assert "{ HALO3_FILES_MODE_ID, 3, NULL, HALO3_FILES_FOLDER }" in picks
-    # (the launcher: a bare id plays the pick whose files are in the data folder first, logged)
+    # (the launcher: a bare id, or a pick by its set, names the game's one row on PLAY, which plays
+    # the set [halo2] menus or [halo3] menus names: tools/test_launcher_game_rows.py)
     launcher = read(LAUNCHER)
     find = function(launcher, "static int mode_find(const char *id)")
-    assert "the bare %s id plays the %s pick" in find
-    assert "its files are in the data folder" in find
+    assert "halo2_files_pick(launcher.modes[index].id, NULL) == game" in find
 
 
 def test_join_across_sets_switches_picks():
@@ -76,7 +76,7 @@ def test_join_across_sets_switches_picks():
     assert "halo2_files_set_folder(title, game->files, NULL, 1024)" in switch
     assert "Joins with your %s files." in switch
     differ = function(browser, "int browser_files_differ(")
-    assert "browser_files_switch(game, title, NULL, 0)" in differ and "They play in %s." in differ
+    assert "browser_files_switch(game, title, NULL, 0)" in differ and "They play with the %s files." in differ
     mode = read(MODE)
     assert "launcher_switch_title(pick, link," in function(mode, "boolean halo2_mode_switch_to_files(")
     assert "halo2_mode_join_switches(link)" in function(mode, "boolean halo2_mode_join_invite(char const *link, int open)")

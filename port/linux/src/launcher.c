@@ -1479,7 +1479,8 @@ struct launcher_title
 
 /* (one pick for each set of a game's files: each plays its own set alone,
 from its own folder. Delta's title number is the game's; the set rides the
-listing's files field) */
+listing's files field. PLAY shows one row for each game, the pick of the
+set it plays now: halo2_files_row_pick, [halo2] menus and [halo3] menus) */
 static const struct launcher_title launcher_titles[] =
 {
 	{ 2, HALO2_FILES_MODE_ID_MCC, "Halo 2 (MCC)", "H2", "Halo 2", HALO2_FILES_MODE_ID, HALO2_FILES_SET_MCC,
@@ -1573,7 +1574,37 @@ static void title_none_help(const char *id, char *help, size_t size)
 		snprintf(help, size, "%s It needs the %s folder's files.", why, title->files);
 	else
 		snprintf(help, size, "Put the %s folder's files in %s, beside " GAME_ASSETS_HALO ".%s", title->files,
-			title->set_folder, strcmp(title->set, HALO2_FILES_SET_MCC) ? " Or add your disc image in MAPS." : "");
+			title->set_folder, strcmp(title->set, HALO2_FILES_SET_MCC) ?
+			" Or add your disc image in MAPS, or your MCC files." : "");
+}
+
+/* the pick by its set each game's row plays this run, where one was named
+at the start (--mode, HALO_PACK_MENUS: title_row_pick), by the game's
+number; NULL: the one its menus setting picks (modes_find runs again as
+the screen opens, so the row keeps it) */
+static const struct launcher_title *title_row_named[4];
+
+/* a word on the row of a game whose two sets are both here: which plays,
+and where the other is picked ("" for none) */
+static void title_both_help(const char *id, char *help, size_t size)
+{
+	const struct launcher_title *title = launcher_title_find(id), *other = NULL;
+	size_t index;
+
+	help[0] = 0;
+	if (!title || halo2_files_row_choices(title->delta_title) < 2)
+		return;
+	for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
+	{
+		if (launcher_titles[index].delta_title == title->delta_title && launcher_titles[index].set &&
+			strcmp(launcher_titles[index].set, title->set))
+		{
+			other = &launcher_titles[index];
+		}
+	}
+	if (other)
+		snprintf(help, size, "Plays your %s. HALO %d MENUS in Settings switches to your %s.", title->files,
+			title->delta_title, other->files);
 }
 
 /* a mode's game's own id: halo2 or halo3 for a pick by its set, else its own */
@@ -1731,9 +1762,20 @@ static void modes_find(void)
 	a download) */
 	for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
 	{
-		mode_add(launcher_titles[index].id, launcher_titles[index].title, launcher_titles[index].tag,
-			launcher_titles[index].set_folder, halo2_files_set_folder(launcher_titles[index].delta_title,
-			launcher_titles[index].set, NULL, 1024));
+		const struct launcher_title *title;
+
+		/* (one row for each game, the pick of the set it plays now:
+		halo2_files_row_pick. The game's other picks are that row's ids
+		too, mode_find) */
+		if (index && launcher_titles[index - 1].delta_title == launcher_titles[index].delta_title)
+			continue;
+		title = launcher_titles[index].delta_title < 4 ? title_row_named[launcher_titles[index].delta_title] : NULL;
+		if (!title)
+			title = launcher_title_find(halo2_files_row_pick(launcher_titles[index].delta_title));
+		if (!title)
+			title = &launcher_titles[index];
+		mode_add(title->id, title->game, title->tag, title->set_folder,
+			halo2_files_set_folder(title->delta_title, title->set, NULL, 1024));
 	}
 	/* (Halo 3: ODST, an Alpha: Halo 3 mode on ODST's maps, offline,
 	halo2_mode.c. Listed only with the player's own ODST files here, in
@@ -1769,47 +1811,98 @@ static int mode_find(const char *id)
 			return index;
 	}
 #ifdef HALO_HALO2
-	/* (a bare halo2 or halo3 from before the picks by set: the game's pick
-whose files the player put in the data folder, MCC's first; else the one
-whose files are here at all (MCC's install); else its first) */
+	/* (a pick of a game, by its set, or a bare halo2 or halo3: the game's
+	one row, whichever set it plays now. Which set a pick named plays is
+	title_row_pick's, for the picks named at the start) */
 	{
-		const char *set = NULL;
-		int game = halo2_files_pick(id, &set), first = -1, pass;
-		size_t pick;
+		int game = halo2_files_pick(id, NULL);
 
-		for (pass = 0; game && !set && pass < 2; pass++)
+		for (index = 0; game && index < launcher.mode_count; index++)
 		{
-			for (pick = 0; pick < sizeof(launcher_titles) / sizeof(*launcher_titles); pick++)
-			{
-				char found[PATH_SIZE];
-
-				if (launcher_titles[pick].delta_title != game)
-					continue;
-				for (index = 0; index < launcher.mode_count; index++)
-				{
-					if (SDL_strcasecmp(launcher.modes[index].id, launcher_titles[pick].id))
-						continue;
-					if (first < 0)
-						first = index;
-					if (!launcher.modes[index].installed ||
-						!halo2_files_set_folder(game, launcher_titles[pick].set, found, sizeof(found)))
-					{
-						continue;
-					}
-					if (!pass && !halo2_files_set_local(game, launcher_titles[pick].set))
-						continue;
-					platform_log("launcher: the bare %s id plays the %s pick (%s)", id, launcher.modes[index].id,
-						pass ? "its files are in MCC's install" : "its files are in the data folder");
-					return index;
-				}
-			}
+			if (halo2_files_pick(launcher.modes[index].id, NULL) == game)
+				return index;
 		}
-		if (first >= 0)
-			return first;
 	}
 #endif
 	return -1;
 }
+
+#ifdef HALO_HALO2
+/* the game's row (one for each game: launcher_titles' picks of a game share
+it) on a pick of the same game: its id, tag and folder; the name stays the
+game's */
+static void title_row_set(struct mode *mode, const struct launcher_title *title)
+{
+	if (!SDL_strcasecmp(mode->id, title->id))
+		return;
+	if (mode->installed)
+		launcher.installed_modes--;
+	snprintf(mode->id, sizeof(mode->id), "%s", title->id);
+	snprintf(mode->tag, sizeof(mode->tag), "%s", title->tag);
+	snprintf(mode->folder, sizeof(mode->folder), "%s", title->set_folder);
+	mode->installed = halo2_files_set_folder(title->delta_title, title->set, NULL, 1024);
+	if (mode->installed)
+		launcher.installed_modes++;
+}
+
+/* a pick by its set named for this run (--mode, HALO_PACK_MENUS: a join on
+the other set's files starts so, launcher_switch_title): its game's row
+plays that set, when its files are here; 0 when they aren't */
+static int title_row_pick(const char *id)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+	int index = title ? mode_find(id) : -1;
+
+	if (index < 0 || !halo2_files_set_folder(title->delta_title, title->set, NULL, 1024))
+		return 0;
+	if (SDL_strcasecmp(launcher.modes[index].id, title->id))
+		platform_log("launcher: %s named: Halo %d's row plays its %s for this run", id, title->delta_title,
+			title->files);
+	if (title->delta_title < 4)
+		title_row_named[title->delta_title] = title;
+	title_row_set(&launcher.modes[index], title);
+	return 1;
+}
+
+/* each game's row on the set its setting names now (HALO 2 MENUS changed
+in Settings) */
+static void title_rows_follow(void)
+{
+	int index;
+
+	memset(title_row_named, 0, sizeof(title_row_named));
+	for (index = 0; index < launcher.mode_count; index++)
+	{
+		int game = halo2_files_pick(launcher.modes[index].id, NULL);
+		const struct launcher_title *title = game ? launcher_title_find(halo2_files_row_pick(game)) : NULL;
+
+		if (title)
+			title_row_set(&launcher.modes[index], title);
+	}
+}
+
+/* (an older file's launcher.mode naming a pick by its set, halo2_mcc and
+the rest, from before the one row for each game: the set goes in the
+game's menus setting, where that isn't set, and launcher.mode names the
+game, halo2 or halo3. The same game, the same files) */
+static void title_rows_move_default(void)
+{
+	const char *named = config_launcher_mode_named(), *set = NULL;
+	const char *key, *bare;
+	int game = halo2_files_pick(named, &set);
+	char was[64];
+
+	if (!game || !set || !(key = halo2_files_menus_key(game)))
+		return;
+	snprintf(was, sizeof(was), "%s", named);
+	bare = game == 3 ? HALO3_FILES_MODE_ID : HALO2_FILES_MODE_ID;
+	if (!config_chosen(key) && !config_write(key, set))
+		return;
+	if (config_launcher_mode_choose(bare))
+		platform_log("launcher: launcher.mode %s is Halo %d's row now: %s = \"%s\", launcher.mode = \"%s\"", was, game,
+			key, config_string(key), bare);
+}
+#endif
 
 /* the mode the game starts in without asking: the one launcher.mode names
 (config_launcher_mode_named), else the pack whose menus game.pack_menus
@@ -1881,6 +1974,17 @@ static void mode_apply(int index, int picked)
 older two commented out, config_launcher_mode_choose) */
 static void mode_make_default(int index)
 {
+#ifdef HALO_HALO2
+	/* (a game's row by the game's id: the set it plays is its menus
+	setting's) */
+	int game = halo2_files_pick(launcher.modes[index].id, NULL);
+
+	if (game)
+	{
+		config_launcher_mode_choose(game == 3 ? HALO3_FILES_MODE_ID : HALO2_FILES_MODE_ID);
+		return;
+	}
+#endif
 	config_launcher_mode_choose(launcher.modes[index].id);
 }
 
@@ -3041,6 +3145,8 @@ static void build_rows(void)
 				/* (a pick's files that lack what the game uses: what that
 				means, in short) */
 				title_missing_help(mode->id, row->help, sizeof(row->help));
+				if (!row->help[0])
+					title_both_help(mode->id, row->help, sizeof(row->help));
 				if (!strcmp(mode->id, HALO3ODST_FILES_MODE_ID))
 					snprintf(row->help, sizeof(row->help), "%s", LAUNCHER_ODST_HELP);
 #endif
@@ -6026,6 +6132,15 @@ static void cycle(const struct row *row, int step)
 		settings_row_change(row->setting, step);
 		if (settings_row_restart(row->setting))
 			launcher.restart_needed = 1;
+#ifdef HALO_HALO2
+		/* (HALO 2 MENUS, HALO 3 MENUS: the game's row on PLAY plays the
+		set picked) */
+		if (!strcmp(settings_row_key(row->setting), "halo2.menus") ||
+			!strcmp(settings_row_key(row->setting), "halo3.menus"))
+		{
+			title_rows_follow();
+		}
+#endif
 		/* (display.preset: port_config.c's config_presets_apply) */
 		if (!strcmp(settings_row_key(row->setting), "display.preset"))
 		{
@@ -7363,6 +7478,9 @@ void launcher_at_start(void)
 		return;
 	command_line(&setup, &play_now, mode, sizeof(mode), &joining);
 	set_root(platform_data_root());
+#ifdef HALO_HALO2
+	title_rows_move_default();
+#endif
 	modes_find();
 	launcher.mode = mode_default();
 	if (mode[0])
@@ -7385,6 +7503,11 @@ void launcher_at_start(void)
 		const char *set = NULL;
 		int game = halo2_files_pick(named, &set), index = game ? mode_find(named) : -1;
 
+		/* (a pick by its set: its game's row plays that set this run, or,
+		with its files not here, the setup screen says so; never the other
+		set's in its place) */
+		if (game && set && index >= 0 && !title_row_pick(named))
+			index = -1;
 		if (game && (index < 0 || !launcher.modes[index].installed))
 		{
 			snprintf(picked_why, sizeof(picked_why), "Halo %d's files aren't here. %s", game,

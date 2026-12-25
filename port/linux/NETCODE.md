@@ -68,8 +68,10 @@ with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
   won ends the round as in multiplayer, and the next round is the
   campaign's next level.
 
-  Cutscenes are skipped by vote: more than half the machines must press
-  skip. The host then reverts as single player does, but keeps its clock
+  Cutscenes are skipped by vote: more than half the players must press
+  skip. A client's vote says which of its players voted and how many it
+  has, in what was the message's padding; an older client sends 0 there and
+  counts as one vote, so the change takes no version. The host then reverts as single player does, but keeps its clock
   moving forward (the netcode depends on that) and moves the script
   threads' wake times along with it. The object, device and name syncs
   bring the clients up to date.

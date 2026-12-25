@@ -12647,13 +12647,16 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 stands them so). Out of the way are the scenario's machine placements (0x138, 0x88 each; their palette 0x144) that
 start open - the placement's device flags (0x70) bit 0, or its position group's (0x6E; the device groups 0x12C, 0x28
 each) initial value (0x20) - and its automatic doors, which open for whoever comes: powered (device flags bit 1 clear),
-operating by themselves (machine flags 0x74, bit 0 clear), a door (the machine's 0x190: 0) with a radius (0x18C). The
-others are shut: walls across their way. The count */
+operating by themselves (machine flags 0x74, bit 0 clear), a door (the machine's 0x190: 0) with a radius (0x18C) -, and
+the doors a switch opens: a shut machine whose position group a control placement (0x168, 0x78 each; its group at
+0x6E) has too - the players open it in the game, and a computer player that comes to it from its switch's side does
+(h3_campaign_devices.inc); HALO_H3_NAV_SWITCH_DOORS=0: those shut, as before. The others are shut: walls across their
+way. The count */
 H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3], boolean *shut, long maximum)
 {
 	struct h3_cache *cache = build->cache;
-	long count, palette_count, group_count = 0, found = 0, i;
-	unsigned long placements, palette, groups = 0;
+	long count, palette_count, group_count = 0, control_count = 0, found = 0, i, k;
+	unsigned long placements, palette, groups = 0, controls = 0;
 
 	if (h3_cache_read16(cache, build->scenario) != 1 || env_float("HALO_H3_NAV_DOORS", 1.0f) == 0.0f ||
 		!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_MACHINES), 0x88, &count, &placements) ||
@@ -12663,12 +12666,17 @@ H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3]
 	}
 	if (!h3_cache_block(cache, build->scenario + H3_SCNR(0x12C), 0x28, &group_count, &groups))
 		group_count = 0;
+	if (env_float("HALO_H3_NAV_SWITCH_DOORS", 1.0f) == 0.0f || env_float("HALO_H3_SWITCHES", 1.0f) == 0.0f ||
+		!h3_cache_block(cache, build->scenario + H3_SCNR(0x168), 0x78, &control_count, &controls))
+	{
+		control_count = 0;
+	}
 	for (i = 0; i < count && found < maximum; i++)
 	{
 		unsigned char e[0x88];
 		struct h3_cache_tag t;
 		long tag, index, group;
-		boolean open, automatic;
+		boolean open, automatic, switched = FALSE;
 
 		if (!h3_cache_read(cache, placements + 0x88 * (unsigned long)i, 0x88, e))
 			continue;
@@ -12684,11 +12692,19 @@ H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3]
 			open = h3_cache_readf(cache, groups + 0x28 * (unsigned long)group + 0x20) > 0.5f;
 		automatic = !(read32(e + 0x70) & 2) && !(read32(e + 0x74) & 1) && h3_cache_read16(cache, t.address + 0x190) == 0 &&
 			h3_cache_readf(cache, t.address + 0x18C) > 0.0f;
+		for (k = 0; k < control_count && group >= 0 && !switched; k++)
+		{
+			unsigned char c[0x78];
+
+			switched = h3_cache_read(cache, controls + 0x78 * (unsigned long)k, 0x78, c) && (short)read16(c) >= 0 && !(read32(c + 4) & 0x9) &&
+				(short)read16(c + 0x6E) == group;
+		}
 		memcpy(places[found], e + 8, 12);
-		shut[found] = !open && !automatic;
+		shut[found] = !open && !automatic && !switched;
 		platform_log("h3 level: nav: %s at %.1f %.1f %.1f %s", tag_short_name(h3_cache_tag_name(cache, tag)), readf(e + 8), readf(e + 12),
 			readf(e + 16), open ? "starts open: the way under it stays walkable" : automatic ?
-			"is an automatic door: the way under it stays walkable" : "is shut: no way across it");
+			"is an automatic door: the way under it stays walkable" : switched ? "is opened by a switch: the way under it stays walkable" :
+			"is shut: no way across it");
 		found++;
 	}
 	return found;
@@ -27852,6 +27868,33 @@ H3_ALIGN static short netgame_path(struct netgame *ng, char const *path)
 	return (short)ng->path_count++;
 }
 
+/* a team's Capture the Flag stand whose placement names a parent object that is a vehicle the level places: where that
+vehicle is placed (netgame_gather; h3_gametypes.c keeps the stand on the vehicle made there) */
+static struct { boolean known; float place[3]; } h3_ctf_stand_parents[2];
+
+/* each team's Capture the Flag stand as the level places it for symmetric games ([0]) and for asymmetric ones - One
+Flag - ([1]): a flag placement says which games it is for (every game, symmetric games only, asymmetric games only).
+own: the asymmetric one is a placement for asymmetric games only */
+static struct { boolean known[2], own; float place[2][3]; } h3_ctf_stand_places[2];
+
+boolean h3_level_ctf_stand_place(short team, boolean asymmetric, float place[3], boolean *own)
+{
+	if (team < 0 || team > 1 || !h3_ctf_stand_places[team].known[asymmetric ? 1 : 0])
+		return FALSE;
+	memcpy(place, h3_ctf_stand_places[team].place[asymmetric ? 1 : 0], 3 * sizeof(float));
+	if (own)
+		*own = asymmetric && h3_ctf_stand_places[team].own;
+	return TRUE;
+}
+
+boolean h3_level_ctf_stand_parent(short team, float place[3])
+{
+	if (team < 0 || team > 1 || !h3_ctf_stand_parents[team].known)
+		return FALSE;
+	memcpy(place, h3_ctf_stand_parents[team].place, sizeof(h3_ctf_stand_parents[team].place));
+	return TRUE;
+}
+
 /* Halo 3's game types by the multiplayer objects a map places (scenery and
 crates under objects\multi\<game type>\): counted for the log's summary of
 what the map supports and what this engine plays of it */
@@ -27886,9 +27929,14 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	long i;
 	/* (each flag's: a CTF flag stand placed for asymmetric games only 1, or no team's 2) */
 	unsigned char flag_spare[NETGAME_MAXIMUM_STARTS];
+	/* (... and the object name its placement names as its parent, NONE: none) */
+	short flag_parent[NETGAME_MAXIMUM_STARTS];
 
 	memset(ng, 0, sizeof(*ng));
 	memset(flag_spare, 0, sizeof(flag_spare));
+	memset(flag_parent, 0xFF, sizeof(flag_parent));
+	memset(h3_ctf_stand_parents, 0, sizeof(h3_ctf_stand_parents));
+	memset(h3_ctf_stand_places, 0, sizeof(h3_ctf_stand_places));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
 	{
@@ -28178,14 +28226,40 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 						/* (the placement's symmetry, just before its multiplayer properties: 0 every game, 1
 						symmetric games only, 2 asymmetric games only - the MCC and 360 files alike) */
 						unsigned char symmetry[4];
+						unsigned long games = 0;
 
 						if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x34,
-								sizeof(symmetry), symmetry) && read32(symmetry) == 2)
+								sizeof(symmetry), symmetry))
 						{
-							flag_spare[ng->flag_count - 1] = 1;
+							games = read32(symmetry);
 						}
+						if (games == 2)
+							flag_spare[ng->flag_count - 1] = 1;
 						else if (!(team >= 0 && team < 8))
 							flag_spare[ng->flag_count - 1] = 2;
+						/* (a team's stand for each kind of game: the first placed for it; one placed for asymmetric
+						games only before one placed for every game) */
+						if (team >= 0 && team < 8 && games <= 2)
+						{
+							int kind;
+
+							for (kind = 0; kind < 2; kind++)
+							{
+								boolean only = games == (unsigned long)(kind ? 2 : 1);
+
+								if (games == (unsigned long)(kind ? 1 : 2) || (h3_ctf_stand_places[f->team].known[kind] && !(kind && only && !h3_ctf_stand_places[f->team].own)))
+									continue;
+								h3_ctf_stand_places[f->team].known[kind] = TRUE;
+								memcpy(h3_ctf_stand_places[f->team].place[kind], f->position, sizeof(f->position));
+								if (kind && only)
+									h3_ctf_stand_places[f->team].own = TRUE;
+							}
+						}
+						/* (the placement's parent object, an object name's index: in its multiplayer properties - Sandtrap's
+						stands name their Elephants there -, else the object placement's own at 0x46) */
+						flag_parent[ng->flag_count - 1] = (short)read16(mp + 0x12);
+						if (flag_parent[ng->flag_count - 1] < 0 && h3_cache_read(cache, placements + blocks[b].size * i + 0x46, 2, symmetry))
+							flag_parent[ng->flag_count - 1] = (short)read16(symmetry);
 						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f%s",
 							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2],
 							flag_spare[ng->flag_count - 1] == 1 ? " (asymmetric games only)" : "");
@@ -28259,9 +28333,40 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 				continue;
 			}
 			flag_spare[kept] = flag_spare[a];
+			flag_parent[kept] = flag_parent[a];
 			ng->flags[kept++] = ng->flags[a];
 		}
 		ng->flag_count = kept;
+	}
+	/* a CTF stand's parent object: the vehicle placement of that name (0x2 of each), where it is placed */
+	{
+		long a, vehicle_count;
+		unsigned long vehicles;
+
+		if (!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_VEHICLES), 0xA8, &vehicle_count, &vehicles))
+			vehicle_count = 0;
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			short team = ng->flags[a].team;
+			long v;
+
+			if (ng->flags[a].type != 0 || flag_parent[a] < 0 || team < 0 || team > 1 || h3_ctf_stand_parents[team].known)
+				continue;
+			for (v = 0; v < vehicle_count; v++)
+			{
+				unsigned char e[0x14];
+
+				if (h3_cache_read(cache, vehicles + 0xA8 * (unsigned long)v, sizeof(e), e) && (short)read16(e + 2) == flag_parent[a] &&
+					(short)read16(e) >= 0)
+				{
+					h3_ctf_stand_parents[team].known = TRUE;
+					memcpy(h3_ctf_stand_parents[team].place, e + 8, 12);
+					break;
+				}
+			}
+			platform_log("h3 level: netgame: CTF flag stand of team %d names object %d as its parent: %s", (int)team, (int)flag_parent[a],
+				v < vehicle_count ? "a vehicle the level places" : "no vehicle placement of that name");
+		}
 	}
 	ng->multiplayer = ng->start_count > 0;
 	if (ng->multiplayer)
