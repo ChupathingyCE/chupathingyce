@@ -5538,49 +5538,46 @@ over the base's; NONE when its option is not one of these: 0 default (base
 x detail x 4.59, alpha their product), 1 detail blend (the details blended
 by the base's alpha), 7 two detail and 9 two detail black point (base x
 detail x detail 2 x 4.59 squared; 9's alpha the base's black point) */
-/* a sky layer's product of its base map alone (h3_sky_maps.inc): the base as the product's rule takes it, its alpha
-kept. The layer's other maps are not in it - each is drawn with it by its own transform, sampler and animation.
-One a layer: the make tells its record what it found of the base's alpha */
-H3_ALIGN static long bitmap_product_base(struct build *build, int option, long base_tag, long record)
+/* a sky layer's product turned into a product of its base map alone (h3_sky_maps.inc): the base as the product's rule
+takes it, its alpha kept. The layer's other maps are not in it - each is drawn with it by its own transform, sampler
+and animation. The product is the one bitmap_product made for the layer, so the level's bitmaps - and every tag
+numbered after them, the sandbox's weapons among them - are the same whether or not the sky's maps are drawn here: a
+dedicated server, a device without the material passes and HALO_H3_SKY_MAPS=0 make the one map, and a network game
+needs the same tag numbers on every machine. Its detail maps' bitmaps are made, as for the one map, and not drawn.
+FALSE (the layer drawn as one map): no product, or one made for another shader earlier that draws it as one map */
+H3_ALIGN static boolean bitmap_product_base(struct build *build, long product, boolean made_now, long record)
 {
 	struct bitmap *b;
-	long index, source;
 	int i;
 
-	if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE || record == NONE)
-		return NONE;
-	source = bitmap_for_mode(build, base_tag, 2);
-	if (source == NONE)
-		return NONE;
-	b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
-	if (!b)
-		return NONE;
-	build->bitmaps = b;
-	index = build->bitmap_count++;
-	b = &build->bitmaps[index];
-	memset(b, 0, sizeof(*b));
-	b->h3_tag = NONE;
-	b->composite = TRUE;
-	b->product = TRUE;
+	if (product == NONE)
+		return FALSE;
+	b = &build->bitmaps[product];
+	if (record == NONE)
+	{
+		/* (a shader not drawn here whose maps are a drawn layer's: rare - drawn as that layer's base) */
+		if (b->product_base)
+			platform_log("h3 sky maps: %s: also another shader's map, drawn as its base alone there", b->path);
+		return FALSE;
+	}
+	if (!b->product || b->sources[0] == NONE)
+		return FALSE;
+	if (b->product_base)
+		return TRUE;
+	if (!made_now)
+	{
+		platform_log("h3 sky maps: %s: its map is another shader's, drawn as one map: this layer too", b->path);
+		return FALSE;
+	}
 	b->product_base = TRUE;
 	b->sky_maps_plus_one = (short)(record + 1);
-	b->product_option = (short)option;
-	b->page = NONE;
-	b->scale_source = NONE;
-	b->shader = NONE;
-	for (i = 0; i < 4; i++)
-		b->detail_sources[i] = NONE;
-	b->sources[0] = source;
 	b->sources[1] = b->sources[2] = NONE;
-	b->sources[3] = base_tag;
-	b->sources[4] = b->sources[5] = NONE;
 	for (i = 0; i < 4; i++)
 		b->source_scales[i] = 1.0f;
-	b->product_tint[0] = b->product_tint[1] = b->product_tint[2] = 1.0f;
 	b->needs_alpha = TRUE;
-	build->bitmaps[source].needs_alpha = TRUE;
-	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s base %ld", tag_short_name(h3_cache_tag_name(build->cache, base_tag)), record);
-	return index;
+	build->bitmaps[b->sources[0]].needs_alpha = TRUE;
+	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s base %ld", tag_short_name(h3_cache_tag_name(build->cache, b->sources[3])), record);
+	return TRUE;
 }
 
 H3_ALIGN static long bitmap_product(struct build *build, int option, long base_tag, float const *base_scale, long detail_tag,
@@ -5606,7 +5603,7 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	{
 		struct bitmap const *o = &build->bitmaps[i];
 
-		if (o->product && !o->product_base && o->product_option == option && option < 100 && o->sources[3] == base_tag &&
+		if (o->product && o->product_option == option && option < 100 && o->sources[3] == base_tag &&
 			o->sources[4] == detail_tag && o->sources[5] == (option ? detail2_tag : NONE))
 		{
 			return i;
@@ -7019,12 +7016,11 @@ flash_done:
 			/* (its detail drawn with it, sliding: h3_sky_maps.inc) */
 			long maps_record = option == 100 && !build->menu_level ? h3sm_layer(build, postprocess, template_tag, name, 100, "self_illum_map",
 				"self_illum_detail_map", NULL, illum_scale, blend_mode, FALSE) : NONE;
-			long product = maps_record != NONE ? bitmap_product_base(build, option, illum_tag, maps_record) : NONE;
+			long bitmaps_before = build->bitmap_count;
+			long product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
 
-			if (product != NONE)
+			if (bitmap_product_base(build, product, build->bitmap_count > bitmaps_before && product == build->bitmap_count - 1, maps_record))
 				build->shaders[build->shader_count].sky_maps_plus_one = (short)(maps_record + 1);
-			else
-				product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
 			s = &build->shaders[build->shader_count];
 			if (product != NONE)
 			{
@@ -7134,13 +7130,12 @@ flash_done:
 			(made_option == 0 || second_tag != NONE) ?
 			h3sm_layer(build, postprocess, template_tag, name, made_option, "base_map", "detail_map",
 				made_option == 0 ? NULL : with_overlay ? "detail_map_overlay" : "detail_map2", base_scale, blend_mode, sky_layer && blend_mode == 1) : NONE;
-		long product = maps_record != NONE ? bitmap_product_base(build, made_option, base_tag, maps_record) : NONE;
+		long bitmaps_before = build->bitmap_count;
+		long product = bitmap_product(build, made_option, base_tag, base_scale, detail_tag, detail_scale, second_tag,
+			with_overlay ? overlay_scale : detail2_scale);
 
-		if (product != NONE)
+		if (bitmap_product_base(build, product, build->bitmap_count > bitmaps_before && product == build->bitmap_count - 1, maps_record))
 			build->shaders[build->shader_count].sky_maps_plus_one = (short)(maps_record + 1);
-		else
-			product = bitmap_product(build, made_option, base_tag, base_scale, detail_tag, detail_scale, second_tag,
-				with_overlay ? overlay_scale : detail2_scale);
 
 		if (product != NONE && sky_layer)
 		{
@@ -17862,7 +17857,15 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		}
 		sky_alpha_empty = b->sky_layer && !alpha_real;
 		if (b->product_base && b->sky_maps_plus_one)
+		{
+			long si;
+
 			h3sm_alpha_one(b->sky_maps_plus_one - 1, sky_alpha_empty);
+			/* (and every other layer drawn with this base: bitmap_product gave them the same product) */
+			for (si = 0; si < build->shader_count; si++)
+				if (build->shaders[si].sky_maps_plus_one && build->shaders[si].bitmap != NONE && &build->bitmaps[build->shaders[si].bitmap] == b)
+					h3sm_alpha_one(build->shaders[si].sky_maps_plus_one - 1, sky_alpha_empty);
+		}
 	}
 	for (y = 0; y < h; y++)
 	{
