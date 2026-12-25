@@ -1,8 +1,9 @@
-"""The files a server's download carries besides the program: the example
-custom game type (server/gametypes, unpacked as admin/gametypes) reads with
-the server's own reader, every playlist's game types are a built-in's or a
-shipped game type file's, and the README's links into docs/ name pages the
-download has (tools/ci_build.py's server_dist copies them)."""
+"""What a new server has besides the program: the example custom game type
+(server/gametypes, the text the server writes into admin/gametypes at its
+first start, never a file of the download: admin/ is the host's) reads with
+the server's own reader, every playlist's game types are a built-in's or
+that example, and the README's links into docs/ name pages the download has
+(tools/ci_build.py's server_dist copies them)."""
 
 import re
 import shutil
@@ -34,6 +35,11 @@ int main(int argc, char **argv)
 	size_t size;
 	int index;
 
+	if (argc == 2 && !strcmp(argv[1], "example"))
+	{
+		printf("%s\n%s", server_gametype_example_name, server_gametype_example_text);
+		return 0;
+	}
 	if (!file)
 		return 2;
 	size = fread(text, 1, sizeof(text) - 1, file);
@@ -78,7 +84,7 @@ def reader(tmp_path_factory):
     assert result.returncode == 0, result.stderr
 
     def read(kind, path):
-        run = subprocess.run([str(binary), kind, str(path)], capture_output=True, text=True)
+        run = subprocess.run([str(binary), kind] + ([str(path)] if path else []), capture_output=True, text=True)
         return run.returncode, run.stdout
 
     return read
@@ -101,6 +107,15 @@ def test_the_example_game_type_reads(reader):
     assert output.startswith("base team_slayer\n")
     for line in ('name = "Snipers"', "score_limit = 50", 'weapon_set = "sniping"', 'red = "none"'):
         assert line in output, output
+    # (the server's own copy, written at a first start, is this file)
+    status, output = reader("example", None)
+    assert status == 0 and output == "example_snipers\n" + files[0].read_text()
+    admin = (HOST / "server_admin.c").read_text()
+    first = admin[admin.index("void server_admin_first_start(void)"):]
+    first = first[:first.index("\n}\n")]
+    # (only into a folder it has just made: never over a host's file)
+    assert "if (!CreateDirectoryA(game_path, NULL))\n\t\treturn;" in first and "server_gametype_example_text" in first
+    assert "server_admin_first_start();" in (HOST / "dedicated.c").read_text()
 
 
 def test_every_playlist_names_game_types_the_download_has(reader):
@@ -126,7 +141,8 @@ def test_the_download_has_what_its_readme_links_to():
     dist = build[build.index("def server_dist("):]
     dist = dist[:dist.index("write_licenses(dist")]
     assert '(ROOT / "server/docs").glob("*.md")' in dist and 'dist / "docs"' in dist
-    assert '(ROOT / "server/gametypes").glob("*.toml")' in dist and 'dist / "admin" / "gametypes"' in dist
+    # (nothing of the host's own folders: an update would write over it)
+    assert '"admin"' not in dist
     # (the docs say where a host finds them)
     for page in (SERVER / "docs" / "playlists.md", ROOT / "docs" / "site" / "pages" / "hosting-and-servers.md"):
         text = page.read_text()

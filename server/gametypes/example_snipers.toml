@@ -7,7 +7,8 @@
 # Make your own under another name: copy this file, or on the console
 #   sv_gametype_new my_snipers example_snipers
 #   sv_gametype_set my_snipers score_limit 25
-# or use the control panel. A new download puts this example back as it was.
+# or use the control panel. The server wrote this file once, at its first
+# start: it is yours to change or delete.
 # sv_gametype example_snipers lists every setting there is.
 base = "team_slayer"
 name = "Snipers"

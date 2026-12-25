@@ -580,6 +580,7 @@ static void initialize(
 	dedicated.start_time = system_milliseconds();
 	if (!playlist || !playlist[0])
 		return;
+	server_admin_first_start();
 	/* (a settings file that cannot be read is left out, and logged: the
 	server starts as it would without one) */
 	if (!server_admin_read_settings(&settings))

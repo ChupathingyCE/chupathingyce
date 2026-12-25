@@ -15,6 +15,45 @@ text the control API was sent.
 
 /* ---------- the built-in game types */
 
+/* the example custom game type the server writes at its first start
+(server_admin_first_start; server/gametypes/example_snipers.toml is this
+text, and tools/test_server_download_files.py holds the two together) */
+const char server_gametype_example_name[] = "example_snipers";
+const char server_gametype_example_text[] =
+	"# example_snipers: a custom game type, to show how one is made.\n"
+	"#\n"
+	"# A game type file starts from a built-in (base) and changes what it likes.\n"
+	"# A playlist then names it like a built-in: \"bloodgulch example_snipers\"\n"
+	"# (playlists/custom_game_types.txt does). Players need nothing new.\n"
+	"#\n"
+	"# Make your own under another name: copy this file, or on the console\n"
+	"#   sv_gametype_new my_snipers example_snipers\n"
+	"#   sv_gametype_set my_snipers score_limit 25\n"
+	"# or use the control panel. The server wrote this file once, at its first\n"
+	"# start: it is yours to change or delete.\n"
+	"# sv_gametype example_snipers lists every setting there is.\n"
+	"base = \"team_slayer\"\n"
+	"name = \"Snipers\"\n"
+	"score_limit = 50\n"
+	"time_limit = 15\n"
+	"\n"
+	"[players]\n"
+	"respawn_time = 5\n"
+	"\n"
+	"[items]\n"
+	"weapon_set = \"sniping\"\n"
+	"\n"
+	"[indicators]\n"
+	"players_on_radar = \"none\"\n"
+	"\n"
+	"[team_play]\n"
+	"friendly_fire = \"on\"\n"
+	"auto_balance = true\n"
+	"\n"
+	"[vehicles]\n"
+	"red = \"none\"\n"
+	"blue = \"none\"\n";
+
 const struct server_builtin server_builtins[] =
 {
 	{ "slayer", SERVER_ENGINE_SLAYER },

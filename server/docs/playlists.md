@@ -128,8 +128,9 @@ score and time limits, lives, health, weapons, vehicles, the motion
 tracker and the rest of the game's own editor. A playlist names it by its
 file's name, like a built-in. Players need nothing new.
 
-The download has one to look at, `admin/gametypes/example_snipers.toml`,
-and a playlist that plays it, `playlists/custom_game_types.txt`.
+There is one to look at: the server writes
+`admin/gametypes/example_snipers.toml` at its first start (yours to change
+or delete from then on), and `playlists/custom_game_types.txt` plays it.
 
 **Make one, on a server you reach by SSH.** In the data folder, with the
 server running:

@@ -110,7 +110,7 @@ A game type you made in the game works as well. The game saves each one as `game
 scp team_snipers.toml you@your-server:/path/to/data/admin/gametypes/
 ```
 
-The server download has an example, `admin/gametypes/example_snipers.toml`, and a playlist that plays it.
+The server writes an example at its first start, `admin/gametypes/example_snipers.toml`, and the download has a playlist that plays it.
 
 All the steps: [Custom game types](https://github.com/ChupathingyCE/chupathingyce/blob/main/server/docs/playlists.md#custom-game-types).
 

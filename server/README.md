@@ -41,9 +41,8 @@ small VPS will do.
 ## Quick start
 
 1. Download the server for your machine and unpack it. You get
-   `chupathingyce-server`, a `playlists` folder, an example custom game
-   type (`admin/gametypes`), `blocked_names.txt`, this README, the `docs`
-   folder and the license files.
+   `chupathingyce-server`, a `playlists` folder, `blocked_names.txt`, this
+   README, the `docs` folder and the license files.
 2. Make a data folder with a `maps` folder in it, and copy in the game's
    `ui.map` and the multiplayer maps (all of them: about 300 MB). Use the
    maps of the North American (NTSC) Xbox disc, as the players do. Halo PC
@@ -253,7 +252,7 @@ copied from a game's save folder, and a playlist names it like a built-in.
 
 Stop the server, unpack the new download over the old one, and start it
 again. Your settings, playlists and game types are in `admin/`, which a
-download never touches, except its one example game type. The `playlists`
+download never touches. The `playlists`
 folder is the server's own and is replaced: a playlist you changed on the
 console or in the panel was saved in `admin/playlists/` and stays yours.
 With Docker, `docker compose pull && docker compose up -d`.

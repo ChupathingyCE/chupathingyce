@@ -242,6 +242,28 @@ static void make_folder(
 	}
 }
 
+static boolean write_text(char const *folder, char const *path, char const *text, char *problem, long problem_size);
+
+/* a server's first start in its data folder (no admin/gametypes there
+yet): the folder made, with the example custom game type in it. Once: the
+file is the host's from then on, and an update never writes over it (a
+download carries no file of the host's folders, tools/package_check.py) */
+void server_admin_first_start(void)
+{
+	char game_path[ADMIN_PATH_SIZE + 8];
+	char path[ADMIN_PATH_SIZE];
+	char problem[256];
+
+	xbox_path(ADMIN_FOLDER, game_path, sizeof(game_path));
+	CreateDirectoryA(game_path, NULL);
+	xbox_path(GAMETYPES_FOLDER, game_path, sizeof(game_path));
+	/* (made now: not there before) */
+	if (!CreateDirectoryA(game_path, NULL))
+		return;
+	snprintf(path, sizeof(path), "%s/%s.toml", GAMETYPES_FOLDER, server_gametype_example_name);
+	write_text(GAMETYPES_FOLDER, path, server_gametype_example_text, problem, sizeof(problem));
+}
+
 /* a file written whole: a new file beside it, then renamed over it, so a
 reader sees the old or the new one, never half of one. TRUE, else FALSE and
 why in problem (nothing changed) */
