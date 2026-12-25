@@ -1857,6 +1857,21 @@ static const struct config_setting config_settings[] =
 		"Halo 2 mode only: the Subtitles choice in Halo 2's settings, \"auto\"\n"
 		"(the default, Automatic), \"on\" or \"off\". Cutscene lines show only\n"
 		"when it is \"on\"." },
+	/* (Halo 2 mode's chosen skulls: h2_skulls.c's chosen_mask reads it once,
+	h2_skull_choose writes it as the Campaign screen's EXTRAS change) */
+	{ "game.h2_skulls", _config_integer, "0", "HALO_H2_SKULLS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the skulls chosen in the Campaign screen's EXTRAS, a\n"
+		"mask: 1 Envy, 2 Grunt Birthday Party, 4 Assassins, 8 Thunderstorm, 16\n"
+		"Famine, 32 IWHBYD, 64 Blind, 128 Ghost, 256 Black Eye, 512 Catch, 1024\n"
+		"Sputnik, 2048 Iron, 4096 Mythic, 8192 Anger, 16384 Whuppopotamus. 0,\n"
+		"the default, is none. Campaign levels only." },
+	/* (h2_level.c's h2_level_blue_windshield) */
+	{ "game.h2_blue_windshield", _config_boolean, "false", "HALO_H2_BLUE_WINDSHIELD", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: true draws a vehicle's glass as earlier versions did,\n"
+		"a blue sheet with the reflection added, in place of Halo 2's tinted\n"
+		"glass. From the next level." },
 #endif
 	{ "game.defaults_answered", _config_integer, "0", "HALO_DEFAULTS_ANSWERED", _environment_value, _platform_all,
 		"Chupathingy sets this after it asks about changed defaults.\n"
@@ -2461,6 +2476,34 @@ static const struct config_setting config_settings[] =
 		"default): the Xbox's last title update's, on Xbox and MCC maps alike;\n"
 		"MCC's maps have them already. \"disc\": the Xbox disc's, before any\n"
 		"update. From the next map. Set it as the host has it." },
+#endif
+#if defined(HALO_HALO2) || defined(HALO_ARK)
+	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
+	change) */
+	{ "halo2.materials", _config_string, "\"full\"", "HALO_H2_MATERIALS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: how a Halo 2 level's materials are drawn: \"full\" (the\n"
+		"default, as Halo 2 draws them) or \"cheap\". Changes at once." },
+	/* (h2_shadows.c's h2_shadows_tier; empty is each build's own) */
+	{ "halo2.shadows", _config_string, "\"\"", "HALO_H2_SHADOWS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (cast from\n"
+		"the level's sun, as Halo 2's), \"cheap\" (as the Xbox draws Halo's) or\n"
+		"\"off\". Empty, the default, is \"full\" on computers and \"off\" on\n"
+		"Android and the Vita. Changes at once." },
+	/* (ragdolls_props.c's props_tier) */
+	{ "halo2.physics", _config_string, "\"\"", "HALO_H2_PHYSICS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: whether a Halo 2 level's crates and other loose\n"
+		"objects move: \"full\", \"reduced\" (fewer at once) or \"off\" (each stays\n"
+		"where the level puts it). Empty, the default, is \"full\" (\"reduced\"\n"
+		"on the Vita). Changes at once." },
+	/* (player_models.c's player_models_enabled, read once) */
+	{ "halo2.player_models", _config_boolean, "false", "HALO_PLAYER_MODELS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: true turns on the player models from the maps folder.\n"
+		"false, the default, plays every player as the Spartan. At the next\n"
+		"start." },
 #endif
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
@@ -3115,12 +3158,14 @@ static const struct config_setting config_settings[] =
 		"Log texture uploads." },
 	{ "debug.texture_no_cache", _config_boolean, "false", "HALO_TEXTURE_NO_CACHE", _environment_set_is_true, _platform_all,
 		"Upload textures again every time they are used." },
-	{ "debug.sample_seconds", _config_real, "0.0", "HALO_SAMPLE", _environment_value, _platform_android,
-		"Log where every game thread is this often, in seconds. 0 never does." },
 #ifdef HALO_SWITCH_CONSOLE
 	/* the Switch's: read by the deko3d renderer in the guest
 	(port/switch/guest/d3d8_dk.c, nv2a_psh_dk.c) and by the host from
 	config.toml itself (port/switch/host/host_main.c, host_dk.c) */
+	/* (the Switch host's sampler, host_debug.c, which logs that it is not
+	built there; the Android one went with the old guest build) */
+	{ "debug.sample_seconds", _config_real, "0.0", "HALO_SAMPLE", _environment_value, _platform_android,
+		"Log where every game thread is this often, in seconds. 0 never does." },
 	{ "debug.log_files", _config_boolean, "true", "HALO_LOG_FILES", _environment_value, _platform_android,
 		"Write the logs to files: debug.txt next to the data, and halo.log.\n"
 		"false writes neither, which saves the card a write for each line. Then\n"
@@ -3381,7 +3426,7 @@ static const struct
 #endif
 	{ "shadowrun", 0,
 		"The Shadowrun prototype's mode: which build's look, where they differ." },
-#ifdef HALO_HALO2
+#if defined(HALO_HALO2) || defined(HALO_ARK)
 	{ "halo2", 0,
 		"Halo 2 mode's own." },
 #endif
@@ -6121,6 +6166,11 @@ static const struct
 	{ "shadowrun.version", { "complete", "2004", "2005", "r6", NULL }, "\"complete\"" },
 #ifdef HALO_HALO2
 	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
+#endif
+#if defined(HALO_HALO2) || defined(HALO_ARK)
+	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
+	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
+	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },
 #endif
 	{ "shadowrun.menus", { "2004", "2005", "r6", NULL }, "\"r6\"" },
 	{ "shadowrun.campaign", { "artifact", "sp2", NULL }, "\"artifact\"" },

@@ -158,7 +158,7 @@ enum h2_materials_tier h2_materials_tier(void)
 
 		settings_seen = halo_settings_generation;
 		if (!setting || !*setting)
-			setting = config_string("graphics.h2_materials");
+			setting = config_string("halo2.materials");
 		if (setting && !strcmp(setting, "full"))
 			tier = _h2_materials_full;
 		else if (setting && !strcmp(setting, "cheap"))
