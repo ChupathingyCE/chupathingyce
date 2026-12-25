@@ -41,7 +41,7 @@ def test_the_players_own_row_pulses():
 def test_it_opens_before_a_respawn_and_hides_the_hud():
     text = read(HUD)
     rule = function(text, "int h2_hud_scores_open(")
-    assert "respawn_timer <= TICKS_PER_SECOND" in rule and "3 * TICKS_PER_SECOND" in rule
+    assert "respawn_timer / TICKS_PER_SECOND <= 1" in rule and "3 * TICKS_PER_SECOND" in rule
     draw = function(text, "int h2_hud_draw(")
     assert "game_engine_scores_open_fraction(local_player_index) >= 1.0f" in draw
 
