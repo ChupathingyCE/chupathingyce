@@ -213,10 +213,10 @@ modes field, docs/delta/peer.md, "Game modes"): a bit a game type it plays by
 OpenCE's version 35 rules. A host's game needs the bits of its mode and of
 Hardcore (network_rules_modes_needed); a machine without them is refused
 (network_rules_mode_refusal). NETWORK_RULES_MODES_PLAYED is what this build
-plays: SWAT and Hardcore where their rules are compiled in (source/game/
-game_modes.c, HALO_GAME_BROWSER: docs/modes.md), none elsewhere (the
-consoles, which leave such a game with the plain notice); Gun Game and
-Infection are left */
+plays: SWAT, Hardcore and Gun Game where their rules are compiled in
+(source/game/game_modes.c, HALO_GAME_BROWSER: docs/modes.md), none elsewhere
+(the consoles, which leave such a game with the plain notice); Infection
+is left */
 enum
 {
 	NETWORK_RULES_MODES_SWAT = 0x01,
@@ -225,7 +225,7 @@ enum
 	NETWORK_RULES_MODES_INFECTION = 0x08
 };
 #ifdef HALO_GAME_BROWSER
-#define NETWORK_RULES_MODES_PLAYED (NETWORK_RULES_MODES_SWAT | NETWORK_RULES_MODES_HARDCORE)
+#define NETWORK_RULES_MODES_PLAYED (NETWORK_RULES_MODES_SWAT | NETWORK_RULES_MODES_HARDCORE | NETWORK_RULES_MODES_GUN_GAME)
 #else
 #define NETWORK_RULES_MODES_PLAYED 0
 #endif
@@ -289,6 +289,56 @@ char const *network_rules_modes_name(unsigned needed);
 before Hardcore's), or NULL when it plays all of it: the reason a client of
 this build leaves such a game */
 char const *network_rules_modes_unplayed(unsigned needed);
+
+/* ---------- the game modes' rules (docs/modes.md): Gun Game
+
+OpenCE's version 35 rules, written from our own specification of them. What
+needs no game to decide is here: Gun Game's weapon list, its levels, when
+a weapon is spent and what a death does to a score.
+source/game/game_modes.c asks. */
+
+/* Gun Game's weapons, strongest first: the eight a custom loadout names */
+enum
+{
+	NETWORK_RULES_GUN_ROCKET_LAUNCHER = 0,
+	NETWORK_RULES_GUN_SHOTGUN,
+	NETWORK_RULES_GUN_SNIPER_RIFLE,
+	NETWORK_RULES_GUN_PLASMA_RIFLE,
+	NETWORK_RULES_GUN_ASSAULT_RIFLE,
+	NETWORK_RULES_GUN_NEEDLER,
+	NETWORK_RULES_GUN_PLASMA_PISTOL,
+	NETWORK_RULES_GUN_PISTOL,
+	NETWORK_RULES_GUN_GAME_WEAPONS
+};
+/* the weapon order byte */
+enum
+{
+	NETWORK_RULES_WEAPON_ORDER_STRONGEST = 0,
+	NETWORK_RULES_WEAPON_ORDER_WEAKEST,
+	NETWORK_RULES_WEAPON_ORDER_RANDOM
+};
+/* a game's weapon list: of the eight, those the map has (has: a bit each,
+by its number above), strongest first, or weakest first; a random game's is
+the strongest first one, which its host then shuffles
+(network_rules_gun_game_shuffle) and no other machine can know: only its
+length counts there. Returns the length, 0 for a map with none of them */
+int network_rules_gun_game_list(unsigned has, int order, uint8_t *list);
+/* the host's shuffle of a random game's list: random(context, count) is a
+number from 0 to count - 1, of a source the game's machines do not share */
+void network_rules_gun_game_shuffle(uint8_t *list, int length, unsigned (*random)(void *context, unsigned count),
+	void *context);
+/* a player's level, by their Slayer score: 0 to the list's last */
+int network_rules_gun_game_level(long score, int length);
+/* whether the weapon in hand is spent, so the host gives another: one whose
+magazines hold rounds with none loaded and none carried; one without (a
+battery's) with the battery used up, once it is a second old (version 39) */
+int network_rules_gun_game_spent(int holds_rounds, int rounds_loaded, int rounds_carried, float battery_used,
+	long age_ticks, int ticks_per_second);
+/* the dead player's score after a death, the host's: a melee kill by
+another (no friendly fire) takes a score above 0 back one where the game's
+option says so; and no score stays below 0 */
+long network_rules_gun_game_death_score(long score, int melee, int friendly_fire, int suicide, int demotes);
+
 
 /* the host's shield effects (message 91, reliable, to a client): the header,
 the effects as a 16-bit value (0 stock to 6; 6 leaves each machine its own player's look) and 16 bits that are 0 */

@@ -391,6 +391,64 @@ char const *network_rules_modes_unplayed(unsigned needed)
 	return unplayed ? network_rules_modes_name(unplayed) : NULL;
 }
 
+/* ---------- the game modes' rules: Gun Game */
+
+int network_rules_gun_game_list(unsigned has, int order, uint8_t *list)
+{
+	int length = 0;
+	int index;
+
+	for (index = 0; index < NETWORK_RULES_GUN_GAME_WEAPONS; index++)
+	{
+		int weapon = order == NETWORK_RULES_WEAPON_ORDER_WEAKEST ? NETWORK_RULES_GUN_GAME_WEAPONS - 1 - index : index;
+
+		if (has & (1u << weapon))
+			list[length++] = (uint8_t)weapon;
+	}
+	return length;
+}
+
+void network_rules_gun_game_shuffle(uint8_t *list, int length, unsigned (*random)(void *context, unsigned count),
+	void *context)
+{
+	int index;
+
+	for (index = length - 1; index > 0; index--)
+	{
+		unsigned other = random(context, (unsigned)index + 1);
+		uint8_t kept;
+
+		if (other > (unsigned)index)
+			other = (unsigned)index;
+		kept = list[index];
+		list[index] = list[other];
+		list[other] = kept;
+	}
+}
+
+int network_rules_gun_game_level(long score, int length)
+{
+	if (length <= 0 || score < 0)
+		return 0;
+	return score >= length ? length - 1 : (int)score;
+}
+
+int network_rules_gun_game_spent(int holds_rounds, int rounds_loaded, int rounds_carried, float battery_used,
+	long age_ticks, int ticks_per_second)
+{
+	if (holds_rounds)
+		return rounds_loaded <= 0 && rounds_carried <= 0;
+	return battery_used >= 1.0f && age_ticks >= ticks_per_second;
+}
+
+long network_rules_gun_game_death_score(long score, int melee, int friendly_fire, int suicide, int demotes)
+{
+	if (melee && !friendly_fire && !suicide && demotes && score > 0)
+		score--;
+	return score < 0 ? 0 : score;
+}
+
+
 char const *network_rules_kind_name(int kind, int engine, int short_form)
 {
 	static char const *const modes[][2] = {

@@ -8274,6 +8274,8 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_headhunter(&temporary);
 	else if (csstrcmp(name, "team_headhunter") == 0)
 		result = *build_game_variant_team_headhunter(&temporary);
+	else if (csstrcmp(name, "gun_game") == 0)
+		result = *build_game_variant_gun_game(&temporary);
 #endif
 
 	HALO2(if (HALO2_MODE()) { extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) HALO2(if (HALO2_MODE()) { extern boolean h3_gametypes_variant_by_name(char const *name, struct game_variant *variant); h3_gametypes_variant_by_name(name, &result); /* port: Halo 3's Infection and VIP, and its Juggernaut and Territories times (h3_gametypes.c) */ }) *variant = result;
@@ -8421,6 +8423,25 @@ struct game_variant *build_game_variant_swat(
 	SET_FLAG(result.universal_variant.flags, _game_variant_draw_object_in_motion_sensor_bit, FALSE);
 	result.universal_variant.goal_radar = _radar_nav_point;
 	result.universal_variant.respawn_time = 150;
+	result.universal_variant.weapon_set = _game_engine_weapons_no_grenades;
+	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
+	*variant = result;
+	return variant;
+}
+
+/* (Gun Game: free for all Slayer, no grenades, no vehicles, a 3-second
+respawn, no suicide penalty; no weapons on the map is the PC options', and
+the score to win is the weapon list's length on the map: game_modes.c) */
+struct game_variant *build_game_variant_gun_game(
+	struct game_variant *variant)
+{
+	struct game_variant result;
+
+	build_game_variant_slayer(&result);
+	ustrncpy(result.human_readable_game_description, L"Gun Game",
+		NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.respawn_time = 90;
+	result.universal_variant.suicide_penalty = 0;
 	result.universal_variant.weapon_set = _game_engine_weapons_no_grenades;
 	result.universal_variant.vehicle_set = _game_engine_vehicles_none;
 	*variant = result;

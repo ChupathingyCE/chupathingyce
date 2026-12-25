@@ -35,6 +35,9 @@ their engine, their traits and their Delta capabilities
 #include "cseries/errors.h"
 #include "game_engine.h"
 #include "game_engine_playlist.h"
+#include "game_engine_slayer.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "game.h"
 #include "players.h"
 #include "objects/objects.h"
@@ -60,9 +63,25 @@ static struct
 	short kill_damage_category;
 	/* the layer is putting a weapon in a unit's hands */
 	boolean giving_weapon;
-} game_mode_globals = { NONE, FALSE };
+	/* Gun Game: the game's weapon list (network_rules.h's
+	NETWORK_RULES_GUN_*, the host's shuffled in a random game), its length,
+	and each weapon's definition on this map */
+	byte gun_list[NETWORK_RULES_GUN_GAME_WEAPONS];
+	short gun_count;
+	long gun_definitions[NETWORK_RULES_GUN_GAME_WEAPONS];
+	/* ... and when the host last gave each player a weapon (a game tick),
+	by the player's absolute index */
+	long gun_given_time[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+} game_mode_globals = { NONE, FALSE, { 0 }, 0, { 0 }, { 0 } };
 
 /* ---------- private code */
+
+/* (objects/damage.c's _damage_category_melee, as units.c names it too) */
+#define _game_mode_damage_category_melee 6
+
+/* (Gun Game's, below) */
+static boolean gun_game(void);
+static void gun_game_player_killed(long killing_player_index, long dead_player_index, boolean friendly_fire);
 
 static byte const *options_now(void)
 {
@@ -227,6 +246,8 @@ void game_mode_player_killed(
 	struct player_datum *killer;
 	struct unit_datum *unit;
 
+	if (host() && dead_player_index != NONE && gun_game())
+		gun_game_player_killed(killing_player_index, dead_player_index, friendly_fire);
 	if (!host() || !game_mode_hardcore() || friendly_fire || killing_player_index == NONE ||
 		killing_player_index == dead_player_index || dead_player_index == NONE)
 	{
@@ -260,17 +281,175 @@ static boolean bomb_game(void)
 	return variant && variant->game_engine_index == game_engine_bomb;
 }
 
+/* ---------- Gun Game
+
+Free for all Slayer where a player's score is their level and the level's
+weapon is all they hold: every machine sets the score to win to the list's
+length and keeps its own player from picking anything up; the host gives the
+weapons, again when one is spent, and takes a level for a melee kill. */
+
+/* (the eight weapons as a custom loadout names them, by NETWORK_RULES_GUN_*) */
+static byte const gun_loadout_weapons[NETWORK_RULES_GUN_GAME_WEAPONS] =
+{
+	_loadout_weapon_rocket_launcher, _loadout_weapon_shotgun, _loadout_weapon_sniper_rifle,
+	_loadout_weapon_plasma_rifle, _loadout_weapon_assault_rifle, _loadout_weapon_needler,
+	_loadout_weapon_plasma_pistol, _loadout_weapon_pistol
+};
+
+static boolean gun_game(void)
+{
+	return game_mode_active() == NETWORK_RULES_MODE_GUN_GAME;
+}
+
+/* (the host's own source, which the simulation's machines do not share) */
+static unsigned gun_random(void *context, unsigned count)
+{
+	(void)context;
+	return count > 1 ? (unsigned)local_random_range(0, (short)count) : 0;
+}
+
+static void gun_game_new_map(struct game_variant *variant)
+{
+	byte const *options = options_now();
+	unsigned has = 0;
+	short index;
+
+	for (index = 0; index < NETWORK_RULES_GUN_GAME_WEAPONS; index++)
+	{
+		game_mode_globals.gun_definitions[index] = game_engine_loadout_weapon_definition(gun_loadout_weapons[index]);
+		if (game_mode_globals.gun_definitions[index] != NONE)
+			has |= 1u << index;
+	}
+	game_mode_globals.gun_count = (short)network_rules_gun_game_list(has, options[NETWORK_RULES_OPTION_WEAPON_ORDER],
+		game_mode_globals.gun_list);
+	if (options[NETWORK_RULES_OPTION_WEAPON_ORDER] == NETWORK_RULES_WEAPON_ORDER_RANDOM && host())
+		network_rules_gun_game_shuffle(game_mode_globals.gun_list, game_mode_globals.gun_count, gun_random, NULL);
+	/* (every machine: the score to win is the list's length) */
+	if (game_mode_globals.gun_count)
+		variant->universal_variant.score_to_win = game_mode_globals.gun_count;
+	error(_error_log, "game modes: Gun Game, %d weapons on this map, %s", (int)game_mode_globals.gun_count,
+		options[NETWORK_RULES_OPTION_WEAPON_ORDER] == NETWORK_RULES_WEAPON_ORDER_RANDOM ? "in a random order" :
+		options[NETWORK_RULES_OPTION_WEAPON_ORDER] == NETWORK_RULES_WEAPON_ORDER_WEAKEST ? "weakest first" :
+		"strongest first");
+}
+
+/* the weapon definition of a player's level, or NONE */
+static long gun_game_player_weapon(long player_index)
+{
+	int level;
+
+	if (!game_mode_globals.gun_count)
+		return NONE;
+	level = network_rules_gun_game_level(game_engine_slayer_player_score(player_index), game_mode_globals.gun_count);
+	return game_mode_globals.gun_definitions[game_mode_globals.gun_list[level]];
+}
+
+/* the host's: a living player holds their level's weapon and nothing else;
+another when it is spent; nothing changes while a grenade is being thrown */
+static void gun_game_update_player(long player_index)
+{
+	struct player_datum *player = player_get(player_index);
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	long wanted = gun_game_player_weapon(player_index);
+	struct unit_datum *unit;
+	long held_index;
+	short slot, count = 0;
+
+	if (wanted == NONE || player->unit_index == NONE || !VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+		return;
+	unit = unit_try_and_get(player->unit_index);
+	if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+		unit->unit.grenade_throw_state != _unit_grenade_throw_idle)
+	{
+		return;
+	}
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+		count += unit->unit.weapon_object_indices[slot] != NONE;
+	held_index = VALID_INDEX(unit->unit.current_weapon_index, MAXIMUM_WEAPONS_PER_UNIT) ?
+		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	/* (one given and not yet in hand: being readied) */
+	if (held_index == NONE && count == 1 && VALID_INDEX(unit->unit.desired_weapon_index, MAXIMUM_WEAPONS_PER_UNIT))
+		held_index = unit->unit.weapon_object_indices[unit->unit.desired_weapon_index];
+	if (held_index != NONE && count == 1)
+	{
+		struct weapon_datum *weapon = weapon_get(held_index);
+
+		if (weapon->definition_index == wanted)
+		{
+			struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
+			boolean holds_rounds = definition->weapon.magazines.count > 0;
+
+			if (!network_rules_gun_game_spent(holds_rounds, weapon->weapon.magazines[0].rounds_loaded,
+				weapon->weapon.magazines[0].rounds_total, weapon->weapon.age,
+				game_time_get() - game_mode_globals.gun_given_time[absolute_index], TICKS_PER_SECOND))
+			{
+				return;
+			}
+		}
+	}
+	if (game_mode_give_weapon(player->unit_index, wanted))
+		game_mode_globals.gun_given_time[absolute_index] = game_time_get();
+}
+
+/* the host's, after Slayer has counted a kill: a melee kill takes the
+victim back a level where the game says so, and no score stays below 0 */
+static void gun_game_player_killed(long killing_player_index, long dead_player_index, boolean friendly_fire)
+{
+	boolean suicide = killing_player_index == NONE || killing_player_index == dead_player_index;
+	long score = game_engine_slayer_player_score(dead_player_index);
+	long after = network_rules_gun_game_death_score(score,
+		game_mode_globals.kill_damage_category == _game_mode_damage_category_melee, friendly_fire, suicide,
+		options_now()[NETWORK_RULES_OPTION_MELEE_DEMOTES]);
+
+	game_engine_slayer_adjust_player_score(dead_player_index, after - score);
+	if (!suicide && player_try_and_get(killing_player_index))
+	{
+		score = game_engine_slayer_player_score(killing_player_index);
+		if (score < 0)
+			game_engine_slayer_adjust_player_score(killing_player_index, -score);
+	}
+}
+
+long game_mode_gun_game_levels(
+	void)
+{
+	return gun_game() ? game_mode_globals.gun_count : 0;
+}
+
+long game_mode_gun_game_weapon(
+	long player_index)
+{
+	return gun_game() && player_index != NONE ? gun_game_player_weapon(player_index) : NONE;
+}
+
 void game_mode_new_map(
 	struct game_variant *variant)
 {
-	(void)variant;
 	game_mode_globals.kill_damage_category = NONE;
 	game_mode_globals.giving_weapon = FALSE;
+	game_mode_globals.gun_count = 0;
+	csmemset(game_mode_globals.gun_given_time, 0, sizeof(game_mode_globals.gun_given_time));
+	if (variant && variant->game_engine_index == game_engine_slayer &&
+		(network_rules_modes_needed(options_now(), variant->game_engine_index, variant->universal_variant.teams != 0) &
+			NETWORK_RULES_MODES_GUN_GAME))
+	{
+		gun_game_new_map(variant);
+	}
 }
 
 void game_mode_update(
 	void)
 {
+	struct data_iterator iterator;
+
+	if (!host() || !game_engine_running())
+		return;
+	if (gun_game())
+	{
+		data_iterator_new(&iterator, player_data);
+		while (data_iterator_next(&iterator))
+			gun_game_update_player(iterator.datum_index);
+	}
 }
 
 void game_mode_loadout_given(
@@ -284,7 +463,10 @@ void game_mode_loadout_given(
 void game_mode_player_spawned(
 	long player_index)
 {
-	(void)player_index;
+	/* Gun Game: the level's weapon from the first tick, in place of
+	whatever the map or the game type starts a player with */
+	if (host() && player_index != NONE && gun_game())
+		gun_game_update_player(player_index);
 }
 
 boolean game_mode_give_weapon(
@@ -320,8 +502,10 @@ boolean game_mode_allow_pick_up(
 	long unit_index,
 	long weapon_index)
 {
-	(void)unit_index;
-	(void)weapon_index;
+	/* Gun Game: only a weapon the unit already holds (the test readying
+	a held weapon makes too), or one the host is giving it */
+	if (gun_game() && !game_mode_globals.giving_weapon)
+		return unit_has_weapon(unit_index, weapon_index);
 	return TRUE;
 }
 
@@ -355,6 +539,7 @@ static struct game_mode_builtin const game_mode_builtins[NUMBER_OF_GAME_MODE_BUI
 	{ "hc_king", L"HC King", build_game_variant_hc_king, NETWORK_RULES_MODE_NONE, 1 },
 	{ "headhunter", L"Headhunter", build_game_variant_headhunter, NETWORK_RULES_MODE_HEADHUNTER, 0 },
 	{ "team_headhunter", L"Team Hunter", build_game_variant_team_headhunter, NETWORK_RULES_MODE_HEADHUNTER, 0 },
+	{ "gun_game", L"Gun Game", build_game_variant_gun_game, NETWORK_RULES_MODE_GUN_GAME, 0 },
 };
 
 struct game_mode_builtin const *game_mode_builtin(
@@ -403,6 +588,9 @@ void game_mode_builtin_options(
 		options->no_map_weapons = TRUE;
 		options->radar_players = _radar_players_none;
 	}
+	/* Gun Game: the host gives every weapon, and the map places none */
+	if (builtin->mode == NETWORK_RULES_MODE_GUN_GAME)
+		options->no_map_weapons = TRUE;
 	/* Headhunter: everyone starts with an assault rifle and a pistol,
 	whatever the map gives in King of the Hill, in a 10-minute game */
 	if (builtin->mode == NETWORK_RULES_MODE_HEADHUNTER)

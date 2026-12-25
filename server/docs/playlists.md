@@ -211,7 +211,10 @@ types played by their rules, so OpenCE players join them on a server
 announcing network version 35 or later. The built-ins are `swat`,
 `hardcore` (team Slayer), `hc_ctf`, `hc_oddball` and `hc_king`. A game type
 file with a Slayer base can set `mode = "swat"` (or `"none"`), and one with
-any base but Bomb `hardcore = true`. Chupathingy players on a build without
+any base but Bomb `hardcore = true`. Gun Game is the built-in `gun_game`, or
+a free for all Slayer base with `mode = "gun_game"`; its own settings are
+`gun_game.weapon_order` (`"strongest"`, `"weakest"` or `"random"`) and
+`gun_game.melee_demotes`. Chupathingy players on a build without
 the modes are dropped from such a game with a notice, as from a Bomb game.
 
 Headhunter (King's) is `headhunter` and `team_headhunter`, or any King game

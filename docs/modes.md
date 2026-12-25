@@ -5,19 +5,20 @@ plays from the setup screen's PLAY list have their own pages:
 [SPV3](spv3.md), [Stubbs the Zombie](stubbs.md), [Shadowrun](shadowrun.md)
 and [Halo 2 and Halo 3](halo2.md).
 
-Game modes are rule sets laid over a game engine: SWAT over Slayer,
-Headhunter over King of the Hill, Hardcore over any game type. They are OpenCE's game types, played by the rules of
+Game modes are rule sets laid over a game engine: SWAT and Gun Game over
+Slayer, Headhunter over King of the Hill, Hardcore over any game type. They are OpenCE's game types, played by the rules of
 OpenCE's network version 35 so that a SWAT game means the same thing on
-every machine in it, ours or theirs. Our players join their SWAT and
-Hardcore games, their players join ours, and the game types sit in our game
-type list after Bomb, Grifball and Open Pitch: **SWAT**, **Hardcore**, **HC
-CTF**, **HC Oddball**, **HC King**, **Headhunter** and **Team Hunter**.
+every machine in it, ours or theirs. Our players join their SWAT, Gun Game
+and Hardcore games, their players join ours, and the game types sit in our
+game type list after Bomb, Grifball and Open Pitch: **SWAT**, **Hardcore**,
+**HC CTF**, **HC Oddball**, **HC King**, **Headhunter**, **Team Hunter** and
+**Gun Game**.
 
 SWAT, Hardcore, Gun Game and Infection were first made by OpenCE's
 contributors. Our code was written from our own description of how the
 games behave and what the wire carries (nothing of theirs was read for it),
 so the games stay in step across both projects. Thanks to them for the
-modes; Gun Game and Infection come next.
+modes; Infection comes next.
 
 Headhunter is Guven's, with fixes by chester, written for OpenCE and
 relicensed GPL-3.0 under their grant. Its code (`port/linux/game/headhunter.c`)
@@ -28,15 +29,24 @@ is theirs, hooked into our King engine and this layer.
 | Mode | Runs on | What changes |
 | --- | --- | --- |
 | SWAT | Slayer | No shields, whatever the variant says. A shot to the head of a player's biped kills: a bullet, a sniper round, plasma, a needle or shotgun pellets, not melee or an explosion. |
+| Gun Game | free for all Slayer | A player's score is their level, and the level's weapon is all they hold: the map's weapons of the eight a loadout names, strongest first (rocket launcher, shotgun, sniper rifle, plasma rifle, assault rifle, needler, plasma pistol, pistol), weakest first, or shuffled by the host each game. A kill gives the next weapon; a kill with the last one wins, so the score to win is the list's length on that map. Nobody picks anything up. A weapon that runs dry is replaced with a full one. A melee kill takes the victim back one weapon (an option), and no score goes below 0. |
 | Headhunter | King | A player killed by an enemy drops a skull and every skull they carried; anyone walking over one picks it up, and stepping into the hill delivers them all, a point each. King's time on the hill scores nothing, and its announcer says nothing of the hill. Ten skulls at once earn a Skullamanjaro. A player killed on the hill delivers what they carried. Skulls nobody picks up go after a while. Names over heads show the skulls carried, and the chat tells each player theirs. |
 | Hardcore | any game type but Bomb | No motion tracker is drawn. No aim assist of any kind, for any input device: neither the autoaim that bends shots nor the magnetism that pulls the view. A player who kills another (not themselves, not a teammate) is restored: health to full, and shields to full where they were below it, no longer depleted or charging; an overshield past full is kept. |
 
-The host applies the host's rules (SWAT's headshots, Hardcore's restore);
-every machine applies its own (SWAT's no shields at the game's start,
-Hardcore's tracker and aim), so a client that joins an OpenCE host plays
-fair and stays in step.
+The host applies the host's rules (SWAT's headshots, Hardcore's restore,
+Gun Game's weapons and demotion); every machine applies its own (SWAT's no
+shields at the game's start, Hardcore's tracker and aim, Gun Game's score
+to win and no pickups for its own player), so a client that joins an OpenCE
+host plays fair and stays in step.
 
-A mode takes effect only where it belongs: SWAT on the Slayer engine and
+In Gun Game the host waits while a player throws a grenade before it changes
+their weapon, and counts a plasma weapon as dry only once the one it gave is
+a second old (OpenCE's version 39 rule). The shuffle of a random game comes
+from a source of the host's own, never the simulation's shared one, so no
+other machine knows the order: only the list's length counts there.
+
+A mode takes effect only where it belongs: SWAT on the Slayer engine, Gun
+Game on free for all Slayer, and
 Headhunter on King (on any other each plays as the plain game type),
 Hardcore on any engine but Bomb,
 whose game types keep their own rules ([bomb.md](bomb.md)).
@@ -71,6 +81,7 @@ Grifball and Open Pitch game from before the layer tick for tick.
 | HC King | team King | friendly fire on, nobody on the motion tracker |
 | Headhunter | King | 25 skulls to win, the moving hill, its skull marker shown in view only, a 5-second respawn, each player spawns with an assault rifle and a pistol, a 10-minute time limit |
 | Team Hunter | team King | as Headhunter, 50 skulls to win |
+| Gun Game | Slayer | free for all, no grenades, no vehicles, a 3-second respawn, no suicide penalty, no weapons on the map |
 
 OpenCE's Headhunter built-ins play two hills at once. Ours play one, so
 that our released builds, which take a King state of one hill only, keep
@@ -79,16 +90,19 @@ two hills.
 
 They appear in the game type list of both menu sets, and the dedicated
 server knows them by name in a playlist (`swat`, `hardcore`, `hc_ctf`,
-`hc_oddball`, `hc_king`, `headhunter`, `team_headhunter`). A game type file
-([the server's docs](../server/docs/playlists.md)) may also give any Slayer
-game a `mode` (`none` or `swat`), any King game `king.headhunter = true`,
+`hc_oddball`, `hc_king`, `headhunter`, `team_headhunter`, `gun_game`). A game
+type file ([the server's docs](../server/docs/playlists.md)) may also give
+any Slayer game a `mode` (`none`, `swat` or `gun_game`, with
+`gun_game.weapon_order` `strongest`, `weakest` or `random` and
+`gun_game.melee_demotes`), any King game `king.headhunter = true`,
 and any game type but Bomb `hardcore = true`. Headhunter's objectives
 setting is `nav_points_in_view`.
 
 ## Editing
 
 In the Chupathingy menus' GAME SETUP editor, the general page has **MODE**
-(NONE, SWAT) for a Slayer base, **HEADHUNTER** (ON, OFF) for a King base,
+(NONE, SWAT, GUN GAME) for a Slayer base, with **WEAPON ORDER** and **MELEE
+DEMOTES** under it for Gun Game, **HEADHUNTER** (ON, OFF) for a King base,
 and **HARDCORE** (ON, OFF) for every base but Bomb. The game type editor's Slayer rules screen has MODE and its player
 options screen has HARDCORE. A saved game type keeps them: its options block
 is version 2 (`GPVO`, 0x2C bytes); a version 1 file is read with none.
@@ -105,9 +119,9 @@ one, 0 the game's own; the host alone reads them; the rest reserved). Every
 machine sanitizes them the same way: an out-of-range byte becomes its default,
 never clamped. `port/linux/game/network_rules.c` holds the rules.
 
-- **As a client**: our build reads a 35+ host's record and plays SWAT and
-  Hardcore. A game of Gun Game or Infection is still left cleanly with a
-  message naming the game type, until those modes are built.
+- **As a client**: our build reads a 35+ host's record and plays SWAT,
+  Gun Game and Hardcore. A game of Infection is still left cleanly with a
+  message naming the game type, until that mode is built.
 - **As a host**: our 35+ record carries the real bytes of the game. A host
   announcing 37 or later also puts the game's kind (the mode in the low 7
   bits, Hardcore in bit 7) in the advertisement's byte 3 and the internet
@@ -139,8 +153,10 @@ Headhunter needs no modes bit: a build that does not know it plays the
 game as King, with the score shown as time and no skulls on the HUD.
 
 The capability is `game_modes` (bit 25), with a modes field in HELLO and
-WELCOME saying which modes a build plays, so a build that gains Gun Game
-later needs no new bit. The wire is `chupa-44b`.
+WELCOME saying which modes a build plays, so a build that gains a mode
+needs no new bit and no new wire: a build from before Gun Game says so in
+its modes field and is refused from a Gun Game with the notice, and plays
+everything else. The layer's wire is `chupa-44b`.
 
 ## Consoles
 
@@ -156,5 +172,9 @@ refused from mode games with the notice and play everything else as before.
 - `tools/crossplay_test.py` (`swat` and `hardcore` directions): our host
   with an OpenCE client and their host with our client, both playing to a
   score with the mode's own facts in the logs.
+- `tools/test_gun_game_rules.py`: Gun Game's weapon list from a map's
+  weapons in each order, the shuffle, levels by score, when a weapon is
+  spent, demotion and the score floor, its option bytes and kind byte, and
+  who is refused.
 - `tools/test_headhunter_rules.py`: Headhunter's mode byte on King only,
   its kind byte and name, and no modes bit needed.

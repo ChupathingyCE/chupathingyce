@@ -81,6 +81,7 @@ const struct server_builtin server_builtins[] =
 	{ "hc_king", SERVER_ENGINE_KING },
 	{ "headhunter", SERVER_ENGINE_KING },
 	{ "team_headhunter", SERVER_ENGINE_KING },
+	{ "gun_game", SERVER_ENGINE_SLAYER },
 #ifdef HALO_HALO2
 	/* (Halo 2 mode: its Territories, a King variant, Juggernaut and Assault) */
 	{ "territories", SERVER_ENGINE_KING },
@@ -112,17 +113,19 @@ static const struct server_choice base_choices[] =
 	{ "team_king", 6 }, { "oddball", 7 }, { "team_oddball", 8 }, { "stalker", 9 }, { "accumulation", 10 },
 	{ "race", 11 }, { "team_race", 12 }, { "rally", 13 }, { "bomb", 14 }, { "grifball", 15 },
 	{ "grifball_open_pitch", 16 }, { "swat", 17 }, { "hardcore", 18 }, { "hc_ctf", 19 }, { "hc_oddball", 20 },
-	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 },
+	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 }, { "gun_game", 24 },
 #ifdef HALO_HALO2
-	{ "territories", 24 }, { "ffa_territories", 25 }, { "juggernaut", 26 },
-	{ "assault", 27 }, { "single_bomb", 28 }, { "neutral_bomb", 29 },
-	{ "infection", 30 }, { "vip", 31 }, { "rockets", 32 }, { "one_flag", 33 },
+	{ "territories", 25 }, { "ffa_territories", 26 }, { "juggernaut", 27 },
+	{ "assault", 28 }, { "single_bomb", 29 }, { "neutral_bomb", 30 },
+	{ "infection", 31 }, { "vip", 32 }, { "rockets", 33 }, { "one_flag", 34 },
 #endif
 };
 
 /* (the game modes layer's modes: network_rules.h's mode byte; those this
 build plays, docs/modes.md) */
-static const struct server_choice mode_choices[] = { { "none", 0 }, { "swat", 1 } };
+static const struct server_choice mode_choices[] = { { "none", 0 }, { "swat", 1 }, { "gun_game", 3 } };
+/* (Gun Game's weapon order: NETWORK_RULES_WEAPON_ORDER_*) */
+static const struct server_choice weapon_order_choices[] = { { "strongest", 0 }, { "weakest", 1 }, { "random", 2 } };
 
 /* (game_engine.c's game_engine_weapons) */
 static const struct server_choice weapon_set_choices[] =
@@ -284,7 +287,8 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 	{ "bomb.traits", CHOICE(bomb_traits_choices), SERVER_ENGINE_BOMB, "Player traits",
 		"grifball: one hit kills, the carrier fast and overshielded" },
 
-	{ "mode", CHOICE(mode_choices), SERVER_ENGINE_SLAYER, "Mode", "swat: no shields, a headshot kills" },
+	{ "mode", CHOICE(mode_choices), SERVER_ENGINE_SLAYER, "Mode",
+		"swat: no shields, a headshot kills; gun_game (free for all): a kill gives the next weapon" },
 	{ "hardcore", BOOLEAN, 0, "Hardcore", "no motion tracker, no aim assist, a kill restores the killer" },
 	{ "vehicles.enemy_vehicle_entry", BOOLEAN, 0, "Enemy vehicle entry",
 		"an empty seat of a vehicle an opponent rides in may be taken (OpenCE 1.0.9's rule)" },
@@ -294,6 +298,10 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 		"each player spawns with; default: the game's own count" },
 	{ "items.plasma_grenades", CHOICE(starting_grenades_choices), 0, "Plasma grenades",
 		"each player spawns with; default: the game's own count" },
+	{ "gun_game.weapon_order", CHOICE(weapon_order_choices), SERVER_ENGINE_SLAYER, "Weapon order",
+		"Gun Game's weapons: strongest first, weakest first, or shuffled each game" },
+	{ "gun_game.melee_demotes", BOOLEAN, SERVER_ENGINE_SLAYER, "Melee demotes",
+		"Gun Game: a melee kill takes the victim back one weapon" },
 };
 
 /* ---------- the settings file's */

@@ -104,13 +104,20 @@ Bomb game types), and whether players may ask for one at all */
 boolean game_mode_team_change_waits(void);
 boolean game_mode_team_change_allowed(void);
 
+/* Gun Game, as the game has it now (the automated network test logs it,
+port/linux/game/network_test.c): the weapon list's length on this map (0
+when the game is no Gun Game), and the weapon definition of a player's
+level (NONE with no list) */
+long game_mode_gun_game_levels(void);
+long game_mode_gun_game_weapon(long player_index);
+
 /* the built-in game types of the layer (SWAT, Hardcore, HC CTF, HC Oddball,
-HC King, Headhunter, Team Hunter: the names game_engine_get_variant_by_name
+HC King, Headhunter, Team Hunter, Gun Game: the names game_engine_get_variant_by_name
 knows, "swat", "hardcore", "hc_ctf", "hc_oddball", "hc_king",
-"headhunter", "team_headhunter"), in their order after the
+"headhunter", "team_headhunter", "gun_game"), in their order after the
 Bomb game types: each one's PC options (the variant's defaults, and SWAT's
 loadout) and further options */
-#define NUMBER_OF_GAME_MODE_BUILTINS 7
+#define NUMBER_OF_GAME_MODE_BUILTINS 8
 struct game_mode_builtin
 {
 	char const *name;

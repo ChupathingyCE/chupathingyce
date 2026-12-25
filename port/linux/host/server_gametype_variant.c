@@ -303,9 +303,22 @@ enum
 	_PLASMA_GRENADES, the count plus one, 0 the game's own) */
 	MODE_OPTION_FRAG_GRENADES = 11,
 	MODE_OPTION_PLASMA_GRENADES = 12,
+	/* (Gun Game's: its mode byte, and NETWORK_RULES_OPTION_WEAPON_ORDER
+	and _MELEE_DEMOTES) */
+	MODE_GUN_GAME = 3,
+	MODE_OPTION_WEAPON_ORDER = 8,
+	MODE_OPTION_MELEE_DEMOTES = 9,
 	/* (SERVER_ENGINE_BOMB plays no mode and no Hardcore) */
 	MODE_ENGINE_BOMB = 6
 };
+
+boolean server_gametype_field_is_mode_option(
+	short field)
+{
+	return field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER ||
+		field == SERVER_GAMETYPE_FRAG_GRENADES || field == SERVER_GAMETYPE_PLASMA_GRENADES ||
+		field == SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER || field == SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES;
+}
 
 long server_gametype_base_mode_value(
 	int base,
@@ -326,6 +339,10 @@ long server_gametype_base_mode_value(
 		return modes[MODE_OPTION_FRAG_GRENADES];
 	if (field == SERVER_GAMETYPE_PLASMA_GRENADES)
 		return modes[MODE_OPTION_PLASMA_GRENADES];
+	if (field == SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER)
+		return modes[MODE_OPTION_WEAPON_ORDER];
+	if (field == SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES)
+		return modes[MODE_OPTION_MELEE_DEMOTES];
 	return 0;
 }
 
@@ -349,6 +366,14 @@ void server_gametype_mode_options(
 		modes[MODE_OPTION_FRAG_GRENADES] = (unsigned char)gametype->values[SERVER_GAMETYPE_FRAG_GRENADES];
 	if (gametype->set[SERVER_GAMETYPE_PLASMA_GRENADES])
 		modes[MODE_OPTION_PLASMA_GRENADES] = (unsigned char)gametype->values[SERVER_GAMETYPE_PLASMA_GRENADES];
+	/* (Gun Game's own, a Slayer game's) */
+	if (server_builtins[base].engine == SERVER_ENGINE_SLAYER)
+	{
+		if (gametype->set[SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER])
+			modes[MODE_OPTION_WEAPON_ORDER] = (unsigned char)gametype->values[SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER];
+		if (gametype->set[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES])
+			modes[MODE_OPTION_MELEE_DEMOTES] = gametype->values[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES] ? 1 : 0;
+	}
 	/* (a Bomb game type plays neither) */
 	if (server_builtins[base].engine == MODE_ENGINE_BOMB)
 		modes[MODE_OPTION_MODE] = modes[MODE_OPTION_HARDCORE] = 0;
@@ -387,6 +412,20 @@ void server_gametype_variant_capture_modes(
 		{
 			gametype->values[SERVER_GAMETYPE_MODE] = (int)value;
 			gametype->set[SERVER_GAMETYPE_MODE] = TRUE;
+		}
+		/* (Gun Game's own) */
+		value = modes[MODE_OPTION_WEAPON_ORDER];
+		if (value != server_gametype_base_mode_value(base, SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER) &&
+			field_holds(SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER, &value))
+		{
+			gametype->values[SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER] = (int)value;
+			gametype->set[SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER] = TRUE;
+		}
+		value = modes[MODE_OPTION_MELEE_DEMOTES] != 0;
+		if (value != server_gametype_base_mode_value(base, SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES))
+		{
+			gametype->values[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES] = (int)value;
+			gametype->set[SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES] = TRUE;
 		}
 	}
 	if (server_builtins[base].engine == SERVER_ENGINE_KING)
@@ -463,8 +502,7 @@ void server_gametype_variant_capture(
 		if (server_gametype_fields[field].engine && server_gametype_fields[field].engine != engine)
 			continue;
 		/* (the further options': server_gametype_variant_capture_modes) */
-		if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER ||
-			field == SERVER_GAMETYPE_FRAG_GRENADES || field == SERVER_GAMETYPE_PLASMA_GRENADES)
+		if (server_gametype_field_is_mode_option(field))
 			continue;
 		value = server_gametype_variant_value(field, variant, options);
 		if (value == server_gametype_variant_value(field, &base_variant, &base_options) || !field_holds(field, &value))
