@@ -800,6 +800,8 @@ static struct
 	uniform, its copy of the back buffer and its four targets (480 lines,
 	half, and two of a quarter), made for the back buffer's size */
 	bgfx_program_handle_t h2_bloom_programs[3];
+	/* (LIGHTING "max"'s corners' shade, bg_h2_occlusion) */
+	bgfx_program_handle_t h2_occlusion_program;
 	bgfx_uniform_handle_t h2_bloom;
 	bgfx_texture_handle_t h2_bloom_copy, h2_bloom_textures[4];
 	bgfx_frame_buffer_handle_t h2_bloom_framebuffers[4];
@@ -6430,12 +6432,17 @@ static void bg_h2_pair_set(const char *vertex_source, const char *fragment_sourc
 	bg_h2.pair_count = vec4_count > BG_H2_UNIFORMS ? BG_H2_UNIFORMS : vec4_count;
 }
 
+static void bg_h2_occlusion(float z_near, float z_far, float strength);
+
 static void bg_h2_install(void)
 {
 	extern int halo_custom_fragment_bgfx;
 
+	extern void (*halo_occlusion_pass)(float z_near, float z_far, float strength);
+
 	halo_custom_fragment_program = bg_h2_fragment_set;
 	halo_custom_fragment_bgfx = 1;
+	halo_occlusion_pass = bg_h2_occlusion;
 	h2_materials_custom_program = bg_h2_pair_set;
 }
 
@@ -8271,7 +8278,9 @@ static void bg_h2_bloom_draw(int program, bgfx_frame_buffer_handle_t framebuffer
 a negative brightness draws the bloom alone, HALO_H2_BLOOM=2's debug view */
 static void bg_h2_bloom(float threshold, float brightness)
 {
-	static const float blur_amount = 3.992f;
+	/* (h2_bloom.c: LIGHTING "max"'s wider blur, more passes) */
+	extern float halo_bloom_spread;
+	const float blur_amount = 3.992f * (halo_bloom_spread > 1.0f ? (halo_bloom_spread < 3.0f ? halo_bloom_spread : 3.0f) : 1.0f);
 	static const float box_factor = 0.25f;
 	struct bg_target *back_buffer;
 	bgfx_frame_buffer_handle_t framebuffer;
@@ -8300,7 +8309,7 @@ static void bg_h2_bloom(float threshold, float brightness)
 		return;
 	/* (the copy's view, the threshold's, two stretches, four blurs and the
 	composite; and the next draw's) */
-	if (bg.view + 10 >= BG_MAXIMUM_VIEWS)
+	if (bg.view + 7 + (int)blur_amount >= BG_MAXIMUM_VIEWS)
 	{
 		bg_log_once("more views than a frame has");
 		return;
@@ -8344,6 +8353,100 @@ static void bg_h2_bloom(float threshold, float brightness)
 		0.0f, 0.0f, brightness > 0.0f ? brightness : -brightness,
 		BGFX_STATE_WRITE_RGB | (brightness > 0.0f ?
 			BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_INV_DST_COLOR, BGFX_STATE_BLEND_ONE) : 0));
+	bg.view_used = TRUE;
+}
+
+/* ---------- LIGHTING "max"'s corners' shade on a Halo 2 level
+(h2_bloom.c's halo_occlusion_pass)
+
+A shade from the depth buffer alone, laid over the frame before the bloom:
+twelve taps on a spiral around each pixel, a world radius wide (its size on
+the screen by the pixel's distance), each tap nearer than the pixel by more
+than a little and less than the radius shading it. A tap much nearer (the
+first-person weapon, a pillar in front) shades nothing, so nothing gets a
+halo. Multiplied into the colour; the sky (depth 1) is left. The depth
+buffer is made readable for it as for OpenSauce's post-processing
+(bg_depth_readable), from the next frame on. h2_bloom: z near, z far, the
+strength and the radius's pixels at a distance of one */
+
+static const char bg_h2_occlusion_fragment_source[] =
+	"in vec4 xT0;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform vec4 h2_bloom;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"float linear_depth(float d)\n"
+	"{\n"
+	"\treturn h2_bloom.x * h2_bloom.y / max(h2_bloom.y - d * (h2_bloom.y - h2_bloom.x), 1e-6);\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"\tvec2 texel = 1.0 / vec2(textureSize(tex0, 0));\n"
+	"\tfloat d = textureLod(tex0, xT0.xy, 0.0).r;\n"
+	"\tif (d >= 0.99999) { fragment_color = vec4(1.0); return; }\n"
+	"\tfloat z = linear_depth(d);\n"
+	"\tfloat radius = 0.25;\n"
+	"\tfloat pixels = clamp(h2_bloom.w * radius / z, 3.0, 64.0);\n"
+	"\tfloat spin = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;\n"
+	"\tfloat shade = 0.0;\n"
+	"\tfor (int i = 0; i < 12; i++)\n"
+	"\t{\n"
+	"\t\tfloat t = (float(i) + 0.5) / 12.0;\n"
+	"\t\tfloat a = spin + float(i) * 2.3999632;\n"
+	"\t\tvec2 at = xT0.xy + vec2(cos(a), sin(a)) * (pixels * sqrt(t)) * texel;\n"
+	"\t\tfloat nearer = z - linear_depth(textureLod(tex0, at, 0.0).r);\n"
+	"\t\tshade += smoothstep(0.02 * radius, 0.3 * radius, nearer) * (1.0 - smoothstep(radius, 2.0 * radius, nearer));\n"
+	"\t}\n"
+	"\tshade = clamp(shade / 12.0, 0.0, 1.0);\n"
+	"\tfragment_color = vec4(vec3(1.0 - h2_bloom.z * shade * shade * (3.0 - 2.0 * shade)), 1.0);\n"
+	"}\n";
+
+static void bg_h2_occlusion(float z_near, float z_far, float strength)
+{
+	struct bg_target *back_buffer, *depth;
+	bgfx_frame_buffer_handle_t framebuffer;
+	float uniform[4];
+
+	if (!device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = bg_target_get(&device.back_buffer);
+	depth = bg_target_get(&device.depth_buffer);
+	if (!back_buffer || !depth || !depth->depth || !BGFX_HANDLE_IS_VALID(bg.full_quad) || !BGFX_HANDLE_IS_VALID(bg.h2_bloom) ||
+		!BGFX_HANDLE_IS_VALID(bg.h2_occlusion_program) || z_far <= z_near || z_near <= 0.0f)
+	{
+		return;
+	}
+	/* (a multisampled one is made readable from the next frame: bgfx then resolves it) */
+	if (depth->samples > 1 && !depth->readable)
+	{
+		if (!bg_depth_readable)
+		{
+			bg_depth_readable = TRUE;
+			bg_log_once("LIGHTING max: the depth buffer is made readable for the corners' shade");
+		}
+		return;
+	}
+	if (depth->pixel_width != back_buffer->pixel_width || depth->pixel_height != back_buffer->pixel_height)
+		return;
+	framebuffer = bg_framebuffer_get(back_buffer, NULL);
+	if (!BGFX_HANDLE_IS_VALID(framebuffer) || bg.view + 2 >= BG_MAXIMUM_VIEWS)
+		return;
+	if (bg.view_used)
+	{
+		bg.view++;
+		bg.view_used = FALSE;
+	}
+	bg_glow_view(framebuffer, 0, 0, (uint16_t)back_buffer->pixel_width, (uint16_t)back_buffer->pixel_height);
+	uniform[0] = z_near;
+	uniform[1] = z_far;
+	uniform[2] = strength > 1.0f ? 1.0f : strength;
+	/* (the radius's pixels at a distance of one: about 0.7 of the height, a vertical field of view near 70 degrees) */
+	uniform[3] = 0.7f * (float)back_buffer->pixel_height;
+	bgfx_set_uniform(bg.h2_bloom, uniform, 1);
+	bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+	bgfx_set_texture(0, bg.samplers[0], depth->texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+	bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_PT_TRISTRIP |
+		BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_SRC_COLOR), 0);
+	bgfx_submit(bg.view, bg.h2_occlusion_program, 0, BGFX_DISCARD_ALL);
 	bg.view_used = TRUE;
 }
 
@@ -11166,6 +11269,7 @@ static BOOL bg_initialize(void)
 	bg.h2_bloom_width = bg.h2_bloom_height = 0;
 	for (index = 0; index < 3; index++)
 		bg.h2_bloom_programs[index] = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
+	bg.h2_occlusion_program = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 	for (index = 0; index < 4; index++)
 	{
 		bg.h2_bloom_textures[index] = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
@@ -11500,6 +11604,9 @@ static BOOL bg_initialize(void)
 					bg.h2_bloom_programs[h2_bloom_index] = bgfx_create_program(vertex->shader, fragment->shader, false);
 			}
 		}
+		fragment = bg_shader_get(bg_h2_occlusion_fragment_source, TRUE, 0, "Halo 2 corners' shade pixel", TRUE);
+		if (!vertex->failed && !fragment->failed)
+			bg.h2_occlusion_program = bgfx_create_program(vertex->shader, fragment->shader, false);
 		fragment = bg_shader_get(bg_copy_fragment_source, TRUE, 0, "copy pixel", TRUE);
 		if (!vertex->failed && !fragment->failed)
 			bg.copy = bgfx_create_program(vertex->shader, fragment->shader, false);
