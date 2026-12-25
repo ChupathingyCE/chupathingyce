@@ -2292,6 +2292,10 @@ void network_coop_checkpoint_reset(
 		return;
 	client_stop_script_sounds();
 	client_cinematic_end();
+	/* (the host's camera is given back to the director before the record
+	of it is cleared: else the director stays scripted, held at the
+	cutscene's last shot, and the next "own camera" changes nothing) */
+	client_host_camera_set(FALSE);
 	coop_spectate_reset();
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
