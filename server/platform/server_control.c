@@ -4732,6 +4732,17 @@ static void print_reach(int panel_wanted)
 		printf("  Control panel  did not start (the log says why).\n");
 	else
 		printf("  Control panel  off (HALO_DEDICATED_CONTROL=8080 turns it on).\n");
+	/* where a host's own files are: what to play is the first thing one
+	looks for, and none of it is in the save folder */
+	printf("\n"
+		"Where things live, in the data folder:\n"
+		"  Playlists      playlists/ (the server's own) and admin/playlists/ (yours). sv_playlists lists them.\n"
+		"  Game types     admin/gametypes/<name>.toml: custom game types, each built on slayer, ctf or another\n"
+		"                 built-in, and named in a playlist like one. sv_gametypes lists them, and\n"
+		"                 sv_gametype_new <name> <base> makes one. A game type made in the game can be\n"
+		"                 copied in from the player's save folder (gametypes/<name>.toml).\n"
+		"  Settings       admin/settings.toml (sv_set), under the server's environment.\n"
+		"  Help           help lists the commands by task: help playlists, help gametypes.\n");
 	printf("\n");
 	fflush(stdout);
 }
