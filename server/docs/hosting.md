@@ -175,6 +175,22 @@ Then open `http://127.0.0.1:8080/` in your browser. Nothing else needs to be
 open. For HTTPS on a public address, with the server's own certificate or
 yours, see [Remote access, safely](moderation.md#remote-access-safely).
 
+## Playlists and custom game types
+
+A playlist is a text file, a map and a game type a line. The download has
+a few in `playlists/`; make your own on the console (`sv_playlist_new`) or
+in the control panel. Your own game types work the same way: each is a
+file in `admin/gametypes/`, and a playlist names it like a built-in.
+
+```sh
+chupathingyce-server cmd sv_gametype_new my_snipers team_slayer
+chupathingyce-server cmd sv_gametype_set my_snipers items.weapon_set sniping
+chupathingyce-server cmd sv_map bloodgulch my_snipers
+```
+
+A game type saved in the game can be copied to the server too.
+[Custom game types](playlists.md#custom-game-types) has every step.
+
 ## Send commands
 
 Commands such as `sv_players`, `sv_kick`, `sv_map` and `sv_welcome` work

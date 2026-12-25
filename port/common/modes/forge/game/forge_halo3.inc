@@ -13,8 +13,8 @@ Nothing here runs outside Halo 3 mode: forge_halo3_active is FALSE, and
 without HALO_HALO2 (a build with no Halo 2/3 mode) all of it is stubs. */
 
 #ifdef HALO_HALO2
-#include "halo2/h3_forge.h"
-#include "halo2/h3_forge_ui.h"
+#include "../../../../linux/game/halo2/h3_forge.h"
+#include "../../../../linux/game/halo2/h3_forge_ui.h"
 
 /* each palette entry's Halo 3 entry (h3_forge_get), while the palette is
 Halo 3's */

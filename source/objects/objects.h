@@ -95,7 +95,7 @@ enum
 	_object_has_been_updated_from_network_bit,
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* (the port) a Forge PHASED object: shots pass it too
-	(port/linux/game/forge_physics.inc) */
+	(port/common/modes/forge/game/forge_physics.inc) */
 	_object_forge_phased_bit,
 #endif
 	NUMBER_OF_OBJECT_DATA_FLAGS,

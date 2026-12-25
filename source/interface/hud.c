@@ -379,7 +379,7 @@ static void hud_show_action_response(
 	short item_name_index; HALO2(extern void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail); extern wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict); hud_h2_prompt_tail_set(render.local_player_index, NULL);) HALO2({ boolean hud1_zoom_hides_prompt(short); /* port (hud1): no prompt over a Halo 3 scope (hud1_zoom.c) */ if (hud1_zoom_hides_prompt(render.local_player_index)) { hud_enable_custom_state_message(render.local_player_index, FALSE); return; } })
 
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c): its hidden unit's
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c): its hidden unit's
 	prompt is not its to act on, and one shown as the monitor started (a
 	weapon at the player's feet) is taken off the screen */
 	{
@@ -1565,7 +1565,7 @@ void hud_draw_screen(
 			chat_draw(render.local_player_index);
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
-		/* port: Forge's monitor's HUD (port/linux/game/forge.c) */
+		/* port: Forge's monitor's HUD (port/common/modes/forge/game/forge.c) */
 		if (!cinematic_in_progress())
 		{
 			extern void forge_draw(short local_player_index);

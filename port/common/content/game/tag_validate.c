@@ -322,8 +322,8 @@ static long tag_validate_as_others[MAXIMUM_SHARED_AS_OTHERS];
 static long tag_validate_as_other_count;
 static long tag_validate_tag_as_other_count;
 
-/* a bit for each byte of the tag cache that a tag's root, block or data
-holds */
+/* a bit for each byte of the tag cache that a tag's root, block or data holds (how they are cleared and kept: */
+#include "tag_validate_claims.h" /* this unit's line count unchanged) */
 #ifndef HALO_XBOX_CONSOLE
 static unsigned long tag_validate_claims[CLAIM_WORDS];
 #else
@@ -604,7 +604,7 @@ static boolean claim(
 		return TRUE;
 	if (first > tag_validate_globals.tag_cache_size || size > tag_validate_globals.tag_cache_size - first)
 		return FALSE;
-
+	CLAIM_WORDS_SET(end);
 	/* (whole words where they can be) */
 	bit = first;
 	while (bit < end)
@@ -976,7 +976,7 @@ static boolean overlap_walked(
 	{
 		return FALSE;
 	}
-	validation->shared_size += size;
+	validation->shared_size += size; CLAIM_WORDS_SET(first + size);
 	for (bit = first; bit < first + size; bit++)
 		tag_validate_claims[bit / CLAIM_BITS] |= 1UL << (bit % CLAIM_BITS);
 	tag_validate_globals.overlaps++;
@@ -2170,7 +2170,7 @@ boolean tag_validate_tags_layout(
 
 #if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_FORGE)
 /* port: another map's tags (Forge's AI characters on the multiplayer maps,
-port/linux/game/forge_ai_tags.c), checked as tag_validate_tags checks a
+port/common/modes/forge/game/forge_ai_tags.c), checked as tag_validate_tags checks a
 map's, with what the loaded map's check keeps for its structure bsps (its
 header, the claims, the shared extents) put back after */
 struct tag_validate_kept_state
@@ -2184,7 +2184,7 @@ struct tag_validate_kept_state
 	long as_others[MAXIMUM_SHARED_AS_OTHERS];
 	long as_other_count;
 	long tag_as_other_count;
-	unsigned long claims[CLAIM_WORDS];
+	unsigned long claims[CLAIM_WORDS]; CLAIM_WORDS_KEPT_FIELD
 	unsigned long shared_roots[0x10000 / CLAIM_BITS];
 	__typeof__(tag_validate_copies) copies;
 };
@@ -2248,7 +2248,7 @@ boolean tag_validate_other_tags_layout(
 	memcpy(kept->as_others, tag_validate_as_others, sizeof(kept->as_others));
 	kept->as_other_count = tag_validate_as_other_count;
 	kept->tag_as_other_count = tag_validate_tag_as_other_count;
-	memcpy(kept->claims, tag_validate_claims, sizeof(kept->claims));
+	CLAIMS_KEEP(kept);
 	memcpy(kept->shared_roots, tag_validate_shared_roots, sizeof(kept->shared_roots));
 	kept->copies = tag_validate_copies;
 	valid = tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
@@ -2261,7 +2261,7 @@ boolean tag_validate_other_tags_layout(
 	memcpy(tag_validate_as_others, kept->as_others, sizeof(kept->as_others));
 	tag_validate_as_other_count = kept->as_other_count;
 	tag_validate_tag_as_other_count = kept->tag_as_other_count;
-	memcpy(tag_validate_claims, kept->claims, sizeof(kept->claims));
+	CLAIMS_RESTORE(kept);
 	memcpy(tag_validate_shared_roots, kept->shared_roots, sizeof(kept->shared_roots));
 	tag_validate_copies = kept->copies;
 	if (kept != tag_validate_kept)
@@ -2304,7 +2304,7 @@ static boolean validate_tags_once(
 	tag_validate_globals.file_length = TEST_FLAG(layout->flags, _tag_schema_layout_file_data_elsewhere_bit) ?
 		0x7FFFFFFF : file_length;
 	snprintf(tag_validate_globals.map_name, sizeof(tag_validate_globals.map_name), "%s", map_name);
-	memset(tag_validate_claims, 0, CLAIM_WORDS * sizeof(*tag_validate_claims));
+	CLAIMS_CLEAR();
 	memset(tag_validate_shared_roots, 0, sizeof(tag_validate_shared_roots));
 	shared_extents_clear(tag_validate_shared_tags, SHARED_EXTENT_TAG_ENTRIES);
 	shared_extents_clear(tag_validate_shared_bsp, SHARED_EXTENT_BSP_ENTRIES);

@@ -100,6 +100,15 @@ port/common/input/host/touch_input.c                                input       
 port/common/input/host/touch_menu.c                                 input             platform
 port/common/input/host/xinput_sdl.c                                 input             platform        not-server
 
+# port/common/modes/forge/game
+port/common/modes/forge/game/forge.c                                modes/forge       port-game
+port/common/modes/forge/game/forge_ai_tags.c                        modes/forge       port-game
+port/common/modes/forge/game/forge_files.c                          modes/forge       port-game
+port/common/modes/forge/game/forge_menu.c                           modes/forge       port-game
+
+# port/common/modes/forge/host
+port/common/modes/forge/host/forge_store.c                          modes/forge       platform
+
 # port/common/modes/shadowrun/game
 port/common/modes/shadowrun/game/shadowrun_abilities.c              modes/shadowrun   port-game
 port/common/modes/shadowrun/game/shadowrun_buy_menu.c               modes/shadowrun   port-game
@@ -178,10 +187,6 @@ port/linux/game/direct_join.c                                       online-core 
 port/linux/game/discord_game.c                                      services          port-game
 port/linux/game/duct_tape_logo.c                                    ui                port-game
 port/linux/game/follow_camera.c                                     ui                port-game
-port/linux/game/forge.c                                             modes/forge       port-game
-port/linux/game/forge_ai_tags.c                                     modes/forge       port-game
-port/linux/game/forge_files.c                                       modes/forge       port-game
-port/linux/game/forge_menu.c                                        modes/forge       port-game
 port/linux/game/game_events.c                                       services          port-game
 port/linux/game/game_list_claims.c                                  online-core       port-game
 port/linux/game/game_stats.c                                        services          port-game
@@ -291,6 +296,7 @@ port/linux/game/halo2/h2_vehicle_damage.c                           modes/halo2 
 port/linux/game/halo2/h2_vehicle_physics.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_vehicle_wrecks.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_vehicles.c                                 modes/halo2       halo2
+port/linux/game/halo2/h2_voice.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_weapon_counter.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_weapons.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_xbox_tags.c                                modes/halo2       halo2
@@ -527,6 +533,7 @@ port/linux/game/report_player.c                                     online-core 
 port/linux/game/rocket_lighting.c                                   render            port-game
 port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
+port/linux/game/shield_look.c                                       render            port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
@@ -628,7 +635,6 @@ port/linux/src/dsound_sdl.c                                         audio       
 port/linux/src/event_gzip.c                                         services          platform
 port/linux/src/event_log.c                                          services          platform
 port/linux/src/event_upload.c                                       services          platform
-port/linux/src/forge_store.c                                        modes/forge       platform
 port/linux/src/game_report.c                                        services          platform
 port/linux/src/game_files.c                                         delta             platform
 port/linux/src/gl_functions.c                                       render            platform

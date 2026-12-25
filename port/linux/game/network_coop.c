@@ -58,6 +58,10 @@ device and name syncs. The host keeps its clock running through the revert,
 because the netcode needs it to only go forward (network_coop_reverted).
 A failed mission (game_lost, or the scripts' game_revert) reverts the same
 way, rather than leaving the players stuck in the failure's cutscene.
+In Halo 2 mode so does everyone being dead, as in its campaign (Halo 1's
+co-op respawns everyone where they were at the checkpoint instead), and
+each revert has every client take the host's objects again
+(network_objects_h2_reverted): what died since is alive again there too.
 
 Objects (scenery and devices) that aren't synced by network_objects.c are
 found on a client by their scenario name, or, unnamed, by their object
@@ -2116,6 +2120,7 @@ static void client_apply_event(
 		break;
 	case _coop_event_reverted:
 		client_stop_script_sounds();
+		HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 		break;
 	case _coop_event_surface_broken:
 		if (event->frame == global_structure_bsp_index)
@@ -3022,6 +3027,7 @@ void network_coop_reverted(
 	}
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
+	HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
 }

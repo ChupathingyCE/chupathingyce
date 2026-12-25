@@ -25,6 +25,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/input/host/touch_input.c -> build/linux64/obj/port/common/input/host/touch_input.o
   build/linux64/lp64/port/common/input/host/touch_menu.c -> build/linux64/obj/port/common/input/host/touch_menu.o
   build/linux64/lp64/port/common/input/host/xinput_sdl.c -> build/linux64/obj/port/common/input/host/xinput_sdl.o
+  build/linux64/lp64/port/common/modes/forge/host/forge_store.c -> build/linux64/obj/port/common/modes/forge/host/forge_store.o
   build/linux64/lp64/port/linux/src/about.c -> build/linux64/obj/port/linux/src/about.o
   build/linux64/lp64/port/linux/src/browser.c -> build/linux64/obj/port/linux/src/browser.o
   build/linux64/lp64/port/linux/src/browser_ping.c -> build/linux64/obj/port/linux/src/browser_ping.o
@@ -78,7 +79,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/src/event_gzip.c -> build/linux64/obj/port/linux/src/event_gzip.o
   build/linux64/lp64/port/linux/src/event_log.c -> build/linux64/obj/port/linux/src/event_log.o
   build/linux64/lp64/port/linux/src/event_upload.c -> build/linux64/obj/port/linux/src/event_upload.o
-  build/linux64/lp64/port/linux/src/forge_store.c -> build/linux64/obj/port/linux/src/forge_store.o
   build/linux64/lp64/port/linux/src/game_files.c -> build/linux64/obj/port/linux/src/game_files.o
   build/linux64/lp64/port/linux/src/game_report.c -> build/linux64/obj/port/linux/src/game_report.o
   build/linux64/lp64/port/linux/src/gl_functions.c -> build/linux64/obj/port/linux/src/gl_functions.o
@@ -255,6 +255,10 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/content/game/tag_validate.c -> build/linux64/obj/port/common/content/game/tag_validate.o
   build/linux64/lp64/port/common/content/game/tag_validate_report.c -> build/linux64/obj/port/common/content/game/tag_validate_report.o
   build/linux64/lp64/port/common/input/game/touch_game.c -> build/linux64/obj/port/common/input/game/touch_game.o
+  build/linux64/lp64/port/common/modes/forge/game/forge.c -> build/linux64/obj/port/common/modes/forge/game/forge.o
+  build/linux64/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/linux64/obj/port/common/modes/forge/game/forge_ai_tags.o
+  build/linux64/lp64/port/common/modes/forge/game/forge_files.c -> build/linux64/obj/port/common/modes/forge/game/forge_files.o
+  build/linux64/lp64/port/common/modes/forge/game/forge_menu.c -> build/linux64/obj/port/common/modes/forge/game/forge_menu.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -306,10 +310,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/discord_game.c -> build/linux64/obj/port/linux/game/discord_game.o
   build/linux64/lp64/port/linux/game/duct_tape_logo.c -> build/linux64/obj/port/linux/game/duct_tape_logo.o
   build/linux64/lp64/port/linux/game/follow_camera.c -> build/linux64/obj/port/linux/game/follow_camera.o
-  build/linux64/lp64/port/linux/game/forge.c -> build/linux64/obj/port/linux/game/forge.o
-  build/linux64/lp64/port/linux/game/forge_ai_tags.c -> build/linux64/obj/port/linux/game/forge_ai_tags.o
-  build/linux64/lp64/port/linux/game/forge_files.c -> build/linux64/obj/port/linux/game/forge_files.o
-  build/linux64/lp64/port/linux/game/forge_menu.c -> build/linux64/obj/port/linux/game/forge_menu.o
   build/linux64/lp64/port/linux/game/game_events.c -> build/linux64/obj/port/linux/game/game_events.o
   build/linux64/lp64/port/linux/game/game_list_claims.c -> build/linux64/obj/port/linux/game/game_list_claims.o
   build/linux64/lp64/port/linux/game/game_stats.c -> build/linux64/obj/port/linux/game/game_stats.o
@@ -463,6 +463,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/rocket_lighting.c -> build/linux64/obj/port/linux/game/rocket_lighting.o
   build/linux64/lp64/port/linux/game/script_rcon.c -> build/linux64/obj/port/linux/game/script_rcon.o
   build/linux64/lp64/port/linux/game/server_browser.c -> build/linux64/obj/port/linux/game/server_browser.o
+  build/linux64/lp64/port/linux/game/shield_look.c -> build/linux64/obj/port/linux/game/shield_look.o
   build/linux64/lp64/port/linux/game/spv3_initc.c -> build/linux64/obj/port/linux/game/spv3_initc.o
   build/linux64/lp64/port/linux/game/spv3_mode.c -> build/linux64/obj/port/linux/game/spv3_mode.o
   build/linux64/lp64/port/linux/game/stats_log.c -> build/linux64/obj/port/linux/game/stats_log.o

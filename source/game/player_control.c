@@ -1458,7 +1458,7 @@ static void get_local_player_input_blob(
 
 #ifndef HALO_CONSOLE_NO_FORGE
 						/* (port: Forge's monitor reads the mouse for its camera,
-						after this, port/linux/game/forge.c; its hidden unit
+						after this, port/common/modes/forge/game/forge.c; its hidden unit
 						does not take it) */
 						{
 							extern boolean forge_monitor_takes_mouse(short local_player_index);

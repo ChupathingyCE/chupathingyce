@@ -323,7 +323,7 @@ symbols in this file:
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
 #include "map_kind.h" /* port: whether the map is the Xbox's (actors_port_unit_dead_without_dying) */
 #ifndef HALO_CONSOLE_NO_FORGE
-#include "forge.h" /* port: port/linux/game/forge_ai_move.inc */
+#include "forge.h" /* port: port/common/modes/forge/game/forge_ai_move.inc */
 #endif
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
@@ -4259,7 +4259,7 @@ static void actor_update(
 				actor_action_control(actor_index);
 #ifndef HALO_CONSOLE_NO_FORGE
 				/* port: a Forge character's route, area or pursuit, on the
-				AI navigation (port/linux/game/forge_ai_move.inc) */
+				AI navigation (port/common/modes/forge/game/forge_ai_move.inc) */
 				forge_ai_move_actor_control(actor_index);
 #endif
 				HALO2_AI_SPEAK_GATE(actor_index) actor_communication_update(actor_index);
@@ -4271,7 +4271,7 @@ static void actor_update(
 				actor_combat_update(actor_index);
 #ifndef HALO_CONSOLE_NO_FORGE
 				/* port: a Forge character driving a Warthog, as a player
-				drives (port/linux/game/forge_ai_move.inc) */
+				drives (port/common/modes/forge/game/forge_ai_move.inc) */
 				forge_ai_move_actor_output(actor_index);
 #endif
 				HALO2_AI_OUTPUT(actor_index) actor_unit_control(actor_index);

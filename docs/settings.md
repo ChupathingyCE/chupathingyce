@@ -325,6 +325,7 @@ change nothing.
 | `display.lighting` | desktop, Android | `enhanced` | the default | `xbox` | The Xbox's lighting (the table below). |
 | `display.scoreboard_background` | desktop, Android, original Xbox | `true` | the default | `false` | No panel behind the scoreboard's text, as on the Xbox. |
 | `display.high_res_hud` | desktop, Android | `true` | the default | `false` | The HUD drawn from the maps' own pictures. |
+| `display.shield_look` | desktop, Android | `classic` | the default | the default | The player shield as the Xbox drew it: no arcs and no recharge flare. |
 | `display.high_res_text` | desktop, Android | `true` | the default | `false` | The menus' and the HUD's text in the maps' own bitmap fonts. |
 | `display.hud_safe_zone` | desktop, Android, original Xbox | `auto` | the default | `xbox` | The HUD 48 and 36 in from the screen's edges in split screen too. |
 | `display.performance_mode` | Steam Link (HALO_CONSOLE_PERFORMANCE_MODE) | `true` | the default | `false` | Everything drawn: no performance mode at the start. |
