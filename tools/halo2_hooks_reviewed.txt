@@ -681,6 +681,7 @@ source/render/render_sprite.c 0947c6c26b5f513a
 source/render/render_sprite.c 1fb5cb1c183a5bc1
 source/render/render_sprite.c 37ce690a4995df94
 source/render/render_sprite.c f95b7138bff4678f
+source/saved games/game_state.c 2116949e16a6cd27
 source/saved games/game_state.c 24d1c7c6a4c62f1a
 source/saved games/game_state.c 496e29409f8e5fe1
 source/saved games/game_state.c 6d63297efb8d653a
