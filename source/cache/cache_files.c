@@ -238,6 +238,24 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
+
+/* port: the tag cache filled with 0xCD before a map's tags and around its
+structure bsps. Halo 3 mode's tag cache in the 64-bit desktop clients is
+larger than most of its levels need, and filled whole it would all be
+memory in use: there the mode fills it, as far as levels have written
+(halo3_mode_tag_cache_fill, FALSE outside Halo 3 mode:
+port/linux/game/halo2_mode.c). A Halo 1 game in a build with the modes
+fills it as a build without them does */
+#ifdef HALO_HALO2
+#define TAG_CACHE_FILL(tag_cache, start, size) \
+	do \
+	{ \
+		if (!(HALO2_MODE() && halo3_mode_tag_cache_fill(tag_cache, start, size))) \
+			csmemset(start, 0xCD, size); \
+	} while (0)
+#else
+#define TAG_CACHE_FILL(tag_cache, start, size) csmemset(start, 0xCD, size)
+#endif
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/common/content/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
@@ -2674,7 +2692,7 @@ long scenario_tags_load(
 			{
 				char why[192];
 
-				csmemset(tag_cache_base_address, 0xCD, TAG_CACHE_SIZE);
+				TAG_CACHE_FILL(tag_cache_base_address, tag_cache_base_address, TAG_CACHE_SIZE);
 				if (!ark_direct_make(stripped_scenario_name, tag_cache_base_address, (unsigned long)TAG_CACHE_SIZE,
 					&cache_file_globals.header, why, sizeof(why)))
 				{
@@ -2690,7 +2708,7 @@ long scenario_tags_load(
 #endif
 			{
 			/* port: (as much as the map's build's tag cache is) */
-			csmemset(tag_cache_base_address, 0xCD, cache_file_tag_cache_size());
+			TAG_CACHE_FILL(tag_cache_base_address, tag_cache_base_address, cache_file_tag_cache_size());
 #ifdef HALO_CONSOLE_MAP_SWAP_CACHE
 			/* port: the tags as an earlier load swapped them, when the console
 			kept them (map_swap_cache.h): read in place of the map's, and not
@@ -3023,11 +3041,11 @@ boolean scenario_structure_bsp_load(
 
 		if (bsp >= clear && bsp_end <= clear_end && bsp_end > bsp)
 		{
-			csmemset(clear, 0xCD, (unsigned long)(bsp - clear));
-			csmemset(bsp_end, 0xCD, (unsigned long)(clear_end - bsp_end));
+			TAG_CACHE_FILL(tag_cache_base_address, clear, (unsigned long)(bsp - clear));
+			TAG_CACHE_FILL(tag_cache_base_address, bsp_end, (unsigned long)(clear_end - bsp_end));
 		}
 		else
-			csmemset(clear, 0xCD, (unsigned long)(clear_end - clear));
+			TAG_CACHE_FILL(tag_cache_base_address, clear, (unsigned long)(clear_end - clear));
 	}
 	else
 #endif

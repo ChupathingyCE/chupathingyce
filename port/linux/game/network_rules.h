@@ -952,6 +952,12 @@ unanswered */
 int network_rules_search_answered(uint32_t address, int direct_ip_host, uint32_t now,
 	struct network_rules_search_budget *budget);
 
+/* a split screen guest's name (a player on another player's Halo profile,
+as Xbox Live's guests were): that profile's name, then " [guest]" (guest 1
+to 9), the name cut to make room in size (letters, the ending 0 included).
+Nothing changes for a guest outside 1 to 9 or a size under 5 */
+void network_rules_guest_name(uint16_t *name, int size, int guest);
+
 /* whether a host drops a machine in the game that has loaded its level:
 silent (milliseconds since it was last heard) for longer than timeout, or,
 in its first frames (since_loaded: milliseconds since it said it was

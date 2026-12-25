@@ -438,7 +438,7 @@ static void structure_visibility_traverse_subclusters(
 		struct render_frustum *frustum;
 		long subcluster_index;
 
-		if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+		if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 		{
 			break;
 		}
@@ -460,7 +460,7 @@ static void structure_visibility_traverse_subclusters(
 			long *surface_index_buffer;
 			long surface_list_index;
 
-			if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+			if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 			{
 				break;
 			}
@@ -489,7 +489,7 @@ static void structure_visibility_traverse_subclusters(
 
 				if (!BIT_VECTOR_TEST_FLAG(render.environment_surface_flags, *surface_index_buffer))
 				{
-					if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+					if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 					{
 						break;
 					}
@@ -572,7 +572,7 @@ static void structure_visibility_traverse_surface_lists(
 			{
 				long surface_index;
 
-				if (render.environment_surface_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+				if (render.environment_surface_count >= RENDERED_ENVIRONMENT_SURFACES_LIMIT())
 				{
 					break;
 				}
