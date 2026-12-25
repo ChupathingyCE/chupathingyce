@@ -275,14 +275,18 @@ source/game/players.c 7e1e6e4bd6b58290
 source/game/players.c 8b4c07f77b648152
 source/game/players.c 8e03132b00bf4aa3
 source/game/players.c 8e4ec1544a75d13d
+source/game/players.c 940b35a8a686e8cc
 source/game/players.c 984501e34193392a
 source/game/players.c a723dd628ba58f08
 source/game/players.c aa527431ea237c14
+source/game/players.c aef29edc66257a2d
 source/game/players.c cd623f3b2f25170b
 source/game/players.c ce4f4d5c4e5099d9
 source/game/players.c d94f3cba3308f1d5
 source/game/players.c dd5e7bb2eeb4c323
+source/game/players.c ddb2627d2e47a723
 source/game/players.c e4fc6fa708ac47dc
+source/game/players.c f1dee2d9e1acbff7
 source/game/players.c f555df8f7b1e573f
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
@@ -391,6 +395,7 @@ source/interface/ui_widget.c 7b8f9aa9e81badbd
 source/interface/ui_widget.c d2a746f43c6f3975
 source/interface/ui_widget.c f1dee2d9e1acbff7
 source/interface/ui_widget.c f99dd0f293ee4f39
+source/interface/ui_widget_event_handler_functions.c 95b3356596587aae
 source/items/items.c 352f8ae83f4bc99f
 source/items/items.c 7226a952c77d0594
 source/items/items.c 9abd46c670ed9386
