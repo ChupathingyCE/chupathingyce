@@ -452,7 +452,7 @@ def test_only_operators_turn_hosting_on():
     dedicated server (its settings) and the network test; a player's host
     never does, whatever its gametype says"""
     callers = []
-    for folder in ("source", "port/linux/game", "port/linux/src", "port/linux/host"):
+    for folder in ("source", "port/common", "port/linux/game", "port/linux/src", "port/linux/host"):
         for path in (ROOT / folder).rglob("*.c"):
             if re.search(r"opence_wire_host_configure\(\s*(?!int)\S", path.read_text(encoding="latin-1")):
                 callers.append(str(path.relative_to(ROOT)))
@@ -527,3 +527,14 @@ def test_shield_look_reaches_its_reader():
     assert reset > 0
     rules = read("port/linux/game/network_rules.h")
     assert re.search(r"#define NETWORK_RULES_SHIELD_LOOK_KIND 113\b", rules)
+
+
+def test_kill_feed_policy_dropped_quietly():
+    """OpenCE 1.1.1's kill feed policy (114) is dropped before the
+    unknown-kind path, so it neither warns nor logs"""
+    source = read("port/linux/game/network_distributed.c")
+    feed = source.index("if (header.type == NETWORK_RULES_KILL_FEED_KIND)\n\t\treturn;")
+    unknown = source.index("if (!distributed_kind_known(header.type))")
+    assert feed < unknown
+    rules = read("port/linux/game/network_rules.h")
+    assert re.search(r"#define NETWORK_RULES_KILL_FEED_KIND 114\b", rules)

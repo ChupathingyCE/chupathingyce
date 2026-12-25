@@ -22,7 +22,7 @@ void platform_heap_usage(unsigned long *in_use, unsigned long *capacity)
 	(void)capacity;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_pack_allow_globals(boolean allowed)
 {
 	(void)allowed;
@@ -205,7 +205,7 @@ int xbox_files_read_fallback_directory(const char *host_directory, char *out, un
 	return 0;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_pack_allow_structure(boolean allowed)
 {
 	(void)allowed;
@@ -390,19 +390,19 @@ real weapon_illumination_get(long weapon_index)
 
 /* (source/sound/game_sound.c) unattached_impulse_sound_new_gain: now game_sound.c's own (a HALO2 line) */
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_reserve_after_tags(unsigned long bytes)
 {
 	(void)bytes;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_reserve_after_bsps(unsigned long offset)
 {
 	(void)offset;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 boolean tag_validate_pack_tags(void *tag_header, long size, unsigned long file_offset, unsigned long file_size, char const *name, long *corrections)
 {
 	/* (port, Halo 2 mode for now: a pack the builder made from the player's
@@ -414,12 +414,12 @@ boolean tag_validate_pack_tags(void *tag_header, long size, unsigned long file_o
 	return TRUE;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_extra_buffers_clear(void)
 {
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 boolean tag_validate_extra_buffers_add(void *vertex_buffers, long vertex_buffer_count, void *index_buffers, long index_buffer_count)
 {
 	(void)vertex_buffers; (void)vertex_buffer_count; (void)index_buffers; (void)index_buffer_count;

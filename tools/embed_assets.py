@@ -64,7 +64,7 @@ SMAA_FILES = (("SMAA.hlsl", "xgpu_smaa_shader"), ("area_tex.zlib", "xgpu_smaa_ar
 # the stock maps' shader key list (port/linux/src/xgpu_shader_keys.c; made
 # by tools/shader_keys.py)
 SHADER_KEYS_FILE = Path("port/assets/shaders/stock.keys")
-# Chupathingy's loading picture (port/linux/game/loading_picture.c)
+# Chupathingy's loading picture (port/common/content/game/loading_picture.c)
 LOADING_PICTURE_FILE = Path("port/assets/loading/chupathingy_loading.tga")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # the overlay's fonts (the game browser's; posix_ui_font.c), in its order

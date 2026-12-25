@@ -139,7 +139,7 @@ static const char *const game_set_folders[3][3] =
 {
 	{ HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER },
 	{ HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER },
-	{ HALO3ODST_FILES_FOLDER, NULL, NULL },
+	{ HALO3ODST_FILES_FOLDER, HALO3ODST_FILES_FOLDER_XBOX360, NULL },
 };
 static const char *const game_mcc_folders[3] = {HALO2_FILES_MCC_FOLDER, HALO3_FILES_MCC_FOLDER, HALO3ODST_FILES_MCC_FOLDER};
 static const char *const game_names[3] = {"halo2: the player's Halo 2", "halo3: the player's Halo 3",

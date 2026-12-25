@@ -433,7 +433,7 @@ int h3_report_draw(void)
 {
 	static struct h3_report_ui_view view;
 	unsigned long now = system_milliseconds();
-	char const *step = getenv("HALO_H3_REPORT_STEP_MS");
+	char const *step = HALO_ENV_TICK("HALO_H3_REPORT_STEP_MS");
 	short k, moved = 0;
 
 	if (!h3_report_wanted())

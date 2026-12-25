@@ -89,21 +89,13 @@ parser.add_argument(
     "up for itself",
 )
 parser.add_argument(
-    "--ark",
-    action=argparse.BooleanOptionalAction,
-    default=False,
-    help="the 32-bit Linux desktop build (ninja linux): Project Ark, an early mode (HALO_ARK; "
-    "port/linux/game/ark_mode.c and port/linux/game/ark), built in only with --ark; without it every unit "
-    "is as it is without the mode",
-)
-parser.add_argument(
     "--halo2",
     action=argparse.BooleanOptionalAction,
     default=False,
     help="the 64-bit desktop builds, the 64-bit Android app (android64) and the 64-bit dedicated servers: Project Ark's "
     "Halo 2 and Halo 3 modes, an early look (HALO_HALO2; "
-    "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2 and never with "
-    "--ark; without it every unit is as it is without the mode",
+    "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2; "
+    "without it every unit is as it is without the mode",
 )
 parser.add_argument(
     "--packaged",
@@ -193,8 +185,6 @@ for port in console_ports:
     if hasattr(port.module, "add_arguments"):
         port.module.add_arguments(parser.add_argument_group(f"{port.name} ({port.root})"))
 args = parser.parse_args()
-if args.ark and args.halo2:
-    parser.error("--ark and --halo2 are two builds of Project Ark's mode: pick one")
 
 # (a release's build updates itself, so it must check the updates'
 # signatures: never one whose update keys are all zero)
@@ -211,7 +201,6 @@ sln = SimpleNamespace(
     game_browser=args.game_browser,
     console_limits=args.console_limits,
     window_rebase=args.window_rebase,
-    ark=args.ark,
     halo2=args.halo2,
     packaged=args.packaged,
     port_lto=args.lto,

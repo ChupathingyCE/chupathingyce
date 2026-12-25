@@ -490,12 +490,9 @@ symbols in this file:
 
 #include <time.h>
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_network.h" /* port: port/linux/game/shadowrun_network.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_network.h" /* port: port/common/modes/shadowrun/game/shadowrun_network.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c (a console's empty ones) */
-#ifdef HALO_ARK
-#include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
-#endif
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
@@ -1016,9 +1013,8 @@ static long network_game_server_kicked_address_next;
 added no player this long after holds the lobby's countdown (a machine's
 player is asked for as it joins) */
 static unsigned long network_game_server_client_machine_join_times[MAXIMUM_NETWORK_MACHINE_COUNT];
-/* port: when each machine said its level was loaded (Shadowrun, Halo 2
-and Halo 3 modes: its first frames, a slow GPU's pipelines made in them,
-are given longer) */
+/* port: when each machine said its level was loaded (its first frames, a
+slow GPU's pipelines made in them, are given longer) */
 static unsigned long network_game_server_client_machine_loaded_times[MAXIMUM_NETWORK_MACHINE_COUNT];
 #define NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE 60000UL
 /* port: a machine joining the game in progress, in its pregame screen:
@@ -3062,16 +3058,6 @@ boolean network_game_server_accept_client_machine_into_game(
 			network_game_server_refusal_code = _rejection_code_game_is_closed;
 			return FALSE;
 		}
-#ifdef HALO_ARK
-		/* (and none in Project Ark, which hosts no online games yet:
-		port/linux/game/ark_mode.c) */
-		if (ark_mode_active() && !network_game_server_client_machine_is_local(server, machine) &&
-			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && ark_mode_remote_machine_refused())
-		{
-			network_game_server_refusal_code = _rejection_code_game_is_closed;
-			return FALSE;
-		}
-#endif
 #ifdef HALO_HALO2
 		/* (and none in Halo 2 mode, which hosts no online games yet:
 		port/linux/game/halo2_mode.c) */
@@ -3318,7 +3304,7 @@ void network_game_server_client_machine_game_loading_complete(
 	}
 
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
-	/* port: (Shadowrun, Halo 2 and Halo 3 modes) when, for its first frames' grace */
+	/* port: when, for its first frames' grace */
 	network_game_server_client_machine_loaded_times[machine->machine_index] = system_milliseconds();
 	if (!server->time_of_first_client_loading_completion)
 		server->time_of_first_client_loading_completion = system_milliseconds();
@@ -4331,7 +4317,7 @@ void network_game_server_late_joiner_loaded(
 	}
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
 	machine->last_heard_time = system_milliseconds();
-	/* port: (Shadowrun, Halo 2 and Halo 3 modes) when, for its first frames' grace, as a machine loaded in the
+	/* port: when, for its first frames' grace, as a machine loaded in the
 	pregame has (else the slot's last machine's time, long past) */
 	network_game_server_client_machine_loaded_times[machine->machine_index] = system_milliseconds();
 	network_event("machine #%d has loaded the game in progress", machine->machine_index);
@@ -5483,21 +5469,13 @@ static boolean network_game_server_client_machine_timed_out(
 	}
 	if (TEST_FLAG(machine->flags, _network_client_machine_level_loaded_bit))
 	{
-		/* port: (Shadowrun mode; the Halo 2 and Halo 3 modes) a machine's
-		first minute after it loaded: silent up to a minute. Its first
-		frames make the map's pipelines, 17 s on a software renderer, after
-		it said it was loaded */
-		if ((shadowrun_mode_active()
-#ifdef HALO_HALO2
-			|| halo2_mode_active()
-#endif
-			) &&
-			system_milliseconds() - network_game_server_client_machine_loaded_times[machine->machine_index] <
-				NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE)
-		{
-			return silence > NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE;
-		}
-		return silence > NETWORK_GAME_SERVER_CLIENT_TIMEOUT;
+		/* port: (every mode) a machine's first minute after it loaded:
+		silent up to a minute. Its first frames make the map's pipelines,
+		17 s on a software renderer or with no pipeline cache, after it
+		said it was loaded (network_rules.h) */
+		return network_rules_loaded_machine_timed_out(silence,
+			system_milliseconds() - network_game_server_client_machine_loaded_times[machine->machine_index],
+			NETWORK_GAME_SERVER_CLIENT_TIMEOUT, NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE);
 	}
 	/* (joining the game in progress: waiting for its players to be added,
 	or loading; port: one that adds none in the time a machine has to in
@@ -7575,7 +7553,7 @@ static void network_game_server_delta_refusals(
 				boolean memory_short = !delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun);
 
 				distributed_send_notice_to_machine(machine->machine_index, memory_short ?
-					SHADOWRUN_MODE_NEEDS_128_MB_XBOX : SHADOWRUN_MODE_NEEDS_SHADOWTHINGY);
+					SHADOWRUN_MODE_NEEDS_128_MB_XBOX : SHADOWRUN_MODE_NEEDS_XBOX_BUILD);
 				if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
 				{
 					network_event("shadowrun: client machine #%ld %s: dropped", (long)machine->machine_index,
