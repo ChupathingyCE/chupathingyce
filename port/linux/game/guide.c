@@ -3707,6 +3707,11 @@ boolean guide_match_can_cancel(void)
 	return match_busy() && match_leads() && match_state() == SOCIAL_MATCH_SEARCHING;
 }
 
+boolean guide_match_in_game(void)
+{
+	return guide.match_joined;
+}
+
 boolean guide_match_cancel(void)
 {
 	return guide_match_can_cancel() && match_act("cancel", "");
