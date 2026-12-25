@@ -2340,7 +2340,7 @@ static boolean validate_tags_once(
 	}
 	/* (Halo PC's header has its model data where the Xbox's has its
 	buffers, and no buffers: its models' are made as they load,
-	port/linux/game/ce_models.c) */
+	port/common/content/game/ce_models.c) */
 	if (!claim(header, pc_header ? PC_TAG_HEADER_SIZE : sizeof(*header)) ||
 		!claim(instances_get(header), header->tag_count * sizeof(struct tag_validate_instance)) ||
 		(!pc_header &&

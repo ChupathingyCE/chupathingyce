@@ -92,7 +92,7 @@ only the player under the reticle */
 #define HALO_CONSOLE_NO_PLAYER_NAMES
 #endif
 
-/* the tag schema and validator (port/linux/game/tag_validate.c): about
+/* the tag schema and validator (port/common/content/game/tag_validate.c): about
 170 KB of code and tables checking every map's tags as they load; a
 console plays its own retail maps, unchecked, as retail did */
 #ifndef HALO_CONSOLE_NO_TAG_VALIDATE

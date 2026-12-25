@@ -3393,7 +3393,7 @@ struct hud_waypoint_arrow_definition
 typedef void (*hs_token_enumerator)(
 	void);
 
-/* port: the mods folder's console functions (port/linux/game/mods.c) */
+/* port: the mods folder's console functions (port/common/content/game/mods.c) */
 #ifdef HALO_MODS
 #define HS_MODS_FUNCTIONS 3
 #else
@@ -13828,7 +13828,7 @@ static struct hs_function_definition const physics_get_gravity_definition=
 
 #ifdef HALO_MODS
 /* port: the mods' tags played over the map's on this machine (the mods
-folder: port/linux/game/mods.c), at the console */
+folder: port/common/content/game/mods.c), at the console */
 void mods_reload(void);
 void mods_enable(boolean enabled);
 void mods_list(void);

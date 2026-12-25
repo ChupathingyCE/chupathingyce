@@ -7,7 +7,7 @@ Halo Editing Kit and Invader write them (tags/sound/.../name.sound), or zip
 archives (.pk3, .zip) with the same inside (map_archive.c reads them; one
 without a mod.toml is a mod named after its file). The
 game plays a map's tags from the files of the mods that are on
-(port/linux/game/mods.c): only those of this machine's sounds, bitmaps,
+(port/common/content/game/mods.c): only those of this machine's sounds, bitmaps,
 text and models (what is drawn of them), so that a mod changes nothing
 another machine of a network game sees.
 

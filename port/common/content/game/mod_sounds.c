@@ -67,7 +67,7 @@ builds' Xbox addresses in the tags, and its own PCM and Ogg Vorbis path.
 /* the game's (port) */
 char *tag_get_name(long tag_index);
 /* a Custom Edition map's Ogg Vorbis sounds' decoder and resampler
-(port/linux/game/content_vorbis.c) */
+(port/common/content/game/content_vorbis.c) */
 int ce_vorbis_decode(const unsigned char *data, int size, int *channels, int *sample_rate, short **samples);
 int ce_vorbis_resample(short **samples, int frames, int channels, int rate, int wanted);
 void ce_vorbis_free(short *samples);

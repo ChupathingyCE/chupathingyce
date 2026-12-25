@@ -492,7 +492,7 @@ HALO_CONSOLE_POINT_LEAF_CELLS
 	point past them walks the BSP each time, as it would with no cache
 HALO_CONSOLE_NO_CE_GEARBOX_MAPS
 	no list of the Custom Edition maps made against Halo PC's look
-	(port/linux/game/ce_gearbox_maps.c, about 10 KB of tables): the
+	(port/common/content/game/ce_gearbox_maps.c, about 10 KB of tables): the
 	original Xbox, where every Custom Edition map gets the default look.
 	The file stays in the build and compiles to nothing, so the build's
 	source list needs no change

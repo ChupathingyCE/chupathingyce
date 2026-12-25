@@ -140,7 +140,7 @@ struct model_triangle_element
 /* a Halo PC gbxmodel's part (Invader's gbxmodel definition, by SnowyMouse
 and Aerocatia, GPL-3): the Xbox's, then its local nodes, the model's nodes
 its vertices name by their index among them. Its vertices and strip are in
-the map's model data (port/linux/game/ce_models.c, which checks them there
+the map's model data (port/common/content/game/ce_models.c, which checks them there
 and makes the part the Xbox's as the map loads) */
 struct gbxmodel_geometry_part
 {

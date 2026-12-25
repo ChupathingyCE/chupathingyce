@@ -53,6 +53,8 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 
 ## Moving a file
 
+Files move into their module's folder, `port/common/<module>/`: `game/` for the `port-game` units, `host/` for the platform layer's (`platform`), and later `include/` for the headers. The content module is there already (`port/common/content`). Until the headers move, a moved unit names its own header by a path from its new folder (`../../../linux/game/mods.h`), so it reads the same file as before.
+
 1. `git mv` the file.
 2. Change its path in `tools/modules.txt`. Keep its set and tags: they are how it compiles.
 3. If headers move too, the folders on the include paths still matter: the manifest covers compiled units, not headers.

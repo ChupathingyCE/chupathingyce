@@ -10,7 +10,7 @@ tools/embed_assets.py), written beside that copy when the game starts.
 
 With display.xbox_loading_picture on it shows the Xbox's: xbox_loading.tga
 in the maps folder (the setup screen's disc import keeps the disc's
-loading.tga under that name: port/linux/src/xiso.c, XisoExtractor.java),
+loading.tga under that name: port/common/content/host/xiso.c, XisoExtractor.java),
 else the disc's loading.tga, else Chupathingy's. A picture is used only if
 progress_bar.c can read it (an uncompressed 24-bit TGA of 320 by 240).
 

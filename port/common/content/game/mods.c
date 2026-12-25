@@ -5,7 +5,7 @@ Mods: tag files played over a map's tags on this machine, as a resource
 pack is: a map's sounds (mod_sounds.c) from Halo Editing Kit tag files, and
 high-res pictures of its HUD's bitmaps (mod_hud_pictures.c), as
 the HEK and Invader write them, in the mods of the mods folder that are on,
-in their load order (port/linux/src/port_mods.c; the mod.toml files:
+in their load order (port/common/content/host/port_mods.c; the mod.toml files:
 docs/mods.md). Bitmaps, strings and models are the next groups to come.
 
 A mod is this machine's alone: nothing of it is sent to another machine.
