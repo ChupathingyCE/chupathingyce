@@ -144,7 +144,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #ifndef HALO_CONSOLE_NO_FORGE
-#include "forge.h" /* port: port/linux/game/forge.c */
+#include "forge.h" /* port: port/common/modes/forge/game/forge.c */
 #endif
 
 /* network_game_globals.c's */
@@ -980,7 +980,7 @@ static boolean director_update_controls(
 	controls->local_player_index = local_player_index;
 	controls->seconds_elapsed = director_globals.dtime;
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c) flies the flying
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c) flies the flying
 	camera by its own controls; the player's are not read */
 	{
 		struct forge_camera_input forge_input;
@@ -1241,7 +1241,7 @@ void director_update(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: Forge's monitor (port/linux/game/forge.c): the flying camera at
+/* port: Forge's monitor (port/common/modes/forge/game/forge.c): the flying camera at
 position looking along forward, as debug_camera_load puts it (fly), or the
 player's own camera again */
 void director_forge_camera(

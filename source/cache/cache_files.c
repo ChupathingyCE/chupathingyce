@@ -923,7 +923,7 @@ void scenario_tags_unload(
 	texture_cache_close();
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's AI characters go first, the last tags added, after the
-	caches that read from them (port/linux/game/forge_ai_tags.c) */
+	caches that read from them (port/common/modes/forge/game/forge_ai_tags.c) */
 	{
 		extern void forge_ai_tags_map_unloaded(void);
 
@@ -997,7 +997,7 @@ void scenario_tags_unload(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: (Forge's AI characters on a multiplayer map, port/linux/game/forge_ai_tags.c)
+/* port: (Forge's AI characters on a multiplayer map, port/common/modes/forge/game/forge_ai_tags.c)
 the tag cache's bytes past the map's tags that they hold, which a structure
 bsp's load leaves as they are */
 unsigned long cache_files_reserved_after_tags;
@@ -2937,7 +2937,7 @@ long scenario_tags_load(
 			if (!shadowrun_tags_first)
 			{
 				/* port: Forge's AI characters on a multiplayer map, brought in from
-				the player's own campaign maps, last (port/linux/game/forge_ai_tags.c) */
+				the player's own campaign maps, last (port/common/modes/forge/game/forge_ai_tags.c) */
 				{
 					extern void forge_ai_tags_loaded(char const *scenario_name);
 
