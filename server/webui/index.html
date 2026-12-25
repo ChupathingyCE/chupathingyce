@@ -50,14 +50,14 @@
 
   <section id="setup" class="panel login" hidden>
     <h1 id="setup-title">Make your account</h1>
-    <p class="hint" id="setup-hint">Enter the one-time code from the server's output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 12 characters.</p>
+    <p class="hint" id="setup-hint">Enter the one-time code from the server's output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 8 characters.</p>
     <form id="setup-form" autocomplete="on">
       <label for="setup-code">Code</label>
       <input id="setup-code" spellcheck="false" autocapitalize="off" required>
       <label for="setup-user">Name (a-z, 0-9, _ . -)</label>
       <input id="setup-user" name="username" autocomplete="username" spellcheck="false" autocapitalize="off" required>
       <label for="setup-password">Password</label>
-      <input id="setup-password" name="new-password" type="password" autocomplete="new-password" minlength="12" required>
+      <input id="setup-password" name="new-password" type="password" autocomplete="new-password" minlength="8" required>
       <button type="submit" class="primary" id="setup-submit">Make the account</button>
       <p class="error" id="setup-error" role="alert"></p>
     </form>
@@ -403,7 +403,7 @@
       <h2>Password</h2>
       <form id="password-form" class="row">
         <label>Now <input id="password-old" type="password" autocomplete="current-password" required></label>
-        <label>New <input id="password-new" type="password" autocomplete="new-password" minlength="12" required></label>
+        <label>New <input id="password-new" type="password" autocomplete="new-password" minlength="8" required></label>
         <button type="submit">Change</button>
       </form>
     </section>

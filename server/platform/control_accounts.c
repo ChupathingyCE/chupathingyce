@@ -41,7 +41,7 @@ int control_password_acceptable(const char *password, const char **reason)
 
 	if (length < CONTROL_PASSWORD_MINIMUM)
 	{
-		*reason = "a password is at least 12 characters";
+		*reason = "a password is at least 8 characters";
 		return 0;
 	}
 	if (length > CONTROL_PASSWORD_MAXIMUM)

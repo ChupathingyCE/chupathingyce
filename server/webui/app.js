@@ -287,8 +287,11 @@
   }
 
   // an owner's account without a second factor is reminded on every page
-  // until it has one ("Not now" puts it off for a week, in this browser)
+  // until it has one ("Not now" puts it off for a week, in this browser);
+  // never on a panel reached on this machine alone (its own address, or an
+  // SSH tunnel's), where only its host gets to the login
   function nudge() {
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
     let later = 0;
     try {
       later = parseInt(localStorage.getItem(NUDGE_KEY + ':' + session.name) || '0', 10);
@@ -296,7 +299,7 @@
       later = 0;
     }
     $('totp-nudge').hidden = !session || session.kind !== 'account' || session.role !== 'owner' || !!session.totp ||
-      !!session.restricted || Date.now() < later;
+      !!session.restricted || local || Date.now() < later;
   }
 
   function nudgeLater() {
@@ -365,8 +368,8 @@
     $('setup-form').dataset.kind = kind;
     $('setup-title').textContent = kind === 'setup' ? 'Make your account' : 'Accept an invitation';
     $('setup-hint').textContent = kind === 'setup'
-      ? 'Enter the one-time code from the server\'s output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 12 characters.'
-      : 'Choose a name and a password of at least 12 characters (for a password reset, your account\'s name).';
+      ? 'Enter the one-time code from the server\'s output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 8 characters.'
+      : 'Choose a name and a password of at least 8 characters (for a password reset, your account\'s name).';
     history.replaceState(null, '', location.pathname);
     $(code ? 'setup-user' : 'setup-code').focus();
   }

@@ -620,6 +620,43 @@ def test_first_run_setup(harness_binary, tmp_path):
         running.stop()
 
 
+def test_setup_is_the_easy_path(harness_binary, tmp_path):
+    """The defaults a new host meets: the setup link is printed with the SSH
+    tunnel's command for a server elsewhere and says nothing of running
+    out; a password of 8 characters is taken and one of 7 refused; a session
+    lasts an evening (12 hours idle, a week at most)."""
+    running = Harness(harness_binary, tmp_path / "data")
+    try:
+        origin = {"Origin": f"http://127.0.0.1:{running.port}"}
+        setup = next(re.search(r"#setup=(\S+)", line).group(1) for line in running.lines if "#setup=" in line)
+        printed = "\n".join(running.lines)
+        assert f"ssh -N -L {running.port}:127.0.0.1:{running.port} you@your-server" in printed
+        assert "24 hours" not in printed and "until" in printed
+        short = http(running, "POST", "/v1/setup", origin, {"code": setup, "user": "host", "password": "seven77"})
+        assert short.status == 400 and b"at least 8 characters" in short.body, short.body
+        assert http(running, "POST", "/v1/setup", origin, {"code": setup, "user": "host", "password": "eight888"}).status == 200
+        response = http(running, "POST", "/v1/login", origin, {"user": "host", "password": "eight888"})
+        assert response.status == 200
+        cookie = next(value for value in response.cookies if "chce_session=" in value)
+        assert "Max-Age=604800" in cookie
+        jar = {"Cookie": f"chce_session={response.session}"}
+        assert http(running, "GET", "/v1/session", jar).json()["idle_seconds"] == 12 * 60 * 60
+    finally:
+        running.stop()
+    web = (PLATFORM / "control_web.h").read_text()
+    assert "CONTROL_WEB_IDLE_SECONDS = 12 * 60 * 60," in web and "CONTROL_WEB_LIFETIME_SECONDS = 7 * 24 * 60 * 60," in web
+    # (HTTPS by itself only where the internet can reach: a public address,
+    # or every address; never asked of a LAN's or Tailscale's)
+    control = (PLATFORM / "server_control.c").read_text()
+    assert "tls = !loopback && !address_private(&address);" in control
+    assert "setup_expires" not in control
+    # (the second factor's reminder: not on a panel reached on this machine)
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    assert "['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)" in script
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    assert 'minlength="12"' not in page and page.count('minlength="8"') == 2
+
+
 def test_setup_mode_with_an_owner_hosts_at_once(harness_binary, tmp_path):
     """A server with an owner already, started with no playlist, hosts at once;
     the console's sv_setup_start says it is not waiting."""
