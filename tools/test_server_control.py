@@ -769,6 +769,33 @@ def test_every_command_has_a_permission():
     assert sorted(listed - set(commands)) == []
 
 
+def test_help_and_start_up_name_game_types_and_playlists(harness):
+    """A host looking for custom game types finds them: help has a task for
+    game types and one for playlists, with their commands and their folders
+    in the heading (the control API's own save commands in no list), and the
+    start-up lines say where both live in the data folder."""
+    source = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text()
+    table = source[source.index("static struct server_command const server_commands[] ="):]
+    table = table[:table.index("\n};")]
+    groups = dict(re.findall(r'^\t\{ "(\w+)", .*?(HELP_GROUP_\w+)', table, re.M | re.S))
+    for name in ("sv_gametypes", "sv_gametype", "sv_gametype_new", "sv_gametype_set", "sv_gametype_delete"):
+        assert groups[name] == "HELP_GROUP_GAMETYPES", name
+    for name in ("sv_playlists", "sv_playlist_new", "sv_playlist_add", "sv_playlist_use", "sv_mapcycle_add"):
+        assert groups[name] == "HELP_GROUP_PLAYLISTS", name
+    assert groups["sv_gametype_save"] == groups["sv_playlist_save"] == "HELP_GROUP_HELP"
+    assert groups["sv_map"] == "HELP_GROUP_MAPS" and groups["sv_steam_link"] == "HELP_GROUP_WORKSHOP"
+    headings = source[source.index("help_groups[NUMBER_OF_HELP_GROUPS] ="):]
+    headings = dict(re.findall(r'\{ "(\w+)", "([^"]+)" \}', headings[:headings.index("\n};")]))
+    assert "admin/gametypes/" in headings["gametypes"] and "admin/playlists/" in headings["playlists"]
+    # (every task the enum has is one help takes, and says it takes)
+    enum = source[source.index("\tHELP_GROUP_HELP,"):source.index("NUMBER_OF_HELP_GROUPS")]
+    assert len(re.findall(r"HELP_GROUP_\w+", enum)) == len(headings)
+    harness.wait_for("Where things live, in the data folder:")
+    assert "sv_gametype_new" in "\n".join(harness.lines)
+    assert "admin/gametypes/<name>.toml" in harness.wait_for("Game types ")
+    assert "admin/playlists/" in harness.wait_for("Playlists ")
+
+
 def test_the_page_has_a_game_types_tab_with_real_controls():
     """The control panel's Game types tab: a tab and a panel of its own
     (they were the last rows of Playlists), every element the script asks
