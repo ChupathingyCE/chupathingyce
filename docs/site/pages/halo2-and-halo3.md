@@ -1,10 +1,8 @@
 # Halo 2 and Halo 3 (beta)
 
-Chupathingy plays Halo 2 and Halo 3 multiplayer on the same engine as Halo. Both come from Project Ark, [Lord BirchWood](https://github.com/BirchWoodGod)'s work. Things in the world move on Rukus, our own physics module, built on Jolt Physics.
+Halo 2 and Halo 3 multiplayer run through Project Ark, our layer for them that started as [Lord BirchWood](https://github.com/BirchWoodGod)'s work. Physics run on Rukus, our own physics module, built on Jolt Physics.
 
-Both are betas. Expect missing effects and rough edges. Halo plays as it always did, and nothing changes until you pick one.
-
-You need your own copy. None of their files come with Chupathingy, and none are downloaded.
+Both are betas, so expect missing effects and rough edges.
 
 ## What you need
 
@@ -20,8 +18,6 @@ Each game has a pick in **PLAY** for each set of files:
 The folders go beside `assets_halo`, not inside it. Copying a whole `maps` folder into one works too.
 
 Both games also need one file from Halo: `bloodgulch.map`, in `assets_halo/maps`. That's all they need of Halo's. Without it, their picks in **PLAY** say so.
-
-A few things to know:
 
 - MCC's Halo 2 needs `shared.map`, `textures.dat` and the sound banks beside the maps.
 - MCC's Halo 3 has no `mainmenu.map`, so it gets our own basic menus.
@@ -91,7 +87,7 @@ To run a Halo 2 or Halo 3 server, see [Hosting and Servers](hosting-and-servers.
 
 ## Platforms
 
-The 64-bit Windows, Mac and Linux builds. Not on Android or the consoles yet.
+The 64-bit Windows, Mac and Linux builds, and early on the 64-bit Android app. Not on the consoles yet.
 
 ## More
 

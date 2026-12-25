@@ -4,7 +4,7 @@ If nothing here helps, [send your logs](#send-your-logs) and [report the bug](re
 
 ## Where are my logs?
 
-In the `logs` folder of your data folder. The log is `logs/debug.txt`. On the setup screen, **LOGS & HELP** has **OPEN LOGS FOLDER**. Where the data folder is: [Getting Started](getting-started.md).
+In the `logs` folder of your data folder. The log is `logs/debug.txt`. On the setup screen, **LOGS & HELP** has **OPEN LOGS FOLDER**. [Getting Started](getting-started.md) says where the data folder is.
 
 ## Send your logs
 
