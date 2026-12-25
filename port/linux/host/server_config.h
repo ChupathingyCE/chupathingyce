@@ -66,6 +66,10 @@ struct server_builtin
 };
 
 extern const struct server_builtin server_builtins[];
+
+/* an example custom game type: its file's name (no .toml) and text */
+extern const char server_gametype_example_name[];
+extern const char server_gametype_example_text[];
 extern const int server_builtin_count;
 
 /* the built-in game type named so (its index), or -1 */

@@ -381,7 +381,7 @@ def strip_debug(program: Path) -> None:
 
 def server_dist(platform: str, config: str, output: str) -> int:
     """dist/chupathingyce-server-linux-<arch>[-debug]: the server, its
-    README, its playlists, its blocked names list, its license and
+    README and docs, its playlists, its blocked names list, its license and
     THIRD-PARTY-NOTICES.txt. The Windows one,
     dist/chupathingyce-server-windows-x64[-debug], also has start-server.bat
     and its own README.txt (server/windows), and the server's README as
@@ -418,6 +418,12 @@ def server_dist(platform: str, config: str, output: str) -> int:
         shutil.copy2(ROOT / "server/README.md", dist / "README.md")
     for playlist in sorted((ROOT / "server/playlists").glob("*.txt")):
         shutil.copy2(playlist, dist / "playlists")
+    # the docs the README links to (the example custom game type a playlist
+    # above plays is not a file here: admin/ is the host's, and the server
+    # writes it there at its first start, server_admin_first_start)
+    (dist / "docs").mkdir()
+    for page in sorted((ROOT / "server/docs").glob("*.md")):
+        shutil.copy2(page, dist / "docs")
     # (sv_name_filter's list, read from the data folder)
     shutil.copy2(ROOT / "port/linux/host/blocked_names.txt", dist / "blocked_names.txt")
     write_build_ids(symbols)
