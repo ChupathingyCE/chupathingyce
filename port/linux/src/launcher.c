@@ -85,7 +85,10 @@ enum
 	MAXIMUM_MAP_ENTRIES = 512,
 	MAXIMUM_TARGETS = 48,
 	MAXIMUM_DIALOG_ROWS = 4,
-	MAXIMUM_MODES = 8,
+	/* (Halo, the player's map packs, Stubbs, Shadowrun, the four Halo 2 and
+	Halo 3 picks, ODST and the packs to get: room for them all, so no title
+	is left off the list) */
+	MAXIMUM_MODES = 24,
 	PATH_SIZE = 1024,
 };
 
@@ -1553,6 +1556,26 @@ static void title_missing_help(const char *id, char *help, size_t size)
 			used ? " " : "");
 }
 
+/* where a pick with no files here wants them, in short sentences ("" for
+a mode that is no title's); when its folder is here but what is in it
+isn't the pick's files, or not all of them, what was found there
+(halo2_files_none_why) */
+static void title_none_help(const char *id, char *help, size_t size)
+{
+	const struct launcher_title *title = launcher_title_find(id);
+	const char *why;
+
+	help[0] = 0;
+	if (!title)
+		return;
+	why = halo2_files_none_why(title->delta_title, title->set);
+	if (!strncmp(why, "Looked in ", 10))
+		snprintf(help, size, "%s It needs the %s folder's files.", why, title->files);
+	else
+		snprintf(help, size, "Put the %s folder's files in %s, beside " GAME_ASSETS_HALO ".%s", title->files,
+			title->set_folder, strcmp(title->set, HALO2_FILES_SET_MCC) ? " Or add your disc image in MAPS." : "");
+}
+
 /* a mode's game's own id: halo2 or halo3 for a pick by its set, else its own */
 static const char *mode_game_id(const char *id)
 {
@@ -1579,7 +1602,10 @@ static struct mode *mode_add(const char *id, const char *name, const char *tag, 
 			return NULL;
 	}
 	if (launcher.mode_count >= MAXIMUM_MODES)
+	{
+		platform_log("launcher: no room for %s on PLAY (%d titles already)", id, MAXIMUM_MODES);
 		return NULL;
+	}
 	mode = &launcher.modes[launcher.mode_count++];
 	memset(mode, 0, sizeof(*mode));
 	snprintf(mode->id, sizeof(mode->id), "%s", id);
@@ -2982,14 +3008,7 @@ static void build_rows(void)
 				row->dim = 1;
 #ifdef HALO_HALO2
 				/* (a pick by its set: the folder its files go in) */
-				{
-					const struct launcher_title *title = launcher_title_find(mode->id);
-
-					if (title)
-						snprintf(row->help, sizeof(row->help), "Put the %s folder's files in %s, beside " GAME_ASSETS_HALO
-							".%s", title->files, title->set_folder, strcmp(title->set, HALO2_FILES_SET_MCC) ?
-							" Or add your disc image in MAPS." : "");
-				}
+				title_none_help(mode->id, row->help, sizeof(row->help));
 #endif
 			}
 			else if (!mode_maps_ready((int)index))
@@ -4257,6 +4276,10 @@ static void shelf_rows(void)
 		row->dim = !mode->installed;
 		if (mode->installed && !mode_maps_ready(order[place]))
 			snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted(order[place]));
+#ifdef HALO_HALO2
+		else if (!mode->installed)
+			title_none_help(mode->id, row->help, sizeof(row->help));
+#endif
 	}
 	if (!launcher.shelf_placed && launcher.row_count)
 	{
