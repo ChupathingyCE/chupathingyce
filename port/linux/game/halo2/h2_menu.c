@@ -3156,9 +3156,9 @@ video options this engine sets elsewhere or not at all, Xbox Live's profile
 cannot offer, and A says so */
 static char const *h2_menu_variant(char const *game);
 
-/* the beta's main menu (HALO_H2_BETA_MENU, on unless 0): SETTINGS, XBOX
-LIVE - the game list's Halo 2 games - and QUIT; the rest greyed until they
-play end to end */
+/* the beta's main menu (HALO_H2_BETA_MENU=1; off by default, the main
+menu then the full one): SETTINGS, XBOX LIVE - the game list's Halo 2
+games - and QUIT; the rest left off */
 static boolean h2_menu_beta(void)
 {
 	static int beta = -1;
@@ -3167,7 +3167,7 @@ static boolean h2_menu_beta(void)
 	{
 		char const *setting = getenv("HALO_H2_BETA_MENU");
 
-		beta = !(setting && !strcmp(setting, "0"));
+		beta = setting && !strcmp(setting, "1");
 	}
 	return beta != 0;
 }
@@ -3175,9 +3175,9 @@ static boolean h2_menu_beta(void)
 /* (the level whose main menu the beta's focus was set in) */
 static long h2_menu_beta_focus_scenario = NONE;
 
-/* CAMPAIGN on the beta's main menu: greyed like the other rows that do not
-play end to end yet, unless the campaign's own switch asks for it
-(HALO_H2_CAMPAIGN=1, off by default) */
+/* CAMPAIGN on the beta's main menu: left off like the other rows, unless
+the campaign's own switch asks for it (HALO_H2_CAMPAIGN=1). The full main
+menu always has it */
 static boolean h2_menu_campaign_asked(void)
 {
 	static int asked = -1;
@@ -3229,6 +3229,15 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		!strcmp(id, "systemlink") || !strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
 	{
 		return TRUE;
+	}
+	/* (MEDIA and EXTRAS open the game hub's pages, which Halo 2 mode's own
+	shell has none of: their items would do nothing there) */
+	if (screen == H2_MENU_SCREEN_MAIN && (!strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
+	{
+		boolean halo2_mode_shell_active(void);
+
+		if (halo2_mode_shell_active())
+			return TRUE;
 	}
 	/* (SELECT GAME: the game types this engine plays, h2_menu_variant's
 	table - one more row there is one more type offered) */
@@ -7197,9 +7206,10 @@ static void h2_menu_choose(short screen, long item)
 		{
 			if (h2_menu_opens[k].opens == H2_MENU_SCREEN_LOOK_SENSITIVITY || h2_menu_opens[k].opens == H2_MENU_SCREEN_INVERT_LOOK)
 				h2_menu_mouse_choice_set(FALSE);
-			/* (the Xbox's System Link: AVAILABLE GAMES first,
-			as the retail game - Create New Game there the game select) */
-			if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "systemlink") && h2_menu_xbox() &&
+			/* (System Link: AVAILABLE GAMES first, as the retail
+			game - Create New Game there the game select; MCC's files have
+			their own, the NETWORK GAME BROWSER) */
+			if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "systemlink") &&
 				h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].list_skin >= 0)
 			{
 				h2_menu.game_kind = 1;
@@ -8574,7 +8584,8 @@ static void h2_menu_squad_fill(void)
 		}
 		goto filled;
 	}
-	snprintf(screen->items[0], H2_MENU_WORDS, "%s", h2_menu_squad.create);
+	/* (MCC's browser has no words on its create row: the Xbox's) */
+	snprintf(screen->items[0], H2_MENU_WORDS, "%s", h2_menu_squad.create[0] ? h2_menu_squad.create : "Create New Game");
 	snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "create_new_game");
 	screen->descriptions[0][0] = 0;
 	h2_menu_squad_row_clear(0);
