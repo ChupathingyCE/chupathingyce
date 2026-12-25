@@ -591,6 +591,46 @@ boolean h2_shadows_retail_rules(
 	return h2_shadows_active() == _h2_shadows_full;
 }
 
+void h2_shadows_retail_direction(
+	float shadow_vector[3],
+	float const incident[3])
+{
+	static int old = -1;
+	double length;
+	float down[3];
+
+	/* (Halo 2's own: its object lighting record's first direction, the
+	lightmap's incident direction at the object turned down, its z no
+	higher than -0.75 and the vector made unit again only then - 28
+	degrees of sun cast at about 40 (Kirk's Halo 2 decompilation, behavior only).
+	This engine's kept a Halo CE map's: the horizontal part shortened by the
+	light's directionality, 45 degrees at the lowest.
+	HALO_H2_SHADOW_DIRECTION_OLD=1: that one) */
+	if (old < 0)
+		old = getenv("HALO_H2_SHADOW_DIRECTION_OLD") && atoi(getenv("HALO_H2_SHADOW_DIRECTION_OLD")) != 0;
+	if (old || !h2_shadows_retail_rules())
+		return;
+	length = sqrt((double)incident[0] * incident[0] + (double)incident[1] * incident[1] + (double)incident[2] * incident[2]);
+	if (length < 1e-4)
+		return;
+	down[0] = (float)(-incident[0] / length);
+	down[1] = (float)(-incident[1] / length);
+	down[2] = (float)(-incident[2] / length);
+	if (down[2] > -0.75f)
+	{
+		double unit;
+
+		down[2] = -0.75f;
+		unit = sqrt((double)down[0] * down[0] + (double)down[1] * down[1] + (double)down[2] * down[2]);
+		down[0] = (float)(down[0] / unit);
+		down[1] = (float)(down[1] / unit);
+		down[2] = (float)(down[2] / unit);
+	}
+	shadow_vector[0] = down[0];
+	shadow_vector[1] = down[1];
+	shadow_vector[2] = down[2];
+}
+
 boolean h2_shadows_sun(
 	void)
 {

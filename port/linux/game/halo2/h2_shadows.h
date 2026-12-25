@@ -69,6 +69,11 @@ void h2_shadows_fade_set(long definition_index, float start);
 a view, faded by distance (the full tier) */
 boolean h2_shadows_retail_rules(void);
 
+/* (object_lights.c, an object's lighting made) on a Halo 2 level with
+Halo 2's rules, its shadow's direction as Halo 2's: the lightmap's
+incident direction at it (toward the light) turned down, z at most -0.75 */
+void h2_shadows_retail_direction(float shadow_vector[3], float const incident[3]);
+
 /* whether a Halo 2 level's shadows are cast from its sun, darker and
 softer: display.lighting "max" (the LIGHTING row's), or
 HALO_H2_SUN_SHADOWS=1, with the full tier in force. Off by default: the
