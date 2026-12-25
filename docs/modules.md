@@ -20,7 +20,7 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `unbuilt` | port.json's `exclude`, and the decomp's C++ and assembly | not compiled (zlib's and libtiff's own programs) |
 | `game-cxx` | named in warthog-xbox | the Xbox build's one C++ unit |
 | `port-game` | `port/linux/game/*.c` | the port's units that see the game as its sources do |
-| `ark` | `port/linux/game/ark/*.c` | the older Project Ark test build, only with `configure.py --ark` |
+| `ark` | `port/linux/game/ark/*.c` | the older Project Ark test build, only with `configure.py --ark` (with the `halo2` units tagged `ark`) |
 | `jolt` | `physics_jolt.cpp` | the ragdolls' C face on Rukus (`port/third_party/rukus`), with Jolt's flags |
 | `platform` | `port/linux/src/*.c` | the platform layer (tags say which take the host's ABI) |
 | `steam-content` | `port/linux/src/steam_content/*.c` | the Steam content client |
@@ -47,6 +47,7 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `no-lp64` | 64-bit builds | left out (libtiff); the same as port.json's `lp64` |
 | `android-host-only`, `runtime-internal`, `platform-flags`, `vulkan`, `variadic-prototypes` | Android | the Android builds' special cases |
 | `validator`, `validator-main` | Linux | the units the map validator links |
+| `ark` | Linux (`--ark`) | a `halo2` unit the older Project Ark test build compiles too, as one of its own: one copy of a file the two share |
 | `console-keep-asserts`, `console-debug-tools`, `console-hot-unit` | consoles | `HALO_CONSOLE_KEEP_ASSERTS`, left out without `--console-debug-tools`, `HALO_CONSOLE_HOT_UNIT` |
 
 ## Moving a file
