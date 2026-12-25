@@ -58,6 +58,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools import fuzz_support  # noqa: E402
+from tools.modules import manifest  # noqa: E402
 from tools.test_network_messages import compile_command, object_command  # noqa: E402
 
 # the build whose units and flags are used (ninja macos, or linux64)
@@ -68,8 +69,13 @@ SANITIZE = ["-DXBOX_ADDRESS_SPACE_BASE=0x300000000000ULL", "-fsanitize=fuzzer-no
             "-O1", "-gline-tables-only"]
 FUZZ_RUNS = int(os.environ.get("MAP_FUZZ_RUNS", "3000"))
 
-VALIDATOR = ["port/common/content/game/tag_validate.c", *sorted(
-    str(path.relative_to(ROOT)) for path in (ROOT / "port/common/content/game").glob("tag_schema*.c"))]
+# (the tag validator and every schema the manifest gives it, wherever the
+# module's folder is: tag_schema_shadowrun.c and tag_schema_opensauce.c are
+# their modes')
+VALIDATOR = [*(Path(path).relative_to(ROOT).as_posix()
+               for path in manifest(ROOT).units("port-game", tag="validator-main")),
+             *sorted(Path(path).relative_to(ROOT).as_posix()
+                     for path in manifest(ROOT).units("port-game", tag="validator"))]
 CUSTOM_EDITION = [
     "port/common/content/game/ce_map_checks.c",
     "port/common/content/game/ce_resources.c",
