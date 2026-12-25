@@ -7778,13 +7778,18 @@ static void h2_menu_blur_behind(void)
 		halo_menu_blur_pass((float)h2_menu_blur_passes());
 }
 
-/* (with the blur) the deep blue the Xbox's screens behind a dialog take */
+/* the deep blue the screens behind a dialog take, with the blur or
+without it: Halo 2 tints the screen under a dialog whether or not it
+blurs it (its window channel's drawing: the tint a fill of its own, the
+blur a pass after it, and the blur skipped in some modes but never the
+tint). Without the blur the screen under it stays sharp, so it is the
+tint alone that keeps it from reading through the dialog */
 static void h2_menu_blue_behind(struct h2_menu_frame const *frame, real alpha)
 {
 	struct bitmap_data *white;
 	real half;
 
-	if (!halo_menu_blur_pass || !h2_menu_blur_on() || !(white = h2_menu_white()))
+	if (!(white = h2_menu_white()))
 		return;
 	half = h2_menu_half_width(frame) + 2.0f;
 	h2_menu_quad(white, frame->x - half * frame->scale, frame->y - 482.0f * frame->scale, frame->x + half * frame->scale,
@@ -7911,12 +7916,17 @@ int h2_menu_draw(void)
 		if (!h2_menu_xbox())
 			vista.scale *= H2_MENU_VISTA_MAIN_SCALE;
 		/* (a dialog over the main menu - CAMPAIGN OPTIONS -: the main menu
-		faint behind it, still, as the Xbox's) */
+		faint behind it, still, blurred and tinted, as the Xbox's. Halo 2
+		always blurs the shell's screen under a dialog; where there is no
+		blur - MCC's files - a sharp main menu reads through the dialog's
+		panel, its logo and rows in the dialog's middle, so it is left out
+		and the scene alone is tinted) */
 		if (index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS)
 		{
 			h2_menu_fade = H2_MENU_BEHIND_DIALOG_FADE;
 			h2_menu_motion_on = FALSE;
-			h2_menu_draw_screen(&vista, H2_MENU_SCREEN_MAIN, now, seconds);
+			if (halo_menu_blur_pass && h2_menu_blur_on())
+				h2_menu_draw_screen(&vista, H2_MENU_SCREEN_MAIN, now, seconds);
 			h2_menu_fade = 1.0f;
 			/* (blurred and tinted deep blue, as the Xbox's - the
 			retail captures' main menu behind about 0, 18, 42) */
