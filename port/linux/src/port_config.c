@@ -2645,7 +2645,7 @@ static const struct config_setting config_settings[] =
 		"addresses split by spaces. Leave it empty for HaloNet's." },
 	{ "debug.shadowrun_console_host", _config_boolean, "false", "HALO_SHADOWRUN_CONSOLE_HOST", _environment_value,
 		_platform_desktop,
-		"A test: a host in Shadowrun mode plays as a Shadowthingy XBE does, the\n"
+		"A test: a host in Shadowrun mode plays as the Xbox Shadowrun build does, the\n"
 		"game type over the console link (port 5161) and not Delta Peer. Use it\n"
 		"with network.protocol \"opence\", so the game says nothing of Delta." },
 	{ "debug.network_test_start", _config_real, "15.0", "HALO_NETWORK_TEST_START", _environment_value, _platform_all,
