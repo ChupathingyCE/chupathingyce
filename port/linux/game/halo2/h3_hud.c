@@ -489,10 +489,10 @@ static float getf(unsigned char const *p)
 	return f == f && fabsf(f) < 1.0e6f ? f : 0.0f;
 }
 
-static char const *h3_hud_setting(char const *name)
-{
-	return getenv(name);
-}
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3_hud_setting(name) HALO_ENV_TICK("" name)
 
 /* ---------- private code: textures */
 

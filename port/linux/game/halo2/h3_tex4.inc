@@ -197,13 +197,15 @@ H3_ALIGN static long h3t4_vm_mb(void)
 	return atol(text) * 4 / 1024;
 }
 
-/* (switches, read once) */
-H3_ALIGN static boolean h3t4_switch(char const *name, boolean otherwise)
+/* (switches. A switch's text is read from the environment once, and again
+when the settings change, by the line that asks: HALO_ENV_TICK. The name is a
+string literal) */
+H3_ALIGN static boolean h3t4_switch_of(char const *setting, boolean otherwise)
 {
-	char const *setting = getenv(name);
-
 	return setting && *setting ? atoi(setting) != 0 : otherwise;
 }
+
+#define h3t4_switch(name, otherwise) h3t4_switch_of(HALO_ENV_TICK("" name), (otherwise))
 
 H3_ALIGN static boolean h3t4_wanted(void)
 {
@@ -673,7 +675,7 @@ H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, l
 			if (tag != NONE && normal && !strcmp(tag_short_name(h3_cache_tag_name(cache, tag)), "default_vector") &&
 				!h3t4_switch("HALO_H3_TEX4_DEFAULT_VECTOR", FALSE))
 				return NONE;
-			if (getenv("HALO_H3_TEX4_LOG") && tag != NONE)
+			if (HALO_ENV_TICK("HALO_H3_TEX4_LOG") && tag != NONE)
 				platform_log("h3 tex4:   %s %s: %.3f %.3f %.3f %.3f, entry %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x", name,
 					tag_short_name(h3_cache_tag_name(cache, tag)), transform[0], transform[1], transform[2], transform[3], texture[0x10],
 					texture[0x11], texture[0x12], texture[0x13], texture[0x14], texture[0x15], texture[0x16], texture[0x17], texture[0x18],
@@ -1641,7 +1643,7 @@ H3_ALIGN static boolean h3t4_bind(int slot, long index, unsigned char sampler)
 	}
 	pthread_mutex_unlock(&h3t4.lock);
 	free(rgba);
-	if (getenv("HALO_H3_TEX4_LOG") && ok && ((h3t4.decoded & 31) == 1 || first) && halo_h3t4_texture_stats)
+	if (HALO_ENV_TICK("HALO_H3_TEX4_LOG") && ok && ((h3t4.decoded & 31) == 1 || first) && halo_h3t4_texture_stats)
 	{
 		long count = 0;
 		unsigned long long gl = 0;
