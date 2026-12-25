@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 28,   /* (28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: more menu screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
+	H2_MENU_FILE_VERSION = 29,   /* (29: the button icons stepped on at the size they are drawn, h2_menu_icon_fit; 28: the network browser's game type icons, all of them; 27: the choice dialog and its questions; 20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: more menu screens; 23: the report's panes and their skins; 24: the subtitles popup's words; 25: APPEARANCE's rows on MCC's files; 26: the lobby's game type icons, all of them, and its map select's pictures) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
@@ -454,6 +454,12 @@ switch is on */
 void h2_menu_main_menu_update(void);
 /* (cache_files.c) a Halo 2 level's own menu textures let go as its map unloads */
 void h2_menu_map_unloaded(void);
+
+/* the size a button icon is drawn at in a font, a fraction of its glyph's
+(h2_menu_make.c): 1 for a font whose icons are its own size, less for one
+whose icons are bigger than its letters (MCC's conduit-12 and 13, Handel
+Gothic: 44x50 icons on a 37-unit line) */
+real h2_menu_icon_fit(short ascent, real height);
 
 /* (h2_script_text.c) a text drawn on a Halo 2 level's HUD in one of
 Halo 2's own fonts (its index in the font table: 2 the titles' Handel

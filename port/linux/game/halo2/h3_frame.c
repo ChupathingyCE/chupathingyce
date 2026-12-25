@@ -65,6 +65,7 @@ HALO_H3_SKY_RANGE=x        a sky pixel shown at no more than x times white at th
 #include "scenario/scenario.h"
 #include "render/render.h"
 #include "render/render_cameras.h"
+#include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_active_camouflage.h"
 #include "main/main_runtime.h"
 #include "game/game.h"
@@ -647,6 +648,9 @@ int h3_sky_layers_enabled(void)
 }
 
 static void sky_layer_values(int code, int at);
+int h3_sky_maps_begin(void const *shader, float time, float const (*air)[4]);
+void h3_sky_maps_end(void);
+static boolean sky_model_now;
 
 /* (a model's draws begin, h3_object_light.c h3_model_scale_begin: the sky's or not) */
 void h3_sky_layer_begin(int sky)
@@ -656,6 +660,9 @@ void h3_sky_layer_begin(int sky)
 	int i, k;
 
 	halo_h3_sky_layer = 0;
+	/* (a layer's maps drawn by their own program, h3_sky_maps.inc: until the next shader's draws, or the model's end) */
+	h3_sky_maps_end();
+	sky_model_now = sky != 0;
 	sky_layers.active = sky && f->valid && f->sky_inscatter == 3 && h3_frame_atmosphere_enabled() && render.frustum.projection_valid;
 	if (!sky_layers.active)
 		return;
@@ -730,13 +737,22 @@ void h3_sky_layer_shader(void const *shader)
 	int word = shader ? *(unsigned short const *)((char const *)shader + H3_SKY_LAYER_SHADER_WORD) : H3_SKY_LAYER_NONE;
 	int light = word >> 8, k;
 
+	h3_sky_maps_end();
 	if (!sky_layers.active)
+	{
+		/* (a sky whose layers take no atmosphere of their own - ODST's: its maps still drawn each with its own
+		transform and animation) */
+		if (sky_model_now && shader)
+			h3_sky_maps_begin(shader, (float)global_frame_parameters.game_time_sec, NULL);
 		return;
+	}
 	sky_layer_values(word & 0xFF, 5);
 	/* (the layer's light: the fourth of 3, 4 and 11) */
 	for (k = 0; k < 3; k++)
 		halo_h3_sky_values[k == 2 ? 11 : 3 + k][3] = light > 0 && light < H3_SKY_LAYER_LIGHTS ? frame_level.sky_layer_lights[light][k] : 1.0f;
 	halo_h3_sky_layer = 1;
+	if (shader)
+		h3_sky_maps_begin(shader, (float)global_frame_parameters.game_time_sec, (float const (*)[4])halo_h3_sky_values);
 }
 
 int h3_draw_log_wanted(void);

@@ -18,6 +18,7 @@ void h2_font_ensure(void);
 here): its spaces are Halo 2's, narrow - the Halo CE font's 3-pixel tuck
 after each run of a message ate them ("toopen the gate") */
 boolean h2_font_is_halo2(long font_index);
+boolean h2_font_button_middle(long font_index, union rectangle2d const *cursor, real *middle);
 /* (h2_hud.c) the character a Halo 2 text's picture (U+E110..U+E12F) is
 drawn by in that font, made from Halo 2's font file; 0: none */
 wchar_t h2_font_picture_character(long font_index, wchar_t c);

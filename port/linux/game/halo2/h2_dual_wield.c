@@ -734,10 +734,56 @@ void h2_dual_wield_unit_update(long unit_index)
 	dw_animation_type(unit_index, TRUE);
 }
 
-/* (units.c, the grenade throw) no grenades while dual (the player's, measured; an AI's the same, INFERRED) */
+/* LT_HOLD: a player who loses his left weapon with LT held (dropped, or gone) throws no grenade until he lets LT go,
+Halo 2's rule (read in Kirk's Halo 2 decompilation, the gamepad's dual fire button; our own code): while dual LT is the
+left weapon's trigger and its press is remembered; with one weapon again, LT is the grenade's only once released.
+TRUE: LT held back this update */
+boolean h2_dual_wield_lt_blocked(boolean dual, boolean down, boolean *held)
+{
+	if (dual)
+	{
+		*held = down;
+		return TRUE;
+	}
+	if (*held && down)
+		return TRUE;
+	*held = FALSE;
+	return FALSE;
+}
+
+/* (units.c, the grenade throw) no grenades while dual (the player's, measured; an AI's the same, INFERRED), nor
+while LT stays held from then (LT_HOLD; HALO_H2_SPEC_DUAL_LT_HOLD=0: a grenade as soon as the left weapon is gone) */
 boolean h2_dual_wield_holds_grenade(long unit_index)
 {
-	return dual_wield_units_ever && dual_wield_left_weapon(unit_index) != NONE;
+	static struct { long unit; boolean held; } lt[16];
+	static int on = -1;
+	struct unit_datum *unit;
+	boolean dual;
+	long slot;
+
+	if (!dual_wield_units_ever)
+		return FALSE;
+	dual = dual_wield_left_weapon(unit_index) != NONE;
+	if (on < 0)
+	{
+		char const *own = getenv("HALO_H2_SPEC_DUAL_LT_HOLD"), *all = getenv("HALO_H2_SPEC_PLAY");
+
+		on = own && *own ? atoi(own) != 0 : !(all && *all && !atoi(all));
+	}
+	if (!on || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
+		return dual;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) % 16;
+	if (lt[slot].unit != unit_index)
+		lt[slot].unit = unit_index, lt[slot].held = FALSE;
+	{
+		boolean blocked = h2_dual_wield_lt_blocked(dual, TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) != 0,
+			&lt[slot].held);
+
+		if (!dual && blocked && dw_logging() && game_time_get() % 15 == 0)
+			platform_log("h2 dual wield %ld: unit %08lx: LT still held from the left weapon: no grenade until it is let go", (long)game_time_get(),
+				(unsigned long)unit_index);
+		return blocked;
+	}
 }
 
 /* ---------- the player's pick-up: each hand's answer, as retail Halo 2's (from Kirk's Halo 2 decompilation, GPL-3,

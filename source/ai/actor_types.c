@@ -78,7 +78,7 @@ symbols in this file:
 #include "actor_types.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #endif
 
 /* ---------- constants */
@@ -295,7 +295,7 @@ void actor_type_decide_action(
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: the Shadowrun prototype's actors that teleport toward their
 	firing positions, as their tag says (Shadowrun mode only:
-	port/linux/game/shadowrun_enemies.c) */
+	port/common/modes/shadowrun/game/shadowrun_enemies.c) */
 	shadowrun_enemies_decide_action(actor_index);
 	/* port: Stubbs's actor types are its own list, read as Halo's by their
 	numbers (actors.c), and some of its drivers land on a Halo type that

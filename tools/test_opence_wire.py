@@ -452,7 +452,7 @@ def test_only_operators_turn_hosting_on():
     dedicated server (its settings) and the network test; a player's host
     never does, whatever its gametype says"""
     callers = []
-    for folder in ("source", "port/linux/game", "port/linux/src", "port/linux/host"):
+    for folder in ("source", "port/common", "port/linux/game", "port/linux/src", "port/linux/host"):
         for path in (ROOT / folder).rglob("*.c"):
             if re.search(r"opence_wire_host_configure\(\s*(?!int)\S", path.read_text(encoding="latin-1")):
                 callers.append(str(path.relative_to(ROOT)))

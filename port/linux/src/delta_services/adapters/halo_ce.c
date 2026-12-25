@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "../delta_services.h"
 #include "../delta_presence.h"
+#include "../delta_social.h"
 #include "delta_adapters.h"
 #include "../../browser.h"
 #include "../../social.h"
@@ -101,6 +102,57 @@ static int live_party_answer(int serial, char *line, int line_size)
 	return DELTA_SERVICE_REFUSED;
 }
 
+/* (an action on a player: its BROWSER_SOCIAL_* by DELTA_SOCIAL_ACT_*) */
+static const int live_acts[NUMBER_OF_DELTA_SOCIAL_ACTS] =
+{
+	BROWSER_SOCIAL_REQUEST, BROWSER_SOCIAL_ACCEPT, BROWSER_SOCIAL_DECLINE, BROWSER_SOCIAL_REMOVE, BROWSER_SOCIAL_BLOCK,
+	BROWSER_SOCIAL_UNBLOCK, BROWSER_SOCIAL_CANCEL, BROWSER_SOCIAL_INVITE, BROWSER_SOCIAL_INVITE_ACCEPT,
+	BROWSER_SOCIAL_INVITE_DECLINE,
+};
+
+static int live_social_act(int act, const char *handle)
+{
+	struct browser_social_result result;
+
+	if (act < 0 || act >= NUMBER_OF_DELTA_SOCIAL_ACTS || !browser_social_act(live_acts[act], handle))
+		return 0;
+	browser_social_result(&result);
+	return result.serial > 0 ? result.serial : 0;
+}
+
+static int live_social_act_answer(int serial, char *link, int size, char *line, int line_size)
+{
+	struct browser_social_result result;
+
+	browser_social_result(&result);
+	if (result.serial != serial)
+		return DELTA_SERVICE_REFUSED;
+	if (result.state == BROWSER_SOCIAL_BUSY)
+		return DELTA_SERVICE_WAITING;
+	if (result.state == BROWSER_SOCIAL_DONE)
+	{
+		/* (an accepted invite's link, once) */
+		if (result.action == BROWSER_SOCIAL_INVITE_ACCEPT && !browser_social_take_join(link, size))
+			return DELTA_SERVICE_REFUSED;
+		return DELTA_SERVICE_OK;
+	}
+	if (line && line_size > 0)
+		snprintf(line, (size_t)line_size, "%s", result.message);
+	return DELTA_SERVICE_REFUSED;
+}
+
+static int live_logon(void)
+{
+	static const int logons[] =
+	{
+		DELTA_LOGON_PENDING, DELTA_LOGON_SIGNED_IN, DELTA_LOGON_NO_PROFILE, DELTA_LOGON_SITE_DOWN, DELTA_LOGON_TOO_OLD,
+		DELTA_LOGON_REVOKED,
+	};
+	int logon = browser_delta_logon();
+
+	return logon >= 0 && logon < (int)(sizeof(logons) / sizeof(logons[0])) ? logons[logon] : DELTA_LOGON_PENDING;
+}
+
 static int live_match_state(struct social_match *match, int *serial)
 {
 	return browser_match_get(match, serial);
@@ -122,6 +174,9 @@ void delta_adapter_live_backend(struct delta_services_backend *backend)
 	backend->party_act = live_party_act;
 	backend->party_answer = live_party_answer;
 	backend->party_go = browser_party_go;
+	backend->social_act = live_social_act;
+	backend->social_act_answer = live_social_act_answer;
+	backend->logon = live_logon;
 }
 
 int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players)

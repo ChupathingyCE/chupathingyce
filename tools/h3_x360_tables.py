@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""h3_x360_tables.py: writes port/linux/game/ark/h3_x360_tags.inc, the tables that
+"""h3_x360_tables.py: writes port/linux/game/halo2/h3_x360_tags.inc, the tables that
 rebuild an Xbox 360 Halo 3 tag (big-endian, the retail disc's layout, build
 11855) in MCC's layout (little-endian), the one h3_level.c and the other h3_*
 makers read.
@@ -16,7 +16,7 @@ The table checked in is fd14ef3's; to make it again:
 
   git clone https://github.com/XboxChaos/Assembly && git -C Assembly checkout fd14ef3
   ASSEMBLY_COMMIT=fd14ef3 python3 tools/h3_x360_tables.py Assembly/src/Assembly/Plugins \
-      port/linux/game/ark/h3_x360_tags.inc
+      port/linux/game/halo2/h3_x360_tags.inc
 
 and the file comes out byte for byte the same.
 
@@ -25,7 +25,14 @@ the root and each tag block. What MCC has and the 360 does not is left zero
 (MCC's 64-bit runtime pointers, its added blocks); what the 360 has and MCC
 does not is dropped.
 
-  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/ark/h3_x360_tags.inc [--report]
+  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo2/h3_x360_tags.inc [--report]
+
+Halo 3: ODST's 360 maps (build 13895) the same way, from Plugins/ODST and
+Plugins/ODSTMCC, into their own table (h3xo_ names, read when the map's
+build is ODST's: h3_x360.c):
+
+  ASSEMBLY_COMMIT=fd14ef3 python3 tools/h3_x360_tables.py Assembly/src/Assembly/Plugins \
+      port/linux/game/halo2/h3_x360_odst_tags.inc --odst
 """
 import difflib
 import os
@@ -193,8 +200,15 @@ def plugin_name(group):
 
 def main():
     plugins, out = sys.argv[1], sys.argv[2]
-    x_dir = os.path.join(plugins, 'Halo3')
-    m_dir = os.path.join(plugins, 'Halo3MCC')
+    odst = '--odst' in sys.argv
+    # (ODST's: Plugins/ODST, the 360 retail layout of build 13895, and
+    # Plugins/ODSTMCC, MCC's; the tables' names start h3xo_ so both games'
+    # tables live in one unit)
+    x_name, m_name, formats_game, scripting = (('ODST', 'ODSTMCC', 'ODST', 'ODST_Scripting.xml') if odst else
+                                               ('Halo3', 'Halo3MCC', 'Halo3', 'H3_Scripting.xml'))
+    p, P = ('h3xo_', 'H3XO_') if odst else ('h3x_', 'H3X_')
+    x_dir = os.path.join(plugins, x_name)
+    m_dir = os.path.join(plugins, m_name)
     t = Tables()
     groups = []
     for fn in sorted(os.listdir(x_dir)):
@@ -203,44 +217,62 @@ def main():
         x_size, x_fields = load(os.path.join(x_dir, fn))
         mp = os.path.join(m_dir, fn)
         m_size, m_fields = load(mp) if os.path.exists(mp) else (x_size, x_fields)
-        root = ET.parse(os.path.join(x_dir, fn)).getroot()
         group = fn[:-4]
         if group == '_fx_':
             group = '<fx>'
         groups.append((group, t.pair(x_fields, x_size, m_fields, m_size, group)))
-    # the 360's lightmap BSPs are sLdT's block elements; MCC's are Lbsp tags
-    x_size, x_fields = load(os.path.join(x_dir, 'sLdT.xml'))
-    lb = next(f for f in x_fields if f.kind == K_BLOCK and 'lightmap' in f.name.lower())
-    m_size, m_fields = load(os.path.join(m_dir, 'Lbsp.xml'))
-    groups.append(('Lbsp', t.pair(lb.children, lb.element_size, m_fields, m_size, 'Lbsp<-sLdT/' + lb.name)))
-    lbsp_block = lb.offset
-    # the script value types' sizes (the repository's src/Blamite/Formats/Halo3/H3_Scripting.xml):
+    lbsp_block = lb = None
+    if not odst:
+        # the 360's lightmap BSPs are sLdT's block elements; MCC's are Lbsp tags
+        # (ODST's 360 maps have Lbsp tags of their own, as MCC's)
+        x_size, x_fields = load(os.path.join(x_dir, 'sLdT.xml'))
+        lb = next(f for f in x_fields if f.kind == K_BLOCK and 'lightmap' in f.name.lower())
+        m_size, m_fields = load(os.path.join(m_dir, 'Lbsp.xml'))
+        groups.append(('Lbsp', t.pair(lb.children, lb.element_size, m_fields, m_size, 'Lbsp<-sLdT/' + lb.name)))
+        lbsp_block = lb.offset
+    # the script value types' sizes (the repository's src/Blamite/Formats/<game>/<game>_Scripting.xml):
     # an expression's 4-byte value holds one of them, big-endian on the 360
-    formats = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(plugins))), 'Blamite', 'Formats', 'Halo3',
-                           'H3_Scripting.xml')
+    formats = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(plugins))), 'Blamite', 'Formats', formats_game,
+                           scripting)
     script_sizes = {}
+    object_types = []
     if os.path.exists(formats):
         text = open(formats, encoding='utf-8-sig').read()
         text = text[text.index('<valueTypes'):text.index('</valueTypes>')]
-        for op, size in re.findall(r'<type opcode="(0x[0-9A-Fa-f]+)" name="[^"]+" size="(\d+)"', text):
+        for op, name, size in re.findall(r'<type opcode="(0x[0-9A-Fa-f]+)" name="([^"]+)" size="(\d+)"', text):
             script_sizes[int(op, 16)] = int(size)
+            if name in ('object', 'effect_scenery'):
+                object_types.append(int(op, 16))
+    # (MCC's scenario: its script expressions block)
+    expressions = None
+    if odst:
+        _, m_scnr = load(os.path.join(m_dir, 'scnr.xml'))
+        expressions = next(f.offset for f in m_scnr if f.kind == K_BLOCK and f.name == 'Script Expressions')
 
     with open(out, 'w') as f:
-        f.write('/* h3_x360_tags.inc: written by tools/h3_x360_tables.py from the\n'
-                'public Assembly plugins (XboxChaos/Assembly %s: Plugins/Halo3, the 360\n'
-                'retail layout, and Plugins/Halo3MCC, MCC\'s), offsets and sizes only. Do not edit. */\n\n'
-                % os.environ.get('ASSEMBLY_COMMIT', ''))
-        f.write('#define H3X_SLDT_LIGHTMAP_BSPS 0x%X\n#define H3X_SLDT_LIGHTMAP_BSP_SIZE 0x%X\n\n' % (lbsp_block, lb.element_size))
+        if odst:
+            f.write('/* h3_x360_odst_tags.inc: written by tools/h3_x360_tables.py --odst from the\n'
+                    'public Assembly plugins (XboxChaos/Assembly %s: Plugins/ODST, the 360\n'
+                    'retail layout, and Plugins/ODSTMCC, MCC\'s), offsets and sizes only. Do not edit. */\n\n'
+                    % os.environ.get('ASSEMBLY_COMMIT', ''))
+            f.write('#define H3XO_SCNR_EXPRESSIONS 0x%X\n' % expressions)
+            f.write('#define H3XO_SCRIPT_OBJECT_FIRST 0x%X\n#define H3XO_SCRIPT_OBJECT_LAST 0x%X\n\n' % (min(object_types), max(object_types)))
+        else:
+            f.write('/* h3_x360_tags.inc: written by tools/h3_x360_tables.py from the\n'
+                    'public Assembly plugins (XboxChaos/Assembly %s: Plugins/Halo3, the 360\n'
+                    'retail layout, and Plugins/Halo3MCC, MCC\'s), offsets and sizes only. Do not edit. */\n\n'
+                    % os.environ.get('ASSEMBLY_COMMIT', ''))
+            f.write('#define H3X_SLDT_LIGHTMAP_BSPS 0x%X\n#define H3X_SLDT_LIGHTMAP_BSP_SIZE 0x%X\n\n' % (lbsp_block, lb.element_size))
         n = max(script_sizes) + 1 if script_sizes else 1
-        f.write('/* the script value types\' sizes (H3_Scripting.xml) */\nstatic unsigned char const h3x_script_type_sizes[%d] =\n{\n\t%s\n};\n\n'
-                % (n, ', '.join(str(script_sizes.get(i, 4)) for i in range(n))))
-        f.write('static struct h3x_field const h3x_fields[] =\n{\n')
+        f.write('/* the script value types\' sizes (%s) */\nstatic unsigned char const %sscript_type_sizes[%d] =\n{\n\t%s\n};\n\n'
+                % (scripting, p, n, ', '.join(str(script_sizes.get(i, 4)) for i in range(n))))
+        f.write('static struct h3x_field const %sfields[] =\n{\n' % p)
         for r in t.fields:
             f.write('\t{0x%X, 0x%X, %d, 0x%X, %d},\n' % r)
-        f.write('};\n\nstatic struct h3x_struct const h3x_structs[] =\n{\n')
+        f.write('};\n\nstatic struct h3x_struct const %sstructs[] =\n{\n' % p)
         for s in t.structs:
             f.write('\t{0x%X, 0x%X, %d, %d},\n' % s)
-        f.write('};\n\nstatic struct h3x_group const h3x_groups[] =\n{\n')
+        f.write('};\n\nstatic struct h3x_group const %sgroups[] =\n{\n' % p)
         for g, i in groups:
             tag = g.ljust(4).encode('latin1')
             f.write("\t{0x%02X%02X%02X%02XUL, %d}, /* %s */\n" % (tag[0], tag[1], tag[2], tag[3], i, g))

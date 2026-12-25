@@ -240,6 +240,8 @@ enum
 	SIDEBAR_LEFT = CARD_LEFT,
 	SIDEBAR_WIDTH = 112,
 	SIDEBAR_ITEM_HEIGHT = 24,
+	/* the room between the sections and the links under them */
+	SIDEBAR_LINKS_GAP = 10,
 	/* the section shown, right of them */
 	CONTENT_LEFT = SIDEBAR_LEFT + SIDEBAR_WIDTH + 14,
 	BODY_Y = PANEL_Y + 66,
@@ -385,7 +387,22 @@ enum
 	_target_logs,
 	/* SETTINGS' page tabs (index: the page) */
 	_target_settings_page,
+	/* the links under the sections (index: guide_links') */
+	_target_link,
 };
+
+/* the links under the sections down the left, opened in the system's
+browser (platform_open_url: SDL_OpenURL, an intent on Android) */
+static struct
+{
+	char const *label;
+	char const *url;
+} const guide_links[] =
+{
+	{ "DISCORD", "https://discord.gg/chupathingy" },
+	{ "X (TWITTER)", "https://x.com/dtoxmilenko" },
+};
+#define NUMBER_OF_GUIDE_LINKS ((short)(sizeof(guide_links) / sizeof(guide_links[0])))
 
 /* RECENT's options on a player */
 enum
@@ -568,6 +585,9 @@ static struct
 	/* the sections down the left have the d-pad (Left from a section,
 	until A or Right goes back into it) */
 	boolean sidebar;
+	/* the link under the sections the sidebar's cursor is on, plus one (0:
+	on a section) */
+	short sidebar_link;
 	/* SETTINGS' page shown (settings_rows.h's SETTINGS_PAGE_*) */
 	short settings_page;
 	/* SETTINGS' chosen row as last seen, and its key: rows shown only at times
@@ -5265,40 +5285,60 @@ static float list_width(void)
 	return list.width;
 }
 
+/* an item down the left: a section (shown: the one shown) or a link, lit
+with the plasma while the cursor is on it */
+static void render_sidebar_item(struct guide_rect const *item, char const *name, boolean shown, boolean lit,
+	short kind, short target)
+{
+	float size = 9.5f;
+	char fitted[48];
+
+	if (lit)
+		ui_style_row(item->x, item->y, item->width, item->height, TRUE);
+	else if (shown)
+		ui_style_row_chosen(item->x, item->y, item->width, item->height);
+	/* (a long name in a narrow sidebar: smaller, never past its edge) */
+	guide_layout_fit(name, item->width - 20, size, measure_menu_font, NULL, 0, fitted, sizeof(fitted));
+	if (shown || lit)
+	{
+		ui_overlay_text_glow(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
+			0xFFFFFFFF, COLOR_PROMPT_GLOW, fitted);
+	}
+	else
+	{
+		ui_overlay_text(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
+			ui_style_color(UI_COLOR_TAB), fitted);
+	}
+	target_add(item->x, item->y, item->x + item->width, item->y + item->height, kind, target);
+}
+
 /* the sections down the left, the one shown lit (with the plasma while
-they have the d-pad) */
+they have the d-pad), and the links under them */
 static void render_sidebar(void)
 {
-	struct guide_rect area = { SIDEBAR_LEFT, BODY_Y, SIDEBAR_WIDTH, BODY_BOTTOM - BODY_Y };
+	/* (the links at the foot, a rule over them; the sections above) */
+	float links_height = NUMBER_OF_GUIDE_LINKS * SIDEBAR_ITEM_HEIGHT + (NUMBER_OF_GUIDE_LINKS - 1) * GUIDE_SIDEBAR_GAP;
+	float links_y = BODY_BOTTOM - links_height;
+	struct guide_rect area = { SIDEBAR_LEFT, BODY_Y, SIDEBAR_WIDTH, links_y - SIDEBAR_LINKS_GAP - BODY_Y };
+	struct guide_rect links_area = { SIDEBAR_LEFT, links_y, SIDEBAR_WIDTH, links_height };
 	struct guide_sidebar_layout layout;
 	short sections[NUMBER_OF_SOCIAL_SECTIONS], count = sections_shown(sections), index;
-	float size = 9.5f;
 
 	guide_layout_sidebar(area, count, SIDEBAR_ITEM_HEIGHT, &layout);
 	for (index = 0; index < layout.count; index++)
 	{
-		struct guide_rect const *item = &layout.items[index];
 		boolean shown = sections[index] == guide.section;
-		char const *name = social_section_name(sections[index]);
-		char fitted[48];
 
-		if (shown && guide.sidebar)
-			ui_style_row(item->x, item->y, item->width, item->height, TRUE);
-		else if (shown)
-			ui_style_row_chosen(item->x, item->y, item->width, item->height);
-		/* (a long name in a narrow sidebar: smaller, never past its edge) */
-		guide_layout_fit(name, item->width - 20, size, measure_menu_font, NULL, 0, fitted, sizeof(fitted));
-		if (shown)
-		{
-			ui_overlay_text_glow(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
-				0xFFFFFFFF, COLOR_PROMPT_GLOW, fitted);
-		}
-		else
-		{
-			ui_overlay_text(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
-				ui_style_color(UI_COLOR_TAB), fitted);
-		}
-		target_add(item->x, item->y, item->x + item->width, item->y + item->height, _target_tab, sections[index]);
+		render_sidebar_item(&layout.items[index], social_section_name(sections[index]), shown,
+			shown && guide.sidebar && !guide.sidebar_link, _target_tab, sections[index]);
+	}
+	ui_overlay_rect(SIDEBAR_LEFT + 10, links_y - SIDEBAR_LINKS_GAP * 0.5f, SIDEBAR_WIDTH - 20, 1, 0,
+		ui_style_color(UI_COLOR_RULE));
+	guide_layout_sidebar(links_area, NUMBER_OF_GUIDE_LINKS, SIDEBAR_ITEM_HEIGHT, &layout);
+	for (index = 0; index < layout.count; index++)
+	{
+		render_sidebar_item(&layout.items[index], guide_links[index].label, FALSE,
+			guide.sidebar && guide.sidebar_link == index + 1, _target_link, index);
 	}
 	/* (a faint line between them and the section) */
 	ui_overlay_rect(CONTENT_LEFT - 8, BODY_Y, 1, BODY_BOTTOM - BODY_Y, 0, ui_style_color(UI_COLOR_RULE));
@@ -7053,6 +7093,7 @@ void guide_open(void)
 	guide.opened_time = system_milliseconds();
 	/* (the section has the d-pad, as it had) */
 	guide.sidebar = FALSE;
+	guide.sidebar_link = 0;
 	/* (the section last open, unless it isn't listed now: PLAYERS HERE
 	from a game since ended) */
 	if (!section_shown(guide.section))
@@ -7433,13 +7474,26 @@ static void handle(unsigned int pressed)
 static void sidebar_enter(void)
 {
 	guide.sidebar = TRUE;
+	guide.sidebar_link = 0;
+}
+
+/* a link under the sections, in the system's browser */
+static void link_open(short link)
+{
+	if (link < 0 || link >= NUMBER_OF_GUIDE_LINKS)
+		return;
+	platform_log("DELTA: opening %s", guide_links[link].url);
+	platform_open_url(guide_links[link].url);
+	message_set("Opened in your browser.");
 }
 
 /* the sections' d-pad: up and down the sections (each shown as the cursor
-reaches it), A or Right into the section, B closes the Guide */
+reaches it) and on down to the links under them, A or Right into the
+section (A on a link opens it), B closes the Guide */
 static void sidebar_handle(unsigned int pressed)
 {
 	short sections[NUMBER_OF_SOCIAL_SECTIONS], count = sections_shown(sections), at = 0, index;
+	short link = (short)(guide.sidebar_link - 1);
 
 	for (index = 0; index < count; index++)
 	{
@@ -7451,20 +7505,44 @@ static void sidebar_handle(unsigned int pressed)
 		guide_close();
 		return;
 	}
+	if (link >= 0 && (pressed & GUIDE_INPUT_A))
+	{
+		link_open(link);
+		return;
+	}
 	if (pressed & (GUIDE_INPUT_A | GUIDE_INPUT_RIGHT))
 	{
 		guide.sidebar = FALSE;
+		guide.sidebar_link = 0;
 		return;
 	}
 	if (pressed & (GUIDE_INPUT_LEFT_BUMPER | GUIDE_INPUT_RIGHT_BUMPER))
 	{
+		guide.sidebar_link = 0;
 		section_go((short)(guide.section + ((pressed & GUIDE_INPUT_RIGHT_BUMPER) ? 1 : -1)));
+		return;
+	}
+	if (link >= 0)
+	{
+		/* (up from the first link: the last section) */
+		if ((pressed & GUIDE_INPUT_UP) && link == 0)
+		{
+			guide.sidebar_link = 0;
+			if (count > 0)
+				section_go(sections[count - 1]);
+		}
+		else if (pressed & GUIDE_INPUT_UP)
+			guide.sidebar_link--;
+		else if ((pressed & GUIDE_INPUT_DOWN) && link + 1 < NUMBER_OF_GUIDE_LINKS)
+			guide.sidebar_link++;
 		return;
 	}
 	if ((pressed & GUIDE_INPUT_UP) && at > 0)
 		section_go(sections[at - 1]);
 	else if ((pressed & GUIDE_INPUT_DOWN) && at + 1 < count)
 		section_go(sections[at + 1]);
+	else if ((pressed & GUIDE_INPUT_DOWN) && NUMBER_OF_GUIDE_LINKS > 0)
+		guide.sidebar_link = 1;
 }
 
 /* whether Left goes to the sections: nothing in the section takes it now
@@ -8041,6 +8119,9 @@ void guide_pointer(struct halo_ui_pointer const *pointer)
 			break;
 		case _target_logs:
 			guide_logs_modal_click(target->index);
+			break;
+		case _target_link:
+			link_open(target->index);
 			break;
 		}
 		return;

@@ -41,6 +41,44 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef HALO_GUIDE
+
+/* (a build with no Guide - the dedicated server, the consoles -: no search,
+so the menu does as it did without matchmaking) */
+int h2_match_open(int quick)
+{
+	(void)quick;
+	return 0;
+}
+
+void h2_match_fill(struct h2_menu_file_screen *shown)
+{
+	shown->item_count = 0;
+}
+
+int h2_match_choose(char const *id)
+{
+	(void)id;
+	return 0;
+}
+
+int h2_match_back(void)
+{
+	return 0;
+}
+
+int h2_match_available(void)
+{
+	return 0;
+}
+
+int h2_match_busy(void)
+{
+	return 0;
+}
+
+#else
+
 void platform_log(char const *format, ...);
 
 static struct
@@ -252,3 +290,5 @@ int h2_match_back(void)
 	platform_log("h2 match: B: search cancelled");
 	return guide_match_cancel();
 }
+
+#endif

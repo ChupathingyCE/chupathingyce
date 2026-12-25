@@ -174,13 +174,42 @@ public class LauncherActivity extends Activity {
             String[] names = new String[modes.size()];
             for (int index = 0; index < names.length; index++)
                 names[index] = modes.get(index)[1];
+            // (Halo 2 and Halo 3 need Halo's bloodgulch.map, as the setup
+            // screen's PLAY says on a computer: their picks say so here too)
+            boolean kitMap = Halo2Files.kitMapPresent(dataRoot);
+            for (int index = 0; index < names.length; index++) {
+                if (!kitMap && Halo2Files.isMode(modes.get(index)[0]))
+                    names[index] += " - bloodgulch.map needed";
+            }
             new AlertDialog.Builder(this).setTitle("Play")
-                .setItems(names, (dialog, which) -> startGame(modes.get(which)[0]))
+                .setItems(names, (dialog, which) -> {
+                    String mode = modes.get(which)[0];
+                    if (!kitMap && Halo2Files.isMode(mode))
+                        kitMapNeeded();
+                    else
+                        startGame(mode);
+                })
                 .setOnCancelListener(dialog -> finish())
                 .show();
             return;
         }
         startGame(null);
+    }
+
+    /** Halo 2 or Halo 3 picked without Halo's bloodgulch.map: what to import, then the list again */
+    private void kitMapNeeded() {
+        new AlertDialog.Builder(this).setTitle("bloodgulch.map needed")
+            .setMessage("Halo 2 and Halo 3 also need Halo's bloodgulch.map. Import your Halo maps with it, "
+                + "then pick them again.")
+            .setPositiveButton("OK", (dialog, which) -> {
+                gameStarted = false;
+                startGame();
+            })
+            .setOnCancelListener(dialog -> {
+                gameStarted = false;
+                startGame();
+            })
+            .show();
     }
 
     /**

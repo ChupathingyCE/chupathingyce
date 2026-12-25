@@ -72,9 +72,11 @@ struct h3o_online
 	char invite[80];
 	short bots;
 	boolean closed;
+	/* (it has a password: joined once the password line's opens its invite) */
+	boolean locked;
 	/* (its files when not this copy's: the line saying so; or, with those files here too under their own pick, that
 	pick and its line - browser.h's browser_files_differ, browser_files_switch) */
-	char files_differ[96];
+	char files_differ[200];
 	char files_pick[16];
 	char files_switch[48];
 };
@@ -106,8 +108,12 @@ static struct
 	boolean live_list, live;
 	struct h3o_online online[H3O_ONLINE_GAMES];
 	unsigned long online_at;
-	char live_note[96];
+	char live_note[200];
 	short live_note_row;    /* (the row it is said on; NONE: every row's) */
+	/* (the list was opened again to say why a lobby's game is gone: h3o_live_gone) */
+	boolean live_gone_said;
+	/* (XBOX LIVE GAMES: a locked row's password being typed, in its description) */
+	struct h3_net_password password;
 	boolean live_reached;   /* (the joined game's lobby heard: its map) */
 	unsigned long live_join_asked;
 	/* LOCAL's START GAME: the game hosted, its start asked for once this machine's player and the bots are in */
@@ -402,6 +408,23 @@ static void h3o_change(short row, short delta)
 /* SYSTEM LINK GAMES' rows: the games heard, again each frame */
 static void h3o_online_fill(void);
 
+/* while XBOX LIVE GAMES is up the hosts' public listings are followed, as this engine's own game list follows them
+(browser.h): a game with a password is heard there alone - the list never has it - and listed locked */
+static void h3o_online_follow(boolean on)
+{
+#if defined(HALO_GAME_BROWSER)
+	static boolean following;
+
+	if (following != on)
+	{
+		following = on;
+		browser_follow_listings(on);
+	}
+#else
+	(void)on;
+#endif
+}
+
 static void h3o_browser_fill(void)
 {
 	if (h3o.live_list)
@@ -444,11 +467,16 @@ static void h3o_online_fill(void)
 			snprintf(row->leader, sizeof(row->leader), "Halo 3");
 		snprintf(row->map, sizeof(row->map), "%s", file ? file + 1 : games[k].map);
 		row->engine = games[k].engine;
+		/* (a host's public listing says its bots among its players; the game list counts people alone - a server
+		waiting with its bots is "0" there - and its roster names the bots too) */
 		online->bots = (short)(games[k].bots > 0 && games[k].bots <= games[k].players ? games[k].bots : 0);
 		row->players = (short)(games[k].players - online->bots);
+		if (!online->bots && games[k].roster_count > games[k].players)
+			online->bots = (short)(games[k].roster_count - games[k].players);
 		/* (Halo 3's games hold 16 players: this engine advertises its own most) */
 		row->maximum = (short)(games[k].maximum_players > 16 ? 16 : games[k].maximum_players);
-		online->closed = games[k].joins_locked || games[k].locked;
+		online->closed = games[k].joins_locked;
+		online->locked = games[k].locked;
 		browser_files_differ(&games[k], TITLE_HALO3, online->files_differ, (int)sizeof(online->files_differ));
 		pick = browser_files_switch(&games[k], TITLE_HALO3, online->files_switch, (int)sizeof(online->files_switch));
 		snprintf(online->files_pick, sizeof(online->files_pick), "%s", pick ? pick : "");
@@ -461,14 +489,70 @@ static void h3o_online_fill(void)
 #endif
 }
 
+#if defined(HALO_GAME_BROWSER)
+/* a row's game joined by its invite - the row's own, or the one its password opened */
+static boolean h3o_online_join_invite(short row, char const *invite)
+{
+	struct h3o_online const *online = &h3o.online[row];
+	boolean halo2_mode_join_invite(char const *link, int open);
+
+	/* (on the other set of Halo 3's files, which this copy has too: started again in that set's pick, which joins it) */
+	if (online->files_pick[0])
+	{
+		platform_log("h3 menu: xbox live: joining the listed game \"%s\" with the %s pick", h3o.listed[row].leader, online->files_pick);
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_switch);
+		if (halo2_mode_switch_to_files(online->files_pick, invite, 0))
+			return TRUE;
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
+		return FALSE;
+	}
+	platform_log("h3 menu: xbox live: joining the listed game \"%s\"", h3o.listed[row].leader);
+	if (!halo2_mode_join_invite(invite, 0))
+	{
+		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
+		return FALSE;
+	}
+	snprintf(h3o.live_note, sizeof(h3o.live_note), "Joining the game...");
+	h3o.live_join_asked = system_milliseconds() | 1;
+	return TRUE;
+}
+#endif
+
 /* XBOX LIVE's A on a row: its game joined by its invite, as the basic front end's ONLINE GAMES joins one (the same
-refusals, the same lines); the custom games lobby opens once the join has begun (h3_net_outside_join_take) */
+refusals, the same lines); a game with a password asks for it first, in its description (A again tries it); the custom
+games lobby opens once the join has begun (h3_net_outside_join_take) */
 static boolean h3o_online_join(short row)
 {
 #if defined(HALO_GAME_BROWSER)
 	struct h3o_online const *online = row >= 0 && row < h3o.listed_count ? &h3o.online[row] : NULL;
-	boolean halo2_mode_join_invite(char const *link, int open);
 
+	h3o.live_gone_said = FALSE;
+	/* (the password typed: tried; it opens the game's invite, which joins it) */
+	if (h3o.password.on)
+	{
+		char code[80];
+		short locked;
+		int opened;
+		boolean joined = FALSE;
+
+		for (locked = 0; locked < h3o.listed_count && strcmp(h3o.online[locked].invite, h3o.password.invite); locked++)
+			;
+		opened = locked < h3o.listed_count ? h3_net_password_try(&h3o.password, code, sizeof(code)) : -1;
+		h3o.live_note_row = locked < h3o.listed_count ? locked : NONE;
+		h3o.live_note[0] = 0;
+		if (opened > 0)
+		{
+			joined = h3o_online_join_invite(locked, code);
+			memset(code, 0, sizeof(code));
+		}
+		else if (opened < 0)
+		{
+			h3_net_password_close(&h3o.password);
+			snprintf(h3o.live_note, sizeof(h3o.live_note), "That game is no longer listed.");
+			h3o.live_note_row = NONE;
+		}
+		return joined;
+	}
 	if (!online)
 		return FALSE;
 	h3o.live_note_row = row;
@@ -482,25 +566,14 @@ static boolean h3o_online_join(short row)
 		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_differ);
 		return FALSE;
 	}
-	/* (on the other set of Halo 3's files, which this copy has too: started again in that set's pick, which joins it) */
-	if (online->files_pick[0])
+	if (online->locked)
 	{
-		platform_log("h3 menu: xbox live: joining the listed game \"%s\" with the %s pick", h3o.listed[row].leader, online->files_pick);
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "%s", online->files_switch);
-		if (halo2_mode_switch_to_files(online->files_pick, online->invite, 0))
-			return TRUE;
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
-		return FALSE;
+		h3o.live_note[0] = 0;
+		h3_net_password_open(&h3o.password, online->invite);
+		platform_log("h3 menu: xbox live: the listed game \"%s\" has a password: asked for", h3o.listed[row].leader);
+		return TRUE;
 	}
-	platform_log("h3 menu: xbox live: joining the listed game \"%s\"", h3o.listed[row].leader);
-	if (!halo2_mode_join_invite(online->invite, 0))
-	{
-		snprintf(h3o.live_note, sizeof(h3o.live_note), "That game could not be joined.");
-		return FALSE;
-	}
-	snprintf(h3o.live_note, sizeof(h3o.live_note), "Joining the game...");
-	h3o.live_join_asked = system_milliseconds() | 1;
-	return TRUE;
+	return h3o_online_join_invite(row, online->invite);
 #else
 	(void)row;
 	return FALSE;
@@ -553,8 +626,21 @@ static void h3o_online_description(short focus, wchar_t *out, long size)
 	{
 		struct h3_net_listed const *g = &h3o.listed[focus];
 		struct h3o_online const *online = &h3o.online[focus];
+		char password[3 * H3_NET_PASSWORD_LENGTH + 96];
 		char const *line = h3o.live_note[0] && (h3o.live_note_row == NONE || h3o.live_note_row == focus) ? h3o.live_note : online->closed ? "That game takes no new players now." :
-			online->files_differ[0] ? online->files_differ : online->files_switch;
+			online->files_differ[0] ? online->files_differ : online->files_switch[0] ? online->files_switch :
+			online->locked ? "This game has a password." : "";
+
+		/* (its password being typed: the line, and how - or that the last one was wrong) */
+		if (h3o.password.on && !strcmp(h3o.password.invite, online->invite))
+		{
+			char shown[3 * H3_NET_PASSWORD_LENGTH + 8];
+
+			h3_net_password_shown(&h3o.password, shown, sizeof(shown));
+			snprintf(password, sizeof(password), "Password: %s\n%s", shown, h3o.password.wrong ? "Wrong password. Try again." :
+				"Type it, or change each character with up and down.");
+			line = password;
+		}
 
 		snprintf(made, sizeof(made), "Party Leader: %s\nMode: Custom Game\nGame: %s\nPlayers: %d/%d", g->leader,
 			h3o_engine_name(g->engine), (int)g->players, (int)g->maximum);
