@@ -105,7 +105,7 @@ int gametype_folder_write(const char *folder, const char *name, const char *text
 	size_t length = strlen(text);
 	FILE *file;
 
-	if (!file_path(folder, name, "", path, sizeof(path)) || !file_path(folder, name, ".new", temporary,
+	if (!file_path(folder, name, "", path, sizeof(path)) || !posix_temporary_path(path, temporary,
 		sizeof(temporary)))
 	{
 		return 0;
@@ -125,13 +125,9 @@ int gametype_folder_write(const char *folder, const char *name, const char *text
 		remove(temporary);
 		return 0;
 	}
-	if (rename(temporary, path))
+	/* (over the old one in one step: never removed first) */
+	if (posix_replace_file(temporary, path))
 	{
-#ifdef _WIN32
-		/* (Windows' rename does not replace a file) */
-		if (!remove(path) && !rename(temporary, path))
-			return 1;
-#endif
 		remove(temporary);
 		return 0;
 	}
