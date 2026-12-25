@@ -2491,11 +2491,15 @@ void halo2_mode_menu_update(void)
 	{
 		void h2_emblem_net_lobby_tick(void);
 		void h3_appearance_net_lobby_tick(void);
+		void h3_host_migration_lobby_tick(void);
 
 		if (halo2_mode_game() == 2)
 			h2_emblem_net_lobby_tick();
 		if (halo2_mode_game() == 3)
 			h3_appearance_net_lobby_tick();
+		/* (network.host_migration: the lobby's roster, a lobby taken over) */
+		if (halo2_mode_game() == 3)
+			h3_host_migration_lobby_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();

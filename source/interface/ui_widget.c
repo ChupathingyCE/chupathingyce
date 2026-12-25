@@ -2731,6 +2731,21 @@ void display_error_when_main_menu_loaded(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* port: the error queued for the main menu, taken off it (NONE: none was):
+(Halo 3 mode's host migration, port/linux/game/halo2/h3_host_migration.c,
+which alone calls it) the game whose lost connection queued it goes on with
+another host */
+short ui_widget_port_take_main_menu_error(
+	void)
+{
+	short error_code = widget_globals.main_menu_deferred_error_code;
+
+	widget_globals.main_menu_deferred_error_code = NONE;
+	return error_code;
+}
+#endif
+
 /* port: an error of the port's own text (as display_error_text_deferred's)
 shown when the main menu is next loaded, as display_error_when_main_menu_loaded
 shows one of the game's: a network game left for a reason the game has no
