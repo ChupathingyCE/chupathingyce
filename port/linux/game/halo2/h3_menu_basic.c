@@ -1498,7 +1498,11 @@ static void basic_accept(void)
 	}
 	case _basic_screen_playlists:
 		if (h3_match_choose(focus))
+		{
+			/* (back on PLAYLIST, as the 360's lobby after its picker) */
 			screen_open(_basic_screen_matchmaking);
+			basic.focus[_basic_screen_matchmaking] = _basic_match_playlist;
+		}
 		else
 		{
 			char name[H3_MATCH_NAME], line[H3_MATCH_LINE];
@@ -1615,6 +1619,7 @@ static void back(void)
 		break;
 	case _basic_screen_playlists:
 		screen_open(_basic_screen_matchmaking);
+		basic.focus[_basic_screen_matchmaking] = _basic_match_playlist;
 		break;
 	case _basic_screen_profile:
 		if (basic.naming)
