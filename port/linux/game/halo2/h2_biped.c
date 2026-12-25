@@ -209,6 +209,7 @@ struct made_shader
 	boolean transparent;
 	long h2_diffuse;            /* (its diffuse map, Halo 2's tag: NONE) */
 	boolean alpha_blended;      /* (Halo 2's alpha ones - eyes, lashes, wings: their map alpha blended as it is) */
+	boolean cortana;            /* (Halo 2's transparent\\cortana template: the hologram's, drawn self-occluding - biped_write) */
 	/* (Halo 2's plasma_shield - a Sentinel's shield -: a copy of the
 	kit's plasma, the cyborg's shield hit, its colour Halo 2's tint) */
 	boolean plasma;
@@ -2013,6 +2014,7 @@ H2_ALIGN static short shader_make(struct h2_biped_host const *host, struct made_
 			{
 				s->base_bitmap = made;
 				s->alpha_blended = TRUE;
+				s->cortana = TRUE;
 				diffuse = map;
 			}
 		}
@@ -4508,6 +4510,20 @@ H2_ALIGN static void biped_camera_track_write(struct h2_biped_host const *host, 
 	host->set_root(c, biped->first_tag + biped->camera_local, root);
 }
 
+/* (biped_write) whether a made model draws as Cortana's hologram does:
+one of its shaders Halo 2's cortana template's */
+H2_ALIGN static boolean biped_self_occludes(struct made_biped const *model)
+{
+	short i;
+
+	for (i = 0; i < model->shader_count; i++)
+	{
+		if (model->shaders[i].cortana && !model->shaders[i].skipped)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 H2_ALIGN static boolean biped_write(struct h2_biped_host const *host, struct made_biped *biped, struct made_biped const *model,
 	long graph_tag, long kit_biped, boolean collision_made)
 {
@@ -4551,6 +4567,21 @@ H2_ALIGN static boolean biped_write(struct h2_biped_host const *host, struct mad
 			host->reference(c, tracks, 'trak', host->tag_id(c, biped->first_tag + biped->camera_local));
 	}
 	o = host->at(c, root);
+	/* (Cortana's hologram - Halo 2's transparent\\cortana template - drawn
+	as one surface: this engine's object flag "transparency self occludes"
+	(render_objects.c's modifier effect) writes the object's transparent
+	parts to depth first (rasterizer_xbox_transparent_geometry.c), draws
+	only the nearest of them, and sorts every part at the object's one place.
+	Without it each part was sorted by its own center and none wrote
+	depth, so her eyeballs and teeth - parts after the head's, their
+	centers in front of it - were drawn over her eyelids and lips: her eyes
+	out of their sockets in the cutscenes, her mouth pushed forward. Halo 2
+	sorts an object's transparent parts at the object's one place too (the
+	decompilation's render_queue_add_visible_part).
+	HALO_H2_CORTANA_NO_SELF_OCCLUDE=1: as before) */
+	if (biped_self_occludes(model) && !getenv("HALO_H2_CORTANA_NO_SELF_OCCLUDE"))
+		write16(o + offsetof(struct biped_definition, object.flags),
+			(short)(read16(o + offsetof(struct biped_definition, object.flags)) | FLAG(_object_transparency_self_occludes_bit)));
 	biped_values_write(host->cache, biped, o);
 	/* (Halo 2's grip: h2_bipeds_gather, units.c) */
 	if (biped->gun_grip)
