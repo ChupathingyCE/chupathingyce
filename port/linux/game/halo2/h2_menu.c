@@ -105,6 +105,7 @@ skin's words' height below the one before.
 #include "titles.h"
 #include "lang.h"
 #include "h2_party.h"
+#include "h2_match.h"
 #include "h2_voice.h"
 
 void browser_presence_activity(int title, int activity, int lobby);
@@ -1107,6 +1108,9 @@ enum
 	_h2_menu_dialog_campaign = 0,
 	_h2_menu_dialog_media,
 	_h2_menu_dialog_modes,
+	/* (Xbox Live's Quick Match and OptiMatch: Delta matchmaking - h2_match.c;
+	before FRIENDS: the dialogs from FRIENDS on are the social ones) */
+	_h2_menu_dialog_match,
 	/* (Edit Profile's Voice Output: VOICE, Delta voice chat - h2_voice.c;
 	before FRIENDS, so not one of Delta's social dialogs) */
 	_h2_menu_dialog_voice,
@@ -5718,6 +5722,11 @@ static void h2_menu_campaign_refresh(short screen)
 		h2_party_fill(shown);
 		return;
 	}
+	if (h2_menu_dialog == _h2_menu_dialog_match)
+	{
+		h2_match_fill(shown);
+		return;
+	}
 	if (h2_menu_dialog == _h2_menu_dialog_voice)
 	{
 		h2_voice_fill(shown);
@@ -5829,6 +5838,13 @@ static void h2_menu_open(short screen)
 
 static void h2_menu_back(void)
 {
+	/* (Quick Match's and OptiMatch's B: the leader's search cancelled -
+	Halo 2's B left matchmaking -, and the dialog closed) */
+	if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
+		h2_menu_dialog == _h2_menu_dialog_match)
+	{
+		h2_match_back();
+	}
 	/* (PARTY's B: FRIENDS again, in the same dialog) */
 	if (h2_menu.depth > 0 && h2_menu.stack[h2_menu.depth - 1] == H2_MENU_SCREEN_CAMPAIGN_OPTIONS &&
 		h2_menu_dialog == _h2_menu_dialog_party && h2_menu_party_from_friends)
@@ -7070,6 +7086,13 @@ static void h2_menu_choose(short screen, long item)
 		h2_menu_social_switch(_h2_menu_dialog_friends);
 		return;
 	}
+	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_match)
+	{
+		h2_menu_sound(h2_match_choose(id) ? _h2_menu_sound_forward : _h2_menu_sound_error);
+		h2_menu.focus[screen] = 0;
+		h2_menu_campaign_refresh(screen);
+		return;
+	}
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_party)
 	{
 		if (h2_party_choose(id))
@@ -7426,9 +7449,18 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu_clans_open();
 				return;
 			}
-			/* (Quick Match and OptiMatch: the first public game of internet
-			play's server browser joined - its lobby Halo 2's, as a hosted
-			game's) */
+			/* (Quick Match and OptiMatch: Delta matchmaking's Halo 2
+			playlists - h2_match.c -; on a site without it, as before:
+			the first public game of internet play's server browser joined -
+			its lobby Halo 2's, as a hosted game's -, or the browser) */
+			if ((!strcmp(id, "quickmatch") || !strcmp(id, "optimatch")) && h2_match_open(!strcmp(id, "quickmatch")))
+			{
+				h2_menu_dialog = _h2_menu_dialog_match;
+				h2_menu.focus[H2_MENU_SCREEN_CAMPAIGN_OPTIONS] = 0;
+				h2_menu_sound(_h2_menu_sound_forward);
+				h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+				return;
+			}
 			if (!strcmp(id, "optimatch"))
 			{
 				h2_menu_browser_open();
@@ -8448,6 +8480,17 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		h2_menu_squad_row_clear(0);
 		rows = 1;
 	}
+	/* (Delta matchmaking: QUICK MATCH, on a site with Halo 2 playlists -
+	h2_match.c -, as XBOX LIVE's own first row) */
+	if (rows < H2_MENU_MAXIMUM_ITEMS && h2_match_available())
+	{
+		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", "QUICK MATCH");
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_quickmatch");
+		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s",
+			h2_match_busy() ? "Searching. Open it to see the search." : "Pick a playlist, and play a game on our servers.");
+		h2_menu_squad_row_clear(rows);
+		rows++;
+	}
 	/* (Delta: the profile's FRIENDS last, how many are on in its name;
 	ark_halo2.c) */
 	if (rows < H2_MENU_MAXIMUM_ITEMS)
@@ -8637,6 +8680,21 @@ static void h2_menu_squad_choose(long item)
 			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_friends"))
 		{
 			h2_menu_dialog = _h2_menu_dialog_friends;
+			h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
+			return;
+		}
+		/* (QUICK MATCH: Delta matchmaking's playlists, in the same look) */
+		if (item >= 0 && item < h2_menu_squad.rows &&
+			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_quickmatch"))
+		{
+			if (!h2_match_open(1))
+			{
+				h2_menu_sound(_h2_menu_sound_error);
+				return;
+			}
+			h2_menu_dialog = _h2_menu_dialog_match;
+			h2_menu.focus[H2_MENU_SCREEN_CAMPAIGN_OPTIONS] = 0;
+			h2_menu_sound(_h2_menu_sound_forward);
 			h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 			return;
 		}
@@ -8914,7 +8972,8 @@ made again as the Delta state comes) */
 		h2_menu_dialog == _h2_menu_dialog_recent || h2_menu_dialog == _h2_menu_dialog_player ||
 		h2_menu_dialog == _h2_menu_dialog_messages || h2_menu_dialog == _h2_menu_dialog_message ||
 		h2_menu_dialog == _h2_menu_dialog_clan || h2_menu_dialog == _h2_menu_dialog_clan_member ||
-		h2_menu_dialog == _h2_menu_dialog_party || h2_menu_dialog == _h2_menu_dialog_voice))
+		h2_menu_dialog == _h2_menu_dialog_party || h2_menu_dialog == _h2_menu_dialog_voice ||
+		h2_menu_dialog == _h2_menu_dialog_match))
 	{
 		static unsigned long made;
 
