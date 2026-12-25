@@ -72,7 +72,8 @@ build is unchanged.
 The game modes directions (swat, hardcore, gun_game, infection;
 docs/modes.md) play the mode then CTF, our host with their client and their
 host with ours (--only swat, --only hardcore, --only gun_game, --only
-infection), with the usual steps and one of the mode's own:
+infection; one way alone with --only swat-ours-host or swat-theirs-host),
+with the usual steps and one of the mode's own:
 
 | Step | Pass when |
 | --- | --- |
@@ -1062,10 +1063,13 @@ def plan(args):
     for mode, offset in (("swat", 60), ("hardcore", 70), ("gun_game", 80), ("infection", 90)):
         # (the two newer modes only when asked for: their directions make
         # eight more copies, and Infection's take longer)
-        if (args.only and mode not in args.only) or (not args.only and mode in ("gun_game", "infection")):
+        if not args.only and mode in ("gun_game", "infection"):
             continue
         for host_kind, client_kind, more in (("ours", "theirs", 0), ("theirs", "ours", 5)):
             name = f"{mode}-{host_kind}-host"
+            # (--only swat for both ways, --only swat-ours-host for one)
+            if args.only and mode not in args.only and name not in args.only:
+                continue
             host_address, client_address, late_address = addresses(base + offset + more)
             mode_variants = [mode, "ctf"]
             host = dict(host_test, HALO_NET_ADDRESS=host_address, HALO_NET_BROADCAST=f"{client_address},{late_address}",
@@ -1424,7 +1428,7 @@ def main():
         sub.add_argument("--maps", required=sub is run_parser, help="the Xbox maps folder (NTSC)")
         sub.add_argument("--map", default="bloodgulch")
         sub.add_argument("--only", action="append", choices=["ours-host", "theirs-host", "server", "grifball", "swat",
-            "hardcore", "gun_game", "infection"])
+            "hardcore", "gun_game", "infection"] + [f"{mode}-{kind}-host" for mode in MODES for kind in ("ours", "theirs")])
         sub.add_argument("--no-baseline", action="store_true", help="leave out each build playing itself")
         sub.add_argument("--work", required=True, help="a scratch folder for the copies' folders and logs")
         sub.add_argument("--out", required=True, help="the JSON result")
