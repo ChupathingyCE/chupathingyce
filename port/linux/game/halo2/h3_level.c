@@ -3710,11 +3710,11 @@ H3_ALIGN static void splash_read(struct build *build, int kind, char const *name
 			short environment = h3_cache_read16(cache, system + H3FXT_SYSTEM_ENVIRONMENT);
 			boolean inherit = (h3_cache_read16(cache, system + H3FXT_SYSTEM_FLAGS) & 0x40) != 0;
 
-			if ((no_air && environment == 1) || !h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, H3FXT_EMITTER_SIZE, &emitters, &emitters_at))
+			if ((no_air && environment == 1) || !h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, h3fxt_emitter_size(cache), &emitters, &emitters_at))
 				continue;
 			for (k = 0; k < emitters && s.emitter_count < H3_WATER_SPLASH_EMITTERS; k++)
 			{
-				unsigned long a = emitters_at + H3FXT_EMITTER_SIZE * k;
+				unsigned long a = emitters_at + h3fxt_emitter_size(cache) * k;
 				struct h3_water_emitter *m = &s.emitters[s.emitter_count];
 				struct h3fxt_emitter emitter;
 
@@ -3747,7 +3747,7 @@ H3_ALIGN static void splash_read(struct build *build, int kind, char const *name
 
 					if (template_tag != NONE && h3_cache_tag_get(cache, template_tag, &template_t) && template_t.address)
 						splash_movement(cache, template_t.address + 0x14, &m->gravity, &m->drag);
-					splash_movement(cache, a + H3FXT_EMITTER_MOVEMENTS, &m->gravity, &m->drag);
+					splash_movement(cache, a + h3fxt_emitter_at(H3FXT_EMITTER_MOVEMENTS), &m->gravity, &m->drag);
 				}
 				platform_log("h3 water: splash %s: %s emitter %ld shape %d env %d billboard %d%s%s%s: start %s rate %s life %s radius %s "
 					"angle %s speed %s size %s scale %s alpha %s black %s; gravity %.2f drag %.2f delay %.2f, sprite %ld (%d sprites)",
