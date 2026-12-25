@@ -146,8 +146,6 @@ port/linux/game/ark/mt_pool.c                                       modes/ark   
 port/linux/game/ark/player_models.c                                 modes/ark         ark
 port/linux/game/ark/scene_pack.c                                    modes/ark         ark
 port/linux/game/ark/scene_pack_blocks.c                             modes/ark         ark
-port/linux/game/ark/scene_pack_recipes.c                            modes/ark         ark
-port/linux/game/ark/scene_pack_room.c                               modes/ark         ark
 port/linux/game/ark/scene_packs.c                                   modes/ark         ark
 port/linux/game/ark/tag_relocate.c                                  modes/ark         ark
 port/linux/game/ark/xbox_adpcm_encoder.c                            modes/ark         ark
@@ -370,8 +368,8 @@ port/linux/game/halo2/ragdolls_solver.c                             modes/halo2 
 port/linux/game/halo2/scene_pack.c                                  modes/halo2       halo2
 port/linux/game/halo2/scene_pack_blocks.c                           modes/halo2       halo2
 port/linux/game/halo2/scene_pack_ce.c                               modes/halo2       halo2
-port/linux/game/halo2/scene_pack_recipes.c                          modes/halo2       halo2
-port/linux/game/halo2/scene_pack_room.c                             modes/halo2       halo2
+port/linux/game/halo2/scene_pack_recipes.c                          modes/halo2       halo2           ark
+port/linux/game/halo2/scene_pack_room.c                             modes/halo2       halo2           ark
 port/linux/game/halo2/scene_packs.c                                 modes/halo2       halo2
 port/linux/game/halo2/tag_relocate.c                                modes/halo2       halo2
 port/linux/game/halo2/xbox_adpcm_encoder.c                          modes/halo2       halo2
