@@ -404,6 +404,9 @@ whether a player may draw their own shield look rather than the stock one.
 void opence_wire_shield_look_heard(int allowed);
 void opence_wire_shield_look_new_game(void);
 int opence_wire_shield_look_allowed(void);
+/* (a host) whether a machine reads 113: it joined with the lobby bit (OpenCE
+  46 and our own clients); a Legacy 44 client is never sent it */
+int opence_wire_host_machine_reads_shield_look(long machine_index);
 
 /* (a client, as the host's settings come) logs the optional rules the host
 turned on for the round when they change: "OpenCE's enemy vehicle entry is on

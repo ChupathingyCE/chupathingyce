@@ -145,6 +145,12 @@ int opence_wire_host_machine_utf8_chat(long machine_index)
 	return (opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_UTF8) != 0;
 }
 
+/* (OpenCE 46 and our own clients: those that joined with the lobby bit) */
+int opence_wire_host_machine_reads_shield_look(long machine_index)
+{
+	return (opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_LOBBY) != 0;
+}
+
 unsigned opence_wire_host_machine_features(long machine_index)
 {
 	return machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES ?

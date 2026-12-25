@@ -4427,7 +4427,7 @@ bytes, as theirs from 1.1.0c): whether the host lets each player draw their
 own shield look (display.shield_look, port/linux/game/shield_look.c), or
 only the stock one. Sent reliably to a client when it has loaded and to
 every client when it changes, as the shield effects are; only to the
-machines that joined with the lobby bit (HALO_PORT_JOIN_LOBBY: OpenCE's 46
+machines that joined with the lobby bit (OpenCE's 46
 and this build's own), as an older one has no use for it. */
 struct distributed_shield_look_message
 {
@@ -4478,7 +4478,7 @@ static void distributed_send_shield_look_to(
 		byte bytes[NETWORK_RULES_SHIELD_LOOK_SIZE];
 	} look;
 
-	if (!(opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_LOBBY))
+	if (!opence_wire_host_machine_reads_shield_look(machine_index))
 		return;
 	network_rules_shield_look_write(look.bytes, (int)allowed, game_time_get());
 	distributed_send_to_machine_reliably(machine_index, &look.message, NETWORK_RULES_SHIELD_LOOK_KIND, 1,

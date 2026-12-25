@@ -128,7 +128,9 @@ def test_the_host_decides():
     assert "network_coop_active()" in host and 'config_boolean("network.allow_shield_look")' in host
     # (113 only to the machines that joined with the lobby bit: OpenCE 46's and ours)
     send = function(distributed, "distributed_send_shield_look_to")
-    assert "opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_LOBBY" in send
+    assert "if (!opence_wire_host_machine_reads_shield_look(machine_index))\n\t\treturn;" in send
+    reads = function(wire, "opence_wire_host_machine_reads_shield_look")
+    assert "opence_wire_host_machine_features(machine_index) & HALO_PORT_JOIN_LOBBY" in reads
     assert "network_rules_shield_look_write(" in send
     # (told when a client has loaded, on a change, and from a new game)
     assert "distributed_tell_shield_look(machine_index);" in distributed
