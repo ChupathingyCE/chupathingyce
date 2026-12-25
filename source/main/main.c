@@ -3035,6 +3035,9 @@ static void main_lost_map_private(
 			;)
 		else if (game_connection() != _game_connection_network_server)
 			HALO2_ELSE((void)(halo2_mode_active() && (platform_log("main: the game lost (game tick %ld): reverted to its saved state", game_time_get()), 0)), (void)0), game_state_revert();
+		/* port: Halo 2's co-op goes back to the last checkpoint when everyone is dead, as its campaign does: the host
+		reverts and the others follow (network_coop_reverted); with no checkpoint yet, everyone respawns as below */
+		HALO2(else if (halo2_mode_active() && main_coop_host()) { if (main_coop_host_revert()) platform_log("main: the game lost (game tick %ld): co-op reverted to its checkpoint", game_time_get()); else players_respawn_at_checkpoint(); })
 		else if (players_are_all_dead() || !main_coop_host_revert())
 			players_respawn_at_checkpoint();
 	}
@@ -4974,7 +4977,7 @@ void main_loop(
 			}
 			else if (connection==_game_connection_network_client)
 			{
-				if (!network_game_client_start_frame())
+				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo2/h3_host_migration.c) */
 				{
 					display_error_when_main_menu_loaded(6);
 					error(_error_silent, "the game host went down");

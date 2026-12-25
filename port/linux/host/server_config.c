@@ -15,6 +15,45 @@ text the control API was sent.
 
 /* ---------- the built-in game types */
 
+/* the example custom game type the server writes at its first start
+(server_admin_first_start; server/gametypes/example_snipers.toml is this
+text, and tools/test_server_download_files.py holds the two together) */
+const char server_gametype_example_name[] = "example_snipers";
+const char server_gametype_example_text[] =
+	"# example_snipers: a custom game type, to show how one is made.\n"
+	"#\n"
+	"# A game type file starts from a built-in (base) and changes what it likes.\n"
+	"# A playlist then names it like a built-in: \"bloodgulch example_snipers\"\n"
+	"# (playlists/custom_game_types.txt does). Players need nothing new.\n"
+	"#\n"
+	"# Make your own under another name: copy this file, or on the console\n"
+	"#   sv_gametype_new my_snipers example_snipers\n"
+	"#   sv_gametype_set my_snipers score_limit 25\n"
+	"# or use the control panel. The server wrote this file once, at its first\n"
+	"# start: it is yours to change or delete.\n"
+	"# sv_gametype example_snipers lists every setting there is.\n"
+	"base = \"team_slayer\"\n"
+	"name = \"Snipers\"\n"
+	"score_limit = 50\n"
+	"time_limit = 15\n"
+	"\n"
+	"[players]\n"
+	"respawn_time = 5\n"
+	"\n"
+	"[items]\n"
+	"weapon_set = \"sniping\"\n"
+	"\n"
+	"[indicators]\n"
+	"players_on_radar = \"none\"\n"
+	"\n"
+	"[team_play]\n"
+	"friendly_fire = \"on\"\n"
+	"auto_balance = true\n"
+	"\n"
+	"[vehicles]\n"
+	"red = \"none\"\n"
+	"blue = \"none\"\n";
+
 const struct server_builtin server_builtins[] =
 {
 	{ "slayer", SERVER_ENGINE_SLAYER },
@@ -42,6 +81,10 @@ const struct server_builtin server_builtins[] =
 	{ "hc_king", SERVER_ENGINE_KING },
 	{ "headhunter", SERVER_ENGINE_KING },
 	{ "team_headhunter", SERVER_ENGINE_KING },
+	{ "gun_game", SERVER_ENGINE_SLAYER },
+#ifndef HALO_HALO2
+	{ "infection", SERVER_ENGINE_SLAYER },
+#endif
 #ifdef HALO_HALO2
 	/* (Halo 2 mode: its Territories, a King variant, Juggernaut and Assault) */
 	{ "territories", SERVER_ENGINE_KING },
@@ -51,7 +94,8 @@ const struct server_builtin server_builtins[] =
 	{ "assault", SERVER_ENGINE_CTF },
 	{ "single_bomb", SERVER_ENGINE_CTF },
 	{ "neutral_bomb", SERVER_ENGINE_CTF },
-	/* (Halo 3 mode: its Infection and VIP, Team Slayer variants: h3_gametypes.c) */
+	/* (Infection: the game modes layer's, docs/modes.md; in Halo 3 mode its
+	own, a Team Slayer variant as its VIP is: h3_gametypes.c) */
 	{ "infection", SERVER_ENGINE_SLAYER },
 	{ "vip", SERVER_ENGINE_SLAYER },
 	/* (Halo 3 mode: its built-in variants Rockets and One Flag, read from the level - "elimination" is Halo 3's there) */
@@ -73,17 +117,25 @@ static const struct server_choice base_choices[] =
 	{ "team_king", 6 }, { "oddball", 7 }, { "team_oddball", 8 }, { "stalker", 9 }, { "accumulation", 10 },
 	{ "race", 11 }, { "team_race", 12 }, { "rally", 13 }, { "bomb", 14 }, { "grifball", 15 },
 	{ "grifball_open_pitch", 16 }, { "swat", 17 }, { "hardcore", 18 }, { "hc_ctf", 19 }, { "hc_oddball", 20 },
-	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 },
+	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 }, { "gun_game", 24 },
+#ifndef HALO_HALO2
+	{ "infection", 25 },
+#endif
 #ifdef HALO_HALO2
-	{ "territories", 24 }, { "ffa_territories", 25 }, { "juggernaut", 26 },
-	{ "assault", 27 }, { "single_bomb", 28 }, { "neutral_bomb", 29 },
-	{ "infection", 30 }, { "vip", 31 }, { "rockets", 32 }, { "one_flag", 33 },
+	{ "territories", 25 }, { "ffa_territories", 26 }, { "juggernaut", 27 },
+	{ "assault", 28 }, { "single_bomb", 29 }, { "neutral_bomb", 30 },
+	{ "infection", 31 }, { "vip", 32 }, { "rockets", 33 }, { "one_flag", 34 },
 #endif
 };
 
 /* (the game modes layer's modes: network_rules.h's mode byte; those this
 build plays, docs/modes.md) */
-static const struct server_choice mode_choices[] = { { "none", 0 }, { "swat", 1 } };
+static const struct server_choice mode_choices[] =
+{
+	{ "none", 0 }, { "swat", 1 }, { "infection", 2 }, { "gun_game", 3 }
+};
+/* (Gun Game's weapon order: NETWORK_RULES_WEAPON_ORDER_*) */
+static const struct server_choice weapon_order_choices[] = { { "strongest", 0 }, { "weakest", 1 }, { "random", 2 } };
 
 /* (game_engine.c's game_engine_weapons) */
 static const struct server_choice weapon_set_choices[] =
@@ -159,6 +211,7 @@ with) */
 static const struct server_choice bomb_traits_choices[] = { { "none", 0 }, { "grifball", 1 }, { "open_pitch", 2 } };
 
 #define SECONDS(maximum) SERVER_FIELD_INTEGER, 0, (maximum), NO_CHOICES
+#define RANGE(minimum, maximum) SERVER_FIELD_INTEGER, (minimum), (maximum), NO_CHOICES
 #define BOOLEAN SERVER_FIELD_BOOLEAN, 0, 1, NO_CHOICES
 #define CHOICE(array) SERVER_FIELD_CHOICE, 0, 0, CHOICES(array)
 #define VEHICLE_COUNT SERVER_FIELD_INTEGER, 0, SERVER_VEHICLES_MAXIMUM, NO_CHOICES
@@ -245,7 +298,9 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 	{ "bomb.traits", CHOICE(bomb_traits_choices), SERVER_ENGINE_BOMB, "Player traits",
 		"grifball: one hit kills, the carrier fast and overshielded" },
 
-	{ "mode", CHOICE(mode_choices), SERVER_ENGINE_SLAYER, "Mode", "swat: no shields, a headshot kills" },
+	{ "mode", CHOICE(mode_choices), SERVER_ENGINE_SLAYER, "Mode",
+		"swat: no shields, a headshot kills; infection (teams): the zombies' kills turn the humans; "
+		"gun_game (free for all): a kill gives the next weapon" },
 	{ "hardcore", BOOLEAN, 0, "Hardcore", "no motion tracker, no aim assist, a kill restores the killer" },
 	{ "vehicles.enemy_vehicle_entry", BOOLEAN, 0, "Enemy vehicle entry",
 		"an empty seat of a vehicle an opponent rides in may be taken (OpenCE 1.0.9's rule)" },
@@ -255,6 +310,19 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 		"each player spawns with; default: the game's own count" },
 	{ "items.plasma_grenades", CHOICE(starting_grenades_choices), 0, "Plasma grenades",
 		"each player spawns with; default: the game's own count" },
+	{ "gun_game.weapon_order", CHOICE(weapon_order_choices), SERVER_ENGINE_SLAYER, "Weapon order",
+		"Gun Game's weapons: strongest first, weakest first, or shuffled each game" },
+	{ "gun_game.melee_demotes", BOOLEAN, SERVER_ENGINE_SLAYER, "Melee demotes",
+		"Gun Game: a melee kill takes the victim back one weapon" },
+	{ "infection.first_zombies", RANGE(1, 16), SERVER_ENGINE_SLAYER, "First zombies",
+		"Infection: the players picked as zombies when the round starts" },
+	{ "infection.zombie_speed", RANGE(100, 200), SERVER_ENGINE_SLAYER, "Zombie speed", "percent" },
+	{ "infection.skull_damage", RANGE(100, 250), SERVER_ENGINE_SLAYER, "Skull damage",
+		"percent of a melee blow, for a zombie holding its skull" },
+	{ "infection.zombie_respawn", RANGE(1, 30), SERVER_ENGINE_SLAYER, "Zombie respawn", "seconds, after any death" },
+	{ "infection.countdown", SECONDS(30), SERVER_ENGINE_SLAYER, "Countdown",
+		"seconds from two living players to the first zombies" },
+	{ "infection.zombie_shields", BOOLEAN, SERVER_ENGINE_SLAYER, "Zombie shields", NULL },
 };
 
 /* ---------- the settings file's */
@@ -353,6 +421,8 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 		"opence_welcome_text take its place for theirs when set)" },
 	{ "chat_announcer", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_CHAT_ANNOUNCER",
 		"The chat repeats the announcer's multi-kills and sprees (\"Player1 got a Double Kill!\")" },
+	{ "allow_shield_look", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_ALLOW_SHIELD_LOOK",
+		"Players may draw the Enhanced shield look (off: the Classic look for everyone, as on the Xbox)" },
 	{ "join_history", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_JOIN_HISTORY",
 		"Keep each join (name, hardware id, address, client) in join_history.txt, for sv_history" },
 	{ "join_history_days", SERVER_FIELD_INTEGER, 1, 365, "HALO_DEDICATED_JOIN_HISTORY_DAYS",

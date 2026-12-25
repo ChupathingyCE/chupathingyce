@@ -2,10 +2,10 @@
 
 `tools/modules.txt` lists every source file the builds compile, one line each:
 
-    path                                module        set        tags
-    port/linux/src/posix_update.c       services      platform   host-abi tls
-    port/linux/game/forge.c             modes/forge   port-game
-    source/memory/data.c                decomp        game       console-keep-asserts
+    path                                    module        set        tags
+    port/linux/src/posix_update.c           services      platform   host-abi tls
+    port/common/modes/forge/game/forge.c    modes/forge   port-game
+    source/memory/data.c                    decomp        game       console-keep-asserts
 
 Every build tool takes its units from it (`tools/modules.py`): the desktop builds (`tools/linux_build.py`, `lp64_build.py` for linux64, macOS and the 64-bit servers, `unix64_build.py` for FreeBSD, `windows_build.py`, `android64_build.py`, `server_build.py`), the console ports through `tools/console_build.py`, and the safety net's flags stage, which names each changed unit's module. Before the manifest, the folder a file sat in decided how it compiled (`port/linux/game` the game's ABI, `port/linux/src` the platform layer's, a `posix_` name the host's own). Now the set and tags do, so where a file sits decides nothing.
 
@@ -51,7 +51,7 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 
 ## Moving a file
 
-Files move into their module's folder, `port/common/<module>/`: `game/` for the `port-game` units, `host/` for the platform layer's (`platform`), and later `include/` for the headers. The content and input modules and the Shadowrun mode are there already (`port/common/content`, `port/common/input`, `port/common/modes/shadowrun`); a mode's folder is `port/common/modes/<mode>/`. Until the headers move, a moved unit names its own header by a path from its new folder (`../../../linux/game/mods.h`), so it reads the same file as before.
+Files move into their module's folder, `port/common/<module>/`: `game/` for the `port-game` units, `host/` for the platform layer's (`platform`), and later `include/` for the headers. The content and input modules and the Forge, Shadowrun and Stubbs modes are there already (`port/common/content`, `port/common/input`, `port/common/modes/forge`, `port/common/modes/shadowrun`, `port/common/modes/stubbs`); a mode's folder is `port/common/modes/<mode>/`. Until the headers move, a moved unit names its own header by a path from its new folder (`../../../linux/game/mods.h`), so it reads the same file as before.
 
 1. `git mv` the file.
 2. Change its path in `tools/modules.txt`. Keep its set and tags: they are how it compiles.

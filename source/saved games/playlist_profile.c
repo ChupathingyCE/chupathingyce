@@ -274,6 +274,8 @@ static struct playlist_profile_port_default const playlist_profile_port_defaults
 	{ build_game_variant_hc_king, L"HC King", 4 },
 	{ build_game_variant_headhunter, L"Headhunter", 5 },
 	{ build_game_variant_team_headhunter, L"Team Hunter", 6 },
+	{ build_game_variant_gun_game, L"Gun Game", 7 },
+	{ build_game_variant_infection, L"Infection", 8 },
 };
 #define NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES \
 	(short)(sizeof(playlist_profile_port_defaults_list) / sizeof(playlist_profile_port_defaults_list[0]))

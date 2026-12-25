@@ -222,17 +222,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/vehicle_definitions.h"
 #include "units/unit_definitions.h"
 
-#include "forge.h"
-#include "forge_files.h"
-#include "../src/forge_store.h"
-#include "../src/ui_overlay.h"
-#include "forge_menu.h"
-#include "forge_ai_tags.h"
+#include "../../../../linux/game/forge.h"
+#include "../../../../linux/game/forge_files.h"
+#include "../../../../linux/src/forge_store.h"
+#include "../../../../linux/src/ui_overlay.h"
+#include "../../../../linux/game/forge_menu.h"
+#include "../../../../linux/game/forge_ai_tags.h"
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c */
 #include "halo_keyboard.h"
 #ifdef HALO_GUIDE
-#include "guide.h"
+#include "../../../../linux/game/guide.h"
 #endif
 
 #include <math.h>
@@ -5428,18 +5428,6 @@ boolean forge_play_start(
 	return TRUE;
 }
 
-char const *forge_variant_title(
-	void)
-{
-	return forge_globals.variant_title;
-}
-
-boolean forge_snap_enabled(
-	void)
-{
-	return forge_globals.snap;
-}
-
 boolean forge_properties_get(
 	struct forge_properties *properties)
 {
@@ -5660,18 +5648,6 @@ boolean forge_game_active(
 	/* (a layout played is the game's own game, its menus, scores and
 	controls: not Forge's) */
 	return forge_globals.game_active && !forge_globals.playing;
-}
-
-boolean forge_variant_playing(
-	void)
-{
-	return forge_globals.game_active && forge_globals.playing;
-}
-
-boolean forge_monitor_active(
-	void)
-{
-	return forge_globals.active;
 }
 
 /* whether the HUD leaves the Spartan's action prompt undrawn for local
@@ -5943,12 +5919,6 @@ static void forge_category_choose(
 		forge_spawn_choose((short)(forge_marker_category_first(category) + item_index));
 	else
 		forge_spawn(forge_globals.palette[forge_globals.palette_first[category] + item_index].tag_index);
-}
-
-short forge_budget_objects(
-	void)
-{
-	return forge_objects_counted();
 }
 
 boolean forge_camera_input(

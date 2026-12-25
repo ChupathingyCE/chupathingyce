@@ -30,7 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
-#include "content_bytes.h"
+#include "../../../../linux/game/content_bytes.h"
 
 #include <stdio.h>
 #include <string.h>

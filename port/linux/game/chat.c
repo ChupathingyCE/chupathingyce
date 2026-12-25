@@ -2737,6 +2737,110 @@ static void entry_words(struct chat_entry const *entry, wchar_t *name, int size)
 	name[length] = 0;
 }
 
+/* ---------- Quake colors (#2974)
+
+Chimera's color codes in names and lines, as its players write them: "^"
+and a character, "^1" red to "^9" grey (Quake III Arena's), then Enemy
+Territory's and Halo's own and a 52-color palette on the letters; "^;" back
+to the line's own color, "^^" a "^". A code lasts to the next or the end of
+the name or the line. With chat.colors off they are drawn in the line's own
+colors, and the codes are left out either way; a player of a game that
+doesn't read them sees them as they were written. The codes and their
+colors are Chimera's (src/chimera/output/color_codes, GPL-3.0), by
+SnowyMouse and Aerocatia. */
+
+static struct
+{
+	char code;
+	unsigned long rgb;
+} const quake_colors[] =
+{
+	{ '0', 0x000000 }, { '1', 0xFF0000 }, { '2', 0x00FF00 }, { '3', 0xFFFF00 }, { '4', 0x0000FF }, { '5', 0x00FFFF },
+	{ '6', 0xFF00FF }, { '7', 0xFFFFFF }, { '8', 0xFF7F00 }, { '9', 0x7F7F7F }, { ')', 0xFF0033 }, { '!', 0xFF9919 },
+	{ '@', 0x7F3F00 }, { '#', 0x7F007F }, { '$', 0x007FFF }, { '%', 0x7F00FF }, { '&', 0x3399CC }, { '*', 0xB21919 },
+	{ '(', 0x006633 }, { '-', 0x999933 }, { '_', 0xCC9933 }, { '=', 0x007F7F }, { '+', 0xFFFF7F }, { '|', 0x7F0000 }, { '\\', 0xCCFFCC },
+	{ ':', 0x00007F }, { '[', 0x2895FF }, { '{', 0x0D3667 }, { ']', 0xCCCCCC }, { '}', 0x45494F }, { '\'', 0xB2B2B2 },
+	{ '"', 0xFF4CFF }, { '<', 0x994C4C }, { ',', 0xFFB2B2 }, { '>', 0x4C4C99 }, { '.', 0xB2B2FF }, { '?', 0x75BAFF },
+	{ '/', 0xDBFFFF }, { 'Q', 0x7C7C7C }, { 'q', 0xBCBCBC }, { 'W', 0x0000FC }, { 'w', 0x0078F8 }, { 'E', 0x0000BC },
+	{ 'e', 0x0058F8 }, { 'R', 0x4428BC }, { 'r', 0x6844FC }, { 'T', 0x940084 }, { 't', 0xD800CC }, { 'Y', 0xA80020 },
+	{ 'y', 0xE40058 }, { 'U', 0xA81000 }, { 'u', 0xF83800 }, { 'I', 0x881400 }, { 'i', 0xE45C10 }, { 'O', 0x503000 },
+	{ 'o', 0xAC7C00 }, { 'P', 0x007800 }, { 'p', 0x00B800 }, { 'A', 0x006800 }, { 'a', 0x00A800 }, { 'S', 0x005800 },
+	{ 's', 0x00A844 }, { 'D', 0x004058 }, { 'd', 0x008888 }, { 'F', 0x3CBCFC }, { 'f', 0xA4E4FC }, { 'G', 0x6888FC },
+	{ 'g', 0xB8B8F8 }, { 'H', 0x9878F8 }, { 'h', 0xD8B8F8 }, { 'J', 0xF878F8 }, { 'j', 0xF8B8F8 }, { 'K', 0xF85898 },
+	{ 'k', 0xF8A4C0 }, { 'L', 0xF87858 }, { 'l', 0xF0D0B0 }, { 'Z', 0xFCA044 }, { 'z', 0xFCE0A8 }, { 'X', 0xF8B800 },
+	{ 'x', 0xF8D878 }, { 'C', 0xB8F818 }, { 'c', 0xD8F878 }, { 'V', 0x58D854 }, { 'v', 0xB8F8B8 }, { 'B', 0x58F898 },
+	{ 'b', 0xB8F8D8 }, { 'N', 0x00E8D8 }, { 'n', 0x00FCFC }, { 'M', 0x787878 }, { 'm', 0xF8D8F8 },
+};
+
+/* a code's color (its alpha the line's): FALSE for "^;" and a character
+that isn't one, which draw in the line's own */
+static boolean quake_color(byte code, real alpha, real_argb_color *color)
+{
+	short index;
+
+	for (index = 0; code && index < (short)NUMBEROF(quake_colors); index++)
+	{
+		if ((byte)quake_colors[index].code == code)
+		{
+			color->alpha = alpha;
+			color->red = (real)((quake_colors[index].rgb >> 16) & 0xFF) / 255.0f;
+			color->green = (real)((quake_colors[index].rgb >> 8) & 0xFF) / 255.0f;
+			color->blue = (real)(quake_colors[index].rgb & 0xFF) / 255.0f;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* a name part's colors (colored_text's): its " (mod)" and ": " after the
+name in the line's own */
+static void name_suffix_plain(wchar_t const *name, byte *codes, long length)
+{
+	static wchar_t const *const suffixes[] = { L": ", L" (mod)" };
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(suffixes); index++)
+	{
+		long count = 0, at;
+
+		while (suffixes[index][count])
+			count++;
+		for (at = 0; at < count && length >= count && name[length - count + at] == suffixes[index][at]; at++)
+			;
+		if (at < count)
+			continue;
+		for (at = length - count; at < length; at++)
+			codes[at] = 0;
+		length -= count;
+	}
+}
+
+/* text without its color codes into out (size of it, ended), and the code
+each of its characters is drawn in into codes (0: the line's own; all 0 with
+chat.colors off). Its length */
+static long colored_text(wchar_t const *text, wchar_t *out, byte *codes, long size)
+{
+	boolean colors = config_boolean("chat.colors");
+	byte code = 0;
+	long length = 0;
+
+	for (; text && *text && length < size - 1; text++)
+	{
+		if (text[0] == L'^' && text[1] == L'^')
+			text++;
+		else if (text[0] == L'^' && text[1])
+		{
+			text++;
+			code = *text == L';' || *text > 0x7E ? 0 : (byte)*text;
+			continue;
+		}
+		out[length] = *text;
+		codes[length++] = colors ? code : 0;
+	}
+	out[length] = 0;
+	return length;
+}
+
 /* the parts of an entry's line, each in its own color */
 enum
 {
@@ -2809,27 +2913,47 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 {
 	wchar_t name[NAME_LENGTH + 16];
 	wchar_t whole[WHOLE_LENGTH];
+	wchar_t plain[WHOLE_LENGTH];
 	byte part[WHOLE_LENGTH];
+	/* (each character's Quake color code: colored_text) */
+	byte code[WHOLE_LENGTH];
+	byte plain_codes[WHOLE_LENGTH];
 	long breaks[16];
 	real_argb_color colors[NUMBER_OF_PARTS];
 	short width = (short)(area->x1 - area->x0);
-	short line_count = 0, line, top, pass;
-	long index, length = 0;
+	short line_count = 0, line, top, pass, lead;
+	long index, count, length = 0;
 
 	entry_words(entry, name, NUMBEROF(name));
-	for (index = 0; name[index] && length < WHOLE_LENGTH - 2; index++)
+	count = colored_text(name, plain, plain_codes, NUMBEROF(plain));
+	name_suffix_plain(plain, plain_codes, count);
+	for (index = 0; index < count && length < WHOLE_LENGTH - 2; index++)
 	{
 		part[length] = _part_name;
-		whole[length++] = name[index];
+		code[length] = plain_codes[index];
+		whole[length++] = plain[index];
 	}
-	for (index = 0; entry->text[index] && length < WHOLE_LENGTH - 2; index++)
+	/* (the line being typed as it is typed, its codes shown) */
+	if (caret)
 	{
-		part[length] = entry->masked && entry->text[index] == L'*' ? _part_stars : _part_text;
-		whole[length++] = entry->text[index];
+		for (count = 0; entry->text[count] && count < (long)NUMBEROF(plain) - 1; count++)
+		{
+			plain[count] = entry->text[count];
+			plain_codes[count] = 0;
+		}
+	}
+	else
+		count = colored_text(entry->text, plain, plain_codes, NUMBEROF(plain));
+	for (index = 0; index < count && length < WHOLE_LENGTH - 2; index++)
+	{
+		part[length] = entry->masked && plain[index] == L'*' ? _part_stars : _part_text;
+		code[length] = plain_codes[index];
+		whole[length++] = plain[index];
 	}
 	if (caret)
 	{
 		part[length] = _part_caret;
+		code[length] = 0;
 		whole[length++] = L'_';
 	}
 	whole[length] = 0;
@@ -2846,6 +2970,9 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 
 	/* (its lines: where each starts) */
 	draw_string_set_draw_mode(font_index, NONE, 0, 0, &colors[_part_text]);
+	/* (the font's leading width: the room a string drawn starts with, which
+	a measured width counts once) */
+	lead = (short)(2 * text_width(L"aa", 0, 1) - text_width(L"aa", 0, 2));
 	for (index = 0; index < length && line_count < (short)NUMBEROF(breaks); )
 	{
 		breaks[line_count++] = index;
@@ -2866,12 +2993,17 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 		{
 			wchar_t buffer[WHOLE_LENGTH];
 			rectangle2d bounds = *area;
+			real_argb_color color = colors[part[index]];
 
-			for (run = index; run < end && part[run] == part[index]; run++)
+			for (run = index; run < end && part[run] == part[index] && code[run] == code[index]; run++)
 				;
+			quake_color(code[index], color.alpha, &color);
 			csmemcpy(buffer, whole + index, (run - index) * sizeof(wchar_t));
 			buffer[run - index] = 0;
-			bounds.x0 = (short)(area->x0 + text_width(whole, breaks[line], index - breaks[line]));
+			/* (each run drawn starts its own leading: the run's place is
+			the width before it less the line's own) */
+			bounds.x0 = (short)(area->x0 + MAX(0, text_width(whole, breaks[line], index - breaks[line]) -
+				(index > breaks[line] ? lead : 0)));
 			bounds.x1 = (short)MAX(area->x1, bounds.x0 + 1);
 			bounds.y0 = (short)(top + line * line_height);
 			bounds.y1 = (short)(bounds.y0 + line_height);
@@ -2879,7 +3011,7 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 			{
 				real_argb_color shadow = *global_real_argb_black;
 
-				shadow.alpha = colors[part[index]].alpha * CHAT_SHADOW_ALPHA;
+				shadow.alpha = color.alpha * CHAT_SHADOW_ALPHA;
 				bounds.x0++;
 				bounds.x1++;
 				bounds.y0++;
@@ -2887,7 +3019,7 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 				draw_string_set_draw_mode(font_index, NONE, 0, 0, &shadow);
 			}
 			else
-				draw_string_set_draw_mode(font_index, NONE, 0, 0, &colors[part[index]]);
+				draw_string_set_draw_mode(font_index, NONE, 0, 0, &color);
 			draw_string_set_indents(0, 0);
 			rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, buffer);
 		}
@@ -3207,23 +3339,114 @@ static int overlay_lines(char const *text, int length, float name_width, float w
 	return count;
 }
 
+/* text as UTF-8 into out (size bytes, ended), its color codes left out
+unless typed (the line being typed) and each byte's code in codes (Quake
+colors): its length */
+static int overlay_colored(wchar_t const *text, boolean typed, char *out, byte *codes, int size)
+{
+	wchar_t plain[TEXT_LENGTH + NAME_LENGTH + 16];
+	byte plain_codes[NUMBEROF(plain)];
+	long count, index;
+	int length = 0;
+
+	out[0] = 0;
+	if (typed)
+	{
+		for (count = 0; text[count] && count < (long)NUMBEROF(plain) - 1; count++)
+		{
+			plain[count] = text[count];
+			plain_codes[count] = 0;
+		}
+		plain[count] = 0;
+	}
+	else
+		count = colored_text(text, plain, plain_codes, NUMBEROF(plain));
+	for (index = 0; index < count; index++)
+	{
+		wchar_t one[2];
+		char bytes[8];
+		int added, byte_index;
+
+		one[0] = plain[index];
+		one[1] = 0;
+		added = wide_to_utf8(one, 2, bytes, sizeof(bytes));
+		if (added <= 0 || length + added >= size)
+			break;
+		for (byte_index = 0; byte_index < added; byte_index++)
+		{
+			codes[length] = plain_codes[index];
+			out[length++] = bytes[byte_index];
+		}
+	}
+	out[length] = 0;
+	return length;
+}
+
+/* the overlay's name part's colors: its " (mod)" and ": " in the line's
+own (name_suffix_plain) */
+static void overlay_name_suffix_plain(char const *name, byte *codes)
+{
+	static char const *const suffixes[] = { ": ", " (mod)" };
+	size_t length = strlen(name);
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(suffixes); index++)
+	{
+		size_t count = strlen(suffixes[index]);
+
+		if (length < count || strncmp(name + length - count, suffixes[index], count))
+			continue;
+		memset(codes + length - count, 0, count);
+		length -= count;
+	}
+}
+
+/* text's bytes from start, length of them, at x and y: each run of one
+Quake color code in its color, the rest in color */
+static void overlay_runs(char const *text, byte const *codes, int start, int length, float x, float y,
+	real_argb_color color, real alpha)
+{
+	char run[OVERLAY_TEXT_BYTES];
+	int at = start, end = start + length;
+
+	while (at < end)
+	{
+		real_argb_color shown = color;
+		int next = at;
+
+		while (next < end && codes[next] == codes[at])
+			next++;
+		memcpy(run, text + at, (size_t)(next - at));
+		run[next - at] = 0;
+		quake_color(codes[at], color.alpha, &shown);
+		ui_overlay_text(UI_FONT_MENU, OVERLAY_TEXT_SIZE, x, y, UI_ALIGN_LEFT, overlay_color(shown, alpha), run);
+		x += ui_overlay_text_width(UI_FONT_MENU, OVERLAY_TEXT_SIZE, run);
+		at = next;
+	}
+}
+
 /* one entry, its bottom at bottom, in the area left to right, no higher
 than top: its top, or bottom itself if it did not fit */
 static float overlay_entry(struct chat_entry const *entry, float left, float right, float top, float bottom,
 	real alpha, boolean caret)
 {
 	wchar_t name_wide[NAME_LENGTH + 16];
-	char name[OVERLAY_TEXT_BYTES], text[OVERLAY_TEXT_BYTES], line[OVERLAY_TEXT_BYTES];
+	char name[OVERLAY_TEXT_BYTES], text[OVERLAY_TEXT_BYTES];
+	/* (each byte's Quake color code: colored_text) */
+	byte name_codes[OVERLAY_TEXT_BYTES], text_codes[OVERLAY_TEXT_BYTES];
 	int starts[OVERLAY_MAXIMUM_LINES], lengths[OVERLAY_MAXIMUM_LINES];
 	real_argb_color name_color, text_color;
 	float width = right - left - 2 * OVERLAY_PADDING, name_width, height, y;
 	int length, count, index;
 
 	entry_words(entry, name_wide, NUMBEROF(name_wide));
-	wide_to_utf8(name_wide, NUMBEROF(name_wide), name, sizeof(name));
-	length = wide_to_utf8(entry->text, TEXT_LENGTH, text, sizeof(text) - 2);
+	overlay_colored(name_wide, FALSE, name, name_codes, sizeof(name));
+	overlay_name_suffix_plain(name, name_codes);
+	/* (the line being typed as it is typed, its codes shown) */
+	length = overlay_colored(entry->text, caret, text, text_codes, sizeof(text) - 2);
 	if (caret)
 	{
+		text_codes[length] = 0;
 		text[length++] = '_';
 		text[length] = 0;
 	}
@@ -3237,17 +3460,14 @@ static float overlay_entry(struct chat_entry const *entry, float left, float rig
 	ui_overlay_rect(left, y, right - left, height, 3, (OVERLAY_BACKING & 0xFFFFFF00u) |
 		(unsigned int)((OVERLAY_BACKING & 0xFF) * PIN(alpha, 0.0f, 1.0f)));
 	if (name[0])
-		ui_overlay_text(UI_FONT_MENU, OVERLAY_TEXT_SIZE, left + OVERLAY_PADDING, y + OVERLAY_PADDING, UI_ALIGN_LEFT,
-			overlay_color(name_color, alpha), name);
+		overlay_runs(name, name_codes, 0, (int)strlen(name), left + OVERLAY_PADDING, y + OVERLAY_PADDING, name_color,
+			alpha);
 	for (index = 0; index < count; index++)
 	{
 		if (!lengths[index])
 			continue;
-		memcpy(line, text + starts[index], (size_t)lengths[index]);
-		line[lengths[index]] = 0;
-		ui_overlay_text(UI_FONT_MENU, OVERLAY_TEXT_SIZE,
-			left + OVERLAY_PADDING + (index ? 0.0f : name_width), y + OVERLAY_PADDING + index * OVERLAY_LINE_HEIGHT,
-			UI_ALIGN_LEFT, overlay_color(text_color, alpha), line);
+		overlay_runs(text, text_codes, starts[index], lengths[index], left + OVERLAY_PADDING + (index ? 0.0f : name_width),
+			y + OVERLAY_PADDING + index * OVERLAY_LINE_HEIGHT, text_color, alpha);
 	}
 	return y;
 }

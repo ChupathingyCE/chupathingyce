@@ -241,6 +241,7 @@ source/game/game_engine_slayer.c 40070d2f83cec1b7
 source/game/game_engine_slayer.c 42ef08847aa93988
 source/game/game_engine_slayer.c dd01b995c6a17980
 source/game/game_engine_slayer.c ea75bc8e8abfdf64
+source/game/game_modes.c f1dee2d9e1acbff7
 source/game/game_statistics.c 241176cb21f5be4c
 source/game/game_statistics.c 36f9abb14051cd0d
 source/game/game_statistics.c 41d5356c6ff178eb
@@ -263,6 +264,7 @@ source/game/player_control.c ccefccca864028d5
 source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
 source/game/player_control.c fa3c63d2b2622d47
+source/game/player_queues_new.c f1dee2d9e1acbff7
 source/game/players.c 01678a2928f56084
 source/game/players.c 0e35da8875e7453c
 source/game/players.c 32acb818d569acd1
@@ -482,6 +484,7 @@ source/main/main.c 34c9c636e77ca345
 source/main/main.c 3d2085239e1350df
 source/main/main.c 44e5b0843bda50fe
 source/main/main.c 478239c03e57f907
+source/main/main.c 5882069e87a28e6e
 source/main/main.c 6377f6c9d714b3ba
 source/main/main.c 843af841ec6d6f8a
 source/main/main.c 8b05ba327396422e
@@ -494,6 +497,7 @@ source/main/main.c e4cba2edf5e1bf15
 source/main/main.c edea363a9156cfce
 source/main/main.c f1dee2d9e1acbff7
 source/main/main.c f47f4b0cf93c0fec
+source/main/main.c fdaa6eb06519ea12
 source/models/model_animations.c 843a19cde9367992
 source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087
@@ -504,6 +508,7 @@ source/networking/network_client_manager.c f1dee2d9e1acbff7
 source/networking/network_client_message_handler.c 44df4e5e0c3e517b
 source/networking/network_server_manager.c f1dee2d9e1acbff7
 source/networking/network_server_message_handler.c 2dd5c513070e18b6
+source/networking/network_server_message_handler.c b576ce47deceaa18
 source/objects/damage.c 00c9b1768b49bf67
 source/objects/damage.c 03e17e8ba3b88472
 source/objects/damage.c 06e1cdee42183730

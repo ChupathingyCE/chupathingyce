@@ -40,6 +40,9 @@ hardcore and starting grenades settings given to them; and a base's own
 value of those settings (SERVER_GAMETYPE_MODE, _HARDCORE, _FRAG_GRENADES,
 _PLASMA_GRENADES) */
 void server_gametype_mode_options(struct server_gametype const *gametype, unsigned char *modes);
+/* (whether a setting is one of the further options': the mode, Hardcore,
+Headhunter, the starting grenades, a mode's own) */
+boolean server_gametype_field_is_mode_option(short field);
 long server_gametype_base_mode_value(int base, short field);
 /* the mode, hardcore and starting grenades settings of a variant's further
 options added to a captured game type (server_gametype_variant_capture), where they differ from

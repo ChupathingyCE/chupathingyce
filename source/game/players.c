@@ -245,6 +245,7 @@ symbols in this file:
 #include "game.h"
 #include "game/game_globals.h"
 #include "game_engine.h"
+#include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "input.h"
 #include "interface/hud.h"
 #include "interface/hud_messaging.h"
@@ -1472,6 +1473,19 @@ static void players_coop_color_unit(
 	}
 }
 
+/* port: the game modes layer's (game_modes.c): a player's unit in the
+player's color as it is now (its team's in a team game), where the unit's
+colors are not driven by a function */
+void player_port_recolor_unit(
+	long player_index)
+{
+	struct player_datum *player = player_get(player_index);
+	real_rgb_color storage;
+
+	if (player->unit_index != NONE)
+		players_coop_color_unit(player->unit_index, game_engine_player_get_change_color(&storage, player_index));
+}
+
 static void player_spawn(
 	long player_index)
 {
@@ -1548,7 +1562,7 @@ static void player_spawn(
 		starting_location = players_coop_spawn_location(&spawn_location);
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* port: a Forge game's or a layout's player spawn points
-		(port/linux/game/forge_spawns.inc): one of them, else the map's own,
+		(port/common/modes/forge/game/forge_spawns.inc): one of them, else the map's own,
 		or (each that fits blocked) none this tick */
 		if (!starting_location)
 		{
@@ -1576,7 +1590,7 @@ static void player_spawn(
 			{
 #ifndef HALO_CONSOLE_NO_FORGE
 				/* port: a campaign mission's globals have no multiplayer
-				information (a Forge game on one, port/linux/game/forge_ai.inc):
+				information (a Forge game on one, port/common/modes/forge/game/forge_ai.inc):
 				its players are the campaign's unit */
 				if (game_engine_running() && game_globals->multiplayer_information.count > 0)
 #else
@@ -4334,6 +4348,12 @@ static void player_examine_nearby_item(
 	}
 
 	equipment = equipment_try_and_get(item_index);
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode's player who takes no grenades and no equipment
+	(Infection's zombies: game_modes.c) */
+	if (equipment && game_mode_refuses_equipment(player_index))
+		equipment = NULL;
+#endif
 	if (equipment)
 	{
 		equipment_definition = equipment_definition_get(equipment->definition_index);
@@ -5065,8 +5085,14 @@ void players_update_before_game(
 					HALO2({ extern boolean h2_assault_carrier_action(long, long, unsigned long *, real *, short *); /* port: Halo 2's Assault, the bomb carrier's controls as Halo 2's - the weapon swap drops the bomb, the trigger swings it, no grenades - in place of the rule below (h2_assault.c) */ if (h2_assault_carrier_action(player->unit_index, weapon_index, &action->control_flags, &action->primary_trigger, &action->desired_weapon_index)) weapon_index = NONE; })
 					if (weapon_index != NONE && weapon_must_be_readied(weapon_index))
 					{
-						if (TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) ||
+						if ((TEST_FLAG(action->control_flags, _unit_control_weapon_primary_trigger_bit) ||
 							TEST_FLAG(action->control_flags, _unit_control_weapon_secondary_trigger_bit))
+#ifdef HALO_GAME_BROWSER
+							/* port: (but a weapon a mode's player does not let
+							go of, Infection's skull: game_modes.c) */
+							&& !game_mode_keeps_weapon(iterator.datum_index, weapon_index)
+#endif
+							)
 						{
 							unit_drop_current_weapon(player->unit_index, TRUE);
 						}

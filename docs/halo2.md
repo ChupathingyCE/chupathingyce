@@ -181,7 +181,8 @@ the mode at the start. The OpenGL ES renderer has none of Halo 2's and Halo
   Jolt), `HALO_H2_PHYSICS_LOG=1..3`, and the tests' `@props list`, `@props
   boom NAME [n]`, `@props shoot NAME [n]`, `@props push NAME n vx vy vz`,
   `@props hash`, `@props stats` in `HALO_TEST_COMMANDS`. The vehicles'
-  rigid hulls on Rukus (`h2_jolt_hull.c`: the Warthogs and the Scorpion) are
-  off unless `halo2.physics_engine = "rukus"` (`HALO_H2_PHYSICS_ENGINE`, or
-  the older `HALO_H2_JOLT_HULLS=1`); a joiner plays as its host does.
+  rigid hulls on Rukus (`h2_jolt_hull.c`: the Warthogs, the Scorpion, the
+  Ghost, the Spectre and the Wraith) are off unless
+  `halo2.physics_engine = "rukus"` (`HALO_H2_PHYSICS_ENGINE`, or the older
+  `HALO_H2_JOLT_HULLS=1`); a joiner plays as its host does.
 - The test range (`h2_range.c`, `tools/h2range`): test builds only.

@@ -103,10 +103,12 @@ Own Halo: The Master Chief Collection on Steam? Its Halo CE Workshop maps play h
 
 ## Game types
 
-Besides Halo's own game types, both menu sets list extra built-in ones: **Bomb**, **Grifball**, **Open Pitch**, **SWAT**, **Hardcore**, **HC CTF**, **HC Oddball**, **HC King**, **Headhunter** and **Team Hunter**.
+Besides Halo's own game types, both menu sets list extra built-in ones: **Bomb**, **Grifball**, **Open Pitch**, **SWAT**, **Hardcore**, **HC CTF**, **HC Oddball**, **HC King**, **Headhunter**, **Team Hunter**, **Gun Game** and **Infection**.
 
 - **SWAT:** no shields, and a shot to the head kills.
 - **Hardcore:** no motion tracker and no aim assist. A kill restores your health and shields.
+- **Gun Game:** free for all. Every kill gives you the next weapon, and a kill with the last one wins. A melee kill takes the victim back one weapon.
+- **Infection:** humans against zombies. A zombie carries a skull, runs faster and hits harder, and every human it kills comes back a zombie. The zombies win when no human is left. The humans win by lasting the time limit.
 - **Headhunter:** a player killed by an enemy drops skulls. Carry them into the hill to score. Ten at once is a Skullamanjaro. Team Hunter is the team version, and any King game type can turn it on in GAME SETUP. Based on work by GuvenHuso and chester.
 
 SWAT and Hardcore games play with OpenCE players too. More: [modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md) and [bomb.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/bomb.md).

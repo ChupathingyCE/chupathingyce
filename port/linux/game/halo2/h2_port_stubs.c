@@ -238,6 +238,7 @@ boolean game_state_persistent_storage_exists(void)
 }
 
 #include "title_profile.h"
+#include "appearance_sync.h"
 
 /* ---- the player's Halo 2 profile: its appearance (the Spartan or Elite,
 the armor colors, the emblem - "c0 c1 c2 c3 foreground background flags
@@ -266,7 +267,10 @@ boolean player_profile_emblem_set(long player_profile_index, byte const *values)
 
 	snprintf(text, sizeof(text), "%u %u %u %u %u %u %u %u", values[0], values[1], values[2], values[3], values[4], values[5],
 		values[6], values[7]);
-	return title_profile_set(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text);
+	if (!title_profile_set(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text))
+		return FALSE;
+	appearance_sync_edited(player_profile_index, TITLE_PROFILE_HALO2);
+	return TRUE;
 }
 
 /* (Ark's physical_memory_map.c) the large tag cache's relocation bits: this
