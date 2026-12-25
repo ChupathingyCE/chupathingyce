@@ -651,6 +651,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/rocket_lighting.c -> build/linux/obj/port/linux/game/rocket_lighting.o
   port/linux/game/script_rcon.c -> build/linux/obj/port/linux/game/script_rcon.o
   port/linux/game/server_browser.c -> build/linux/obj/port/linux/game/server_browser.o
+  port/linux/game/shield_look.c -> build/linux/obj/port/linux/game/shield_look.o
   port/linux/game/spv3_initc.c -> build/linux/obj/port/linux/game/spv3_initc.o
   port/linux/game/spv3_mode.c -> build/linux/obj/port/linux/game/spv3_mode.o
   port/linux/game/stats_log.c -> build/linux/obj/port/linux/game/stats_log.o

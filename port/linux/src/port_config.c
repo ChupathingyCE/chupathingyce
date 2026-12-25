@@ -1038,6 +1038,12 @@ static const struct config_setting config_settings[] =
 		"true: your camouflaged first-person weapon is drawn in front of walls.\n"
 		"false (the default): walls close by cut it away, as on the Xbox.\n"
 		"Drawing only. Based on work by goatbutt and the OpenH1 team." },
+	{ "display.shield_look", _config_string, "\"classic\"", "HALO_SHIELD_LOOK", _environment_value, _platform_all,
+		"How players' stock energy shields are drawn: \"classic\" (the default)\n"
+		"as on the Xbox, or \"enhanced\", with arcs while a shield is down and\n"
+		"a flare as it recharges. A map's own custom shields are kept. In a\n"
+		"network game only if the host allows it (network.allow_shield_look).\n"
+		"Drawing only. Based on work by chester (OpenCE)." },
 	{ "display.doors_block_light", _config_boolean, "true", "HALO_DOORS_BLOCK_LIGHT", _environment_value,
 		_platform_all,
 		"A closed door stops a light behind it from lighting your side, such as\n"
@@ -2016,6 +2022,11 @@ static const struct config_setting config_settings[] =
 		"In games you host, let players show names above heads\n"
 		"(display.player_names). Off plays as the Xbox did: a name shows only\n"
 		"on the player aimed at." },
+	{ "network.allow_shield_look", _config_boolean, "false", "HALO_NET_ALLOW_SHIELD_LOOK", _environment_value,
+		_platform_all,
+		"In games you host, let players draw the Enhanced shield look\n"
+		"(display.shield_look). Off keeps the Classic look for everyone, as\n"
+		"the Xbox did. Online co-op always lets players choose." },
 	{ "network.allow_follow_camera", _config_boolean, "false", "HALO_NET_ALLOW_FOLLOW_CAMERA", _environment_value,
 		_platform_all,
 		"In games you host, let players watch a living player's view while\n"
@@ -6682,6 +6693,7 @@ static const struct
 #if !defined(HALO_CONSOLE_NO_HIRES) && !defined(HALO_XBOX360_CONSOLE)
 	{ "display.high_res_hud", "high_res_hud", { NULL, "false" } },
 #endif
+	{ "display.shield_look", "shield_look", { NULL, "classic" } },
 #ifndef HALO_CONSOLE_NO_HIRES
 	{ "display.high_res_text", "high_res_text", { NULL, "false" } },
 #endif
@@ -6896,6 +6908,7 @@ static const struct
 	{ "display.doors_block_light", "false" },
 	{ "display.scoreboard_background", "false" },
 	{ "display.high_res_hud", "false" },
+	{ "display.shield_look", "classic" },
 	{ "display.high_res_text", "false" },
 	{ "display.high_res_text_fields", "false" },
 	{ "display.hud_safe_zone", "xbox" },

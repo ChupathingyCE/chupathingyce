@@ -445,6 +445,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/rocket_lighting.c -> build/server-x64/obj/port/linux/game/rocket_lighting.o
   build/server-x64/lp64/port/linux/game/script_rcon.c -> build/server-x64/obj/port/linux/game/script_rcon.o
   build/server-x64/lp64/port/linux/game/server_browser.c -> build/server-x64/obj/port/linux/game/server_browser.o
+  build/server-x64/lp64/port/linux/game/shield_look.c -> build/server-x64/obj/port/linux/game/shield_look.o
   build/server-x64/lp64/port/linux/game/spv3_initc.c -> build/server-x64/obj/port/linux/game/spv3_initc.o
   build/server-x64/lp64/port/linux/game/spv3_mode.c -> build/server-x64/obj/port/linux/game/spv3_mode.o
   build/server-x64/lp64/port/linux/game/stats_log.c -> build/server-x64/obj/port/linux/game/stats_log.o

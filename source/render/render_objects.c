@@ -90,6 +90,7 @@ symbols in this file:
 #include "math/real_math.h"
 #include "bitmaps/bitmaps.h"
 #include "render/render.h"
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 #include "camera/camera_scripting.h"
 #include "editor/editor_stubs.h"
 #include "rasterizer/rasterizer.h"
@@ -706,6 +707,10 @@ static void render_object_list(
 								object_get_change_colors(object_index);
 							model_effect.modifier_animation.values =
 								object_get_function_values(object_index);
+							/* port: a player's stock shield as display.shield_look
+							draws it (port/linux/game/shield_look.c) */
+							shield_look_apply(object_index, definition->object.model.index,
+								object_get_node_matrices(object_index), &model_effect);
 						}
 						else
 						{

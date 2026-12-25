@@ -451,6 +451,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/rocket_lighting.c -> build/android64/obj/port/linux/game/rocket_lighting.o
   build/android64/lp64/port/linux/game/script_rcon.c -> build/android64/obj/port/linux/game/script_rcon.o
   build/android64/lp64/port/linux/game/server_browser.c -> build/android64/obj/port/linux/game/server_browser.o
+  build/android64/lp64/port/linux/game/shield_look.c -> build/android64/obj/port/linux/game/shield_look.o
   build/android64/lp64/port/linux/game/spv3_initc.c -> build/android64/obj/port/linux/game/spv3_initc.o
   build/android64/lp64/port/linux/game/spv3_mode.c -> build/android64/obj/port/linux/game/spv3_mode.o
   build/android64/lp64/port/linux/game/stats_log.c -> build/android64/obj/port/linux/game/stats_log.o

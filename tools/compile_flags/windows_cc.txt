@@ -816,6 +816,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\rocket_lighting.c -> build\windows\obj\port\linux\game\rocket_lighting.o
   port\linux\game\script_rcon.c -> build\windows\obj\port\linux\game\script_rcon.o
   port\linux\game\server_browser.c -> build\windows\obj\port\linux\game\server_browser.o
+  port\linux\game\shield_look.c -> build\windows\obj\port\linux\game\shield_look.o
   port\linux\game\spv3_initc.c -> build\windows\obj\port\linux\game\spv3_initc.o
   port\linux\game\spv3_mode.c -> build\windows\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows\obj\port\linux\game\stats_log.o

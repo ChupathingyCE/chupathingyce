@@ -451,6 +451,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/rocket_lighting.c -> build/linux64/obj/port/linux/game/rocket_lighting.o
   build/linux64/lp64/port/linux/game/script_rcon.c -> build/linux64/obj/port/linux/game/script_rcon.o
   build/linux64/lp64/port/linux/game/server_browser.c -> build/linux64/obj/port/linux/game/server_browser.o
+  build/linux64/lp64/port/linux/game/shield_look.c -> build/linux64/obj/port/linux/game/shield_look.o
   build/linux64/lp64/port/linux/game/spv3_initc.c -> build/linux64/obj/port/linux/game/spv3_initc.o
   build/linux64/lp64/port/linux/game/spv3_mode.c -> build/linux64/obj/port/linux/game/spv3_mode.o
   build/linux64/lp64/port/linux/game/stats_log.c -> build/linux64/obj/port/linux/game/stats_log.o
