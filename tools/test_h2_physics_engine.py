@@ -60,3 +60,11 @@ def test_the_host_tells_it_in_the_stamp():
     handle = function(text, "void h2_net_stamp_handle(")
     assert "h2_net_stamp.host_physics = (int)entry[4];" in handle
     assert re.search(r"H2_NET_STAMP_PHYSICS_RUKUS = 1,", read(HALO2 / "h2_jolt_hull.h"))
+
+
+def test_the_hull_keeps_the_classic_drag():
+    # (the Warthog's hull damping is 0: on it, it came off the level faster
+    # than the original game and lost nothing in the air)
+    make = function(read(HULL), "static struct h2jh_hull *h2jh_make(")
+    assert ("desc.linear_damping = d->hull_linear_damping > d->linear_damping ? d->hull_linear_damping : d->linear_damping;"
+            in make)

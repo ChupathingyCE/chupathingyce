@@ -293,7 +293,14 @@ static struct h2jh_hull *h2jh_make(long vehicle_index, struct object_datum *obje
 		desc.inertia[c] = d->hull_inertia[c] * H2JH_METRES * H2JH_METRES;
 	h2jh_metres(&object->object.position, desc.position);
 	ragdolls_props_jolt_quaternion(&object->object.forward, &object->object.up, desc.rotation);
-	desc.linear_damping = d->hull_linear_damping;
+	/* (its linear damping: the classic path's, 0.05 a second on the Warthog,
+	when the hull's own is less. The hull's is 0 on the Warthog, and with it
+	the Warthog came off the level faster than the original game - 7.08 and
+	7.63 wu/s at 3 and 4 s against 6.58 and 7.40, past its 7.65 top on the
+	level - and lost nothing in the air; with the classic's it keeps to
+	that curve as the classic path does, and loses its 0.3 wu/s a second in
+	the air as it does) */
+	desc.linear_damping = d->hull_linear_damping > d->linear_damping ? d->hull_linear_damping : d->linear_damping;
 	desc.angular_damping = d->hull_angular_damping;
 	desc.gravity_factor = physics->gravity_scale;
 	desc.slot = (int)(hull - h2jh.hulls);
