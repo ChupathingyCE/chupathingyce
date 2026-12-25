@@ -11,6 +11,8 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+## 0.9.3
+
 - Bots on a dedicated server, for playtesting: `HALO_MPBOTS_DEDICATED=true`
   with `HALO_MPBOTS_COUNT=<n>` puts that many bots in the lobby, with a
   slot kept free for the next person; one leaves as each person joins and
@@ -20,9 +22,21 @@ gets "No server changes listed." Each version with release notes in
   left ends as before, so a server with only bots waits like an empty one.
   Games with bots never go to Delta Stats. Off unless set; never on a
   matchmaking server.
-
-## 0.9.3
-
+- At the start the log says what the server plays, in one line: the game
+  and its files (Halo 3, MCC files), the playlist and its title, how many
+  games, the most players, and the bots.
+- `sv_status` says which game the server plays and from which files
+  (`game: Halo 2 (Xbox files)`), and the playlist's title when it has one.
+  `/v1/status` has them as `game`, `files` and
+  `playlist_title`.
+- On a Halo 2 or Halo 3 server, a map that isn't there is named with the
+  folder the server really reads (`maps_halo3_mcc`, or MCC's own).
+- Quieter logs: no line about dynamic lights every few seconds, or about
+  the sound mixer every minute, on a server that draws and plays nothing;
+  a router with no UPnP is said once, not every game; and Halo 2 and Halo
+  3 servers no longer say "no such setting display.hud_scale".
+- The quick start has a part on Halo 2 and Halo 3 servers: the build, the
+  files, the settings, the playlists, and how much memory they take.
 - `delta_only`: a server can take Delta players alone. A game without
   Delta is told "Delta players only here. Get Chupathingy:
   chupathingy.org" and dropped a few seconds later. Off unless set.

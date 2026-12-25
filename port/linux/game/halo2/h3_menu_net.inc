@@ -88,6 +88,9 @@ static struct
 	short sub;
 	long score[H3O_GAMES];
 	boolean teams[H3O_GAMES];
+	/* the type's built-in variant picked, where it is one the level's own settings say how to play (h3_gametypes.c):
+	its place in the type's list - Slayer's ROCKETS 2 and ELIMINATION 3, Capture the Flag's ONE FLAG 1; 0: none */
+	short built_in[H3O_GAMES];
 	short time_limit;
 	boolean no_friendly_fire;
 	/* OPTIONS' rows for the game: its page's */
@@ -130,8 +133,8 @@ static char const *h3o_variant(short game)
 {
 	switch (game)
 	{
-	case 0: return h3o.teams[0] ? "team_slayer" : "slayer";
-	case 1: return "ctf";
+	case 0: return h3o.built_in[0] == 2 ? "rockets" : h3o.built_in[0] == 3 ? "elimination" : h3o.teams[0] ? "team_slayer" : "slayer";
+	case 1: return h3o.built_in[1] == 1 ? "one_flag" : "ctf";
 	case 2: return h3o.teams[2] ? "team_oddball" : "oddball";
 	case 3: return h3o.teams[3] ? "team_king" : "king";
 	case 4: return "bomb";
@@ -145,6 +148,8 @@ static char const *h3o_variant(short game)
 
 static boolean h3o_team_game(short game)
 {
+	if (game == 0 && h3o.built_in[0])
+		return h3o.built_in[0] == 3;
 	return game == 1 || game == 4 || game == 5 || game == 7 || game == 8 || (game >= 0 && game < H3O_GAMES && h3o.teams[game]);
 }
 
@@ -364,6 +369,8 @@ static void h3o_change(short row, short delta)
 		/* (as Halo 3's OPTIONS: the score to win kept - Xenia's TEAM KING OF THE HILL turned DISABLED keeps 150; the
 		variant picked in SELECT GAME TYPE sets the default, h3_menu.c) */
 		h3o.teams[game] = (boolean)!h3o.teams[game];
+		/* (a built-in variant's teams are its own: the plain game type from here) */
+		h3o.built_in[game] = 0;
 		break;
 	case _h3o_time_limit:
 		count = (short)NUMBEROF(h3o_time_limits);
@@ -636,6 +643,8 @@ static char const *h3o_game_label(void)
 			"team_oddball" : !strcmp(joined.variant, "king") && joined.teams ? "team_king" : joined.variant;
 	else
 		variant = h3o_variant(h3m.game);
+	if (!strcmp(variant, "rockets") || !strcmp(variant, "elimination") || !strcmp(variant, "one_flag"))
+		return !strcmp(variant, "rockets") ? "Rockets" : !strcmp(variant, "elimination") ? "Elimination" : "One Flag";
 	return !strcmp(variant, "slayer") ? "Slayer" : !strcmp(variant, "team_slayer") ? "Team Slayer" : !strcmp(variant, "oddball") ? "Oddball" :
 		!strcmp(variant, "team_oddball") ? "Team Oddball" : !strcmp(variant, "king") ? "Crazy King" : !strcmp(variant, "team_king") ?
 		"Team King" : !strcmp(variant, "ctf") ? "Multi Flag" : !strcmp(variant, "bomb") ? "Assault" : !strcmp(variant, "territories") ?
@@ -667,15 +676,18 @@ static boolean h3o_system_link(void)
 }
 
 /* SELECT GAME TYPE's second column: whether this engine plays the type's built-in variant (its index) - the free for all
-and team ones of Slayer, Oddball, King of the Hill (CRAZY KING, TEAM KING), Multi Flag, Assault */
+and team ones of Slayer, Oddball, King of the Hill (CRAZY KING, TEAM KING), Multi Flag, Assault; and Slayer's ROCKETS and
+ELIMINATION and Capture the Flag's ONE FLAG, played by the level's own settings for them */
 static boolean h3o_variant_offered(short type, short variant)
 {
 	if (type < 0 || type >= (short)NUMBEROF(h3m_types) || h3m_types[type].game < 0)
 		return FALSE;
 	switch (h3m_types[type].game)
 	{
-	case 0: case 2: case 3: return variant == 0 || variant == 1;
-	case 1: case 4: case 5: case 6: case 7: case 8: return variant == 0;
+	case 0: return variant >= 0 && variant <= 3;
+	case 1: return variant == 0 || variant == 1;
+	case 2: case 3: return variant == 0 || variant == 1;
+	case 4: case 5: case 6: case 7: case 8: return variant == 0;
 	}
 	return FALSE;
 }

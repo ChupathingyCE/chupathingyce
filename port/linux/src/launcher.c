@@ -1511,9 +1511,10 @@ static int launcher_title_ready(const char *id)
 	/* (asked once a run: the kit's sources don't come and go here) */
 	static int kit = -1;
 
-	if (!title)
+	/* (Halo 3: ODST's pick, below: Halo 3's needs) */
+	if (!title && SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID))
 		return -1;
-	if (title->needs_ui && !xbox_maps_ready())
+	if (title && title->needs_ui && !xbox_maps_ready())
 		return 0;
 	if (kit < 0)
 		kit = halo2_files_kit_source();
@@ -1526,6 +1527,8 @@ static const char *launcher_title_needed(const char *id)
 {
 	const struct launcher_title *title = launcher_title_find(id);
 
+	if (!title && !SDL_strcasecmp(id, HALO3ODST_FILES_MODE_ID))
+		return HALO3_FILES_HALO_NEEDED(GAME_ASSETS_SHOWN_XBOX);
 	return title ? title->needed : NULL;
 }
 
@@ -1562,6 +1565,10 @@ static const char *mode_game_id(const char *id)
 #else
 #define mode_game_id(id) (id)
 #endif
+
+/* (Halo 3: ODST's pick, an Alpha, and its line on the Play list) */
+#define LAUNCHER_ODST_NAME "Halo 3: ODST (Alpha)"
+#define LAUNCHER_ODST_HELP "Early. Expect rough edges. Campaign and Firefight, offline."
 
 static struct mode *mode_add(const char *id, const char *name, const char *tag, const char *folder, int installed)
 {
@@ -1722,6 +1729,11 @@ static void modes_find(void)
 			launcher_titles[index].set_folder, halo2_files_set_folder(launcher_titles[index].delta_title,
 			launcher_titles[index].set, NULL, 1024));
 	}
+	/* (Halo 3: ODST, an Alpha: Halo 3 mode on ODST's maps, offline,
+	halo2_mode.c. Listed only with the player's own ODST files here, in
+	maps_halo3odst or MCC's halo3odst/maps; never offered to get) */
+	if (halo3odst_files_folder(NULL, 1024))
+		mode_add(HALO3ODST_FILES_MODE_ID, LAUNCHER_ODST_NAME, "ODST", HALO3ODST_FILES_FOLDER, 1);
 #endif
 	for (index = 0; index < sizeof(xbox_mod_packs) / sizeof(*xbox_mod_packs); index++)
 	{
@@ -3043,6 +3055,8 @@ static void build_rows(void)
 				/* (a pick's files that lack what the game uses: what that
 				means, in short) */
 				title_missing_help(mode->id, row->help, sizeof(row->help));
+				if (!strcmp(mode->id, HALO3ODST_FILES_MODE_ID))
+					snprintf(row->help, sizeof(row->help), "%s", LAUNCHER_ODST_HELP);
 #endif
 			}
 		}

@@ -557,6 +557,7 @@ struct h2fx_emitter
 	short count[2];
 	short repeat;               /* entries written of it (its count each) */
 	float chance;               /* (its rate under a particle a tick: that fraction, 0 none) */
+	boolean one_generation;     /* (made anew each tick it loops, one tick's alone alive: h2_effect_particle_in_distance) */
 	short distribution;
 	float distances[4];         /* (its rate times its system's distance fade: near, the range it fades in over, far, the range it fades out over; far 0 none) */
 	float emission_radius[2];
@@ -5914,6 +5915,10 @@ H2_ALIGN static unsigned long h2fx_effect_write(struct region *r, short index, u
 			effect has the mark, and it places as before) */
 			write16(o + 0x6A, m->shape);
 			write32(o + 0x78, H2_EFFECT_SHAPE_MARK);
+			/* (a looped system's sprite, made again each tick: the last tick's let go as this tick's is made, however
+			many frames a tick is drawn in - h2_play_distance.c) */
+			if (m->one_generation)
+				write32(o + 0x80, 1);
 			write16(o + 0x6C, m->count[0]);
 			write16(o + 0x6E, m->count[1]);
 			/* (a looped effect's rate under a particle a tick - the Ghost's

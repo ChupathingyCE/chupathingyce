@@ -30,8 +30,8 @@ when the data root has none) */
 #define HALO3_MODE_PACK_ID "halo3"
 #define HALO3_MODE_FOLDER "maps_halo3"
 #define HALO3_MODE_MAPS_PATH "d:\\" HALO3_MODE_FOLDER "\\"
-/* Halo 3: ODST, hidden (game.pack_menus = "halo3odst" only; no Play pick,
-no list): Halo 3 mode on ODST's maps, which are Halo 3's engine's. Its
+/* Halo 3: ODST, an Alpha (game.pack_menus = "halo3odst": its Play pick,
+launcher.c, listed only with ODST's files here): Halo 3 mode on ODST's maps, which are Halo 3's engine's. Its
 maps keep the mode's maps_halo3 paths and "@halo3" names (halo2_files.c
 gives ODST's folder for them). Offline only */
 #define HALO3ODST_MODE_PACK_ID "halo3odst"

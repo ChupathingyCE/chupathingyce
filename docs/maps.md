@@ -123,9 +123,10 @@ Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in 
 
 ### What they need of Halo's maps
 
-Both games need one file of Halo's: `bloodgulch.map` from your Halo Xbox
-maps, in `assets_halo/maps`. Its effects and sounds are the kit both games
-use. Custom Edition's and MCC's `bloodgulch.map` can't make the kit yet.
+Both games need one file of Halo's: `bloodgulch.map`. Its effects and
+sounds are the kit both games use. The Xbox map in `assets_halo/maps` is
+taken first, then Custom Edition's in `assets_halo/ce` (with its `bitmaps.map`, `sounds.map`
+and `loc.map` beside it), then MCC's own Halo map.
 Nothing else of Halo's is needed. The setup screen opens without Halo's
 Xbox maps, and the picks say what they're missing.
 

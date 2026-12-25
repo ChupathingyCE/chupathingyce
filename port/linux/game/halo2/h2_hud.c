@@ -915,8 +915,8 @@ narrower than this engine's title-safe one) */
 double config_real(const char *name);
 extern volatile unsigned long halo_settings_generation;
 
-/* the player's HUD size (display.hud_scale, HALO_HUD_SCALE: 1 Halo 2's own,
-0.75 to 1.5), read again as the settings change */
+/* the player's HUD size (display.hud_scale, HALO_HUD_SCALE: 1 Halo 2's own;
+the menu's HUD SIZE 1.2, 1 or 0.8), read again as the settings change */
 static real h2_hud_user_scale(void)
 {
 	static real value = -1.0f;
@@ -924,10 +924,8 @@ static real h2_hud_user_scale(void)
 
 	if (value < 0.0f || settings_seen != halo_settings_generation)
 	{
-		char const *setting = getenv("HALO_HUD_SCALE");
-
 		settings_seen = halo_settings_generation;
-		value = setting && *setting ? (real)atof(setting) : (real)config_real("display.hud_scale");
+		value = (real)config_real("display.hud_scale");
 		if (!(value >= 0.5f && value <= 2.0f))
 			value = 1.0f;
 	}

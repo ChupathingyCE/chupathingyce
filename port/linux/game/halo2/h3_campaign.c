@@ -576,6 +576,8 @@ struct h3s_object
 static struct
 {
 	boolean gathered;
+	/* (a level without scripts - a multiplayer level: its machines alone are run, h3_campaign_devices.inc) */
+	boolean devices_alone;
 	boolean started;
 	long last_tick;
 	/* (its own clock: the game's time begins again with each structure BSP) */
@@ -2955,8 +2957,17 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		unsigned long then_datum = condition ? expression_next(condition) : 0xFFFFFFFFUL;
 		unsigned char const *then_expression = expression_at(then_datum);
 
-		if (!condition || !evaluate(argument, &a, depth + 1) || !then_expression)
+		if (!condition || !then_expression)
 			return FALSE;
+		if (!evaluate(argument, &a, depth + 1))
+		{
+			float other;
+
+			/* (Firefight: a condition not known whose branches answer the same - wave_dropship_enabled's
+			(if (or .. (!= ai_sur_bonus_phantom none) ..) (survival_mode_current_wave_uses_dropship) 0), no dropship here -: that) */
+			return h3_survival_asked() && expression_at(expression_next(then_expression)) && evaluate(then_datum, value, depth + 1) &&
+				evaluate(expression_next(then_expression), &other, depth + 1) && other == *value;
+		}
 		if (a != 0.0f)
 			return evaluate(then_datum, value, depth + 1);
 		return evaluate(expression_next(then_expression), value, depth + 1);
@@ -3420,6 +3431,9 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		/* (a command script's (ai_get_squad ai_current_actor) and the like - only while its thread evaluates) */
 		if (ai && h3s_current_squad != NONE && (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE && (ai_value = ai_value_of(ai)) != 0)
 			;
+		/* (Firefight: a global holding an AI value - the scripts' ai_sur_wave_spawns, ai_sur_bonus_wave -: its value's count) */
+		else if (ai && h3_survival_asked() && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_GLOBAL && (ai_value = ai_value_of(ai)) != 0)
+			;
 		else if (!ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE)
 			return FALSE;
 		else
@@ -3627,7 +3641,7 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		*value = (float)h3s.zone_set;
 		return h3s.zone_set != NONE;
 	case _h3s_insertion_point:
-		*value = getenv("HALO_H3_INSERTION") ? (float)atoi(getenv("HALO_H3_INSERTION")) : h3_survival_asked() ? (float)survival_insertion() : 0.0f;
+		*value = h3_insertion_asked() != NONE ? (float)h3_insertion_asked() : h3_survival_asked() ? (float)survival_insertion() : 0.0f;
 		return TRUE;
 	case _h3s_one:
 		*value = 1.0f;
@@ -5228,13 +5242,37 @@ static struct
 } h3s_waves;
 
 /* a squad's family for a wave kind: its name less its last _NN (FALSE: not of that kind) */
+/* (l200: no families at all, only its bare spawn places sq_sur_wave_NN - given a squad template's makeup at the gather,
+h3_characters.c -: those are every kind's one family, "sq_sur_wave") */
+static boolean h3s_wave_bare;
+
 static boolean wave_family(char const *name, short kind, char *family, size_t size)
 {
-	static char const *const prefixes[NUMBER_OF_H3_SURVIVAL_WAVE_KINDS] = { "sq_sur_initial", "sq_sur_wave", "sq_sur_final", "sq_sur_bonus_round" };
+	static char const *const prefixes[NUMBER_OF_H3_SURVIVAL_WAVE_KINDS] = { "initial", "wave", "final", "bonus_round" };
 	size_t prefix = strlen(prefixes[kind]);
-	char const *tail = strrchr(name, '_');
+	char const *tail = strrchr(name, '_'), *kind_at = name + 7;
 
-	if (strncmp(name, prefixes[kind], prefix) || !tail || tail <= name + prefix - 1 || !tail[1] || strspn(tail + 1, "0123456789") != strlen(tail + 1))
+	if (strncmp(name, "sq_sur_", 7))
+		return FALSE;
+	if (h3s_wave_bare)
+	{
+		if (strncmp(name, "sq_sur_wave_", 12) || !name[12] || strspn(name + 12, "0123456789") != strlen(name + 12))
+			return FALSE;
+		snprintf(family, size, "sq_sur_wave");
+		return TRUE;
+	}
+	/* (a level's arenas: h100's sq_sur_a_.., sq_sur_b_..; sc130's a_, a2_, b_, b2_ - the wave's group picks between them) */
+	if (kind_at[0] >= 'a' && kind_at[0] <= 'z' && kind_at[1] == '_')
+		kind_at += 2;
+	else if (kind_at[0] >= 'a' && kind_at[0] <= 'z' && kind_at[1] >= '0' && kind_at[1] <= '9' && kind_at[2] == '_')
+		kind_at += 3;
+	/* (sc140's waves between: sq_sur_randomNN_..) */
+	if (kind == _h3_survival_wave_main && !strncmp(kind_at, "random", 6) && kind_at[6] >= '0' && kind_at[6] <= '9')
+		prefix = 6;
+	else if (strncmp(kind_at, prefixes[kind], prefix))
+		return FALSE;
+	prefix += (size_t)(kind_at - name);
+	if (!tail || tail <= name + prefix - 1 || !tail[1] || strspn(tail + 1, "0123456789") != strlen(tail + 1))
 		return FALSE;
 	/* (the waves between: sq_sur_waveNN_.., not the bare spawn places sq_sur_wave_NN) */
 	if (kind == _h3_survival_wave_main && !(name[prefix] >= '0' && name[prefix] <= '9'))
@@ -5277,26 +5315,95 @@ static void survival_wave_place(unsigned long group_value, long count, char cons
 	struct h3_survival_state const *state = h3_survival_state();
 	char families[H3S_WAVE_FAMILIES][32], family[32];
 	long family_count = 0, fresh = 0, members[H3S_WAVE_FAMILY_SQUADS], member_count = 0, i, k, pick, placed = 0, actors = 0;
+	boolean in_group = FALSE;
+	/* (the arena's letter - sc130's sq_sur_a_.., sq_sur_a2_.. against sq_sur_b_..: that of most of the group's squads, 0 none):
+	where the group holds none of the kind, the families of its arena before every one) */
+	char arena = 0;
 
+	h3s_wave_bare = FALSE;
 	if (!h3s_wave_member)
 		h3s_wave_member = calloc((size_t)(h3s.squad_count > 0 ? h3s.squad_count : 1), 1);
 	if (!h3s_wave_member)
 		return;
 	if (h3s_waves.round != state->round || kind == _h3_survival_wave_initial)
 		h3s_waves.used_count = 0, h3s_waves.round = state->round;
+	/* (the families of the wave's group alone - h100's arena's - where the group holds any of the kind; else every one) */
+	in_group = (group_value >> 29) == 2;
+	if (in_group)
+	{
+		long letters[26];
+
+		memset(letters, 0, sizeof(letters));
+		for (i = 0; i < h3s.squad_count; i++)
+		{
+			char const *n = h3s.squads[i].name;
+
+			if (!strncmp(n, "sq_sur_", 7) && n[7] >= 'a' && n[7] <= 'z' && (n[8] == '_' || (n[8] >= '0' && n[8] <= '9')) &&
+				squad_in_group(i, (long)(group_value & 0xFFFF)))
+				letters[n[7] - 'a']++;
+		}
+		for (k = 0; k < 26; k++)
+			if (letters[k] > (arena ? letters[arena - 'a'] : 0))
+				arena = (char)('a' + k);
+	}
+families:
 	for (i = 0; i < h3s.squad_count; i++)
 	{
 		/* (one made in this level, or a spare that can take a finished squad's encounter) */
-		if ((h3s.squads[i].encounter == NONE && !h3s.squads[i].spare) || !wave_family(h3s.squads[i].name, kind, family, sizeof(family)))
+		if ((h3s.squads[i].encounter == NONE && !h3s.squads[i].spare) || !wave_family(h3s.squads[i].name, kind, family, sizeof(family)) ||
+			(in_group && !squad_in_group(i, (long)(group_value & 0xFFFF))))
+			continue;
+		if (!in_group && arena && !(!strncmp(h3s.squads[i].name, "sq_sur_", 7) && h3s.squads[i].name[7] == arena &&
+			(h3s.squads[i].name[8] == '_' || (h3s.squads[i].name[8] >= '0' && h3s.squads[i].name[8] <= '9'))))
 			continue;
 		for (k = 0; k < family_count && strcmp(families[k], family); k++)
 			;
 		if (k == family_count && family_count < H3S_WAVE_FAMILIES)
 			snprintf(families[family_count++], sizeof(families[0]), "%s", family);
 	}
+	/* (the bonus round: ODST's levels have no scenario squads of it - its makeup is the squad template
+	sq_sur_bonus_round_01, Grunt Ultras, which the variant's wave names and this file does not make yet -: the waves between's
+	squads stand in, so the round has enemies to score on. STAND-IN) */
+	if (!family_count && in_group)
+	{
+		in_group = FALSE;
+		goto families;
+	}
+	/* (an arena with no families of the kind but its first wave's - h100's arena a: sq_sur_a_initial_NN alone, the variant's
+	templates making each wave there -: that family, before the other arenas'. STAND-IN until the variant's templates are read) */
+	if (!family_count && arena && (kind == _h3_survival_wave_main || kind == _h3_survival_wave_boss))
+	{
+		kind = _h3_survival_wave_initial;
+		goto families;
+	}
+	if (!family_count && arena)
+	{
+		arena = 0;
+		kind = h3_survival_wave_kind();
+		goto families;
+	}
+	if (!family_count && !h3s_wave_bare)
+	{
+		h3s_wave_bare = TRUE;
+		in_group = (group_value >> 29) == 2;
+		goto families;
+	}
+	if (!family_count && kind == _h3_survival_wave_bonus)
+	{
+		in_group = (group_value >> 29) == 2;
+		kind = _h3_survival_wave_main;
+		goto families;
+	}
 	if (!family_count)
 	{
-		platform_log("h3 survival: %s: no squads for this wave's kind (%d) in %s: nothing placed", who, (int)kind, h3s.map);
+		long named = 0, made = 0;
+
+		for (i = 0; i < h3s.squad_count; i++)
+			if (wave_family(h3s.squads[i].name, kind, family, sizeof(family)))
+				named++, made += h3s.squads[i].encounter != NONE || h3s.squads[i].spare;
+		h3s_wave_bare = FALSE;
+		platform_log("h3 survival: %s: no squads for this wave's kind (%d) in %s: nothing placed (%ld of the kind by name, %ld of them made%s)",
+			who, (int)kind, h3s.map, named, made, in_group ? ", the wave's group's alone" : "");
 		return;
 	}
 	/* (one not taken this round, while there is one) */
@@ -5327,7 +5434,7 @@ static void survival_wave_place(unsigned long group_value, long count, char cons
 		char other[32];
 
 		if ((h3s.squads[i].encounter != NONE || h3s.squads[i].spare) && wave_family(h3s.squads[i].name, kind, other, sizeof(other)) &&
-			!strcmp(other, family))
+			!strcmp(other, family) && (!in_group || squad_in_group(i, (long)(group_value & 0xFFFF))))
 			members[member_count++] = i;
 	}
 	/* (the group's count is this wave's alone) */
@@ -5358,7 +5465,10 @@ static void survival_wave_place(unsigned long group_value, long count, char cons
 		actors += squad_living(squad);
 		survival_wave_advance(squad);
 	}
-	platform_log("h3 survival: %s places a wave: %s, %ld squads of %ld asked, %ld enemies", who, family, placed, count, actors);
+	/* (the bonus round asks each tick while its squads are all up: those that place none not logged) */
+	if (placed > 0 || kind != _h3_survival_wave_bonus)
+		platform_log("h3 survival: %s places a wave: %s, %ld squads of %ld asked, %ld enemies", who, family, placed, count, actors);
+	h3s_wave_bare = FALSE;
 }
 
 static boolean continuous_on(void)
@@ -6222,6 +6332,9 @@ static void script_run_steps(long script, long tick)
 				long count = survival_arguments(expression_next(head), arguments, 0);
 
 				h3_survival_statement(expression_text(head), arguments, count);
+				/* (an announcement: its event's name, the argument's text) */
+				if (!strcmp(expression_text(head), "survival_mode_event_new") && expression_at(expression_next(head)))
+					h3_survival_event(expression_text(expression_at(expression_next(head))));
 				h3s.progress++;
 			}
 			s->pc++;
@@ -6333,10 +6446,35 @@ static void script_run_steps(long script, long tick)
 			break;
 		case _step_jump_unless:
 			/* (a condition not known here is taken as true) */
-			if (evaluate((unsigned long)step->b, &value, 0) && value == 0.0f)
-				s->pc = step->a;
-			else
-				s->pc++;
+			if (evaluate((unsigned long)step->b, &value, 0))
+			{
+				if (h3_survival_asked() && getenv("HALO_H3_SURVIVAL_IF_LOG"))
+				{
+					char text[200];
+
+					expression_print((unsigned long)step->b, text, sizeof(text), 0);
+					if (strstr(text, getenv("HALO_H3_SURVIVAL_IF_LOG")))
+						platform_log("h3 campaign: %s: if %s -> %g", s->name, text, value);
+				}
+				if (value == 0.0f)
+					s->pc = step->a;
+				else
+					s->pc++;
+				break;
+			}
+			/* (Firefight's log: which conditions are not known, a few) */
+			if (h3_survival_asked() && getenv("HALO_H3_SURVIVAL_LOG"))
+			{
+				static int unknown_logged;
+				char text[200];
+
+				if (unknown_logged++ < 40)
+				{
+					expression_print((unsigned long)step->b, text, sizeof(text), 0);
+					platform_log("h3 campaign: %s: an if's condition not known here, taken as true: %s", s->name, text);
+				}
+			}
+			s->pc++;
 			break;
 		default:
 			s->pc++;
@@ -7108,6 +7246,43 @@ static boolean initial_is_arithmetic(unsigned long datum, int depth)
 		argument = expression_next(a);
 	}
 	return TRUE;
+}
+
+/* a level without scripts - a multiplayer level - still places machines: they are gathered alone and stand as the level
+says they start - a machine open at the start (its own flag, or its position group's initial value) is open, where
+every machine of such a level was shut (Orbital's two hallway doors and two gates in the middle, open on the disc, shut
+both long hallways and the ring). An automatic door opens for whoever comes near, as a mission's does.
+HALO_H3_DEVICES_ALONE=0: not, as before */
+static void devices_alone_gather(struct h3_cache *cache, unsigned long scenario)
+{
+	long i, open = 0;
+
+	h3_campaign_clear();
+	if (getenv("HALO_H3_DEVICES_ALONE") && !atoi(getenv("HALO_H3_DEVICES_ALONE")))
+		return;
+	h3s_odst = h3_level_odst();
+	devices_gather(cache, scenario);
+	groups_gather(cache, scenario);
+	for (i = 0; i < h3d.count; i++)
+	{
+		devices_alone_start(&h3d.machines[i]);
+		open += h3d.machines[i].position > 0.5f;
+	}
+	h3s.devices_alone = h3d.on && h3d.count > 0;
+	/* (found and stood at once, not two seconds in: the game's first tick has the ways open) */
+	h3d.bind_clock = -60;
+	if (h3d.count)
+		platform_log("h3 devices: a level without scripts: %ld machines stand as the level starts them, %ld of them open", h3d.count, open);
+}
+
+/* (h3_characters.c, a multiplayer level being made: it has no mission) its machines gathered alone */
+void h3_campaign_gather_machines(struct h3_cache *cache)
+{
+	long scenario = cache ? h3_cache_find_tag(cache, 'scnr', NULL) : NONE;
+	struct h3_cache_tag tag;
+
+	if (scenario != NONE && h3_cache_tag_get(cache, scenario, &tag) && tag.address)
+		devices_alone_gather(cache, tag.address);
 }
 
 void h3_campaign_gather(
@@ -9782,6 +9957,17 @@ void h3_campaign_update(void)
 	}
 
 	parts_objects_make();
+	/* (a level without scripts: its machines alone. A game begun again on the level made finds them as placed) */
+	if (!h3s.gathered && h3s.devices_alone && h3_level_direct_loaded())
+	{
+		long now = (long)game_time_get();
+
+		if (now < h3s.last_tick)
+			devices_alone_reset();
+		h3s.last_tick = now;
+		h3s.clock++;
+		devices_update();
+	}
 	if (!h3s.gathered)
 	{
 		/* (the harness on a mission with no squads - 130_epilogue, a
@@ -9847,6 +10033,7 @@ void h3_campaign_update(void)
 		checkpoint_take();
 	}
 	test_death();
+	h3_survival_over_update();
 	/* (not before a player stands in the level) */
 	if (!player_position(&point))
 		return;
@@ -10205,10 +10392,12 @@ remake_later:
 	autowalk();
 	run_update();
 	survival_wave_update();
+	h3_survival_kills_update();
 	if (h3s.log && getenv("HALO_H3_AI_DEBUG") && atoi(getenv("HALO_H3_AI_DEBUG")) >= 2 && (h3s.clock % 150) == 0)
 		bipeds_debug();
-	/* (HALO_H3_AI_DEBUG: where each script's thread is, once it has settled) */
-	if (h3s.log && h3s.clock == 120)
+	/* (HALO_H3_AI_DEBUG: where each script's thread is, once it has settled; HALO_H3_THREAD_DUMP_EVERY=n: every n ticks too) */
+	if (h3s.log && (h3s.clock == 120 || (getenv("HALO_H3_THREAD_DUMP_EVERY") && atol(getenv("HALO_H3_THREAD_DUMP_EVERY")) > 0 &&
+		h3s.clock % atol(getenv("HALO_H3_THREAD_DUMP_EVERY")) == 0)))
 	{
 		/* (no size given, so the check below catches a step kind added without its name - the AI merge left
 		ai_grenades' NULL in the thread dump) */
@@ -11156,6 +11345,11 @@ void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	(void)cache;
 	(void)scenario;
+}
+
+void h3_campaign_gather_machines(struct h3_cache *cache)
+{
+	(void)cache;
 }
 
 boolean h3_campaign_squad_named(long h3_squad)

@@ -39,6 +39,7 @@ Xenia:
   @equip gp hold B N       the pad's buttons B ("@aim pad"'s) held N game ticks
   @equip gp die            the player killed
   @equip gp killai         every living biped not a player's killed (a test's way through a Firefight wave)
+  @equip gp pkillai        the same, each kill the player's (Firefight's score)
 */
 
 #include "cseries.h"
@@ -3817,12 +3818,14 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strcmp(command, "die"))
 		unit_kill(unit_index);
-	else if (!strcmp(command, "killai"))
+	else if (!strcmp(command, "killai") || !strcmp(command, "pkillai"))
 	{
-		/* ("killai": every unit not a player's killed - a test's way through a wave) */
+		/* ("killai": every unit not a player's killed - a test's way through a wave; "pkillai": each kill the
+		player's, as his last hit on it - Firefight's score) */
 		struct object_iterator iterator;
 		struct object_datum *other;
 		long killed = 0;
+		boolean as_player = command[0] == 'p';
 
 		object_iterator_new(&iterator, _object_mask_unit, 0);
 		while ((other = object_iterator_next(&iterator)) != NULL)
@@ -3832,6 +3835,13 @@ static boolean gp_test_command(char const *command)
 			if (iterator.index != unit_index && u->unit.player_index == NONE && !TEST_FLAG(other->object.flags, _object_dead_bit) &&
 				other->object.body_vitality > 0.0f && other->object.type == _object_type_biped)
 			{
+				if (as_player)
+				{
+					u->unit.attackers[0].game_time_stamp = (unsigned long)game_time_get();
+					u->unit.attackers[0].damage_inflicted = 1.0f;
+					u->unit.attackers[0].object_index = unit_index;
+					u->unit.attackers[0].player_index = unit->unit.player_index;
+				}
 				unit_kill(iterator.index);
 				killed++;
 			}
@@ -4545,6 +4555,26 @@ real h3_gameplay_neutral_start_rating(struct player_starting_location const *loc
 }
 
 #include "game/game_engine_playlist.h"
+#include "h3_variants.h"
+
+/* King of the Hill's and Oddball's scores to win are minutes in this engine and points - seconds in the hill or with the
+ball - in Halo 3. A stock King or Oddball started outside Halo 3's lobby (a dedicated server's playlist, the network
+test) on a Halo 3 level plays to the points of the level's own settings: the variant is marked - a byte this engine's
+King and Oddball leave unused - and its score to win counted in seconds (h3_net_score_seconds asks), on every machine. */
+enum
+{
+	H3_SCORE_SECONDS_OFFSET = 2,
+	H3_SCORE_SECONDS_MARK = 0x53,
+};
+
+boolean h3_gameplay_score_in_seconds(void)
+{
+	struct game_variant const *variant = game_engine_get_variant();
+
+	return h3_level_direct_loaded() && variant &&
+		(variant->game_engine_index == game_engine_king || variant->game_engine_index == game_engine_oddball) &&
+		((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] == H3_SCORE_SECONDS_MARK;
+}
 
 /* A Halo 3 level's stock game types play by Halo 3's own default variants of
 them, on every machine alike: how long a killed player waits, the wait a
@@ -4557,8 +4587,13 @@ suicide adds 10 s in all of them. A stock type is known by its game engine, team
 settings, not by its name: a dedicated server's game type file that starts from one and
 only names it or sets its score limit plays Halo 3's too, and a wait the file sets itself
 stays. A variant with other settings (a saved game type's weapons, say) or a game mode's is
-left as it is, and so is a score to win the lobby has set. King's and Oddball's scores to win are left alone: they count in
-seconds from Halo 3's lobby and in this engine's minutes otherwise. */
+left as it is, and so is a score to win the lobby has set. King's and Oddball's scores to win count in seconds from
+Halo 3's lobby; a stock one started elsewhere takes the level's points and counts them in seconds too (above); one a game
+type file gave its own score stays in this engine's minutes. The values themselves are read from the level's game engine
+settings (h3_variants.c); the table's are for a level without them. */
+/* (h3_gameplay_variant_named) a variant being built by its name in Halo 3 mode, no level loaded yet */
+static boolean h3_variant_defaults_named;
+
 void h3_gameplay_variant_defaults(struct game_variant *variant)
 {
 	static struct
@@ -4568,23 +4603,31 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		long score_to_win;   /* (0: left alone) */
 		long respawn_seconds;
 		long suicide_seconds;
+		/* (the built-in variant it is in the level's game engine settings: its type and name there) */
+		short settings_type;
+		char const *settings_name;
 	} const stock[] =
 	{
-		{ build_game_variant_slayer, "Slayer", 25, 5, 10 },
-		{ build_game_variant_team_slayer, "Team Slayer", 50, 5, 10 },
-		{ build_game_variant_oddball, "Oddball", 0, 5, 10 },
-		{ build_game_variant_team_oddball, "Team Oddball", 0, 10, 10 },
-		{ build_game_variant_ctf, "Multi Flag", 3, 10, 10 },
-		{ build_game_variant_king, "King of the Hill", 0, 3, 10 },
-		{ build_game_variant_team_king, "Team King", 0, 3, 10 },
+		{ build_game_variant_slayer, "Slayer", 25, 5, 10, _h3_variant_slayer, "slayer" },
+		{ build_game_variant_team_slayer, "Team Slayer", 50, 5, 10, _h3_variant_slayer, "team_slayer" },
+		{ build_game_variant_oddball, "Oddball", 0, 5, 10, _h3_variant_oddball, "oddball" },
+		{ build_game_variant_team_oddball, "Team Oddball", 0, 10, 10, _h3_variant_oddball, "team_oddball" },
+		{ build_game_variant_ctf, "Multi Flag", 3, 10, 10, _h3_variant_ctf, "multi_flag" },
+		{ build_game_variant_king, "King of the Hill", 0, 3, 10, _h3_variant_king, "king" },
+		{ build_game_variant_team_king, "Team King", 0, 3, 10, _h3_variant_king, "team_king" },
 #ifdef HALO_GAME_BROWSER
-		{ build_game_variant_bomb, "Assault", 3, 10, 10 },
+		{ build_game_variant_bomb, "Assault", 3, 10, 10, _h3_variant_assault, "assault" },
 #endif
 	};
 	int h3_net_score_seconds(void);
+	boolean h3_gametypes_builtin_apply(struct game_variant *variant);
 	long k;
 
-	if (!variant || !h3_level_direct_loaded())
+	if (!variant || (!h3_level_direct_loaded() && !h3_variant_defaults_named))
+		return;
+	/* (one of Halo 3's built-in variants played by name: the level's own settings for it - h3_gametypes.c) */
+	/* (not while a variant is only being named: that would forget which built-in variant the running game is) */
+	if (!h3_variant_defaults_named && h3_gametypes_builtin_apply(variant))
 		return;
 	/* (a game mode's variant - Headhunter is King's under another name - is left as it is) */
 	if (__extension__ ({ long game_mode_active(void); game_mode_active(); }))
@@ -4594,6 +4637,9 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		struct game_variant built;
 		long stock_score, stock_respawn, stock_suicide;
 		boolean king = stock[k].build == build_game_variant_king;
+		boolean timed = stock[k].settings_type == _h3_variant_king || stock[k].settings_type == _h3_variant_oddball;
+		struct h3_variant_settings const *settings;
+		long score_to_win = stock[k].score_to_win, respawn_seconds = stock[k].respawn_seconds, suicide_seconds = stock[k].suicide_seconds;
 
 		stock[k].build(&built);
 		stock_score = built.universal_variant.score_to_win;
@@ -4612,25 +4658,60 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		built.universal_variant.suicide_penalty = variant->universal_variant.suicide_penalty;
 		if (king)
 			built.game_engine_variant.king.moving_hill = variant->game_engine_variant.king.moving_hill;
+		if (timed)
+			((byte *)&built.game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = ((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET];
 		if (memcmp(variant, &built, sizeof(built)))
 			continue;
+		/* (the values are the level's own, read from its game engine settings - h3_variants.c -; the table's where a
+		level has none) */
+		settings = h3_variants_find(stock[k].settings_type, stock[k].settings_name);
+		if (settings)
+		{
+			if (score_to_win > 0 && settings->score_to_win > 0)
+				score_to_win = settings->score_to_win;
+			respawn_seconds = settings->respawn_seconds;
+			suicide_seconds = settings->suicide_seconds;
+		}
 		/* (a game of Halo 3's lobby has its score to win from the lobby, whatever it is) */
-		if (stock[k].score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
-			variant->universal_variant.score_to_win = stock[k].score_to_win;
+		if (score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
+			variant->universal_variant.score_to_win = score_to_win;
+		/* (King's and Oddball's: the level's points, counted in seconds from here - unless the lobby counts them so
+		already, or a game type file gave the game its own minutes) */
+		if (timed && settings && settings->score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds() &&
+			!(getenv("HALO_H3_SCORE_SECONDS") && !atoi(getenv("HALO_H3_SCORE_SECONDS"))))
+		{
+			variant->universal_variant.score_to_win = settings->score_to_win;
+			((byte *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = H3_SCORE_SECONDS_MARK;
+		}
 		/* (a wait that is not the stock type's own was set on purpose - a game type file's - and stays) */
 		if (variant->universal_variant.respawn_time == stock_respawn)
-			variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
+			variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
 		if (variant->universal_variant.suicide_penalty == stock_suicide)
-			variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+			variant->universal_variant.suicide_penalty = suicide_seconds * TICKS_PER_SECOND;
 		/* (Halo 3's King of the Hill moves its hill, every 30 s: h3_gameplay_hill_move_ticks) */
 		if (king)
 			variant->game_engine_variant.king.moving_hill = TRUE;
-		platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty",
-			stock[k].name, (long)variant->universal_variant.score_to_win,
-			(long)(variant->universal_variant.respawn_time / TICKS_PER_SECOND),
-			(long)(variant->universal_variant.suicide_penalty / TICKS_PER_SECOND));
+		if (!h3_variant_defaults_named)
+			platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty (%s)",
+				stock[k].name, (long)variant->universal_variant.score_to_win,
+				(long)(variant->universal_variant.respawn_time / TICKS_PER_SECOND),
+				(long)(variant->universal_variant.suicide_penalty / TICKS_PER_SECOND),
+				settings ? "the level's settings" : "the level has no settings for it");
 		return;
 	}
+}
+
+/* (h3_gametypes.c, a game type asked for by its name in Halo 3 mode) the stock game types are Halo 3's variants of them
+from the moment they are named, not only once the game engine starts on the level: the network game's variant is what
+the game list, the lobby's card and a joining machine show before the game, and it said Halo CE's Slayer to 15 for a
+game played to 25. The same values as at the level's start, which leaves a variant that has them alone */
+void h3_gameplay_variant_named(struct game_variant *variant)
+{
+	if (!variant || !halo3_mode_active())
+		return;
+	h3_variant_defaults_named = TRUE;
+	h3_gameplay_variant_defaults(variant);
+	h3_variant_defaults_named = FALSE;
 }
 
 /* (game_engine_king.c) how long a Halo 3 level's hill stays before it moves to
@@ -4638,20 +4719,31 @@ another, picked at random: 30 s in King of the Hill, a minute in Team King
 (this engine's time) */
 long h3_gameplay_hill_move_ticks(long ticks)
 {
+	struct h3_variant_settings const *settings;
+	long seconds = 30;
+
 	if (!h3_level_direct_loaded() || !game_engine_running() || game_engine_get_variant()->universal_variant.teams)
 		return ticks;
+	/* (the level's own time for its King of the Hill, where its game engine settings were read) */
+	settings = h3_variants_find(_h3_variant_king, "king");
+	if (settings && settings->king_hill_seconds > 0)
+		seconds = settings->king_hill_seconds;
 	if (game_engine_get_variant()->game_engine_variant.king.moving_hill)
-		platform_log("h3 gameplay: King of the Hill at %ld: the hill stays 30 s", (long)game_time_get());
-	return 30 * TICKS_PER_SECOND;
+		platform_log("h3 gameplay: King of the Hill at %ld: the hill stays %ld s", (long)game_time_get(), seconds);
+	return seconds * TICKS_PER_SECOND;
 }
 
 /* (game_engine_ctf.c, through h2_rules.c) a dropped flag nobody touches goes
 home after Halo 3's flag reset time, 30 s, on a Halo 3 level */
 boolean h3_gameplay_ctf_flag_reset(long *ticks)
 {
+	struct h3_variant_settings const *settings;
+
 	if (!h3_level_direct_loaded())
 		return FALSE;
-	*ticks = 30 * TICKS_PER_SECOND;
+	/* (the level's own time for Multi Flag, where its game engine settings were read) */
+	settings = h3_variants_find(_h3_variant_ctf, "multi_flag");
+	*ticks = (settings && settings->ctf_flag_reset_seconds > 0 ? settings->ctf_flag_reset_seconds : 30) * TICKS_PER_SECOND;
 	return TRUE;
 }
 
@@ -4732,7 +4824,17 @@ boolean h3_gameplay_neutral_start(struct player_starting_location const *locatio
 	return FALSE;
 }
 
+boolean h3_gameplay_score_in_seconds(void)
+{
+	return FALSE;
+}
+
 void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	(void)variant;
+}
+
+void h3_gameplay_variant_named(struct game_variant *variant)
 {
 	(void)variant;
 }

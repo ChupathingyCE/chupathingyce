@@ -80,6 +80,9 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_font.h"
 #include "h3_frame.h"
 #include "h3_net.h"
+#include "h3_appearance.h"
+#include "title_profile.h"
+#include "player_models.h"
 #include "../../src/controller_layout.h"
 #include "halo2_mode.h"
 #include "mpbots.h"
@@ -2593,12 +2596,22 @@ static void profile_read(void)
 	game_settings_apply();
 }
 
+static void look_to_store(void);
+
 static void profile_save(void)
 {
 	char path[400];
 	FILE *file;
 	short const *o;
 
+	/* (no profile yet, a new install: one made - the one in use, else the one last used, else a new untitled one -, as
+	Halo 2's EDIT PROFILE makes it, so what is chosen here is kept with a profile and plays online) */
+	if (player_ui_get_active_player_profile_index(0) == NONE)
+	{
+		boolean menus_campaign_profile_ensure(void);
+
+		platform_log("h3 menu: no profile in use: %s", menus_campaign_profile_ensure() ? "the last one or a new one taken" : "none could be made");
+	}
 	file = profile_path(path, sizeof(path), 0) ? fopen(path, "w") : NULL;
 	if (!file)
 		file = profile_path(path, sizeof(path), 1) ? host_fopen(path, "w") : NULL;
@@ -2626,6 +2639,129 @@ static void profile_save(void)
 		fprintf(file, "solo %s %d\n", h3p.solo_mission, (int)h3p.solo_difficulty);
 	fclose(file);
 	platform_log("h3 menu: Halo 3's settings saved to %s", path);
+	look_to_store();
+}
+
+static unsigned long profile_color(short row);
+
+/* an armour option's key ("cobra", "default") as the permutation's name the game puts on the model (h3_appearance.c:
+"base" the model's own), or "base" when it is not one */
+static void look_part_name(char const *key, char *name, size_t size)
+{
+	size_t k;
+
+	snprintf(name, size, "%s", key && strcmp(key, "default") ? key : "base");
+	for (k = 0; name[k]; k++)
+	{
+		if (name[k] >= 'A' && name[k] <= 'Z')
+			name[k] = (char)(name[k] - 'A' + 'a');
+		if (!((name[k] >= 'a' && name[k] <= 'z') || (name[k] >= '0' && name[k] <= '9') || name[k] == '_'))
+		{
+			snprintf(name, size, "base");
+			return;
+		}
+	}
+	if (!name[0])
+		snprintf(name, size, "base");
+}
+
+/* the look chosen here kept in the player's one store of each game's profile (title_profile.h, Halo 3's fields:
+h3_appearance.h) - what the game puts on the player's Spartan or Elite and tells the other machines, and what Halo 3's
+basic front end (h3_menu_basic.c, MCC's files) edits -: the model, each part's armour, the three armour colours, the
+emblem's icon, background and toggle and its three colours' places among the profile colours */
+static void look_to_store(void)
+{
+	struct h3_appearance a;
+	long profile_index = player_models_first_profile();
+	short species = h3p.options[_h3m_slot_model][0] ? 1 : 0, region, k;
+
+	if (!h3p.appearance_chosen || profile_index == NONE || h3m.profile_color_count <= 0)
+		return;
+	h3_appearance_profile_get(profile_index, &a);
+	a.model = (uint8_t)species;
+	for (region = 0; region < H3_APPEARANCE_PARTS; region++)
+	{
+		struct h3m_spinner const *spinner = &h3m_armor[species][region];
+		short chosen = h3p.armor[species][region];
+
+		memset(a.armor[region], 0, H3_APPEARANCE_NAME_SIZE);
+		look_part_name(chosen >= 0 && chosen < spinner->count ? spinner->options[chosen].key : NULL, a.armor[region], H3_APPEARANCE_NAME_SIZE);
+	}
+	for (k = 0; k < H3_APPEARANCE_COLORS; k++)
+	{
+		unsigned long rgb = profile_color(k);
+
+		a.colors[k][0] = (uint8_t)(rgb >> 16);
+		a.colors[k][1] = (uint8_t)(rgb >> 8);
+		a.colors[k][2] = (uint8_t)rgb;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		a.emblem[k] = (uint8_t)option_value(_h3m_slot_emblem, k);
+		a.emblem[3 + k] = (uint8_t)option_value(_h3m_slot_colors, (short)(3 + k));
+	}
+	platform_log("h3 menu: the look kept with profile %ld for the game (%s %s %s %s %s, %02X%02X%02X): %s", profile_index,
+		a.model ? "elite" : "spartan", a.armor[0], a.armor[1], a.armor[2], a.armor[3], a.colors[0][0], a.colors[0][1], a.colors[0][2],
+		h3_appearance_profile_set(profile_index, &a) ? "kept" : "not kept");
+}
+
+/* the look kept in that store - chosen here, or on MCC's files in the basic front end - taken by the appearance panes
+once their choices are read: the model, the armour by name, each colour the profile colour nearest it, the emblem */
+static void look_from_store(void)
+{
+	char text[TITLE_PROFILE_VALUE_LENGTH];
+	struct h3_appearance a;
+	long profile_index = player_models_first_profile();
+	short species, region, k, i;
+
+	if (profile_index == NONE || h3m.profile_color_count <= 0 || !title_profile_get(profile_index, TITLE_PROFILE_HALO3, "model", text, sizeof(text)))
+		return;
+	h3_appearance_profile_get(profile_index, &a);
+	species = a.model ? 1 : 0;
+	h3p.options[_h3m_slot_model][0] = species;
+	for (region = 0; region < H3_APPEARANCE_PARTS; region++)
+	{
+		struct h3m_spinner const *spinner = &h3m_armor[species][region];
+
+		for (i = 0; i < spinner->count; i++)
+		{
+			char name[H3_APPEARANCE_NAME_SIZE];
+
+			look_part_name(spinner->options[i].key, name, sizeof(name));
+			if (!strcmp(name, a.armor[region]))
+			{
+				h3p.armor[species][region] = i;
+				break;
+			}
+		}
+	}
+	for (k = 0; k < H3_APPEARANCE_COLORS; k++)
+	{
+		long best = -1, best_distance = 0;
+
+		for (i = 0; i < h3m.profile_color_count; i++)
+		{
+			unsigned long rgb = h3m.profile_colors[i];
+			long dr = (long)((rgb >> 16) & 0xFF) - a.colors[k][0], dg = (long)((rgb >> 8) & 0xFF) - a.colors[k][1], db = (long)(rgb & 0xFF) - a.colors[k][2];
+			long distance = dr * dr + dg * dg + db * db;
+
+			if (best < 0 || distance < best_distance)
+			{
+				best = i;
+				best_distance = distance;
+			}
+		}
+		if (best >= 0)
+			h3p.options[_h3m_slot_colors][k] = (short)best;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		h3p.options[_h3m_slot_emblem][k] = (short)(a.emblem[k] < H3M_MAXIMUM_OPTIONS ? a.emblem[k] : 0);
+		if (a.emblem[3 + k] < h3m.profile_color_count)
+			h3p.options[_h3m_slot_colors][3 + k] = (short)a.emblem[3 + k];
+	}
+	h3p.appearance_chosen = TRUE;
+	platform_log("h3 menu: the look kept with profile %ld taken (%s)", profile_index, a.model ? "elite" : "spartan");
 }
 
 /* BUTTON LAYOUT's option as Halo 3's layout (controller_layout.c's, by the option's name; by
@@ -3822,6 +3958,14 @@ static void h3m_load(void)
 	named_string(cache, &h3m.screens[_h3m_screen_settings_button], "button_layout_standard", h3m.settings_layouts[0], 48);
 	named_string(cache, &h3m.screens[_h3m_screen_settings_stick], "joystick_layout_standard", h3m.settings_layouts[1], 48);
 	spinners_read(cache);
+	/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are its) */
+	if (player_ui_get_active_player_profile_index(0) == NONE)
+	{
+		boolean player_ui_assign_player1_profile(void);
+
+		player_ui_assign_player1_profile();
+	}
+	look_from_store();
 	h3_menu_scene_read(cache);
 	raw_close(&raw);
 	h3_cache_close(cache);
@@ -4460,6 +4604,9 @@ static void origin_of(short kind, float const *point, float wide, float high, fl
 
 /* a bitmap widget at the frame's (top, left), its size its bounds' or its sprite's (frame: a
 sprite of the first sequence, NONE the sequence's first), tinted by argb */
+/* (the part of a bitmap its widget draws, top to bottom: all of it but for a piece of the main menu's panel) */
+static float h3m_bitmap_rows[2] = { 0.0f, 1.0f };
+
 static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short sequence, short frame, float const *argb)
 {
 	struct h3m_texture const *texture = texture_of(b->tag);
@@ -4486,6 +4633,12 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 		/* (a sprite in another image of the tag: that image's texture) */
 		if (texture->frame_images[frame] > 0 && texture_of_image(b->tag, texture->frame_images[frame]))
 			texture = texture_of_image(b->tag, texture->frame_images[frame]);
+	}
+	{
+		float rows = rect[3] - rect[2];
+
+		rect[3] = rect[2] + rows * h3m_bitmap_rows[1];
+		rect[2] += rows * h3m_bitmap_rows[0];
 	}
 	wide = (rect[1] - rect[0]) * (float)texture->width;
 	high = (rect[3] - rect[2]) * (float)texture->height;
@@ -4631,6 +4784,9 @@ static void picture_draw(char const *name, struct h3m_bitmap const *b, float top
 
 /* ---------- private code: text */
 
+/* (a list's row being drawn: its bar's top and height in the view's pixels; no height outside a row with a bar) */
+static float h3m_row_bar[2];
+
 /* a line in this engine's interface font (the fallback: a character Halo 3's fonts lack) */
 static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification)
 {
@@ -4639,6 +4795,7 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	real_argb_color color;
 	rectangle2d r;
 	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
+	short fitted = NONE;
 
 	/* (the loading screen draws while a level loads, when no map's globals,
 	and so none of this engine's fonts, are there: MCC's files have no Halo 3
@@ -4647,7 +4804,37 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 		return;
 	font = interface_get_tag_index(_interface_font_terminal);
 	system_font = interface_get_tag_index(_interface_font_system);
-	if (system_font != NONE)
+	/* (a list's row - the files have no font package, so every text comes here -: the system font's line is taller
+	than the row's bar, and the rows' texts ran into each other and over the bar's edges. Of this engine's interface
+	fonts - the system one, the terminal one, the small one -, the tallest whose line fits the bar is used there, the
+	shortest if none does, its line in the middle of the bar) */
+	if (h3m_row_bar[1] > 0.0f)
+	{
+		long fonts[3], chosen = NONE;
+		short k, line, chosen_line = 0;
+
+		fonts[0] = system_font;
+		fonts[1] = font;
+		fonts[2] = tag_loaded(FONT_GROUP_TAG, "ui\\small_ui");
+		for (k = 0; k < 3; k++)
+		{
+			if (fonts[k] == NONE)
+				continue;
+			line = (short)(font_definition_get(fonts[k])->ascending_height + font_definition_get(fonts[k])->descending_height);
+			if (chosen == NONE || ((float)line <= h3m_row_bar[1] * unit ? (float)chosen_line > h3m_row_bar[1] * unit || line > chosen_line :
+				line < chosen_line))
+			{
+				chosen = fonts[k];
+				chosen_line = line;
+			}
+		}
+		if (chosen != NONE)
+		{
+			font = chosen;
+			fitted = chosen_line;
+		}
+	}
+	else if (system_font != NONE)
 		font = system_font;
 	if (font == NONE || !text[0])
 		return;
@@ -4660,6 +4847,11 @@ static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, 
 	r.x1 = (short)(x1 * unit);
 	r.y0 = (short)(y0 * unit);
 	r.y1 = (short)(y1 * unit);
+	if (fitted != NONE)
+	{
+		r.y0 = (short)((h3m_row_bar[0] + 0.5f * h3m_row_bar[1]) * unit - 0.5f * (float)fitted);
+		r.y1 = (short)(r.y0 + 2 * fitted);
+	}
 	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
 	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
 }
@@ -5491,12 +5683,19 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			(which != _h3m_screen_selection || (type_of_row(row) >= 0 && h3m_types[type_of_row(row)].game >= 0)) &&
 			(which != _h3m_screen_selection_map || map_of_row(row) >= 0), focused = row == focus;
 
+		h3m_row_bar[1] = 0.0f;
 		if (slot >= list->rows || row >= rows)
 			continue;
 		top = (float)(list->point[0] + list->row_top[slot]) + list_offset[1];
 		left = (float)list->point[1] + list_offset[0];
 		if (list->skin_bar_present)
 		{
+			/* (the row's bar, for a text drawn in this engine's font: engine_text_draw) */
+			if (list->skin_bar.bounds[2] > list->skin_bar.bounds[0])
+			{
+				h3m_row_bar[0] = h3m_top + h3m_scale_y * (top + (float)list->skin_bar.bounds[0]);
+				h3m_row_bar[1] = h3m_scale_y * (float)(list->skin_bar.bounds[2] - list->skin_bar.bounds[0]);
+			}
 			widget_state(list->skin_bar.animation, focused, color, offset);
 			focus_event(list->skin_bar.animation, focused, row, color, offset);
 			/* (without an animation, the bar is the focused row's) */
@@ -5626,6 +5825,30 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			}
 		}
 	}
+	h3m_row_bar[1] = 0.0f;
+}
+
+/* (a screen blur's widget: how much of its bitmap's alpha is drawn over the blur - HALO_H3_BLUR_TINT, 0.5) */
+static float blur_tint(void)
+{
+	static float tint = -1.0f;
+
+	if (tint < 0.0f)
+		tint = getenv("HALO_H3_BLUR_TINT") ? (float)atof(getenv("HALO_H3_BLUR_TINT")) : 0.5f;
+	return tint;
+}
+
+/* the main menu's list where it lists fewer rows than its items (h3m_main_shown): the height of the item places left
+empty under its last row, and the frame's row they begin at; 0 where every place is filled */
+static short main_spare(short *from)
+{
+	struct h3m_screen const *screen = &h3m.screens[_h3m_screen_main];
+	short shown = (short)NUMBEROF(h3m_main_shown);
+
+	if (screen->list_count < 1 || shown < 1 || shown >= screen->lists[0].rows)
+		return 0;
+	*from = (short)(screen->lists[0].point[0] + screen->lists[0].row_top[shown]);
+	return (short)(screen->lists[0].row_top[screen->lists[0].rows - 1] - screen->lists[0].row_top[shown - 1]);
 }
 
 static void screen_draw(short which, short focus)
@@ -5815,6 +6038,42 @@ static void screen_draw(short which, short focus)
 			bitmap_draw(b, (float)b->bounds[0] + 70.0f + offset[1], (float)b->bounds[1] + 323.0f + offset[0], -1, b->frame > 0 ? b->frame : NONE, color);
 			continue;
 		}
+		/* (the main menu's panel is drawn for all of the list's items. Where fewer rows are listed, the panel behind
+		the list - a sized bitmap that begins in the frame above the empty places and ends under them - is drawn without
+		the empty places' height: its part above them moved down by it, with the rows, and its part under them where
+		it is. Before, the empty places stood between the last row and the legend) */
+		{
+			short from = 0, spare = (short)(which == _h3m_screen_main ? main_spare(&from) : 0);
+
+			if (spare > 0 && b->bounds[0] >= 0 && b->bounds[0] < from && b->bounds[2] >= from + spare && b->bounds[3] > b->bounds[1] &&
+				b->bounds[1] <= screen->lists[0].point[1] && b->bounds[3] > screen->lists[0].point[1])
+			{
+				float high = (float)(b->bounds[2] - b->bounds[0]), part_color[4];
+				short part;
+
+				memcpy(part_color, color, sizeof(part_color));
+				if (b->flags & FLAG(4))
+					part_color[0] *= blur_tint();
+				for (part = 0; part < 2; part++)
+				{
+					struct h3m_bitmap piece = *b;
+
+					piece.bounds[0] = (short)(part ? from + spare : b->bounds[0]);
+					piece.bounds[2] = (short)(part ? b->bounds[2] : from);
+					if (piece.bounds[2] <= piece.bounds[0])
+						continue;
+					if (b->flags & FLAG(4))
+						screen_blur_draw(&piece, (float)(piece.bounds[0] + (part ? 0 : spare)) + offset[1], (float)b->bounds[1] + offset[0]);
+					if (b->shader)
+						continue;
+					h3m_bitmap_rows[0] = (float)(piece.bounds[0] - b->bounds[0]) / high;
+					h3m_bitmap_rows[1] = (float)(piece.bounds[2] - b->bounds[0]) / high;
+					bitmap_draw(&piece, (float)(piece.bounds[0] + (part ? 0 : spare)) + offset[1], (float)b->bounds[1] + offset[0], -1, frame, part_color);
+					h3m_bitmap_rows[0] = 0.0f, h3m_bitmap_rows[1] = 1.0f;
+				}
+				continue;
+			}
+		}
 		if (b->flags & FLAG(4))
 			screen_blur_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0]);
 		if (b->shader)
@@ -5826,13 +6085,9 @@ static void screen_draw(short which, short focus)
 		known - a STAND-IN) */
 		if (b->flags & FLAG(4))
 		{
-			static float tint = -1.0f;
-
-			if (tint < 0.0f)
-				tint = getenv("HALO_H3_BLUR_TINT") ? (float)atof(getenv("HALO_H3_BLUR_TINT")) : 0.5f;
-			if (tint <= 0.0f)
+			if (blur_tint() <= 0.0f)
 				continue;
-			color[0] *= tint;
+			color[0] *= blur_tint();
 		}
 		bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1, frame, color);
 	}
@@ -5873,6 +6128,13 @@ static void screen_draw(short which, short focus)
 		{
 			list.rows = 1;
 			list.row_top[0] = 0;
+		}
+		/* (the main menu's rows: down with the panel's top, by the empty places' height) */
+		if (which == _h3m_screen_main)
+		{
+			short from = 0;
+
+			list.point[0] = (short)(list.point[0] + main_spare(&from));
 		}
 		if (list.rows > 0)
 			list_draw(which, &list, rows, focus);
@@ -7020,7 +7282,8 @@ static void h3o_update(short screen)
 					platform_log("h3 menu: the host's map: %s", h3m_maps[k]);
 				}
 			}
-			game = !strcmp(joined.variant, "slayer") ? 0 : !strcmp(joined.variant, "ctf") ? 1 : !strcmp(joined.variant, "oddball") ? 2 :
+			game = !strcmp(joined.variant, "slayer") || !strcmp(joined.variant, "rockets") || !strcmp(joined.variant, "elimination") ? 0 :
+				!strcmp(joined.variant, "ctf") || !strcmp(joined.variant, "one_flag") ? 1 : !strcmp(joined.variant, "oddball") ? 2 :
 				!strcmp(joined.variant, "king") ? 3 : !strcmp(joined.variant, "bomb") ? 4 : !strcmp(joined.variant, "territories") ? 5 :
 				!strcmp(joined.variant, "juggernaut") ? 6 : !strcmp(joined.variant, "infection") ? 7 : !strcmp(joined.variant, "vip") ? 8 : NONE;
 			if (game != NONE && (h3m.game != game || h3o.teams[game] != joined.teams))
@@ -7380,7 +7643,8 @@ static boolean accept(void)
 			short game = h3m_types[type_of_row(focus)].game;
 
 			h3o_defaults();
-			h3o.sub = (short)(game == h3m.game && h3o.teams[game] ? 1 : 0);
+			h3o.sub = (short)(game == h3m.game && game >= 0 && game < H3O_GAMES && h3o.built_in[game] ? h3o.built_in[game] :
+				game == h3m.game && h3o.teams[game] ? 1 : 0);
 			break;
 		}
 		if (!h3o_variant_offered(type_of_row(focus), h3o.sub))
@@ -7391,7 +7655,17 @@ static boolean accept(void)
 			break;
 		}
 		h3m.game = h3m_types[type_of_row(focus)].game;
-		if (h3m.game == 0 || h3m.game == 2 || h3m.game == 3)
+		if (h3m.game >= 0 && h3m.game < H3O_GAMES)
+			h3o.built_in[h3m.game] = 0;
+		if ((h3m.game == 0 && h3o.sub >= 2) || (h3m.game == 1 && h3o.sub == 1))
+		{
+			/* (ROCKETS, ELIMINATION, ONE FLAG: the level's own settings for the variant; the score shown is the
+			variant's - 25 kills, 5 kills a round, 1 capture a round) */
+			h3o.built_in[h3m.game] = h3o.sub;
+			h3o.teams[h3m.game] = h3m.game == 0 && h3o.sub == 3;
+			h3o.score[h3m.game] = h3m.game == 1 ? 1 : h3o.sub == 3 ? 5 : 25;
+		}
+		else if (h3m.game == 0 || h3m.game == 2 || h3m.game == 3)
 		{
 			boolean teams = h3o.sub == 1;
 

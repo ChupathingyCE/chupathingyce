@@ -122,7 +122,7 @@ int halo3_files_local(void);
 int halo3_files_in_place(void);
 const char *halo3_files_set(void);
 
-/* Halo 3: ODST's the same way (its halo3odst id; not on the Play list):
+/* Halo 3: ODST's the same way (its halo3odst id; on the Play list only with these files):
 the data root's maps_halo3odst, else MCC's own halo3odst/maps; a folder
 counts once it holds a Halo 3 shared.map and one of ODST's own levels.
 ODST's maps are Halo 3's engine's, so Halo 3 mode plays them: with ODST's
