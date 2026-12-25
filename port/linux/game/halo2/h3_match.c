@@ -123,7 +123,10 @@ static struct
 	char chosen[40];
 	/* the state last logged */
 	short said;
-} h3_match = { "", -1 };
+	/* (START MATCHMAKING's search asked for and the Guide still sending it: searching already, so the 360's
+	searching screen stays up) */
+	boolean asked;
+} h3_match = { "", -1, FALSE };
 
 static short state_now(void)
 {
@@ -133,8 +136,15 @@ static short state_now(void)
 	if (!guide_match_can_cancel() && !config_boolean("network.online"))
 		return _h3_match_offline;
 	access = guide_match_access();
+	if (h3_match.asked && access != _guide_match_busy)
+	{
+		if (!strcmp(guide_match_message(), "Sending"))
+			return _h3_match_searching;
+		h3_match.asked = FALSE;
+	}
 	if (access == _guide_match_busy)
 	{
+		h3_match.asked = FALSE;
 		char map[48], game_type[48];
 		boolean joined;
 
@@ -323,6 +333,7 @@ int h3_match_start(void)
 		return 0;
 	}
 	snprintf(h3_match.chosen, sizeof(h3_match.chosen), "%s", id);
+	h3_match.asked = TRUE;
 	platform_log("h3 match: searching %s", id);
 	return 1;
 }

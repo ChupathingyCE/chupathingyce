@@ -219,6 +219,15 @@ static void test_pick_and_search(void)
 	CHECK(view.chosen == 2 && !strcmp(view.playlist, "Team Objective"));
 	CHECK(h3_match_start());
 	CHECK(fake.searched == 2);
+	/* (the Guide still sending the ticket: searching already) */
+	snprintf(fake.message, sizeof(fake.message), "%s", "Sending");
+	h3_match_view(&view);
+	CHECK(view.state == _h3_match_searching);
+	/* (sent and refused: ready again, the Guide's line said) */
+	snprintf(fake.message, sizeof(fake.message), "%s", "Party too big");
+	h3_match_view(&view);
+	CHECK(view.state == _h3_match_ready && !strcmp(view.status, "Party too big"));
+	fake.message[0] = 0;
 	/* (the pick stays for the run; a playlist gone from the list falls back to the first) */
 	fake.count = 2;
 	h3_match_view(&view);
