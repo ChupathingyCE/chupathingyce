@@ -35,6 +35,10 @@ struct h3_net_game
 	short time_limit;            /* minutes, 0 none */
 	boolean teams;
 	boolean no_friendly_fire;    /* (GENERAL SETTINGS' FRIENDLY FIRE: DISABLED) */
+	/* (the campaign lobby's: a mission played as network co-op - map levels\solo\<mission>\<mission> - at this
+	difficulty, h3_coop.c) */
+	boolean coop;
+	short difficulty;
 };
 
 #define H3_NET_NAME 32

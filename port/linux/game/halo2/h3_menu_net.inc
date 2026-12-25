@@ -184,6 +184,19 @@ static void h3o_game(struct h3_net_game *out)
 	out->no_friendly_fire = h3o.no_friendly_fire;
 }
 
+/* the campaign lobby's mission as h3_net.c hosts it: network co-op on that level at the chosen difficulty */
+static void h3o_campaign_game(struct h3_net_game *out)
+{
+	short mission = (short)(h3m.mission >= 0 && h3m.mission < (short)NUMBEROF(h3m_missions) ? h3m.mission : 0);
+
+	h3o_defaults();
+	memset(out, 0, sizeof(*out));
+	snprintf(out->map, sizeof(out->map), "levels\\solo\\%s\\%s", h3m_missions[mission], h3m_missions[mission]);
+	snprintf(out->variant, sizeof(out->variant), "coop");
+	out->coop = TRUE;
+	out->difficulty = h3m.difficulty;
+}
+
 /* (the host's lobby: its game set again as it is chosen) */
 static void h3o_sync(void)
 {

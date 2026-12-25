@@ -2384,6 +2384,33 @@ static void equipment_give(short profile, boolean reset, char const *who)
 		p->secondary_weapon.weapon.index != NONE ? tag_get_name(p->secondary_weapon.weapon.index) : "no second weapon");
 }
 
+/* (unit_add_equipment's step) the profile given to the player the step names:
+the first player (equipment_give); in co-op (h3_coop.c) player1..3 that one,
+(players) every player. A co-op player not alive now has nothing given: the
+level's respawn gives a profile of its own */
+static void equipment_step(long packed, boolean reset, char const *who)
+{
+	struct scenario *scenario = global_scenario_get();
+	short profile = (short)(packed & 0xFFFF), which = (short)(packed >> 16), slot;
+
+	if (which == 0 || which == 4)
+		equipment_give(profile, reset, who);
+	for (slot = 1; slot < H3_COOP_MAXIMUM_PLAYERS && which != 0; slot++)
+	{
+		long unit = which == 4 || which == slot ? player_slot_unit(slot) : NONE;
+		struct scenario_starting_profile const *p;
+
+		if (unit == NONE || !scenario || profile < 0 || profile >= scenario->starting_profiles.count)
+			continue;
+		p = TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, profile, struct scenario_starting_profile);
+		player_add_equipment(unit, profile, reset);
+		if (object_get(unit)->object.body_vitality <= 0.0f)
+			object_get(unit)->object.body_vitality = 1.0f;
+		run_event("equipment", "%s gives co-op player %d starting profile %d '%.31s'%s", who, (int)slot, (int)profile, p->name,
+			reset ? " (reset)" : "");
+	}
+}
+
 /* the level's first starting profile has no weapon - 020's 'player starting profile_0':
 Crow's Nest began unarmed; its scripts give the player no profile (the barracks Marines' only) - while a profile of the
 Master Chief's (a name beginning "chief") has one: that profile given at the start. STAND-IN for how Halo 3 picks a
@@ -2416,5 +2443,11 @@ static void equipment_spawn_check(void)
 	run_event("equipment", "starting profiles:%s", names);
 	if (TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, 0, struct scenario_starting_profile)->primary_weapon.weapon.index == NONE &&
 		chosen != NONE)
-		equipment_give((short)chosen, TRUE, "the start (its first profile has no weapon)");
+	{
+		/* (co-op: every player, h3_coop.c) */
+		if (h3_coop_active())
+			equipment_step(chosen | (4L << 16), TRUE, "the start (its first profile has no weapon)");
+		else
+			equipment_give((short)chosen, TRUE, "the start (its first profile has no weapon)");
+	}
 }
