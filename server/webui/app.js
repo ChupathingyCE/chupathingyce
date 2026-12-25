@@ -1845,23 +1845,65 @@
     const data = await api('/v1/session');
     session = data;
     $('account-facts').replaceChildren(element('dt', 'Name'), element('dd', data.name), element('dt', 'Role'), element('dd', data.role));
-    $('totp-state').textContent = data.totp ? 'On: logins ask for a code from your authenticator app.' : 'Off. A second factor keeps your account safe if your password leaks.';
-    $('totp-begin').hidden = !!data.totp;
+    // (the second factor: the box is its state. Ticking it shows the QR
+    // code and asks for a first code; clearing it asks for the password and
+    // a code)
+    $('totp-toggle').checked = !!data.totp;
+    $('totp-setup').hidden = true;
+    $('totp-off-form').hidden = true;
+    $('totp-facts').hidden = !data.totp || !$('totp-recovery').hidden;
+    $('totp-left').textContent = String(data.recovery_codes || 0);
     $('bind-state').textContent = data.key
       ? 'Your account is bound to your game (moderator key ' + data.key.slice(0, 8) + '...): in the game, your role is your account\'s.'
       : 'Bind your account to your Chupathingy game, so it has your role in the game: join the server, find your number in Players, and ask your game; it asks you to confirm.';
     $('unbind').hidden = !data.key;
   }
 
-  async function totpBegin() {
+  async function totpToggle() {
+    const on = $('totp-toggle').checked;
+    $('totp-setup').hidden = true;
+    $('totp-off-form').hidden = true;
+    if (on === !!session.totp) return;
+    if (!on) {
+      $('totp-off-form').hidden = false;
+      $('totp-off-password').focus();
+      return;
+    }
     try {
       const data = await api('/v1/account/totp/begin', { body: {} });
       $('totp-setup').hidden = false;
       $('totp-secret').textContent = data.secret;
       drawQr($('totp-qr'), data.qr);
+      $('totp-code').focus();
+    } catch (error) {
+      $('totp-toggle').checked = false;
+      failed(error);
+    }
+  }
+
+  async function totpDisable(event) {
+    event.preventDefault();
+    try {
+      const data = await api('/v1/account/totp/disable', {
+        body: { password: $('totp-off-password').value, code: $('totp-off-code').value.trim() },
+      });
+      $('totp-off-password').value = '';
+      $('totp-off-code').value = '';
+      show(data.message);
+      await loadAccount();
     } catch (error) {
       failed(error);
     }
+  }
+
+  // the recovery codes, shown once as the second factor is turned on, until
+  // "Saved"
+  function showRecovery(codes) {
+    const list = $('totp-recovery-list');
+    list.replaceChildren();
+    codes.forEach((code) => list.append(element('li', code)));
+    $('totp-recovery').hidden = false;
+    $('totp-facts').hidden = true;
   }
 
   function drawQr(canvas, rows) {
@@ -1889,6 +1931,7 @@
       const fresh = await api('/v1/session');
       loggedIn(fresh);
       select('account');
+      if (data.recovery_codes) showRecovery(data.recovery_codes);
     } catch (error) {
       failed(error);
     }
@@ -2024,8 +2067,18 @@
     $('invite-form').addEventListener('submit', makeInvite);
     $('mod-add-form').addEventListener('submit', addModerator);
     $('require-2fa').addEventListener('change', () => peopleCommand('/v1/accounts/require_2fa', { value: $('require-2fa').checked ? 'true' : 'false' }));
-    $('totp-begin').addEventListener('click', totpBegin);
+    $('totp-toggle').addEventListener('change', totpToggle);
     $('totp-enable-form').addEventListener('submit', totpEnable);
+    $('totp-off-form').addEventListener('submit', totpDisable);
+    $('totp-recovery-done').addEventListener('click', () => {
+      $('totp-recovery').hidden = true;
+      $('totp-recovery-list').replaceChildren();
+      $('totp-facts').hidden = !session.totp;
+    });
+    $('totp-recovery-copy').addEventListener('click', () => {
+      const text = Array.from($('totp-recovery-list').children).map((node) => node.textContent).join('\n');
+      navigator.clipboard.writeText(text).then(() => show('Copied.'), () => show('Could not copy.', true));
+    });
     $('bind-form').addEventListener('submit', bind);
     $('unbind').addEventListener('click', unbind);
     $('password-form').addEventListener('submit', changePassword);

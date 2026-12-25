@@ -989,21 +989,121 @@ def test_session_password_checks_are_limited(harness):
     assert refused.status == 429 and b"wrong passwords" in refused.body, refused.body
 
 
-def test_second_factors_are_sealed_and_their_key_is_never_replaced(harness_binary, tmp_path):
-    """A second factor is sealed in control_accounts.txt with the key in
-    control_totp.key (made at the first start, its owner's alone). With
-    that key gone, or set elsewhere and missing, no new one is made: the
-    server says so and account changes refuse."""
+def test_the_page_has_one_second_factor_toggle():
+    """My account's second factor is one box (its state), a QR code, and
+    the recovery codes shown once; the login's code field takes a recovery
+    code's length."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    assert '<input type="checkbox" id="totp-toggle"> Authenticator app</label>' in page
+    for name in ("totp-qr", "totp-enable-form", "totp-off-form", "totp-off-password", "totp-off-code",
+                 "totp-recovery-list", "totp-recovery-copy", "totp-recovery-done", "totp-left"):
+        assert f'id="{name}"' in page, name
+    assert 'id="totp-begin"' not in page and 'id="totp-state"' not in page
+    assert re.search(r'<input id="code" name="code" autocomplete="one-time-code" maxlength="20" hidden>', page)
+    for name in ("totp-toggle", "totp-off-form", "totp-recovery-done", "totp-recovery-copy"):
+        assert f"$('{name}').addEventListener(" in script, name
+    assert "'/v1/account/totp/disable'" in script and "data.recovery_codes" in script
+    assert "$('totp-toggle').checked = !!data.totp;" in script
+
+
+def test_recovery_codes(harness_binary, tmp_path):
+    """Turning the second factor on gives eight recovery codes, shown that
+    once and kept as hashes. Each logs in once in a code's place (typed in
+    any case, with or without its dashes), stays good across a restart, and
+    turns the second factor off for someone whose phone is gone; turning it
+    off forgets the rest."""
     data = tmp_path / "data"
     running = Harness(harness_binary, data)
     try:
-        key = data / "control_totp.key"
-        assert key.stat().st_mode & 0o777 == 0o600
+        origin = {"Origin": f"http://127.0.0.1:{running.port}"}
         owner, _ = owner_and_moderator(running)
-        begun = http(running, "POST", "/v1/account/totp/begin", owner, {})
-        secret = begun.json()["secret"]
+        assert http(running, "GET", "/v1/session", owner).json()["recovery_codes"] == 0
+        secret = http(running, "POST", "/v1/account/totp/begin", owner, {}).json()["secret"]
+        enabled = http(running, "POST", "/v1/account/totp/enable", owner,
+                       {"code": totp_code(secret, int(time.time()) // 30)})
+        codes = enabled.json()["recovery_codes"]
+        assert len(codes) == 8 and len(set(codes)) == 8
+        assert all(re.fullmatch(r"[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}", code) for code in codes)
+        assert http(running, "GET", "/v1/session", owner).json()["recovery_codes"] == 8
+        accounts = (data / "control_accounts.txt").read_text()
+        line = next(line for line in accounts.splitlines() if line.startswith("v1 recovery "))
+        assert len(line.split()) == 3 + 8
+        assert not any(code in accounts or code.replace("-", "") in accounts for code in codes)
+
+        def login(code):
+            return http(running, "POST", "/v1/login", origin,
+                        {"user": "milenko", "password": "correct horse battery", "code": code})
+
+        assert login("").json()["need_code"] is True
+        assert login(codes[0]).status == 200
+        assert login(codes[1].upper().replace("-", "")).status == 200
+        # (once)
+        assert login(codes[0]).status == 401
+        assert any("a web login with a recovery code: milenko" in line and "(6 left)" in line for line in running.lines)
+        assert "recovery_code" in (data / "control_audit.log").read_text()
+    finally:
+        running.stop()
+    running = Harness(harness_binary, data)
+    try:
+        origin = {"Origin": f"http://127.0.0.1:{running.port}"}
+        assert not any("not one it takes" in line for line in running.lines)
+        response = http(running, "POST", "/v1/login", origin,
+                        {"user": "milenko", "password": "correct horse battery", "code": codes[2]})
+        assert response.status == 200
+        owner = {"Cookie": f"chce_session={response.session}", "X-CSRF-Token": response.json()["csrf"], **origin}
+        assert http(running, "GET", "/v1/session", owner).json()["recovery_codes"] == 5
+        # (the phone is gone: the password and a recovery code turn it off)
+        off = http(running, "POST", "/v1/account/totp/disable", owner,
+                   {"password": "correct horse battery", "code": codes[3]})
+        assert off.status == 200, off.body
+        assert "v1 recovery " not in (data / "control_accounts.txt").read_text()
+        session = http(running, "GET", "/v1/session", owner).json()
+        assert session["totp"] is False and session["recovery_codes"] == 0
+        assert http(running, "POST", "/v1/login", origin,
+                    {"user": "milenko", "password": "correct horse battery"}).status == 200
+    finally:
+        running.stop()
+
+
+def test_second_factors_are_sealed_with_a_key_kept_elsewhere(harness_binary, tmp_path):
+    """No key is made beside the accounts file (it would keep nobody out
+    who can read the one): a second factor works without. A key the host
+    set elsewhere (or an older server's control_totp.key) seals them, and
+    with that key gone no new one is made: the server says so and account
+    changes refuse."""
+    def enroll(running):
+        owner, _ = owner_and_moderator(running)
+        secret = http(running, "POST", "/v1/account/totp/begin", owner, {}).json()["secret"]
         code = totp_code(secret, int(time.time()) // 30)
         assert http(running, "POST", "/v1/account/totp/enable", owner, {"code": code}).status == 200
+        return secret
+
+    plain = tmp_path / "plain"
+    running = Harness(harness_binary, plain)
+    try:
+        assert not (plain / "control_totp.key").exists()
+        enroll(running)
+        assert not (plain / "control_totp.key").exists()
+        assert (plain / "control_accounts.txt").stat().st_mode & 0o777 == 0o600
+        assert not any("sealed" in line for line in running.lines)
+    finally:
+        running.stop()
+    running = Harness(harness_binary, plain)
+    try:
+        assert not any("cannot be read" in line for line in running.lines)
+        assert running.wait_for("accounts: 2 (1 owners)")
+    finally:
+        running.stop()
+    # (an older server's key in the data folder: used as before)
+    data = tmp_path / "data"
+    data.mkdir()
+    key = data / "control_totp.key"
+    key.write_text("5a" * 32 + "\n")
+    key.chmod(0o600)
+    running = Harness(harness_binary, data)
+    try:
+        secret = enroll(running)
         accounts = (data / "control_accounts.txt").read_text()
         owner_line = next(line for line in accounts.splitlines() if line.startswith("v1 account "))
         assert owner_line.split(" ")[9].startswith("s")

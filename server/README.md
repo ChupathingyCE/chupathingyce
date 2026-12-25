@@ -141,7 +141,7 @@ and the security notes: [docs/moderation.md](docs/moderation.md).
 2. **Make the owner's account.** The first start prints a one-time setup
    link (on the console, not in the log), and writes the code to
    `control_setup_code.txt` in the data folder. Open it, choose a name and a
-   password, log in, and set up a second factor in My account (any
+   password, and log in (a second factor is optional, in My account: any
    authenticator app). Started with the panel on and no `HALO_DEDICATED`,
    the server waits for this setup and lets you pick its name, players and
    playlist in the panel before it hosts.
