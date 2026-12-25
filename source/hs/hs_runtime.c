@@ -1444,7 +1444,7 @@ void hs_runtime_update(
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
 			/* port: a campaign mission's scripts, off in a Forge game on it
-			(port/linux/game/forge_ai.inc), which places its own AI */
+			(port/common/modes/forge/game/forge_ai.inc), which places its own AI */
 			if (thread->type==_hs_thread_type_script && forge_mission_off())
 				continue;
 #endif

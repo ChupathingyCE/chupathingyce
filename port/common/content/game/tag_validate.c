@@ -2170,7 +2170,7 @@ boolean tag_validate_tags_layout(
 
 #if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_FORGE)
 /* port: another map's tags (Forge's AI characters on the multiplayer maps,
-port/linux/game/forge_ai_tags.c), checked as tag_validate_tags checks a
+port/common/modes/forge/game/forge_ai_tags.c), checked as tag_validate_tags checks a
 map's, with what the loaded map's check keeps for its structure bsps (its
 header, the claims, the shared extents) put back after */
 struct tag_validate_kept_state

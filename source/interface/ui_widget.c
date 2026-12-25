@@ -781,7 +781,7 @@ wchar_t const *guide_pause_label(long string_list_tag);
 #include "halo_menu_screens.h"
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-/* port: the Forge menu (port/linux/game/forge_menu.c): the Multiplayer
+/* port: the Forge menu (port/common/modes/forge/game/forge_menu.c): the Multiplayer
 menu's FORGE lobby, and a Forge game's menu, in the Guide's way */
 #include "../../port/linux/game/forge_menu.h"
 boolean forge_offered(void);
@@ -4437,7 +4437,7 @@ enum
 	ONLINE_GAMES_MAP_BROWSER_ADDED = 0,
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-	/* FORGE (port/linux/game/forge_menu.c), another copy, before DELTA,
+	/* FORGE (port/common/modes/forge/game/forge_menu.c), another copy, before DELTA,
 	with game.forge and the Chupathingy menus (as they are when the tags
 	load: online_games.forge) */
 	ONLINE_GAMES_FORGE_MOST = 1,
