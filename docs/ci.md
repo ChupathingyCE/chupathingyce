@@ -6,6 +6,7 @@
 | Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
 | iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
+| Console gates (`console-gates.yml`) | a pull request that changes what the consoles build (`source/`, `port/common/`, `port/linux/`, `port/console/`, `port/include/`, `port/third_party/`, the build lists), and by hand | the Wii U built here, and the original Xbox and Xbox 360 built in their own repositories with the pull request's head as their game. Not part of `ci-ok`: [Console gates](#console-gates) |
 | Compile flags (`compile-flags.yml`) | a pull request that changes the build tools (macOS and Windows), a push to `main`, and by hand | holds every unit's compile flags against `tools/compile_flags/` |
 | Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader (a bounded run) |
 | Server image (`server-image.yml`) | when a release is published, and by hand | pushes the server's container image |
@@ -23,6 +24,17 @@ GitHub doesn't run a pull request's checks while it has merge conflicts: merge `
 ### Compile flags
 
 Every pull request's `flags` job checks the module manifest (`python3 tools/modules.py check`: every source listed in `tools/modules.txt`, every listed file there) and holds every Linux and Android unit's compile flags against `tools/compile_flags/` (`python3 tools/compile_flags.py check`: configure.py only, nothing compiled). compile-flags.yml does the same for macOS and Windows when a pull request changes the build tools, for every system when a push to main does (so a baseline two pull requests left stale fails on main, not on the next unrelated pull request), and for every system by hand (`gh workflow run compile-flags.yml --ref <branch>`). A target with a baseline that configure.py didn't write fails with configure.py's reason (most often a toolchain or a download that wasn't there; the Android build tries its downloads three times). A failed check uploads that run's flags (`compile-flags-<system>`): a change meant to change flags commits them, or runs `python3 tools/compile_flags.py update` on each system it touches. [modules.md](modules.md) has the manifest and how to move a file.
+
+### Console gates
+
+`pr.yml` builds no console, and each console builds the game only in its own repository: on a game bump and in its nightly. Console gates builds them for a pull request that changes what they build, before a bump takes it to them:
+
+- **Wii U:** built in devkitPro's container, as warthog-wiiu builds it (host tests, configure, `ninja wiiu`), with warthog-wiiu's `main` as the port and the pull request as its game. Forks' pull requests get it too.
+- **Original Xbox and Xbox 360:** their SDK is only on the self-hosted `xbox-sdk` runner, which never runs a pull request's code. The `sdk` job runs `tools/console_gates.py`, which starts warthog-xbox's and warthog-360's own Build on their `main` with `game-ref` set to the pull request's head, waits for both, and prints one line for each. The Xbox's line also has its image size against warthog-xbox's `baseline/xbox-size.json`, reported only (the bump is where the size is enforced). This needs the `CONSOLE_GATES_TOKEN` secret, a token with Actions read and write on those two repositories. Without it the job says so and passes. A fork's pull request doesn't get this job, because the console repositories only build a commit on one of the game's branches.
+
+By hand, for any branch or commit: `gh workflow run console-gates.yml --ref <branch>`, or `GH_TOKEN=... python3 tools/console_gates.py --game-ref <commit>` from a checkout. To prove a move or an inline interface leaves the Xbox's code the same, use warthog-xbox's `tools/xbox_objcmp.py --base <main> --head <branch>`.
+
+Console gates isn't a required check yet.
 
 ## main
 

@@ -188,6 +188,7 @@ source/game/game_engine.c 864fca1c733d5e7b
 source/game/game_engine.c 9677d7a3a7b10189
 source/game/game_engine.c 9754855311ed8c98
 source/game/game_engine.c 9d60ad6b3a339f29
+source/game/game_engine.c a3d2848b38fd8217
 source/game/game_engine.c a55a705fd1cc10ef
 source/game/game_engine.c a726761f46331c3e
 source/game/game_engine.c b66d99e0181ef0bf
@@ -272,6 +273,7 @@ source/game/players.c 32acb818d569acd1
 source/game/players.c 32f8bf58a051595e
 source/game/players.c 3d9ed18d5017114e
 source/game/players.c 4e5a7e69744e08b4
+source/game/players.c 4f4ca37b7eac4688
 source/game/players.c 52cac20ccc43b139
 source/game/players.c 641b1f795c74e5c1
 source/game/players.c 656e1eb8118274db
@@ -504,6 +506,8 @@ source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087
 source/models/models.c 32683c3892fbf500
 source/models/models.c 8a96824f56349441
+source/networking/network_client_manager.c 2a1f127e87b4d1ee
+source/networking/network_client_manager.c 2a51f370779a3e79
 source/networking/network_client_manager.c 9601722f9a2b0c4a
 source/networking/network_client_manager.c f1dee2d9e1acbff7
 source/networking/network_client_message_handler.c 44df4e5e0c3e517b
@@ -772,11 +776,11 @@ source/units/bipeds.c 1a90fcceefe20347
 source/units/bipeds.c 26e7bed9dd1e8217
 source/units/bipeds.c 29e2e1774a56260d
 source/units/bipeds.c 2f91309d99cbed46
-source/units/bipeds.c 38982fef4af7bf03
 source/units/bipeds.c 4e6da0c1b378de3a
 source/units/bipeds.c 4edb54ff6142c8e9
 source/units/bipeds.c 4f54844edef7a3d5
 source/units/bipeds.c 55cf205c12bbf03b
+source/units/bipeds.c 5800f905c98b4212
 source/units/bipeds.c 5c1e853b25325049
 source/units/bipeds.c 6d34c77dd0fcada5
 source/units/bipeds.c 72c5096e2a20077d

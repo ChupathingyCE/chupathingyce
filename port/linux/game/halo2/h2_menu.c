@@ -2151,7 +2151,7 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 			if (c < 0 || c >= H2_FONT_ATLAS_GLYPHS)
 				continue;
 			menu_width += (real)font->glyphs[c].advance;
-			sharp_width += sharp->glyphs[c].advance + (origin_steps && sharp->glyphs[c].origin_x > 0.0f ? sharp->glyphs[c].origin_x : 0.0f);
+			sharp_width += sharp->glyphs[c].advance + (origin_steps ? sharp->glyphs[c].origin_step : 0.0f);
 			letters++;
 		}
 		if (letters)
@@ -2180,7 +2180,7 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 					(real)a->x / (real)sharp->width, (real)a->y / (real)sharp->height, (real)(a->x + a->width) / (real)sharp->width,
 					(real)(a->y + a->height) / (real)sharp->height, color, H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 			}
-			sharp_pen += a->advance + (origin_steps && a->origin_x > 0.0f ? a->origin_x : 0.0f) + tracking;
+			sharp_pen += a->advance + (origin_steps ? a->origin_step : 0.0f) + tracking;
 			continue;
 		}
 		/* (a button icon, or every character without the sharp font: from

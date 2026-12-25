@@ -150,7 +150,8 @@ static void h2_net_stamp_say(boolean newer)
 		platform_log("%s: %s", JOIN_FAILED_TITLE, text);
 		h2_menu_join_refused(text);
 	}
-	else
+	/* (Halo 3's front end: its own dialog; without the front end, the message box) */
+	else if (!halo2_mode_join_message(text))
 		platform_show_message(JOIN_FAILED_TITLE, text);
 }
 

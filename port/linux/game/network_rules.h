@@ -420,6 +420,24 @@ became active (the whole limit before it does; 0 for no limit) */
 long network_rules_infection_ticks_left(struct network_rules_infection_state const *state, long limit_ticks,
 	long tick);
 
+/* a melee blow on a unit that rides a seat: the game's blow strikes the
+vehicle it rides, but a zombie's with its skull, in the active round,
+strikes a living human in a seat that shows. 1 when the blow is the
+rider's */
+struct network_rules_infection_blow
+{
+	int phase;
+	int striker_role;
+	int striker_holds_skull;
+	int rider_role;
+	int rider_alive;
+	/* the rider is a biped in a seat of a vehicle */
+	int rider_in_vehicle_seat;
+	/* the seat is hidden (its definition's invisible flag) */
+	int seat_hidden;
+};
+int network_rules_infection_blow_strikes_rider(struct network_rules_infection_blow const *blow);
+
 /* the round, the host's. Its options are the game's further options (the
 first zombies, the countdown) and the variant's time limit */
 struct network_rules_infection_round
