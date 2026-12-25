@@ -682,6 +682,8 @@ def test_first_run_setup_without_a_browser(harness_binary, tmp_path):
         # (the console's other commands stay the console's)
         refused = tool("sv_admin_add evil")
         assert refused.returncode != 0 and "evil" not in (data / "control_credentials.txt").read_text()
+        assert "sv_admin_add works on the server's console only" in refused.stderr, refused.stderr
+        assert "People tab" in tool("sv_account_list").stderr
         assert "setup start" in (data / "control_audit.log").read_text()
         owner_and_moderator(running)
         assert "milenko" in (data / "control_accounts.txt").read_text()

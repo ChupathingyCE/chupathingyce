@@ -3822,6 +3822,17 @@ static void handle_request(struct connection *connection, struct control_request
 		/* (the permission checked here, and again by the main thread, which
 		has the last word) */
 		needed = control_command_permission(command, &changes);
+		if (needed == CONTROL_PERMISSION_CONSOLE)
+		{
+			/* (no role has it: said plainly, with where the command does
+			work, in place of "your role does not allow this") */
+			char problem[256];
+
+			snprintf(problem, sizeof(problem), "%.*s works on the server's console only, where it runs (a container's: "
+				"docker attach). The control panel's People tab manages accounts", (int)strcspn(command, " "), command);
+			respond_error(connection, 403, problem, NULL);
+			return;
+		}
 		if (needed && !require(connection, &auth, needed))
 			return;
 		if (query && (changes || !needed))
