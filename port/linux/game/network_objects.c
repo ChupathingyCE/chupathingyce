@@ -48,6 +48,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "cseries.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game/players.h"
 #include "networking/network_game_globals.h"
 #include "scenario/scenario.h"
@@ -2013,7 +2014,7 @@ static void distributed_host_send_inventories(
 		sent all the same: a client's copy of the unit starts with the unit's
 		own grenades, which the host's count of none takes away) */
 #ifdef HALO_GAME_BROWSER
-		if (unit->unit.player_index != NONE && game_engine_traits_active())
+		if (unit->unit.player_index != NONE && game_mode_traits_active())
 			carries = TRUE;
 #endif
 		if (carries)

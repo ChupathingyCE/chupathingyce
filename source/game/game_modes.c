@@ -924,7 +924,7 @@ long game_mode_player_shields(
 {
 	if (infection_zombie(player_index) && !options_now()[NETWORK_RULES_OPTION_ZOMBIE_SHIELDS])
 		return FALSE;
-	return NONE;
+	return game_engine_traits_shields(player_index);
 }
 
 boolean game_mode_refuses_equipment(
@@ -1139,6 +1139,37 @@ boolean game_mode_team_change_waits(
 {
 	/* (a round-based game type's: Bomb's) */
 	return game_engine_bomb_rounds();
+}
+
+boolean game_mode_traits_active(
+	void)
+{
+	return game_engine_traits_active();
+}
+
+real game_mode_damage_multiplier(
+	long damaging_player_index,
+	long damaged_player_index)
+{
+	return game_engine_traits_damage_multiplier(damaging_player_index, damaged_player_index);
+}
+
+real game_mode_jump_multiplier(
+	long player_index)
+{
+	return game_engine_traits_jump_multiplier(player_index);
+}
+
+real game_mode_gravity_multiplier(
+	long player_index)
+{
+	return game_engine_traits_gravity_multiplier(player_index);
+}
+
+real game_mode_melee_reach_multiplier(
+	long player_index)
+{
+	return game_engine_traits_melee_multiplier(player_index);
 }
 
 boolean game_mode_team_change_allowed(

@@ -63,6 +63,7 @@ machine (their datum identifiers need not be).
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "main/main.h"
 #include "game/player_queues_new.h"
 #include "networking/network_game_globals.h"
@@ -2785,9 +2786,9 @@ static void distributed_on_foot_bound(
 
 		jump_speed = definition->biped.jump_velocity;
 #ifdef HALO_GAME_BROWSER
-		/* (a Bomb game type's jump trait, as biped_jump has it) */
+		/* (the traits' jump, as biped_jump has it) */
 		if (player)
-			jump_speed *= game_engine_traits_jump_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
+			jump_speed *= game_mode_jump_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
 #endif
 		crouch_rise = definition->biped.collision_height_standing - definition->biped.collision_height_crouching;
 	}
@@ -2848,7 +2849,7 @@ static void distributed_on_foot_bound(
 	bound->gravity = global_gravity;
 #ifdef HALO_GAME_BROWSER
 	if (player)
-		bound->gravity *= game_engine_traits_gravity_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
+		bound->gravity *= game_mode_gravity_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
 #endif
 	if (biped && bound->gravity > 0.0f)
 		bound->rise = rise_speed * rise_speed / (2.0f * bound->gravity) + crouch_rise + PREDICTED_RISE_TOLERANCE;
