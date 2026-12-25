@@ -591,11 +591,22 @@ boolean h2_shadows_retail_rules(
 	return h2_shadows_active() == _h2_shadows_full;
 }
 
+/* whether HALO_H2_SHADOW_DIRECTION_OLD=1 asks for this engine's old
+direction */
+static boolean h2_shadows_direction_old(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_SHADOW_DIRECTION_OLD") && atoi(getenv("HALO_H2_SHADOW_DIRECTION_OLD")) != 0;
+	return old != 0;
+}
+
 void h2_shadows_retail_direction(
 	float shadow_vector[3],
 	float const incident[3])
 {
-	static int old = -1;
 	double length;
 	float down[3];
 
@@ -606,9 +617,7 @@ void h2_shadows_retail_direction(
 	This engine's kept a Halo CE map's: the horizontal part shortened by the
 	light's directionality, 45 degrees at the lowest.
 	HALO_H2_SHADOW_DIRECTION_OLD=1: that one) */
-	if (old < 0)
-		old = getenv("HALO_H2_SHADOW_DIRECTION_OLD") && atoi(getenv("HALO_H2_SHADOW_DIRECTION_OLD")) != 0;
-	if (old || !h2_shadows_retail_rules())
+	if (h2_shadows_direction_old() || !h2_shadows_retail_rules())
 		return;
 	length = sqrt((double)incident[0] * incident[0] + (double)incident[1] * incident[1] + (double)incident[2] * incident[2]);
 	if (length < 1e-4)
@@ -670,10 +679,19 @@ boolean h2_shadows_object(
 
 	if (!h2_shadows_sun())
 		return FALSE;
-	/* (from the level's sun: its sky's light (h2_shadows_level_resolved),
-	else the lightmap's directions averaged; where neither is found, the
-	object's own incident direction) */
-	if (h2_shadows_globals.level_sun_found && h2_shadows_level_is_resolved())
+	/* (Halo 2's own direction, as at the other levels: the object's
+	lighting already carries it (h2_shadows_retail_direction), so its
+	shadow falls as long as without "max". Only with the old direction
+	asked for is it cast from the level's sun: its sky's light
+	(h2_shadows_level_resolved), else the lightmap's directions averaged;
+	where neither is found, the object's own incident direction) */
+	if (!h2_shadows_direction_old())
+	{
+		down.i = shadow_vector[0];
+		down.j = shadow_vector[1];
+		down.k = shadow_vector[2];
+	}
+	else if (h2_shadows_globals.level_sun_found && h2_shadows_level_is_resolved())
 	{
 		down.i = -h2_shadows_globals.level_sun.i;
 		down.j = -h2_shadows_globals.level_sun.j;
