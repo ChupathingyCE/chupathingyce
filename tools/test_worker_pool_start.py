@@ -16,6 +16,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 POOL = ROOT / "port/linux/game/ark/mt_pool.c"
+# (its header is Halo 2 mode's, which Ark's build finds after its own folder)
+SHARED = ROOT / "port/linux/game/halo2"
 
 HARNESS = r"""
 #include <pthread.h>
@@ -82,7 +84,7 @@ def test_every_caller_gets_the_whole_count_and_the_workers_are_made_once(tmp_pat
     source = tmp_path / "pool.c"
     source.write_text(HARNESS.replace("@POOL@", str(POOL)))
     binary = tmp_path / "pool"
-    subprocess.run([cc, "-std=gnu99", "-w", "-I", str(POOL.parent), "-o", str(binary), str(source), "-lpthread"], check=True)
+    subprocess.run([cc, "-std=gnu99", "-w", "-I", str(POOL.parent), "-idirafter", str(SHARED), "-o", str(binary), str(source), "-lpthread"], check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60,
                             env={"PATH": "/usr/bin:/bin"})
     assert result.returncode == 0 and result.stdout.strip() == "ok", result.stdout

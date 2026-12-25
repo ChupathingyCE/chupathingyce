@@ -129,7 +129,6 @@ port/linux/game/ark/h2_tag_dump.c                                   modes/ark   
 port/linux/game/ark/h2_texture_sidecar.c                            modes/ark         ark
 port/linux/game/ark/h2_texture_source.c                             modes/ark         ark
 port/linux/game/ark/h2_texture_stream.c                             modes/ark         ark
-port/linux/game/ark/h2_tlsf.c                                       modes/ark         ark
 port/linux/game/ark/h2_vehicle_boost.c                              modes/ark         ark
 port/linux/game/ark/h2_vehicle_damage.c                             modes/ark         ark
 port/linux/game/ark/h2_vehicle_physics.c                            modes/ark         ark
@@ -293,7 +292,7 @@ port/linux/game/halo2/h2_tag_dump.c                                 modes/halo2 
 port/linux/game/halo2/h2_texture_sidecar.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_texture_source.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_texture_stream.c                           modes/halo2       halo2
-port/linux/game/halo2/h2_tlsf.c                                     modes/halo2       halo2
+port/linux/game/halo2/h2_tlsf.c                                     modes/halo2       halo2           ark
 port/linux/game/halo2/h2_vehicle_boost.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_vehicle_damage.c                           modes/halo2       halo2
 port/linux/game/halo2/h2_vehicle_physics.c                          modes/halo2       halo2
