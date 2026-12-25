@@ -55,6 +55,7 @@ skin's words' height below the one before.
 #include "h2_emblem.h"
 #include "player_models.h"
 #include "title_profile.h"
+#include "appearance_sync.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/ui_widget.h"
@@ -8785,6 +8786,8 @@ static void h2_menu_update(unsigned long now)
 		return;
 	/* (FRIENDS: a friend's join, its answer) */
 	h2_menu_friend_join_update();
+	/* (the profile's looks kept on Delta: appearance_sync.c) */
+	appearance_sync_update();
 	/* (AVAILABLE GAMES: its search on while it is the screen up, its rows
 	made again each frame) */
 	if (!h2_menu.pause)

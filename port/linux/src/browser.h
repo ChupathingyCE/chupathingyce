@@ -429,6 +429,13 @@ with the player ID it was done as), or the site's word that the player's
 own ID has a profile (asked once a run, from the first call on); the
 profile's handle in handle (empty when not linked). Never waits. */
 int browser_profile_linked(char *handle, int size);
+/* appearance sync (delta_services/delta_appearance.h): a request to
+POST /v1/game/appearance with this copy's key and fields (JSON members, ""
+reads every look): 1 when asked, 0 while one is still out. Its answer
+once in: 1, with the HTTP status (0: no answer, or no profile here) and the
+answer's text; 0 while it is out */
+int browser_appearance_send(const char *fields);
+int browser_appearance_answer(int *status, char *text, int size);
 
 /* the profile page (stats.chupathingy.org/profile), signed in as this copy's
 player, opened in the web browser (MY PROFILE) */

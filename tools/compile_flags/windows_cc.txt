@@ -60,6 +60,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\src\delta_services\adapters\halo2_core_stubs.c -> build\windows\obj\port\linux\src\delta_services\adapters\halo2_core_stubs.o
   port\linux\src\delta_services\adapters\halo3_core_stubs.c -> build\windows\obj\port\linux\src\delta_services\adapters\halo3_core_stubs.o
   port\linux\src\delta_services\adapters\halo_ce.c -> build\windows\obj\port\linux\src\delta_services\adapters\halo_ce.o
+  port\linux\src\delta_services\delta_appearance.c -> build\windows\obj\port\linux\src\delta_services\delta_appearance.o
   port\linux\src\delta_services\delta_clans.c -> build\windows\obj\port\linux\src\delta_services\delta_clans.o
   port\linux\src\delta_services\delta_config_files.c -> build\windows\obj\port\linux\src\delta_services\delta_config_files.o
   port\linux\src\delta_services\delta_content.c -> build\windows\obj\port\linux\src\delta_services\delta_content.o
