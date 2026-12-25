@@ -104,6 +104,14 @@ static const char *answer(const char *line, int json)
 			"\"evidence\": {\"movement\": 3, \"vehicle\": 0, \"hit_report\": 1, \"clock\": 0, \"line_of_sight\": 0, "
 			"\"malformed\": 0}}], \"count\": 1}";
 	}
+	if (json && !strcmp(line, "sv_gametypes"))
+	{
+		return "{\"gametypes\": [{\"name\": \"snipers\", \"title\": \"Snipers\", \"base\": \"slayer\", "
+			"\"problem\": null}], \"builtins\": [{\"name\": \"slayer\", \"kind\": \"slayer\"}, {\"name\": \"ctf\", "
+			"\"kind\": \"ctf\"}], \"folder\": \"admin/gametypes\"}";
+	}
+	if (json && !strcmp(line, "sv_reports all"))
+		return "{\"reports\": [], \"open\": 0}";
 	if (json && !strcmp(line, "sv_banlist"))
 		return "{\"bans\": [], \"count\": 0}";
 	if (json && !strcmp(line, "sv_mapcycle"))
