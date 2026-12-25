@@ -311,6 +311,9 @@ and left, the defenders' posts. The map's teleporters are logged once.
 #ifdef HALO_HALO2
 #include "halo2/h3_ai.h"
 boolean halo3_mode_active(void);
+#else
+/* (a build without Halo 2 mode: never a Halo 3 level) */
+#define halo3_mode_active() FALSE
 #endif
 
 /* the platform layer's */
