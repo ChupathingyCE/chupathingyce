@@ -1984,7 +1984,15 @@ static void network_test_elevator(
 	if (cinematic_in_progress())
 	{
 		if (network_test.mode == _network_test_host || network_coop_skip_offered())
-			network_coop_vote_skip();
+		{
+			short local_player_index;
+
+			for (local_player_index = local_player_get_next(NONE); local_player_index != NONE;
+				local_player_index = local_player_get_next(local_player_index))
+			{
+				network_coop_vote_skip(local_player_index);
+			}
+		}
 		return;
 	}
 	/* (and the scripts given five seconds after it, which may switch the
