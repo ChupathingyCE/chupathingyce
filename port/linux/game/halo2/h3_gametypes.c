@@ -121,6 +121,7 @@ void platform_log(char const *format, ...);
 boolean network_game_distributed_client(void);
 boolean halo3_mode_active(void);
 boolean h3_level_direct_loaded(void);
+boolean h3_level_ctf_stand_parent(short team, float place[3]);
 /* team_change.c's: a player put on a team by a game type's own rule */
 boolean team_change_rules_move(long player_index, short team);
 /* h2_territories.c's */
@@ -1512,9 +1513,11 @@ is on the ground settles as before. And a stand that lies inside a big vehicle's
 level's flag point, which the reset, the capture and the nav points all read) is kept at the same spot of the vehicle
 as it drives, on every machine.
 
-That the stand belongs to the vehicle is taken from where it is placed (inside the vehicle's bounding sphere, a
-vehicle over H3GT_STAND_VEHICLE_RADIUS across); the placement's own parent object is not read yet.
-HALO_H3_FLAG_STANDS=0: none of this, as before. */
+That the stand belongs to the vehicle is the level's word: the stand's placement names its parent object, and where
+that is a vehicle the level places, the stand rides the vehicle made at that place (h3_level_ctf_stand_parent). A
+stand whose placement names none rides nothing, wherever it stands.
+HALO_H3_FLAG_STAND_PARENT=0: taken from where the stand is placed instead (inside a vehicle's bounding sphere, a
+vehicle over H3GT_STAND_VEHICLE_RADIUS across), as before. HALO_H3_FLAG_STANDS=0: none of this. */
 
 enum
 {
@@ -1523,6 +1526,9 @@ enum
 	H3GT_FLAG_HANDLED_BIT = 6,
 };
 
+/* how far from its placement the stand's parent vehicle is looked for when the stands are bound (a second and a half
+into the game: it has settled on its wheels, not driven) */
+#define H3GT_STAND_PARENT_REACH 3.0f
 /* the least bounding radius of a vehicle a stand can stand on (an Elephant's is over 5; a Warthog's about 1) */
 #define H3GT_STAND_VEHICLE_RADIUS 3.0f
 /* a flag at home this far from where it was put has fallen or been pushed: put back */
@@ -1569,15 +1575,29 @@ static void h3gt_stands_bind(void)
 		struct object_iterator vehicles;
 		struct object_datum *vehicle;
 		real best = 1e12f;
+		boolean by_parent = !(getenv("HALO_H3_FLAG_STAND_PARENT") && !atoi(getenv("HALO_H3_FLAG_STAND_PARENT")));
+		float parent[3];
+		real_point3d parent_place;
 
 		h3gt_stands.stands[team].vehicle = NONE;
+		if (by_parent && (!point || !h3_level_ctf_stand_parent(team, parent)))
+			continue;
+		if (by_parent)
+			parent_place.x = parent[0], parent_place.y = parent[1], parent_place.z = parent[2];
 		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
 		while (point && (vehicle = (struct object_datum *)object_iterator_next(&vehicles)) != NULL)
 		{
 			real radius = vehicle->object.bounding_sphere_radius, d = distance_squared3d(&vehicle->object.bounding_sphere_center, &point->position);
 			real_vector3d offset, left;
 
-			if (radius < H3GT_STAND_VEHICLE_RADIUS || d > radius * radius || d >= best)
+			/* (the vehicle made where the parent is placed: the nearest to that place, within H3GT_STAND_PARENT_REACH) */
+			if (by_parent)
+			{
+				d = distance_squared3d(&vehicle->object.position, &parent_place);
+				if (d > H3GT_STAND_PARENT_REACH * H3GT_STAND_PARENT_REACH || d >= best)
+					continue;
+			}
+			else if (radius < H3GT_STAND_VEHICLE_RADIUS || d > radius * radius || d >= best)
 				continue;
 			best = d;
 			offset.i = point->position.x - vehicle->object.position.x;
