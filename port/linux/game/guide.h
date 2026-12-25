@@ -91,6 +91,8 @@ short guide_match_playlist_count(void);
 can't be searched: "Party too big", "Missing maps"); TRUE when it can be
 searched */
 boolean guide_match_playlist(short index, char *name, int name_size, char *value, int value_size);
+/* a playlist's ID ("h2_rumble_pit"), "" past the last */
+void guide_match_playlist_id(short index, char *id, int size);
 /* A on a playlist: searched (FALSE: not, its reason in the message) */
 boolean guide_match_search(short index);
 /* whether this copy can cancel the search (searching, and it leads) */
@@ -110,6 +112,10 @@ char const *guide_match_message(void);
 /* whether the game found is being joined (FIND GAME's screen goes for
 the join's) */
 boolean guide_match_joining(void);
+/* the game found (its map's and game type's names as the site gives
+them: "lockout", "slayer"), and whether it was joined: TRUE while a game
+is found */
+boolean guide_match_found(char *map, int map_size, char *game_type, int game_type_size, boolean *joined);
 /* FIND GAME's link (halo://find/<playlist>, browser.c holds it), taken: 1
 with its playlist's ID in key, -1 for one that didn't read, 0 for none */
 short guide_match_take_link(char *key, int size);

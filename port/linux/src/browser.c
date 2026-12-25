@@ -4214,7 +4214,12 @@ matchmaking answers 404, and FIND GAME stays hidden); POST /v1/match for an
 action asked for (browser_match_act), and every SOCIAL_MATCH_POLL while
 searching or found. Sent as the party's are (this copy's key or its device's
 token, a copy with no profile's game name, its platform), with the map sets
-this copy has (browser_match_set_has); never an address. The log says the state's words only, never a ticket or a link. */
+this copy has (browser_match_set_has); never an address. The log says the state's words only, never a ticket or a link.
+
+Each title has its own playlists: another title's copy (Halo 2, Halo 3)
+names it on the GET (?title=halo2) and on every POST, as the party's asks
+do, and the site lists and searches that title's alone; a Halo 1 copy's
+asks are as they were, byte for byte. */
 
 static struct
 {
@@ -4260,6 +4265,9 @@ static const char *match_refusal(const char *reason, int status)
 		return "Missing maps";
 	if (!strcmp(reason, "playlist"))
 		return "That playlist isn't on now.";
+	/* (another title's playlist, or a party member in another game) */
+	if (!strcmp(reason, "title"))
+		return "Your party is in another game.";
 	if (!strcmp(reason, "busy") || status == 429)
 		return "Too many tries. Wait a minute.";
 	if (!strcmp(reason, "off") || status == 503 || status == 404)
@@ -4345,7 +4353,12 @@ static void update_match(void)
 	response[0] = 0;
 	if (listing)
 	{
-		server_url("/v1/match", url, sizeof(url));
+		const char *title = delta_title_field(title_current());
+		char path[64];
+
+		/* (Halo 1's: no title, as before) */
+		snprintf(path, sizeof(path), "/v1/match%s%s", title ? "?title=" : "", title ? title : "");
+		server_url(path, url, sizeof(url));
 		status = posix_browser_request(url, NULL, NULL, response, SOCIAL_RESPONSE, error, sizeof(error));
 		parsed = status == 200 && delta_profile_parse_match(response, &read);
 		pthread_mutex_lock(&browser_lock);
@@ -4375,7 +4388,8 @@ static void update_match(void)
 	}
 	if (polling)
 		action[0] = value[0] = 0;
-	if (social_match_fields(fields, sizeof(fields), action, value, players, name, local_platform_name(), has) < 0)
+	if (social_match_fields(fields, sizeof(fields), action, value, players, name, local_platform_name(), has) < 0 ||
+		delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
 	{
 		pthread_mutex_lock(&browser_lock);
 		if (wanted)
