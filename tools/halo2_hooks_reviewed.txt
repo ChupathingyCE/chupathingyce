@@ -151,6 +151,7 @@ source/game/game.c a28a214cf336e3be
 source/game/game.c d8775a6c511b642b
 source/game/game_engine.c 0345de4170c25d2b
 source/game/game_engine.c 04f9c4de11cbadbf
+source/game/game_engine.c 07e6eb4ba25ea149
 source/game/game_engine.c 136de276c143ff6d
 source/game/game_engine.c 13abca990e0aff28
 source/game/game_engine.c 1d6856774d479ce4
@@ -348,6 +349,7 @@ source/interface/hud.c 239752a840eebe5f
 source/interface/hud.c 39418a1f9a7e9ab2
 source/interface/hud.c 464a61e393422477
 source/interface/hud.c 471cec501f93e3be
+source/interface/hud.c 82c9f8d0b174d968
 source/interface/hud.c 833ceb5f7f451850
 source/interface/hud.c 9151c972717b1a0b
 source/interface/hud.c a1f13ac2f82a3f8b
