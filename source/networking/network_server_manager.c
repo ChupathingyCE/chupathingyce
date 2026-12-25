@@ -7562,7 +7562,7 @@ static void network_game_server_delta_refusals(
 				boolean memory_short = !delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun);
 
 				distributed_send_notice_to_machine(machine->machine_index, memory_short ?
-					SHADOWRUN_MODE_NEEDS_128_MB_XBOX : SHADOWRUN_MODE_NEEDS_SHADOWTHINGY);
+					SHADOWRUN_MODE_NEEDS_128_MB_XBOX : SHADOWRUN_MODE_NEEDS_XBOX_BUILD);
 				if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
 				{
 					network_event("shadowrun: client machine #%ld %s: dropped", (long)machine->machine_index,
