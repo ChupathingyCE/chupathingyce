@@ -7,7 +7,10 @@ in every build of both): our host with their client, and their host with
 our client. Each direction plays Slayer to a short score on an Xbox map,
 with the client leaving part way and coming back (a new copy, joining the
 game in progress), then CTF. A ChupathingyCE dedicated server can also take
-an OpenCE client and one of ours (--server).
+an OpenCE client and one of ours (--server). With --server-gametype gun_game
+or infection, or a game type file (--server-gametype-file, played by its
+name from the server's admin/gametypes/), the server plays that mode, and
+our client must show the mode and the file's settings.
 
     python3 tools/crossplay_test.py build --repo . --ref v0.7.0b --out /tmp/ours --server
     python3 tools/crossplay_test.py build --repo ../opence --ref build-145 --out /tmp/theirs
@@ -258,6 +261,8 @@ class Copy:
             "HALO_NET_ALLOW_UPNP": "false",
             "HALO_DEDICATED_PUBLIC": "false",
             "SDL_VIDEO_DRIVER": "dummy",
+            # (muted: nobody listens to a test copy)
+            "HALO_VOLUME": "0",
             "SDL_AUDIO_DRIVER": "dummy",
         }
         if "LD_LIBRARY_PATH" in os.environ:
@@ -705,13 +710,69 @@ def around(game, tick):
     return None
 
 
-def check_server(server, theirs, ours):
+def server_mode_of(args):
+    """The server's mode and its game type file's settings: (mode or None,
+    {setting: value}). The mode is the game type's name, or its file's base."""
+    settings = {}
+    mode = getattr(args, "server_gametype", None) if getattr(args, "server_gametype", None) in ("gun_game", "infection") else None
+    path = getattr(args, "server_gametype_file", None)
+    if path:
+        for line in open(path):
+            found = re.match(r'\s*(\w+)\s*=\s*"?([\w.-]+)"?', line)
+            if found:
+                settings[found.group(1)] = found.group(2)
+        if settings.get("base") in ("gun_game", "infection"):
+            mode = settings["base"]
+        elif settings.get("mode") in ("gun_game", "infection"):
+            mode = settings["mode"]
+    return mode, settings
+
+
+def check_server_mode(ours, mode, settings, steps):
+    """A mode game on our server: our client shows the mode, and what the
+    game type file set (Infection's zombie speed, Gun Game's weapon order
+    and score to win)."""
+    out = ours.out()
+    if mode == "infection":
+        lines = [match for line in out for match in [INFECTION_LINE.search(line)] if match]
+        speed = int(settings.get("zombie_speed", 150)) / 100.0
+        phases = sorted({int(match.group(2)) for match in lines})
+        zombies = [match for match in lines if int(match.group(2)) == 2 and int(match.group(4)) == 2 and
+            match.group(8) == "alive"]
+        humans = [match for match in lines if int(match.group(2)) == 2 and int(match.group(4)) == 1 and
+            match.group(8) == "alive"]
+        right = sum(1 for match in zombies if abs(float(match.group(7)) - speed) < 0.01)
+        skulls = sum(1 for match in zombies if int(match.group(9)) == 1 and int(match.group(10)) == 1)
+        steps["mode"] = step(2 in phases and zombies and humans and right >= 0.9 * len(zombies) and
+            skulls >= 0.8 * len(zombies),
+            f"infection on our client: {len(lines)} lines, phases {phases}; living zombie seconds {len(zombies)}, "
+            f"at speed {speed:.2f} {right}, with their skull alone {skulls}; living human seconds {len(humans)}")
+    elif mode == "gun_game":
+        lines = [match for line in out for match in [GUN_GAME_LINE.search(line)] if match]
+        to_win = sorted({int(match.group(4)) for match in lines})
+        order = settings.get("weapon_order", "strongest")
+        first = {"strongest": "rocket", "weakest": "pistol"}.get(order)
+        at_zero = [match for match in lines if int(match.group(3)) == 0]
+        right = sum(1 for match in at_zero if first and first in match.group(5).lower() and
+            "plasma" not in match.group(5).lower())
+        held = sum(1 for match in lines if int(match.group(6)) == 1 and match.group(5) == match.group(7))
+        steps["mode"] = step(bool(lines) and len(to_win) == 1 and 1 <= to_win[0] <= 8 and
+            (first is None or (at_zero and right == len(at_zero))) and held >= 0.85 * len(lines),
+            f"gun game on our client: {len(lines)} lines, score to win {to_win}; weapon order {order}: "
+            f"level 0's weapon {sorted({match.group(5) for match in at_zero})} ({right} of {len(at_zero)} right); "
+            f"the level's weapon held alone {held}")
+
+
+def check_server(server, theirs, ours, mode=None, settings=None):
     """A dedicated server of ours with their client and ours: both join and
     play the server's game and see the same game (each other's player where
     the other has it, the same kills and deaths). The network test's
     scripted kills and shots are a host's, which a server doesn't run, so
-    this is the clients' agreement only."""
+    this is the clients' agreement only. A mode game is checked on our
+    client too (check_server_mode)."""
     steps = {}
+    if mode:
+        check_server_mode(ours, mode, settings or {}, steps)
     games = {copy.name: read_games(copy.out())[0] for copy in (theirs, ours)}
     for copy in (theirs, ours):
         played = sum(game.both() for game in games[copy.name])
@@ -1127,7 +1188,9 @@ def plan(args):
                 HALO_NET_BROADCAST=host_address, HALO_TEST_INPUT="bot:53"), None, HARD_LIMIT)]})
     if getattr(args, "server", None) and (not args.only or "server" in args.only):
         server_address, first, second = addresses(base + 20)
-        directions.append({"name": "server", "variants": [getattr(args, "server_gametype", "slayer")], "server": True, "phase": 0, "copies": [
+        mode, settings = server_mode_of(args)
+        directions.append({"name": "server", "variants": [server_gametype_name(args)], "server": True, "phase": 0,
+            "server_mode": mode, "server_settings": settings, "copies": [
             ("server/server-ours", "server", {"HALO_NET_ADDRESS": server_address,
                 "HALO_NET_BROADCAST": f"{first},{second}", "HALO_DEDICATED": "crossplay-playlist.txt",
                 "HALO_DEDICATED_MINIMUM_PLAYERS": "2", "HALO_DEDICATED_CONSOLE": "false"}, 0, SERVER_RUN_SECONDS),
@@ -1138,6 +1201,12 @@ def plan(args):
     return directions
 
 
+def server_gametype_name(args):
+    """The server's game type: the file's name (its stem), else the built-in"""
+    path = getattr(args, "server_gametype_file", None)
+    return os.path.splitext(os.path.basename(path))[0] if path else getattr(args, "server_gametype", "slayer")
+
+
 def run(args):
     for path, what in ((args.ours, "--ours"), (args.theirs, "--theirs"), (args.maps, "--maps")):
         if not os.path.exists(path):
@@ -1145,6 +1214,9 @@ def run(args):
             return 2
     if args.server and not os.path.exists(args.server):
         log(f"--server {args.server}: not there")
+        return 2
+    if getattr(args, "server_gametype_file", None) and not os.path.isfile(args.server_gametype_file):
+        log(f"--server-gametype-file {args.server_gametype_file}: not there")
         return 2
     if not sys.platform.startswith("linux"):
         log("not Linux: the loopback addresses 127.0.0.10 to .79 must be set up first")
@@ -1161,7 +1233,12 @@ def run(args):
                 args.ours_table, args.ce_maps)
             if kind == "server":
                 with open(os.path.join(copy.folder, "data", "crossplay-playlist.txt"), "w") as file:
-                    file.write(f"{args.map.replace('custom_maps' + chr(92), '')}{'@ce' if chr(92) in args.map else ''} {args.server_gametype}\n")
+                    file.write(f"{args.map.replace('custom_maps' + chr(92), '')}{'@ce' if chr(92) in args.map else ''} "
+                        f"{server_gametype_name(args)}\n")
+                if getattr(args, "server_gametype_file", None):
+                    folder = os.path.join(copy.folder, "data", "admin", "gametypes")
+                    os.makedirs(folder, exist_ok=True)
+                    shutil.copy2(args.server_gametype_file, folder)
             direction["live"].append({"copy": copy, "delay": delay, "until": until})
     started = time.time()
     # the cross-play directions (and the server) first, then the baselines:
@@ -1285,7 +1362,7 @@ def report(args, directions, seconds):
     for direction in directions:
         copies = [entry["copy"] for entry in direction["live"]]
         if direction.get("server"):
-            steps, versions = check_server(*copies), []
+            steps, versions = check_server(*copies, direction.get("server_mode"), direction.get("server_settings")), []
         elif direction.get("grifball"):
             steps, versions = check_grifball(*copies), []
         else:
@@ -1418,9 +1495,11 @@ def main():
     run_parser.add_argument("--theirs", required=True, help="OpenCE's game (a Linux build): build/linux/opence, "
                             "or halo (the game before build-616, its launcher since)")
     run_parser.add_argument("--server", help="ChupathingyCE's dedicated server, for the server step")
-    run_parser.add_argument("--server-gametype", default="slayer", choices=["slayer", "ctf"],
+    run_parser.add_argument("--server-gametype", default="slayer", choices=["slayer", "ctf", "gun_game", "infection"],
                             help="the server's game (slayer): in CTF a Delta server also writes the old "
                                  "advertisement layout for released clients (docs/delta/peer.md, \"The transition\")")
+    run_parser.add_argument("--server-gametype-file", help="a game type file (.toml) the server plays by its name, "
+                            "from its admin/gametypes/ (server/docs/playlists.md, \"Game type files\")")
     run_parser.add_argument("--ce-maps", help="a folder of Custom Edition maps (and bitmaps.map, sounds.map, loc.map), "
                             "as both builds' custom_maps; then --map custom_maps\\NAME plays one")
     run_parser.add_argument("--ours-table", help="a legacy table file for our copies (HALO_LEGACY_TABLE)")
