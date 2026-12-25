@@ -1805,6 +1805,13 @@ long halo2_mode_rules_vehicle_set_remap(long vehicle_definition_index, int set, 
 	char const *name;
 	char const *kinds[2] = { NULL, NULL };
 
+	/* (a Halo 3 level: a built-in variant's vehicle set, from the level's own settings - halo2/h3_gametypes.c) */
+	if (halo2_mode_game() == 3)
+	{
+		long h3_gametypes_set_vehicle(long definition_index);
+
+		return h3_gametypes_set_vehicle(vehicle_definition_index);
+	}
 	if (!halo2_mode_rules_vehicles_by_placement())
 		return -2;
 	if (set == 1)
@@ -2402,6 +2409,35 @@ static boolean h3_shell_standing_in(void)
 }
 #endif
 
+#ifdef HALO_HALO2
+/* (Halo 3 mode) whether joins are made from Halo 3's front end - its own or the basic one -: the mode is Halo 3's, its
+front end is in use (not declined, not an automated test's game played without it, no mission asked for in its place).
+A join by address then opens the front end's lobby (direct_join.c), and a refused join is said in the front end's own
+dialog (halo2_mode_join_message) */
+boolean halo2_mode_front_end_joins(void)
+{
+	boolean h3_menu_wanted(void);
+	char const *mission = getenv("HALO_H3_START_MISSION");
+
+	return halo2_mode_game() == 3 && h3_menu_wanted() && !front_end_testing() && !(mission && mission[0]);
+}
+
+/* why a join was refused, said to the player: TRUE when Halo 3's front end takes it for its own dialog (h3_net.c's
+h3_net_refused_say: shown at once, or as soon as the front end is up again); FALSE when the caller is to say it as
+before (the system's message box). Before, Halo 3 mode raised the message box for every refusal, also beside the
+front end's own line */
+boolean halo2_mode_join_message(char const *text)
+{
+	void h3_net_refused_say(char const *text);
+
+	if (!text || !text[0] || !halo2_mode_front_end_joins())
+		return FALSE;
+	platform_log("%s: %s", JOIN_FAILED_TITLE, text);
+	h3_net_refused_say(text);
+	return TRUE;
+}
+#endif
+
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
@@ -2491,11 +2527,22 @@ void halo2_mode_menu_update(void)
 	{
 		void h2_emblem_net_lobby_tick(void);
 		void h3_appearance_net_lobby_tick(void);
+		void h3_host_migration_lobby_tick(void);
 
 		if (halo2_mode_game() == 2)
 			h2_emblem_net_lobby_tick();
 		if (halo2_mode_game() == 3)
 			h3_appearance_net_lobby_tick();
+		/* (network.host_migration: the lobby's roster, a lobby taken over) */
+		if (halo2_mode_game() == 3)
+			h3_host_migration_lobby_tick();
+	}
+	/* (the lobby's nameplates, granted on Delta: h2_nameplate.c) */
+	{
+		void h2_nameplate_lobby_tick(void);
+
+		if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
+			h2_nameplate_lobby_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
@@ -2549,7 +2596,9 @@ void halo2_mode_menu_update(void)
 			boolean direct_join_command_line_pending(void);
 			boolean direct_join_active(void);
 
-			if (h3_shell_since && (direct_join_command_line_pending() || direct_join_active()))
+			/* (the command line's address is joined from Halo 3's front end once that is up - direct_join.c -: its
+			level is not held back for it) */
+			if (h3_shell_since && ((direct_join_command_line_pending() && !halo2_mode_front_end_joins()) || direct_join_active()))
 				h3_shell_since = system_milliseconds();
 		}
 		if (h3_shell_since && !h3_menu_basic_active() && h3_menu_wanted())
@@ -2986,7 +3035,8 @@ static boolean identity_refused(
 		platform_log("%s: %s", JOIN_FAILED_TITLE, message);
 		h2_menu_join_refused(message);
 	}
-	else
+	/* (Halo 3's front end: its own dialog; without the front end, the message box) */
+	else if (!halo2_mode_join_message(message))
 		platform_show_message(JOIN_FAILED_TITLE, message);
 	return TRUE;
 }
@@ -3038,6 +3088,10 @@ boolean halo2_mode_join_refused(
 	if (halo3odst_mode_active())
 	{
 		platform_log("halo3odst: not joining the game on %s: ODST plays offline", map_name ? map_name : "?");
+#ifdef HALO_HALO2
+		if (halo2_mode_join_message("ODST plays offline."))
+			return TRUE;
+#endif
 		platform_show_message(JOIN_FAILED_TITLE, "ODST plays offline.");
 		return TRUE;
 	}
@@ -3082,7 +3136,9 @@ boolean halo2_mode_join_refused(
 				name ? halo2_mode_title_map_title(game, name) : map_name, game);
 			snprintf(halo2_mode_join_refusal_text, sizeof(halo2_mode_join_refusal_text), "%s", message);
 			platform_log("halo2: not joining the game on %s: no such Halo %d multiplayer map here", map_name, game);
-			platform_show_message(JOIN_FAILED_TITLE, message);
+			/* (Halo 3's front end: its own dialog) */
+			if (!halo2_mode_join_message(message))
+				platform_show_message(JOIN_FAILED_TITLE, message);
 			return TRUE;
 		}
 		return FALSE;

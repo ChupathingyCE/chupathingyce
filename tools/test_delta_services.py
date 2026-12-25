@@ -417,9 +417,9 @@ int main(void)
 
 		count = delta_playlists_list(TITLE_HALO1, rows, DELTA_PLAYLISTS_MOST);
 		CHECK(count == 2 && !strcmp(rows[0].name, "Team Slayer") && rows[0].type == DELTA_PLAYLIST_TEAMS &&
-			rows[1].type == DELTA_PLAYLIST_ANY_PARTY && rows[0].title == TITLE_HALO1, "the site's playlists are Halo 1's");
+			rows[1].type == DELTA_PLAYLIST_ANY_PARTY && rows[0].title == TITLE_HALO1, "the site's playlists are this copy's title's");
 		CHECK(delta_playlists_list(TITLE_HALO2, rows, DELTA_PLAYLISTS_MOST) == DELTA_SERVICE_NOT_YET,
-			"Halo 2's playlists come with v2");
+			"another title's playlists: not heard by this copy");
 		delta_playlists_line(TITLE_HALO2, text, sizeof(text));
 		CHECK(!strcmp(text, "Custom games"), "no lobby, no playlists: custom games");
 		delta_playlists_line(TITLE_HALO1, text, sizeof(text));

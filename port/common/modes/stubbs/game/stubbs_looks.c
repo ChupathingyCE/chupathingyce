@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects.h"
 
 #include <string.h>
-#include "content_bytes.h"
+#include "../../../../linux/game/content_bytes.h"
 #include "math/real_math.h"
 #include "render/render_cameras.h"
 #include "scenario/scenario.h"

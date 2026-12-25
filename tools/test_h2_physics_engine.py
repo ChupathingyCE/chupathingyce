@@ -68,3 +68,15 @@ def test_the_hull_keeps_the_classic_drag():
     make = function(read(HULL), "static struct h2jh_hull *h2jh_make(")
     assert ("desc.linear_damping = d->hull_linear_damping > d->linear_damping ? d->hull_linear_damping : d->linear_damping;"
             in make)
+
+
+def test_the_hovering_vehicles_ride_it_and_turn_on_it():
+    hull = read(HULL)
+    begin = function(hull, "boolean h2_jolt_hull_begin(")
+    # (jeeps, tanks and the hovering vehicles - not yet the Banshee, a fighter, 5)
+    assert "!(d->type == 0 || d->type == 1 || d->type == 4)" in begin
+    turn = function(hull, "void h2_jolt_hull_turn(long vehicle_index, real_vector3d const *angular_acceleration)\n{\n\tstruct")
+    assert "angular_acceleration->i * H2JH_DT" in turn
+    physics = read(HALO2 / "h2_vehicle_physics.c")
+    assert ("if (d->type == H2VP_VEHICLE_TYPE_SCOUT)\n\t\t\th2_jolt_hull_turn(vehicle_index, &step.angular_acceleration);"
+            in physics)

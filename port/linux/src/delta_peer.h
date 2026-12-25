@@ -1604,6 +1604,15 @@ a Delta profile (choice and account: profile_names.c's, 2 that account, 1
 the copy's own): the handle, in the capitals the profile picked; 0 when it
 is not linked (a guest, no certificate, or not shared) */
 int delta_peer_game_linked_name(int choice, const unsigned char *account, char *name, int size);
+/* nameplates (docs/delta/link.md, "Nameplates"): a local player's grant for
+a title (Delta's title number) and its issuer's certificate, as its Halo
+profile proves as (1; 0 none); and a grant checked for a player of the game
+(own: one of this machine's, local_player its local player; else the
+machine's player as its bound proof says): the plate (0 to 7), or -1 when
+it is no grant of that player's, on Delta, by the home network's keys */
+int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer);
+int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
+	const unsigned char *issuer_data);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time

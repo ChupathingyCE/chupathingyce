@@ -37,7 +37,16 @@ the betrayal penalty at 6, the respawn time's growth at 7), at 0x20 the
 social settings (friendly fire in bit 3) and at 0x2C the map's (0x20:
 grenades on the map in bit 0 of its flags, indestructible vehicles in bit
 1, the players' trait set at 4, the weapon set at 8, the vehicle set at
-0xC). The type's own settings follow at 0x38.
+0xC). The respawns' element also names the trait set a player has after he
+respawns (8) and for how many seconds (0xC). The type's own settings follow
+at 0x38, with the trait sets of its roles: Slayer's leader 0x4C; Oddball's
+ball carrier 0x4C; CTF's flag carrier 0x4C; Assault's bomb carrier 0x50;
+Infection's zombie 0x4C, first zombie 0x50, last human 0x58; King's player
+inside the hill 0x48; Juggernaut's juggernaut 0x50; VIP's VIP 0x58.
+
+The multiplayer globals' vehicle names are at 0x84 (0x14 each: the name,
+the vehicle's reference at 4) and the vehicle sets at 0xB4, laid out as the
+weapon sets.
 
 HALO_H3_VARIANTS_LOG=1: everything read, a line a variant and a trait set.
 */
@@ -63,7 +72,10 @@ enum
 	H3V_MAXIMUM_TRAITS = 64,
 	H3V_MAXIMUM_WEAPONS = 64,
 	H3V_MAXIMUM_WEAPON_SETS = 32,
+	H3V_MAXIMUM_SET_ENTRIES = 40,
 	H3V_PATH_SIZE = 128,
+	H3V_MULG_VEHICLES = 0x84,
+	H3V_MULG_VEHICLE_SETS = 0xB4,
 
 	H3V_MULG_WEAPONS = 0x78,
 	H3V_MULG_WEAPON_SETS = 0xA8,
@@ -92,6 +104,21 @@ static short const h3v_gravity[] = { NONE, 50, 75, 100, 150, 200 };
 static short const h3v_touch_return[] = { NONE, 0, 5, 10, 15, 20, 30, 45, 60 };
 static short const h3v_hill_seconds[] = { 0, 10, 15, 30, 60, 120, 180, 240, 300 };
 
+/* where each type's variant names its roles' trait sets (0: none) */
+static unsigned char const h3v_role_offsets[NUMBER_OF_H3_VARIANT_TYPES][NUMBER_OF_H3_VARIANT_ROLES] =
+{
+	/* (carrier, zombie, first zombie, last human, hill, juggernaut, VIP, leader) */
+	/* slayer */      { 0, 0, 0, 0, 0, 0, 0, 0x4C },
+	/* oddball */     { 0x4C, 0, 0, 0, 0, 0, 0, 0 },
+	/* ctf */         { 0x4C, 0, 0, 0, 0, 0, 0, 0 },
+	/* assault */     { 0x50, 0, 0, 0, 0, 0, 0, 0 },
+	/* infection */   { 0, 0x4C, 0x50, 0x58, 0, 0, 0, 0 },
+	/* king */        { 0, 0, 0, 0, 0x48, 0, 0, 0 },
+	/* territories */ { 0, 0, 0, 0, 0, 0, 0, 0 },
+	/* juggernaut */  { 0, 0, 0, 0, 0, 0x50, 0, 0 },
+	/* vip */         { 0, 0, 0, 0, 0, 0, 0x58, 0 },
+};
+
 #define H3V_CHOICE(table, value) ((value) < NUMBEROF(table) ? table[value] : (short)NONE)
 
 /* ---------- globals */
@@ -107,6 +134,16 @@ static struct
 	struct { char name[H3_VARIANT_NAME_SIZE]; char path[H3V_PATH_SIZE]; } weapons[H3V_MAXIMUM_WEAPONS];
 	long weapon_set_count;
 	struct { char name[H3_VARIANT_NAME_SIZE]; long count, emptied; } weapon_sets[H3V_MAXIMUM_WEAPON_SETS];
+	/* the weapon sets' ([0]) and the vehicle sets' ([1]) replacements, and the vehicle names */
+	struct h3v_set
+	{
+		char name[H3_VARIANT_NAME_SIZE];
+		long count;
+		struct { char from[H3_VARIANT_NAME_SIZE], to[H3_VARIANT_NAME_SIZE]; } entries[H3V_MAXIMUM_SET_ENTRIES];
+	} sets[2][H3V_MAXIMUM_WEAPON_SETS];
+	long set_count[2];
+	long vehicle_count;
+	struct { char name[H3_VARIANT_NAME_SIZE]; char path[H3V_PATH_SIZE]; } vehicles[H3V_MAXIMUM_WEAPONS];
 } h3v;
 
 /* ---------- private code */
@@ -228,6 +265,8 @@ static void h3v_variant_read(struct h3_cache *cache, unsigned long at, short typ
 		variant->suicide_seconds = (short)h3v_byte(cache, part + 5);
 		variant->betrayal_seconds = (short)h3v_byte(cache, part + 6);
 		variant->respawn_growth_seconds = (short)h3v_byte(cache, part + 7);
+		h3v_string(cache, part + 8, variant->respawn_traits);
+		variant->respawn_traits_seconds = (short)h3v_byte(cache, part + 0xC);
 	}
 	if (h3v_single(cache, at + 0x20, 0x4, &part))
 		variant->friendly_fire = (h3_cache_read32(cache, part) & 8) != 0;
@@ -243,6 +282,15 @@ static void h3v_variant_read(struct h3_cache *cache, unsigned long at, short typ
 	}
 	if (h3v_types[type].score != NONE)
 		variant->score_to_win = h3_cache_read16(cache, at + (unsigned long)h3v_types[type].score);
+	{
+		short role;
+
+		for (role = 0; role < NUMBER_OF_H3_VARIANT_ROLES; role++)
+		{
+			if (h3v_role_offsets[type][role])
+				h3v_string(cache, at + h3v_role_offsets[type][role], variant->role_traits[role]);
+		}
+	}
 	switch (type)
 	{
 	case _h3_variant_slayer:
@@ -258,6 +306,46 @@ static void h3v_variant_read(struct h3_cache *cache, unsigned long at, short typ
 	case _h3_variant_king:
 		variant->king_hill_seconds = H3V_CHOICE(h3v_hill_seconds, (unsigned short)h3_cache_read16(cache, at + 0x40));
 		break;
+	}
+}
+
+/* the weapon sets' (which 0) or the vehicle sets' (1) replacements, each a list of names: the placed one, what it becomes */
+static void h3v_sets_read(struct h3_cache *cache, unsigned long universal, int which)
+{
+	unsigned long list;
+	long count, k;
+
+	if (!h3_cache_block(cache, universal + (which ? H3V_MULG_VEHICLE_SETS : H3V_MULG_WEAPON_SETS), 0x10, &count, &list))
+		return;
+	for (k = 0; k < count && h3v.set_count[which] < H3V_MAXIMUM_WEAPON_SETS; k++)
+	{
+		struct h3v_set *set = &h3v.sets[which][h3v.set_count[which]++];
+		unsigned long entries;
+		long entry_count, e, changed = 0;
+
+		h3v_string(cache, list + 0x10 * (unsigned long)k, set->name);
+		if (!h3_cache_block(cache, list + 0x10 * (unsigned long)k + 4, 0x8, &entry_count, &entries))
+			continue;
+		for (e = 0; e < entry_count && set->count < H3V_MAXIMUM_SET_ENTRIES; e++)
+		{
+			h3v_string(cache, entries + 8 * (unsigned long)e, set->entries[set->count].from);
+			h3v_string(cache, entries + 8 * (unsigned long)e + 4, set->entries[set->count].to);
+			changed += strcmp(set->entries[set->count].from, set->entries[set->count].to) != 0;
+			set->count++;
+		}
+		if (h3v_log())
+		{
+			char line[512];
+			int at = 0;
+
+			line[0] = 0;
+			for (e = 0; e < set->count && at < (int)sizeof(line) - 90; e++)
+			{
+				if (strcmp(set->entries[e].from, set->entries[e].to))
+					at += snprintf(line + at, sizeof(line) - (size_t)at, " %s>%s", set->entries[e].from, set->entries[e].to[0] ? set->entries[e].to : "none");
+			}
+			platform_log("h3 variants: %s set %s: %ld named, %ld changed:%s", which ? "vehicle" : "weapon", set->name, set->count, changed, line);
+		}
 	}
 }
 
@@ -311,6 +399,20 @@ void h3_variants_level_read(struct h3_cache *cache)
 			h3v.weapon_set_count++;
 		}
 	}
+	if (h3_cache_block(cache, universal + H3V_MULG_VEHICLES, 0x14, &count, &list))
+	{
+		for (k = 0; k < count && h3v.vehicle_count < H3V_MAXIMUM_WEAPONS; k++)
+		{
+			long vehicle = h3_cache_reference(cache, list + 0x14 * (unsigned long)k + 4);
+
+			h3v_string(cache, list + 0x14 * (unsigned long)k, h3v.vehicles[h3v.vehicle_count].name);
+			snprintf(h3v.vehicles[h3v.vehicle_count].path, H3V_PATH_SIZE, "%s", vehicle != NONE ? h3_cache_tag_name(cache, vehicle) : "");
+			if (h3v.vehicles[h3v.vehicle_count].name[0])
+				h3v.vehicle_count++;
+		}
+	}
+	h3v_sets_read(cache, universal, 0);
+	h3v_sets_read(cache, universal, 1);
 	settings = h3_cache_reference(cache, universal + H3V_MULG_SETTINGS);
 	if (settings == NONE || !h3_cache_tag_get(cache, settings, &tag) || tag.group_tag != 'wezr' || !tag.address)
 	{
@@ -345,14 +447,17 @@ void h3_variants_level_read(struct h3_cache *cache)
 			if (h3v_log())
 				platform_log("h3 variants: %s %s: %s, rounds %d of %d min (early victory %d, reset %d), lives %d team lives %d, respawn %d s "
 					"suicide +%d s betrayal +%d s growth %d s, friendly fire %d, grenades on map %d, traits '%s' weapon set '%s' vehicle set '%s', "
-					"score to win %d; slayer points %d %d %d; ctf game %d touch return %d s reset %d s; hill %d s",
+					"score to win %d; slayer points %d %d %d; ctf game %d touch return %d s reset %d s; hill %d s; respawn traits '%s' %d s; "
+					"role traits '%s' '%s' '%s' '%s' '%s' '%s' '%s' '%s'",
 					h3v_types[type].name, variant->name, variant->teams ? "teams" : "free for all", (int)variant->rounds,
 					(int)variant->round_minutes, (int)variant->early_victory_rounds, (int)variant->round_reset, (int)variant->lives,
 					(int)variant->team_lives, (int)variant->respawn_seconds, (int)variant->suicide_seconds, (int)variant->betrayal_seconds,
 					(int)variant->respawn_growth_seconds, (int)variant->friendly_fire, (int)variant->grenades_on_map, variant->player_traits,
 					variant->weapon_set, variant->vehicle_set, (int)variant->score_to_win, (int)variant->kill_points, (int)variant->suicide_points,
 					(int)variant->betrayal_points, (int)variant->ctf_game, (int)variant->ctf_touch_return_seconds,
-					(int)variant->ctf_flag_reset_seconds, (int)variant->king_hill_seconds);
+					(int)variant->ctf_flag_reset_seconds, (int)variant->king_hill_seconds, variant->respawn_traits,
+					(int)variant->respawn_traits_seconds, variant->role_traits[0], variant->role_traits[1], variant->role_traits[2],
+					variant->role_traits[3], variant->role_traits[4], variant->role_traits[5], variant->role_traits[6], variant->role_traits[7]);
 		}
 	}
 	h3v.loaded = h3v.variant_count > 0;
@@ -413,4 +518,52 @@ boolean h3_variants_weapon_set_empties(char const *name)
 			return h3v.weapon_sets[k].count > 0 && h3v.weapon_sets[k].emptied == h3v.weapon_sets[k].count;
 	}
 	return FALSE;
+}
+
+/* a path's last name */
+static char const *h3v_leaf(char const *path)
+{
+	char const *slash = path ? strrchr(path, '\\') : NULL;
+
+	return slash ? slash + 1 : path;
+}
+
+char const *h3_variants_set_replaces(boolean vehicles, char const *set_name, char const *path)
+{
+	int which = vehicles ? 1 : 0;
+	char const *leaf = h3v_leaf(path), *from = NULL, *to = NULL;
+	struct h3v_set const *set = NULL;
+	long count = vehicles ? h3v.vehicle_count : h3v.weapon_count, k;
+
+	if (!set_name || !set_name[0] || !leaf || !leaf[0])
+		return NULL;
+	for (k = 0; k < h3v.set_count[which] && !set; k++)
+	{
+		if (!strcmp(h3v.sets[which][k].name, set_name))
+			set = &h3v.sets[which][k];
+	}
+	/* (the name the multiplayer globals give the tag: the one whose tag has that last name - a tag made of a
+	level's has its last name, some with "h3_" before it) */
+	for (k = 0; set && k < count && !from; k++)
+	{
+		char const *named = h3v_leaf(vehicles ? h3v.vehicles[k].path : h3v.weapons[k].path);
+
+		if (named && named[0] && (!strcmp(named, leaf) || (!strncmp(leaf, "h3_", 3) && !strcmp(named, leaf + 3))))
+			from = vehicles ? h3v.vehicles[k].name : h3v.weapons[k].name;
+	}
+	for (k = 0; set && from && k < set->count && !to; k++)
+	{
+		if (!strcmp(set->entries[k].from, from))
+			to = set->entries[k].to;
+	}
+	if (!to || !strcmp(to, from))
+		return NULL;
+	if (!to[0] || !strcmp(to, "none"))
+		return "";
+	for (k = 0; k < count; k++)
+	{
+		if (!strcmp(vehicles ? h3v.vehicles[k].name : h3v.weapons[k].name, to))
+			return vehicles ? h3v.vehicles[k].path : h3v.weapons[k].path;
+	}
+	return "";
 }

@@ -638,6 +638,18 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\modes\shadowrun\game\shadowrun_network.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_network.o
   port\common\modes\shadowrun\game\shadowrun_test_carry.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_test_carry.o
   port\common\modes\shadowrun\game\tag_schema_shadowrun.c -> build\windows64\obj\port\common\modes\shadowrun\game\tag_schema_shadowrun.o
+  port\common\modes\stubbs\game\stubbs_campaign.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_campaign.o
+  port\common\modes\stubbs\game\stubbs_engine.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_engine.o
+  port\common\modes\stubbs\game\stubbs_functions.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_functions.o
+  port\common\modes\stubbs\game\stubbs_horde.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_horde.o
+  port\common\modes\stubbs\game\stubbs_image_effects.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_image_effects.o
+  port\common\modes\stubbs\game\stubbs_looks.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_looks.o
+  port\common\modes\stubbs\game\stubbs_mode.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_mode.o
+  port\common\modes\stubbs\game\stubbs_multiplayer.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_multiplayer.o
+  port\common\modes\stubbs\game\stubbs_player.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_player.o
+  port\common\modes\stubbs\game\stubbs_possession.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_possession.o
+  port\common\modes\stubbs\game\stubbs_regions.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_regions.o
+  port\common\modes\stubbs\game\stubbs_vegetation.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_vegetation.o
   port\linux\game\ai_nav.c -> build\windows64\obj\port\linux\game\ai_nav.o
   port\linux\game\ambient_emitter_lighting.c -> build\windows64\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows64\obj\port\linux\game\ammo_counter_falloff.o
@@ -822,18 +834,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\spv3_mode.c -> build\windows64\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows64\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows64\obj\port\linux\game\structure_culling.o
-  port\linux\game\stubbs_campaign.c -> build\windows64\obj\port\linux\game\stubbs_campaign.o
-  port\linux\game\stubbs_engine.c -> build\windows64\obj\port\linux\game\stubbs_engine.o
-  port\linux\game\stubbs_functions.c -> build\windows64\obj\port\linux\game\stubbs_functions.o
-  port\linux\game\stubbs_horde.c -> build\windows64\obj\port\linux\game\stubbs_horde.o
-  port\linux\game\stubbs_image_effects.c -> build\windows64\obj\port\linux\game\stubbs_image_effects.o
-  port\linux\game\stubbs_looks.c -> build\windows64\obj\port\linux\game\stubbs_looks.o
-  port\linux\game\stubbs_mode.c -> build\windows64\obj\port\linux\game\stubbs_mode.o
-  port\linux\game\stubbs_multiplayer.c -> build\windows64\obj\port\linux\game\stubbs_multiplayer.o
-  port\linux\game\stubbs_player.c -> build\windows64\obj\port\linux\game\stubbs_player.o
-  port\linux\game\stubbs_possession.c -> build\windows64\obj\port\linux\game\stubbs_possession.o
-  port\linux\game\stubbs_regions.c -> build\windows64\obj\port\linux\game\stubbs_regions.o
-  port\linux\game\stubbs_vegetation.c -> build\windows64\obj\port\linux\game\stubbs_vegetation.o
   port\linux\game\tag_schema_opensauce.c -> build\windows64\obj\port\linux\game\tag_schema_opensauce.o
   port\linux\game\team_change.c -> build\windows64\obj\port\linux\game\team_change.o
   port\linux\game\titles.c -> build\windows64\obj\port\linux\game\titles.o

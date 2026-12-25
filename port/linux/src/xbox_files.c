@@ -337,6 +337,11 @@ const char *platform_folder(enum port_folder folder)
 	if (!paths[folder][0])
 	{
 		snprintf(paths[folder], sizeof(paths[folder]), "%s", path);
+#ifdef HALO_SERVER
+		/* (a server plays the data folder's admin/gametypes, never the
+		save folder's: naming that one sends a host to the wrong place) */
+		if (folder != _port_folder_gametypes)
+#endif
 		platform_log("%s folder: %s", port_folder_name(folder), path);
 	}
 	return paths[folder];

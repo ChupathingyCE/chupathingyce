@@ -238,24 +238,6 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
-
-/* port: the tag cache filled with 0xCD before a map's tags and around its
-structure bsps. Halo 3 mode's tag cache in the 64-bit desktop clients is
-larger than most of its levels need, and filled whole it would all be
-memory in use: there the mode fills it, as far as levels have written
-(halo3_mode_tag_cache_fill, FALSE outside Halo 3 mode:
-port/linux/game/halo2_mode.c). A Halo 1 game in a build with the modes
-fills it as a build without them does */
-#ifdef HALO_HALO2
-#define TAG_CACHE_FILL(tag_cache, start, size) \
-	do \
-	{ \
-		if (!(HALO2_MODE() && halo3_mode_tag_cache_fill(tag_cache, start, size))) \
-			csmemset(start, 0xCD, size); \
-	} while (0)
-#else
-#define TAG_CACHE_FILL(tag_cache, start, size) csmemset(start, 0xCD, size)
-#endif
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/common/content/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
@@ -298,6 +280,24 @@ struct cache_file_ce_tag_header
 menus' (cache_file_ce_own_tag_count) */
 static long cache_file_ce_own_tags;
 
+#endif
+
+/* port: the tag cache filled with 0xCD before a map's tags and around its
+structure bsps. Halo 3 mode's tag cache in the 64-bit desktop clients is
+larger than most of its levels need, and filled whole it would all be
+memory in use: there the mode fills it, as far as levels have written
+(halo3_mode_tag_cache_fill, FALSE outside Halo 3 mode:
+port/linux/game/halo2_mode.c). A Halo 1 game in a build with the modes
+fills it as a build without them does */
+#ifdef HALO_HALO2
+#define TAG_CACHE_FILL(tag_cache, start, size) \
+	do \
+	{ \
+		if (!(HALO2_MODE() && halo3_mode_tag_cache_fill(tag_cache, start, size))) \
+			csmemset(start, 0xCD, size); \
+	} while (0)
+#else
+#define TAG_CACHE_FILL(tag_cache, start, size) csmemset(start, 0xCD, size)
 #endif
 
 struct cache_file_header
@@ -603,7 +603,7 @@ unsigned long cache_files_build_tag_cache_size(
 }
 
 /* port: the largest tag cache a map can have here: TAG_CACHE_MAXIMUM_SIZE,
-or in Shadowrun mode its own larger region (port/linux/game/stubbs_mode.c),
+or in Shadowrun mode its own larger region (port/common/modes/stubbs/game/stubbs_mode.c),
 less where the open map's cache starts in it */
 static unsigned long cache_files_tag_cache_maximum_size(
 	boolean open_map)
@@ -800,7 +800,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 
 /* ---------- public code */
 
-#ifdef HALO_CUSTOM_EDITION
+/* (in every build: team_change.c asks it of the consoles without Custom Edition maps too) */
 /* whether the loaded map is a Custom Edition map: its bitmaps' pixels are laid
 out as Halo PC's (xbox_texture_cache.c) */
 boolean cache_file_tags_are_ce(
@@ -808,7 +808,7 @@ boolean cache_file_tags_are_ce(
 {
 	return cache_file_globals.tags_loaded && map_kind_is(MAP_KIND_HALO_PC);
 }
-
+#ifdef HALO_CUSTOM_EDITION
 long cache_file_ce_own_tag_count(
 	void)
 {
@@ -1172,7 +1172,7 @@ void cache_files_enable_writes(
 	void)
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
+	/* port: (Stubbs mode's tag cache is lower: port/common/modes/stubbs/game/stubbs_mode.c) */
 	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
 		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READWRITE);
 #else
@@ -1187,7 +1187,7 @@ void cache_files_disable_writes(
 	void)
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
+	/* port: (Stubbs mode's tag cache is lower: port/common/modes/stubbs/game/stubbs_mode.c) */
 	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
 		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READONLY);
 #else
@@ -2810,9 +2810,9 @@ long scenario_tags_load(
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 			/* port: Stubbs the Zombie's tags in Halo's layouts, in Stubbs
-			mode only (port/linux/game/stubbs_mode.c) */
+			mode only (port/common/modes/stubbs/game/stubbs_mode.c) */
 			stubbs_mode_set_file_reader(cache_file_stubbs_read);
-			/* (and its looks: port/linux/game/stubbs_looks.c, which reads
+			/* (and its looks: port/common/modes/stubbs/game/stubbs_looks.c, which reads
 			fields the conversion may move, so first) */
 			stubbs_looks_convert_tags(tag_cache_base_address, cache_file_globals.header.tag_data_size);
 			stubbs_mode_convert_tags(tag_cache_base_address, cache_file_globals.header.tag_data_size);
@@ -3175,7 +3175,7 @@ boolean scenario_structure_bsp_load(
 	/* port: and checked against its schema, as the map's tags were
 	(port/common/content/game/tag_validate.c) */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (Stubbs mode: port/linux/game/stubbs_mode.c) */
+	/* (Stubbs mode: port/common/modes/stubbs/game/stubbs_mode.c) */
 	stubbs_mode_convert_structure_bsp(xbox_pointer(reference->base_address), reference->file_size);
 #endif
 #ifndef HALO_CONSOLE_NO_TAG_VALIDATE

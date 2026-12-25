@@ -9,6 +9,13 @@ The player shield's look, Classic or Enhanced (shield_look.c).
 
 struct render_model_effect;
 
+#ifdef HALO_CONSOLE_NO_SHIELD_LOOK
+/* (a console keeps Classic: halo_port_features.h) */
+#define shield_look_update() ((void)0)
+#define shield_look_apply(object_index, model_index, nodes, effect) ((void)0)
+#define shield_look_reset() ((void)0)
+#define shield_look_wanted() FALSE
+#else
 /* (each frame, before any view is drawn) the player's choice and the host's
 permission, read once for the frame */
 void shield_look_update(void);
@@ -21,5 +28,6 @@ void shield_look_apply(long object_index, long model_index, real_matrix4x3 const
 void shield_look_reset(void);
 /* the player's choice, display.shield_look = "enhanced" */
 boolean shield_look_wanted(void);
+#endif
 
 #endif

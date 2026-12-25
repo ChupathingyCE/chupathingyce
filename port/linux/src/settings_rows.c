@@ -20,6 +20,9 @@ a preset of its own the same way (config_lighting_shown).
 
 #include "settings_rows.h"
 #include "steam_client_bridge.h"
+#ifdef HALO_HALO2
+#include "halo2_files.h"
+#endif
 #include "workshop_decisions.h"
 #include "port_config.h"
 #ifdef HALO_PORT_MODERN_LIGHTING
@@ -172,6 +175,14 @@ static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX,
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
 value is the Xbox's, menu_tags.c's menus_chosen) */
 static const char *const menus_choices[] = { "chupathingy", "xbox", NULL };
+#ifdef HALO_HALO2
+/* (each game's one row on PLAY: the set of its files it plays, offered
+only with both here, row_shown) */
+static const char *const halo2_menus_choices[] = { "xbox", "mcc", NULL };
+static const char *const halo2_menus_names[] = { "XBOX", "MCC", NULL };
+static const char *const halo3_menus_choices[] = { "xbox360", "mcc", NULL };
+static const char *const halo3_menus_names[] = { "XBOX 360", "MCC", NULL };
+#endif
 /* display.menus_engine's: the pages of widgets, or the overlay's (menu_screens.c) */
 static const char *const menus_engine_choices[] = { "widgets", "overlay", NULL };
 static const char *const menus_engine_names[] = { "CLASSIC", "NEW", NULL };
@@ -405,6 +416,12 @@ static const struct settings_row settings_rows[] =
 	/* (read when a settings page opens: the next one, no restart) */
 	{ _in_display | _in_guide, "MENUS ENGINE", "display.menus_engine", _kind_choices, menus_engine_choices,
 	  menus_engine_names, 0, 0 },
+#ifdef HALO_HALO2
+	{ _in_display | _in_guide, "HALO 2 MENUS", "halo2.menus", _kind_choices, halo2_menus_choices, halo2_menus_names,
+	  _restart_in_game, 0 },
+	{ _in_display | _in_guide, "HALO 3 MENUS", "halo3.menus", _kind_choices, halo3_menus_choices, halo3_menus_names,
+	  _restart_in_game, 0 },
+#endif
 #ifdef HALO_TITLE_CHOICE
 	{ _in_display, "TITLE FONT", "display.title_font", _kind_choices, title_font_choices, NULL, 0, 0 },
 #endif
@@ -928,6 +945,15 @@ static int row_shown(int row)
 		if (level < settings_key_hdr_level(settings_rows[row].key))
 			return 0;
 	}
+#ifdef HALO_HALO2
+	/* (HALO 2 MENUS, HALO 3 MENUS: only with both of the game's sets of
+	files here; with one, that one plays and there is nothing to pick) */
+	if ((!strcmp(settings_rows[row].key, "halo2.menus") && halo2_files_row_choices(2) < 2) ||
+		(!strcmp(settings_rows[row].key, "halo3.menus") && halo2_files_row_choices(3) < 2))
+	{
+		return 0;
+	}
+#endif
 	/* (Workshop maps: where the Guide has WORKSHOP, MCC on this computer) */
 	if (!workshop_offered && !strcmp(settings_rows[row].key, "game.workshop_maps"))
 		return 0;
@@ -1060,7 +1086,8 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 
 static const char *const display_lines[] =
 {
-	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
+	"#MENUS", "display.menus", "display.menus_engine", "halo2.menus", "halo3.menus", "display.theme",
+	"delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
 	"#VIEW", "display.field_of_view", "display.max_fps",
 	/* (Apple's Metal HUD, the frame rate's and frame time's: macOS with
@@ -2210,6 +2237,10 @@ static const struct
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },
 	{ "network.late_join_hold", "LATE JOINERS WAIT", "Players who join late watch until the next game.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "network.host_migration", "HOST MIGRATION", "Halo 3 LAN games go on with a new host when the host leaves.", NULL,
+	  NULL, NULL },
+#endif
 	{ "network.air_turn_aim", "MID-AIR AIM FIX", "A shot fired turned around in the air goes where you aim.", NULL,
 	  NULL, NULL },
 	{ "network.item_respawn", "ITEM RESPAWN", "Seconds between weapon and powerup respawns in games you host.",

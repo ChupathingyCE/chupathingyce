@@ -2824,6 +2824,7 @@ void network_game_client_rejected_by_game(
 	if (network_game_client_opence_refusal(rejection_code))
 	{
 		csprintf(network_game_client_refusal_text, "%s", network_game_client_opence_refusal(rejection_code));
+		HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(network_game_client_refusal_text)))) /* port (Halo 3 mode with its front end: said in the front end's own dialog, port/linux/game/halo2_mode.c) */
 		platform_show_message(JOIN_FAILED_TITLE, network_game_client_refusal_text);
 	}
 	/* port: the join went to the pregame screen at once (and a machine
@@ -3917,6 +3918,7 @@ static void network_game_client_refuse(
 	if (tell)
 	{
 		csprintf(message, "%s\n\n%s%s%s", JOIN_REASON_TEXT(reason), hint, details[0] ? "\n\n" : "", details);
+		HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(message)))) /* port (Halo 3 mode with its front end: said in the front end's own dialog, port/linux/game/halo2_mode.c) */
 		platform_show_message(JOIN_FAILED_TITLE, message);
 	}
 }
@@ -3941,6 +3943,7 @@ static void network_game_client_refuse_text(
 	if (tell)
 	{
 		csprintf(message, "%s\n\n%s", reason, hint);
+		HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(message)))) /* port (Halo 3 mode with its front end: said in the front end's own dialog, port/linux/game/halo2_mode.c) */
 		platform_show_message(JOIN_FAILED_TITLE, message);
 	}
 }
@@ -4781,5 +4784,64 @@ static void network_game_client_delta_frame(
 	shadowrun_network_console_link_client_frame(joined && host && !network_game_client_joined_delta,
 		(unsigned long)host, network_game_client_get_machine_index(client));
 #endif
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- port: this machine's connection moved to another host of the
+game it is in (Halo 3 mode's host migration,
+port/linux/game/halo2/h3_host_migration.c; no other game calls it)
+
+The client stays in the game (its lobby, the game under way or the scores
+after it) with its game record, machine index and
+players: only its connection changes, from the host that is gone to the
+machine at the address (host byte order) and port. The connect blocks as a
+join's does. FALSE: not in a game, or no connection made (the client is
+left as it was, its connection closed). */
+boolean network_game_client_port_move_to_host(
+	unsigned long address,
+	word port)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	struct transport_address host_address;
+
+	if (!client || !client->connection || (client->state != _network_game_client_state_pregame &&
+		client->state != _network_game_client_state_ingame && client->state != _network_game_client_state_postgame))
+	{
+		return FALSE;
+	}
+	/* (every try: what is left of the old connection, or of a try that did
+	not reach the machine, is let go - a datagram endpoint connected twice
+	without it is left blocking, and each frame then waits on its reads) */
+	if (!network_connection_disconnect(client->connection))
+	{
+		network_event("moving to another host: the old connection did not close");
+		return FALSE;
+	}
+	csmemset(&host_address, 0, sizeof(host_address));
+	host_address.address.long_words[0] = address;
+	host_address.port = port;
+	host_address.address_length = IPV4_ADDRESS_LENGTH;
+	if (!network_connection_connect(client->connection, &host_address, 0))
+	{
+		network_event("moving to another host: no connection to %s", transport_address_to_string(&host_address));
+		return FALSE;
+	}
+	network_connection_keep_alive(client->connection);
+	client->connection_silent = FALSE;
+	/* (the new host counts its updates from its own number) */
+	client->next_update_number = 0;
+	network_game_client_listening.listening = FALSE;
+	network_event("moved to another host of this game @ %s", transport_address_to_string(&host_address));
+	return TRUE;
+}
+
+/* whether this machine's client is in a game under way (not searching, joining, in a lobby or at the scores) */
+boolean network_game_client_port_in_game(
+	void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+
+	return client && client->state == _network_game_client_state_ingame;
 }
 #endif

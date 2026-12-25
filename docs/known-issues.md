@@ -67,7 +67,10 @@ Found something that isn't here? Post it in #bug-reports on the
 
 ## Halo 2 and Halo 3 online
 
-- If the host leaves, the game ends: there's no host migration yet
+- If the host leaves, the game ends, unless `network.host_migration` is on
+  (Halo 3 only, LAN games, off by default: another player's machine takes the
+  game, its lobby or its scores screen over, bots included; a host lost while
+  a level loads still ends the game). Halo 2 has no host migration yet
   ([#3393](https://github.com/ChupathingyCE/chupathingyce/issues/3393)).
 - A joining player whose first frame takes more than 15 seconds is dropped
   ([#3423](https://github.com/ChupathingyCE/chupathingyce/issues/3423)).

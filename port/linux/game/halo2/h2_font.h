@@ -52,6 +52,7 @@ struct h2_font_atlas_glyph
 {
 	short x, y, width, height;      /* (on the page; width 0: none drawn) */
 	real advance, origin_x, origin_y; /* (the left from the pen, the top above the baseline) */
+	real origin_step;               /* (the Xbox disc's Conduit, h2_hud.c's and h2_menu.c's lines: what a glyph steps on by past its advance - its origin where that is to the right) */
 };
 
 struct h2_font_atlas

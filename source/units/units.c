@@ -648,6 +648,7 @@ symbols in this file:
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "units.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "networking/opence_wire.h" /* port: OpenCE's optional rules */
 
@@ -3135,6 +3136,12 @@ boolean unit_can_enter_seat(
 	unit = unit_get(unit_index);
 	target_unit = unit_get(target_unit_index);
 
+#ifdef HALO_GAME_BROWSER
+	/* port: a mode's player who takes no seat (Infection's zombies:
+	game_modes.c) */
+	if (game_mode_refuses_seat(unit_index))
+		result = FALSE;
+#endif
 	if (unit_index==target_unit_index)
 	{
 		result = FALSE;
@@ -9398,7 +9405,7 @@ void unit_cause_player_melee_damage(
 	facing = &unit->unit.aiming_vector;
 #ifdef HALO_GAME_BROWSER
 	melee_reach = unit->unit.player_index!=NONE ?
-		game_engine_traits_melee_multiplier(unit->unit.player_index) : 1.f;
+		game_mode_melee_reach_multiplier(unit->unit.player_index) : 1.f;
 #endif
 
 	{
@@ -9430,7 +9437,7 @@ void unit_cause_player_melee_damage(
 					((real)outer_index * perpendicular.k + (real)inner_index * cross.k) * 0.1f;
 				HALO2({ boolean h2_spec_melee_pyramid_ray(long, long, long, real_vector3d *); /* port: a Halo 2 weapon's strike reaches over its damage pyramid (h2_spec_play.c) */ h2_spec_melee_pyramid_ray(unit_index, outer_index, inner_index, &ray); })
 #ifdef HALO_GAME_BROWSER
-				/* port: a Bomb game type's melee reach trait (game_engine_bomb.c) */
+				/* port: the traits' melee reach (game_modes.c: a Bomb game type's) */
 				if (melee_reach!=1.f)
 					scale_vector3d(&ray, melee_reach, &ray);
 #endif
@@ -9466,7 +9473,13 @@ void unit_cause_player_melee_damage(
 						struct object_datum *hit_object = object_get(hit_object_index);
 
 						if (hit_object->object.type!=_object_type_weapon &&
-							hit_object->object.parent_object_index!=NONE)
+							hit_object->object.parent_object_index!=NONE
+#ifdef HALO_GAME_BROWSER
+							/* port: a mode's blow that strikes the rider
+							itself (Infection's zombie: game_modes.c) */
+							&& !game_mode_melee_strikes_rider(unit_index, hit_object_index)
+#endif
+							)
 						{
 							hit_object_index = hit_object->object.parent_object_index;
 							hit_object = object_get(hit_object_index);
@@ -12678,6 +12691,32 @@ void unit_network_forget_weapon(
 		unit->unit.current_weapon_index = NONE;
 	if (unit->unit.desired_weapon_index == slot || unit->unit.desired_weapon_index == NONE)
 		unit->unit.desired_weapon_index = unit_weapon_next_index(unit_index, NONE, 0);
+}
+
+/* port: the game modes layer's host-given weapons (source/game/game_modes.c):
+every weapon of the unit gone, the one in hand too (unit_delete_all_weapons
+keeps that one), each let go of as a drop lets go of it and then deleted,
+so the next one given is the unit's only weapon */
+void unit_port_delete_weapons(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index == NONE)
+			continue;
+		if (unit->unit.current_weapon_index == slot)
+			first_person_weapon_message_from_unit(unit_index, 13);
+		unit_drop_item(unit_index, weapon_index);
+		unit->unit.weapon_object_indices[slot] = NONE;
+		object_delete(weapon_index);
+	}
+	unit->unit.current_weapon_index = NONE;
+	unit->unit.desired_weapon_index = NONE;
 }
 
 /* port: a weapon a unit holds, let go of before a script moves it

@@ -121,8 +121,8 @@ symbols in this file:
 #ifdef HALO_PORT_CHAT
 #include "chat.h" /* port: port/linux/game/chat.c */
 #endif
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "text/font_group.h"
 #include "text/text_group.h"
@@ -1589,7 +1589,7 @@ void hud_draw_screen(
 			{
 				/* port: Stubbs's weapon HUDs are laid out his own way (the dam's
 				track halted drawing one): his HUD is stubbs_player_hud_draw's
-				(Stubbs mode only: port/linux/game/stubbs_player.c) */
+				(Stubbs mode only: port/common/modes/stubbs/game/stubbs_player.c) */
 				if (!stubbs_mode_active() && !shadowrun_mode_hud_replaces_stock() &&
 					!HALO2_HUD_DRAWN(render.local_player_index, player->unit_index))
 					hud_render_weapon_interface(player);
@@ -1612,7 +1612,7 @@ void hud_draw_screen(
 		{
 			hud_play_unit_sounds(player, FALSE);
 		}
-		/* port: Stubbs mode's HUD (port/linux/game/stubbs_player.c) */
+		/* port: Stubbs mode's HUD (port/common/modes/stubbs/game/stubbs_player.c) */
 		if (stubbs_mode_active() && hud_scripted_globals->show_hud && player->unit_index != NONE &&
 			!cinematic_in_progress())
 		{

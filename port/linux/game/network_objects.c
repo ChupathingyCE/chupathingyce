@@ -48,6 +48,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "cseries.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game/players.h"
 #include "networking/network_game_globals.h"
 #include "scenario/scenario.h"
@@ -2013,7 +2014,7 @@ static void distributed_host_send_inventories(
 		sent all the same: a client's copy of the unit starts with the unit's
 		own grenades, which the host's count of none takes away) */
 #ifdef HALO_GAME_BROWSER
-		if (unit->unit.player_index != NONE && game_engine_traits_active())
+		if (unit->unit.player_index != NONE && game_mode_traits_active())
 			carries = TRUE;
 #endif
 		if (carries)
@@ -5080,5 +5081,54 @@ word network_objects_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (network_distributed_take_over: Halo 3 mode's host migration) this
+machine, a client until now, is the host: the host's lists as a new game
+starts them (nothing told, so every object here is told at the next tick,
+and sent whole to each machine at its ready), the client's tables emptied
+(the objects the old host told it of are this host's own now, at the
+indices every machine has them at), and its own objects - projectiles and
+effects in the client's half of the array - left to end by themselves */
+void network_objects_take_over(
+	void)
+{
+	long absolute_index;
+	short machine_index;
+	short index;
+
+	csmemset(objects_host_inventories, 0, sizeof(objects_host_inventories));
+	host_damage_animation_count = 0;
+	objects_client_tables_empty();
+	for (absolute_index = 0; absolute_index < MAXIMUM_TRACKED_OBJECTS; absolute_index++)
+	{
+		objects_host_told[absolute_index] = NONE;
+		objects_host_state_moving[absolute_index] = FALSE;
+		objects_host_rest_times[absolute_index] = NONE;
+		objects_host_last_objects[absolute_index] = NONE;
+		objects_host_inventories[absolute_index].carried_time = NONE;
+		objects_host_inventories[absolute_index].ammunition_time = NONE;
+	}
+	objects_host_told_count = 0;
+	objects_host_resting_cursor = 0;
+	objects_host_viewers.count = 0;
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+		objects_host_machines[machine_index].time = NONE;
+	csmemset(objects_host_vehicle_predictions, 0, sizeof(objects_host_vehicle_predictions));
+	for (index = 0; index < MAXIMUM_TRACKED_PLAYERS; index++)
+	{
+		objects_host_vehicle_predictions[index].accepted_vehicle_index = NONE;
+		objects_host_vehicle_predictions[index].ground_vehicle_index = NONE;
+		objects_host_vehicle_predictions[index].rest_vehicle_index = NONE;
+	}
+	objects_client_pending_inventory_count = 0;
+	objects_client_synchronized = FALSE;
+	objects_client_local_allocation = FALSE;
+	objects_client_creating_index = NONE;
+	objects_client_creating = FALSE;
+	objects_client_deleting = FALSE;
+	objects_client_new_object_count = 0;
 }
 #endif

@@ -213,10 +213,9 @@ modes field, docs/delta/peer.md, "Game modes"): a bit a game type it plays by
 OpenCE's version 35 rules. A host's game needs the bits of its mode and of
 Hardcore (network_rules_modes_needed); a machine without them is refused
 (network_rules_mode_refusal). NETWORK_RULES_MODES_PLAYED is what this build
-plays: SWAT and Hardcore where their rules are compiled in (source/game/
-game_modes.c, HALO_GAME_BROWSER: docs/modes.md), none elsewhere (the
-consoles, which leave such a game with the plain notice); Gun Game and
-Infection are left */
+plays: SWAT, Hardcore, Gun Game and Infection where their rules are compiled
+in (source/game/game_modes.c, HALO_GAME_BROWSER: docs/modes.md), none
+elsewhere (the consoles, which leave such a game with the plain notice) */
 enum
 {
 	NETWORK_RULES_MODES_SWAT = 0x01,
@@ -225,7 +224,8 @@ enum
 	NETWORK_RULES_MODES_INFECTION = 0x08
 };
 #ifdef HALO_GAME_BROWSER
-#define NETWORK_RULES_MODES_PLAYED (NETWORK_RULES_MODES_SWAT | NETWORK_RULES_MODES_HARDCORE)
+#define NETWORK_RULES_MODES_PLAYED \
+	(NETWORK_RULES_MODES_SWAT | NETWORK_RULES_MODES_HARDCORE | NETWORK_RULES_MODES_GUN_GAME | NETWORK_RULES_MODES_INFECTION)
 #else
 #define NETWORK_RULES_MODES_PLAYED 0
 #endif
@@ -289,6 +289,195 @@ char const *network_rules_modes_name(unsigned needed);
 before Hardcore's), or NULL when it plays all of it: the reason a client of
 this build leaves such a game */
 char const *network_rules_modes_unplayed(unsigned needed);
+
+/* ---------- the game modes' rules (docs/modes.md): Gun Game
+
+OpenCE's version 35 rules, written from our own specification of them. What
+needs no game to decide is here: Gun Game's weapon list, its levels, when
+a weapon is spent and what a death does to a score.
+source/game/game_modes.c asks. */
+
+/* Gun Game's weapons, strongest first: the eight a custom loadout names */
+enum
+{
+	NETWORK_RULES_GUN_ROCKET_LAUNCHER = 0,
+	NETWORK_RULES_GUN_SHOTGUN,
+	NETWORK_RULES_GUN_SNIPER_RIFLE,
+	NETWORK_RULES_GUN_PLASMA_RIFLE,
+	NETWORK_RULES_GUN_ASSAULT_RIFLE,
+	NETWORK_RULES_GUN_NEEDLER,
+	NETWORK_RULES_GUN_PLASMA_PISTOL,
+	NETWORK_RULES_GUN_PISTOL,
+	NETWORK_RULES_GUN_GAME_WEAPONS
+};
+/* the weapon order byte */
+enum
+{
+	NETWORK_RULES_WEAPON_ORDER_STRONGEST = 0,
+	NETWORK_RULES_WEAPON_ORDER_WEAKEST,
+	NETWORK_RULES_WEAPON_ORDER_RANDOM
+};
+/* a game's weapon list: of the eight, those the map has (has: a bit each,
+by its number above), strongest first, or weakest first; a random game's is
+the strongest first one, which its host then shuffles
+(network_rules_gun_game_shuffle) and no other machine can know: only its
+length counts there. Returns the length, 0 for a map with none of them */
+int network_rules_gun_game_list(unsigned has, int order, uint8_t *list);
+/* the host's shuffle of a random game's list: random(context, count) is a
+number from 0 to count - 1, of a source the game's machines do not share */
+void network_rules_gun_game_shuffle(uint8_t *list, int length, unsigned (*random)(void *context, unsigned count),
+	void *context);
+/* a player's level, by their Slayer score: 0 to the list's last */
+int network_rules_gun_game_level(long score, int length);
+/* whether the weapon in hand is spent, so the host gives another: one whose
+magazines hold rounds with none loaded and none carried; one without (a
+battery's) with the battery used up, once it is a second old (version 39) */
+int network_rules_gun_game_spent(int holds_rounds, int rounds_loaded, int rounds_carried, float battery_used,
+	long age_ticks, int ticks_per_second);
+/* the dead player's score after a death, the host's: a melee kill by
+another (no friendly fire) takes a score above 0 back one where the game's
+option says so; and no score stays below 0 */
+long network_rules_gun_game_death_score(long score, int melee, int friendly_fire, int suicide, int demotes);
+
+
+/* ---------- Infection (docs/modes.md)
+
+Team Slayer with the further options' mode byte 2: the humans are the red
+team and the zombies the blue. The host runs the round and tells it in a
+state of its own, which its game type's network state carries in place of
+Slayer's; every machine makes of it each player's team, speed, colors and
+shields, and what a zombie may not do. All of it as OpenCE's hosts and
+clients have it since their version 35, from our own specification. */
+
+/* the state: 1,556 bytes, little-endian whatever the machine */
+#define NETWORK_RULES_INFECTION_SLOTS 128
+#define NETWORK_RULES_INFECTION_HEADER_SIZE 0x14
+#define NETWORK_RULES_INFECTION_ENTRY_SIZE 12
+#define NETWORK_RULES_INFECTION_STATE_SIZE \
+	(NETWORK_RULES_INFECTION_HEADER_SIZE + NETWORK_RULES_INFECTION_SLOTS * NETWORK_RULES_INFECTION_ENTRY_SIZE)
+#define NETWORK_RULES_INFECTION_MAXIMUM_SCORE 1000000
+#define NETWORK_RULES_INFECTION_NAME_UNITS 12
+enum
+{
+	NETWORK_RULES_INFECTION_WAITING = 0,
+	NETWORK_RULES_INFECTION_COUNTDOWN,
+	NETWORK_RULES_INFECTION_ACTIVE,
+	NETWORK_RULES_INFECTION_FINISHED,
+	NETWORK_RULES_INFECTION_PHASES
+};
+enum
+{
+	NETWORK_RULES_INFECTION_NOBODY = 0,
+	NETWORK_RULES_INFECTION_HUMAN,
+	NETWORK_RULES_INFECTION_ZOMBIE,
+	NETWORK_RULES_INFECTION_ROLES
+};
+/* (the winner: a role's team, humans 0 and zombies 1, or none) */
+#define NETWORK_RULES_INFECTION_NO_WINNER (-1)
+
+struct network_rules_infection_entry
+{
+	uint32_t identity;
+	int32_t score;
+	uint8_t role;
+};
+
+struct network_rules_infection_state
+{
+	/* the games-played count of the game it belongs to */
+	int32_t game;
+	/* raised by the host on every change */
+	int32_t revision;
+	int32_t phase;
+	/* the game tick the phase began at */
+	int32_t phase_tick;
+	int32_t winner;
+	struct network_rules_infection_entry entries[NETWORK_RULES_INFECTION_SLOTS];
+};
+
+/* a player's identity: a hash of its network player record's name (all 12
+UTF-16 units as the record carries them, little-endian, what follows the
+name's end included), machine, controller and place in the list; never 0 */
+uint32_t network_rules_infection_identity(uint8_t const *name, unsigned machine, unsigned controller,
+	unsigned list_index);
+/* the state's bytes (NETWORK_RULES_INFECTION_STATE_SIZE of them) */
+void network_rules_infection_write(struct network_rules_infection_state const *state, uint8_t *bytes);
+/* a host's state as a client takes it: whole, or not at all. game: the
+client's own games-played count; first: no state of this game taken yet;
+last_revision: the last taken one's. 1 when every check passes */
+int network_rules_infection_read(uint8_t const *bytes, size_t size, int32_t game, int first, int32_t last_revision,
+	struct network_rules_infection_state *state);
+/* a player's entry, if the slot's is theirs (a slot a newcomer took is not
+the player who left it); NULL else */
+struct network_rules_infection_entry const *network_rules_infection_entry_of(
+	struct network_rules_infection_state const *state, int slot, uint32_t identity);
+/* a team's score: the sum of its role's entries; a role's team (humans red,
+0, zombies blue, 1; NONE, -1, for nobody) */
+long network_rules_infection_team_score(struct network_rules_infection_state const *state, int role);
+int network_rules_infection_role_team(int role);
+/* the ticks left on the clock: the limit, less the time since the round
+became active (the whole limit before it does; 0 for no limit) */
+long network_rules_infection_ticks_left(struct network_rules_infection_state const *state, long limit_ticks,
+	long tick);
+
+/* a melee blow on a unit that rides a seat: the game's blow strikes the
+vehicle it rides, but a zombie's with its skull, in the active round,
+strikes a living human in a seat that shows. 1 when the blow is the
+rider's */
+struct network_rules_infection_blow
+{
+	int phase;
+	int striker_role;
+	int striker_holds_skull;
+	int rider_role;
+	int rider_alive;
+	/* the rider is a biped in a seat of a vehicle */
+	int rider_in_vehicle_seat;
+	/* the seat is hidden (its definition's invisible flag) */
+	int seat_hidden;
+};
+int network_rules_infection_blow_strikes_rider(struct network_rules_infection_blow const *blow);
+
+/* the round, the host's. Its options are the game's further options (the
+first zombies, the countdown) and the variant's time limit */
+struct network_rules_infection_round
+{
+	struct network_rules_infection_state state;
+	int first_zombies;
+	long countdown_ticks;
+	/* (0: none) */
+	long limit_ticks;
+};
+/* what a tick of the round did */
+enum
+{
+	NETWORK_RULES_INFECTION_NOTHING = 0,
+	/* the countdown began */
+	NETWORK_RULES_INFECTION_COUNTING,
+	/* the first zombies were picked (picked: their slots): give them skulls */
+	NETWORK_RULES_INFECTION_PICKED,
+	/* the round is over (the state's winner) */
+	NETWORK_RULES_INFECTION_OVER
+};
+void network_rules_infection_round_new(struct network_rules_infection_round *round, int32_t game, int first_zombies,
+	int countdown_seconds, long limit_ticks, int ticks_per_second, long tick);
+/* a player in (a human before the round is active, a zombie from then on)
+and out (its entry cleared) */
+void network_rules_infection_round_joined(struct network_rules_infection_round *round, int slot, uint32_t identity);
+void network_rules_infection_round_left(struct network_rules_infection_round *round, int slot);
+/* a death in the active round: a human killed by a zombie, by themselves or
+by the world (killer_slot -1) turns; one killed by a human does not; a
+killer of the other side scores 1. Returns whether the dead player turned */
+int network_rules_infection_round_killed(struct network_rules_infection_round *round, int dead_slot,
+	int killer_slot);
+/* a tick: alive is a byte a slot, non-zero for a player with a living
+unit; has_ball whether the map has a skull to give; random as Gun Game's
+shuffle's; picked takes up to 16 slots */
+int network_rules_infection_round_tick(struct network_rules_infection_round *round, long tick,
+	uint8_t const *alive, int has_ball, unsigned (*random)(void *context, unsigned count), void *context,
+	uint8_t *picked, int *picked_count);
+/* the round over with no winner (a skull that cannot be given) */
+void network_rules_infection_round_abandon(struct network_rules_infection_round *round, long tick);
 
 /* the host's shield effects (message 91, reliable, to a client): the header,
 the effects as a 16-bit value (0 stock to 6; 6 leaves each machine its own player's look) and 16 bits that are 0 */

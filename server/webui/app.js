@@ -166,7 +166,8 @@
     // (the tabs a role has)
     document.querySelectorAll('.tabs button').forEach((node) => {
       const needs = parseInt(node.dataset.needs || '0', 10);
-      node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account');
+      node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account') ||
+        !panelsOf(node.dataset.tab).length;
     });
     show(data.restricted ? 'This server requires a second factor: set one up under My account first.' : '');
     nudge();
@@ -230,10 +231,31 @@
       }));
       const active = playlists.find((list) => list.active);
       if (active) $('first-run-playlist').value = active.name;
+      firstRunGames();
       $('first-run-name').focus();
     } catch (error) {
       if (error instanceof Unauthorized) return loggedOut(error.message);
       $('first-run-error').textContent = error.message;
+    }
+  }
+
+  // the chosen playlist's games, under its select
+  async function firstRunGames() {
+    const name = $('first-run-playlist').value;
+    const games = $('first-run-games');
+    if (!name) {
+      games.replaceChildren();
+      return;
+    }
+    try {
+      const list = await query('sv_playlist ' + name);
+      if ($('first-run-playlist').value !== name) return;
+      games.replaceChildren(...(list.entries || []).map((entry) => {
+        return element('li', typeWords(entry.game_type) + ' on ' + entry.map);
+      }));
+    } catch (error) {
+      if (error instanceof Unauthorized) return loggedOut(error.message);
+      games.replaceChildren();
     }
   }
 
@@ -410,6 +432,7 @@
   // ---------- tabs
 
   const loaders = {
+    // (by panel: a tab loads each of its panels, panelsOf)
     status: loadStatus,
     players: loadPlayers,
     maps: loadMaps,
@@ -425,18 +448,34 @@
     account: loadAccount,
   };
 
+  // a tab's panels the role may see, in the page's order: its own, and
+  // those that name it (data-in), each with its own data-needs
+  function panelsOf(name) {
+    return Array.from(document.querySelectorAll('[data-panel]')).filter((node) => {
+      const needs = parseInt(node.dataset.needs || '0', 10);
+      return (node.dataset.in || node.dataset.panel) === name && !(needs && session && !can(needs));
+    }).map((node) => node.dataset.panel);
+  }
+
+  // a panel's own name (an old link's #bans, #history) opens its tab, at it
   function select(name) {
-    if (!loaders[name]) name = 'status';
+    const panel = loaders[name] ? document.querySelector('[data-panel="' + name + '"]') : null;
+    const wanted = panel && panel.dataset.in ? name : '';
+    if (wanted) name = panel.dataset.in;
+    else if (!document.querySelector('.tabs [data-tab="' + name + '"]')) name = 'status';
     tab = name;
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
     document.querySelectorAll('.tabs button').forEach((node) => {
       node.setAttribute('aria-selected', node.dataset.tab === name ? 'true' : 'false');
     });
+    const shown = panelsOf(name);
     document.querySelectorAll('[data-panel]').forEach((node) => {
-      node.hidden = node.dataset.panel !== name;
+      node.hidden = !shown.includes(node.dataset.panel);
     });
     show('');
-    refresh(false);
+    refresh(false).then(() => {
+      if (wanted && tab === name) document.querySelector('[data-panel="' + wanted + '"]').scrollIntoView({ block: 'start' });
+    });
   }
 
   function stopPolling() {
@@ -449,11 +488,18 @@
     stopPolling();
     if (!csrf) return;
     const current = tab;
-    try {
-      await loaders[current](background);
-    } catch (error) {
-      failed(error);
-      if (error instanceof Unauthorized) return;
+    // (every panel of the tab; a background refresh, the first alone: the
+    // status, the players or the log)
+    // (one panel's failure leaves the others shown)
+    const panels = panelsOf(current);
+    for (const name of background ? panels.slice(0, 1) : panels) {
+      try {
+        await loaders[name](background);
+      } catch (error) {
+        failed(error);
+        if (error instanceof Unauthorized) return;
+      }
+      if (current !== tab) break;
     }
     const linking = current === 'settings' && linkState === 'linking';
     if (csrf && current === tab && (current === 'status' || current === 'players' || current === 'log' || linking)) {
@@ -1718,9 +1764,50 @@
     const holders = $('holders-body');
     holders.replaceChildren();
     $('mod-add-form').hidden = !owner;
+    $('people-players').hidden = !owner;
     if (owner) {
-      const list = await api('/v1/moderators');
+      const [list, players] = await Promise.all([api('/v1/moderators'), api('/v1/players')]);
       showHolders(list);
+      showPeoplePlayers(players);
+    }
+  }
+
+  // the players in the game, each given a role in one click once their game
+  // has proved who they are (a moderator key, or a Delta profile)
+  function showPeoplePlayers(data) {
+    const body = $('people-players-body');
+    body.replaceChildren();
+    const players = data.players || [];
+    $('people-players-count').textContent = String(players.length);
+    if (!players.length) {
+      const row = element('tr');
+      const cell = element('td', 'Nobody is in the game.', 'empty');
+      cell.colSpan = 5;
+      row.append(cell);
+      body.append(row);
+      return;
+    }
+    players.forEach((player) => {
+      const row = element('tr');
+      const actions = element('td', null, 'actions');
+      const role = player.role && player.role !== 'none' ? player.role : '';
+      const signed = player.profile ? '@' + player.profile : player.moderator_key ? 'moderator key' : '';
+      if (signed) {
+        if (role !== 'admin' && role !== 'owner') actions.append(button('Make admin', 'small primary', () => giveRole(player, 'admin')));
+        if (!role) actions.append(button('Make moderator', 'small', () => giveRole(player, 'moderator')));
+      }
+      row.append(element('td', player.number, 'num'), element('td', player.name), element('td', role || '-'),
+        element('td', signed || 'not yet'), actions);
+      body.append(row);
+    });
+  }
+
+  async function giveRole(player, role) {
+    try {
+      if (!(await stillThere(player))) return;
+      await peopleLine('sv_mod_add ' + player.number + ' ' + role);
+    } catch (error) {
+      failed(error);
     }
   }
 
@@ -1845,23 +1932,65 @@
     const data = await api('/v1/session');
     session = data;
     $('account-facts').replaceChildren(element('dt', 'Name'), element('dd', data.name), element('dt', 'Role'), element('dd', data.role));
-    $('totp-state').textContent = data.totp ? 'On: logins ask for a code from your authenticator app.' : 'Off. A second factor keeps your account safe if your password leaks.';
-    $('totp-begin').hidden = !!data.totp;
+    // (the second factor: the box is its state. Ticking it shows the QR
+    // code and asks for a first code; clearing it asks for the password and
+    // a code)
+    $('totp-toggle').checked = !!data.totp;
+    $('totp-setup').hidden = true;
+    $('totp-off-form').hidden = true;
+    $('totp-facts').hidden = !data.totp || !$('totp-recovery').hidden;
+    $('totp-left').textContent = String(data.recovery_codes || 0);
     $('bind-state').textContent = data.key
       ? 'Your account is bound to your game (moderator key ' + data.key.slice(0, 8) + '...): in the game, your role is your account\'s.'
       : 'Bind your account to your Chupathingy game, so it has your role in the game: join the server, find your number in Players, and ask your game; it asks you to confirm.';
     $('unbind').hidden = !data.key;
   }
 
-  async function totpBegin() {
+  async function totpToggle() {
+    const on = $('totp-toggle').checked;
+    $('totp-setup').hidden = true;
+    $('totp-off-form').hidden = true;
+    if (on === !!session.totp) return;
+    if (!on) {
+      $('totp-off-form').hidden = false;
+      $('totp-off-password').focus();
+      return;
+    }
     try {
       const data = await api('/v1/account/totp/begin', { body: {} });
       $('totp-setup').hidden = false;
       $('totp-secret').textContent = data.secret;
       drawQr($('totp-qr'), data.qr);
+      $('totp-code').focus();
+    } catch (error) {
+      $('totp-toggle').checked = false;
+      failed(error);
+    }
+  }
+
+  async function totpDisable(event) {
+    event.preventDefault();
+    try {
+      const data = await api('/v1/account/totp/disable', {
+        body: { password: $('totp-off-password').value, code: $('totp-off-code').value.trim() },
+      });
+      $('totp-off-password').value = '';
+      $('totp-off-code').value = '';
+      show(data.message);
+      await loadAccount();
     } catch (error) {
       failed(error);
     }
+  }
+
+  // the recovery codes, shown once as the second factor is turned on, until
+  // "Saved"
+  function showRecovery(codes) {
+    const list = $('totp-recovery-list');
+    list.replaceChildren();
+    codes.forEach((code) => list.append(element('li', code)));
+    $('totp-recovery').hidden = false;
+    $('totp-facts').hidden = true;
   }
 
   function drawQr(canvas, rows) {
@@ -1889,6 +2018,7 @@
       const fresh = await api('/v1/session');
       loggedIn(fresh);
       select('account');
+      if (data.recovery_codes) showRecovery(data.recovery_codes);
     } catch (error) {
       failed(error);
     }
@@ -1973,6 +2103,7 @@
     $('token-form').addEventListener('submit', tokenLogin);
     $('setup-form').addEventListener('submit', setup);
     $('first-run-form').addEventListener('submit', firstRunStart);
+    $('first-run-playlist').addEventListener('change', firstRunGames);
     $('first-run-link-go').addEventListener('click', firstRunLink);
     $('first-run-done').addEventListener('click', () => firstRunDone('status'));
     $('set-form').addEventListener('submit', saveSetting);
@@ -2024,8 +2155,18 @@
     $('invite-form').addEventListener('submit', makeInvite);
     $('mod-add-form').addEventListener('submit', addModerator);
     $('require-2fa').addEventListener('change', () => peopleCommand('/v1/accounts/require_2fa', { value: $('require-2fa').checked ? 'true' : 'false' }));
-    $('totp-begin').addEventListener('click', totpBegin);
+    $('totp-toggle').addEventListener('change', totpToggle);
     $('totp-enable-form').addEventListener('submit', totpEnable);
+    $('totp-off-form').addEventListener('submit', totpDisable);
+    $('totp-recovery-done').addEventListener('click', () => {
+      $('totp-recovery').hidden = true;
+      $('totp-recovery-list').replaceChildren();
+      $('totp-facts').hidden = !session.totp;
+    });
+    $('totp-recovery-copy').addEventListener('click', () => {
+      const text = Array.from($('totp-recovery-list').children).map((node) => node.textContent).join('\n');
+      navigator.clipboard.writeText(text).then(() => show('Copied.'), () => show('Could not copy.', true));
+    });
     $('bind-form').addEventListener('submit', bind);
     $('unbind').addEventListener('click', unbind);
     $('password-form').addEventListener('submit', changePassword);
