@@ -71,22 +71,6 @@ enum
 	DELTA_SERVICE_BAD = -5,
 };
 
-/* how this copy's sign-in to Delta stands (the backend's logon) */
-enum
-{
-	/* asked, no answer yet */
-	DELTA_LOGON_PENDING = 0,
-	DELTA_LOGON_SIGNED_IN,
-	/* this copy counts for no Delta profile */
-	DELTA_LOGON_NO_PROFILE,
-	/* the site isn't answering */
-	DELTA_LOGON_SITE_DOWN,
-	/* the site takes this build's sign-in no more (its old key turned off) */
-	DELTA_LOGON_TOO_OLD,
-	/* this device was signed out of its profile (revoked) */
-	DELTA_LOGON_REVOKED,
-};
-
 /* how far along a service is */
 enum
 {
@@ -147,14 +131,6 @@ struct delta_services_backend
 	/* that ask's answer: DELTA_SERVICE_OK (link: its halo://join link,
 	taken once), _WAITING, or _REFUSED (line: why, in the site's words) */
 	int (*social_join_answer)(int serial, char *link, int size, char *line, int line_size);
-	/* an action on a player (delta_social.h's DELTA_SOCIAL_ACT_*; a handle,
-	or an invite's ID): the ask's serial (above 0), 0 when one is still out */
-	int (*social_act)(int act, const char *handle);
-	/* that ask's answer, as social_join_answer's (link: an accepted
-	invite's) */
-	int (*social_act_answer)(int serial, char *link, int size, char *line, int line_size);
-	/* how this copy's sign-in stands: DELTA_LOGON_* */
-	int (*logon)(void);
 };
 
 /* the backend the services read from now on (NULL: none) */
