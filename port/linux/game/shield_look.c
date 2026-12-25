@@ -24,6 +24,8 @@ tree's 64-bit tag layout and the body only.
 */
 
 #include "cseries.h"
+#include "halo_port_limits.h"
+#ifndef HALO_CONSOLE_NO_SHIELD_LOOK /* (a console keeps Classic: halo_port_features.h) */
 #include "cseries_windows.h"
 #include "errors.h"
 #include "bitmaps/bitmap_group.h"
@@ -499,3 +501,4 @@ void shield_look_apply(long object_index, long model_index, real_matrix4x3 const
 		plasma->offset_exponent = .5f;
 	}
 }
+#endif
