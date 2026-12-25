@@ -660,7 +660,8 @@ static const struct config_setting config_settings[] =
 		"How the game is lit. \"xbox\" is the original game's lighting.\n"
 		"\"enhanced\" adds light from shots and glowing things, and closed doors\n"
 		"stop light. \"max\" adds per-pixel lighting and the glow (and on Halo 2\n"
-		"levels shadows cast from the sun). The settings\n"
+		"levels the sun's shadows, and with bgfx the bump maps lit for each\n"
+		"pixel, a larger bloom and shaded corners). The settings\n"
 		"it sets stay in this file: one you set yourself keeps your value, and\n"
 		"the menus show CUSTOM. The Xbox preset sets \"xbox\". Changes at once." },
 	{ "display.shadow_resolution", _config_integer, DEFAULT_SHADOW_RESOLUTION, "HALO_SHADOW_RESOLUTION",

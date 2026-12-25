@@ -369,7 +369,9 @@ Guide's DISPLAY page) sets how the game is lit in one row:
 On a Halo 2 level, `"max"` also casts darker, softer shadows from the
 sun, in Halo 2's own direction. With the bgfx renderer it also lights the
 level's bump maps again for each pixel from the lightmap's direction, so
-walls, rocks and sand show their relief. A Halo 3 level keeps its own
+walls, rocks and sand show their relief. It also draws a larger, softer
+bloom and shades corners from the depth buffer (in a network game never
+darker than `display.lighting_unit_floor`). A Halo 3 level keeps its own
 look.
 
 The settings it sets stay in config.toml for hand tuning, with no rows of
