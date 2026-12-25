@@ -87,6 +87,33 @@ Details: [Ports](https://github.com/ChupathingyCE/chupathingyce/blob/main/server
 
 Custom Edition, Halo PC, HaloMD and map pack maps go in folders beside `maps` in the data folder. A playlist names them with `@ce`, `@pc`, `@md` or the pack's tag. See [Playlists](https://github.com/ChupathingyCE/chupathingyce/blob/main/server/docs/playlists.md).
 
+### Custom game types
+
+A dedicated server plays your own game types, not only the built-in ones. Each is a small file in the data folder's `admin/gametypes/`. It starts from a built-in and changes what you like, and a playlist names it like a built-in. Players need nothing new.
+
+On a VPS, over SSH, in the data folder with the server running:
+
+```sh
+chupathingyce-server cmd sv_gametype_new my_snipers team_slayer
+chupathingyce-server cmd sv_gametype_set my_snipers items.weapon_set sniping
+chupathingyce-server cmd sv_gametype_set my_snipers score_limit 25
+chupathingyce-server cmd sv_playlist_new weekend
+chupathingyce-server cmd sv_playlist_add weekend bloodgulch my_snipers
+chupathingyce-server cmd sv_playlist_use weekend
+```
+
+`sv_gametype my_snipers` lists every setting. The control panel makes and edits them too.
+
+A game type you made in the game works as well. The game saves each one as `gametypes/<name>.toml` in its save folder. Team Snipers is `team_snipers.toml`. Copy that file into the server's `admin/gametypes/`:
+
+```sh
+scp team_snipers.toml you@your-server:/path/to/data/admin/gametypes/
+```
+
+The server writes an example at its first start, `admin/gametypes/example_snipers.toml`, and the download has a playlist that plays it.
+
+All the steps: [Custom game types](https://github.com/ChupathingyCE/chupathingyce/blob/main/server/docs/playlists.md#custom-game-types).
+
 ## Halo 2 and Halo 3 servers
 
 Halo 2 and Halo 3 servers are new in 0.9.3 and still in beta.

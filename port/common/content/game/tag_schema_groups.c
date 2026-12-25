@@ -38,7 +38,7 @@ struct tag_schema_layout const tag_schema_xbox_layout =
 	0
 };
 
-/* Stubbs the Zombie's maps (port/linux/game/stubbs_mode.c), once Stubbs
+/* Stubbs the Zombie's maps (port/common/modes/stubbs/game/stubbs_mode.c), once Stubbs
 mode has rewritten their tags in the Xbox layout: the Xbox layout, but for
 the maxima Stubbs's tools went past where the game has no array of that
 size: a model's shaders (his characters have up to 35; the 32 is Halo's

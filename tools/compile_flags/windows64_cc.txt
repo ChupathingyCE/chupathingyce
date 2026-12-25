@@ -25,6 +25,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\input\host\touch_input.c -> build\windows64\obj\port\common\input\host\touch_input.o
   port\common\input\host\touch_menu.c -> build\windows64\obj\port\common\input\host\touch_menu.o
   port\common\input\host\xinput_sdl.c -> build\windows64\obj\port\common\input\host\xinput_sdl.o
+  port\common\modes\forge\host\forge_store.c -> build\windows64\obj\port\common\modes\forge\host\forge_store.o
   port\linux\src\about.c -> build\windows64\obj\port\linux\src\about.o
   port\linux\src\browser.c -> build\windows64\obj\port\linux\src\browser.o
   port\linux\src\browser_ping.c -> build\windows64\obj\port\linux\src\browser_ping.o
@@ -59,6 +60,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\delta_services\adapters\halo2_core_stubs.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo2_core_stubs.o
   port\linux\src\delta_services\adapters\halo3_core_stubs.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo3_core_stubs.o
   port\linux\src\delta_services\adapters\halo_ce.c -> build\windows64\obj\port\linux\src\delta_services\adapters\halo_ce.o
+  port\linux\src\delta_services\delta_appearance.c -> build\windows64\obj\port\linux\src\delta_services\delta_appearance.o
   port\linux\src\delta_services\delta_clans.c -> build\windows64\obj\port\linux\src\delta_services\delta_clans.o
   port\linux\src\delta_services\delta_config_files.c -> build\windows64\obj\port\linux\src\delta_services\delta_config_files.o
   port\linux\src\delta_services\delta_content.c -> build\windows64\obj\port\linux\src\delta_services\delta_content.o
@@ -80,7 +82,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\event_gzip.c -> build\windows64\obj\port\linux\src\event_gzip.o
   port\linux\src\event_log.c -> build\windows64\obj\port\linux\src\event_log.o
   port\linux\src\event_upload.c -> build\windows64\obj\port\linux\src\event_upload.o
-  port\linux\src\forge_store.c -> build\windows64\obj\port\linux\src\forge_store.o
   port\linux\src\game_files.c -> build\windows64\obj\port\linux\src\game_files.o
   port\linux\src\game_report.c -> build\windows64\obj\port\linux\src\game_report.o
   port\linux\src\gl_functions.c -> build\windows64\obj\port\linux\src\gl_functions.o
@@ -621,6 +622,10 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\content\game\tag_validate.c -> build\windows64\obj\port\common\content\game\tag_validate.o
   port\common\content\game\tag_validate_report.c -> build\windows64\obj\port\common\content\game\tag_validate_report.o
   port\common\input\game\touch_game.c -> build\windows64\obj\port\common\input\game\touch_game.o
+  port\common\modes\forge\game\forge.c -> build\windows64\obj\port\common\modes\forge\game\forge.o
+  port\common\modes\forge\game\forge_ai_tags.c -> build\windows64\obj\port\common\modes\forge\game\forge_ai_tags.o
+  port\common\modes\forge\game\forge_files.c -> build\windows64\obj\port\common\modes\forge\game\forge_files.o
+  port\common\modes\forge\game\forge_menu.c -> build\windows64\obj\port\common\modes\forge\game\forge_menu.o
   port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
   port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
   port\common\modes\shadowrun\game\shadowrun_console_link.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_console_link.o
@@ -633,6 +638,18 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\modes\shadowrun\game\shadowrun_network.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_network.o
   port\common\modes\shadowrun\game\shadowrun_test_carry.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_test_carry.o
   port\common\modes\shadowrun\game\tag_schema_shadowrun.c -> build\windows64\obj\port\common\modes\shadowrun\game\tag_schema_shadowrun.o
+  port\common\modes\stubbs\game\stubbs_campaign.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_campaign.o
+  port\common\modes\stubbs\game\stubbs_engine.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_engine.o
+  port\common\modes\stubbs\game\stubbs_functions.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_functions.o
+  port\common\modes\stubbs\game\stubbs_horde.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_horde.o
+  port\common\modes\stubbs\game\stubbs_image_effects.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_image_effects.o
+  port\common\modes\stubbs\game\stubbs_looks.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_looks.o
+  port\common\modes\stubbs\game\stubbs_mode.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_mode.o
+  port\common\modes\stubbs\game\stubbs_multiplayer.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_multiplayer.o
+  port\common\modes\stubbs\game\stubbs_player.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_player.o
+  port\common\modes\stubbs\game\stubbs_possession.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_possession.o
+  port\common\modes\stubbs\game\stubbs_regions.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_regions.o
+  port\common\modes\stubbs\game\stubbs_vegetation.c -> build\windows64\obj\port\common\modes\stubbs\game\stubbs_vegetation.o
   port\linux\game\ai_nav.c -> build\windows64\obj\port\linux\game\ai_nav.o
   port\linux\game\ambient_emitter_lighting.c -> build\windows64\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows64\obj\port\linux\game\ammo_counter_falloff.o
@@ -660,10 +677,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\discord_game.c -> build\windows64\obj\port\linux\game\discord_game.o
   port\linux\game\duct_tape_logo.c -> build\windows64\obj\port\linux\game\duct_tape_logo.o
   port\linux\game\follow_camera.c -> build\windows64\obj\port\linux\game\follow_camera.o
-  port\linux\game\forge.c -> build\windows64\obj\port\linux\game\forge.o
-  port\linux\game\forge_ai_tags.c -> build\windows64\obj\port\linux\game\forge_ai_tags.o
-  port\linux\game\forge_files.c -> build\windows64\obj\port\linux\game\forge_files.o
-  port\linux\game\forge_menu.c -> build\windows64\obj\port\linux\game\forge_menu.o
   port\linux\game\game_events.c -> build\windows64\obj\port\linux\game\game_events.o
   port\linux\game\game_list_claims.c -> build\windows64\obj\port\linux\game\game_list_claims.o
   port\linux\game\game_stats.c -> build\windows64\obj\port\linux\game\game_stats.o
@@ -816,22 +829,11 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\rocket_lighting.c -> build\windows64\obj\port\linux\game\rocket_lighting.o
   port\linux\game\script_rcon.c -> build\windows64\obj\port\linux\game\script_rcon.o
   port\linux\game\server_browser.c -> build\windows64\obj\port\linux\game\server_browser.o
+  port\linux\game\shield_look.c -> build\windows64\obj\port\linux\game\shield_look.o
   port\linux\game\spv3_initc.c -> build\windows64\obj\port\linux\game\spv3_initc.o
   port\linux\game\spv3_mode.c -> build\windows64\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows64\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows64\obj\port\linux\game\structure_culling.o
-  port\linux\game\stubbs_campaign.c -> build\windows64\obj\port\linux\game\stubbs_campaign.o
-  port\linux\game\stubbs_engine.c -> build\windows64\obj\port\linux\game\stubbs_engine.o
-  port\linux\game\stubbs_functions.c -> build\windows64\obj\port\linux\game\stubbs_functions.o
-  port\linux\game\stubbs_horde.c -> build\windows64\obj\port\linux\game\stubbs_horde.o
-  port\linux\game\stubbs_image_effects.c -> build\windows64\obj\port\linux\game\stubbs_image_effects.o
-  port\linux\game\stubbs_looks.c -> build\windows64\obj\port\linux\game\stubbs_looks.o
-  port\linux\game\stubbs_mode.c -> build\windows64\obj\port\linux\game\stubbs_mode.o
-  port\linux\game\stubbs_multiplayer.c -> build\windows64\obj\port\linux\game\stubbs_multiplayer.o
-  port\linux\game\stubbs_player.c -> build\windows64\obj\port\linux\game\stubbs_player.o
-  port\linux\game\stubbs_possession.c -> build\windows64\obj\port\linux\game\stubbs_possession.o
-  port\linux\game\stubbs_regions.c -> build\windows64\obj\port\linux\game\stubbs_regions.o
-  port\linux\game\stubbs_vegetation.c -> build\windows64\obj\port\linux\game\stubbs_vegetation.o
   port\linux\game\tag_schema_opensauce.c -> build\windows64\obj\port\linux\game\tag_schema_opensauce.o
   port\linux\game\team_change.c -> build\windows64\obj\port\linux\game\team_change.o
   port\linux\game\titles.c -> build\windows64\obj\port\linux\game\titles.o

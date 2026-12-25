@@ -491,6 +491,9 @@ void game_engine_bomb_host_traits(struct game_variant const *variant);
 if the map has one players can use */
 boolean game_engine_bomb_melee_only(void);
 void game_engine_bomb_give_sword(long unit_index);
+/* a custom loadout's weapon's definition on this map (_loadout_weapon_*;
+NONE for one the map lacks) */
+long game_engine_loadout_weapon_definition(byte weapon);
 /* whether a weapon is a melee-only game's unseen fists (the pistol, given
 where the map has no sword): not drawn, no HUD of its own, can't shoot */
 boolean game_engine_bomb_hides_weapon(long definition_index);

@@ -10,11 +10,11 @@ Nothing here runs outside Halo 3 mode (forge_menu_halo3_shown is FALSE),
 and without HALO_HALO2 (a build with no Halo 2/3 mode) all of it is stubs. */
 
 #ifdef HALO_HALO2
-#include "halo2/h3_forge_ui.h"
+#include "../../../../linux/game/halo2/h3_forge_ui.h"
 #include "input/input.h"
 #include "game/game.h"
-#include "../src/p2p.h"
-#include "../src/port_config.h"
+#include "../../../../linux/src/p2p.h"
+#include "../../../../linux/src/port_config.h"
 
 boolean halo3_mode_active(void);
 

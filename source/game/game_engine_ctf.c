@@ -451,7 +451,7 @@ static wchar_t *ctf_get_team_score_string(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port/linux/game/forge_netgame.inc's */
+/* port/common/modes/forge/game/forge_netgame.inc's */
 boolean forge_netgame_custom_flags(void);
 boolean shadowrun_mode_active(void);
 void platform_log(char const *format, ...);

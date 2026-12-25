@@ -2001,6 +2001,10 @@ boolean h2_vehicle_physics_update(
 	{
 		/* (the force on the mass of the rigid body; its weight, the world's) */
 		h2_jolt_hull_push(vehicle_index, &step.force, &step.torque);
+		/* (a hovering vehicle's controller's turn, an angular acceleration:
+		the classic path puts it as its inertia times it, the spin it gives) */
+		if (d->type == H2VP_VEHICLE_TYPE_SCOUT)
+			h2_jolt_hull_turn(vehicle_index, &step.angular_acceleration);
 	}
 	for (i = 0; i < physics->mass_points.count; i++)
 	{

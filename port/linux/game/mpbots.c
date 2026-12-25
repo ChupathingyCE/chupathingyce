@@ -1504,10 +1504,27 @@ void mpbots_damage_dealt(long owner_player_index, long victim_player_index, real
 	}
 }
 
+#ifdef HALO_HALO2
+/* (Halo 3 mode's host migration, halo2/h3_host_migration.c) the skill the
+bots of a game this machine took over played at on its old host, kept until
+the next map (NONE: this machine's own setting) */
+static short mpbots_skill_kept = NONE;
+
+void mpbots_keep_skill(short skill)
+{
+	mpbots_skill_kept = skill >= 0 && skill < NUMBER_OF_BOTS_SKILLS ? skill : NONE;
+}
+#endif
+
 short mpbots_skill(void)
 {
 	char const *name = config_string("mpbots.skill");
 	short skill;
+
+#ifdef HALO_HALO2
+	if (mpbots_skill_kept != NONE)
+		return mpbots_skill_kept;
+#endif
 
 	for (skill = 0; skill < NUMBER_OF_BOTS_SKILLS; skill++)
 	{
@@ -3505,6 +3522,9 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.map_ready = FALSE;
 	mpbots_map_generation++;
 	mpbots_played = FALSE;
+#ifdef HALO_HALO2
+	mpbots_skill_kept = NONE;
+#endif
 	mpbots_globals.roam_point_count = 0;
 	mpbots_globals.tick_us = 0;
 	mpbots_globals.search_us = 0;

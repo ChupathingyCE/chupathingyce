@@ -1613,7 +1613,7 @@ short cache_file_read(
 	}
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's AI characters' pixels and samples, kept from the
-	campaign map they came from (port/linux/game/forge_ai_tags.c), served at
+	campaign map they came from (port/common/modes/forge/game/forge_ai_tags.c), served at
 	once as an MCC map's are */
 	{
 		extern boolean forge_ai_tags_read(long tag_index, long offset, long size, void *buffer, boolean *read);

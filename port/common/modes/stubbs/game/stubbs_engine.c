@@ -51,7 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game.h"
 #include "stubbs_mode.h"
 #include "stubbs_engine.h"
-#include "content_bytes.h"
+#include "../../../../linux/game/content_bytes.h"
 #include "models/model_animation_definitions.h"
 
 #ifndef HALO_CONSOLE_NO_STUBBS
@@ -102,8 +102,6 @@ enum
 	MAXIMUM_STUBBS_LOCAL_PLAYERS = 4,
 };
 
-/* how far the hand reaches for a head (world units) */
-#define STUBBS_POSSESSION_REACH 1.6f
 /* the hand's throw pitched up (radians: ten degrees) */
 #define STUBBS_THROW_PITCH 0.17453292f
 /* the head rolled by the stick: its speed (world units a second) and how
