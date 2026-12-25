@@ -1548,3 +1548,24 @@ float network_rules_rider_ejection_up(struct network_rules_layout const *layout)
 {
 	return (float)layout->rider_ejection_up / 1000.0f;
 }
+
+void network_rules_guest_name(uint16_t *name, int size, int guest)
+{
+	int length = 0, room;
+
+	if (!name || guest < 1 || guest > 9 || size < 5)
+		return;
+	while (length < size - 1 && name[length])
+		length++;
+	/* (" [n]": four letters, then the 0) */
+	room = size - 1 - 4;
+	if (length > room)
+		length = room;
+	while (length > 0 && name[length - 1] == ' ')
+		length--;
+	name[length++] = ' ';
+	name[length++] = '[';
+	name[length++] = (uint16_t)('0' + guest);
+	name[length++] = ']';
+	name[length] = 0;
+}

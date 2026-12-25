@@ -383,6 +383,7 @@ symbols in this file:
 #include "main/main.h"
 #include "memory/data.h"
 #include "networking/network_client_manager.h"
+#include "../../port/linux/game/network_rules.h" /* port: network_rules_guest_name */
 #include "networking/network_client_message_handler.h"
 #include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
@@ -1795,6 +1796,26 @@ boolean network_game_client_add_player(
 	players see it as a plain game name) */
 	profile_names_local_game_name(local_player_index, player.name, NETWORK_PLAYER_NAME_LENGTH);
 #endif
+	/* port: a split screen guest, on the Halo profile of a player before it
+	on this machine (lobby_screen.c's local_join, with no profile of its
+	own free), named after them as Xbox Live's guests were: "Name [1]",
+	"Name [2]" */
+	{
+		long profile_index = player_ui_get_active_player_profile_index(local_player_index);
+		short other;
+		int guest = 0;
+
+		for (other = 0; profile_index != NONE && other < local_player_index; other++)
+		{
+			if (player_ui_local_player_wants_to_play_multiplayer(other) &&
+				player_ui_get_active_player_profile_index(other) == profile_index)
+			{
+				guest++;
+			}
+		}
+		if (guest)
+			network_rules_guest_name((uint16_t *)player.name, NETWORK_PLAYER_NAME_LENGTH, guest);
+	}
 #ifdef HALO_GAME_BROWSER
 	/* port: the server monitor plays under its own name (debug.monitor_name) */
 	net_monitor_player_name(player.name, NETWORK_PLAYER_NAME_LENGTH);
