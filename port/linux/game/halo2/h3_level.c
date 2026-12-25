@@ -199,6 +199,7 @@ enum
 	H3_CLUSTER_SIZE = 0x118,
 	H3_MATERIAL_SIZE = 0x24,
 	H3_INSTANCE_SIZE = 0x78,
+	H3_INSTANCE_DRAWN_MERGED = 0x20,   /* (its flags, +0x36: drawn as part of a merged instance) */
 
 	/* the lightmap BSP (Lbsp) */
 	H3_LBSP_LIGHTPROBE_TEXTURE = 0xE0,
@@ -668,10 +669,12 @@ struct model_made
 };
 
 /* an object: a definition at a scale (hundredths), its slot in the
-palettes (NONE: none), its model (NONE: drawn in the BSP) */
+palettes (NONE: none), its model (NONE: drawn in the BSP, or - undrawn - an
+instance the map draws as part of another: its collision alone) */
 struct object_key
 {
 	short definition;
+	boolean undrawn;
 	long scale;
 	long uses;
 	long slot;
@@ -884,7 +887,7 @@ struct build
 	long leaf_count;
 
 	long instance_count;
-	struct instance { short definition; long key; boolean placed; float matrix[13]; } *instances;
+	struct instance { short definition; long key; boolean placed; boolean undrawn; float matrix[13]; } *instances;
 	/* the clusters whose meshes' instance buckets list each instance (instance_buckets_read):
 	instance i's are instance_clusters[instance_cluster_first[i] ..], instance_cluster_first[i + 1] excluded; and the
 	ones geometry_add puts the triangles it adds through besides its cluster (NULL none) */
@@ -23035,15 +23038,16 @@ H3_ALIGN static long scale_key_collision(float scale)
 	return key;
 }
 
-/* the object (key) of a definition at a scale: found or added (NONE: none) */
-H3_ALIGN static long object_key(struct build *build, short definition, long scale)
+/* the object (key) of a definition at a scale, drawn or not: found or added
+(NONE: none) */
+H3_ALIGN static long object_key(struct build *build, short definition, long scale, boolean undrawn)
 {
 	long i;
 	struct object_key *grown;
 
 	for (i = 0; i < build->key_count; i++)
 	{
-		if (build->keys[i].definition == definition && build->keys[i].scale == scale)
+		if (build->keys[i].definition == definition && build->keys[i].scale == scale && build->keys[i].undrawn == undrawn)
 			return i;
 	}
 	grown = realloc(build->keys, (build->key_count + 1) * sizeof(*grown));
@@ -23053,6 +23057,7 @@ H3_ALIGN static long object_key(struct build *build, short definition, long scal
 	memset(&build->keys[build->key_count], 0, sizeof(*grown));
 	build->keys[build->key_count].definition = definition;
 	build->keys[build->key_count].scale = scale;
+	build->keys[build->key_count].undrawn = undrawn;
 	build->keys[build->key_count].slot = NONE;
 	build->keys[build->key_count].model = NONE;
 	build->keys[build->key_count].prop = NONE;
@@ -24673,7 +24678,7 @@ H3_ALIGN static void repeats_cluster_surfaces(struct build *build, long instance
 
 	for (i = 0; i < instance_count; i++)
 	{
-		if (build->instances[i].definition != definition)
+		if (build->instances[i].definition != definition || build->instances[i].undrawn)
 			continue;
 		for (j = build->instance_cluster_first[i]; j < build->instance_cluster_first[i + 1]; j++)
 			if (build->instance_clusters[j] >= 0 && build->instance_clusters[j] < 512)
@@ -24813,6 +24818,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		fit_surface_default ? fit_surface_default : DEFAULT_SURFACE_BUDGET;
 	long sky_cluster = 0, sky_cluster_size = -1;
 	boolean *modelled = NULL;
+	boolean merged_drawn;
+	long undrawn = 0;
 
 	/* leaves' clusters */
 	if (!h3_cache_block(cache, build->sbsp + H3_SBSP_LEAF_CLUSTERS, 1, &build->leaf_count, &elements))
@@ -25152,6 +25159,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		free(definition_read);
 		return build_fail(build, "out of memory"), FALSE;
 	}
+	/* (an instance the map draws as part of another: Waterfall's 1532 instances are 898 pieces with this flag and 266
+	without scale or collision, each the pieces within its bounds as one mesh in the level's space with its own per-vertex
+	light. Drawn both, the two lay in the same place - one in the level's geometry, one an object lit by a probe - and
+	showed through each other in triangles. The piece keeps its collision and is not drawn.
+	HALO_H3_INSTANCE_MERGED=0: drawn, as before) */
+	merged_drawn = !(getenv("HALO_H3_INSTANCE_MERGED") && !atoi(getenv("HALO_H3_INSTANCE_MERGED")));
 	for (i = 0; i < instance_count; i++)
 	{
 		unsigned char instance[H3_INSTANCE_SIZE];
@@ -25164,6 +25177,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 			order[i].size = readf(instance + 0x4C);
 			build->instances[i].definition = read16(instance + 0x34);
+			build->instances[i].undrawn = merged_drawn && (read16(instance + 0x36) & H3_INSTANCE_DRAWN_MERGED) != 0;
+			undrawn += build->instances[i].undrawn;
 			for (k = 0; k < 12; k++)
 				build->instances[i].matrix[k] = readf(instance + 4 + 4 * k);
 			build->instances[i].matrix[12] = readf(instance);
@@ -25180,6 +25195,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			build->instances[i].definition = NONE;
 	}
 	build->instance_count = instance_count;
+	if (undrawn)
+		platform_log("h3 level: %ld of %ld instances are drawn as part of merged ones: not drawn, their collision kept", undrawn, instance_count);
 	/* each definition's uses: one placed twice or more is made a model (its
 	geometry once, an object at each place: HALO_H3_MODEL_MINIMUM, 2 by
 	default; 0 none), once in the BSP */
@@ -25200,7 +25217,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		{
 			short d = build->instances[i].definition;
 
-			if (d >= 0 && d < build->bsp_geometry.mesh_count)
+			if (d >= 0 && d < build->bsp_geometry.mesh_count && !build->instances[i].undrawn)
 				uses[d]++;
 		}
 		for (i = 0; i < build->bsp_geometry.mesh_count; i++)
@@ -25215,7 +25232,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		instance->key = instance->definition >= 0 && instance->definition < build->bsp_geometry.mesh_count ?
 			object_key(build, instance->definition, instance->definition < build->definition_count &&
 				build->definition_collision[instance->definition].counts[5] > 0 ? scale_key_collision(instance->matrix[12]) :
-				scale_key(instance->matrix[12])) : NONE;
+				scale_key(instance->matrix[12]), instance->undrawn) : NONE;
 		if (instance->key != NONE)
 			build->keys[instance->key].uses++;
 	}
@@ -25235,6 +25252,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 		if (definition < 0 || definition >= build->bsp_geometry.mesh_count)
 			continue;
+		/* (drawn as part of another: its collision's object alone) */
+		if (instance->undrawn)
+		{
+			instance->placed = TRUE;
+			continue;
+		}
 		s = &definition_sections[definition];
 		if (!definition_read[definition])
 		{
@@ -25884,7 +25907,7 @@ of Halo 3's angles, which instance_angles gives back) */
 		scenery whose origin is in solid when that centre is in the level) */
 		for (k = 0; k < 3; k++)
 			key->centre[k] = key->definition < build->definition_count ? build->definition_centre[3 * key->definition + k] * scale : 0.0f;
-		if (!modelled[key->definition])
+		if (key->undrawn || !modelled[key->definition])
 			continue;
 		/* (a placed-twice definition that gets no model is drawn nowhere -
 		its collision alone stands: logged with why) */
