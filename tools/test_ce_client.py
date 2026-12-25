@@ -31,7 +31,7 @@ SHARED = [SRC / "ce_client.c", SRC / "ce_wire.c", ROOT / "port" / "linux" / "hos
 TESTS = {
     "ce_client_test": [ROOT / "port" / "linux" / "tests" / "ce_client_test.c"],
     "ce_join_test": [ROOT / "port" / "linux" / "tests" / "ce_join_test.c", SRC / "ce_join.c", SRC / "ce_reader.c", SRC / "ce_deltas.c",
-                     SRC / "ce_map_checksum.c"],
+                     ROOT / "port" / "common" / "content" / "host" / "ce_map_checksum.c"],
     "ce_input_test": [ROOT / "port" / "linux" / "tests" / "ce_input_test.c", SRC / "ce_input.c", SRC / "ce_reader.c",
                       SRC / "ce_deltas.c"],
     "ce_settings_test": [ROOT / "port" / "linux" / "tests" / "ce_settings_test.c", SRC / "ce_settings.c"],

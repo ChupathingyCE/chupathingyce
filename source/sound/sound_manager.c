@@ -2700,7 +2700,7 @@ long sound_new_impulse(
 	{
 #ifdef HALO_CUSTOM_EDITION
 		/* (port: 16-bit PCM too, as Halo PC's Ogg Vorbis sounds are decoded:
-		port/linux/game/ce_resources.c) */
+		port/common/content/game/ce_resources.c) */
 		if ((definition->compression == _sound_compression_xbox_adpcm ||
 				definition->compression == _sound_compression_none) &&
 #else

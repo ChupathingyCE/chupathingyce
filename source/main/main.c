@@ -3269,7 +3269,7 @@ void main_set_map_name(
 #ifdef HALO_MAP_LIST
 	/* port: with a map pack's own menus (game.pack_menus), a level only the
 	pack has is the pack's: its menus name cex_museum, which is
-	cex_museum@cex here (port/linux/game/map_packs.c) */
+	cex_museum@cex here (port/common/content/game/map_packs.c) */
 	void map_pack_menus_map_name(char const *map_name, char *name, long size);
 	char pack_map_name[NUMBEROF(main_globals.soloplayer_map_name)];
 
@@ -4912,7 +4912,7 @@ void main_loop(
 #endif
 #ifdef HALO_CUSTOM_EDITION
 			/* what a Custom Edition or HaloMD map's loading left to tell the
-			player (port/linux/game/ce_resources.c) */
+			player (port/common/content/game/ce_resources.c) */
 			MAIN_STAGE("ce_resources_update");
 			ce_resources_update();
 #endif

@@ -88,7 +88,7 @@ symbols in this file:
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
 #ifdef HALO_GAME_BROWSER
-#include "gametype_files.h" /* port: port/linux/game/gametype_files.c */
+#include "gametype_files.h" /* port: port/common/content/game/gametype_files.c */
 #include "game/game_modes.h" /* port: the game modes layer's built-ins and further options */
 #endif
 #include "../../port/linux/game/network_rules.h" /* port: the further options' defaults (every build's) */
