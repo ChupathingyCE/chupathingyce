@@ -238,27 +238,6 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
-
-#endif /* HALO_CUSTOM_EDITION: TAG_CACHE_FILL is every build's */
-
-/* port: the tag cache filled with 0xCD before a map's tags and around its
-structure bsps. Halo 3 mode's tag cache in the 64-bit desktop clients is
-larger than most of its levels need, and filled whole it would all be
-memory in use: there the mode fills it, as far as levels have written
-(halo3_mode_tag_cache_fill, FALSE outside Halo 3 mode:
-port/linux/game/halo2_mode.c). A Halo 1 game in a build with the modes
-fills it as a build without them does */
-#ifdef HALO_HALO2
-#define TAG_CACHE_FILL(tag_cache, start, size) \
-	do \
-	{ \
-		if (!(HALO2_MODE() && halo3_mode_tag_cache_fill(tag_cache, start, size))) \
-			csmemset(start, 0xCD, size); \
-	} while (0)
-#else
-#define TAG_CACHE_FILL(tag_cache, start, size) csmemset(start, 0xCD, size)
-#endif
-#ifdef HALO_CUSTOM_EDITION
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/common/content/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
@@ -301,6 +280,24 @@ struct cache_file_ce_tag_header
 menus' (cache_file_ce_own_tag_count) */
 static long cache_file_ce_own_tags;
 
+#endif
+
+/* port: the tag cache filled with 0xCD before a map's tags and around its
+structure bsps. Halo 3 mode's tag cache in the 64-bit desktop clients is
+larger than most of its levels need, and filled whole it would all be
+memory in use: there the mode fills it, as far as levels have written
+(halo3_mode_tag_cache_fill, FALSE outside Halo 3 mode:
+port/linux/game/halo2_mode.c). A Halo 1 game in a build with the modes
+fills it as a build without them does */
+#ifdef HALO_HALO2
+#define TAG_CACHE_FILL(tag_cache, start, size) \
+	do \
+	{ \
+		if (!(HALO2_MODE() && halo3_mode_tag_cache_fill(tag_cache, start, size))) \
+			csmemset(start, 0xCD, size); \
+	} while (0)
+#else
+#define TAG_CACHE_FILL(tag_cache, start, size) csmemset(start, 0xCD, size)
 #endif
 
 struct cache_file_header
@@ -803,7 +800,7 @@ static boolean cache_file_structure_bsp_reference_verify(
 
 /* ---------- public code */
 
-#ifdef HALO_CUSTOM_EDITION
+/* (in every build: team_change.c asks it of the consoles without Custom Edition maps too) */
 /* whether the loaded map is a Custom Edition map: its bitmaps' pixels are laid
 out as Halo PC's (xbox_texture_cache.c) */
 boolean cache_file_tags_are_ce(
@@ -811,7 +808,7 @@ boolean cache_file_tags_are_ce(
 {
 	return cache_file_globals.tags_loaded && map_kind_is(MAP_KIND_HALO_PC);
 }
-
+#ifdef HALO_CUSTOM_EDITION
 long cache_file_ce_own_tag_count(
 	void)
 {
