@@ -552,7 +552,7 @@ long scenario_get_sky_definition_index(
 	}
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: a Forge layout's sky in place of the map's
-	(port/linux/game/forge_environment.inc) */
+	(port/common/modes/forge/game/forge_environment.inc) */
 	{
 		long forge_sky_definition_index(long definition_index);
 
@@ -1319,7 +1319,7 @@ boolean scenario_load(
 	check_memory_status(scenario_memory_status_attributed, "scenario_load");
 	global_scenario_index = scenario_tags_load(name);
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge (port/linux/game/forge.c): a Forge game asked for on
+	/* port: Forge (port/common/modes/forge/game/forge.c): a Forge game asked for on
 	this map starts; anything of the last map's is gone. Every map load
 	(an Xbox map, a Custom Edition map, an MCC map, one refused), so that
 	no Forge state outlives its map */
@@ -1649,7 +1649,7 @@ void scenario_get_atmospheric_fog(
 			fog = &sky->outdoor_fog;
 #ifndef HALO_CONSOLE_NO_FORGE
 			/* port: a Forge layout's fog outdoors
-			(port/linux/game/forge_environment.inc) */
+			(port/common/modes/forge/game/forge_environment.inc) */
 			{
 				struct sky_atmospheric_fog const *forge_outdoor_fog(struct sky_atmospheric_fog const *fog);
 

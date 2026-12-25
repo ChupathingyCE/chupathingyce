@@ -182,7 +182,7 @@ has no mouse, and its controller flies the camera as before */
 
 #endif /* HALO_CONSOLE || HALO_XBOX_CONSOLE */
 
-/* Forge, the layout editor (port/linux/game/forge.c, game.forge): its
+/* Forge, the layout editor (port/common/modes/forge/game/forge.c, game.forge): its
 hooks in the game's sources (the monitor's camera, the HUD, the layout's
 spawn points and flags). Every console, the Switch and the Wii U too,
 which set their own switch and not HALO_CONSOLE: none builds forge.c yet */

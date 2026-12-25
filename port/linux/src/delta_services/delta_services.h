@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 struct social_state;
 struct social_match;
+struct delta_clans_roster;
 struct social_party;
 
 /* the services, in docs/delta/services.md's order; numbers kept */
@@ -165,6 +166,17 @@ struct delta_services_backend
 	int (*social_act_answer)(int serial, char *link, int size, char *line, int line_size);
 	/* how this copy's sign-in stands: DELTA_LOGON_* */
 	int (*logon)(void);
+	/* the profile's clan (delta_clans.h's roster, its names as the site
+	has them): DELTA_SERVICE_OK, _WAITING (not loaded yet) or _OFFLINE */
+	int (*clan_roster)(struct delta_clans_roster *roster);
+	/* a change to it asked of the site's /v1/game/clan (action its word:
+	"create", "invite", "uninvite", "kick", "rank", "transfer", "leave",
+	"accept", "decline"; handle a member's or a new clan's tag, value a
+	rank or a new clan's name, clan a recruit's clan): 1 when sent, else 0 */
+	int (*clan_act)(const char *action, const char *handle, const char *value, int clan);
+	/* that change's answer: DELTA_SERVICE_OK, _WAITING or _REFUSED (line:
+	the site's words) */
+	int (*clan_act_answer)(char *line, int line_size);
 };
 
 /* the backend the services read from now on (NULL: none) */

@@ -2235,6 +2235,53 @@ static boolean chat_title_menu_up(void)
 #endif
 }
 
+/* the button chat.quick_all_button names, held as D-pad down sends a
+quick line in a team game to send it to everyone (#1339): NONE when it is
+"off" (the default) or names none. Back shows the scores as it is held,
+White and Black do their own as they are pressed */
+static short quick_all_button(void)
+{
+	char const *name = config_string("chat.quick_all_button");
+
+	if (!name)
+		return NONE;
+	if (!strcmp(name, "back"))
+		return _gamepad_binary_button_back;
+	if (!strcmp(name, "white"))
+		return _gamepad_analog_button_white;
+	if (!strcmp(name, "black"))
+		return _gamepad_analog_button_black;
+	return NONE;
+}
+
+/* whom a quick line goes to: a team game's team, unless the button that
+sends it to everyone (quick_all_button) is held; everyone otherwise */
+static short quick_scope(
+	boolean teams,
+	short all_button,
+	struct gamepad_state const *pad)
+{
+	if (!teams)
+		return _delta_chat_scope_all;
+	if (all_button != NONE && pad && pad->buttons[all_button])
+		return _delta_chat_scope_all;
+	return _delta_chat_scope_team;
+}
+
+/* the quick line's hint: how to send it, and to whom */
+static char const *quick_hint(void)
+{
+	if (!game_teams(chat_game()))
+		return "D-pad down: send";
+	switch (quick_all_button())
+	{
+	case _gamepad_binary_button_back: return "D-pad down: team, with Back: all";
+	case _gamepad_analog_button_white: return "D-pad down: team, with White: all";
+	case _gamepad_analog_button_black: return "D-pad down: team, with Black: all";
+	}
+	return "D-pad down: team";
+}
+
 static void quick_buttons(void)
 {
 	struct gamepad_state const *pad;
@@ -2286,7 +2333,7 @@ static void quick_buttons(void)
 	}
 	else if (chat.quick_shown)
 	{
-		short scope = game_teams(chat_game()) ? _delta_chat_scope_team : _delta_chat_scope_all;
+		short scope = quick_scope(game_teams(chat_game()), quick_all_button(), pad);
 
 		chat.quick_shown = FALSE;
 		if (may_talk(scope))
@@ -3090,8 +3137,8 @@ static void draw_lines(short local_player_index, boolean report)
 			short count = quick_lines(lines);
 
 			wide_from_ascii("Quick", entry.name, NAME_LENGTH);
-			snprintf(text, sizeof(text), "%s   D-pad down: send", count ? lines[MIN(chat.quick_index, count - 1)] :
-				"");
+			snprintf(text, sizeof(text), "%s   %s", count ? lines[MIN(chat.quick_index, count - 1)] : "",
+				quick_hint());
 		}
 		utf8_to_wide(text, (int)strlen(text), entry.text, TEXT_LENGTH);
 		bottom = draw_entry(font_index, line_height, &entry, &area, bottom, 1.0f, chat.typing);
@@ -3454,8 +3501,8 @@ void chat_draw_overlay(float left, float top, float right, float bottom)
 			short count = quick_lines(lines);
 
 			wide_from_ascii("Quick", entry.name, NAME_LENGTH);
-			snprintf(text, sizeof(text), "%s   D-pad down: send", count ? lines[MIN(chat.quick_index, count - 1)] :
-				"");
+			snprintf(text, sizeof(text), "%s   %s", count ? lines[MIN(chat.quick_index, count - 1)] : "",
+				quick_hint());
 		}
 		utf8_to_wide(text, (int)strlen(text), entry.text, TEXT_LENGTH);
 		entry_top = overlay_entry(&entry, left, right, top, bottom, 1.0f, chat.typing);

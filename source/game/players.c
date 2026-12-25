@@ -1548,7 +1548,7 @@ static void player_spawn(
 		starting_location = players_coop_spawn_location(&spawn_location);
 #ifndef HALO_CONSOLE_NO_FORGE
 		/* port: a Forge game's or a layout's player spawn points
-		(port/linux/game/forge_spawns.inc): one of them, else the map's own,
+		(port/common/modes/forge/game/forge_spawns.inc): one of them, else the map's own,
 		or (each that fits blocked) none this tick */
 		if (!starting_location)
 		{
@@ -1576,7 +1576,7 @@ static void player_spawn(
 			{
 #ifndef HALO_CONSOLE_NO_FORGE
 				/* port: a campaign mission's globals have no multiplayer
-				information (a Forge game on one, port/linux/game/forge_ai.inc):
+				information (a Forge game on one, port/common/modes/forge/game/forge_ai.inc):
 				its players are the campaign's unit */
 				if (game_engine_running() && game_globals->multiplayer_information.count > 0)
 #else

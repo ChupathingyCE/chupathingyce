@@ -1779,6 +1779,11 @@ static const struct config_setting config_settings[] =
 		_environment_value, _platform_all | _platform_xbox,
 		"Quick messages for the controller, separated by |. D-pad up picks one,\n"
 		"and D-pad down sends it. Leave it empty for none." },
+	{ "chat.quick_all_button", _config_string, "\"off\"", "HALO_CHAT_QUICK_ALL_BUTTON", _environment_value,
+		_platform_all | _platform_xbox,
+		"Hold this button while D-pad down sends a quick message, and it goes\n"
+		"to everyone instead of your team: \"back\", \"white\", \"black\" or\n"
+		"\"off\"." },
 
 	/* ---- game */
 	{ "game.start_with_one_player", _config_boolean, DEFAULT_START_ALONE, "HALO_START_WITH_ONE_PLAYER", _environment_value,
@@ -2173,11 +2178,18 @@ static const struct config_setting config_settings[] =
 		"The list of MCC Workshop items the Delta Guide's Workshop shows (with\n"
 		"MCC on this computer). Empty shows only the items Steam has installed." },
 #endif
+#endif
+	/* (the original Xbox's too, which has no game browser: the games it
+	hosts for the internet, warthog-xbox's game/xbox_host_status.c) */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_XBOX_CONSOLE)
 	{ "network.list_hosted_games", _config_boolean, "true", "HALO_NET_LIST_GAMES", _environment_value,
 		_platform_all | _platform_server | _platform_xbox,
 		"List the public games you host without a password on the game list,\n"
-		"and send their carnage reports. On the original Xbox: its online\n"
-		"co-op games." },
+		"and send their carnage reports. On the original Xbox: the games it\n"
+		"hosts with internet play on (8 players at most; off, its games are\n"
+		"for System Link alone)." },
+#endif
+#ifdef HALO_GAME_BROWSER
 	{ "network.report_hosted_games", _config_boolean, "true", "HALO_NET_REPORT_HOSTED", _environment_value,
 		_platform_all | _platform_server,
 		"Send the stats of games you host to the game list." },
