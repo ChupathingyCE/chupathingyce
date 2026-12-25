@@ -30,6 +30,11 @@ put in its map slides with it.
 Not here: the main menu's sky (fitted to captures as it is); a layer whose albedo has other rules; a self-lit layer's
 colour and intensity functions (drawn at the make's value).
 
+The make's bitmaps are the same whether or not a layer is drawn here: the base alone takes the one map's place, and
+the details' own bitmaps are still made (not drawn). A dedicated server, a device without the material passes and
+HALO_H3_SKY_MAPS=0 make the one map, and every tag numbered after the bitmaps - the sandbox's weapons and the other
+items a network game creates by tag number - must be the same on all of them.
+
 HALO_H3_SKY_MAPS=0: one map a layer, as before. HALO_H3_SKY_MAPS_STILL=1: the maps drawn here, not moved.
 HALO_H3_SKY_MAPS_LOG=1: the records made.
 */
