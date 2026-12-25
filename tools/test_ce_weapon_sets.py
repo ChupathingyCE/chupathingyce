@@ -40,7 +40,7 @@ def output(tmp_path_factory):
         pytest.skip("no C compiler")
     folder = tmp_path_factory.mktemp("ce_weapons")
     (folder / "driver.c").write_text(DRIVER, encoding="utf-8")
-    result = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", f"-I{HOST}", str(folder / "driver.c"),
+    result = subprocess.run([cc, "-std=gnu11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", f"-I{HOST}", str(folder / "driver.c"),
                              str(HOST / "ce_messages.c"), "-o", str(folder / "driver")], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     return subprocess.run([str(folder / "driver")], capture_output=True, text=True, check=True).stdout.split("\n")
