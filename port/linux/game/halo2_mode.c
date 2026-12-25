@@ -1033,8 +1033,21 @@ int halo2_mode_title_of_map(
 	if (halo2_mode_game() == 3)
 		return halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 :
 			halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 : 0;
-	return halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 :
-		halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 : 0;
+	if (halo2_mode_title_files_multiplayer_map(2, map_name))
+		return 2;
+	if (halo2_mode_title_files_multiplayer_map(3, map_name))
+		return 3;
+#ifdef HALO_HALO2
+	/* (a Halo 2 campaign level: a network co-op game's, by its scenario's
+	path - the campaign's level names, not the files here) */
+	{
+		extern long h2_campaign_level_index(char const *map_name);
+
+		if (h2_campaign_level_index(map_name) != NONE)
+			return 2;
+	}
+#endif
+	return 0;
 }
 
 void halo2_mode_map_loaded(
@@ -2925,7 +2938,13 @@ boolean halo2_mode_join_refused(
 		int game = halo2_mode_game();
 		char file[64];
 
-		if (map_name && map_name[0] && !halo2_mode_multiplayer_map(map_name))
+		/* (Halo 2: a campaign level, a network co-op game's, whose file is
+		in the player's Halo 2 files) */
+		extern long h2_campaign_level_index(char const *map_name);
+		boolean campaign = game == 2 && map_name && h2_campaign_level_index(map_name) != NONE &&
+			halo2_mode_map_installed(map_name);
+
+		if (map_name && map_name[0] && !campaign && !halo2_mode_multiplayer_map(map_name))
 		{
 			char message[192];
 			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
