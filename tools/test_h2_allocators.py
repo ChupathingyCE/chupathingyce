@@ -32,6 +32,10 @@ import pytest
 
 REQUIRED = os.environ.get("HALO_H2_ALLOCATORS_REQUIRED") == "1"
 ROOT = Path(__file__).resolve().parent.parent
+# (the build's targets whose units are checked, HALO_H2_ALLOCATORS_TARGETS,
+# space-separated: CI's server job builds server-x64 alone; none, the
+# build's default targets)
+TARGETS = os.environ.get("HALO_H2_ALLOCATORS_TARGETS", "").split()
 UNITS = re.compile(r"(?:^|/)port/linux/game/halo2/[\w.-]+\.c$")
 
 
@@ -39,7 +43,8 @@ def unit_commands():
 	if not (ROOT / "build.ninja").is_file() or not shutil.which("ninja"):
 		return []
 	try:
-		out = subprocess.run(["ninja", "-C", str(ROOT), "-t", "commands"], capture_output=True, text=True, timeout=120).stdout
+		out = subprocess.run(["ninja", "-C", str(ROOT), "-t", "commands", *TARGETS], capture_output=True, text=True,
+			timeout=120).stdout
 	except (OSError, subprocess.SubprocessError):
 		return []
 	found = {}
