@@ -14,7 +14,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tools import ninja_syntax
-from tools.android_build import android_configure_inputs, generate_android_build
 from tools.android64_build import android64_configure_inputs, generate_android64_build
 from tools.console_build import (GAME_ROOT, add_console_arguments, console_configure_inputs, load_console_port,
                                  relative)
@@ -157,12 +156,12 @@ parser.add_argument(
 parser.add_argument(
     "--android-ndk",
     type=str,
-    help="Android NDK for `ninja android` and `ninja android64` (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
+    help="Android NDK for `ninja android64` and the Switch port's guest (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
 )
 parser.add_argument(
     "--android-guest-cc",
     type=str,
-    help="clang with the arm64_32 target for the Android guest (default: clang)",
+    help="clang with the arm64_32 target for the Switch port's ILP32 guest (default: clang)",
 )
 parser.add_argument(
     "--without-ffmpeg",
@@ -261,7 +260,6 @@ if not console_only:
         generate_linux_build(n, sln)
         generate_linux64_build(n, sln)
     generate_unix64_build(n, sln)
-    generate_android_build(n, sln)
     generate_android64_build(n, sln)
     generate_windows_build(n, sln)
     generate_macos_build(n, sln)
@@ -286,7 +284,6 @@ n.build(
             *linux_configure_inputs(),
             *linux64_configure_inputs(),
             *unix64_configure_inputs(),
-            *android_configure_inputs(),
             *android64_configure_inputs(),
             *windows_configure_inputs(),
             *macos_configure_inputs(),
