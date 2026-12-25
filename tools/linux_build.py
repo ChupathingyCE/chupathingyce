@@ -149,7 +149,7 @@ ZLIB_SOURCES = ("adler32.c", "crc32.c", "inffast.c", "inflate.c", "inftrees.c", 
 # the game's zlib names the same)
 ZLIB_DEFINES = ("-DZ_PREFIX", "-Dz_errmsg=z_port_errmsg")
 # Zstandard's decoder (port/third_party/zstd): what expands the Halo PC maps
-# compressed with Chimera's chimera-compress (port/linux/src/map_compressed.c)
+# compressed with Chimera's chimera-compress (port/common/content/host/map_compressed.c)
 ZSTD_DIR = Path("port/third_party/zstd")
 ZSTD_SOURCES = (
     "lib/common/debug.c", "lib/common/entropy_common.c", "lib/common/error_private.c",
@@ -417,14 +417,14 @@ def musl_math_cflags(abi: str) -> str:
 # port/linux/game/ui_map_list.c, map_packs.c; HALO_MAP_LIST), which the
 # original Xbox's build has too (port/xbox/build.py).
 CUSTOM_EDITION_DEFINES = ["-DHALO_CUSTOM_EDITION", "-DHALO_MAP_LIST"]
-# ... and the mods folder (port/linux/game/mods.c, mod_sounds.c and
-# port/linux/src/port_mods.c, which need SDL3 and tomlc17): the desktop
+# ... and the mods folder (port/common/content/game/mods.c, mod_sounds.c and
+# port/common/content/host/port_mods.c, which need SDL3 and tomlc17): the desktop
 # builds and Android. A console port that takes CUSTOM_EDITION_DEFINES (the
 # Switch) leaves it out until it builds those units too
 MODS_DEFINES = ["-DHALO_MODS"]
 # ... and on the desktop builds alone (Linux, macOS, Windows and the
 # dedicated server), those maps compressed with Chimera's chimera-compress
-# (port/linux/src/map_compressed.c, with ZSTD_SOURCES). The consoles that
+# (port/common/content/host/map_compressed.c, with ZSTD_SOURCES). The consoles that
 # play Halo PC maps (the Switch) leave them out, and need no zstd
 COMPRESSED_MAP_DEFINES = ["-DHALO_COMPRESSED_MAPS"]
 
@@ -1076,7 +1076,7 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
         if sdl is not None:
             n.build(outputs=output.parent / sdl.libsdl.name, rule="linux_copy", inputs=sdl.libsdl)
 
-        # the tag validator (port/linux/game/tag_validate.c, tag_schema*.c)
+        # the tag validator (port/common/content/game/tag_validate.c, tag_schema*.c)
         # alone on map files: the game's objects of it, and a program that
         # reads maps (tools/map_validate.c)
         if validator is not None:

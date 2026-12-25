@@ -560,7 +560,7 @@ def test_p2p_signatures_and_listings(tmp_path):
     def build(name, *defines):
         program = tmp_path / name
         built = subprocess.run(["clang", *flags, *defines, "-O1", "-no-pie", "-Wl,--unresolved-symbols=ignore-all",
-                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/linux/game/content_sha256.c",
+                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/common/content/game/content_sha256.c",
                                 "port/linux/src/p2p_lobby.c", "port/linux/src/p2p_copies.c",
                                 "port/linux/src/delta_compat.c",
                                 "port/third_party/monocypher/monocypher.c",
@@ -638,7 +638,7 @@ def test_network_format_is_the_recorded_one():
     assert not problems, "\n".join(problems)
 
 
-# ---------- the tag validator (port/linux/game/tag_validate.c)
+# ---------- the tag validator (port/common/content/game/tag_validate.c)
 
 RETAIL_MAPS = Path("assets/maps")
 MAP_VALIDATE = Path("build/linux/map_validate")
