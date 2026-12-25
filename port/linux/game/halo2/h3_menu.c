@@ -2496,6 +2496,9 @@ static FILE *host_fopen(char const *path, char const *mode)
 default one, which has no folder) */
 static boolean profile_path(char *path, size_t size, int place)
 {
+	/* (the profile folder last found: with none in use, the engine forgets the one last used each time a level loads -
+	player_ui_remember_player1_profile -, and the front end's own level, read just after, then fell back to the defaults) */
+	static char known_directory[300];
 	long profile_index = player_ui_get_active_player_profile_index(0);
 	char directory[300];
 	char const *folder;
@@ -2506,7 +2509,11 @@ static boolean profile_path(char *path, size_t size, int place)
 	directory[0] = 0;
 	if (place)
 		profile_index = NONE;
-	if (profile_index != NONE && player_profile_get_enclosing_directory_path(profile_index, directory) && (n = strlen(directory)) > 0)
+	if (profile_index != NONE && player_profile_get_enclosing_directory_path(profile_index, directory) && directory[0])
+		snprintf(known_directory, sizeof(known_directory), "%s", directory);
+	else
+		snprintf(directory, sizeof(directory), "%s", place ? "" : known_directory);
+	if (!place && (n = strlen(directory)) > 0)
 	{
 		snprintf(path, size, "%s%shalo3_profile.txt", directory, directory[n - 1] == '\\' || directory[n - 1] == '/' ? "" : "\\");
 		return TRUE;
@@ -2901,6 +2908,40 @@ boolean h3_menu_crouch_toggles(void)
 	if (!h3p.read)
 		profile_read();
 	return h3p.options[_h3m_slot_controls][5] == H3M_CROUCH_TOGGLE;
+}
+
+/* SCREEN BRIGHTNESS for the basic front end (h3_menu_basic.c: files without mainmenu.map have no settings pane):
+the step in force, 0 darkest to 4 brightest, 2 the picture as drawn; delta moves it one step (round, as the pane's
+spinner goes) and keeps it with Halo 3's settings, as the settings pane does. NONE while Halo 3 is not the game
+being played. Read again once another profile plays (the basic front end's PROFILE row), so one profile's settings
+are never saved over another's */
+int h3_menu_brightness_step(int delta)
+{
+	static boolean read_once;
+	static long read_for;
+	short *brightness = &h3p.options[_h3m_slot_display][1];
+	long profile_index;
+	short wanted;
+
+	if (!halo3_mode_active())
+		return NONE;
+	profile_index = player_ui_get_active_player_profile_index(0);
+	if (!h3p.read || !read_once || profile_index != read_for)
+	{
+		profile_read();
+		read_once = TRUE;
+		read_for = profile_index;
+	}
+	wanted = (short)((*brightness + (delta < 0 ? 4 : delta > 0 ? 1 : 0)) % 5);
+	if (wanted != *brightness)
+	{
+		*brightness = wanted;
+		game_settings_apply();
+		profile_save();
+		/* (a profile made for the save is the one these settings are now read for) */
+		read_for = player_ui_get_active_player_profile_index(0);
+	}
+	return *brightness;
 }
 
 static unsigned long profile_color(short row)

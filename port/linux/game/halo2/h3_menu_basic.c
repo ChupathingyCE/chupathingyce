@@ -112,6 +112,7 @@ boolean halo2_mode_join_invite(char const *link, int open);
 void draw_quad(rectangle2d *rectangle, pixel32 color);
 const char *config_string(char const *name);
 int config_write_string(char const *name, char const *value);
+int h3_menu_brightness_step(int delta);
 
 enum
 {
@@ -151,6 +152,7 @@ enum
 	_basic_profile_detail,
 	_basic_profile_emblem,
 	_basic_profile_emblem_background,
+	_basic_profile_brightness,
 	NUMBER_OF_BASIC_PROFILE_ROWS,
 
 	BASIC_PROFILES = 16,
@@ -1060,10 +1062,17 @@ static short color_nearest(uint8_t const rgb[3])
 /* a look row's value one choice on (delta 1) or back (-1), kept with the profile (one made if there is none) */
 static void look_change(short row, short delta)
 {
-	long index = profile_now(TRUE);
+	long index;
 	struct h3_appearance a;
 	short k;
 
+	/* (SCREEN BRIGHTNESS: Halo 3's own setting, kept with its other settings - h3_menu.c) */
+	if (row == _basic_profile_brightness)
+	{
+		platform_log("h3 menu: basic: screen brightness %d", h3_menu_brightness_step(delta));
+		return;
+	}
+	index = profile_now(TRUE);
 	if (index == NONE)
 	{
 		note("No profile could be made.");
@@ -2280,7 +2289,10 @@ int h3_menu_basic_draw(void const *bounds)
 	case _basic_screen_profile:
 	{
 		static char const *const labels[NUMBER_OF_BASIC_PROFILE_ROWS] = { "PROFILE", "NEW PROFILE", "NAME", "MODEL", "PRIMARY COLOR",
-			"SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND" };
+			"SECONDARY COLOR", "DETAIL COLOR", "EMBLEM", "EMBLEM BACKGROUND", "SCREEN BRIGHTNESS" };
+		/* (the brightness steps, darkest to brightest) */
+		static char const *const brightness_steps[5] = { "-2", "-1", "NORMAL", "+1", "+2" };
+		int brightness = h3_menu_brightness_step(0);
 		long index = profile_now(FALSE);
 		struct h3_appearance a;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH], value[48];
@@ -2306,8 +2318,12 @@ int h3_menu_basic_draw(void const *bounds)
 			case _basic_profile_model: snprintf(value, sizeof(value), "%s", a.model ? "ELITE" : "SPARTAN"); break;
 			case _basic_profile_emblem: snprintf(value, sizeof(value), "ICON %d", (int)a.emblem[0] + 1); break;
 			case _basic_profile_emblem_background: snprintf(value, sizeof(value), "BACKGROUND %d", (int)a.emblem[1] + 1); break;
+			case _basic_profile_brightness:
+				snprintf(value, sizeof(value), "%s", brightness >= 0 && brightness <= 4 ? brightness_steps[brightness] : "NORMAL");
+				break;
 			}
-			row_draw(x, top, 300.0f, focus == k, index != NONE || k <= _basic_profile_new, labels[k], value[0] ? value : NULL);
+			row_draw(x, top, 300.0f, focus == k, index != NONE || k <= _basic_profile_new || k == _basic_profile_brightness, labels[k],
+				value[0] ? value : NULL);
 			/* (an armour colour: its swatch at the row's end) */
 			if (k >= _basic_profile_primary && k <= _basic_profile_detail)
 			{
