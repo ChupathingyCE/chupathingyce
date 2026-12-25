@@ -5352,6 +5352,46 @@ int h2_hud_draw_scores(long player_index, real alpha)
 	return TRUE;
 }
 
+/* (game_engine.c, each view) a dead player's line on a Halo 2 level ("Respawn
+in 3", "Waiting for space to clear"...) where Halo 2 writes its game status
+(Kirk's Halo 2 decompilation's HUD messages): centred across the view, its
+top 22 units above the view's bottom, in the HUD's own colour with a black
+shadow - not with the printed lines at the top left. Not while the
+scoreboard is fully open (Halo 2 draws no HUD then). TRUE: a Halo 2 level's,
+drawn or not */
+boolean game_engine_get_state_message(long player_index, wchar_t *message, long message_character_count);
+
+int h2_hud_draw_status(short local_player_index, long player_index)
+{
+	real game_engine_scores_open_fraction(short local_player_index);
+	struct player_datum *player;
+	rectangle2d window = render.camera.window_bounds;
+	rectangle2d bounds;
+	real_argb_color color;
+	wchar_t text[256];
+
+	if (!h2_rules_level() || !game_engine || player_index == NONE || !(player = player_try_and_get(player_index)))
+		return FALSE;
+	if (player->unit_index != NONE || game_engine_scores_open_fraction(local_player_index) >= 1.0f ||
+		!game_engine_get_state_message(player_index, text, NUMBEROF(text)) || !text[0])
+	{
+		return TRUE;
+	}
+	h2_hud_tint_for(NONE);
+	color.alpha = 1.0f;
+	color.red = h2_hud_tint[1][0], color.green = h2_hud_tint[1][1], color.blue = h2_hud_tint[1][2];
+	bounds.x0 = (short)(window.x0 - render.camera.viewport_bounds.x0);
+	bounds.x1 = (short)(window.x1 - render.camera.viewport_bounds.x0);
+	bounds.y0 = (short)(window.y1 - render.camera.viewport_bounds.y0 - 22);
+	bounds.y1 = (short)(window.y1 - render.camera.viewport_bounds.y0);
+	draw_string_set_tab_stops(NULL, 0);
+	rasterizer_text_set_shadow_color(0xFF000000UL);
+	draw_string_set_draw_mode(hud_get_font_index(), NONE, H2_HUD_JUSTIFY_CENTER, 0, &color);
+	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, text);
+	rasterizer_text_set_shadow_color(0);
+	return TRUE;
+}
+
 /* (h2_medals.c, h2_menu.c, carnage_report.c) a string of Halo 2's postgame
 string list by its string id's name, from the level's HUD file (the
 player's own main menu map's words); NULL when the level has none */

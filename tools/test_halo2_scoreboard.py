@@ -52,3 +52,14 @@ def test_halo_1_is_unchanged_without_the_mode():
     assert "HALO2(&& !h2_hud_scores_open(player_index))" in post
     assert post.count("HALO2(* h2_hud_scores_rate())") == 2
     assert "HALO2(int h2_hud_scores_open(long player_index);" in engine
+
+
+def test_a_dead_players_line_is_at_the_bottom():
+    text = read(HUD)
+    status = function(text, "int h2_hud_draw_status(")
+    assert "H2_HUD_JUSTIFY_CENTER" in status and "- 22" in status
+    assert "game_engine_scores_open_fraction(local_player_index) >= 1.0f" in status
+    hud = read(ROOT / "source" / "interface" / "hud.c")
+    assert "HALO2(if (h2_rules_level() && player->unit_index == NONE) { hud_enable_custom_state_message(render.local_player_index, FALSE); return; })" in hud
+    engine = read(ENGINE)
+    assert "h2_hud_draw_status((short)local_player_index, player_index);" in engine

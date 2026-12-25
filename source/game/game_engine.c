@@ -4489,6 +4489,8 @@ static void game_engine_post_rasterize_in_game(
 	if (game_engine && player && shadowrun_mode_active())
 		shadowrun_buy_menu_rasterize((short)local_player_index);
 
+	/* (port: a Halo 2 level's dead player's line, at the view's bottom, h2_hud.c) */
+	HALO2(if (game_engine && player) { int h2_hud_draw_status(short local_player_index, long player_index); h2_hud_draw_status((short)local_player_index, player_index); })
 	gamepad = input_get_gamepad_state(local_player_index);
 	fade = game_engine_globals.hud_message_timers[local_player_index];
 	/* (port: or shown without the button, display.auto_scoreboard; on a
