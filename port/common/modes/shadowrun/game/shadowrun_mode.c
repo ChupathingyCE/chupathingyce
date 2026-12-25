@@ -305,30 +305,6 @@ void shadowrun_mode_map_cannot_hold(
 	shadowrun_map_message[index] = 0;
 }
 
-/* a line for the first local player once it is in a game (the HUD's
-messages, shadowrun_buy_menu.c) */
-void shadowrun_mode_say(
-	char const *text)
-{
-	long index;
-
-	shadowrun_mode_log("%s", text);
-	for (index = 0; text[index] && index < (long)NUMBEROF(shadowrun_map_message) - 1; index++)
-		shadowrun_map_message[index] = (wchar_t)text[index];
-	shadowrun_map_message[index] = 0;
-}
-
-/* a version's name as the menus show it */
-char const *shadowrun_mode_version_label(
-	char const *value)
-{
-	if (!strcmp(value, "complete"))
-		return "Complete";
-	if (!strcmp(value, "r6"))
-		return "R6";
-	return value;
-}
-
 boolean shadowrun_mode_take_map_message(
 	wchar_t *message,
 	long size)

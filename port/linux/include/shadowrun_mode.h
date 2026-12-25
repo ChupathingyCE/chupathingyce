@@ -157,9 +157,6 @@ boolean shadowrun_mode_option_boolean(char const *key);
 /* port: how many weapons a player carries in a game (the host's
 shadowrun.weapon_slots, 1 to 4); 2, Halo's, outside the mode */
 short shadowrun_mode_weapon_slots(void);
-/* a line for the first local player in its game; a version's name */
-void shadowrun_mode_say(char const *text);
-char const *shadowrun_mode_version_label(char const *value);
 short shadowrun_mode_campaign_rows(void);
 char const *shadowrun_mode_campaign_row_level(long row);
 /* a FASA arena's name as Halo Classic Hub names it in the mode (Dig Site),

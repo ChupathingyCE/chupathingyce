@@ -1385,8 +1385,6 @@ static void shadowrun_cast_tree_of_life(
 {
 	struct collision_result collision;
 	real_point3d origin;
-	real scale;
-	long tree_index;
 
 	if (abilities->tree_index != NONE && object_try_and_get(abilities->tree_index))
 		return;
