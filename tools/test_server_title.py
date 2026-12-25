@@ -157,6 +157,33 @@ def test_the_halo2_subtitles_are_a_registered_setting():
     assert config.rindex("#if defined(HALO_HALO2) || defined(HALO_ARK)", 0, entry) > config.rindex("#endif", 0, entry)
 
 
+def test_the_halo2_modes_other_settings_are_registered():
+    # (#3805: each name the Halo 2 and Ark code reads or writes has its entry, guarded for those builds,
+    # so a write is kept and a read never logs "no such setting")
+    config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
+    entries = {
+        "game.h2_skulls": '_config_integer, "0", "HALO_H2_SKULLS"',
+        "game.h2_blue_windshield": '_config_boolean, "false", "HALO_H2_BLUE_WINDSHIELD"',
+        "halo2.materials": '_config_string, "\\"full\\"", "HALO_H2_MATERIALS"',
+        "halo2.shadows": '_config_string, "\\"\\"", "HALO_H2_SHADOWS"',
+        "halo2.physics": '_config_string, "\\"\\"", "HALO_H2_PHYSICS"',
+        "halo2.player_models": '_config_boolean, "false", "HALO_PLAYER_MODELS"',
+    }
+    for name, rest in entries.items():
+        assert '{ "%s", %s' % (name, rest) in config, name
+        entry = config.index('{ "%s",' % name)
+        assert config.rindex("#if defined(HALO_HALO2) || defined(HALO_ARK)", 0, entry) > config.rindex("#endif", 0, entry), name
+        assert "_platform_when_used" in config[entry:config.index("},", entry)], name
+    for folder in ("halo2", "ark"):
+        game = ROOT / "port/linux/game" / folder
+        code = "".join(path.read_text(encoding="utf-8", errors="replace") for path in game.glob("*.c"))
+        for old in ("graphics.h2_", "menus.player_models"):
+            assert old not in code, (folder, old)
+    settings = (ROOT / "docs/settings.md").read_text(encoding="utf-8")
+    for name in entries:
+        assert "| `%s` |" % name in settings, name
+
+
 def test_the_quick_start_covers_halo2_and_halo3_servers():
     part = QUICKSTART[QUICKSTART.index("## Halo 2 and Halo 3 servers"):]
     for word in ("--halo2", "HALO_PACK_MENUS", "HALO_FILES_SET", "HALO_MPBOTS_DEDICATED", "HALO_NET_PREGAME_LOAD_TIMEOUT",

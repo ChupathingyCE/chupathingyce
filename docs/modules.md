@@ -7,7 +7,7 @@
     port/linux/game/forge.c             modes/forge   port-game
     source/memory/data.c                decomp        game       console-keep-asserts
 
-Every build tool takes its units from it (`tools/modules.py`): the desktop builds (`tools/linux_build.py`, `lp64_build.py` for linux64, macOS and the 64-bit servers, `unix64_build.py` for FreeBSD, `windows_build.py`, `android_build.py`, `android64_build.py`, `server_build.py`), the console ports through `tools/console_build.py`, and the safety net's flags stage, which names each changed unit's module. Before the manifest, the folder a file sat in decided how it compiled (`port/linux/game` the game's ABI, `port/linux/src` the platform layer's, a `posix_` name the host's own). Now the set and tags do, so where a file sits decides nothing.
+Every build tool takes its units from it (`tools/modules.py`): the desktop builds (`tools/linux_build.py`, `lp64_build.py` for linux64, macOS and the 64-bit servers, `unix64_build.py` for FreeBSD, `windows_build.py`, `android64_build.py`, `server_build.py`), the console ports through `tools/console_build.py`, and the safety net's flags stage, which names each changed unit's module. Before the manifest, the folder a file sat in decided how it compiled (`port/linux/game` the game's ABI, `port/linux/src` the platform layer's, a `posix_` name the host's own). Now the set and tags do, so where a file sits decides nothing.
 
 ## The columns
 
@@ -28,7 +28,7 @@ Every build tool takes its units from it (`tools/modules.py`): the desktop build
 | `director` | `port/linux/host/*.c` but the server's own | the dedicated server's director, in every build with the game list |
 | `server-host`, `server-platform` | the rest of `port/linux/host`, `server/platform` | the dedicated server only |
 | `windows`, `windows-pgo` | `port/windows/src`, `port/windows/pgo` | the Windows builds' own |
-| `android-host`, `android-guest`, `android64`, `android-glslang` | `port/android/...` | the Android builds' own |
+| `android-host`, `android-guest`, `android64`, `android-glslang` | `port/android/...` | the Android app's own; `android-guest` is the Switch port's ILP32 guest runtime |
 | `macos`, `unix` | `port/macos/src`, `port/unix/src` | the macOS and FreeBSD builds' own |
 | `console-game`, `console-https`, `console-link`, `console-reports` | `port/console/...` | what the console ports share |
 
