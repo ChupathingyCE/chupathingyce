@@ -395,6 +395,13 @@ HALO_RENDER_DRAWLOG); render_model's: the model and its light */
 /* (render.c, after the lens flares) Halo 2's bloom over a Halo 2 level's
 frame - the player's window's, between the frame and its interface - as
 Project Ark draws it (h2_bloom.c, its pass d3d8_gl.c's) */
+/* (render.c, a view's objects about to be drawn) display.lighting "max": the sun's shadow map set up for the frame,
+and the opaque passes of the objects and the level cast into it (port/linux/game/halo2/h2_sun_shadows.c) */
+#define HALO2_HOOK_SUN_SHADOWS_BEGIN(camera, primary) \
+	{ struct render_camera; void h2_sun_shadows_begin(struct render_camera const *, int); \
+	h2_sun_shadows_begin((camera), (primary) ? 1 : 0); }
+#define HALO2_HOOK_SUN_SHADOWS_CAST(kind) { void h2_sun_shadows_cast(int); h2_sun_shadows_cast(kind); }
+
 #define HALO2_HOOK_BLOOM(primary) \
 	{ boolean halo2_mode_active(void); boolean halo3_mode_active(void); void h2_bloom_render(void); void h3_frame_render(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_render(); else if ((primary) && halo2_mode_active()) h2_bloom_render(); }
@@ -599,6 +606,8 @@ void platform_log(const char *format, ...);
 #define HALO2_FIXED_TICK_SECONDS(seconds) (seconds)
 #define HALO2_LEVEL_BLOCK_LIFTED(validation, field)
 #define HALO2_HOOK_TOOL_MAXIMUMS(header)
+#define HALO2_HOOK_SUN_SHADOWS_BEGIN(camera, primary)
+#define HALO2_HOOK_SUN_SHADOWS_CAST(kind)
 #define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_EFFECTS_BEGIN(primary)
 #define HALO2_HOOK_PARTICLES_END(primary)

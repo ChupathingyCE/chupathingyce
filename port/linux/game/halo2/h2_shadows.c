@@ -14,6 +14,7 @@ Objects' shadows on a converted Halo 2 level (h2_shadows.h).
 #include "structures/structure_bsp_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "h2_shadows.h"
+#include "h2_sun_shadows.h"
 #include "h2_cache.h"
 #include "cseries/cseries_windows.h"
 #include "game/players.h"
@@ -169,6 +170,26 @@ boolean h2_shadows_sun_get(
 		return FALSE;
 	*toward = h2_shadows_globals.sun;
 	return TRUE;
+}
+
+boolean h2_shadows_level_sun(
+	real_vector3d *toward)
+{
+	struct structure_bsp *structure;
+
+	if (h2_shadows_globals.level_sun_found && h2_shadows_level_is_resolved())
+	{
+		*toward = h2_shadows_globals.level_sun;
+		return TRUE;
+	}
+	if ((structure = global_structure_bsp_get()) != NULL && structure != h2_shadows_globals.structure)
+		h2_shadows_find_sun(structure);
+	if (structure && h2_shadows_globals.sun_found)
+	{
+		*toward = h2_shadows_globals.sun;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 boolean h2_shadows_sun_from_cache(
@@ -548,7 +569,20 @@ static boolean h2_shadows_split_screen_kept(
 	return setting != 0;
 }
 
+static float h2_shadows_view_alpha_kept(
+	long object_index);
+
+/* (display.lighting "max": an object the sun's shadow map covers casts
+none of these, h2_sun_shadows.h) */
 float h2_shadows_view_alpha(
+	long object_index)
+{
+	float share = h2_sun_shadows_projected_share(h2_shadows_root(object_index));
+
+	return share > 0.0f ? share * h2_shadows_view_alpha_kept(object_index) : 0.0f;
+}
+
+static float h2_shadows_view_alpha_kept(
 	long object_index)
 {
 	short window = render.window_index;
