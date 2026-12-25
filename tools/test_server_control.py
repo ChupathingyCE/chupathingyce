@@ -578,6 +578,40 @@ def test_who_can_moderate(harness_binary, tmp_path):
         running.stop()
 
 
+def test_people_makes_a_player_admin_in_one_click(harness_binary, tmp_path):
+    """People lists the players in the game for the owner, and a player whose
+    game proved who they are (a moderator key or a Delta profile) is made an
+    admin or a moderator with one button: sv_mod_add with their number,
+    after checking the same player is still at that number. A moderator's
+    session may not run it."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    people = page[page.index('data-panel="people"'):page.index('data-panel="audit"')]
+    assert people.index('id="people-players"') < people.index("<h2>Accounts</h2>")
+    assert 'id="people-players-body"' in people
+    shown = script[script.index("function showPeoplePlayers(data)"):script.index("async function addModerator(")]
+    assert "button('Make admin'" in shown and "button('Make moderator'" in shown
+    assert "player.profile ? '@' + player.profile : player.moderator_key" in shown
+    assert "if (signed) {" in shown and "await stillThere(player)" in shown
+    assert "'sv_mod_add ' + player.number + ' ' + role" in shown
+    load = script[script.index("async function loadPeople()"):script.index("function showPeoplePlayers(data)")]
+    assert "$('people-players').hidden = !owner;" in load and "api('/v1/players')" in load
+    running = Harness(harness_binary, tmp_path / "data", extra={"HARNESS_PLAYERS": "1"})
+    try:
+        owner, moderator = owner_and_moderator(running)
+        players = http(running, "GET", "/v1/players", owner).json()["players"]
+        signed = [player["number"] for player in players if player["profile"] or player["moderator_key"]]
+        assert signed == [1, 2, 3]
+        start = len(running.lines)
+        response = http(running, "POST", "/v1/command", owner, {"command": "sv_mod_add 2 admin"})
+        assert response.status == 200 and response.json()["ok"], response.body
+        assert "sv_mod_add 2 admin" in running.wait_for("audit:", start)
+        refused = http(running, "POST", "/v1/command", moderator, {"command": "sv_mod_add 2 admin"})
+        assert refused.status == 403 or not refused.json()["ok"]
+    finally:
+        running.stop()
+
+
 def test_first_run_setup(harness_binary, tmp_path):
     """A server started with no playlist for the first-run setup: the setup
     code is on the console and in control_setup_code.txt (its owner's alone),

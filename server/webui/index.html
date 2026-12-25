@@ -338,6 +338,16 @@
     </section>
 
     <section class="panel" data-panel="people" hidden>
+      <div id="people-players" hidden>
+        <h2>In the game <span class="count" id="people-players-count"></span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Name</th><th>Role</th><th>Signed in</th><th></th></tr></thead>
+            <tbody id="people-players-body"></tbody>
+          </table>
+        </div>
+        <p class="hint">A player signs in when their game proves their Delta profile, or from the game's Moderation screen. The role goes in moderators.txt.</p>
+      </div>
       <h2>Accounts</h2>
       <div class="table-wrap">
         <table>
@@ -373,7 +383,7 @@
         <label>Name <input id="mod-add-name" maxlength="31"></label>
         <button type="submit">Add</button>
       </form>
-      <p class="hint">A player's key shows in Players once their game has signed in on its Moderation screen; <code>sv_mod_add &lt;player&gt; &lt;role&gt;</code> on the console takes the player's number instead.</p>
+      <p class="hint">For someone who isn't in the game. <code>sv_mod_add &lt;player&gt; &lt;role&gt;</code> on the console takes a player's number.</p>
     </section>
 
     <section class="panel" data-panel="audit" hidden>
