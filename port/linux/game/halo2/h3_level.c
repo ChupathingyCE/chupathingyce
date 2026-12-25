@@ -1091,12 +1091,16 @@ H3_ALIGN static char const *tag_short_name(char const *path)
 	return slash ? slash + 1 : path;
 }
 
-H3_ALIGN static float env_float(char const *name, float fallback)
+H3_ALIGN static float env_float_of(char const *text, float fallback)
 {
-	char const *text = getenv(name);
-
 	return text ? (float)atof(text) : fallback;
 }
+
+/* a setting's number. Its text is read from the environment once, and again
+when the settings change, by the line that asks (HALO_ENV_TICK): a level's
+make asks in loops over its vertices and texels, and its frame every frame.
+The name is a string literal; a name chosen as it runs goes to env_float_of */
+#define env_float(name, fallback) env_float_of(HALO_ENV_TICK("" name), (fallback))
 
 /* ---------- private code: vectors */
 
@@ -1464,7 +1468,7 @@ H3_ALIGN static void section_frame(struct section *s)
 				face took its neighbours' light in the lightmap's texels, and its bump's relief turned the
 				wrong way. HALO_H3_STORED_NORMALS=0: from the faces, as before) */
 				/* (HALO_H3_VERTEX_LOG=4: the stored normal against the faces' - the decode's check) */
-				if (s->stored && getenv("HALO_H3_VERTEX_LOG") && atoi(getenv("HALO_H3_VERTEX_LOG")) == 4)
+				if (s->stored && HALO_ENV_TICK("HALO_H3_VERTEX_LOG") && atoi(HALO_ENV_TICK("HALO_H3_VERTEX_LOG")) == 4)
 				{
 					static double sums[4];
 					static long count;
@@ -5266,7 +5270,7 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	maps whose colour is their environment map's, env contribution 5 x a copper tint; without it they were grey-brown.
 	HALO_H3_ENV_SINGLE_LOBE=0: left out, as before) */
 	if (scale <= 0.0f || env <= 0 || material_texture_unread(build, postprocess, template_tag) || (model != 1 && model != 2 &&
-		!(model == 7 && env_float(build->menu_level ? "HALO_H3_MENU_ARK_ENV" : "HALO_H3_ENV_SINGLE_LOBE", 1.0f) != 0.0f)) ||
+		!(model == 7 && env_float_of(getenv(build->menu_level ? "HALO_H3_MENU_ARK_ENV" : "HALO_H3_ENV_SINGLE_LOBE"), 1.0f) != 0.0f)) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
 	{
@@ -7488,7 +7492,7 @@ flash_done:
 			}
 			if (menu_storm_layers(build) && !strncmp(name, "storm_", 6) && env_float("HALO_H3_MENU_STORM_LIGHT", 0.25f) > 0.0f)
 				for (k = 0; k < 3; k++)
-					tint[k] *= env_float(!strcmp(name, "storm_thickness") ? "HALO_H3_MENU_STORM_WALL_LIGHT" : "HALO_H3_MENU_STORM_LIGHT",
+					tint[k] *= env_float_of(getenv(!strcmp(name, "storm_thickness") ? "HALO_H3_MENU_STORM_WALL_LIGHT" : "HALO_H3_MENU_STORM_LIGHT"),
 						1.0f);
 			platform_log("h3 level: %s: alpha-blended, made in the menu's light %.2f %.2f %.2f at the sky's exposure %.2f", name,
 				light[0], light[1], light[2], exposure);
@@ -8309,7 +8313,7 @@ H3_ALIGN static void frame_atmospheres_write(struct build *build, struct h3_fram
 
 		if (index >= 0 && index < palette_count)
 			setting = h3_cache_read16(cache, palette + 8 * index + 4);
-		if (getenv("HALO_H3_FRAME_LOG"))
+		if (HALO_ENV_TICK("HALO_H3_FRAME_LOG"))
 			platform_log("h3 level: cluster %ld: atmosphere index %d of %ld, setting %d", i, index, palette_count, setting);
 		if (setting < 0 || setting >= f->setting_count)
 			setting = 0;
@@ -8933,7 +8937,7 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 	sh_sign_apply(sh);
 	ravi_light(sh, vertex_sh, normal, light);
 	/* (HALO_H3_DOMINANT_STATS: the per-vertex light - plain floats, no alpha encoding - for the lightmap's to be set against) */
-	if (getenv("HALO_H3_DOMINANT_STATS"))
+	if (HALO_ENV_TICK("HALO_H3_DOMINANT_STATS"))
 	{
 		if (!vertex_stats)
 			vertex_stats = malloc(DOMINANT_STATS_MOST * sizeof(float));
@@ -9147,7 +9151,7 @@ H3_ALIGN static unsigned long incident_pack(float const sh[4][3], float const in
 	length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 	ravi_light(sh, intensity, normal, light);
 	total = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
-	if (length < 1e-5f || total <= 1e-4f || getenv("HALO_H3_NO_INCIDENT"))
+	if (length < 1e-5f || total <= 1e-4f || HALO_ENV_TICK("HALO_H3_NO_INCIDENT"))
 		return pack_vector(normal);
 	share = (0.2126f * intensity[0] + 0.7152f * intensity[1] + 0.0722f * intensity[2]) * 0.281f / total;
 	share = share > 1.0f ? 1.0f : share < 0.0f ? 0.0f : share;
@@ -9304,7 +9308,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 	float ambient = env_float("HALO_H3_LIGHTMAP_AMBIENT", 0.0f);
 	float *grown, *light_stats = NULL, *lights = NULL, exposure;
 	long stats_count = 0, a;
-	boolean debug = getenv("HALO_H3_VERTEX_DEBUG") != NULL;
+	boolean debug = HALO_ENV_TICK("HALO_H3_VERTEX_DEBUG") != NULL;
 
 	boolean baking = p->atlas != NONE && p->whole && build->lightprobe_slices;
 	/* (h3vita) the texels' light in two passes - the first for the exposure's
@@ -9313,7 +9317,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 	two: the same floats come out of the same inputs, the lightmap is the
 	same byte for byte, the probe sampling runs twice (the Vita tier's, where
 	the make's memory is the blocker; HALO_H3_LIGHT_TWO_PASS 0/1 either tier) */
-	boolean two_pass = getenv("HALO_H3_LIGHT_TWO_PASS") ? atoi(getenv("HALO_H3_LIGHT_TWO_PASS")) != 0 : H2_BUILD_HEAP != 0;
+	boolean two_pass = HALO_ENV_TICK("HALO_H3_LIGHT_TWO_PASS") ? atoi(HALO_ENV_TICK("HALO_H3_LIGHT_TWO_PASS")) != 0 : H2_BUILD_HEAP != 0;
 	int round;
 
 	if (baking)
@@ -9385,7 +9389,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 						build->lightprobe_ranges[c], sh[c]);
 				}
 				luvw_decode(build->intensity_slices + at, build->intensity_slices + slice + at, build->lightprobe_ranges[4], intensity);
-				if (round == 0 && getenv("HALO_H3_DOMINANT_STATS") && (bx % 37) == 5 && (by % 41) == 7)
+				if (round == 0 && HALO_ENV_TICK("HALO_H3_DOMINANT_STATS") && (bx % 37) == 5 && (by % 41) == 7)
 				{
 					unsigned char a0[16], a1[16];
 					float c0[16][3], c1[16][3];
@@ -9465,7 +9469,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 						for (k = 0; k < 3; k++)
 							build->fake_light_down[k] += faced[k];
 					}
-					if (round == 0 && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f) && getenv("HALO_H3_DOMINANT_STATS"))
+					if (round == 0 && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f) && HALO_ENV_TICK("HALO_H3_DOMINANT_STATS"))
 						dominant_stats_add(texel_sh, intensity[t], lit_normal, light);
 					/* (the median of the texels of a surface: the exposure's) */
 					if (light_stats && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f))
@@ -9476,7 +9480,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 				}
 			}
 		}
-		if (round == 0 && getenv("HALO_H3_DOMINANT_STATS"))
+		if (round == 0 && HALO_ENV_TICK("HALO_H3_DOMINANT_STATS"))
 			dominant_stats_log();
 		if (round == 0 && build->fake_light_count)
 			platform_log("h3 level: lighting: the fake lightmap's light %.3f %.3f %.3f (%ld texels)",
@@ -9554,7 +9558,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 		}
 		/* (tests: HALO_H3_ATLAS_PPM=1 - each lightmap atlas as baked, PPM,
 		in the working directory) */
-		if (getenv("HALO_H3_ATLAS_PPM") && atlas->rgb)
+		if (HALO_ENV_TICK("HALO_H3_ATLAS_PPM") && atlas->rgb)
 		{
 			char file[32];
 			FILE *f;
@@ -9567,7 +9571,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 				fclose(f);
 			}
 		}
-		if (atlas->pending && getenv("HALO_H3_HEAP_LOG"))
+		if (atlas->pending && HALO_ENV_TICK("HALO_H3_HEAP_LOG"))
 			platform_log("h3 level: lighting: atlas %ld: %ld texels of per-vertex light held (%lu KB)", a, atlas->pending_count,
 				(unsigned long)atlas->pending_capacity * sizeof(*atlas->pending) / 1024);
 		free(atlas->pending);
@@ -10270,7 +10274,7 @@ H3_ALIGN static boolean geometry_add_per_vertex(struct build *build, struct sect
 			continue;
 		}
 		shader = build->material_shader[part->material];
-		if (shader == NONE || (getenv("HALO_H3_SKIP") && strstr(getenv("HALO_H3_SKIP"), tag_short_name(build->shaders[shader].path))))
+		if (shader == NONE || (HALO_ENV_TICK("HALO_H3_SKIP") && strstr(HALO_ENV_TICK("HALO_H3_SKIP"), tag_short_name(build->shaders[shader].path))))
 			continue;
 		shader = lit_blend_variant(build, shader, s, part, matrix, vertex_sh);
 		all = (count - count % 3) / 3;
@@ -10358,7 +10362,7 @@ H3_ALIGN static boolean geometry_add_per_vertex(struct build *build, struct sect
 				writef(o + 28, s->coordinates[2 * n + 1] * scale[1]);
 				unpack_vector(packed[0], normal);
 				vertex_light(vertex_sh + 15 * n, normal, corner_light[c]);
-				if (getenv("HALO_H3_VERTEX_DEBUG") && t == 0 && c == 0)
+				if (HALO_ENV_TICK("HALO_H3_VERTEX_DEBUG") && t == 0 && c == 0)
 				{
 					float const *v = vertex_sh + 15 * n;
 					float d[3] = { -(v[12] * 0.2127f + v[13] * 0.7152f + v[14] * 0.0722f), -(v[6] * 0.2127f + v[7] * 0.7152f + v[8] * 0.0722f),
@@ -12496,11 +12500,11 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 		n->instance = i;
 		object_count++;
 	}
-	if (getenv("HALO_H3_NAV_DUMP"))
+	if (HALO_ENV_TICK("HALO_H3_NAV_DUMP"))
 	{
 		float dx = 0.0f, dy = 0.0f, dr = 0.0f;
 
-		sscanf(getenv("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr);
+		sscanf(HALO_ENV_TICK("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr);
 		for (o = 0; o < object_count; o++)
 			if (objects[o].low[0] < dx + dr && objects[o].high[0] > dx - dr && objects[o].low[1] < dy + dr && objects[o].high[1] > dy - dr)
 				platform_log("h3 level: nav dump: object %ld (definition %d, key %ld) bounds %.2f %.2f %.2f .. %.2f %.2f %.2f, %ld nodes",
@@ -12585,11 +12589,11 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 					filled++;
 				}
 			}
-			if (getenv("HALO_H3_NAV_DUMP"))
+			if (HALO_ENV_TICK("HALO_H3_NAV_DUMP"))
 			{
 				float dx = 0.0f, dy = 0.0f, dr = 0.0f;
 
-				if (sscanf(getenv("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr) == 3 &&
+				if (sscanf(HALO_ENV_TICK("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr) == 3 &&
 					(middle[0] - dx) * (middle[0] - dx) + (middle[1] - dy) * (middle[1] - dy) < dr * dr)
 				{
 					char text[400];
@@ -12775,7 +12779,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			short seam_mapping = i < count ? h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x14) : NONE;
 
 			h3_seam_materials[i] = (seam_mapping >= 0 || (name && (strstr(name, "seamsealer") || strstr(name, "seam_sealer")))) &&
-				!(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN"))) ? H3_SEAM_BREAKABLE : 0;
+				!(HALO_ENV_TICK("HALO_H3_SEAMS_OPEN") && !atoi(HALO_ENV_TICK("HALO_H3_SEAMS_OPEN"))) ? H3_SEAM_BREAKABLE : 0;
 			/* (the BSP on the seam's other side - the one whose seam identifiers hold this seam's ID -: its
 			own breakable index, kept shut while the zone set does not load that BSP, as Halo 3's sealer stands there then
 			(h3_campaign_update). HALO_H3_SEAMS_BY_ZONE=0: every seam open, as before) */
@@ -12784,7 +12788,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				unsigned long others = seam_other_bsps(build, seam_mapping);
 				long slot = others ? seam_slot(cache, others) : NONE;
 
-				if (slot != NONE && !(getenv("HALO_H3_SEAMS_BY_ZONE") && !atoi(getenv("HALO_H3_SEAMS_BY_ZONE"))))
+				if (slot != NONE && !(HALO_ENV_TICK("HALO_H3_SEAMS_BY_ZONE") && !atoi(HALO_ENV_TICK("HALO_H3_SEAMS_BY_ZONE"))))
 					h3_seam_materials[i] = (unsigned char)(H3_SEAM_BREAKABLE_FIRST + slot);
 			}
 			h3_seam_material_count = i + 1;
@@ -12792,7 +12796,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				platform_log("h3 level: collision material %ld is a seam sealer (seam mapping %d%s%s): its surfaces let the player through%s%x", i, (int)seam_mapping,
 					name && name[0] ? ", " : "", name ? name : "", h3_seam_materials[i] != H3_SEAM_BREAKABLE ? " while the zone set loads a BSP of " : "; other side unknown ",
 					h3_seam_materials[i] != H3_SEAM_BREAKABLE ? (int)h3_seam_slot_masks[h3_seam_materials[i] - H3_SEAM_BREAKABLE_FIRST] : -1);
-			else if (getenv("HALO_H3_MATERIAL_LOG"))
+			else if (HALO_ENV_TICK("HALO_H3_MATERIAL_LOG"))
 				platform_log("h3 level: collision material %ld: %s (seam mapping %d)", i, name ? name : "(none)", (int)seam_mapping);
 		}
 
@@ -12810,7 +12814,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			type = i < build->collision_type_count ? build->collision_types[i] : NONE;
 			if (type != NONE)
 				write16(region_at(r, field + 20 * i + 18), (unsigned short)type);
-			if (getenv("HALO_H3_MATERIAL_LOG"))
+			if (HALO_ENV_TICK("HALO_H3_MATERIAL_LOG"))
 				platform_log("h3 level: collision material %ld: global material %d %s, type %d", i, (int)global, material ? material : "(none)", (int)type);
 			/* (the material's friction for the crates, in the made collision material's pad word,
 			0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
@@ -12819,7 +12823,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				float friction = h3_objphys_material_friction(material);
 
 				write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
-				if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
+				if (HALO_ENV_TICK("HALO_H3_OBJPHYS_DUMP") && atoi(HALO_ENV_TICK("HALO_H3_OBJPHYS_DUMP")))
 					platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
 						material ? material : "(none)", friction);
 			}
@@ -12832,7 +12836,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	/* (tests, HALO_H3_COLLISION_LOG=1: each placement of an instanced geometry
 	definition that has collision - its bounding sphere in the level and the
 	palette its kind is placed from) */
-	if (getenv("HALO_H3_COLLISION_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_COLLISION_LOG"))
 	{
 		collision_samples.count = 0;
 		collision_samples_add(&build->collision, NULL, NONE);
@@ -13131,7 +13135,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		}
 		if (n && s)
 			qsort(s, n, sizeof(*s), surface_ref_compare);
-		if (getenv("HALO_H3_DEBUG"))
+		if (HALO_ENV_TICK("HALO_H3_DEBUG"))
 			fprintf(stderr, "h3 level: cluster %ld: %ld surfaces, centres %.1f %.1f %.1f .. %.1f %.1f %.1f\n", i, n, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
 		/* (an empty cluster keeps one empty subcluster: this engine takes the
 		first cluster's having none as a level without them, and then draws no
@@ -13143,7 +13147,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		the subcluster's first surface: Sandtrap's Mongoose headlight, Last
 		Resort's, halted in tag_groups.c. HALO_H3_EMPTY_SUBCLUSTER_BOUNDS=0:
 		the zero box again) */
-		if (!n && !r->b.failed && !(getenv("HALO_H3_EMPTY_SUBCLUSTER_BOUNDS") && !atoi(getenv("HALO_H3_EMPTY_SUBCLUSTER_BOUNDS"))))
+		if (!n && !r->b.failed && !(HALO_ENV_TICK("HALO_H3_EMPTY_SUBCLUSTER_BOUNDS") && !atoi(HALO_ENV_TICK("HALO_H3_EMPTY_SUBCLUSTER_BOUNDS"))))
 		{
 			int c;
 
@@ -13258,7 +13262,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 						memcpy(region_at(r, out), kept, (unsigned long)vertex_count * 12);
 					free(kept);
 				}
-				if (getenv("HALO_H3_DEBUG"))
+				if (HALO_ENV_TICK("HALO_H3_DEBUG"))
 				{
 					long plane = (long)read32(p + 4) & 0x7FFFFFFF;
 					float worst = 0.0f;
@@ -14202,14 +14206,14 @@ H3_ALIGN static void heap_sample_log(long line)
 {
 	unsigned long in_use = 0, peak = 0, blocks = 0;
 
-	if (!getenv("HALO_H3_HEAP_LOG"))
+	if (!HALO_ENV_TICK("HALO_H3_HEAP_LOG"))
 		return;
 	h2_build_heap_figures(&in_use, &peak, &blocks);
 	platform_log("h3 level: heap at line %ld: the build's heap %lu KB in use (%lu KB at most, %lu KB of blocks), the C heap %lu KB", line,
 		in_use / 1024, peak / 1024, blocks / 1024, heap_in_use() / 1024);
 	/* (HALO_H3_TRACE_LINE=<line> with HALO_H2_BUILD_HEAP_TRACE=1: what the
 	heap holds at that sample, by caller) */
-	if (getenv("HALO_H3_TRACE_LINE") && atol(getenv("HALO_H3_TRACE_LINE")) == line)
+	if (HALO_ENV_TICK("HALO_H3_TRACE_LINE") && atol(HALO_ENV_TICK("HALO_H3_TRACE_LINE")) == line)
 		h2_build_heap_trace_log("an h3 heap sample");
 }
 #define HEAP_SAMPLE() do { unsigned long in_use_ = heap_in_use(); if (in_use_ > heap_peak) heap_peak = in_use_; heap_sample_log(__LINE__); } while (0)
@@ -23303,7 +23307,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, short shader, struct 
 			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k] * colour_scale;
 			lit[3 * v + k] = albedo[3 * v + k] * extinction[k] + inscatter[k];
 		}
-		if (getenv("HALO_H3_SKY_DEBUG") && v % 61 == 0)
+		if (HALO_ENV_TICK("HALO_H3_SKY_DEBUG") && v % 61 == 0)
 		{
 			float const *q = s->positions + 3 * v;
 
@@ -23616,8 +23620,8 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	for (i = 0; i < material_count; i++)
 	{
 		shaders[i] = shader_for(build, h3_cache_reference(cache, materials + 0x24 * i));
-		if (shaders[i] != NONE && getenv("HALO_H3_SKIP") &&
-			strstr(getenv("HALO_H3_SKIP"), tag_short_name(h3_cache_tag_name(cache, build->shaders[shaders[i]].h3_tag))))
+		if (shaders[i] != NONE && HALO_ENV_TICK("HALO_H3_SKIP") &&
+			strstr(HALO_ENV_TICK("HALO_H3_SKIP"), tag_short_name(h3_cache_tag_name(cache, build->shaders[shaders[i]].h3_tag))))
 		{
 			shaders[i] = NONE;
 		}
@@ -23632,7 +23636,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 					(unsigned)s->base_address);
 		}
 		/* (the sky's: two-sided, blended, drawn far off) */
-		if (shaders[i] != NONE && build->shaders[shaders[i]].group == 'senv' && !getenv("HALO_H3_SKY_OPAQUE"))
+		if (shaders[i] != NONE && build->shaders[shaders[i]].group == 'senv' && !HALO_ENV_TICK("HALO_H3_SKY_OPAQUE"))
 		{
 			char const *name = tag_short_name(h3_cache_tag_name(cache, build->shaders[shaders[i]].h3_tag));
 			struct shader *s = &build->shaders[shaders[i]];
@@ -23640,7 +23644,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			if (strstr(name, "cloud") || strstr(name, "sundisk"))
 				s->group = 'schi', s->blend = 3 | 0x100;
 		}
-		if (shaders[i] != NONE && getenv("HALO_H3_SKY_DEBUG"))
+		if (shaders[i] != NONE && HALO_ENV_TICK("HALO_H3_SKY_DEBUG"))
 			platform_log("h3 sky: material %ld %s: group %08lx blend %x bitmap %d", i, build->shaders[shaders[i]].path,
 				(unsigned long)build->shaders[shaders[i]].group, (unsigned)build->shaders[shaders[i]].blend, (int)build->shaders[shaders[i]].bitmap);
 	}
@@ -23689,7 +23693,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				}
 			}
 		}
-		if (getenv("HALO_H3_DEBUG"))
+		if (HALO_ENV_TICK("HALO_H3_DEBUG"))
 			fprintf(stderr, "h3 level: sky mesh %ld: %ld vertices, %ld indices, %ld parts, material %d\n", i, s.vertex_count,
 				s.index_count, s.part_count, s.part_count ? s.parts[0].material : -1);
 		/* (the dome's texture coordinates its elevation's: the gradient's) */
@@ -23719,7 +23723,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				}
 			}
 		}
-		if (getenv("HALO_H3_SKY_UV_DEBUG"))
+		if (HALO_ENV_TICK("HALO_H3_SKY_UV_DEBUG"))
 		{
 			long p, t;
 
@@ -23774,7 +23778,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 
 					sky_vertex_scatter(build, shader, s.positions + 3 * v, extinction, inscatter);
 					/* (tests, HALO_H3_SKY_HAZE_DEBUG=n: every nth hazed sky vertex's place, colour and scattering) */
-					if (getenv("HALO_H3_SKY_HAZE_DEBUG") && t % atoi(getenv("HALO_H3_SKY_HAZE_DEBUG")) == 0)
+					if (HALO_ENV_TICK("HALO_H3_SKY_HAZE_DEBUG") && t % atoi(HALO_ENV_TICK("HALO_H3_SKY_HAZE_DEBUG")) == 0)
 					{
 						float const *q = s.positions + 3 * v;
 
@@ -23869,7 +23873,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				}
 			}
 		}
-		if (getenv("HALO_H3_SKY_GEOMETRY"))
+		if (HALO_ENV_TICK("HALO_H3_SKY_GEOMETRY"))
 			geometry_add(build, &s, cluster, matrix, page_bright(build));
 		else
 		{
@@ -23923,7 +23927,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 
 							c[0] *= r, c[1] *= r, c[2] *= r;
 						}
-						if (getenv("HALO_H3_SKY_DEBUG"))
+						if (HALO_ENV_TICK("HALO_H3_SKY_DEBUG"))
 							platform_log("h3 sky: part %ld shader %d: centroid %.1f %.1f %.1f (mean distance %.1f)", j, (int)mesh.parts[j].shader,
 								c[0], c[1], c[2], (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f));
 					}

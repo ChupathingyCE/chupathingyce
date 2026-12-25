@@ -273,7 +273,8 @@ store's file is written and read as a player's is) */
 static void h3_appearance_test_profile(void)
 {
 	static boolean tried;
-	char const *setting = getenv("HALO_H3_TEST_PROFILE"), *address = getenv("HALO_NET_ADDRESS"), *dot;
+	/* (asked with every local player's appearance, every frame) */
+	char const *setting = HALO_ENV_TICK("HALO_H3_TEST_PROFILE"), *address, *dot;
 	char text[512], *entry, *rest;
 	char const *picked[8];
 	struct h3_appearance appearance;
@@ -282,6 +283,7 @@ static void h3_appearance_test_profile(void)
 
 	if (tried || !setting || !*setting)
 		return;
+	address = getenv("HALO_NET_ADDRESS");
 	tried = TRUE;
 	if (player_models_first_profile() != NONE)
 		return;
@@ -305,19 +307,43 @@ static void h3_appearance_test_profile(void)
 		h3_appearance_profile_set(profile_index, &appearance) ? "kept in its store" : "not kept");
 }
 
-void h3_appearance_local(short local_player_index, struct h3_appearance *appearance)
+/* (tests) the appearance asked for a local player: HALO_H3_APPEARANCE_<its
+number from 1>, else everyone's, HALO_H3_APPEARANCE; NULL none */
+static char const *h3_appearance_test_text(short local_player_index)
 {
 	char name[32];
+	char const *test;
+
+	snprintf(name, sizeof(name), "HALO_H3_APPEARANCE_%d", (int)local_player_index + 1);
+	test = getenv(name);
+	return test ? test : getenv("HALO_H3_APPEARANCE");
+}
+
+void h3_appearance_local(short local_player_index, struct h3_appearance *appearance)
+{
+	/* (asked for every frame: the tests' text is read from the environment
+	once for each of the four local players, and again when the settings
+	change) */
+	static unsigned long seen[4];
+	static char const *kept[4];
+	unsigned long now = halo_settings_generation;
 	char const *test;
 
 	if (local_player_index == 0)
 		h3_appearance_test_profile();
 	h3_appearance_profile_get(local_player_index == 0 ? player_models_first_profile() :
 		player_ui_get_active_player_profile_index(local_player_index), appearance);
-	snprintf(name, sizeof(name), "HALO_H3_APPEARANCE_%d", (int)local_player_index + 1);
-	test = getenv(name);
-	if (!test)
-		test = getenv("HALO_H3_APPEARANCE");
+	if (local_player_index < 0 || local_player_index >= 4)
+		test = h3_appearance_test_text(local_player_index);
+	else
+	{
+		if (seen[local_player_index] != now)
+		{
+			kept[local_player_index] = h3_appearance_test_text(local_player_index);
+			seen[local_player_index] = now;
+		}
+		test = kept[local_player_index];
+	}
 	if (test)
 		h3_appearance_parse(test, appearance);
 }
@@ -413,6 +439,23 @@ boolean h3_appearance_player_model(long definition_index)
 	return (definition_index == known[0] && made[0]) || (definition_index == known[1] && made[1]);
 }
 
+/* the kit's and the Elite's bipeds on this map (NONE: not on it), found by name once a map: tag_loaded walks every
+tag's name, and these are asked for with each held weapon each tick and with each frame */
+static long h3_appearance_biped(int which)
+{
+	extern unsigned long halo_map_generation;
+	static unsigned long generation;
+	static long known[2] = { NONE, NONE };
+
+	if (generation != halo_map_generation)
+	{
+		known[0] = tag_loaded('bipd', H3_APPEARANCE_KIT_BIPED);
+		known[1] = tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED);
+		generation = halo_map_generation;
+	}
+	return known[which];
+}
+
 /* (first_person_weapons.c, h2_dual_fp.c) a held weapon's definition as its holder sees it in first person: an Elite's
 copy names the weapon's second first-person set, his own arms and the graph made for them (h3_weapons.c). The copies go
 round, more of them than a frame's weapons */
@@ -431,7 +474,7 @@ struct weapon_definition *h3_first_person_definition(struct weapon_datum const *
 	animations = definition->weapon.port_elite_first_person_animations;
 	if (!model || model == NONE || !animations || animations == NONE || weapon->object.parent_object_index == NONE ||
 		!(holder = object_try_and_get(weapon->object.parent_object_index)) || holder->object.type != _object_type_biped ||
-		holder->definition_index != tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED))
+		holder->definition_index != h3_appearance_biped(1))
 	{
 		return definition;
 	}
@@ -475,8 +518,8 @@ void h3_appearance_update(void)
 
 	if (halo2_mode_game() != 3 || !player_data || !game_in_progress())
 		return;
-	kit = tag_loaded('bipd', H3_APPEARANCE_KIT_BIPED);
-	elite = tag_loaded('bipd', H3_APPEARANCE_ELITE_BIPED);
+	kit = h3_appearance_biped(0);
+	elite = h3_appearance_biped(1);
 	if (kit == NONE)
 		return;
 	data_iterator_new(&iterator, player_data);

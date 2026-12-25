@@ -527,3 +527,14 @@ def test_shield_look_reaches_its_reader():
     assert reset > 0
     rules = read("port/linux/game/network_rules.h")
     assert re.search(r"#define NETWORK_RULES_SHIELD_LOOK_KIND 113\b", rules)
+
+
+def test_kill_feed_policy_dropped_quietly():
+    """OpenCE 1.1.1's kill feed policy (114) is dropped before the
+    unknown-kind path, so it neither warns nor logs"""
+    source = read("port/linux/game/network_distributed.c")
+    feed = source.index("if (header.type == NETWORK_RULES_KILL_FEED_KIND)\n\t\treturn;")
+    unknown = source.index("if (!distributed_kind_known(header.type))")
+    assert feed < unknown
+    rules = read("port/linux/game/network_rules.h")
+    assert re.search(r"#define NETWORK_RULES_KILL_FEED_KIND 114\b", rules)

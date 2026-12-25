@@ -1289,12 +1289,15 @@ char const *h3_material_pass_source(int index)
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]);
 void h3_obj8_lighting(void const *lighting, float out[5][3]);
 
-H3_ALIGN static float h3o8_setting(char const *name, float fallback)
+H3_ALIGN static float h3o8_setting_of(char const *value, float fallback)
 {
-	char const *value = getenv(name);
-
 	return value && *value ? (float)atof(value) : fallback;
 }
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3o8_setting(name, fallback) h3o8_setting_of(HALO_ENV_TICK("" name), (fallback))
 
 /* (HALO3_HOOK_OBJ8_BEGIN, the model draw's textures set, before it draws) its program set and its record's textures
 bound, when h3_obj8_wanted said so and the draw is opaque. lighting: the object's render_lighting (ambient, two
@@ -1476,7 +1479,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		if (mask_curve < 0)
 			mask_curve = h3_obj8_on("HALO_H3_CHANGE_MASK_CURVE");
 		u[52][0] = mask_curve ? 1.0f : 0.0f;
-		if (getenv("HALO_H3_OBJ8_LOG") && r->texture[6] != NONE)
+		if (HALO_ENV_TICK("HALO_H3_OBJ8_LOG") && r->texture[6] != NONE)
 		{
 			static long logged[64];
 			static int logged_count;

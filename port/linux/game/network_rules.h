@@ -304,6 +304,13 @@ none */
 #define NETWORK_RULES_SHIELD_LOOK_KIND 113
 #define NETWORK_RULES_SHIELD_LOOK_SIZE 12
 
+/* OpenCE's kill feed policy (message 114, from their 1.1.1 on, still
+network version 46, reliable, host to client, docs/opence-compat.md): 1
+lets each player's own setting show the feed of everyone's kills, 0 turns
+it off for everyone. This build has no such feed, so a client drops it
+unread and unlogged */
+#define NETWORK_RULES_KILL_FEED_KIND 114
+
 /* how far (world units) past a static target's bounding sphere a host's
 event on another copy of one reaches, before an area effect's cutoff */
 #define NETWORK_RULES_STATIC_EVENT_REACH 2.0f
@@ -944,5 +951,13 @@ as Xbox Live's guests were): that profile's name, then " [guest]" (guest 1
 to 9), the name cut to make room in size (letters, the ending 0 included).
 Nothing changes for a guest outside 1 to 9 or a size under 5 */
 void network_rules_guest_name(uint16_t *name, int size, int guest);
+
+/* whether a host drops a machine in the game that has loaded its level:
+silent (milliseconds since it was last heard) for longer than timeout, or,
+in its first frames (since_loaded: milliseconds since it said it was
+loaded, under grace), for longer than grace. Those frames make the map's
+pipelines, which can take a slow GPU, a software renderer or a copy with no
+pipeline cache more than the timeout */
+int network_rules_loaded_machine_timed_out(uint32_t silence, uint32_t since_loaded, uint32_t timeout, uint32_t grace);
 
 #endif /* __NETWORK_RULES_H */

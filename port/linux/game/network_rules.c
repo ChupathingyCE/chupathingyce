@@ -1569,3 +1569,10 @@ void network_rules_guest_name(uint16_t *name, int size, int guest)
 	name[length++] = ']';
 	name[length] = 0;
 }
+
+int network_rules_loaded_machine_timed_out(uint32_t silence, uint32_t since_loaded, uint32_t timeout, uint32_t grace)
+{
+	if (since_loaded < grace && grace > timeout)
+		return silence > grace;
+	return silence > timeout;
+}
