@@ -734,8 +734,16 @@ void browser_profile_clan(const char *action, int clan);
 /* a member of the profile's clan kicked, or a player invited to it
 ("kick" or "invite", by handle: a leader's or officer's, DELTA's CLAN);
 the site's /v1/game/clan, its result the action's. 0 for a handle the site
-could not have given. Not on the consoles (no DELTA there yet) */
+could not have given. Also "uninvite" (an invite taken back) and
+"transfer" (the leader's: the clan handed to that member). Not on the
+consoles (no DELTA there yet) */
 int browser_profile_clan_member(const char *action, const char *handle);
+/* (Halo 2's CLAN) a member given a rank by the leader ("officer" or
+"member"), and a clan created (its name and tag, social.h's
+social_clan_name_valid and _tag_valid): as browser_profile_clan_member,
+0 for what the site could not take */
+int browser_profile_clan_rank(const char *handle, const char *rank);
+int browser_profile_clan_create(const char *name, const char *tag);
 
 /* the devices (docs/delta/link.md, Devices): this device signed out (its
 certificate dropped, its key kept; nothing goes to the site as the account

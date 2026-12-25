@@ -363,6 +363,41 @@ int social_clan_can_kick(const char *rank, const char *their_rank)
 	return theirs > 0 && theirs < 3 && (mine == 3 || (mine == 2 && theirs == 1));
 }
 
+int social_clan_name_valid(const char *name)
+{
+	int length = 0;
+
+	if (!name || !((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z') || (name[0] >= '0' && name[0] <= '9')))
+		return 0;
+	for (; name[length]; length++)
+	{
+		char c = name[length];
+
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '\'' ||
+			c == '.' || c == '&' || c == '_' || c == '-'))
+		{
+			return 0;
+		}
+	}
+	return length >= 2 && length <= 32;
+}
+
+int social_clan_tag_valid(const char *tag)
+{
+	int length = 0;
+
+	if (!tag)
+		return 0;
+	for (; tag[length]; length++)
+	{
+		char c = tag[length];
+
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
+			return 0;
+	}
+	return length >= 2 && length <= 8;
+}
+
 void social_clan_status(const char *rank, int you, int online, int playing, const struct social_game *game, char *text,
 	int size)
 {
