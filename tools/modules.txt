@@ -68,7 +68,6 @@ port/linux/game/ammo_counter_falloff.c                              render      
 port/linux/game/ammo_counter_lighting.c                             render            port-game
 port/linux/game/ark/ark_left_out.c                                  modes/ark         ark
 port/linux/game/ark/ark_state_trace.c                               modes/ark         ark
-port/linux/game/ark/fsb5.c                                          modes/ark         ark
 port/linux/game/ark/h2_ai.c                                         modes/ark         ark
 port/linux/game/ark/h2_ai_budget.c                                  modes/ark         ark
 port/linux/game/ark/h2_animation.c                                  modes/ark         ark
@@ -144,8 +143,6 @@ port/linux/game/ark/h3_x360.c                                       modes/ark   
 port/linux/game/ark/lang.c                                          modes/ark         ark
 port/linux/game/ark/map_loaders.c                                   modes/ark         ark
 port/linux/game/ark/mcc_content.c                                   modes/ark         ark
-port/linux/game/ark/mcc_sound.c                                     modes/ark         ark
-port/linux/game/ark/mcc_sound_list.c                                modes/ark         ark
 port/linux/game/ark/mt_pool.c                                       modes/ark         ark
 port/linux/game/ark/player_models.c                                 modes/ark         ark
 port/linux/game/ark/scene_pack.c                                    modes/ark         ark
@@ -204,7 +201,7 @@ port/linux/game/guide_logs.c                                        ui          
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_switch.c                                      ui                port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
-port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
+port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2           ark
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h2_ai_budget.c                                modes/halo2       halo2
 port/linux/game/halo2/h2_animation.c                                modes/halo2       halo2
@@ -364,8 +361,8 @@ port/linux/game/halo2/h3_x360.c                                     modes/halo2 
 port/linux/game/halo2/lang.c                                        modes/halo2       halo2
 port/linux/game/halo2/map_loaders.c                                 modes/halo2       halo2
 port/linux/game/halo2/mcc_content.c                                 modes/halo2       halo2
-port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2
-port/linux/game/halo2/mcc_sound_list.c                              modes/halo2       halo2
+port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2           ark
+port/linux/game/halo2/mcc_sound_list.c                              modes/halo2       halo2           ark
 port/linux/game/halo2/mt_pool.c                                     modes/halo2       halo2
 port/linux/game/halo2/ogg_sound.c                                   modes/halo2       halo2
 port/linux/game/halo2/player_models.c                               modes/halo2       halo2
