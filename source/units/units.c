@@ -11368,6 +11368,10 @@ done:
 	return result;
 }
 
+/* port: the unit unit_animation_model_node_count was last asked for, named
+in unit_animation_get_fitting's message */
+static long unit_animation_fitting_unit_index = NONE;
+
 /* port: the nodes a unit's orientations hold: its model's, no more than a
 model can have (object_new sizes them from the model) */
 short unit_animation_model_node_count(
@@ -11377,6 +11381,7 @@ short unit_animation_model_node_count(
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
 	short model_node_count = 0;
 
+	unit_animation_fitting_unit_index = unit_index;
 	if (object_definition->object.model.index!=NONE)
 	{
 		model_node_count = (short)PIN(
@@ -11411,8 +11416,12 @@ struct animation *unit_animation_get_fitting(
 			if (!reported)
 			{
 				reported = TRUE;
-				error(_error_silent, "### ERROR animation '%s' has %d nodes, more than its model's %d; it is skipped",
-					animation->name, animation->node_count, model_node_count);
+				struct object_datum *unit = unit_animation_fitting_unit_index!=NONE ?
+					object_try_and_get(unit_animation_fitting_unit_index) : NULL;
+
+				error(_error_silent, "### ERROR animation '%s' of %s has %d nodes, more than its model's %d; it is skipped",
+					animation->name, unit ? tag_get_name(unit->definition_index) : "a unit",
+					animation->node_count, model_node_count);
 			}
 			animation = NULL;
 		}
