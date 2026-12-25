@@ -153,7 +153,7 @@ update"), and stays in the list of games. Version 1 was the first of this
 netcode; version 2 lets a machine join a game in progress; version 3 puts
 each player in its slot of the host's player list on every machine;
 version 4 plays the European (PAL) maps as the North American ones
-(`port/linux/game/pal_tags.c`); version 5 corrects a client's own player
+(`port/common/content/game/pal_tags.c`); version 5 corrects a client's own player
 against where it had them at the tick the host has them at, and checks
 what the machines send each other more closely; version 6 sends a unit's
 state and a player's input without the parts that are their defaults, fills
@@ -199,7 +199,7 @@ A client plays its file of that name and version, or one named for its hash
 (`hugeass_0e2b3ee4.map`, a download beside another version of the name),
 and still takes an older host's header checksum and the hashed level names
 (`custom_maps\hugeass_0e2b3ee4`) its map sharing gave
-(`port/linux/game/map_families.c`, `map_family_find_version`). A host hashes
+(`port/common/content/game/map_families.c`, `map_family_find_version`). A host hashes
 a map once a run, when its game is put on it.
 
 Version 30 carries the riders of an elevator by its node's movement of the

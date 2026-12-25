@@ -144,6 +144,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #endif
 #include "../src/delta_input_rules.h"
 #include "../src/delta_services/delta_services.h"
+#include "../src/delta_services/delta_party.h"
 #include "../src/delta_services/delta_config_files.h"
 #include "titles.h"
 #include "guide_switch.h"
@@ -4321,6 +4322,10 @@ static void party_where(void)
 		return;
 	}
 	if (guide.follow_active)
+		return;
+	/* (a title whose own menus follow the leader - Halo 2's squad -: not
+	offered here too) */
+	if (delta_party_title_following())
 		return;
 	memset(&inputs, 0, sizeof(inputs));
 	inputs.seen_serial = guide.follow_seen;

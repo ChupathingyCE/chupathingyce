@@ -108,7 +108,7 @@ and one of its own levels */
 /* Halo 3's own levels by their files' names, its campaign's and its
 multiplayer maps': none is the name of another game's level (Halo 2's
 zanzibar, lockout and midship, which Halo 3 reused, are left out). A Halo 3
-folder holds one of these (halo2_files.c, Project Ark's ark_files.c), and
+folder holds one of these (halo2_files.c), and
 so does a Halo 3 disc image's maps folder (xiso.c) */
 #define HALO3_FILES_LEVELS \
 	"010_jungle.map", "020_base.map", "030_outskirts.map", "040_voi.map", "050_floodvoi.map", \
@@ -123,13 +123,16 @@ int halo3_files_in_place(void);
 const char *halo3_files_set(void);
 
 /* Halo 3: ODST's the same way (its halo3odst id; on the Play list only with these files):
-the data root's maps_halo3odst, else MCC's own halo3odst/maps; a folder
+the data root's maps_halo3odst (or maps_halo3odst_xbox360), else MCC's own halo3odst/maps; a folder
 counts once it holds a Halo 3 shared.map and one of ODST's own levels.
 ODST's maps are Halo 3's engine's, so Halo 3 mode plays them: with ODST's
 id picked, halo3_files_folder (and _missing) give ODST's folder, and
 halo3_files_local is 0 (the mode's maps_halo3 paths always translated) */
 #define HALO3ODST_FILES_MODE_ID "halo3odst"
 #define HALO3ODST_FILES_FOLDER "maps_halo3odst"
+/* (ODST's Xbox 360 files - the disc's maps, build 13895 - may be in a folder of
+their own beside it, as Halo 3's are; either folder may hold either set) */
+#define HALO3ODST_FILES_FOLDER_XBOX360 "maps_halo3odst_xbox360"
 #define HALO3ODST_FILES_MCC_FOLDER "halo3odst/maps"
 int halo3odst_files_picked(void);
 int halo3odst_files_folder(char *path, unsigned long size);

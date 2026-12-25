@@ -395,9 +395,6 @@ symbols in this file:
 #include "halo_map_families.h" /* port: map_family_from_wire_name */
 #include "halo_join_reasons.h" /* port: why a game can't be joined, as the game lists say it */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
-#ifdef HALO_ARK
-#include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
-#endif
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
@@ -407,7 +404,7 @@ symbols in this file:
 #endif
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "opence_wire.h" /* port: the OpenCE compatibility wire */
-#include "shadowrun_network.h" /* port: the Shadowrun console link (port/linux/game/shadowrun_network.c) */
+#include "shadowrun_network.h" /* port: the Shadowrun console link (port/common/modes/shadowrun/game/shadowrun_network.c) */
 #include "titles.h" /* port: port/linux/game/titles.c */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
@@ -781,7 +778,7 @@ static boolean check_networking_and_generate_error(
 static void network_game_client_set_error(
 	struct network_game_client *client,
 	word error);
-boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+boolean shadowrun_mode_active(void); /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 static boolean add_advertised_game(
 	struct network_advertised_game *available_games,
@@ -944,6 +941,12 @@ int delta_peer_advertised_speaks_delta(unsigned char const *reserved, int size);
 Peer (its Delta tag, or the old layout's flag), for Delta Peer
 (network_game_client_delta_frame); 0 for the host's own game */
 static byte network_game_client_joined_delta;
+/* (port/linux/game/team_change.c's: an OpenCE host's team changes) */
+boolean network_game_client_host_speaks_delta(void);
+boolean network_game_client_host_speaks_delta(void)
+{
+	return network_game_client_joined_delta != 0;
+}
 /* port/linux/src/delta_compat.c's: the join mark, which tells a Delta host
 this machine will say HELLO */
 int delta_compat_join_mark(unsigned short *name, int count);
@@ -1546,16 +1549,6 @@ boolean network_game_client_game_settings_updated(
 				display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
 				return FALSE;
 			}
-#ifdef HALO_ARK
-			/* port: Project Ark joins no online games yet
-			(port/linux/game/ark_mode.c) */
-			if (!network_game_is_splitscreen_local() && !global_network_game_server_get() &&
-				ark_mode_join_refused(message_packet->map.name))
-			{
-				display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
-				return FALSE;
-			}
-#endif
 #ifdef HALO_HALO2
 			/* port: Halo 2 mode's joins: a map of the player's own Halo 2
 			files, the host's files (the game record's map version,
@@ -4760,8 +4753,8 @@ static void network_game_client_delta_frame(
 	delta_peer_game_client_frame(joined && host, host,
 		network_game_client_joined_delta != 0, network_game_client_get_machine_index(client),
 		player_machines);
-	/* (port: a Shadowrun game whose host speaks no Delta, a Shadowthingy
-	XBE's: the game type's messages over its console link,
+	/* (port: a Shadowrun game whose host speaks no Delta, an Xbox Shadowrun
+	build's: the game type's messages over its console link,
 	shadowrun_network.c) */
 #ifdef HALO_GAME_BROWSER
 	shadowrun_network_console_link_client_frame(joined && host && !network_game_client_joined_delta,

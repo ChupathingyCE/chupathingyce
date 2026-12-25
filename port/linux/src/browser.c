@@ -85,7 +85,7 @@ int halo2_mode_title_has_map(int title, const char *map_name);
 long mpbots_lobby_bot_players(void);
 #endif
 
-/* an Xbox map pack's map's name, pack and tag (port/linux/game/map_packs.c) */
+/* an Xbox map pack's map's name, pack and tag (port/common/content/game/map_packs.c) */
 int map_pack_listing(char const *map, char *title, int title_size, char *pack, int pack_size, char *tag, int tag_size);
 
 enum
@@ -3018,7 +3018,7 @@ static void announce(const char *invite, const struct hosted_game *game)
 	form_add(form, sizeof(form), "name", text);
 	form_add(form, sizeof(form), "map", game->map);
 	/* (an Xbox map pack's map: its name, its pack's and the pack's tag, for
-	players without the pack: port/linux/game/map_packs.c) */
+	players without the pack: port/common/content/game/map_packs.c) */
 	{
 		char title[96], pack[96], tag[16];
 
@@ -4285,8 +4285,10 @@ static void update_party(void)
 	if (polling)
 		action[0] = value[0] = 0;
 	if (social_party_fields(fields, sizeof(fields), action, value, name, local_platform_name()) < 0 ||
-		/* (the leader's go to another title's game names it) */
-		(!strcmp(action, "go") && delta_title_append_field(fields, sizeof(fields), title_current()) < 0))
+		/* (another title's copy names it on every ask: the party's title is
+		its leader's, and a go to that title's game says so; Halo 1's asks
+		are as they were) */
+		delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
 	{
 		/* (nothing sent: said, so a refusal like this is never silent) */
 		platform_log("DELTA: party %s not sent: the game can't send that", wanted ? action : "read");

@@ -215,12 +215,15 @@ static boolean dominant_direction(float const terms[][3], float d[3])
 	return TRUE;
 }
 
-static float env_value(char const *name, float fallback)
+static float env_value_of(char const *value, float fallback)
 {
-	char const *value = getenv(name);
-
 	return value && *value ? (float)atof(value) : fallback;
 }
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define env_value(name, fallback) env_value_of(HALO_ENV_TICK("" name), (fallback))
 
 /* (first_person_weapons.c: the black first-person
 weapon at the spawns it missed) the first-person weapon and arms are lit by

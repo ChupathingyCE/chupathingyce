@@ -330,12 +330,15 @@ static void h3e_net_client_apply(void);
 
 /* ---------- private code: settings, bytes */
 
-static boolean h3e_setting_off(char const *name)
+static boolean h3e_setting_off_of(char const *value)
 {
-	char const *value = getenv(name);
-
 	return value && !atoi(value);
 }
+
+/* (a setting's text is read from the environment once, and again when the
+settings change, by the line that asks: HALO_ENV_TICK. The name is a string
+literal) */
+#define h3e_setting_off(name) h3e_setting_off_of(HALO_ENV_TICK("" name))
 
 static boolean h3e_log(void)
 {
@@ -2791,7 +2794,7 @@ static void h3_team_colours_update(void)
 		{
 			static long said;
 
-			if (said < 8 && getenv("HALO_H3_TEAM_COLOURS_LOG"))
+			if (said < 8 && HALO_ENV_TICK("HALO_H3_TEAM_COLOURS_LOG"))
 			{
 				said++;
 				platform_log("h3 team colours: player %ld (team %d): its armour's primary %.2f %.2f %.2f", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
@@ -2802,7 +2805,7 @@ static void h3_team_colours_update(void)
 	/* the flags of a team game (Capture the Flag: the engine's flag objects, their owner team set
 	as they are made) in their team's colour too, as Halo 3's flag takes its team's: the flag's change colour A.
 	HALO_H3_FLAG_COLOURS=0: as before */
-	if (!getenv("HALO_H3_FLAG_COLOURS") || atoi(getenv("HALO_H3_FLAG_COLOURS")))
+	if (!HALO_ENV_TICK("HALO_H3_FLAG_COLOURS") || atoi(HALO_ENV_TICK("HALO_H3_FLAG_COLOURS")))
 	{
 		struct object_iterator objects;
 		struct object_datum *flag;

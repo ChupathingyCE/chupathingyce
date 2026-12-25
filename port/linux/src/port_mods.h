@@ -2,7 +2,7 @@
 PORT_MODS.H
 
 The mods in the data root's mods folder and their tag files (port_mods.c),
-which the game plays over a map's own (port/linux/game/mods.c, which
+which the game plays over a map's own (port/common/content/game/mods.c, which
 declares these for itself: keep the two the same).
 */
 

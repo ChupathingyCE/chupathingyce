@@ -11,8 +11,13 @@ Havok's: the rigid body is Jolt's, the forces Bungie's game side
 a wheel's contact is a sphere test against the world, as Halo 2's is a test of
 its own -; units stay on the game's collision too (physics.c's splatter).
 
-HALO_H2_JOLT_HULLS=1 turns it on (only a build with Jolt has it; 0 or no
-Jolt: the engine's physics, the stand-in's mass points as the hull).
+The setting halo2.physics_engine "rukus" turns it on (HALO_H2_PHYSICS_ENGINE
+for a test; the older test name HALO_H2_JOLT_HULLS=1 too). "classic", the
+default, or a build without Jolt: the engine's physics, the stand-in's mass
+points as the hull. It is read as each map starts, never under a moving
+vehicle. A joiner of a network game plays as its host does: the host says
+which in its build stamp (h2_net_stamp.c), and a host that says nothing
+plays classic.
 
 A tick:
 - vehicle_update: h2_jolt_hull_begin puts the last step's pose and velocities
@@ -52,8 +57,12 @@ hull sees it; HALO_H2_HULL_LOG=1 logs each new body and contact.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 void platform_log(char const *format, ...);
+/* port/linux/src/port_config.c */
+const char *config_string(const char *name);
+extern unsigned long halo_map_generation;
 
 #ifdef HALO_JOLT
 
@@ -92,6 +101,9 @@ static struct
 	int on;
 	long scenario;
 	boolean halo2;
+	/* (the map and the host's word the choice was made for) */
+	unsigned long decided_generation;
+	int decided_host;
 	struct h2jh_hull hulls[H2_PHYSICS_JOLT_HULLS];
 } h2jh = { -1, NONE };
 
@@ -104,25 +116,64 @@ static int h2jh_log(void)
 	return level;
 }
 
+/* this machine's setting: halo2.physics_engine (HALO_H2_PHYSICS_ENGINE),
+"rukus" or "classic"; HALO_H2_JOLT_HULLS=1, the older test name, is
+"rukus" */
+boolean h2_jolt_hull_setting(void)
+{
+	char const *setting = getenv("HALO_H2_PHYSICS_ENGINE");
+	char const *old = getenv("HALO_H2_JOLT_HULLS");
+
+	if (!setting || !*setting)
+		setting = config_string("halo2.physics_engine");
+	if (setting && *setting)
+		return !strcasecmp(setting, "rukus");
+	return old && atoi(old) != 0;
+}
+
 static boolean h2jh_enabled(void)
 {
-	if (h2jh.on < 0)
+	/* (a joiner: its host's word, -1 none yet) */
+	int host = game_connection() == _game_connection_network_client ? h2_net_stamp_host_physics() : -1;
+
+	if (h2jh.on < 0 || h2jh.decided_generation != halo_map_generation || h2jh.decided_host != host)
 	{
-		char const *setting = getenv("HALO_H2_JOLT_HULLS");
+		int was = h2jh.on;
+		int on;
+		int i;
 
-		h2jh.on = setting && atoi(setting) != 0;
-		if (h2jh.on)
+		if (game_connection() == _game_connection_network_client)
+			on = host > 0 && (host & H2_NET_STAMP_PHYSICS_RUKUS) != 0;
+		else
+			on = h2_jolt_hull_setting();
+		h2jh.decided_generation = halo_map_generation;
+		h2jh.decided_host = host;
+		if (on != was)
 		{
-			int i;
-
+			/* (off: the bodies of the hulls there were let go; on: none yet) */
 			for (i = 0; i < H2_PHYSICS_JOLT_HULLS; i++)
+			{
+				if (was > 0 && h2jh.hulls[i].object != NONE && h2jh.hulls[i].generation == h2_physics_jolt_generation())
+					h2_physics_jolt_remove_body(h2jh.hulls[i].body);
 				h2jh.hulls[i].object = NONE;
-			h2_physics_jolt_hull_material(getenv("HALO_H2_HULL_FRICTION") ? (float)atof(getenv("HALO_H2_HULL_FRICTION")) : 0.6f,
-				getenv("HALO_H2_HULL_RESTITUTION") ? (float)atof(getenv("HALO_H2_HULL_RESTITUTION")) : 0.0f);
-			platform_log("h2 vehicles: rigid hulls on Jolt");
+			}
+			if (on)
+			{
+				h2_physics_jolt_hull_material(getenv("HALO_H2_HULL_FRICTION") ? (float)atof(getenv("HALO_H2_HULL_FRICTION")) : 0.6f,
+					getenv("HALO_H2_HULL_RESTITUTION") ? (float)atof(getenv("HALO_H2_HULL_RESTITUTION")) : 0.0f);
+			}
+			if (on || was > 0)
+				platform_log("h2 vehicles: %s%s", on ? "rigid hulls on Rukus (halo2.physics_engine \"rukus\")" : "the engine's physics (classic)",
+					game_connection() == _game_connection_network_client ? ", as the host plays" : "");
 		}
+		h2jh.on = on;
 	}
 	return h2jh.on > 0;
+}
+
+boolean h2_jolt_hull_engine_rukus(void)
+{
+	return h2jh_enabled();
 }
 
 static struct h2jh_hull *h2jh_get(long object_index)
@@ -648,6 +699,16 @@ void h2_jolt_hulls_tick(void)
 }
 
 #else // HALO_JOLT
+
+boolean h2_jolt_hull_setting(void)
+{
+	return FALSE;
+}
+
+boolean h2_jolt_hull_engine_rukus(void)
+{
+	return FALSE;
+}
 
 boolean h2_jolt_hull_begin(long vehicle_index, struct h2vp_definition const *definition, struct physics_definition const *physics)
 {

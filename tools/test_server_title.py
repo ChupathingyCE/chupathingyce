@@ -146,7 +146,7 @@ def test_the_halo2_brightness_is_a_registered_setting():
     # (the menu's Brightness: registered, so its read and write never log "no such setting")
     config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
     assert '{ "display.brightness", _config_integer, "5", "HALO_BRIGHTNESS"' in config
-    assert config.index('"display.brightness"') > config.index("#if defined(HALO_HALO2) || defined(HALO_ARK)")
+    assert config.index('"display.brightness"') > config.index("#if defined(HALO_HALO2)")
 
 
 def test_the_halo2_subtitles_are_a_registered_setting():
@@ -154,7 +154,7 @@ def test_the_halo2_subtitles_are_a_registered_setting():
     config = (ROOT / "port/linux/src/port_config.c").read_text(encoding="utf-8")
     assert '{ "game.h2_subtitles", _config_string, "\\"auto\\"", "HALO_H2_SUBTITLES"' in config
     entry = config.index('"game.h2_subtitles"')
-    assert config.rindex("#if defined(HALO_HALO2) || defined(HALO_ARK)", 0, entry) > config.rindex("#endif", 0, entry)
+    assert config.rindex("#if defined(HALO_HALO2)", 0, entry) > config.rindex("#endif", 0, entry)
 
 
 def test_the_halo2_modes_other_settings_are_registered():
@@ -172,9 +172,9 @@ def test_the_halo2_modes_other_settings_are_registered():
     for name, rest in entries.items():
         assert '{ "%s", %s' % (name, rest) in config, name
         entry = config.index('{ "%s",' % name)
-        assert config.rindex("#if defined(HALO_HALO2) || defined(HALO_ARK)", 0, entry) > config.rindex("#endif", 0, entry), name
+        assert config.rindex("#if defined(HALO_HALO2)", 0, entry) > config.rindex("#endif", 0, entry), name
         assert "_platform_when_used" in config[entry:config.index("},", entry)], name
-    for folder in ("halo2", "ark"):
+    for folder in ("halo2",):
         game = ROOT / "port/linux/game" / folder
         code = "".join(path.read_text(encoding="utf-8", errors="replace") for path in game.glob("*.c"))
         for old in ("graphics.h2_", "menus.player_models"):

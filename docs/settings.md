@@ -73,7 +73,7 @@ A few people look for most:
 | `display.reticle_scale` | The reticle's size, `0.5` to `2.0`; `1.0` (the default) is the Xbox's. Video Setup, View: Reticle Size. |
 | `display.hud_scale` | Halo 2 mode's HUD size, `0.5` to `2.0`; `1.0` (the default) is Halo 2's own. Set by the HUD size choice in Halo 2's video settings: large (`1.2`), medium (`1.0`) or small (`0.8`). Changes at once. Halo 2 builds only; Halo and Halo 3 don't use it. |
 | `display.brightness` | Halo 2 mode's Brightness choice in its video settings, `1` to `10`; `5` (the default) is the picture as drawn. It's saved and the menu shows it, but it doesn't change the picture yet. Halo 2 builds only. |
-| `display.crosshair_position` | Where the crosshair and your aim sit: `"retail"` (the default, as on the Xbox) or `"lowered"` (a tenth of the view's height below the middle, as later Halo games do). The view moves with it, so shots still go where the crosshair is. While you're zoomed, the view snaps back to centered and the scope sits in the middle, by design (Halo 3 does the same). The Guide and the setup screen: Crosshair. |
+| `display.crosshair_position` | Where the crosshair and your aim sit: `"retail"` (the default, as on the Xbox) or `"lowered"` (a tenth of the view's height below the middle, as later Halo games do). The view moves with it, so shots still go where the crosshair is. While you're zoomed, the view snaps back to centered and the scope sits in the middle, by design (Halo 3 does the same). Halo 3 levels keep Halo 3's own reticle, a little below the middle, with either choice. The Guide and the setup screen: Crosshair. |
 | `display.custom_edition_far_clip` | `true` (the default) draws Custom Edition and HaloMD maps to 2250, as Chimera does, so big maps don't cut off in the distance. `false` keeps 1024, as Halo PC did. The Xbox's maps keep theirs. Drawing only. config.toml only. |
 | `display.hud_safe_zone` | How far the HUD sits from the screen's edges: `"xbox"` (48 in from the sides and 36 from the top and bottom of a 640x480 screen, as on the Xbox), `"pc"` (8 in, as Halo PC), `"auto"` (the default on PCs, Macs and Android: the Xbox's in a game alone, Halo PC's in split screen) or two numbers, `"24 18"` (8 to 48 from the sides, 8 to 36 from the top and bottom). Other than `"xbox"`, each split screen view is laid out in its own middle: its HUD sits the same distance in from all four of its edges, and its crosshair, aim, weapon and timer are in the view's middle, so every view looks the same. On the Xbox they sit a little off each view's middle, toward the screen's center, and `"xbox"` keeps that. This replaces `display.crosshair_position = "centered"`: a settings file with it is changed to `"retail"` (and `"xbox"` here to `"auto"`), and the log says so. Only what is drawn changes. Like Chimera's `chimera_safe_zones`. The consoles (the original Xbox, the Xbox 360, the Wii U, the Switch) keep `"xbox"` as their default: they play on TVs that overscan, where tighter margins can push the HUD off the picture. SAFE ZONES in Video Setup's INTERFACE: ON (`"xbox"`), SINGLE SCREEN (`"auto"`) or OFF (`"pc"`). |
 | `display.mcc_hud_safe_zone` | `true` keeps an MCC map's HUD in `display.hud_safe_zone`'s frame, corners and edge centers alike, as a stock map's; `false` (the default) keeps MCC's own frame, nearer the edges. Desktop and Android. MCC SAFE ZONES in Video Setup's INTERFACE. |
@@ -165,6 +165,7 @@ A few people look for most:
 | `halo2.materials` | How a Halo 2 level's materials are drawn: `"full"` (the default, as Halo 2 draws them) or `"cheap"`. Changes at once. Halo 2 builds only. |
 | `halo2.shadows` | Objects' shadows on a Halo 2 level: `"full"` (cast from the level's sun, as Halo 2's are), `"cheap"` (as the Xbox draws Halo's) or `"off"`. Empty (the default) is `"full"` on computers and `"off"` on Android and the Vita. Changes at once. Halo 2 builds only. |
 | `halo2.physics` | Whether a Halo 2 level's crates and other loose objects move: `"full"`, `"reduced"` (fewer at once) or `"off"` (each stays where the level puts it). Empty (the default) is `"full"`, `"reduced"` on the Vita. Changes at once. Halo 2 builds only. |
+| `halo2.physics_engine` | A test of Rukus, our physics module, in Halo 2: `"rukus"` puts the Warthogs' and the Scorpion's hulls on it, under Halo 2's own handling. `"classic"` (the default) plays them as before. In a game you join, the host's choice is used. From the next map. Halo 2 builds only. |
 | `halo2.player_models` | `true` turns on the player models found in the maps folder. `false` (the default) plays every player as the Spartan. From the next start. Halo 2 builds only. |
 | `network.hit_line_of_sight` | Hits through walls are checked and logged; refused only when this is `true`. `false` (the default): in games you host, a hit that looks like it went through a wall still counts, and the host writes one line about it to its log. `true`: those hits are refused. The shot or the explosion needs a clear line to its target. The check still misjudges some good shots, so it stays off until it is reworked. |
 | `network.late_join_wait` | `5` (the default): in games you host, how many seconds a machine that joins a game in progress waits after its first player is in, so the players on its other controllers can join too (split screen). 0 to 30; it starts sooner when the machine has four players, or as many as it said it has (a Chupathingy machine with one controller starts at once), and at once for an OpenCE machine or a Custom Edition player, who have no split screen partners to wait for. `0` starts it at once. |
@@ -366,6 +367,20 @@ Guide's DISPLAY page) sets how the game is lit in one row:
 - `"max"` is Enhanced with per-pixel lighting and, on 64-bit Windows and
   Linux and on Android with bgfx, the glow.
 
+On a Halo 2 level, `"max"` also casts darker, softer shadows from the
+sun, in Halo 2's own direction. With the bgfx renderer it also lights the
+level's bump maps again for each pixel from the lightmap's direction, so
+walls, rocks and sand show their relief. It also draws a larger, softer
+bloom and shades corners from the depth buffer (in a network game never
+darker than `display.lighting_unit_floor`). With bgfx, in one view (not
+split screen), vehicles, characters and scenery also cast real shadows from
+the level's sun, in a shadow map, onto the level and onto themselves, in
+place of their projected shadows near the camera. Only light from the sun
+is taken away, so a shade the lightmap already has is not darkened again.
+In a network game no player or vehicle is shaded below
+`display.lighting_unit_floor`. `HALO_H2_MAX_SUN_SHADOWS=0` turns them off.
+A Halo 3 level keeps its own look.
+
 The settings it sets stay in config.toml for hand tuning, with no rows of
 their own. One you set yourself keeps your value, and LIGHTING then shows
 CUSTOM. Choosing a level sets its settings again. The presets set it too:
@@ -395,7 +410,7 @@ config.toml still works with the OpenGL renderer).
 | `display.light_effects` | desktop, Android | `auto` | `off` | the default | the default |
 | `display.doors_block_light` | desktop, Android | `true` | `false` | the default | the default |
 | `display.per_pixel_lighting` | desktop, Android | `false` | the default | the default | `true` |
-| `display.glow` | 64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android with bgfx | `off` | the default | the default | `on` |
+| `display.glow` | 64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android and macOS with bgfx | `off` | the default | the default | `on` |
 
 <!-- end of lighting table -->
 
