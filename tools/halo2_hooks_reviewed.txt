@@ -626,10 +626,15 @@ source/physics/physics.c f1dee2d9e1acbff7
 source/physics/point_physics.c a41c4bd4916284f2
 source/rasterizer/rasterizer_lights.c 7dd8eb25e385b555
 source/rasterizer/rasterizer_lights.c babc4b945303b466
+source/rasterizer/rasterizer_memory_pool.c c701cdbdda9a84b6
+source/rasterizer/rasterizer_memory_pool.c ce687481cb7e58e4
+source/rasterizer/rasterizer_memory_pool.c f1dee2d9e1acbff7
 source/rasterizer/rasterizer_text.c 1f654abb9bd5e146
 source/rasterizer/rasterizer_text.c 2df582cc337fb182
 source/rasterizer/rasterizer_text.c c20fc4158493a38a
 source/rasterizer/rasterizer_text.c c8dd83e10401b00e
+source/rasterizer/rasterizer_transparent_geometry.c 2c1b2b2edf4e8fef
+source/rasterizer/rasterizer_transparent_geometry.c beaaa124663b9592
 source/rasterizer/xbox/rasterizer_xbox.c 53caf2ad479003f1
 source/rasterizer/xbox/rasterizer_xbox.c f1dee2d9e1acbff7
 source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c 0dd4114bcf726ffa

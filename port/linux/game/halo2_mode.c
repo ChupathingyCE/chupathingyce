@@ -238,6 +238,20 @@ boolean halo2_mode_active(
 	return halo2_mode_game() != 0;
 }
 
+/* (rasterizer_transparent_geometry.c, rasterizer_memory_pool.c) whether a
+Halo 2 or Halo 3 frame keeps the desktop's transparent groups and rasterizer
+pool, as before they were raised (halo_port_capacity.h):
+HALO_H2_FRAME_LIMITS_OLD=1, a test */
+boolean halo2_frame_limits_old(
+	void)
+{
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_FRAME_LIMITS_OLD") && atoi(getenv("HALO_H2_FRAME_LIMITS_OLD"));
+	return old != 0;
+}
+
 boolean halo3_mode_active(
 	void)
 {
