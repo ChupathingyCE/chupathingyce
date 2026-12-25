@@ -2634,7 +2634,7 @@ static void trigger_create_projectiles(
 					trigger_definition->first_person_weapon_offset.z,
 					&origin);
 
-				target_object_index= player_aim_projectile(player_index, &origin, &forward);
+				HALO2({ extern void h2_aim_shot_weapon(long weapon_index); /* port: which hand's round, for Halo 2's bend (h2_aim.c) */ h2_aim_shot_weapon(weapon_index); }) target_object_index= player_aim_projectile(player_index, &origin, &forward);
 			}
 			else if (actor_index!=NONE)
 			{

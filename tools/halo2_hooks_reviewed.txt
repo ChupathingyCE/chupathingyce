@@ -141,7 +141,9 @@ source/effects/particles.c f691a3b815432a3e
 source/effects/particles.c fd19de02bc6c0ef5
 source/effects/player_effects.c 3c2a9a4a5ef06341
 source/effects/weather_particle_systems.c f1dee2d9e1acbff7
+source/game/aim_assist.c 3201a5a1bca7953b
 source/game/aim_assist.c 3e65cb6ab832a4ea
+source/game/aim_assist.c 40dd5437a58881c7
 source/game/aim_assist.c 4e9744f9ca0a3959
 source/game/aim_assist.c 73c865c3a253ffd2
 source/game/aim_assist.c ca6a879a43ea5523
@@ -433,6 +435,7 @@ source/items/projectiles.c f1dee2d9e1acbff7
 source/items/projectiles.c f4363694e692165e
 source/items/projectiles.c fdc2a147f9ddddc9
 source/items/weapons.c 00b9bb7417afcbb0
+source/items/weapons.c 10a3aeb770a4c748
 source/items/weapons.c 12c8540e082186b0
 source/items/weapons.c 13028fa2dd608b90
 source/items/weapons.c 168885919c0deb81

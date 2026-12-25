@@ -50,6 +50,7 @@ the retail shared.map; Assembly's Halo 2 plugins as a guide):
 
 #include "cseries.h"
 #include "h2_biped.h"
+#include "h2_aim.h"
 #include "h2_animation.h"
 #include "h2_map_source.h"
 #include "h2_cache.h"
@@ -5078,6 +5079,41 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 			if (getenv("HALO_H2_DEBUG") || b < H2_BIPED_MIRANDA)
 				platform_log("h2 bipeds: %s: no %s", biped->name, biped_sources[b].biped);
 			continue;
+		}
+		/* (its model's targets - the hlmt's at 0x68, 0x1C each: marker, size 4, cone 8, relevance 0x10, flags
+		0x14, lock-on distance 0x18 -: what Halo 2's aim assist aims at, h2_aim.c) */
+		{
+			struct h2_aim_target targets[H2_AIM_MAXIMUM_TARGETS];
+			char made[96];
+			long count = 0, q, n = 0;
+			unsigned long block;
+
+			if (h2_cache_block(host->cache, hlmt.address + 0x68, 0x1C, &count, &block))
+			{
+				for (q = 0; q < count && n < H2_AIM_MAXIMUM_TARGETS; q++)
+				{
+					unsigned char const *e = h2_cache_at(host->cache, block + 0x1C * (unsigned long)q, 0x1C);
+					char *ch;
+
+					if (!e)
+						continue;
+					name_of(host->cache, h2_cache_read32(host->cache, block + 0x1C * (unsigned long)q), targets[n].marker, sizeof(targets[n].marker));
+					for (ch = targets[n].marker; *ch; ch++)
+					{
+						if (*ch == '_')
+							*ch = ' ';
+					}
+					targets[n].size = readf(e + 4);
+					targets[n].cone = readf(e + 8);
+					targets[n].relevance = readf(e + 0x10);
+					targets[n].flags = h2_cache_read32(host->cache, block + 0x1C * (unsigned long)q + 0x14);
+					targets[n].lock_distance = readf(e + 0x18);
+					if (targets[n].marker[0] && targets[n].size >= 0.0f && targets[n].size < 10.0f)
+						n++;
+				}
+			}
+			snprintf(made, sizeof(made), "h2\\characters\\%s_mp\\%s_mp", biped->name, biped->name);
+			h2_aim_targets_note(made, (int)n, targets);
 		}
 		/* (the weapon marker it holds its weapons by - Halo 2's
 		preferred_gun_node, the unit's 0x160 (0x158 its right_hand_node, the
