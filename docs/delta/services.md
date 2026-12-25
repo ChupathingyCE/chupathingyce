@@ -115,8 +115,9 @@ game/halo2/appearance_sync.c for Halo 2 and Halo 3).
   "base_serial", "look"}` saves one, taken only on the site's current
   serial (409 with the newer look otherwise, which wins).
 - An edit is kept at once and goes up a few seconds later. Looks are read
-  again every few minutes in the menus. No profile, no Delta profile or
-  internet play off: nothing is sent, and the edits wait.
+  again every few minutes in the menus, and one that arrives while a menu
+  is open shows there at once. No profile, no Delta profile or internet
+  play off: nothing is sent, and the edits wait.
 - Looks are public, like a gamercard (`/v1/profiles/<id>`'s `looks`).
 - Nothing changes on any wire: in a match the host still decides, and
   Halo 1's requests are as they were.

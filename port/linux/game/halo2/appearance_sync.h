@@ -18,5 +18,8 @@ up a few seconds later */
 void appearance_sync_edited(long profile_index, int title);
 /* (the menus, each pass) the reads and saves, one at a time */
 void appearance_sync_update(void);
+/* how many looks have come from Delta so far: a menu that holds a copy
+of the look reads it again when this changes */
+unsigned long appearance_sync_taken(void);
 
 #endif

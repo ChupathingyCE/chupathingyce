@@ -66,6 +66,8 @@ static struct
 	int saves[APPEARANCE_SYNC_TITLE_COUNT];
 	int save_count;
 	int saving;
+	/* the looks written here from the site, so far */
+	unsigned long taken;
 } appearance_sync;
 
 static long appearance_sync_number(long profile, int title, char const *field)
@@ -154,6 +156,8 @@ static boolean appearance_sync_take(long profile, struct delta_appearance_look c
 		taken = h3_appearance_profile_set(profile, &appearance);
 	}
 	appearance_sync.applying = FALSE;
+	if (taken)
+		appearance_sync.taken++;
 	return taken;
 }
 
@@ -308,4 +312,9 @@ void appearance_sync_update(void)
 		return;
 	appearance_sync.state = _sync_reading;
 	appearance_sync.site_count = 0;
+}
+
+unsigned long appearance_sync_taken(void)
+{
+	return appearance_sync.taken;
 }

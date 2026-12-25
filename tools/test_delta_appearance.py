@@ -148,3 +148,19 @@ def test_halo1_requests_untouched():
     for path in SERVICES.glob("*.c"):
         if path.name != "delta_appearance.c":
             assert "delta_appearance" not in path.read_text(encoding="utf-8"), path.name
+
+
+def test_a_look_that_arrives_shows_in_the_open_menus():
+    # (a look written from the site counted; Halo 3's menu, which holds a
+    # copy in its appearance panes, reads it again when the count changes.
+    # Halo 2's menus read the profile each time they draw)
+    halo2 = ROOT / "port" / "linux" / "game" / "halo2"
+    sync = (halo2 / "appearance_sync.c").read_text(encoding="utf-8")
+    assert "appearance_sync.taken++" in sync
+    menu = (halo2 / "h3_menu.c").read_text(encoding="utf-8")
+    update = menu[menu.index("void h3_menu_update(void)\n{"):]
+    update = update[:update.index("\n}\n")]
+    assert "appearance_sync_taken() != seen" in update and "look_from_store();" in update
+    h2 = (halo2 / "h2_menu.c").read_text(encoding="utf-8")
+    shown = h2[h2.index("static void h2_menu_appearance_shown("):]
+    assert "h2_emblem_profile_get(player_models_first_profile(), emblem);" in shown[:shown.index("\n}\n")]

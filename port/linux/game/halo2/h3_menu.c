@@ -7879,8 +7879,18 @@ void h3_menu_update(void)
 	short screen, rows, scripted;
 	int input;
 
-	/* (the profile's looks kept on Delta: appearance_sync.c) */
+	/* (the profile's looks kept on Delta: appearance_sync.c; one that
+	came while the menu is up taken by the appearance panes at once) */
 	appearance_sync_update();
+	{
+		static unsigned long seen;
+
+		if (appearance_sync_taken() != seen)
+		{
+			seen = appearance_sync_taken();
+			look_from_store();
+		}
+	}
 
 	/* (the menu scene's far clip: its sky, the Ark, the cruisers and the Forerunner ship are
 	placed at their own distances - thousands of units -, past this engine's 1024; while the
