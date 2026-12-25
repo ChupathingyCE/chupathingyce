@@ -659,7 +659,8 @@ static const struct config_setting config_settings[] =
 	{ "display.lighting", _config_string, "\"enhanced\"", "HALO_LIGHTING", _environment_value, _platform_all,
 		"How the game is lit. \"xbox\" is the original game's lighting.\n"
 		"\"enhanced\" adds light from shots and glowing things, and closed doors\n"
-		"stop light. \"max\" adds per-pixel lighting and the glow. The settings\n"
+		"stop light. \"max\" adds per-pixel lighting and the glow (and on Halo 2\n"
+		"levels shadows cast from the sun). The settings\n"
 		"it sets stay in this file: one you set yourself keeps your value, and\n"
 		"the menus show CUSTOM. The Xbox preset sets \"xbox\". Changes at once." },
 	{ "display.shadow_resolution", _config_integer, DEFAULT_SHADOW_RESOLUTION, "HALO_SHADOW_RESOLUTION",
@@ -2488,10 +2489,11 @@ static const struct config_setting config_settings[] =
 	/* (h2_shadows.c's h2_shadows_tier; empty is each build's own) */
 	{ "halo2.shadows", _config_string, "\"\"", "HALO_H2_SHADOWS", _environment_value,
 		_platform_all | _platform_when_used,
-		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (cast from\n"
-		"the level's sun, as Halo 2's), \"cheap\" (as the Xbox draws Halo's) or\n"
-		"\"off\". Empty, the default, is \"full\" on computers and \"off\" on\n"
-		"Android and the Vita. Changes at once." },
+		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (as Halo 2\n"
+		"draws them: four a view, fading with distance; display.lighting \"max\"\n"
+		"casts them from the level's sun), \"cheap\" (every one, as the Xbox\n"
+		"draws Halo's) or \"off\". Empty, the default, is \"full\" on computers\n"
+		"and \"off\" on Android and the Vita. Changes at once." },
 	/* (ragdolls_props.c's props_tier) */
 	{ "halo2.physics", _config_string, "\"\"", "HALO_H2_PHYSICS", _environment_value,
 		_platform_all | _platform_when_used,
