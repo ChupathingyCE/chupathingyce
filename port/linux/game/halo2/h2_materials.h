@@ -463,4 +463,17 @@ int h2_material_specular_program(
 char const *h2_material_specular_source(
 	void);
 
+/* (h2_render_port.c) display.lighting "max" on bgfx's device: the lightmap
+pass's program of its own set for the draw, the level's directed light lit
+again at each pixel's bump (FALSE: Halo 2's pass draws), and taken away
+after it; the program's text */
+boolean h2_material_max_lightmap_begin(
+	struct h2_material_extension const *extension,
+	unsigned long material_color,
+	boolean alpha_tested);
+void h2_material_max_lightmap_end(
+	void);
+char const *h2_material_max_lightmap_source(
+	void);
+
 #endif

@@ -175,6 +175,15 @@ lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
 	(shader_environment)->environment.self_illumination.map.index, \
 	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
 
+/* (rasterizer_xbox_environment.c, the lightmap pass's draw) display.lighting "max": a Halo 2 material's lightmap lit
+again for each pixel by a program of its own (h2_render_port.c), and the program taken away after the draw */
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_MAX(shader_environment, material_color, lightmap_ok) \
+	{ extern void halo2_mode_material_lightmap_max(void const *, unsigned long, short, int, int); \
+	halo2_mode_material_lightmap_max((shader_environment), (material_color), \
+	(shader_environment)->environment.self_illumination.map.index, \
+	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_END() { extern void halo2_mode_material_lightmap_end(void); halo2_mode_material_lightmap_end(); }
+
 /* (rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
 its own program from its textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc); HALO3_HOOK_TEX4_END
 after the draw gives the translated programs back */
@@ -633,6 +642,8 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_MAX(shader_environment, material_color, lightmap_ok)
+#define HALO2_HOOK_MATERIAL_LIGHTMAP_END()
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)
 #define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal)

@@ -366,6 +366,12 @@ Guide's DISPLAY page) sets how the game is lit in one row:
 - `"max"` is Enhanced with per-pixel lighting and, on 64-bit Windows and
   Linux and on Android with bgfx, the glow.
 
+On a Halo 2 level, `"max"` also casts darker, softer shadows from the
+sun, in Halo 2's own direction. With the bgfx renderer it also lights the
+level's bump maps again for each pixel from the lightmap's direction, so
+walls, rocks and sand show their relief. A Halo 3 level keeps its own
+look.
+
 The settings it sets stay in config.toml for hand tuning, with no rows of
 their own. One you set yourself keeps your value, and LIGHTING then shows
 CUSTOM. Choosing a level sets its settings again. The presets set it too:
