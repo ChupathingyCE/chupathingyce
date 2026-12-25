@@ -6698,6 +6698,23 @@ H2_ALIGN static int shader_specular_made_image(struct build *build, struct shade
 	{
 		return 0;
 	}
+	/* (a change colour template's masks at their own size on the PC's
+	tier, up to 512 a side: at 128 the armour's colour edges were blocks up
+	close - the Spartan's helmet's, its arms'. HALO_H2_MASK_128=1: 128 as
+	before, and the Vita's tier) */
+	if (s->material.change_colour_tag != NONE && h2_caps_tier() == _h2_caps_tier_pc && !getenv("HALO_H2_MASK_128"))
+	{
+		unsigned short cw = 0, ch = 0, cformat = 0;
+		unsigned long csize = 0;
+
+		if (image_describe(build, s->material.change_colour_tag, &cw, &ch, &cformat, &csize))
+		{
+			unsigned long want = cw > ch ? cw : ch;
+
+			while (side < want && side < 512)
+				side *= 2;
+		}
+	}
 	snprintf(path, sizeof(path), "h2\\bitmaps\\%s specular", tag_short_name(h2_cache_tag_name(build->cache, s->h2_tag)));
 	if (s->image)
 		snprintf(path + strlen(path), sizeof(path) - strlen(path), " image %d", (int)s->image);
