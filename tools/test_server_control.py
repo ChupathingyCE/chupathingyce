@@ -657,6 +657,45 @@ def test_setup_is_the_easy_path(harness_binary, tmp_path):
     assert 'minlength="12"' not in page and page.count('minlength="8"') == 2
 
 
+def test_first_run_setup_without_a_browser(harness_binary, tmp_path):
+    """A host with no browser ends the first-run wait with the command tool
+    (cmd sv_setup_start, the kept token's request to /v1/setup/start); other
+    commands go as before; and a lost owner's password is got back by
+    deleting the accounts file: the next start prints a new setup link."""
+    data = tmp_path / "data"
+    running = Harness(harness_binary, data, extra={"HARNESS_SETUP_MODE": "1"})
+    environment = dict(os.environ, HARNESS_DATA=str(data), ASAN_OPTIONS="detect_leaks=0")
+
+    def tool(line):
+        return subprocess.run([str(harness_binary), "cmd", line], capture_output=True, text=True, env=environment,
+                              timeout=60)
+
+    try:
+        running.wait_for("harness: waiting 1")
+        status = tool("sv_status")
+        assert status.returncode == 0, status.stdout + status.stderr
+        started = tool("sv_setup_start")
+        assert started.returncode == 0 and "the server starts hosting" in started.stdout, started.stdout + started.stderr
+        running.wait_for("harness: waiting 0")
+        again = tool("sv_setup_start")
+        assert again.returncode == 0 and "hosting already" in again.stdout
+        # (the console's other commands stay the console's)
+        refused = tool("sv_admin_add evil")
+        assert refused.returncode != 0 and "evil" not in (data / "control_credentials.txt").read_text()
+        assert "setup start" in (data / "control_audit.log").read_text()
+        owner_and_moderator(running)
+        assert "milenko" in (data / "control_accounts.txt").read_text()
+    finally:
+        running.stop()
+    (data / "control_accounts.txt").unlink()
+    again = Harness(harness_binary, data)
+    try:
+        assert any("#setup=set_" in line for line in again.lines) or again.wait_for("#setup=set_")
+        assert (data / "control_setup_code.txt").exists()
+    finally:
+        again.stop()
+
+
 def test_setup_mode_with_an_owner_hosts_at_once(harness_binary, tmp_path):
     """A server with an owner already, started with no playlist, hosts at once;
     the console's sv_setup_start says it is not waiting."""

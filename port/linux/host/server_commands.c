@@ -513,7 +513,8 @@ static struct server_command const server_commands[] =
 	{ "sv_account_setup", "sv_account_setup", "A new setup code for the first owner's account, while there is none "
 		"(console only).", 1, 1, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_account_setup" },
 	{ "sv_setup_start", "sv_setup_start", "Starts hosting a server that waits for its first-run setup, with the "
-		"settings it has (console only).", 1, 1, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_setup_start" },
+		"settings it has (the console, or chupathingyce-server cmd sv_setup_start).", 1, 1, FALSE,
+		command_console_only, HELP_GROUP_ACCESS, "sv_setup_start" },
 };
 
 static struct help_group const help_groups[NUMBER_OF_HELP_GROUPS] =

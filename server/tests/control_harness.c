@@ -140,7 +140,7 @@ static const char *answer(const char *line, int json)
 	return output;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	struct timespec pause = { 0, 5 * 1000 * 1000 };
 	unsigned long frame = 0;
@@ -150,6 +150,10 @@ int main(void)
 
 	signal(SIGPIPE, SIG_IGN);
 	setvbuf(stdout, NULL, _IOLBF, 0);
+	/* (control_harness cmd <line>: the command tool, against a harness
+	running in the same data folder) */
+	if (argc == 3 && !strcmp(argv[1], "cmd"))
+		return server_control_cmd(argv[2]);
 	if (getenv("HARNESS_SITE_ROLES"))
 	{
 		/* the site's list as control_link.c gives it, from the cache: alice a
