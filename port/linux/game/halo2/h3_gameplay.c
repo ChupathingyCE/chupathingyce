@@ -4126,6 +4126,8 @@ boolean h3_gameplay_powerup_take(long player_index, long unit_index, long defini
 	return TRUE;
 }
 
+real h3_gametypes_speed_scale(long player_index);
+
 real h3_gameplay_powerup_speed(long player_index, long unit_index)
 {
 	long slot = player_index & 0xFFFF;
@@ -4134,8 +4136,10 @@ real h3_gameplay_powerup_speed(long player_index, long unit_index)
 	Halo 1 game after a Halo 3 one could meet its entry) */
 	if (!h3_level_direct_loaded())
 		return 1.0f;
-	return slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
-		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
+	/* (and the share of a built-in variant's trait sets: every player's, the carrier's - h3_gametypes.c) */
+	return (slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
+		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f) *
+		h3_gametypes_speed_scale(player_index);
 }
 
 /* ---------- the powerups' return
@@ -4574,6 +4578,16 @@ boolean h3_gameplay_score_in_seconds(void)
 	return h3_level_direct_loaded() && variant &&
 		(variant->game_engine_index == game_engine_king || variant->game_engine_index == game_engine_oddball) &&
 		((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] == H3_SCORE_SECONDS_MARK;
+}
+
+/* (h3_gametypes.c, a built-in variant of King or Oddball starting on a Halo 3 level, every machine) its score to win
+is the settings' points, counted in seconds */
+void h3_gameplay_score_seconds_set(struct game_variant *variant, long points)
+{
+	if (!variant || points <= 0 || (variant->game_engine_index != game_engine_king && variant->game_engine_index != game_engine_oddball))
+		return;
+	variant->universal_variant.score_to_win = points;
+	((byte *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = H3_SCORE_SECONDS_MARK;
 }
 
 /* A Halo 3 level's stock game types play by Halo 3's own default variants of

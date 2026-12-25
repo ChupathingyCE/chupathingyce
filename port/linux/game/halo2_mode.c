@@ -1680,6 +1680,13 @@ long halo2_mode_rules_vehicle_set_remap(long vehicle_definition_index, int set, 
 	char const *name;
 	char const *kinds[2] = { NULL, NULL };
 
+	/* (a Halo 3 level: a built-in variant's vehicle set, from the level's own settings - halo2/h3_gametypes.c) */
+	if (halo2_mode_game() == 3)
+	{
+		long h3_gametypes_set_vehicle(long definition_index);
+
+		return h3_gametypes_set_vehicle(vehicle_definition_index);
+	}
 	if (!halo2_mode_rules_vehicles_by_placement())
 		return -2;
 	if (set == 1)
