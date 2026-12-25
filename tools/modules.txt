@@ -76,7 +76,6 @@ port/linux/game/ark/h2_bloom.c                                      modes/ark   
 port/linux/game/ark/h2_build_heap.c                                 modes/ark         ark
 port/linux/game/ark/h2_cache.c                                      modes/ark         ark
 port/linux/game/ark/h2_campaign.c                                   modes/ark         ark
-port/linux/game/ark/h2_caps.c                                       modes/ark         ark
 port/linux/game/ark/h2_cinematics.c                                 modes/ark         ark
 port/linux/game/ark/h2_collision_damage.c                           modes/ark         ark
 port/linux/game/ark/h2_damage.c                                     modes/ark         ark
@@ -122,7 +121,6 @@ port/linux/game/ark/h2_run.c                                        modes/ark   
 port/linux/game/ark/h2_script_text.c                                modes/ark         ark
 port/linux/game/ark/h2_scripts.c                                    modes/ark         ark
 port/linux/game/ark/h2_shadows.c                                    modes/ark         ark
-port/linux/game/ark/h2_skulls.c                                     modes/ark         ark
 port/linux/game/ark/h2_sound.c                                      modes/ark         ark
 port/linux/game/ark/h2_sound_codec.c                                modes/ark         ark
 port/linux/game/ark/h2_tag_dump.c                                   modes/ark         ark
@@ -139,7 +137,6 @@ port/linux/game/ark/h2_weapons.c                                    modes/ark   
 port/linux/game/ark/h3_cache.c                                      modes/ark         ark
 port/linux/game/ark/h3_cache_check.c                                modes/ark         ark
 port/linux/game/ark/h3_x360.c                                       modes/ark         ark
-port/linux/game/ark/lang.c                                          modes/ark         ark
 port/linux/game/ark/map_loaders.c                                   modes/ark         ark
 port/linux/game/ark/mcc_content.c                                   modes/ark         ark
 port/linux/game/ark/mt_pool.c                                       modes/ark         ark
@@ -209,7 +206,7 @@ port/linux/game/halo2/h2_build_heap.c                               modes/halo2 
 port/linux/game/halo2/h2_burst.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_cache.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_campaign.c                                 modes/halo2       halo2
-port/linux/game/halo2/h2_caps.c                                     modes/halo2       halo2
+port/linux/game/halo2/h2_caps.c                                     modes/halo2       halo2           ark
 port/linux/game/halo2/h2_ce_check.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_ce_convert.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_ce_hud.c                                   modes/halo2       halo2
@@ -280,7 +277,7 @@ port/linux/game/halo2/h2_run.c                                      modes/halo2 
 port/linux/game/halo2/h2_script_text.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_scripts.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_shadows.c                                  modes/halo2       halo2
-port/linux/game/halo2/h2_skulls.c                                   modes/halo2       halo2
+port/linux/game/halo2/h2_skulls.c                                   modes/halo2       halo2           ark
 port/linux/game/halo2/h2_sound.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_sound_codec.c                              modes/halo2       halo2
 port/linux/game/halo2/h2_spec_play.c                                modes/halo2       halo2
@@ -355,7 +352,7 @@ port/linux/game/halo2/h3_weapon_camera.c                            modes/halo2 
 port/linux/game/halo2/h3_camo.c                                     modes/halo2       halo2
 port/linux/game/halo2/h3_weapons.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_x360.c                                     modes/halo2       halo2
-port/linux/game/halo2/lang.c                                        modes/halo2       halo2
+port/linux/game/halo2/lang.c                                        modes/halo2       halo2           ark
 port/linux/game/halo2/map_loaders.c                                 modes/halo2       halo2
 port/linux/game/halo2/mcc_content.c                                 modes/halo2       halo2
 port/linux/game/halo2/mcc_sound.c                                   modes/halo2       halo2           ark
