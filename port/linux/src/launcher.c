@@ -672,13 +672,13 @@ that the disc's maps are damaged */
 #if HALO_MCC
 #define MCC_MAP_STATE "MCC map: goes in " GAME_ASSETS_SHOWN_MCC
 #define MCC_FILES_PICKED "Those are Halo MCC maps. They go in " GAME_ASSETS_SHOWN_MCC \
-	". Chupathingy needs the Xbox maps here."
+	". Halo CE needs the Xbox maps here."
 #define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. They go in " GAME_ASSETS_SHOWN_MCC \
-	". Chupathingy needs the Xbox maps there."
+	". Halo CE needs the Xbox maps there."
 #else
 #define MCC_MAP_STATE "MCC map, not played here"
-#define MCC_FILES_PICKED "Those are Halo MCC maps. Chupathingy needs the Xbox maps."
-#define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. Chupathingy needs the Xbox maps there."
+#define MCC_FILES_PICKED "Those are Halo MCC maps. Halo CE needs the Xbox maps."
+#define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. Halo CE needs the Xbox maps there."
 #endif
 
 /* a map file's cache version by its header (a compressed map's as its own),
@@ -5314,7 +5314,7 @@ static void folder_picked(const char *picked)
 	if (map_family != CONTENT_MAP_FAMILY_XBOX)
 	{
 		message("NOT THE XBOX MAPS", COLOR_WHITE, content_map_family_is_halo_pc(map_family) ?
-			"Those are Halo PC maps. Chupathingy needs the Xbox maps." :
+			"Those are Halo PC maps. Halo CE needs the Xbox maps." :
 			map_family == CONTENT_MAP_FAMILY_MCC ? MCC_FILES_PICKED :
 			"That ui.map isn't one we can read. Pick the folder with your Xbox maps.");
 		return;
@@ -7638,7 +7638,7 @@ void launcher_at_start(void)
 		if (launcher.open_on_maps_status[0])
 			set_status(COLOR_AMBER, "%s", launcher.open_on_maps_status);
 		else if (content_map_family_is_halo_pc(launcher.families[0].ui_family))
-			set_status(COLOR_AMBER, "Your maps folder has Halo PC maps. Chupathingy needs the Xbox maps there.");
+			set_status(COLOR_AMBER, "Your maps folder has Halo PC maps. Halo CE needs the Xbox maps there.");
 		else if (launcher.families[0].ui_family == CONTENT_MAP_FAMILY_MCC || launcher.families[0].unsupported)
 			set_status(COLOR_AMBER, MCC_FILES_STATUS);
 		else

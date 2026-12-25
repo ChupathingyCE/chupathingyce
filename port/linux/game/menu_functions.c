@@ -5049,7 +5049,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_team_change:
 		return host_setup.team_change == 1 ? L"Players can change teams within the margin." :
 			host_setup.team_change == 2 ? L"Players can change teams at any time." :
-			L"Players keep the team they joined, as on the Xbox.";
+			L"Players keep the team they joined.";
 	case _host_row_team_change_margin:
 		return L"How uneven the teams can get.";
 	case _host_row_chat_filter:
@@ -5059,13 +5059,13 @@ static wchar_t const *host_setup_help(short row)
 			L"Each player's own aim assist setting decides.";
 	case _host_row_player_names:
 		return host_setup.player_names ? L"Players can show names above heads." :
-			L"Names show only on the player aimed at, as on the Xbox.";
+			L"Names show only on the player you aim at.";
 	case _host_row_follow_camera:
 		return host_setup.follow_camera ? L"Players can watch a teammate while they respawn." :
-			L"Only the death camera while you wait, as on the Xbox.";
+			L"Only the death camera while you wait.";
 	case _host_row_air_turn_aim:
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
-			L"Mid-air turn shots leave at an angle, as on the Xbox.";
+			L"Mid-air turn shots leave at an angle.";
 	case _host_row_item_respawn:
 		return host_setup.item_respawn ? L"Weapons and powerups respawn this often." :
 			L"Weapons and powerups respawn as the map sets.";

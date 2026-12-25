@@ -687,6 +687,8 @@ struct values
 	char name[MAXIMUM_VALUES][VALUE_SIZE];
 };
 
+static void values_list(const struct settings_row *row, struct values *values);
+
 static void values_add(struct values *values, const char *value, const char *name)
 {
 	if (values->count >= MAXIMUM_VALUES)
@@ -699,7 +701,48 @@ static void values_add(struct values *values, const char *value, const char *nam
 	values->count++;
 }
 
+/* the values that draw as the Xbox did, named with (XBOX) after them, as
+FRAME RATE's 30 (XBOX) is, in place of a help line saying so */
+static const struct
+{
+	const char *key;
+	const char *value;
+} xbox_values[] =
+{
+	{ "display.light_effects", "off" },
+	{ "display.camo_weapon_fix", "false" },
+	{ "display.plasma_sparks", "false" },
+	{ "display.ragdolls", "false" },
+	{ "display.glow", "off" },
+	{ "display.ray_tracing", "off" },
+};
+
+static void values_mark_xbox(const struct settings_row *row, struct values *values)
+{
+	size_t entry;
+	int index;
+
+	for (entry = 0; entry < sizeof(xbox_values) / sizeof(xbox_values[0]); entry++)
+	{
+		if (strcmp(row->key, xbox_values[entry].key))
+			continue;
+		for (index = 0; index < values->count; index++)
+		{
+			size_t length = strlen(values->name[index]);
+
+			if (same(values->value[index], xbox_values[entry].value) && length + 8 <= VALUE_SIZE)
+				memcpy(values->name[index] + length, " (XBOX)", 8);
+		}
+	}
+}
+
 static void values_of(const struct settings_row *row, struct values *values)
+{
+	values_list(row, values);
+	values_mark_xbox(row, values);
+}
+
+static void values_list(const struct settings_row *row, struct values *values)
 {
 	int index;
 
@@ -1600,13 +1643,13 @@ static const struct
 	{ "display.per_pixel_lighting",
 	  "Light models per pixel instead of per vertex." },
 	{ "display.light_effects",
-	  "Light from shots and glowing things. Off looks like the Xbox. Auto turns it off when slow." },
+	  "Light from shots and glowing things. Auto turns it off when slow." },
 	{ "display.camo_weapon_fix",
-	  "Walls never cut your camouflaged weapon. Off looks like the Xbox." },
+	  "Walls never cut your camouflaged weapon." },
 	{ "display.doors_block_light",
 	  "A closed door stops light from the other side. Off lets it through, as on the Xbox." },
 	{ "display.plasma_sparks",
-	  "Sparks off a live plasma grenade. Off looks like the Xbox." },
+	  "Sparks off a live plasma grenade." },
 	{ "display.shield_look",
 	  "Enhanced adds arcs to broken shields and a flare as they recharge. Classic looks like the Xbox." },
 	{ "display.full_model_detail",
@@ -1616,7 +1659,7 @@ static const struct
 	{ "display.far_clip_distance",
 	  "How far the world is drawn." },
 	{ "display.ragdolls",
-	  "Dead bodies fall limp and come to rest. Off looks like the Xbox." },
+	  "Dead bodies fall limp and come to rest." },
 	{ "display.menus",
 	  "The menus' look. Takes effect on restart." },
 	{ "display.title_font",
@@ -1672,11 +1715,11 @@ static const struct
 	{ "display.hdr_ui_nits",
 	  "The HUD's and menus' white on an HDR display, in nits." },
 	{ "display.glow",
-	  "A soft glow around lights and bright things. Off looks like the Xbox." },
+	  "A soft glow around lights and bright things." },
 	{ "display.glow_intensity",
 	  "How strong the glow is." },
 	{ "display.ray_tracing",
-	  "Ray-traced sun shadows of characters and vehicles, and AO. Off looks like the Xbox." },
+	  "Ray-traced sun shadows of characters and vehicles, and AO." },
 	{ "display.ray_tracing_quality",
 	  "Lower is faster and softer. Auto is Medium on laptops and handhelds, else High." },
 	{ "audio.volume",
