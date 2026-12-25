@@ -44,7 +44,7 @@ ninja) and these items:
 5. Enter `adb install -r port/android/app/build-native64/outputs/apk/debug/app-debug.apk`.
 
 `ninja android64` builds only the native libraries and the assets. The APK
-is the Gradle module in `port/android/app` built with `-Pnative64`.
+is the Gradle module in `port/android/app`.
 
 The app is `dev.horrible.chupathingyce`, and its name on the device is
 Chupathingy. Refer to "App ID, signing and versions". Its updates come from

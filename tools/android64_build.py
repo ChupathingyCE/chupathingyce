@@ -21,7 +21,7 @@ fixed address: on some devices ART's heaps hold 0x80000000.
 
 The result, build/android64/jniLibs/arm64-v8a (libmain.so and SDL3's
 libSDL3.so) and build/android64/assets, is packaged by the app's Gradle
-module with -Pnative64 (``ninja android64_apk``;
+module (``ninja android64_apk``;
 port/android/app/build.gradle).
 """
 
@@ -241,11 +241,11 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     n.build(outputs="android64", rule="phony",
             inputs=[libmain, staged_sdl, staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
 
-    # the app (port/android/app with -Pnative64, into its build-native64)
+    # the app (port/android/app, into its build-native64)
     apk = PORT_DIR / "app" / "build-native64" / "outputs" / "apk" / "debug" / "app-debug.apk"
     n.rule(
         name="android64_gradle",
-        command=(f"cd {PORT_DIR} && ./gradlew --console=plain -q -Pnative64 assembleDebug && "
+        command=(f"cd {PORT_DIR} && ./gradlew --console=plain -q assembleDebug && "
                  "touch app/build-native64/outputs/apk/debug/app-debug.apk"),
         description="ANDROID64 GRADLE $out",
         pool="console",
