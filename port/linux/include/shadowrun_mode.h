@@ -1,7 +1,7 @@
 /*
 SHADOWRUN_MODE.H
 
-The Shadowrun prototype's maps as a mode (port/linux/game/shadowrun_mode.c):
+The Shadowrun prototype's maps as a mode (port/common/modes/shadowrun/game/shadowrun_mode.c):
 whether it is on, its saves' folder, and the numbers its maps mark its game
 type with. Every Shadowrun difference elsewhere is behind
 shadowrun_mode_active(); without the s pack none of it runs.

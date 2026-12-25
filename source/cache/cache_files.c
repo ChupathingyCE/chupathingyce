@@ -151,7 +151,7 @@ symbols in this file:
 #include "../../port/linux/game/game_assets.h"
 /* port: the Shadowrun prototype's pack, on every build: its maps' folder
 (cache_files_map_directory) is chosen on the consoles too */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #define CACHE_FILE_VERSION_IS_XBOX(version) \
 	(content_map_family_of_version((uint32_t)(version)) == CONTENT_MAP_FAMILY_XBOX)
 #ifdef HALO_MAP_LIST
@@ -241,7 +241,7 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/common/content/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
-#include "shadowrun_content.h" /* port: port/linux/game/shadowrun_content.c */
+#include "shadowrun_content.h" /* port: port/common/modes/shadowrun/game/shadowrun_content.c */
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
@@ -2926,7 +2926,7 @@ long scenario_tags_load(
 					forge_ai_tags_loaded(scenario_name);
 				}
 				/* port: the Shadowrun prototype's 2005 content on its 2004 maps,
-				brought in as Forge's are (port/linux/game/shadowrun_content.c) */
+				brought in as Forge's are (port/common/modes/shadowrun/game/shadowrun_content.c) */
 				shadowrun_content_tags_loaded(scenario_name);
 			}
 			/* port: the check of the map as it is played (HALO_SHADOWRUN_DUMP;

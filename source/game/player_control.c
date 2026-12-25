@@ -213,8 +213,8 @@ symbols in this file:
 #include "real_math.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_buy_menu.h" /* port: port/common/modes/shadowrun/game/shadowrun_buy_menu.c */
 #include "shadowrun_test_carry.h"
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
@@ -767,7 +767,7 @@ static void handle_one_player_input(
 	}
 
 	/* port: the Shadowrun prototype's buy menu, magic wheel and casts take
-	their buttons and stick first (port/linux/game/shadowrun_buy_menu.c) */
+	their buttons and stick first (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 	if (shadowrun_mode_active())
 	{
 		shadowrun_buy_menu_player_input(local_player_index, &input.throttle.i, &input.throttle.j,

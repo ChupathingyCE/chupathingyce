@@ -404,7 +404,7 @@ symbols in this file:
 #endif
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "opence_wire.h" /* port: the OpenCE compatibility wire */
-#include "shadowrun_network.h" /* port: the Shadowrun console link (port/linux/game/shadowrun_network.c) */
+#include "shadowrun_network.h" /* port: the Shadowrun console link (port/common/modes/shadowrun/game/shadowrun_network.c) */
 #include "titles.h" /* port: port/linux/game/titles.c */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
@@ -778,7 +778,7 @@ static boolean check_networking_and_generate_error(
 static void network_game_client_set_error(
 	struct network_game_client *client,
 	word error);
-boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+boolean shadowrun_mode_active(void); /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 static boolean add_advertised_game(
 	struct network_advertised_game *available_games,

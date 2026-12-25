@@ -698,8 +698,8 @@ struct widget_instance;
 #include "mcc_ui.h"
 #include "mcc_ui_network.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-boolean shadowrun_buy_menu_takes_start(short local_player_index); /* port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+boolean shadowrun_buy_menu_takes_start(short local_player_index); /* port/common/modes/shadowrun/game/shadowrun_buy_menu.c */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
@@ -4711,7 +4711,7 @@ void ui_widget_online_games_tags_loaded(
 	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
 	/* (port: the Shadowrun prototype's menus are its ui.map's as they are,
 	no SETUP, with one row of ours in the Multiplayer menu: ONLINE GAMES,
-	port/linux/game/shadowrun_mode.c) */
+	port/common/modes/shadowrun/game/shadowrun_mode.c) */
 	if (shadowrun_mode_active())
 	{
 		online_games.list_tag = NONE;

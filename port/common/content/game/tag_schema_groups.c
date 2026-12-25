@@ -92,7 +92,7 @@ struct tag_schema_layout const tag_schema_stubbs_layout =
 	tag_schema_stubbs_field_maximum
 };
 
-/* the Shadowrun prototype's maps (port/linux/game/shadowrun_mode.c): the
+/* the Shadowrun prototype's maps (port/common/modes/shadowrun/game/shadowrun_mode.c): the
 Xbox layout, but for its actor types and its third grenade type, the anti-magic grenade (its
 globals' grenades and an equipment's or a unit's grenade type: its
 executable keeps three counts, its unit's 0x2E2..0x2E4), which the port's

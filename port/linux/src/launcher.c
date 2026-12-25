@@ -1688,7 +1688,7 @@ static void modes_find(void)
 	}
 #if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
 	/* (the Shadowrun prototype: its maps in assets_shadowrun (or its 2005
-	and R6 folders), the s pack's, port/linux/game/shadowrun_mode.c. Only
+	and R6 folders), the s pack's, port/common/modes/shadowrun/game/shadowrun_mode.c. Only
 	with the player's own copy here: ADD SHADOWRUN MAPS) */
 	{
 		int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
@@ -6712,7 +6712,7 @@ static void events(void)
 	}
 }
 
-/* ---------- the Shadowrun prototype's maps (port/linux/game/shadowrun_mode.c)
+/* ---------- the Shadowrun prototype's maps (port/common/modes/shadowrun/game/shadowrun_mode.c)
 
 Its three sets, each in a folder of its own in the data root's game folders:
 assets_shadowrun (the 2004 build), assets_shadowrun_2005 and
