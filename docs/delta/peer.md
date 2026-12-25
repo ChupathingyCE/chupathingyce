@@ -172,7 +172,7 @@ Each platform has a policy row, the defaults its key starts from:
 | Steam Deck | 128 | 128 | 128 | 14 (16 GB) | yes |
 | Android | 128 | 128 | 128 | 11 (2 GB) | yes |
 | unknown | 128 | 128 | 128 | 0 | yes |
-| Xbox | 16 | 32 (16 on a stock build) | 128 | 6 (64 MB) | yes (4 players) |
+| Xbox | 16 (8 online) | 32 (16 on a stock build) | 128 | 6 (64 MB) | yes (4 players) |
 | Xbox 360, Wii U | 32 | 32 | 128 | 9, 10 (placeholders) | yes |
 | Switch | 16 | 16 | 128 | 12 (placeholder) | yes |
 | PSP, Vita | 16 | 16 | 128 | 6, 9 (placeholders) | no |
