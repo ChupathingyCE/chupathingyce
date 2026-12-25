@@ -2263,6 +2263,9 @@ static const struct
 	{ "launcher.menu_entry", "SETUP IN MENUS", "SETUP in the menus' settings.", NULL, NULL, NULL },
 	{ "launcher.game_list", "GAME LIST", "How PLAY shows the ways to play.", NULL, NULL, NULL },
 
+	/* ---- chat */
+	{ "chat.colors", "CHAT COLORS", "Show the color codes in names and chat lines.", NULL, NULL, NULL },
+
 	/* ---- update */
 	{ "update.offer_64bit", "64-BIT OFFER", "Offer the 64-bit build on 64-bit Windows.", NULL, NULL, NULL },
 
