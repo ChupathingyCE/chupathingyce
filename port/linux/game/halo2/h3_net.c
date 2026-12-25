@@ -64,6 +64,8 @@ void h3_net_password_move(struct h3_net_password *password, short delta) { (void
 void h3_net_password_shown(struct h3_net_password const *password, char *out, long size) { (void)password; if (size > 0) out[0] = 0; }
 int h3_net_password_try(struct h3_net_password *password, char *code, long size) { (void)password; (void)code; (void)size; return -1; }
 char const *h3_net_join_refusal(void) { return ""; }
+boolean h3_net_hosting_listed(void) { return FALSE; }
+char const *h3_net_listing_line(void) { return ""; }
 void h3_net_refused_say(char const *text) { (void)text; }
 boolean h3_net_refused_take(char *text, long size) { (void)text; (void)size; return FALSE; }
 
@@ -89,6 +91,10 @@ boolean h3_net_refused_take(char *text, long size) { (void)text; (void)size; ret
 #include "memory/data.h"
 #include "input/input.h"
 #include "halo_join_reasons.h"
+#if defined(HALO_GAME_BROWSER)
+#include "../../src/browser.h"
+#include "../../src/p2p.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +111,7 @@ long network_game_client_join_invite_host(char const *invite);
 /* (halo2_mode.c) why the mode refused the last join - the host's files, its map -, "" for none */
 char const *halo2_mode_join_refusal(void);
 void halo2_mode_join_refusal_clear(void);
+int config_boolean(char const *name);
 
 /* the client's list of the games it hears (network_client_manager.c's struct
 network_advertised_game, 0xE4 bytes; as h2_menu.c's AVAILABLE GAMES reads it -
@@ -189,6 +196,8 @@ static struct
 	/* a join by an invite (h3_net_join_invite): its digits, joined once its host advertises the game through the
 	tunnel (network_game_client_join_invite_host) */
 	char invite[H3_NET_INVITE_DIGITS + 1];
+	/* a lobby hosted for the internet, announced on the game list (h3_net_host's H3_NET_LISTED); made public */
+	boolean for_list, list_public;
 	/* the rows of SYSTEM LINK GAMES: each one's game in the client's list */
 	short listed[H3_NET_ADVERTISED_GAMES];
 	long listed_count;
@@ -238,6 +247,11 @@ static void let_go(void)
 
 boolean h3_net_host(short mode, struct h3_net_game const *game)
 {
+	boolean listed = mode == H3_NET_LISTED;
+
+	/* (a game for the game list is the LAN's too: hosted as System Link's, and announced) */
+	if (listed)
+		mode = H3_NET_SYSTEM_LINK;
 	if (mode != H3_NET_LOCAL && mode != H3_NET_SYSTEM_LINK)
 		return FALSE;
 	if (h3n.mode != H3_NET_NONE)
@@ -259,6 +273,16 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	}
 	game_engine_playlist_initialize();
 	network_game_accept_remote_connections(mode == H3_NET_SYSTEM_LINK);
+#if defined(HALO_GAME_BROWSER)
+	/* (announced as this engine's own menus announce a game they host - network_game_start_new_server -: joined from the
+	internet through its invite, and listed in every game list as network.host_public says. A System Link or Local game
+	is never listed: before, neither was said here, and a game hosted after a listed one would have stayed listed.
+	A listed one goes public in h3_net_update once its lobby's game and player are on its server: until then the
+	server reports the front end's own level, which the game list would show for a few seconds) */
+	if (listed)
+		p2p_set_hosting_allowed(TRUE);
+	p2p_set_hosting_public(FALSE);
+#endif
 	if (!create_global_network_game_server() || !create_global_network_game_client())
 	{
 		platform_log("h3 net: no %s lobby: its server could not be made (the port taken by another copy?)", mode_name(mode));
@@ -272,9 +296,12 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	h3n.connection = _game_connection_network_server;
 	h3n.since = system_milliseconds();
 	h3n.said_count = h3n.said_players = NONE;
+	h3n.for_list = listed;
+	h3n.list_public = FALSE;
 	if (game)
 		h3n.game = *game;
-	platform_log("h3 net: a %s lobby hosted (%s on %s)", mode_name(mode), h3n.game.variant, h3n.game.map);
+	platform_log("h3 net: a %s lobby hosted (%s on %s)%s", mode_name(mode), h3n.game.variant, h3n.game.map,
+		listed ? ": for the game list" : "");
 	return TRUE;
 }
 
@@ -398,8 +425,55 @@ void h3_net_leave(char const *why)
 	if (h3n.mode == H3_NET_JOINED && global_network_game_client_get())
 		network_game_client_local_player_quit(0);
 	let_go();
+#if defined(HALO_GAME_BROWSER)
+	/* (a listed game left: the next one hosted is listed only if it is asked to be) */
+	if (h3n.for_list)
+		p2p_set_hosting_public(FALSE);
+#endif
 	h3n.mode = H3_NET_NONE;
+	h3n.for_list = h3n.list_public = FALSE;
 	h3n.away = h3n.loading = FALSE;
+}
+
+boolean h3_net_hosting_listed(void)
+{
+	return h3n.for_list && (h3n.mode == H3_NET_SYSTEM_LINK) && global_network_game_server_get() != NULL;
+}
+
+/* the hosted game's listing, as this engine's own lobby says it of a game it hosts (browser.h's browser_host_listing) */
+char const *h3_net_listing_line(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	static int said = -2;
+	int status = 0, listing;
+	char const *line;
+
+	if (!h3_net_hosting_listed())
+	{
+		said = -2;
+		return "";
+	}
+	/* (not public yet: its lobby's game is being set on its server) */
+	listing = h3n.list_public ? browser_host_listing(&status) : BROWSER_HOST_WAITING;
+	switch (listing)
+	{
+	case BROWSER_HOST_LISTED: line = "Listed on the game list: anyone can find and join it."; break;
+	case BROWSER_HOST_NOT_HOSTING: line = "Not listed: internet play is off or not ready yet."; break;
+	case BROWSER_HOST_PRIVATE: line = "Not listed: joined by its invite alone (PUBLIC GAMES is off)."; break;
+	case BROWSER_HOST_OFF: line = "Not listed: LIST MY GAMES is off."; break;
+	case BROWSER_HOST_NO_LIST: line = "Not listed: no game list is set."; break;
+	case BROWSER_HOST_WAITING: line = "Being listed on the game list..."; break;
+	default: line = "Not listed: the game list did not take it. Trying again."; break;
+	}
+	if (listing != said)
+	{
+		said = listing;
+		platform_log("h3 net: the hosted game's listing: %s", line);
+	}
+	return line;
+#else
+	return "";
+#endif
 }
 
 /* ---------- a refused join's reason, for the front ends' dialog (h3_net.h) */
@@ -1261,6 +1335,17 @@ void h3_net_update(void)
 				}
 			}
 		}
+#if defined(HALO_GAME_BROWSER)
+		/* (a game for the game list: public once its map, game and name are on its server and reported) */
+		if (h3n.for_list && !h3n.list_public && h3n.game_set && now - h3n.since >= 2000 &&
+			(h3n.named || now - h3n.since >= 5000))
+		{
+			h3n.list_public = TRUE;
+			p2p_set_hosting_public(config_boolean("network.host_public"));
+			platform_log("h3 net: the hosted game is offered to the game list (%s)",
+				config_boolean("network.host_public") ? "public" : "network.host_public is off: by its invite alone");
+		}
+#endif
 	}
 	else if (h3n.mode == H3_NET_JOINED)
 	{

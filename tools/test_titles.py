@@ -260,6 +260,30 @@ def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
     assert "halo2_mode_join_refusal()" in refusal[:refusal.index("\n}\n")]
 
 
+def test_halo3_hosts_a_listed_game_as_halo1_menus_do():
+    # (a game hosted for the game list from either Halo 3 front end is announced with the two calls this
+    # engine's own menus make; a System Link or Local game is never left listed)
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    host = net[net.index("boolean h3_net_host(short mode, struct h3_net_game const *game)\n{"):]
+    host = host[:host.index("\n}\n")]
+    assert "if (listed)\n\t\tp2p_set_hosting_allowed(TRUE);\n\tp2p_set_hosting_public(FALSE);" in host
+    # (public once the lobby's game is on the server, so the list never shows the front end's own level)
+    update = net[net.index("void h3_net_update(void)\n{"):]
+    public = update[update.index("if (h3n.for_list && !h3n.list_public && h3n.game_set"):]
+    assert 'p2p_set_hosting_public(config_boolean("network.host_public"));' in public[:public.index("\n\t\t}\n")]
+    widgets = (ROOT / "source/interface/ui_widget_event_handler_functions.c").read_text(encoding="utf-8")
+    assert 'p2p_set_hosting_public(config_boolean("network.host_public"));' in widgets
+    leave = net[net.index("void h3_net_leave(char const *why)\n{"):]
+    assert "p2p_set_hosting_public(FALSE);" in leave[:leave.index("\n}\n")]
+    assert "browser_host_listing(&status)" in net
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game)" in basic
+    assert "h3_net_host(H3_NET_LISTED, &game)" in live
+    for text in (basic, live):
+        assert "h3_net_listing_line()" in text
+
+
 def test_halo3_says_a_refused_join_in_its_own_dialog():
     # (Halo 3 mode with its front end: no system message box for a refused join; the reason goes to the
     # front end's dialog. Every other mode keeps the message box)

@@ -20,6 +20,9 @@ alone are offered:
 - the games heard on the local network, one joined with A;
 - the game list's games of Halo 3 (ONLINE GAMES, where the build has the
   game list), one joined by its invite;
+- HOST ONLINE GAME: the lobby hosted for the internet and announced on the
+  game list, as this engine's own menus announce a game they host (h3_net.c);
+- a refused join's reason in a dialog of its own, read with A or B;
 - CONTROLS: this engine's controls page on Halo 3's keys and layout
   (menu_controls.c), where the build has it;
 - PROFILE: the player's profile - one made if there is none -, as the
@@ -142,6 +145,7 @@ enum
 	_basic_main_profile,
 	_basic_main_campaign,
 	_basic_main_firefight,
+	_basic_main_host_online,
 	NUMBER_OF_BASIC_MAIN_ROWS,
 
 	_basic_profile_which = 0,
@@ -1281,7 +1285,10 @@ static short main_rows(short *rows)
 		rows[count++] = _basic_main_host;
 		rows[count++] = _basic_main_find;
 		if (online_offered())
+		{
 			rows[count++] = _basic_main_online;
+			rows[count++] = _basic_main_host_online;
+		}
 	}
 #if BASIC_CONTROLS_PAGE
 	rows[count++] = _basic_main_controls;
@@ -1348,7 +1355,7 @@ static void basic_accept(void)
 			break;
 		}
 #endif
-		if (focus == _basic_main_host)
+		if (focus == _basic_main_host || focus == _basic_main_host_online)
 		{
 			if (!basic.map_count)
 			{
@@ -1356,12 +1363,14 @@ static void basic_accept(void)
 				break;
 			}
 			lobby_game(&game);
-			if (!h3_net_host(H3_NET_SYSTEM_LINK, &game))
+			/* (HOST ONLINE GAME: hosted for the internet and announced on the game list) */
+			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game))
 			{
 				note("The game could not be hosted.");
 				break;
 			}
-			platform_log("h3 menu: basic: HOST GAME: %s on %s", game.variant, game.map);
+			platform_log("h3 menu: basic: %s: %s on %s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
+				game.variant, game.map);
 			screen_open(_basic_screen_lobby);
 		}
 		else if (focus == _basic_main_find)
@@ -2301,7 +2310,7 @@ int h3_menu_basic_draw(void const *bounds)
 	case _basic_screen_main:
 	{
 		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE",
-			"CAMPAIGN", "FIREFIGHT" };
+			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME" };
 		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 
@@ -2435,6 +2444,9 @@ int h3_menu_basic_draw(void const *bounds)
 		}
 		else if (joined)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 186.0f, UI_ALIGN_LEFT, BASIC_TEXT, game.map[0] ? "The party leader starts the game." : "Joining the game...");
+		/* (a game hosted for the game list: how its listing stands) */
+		else if (h3_net_hosting_listed())
+			text_draw(FALSE, 10.0f, x + 8.0f, y + 188.0f, UI_ALIGN_LEFT, BASIC_TEXT, h3_net_listing_line());
 		if (map && !(joined && !game.map[0]))
 		{
 			snprintf(line, sizeof(line), "%s on %s", game_label, map->title);

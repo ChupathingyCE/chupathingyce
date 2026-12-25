@@ -21,6 +21,9 @@ enum
 	H3_NET_SYSTEM_LINK,       /* a system link game hosted here */
 	H3_NET_JOINED,            /* a system link game of another machine's, joined (or joining) */
 	H3_NET_SEARCHING,         /* FIND GAME...: the LAN's games listened for */
+	/* (h3_net_host alone) a game hosted for the internet and announced on the game list, as this engine's own menus
+	announce the games they host; once hosted its mode is H3_NET_SYSTEM_LINK, h3_net_hosting_listed TRUE */
+	H3_NET_LISTED,
 };
 
 /* the game the lobby has chosen, as the host sets it */
@@ -96,8 +99,13 @@ void h3_net_refused_say(char const *text);
 boolean h3_net_refused_take(char *text, long size);
 
 short h3_net_mode(void);
-/* a lobby hosted (LOCAL: split screen; SYSTEM LINK: the LAN's) with the game chosen; FALSE if no server could be made */
+/* a lobby hosted (LOCAL: split screen; SYSTEM LINK: the LAN's; H3_NET_LISTED: the internet's, announced on the game
+list) with the game chosen; FALSE if no server could be made */
 boolean h3_net_host(short mode, struct h3_net_game const *game);
+/* whether the lobby hosted is one for the game list, and how its listing stands, a line for the lobby ("" when it is
+not one): listed, or why not */
+boolean h3_net_hosting_listed(void);
+char const *h3_net_listing_line(void);
 /* the host's game changed (the lobby's GAME, MAP, options) */
 void h3_net_set_game(struct h3_net_game const *game);
 /* START GAME (the host); FALSE if this machine is not the host or none is hosted */
