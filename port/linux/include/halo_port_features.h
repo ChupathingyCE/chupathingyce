@@ -134,7 +134,7 @@ a console shakes once a tick, as retail */
 #endif
 
 /* the Controls screen (port/linux/game/controls_screen.c), the pause menu's
-CONTROLS and the controller's custom layout (port/linux/src/controller_layout.c):
+CONTROLS and the controller's custom layout (port/common/input/host/controller_layout.c):
 a console keeps its profile's layouts; the switch also leaves out
 controls.controller_layout and display.pause_controls */
 #ifndef HALO_CONSOLE_NO_CONTROLS
@@ -174,7 +174,7 @@ settings */
 #endif
 
 /* the debug camera flown by mouse and keyboard (source/camera/director.c,
-halo_linux_debug_camera_input in port/linux/src/xinput_sdl.c): a console
+halo_linux_debug_camera_input in port/common/input/host/xinput_sdl.c): a console
 has no mouse, and its controller flies the camera as before */
 #ifndef HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
 #define HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
@@ -212,7 +212,7 @@ frames without decoding them */
 #endif
 #endif
 
-/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c; input.gyro_*): the
+/* gyro aiming (port/common/input/host/gyro_aim.c, xinput_sdl.c; input.gyro_*): the
 desktop builds' and Android's, and the Switch's, whose host reads its
 controllers' sensors itself; no other console's, and not the dedicated
 server's, which has no player at the machine. HALO_PORT_GYRO_SDL reads the

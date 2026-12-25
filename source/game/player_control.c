@@ -1402,7 +1402,7 @@ static void get_local_player_input_blob(
 							&target_angular_position,
 							&target_angular_velocity);
 						{
-							/* no magnetism for the mouse (port/linux/src/xinput_sdl.c) */
+							/* no magnetism for the mouse (port/common/input/host/xinput_sdl.c) */
 							extern int halo_linux_mouse_aiming(short gamepad_index);
 
 							if (halo_linux_mouse_aiming(gamepad_index))
@@ -1450,7 +1450,7 @@ static void get_local_player_input_blob(
 						input->facing_delta.pitch = facing_scale * look_delta.pitch; HALO2({ void h2_spec_seat_look(long, short, real, real, real *); /* port: a Halo 2 driver's look rate (h2_spec_play.c) */ h2_spec_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); void vehphys1_seat_look(long, short, real, real, real *); /* port: a Halo 3 driver's look 2.0 -> 5.0 deg an update (h2_vehphys1.inc) */ vehphys1_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); })
 					}
 					{
-						/* direct mouse aim (port/linux/src/xinput_sdl.c) */
+						/* direct mouse aim (port/common/input/host/xinput_sdl.c) */
 						extern int halo_linux_mouse_look(short gamepad_index, real *yaw, real *pitch);
 						real mouse_yaw;
 						real mouse_pitch;
@@ -1487,7 +1487,7 @@ static void get_local_player_input_blob(
 					}
 #ifdef HALO_PORT_GYRO_AIM
 					{
-						/* port: the controller's gyroscope (port/linux/src/xinput_sdl.c),
+						/* port: the controller's gyroscope (port/common/input/host/xinput_sdl.c),
 						as the mouse's turn above, with its own invert; with
 						input.gyro_aim = "zoom" only while zoomed in, for fine aiming
 						(read and dropped otherwise, so that zooming in does not jump;

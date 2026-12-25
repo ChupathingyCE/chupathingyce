@@ -222,7 +222,7 @@ int halo2_mode_game(
 				h3_memory_mode_started();
 			}
 		}
-		/* (each game's own controls: port/linux/src/controller_layout.c; Halo 2's
+		/* (each game's own controls: port/common/input/host/controller_layout.c; Halo 2's
 		layout kept in config.toml, Halo 3's in its profile - h3_menu.c) */
 		controller_layout_set_game(game);
 		if (game == 2)

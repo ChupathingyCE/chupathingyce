@@ -1,7 +1,7 @@
 /*
 TOUCH_GAME.C
 
-What the touch controls (port/linux/src/touch_input.c) need to know of the
+What the touch controls (port/common/input/host/touch_input.c) need to know of the
 game. The platform layer cannot see the game's types, so it asks here
 (this file is compiled as the game's own sources are).
 */

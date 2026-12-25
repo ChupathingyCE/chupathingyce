@@ -450,7 +450,7 @@ GAMEPAD_ROWS = [
     ("IN-GAME HELP:", "profile.ingame_help", ON_OFF, "Show control hints during play.", None),
 ]
 
-# the controller's GYRO page (gyro aiming: port/linux/src/gyro_aim.c, the
+# the controller's GYRO page (gyro aiming: port/common/input/host/gyro_aim.c, the
 # input.gyro_* settings), the desktop's and Android's. The Switch's port has
 # its own page (its tools/switch_menus.py adds GYRO to CONTROLLER_PAGES and
 # its rows), so this one is left out when CONTROLLER_PAGES has GYRO already

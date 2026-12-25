@@ -342,7 +342,7 @@ def test_menu_settings_exist():
     # (and Forge's monitor's keys, set in config.toml: port/linux/game/forge.c)
     guide |= {"controls.forge_" + name for name in ("up", "down", "fast", "grab", "rotate", "nearer", "farther",
                                                    "copy", "delete", "upright", "speed", "nudge", "menu", "monitor")}
-    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/linux/src/xinput_sdl.c").read_text())) - guide
+    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/common/input/host/xinput_sdl.c").read_text())) - guide
     # (controls.controller_layout is the controller's, not a key's: controller_layout.c)
     assert controls == {name for name in known if name.startswith("controls.")} - {"controls.controller_layout"} - guide
     assert controls == set(re.findall(r'\{ "(controls\.[a-z_]+)", L"', functions))

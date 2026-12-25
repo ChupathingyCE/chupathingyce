@@ -5,7 +5,7 @@ Aiming with a gyroscope (gyro_aim.h). The filter is Lord BirchWood's, from
 his PlayStation Vita port's vita_controls.c, with his permission.
 */
 
-#include "gyro_aim.h"
+#include "../../../linux/src/gyro_aim.h"
 
 #include <string.h>
 

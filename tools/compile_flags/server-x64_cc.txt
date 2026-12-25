@@ -20,6 +20,10 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/common/content/host/pc_disc.c -> build/server-x64/obj/port/common/content/host/pc_disc.o
   build/server-x64/lp64/port/common/content/host/port_mods.c -> build/server-x64/obj/port/common/content/host/port_mods.o
   build/server-x64/lp64/port/common/content/host/xiso.c -> build/server-x64/obj/port/common/content/host/xiso.o
+  build/server-x64/lp64/port/common/input/host/controller_layout.c -> build/server-x64/obj/port/common/input/host/controller_layout.o
+  build/server-x64/lp64/port/common/input/host/gyro_aim.c -> build/server-x64/obj/port/common/input/host/gyro_aim.o
+  build/server-x64/lp64/port/common/input/host/touch_input.c -> build/server-x64/obj/port/common/input/host/touch_input.o
+  build/server-x64/lp64/port/common/input/host/touch_menu.c -> build/server-x64/obj/port/common/input/host/touch_menu.o
   build/server-x64/lp64/port/linux/src/about.c -> build/server-x64/obj/port/linux/src/about.o
   build/server-x64/lp64/port/linux/src/bink_ffmpeg.c -> build/server-x64/obj/port/linux/src/bink_ffmpeg.o
   build/server-x64/lp64/port/linux/src/bink_null.c -> build/server-x64/obj/port/linux/src/bink_null.o
@@ -38,7 +42,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/ce_settings.c -> build/server-x64/obj/port/linux/src/ce_settings.o
   build/server-x64/lp64/port/linux/src/ce_wire.c -> build/server-x64/obj/port/linux/src/ce_wire.o
   build/server-x64/lp64/port/linux/src/clan_emblem.c -> build/server-x64/obj/port/linux/src/clan_emblem.o
-  build/server-x64/lp64/port/linux/src/controller_layout.c -> build/server-x64/obj/port/linux/src/controller_layout.o
   build/server-x64/lp64/port/linux/src/crash_report.c -> build/server-x64/obj/port/linux/src/crash_report.o
   build/server-x64/lp64/port/linux/src/d3d8_gl.c -> build/server-x64/obj/port/linux/src/d3d8_gl.o
   build/server-x64/lp64/port/linux/src/d3d8_resources.c -> build/server-x64/obj/port/linux/src/d3d8_resources.o
@@ -80,7 +83,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/game_report.c -> build/server-x64/obj/port/linux/src/game_report.o
   build/server-x64/lp64/port/linux/src/gl_functions.c -> build/server-x64/obj/port/linux/src/gl_functions.o
   build/server-x64/lp64/port/linux/src/guide_layout.c -> build/server-x64/obj/port/linux/src/guide_layout.o
-  build/server-x64/lp64/port/linux/src/gyro_aim.c -> build/server-x64/obj/port/linux/src/gyro_aim.o
   build/server-x64/lp64/port/linux/src/halo2_files.c -> build/server-x64/obj/port/linux/src/halo2_files.o
   build/server-x64/lp64/port/linux/src/halo_linker_common.c -> build/server-x64/obj/port/linux/src/halo_linker_common.o
   build/server-x64/lp64/port/linux/src/hud_hires.c -> build/server-x64/obj/port/linux/src/hud_hires.o
@@ -147,8 +149,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/thread_stop.c -> build/server-x64/obj/port/linux/src/thread_stop.o
   build/server-x64/lp64/port/linux/src/title_overrides.c -> build/server-x64/obj/port/linux/src/title_overrides.o
   build/server-x64/lp64/port/linux/src/title_tool.c -> build/server-x64/obj/port/linux/src/title_tool.o
-  build/server-x64/lp64/port/linux/src/touch_input.c -> build/server-x64/obj/port/linux/src/touch_input.o
-  build/server-x64/lp64/port/linux/src/touch_menu.c -> build/server-x64/obj/port/linux/src/touch_menu.o
   build/server-x64/lp64/port/linux/src/ui_overlay.c -> build/server-x64/obj/port/linux/src/ui_overlay.o
   build/server-x64/lp64/port/linux/src/ui_overlay_style.c -> build/server-x64/obj/port/linux/src/ui_overlay_style.o
   build/server-x64/lp64/port/linux/src/ui_point.c -> build/server-x64/obj/port/linux/src/ui_point.o
@@ -245,6 +245,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/common/content/game/tag_schema_scenario.c -> build/server-x64/obj/port/common/content/game/tag_schema_scenario.o
   build/server-x64/lp64/port/common/content/game/tag_validate.c -> build/server-x64/obj/port/common/content/game/tag_validate.o
   build/server-x64/lp64/port/common/content/game/tag_validate_report.c -> build/server-x64/obj/port/common/content/game/tag_validate_report.o
+  build/server-x64/lp64/port/common/input/game/touch_game.c -> build/server-x64/obj/port/common/input/game/touch_game.o
   build/server-x64/lp64/port/linux/game/ai_nav.c -> build/server-x64/obj/port/linux/game/ai_nav.o
   build/server-x64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/server-x64/obj/port/linux/game/ambient_emitter_lighting.o
   build/server-x64/lp64/port/linux/game/ammo_counter_falloff.c -> build/server-x64/obj/port/linux/game/ammo_counter_falloff.o
@@ -460,7 +461,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/tag_schema_shadowrun.c -> build/server-x64/obj/port/linux/game/tag_schema_shadowrun.o
   build/server-x64/lp64/port/linux/game/team_change.c -> build/server-x64/obj/port/linux/game/team_change.o
   build/server-x64/lp64/port/linux/game/titles.c -> build/server-x64/obj/port/linux/game/titles.o
-  build/server-x64/lp64/port/linux/game/touch_game.c -> build/server-x64/obj/port/linux/game/touch_game.o
   build/server-x64/lp64/port/linux/game/ui_map_list.c -> build/server-x64/obj/port/linux/game/ui_map_list.o
   build/server-x64/lp64/port/linux/game/view_dark.c -> build/server-x64/obj/port/linux/game/view_dark.o
   build/server-x64/lp64/port/linux/game/voice_game.c -> build/server-x64/obj/port/linux/game/voice_game.o

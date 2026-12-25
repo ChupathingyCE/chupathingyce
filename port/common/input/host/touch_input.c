@@ -9,9 +9,9 @@ of the screen where Android keeps its gestures are asked of the host at every
 finger down (host_gesture_insets).
 */
 
-#include "touch_input.h"
-#include "touch_menu.h"
-#include "port_config.h"
+#include "../../../linux/src/touch_input.h"
+#include "../../../linux/src/touch_menu.h"
+#include "../../../linux/src/port_config.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +19,7 @@ finger down (host_gesture_insets).
 /* (the phone's gyroscope is 64-bit Android's: Chupathingy32's host reads
 only the swipe, delta[0..1], in host_touch_look_read) */
 #if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
-#include "gyro_aim.h"
+#include "../../../linux/src/gyro_aim.h"
 #endif
 
 #if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
@@ -35,7 +35,7 @@ void host_touch_scene(int scene);
 int host_touch_overlay_open(void);
 #endif
 
-/* the game's (port/linux/game/touch_game.c) */
+/* the game's (port/common/input/game/touch_game.c) */
 int touch_game_cinematic_skippable(void);
 int touch_game_cinematic_playing(void);
 int touch_game_playing(void);

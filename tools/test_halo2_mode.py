@@ -46,7 +46,8 @@ def guarded_lines(text):
 def test_every_engine_call_into_the_mode_is_behind_the_define():
     calls = re.compile(r"\bhalo2_mode_\w+\s*\(")
     checked = 0
-    for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")):
+    for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")) + \
+            list((ROOT / "port" / "common").rglob("*.c")):
         text = read(path)
         if not calls.search(text):
             continue
