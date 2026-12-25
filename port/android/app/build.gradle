@@ -12,11 +12,11 @@ def native64 = project.hasProperty("native64")
 if (native64)
     layout.buildDirectory = file("build-native64")
 
-// build/android in the repository root, where `ninja android` stages the
-// native libraries (jniLibs) and the guest image (assets); build/android64,
-// where `ninja android64` stages the native 64-bit build's
+// build/android64 in the repository root, where `ninja android64` stages
+// the native libraries (jniLibs) and the assets; without -Pnative64,
+// build/android, where the older guest build staged them (no longer built)
 def staged = new File(rootDir, native64 ? "../../build/android64" : "../../build/android")
-// SDL3's Java side, which `ninja android` fetches for both
+// SDL3's Java side, which configure.py fetches (tools/android_build.py)
 def sdlJava = new File(rootDir, "../../build/android/third_party/SDL3/android-project/app/src/main/java")
 
 // the version (tools/version.py): HALO_VERSION from the release workflow
