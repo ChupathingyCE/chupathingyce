@@ -14,7 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #if defined(HALO_SERVER) || defined(COMBAT_LOG_TEST)
 
-#include "combat_log.h"
+#include "../../../linux/host/combat_log.h"
 
 #include <math.h>
 #include <stdarg.h>

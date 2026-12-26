@@ -9,8 +9,8 @@ Game type files as the game's gametypes, and back (server_gametype_variant.h).
 #include "cseries.h"
 #include "game/game_engine.h"
 #include "game/game_modes.h"
-#include "server_config.h"
-#include "server_gametype_variant.h"
+#include "../../../linux/host/server_config.h"
+#include "../../../linux/host/server_gametype_variant.h"
 
 #include <string.h>
 

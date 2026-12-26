@@ -81,22 +81,22 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #include "text/unicode.h"
 #include "networking/network_server_manager.h"
 #include "mcc_ui_network.h" /* (an MCC map whose package check failed: mcc_ui_network_map_refused) */
-#include "dedicated.h"
-#include "command_line.h"
-#include "server_admin.h"
-#include "server_conduct.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/command_line.h"
+#include "../../../linux/host/server_admin.h"
+#include "../../../linux/host/server_conduct.h"
 #ifdef HALO_SERVER
-#include "combat_log.h"
-#include "server_combat.h"
+#include "../../../linux/host/combat_log.h"
+#include "../../../linux/host/server_combat.h"
 #include "network_damage_checks.h"
 #endif
-#include "server_config.h"
-#include "server_matchmaking.h"
+#include "../../../linux/host/server_config.h"
+#include "../../../linux/host/server_matchmaking.h"
 #include "voice_game.h"
 #ifdef HALO_SERVER
 /* (the server program's control unit, built with the host's ABI: plain
 types only) */
-#include "server_control.h"
+#include "../../../linux/host/server_control.h"
 #endif
 #include "networking/opence_wire.h" /* OpenCE's optional rules */
 #ifdef HALO_GAME_BROWSER
@@ -129,8 +129,8 @@ void server_delta_only_set(boolean on);
 /* (the bans file several servers share, server_shared_bans.h) */
 boolean server_shared_bans_set(char const *path);
 /* (the join history's) */
-#include "server_identity.h"
-#include "server_joins.h"
+#include "../../../linux/host/server_identity.h"
+#include "../../../linux/host/server_joins.h"
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);

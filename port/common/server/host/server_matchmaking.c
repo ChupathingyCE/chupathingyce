@@ -66,9 +66,9 @@ at first: a good one lets its machine in however it was known before.
 #include "networking/network_game_manager.h"
 #include "networking/network_game_protocol.h"
 #include "networking/network_server_manager.h"
-#include "dedicated.h"
-#include "server_matchmaking.h"
-#include "server_moderation.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_matchmaking.h"
+#include "../../../linux/host/server_moderation.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +77,7 @@ at first: a good one lets its machine in however it was known before.
 
 #ifdef HALO_SERVER
 
-#include "server_link.h"
+#include "../../../linux/host/server_link.h"
 
 /* (network_server_manager_internal.h's) */
 word network_game_server_get_state(struct network_game_server *server, short *state_data);

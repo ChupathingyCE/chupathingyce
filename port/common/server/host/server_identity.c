@@ -24,12 +24,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
-#include "command_line.h"
-#include "dedicated.h"
-#include "server_identity.h"
-#include "server_joins.h"
-#include "server_moderation.h"
-#include "server_config.h"
+#include "../../../linux/host/command_line.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_identity.h"
+#include "../../../linux/host/server_joins.h"
+#include "../../../linux/host/server_moderation.h"
+#include "../../../linux/host/server_config.h"
 
 #include <stdio.h>
 #include <stdlib.h>

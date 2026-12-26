@@ -6,9 +6,9 @@ read as a stranger's: a file in the data folder someone wrote by hand, or
 text the control API was sent.
 */
 
-#include "server_config.h"
-#include "command_line.h"
-#include "../game/game_assets.h"
+#include "../../../linux/host/server_config.h"
+#include "../../../linux/host/command_line.h"
+#include "../../../linux/game/game_assets.h"
 
 #include <stdio.h>
 #include <string.h>

@@ -25,11 +25,11 @@ kicks and bans are the server's, through the game's own protocol.
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
-#include "command_line.h"
-#include "dedicated.h"
-#include "server_moderation.h"
-#include "server_bans.h"
-#include "server_reports.h"
+#include "../../../linux/host/command_line.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_moderation.h"
+#include "../../../linux/host/server_bans.h"
+#include "../../../linux/host/server_reports.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -38,8 +38,8 @@ kicks and bans are the server's, through the game's own protocol.
 /* (Delta Peer's own headers: the moderation host's hooks and the verified
 player they pass, shared with delta_peer.c so the layout can't drift; and
 identity.h's certificate capabilities) */
-#include "../src/delta_moderation.h"
-#include "../src/identity.h"
+#include "../../../linux/src/delta_moderation.h"
+#include "../../../linux/src/identity.h"
 
 enum
 {

@@ -35,8 +35,8 @@ never hosts.
 #include "halo_port_limits.h"
 #include "delta.h"
 #include "networks_game.h"
-#include "server_control.h"
-#include "../game/game_assets.h"
+#include "../../../linux/host/server_control.h"
+#include "../../../linux/game/game_assets.h"
 
 #include <signal.h>
 #include <stdio.h>

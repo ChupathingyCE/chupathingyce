@@ -33,11 +33,11 @@ Nothing here logs an address: the log lines say what happened, not to
 whom.
 */
 
-#include "gamespy_listing.h"
-#include "ce_transport.h"
+#include "../../../linux/host/gamespy_listing.h"
+#include "../../../linux/host/ce_transport.h"
 
 /* (the sockets, on Linux and Windows) */
-#include "server_host.h"
+#include "../../../linux/host/server_host.h"
 
 #include <pthread.h>
 #include <stdio.h>
