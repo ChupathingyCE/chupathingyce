@@ -311,6 +311,9 @@ struct shader
 	/* (senv) Halo 2's overlay detail (tex_bump_detail_blend_detail) as this
 	engine's micro detail, biased multiply: its bitmap + 1 (0 none), scale */
 	long overlay_bitmap_plus1;
+	/* (soso) its base map with its added glow over it (glow_base_bitmap),
+	the model shader's base in its place; 0 none, the base as it is */
+	long model_base_bitmap_plus1, model_base_of_plus1;   /* (and the base it was made over, + 1: used while the base is still that one) */
 	float overlay_scale;
 	short environment_type;     /* (senv) 0 normal, 1 blended: the base map's alpha blends the details */
 	float detail_scale[2], bump_scale;
@@ -2950,6 +2953,19 @@ H2_ALIGN static boolean glass_cube_own(struct build *build, unsigned long shader
 	return b != NONE && !strstr(h2_cache_tag_name(build->cache, b), "default_");
 }
 
+/* whether a glass shader's alpha blend opacity is 0 - the top byte of
+its third pixel constant on the MCC files, its second on the Xbox's
+(h2w_glass_fill) */
+H2_ALIGN static boolean glass_opacity_zero(struct build *build, unsigned long shader_address)
+{
+	long definition_count, constant_count;
+	unsigned long definitions, constants;
+
+	return h2_cache_block(build->cache, shader_address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
+		h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
+		(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0;
+}
+
 H2_ALIGN static short shader_for(struct build *build, long tag)
 {
 	short index = shader_index(build, tag);
@@ -4440,7 +4456,7 @@ H2_ALIGN static unsigned char *image_decoded_alpha(struct build *build, long tag
 definition, 0x14 bytes: its period in seconds at 8, its function's data at
 0x10, size at 0xC) read as a plasma_function; FALSE if it is none or not
 one that runs with time. The function's data: type at 0 (1 a constant or
-an input's ramp - not time's; 3 periodic; 4 a ramp a period), flags at 1
+an input's ramp - not time's; 2 a transition; 3 periodic; 4 a ramp a period), flags at 1
 (0x20 a colour function, 0x10 three colours, 1 by an input), its periodic
 shape at 2, then for a value low and high at 4 and 8, for a colour four
 colours at 4..20 (ARGB: the first, a middle one, unused, the last), the
@@ -4457,14 +4473,17 @@ H2_ALIGN static boolean plasma_function_read(struct h2_cache *cache, unsigned lo
 	memcpy(&period, p + 8, 4);
 	size = read32(p + 0xC);
 	data = size >= 24 ? h2_cache_at(cache, read32(p + 0x10), size) : NULL;
-	if (!data || period <= 0.0f || (data[0] != 3 && data[0] != 4) || (data[1] & 1))
+	/* (a transition - type 2 - run by time is a ramp each period, as a
+	type 4: Lockout's grav_lift, its noise maps sliding 0..1 along u every
+	8 s and along v every 6 s - read as none, the lift stood still) */
+	if (!data || period <= 0.0f || (data[0] != 2 && data[0] != 3 && data[0] != 4) || (data[1] & 1))
 		return FALSE;
 	f->period = period;
 	memcpy(&f->rate, data + 20, 4);
 	if (f->rate <= 0.0f)
 		f->rate = 1.0f;
 	/* (a ramp: the slide shape) */
-	f->shape = data[0] == 4 ? 6 : data[2];
+	f->shape = data[0] == 4 || data[0] == 2 ? 6 : data[2];
 	if (f->shape < 0 || f->shape > 11)
 		return FALSE;
 	if (data[1] & 0x20)
@@ -6103,6 +6122,105 @@ H2_ALIGN static long multipurpose_from_glow(struct build *build, long tag)
 	}
 }
 
+/* a model shader's base map with its added glow over it: Halo 2's
+self-illumination templates (tex_bump_illum and its kind - illum_templates'
+rows neither pure nor three channels) add the glow map times its colour
+after the lit passes, not times the base map; this engine's model shader
+lights its base by its multipurpose map's glow (base x (light + glow
+colour x mask)), so where the base is dark under the glow the glow is lost.
+Lockout's power modules: their base map is black under the core band and
+the glow map is all of its light - the band drew black, only the little
+lamps on the grey metal showing. Each texel made (b L + g) / (L + g) (g the
+glow's luminance, the mask; L a room's light, a quarter), which drawn as
+base x (light + glow) gives Halo 2's b x light + glow at that light: the
+base unchanged where there is no glow, white where the glow is whole over
+black. Not over a base made elsewhere (a black base's glow map, the color_black
+rule below, the tinted bases): the base it was made over. Made only where
+the glow is over a darker base (some texel's glow a
+quarter brighter than its base), 32-bit, the base's alpha kept; NONE
+otherwise. The desktop's alone: the Vita and its null build keep the base;
+HALO_H2_MODEL_GLOW_OLD=1 too */
+H2_ALIGN static long glow_base_bitmap(struct build *build, long base_tag, long glow_tag)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	(void)build;
+	(void)base_tag;
+	(void)glow_tag;
+	return NONE;
+#else
+	static float const room_light = 0.25f;
+	unsigned short bw = 0, bh = 0, gw = 0, gh = 0, w, h;
+	unsigned char *base, *glow, *out, *pixels;
+	char path[256];
+	unsigned long n, k, x, y;
+	boolean darker = FALSE;
+
+	if (base_tag == NONE || glow_tag == NONE || getenv("HALO_H2_MODEL_GLOW_OLD"))
+		return NONE;
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow over", tag_short_name(h2_cache_tag_name(build->cache, base_tag)));
+	snprintf(path + strlen(path), sizeof(path) - strlen(path), " %s", tag_short_name(h2_cache_tag_name(build->cache, glow_tag)));
+	for (k = 0; k < (unsigned long)build->bitmap_count; k++)
+	{
+		if (!strcmp(build->bitmaps[k].path, path))
+			return (long)k;
+	}
+	if (!(base = image_decoded_limit(build, base_tag, &bw, &bh, 1024)))
+		return NONE;
+	if (!(glow = image_decoded_limit(build, glow_tag, &gw, &gh, 1024)) || !bw || !bh || !gw || !gh)
+	{
+		free(base);
+		free(glow);
+		return NONE;
+	}
+	/* (at the larger of the two maps' sizes, each sampled at its nearest
+	texel - Midship's blue lights: a black 8x8 base under a 128 glow) */
+	w = bw > gw ? bw : gw;
+	h = bh > gh ? bh : gh;
+	n = (unsigned long)w * h;
+	if ((w & (w - 1)) || (h & (h - 1)) || !(out = malloc(n * 4)))
+	{
+		free(base);
+		free(glow);
+		return NONE;
+	}
+	/* (the glow's luminance weighed as multipurpose_from_glow weighs it -
+	B G R) */
+	for (y = 0; y < h; y++)
+	{
+		for (x = 0; x < w; x++)
+		{
+			unsigned char *q = out + 4 * (y * w + x);
+			unsigned char const *g = glow + 4 * ((y * gh / h) * gw + x * gw / w);
+			float l = (float)((g[0] * 29 + g[1] * 150 + g[2] * 77) >> 8) / 255.0f;
+			int c;
+
+			memcpy(q, base + 4 * ((y * bh / h) * bw + x * bw / w), 4);
+			if (l <= 0.0f)
+				continue;
+			for (c = 0; c < 3; c++)
+			{
+				float b = q[c] / 255.0f;
+
+				if (l > b + 0.25f)
+					darker = TRUE;
+				b = (b * room_light + l) / (room_light + l);
+				q[c] = (unsigned char)(b * 255.0f + 0.5f);
+			}
+		}
+	}
+	free(base);
+	free(glow);
+	if (!darker || !(pixels = malloc(n * 4)))
+	{
+		free(out);
+		return NONE;
+	}
+	swizzle_into(pixels, out, w, h, 4);
+	free(out);
+	return bitmap_made(build, path, w, h, 11, 0, 0, pixels, n * 4);
+#endif
+}
+
 /* a shader's maps as its Halo 2 material has them (h2_material_read): the
 details (blended: this engine's primary the one shown where the base's
 alpha is 1, Halo 2's secondary), their u scales (their v scales the
@@ -6579,6 +6697,23 @@ H2_ALIGN static int shader_specular_made_image(struct build *build, struct shade
 		((!s->material.has_env || s->cube_bitmap == NONE) && (s->in_bsp || s->material.change_colour_tag == NONE)))
 	{
 		return 0;
+	}
+	/* (a change colour template's masks at their own size on the PC's
+	tier, up to 512 a side: at 128 the armour's colour edges were blocks up
+	close - the Spartan's helmet's, its arms'. HALO_H2_MASK_128=1: 128 as
+	before, and the Vita's tier) */
+	if (s->material.change_colour_tag != NONE && h2_caps_tier() == _h2_caps_tier_pc && !getenv("HALO_H2_MASK_128"))
+	{
+		unsigned short cw = 0, ch = 0, cformat = 0;
+		unsigned long csize = 0;
+
+		if (image_describe(build, s->material.change_colour_tag, &cw, &ch, &cformat, &csize))
+		{
+			unsigned long want = cw > ch ? cw : ch;
+
+			while (side < want && side < 512)
+				side *= 2;
+		}
 	}
 	snprintf(path, sizeof(path), "h2\\bitmaps\\%s specular", tag_short_name(h2_cache_tag_name(build->cache, s->h2_tag)));
 	if (s->image)
@@ -7351,6 +7486,65 @@ H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned 
 	return bitmap_made(build, path, w, h, 11, 0, 0, out, n * 4);
 }
 
+/* a bitmap's copy times twice a detail map over the same texture
+coordinates, times a colour (R G B), its alpha its own: 32-bit, made once a
+bitmap, detail and colour - two_alpha_env_detail's alpha_blend_map with its
+detail_map, where the detail's scale is 1 (a Prophet's brow piece's dirty
+metal); NONE if it cannot be */
+H2_ALIGN static long detailed_bitmap(struct build *build, long tag, long detail_tag, unsigned long colour)
+{
+	unsigned short w = 0, h = 0, dw = 0, dh = 0, xbox_format;
+	unsigned char *rgba = image_decoded_alpha(build, tag, &w, &h), *detail = image_decoded_alpha(build, detail_tag, &dw, &dh), *out;
+	unsigned long x, y, n;
+	char path[256], name[96];
+	long i;
+	int c;
+
+	if (!rgba)
+		rgba = xbox_image_bgra(build, tag, &w, &h, &xbox_format);
+	if (!detail)
+		detail = xbox_image_bgra(build, detail_tag, &dw, &dh, &xbox_format);
+	snprintf(name, sizeof(name), "%s", tag_short_name(h2_cache_tag_name(build->cache, detail_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s x2 %s %06lx", tag_short_name(h2_cache_tag_name(build->cache, tag)), name, colour);
+	for (i = 0; i < build->bitmap_count; i++)
+	{
+		if (!strcmp(build->bitmaps[i].path, path))
+		{
+			free(rgba);
+			free(detail);
+			return i;
+		}
+	}
+	if (!rgba || !detail || !dw || !dh || (w & (w - 1)) || (h & (h - 1)) || !(out = malloc((size_t)w * h * 4)))
+	{
+		free(rgba);
+		free(detail);
+		return NONE;
+	}
+	n = (unsigned long)w * h;
+	for (y = 0; y < h; y++)
+	{
+		for (x = 0; x < w; x++)
+		{
+			/* (B G R A; the detail's texel under this one, the two maps stretched over the same square) */
+			unsigned char *texel = rgba + 4 * (y * w + x);
+			unsigned char const *d = detail + 4 * ((y * dh / h) * dw + x * dw / w);
+
+			for (c = 0; c < 3; c++)
+			{
+				unsigned long value = 2UL * texel[c] * d[c] / 255;
+
+				value = (value > 255 ? 255 : value) * ((colour >> (8 * c)) & 255) / 255;
+				texel[c] = (unsigned char)value;
+			}
+		}
+	}
+	swizzle_into(out, rgba, w, h, 4);
+	free(rgba);
+	free(detail);
+	return bitmap_made(build, path, w, h, 11, 0, 0, out, n * 4);
+}
+
 /* a postprocess definition's vertex constant (0x14, 0x10 each: four
 reals), its component c */
 H2_ALIGN static float shader_vertex_constant(struct build *build, unsigned long vertices, long count, long index, int c,
@@ -7906,7 +8100,9 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 	}
 	/* (its animation by an input this engine gives an object: a device's
 	position or power, an object's random constant - the military decals',
-	the Scorpion's number and icons', the containers' labels') */
+	the Scorpion's number and icons', the containers' labels' -, the local
+	date's holiday - Zanzibar's beach sign, h2_weapon_counter.c
+	h2_object_holiday) */
 	for (k = 0; k < overlay_count && !data && multi != NONE; k++)
 	{
 		unsigned char const *o = h2_cache_at(build->cache, overlays + 0x14 * k, 0x14);
@@ -7919,7 +8115,8 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 		Banshee's change_to_heretic. Halo 2's "variant" input is the
 		object's variant index + 1 over its model's variant count, 0 with
 		none - halo2 draw_queue.c, key 0x700055d) */
-		if (strcmp(name, "position") && strcmp(name, "power") && strcmp(name, "random_constant") && !getenv("HALO_H2_NO_VARIANT_IMAGES"))
+		if (strcmp(name, "position") && strcmp(name, "power") && strcmp(name, "random_constant") && strcmp(name, "holiday") &&
+			!getenv("HALO_H2_NO_VARIANT_IMAGES"))
 		{
 			long v, q, count;
 			unsigned long functions;
@@ -8056,6 +8253,8 @@ H2_ALIGN static void shader_image_variants(struct build *build, long tag, short 
 		v = &build->shaders[build->shader_count];
 		*v = build->shaders[base];
 		v->image = (unsigned char)image;
+		/* (its base another image: no glow over it - the base as it is) */
+		v->model_base_bitmap_plus1 = v->model_base_of_plus1 = 0;
 		build->variant_image = (unsigned char)image;
 		if (v->bitmap != NONE && build->bitmaps[v->bitmap].h2_tag == multi)
 			v->bitmap = bitmap_for(build, multi);
@@ -8891,14 +9090,47 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		domes: this engine's glass (sgla, the kit's camouflage shell's copy):
 		h2w_glass_fill reads Halo 2's pass for it (the renderer's
 		h2_glass_fragment_source). HALO_H2_GLASS_OFF: a flat multiply as before) */
-		if (((strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_")) ||
+		/* (one with no cube of its own - its first map one of Halo 2's
+		defaults, 4x4 and black - takes the same pass: the reflection adds
+		nothing and the alpha blend map is blended, as on the Xbox. Backwash's
+		treeline and glowing lichen, Turf's tent glass and flag base, the
+		light bands of Beaver Creek and Coagulation, Needle's and Headlong's
+		lamps drew as the engine's multiply or add before.
+		HALO_H2_GLASS_NO_CUBE_OLD=1: as before; and with the pass itself off,
+		HALO_H2_GLASS_PASS=0: the engine's two passes drew them black, their
+		reflection's colours 0 (the switch is one of h2_level_build_switches,
+		so a level made with it is not read without it). The ones of opacity 0
+		are left out below) */
+		int h2_bugfix1_switch(char const *name);
+		boolean glass_plain = strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_");
+		boolean glass_cube = glass_cube_own(build, t.address);
+
+		if ((glass_plain ||
 			/* (their illuminated twins, the same maps and constants first:
 			Foundation's chamber glass - a flat tint sheet here -, Elongation's
 			windows - a multiply, black) */
 			((strstr(template_name, "\\transparent\\one_alpha_env_illum") || strstr(template_name, "\\transparent\\two_alpha_env_illum") ||
 			strstr(template_name, "\\transparent\\roadsign_glass")) && !getenv("HALO_H2_GLASS_TEMPLATES_OLD"))) &&
-			!getenv("HALO_H2_GLASS_OFF") && glass_cube_own(build, t.address) && h2w_glass_fill(build, tag, s))
+			!getenv("HALO_H2_GLASS_OFF") &&
+			(glass_cube || (!getenv("HALO_H2_GLASS_NO_CUBE_OLD") && h2_bugfix1_switch("GLASS_PASS") && !(glass_plain && !getenv("HALO_H2_INVISIBLE_OLD") &&
+			glass_opacity_zero(build, t.address)))) &&
+			h2w_glass_fill(build, tag, s))
 		{
+			if (!glass_cube)
+			{
+				int c;
+
+				/* (the default cube's black: no reflection, the pass's
+				environment colour and the engine's reflection colours 0) */
+				s->cube_bitmap = NONE;
+				for (c = 0; c < 3; c++)
+				{
+					s->glass_environment[c] = 0.0f;
+					s->shell_colors[0][c] = s->shell_colors[1][c] = 0.0f;
+				}
+				if (getenv("HALO_H2_DEBUG"))
+					platform_log("h2 level: glass %s: no cube of its own, Halo 2's pass without a reflection", h2_cache_tag_name(build->cache, tag));
+			}
 			if (getenv("HALO_H2_DEBUG"))
 				platform_log("h2 level: glass %s: reflection %.2f %.2f %.2f to %.2f %.2f %.2f, cube %ld, alpha blend map %ld",
 					h2_cache_tag_name(build->cache, tag), s->shell_colors[0][0], s->shell_colors[0][1], s->shell_colors[0][2],
@@ -8934,22 +9166,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		scenarios\objects\special\invisible. Drawn as its white map it was
 		a white wall over Midship's middle, +1.5 stops. Not drawn;
 		HALO_H2_INVISIBLE_OLD=1 as before) */
-		if (strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_") &&
-			!getenv("HALO_H2_INVISIBLE_OLD") && !glass_cube_own(build, t.address))
+		if (glass_plain && !getenv("HALO_H2_INVISIBLE_OLD") && !glass_cube && glass_opacity_zero(build, t.address))
 		{
-			long definition_count, constant_count;
-			unsigned long definitions, constants;
-
-			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
-				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
-				/* (the opacity: the MCC files' third constant, the Xbox files' second - h2w_glass_fill) */
-				(h2_cache_read32(build->cache, constants + (h2_cache_is_mcc(build->cache) ? 8 : 4)) >> 24) == 0)
-			{
-				if (getenv("HALO_H2_DEBUG"))
-					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
-				s->bitmap = NONE;
-				goto transparent_done;
-			}
+			if (getenv("HALO_H2_DEBUG"))
+				platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
+			s->bitmap = NONE;
+			goto transparent_done;
 		}
 
 		/* (a three-channel hologram - 01b's tactical display, the bridge's
@@ -9408,9 +9630,58 @@ plasma_done:;
 		cloud sheet) */
 		if (s->bitmap != NONE && strstr(template_name, "\\transparent\\two_alpha_env_detail") && !getenv("HALO_H2_ALPHA_DETAIL_OLD"))
 		{
-			long definition_count, constant_count;
-			unsigned long definitions, constants;
+			long definition_count, constant_count, bitmap_count, detail_map = NONE;
+			unsigned long definitions, constants, bitmaps;
 
+			/* (its alpha_blend_map is the pass's fourth map: the first is
+			its reflection cube - Coagulation's ch_centre_lights' hazard_light,
+			drawn in place of the lights - the third its detail: a default
+			detail, twice its grey, leaves the map as it is; another - the
+			minor Prophets' brow piece's metal_dirty - is multiplied into the
+			map, twice, where every map's scale is 1 (the vertex constants'
+			pairs, 1 0 and 0 1: the two then lie over the same texture
+			coordinates; none in the released maps is scaled).
+			HALO_H2_ALPHA_DETAIL_MAP_OLD=1: the first map, as before;
+			HALO_H2_ALPHA_DETAIL_PLAIN_OLD=1: the detail not drawn) */
+			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
+				h2_cache_block(build->cache, definitions + 4, 0xC, &bitmap_count, &bitmaps) && bitmap_count > 3 &&
+				!getenv("HALO_H2_ALPHA_DETAIL_MAP_OLD"))
+			{
+				long blend_map = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * 3));
+				long made = blend_map != NONE ? bitmap_for(build, blend_map) : NONE;
+
+				if (made != NONE)
+				{
+					map = blend_map;
+					s->bitmap = made;
+				}
+						if (made != NONE && !getenv("HALO_H2_ALPHA_DETAIL_PLAIN_OLD"))
+				{
+					long detail = h2_cache_tag_from_handle(build->cache, h2_cache_read32(build->cache, bitmaps + 0xC * 2));
+					long vertex_count, k;
+					unsigned long vertices;
+					boolean unscaled = TRUE;
+
+					if (h2_cache_block(build->cache, definitions + 0x14, 16, &vertex_count, &vertices))
+					{
+						for (k = 0; k < vertex_count && k < 4; k++)
+						{
+							unsigned char const *u = h2_cache_at(build->cache, vertices + 16 * (unsigned long)k, 16);
+
+							if (u && (readf(u + 4 * (k & 1)) != 1.0f || readf(u + 4 * (1 - (k & 1))) != 0.0f))
+								unscaled = FALSE;
+						}
+					}
+					if (detail != NONE && !strstr(h2_cache_tag_name(build->cache, detail), "default_detail"))
+					{
+						if (unscaled)
+							detail_map = detail;
+						else
+							platform_log("h2 level: %s: its detail map %s is scaled, not drawn", h2_cache_tag_name(build->cache, tag),
+								h2_cache_tag_name(build->cache, detail));
+					}
+				}
+			}
 			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2)
 			{
@@ -9428,7 +9699,15 @@ plasma_done:;
 					s->bitmap = NONE;
 				else
 				{
-					if (map != NONE && colour != 0xFFFFFFUL)
+					long detailed = map != NONE && detail_map != NONE ? detailed_bitmap(build, map, detail_map, colour) : NONE;
+
+					if (detailed != NONE)
+					{
+						s->bitmap = detailed;
+						platform_log("h2 level: %s: its map times twice its detail map %s", h2_cache_tag_name(build->cache, tag),
+							h2_cache_tag_name(build->cache, detail_map));
+					}
+					else if (map != NONE && colour != 0xFFFFFFUL)
 					{
 						long tinted = tinted_bitmap(build, map, colour);
 
@@ -9751,6 +10030,16 @@ plasma_done:;
 							{
 								s->multipurpose_bitmap = multipurpose_from_glow(build, b);
 								glow_hue_read(build, b, s->glow_hue);
+								/* (its glow added, as Halo 2 adds it, on a model:
+								its base with the glow over it - glow_base_bitmap) */
+								if (s->glow_added && s->multipurpose_bitmap != NONE && s->bitmap != NONE &&
+									build->bitmaps[s->bitmap].h2_tag == diffuse && !strstr(build->bitmaps[s->bitmap].path, "color_black"))
+								{
+									long over = glow_base_bitmap(build, diffuse, b);
+
+									s->model_base_bitmap_plus1 = over != NONE ? over + 1 : 0;
+									s->model_base_of_plus1 = s->bitmap + 1;
+								}
 							}
 							/* (a glow alone: nothing lit under it) */
 							/* (a glow alone: its base is its glow map, which the
@@ -25320,7 +25609,9 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 	unsigned char *o;
 
 	write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (index) + 20), r->link + root);
-	region_reference(r, root + 0xA4, 'bitm', sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
+	region_reference(r, root + 0xA4, 'bitm', sh->model_base_bitmap_plus1 && sh->model_base_of_plus1 == sh->bitmap + 1 ?
+		tag_id(bitmap_first + sh->model_base_bitmap_plus1 - 1) :
+		sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
 	region_reference(r, root + 0xBC, 'bitm', sh->multipurpose_bitmap != NONE ?
 		tag_id(bitmap_first + sh->multipurpose_bitmap) : 0xFFFFFFFFUL);
 	region_reference(r, root + 0xDC, 'bitm', 0xFFFFFFFFUL);
@@ -30218,16 +30509,22 @@ every permutation of its region (MODEL_PERMUTATION_ALL, the made vehicles'
 - the Warthog's and the turrets' "primary trigger", "gunner") found on
 whichever permutation the object shows: matched exactly, as this engine
 does, it was found by none, and a turret fired from its hull's origin along
-the hull, not from its barrel where its gunner aims. A Halo 2 level's
-only. HALO_H2_MARKER_EVERY_PERMUTATION=0: as before */
+the hull, not from its barrel where its gunner aims. A Halo 2 level's,
+and a Halo 3 level's: its weapons' and vehicles' models are made the same
+way, and there too every such marker was found by none.
+HALO_H2_MARKER_EVERY_PERMUTATION=0: as before; HALO_H3_MARKER_EVERY_PERMUTATION=0:
+not on a Halo 3 level */
 boolean h2_model_marker_every_permutation(void)
 {
 	boolean h2_rules_level(void);
-	static int off = -1;
+	boolean h3_level_direct_loaded(void);
+	static int off = -1, h3_off = -1;
 
 	if (off < 0)
 		off = getenv("HALO_H2_MARKER_EVERY_PERMUTATION") && !atoi(getenv("HALO_H2_MARKER_EVERY_PERMUTATION"));
-	return !off && h2_rules_level();
+	if (h3_off < 0)
+		h3_off = getenv("HALO_H3_MARKER_EVERY_PERMUTATION") && !atoi(getenv("HALO_H3_MARKER_EVERY_PERMUTATION"));
+	return !off && (h2_rules_level() || (!h3_off && h3_level_direct_loaded()));
 }
 
 boolean h2_level_textures_missing(void)
@@ -30330,7 +30627,9 @@ level's make reads too)
   4 HALO_H2_AI_SPEC=0 (h2_vehicles.c's turret gun and vehicle gun bound)
   8 HALO_H2_XBOX_CONSTANTS_OLD (h2_materials.c)   16 HALO_H2_XBOX_SKY_TINT_OLD (h2_level.c)
 (and the bug fixes' switch)
-  32 the additive sheets' premultiplied copies off (HALO_H2_ADDITIVE_PREMULTIPLY=0 or HALO_H2_BUGFIX1=0, h2_effects.c) */
+  32 the additive sheets' premultiplied copies off (HALO_H2_ADDITIVE_PREMULTIPLY=0 or HALO_H2_BUGFIX1=0, h2_effects.c)
+  64 Halo 2's glass pass off (HALO_H2_GLASS_PASS=0 or HALO_H2_BUGFIX1=0: the glass with no cube of its own made as
+     the engine's multiply or add, shader_index_made) */
 unsigned long h2_level_build_switches(void)
 {
 	char const *spec = getenv("HALO_H2_AI_SPEC");
@@ -30341,7 +30640,8 @@ unsigned long h2_level_build_switches(void)
 		(spec && *spec && !atoi(spec) ? 4UL : 0UL) |
 		(getenv("HALO_H2_XBOX_CONSTANTS_OLD") ? 8UL : 0UL) |
 		(getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 16UL : 0UL) |
-		(!h2_bugfix1_switch("ADDITIVE_PREMULTIPLY") ? 32UL : 0UL);
+		(!h2_bugfix1_switch("ADDITIVE_PREMULTIPLY") ? 32UL : 0UL) |
+		(!h2_bugfix1_switch("GLASS_PASS") ? 64UL : 0UL);
 }
 
 /* this build's Halo 2 compatibility, as a join and a listing say it
@@ -31173,8 +31473,9 @@ H2_ALIGN static void *direct_make_thread(void *argument)
 #endif
 	{
 		/* (the host's struct timespec: two of its longs, 64-bit on the 64-bit
-		builds; Windows' own, from its platform layer's time.h) */
-#if defined(HALO_64BIT) && !defined(_WIN32)
+		builds; Windows' own, from its platform layer's time.h, and the C
+		library's where its time.h declares it in strict C too, as bionic's) */
+#if defined(HALO_64BIT) && !defined(_WIN32) && !defined(CLOCK_MONOTONIC)
 		struct { long long tv_sec, tv_nsec; } cpu;
 		int clock_gettime(int clock, void *time);
 #else

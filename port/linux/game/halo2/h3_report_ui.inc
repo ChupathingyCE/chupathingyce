@@ -482,7 +482,7 @@ static void h3ru_report_draw(struct h3_report_ui_view const *view)
 	}
 	/* under it Halo 3's TOP MEDALS (the screen's top_medals list: a line, the medal's picture, the
 player's name and the medal's under it), where the level's medals are read */
-	if (view->summary && h3_medals_count() > 0 && !(getenv("HALO_H3_REPORT_MEDALS") && !atoi(getenv("HALO_H3_REPORT_MEDALS"))))
+	if (view->summary && h3_medals_count() > 0 && !(HALO_ENV_TICK("HALO_H3_REPORT_MEDALS") && !atoi(HALO_ENV_TICK("HALO_H3_REPORT_MEDALS"))))
 	{
 		static float const label[4] = { 1.0f, 0.55f, 0.68f, 0.86f };
 		struct h3fu_list const *list = screen->read ? h3pu_list(screen, "top_medals") : NULL;

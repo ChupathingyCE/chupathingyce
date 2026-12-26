@@ -109,6 +109,12 @@ static BOOL bg_hdr10(void);
 /* display.glow's bloom over a window's 3D view (modern_lighting.c's
 halo_ml_bloom, drawn by bgfx) */
 static void bg_glow(short x0, short y0, short x1, short y1);
+/* Halo 2's bloom over a Halo 2 level's frame (h2_bloom.c's halo_bloom_pass,
+drawn by bgfx) */
+static void bg_h2_bloom(float threshold, float brightness);
+/* Halo 2's menus' blur of the frame so far (h2_menu.c's halo_menu_blur_pass,
+drawn by bgfx) */
+static void bg_h2_menu_blur(float passes);
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 /* a Halo 3 level's frame pass drawn by bgfx (h3_frame_bgfx.inl) */
 struct halo_h3_frame_parameters;
@@ -10239,7 +10245,16 @@ static void bloom_pass(float threshold, float brightness)
 	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
 	int source, destination, pass;
 	float step = 1.0f;
+	GLuint composite;
 
+#ifdef HALO_BGFX
+	/* (bgfx's: d3d8_bgfx.inl, the same passes) */
+	if (bg_active())
+	{
+		bg_h2_bloom(threshold, brightness);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -10255,6 +10270,13 @@ static void bloom_pass(float threshold, float brightness)
 	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
 	if (!bloom_pass_ready(width, height))
 		return;
+	/* (with multisampling the frame is in the multisampled renderbuffer:
+	resolved first, so that its texture holds this frame, and the bloom laid
+	over the renderbuffer, which the next resolve copies over the texture -
+	drawn into the texture alone, the default MSAA 2x lost the bloom) */
+	render_target_resolve(&back_buffer->target);
+	composite = back_buffer->target.samples ? framebuffer_find(back_buffer->target.multisample, 0, TRUE) :
+		framebuffer_get(back_buffer->target.texture, 0);
 	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	glBindVertexArray(bloom_pass_state.vertex_array);
@@ -10298,8 +10320,10 @@ static void bloom_pass(float threshold, float brightness)
 		glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);
 	}
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, composite, frame_width, frame_height,
 		targets[source], 0.0f, 0.0f, brightness > 0.0f ? brightness : -brightness);
+	if (back_buffer->target.samples)
+		back_buffer->target.unresolved = TRUE;
 	glDisable(GL_BLEND);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_TRUE);
@@ -10326,9 +10350,18 @@ static void menu_blur_pass(float passes)
 	struct render_target_entry *back_buffer;
 	GLuint *targets = bloom_pass_state.targets;
 	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	GLuint composite;
 	int source, destination, pass;
 	float step = 1.0f;
 
+#ifdef HALO_BGFX
+	/* (bgfx's: d3d8_bgfx.inl, the same passes) */
+	if (bg_active())
+	{
+		bg_h2_menu_blur(passes);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -10342,6 +10375,15 @@ static void menu_blur_pass(float passes)
 	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
 	if (!bloom_pass_ready(width, height))
 		return;
+	/* (with multisampling the frame is in the multisampled renderbuffer, as
+	for the bloom: resolved first, for its texture to hold the screen just
+	drawn, and the blur put over the renderbuffer. Read from the texture
+	and drawn into it as they were, the default MSAA 2x blurred a frame
+	that was not this one into a texture the next resolve wrote over: the
+	screen under a dialog stayed sharp) */
+	render_target_resolve(&back_buffer->target);
+	composite = back_buffer->target.samples ? framebuffer_find(back_buffer->target.multisample, 0, TRUE) :
+		framebuffer_get(back_buffer->target.texture, 0);
 	half_width = width >> 1, half_height = height >> 1;
 	small_width = width >> 2, small_height = height >> 2;
 	glBindVertexArray(bloom_pass_state.vertex_array);
@@ -10372,8 +10414,10 @@ static void menu_blur_pass(float passes)
 	}
 	/* (in the frame's place: its colour replaced, its alpha kept) */
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, composite, frame_width, frame_height,
 		targets[source], 0.0f, 0.0f, 0.5f);
+	if (back_buffer->target.samples)
+		back_buffer->target.unresolved = TRUE;
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_TRUE);
 	glBindVertexArray(device.vertex_array);
@@ -10648,6 +10692,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform float effects_bloom;\n"     /* (the effects' bloom scale) */
 		"uniform sampler2D particles;\n"     /* (the frame after the particles and contrails) */
 		"uniform int has_particles;\n"
+		"uniform float effects_bloom_all;\n"
+		"uniform float particles_linear;\n" /* (1: a Halo 3 level's particles add their light, not its root - h3_frame.h) */ /* (1: everything drawn after the effects' mark blooms past white) */
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"uniform vec4 sky_radius[6];\n"     /* (mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
@@ -10778,15 +10824,27 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	if (has_before != 0)\n"
 		"	{\n"
 		"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
-		"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
+		/* (where a Halo 3 level's particles were drawn - the alpha they added - what was added is their light, not a
+		root's: h3_effects.inc draws them so on this frame. Added to the level's light it keeps a flash's falloff -
+		as roots over a lit surface a faint halo came out many times its light, the whole sprite white) */
+		"		float rise = texelFetch(frame, ivec2(gl_FragCoord.xy), 0).a - texelFetch(before, ivec2(gl_FragCoord.xy), 0).a;\n"
+		"		vec3 lit = particles_linear > 0.5 && rise > 0.002 ? max(effects, vec3(0.0)) : vec3(0.0);\n"
+		"		vec3 sp = sqrt(s * s + lit);\n"
+		"		effects -= lit;\n"
+		"		vec3 t = clamp(sp + effects, vec3(0.0), max(s, vec3(1.0)));\n"
 		/* (as on the 360, effects reach the bloom with no gain - their UNCLIPPED colour goes into the
 		bloom source through the same threshold as everything else. The picture holds them at white (t); the bloom's
 		source takes (s + effects) squared: this target's alpha, the bloom colour's multiplier, held to 1..64 with a
 		floor under a dark pixel's light (without it, a flash later covered by dark smoke made an infinity).
 		effects_bloom (h3_frame.c, 1) scales the unclipped excess; has_particles (HALO_H3_EFFECTS_BLOOM_PARTICLES=1,
 		a test) the older rule: what the particles added, times effects_bloom more) */
-		"		vec3 u = max(s + effects, vec3(0.0));\n"
+		"		vec3 u = max(sp + effects, vec3(0.0));\n"
 		"		vec3 extra = max(u * u - t * t, vec3(0.0));\n"
+		/* (only where a Halo 3 level's particles were drawn - the alpha they added to the frame's -, not on a level's own
+		added surface among the effects: Construct's lift beam bloomed three times over, a white column.
+		effects_bloom_all (HALO_H3_EFFECTS_BLOOM_ALL=1): everywhere, as before) */
+		"		if (effects_bloom_all < 0.5)\n"
+		"			extra *= clamp(rise, 0.0, 1.0);\n"
 		"		if (has_particles != 0)\n"
 		"		{\n"
 		"			vec3 flash = max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) -\n"
@@ -11149,6 +11207,8 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
 	glBindSampler(4, h3_frame_state.nearest);
 	glUniform1i(glGetUniformLocation(program, "has_particles"), h3_frame_state.before_valid && h3_frame_state.particles_valid);
+	glUniform1f(glGetUniformLocation(program, "effects_bloom_all"), parameters->effects_bloom_all ? 1.0f : 0.0f);
+	glUniform1f(glGetUniformLocation(program, "particles_linear"), parameters->particles_linear ? 1.0f : 0.0f);
 	h3_frame_state.particles_valid = FALSE;
 	h3_frame_state.before_valid = FALSE;
 	/* (the kept frame, only where h3_frame_keep made one this size: else the branch is as it was) */
@@ -11554,4 +11614,26 @@ __attribute__((constructor)) static void halo3_screen_blur_install(void)
 }
 /* (h3-foliage1) a Halo 3 level's decorators */
 #include "h3_foliage_gl.inc"
+#elif defined(HALO_HALO2)
+/* (port) OpenGL ES (Android's fallback renderer): none of Halo 2 mode's own
+passes above - the bgfx renderer has them - so a draw keeps its translated
+program and its uniforms, and the hooks the passes install stay unset */
+int halo_h3_model_scale_draw;
+
+struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
+{
+	(void)program;
+	(void)immediate;
+	return NULL;
+}
+
+void halo2_custom_uniforms(struct program_entry *entry)
+{
+	(void)entry;
+}
+
+struct program_entry *halo2_custom_uniforms_then(struct program_entry *entry)
+{
+	return entry;
+}
 #endif

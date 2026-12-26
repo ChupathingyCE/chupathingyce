@@ -1,0 +1,8 @@
+/* The site's red (chupathingy.org theme-color). */
+:root, [data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #a8262c;
+  --md-primary-fg-color--light: #c4474c;
+  --md-primary-fg-color--dark: #7d1a1f;
+  --md-accent-fg-color: #c4474c;
+}
+[data-md-color-scheme="slate"] .md-typeset a { color: #ef7a7e; }

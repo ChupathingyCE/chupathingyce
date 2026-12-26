@@ -5,9 +5,9 @@ map's own tags on your machine, as a resource pack does. Today that is
 sounds: a high-bitrate music pack, better weapon sounds, a dialogue pack,
 and high-res pictures of the HUD. Bitmaps, strings and models come next.
 
-The game's code is `port/linux/game/mods.c`, `mod_sounds.c` and
+The game's code is `port/common/content/game/mods.c`, `mod_sounds.c` and
 `mod_hud_pictures.c`, and
-`port/linux/src/port_mods.c` (the mods folder and its files). The design and
+`port/common/content/host/port_mods.c` (the mods folder and its files). The design and
 most of that code are MrBruh's, from OpenCE before its license changed, with
 thanks.
 
