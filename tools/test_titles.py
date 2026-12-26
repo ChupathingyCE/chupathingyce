@@ -359,7 +359,7 @@ def test_back_prompt_names_the_title_it_restarts_in():
     assert "launcher_title_return_name(back, sizeof(back));" in ask
     assert '"Chupathingy restarts in %s."' in ask
     assert "Chupathingy restarts in Halo: Combat Evolved." not in ask
-    launcher = (ROOT / "port/linux/src/launcher.c").read_text(encoding="utf-8")
+    launcher = (ROOT / "port/common/ui/host/launcher.c").read_text(encoding="utf-8")
     name = launcher[launcher.index("void launcher_title_return_name("):]
     name = name[:name.index("\n}\n")]
     assert 'getenv("HALO_TITLE_RETURN")' in name

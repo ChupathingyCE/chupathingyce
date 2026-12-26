@@ -3884,7 +3884,7 @@ def menus_rows():
 				rows.append(("widgets", row[4], row[1], f"controls_setup/{view}"))
 	# (the overlay's pages, menu_screens.c's lists, and Delta Profile's
 	# privacy rows, profile_screen.c's, which every menu set shows)
-	screens = (ROOT / "port/linux/game/menu_screens.c").read_text()
+	screens = (ROOT / "port/common/ui/game/menu_screens.c").read_text()
 	for name, body in re.findall(r"static char const \*const (\w+)\[\] =\s*\{(.*?)\};", screens, re.S):
 		for key in re.findall(r'"([a-z_]+\.[a-z_0-9]+)"', body):
 			rows.append(("overlay", None, key, name))
@@ -3925,9 +3925,9 @@ VALUE_LISTS_APART = {
 
 
 def menu_controls_lists():
-	"""port/linux/game/menu_controls.c's settings (the overlay's Controls
+	"""port/common/ui/game/menu_controls.c's settings (the overlay's Controls
 	page): key -> its values ("%25:200:5" a percent's, as fractions)"""
-	text = (ROOT / "port/linux/game/menu_controls.c").read_text()
+	text = (ROOT / "port/common/ui/game/menu_controls.c").read_text()
 	# (a macro's string may go on over lines: "a|b" \ "c")
 	macros = {name: "".join(re.findall(r'"([^"]*)"', value)) for name, value in
 		re.findall(r'^#define (\w+) ((?:\\\n\s*)?"[^"]*"(?: \\\n\s*"[^"]*")*)$', text, re.M)}

@@ -400,7 +400,7 @@ def musl_math_cflags(abi: str) -> str:
 # and 64-bit: windows_build.py) and Android (android_build.py). Only the
 # Xbox builds (Warthog) do not. With them the port's own menus' map list
 # and map packs' Xbox maps (maps_cex/<name>.map, <name>@cex:
-# port/linux/game/ui_map_list.c, map_packs.c; HALO_MAP_LIST), which the
+# port/common/ui/game/ui_map_list.c, map_packs.c; HALO_MAP_LIST), which the
 # original Xbox's build has too (port/xbox/build.py).
 CUSTOM_EDITION_DEFINES = ["-DHALO_CUSTOM_EDITION", "-DHALO_MAP_LIST"]
 # ... and the mods folder (port/common/content/game/mods.c, mod_sounds.c and
