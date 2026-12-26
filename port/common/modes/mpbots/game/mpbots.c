@@ -306,7 +306,8 @@ and left, the defenders' posts. The map's teleporters are logged once.
 #include <stdlib.h>
 #include <string.h>
 
-#include <xtl.h>
+/* (the platform layer's, platform.h: a monotonic clock in microseconds) */
+unsigned long long platform_microseconds(void);
 
 #ifdef HALO_HALO2
 #include "../../../../linux/game/halo2/h3_ai.h"
@@ -338,15 +339,10 @@ mpbots_dispose_from_old_map): what the bots found of a map is found again */
 static unsigned long mpbots_map_generation;
 
 /* a monotonic clock in microseconds, for the bots' own timings (debug.txt):
-the performance counter (the platform layer's on the desktop ports) */
+the platform layer's */
 unsigned long long mpbots_time_us(void)
 {
-	LARGE_INTEGER counter, frequency;
-
-	if (!QueryPerformanceCounter(&counter) || !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0)
-		return 0;
-	return (unsigned long long)(counter.QuadPart / frequency.QuadPart) * 1000000ULL +
-		(unsigned long long)(counter.QuadPart % frequency.QuadPart) * 1000000ULL / (unsigned long long)frequency.QuadPart;
+	return platform_microseconds();
 }
 /* game_engine.c's (port): the nav points a player is shown */
 long game_engine_port_player_goals(long player_index, real_point3d *positions, long maximum);
