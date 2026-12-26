@@ -1142,7 +1142,7 @@ void main_skip_cinematic(
 
 void main_save_map_nonsafe(
 	void)
-{
+{ HALO2(if (h2_scripts_level_fast() && main_globals.revert_map && !getenv("HALO_H2_SAVE_OVER_REVERT_OLD")) { /* port: a Halo 2 level's save asked for while a revert waits is not taken. A cutscene's end reverts to the save made as it began (cinematic_skip_stop), and where a second cutscene follows at once its cinematic_skip_start saved in the same tick: the revert then went to that save, the script took the second cutscene for skipped and it never played (06a's ride in, after the Hierarchs) */ platform_log("main: a save asked for while a revert waits is not taken (game tick %ld)", game_in_progress() ? game_time_get() : -1L); return; })
 	main_globals.saving_map = TRUE;
 	main_globals.save_map_safely = FALSE;
 	return;
