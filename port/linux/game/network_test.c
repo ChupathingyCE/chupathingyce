@@ -3151,6 +3151,12 @@ void network_test_update(
 					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen") != NONE)
 				{
 					player_ui_fast_setup_network_server();
+#ifdef HALO_HALO2
+					/* (Halo 2's menu's Split Screen: this machine's players
+					alone, as the server made without the lobby) */
+					if (network_test.request_local)
+						network_game_accept_remote_connections(FALSE);
+#endif
 				}
 				else if (network_test_server_without_lobby())
 				{
