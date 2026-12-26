@@ -86,7 +86,7 @@ blur ones, of the types Halo PC's and OpenSauce's scripts give them
 #include "opensauce_transforms.h"
 #include "opensauce_bsp_sets.h"
 #include "stubbs_functions.h"
-#include "network_coop.h"
+#include "../../../../linux/game/network_coop.h"
 #include "networking/network_game_globals.h"
 #include "hs/hs_scenario_definitions.h"
 #include "game/game_engine.h"
@@ -94,7 +94,7 @@ blur ones, of the types Halo PC's and OpenSauce's scripts give them
 #include "saved games/game_state.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
-#include "network_distributed.h"
+#include "../../../../linux/game/network_distributed.h"
 
 #include <math.h>
 #include <stdio.h>

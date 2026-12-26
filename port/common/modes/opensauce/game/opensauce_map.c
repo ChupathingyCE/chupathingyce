@@ -33,7 +33,7 @@ it is here.
 
 #include "cseries.h"
 #include "errors.h"
-#include "ce_map_checks.h"
+#include "../../../../linux/game/ce_map_checks.h"
 #include "opensauce.h"
 #include "opensauce_scripts.h"
 #include "opensauce_postprocess.h"
@@ -47,8 +47,8 @@ it is here.
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-#include "content_bytes.h"
-#include "content_map_header.h"
+#include "../../../../linux/game/content_bytes.h"
+#include "../../../../linux/game/content_map_header.h"
 #include "map_kind.h"
 
 /* ---------- constants */
@@ -563,21 +563,6 @@ unsigned long opensauce_map_gameplay_flags(
 	if (!opensauce_globals.active || !opensauce_globals.yelo_root)
 		return 0;
 	return content_u32(opensauce_globals.yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET);
-}
-
-long opensauce_map_held_tag_count(
-	unsigned long group_tag)
-{
-	long held;
-
-	if (!opensauce_globals.active)
-		return 0;
-	for (held = 0; held < NUMBER_OF_OPENSAUCE_HELD_GROUPS; held++)
-	{
-		if (opensauce_map_held_groups[held].group_tag == group_tag)
-			return opensauce_globals.held_counts[held];
-	}
-	return 0;
 }
 
 boolean opensauce_map_four_grenades(

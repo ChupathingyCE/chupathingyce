@@ -670,7 +670,7 @@ struct widget_instance;
 #include "networking/network_server_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #ifdef HALO_CUSTOM_EDITION
-#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
 #endif
 #include "rasterizer/rasterizer.h"
 #include "saved games/player_profile.h"

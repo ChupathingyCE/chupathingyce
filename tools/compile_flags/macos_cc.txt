@@ -266,6 +266,21 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_routes.o
   build/macos/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_squads.o
   build/macos/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/macos/lp64/port/common/modes/opensauce/game/lua_opensauce.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/lua_opensauce.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_additive.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_additive.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_bsp_sets.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_bsp_sets.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_initc.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_initc.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_map.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_map.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_maps.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_maps.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_mod_sets.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_mod_sets.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_postprocess.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_postprocess.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_scripts.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_scripts.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_session.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_session.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_shader_extensions.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_shader_extensions.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_survey.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_survey.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_transforms.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_transforms.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_units.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/opensauce_units.o
+  build/macos/lp64/port/common/modes/opensauce/game/tag_schema_opensauce.c -> build/macos/obj-arm64/port/common/modes/opensauce/game/tag_schema_opensauce.o
   build/macos/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/macos/obj-arm64/port/common/modes/ragdolls/game/ragdolls.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
@@ -343,7 +358,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/lobby_screen.c -> build/macos/obj-arm64/port/linux/game/lobby_screen.o
   build/macos/lp64/port/linux/game/lua_chimera_api.c -> build/macos/obj-arm64/port/linux/game/lua_chimera_api.o
   build/macos/lp64/port/linux/game/lua_chimera_text.c -> build/macos/obj-arm64/port/linux/game/lua_chimera_text.o
-  build/macos/lp64/port/linux/game/lua_opensauce.c -> build/macos/obj-arm64/port/linux/game/lua_opensauce.o
   build/macos/lp64/port/linux/game/lua_sapp.c -> build/macos/obj-arm64/port/linux/game/lua_sapp.o
   build/macos/lp64/port/linux/game/lua_scripting.c -> build/macos/obj-arm64/port/linux/game/lua_scripting.o
   build/macos/lp64/port/linux/game/lua_twiddlings.c -> build/macos/obj-arm64/port/linux/game/lua_twiddlings.o
@@ -435,19 +449,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/network_test.c -> build/macos/obj-arm64/port/linux/game/network_test.o
   build/macos/lp64/port/linux/game/object_bounds_cache.c -> build/macos/obj-arm64/port/linux/game/object_bounds_cache.o
   build/macos/lp64/port/linux/game/opence_welcome.c -> build/macos/obj-arm64/port/linux/game/opence_welcome.o
-  build/macos/lp64/port/linux/game/opensauce_additive.c -> build/macos/obj-arm64/port/linux/game/opensauce_additive.o
-  build/macos/lp64/port/linux/game/opensauce_bsp_sets.c -> build/macos/obj-arm64/port/linux/game/opensauce_bsp_sets.o
-  build/macos/lp64/port/linux/game/opensauce_initc.c -> build/macos/obj-arm64/port/linux/game/opensauce_initc.o
-  build/macos/lp64/port/linux/game/opensauce_map.c -> build/macos/obj-arm64/port/linux/game/opensauce_map.o
-  build/macos/lp64/port/linux/game/opensauce_maps.c -> build/macos/obj-arm64/port/linux/game/opensauce_maps.o
-  build/macos/lp64/port/linux/game/opensauce_mod_sets.c -> build/macos/obj-arm64/port/linux/game/opensauce_mod_sets.o
-  build/macos/lp64/port/linux/game/opensauce_postprocess.c -> build/macos/obj-arm64/port/linux/game/opensauce_postprocess.o
-  build/macos/lp64/port/linux/game/opensauce_scripts.c -> build/macos/obj-arm64/port/linux/game/opensauce_scripts.o
-  build/macos/lp64/port/linux/game/opensauce_session.c -> build/macos/obj-arm64/port/linux/game/opensauce_session.o
-  build/macos/lp64/port/linux/game/opensauce_shader_extensions.c -> build/macos/obj-arm64/port/linux/game/opensauce_shader_extensions.o
-  build/macos/lp64/port/linux/game/opensauce_survey.c -> build/macos/obj-arm64/port/linux/game/opensauce_survey.o
-  build/macos/lp64/port/linux/game/opensauce_transforms.c -> build/macos/obj-arm64/port/linux/game/opensauce_transforms.o
-  build/macos/lp64/port/linux/game/opensauce_units.c -> build/macos/obj-arm64/port/linux/game/opensauce_units.o
   build/macos/lp64/port/linux/game/party_teams.c -> build/macos/obj-arm64/port/linux/game/party_teams.o
   build/macos/lp64/port/linux/game/plasma_collision.c -> build/macos/obj-arm64/port/linux/game/plasma_collision.o
   build/macos/lp64/port/linux/game/plasma_collision_models.c -> build/macos/obj-arm64/port/linux/game/plasma_collision_models.o
@@ -469,7 +470,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-arm64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-arm64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-arm64/port/linux/game/structure_culling.o
-  build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-arm64/port/linux/game/tag_schema_opensauce.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-arm64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-arm64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-arm64/port/linux/game/ui_map_list.o
@@ -1694,6 +1694,21 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_routes.o
   build/macos/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_squads.o
   build/macos/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/macos/lp64/port/common/modes/opensauce/game/lua_opensauce.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/lua_opensauce.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_additive.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_additive.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_bsp_sets.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_bsp_sets.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_initc.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_initc.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_map.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_map.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_maps.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_maps.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_mod_sets.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_mod_sets.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_postprocess.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_postprocess.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_scripts.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_scripts.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_session.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_session.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_shader_extensions.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_shader_extensions.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_survey.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_survey.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_transforms.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_transforms.o
+  build/macos/lp64/port/common/modes/opensauce/game/opensauce_units.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/opensauce_units.o
+  build/macos/lp64/port/common/modes/opensauce/game/tag_schema_opensauce.c -> build/macos/obj-x86_64/port/common/modes/opensauce/game/tag_schema_opensauce.o
   build/macos/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/macos/obj-x86_64/port/common/modes/ragdolls/game/ragdolls.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
@@ -1771,7 +1786,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/lobby_screen.c -> build/macos/obj-x86_64/port/linux/game/lobby_screen.o
   build/macos/lp64/port/linux/game/lua_chimera_api.c -> build/macos/obj-x86_64/port/linux/game/lua_chimera_api.o
   build/macos/lp64/port/linux/game/lua_chimera_text.c -> build/macos/obj-x86_64/port/linux/game/lua_chimera_text.o
-  build/macos/lp64/port/linux/game/lua_opensauce.c -> build/macos/obj-x86_64/port/linux/game/lua_opensauce.o
   build/macos/lp64/port/linux/game/lua_sapp.c -> build/macos/obj-x86_64/port/linux/game/lua_sapp.o
   build/macos/lp64/port/linux/game/lua_scripting.c -> build/macos/obj-x86_64/port/linux/game/lua_scripting.o
   build/macos/lp64/port/linux/game/lua_twiddlings.c -> build/macos/obj-x86_64/port/linux/game/lua_twiddlings.o
@@ -1863,19 +1877,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/network_test.c -> build/macos/obj-x86_64/port/linux/game/network_test.o
   build/macos/lp64/port/linux/game/object_bounds_cache.c -> build/macos/obj-x86_64/port/linux/game/object_bounds_cache.o
   build/macos/lp64/port/linux/game/opence_welcome.c -> build/macos/obj-x86_64/port/linux/game/opence_welcome.o
-  build/macos/lp64/port/linux/game/opensauce_additive.c -> build/macos/obj-x86_64/port/linux/game/opensauce_additive.o
-  build/macos/lp64/port/linux/game/opensauce_bsp_sets.c -> build/macos/obj-x86_64/port/linux/game/opensauce_bsp_sets.o
-  build/macos/lp64/port/linux/game/opensauce_initc.c -> build/macos/obj-x86_64/port/linux/game/opensauce_initc.o
-  build/macos/lp64/port/linux/game/opensauce_map.c -> build/macos/obj-x86_64/port/linux/game/opensauce_map.o
-  build/macos/lp64/port/linux/game/opensauce_maps.c -> build/macos/obj-x86_64/port/linux/game/opensauce_maps.o
-  build/macos/lp64/port/linux/game/opensauce_mod_sets.c -> build/macos/obj-x86_64/port/linux/game/opensauce_mod_sets.o
-  build/macos/lp64/port/linux/game/opensauce_postprocess.c -> build/macos/obj-x86_64/port/linux/game/opensauce_postprocess.o
-  build/macos/lp64/port/linux/game/opensauce_scripts.c -> build/macos/obj-x86_64/port/linux/game/opensauce_scripts.o
-  build/macos/lp64/port/linux/game/opensauce_session.c -> build/macos/obj-x86_64/port/linux/game/opensauce_session.o
-  build/macos/lp64/port/linux/game/opensauce_shader_extensions.c -> build/macos/obj-x86_64/port/linux/game/opensauce_shader_extensions.o
-  build/macos/lp64/port/linux/game/opensauce_survey.c -> build/macos/obj-x86_64/port/linux/game/opensauce_survey.o
-  build/macos/lp64/port/linux/game/opensauce_transforms.c -> build/macos/obj-x86_64/port/linux/game/opensauce_transforms.o
-  build/macos/lp64/port/linux/game/opensauce_units.c -> build/macos/obj-x86_64/port/linux/game/opensauce_units.o
   build/macos/lp64/port/linux/game/party_teams.c -> build/macos/obj-x86_64/port/linux/game/party_teams.o
   build/macos/lp64/port/linux/game/plasma_collision.c -> build/macos/obj-x86_64/port/linux/game/plasma_collision.o
   build/macos/lp64/port/linux/game/plasma_collision_models.c -> build/macos/obj-x86_64/port/linux/game/plasma_collision_models.o
@@ -1897,7 +1898,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-x86_64/port/linux/game/spv3_mode.o
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-x86_64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-x86_64/port/linux/game/structure_culling.o
-  build/macos/lp64/port/linux/game/tag_schema_opensauce.c -> build/macos/obj-x86_64/port/linux/game/tag_schema_opensauce.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-x86_64/port/linux/game/team_change.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-x86_64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-x86_64/port/linux/game/ui_map_list.o

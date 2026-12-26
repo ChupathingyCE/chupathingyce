@@ -631,6 +631,21 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\modes\mpbots\game\mpbots_routes.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_routes.o
   port\common\modes\mpbots\game\mpbots_squads.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_squads.o
   port\common\modes\mpbots\game\mpbots_vantage.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_vantage.o
+  port\common\modes\opensauce\game\lua_opensauce.c -> build\windows\obj\port\common\modes\opensauce\game\lua_opensauce.o
+  port\common\modes\opensauce\game\opensauce_additive.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_additive.o
+  port\common\modes\opensauce\game\opensauce_bsp_sets.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_bsp_sets.o
+  port\common\modes\opensauce\game\opensauce_initc.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_initc.o
+  port\common\modes\opensauce\game\opensauce_map.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_map.o
+  port\common\modes\opensauce\game\opensauce_maps.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_maps.o
+  port\common\modes\opensauce\game\opensauce_mod_sets.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_mod_sets.o
+  port\common\modes\opensauce\game\opensauce_postprocess.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_postprocess.o
+  port\common\modes\opensauce\game\opensauce_scripts.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_scripts.o
+  port\common\modes\opensauce\game\opensauce_session.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_session.o
+  port\common\modes\opensauce\game\opensauce_shader_extensions.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_shader_extensions.o
+  port\common\modes\opensauce\game\opensauce_survey.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_survey.o
+  port\common\modes\opensauce\game\opensauce_transforms.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_transforms.o
+  port\common\modes\opensauce\game\opensauce_units.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_units.o
+  port\common\modes\opensauce\game\tag_schema_opensauce.c -> build\windows\obj\port\common\modes\opensauce\game\tag_schema_opensauce.o
   port\common\modes\ragdolls\game\ragdolls.c -> build\windows\obj\port\common\modes\ragdolls\game\ragdolls.o
   port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
   port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
@@ -708,7 +723,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\lobby_screen.c -> build\windows\obj\port\linux\game\lobby_screen.o
   port\linux\game\lua_chimera_api.c -> build\windows\obj\port\linux\game\lua_chimera_api.o
   port\linux\game\lua_chimera_text.c -> build\windows\obj\port\linux\game\lua_chimera_text.o
-  port\linux\game\lua_opensauce.c -> build\windows\obj\port\linux\game\lua_opensauce.o
   port\linux\game\lua_sapp.c -> build\windows\obj\port\linux\game\lua_sapp.o
   port\linux\game\lua_scripting.c -> build\windows\obj\port\linux\game\lua_scripting.o
   port\linux\game\lua_twiddlings.c -> build\windows\obj\port\linux\game\lua_twiddlings.o
@@ -800,19 +814,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\network_test.c -> build\windows\obj\port\linux\game\network_test.o
   port\linux\game\object_bounds_cache.c -> build\windows\obj\port\linux\game\object_bounds_cache.o
   port\linux\game\opence_welcome.c -> build\windows\obj\port\linux\game\opence_welcome.o
-  port\linux\game\opensauce_additive.c -> build\windows\obj\port\linux\game\opensauce_additive.o
-  port\linux\game\opensauce_bsp_sets.c -> build\windows\obj\port\linux\game\opensauce_bsp_sets.o
-  port\linux\game\opensauce_initc.c -> build\windows\obj\port\linux\game\opensauce_initc.o
-  port\linux\game\opensauce_map.c -> build\windows\obj\port\linux\game\opensauce_map.o
-  port\linux\game\opensauce_maps.c -> build\windows\obj\port\linux\game\opensauce_maps.o
-  port\linux\game\opensauce_mod_sets.c -> build\windows\obj\port\linux\game\opensauce_mod_sets.o
-  port\linux\game\opensauce_postprocess.c -> build\windows\obj\port\linux\game\opensauce_postprocess.o
-  port\linux\game\opensauce_scripts.c -> build\windows\obj\port\linux\game\opensauce_scripts.o
-  port\linux\game\opensauce_session.c -> build\windows\obj\port\linux\game\opensauce_session.o
-  port\linux\game\opensauce_shader_extensions.c -> build\windows\obj\port\linux\game\opensauce_shader_extensions.o
-  port\linux\game\opensauce_survey.c -> build\windows\obj\port\linux\game\opensauce_survey.o
-  port\linux\game\opensauce_transforms.c -> build\windows\obj\port\linux\game\opensauce_transforms.o
-  port\linux\game\opensauce_units.c -> build\windows\obj\port\linux\game\opensauce_units.o
   port\linux\game\party_teams.c -> build\windows\obj\port\linux\game\party_teams.o
   port\linux\game\plasma_collision.c -> build\windows\obj\port\linux\game\plasma_collision.o
   port\linux\game\plasma_collision_models.c -> build\windows\obj\port\linux\game\plasma_collision_models.o
@@ -834,7 +835,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\spv3_mode.c -> build\windows\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows\obj\port\linux\game\structure_culling.o
-  port\linux\game\tag_schema_opensauce.c -> build\windows\obj\port\linux\game\tag_schema_opensauce.o
   port\linux\game\team_change.c -> build\windows\obj\port\linux\game\team_change.o
   port\linux\game\titles.c -> build\windows\obj\port\linux\game\titles.o
   port\linux\game\ui_map_list.c -> build\windows\obj\port\linux\game\ui_map_list.o

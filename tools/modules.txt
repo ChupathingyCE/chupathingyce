@@ -117,6 +117,23 @@ port/common/modes/mpbots/game/mpbots_routes.c                       modes/mpbots
 port/common/modes/mpbots/game/mpbots_squads.c                       modes/mpbots      port-game
 port/common/modes/mpbots/game/mpbots_vantage.c                      modes/mpbots      port-game
 
+# port/common/modes/opensauce/game
+port/common/modes/opensauce/game/lua_opensauce.c                    modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_additive.c               modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_bsp_sets.c               modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_initc.c                  modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_map.c                    modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_maps.c                   modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_mod_sets.c               modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_postprocess.c            modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_scripts.c                modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_session.c                modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_shader_extensions.c      modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_survey.c                 modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_transforms.c             modes/opensauce   port-game
+port/common/modes/opensauce/game/opensauce_units.c                  modes/opensauce   port-game
+port/common/modes/opensauce/game/tag_schema_opensauce.c             modes/opensauce   port-game       validator
+
 # port/common/modes/ragdolls/game
 port/common/modes/ragdolls/game/physics_jolt.cpp                    modes/ragdolls    jolt
 port/common/modes/ragdolls/game/ragdolls.c                          modes/ragdolls    port-game
@@ -424,7 +441,6 @@ port/linux/game/loading_screen.c                                    ui          
 port/linux/game/lobby_screen.c                                      ui                port-game
 port/linux/game/lua_chimera_api.c                                   lua               port-game
 port/linux/game/lua_chimera_text.c                                  lua               port-game
-port/linux/game/lua_opensauce.c                                     modes/opensauce   port-game
 port/linux/game/lua_sapp.c                                          lua               port-game
 port/linux/game/lua_scripting.c                                     lua               port-game
 port/linux/game/lua_twiddlings.c                                    lua               port-game
@@ -516,19 +532,6 @@ port/linux/game/network_rules.c                                     online-core 
 port/linux/game/network_test.c                                      debug-tools       port-game
 port/linux/game/object_bounds_cache.c                               render            port-game
 port/linux/game/opence_welcome.c                                    online-core       port-game
-port/linux/game/opensauce_additive.c                                modes/opensauce   port-game
-port/linux/game/opensauce_bsp_sets.c                                modes/opensauce   port-game
-port/linux/game/opensauce_initc.c                                   modes/opensauce   port-game
-port/linux/game/opensauce_map.c                                     modes/opensauce   port-game
-port/linux/game/opensauce_maps.c                                    modes/opensauce   port-game
-port/linux/game/opensauce_mod_sets.c                                modes/opensauce   port-game
-port/linux/game/opensauce_postprocess.c                             modes/opensauce   port-game
-port/linux/game/opensauce_scripts.c                                 modes/opensauce   port-game
-port/linux/game/opensauce_session.c                                 modes/opensauce   port-game
-port/linux/game/opensauce_shader_extensions.c                       modes/opensauce   port-game
-port/linux/game/opensauce_survey.c                                  modes/opensauce   port-game
-port/linux/game/opensauce_transforms.c                              modes/opensauce   port-game
-port/linux/game/opensauce_units.c                                   modes/opensauce   port-game
 port/linux/game/party_teams.c                                       online-core       port-game
 port/linux/game/plasma_collision.c                                  render            port-game
 port/linux/game/plasma_collision_models.c                           render            port-game
@@ -550,7 +553,6 @@ port/linux/game/spv3_initc.c                                        modes/spv3  
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
 port/linux/game/structure_culling.c                                 render            port-game
-port/linux/game/tag_schema_opensauce.c                              modes/opensauce   port-game       validator
 port/linux/game/team_change.c                                       online-core       port-game
 port/linux/game/titles.c                                            online-core       port-game
 port/linux/game/ui_map_list.c                                       ui                port-game

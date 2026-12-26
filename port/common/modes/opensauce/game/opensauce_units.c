@@ -57,7 +57,7 @@ unit_definitions_yelo.hpp, checked against MEK's os_v4_hek unit definition
 #ifdef OPENSAUCE_UNITS
 
 #include "opensauce.h"
-#include "ce_map_checks.h"
+#include "../../../../linux/game/ce_map_checks.h"
 #include "ai/actors.h"
 #include "game/game_allegiance.h"
 #include "hs/hs_library_external.h"

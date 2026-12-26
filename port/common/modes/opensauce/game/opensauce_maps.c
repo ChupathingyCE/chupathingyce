@@ -38,7 +38,7 @@ is here.
 
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
-#include "game_assets.h"
+#include "../../../../linux/game/game_assets.h"
 #include "errors.h"
 #include "halo_map_packs.h"
 #include "opensauce.h"
@@ -46,7 +46,7 @@ is here.
 #include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
-#include "content_map_header.h"
+#include "../../../../linux/game/content_map_header.h"
 
 #include <stdio.h>
 #include <string.h>

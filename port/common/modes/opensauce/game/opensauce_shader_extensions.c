@@ -66,8 +66,8 @@ its shader up by its address.
 
 #ifdef OPENSAUCE_SHADER_EXTENSIONS
 
-#include "ce_map_checks.h"
-#include "content_bytes.h"
+#include "../../../../linux/game/ce_map_checks.h"
+#include "../../../../linux/game/content_bytes.h"
 #include "opensauce.h"
 #include "opensauce_bsp_sets.h"
 #include "bitmaps/bitmap_group.h"

@@ -1,7 +1,7 @@
 /*
 OPENSAUCE_MAPS.H
 
-How the game reads an OpenSauce map (port/linux/game/opensauce_maps.c), any
+How the game reads an OpenSauce map (port/common/modes/opensauce/game/opensauce_maps.c), any
 map with OpenSauce's header, SPV3's among them: which of its header's asks
 it can meet, OpenSauce's larger tag window, the tag cache's size for the map
 being checked or loaded, and where its maps are: maps_os, for any OpenSauce
@@ -264,7 +264,7 @@ enum
 	_opensauce_host_map_different,
 };
 
-/* (every build: port/linux/game/opensauce_session.c, empty where OpenSauce
+/* (every build: port/common/modes/opensauce/game/opensauce_session.c, empty where OpenSauce
 maps are not read or there is no internet play) */
 
 /* whether this machine hosts OpenSauce's multiplayer maps online: a
