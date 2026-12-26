@@ -820,6 +820,7 @@ boolean player_ui_edit_profile_is_default_profile(
 void player_ui_remember_player1_profile(
 	boolean save)
 {
+	HALO2(saved_game_files_profiles_changed();)
 	if (player1_last_used_profile_index != player_ui_globals.local_players[0].active_profile_index)
 	{
 		if (player_ui_globals.local_players[0].active_profile_index==NONE ||
@@ -1287,7 +1288,7 @@ static void set_local_player_controls_from_player_profile(
 		case _button_preset_bumper_jumper:
 			/* port: as Halo: The Master Chief Collection's Bumper Jumper.
 			The Xbox's white button is the left bumper and its black button
-			the right (port/linux/src/xinput_sdl.c) */
+			the right (port/common/input/host/xinput_sdl.c) */
 			preferences.game_control_to_xbox_buttons[0] = _gamepad_analog_button_white;
 			preferences.game_control_to_xbox_buttons[1] = _gamepad_analog_button_a;
 			preferences.game_control_to_xbox_buttons[2] = _gamepad_analog_button_b;
@@ -1304,7 +1305,7 @@ static void set_local_player_controls_from_player_profile(
 
 #ifndef HALO_CONSOLE_NO_CONTROLS
 		case _button_preset_custom:
-			/* port: the player's own layout (port/linux/src/controller_layout.c),
+			/* port: the player's own layout (port/common/input/host/controller_layout.c),
 			kept in config.toml; without one, the default */
 			controller_layout_preset(
 				_button_preset_custom,
@@ -1330,7 +1331,7 @@ static void set_local_player_controls_from_player_profile(
 			break;
 	}
 
-	preferences.invert_look = controls->invert_look;
+	preferences.invert_look = controls->invert_look; HALO2_HOOK_GAME_BUTTONS(preferences.game_control_to_xbox_buttons)
 	preferences.invert_look_aircraft_control = controls->flight_stick_aircraft_controls;
 	controller_index = player_ui_globals.single_player_controller[local_player_index];
 	if (controller_index != NONE)

@@ -121,6 +121,8 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/discord_activity.h"
 #include "../src/guide_input.h"
 #include "../src/social.h"
+#include "halo_join_reasons.h"
+#include "titles.h"
 #include "../src/settings_rows.h"
 #include "../src/launcher.h"
 #include "../src/ui_overlay.h"
@@ -141,6 +143,11 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/delta_chat_game.h"
 #endif
 #include "../src/delta_input_rules.h"
+#include "../src/delta_services/delta_services.h"
+#include "../src/delta_services/delta_party.h"
+#include "../src/delta_services/delta_config_files.h"
+#include "titles.h"
+#include "guide_switch.h"
 #include "guide_record.h"
 #include "guide_workshop.h"
 #include "guide_logs.h"
@@ -180,6 +187,7 @@ int p2p_hosting_invite(char *text, int size);
 int p2p_joined_invite(char *text, int size);
 int p2p_join_invite(char const *text);
 int p2p_join_failure(void);
+int p2p_take_failed_joins(void);
 /* menu_tags.c's: the pause menu's DELTA text (NONE: none in this map) */
 long pc_menu_pause_guide_label(void);
 /* ui_widget.c's: the game paused as a menu pauses it */
@@ -232,6 +240,8 @@ enum
 	SIDEBAR_LEFT = CARD_LEFT,
 	SIDEBAR_WIDTH = 112,
 	SIDEBAR_ITEM_HEIGHT = 24,
+	/* the room between the sections and the links under them */
+	SIDEBAR_LINKS_GAP = 10,
 	/* the section shown, right of them */
 	CONTENT_LEFT = SIDEBAR_LEFT + SIDEBAR_WIDTH + 14,
 	BODY_Y = PANEL_Y + 66,
@@ -343,7 +353,7 @@ enum
 
 static char const *const voice_setting_labels[NUMBER_OF_VOICE_SETTINGS] =
 {
-	"VOICE CHAT", "VOICE CHANNEL", "VOICE VOLUME", "PARTY VOLUME", "TEAM VOLUME", "PROXIMITY VOLUME",
+	"VOICE CHAT", "VOICE CHANNEL", "VOICE VOLUME", "PARTY VOLUME", "TEAM VOLUME", "NEARBY VOLUME",
 	"EVERYONE VOLUME", "3D VOICES", "WHO'S TALKING",
 };
 
@@ -377,7 +387,22 @@ enum
 	_target_logs,
 	/* SETTINGS' page tabs (index: the page) */
 	_target_settings_page,
+	/* the links under the sections (index: guide_links') */
+	_target_link,
 };
+
+/* the links under the sections down the left, opened in the system's
+browser (platform_open_url: SDL_OpenURL, an intent on Android) */
+static struct
+{
+	char const *label;
+	char const *url;
+} const guide_links[] =
+{
+	{ "DISCORD", "https://discord.gg/chupathingy" },
+	{ "X (TWITTER)", "https://x.com/dtoxmilenko" },
+};
+#define NUMBER_OF_GUIDE_LINKS ((short)(sizeof(guide_links) / sizeof(guide_links[0])))
 
 /* RECENT's options on a player */
 enum
@@ -560,6 +585,9 @@ static struct
 	/* the sections down the left have the d-pad (Left from a section,
 	until A or Right goes back into it) */
 	boolean sidebar;
+	/* the link under the sections the sidebar's cursor is on, plus one (0:
+	on a section) */
+	short sidebar_link;
 	/* SETTINGS' page shown (settings_rows.h's SETTINGS_PAGE_*) */
 	short settings_page;
 	/* SETTINGS' chosen row as last seen, and its key: rows shown only at times
@@ -782,6 +810,8 @@ asked for, and what it came to */
 
 	struct guide_target targets[MAXIMUM_TARGETS];
 	short target_count;
+	/* where the mouse was last (a row under it is chosen when it moves) */
+	short pointer_x, pointer_y;
 } guide;
 
 /* the site's friends: as shown, and as just read (browser_social_get) */
@@ -1478,7 +1508,7 @@ isn't built: the way in with a controller, as a handheld's front end shows
 no app shortcuts and a controller can't reach the touch controls' Options */
 static short import_rows(void)
 {
-#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+#if defined(HALO_ANDROID) && !defined(HALO_IOS) && !defined(HALO_LAUNCHER)
 	return 1;
 #else
 	return 0;
@@ -1597,7 +1627,7 @@ static void extra_row_activate(short row)
 			message_set("The setup screen didn't start.");
 	}
 #endif
-#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+#if defined(HALO_ANDROID) && !defined(HALO_IOS) && !defined(HALO_LAUNCHER)
 	else if (is_import_row(row))
 	{
 		/* (the system's file picker over the game; the importer says what it
@@ -2156,8 +2186,14 @@ static short item_options(struct friend_item const *item, short *options)
 	switch (item->kind)
 	{
 	case _item_friend:
-		if (friends_state.friends[item->index].playing)
+		/* (JOIN for a game of this copy's title only: a friend in another
+		title is named, nothing to join) */
+		if (friends_state.friends[item->index].playing &&
+			social_friend_join_check(&friends_state.friends[item->index], title_current(), NULL, 0) !=
+				SOCIAL_FRIEND_JOIN_OTHER_TITLE)
+		{
 			options[count++] = _option_join;
+		}
 		if (can_invite())
 			options[count++] = _option_invite;
 		/* (with no party yet, it starts one first: START PARTY AND INVITE) */
@@ -2506,7 +2542,7 @@ static void friends_news(boolean first)
 		struct social_friend const *buddy = &friends_fresh.friends[news.online];
 		char const *name = social_name(buddy->display, buddy->handle);
 
-		social_friend_status(buddy, line, sizeof(line));
+		social_friend_status_in(buddy, title_current(), line, sizeof(line));
 		social_toast_push(&guide.toasts, _toast_friend, buddy->handle, streamer ? "Friend online" : name, line,
 			streamer ? "" : name);
 	}
@@ -3147,6 +3183,11 @@ static void match_has_refresh(void)
 	if (all)
 		social_copy_text(has, sizeof(has), "xbox,ce");
 #endif
+	/* (Halo 2's and Halo 3's: the set of files this copy plays - "mcc",
+	"xbox", "xbox360", as a listing names them -, the one a playlist of
+	that title needs; each title its own list) */
+	if (browser_files_set(title_current()))
+		social_copy_text(has, sizeof(has), browser_files_set(title_current()));
 	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
 	browser_match_set_has(has);
 }
@@ -3233,7 +3274,7 @@ static char const *match_map_name(char const *map)
 		{ "hangemhigh", "Hang 'Em High" }, { "sidewinder", "Sidewinder" }, { "chillout", "Chill Out" },
 		{ "boardingaction", "Boarding Action" }, { "wizard", "Wizard" }, { "ratrace", "Rat Race" },
 		{ "longest", "Longest" }, { "beavercreek", "Battle Creek" }, { "carousel", "Derelict" },
-		{ "putput", "Chiron TL-34" },
+		{ "putput", "Chiron TL34" },
 	};
 	short index;
 
@@ -3301,6 +3342,17 @@ static void match_join(void)
 	party follows its leader; elsewhere the link alone) */
 	if (guide.open)
 		guide_close();
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: joined through Halo 2's own invite join, its menu
+	taking the game as its own - halo2_mode.c -, as the squad follows its
+	leader; Halo 3 mode's front end likewise) */
+	{
+		boolean halo2_mode_join_invite(char const *link, int open);
+
+		if (title_current() != TITLE_HALO1 && halo2_mode_join_invite(guide.match.join, 0))
+			return;
+	}
+#endif
 	if (!browser_screen_join_link(guide.match.join, "the match") && !p2p_join_invite(guide.match.join))
 	{
 		platform_log("Matchmaking: couldn't reach the game (the link didn't read)");
@@ -3585,7 +3637,7 @@ static short match_status_lines(struct match_line *lines, short maximum)
 			match_game_type_name(guide.match.game_type));
 		match_line_add(lines, &count, maximum, _match_line_text, line);
 		if (guide.match.team == 0 || guide.match.team == 1)
-			match_line_add(lines, &count, maximum, _match_line_label, guide.match.team ? "Blue team" : "Red team");
+			match_line_add(lines, &count, maximum, _match_line_label, guide.match.team ? "Blue Team" : "Red Team");
 		match_line_add(lines, &count, maximum, _match_line_label, guide.match_joined ? "Joined" : "Joining");
 	}
 	else if (match_state() == SOCIAL_MATCH_NO_GAME)
@@ -3638,6 +3690,11 @@ boolean guide_match_playlist(short index, char *name, int name_size, char *value
 	return match_playlist_value(&guide.match.playlists[index], value, value_size);
 }
 
+void guide_match_playlist_id(short index, char *id, int size)
+{
+	social_copy_text(id, size, index >= 0 && index < guide_match_playlist_count() ? guide.match.playlists[index].id : "");
+}
+
 boolean guide_match_search(short index)
 {
 	if (guide_match_access() != _guide_match_open)
@@ -3648,6 +3705,11 @@ boolean guide_match_search(short index)
 boolean guide_match_can_cancel(void)
 {
 	return match_busy() && match_leads() && match_state() == SOCIAL_MATCH_SEARCHING;
+}
+
+boolean guide_match_in_game(void)
+{
+	return guide.match_joined;
 }
 
 boolean guide_match_cancel(void)
@@ -3677,6 +3739,61 @@ char const *guide_match_message(void)
 boolean guide_match_joining(void)
 {
 	return guide.match_joining[0] != 0;
+}
+
+boolean guide_match_found(char *map, int map_size, char *game_type, int game_type_size, boolean *joined)
+{
+	boolean found = match_state() == SOCIAL_MATCH_FOUND;
+
+	social_copy_text(map, map_size, found ? guide.match.map : "");
+	social_copy_text(game_type, game_type_size, found ? guide.match.game_type : "");
+	if (joined)
+		*joined = found && guide.match_joined;
+	return found;
+}
+
+boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party)
+{
+	struct social_match_playlist const *playlist;
+
+	if (index < 0 || index >= guide_match_playlist_count())
+		return FALSE;
+	playlist = &guide.match.playlists[index];
+	*teams = playlist->teams;
+	*minimum = playlist->minimum;
+	*maximum = playlist->maximum;
+	*largest_party = playlist->largest_party;
+	return TRUE;
+}
+
+boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game)
+{
+	boolean on = match_state() == SOCIAL_MATCH_SEARCHING;
+
+	social_copy_text(playlist, size, on ? guide.match.playlist : "");
+	*seconds = on ? guide.match.seconds + (match_preview() != _match_preview_off ? 0 :
+		(int)((system_milliseconds() - guide.match_heard) / 1000)) : 0;
+	*searching = on ? guide.match.searching : 0;
+	*looking = on && guide.match.looking;
+	*no_game = match_state() == SOCIAL_MATCH_NO_GAME;
+	return on;
+}
+
+short guide_match_take_link(char *key, int size)
+{
+	return (short)browser_find_take_link(key, size);
+}
+
+short guide_match_playlist_find(char const *id)
+{
+	short index;
+
+	for (index = 0; id && id[0] && index < guide_match_playlist_count(); index++)
+	{
+		if (!strcmp(guide.match.playlists[index].id, id))
+			return index;
+	}
+	return NONE;
 }
 
 /* the party's own buttons, in the order they show */
@@ -3740,10 +3857,20 @@ static boolean party_voice_shown(void)
 
 /* PARTY's items: the members (or the party invites), then the buttons,
 VOICE first */
+/* PARTY with Internet play off and no party: nothing it offers can work,
+so it says so, as FRIENDS does (render_coming) */
+static boolean party_offline(void)
+{
+	return !config_boolean("network.online") && profile_screen_available() && !guide.party.has;
+}
+
 static short party_items(struct party_item *items)
 {
-	short actions[10], count = 0, index, action_count = party_actions(actions);
+	short actions[10], count = 0, index, action_count;
 
+	if (party_offline())
+		return 0;
+	action_count = party_actions(actions);
 	if (guide.party.has)
 	{
 		for (index = 0; index < guide.party.member_count; index++)
@@ -4260,6 +4387,10 @@ static void party_where(void)
 	}
 	if (guide.follow_active)
 		return;
+	/* (a title whose own menus follow the leader - Halo 2's squad -: not
+	offered here too) */
+	if (delta_party_title_following())
+		return;
 	memset(&inputs, 0, sizeof(inputs));
 	inputs.seen_serial = guide.follow_seen;
 	inputs.current_invite = invite;
@@ -4653,6 +4784,57 @@ time Chupathingy starts (delta.hint_shown keeps the count of all). It waits
 its turn behind any other toast, and goes as DELTA opens */
 #define HINT_SETTLE 1500
 
+/* Delta's game files at the main menu (delta_config_files.h), when the site
+has a set for the title: its message of the day once a run, at the first
+visit it is there for, and a tip at each visit after it (or each visit, with
+no message). With no set, nothing: the menu is as it was */
+static void game_files_note(void)
+{
+	static boolean motd_said;
+	static unsigned int tip_next;
+	static boolean tip_started;
+	char heading[SOCIAL_TOAST_TEXT_SIZE], line[SOCIAL_TOAST_TEXT_SIZE];
+	unsigned int serial;
+	int title = title_current();
+
+	if (!motd_said && delta_config_motd(title, heading, sizeof(heading), line, sizeof(line), &serial) == DELTA_SERVICE_OK)
+	{
+		motd_said = TRUE;
+		platform_log("Delta: the message of the day (game files %u) at the main menu", serial);
+		social_toast_push(&guide.toasts, _toast_none, "motd", heading, line, "");
+		return;
+	}
+	/* (the tips in turn, from a different one each run) */
+	if (!tip_started)
+	{
+		tip_started = TRUE;
+		tip_next = (unsigned int)time(NULL);
+	}
+	if (delta_config_tip(title, tip_next, line, sizeof(line)) == DELTA_SERVICE_OK)
+	{
+		tip_next++;
+		social_toast_push(&guide.toasts, _toast_none, "tip", "Tip", line, "");
+	}
+}
+
+/* hosting: players whose joins this host answered, and whose connection
+never got through (p2p.c), told in a toast. Neither router is blamed: the
+joiner's is as likely as the host's */
+static void failed_joins_note(void)
+{
+	char title[SOCIAL_TOAST_TEXT_SIZE];
+	int count = p2p_take_failed_joins();
+
+	if (count <= 0)
+		return;
+	if (count == 1)
+		social_copy_text(title, sizeof(title), JOIN_HOST_FAILED_ONE);
+	else
+		snprintf(title, sizeof(title), JOIN_HOST_FAILED_SOME, count);
+	platform_log("Internet play: told the host %d join%s failed", count, count == 1 ? "" : "s");
+	social_toast_push(&guide.toasts, _toast_none, "join_failed", title, JOIN_HINT_NO_CONNECTION, "");
+}
+
 static void hint_update(boolean menu_open)
 {
 	/* (once a visit to the main menu, after it has been up a moment with no
@@ -4689,6 +4871,7 @@ static void hint_update(boolean menu_open)
 		social_toast_push(&guide.toasts, _toast_menus_retired, "menus_retired", "Gearbox menus were retired.",
 			"You're on the Xbox menus now. MENU STYLE is in the Guide.", "");
 	}
+	game_files_note();
 	shown = guide.hints_this_run;
 	if (delta_hint_due(shown, config_boolean("delta.menu_item")))
 	{
@@ -4767,6 +4950,10 @@ static short section_rows(short section)
 		return settings_rows();
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		return guide_record_rows();
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		return guide_switch_rows();
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		return guide_workshop_rows();
 	case SOCIAL_SECTION_PARTY:
@@ -4801,6 +4988,15 @@ static boolean section_shown(short section)
 		return guide_workshop_shown();
 	if (section == SOCIAL_SECTION_PLAYERS_HERE)
 		return in_game();
+#ifdef HALO_HALO2
+#ifdef HALO_GUIDE_SWITCH
+	if (section == SOCIAL_SECTION_SWITCH_GAME)
+		return guide_switch_shown();
+#else
+	if (section == SOCIAL_SECTION_SWITCH_GAME)
+		return FALSE;
+#endif
+#endif
 	return TRUE;
 }
 
@@ -4832,6 +5028,9 @@ static void section_go(short section)
 		guide_record_open();
 	if (guide.section == SOCIAL_SECTION_WORKSHOP)
 		guide_workshop_open();
+#ifdef HALO_GUIDE_SWITCH
+	guide_switch_open();
+#endif
 }
 
 /* A on the chosen row */
@@ -4847,6 +5046,11 @@ static void activate(void)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		guide_record_activate();
 		return;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		guide_switch_activate(in_game(), message_set);
+		return;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		guide_workshop_activate();
 		return;
@@ -5113,40 +5317,60 @@ static float list_width(void)
 	return list.width;
 }
 
+/* an item down the left: a section (shown: the one shown) or a link, lit
+with the plasma while the cursor is on it */
+static void render_sidebar_item(struct guide_rect const *item, char const *name, boolean shown, boolean lit,
+	short kind, short target)
+{
+	float size = 9.5f;
+	char fitted[48];
+
+	if (lit)
+		ui_style_row(item->x, item->y, item->width, item->height, TRUE);
+	else if (shown)
+		ui_style_row_chosen(item->x, item->y, item->width, item->height);
+	/* (a long name in a narrow sidebar: smaller, never past its edge) */
+	guide_layout_fit(name, item->width - 20, size, measure_menu_font, NULL, 0, fitted, sizeof(fitted));
+	if (shown || lit)
+	{
+		ui_overlay_text_glow(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
+			0xFFFFFFFF, COLOR_PROMPT_GLOW, fitted);
+	}
+	else
+	{
+		ui_overlay_text(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
+			ui_style_color(UI_COLOR_TAB), fitted);
+	}
+	target_add(item->x, item->y, item->x + item->width, item->y + item->height, kind, target);
+}
+
 /* the sections down the left, the one shown lit (with the plasma while
-they have the d-pad) */
+they have the d-pad), and the links under them */
 static void render_sidebar(void)
 {
-	struct guide_rect area = { SIDEBAR_LEFT, BODY_Y, SIDEBAR_WIDTH, BODY_BOTTOM - BODY_Y };
+	/* (the links at the foot, a rule over them; the sections above) */
+	float links_height = NUMBER_OF_GUIDE_LINKS * SIDEBAR_ITEM_HEIGHT + (NUMBER_OF_GUIDE_LINKS - 1) * GUIDE_SIDEBAR_GAP;
+	float links_y = BODY_BOTTOM - links_height;
+	struct guide_rect area = { SIDEBAR_LEFT, BODY_Y, SIDEBAR_WIDTH, links_y - SIDEBAR_LINKS_GAP - BODY_Y };
+	struct guide_rect links_area = { SIDEBAR_LEFT, links_y, SIDEBAR_WIDTH, links_height };
 	struct guide_sidebar_layout layout;
 	short sections[NUMBER_OF_SOCIAL_SECTIONS], count = sections_shown(sections), index;
-	float size = 9.5f;
 
 	guide_layout_sidebar(area, count, SIDEBAR_ITEM_HEIGHT, &layout);
 	for (index = 0; index < layout.count; index++)
 	{
-		struct guide_rect const *item = &layout.items[index];
 		boolean shown = sections[index] == guide.section;
-		char const *name = social_section_name(sections[index]);
-		char fitted[48];
 
-		if (shown && guide.sidebar)
-			ui_style_row(item->x, item->y, item->width, item->height, TRUE);
-		else if (shown)
-			ui_style_row_chosen(item->x, item->y, item->width, item->height);
-		/* (a long name in a narrow sidebar: smaller, never past its edge) */
-		guide_layout_fit(name, item->width - 20, size, measure_menu_font, NULL, 0, fitted, sizeof(fitted));
-		if (shown)
-		{
-			ui_overlay_text_glow(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
-				0xFFFFFFFF, COLOR_PROMPT_GLOW, fitted);
-		}
-		else
-		{
-			ui_overlay_text(UI_FONT_MENU, size, item->x + 10, item->y + (item->height - size) * 0.5f, UI_ALIGN_LEFT,
-				ui_style_color(UI_COLOR_TAB), fitted);
-		}
-		target_add(item->x, item->y, item->x + item->width, item->y + item->height, _target_tab, sections[index]);
+		render_sidebar_item(&layout.items[index], social_section_name(sections[index]), shown,
+			shown && guide.sidebar && !guide.sidebar_link, _target_tab, sections[index]);
+	}
+	ui_overlay_rect(SIDEBAR_LEFT + 10, links_y - SIDEBAR_LINKS_GAP * 0.5f, SIDEBAR_WIDTH - 20, 1, 0,
+		ui_style_color(UI_COLOR_RULE));
+	guide_layout_sidebar(links_area, NUMBER_OF_GUIDE_LINKS, SIDEBAR_ITEM_HEIGHT, &layout);
+	for (index = 0; index < layout.count; index++)
+	{
+		render_sidebar_item(&layout.items[index], guide_links[index].label, FALSE,
+			guide.sidebar && guide.sidebar_link == index + 1, _target_link, index);
 	}
 	/* (a faint line between them and the section) */
 	ui_overlay_rect(CONTENT_LEFT - 8, BODY_Y, 1, BODY_BOTTOM - BODY_Y, 0, ui_style_color(UI_COLOR_RULE));
@@ -5340,7 +5564,8 @@ static void item_row(struct friend_item const *item, struct social_row *row)
 		struct social_friend const *buddy = &friends_state.friends[item->index];
 
 		social_copy_text(row->tag, sizeof(row->tag), social_name(buddy->display, buddy->handle));
-		social_friend_status(buddy, row->status, sizeof(row->status));
+		/* (a friend in another title: "Playing <its name>") */
+		social_friend_status_in(buddy, title_current(), row->status, sizeof(row->status));
 		row->state = buddy->playing ? SOCIAL_STATE_IN_GAME : buddy->online ? SOCIAL_STATE_ONLINE : SOCIAL_STATE_OFFLINE;
 		break;
 	}
@@ -5440,7 +5665,7 @@ static void render_friends(void)
 	if (!guide.friends_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, center, (BODY_Y + BODY_BOTTOM) * 0.5f - 6, UI_ALIGN_CENTER,
-			guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach the site" : "Loading");
+			guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	friends_scroll();
@@ -5512,6 +5737,11 @@ static char const *voice_help(short setting)
 		return "The microphone isn't allowed. You can still listen.";
 	if (setting == _setting_voice_chat && voice_microphone() == _voice_microphone_missing)
 		return "No microphone found. You can still listen.";
+	/* (what voice is, under the rows that turn it on and pick who hears:
+	a volume's row needs no line, and this one read as if it were about
+	the volume) */
+	if (setting != _setting_voice_chat && setting != _setting_voice_channel)
+		return "";
 	return "Nothing is recorded.";
 }
 
@@ -5661,7 +5891,7 @@ static void render_clan(void)
 	if (!guide.clan_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, center, (BODY_Y + BODY_BOTTOM) * 0.5f - 6, UI_ALIGN_CENTER,
-			guide.clan_state == BROWSER_PROFILE_FAILED ? "Can't reach the site" : "Loading");
+			guide.clan_state == BROWSER_PROFILE_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	if (!guide.clan_count)
@@ -5748,7 +5978,7 @@ static void render_recent(void)
 	if (!guide.friends_loaded)
 	{
 		ui_style_text(UI_TEXT_LINE, (CONTENT_LEFT + CONTENT_RIGHT) * 0.5f, (BODY_Y + BODY_BOTTOM) * 0.5f - 6,
-			UI_ALIGN_CENTER, guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach the site" : "Loading");
+			UI_ALIGN_CENTER, guide.friends_status == BROWSER_SOCIAL_FAILED ? "Can't reach Delta" : "Loading");
 		return;
 	}
 	if (!count)
@@ -6114,6 +6344,12 @@ static void render_party(void)
 	char text[96], code[16];
 	boolean any_list = FALSE;
 
+	if (party_offline())
+	{
+		ui_style_text(UI_TEXT_LINE, (CONTENT_LEFT + CONTENT_RIGHT) * 0.5f, (BODY_Y + BODY_BOTTOM) * 0.5f - 14,
+			UI_ALIGN_CENTER, "Internet play is off.");
+		return;
+	}
 	/* (the list as it is now, the row on the item it was on, and as drawn
 	for the taps) */
 	party_selection_keep();
@@ -6504,6 +6740,11 @@ static short prompts_build(struct ui_style_prompt *prompts)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		word = guide_record_prompt();
 		break;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		word = guide_switch_prompt(in_game());
+		break;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		word = guide_workshop_prompt();
 		back = guide_workshop_in_page();
@@ -6884,6 +7125,7 @@ void guide_open(void)
 	guide.opened_time = system_milliseconds();
 	/* (the section has the d-pad, as it had) */
 	guide.sidebar = FALSE;
+	guide.sidebar_link = 0;
 	/* (the section last open, unless it isn't listed now: PLAYERS HERE
 	from a game since ended) */
 	if (!section_shown(guide.section))
@@ -6918,6 +7160,18 @@ void guide_open_party(void)
 	guide_open();
 	if (guide.open)
 		section_go(SOCIAL_SECTION_PARTY);
+}
+
+void guide_open_friends(void)
+{
+	guide_open();
+	if (guide.open)
+		section_go(SOCIAL_SECTION_FRIENDS);
+}
+
+boolean guide_signed_in(void)
+{
+	return friends_signed_in();
 }
 
 void guide_open_workshop(void)
@@ -7053,6 +7307,7 @@ void guide_update(boolean menu_open)
 	friends_update();
 	clan_update();
 	hint_update(menu_open);
+	failed_joins_note();
 	toasts_next();
 	recent_notice();
 	/* (a report's answer, and its clip: report_player.c) */
@@ -7072,7 +7327,12 @@ void guide_update(boolean menu_open)
 		guide.toast_time = system_milliseconds();
 	/* (debug.delta_open and debug.delta_toast: for screenshots and tests,
 	once a run) */
-	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded()))
+	if (!guide.debug_open_done && config_boolean("debug.delta_open") && (main_menu_is_active() || game_map_loaded())
+#ifdef HALO_GUIDE_SWITCH
+		/* (Halo 2's and Halo 3's own main menus load after this engine's) */
+		&& guide_switch_front_end_up()
+#endif
+		)
 	{
 		char const *wanted = config_string("debug.delta_section");
 		short section;
@@ -7258,13 +7518,26 @@ static void handle(unsigned int pressed)
 static void sidebar_enter(void)
 {
 	guide.sidebar = TRUE;
+	guide.sidebar_link = 0;
+}
+
+/* a link under the sections, in the system's browser */
+static void link_open(short link)
+{
+	if (link < 0 || link >= NUMBER_OF_GUIDE_LINKS)
+		return;
+	platform_log("DELTA: opening %s", guide_links[link].url);
+	platform_open_url(guide_links[link].url);
+	message_set("Opened in your browser.");
 }
 
 /* the sections' d-pad: up and down the sections (each shown as the cursor
-reaches it), A or Right into the section, B closes the Guide */
+reaches it) and on down to the links under them, A or Right into the
+section (A on a link opens it), B closes the Guide */
 static void sidebar_handle(unsigned int pressed)
 {
 	short sections[NUMBER_OF_SOCIAL_SECTIONS], count = sections_shown(sections), at = 0, index;
+	short link = (short)(guide.sidebar_link - 1);
 
 	for (index = 0; index < count; index++)
 	{
@@ -7276,20 +7549,44 @@ static void sidebar_handle(unsigned int pressed)
 		guide_close();
 		return;
 	}
+	if (link >= 0 && (pressed & GUIDE_INPUT_A))
+	{
+		link_open(link);
+		return;
+	}
 	if (pressed & (GUIDE_INPUT_A | GUIDE_INPUT_RIGHT))
 	{
 		guide.sidebar = FALSE;
+		guide.sidebar_link = 0;
 		return;
 	}
 	if (pressed & (GUIDE_INPUT_LEFT_BUMPER | GUIDE_INPUT_RIGHT_BUMPER))
 	{
+		guide.sidebar_link = 0;
 		section_go((short)(guide.section + ((pressed & GUIDE_INPUT_RIGHT_BUMPER) ? 1 : -1)));
+		return;
+	}
+	if (link >= 0)
+	{
+		/* (up from the first link: the last section) */
+		if ((pressed & GUIDE_INPUT_UP) && link == 0)
+		{
+			guide.sidebar_link = 0;
+			if (count > 0)
+				section_go(sections[count - 1]);
+		}
+		else if (pressed & GUIDE_INPUT_UP)
+			guide.sidebar_link--;
+		else if ((pressed & GUIDE_INPUT_DOWN) && link + 1 < NUMBER_OF_GUIDE_LINKS)
+			guide.sidebar_link++;
 		return;
 	}
 	if ((pressed & GUIDE_INPUT_UP) && at > 0)
 		section_go(sections[at - 1]);
 	else if ((pressed & GUIDE_INPUT_DOWN) && at + 1 < count)
 		section_go(sections[at + 1]);
+	else if ((pressed & GUIDE_INPUT_DOWN) && NUMBER_OF_GUIDE_LINKS > 0)
+		guide.sidebar_link = 1;
 }
 
 /* whether Left goes to the sections: nothing in the section takes it now
@@ -7588,6 +7885,78 @@ static boolean scroll_bars_pointer(struct halo_ui_pointer const *pointer)
 	return taken != 0;
 }
 
+/* (ui_widget.c's sounds of the menus: the cursor's) */
+enum
+{
+	GUIDE_SOUND_CURSOR = 1,
+};
+
+/* the mouse moved onto a row: the row is chosen, as the game lobby's and
+Online Games' are; nothing is done to it (its click does that). Not the
+touchscreen (a tap chooses first), an open options box's row behind it, or
+WORKSHOP's rows (its own). */
+static void pointer_hover(struct halo_ui_pointer const *pointer)
+{
+	short index;
+
+	if (!pointer->moved || pointer->touch || (pointer->x == guide.pointer_x && pointer->y == guide.pointer_y))
+		return;
+	guide.pointer_x = pointer->x;
+	guide.pointer_y = pointer->y;
+	if (guide.about || guide.options || guide.recent_options || guide.section == SOCIAL_SECTION_WORKSHOP ||
+		guide_workshop_link_modal() || guide_logs_modal())
+	{
+		return;
+	}
+	for (index = 0; index < guide.target_count; index++)
+	{
+		struct guide_target const *target = &guide.targets[index];
+
+		if (pointer->x < target->x0 || pointer->x >= target->x1 || pointer->y < target->y0 || pointer->y >= target->y1)
+			continue;
+		if (target->kind != _target_row && target->kind != _target_setting)
+			return;
+		if (guide.row[guide.section] == target->index && !guide.sidebar)
+			return;
+		if (target->kind == _target_row && guide.section == SOCIAL_SECTION_PARTY)
+		{
+			party_selection_keep();
+			/* (the list changed since it was drawn: another item's place) */
+			if (!party_tap_lands(target->index))
+			{
+				party_selection_remember();
+				return;
+			}
+			guide.party_armed = NONE;
+			guide.row[guide.section] = target->index;
+			party_selection_remember();
+		}
+		else if (target->kind == _target_row && guide.section == SOCIAL_SECTION_CLAN)
+		{
+			guide.armed = NONE;
+			guide.row[guide.section] = target->index;
+			clan_chosen_remember();
+		}
+		else if (target->kind == _target_row && guide.section == SOCIAL_SECTION_FRIENDS)
+		{
+			guide.armed = NONE;
+			guide.row[guide.section] = target->index;
+			chosen_remember();
+		}
+		else
+		{
+			if (guide.section == SOCIAL_SECTION_RECENT)
+				guide.recent_armed = NONE;
+			guide.row[guide.section] = target->index;
+		}
+		guide.sidebar = FALSE;
+		/* (the cursor's sound, as the menus' rows have it: only a change
+		of the choice gets here) */
+		ui_play_audio_feedback_sound(GUIDE_SOUND_CURSOR);
+		return;
+	}
+}
+
 void guide_pointer(struct halo_ui_pointer const *pointer)
 {
 	short index;
@@ -7622,6 +7991,7 @@ void guide_pointer(struct halo_ui_pointer const *pointer)
 		for (step = 0; step < ABS(pointer->wheel_steps); step++)
 			handle(pointer->wheel_steps > 0 ? GUIDE_INPUT_UP : GUIDE_INPUT_DOWN);
 	}
+	pointer_hover(pointer);
 	if (!pointer->left_clicks)
 		return;
 	if (guide.about && guide.about_view.licenses_x1 > guide.about_view.licenses_x0 &&
@@ -7794,6 +8164,9 @@ void guide_pointer(struct halo_ui_pointer const *pointer)
 		case _target_logs:
 			guide_logs_modal_click(target->index);
 			break;
+		case _target_link:
+			link_open(target->index);
+			break;
 		}
 		return;
 	}
@@ -7898,6 +8271,11 @@ static void guide_render_frame(void)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		guide_record_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, TRUE);
 		break;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		guide_switch_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, TRUE, in_game());
+		break;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		guide_workshop_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, workshop_target);
 		break;

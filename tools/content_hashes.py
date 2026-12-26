@@ -36,6 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DRIVER = ROOT / "tools" / "content_hashes.c"
 SRC = ROOT / "port" / "linux" / "src"
 GAME = ROOT / "port" / "linux" / "game"
+# (the content module's units, port/common/content)
+CONTENT = ROOT / "port" / "common" / "content" / "game"
 MONOCYPHER = ROOT / "port" / "third_party" / "monocypher"
 STB = ROOT / "port" / "third_party" / "stb"
 
@@ -85,7 +87,7 @@ def run(binary, *arguments, env=None):
     return result.stdout
 
 
-CONTENT_SHA256 = GAME / "content_sha256.c"
+CONTENT_SHA256 = CONTENT / "content_sha256.c"
 SHA256_BUILDS = {
     "p2p": ["-DGOLDEN_SHA256_P2P", "-D__HALO_LINUX_PLATFORM_H", "-D__HALO_LINUX_POSIX_H", "-include", "@PRELUDE@", f"-I{SRC}",
             f"-I{MONOCYPHER}", str(SRC / "p2p_crypto.c"), str(MONOCYPHER / "monocypher.c"),
@@ -109,10 +111,10 @@ def sha256_names():
 
 
 VORBIS_BUILD = ["-DGOLDEN_VORBIS", "-DHALO_CUSTOM_EDITION", "-DHALO_MCC=1", f"-I{STB}", f"-I{GAME}",
-                *(str(GAME / name) for name in ("ce_vorbis.c", "mcc_vorbis.c", "content_vorbis.c")
-                  if (GAME / name).exists())]
+                *(str(folder / name) for folder, name in ((GAME, "ce_vorbis.c"), (GAME, "mcc_vorbis.c"), (CONTENT, "content_vorbis.c"))
+                  if (folder / name).exists())]
 
-CONTENT_AUDIO = GAME / "content_audio.c"
+CONTENT_AUDIO = CONTENT / "content_audio.c"
 ADPCM_EXPAND = "content_ima_expand" if CONTENT_AUDIO.exists() else "ima_expand"
 ADPCM_UNITS = [f"-I{GAME}", str(CONTENT_AUDIO)] if CONTENT_AUDIO.exists() else []
 
@@ -144,7 +146,13 @@ def adpcm_code():
     start = mcc.index("struct mcc_ima {")
     code.append(mcc[start:mcc.index("static int mcc_ima_advance", start)])
     code.append(function(mcc, "mcc_ima_advance"))
-    code.append(function(mcc, "mcc_ima_quantize"))
+    if re.search(r"^static [\w *]+\bmcc_ima_quantize\(", mcc, re.M):
+        code.append(function(mcc, "mcc_ima_quantize"))
+    else:
+        # (MCC's coder writes its blocks with content_audio.c's encoder now,
+        # whose quantizer is the same one)
+        code.append("static unsigned mcc_ima_quantize(struct mcc_ima *state, int sample)\n"
+                    "{\n    return content_ima_quantize(sample, &state->value, &state->step);\n}\n")
     if CONTENT_AUDIO.exists():
         code.insert(0, '#include "content_audio.h"')
     return "\n".join(code)
