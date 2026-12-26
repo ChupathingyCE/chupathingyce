@@ -1454,14 +1454,18 @@ INT WSAAPI XNetXnAddrToInAddr(const XNADDR *address, const XNKID *key_identifier
 }
 
 /* this machine's system link address: network.address, else the first
-non-loopback IPv4 address */
+non-loopback IPv4 address, else 127.0.0.1 when only loopback is up (a
+container or a network namespace of its own): the link is up on it, as it
+is with network.address set to a loopback address */
 static unsigned long title_address(void)
 {
 	unsigned long override;
+	unsigned long ip;
 
 	if (local_address_setting(&override))
 		return override;
-	return posix_local_ipv4_address();
+	ip = posix_local_ipv4_address();
+	return ip ? ip : loopback_address();
 }
 
 DWORD WSAAPI XNetGetTitleXnAddr(XNADDR *address)
