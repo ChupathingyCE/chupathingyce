@@ -62,6 +62,7 @@ Called each frame from game_stats_update (main.c).
 #include "../src/event_log.h"
 #include "../src/delta_maps.h"
 #include "delta.h"
+#include "titles.h"
 #include "../src/map_report.h"
 #include "../src/posix.h"
 #if HALO_MPBOTS
@@ -563,6 +564,10 @@ static void begin_game(long tick)
 		if (dot)
 			*dot = 0;
 	}
+	/* (Project Ark's games say their title, "halo2" or "halo3"; Halo 1's
+	none: titles.h) */
+	if (titles_report_key(title_current()))
+		snprintf(game.title, sizeof(game.title), "%s", titles_report_key(title_current()));
 	if (browser_dedicated())
 		snprintf(game.platform + strlen(game.platform), sizeof(game.platform) - strlen(game.platform), "%s",
 			game.platform[0] ? "-server" : "server");
