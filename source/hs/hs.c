@@ -2852,7 +2852,7 @@ symbols in this file:
 #include "mcc_scripts.h"
 #include "mcc_syntax.h"
 #include "lua_scripting.h" /* port: Lua's execute_script functions (port/linux/game/lua_scripting.c) */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 
 /* ---------- constants */
 
@@ -18352,7 +18352,7 @@ static boolean hs_compile_and_evaluate_command(
 	}
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls' commands ("ragdolls stats", and with
-	debug.ragdolls the tests': port/linux/game/ragdolls.c), which are no
+	debug.ragdolls the tests': port/common/modes/ragdolls/game/ragdolls.c), which are no
 	script's */
 	{
 		char const *text = hs_host_player_command(expression, "ragdolls");
