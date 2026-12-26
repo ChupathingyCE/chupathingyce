@@ -460,6 +460,13 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/modes/forge/game/forge_ai_tags.c -> build/linux/obj/port/common/modes/forge/game/forge_ai_tags.o
   port/common/modes/forge/game/forge_files.c -> build/linux/obj/port/common/modes/forge/game/forge_files.o
   port/common/modes/forge/game/forge_menu.c -> build/linux/obj/port/common/modes/forge/game/forge_menu.o
+  port/common/modes/mpbots/game/mpbots.c -> build/linux/obj/port/common/modes/mpbots/game/mpbots.o
+  port/common/modes/mpbots/game/mpbots_lobby.c -> build/linux/obj/port/common/modes/mpbots/game/mpbots_lobby.o
+  port/common/modes/mpbots/game/mpbots_roles.c -> build/linux/obj/port/common/modes/mpbots/game/mpbots_roles.o
+  port/common/modes/mpbots/game/mpbots_routes.c -> build/linux/obj/port/common/modes/mpbots/game/mpbots_routes.o
+  port/common/modes/mpbots/game/mpbots_squads.c -> build/linux/obj/port/common/modes/mpbots/game/mpbots_squads.o
+  port/common/modes/mpbots/game/mpbots_vantage.c -> build/linux/obj/port/common/modes/mpbots/game/mpbots_vantage.o
+  port/common/modes/ragdolls/game/ragdolls.c -> build/linux/obj/port/common/modes/ragdolls/game/ragdolls.o
   port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/linux/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/linux/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/linux/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -614,12 +621,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/menu_tags.c -> build/linux/obj/port/linux/game/menu_tags.o
   port/linux/game/moderation_screen.c -> build/linux/obj/port/linux/game/moderation_screen.o
   port/linux/game/modern_lighting_scene.c -> build/linux/obj/port/linux/game/modern_lighting_scene.o
-  port/linux/game/mpbots.c -> build/linux/obj/port/linux/game/mpbots.o
-  port/linux/game/mpbots_lobby.c -> build/linux/obj/port/linux/game/mpbots_lobby.o
-  port/linux/game/mpbots_roles.c -> build/linux/obj/port/linux/game/mpbots_roles.o
-  port/linux/game/mpbots_routes.c -> build/linux/obj/port/linux/game/mpbots_routes.o
-  port/linux/game/mpbots_squads.c -> build/linux/obj/port/linux/game/mpbots_squads.o
-  port/linux/game/mpbots_vantage.c -> build/linux/obj/port/linux/game/mpbots_vantage.o
   port/linux/game/msvc_comdat.c -> build/linux/obj/port/linux/game/msvc_comdat.o
   port/linux/game/muzzle_lighting.c -> build/linux/obj/port/linux/game/muzzle_lighting.o
   port/linux/game/needler_lighting.c -> build/linux/obj/port/linux/game/needler_lighting.o
@@ -657,7 +658,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/powerup_timers.c -> build/linux/obj/port/linux/game/powerup_timers.o
   port/linux/game/profile_names.c -> build/linux/obj/port/linux/game/profile_names.o
   port/linux/game/profile_screen.c -> build/linux/obj/port/linux/game/profile_screen.o
-  port/linux/game/ragdolls.c -> build/linux/obj/port/linux/game/ragdolls.o
   port/linux/game/render_enumerate.c -> build/linux/obj/port/linux/game/render_enumerate.o
   port/linux/game/render_interpolation.c -> build/linux/obj/port/linux/game/render_interpolation.o
   port/linux/game/report_player.c -> build/linux/obj/port/linux/game/report_player.o
@@ -1170,7 +1170,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   source/units/vehicles.c -> build/linux/obj/source/units/vehicles.o
 
 flags: --target=i686-linux-gnu -m32 -fno-pic -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -msse2 -mfpmath=sse -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -D_GLIBCXX_GTHREAD_USE_WEAK=0 -w -DNDEBUG -DHALO_JOLT -Iport/third_party/rukus -Iport/third_party/rukus/include
-  port/linux/game/physics_jolt.cpp -> build/linux/obj/port/linux/game/physics_jolt.o
+  port/common/modes/ragdolls/game/physics_jolt.cpp -> build/linux/obj/port/common/modes/ragdolls/game/physics_jolt.o
   port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.cpp -> build/linux/obj/port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.o
   port/third_party/rukus/Jolt/Core/Color.cpp -> build/linux/obj/port/third_party/rukus/Jolt/Core/Color.o
   port/third_party/rukus/Jolt/Core/Factory.cpp -> build/linux/obj/port/third_party/rukus/Jolt/Core/Factory.o

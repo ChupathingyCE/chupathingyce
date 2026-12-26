@@ -158,7 +158,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/render.h"
 #include "render/render_cameras_internal.h"
 
-#include "ragdolls.h"
+#include "../../../../linux/game/ragdolls.h"
 #include "physics_jolt.h"
 
 #include <math.h>
