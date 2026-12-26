@@ -1209,6 +1209,54 @@ static void h2_menu_hide_unavailable(struct h2_menu_file *f)
 
 static void h2_menu_messages_live_addition(struct h2_menu_file_screen *screen);
 
+/* (after MESSAGES' addition) XBOX LIVE's ONLINE GAMES row, right after
+CUSTOM GAME (CREATE PARTY on MCC's files): the server browser - public games
+and our servers -, which QUICK MATCH and OPTIMATCH open only where Delta
+matchmaking is down. Retail Halo 2 has the online search's screen (Kirk's
+Halo 2 decompilation, network_session_screens.cpp: the squad browser's
+online load) but no row that opens it: its XBOX LIVE list is Quick Match,
+OptiMatch, Custom Game and Downloads (menu_screens.cpp's
+c_xbox_live_menu_list). The name is Halo 1's and Halo 3's list's */
+static void h2_menu_online_games_live_addition(struct h2_menu_file_screen *screen)
+{
+	long at, k;
+
+	if (screen->item_count <= 0 || screen->item_count >= H2_MENU_MAXIMUM_ITEMS)
+		return;
+	for (k = 0; k < screen->item_count; k++)
+	{
+		if (!strcmp(screen->item_ids[k], "ark_online_games"))
+			return;
+	}
+	for (at = 0; at < screen->item_count && strcmp(screen->item_ids[at], "custom_game"); at++)
+		;
+	at = at < screen->item_count ? at + 1 : screen->item_count;
+	for (k = screen->item_count; k > at; k--)
+	{
+		memcpy(screen->items[k], screen->items[k - 1], sizeof(screen->items[0]));
+		memcpy(screen->item_ids[k], screen->item_ids[k - 1], sizeof(screen->item_ids[0]));
+		memcpy(screen->descriptions[k], screen->descriptions[k - 1], sizeof(screen->descriptions[0]));
+	}
+	/* (in the case of the row above it, as MESSAGES') */
+	{
+		char const *beside = screen->items[at > 0 ? at - 1 : 0];
+		boolean capitals = beside[0] != 0;
+
+		for (k = 0; beside[k]; k++)
+		{
+			if (beside[k] >= 'a' && beside[k] <= 'z')
+				capitals = FALSE;
+		}
+		snprintf(screen->items[at], H2_MENU_WORDS, "%s", h2_menu_words(capitals ? N_("ONLINE GAMES") : N_("Online Games")));
+	}
+	snprintf(screen->item_ids[at], sizeof(screen->item_ids[0]), "%s", "ark_online_games");
+	snprintf(screen->descriptions[at], sizeof(screen->descriptions[0]), "%s",
+		h2_menu_words(N_("Public games and our servers. Pick one to join.")));
+	screen->item_count++;
+	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
+		screen->list_visible = (short)screen->item_count;
+}
+
 static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 {
 	static char const *const rows[][2] = { { "ark_media", N_("MEDIA") }, { "ark_modes", N_("EXTRAS") } };
@@ -1219,6 +1267,13 @@ static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
 	{
 		if (!strcmp(screen->item_ids[k], "campaign"))
 			h2_menu_words_english = !strcmp(screen->items[k], "CAMPAIGN");
+	}
+	/* (MCC's files call System Link's row NETWORK, read as the internet's
+	games: its own name, as the Xbox's files have it) */
+	for (k = 0; k < screen->item_count; k++)
+	{
+		if (!strcmp(screen->item_ids[k], "systemlink") && (!strcmp(screen->items[k], "NETWORK") || !strcmp(screen->items[k], "Network")))
+			snprintf(screen->items[k], H2_MENU_WORDS, "%s", screen->items[k][1] == 'E' ? h2_menu_words(N_("SYSTEM LINK")) : h2_menu_words(N_("System Link")));
 	}
 	for (quit = 0; quit < screen->item_count && strcmp(screen->item_ids[quit], "quit"); quit++)
 		;
@@ -1549,6 +1604,7 @@ static void h2_menu_load(void)
 		h2_menu_video_additions(&f->screens[H2_MENU_SCREEN_VIDEO]);
 		h2_menu_hide_unavailable(f);
 		h2_menu_messages_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
+		h2_menu_online_games_live_addition(&f->screens[H2_MENU_SCREEN_LIVE]);
 		/* (the lobby's loads too: the lobby is shown over the main menu, and
 		its load clears the focus the main menu comes back with) */
 		if (h2_menu_main_chosen[0])
@@ -6118,6 +6174,7 @@ static void h2_menu_pause_choose(short screen, char const *id)
 }
 
 static void h2_menu_browser_open(void);
+static void h2_menu_online_games_open(void);
 static void h2_menu_browser_choose(long item);
 static void h2_menu_keyboard_open(void);
 
@@ -7463,6 +7520,14 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu_messages_open();
 				return;
 			}
+			/* (ONLINE GAMES: the server browser, at all times -
+			h2_menu_online_games_live_addition) */
+			if (!strcmp(id, "ark_online_games"))
+			{
+				h2_menu_sound(_h2_menu_sound_forward);
+				h2_menu_online_games_open();
+				return;
+			}
 			/* (CLAN: Halo 2's own row, Delta's clans - h2_menu_clans.inc) */
 			if (!strcmp(id, "clan"))
 			{
@@ -7484,7 +7549,7 @@ static void h2_menu_choose(short screen, long item)
 			}
 			if (!strcmp(id, "optimatch"))
 			{
-				h2_menu_browser_open();
+				h2_menu_online_games_open();
 				return;
 			}
 			if (!strcmp(id, "quickmatch"))
@@ -8348,6 +8413,23 @@ static void h2_menu_browser_choose(long item)
 	h2_menu.returning = TRUE;
 	h2_menu.away = FALSE;
 	main_goto_main_menu();
+}
+
+/* XBOX LIVE's ONLINE GAMES (and OptiMatch without Delta matchmaking): the
+game list's Halo 2 games, on the files' own screen for it - MCC's (Vista's)
+LIVE GAME BROWSER; the Xbox's files have none, and there the online search
+is retail's own: AVAILABLE GAMES, System Link's screen, which retail opens
+online too (Kirk's Halo 2 decompilation: the squad browser's online load) */
+static void h2_menu_online_games_open(void)
+{
+	h2_menu.game_kind = 2;
+	if (!h2_menu.file->screens[H2_MENU_SCREEN_BROWSER].header[0] &&
+		h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].header[0])
+	{
+		h2_menu_squad_open_online();
+		return;
+	}
+	h2_menu_browser_open();
 }
 
 /* ---- System Link's AVAILABLE GAMES: its search, its rows, its join */
