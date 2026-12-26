@@ -2376,6 +2376,7 @@ static const struct
 	{ "display.ray_tracing_quality", "ray tracing's, parked" },
 	/* (written by the game itself) */
 	{ "display.metal_asked", "the game's own record" },
+	{ "network.map_share_asked", "the game's own record" },
 	{ "game.defaults_answered", "the game's own record" },
 	{ "delta.hint_shown", "the game's own record" },
 	{ "display.duct_tape_logo", "a main menu secret" },
