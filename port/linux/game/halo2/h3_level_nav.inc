@@ -369,7 +369,11 @@ H3_ALIGN static void navf_forget(void)
 (the campaign's and the menu's are left as they are) */
 H3_ALIGN static boolean navf_wanted(struct build *build)
 {
-	char const *name = h3_cache_tag_name(build->cache, build->scenario);
+	/* (the scenario named by its tag's index: build->scenario is its data's address, which names no tag
+	- every level, the campaign's included, took the floors, and a mission's part made on the worker
+	took minutes) */
+	long scenario = h3_cache_find_tag(build->cache, 'scnr', NULL);
+	char const *name = scenario != NONE ? h3_cache_tag_name(build->cache, scenario) : NULL;
 
 	if (env_float("HALO_H3_NAV_FLOORS", 1.0f) == 0.0f || build->menu_level || !name)
 		return FALSE;

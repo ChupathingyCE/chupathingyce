@@ -877,6 +877,22 @@ int update_can_start(const char *path, char *reason, int reason_size)
 		snprintf(reason, (size_t)reason_size, "it isn't executable");
 		return 0;
 	}
+	/* (a program, by its first bytes: an ELF file, or a script; an empty or
+	cut-short file is caught here, before the restart, and the old version
+	is put back: updater.c) */
+	{
+		unsigned char start[4] = { 0 };
+		FILE *file = fopen(path, "rb");
+		size_t got = file ? fread(start, 1, sizeof(start), file) : 0;
+
+		if (file)
+			fclose(file);
+		if (!(got == 4 && !memcmp(start, "\x7f" "ELF", 4)) && !(got >= 2 && start[0] == '#' && start[1] == '!'))
+		{
+			snprintf(reason, (size_t)reason_size, "it isn't a program");
+			return 0;
+		}
+	}
 	return 1;
 }
 
