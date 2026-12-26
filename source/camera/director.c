@@ -118,7 +118,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "director.h"
-#include "mcc_camera.h" /* port: port/linux/game/mcc_camera.c */
+#include "mcc_camera.h" /* port: port/common/mcc/game/mcc_camera.c */
 #include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 

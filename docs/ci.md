@@ -2,7 +2,7 @@
 
 | Workflow | When | What |
 |---|---|---|
-| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks, and the compile flags of every Linux and Android unit. `ci-ok` sums them up |
+| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks (and linked again without link-time optimization, as a developer builds it), and the compile flags of every Linux and Android unit. `ci-ok` sums them up |
 | Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
 | iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |

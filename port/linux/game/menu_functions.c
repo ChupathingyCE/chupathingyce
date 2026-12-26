@@ -1241,6 +1241,13 @@ static void settings_help(struct widget_instance *list)
 		ustrncpy(text, string ? string : L"", NETWORK_HELP_LENGTH - 1);
 		text[NETWORK_HELP_LENGTH - 1] = 0;
 #ifdef MENU_INSTALL_UPDATE
+		/* (started by RecompLauncher, which keeps the game up to date: UPDATES
+		and its rows say so, and nothing there checks or installs) */
+		if (row && updater_launcher_managed() && (!strcmp(row->name, "op_link_updates") ||
+			!strcmp(row->name, "op_auto") || !strcmp(row->name, "op_channel")))
+		{
+			help_wrapped(text, UPDATER_LAUNCHER_LINE ".", NETWORK_HELP_LENGTH);
+		}
 		if (row && !strcmp(row->name, "op_install_update"))
 		{
 			char line[256];
