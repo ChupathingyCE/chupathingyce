@@ -130,7 +130,7 @@ symbols in this file:
 #include "opensauce_bsp_sets.h"
 #include "opensauce_scripts.h"
 #include "opensauce_transforms.h"
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "hs.h" /* port: hs_runtime_port_rebase_stacks (game_state_image_accept) */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
@@ -211,7 +211,7 @@ static game_state_before_load_proc before_load_procs[] =
 	object_bounds_cache_invalidate, HALO2(/* port: a Halo 2 level's physics props found again: their bodies are not these (ragdolls_props.c) */ ragdolls_props_reset,)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls let go: their bodies are not these
-	(port/linux/game/ragdolls.c) */
+	(port/common/modes/ragdolls/game/ragdolls.c) */
 	ragdolls_reset,
 #endif
 };

@@ -552,7 +552,7 @@ static void mpbots_tactics_leave(long bot_index, short why)
 		state->hold_tick ? (double)(now - state->hold_tick) / TICKS_PER_SECOND : 0.0,
 		weapon != _mpbots_precision_none ? ", there for its " : "", weapon != _mpbots_precision_none ? mpbots_precision_name(weapon) : "");
 	/* (debug: HALO_MPBOT_TRACE, each bot off its vantage point, why, its weapon) */
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 	{
 		struct player_datum *player = player_try_and_get(state->player_index);
 		long weapon_index = player ? mpbots_tactics_weapon(player->unit_index) : NONE;

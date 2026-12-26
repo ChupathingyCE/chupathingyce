@@ -153,7 +153,7 @@ def test_the_hosts_bots_go_to_the_new_host():
     bots = take[take.index("#if HALO_MPBOTS"):take.index("#endif")]
     assert bots.index("h3hm.expected[machine_index] = FALSE;") < bots.index("mpbots_set_machine(h3hm.bots[index].bot_index, machine_index);")
     assert "mpbots_lobby_take_over(bots);" in bots
-    lobby = read(GAME / "mpbots_lobby.c")
+    lobby = read(ROOT / "port" / "common" / "modes" / "mpbots" / "game" / "mpbots_lobby.c")
     kept = function(lobby, "void mpbots_lobby_take_over(long count)")
     assert "mpbots_lobby.server = global_network_game_server_get();" in kept
     # (the Halo 2 / Halo 3 mode builds alone: a build without the modes has none of it)

@@ -260,6 +260,13 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_ai_tags.o
   build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_files.o
   build/macos/lp64/port/common/modes/forge/game/forge_menu.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_menu.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_lobby.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_lobby.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_roles.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_roles.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_routes.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_squads.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/macos/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/macos/obj-arm64/port/common/modes/ragdolls/game/ragdolls.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -414,12 +421,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/menu_tags.c -> build/macos/obj-arm64/port/linux/game/menu_tags.o
   build/macos/lp64/port/linux/game/moderation_screen.c -> build/macos/obj-arm64/port/linux/game/moderation_screen.o
   build/macos/lp64/port/linux/game/modern_lighting_scene.c -> build/macos/obj-arm64/port/linux/game/modern_lighting_scene.o
-  build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-arm64/port/linux/game/mpbots.o
-  build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-arm64/port/linux/game/mpbots_lobby.o
-  build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-arm64/port/linux/game/mpbots_roles.o
-  build/macos/lp64/port/linux/game/mpbots_routes.c -> build/macos/obj-arm64/port/linux/game/mpbots_routes.o
-  build/macos/lp64/port/linux/game/mpbots_squads.c -> build/macos/obj-arm64/port/linux/game/mpbots_squads.o
-  build/macos/lp64/port/linux/game/mpbots_vantage.c -> build/macos/obj-arm64/port/linux/game/mpbots_vantage.o
   build/macos/lp64/port/linux/game/msvc_comdat.c -> build/macos/obj-arm64/port/linux/game/msvc_comdat.o
   build/macos/lp64/port/linux/game/muzzle_lighting.c -> build/macos/obj-arm64/port/linux/game/muzzle_lighting.o
   build/macos/lp64/port/linux/game/needler_lighting.c -> build/macos/obj-arm64/port/linux/game/needler_lighting.o
@@ -457,7 +458,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/powerup_timers.c -> build/macos/obj-arm64/port/linux/game/powerup_timers.o
   build/macos/lp64/port/linux/game/profile_names.c -> build/macos/obj-arm64/port/linux/game/profile_names.o
   build/macos/lp64/port/linux/game/profile_screen.c -> build/macos/obj-arm64/port/linux/game/profile_screen.o
-  build/macos/lp64/port/linux/game/ragdolls.c -> build/macos/obj-arm64/port/linux/game/ragdolls.o
   build/macos/lp64/port/linux/game/render_enumerate.c -> build/macos/obj-arm64/port/linux/game/render_enumerate.o
   build/macos/lp64/port/linux/game/render_interpolation.c -> build/macos/obj-arm64/port/linux/game/render_interpolation.o
   build/macos/lp64/port/linux/game/report_player.c -> build/macos/obj-arm64/port/linux/game/report_player.o
@@ -940,7 +940,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/source/units/vehicles.c -> build/macos/obj-arm64/source/units/vehicles.o
 
 flags: --target=arm64-apple-macos13.0 -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -D_GLIBCXX_GTHREAD_USE_WEAK=0 -w -DNDEBUG -DHALO_JOLT -Iport/third_party/rukus -Iport/third_party/rukus/include
-  port/linux/game/physics_jolt.cpp -> build/macos/obj-arm64/port/linux/game/physics_jolt.o
+  port/common/modes/ragdolls/game/physics_jolt.cpp -> build/macos/obj-arm64/port/common/modes/ragdolls/game/physics_jolt.o
   port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.cpp -> build/macos/obj-arm64/port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.o
   port/third_party/rukus/Jolt/Core/Color.cpp -> build/macos/obj-arm64/port/third_party/rukus/Jolt/Core/Color.o
   port/third_party/rukus/Jolt/Core/Factory.cpp -> build/macos/obj-arm64/port/third_party/rukus/Jolt/Core/Factory.o
@@ -1688,6 +1688,13 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_ai_tags.o
   build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_files.o
   build/macos/lp64/port/common/modes/forge/game/forge_menu.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_menu.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_lobby.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_lobby.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_roles.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_roles.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_routes.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_squads.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/macos/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/macos/obj-x86_64/port/common/modes/ragdolls/game/ragdolls.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -1842,12 +1849,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/menu_tags.c -> build/macos/obj-x86_64/port/linux/game/menu_tags.o
   build/macos/lp64/port/linux/game/moderation_screen.c -> build/macos/obj-x86_64/port/linux/game/moderation_screen.o
   build/macos/lp64/port/linux/game/modern_lighting_scene.c -> build/macos/obj-x86_64/port/linux/game/modern_lighting_scene.o
-  build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-x86_64/port/linux/game/mpbots.o
-  build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-x86_64/port/linux/game/mpbots_lobby.o
-  build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-x86_64/port/linux/game/mpbots_roles.o
-  build/macos/lp64/port/linux/game/mpbots_routes.c -> build/macos/obj-x86_64/port/linux/game/mpbots_routes.o
-  build/macos/lp64/port/linux/game/mpbots_squads.c -> build/macos/obj-x86_64/port/linux/game/mpbots_squads.o
-  build/macos/lp64/port/linux/game/mpbots_vantage.c -> build/macos/obj-x86_64/port/linux/game/mpbots_vantage.o
   build/macos/lp64/port/linux/game/msvc_comdat.c -> build/macos/obj-x86_64/port/linux/game/msvc_comdat.o
   build/macos/lp64/port/linux/game/muzzle_lighting.c -> build/macos/obj-x86_64/port/linux/game/muzzle_lighting.o
   build/macos/lp64/port/linux/game/needler_lighting.c -> build/macos/obj-x86_64/port/linux/game/needler_lighting.o
@@ -1885,7 +1886,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/powerup_timers.c -> build/macos/obj-x86_64/port/linux/game/powerup_timers.o
   build/macos/lp64/port/linux/game/profile_names.c -> build/macos/obj-x86_64/port/linux/game/profile_names.o
   build/macos/lp64/port/linux/game/profile_screen.c -> build/macos/obj-x86_64/port/linux/game/profile_screen.o
-  build/macos/lp64/port/linux/game/ragdolls.c -> build/macos/obj-x86_64/port/linux/game/ragdolls.o
   build/macos/lp64/port/linux/game/render_enumerate.c -> build/macos/obj-x86_64/port/linux/game/render_enumerate.o
   build/macos/lp64/port/linux/game/render_interpolation.c -> build/macos/obj-x86_64/port/linux/game/render_interpolation.o
   build/macos/lp64/port/linux/game/report_player.c -> build/macos/obj-x86_64/port/linux/game/report_player.o
@@ -2368,7 +2368,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/source/units/vehicles.c -> build/macos/obj-x86_64/source/units/vehicles.o
 
 flags: --target=x86_64-apple-macos13.0 -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -D_GLIBCXX_GTHREAD_USE_WEAK=0 -w -DNDEBUG -DHALO_JOLT -Iport/third_party/rukus -Iport/third_party/rukus/include
-  port/linux/game/physics_jolt.cpp -> build/macos/obj-x86_64/port/linux/game/physics_jolt.o
+  port/common/modes/ragdolls/game/physics_jolt.cpp -> build/macos/obj-x86_64/port/common/modes/ragdolls/game/physics_jolt.o
   port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.cpp -> build/macos/obj-x86_64/port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.o
   port/third_party/rukus/Jolt/Core/Color.cpp -> build/macos/obj-x86_64/port/third_party/rukus/Jolt/Core/Color.o
   port/third_party/rukus/Jolt/Core/Factory.cpp -> build/macos/obj-x86_64/port/third_party/rukus/Jolt/Core/Factory.o
