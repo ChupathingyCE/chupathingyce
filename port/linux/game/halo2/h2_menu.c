@@ -455,6 +455,8 @@ captures (DSpjdJPnRxw) and an emulator's of a full background show it - the earl
 #define H2_MENU_APPEARANCE_SWATCH_TALL 36.0f
 /* (a colour row's value: left of its swatch) */
 #define H2_MENU_APPEARANCE_VALUE_SHIFT (-104.0f)
+/* (MCC's files: APPEARANCE's rows apart, h2_menu_draw_screen) */
+#define H2_MENU_APPEARANCE_MCC_ROW 40.0f
 /* (APPEARANCE's choosers - CHOOSE COLOR, CHOOSE PLAYER EMBLEM,
 CHOOSE EMBLEM BACKGROUND, PLAYER MODEL: each a dialog of its own over
 APPEARANCE's lower half, in its list's place, the emblem, the name bar and
@@ -4323,6 +4325,12 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	long focus = h2_menu.focus[index];
 	real height = skin && skin->item_height > 0 ? (real)skin->item_height : 50.0f;
 
+	/* (APPEARANCE on MCC's files: its seven rows - playlist_listing's
+	skin, 43 units a row by its words' bounds - 40 apart, so the last,
+	Emblem Background, sits inside the list's frame, not across its edge) */
+	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_xbox() && height > H2_MENU_APPEARANCE_MCC_ROW)
+		height = H2_MENU_APPEARANCE_MCC_ROW;
+
 	/* (the co-op sign-in: no list - its items are its quarters' words,
 	h2_menu_signin_draw_text -; its header and button key in the default
 	list skin's font, as the other screens') */
@@ -5026,7 +5034,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	/* (APPEARANCE: the profile's emblem, whole, in the
 	square at the upper left, its name beside it, and each colour row's
 	colour at the row's right - where the Xbox shows them (public captures);
-	its turning player model is not drawn) */
+	its turning player model is drawn after the frame, h2_menu_model_render) */
 	if (index == H2_MENU_SCREEN_APPEARANCE && !h2_menu_motion_out && h2_emblem_available())
 	{
 		struct h2_emblem emblem;
@@ -10421,7 +10429,8 @@ boolean h2_menu_takes_pad(void)
 boolean h2_menu_pause_test(char const *id);
 extern unsigned long halo_map_generation;
 /* ---- APPEARANCE's turning player model, as the retail
-Xbox game shows it (public captures of APPEARANCE): the
+Xbox game shows it (public captures of APPEARANCE), on the Xbox's files and
+MCC's (in the bracket at the screen's lower right there): the
 profile's model - mainmenu.map's own appearance bipeds, alpha_masterchief
 and alpha_elite (its scenario's palette; the Spartan's masterchief if the
 level has no such) - in the profile's armour colours, standing at the
@@ -10487,7 +10496,7 @@ static boolean h2_menu_model_wanted(void)
 	char const *setting = getenv("HALO_H2_MENU_MODEL");
 	short top;
 
-	if ((setting && !strcmp(setting, "0")) || !h2_menu_scene() || !h2_menu.loaded || !h2_menu_xbox() || !game_in_progress() ||
+	if ((setting && !strcmp(setting, "0")) || !h2_menu_scene() || !h2_menu.loaded || !game_in_progress() ||
 		h2_menu.depth < 1)
 	{
 		return FALSE;
