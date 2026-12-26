@@ -2955,6 +2955,35 @@ static void drawline(
 	return;
 }
 
+#ifdef HALO_PORT_CHAT
+/* port (#4033): a carnage report row's name with its color codes, in their
+colors (port/linux/game/chat.c, chat.colors), in its column from left to
+right, as drawline draws the row's text */
+static void postgame_draw_name(
+	wchar_t const *name,
+	long row_index,
+	short left,
+	short right,
+	long font_index,
+	real_argb_color const *color)
+{
+	rectangle2d bounds = render.camera.window_bounds;
+	long line_height = 18;
+	long line_spacing = 8;
+
+	offset_rectangle2d(
+		&bounds,
+		-render.camera.viewport_bounds.x0,
+		-render.camera.viewport_bounds.y0);
+	bounds.y0 = (short)(row_index * line_height);
+	bounds.y1 = (short)((row_index + 1) * line_height + line_spacing);
+	bounds.x0 = left;
+	bounds.x1 = right;
+	draw_string_set_tab_stops(NULL, 0);
+	chat_draw_name(&bounds, font_index, color, name, FALSE);
+}
+#endif
+
 /* port: the carnage report's prompt, kept inside the 4:3 screen. Retail's
 start where the Xbox's buttons fit; the keyboard's keys ("[Space] =pick
 game") and wider buttons ran past the screen's right edge into a wide
@@ -3315,6 +3344,8 @@ void game_engine_post_rasterize_post_game(
 		real_argb_color team_colors[2];
 		wchar_t const *place_string;
 		wchar_t profile_name[POSTGAME_PROFILE_NAME_LENGTH];
+		/* port (#4033): drawn in its colors, below */
+		boolean name_drawn = FALSE;
 
 		if (player->local_player_index != NONE)
 			draw_string_set_color(&normal_color);
@@ -3342,10 +3373,32 @@ void game_engine_post_rasterize_post_game(
 			draw_string_set_color(
 				&team_colors[PIN(team_index, 0, 1)]);
 		}
-		usnprintf(row_string, NUMBEROF(row_string), L" \t \t%s",
-			scoreboard_player_name(player_index, player, profile_name, POSTGAME_PROFILE_NAME_LENGTH));
-		row_string[NUMBEROF(row_string) - 1] = 0;
-		drawline(row_string, draw_row, 0);
+#ifdef HALO_PORT_CHAT
+		/* port (#4033): a name with color codes in their colors, as the
+		scoreboard draws it (scoreboard_draw_row); a bot's as it is */
+		{
+			wchar_t coded_name[GAME_ENGINE_SHOWN_NAME_LENGTH];
+			wchar_t const *coded = scoreboard_player_bot(player) ? NULL :
+				game_engine_player_shown_name_with_codes(player_index, coded_name, NUMBEROF(coded_name));
+
+			if (coded && chat_name_colored(coded))
+			{
+				real_argb_color name_color = global_variant.universal_variant.teams ?
+					team_colors[PIN(player->team_index, 0, 1)] : winner_color;
+
+				postgame_draw_name(coded, draw_row, tab_stops[1], tab_stops[2], font_index, &name_color);
+				draw_string_set_tab_stops(tab_stops, NUMBEROF(tab_stops));
+				name_drawn = TRUE;
+			}
+		}
+#endif
+		if (!name_drawn)
+		{
+			usnprintf(row_string, NUMBEROF(row_string), L" \t \t%s",
+				scoreboard_player_name(player_index, player, profile_name, POSTGAME_PROFILE_NAME_LENGTH));
+			row_string[NUMBEROF(row_string) - 1] = 0;
+			drawline(row_string, draw_row, 0);
+		}
 		draw_string_set_color(&winner_color);
 
 		if (!postgame_statistic_get_rating(player_index, _postgame_statistic_score, FALSE))

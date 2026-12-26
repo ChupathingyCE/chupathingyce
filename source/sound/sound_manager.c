@@ -219,7 +219,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "cseries.h"
-#include "mcc_campaign.h" /* port: port/linux/game/mcc_campaign.c */
+#include "mcc_campaign.h" /* port: port/common/mcc/game/mcc_campaign.c */
 #include "errors.h"
 #include "data.h"
 #include "cseries/profile.h"

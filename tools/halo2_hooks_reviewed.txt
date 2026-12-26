@@ -108,6 +108,7 @@ source/camera/director.c e47442e3c3fad241
 source/camera/following_camera.c 2371144049295ddb
 source/camera/following_camera.c 6ff46f03cf6e8d35
 source/camera/following_camera.c e8dccea12082d6fa
+source/camera/observer.c 7ef141d8bb95299c
 source/devices/device_machines.c 2b49562788eb6a1e
 source/devices/device_machines.c 6535871b2c7eba96
 source/devices/device_machines.c d3268d77813c3746
@@ -154,6 +155,7 @@ source/game/game.c 4aa36f7f44a43342
 source/game/game.c 8422fd73ae13bf09
 source/game/game.c a28a214cf336e3be
 source/game/game.c d8775a6c511b642b
+source/game/game_allegiance.c 99dee8b10ac3fdfd
 source/game/game_engine.c 0345de4170c25d2b
 source/game/game_engine.c 04f9c4de11cbadbf
 source/game/game_engine.c 07e6eb4ba25ea149
@@ -231,6 +233,7 @@ source/game/game_engine_oddball.c 16e8397f72aa332c
 source/game/game_engine_oddball.c 19574b4509daa51a
 source/game/game_engine_oddball.c 19b71bad958898e1
 source/game/game_engine_oddball.c 25550a6b551a6323
+source/game/game_engine_oddball.c 4e7114d9594b8ef3
 source/game/game_engine_oddball.c 51bcf85aa68f40cf
 source/game/game_engine_oddball.c 6dad6769f9528cda
 source/game/game_engine_oddball.c 6ff058d44088feb4

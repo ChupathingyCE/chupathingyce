@@ -2939,12 +2939,35 @@ static void settings_rows_build(void)
 		row = row_add(_action_none, "BUILD");
 		snprintf(row->value, sizeof(row->value), "%s", updater_channel());
 		upper(row->value);
+		/* (started by RecompLauncher, which installs our releases itself: a
+		line in place of the checks and UPDATE, updater_launcher_managed) */
+		if (updater_launcher_managed())
+		{
+			row = row_add(_action_none, "UPDATES");
+			snprintf(row->value, sizeof(row->value), "%s", UPDATER_LAUNCHER_LINE);
+			break;
+		}
 		if (state != UPDATER_NOT_CHECKED)
 		{
 			row = row_add(_action_none, "NEWEST");
 			row->value_color = state == UPDATER_NEWER ? COLOR_GREEN : COLOR_GREY;
 			snprintf(row->value, sizeof(row->value), "%s", state == UPDATER_CHECKING ? "Checking\xE2\x80\xA6" :
 				state == UPDATER_NEWER ? latest : state == UPDATER_LATEST ? "You have it" : "Couldn't check");
+		}
+		/* (the newer version's what's new, from its list: its heading, then a
+		row a line, the line its label, the row's whole width) */
+		if (state == UPDATER_NEWER)
+		{
+			char line[160];
+			int index;
+
+			for (index = 0; index < 3 && updater_whats_new(index, line, sizeof(line)); index++)
+			{
+				if (!index)
+					row_add(_action_none, "WHAT'S NEW");
+				row = row_add(_action_none, line);
+				row->dim = 1;
+			}
 		}
 		/* (a build that never looks for updates, a local one: no CHECK FOR
 		UPDATES, CHANNEL or CHECK NOW, which would only say so) */

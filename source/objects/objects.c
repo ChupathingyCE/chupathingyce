@@ -9,7 +9,7 @@ OBJECTS.C
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
 #include "objects.h"
-#include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
+#include "mcc_object_names.h" /* port: port/common/mcc/game/mcc_object_names.c */
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
 #include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 /* port: a flag weapon a mode deletes in a game (Infection's skulls) */
@@ -18,7 +18,7 @@ OBJECTS.C
 #else
 #define GAME_MODE_CAN_DELETE_FLAG(weapon_index) FALSE
 #endif
-#include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
+#include "mcc_objects.h" /* port: port/common/mcc/game/mcc_objects.c */
 #include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)

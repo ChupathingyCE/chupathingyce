@@ -91,6 +91,13 @@ jobs:
           docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src -e HALO_H2_ALLOCATORS_REQUIRED=1 -e HALO_H2_ALLOCATORS_TARGETS=server-x64 -e PYTHONDONTWRITEBYTECODE=1 alpine:3.22
           sh -c "apk add --no-cache -q clang lld llvm musl-dev linux-headers python3 py3-pytest samurai &&
           python3 -m pytest -q -rs -p no:cacheprovider tools/test_h2_allocators.py"
+      # the server again without link-time optimization (the debug
+      # configuration, as a developer's `ninja server-x64` builds with
+      # --lto=off): the release builds above drop code that is never reached
+      # before they link, so a call into a unit the server leaves out links
+      # there and fails only here (#3946's port_mods_scans, fixed in #3989)
+      - name: Server links without LTO
+        run: python3 tools/ci_build.py server-x64 debug --alpine
 
   # every unit's compile flags against the baseline (tools/compile_flags.py):
   # configure.py only, nothing compiled. On a failure, this run's flags are
