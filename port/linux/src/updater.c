@@ -1089,6 +1089,12 @@ static int SDLCALL updater_check_thread(void *context)
 			}
 		}
 	}
+	{
+		int index;
+
+		for (index = 0; index < note_count; index++)
+			platform_log("update: what's new in %s: %s", latest, notes[index]);
+	}
 	/* (published all at once: an install reads them only under the lock) */
 	updater_locked(1);
 	memcpy(updater_notes, notes, sizeof(notes));
