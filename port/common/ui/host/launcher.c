@@ -1266,6 +1266,11 @@ static int mode_maps_ready(int mode_index)
 	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_ready(launcher.modes[mode_index].id) >= 0)
 		return launcher_title_ready(launcher.modes[mode_index].id);
 #endif
+	/* (Stubbs with its PC release's maps, which it can't play: said so,
+	STUBBS_PC_MAPS_WANTED) */
+	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "stubbs") &&
+		platform_stubbs_pc_maps())
+		return 0;
 	if (mode_index < 0 || mode_index >= launcher.mode_count || strcmp(launcher.modes[mode_index].id, "s"))
 		return xbox_maps_ready();
 	for (index = 0; index < sizeof(shadowrun_folders) / sizeof(shadowrun_folders[0]); index++)
@@ -1291,6 +1296,9 @@ static const char *mode_maps_wanted(int mode_index)
 	if (mode_index >= 0 && mode_index < launcher.mode_count && launcher_title_needed(launcher.modes[mode_index].id))
 		return launcher_title_needed(launcher.modes[mode_index].id);
 #endif
+	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "stubbs") &&
+		xbox_maps_ready() && platform_stubbs_pc_maps())
+		return STUBBS_PC_MAPS_WANTED;
 	return mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "s") ?
 		"Add Shadowrun maps in MAPS: ADD SHADOWRUN MAPS." : "Add your Xbox maps first.";
 }
