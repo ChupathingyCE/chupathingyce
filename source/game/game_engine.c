@@ -9438,6 +9438,7 @@ real game_engine_get_damage_multiplier(
 	if (damaging_player_index != NONE &&
 		damaged_player_index != NONE)
 	{
+		HALO2({ extern real h2_rules_spawn_protection_scale(long damaging_player_index, long damaged_player_index); result *= h2_rules_spawn_protection_scale(damaging_player_index, damaged_player_index); /* port: Halo 2's spawn protection (h2_rules.c) */ })
 		if (game_engine_test_trait(damaging_player_index, 2))
 		{
 			result *= 1.5f;
