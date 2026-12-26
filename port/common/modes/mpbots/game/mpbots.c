@@ -309,7 +309,7 @@ and left, the defenders' posts. The map's teleporters are logged once.
 #include <xtl.h>
 
 #ifdef HALO_HALO2
-#include "halo2/h3_ai.h"
+#include "../../../../linux/game/halo2/h3_ai.h"
 boolean halo3_mode_active(void);
 boolean ai_nav_guide(long start_surface_index, long goal_surface_index, real reach, long now, real_point3d *way_point,
 	long *way_surface_index, long *way_hop_index);

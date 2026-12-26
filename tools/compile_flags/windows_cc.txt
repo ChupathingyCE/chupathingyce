@@ -626,6 +626,11 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\modes\forge\game\forge_ai_tags.c -> build\windows\obj\port\common\modes\forge\game\forge_ai_tags.o
   port\common\modes\forge\game\forge_files.c -> build\windows\obj\port\common\modes\forge\game\forge_files.o
   port\common\modes\forge\game\forge_menu.c -> build\windows\obj\port\common\modes\forge\game\forge_menu.o
+  port\common\modes\mpbots\game\mpbots_lobby.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_lobby.o
+  port\common\modes\mpbots\game\mpbots_roles.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_roles.o
+  port\common\modes\mpbots\game\mpbots_routes.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_routes.o
+  port\common\modes\mpbots\game\mpbots_squads.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_squads.o
+  port\common\modes\mpbots\game\mpbots_vantage.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_vantage.o
   port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
   port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
   port\common\modes\shadowrun\game\shadowrun_console_link.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_console_link.o
@@ -780,11 +785,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\menu_tags.c -> build\windows\obj\port\linux\game\menu_tags.o
   port\linux\game\moderation_screen.c -> build\windows\obj\port\linux\game\moderation_screen.o
   port\linux\game\modern_lighting_scene.c -> build\windows\obj\port\linux\game\modern_lighting_scene.o
-  port\linux\game\mpbots_lobby.c -> build\windows\obj\port\linux\game\mpbots_lobby.o
-  port\linux\game\mpbots_roles.c -> build\windows\obj\port\linux\game\mpbots_roles.o
-  port\linux\game\mpbots_routes.c -> build\windows\obj\port\linux\game\mpbots_routes.o
-  port\linux\game\mpbots_squads.c -> build\windows\obj\port\linux\game\mpbots_squads.o
-  port\linux\game\mpbots_vantage.c -> build\windows\obj\port\linux\game\mpbots_vantage.o
   port\linux\game\msvc_comdat.c -> build\windows\obj\port\linux\game\msvc_comdat.o
   port\linux\game\muzzle_lighting.c -> build\windows\obj\port\linux\game\muzzle_lighting.o
   port\linux\game\needler_lighting.c -> build\windows\obj\port\linux\game\needler_lighting.o
@@ -1333,7 +1333,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   source\units\vehicles.c -> build\windows\obj\source\units\vehicles.o
 
 flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_USE_32BIT_TIME_T -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu89 -w -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-type -include port\windows\include\halo_windows_prefix.h -include build\windows\halo_msvc_tags.h -Iport\windows\include\crt -Iport\windows\include -iquote port\linux\include -iquote port\linux\game -DDEBUG -Dxbox -Isource -Iport/third_party/stb -Isource/main -Isource/cseries -Isource/sound -Isource/bink -I"source/saved films" -I"source/saved games" -Isource/cache -Isource/units -Isource/text -Isource/tag_files -Isource/structures -Isource/shell -Isource/shaders -Isource/scenario -Isource/render -Isource/rasterizer -Isource/physics -Isource/objects -Isource/objects/widgets -Isource/networking -Isource/models -Isource/memory -Isource/memory/zlib -Isource/math -Isource/tool -Isource/items -Isource/interface -Isource/input -Isource/hs -Isource/game -Isource/effects -Isource/editor -Isource/dialogs -Isource/devices -Isource/cutscene -Isource/camera -Isource/bungie_net -Isource/bitmaps -Isource/ai -Iport\include\xdk -Iport\windows\include\posix
-  port\linux\game\mpbots.c -> build\windows\obj\port\linux\game\mpbots.o
+  port\common\modes\mpbots\game\mpbots.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots.o
 
 flags: --target=i686-pc-windows-msvc -march=x86-64 -gcodeview -D_HAS_EXCEPTIONS=0 -D_CRT_SECURE_NO_WARNINGS -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -w -DNDEBUG -DHALO_JOLT -Iport\third_party\rukus -Iport\third_party\rukus\include
   port\linux\game\physics_jolt.cpp -> build\windows\obj\port\linux\game\physics_jolt.o

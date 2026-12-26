@@ -109,6 +109,14 @@ port/common/modes/forge/game/forge_menu.c                           modes/forge 
 # port/common/modes/forge/host
 port/common/modes/forge/host/forge_store.c                          modes/forge       platform
 
+# port/common/modes/mpbots/game
+port/common/modes/mpbots/game/mpbots.c                              modes/mpbots      port-game       pthreads
+port/common/modes/mpbots/game/mpbots_lobby.c                        modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_roles.c                        modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_routes.c                       modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_squads.c                       modes/mpbots      port-game
+port/common/modes/mpbots/game/mpbots_vantage.c                      modes/mpbots      port-game
+
 # port/common/modes/shadowrun/game
 port/common/modes/shadowrun/game/shadowrun_abilities.c              modes/shadowrun   port-game
 port/common/modes/shadowrun/game/shadowrun_buy_menu.c               modes/shadowrun   port-game
@@ -490,12 +498,6 @@ port/linux/game/menu_style.c                                        ui          
 port/linux/game/menu_tags.c                                         ui                port-game
 port/linux/game/moderation_screen.c                                 online-core       port-game
 port/linux/game/modern_lighting_scene.c                             render            port-game
-port/linux/game/mpbots.c                                            modes/mpbots      port-game       pthreads
-port/linux/game/mpbots_lobby.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_roles.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_routes.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_squads.c                                      modes/mpbots      port-game
-port/linux/game/mpbots_vantage.c                                      modes/mpbots      port-game
 port/linux/game/msvc_comdat.c                                       platform/core     port-game
 port/linux/game/muzzle_lighting.c                                   render            port-game
 port/linux/game/needler_lighting.c                                  render            port-game

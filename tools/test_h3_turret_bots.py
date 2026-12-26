@@ -13,7 +13,7 @@ These read the source."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BOTS = (ROOT / "port/linux/game/mpbots.c").read_text(encoding="latin-1")
+BOTS = (ROOT / "port/common/modes/mpbots/game/mpbots.c").read_text(encoding="latin-1")
 
 
 def search_take():
