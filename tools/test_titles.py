@@ -99,6 +99,7 @@ STAND_INS = {
     "stubbs_mode.h": "boolean stubbs_mode_active(void);\n",
     "shadowrun_mode.h": "boolean shadowrun_mode_active(void);\n",
     "delta.h": "enum { _delta_capability_shadowrun = 31 };\n",
+    "halo_map_families.h": "short map_family_from_wire_name(char const *wire, char *map, long size);\n",
 }
 
 MODES_PROGRAM = r"""
@@ -116,6 +117,8 @@ int halo3odst_mode_active(void) { return !strcmp(mode, "odst"); }
 int halo2_mode_title_of_map(char const *map_name) { return !strcmp(map_name, "zanzibar") ? 2 : 0; }
 int stubbs_mode_active(void) { return !strcmp(mode, "stubbs"); }
 int shadowrun_mode_active(void) { return !strcmp(mode, "s"); }
+/* (its maps' names as they are: tools/test_halo2_mp_join_titles.py reads the protocol's) */
+short map_family_from_wire_name(char const *wire, char *map, long size) { snprintf(map, (size_t)size, "%s", wire); return 0; }
 
 int main(int count, char **arguments)
 {

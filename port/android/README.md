@@ -47,8 +47,11 @@ ninja) and these items:
 is the Gradle module in `port/android/app`.
 
 The app is `dev.horrible.chupathingyce`, and its name on the device is
-Chupathingy. Refer to "App ID, signing and versions". Its updates come from
-the release asset `chupathingyce-android64-<config>.zip`.
+Chupathingy. Refer to "App ID, signing and versions". From 0.9.3a a release
+has the signed APK itself, `Chupathingy-<version>-Android-arm64.apk`, and the
+app's updater installs it (kind `apk` in `updates.json`). Builds before
+0.9.3a update from `chupathingyce-android64-release.zip`, the APK in a zip,
+which is on the release's `-debug` pre-release from 0.9.3a.
 
 The game does not use fixed addresses. Its Xbox address space (4 GB,
 `source/cseries/xbox_address.h`) is reserved wherever the process has room,
