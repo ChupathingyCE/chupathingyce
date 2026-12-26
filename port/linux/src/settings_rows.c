@@ -2302,6 +2302,10 @@ static const struct
 	  NULL },
 	{ "network.hit_line_of_sight", "REFUSE WALL HITS", "Refuse hits through walls in games you host.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "network.hit_line_of_sight_halo2", "REFUSE WALL HITS: HALO 2", "Refuse hits through walls in Halo 2 games you host.",
+	  NULL, NULL, NULL },
+#endif
 	{ "network.max_machines_per_address", "MACHINES PER ADDRESS", "The most machines from one internet address.",
 	  "0:16:1", "0=NO LIMIT", NULL },
 	{ "network.late_join_wait", "LATE JOIN WAIT", "Seconds a late machine waits for its other players.", "0:30:1",
