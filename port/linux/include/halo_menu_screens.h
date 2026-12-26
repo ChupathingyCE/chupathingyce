@@ -206,6 +206,8 @@ struct menu_host_view
 	boolean rules;
 	/* its BOTS open (its own title too) */
 	boolean bots;
+	/* its MUTATORS open (its own title too) */
+	boolean mutators;
 	boolean shown[MENU_HOST_SLOTS];
 	boolean arrows[MENU_HOST_SLOTS];
 	char label[MENU_HOST_SLOTS][64];

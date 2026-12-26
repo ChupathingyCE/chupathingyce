@@ -1483,6 +1483,13 @@ const char *port_mutators_name(long index)
 	return port_mutators.mutators[index].name;
 }
 
+const char *port_mutators_description(long index)
+{
+	if (index < 0 || index >= port_mutators.count)
+		return NULL;
+	return port_mutators.mutators[index].description;
+}
+
 int port_mutators_on(long index)
 {
 	return index >= 0 && index < port_mutators.count && port_mutators.mutators[index].on;
@@ -1672,7 +1679,7 @@ int port_mutators_save(void)
 			strncat(setting, ",", sizeof(setting) - strlen(setting) - 1);
 		strncat(setting, mutator->id, sizeof(setting) - strlen(setting) - 1);
 	}
-	return config_set("game.mutators", setting);
+	return config_write("game.mutators", setting);
 }
 
 void port_mutators_revert(void)

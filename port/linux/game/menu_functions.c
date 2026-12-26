@@ -101,6 +101,11 @@ their handlers open opens.
 #include <stdlib.h>
 #include <string.h>
 #include <xtl.h>
+#include "halo_port_features.h"
+#ifdef HALO_PORT_MUTATORS
+/* (GAME SETUP's MUTATORS) */
+#include "../src/port_mutators.h"
+#endif
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 #include "halo_profile_screen.h"
 #endif
@@ -4534,6 +4539,7 @@ enum
 	_host_section_none,
 	_host_section_rules,
 	_host_section_bots,
+	_host_section_mutators,
 };
 
 enum
@@ -4563,11 +4569,26 @@ enum
 	_host_row_bot_vehicles,
 	_host_row_bot_routes,
 	_host_row_bot_public,
-	/* (the rows that open the bots' and the host's rules, those above) */
+	/* (the rows that open the bots', the mutators' and the host's rules,
+	those above and below) */
 	_host_row_bots,
+	_host_row_mutators,
 	_host_row_rules,
 	_host_row_start,
 	NUMBER_OF_HOST_ROWS
+};
+
+/* MUTATORS' nested list, its rows past the others': a row for each mutator
+found (port_mutators.c's), turned on and off, then one for each option of
+those on (a percent of the mutator's own), as GulchCE's server setup has
+them */
+enum
+{
+	HOST_MUTATORS_MOST = 32,
+	HOST_MUTATOR_OPTIONS_MOST = 31,
+	_host_row_mutator_first = NUMBER_OF_HOST_ROWS,
+	_host_row_mutator_option_first = _host_row_mutator_first + HOST_MUTATORS_MOST,
+	_host_row_mutator_option_last = _host_row_mutator_option_first + HOST_MUTATOR_OPTIONS_MOST,
 };
 
 static wchar_t const *const host_row_labels[NUMBER_OF_HOST_ROWS] =
@@ -4575,7 +4596,7 @@ static wchar_t const *const host_row_labels[NUMBER_OF_HOST_ROWS] =
 	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"GAME TYPE:", L"TEAM SWITCHING:",
 	L"TEAM SWITCH MARGIN:", L"CHAT FILTER:", L"MOUSE AIM ASSIST:", L"PLAYER NAMES:",
 	L"FOLLOW CAMERA:", L"180 GLITCH:", L"ITEM RESPAWN:", L"HOST SPECTATES:", L"LEGACY WELCOME:", L"PORT:", L"BOTS:", L"SKILL:", L"TEAMS:", L"VEHICLES:",
-	L"ROUTES:", L"PUBLIC GAMES:", L"BOTS:", L"HOST RULES", L"START GAME",
+	L"ROUTES:", L"PUBLIC GAMES:", L"BOTS:", L"MUTATORS:", L"HOST RULES", L"START GAME",
 };
 
 /* the editor's pages, by their screens' names */
@@ -4789,6 +4810,69 @@ static void host_bots_read(boolean defaults)
 #endif
 }
 
+#ifdef HALO_PORT_MUTATORS
+/* MUTATORS: the mutators on (port_mutators.c's, game.mutators) and their
+options' percents (game.mutator_options), chosen here for this run and
+written to config.toml as START GAME goes on; B out of GAME SETUP puts
+them back as they were when it opened */
+int config_set(char const *name, char const *value);
+
+static struct
+{
+	/* GAME SETUP's choices are open (not yet written or given up) */
+	boolean open;
+	/* game.mutator_options as it was */
+	char options[1024];
+} host_mutators;
+
+static short host_mutator_count(void)
+{
+	return (short)MIN(port_mutators_count(), HOST_MUTATORS_MOST);
+}
+
+static short host_mutator_option_count(void)
+{
+	return (short)MIN(port_mutators_option_count(), HOST_MUTATOR_OPTIONS_MOST);
+}
+
+static boolean host_mutator_playable(short mutator)
+{
+	return port_mutators_status(mutator, NULL, 0) == _port_mutator_fine;
+}
+
+/* GAME SETUP opened: what to go back to */
+static void host_mutators_begin(void)
+{
+	char const *options = config_string("game.mutator_options");
+
+	if (host_mutators.open)
+		return;
+	host_mutators.open = TRUE;
+	port_mutators_revert();
+	snprintf(host_mutators.options, sizeof(host_mutators.options), "%s", options ? options : "");
+}
+
+/* B out of GAME SETUP: the choices given up */
+static void host_mutators_cancel(void)
+{
+	if (!host_mutators.open)
+		return;
+	host_mutators.open = FALSE;
+	port_mutators_revert();
+	config_set("game.mutator_options", host_mutators.options);
+}
+
+/* X: none on, and each option at its mutator's own */
+static void host_mutators_defaults(void)
+{
+	short mutator;
+
+	for (mutator = 0; mutator < host_mutator_count(); mutator++)
+		port_mutators_turn(mutator, FALSE);
+	config_set("game.mutator_options", "");
+}
+#endif
+
 /* the choices of config.toml (each new game: the settings' own) */
 static void host_setup_read(void)
 {
@@ -4832,6 +4916,8 @@ static short host_row_section(short row)
 		return _host_section_rules;
 	if (row >= _host_row_bot_count && row <= _host_row_bot_public)
 		return _host_section_bots;
+	if (row >= _host_row_mutator_first)
+		return _host_section_mutators;
 	return _host_section_none;
 }
 
@@ -4870,6 +4956,11 @@ static void host_setup_rows(void)
 	{
 		if (host_row_section(row) != host_setup.section ||
 			(row == _host_row_bots && !host_bots_offered()) ||
+#ifdef HALO_PORT_MUTATORS
+			(row == _host_row_mutators && !host_mutator_count()) ||
+#else
+			row == _host_row_mutators ||
+#endif
 			/* (team games' alone, and public games' only where the game
 			list lists games) */
 			(row == _host_row_bot_teams && !host_team_game()) ||
@@ -4885,6 +4976,16 @@ static void host_setup_rows(void)
 		}
 		host_setup.rows[host_setup.row_count++] = row;
 	}
+#ifdef HALO_PORT_MUTATORS
+	/* (MUTATORS': each mutator, then the options of those on) */
+	if (host_setup.section == _host_section_mutators)
+	{
+		for (row = 0; row < host_mutator_count(); row++)
+			host_setup.rows[host_setup.row_count++] = (short)(_host_row_mutator_first + row);
+		for (row = 0; row < host_mutator_option_count(); row++)
+			host_setup.rows[host_setup.row_count++] = (short)(_host_row_mutator_option_first + row);
+	}
+#endif
 }
 
 /* the game's gametype: its name and type */
@@ -4904,6 +5005,91 @@ static void host_game_type_text(wchar_t *text)
 	text[ROW_TEXT_LENGTH - 1] = 0;
 }
 
+#ifdef HALO_PORT_MUTATORS
+/* text as a row shows it, wide (ASCII alone: the rest left out), in
+capitals where upper */
+static void host_wide(char const *text, wchar_t *wide, size_t count, boolean upper)
+{
+	size_t length = 0;
+
+	for (; text && *text && length + 1 < count; text++)
+	{
+		unsigned char character = (unsigned char)*text;
+
+		if (character >= 0x80)
+			continue;
+		wide[length++] = (wchar_t)(upper && character >= 'a' && character <= 'z' ? character - 'a' + 'A' : character);
+	}
+	wide[length] = 0;
+}
+
+/* a MUTATORS row's label: the mutator's name, or the option's */
+static void host_mutator_label(short row, wchar_t *text)
+{
+	char name[64];
+
+	name[0] = 0;
+	if (row >= _host_row_mutator_option_first)
+		port_mutators_option(row - _host_row_mutator_option_first, name, sizeof(name), NULL, NULL, NULL, NULL);
+	else
+		snprintf(name, sizeof(name), "%s", port_mutators_name(row - _host_row_mutator_first) ?
+			port_mutators_name(row - _host_row_mutator_first) : "");
+	host_wide(name, text, ROW_TEXT_LENGTH - 1, TRUE);
+	if (ustrlen(text) < ROW_TEXT_LENGTH - 2)
+		ustrncat(text, L":", ROW_TEXT_LENGTH - 1 - ustrlen(text));
+}
+
+/* a MUTATORS row's value: ON or OFF (CAN'T PLAY, which steps nowhere), or
+the option's percent */
+static boolean host_mutator_value(short row, wchar_t *text)
+{
+	short mutator = (short)(row - _host_row_mutator_first);
+	long value;
+
+	if (row >= _host_row_mutator_option_first)
+	{
+		if (!port_mutators_option(row - _host_row_mutator_option_first, NULL, 0, &value, NULL, NULL, NULL))
+			return FALSE;
+		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%ld%%", value);
+		return TRUE;
+	}
+	if (!host_mutator_playable(mutator))
+	{
+		ustrncpy(text, L"CAN'T PLAY", ROW_TEXT_LENGTH - 1);
+		return FALSE;
+	}
+	ustrncpy(text, port_mutators_on(mutator) ? L"ON" : L"OFF", ROW_TEXT_LENGTH - 1);
+	return TRUE;
+}
+
+/* a MUTATORS row's help: the mutator's description (why it can't be
+played, for one that can't), or what the option is */
+static wchar_t const *host_mutator_help(short row)
+{
+	static wchar_t help[ROW_TEXT_LENGTH * 3];
+	short mutator = (short)(row - _host_row_mutator_first);
+	char reason[256];
+
+	if (row >= _host_row_mutator_option_first)
+		return L"A percent of the mutator's own (100%).";
+	if (port_mutators_status(mutator, reason, sizeof(reason)) != _port_mutator_fine)
+		host_wide(reason, help, NUMBEROF(help), FALSE);
+	else
+		host_wide(port_mutators_description(mutator), help, NUMBEROF(help), FALSE);
+	return help;
+}
+
+/* the mutators on that can be played */
+static short host_mutators_on(void)
+{
+	short mutator, on = 0;
+
+	for (mutator = 0; mutator < host_mutator_count(); mutator++)
+		on += (short)(port_mutators_on(mutator) && host_mutator_playable(mutator));
+	return on;
+}
+#endif
+
 /* a row's value (and whether left and right change it) */
 static boolean host_setup_value(short row, wchar_t *text)
 {
@@ -4911,8 +5097,20 @@ static boolean host_setup_value(short row, wchar_t *text)
 	short index;
 
 	text[0] = 0;
+#ifdef HALO_PORT_MUTATORS
+	if (row >= _host_row_mutator_first)
+		return host_mutator_value(row, text);
+#endif
 	switch (row)
 	{
+#ifdef HALO_PORT_MUTATORS
+	case _host_row_mutators:
+		if (host_mutators_on())
+			usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d ON", host_mutators_on());
+		else
+			ustrncpy(text, L"OFF", ROW_TEXT_LENGTH - 1);
+		return FALSE;
+#endif
 	case _host_row_maximum_players:
 		usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d",
 			maximum_players[PIN(*server_settings_maximum_players_index(), 0, NUMBEROF(maximum_players) - 1)]);
@@ -5035,6 +5233,17 @@ static wchar_t const *host_setup_help(short row)
 {
 	static wchar_t with_status[ROW_TEXT_LENGTH * 3];
 
+#ifdef HALO_PORT_MUTATORS
+	if (row >= _host_row_mutator_first)
+		return host_mutator_help(row);
+	/* (a client plays the host's mutators once Delta carries them:
+	mutator_tags.c) */
+	if (row == _host_row_mutators)
+	{
+		return host_local() ? L"Change the game's rules. %a-button turns mutators on and off." :
+			L"Change the game's rules. %a-button turns mutators on and off.\r\nPlayers who join don't play them yet.";
+	}
+#endif
 	switch (row)
 	{
 	case _host_row_name:
@@ -5119,6 +5328,32 @@ static boolean host_setup_change(short row, short direction)
 {
 	short index;
 
+#ifdef HALO_PORT_MUTATORS
+	/* (a mutator turned on or off; an option stepped, within its least and
+	most) */
+	if (row >= _host_row_mutator_option_first)
+	{
+		long value, minimum, maximum, step;
+		long option = row - _host_row_mutator_option_first;
+
+		if (!port_mutators_option(option, NULL, 0, &value, &minimum, &maximum, &step))
+			return FALSE;
+		step = PIN(value + (step > 0 ? step : 1) * direction, minimum, maximum);
+		return step != value && port_mutators_option_set(option, step);
+	}
+	if (row >= _host_row_mutator_first)
+	{
+		short mutator = (short)(row - _host_row_mutator_first);
+
+		if (!host_mutator_playable(mutator))
+		{
+			host_message(L"This mutator can't be played.");
+			return FALSE;
+		}
+		port_mutators_turn(mutator, !port_mutators_on(mutator));
+		return TRUE;
+	}
+#endif
 	switch (row)
 	{
 	case _host_row_maximum_players:
@@ -5246,6 +5481,24 @@ static void host_bots_write(void)
 #endif
 }
 
+#ifdef HALO_PORT_MUTATORS
+/* START GAME: the mutators chosen written to config.toml (the host plays
+them as the map's tags load: mutator_tags.c) */
+static void host_mutators_write(void)
+{
+	char const *options = config_string("game.mutator_options");
+	char kept[sizeof(host_mutators.options)];
+
+	if (!host_mutators.open)
+		return;
+	snprintf(kept, sizeof(kept), "%s", options ? options : "");
+	host_mutators.open = FALSE;
+	if (!port_mutators_save())
+		platform_log("menus: could not write game.mutators to config.toml");
+	host_write("game.mutator_options", kept);
+}
+#endif
+
 /* START GAME: the game's settings, the host's rules written, then the lobby */
 static boolean host_setup_start(struct widget_instance *widget, boolean *widget_deleted)
 {
@@ -5258,6 +5511,9 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 	if (host_local())
 	{
 		host_bots_write();
+#ifdef HALO_PORT_MUTATORS
+		host_mutators_write();
+#endif
 		ui_play_audio_feedback_sound(SOUND_FORWARD);
 		ui_widget_port_go_back(widget);
 		*widget_deleted = TRUE;
@@ -5287,6 +5543,9 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 	snprintf(text, sizeof(text), "%ld", host_port_usable(host_setup.port));
 	host_write("network.tunnel_port", text);
 	host_bots_write();
+#ifdef HALO_PORT_MUTATORS
+	host_mutators_write();
+#endif
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	/* (opened from the Chupathingy menus' lobby (its GAME SETUP), whose
 	pregame screen is right under: back to it, not a second one over it) */
@@ -5349,6 +5608,9 @@ static void host_setup_defaults(void)
 		!strcmp(text, "true");
 	host_setup.port = config_default("network.tunnel_port", text, sizeof(text)) ? host_port_usable(atol(text)) : 0;
 	host_bots_read(TRUE);
+#ifdef HALO_PORT_MUTATORS
+	host_mutators_defaults();
+#endif
 	multiplayer.maximum_players_index = HOST_DEFAULT_MAXIMUM_PLAYERS_INDEX;
 	multiplayer.game_private = host_starts_private(hosting_cooperative());
 	p2p_set_hosting_public(!multiplayer.game_private);
@@ -5957,12 +6219,19 @@ static boolean host_initialize(struct widget_instance *list)
 		/* (the bots as config.toml has them now: the lobby's BOTS row
 		changes their count) */
 		host_bots_read(FALSE);
+#ifdef HALO_PORT_MUTATORS
+		/* (the mutators as they are, kept to go back to; again after the
+		game type's editor, the choices made kept) */
+		host_mutators_begin();
+#endif
 		/* (debug.menu_open's "...#view=rules" and "#view=bots": HOST RULES
 		or BOTS open, to look at it) */
 		if (strstr(config_string("debug.menu_open"), "#view=rules"))
 			host_setup.section = _host_section_rules;
 		else if (strstr(config_string("debug.menu_open"), "#view=bots"))
 			host_setup.section = _host_section_bots;
+		else if (strstr(config_string("debug.menu_open"), "#view=mutators"))
+			host_setup.section = _host_section_mutators;
 		return TRUE;
 	}
 #ifdef HALO_GAME_BROWSER
@@ -6039,6 +6308,11 @@ static void host_view_build(short page, short slots, short focused)
 			continue;
 		if (page == _host_page_setup)
 		{
+#ifdef HALO_PORT_MUTATORS
+			if (shown >= _host_row_mutator_first)
+				host_mutator_label(shown, view->label);
+			else
+#endif
 			ustrncpy(view->label, shown == _host_row_game_type && hosting_cooperative() ? L"DIFFICULTY:" :
 				shown == _host_row_start && host_local() ? L"DONE" : host_row_labels[shown], ROW_TEXT_LENGTH - 1);
 			view->label[ROW_TEXT_LENGTH - 1] = 0;
@@ -6090,6 +6364,7 @@ static void host_update(struct widget_instance *list)
 		visible_set(named(list->parent, "header_game_setup", 0), host_setup.section == _host_section_none);
 		visible_set(named(list->parent, "header_host_rules", 0), host_setup.section == _host_section_rules);
 		visible_set(named(list->parent, "header_bots", 0), host_setup.section == _host_section_bots);
+		visible_set(named(list->parent, "header_mutators", 0), host_setup.section == _host_section_mutators);
 		/* (co-op has no game type to edit: no Y) */
 		visible_set(named(list->parent, "y", 0), !hosting_cooperative());
 		visible_set(named(list->parent, "edit_game_type", 0), !hosting_cooperative());
@@ -6158,7 +6433,8 @@ static void host_update(struct widget_instance *list)
 or closed (_host_section_none: the focus back on the row that opened it) */
 static void host_section_show(struct widget_instance *list, short section)
 {
-	short opener = host_setup.section == _host_section_bots ? _host_row_bots : _host_row_rules;
+	short opener = host_setup.section == _host_section_bots ? _host_row_bots :
+		host_setup.section == _host_section_mutators ? _host_row_mutators : _host_row_rules;
 	boolean open = section != _host_section_none;
 	short slot = 0;
 
@@ -6214,6 +6490,21 @@ static boolean host_row_a(struct widget_instance *row, boolean *widget_deleted)
 		host_section_show(row->parent, _host_section_bots);
 		return TRUE;
 	}
+#ifdef HALO_PORT_MUTATORS
+	if (setup && shown == _host_row_mutators)
+	{
+		host_section_show(row->parent, _host_section_mutators);
+		return TRUE;
+	}
+	/* (A on a mutator turns it on or off, and on an option steps it, as
+	right does) */
+	if (setup && shown >= _host_row_mutator_first)
+	{
+		if (host_setup_change(shown, 1))
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+		return TRUE;
+	}
+#endif
 #ifdef HALO_GAME_BROWSER
 	if (setup && shown == _host_row_game_type && hosting_cooperative())
 		return TRUE;
@@ -6328,6 +6619,11 @@ static boolean host_back(struct widget_instance *widget, boolean *widget_deleted
 		host_section_show(named(widget, "setup_list", 0), _host_section_none);
 		return TRUE;
 	}
+#ifdef HALO_PORT_MUTATORS
+	/* (out of GAME SETUP: the mutators as they were) */
+	if (named(widget, "setup_list", 0))
+		host_mutators_cancel();
+#endif
 #ifdef HALO_GAME_BROWSER
 	if (host_setup.editing)
 		host_edit_profile_done();
@@ -6410,6 +6706,7 @@ void pc_menu_host_view(struct menu_host_view *view)
 	view->cooperative = hosting_cooperative();
 	view->rules = host_setup.section == _host_section_rules;
 	view->bots = host_setup.section == _host_section_bots;
+	view->mutators = host_setup.section == _host_section_mutators;
 	for (slot = 0; slot < view->slot_count; slot++)
 	{
 		struct host_slot const *shown = &host_view.slots[slot];

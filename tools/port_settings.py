@@ -1244,6 +1244,7 @@ CHUPATHINGY_TITLES = {
     # (GAME SETUP's HOST RULES: port/assets/menus/chupathingy/host_setup.xml)
     "chupathingy/host/header_host_rules": "HOST RULES",
     "chupathingy/host/header_bots": "BOTS",
+    "chupathingy/host/header_mutators": "MUTATORS",
 }
 
 

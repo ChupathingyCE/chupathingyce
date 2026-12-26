@@ -19,10 +19,15 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 	<bitmap name="chupathingy/host/header_bots">
 		<frame png="ce/port/chupathingy/host/header_bots.png" width="512" height="64"/>
 	</bitmap>
-	<!-- (HOST RULES' and BOTS' titles, in GAME SETUP's place while their nested list is open: menu_functions.c shows one) -->
+	<bitmap name="chupathingy/host/header_mutators">
+		<frame png="ce/port/chupathingy/host/header_mutators.png" width="512" height="64"/>
+	</bitmap>
+	<!-- (HOST RULES', BOTS' and MUTATORS' titles, in GAME SETUP's place while their nested list is open: menu_functions.c shows one) -->
 	<widget name="chupathingy/host/header_host_rules" controller="1" left="35" top="11" width="363" height="59" bitmap="chupathingy/host/header_host_rules">
 	</widget>
 	<widget name="chupathingy/host/header_bots" controller="1" left="35" top="11" width="363" height="59" bitmap="chupathingy/host/header_bots">
+	</widget>
+	<widget name="chupathingy/host/header_mutators" controller="1" left="35" top="11" width="363" height="59" bitmap="chupathingy/host/header_mutators">
 	</widget>
 	<widget name="chupathingy/host/header_game_setup" controller="1" left="35" top="11" width="363" height="59" bitmap="main_menu/multiplayer_type_select/host_setup/header_game_setup">
 	</widget>
@@ -165,6 +170,7 @@ are filled and changed by port/linux/game/menu_functions.c ("port host
 		<child widget="chupathingy/host/header_game_setup"/>
 		<child widget="chupathingy/host/header_host_rules"/>
 		<child widget="chupathingy/host/header_bots"/>
+		<child widget="chupathingy/host/header_mutators"/>
 		<child widget="chupathingy/host/setup_list"/>
 		<child widget="chupathingy/prompts/x" x="47" y="414"/>
 		<child widget="chupathingy/prompts/defaults" x="69" y="414"/>

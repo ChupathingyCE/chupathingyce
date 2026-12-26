@@ -48,6 +48,8 @@ long port_mutators_tag_edits(unsigned char *edits, long maximum);
 
 long port_mutators_count(void);
 const char *port_mutators_name(long index);
+/* its mutator.toml's description (else empty) */
+const char *port_mutators_description(long index);
 int port_mutators_on(long index);
 /* the options ([[option]]) of the mutators on, in their order, each a percent
 the host sets (MUTATOR SETTINGS): its name, value, least, most and step; and

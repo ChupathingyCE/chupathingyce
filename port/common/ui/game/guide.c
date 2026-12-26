@@ -152,6 +152,9 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../../../linux/game/guide_workshop.h"
 #include "../../../linux/game/guide_logs.h"
 #include "../../../linux/game/report_player.h"
+#ifdef HALO_PORT_MUTATORS
+#include "../../../linux/src/port_mutators.h"
+#endif
 
 #include <stdint.h>
 #include <stdio.h>
@@ -1333,13 +1336,6 @@ static short all_rows_count(void)
 #endif
 }
 
-/* the settings' rows: the shared ones, then voice's, then ALL's, then the
-Shadowrun prototype's EXTRAS (shadowrun_abilities.c: none outside its mode) */
-static short settings_count(void)
-{
-	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS + all_rows_count() + shadowrun_extras_count());
-}
-
 /* a SETTINGS row's Shadowrun EXTRAS row; NONE for one that isn't one: a
 pick (left and right) and a press (A) */
 static short extra_of(short row)
@@ -1347,6 +1343,47 @@ static short extra_of(short row)
 	short extra = (short)(row - shared_settings_count() - NUMBER_OF_VOICE_SETTINGS - all_rows_count());
 
 	return extra >= 0 && extra < shadowrun_extras_count() ? extra : NONE;
+}
+
+/* the rows before the mutators': the shared ones, then voice's, then ALL's,
+then the Shadowrun prototype's EXTRAS (shadowrun_abilities.c: none outside
+its mode) */
+static short settings_before_mutators(void)
+{
+	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS + all_rows_count() + shadowrun_extras_count());
+}
+
+/* MODS' MUTATORS: a row for each mutator found (port_mutators.c's), each
+turned on and off by itself, in place of game.mutators' list of ids */
+enum
+{
+	MAXIMUM_MUTATOR_ROWS = 64,
+};
+
+static short mutator_rows(void)
+{
+#ifdef HALO_PORT_MUTATORS
+	long count = port_mutators_count();
+
+	return (short)(count < MAXIMUM_MUTATOR_ROWS ? count : MAXIMUM_MUTATOR_ROWS);
+#else
+	return 0;
+#endif
+}
+
+/* a SETTINGS row's mutator; NONE for one that isn't a mutator's */
+static short mutator_of(short row)
+{
+	short mutator = (short)(row - settings_before_mutators());
+
+	return mutator >= 0 && mutator < mutator_rows() ? mutator : NONE;
+}
+
+/* the settings' rows: the shared ones, then voice's, then ALL's, then
+EXTRAS, then the mutators' */
+static short settings_count(void)
+{
+	return (short)(settings_before_mutators() + mutator_rows());
 }
 
 /* a SETTINGS row's place in ALL's; NONE for one that isn't ALL's */
@@ -1440,6 +1477,48 @@ static void voice_setting_change(short setting, short direction)
 }
 #endif
 
+#ifdef HALO_PORT_MUTATORS
+/* a mutator row's value: ON, OFF, or CAN'T PLAY for one port_mutators.c
+refuses (the line under the rows says why) */
+static char const *mutator_value(short mutator)
+{
+	if (port_mutators_status(mutator, NULL, 0) != _port_mutator_fine)
+		return "CAN'T PLAY";
+	return port_mutators_on(mutator) ? "ON" : "OFF";
+}
+
+/* a mutator row's label: its name, in capitals */
+static void mutator_label(short mutator, char *text, int size)
+{
+	char const *name = port_mutators_name(mutator);
+	int index;
+
+	for (index = 0; name && name[index] && index + 1 < size; index++)
+		text[index] = (char)(name[index] >= 'a' && name[index] <= 'z' ? name[index] - 'a' + 'A' : name[index]);
+	text[index] = 0;
+}
+
+/* a mutator turned on or off, and game.mutators written */
+static void mutator_toggle(short mutator)
+{
+	if (port_mutators_status(mutator, NULL, 0) != _port_mutator_fine)
+	{
+		message_set("This mutator can't be played.");
+		return;
+	}
+	port_mutators_turn(mutator, !port_mutators_on(mutator));
+	if (!port_mutators_save())
+	{
+		port_mutators_revert();
+		message_set("The mutators couldn't be saved.");
+		return;
+	}
+	/* (the mutators edit a map's tags as they load: mutator_tags.c) */
+	if (in_game())
+		message_set("Takes effect next time a map loads");
+}
+#endif
+
 static void setting_change(short setting, short direction)
 {
 	struct settings_row const *row = setting < shared_settings_count() ? settings_row_at(SETTINGS_GROUP_GUIDE, setting) :
@@ -1450,7 +1529,13 @@ static void setting_change(short setting, short direction)
 		shadowrun_extras_step(extra_of(setting), direction);
 		return;
 	}
-
+#ifdef HALO_PORT_MUTATORS
+	if (mutator_of(setting) != NONE)
+	{
+		mutator_toggle(mutator_of(setting));
+		return;
+	}
+#endif
 #ifdef SETTINGS_ALL_IN_GUIDE
 	if (all_setting_of(setting) != NONE)
 	{
@@ -1591,6 +1676,11 @@ static char const *settings_a_word(short row)
 		return settings_row_arrows(setting) ? "CHANGE" : "OPEN";
 	if (extra_of(row) != NONE)
 		return shadowrun_extras_word(extra_of(row));
+#ifdef HALO_PORT_MUTATORS
+	if (mutator_of(row) != NONE)
+		return port_mutators_status(mutator_of(row), NULL, 0) != _port_mutator_fine ? NULL :
+			port_mutators_on(mutator_of(row)) ? "TURN OFF" : "TURN ON";
+#endif
 	if (row < settings_count())
 		return "CHANGE";
 	if (row >= logs_row() && row < logs_row() + guide_logs_rows())
@@ -1720,6 +1810,11 @@ static char const *settings_row_name(short row, char *text, int size)
 	if (all_setting_of(row) != NONE)
 		return all_rows.keys[all_setting_of(row)];
 #endif
+	if (mutator_of(row) != NONE)
+	{
+		snprintf(text, (size_t)size, "@mutator%d", mutator_of(row));
+		return text;
+	}
 	if (row == about_row())
 		return "@about";
 	if (is_setup_row(row))
@@ -1800,6 +1895,26 @@ static short settings_lines(short page, struct settings_line *lines)
 			caption = *entry + 1;
 			continue;
 		}
+		/* (MUTATORS: a row for each mutator, where any are found) */
+		if (!strcmp(*entry, "game.mutators") && mutator_rows())
+		{
+			short mutator;
+
+			for (mutator = 0; mutator < mutator_rows() && count < MAXIMUM_SETTINGS_LINES - 1; mutator++)
+			{
+				if (caption)
+				{
+					lines[count].kind = GUIDE_LINE_CAPTION;
+					lines[count].row = NONE;
+					lines[count++].caption = caption;
+					caption = NULL;
+				}
+				lines[count].kind = GUIDE_LINE_ACTION;
+				lines[count].row = (short)(settings_before_mutators() + mutator);
+				lines[count++].caption = NULL;
+			}
+			continue;
+		}
 		row = (*entry)[0] == '=' ? NONE : settings_row_named(*entry);
 		if (row == NONE && (*entry)[0] != '=')
 			continue;
@@ -1821,8 +1936,11 @@ static short settings_lines(short page, struct settings_line *lines)
 
 		for (row = 0; row < rows && count < MAXIMUM_SETTINGS_LINES; row++)
 		{
-			if (all_setting_of(row) != NONE || settings_key_listed(settings_row_name(row, text, sizeof(text))))
+			if (all_setting_of(row) != NONE || mutator_of(row) != NONE ||
+				settings_key_listed(settings_row_name(row, text, sizeof(text))))
+			{
 				continue;
+			}
 			lines[count].kind = GUIDE_LINE_ACTION;
 			lines[count].row = row;
 			lines[count++].caption = NULL;
@@ -1843,6 +1961,8 @@ static short settings_row_page(short row)
 	if (all_setting_of(row) != NONE)
 		return SETTINGS_PAGE_ALL;
 #endif
+	if (mutator_of(row) != NONE)
+		return SETTINGS_PAGE_MODS;
 	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
 	{
 		for (line = settings_page_lines(page); *line; line++)
@@ -6145,6 +6265,18 @@ static void render_settings(void)
 				value, on);
 		}
 #endif
+#ifdef HALO_PORT_MUTATORS
+		else if (mutator_of(setting) != NONE)
+		{
+			char label[64];
+
+			mutator_label(mutator_of(setting), label, sizeof(label));
+			if (port_mutators_status(mutator_of(setting), NULL, 0) != _port_mutator_fine)
+				ui_style_setting_plain();
+			ui_style_setting(CONTENT_LEFT, y, CONTENT_RIGHT - CONTENT_LEFT, SETTING_HEIGHT, 1.0f, label, NULL,
+				mutator_value(mutator_of(setting)), on);
+		}
+#endif
 		else
 		{
 			if (extra_row_opens(setting))
@@ -6201,6 +6333,16 @@ static void render_settings(void)
 	else if (all_setting_of(chosen) != NONE && settings_all_help(all_rows.keys[all_setting_of(chosen)]))
 		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT,
 			settings_all_help(all_rows.keys[all_setting_of(chosen)]));
+#endif
+#ifdef HALO_PORT_MUTATORS
+	/* (a mutator that can't be played: why, as port_mutators.c says it) */
+	else if (mutator_of(chosen) != NONE)
+	{
+		char reason[160];
+
+		if (port_mutators_status(mutator_of(chosen), reason, sizeof(reason)) != _port_mutator_fine && reason[0])
+			ui_style_text(UI_TEXT_WARNING, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT, reason);
+	}
 #endif
 }
 
