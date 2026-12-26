@@ -359,6 +359,11 @@ jobs:
           name: server-linux-${{ matrix.arch }}
           release-artifact: chupathingyce-server-linux-${{ matrix.arch }}
           release-path: dist/chupathingyce-server-linux-${{ matrix.arch }}
+      # the Halo 2/3 server (the Halo 2 server image's): compiled and linked
+      # only, after the upload so that dist/ keeps the plain server
+      - name: Halo 2 server links
+        if: matrix.arch == 'x64'
+        run: python3 tools/ci_build.py server-x64 release --alpine --halo2
 
   server-container:
     # the servers in server/deploy/Dockerfile's image, for each architecture

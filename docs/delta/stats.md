@@ -169,7 +169,7 @@ RECORD shows your top medals with their icons, names and counts.
 map the game was played on, for the site's map catalog: what the map is and
 its shape, so the site can list maps beyond the Xbox's that it can't read
 itself. The host fills it in from the map it loaded
-(`port/linux/game/game_events.c`, built by `port/linux/src/map_report.c`).
+(`port/linux/game/game_events.c`, built by `port/common/content/host/map_report.c`).
 It holds facts about the map only. Nothing about players, machines or
 addresses is in it, and no picture or file content.
 

@@ -1122,7 +1122,9 @@ void h2_explosives_tick(void)
 			names[0] = "replace";
 			if (port->marker[0] && object_get_marker_by_name(object_index, port->marker, &marker, 1) > 0)
 				point = marker.matrix.position;
-			effect_new_unattached_from_markers(h2_explosives.slots[i].effect, object_index, NULL, 1, names, &point, &forward, 1.0f, 1.0f, NULL, NULL, FALSE);
+			/* (the game's tick, on every machine: an effect that must be deterministic - a stage's with a light,
+			h2_effects.c - may be made, as the object's own effects are) */
+			effect_new_unattached_from_markers(h2_explosives.slots[i].effect, object_index, NULL, 1, names, &point, &forward, 1.0f, 1.0f, NULL, NULL, TRUE);
 			h2_explosives.slots[i].next_effect = now + H2_EXPLOSIVE_EFFECT_PERIOD;
 		}
 		if (h2_explosives.slots[i].blast_at != NONE && now >= h2_explosives.slots[i].blast_at)

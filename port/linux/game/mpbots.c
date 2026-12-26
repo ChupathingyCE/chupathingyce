@@ -311,6 +311,19 @@ and left, the defenders' posts. The map's teleporters are logged once.
 #ifdef HALO_HALO2
 #include "halo2/h3_ai.h"
 boolean halo3_mode_active(void);
+boolean ai_nav_guide(long start_surface_index, long goal_surface_index, real reach, long now, real_point3d *way_point,
+	long *way_surface_index, long *way_hop_index);
+real ai_nav_guide_walk(long start_surface_index, long goal_surface_index, long now);
+boolean h3_campaign_bot_switch(long index, float *place, long *door);
+boolean ai_nav_door_opens_way(long door, long start_surface_index, long goal_surface_index, long now);
+/* (Halo 3 mode, a level with added floors: once a search to a goal comes back short of it, the next ones
+to that goal go to a way-point this far along the way there, or to a jump on the way, ai_nav_guide; the
+searches made so, those reached, and those to a jump) */
+#define MPBOTS_GUIDE_REACH 10.0f
+static long mpbots_guided_searches, mpbots_guided_reached, mpbots_guided_hops, mpbots_guided_switches;
+#else
+/* (a build without Halo 2 mode: never a Halo 3 level) */
+#define halo3_mode_active() FALSE
 #endif
 
 /* the platform layer's */
@@ -358,6 +371,13 @@ boolean unit_get_seat_entrance_point(long unit_index, long target_unit_index, sh
 #define MPBOTS_MAXIMUM_TELEPORTERS 64
 /* how near a path's step a bot is when it has reached it (across) */
 #define MPBOTS_STEP_REACHED 0.35f
+/* how far in from a floor's open edge a path's steps are kept (a Halo 3
+level's added floors: the biped's radius and a little) */
+#define MPBOTS_EDGE_MARGIN 0.35f
+/* how far apart the places are that are looked at along a path's leg for such an edge beside it */
+#define MPBOTS_EDGE_SPACING 0.4f
+/* how near a step a bot comes before it is reached whatever lies on the way to the next one */
+#define MPBOTS_STEP_REACHED_NEAR 0.12f
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define MPBOTS_PATHFINDING_WALKABLE_BIT 6
 /* a collision surface's flag: climbable (collision_bsp.c's) */
@@ -802,6 +822,10 @@ what for (_mpbots_search_for_path ...) */
 	/* the answer */
 	boolean found;
 	struct path_state state_memory;
+#ifdef HALO_HALO2
+	/* (port: to a way-point on the way to a far goal, ai_nav_guide) */
+	boolean guided;
+#endif
 };
 
 struct mpbots_bot
@@ -910,6 +934,12 @@ struct mpbots_bot
 	end, straight on with jumps until then, and the game's goals left a
 	while after */
 	boolean path_short;
+#ifdef HALO_HALO2
+	/* port: its path goes to a way-point on the way to its goal: at the path's end, searched on at once;
+	the goal's surface (+ 1, 0 none) a search to the goal itself came back short of */
+	boolean path_guided;
+	long guide_surface;
+#endif
 	long climb_until_tick;
 	long climb_start_tick;
 	real climb_best_distance;
@@ -976,6 +1006,11 @@ struct mpbots_bot
 	a while: mpbots_vehicle_approach); since when its unit lives (spawned) */
 	long vehicle_deadline_tick;
 	long spawn_tick;
+	/* port: a Halo 3 turret it goes for: the nearest it has come to the
+	seat's entrance, when and where it stood (mpbots_vehicle_approach) */
+	real vehicle_near_distance;
+	long vehicle_near_tick;
+	real_point3d vehicle_near_point;
 	long vehicle_avoid_index;
 	long vehicle_avoid_until_tick;
 	/* port: the vehicle it goes for is a turret (its gunner's seat, with no
@@ -1104,6 +1139,9 @@ static struct
 		long entrance_surface_index;
 		real_point3d exit;
 		boolean ladder;
+		/* port: a lift (a Halo 3 level's: a column that carries a biped up), kept
+		as a ladder is: stood in at its foot, about its middle, until it is up */
+		boolean lift;
 		real climb_direction;
 		real top_z;
 		/* the times bots climbed it, and failed to (a climbable surface no
@@ -1153,6 +1191,10 @@ static struct
 	long search_unavoided;
 	/* the paths whose smoothing went nowhere, taken unsmoothed */
 	long search_unsmoothed;
+	/* the steps moved in from a floor's open edge (a Halo 3 level's added floors) */
+	long steps_moved_in;
+	/* the ticks a step near a bot was not taken as reached: the way on from the bot's place left the floors */
+	long steps_held;
 	long flag_grabs;
 	long ball_grabs;
 	/* CTF: the times a bot stood at the other team's flag stand (with the
@@ -1203,6 +1245,8 @@ static struct
 	long climbable_surfaces;
 	/* port: the ladders made of them, and the times a bot climbed one */
 	long ladder_count;
+	/* port: the lifts among them (a Halo 3 level's) */
+	long lift_count;
 	long ladder_tries;
 	long ladder_climbs;
 	/* port: the teleporters as shortcuts (mpbots_shortcut_weigh): the map's
@@ -1480,10 +1524,27 @@ void mpbots_damage_dealt(long owner_player_index, long victim_player_index, real
 	}
 }
 
+#ifdef HALO_HALO2
+/* (Halo 3 mode's host migration, halo2/h3_host_migration.c) the skill the
+bots of a game this machine took over played at on its old host, kept until
+the next map (NONE: this machine's own setting) */
+static short mpbots_skill_kept = NONE;
+
+void mpbots_keep_skill(short skill)
+{
+	mpbots_skill_kept = skill >= 0 && skill < NUMBER_OF_BOTS_SKILLS ? skill : NONE;
+}
+#endif
+
 short mpbots_skill(void)
 {
 	char const *name = config_string("mpbots.skill");
 	short skill;
+
+#ifdef HALO_HALO2
+	if (mpbots_skill_kept != NONE)
+		return mpbots_skill_kept;
+#endif
 
 	for (skill = 0; skill < NUMBER_OF_BOTS_SKILLS; skill++)
 	{
@@ -1752,6 +1813,19 @@ static long mpbots_surface_below(real_point3d const *point, real_point3d *ground
 	start.z += 0.4f;
 	hit = collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
 		&start, &down, NONE, &collision) && collision.type == _collision_result_structure;
+	/* port, a Halo 3 level: (an added surface there, or over the level's: that one - its objects' floors,
+	which no ray meets: ai_nav.h) */
+	{
+		real_point3d added_ground;
+		long added = ai_nav_added_surface(&start, hit ? start.z - collision.point.z + 0.05f : 6.0f, &added_ground);
+
+		if (added != NONE)
+		{
+			hit = TRUE;
+			collision.surface_index = added;
+			collision.point = added_ground;
+		}
+	}
 	if (started)
 	{
 		mpbots_profile.below_rays++;
@@ -1782,7 +1856,9 @@ static long mpbots_unit_surface(long unit_index, real_point3d *point)
 	*point = object->object.position;
 	if (object->object.parent_object_index != NONE)
 		return NONE;
-	if (biped && biped->biped.support_surface_index != NONE)
+	/* port, a Halo 3 level with added surfaces: (the surface it stands on is an object's own, or the level's
+	whose copy among the added ones is walked: the one under it looked for) */
+	if (biped && biped->biped.support_surface_index != NONE && !ai_nav_added_surfaces())
 		return biped->biped.support_surface_index;
 	return mpbots_surface_below(&object->object.position, point);
 }
@@ -3146,6 +3222,92 @@ static void mpbots_prepare_ladders(struct collision_bsp const *bsp)
 	}
 }
 
+#ifdef HALO_HALO2
+/* port: a Halo 3 level's lifts, among the teleporters as the ladders are: a
+column that carries a biped up (halo2/h2_phantoms.c: Blackout's, the only way
+onto its north tower's floors, which the bots never came to). Its foot is the
+ground under the column; its landing the highest floor beside the column's top
+that nothing stands before (looked for round about it, nearer first). A bot
+walks to the foot, keeps to the column's middle while it rises, and steps off
+to the landing once over it (mpbots_follow_path's ladder part). */
+long h2_phantoms_lift_slots(void);
+boolean h2_phantoms_lift_get(long slot, real_point3d *bottom, real_point3d *top);
+
+static void mpbots_prepare_lifts(void)
+{
+	long slots, slot;
+
+	if (!halo3_mode_active())
+		return;
+	slots = h2_phantoms_lift_slots();
+	for (slot = 0; slot < slots && mpbots_globals.teleporter_count < MPBOTS_MAXIMUM_TELEPORTERS; slot++)
+	{
+		long teleporter = mpbots_globals.teleporter_count;
+		real_point3d bottom, top, foot, landing = { 0.0f, 0.0f, 0.0f }, point;
+		long foot_surface, landing_surface = NONE, turn;
+		real reach;
+
+		if (!h2_phantoms_lift_get(slot, &bottom, &top) || top.z - bottom.z < 1.5f)
+			continue;
+		point = bottom;
+		point.z += 0.5f;
+		foot_surface = mpbots_surface_below(&point, &foot);
+		for (reach = 0.6f; reach < 3.1f && foot_surface != NONE; reach += 0.4f)
+		{
+			for (turn = 0; turn < 16; turn++)
+			{
+				struct collision_result collision;
+				real_point3d from, ground;
+				real_vector3d across;
+				long surface;
+
+				point.x = top.x + (real)cos((real)turn * 0.3927f) * reach;
+				point.y = top.y + (real)sin((real)turn * 0.3927f) * reach;
+				point.z = top.z + 0.5f;
+				surface = mpbots_surface_below(&point, &ground);
+				if (surface == NONE || ground.z > top.z + 0.3f || ground.z < top.z - 2.5f || ground.z < foot.z + 1.5f ||
+					(landing_surface != NONE && ground.z < landing.z + 0.3f))
+				{
+					continue;
+				}
+				/* (nothing between the column and the place, at a biped's chest over it) */
+				from.x = top.x;
+				from.y = top.y;
+				from.z = ground.z + 0.5f;
+				across.i = ground.x - from.x;
+				across.j = ground.y - from.y;
+				across.k = 0.0f;
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+					FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit), &from, &across, NONE,
+					&collision))
+				{
+					continue;
+				}
+				landing_surface = surface;
+				landing = ground;
+			}
+		}
+		platform_log("mpbots: lift from (%.1f %.1f %.1f) up to (%.1f %.1f %.1f): foot %s (%.1f %.1f %.1f), landing %s (%.1f %.1f %.1f)",
+			bottom.x, bottom.y, bottom.z, top.x, top.y, top.z, foot_surface != NONE ? "yes" : "no", foot.x, foot.y, foot.z,
+			landing_surface != NONE ? "yes" : "no", landing.x, landing.y, landing.z);
+		if (foot_surface == NONE || landing_surface == NONE)
+			continue;
+		csmemset(&mpbots_globals.teleporters[teleporter], 0, sizeof(mpbots_globals.teleporters[teleporter]));
+		mpbots_globals.teleporters[teleporter].exit_surface_index = NONE;
+		mpbots_globals.teleporters[teleporter].entrance = foot;
+		mpbots_globals.teleporters[teleporter].entrance_surface_index = foot_surface;
+		mpbots_globals.teleporters[teleporter].exit = landing;
+		mpbots_globals.teleporters[teleporter].ladder = TRUE;
+		mpbots_globals.teleporters[teleporter].lift = TRUE;
+		mpbots_globals.teleporters[teleporter].top_z = MIN(top.z, landing.z + 0.5f);
+		mpbots_globals.teleporter_count++;
+		mpbots_globals.ladder_count++;
+		mpbots_globals.lift_count++;
+	}
+}
+#endif
+
 /* the places a bot roams to: the player starting locations, the weapon and
 item spawns, the hills (once the level's BSP is in) */
 static void mpbots_prepare_map(void)
@@ -3325,6 +3487,9 @@ static void mpbots_prepare_map(void)
 				}
 			}
 			mpbots_prepare_ladders(bsp);
+#ifdef HALO_HALO2
+			mpbots_prepare_lifts();
+#endif
 			/* port: (the teleporters and the ladders, hops between the
 			regions: ai_nav.c) */
 			for (index = 0; index < mpbots_globals.teleporter_count; index++)
@@ -3340,8 +3505,8 @@ static void mpbots_prepare_map(void)
 					&mpbots_globals.teleporters[index].entrance, mpbots_globals.teleporters[index].entrance_surface_index,
 					&exit_ground, exit_surface_index);
 			}
-			platform_log("mpbots: %ld climbable surfaces of %ld, %ld ladders", mpbots_globals.climbable_surfaces,
-				(long)bsp->surfaces.count, mpbots_globals.ladder_count);
+			platform_log("mpbots: %ld climbable surfaces of %ld, %ld ladders%s", mpbots_globals.climbable_surfaces,
+				(long)bsp->surfaces.count, mpbots_globals.ladder_count, mpbots_globals.lift_count ? " (lifts among them)" : "");
 		}
 	}
 	/* (CTF: the teams' stands, the scenario's netgame flags, logged for the
@@ -3377,6 +3542,9 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.map_ready = FALSE;
 	mpbots_map_generation++;
 	mpbots_played = FALSE;
+#ifdef HALO_HALO2
+	mpbots_skill_kept = NONE;
+#endif
 	mpbots_globals.roam_point_count = 0;
 	mpbots_globals.tick_us = 0;
 	mpbots_globals.search_us = 0;
@@ -3388,6 +3556,8 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.search_overflows = 0;
 	mpbots_globals.search_unavoided = 0;
 	mpbots_globals.search_unsmoothed = 0;
+	mpbots_globals.steps_moved_in = 0;
+	mpbots_globals.steps_held = 0;
 	mpbots_globals.flag_grabs = 0;
 	mpbots_globals.ball_grabs = 0;
 	mpbots_globals.stand_visits = 0;
@@ -3424,6 +3594,7 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_vehicles_failed_count = 0;
 	mpbots_globals.climbable_surfaces = 0;
 	mpbots_globals.ladder_count = 0;
+	mpbots_globals.lift_count = 0;
 	mpbots_globals.ladder_climbs = 0;
 	mpbots_globals.ladder_tries = 0;
 	mpbots_globals.teleporter_shortcuts = 0;
@@ -3529,6 +3700,7 @@ static void mpbots_search_run(struct mpbots_search *search)
 static void *mpbots_helper_main(void *argument)
 {
 	(void)argument;
+	ai_nav_helper_thread();
 	for (;;)
 	{
 		long index;
@@ -3600,6 +3772,7 @@ static void mpbots_shortcut_drop(struct mpbots_bot *bot, char const *why);
 
 /* asks for a path from where the bot's unit is to its goal */
 static void mpbots_vehicle_forget(struct mpbots_bot *bot);
+static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, long ticks);
 static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, long ticks);
 
 /* port: a goal the bot finds no way to (ai_nav.c: no hop joins its
@@ -3774,6 +3947,90 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 	{
 		mpbots_routes_search_goal(search->bot_index, &start, &search->goal_point, &search->goal_surface_index);
 	}
+#ifdef HALO_HALO2
+	/* port: (Halo 3 mode, a level with added floors) a goal far along the floors: to a way-point on the way */
+	search->guided = FALSE;
+	if (vehicle_index == NONE && halo3_mode_active() && bot->guide_surface == bot->goal_surface_index + 1 &&
+		(search->purpose == _mpbots_search_for_path || search->purpose == _mpbots_search_for_hop))
+	{
+		real_point3d way_point;
+		long way_surface_index, way_hop_index;
+
+		boolean guided = ai_nav_guide(start_surface_index, search->goal_surface_index, MPBOTS_GUIDE_REACH, game_time_get(),
+			&way_point, &way_surface_index, &way_hop_index);
+
+		if (getenv("HALO_MPBOT_TRACE"))
+		{
+			platform_log("mpbots: trace bot %ld from s%ld (region %ld) to s%ld (%.1f %.1f %.1f) (region %ld, %s): %s (%.1f %.1f %.1f) s%ld hop %ld",
+				(long)(bot - mpbots_globals.bots) + 1, start_surface_index, ai_nav_region(start_surface_index), search->goal_surface_index,
+				search->goal_point.x, search->goal_point.y, search->goal_point.z, ai_nav_region(search->goal_surface_index),
+				ai_nav_reachable(start_surface_index, search->goal_surface_index, game_time_get()) ? "reachable" : "not reachable",
+				guided ? "way-point" : "no way-point", guided ? way_point.x : 0.0f,
+				guided ? way_point.y : 0.0f, guided ? way_point.z : 0.0f, guided ? way_surface_index : NONE, guided ? way_hop_index : NONE);
+		}
+		if (guided && (way_hop_index == NONE || search->purpose == _mpbots_search_for_path))
+		{
+			search->goal_point = way_point;
+			search->goal_surface_index = way_surface_index;
+			search->guided = TRUE;
+			mpbots_guided_searches++;
+			/* (a jump on the way - a ledge into a room whose door is shut: to its take-off, and taken there) */
+			if (way_hop_index != NONE)
+			{
+				bot->hop_index = way_hop_index;
+				bot->hop_serial = bot->goal_serial;
+				bot->hop_take_tick = 0;
+				bot->hop_jump_tick = 0;
+				search->purpose = _mpbots_search_for_hop;
+				mpbots_guided_hops++;
+			}
+		}
+		/* (no way to the goal over the floors as they are, though the regions - made with the switches' doors open -
+		have one: a door a switch opens is shut between. Shut in on the switch's side - a switch it reaches whose door
+		opened gives the way -, to the switch, which the bot presses there (devices' stand-in, h3_campaign_devices.inc),
+		as a player shut in would) */
+		else if (!guided && search->purpose == _mpbots_search_for_path &&
+			ai_nav_guide_walk(start_surface_index, search->goal_surface_index, game_time_get()) < 0.0f &&
+			ai_nav_reachable(start_surface_index, search->goal_surface_index, game_time_get()))
+		{
+			real_point3d place, ground, best_ground;
+			float at[3];
+			long index, best_surface = NONE;
+			real best_walk = 0.0f;
+
+			long door;
+
+			for (index = 0; h3_campaign_bot_switch(index, at, &door); index++)
+			{
+				long surface;
+				real walk;
+
+				/* (its door opened gives the way to the goal: not another base's switch) */
+				if (!ai_nav_door_opens_way(door, start_surface_index, search->goal_surface_index, game_time_get()))
+					continue;
+				place.x = at[0], place.y = at[1], place.z = at[2] + 0.5f;
+				surface = ai_nav_added_surface(&place, 1.5f, &ground);
+				walk = surface != NONE ? ai_nav_guide_walk(start_surface_index, surface, game_time_get()) : -1.0f;
+				if (walk >= 0.0f && (best_surface == NONE || walk < best_walk))
+				{
+					best_surface = surface;
+					best_ground = ground;
+					best_walk = walk;
+				}
+			}
+			if (best_surface != NONE)
+			{
+				search->goal_point = best_ground;
+				search->goal_surface_index = best_surface;
+				search->guided = TRUE;
+				mpbots_guided_switches++;
+				if (getenv("HALO_MPBOT_TRACE"))
+					platform_log("mpbots: trace bot %ld shut in from its goal: to the switch, pressed from (%.1f %.1f %.1f) s%ld, %.1f on",
+						(long)(bot - mpbots_globals.bots) + 1, best_ground.x, best_ground.y, best_ground.z, best_surface, best_walk);
+			}
+		}
+	}
+#endif
 	search->asked_tick = game_time_get();
 	search->goal_serial = bot->goal_serial;
 	search->structure = ai_nav_structure(search->radius > MPBOTS_PATH_RADIUS);
@@ -4510,6 +4767,25 @@ static boolean mpbots_build_path_unavoided(struct path_state *state, struct path
 	return TRUE;
 }
 
+/* a path's step reached from a place: near it across. port: on a Halo 3 level's added floors, from
+further off than a hand's width only when the straight way on to the next step keeps to the floors:
+the steps are edges' middles, each one's way to the next inside one surface, but from a step's side
+the line to the next ran over the gap beside a ramp's top and off a platform's corner (The Pit's:
+the bots ended in the corner under the platform) */
+static boolean mpbots_step_reached(real_point3d const *step, real_point3d const *next, real_point3d const *place)
+{
+	real distance = mpbots_distance2d(step, place);
+
+	if (distance > MPBOTS_STEP_REACHED)
+		return FALSE;
+	if (next && distance > MPBOTS_STEP_REACHED_NEAR && ai_nav_added_surfaces() && !ai_nav_added_walk_clear(place, next))
+	{
+		mpbots_globals.steps_held++;
+		return FALSE;
+	}
+	return TRUE;
+}
+
 /* a path that goes nowhere: short of its end, every step where the bot
 stands. The smoothing (path_smooth) gave one at the foot of a steep bank:
 all four of its steps the same point a few centimetres from the bot, which
@@ -4528,7 +4804,8 @@ most. TRUE when made */
 static boolean mpbots_path_unsmoothed(struct path_state *state, real_point3d const *start, struct path_result *path)
 {
 	struct path_step raw_steps[64];
-	short raw_step_count, step, count = 0;
+	struct path_step steps[192];
+	short raw_step_count, step, step_count = 0, count = 0;
 	boolean steps_finish_path;
 	real_point3d endpoint;
 	struct path_result result;
@@ -4536,16 +4813,63 @@ static boolean mpbots_path_unsmoothed(struct path_state *state, real_point3d con
 	if (!mpbots_path_raw_steps(state, raw_steps, &raw_step_count, &steps_finish_path, &endpoint))
 		return FALSE;
 	csmemset(&result, 0, sizeof(result));
-	for (step = 0; step < raw_step_count && count < (short)NUMBEROF(result.steps); step++)
+	/* port: (a Halo 3 level's added floors: each step kept in from the floors' open edges first - but
+	for the path's own end -, so that a step at a platform's lip beside the bot is not passed over as
+	reached: the next one was then walked to in a line from the bot's place, off the platform's side,
+	where the floor between is a strip along the lip. And where the straight way from one step to the
+	next runs along such an edge - in at a platform's corner, on along its lip -, places on it moved in
+	likewise are steps between them) */
+	if (ai_nav_added_surfaces())
 	{
-		if (!count && mpbots_distance2d(&raw_steps[step].point, start) <= MPBOTS_STEP_REACHED)
+		for (step = 0; step < raw_step_count - (steps_finish_path ? 1 : 0); step++)
+		{
+			if (ai_nav_added_edge_margin(&raw_steps[step].point, MPBOTS_EDGE_MARGIN))
+				mpbots_globals.steps_moved_in++;
+		}
+		for (step = 0; step < raw_step_count; step++)
+		{
+			real_point3d const *from = step ? &raw_steps[step - 1].point : start, *to = &raw_steps[step].point;
+			real across = mpbots_distance2d(from, to);
+			long parts = (long)(across / MPBOTS_EDGE_SPACING), part;
+
+			for (part = 1; part < parts && step_count < (short)NUMBEROF(steps) - 1; part++)
+			{
+				real_point3d place, ground, moved;
+				real along = (real)part / (real)parts;
+
+				place.x = from->x + (to->x - from->x) * along;
+				place.y = from->y + (to->y - from->y) * along;
+				place.z = from->z + (to->z - from->z) * along + 0.5f;
+				if (ai_nav_added_surface(&place, 1.0f, &ground) == NONE)
+					continue;
+				moved = ground;
+				if (!ai_nav_added_edge_margin(&moved, MPBOTS_EDGE_MARGIN) || mpbots_distance2d(&moved, &ground) < 0.08f)
+					continue;
+				steps[step_count].surface_index = raw_steps[step].surface_index;
+				steps[step_count++].point = moved;
+				mpbots_globals.steps_moved_in++;
+			}
+			if (step_count < (short)NUMBEROF(steps))
+				steps[step_count++] = raw_steps[step];
+			else
+				steps_finish_path = FALSE;
+		}
+	}
+	else
+	{
+		for (step = 0; step < raw_step_count; step++)
+			steps[step_count++] = raw_steps[step];
+	}
+	for (step = 0; step < step_count && count < (short)NUMBEROF(result.steps); step++)
+	{
+		if (!count && mpbots_step_reached(&steps[step].point, step + 1 < step_count ? &steps[step + 1].point : NULL, start))
 			continue;
-		result.steps[count++] = raw_steps[step];
+		result.steps[count++] = steps[step];
 	}
 	if (!count)
 		return FALSE;
 	result.valid = TRUE;
-	result.steps_finish_path = steps_finish_path && step >= raw_step_count;
+	result.steps_finish_path = steps_finish_path && step >= step_count;
 	result.step_count = (char)count;
 	result.endpoint.point = endpoint;
 	result.endpoint.surface_index = result.steps[count - 1].surface_index;
@@ -4704,12 +5028,39 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 				bot->via_stepped_off = FALSE;
 				bot->via_step_off_until_tick = 0;
 			}
+			/* port: (a Halo 3 level's added floors: the steps kept in from the floors' open edges - a
+			search's steps ran along a platform's lip, and the bot walking them slipped off it; not
+			the path's end, which is the goal's own place or a hop's entrance at its edge) */
+			if (path.valid && search->radius <= MPBOTS_PATH_RADIUS && ai_nav_added_surfaces())
+			{
+				long step, last = (long)path.step_count - (path.steps_finish_path ? 1 : 0);
+
+				for (step = 0; step < last; step++)
+				{
+					if (ai_nav_added_edge_margin(&path.steps[step].point, MPBOTS_EDGE_MARGIN))
+						mpbots_globals.steps_moved_in++;
+				}
+			}
 			bot->path = path;
 			bot->path.step_index = 0;
 			bot->path_failures = 0;
 			/* (port: towards a teleporter's entrance it has yet to come to,
 			no climbing on to the goal: the next search from nearer) */
 			bot->path_short = !reached && !bot->via_teleporter && !entrance && !to_hop;
+#ifdef HALO_HALO2
+			/* port: (to a way-point: not short of the goal, searched on from the path's end) */
+			bot->path_guided = search->guided;
+			if (!search->guided && !reached &&
+				(search->purpose == _mpbots_search_for_path || search->purpose == _mpbots_search_for_hop))
+			{
+				bot->guide_surface = bot->goal_surface_index + 1;
+			}
+			if (search->guided)
+			{
+				bot->path_short = FALSE;
+				mpbots_guided_reached += reached ? 1 : 0;
+			}
+#endif
 			if (!bot->path_short)
 				bot->climb_until_tick = 0;
 		}
@@ -4725,6 +5076,22 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 		given up, a new search) */
 		if (mpbots_tactics_search_answer(search->bot_index, &search->goal_point, reached, state->heap_count <= 1))
 			bot->path.valid = FALSE;
+		/* port: (a turret it finds no way up to, on a Halo 3 level - Valhalla's on its rock, gone for from the low
+		ground south of it: the search's nearest point was under the rock, and bot after bot stood there jumping at
+		its face for the 25 s it gives a vehicle: given up at once and left be a while, as a vehicle it gave up on.
+		Not a search that ran out of room - far, not shut off) */
+		if (bot->goal_kind == _mpbots_goal_vehicle && bot->vehicle_turret && !reached && !bot->via_teleporter &&
+			state->heap_count <= 1 && state->node_count < PATH_NODE_LIST_SIZE && halo3_mode_active())
+		{
+			struct object_datum *turret = object_try_and_get(bot->vehicle_index);
+
+			mpbots_globals.vehicle_giveups++;
+			platform_log("mpbots: bot %ld gave up on %s (no way up to it)", (long)(bot - mpbots_globals.bots) + 1,
+				turret ? tag_get_name(turret->definition_index) : "a turret");
+			mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
+			mpbots_vehicle_forget(bot);
+			bot->path.valid = FALSE;
+		}
 		/* (an item it finds no way to: another, and not this one a while) */
 		if (bot->goal_kind == _mpbots_goal_item && !reached && !bot->via_teleporter)
 		{
@@ -6183,6 +6550,13 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 		if (!bot->via_top_tick && position->z < mpbots_globals.teleporters[ladder].top_z - 0.25f &&
 			now - bot->via_climb_tick < TICKS_PER_SECOND * 8)
 		{
+			/* port: (a lift: kept to the column's middle, over its foot, while it carries the bot up) */
+			if (mpbots_globals.teleporters[ladder].lift)
+			{
+				*direction = (real)atan2(mpbots_globals.teleporters[ladder].entrance.y - position->y,
+					mpbots_globals.teleporters[ladder].entrance.x - position->x);
+				return TRUE;
+			}
 			*direction = mpbots_globals.teleporters[ladder].climb_direction;
 			/* (a jump onto it, now and then: walked into, it holds a
 			biped at its foot) */
@@ -6237,7 +6611,7 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 		{
 			struct path_step *step = &bot->path.steps[(long)bot->path.step_index];
 
-			if (mpbots_distance2d(&step->point, position) > MPBOTS_STEP_REACHED)
+			if (!mpbots_step_reached(&step->point, bot->path.step_index + 1 < bot->path.step_count ? &step[1].point : NULL, position))
 				break;
 			bot->path.step_index++;
 		}
@@ -6251,6 +6625,16 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 				mpbots_hop_begin(bot, now);
 				return mpbots_hop_take(bot, unit_index, position, direction);
 			}
+#ifdef HALO_HALO2
+			/* port: (at a way-point: the next search now) */
+			if (bot->path_guided && !bot->via_teleporter)
+			{
+				bot->path_guided = FALSE;
+				bot->path_tick = now - TICKS_PER_SECOND;
+				mpbots_search_ask(bot, unit_index);
+				return FALSE;
+			}
+#endif
 			/* (as near as the search came, the goal on above or beyond:
 			on towards it; port: not when the goal is in another region,
 			which a straight line jumping never reached: the wall between
@@ -7783,6 +8167,7 @@ static void mpbots_vehicle_consider(struct mpbots_bot *bot, struct mpbots_tick *
 	bot->vehicle_tick = now;
 	/* (the walk there: some 2 units a second, and a while; 25 s at least) */
 	bot->vehicle_deadline_tick = now + TICKS_PER_SECOND * (long)MAX(25.0f, best_distance / 1.6f + 8.0f);
+	bot->vehicle_near_tick = 0;
 	bot->vehicle_presses = 0;
 	bot->vehicle_press_tick = 0;
 	mpbots_vehicle_goal(bot, unit_index);
@@ -7854,6 +8239,7 @@ static void mpbots_turret_consider(struct mpbots_bot *bot, struct mpbots_tick *t
 	bot->vehicle_turret = TRUE;
 	bot->vehicle_tick = now;
 	bot->vehicle_deadline_tick = now + TICKS_PER_SECOND * 25;
+	bot->vehicle_near_tick = 0;
 	bot->vehicle_presses = 0;
 	bot->vehicle_press_tick = 0;
 	mpbots_vehicle_goal(bot, unit_index);
@@ -7924,6 +8310,31 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 		mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
 		mpbots_vehicle_forget(bot);
 		return;
+	}
+	/* port: (a Halo 3 turret above it that it has come no nearer to in 4 s, nor walked 2 units from
+	where it stood - Valhalla's on its rock, the bot below the rock's face jumping at it, the search's
+	nearest point to the seat there: given up and left be a while, not its whole 25 s, nor the next bot
+	the same. A bot walking round to a ramp keeps on. Halo 1 games as before) */
+	if (bot->vehicle_turret && halo3_mode_active())
+	{
+		real away = mpbots_distance3d(target, position);
+
+		if (!bot->vehicle_near_tick || away < bot->vehicle_near_distance - 0.5f ||
+			mpbots_distance2d(&bot->vehicle_near_point, position) > 2.0f)
+		{
+			bot->vehicle_near_distance = away;
+			bot->vehicle_near_tick = now;
+			bot->vehicle_near_point = *position;
+		}
+		else if (now - bot->vehicle_near_tick > TICKS_PER_SECOND * 4 && target->z - position->z > 1.5f)
+		{
+			mpbots_globals.vehicle_giveups++;
+			platform_log("mpbots: bot %ld gave up on %s (stuck below it), %.1f away", (long)(bot - mpbots_globals.bots) + 1,
+				tag_get_name(vehicle->definition_index), away);
+			mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
+			mpbots_vehicle_forget(bot);
+			return;
+		}
 	}
 	distance = mpbots_distance2d(target, position);
 	/* (port: a turret's entrance may lie against its mount, never quite
@@ -9232,6 +9643,12 @@ static void mpbots_report(void)
 	if (mpbots_globals.last_report_tick != NONE && now - mpbots_globals.last_report_tick < TICKS_PER_SECOND * 60)
 		return;
 	mpbots_globals.last_report_tick = now;
+#ifdef HALO_HALO2
+	if (mpbots_guided_searches || mpbots_guided_switches)
+		platform_log("mpbots: tick %ld: %ld searches to a way-point on the way to a far goal, %ld of them reached, %ld to a jump on "
+			"the way; %ld to a switch that opens a shut way", now, mpbots_guided_searches, mpbots_guided_reached, mpbots_guided_hops,
+			mpbots_guided_switches);
+#endif
 	for (index = 0; index < MPBOTS_MAXIMUM; index++)
 	{
 		struct mpbots_bot *bot = &mpbots_globals.bots[index];
@@ -9259,6 +9676,9 @@ static void mpbots_report(void)
 		(double)mpbots_globals.search_us / (double)mpbots_globals.ticks,
 		(double)mpbots_helper.helper_us / (double)mpbots_globals.ticks, fired, hit, mpbots_globals.flag_grabs,
 		mpbots_globals.stand_visits, mpbots_globals.ball_grabs, line);
+	if (mpbots_globals.steps_moved_in)
+		platform_log("mpbots: paths at tick %ld: %ld steps moved in from a floor's open edge, %ld ticks a near step held for the way on",
+			now, mpbots_globals.steps_moved_in, mpbots_globals.steps_held);
 	platform_log("mpbots: moves at tick %ld: stuck %ld (a low wall %ld, a tall one %ld, nothing %ld; on a vehicle %ld), goals given up %ld; "
 		"powerups gone for/taken: health %ld/%ld, overshield %ld/%ld, camouflage %ld/%ld; bodies restored %ld; "
 		"ladders %ld, gone to %ld, climbed %ld; teleporters %ld (shortcuts: weighed %ld, taken %ld, through %ld, "
@@ -9345,16 +9765,16 @@ static void mpbots_report(void)
 }
 
 /* where bots play: the games mpbots_lobby.c adds them to, a local (split
-screen) game and a game this machine hosts for others (system link, never a
-dedicated server's). A client's game has none, so it skips the walk over its
-players every tick */
+screen) game and a game this machine hosts for others (system link; a
+dedicated server's with mpbots.dedicated on). A client's game has none, so
+it skips the walk over its players every tick */
 static boolean mpbots_play_here(void)
 {
 #ifdef HALO_SERVER
-	return FALSE;
-#else
-	return network_game_is_splitscreen_local() || game_connection() == _game_connection_network_server;
+	if (!config_boolean("mpbots.dedicated"))
+		return FALSE;
 #endif
+	return network_game_is_splitscreen_local() || game_connection() == _game_connection_network_server;
 }
 
 void mpbots_update_actions(struct player_action *actions)

@@ -250,6 +250,7 @@ symbols in this file:
 #include "game/cheats.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game/game_globals.h"
 #include "game/player_rumble.h"
 #include "game/players.h"
@@ -1642,6 +1643,7 @@ long biped_find_pathfinding_surface_index(
 			if (biped->biped.pathfinding_surface_index==NONE)
 				biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 2.f, &point, NULL); HALO2(if (biped->biped.pathfinding_surface_index==NONE && h2_player_physics_level_fast()) biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 4.f, &point, NULL);)
 
+			HALO2(if (biped->biped.pathfinding_surface_index==NONE && __extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); })) { long h3_nav_actor_ground_surface(real_point3d const *, real_point3d *); real_point3d biped_origin; /* port: a Halo 3 biped on an instanced floor, the added surface under it (ai_nav.h) */ object_get_origin(biped_index, &biped_origin); biped->biped.pathfinding_surface_index = h3_nav_actor_ground_surface(&biped_origin, &point); })
 			if (biped->biped.pathfinding_surface_index!=NONE)
 			{
 				biped->biped.pathfinding_point = point;
@@ -1954,9 +1956,9 @@ static boolean biped_jump(
 		if ((cheat.super_jump || mcc_script_effect_enabled(MCC_EFFECT_SUPER_JUMP)) && biped->unit.player_index!=NONE)
 			jump_magnitude *= 4.f;
 #ifdef HALO_GAME_BROWSER
-		/* port: a Bomb game type's jump trait (game_engine_bomb.c) */
+		/* port: the traits' jump (game_modes.c: a Bomb game type's) */
 		if (biped->unit.player_index!=NONE)
-			jump_magnitude *= game_engine_traits_jump_multiplier(biped->unit.player_index);
+			jump_magnitude *= game_mode_jump_multiplier(biped->unit.player_index);
 #endif
 
 		jump_velocity = biped->object.translational_velocity;
@@ -2501,7 +2503,7 @@ static real biped_trait_gravity(
 
 	if (biped->unit.player_index==NONE)
 		return 1.f;
-	return game_engine_traits_gravity_multiplier(biped->unit.player_index) HALO2(* __extension__ ({ extern real h3_gametypes_gravity_scale(long player_index); h3_gametypes_gravity_scale(biped->unit.player_index); /* port: Halo 3's Infection, a zombie's gravity (h3_gametypes.c) */ }));
+	return game_mode_gravity_multiplier(biped->unit.player_index) HALO2(* __extension__ ({ extern real h3_gametypes_gravity_scale(long player_index); h3_gametypes_gravity_scale(biped->unit.player_index); /* port: Halo 3's Infection, a zombie's gravity (h3_gametypes.c) */ }));
 }
 #endif
 
