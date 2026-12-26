@@ -172,14 +172,6 @@ boolean opensauce_map_tag_is_group(
 	unsigned long group_tag);
 #endif
 
-/* how many tags of a group OpenSauce's game reads none of (gelc, eqhi,
-unic, sily, sidy) the loaded OpenSauce map has: they are held as they are,
-for what may read them later; 0 for any other group or map */
-#ifdef HALO_CUSTOM_EDITION
-long opensauce_map_held_tag_count(
-	unsigned long group_tag);
-#endif
-
 /* whether the loaded map is OpenSauce's and its globals list more than
 Halo's two grenade types (OpenSauce allows four): their counts are kept by
 the extra grenade types' layer (mcc_grenades.c) */

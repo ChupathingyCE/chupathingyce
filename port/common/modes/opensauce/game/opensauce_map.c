@@ -565,21 +565,6 @@ unsigned long opensauce_map_gameplay_flags(
 	return content_u32(opensauce_globals.yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET);
 }
 
-long opensauce_map_held_tag_count(
-	unsigned long group_tag)
-{
-	long held;
-
-	if (!opensauce_globals.active)
-		return 0;
-	for (held = 0; held < NUMBER_OF_OPENSAUCE_HELD_GROUPS; held++)
-	{
-		if (opensauce_map_held_groups[held].group_tag == group_tag)
-			return opensauce_globals.held_counts[held];
-	}
-	return 0;
-}
-
 boolean opensauce_map_four_grenades(
 	void)
 {
