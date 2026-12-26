@@ -34,6 +34,7 @@ and the debug keyboard that the game's console reads.
 #include "../game/game_assets.h"
 
 #include <SDL3/SDL.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -260,6 +261,7 @@ static unsigned long keystroke_head, keystroke_count;
 /* updater.c's: the desktop self-updater */
 void updater_start(void);
 void updater_poll(SDL_Window *window);
+int updater_prepare(void);
 #endif
 /* (and the version, for the window's title) */
 const char *updater_version(void);
@@ -1110,6 +1112,11 @@ BOOL platform_sdl_initialize(void)
 {
 	if (platform_sdl_started)
 		return TRUE;
+#if !defined(HALO_ANDROID) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE_SETUP_SCREENS)
+	/* (RecompLauncher's setup step, --prepare: the maps copied, then the
+	game exits, before any window) */
+	platform_prepare_from_command_line();
+#endif
 	SDL_SetLogOutputFunction(platform_sdl_log, NULL);
 	SDL_SetLogPriority(SDL_LOG_CATEGORY_VIDEO, SDL_LOG_PRIORITY_INFO);
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
@@ -1211,6 +1218,8 @@ BOOL platform_sdl_initialize(void)
 	/* which build this is, first in its log (build_identity.c) */
 	build_identity_log();
 #ifndef HALO_ANDROID
+	/* (the last update settled before anything else: updater.c) */
+	updater_prepare();
 	/* found (or offered to the player, platform_offer_game_data) before the
 	game's window opens, and checked to be the Xbox maps */
 	platform_data_root();
@@ -1619,6 +1628,226 @@ static BOOL data_has_xbox_maps(const char *destination)
 	platform_assets_folder(destination, "maps", maps, sizeof(maps));
 	return posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)) != 0;
 }
+
+#if !defined(HALO_SERVER) && !defined(HALO_CONSOLE_SETUP_SCREENS)
+/* RecompLauncher's setup step (the prepare of recomplauncher.json): with
+--prepare, the maps copied out of the files the player picked on the
+launcher's setup screen, as the Welcome screen's ADD YOUR MAPS copies them,
+with no window, how far it has got said on the standard output in the
+launcher's words ("progress 0.4 <text>"), and the game exits: 0 once the
+files given are in the data folder, 1 with the reason last (and
+"wrong-input <id> <reason>" for a file that isn't what its row asked for).
+Each file is one argument, --<id>=<path> (the launcher leaves out the ones
+the player didn't pick): game, an Xbox disc image of Halo; pc, Halo PC's CD
+image or the Custom Edition installer; halo2, Halo 2's Xbox disc image;
+halo3, Halo 3's Xbox 360 disc image. Files already copied aren't copied
+again, so each new release's run is quick ("progress 1 Already built"),
+and RECOMPLAUNCHER_SETUP_DONE is written in the data folder at the end.
+Without --prepare nothing changes */
+#define RECOMPLAUNCHER_SETUP_DONE "recomplauncher-setup.txt"
+
+static const struct
+{
+	const char *id;
+	const char *what;
+	/* (the reason a file that isn't one is turned away with) */
+	const char *wrong;
+} prepare_inputs[] =
+{
+	{ "game", "your Xbox maps", "That isn't an Xbox disc image of Halo. Choose your Halo disc image (.iso or .xiso)." },
+	{ "pc", "your Halo PC maps", "That isn't a Halo PC CD image or the Custom Edition installer." },
+	{ "halo2", "your Halo 2 maps", "That isn't Halo 2's Xbox disc image." },
+	{ "halo3", "your Halo 3 maps", "That isn't Halo 3's Xbox 360 disc image." },
+};
+
+/* whether the files of that kind of import are in root already */
+static BOOL prepare_has_files(int kind, const char *root)
+{
+	char folder[1100], on_disk[256];
+
+	switch (kind)
+	{
+	case _data_xbox_disc:
+		return data_has_xbox_maps(root);
+	case _data_halo_pc_disc:
+	case _data_custom_edition_installer:
+		return platform_assets_folder(root, kind == _data_halo_pc_disc ? "maps_pc" : "maps_ce", folder,
+			sizeof(folder)) && posix_find_entry_case_insensitive(folder, "bloodgulch.map", on_disk, sizeof(on_disk));
+	case _data_halo2_disc:
+	case _data_halo3_disc:
+		snprintf(folder, sizeof(folder), "%s/%s", root,
+			kind == _data_halo2_disc ? HALO2_FILES_FOLDER_XBOX : HALO3_FILES_FOLDER_XBOX360);
+		return posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)) != 0;
+	default:
+		return FALSE;
+	}
+}
+
+/* whether a row's maps are in root already: the Xbox maps; Halo PC's or
+Custom Edition's; Halo 2's; Halo 3's */
+static BOOL prepare_row_done(size_t input, const char *root)
+{
+	switch (input)
+	{
+	case 0:
+		return prepare_has_files(_data_xbox_disc, root);
+	case 1:
+		return prepare_has_files(_data_halo_pc_disc, root) || prepare_has_files(_data_custom_edition_installer, root);
+	case 2:
+		return prepare_has_files(_data_halo2_disc, root);
+	default:
+		return prepare_has_files(_data_halo3_disc, root);
+	}
+}
+
+/* the kind of file a row takes, of what platform_import_kind found:
+TRUE when it fits */
+static BOOL prepare_kind_fits(size_t input, int kind)
+{
+	switch (input)
+	{
+	case 0:
+		return kind == _data_xbox_disc;
+	case 1:
+		return kind == _data_halo_pc_disc || kind == _data_custom_edition_installer;
+	case 2:
+		return kind == _data_halo2_disc;
+	default:
+		return kind == _data_halo3_disc;
+	}
+}
+
+static void prepare_say(const char *format, ...)
+{
+	va_list arguments;
+
+	va_start(arguments, format);
+	vprintf(format, arguments);
+	va_end(arguments);
+	printf("\n");
+	fflush(stdout);
+}
+
+/* one file imported into root, its share of the progress from start to
+end, and copied set when it was copied (not there already); FALSE (and the
+lines said) when it failed */
+static BOOL prepare_import(size_t input, const char *path, const char *root, double start, double end,
+	BOOL *copied)
+{
+	const char *id = prepare_inputs[input].id;
+	int kind;
+	char error[512] = "";
+	BOOL succeeded = FALSE;
+	int said = -1;
+
+	/* (first: a file of an earlier run, gone since, is never needed again
+	once its maps are copied) */
+	if (prepare_row_done(input, root))
+	{
+		platform_log("recomplauncher: %s are in %s already", prepare_inputs[input].what, root);
+		return TRUE;
+	}
+	kind = platform_import_kind(path);
+	if (!prepare_kind_fits(input, kind))
+	{
+		platform_log("recomplauncher: --%s=%s is not what that row takes (kind %d)", id, path, kind);
+		prepare_say("wrong-input %s %s", id, prepare_inputs[input].wrong);
+		return FALSE;
+	}
+	*copied = TRUE;
+	prepare_say("progress %.2f Copying %s", start, prepare_inputs[input].what);
+	if (!platform_import_start(kind, path, root, error, sizeof(error)))
+	{
+		prepare_say("%s", error);
+		return FALSE;
+	}
+	for (;;)
+	{
+		unsigned long long done = 0, total = 0;
+		int percent;
+
+		if (platform_import_poll(NULL, 0, &done, &total, &succeeded, error, sizeof(error)))
+			break;
+		percent = total ? (int)(done * 100 / total) : 0;
+		if (percent != said)
+		{
+			said = percent;
+			prepare_say("progress %.2f Copying %s: %d%%", start + (end - start) * percent / 100.0,
+				prepare_inputs[input].what, percent);
+		}
+		SDL_Delay(250);
+	}
+	if (!succeeded)
+	{
+		platform_log("recomplauncher: copying %s failed: %s", prepare_inputs[input].what, error);
+		prepare_say("Couldn't copy %s. %s", prepare_inputs[input].what, error);
+		return FALSE;
+	}
+	platform_log("recomplauncher: copied %s from %s", prepare_inputs[input].what, path);
+	return TRUE;
+}
+
+void platform_prepare_from_command_line(void)
+{
+	char argument[1100], paths[sizeof(prepare_inputs) / sizeof(*prepare_inputs)][1100];
+	size_t input, given = 0, done = 0;
+	int index, prepare = 0;
+	BOOL copied = FALSE;
+	const char *root;
+	char marker[1200];
+	FILE *file;
+
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		if (!strcmp(argument, "--prepare"))
+			prepare = 1;
+	}
+	if (!prepare)
+		return;
+	memset(paths, 0, sizeof(paths));
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		for (input = 0; input < sizeof(prepare_inputs) / sizeof(*prepare_inputs); input++)
+		{
+			size_t length = strlen(prepare_inputs[input].id);
+
+			if (!strncmp(argument, "--", 2) && !strncmp(argument + 2, prepare_inputs[input].id, length) &&
+				argument[2 + length] == '=' && argument[3 + length])
+			{
+				snprintf(paths[input], sizeof(paths[input]), "%s", argument + 3 + length);
+			}
+		}
+	}
+	root = platform_data_root();
+	posix_make_directory(root);
+	platform_log("recomplauncher: the setup step, into %s", root);
+	snprintf(marker, sizeof(marker), "%s/" RECOMPLAUNCHER_SETUP_DONE, root);
+	/* (taken away first: a run cut short never looks finished) */
+	remove(marker);
+	for (input = 0; input < sizeof(prepare_inputs) / sizeof(*prepare_inputs); input++)
+		given += paths[input][0] != '\0';
+	for (input = 0; input < sizeof(prepare_inputs) / sizeof(*prepare_inputs); input++)
+	{
+		if (!paths[input][0])
+			continue;
+		if (!prepare_import(input, paths[input], root, (double)done / (double)given,
+				(double)(done + 1) / (double)given, &copied))
+		{
+			exit(EXIT_FAILURE);
+		}
+		done++;
+	}
+	file = fopen(marker, "w");
+	if (file)
+	{
+		fprintf(file, "Set up by Chupathingy %s for RecompLauncher.\n", updater_version());
+		fclose(file);
+	}
+	/* (the launcher's own words for a step with nothing to do) */
+	prepare_say(copied ? "progress 1 Your maps are in place" : "progress 1 Already built");
+	exit(EXIT_SUCCESS);
+}
+#endif
 
 #if !defined(HALO_LAUNCHER) && !defined(HALO_CONSOLE_SETUP_SCREENS)
 /* "make the folders": the maps folders made empty, what goes where shown,

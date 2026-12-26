@@ -116,7 +116,7 @@ def test_the_example_game_type_reads(reader):
     first = admin[admin.index("void server_admin_first_start(void)"):]
     first = first[:first.index("\n}\n")]
     # (only into a folder it has just made: never over a host's file)
-    assert "if (!CreateDirectoryA(game_path, NULL))\n\t\treturn;" in first and "server_gametype_example_text" in first
+    assert "if (platform_make_folder(game_path) != 0)\n\t\treturn;" in first and "server_gametype_example_text" in first
     assert "server_admin_first_start();" in (HOST_UNITS / "dedicated.c").read_text()
 
 

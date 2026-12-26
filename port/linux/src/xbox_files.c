@@ -1000,6 +1000,15 @@ FILE *platform_host_fopen(const char *path, const char *mode)
 	return fopen(path, mode);
 }
 
+int platform_file_exists(const char *xbox_path)
+{
+	struct posix_file_information information;
+	char path[1024];
+
+	platform_translate_path(xbox_path, path, sizeof(path));
+	return posix_stat(path, &information) == 0 && !(information.flags & _posix_file_is_directory);
+}
+
 /* each part of an Xbox path after a folder (resolved, size bytes) added to
 it, in the case each part has on disk */
 static void append_components(char *resolved, unsigned long size, const char *cursor)
@@ -3249,12 +3258,11 @@ int halo_file_write_whole(const char *xbox_path, const void *data, unsigned long
 }
 #endif
 
-BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_attributes)
+int platform_make_folder(const char *xbox_path)
 {
 	char path[1024];
 
-	(void)security_attributes;
-	platform_translate_path(path_name, path, sizeof(path));
+	platform_translate_path(xbox_path, path, sizeof(path));
 	if (posix_make_directory(path) != 0)
 	{
 		int error = errno;
@@ -3265,13 +3273,23 @@ BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_at
 		(game_assets.h; a lookup never makes it) */
 		if (error == ENOENT && assets_make_game_folder(platform_data_root(), path))
 		{
-			platform_log("map folders: made the game's folder for %s", path_name);
+			platform_log("map folders: made the game's folder for %s", xbox_path);
 			if (posix_make_directory(path) == 0)
-				return TRUE;
+				return 0;
 			error = errno;
 		}
 #endif
 		errno = error;
+		return -1;
+	}
+	return 0;
+}
+
+BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_attributes)
+{
+	(void)security_attributes;
+	if (platform_make_folder(path_name) != 0)
+	{
 		platform_set_last_error_from_errno(errno);
 		return FALSE;
 	}
@@ -3338,13 +3356,16 @@ struct platform_find
 	BOOL data_root;
 };
 
-static void find_destroy(struct platform_handle *handle)
+static void find_free(struct platform_find *find)
 {
-	struct platform_find *find = handle->data;
-
 	if (find->directory)
 		posix_directory_close(find->directory);
 	free(find);
+}
+
+static void find_destroy(struct platform_handle *handle)
+{
+	find_free(handle->data);
 }
 
 /* Win32 wildcard match: '*' any run, '?' one character, case-insensitive;
@@ -3527,17 +3548,19 @@ static void find_places(struct platform_find *find, const char *xbox_directory)
 }
 #endif
 
-HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
+/* a find of an Xbox path's folder, its last part the pattern (FindFirstFileA's
+and platform_find_open's): NULL, with the last error set, if the folder
+can't be read */
+static struct platform_find *find_open(const char *file_name)
 {
 	struct platform_find *find = calloc(1, sizeof(*find));
-	struct platform_handle *handle;
 	char xbox_directory[MAX_PATH];
 	const char *separator = strrchr(file_name, '\\');
 
 	if (!find)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-		return INVALID_HANDLE_VALUE;
+		return NULL;
 	}
 	if (!separator)
 		separator = strrchr(file_name, '/');
@@ -3565,13 +3588,43 @@ HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
 	{
 		platform_set_last_error_from_errno(errno);
 		free(find);
-		return INVALID_HANDLE_VALUE;
+		return NULL;
 	}
+	return find;
+}
+
+void *platform_find_open(const char *xbox_pattern)
+{
+	return find_open(xbox_pattern);
+}
+
+int platform_find_next(void *find, char *name, unsigned long size)
+{
+	WIN32_FIND_DATAA data;
+
+	if (!find || !find_next_entry(find, &data))
+		return 0;
+	snprintf(name, size, "%s", data.cFileName);
+	return 1;
+}
+
+void platform_find_close(void *find)
+{
+	if (find)
+		find_free(find);
+}
+
+HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
+{
+	struct platform_find *find = find_open(file_name);
+	struct platform_handle *handle;
+
+	if (!find)
+		return INVALID_HANDLE_VALUE;
 	handle = platform_handle_new(_platform_handle_find, find, find_destroy);
 	if (!handle)
 	{
-		posix_directory_close(find->directory);
-		free(find);
+		find_free(find);
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 		return INVALID_HANDLE_VALUE;
 	}
