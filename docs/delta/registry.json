@@ -1373,6 +1373,12 @@
       "name": "SHADOWRUN_REQUEST",
       "direction": "client to host",
       "capability": "shadowrun"
+    },
+    {
+      "type": 48,
+      "name": "MUTATORS",
+      "direction": "host to client",
+      "capability": null
     }
   ],
   "map_families": [

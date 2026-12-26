@@ -3990,6 +3990,17 @@ its first player was added
 (system_milliseconds, 0 for not yet) */
 long config_integer(const char *name);
 unsigned long config_changes(void);
+#if defined(HALO_GAME_BROWSER) && defined(HALO_PORT_MUTATORS)
+/* (port/linux/game/mutator_tags.c's, port/linux/src/delta_peer_game.c's: a
+host playing mutators, and whether a machine has its set: Delta Peer's
+MUTATORS) */
+boolean mutators_network_hosting(void);
+int delta_peer_game_machine_mutators_sent(int machine_index);
+int delta_peer_game_machine_pending(int machine_index);
+/* the longest a machine joining the game in progress waits for the set,
+from its first player's join */
+#define NETWORK_GAME_SERVER_MUTATORS_WAIT 10000UL
+#endif
 
 /* (network.late_join_wait, in seconds, 0 to 30: read when Settings
 changes it) */
@@ -4093,6 +4104,26 @@ static void network_game_server_start_late_joiner(
 			}
 			return;
 		}
+#if defined(HALO_GAME_BROWSER) && defined(HALO_PORT_MUTATORS)
+		/* (port: a host playing mutators, docs/mutators.md: a machine that
+		plays them starts once their set has gone to it whole, so that it has
+		them as it loads the game; else it would leave, its game not the
+		host's. At most NETWORK_GAME_SERVER_MUTATORS_WAIT) */
+		if (slot >= 0 && slot < MAXIMUM_NETWORK_MACHINE_COUNT && mutators_network_hosting() &&
+			!network_game_server_client_machine_is_virtual(machine) &&
+			now - network_game_server_late_joiner_first_added[slot] < NETWORK_GAME_SERVER_MUTATORS_WAIT &&
+			(delta_peer_game_machine_pending(machine->machine_index) ||
+			!delta_peer_game_machine_mutators_sent(machine->machine_index)))
+		{
+			if (!network_game_server_late_joiner_waiting[slot])
+			{
+				network_game_server_late_joiner_waiting[slot] = TRUE;
+				network_event("machine #%d joins the game in progress once it has the host's mutators",
+					machine->machine_index);
+			}
+			return;
+		}
+#endif
 		if (slot >= 0 && slot < MAXIMUM_NETWORK_MACHINE_COUNT)
 		{
 			network_game_server_late_joiner_waiting[slot] = FALSE;
@@ -7413,6 +7444,12 @@ unsigned long network_game_server_machine_ipv4_address(
 
 #ifdef HALO_GAME_BROWSER
 #include "../../port/linux/src/delta_peer.h"
+#ifdef HALO_PORT_MUTATORS
+/* port/linux/game/mutator_tags.c's: the set this host's game plays, to its
+clients (Delta Peer's MUTATORS), and whether it is not none */
+void mutators_network_host_frame(void);
+boolean mutators_network_hosting(void);
+#endif
 
 /* Delta Peer's view of the hosted game (port/linux/src/delta_peer.h): its
 machines joined (the host's own, and each other's address, as
@@ -7452,6 +7489,10 @@ static void network_game_server_delta_frame(
 	/* a Bomb game type's player traits, to the machines that agreed to bomb
 (none for any other game) */
 	game_engine_bomb_host_traits(&server->game.variant);
+#ifdef HALO_PORT_MUTATORS
+	/* the mutators the game plays, to the machines that play them */
+	mutators_network_host_frame();
+#endif
 	delta_peer_game_host_frame(machines, count, player_machines);
 	/* (port: the test of a console host's link, shadowrun_network.c) */
 	if (shadowrun_network_console_host())
@@ -7492,6 +7533,11 @@ static boolean network_game_server_delta_only(
 		/* (Shadowrun mode's host: its machines must have its game type's
 		capability, shadowrun_mode.c) */
 		shadowrun_mode_active() ||
+#ifdef HALO_PORT_MUTATORS
+		/* (a host playing mutators: its machines must play them, Delta
+		Peer's MUTATORS, docs/mutators.md) */
+		mutators_network_hosting() ||
+#endif
 		/* (a game of the game modes layer: its machines must have the mode,
 		or be OpenCE's at a number that carries it: docs/modes.md) */
 		network_game_server_modes_needed(server) != 0;
@@ -7599,6 +7645,35 @@ static void network_game_server_delta_refusals(
 			}
 			continue;
 		}
+#ifdef HALO_PORT_MUTATORS
+		/* (port: a host playing mutators (docs/mutators.md): only a machine
+		whose HELLO says it plays its host's (Delta Peer's MUTATORS) plays the
+		game; one without Delta, or an older build, would play the map's own
+		tags against the host's and desync, so it is dropped with one line
+		once its handshake's window is over. A machine that does is left to
+		the other checks) */
+		if (!under_floor && mutators_network_hosting() &&
+			network_game_server_client_machine_is_joined_to_game(server, machine) &&
+			!network_game_server_client_machine_is_local(server, machine) &&
+			!network_game_server_client_machine_is_virtual(machine) &&
+			machine->machine_index >= 0 && machine->machine_index < MAXIMUM_NETWORK_MACHINE_COUNT &&
+			!delta_peer_game_machine_pending(machine->machine_index) &&
+			!(delta_peer_game_machine_modes(machine->machine_index) & DELTA_WIRE_MODES_MUTATORS))
+		{
+			address = (unsigned long)network_game_server_machine_ipv4_address(server, machine->machine_index);
+			if (refused_addresses[index] == address && address)
+				continue;
+			refused_addresses[index] = address;
+			distributed_send_notice_to_machine(machine->machine_index,
+				"This game plays mutators, which only a newer Chupathingy plays");
+			if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
+			{
+				network_event("mutators: client machine #%ld does not play its host's mutators: dropped",
+					(long)machine->machine_index);
+			}
+			continue;
+		}
+#endif
 		if ((!under_floor && !bomb && !pack_map && !mcc_map && !opensauce_map && !number_changed && !modes_needed) ||
 			!network_game_server_client_machine_is_joined_to_game(server, machine) ||
 			network_game_server_client_machine_is_local(server, machine) ||

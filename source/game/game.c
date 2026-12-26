@@ -798,8 +798,8 @@ void game_initialize_for_new_map(
 	/* port: the mutators this game plays, their values set in the map's tags
 	(port/linux/game/mutator_tags.c): here, after the netcode is cleared and
 	before anything of the map makes an object, so that every object made
-	sees the edited tags. None in a network game, which waits for Delta to
-	carry them */
+	sees the edited tags. A network client plays its host's, which Delta
+	Peer carries (MUTATORS) */
 	{
 		extern void mutators_new_game(void);
 

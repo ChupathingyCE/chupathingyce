@@ -66,8 +66,9 @@ one's name or that is taken too, its id and the start of its files' SHA-256
 for as long as its folder and files are. Where two mutators that are on set
 one parameter, the one found later sets it.
 
-A network game plays no mutator yet: that waits for Delta (the plan's phase
-4). Until then mutators_gameplay_allowed says no in one, and the log says so.
+In a network game the host's are played on every machine: the host sends
+its clients the tag edits of the mutators it plays (Delta Peer's MUTATORS,
+mutator_tags.c), and they play those in place of their own.
 */
 
 #include "../../../linux/src/platform.h"
@@ -1433,6 +1434,11 @@ static long option_value(const struct port_mutator *mutator, const struct port_m
 			setting++;
 	}
 	return option->fallback;
+}
+
+int port_mutators_format(void)
+{
+	return MUTATORS_FORMAT;
 }
 
 long port_mutators_tag_edits(unsigned char *edits, long maximum)

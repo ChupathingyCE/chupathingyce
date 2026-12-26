@@ -140,6 +140,12 @@ static struct
 	struct server_badge client_badge;
 } delta_game = { 0 };
 
+#ifdef HALO_PORT_MUTATORS
+/* the mutators' room (delta_peer.h's: 96 KB, the host's set going out and a
+client's coming in and held) */
+static struct delta_peer_mutators delta_game_mutators;
+#endif
+
 /* whether two settings' words are the same, case aside (ASCII; no
 strings.h: Windows has none) */
 static int same_word(const char *a, const char *b)
@@ -939,6 +945,12 @@ int delta_peer_protocol(void)
 			platform_log("Delta Peer: network.host_platform_limits is off: games this machine hosts ignore "
 				"other machines' platform limits (for testing)");
 		delta_peer_initialize(&delta_game.peer, &env, &local);
+#ifdef HALO_PORT_MUTATORS
+		/* (the mutators' room: a host sends the set its game plays, a client
+		plays its host's, port/linux/game/mutator_tags.c; with it, HELLO and
+		WELCOME say DELTA_WIRE_MODES_MUTATORS) */
+		delta_peer_set_mutators(&delta_game.peer, &delta_game_mutators);
+#endif
 	}
 	return delta_game.protocol;
 }
@@ -2457,5 +2469,28 @@ int delta_peer_game_send_shadowrun_request(const unsigned char *bytes, int size)
 	if (!delta_game.ready || delta_game.role != _role_client)
 		return 0;
 	return delta_peer_client_send_shadowrun_request(&delta_game.peer, bytes, size);
+}
+
+/* ---------- the mutators' (port/linux/game/mutator_tags.c) */
+
+void delta_peer_game_set_host_mutators(const unsigned char *bytes, int size, int format)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return;
+	delta_peer_set_host_mutators(&delta_game.peer, bytes, size, format);
+}
+
+int delta_peer_game_host_mutators(const unsigned char **bytes, int *size, int *format)
+{
+	if (!delta_game.ready || delta_game.role != _role_client || delta_peer_protocol() == _delta_peer_protocol_opence)
+		return -1;
+	return delta_peer_client_mutators(&delta_game.peer, bytes, size, format);
+}
+
+int delta_peer_game_machine_mutators_sent(int machine_index)
+{
+	if (!delta_game.ready || delta_game.role != _role_host || delta_peer_protocol() == _delta_peer_protocol_opence)
+		return 1;
+	return delta_peer_machine_mutators_sent(&delta_game.peer, GetTickCount(), machine_index);
 }
 

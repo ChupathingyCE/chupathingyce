@@ -2433,13 +2433,13 @@ static const struct config_setting config_settings[] =
 		"The mutators to play, their ids separated by commas, from the mutators\n"
 		"and stock_mutators folders beside maps. A mutator changes the rules of a\n"
 		"game (the values in the map's tags), so unlike a mod every machine must\n"
-		"play the same ones: a network game plays none yet. Empty plays none. See\n"
-		"docs/mutators.md." },
+		"play the same ones: a network game's host sends its clients its own, which\n"
+		"they play in place of theirs. Empty plays none. See docs/mutators.md." },
 	{ "game.mutator_options", _config_string, "\"\"", NULL, _environment_value, _platform_all,
 		"The percentages the host has set for the mutators' options, each the\n"
 		"mutator's id, a dot, the option's id, an equals sign and the percentage,\n"
 		"separated by commas (big_head.scale=150). An option left out is played at\n"
-		"its default. MUTATOR SETTINGS writes this." },
+		"its default. GAME SETUP's MUTATORS and DELTA's MODS page write this." },
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* (the Shadowrun prototype's mode, port/linux/game/shadowrun_mode.c:
 	where its two builds differ, which one's look is used) */

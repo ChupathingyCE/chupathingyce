@@ -31,6 +31,8 @@ enum
 };
 
 static struct delta_peer host, client;
+/* (the mutators' rooms: the host's set going out, the client's coming in) */
+static struct delta_peer_mutators host_mutators, client_mutators;
 static int ready;
 
 /* (each session's sends are kept, a few, and handed to the other after the
@@ -323,6 +325,16 @@ static void start(void)
 	delta_peer_set_objects_client(&client, &objects_client);
 	delta_peer_set_script_host(&host, &script_host);
 	delta_peer_set_script_client(&client, &script_client);
+	delta_peer_set_mutators(&host, &host_mutators);
+	delta_peer_set_mutators(&client, &client_mutators);
+	{
+		/* (a set of three pieces, the last short: its passes, and what a
+		client keeps of a fuzzed one) */
+		static unsigned char set[2 * DELTA_WIRE_MUTATORS_CHUNK + 100];
+
+		memset(set, 0x5A, sizeof(set));
+		delta_peer_set_host_mutators(&host, set, (int)sizeof(set), 7);
+	}
 	{
 		struct delta_wire_voice_config rules;
 
@@ -457,6 +469,20 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 			if (delta_wire_read_host_rules(data + DELTA_WIRE_HEADER_SIZE, header.length, &rules) &&
 				((rules.flags & ~DELTA_WIRE_HOST_KNOWN_FLAGS) || rules.team_change > DELTA_WIRE_HOST_TEAM_CHANGE_ALLOW ||
 					rules.team_change_margin > DELTA_WIRE_HOST_TEAM_CHANGE_MAXIMUM_MARGIN))
+			{
+				__builtin_trap();
+			}
+		}
+		{
+			struct delta_wire_mutators mutators;
+			const unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+
+			/* (a piece within the payload, inside its set, at a chunk's offset) */
+			if (delta_wire_read_mutators(payload, header.length, &mutators) &&
+				(!mutators.generation || mutators.total > DELTA_WIRE_MUTATORS_MOST ||
+					mutators.offset % DELTA_WIRE_MUTATORS_CHUNK || mutators.length > DELTA_WIRE_MUTATORS_CHUNK ||
+					mutators.offset + (delta_u32)mutators.length > mutators.total ||
+					mutators.bytes + mutators.length > payload + header.length))
 			{
 				__builtin_trap();
 			}

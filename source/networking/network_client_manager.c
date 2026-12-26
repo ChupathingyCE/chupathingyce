@@ -4810,6 +4810,15 @@ static void network_game_client_delta_frame(
 	shadowrun_network_console_link_client_frame(joined && host && !network_game_client_joined_delta,
 		(unsigned long)host, network_game_client_get_machine_index(client));
 #endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_PORT_MUTATORS)
+	/* the game left once the host's mutators turned out to be none this
+	machine can play (port/common/content/game/mutator_tags.c) */
+	{
+		extern void mutators_network_client_frame(void);
+
+		mutators_network_client_frame();
+	}
+#endif
 }
 #endif
 

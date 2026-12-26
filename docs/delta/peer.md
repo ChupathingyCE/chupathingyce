@@ -245,7 +245,7 @@ a later version may append):
 
 | Type | Name | Way | Payload |
 | --- | --- | --- | --- |
-| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection; a build before them sends none, read as 0); then, from 0.9.3, its local players (1: the players it may play with, 1 to 4, its first and each other controller that could join it by split screen; 0 or none sent, not said) and reserved (3). See "Late joiners' other players" |
+| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection, 4 its host's mutators, MUTATORS; a build before them sends none, read as 0); then, from 0.9.3, its local players (1: the players it may play with, 1 to 4, its first and each other controller that could join it by split screen; 0 or none sent, not said) and reserved (3). See "Late joiners' other players" |
 | 2 | WELCOME | host to client | host's capabilities (4), agreed (4), legacy number (2), host's machine index (1; 255 none), build length (1), legacy table serial (4), platform key (8), build; then, from `chupa-44b`, the game modes the host plays (4, as HELLO's) |
 | 3 | LEGACY | host to client | none (the header's major is the host's) |
 | 4 | ROSTER | host to client | room capabilities (4), room's player limit (1), reserved (3), entry count (1, at most 32), reserved (3), then 36-byte entries: machine index (1), flags (1: 0x01 Delta, 0x02 platform key present, 0x04 profile present), reserved (2), agreed capabilities (4), platform key (8), profile revision (4), player ID (16) |
@@ -292,6 +292,7 @@ a later version may append):
 | 45 | SCRIPT_COMMAND | client to host, if both agreed to `script_rcon` | password length (1, 0 to 31), command length (1, 1 to 255), reserved (2), password (printable ASCII, no space), command (printable ASCII). Its scripts' (or its player's) rcon command, for the host's scripts' `EVENT_COMMAND`; it never runs a server command. At most 30 a second from a machine |
 | 46 | SHADOWRUN_STATE | host to client, if both agreed to `shadowrun` | the game type's state, 1 to 1188 bytes, version 1 first (`port/linux/game/shadowrun_network.c` lays it out). Ten times a second |
 | 47 | SHADOWRUN_REQUEST | client to host, if both agreed to `shadowrun` | version (1), count (1), then 8-byte requests: number (2), the player's index (1), kind (1), argument (4). Sent again every 200 ms until the host's state says it took them; the host checks each as its own buy menu would |
+| 48 | MUTATORS | host to client, if both say bit 4 of the modes field (HELLO's and WELCOME's) | version (1; 1 now, 0 refused, a later one read as far as this build knows it), the mutators' format the host's build plays (1), reserved (2), generation (4, the host's, raised each time its set changes; 0 refused), the set's whole size (4, 0 to 32768: 0, the host plays none), offset (4, a multiple of 1024), length (2: 1024, or the rest; 0 only for a set of none), reserved (2), the piece's bytes. A length that is not the piece's, or a payload short of it, is refused. See "Mutators" |
 
 A roster covers every machine of the game, in as many datagrams as it takes
 (32 machines each). A client forgets a machine the roster has not named for
@@ -315,6 +316,7 @@ Limits and timeouts:
 | legacy table: signature checks of one machine's tables | 1 a minute |
 | legacy table: a host sending to machines at once | 4 |
 | MAP | on change, and every 5 s |
+| MUTATORS | every piece of a new set (or to a new client) at once, at most 4 to a client a frame, then the whole set again every 5 s |
 | moderation: MOD_ACTION a host takes from one machine | 1 a second, 3 at once |
 | moderation: signature checks of one machine's PROOF and BIND_ANSWER | 2 a second, 2 at once |
 | moderation: MOD_CHALLENGE (not signed in), MOD_STATE (signed in) and a waiting MOD_BIND said again | every 5 s (MOD_STATE at once when roles change) |
@@ -1062,6 +1064,54 @@ game, over `host_rules` (bit 19):
 - **A host that says nothing** (OpenCE's, an older Chupathingy, a console
   without Delta) gets the Xbox's rules: no extras. A game played alone
   (split screen) is its own host's.
+
+## Mutators
+
+A mutator changes the rules of a game: values in the map's tags, nodes of
+objects scaled, what a player does as they die ([mutators.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/mutators.md)).
+Every machine of a game must play the same ones, or their games differ
+(a projectile's speed, a body that is there on one machine and not on
+another). So the host sends its set, and its clients play it in place of
+their own:
+
+- **Who says they play them.** Bit 4 of the modes field (`0x10`, HELLO's
+  and WELCOME's, after the game modes' bits) says a machine plays its
+  host's mutators. All 32 capability bits are taken, so this rides in the
+  modes field, which a build before it sends as 0. A machine without the
+  mutators (a console's build) leaves the bit clear.
+- **The host sends its set.** MUTATORS goes to each client whose HELLO says
+  the bit, while the host's WELCOME says it too: the tag edits of the
+  mutators its game plays, as one set of at most 32768 bytes (the most a
+  game plays) in pieces of 1024. While a game plays, the set is the one it
+  plays; between games, the one the next will play (the host's mutators on
+  now), so that a client has it before that game begins. Every piece goes
+  at once when the set changes or a client is new (at most 4 to a client a
+  frame), and the whole set again every 5 seconds, for a lost datagram. A
+  set of none is one MUTATORS with no piece.
+- **The bytes are data.** They are the same bytes the host's own game
+  plays (its mutator.toml files read, checked and scaled by its options).
+  A client checks every edit by its own build's rules before it makes any
+  (the fields it may set, each value's range), exactly as it checks its own
+  mutators, so a host can send nothing a mutator.toml could not. A client
+  does not need the mutators' files.
+- **A client plays the newest set whole.** It keeps the pieces of the
+  newest generation the host said, and plays a set only once every piece
+  of it is in. As its game begins: a host that says nothing of mutators
+  (no Delta, no bit: OpenCE's, an older build's) plays none to it; a host
+  whose newest set is not all in, or whose edits this build can't make (a
+  newer build's), is left, with a line saying why ("The host's mutators
+  didn't arrive in time", "The host plays mutators this build can't").
+- **Room-wide while it matters.** A host whose set is not none plays its
+  game only between machines that say the bit: one without Delta or
+  without the bit is dropped once its handshake's window is over, in the
+  lobby or a game in progress, with "This game plays mutators, which only a
+  newer Chupathingy plays". The host's lobby countdown waits for machines
+  still in their window, as it does for every game played only between
+  Delta machines.
+- **Joining a game in progress.** A host playing mutators starts a machine
+  that says the bit in its game once the set has gone to it whole (and 250
+  ms more, for the datagrams on their way), for at most 10 seconds from its
+  first player's join.
 
 ## Reports
 

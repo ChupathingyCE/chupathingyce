@@ -31,8 +31,11 @@ they are.
 */
 
 #include "cseries.h"
+#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
+#include "interface/ui_widget.h"
+#include "networking/network_game_globals.h"
 #include "items/projectile_definitions.h"
 #include "items/weapon_definitions.h"
 #include "interface/weapon_hud_interface_definition.h"
@@ -1008,6 +1011,16 @@ static boolean mutator_tags_where_takes(struct mutator_tag_field const *field, c
 long port_mutators_tag_edits(unsigned char *edits, long maximum);
 long port_mutators_scan(void);
 unsigned long port_mutators_scans(void);
+int port_mutators_format(void);
+
+/* ---------- prototypes/DELTA_PEER_GAME.C (port/linux/src/delta_peer.h's) */
+
+#ifdef HALO_GAME_BROWSER
+/* (network games carry the host's mutators: docs/delta/peer.md, Mutators) */
+#define MUTATORS_NETWORK
+void delta_peer_game_set_host_mutators(unsigned char const *bytes, int size, int format);
+int delta_peer_game_host_mutators(unsigned char const **bytes, int *size, int *format);
+#endif
 
 /* ---------- prototypes/CACHE_FILES.C */
 
@@ -1579,8 +1592,48 @@ static void mutator_tags_memory_open(void)
 	mutator_tag_memory_open(cache + used, cache_size - used);
 }
 
+/* the set this machine's game plays (a network client's: its host's), and
+whether a game plays it now (not the main menu's map). A host sends it to
+its clients while its game plays (mutators_network_host_frame) */
+static struct
+{
+	byte edits[MAXIMUM_MUTATOR_TAG_EDIT_BYTES];
+	long size;
+	boolean playing;
+	/* (a network client's) why its game is to be left, the host's set
+	being none it can play (mutators_network_client_frame): 0 none */
+	int leave;
+	/* (a host's) the set it said last was not none */
+	boolean hosting;
+} mutators_game;
+
+enum
+{
+	_mutators_leave_none = 0,
+	/* the host's set had not all come as the game began */
+	_mutators_leave_missing,
+	/* ... or its edits are not this build's */
+	_mutators_leave_unplayable,
+
+	/* (ms) how often a host reads its set again, for its clients */
+	MUTATORS_NETWORK_HOST_GAP = 500,
+};
+
+/* the edits made, and said so */
+static boolean mutators_play(byte const *edits, long size, char const *whose)
+{
+	mutator_tags_memory_open();
+	if (!mutator_tags_play(edits, size))
+		return FALSE;
+	error(_error_log, "mutators: %s: %ld of the map's tags set, %ld passed over", whose,
+		mutator_tags.made, mutator_tags.passed_over);
+	console_printf(FALSE, "mutators: %ld set, %ld passed over", mutator_tags.made, mutator_tags.passed_over);
+	return TRUE;
+}
+
 /* (game.c's new game, before anything of the map makes an object) the
-mutators this game plays, their edits made in the map's tags.
+mutators this game plays, their edits made in the map's tags: this
+machine's own, a network client's its host's (docs/delta/peer.md, Mutators).
 
 This lives here, and not in mutators.c, because it is mutators.c that the
 tests compile on its own: that unit keeps to the bytes of an edit and needs
@@ -1588,7 +1641,6 @@ nothing of the map. When the scripts come (phase 6) and there is more to a
 new game than the tag edits, it moves there with them. */
 void mutators_new_game(void)
 {
-	static byte edits[MAXIMUM_MUTATOR_TAG_EDIT_BYTES];
 	long size;
 
 	mutator_tags_undo();
@@ -1600,37 +1652,122 @@ void mutators_new_game(void)
 	object_pose_clear();
 	object_death_clear();
 	explosion_decal_clear();
-	/* a client plays the host's, not its own, and until Delta carries them
-	(the plan's phase 4) that means none: a client playing its own against a
-	host's would desync. A host plays its own, as GulchCE's does. The main
-	menu's map plays none either */
-	if (game_connection() == _game_connection_network_client)
-	{
-		static boolean said;
-
-		if (!said && port_mutators_tag_edits(edits, (long)sizeof(edits)))
-		{
-			said = TRUE;
-			error(_error_log, "mutators: a client plays the host's, and they do not come over yet: none played");
-			console_printf(FALSE, "mutators: a client plays none yet");
-		}
-		return;
-	}
+	mutators_game.size = 0;
+	mutators_game.playing = FALSE;
+	/* (the main menu's map plays none) */
 	if (global_scenario_get() && global_scenario_get()->type == _scenario_type_main_menu)
 		return;
-	mutator_tags_memory_open();
+	/* a client plays the host's, never its own: one playing its own against
+	a host's would desync. They come over Delta (MUTATORS); a host that
+	sends none (OpenCE's, an older build's) plays none to this machine. A
+	host plays its own, as GulchCE's does */
+	if (game_connection() == _game_connection_network_client)
+	{
+#ifdef MUTATORS_NETWORK
+		unsigned char const *bytes = NULL;
+		int host_size = 0, format = 0;
+		int state = delta_peer_game_host_mutators(&bytes, &host_size, &format);
+
+		if (state < 0)
+		{
+			error(_error_log, "mutators: the host sends none: none played");
+			return;
+		}
+		/* (the host plays them, and its set is not all here: this machine
+		would play another game than the host's, so it leaves) */
+		if (state == 0)
+		{
+			error(_error_log, "mutators: the host's had not all come as its game began: leaving the game");
+			mutators_game.leave = _mutators_leave_missing;
+			return;
+		}
+		mutators_game.playing = TRUE;
+		if (!host_size)
+			return;
+		csmemcpy(mutators_game.edits, bytes, (size_t)host_size);
+		if (!mutators_play(mutators_game.edits, host_size, "the host's"))
+		{
+			error(_error_log, "mutators: the host's tag edits are not this build's (its mutators' format %d, this "
+				"build's %d): leaving the game", format, port_mutators_format());
+			mutators_game.playing = FALSE;
+			mutators_game.leave = _mutators_leave_unplayable;
+			return;
+		}
+		mutators_game.size = host_size;
+#else
+		error(_error_log, "mutators: a client plays the host's, and this build takes none: none played");
+#endif
+		return;
+	}
+	mutators_game.playing = TRUE;
 	/* (port_mutators.c checked each of them with mutators_tag_edit_check) */
-	size = port_mutators_tag_edits(edits, (long)sizeof(edits));
+	size = port_mutators_tag_edits(mutators_game.edits, (long)sizeof(mutators_game.edits));
 	if (!size)
 		return;
-	if (!mutator_tags_play(edits, size))
+	if (!mutators_play(mutators_game.edits, size, "this machine's"))
 	{
 		error(_error_log, "mutators: the tag edits are not this build's: none played");
 		return;
 	}
-	error(_error_log, "mutators: %ld of the map's tags set, %ld passed over",
-		mutator_tags.made, mutator_tags.passed_over);
-	console_printf(FALSE, "mutators: %ld set, %ld passed over", mutator_tags.made, mutator_tags.passed_over);
+	mutators_game.size = size;
 }
+
+/* ---------- network games (docs/delta/peer.md, Mutators) */
+
+#ifdef MUTATORS_NETWORK
+/* (network_server_manager.c's Delta host frame) the set this host's game
+plays, to its clients: while a game plays, the one it plays; between games,
+the one the next will play, from the mutators on now, so that a client has
+it before that game begins */
+void mutators_network_host_frame(void)
+{
+	static byte next[MAXIMUM_MUTATOR_TAG_EDIT_BYTES];
+	static unsigned long read_time;
+	static boolean read;
+	unsigned long now = system_milliseconds();
+	byte const *edits = mutators_game.edits;
+	long size = mutators_game.size;
+
+	if (read && now - read_time < MUTATORS_NETWORK_HOST_GAP)
+		return;
+	read = TRUE;
+	read_time = now;
+	if (!mutators_game.playing)
+	{
+		edits = next;
+		size = port_mutators_tag_edits(next, (long)sizeof(next));
+	}
+	mutators_game.hosting = size > 0;
+	delta_peer_game_set_host_mutators(edits, (int)size, port_mutators_format());
+}
+
+/* (the host's) whether the set it said last is not none: its game is then
+played only between machines that play its mutators */
+boolean mutators_network_hosting(void)
+{
+	return mutators_game.hosting;
+}
+
+/* (a network client's frame) the game left, with the reason, once the
+host's set turned out to be none this machine can play */
+void mutators_network_client_frame(void)
+{
+	char const *message;
+	wchar_t text[160];
+	long index;
+
+	if (mutators_game.leave == _mutators_leave_none)
+		return;
+	message = mutators_game.leave == _mutators_leave_missing ?
+		"The host's mutators didn't arrive in time. Join again." :
+		"The host plays mutators this build can't. Update Chupathingy.";
+	mutators_game.leave = _mutators_leave_none;
+	for (index = 0; message[index] && index < (long)NUMBEROF(text) - 1; index++)
+		text[index] = (wchar_t)(unsigned char)message[index];
+	text[index] = 0;
+	display_error_text_when_main_menu_loaded(text);
+	network_game_abort();
+}
+#endif
 
 #endif

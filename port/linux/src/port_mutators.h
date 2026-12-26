@@ -43,6 +43,8 @@ long port_mutators_keys(char keys[][PORT_MUTATOR_KEY_LENGTH], double *values, lo
 bytes (port/linux/game/mutator_tags.c's) into edits, at most `maximum`; how
 many */
 long port_mutators_tag_edits(unsigned char *edits, long maximum);
+/* the mutators' format this build plays (MUTATORS_FORMAT) */
+int port_mutators_format(void);
 
 /* ---------- the Mods menu's */
 

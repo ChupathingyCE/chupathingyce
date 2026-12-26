@@ -205,6 +205,10 @@ static void host_identity_frame(struct delta_peer *peer, delta_u32 now);
 static void client_identity_receive(struct delta_peer *peer, delta_u32 now, const struct delta_wire_header *header,
 	const unsigned char *payload);
 static void client_identity_frame(struct delta_peer *peer, delta_u32 now);
+static delta_u32 local_modes(const struct delta_peer *peer);
+static void client_mutators_forget(struct delta_peer *peer);
+static void host_send_mutators(struct delta_peer *peer, delta_u32 now);
+static void client_mutators_receive(struct delta_peer *peer, const struct delta_wire_mutators *piece);
 
 static void forget_all(struct delta_peer *peer)
 {
@@ -244,6 +248,7 @@ static void forget_all(struct delta_peer *peer)
 	memset(&peer->host_lobby_state, 0, sizeof(peer->host_lobby_state));
 	peer->host_number = 0;
 	peer->host_number_generation = 0;
+	client_mutators_forget(peer);
 	memset(peer->machine_seen, 0, sizeof(peer->machine_seen));
 	memset(peer->machine_seen_ipv4, 0, sizeof(peer->machine_seen_ipv4));
 	memset(peer->machine_seen_time, 0, sizeof(peer->machine_seen_time));
@@ -657,7 +662,7 @@ static void host_send_welcome(struct delta_peer *peer, int machine_index)
 	welcome.legacy_table_serial = handshake_serial(peer);
 	welcome.key = peer->local.key;
 	memcpy(welcome.build, peer->local.build, sizeof(welcome.build));
-	welcome.modes = peer->local.modes;
+	welcome.modes = local_modes(peer);
 	peer_send(peer, client->ipv4, client->port, data, delta_wire_write_welcome(data, client->session, &welcome));
 }
 
@@ -2467,7 +2472,199 @@ int delta_peer_client_send_shadowrun_request(struct delta_peer *peer, const unsi
 	return 1;
 }
 
-/* ---------- object sync */
+/* ---------- mutators */
+
+/* (a set's pieces are bits of one word: delta_peer_mutators' in_pieces) */
+typedef char delta_peer_mutators_pieces_check[DELTA_WIRE_MUTATORS_PIECES <= 32 ? 1 : -1];
+
+/* the modes this machine says in HELLO and WELCOME: the game's, and the
+mutators' bit only while the game has given their room */
+static delta_u32 local_modes(const struct delta_peer *peer)
+{
+	return (peer->local.modes & ~(delta_u32)DELTA_WIRE_MODES_MUTATORS) |
+		(peer->mutators ? (delta_u32)DELTA_WIRE_MODES_MUTATORS : 0);
+}
+
+/* (a client's) its host's sets forgotten: a new host's generations are its own */
+static void client_mutators_forget(struct delta_peer *peer)
+{
+	if (!peer->mutators)
+		return;
+	peer->mutators->heard_generation = 0;
+	peer->mutators->in_generation = 0;
+	peer->mutators->in_total = 0;
+	peer->mutators->in_pieces = 0;
+	peer->mutators->held_generation = 0;
+	peer->mutators->held_size = 0;
+}
+
+void delta_peer_set_mutators(struct delta_peer *peer, struct delta_peer_mutators *mutators)
+{
+	if (peer->mutators == mutators)
+		return;
+	peer->mutators = mutators;
+	if (mutators)
+	{
+		mutators->out_size = 0;
+		mutators->out_generation = 0;
+		client_mutators_forget(peer);
+	}
+}
+
+void delta_peer_set_host_mutators(struct delta_peer *peer, const unsigned char *bytes, int size, int format)
+{
+	struct delta_peer_mutators *mutators = peer->mutators;
+	int index;
+
+	if (!mutators || size < 0 || size > DELTA_WIRE_MUTATORS_MOST || (size && !bytes))
+		return;
+	if (mutators->out_generation && mutators->out_size == size && mutators->out_format == (unsigned char)format &&
+		(!size || !memcmp(mutators->out, bytes, (size_t)size)))
+	{
+		return;
+	}
+	if (size)
+		memcpy(mutators->out, bytes, (size_t)size);
+	mutators->out_size = size;
+	mutators->out_format = (unsigned char)format;
+	/* (never 0, which is none; each client is sent the new set at once) */
+	mutators->out_generation = mutators->out_generation + 1 ? mutators->out_generation + 1 : 1;
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+		peer->peers[index].mutators_sent_generation = 0;
+}
+
+/* the host's set to each client whose HELLO says it plays mutators: a pass
+of every piece at once when the set changed (or the client is new), then
+again every DELTA_PEER_MUTATORS_INTERVAL, at most
+DELTA_PEER_MUTATORS_PIECES_A_FRAME pieces to a client a frame */
+static void host_send_mutators(struct delta_peer *peer, delta_u32 now)
+{
+	const struct delta_peer_mutators *mutators = peer->mutators;
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int index;
+
+	if (!mutators || !mutators->out_generation)
+		return;
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int pieces;
+
+		if (!client->used || !(client->hello.modes & DELTA_WIRE_MODES_MUTATORS))
+			continue;
+		if (client->mutators_sent_generation != mutators->out_generation ||
+			(!client->mutators_sending && elapsed(now, client->mutators_time, DELTA_PEER_MUTATORS_INTERVAL)))
+		{
+			if (client->mutators_sent_generation != mutators->out_generation)
+				client->mutators_whole_time = 0;
+			client->mutators_sent_generation = mutators->out_generation;
+			client->mutators_sending = 1;
+			client->mutators_offset = 0;
+			client->mutators_time = now;
+		}
+		for (pieces = 0; client->mutators_sending && pieces < DELTA_PEER_MUTATORS_PIECES_A_FRAME; pieces++)
+		{
+			struct delta_wire_mutators piece;
+			delta_u32 left = (delta_u32)mutators->out_size - client->mutators_offset;
+			int size;
+
+			piece.version = DELTA_WIRE_MUTATORS_VERSION;
+			piece.format = mutators->out_format;
+			piece.generation = mutators->out_generation;
+			piece.total = (delta_u32)mutators->out_size;
+			piece.offset = client->mutators_offset;
+			piece.length = (int)(left < DELTA_WIRE_MUTATORS_CHUNK ? left : DELTA_WIRE_MUTATORS_CHUNK);
+			piece.bytes = mutators->out + client->mutators_offset;
+			size = delta_wire_write_mutators(data, client->session, &piece);
+			if (!size)
+			{
+				client->mutators_sending = 0;
+				break;
+			}
+			peer_send(peer, client->ipv4, client->port, data, size);
+			client->mutators_offset += (delta_u32)piece.length;
+			if (client->mutators_offset >= (delta_u32)mutators->out_size)
+			{
+				client->mutators_sending = 0;
+				if (!client->mutators_whole_time)
+					client->mutators_whole_time = now ? now : 1;
+			}
+		}
+	}
+}
+
+int delta_peer_machine_mutators_sent(const struct delta_peer *peer, delta_u32 now, int machine_index)
+{
+	const struct delta_peer_host_peer *client;
+
+	if (!peer->mutators || !peer->mutators->out_generation || peer->mode != _mode_host || !valid_machine(machine_index))
+		return 1;
+	client = &peer->peers[machine_index];
+	if (!client->used || !(client->hello.modes & DELTA_WIRE_MODES_MUTATORS))
+		return 1;
+	return client->mutators_sent_generation == peer->mutators->out_generation && client->mutators_whole_time &&
+		elapsed(now, client->mutators_whole_time, DELTA_PEER_MUTATORS_SETTLE);
+}
+
+/* (a client's) a MUTATORS from its host: a piece of the newest set kept, and
+the set held once every piece of it is in */
+static void client_mutators_receive(struct delta_peer *peer, const struct delta_wire_mutators *piece)
+{
+	struct delta_peer_mutators *mutators = peer->mutators;
+	delta_u32 pieces, all;
+
+	/* (a datagram older than the newest set said is passed over) */
+	if (mutators->heard_generation && (delta_u32)(piece->generation - mutators->heard_generation) >= 0x80000000u)
+		return;
+	if (piece->generation != mutators->heard_generation)
+		say(peer, "Delta Peer: the host's mutators: %lu bytes of tag edits", (unsigned long)piece->total);
+	mutators->heard_generation = piece->generation;
+	if (piece->generation == mutators->held_generation)
+		return;
+	if (mutators->in_generation != piece->generation || mutators->in_total != piece->total)
+	{
+		mutators->in_generation = piece->generation;
+		mutators->in_total = piece->total;
+		mutators->in_pieces = 0;
+	}
+	mutators->in_format = piece->format;
+	if (piece->length)
+	{
+		memcpy(mutators->in + piece->offset, piece->bytes, (size_t)piece->length);
+		mutators->in_pieces |= (delta_u32)1 << (piece->offset / DELTA_WIRE_MUTATORS_CHUNK);
+	}
+	pieces = (piece->total + DELTA_WIRE_MUTATORS_CHUNK - 1) / DELTA_WIRE_MUTATORS_CHUNK;
+	all = pieces >= 32 ? 0xFFFFFFFFu : ((delta_u32)1 << pieces) - 1;
+	if ((mutators->in_pieces & all) != all)
+		return;
+	if (piece->total)
+		memcpy(mutators->held, mutators->in, (size_t)piece->total);
+	mutators->held_size = (int)piece->total;
+	mutators->held_format = mutators->in_format;
+	mutators->held_generation = piece->generation;
+	mutators->in_generation = 0;
+	mutators->in_pieces = 0;
+}
+
+int delta_peer_client_mutators(const struct delta_peer *peer, const unsigned char **bytes, int *size, int *format)
+{
+	const struct delta_peer_mutators *mutators = peer->mutators;
+
+	if (!mutators || peer->mode != _mode_client || peer->client_state != _delta_peer_client_delta ||
+		!(peer->welcome.modes & DELTA_WIRE_MODES_MUTATORS))
+	{
+		return -1;
+	}
+	if (!mutators->heard_generation || mutators->held_generation != mutators->heard_generation)
+		return 0;
+	if (bytes)
+		*bytes = mutators->held;
+	if (size)
+		*size = mutators->held_size;
+	if (format)
+		*format = mutators->held_format;
+	return 1;
+}
 
 /* (whether a client's session takes object sync) */
 static int host_objects_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
@@ -3515,6 +3712,7 @@ void delta_peer_host_frame(struct delta_peer *peer, delta_u32 now, const struct 
 	host_send_traits(peer, now);
 	host_send_rules(peer, now);
 	host_send_number(peer, now);
+	host_send_mutators(peer, now);
 	host_send_lobby_state(peer, now);
 	host_identity_frame(peer, now);
 
@@ -3555,7 +3753,7 @@ static void client_send_hello(struct delta_peer *peer, delta_u32 now)
 	hello.legacy_table_serial = handshake_serial(peer);
 	hello.key = peer->local.key;
 	memcpy(hello.build, peer->local.build, sizeof(hello.build));
-	hello.modes = peer->local.modes;
+	hello.modes = local_modes(peer);
 	hello.local_players = peer->local.local_players;
 	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_hello(data, peer->session, &hello));
 	peer->hello_time = now;
@@ -3696,6 +3894,7 @@ static void client_legacy(struct delta_peer *peer, const char *why)
 	peer->host_number = 0;
 	peer->host_number_generation = 0;
 	memset(peer->machines, 0, sizeof(peer->machines));
+	client_mutators_forget(peer);
 	if (valid_machine(own))
 		peer->machines[own] = local;
 	memset(peer->cards, 0, sizeof(peer->cards));
@@ -4395,6 +4594,20 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		/* (the host's newest wins; a datagram that arrives late is passed over) */
 		if (!peer->host_lobby_state.generation || (delta_u32)(state.generation - peer->host_lobby_state.generation) < 0x80000000u)
 			peer->host_lobby_state = state;
+		break;
+	}
+	case _delta_message_mutators:
+	{
+		struct delta_wire_mutators piece;
+
+		if (peer->client_state != _delta_peer_client_delta || !peer->mutators ||
+			!(peer->welcome.modes & DELTA_WIRE_MODES_MUTATORS) ||
+			!delta_wire_read_mutators(payload, header.length, &piece))
+		{
+			peer->dropped++;
+			break;
+		}
+		client_mutators_receive(peer, &piece);
 		break;
 	}
 	case _delta_message_host_rules:

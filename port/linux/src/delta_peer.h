@@ -96,6 +96,14 @@ enum
 	DELTA_PEER_TRAITS_INTERVAL = 5000,
 	/* ... and the host's rules (HOST_RULES) */
 	DELTA_PEER_HOST_RULES_INTERVAL = 5000,
+	/* the host's mutators (MUTATORS): every piece of the set at once when it
+	changes (or the client is new), at most this many pieces to a client a
+	frame, then the whole set again this often (a datagram lost) */
+	DELTA_PEER_MUTATORS_INTERVAL = 5000,
+	DELTA_PEER_MUTATORS_PIECES_A_FRAME = 4,
+	/* (host) a machine joining a game in progress is started this long after
+	the set went to it whole (delta_peer_machine_mutators_sent) */
+	DELTA_PEER_MUTATORS_SETTLE = 250,
 	/* HOST_NUMBER: every second for this long after it changes, then as
 	the host's rules are */
 	DELTA_PEER_HOST_NUMBER_BURST = 20000,
@@ -769,6 +777,14 @@ struct delta_peer_host_peer
 	/* the host's number as last sent to it (number_generation), and when */
 	delta_u32 number_sent_generation;
 	delta_u32 number_time;
+	/* the host's mutators as last sent to it (the set's generation), the
+	next piece's offset while a pass is going (mutators_sending), when the
+	last pass began, and when the first pass of that set ended (0: not yet) */
+	delta_u32 mutators_sent_generation;
+	int mutators_sending;
+	delta_u32 mutators_offset;
+	delta_u32 mutators_time;
+	delta_u32 mutators_whole_time;
 	struct delta_peer_host_moderation moderation;
 	struct delta_peer_host_chat chat;
 	/* team changes: the last TEAM_REQUEST's sequence, and their rate */
@@ -835,6 +851,34 @@ struct delta_peer_table_in
 	delta_u32 pieces[(DELTA_WIRE_TABLE_CHUNKS + 31) / 32];
 	delta_u32 time;
 	unsigned char data[DELTA_PEER_TABLE_BYTES];
+};
+
+/* the mutators (docs/delta/peer.md, Mutators): the room for the host's set
+going out, or a client's host's coming in. The game keeps it
+(delta_peer_set_mutators): a machine without it plays none of its host's */
+struct delta_peer_mutators
+{
+	/* (the host's) the set the game plays now, its size, its build's
+	mutators' format, and a number raised each time it changes (0: none
+	set, nothing sent) */
+	unsigned char out[DELTA_WIRE_MUTATORS_MOST];
+	int out_size;
+	unsigned char out_format;
+	delta_u32 out_generation;
+	/* (the client's) the newest generation its host said, the set coming
+	in (its generation, whole size, format, the pieces in: bit n the piece
+	at n * DELTA_WIRE_MUTATORS_CHUNK) */
+	delta_u32 heard_generation;
+	delta_u32 in_generation;
+	delta_u32 in_total;
+	unsigned char in_format;
+	delta_u32 in_pieces;
+	unsigned char in[DELTA_WIRE_MUTATORS_MOST];
+	/* ... and the last one in whole (its generation 0: none yet) */
+	delta_u32 held_generation;
+	int held_size;
+	unsigned char held_format;
+	unsigned char held[DELTA_WIRE_MUTATORS_MOST];
 };
 
 struct delta_peer
@@ -1011,6 +1055,9 @@ struct delta_peer
 	const struct delta_peer_grenades_client *grenades_client;
 	/* the Shadowrun game type's (NULL: none, not offered) */
 	const struct delta_peer_shadowrun *shadowrun;
+	/* the mutators' room (NULL: none; DELTA_WIRE_MODES_MUTATORS is said only
+	with it) */
+	struct delta_peer_mutators *mutators;
 
 	/* voice: the host's rules (voice_hosting: it relays, and offers voice),
 	its game's players (voice_world), each machine's last frame's time
@@ -1415,6 +1462,30 @@ int delta_peer_send_shadowrun_state(struct delta_peer *peer, int machine_index, 
 int delta_peer_client_shadowrun_ready(const struct delta_peer *peer);
 int delta_peer_client_send_shadowrun_request(struct delta_peer *peer, const unsigned char *bytes, int size);
 
+/* ---------- mutators (docs/delta/peer.md, Mutators)
+
+The host sends the tag edits of the mutators its game plays to each client
+whose HELLO says it plays them (DELTA_WIRE_MODES_MUTATORS), in pieces: at once
+when they change or the client is new, then again every
+DELTA_PEER_MUTATORS_INTERVAL. A client plays the set whole, never a part of
+one, and only from a host whose WELCOME says the bit too */
+
+/* (both) the game's room for them (NULL: none; this machine then says it
+plays none) */
+void delta_peer_set_mutators(struct delta_peer *peer, struct delta_peer_mutators *mutators);
+/* (host) the set its game plays now (size 0: none), and its build's format;
+sent again only when it differs */
+void delta_peer_set_host_mutators(struct delta_peer *peer, const unsigned char *bytes, int size, int format);
+/* (client) whether its host plays its mutators to it: -1 it says nothing of
+them (a host without Delta or without the bit, or no answer yet), 0 it does
+and the newest set it said is not all in yet, 1 that set is in (bytes, size
+and format filled; size 0: the host plays none) */
+int delta_peer_client_mutators(const struct delta_peer *peer, const unsigned char **bytes, int *size, int *format);
+/* (host) whether a machine has its set: 1 once it went to it whole
+DELTA_PEER_MUTATORS_SETTLE ago, or the machine plays none of its host's (its
+HELLO says nothing of them, or it has no session), or the host has no set */
+int delta_peer_machine_mutators_sent(const struct delta_peer *peer, delta_u32 now, int machine_index);
+
 /* ---------- voice (docs/delta/peer.md, Voice)
 
 A client says its player's frames on a channel (VOICE_UP); with no frame,
@@ -1763,6 +1834,14 @@ int delta_peer_game_shadowrun_clients(void);
 int delta_peer_game_send_shadowrun_state(int machine_index, const unsigned char *bytes, int size);
 int delta_peer_game_shadowrun_ready(void);
 int delta_peer_game_send_shadowrun_request(const unsigned char *bytes, int size);
+
+/* the mutators (port/linux/game/mutator_tags.c): the host's set its game
+plays (sent only while this machine hosts), and a client's host's
+(delta_peer_client_mutators' answer; -1 also while this machine is no
+client of a Delta host) */
+void delta_peer_game_set_host_mutators(const unsigned char *bytes, int size, int format);
+int delta_peer_game_host_mutators(const unsigned char **bytes, int *size, int *format);
+int delta_peer_game_machine_mutators_sent(int machine_index);
 
 /* voice (port/linux/game/voice_game.c): the host's rules (NULL: none),
 its game's players each frame, its own player's frames and what it hears;

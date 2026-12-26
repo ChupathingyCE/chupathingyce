@@ -1358,6 +1358,7 @@ turned on and off by itself, in place of game.mutators' list of ids */
 enum
 {
 	MAXIMUM_MUTATOR_ROWS = 64,
+	MAXIMUM_MUTATOR_OPTION_ROWS = 32,
 };
 
 static short mutator_rows(void)
@@ -1379,11 +1380,33 @@ static short mutator_of(short row)
 	return mutator >= 0 && mutator < mutator_rows() ? mutator : NONE;
 }
 
+/* MUTATOR OPTIONS: a row for each option of the mutators on (left and
+right step it), in place of game.mutator_options' list; none where no
+mutator is found (the list's row shows then) */
+static short mutator_option_rows(void)
+{
+#ifdef HALO_PORT_MUTATORS
+	long count = mutator_rows() ? port_mutators_option_count() : 0;
+
+	return (short)(count < MAXIMUM_MUTATOR_OPTION_ROWS ? count : MAXIMUM_MUTATOR_OPTION_ROWS);
+#else
+	return 0;
+#endif
+}
+
+/* a SETTINGS row's mutator option; NONE for one that isn't an option's */
+static short mutator_option_of(short row)
+{
+	short option = (short)(row - settings_before_mutators() - mutator_rows());
+
+	return option >= 0 && option < mutator_option_rows() ? option : NONE;
+}
+
 /* the settings' rows: the shared ones, then voice's, then ALL's, then
-EXTRAS, then the mutators' */
+EXTRAS, then the mutators', then their options' */
 static short settings_count(void)
 {
-	return (short)(settings_before_mutators() + mutator_rows());
+	return (short)(settings_before_mutators() + mutator_rows() + mutator_option_rows());
 }
 
 /* a SETTINGS row's place in ALL's; NONE for one that isn't ALL's */
@@ -1517,6 +1540,55 @@ static void mutator_toggle(short mutator)
 	if (in_game())
 		message_set("Takes effect next time a map loads");
 }
+
+/* a mutator option's label: its name, in capitals; its value, a percent */
+static void mutator_option_label(short option, char *text, int size)
+{
+	char name[64];
+	int index;
+
+	name[0] = 0;
+	port_mutators_option(option, name, sizeof(name), NULL, NULL, NULL, NULL);
+	for (index = 0; name[index] && index + 1 < size; index++)
+		text[index] = (char)(name[index] >= 'a' && name[index] <= 'z' ? name[index] - 'a' + 'A' : name[index]);
+	text[index] = 0;
+}
+
+static void mutator_option_value(short option, char *text, int size)
+{
+	long value = 0;
+
+	text[0] = 0;
+	if (port_mutators_option(option, NULL, 0, &value, NULL, NULL, NULL))
+		snprintf(text, (size_t)size, "%ld%%", value);
+}
+
+/* a mutator option stepped (from its most around to its least, and back),
+and game.mutator_options written */
+static void mutator_option_change(short option, short direction)
+{
+	long value, minimum, maximum, step;
+	char const *options;
+	char kept[1024];
+
+	if (!port_mutators_option(option, NULL, 0, &value, &minimum, &maximum, &step))
+		return;
+	if (step <= 0)
+		step = 1;
+	value += direction < 0 ? -step : step;
+	value = value > maximum ? minimum : value < minimum ? maximum : value;
+	if (!port_mutators_option_set(option, value))
+		return;
+	options = config_string("game.mutator_options");
+	snprintf(kept, sizeof(kept), "%s", options ? options : "");
+	if (!config_write("game.mutator_options", kept))
+	{
+		message_set("The mutator options couldn't be saved.");
+		return;
+	}
+	if (in_game())
+		message_set("Takes effect next time a map loads");
+}
 #endif
 
 static void setting_change(short setting, short direction)
@@ -1533,6 +1605,11 @@ static void setting_change(short setting, short direction)
 	if (mutator_of(setting) != NONE)
 	{
 		mutator_toggle(mutator_of(setting));
+		return;
+	}
+	if (mutator_option_of(setting) != NONE)
+	{
+		mutator_option_change(mutator_option_of(setting), direction);
 		return;
 	}
 #endif
@@ -1915,6 +1992,19 @@ static short settings_lines(short page, struct settings_line *lines)
 			}
 			continue;
 		}
+		/* (MUTATOR OPTIONS: a row for each option of the mutators on) */
+		if (!strcmp(*entry, "game.mutator_options") && mutator_rows())
+		{
+			short option;
+
+			for (option = 0; option < mutator_option_rows() && count < MAXIMUM_SETTINGS_LINES - 1; option++)
+			{
+				lines[count].kind = GUIDE_LINE_ACTION;
+				lines[count].row = (short)(settings_before_mutators() + mutator_rows() + option);
+				lines[count++].caption = NULL;
+			}
+			continue;
+		}
 		row = (*entry)[0] == '=' ? NONE : settings_row_named(*entry);
 		if (row == NONE && (*entry)[0] != '=')
 			continue;
@@ -1936,7 +2026,7 @@ static short settings_lines(short page, struct settings_line *lines)
 
 		for (row = 0; row < rows && count < MAXIMUM_SETTINGS_LINES; row++)
 		{
-			if (all_setting_of(row) != NONE || mutator_of(row) != NONE ||
+			if (all_setting_of(row) != NONE || mutator_of(row) != NONE || mutator_option_of(row) != NONE ||
 				settings_key_listed(settings_row_name(row, text, sizeof(text))))
 			{
 				continue;
@@ -1961,7 +2051,7 @@ static short settings_row_page(short row)
 	if (all_setting_of(row) != NONE)
 		return SETTINGS_PAGE_ALL;
 #endif
-	if (mutator_of(row) != NONE)
+	if (mutator_of(row) != NONE || mutator_option_of(row) != NONE)
 		return SETTINGS_PAGE_MODS;
 	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
 	{
@@ -6275,6 +6365,15 @@ static void render_settings(void)
 				ui_style_setting_plain();
 			ui_style_setting(CONTENT_LEFT, y, CONTENT_RIGHT - CONTENT_LEFT, SETTING_HEIGHT, 1.0f, label, NULL,
 				mutator_value(mutator_of(setting)), on);
+		}
+		else if (mutator_option_of(setting) != NONE)
+		{
+			char label[64], value[16];
+
+			mutator_option_label(mutator_option_of(setting), label, sizeof(label));
+			mutator_option_value(mutator_option_of(setting), value, sizeof(value));
+			ui_style_setting(CONTENT_LEFT, y, CONTENT_RIGHT - CONTENT_LEFT, SETTING_HEIGHT, 1.0f, label, NULL, value,
+				on);
 		}
 #endif
 		else

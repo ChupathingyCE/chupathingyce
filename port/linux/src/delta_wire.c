@@ -2513,3 +2513,72 @@ int delta_wire_write_shadowrun(unsigned char *data, int type, delta_u32 session,
 	delta_wire_write_header(data, DELTA_MAJOR, type, size, session);
 	return DELTA_WIRE_HEADER_SIZE + size;
 }
+
+/* ---------- MUTATORS
+	0  version (1)
+	1  the mutators' format of the host's build (1)
+	2  reserved (2)
+	4  generation (4, never 0)
+	8  the set's whole size (4, at most DELTA_WIRE_MUTATORS_MOST)
+	12 offset (4, a multiple of the chunk)
+	16 length (2: the chunk, the rest, or 0 for a set of none)
+	18 reserved (2)
+	20 the piece's bytes */
+
+/* the length of the piece at offset of a set of total bytes (-1: none) */
+static int mutators_piece(delta_u32 total, delta_u32 offset)
+{
+	if (total > DELTA_WIRE_MUTATORS_MOST || offset % DELTA_WIRE_MUTATORS_CHUNK)
+		return -1;
+	if (total == 0)
+		return offset == 0 ? 0 : -1;
+	if (offset >= total)
+		return -1;
+	return total - offset < DELTA_WIRE_MUTATORS_CHUNK ? (int)(total - offset) : DELTA_WIRE_MUTATORS_CHUNK;
+}
+
+int delta_wire_read_mutators(const unsigned char *payload, int size, struct delta_wire_mutators *mutators)
+{
+	clear(mutators, (int)sizeof(*mutators));
+	if (!payload || size < DELTA_WIRE_MUTATORS_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	mutators->version = payload[0];
+	mutators->format = payload[1];
+	mutators->generation = content_u32le(payload + 4);
+	mutators->total = content_u32le(payload + 8);
+	mutators->offset = content_u32le(payload + 12);
+	mutators->length = (int)content_u16le(payload + 16);
+	if (!mutators->version || !mutators->generation ||
+		mutators->length != mutators_piece(mutators->total, mutators->offset) ||
+		size < DELTA_WIRE_MUTATORS_SIZE + mutators->length)
+	{
+		clear(mutators, (int)sizeof(*mutators));
+		return 0;
+	}
+	mutators->bytes = payload + DELTA_WIRE_MUTATORS_SIZE;
+	return 1;
+}
+
+int delta_wire_write_mutators(unsigned char *data, delta_u32 session, const struct delta_wire_mutators *mutators)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+
+	if (!data || !mutators || !mutators->version || !mutators->generation ||
+		mutators->length != mutators_piece(mutators->total, mutators->offset) ||
+		(mutators->length && !mutators->bytes))
+	{
+		return 0;
+	}
+	clear(payload, DELTA_WIRE_MUTATORS_SIZE);
+	payload[0] = mutators->version;
+	payload[1] = mutators->format;
+	write_u32(payload + 4, mutators->generation);
+	write_u32(payload + 8, mutators->total);
+	write_u32(payload + 12, mutators->offset);
+	write_u16(payload + 16, (unsigned int)mutators->length);
+	if (mutators->length)
+		memcpy(payload + DELTA_WIRE_MUTATORS_SIZE, mutators->bytes, (size_t)mutators->length);
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_mutators, DELTA_WIRE_MUTATORS_SIZE + mutators->length,
+		session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MUTATORS_SIZE + mutators->length;
+}

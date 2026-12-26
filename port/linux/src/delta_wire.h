@@ -590,7 +590,12 @@ enum delta_message_type
 	/* client to host, if both agreed to shadowrun: its players' purchases
 	and magic selections, sent again until the host's state says it has
 	them */
-	_delta_message_shadowrun_request = 47
+	_delta_message_shadowrun_request = 47,
+	/* host to client, if both say they play mutators (DELTA_WIRE_MODES_MUTATORS
+	in HELLO and WELCOME): a piece of the tag edits of the mutators the
+	host's game plays (docs/mutators.md), at once when they change and every
+	few seconds; the client plays them in place of its own */
+	_delta_message_mutators = 48
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -787,6 +792,39 @@ struct delta_wire_welcome
 /* HELLO's local players field, after its modes: the count (1) and 3
 reserved bytes */
 #define DELTA_WIRE_LOCAL_PLAYERS_SIZE 4
+/* ... and the modes' bit 4, beside the game modes' (network_rules.h's
+NETWORK_RULES_MODES_*): the machine plays its host's mutators, sent in
+MUTATORS (docs/delta/peer.md, Mutators) */
+#define DELTA_WIRE_MODES_MUTATORS 0x10u
+
+/* MUTATORS (docs/delta/peer.md, Mutators): version (1), the mutators' format
+of the host's build (1), reserved (2), generation (4, the host's, raised each
+time the set changes; 0 refused), the set's whole size (4, at most
+DELTA_WIRE_MUTATORS_MOST: 0, the host plays none), the piece's offset (4, a
+multiple of DELTA_WIRE_MUTATORS_CHUNK), its length (2: the chunk, or the
+rest), reserved (2), then the piece. A set of none is one MUTATORS with no
+piece */
+enum
+{
+	DELTA_WIRE_MUTATORS_SIZE = 20,
+	DELTA_WIRE_MUTATORS_VERSION = 1,
+	DELTA_WIRE_MUTATORS_CHUNK = 1024,
+	/* (mutators.h's MAXIMUM_MUTATOR_TAG_EDIT_BYTES: the most a game plays) */
+	DELTA_WIRE_MUTATORS_MOST = 32768,
+	DELTA_WIRE_MUTATORS_PIECES = DELTA_WIRE_MUTATORS_MOST / DELTA_WIRE_MUTATORS_CHUNK
+};
+
+struct delta_wire_mutators
+{
+	unsigned char version;
+	unsigned char format;
+	delta_u32 generation;
+	delta_u32 total;
+	delta_u32 offset;
+	int length;
+	/* (read: into the payload read; written: the piece's bytes) */
+	const unsigned char *bytes;
+};
 
 enum
 {
@@ -1457,6 +1495,13 @@ bytes (port/linux/game/shadowrun_network.c checks them), 1 to
 DELTA_WIRE_MAXIMUM_PAYLOAD of them. The written size, 0 when they do not
 fit */
 int delta_wire_write_shadowrun(unsigned char *data, int type, delta_u32 session, const unsigned char *bytes, int size);
+/* MUTATORS: a version 0, a generation 0, a whole size past
+DELTA_WIRE_MUTATORS_MOST, an offset not a chunk's, or a length not the
+chunk's (the rest's for the last piece; none for a set of none) is refused,
+and so is a payload shorter than its piece. A later version is read as far
+as this build knows. The written size, 0 for what the reader would refuse */
+int delta_wire_read_mutators(const unsigned char *payload, int size, struct delta_wire_mutators *mutators);
+int delta_wire_write_mutators(unsigned char *data, delta_u32 session, const struct delta_wire_mutators *mutators);
 /* object sync's messages. A count past what the datagram holds, unknown
 flags, or names past DELTA_WIRE_MAXIMUM_OBJECT_NAMES are refused */
 int delta_wire_read_unit_vitals(const unsigned char *payload, int size, struct delta_wire_unit_vitals *vitals);

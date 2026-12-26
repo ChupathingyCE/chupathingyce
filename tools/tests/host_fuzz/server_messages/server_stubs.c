@@ -123,6 +123,8 @@ long delta_peer_game_machine_legacy_version(void);
 long delta_peer_game_machine_legacy_version(void) { return 0; }
 long delta_peer_game_machine_pending(void);
 long delta_peer_game_machine_pending(void) { return 0; }
+long delta_peer_game_machine_mutators_sent(void);
+long delta_peer_game_machine_mutators_sent(void) { return 1; }
 long delta_peer_game_machine_platform(void);
 long delta_peer_game_machine_platform(void) { return 0; }
 long delta_peer_game_machine_under_floor(void);
@@ -394,6 +396,10 @@ long game_engine_shadowrun_rounds_to_win(void);
 long game_engine_shadowrun_rounds_to_win(void) { return 0; }
 long game_engine_shadowrun_listed_rounds_to_win(void);
 long game_engine_shadowrun_listed_rounds_to_win(void) { return 0; }
+void mutators_network_host_frame(void);
+void mutators_network_host_frame(void) { }
+long mutators_network_hosting(void);
+long mutators_network_hosting(void) { return 0; }
 long stubbs_multiplayer_remote_machine_refused(void);
 long stubbs_multiplayer_remote_machine_refused(void) { return 0; }
 long cache_files_map_loadable(void);

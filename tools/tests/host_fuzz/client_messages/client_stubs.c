@@ -103,6 +103,8 @@ long delta_peer_advertised_wire_matches(void);
 long delta_peer_advertised_wire_matches(void) { return 0; }
 long delta_peer_game_client_frame(void);
 long delta_peer_game_client_frame(void) { return 0; }
+void mutators_network_client_frame(void);
+void mutators_network_client_frame(void) { }
 long delta_peer_game_host_agreed_mcc_maps(void);
 long delta_peer_game_host_agreed_mcc_maps(void) { return 0; }
 long delta_peer_game_host_number(void);
