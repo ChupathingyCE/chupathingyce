@@ -38,7 +38,7 @@ The `mods` folder in the data folder, beside `assets_halo`, holds mods made as H
 
 ## SPV3 and OpenSauce
 
-SPV3's own Lua scripts run on their own in SPV3 mode. You don't need to turn anything on. OpenSauce maps have their own rows on the Guide's **MODS** page, such as **OPENSAUCE EFFECTS** and **MOTION BLUR**. Both are early. See [Games and Modes](games-and-modes.md#spv3-early).
+SPV3's own Lua scripts run on their own in SPV3 mode. OpenSauce maps have their own rows on the Guide's **MODS** page, such as **OPENSAUCE EFFECTS** and **MOTION BLUR**. Both are early. See [Games and Modes](games-and-modes.md#spv3-early).
 
 ## MCC Workshop
 
