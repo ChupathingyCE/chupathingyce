@@ -94,7 +94,6 @@ int main(void)
 STAND_INS = {
     "cseries.h": "typedef int boolean;\n#define TRUE 1\n#define FALSE 0\n",
     "game/game_engine.h": "enum { game_engine_shadowrun = 8 };\n",
-    "ark_mode.h": "enum { _ark_game_none = 0, _ark_game_halo2 = 2, _ark_game_halo3 = 3 };\nint ark_mode_game(void);\n",
     "halo2_mode.h": "int halo2_mode_game(void);\nboolean halo3odst_mode_active(void);\n"
                    "int halo2_mode_title_of_map(char const *map_name);\n",
     "stubbs_mode.h": "boolean stubbs_mode_active(void);\n",
@@ -112,7 +111,6 @@ int title_of_listed_game(int engine, unsigned long capabilities, unsigned int ve
 
 static const char *mode;
 
-int ark_mode_game(void) { return !strcmp(mode, "ark") ? 2 : !strcmp(mode, "halo3") ? 3 : 0; }
 int halo2_mode_game(void) { return !strcmp(mode, "h2") ? 2 : !strcmp(mode, "h2h3") || !strcmp(mode, "odst") ? 3 : 0; }
 int halo3odst_mode_active(void) { return !strcmp(mode, "odst"); }
 int halo2_mode_title_of_map(char const *map_name) { return !strcmp(map_name, "zanzibar") ? 2 : 0; }
@@ -167,19 +165,19 @@ def modes_binary(tmp_path_factory):
 
 @pytest.mark.parametrize("mode, title", [
     ("vanilla", 1), ("spv3", 1), ("cex", 1), ("", 1),
-    ("ark", 2), ("halo3", 3), ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3), ("odst", 6),
+    ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3), ("odst", 6),
 ])
 def test_each_mode_has_its_title(modes_binary, mode, title):
     got, advertised, *_ = subprocess.run([str(modes_binary), mode], capture_output=True, text=True,
                                          check=True).stdout.split()
     assert int(got) == title
-    # (and only Halo 1 advertises its number open: Ark, Stubbs and
+    # (and only Halo 1 advertises its number open: Halo 2's, Stubbs and
     # Shadowrun hosts are never taken for Halo games)
     assert int(advertised) == (44 if title == 1 else 44 | 0x8000)
 
 
-def test_ark_mode_is_never_halo1(modes_binary):
-    for mode in ("ark", "halo3", "h2", "h2h3", "odst"):
+def test_halo2_mode_is_never_halo1(modes_binary):
+    for mode in ("h2", "h2h3", "odst"):
         got = subprocess.run([str(modes_binary), mode], capture_output=True, text=True, check=True).stdout.split()[0]
         assert int(got) not in (0, 1)
 
@@ -195,9 +193,9 @@ def test_list_prefers_the_advertised_title():
     # (the list's field 29, the title the host advertised, before the map
     # rule, which stays for an older host's or list's line)
     source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
-    assert 'games.txt?fields=29&coop=1&title=all' in source
+    assert 'games.txt?fields=30&coop=1&title=all' in source
     parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
-    assert "char *fields[29];" in parse and "while (count < 29)" in parse
+    assert "char *fields[30];" in parse and "while (count < 30)" in parse
     assert parse.index("titles_from_key(fields[28])") < parse.index("listed_title_unsaid(")
     assert ("if (title == TITLE_UNKNOWN || (title == TITLE_HALO1 && (game->version & TITLES_CLOSED_VERSION)))\n"
             "\t\t\ttitle = listed_title_unsaid(") in parse
@@ -206,6 +204,176 @@ def test_list_prefers_the_advertised_title():
     unsaid = source[source.index("static int listed_title_unsaid("):source.index("static int parse_game(")]
     assert "title_of_listed_game(" in unsaid
     assert "#ifdef HALO_HALO2\n\tif (title == TITLE_HALO3 && halo2_mode_title_has_map(2, map))\n\t\treturn TITLE_HALO2;" in unsaid
+
+
+def test_listing_says_the_files():
+    # (a Halo 2 or Halo 3 game's files, "mcc", "xbox" or "xbox360": an
+    # announcement's field older lists ignore, and the list's field 30,
+    # read only as one of those; the rows' tags and the same files' line)
+    source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
+    announce = source[source.index("static void announce("):]
+    assert 'form_add(form, sizeof(form), "files", browser_files_set(title_current()));' in announce
+    # (after the title, and every older field still sent)
+    assert announce.index('"title", titles_report_key') < announce.index('"files", browser_files_set')
+    parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
+    assert "if (count >= 30)" in parse and "fields[29]" in parse
+    assert "!strcmp(fields[29], HALO2_FILES_SET_MCC)" in parse
+    header = (ROOT / "port/linux/src/halo2_files.h").read_text(encoding="utf-8")
+    for line in ('#define HALO2_FILES_SET_MCC "mcc"', '#define HALO2_FILES_SET_XBOX "xbox"',
+                 '#define HALO2_FILES_SET_XBOX360 "xbox360"', '#define HALO2_FILES_FOLDER_MCC "maps_halo2_mcc"',
+                 '#define HALO2_FILES_FOLDER_XBOX "maps_halo2_xbox"', '#define HALO3_FILES_FOLDER_MCC "maps_halo3_mcc"',
+                 '#define HALO3_FILES_FOLDER_XBOX360 "maps_halo3_xbox360"', '#define HALO2_FILES_FOLDER "maps_halo2"',
+                 '#define HALO3_FILES_FOLDER "maps_halo3"'):
+        assert line in header
+    tags = source[source.index("const char *browser_files_tag("):source.index("static void announce(")]
+    assert 'return "MCC";' in tags and 'return "Xbox";' in tags and 'return "360";' in tags
+    assert "DELTA_CONTENT_OTHER_FILES" in tags
+    stubs = (ROOT / "port/linux/game/halo2/h2_port_stubs.c").read_text(encoding="utf-8")
+    assert "browser_files_differ(game, TITLE_HALO2, entry->rules" in stubs
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    assert "browser_files_differ(&games[k], TITLE_HALO3" in basic
+
+
+def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
+    # (a game with a password is listed locked: both Halo 3 front ends ask for it on a line of their
+    # own and join with the invite it opens; a host's refusal is said on the list)
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    attempt = net[net.rindex("int h3_net_password_try("):]
+    attempt = attempt[:attempt.index("\n}\n")]
+    assert "browser_unlock_game(password->invite, password->text, code, (int)size)" in attempt
+    assert "h3_net_password_close(password);" in attempt
+    close = net[net.rindex("void h3_net_password_close("):]
+    assert "memset(password, 0, sizeof(*password));" in close[:close.index("\n}\n")]
+    assert 'platform_log("h3 net: the host refused the join (%s)", network_game_client_refusal());' in net
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu_net.inc").read_text(encoding="utf-8")
+    for text, state in ((basic, "basic.password"), (live, "h3o.password")):
+        assert f"h3_net_password_open(&{state}, " in text
+        assert f"h3_net_password_try(&{state}, code, sizeof(code))" in text
+        assert "games[k].joins_locked || games[k].locked" not in text
+    assert "online_join(row, code);" in basic and "h3o_online_join_invite(locked, code);" in live
+    gone = basic[basic.index("if ((basic.online_lobby || basic.direct_lobby) && online_offered())"):]
+    gone = gone[:gone.index("else")]
+    assert "h3_net_join_refusal()" in gone and "screen_open(direct ? _basic_screen_direct : _basic_screen_online);" in gone
+    refusal = net[net.rindex("char const *h3_net_join_refusal(void)\n{"):]
+    assert "network_game_client_refusal()" in refusal[:refusal.index("\n}\n")]
+    assert "halo2_mode_join_refusal()" in refusal[:refusal.index("\n}\n")]
+
+
+def test_halo3_hosts_a_listed_game_as_halo1_menus_do():
+    # (a game hosted for the game list from either Halo 3 front end is announced with the two calls this
+    # engine's own menus make; a System Link or Local game is never left listed)
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    host = net[net.index("boolean h3_net_host(short mode, struct h3_net_game const *game)\n{"):]
+    host = host[:host.index("\n}\n")]
+    assert "if (listed)\n\t\tp2p_set_hosting_allowed(TRUE);\n\tp2p_set_hosting_public(FALSE);" in host
+    # (public once the lobby's game is on the server, so the list never shows the front end's own level)
+    update = net[net.index("void h3_net_update(void)\n{"):]
+    public = update[update.index("if (h3n.for_list && !h3n.list_public && h3n.game_set"):]
+    assert 'p2p_set_hosting_public(config_boolean("network.host_public"));' in public[:public.index("\n\t\t}\n")]
+    widgets = (ROOT / "source/interface/ui_widget_event_handler_functions.c").read_text(encoding="utf-8")
+    assert 'p2p_set_hosting_public(config_boolean("network.host_public"));' in widgets
+    leave = net[net.index("void h3_net_leave(char const *why)\n{"):]
+    assert "p2p_set_hosting_public(FALSE);" in leave[:leave.index("\n}\n")]
+    assert "browser_host_listing(&status)" in net
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game)" in basic
+    assert "h3_net_host(H3_NET_LISTED, &game)" in live
+    for text in (basic, live):
+        assert "h3_net_listing_line()" in text
+
+
+def test_halo3_joins_by_address_through_its_front_ends():
+    # (DIRECT IP in both Halo 3 front ends and the command line's --connect go through direct_join.c, which
+    # hands the join to Halo 3's lobby; the typed address is never logged)
+    direct = (ROOT / "port/linux/game/direct_join.c").read_text(encoding="utf-8")
+    joined = direct[direct.index("static void joined(void)\n{"):]
+    joined = joined[:joined.index("\n}\n")]
+    assert joined.index("h3_net_address_joined();") < joined.index("ui_widgets_close_all();")
+    assert "if (h3_net_front_end_ready())" in joined
+    command = direct[direct.index("static void command_line_connect(void)\n{"):]
+    command = command[:command.index("\n}\n")]
+    assert "halo2_mode_front_end_joins()" in command and "h3_net_join_address(address)" in command
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    begin = net[net.index("static boolean address_begin(char const *text, short saved)\n{"):]
+    begin = begin[:begin.index("\n}\n")]
+    assert "direct_join_start(text)" in begin and "direct_join_saved_start(saved)" in begin
+    assert "%s\", text" not in begin and "text)" not in begin.split("platform_log", 1)[1].split(";", 1)[0]
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "h3_net_join_address(basic.address.text)" in basic and "h3_net_join_address(h3o.address.text)" in live
+    for text in (basic, live):
+        assert "h3_net_join_saved((short)(focus - 1))" in text
+        assert "h3_net_joined_by_address()" in text
+    mode = (ROOT / "port/linux/game/halo2_mode.c").read_text(encoding="utf-8")
+    assert "direct_join_command_line_pending() && !halo2_mode_front_end_joins()" in mode
+
+
+def test_halo3_says_a_refused_join_in_its_own_dialog():
+    # (Halo 3 mode with its front end: no system message box for a refused join; the reason goes to the
+    # front end's dialog. Every other mode keeps the message box)
+    mode = (ROOT / "port/linux/game/halo2_mode.c").read_text(encoding="utf-8")
+    message = mode[mode.index("boolean halo2_mode_join_message(char const *text)\n{"):]
+    message = message[:message.index("\n}\n")]
+    assert "!halo2_mode_front_end_joins()" in message and "h3_net_refused_say(text);" in message
+    assert "platform_show_message" not in message
+    joins = mode[mode.index("boolean halo2_mode_front_end_joins(void)\n{"):]
+    assert "halo2_mode_game() == 3" in joins[:joins.index("\n}\n")]
+    assert mode.count("if (!halo2_mode_join_message(message))\n") == 2
+    stamp = (ROOT / "port/linux/game/halo2/h2_net_stamp.c").read_text(encoding="utf-8")
+    assert "else if (!halo2_mode_join_message(text))\n\t\tplatform_show_message(JOIN_FAILED_TITLE, text);" in stamp
+    client = (ROOT / "source/networking/network_client_manager.c").read_text(encoding="utf-8")
+    shown = [line for line in client.splitlines() if "platform_show_message(JOIN_FAILED_TITLE" in line]
+    hooks = [line for line in client.splitlines() if "halo2_mode_join_message(" in line]
+    assert len(shown) == 3 and len(hooks) == 3
+    for line in hooks:
+        assert line.strip().startswith("HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(")
+    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    assert "h3_net_refused_take(basic.dialog, sizeof(basic.dialog))" in basic
+    assert "h3_net_refused_take(h3o.refusal, sizeof(h3o.refusal))" in live
+    assert "JOIN_FAILED_TITLE" in basic and "JOIN_FAILED_TITLE" in live
+
+
+def test_halo3_waits_for_an_invites_host_that_is_loading():
+    # (a host that the tunnel reaches but that sends no advertisement is loading a level: its invite's join waits
+    # for it rather than giving up at the invite's 45 s)
+    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    reached = net[net.index("static boolean invite_host_reached(void)\n{"):]
+    assert "p2p_join_failure() == 0" in reached[:reached.index("\n}\n")]
+    update = net[net.index("void h3_net_update(void)\n{"):]
+    assert "advertised <= 0 && h3n.invite_frame_at" in update and "invite_host_reached()" in update
+    assert "elapsed - MIN(silent, elapsed) > limit || (h3n.invite[0] && elapsed > H3_NET_INVITE_LOADING_MS)" in update
+
+
+def test_back_prompt_names_the_title_it_restarts_in():
+    # (after a game of another title or set of files, the back prompt names
+    # the pick launcher_title_return starts again in, not always Halo)
+    mode = (ROOT / "port/linux/game/halo2_mode.c").read_text(encoding="utf-8")
+    ask = mode[mode.index("static void halo2_mode_switch_update("):]
+    ask = ask[:ask.index("halo2_mode_switch_answer);")]
+    assert "launcher_title_return_name(back, sizeof(back));" in ask
+    assert '"Chupathingy restarts in %s."' in ask
+    assert "Chupathingy restarts in Halo: Combat Evolved." not in ask
+    launcher = (ROOT / "port/linux/src/launcher.c").read_text(encoding="utf-8")
+    name = launcher[launcher.index("void launcher_title_return_name("):]
+    name = name[:name.index("\n}\n")]
+    assert 'getenv("HALO_TITLE_RETURN")' in name
+    assert '"Halo: Combat Evolved"' in name and "launcher_title_find(back)" in name and "title->title" in name
+
+
+def test_folders_by_files_keep_the_older_one():
+    # (maps_halo2_mcc / maps_halo2_xbox and maps_halo3_mcc /
+    # maps_halo3_xbox360 beside the older single folder, still read; the
+    # game's paths name the older folder, translated unless it is the one found)
+    files = (ROOT / "port/linux/src/halo2_files.c").read_text(encoding="utf-8")
+    assert "{ HALO2_FILES_FOLDER_MCC, HALO2_FILES_FOLDER_XBOX, HALO2_FILES_FOLDER }" in files
+    assert "{ HALO3_FILES_FOLDER_MCC, HALO3_FILES_FOLDER_XBOX360, HALO3_FILES_FOLDER }" in files
+    assert 'getenv("HALO_FILES_SET")' in files
+    xbox = (ROOT / "port/linux/src/xbox_files.c").read_text(encoding="utf-8")
+    assert "HALO2_FILES_FOLDER, halo2_files_in_place, halo2_files_folder" in xbox
+    assert "HALO3_FILES_FOLDER, halo3_files_in_place, halo3_files_folder" in xbox
 
 
 def test_each_title_lists_only_its_own_games():

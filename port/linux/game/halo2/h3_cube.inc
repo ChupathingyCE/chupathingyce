@@ -19,11 +19,6 @@ The BSP's bitmap: <scenario>_<BSP name>_cubemaps (h3cube_bitmap_of). Before: no 
 HALO_H3_LEVEL_CUBES=0: none read (the stand-in). */
 
 enum { H3CUBE_MAXIMUM = 512 };
-#ifndef H3CUBE_SLOT1_X
-#define H3CUBE_SLOT1_X 16
-#define H3CUBE_SLOT1_Y 8
-#endif
-
 static struct
 {
 	pthread_mutex_t lock;
@@ -38,19 +33,31 @@ static struct
 	float cluster_bounds[2048][6];
 } h3cube = { PTHREAD_MUTEX_INITIALIZER };
 
-/* (INFERRED from the tags, the scans) a 360 bitmap's images are 0x38 bytes apart. A bitmap of many small cubes
-(Sandtrap's 26 of 32 a side) has no resource per image (+0x8C empty) but shared ones (+0x98, 8 bytes each): two cubes
-in each, packed in the same tiles of each face; the image's bytes 0x14 / 0x15 are its place in it - the cube's slot
-in the resource (0, 1), the resource's index. */
+/* (read from the tags and the resources' bytes) a 360 bitmap's images are 0x38 bytes apart. A bitmap of many small
+cubes (Sandtrap's, Last Resort's, Valhalla's, the campaign's) has no resource per image (+0x8C empty) but shared ones
+(+0x98, 8 bytes each): two cubes in each; the image's bytes 0x16 / 0x17 are the shared resource and the cube's slot in
+it (0, 1). Each face is tiled as a surface of its own side (the row pitch rounded up to 32 blocks); where each cube
+begins: h3cube_pair_place. The reader before took the second cube at blocks (16, 8) of the first's face tile, which is
+right only for two 32-pixel cubes: Last Resort's 13 second cubes read about 40 times too bright (the brightness check
+left them out), Valhalla's 27 read parts of the first cube, and the campaign's mixed pairs read either */
 enum { H3CUBE_IMAGE_STRIDE = 0x38 };
-
-/* the cube's slot's place in a shared face tile, in 4x4 blocks (x, y) - from the tile dump (scan4) */
-static int const h3cube_slot_place[2][2] = { { 0, 0 }, { H3CUBE_SLOT1_X, H3CUBE_SLOT1_Y } };
 
 /* a bitmap's image's header and its resource's bytes (the 360's optional page where it has one, else the required); NULL
 none; slot out: -1 its own resource, else its slot in a shared one */
+H3_ALIGN static unsigned char *h3cube_image_bytes_page(struct build *build, long tag, long image_index, unsigned char image[0x30],
+	unsigned long *size, int *slot, boolean required, boolean *has_optional);
+
 H3_ALIGN static unsigned char *h3cube_image_bytes(struct build *build, long tag, long image_index, unsigned char image[0x30], unsigned long *size,
 	int *slot)
+{
+	boolean has_optional;
+
+	return h3cube_image_bytes_page(build, tag, image_index, image, size, slot, FALSE, &has_optional);
+}
+
+/* the same, the required page's bytes when required; has_optional out: whether a 360 resource has an optional page */
+H3_ALIGN static unsigned char *h3cube_image_bytes_page(struct build *build, long tag, long image_index, unsigned char image[0x30],
+	unsigned long *size, int *slot, boolean required, boolean *has_optional)
 {
 	struct h3_cache *cache = build->cache;
 	struct h3_cache_tag t;
@@ -93,7 +100,8 @@ H3_ALIGN static unsigned char *h3cube_image_bytes(struct build *build, long tag,
 	request.size = h3_resource_read32(&r, 0);
 	if (request.size > r.size[0])
 		request.size = r.size[0];
-	if (h3_x360 && r.page[1] != NONE && h3_resource_read32(&r, 0x14) > 0)
+	*has_optional = h3_x360 && r.page[1] != NONE && h3_resource_read32(&r, 0x14) > 0;
+	if (*has_optional && !required)
 	{
 		request.page = r.page[1];
 		request.offset = r.offset[1];
@@ -110,6 +118,60 @@ H3_ALIGN static unsigned char *h3cube_image_bytes(struct build *build, long tag,
 	}
 	*size = request.size;
 	return request.out;
+}
+
+/* (an Xbox 360 map's shared resource) where a cube of a pair (image_index, slot) begins: whether in the required page
+and at which byte. Read from the resources and matched against the same cubes on MCC's files: the larger cube of the
+pair (slot 0 when the sides are equal) is laid out level by level - its top level in the optional page where there is
+one, else first in the required page; each level six 32 x 32 block tiles, one face a tile. The smaller cube's top level
+shares the larger's top level when the sides are equal, else the larger's second level (Sierra 117's 32-pixel cube
+beside a 128-pixel one shares its 64-pixel level): half a tile on in each face's tile where the larger's faces there
+are under 32 blocks, the six tiles after the larger's where they fill their tile. Seen: Sandtrap 32 + 32, Last Resort
+64 + 64, Valhalla 128 + 128 (optional page), Construct 64 + 32, Sierra 117 32 + 64, 64 + 128, 128 + 32, 16 + 16 and
+32 + 16 (the larger's second level shared though it has none). FALSE: a layout not seen (faces under 4 or over 32
+blocks, a larger top level over 32 blocks beside a smaller cube's) */
+H3_ALIGN static boolean h3cube_pair_place(struct build *build, long tag, long image_index, int slot, unsigned long tile,
+	boolean has_optional, boolean *required, unsigned long *offset)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	long count = 0, j;
+	unsigned long images = 0, word, sides[2] = { 0, 0 }, faces;
+	int k, larger, shared_level;
+
+	if (slot < 0 || slot > 1 || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x60, 0x30, &count, &images) ||
+		image_index >= count)
+	{
+		return FALSE;
+	}
+	word = h3_cache_read32(cache, images + H3CUBE_IMAGE_STRIDE * (unsigned long)image_index + 0x14);
+	for (j = 0; j < count; j++)
+	{
+		unsigned long other = h3_cache_read32(cache, images + H3CUBE_IMAGE_STRIDE * (unsigned long)j + 0x14);
+
+		if (((other >> 16) & 0xFF) == ((word >> 16) & 0xFF) && ((other >> 24) & 0xFF) <= 1)
+		{
+			k = (int)((other >> 24) & 0xFF);
+			sides[k] = (unsigned short)h3_cache_read16(cache, images + H3CUBE_IMAGE_STRIDE * (unsigned long)j + 4);
+		}
+	}
+	if (!sides[slot] || sides[slot] / 4 < 4 || sides[slot] / 4 > 32)
+		return FALSE;
+	larger = sides[1] > sides[0] ? 1 : 0;
+	/* (the larger cube, or one alone: its top level first) */
+	if (slot == larger || !sides[larger])
+	{
+		*required = !has_optional;
+		*offset = 0;
+		return TRUE;
+	}
+	shared_level = sides[slot] == sides[larger] ? 0 : 1;
+	faces = (sides[larger] >> shared_level) / 4;
+	if (faces < 4 || faces > 32 || sides[larger] / 4 > 32)
+		return FALSE;
+	*required = shared_level > 0 || !has_optional;
+	*offset = (shared_level > 0 && !has_optional ? 6 * tile : 0) + (faces < 32 ? tile / 2 : 6 * tile);
+	return TRUE;
 }
 
 /* one cube image as the six faces side by side (B, G, R, A bytes: the store's format 11), NULL none; side, curve out */
@@ -130,8 +192,9 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	unsigned char image[0x30];
 	unsigned long size = 0;
 	int slot = -1;
-	unsigned char *bytes = h3cube_image_bytes(build, tag, image_index, image, &size, &slot);
-	unsigned long side, format, block, across, tile, last, top, bs, tw;
+	boolean has_optional = FALSE, required = FALSE;
+	unsigned char *bytes = h3cube_image_bytes_page(build, tag, image_index, image, &size, &slot, FALSE, &has_optional);
+	unsigned long side, format, block, across, tile, last, top, bs, tw, chain = 0, second = 0;
 	unsigned char *linear, *face, *atlas;
 	int f;
 	boolean ok = TRUE;
@@ -148,7 +211,7 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	bs = mip_bytes((unsigned short)format, 4, 4) == mip_bytes((unsigned short)format, 1, 1) ? 4 : 1;
 	block = mip_bytes((unsigned short)format, bs, bs);
 	across = (side + bs - 1) / bs;
-	/* (a shared resource: each face one whole tile of 32 x 32 blocks, the cube at its slot's place in it) */
+	/* (a shared resource: each face one whole tile of 32 x 32 blocks, each cube at its own place) */
 	tw = slot >= 0 ? 32 : across;
 	tile = h3x_tiled_size(tw, tw, block);
 	last = slot >= 0 ? tile : h3x_tiled_extent(across, across, block);
@@ -156,27 +219,47 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 	linear = malloc(top);
 	face = malloc(tw * bs * tw * bs * 4);
 	atlas = malloc(6 * side * side * 4);
-	if (!linear || !face || !atlas || !h3_x360 || size < 5 * tile + last)
+	/* (an MCC map's cube: not tiled, in its required page, the six faces' top levels one after another in D3D's
+	order, then each smaller level's six. Read as each face with its levels behind it, a cube with smaller levels -
+	Last Resort's 64-pixel ones, Valhalla's 128-pixel ones - came out as a mosaic of faces and levels. Read so, their
+	faces are the 360's own, but for the second and third, which come the other way round from the 360's (which of the
+	two is right is open). A shared resource is the 360's alone) */
+	if (!h3_x360)
+	{
+		int k;
+
+		for (k = 0; k <= image[0x14]; k++)
+			chain += mip_bytes((unsigned short)format, side >> k, side >> k);
+	}
+	/* (a cube of a pair: its own place, maybe in the other page) */
+	if (h3_x360 && slot >= 0 && ok)
+	{
+		if (!h3cube_pair_place(build, tag, image_index, slot, tile, has_optional, &required, &second))
+			ok = FALSE;
+		else if (required && has_optional)
+		{
+			free(bytes);
+			bytes = h3cube_image_bytes_page(build, tag, image_index, image, &size, &slot, TRUE, &has_optional);
+			if (!bytes)
+				ok = FALSE;
+		}
+	}
+	if (!linear || !face || !atlas || !bytes || (h3_x360 ? size < 5 * tile + (slot >= 0 ? second + h3x_tiled_extent(across, across, block) : last) : slot >= 0 || !chain || size < 6 * chain))
 		ok = FALSE;
 	for (f = 0; ok && f < 6; f++)
 	{
-		unsigned long have = size - (unsigned long)f * tile, y, ox = 0, oy = 0, fw = tw * bs;
+		unsigned long start = (unsigned long)f * tile + second;
+		/* (a shared 16-pixel face - 4 blocks, its levels packed in its tile -: its top level at blocks (4, 0) of an
+		8-block surface at its place. Sierra 117's three; matched against the same cubes on MCC's files) */
+		unsigned long packed = h3_x360 && slot >= 0 && bs == 4 && across == 4 ? 4 : 0, surface = across + packed;
+		unsigned long have = h3_x360 && size > start ? size - start : 0, y, fw = surface * bs;
 
-		if (!h3x_untile(bytes + (unsigned long)f * tile, have < tile ? have : tile, linear, tw, tw, block, block == 4 && bs == 1 ? 4 : 2) ||
-			!image_decode((unsigned short)format, fw, fw, linear, top, face))
+		if (h3_x360 ? !have || !h3x_untile(bytes + start, have < tile ? have : tile, linear, surface, surface, block, block == 4 && bs == 1 ? 4 : 2) ||
+				!image_decode((unsigned short)format, fw, fw, linear, top, face) :
+			!image_decode((unsigned short)format, fw, fw, bytes + (unsigned long)f * mip_bytes((unsigned short)format, side, side), chain, face))
 		{
 			ok = FALSE;
 			break;
-		}
-		if (slot >= 0)
-		{
-			ox = (unsigned long)h3cube_slot_place[slot][0] * bs;
-			oy = (unsigned long)h3cube_slot_place[slot][1] * bs;
-			if (ox + side > fw || oy + side > fw)
-			{
-				ok = FALSE;
-				break;
-			}
 		}
 		for (y = 0; y < side; y++)
 		{
@@ -184,7 +267,7 @@ H3_ALIGN static unsigned char *h3cube_atlas_format(struct build *build, long tag
 
 			for (x = 0; x < side; x++)
 			{
-				unsigned char const *in = face + 4 * ((y + oy) * fw + x + ox);
+				unsigned char const *in = face + 4 * (y * fw + x + packed * bs);
 				unsigned char *out = atlas + 4 * (y * 6 * side + (unsigned long)f * side + x);
 
 				out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = in[3];
@@ -402,6 +485,25 @@ H3_ALIGN static void h3cube_make(struct build *build)
 
 			if (!atlas)
 				continue;
+			/* (a cube whose mean radiance - rgb x alpha x 256 - is far above any level's: a read from the wrong place in
+			its resource. The second cube of each pair in Last Resort's shared resources (64 a side, the 360's files) reads
+			so, about 40 against its neighbours' 1, and every object near one - the Mongooses at the beach - reflected
+			saturated gold. Such a cube is left out, and its points with it: the objects take the nearest cube that read
+			well. The pair's true place in the resource is open) */
+			{
+				double sum = 0.0;
+				long n = 6L * side * side, q;
+
+				for (q = 0; q < n; q++)
+					sum += (atlas[4 * q + 1] / 255.0) * (atlas[4 * q + 1] / 255.0) * (atlas[4 * q + 3] / 255.0) * 256.0;
+				if (n > 0 && sum / (double)n > 16.0)
+				{
+					platform_log("h3 cube: %s cube %ld left out: mean radiance %.1f, not a cube's", h3_cache_tag_name(cache, tag), k,
+						sum / (double)n);
+					free(atlas);
+					continue;
+				}
+			}
 			/* (logged: each face's mean radiance - rgb x alpha x 256, the codes through a 2.2 power for the log only) */
 			if (getenv("HALO_H3_OBJ8_LOG") && k < 4)
 			{
@@ -553,8 +655,12 @@ H3_ALIGN static void h3cube_tables_read(struct build *build)
 		unsigned char *bytes = tag != NONE ? h3cube_image_bytes(build, tag, 0, image, &size, &slot) : NULL;
 		unsigned char *linear = malloc(8192), *texels = malloc(32 * 64 * 4);
 
+		/* (an MCC map's tables: not tiled, little-endian - taken as they are. Untiled as the 360's were, MCC's
+		values came out scrambled, and every object's area and environment light several times too bright) */
+		if (bytes && linear && !h3_x360 && size >= 8192)
+			memcpy(linear, bytes, 8192);
 		if (!bytes || !linear || !texels || size < 8192 || (unsigned short)read16(image + 4) != 32 || (unsigned short)read16(image + 6) != 32 ||
-			!h3x_untile(bytes, size, linear, 32, 32, 8, 2))
+			(h3_x360 && !h3x_untile(bytes, size, linear, 32, 32, 8, 2)))
 		{
 			platform_log("h3 cube: the area table %s not read", names[n]);
 			free(bytes);

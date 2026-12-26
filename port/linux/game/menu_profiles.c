@@ -39,7 +39,6 @@ choice.
 #ifdef HALO_GUIDE
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/ui_widget.h"
@@ -56,6 +55,7 @@ choice.
 #include <stdio.h>
 #include <string.h>
 
+unsigned long system_milliseconds(void);
 void platform_log(char const *format, ...);
 
 enum
@@ -101,7 +101,6 @@ enum
 #define DIALOG_HEADER_Y 180.0f
 #define DIALOG_TEXT_X 205.0f
 #define DIALOG_TEXT_Y 212.0f
-#define DIALOG_LINE 21.0f
 #define BUTTON_X 194.0f
 #define BUTTON_Y 309.0f
 #define BUTTON_WIDTH 128.0f
@@ -109,7 +108,6 @@ enum
 #define COLOR_TEXT 0x2896FFFF
 #define COLOR_WHITE 0xFFFFFFFF
 #define COLOR_BUTTON_TEXT 0xCCCCCCFF
-#define COLOR_SHADOW 0x000000B0
 /* a card's name, and the panel's values (the Xbox card's pale blue) */
 #define COLOR_NAME 0x58B8FFFF
 #define COLOR_VALUE 0xBDDFFFFF
@@ -124,10 +122,6 @@ enum
 #define SPARTAN_EMPTY 18
 
 #define HEADER "pc\\main_menu\\player_profiles_select\\header_select_profile"
-/* the widgets the screen of widgets draws its text with (chupathingy/
-profiles.xml, ce/main_menu.player_profiles_select.xml) */
-#define PROFILES "pc\\chupathingy\\profiles\\"
-#define SELECT "pc\\main_menu\\player_profiles_select\\"
 #define LEVELS_LIST "pc\\main_menu\\map_list"
 #define DIFFICULTIES_LIST "pc\\main_menu\\player_profiles_select\\difficulty_names"
 #define CAPTIONS_LIST "pc\\strings\\common_button_captions"
@@ -798,9 +792,10 @@ static void row_render(
 		struct profile_card_box panel;
 
 		/* (its plasma on to the panel's, the two one: the plasma is anchored
-		to the screen) */
+		to the screen, and the card's ends square where the panel's starts,
+		neither over the other) */
 		profile_card_panel_box(&panel);
-		menu_screens_panel_plasma(card.x0 + 2.0f, card.y0 + 2.0f, panel.x0 - card.x0 + 0.5f, card.y1 - card.y0 - 4.0f);
+		menu_screens_tab_plasma(card.x0, card.y0, panel.x0 + 2.0f, card.y1);
 	}
 	profile_card_portrait(&card, empty, &picture, &source, &text);
 	if (pc_menu_profiles_row_kind(item) == _menu_profile_row_delta)
@@ -1010,7 +1005,7 @@ static void profiles_render(
 	cards over it) */
 	{
 		struct profile_card_box panel;
-		boolean joined = FALSE;
+		short joined_row = NONE;
 
 		profile_card_panel_box(&panel);
 		for (row = 0; row < menu_profiles.rows_shown; row++)
@@ -1018,12 +1013,15 @@ static void profiles_render(
 			if (menu_profiles.first + row == pc_menu_profiles_chosen())
 			{
 				joined_render(row);
-				joined = TRUE;
+				joined_row = row;
 			}
 		}
-		if (!joined)
+		if (joined_row == NONE)
 			ui_overlay_panel(panel.x0, panel.y0, panel.x1 - panel.x0, panel.y1 - panel.y0, FALSE);
-		menu_screens_panel_plasma(panel.x0 + 2.0f, panel.y0 + 2.0f, panel.x1 - panel.x0 - 4.0f, panel.y1 - panel.y0 - 4.0f);
+		/* (its left corners square where the card chosen joins it there,
+		the first card shown or the last) */
+		menu_screens_joined_panel_plasma(panel.x0 + 2.0f, panel.y0 + 2.0f, panel.x1 - panel.x0 - 4.0f,
+			panel.y1 - panel.y0 - 4.0f, joined_row == 0, joined_row == PROFILE_CARDS_ROWS - 1);
 	}
 	for (pass = 0; pass < 2; pass++)
 	for (row = 0; row < menu_profiles.rows_shown; row++)

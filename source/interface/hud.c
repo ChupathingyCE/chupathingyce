@@ -121,9 +121,9 @@ symbols in this file:
 #ifdef HALO_PORT_CHAT
 #include "chat.h" /* port: port/linux/game/chat.c */
 #endif
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "text/font_group.h"
 #include "text/text_group.h"
 #include "units/unit_definitions.h"
@@ -379,7 +379,7 @@ static void hud_show_action_response(
 	short item_name_index; HALO2(extern void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail); extern wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict); hud_h2_prompt_tail_set(render.local_player_index, NULL);) HALO2({ boolean hud1_zoom_hides_prompt(short); /* port (hud1): no prompt over a Halo 3 scope (hud1_zoom.c) */ if (hud1_zoom_hides_prompt(render.local_player_index)) { hud_enable_custom_state_message(render.local_player_index, FALSE); return; } })
 
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c): its hidden unit's
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c): its hidden unit's
 	prompt is not its to act on, and one shown as the monitor started (a
 	weapon at the player's feet) is taken off the screen */
 	{
@@ -642,6 +642,9 @@ static void hud_show_action_response(
 	{
 		wchar_t state_message[1024]; HALO2(extern boolean h2_rules_level(void);)
 
+		/* (port: a dead player's line on a Halo 2 level is drawn where Halo 2
+		writes it, h2_hud.c's h2_hud_draw_status) */
+		HALO2(if (h2_rules_level() && player->unit_index == NONE) { hud_enable_custom_state_message(render.local_player_index, FALSE); return; })
 		if (game_engine_get_state_message(
 			player_index,
 			state_message,
@@ -1368,7 +1371,7 @@ static void hud_draw_player_names(
 head, as Halo 2 draws it (red for an enemy), not in the Halo CE spot a sixth
 of the way down the screen (game_engine.c). FALSE: not a Halo 2 level, or no
 names drawn in this build (the engine's line then) */
-HALO2(boolean hud_h2_draw_aimed_player_name(long player_index) { extern unsigned char h2_rules_level(void); long viewer_index = local_player_get_player_index(render.local_player_index); if (!h2_rules_level() || viewer_index == NONE || player_index == NONE || player_get(player_index)->unit_index == NONE) return FALSE;)
+HALO2(boolean hud_h2_draw_aimed_player_name(long player_index) { extern unsigned char h2_rules_level(void); extern int halo2_mode_menu_over_hud(void); long viewer_index = local_player_get_player_index(render.local_player_index); if (!h2_rules_level() || viewer_index == NONE || player_index == NONE || player_get(player_index)->unit_index == NONE) return FALSE; if (halo2_mode_menu_over_hud()) return TRUE; /* (none over Halo 2's pause menu, drawn in the HUD's place before it) */)
 #ifndef HALO_CONSOLE_NO_PLAYER_NAMES
 HALO2(hud_draw_player_name(player_index, player_get(player_index)->team_index == player_get(viewer_index)->team_index, FALSE, 25.0f); return TRUE;)
 #else
@@ -1562,7 +1565,7 @@ void hud_draw_screen(
 			chat_draw(render.local_player_index);
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
-		/* port: Forge's monitor's HUD (port/linux/game/forge.c) */
+		/* port: Forge's monitor's HUD (port/common/modes/forge/game/forge.c) */
 		if (!cinematic_in_progress())
 		{
 			extern void forge_draw(short local_player_index);
@@ -1586,14 +1589,14 @@ void hud_draw_screen(
 			{
 				/* port: Stubbs's weapon HUDs are laid out his own way (the dam's
 				track halted drawing one): his HUD is stubbs_player_hud_draw's
-				(Stubbs mode only: port/linux/game/stubbs_player.c) */
+				(Stubbs mode only: port/common/modes/stubbs/game/stubbs_player.c) */
 				if (!stubbs_mode_active() && !shadowrun_mode_hud_replaces_stock() &&
 					!HALO2_HUD_DRAWN(render.local_player_index, player->unit_index))
 					hud_render_weapon_interface(player);
 				hud_show_action_response(player_index);
 				hud_play_unit_sounds(player, hud_scripted_globals->show_hud);
 				/* port: the Shadowrun prototype's 2005 HUD style draws its own
-				in their place (port/linux/game/shadowrun_buy_menu.c) */
+				in their place (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 				if (!shadowrun_mode_hud_replaces_stock() && !HALO2_HUD_SHOWN())
 					hud_render_unit_interface(player);
 				hud_render_nav_points(render.local_player_index);
@@ -1609,7 +1612,7 @@ void hud_draw_screen(
 		{
 			hud_play_unit_sounds(player, FALSE);
 		}
-		/* port: Stubbs mode's HUD (port/linux/game/stubbs_player.c) */
+		/* port: Stubbs mode's HUD (port/common/modes/stubbs/game/stubbs_player.c) */
 		if (stubbs_mode_active() && hud_scripted_globals->show_hud && player->unit_index != NONE &&
 			!cinematic_in_progress())
 		{

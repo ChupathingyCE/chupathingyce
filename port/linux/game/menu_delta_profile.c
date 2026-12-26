@@ -27,7 +27,6 @@ the choice.
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/player_ui.h"
@@ -66,7 +65,6 @@ enum
 #define ROW_HEIGHT 32.0f
 #define ROW_TEXT_X 13.0f
 #define ROW_TEXT_Y 5.0f
-#define TEXT_SIZE 21.2f
 #define SMALL_SIZE 15.6f
 #define PANEL_X 275.0f
 #define PANEL_Y 78.0f
@@ -507,7 +505,8 @@ static void delta_render(
 		{
 			menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f,
 				COLOR_WHITE);
-			menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
+			menu_screens_joined_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f,
+				menu_delta.section == 0, FALSE);
 		}
 		for (section = 0; section < sections(); section++)
 		{
@@ -519,7 +518,7 @@ static void delta_render(
 			menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top",
 				lit ? 1 : 0, ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
 			if (lit)
-				menu_screens_focus_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
+				menu_screens_tab_plasma(ROW_X, top, PANEL_X + 2.0f, top + ROW_HEIGHT);
 			menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
 				UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
 				profile_screen_section_name(section));

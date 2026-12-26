@@ -232,7 +232,7 @@ static game_state_after_load_proc after_load_procs[] =
 	director_initialize_for_saved_game,
 	scripted_hud_messages_clear,
 	/* port: Stubbs mode's region rows start again from the objects put back
-	(port/linux/game/stubbs_regions.c) */
+	(port/common/modes/stubbs/game/stubbs_regions.c) */
 	stubbs_regions_forget,
 	/* port: an OpenSauce map's transforms under way end where they stood
 	(port/linux/game/opensauce_transforms.c) */
@@ -470,6 +470,7 @@ void game_state_revert(
 		main_reset_map();
 	}
 	game_state_call_after_load_procs();
+	HALO2(if (HALO2_MODE()) { /* port: a Halo 2 level's scripts' state kept outside the game state (its cutscene animations and camera, hidden objects, kill volumes) let go: the objects it names are the checkpoint's now (h2_scripts.c) */ void h2_scripts_game_state_reverted(void); h2_scripts_game_state_reverted(); })
 	/* port: a skippable cutscene's checkpoint back (cinematics.c) */
 	cinematic_port_skip_note_loaded();
 

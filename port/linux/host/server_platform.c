@@ -333,7 +333,9 @@ static int start_for_setup(void)
 	setenv("HALO_DEDICATED", playlist, 1);
 #endif
 	server_control_setup_mode();
-	printf("No playlist given (HALO_DEDICATED): the control panel's setup chooses one. Until then: %s\n", playlist);
+	printf("No playlist set (HALO_DEDICATED): the server waits, not hosting, for its setup in the control panel\n"
+		"(the link below). No browser? chupathingyce-server cmd sv_setup_start hosts now, with\n"
+		"%s; sv_playlist_use changes it.\n", playlist);
 	fflush(stdout);
 	return 1;
 }

@@ -1866,7 +1866,7 @@ void h3_water_update(
 	device to debug.screenshot_directory (HALO_SCREENSHOT_DIR) as
 	w<tick>_<frame>.bmp) */
 	{
-		char const *shots = getenv("HALO_H3_WATER_SHOTS");
+		char const *shots = HALO_ENV_TICK("HALO_H3_WATER_SHOTS");
 		char event[16];
 		long delay, count, step;
 
@@ -1891,7 +1891,7 @@ void h3_water_update(
 	the nearest such vehicle's driver's seat; HALO_H3_WATER=0 too, for a run
 	without water) */
 	{
-		char const *place = getenv("HALO_H3_WATER_PLACE");
+		char const *place = HALO_ENV_TICK("HALO_H3_WATER_PLACE");
 		long tick;
 		float x, y, z, yaw;
 
@@ -1964,7 +1964,7 @@ void h3_water_update(
 				turned by its player's facing, not its object's) */
 				if (placed->object.type == _object_type_biped)
 				{
-					float pitch = getenv("HALO_H3_WATER_PITCH") ? (float)atof(getenv("HALO_H3_WATER_PITCH")) * 3.14159265f / 180.0f : 0.0f;
+					float pitch = HALO_ENV_TICK("HALO_H3_WATER_PITCH") ? (float)atof(HALO_ENV_TICK("HALO_H3_WATER_PITCH")) * 3.14159265f / 180.0f : 0.0f;
 					real_vector3d facing;
 
 					facing.i = forward.i * (real)cos(pitch), facing.j = forward.j * (real)cos(pitch), facing.k = (real)sin(pitch);
@@ -1981,7 +1981,7 @@ void h3_water_update(
 	view fov degrees across as this engine counts it (default 55.4: Halo 3's 70 across 16:9); the HUD and the
 	first-person weapon go with the scripted camera) */
 	{
-		char const *view = getenv("HALO_H3_VIEW");
+		char const *view = HALO_ENV_TICK("HALO_H3_VIEW");
 		long tick;
 		float x, y, z, yaw, pitch, fov = 55.4f;
 
@@ -2008,7 +2008,7 @@ void h3_water_update(
 	the loose weapon or equipment nearest there whose tag's name has name
 	put there, at rest no more: a dropped weapon) */
 	{
-		char const *place = getenv("HALO_H3_WATER_ITEM");
+		char const *place = HALO_ENV_TICK("HALO_H3_WATER_ITEM");
 
 		for (; place && halo3_mode_active(); place = strchr(place, ';') ? strchr(place, ';') + 1 : NULL)
 		{

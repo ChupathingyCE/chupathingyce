@@ -339,10 +339,10 @@ def test_menu_settings_exist():
     # (and the screenshot and clip keys, desktop-only and set in config.toml:
     # port/linux/src/capture.c)
     guide |= {"controls.screenshot", "controls.capture_buttons", "controls.clip"}
-    # (and Forge's monitor's keys, set in config.toml: port/linux/game/forge.c)
+    # (and Forge's monitor's keys, set in config.toml: port/common/modes/forge/game/forge.c)
     guide |= {"controls.forge_" + name for name in ("up", "down", "fast", "grab", "rotate", "nearer", "farther",
                                                    "copy", "delete", "upright", "speed", "nudge", "menu", "monitor")}
-    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/linux/src/xinput_sdl.c").read_text())) - guide
+    controls = set(re.findall(r'"(controls\.[a-z_]+)"', (root / "port/common/input/host/xinput_sdl.c").read_text())) - guide
     # (controls.controller_layout is the controller's, not a key's: controller_layout.c)
     assert controls == {name for name in known if name.startswith("controls.")} - {"controls.controller_layout"} - guide
     assert controls == set(re.findall(r'\{ "(controls\.[a-z_]+)", L"', functions))
@@ -392,6 +392,32 @@ def test_joined_invite_follows_the_joined_host():
     connected = invite[invite.index("if (peer && peer->connected)"):]
     connected = connected[:connected.index("return 1;")]
     assert "memcpy(p2p.join_host_hash, hash" in connected and "memcpy(p2p.join_token, token" in connected
+
+
+def test_host_hears_of_failed_joins():
+    """#1518: a player's join this host answered, whose tunnel never got
+    through (the punch timed out), is counted while hosting; the Guide takes
+    the count (p2p_take_failed_joins) and tells the host in a toast that
+    blames neither router, with the joiner's own hint. Nothing new is sent:
+    the count is this machine's alone."""
+    root = MENUS.parent.parent.parent
+    p2p = (root / "port/linux/src/p2p.c").read_text()
+    peers = re.search(r"^static void update_peers\(.*?^\}", p2p, re.M | re.S).group(0)
+    timeout = peers[peers.index("elapsed(peer->offered_time, PUNCH_TIMEOUT)"):]
+    timeout = timeout[:timeout.index("drop_peer(")]
+    assert "!peer->is_host && p2p.hosting" in timeout and "p2p.failed_joins++" in timeout
+    take = re.search(r"^int p2p_take_failed_joins\(.*?^\}", p2p, re.M | re.S).group(0)
+    assert "pthread_mutex_lock(&p2p_lock)" in take and "p2p.failed_joins = 0" in take
+    guide = (root / "port/linux/game/guide.c").read_text()
+    note = re.search(r"^static void failed_joins_note\(.*?^\}", guide, re.M | re.S).group(0)
+    assert "p2p_take_failed_joins()" in note and "JOIN_HINT_NO_CONNECTION" in note
+    assert "JOIN_HOST_FAILED_ONE" in note and "JOIN_HOST_FAILED_SOME" in note
+    update = re.search(r"^void guide_update\(.*?^\}", guide, re.M | re.S).group(0)
+    assert update.index("failed_joins_note();") < update.index("toasts_next();")
+    reasons = (root / "port/linux/include/halo_join_reasons.h").read_text()
+    for name in ("JOIN_HOST_FAILED_ONE", "JOIN_HOST_FAILED_SOME"):
+        line = re.search(r'#define ' + name + r' "([^"]*)"', reasons).group(1)
+        assert "host" not in line.lower() and len(line.replace("%d", "16")) < 96
 
 
 
@@ -534,7 +560,7 @@ def test_p2p_signatures_and_listings(tmp_path):
     def build(name, *defines):
         program = tmp_path / name
         built = subprocess.run(["clang", *flags, *defines, "-O1", "-no-pie", "-Wl,--unresolved-symbols=ignore-all",
-                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/linux/game/content_sha256.c",
+                                "-o", str(program), "tools/p2p_lobby_check.c", "port/linux/src/p2p_crypto.c", "port/common/content/game/content_sha256.c",
                                 "port/linux/src/p2p_lobby.c", "port/linux/src/p2p_copies.c",
                                 "port/linux/src/delta_compat.c",
                                 "port/third_party/monocypher/monocypher.c",
@@ -612,7 +638,7 @@ def test_network_format_is_the_recorded_one():
     assert not problems, "\n".join(problems)
 
 
-# ---------- the tag validator (port/linux/game/tag_validate.c)
+# ---------- the tag validator (port/common/content/game/tag_validate.c)
 
 RETAIL_MAPS = Path("assets/maps")
 MAP_VALIDATE = Path("build/linux/map_validate")
@@ -655,7 +681,8 @@ def test_menus_quit_on_android():
     request = re.search(r"^void platform_request_quit\(.*?^\}", platform, re.M | re.S).group(0)
     assert re.search(r"#ifdef HALO_ANDROID\s*android_quit_requested = TRUE;\s*#else", request)
     pump = re.search(r"^void platform_pump_events\(.*?^\}", platform, re.M | re.S).group(0)
-    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*exit\(EXIT_SUCCESS\);", pump)
+    # (Android's quit's exit: PLATFORM_EXIT_SUCCESS, tools/test_android_quit_exit.py)
+    assert re.search(r"if \(android_quit_requested\)\s*\{[^}]*PLATFORM_EXIT_SUCCESS\(\);", pump)
     assert "SDL_PushEvent" not in (root / "port/android/host_imports.list").read_text()
 
 

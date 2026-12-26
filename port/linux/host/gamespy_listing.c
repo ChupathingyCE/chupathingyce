@@ -286,46 +286,65 @@ static void player_name(const struct gamespy_player *player, char *name, int siz
 	clean_text(name);
 }
 
-/* the keys, players and teams, QR2's way (after its header) */
-static void put_qr2_sections(struct writer *writer, const struct gamespy_status *status, const char *gamever)
+/* the sections a QR2 query asks for whole (FF), each in its own byte */
+enum
+{
+	QR2_SECTION_KEYS = 1 << 0,
+	QR2_SECTION_PLAYERS = 1 << 1,
+	QR2_SECTION_TEAMS = 1 << 2,
+	QR2_SECTION_ALL = QR2_SECTION_KEYS | QR2_SECTION_PLAYERS | QR2_SECTION_TEAMS,
+};
+
+/* the keys, players and teams, QR2's way (after its header): only the
+sections asked for, in that order */
+static void put_qr2_sections(struct writer *writer, const struct gamespy_status *status, const char *gamever,
+	int sections)
 {
 	struct pair pairs[MAXIMUM_PAIRS];
 	int count = status_pairs(status, gamever, pairs);
 	int rows = player_rows(status);
 	int index;
 
-	for (index = 0; index < count; index++)
+	if (sections & QR2_SECTION_KEYS)
 	{
-		put_string(writer, pairs[index].key);
-		put_string(writer, pairs[index].value);
+		for (index = 0; index < count; index++)
+		{
+			put_string(writer, pairs[index].key);
+			put_string(writer, pairs[index].value);
+		}
+		put_byte(writer, 0);
 	}
-	put_byte(writer, 0);
-	/* the players: a count, the columns, a row each */
-	put_byte(writer, rows >> 8);
-	put_byte(writer, rows & 0xff);
-	put_string(writer, "player_");
-	put_string(writer, "score_");
-	put_string(writer, "ping_");
-	put_string(writer, "team_");
-	put_byte(writer, 0);
-	for (index = 0; index < rows; index++)
+	if (sections & QR2_SECTION_PLAYERS)
 	{
-		const struct gamespy_player *player = &status->players[index];
-		char name[GAMESPY_SHORT_TEXT_SIZE];
-		char number[16];
+		/* the players: a count, the columns, a row each */
+		put_byte(writer, rows >> 8);
+		put_byte(writer, rows & 0xff);
+		put_string(writer, "player_");
+		put_string(writer, "score_");
+		put_string(writer, "ping_");
+		put_string(writer, "team_");
+		put_byte(writer, 0);
+		for (index = 0; index < rows; index++)
+		{
+			const struct gamespy_player *player = &status->players[index];
+			char name[GAMESPY_SHORT_TEXT_SIZE];
+			char number[16];
 
-		player_name(player, name, sizeof(name));
-		put_string(writer, name);
-		snprintf(number, sizeof(number), "%d", player->score);
-		put_string(writer, number);
-		if (player->ping >= 0)
-			snprintf(number, sizeof(number), "%d", player->ping);
-		else
-			number[0] = 0;
-		put_string(writer, number);
-		snprintf(number, sizeof(number), "%d", player->team);
-		put_string(writer, number);
+			player_name(player, name, sizeof(name));
+			put_string(writer, name);
+			snprintf(number, sizeof(number), "%d", player->score);
+			put_string(writer, number);
+			if (player->ping >= 0)
+				snprintf(number, sizeof(number), "%d", player->ping);
+			else
+				number[0] = 0;
+			put_string(writer, number);
+			snprintf(number, sizeof(number), "%d", player->team);
+			put_string(writer, number);
+		}
 	}
+	if (!(sections & QR2_SECTION_TEAMS))
+		return;
 	/* the teams: none */
 	put_byte(writer, 0);
 	put_byte(writer, 0);
@@ -436,6 +455,24 @@ static int put_qr2_listed(struct writer *writer, const struct gamespy_status *st
 	return 1;
 }
 
+/* the sections a QR2 query asks for whole: its three bytes each FF
+(asked) or 00 (not), and at least one asked; 0 when it lists keys by
+number instead (a count first) */
+static int qr2_whole_sections(const unsigned char *flags)
+{
+	int sections = 0;
+	int index;
+
+	for (index = 0; index < 3; index++)
+	{
+		if (flags[index] == 0xff)
+			sections |= 1 << index;
+		else if (flags[index] != 0x00)
+			return 0;
+	}
+	return sections;
+}
+
 static void put_classic_pair(struct writer *writer, const char *key, const char *value)
 {
 	put_text(writer, "\\");
@@ -463,15 +500,17 @@ int gamespy_reply(const struct gamespy_status *status, const char *gamever, cons
 			put_byte(&writer, 0x05);
 			put_bytes(&writer, query + 3, length - 3);
 		}
-		/* QR2's query: everything (FF FF FF), or the keys it lists by
-		number, as Custom Edition's server browser asks (a server whose
-		answer has no players' numbers is left out of its list) */
+		/* QR2's query: whole sections, a byte each for the keys, the
+		players and the teams (FF asked, 00 not: FF FF FF everything, FF
+		00 00 the keys alone), or the keys it lists by number, as Custom
+		Edition's server browser asks (a server whose answer has no
+		players' numbers is left out of its list) */
 		else if (query[2] == 0x00 && length >= 7)
 		{
 			put_byte(&writer, 0x00);
 			put_bytes(&writer, query + 3, 4);
-			if (length >= 10 && query[7] == 0xff && query[8] == 0xff && query[9] == 0xff)
-				put_qr2_sections(&writer, status, gamever);
+			if (length >= 10 && qr2_whole_sections(query + 7))
+				put_qr2_sections(&writer, status, gamever, qr2_whole_sections(query + 7));
 			else if (length > 7 && !put_qr2_listed(&writer, status, gamever, query + 7, length - 7))
 				return 0;
 		}
@@ -567,7 +606,7 @@ int gamespy_heartbeat(const struct gamespy_status *status, const char *gamever, 
 		put_byte(&writer, 0);
 		return writer.overflow ? 0 : writer.length;
 	}
-	put_qr2_sections(&writer, status, gamever);
+	put_qr2_sections(&writer, status, gamever, QR2_SECTION_ALL);
 	return writer.overflow ? 0 : writer.length;
 }
 
