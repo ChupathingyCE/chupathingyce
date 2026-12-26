@@ -5,7 +5,8 @@ shadow debug, its volume's radius asked for and not), its models begun,
 drawn (two sided and not, alpha tested and not, another shader's, turned
 off) and ended; the shadow drawn over the structure (set up once and drawn
 again; the blur on, at the Xbox's map size and a larger one, and off; the
-shadow debug; turned off) and ended, used and empty.
+shadow debug; turned off) and ended, used and empty; on a Halo 2 level, with
+its sun shadows softer and not.
 */
 
 #include "cseries.h"
@@ -69,8 +70,13 @@ struct shader_model_definition
 /* ---------- the game's functions it calls, logged */
 
 static long map_scale = 1;
+static boolean halo2_level;
+static float halo2_sun_softness;
 
 long halo_shadow_map_scale(void) { return map_scale; }
+/* (Halo 2 mode's: a Halo 2 level, and its sun shadows' softness) */
+boolean h2_shadows_level(void) { return halo2_level; }
+float h2_shadows_sun_softness(void) { return halo2_sun_softness; }
 
 void rasterizer_profile_begin(short profile) { trace("rasterizer_profile_begin %d\n", profile); }
 void rasterizer_profile_end(short profile) { trace("rasterizer_profile_end %d\n", profile); }
@@ -264,6 +270,12 @@ int main(void)
 	rasterizer_debug_options.shadow_debug_enabled = TRUE;
 	shadow("the shadow debug", TRUE, TRUE);
 	rasterizer_debug_options.shadow_debug_enabled = FALSE;
+	halo2_level = TRUE;
+	shadow("a Halo 2 level", TRUE, TRUE);
+	halo2_sun_softness = 1.5f;
+	shadow("a Halo 2 level's softer sun shadows", TRUE, TRUE);
+	halo2_level = FALSE;
+	halo2_sun_softness = 0.0f;
 	shadow("empty", FALSE, TRUE);
 	shadow("empty again", FALSE, FALSE);
 	trace("== no volume radius asked for\n");

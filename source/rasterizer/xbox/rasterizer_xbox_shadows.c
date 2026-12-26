@@ -473,8 +473,8 @@ void _rasterizer_environment_shadow_model_draw(
 			maps keep the test as it was */
 			HALO2(if (h2_shadows_level())
 			{
-				IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE,
-					!TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit));
+				rd_set_alpha_test_parts(_rd_alpha_test_enable_bit,
+					!TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit), 0, 0);
 			})
 			if (TEST_FLAG(model->flags, _shader_model_not_alpha_tested_bit))
 			{
