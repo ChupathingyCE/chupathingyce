@@ -260,6 +260,7 @@ static unsigned long keystroke_head, keystroke_count;
 /* updater.c's: the desktop self-updater */
 void updater_start(void);
 void updater_poll(SDL_Window *window);
+int updater_prepare(void);
 #endif
 /* (and the version, for the window's title) */
 const char *updater_version(void);
@@ -1211,6 +1212,8 @@ BOOL platform_sdl_initialize(void)
 	/* which build this is, first in its log (build_identity.c) */
 	build_identity_log();
 #ifndef HALO_ANDROID
+	/* (the last update settled before anything else: updater.c) */
+	updater_prepare();
 	/* found (or offered to the player, platform_offer_game_data) before the
 	game's window opens, and checked to be the Xbox maps */
 	platform_data_root();

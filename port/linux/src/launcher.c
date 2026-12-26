@@ -2954,6 +2954,21 @@ static void settings_rows_build(void)
 			snprintf(row->value, sizeof(row->value), "%s", state == UPDATER_CHECKING ? "Checking\xE2\x80\xA6" :
 				state == UPDATER_NEWER ? latest : state == UPDATER_LATEST ? "You have it" : "Couldn't check");
 		}
+		/* (the newer version's what's new, from its list: its heading, then a
+		row a line, the line its label, the row's whole width) */
+		if (state == UPDATER_NEWER)
+		{
+			char line[160];
+			int index;
+
+			for (index = 0; index < 3 && updater_whats_new(index, line, sizeof(line)); index++)
+			{
+				if (!index)
+					row_add(_action_none, "WHAT'S NEW");
+				row = row_add(_action_none, line);
+				row->dim = 1;
+			}
+		}
 		/* (a build that never looks for updates, a local one: no CHECK FOR
 		UPDATES, CHANNEL or CHECK NOW, which would only say so) */
 		if (updater_can_check())

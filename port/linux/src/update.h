@@ -102,6 +102,10 @@ int updater_install(void);
 /* "release", "nightly" or "dev" */
 const char *updater_channel(void);
 
+/* the newer version's what's new (its list's notes), a line at a time: 1
+and line index into line while there is one */
+int updater_whats_new(int index, char *line, int size);
+
 /* ---------- an install from the game's own pages (the setup screen's
 UPDATES, the menus' Settings > Network Setup > Updates), with no window or dialog:
 what is shown is the page's, so it works under gamescope (the Steam Deck's
