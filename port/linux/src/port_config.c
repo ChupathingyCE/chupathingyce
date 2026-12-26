@@ -659,7 +659,9 @@ static const struct config_setting config_settings[] =
 	{ "display.lighting", _config_string, "\"enhanced\"", "HALO_LIGHTING", _environment_value, _platform_all,
 		"How the game is lit. \"xbox\" is the original game's lighting.\n"
 		"\"enhanced\" adds light from shots and glowing things, and closed doors\n"
-		"stop light. \"max\" adds per-pixel lighting and the glow. The settings\n"
+		"stop light. \"max\" adds per-pixel lighting and the glow (and on Halo 2\n"
+		"levels the sun's shadows, and with bgfx the bump maps lit for each\n"
+		"pixel, a larger bloom and shaded corners). The settings\n"
 		"it sets stay in this file: one you set yourself keeps your value, and\n"
 		"the menus show CUSTOM. The Xbox preset sets \"xbox\". Changes at once." },
 	{ "display.shadow_resolution", _config_integer, DEFAULT_SHADOW_RESOLUTION, "HALO_SHADOW_RESOLUTION",
@@ -692,6 +694,22 @@ static const struct config_setting config_settings[] =
 		"spread on screen. It makes no difference at 70." },
 	{ "display.reticle_scale", _config_real, "1.0", "HALO_RETICLE_SCALE", _environment_value, _platform_all,
 		"The reticle's size, 0.5 to 2. 1 is the Xbox's." },
+#if defined(HALO_HALO2)
+	/* (Halo 2 mode's HUD SIZE: h2_hud.c's h2_hud_user_scale, h2_menu.c's
+	Video Setup) */
+	{ "display.hud_scale", _config_real, "1.0", "HALO_HUD_SCALE", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the HUD's size, 0.5 to 2. 1 is Halo 2's own. The\n"
+		"HUD size choice in Halo 2's video settings sets 1.2 (large), 1\n"
+		"(medium) or 0.8 (small). Changes at once." },
+	/* (Halo 2 mode's Brightness: h2_menu.c's Video Setup; no renderer reads
+	it yet, so the picture is drawn as before) */
+	{ "display.brightness", _config_integer, "5", "HALO_BRIGHTNESS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the Brightness choice in Halo 2's video settings,\n"
+		"1 to 10. 5, the default, is the picture as drawn. Only kept and shown\n"
+		"for now: it doesn't change the picture yet." },
+#endif
 	{ "display.crosshair_position", _config_string, "\"retail\"", "HALO_CROSSHAIR_POSITION", _environment_value,
 		_platform_all,
 		"Where the crosshair and your aim sit: \"retail\" (the middle of the\n"
@@ -1020,6 +1038,12 @@ static const struct config_setting config_settings[] =
 		"true: your camouflaged first-person weapon is drawn in front of walls.\n"
 		"false (the default): walls close by cut it away, as on the Xbox.\n"
 		"Drawing only. Based on work by goatbutt and the OpenH1 team." },
+	{ "display.shield_look", _config_string, "\"classic\"", "HALO_SHIELD_LOOK", _environment_value, _platform_all,
+		"How players' stock energy shields are drawn: \"classic\" (the default)\n"
+		"as on the Xbox, or \"enhanced\", with arcs while a shield is down and\n"
+		"a flare as it recharges. A map's own custom shields are kept. In a\n"
+		"network game only if the host allows it (network.allow_shield_look).\n"
+		"Drawing only. Based on work by chester (OpenCE)." },
 	{ "display.doors_block_light", _config_boolean, "true", "HALO_DOORS_BLOCK_LIGHT", _environment_value,
 		_platform_all,
 		"A closed door stops a light behind it from lighting your side, such as\n"
@@ -1429,7 +1453,7 @@ static const struct config_setting config_settings[] =
 		"at the controller's own rate. Android asks each time a controller is\n"
 		"plugged in, and the game holds it while it runs. Read at start." },
 #ifdef HALO_PORT_GYRO_AIM
-	/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c): the
+	/* gyro aiming (port/common/input/host/gyro_aim.c, xinput_sdl.c): the
 	controller's gyroscope, each local player from their own. Off by
 	default; the Switch's defaults as they were */
 	{ "input.gyro_aim", _config_string, "\"false\"", "HALO_GYRO_AIM", _environment_value, _platform_all,
@@ -1467,7 +1491,7 @@ static const struct config_setting config_settings[] =
 #endif
 #endif
 
-	/* ---- controls: the keyboard and mouse's own (port/linux/src/xinput_sdl.c) */
+	/* ---- controls: the keyboard and mouse's own (port/common/input/host/xinput_sdl.c) */
 	{ "controls.move_forward", _config_string, "\"W\"", "HALO_KEY_MOVE_FORWARD", _environment_value, _platform_all,
 		"Move forward." },
 	{ "controls.move_backward", _config_string, "\"S\"", "HALO_KEY_MOVE_BACKWARD", _environment_value, _platform_all,
@@ -1532,7 +1556,7 @@ static const struct config_setting config_settings[] =
 #endif
 
 #if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
-	/* ---- Halo 2 mode's own button layout (port/linux/src/controller_layout.c, as
+	/* ---- Halo 2 mode's own button layout (port/common/input/host/controller_layout.c, as
 	Halo: The Master Chief Collection keeps each game's; Halo 3 mode keeps its
 	own in its profile) */
 	{ "controls_halo2.button_layout", _config_string, "\"\"", "HALO_H2_BUTTON_LAYOUT", _environment_value,
@@ -1540,7 +1564,7 @@ static const struct config_setting config_settings[] =
 		"Halo 2's button layout, by its name (\"Boxer\"), from Halo 2's BUTTONS\n"
 		"screen. Empty: Default. Halo's own is its profile's, apart from this." },
 	/* ---- Halo 2 and Halo 3 modes' own keyboard and mouse actions
-	(halo_keyboard.h; port/linux/src/xinput_sdl.c reads them as [controls]'
+	(halo_keyboard.h; port/common/input/host/xinput_sdl.c reads them as [controls]'
 	keys, halo2_mode.c gives them to the game's controls) */
 	{ "controls_halo2.dual_wield", _config_string, "\"Left Shift\"", "HALO_H2_KEY_DUAL_WIELD", _environment_value,
 		_platform_desktop | _platform_unlisted,
@@ -1749,6 +1773,10 @@ static const struct config_setting config_settings[] =
 		"A file of your own blocked words in the save folder, one per line.\n"
 		"Write \"whole <word>\" to block only the whole word. Lines that start\n"
 		"with # are comments." },
+	{ "chat.colors", _config_boolean, "true", "HALO_CHAT_COLORS", _environment_value, _platform_all | _platform_xbox,
+		"Show the color codes in names and chat lines (\"^1\" red, \"^2\" green and\n"
+		"so on, as Chimera players write them). Off shows them in the usual\n"
+		"colors. The codes are hidden either way." },
 	{ "chat.streamer_mode", _config_boolean, "false", "HALO_CHAT_STREAMER_MODE", _environment_value, _platform_all | _platform_xbox,
 		"Show other players in chat by their team's name. Blocked words are\n"
 		"always starred out." },
@@ -1757,6 +1785,11 @@ static const struct config_setting config_settings[] =
 		_environment_value, _platform_all | _platform_xbox,
 		"Quick messages for the controller, separated by |. D-pad up picks one,\n"
 		"and D-pad down sends it. Leave it empty for none." },
+	{ "chat.quick_all_button", _config_string, "\"off\"", "HALO_CHAT_QUICK_ALL_BUTTON", _environment_value,
+		_platform_all | _platform_xbox,
+		"Hold this button while D-pad down sends a quick message, and it goes\n"
+		"to everyone instead of your team: \"back\", \"white\", \"black\" or\n"
+		"\"off\"." },
 
 	/* ---- game */
 	{ "game.start_with_one_player", _config_boolean, DEFAULT_START_ALONE, "HALO_START_WITH_ONE_PLAYER", _environment_value,
@@ -1833,6 +1866,30 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_server,
 		"In a Grifball: Open Pitch game you host, a melee hit that doesn't kill\n"
 		"the bomb carrier knocks the bomb out of their hands." },
+#if defined(HALO_HALO2)
+	/* (Halo 2 mode's Subtitles: h2_menu.c's screen writes it, h2_script_text.c
+	shows a cutscene's lines only when it is "on") */
+	{ "game.h2_subtitles", _config_string, "\"auto\"", "HALO_H2_SUBTITLES", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the Subtitles choice in Halo 2's settings, \"auto\"\n"
+		"(the default, Automatic), \"on\" or \"off\". Cutscene lines show only\n"
+		"when it is \"on\"." },
+	/* (Halo 2 mode's chosen skulls: h2_skulls.c's chosen_mask reads it once,
+	h2_skull_choose writes it as the Campaign screen's EXTRAS change) */
+	{ "game.h2_skulls", _config_integer, "0", "HALO_H2_SKULLS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the skulls chosen in the Campaign screen's EXTRAS, a\n"
+		"mask: 1 Envy, 2 Grunt Birthday Party, 4 Assassins, 8 Thunderstorm, 16\n"
+		"Famine, 32 IWHBYD, 64 Blind, 128 Ghost, 256 Black Eye, 512 Catch, 1024\n"
+		"Sputnik, 2048 Iron, 4096 Mythic, 8192 Anger, 16384 Whuppopotamus. 0,\n"
+		"the default, is none. Campaign levels only." },
+	/* (h2_level.c's h2_level_blue_windshield) */
+	{ "game.h2_blue_windshield", _config_boolean, "false", "HALO_H2_BLUE_WINDSHIELD", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: true draws a vehicle's glass as earlier versions did,\n"
+		"a blue sheet with the reflection added, in place of Halo 2's tinted\n"
+		"glass. From the next level." },
+#endif
 	{ "game.defaults_answered", _config_integer, "0", "HALO_DEFAULTS_ANSWERED", _environment_value, _platform_all,
 		"Chupathingy sets this after it asks about changed defaults.\n"
 		"Don't edit it." },
@@ -1969,11 +2026,26 @@ static const struct config_setting config_settings[] =
 		"In games you host, let players show names above heads\n"
 		"(display.player_names). Off plays as the Xbox did: a name shows only\n"
 		"on the player aimed at." },
+	{ "network.allow_shield_look", _config_boolean, "false", "HALO_NET_ALLOW_SHIELD_LOOK", _environment_value,
+		_platform_all,
+		"In games you host, let players draw the Enhanced shield look\n"
+		"(display.shield_look). Off keeps the Classic look for everyone, as\n"
+		"the Xbox did. Online co-op always lets players choose." },
 	{ "network.allow_follow_camera", _config_boolean, "false", "HALO_NET_ALLOW_FOLLOW_CAMERA", _environment_value,
 		_platform_all,
 		"In games you host, let players watch a living player's view while\n"
 		"they wait to respawn (display.follow_camera). Off plays as the Xbox\n"
 		"did: the death camera alone." },
+#ifdef HALO_HALO2
+	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
+	{ "network.host_migration", _config_boolean, "false", "HALO_NET_HOST_MIGRATION", _environment_value,
+		_platform_all,
+		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
+		"player's machine takes the game over and it goes on. A host with it\n"
+		"on tells its players each other's addresses; a player with it on can\n"
+		"become the host. The host's bots, the lobby and the scores move too.\n"
+		"LAN games only for now. Off ends the game when the host leaves." },
+#endif
 	{ "network.late_join_hold", _config_boolean, "false", "HALO_NET_LATE_JOIN_HOLD", _environment_value,
 		_platform_all,
 		"In games you host, players who join a game in progress watch until\n"
@@ -2001,6 +2073,12 @@ static const struct config_setting config_settings[] =
 		"Bots in the public internet games you host too (the ones anyone may\n"
 		"join from the game list). false (the default) keeps them to split\n"
 		"screen and system link games, and private ones." },
+	{ "mpbots.dedicated", _config_boolean, "false", "HALO_MPBOTS_DEDICATED", _environment_value, _platform_desktop,
+		"Bots on a dedicated server too: mpbots.count of them wait in its\n"
+		"lobby and play its games, a slot kept free for the next person, one\n"
+		"leaving as each person joins. The game list counts people alone, and\n"
+		"a server with only bots waits as an empty one does. false (the\n"
+		"default): none, as before. Never on a matchmaking server." },
 	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"
@@ -2121,10 +2199,18 @@ static const struct config_setting config_settings[] =
 		"The list of MCC Workshop items the Delta Guide's Workshop shows (with\n"
 		"MCC on this computer). Empty shows only the items Steam has installed." },
 #endif
+#endif
+	/* (the original Xbox's too, which has no game browser: the games it
+	hosts for the internet, warthog-xbox's game/xbox_host_status.c) */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_XBOX_CONSOLE)
 	{ "network.list_hosted_games", _config_boolean, "true", "HALO_NET_LIST_GAMES", _environment_value,
-		_platform_all | _platform_server,
+		_platform_all | _platform_server | _platform_xbox,
 		"List the public games you host without a password on the game list,\n"
-		"and send their carnage reports." },
+		"and send their carnage reports. On the original Xbox: the games it\n"
+		"hosts with internet play on (8 players at most; off, its games are\n"
+		"for System Link alone)." },
+#endif
+#ifdef HALO_GAME_BROWSER
 	{ "network.report_hosted_games", _config_boolean, "true", "HALO_NET_REPORT_HOSTED", _environment_value,
 		_platform_all | _platform_server,
 		"Send the stats of games you host to the game list." },
@@ -2258,8 +2344,8 @@ static const struct config_setting config_settings[] =
 		_platform_desktop,
 		"How the setup screen's PLAY shows the ways to play: \"list\" (rows) or\n"
 		"\"shelf\" (a banner for the one picked, and a row of banners for the\n"
-		"rest). A picture of your own for a banner: banners/<id>.png in the\n"
-		"game data folder, like banners/vanilla.png." },
+		"rest). A picture of your own for a banner: banners/<id>.png (or\n"
+		".jpg, and <id>_hero for the wide one) in the game data folder." },
 	/* (launcher.mode's two, until v0.9.3: read while it isn't set,
 	config_launcher_mode_asks) */
 	{ "launcher.mode_choice", _config_string, "\"ask\"", "HALO_LAUNCHER_MODE_CHOICE", _environment_value,
@@ -2421,6 +2507,64 @@ static const struct config_setting config_settings[] =
 		"Shadowrun mode only: in a campaign, what every enemy drops when it\n"
 		"dies, as the 2005 build's ai_drop_equipment_when_dead does for one\n"
 		"encounter: 0 nothing, 7 a Teleport spell, 5 a health pack." },
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's multiplayer numbers: port/linux/game/halo2/h2_xbox_tags.c) */
+	{ "halo2.gameplay", _config_string, "\"xbox\"", "HALO_H2_GAMEPLAY", _environment_value,
+		_platform_desktop | _platform_server | _platform_when_used,
+		"Halo 2 mode only: the multiplayer numbers (weapon spread, grenades,\n"
+		"melee and bullet damage, Beaver Creek's teleporter exits). \"xbox\" (the\n"
+		"default): the Xbox's last title update's, on Xbox and MCC maps alike;\n"
+		"MCC's maps have them already. \"disc\": the Xbox disc's, before any\n"
+		"update. From the next map. Set it as the host has it." },
+	/* (the one Play row of each game: which set of its files it plays,
+	halo2_files.c's halo2_files_row_set; h3_menu_basic.c reads Halo 3's) */
+	{ "halo2.menus", _config_string, "\"xbox\"", "HALO_H2_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 2's files and menus, where both sets are here: \"xbox\" (the\n"
+		"default) plays your Xbox files, \"mcc\" plays MCC's. With one set here,\n"
+		"that one plays. HALO 2 MENUS in Settings. At the next start." },
+	{ "halo3.menus", _config_string, "\"xbox360\"", "HALO_H3_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 3's files and menus, where both sets are here: \"xbox360\" (the\n"
+		"default) plays your Xbox 360 files, \"mcc\" plays MCC's. With one set\n"
+		"here, that one plays. HALO 3 MENUS in Settings. At the next start." },
+#endif
+#if defined(HALO_HALO2)
+	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
+	change) */
+	{ "halo2.materials", _config_string, "\"full\"", "HALO_H2_MATERIALS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: how a Halo 2 level's materials are drawn: \"full\" (the\n"
+		"default, as Halo 2 draws them) or \"cheap\". Changes at once." },
+	/* (h2_shadows.c's h2_shadows_tier; empty is each build's own) */
+	{ "halo2.shadows", _config_string, "\"\"", "HALO_H2_SHADOWS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (as Halo 2\n"
+		"draws them: four a view, fading with distance; display.lighting \"max\"\n"
+		"casts them from the level's sun), \"cheap\" (every one, as the Xbox\n"
+		"draws Halo's) or \"off\". Empty, the default, is \"full\" on computers\n"
+		"and \"off\" on Android and the Vita. Changes at once." },
+	/* (ragdolls_props.c's props_tier) */
+	{ "halo2.physics", _config_string, "\"\"", "HALO_H2_PHYSICS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: whether a Halo 2 level's crates and other loose\n"
+		"objects move: \"full\", \"reduced\" (fewer at once) or \"off\" (each stays\n"
+		"where the level puts it). Empty, the default, is \"full\" (\"reduced\"\n"
+		"on the Vita). Changes at once." },
+	/* (h2_jolt_hull.c's h2_jolt_hull_setting, read as each map starts) */
+	{ "halo2.physics_engine", _config_string, "\"classic\"", "HALO_H2_PHYSICS_ENGINE", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only, a test: \"rukus\" puts the Warthogs' and the\n"
+		"Scorpion's hulls on Rukus, our physics module, under Halo 2's own\n"
+		"handling. \"classic\", the default, plays them as before. In a game\n"
+		"you join, the host's choice is used. From the next map." },
+	/* (player_models.c's player_models_enabled, read once) */
+	{ "halo2.player_models", _config_boolean, "false", "HALO_PLAYER_MODELS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: true turns on the player models from the maps folder.\n"
+		"false, the default, plays every player as the Spartan. At the next\n"
+		"start." },
+#endif
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
@@ -2557,7 +2701,7 @@ static const struct config_setting config_settings[] =
 		"addresses split by spaces. Leave it empty for HaloNet's." },
 	{ "debug.shadowrun_console_host", _config_boolean, "false", "HALO_SHADOWRUN_CONSOLE_HOST", _environment_value,
 		_platform_desktop,
-		"A test: a host in Shadowrun mode plays as a Shadowthingy XBE does, the\n"
+		"A test: a host in Shadowrun mode plays as the Xbox Shadowrun build does, the\n"
 		"game type over the console link (port 5161) and not Delta Peer. Use it\n"
 		"with network.protocol \"opence\", so the game says nothing of Delta." },
 	{ "debug.network_test_start", _config_real, "15.0", "HALO_NETWORK_TEST_START", _environment_value, _platform_all,
@@ -2886,9 +3030,9 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_PORT_VOICE_AUDIO
 	{ "debug.voice_test", _config_string, "\"\"", "HALO_VOICE_TEST", _environment_value, _platform_all,
 		"Voice chat tests: \"tone\" (a 440 Hz tone) or a WAV file (16-bit, 48 kHz)\n"
-		"said in place of the microphone, all the time, and each voice heard\n"
-		"logged once a second. Leave it empty for none. Release builds ignore\n"
-		"it." },
+		"said in place of the microphone, all the time, or \"listen\" (nothing\n"
+		"said), and each voice heard logged once a second. Leave it empty for\n"
+		"none. Release builds ignore it." },
 #endif
 #ifndef HALO_CONSOLE_NO_AUDIO_PROBE
 	{ "debug.audio_probe", _config_string, "\"\"", "HALO_AUDIO_PROBE", _environment_value, _platform_all | _platform_xbox,
@@ -3074,12 +3218,14 @@ static const struct config_setting config_settings[] =
 		"Log texture uploads." },
 	{ "debug.texture_no_cache", _config_boolean, "false", "HALO_TEXTURE_NO_CACHE", _environment_set_is_true, _platform_all,
 		"Upload textures again every time they are used." },
-	{ "debug.sample_seconds", _config_real, "0.0", "HALO_SAMPLE", _environment_value, _platform_android,
-		"Log where every game thread is this often, in seconds. 0 never does." },
 #ifdef HALO_SWITCH_CONSOLE
 	/* the Switch's: read by the deko3d renderer in the guest
 	(port/switch/guest/d3d8_dk.c, nv2a_psh_dk.c) and by the host from
 	config.toml itself (port/switch/host/host_main.c, host_dk.c) */
+	/* (the Switch host's sampler, host_debug.c, which logs that it is not
+	built there; the Android one went with the old guest build) */
+	{ "debug.sample_seconds", _config_real, "0.0", "HALO_SAMPLE", _environment_value, _platform_android,
+		"Log where every game thread is this often, in seconds. 0 never does." },
 	{ "debug.log_files", _config_boolean, "true", "HALO_LOG_FILES", _environment_value, _platform_android,
 		"Write the logs to files: debug.txt next to the data, and halo.log.\n"
 		"false writes neither, which saves the card a write for each line. Then\n"
@@ -3340,6 +3486,12 @@ static const struct
 #endif
 	{ "shadowrun", 0,
 		"The Shadowrun prototype's mode: which build's look, where they differ." },
+#if defined(HALO_HALO2)
+	{ "halo2", 0,
+		"Halo 2 mode's own." },
+	{ "halo3", 0,
+		"Halo 3 mode's own." },
+#endif
 #ifdef HALO_LUA
 	{ "lua", 0,
 		"Mods' Lua scripts made for Chimera." },
@@ -6074,6 +6226,17 @@ static const struct
 		NULL }, "\"2004\"" },
 	{ "shadowrun.buy_menu", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
 	{ "shadowrun.version", { "complete", "2004", "2005", "r6", NULL }, "\"complete\"" },
+#ifdef HALO_HALO2
+	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
+	{ "halo2.menus", { "xbox", "mcc", NULL }, "\"xbox\"" },
+	{ "halo3.menus", { "xbox360", "mcc", NULL }, "\"xbox360\"" },
+#endif
+#if defined(HALO_HALO2)
+	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
+	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
+	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },
+	{ "halo2.physics_engine", { "classic", "rukus", NULL }, "\"classic\"" },
+#endif
 	{ "shadowrun.menus", { "2004", "2005", "r6", NULL }, "\"r6\"" },
 	{ "shadowrun.campaign", { "artifact", "sp2", NULL }, "\"artifact\"" },
 	{ "display.match_timer", { "off", "remaining", "elapsed", NULL }, "\"off\"" },
@@ -6560,6 +6723,7 @@ static const struct
 #if !defined(HALO_CONSOLE_NO_HIRES) && !defined(HALO_XBOX360_CONSOLE)
 	{ "display.high_res_hud", "high_res_hud", { NULL, "false" } },
 #endif
+	{ "display.shield_look", "shield_look", { NULL, "classic" } },
 #ifndef HALO_CONSOLE_NO_HIRES
 	{ "display.high_res_text", "high_res_text", { NULL, "false" } },
 #endif
@@ -6613,7 +6777,7 @@ static const struct
 #endif
 	{ "display.doors_block_light", "doors_block_light", { "false", NULL, NULL } },
 	{ "display.per_pixel_lighting", "per_pixel", { NULL, NULL, "true" } },
-#if defined(HALO_PORT_MODERN_LIGHTING) || defined(HALO_ANDROID)
+#if defined(HALO_PORT_MODERN_LIGHTING) || defined(HALO_ANDROID) || (defined(__APPLE__) && defined(HALO_BGFX))
 	{ "display.glow", "glow", { NULL, NULL, "on" } },
 #endif
 };
@@ -6774,6 +6938,7 @@ static const struct
 	{ "display.doors_block_light", "false" },
 	{ "display.scoreboard_background", "false" },
 	{ "display.high_res_hud", "false" },
+	{ "display.shield_look", "classic" },
 	{ "display.high_res_text", "false" },
 	{ "display.high_res_text_fields", "false" },
 	{ "display.hud_safe_zone", "xbox" },
@@ -9418,6 +9583,12 @@ const char *config_launcher_mode_named(void)
 	if (config_setting_set("launcher.default_mode"))
 		return config_string("launcher.default_mode");
 	return "";
+}
+
+int config_launcher_mode_asks_chosen(void)
+{
+	return !config_launcher_older_environment("HALO_LAUNCHER_MODE_CHOICE") && config_launcher_mode_set() &&
+		config_launcher_mode_word_asks();
 }
 
 int config_launcher_mode_answered(void)

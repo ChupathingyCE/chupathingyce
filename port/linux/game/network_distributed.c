@@ -63,6 +63,7 @@ machine (their datum identifiers need not be).
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "main/main.h"
 #include "game/player_queues_new.h"
 #include "networking/network_game_globals.h"
@@ -2785,9 +2786,9 @@ static void distributed_on_foot_bound(
 
 		jump_speed = definition->biped.jump_velocity;
 #ifdef HALO_GAME_BROWSER
-		/* (a Bomb game type's jump trait, as biped_jump has it) */
+		/* (the traits' jump, as biped_jump has it) */
 		if (player)
-			jump_speed *= game_engine_traits_jump_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
+			jump_speed *= game_mode_jump_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
 #endif
 		crouch_rise = definition->biped.collision_height_standing - definition->biped.collision_height_crouching;
 	}
@@ -2848,7 +2849,7 @@ static void distributed_on_foot_bound(
 	bound->gravity = global_gravity;
 #ifdef HALO_GAME_BROWSER
 	if (player)
-		bound->gravity *= game_engine_traits_gravity_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
+		bound->gravity *= game_mode_gravity_multiplier(DATUM_INDEX_NEW(player_index, player->identifier));
 #endif
 	if (biped && bound->gravity > 0.0f)
 		bound->rise = rise_speed * rise_speed / (2.0f * bound->gravity) + crouch_rise + PREDICTED_RISE_TOLERANCE;
@@ -4422,6 +4423,92 @@ static void distributed_tell_shield_effects(
 	}
 }
 
+/* the shield look permission (OpenCE's message 113, NETWORK_RULES_SHIELD_LOOK_SIZE
+bytes, as theirs from 1.1.0c): whether the host lets each player draw their
+own shield look (display.shield_look, port/linux/game/shield_look.c), or
+only the stock one. Sent reliably to a client when it has loaded and to
+every client when it changes, as the shield effects are; only to the
+machines that joined with the lobby bit (OpenCE's 46
+and this build's own), as an older one has no use for it. */
+struct distributed_shield_look_message
+{
+	struct distributed_message_header header;
+	word allowed;
+	word reserved;
+};
+
+typedef char distributed_shield_look_message_size_assert[
+	sizeof(struct distributed_shield_look_message) == NETWORK_RULES_SHIELD_LOOK_SIZE &&
+	offsetof(struct distributed_shield_look_message, allowed) == 8 ? 1 : -1];
+
+/* the host: the value last sent to every client (NONE: none this game) */
+static long distributed_shield_look_sent = NONE;
+/* (a dedicated server's setting, allow_shield_look, once it is set) */
+static boolean distributed_shield_look_host_set = FALSE;
+static boolean distributed_shield_look_host_allowed = FALSE;
+
+void network_distributed_set_shield_look_allowed(
+	boolean allowed)
+{
+	distributed_shield_look_host_set = TRUE;
+	distributed_shield_look_host_allowed = allowed ? TRUE : FALSE;
+}
+
+boolean network_distributed_host_allows_shield_look(
+	void)
+{
+	/* (online co-op leaves each player their own look, as OpenCE's does) */
+	if (network_coop_active())
+		return TRUE;
+	if (distributed_shield_look_host_set)
+		return distributed_shield_look_host_allowed;
+#ifdef HALO_SERVER
+	return FALSE;
+#else
+	return config_boolean("network.allow_shield_look") != 0;
+#endif
+}
+
+static void distributed_send_shield_look_to(
+	long machine_index,
+	long allowed)
+{
+	union
+	{
+		struct distributed_shield_look_message message;
+		byte bytes[NETWORK_RULES_SHIELD_LOOK_SIZE];
+	} look;
+
+	if (!opence_wire_host_machine_reads_shield_look(machine_index))
+		return;
+	network_rules_shield_look_write(look.bytes, (int)allowed, game_time_get());
+	distributed_send_to_machine_reliably(machine_index, &look.message, NETWORK_RULES_SHIELD_LOOK_KIND, 1,
+		sizeof(look.message));
+}
+
+/* (the host) a client has loaded: it is told. If the permission is not what
+the clients were last told this game, they all are, once. */
+static void distributed_tell_shield_look(
+	long machine_index)
+{
+	long wanted = network_distributed_host_allows_shield_look() ? 1 : 0;
+
+	if (wanted != distributed_shield_look_sent)
+	{
+		long machine_indices[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+		short machine_count = distributed_client_machines(machine_indices, HALO_PORT_MAXIMUM_NETWORK_MACHINES);
+		short index;
+
+		distributed_shield_look_sent = wanted;
+		for (index = 0; index < machine_count; index++)
+			distributed_send_shield_look_to(machine_indices[index], wanted);
+	}
+	else if (machine_index != NONE)
+	{
+		distributed_send_shield_look_to(machine_index, wanted);
+	}
+}
+
 /* Co-op: the host's structure BSP. Clients switch BSP only when told
 (their own trigger volumes don't, players.c). A switch is sent at once and
 reliably; it is also resent regularly so a client that joined late catches
@@ -4692,6 +4779,7 @@ void network_distributed_new_game(
 		network_game_client_host_network_version() >= AIM_ASSIST_POLICY_NETWORK_VERSION;
 	distributed_aim_assist_sent = NONE;
 	distributed_shield_effects_sent = NONE;
+	distributed_shield_look_sent = NONE;
 	distributed_shield_effects = 0;
 	distributed_shield_effects_heard = FALSE;
 	opence_wire_shield_look_new_game();
@@ -4809,7 +4897,7 @@ void network_distributed_tick(
 		network_damage_host_tick();
 		if (distributed_statistics_due || game_time_get() % STATISTICS_INTERVAL_TICKS == 0)
 			distributed_send_statistics(game_time_get() % STATISTICS_REFRESH_TICKS == 0); HALO2(h2_medals_network_send(game_time_get() % STATISTICS_REFRESH_TICKS == 0); h2_emblem_net_host_tick(); h3_appearance_net_host_tick();)
-		distributed_statistics_due = FALSE; HALO2(h2_dual_wield_network_host_tick(); ragdolls_props_network_host_tick(); h3_equipment_net_host_tick();)
+		distributed_statistics_due = FALSE; HALO2(h2_dual_wield_network_host_tick(); ragdolls_props_network_host_tick(); h3_equipment_net_host_tick(); h3_host_migration_host_tick();)
 		if (game_time_get() % PING_INTERVAL_TICKS == 0)
 			distributed_send_pings();
 		/* (before the players, so clients load a new BSP before they hear
@@ -4826,6 +4914,7 @@ void network_distributed_tick(
 		/* (a change of the setting, or the first tick of a game) */
 		distributed_tell_aim_assist(NONE);
 		distributed_tell_shield_effects(NONE);
+		distributed_tell_shield_look(NONE);
 		if (game_time_get() % GAME_STATE_INTERVAL_TICKS == 0)
 			distributed_send_game_state(NONE);
 	}
@@ -4836,7 +4925,7 @@ void network_distributed_tick(
 		distributed_client_send_predictions();
 		network_objects_client_tick();
 		network_damage_client_tick();
-		network_coop_client_tick(); HALO2(h2_emblem_net_client_tick(); h3_appearance_net_client_tick();)
+		network_coop_client_tick(); HALO2(h2_emblem_net_client_tick(); h3_appearance_net_client_tick(); h3_host_migration_client_tick();)
 	}
 	distributed_batches_flush();
 	distributed_machines.in_tick = FALSE;
@@ -6297,7 +6386,7 @@ static word distributed_kind_entry_size(
 	case _distributed_message_coop_object_looks: size = network_coop_object_look_entry_size(); break;
 	case _distributed_message_damage_animations: size = network_objects_damage_animation_entry_size(); break;
 	case _distributed_message_coop_screen_effect: size = network_coop_screen_effect_entry_size(); break;
-	case _distributed_message_coop_device_states: size = network_coop_device_state_entry_size(); break; HALO2(case _distributed_message_props_states: size = ragdolls_props_network_entry_size(); break; case _distributed_message_h2_medals: size = h2_medals_network_entry_size(); break; case _distributed_message_h2_emblems: size = h2_emblem_net_entry_size(); break; case _distributed_message_h2_dual_wield: size = h2_dual_wield_network_entry_size(); break; case _distributed_message_h2_build_stamp: size = h2_net_stamp_entry_size(); break; case _distributed_message_h3_appearance: size = h3_appearance_net_entry_size(); break; case _distributed_message_h3_equipment: size = h3_equipment_net_entry_size(); break;)
+	case _distributed_message_coop_device_states: size = network_coop_device_state_entry_size(); break; HALO2(case _distributed_message_props_states: size = ragdolls_props_network_entry_size(); break; case _distributed_message_h2_medals: size = h2_medals_network_entry_size(); break; case _distributed_message_h2_emblems: size = h2_emblem_net_entry_size(); break; case _distributed_message_h2_dual_wield: size = h2_dual_wield_network_entry_size(); break; case _distributed_message_h2_build_stamp: size = h2_net_stamp_entry_size(); break; case _distributed_message_h3_appearance: size = h3_appearance_net_entry_size(); break; case _distributed_message_h3_equipment: size = h3_equipment_net_entry_size(); break; case _distributed_message_h3_host_migration: size = h3_host_migration_entry_size(); break;)
 	case _distributed_message_pickups: size = sizeof(struct distributed_pickup); break;
 	case _distributed_message_aim_assist_policy: size = NETWORK_RULES_AIM_ASSIST_SIZE - sizeof(struct distributed_message_header); break;
 	case _distributed_message_shield_effects: size = NETWORK_RULES_SHIELD_EFFECTS_SIZE - sizeof(struct distributed_message_header); break;
@@ -6428,6 +6517,11 @@ static void distributed_handle_message(
 		}
 		return;
 	}
+	/* (OpenCE's kill feed policy, 114, past this build's own kinds: this
+	build shows no feed of others' kills for it to turn off, so it is
+	dropped unread and unlogged, from any machine) */
+	if (header.type == NETWORK_RULES_KILL_FEED_KIND)
+		return;
 	/* (a kind this build does not know: dropped before anything reads it) */
 	if (!distributed_kind_known(header.type))
 	{
@@ -6502,7 +6596,7 @@ static void distributed_handle_message(
 			return;
 		}
 		break;
-	HALO2(case _distributed_message_h2_emblems: case _distributed_message_h3_appearance: if (machine_index == NONE ? network_connection_last_read_was_unreliable() : !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break; case _distributed_message_h2_dual_wield: if (machine_index != NONE && !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break;) default:
+	HALO2(case _distributed_message_h2_emblems: case _distributed_message_h3_appearance: case _distributed_message_h3_host_migration: if (machine_index == NONE ? network_connection_last_read_was_unreliable() : !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break; case _distributed_message_h2_dual_wield: if (machine_index != NONE && !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break;) default:
 		if (game_connection() != _game_connection_network_client)
 		{
 			net_monitor_warning(_net_monitor_wrong_sender, header.type, size);
@@ -6605,7 +6699,7 @@ static void distributed_handle_message(
 		break;
 	case _distributed_message_coop_device_states:
 		network_coop_handle_device_states(entries, header.count);
-		break; HALO2(case _distributed_message_props_states: ragdolls_props_network_handle_states(entries, header.count); break; case _distributed_message_h2_medals: h2_medals_network_handle(entries, header.count, machine_index); break; case _distributed_message_h2_emblems: h2_emblem_net_handle(entries, header.count, machine_index); break; case _distributed_message_h2_dual_wield: h2_dual_wield_network_handle(entries, header.count, machine_index); break; case _distributed_message_h2_build_stamp: h2_net_stamp_handle(entries, header.count, machine_index); break; case _distributed_message_h3_appearance: h3_appearance_net_handle(entries, header.count, machine_index); break; case _distributed_message_h3_equipment: h3_equipment_net_handle(entries, header.count, machine_index); break;)
+		break; HALO2(case _distributed_message_props_states: ragdolls_props_network_handle_states(entries, header.count); break; case _distributed_message_h2_medals: h2_medals_network_handle(entries, header.count, machine_index); break; case _distributed_message_h2_emblems: h2_emblem_net_handle(entries, header.count, machine_index); break; case _distributed_message_h2_dual_wield: h2_dual_wield_network_handle(entries, header.count, machine_index); break; case _distributed_message_h2_build_stamp: h2_net_stamp_handle(entries, header.count, machine_index); break; case _distributed_message_h3_appearance: h3_appearance_net_handle(entries, header.count, machine_index); break; case _distributed_message_h3_equipment: h3_equipment_net_handle(entries, header.count, machine_index); break; case _distributed_message_h3_host_migration: h3_host_migration_handle(entries, header.count, machine_index); break;)
 	/* OpenCE's chat (chat.c): a client's line over its machine's stream
 	alone, the host's over the host's connection's stream alone (a datagram
 	from either address could be anyone's); the first entry, the rest let go */
@@ -6777,9 +6871,11 @@ static void distributed_handle_message(
 		/* (its count 1: the client asks again, having failed to make one of
 		the host's objects) */
 		network_objects_client_asked(machine_index, header.count != 0);
-		/* (and the host's policy on aiming assist, and its shield effects) */
+		/* (and the host's policy on aiming assist, its shield effects and its
+		shield look permission) */
 		distributed_tell_aim_assist(machine_index);
-		distributed_tell_shield_effects(machine_index); HALO2(h2_net_stamp_send(machine_index);) /* port (Halo 2 and Halo 3 modes: this host's build stamp, halo2/h2_net_stamp.c) */
+		distributed_tell_shield_effects(machine_index);
+		distributed_tell_shield_look(machine_index); HALO2(h2_net_stamp_send(machine_index);) /* port (Halo 2 and Halo 3 modes: this host's build stamp, halo2/h2_net_stamp.c) */
 		/* (a machine new at its index, which may have joined the game in
 		progress: every player's statistics and the game type's state, after
 		the objects it names) */
@@ -6787,7 +6883,7 @@ static void distributed_handle_message(
 		{
 			distributed_send_all_statistics(machine_index);
 			distributed_send_game_state(machine_index);
-		} HALO2(h2_medals_network_send_all(machine_index); h2_emblem_net_send_all(machine_index); h3_appearance_net_send_all(machine_index); h3_equipment_net_send_all(machine_index);)
+		} HALO2(h2_medals_network_send_all(machine_index); h2_emblem_net_send_all(machine_index); h3_appearance_net_send_all(machine_index); h3_equipment_net_send_all(machine_index);) HALO2({ void h3_static_state_send_all(long machine_index); /* port (a Halo 3 level: its broken scenery and machines, network_damage.c) */ h3_static_state_send_all(machine_index); })
 		break;
 	}
 	case _distributed_message_damage_events:
@@ -7903,5 +7999,74 @@ long network_wire_self_test(
 	if (report_size > 0)
 		snprintf(report, (size_t)report_size, "not checked (debug tools only)");
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- a game taken over from its host (Halo 3 mode's host migration,
+halo2/h3_host_migration.c; no other game calls these) */
+
+/* (the host) a client machine's round trip in milliseconds; NONE: not measured */
+long network_distributed_machine_round_trip(
+	long machine_index)
+{
+	if (machine_index < 0 || machine_index >= HALO_PORT_MAXIMUM_NETWORK_MACHINES ||
+		!distributed_round_trips[machine_index].valid)
+	{
+		return NONE;
+	}
+	return (long)(distributed_round_trips[machine_index].average * 1000.0f / TICKS_PER_SECOND + 0.5f);
+}
+
+/* (the host) whether the machine has said it is ready (it has asked for the
+host's objects, at this map) */
+boolean network_distributed_machine_is_ready(
+	long machine_index)
+{
+	return machine_index >= 0 && machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES &&
+		distributed_machine_ready[machine_index];
+}
+
+/* this machine, a client of the game until now, is its host from now on
+(game_connection() is the server's already): the host's tables as a new
+game starts them - nothing told to any machine, every machine new at its
+index, so each gets the whole game at its ready - and the checkpoint epoch
+after the old host's, which the old host's messages still on their way do
+not carry */
+void network_distributed_take_over(
+	void)
+{
+	uint32_t epoch = distributed_epoch;
+	short machine_index;
+
+	if (game_connection() != _game_connection_network_server)
+		return;
+	/* (what was queued for the old host goes nowhere) */
+	network_distributed_new_game();
+	/* (network_distributed_new_game: the next epoch after this machine's
+	last as a host; here, after the one the old host gave) */
+	distributed_epoch = network_rules_epoch_next(epoch);
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+	{
+		distributed_machine_ready[machine_index] = FALSE;
+		csmemset(distributed_machine_players[machine_index], 0xFF, sizeof(distributed_machine_players[machine_index]));
+	}
+	network_objects_take_over();
+	error(_error_log, "network: this machine took the game over as its host: checkpoint epoch %lu (was %lu)",
+		(unsigned long)distributed_epoch, (unsigned long)epoch);
+}
+
+/* (a client) its connection is to another host of the same game: nothing
+of the old host's is waited for, and what is replicated is asked for again
+(the new host's boundary, of a newer epoch, follows its ready) */
+void network_distributed_host_changed(
+	void)
+{
+	if (game_connection() != _game_connection_network_client)
+		return;
+	distributed_checkpoint_reset(FALSE);
+	network_objects_checkpoint_reset(FALSE);
+	distributed_identity_sent = FALSE;
+	distributed_host_heard.heard = FALSE;
 }
 #endif

@@ -435,6 +435,7 @@ void game_tick(
 	decisions that belong to the host. */
 	if (!(network_game_distributed_client() && network_coop_active()))
 		hs_update();
+	HALO2(else if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) { /* port: a Halo 3 level's own updates on a network co-op joiner, its scripts the host's (halo2_mode.c) */ extern void halo3_mode_coop_client_update(void); halo3_mode_coop_client_update(); })
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: a Forge game's or a layout's volumes act on what is in them
 	(port/linux/game/forge_volumes.inc); nothing in any other game */

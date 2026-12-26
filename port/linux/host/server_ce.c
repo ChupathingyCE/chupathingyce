@@ -626,7 +626,7 @@ static void settings_from(
 	settings->universal[13] = (unsigned int)universal->lives;
 	csmemcpy(&settings->universal[14], &universal->health, sizeof(settings->universal[14]));
 	settings->universal[15] = (unsigned int)universal->score_to_win;
-	settings->universal[16] = (unsigned int)universal->weapon_set;
+	settings->universal[16] = ce_weapon_set_to_ce(universal->weapon_set);
 	if (options)
 	{
 		if (universal->teams)

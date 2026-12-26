@@ -1032,7 +1032,7 @@ static void test_web_headers(void)
 	control_web_session_cookie(cookie, sizeof(cookie), id, 0);
 	CHECK(!strncmp(cookie, "Set-Cookie: chce_session=0123456789abcdef", 41));
 	CHECK(strstr(cookie, "; HttpOnly") && strstr(cookie, "; SameSite=Strict") && strstr(cookie, "; Path=/"));
-	CHECK(!strstr(cookie, "Secure") && strstr(cookie, "Max-Age=43200"));
+	CHECK(!strstr(cookie, "Secure") && strstr(cookie, "Max-Age=604800"));
 	CHECK(!strcmp(cookie + strlen(cookie) - 2, "\r\n"));
 	control_web_session_cookie(cookie, sizeof(cookie), id, 1);
 	CHECK(strstr(cookie, "; Secure\r\n"));
@@ -1641,7 +1641,7 @@ static void test_server_config(int rounds)
 
 /* ---------- game type files, both ways (the game's gametype editor and the
 server write them with server_gametype_format, and read them with
-server_gametype_parse: port/linux/game/gametype_files.c) */
+server_gametype_parse: port/common/content/game/gametype_files.c) */
 
 /* a game type as an editor makes one: a base, a name of any printable
 characters, and settings of its engine's (and every engine's), each a value

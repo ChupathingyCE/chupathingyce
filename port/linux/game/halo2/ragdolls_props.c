@@ -1,7 +1,7 @@
 /*
 RAGDOLLS_PROPS.C
 
-Physics props (graphics.h2_physics, HALO_H2_PHYSICS: "full" on the PC,
+Physics props (halo2.physics, HALO_H2_PHYSICS: "full" on the PC,
 "reduced" on the Vita, "off"): a Halo 2 level's crates move. Halo 2 gives
 its 'bloc' objects (crates: drums, tires, pallets, packing crates, the
 dumpster, concrete chunks, coconuts, fusion coils, the main crane, the
@@ -651,7 +651,7 @@ static short props_tier(
 
 		settings_seen = halo_settings_generation;
 		if (!setting || !*setting)
-			setting = config_string("graphics.h2_physics");
+			setting = config_string("halo2.physics");
 		if (!setting || !*setting)
 		{
 #ifdef HALO_VITA

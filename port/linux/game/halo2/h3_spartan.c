@@ -110,11 +110,14 @@ enum
 	H3_FORMAT_A8R8G8B8 = 11,
 	H3_FORMAT_V8U8 = 22,
 	H3_FORMAT_DXN = 33,
+	H3_FORMAT_CTX1 = 34,          /* (the 360's two-channel normal maps where MCC's are DXN: two x y end points, 2 bits a texel) */
 	/* (one or two BC4 blocks, unsigned: the HUD's grenade, waypoint and
 	tracker sheets are DXN_mono_alpha - the first block grey, the second
 	alpha -; Assembly's bitm format list names them) */
 	H3_FORMAT_ABGRFP16 = 25,      /* (four half floats a texel: the menus' gradients) */
 	H3_FORMAT_DXT5A = 31,         /* (BC4: one channel - Halo 3's particle sheets: grey and alpha both, as ay8) */
+	H3_FORMAT_DXT3A_ALPHA = 35,   /* (4 bits a texel, 8 bytes a block: the 360's one-channel maps where MCC's are A8R8G8B8) */
+	H3_FORMAT_DXT3A_MONO = 36,
 	H3_FORMAT_DXT5A_ALPHA = 37,
 	H3_FORMAT_DXT5A_MONO = 38,
 	H3_FORMAT_DXN_MONO_ALPHA = 39,
@@ -145,10 +148,13 @@ struct buffer_wanted
 	unsigned char *vertices;
 	unsigned char *indices;
 	/* (the mesh's PRT vertex stream - prt_kind 1 ambient (one byte a
-	vertex), 4 linear (four signed bytes), 9 quadratic (three 10:10:10 words); 0 none) */
+	vertex), 4 linear (four signed bytes), 9 quadratic (three 10:10:10 words), 18 quadratic as MCC stores it
+	(three groups of three signed 16-bit values and a zero pad); 0 none) */
 	unsigned long prt_offset, prt_size;
 	short prt_kind, prt_stride;
 	short prt_order;            /* (prt_coefficient0's order, chosen from the data: prt_order_choose) */
+	boolean prt_float;          /* (an ambient stream as MCC stores it: one little-endian float a vertex) */
+	boolean prt_unsigned;       /* (a linear stream as MCC stores it: four unsigned bytes, coefficient 0 first) */
 	/* the stored linear coefficient that lies along each model axis (0..2) and its sign: chosen from the data
 	(prt_axes_choose); prt_axes_known FALSE: the linear part is not carried */
 	signed char prt_axis[3], prt_sign[3];
@@ -297,11 +303,12 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 {
 	w = w ? w : 1;
 	h = h ? h : 1;
-	if (format == 14)
+	if (format == 14 || format == H3_FORMAT_CTX1)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == 15 || format == 16 || format == H3_FORMAT_DXN || format == H3_FORMAT_DXN_MONO_ALPHA)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 16;
-	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A)
+	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A ||
+		format == H3_FORMAT_DXT3A_ALPHA || format == H3_FORMAT_DXT3A_MONO)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == H3_FORMAT_ABGRFP16)
 		return w * h * 8;
@@ -414,11 +421,49 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 	unsigned short format)
 {
 	unsigned long bw = (w + 3) / 4, bh = (h + 3) / 4, x, y;
-	unsigned long block = format == 14 || format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A ? 8 : 16;
+	boolean dxt3a = format == H3_FORMAT_DXT3A_ALPHA || format == H3_FORMAT_DXT3A_MONO;
+	unsigned long block = format == 14 || format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A || dxt3a ? 8 : 16;
 	boolean single = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXN_MONO_ALPHA ||
-		format == H3_FORMAT_DXT5A;
+		format == H3_FORMAT_DXT5A || dxt3a;
 	unsigned char *out;
 
+	/* (CTX1, the 360's two-channel maps where MCC's are DXN - a distortion sheet's, distortion_shimmer -: x and y
+from two end points and the thirds between, z made from them, as the level's reader (h3_level.c) decodes it.
+Before, such a sheet could not be read on the 360's files and its distortion emitters were left out) */
+	if (format == H3_FORMAT_CTX1)
+	{
+		if (mip_bytes(format, w, h) > size || !(out = malloc(w * h * 4)))
+			return NULL;
+		for (y = 0; y < bh; y++)
+		{
+			for (x = 0; x < bw; x++)
+			{
+				unsigned char const *b = data + 8 * (y * bw + x);
+				unsigned long bits = (unsigned long)b[4] | ((unsigned long)b[5] << 8) | ((unsigned long)b[6] << 16) | ((unsigned long)b[7] << 24);
+				unsigned long i;
+
+				for (i = 0; i < 16; i++)
+				{
+					unsigned long px = x * 4 + (i & 3), py = y * 4 + (i >> 2), which = (bits >> (2 * i)) & 3;
+					unsigned char *o;
+					int c;
+					float nx, ny, zz;
+
+					if (px >= w || py >= h)
+						continue;
+					o = out + 4 * (py * w + px);
+					/* (each end point y then x, as the level's reader) */
+					for (c = 0; c < 2; c++)
+						o[c] = which == 0 ? b[1 - c] : which == 1 ? b[3 - c] : which == 2 ? (unsigned char)((2 * b[1 - c] + b[3 - c] + 1) / 3) :
+							(unsigned char)((b[1 - c] + 2 * b[3 - c] + 1) / 3);
+					nx = o[0] / 127.5f - 1.0f, ny = o[1] / 127.5f - 1.0f, zz = 1.0f - nx * nx - ny * ny;
+					o[2] = (unsigned char)(127.5f + 127.5f * (zz > 0.0f ? sqrtf(zz) : 0.0f));
+					o[3] = 255;
+				}
+			}
+		}
+		return out;
+	}
 	if (format_plain(format))
 	{
 		unsigned long n = w * h, i;
@@ -475,16 +520,25 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 				/* (BC4: grey and/or alpha) */
 				unsigned char first[16][4], second[16][4];
 
-				dxt_alpha(b, first);
+				/* (DXT3A, the 360's: four bits a texel, as the level's reader decodes it - before, refused: the
+				Spartan laser's and the flak cannon's luminous materials lost their illumination map, so their
+				multipurpose map, on the 360's files) */
+				if (dxt3a)
+				{
+					for (i = 0; i < 16; i++)
+						first[i][3] = (unsigned char)(((b[i / 2] >> (4 * (i & 1))) & 15) * 17);
+				}
+				else
+					dxt_alpha(b, first);
 				if (format == H3_FORMAT_DXN_MONO_ALPHA)
 					dxt_alpha(b + 8, second);
 				for (i = 0; i < 16; i++)
 				{
 					/* (an alpha-only texture samples black, as A8 does) */
-					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA ? 0 : first[i][3];
+					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT3A_ALPHA ? 0 : first[i][3];
 
 					texels[i][0] = texels[i][1] = texels[i][2] = grey;
-					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A ? first[i][3] :
+					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A || format == H3_FORMAT_DXT3A_ALPHA ? first[i][3] :
 						format == H3_FORMAT_DXN_MONO_ALPHA ? second[i][3] : 255;
 				}
 			}
@@ -748,13 +802,15 @@ H3_ALIGN static boolean prt_setting(void)
 	return on != 0;
 }
 
-H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *mesh, struct buffer_wanted *b)
+H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *mesh, struct buffer_wanted *b, boolean x360)
 {
 	unsigned long kind, at, count = h3_resource_read32(r, r->root + 0x18);
 	boolean log = getenv("HALO_H3_PRT_LOG") != NULL;
 	int slot;
 
 	b->prt_kind = 0;
+	b->prt_float = FALSE;
+	b->prt_unsigned = FALSE;
 	if (!prt_setting() || !h3_resource_pointer(r, r->root + 0x1C, &kind, &at) || kind != 2)
 		return;
 	for (slot = 1; slot < 8; slot++)
@@ -778,12 +834,36 @@ H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *
 				slot, (int)vb, (int)declaration, (int)stride, vertices, size, b->vertex_count, mesh[0x2C], mesh[0x2E], mesh[0x2F]);
 		if (data > r->size[0] || size > r->size[0] - data || b->prt_kind)
 			continue;
-		if (stride == 1 && (vertices == (unsigned long)b->vertex_count || vertices == (((unsigned long)b->vertex_count + 3) & ~3UL)) && size >= (unsigned long)b->vertex_count)
+		/* (MCC's ambient stream, declaration 9 as the 360's: a float a vertex where the 360 packs a byte a vertex
+		four to a word (its size the vertex count, never four times it) - read from MCC's Mongoose, whose occlusion comes out as the 360's does. Before: taken for
+		a linear stream, the Mongoose's occlusion read from the float's top byte - about 1.7, fully open
+		everywhere) */
+		if (declaration == 9 && stride == 4 && vertices == (unsigned long)b->vertex_count && size >= 4 * vertices)
+		{
+			found = 1;
+			b->prt_float = TRUE;
+		}
+		else if (stride == 1 && (vertices == (unsigned long)b->vertex_count || vertices == (((unsigned long)b->vertex_count + 3) & ~3UL)) && size >= (unsigned long)b->vertex_count)
 			found = 1;
 		else if (stride == 4 && vertices == (unsigned long)b->vertex_count && size >= 4 * vertices)
+		{
 			found = 4;
+			/* (MCC's linear stream, declaration 10 as the 360's: four unsigned bytes, each (byte - 127) / 127 - MCC's byte is
+			the 360's signed byte plus 127, every vertex of the first-person assault rifle measured; read as (byte - 127.5) /
+			127.5, an open vertex's 163 came out 0.278, under the 0.2815 an open vertex has, so no MCC vertex was open -,
+			coefficient 0 the first - an open vertex's 163, its linear three within 86..168 and following the
+			normal's y, z, x as the 360's do. Read as the 360's signed bytes, coefficient 0 came out negative on
+			about half of a mesh: those vertices drawn fully closed. HALO_H3_PRT_UNSIGNED=0: as before) */
+			b->prt_unsigned = !x360 && declaration == 10 && !(getenv("HALO_H3_PRT_UNSIGNED") && !atoi(getenv("HALO_H3_PRT_UNSIGNED")));
+		}
 		else if (stride == 12 && vertices == (unsigned long)b->vertex_count && size >= 12 * vertices)
 			found = 9;
+		/* (MCC's quadratic stream, the same declaration as the 360's 12-byte one: 24 bytes a vertex, the nine
+		coefficients as three groups of three little-endian signed shorts over 32767, each group padded to 8
+		bytes - read from MCC's mp_masterchief, whose coefficients come out as the 360's do. Before:
+		not found, and the Spartan was drawn as if nothing shaded it - its area light unoccluded) */
+		else if (stride == 24 && vertices == (unsigned long)b->vertex_count && size >= 24 * vertices)
+			found = 18;
 		/* (an ambient stream declared a word wide: a quarter as many "vertices" as the mesh's) */
 		else if (stride == 4 && vertices == ((unsigned long)b->vertex_count + 3) / 4 && size >= (unsigned long)b->vertex_count)
 			found = 1;
@@ -797,6 +877,16 @@ H3_ALIGN static void prt_find(struct h3_resource const *r, unsigned char const *
 	}
 }
 
+/* (an MCC quadratic stream's coefficient k of vertex v: group k / 3, place k % 3) */
+H3_ALIGN static float prt_short(struct buffer_wanted const *b, long v, int k)
+{
+	unsigned long at = 24UL * (unsigned long)v + 8UL * (unsigned long)(k / 3) + 2UL * (unsigned long)(k % 3);
+
+	if (at + 2 > b->prt_size)
+		return 0.282095f;
+	return (float)(short)(b->prt[at] | (b->prt[at + 1] << 8)) / 32767.0f;
+}
+
 /* a vertex's occlusion from its mesh's PRT stream (AO = coefficient 0 x 3.54491 = 2 sqrt(pi); the
 ambient byte p / 255 x 3.54491, 72 fully open), 1 with no stream. order: the byte within the 32-bit word (an Xbox 360 map
 stores the words big-endian) */
@@ -804,6 +894,19 @@ H3_ALIGN static float prt_coefficient0(struct buffer_wanted const *b, long v, in
 {
 	if (!b->prt || !b->prt_kind || v < 0 || v >= b->vertex_count)
 		return 0.282095f;
+	if (b->prt_kind == 1 && b->prt_float)
+	{
+		unsigned long at = 4UL * (unsigned long)v;
+		unsigned int bits;
+		float f;
+
+		if (at + 4 > b->prt_size)
+			return 0.282095f;
+		bits = (unsigned int)b->prt[at] | ((unsigned int)b->prt[at + 1] << 8) | ((unsigned int)b->prt[at + 2] << 16) |
+			((unsigned int)b->prt[at + 3] << 24);
+		memcpy(&f, &bits, sizeof(f));
+		return f >= -4.0f && f <= 4.0f ? f : 0.282095f;
+	}
 	if (b->prt_kind == 1)
 	{
 		unsigned long at = (unsigned long)v;
@@ -812,11 +915,19 @@ H3_ALIGN static float prt_coefficient0(struct buffer_wanted const *b, long v, in
 			at ^= 3UL;
 		return at < b->prt_size ? (float)b->prt[at] / 255.0f : 0.282095f;
 	}
-	if (b->prt_kind == 4)
+	if (b->prt_kind == 4 && !b->prt_unsigned)
 	{
 		unsigned long at = 4UL * (unsigned long)v + ((order & 2) ? 3UL : 0UL);
 
 		return at < b->prt_size ? (float)(signed char)b->prt[at] / 127.0f : 0.282095f;
+	}
+	if (b->prt_kind == 18)
+		return prt_short(b, v, 0);
+	if (b->prt_kind == 4 && b->prt_unsigned)
+	{
+		unsigned long at = 4UL * (unsigned long)v;
+
+		return at < b->prt_size ? ((float)b->prt[at] - 127.0f) / 127.0f : 0.282095f;
 	}
 	{
 		unsigned long at = 12UL * (unsigned long)v;
@@ -872,7 +983,7 @@ H3_ALIGN static void prt_order_choose(struct buffer_wanted *b, boolean x360)
 	if (forced == -2)
 		forced = getenv("HALO_H3_PRT_ORDER") ? atoi(getenv("HALO_H3_PRT_ORDER")) : -1;
 	b->prt_order = 0;
-	if (!b->prt || !b->prt_kind)
+	if (!b->prt || !b->prt_kind || b->prt_kind == 18 || b->prt_float || b->prt_unsigned)
 		return;
 	if (forced >= 0)
 	{
@@ -906,7 +1017,7 @@ H3_ALIGN static void prt_linear_stored(struct buffer_wanted const *b, long v, fl
 	out[0] = out[1] = out[2] = 0.0f;
 	if (!b->prt || v < 0 || v >= b->vertex_count)
 		return;
-	if (b->prt_kind == 4)
+	if (b->prt_kind == 4 && !b->prt_unsigned)
 	{
 		unsigned long at = 4UL * (unsigned long)v;
 		int k;
@@ -915,6 +1026,23 @@ H3_ALIGN static void prt_linear_stored(struct buffer_wanted const *b, long v, fl
 			return;
 		for (k = 0; k < 3; k++)
 			out[k] = (float)(signed char)b->prt[at + ((b->prt_order & 2) ? 2 - k : 1 + k)] / 127.0f;
+	}
+	else if (b->prt_kind == 4 && b->prt_unsigned)
+	{
+		unsigned long at = 4UL * (unsigned long)v;
+		int k;
+
+		if (at + 4 > b->prt_size)
+			return;
+		for (k = 0; k < 3; k++)
+			out[k] = ((float)b->prt[at + 1 + (unsigned long)k] - 127.0f) / 127.0f;
+	}
+	else if (b->prt_kind == 18)
+	{
+		int k;
+
+		for (k = 0; k < 3; k++)
+			out[k] = prt_short(b, v, 1 + k);
 	}
 	else if (b->prt_kind == 9)
 	{
@@ -963,7 +1091,7 @@ H3_ALIGN static void prt_axes_choose(struct buffer_wanted *b)
 	int i, j, p, chosen = 0;
 
 	b->prt_axes_known = FALSE;
-	if (!b->prt || (b->prt_kind != 4 && b->prt_kind != 9) || !b->vertices || b->stride < 18 || b->vertex_count < 8)
+	if (!b->prt || (b->prt_kind != 4 && b->prt_kind != 9 && b->prt_kind != 18) || !b->vertices || b->stride < 18 || b->vertex_count < 8)
 		return;
 	for (v = 0; v < b->vertex_count; v++)
 	{
@@ -1072,7 +1200,7 @@ H3_ALIGN static void prt_log(struct buffer_wanted const *b, long mesh_index, cha
 		long count = (long)(b->index_size / 2), k, pairs = 0, v, open = 0, negative = 0;
 		double sum = 0.0, rough = 0.0;
 
-		if ((b->prt_kind == 1 && order > 1) || (b->prt_kind == 4 && order > 2))
+		if ((b->prt_kind == 1 && order > 1) || (b->prt_kind == 4 && order > 2) || (b->prt_kind == 18 && order > 0))
 			break;
 		for (v = 0; v < b->vertex_count; v++)
 		{
@@ -1672,7 +1800,7 @@ H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, st
 
 	/* (the two channel formats alone: the other block formats are a smaller size
 	than the sixteen bytes a block this reads) */
-	if (!xy || !out || !data || (image->format != H3_FORMAT_V8U8 && image->format != H3_FORMAT_DXN) ||
+	if (!xy || !out || !data || (image->format != H3_FORMAT_V8U8 && image->format != H3_FORMAT_DXN && image->format != H3_FORMAT_CTX1) ||
 		mip_bytes(image->format, w, h) == 0 || mip_bytes(image->format, w, h) > size)
 	{
 		free(xy);
@@ -1684,6 +1812,42 @@ H3_ALIGN static short bump_make(struct h3_spartan *spartan, char const *name, st
 		/* (signed: made unsigned) */
 		for (y = 0; y < w * h * 2; y++)
 			xy[y] = (unsigned char)(data[y] ^ 0x80);
+	}
+	/* (CTX1, the 360's files' bump maps where MCC's are DXN - before, refused, and every sandbox material on the
+	360's files drew without its bump map: two x y end points, a byte each, then two bits a texel - the end points and
+	the thirds between -, on the word-swapped bytes, as the level's reader (h3_level.c) decodes it) */
+	else if (image->format == H3_FORMAT_CTX1)
+	{
+		for (y = 0; y < bh; y++)
+		{
+			for (x = 0; x < bw; x++)
+			{
+				unsigned char const *b = data + 8 * (y * bw + x);
+				unsigned long bits = (unsigned long)b[4] | ((unsigned long)b[5] << 8) | ((unsigned long)b[6] << 16) | ((unsigned long)b[7] << 24);
+				unsigned char points[4][2];
+				unsigned long i;
+				int c;
+
+				/* (each end point y then x, as the level's reader) */
+				for (c = 0; c < 2; c++)
+				{
+					points[0][c] = b[1 - c];
+					points[1][c] = b[3 - c];
+					points[2][c] = (unsigned char)((2 * b[1 - c] + b[3 - c] + 1) / 3);
+					points[3][c] = (unsigned char)((b[1 - c] + 2 * b[3 - c] + 1) / 3);
+				}
+				for (i = 0; i < 16; i++)
+				{
+					unsigned long px = x * 4 + (i & 3), py = y * 4 + (i >> 2);
+
+					if (px < w && py < h)
+					{
+						xy[2 * (py * w + px)] = points[(bits >> (2 * i)) & 3][0];
+						xy[2 * (py * w + px) + 1] = points[(bits >> (2 * i)) & 3][1];
+					}
+				}
+			}
+		}
 	}
 	else
 	{
@@ -3205,7 +3369,7 @@ mesh's subparts 0xC, 8 each: index start, count, part) on its node */
 		requests[request_count].size = buffers[i].index_size;
 		requests[request_count].out = buffers[i].indices;
 		request_count++;
-		prt_find(&geometry, mesh, &buffers[i]);
+		prt_find(&geometry, mesh, &buffers[i], h3_cache_is_x360(cache));
 		if (buffers[i].prt_kind && request_count < MAXIMUM_REQUESTS &&
 			(buffers[i].prt = malloc(buffers[i].prt_size + 4)) != NULL)
 		{
@@ -3734,10 +3898,33 @@ H3_ALIGN struct h3_spartan *h3_spartan_read(struct h3_spartan_skeleton const *sk
 	return spartan;
 }
 
+/* (Halo 3: ODST's files: the level's player is the Rookie - the map's odst_recon, which it has in mp_masterchief's
+place -, his model on the cyborg's bones as the Spartan's is. Before, a mission of these files had no player model
+of its own and the kit's cyborg - Halo CE's Master Chief - was seen driving and dead. HALO_ODST_PLAYER_MODEL=0: as
+before) */
+#define ODST_MODE_TAG "objects\\characters\\odst_recon\\odst_recon"
+boolean h3_level_odst(void);
+
+#define ODST_SQUAD_MODE_TAG "objects\\characters\\odst\\odst"
+
+H3_ALIGN static char const *spartan_mode_tag_in(struct h3_cache *cache)
+{
+	if (cache && h3_level_odst() && !(getenv("HALO_ODST_PLAYER_MODEL") && !atoi(getenv("HALO_ODST_PLAYER_MODEL"))) &&
+		h3_cache_find_tag(cache, 'mode', SPARTAN_MODE_TAG) == NONE)
+	{
+		if (h3_cache_find_tag(cache, 'mode', ODST_MODE_TAG) != NONE)
+			return ODST_MODE_TAG;
+		/* (the squad's shared model, each one a permutation of it) */
+		if (h3_cache_find_tag(cache, 'mode', ODST_SQUAD_MODE_TAG) != NONE)
+			return ODST_SQUAD_MODE_TAG;
+	}
+	return SPARTAN_MODE_TAG;
+}
+
 H3_ALIGN struct h3_spartan *h3_spartan_read_from(struct h3_cache *cache, struct h3_spartan_skeleton const *skeleton, char const *look,
 	char *why, long why_size)
 {
-	char const *mode_tag = look_model(look) == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
+	char const *mode_tag = look_model(look) == H3_MODEL_ELITE ? ELITE_MODE_TAG : spartan_mode_tag_in(cache);
 	long tag = cache ? h3_cache_find_tag(cache, 'mode', mode_tag) : NONE;
 
 	if (tag == NONE)
@@ -3946,7 +4133,7 @@ H3_ALIGN boolean h3_model_catalog_read_from(struct h3_cache *cache, short model,
 
 H3_ALIGN static boolean catalog_read(struct h3_cache *cache, short model, struct h3_model_catalog *catalog)
 {
-	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : SPARTAN_MODE_TAG;
+	char const *mode_tag = model == H3_MODEL_ELITE ? ELITE_MODE_TAG : spartan_mode_tag_in(cache);
 	struct h3_cache_tag mode;
 	long region_count = 0, i, j, count;
 	unsigned long regions, permutations, hash = 2166136261UL;
@@ -4277,7 +4464,7 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		/* (a format of texels, not blocks: its texel's bytes a block) */
 		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
 		untiled below) */
-		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || ((format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN) && !h3_bitmaps_two_channel) ||
+		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || ((format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN || format == H3_FORMAT_CTX1) && !h3_bitmaps_two_channel) ||
 			!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list) & 0xFFFF), &r))
 		{
 			if (bitmaps_image_wanted && getenv("HALO_H3_MENU_LOG"))
@@ -4367,13 +4554,31 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 				}
 				pixels[k] = out;
 			}
-			else if (formats[k] == H3_FORMAT_V8U8 || formats[k] == H3_FORMAT_DXN)
+			else if (formats[k] == H3_FORMAT_V8U8 || formats[k] == H3_FORMAT_DXN || formats[k] == H3_FORMAT_CTX1)
 			{
 				/* (two channels, offsets: red and green, 0x80 none - V8U8's
 				signed made so -, blue and alpha full) */
 				unsigned char *out = requests[i].size >= mip_bytes(formats[k], w, h) ? malloc(w * h * 4) : NULL;
 
-				if (out && formats[k] == H3_FORMAT_V8U8)
+				/* (CTX1, the 360's: its x and y as decoded, blue and alpha full) */
+				if (out && formats[k] == H3_FORMAT_CTX1)
+				{
+					unsigned char *xy = dxt_rgba(requests[i].out, requests[i].size, w, h, formats[k]);
+
+					for (n = 0; xy && n < w * h; n++)
+					{
+						out[4 * n] = xy[4 * n];
+						out[4 * n + 1] = xy[4 * n + 1];
+						out[4 * n + 2] = out[4 * n + 3] = 255;
+					}
+					if (!xy)
+					{
+						free(out);
+						out = NULL;
+					}
+					free(xy);
+				}
+				else if (out && formats[k] == H3_FORMAT_V8U8)
 				{
 					for (n = 0; n < w * h; n++)
 					{
@@ -4394,10 +4599,20 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 							unsigned char red[16][4], green[16][4];
 							unsigned long t;
 
-							/* (a distortion map's: unsigned, 0x80 no offset - read
-							signed, its still middle came out a full offset) */
-							dxt_alpha(b, red);
-							dxt_alpha(b + 8, green);
+							/* (a distortion map's: unsigned on the 360's files, 0x80 no offset - read
+							signed, its still middle came out a full offset -; signed on MCC's, 0 no offset,
+							made unsigned - read unsigned, Narrows' man cannon shimmer and every distortion
+							ring were near full offsets everywhere, bright squares where they drew) */
+							if (h3_cache_is_x360(cache))
+							{
+								dxt_alpha(b, red);
+								dxt_alpha(b + 8, green);
+							}
+							else
+							{
+								dxn_channel(b, red);
+								dxn_channel(b + 8, green);
+							}
 							for (t = 0; t < 16; t++)
 							{
 								unsigned long px = bx * 4 + (t & 3), py = by * 4 + (t >> 2);
