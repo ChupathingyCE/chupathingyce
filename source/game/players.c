@@ -290,7 +290,7 @@ symbols in this file:
 #include "cseries/errors.h"
 #include "networking/network_messages.h"
 #endif
-#include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "mcc_seats.h" /* port: port/common/mcc/game/mcc_seats.c */
 #include "lua_sapp.h" /* port: a server script's block_all_objects (port/linux/game/lua_sapp.c) */
 #if HALO_MPBOTS
 #include "mpbots.h" /* port: port/common/modes/mpbots/game/mpbots.c */
