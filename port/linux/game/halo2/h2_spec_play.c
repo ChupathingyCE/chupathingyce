@@ -147,6 +147,8 @@ static struct
 	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 	/* (second set) */
 	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
+	/* (a jump in the first moments off a ledge) */
+	int late_jump;
 	/* (what a hit does to active camouflage) */
 	int camo;
 	/* (two weapons fired together: wider and weaker) */
@@ -213,6 +215,8 @@ static void spec_switches(void)
 	sw.shells = spec_switch("SHELLS", 1);
 	sw.lunge = spec_switch("MELEE_LUNGE", 1);
 	sw.dash = spec_switch("WRAITH_DASH", 1);
+	/* (LATE_JUMP: a player who has just left the ground without jumping may still jump; =0 never once in the air) */
+	sw.late_jump = spec_switch("LATE_JUMP", 1);
 	/* (CAMO_DAMAGE: a hit takes from active camouflage only when it did damage, and never below a twentieth; =0 any
 	hit, down to nothing) */
 	sw.camo = spec_switch("CAMO_DAMAGE", 1);
@@ -2995,6 +2999,25 @@ real h2_spec_dual_projectile_scale(long projectile_index)
 		if (spec_dual_rounds[i].projectile_index == projectile_index && spec_dual_rounds[i].scale > 0.0f)
 			return spec_dual_rounds[i].scale;
 	return 1.0f;
+}
+
+/* (bipeds.c, the jump's two tests) LATE_JUMP: Halo 2 counts a biped as in the air only once it has been off the
+ground for 0.18 seconds, and a jump puts it there at once: so a player who runs off a ledge can still jump for the
+first five updates of the fall, and nobody jumps twice. This engine refused a jump from the first update in the air.
+TRUE while a player's biped, on a Halo 2 level, is in those first updates of a fall it did not jump into: the jump
+recovery timer is zeroed by a jump and only counts on the ground, so it tells the two apart */
+#define SPEC_LATE_JUMP_SECONDS 0.18f
+boolean h3_level_direct_loaded(void);
+boolean h2_spec_late_jump(long biped_index)
+{
+	struct biped_datum *biped;
+
+	if (!spec_level() || !sw.late_jump || h3_level_direct_loaded())
+		return FALSE;
+	biped = biped_get(biped_index);
+	return biped->unit.player_index != NONE && biped->object.parent_object_index == NONE &&
+		TEST_FLAG(biped->biped.flags, _biped_airborne_bit) && biped->biped.jump_recovery_timer > 5 &&
+		biped->biped.airborne_ticks < (long)(SPEC_LATE_JUMP_SECONDS * TICKS_PER_SECOND);
 }
 
 /* (units.c, a unit's damage) CAMO_DAMAGE: in Halo 2 a hit takes its damage effect's amount from the unit's active
