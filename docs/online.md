@@ -137,6 +137,9 @@ switch its sections:
 - **SETTINGS**: the Delta Guide's own settings, in pages: DISPLAY, SOUND,
   GAME, MODS, GUIDE and ABOUT (and SHADOWRUN while Shadowrun is loaded).
 
+Under the sections, **DISCORD** and **X (TWITTER)** open our Discord server
+and Milenko's X account in your web browser.
+
 Friends, clans and recent players need a Delta profile. Sign in from the
 Delta Guide, or see the table above.
 

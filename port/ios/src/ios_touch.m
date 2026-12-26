@@ -2,7 +2,7 @@
 IOS_TOUCH.M
 
 The on-screen touch controls, and the hooks the game reads them through
-(port/linux/src/touch_input.c, under HALO_ANDROID), which chupathingyce's
+(port/common/input/host/touch_input.c, under HALO_ANDROID), which chupathingyce's
 port/android/host/host_touch.c serves on Android from its overlay
 (port/android/app/.../TouchControls.java). This is that overlay for iOS: a
 view over SDL's, with the stick, the controller's buttons and swipe aiming,
@@ -331,7 +331,7 @@ static float present_area[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
 		self.multipleTouchEnabled = YES;
 		self.contentMode = UIViewContentModeRedraw;
 		self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-		self.accessibilityLabel = @"Halo touch controller";
+		self.accessibilityLabel = @"Chupathingy touch controls";
 		visible = YES;
 		sensitivity = 1.0f;
 		scale = 1.0;

@@ -56,7 +56,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "units/units.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -102,7 +102,7 @@ static boolean action_flee_at_flee_position(
 
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs's scripted flee (ai_begin_flee, ai_begin_flee_with_cower_chance:
-port/linux/game/stubbs_functions.c), as the retail Stubbs game runs it. Its
+port/common/modes/stubbs/game/stubbs_functions.c), as the retail Stubbs game runs it. Its
 panic type is one Halo doesn't have (the retail game's own number for it),
 and a second one of ours marks a flee told to cower: one that never looks
 for a place to run to. Stubbs mode only */
@@ -489,7 +489,7 @@ boolean action_flee_setup(
 			if (state_data->flee_firing_position_index != NONE)
 			{
 				success = TRUE;
-			}
+			} HALO2(else if (h2_player_physics_level_flee() && (panic_type == _actor_panic_friend_leader_type_killed || panic_type == 3 || panic_type == 1) && !getenv("HALO_H2_RETREAT_NEEDS_POSITION")) { state_data->flee_stationary_ticks = 45; success = TRUE; RANGE_STAT(actor_index, "retreat_in_place", 1); })
 			else
 			{
 				state_data->unable_to_flee = FALSE;
@@ -498,12 +498,12 @@ boolean action_flee_setup(
 	}
 
 	return success;
-}
+} HALO2(static void action_flee_h2_retreat_begin( long actor_index, struct flee_state_data *state_data) { struct actor_datum *actor = actor_get(actor_index); struct actor_definition *definition = actor_definition_get(actor->meta.definition_index); real timeout_lower = *(real const *)&definition->panic.unused[0]; real timeout_upper = *(real const *)&definition->panic.unused[1]; real forced, timeout; if (!h2_player_physics_level_fast()) return; state_data->h2_retreat = FALSE; if ( (state_data->panic_type != _actor_panic_friend_leader_type_killed && state_data->panic_type != 1 && state_data->panic_type != 3 )) { return; } forced = real_seed_random_range(get_global_random_seed_address(), definition->panic.cower_time_lower_bound, definition->panic.cower_time_upper_bound); timeout = real_seed_random_range(get_global_random_seed_address(), timeout_lower, timeout_upper); if (timeout < forced) timeout = forced; state_data->h2_retreat = TRUE; state_data->h2_retreat_forced_ticks = (short)(forced * 30.0f); state_data->h2_retreat_timeout_ticks = (short)(timeout * 30.0f); RANGE_STAT(actor_index, "retreat_begin", state_data->h2_retreat_timeout_ticks); })
 
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs's scripted flee set up as the retail game sets it up
 (ai_begin_flee and ai_begin_flee_with_cower_chance:
-port/linux/game/stubbs_functions.c): a place to run to unless told to cower;
+port/common/modes/stubbs/game/stubbs_functions.c): a place to run to unless told to cower;
 with none, the actor cowers in place for a moment by the chance given (the
 actor's own for ai_begin_flee), or else runs blindly as the flee begins.
 FALSE for a passenger, who doesn't flee. Stubbs mode only */
@@ -587,7 +587,7 @@ void action_flee_update(
 	if (state_data->forced_flee_ticks > 0)
 	{
 		state_data->forced_flee_ticks -= 1;
-	}
+	} HALO2(if (state_data->h2_retreat && h2_player_physics_level_fast()) { if (state_data->h2_retreat_forced_ticks > 0) state_data->h2_retreat_forced_ticks -= 1; if (state_data->h2_retreat_timeout_ticks > 0) state_data->h2_retreat_timeout_ticks -= 1; if (state_data->h2_retreat_timeout_ticks == 0) state_data->done_fleeing = TRUE; })
 
 	if (state_data->flee_stationary_ticks > 0)
 	{

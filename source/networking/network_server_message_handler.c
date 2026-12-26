@@ -254,7 +254,7 @@ symbols in this file:
 #include "bungie_net/network/transport_endpoint_winsock.h"
 #include "game/game.h"
 #include "game/game_engine.h"
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "titles.h" /* port: port/linux/game/titles.c */
 #include "game/players.h"
 #include "networking/network_connection.h"
@@ -300,6 +300,9 @@ int delta_legacy_announce(void);
 void network_distributed_handle_message(long machine_index, word const *message, word size);
 void network_distributed_handle_stream_message(long machine_index, word const *message, word size);
 boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
+/* (port: network_distributed.c's) whether a client's message on its stream
+is one the host takes at the round's carnage report (postgame): a chat line */
+boolean network_distributed_postgame_message(void const *message, word size);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 boolean network_distributed_mcc_admission_message(long machine_index, void const *message, word size);
 /* (the host's budget for a client machine's lobby messages) */
@@ -1845,6 +1848,7 @@ boolean network_game_server_handle_client_message(
 
 			case _message_type_data:
 				/* the distributed netcode's messages (port/linux/NETCODE.md) */
+				HALO2(if (halo3_mode_active() && !network_game_server_client_machine_is_joined_to_game(server, machine)) { if (!h3_host_migration_rejoin_message(machine, message, message_buffer_size)) result = FALSE; break; }) /* port (Halo 3 mode's host migration: a machine of the game this machine took over, halo2/h3_host_migration.c; any other message from a connection that has not joined is unread, as before) */
 #ifdef HALO_GAME_BROWSER
 				/* port: map sharing's (83 to 86) from a machine that joined,
 				loaded or not, in the lobby or in the game: a machine
@@ -1855,7 +1859,7 @@ boolean network_game_server_handle_client_message(
 					long machine_index;
 
 					network_game_server_get_client_machine(server, machine, &machine_index);
-					if (map_share_host_message(machine_index, message, message_buffer_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(machine_index, message, message_buffer_size); })) break;) if (map_share_host_message(machine_index, message, message_buffer_size))
 						break;
 					/* (port: OpenCE's MCC package request, 103: declined,
 					mcc_network_messages.h) */
@@ -1881,10 +1885,13 @@ boolean network_game_server_handle_client_message(
 					}
 				}
 				/* (in game, from a machine that has loaded it, as a datagram
-				is: else dropped) */
+				is; and at the round's carnage report, its chat line alone,
+				an OpenCE player's: else dropped) */
 				if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
-					network_game_server_get_state(server, NULL) == _network_game_server_state_ingame &&
-					network_game_server_client_machine_is_loaded(server, machine))
+					network_game_server_client_machine_is_loaded(server, machine) &&
+					(network_game_server_get_state(server, NULL) == _network_game_server_state_ingame ||
+						(network_game_server_get_state(server, NULL) == _network_game_server_state_postgame &&
+							network_distributed_postgame_message(message, message_buffer_size))))
 				{
 					long machine_index;
 
@@ -1996,6 +2003,13 @@ boolean network_game_server_handle_datagram(
 								network_event("failed to decode a message_client_broadcast_game_search packet");
 							}
 						}
+						break;
+
+					/* port: OpenCE's roster preview of a game under way, a page of
+					its players for a client of theirs that heard it advertised
+					(opence_wire.h); nothing is joined or kept */
+					case OPENCE_WIRE_PREVIEW_REQUEST:
+						opence_wire_preview_answer(server, source_address, message, datagram_size + (short)sizeof(word));
 						break;
 
 					case _message_client_ping:
@@ -2324,7 +2338,8 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			}
 			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] =
 				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
-				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features(), opence_wire_host_lobby_status());
+				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features(),
+					opence_wire_host_lobby_status() || opence_wire_host_answers_previews());
 #ifdef HALO_GAME_BROWSER
 			/* (and a dedicated server's flag, version 39's, which released
 			Delta clients read as Delta's; the game's kind, 0; and while this
