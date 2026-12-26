@@ -56,6 +56,9 @@ long h2_rules_juggernaut_pick(long dead_player_index);
 the juggernaut for killing another who is not: -1 on a Halo 2 level (they
 are allies), else 0 */
 long h2_rules_juggernaut_ally_kill_points(void);
+/* (game_allegiance.c) whether two teams are allies in a Halo 2 level's
+Juggernaut: neither is the juggernaut's */
+boolean h2_rules_juggernaut_allies(short team_a, short team_b);
 /* (perf/ce-floor-2) h2_rules_level_fast: h2_level_fast.h */
 #include "h2_level_fast.h"
 
