@@ -2887,6 +2887,59 @@ static short text_width(wchar_t const *text, long first, long count)
 	return cursor.x0;
 }
 
+/* (#2974) whether a name has a color to draw (chat.colors on, and a code
+in it that names one) */
+boolean chat_name_colored(wchar_t const *name)
+{
+	wchar_t plain[WHOLE_LENGTH];
+	byte codes[NUMBEROF(plain)];
+	long count = colored_text(name, plain, codes, NUMBEROF(plain)), index;
+	real_argb_color color;
+
+	for (index = 0; index < count; index++)
+	{
+		if (quake_color(codes[index], 1.0f, &color))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (#2974) a name with its codes drawn from bounds' left (centered: in its
+middle) in the font set
+(draw_string_set_draw_mode's, the line's), each run in its color and the
+rest in color - as chat draws its lines' runs */
+void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color, wchar_t const *name,
+	boolean centered)
+{
+	wchar_t plain[WHOLE_LENGTH];
+	byte codes[NUMBEROF(plain)];
+	long count = colored_text(name, plain, codes, NUMBEROF(plain)), index, run;
+	short lead, left = bounds->x0;
+
+	draw_string_set_draw_mode(font_index, NONE, 0, 0, color);
+	lead = (short)(2 * text_width(L"aa", 0, 1) - text_width(L"aa", 0, 2));
+	/* (centered: its middle at the bounds' middle) */
+	if (centered)
+		left = (short)((bounds->x0 + bounds->x1) / 2 - text_width(plain, 0, count) / 2);
+	for (index = 0; index < count; index = run)
+	{
+		wchar_t buffer[NUMBEROF(plain)];
+		rectangle2d drawn = *bounds;
+		real_argb_color shown = *color;
+
+		for (run = index; run < count && codes[run] == codes[index]; run++)
+			;
+		quake_color(codes[index], color->alpha, &shown);
+		csmemcpy(buffer, plain + index, (run - index) * sizeof(wchar_t));
+		buffer[run - index] = 0;
+		drawn.x0 = (short)(left + MAX(0, text_width(plain, 0, index) - (index ? lead : 0)));
+		drawn.x1 = (short)MAX(bounds->x1, drawn.x0 + 1);
+		draw_string_set_draw_mode(font_index, NONE, 0, 0, &shown);
+		rasterizer_draw_unicode_string(&drawn, NULL, NULL, 0, buffer);
+	}
+	draw_string_set_draw_mode(font_index, NONE, 0, 0, color);
+}
+
 /* where the line from first breaks to fit width: past its last whole word
 that fits (a word too long for a line alone, where it reaches the edge) */
 static long line_break(wchar_t const *text, long first, long length, short width)
