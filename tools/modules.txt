@@ -117,6 +117,10 @@ port/common/modes/mpbots/game/mpbots_routes.c                       modes/mpbots
 port/common/modes/mpbots/game/mpbots_squads.c                       modes/mpbots      port-game
 port/common/modes/mpbots/game/mpbots_vantage.c                      modes/mpbots      port-game
 
+# port/common/modes/ragdolls/game
+port/common/modes/ragdolls/game/physics_jolt.cpp                    modes/ragdolls    jolt
+port/common/modes/ragdolls/game/ragdolls.c                          modes/ragdolls    port-game
+
 # port/common/modes/shadowrun/game
 port/common/modes/shadowrun/game/shadowrun_abilities.c              modes/shadowrun   port-game
 port/common/modes/shadowrun/game/shadowrun_buy_menu.c               modes/shadowrun   port-game
@@ -526,7 +530,6 @@ port/linux/game/opensauce_survey.c                                  modes/opensa
 port/linux/game/opensauce_transforms.c                              modes/opensauce   port-game
 port/linux/game/opensauce_units.c                                   modes/opensauce   port-game
 port/linux/game/party_teams.c                                       online-core       port-game
-port/linux/game/physics_jolt.cpp                                    modes/ragdolls    jolt
 port/linux/game/plasma_collision.c                                  render            port-game
 port/linux/game/plasma_collision_models.c                           render            port-game
 port/linux/game/plasma_collision_scene.c                            render            port-game
@@ -536,7 +539,6 @@ port/linux/game/plasma_occlusion.c                                  render      
 port/linux/game/powerup_timers.c                                    ui                port-game
 port/linux/game/profile_names.c                                     delta             port-game
 port/linux/game/profile_screen.c                                    delta             port-game
-port/linux/game/ragdolls.c                                          modes/ragdolls    port-game
 port/linux/game/render_enumerate.c                                  render            port-game
 port/linux/game/render_interpolation.c                              render            port-game
 port/linux/game/report_player.c                                     online-core       port-game

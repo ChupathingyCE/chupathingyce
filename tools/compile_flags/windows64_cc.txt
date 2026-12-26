@@ -631,6 +631,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\modes\mpbots\game\mpbots_routes.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_routes.o
   port\common\modes\mpbots\game\mpbots_squads.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_squads.o
   port\common\modes\mpbots\game\mpbots_vantage.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots_vantage.o
+  port\common\modes\ragdolls\game\ragdolls.c -> build\windows64\obj\port\common\modes\ragdolls\game\ragdolls.o
   port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
   port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
   port\common\modes\shadowrun\game\shadowrun_console_link.c -> build\windows64\obj\port\common\modes\shadowrun\game\shadowrun_console_link.o
@@ -822,7 +823,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\powerup_timers.c -> build\windows64\obj\port\linux\game\powerup_timers.o
   port\linux\game\profile_names.c -> build\windows64\obj\port\linux\game\profile_names.o
   port\linux\game\profile_screen.c -> build\windows64\obj\port\linux\game\profile_screen.o
-  port\linux\game\ragdolls.c -> build\windows64\obj\port\linux\game\ragdolls.o
   port\linux\game\render_enumerate.c -> build\windows64\obj\port\linux\game\render_enumerate.o
   port\linux\game\render_interpolation.c -> build\windows64\obj\port\linux\game\render_interpolation.o
   port\linux\game\report_player.c -> build\windows64\obj\port\linux\game\report_player.o
@@ -1306,7 +1306,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\modes\mpbots\game\mpbots.c -> build\windows64\obj\port\common\modes\mpbots\game\mpbots.o
 
 flags: --target=x86_64-pc-windows-msvc -march=x86-64 -gcodeview -D_HAS_EXCEPTIONS=0 -D_CRT_SECURE_NO_WARNINGS -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -w -DNDEBUG -DHALO_JOLT -Iport\third_party\rukus -Iport\third_party\rukus\include
-  port\linux\game\physics_jolt.cpp -> build\windows64\obj\port\linux\game\physics_jolt.o
+  port\common\modes\ragdolls\game\physics_jolt.cpp -> build\windows64\obj\port\common\modes\ragdolls\game\physics_jolt.o
   port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.cpp -> build\windows64\obj\port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.o
   port\third_party\rukus\Jolt\Core\Color.cpp -> build\windows64\obj\port\third_party\rukus\Jolt\Core\Color.o
   port\third_party\rukus\Jolt\Core\Factory.cpp -> build\windows64\obj\port\third_party\rukus\Jolt\Core\Factory.o
