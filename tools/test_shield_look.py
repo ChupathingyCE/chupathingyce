@@ -136,9 +136,9 @@ def test_the_host_decides():
     assert "distributed_tell_shield_look(machine_index);" in distributed
     assert "distributed_tell_shield_look(NONE);" in distributed
     assert "distributed_shield_look_sent = NONE;" in distributed
-    server = read("port/linux/host/server_config.c")
+    server = read("port/common/server/host/server_config.c")
     assert '{ "allow_shield_look", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_ALLOW_SHIELD_LOOK",' in server
-    assert "network_distributed_set_shield_look_allowed(allowed);" in read("port/linux/host/dedicated.c")
+    assert "network_distributed_set_shield_look_allowed(allowed);" in read("port/common/server/host/dedicated.c")
 
 
 def test_only_the_stock_player_shield_and_only_drawing():

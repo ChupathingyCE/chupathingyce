@@ -180,8 +180,8 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\steam_bridge_pipe.c -> build\server-windows64\obj\port\linux\src\steam_bridge_pipe.o
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -DHALO_SERVER -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk -DHALO_VERSION=\"<v>\" -DHALO_RELEASE_BUILD=0 -DHALO_BUILD_FLAVOR=\"debug\" -DHALO_CHANNEL=\"dev\" -DHALO_COMMIT=\"<v>\"
-  port\linux\host\server_input.c -> build\server-windows64\obj\port\linux\host\server_input.o
-  port\linux\host\server_platform.c -> build\server-windows64\obj\port\linux\host\server_platform.o
+  port\common\server\host\server_input.c -> build\server-windows64\obj\port\common\server\host\server_input.o
+  port\common\server\host\server_platform.c -> build\server-windows64\obj\port\common\server\host\server_platform.o
   port\linux\src\build_identity.c -> build\server-windows64\obj\port\linux\src\build_identity.o
   port\linux\src\port_config.c -> build\server-windows64\obj\port\linux\src\port_config.o
 
@@ -345,11 +345,11 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -DHALO_SERVER -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -std=gnu11 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 -Wall -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Iport\windows\include\posix -Iport\linux\src -Ibuild/windows/third_party/SDL3-3.4.16/include -Wno-unused-function -Wno-unused-variable -Wno-missing-braces -Iport\third_party\monocypher -Iport\third_party\mbedtls\include -Iport\third_party\qrcodegen
   build\server-windows64\generated\webui_assets.c -> build\server-windows64\obj\build\server-windows64\generated\webui_assets.o
-  port\linux\host\ce_messages.c -> build\server-windows64\obj\port\linux\host\ce_messages.o
-  port\linux\host\ce_transport.c -> build\server-windows64\obj\port\linux\host\ce_transport.o
-  port\linux\host\gamespy_listing.c -> build\server-windows64\obj\port\linux\host\gamespy_listing.o
-  port\linux\host\sdl_headless.c -> build\server-windows64\obj\port\linux\host\sdl_headless.o
-  port\linux\host\server_windows.c -> build\server-windows64\obj\port\linux\host\server_windows.o
+  port\common\server\host\ce_messages.c -> build\server-windows64\obj\port\common\server\host\ce_messages.o
+  port\common\server\host\ce_transport.c -> build\server-windows64\obj\port\common\server\host\ce_transport.o
+  port\common\server\host\gamespy_listing.c -> build\server-windows64\obj\port\common\server\host\gamespy_listing.o
+  port\common\server\host\sdl_headless.c -> build\server-windows64\obj\port\common\server\host\sdl_headless.o
+  port\common\server\host\server_windows.c -> build\server-windows64\obj\port\common\server\host\server_windows.o
   server\platform\combat_log_file.c -> build\server-windows64\obj\server\platform\combat_log_file.o
   server\platform\control_accounts.c -> build\server-windows64\obj\server\platform\control_accounts.o
   server\platform\control_link.c -> build\server-windows64\obj\server\platform\control_link.o
@@ -510,6 +510,21 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\modes\mpbots\game\mpbots_routes.c -> build\server-windows64\obj\port\common\modes\mpbots\game\mpbots_routes.o
   port\common\modes\mpbots\game\mpbots_squads.c -> build\server-windows64\obj\port\common\modes\mpbots\game\mpbots_squads.o
   port\common\modes\mpbots\game\mpbots_vantage.c -> build\server-windows64\obj\port\common\modes\mpbots\game\mpbots_vantage.o
+  port\common\modes\opensauce\game\lua_opensauce.c -> build\server-windows64\obj\port\common\modes\opensauce\game\lua_opensauce.o
+  port\common\modes\opensauce\game\opensauce_additive.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_additive.o
+  port\common\modes\opensauce\game\opensauce_bsp_sets.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_bsp_sets.o
+  port\common\modes\opensauce\game\opensauce_initc.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_initc.o
+  port\common\modes\opensauce\game\opensauce_map.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_map.o
+  port\common\modes\opensauce\game\opensauce_maps.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_maps.o
+  port\common\modes\opensauce\game\opensauce_mod_sets.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_mod_sets.o
+  port\common\modes\opensauce\game\opensauce_postprocess.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_postprocess.o
+  port\common\modes\opensauce\game\opensauce_scripts.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_scripts.o
+  port\common\modes\opensauce\game\opensauce_session.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_session.o
+  port\common\modes\opensauce\game\opensauce_shader_extensions.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_shader_extensions.o
+  port\common\modes\opensauce\game\opensauce_survey.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_survey.o
+  port\common\modes\opensauce\game\opensauce_transforms.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_transforms.o
+  port\common\modes\opensauce\game\opensauce_units.c -> build\server-windows64\obj\port\common\modes\opensauce\game\opensauce_units.o
+  port\common\modes\opensauce\game\tag_schema_opensauce.c -> build\server-windows64\obj\port\common\modes\opensauce\game\tag_schema_opensauce.o
   port\common\modes\ragdolls\game\ragdolls.c -> build\server-windows64\obj\port\common\modes\ragdolls\game\ragdolls.o
   port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\server-windows64\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
   port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\server-windows64\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
@@ -535,6 +550,24 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\modes\stubbs\game\stubbs_possession.c -> build\server-windows64\obj\port\common\modes\stubbs\game\stubbs_possession.o
   port\common\modes\stubbs\game\stubbs_regions.c -> build\server-windows64\obj\port\common\modes\stubbs\game\stubbs_regions.o
   port\common\modes\stubbs\game\stubbs_vegetation.c -> build\server-windows64\obj\port\common\modes\stubbs\game\stubbs_vegetation.o
+  port\common\server\host\combat_log.c -> build\server-windows64\obj\port\common\server\host\combat_log.o
+  port\common\server\host\command_line.c -> build\server-windows64\obj\port\common\server\host\command_line.o
+  port\common\server\host\dedicated.c -> build\server-windows64\obj\port\common\server\host\dedicated.o
+  port\common\server\host\probe.c -> build\server-windows64\obj\port\common\server\host\probe.o
+  port\common\server\host\server_admin.c -> build\server-windows64\obj\port\common\server\host\server_admin.o
+  port\common\server\host\server_ce.c -> build\server-windows64\obj\port\common\server\host\server_ce.o
+  port\common\server\host\server_combat.c -> build\server-windows64\obj\port\common\server\host\server_combat.o
+  port\common\server\host\server_commands.c -> build\server-windows64\obj\port\common\server\host\server_commands.o
+  port\common\server\host\server_conduct.c -> build\server-windows64\obj\port\common\server\host\server_conduct.o
+  port\common\server\host\server_config.c -> build\server-windows64\obj\port\common\server\host\server_config.o
+  port\common\server\host\server_delta_only.c -> build\server-windows64\obj\port\common\server\host\server_delta_only.o
+  port\common\server\host\server_gamespy.c -> build\server-windows64\obj\port\common\server\host\server_gamespy.o
+  port\common\server\host\server_gametype_variant.c -> build\server-windows64\obj\port\common\server\host\server_gametype_variant.o
+  port\common\server\host\server_identity.c -> build\server-windows64\obj\port\common\server\host\server_identity.o
+  port\common\server\host\server_matchmaking.c -> build\server-windows64\obj\port\common\server\host\server_matchmaking.o
+  port\common\server\host\server_moderation.c -> build\server-windows64\obj\port\common\server\host\server_moderation.o
+  port\common\server\host\server_reports.c -> build\server-windows64\obj\port\common\server\host\server_reports.o
+  port\common\server\host\server_shared_bans.c -> build\server-windows64\obj\port\common\server\host\server_shared_bans.o
   port\linux\game\ai_nav.c -> build\server-windows64\obj\port\linux\game\ai_nav.o
   port\linux\game\ambient_emitter_lighting.c -> build\server-windows64\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\server-windows64\obj\port\linux\game\ammo_counter_falloff.o
@@ -587,7 +620,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\lobby_screen.c -> build\server-windows64\obj\port\linux\game\lobby_screen.o
   port\linux\game\lua_chimera_api.c -> build\server-windows64\obj\port\linux\game\lua_chimera_api.o
   port\linux\game\lua_chimera_text.c -> build\server-windows64\obj\port\linux\game\lua_chimera_text.o
-  port\linux\game\lua_opensauce.c -> build\server-windows64\obj\port\linux\game\lua_opensauce.o
   port\linux\game\lua_sapp.c -> build\server-windows64\obj\port\linux\game\lua_sapp.o
   port\linux\game\lua_scripting.c -> build\server-windows64\obj\port\linux\game\lua_scripting.o
   port\linux\game\lua_twiddlings.c -> build\server-windows64\obj\port\linux\game\lua_twiddlings.o
@@ -679,19 +711,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\network_test.c -> build\server-windows64\obj\port\linux\game\network_test.o
   port\linux\game\object_bounds_cache.c -> build\server-windows64\obj\port\linux\game\object_bounds_cache.o
   port\linux\game\opence_welcome.c -> build\server-windows64\obj\port\linux\game\opence_welcome.o
-  port\linux\game\opensauce_additive.c -> build\server-windows64\obj\port\linux\game\opensauce_additive.o
-  port\linux\game\opensauce_bsp_sets.c -> build\server-windows64\obj\port\linux\game\opensauce_bsp_sets.o
-  port\linux\game\opensauce_initc.c -> build\server-windows64\obj\port\linux\game\opensauce_initc.o
-  port\linux\game\opensauce_map.c -> build\server-windows64\obj\port\linux\game\opensauce_map.o
-  port\linux\game\opensauce_maps.c -> build\server-windows64\obj\port\linux\game\opensauce_maps.o
-  port\linux\game\opensauce_mod_sets.c -> build\server-windows64\obj\port\linux\game\opensauce_mod_sets.o
-  port\linux\game\opensauce_postprocess.c -> build\server-windows64\obj\port\linux\game\opensauce_postprocess.o
-  port\linux\game\opensauce_scripts.c -> build\server-windows64\obj\port\linux\game\opensauce_scripts.o
-  port\linux\game\opensauce_session.c -> build\server-windows64\obj\port\linux\game\opensauce_session.o
-  port\linux\game\opensauce_shader_extensions.c -> build\server-windows64\obj\port\linux\game\opensauce_shader_extensions.o
-  port\linux\game\opensauce_survey.c -> build\server-windows64\obj\port\linux\game\opensauce_survey.o
-  port\linux\game\opensauce_transforms.c -> build\server-windows64\obj\port\linux\game\opensauce_transforms.o
-  port\linux\game\opensauce_units.c -> build\server-windows64\obj\port\linux\game\opensauce_units.o
   port\linux\game\party_teams.c -> build\server-windows64\obj\port\linux\game\party_teams.o
   port\linux\game\plasma_collision.c -> build\server-windows64\obj\port\linux\game\plasma_collision.o
   port\linux\game\plasma_collision_models.c -> build\server-windows64\obj\port\linux\game\plasma_collision_models.o
@@ -713,30 +732,11 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\spv3_mode.c -> build\server-windows64\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\server-windows64\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\server-windows64\obj\port\linux\game\structure_culling.o
-  port\linux\game\tag_schema_opensauce.c -> build\server-windows64\obj\port\linux\game\tag_schema_opensauce.o
   port\linux\game\team_change.c -> build\server-windows64\obj\port\linux\game\team_change.o
   port\linux\game\titles.c -> build\server-windows64\obj\port\linux\game\titles.o
   port\linux\game\ui_map_list.c -> build\server-windows64\obj\port\linux\game\ui_map_list.o
   port\linux\game\view_dark.c -> build\server-windows64\obj\port\linux\game\view_dark.o
   port\linux\game\voice_game.c -> build\server-windows64\obj\port\linux\game\voice_game.o
-  port\linux\host\combat_log.c -> build\server-windows64\obj\port\linux\host\combat_log.o
-  port\linux\host\command_line.c -> build\server-windows64\obj\port\linux\host\command_line.o
-  port\linux\host\dedicated.c -> build\server-windows64\obj\port\linux\host\dedicated.o
-  port\linux\host\probe.c -> build\server-windows64\obj\port\linux\host\probe.o
-  port\linux\host\server_admin.c -> build\server-windows64\obj\port\linux\host\server_admin.o
-  port\linux\host\server_ce.c -> build\server-windows64\obj\port\linux\host\server_ce.o
-  port\linux\host\server_combat.c -> build\server-windows64\obj\port\linux\host\server_combat.o
-  port\linux\host\server_commands.c -> build\server-windows64\obj\port\linux\host\server_commands.o
-  port\linux\host\server_conduct.c -> build\server-windows64\obj\port\linux\host\server_conduct.o
-  port\linux\host\server_config.c -> build\server-windows64\obj\port\linux\host\server_config.o
-  port\linux\host\server_delta_only.c -> build\server-windows64\obj\port\linux\host\server_delta_only.o
-  port\linux\host\server_gamespy.c -> build\server-windows64\obj\port\linux\host\server_gamespy.o
-  port\linux\host\server_gametype_variant.c -> build\server-windows64\obj\port\linux\host\server_gametype_variant.o
-  port\linux\host\server_identity.c -> build\server-windows64\obj\port\linux\host\server_identity.o
-  port\linux\host\server_matchmaking.c -> build\server-windows64\obj\port\linux\host\server_matchmaking.o
-  port\linux\host\server_moderation.c -> build\server-windows64\obj\port\linux\host\server_moderation.o
-  port\linux\host\server_reports.c -> build\server-windows64\obj\port\linux\host\server_reports.o
-  port\linux\host\server_shared_bans.c -> build\server-windows64\obj\port\linux\host\server_shared_bans.o
   source\ai\action_alert.c -> build\server-windows64\obj\source\ai\action_alert.o
   source\ai\action_avoid.c -> build\server-windows64\obj\source\ai\action_avoid.o
   source\ai\action_charge.c -> build\server-windows64\obj\source\ai\action_charge.o

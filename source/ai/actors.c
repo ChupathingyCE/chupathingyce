@@ -325,7 +325,7 @@ symbols in this file:
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/common/modes/forge/game/forge_ai_move.inc */
 #endif
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -1804,7 +1804,7 @@ static void actor_input_update(
 				{
 					/* port: unless it rides a seat of the unit's that
 					its own AI ignores, OpenSauce's (only on an OpenSauce
-					map: port/linux/game/opensauce_units.c) */
+					map: port/common/modes/opensauce/game/opensauce_units.c) */
 					actor->input.melee_attacker_attached = opensauce_units_rider_alarms(threat_index);
 				}
 				else if (threat->object.type == _object_type_projectile)

@@ -313,7 +313,8 @@ def windows_configure_inputs() -> List[Path]:
     return [Path(__file__), Path("tools/bgfx_build.py"), PORT_CONFIG, PORT_DIR / "src", LINUX_DIR / "src",
             LINUX_DIR / "game", *hud_configure_inputs(),
             # (the server's: ninja server-windows64)
-            Path("tools/server_build.py"), Path("tools/embed_webui.py"), Path("port/linux/host"), Path("server/platform"),
+            Path("tools/server_build.py"), Path("tools/embed_webui.py"), Path("port/linux/host"),
+            Path("port/common/server/host"), Path("server/platform"),
             Path("server/webui"), *modules_configure_inputs()]
 
 
@@ -567,7 +568,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         build_dir=build / "bgfx", archive_command="llvm-ar rcs $out $in",
     )) if use_bgfx else []
     bgfx_cflags = " ".join(bgfx_include_flags()) if use_bgfx else ""
-    # (the server links no SDL: port/linux/host/sdl_headless.c has the few
+    # (the server links no SDL: port/common/server/host/sdl_headless.c has the few
     # functions it calls)
     libs = " ".join(
         ([] if target.server else [_quote(sdl_lib / "SDL3.lib")])

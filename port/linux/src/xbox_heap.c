@@ -61,7 +61,7 @@ SPV3 install in the data folder (assets_halo/spv3) at the first allocation, the 
 starts above that and the room for the port's conversions above it, and the
 part of the window past Custom Edition's own is mapped here; an OpenSauce
 map asking for its memory upgrades is read with it
-(port/linux/game/opensauce_maps.c). On the builds that read those maps, an
+(port/common/modes/opensauce/game/opensauce_maps.c). On the builds that read those maps, an
 OpenSauce maps folder does the same: assets_halo/os with a map in it, or an
 OpenSauce mod's own (assets_halo/<pack> with its ui.yelo). Without one, nothing moves */
 #include "posix.h"

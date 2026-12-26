@@ -266,6 +266,21 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_routes.o
   build/linux64/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_squads.o
   build/linux64/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/linux64/lp64/port/common/modes/opensauce/game/lua_opensauce.c -> build/linux64/obj/port/common/modes/opensauce/game/lua_opensauce.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_additive.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_additive.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_bsp_sets.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_bsp_sets.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_initc.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_initc.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_map.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_map.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_maps.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_maps.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_mod_sets.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_mod_sets.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_postprocess.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_postprocess.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_scripts.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_scripts.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_session.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_session.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_shader_extensions.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_shader_extensions.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_survey.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_survey.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_transforms.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_transforms.o
+  build/linux64/lp64/port/common/modes/opensauce/game/opensauce_units.c -> build/linux64/obj/port/common/modes/opensauce/game/opensauce_units.o
+  build/linux64/lp64/port/common/modes/opensauce/game/tag_schema_opensauce.c -> build/linux64/obj/port/common/modes/opensauce/game/tag_schema_opensauce.o
   build/linux64/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/linux64/obj/port/common/modes/ragdolls/game/ragdolls.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
@@ -291,6 +306,24 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/modes/stubbs/game/stubbs_possession.c -> build/linux64/obj/port/common/modes/stubbs/game/stubbs_possession.o
   build/linux64/lp64/port/common/modes/stubbs/game/stubbs_regions.c -> build/linux64/obj/port/common/modes/stubbs/game/stubbs_regions.o
   build/linux64/lp64/port/common/modes/stubbs/game/stubbs_vegetation.c -> build/linux64/obj/port/common/modes/stubbs/game/stubbs_vegetation.o
+  build/linux64/lp64/port/common/server/host/combat_log.c -> build/linux64/obj/port/common/server/host/combat_log.o
+  build/linux64/lp64/port/common/server/host/command_line.c -> build/linux64/obj/port/common/server/host/command_line.o
+  build/linux64/lp64/port/common/server/host/dedicated.c -> build/linux64/obj/port/common/server/host/dedicated.o
+  build/linux64/lp64/port/common/server/host/probe.c -> build/linux64/obj/port/common/server/host/probe.o
+  build/linux64/lp64/port/common/server/host/server_admin.c -> build/linux64/obj/port/common/server/host/server_admin.o
+  build/linux64/lp64/port/common/server/host/server_ce.c -> build/linux64/obj/port/common/server/host/server_ce.o
+  build/linux64/lp64/port/common/server/host/server_combat.c -> build/linux64/obj/port/common/server/host/server_combat.o
+  build/linux64/lp64/port/common/server/host/server_commands.c -> build/linux64/obj/port/common/server/host/server_commands.o
+  build/linux64/lp64/port/common/server/host/server_conduct.c -> build/linux64/obj/port/common/server/host/server_conduct.o
+  build/linux64/lp64/port/common/server/host/server_config.c -> build/linux64/obj/port/common/server/host/server_config.o
+  build/linux64/lp64/port/common/server/host/server_delta_only.c -> build/linux64/obj/port/common/server/host/server_delta_only.o
+  build/linux64/lp64/port/common/server/host/server_gamespy.c -> build/linux64/obj/port/common/server/host/server_gamespy.o
+  build/linux64/lp64/port/common/server/host/server_gametype_variant.c -> build/linux64/obj/port/common/server/host/server_gametype_variant.o
+  build/linux64/lp64/port/common/server/host/server_identity.c -> build/linux64/obj/port/common/server/host/server_identity.o
+  build/linux64/lp64/port/common/server/host/server_matchmaking.c -> build/linux64/obj/port/common/server/host/server_matchmaking.o
+  build/linux64/lp64/port/common/server/host/server_moderation.c -> build/linux64/obj/port/common/server/host/server_moderation.o
+  build/linux64/lp64/port/common/server/host/server_reports.c -> build/linux64/obj/port/common/server/host/server_reports.o
+  build/linux64/lp64/port/common/server/host/server_shared_bans.c -> build/linux64/obj/port/common/server/host/server_shared_bans.o
   build/linux64/lp64/port/linux/game/ai_nav.c -> build/linux64/obj/port/linux/game/ai_nav.o
   build/linux64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/linux64/obj/port/linux/game/ambient_emitter_lighting.o
   build/linux64/lp64/port/linux/game/ammo_counter_falloff.c -> build/linux64/obj/port/linux/game/ammo_counter_falloff.o
@@ -343,7 +376,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/lobby_screen.c -> build/linux64/obj/port/linux/game/lobby_screen.o
   build/linux64/lp64/port/linux/game/lua_chimera_api.c -> build/linux64/obj/port/linux/game/lua_chimera_api.o
   build/linux64/lp64/port/linux/game/lua_chimera_text.c -> build/linux64/obj/port/linux/game/lua_chimera_text.o
-  build/linux64/lp64/port/linux/game/lua_opensauce.c -> build/linux64/obj/port/linux/game/lua_opensauce.o
   build/linux64/lp64/port/linux/game/lua_sapp.c -> build/linux64/obj/port/linux/game/lua_sapp.o
   build/linux64/lp64/port/linux/game/lua_scripting.c -> build/linux64/obj/port/linux/game/lua_scripting.o
   build/linux64/lp64/port/linux/game/lua_twiddlings.c -> build/linux64/obj/port/linux/game/lua_twiddlings.o
@@ -435,19 +467,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/network_test.c -> build/linux64/obj/port/linux/game/network_test.o
   build/linux64/lp64/port/linux/game/object_bounds_cache.c -> build/linux64/obj/port/linux/game/object_bounds_cache.o
   build/linux64/lp64/port/linux/game/opence_welcome.c -> build/linux64/obj/port/linux/game/opence_welcome.o
-  build/linux64/lp64/port/linux/game/opensauce_additive.c -> build/linux64/obj/port/linux/game/opensauce_additive.o
-  build/linux64/lp64/port/linux/game/opensauce_bsp_sets.c -> build/linux64/obj/port/linux/game/opensauce_bsp_sets.o
-  build/linux64/lp64/port/linux/game/opensauce_initc.c -> build/linux64/obj/port/linux/game/opensauce_initc.o
-  build/linux64/lp64/port/linux/game/opensauce_map.c -> build/linux64/obj/port/linux/game/opensauce_map.o
-  build/linux64/lp64/port/linux/game/opensauce_maps.c -> build/linux64/obj/port/linux/game/opensauce_maps.o
-  build/linux64/lp64/port/linux/game/opensauce_mod_sets.c -> build/linux64/obj/port/linux/game/opensauce_mod_sets.o
-  build/linux64/lp64/port/linux/game/opensauce_postprocess.c -> build/linux64/obj/port/linux/game/opensauce_postprocess.o
-  build/linux64/lp64/port/linux/game/opensauce_scripts.c -> build/linux64/obj/port/linux/game/opensauce_scripts.o
-  build/linux64/lp64/port/linux/game/opensauce_session.c -> build/linux64/obj/port/linux/game/opensauce_session.o
-  build/linux64/lp64/port/linux/game/opensauce_shader_extensions.c -> build/linux64/obj/port/linux/game/opensauce_shader_extensions.o
-  build/linux64/lp64/port/linux/game/opensauce_survey.c -> build/linux64/obj/port/linux/game/opensauce_survey.o
-  build/linux64/lp64/port/linux/game/opensauce_transforms.c -> build/linux64/obj/port/linux/game/opensauce_transforms.o
-  build/linux64/lp64/port/linux/game/opensauce_units.c -> build/linux64/obj/port/linux/game/opensauce_units.o
   build/linux64/lp64/port/linux/game/party_teams.c -> build/linux64/obj/port/linux/game/party_teams.o
   build/linux64/lp64/port/linux/game/plasma_collision.c -> build/linux64/obj/port/linux/game/plasma_collision.o
   build/linux64/lp64/port/linux/game/plasma_collision_models.c -> build/linux64/obj/port/linux/game/plasma_collision_models.o
@@ -469,30 +488,11 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/spv3_mode.c -> build/linux64/obj/port/linux/game/spv3_mode.o
   build/linux64/lp64/port/linux/game/stats_log.c -> build/linux64/obj/port/linux/game/stats_log.o
   build/linux64/lp64/port/linux/game/structure_culling.c -> build/linux64/obj/port/linux/game/structure_culling.o
-  build/linux64/lp64/port/linux/game/tag_schema_opensauce.c -> build/linux64/obj/port/linux/game/tag_schema_opensauce.o
   build/linux64/lp64/port/linux/game/team_change.c -> build/linux64/obj/port/linux/game/team_change.o
   build/linux64/lp64/port/linux/game/titles.c -> build/linux64/obj/port/linux/game/titles.o
   build/linux64/lp64/port/linux/game/ui_map_list.c -> build/linux64/obj/port/linux/game/ui_map_list.o
   build/linux64/lp64/port/linux/game/view_dark.c -> build/linux64/obj/port/linux/game/view_dark.o
   build/linux64/lp64/port/linux/game/voice_game.c -> build/linux64/obj/port/linux/game/voice_game.o
-  build/linux64/lp64/port/linux/host/combat_log.c -> build/linux64/obj/port/linux/host/combat_log.o
-  build/linux64/lp64/port/linux/host/command_line.c -> build/linux64/obj/port/linux/host/command_line.o
-  build/linux64/lp64/port/linux/host/dedicated.c -> build/linux64/obj/port/linux/host/dedicated.o
-  build/linux64/lp64/port/linux/host/probe.c -> build/linux64/obj/port/linux/host/probe.o
-  build/linux64/lp64/port/linux/host/server_admin.c -> build/linux64/obj/port/linux/host/server_admin.o
-  build/linux64/lp64/port/linux/host/server_ce.c -> build/linux64/obj/port/linux/host/server_ce.o
-  build/linux64/lp64/port/linux/host/server_combat.c -> build/linux64/obj/port/linux/host/server_combat.o
-  build/linux64/lp64/port/linux/host/server_commands.c -> build/linux64/obj/port/linux/host/server_commands.o
-  build/linux64/lp64/port/linux/host/server_conduct.c -> build/linux64/obj/port/linux/host/server_conduct.o
-  build/linux64/lp64/port/linux/host/server_config.c -> build/linux64/obj/port/linux/host/server_config.o
-  build/linux64/lp64/port/linux/host/server_delta_only.c -> build/linux64/obj/port/linux/host/server_delta_only.o
-  build/linux64/lp64/port/linux/host/server_gamespy.c -> build/linux64/obj/port/linux/host/server_gamespy.o
-  build/linux64/lp64/port/linux/host/server_gametype_variant.c -> build/linux64/obj/port/linux/host/server_gametype_variant.o
-  build/linux64/lp64/port/linux/host/server_identity.c -> build/linux64/obj/port/linux/host/server_identity.o
-  build/linux64/lp64/port/linux/host/server_matchmaking.c -> build/linux64/obj/port/linux/host/server_matchmaking.o
-  build/linux64/lp64/port/linux/host/server_moderation.c -> build/linux64/obj/port/linux/host/server_moderation.o
-  build/linux64/lp64/port/linux/host/server_reports.c -> build/linux64/obj/port/linux/host/server_reports.o
-  build/linux64/lp64/port/linux/host/server_shared_bans.c -> build/linux64/obj/port/linux/host/server_shared_bans.o
   build/linux64/lp64/source/ai/action_alert.c -> build/linux64/obj/source/ai/action_alert.o
   build/linux64/lp64/source/ai/action_avoid.c -> build/linux64/obj/source/ai/action_avoid.o
   build/linux64/lp64/source/ai/action_charge.c -> build/linux64/obj/source/ai/action_charge.o
