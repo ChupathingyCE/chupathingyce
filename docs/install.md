@@ -10,14 +10,14 @@ Get the latest release from the [Releases page](https://github.com/ChupathingyCE
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows (64-bit) | `chupathingyce-windows64-release.zip` | Windows 10 or later, 64-bit. |
-| Windows (32-bit) | `chupathingyce-windows-release.zip` | 64-bit Windows 10 or later. On a 32-bit Windows PC, use [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases). |
-| Linux (64-bit), AppImage | `chupathingyce-linux64-release.AppImage` | One file: make it executable and run it. glibc 2.31 or later. Updates itself. |
-| Linux (64-bit) | `chupathingyce-linux64-release.zip` | glibc 2.31 or later (Debian 11, Ubuntu 20.04). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
-| Linux (32-bit, older systems) | `chupathingyce-linux-release.zip` | glibc 2.31 or later (32-bit). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
-| Android | `chupathingyce-android64-release.zip` | Android 9 or later, 64-bit. It installs over an older Android download and keeps your data. See [port/android/README.md](../port/android/README.md#the-native-64-bit-build). |
-| Mac | `chupathingyce-macos-release.zip` | macOS 13 or later, Apple silicon or Intel. |
-| FreeBSD (64-bit) | `chupathingyce-freebsd64-release.zip` | FreeBSD 15 or later, amd64, with `pkg install sdl3`. See [port/unix/README.md](../port/unix/README.md). |
+| Windows | `Chupathingy-<version>-Windows-x64.zip` | Windows 10 or later, 64-bit. |
+| Linux, AppImage | `Chupathingy-<version>-Linux-x86_64.AppImage` | One file: make it executable and run it. glibc 2.31 or later. Updates itself. |
+| Linux, zip | `Chupathingy-<version>-Linux-x86_64.zip` | glibc 2.31 or later (Debian 11, Ubuntu 20.04). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
+| Android | `Chupathingy-<version>-Android-arm64.apk` | Android 9 or later, 64-bit. It installs over an older Android download and keeps your data. See [port/android/README.md](../port/android/README.md#the-native-64-bit-build). |
+| Mac | `Chupathingy-<version>-macOS.zip` | macOS 13 or later, Apple silicon or Intel. |
+| FreeBSD | `Chupathingy-<version>-FreeBSD-x86_64.zip` | FreeBSD 15 or later, amd64, with `pkg install sdl3`. See [port/unix/README.md](../port/unix/README.md). |
+
+Up to 0.9.3 the files were named by build, such as `chupathingyce-windows64-release.zip`. 0.9.3 was the last release with 32-bit Windows and Linux builds. On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) until [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) has its builds. The debug builds and the symbols for crash reports are on each release's `-debug` pre-release.
 
 The program is `chupathingy.exe` on Windows and `chupathingy` on Linux and
 FreeBSD. Until 0.9.0 it was `halo.exe` and `halo`. 0.9.0 and 0.9.1 also had a

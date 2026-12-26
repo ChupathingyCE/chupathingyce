@@ -1,9 +1,10 @@
 name: Build
 
-# Every platform's build: Linux (32- and 64-bit), Windows (32- and 64-bit),
-# macOS, Android (64-bit), FreeBSD (64-bit), and the dedicated server (Linux
-# x86, x64 and arm64, its container, and Windows x64), uploaded as
-# artifacts. tools/ci_build.py does each build. Pull requests are not built
+# Every platform's build: Linux (64-bit, and 32-bit for the tests only),
+# Windows (64-bit), macOS, Android (64-bit), FreeBSD (64-bit), and the
+# dedicated server (Linux x86, x64 and arm64, its container, and Windows
+# x64), uploaded as artifacts. The 32-bit desktop builds are not released
+# from 0.9.3a; the x86 server stays for the Xbox maps' servers. tools/ci_build.py does each build. Pull requests are not built
 # here: pr.yml has their quick checks (docs/ci.md).
 #
 # When it runs (pushes to main build nothing):
@@ -163,7 +164,7 @@ jobs:
           retention-days: 3
 
   linux:
-    # 32-bit, with clang 22 from apt.llvm.org (pgo/'s profiles need that
+    # 32-bit (the tests' build, not released), with clang 22 from apt.llvm.org (pgo/'s profiles need that
     # major version), linked against Debian 11's glibc 2.31
     # (tools/linux_sysroot.py) so it starts on older distributions
     needs: gate
@@ -199,9 +200,9 @@ jobs:
         run: python3 tools/ci_build.py linux release
       - name: glibc 2.31
         run: python3 tools/linux_glibc_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-linux-debug) dist/chupathingyce-linux-release
-      - uses: ./.ci/.github/actions/upload
-        with:
-          name: linux
+      # (no artifact: the 32-bit desktop builds are not released from 0.9.3a;
+      # this build is the tests' tree, and keeps the shared code 32-bit clean
+      # for the consoles)
       # (the configured and built tree, for linux-tests: kept a day)
       - name: Pack the build for the tests
         run: |
@@ -537,36 +538,6 @@ jobs:
           debug-artifact: chupathingyce-android64-debug-testkey
           release-artifact: chupathingyce-android64-release-unsigned
 
-  windows:
-    needs: gate
-    runs-on: windows-2025
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - *checkout-commit
-      - *ci-actions
-      - uses: ./.ci/.github/actions/windows-toolchain
-      - uses: ./.ci/.github/actions/caches
-        with:
-          name: windows
-          downloads: |
-            build/downloads
-            build/windows/third_party
-            build/windows/ffmpeg
-            build/bgfx
-          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/windows_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-      - name: Debug
-        if: env.BUILD_DEBUG == 'true'
-        run: python tools/ci_build.py windows debug
-      - name: Release
-        run: python tools/ci_build.py windows release
-      - uses: ./.ci/.github/actions/upload
-        with:
-          name: windows
-          debug-symbols: "true"
-
   windows64:
     needs: gate
     runs-on: windows-2025
@@ -651,7 +622,7 @@ jobs:
     # key that ends in a commit or a file hash) are deleted, and every cache
     # a pull request left. main's newest of each is always kept, so the
     # repository stays under its 10 GB and main's are not the ones evicted.
-    needs: [linux, linux-tests, linux64, freebsd64, server, server-windows, android64, windows, windows64, macos]
+    needs: [linux, linux-tests, linux64, freebsd64, server, server-windows, android64, windows64, macos]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.version == '' || contains(inputs.version, '-nightly.')) && (inputs.commit == '' || inputs.commit == github.sha) && github.repository == 'ChupathingyCE/chupathingyce' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
