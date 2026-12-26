@@ -20,7 +20,7 @@ the code that reads them. So:
   made from the block's address), so the blocks the game reads are swapped,
   element by element; one it never reads keeps its count, address and
   definition swapped and its elements as they are;
-- the tag validator's schemas (port/linux/game/tag_schema_*.c) read more:
+- the tag validator's schemas (every tag_schema_*.c of port/: the content module's and the modes') read more:
   each group's root structure and each block's element structure they
   declare are views too, so what the validator checks is in the console's
   byte order before it checks it. Where a schema's field and the game's
@@ -153,7 +153,7 @@ def game_units(build: Path, target: str) -> List[Tuple[str, List[str], str, str]
         built = words[words.index("-c") + 1]
         source = Path(os.path.relpath((build / built).resolve(), ROOT)).as_posix()
         if not (source.startswith("source/") or source.startswith("port/linux/game/")
-                or re.match(r"port/common/[^/]+/game/", source)):
+                or re.match(r"port/common/(?:[^/]+/|modes/[^/]+/)game/", source)):
             continue
         flags = [w for i, w in enumerate(words) if w not in ("-c",) and not w.endswith(".o")
                  and words[i - 1] not in ("-o", "-MF", "-c") and w not in ("-MMD", "-MF", "-o")]
@@ -829,7 +829,13 @@ def main() -> int:
     return 1 if layouts.unknown_types else 0
 
 
-SCHEMA_UNITS = "port/common/content/game/tag_schema"
+def schema_files() -> List[Path]:
+    """every tag_schema_*.c of the tree (the content module's, and the modes':
+    Shadowrun's and OpenSauce's), each once, in the order of their paths"""
+    found = {path.resolve() for path in (ROOT / "port").rglob("tag_schema_*.c")}
+    return sorted(found, key=lambda path: path.relative_to(ROOT).as_posix())
+
+
 # (TAG_SCHEMA_DEFINITION(name, type, fields), or one written out that ends
 # before the type does: { "name", offsetof(type, field), fields })
 SCHEMA_DEFINITION = re.compile(
@@ -843,7 +849,7 @@ SCHEMA_GROUP = re.compile(r"\{\s*'(.{4})'\s*,\s*\{[^}]*\}\s*,\s*&(\w+)\s*\}")
 
 
 def is_schema_unit(source: str) -> bool:
-    return source.startswith(SCHEMA_UNITS)
+    return Path(source).name.startswith("tag_schema_")
 
 
 def member_owner(records: Dict[str, List[Tuple[int, Node]]], record: str, path: str) -> Optional[Tuple[str, str]]:
@@ -893,8 +899,7 @@ def schema_views(records: Dict[str, List[Tuple[int, Node]]]) -> Tuple[Dict[Tuple
                                                                          Dict[Tuple[str, str], Set[str]]]:
     """the tag validator's schemas' block elements, group roots and members
     read as other structures: the structures each schema definition names"""
-    texts = [path.read_text(encoding="utf-8", errors="replace")
-             for path in sorted((ROOT / "port" / "common" / "content" / "game").glob("tag_schema_*.c"))]
+    texts = [path.read_text(encoding="utf-8", errors="replace") for path in schema_files()]
     # (static: each file's names are its own; another file's are its
     # extern ones)
     every_file: Dict[str, str] = {}
