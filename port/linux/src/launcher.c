@@ -2946,7 +2946,8 @@ static void settings_rows_build(void)
 			snprintf(row->value, sizeof(row->value), "%s", state == UPDATER_CHECKING ? "Checking\xE2\x80\xA6" :
 				state == UPDATER_NEWER ? latest : state == UPDATER_LATEST ? "You have it" : "Couldn't check");
 		}
-		/* (the newer version's what's new, from its list: a row a line) */
+		/* (the newer version's what's new, from its list: its heading, then a
+		row a line, the line its label, the row's whole width) */
 		if (state == UPDATER_NEWER)
 		{
 			char line[160];
@@ -2954,9 +2955,10 @@ static void settings_rows_build(void)
 
 			for (index = 0; index < 3 && updater_whats_new(index, line, sizeof(line)); index++)
 			{
-				row = row_add(_action_none, index ? "" : "WHAT'S NEW");
-				row->value_color = COLOR_GREY;
-				snprintf(row->value, sizeof(row->value), "%s", line);
+				if (!index)
+					row_add(_action_none, "WHAT'S NEW");
+				row = row_add(_action_none, line);
+				row->dim = 1;
 			}
 		}
 		/* (a build that never looks for updates, a local one: no CHECK FOR
