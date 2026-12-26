@@ -13,6 +13,7 @@ update "Status" at the end.
 | Its specification | `../GulchCE/docs/mutators.md`, `../GulchCE/docs/addons.md` | the same |
 | Real mutators to test with | `../clmb-mutator-repo` | `530e1e9` |
 | The work so far | `mutators` (local and `origin/mutators`) | `92ee586bc`: 18 commits on `22fe04b36` (2026-12-16) |
+| The work, on `main` | `mutators-next` (local only, worktree `../chupathingyce-next`) | the same commits plus the plan and step C, on `ae73b0c88` (step A) |
 | Upstream | `main` | `095e5b967` (2026-12-26): **3,555 commits after `mutators`' base** |
 
 The GulchCE change: `git -C ../GulchCE diff 6fb0a0363...f4ae23ca4`.
@@ -46,7 +47,8 @@ this plan.
 | 7. Downloads and repositories | Not started | | |
 | 8. Dedicated server | Partly | | The server hosts and sends the mutators in its `game.mutators`. Playlists and game types can't name mutators yet |
 
-The branch also commits `.xibe/memory.jsonl`. Leave it out of every pull request.
+The `mutators` branch also commits `.xibe/memory.jsonl`; `mutators-next`
+doesn't. Leave it out of every pull request.
 
 ### The network design as built
 
@@ -115,6 +117,55 @@ From `CONTRIBUTING.md` and the old plan. They still apply:
    the same folders, the same `mutator.toml` keys and the same index format.
 
 ## Step A: bring `mutators` up to `main`
+
+**Done** on `mutators-next`, cut from `upstream/main` `ae73b0c88`
+(2026-12-26). All 20 commits were replayed in order, including this plan and
+step C. `.xibe/memory.jsonl` was left out. The table below is where each file
+went. One more commit adds the new units to `tools/compile_flags/`.
+
+Conflicts resolved by hand:
+
+- `guide.c`: Shadowrun's EXTRAS rows (`extra_of`) now come before the
+  mutators' rows. `settings_before_mutators()` counts them.
+- `menu_functions.c`: `main`'s ITEM RESPAWN and HOST SPECTATES rows are kept
+  beside MUTATORS.
+- `delta_wire.h`, `delta_peer.c`: HELLO sends `local_modes(peer)` and the
+  local-players byte.
+- `network_client_manager.c`: the mutators' client frame goes after
+  Shadowrun's console link, in the Delta client frame.
+- `game.c`, `server_stubs.c`, `docs/settings.md`, `docs/delta/peer.md`
+  (type 48 after 44–47), `test_port_config.py`, `test_mutators.py`.
+
+Checked on Linux in the sandbox:
+
+- `ninja linux linux64 server` builds and links, with no warnings in the
+  mutators' units.
+- `tools/test_mutators.py` and `tools/test_delta_mutators.py` pass, except
+  the two C checks. ASan can't start in the sandbox (`personality()`), so
+  those were run with UBSan alone instead, and print `ok`. The maps test
+  skipped: no maps here.
+- `tools/test_port_config.py`: 328 ok, `test_rows_mutators` on all six kinds.
+- `tools/test_console_gates.py`: 44 passed. `tools/modules.py check`: ok.
+- `tools/compile_flags.py check`: linux, linux64 and android64 match the
+  new baseline. server-x64 differs only by this machine's toolchain
+  (`-DHALO_MUSL` for `--target`); its baseline gained only the 7 new units.
+  server-x86 isn't configured here.
+- `tools/port_neutrality_check.py --base upstream/main` (with
+  `--include-after` the FFmpeg headers in `build/linux/ffmpeg/{src,build,va/include}`):
+  917 of 935 units byte-identical. Nine `source/` units differ:
+  `cache_files`, `effects`, `game`, `network_client_manager`,
+  `network_server_manager`, `object_types`, `objects`, `render_objects`
+  (through `objects.h`'s inline `object_get_render_bounding_sphere`) and
+  `units`. This is because `HALO_PORT_MUTATORS` is on in the 32-bit desktop
+  build. **Decide before step B**: turn the gate off for 32-bit builds, or
+  agree that rule 2 means the byte-matching build only and list the nine
+  units in each pull request.
+
+Not run: windows64, macos and android64_apk (no toolchains; Android's FFmpeg
+fails in the sandbox), `tools/test_determinism.py` (needs maps), the fuzzers
+(`tools/test_host_fuzz.py`: ASan again), and nothing was played in a game.
+
+The original instructions follow.
 
 `main` has moved a long way. Most importantly, units are moving into
 `port/common/<module>/{game,host}/` (`docs/modules.md`). Don't merge 3,555
@@ -386,7 +437,7 @@ GulchCE: `mutator_hs.c` (421), `mutator_scripts.c` (1,831), plus hooks in
 
 ## Status
 
-- [ ] A. `mutators-next` cut from `main`, the 18 commits replayed onto the new paths, everything built and tested
+- [x] A. `mutators-next` cut from `main`, the commits replayed onto the new paths, built and tested on Linux (see "Step A" for what wasn't)
 - [ ] B0. Upstream issue, permissions row, module agreed
 - [ ] B1. Files and tag edits, local (with the parser fuzzer)
 - [ ] B2. Poses, deaths, explosions, options
