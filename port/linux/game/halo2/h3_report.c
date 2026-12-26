@@ -410,7 +410,7 @@ boolean h3_report_up(void)
 	return h3_report.up && system_milliseconds() - h3_report.drawn < STALE_MS;
 }
 
-boolean dedicated_server_active(void); /* (port/linux/host/dedicated.c) */
+boolean dedicated_server_active(void); /* (port/common/server/host/dedicated.c) */
 
 boolean h3_report_wanted(void)
 {

@@ -35,6 +35,7 @@ STAND_INS = {
     "stubbs_mode.h": "boolean stubbs_mode_active(void);\n",
     "shadowrun_mode.h": "boolean shadowrun_mode_active(void);\n",
     "delta.h": "enum { _delta_capability_shadowrun = 31 };\n",
+    "halo_map_families.h": "short map_family_from_wire_name(char const *wire, char *map, long size);\n",
 }
 
 # (halo2_mode_title_of_map as it now reads a co-op game's level: a Halo 2
@@ -57,6 +58,8 @@ int halo3odst_mode_active(void) { return 0; }
 int halo2_mode_title_of_map(char const *map_name) { return strstr(map_name, "01b_spacestation") ? 2 : 0; }
 int stubbs_mode_active(void) { return 0; }
 int shadowrun_mode_active(void) { return 0; }
+/* (its maps' names as they are: tools/test_halo2_mp_join_titles.py reads the protocol's) */
+short map_family_from_wire_name(char const *wire, char *map, long size) { snprintf(map, (size_t)size, "%s", wire); return 0; }
 
 int main(int count, char **arguments)
 {

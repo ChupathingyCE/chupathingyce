@@ -276,7 +276,7 @@ int opence_wire_enemy_seat_allowed(int enemy_vehicle_entry, int target_is_vehicl
 struct game_variant;
 struct network_game_server;
 
-/* a dedicated server's settings (port/linux/host/dedicated.c): whether
+/* a dedicated server's settings (port/common/server/host/dedicated.c): whether
 this host may host OpenCE's optional rules at all (a player's host never
 does: its gametype's flag is not played online), and enemy vehicle entry's
 override (server.enemy_vehicle_entry_override_gametype: value takes the

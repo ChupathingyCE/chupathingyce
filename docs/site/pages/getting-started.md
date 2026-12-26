@@ -11,15 +11,15 @@ Chupathingy doesn't include any game files, and it never downloads Microsoft's f
 
 | Device | Download | You need |
 | --- | --- | --- |
-| Windows | `chupathingyce-windows64-release.zip` | Windows 10 or later, 64-bit |
-| Mac | `chupathingyce-macos-release.zip` | macOS 13 or later, Apple silicon or Intel |
-| Linux | `chupathingyce-linux64-release.AppImage` (or the `.zip`) | 64-bit, glibc 2.31 or later (Ubuntu 20.04, Debian 11 or newer) |
-| Steam Deck | `chupathingyce-linux64-release.AppImage` | |
-| Android | `chupathingyce-android64-release.zip` | Android 9 or later, 64-bit |
-| FreeBSD | `chupathingyce-freebsd64-release.zip` | FreeBSD 15 or later, amd64 |
+| Windows | `Chupathingy-<version>-Windows-x64.zip` | Windows 10 or later, 64-bit |
+| Mac | `Chupathingy-<version>-macOS.zip` | macOS 13 or later, Apple silicon or Intel |
+| Linux | `Chupathingy-<version>-Linux-x86_64.AppImage` (or the `.zip`) | 64-bit, glibc 2.31 or later (Ubuntu 20.04, Debian 11 or newer) |
+| Steam Deck | `Chupathingy-<version>-Linux-x86_64.AppImage` | |
+| Android | `Chupathingy-<version>-Android-arm64.apk` | Android 9 or later, 64-bit |
+| FreeBSD | `Chupathingy-<version>-FreeBSD-x86_64.zip` | FreeBSD 15 or later, amd64 |
 | Consoles | see [Consoles](consoles.md) | |
 
-The Releases page also has 32-bit builds for Windows and Linux. On a PC running 32-bit Windows, use [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases).
+On a 32-bit PC, stay on [0.9.3](https://github.com/ChupathingyCE/chupathingyce/releases/tag/v0.9.3) for now. [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases) will have the 32-bit builds.
 
 ## Install it
 

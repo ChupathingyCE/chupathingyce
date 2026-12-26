@@ -424,7 +424,7 @@ void update_server_next_update(
 #ifdef HALO_SERVER
 		/* port: a dedicated server's Custom Edition players' actions, each
 		from its client, taken as a client machine's player's are
-		(update_server_handle_distributed_input: port/linux/host/server_ce.c) */
+		(update_server_handle_distributed_input: port/common/server/host/server_ce.c) */
 		{
 			void server_ce_take_actions(long update_number);
 
@@ -1223,7 +1223,7 @@ struct player_action const *update_server_update_actions(
 	return update->update.actions;
 }
 
-/* port: a bot's action (port/linux/game/mpbots.c) is made in its tick, after
+/* port: a bot's action (port/common/modes/mpbots/game/mpbots.c) is made in its tick, after
 the update was built from its queue (which nothing fills: its machine has no
 connection), so the update holds an idle action. Put in its place, the
 action reaches the clients as any other player's input does

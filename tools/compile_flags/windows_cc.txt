@@ -626,6 +626,27 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\modes\forge\game\forge_ai_tags.c -> build\windows\obj\port\common\modes\forge\game\forge_ai_tags.o
   port\common\modes\forge\game\forge_files.c -> build\windows\obj\port\common\modes\forge\game\forge_files.o
   port\common\modes\forge\game\forge_menu.c -> build\windows\obj\port\common\modes\forge\game\forge_menu.o
+  port\common\modes\mpbots\game\mpbots_lobby.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_lobby.o
+  port\common\modes\mpbots\game\mpbots_roles.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_roles.o
+  port\common\modes\mpbots\game\mpbots_routes.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_routes.o
+  port\common\modes\mpbots\game\mpbots_squads.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_squads.o
+  port\common\modes\mpbots\game\mpbots_vantage.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots_vantage.o
+  port\common\modes\opensauce\game\lua_opensauce.c -> build\windows\obj\port\common\modes\opensauce\game\lua_opensauce.o
+  port\common\modes\opensauce\game\opensauce_additive.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_additive.o
+  port\common\modes\opensauce\game\opensauce_bsp_sets.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_bsp_sets.o
+  port\common\modes\opensauce\game\opensauce_initc.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_initc.o
+  port\common\modes\opensauce\game\opensauce_map.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_map.o
+  port\common\modes\opensauce\game\opensauce_maps.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_maps.o
+  port\common\modes\opensauce\game\opensauce_mod_sets.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_mod_sets.o
+  port\common\modes\opensauce\game\opensauce_postprocess.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_postprocess.o
+  port\common\modes\opensauce\game\opensauce_scripts.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_scripts.o
+  port\common\modes\opensauce\game\opensauce_session.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_session.o
+  port\common\modes\opensauce\game\opensauce_shader_extensions.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_shader_extensions.o
+  port\common\modes\opensauce\game\opensauce_survey.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_survey.o
+  port\common\modes\opensauce\game\opensauce_transforms.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_transforms.o
+  port\common\modes\opensauce\game\opensauce_units.c -> build\windows\obj\port\common\modes\opensauce\game\opensauce_units.o
+  port\common\modes\opensauce\game\tag_schema_opensauce.c -> build\windows\obj\port\common\modes\opensauce\game\tag_schema_opensauce.o
+  port\common\modes\ragdolls\game\ragdolls.c -> build\windows\obj\port\common\modes\ragdolls\game\ragdolls.o
   port\common\modes\shadowrun\game\shadowrun_abilities.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_abilities.o
   port\common\modes\shadowrun\game\shadowrun_buy_menu.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_buy_menu.o
   port\common\modes\shadowrun\game\shadowrun_console_link.c -> build\windows\obj\port\common\modes\shadowrun\game\shadowrun_console_link.o
@@ -650,6 +671,24 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\modes\stubbs\game\stubbs_possession.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_possession.o
   port\common\modes\stubbs\game\stubbs_regions.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_regions.o
   port\common\modes\stubbs\game\stubbs_vegetation.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_vegetation.o
+  port\common\server\host\combat_log.c -> build\windows\obj\port\common\server\host\combat_log.o
+  port\common\server\host\command_line.c -> build\windows\obj\port\common\server\host\command_line.o
+  port\common\server\host\dedicated.c -> build\windows\obj\port\common\server\host\dedicated.o
+  port\common\server\host\probe.c -> build\windows\obj\port\common\server\host\probe.o
+  port\common\server\host\server_admin.c -> build\windows\obj\port\common\server\host\server_admin.o
+  port\common\server\host\server_ce.c -> build\windows\obj\port\common\server\host\server_ce.o
+  port\common\server\host\server_combat.c -> build\windows\obj\port\common\server\host\server_combat.o
+  port\common\server\host\server_commands.c -> build\windows\obj\port\common\server\host\server_commands.o
+  port\common\server\host\server_conduct.c -> build\windows\obj\port\common\server\host\server_conduct.o
+  port\common\server\host\server_config.c -> build\windows\obj\port\common\server\host\server_config.o
+  port\common\server\host\server_delta_only.c -> build\windows\obj\port\common\server\host\server_delta_only.o
+  port\common\server\host\server_gamespy.c -> build\windows\obj\port\common\server\host\server_gamespy.o
+  port\common\server\host\server_gametype_variant.c -> build\windows\obj\port\common\server\host\server_gametype_variant.o
+  port\common\server\host\server_identity.c -> build\windows\obj\port\common\server\host\server_identity.o
+  port\common\server\host\server_matchmaking.c -> build\windows\obj\port\common\server\host\server_matchmaking.o
+  port\common\server\host\server_moderation.c -> build\windows\obj\port\common\server\host\server_moderation.o
+  port\common\server\host\server_reports.c -> build\windows\obj\port\common\server\host\server_reports.o
+  port\common\server\host\server_shared_bans.c -> build\windows\obj\port\common\server\host\server_shared_bans.o
   port\linux\game\ai_nav.c -> build\windows\obj\port\linux\game\ai_nav.o
   port\linux\game\ambient_emitter_lighting.c -> build\windows\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows\obj\port\linux\game\ammo_counter_falloff.o
@@ -702,7 +741,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\lobby_screen.c -> build\windows\obj\port\linux\game\lobby_screen.o
   port\linux\game\lua_chimera_api.c -> build\windows\obj\port\linux\game\lua_chimera_api.o
   port\linux\game\lua_chimera_text.c -> build\windows\obj\port\linux\game\lua_chimera_text.o
-  port\linux\game\lua_opensauce.c -> build\windows\obj\port\linux\game\lua_opensauce.o
   port\linux\game\lua_sapp.c -> build\windows\obj\port\linux\game\lua_sapp.o
   port\linux\game\lua_scripting.c -> build\windows\obj\port\linux\game\lua_scripting.o
   port\linux\game\lua_twiddlings.c -> build\windows\obj\port\linux\game\lua_twiddlings.o
@@ -780,11 +818,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\menu_tags.c -> build\windows\obj\port\linux\game\menu_tags.o
   port\linux\game\moderation_screen.c -> build\windows\obj\port\linux\game\moderation_screen.o
   port\linux\game\modern_lighting_scene.c -> build\windows\obj\port\linux\game\modern_lighting_scene.o
-  port\linux\game\mpbots_lobby.c -> build\windows\obj\port\linux\game\mpbots_lobby.o
-  port\linux\game\mpbots_roles.c -> build\windows\obj\port\linux\game\mpbots_roles.o
-  port\linux\game\mpbots_routes.c -> build\windows\obj\port\linux\game\mpbots_routes.o
-  port\linux\game\mpbots_squads.c -> build\windows\obj\port\linux\game\mpbots_squads.o
-  port\linux\game\mpbots_vantage.c -> build\windows\obj\port\linux\game\mpbots_vantage.o
   port\linux\game\msvc_comdat.c -> build\windows\obj\port\linux\game\msvc_comdat.o
   port\linux\game\muzzle_lighting.c -> build\windows\obj\port\linux\game\muzzle_lighting.o
   port\linux\game\needler_lighting.c -> build\windows\obj\port\linux\game\needler_lighting.o
@@ -799,19 +832,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\network_test.c -> build\windows\obj\port\linux\game\network_test.o
   port\linux\game\object_bounds_cache.c -> build\windows\obj\port\linux\game\object_bounds_cache.o
   port\linux\game\opence_welcome.c -> build\windows\obj\port\linux\game\opence_welcome.o
-  port\linux\game\opensauce_additive.c -> build\windows\obj\port\linux\game\opensauce_additive.o
-  port\linux\game\opensauce_bsp_sets.c -> build\windows\obj\port\linux\game\opensauce_bsp_sets.o
-  port\linux\game\opensauce_initc.c -> build\windows\obj\port\linux\game\opensauce_initc.o
-  port\linux\game\opensauce_map.c -> build\windows\obj\port\linux\game\opensauce_map.o
-  port\linux\game\opensauce_maps.c -> build\windows\obj\port\linux\game\opensauce_maps.o
-  port\linux\game\opensauce_mod_sets.c -> build\windows\obj\port\linux\game\opensauce_mod_sets.o
-  port\linux\game\opensauce_postprocess.c -> build\windows\obj\port\linux\game\opensauce_postprocess.o
-  port\linux\game\opensauce_scripts.c -> build\windows\obj\port\linux\game\opensauce_scripts.o
-  port\linux\game\opensauce_session.c -> build\windows\obj\port\linux\game\opensauce_session.o
-  port\linux\game\opensauce_shader_extensions.c -> build\windows\obj\port\linux\game\opensauce_shader_extensions.o
-  port\linux\game\opensauce_survey.c -> build\windows\obj\port\linux\game\opensauce_survey.o
-  port\linux\game\opensauce_transforms.c -> build\windows\obj\port\linux\game\opensauce_transforms.o
-  port\linux\game\opensauce_units.c -> build\windows\obj\port\linux\game\opensauce_units.o
   port\linux\game\party_teams.c -> build\windows\obj\port\linux\game\party_teams.o
   port\linux\game\plasma_collision.c -> build\windows\obj\port\linux\game\plasma_collision.o
   port\linux\game\plasma_collision_models.c -> build\windows\obj\port\linux\game\plasma_collision_models.o
@@ -822,7 +842,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\powerup_timers.c -> build\windows\obj\port\linux\game\powerup_timers.o
   port\linux\game\profile_names.c -> build\windows\obj\port\linux\game\profile_names.o
   port\linux\game\profile_screen.c -> build\windows\obj\port\linux\game\profile_screen.o
-  port\linux\game\ragdolls.c -> build\windows\obj\port\linux\game\ragdolls.o
   port\linux\game\render_enumerate.c -> build\windows\obj\port\linux\game\render_enumerate.o
   port\linux\game\render_interpolation.c -> build\windows\obj\port\linux\game\render_interpolation.o
   port\linux\game\report_player.c -> build\windows\obj\port\linux\game\report_player.o
@@ -834,30 +853,11 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\spv3_mode.c -> build\windows\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows\obj\port\linux\game\structure_culling.o
-  port\linux\game\tag_schema_opensauce.c -> build\windows\obj\port\linux\game\tag_schema_opensauce.o
   port\linux\game\team_change.c -> build\windows\obj\port\linux\game\team_change.o
   port\linux\game\titles.c -> build\windows\obj\port\linux\game\titles.o
   port\linux\game\ui_map_list.c -> build\windows\obj\port\linux\game\ui_map_list.o
   port\linux\game\view_dark.c -> build\windows\obj\port\linux\game\view_dark.o
   port\linux\game\voice_game.c -> build\windows\obj\port\linux\game\voice_game.o
-  port\linux\host\combat_log.c -> build\windows\obj\port\linux\host\combat_log.o
-  port\linux\host\command_line.c -> build\windows\obj\port\linux\host\command_line.o
-  port\linux\host\dedicated.c -> build\windows\obj\port\linux\host\dedicated.o
-  port\linux\host\probe.c -> build\windows\obj\port\linux\host\probe.o
-  port\linux\host\server_admin.c -> build\windows\obj\port\linux\host\server_admin.o
-  port\linux\host\server_ce.c -> build\windows\obj\port\linux\host\server_ce.o
-  port\linux\host\server_combat.c -> build\windows\obj\port\linux\host\server_combat.o
-  port\linux\host\server_commands.c -> build\windows\obj\port\linux\host\server_commands.o
-  port\linux\host\server_conduct.c -> build\windows\obj\port\linux\host\server_conduct.o
-  port\linux\host\server_config.c -> build\windows\obj\port\linux\host\server_config.o
-  port\linux\host\server_delta_only.c -> build\windows\obj\port\linux\host\server_delta_only.o
-  port\linux\host\server_gamespy.c -> build\windows\obj\port\linux\host\server_gamespy.o
-  port\linux\host\server_gametype_variant.c -> build\windows\obj\port\linux\host\server_gametype_variant.o
-  port\linux\host\server_identity.c -> build\windows\obj\port\linux\host\server_identity.o
-  port\linux\host\server_matchmaking.c -> build\windows\obj\port\linux\host\server_matchmaking.o
-  port\linux\host\server_moderation.c -> build\windows\obj\port\linux\host\server_moderation.o
-  port\linux\host\server_reports.c -> build\windows\obj\port\linux\host\server_reports.o
-  port\linux\host\server_shared_bans.c -> build\windows\obj\port\linux\host\server_shared_bans.o
   source\ai\action_alert.c -> build\windows\obj\source\ai\action_alert.o
   source\ai\action_avoid.c -> build\windows\obj\source\ai\action_avoid.o
   source\ai\action_charge.c -> build\windows\obj\source\ai\action_charge.o
@@ -1333,10 +1333,10 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   source\units\vehicles.c -> build\windows\obj\source\units\vehicles.o
 
 flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_USE_32BIT_TIME_T -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu89 -w -Wno-error=incompatible-pointer-types -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-type -include port\windows\include\halo_windows_prefix.h -include build\windows\halo_msvc_tags.h -Iport\windows\include\crt -Iport\windows\include -iquote port\linux\include -iquote port\linux\game -DDEBUG -Dxbox -Isource -Iport/third_party/stb -Isource/main -Isource/cseries -Isource/sound -Isource/bink -I"source/saved films" -I"source/saved games" -Isource/cache -Isource/units -Isource/text -Isource/tag_files -Isource/structures -Isource/shell -Isource/shaders -Isource/scenario -Isource/render -Isource/rasterizer -Isource/physics -Isource/objects -Isource/objects/widgets -Isource/networking -Isource/models -Isource/memory -Isource/memory/zlib -Isource/math -Isource/tool -Isource/items -Isource/interface -Isource/input -Isource/hs -Isource/game -Isource/effects -Isource/editor -Isource/dialogs -Isource/devices -Isource/cutscene -Isource/camera -Isource/bungie_net -Isource/bitmaps -Isource/ai -Iport\include\xdk -Iport\windows\include\posix
-  port\linux\game\mpbots.c -> build\windows\obj\port\linux\game\mpbots.o
+  port\common\modes\mpbots\game\mpbots.c -> build\windows\obj\port\common\modes\mpbots\game\mpbots.o
 
 flags: --target=i686-pc-windows-msvc -march=x86-64 -gcodeview -D_HAS_EXCEPTIONS=0 -D_CRT_SECURE_NO_WARNINGS -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -w -DNDEBUG -DHALO_JOLT -Iport\third_party\rukus -Iport\third_party\rukus\include
-  port\linux\game\physics_jolt.cpp -> build\windows\obj\port\linux\game\physics_jolt.o
+  port\common\modes\ragdolls\game\physics_jolt.cpp -> build\windows\obj\port\common\modes\ragdolls\game\physics_jolt.o
   port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.cpp -> build\windows\obj\port\third_party\rukus\Jolt\AABBTree\AABBTreeBuilder.o
   port\third_party\rukus\Jolt\Core\Color.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\Color.o
   port\third_party\rukus\Jolt\Core\Factory.cpp -> build\windows\obj\port\third_party\rukus\Jolt\Core\Factory.o

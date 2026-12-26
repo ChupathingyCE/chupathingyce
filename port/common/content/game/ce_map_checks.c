@@ -416,7 +416,7 @@ static boolean ce_map_multiplayer(
 }
 
 /* a mode's survey of a map (map_kind_survey: an OpenSauce map's, and any
-map's in SPV3 mode, port/linux/game/opensauce_survey.c): its header and its
+map's in SPV3 mode, port/common/modes/opensauce/game/opensauce_survey.c): its header and its
 tag data read again, for the log only */
 static void ce_survey(
 	HANDLE file,

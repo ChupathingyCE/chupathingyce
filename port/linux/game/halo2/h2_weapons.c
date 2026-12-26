@@ -444,6 +444,8 @@ struct h2w_weapon
 	and the weapon's ready time (@13C), multiplayer on-ground scale (@C4) */
 	short rounds_reloaded, rounds_held, rounds_box;
 	float reload_time, ready_time, ground_scale;
+	/* (what a shot takes from its holder's active camouflage, and how fast it comes back, a second) */
+	float camo_ding, camo_regrowth;
 	short projectiles_per_shot;
 	/* (the barrel's @2E: the rounds fired between two tracer rounds - the
 	battle rifle's 2, the SMG's 3, the rest's 0: every round) */
@@ -5054,6 +5056,8 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 		}
 	}
 	w->ready_time = h2w_read_real(cache, address + 0x13C);
+	w->camo_ding = h2w_read_real(cache, address + 0x27C);
+	w->camo_regrowth = h2w_read_real(cache, address + 0x280);
 	w->ground_scale = h2w_read_real(cache, address + 0xC4);
 	if (h2_cache_block(cache, address + 0x2C8, 0x40, &count, &block) && count > 0)
 		w->trigger_behavior = h2w_read_short(cache, block + 6);
@@ -7307,6 +7311,19 @@ H2_ALIGN static void h2w_melee_root_values_write(struct region *r, unsigned long
 	unsigned long flags;
 	int k;
 
+	/* (its shot's cost to active camouflage: Halo 2's own, none where the tag has none; the regrowth a second in the
+	tag, a quarter where it gives none, an update's here) */
+	/* (HALO_H2_WEAPON_CAMO=0: the stand-in's values kept, to compare) */
+	if (w->camo_ding >= 0.0f && w->camo_ding <= 1.0f && w->camo_regrowth >= 0.0f && w->camo_regrowth <= 10.0f &&
+		!(getenv("HALO_H2_WEAPON_CAMO") && !strcmp(getenv("HALO_H2_WEAPON_CAMO"), "0")))
+	{
+		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.active_camo_ding)), w->camo_ding);
+		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.active_camo_regrowth_rate)),
+			(w->camo_regrowth > 0.0f ? w->camo_regrowth : 0.25f) / 30.0f);
+		if (getenv("HALO_H2_WEAPON_LOG"))
+			platform_log("h2 weapon fields: %s active camouflage: a shot takes %.3f, regrowth %.3f a second", w->name,
+				w->camo_ding, w->camo_regrowth);
+	}
 	if (w->melee_pyramid[2] <= 0.0f || w->melee_hit[2] <= 0.0f)
 		return;
 	for (k = 0; k < 3; k++)
@@ -9219,6 +9236,12 @@ H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned lon
 		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.zoom_magnification_minimum)), w->zoom[0]);
 		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.zoom_magnification_maximum)), w->zoom[1]);
 	}
+	if (getenv("HALO_H2_AIM_ASSIST_LOG"))
+		platform_log("h2 weapon fields: %s aim assist: autoaim %.2f deg to %.1f wu, magnetism %.2f deg to %.1f wu, deviation %.2f deg; "
+			"barrel flags %08lx, error %.2f..%.2f deg (inner %.2f), %d a shot, spread %.2f deg",
+			w->name, w->autoaim[0] * 57.29578f, w->autoaim[1], w->magnetism[0] * 57.29578f, w->magnetism[1], w->deviation * 57.29578f,
+			(unsigned long)w->barrel_flags, w->error_angle[0] * 57.29578f, w->error_angle[1] * 57.29578f, w->error_minimum * 57.29578f,
+			(int)w->projectiles_per_shot, w->distribution_angle * 57.29578f);
 	if (getenv("HALO_H2_WEAPON_LOG"))
 		platform_log("h2 weapon fields: %s aim assist: autoaim %.2f deg to %.1f wu, magnetism %.2f deg to %.1f wu, deviation %.2f deg (was %.2f deg to %.1f wu)", w->name,
 			w->autoaim[0] * 57.29578f, w->autoaim[1], w->magnetism[0] * 57.29578f, w->magnetism[1], w->deviation * 57.29578f,

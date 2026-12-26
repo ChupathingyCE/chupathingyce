@@ -19,6 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_mode.h"
 #include "delta.h"
 #include "titles.h"
+#include "halo_map_families.h"
 
 /* (what titles.h says of the Shadowrun prototype is the game's) */
 typedef char titles_shadowrun_engine_check[TITLES_SHADOWRUN_ENGINE == game_engine_shadowrun ? 1 : -1];
@@ -64,7 +65,15 @@ int title_of_listed_game(
 
 	if (title == TITLE_HALO1 && (version & TITLES_CLOSED_VERSION) && map_name && map_name[0])
 	{
-		int other = halo2_mode_title_of_map(map_name);
+		/* (an advertisement names its map as the game's protocol does: a
+		Halo 2 menus' lockout@halo2 as maps_halo2\lockout.halo2,
+		map_family_wire_name; read back first, or the joiner takes a Halo 2
+		host's game for Halo 1's and its settings for another layout) */
+		char name[128];
+		int other;
+
+		map_family_from_wire_name(map_name, name, (long)sizeof(name));
+		other = halo2_mode_title_of_map(name);
 
 		if (other == 2)
 			return TITLE_HALO2;

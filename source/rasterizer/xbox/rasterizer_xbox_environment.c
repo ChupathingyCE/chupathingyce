@@ -170,7 +170,7 @@ symbols in this file:
 #include "rasterizer_xbox_internal.h"
 
 #include "plasma_lighting.h" /* port: port/linux/game/plasma_falloff.c */
-#include "opensauce_shader_extensions.h" /* port: port/linux/game/opensauce_shader_extensions.c */
+#include "opensauce_shader_extensions.h" /* port: port/common/modes/opensauce/game/opensauce_shader_extensions.c */
 
 /* ---------- constants */
 

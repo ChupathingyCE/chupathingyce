@@ -1145,7 +1145,7 @@ static struct family *family_add(int kind, const char *folder, const char *name,
 /* every family's folder read again: the four of the families, then each
 pack's folder (maps_<pack>) */
 /* whether a folder is an OpenSauce mod's: its menus a ui.yelo, and no
-ui.map (port/linux/game/opensauce_maps.c) */
+ui.map (port/common/modes/opensauce/game/opensauce_maps.c) */
 static int opensauce_mod_folder(const char *path)
 {
 	char on_disk[256];
@@ -1700,7 +1700,7 @@ static void modes_find(void)
 		if (!SDL_strcasecmp(suffix, "os"))
 			continue;
 		/* (an OpenSauce mod with its own menus, its ui.yelo: a mode as any
-		map pack is, read as SPV3's is, port/linux/game/opensauce_maps.c) */
+		map pack is, read as SPV3's is, port/common/modes/opensauce/game/opensauce_maps.c) */
 		if (opensauce_mod_folder(path))
 		{
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
@@ -3264,7 +3264,19 @@ static void build_rows(void)
 				break;
 			default:
 				snprintf(row->value, sizeof(row->value), "%s", value[0] ? value : "Failed");
-				snprintf(row->help, sizeof(row->help), "Press to try again.");
+				/* (the reason, as workshop_browser_title gives it: sc_errors.c's
+				words; the download's own log line has the rest) */
+				if (!strcmp(value, "DISK FULL"))
+					snprintf(row->help, sizeof(row->help), "Free up some space, then press to go on.");
+				else if (!strcmp(value, "OFFLINE"))
+					snprintf(row->help, sizeof(row->help), "No connection. Press to try again.");
+				else if (!strcmp(value, "STEAM BUSY"))
+					snprintf(row->help, sizeof(row->help), "Steam's servers didn't answer. Try again in a bit.");
+				else if (!strcmp(value, "SIGN IN"))
+					snprintf(row->help, sizeof(row->help),
+						"Link Steam again: Play, open the Guide, then SETTINGS > STEAM ACCOUNT.");
+				else
+					snprintf(row->help, sizeof(row->help), "Press to try again.");
 				break;
 			}
 		}
@@ -5427,8 +5439,16 @@ static void import_finished(int succeeded, const char *error)
 	platform_log("launcher: imported %llu MB of maps", launcher.import_done >> 20);
 	if (launcher.import_kind == PLATFORM_IMPORT_XBOX_DISC)
 	{
+		/* (copied whole, but not the maps the game plays: a disc of
+		another game, or a damaged image. The Xbox row says what is wrong) */
+		if (!xbox_maps_ready())
+		{
+			platform_log("launcher: the copied maps aren't Halo's Xbox maps");
+			set_status(COLOR_AMBER, "The maps were copied, but they aren't Halo's Xbox maps.");
+			return;
+		}
 		set_status(COLOR_GREEN, launcher.import_done ? "Your Xbox maps are in." : "You had these maps already.");
-		if (launcher.screen == _screen_welcome && xbox_maps_ready())
+		if (launcher.screen == _screen_welcome)
 		{
 			char status[sizeof(launcher.status)];
 

@@ -469,8 +469,8 @@ def test_only_operators_turn_hosting_on():
         for path in (ROOT / folder).rglob("*.c"):
             if re.search(r"opence_wire_host_configure\(\s*(?!int)\S", path.read_text(encoding="latin-1")):
                 callers.append(str(path.relative_to(ROOT)))
-    assert sorted(callers) == ["port/linux/game/network_test.c", "port/linux/host/dedicated.c",
-                               "port/linux/host/server_admin.c"], callers
+    assert sorted(callers) == ["port/common/server/host/dedicated.c", "port/common/server/host/server_admin.c",
+                               "port/linux/game/network_test.c"], callers
     game = read("source/networking/opence_wire_game.c")
     rule = re.search(r"int opence_wire_host_round_rule\(.*?\n\}", game, re.S).group(0)
     assert "if (!opence_wire_host.hosts_rules)\n\t\treturn 0;" in rule

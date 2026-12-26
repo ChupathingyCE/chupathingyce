@@ -1,6 +1,6 @@
 """Halo PC's, Custom Edition's and the Mac's game type files (a folder with
 a blam.lst) made game type files (#2110): server_gametype_from_blam
-(port/linux/host/server_config.c) reads each kind's record, and the game's
+(port/common/server/host/server_config.c) reads each kind's record, and the game's
 import (port/common/content/game/gametype_files.c) makes each a file once.
 
 The records here are built from the format's facts (nocti1's HaloCE
@@ -18,6 +18,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = ROOT / "port" / "linux" / "host"
+# (the server's units; their headers are still in HOST)
+HOST_UNITS = ROOT / "port" / "common" / "server" / "host"
 GAMETYPE_FILES = ROOT / "port" / "common" / "content" / "game" / "gametype_files.c"
 
 DRIVER = r"""
@@ -75,7 +77,7 @@ def reader(tmp_path_factory):
     binary = folder / "blam_reader"
     result = subprocess.run(
         [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", f"-I{HOST}", str(driver),
-         str(HOST / "server_config.c"), str(HOST / "command_line.c"), "-o", str(binary)],
+         str(HOST_UNITS / "server_config.c"), str(HOST_UNITS / "command_line.c"), "-o", str(binary)],
         capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 

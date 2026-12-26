@@ -14,6 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = ROOT / "port" / "linux" / "host"
+# (the server's units; their headers are still in HOST)
+HOST_UNITS = ROOT / "port" / "common" / "server" / "host"
 SERVER = ROOT / "server"
 
 DRIVER = r"""
@@ -79,7 +81,7 @@ def reader(tmp_path_factory):
     binary = folder / "reader"
     result = subprocess.run(
         [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", f"-I{HOST}", str(driver),
-         str(HOST / "server_config.c"), str(HOST / "command_line.c"), "-o", str(binary)],
+         str(HOST_UNITS / "server_config.c"), str(HOST_UNITS / "command_line.c"), "-o", str(binary)],
         capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 
@@ -91,7 +93,7 @@ def reader(tmp_path_factory):
 
 
 def builtins():
-    source = (HOST / "server_config.c").read_text()
+    source = (HOST_UNITS / "server_config.c").read_text()
     table = source[source.index("server_builtins[] ="):]
     return set(re.findall(r'\{ "(\w+)",', table[:table.index("\n};")]))
 
@@ -110,12 +112,12 @@ def test_the_example_game_type_reads(reader):
     # (the server's own copy, written at a first start, is this file)
     status, output = reader("example", None)
     assert status == 0 and output == "example_snipers\n" + files[0].read_text()
-    admin = (HOST / "server_admin.c").read_text()
+    admin = (HOST_UNITS / "server_admin.c").read_text()
     first = admin[admin.index("void server_admin_first_start(void)"):]
     first = first[:first.index("\n}\n")]
     # (only into a folder it has just made: never over a host's file)
     assert "if (!CreateDirectoryA(game_path, NULL))\n\t\treturn;" in first and "server_gametype_example_text" in first
-    assert "server_admin_first_start();" in (HOST / "dedicated.c").read_text()
+    assert "server_admin_first_start();" in (HOST_UNITS / "dedicated.c").read_text()
 
 
 def test_every_playlist_names_game_types_the_download_has(reader):
