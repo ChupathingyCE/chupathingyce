@@ -1,0 +1,11 @@
+{
+ "console_pins": 1,
+ "serial": 1,
+ "epoch": 0,
+ "issued": 1798326373,
+ "hosts": {
+  "stats.chupathingy.org": {
+   "current": "9674e3ca08eec5cd68c6102297ba45d56e1ac674356aa7162ef18b1131300358"
+  }
+ }
+}
