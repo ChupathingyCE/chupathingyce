@@ -1,14 +1,14 @@
 /*
 CONTROL_TEST.C
 
-Tests of the dedicated server's command lines (port/linux/host/command_line.c)
+Tests of the dedicated server's command lines (port/common/server/host/command_line.c)
 and its control API's requests, credentials, limits and log
 (server/platform/control_protocol.c), and its web admin page's sessions,
 checks, headers and files (server/platform/control_web.c, with the page's
 files as tools/embed_webui.py embeds them), Delta Control's roles, accounts
 and link (control_roles.c, control_accounts.c, control_link_protocol.c),
 and the server's playlists, game types and settings as text
-(port/linux/host/server_config.c): well-formed input, malformed,
+(port/common/server/host/server_config.c): well-formed input, malformed,
 oversized and cut-short input, and a few thousand random requests (built
 with AddressSanitizer and UndefinedBehaviorSanitizer where the compiler has
 them). Built and run by tools/test_server_control.py; exits nonzero on a

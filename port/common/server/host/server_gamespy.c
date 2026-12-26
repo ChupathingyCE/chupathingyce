@@ -2,7 +2,7 @@
 SERVER_GAMESPY.C
 
 The game's side of the GameSpy-style status queries and master heartbeats
-(port/linux/host/gamespy_listing.c; server/docs/settings.md, "GameSpy
+(port/common/server/host/gamespy_listing.c; server/docs/settings.md, "GameSpy
 status queries"): off unless gamespy_listing is on. Each second the
 server's state goes to the listing's thread: its name, its map as Halo
 Custom Edition names it (an Xbox map as xbox_<map>, a Custom Edition or
@@ -10,7 +10,7 @@ Halo PC map by its own name: the naming the Custom Edition community uses,
 as ugoboom passed on), its game type, its seats and its players.
 
 With ce_joins on as well, the same port answers Halo Custom Edition
-1.0.10's join wire (port/linux/host/ce_transport.c), and Custom Edition
+1.0.10's join wire (port/common/server/host/ce_transport.c), and Custom Edition
 players join the game (server_ce.c) while it plays a Custom Edition map.
 
 The version reported (gamever) is this server's own unless

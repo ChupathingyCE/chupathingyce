@@ -11272,7 +11272,7 @@ boolean carnage_report_read(struct carnage_report *report)
 	return report->row_count > 0;
 }
 
-boolean dedicated_server_active(void); /* (port/linux/host/dedicated.c) */
+boolean dedicated_server_active(void); /* (port/common/server/host/dedicated.c) */
 
 boolean h2_menu_postgame_wanted(void)
 {
