@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "title": "halo2",
+ "language": "en",
+ "serial": 1,
+ "files": [
+  {
+   "kind": "motd",
+   "name": "motd.txt",
+   "size": 74,
+   "sha256": "d612190c6f15f34324bbaed079d9330b1602c3ab6c76d345dae7028a350e65e5"
+  },
+  {
+   "kind": "tips",
+   "name": "tips.txt",
+   "size": 482,
+   "sha256": "07c91b78b38b6a124ab734859fafd82b57e52d882c5f536ef067dfae11f2cc78"
+  }
+ ]
+}
