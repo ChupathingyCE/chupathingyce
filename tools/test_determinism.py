@@ -70,6 +70,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 DEFAULT_MAP = "bloodgulch"
+# the game type every run hosts (--variant: any built-in's name, as
+# debug.network_test takes it: ctf, grifball, gun_game, ...)
+VARIANT = "slayer"
 # the stock maps --save-golden and --golden play, one game each
 GOLDEN_MAPS = ("bloodgulch", "hangemhigh", "chillout", "prisoner", "damnation", "sidewinder")
 DEFAULT_TICKS = 900  # 30 seconds of play
@@ -81,7 +84,10 @@ TIME_LIMIT = 240
 # the ports a host takes: system link's and Delta's (a copy that can't have
 # them makes no server and stops: network_test.c), and how long a copy on
 # 127.0.0.1 waits for another program to let go of them
-GAME_PORTS = (5150, 5160)
+# (HALO_TEST_PORT_BASE=N in this environment: every copy's ports moved to N
+# on, 5150 at N and 5160 at N + 10, so checks on other bases run side by side)
+PORT_BASE = int(os.environ.get("HALO_TEST_PORT_BASE") or 0)
+GAME_PORTS = (PORT_BASE, PORT_BASE + 10) if PORT_BASE else (5150, 5160)
 PORT_WAIT = 600
 PORT_TRIES = 5
 
@@ -134,6 +140,9 @@ def copy_environment(folder, maps, address):
         "HOME": os.path.join(folder, "home"),
         "HALO_DATA_ROOT": os.path.join(folder, "data"),
         "HALO_SAVE_ROOT": os.path.join(folder, "saves"),
+        # (its own settings: on Linux config.toml is otherwise beside the
+        # executable, shared by every copy of the build)
+        "HALO_CONFIG_PATH": os.path.join(folder, "saves", "config.toml"),
         "HALO_UPDATE_AUTO": "false",
         "HALO_DISCORD_APPLICATION": "",
         "HALO_CRASH_REPORTS": "no",
@@ -156,6 +165,8 @@ def copy_environment(folder, maps, address):
     }
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    if PORT_BASE:
+        env["HALO_TEST_PORT_BASE"] = str(PORT_BASE)
     return env
 
 
@@ -184,7 +195,8 @@ def address_turn(address):
         return None
     import fcntl  # (POSIX: the check runs on Linux and macOS)
 
-    lock = open(os.path.join(tempfile.gettempdir(), "chupathingy-test-127.0.0.1.lock"), "w")
+    lock = open(os.path.join(tempfile.gettempdir(), "chupathingy-test-127.0.0.1"
+                             + (f"-{PORT_BASE}" if PORT_BASE else "") + ".lock"), "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -226,7 +238,7 @@ def play(binary, maps, work, name, mode, inputs, game_map, ticks, seed, local_pl
     env = copy_environment(folder, maps, address)
     hashes = os.path.join(folder, "hashes.txt")
     env.update({
-        "HALO_NETWORK_TEST": f"host:{game_map}:slayer",
+        "HALO_NETWORK_TEST": f"host:{game_map}:{VARIANT}",
         # (split screen players join the lobby a second apart, from its
         # second second: network_test.c)
         "HALO_NETWORK_TEST_START": str(HOST_START + local_players),
@@ -511,10 +523,13 @@ def test_recording_keeps_the_host_rule():
 
 
 def main():
+    global VARIANT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", default=os.path.join(ROOT, "build", "linux", "chupathingy"))
     parser.add_argument("--maps", required=True, help="a folder of the stock Xbox maps")
     parser.add_argument("--map", default=DEFAULT_MAP)
+    parser.add_argument("--variant", default=VARIANT,
+        help="the built-in game type the runs host (slayer; ctf, grifball, gun_game, ...)")
     parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--local-players", type=int, default=1, help="split screen players, 1 to 4")
@@ -535,6 +550,7 @@ def main():
     parser.add_argument("--golden", metavar="DIR",
         help="replay the games kept in DIR (--save-golden) with this build: every tick must hash the same")
     args = parser.parse_args()
+    VARIANT = args.variant
     if args.save_golden or args.golden:
         try:
             if args.save_golden:

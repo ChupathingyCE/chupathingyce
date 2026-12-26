@@ -23,6 +23,8 @@ PE = "main_menu/settings_select/player_setup/player_profile_edit"
 UPDATE_CHANNEL_HELP = "Testing gets new features first and may have bugs. Going back waits for the next release."
 YES_NO = [("YES", "true"), ("NO", "false")]
 ON_OFF = [("ON", "true"), ("OFF", "false")]
+# a switch whose OFF draws as the Xbox did (settings_rows.c's xbox_values)
+ON_OFF_XBOX = [("ON", "true"), ("OFF (XBOX)", "false")]
 # the mouse's: 0.1 to 4 in steps of 0.05 (port/linux/src/settings_rows.c)
 SENSITIVITIES = [(f"{step / 20:g}", f"{step / 20:g}") for step in range(2, 81)]
 VOLUMES = [(str(step), f"{step / 10:g}") for step in range(11)]
@@ -71,6 +73,9 @@ SCREENS = {
         # five links end at 341)
         "spacing": 24,
         "help_top": 368,
+        # (the help widget a little higher, room for two lines above the
+        # bar: the main list ends at 341)
+        "help_widget_top": 364,
         # (nested lists of more rows than fit above the help line, which
         # menu_functions.c scrolls: views_scroll)
         "scrolls": ["interface"],
@@ -186,10 +191,10 @@ SCREENS = {
                  None),
                 ("SOFT SHADOWS:", "display.shadow_filtering", ON_OFF,
                  "Soften the edges of object shadows.\nOff draws them sharp.", None),
-                ("CAMO WEAPON FIX:", "display.camo_weapon_fix", ON_OFF,
-                 "Walls never cut your camouflaged weapon.\nOff looks like the Xbox.", None),
-                ("PLASMA SPARKS:", "display.plasma_sparks", ON_OFF,
-                 "Sparks off a live plasma grenade.\nOff looks like the Xbox.", None),
+                ("CAMO WEAPON FIX:", "display.camo_weapon_fix", ON_OFF_XBOX,
+                 "Walls never cut your camouflaged weapon.", None),
+                ("PLASMA SPARKS:", "display.plasma_sparks", ON_OFF_XBOX,
+                 "Sparks off a live plasma grenade.", None),
                 ("FULL MODEL DETAIL:", "display.full_model_detail", ON_OFF,
                  "Always draw models at their highest detail.", None),
                 ("ANISOTROPIC FILTERING:", "display.anisotropic_filtering",
@@ -200,8 +205,8 @@ SCREENS = {
                  "How far the world is drawn.", None),
                 # (port/linux/game/ragdolls.c: the builds with Jolt Physics,
                 # HALO_PORT_RAGDOLLS)
-                ("RAGDOLLS:", "display.ragdolls", ON_OFF,
-                 "Dead bodies fall limp and come to rest.\nOff looks like the Xbox.", "desktop"),
+                ("RAGDOLLS:", "display.ragdolls", ON_OFF_XBOX,
+                 "Dead bodies fall limp and come to rest.", "desktop"),
             ]),
             # (the menus, text, buttons, HUD and scoreboard in one list:
             # more rows than fit above the help line, so it scrolls:
@@ -212,7 +217,7 @@ SCREENS = {
                  [("CHUPATHINGY", "chupathingy"), ("XBOX", "xbox")],
                  "The menus' look. Takes effect on restart.", NOT_CONSOLE),
                 ("TITLE FONT:", "display.title_font", [("CLASSIC", "classic"), ("CYBORG", "cyborg"), ("HALO", "halo")],
-                 "Classic looks like Halo's titles. Cyborg matches\nthe text. Halo makes them from your own Halo files.",
+                 "Classic looks like Halo's titles. Cyborg matches\nthe text. Halo uses your own Halo files.",
                  # (not on the consoles, the Switch included, which have the
                  # classic titles only: HALO_CONSOLE_NO_TITLE_CHOICE)
                  "desktop android"),
@@ -270,7 +275,7 @@ SCREENS = {
                  "With HDR, on an HDR display, show that light\nbrighter than white. From the next start.", "desktop"),
                 ("TONE MAPPING:", "display.hdr_tone_mapping",
                  [("NEUTRAL", "neutral"), ("ACES", "aces"), ("REINHARD", "reinhard")],
-                 "Neutral keeps the picture and rolls off only the\nbrightest parts. ACES is filmic, Reinhard softer.", "desktop"),
+                 "Neutral only rolls off the brightest parts.\nACES is filmic, Reinhard softer.", "desktop"),
                 ("EXPOSURE:", "display.hdr_exposure",
                  [(f"{value:g}", f"{value:g}") for value in (0.5, 0.75, 1, 1.25, 1.5, 2)],
                  "The view's brightness before tone mapping.", "desktop"),
@@ -293,11 +298,11 @@ SCREENS = {
             # (menu_functions.c names ray tracing in its help where it runs)
             ("lighting", "MODERN LIGHTING", "Glow. Off looks like the Xbox.", [
                 ("RAY TRACING:", "display.ray_tracing",
-                 [("OFF", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
-                 "Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox.", "desktop"),
+                 [("OFF (XBOX)", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
+                 "Ray-traced sun shadows of characters and vehicles,\nand AO.", "desktop"),
                 ("RT QUALITY:", "display.ray_tracing_quality",
                  [("AUTO", "auto"), ("LOW", "low"), ("MEDIUM", "medium"), ("HIGH", "high")],
-                 "How much ray tracing costs. Lower is faster and softer.\nAuto is Medium on laptops and handhelds, High elsewhere.",
+                 "Lower is faster and softer.\nAuto is Medium on laptops and handhelds, else High.",
                  "desktop", "rt_quality"),
             ]),
         ],
@@ -309,6 +314,8 @@ SCREENS = {
         # Network Setup's)
         "spacing": 30,
         "help_top": 376,
+        # (room for two lines of help above the bar: the rows end at 338)
+        "help_widget_top": 364,
         "rows": [
             ("MASTER VOLUME:", "audio.volume", VOLUMES, "Adjust the overall volume.", None),
             ("MUSIC VOLUME:", "audio.music_volume", VOLUMES, "Adjust the music volume.", None),
@@ -332,7 +339,7 @@ SCREENS = {
              "Pitch shift of moving sounds, as on the Xbox.", None),
             ("HIT SOUNDS:", "audio.hit_sounds", ON_OFF,
              "A tone when your shot hits another player.", None),
-            # (the mods folder's tag files: port/linux/game/mods.c, docs/mods.md)
+            # (the mods folder's tag files: port/common/content/game/mods.c, docs/mods.md)
             ("MODS:", "game.mods", ON_OFF,
              "Sound tags from the mods folder replace a map's.\nLocal games only.", None),
         ],
@@ -363,7 +370,7 @@ SCREENS = {
             # where ALWAYS can be picked)
             ("MAPS FROM HOSTS:", "network.map_downloads_from_host",
              [("OFF", "off"), ("ASK", "ask"), ("ALWAYS", "always")],
-             "From the host, not us, and we haven't checked them.", "desktop android"),
+             "Maps sent by the host. Not checked.", "desktop android"),
             ("JOIN FROM CLIPBOARD:", "network.join_from_clipboard",
              [("ASK", "ask"), ("ALWAYS", "always"), ("NEVER", "never")],
              "Join a game from an invite link on the clipboard.", NOT_CONSOLE),
@@ -445,7 +452,7 @@ GAMEPAD_ROWS = [
     ("IN-GAME HELP:", "profile.ingame_help", ON_OFF, "Show control hints during play.", None),
 ]
 
-# the controller's GYRO page (gyro aiming: port/linux/src/gyro_aim.c, the
+# the controller's GYRO page (gyro aiming: port/common/input/host/gyro_aim.c, the
 # input.gyro_* settings), the desktop's and Android's. The Switch's port has
 # its own page (its tools/switch_menus.py adds GYRO to CONTROLLER_PAGES and
 # its rows), so this one is left out when CONTROLLER_PAGES has GYRO already
@@ -526,7 +533,8 @@ def _screen(folder: str, spec: dict, rows: list, list_inputs: list, list_handler
                                           ("bitmap", header_bitmap)], [])
     # (a help of its own text, set by its screen's function: help_text)
     lines += _widget(f"{base}/help", [("type", "text"), ("controller", 1), ("left", 68),
-                                      ("top", spec.get("help_top", 350)), ("width", 482), ("height", 60),
+                                      ("top", spec.get("help_widget_top", spec.get("help_top", 350))),
+                                      ("width", 482), ("height", 60),
                                       ("string_list", None if spec.get("help_text") else f"{base}/help_strings"),
                                       ("font", "ui\\large_ui"), ("color", "#FFFFFFFF")], [])
     children = [f'<data input="{name}"/>' for name in list_inputs] + list_handlers
