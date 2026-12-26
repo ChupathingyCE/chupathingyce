@@ -2243,7 +2243,7 @@ static short mpbots_weapon_precision_compute(long definition_index)
 		return _mpbots_precision_none;
 	projectile = projectile_definition_get(trigger->projectile.index);
 	speed = 0.5f * (projectile->projectile.initial_velocity + projectile->projectile.final_velocity);
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 		platform_log("mpbots: trace weapon %s: zoom %d x%.1f-%.1f, %d a shot, projectile %s speed %.2f, error %.3f-%.3f",
 			tag_get_name(definition_index), (int)definition->weapon.zoom_level_count,
 			definition->weapon.zoom_magnification_minimum, definition->weapon.zoom_magnification_maximum,
@@ -2454,7 +2454,8 @@ static void mpbots_item_set_unreachable(struct mpbots_bot *bot, long item_index)
 
 	bot->unreachable_item_indices[slot] = item_index;
 	bot->unreachable_item_until_ticks[slot] = game_time_get() + TICKS_PER_SECOND * 30;
-	bot->unreachable_item_next = (slot + 1) % MPBOTS_UNREACHABLE_ITEMS;	if (getenv("HALO_MPBOT_TRACE"))
+	bot->unreachable_item_next = (slot + 1) % MPBOTS_UNREACHABLE_ITEMS;
+	if (mpbots_tracing())
 	{
 		struct object_datum *item = object_try_and_get(item_index);
 
@@ -3192,7 +3193,7 @@ static void mpbots_prepare_ladders(struct collision_bsp const *bsp)
 				}
 			}
 		}
-		if (getenv("HALO_MPBOT_TRACE"))
+		if (mpbots_tracing())
 		{
 			platform_log("mpbots: trace ladder at (%.1f %.1f) z %.1f to %.1f normal (%.2f %.2f): foot %s (%.1f %.1f %.1f), "
 				"landing %s (%.1f %.1f %.1f)", pieces[index].middle.x, pieces[index].middle.y, pieces[index].low,
@@ -3406,7 +3407,7 @@ static void mpbots_prepare_map(void)
 	}
 	/* (debug: HALO_MPBOT_TRACE, the map's starting locations and netgame
 	flags) */
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 	{
 		for (index = 0; index < scenario->players.count; index++)
 		{
@@ -3458,7 +3459,7 @@ static void mpbots_prepare_map(void)
 				{
 					mpbots_globals.climbable_surfaces++;
 					/* (debug: HALO_MPBOT_TRACE, each one's middle, size and slope) */
-					if (getenv("HALO_MPBOT_TRACE"))
+					if (mpbots_tracing())
 					{
 						real_point3d corners[MPBOTS_SURFACE_CORNERS], middle = { 0.0f, 0.0f, 0.0f };
 						long corner, count = mpbots_surface_corners(bsp, index, corners);
@@ -3782,7 +3783,7 @@ left be, the game's goals rested from, an enemy's place, a roaming place
 static void mpbots_goal_unreachable(struct mpbots_bot *bot, long now)
 {
 	mpbots_globals.play.goals_unreachable++;
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 		platform_log("mpbots: trace bot %ld finds no way to its goal %d at (%.1f %.1f %.1f) region %ld, from (%.1f %.1f %.1f) region %ld",
 			(long)(bot - mpbots_globals.bots) + 1, (int)bot->goal_kind, bot->goal_point.x, bot->goal_point.y, bot->goal_point.z,
 			ai_nav_region(bot->goal_surface_index), bot->last_position.x, bot->last_position.y, bot->last_position.z,
@@ -3846,7 +3847,7 @@ static boolean mpbots_hop_choose(struct mpbots_bot *bot, long start_surface_inde
 	bot->hop_serial = bot->goal_serial;
 	bot->hop_take_tick = 0;
 	bot->hop_jump_tick = 0;
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 	{
 		hop = ai_nav_hop_get(hop_index);
 		platform_log("mpbots: trace bot %ld to hop %ld (kind %d) at (%.1f %.1f %.1f) for goal (%.1f %.1f %.1f), the way %.0f",
@@ -3959,7 +3960,7 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 		boolean guided = ai_nav_guide(start_surface_index, search->goal_surface_index, MPBOTS_GUIDE_REACH, game_time_get(),
 			&way_point, &way_surface_index, &way_hop_index);
 
-		if (getenv("HALO_MPBOT_TRACE"))
+		if (mpbots_tracing())
 		{
 			platform_log("mpbots: trace bot %ld from s%ld (region %ld) to s%ld (%.1f %.1f %.1f) (region %ld, %s): %s (%.1f %.1f %.1f) s%ld hop %ld",
 				(long)(bot - mpbots_globals.bots) + 1, start_surface_index, ai_nav_region(start_surface_index), search->goal_surface_index,
@@ -4024,7 +4025,7 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 				search->goal_surface_index = best_surface;
 				search->guided = TRUE;
 				mpbots_guided_switches++;
-				if (getenv("HALO_MPBOT_TRACE"))
+				if (mpbots_tracing())
 					platform_log("mpbots: trace bot %ld shut in from its goal: to the switch, pressed from (%.1f %.1f %.1f) s%ld, %.1f on",
 						(long)(bot - mpbots_globals.bots) + 1, best_ground.x, best_ground.y, best_ground.z, best_surface, best_walk);
 			}
@@ -4169,7 +4170,7 @@ static boolean mpbots_search_teleporter(struct mpbots_bot *bot, struct mpbots_se
 	if (mpbots_globals.teleporters[best].ladder)
 	{
 		mpbots_globals.ladder_tries++;
-		if (getenv("HALO_MPBOT_TRACE"))
+		if (mpbots_tracing())
 			platform_log("mpbots: trace bot %ld to the ladder at (%.1f %.1f %.1f), for (%.1f %.1f %.1f)", (long)(bot - mpbots_globals.bots) + 1,
 				bot->via_point.x, bot->via_point.y, bot->via_point.z, search->goal_point.x, search->goal_point.y, search->goal_point.z);
 	}
@@ -4450,7 +4451,7 @@ static void mpbots_jump_shortcut(struct mpbots_bot *bot, struct mpbots_search *s
 	bot->hop_take_tick = 0;
 	bot->hop_jump_tick = 0;
 	mpbots_globals.play.jump_shortcuts++;
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 		platform_log("mpbots: trace bot %ld takes hop %ld (kind %d) as a shortcut: %.0f against the walk %.0f",
 			(long)(bot - mpbots_globals.bots) + 1, best, (int)ai_nav_hop_get(best)->kind, (double)best_through, (double)walk);
 	/* (its next search to the hop's entrance, at once) */
@@ -4966,7 +4967,7 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 		to the searches since: the hop failed, the way again next) */
 		if (to_hop && !reached && state->heap_count <= 1 && state->node_count < PATH_NODE_LIST_SIZE)
 		{
-			if (getenv("HALO_MPBOT_TRACE"))
+			if (mpbots_tracing())
 				platform_log("mpbots: trace bot %ld finds no way to hop %ld's entrance (%.1f %.1f %.1f) s%ld from (%.1f %.1f %.1f) s%ld",
 					(long)(bot - mpbots_globals.bots) + 1, bot->hop_index, search->goal_point.x, search->goal_point.y,
 					search->goal_point.z, search->goal_surface_index, search->start_point.x, search->start_point.y,
@@ -5814,7 +5815,7 @@ static boolean mpbots_powerup_goal(struct mpbots_bot *bot, struct unit_datum *un
 			/* (gone as the bot stood at it: taken) */
 			if (bot->item_last_distance < 1.5f)
 				mpbots_globals.powerups_taken[bot->item_powerup]++;
-			if (getenv("HALO_MPBOT_TRACE"))
+			if (mpbots_tracing())
 				platform_log("mpbots: trace bot %ld powerup %d gone, %.1f away, body %.2f", (long)(bot - mpbots_globals.bots) + 1,
 					(int)bot->item_powerup, bot->item_last_distance, body);
 			bot->goal_kind = _mpbots_goal_none;
@@ -5844,7 +5845,7 @@ static boolean mpbots_powerup_goal(struct mpbots_bot *bot, struct unit_datum *un
 			bot->item_powerup = _mpbots_powerup_none;
 			return FALSE;
 		}
-		if (getenv("HALO_MPBOT_TRACE"))
+		if (mpbots_tracing())
 			platform_log("mpbots: trace bot %ld powerup %d given up, %.1f away, body %.2f, %s", (long)(bot - mpbots_globals.bots) + 1,
 				(int)bot->item_powerup, distance, body, now >= bot->item_deadline_tick ? "late" :
 				bot->item_arrived_tick ? "stood at it" : "whole");
@@ -5931,7 +5932,7 @@ static boolean mpbots_powerup_goal(struct mpbots_bot *bot, struct unit_datum *un
 	bot->item_last_distance = mpbots_distance3d(&mpbots_powerups.items[best].position, position);
 	bot->item_arrived_tick = 0;
 	mpbots_globals.powerups_sought[bot->item_powerup]++;
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 		platform_log("mpbots: trace bot %ld goes for powerup %d at (%.1f %.1f %.1f), %.1f away, body %.2f%s",
 			(long)(bot - mpbots_globals.bots) + 1, (int)bot->item_powerup, mpbots_powerups.items[best].position.x,
 			mpbots_powerups.items[best].position.y, mpbots_powerups.items[best].position.z, bot->item_last_distance, body,
@@ -6204,7 +6205,7 @@ static boolean mpbots_spawn_goal(struct mpbots_bot *bot, struct unit_datum *unit
 		mpbots_globals.powerups_sought[_mpbots_powerup_overshield]++;
 	else if (mpbots_spawns.spawns[best].kind == _mpbots_spawn_camouflage)
 		mpbots_globals.powerups_sought[_mpbots_powerup_camouflage]++;
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 		platform_log("mpbots: trace bot %ld goes for spawn %ld (%s)%s, %.1f away, score %.1f", bot_index + 1, best + 1,
 			tag_get_name(mpbots_spawns.spawns[best].definitions[0]), mpbots_spawns.spawns[best].object_index == NONE ? ", to wait" : "",
 			(double)mpbots_distance3d(&mpbots_spawns.spawns[best].ground, position), (double)best_score);
@@ -6393,7 +6394,7 @@ static void mpbots_hop_begin(struct mpbots_bot *bot, long now)
 	}
 	bot->hop_take_tick = now;
 	bot->hop_jump_tick = 0;
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 		platform_log("mpbots: trace bot %ld takes hop %ld (kind %d%s) at tick %ld from (%.2f %.2f %.2f) over (%.2f %.2f %.2f) to (%.2f %.2f %.2f)",
 			(long)(bot - mpbots_globals.bots) + 1, bot->hop_index, (int)hop->kind, hop->needs_jump ? ", jumped" : "", now,
 			hop->entrance.x, hop->entrance.y, hop->entrance.z, hop->edge.x, hop->edge.y, hop->edge.z, hop->exit.x, hop->exit.y,
@@ -6415,7 +6416,7 @@ static void mpbots_hop_end(struct mpbots_bot *bot, long hop_index, long unit_ind
 		ai_nav_region(hop->entrance_surface_index) != ai_nav_region(hop->exit_surface_index)));
 
 	ai_nav_hop_result(hop_index, taken, now);
-	if (getenv("HALO_MPBOT_TRACE") && hop)
+	if (mpbots_tracing() && hop)
 		platform_log("mpbots: trace bot %ld hop %ld (kind %d) %s at (%.1f %.1f %.1f), landing (%.1f %.1f %.1f)",
 			(long)(bot - mpbots_globals.bots) + 1, hop_index, (int)hop->kind, taken ? "taken" : "failed", ground.x, ground.y,
 			ground.z, hop->exit.x, hop->exit.y, hop->exit.z);
@@ -6578,7 +6579,7 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 			}
 			else
 				mpbots_globals.teleporters[ladder].failures++;
-			if (getenv("HALO_MPBOT_TRACE"))
+			if (mpbots_tracing())
 				platform_log("mpbots: trace bot %ld off the ladder at (%.1f %.1f %.1f), top %.1f, after %.1f s", (long)(bot - mpbots_globals.bots) + 1,
 					position->x, position->y, position->z, mpbots_globals.teleporters[ladder].top_z,
 					(real)(now - bot->via_climb_tick) / TICKS_PER_SECOND);
@@ -7252,7 +7253,7 @@ static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *ti
 			tick->flags |= FLAG(_unit_control_throw_grenade_bit);
 			bot->grenade_press_tick = now;
 			mpbots_globals.play.grenades_by_reason[bot->grenade_reason]++;
-			if (getenv("HALO_MPBOT_TRACE"))
+			if (mpbots_tracing())
 				platform_log("mpbots: trace bot %ld throws a grenade (%d, why %d) at tick %ld from (%.2f %.2f %.2f) to (%.2f %.2f %.2f) "
 					"pitch %.0f", (long)(bot - mpbots_globals.bots) + 1, (int)bot->grenade_type, (int)bot->grenade_reason, now,
 					tick->position.x, tick->position.y, tick->position.z, bot->grenade_point.x, bot->grenade_point.y,
@@ -8592,7 +8593,7 @@ static void mpbots_bot_drive(struct mpbots_bot *bot, struct mpbots_tick *tick, l
 			too, as a bot on foot learns them when its path finds no way) */
 			if (bot->ride_stuck_count >= 1)
 				mpbots_paths_learn(&vehicle->object.position, &bot->goal_point);
-			if (getenv("HALO_MPBOT_TRACE"))
+			if (mpbots_tracing())
 			{
 				platform_log("mpbots: trace bot %ld stuck %d driving at (%.1f %.1f %.1f) heading %.0f yaw %.0f: %s %s %s",
 					(long)(bot - mpbots_globals.bots) + 1, (int)bot->ride_stuck_count + 1, vehicle->object.position.x,
@@ -8845,7 +8846,7 @@ static void mpbots_bot_ride(struct mpbots_bot *bot, struct mpbots_tick *tick, lo
 		if (bot->ride_turret)
 			mpbots_globals.turret_entries++;
 		/* (debug: HALO_MPBOT_TRACE, a turret's gun) */
-		if (bot->ride_turret && getenv("HALO_MPBOT_TRACE") && mpbots_current_weapon(vehicle) != NONE)
+		if (bot->ride_turret && mpbots_tracing() && mpbots_current_weapon(vehicle) != NONE)
 		{
 			long gun_index = mpbots_current_weapon(vehicle);
 			struct weapon_definition *gun = weapon_definition_get(weapon_get(gun_index)->definition_index);
@@ -9060,7 +9061,7 @@ static void mpbots_vehicle_list(void)
 		}
 		if (index < kinds)
 			counts[index]++;
-		if (getenv("HALO_MPBOT_TRACE"))
+		if (mpbots_tracing())
 			platform_log("mpbots: trace vehicle %s at (%.1f %.1f %.1f), bounding radius %.2f, pathfinding radius %.2f",
 				tag_get_name(vehicle->definition_index), vehicle->object.position.x, vehicle->object.position.y,
 				vehicle->object.position.z, vehicle->object.bounding_sphere_radius,
@@ -9112,7 +9113,7 @@ static void mpbots_vehicle_census(void)
 	}
 	for (index = 0; index < NUMBER_OF_BOTS_EXITS; index++)
 		exits += mpbots_globals.vehicle_exits[index];
-	if (getenv("HALO_MPBOT_TRACE"))
+	if (mpbots_tracing())
 	{
 		char line[200];
 		int length = 0;
@@ -9147,6 +9148,17 @@ static void mpbots_vehicle_census(void)
 }
 
 /* (debug) HALO_MPBOT_TRACE=<seconds>: each bot's state that often */
+/* port: the debug trace's switch (HALO_MPBOT_TRACE), read once rather than at each
+place that logs, many of them each tick (mpbots_tactics.h) */
+boolean mpbots_tracing(void)
+{
+	static long tracing = -1;
+
+	if (tracing < 0)
+		tracing = getenv("HALO_MPBOT_TRACE") ? 1 : 0;
+	return tracing ? TRUE : FALSE;
+}
+
 static void mpbots_bot_trace(struct mpbots_bot *bot, long bot_index, struct mpbots_tick *tick)
 {
 	static long trace = -1;
@@ -9604,7 +9616,7 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 			ai_nav_hop_result(bot->hop_via, mpbots_distance3d(&tick.position, &hop->exit) < 2.5f ||
 				(ai_nav_region(surface_index) != NONE &&
 					ai_nav_region(surface_index) == ai_nav_region(hop->exit_surface_index)), tick.now);
-			if (getenv("HALO_MPBOT_TRACE"))
+			if (mpbots_tracing())
 				platform_log("mpbots: trace bot %ld through hop %ld (kind %d) at (%.1f %.1f %.1f) region %ld, its exit's %ld",
 					bot_index + 1, bot->hop_via, (int)hop->kind, tick.position.x, tick.position.y, tick.position.z,
 					ai_nav_region(surface_index), ai_nav_region(hop->exit_surface_index));

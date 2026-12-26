@@ -363,5 +363,7 @@ extern struct mpbots_tactics_counts mpbots_tactics_counts;
 const char *config_string(char const *name);
 void platform_log(char const *format, ...);
 unsigned long long mpbots_time_us(void);
+/* whether HALO_MPBOT_TRACE is set, read once (mpbots.c) */
+boolean mpbots_tracing(void);
 
 #endif
