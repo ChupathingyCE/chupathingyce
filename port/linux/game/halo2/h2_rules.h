@@ -94,6 +94,9 @@ void h2_rules_variant_defaults(struct game_variant *variant);
 /* (the pregame lobby) the same before any level is loaded, in Halo 2 mode:
 FALSE when the variant is not a stock game type */
 boolean h2_rules_variant_shown(struct game_variant *variant);
+/* (h3_gametypes.c, a game type named in Halo 2 mode) the same from the
+moment it is named, so the game list and the game agree */
+void h2_rules_variant_named(struct game_variant *variant);
 /* the time limit in minutes a game plays to: the options' (MCC's default
 Halo 2 variants have none) */
 short h2_rules_time_limit(short options_time_limit);
