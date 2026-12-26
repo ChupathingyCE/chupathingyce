@@ -2166,9 +2166,22 @@ static wchar_t const *scoreboard_player_name(
 	with_codes[length] = 0;
 	if (scoreboard_names_keep_codes)
 	{
+		boolean coded = FALSE;
+		long index;
+
 		length = MIN(length, size - 1);
 		csmemcpy(buffer, with_codes, length * sizeof(wchar_t));
 		buffer[length] = 0;
+		/* (a name with codes ends with "^;", the line's own color back for
+		the words after it: "BluHost died") */
+		for (index = 0; index + 1 < length; index++)
+			coded |= buffer[index] == L'^' && buffer[index + 1] != L'^';
+		if (coded && length + 2 < size)
+		{
+			buffer[length] = L'^';
+			buffer[length + 1] = L';';
+			buffer[length + 2] = 0;
+		}
 		return buffer;
 	}
 	chat_plain_name(with_codes, buffer, size);
