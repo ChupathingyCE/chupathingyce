@@ -2852,7 +2852,7 @@ symbols in this file:
 #include "mcc_scripts.h"
 #include "mcc_syntax.h"
 #include "lua_scripting.h" /* port: Lua's execute_script functions (port/linux/game/lua_scripting.c) */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 
 /* ---------- constants */
 
@@ -3393,7 +3393,7 @@ struct hud_waypoint_arrow_definition
 typedef void (*hs_token_enumerator)(
 	void);
 
-/* port: the mods folder's console functions (port/linux/game/mods.c) */
+/* port: the mods folder's console functions (port/common/content/game/mods.c) */
 #ifdef HALO_MODS
 #define HS_MODS_FUNCTIONS 3
 #else
@@ -3675,7 +3675,7 @@ boolean hs_scenario_postprocess(
 #define MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO 19001
 /* port: OpenSauce's maps' (1.5 times as many: blam_memory_upgrades.hpp), read
 for a map read with OpenSauce's memory upgrades, and in SPV3 mode
-(port/linux/game/opensauce_maps.c); the tables kept per node below are sized
+(port/common/modes/opensauce/game/opensauce_maps.c); the tables kept per node below are sized
 for them */
 #define OPENSAUCE_HS_SYNTAX_NODES_PER_SCENARIO 28501
 #if defined(HALO_64BIT) && !defined(HALO_WINDOW_TRANSLATED)
@@ -3692,13 +3692,19 @@ for them */
 #include "input/input_abstraction.h"
 #include "opensauce.h"
 #endif
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 /* port: the console's stand-in array (hs_allocate) */
 #define HS_SYNTAX_STAND_IN_NODES 2048
 /* port: the size of the "hs globals" array (hs_runtime_initialize), which
 holds the external globals and the map's */
 #define MAXIMUM_HS_GLOBALS 0x400
 /* port: the scripts block's maximum (hs_scripts_block) */
-#define MAXIMUM_HS_SCRIPTS_PER_SCENARIO 512
+#define MAXIMUM_HS_SCRIPTS_PER_SCENARIO HALO2_ELSE(1024, 512)
+/* port: the scripts a scenario may have in this game (Halo 1 games keep 512 in every build; the bit vector has
+room for the modes' 1024) */
+#define HS_SCRIPTS_LIMIT HALO2_ELSE((HALO2_MODE() ? 1024 : 512), 512)
 
 /* port: a script node's flags (as hs_compile.c and hs_runtime.c have them) */
 enum
@@ -13822,7 +13828,7 @@ static struct hs_function_definition const physics_get_gravity_definition=
 
 #ifdef HALO_MODS
 /* port: the mods' tags played over the map's on this machine (the mods
-folder: port/linux/game/mods.c), at the console */
+folder: port/common/content/game/mods.c), at the console */
 void mods_reload(void);
 void mods_enable(boolean enabled);
 void mods_list(void);
@@ -13877,12 +13883,12 @@ long const hs_function_table_count= 418;
 #endif
 
 /* port: OpenSauce's functions and globals (a map with an OpenSauce header
-only: port/linux/game/opensauce_scripts.c); a build without them gets the
+only: port/common/modes/opensauce/game/opensauce_scripts.c); a build without them gets the
 header's empty ones, which hs_scenario_postprocess counts too */
 #include "opensauce_scripts.h"
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 /* port: Stubbs the Zombie's functions, a table of their own after Halo's
-(Stubbs mode only: port/linux/game/stubbs_functions.c) */
+(Stubbs mode only: port/common/modes/stubbs/game/stubbs_functions.c) */
 #include "stubbs_mode.h"
 #include "stubbs_functions.h"
 #include "stubbs_campaign.h" /* (the map_name allowance) */
@@ -14657,7 +14663,7 @@ static char const *hs_scenario_syntax_data_problem(
 	byte const *address = (byte const *)xbox_pointer(scenario->hs_syntax_data.address);
 	struct data_array *data = (struct data_array *)address;
 
-	if (scenario->hs_syntax_data.size != syntax_data_size)
+	if (scenario->hs_syntax_data.size != syntax_data_size HALO2(&& !HALO2_SCRIPTS_LEVEL()))
 		return "its size isn't a script node array's";
 	if (!tag_cache ||
 		!scenario->hs_syntax_data.address ||
@@ -14702,7 +14708,7 @@ static char const *hs_scenario_syntax_data_problem(
 	as a Custom Edition map's is above: other builds' tools (Halo 1: NHE's
 	maps, for one) left it so, and the Xbox's game ran them */
 	if (data->signature != 'd@t@' ||
-		data->maximum_count != MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO ||
+		(data->maximum_count != MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO HALO2(&& !HALO2_SCRIPTS_LEVEL())) ||
 		data->size != sizeof(struct hs_syntax_node))
 	{
 		return "its header isn't a script node array's";
@@ -14880,6 +14886,39 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 /* port: whether the map whose scripts are checked is a downloaded one
 (hs_scenario_functions_check) */
 static boolean hs_scenario_downloaded = FALSE;
+
+static boolean hs_name_listed_any_case(
+	char const *name,
+	char const *const *list)
+{
+	for (; name && *list; list++)
+	{
+		if (!_stricmp(name, *list))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
+/* port: whether the loaded map's scripts may not call or set this name
+(the lists above and hs_external_global_name_denied_to_maps): asked for
+what a map's Lua script hands to the console's compiler (lua_scripting.c),
+so both kinds of script a map brings are held to the same lists. The
+console's names are found in any case, so these are too. cond is left out:
+the console compiles it to if */
+boolean hs_name_denied_to_map_scripts(
+	char const *name)
+{
+	if (!name || !_stricmp(name, "cond"))
+		return FALSE;
+	if (hs_name_listed_any_case(name, hs_functions_denied_to_maps) || hs_external_global_name_denied_to_maps(name))
+		return TRUE;
+	if (hs_scenario_downloaded && (hs_name_listed_any_case(name, hs_functions_denied_to_downloaded_maps) ||
+		hs_name_listed_any_case(name, hs_globals_denied_to_downloaded_maps)))
+		return TRUE;
+
+	return FALSE;
+}
 
 #ifdef HALO_CUSTOM_EDITION
 /* port: the gameplay settings a map's scripts may set (rider_ejection,
@@ -15446,7 +15485,7 @@ boolean hs_scenario_script_disabled(
 	short script_index)
 {
 	return script_index>=0 &&
-		script_index<MAXIMUM_HS_SCRIPTS_PER_SCENARIO &&
+		script_index<HS_SCRIPTS_LIMIT &&
 		BIT_VECTOR_TEST_FLAG(hs_scenario_disabled_scripts, script_index);
 }
 
@@ -15892,7 +15931,7 @@ long hs_function_count(
 
 struct hs_function_definition *hs_function_get(
 	short function_index)
-{
+{ HALO2_HOOK_HS_FUNCTION(function_index);
 	{
 		struct hs_function_definition *mcc_function = mcc_script_function(function_index);
 		if (mcc_function)
@@ -15977,7 +16016,7 @@ short hs_find_global_by_name(
 		}
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 		/* port: OpenSauce's and Halo PC's that an OpenSauce map's scripts
-		use, after the scenario's (port/linux/game/opensauce_scripts.c) */
+		use, after the scenario's (port/common/modes/opensauce/game/opensauce_scripts.c) */
 		global_index = opensauce_script_global_find(name);
 		if (global_index != NONE)
 			return (short)(scenario->hs_globals.count + global_index) & ~0x8000;
@@ -17635,17 +17674,24 @@ HS_EVALUATE_VOID_FROM_ARGUMENTS(player_add_equipment_evaluate, struct hs_argumen
 HS_EVALUATE_VOID_FROM_ARGUMENTS(debug_player_teleport_evaluate, struct hs_arguments_short_word, (debug_player_teleport(arguments->value0, arguments->value1)))
 /* port: map_name. While SPV3's own ui is loaded, only a level of
 maps_spv3 (spv3a10, which is spv3a10@ce here); any other name is dropped
-and said once (spv3_mode_level_name) */
+and said once (spv3_mode_level_name). In a level, SPV3 mode's levels name
+the next one the same way (spv3a30 at the end of spv3a10): a plain name of
+maps_spv3's levels is that level, any other name is left as it is */
 static void hs_map_name_set(
 	char const *map_name)
 {
 #ifdef HALO_MAP_LIST
+	char level[64];
+
 	if (hs_scenario_spv3_ui)
 	{
-		char level[64];
-
 		if (spv3_mode_level_name(map_name, level, sizeof(level)))
 			main_set_map_name(level);
+		return;
+	}
+	if (spv3_mode_active() && spv3_mode_level_find(map_name, level, sizeof(level)))
+	{
+		main_set_map_name(level);
 		return;
 	}
 #endif
@@ -17913,7 +17959,7 @@ boolean hs_scenario_postprocess(
 	whose globals aren't so runs no scripts. The shipped maps' all are, and
 	have far fewer */
 	/* port: (and room for OpenSauce's, on an OpenSauce map:
-	port/linux/game/opensauce_scripts.c) */
+	port/common/modes/opensauce/game/opensauce_scripts.c) */
 	if (scenario->hs_globals.count<0 ||
 		scenario->hs_globals.count>MAXIMUM_HS_GLOBALS-hs_external_global_count-opensauce_script_global_count())
 	{
@@ -17947,19 +17993,19 @@ boolean hs_scenario_postprocess(
 	hs_scenario_functions_check marks them by has room for). The shipped
 	maps' most is d40's 297 */
 	if (scenario->hs_scripts.count<0 ||
-		scenario->hs_scripts.count>MAXIMUM_HS_SCRIPTS_PER_SCENARIO)
+		scenario->hs_scripts.count>HS_SCRIPTS_LIMIT)
 	{
 		error(_error_log, "the scenario has %ld scripts, more than the %d there is room for; its scripts won't run",
 			scenario->hs_scripts.count,
-			MAXIMUM_HS_SCRIPTS_PER_SCENARIO);
+			HS_SCRIPTS_LIMIT);
 		hs_scenario_scripts_disable(scenario);
 	}
 #ifdef HALO_ADDRESS_TRANSLATED
 	hs_syntax_data = (struct data_array *)xbox_pointer(scenario->hs_syntax_data.address);
-	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array));
+	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array)); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
 #else
 	hs_syntax_data = (struct data_array *)scenario->hs_syntax_data.address;
-	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array);
+	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: the Halo PC globals the map's scripts name, as they load, while
@@ -17996,6 +18042,12 @@ boolean hs_scenario_postprocess(
 #ifdef HALO_CUSTOM_EDITION
 		extern boolean cache_file_tags_are_ce(void);
 		short priority = cache_file_tags_are_ce() ? _error_silent : _error_immediate;
+#ifdef HALO_HALO2
+		/* (and a Halo 2 level's, made from its MCC map, the same way for now:
+		port/linux/game/halo2_mode.c) */
+		if (halo2_mode_active())
+			priority = _error_silent;
+#endif
 #else
 		short priority = _error_immediate;
 #endif
@@ -18111,7 +18163,43 @@ static boolean hs_expression_changes_no_game(
 	return TRUE;
 }
 
-boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+/* port: whether an expression names a cheat (a cheat_ function or global,
+"set cheat_jetpack true" too, in either case) */
+static boolean hs_expression_names_cheat(
+	char const *expression)
+{
+	char const *character = expression;
+
+	while (*character)
+	{
+		char const *start;
+
+		if (*character == '"')
+		{
+			character = strchr(character + 1, '"');
+			if (!character)
+				return FALSE;
+			character++;
+			continue;
+		}
+		if (isspace((unsigned char)*character) || *character == '(' || *character == ')')
+		{
+			character++;
+			continue;
+		}
+		start = character;
+		while (*character && !isspace((unsigned char)*character) && *character != '(' && *character != ')' &&
+			*character != '"')
+		{
+			character++;
+		}
+		if (character - start > 6 && !_strnicmp(start, "cheat_", 6))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+boolean shadowrun_mode_active(void); /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 static boolean hs_compile_and_evaluate_command(
 	char const *expression);
@@ -18168,8 +18256,17 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: SPV3's maps take no cheats, typed, bound or from a script's
+	execute_script (cheats.c's cheats_refused_on_map); its map's own scripts
+	never come here */
+	if (cheats_refused_on_map() && hs_expression_names_cheat(expression))
+	{
+		console_warning(CHEATS_REFUSED_ON_MAP_TEXT);
+		error(_error_log, "cheats: \"%s\" refused (an SPV3 map)", expression);
+		return FALSE;
+	}
 	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
-	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
+	(port/common/modes/shadowrun/game/shadowrun_mode.c); elsewhere they are unknown, as before */
 	if (shadowrun_mode_active())
 	{
 		/* port: the prototype's cheats, Halo's debug teleport and every
@@ -18216,7 +18313,7 @@ static boolean hs_compile_and_evaluate_command(
 		}
 		/* port: the Shadowrun prototype's unused content: "shadowrun_spawn
 		<tag path>|list" and "shadowrun_recording <name>|list [object]"
-		(port/linux/game/shadowrun_abilities.c) */
+		(port/common/modes/shadowrun/game/shadowrun_abilities.c) */
 		{
 			char const *text = hs_host_player_command(expression, "shadowrun_spawn");
 			boolean shadowrun_abilities_spawn_command(char const *arguments);
@@ -18229,7 +18326,7 @@ static boolean hs_compile_and_evaluate_command(
 				return TRUE;
 		}
 		/* port: the Shadowrun prototype's "ai_drop_equipment_when_dead <ai>
-		<type>" (its 0xB0EE0: port/linux/game/shadowrun_abilities.c) */
+		<type>" (its 0xB0EE0: port/common/modes/shadowrun/game/shadowrun_abilities.c) */
 		{
 			char const *text = hs_host_player_command(expression, "ai_drop_equipment_when_dead");
 
@@ -18241,7 +18338,7 @@ static boolean hs_compile_and_evaluate_command(
 			}
 		}
 		/* port: the Shadowrun prototype's "cheats_loadout <n>" (its 0xAFFB0:
-		port/linux/game/shadowrun_abilities.c), no script's there */
+		port/common/modes/shadowrun/game/shadowrun_abilities.c), no script's there */
 		{
 			char const *text = hs_host_player_command(expression, "cheats_loadout");
 
@@ -18255,7 +18352,7 @@ static boolean hs_compile_and_evaluate_command(
 	}
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls' commands ("ragdolls stats", and with
-	debug.ragdolls the tests': port/linux/game/ragdolls.c), which are no
+	debug.ragdolls the tests': port/common/modes/ragdolls/game/ragdolls.c), which are no
 	script's */
 	{
 		char const *text = hs_host_player_command(expression, "ragdolls");
@@ -18266,7 +18363,7 @@ static boolean hs_compile_and_evaluate_command(
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's commands ("forge start bloodgulch", "forge spawn <name>"
-	...: port/linux/game/forge.c), which are no script's; a local game's
+	...: port/common/modes/forge/game/forge.c), which are no script's; a local game's
 	alone (forge.c refuses the rest) */
 	{
 		char const *text = hs_host_player_command(expression, "forge");
@@ -18515,3 +18612,15 @@ static boolean hs_compile_and_evaluate_command(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: whether a map's scripts may call this engine's
+function (hs_function_allowed_in_maps) - a Halo 2 level's scripts are given
+this engine's functions where they may (h2_scripts.c), as Project Ark's */
+boolean hs_function_allowed_in_map_scripts(
+	short function_index)
+{
+	/* the map script allow-lists are gone: any function in the table */
+	return function_index >= 0 && function_index < hs_function_table_count;
+}
+#endif

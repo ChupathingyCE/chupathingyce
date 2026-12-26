@@ -18,8 +18,7 @@ ninja            # the game for the computer you're on
 | `ninja windows` | `build/windows/chupathingy.exe` | [port/windows/README.md](../port/windows/README.md) |
 | `ninja windows64` | `build/windows64/chupathingy.exe`, the 64-bit game | [port/windows/README.md](../port/windows/README.md#64-bit) |
 | `ninja freebsd64` | `build/freebsd64/chupathingy`, on FreeBSD | [port/unix/README.md](../port/unix/README.md) |
-| `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#the-native-64-bit-build) |
-| `ninja android_apk` | the older Android build, no longer released | [port/android/README.md](../port/android/README.md) |
+| `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#build-and-install-the-app) |
 | `ninja server` | `build/server-<arch>/chupathingyce-server`, the dedicated server (Linux) | [server/docs/building.md](../server/docs/building.md) |
 | `ninja server-windows64` | `build/server-windows64/chupathingyce-server.exe`, the dedicated server for 64-bit Windows, on Windows | [server/docs/building.md](../server/docs/building.md) |
 
@@ -29,24 +28,35 @@ Useful `configure.py` options:
 | --- | --- |
 | `--release` | A release build, as players get. Without it, a failed check stops the game. |
 | `--portable` | A Linux or Windows build that runs on any x86-64 computer, or a universal Mac application, to give to others. The Linux builds also run on older distributions and on SteamOS: refer to "Portable build" in [port/linux/README.md](../port/linux/README.md#portable-build). |
-| `--no-game-browser` | Leaves out the server list, stats and dedicated servers. |
-| `--packaged` | A build for a package manager: it never updates itself, and on Linux keeps its data and settings in `~/.local/share/chupathingyce` ([docs/install.md](install.md#package-managers)). |
-| `--pgo=off`, `--lto=off` | Faster builds, without profile-guided or link-time optimisation. |
+| `--no-game-browser` | Leaves out the game list and server browser (on in every build unless you pass this; the dedicated server always has it). |
+| `--without-bgfx` | The 64-bit desktop builds without the bgfx renderer (Metal on macOS, Vulkan or Direct3D elsewhere). The default renderer on those builds is bgfx, and OpenGL one setting away; without bgfx it is OpenGL. The first build fetches bgfx at pinned commits. |
+| `--without-ffmpeg` | Leaves FFmpeg out, so the game skips the movies. |
+| `--without-ragdolls` | The desktop builds without ragdolls and the Jolt Physics they need, for a toolchain that can't build Jolt. |
+| `--lto={full,thin,off}` | Link-time optimisation. `full` is the default; `thin` links in parallel. |
+| `--pgo[={use,train,off}]` | Profile-guided optimisation. `use` is the default (the profiles in `pgo/`); `train` records a new profile from a build that plays every campaign level, which needs the game data and a display. |
+| `--linux-cc BINARY`, `--compiler-launcher BINARY` | The compiler for the Linux builds and the server, and a program that runs each compile (ccache). |
+| `--halo2` | Halo 2 and Halo 3 modes (Project Ark's units). The 64-bit desktop releases, the Android app (android64) and a Halo 2 server are built with it. Off by default. |
+| `--server-module DIR` | The dedicated server with a server module's units: every C file under `DIR`, with the defines in `DIR/server_module.json`. A module lives in its own repository with the game as a submodule. See [server/docs/building.md](../server/docs/building.md). |
+| `--android-ndk DIR`, `--android-guest-cc BINARY`, `--android-vulkan-validation` | The Android NDK, the clang for the Switch port's guest, and the Vulkan validation layer in the app (adds about 30 MB). |
+| `--console-limits`, `--window-rebase` | Desktop test builds of a console's side: [below](#desktop-test-builds-of-a-consoles-side). |
 
+`python3 configure.py --help` lists every option.
+| `--packaged` | A build for a package manager: it never updates itself, and on Linux keeps its data and settings in `~/.local/share/chupathingyce` ([docs/install.md](install.md#package-managers)). |
 The console ports (original Xbox, Xbox 360, Switch, Wii U, PS3) are built from their own
 repositories, with this one as a submodule: [Console ports](#console-ports), below.
 
 The iPhone, iPad and Apple TV builds come from `port/ios` (`ninja ios` and
-`ninja tvos`, with `configure.py --console-port port/ios`), on a Mac with
-Xcode: see [port/ios/README.md](../port/ios/README.md). They aren't in the
+`ninja tvos`, with `configure.py --console-port port/ios` and an SDL3 built
+for iOS), on a Mac with Xcode: see [port/ios/README.md](../port/ios/README.md). They aren't in the
 nightlies or releases yet.
 
 The version being made is in `VERSION`. Releases are built and published by
 the project's release workflow; the builds on this repository's Actions page
 are for checking changes. A pull request gets a quick check (the Linux
-build, the tests and the 64-bit Linux server); every platform builds on
-`main` a few times a day, once for however many merges landed. Debug builds
-are made only for nightlies, test builds and releases. See [ci.md](ci.md).
+build, the tests and the 64-bit Linux server). Every platform builds in the
+nightly, in test builds and in releases, and by hand on any branch. Debug
+builds are made only for nightlies, test builds and releases. See
+[ci.md](ci.md).
 
 ## Console ports
 
@@ -57,7 +67,7 @@ the build's generic side (`tools/console_build.py`).
 
 | Repository | Console | Status | Maintained by |
 | --- | --- | --- | --- |
-| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16, with Halo CE+ Xbox maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
+| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16 (8 online), with Halo CE+ Xbox maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
 | [ChupathingyCE/warthog-360](https://github.com/ChupathingyCE/warthog-360) | Xbox 360 | Test builds: RGH/JTAG or a softmod (BadUpdate, BadAvatar); testers play them on real consoles, multiplayer first, up to 32 players; [releases](https://github.com/ChupathingyCE/warthog-360/releases) | Milenko |
 | [ChupathingyCE/warthog-switch](https://github.com/ChupathingyCE/warthog-switch) | Switch | Working: boots and plays on Switch hardware; [releases](https://github.com/ChupathingyCE/warthog-switch/releases) | [thelinkin3000](https://github.com/thelinkin3000) |
 | [ChupathingyCE/warthog-wiiu](https://github.com/ChupathingyCE/warthog-wiiu) | Wii U | Plays on hardware and joins servers online; [public test builds](https://github.com/ChupathingyCE/warthog-wiiu/releases) | Milenko |

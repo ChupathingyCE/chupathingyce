@@ -143,12 +143,36 @@ short ui_map_list_text_index(short text);
 short ui_map_list_picture_index(long row);
 /* the bitmap of a frame of this list's, or NULL for ui.map's */
 struct bitmap_data *ui_map_list_picture(short frame_index);
+/* Halo PC's picture of a row of its profile settings (frame of its ui.map's
+...\player_profile_edit\profile_options: 4 the speakers, 5 the monitor, 6
+the tower with network callouts, 8 the tower with an arrow), read from the
+player's Custom Edition ui.map and bitmaps.map, as a frame for
+ui_map_list_picture: NONE without them */
+short ui_map_list_profile_picture_index(short frame);
 /* an MCC catalog map's frame (MCC_MAPS_FIRST_DISPLAY_INDEX and up): its
 catalog index, whose own picture (its package's, else Steam's picture of
 its Workshop item) mcc_menu_preview_draw draws; NONE for another frame */
 short ui_map_list_mcc_picture(short frame_index);
+/* the site's picture of a map that has none of its own (a custom map's, a
+map pack's, Halo PC's without Halo PC's ui.map: map_art.h; builds with the
+game list): a frame of its own for each such row, its entry's, or NONE for
+another frame; its pixels (RGBA, rows from the top: map_art_get's rules, never
+waits) once had, and the same drawn in a card's box as the menus' cards draw
+their pictures (FALSE until had: the unknown level's picture shows) */
+short ui_map_list_site_picture(short frame_index);
+boolean ui_map_list_site_picture_pixels(short frame_index, unsigned char const **pixels, int *width, int *height, int *serial);
+boolean ui_map_list_site_path(short family, char const *file, char *path, long size);
+struct rasterizer_dynamic_screen_geometry_parameters;
+union rectangle2d;
+boolean ui_map_list_site_picture_draw(short frame_index, union rectangle2d const *box, union rectangle2d const *parent_clip,
+	unsigned long color, struct rasterizer_dynamic_screen_geometry_parameters *parameters);
 /* the frame of the unknown level's picture, drawn when an MCC map has none */
 short ui_map_list_unknown_picture(void);
+#ifndef HALO_GAME_BROWSER
+#define ui_map_list_site_picture(a0) ((void)sizeof(a0), (short)NONE)
+#define ui_map_list_site_picture_pixels(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), (boolean)0)
+#define ui_map_list_site_picture_draw(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), (boolean)0)
+#endif
 /* the text of a string list index of this list's, or NULL for ui.map's */
 wchar_t const *ui_map_list_text(short string_list_index);
 
@@ -167,5 +191,24 @@ pack's map's its pack's: CE+, Halo CE+); builds with HALO_MAP_LIST */
 void ui_map_list_map_name(char const *map, wchar_t *name, long size);
 boolean ui_map_list_map_present(char const *map);
 void ui_map_list_map_tag(char const *map, char *tag, long tag_size, char *title, long title_size);
+
+/* (ui_map_list.c) Halo 2 mode's maps among the menus' (port/linux/game/
+halo2_mode.c): the refresh's rows of them, and whether a row is one, shown
+first; nothing without the mode */
+#ifdef HALO_HALO2
+void ui_map_list_halo2_rows(void *found);
+boolean ui_map_list_halo2_first(void const *row);
+#define UI_MAP_LIST_HALO2_ROWS(found) ui_map_list_halo2_rows(found)
+#define UI_MAP_LIST_HALO2_FIRST(row) ui_map_list_halo2_first(row)
+/* (ui_map_list_picture: a Halo 2 map's own picture, NULL while it is made) */
+struct bitmap_data *ui_map_list_halo2_picture(short frame_index, boolean *mine);
+#define UI_MAP_LIST_HALO2_PICTURE(frame) \
+	{ boolean halo2_mine; struct bitmap_data *halo2_picture = ui_map_list_halo2_picture(frame, &halo2_mine); \
+	if (halo2_mine) return halo2_picture; }
+#else
+#define UI_MAP_LIST_HALO2_ROWS(found) ((void)0)
+#define UI_MAP_LIST_HALO2_FIRST(row) FALSE
+#define UI_MAP_LIST_HALO2_PICTURE(frame) ((void)0)
+#endif
 
 #endif

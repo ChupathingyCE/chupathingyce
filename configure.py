@@ -14,7 +14,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tools import ninja_syntax
-from tools.android_build import android_configure_inputs, generate_android_build
 from tools.android64_build import android64_configure_inputs, generate_android64_build
 from tools.console_build import (GAME_ROOT, add_console_arguments, console_configure_inputs, load_console_port,
                                  relative)
@@ -90,12 +89,13 @@ parser.add_argument(
     "up for itself",
 )
 parser.add_argument(
-    "--ark",
+    "--halo2",
     action=argparse.BooleanOptionalAction,
     default=False,
-    help="the 32-bit Linux desktop build (ninja linux): Project Ark, an early mode (HALO_ARK; "
-    "port/linux/game/ark_mode.c and port/linux/game/ark), built in only with --ark; without it every unit "
-    "is as it is without the mode",
+    help="the 64-bit desktop builds, the 64-bit Android app (android64) and the 64-bit dedicated servers: Project Ark's "
+    "Halo 2 and Halo 3 modes, an early look (HALO_HALO2; "
+    "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2; "
+    "without it every unit is as it is without the mode",
 )
 parser.add_argument(
     "--packaged",
@@ -148,12 +148,12 @@ parser.add_argument(
 parser.add_argument(
     "--android-ndk",
     type=str,
-    help="Android NDK for `ninja android` and `ninja android64` (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
+    help="Android NDK for `ninja android64` and the Switch port's guest (default: ANDROID_NDK_HOME, or the newest under the Android SDK)",
 )
 parser.add_argument(
     "--android-guest-cc",
     type=str,
-    help="clang with the arm64_32 target for the Android guest (default: clang)",
+    help="clang with the arm64_32 target for the Switch port's ILP32 guest (default: clang)",
 )
 parser.add_argument(
     "--without-ffmpeg",
@@ -166,8 +166,8 @@ parser.add_argument(
     "--without-ragdolls",
     dest="with_ragdolls",
     action="store_false",
-    help="the desktop builds without ragdolls (display.ragdolls; port/linux/game/ragdolls.c) and the Jolt "
-    "Physics they need (port/third_party/jolt, C++17): for a toolchain that cannot build Jolt. The setting and "
+    help="the desktop builds without ragdolls (display.ragdolls; port/common/modes/ragdolls/game/ragdolls.c) and the Jolt "
+    "Physics they need (Rukus, port/third_party/rukus, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )
 parser.add_argument(
@@ -201,7 +201,7 @@ sln = SimpleNamespace(
     game_browser=args.game_browser,
     console_limits=args.console_limits,
     window_rebase=args.window_rebase,
-    ark=args.ark,
+    halo2=args.halo2,
     packaged=args.packaged,
     port_lto=args.lto,
     with_bgfx=args.with_bgfx,
@@ -249,7 +249,6 @@ if not console_only:
         generate_linux_build(n, sln)
         generate_linux64_build(n, sln)
     generate_unix64_build(n, sln)
-    generate_android_build(n, sln)
     generate_android64_build(n, sln)
     generate_windows_build(n, sln)
     generate_macos_build(n, sln)
@@ -274,7 +273,6 @@ n.build(
             *linux_configure_inputs(),
             *linux64_configure_inputs(),
             *unix64_configure_inputs(),
-            *android_configure_inputs(),
             *android64_configure_inputs(),
             *windows_configure_inputs(),
             *macos_configure_inputs(),

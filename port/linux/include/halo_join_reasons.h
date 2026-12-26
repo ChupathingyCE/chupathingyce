@@ -126,11 +126,20 @@ neither is blamed) */
 /* another project's game this build doesn't play (network_rules.h, "other
 projects' hosts": the reason is its own sentence), whose plain games it does */
 #define JOIN_HINT_FORK_PLAIN "Ask the host for a plain game."
+/* a game of another title than this copy's (titles.h): the mode that plays
+it is picked in the setup screen */
+#define JOIN_HINT_OTHER_TITLE "Pick its mode in the setup screen to join it."
 /* a failed connection's reason and hint, as one line */
 #define JOIN_REASON_NO_CONNECTION_LINE JOIN_REASON_NO_CONNECTION " " JOIN_HINT_NO_CONNECTION
 
+/* the host's toast when players' joins failed that way (guide.c, from
+p2p_take_failed_joins): a count of them, then the same hint */
+#define JOIN_HOST_FAILED_ONE "Someone couldn't join your game."
+/* %d: how many, 2 or more */
+#define JOIN_HOST_FAILED_SOME "%d players couldn't join your game."
+
 /* the title of a failed join's message */
-#define JOIN_FAILED_TITLE "Halo: can't join this game"
+#define JOIN_FAILED_TITLE "Can't join this game"
 
 /* a host's neutral label, beside the OpenCE (legacy) marking: an OpenCE
 dedicated server, as its advertisement or public listing says it

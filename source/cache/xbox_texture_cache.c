@@ -150,6 +150,12 @@ enum
 	XBOX_TEXTURE_CACHE_PROTECTION = 0x404,
 };
 
+/* port: the most blocks (and textures) the cache keeps: one a page, as the
+Xbox's, but no more than a data array holds (a short's count, data.c): a
+cache of over 512 MB of pages (halo_port_capacity.h) has fewer blocks than
+pages */
+#define XBOX_TEXTURE_CACHE_BLOCK_COUNT MIN(XBOX_TEXTURE_CACHE_PAGE_COUNT, 0x7FFF)
+
 #ifdef HALO_XBOX_CONSOLE
 /* port: the console's cache is the size its memory class gives it
 (port/xbox/src/xbox_memory.c: the Xbox's 22 MB on a 64 MB console, more on
@@ -165,7 +171,8 @@ unsigned long xbox_memory_texture_cache_size(void);
 #define XBOX_TEXTURE_CACHE_ARRAY_PAGE_COUNT (HALO_PORT_TEXTURE_CACHE_MAXIMUM_SIZE >> 14)
 #elif defined(HALO_PORT_TEXTURE_CACHE_SIZE_VARIES)
 /* port: the Switch's cache follows the size of the window its host found
-room for (halo_port_capacity.h), known before the cache is made; the arrays
+room for (halo_port_capacity.h), and the 64-bit desktop's whether
+OpenSauce's tag window is mapped, known before the cache is made; the arrays
 of a page each are sized for the largest, as the console's are */
 #define XBOX_TEXTURE_CACHE_SIZE ((long)HALO_PORT_TEXTURE_CACHE_SIZE)
 #define XBOX_TEXTURE_CACHE_PAGE_COUNT (XBOX_TEXTURE_CACHE_SIZE >> XBOX_TEXTURE_CACHE_PAGE_SIZE_BITS)
@@ -725,7 +732,7 @@ static void texture_cache_initialize_hardware_format(
 	}
 #ifdef HALO_CUSTOM_EDITION
 	/* port: a Custom Edition map's HUD meter, its channels Halo PC's
-	(port/linux/game/ce_hud.c) */
+	(port/common/content/game/ce_hud.c) */
 	{
 		extern boolean ce_hud_bitmap_is_meter(void const *bitmap);
 
@@ -733,7 +740,7 @@ static void texture_cache_initialize_hardware_format(
 			texture->Common |= D3DCOMMON_PORT_PC_METER;
 	}
 	/* port: a Custom Edition map's bitmap in MCC's high-quality compression,
-	made DXT5's format: its blocks BC7's (port/linux/game/ce_repairs.c) */
+	made DXT5's format: its blocks BC7's (port/common/content/game/ce_repairs.c) */
 	{
 		extern boolean cache_file_tags_are_ce(void);
 		extern boolean ce_bitmap_is_bc7(void const *bitmap);
@@ -742,7 +749,7 @@ static void texture_cache_initialize_hardware_format(
 			texture->Format = (texture->Format & ~D3DFORMAT_FORMAT_MASK) | (D3DFMT_PORT_BC7 << D3DFORMAT_FORMAT_SHIFT);
 	}
 	/* port: a Custom Edition map's model multipurpose map, its channels
-	Halo PC's (port/linux/game/ce_models.c) */
+	Halo PC's (port/common/content/game/ce_models.c) */
 	{
 		extern boolean ce_models_bitmap_is_multipurpose(void const *bitmap);
 
@@ -799,7 +806,7 @@ void texture_cache_new(
 {
 	xbox_texture_cache_globals.textures = data_new(
 		"xbox texture",
-		XBOX_TEXTURE_CACHE_PAGE_COUNT,
+		XBOX_TEXTURE_CACHE_BLOCK_COUNT,
 #ifdef HALO_64BIT
 		/* the entry holds a native bitmap pointer */
 		MAX(XBOX_TEXTURE_CACHE_ENTRY_SIZE, sizeof(struct xbox_texture_cache_texture)));
@@ -815,7 +822,7 @@ void texture_cache_new(
 		"xbox texture cache",
 		XBOX_TEXTURE_CACHE_PAGE_COUNT,
 		XBOX_TEXTURE_CACHE_PAGE_SIZE_BITS,
-		XBOX_TEXTURE_CACHE_PAGE_COUNT,
+		XBOX_TEXTURE_CACHE_BLOCK_COUNT,
 		texture_cache_delete_block_proc,
 		texture_cache_locked_block_proc);
 	match_vassert(
@@ -834,8 +841,8 @@ void texture_cache_new(
 	{
 		void platform_log(char const *format, ...);
 
-		/* port: the cache's size follows the window's (halo_port_capacity.h),
-		so each run says what it got */
+		/* port: the cache's size follows the window's, or OpenSauce's
+		(halo_port_capacity.h), so each run says what it got */
 		platform_log("texture cache: %ld MB, %ld pages of 16 KB, at %p",
 			XBOX_TEXTURE_CACHE_SIZE / (1024 * 1024), XBOX_TEXTURE_CACHE_PAGE_COUNT,
 			xbox_texture_cache_globals.base_address);

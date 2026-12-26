@@ -10,6 +10,9 @@ threads, asynchronous procedure calls, time, memory and debug output.
 #include "thread_stop.h"
 #include "log_paths.h"
 #include "port_config.h"
+#ifdef HALO_SERVER
+#include "server_log_quiet.h"
+#endif
 
 #include <errno.h>
 #include <sched.h>
@@ -100,9 +103,16 @@ void platform_log(const char *format, ...)
 	/* (a console whose standard error is its debug channel gets the line
 	from console_debug_print below: HALO_CONSOLE_DEBUG_CHANNEL) */
 #ifndef HALO_CONSOLE_DEBUG_CHANNEL
-	fputs(PLATFORM_LOG_PREFIX, stderr);
-	fputs(buffer, stderr);
-	fputc('\n', stderr);
+#ifdef HALO_SERVER
+	/* (the client's screen, audio, menu and HUD lines: the log file and the
+	control panel only, server_log_quiet.h) */
+	if (!server_log_quiet(buffer))
+#endif
+	{
+		fputs(PLATFORM_LOG_PREFIX, stderr);
+		fputs(buffer, stderr);
+		fputc('\n', stderr);
+	}
 #endif
 #ifdef HALO_CONSOLE_DEBUG_CHANNEL
 	{
@@ -710,6 +720,7 @@ static void *thread_main(void *context)
 	it starts: the game's threads do not see thread_stop.h's signal) */
 	snprintf(name, sizeof(name), "game thread at %p", (void *)thread->start);
 	stop_slot = thread_stop_enter(name, 0);
+	thread_stop_started();
 	exit_code = thread->start(thread->parameter);
 	thread_stop_leave(stop_slot);
 
