@@ -91,3 +91,11 @@ body { font-family: var(--body); background: radial-gradient(1200px 500px at 50%
 .site-foot .support b { color: #fff; }
 .site-foot p { margin: 0; max-width: 78em; }
 @media (max-width: 60em) { .site-foot .groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* the drawer: the site's menu over the guides, where the top bar has no room for it */
+.site-drawer, .site-drawer-title { display: none; }
+@media (max-width: 76.2344em) {
+  .md-nav--primary .site-drawer { display: block; flex: none; border-bottom: 1px solid var(--edge); }
+  .site-drawer .md-nav__link { font: 600 0.72rem/1 var(--head); letter-spacing: 0.12em; text-transform: uppercase; }
+  .site-drawer-title { display: block; padding: 14px 16px 8px; color: var(--dim); font: 600 0.62rem/1 var(--head); letter-spacing: 0.18em; text-transform: uppercase; }
+}
