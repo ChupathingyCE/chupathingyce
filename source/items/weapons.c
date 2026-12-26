@@ -207,6 +207,13 @@ symbols in this file:
 #include "weapon_datum_flags.h"
 #include "weapon_definitions.h"
 #include "headhunter.h" /* port: port/linux/game/headhunter.c */
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
+/* port: a flag weapon a mode deletes in a game (Infection's skulls) */
+#ifdef HALO_GAME_BROWSER
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) game_mode_can_delete_flag(weapon_index)
+#else
+#define GAME_MODE_CAN_DELETE_FLAG(weapon_index) FALSE
+#endif
 #include "weapon_export_function_mode.h"
 #include "projectile_definitions.h"
 #include "projectiles.h"
@@ -242,13 +249,13 @@ symbols in this file:
 #include "effects/contrail_definitions.h"
 #endif
 
-/* port/linux/game/pal_tags.c's */
+/* port/common/content/game/pal_tags.c's */
 short pal_tags_first_person_frames(long graph_index, short animation_index, short frames);
 
 #include "muzzle_lighting.h" /* port: port/linux/game/muzzle_lighting.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
 
 /* ---------- constants */
 
@@ -984,7 +991,8 @@ void weapon_delete(
 #else
 		/* port: (but a Headhunter skull on the ground: headhunter.c) */
 		match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 234,
-			!weapon_is_flag(weapon_index) || headhunter_can_delete_skull(weapon_index));
+			!weapon_is_flag(weapon_index) || headhunter_can_delete_skull(weapon_index) ||
+			GAME_MODE_CAN_DELETE_FLAG(weapon_index));
 #endif
 	}
 
@@ -1489,7 +1497,7 @@ short weapon_get_first_person_animation_time(
 					{
 					case _weapon_first_person_animation_time_frame_count:
 						time = animation->frame_count;
-						/* port: a PAL map's animation, the NTSC maps' frame count (port/linux/game/pal_tags.c) */
+						/* port: a PAL map's animation, the NTSC maps' frame count (port/common/content/game/pal_tags.c) */
 						time = pal_tags_first_person_frames(weapon_definition->weapon.interface_definition.first_person_animations.index,
 							animation_index, time);
 						break;
@@ -2557,6 +2565,7 @@ static void trigger_create_projectiles(
 	{
 		marker_count= 1;
 	}
+	HALO2({ short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count); /* port: a Halo 2 or Halo 3 gun whose barrel staggers its fire shoots from one marker a shot, in turn (h2_burst.c) */ short h2_stagger= h2_burst_stagger_marker(weapon_index, trigger_index, owner_object_index, marker_count); if (h2_stagger!=NONE) { markers[0]= markers[h2_stagger]; marker_count= 1; } })
 
 	for (marker_index= 0; marker_index<marker_count; marker_index++)
 	{
@@ -2633,7 +2642,7 @@ static void trigger_create_projectiles(
 					trigger_definition->first_person_weapon_offset.z,
 					&origin);
 
-				target_object_index= player_aim_projectile(player_index, &origin, &forward);
+				HALO2({ extern void h2_aim_shot_weapon(long weapon_index); /* port: which hand's round, for Halo 2's bend (h2_aim.c) */ h2_aim_shot_weapon(weapon_index); }) target_object_index= player_aim_projectile(player_index, &origin, &forward);
 			}
 			else if (actor_index!=NONE)
 			{
@@ -3638,7 +3647,7 @@ boolean weapon_update(
 			break;
 		}
 
-		if (triggers_down[trigger_index])
+		if (triggers_down[trigger_index] HALO2(|| __extension__ ({ boolean h3_spec_weapon_next_round_set(long weapon_index, short trigger_index); /* port: a Halo 3 automatic weapon's next round, set, comes as a held trigger's (h3_spec_weapons.c) */ h3_spec_weapon_next_round_set(weapon_index, trigger_index); })))
 		{
 			trigger->rate_of_fire+= trigger_definition->runtime_rate_of_fire_acceleration_time;
 			if (trigger->rate_of_fire>1.0f)

@@ -147,9 +147,9 @@ symbols in this file:
 #include "text/text_group.h"
 #include "text/unicode.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 #ifdef HALO_MEDAL_ICONS
 #include "../../port/linux/game/medal_hud.h" /* port: display.medals */
 #endif
@@ -1713,7 +1713,7 @@ long hud_get_font_index(
 }
 
 /* port: the HUD's smaller font (its split screen's), for text set beside
-the Shadowrun prototype's slot boxes (port/linux/game/shadowrun_buy_menu.c) */
+the Shadowrun prototype's slot boxes (port/common/modes/shadowrun/game/shadowrun_buy_menu.c) */
 long hud_get_small_font_index(
 	void)
 {
@@ -1925,7 +1925,7 @@ void hud_messaging_update(
 				font->descending_height +
 				font->ascending_height;
 			/* port: Shadowrun mode's HUD has its top left where these start:
-			under it (port/linux/game/shadowrun_mode.c) */
+			under it (port/common/modes/shadowrun/game/shadowrun_mode.c) */
 			line_top = shadowrun_mode_hud_messages_top(line_top);
 		}
 		first_line_height = line_height;

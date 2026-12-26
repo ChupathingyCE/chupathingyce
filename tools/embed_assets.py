@@ -20,13 +20,14 @@ port/linux/src/posix_ui_font.c declares them. Some of the controllers'
 prompt fonts are for a few devices (PROMPT_FONTS); --prompt-fonts names the
 ones a build embeds (none: "none"), and the rest are left empty, their
 buttons drawn as pills. Without it, a build embeds them all. The builds generate them
-(hud_assets_build, called by tools/linux_build.py, windows_build.py and
-android_build.py), so the PNGs are the committed source and Android needs
-no files beside its guest image.
+(hud_assets_build, called by each desktop build, android64_build.py and
+server_build.py), so the PNGs are the committed source
+and Android needs no files beside its library.
 
-The data are 32-bit words, not bytes: the Android build passes the guest's
-assembly through tools/android_asm_convert.py, which rewrites identifiers in
-operands (it keeps .ascii strings as they are, but once garbled them).
+The data are 32-bit words, not bytes: the Switch port's ILP32 guest passes
+its assembly through tools/android_asm_convert.py, which rewrites
+identifiers in operands (it keeps .ascii strings as they are, but once
+garbled them).
 """
 
 import json
@@ -63,7 +64,7 @@ SMAA_FILES = (("SMAA.hlsl", "xgpu_smaa_shader"), ("area_tex.zlib", "xgpu_smaa_ar
 # the stock maps' shader key list (port/linux/src/xgpu_shader_keys.c; made
 # by tools/shader_keys.py)
 SHADER_KEYS_FILE = Path("port/assets/shaders/stock.keys")
-# Chupathingy's loading picture (port/linux/game/loading_picture.c)
+# Chupathingy's loading picture (port/common/content/game/loading_picture.c)
 LOADING_PICTURE_FILE = Path("port/assets/loading/chupathingy_loading.tga")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # the overlay's fonts (the game browser's; posix_ui_font.c), in its order

@@ -70,14 +70,15 @@ linux:
 maps:
   - changed-files:
       - any-glob-to-any-file:
+          - port/common/content/**
           - port/linux/game/ce_*.c
           - port/linux/game/ce_*.h
-          - port/linux/game/map_families.c
+          - port/common/content/game/map_families.c
           - port/linux/game/halomd_map_names.h
-          - port/linux/game/map_packs.c
+          - port/common/content/game/map_packs.c
           - port/linux/game/xbox_mod_maps.h
           - port/assets/maps/**
-          - port/linux/game/pal_tags.c
+          - port/common/content/game/pal_tags.c
 
 documentation:
   - changed-files:

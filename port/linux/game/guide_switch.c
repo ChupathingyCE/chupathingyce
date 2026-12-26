@@ -69,8 +69,9 @@ static char const *game_name(void)
 	case TITLE_HALO2:
 		return "HALO 2 (BETA)";
 	case TITLE_HALO3:
-	case TITLE_HALO3ODST:
 		return "HALO 3 (BETA)";
+	case TITLE_HALO3ODST:
+		return "HALO 3: ODST (ALPHA)";
 	case TITLE_STUBBS:
 		return "STUBBS THE ZOMBIE (EARLY)";
 	case TITLE_HALO1:

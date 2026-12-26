@@ -22,7 +22,7 @@ void platform_heap_usage(unsigned long *in_use, unsigned long *capacity)
 	(void)capacity;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_pack_allow_globals(boolean allowed)
 {
 	(void)allowed;
@@ -205,7 +205,7 @@ int xbox_files_read_fallback_directory(const char *host_directory, char *out, un
 	return 0;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_pack_allow_structure(boolean allowed)
 {
 	(void)allowed;
@@ -219,45 +219,6 @@ boolean sound_cache_sound_in_use(struct sound_permutation *sound)
 {
 	(void)sound;
 	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-char const* scene_pack_custom_edition_builder_version(void)
-{
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_source_check(struct scene_pack_recipe const *recipe, char const *maps_directory, char *map_name, long map_name_size, unsigned long long *source_hash, char *why, long why_size)
-{
-	(void)recipe;
-	(void)maps_directory;
-	(void)map_name;
-	(void)map_name_size;
-	(void)source_hash;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-struct scene_pack_ce* scene_pack_ce_open(char const *maps_directory, char const *map_name, void *scratch, unsigned long scratch_size, int volatile const *cancel, long volatile *progress, char *why, long why_size)
-{
-	(void)maps_directory;
-	(void)map_name;
-	(void)scratch;
-	(void)scratch_size;
-	(void)cancel;
-	(void)progress;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-void scene_pack_ce_close(struct scene_pack_ce *ce)
-{
-	(void)ce;
 }
 
 /* (port/linux/game/player_cosmetics.c's, which this build has not: the
@@ -429,19 +390,19 @@ real weapon_illumination_get(long weapon_index)
 
 /* (source/sound/game_sound.c) unattached_impulse_sound_new_gain: now game_sound.c's own (a HALO2 line) */
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_reserve_after_tags(unsigned long bytes)
 {
 	(void)bytes;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_reserve_after_bsps(unsigned long offset)
 {
 	(void)offset;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 boolean tag_validate_pack_tags(void *tag_header, long size, unsigned long file_offset, unsigned long file_size, char const *name, long *corrections)
 {
 	/* (port, Halo 2 mode for now: a pack the builder made from the player's
@@ -453,125 +414,16 @@ boolean tag_validate_pack_tags(void *tag_header, long size, unsigned long file_o
 	return TRUE;
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 void tag_validate_extra_buffers_clear(void)
 {
 }
 
-/* (port/linux/game/tag_validate.c) */
+/* (port/common/content/game/tag_validate.c) */
 boolean tag_validate_extra_buffers_add(void *vertex_buffers, long vertex_buffer_count, void *index_buffers, long index_buffer_count)
 {
 	(void)vertex_buffers; (void)vertex_buffer_count; (void)index_buffers; (void)index_buffer_count;
 	return TRUE;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-unsigned char* scene_pack_ce_tags(struct scene_pack_ce *ce, unsigned long *size)
-{
-	(void)ce;
-	(void)size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_structure_bsp(struct scene_pack_ce *ce, unsigned long file_offset, unsigned long size, unsigned long address, unsigned char *bytes, char *why, long why_size)
-{
-	(void)ce;
-	(void)file_offset;
-	(void)size;
-	(void)address;
-	(void)bytes;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_permutation_write(struct scene_pack_ce *ce, void *permutation_bytes, void const *sound_bytes, FILE *data, unsigned long *data_size, unsigned long *data_crc, char *why, long why_size)
-{
-	(void)ce;
-	(void)permutation_bytes;
-	(void)sound_bytes;
-	(void)data;
-	(void)data_size;
-	(void)data_crc;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_part_buffers(struct scene_pack_ce *ce, unsigned long part_address, unsigned char **vertices, unsigned long *vertex_bytes, unsigned char **indices, unsigned long *index_bytes, char *why, long why_size)
-{
-	(void)ce;
-	(void)part_address;
-	(void)vertices;
-	(void)vertex_bytes;
-	(void)indices;
-	(void)index_bytes;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_multiplayer_unit(char const *maps_directory, char const *map_name, struct scene_pack_ce_unit *unit, char *why, long why_size)
-{
-	(void)maps_directory;
-	(void)map_name;
-	(void)unit;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_model_convert(struct scene_pack_ce *ce, unsigned long model_address, long source_index, char *why, long why_size)
-{
-	(void)ce;
-	(void)model_address;
-	(void)source_index;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-void scene_pack_ce_channels(struct scene_pack_ce *ce, unsigned long const *groups, unsigned long const *roots, long count)
-{
-	(void)ce;
-	(void)groups;
-	(void)roots;
-	(void)count;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_bsp_material_vertices(struct scene_pack_ce *ce, unsigned char const *material, unsigned char **vertices, unsigned long *vertex_bytes, unsigned char **lightmap_vertices, unsigned long *lightmap_vertex_bytes, char *why, long why_size)
-{
-	(void)ce;
-	(void)material;
-	(void)vertices;
-	(void)vertex_bytes;
-	(void)lightmap_vertices;
-	(void)lightmap_vertex_bytes;
-	(void)why;
-	(void)why_size;
-	return 0;
-}
-
-/* (port/linux/game/scene_pack_ce.c) */
-boolean scene_pack_ce_bitmap_write(struct scene_pack_ce *ce, void *bitmap_bytes, long source_index, void const *group_root, FILE *data, unsigned long *data_size, unsigned long *data_crc, char *why, long why_size)
-{
-	(void)ce;
-	(void)bitmap_bytes;
-	(void)source_index;
-	(void)group_root;
-	(void)data;
-	(void)data_size;
-	(void)data_crc;
-	(void)why;
-	(void)why_size;
-	return 0;
 }
 
 /* (port/linux/game/render_interpolation.c) */
@@ -866,12 +718,16 @@ void* custom_edition_cache_tag_cache(unsigned long *size)
 	return 0;
 }
 
-/* (port/linux/src/port_config.c) */
+/* (port/linux/src/port_config.c's config_write, as h2_port_stubs.c's
+config_write_real: an integer's text) */
+int config_write(const char *name, const char *value);
+
 int config_write_integer(const char *name, long value)
 {
-	(void)name;
-	(void)value;
-	return 0;
+	char text[32];
+
+	snprintf(text, sizeof(text), "%ld", value);
+	return config_write(name, text);
 }
 
 /* (source/cutscene/cinematics.c) */

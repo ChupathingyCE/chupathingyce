@@ -84,6 +84,7 @@ void platform_log(char const *format, ...);
 extern unsigned long halo_map_generation;
 extern struct game_variant global_variant;   /* (game_engine.c) */
 int h3_net_score_seconds(void);
+boolean h3_gametypes_scored_by_player(void); /* (h3_gametypes.c) */
 
 /* ---------- constants */
 
@@ -1014,7 +1015,9 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 {
 	struct h3sb_row players[H3SB_MAXIMUM_PLAYERS], teams[H3SB_TEAMS];
 	short player_count = 0, team_count = 0, count = 0, i, k;
-	boolean has_teams = game_engine_has_teams();
+	/* (Infection: its two teams' players listed as a free for all's, in their teams' colours) */
+	boolean team_colors = game_engine_has_teams();
+	boolean has_teams = team_colors && !h3_gametypes_scored_by_player();
 	long viewer_team = NONE;
 	struct data_iterator iterator;
 	struct player_datum *player;
@@ -1034,7 +1037,7 @@ static short rows_make(long viewer_index, struct h3sb_row *rows)
 		if (iterator.datum_index == viewer_index)
 			viewer_team = player->team_index;
 		row->dead = player->unit_index == NONE;
-		if (has_teams)
+		if (team_colors)
 			team_color(player->team_index, row->color);
 		else
 			player_color(iterator.datum_index, row->color);
@@ -1285,6 +1288,23 @@ static void variant_name(wchar_t *out, long size)
 		global_variant.human_readable_game_description[k]; k++)
 		out[k] = global_variant.human_readable_game_description[k];
 	out[k] = 0;
+	/* (by the name Halo 3's lobby gives the game type: Juggernaut is an Oddball variant with no name of its own - it
+	read "Oddball" -, and Assault is this engine's Bomb, whose stock variant is named so) */
+	{
+		char const *h3_gametypes_variant_name(struct game_variant const *variant);
+		char const *played = h3_gametypes_variant_name(&global_variant);
+		static wchar_t const bomb[] = L"Bomb";
+
+		if (played && !strcmp(played, "juggernaut") && !k)
+		{
+			wide_from_ascii(out, size, "Juggernaut");
+			k = 1;
+		}
+#ifdef HALO_GAME_BROWSER
+		else if (engine == game_engine_bomb && !memcmp(out, bomb, sizeof(bomb)))
+			wide_from_ascii(out, size, "Assault");
+#endif
+	}
 	if (!k)
 		wide_from_ascii(out, size, engine > 0 && engine < (long)NUMBEROF(names) ? names[engine] : "");
 }
@@ -1503,7 +1523,7 @@ boolean h3_hud_scoreboard_values(short local_player_index, struct h3_hud_scorebo
 		return FALSE;
 	/* (the map's team colours and strings) */
 	h3sb_load();
-	values->teams = game_engine_has_teams();
+	values->teams = game_engine_has_teams() && !h3_gametypes_scored_by_player();
 	values->goal = score_goal();
 	if (values->teams)
 	{

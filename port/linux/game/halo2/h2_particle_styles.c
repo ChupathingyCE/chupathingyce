@@ -7,7 +7,7 @@ the particle tag, struct particle_definition):
 0x34  a particle model's mesh's address (h2_particle_mesh), 0 a sprite
 0x6C  'h2fx'
 0x70  flags (H2_PARTICLE_STYLE_*), a byte; the tint's weight or the layers, a byte; the
-      sort bias, a signed byte (world units); a zero byte
+      sort bias, a signed byte (world units); a Halo 3 particle's self acceleration's number, a byte (0 none)
 0xA0  scale samples, a byte each (255: 1)        (reservedA0[2])
 0xE0  colour samples, red, green, blue a byte    (its shader's reserved bytes before the secondary map)
 0x150 alpha samples, a byte each                 (its shader's reserved bytes after the zsprite scale)
@@ -32,6 +32,7 @@ enum
 	STYLE_GRAVITY = 0x7C,   /* (reserved7C) */
 	STYLE_DRAG = 0x94,      /* (reserved94) */
 	STYLE_BEAM = 0xAE,      /* (padAE) 1 a piece of a beam: the flags' byte is full */
+	STYLE_MOTION_BLUR = 0xAF, /* (padAE's second byte) a Halo 3 particle's motion blur translation scale, 25ths (0 none) */
 	STYLE_MESH = 0x34,      /* (reserved34) a particle model's mesh's address, 0 none */
 	/* an attached particle system (h2_particle_child): the child's tag
 	index after the colour samples; its rate a tick after the distortion
@@ -87,6 +88,10 @@ static float style_sample(unsigned char const *samples, int stride, float fracti
 
 /* ---------- public code */
 
+/* (a test's log of Halo 3's particles' motion is wanted - HALO_H3_FX_ACCEL_LOG=2, h2_particle_draw.c: read once, as
+the first self acceleration table is cleared) */
+static int halo3_particle_log;
+
 /* (h2_particle_styles.h) */
 int h2_particle_children_written;
 int h2_particle_styles_written;
@@ -106,8 +111,9 @@ void h2_particle_style_write(void *definition, struct h2_particle_style const *s
 
 		p[STYLE_FLAGS + 2] = (unsigned char)(signed char)(bias < 0.0f ? bias - 0.5f : bias + 0.5f);
 	}
-	p[STYLE_FLAGS + 3] = 0;
+	p[STYLE_FLAGS + 3] = (style->flags & H2_PARTICLE_STYLE_MOTION) ? style->acceleration : 0;
 	p[STYLE_BEAM] = (style->flags & H2_PARTICLE_STYLE_BEAM) != 0;
+	p[STYLE_MOTION_BLUR] = (unsigned char)(style->motion_blur <= 0.0f ? 0 : style->motion_blur >= 10.2f ? 255 : (int)(style->motion_blur * 25.0f + 0.5f));
 	/* (its edge fade in the same byte: the second angle in fives, the first by its place in edge_ranges) */
 	if (style->edge_fade[0] > 0.0f)
 	{
@@ -192,6 +198,10 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 	memcpy(&drag, p + STYLE_DRAG, 4);
 	/* (the world's gravity, this engine's: 0.0035651792 a tick squared) */
 	velocity[2] -= gravity * 3.2086613f * dt;
+	if (p[STYLE_FLAGS + 3])
+		h3_particle_accelerate(p[STYLE_FLAGS + 3], velocity, dt);
+	else if (halo3_particle_log)
+		h3_particle_motion_log(velocity, dt);
 	keep = 1.0f - drag * dt;
 	if (keep < 0.0f)
 		keep = 0.0f;
@@ -201,6 +211,135 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 		velocity[1] *= keep;
 		velocity[2] *= keep;
 	}
+	return 1;
+}
+
+/* ---------- Halo 3's self accelerations (h2_particle_styles.h) */
+
+static struct
+{
+	struct h3_particle_acceleration entries[H3_PARTICLE_ACCELERATIONS];
+	/* (each entry's ends as a turn: the first end's direction, the direction a quarter turn from it toward the second,
+	the angle between them, their lengths) */
+	struct { float along[3], aside[3], angle, length[2]; } turns[H3_PARTICLE_ACCELERATIONS];
+	int count;
+} accelerations;
+
+void h3_particle_accelerations_clear(void)
+{
+	accelerations.count = 0;
+	halo3_particle_log = getenv("HALO_H3_FX_ACCEL_LOG") && atoi(getenv("HALO_H3_FX_ACCEL_LOG")) >= 2;
+}
+
+static float vector_length(float const v[3])
+{
+	return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
+unsigned char h3_particle_acceleration_add(struct h3_particle_acceleration const *acceleration)
+{
+	float a = vector_length(acceleration->from), b = vector_length(acceleration->to), dot, side;
+	float const *first = a > 0.0f ? acceleration->from : acceleration->to;
+	float first_length = a > 0.0f ? a : b;
+	int i, k;
+
+	for (i = 0; i < accelerations.count; i++)
+	{
+		if (!memcmp(&accelerations.entries[i], acceleration, sizeof(*acceleration)))
+			return (unsigned char)(i + 1);
+	}
+	if (accelerations.count >= H3_PARTICLE_ACCELERATIONS || !(first_length > 0.0f))
+		return 0;
+	i = accelerations.count++;
+	accelerations.entries[i] = *acceleration;
+	accelerations.turns[i].length[0] = a;
+	accelerations.turns[i].length[1] = b;
+	accelerations.turns[i].angle = 0.0f;
+	for (k = 0; k < 3; k++)
+	{
+		accelerations.turns[i].along[k] = first[k] / first_length;
+		accelerations.turns[i].aside[k] = 0.0f;
+	}
+	if (a > 0.0f && b > 0.0f)
+	{
+		float const *along = accelerations.turns[i].along;
+		float aside[3];
+
+		dot = (acceleration->from[0] * acceleration->to[0] + acceleration->from[1] * acceleration->to[1] +
+			acceleration->from[2] * acceleration->to[2]) / (a * b);
+		dot = dot < -1.0f ? -1.0f : dot > 1.0f ? 1.0f : dot;
+		for (k = 0; k < 3; k++)
+			aside[k] = acceleration->to[k] / b - dot * along[k];
+		side = vector_length(aside);
+		if (side > 1e-5f)
+		{
+			accelerations.turns[i].angle = atan2f(side, dot);
+			for (k = 0; k < 3; k++)
+				accelerations.turns[i].aside[k] = aside[k] / side;
+		}
+		else if (dot < 0.0f)
+		{
+			/* (ends exactly opposite name no plane to turn in: the level one, about the world's up - a stand-in;
+			the maps' opposite ends are a little off opposite, in a plane of their own) */
+			aside[0] = -along[1], aside[1] = along[0], aside[2] = 0.0f;
+			side = vector_length(aside);
+			if (!(side > 1e-5f))
+				aside[0] = 1.0f, aside[1] = 0.0f, side = 1.0f;
+			accelerations.turns[i].angle = 3.14159265f;
+			for (k = 0; k < 3; k++)
+				accelerations.turns[i].aside[k] = aside[k] / side;
+		}
+	}
+	return (unsigned char)(i + 1);
+}
+
+/* a random 0..1 of a particle's seed and an input's number */
+static float acceleration_random(unsigned long seed, unsigned char number)
+{
+	unsigned long h = (seed & 0xFFFFFFFFUL) * 2654435761UL + (unsigned long)(number + 1) * 0x9E3779B9UL;
+
+	h &= 0xFFFFFFFFUL;
+	h ^= h >> 15, h = (h * 2246822519UL) & 0xFFFFFFFFUL, h ^= h >> 13, h = (h * 3266489917UL) & 0xFFFFFFFFUL, h ^= h >> 16;
+	return (float)(h & 0xFFFFFFUL) / (float)0xFFFFFFUL;
+}
+
+static float acceleration_input(unsigned char kind, unsigned char number, float age, unsigned long seed)
+{
+	float v = kind == H3_PARTICLE_INPUT_AGE ? age : kind == H3_PARTICLE_INPUT_RANDOM ? acceleration_random(seed, number) : 0.5f;
+
+	return !(v > 0.0f) ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+int h3_particle_acceleration(unsigned char number, float age, unsigned long seed, float acceleration[3], int *local)
+{
+	struct h3_particle_acceleration const *e;
+	float x, r, at, low, high, value, length, turn, c, s;
+	int i, k;
+
+	acceleration[0] = acceleration[1] = acceleration[2] = 0.0f;
+	if (number < 1 || number > accelerations.count)
+		return 0;
+	i = number - 1;
+	e = &accelerations.entries[i];
+	if (local)
+		*local = e->local;
+	x = acceleration_input(e->input, e->input_number, age, seed);
+	r = acceleration_input(e->range, e->range_number, age, seed);
+	at = x * (float)(H3_PARTICLE_ACCELERATION_SAMPLES - 1);
+	k = (int)at;
+	if (k > H3_PARTICLE_ACCELERATION_SAMPLES - 2)
+		k = H3_PARTICLE_ACCELERATION_SAMPLES - 2;
+	at -= (float)k;
+	low = e->low[k] + (e->low[k + 1] - e->low[k]) * at;
+	high = e->high[k] + (e->high[k + 1] - e->high[k]) * at;
+	value = low + (high - low) * r;
+	length = accelerations.turns[i].length[0] > 0.0f && accelerations.turns[i].length[1] > 0.0f ?
+		accelerations.turns[i].length[0] + (accelerations.turns[i].length[1] - accelerations.turns[i].length[0]) * value :
+		accelerations.turns[i].length[0] > 0.0f ? accelerations.turns[i].length[0] * (1.0f - value) : accelerations.turns[i].length[1] * value;
+	turn = accelerations.turns[i].angle * value;
+	c = cosf(turn), s = sinf(turn);
+	for (k = 0; k < 3; k++)
+		acceleration[k] = length * (c * accelerations.turns[i].along[k] + s * accelerations.turns[i].aside[k]);
 	return 1;
 }
 
@@ -409,7 +548,30 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	brightest for all of its life, the first-person flashes covered a third of the view. HALO_H2_PARTICLE_GROWS=0: as
 	before) */
 	if (h2_particle_style_grows(definition))
-		return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+	{
+		int styled = h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+
+		/* (on a Halo 3 level, at the frame's exposure - h3_frame.h's h3_frame_particle_scale, k: the pass shows the level
+		at it and what the effects drew as drawn. An added one's colour times k; a blended one's alpha times k, which
+		shows the blend of the two at the frame's exposure, exactly (its own
+		colour against the level's unexposed light, a casing or smoke was dark over a bright ground); a premultiplied
+		one's both) */
+		if (styled && (blend == 0 || blend == 3 || blend == 7))
+		{
+			extern float h3_frame_particle_scale(void);
+			float k = h3_frame_particle_scale();
+
+			int c;
+
+			/* (held at 1: a colour past it is refused - real_argb_color_to_pixel32 -, and a frame darker than the
+			bake's, k over 1, made one so) */
+			for (c = 1; c <= 3 && blend != 0; c++)
+				argb[c] = argb[c] * k < 1.0f ? argb[c] * k : 1.0f;
+			if (blend != 3)
+				*fade = *fade * k < 1.0f ? *fade * k : 1.0f;
+		}
+		return styled;
+	}
 	/* (a Halo 3 level's particles all are the kind above; any other is drawn so by Halo 2's rules alone) */
 	if (!h2_rules_level())
 		return 0;
@@ -418,7 +580,45 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, (size == 2 ? drawn_whole : size) ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
 }
 
+/* (h3_particle_motion_set's, for the next stretch: how many times, along which side) */
+static float motion_pending = 1.0f;
+static int motion_pending_side;
+
+void h3_particle_motion_set(void const *definition, float const velocity[3], float radius, float drawn, float unscaled)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+	float speed, length;
+
+	motion_pending = 1.0f;
+	memcpy(&mark, p + STYLE_MARK, 4);
+	if (mark != STYLE_MARK_VALUE || !p[STYLE_MOTION_BLUR] || !(radius > 0.0f))
+		return;
+	speed = sqrtf(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+	/* (its length as drawn: twice its radius, as large as the minimum pixel size made it) */
+	length = 2.0f * radius * (unscaled > 0.0f && drawn > unscaled ? drawn / unscaled : 1.0f);
+	if (!(speed > 0.0f) || !(length > 0.0f))
+		return;
+	/* (a frame: the game's tick) */
+	motion_pending = 1.0f + speed / 30.0f * ((float)p[STYLE_MOTION_BLUR] / 25.0f) / length;
+	if (motion_pending > 64.0f)
+		motion_pending = 64.0f;
+	motion_pending_side = (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_VERTICAL) ? 2 : 1;
+}
+
+static void style_stretch(void const *definition, float age, float lifespan, float stretch[3]);
+
 void h2_particle_style_stretch(void const *definition, float age, float lifespan, float stretch[3])
+{
+	float motion = motion_pending;
+
+	motion_pending = 1.0f;
+	style_stretch(definition, age, lifespan, stretch);
+	if (motion != 1.0f)
+		stretch[motion_pending_side == 2 ? 1 : 0] *= motion;
+}
+
+static void style_stretch(void const *definition, float age, float lifespan, float stretch[3])
 {
 	extern unsigned char halo3_mode_active(void);
 	unsigned char const *p = (unsigned char const *)definition;

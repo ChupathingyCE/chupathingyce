@@ -131,13 +131,15 @@ struct menu_profile_card
 {
 	short kind;
 	/* a profile's: its name (UTF-8), color, level, the difficulty it
-	finished the campaign on (NONE: not yet), its look inverted, and its
-	"Delta:" line ("": none) */
+	finished the campaign on (NONE: not yet), its look inverted, its
+	button layout (controller_layout_preset_title's), and its "Delta:"
+	line ("": none) */
 	char name[48];
 	short color;
 	short level;
 	short difficulty;
 	boolean inverted;
+	short button_preset;
 	char delta_line[96];
 	/* DELTA's: the title and its rows (label and value); color is player
 	1's (NONE: none) */
@@ -152,6 +154,10 @@ short pc_menu_profiles_items(void);
 short pc_menu_profiles_chosen(void);
 void pc_menu_profiles_choose(short item);
 void pc_menu_profiles_row(short item, char *text, int size);
+/* a row's kind (_menu_profile_row_*) and its Spartan: its profile's
+color, NONE for the rows that aren't one */
+short pc_menu_profiles_row_kind(short item);
+short pc_menu_profiles_row_color(short item);
 void pc_menu_profiles_card(struct menu_profile_card *card);
 boolean pc_menu_profiles_select(short controller);
 boolean pc_menu_profiles_delete_request(void);
@@ -229,6 +235,14 @@ void menu_screens_focus_plasma(float x0, float y0, float x1, float y1);
 /* the same plasma over a list's panel (its description), as ui_widget.c
 draws it there */
 void menu_screens_panel_plasma(float x, float y, float width, float height);
+/* the focus's plasma on a chosen row joined to a panel (its frame open on
+the right, over the panel's edge): from the row's box at x0 to x1, where
+the panel's plasma starts, square there so that the two are one */
+void menu_screens_tab_plasma(float x0, float y0, float x1, float y1);
+/* the panel's plasma with its left corners square where a chosen row joins
+it there (top_left, bottom_left) */
+void menu_screens_joined_panel_plasma(float x, float y, float width, float height, boolean top_left,
+	boolean bottom_left);
 void menu_screens_row(char const *row_widget, float x, float y, boolean lit, char const *label,
 	unsigned int label_color, char const *value, unsigned int value_color, boolean arrows);
 /* a page laid out as the settings pages (Video Setup's): the screen of
@@ -236,6 +250,9 @@ widgets' frame, menu_screens_widget_frame, of the screen up (else the title,
 NULL none, the band and the prompts' bar drawn by code); and text's size
 made smaller to fit width, never cut (the overlay's own text) */
 void menu_screens_page_frame(char const *title);
+/* the page's title alone, where menu_screens_page_frame draws it (a page
+that draws the screens' gradient itself, with the band and bar in it) */
+void menu_screens_page_title(char const *title);
 float menu_screens_fitted_size(int font, float size, float width, char const *text);
 /* the help in its widget (its box, font and color; color 0 its own) */
 void menu_screens_help_widget(char const *widget, char const *help, unsigned int color);
@@ -288,6 +305,9 @@ float menu_text_width(char const *font, char const *text);
 /* where the text's last character ends, from where menu_text starts it (its
 first character's own space before it counted, as menu_text_width doesn't) */
 float menu_text_end(char const *font, char const *text);
+/* the lines menu_text draws the text in, wrapped in a box width wide ("\n"
+breaks counted; 0 for no text) */
+int menu_text_line_count(char const *font, float width, char const *text);
 /* the height of a line of the font's text (its lines' spacing) */
 float menu_text_line_height(char const *font);
 /* text in the menus' large font (ui\\large_ui) or small one, as a text widget
