@@ -2308,6 +2308,8 @@ static const struct
 	  "0=NONE", " S" },
 	{ "network.pregame_load_timeout", "LOAD TIMEOUT", "Seconds a machine may take to load before it's dropped.",
 	  "0|30|60|90|120|180|300|600", "0=NONE", " S" },
+	{ "network.lobby_timeout", "LOBBY TIMEOUT", "Seconds a silent machine in the lobby has before it's dropped.",
+	  "0|15|30|60|120|300|600", "0=NONE", " S" },
 	{ "network.coop_friendly_fire", "CO-OP FRIENDLY FIRE", "Friendly fire in online co-op.", NULL,
 	  "shields_only=SHIELDS ONLY|explosives_only=EXPLOSIVES ONLY", NULL },
 	{ "network.coop_ally_friendly_fire", "HIT ALLIES", "Players' hits hurt AI allies in co-op you host.", NULL, NULL,
