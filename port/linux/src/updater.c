@@ -2276,6 +2276,8 @@ static void updater_clean_up(void)
 	{
 		"halo.old", "halo.exe.old", "chupathingy.old", "chupathingy.exe.old", "SDL3.dll.old", "libSDL3.so.0.old",
 		"SDL3-LICENSE.txt.old", "mbedtls-LICENSE.txt.old", "LICENSE.txt.old", "THIRD-PARTY-NOTICES.txt.old",
+		/* (in the zips from 0.9.3) */
+		"brokers.txt.old", "recomplauncher.json.old",
 	};
 	char path[1300], signature_name[120];
 	size_t index;
