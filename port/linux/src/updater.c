@@ -2314,10 +2314,45 @@ static void updater_clean_up(void)
 
 /* ---------- the game's */
 
+/* first thing at start-up (sdl_platform.c), before the data and the setup
+screen: where the game is, and the last update's files settled (a new
+version's start counted, or the old files cleaned up). 0 when the game's
+folder is not known. Once; updater_start calls it too */
+int updater_prepare(void)
+{
+	static int prepared, known;
+	char *slash;
+
+	if (prepared)
+		return known;
+	prepared = 1;
+#ifdef HALO_CONSOLE_SETUP_SCREENS
+	return 0;
+#endif
+	if (UPDATER_DOWNLOAD_PAGE_ONLY || platform_packaged())
+		return 0;
+	/* (an AppImage: its file is the one replaced) */
+	updater_appimage = update_appimage_path(updater_executable, sizeof(updater_executable));
+	if (!updater_appimage && !update_executable_path(updater_executable, sizeof(updater_executable)))
+		return 0;
+	if (updater_appimage)
+		platform_log("update: running as an AppImage (%s)", updater_executable);
+	snprintf(updater_directory, sizeof(updater_directory), "%s", updater_executable);
+	slash = strrchr(updater_directory, PATH_SEPARATOR[0]);
+	if (!slash)
+		return 0;
+	*slash = 0;
+#if UPDATER_ROLLS_BACK
+	if (!updater_settle())
+#endif
+		updater_clean_up();
+	known = 1;
+	return 1;
+}
+
 /* at start-up (sdl_platform.c): looks for a new version, in the background */
 void updater_start(void)
 {
-	char *slash;
 	int packaged = platform_packaged();
 
 #ifdef HALO_CONSOLE_SETUP_SCREENS
@@ -2333,23 +2368,9 @@ void updater_start(void)
 		/* (the check's answer is kept in the save root while it is read) */
 		snprintf(updater_directory, sizeof(updater_directory), "%s", platform_save_root());
 	}
-	else
+	else if (!updater_prepare())
 	{
-		/* (an AppImage: its file is the one replaced) */
-		updater_appimage = update_appimage_path(updater_executable, sizeof(updater_executable));
-		if (!updater_appimage && !update_executable_path(updater_executable, sizeof(updater_executable)))
-			return;
-		if (updater_appimage)
-			platform_log("update: running as an AppImage (%s)", updater_executable);
-		snprintf(updater_directory, sizeof(updater_directory), "%s", updater_executable);
-		slash = strrchr(updater_directory, PATH_SEPARATOR[0]);
-		if (!slash)
-			return;
-		*slash = 0;
-#if UPDATER_ROLLS_BACK
-		if (!updater_settle())
-#endif
-			updater_clean_up();
+		return;
 	}
 	/* (not for builds other than a release's, the player's no, or runs nobody
 	is watching, but for a test with its answer; a packaged install's
@@ -2987,6 +3008,19 @@ void updater_poll(SDL_Window *window)
 
 void updater_start(void)
 {
+}
+
+int updater_prepare(void)
+{
+	return 0;
+}
+
+int updater_whats_new(int index, char *line, int size)
+{
+	(void)index;
+	if (line && size > 0)
+		line[0] = 0;
+	return 0;
 }
 
 int updater_can_check(void)
