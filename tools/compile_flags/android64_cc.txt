@@ -266,6 +266,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_routes.o
   build/android64/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_squads.o
   build/android64/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/android64/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/android64/obj/port/common/modes/ragdolls/game/ragdolls.o
   build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -457,7 +458,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/powerup_timers.c -> build/android64/obj/port/linux/game/powerup_timers.o
   build/android64/lp64/port/linux/game/profile_names.c -> build/android64/obj/port/linux/game/profile_names.o
   build/android64/lp64/port/linux/game/profile_screen.c -> build/android64/obj/port/linux/game/profile_screen.o
-  build/android64/lp64/port/linux/game/ragdolls.c -> build/android64/obj/port/linux/game/ragdolls.o
   build/android64/lp64/port/linux/game/render_enumerate.c -> build/android64/obj/port/linux/game/render_enumerate.o
   build/android64/lp64/port/linux/game/render_interpolation.c -> build/android64/obj/port/linux/game/render_interpolation.o
   build/android64/lp64/port/linux/game/report_player.c -> build/android64/obj/port/linux/game/report_player.o
