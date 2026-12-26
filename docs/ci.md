@@ -2,7 +2,7 @@
 
 | Workflow | When | What |
 |---|---|---|
-| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks (and linked again without link-time optimization, as a developer builds it), and the compile flags of every Linux and Android unit. `ci-ok` sums them up |
+| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks (and linked again without link-time optimization, as a developer builds it), and the compile flags of every Linux and Android unit. `ci-ok` sums them up. Beside it, outside `ci-ok`: the 64-bit Windows release build (`windows64`, Halo 2 mode and LTO), whose link alone catches a symbol two units define on Windows |
 | Build (`build.yml`) | the nightly, test builds and releases (started by a scheduled job); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
 | iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
@@ -14,7 +14,7 @@
 
 ## Pull requests
 
-`main` requires `ci-ok`. A pull request's run uses GitHub's Linux runners only, so it never waits on a macOS, Windows or console runner, and `ci-ok` always reports (a failed or canceled job fails it). There is no merge queue: a reviewed pull request with a green `ci-ok` is merged directly. A newer push cancels the run still going.
+`main` requires `ci-ok`. `ci-ok` needs GitHub's Linux runners only, so it never waits on a macOS, Windows or console runner, and it always reports (a failed or canceled job fails it). The `windows64` job runs on a Windows runner beside it and is not required; a red one shows on the pull request. There is no merge queue: a reviewed pull request with a green `ci-ok` is merged directly. A newer push cancels the run still going.
 
 A pull request isn't built for the other platforms.
  To build every platform for one before merging (a change to the build itself, say), start Build by hand on its branch: `gh workflow run build.yml --ref <branch>`.
