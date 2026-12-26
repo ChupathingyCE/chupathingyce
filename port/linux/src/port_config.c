@@ -39,6 +39,7 @@ it did before the console had the file.
 #include <SDL3/SDL.h>
 #endif
 #include <ctype.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -3688,6 +3689,25 @@ int platform_packaged(void)
 }
 
 #if defined(__linux__) && !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
+/* whether the game runs from an AppImage's files unpacked, as RecompLauncher
+plays one (and --appimage-extract leaves one): APPDIR names the folder, as
+the AppImage's runtime does, but APPIMAGE is not set, and the game is its
+usr/bin (base, the executable's folder), which the next version's files
+replace. What the game writes then goes where a mounted AppImage's does */
+static int linux_in_unpacked_appimage(const char *base)
+{
+	const char *appdir = getenv("APPDIR");
+	char folder[PATH_MAX];
+	size_t length;
+
+	if (!appdir || !*appdir || !base || !*base || !realpath(appdir, folder))
+		return 0;
+	length = strlen(folder);
+	while (length > 1 && folder[length - 1] == '/')
+		folder[--length] = '\0';
+	return !strncmp(base, folder, length) && base[length] == '/';
+}
+
 /* An AppImage (which sets APPIMAGE) runs from its own file, mounted
 read-only, and a packaged install (packaged_install.h) from a folder its
 player cannot write: their data and settings go in the save root's usual
@@ -3709,7 +3729,8 @@ static int linux_home_folder(char *path, unsigned long size, const char *setup)
 	int writable = !base || !*base || access(base, W_OK) == 0;
 	char found[256];
 
-	if (!packaged_install_files_in_home(appimage && *appimage, platform_packaged(), writable,
+	if (!packaged_install_files_in_home((appimage && *appimage) || linux_in_unpacked_appimage(base),
+			platform_packaged(), writable,
 			writable || posix_find_entry_case_insensitive(base, setup, found, sizeof(found))))
 	{
 		return 0;

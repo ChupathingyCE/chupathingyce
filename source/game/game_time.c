@@ -78,7 +78,7 @@ symbols in this file:
 #include "saved games/game_state.h"
 #include "interface/ui_widget.h" /* port: main_menu_is_active, for debug.freeze_at_tick */
 #include "halo_perf_log.h" /* port: console.perf_log */
-#include "mcc_game_speed.h" /* port: port/linux/game/mcc_game_speed.c */
+#include "mcc_game_speed.h" /* port: port/common/mcc/game/mcc_game_speed.c */
 #include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "scenario/scenario.h" /* port: global_structure_bsp_try_and_get */
 /* port/linux/game/network_distributed.c's */

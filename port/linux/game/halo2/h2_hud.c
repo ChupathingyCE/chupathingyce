@@ -82,6 +82,8 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_font.h"
 #include "h2_rules.h"
 #include "h2_heap.h"
+#include "../host_rules.h"
+#include "../late_join.h"
 
 #include <math.h>
 #include <wchar.h>
@@ -4684,15 +4686,22 @@ void h2_hud_ally_nav_points(short local_player_index)
 decompilation's player update): for a dead player whose countdown says 1
 or 0 (its seconds the ticks left over a second's, as "Respawn in 1"
 writes them: the last two seconds), once the game is 3 seconds old -
-besides the back button and the game's end, as here. FALSE: not a Halo 2
-level */
+besides the back button and the game's end, as here. Not for a player
+held from spawning or out of lives (Halo 2's respawn hold flag and
+player_is_out_of_lives, game_engine_update_player_timers): here the host
+who spectates (network.host_spectates) and a late joiner waiting for the
+next game, who would otherwise have it open the whole game. FALSE: not a
+Halo 2 level */
 int h2_hud_scores_open(long player_index)
 {
 	struct player_datum *player;
 
 	if (!h2_rules_level() || !game_engine || player_index == NONE || !(player = player_try_and_get(player_index)))
 		return FALSE;
-	return player->unit_index == NONE && player->respawn_timer >= 0 && player->respawn_timer / TICKS_PER_SECOND <= 1 &&
+	if (player->unit_index != NONE || host_rules_host_spectates(player_index) || late_join_waiting(player_index) ||
+		game_engine_player_is_out_of_lives(player_index))
+		return FALSE;
+	return player->respawn_timer >= 0 && player->respawn_timer / TICKS_PER_SECOND <= 1 &&
 		game_time_get() > 3 * TICKS_PER_SECOND;
 }
 

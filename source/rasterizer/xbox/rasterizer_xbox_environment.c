@@ -140,7 +140,7 @@ symbols in this file:
 
 #define REAL_MATH_EXTERNAL_POINT_FROM_LINE3D
 #include "cseries.h"
-#include "mcc_environment_shader.h" /* port: port/linux/game/mcc_environment_shader.c */
+#include "mcc_environment_shader.h" /* port: port/common/mcc/game/mcc_environment_shader.c */
 #include "bitmaps/bitmaps.h"
 #include "cseries/errors.h"
 #include "effects/decals.h"

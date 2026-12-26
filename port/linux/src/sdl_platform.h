@@ -115,6 +115,10 @@ void platform_import_cancel(void);
 BOOL platform_import_poll(char *file, int file_size, unsigned long long *done, unsigned long long *total,
 	BOOL *succeeded, char *error, int error_size);
 
+/* RecompLauncher's setup step: with --prepare on the command line, the maps
+copied out of the files named after it (--game=, --pc=, --halo2=, --halo3=)
+with no window, and the game exits; without it, nothing (sdl_platform.c) */
+void platform_prepare_from_command_line(void);
 BOOL platform_sdl_initialize(void);
 /* creates the window and makes its OpenGL context current on this thread */
 BOOL platform_video_initialize(unsigned long width, unsigned long height);
