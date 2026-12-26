@@ -607,7 +607,7 @@ are not an MCC implementation dependency. The independent components are:
 | `port/linux/game/mcc_geometry.c` | New model descriptors, model vertex/index conversion, external BSP vertex streams and node palettes. |
 | `port/linux/game/mcc_audio.c` | MCC sound decoding, resampling and Xbox ADPCM encoding into an MCC virtual stream. |
 | `port/linux/game/mcc_resources.c` | MCC-only resource selection, dependency fingerprints, indexed reads and file lifetime. |
-| `port/linux/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
+| `port/common/content/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
 | `port/linux/game/mcc_bitmaps.c` | MCC pixel layout, BC7 decoding and shader/HUD channel normalization into an MCC virtual stream. |
 | `port/linux/game/mcc_texture_cache.c` and `port/linux/src/mcc_texture_bridge.c` | Direct bindings of checked MCC pixel allocations and lazy GPU textures, independent of the Xbox/CE staging cache. |
 | `port/linux/game/mcc_tags.c` | MCC metadata, shader-type, HUD placement and widget normalization. |
@@ -671,6 +671,16 @@ first 59 characters are kept and compared). `mcc_checkpoint_footer.inl` packs
 and unpacks them, and refuses to build when the snapshot grows again without
 a new footer version. A checkpoint whose extra state cannot be captured is
 not written at all, so a revert then starts the map over; the log says so.
+
+A map with more than the engine's 1,024 squads or 256 platoons (counted
+over its encounters when it loads) gets a larger array for whichever limit
+it passes, right below the MCC script threads in the same unused tail; the
+native arrays stay as they were for every other map. If the larger arrays
+don't fit there, the map is refused with a message instead of losing its
+late squads. Such a map's checkpoints use footer version 5: version 4's
+layout, with the payload CRC32 also covering both arrays' sizes and the
+arrays. It takes only version 5, and every other map takes versions 1 to 4.
+Unload puts the original arrays and bytes back.
 
 Campaign snapshots use the existing OpenCE host/client transport, authority
 checks and stale-tick filtering. They are sent only in MCC games; the native
@@ -827,7 +837,9 @@ meter never mixes MCC's pieces with ours. The unit HUD's sheets (its panels'
 backgrounds and their meters, `hud_unit_backgrounds` and `hud_unit_meters`)
 are replaced together: a map with one of them its own, as a campaign mod's
 `bitmaps.map` can have, keeps them all its own, so a vehicle's health panel
-never puts MCC's wrench beside ours. Turning High-Res HUD off restores MCC's
+never puts MCC's wrench beside ours. So does a map with a unit HUD panel
+that draws one of those sheets with a bitmap of its own, as Mercury Rising's
+Warthog does (its own name and wrench over the stock meter sheet). Turning High-Res HUD off restores MCC's
 sheets at once.
 
 Visual checks must cover real stock/custom MCC HUDs at native resolution; synthetic

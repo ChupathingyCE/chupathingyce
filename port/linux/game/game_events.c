@@ -90,13 +90,13 @@ int delta_peer_player_platform(int player_index);
 long distributed_player_ping(short player_index);
 long game_engine_report_lines(struct browser_report_player *players, long maximum);
 #ifdef HALO_SERVER
-/* the dedicated server's combat log (port/linux/host/server_combat.c): told
+/* the dedicated server's combat log (port/common/server/host/server_combat.c): told
 every shot, hit and kill too, whether Delta Stats records or not */
 void server_combat_damage(long object_index, long definition_index, long owner_player_index, long owner_object_index,
 	short category, int area_of_effect, int headshot, float amount, int killing);
 void server_combat_shots(long owner_object_index, long weapon_definition_index, short count);
 void server_combat_player_killed(long killing_player_index, long dead_player_index, int friendly_fire);
-/* (port/linux/host/server_conduct.c) a hit counted against the team damage
+/* (port/common/server/host/server_conduct.c) a hit counted against the team damage
 limit when it is a teammate's */
 void server_conduct_team_damage(long owner_player_index, long victim_object_index);
 #endif
@@ -1295,7 +1295,7 @@ void game_events_update(
 #if HALO_MPBOTS
 	/* (a game with the multiplayer bots in it, or one they were in, is never
 	recorded: bots are no players of Delta Stats. One recording when a bot
-	joins is let go unsent: port/linux/game/mpbots.c) */
+	joins is let go unsent: port/common/modes/mpbots/game/mpbots.c) */
 	if (mpbots_game_has_bots())
 	{
 		if (game_events.recording)

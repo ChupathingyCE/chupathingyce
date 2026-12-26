@@ -223,8 +223,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	nftw(save_root, share_entry, 16, FTW_PHYS);
 	if (!directory_has_maps(data_root))
 	{
-		fatal("The Halo game data was not found.\n\nCopy the maps folder of an Xbox disc of Halo "
-			"into\n%s/assets_halo\nor import it from the launcher screen.", data_root);
+		fatal("Chupathingy needs your Halo maps. Import them from the launcher.");
 	}
 	setenv("HOME", save_root, 1);
 	setenv("HALO_DATA_ROOT", data_root, 1);
@@ -267,7 +266,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 				width);
 		}
 		{
-			/* dp for the touch controls (port/linux/src/touch_input.c): SDL
+			/* dp for the touch controls (port/common/input/host/touch_input.c): SDL
 			gives Android's densityDpi / 160 */
 			float density = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
 			char text[16];

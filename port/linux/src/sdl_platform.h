@@ -103,6 +103,10 @@ enum
 	PLATFORM_IMPORT_HALO_PC_DISC,
 	PLATFORM_IMPORT_CE_INSTALLER,
 	PLATFORM_IMPORT_SPV3,
+	/* (Halo 2's Xbox disc, Halo 3's Xbox 360 disc: their maps folder whole
+	into maps_halo2_xbox, maps_halo3_xbox360; builds with Halo 2 mode) */
+	PLATFORM_IMPORT_HALO2_DISC,
+	PLATFORM_IMPORT_HALO3_DISC,
 };
 int platform_import_kind(const char *path);
 BOOL platform_import_start(int kind, const char *image, const char *destination, char *error, int error_size);
@@ -191,6 +195,8 @@ float platform_display_refresh_rate(void);
 display.interpolation is false (port/linux/game/render_interpolation.c) */
 int halo_interpolation_enabled(void);
 void platform_mouse_capture(BOOL capture);
+/* the window lost the focus to another, and hasn't got it back */
+BOOL platform_window_unfocused(void);
 
 /* handles the window's and input devices' events; main thread only, a no-op
 elsewhere; on Android this is where finger events reach touch_input.c, which
@@ -246,6 +252,7 @@ BOOL platform_ui_pointer_read(struct platform_ui_pointer *pointer);
 /* debug.test_input's mouse: a move (button 0), a click of an SDL button, or
 wheel notches, at a point of the window (desktop builds) */
 void platform_test_pointer_event(float x, float y, int button, int wheel);
+void platform_test_pointer_button(float x, float y, int button, int down);
 
 /* returns the window's size in the units that pointer positions come in,
 which differ from the drawable's pixels on displays that scale */
@@ -255,6 +262,9 @@ BOOL platform_next_keystroke(struct platform_keystroke *keystroke);
 as the keyboard's would be, into the keystrokes the game reads (a text
 box's, the console's); modifiers are SDL's (SDL_KMOD_*) */
 void platform_test_keystroke(int scancode, int modifiers);
+/* the same, a key's press or its letting go alone (hold:'s, held between
+them) */
+void platform_test_key(int scancode, int modifiers, int down);
 /* nonzero when a key, mouse button or touch was pressed since the last call
 (which forgets them): a movie's skip (bink_playback.c) */
 int platform_movie_skip_pressed(void);

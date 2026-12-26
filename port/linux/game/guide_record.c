@@ -37,6 +37,7 @@ Nothing here is sent anywhere, and no other player is shown.
 #include "../src/service_record.h"
 #include "../src/ui_overlay.h"
 #include "guide_record.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -102,7 +103,7 @@ static long record_profile(void)
 static void record_load(void)
 {
 	struct player_profile profile;
-	char folder[512], path[1024];
+	char folder[512], path[1024], file[64];
 	short index;
 
 	guide_record.loaded = TRUE;
@@ -127,11 +128,13 @@ static void record_load(void)
 	if (!player_profile_get_enclosing_directory_path(guide_record.profile, folder))
 		return;
 	platform_translate_path(folder, path, sizeof(path));
-	if (strlen(path) + 1 + strlen(SERVICE_RECORD_FILE_NAME) >= sizeof(path))
+	/* (the record of the title being played: service_record.h) */
+	service_record_file_name(titles_report_key(title_current()), file, (int)sizeof(file));
+	if (strlen(path) + 1 + strlen(file) >= sizeof(path))
 		return;
 	if (path[0] && path[strlen(path) - 1] != '/' && path[strlen(path) - 1] != '\\')
 		strcat(path, "/");
-	strcat(path, SERVICE_RECORD_FILE_NAME);
+	strcat(path, file);
 	service_record_load(path, &guide_record.record);
 }
 
@@ -252,7 +255,7 @@ static void render_local(float x, float y, float width)
 	pane(x, y, width, guide_record.name[0] ? guide_record.name : "THIS PROFILE", "ON THIS DEVICE");
 	if (guide_record.profile == NONE)
 	{
-		ui_style_text(UI_TEXT_LINE, x + 12, at, UI_ALIGN_LEFT, "Sign in to a Halo profile first.");
+		ui_style_text(UI_TEXT_LINE, x + 12, at, UI_ALIGN_LEFT, "Pick a profile first.");
 		return;
 	}
 	at = totals(x + 12, right, at, record->games, record->wins, record->kills, record->deaths, record->assists,
@@ -282,11 +285,11 @@ static void render_site(float x, float y, float width)
 	{
 	case BROWSER_PROFILE_NO_LIST:
 	case BROWSER_PROFILE_NO_KEY:
-		message = "Delta isn't set up on this copy.";
+		message = "Delta is off in this build.";
 		break;
 	case BROWSER_PROFILE_FAILED:
 		if (!guide_record.status.has_profile)
-			message = "Can't reach Delta right now.";
+			message = "Can't reach Delta";
 		break;
 	case BROWSER_PROFILE_LOADED:
 		break;
@@ -296,7 +299,11 @@ static void render_site(float x, float y, float width)
 		break;
 	}
 	if (!message && guide_record.status.has_profile && !site->linked)
-		message = "Not signed in. Sign in under FRIENDS.";
+		message = "Sign in to Delta to see your record";
+	/* (Internet play off: said as FRIENDS says it, where it has no record
+	of Delta's to show; there is no signing in under FRIENDS then) */
+	if (!config_boolean("network.online") && !(guide_record.status.has_profile && site->linked))
+		message = "Internet play is off.";
 	if (message)
 	{
 		ui_style_text(UI_TEXT_LINE, x + 12, at, UI_ALIGN_LEFT, message);
