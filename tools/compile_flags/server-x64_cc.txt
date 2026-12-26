@@ -260,6 +260,21 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_routes.o
   build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_squads.o
   build/server-x64/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/server-x64/obj/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/lua_opensauce.c -> build/server-x64/obj/port/common/modes/opensauce/game/lua_opensauce.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_additive.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_additive.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_bsp_sets.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_bsp_sets.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_initc.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_initc.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_map.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_map.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_maps.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_maps.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_mod_sets.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_mod_sets.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_postprocess.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_postprocess.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_scripts.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_scripts.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_session.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_session.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_shader_extensions.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_shader_extensions.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_survey.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_survey.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_transforms.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_transforms.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/opensauce_units.c -> build/server-x64/obj/port/common/modes/opensauce/game/opensauce_units.o
+  build/server-x64/lp64/port/common/modes/opensauce/game/tag_schema_opensauce.c -> build/server-x64/obj/port/common/modes/opensauce/game/tag_schema_opensauce.o
   build/server-x64/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/server-x64/obj/port/common/modes/ragdolls/game/ragdolls.o
   build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/server-x64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/server-x64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
@@ -337,7 +352,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/lobby_screen.c -> build/server-x64/obj/port/linux/game/lobby_screen.o
   build/server-x64/lp64/port/linux/game/lua_chimera_api.c -> build/server-x64/obj/port/linux/game/lua_chimera_api.o
   build/server-x64/lp64/port/linux/game/lua_chimera_text.c -> build/server-x64/obj/port/linux/game/lua_chimera_text.o
-  build/server-x64/lp64/port/linux/game/lua_opensauce.c -> build/server-x64/obj/port/linux/game/lua_opensauce.o
   build/server-x64/lp64/port/linux/game/lua_sapp.c -> build/server-x64/obj/port/linux/game/lua_sapp.o
   build/server-x64/lp64/port/linux/game/lua_scripting.c -> build/server-x64/obj/port/linux/game/lua_scripting.o
   build/server-x64/lp64/port/linux/game/lua_twiddlings.c -> build/server-x64/obj/port/linux/game/lua_twiddlings.o
@@ -429,19 +443,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/network_test.c -> build/server-x64/obj/port/linux/game/network_test.o
   build/server-x64/lp64/port/linux/game/object_bounds_cache.c -> build/server-x64/obj/port/linux/game/object_bounds_cache.o
   build/server-x64/lp64/port/linux/game/opence_welcome.c -> build/server-x64/obj/port/linux/game/opence_welcome.o
-  build/server-x64/lp64/port/linux/game/opensauce_additive.c -> build/server-x64/obj/port/linux/game/opensauce_additive.o
-  build/server-x64/lp64/port/linux/game/opensauce_bsp_sets.c -> build/server-x64/obj/port/linux/game/opensauce_bsp_sets.o
-  build/server-x64/lp64/port/linux/game/opensauce_initc.c -> build/server-x64/obj/port/linux/game/opensauce_initc.o
-  build/server-x64/lp64/port/linux/game/opensauce_map.c -> build/server-x64/obj/port/linux/game/opensauce_map.o
-  build/server-x64/lp64/port/linux/game/opensauce_maps.c -> build/server-x64/obj/port/linux/game/opensauce_maps.o
-  build/server-x64/lp64/port/linux/game/opensauce_mod_sets.c -> build/server-x64/obj/port/linux/game/opensauce_mod_sets.o
-  build/server-x64/lp64/port/linux/game/opensauce_postprocess.c -> build/server-x64/obj/port/linux/game/opensauce_postprocess.o
-  build/server-x64/lp64/port/linux/game/opensauce_scripts.c -> build/server-x64/obj/port/linux/game/opensauce_scripts.o
-  build/server-x64/lp64/port/linux/game/opensauce_session.c -> build/server-x64/obj/port/linux/game/opensauce_session.o
-  build/server-x64/lp64/port/linux/game/opensauce_shader_extensions.c -> build/server-x64/obj/port/linux/game/opensauce_shader_extensions.o
-  build/server-x64/lp64/port/linux/game/opensauce_survey.c -> build/server-x64/obj/port/linux/game/opensauce_survey.o
-  build/server-x64/lp64/port/linux/game/opensauce_transforms.c -> build/server-x64/obj/port/linux/game/opensauce_transforms.o
-  build/server-x64/lp64/port/linux/game/opensauce_units.c -> build/server-x64/obj/port/linux/game/opensauce_units.o
   build/server-x64/lp64/port/linux/game/party_teams.c -> build/server-x64/obj/port/linux/game/party_teams.o
   build/server-x64/lp64/port/linux/game/plasma_collision.c -> build/server-x64/obj/port/linux/game/plasma_collision.o
   build/server-x64/lp64/port/linux/game/plasma_collision_models.c -> build/server-x64/obj/port/linux/game/plasma_collision_models.o
@@ -463,7 +464,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/spv3_mode.c -> build/server-x64/obj/port/linux/game/spv3_mode.o
   build/server-x64/lp64/port/linux/game/stats_log.c -> build/server-x64/obj/port/linux/game/stats_log.o
   build/server-x64/lp64/port/linux/game/structure_culling.c -> build/server-x64/obj/port/linux/game/structure_culling.o
-  build/server-x64/lp64/port/linux/game/tag_schema_opensauce.c -> build/server-x64/obj/port/linux/game/tag_schema_opensauce.o
   build/server-x64/lp64/port/linux/game/team_change.c -> build/server-x64/obj/port/linux/game/team_change.o
   build/server-x64/lp64/port/linux/game/titles.c -> build/server-x64/obj/port/linux/game/titles.o
   build/server-x64/lp64/port/linux/game/ui_map_list.c -> build/server-x64/obj/port/linux/game/ui_map_list.o

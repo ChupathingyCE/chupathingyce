@@ -25,7 +25,7 @@ groups are checked as their tags load and not used yet.
 /* ---------- headers */
 
 #include "cseries.h"
-#include "tag_schema.h"
+#include "../../../../linux/game/tag_schema.h"
 #include "cache/predicted_resources.h"
 #include "models/model_animation_definitions.h"
 #include "units/units.h"

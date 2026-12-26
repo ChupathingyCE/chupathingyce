@@ -60,8 +60,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "rasterizer/rasterizer_console_vars.h"
 #include "units/units.h"
 
-#include "lua_internal.h"
-#include "lua_opensauce.h"
+#include "../../../../linux/game/lua_internal.h"
+#include "../../../../linux/game/lua_opensauce.h"
 #include "opensauce_scripts.h"
 #include "map_kind.h"
 

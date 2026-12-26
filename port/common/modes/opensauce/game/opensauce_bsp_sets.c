@@ -50,7 +50,7 @@ reaches any of it.
 
 #ifdef OPENSAUCE_BSP_SETS
 
-#include "ce_map_checks.h"
+#include "../../../../linux/game/ce_map_checks.h"
 #include "opensauce.h"
 #include "bitmaps/bitmap_group.h"
 #include "objects/objects.h"
@@ -61,7 +61,7 @@ reaches any of it.
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-#include "content_bytes.h"
+#include "../../../../linux/game/content_bytes.h"
 
 /* ---------- constants */
 

@@ -29,7 +29,7 @@ The code is this game's; OpenSauce's is read for what it does.
 
 #include "opensauce.h"
 #include "render/render_cameras.h"
-#include "../src/port_config.h"
+#include "../../../../linux/src/port_config.h"
 
 /* ---------- constants */
 

@@ -33,12 +33,12 @@ is this machine's file (Delta Peer's MAP, delta_peer_game.c).
 #include "memory/byte_swapping.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
-#include "network_rules.h"
+#include "../../../../linux/game/network_rules.h"
 #include "halo_map_families.h"
 #include "main/main.h"
 #include "opensauce.h"
-#include "content_map_header.h"
-#include "../src/p2p.h"
+#include "../../../../linux/game/content_map_header.h"
+#include "../../../../linux/src/p2p.h"
 
 /* (delta_peer_game.c's, port/linux/src/delta_peer.h) */
 int delta_peer_game_host_map_state(const char *map_name);

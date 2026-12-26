@@ -33,7 +33,7 @@ it is here.
 
 #include "cseries.h"
 #include "errors.h"
-#include "ce_map_checks.h"
+#include "../../../../linux/game/ce_map_checks.h"
 #include "opensauce.h"
 #include "opensauce_scripts.h"
 #include "opensauce_postprocess.h"
@@ -47,8 +47,8 @@ it is here.
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
-#include "content_bytes.h"
-#include "content_map_header.h"
+#include "../../../../linux/game/content_bytes.h"
+#include "../../../../linux/game/content_map_header.h"
 #include "map_kind.h"
 
 /* ---------- constants */

@@ -31,7 +31,7 @@ no code of it is here. tools/spv3_scan.py writes the same survey offline.
 #include "opensauce_maps.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
-#include "content_map_header.h"
+#include "../../../../linux/game/content_map_header.h"
 
 #ifdef OPENSAUCE_SURVEY
 
