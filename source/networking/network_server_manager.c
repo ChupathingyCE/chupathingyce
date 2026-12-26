@@ -5299,7 +5299,7 @@ void network_game_server_change_game_variant(
 }
 
 #ifdef HALO_GAME_BROWSER
-/* port: the game lobby (port/linux/game/lobby_screen.c): a hosted game back
+/* port: the game lobby (port/common/ui/game/lobby_screen.c): a hosted game back
 from a game with no game type (the next stage of a playlist the menus' game
 hasn't) gets the menus' game type again, as the postgame map select's
 gametype pick would set it */

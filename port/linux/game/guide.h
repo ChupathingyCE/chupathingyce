@@ -1,7 +1,7 @@
 /*
 GUIDE.H
 
-The Guide (port/linux/game/guide.c): a menu of its own, drawn by the port
+The Guide (port/common/ui/game/guide.c): a menu of its own, drawn by the port
 over whatever is on screen (any of the three menu sets, or a game in
 progress), the same in each. The first player opens it and it takes their
 input until it closes; the game keeps running under it, and pauses only

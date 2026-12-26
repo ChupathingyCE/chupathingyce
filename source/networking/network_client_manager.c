@@ -396,7 +396,7 @@ symbols in this file:
 #include "halo_map_families.h" /* port: map_family_from_wire_name */
 #include "halo_join_reasons.h" /* port: why a game can't be joined, as the game lists say it */
 #ifdef HALO_GUIDE
-/* port: whether this game is a Delta match's (port/linux/game/guide.c) */
+/* port: whether this game is a Delta match's (port/common/ui/game/guide.c) */
 boolean guide_match_in_game(void);
 #endif
 /* port: the game left was a match's, its server's close after the game its end

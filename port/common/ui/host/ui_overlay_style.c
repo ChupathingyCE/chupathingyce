@@ -5,7 +5,7 @@ The Guide's look as pieces any screen of the overlay can draw (ui_overlay.h,
 "the Guide's look"): the Xbox menus' plasma under translucent panels and
 rows, a glow on the selected row and on the edges, the section tabs with
 their bumpers, the prompt bar and the player's card. The Guide
-(port/linux/game/guide.c) draws with them, and the setup launcher
+(port/common/ui/game/guide.c) draws with them, and the setup launcher
 (launcher.c) is to. Built only on ui_overlay.h's own drawing, so it is the
 same over every back end (ui_overlay.c's OpenGL and bgfx, the Switch's
 deko3d).
