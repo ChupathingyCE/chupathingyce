@@ -25,6 +25,13 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/input/host/touch_input.c -> build/linux64/obj/port/common/input/host/touch_input.o
   build/linux64/lp64/port/common/input/host/touch_menu.c -> build/linux64/obj/port/common/input/host/touch_menu.o
   build/linux64/lp64/port/common/input/host/xinput_sdl.c -> build/linux64/obj/port/common/input/host/xinput_sdl.o
+  build/linux64/lp64/port/common/mcc/host/mcc_environment_shader_gl.c -> build/linux64/obj/port/common/mcc/host/mcc_environment_shader_gl.o
+  build/linux64/lp64/port/common/mcc/host/mcc_local_package.c -> build/linux64/obj/port/common/mcc/host/mcc_local_package.o
+  build/linux64/lp64/port/common/mcc/host/mcc_manifest.c -> build/linux64/obj/port/common/mcc/host/mcc_manifest.o
+  build/linux64/lp64/port/common/mcc/host/mcc_memory.c -> build/linux64/obj/port/common/mcc/host/mcc_memory.o
+  build/linux64/lp64/port/common/mcc/host/mcc_menu_metadata.c -> build/linux64/obj/port/common/mcc/host/mcc_menu_metadata.o
+  build/linux64/lp64/port/common/mcc/host/mcc_preview_image.c -> build/linux64/obj/port/common/mcc/host/mcc_preview_image.o
+  build/linux64/lp64/port/common/mcc/host/mcc_texture_bridge.c -> build/linux64/obj/port/common/mcc/host/mcc_texture_bridge.o
   build/linux64/lp64/port/common/modes/forge/host/forge_store.c -> build/linux64/obj/port/common/modes/forge/host/forge_store.o
   build/linux64/lp64/port/common/ui/host/guide_layout.c -> build/linux64/obj/port/common/ui/host/guide_layout.o
   build/linux64/lp64/port/common/ui/host/launcher.c -> build/linux64/obj/port/common/ui/host/launcher.o
@@ -104,13 +111,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/src/map_repo.c -> build/linux64/obj/port/linux/src/map_repo.o
   build/linux64/lp64/port/linux/src/map_repo_game.c -> build/linux64/obj/port/linux/src/map_repo_game.o
   build/linux64/lp64/port/linux/src/map_share_files.c -> build/linux64/obj/port/linux/src/map_share_files.o
-  build/linux64/lp64/port/linux/src/mcc_environment_shader_gl.c -> build/linux64/obj/port/linux/src/mcc_environment_shader_gl.o
-  build/linux64/lp64/port/linux/src/mcc_local_package.c -> build/linux64/obj/port/linux/src/mcc_local_package.o
-  build/linux64/lp64/port/linux/src/mcc_manifest.c -> build/linux64/obj/port/linux/src/mcc_manifest.o
-  build/linux64/lp64/port/linux/src/mcc_memory.c -> build/linux64/obj/port/linux/src/mcc_memory.o
-  build/linux64/lp64/port/linux/src/mcc_menu_metadata.c -> build/linux64/obj/port/linux/src/mcc_menu_metadata.o
-  build/linux64/lp64/port/linux/src/mcc_preview_image.c -> build/linux64/obj/port/linux/src/mcc_preview_image.o
-  build/linux64/lp64/port/linux/src/mcc_texture_bridge.c -> build/linux64/obj/port/linux/src/mcc_texture_bridge.o
   build/linux64/lp64/port/linux/src/memory_watch.c -> build/linux64/obj/port/linux/src/memory_watch.o
   build/linux64/lp64/port/linux/src/modern_lighting.c -> build/linux64/obj/port/linux/src/modern_lighting.o
   build/linux64/lp64/port/linux/src/msvc_crt.c -> build/linux64/obj/port/linux/src/msvc_crt.o
@@ -256,6 +256,56 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/content/game/tag_validate.c -> build/linux64/obj/port/common/content/game/tag_validate.o
   build/linux64/lp64/port/common/content/game/tag_validate_report.c -> build/linux64/obj/port/common/content/game/tag_validate_report.o
   build/linux64/lp64/port/common/input/game/touch_game.c -> build/linux64/obj/port/common/input/game/touch_game.o
+  build/linux64/lp64/port/common/mcc/game/mcc_audio.c -> build/linux64/obj/port/common/mcc/game/mcc_audio.o
+  build/linux64/lp64/port/common/mcc/game/mcc_bitmaps.c -> build/linux64/obj/port/common/mcc/game/mcc_bitmaps.o
+  build/linux64/lp64/port/common/mcc/game/mcc_cache.c -> build/linux64/obj/port/common/mcc/game/mcc_cache.o
+  build/linux64/lp64/port/common/mcc/game/mcc_cache_format.c -> build/linux64/obj/port/common/mcc/game/mcc_cache_format.o
+  build/linux64/lp64/port/common/mcc/game/mcc_camera.c -> build/linux64/obj/port/common/mcc/game/mcc_camera.o
+  build/linux64/lp64/port/common/mcc/game/mcc_campaign.c -> build/linux64/obj/port/common/mcc/game/mcc_campaign.o
+  build/linux64/lp64/port/common/mcc/game/mcc_checkpoint.c -> build/linux64/obj/port/common/mcc/game/mcc_checkpoint.o
+  build/linux64/lp64/port/common/mcc/game/mcc_damage.c -> build/linux64/obj/port/common/mcc/game/mcc_damage.o
+  build/linux64/lp64/port/common/mcc/game/mcc_environment_shader.c -> build/linux64/obj/port/common/mcc/game/mcc_environment_shader.o
+  build/linux64/lp64/port/common/mcc/game/mcc_errors.c -> build/linux64/obj/port/common/mcc/game/mcc_errors.o
+  build/linux64/lp64/port/common/mcc/game/mcc_game_speed.c -> build/linux64/obj/port/common/mcc/game/mcc_game_speed.o
+  build/linux64/lp64/port/common/mcc/game/mcc_geometry.c -> build/linux64/obj/port/common/mcc/game/mcc_geometry.o
+  build/linux64/lp64/port/common/mcc/game/mcc_grenades.c -> build/linux64/obj/port/common/mcc/game/mcc_grenades.o
+  build/linux64/lp64/port/common/mcc/game/mcc_hud.c -> build/linux64/obj/port/common/mcc/game/mcc_hud.o
+  build/linux64/lp64/port/common/mcc/game/mcc_hud_draw.c -> build/linux64/obj/port/common/mcc/game/mcc_hud_draw.o
+  build/linux64/lp64/port/common/mcc/game/mcc_identity.c -> build/linux64/obj/port/common/mcc/game/mcc_identity.o
+  build/linux64/lp64/port/common/mcc/game/mcc_loading.c -> build/linux64/obj/port/common/mcc/game/mcc_loading.o
+  build/linux64/lp64/port/common/mcc/game/mcc_main.c -> build/linux64/obj/port/common/mcc/game/mcc_main.o
+  build/linux64/lp64/port/common/mcc/game/mcc_maps.c -> build/linux64/obj/port/common/mcc/game/mcc_maps.o
+  build/linux64/lp64/port/common/mcc/game/mcc_menu_preview.c -> build/linux64/obj/port/common/mcc/game/mcc_menu_preview.o
+  build/linux64/lp64/port/common/mcc/game/mcc_movement.c -> build/linux64/obj/port/common/mcc/game/mcc_movement.o
+  build/linux64/lp64/port/common/mcc/game/mcc_network.c -> build/linux64/obj/port/common/mcc/game/mcc_network.o
+  build/linux64/lp64/port/common/mcc/game/mcc_object_names.c -> build/linux64/obj/port/common/mcc/game/mcc_object_names.o
+  build/linux64/lp64/port/common/mcc/game/mcc_object_names_network.c -> build/linux64/obj/port/common/mcc/game/mcc_object_names_network.o
+  build/linux64/lp64/port/common/mcc/game/mcc_objects.c -> build/linux64/obj/port/common/mcc/game/mcc_objects.o
+  build/linux64/lp64/port/common/mcc/game/mcc_package.c -> build/linux64/obj/port/common/mcc/game/mcc_package.o
+  build/linux64/lp64/port/common/mcc/game/mcc_particles.c -> build/linux64/obj/port/common/mcc/game/mcc_particles.o
+  build/linux64/lp64/port/common/mcc/game/mcc_pause.c -> build/linux64/obj/port/common/mcc/game/mcc_pause.o
+  build/linux64/lp64/port/common/mcc/game/mcc_pause_runtime.c -> build/linux64/obj/port/common/mcc/game/mcc_pause_runtime.o
+  build/linux64/lp64/port/common/mcc/game/mcc_player.c -> build/linux64/obj/port/common/mcc/game/mcc_player.o
+  build/linux64/lp64/port/common/mcc/game/mcc_precache.c -> build/linux64/obj/port/common/mcc/game/mcc_precache.o
+  build/linux64/lp64/port/common/mcc/game/mcc_progress.c -> build/linux64/obj/port/common/mcc/game/mcc_progress.o
+  build/linux64/lp64/port/common/mcc/game/mcc_projectiles.c -> build/linux64/obj/port/common/mcc/game/mcc_projectiles.o
+  build/linux64/lp64/port/common/mcc/game/mcc_recording_control.c -> build/linux64/obj/port/common/mcc/game/mcc_recording_control.o
+  build/linux64/lp64/port/common/mcc/game/mcc_recordings.c -> build/linux64/obj/port/common/mcc/game/mcc_recordings.o
+  build/linux64/lp64/port/common/mcc/game/mcc_resources.c -> build/linux64/obj/port/common/mcc/game/mcc_resources.o
+  build/linux64/lp64/port/common/mcc/game/mcc_script_effects.c -> build/linux64/obj/port/common/mcc/game/mcc_script_effects.o
+  build/linux64/lp64/port/common/mcc/game/mcc_script_parameters.c -> build/linux64/obj/port/common/mcc/game/mcc_script_parameters.o
+  build/linux64/lp64/port/common/mcc/game/mcc_scripts.c -> build/linux64/obj/port/common/mcc/game/mcc_scripts.o
+  build/linux64/lp64/port/common/mcc/game/mcc_seats.c -> build/linux64/obj/port/common/mcc/game/mcc_seats.o
+  build/linux64/lp64/port/common/mcc/game/mcc_share_rules.c -> build/linux64/obj/port/common/mcc/game/mcc_share_rules.o
+  build/linux64/lp64/port/common/mcc/game/mcc_skulls.c -> build/linux64/obj/port/common/mcc/game/mcc_skulls.o
+  build/linux64/lp64/port/common/mcc/game/mcc_sprites.c -> build/linux64/obj/port/common/mcc/game/mcc_sprites.o
+  build/linux64/lp64/port/common/mcc/game/mcc_syntax.c -> build/linux64/obj/port/common/mcc/game/mcc_syntax.o
+  build/linux64/lp64/port/common/mcc/game/mcc_tag_validate.c -> build/linux64/obj/port/common/mcc/game/mcc_tag_validate.o
+  build/linux64/lp64/port/common/mcc/game/mcc_tags.c -> build/linux64/obj/port/common/mcc/game/mcc_tags.o
+  build/linux64/lp64/port/common/mcc/game/mcc_terminal.c -> build/linux64/obj/port/common/mcc/game/mcc_terminal.o
+  build/linux64/lp64/port/common/mcc/game/mcc_texture_cache.c -> build/linux64/obj/port/common/mcc/game/mcc_texture_cache.o
+  build/linux64/lp64/port/common/mcc/game/mcc_ui.c -> build/linux64/obj/port/common/mcc/game/mcc_ui.o
+  build/linux64/lp64/port/common/mcc/game/mcc_ui_teams.c -> build/linux64/obj/port/common/mcc/game/mcc_ui_teams.o
   build/linux64/lp64/port/common/modes/forge/game/forge.c -> build/linux64/obj/port/common/modes/forge/game/forge.o
   build/linux64/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/linux64/obj/port/common/modes/forge/game/forge_ai_tags.o
   build/linux64/lp64/port/common/modes/forge/game/forge_files.c -> build/linux64/obj/port/common/modes/forge/game/forge_files.o
@@ -400,56 +450,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/map_share_client.c -> build/linux64/obj/port/linux/game/map_share_client.o
   build/linux64/lp64/port/linux/game/map_share_host.c -> build/linux64/obj/port/linux/game/map_share_host.o
   build/linux64/lp64/port/linux/game/map_share_wire.c -> build/linux64/obj/port/linux/game/map_share_wire.o
-  build/linux64/lp64/port/linux/game/mcc_audio.c -> build/linux64/obj/port/linux/game/mcc_audio.o
-  build/linux64/lp64/port/linux/game/mcc_bitmaps.c -> build/linux64/obj/port/linux/game/mcc_bitmaps.o
-  build/linux64/lp64/port/linux/game/mcc_cache.c -> build/linux64/obj/port/linux/game/mcc_cache.o
-  build/linux64/lp64/port/linux/game/mcc_cache_format.c -> build/linux64/obj/port/linux/game/mcc_cache_format.o
-  build/linux64/lp64/port/linux/game/mcc_camera.c -> build/linux64/obj/port/linux/game/mcc_camera.o
-  build/linux64/lp64/port/linux/game/mcc_campaign.c -> build/linux64/obj/port/linux/game/mcc_campaign.o
-  build/linux64/lp64/port/linux/game/mcc_checkpoint.c -> build/linux64/obj/port/linux/game/mcc_checkpoint.o
-  build/linux64/lp64/port/linux/game/mcc_damage.c -> build/linux64/obj/port/linux/game/mcc_damage.o
-  build/linux64/lp64/port/linux/game/mcc_environment_shader.c -> build/linux64/obj/port/linux/game/mcc_environment_shader.o
-  build/linux64/lp64/port/linux/game/mcc_errors.c -> build/linux64/obj/port/linux/game/mcc_errors.o
-  build/linux64/lp64/port/linux/game/mcc_game_speed.c -> build/linux64/obj/port/linux/game/mcc_game_speed.o
-  build/linux64/lp64/port/linux/game/mcc_geometry.c -> build/linux64/obj/port/linux/game/mcc_geometry.o
-  build/linux64/lp64/port/linux/game/mcc_grenades.c -> build/linux64/obj/port/linux/game/mcc_grenades.o
-  build/linux64/lp64/port/linux/game/mcc_hud.c -> build/linux64/obj/port/linux/game/mcc_hud.o
-  build/linux64/lp64/port/linux/game/mcc_hud_draw.c -> build/linux64/obj/port/linux/game/mcc_hud_draw.o
-  build/linux64/lp64/port/linux/game/mcc_identity.c -> build/linux64/obj/port/linux/game/mcc_identity.o
-  build/linux64/lp64/port/linux/game/mcc_loading.c -> build/linux64/obj/port/linux/game/mcc_loading.o
-  build/linux64/lp64/port/linux/game/mcc_main.c -> build/linux64/obj/port/linux/game/mcc_main.o
-  build/linux64/lp64/port/linux/game/mcc_maps.c -> build/linux64/obj/port/linux/game/mcc_maps.o
-  build/linux64/lp64/port/linux/game/mcc_menu_preview.c -> build/linux64/obj/port/linux/game/mcc_menu_preview.o
-  build/linux64/lp64/port/linux/game/mcc_movement.c -> build/linux64/obj/port/linux/game/mcc_movement.o
-  build/linux64/lp64/port/linux/game/mcc_network.c -> build/linux64/obj/port/linux/game/mcc_network.o
-  build/linux64/lp64/port/linux/game/mcc_object_names.c -> build/linux64/obj/port/linux/game/mcc_object_names.o
-  build/linux64/lp64/port/linux/game/mcc_object_names_network.c -> build/linux64/obj/port/linux/game/mcc_object_names_network.o
-  build/linux64/lp64/port/linux/game/mcc_objects.c -> build/linux64/obj/port/linux/game/mcc_objects.o
-  build/linux64/lp64/port/linux/game/mcc_package.c -> build/linux64/obj/port/linux/game/mcc_package.o
-  build/linux64/lp64/port/linux/game/mcc_particles.c -> build/linux64/obj/port/linux/game/mcc_particles.o
-  build/linux64/lp64/port/linux/game/mcc_pause.c -> build/linux64/obj/port/linux/game/mcc_pause.o
-  build/linux64/lp64/port/linux/game/mcc_pause_runtime.c -> build/linux64/obj/port/linux/game/mcc_pause_runtime.o
-  build/linux64/lp64/port/linux/game/mcc_player.c -> build/linux64/obj/port/linux/game/mcc_player.o
-  build/linux64/lp64/port/linux/game/mcc_precache.c -> build/linux64/obj/port/linux/game/mcc_precache.o
-  build/linux64/lp64/port/linux/game/mcc_progress.c -> build/linux64/obj/port/linux/game/mcc_progress.o
-  build/linux64/lp64/port/linux/game/mcc_projectiles.c -> build/linux64/obj/port/linux/game/mcc_projectiles.o
-  build/linux64/lp64/port/linux/game/mcc_recording_control.c -> build/linux64/obj/port/linux/game/mcc_recording_control.o
-  build/linux64/lp64/port/linux/game/mcc_recordings.c -> build/linux64/obj/port/linux/game/mcc_recordings.o
-  build/linux64/lp64/port/linux/game/mcc_resources.c -> build/linux64/obj/port/linux/game/mcc_resources.o
-  build/linux64/lp64/port/linux/game/mcc_script_effects.c -> build/linux64/obj/port/linux/game/mcc_script_effects.o
-  build/linux64/lp64/port/linux/game/mcc_script_parameters.c -> build/linux64/obj/port/linux/game/mcc_script_parameters.o
-  build/linux64/lp64/port/linux/game/mcc_scripts.c -> build/linux64/obj/port/linux/game/mcc_scripts.o
-  build/linux64/lp64/port/linux/game/mcc_seats.c -> build/linux64/obj/port/linux/game/mcc_seats.o
-  build/linux64/lp64/port/linux/game/mcc_share_rules.c -> build/linux64/obj/port/linux/game/mcc_share_rules.o
-  build/linux64/lp64/port/linux/game/mcc_skulls.c -> build/linux64/obj/port/linux/game/mcc_skulls.o
-  build/linux64/lp64/port/linux/game/mcc_sprites.c -> build/linux64/obj/port/linux/game/mcc_sprites.o
-  build/linux64/lp64/port/linux/game/mcc_syntax.c -> build/linux64/obj/port/linux/game/mcc_syntax.o
-  build/linux64/lp64/port/linux/game/mcc_tag_validate.c -> build/linux64/obj/port/linux/game/mcc_tag_validate.o
-  build/linux64/lp64/port/linux/game/mcc_tags.c -> build/linux64/obj/port/linux/game/mcc_tags.o
-  build/linux64/lp64/port/linux/game/mcc_terminal.c -> build/linux64/obj/port/linux/game/mcc_terminal.o
-  build/linux64/lp64/port/linux/game/mcc_texture_cache.c -> build/linux64/obj/port/linux/game/mcc_texture_cache.o
-  build/linux64/lp64/port/linux/game/mcc_ui.c -> build/linux64/obj/port/linux/game/mcc_ui.o
-  build/linux64/lp64/port/linux/game/mcc_ui_teams.c -> build/linux64/obj/port/linux/game/mcc_ui_teams.o
   build/linux64/lp64/port/linux/game/mcc_workshop.c -> build/linux64/obj/port/linux/game/mcc_workshop.o
   build/linux64/lp64/port/linux/game/menu_functions.c -> build/linux64/obj/port/linux/game/menu_functions.o
   build/linux64/lp64/port/linux/game/menu_tags.c -> build/linux64/obj/port/linux/game/menu_tags.o

@@ -554,6 +554,15 @@ static short line_rows(
 #ifdef SCREENS_INSTALL_UPDATE
 		char latest[48];
 
+		/* (started by RecompLauncher, which keeps the game up to date: its
+		line in INSTALL UPDATE's place, updater_launcher_managed) */
+		if (updater_launcher_managed())
+		{
+			lines[count].kind = _line_update;
+			lines[count].row = NULL;
+			lines[count].index = 0;
+			return (short)(count + 1);
+		}
 		if (updater_install_status(NULL, 0) == UPDATER_INSTALL_IDLE && !updater_ready(latest, sizeof(latest)))
 			return count;
 		lines[count].kind = _line_update;
@@ -600,6 +609,12 @@ static short line_rows(
 			if (row && hdr_shown() < settings_key_hdr_level(text))
 				row = NULL;
 		}
+#ifdef SCREENS_INSTALL_UPDATE
+		/* (nor the update checks' settings when RecompLauncher keeps the game
+		up to date: its line is UPDATES' only row then) */
+		else if (updater_launcher_managed() && !strncmp(text, "update.", 7))
+			row = NULL;
+#endif
 		else
 			row = settings_row_for_key(text);
 		if (!row)
@@ -1207,6 +1222,13 @@ static void line_shown(
 		int state = updater_install_status(line_text, sizeof(line_text));
 		int index;
 
+		if (updater_launcher_managed())
+		{
+			snprintf(label, (size_t)label_size, "%s", UPDATER_LAUNCHER_LABEL);
+			*usable = FALSE;
+			*help = UPDATER_LAUNCHER_LINE ".";
+			break;
+		}
 		snprintf(label, (size_t)label_size, "INSTALL UPDATE");
 		updater_ready(latest, sizeof(latest));
 		if (state == UPDATER_INSTALL_DOWNLOADING)

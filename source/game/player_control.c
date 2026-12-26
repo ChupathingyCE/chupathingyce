@@ -208,7 +208,7 @@ symbols in this file:
 #include "units/units.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
-#include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "mcc_seats.h" /* port: port/common/mcc/game/mcc_seats.c */
 
 #include "real_math.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */

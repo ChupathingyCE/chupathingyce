@@ -655,7 +655,7 @@ struct widget_instance;
 #include "interface/progress_bar.h"
 #include "interface/ui_widget_game_data_input_functions.h"
 #include "mcc_maps.h"
-#include "mcc_menu_preview.h" /* port: port/linux/game/mcc_menu_preview.c */
+#include "mcc_menu_preview.h" /* port: port/common/mcc/game/mcc_menu_preview.c */
 #ifdef HALO_MAP_LIST
 #include "../../port/linux/src/menu_text_fit.h" /* port: the map lists' names fitted to their boxes */
 #endif

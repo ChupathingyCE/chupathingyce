@@ -6301,6 +6301,16 @@ static boolean network_game_server_setup_game_from_playlist(
 
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x961, server);
 
+#ifdef HALO_HALO2
+	/* port: Halo 3 mode's lobby keeps its map after a game. Its lobbies (the
+	front end's, h3_net.c, and network_test.c's host) set the map on the
+	server alone, so the playlist's stage still holds what it had when the
+	game was hosted: with Halo's ui.map installed, the engine's default,
+	carousel. Back from the scores, every joined machine was sent that map,
+	which is in no Halo 3 files, and refused the lobby and left. */
+	if (halo3_mode_active() && server->game.map.name[0])
+		game_engine_override_map_name(server->game.map.name);
+#endif
 	network_event("setting up a net game");
 	if (game_engine_get_current_stage(&server->game.variant, server->game.map.name))
 	{

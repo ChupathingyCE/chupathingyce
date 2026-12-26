@@ -108,6 +108,10 @@ types only) */
 #endif
 
 void platform_log(const char *format, ...);
+/* (the platform layer's, platform.h: a folder's files by Xbox path) */
+void *platform_find_open(const char *xbox_pattern);
+int platform_find_next(void *find, char *name, unsigned long size);
+void platform_find_close(void *find);
 
 #ifndef HALO_SERVER
 /* (the game's own dedicated mode, HALO_DEDICATED in the game: no roles,
@@ -2322,33 +2326,32 @@ static boolean command_maps(
 {
 	static struct map_listing listing;
 	char pattern[288];
-	WIN32_FIND_DATAA data;
-	HANDLE find;
+	char file_name[260];
+	void *find;
 	long index;
 
 	(void)line;
 	listing.count = 0;
 	/* the Xbox's: the maps folder's multiplayer maps */
 	snprintf(pattern, sizeof(pattern), "%s*.map", cache_files_map_directory());
-	find = FindFirstFileA(pattern, &data);
-	if (find != INVALID_HANDLE_VALUE)
+	find = platform_find_open(pattern);
+	if (find)
 	{
-		do
+		while (platform_find_next(find, file_name, sizeof(file_name)))
 		{
 			char name[80], path[384];
-			size_t length = strlen(data.cFileName);
+			size_t length = strlen(file_name);
 
-			if (length <= 4 || length - 4 >= sizeof(name) || _stricmp(data.cFileName + length - 4, ".map"))
+			if (length <= 4 || length - 4 >= sizeof(name) || _stricmp(file_name + length - 4, ".map"))
 				continue;
-			snprintf(name, sizeof(name), "%.*s", (int)(length - 4), data.cFileName);
+			snprintf(name, sizeof(name), "%.*s", (int)(length - 4), file_name);
 			if (map_family_parse(name, NULL, 0) != _map_family_xbox || !command_line_map_name_valid(name))
 				continue;
-			snprintf(path, sizeof(path), "%s%s", cache_files_map_directory(), data.cFileName);
+			snprintf(path, sizeof(path), "%s%s", cache_files_map_directory(), file_name);
 			if (file_is_multiplayer_map(path))
 				map_listing_add(&listing, name);
 		}
-		while (FindNextFileA(find, &data));
-		CloseHandle(find);
+		platform_find_close(find);
 	}
 #ifdef HALO_CUSTOM_EDITION
 	{

@@ -2939,6 +2939,14 @@ static void settings_rows_build(void)
 		row = row_add(_action_none, "BUILD");
 		snprintf(row->value, sizeof(row->value), "%s", updater_channel());
 		upper(row->value);
+		/* (started by RecompLauncher, which installs our releases itself: a
+		line in place of the checks and UPDATE, updater_launcher_managed) */
+		if (updater_launcher_managed())
+		{
+			row = row_add(_action_none, "UPDATES");
+			snprintf(row->value, sizeof(row->value), "%s", UPDATER_LAUNCHER_LINE);
+			break;
+		}
 		if (state != UPDATER_NOT_CHECKED)
 		{
 			row = row_add(_action_none, "NEWEST");

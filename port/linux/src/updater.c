@@ -2025,6 +2025,14 @@ void updater_start(void)
 	return;
 #endif
 
+	/* (RecompLauncher installs and updates the game: no check, and nothing
+	beside the game cleaned up or replaced) */
+	if (updater_launcher_managed())
+	{
+		platform_log("update: started by RecompLauncher (RECOMPLAUNCHER=1), which keeps the game up to date: "
+			"no update check");
+		return;
+	}
 	/* (the macOS application only offers the download page, and a packaged
 	install the package manager: no files of their own to find or clean up) */
 	if (UPDATER_DOWNLOAD_PAGE_ONLY || packaged)
@@ -2179,7 +2187,7 @@ static const char *updater_page(void)
 prerelease's, with its update key) */
 int updater_can_check(void)
 {
-	return UPDATER_LOOKS && !UPDATER_KEYLESS;
+	return UPDATER_LOOKS && !UPDATER_KEYLESS && !updater_launcher_managed();
 }
 
 /* the check started now, whatever update.auto says: 0 when this build never
@@ -2188,7 +2196,7 @@ int updater_check_now(void)
 {
 	SDL_Thread *thread;
 
-	if (!UPDATER_LOOKS || UPDATER_KEYLESS)
+	if (!UPDATER_LOOKS || UPDATER_KEYLESS || updater_launcher_managed())
 		return 0;
 	if (SDL_GetAtomicInt(&updater_state) == _updater_checking || updater_background_busy())
 		return 0;
@@ -2238,7 +2246,7 @@ nothing in a packaged install (0), else downloaded and started (this one
 then quits) */
 int updater_install(void)
 {
-	if (SDL_GetAtomicInt(&updater_answer) != 1 || platform_packaged() ||
+	if (SDL_GetAtomicInt(&updater_answer) != 1 || platform_packaged() || updater_launcher_managed() ||
 		SDL_GetAtomicInt(&updater_state) == _updater_checking)
 	{
 		return 0;
@@ -2276,7 +2284,7 @@ asked */
 int updater_ready(char *latest, int size)
 {
 	int ready = SDL_GetAtomicInt(&updater_answer) == 1 && SDL_GetAtomicInt(&updater_state) != _updater_checking &&
-		SDL_GetAtomicInt(&updater_state) != _updater_idle && !platform_packaged();
+		SDL_GetAtomicInt(&updater_state) != _updater_idle && !platform_packaged() && !updater_launcher_managed();
 
 	if (latest && size > 0)
 		snprintf(latest, (size_t)size, "%s", ready ? updater_latest_version : "");
@@ -2293,6 +2301,8 @@ int updater_install_begin(void)
 {
 	SDL_Thread *thread;
 
+	if (updater_launcher_managed())
+		return 0;
 	if (updater_background_busy())
 		return 1;
 #ifdef HALO_CONSOLE_SETUP_SCREENS
@@ -2693,6 +2703,24 @@ int updater_gamescope(void)
 
 	return (wayland_display && wayland_display[0]) || (desktop && strstr(desktop, "gamescope")) ||
 		(steam_deck && !strcmp(steam_deck, "1") && gamepad_ui && !strcmp(gamepad_ui, "1"));
+}
+
+/* whether RecompLauncher started the game: it sets RECOMPLAUNCHER=1 for
+every game it starts, and installs and updates the game from our releases
+itself (recomplauncher.json). The game then never looks for an update, nor
+downloads or puts one in place, as two updaters on one game would fight;
+the Updates pages say so instead (UPDATER_LAUNCHER_LINE) */
+int updater_launcher_managed(void)
+{
+	static int managed = -1;
+
+	if (managed < 0)
+	{
+		const char *launcher = getenv("RECOMPLAUNCHER");
+
+		managed = launcher && !strcmp(launcher, "1");
+	}
+	return managed;
 }
 
 /* this build's version (HALO_VERSION: 0.5.0b, 0.5.0b-nightly.42, 0.5.0b-dev),

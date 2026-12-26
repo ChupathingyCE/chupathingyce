@@ -137,6 +137,12 @@ it, once no game is in progress (updater_restart_allowed, menu_functions.c) */
 void updater_install_restart(void);
 /* whether the game runs under gamescope (updater.c) */
 int updater_gamescope(void);
+/* whether RecompLauncher started the game (RECOMPLAUNCHER=1), which keeps it
+up to date: no update check, download or install then, and the Updates
+pages show UPDATER_LAUNCHER_LINE in their place (updater.c) */
+int updater_launcher_managed(void);
+#define UPDATER_LAUNCHER_LINE "RecompLauncher keeps this up to date"
+#define UPDATER_LAUNCHER_LABEL "RECOMPLAUNCHER KEEPS THIS UP TO DATE"
 
 /* where the main menu's version line says to update under gamescope ("0.9.1
 is out: update in Settings > Network Setup > Updates"), in place of the question

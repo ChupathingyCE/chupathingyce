@@ -2211,7 +2211,7 @@ short unit_add_grenade_type_to_inventory(
 #ifdef HALO_CUSTOM_EDITION
 	/* port: an OpenSauce map may give an actor variant one of its four
 	grenade types. With its globals listing them, the extra types' layer
-	above has them (port/linux/game/mcc_grenades.c); without, a third or
+	above has them (port/common/mcc/game/mcc_grenades.c); without, a third or
 	fourth is given none, logged (in SPV3 mode as its correction:
 	port/linux/game/spv3_mode.c) */
 	if (opensauce_map_active() && !VALID_INDEX(grenade_type, NUMBER_OF_UNIT_GRENADE_TYPES))
