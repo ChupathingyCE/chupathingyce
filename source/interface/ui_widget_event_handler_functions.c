@@ -931,12 +931,10 @@ symbols in this file:
 #include "interface/ui_widget_instance.h"
 #include "saved games/saved_game_files.h"
 #include "saved games/player_profile_list.h" /* port: the profile list's start */
-#ifdef HALO_64BIT
 /* port: (saved games/playlist_profile.h's, whose other prototypes this unit
-declares its own way; the 64-bit build takes no implicit declarations) */
+declares its own way) */
 boolean playlist_profile_get_options(long playlist_profile_index, struct game_variant_options *options);
 boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *modes);
-#endif
 #include "text/unicode.h"
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "halo_console_features.h" /* port: HALO_GUIDE */
@@ -1123,7 +1121,7 @@ static boolean ui_widget_port_map_hostable(
 
 	if (!cache_files_map_host_refused(map_name, message, sizeof(message)))
 		return TRUE;
-	platform_show_message("Halo: map blocked", message);
+	platform_show_message("Map blocked", message);
 	return FALSE;
 }
 
@@ -4073,6 +4071,11 @@ static boolean network_game_start_new_server(
 		network_game_accept_remote_connections(FALSE);
 		player_ui_clear_multiplayer_variant();
 		error(2, "failed to initiate a multiplayer game server");
+#ifdef HALO_CONSOLE_HOST_PLAYERS
+		/* port: (a console's: the heap had no room for the server's or its
+		own client's queues; the menus went back with no word) */
+		display_error_text_when_main_menu_loaded(L"Not enough memory to host a game.");
+#endif
 	}
 	return result;
 }
@@ -4506,6 +4509,9 @@ static void playlist_profile_mode_row(
 	long offset,
 	boolean save)
 {
+	/* (MODE's items, in menu_tags.c's order: the mode byte of each, NONE,
+	SWAT, INFECTION and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
+	static byte const mode_items[] = { 0, 1, 2, 3 };
 	byte *modes = player_ui_get_edit_mode_options();
 	struct widget_instance *option_spinner = list_item ? list_item->child : NULL;
 
@@ -4513,6 +4519,24 @@ static void playlist_profile_mode_row(
 		option_spinner = option_spinner->next;
 	if (!option_spinner || !modes)
 		return;
+	if (offset == 0)
+	{
+		short item;
+
+		if (save)
+		{
+			item = option_spinner->parameters.list.selected_index;
+			modes[offset] = mode_items[VALID_INDEX(item, NUMBEROF(mode_items)) ? item : 0];
+			return;
+		}
+		option_spinner->parameters.list.selected_index = 0;
+		for (item = 0; item < (short)NUMBEROF(mode_items); item++)
+		{
+			if (mode_items[item] == modes[offset])
+				option_spinner->parameters.list.selected_index = item;
+		}
+		return;
+	}
 	if (save)
 		modes[offset] = (byte)(option_spinner->parameters.list.selected_index == 1);
 	else
@@ -6488,6 +6512,10 @@ static boolean multiplayer_level_select(
 	{
 		return FALSE;
 	}
+	/* port: nor an MCC map that can't be played here: said, and the list
+	stays (mcc_ui.c) */
+	if (!mcc_ui_map_pick(map_name, event ? event->controller_index : 0))
+		return FALSE;
 	main_set_multiplayer_map_name(map_name);
 	game_engine_override_map_name(map_name);
 	{
@@ -6923,6 +6951,7 @@ boolean ui_widget_port_cooperative_level_choose(
 
 	if (!server || !map_name)
 		return FALSE;
+	HALO2({ /* port: a Halo 2 campaign level, in Halo 2 mode (port/linux/game/halo2/h2_campaign.c), or a Halo 3 one in Halo 3 mode (h3_coop.c) */ extern long h2_campaign_level_index(char const *); extern boolean h3_coop_campaign_level(char const *); if (HALO2_MODE() && (h2_campaign_level_index(map_name) != NONE || h3_coop_campaign_level(map_name))) return network_game_server_port_change_cooperative_level(server, map_name, difficulty); })
 	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
 	opensauce_session.c, which the original Xbox's build leaves out) */
 #ifdef HALO_GAME_BROWSER

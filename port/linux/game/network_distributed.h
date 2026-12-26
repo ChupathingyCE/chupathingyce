@@ -65,6 +65,55 @@ enum
 	/* every player's ping as the host measures it, every two seconds, for
 	the scoreboard (unreliable) */
 	_distributed_message_pings,
+	/* (Halo 2 mode) where the host's physics props are (a Halo 2 level's
+	crates: drums, tires, fusion coils), as they move and every two seconds
+	(ragdolls_props.c, unreliable; 50 as Project Ark's). Kept whatever the
+	build, as the ones below */
+	_distributed_message_props_states = 50,
+	/* (Halo 2 mode, port/linux/game/halo2) a Halo 2 level's medals and
+	post-game counts, the host's, to its joiners as they change and once a
+	second (h2_medals.c, unreliable; 52 as Project Ark's); each machine's
+	players' Halo 2 emblems, a joiner's to the host and the host's table to
+	every joiner, reliably (h2_emblem_net.c). Only Halo 2 mode's builds send
+	them; a build without them drops them as kinds it does not know. The
+	numbers are kept whatever the build, so no other kind takes them */
+	_distributed_message_h2_medals = 52,
+	_distributed_message_h2_emblems = 53,
+	/* (Halo 2 mode) dual wielding: a client's take of the weapon nearby in
+	its player's left hand, to the host in its next updates, and the host's table of
+	every unit's left weapon, to its clients when it changes and twice a
+	second (h2_dual_wield.c). Kept whatever the build, as the two above.
+	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
+	56 a dedicated server's playlist there, h2_lobby_info.c, and 58 the
+	lobby's nameplates there, h2_nameplate.c) */
+	_distributed_message_h2_dual_wield = 55,
+	/* (Halo 2 and Halo 3 modes) the host's build stamp, to a machine when it
+	has loaded, reliably: a joiner of another build leaves and says why
+	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
+	build without it drops it as a kind it does not know */
+	_distributed_message_h2_build_stamp = 57,
+	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
+	armour, colours -, a joiner's to the host and the host's table to every
+	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
+	whatever the build, as the three above. (56 is left free: the Halo 2
+	lobby's server card uses it on the connection streams) */
+	_distributed_message_h3_appearance = 60,
+	/* (Halo 3 mode) a Halo 3 level's equipment as the host has it: what each
+	player carries, each pickup (there or taken) and each deployed object
+	(where, how old, at rest, ended), to its clients, reliably when one
+	changes and a dozen of them unreliably twice a second
+	(halo2/h3_equipment.c, "the network"). A client that hears it follows
+	it; a build without it drops it as a kind it does not know and plays its
+	own equipment, as before. Kept whatever the build, as the ones above */
+	_distributed_message_h3_equipment = 62,
+	/* (Halo 3 mode) host migration (halo2/h3_host_migration.c,
+	network.host_migration, off by default): the host's roster to its
+	clients, reliably, when the machines change and every few seconds - the
+	game's key, and for each machine its index, its address as the host has
+	it and its place in the order the machines would take the game over in -
+	and the host's goodbye as it leaves. A build without it drops it as a
+	kind it does not know, and leaves the game when the host goes, as before */
+	_distributed_message_h3_host_migration = 63,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version
@@ -318,6 +367,11 @@ later one: a client by its host's advertised version (one not known plays
 by the older rules), a host by the number it announces
 (delta_legacy_announce) */
 boolean network_rules_of_version(unsigned int version);
+/* the host's shield look permission (OpenCE's message 113): a dedicated
+server's allow_shield_look, set; a player's host's network.allow_shield_look;
+always in online co-op */
+void network_distributed_set_shield_look_allowed(boolean allowed);
+boolean network_distributed_host_allows_shield_look(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
@@ -385,6 +439,8 @@ void network_objects_handle_synchronized(void);
 checkpoint epoch (FALSE) or at its snapshot's end (TRUE) */
 boolean network_objects_client_synchronized(void);
 void network_objects_checkpoint_reset(boolean synchronized_again);
+/* (Halo 3 mode's host migration: this machine, a client until now, is the host) */
+void network_objects_take_over(void);
 void network_objects_handle_states(void const *entries, short count);
 void network_objects_handle_inventories(void const *entries, short count);
 /* (a client) its own player picked up the weapon, to ready once its unit has it */

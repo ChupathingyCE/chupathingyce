@@ -85,10 +85,15 @@ types only) */
 #include "server_combat.h"
 #endif
 #include "cache_files.h"
-#include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
+#include "shadowrun_layouts.h" /* port: port/common/modes/shadowrun/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#include "../src/halo2_files.h"
+#endif
 
 #include "../game/content_sha256.h"
+#include "../src/port_config.h"
 #include "../src/posix.h"
 #include "chat.h"
 #include <ctype.h>
@@ -96,6 +101,11 @@ types only) */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#include "halo_port_features.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
 
 void platform_log(const char *format, ...);
 
@@ -192,7 +202,9 @@ boolean cache_files_map_host_refused(char const *map_name, char *message, long s
 
 /* ---------- constants */
 
-/* the tasks help lists the commands by, in its order (help_groups[]) */
+/* the tasks help lists the commands by, in its order (help_groups[]);
+HELP_GROUP_HELP's are in no list (help itself, and the control API's own
+commands, which help <command> still explains) */
 enum
 {
 	HELP_GROUP_HELP,
@@ -200,6 +212,9 @@ enum
 	HELP_GROUP_MODERATION,
 	HELP_GROUP_MESSAGES,
 	HELP_GROUP_MAPS,
+	HELP_GROUP_PLAYLISTS,
+	HELP_GROUP_GAMETYPES,
+	HELP_GROUP_WORKSHOP,
 	HELP_GROUP_SETTINGS,
 	HELP_GROUP_ACCESS,
 	NUMBER_OF_HELP_GROUPS
@@ -305,19 +320,20 @@ static boolean command_link_status(struct command_line const *line, boolean json
 static struct server_command const server_commands[] =
 {
 	{ "help", "help [task|command]", "Lists the commands by task, a task's alone (players, moderation, messages, "
-		"maps, settings, access), or what one command does.", 1, 2, FALSE, command_help, HELP_GROUP_HELP,
+		"maps, playlists, gametypes, workshop, settings, access), or what one command does.", 1, 2, FALSE,
+		command_help, HELP_GROUP_HELP,
 		"help moderation" },
 	{ "sv_help", "sv_help [task|command]", "The same as help.", 1, 2, FALSE, command_help, HELP_GROUP_HELP,
 		"sv_help sv_kick" },
 	{ "sv_steam_link", "sv_steam_link [cancel]", "Links a Steam account for Workshop downloads: prints a QR code to "
 		"scan with the Steam app (Steam Guard), and its address. The server never sees a password.", 1, 2, FALSE,
-		command_steam_link, HELP_GROUP_MAPS, "sv_steam_link" },
+		command_steam_link, HELP_GROUP_WORKSHOP, "sv_steam_link" },
 	{ "sv_steam_unlink", "sv_steam_unlink", "Forgets the Steam account here and revokes it at Steam. Maps already "
-		"downloaded keep working.", 1, 1, FALSE, command_steam_unlink, HELP_GROUP_MAPS, "sv_steam_unlink" },
+		"downloaded keep working.", 1, 1, FALSE, command_steam_unlink, HELP_GROUP_WORKSHOP, "sv_steam_unlink" },
 	{ "sv_workshop_get", "sv_workshop_get <item id>", "Downloads an MCC Workshop item (its id from its Steam page) "
 		"into the server's data folder; its maps then go in sv_mapcycle_add as mcc_maps\\<id>\\<map>.", 2, 2, FALSE,
-		command_workshop_get, HELP_GROUP_MAPS, "sv_workshop_get 1234567890" },
-	{ "sv_status", "sv_status", "The server: its name, version, map and game type, players and uptime.", 1, 1, FALSE,
+		command_workshop_get, HELP_GROUP_WORKSHOP, "sv_workshop_get 1234567890" },
+	{ "sv_status", "sv_status", "The server: its name, game, version, map and game type, players and uptime.", 1, 1, FALSE,
 		command_status, HELP_GROUP_PLAYERS, "sv_status" },
 	{ "sv_players", "sv_players", "The players: number, name, team, score, ping and hardware id.", 1, 1, FALSE,
 		command_players, HELP_GROUP_PLAYERS, "sv_players" },
@@ -417,43 +433,43 @@ static struct server_command const server_commands[] =
 	/* (the playlists, game types and settings: server_admin.c) */
 	{ "sv_playlists", "sv_playlists", "The playlists: the server's own (playlists/) and those made here "
 		"(admin/playlists/), and which is played.", 1, 1, FALSE, server_admin_playlists,
-		HELP_GROUP_MAPS, "sv_playlists" },
+		HELP_GROUP_PLAYLISTS, "sv_playlists" },
 	{ "sv_playlist", "sv_playlist <name>", "A playlist's games, and any that cannot be played.", 2, 2, FALSE,
-		server_admin_playlist, HELP_GROUP_MAPS, "sv_playlist free_for_all" },
+		server_admin_playlist, HELP_GROUP_PLAYLISTS, "sv_playlist free_for_all" },
 	{ "sv_playlist_new", "sv_playlist_new <name> [from]", "Makes a playlist, empty or a copy of another.", 2, 3, FALSE,
-		server_admin_playlist_new, HELP_GROUP_MAPS, "sv_playlist_new weekend free_for_all" },
+		server_admin_playlist_new, HELP_GROUP_PLAYLISTS, "sv_playlist_new weekend free_for_all" },
 	{ "sv_playlist_add", "sv_playlist_add <name> <map> <game type> [position]", "Adds a game to a playlist (at the "
 		"end, or at a position).", 4, 5, FALSE, server_admin_playlist_add,
-		HELP_GROUP_MAPS, "sv_playlist_add weekend sidewinder ctf" },
+		HELP_GROUP_PLAYLISTS, "sv_playlist_add weekend sidewinder ctf" },
 	{ "sv_playlist_remove", "sv_playlist_remove <name> <number>", "Takes a game out of a playlist.", 3, 3, FALSE,
-		server_admin_playlist_remove, HELP_GROUP_MAPS, "sv_playlist_remove weekend 2" },
+		server_admin_playlist_remove, HELP_GROUP_PLAYLISTS, "sv_playlist_remove weekend 2" },
 	{ "sv_playlist_move", "sv_playlist_move <name> <from> <to>", "Moves a playlist's game to another position.",
-		4, 4, FALSE, server_admin_playlist_move, HELP_GROUP_MAPS, "sv_playlist_move weekend 5 1" },
+		4, 4, FALSE, server_admin_playlist_move, HELP_GROUP_PLAYLISTS, "sv_playlist_move weekend 5 1" },
 	{ "sv_playlist_delete", "sv_playlist_delete <name>", "Deletes a playlist made here (never the server's own).",
-		2, 2, FALSE, server_admin_playlist_delete, HELP_GROUP_MAPS, "sv_playlist_delete weekend" },
+		2, 2, FALSE, server_admin_playlist_delete, HELP_GROUP_PLAYLISTS, "sv_playlist_delete weekend" },
 	{ "sv_playlist_use", "sv_playlist_use <name>", "Plays a playlist from the next game (in the lobby, now), and "
 		"keeps it across restarts.", 2, 2, FALSE, server_admin_playlist_use,
-		HELP_GROUP_MAPS, "sv_playlist_use weekend" },
+		HELP_GROUP_PLAYLISTS, "sv_playlist_use weekend" },
 	{ "sv_playlist_save", "sv_playlist_save <name>", "Saves a playlist's whole file (the control API's: POST "
-		"/v1/file).", 2, 2, FALSE, server_admin_playlist_save, HELP_GROUP_MAPS, "sv_playlist_save weekend" },
+		"/v1/file).", 2, 2, FALSE, server_admin_playlist_save, HELP_GROUP_HELP, "sv_playlist_save weekend" },
 	{ "sv_mapcycle_add", "sv_mapcycle_add <map> <game type>", "Adds a game to the end of the playlist played (saved "
 		"in admin/playlists).", 3, 3, FALSE, server_admin_mapcycle_add,
-		HELP_GROUP_MAPS, "sv_mapcycle_add hangemhigh slayer" },
+		HELP_GROUP_PLAYLISTS, "sv_mapcycle_add hangemhigh slayer" },
 	{ "sv_mapcycle_del", "sv_mapcycle_del <number>", "Takes a game out of the playlist played (saved in "
-		"admin/playlists).", 2, 2, FALSE, server_admin_mapcycle_del, HELP_GROUP_MAPS, "sv_mapcycle_del 4" },
+		"admin/playlists).", 2, 2, FALSE, server_admin_mapcycle_del, HELP_GROUP_PLAYLISTS, "sv_mapcycle_del 4" },
 	{ "sv_gametypes", "sv_gametypes", "The game types: the built-ins and the files in admin/gametypes.", 1, 1, FALSE,
-		server_admin_gametypes, HELP_GROUP_MAPS, "sv_gametypes" },
+		server_admin_gametypes, HELP_GROUP_GAMETYPES, "sv_gametypes" },
 	{ "sv_gametype", "sv_gametype <name>", "A game type's settings.", 2, 2, FALSE, server_admin_gametype,
-		HELP_GROUP_MAPS, "sv_gametype slayer" },
+		HELP_GROUP_GAMETYPES, "sv_gametype slayer" },
 	{ "sv_gametype_new", "sv_gametype_new <name> <base>", "Makes a game type file from a built-in or another.",
-		3, 3, FALSE, server_admin_gametype_new, HELP_GROUP_MAPS, "sv_gametype_new snipers slayer" },
+		3, 3, FALSE, server_admin_gametype_new, HELP_GROUP_GAMETYPES, "sv_gametype_new snipers slayer" },
 	{ "sv_gametype_set", "sv_gametype_set <name> <setting> <value>", "Changes a game type file's setting "
 		"(sv_gametype lists them).", 4, 4, FALSE, server_admin_gametype_set,
-		HELP_GROUP_MAPS, "sv_gametype_set snipers score_limit 25" },
+		HELP_GROUP_GAMETYPES, "sv_gametype_set snipers score_limit 25" },
 	{ "sv_gametype_delete", "sv_gametype_delete <name>", "Deletes a game type file no playlist plays.", 2, 2, FALSE,
-		server_admin_gametype_delete, HELP_GROUP_MAPS, "sv_gametype_delete snipers" },
+		server_admin_gametype_delete, HELP_GROUP_GAMETYPES, "sv_gametype_delete snipers" },
 	{ "sv_gametype_save", "sv_gametype_save <name>", "Saves a game type's whole file (the control API's: POST "
-		"/v1/file).", 2, 2, FALSE, server_admin_gametype_save, HELP_GROUP_MAPS, "sv_gametype_save snipers" },
+		"/v1/file).", 2, 2, FALSE, server_admin_gametype_save, HELP_GROUP_HELP, "sv_gametype_save snipers" },
 	{ "sv_settings", "sv_settings", "The settings: each one's value, and where it comes from.", 1, 1, FALSE,
 		server_admin_settings, HELP_GROUP_SETTINGS, "sv_settings" },
 	{ "sv_set", "sv_set <setting> <value>", "Changes a setting and saves it (admin/settings.toml).", 3, 3, FALSE,
@@ -503,7 +519,8 @@ static struct server_command const server_commands[] =
 	{ "sv_account_setup", "sv_account_setup", "A new setup code for the first owner's account, while there is none "
 		"(console only).", 1, 1, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_account_setup" },
 	{ "sv_setup_start", "sv_setup_start", "Starts hosting a server that waits for its first-run setup, with the "
-		"settings it has (console only).", 1, 1, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_setup_start" },
+		"settings it has (the console, or chupathingyce-server cmd sv_setup_start).", 1, 1, FALSE,
+		command_console_only, HELP_GROUP_ACCESS, "sv_setup_start" },
 };
 
 static struct help_group const help_groups[NUMBER_OF_HELP_GROUPS] =
@@ -512,7 +529,10 @@ static struct help_group const help_groups[NUMBER_OF_HELP_GROUPS] =
 	{ "players", "Players" },
 	{ "moderation", "Moderation" },
 	{ "messages", "Messages and chat" },
-	{ "maps", "Maps, playlists and game types" },
+	{ "maps", "Maps" },
+	{ "playlists", "Playlists (the server's own in playlists/, yours in admin/playlists/)" },
+	{ "gametypes", "Game types (the built-ins, and yours: a file each in admin/gametypes/)" },
+	{ "workshop", "Steam Workshop maps" },
 	{ "settings", "Settings and the site link" },
 	{ "access", "People who run the server: roles, and the control panel's accounts and tokens" },
 };
@@ -936,6 +956,43 @@ boolean server_map_playable(
 		return TRUE;
 #endif
 	}
+#ifdef HALO_HALO2
+	/* (Halo 2 or Halo 3 mode: that game's multiplayer maps alone, the
+	server's own files in maps_halo2 or maps_halo3, read in place:
+	halo2_mode.c) */
+	if (halo2_mode_active())
+	{
+		if (!halo2_mode_multiplayer_map(map))
+		{
+			boolean halo3 = halo2_mode_game() == 3;
+			char folder[1024];
+			char const *shown = halo3 ? HALO3_MODE_FOLDER : HALO2_MODE_FOLDER;
+
+			/* (the folder the files were found in: the data folder's
+			maps_halo3_mcc, say, by its name alone, or MCC's own) */
+			if (halo3 ? !halo3odst_mode_active() && halo3_files_folder(folder, sizeof(folder)) && !halo3_files_local() :
+				halo2_files_folder(folder, sizeof(folder)) && !halo2_files_local())
+			{
+				shown = halo3 ? "MCC's " HALO3_FILES_MCC_FOLDER " folder" : "MCC's " HALO2_FILES_MCC_FOLDER " folder";
+			}
+			else if (halo3 ? halo3_files_folder(folder, sizeof(folder)) : halo2_files_folder(folder, sizeof(folder)))
+			{
+				char *end = folder + strlen(folder);
+
+				while (end > folder && (end[-1] == '/' || end[-1] == '\\'))
+					*--end = 0;
+				while (end > folder && end[-1] != '/' && end[-1] != '\\')
+					end--;
+				if (*end)
+					shown = end;
+			}
+			command_output_printf(output, "no Halo %d multiplayer map %s in %s (sv_maps lists the maps it can "
+				"play)\n", halo3 ? 3 : 2, map, shown);
+			return FALSE;
+		}
+		return TRUE;
+	}
+#endif
 	family = map_family_parse(map, file, sizeof(file));
 	if (family == _map_family_xbox)
 	{
@@ -1005,6 +1062,76 @@ boolean server_map_playable(
 #endif
 }
 
+/* the game the server plays (server_admin.h) */
+void server_commands_title(
+	char const **id,
+	char const **name,
+	char const **files,
+	char const **files_name)
+{
+	char const *set = NULL;
+
+	*id = "halo";
+	*name = "Halo";
+	if (shadowrun_mode_active())
+	{
+		*id = "shadowrun";
+		*name = "Shadowrun";
+	}
+#ifdef HALO_HALO2
+	else if (halo2_mode_active())
+	{
+		boolean odst = halo3odst_mode_active();
+		boolean halo3 = halo3_mode_active();
+
+		*id = odst ? "halo3odst" : halo3 ? "halo3" : "halo2";
+		*name = odst ? "Halo 3: ODST" : halo3 ? "Halo 3" : "Halo 2";
+		set = odst ? NULL : halo3 ? halo3_files_set() : halo2_files_set();
+	}
+#endif
+	*files = set;
+	*files_name = !set ? NULL : !strcmp(set, "mcc") ? "MCC" : !strcmp(set, "xbox360") ? "Xbox 360" :
+		!strcmp(set, "xbox") ? "Xbox" : set;
+}
+
+/* the playlist's title for the lobby's card (Halo 2 and Halo 3 modes), or
+NULL for none */
+static char const *playlist_title(
+	void)
+{
+	char const *title = getenv("HALO_DEDICATED_PLAYLIST_TITLE");
+
+	return title && title[0] ? title : NULL;
+}
+
+void server_commands_say_what_it_plays(
+	void)
+{
+	struct dedicated_status status;
+	char const *id, *name, *files, *files_name;
+	char const *title = playlist_title();
+	char game[48], bots[96] = "";
+
+	dedicated_server_get_status(&status);
+	server_commands_title(&id, &name, &files, &files_name);
+	if (files_name)
+		snprintf(game, sizeof(game), "%s (%s files)", name, files_name);
+	else
+		snprintf(game, sizeof(game), "%s", name);
+#if HALO_MPBOTS
+	if (config_boolean("mpbots.dedicated") && config_integer("mpbots.count") > 0 && !server_matchmaking_active())
+	{
+		long count = (long)config_integer("mpbots.count");
+
+		snprintf(bots, sizeof(bots), "; %ld bot%s, one leaving as each person joins (mpbots.dedicated)", count,
+			count == 1 ? "" : "s");
+	}
+#endif
+	platform_log("dedicated: plays %s: the playlist %s%s%s%s, %ld game%s; up to %ld players%s", game, status.playlist,
+		title ? " (\"" : "", title ? title : "", title ? "\")" : "", status.entry_count, status.entry_count == 1 ? "" : "s",
+		status.maximum_players, bots);
+}
+
 static void print_status(
 	struct command_output *output,
 	boolean json)
@@ -1013,9 +1140,17 @@ static void print_status(
 	struct network_game_server *server = global_network_game_server_get();
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
 	long players = game ? game->player_count : 0;
+	long bots = 0;
 	char uptime[32], following[64];
+	char const *title_id, *title_name, *files, *files_name;
 
+#if HALO_MPBOTS
+	/* (the multiplayer bots apart, mpbots.dedicated: players are people) */
+	bots = game ? mpbots_lobby_bot_players() : 0;
+	players = players > bots ? players - bots : 0;
+#endif
 	dedicated_server_get_status(&status);
+	server_commands_title(&title_id, &title_name, &files, &files_name);
 	if (json)
 	{
 		command_output_printf(output, "{\"name\": ");
@@ -1044,6 +1179,21 @@ static void print_status(
 			"\"minimum_players\": %ld, \"public\": %s, \"idle_limit_minutes\": %ld, \"uptime_seconds\": %lu",
 			status.entry + 1, status.entry_count, players, status.maximum_players, status.minimum_players,
 			status.public_game ? "true" : "false", status.idle_limit, status.uptime_seconds);
+		/* (additive: the game and its set of files, null for a game with
+		one; the playlist's title, null for none) */
+		command_output_printf(output, ", \"game\": \"%s\", \"files\": ", title_id);
+		if (files)
+			command_output_printf(output, "\"%s\"", files);
+		else
+			command_output_printf(output, "null");
+		command_output_printf(output, ", \"playlist_title\": ");
+		if (playlist_title())
+			command_output_json_string(output, playlist_title());
+		else
+			command_output_printf(output, "null");
+		/* (additive: the bots, when there are any) */
+		if (bots > 0)
+			command_output_printf(output, ", \"bots\": %ld", bots);
 		/* (additive: joins locked, late joiners waiting, open reports) */
 		command_output_printf(output, ", \"locked\": %s, \"late_join_hold\": %s", host_rules_joins_locked() ? "true" :
 			"false", host_rules_host_late_join_hold() ? "true" : "false");
@@ -1070,6 +1220,10 @@ static void print_status(
 	}
 	command_line_duration_text((long)status.uptime_seconds, uptime, sizeof(uptime));
 	command_output_printf(output, "name: %s\n", status.name);
+	if (files_name)
+		command_output_printf(output, "game: %s (%s files)\n", title_name, files_name);
+	else
+		command_output_printf(output, "game: %s\n", title_name);
 	delta_legacy_following(following, (int)sizeof(following));
 	command_output_printf(output, "version: %s (network version %d; %s)\n", updater_version(), delta_legacy_announce(),
 		following);
@@ -1081,8 +1235,12 @@ static void print_status(
 			status.next_variant);
 	command_output_printf(output, "playlist: %s, entry %ld of %ld\n", status.playlist, status.entry + 1,
 		status.entry_count);
+	if (playlist_title())
+		command_output_printf(output, "playlist title: %s\n", playlist_title());
 	command_output_printf(output, "players: %ld of %ld (a game starts with %ld)\n", players, status.maximum_players,
 		status.minimum_players);
+	if (bots > 0)
+		command_output_printf(output, "bots: %ld (mpbots.dedicated)\n", bots);
 	command_output_printf(output, "public: %s\n", status.public_game ? "yes (in the Server Browser)" : "no");
 	if (host_rules_joins_locked())
 		command_output_printf(output, "joins: locked (sv_unlock)\n");
@@ -1120,15 +1278,14 @@ static boolean command_help(
 		char prefixed[64];
 		long pass;
 
-		/* a command (help sv_kick), a task (help moderation; playlists
-		and gametypes are maps'), or a command without its sv_ (help
-		kick), in that order */
+		/* a command (help sv_kick), a task (help moderation), or a
+		command without its sv_ (help kick), in that order */
 		snprintf(prefixed, sizeof(prefixed), "sv_%s", word);
 		for (pass = 0; pass < 3 && group < 0; pass++)
 		{
 			if (pass == 1)
 			{
-				char const *task = !strcmp(word, "playlists") || !strcmp(word, "gametypes") ? "maps" : word;
+				char const *task = word;
 
 				for (index = 0; index < NUMBER_OF_HELP_GROUPS; index++)
 				{
@@ -1152,14 +1309,14 @@ static boolean command_help(
 		if (group < 0)
 		{
 			command_output_printf(output, "no command or task %s. The tasks: players, moderation, messages, maps, "
-				"settings, access. help alone lists every command.\n", line->words[1]);
+				"playlists, gametypes, workshop, settings, access. help alone lists every command.\n", line->words[1]);
 			return FALSE;
 		}
 	}
 	else
 	{
-		command_output_printf(output, "The commands, by task. help <task> lists one task (help moderation), and "
-			"help <command> tells what one does (help sv_kick).\n");
+		command_output_printf(output, "The commands, by task. help <task> lists one task (help moderation, help "
+			"playlists, help gametypes), and help <command> tells what one does (help sv_kick).\n");
 	}
 	for (index = 0; index < NUMBER_OF_HELP_GROUPS; index++)
 	{
@@ -1250,7 +1407,13 @@ static boolean command_players(
 		{
 			command_output_printf(output, "%s{\"number\": %ld, \"name\": ", index ? ", " : "", player->number);
 			command_output_json_string(output, player->name);
-			command_output_printf(output, ", \"machine\": %ld, \"team\": ", player->machine_index);
+			command_output_printf(output, ", \"machine\": %ld, ", player->machine_index);
+#if HALO_MPBOTS
+			/* (a multiplayer bot, mpbots.dedicated: no person) */
+			if (mpbots_machine_is_bot(player->machine_index))
+				command_output_printf(output, "\"bot\": true, ");
+#endif
+			command_output_printf(output, "\"team\": ");
 			if (team)
 				command_output_json_string(output, team);
 			else

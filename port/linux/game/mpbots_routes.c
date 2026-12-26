@@ -64,19 +64,26 @@ surfaces, a line each, for a picture of them.
 #include "physics/collisions.h"
 #include "tag_files/tag_groups.h"
 #include "tag_files/tag_files.h"
+#include "devices/devices.h"
+#include "devices/device_definitions.h"
 
 #include "mpbots.h"
 #include "mpbots_tactics.h"
+#include "ai_nav.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+boolean halo3_mode_active(void);
+
 /* ---------- constants */
 
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define MPBOTS_ROUTES_WALKABLE_BIT 6
+/* (a Halo 3 level's added surface: halo2/h3_level_nav.inc) */
+#define MPBOTS_ROUTES_ADDED_BIT 5
 /* the most walkable surfaces a map's graph takes (Blood Gulch has 2807);
 more, and the map has no lanes nor vantage points */
 #define MPBOTS_GRAPH_MAXIMUM_NODES 32768
@@ -173,6 +180,10 @@ static struct
 	real segment_lengths[MPBOTS_ROUTE_POINTS];
 	real point_lengths[MPBOTS_ROUTE_POINTS];
 	struct mpbots_lane lanes[MPBOTS_SIDE_LANES];
+	/* (Halo 3 levels) the graph's walkable surfaces are the map's navigation's
+	copy (ai_nav.c), and the tick its wait for that began */
+	boolean nav_copy;
+	long nav_wait_tick;
 } mpbots_routes;
 
 /* ---------- the setting */
@@ -225,11 +236,14 @@ long mpbots_routes_ground(real_point3d const *point, real_point3d *ground)
 	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
 		&start, &down, NONE, &collision) && collision.type == _collision_result_structure)
 	{
+		/* (a Halo 3 level: an added surface there, or over it - its objects' floors, ai_nav.h) */
+		long added = ai_nav_added_surface(&start, start.z - collision.point.z + 0.05f, &collision.point);
+
 		if (ground)
 			*ground = collision.point;
-		return collision.surface_index;
+		return added != NONE ? added : collision.surface_index;
 	}
-	return NONE;
+	return ai_nav_added_surface(&start, 6.0f, ground);
 }
 
 /* the structure's collision bsp, NULL for none */
@@ -242,13 +256,21 @@ static struct collision_bsp const *mpbots_routes_bsp(void)
 	return TAG_BLOCK_GET_ELEMENT(&structure->collision_bsp, 0, struct collision_bsp);
 }
 
-/* whether a surface is walkable (the structure's pathfinding flags) */
+/* whether a surface is walkable (the structure's pathfinding flags; on a
+Halo 3 level the navigation's copy, which the bots' searches walk) */
 static boolean mpbots_routes_walkable(long surface_index)
 {
 	byte const *flags = (byte const *)xbox_pointer(mpbots_routes.structure->pathfinding_surfaces.address);
 
-	return surface_index >= 0 && surface_index < mpbots_routes.surface_count &&
-		TEST_FLAG(flags[surface_index], MPBOTS_ROUTES_WALKABLE_BIT);
+	if (surface_index < 0 || surface_index >= mpbots_routes.surface_count)
+		return FALSE;
+	if (mpbots_routes.nav_copy)
+		return ai_nav_walkable(surface_index, FALSE);
+	if (!TEST_FLAG(flags[surface_index], MPBOTS_ROUTES_WALKABLE_BIT))
+		return FALSE;
+	/* (a Halo 3 level with added surfaces, before the navigation's copy is there: those alone, as in the
+	copy - the level's own walkable ones are the engine's actors') */
+	return TEST_FLAG(flags[surface_index], MPBOTS_ROUTES_ADDED_BIT) || !ai_nav_added_surfaces();
 }
 
 /* the surface's corners (at most MPBOTS_ROUTES_CORNERS) from its ring of edges,
@@ -333,6 +355,8 @@ void mpbots_routes_reset(void)
 	mpbots_routes.costs_made = FALSE;
 	mpbots_routes.structure = NULL;
 	mpbots_routes.cursor = 0;
+	mpbots_routes.nav_copy = FALSE;
+	mpbots_routes.nav_wait_tick = NONE;
 }
 
 /* the graph begun: the walkable surfaces counted, the memory for them; FALSE
@@ -341,7 +365,6 @@ static boolean mpbots_routes_begin(void)
 {
 	struct structure_bsp const *structure = global_structure_bsp_get();
 	struct collision_bsp const *bsp;
-	byte const *flags;
 	long index, count = 0;
 
 	if (!structure || structure->collision_bsp.count <= 0 || structure->pathfinding_surfaces.count <= 0)
@@ -352,10 +375,10 @@ static boolean mpbots_routes_begin(void)
 	mpbots_routes.structure = structure;
 	bsp = mpbots_routes_bsp();
 	mpbots_routes.surface_count = MIN((long)bsp->surfaces.count, (long)structure->pathfinding_surfaces.count);
-	flags = (byte const *)xbox_pointer(structure->pathfinding_surfaces.address);
+	mpbots_routes.nav_copy = halo3_mode_active() && ai_nav_map_ready() && ai_nav_structure(FALSE);
 	for (index = 0; index < mpbots_routes.surface_count; index++)
 	{
-		if (TEST_FLAG(flags[index], MPBOTS_ROUTES_WALKABLE_BIT))
+		if (mpbots_routes_walkable(index))
 			count++;
 	}
 	if (count < 8 || count > MPBOTS_GRAPH_MAXIMUM_NODES)
@@ -406,6 +429,23 @@ static void mpbots_routes_find_machines(void)
 
 		if (!object_try_and_get_and_verify_type(iterator.index, _object_mask_machine) && (!name || !strstr(name, "door")))
 			continue;
+		/* (a Halo 3 level: its instanced geometry past the scenery palette's
+		room is made as machines that never move - Rat's Nest's walls and
+		catwalks, a hundred kinds -, so a machine is one in the way as the
+		navigation takes them, ai_nav.c: a pathfinding obstacle, not a lift) */
+		if (halo3_mode_active())
+		{
+			struct machine_definition const *definition;
+
+			if (!object_try_and_get_and_verify_type(iterator.index, _object_mask_machine))
+				continue;
+			definition = machine_definition_get(object->definition_index);
+			if (!TEST_FLAG(definition->machine.flags, _machine_is_pathfinding_obstacle_bit) ||
+				TEST_FLAG(definition->machine.flags, _machine_is_elevator_bit))
+			{
+				continue;
+			}
+		}
 		mpbots_routes.machine_centers[mpbots_routes.machine_count] = object->object.bounding_sphere_center;
 		mpbots_routes.machine_radii[mpbots_routes.machine_count] = object->object.bounding_sphere_radius;
 		mpbots_routes.machine_count++;
@@ -1067,6 +1107,16 @@ boolean mpbots_routes_step(void)
 	switch (mpbots_routes.phase)
 	{
 	case _routes_phase_idle:
+		/* (a Halo 3 level: the navigation made first - its walkable copy opens
+		what the level's own flags close, Orbital's floors under their plates -,
+		a minute at most) */
+		if (halo3_mode_active() && !ai_nav_map_ready())
+		{
+			if (mpbots_routes.nav_wait_tick == NONE)
+				mpbots_routes.nav_wait_tick = game_time_get();
+			if (game_time_get() - mpbots_routes.nav_wait_tick < 60 * TICKS_PER_SECOND)
+				break;
+		}
 		mpbots_routes.phase = mpbots_routes_begin() ? _routes_phase_machines : _routes_phase_none;
 		break;
 	case _routes_phase_machines:

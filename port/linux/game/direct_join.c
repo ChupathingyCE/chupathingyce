@@ -114,6 +114,13 @@ boolean create_global_network_game_client(void);
 void game_connection_set(short connection);
 boolean main_menu_is_active(void);
 boolean game_in_progress(void);
+#ifdef HALO_HALO2
+/* (Halo 3 mode: halo2/h3_net.c) whether its front end is up and a join may begin from it; the join begun, which its
+custom games lobby takes from here */
+boolean halo3_mode_active(void);
+boolean h3_net_front_end_ready(void);
+void h3_net_address_joined(void);
+#endif
 
 /* ---------- globals */
 
@@ -286,6 +293,11 @@ static void join_first_player(void)
 	long profile_index = player_ui_get_player1_last_used_profile_index();
 
 	player_ui_local_player_joined_multiplayer_game(0);
+#ifdef HALO_HALO2
+	/* (Halo 3 mode: the profile its front end plays with, where one is picked) */
+	if (halo3_mode_active() && player_ui_get_active_player_profile_index(0) != NONE)
+		return;
+#endif
 	if (profile_index == NONE || !TEST_FLAG(profile_index, _saved_game_file_index_valid_bit))
 	{
 		long profile_indices[100];
@@ -335,6 +347,15 @@ static void joined(void)
 {
 	finish();
 	status_set(STATUS_JOINING);
+#ifdef HALO_HALO2
+	/* (Halo 3 mode: the lobby is Halo 3's front end's - the custom games lobby, opened for the game as for one picked
+	in its lists -, not this engine's lobby screen, which its front end does not show) */
+	if (h3_net_front_end_ready())
+	{
+		h3_net_address_joined();
+		return;
+	}
+#endif
 	ui_widgets_close_all();
 	lobby_screen_joined_from_list();
 	ui_widget_load_by_name_or_tag(
@@ -360,7 +381,12 @@ boolean direct_join_start(
 	if (client && network_game_client_get_state(client, NULL) != 0)
 		client_state = network_game_client_get_state(client, NULL);
 	if (global_network_game_server_get() || (client_state != NONE && client_state != 0) ||
-		(game_in_progress() && !main_menu_is_active()))
+		(game_in_progress() && !main_menu_is_active()
+#ifdef HALO_HALO2
+		/* (Halo 3's own front end is a level of its own, played while its menus are up) */
+		&& !h3_net_front_end_ready()
+#endif
+		))
 	{
 		status_set(STATUS_IN_GAME);
 		return FALSE;
@@ -479,21 +505,79 @@ void direct_join_cancel(
 	platform_log("direct join: given up");
 }
 
+static boolean command_line_done = FALSE;
+
+/* whether the command line's address is still to be joined (Halo 2 mode's
+menu waits for it on this engine's main menu: h2_menu.c) */
+boolean direct_join_command_line_pending(void)
+{
+	char text[DIRECT_JOIN_TEXT_SIZE];
+	boolean pending = !command_line_done && direct_command_line_address(text, sizeof(text));
+
+	csmemset(text, 0, sizeof(text));
+	return pending;
+}
+
 /* the command line's --connect <address> (or HALO_CONNECT), once the main
 menu is up */
 static void command_line_connect(void)
 {
-	static boolean done = FALSE;
 	char text[DIRECT_JOIN_TEXT_SIZE];
 
-	if (done || !main_menu_is_active())
+#ifdef HALO_HALO2
+	/* (Halo 3 mode with its front end: begun once the front end is up - its own level loaded, where it has one -,
+	so that the join is the front end's: its lobby opened for the game. Before, it began on this engine's main menu
+	and the front end never knew of it) */
+	{
+		boolean halo2_mode_front_end_joins(void);
+
+		if (!command_line_done && halo2_mode_front_end_joins())
+		{
+			boolean h3_net_join_address(char const *text);
+			char address[DIRECT_JOIN_TEXT_SIZE];
+
+			if (!h3_net_front_end_ready() || game_connection() != _game_connection_local)
+				return;
+			command_line_done = TRUE;
+			if (!direct_command_line_address(address, sizeof(address)))
+				return;
+			platform_log("direct join: an address from the command line, joined from Halo 3's front end");
+			if (!h3_net_join_address(address))
+				platform_log("direct join: not joined (%s)", direct_join.status);
+			csmemset(address, 0, sizeof(address));
+			return;
+		}
+	}
+#endif
+	if (command_line_done || !main_menu_is_active())
 		return;
-	done = TRUE;
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: not while its intro movie plays - its end loads the
+	main menu, and a game begun under it is let go while it plays) */
+	{
+		boolean halo2_mode_active(void);
+		boolean bink_playback_active(void);
+
+		if (halo2_mode_active() && bink_playback_active())
+			return;
+	}
+#endif
+	command_line_done = TRUE;
 	if (!direct_command_line_address(text, sizeof(text)))
 		return;
 	platform_log("direct join: an address from the command line");
 	if (!direct_join_start(text))
 		platform_log("direct join: not joined (%s)", direct_join.status);
+#ifdef HALO_HALO2
+	else
+	{
+		void h2_menu_join_from_outside(int system_link);
+		boolean halo2_mode_active(void);
+
+		if (halo2_mode_active())
+			h2_menu_join_from_outside(1);
+	}
+#endif
 	csmemset(text, 0, sizeof(text));
 }
 

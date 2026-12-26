@@ -7,7 +7,7 @@ UndefinedBehaviorSanitizer on the 64-bit build's code (rewritten for LP64 and
 compiled with the macOS build's flags, as the game's own units are):
 
   MAP_FUZZ_XBOX     an Xbox map: its header, then its tags through the tag
-                    validator (port/linux/game/tag_validate.c, tag_schema*.c),
+                    validator (port/common/content/game/tag_validate.c, tag_schema*.c),
                     then each of its structure BSPs where it loads, as
                     cache_files.c and tools/map_validate.c do; the tags it
                     lets through checked again must need no more correction.
@@ -37,7 +37,7 @@ compiled with the macOS build's flags, as the game's own units are):
                     and mcc_vorbis_decode where the build has MCC maps,
                     as a Custom Edition sound's permutation is decoded.
   MAP_FUZZ_FORGE_AI a campaign map as Forge's AI characters read one into a
-                    multiplayer map (port/linux/game/forge_ai_tags.c): the
+                    multiplayer map (port/common/modes/forge/game/forge_ai_tags.c): the
                     player's own file, so anything; its header, its tags
                     expanded and moved, the tag validator, the characters'
                     tags reached, copied and numbered, their pixels and
@@ -112,6 +112,8 @@ enum
 	XBOX_TAG_CACHE_BASE = 0x803A6000,
 	XBOX_TAG_CACHE_SIZE = 0x1600000,
 	XBOX_TAG_CACHE_MAXIMUM_SIZE = 0x1648000,
+	/* (and the Asia release's, 01.12.09.0135: the most committed here) */
+	XBOX_TAG_CACHE_ASIA_SIZE = 0x167D000,
 	/* Custom Edition maps' (platform.h) */
 	CE_TAG_CACHE_BASE = 0x40440000,
 	CE_TAG_CACHE_SIZE = 0x1700000,
@@ -361,7 +363,7 @@ static void fuzz_address_space_reserve(void)
 		fprintf(stderr, "map_fuzz: cannot reserve the Xbox address space at %p\n", wanted);
 		abort();
 	}
-	fuzz_commit(XBOX_TAG_CACHE_BASE, XBOX_TAG_CACHE_MAXIMUM_SIZE);
+	fuzz_commit(XBOX_TAG_CACHE_BASE, XBOX_TAG_CACHE_ASIA_SIZE);
 	fuzz_commit(CE_TAG_CACHE_BASE, CE_TAG_CACHE_SIZE + CE_CONVERSION_ROOM_SIZE);
 	fuzz_commit(ARENA_BASE, ARENA_SIZE);
 	fuzz_arena_initialize();
@@ -1169,19 +1171,19 @@ static boolean fuzz_header_valid(struct map_header const *header, size_t size)
 #ifdef MAP_FUZZ_XBOX
 /* the tag cache a map's build is linked for, as the game has it
 (cache_files.c, cache_files_build_tag_cache_size): the Japanese release's
-01.03.14.0009 is 288 KB larger, every other build the Xbox's */
+01.03.14.0009 is 288 KB larger, the Asia release's 01.12.09.0135 500 KB
+larger, every other build the Xbox's */
 static unsigned long fuzz_xbox_tag_cache_size(struct map_header const *header)
 {
 	static char const japanese[] = "01.03.14.0009";
-	unsigned index;
+	static char const asia[] = "01.12.09.0135";
 
 	/* (the build field need not end: compared to the name's end) */
-	for (index = 0; index < sizeof(japanese); index++)
-	{
-		if (header->build[index] != japanese[index])
-			return XBOX_TAG_CACHE_SIZE;
-	}
-	return XBOX_TAG_CACHE_MAXIMUM_SIZE;
+	if (!memcmp(header->build, japanese, sizeof(japanese)))
+		return XBOX_TAG_CACHE_MAXIMUM_SIZE;
+	if (!memcmp(header->build, asia, sizeof(asia)))
+		return XBOX_TAG_CACHE_ASIA_SIZE;
+	return XBOX_TAG_CACHE_SIZE;
 }
 
 static void fuzz_xbox(unsigned char const *data, size_t size)

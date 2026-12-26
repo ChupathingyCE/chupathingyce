@@ -58,6 +58,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools import fuzz_support  # noqa: E402
+from tools.modules import manifest  # noqa: E402
 from tools.test_network_messages import compile_command, object_command  # noqa: E402
 
 # the build whose units and flags are used (ninja macos, or linux64)
@@ -68,24 +69,29 @@ SANITIZE = ["-DXBOX_ADDRESS_SPACE_BASE=0x300000000000ULL", "-fsanitize=fuzzer-no
             "-O1", "-gline-tables-only"]
 FUZZ_RUNS = int(os.environ.get("MAP_FUZZ_RUNS", "3000"))
 
-VALIDATOR = ["port/linux/game/tag_validate.c", *sorted(
-    str(path.relative_to(ROOT)) for path in (ROOT / "port/linux/game").glob("tag_schema*.c"))]
+# (the tag validator and every schema the manifest gives it, wherever the
+# module's folder is: tag_schema_shadowrun.c and tag_schema_opensauce.c are
+# their modes')
+VALIDATOR = [*(Path(path).relative_to(ROOT).as_posix()
+               for path in manifest(ROOT).units("port-game", tag="validator-main")),
+             *sorted(Path(path).relative_to(ROOT).as_posix()
+                     for path in manifest(ROOT).units("port-game", tag="validator"))]
 CUSTOM_EDITION = [
-    "port/linux/game/ce_map_checks.c",
-    "port/linux/game/ce_resources.c",
-    "port/linux/game/ce_models.c",
-    "port/linux/game/ce_bsp.c",
-    "port/linux/game/ce_hud.c",
-    "port/linux/game/ce_repairs.c",
-    "port/linux/game/ce_functions.c",
+    "port/common/content/game/ce_map_checks.c",
+    "port/common/content/game/ce_resources.c",
+    "port/common/content/game/ce_models.c",
+    "port/common/content/game/ce_bsp.c",
+    "port/common/content/game/ce_hud.c",
+    "port/common/content/game/ce_repairs.c",
+    "port/common/content/game/ce_functions.c",
     # (Chimera's list of maps made for Halo PC's look: ce_hud.c)
-    "port/linux/game/ce_gearbox_maps.c",
+    "port/common/content/game/ce_gearbox_maps.c",
     # (an OpenSauce map's mod data set: its name, ce_map_checks.c)
     "port/linux/game/opensauce_mod_sets.c",
     # (Halo PC's tag schema, which the tags go through as they load)
     *VALIDATOR,
     # (what the checks read, hashed: ce_map_checks.c)
-    "port/linux/game/content_sha256.c",
+    "port/common/content/game/content_sha256.c",
     "source/bitmaps/bitmaps.c",
     "source/rasterizer/rasterizer_geometry.c",
     "source/rasterizer/rasterizer_swizzle.c",
@@ -95,10 +101,10 @@ CUSTOM_EDITION = [
 TARGETS = {
     "xbox": ("MAP_FUZZ_XBOX", VALIDATOR),
     "ce": ("MAP_FUZZ_CE", CUSTOM_EDITION),
-    "vorbis": ("MAP_FUZZ_VORBIS", ["port/linux/game/content_vorbis.c"]),
+    "vorbis": ("MAP_FUZZ_VORBIS", ["port/common/content/game/content_vorbis.c"]),
     # (a campaign map read for Forge's AI characters: forge_ai_tags.c)
     "forge_ai": ("MAP_FUZZ_FORGE_AI", [
-        "port/linux/game/forge_ai_tags.c",
+        "port/common/modes/forge/game/forge_ai_tags.c",
         *VALIDATOR,
         "source/bitmaps/bitmaps.c",
         "source/rasterizer/rasterizer_geometry.c",
@@ -119,7 +125,7 @@ def build(target, directory, cc):
     define, sources = TARGETS[target]
     directory = Path(directory)
     objects = []
-    words, _ = object_command(BUILD, "port/linux/game/tag_validate.c")
+    words, _ = object_command(BUILD, "port/common/content/game/tag_validate.c")
 
     def compile_unit(source, output, extra_source=None):
         command = compile_command(BUILD, source, output, {"flags": [f"-D{define}", *SANITIZE],
@@ -139,7 +145,7 @@ def build(target, directory, cc):
     subprocess.run([sys.executable, str(ROOT / "tools" / "lp64_rewrite.py"), "--output", str(rewritten),
                     str(HARNESS)], cwd=ROOT, check=True)
     harness = directory / "map_fuzz.o"
-    compile_unit("port/linux/game/tag_validate.c", harness, str(rewritten))
+    compile_unit("port/common/content/game/tag_validate.c", harness, str(rewritten))
     objects.append(harness)
     binary = directory / f"map_fuzz_{target}"
     link_target = [word for word in words if word.startswith("--target=")]
@@ -152,8 +158,9 @@ def build(target, directory, cc):
 
 TAG_CACHE = {"xbox": 0x803A6000, "ce": 0x40440000}
 # the Xbox tag cache's size by the map's build (cache_files.c,
-# cache_files_build_tag_cache_size): the Japanese release's is 288 KB larger
-XBOX_TAG_CACHE_SIZE = {b"01.10.12.2276": 0x1600000, b"01.03.14.0009": 0x1648000}
+# cache_files_build_tag_cache_size): the Japanese release's is 288 KB larger,
+# the Asia release's 500 KB larger
+XBOX_TAG_CACHE_SIZE = {b"01.10.12.2276": 0x1600000, b"01.03.14.0009": 0x1648000, b"01.12.09.0135": 0x167D000}
 
 
 def header(version, file_length, tag_data_offset, tag_data_size, name=b"fuzz", build=b"01.10.12.2276"):
@@ -498,6 +505,28 @@ def test_japanese_build_bsp_at_the_top_of_its_tag_cache(built, tmp_path):
     japanese = b"01.03.14.0009"
     top = TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[japanese]
     for build, loads in ((japanese, True), (b"01.10.12.2276", False)):
+        path = tmp_path / f"bsp_{build.decode()}.map"
+        path.write_bytes(xbox_map_with_bsp(build, top))
+        result = run(binaries["xbox"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+        assert result.returncode == 0, result.stderr[-4000:]
+        if loads:
+            assert "structure bsp 0 is not loaded" not in result.stderr, result.stderr[-4000:]
+            assert "outside the tag cache" not in result.stderr, result.stderr[-4000:]
+            assert ("structure bsp 0 checked" in result.stderr or
+                    "structure bsp 0 refused" in result.stderr), result.stderr[-4000:]
+        else:
+            assert "structure bsp 0 is not loaded" in result.stderr, result.stderr[-4000:]
+
+
+def test_asia_build_bsp_at_the_top_of_its_tag_cache(built, tmp_path):
+    """the same for the Asia release (01.12.09.0135, 500 KB past the Xbox's
+    22 MB): its structure bsps end at 0x81A23000, which is outside the tag
+    cache on a map of the Japanese release's build too"""
+    binaries, _ = built
+    asia = b"01.12.09.0135"
+    top = TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[asia]
+    assert top == 0x81A23000
+    for build, loads in ((asia, True), (b"01.03.14.0009", False), (b"01.10.12.2276", False)):
         path = tmp_path / f"bsp_{build.decode()}.map"
         path.write_bytes(xbox_map_with_bsp(build, top))
         result = run(binaries["xbox"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
@@ -997,7 +1026,7 @@ def test_model_data_reads_stay_within_it(tmp_path):
     offset and size past its end, or wrapping past it, are refused"""
     if BUILD != "macos" or sys.platform != "darwin" or not (ROOT / "build.ninja").is_file():
         pytest.skip("macOS's build, after python3 configure.py")
-    source = "port/linux/game/ce_models.c"
+    source = "port/common/content/game/ce_models.c"
     _, target = object_command(BUILD, source)
     written = tmp_path / "model_data_test.c"
     written.write_text(MODEL_DATA_TEST)

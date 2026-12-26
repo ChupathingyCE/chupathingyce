@@ -46,6 +46,11 @@ boolean network_game_client_set_team(
 boolean network_game_client_advertised_game_in_progress(
 	struct network_game_client *client,
 	struct network_advertised_game const *game);
+/* port: whether the advertised game is of this copy's title (titles.h): the
+System Link lists show those alone */
+boolean network_game_client_advertised_game_own_title(
+	struct network_game_client *client,
+	struct network_advertised_game const *game);
 boolean network_game_client_advertised_game_compatible(
 	struct network_game_client *client,
 	struct network_advertised_game const *game,
@@ -249,6 +254,10 @@ boolean network_game_client_map_name_is_valid(
 /* port: while this machine plays in a host's game, milliseconds since the
 host was last heard; NONE otherwise (the ping meter, latency_meter.c) */
 long network_game_client_silent_milliseconds(
+	void);
+/* port: whether the game just left was a Delta match's, closed by its server
+after the game (taken once): its end, said by no error (main.c) */
+boolean network_game_client_match_end_take(
 	void);
 
 /* ---------- globals */

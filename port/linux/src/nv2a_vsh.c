@@ -404,6 +404,18 @@ static const char shader_prologue[] =
 	"	return vec4(1.0, max(s.x, 0.0), specular, 1.0);\n"
 	"}\n";
 
+/* Halo 3 mode's object program (h3_obj8.inc): set around one translation, the program hands on the lengths of its
+vertex attributes 3 and 2 (a model vertex's tangent and binormal, which no translated model program reads) as
+xVertexExtra: a Halo 3 model's per-vertex light transfer is stored there by its make. 0 everywhere else: the text is
+unchanged */
+#ifdef HALO_HALO2
+int nv2a_vertex_extra_output = 0;
+/* Halo 2 mode's sun shadows (h2_sun_shadows_bgfx.inl): set around one translation without the lighting, the program
+hands on as xWorldPosition the position its first world-to-clip row (c[-96]) is multiplied with, a temporary or an
+input. 0 everywhere else: the text is unchanged */
+int nv2a_world_output = 0;
+#endif
+
 char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instruction_count,
 	unsigned long packed_attribute_mask, const struct nv2a_vertex_lighting *lighting, BOOL plasma_model)
 {
@@ -412,6 +424,9 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 	/* the Light effects' point lights (plasma_model_shader.c): a model
 	lighting program with two point lights */
 	struct nv2a_vertex_lighting plasma_lighting;
+#ifdef HALO_HALO2
+	BOOL world_written = FALSE;
+#endif
 	/* each register's packed bit, read from memory at each test: the Xbox
 	360's compiler unrolled both loops, kept each test's result in a saved
 	condition register field across the calls between them, and read the
@@ -438,6 +453,12 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		xgpu_text_append(&text, "out vec4 xWorldNormal;\n");
 	if (lighting && (lighting->lights == 2 || (lighting->world_wanted && lighting->world_found)))
 		xgpu_text_append(&text, "out vec3 xWorldPosition;\n");
+#ifdef HALO_HALO2
+	if (nv2a_vertex_extra_output)
+		xgpu_text_append(&text, "out vec2 xVertexExtra;\n");
+	if (nv2a_world_output && !lighting)
+		xgpu_text_append(&text, "out vec3 xWorldPosition;\n");
+#endif
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
 		if (packed[index])
@@ -472,6 +493,12 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		"\tfloat nv2a_a0 = 0.0;\n"
 		"\tvec4 A, B, C, mac, ilu;\n");
 	xgpu_text_append(&text, "\tvec4 clip_position = vec4(0.0);\n\tbool clip_captured = false;\n");
+#ifdef HALO_HALO2
+	if (nv2a_world_output && !lighting)
+		xgpu_text_append(&text, "\txWorldPosition = vec3(0.0);\n");
+	if (nv2a_vertex_extra_output)
+		xgpu_text_append(&text, "\txVertexExtra = vec2(length(v3.xyz), length(v2.xyz));\n");
+#endif
 
 	for (index = 0; index < instruction_count; index++)
 	{
@@ -505,6 +532,20 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		xgpu_text_append(&text, "\tA = "); operand(&text, instruction, 'A', relative); xgpu_text_append(&text, ";\n");
 		xgpu_text_append(&text, "\tB = "); operand(&text, instruction, 'B', relative); xgpu_text_append(&text, ";\n");
 		xgpu_text_append(&text, "\tC = "); operand(&text, instruction, 'C', relative); xgpu_text_append(&text, ";\n");
+#ifdef HALO_HALO2
+		if (nv2a_world_output && !lighting && !world_written && (mac == _mac_dph || mac == _mac_dp4) && !relative &&
+			field(instruction, 1, 13, 8) == (unsigned long)(XGPU_VERTEX_CONSTANT_BIAS - 96))
+		{
+			struct operand_fields b;
+
+			operand_fields(instruction, 'B', &b);
+			if (b.mux == _mux_constant)
+			{
+				xgpu_text_append(&text, "\txWorldPosition = A.xyz;\n");
+				world_written = TRUE;
+			}
+		}
+#endif
 		if (plasma_model)
 			plasma_model_emit_vertex(&text, instruction, index, &plasma_lighting);
 

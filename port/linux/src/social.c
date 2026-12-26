@@ -7,6 +7,7 @@ presence's (social.h). No SDL, no drawing, no game.
 
 #include "social.h"
 #include "discord_activity.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +15,9 @@ presence's (social.h). No SDL, no drawing, no game.
 static const char *const section_names[NUMBER_OF_SOCIAL_SECTIONS] =
 {
 	"FRIENDS", "PARTY", "CLAN", "PLAYERS HERE", "RECENT", "WORKSHOP", "SERVICE RECORD", "SETTINGS",
+#ifdef HALO_HALO2
+	"SWITCH GAME",
+#endif
 };
 
 const char *social_section_name(int section)
@@ -265,6 +269,72 @@ void social_friend_status(const struct social_friend *buddy, char *text, int siz
 	social_copy_text(text, size, buddy->playing ? "In a game" : buddy->online ? "Online" : "Offline");
 }
 
+/* (a friend online in a title other than own_title: theirs, -1 for one
+this build doesn't know; else 0) */
+static int friend_other_title(const struct social_friend *buddy, int own_title)
+{
+	int title;
+
+	if (!buddy->online)
+		return 0;
+	if (buddy->title < 0)
+		return -1;
+	title = titles_known(buddy->title);
+	return title != titles_known(own_title) ? title : 0;
+}
+
+/* ("Playing Halo 3"; a title with no plain name - hidden, or not known
+here -: "Playing another game") */
+static void other_title_line(int title, char *text, int size)
+{
+	const char *plain = title > 0 ? titles_plain_name(title) : "";
+
+	if (plain[0])
+		snprintf(text, (size_t)size, "Playing %s", plain);
+	else
+		social_copy_text(text, size, "Playing another game");
+}
+
+void social_friend_status_in(const struct social_friend *buddy, int own_title, char *text, int size)
+{
+	int other = buddy->title ? friend_other_title(buddy, own_title) : 0;
+
+	if (size <= 0)
+		return;
+	if (!other)
+	{
+		social_friend_status(buddy, text, size);
+		return;
+	}
+	other_title_line(other, text, size);
+}
+
+int social_friend_join_check(const struct social_friend *buddy, int own_title, char *text, int size)
+{
+	int other = friend_other_title(buddy, own_title);
+	char spare[2];
+
+	if (!text || size <= 0)
+		text = spare, size = (int)sizeof(spare);
+	text[0] = 0;
+	if (!buddy->online)
+	{
+		social_copy_text(text, size, social_join_refusal("offline"));
+		return SOCIAL_FRIEND_JOIN_NO;
+	}
+	if (other)
+	{
+		other_title_line(other, text, size);
+		return SOCIAL_FRIEND_JOIN_OTHER_TITLE;
+	}
+	if (!buddy->playing)
+	{
+		social_copy_text(text, size, social_join_refusal("not_playing"));
+		return SOCIAL_FRIEND_JOIN_NO;
+	}
+	return SOCIAL_FRIEND_JOIN_ASK;
+}
+
 int social_online_count(const struct social_state *state)
 {
 	int index, count = 0;
@@ -291,6 +361,41 @@ int social_clan_can_kick(const char *rank, const char *their_rank)
 	int mine = social_clan_rank(rank), theirs = social_clan_rank(their_rank);
 
 	return theirs > 0 && theirs < 3 && (mine == 3 || (mine == 2 && theirs == 1));
+}
+
+int social_clan_name_valid(const char *name)
+{
+	int length = 0;
+
+	if (!name || !((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z') || (name[0] >= '0' && name[0] <= '9')))
+		return 0;
+	for (; name[length]; length++)
+	{
+		char c = name[length];
+
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '\'' ||
+			c == '.' || c == '&' || c == '_' || c == '-'))
+		{
+			return 0;
+		}
+	}
+	return length >= 2 && length <= 32;
+}
+
+int social_clan_tag_valid(const char *tag)
+{
+	int length = 0;
+
+	if (!tag)
+		return 0;
+	for (; tag[length]; length++)
+	{
+		char c = tag[length];
+
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
+			return 0;
+	}
+	return length >= 2 && length <= 8;
 }
 
 void social_clan_status(const char *rank, int you, int online, int playing, const struct social_game *game, char *text,
@@ -521,9 +626,85 @@ int social_state_fields(char *fields, int size, const char *cursor, int limit)
 			return -1;
 	}
 	if (cursor && cursor[0])
-		return fields_done(fields, size, snprintf(fields, (size_t)size, "\"since\": \"%s\", \"limit\": %d, \"clan\": true",
-			cursor, limit));
-	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"limit\": %d, \"clan\": true", limit));
+		return fields_done(fields, size, snprintf(fields, (size_t)size,
+			"\"since\": \"%s\", \"limit\": %d, \"clan\": true, \"pending\": true, \"messages\": true", cursor, limit));
+	return fields_done(fields, size, snprintf(fields, (size_t)size,
+		"\"limit\": %d, \"clan\": true, \"pending\": true, \"messages\": true", limit));
+}
+
+int social_message_kind(const char *kind)
+{
+	static const char *const kinds[] = { "", "friend_request", "game_invite", "party_invite", "clan_invite" };
+	int index;
+
+	for (index = 1; kind && index < (int)(sizeof(kinds) / sizeof(kinds[0])); index++)
+	{
+		if (!strcmp(kind, kinds[index]))
+			return index;
+	}
+	return SOCIAL_MESSAGE_OTHER;
+}
+
+int social_message_id_valid(const char *id)
+{
+	static const char *const kinds[] = { "friend:", "invite:", "party:", "clan:" };
+	size_t index, length, start = 0;
+
+	if (!id)
+		return 0;
+	length = strlen(id);
+	for (index = 0; index < sizeof(kinds) / sizeof(kinds[0]); index++)
+	{
+		if (!strncmp(id, kinds[index], strlen(kinds[index])))
+			start = strlen(kinds[index]);
+	}
+	if (!start || length <= start || length >= SOCIAL_MESSAGE_ID_SIZE)
+		return 0;
+	for (index = start; index < length; index++)
+	{
+		char c = id[index];
+
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == ':'))
+			return 0;
+	}
+	return 1;
+}
+
+int social_message_fields(char *fields, int size, const char *action, const char *id)
+{
+	if (size <= 0)
+		return -1;
+	fields[0] = 0;
+	if (!action || (strcmp(action, "read") && strcmp(action, "accept") && strcmp(action, "decline")) ||
+		!social_message_id_valid(id))
+	{
+		return -1;
+	}
+	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"action\": \"%s\", \"id\": \"%s\"", action, id));
+}
+
+int social_invite_id_valid(const char *id)
+{
+	size_t index;
+
+	if (!id || !id[0])
+		return 0;
+	for (index = 0; id[index]; index++)
+	{
+		if (index >= SOCIAL_INVITE_ID_SIZE - 1 || !((id[index] >= '0' && id[index] <= '9') || (id[index] >= 'a' && id[index] <= 'f')))
+			return 0;
+	}
+	return 1;
+}
+
+int social_pending_fields(char *fields, int size, const char *action, const char *id)
+{
+	if (size <= 0)
+		return -1;
+	fields[0] = 0;
+	if (!action || (strcmp(action, "accept") && strcmp(action, "decline")) || !social_invite_id_valid(id))
+		return -1;
+	return fields_done(fields, size, snprintf(fields, (size_t)size, "\"action\": \"%s\", \"id\": \"%s\"", action, id));
 }
 
 int social_action_fields(char *fields, int size, const char *action, const char *handle)
@@ -966,6 +1147,14 @@ int social_party_fields(char *fields, int size, const char *action, const char *
 			return -1;
 		snprintf(extra, sizeof(extra), ", \"code\": \"%s\"", code);
 	}
+	/* (a friend's party, from their row: sent as a join that names them) */
+	else if (!strcmp(action, "join_friend"))
+	{
+		if (!social_handle_valid(value))
+			return -1;
+		action = "join";
+		snprintf(extra, sizeof(extra), ", \"friend\": \"%s\"", value);
+	}
 	else if (!strcmp(action, "kick") || !strcmp(action, "lead"))
 	{
 		if (!hex_of_length(value, 8))
@@ -1011,6 +1200,7 @@ static const char *const party_reasons[][2] =
 	{ "signed_out", "Sign in to invite friends." },
 	{ "member", "They're in the party already." },
 	{ "busy", "Too many tries. Wait a minute." },
+	{ "not_available", "That party isn't available." },
 };
 
 const char *social_party_refusal(const char *reason, int status)
@@ -1177,7 +1367,7 @@ void social_sent_line(char *text, int size, int kind, const char *name, int onli
 	if (kind == SOCIAL_SENT_REQUEST)
 		snprintf(text, (size_t)size, "Request sent to %s", name);
 	else if (!online)
-		snprintf(text, (size_t)size, "Invite sent to %s. It waits 5 minutes for them.", name);
+		snprintf(text, (size_t)size, "Invite sent to %s", name);
 	else
 		snprintf(text, (size_t)size, "Invite sent to %s", name);
 }

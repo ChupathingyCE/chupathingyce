@@ -2,7 +2,7 @@
 
 New here? [Getting started](play/getting-started.md) has the short version.
 
-How to get the game, where it keeps your files, and which build to pick. The short version is on the [front page](../README.md#get-it).
+How to get the game, where it keeps your files, and which build to pick. The short version is on the [front page](../README.md#get-started).
 
 ## Download
 
@@ -29,6 +29,9 @@ script or Steam entry that starts `halo.exe` or `halo` at `chupathingy.exe`
 or `chupathingy`. The Mac app is still ChupathingyCE.
 
 The game checks for new releases when it starts and asks before updating. The Linux AppImage updates itself too: the new AppImage replaces the old file.
+
+RecompLauncher can install, update and start Chupathingy too. Every desktop
+download has a `recomplauncher.json` beside the game for it.
 The Windows and Linux builds are for x86 and x64 PCs; there are no ARM builds of
 the game for them yet.
 
@@ -57,74 +60,17 @@ Chupathingy doesn't include the game's maps, sounds or art. You need an Xbox
 disc image (`.iso` or `.xiso`) of Halo: Combat Evolved. Any region works.
 
 1. Start Chupathingy.
-2. The first time, the setup screen opens on **MAPS**. Pick **XBOX MAPS**,
-   then **ADD FROM MY DISC IMAGE**, and pick your image. (With the OpenGL
-   renderer, a Welcome screen asks instead: **COPY FROM MY XBOX DISC IMAGE**.)
+2. The first time, a Welcome screen (**ADD YOUR MAPS**) opens. Pick
+   **COPY FROM MY XBOX DISC IMAGE** and choose your image.
 3. It copies the disc's `maps` folder into `assets_halo/maps` (about 2 GB).
-   Then go to **PLAY**.
+   Then the game goes to **PLAY**.
 
 The same screen takes the Halo PC disc and the Custom Edition installer: see [docs/maps.md](maps.md#importing-at-first-start).
 
 ## Getting started
 
-### Windows
-
-1. Download `chupathingyce-windows64-release.zip` and unzip it into a
-   folder you can write to, such as `Documents\Chupathingy`. Not
-   `Program Files`.
-2. Start `chupathingy.exe`. If Windows warns about an unknown publisher,
-   choose **More info**, then **Run anyway**.
-3. Pick your Xbox disc image.
-
-### Mac
-
-1. Download `chupathingyce-macos-release.zip` and open it.
-2. Move ChupathingyCE to Applications and open it.
-3. If macOS won't open it, go to **System Settings > Privacy & Security**
-   and choose **Open Anyway**. You only do this once.
-4. Pick your Xbox disc image.
-
-On a Mac, F3 is Mission Control. Use the backslash key to open the Delta Guide.
-
-### Linux
-
-1. Download `chupathingyce-linux64-release.AppImage`.
-2. Make it executable: right-click it, open **Properties** and allow it to
-   run as a program. Or run `chmod +x chupathingyce-linux64-release.AppImage`.
-3. Start it and pick your Xbox disc image.
-
-### Steam Deck
-
-Do the first start in Desktop Mode. Game Mode can't show the file picker.
-
-1. In Desktop Mode, download `chupathingyce-linux64-release.AppImage`.
-2. Make it executable: right-click it, open **Properties**, then
-   **Permissions**, and check **Is executable**.
-3. Copy your Xbox disc image to the Deck.
-4. Start the AppImage and pick your disc image. Wait for the maps to copy.
-5. In Steam, choose **Games > Add a Non-Steam Game to My Library** and pick
-   the AppImage.
-6. Go back to Game Mode and play it from your library.
-
-Updates work in Game Mode. The main menu says when a new version is out,
-and you install it in Settings > Network Setup > Updates.
-
-### Android
-
-1. Download `chupathingyce-android64-release.zip` and unzip it. Install the
-   `.apk` inside. Your phone may ask you to allow installs from your browser
-   or file manager first.
-2. Copy your Xbox disc image to the phone.
-3. Start Chupathingy and pick the disc image.
-
-You need Android 9 or later on a 64-bit phone or tablet. A controller
-works, and so do touch controls. More in
-[port/android/README.md](../port/android/README.md).
-
-### FreeBSD
-
-Download `chupathingyce-freebsd64-release.zip`, unzip it, and start
-`chupathingy`. See [port/unix/README.md](../port/unix/README.md).
+Step by step for Windows, Mac, Linux, Steam Deck, Android and FreeBSD:
+[Getting started](play/getting-started.md).
 
 ## Where your files go
 

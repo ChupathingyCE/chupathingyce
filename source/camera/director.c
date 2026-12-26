@@ -119,8 +119,8 @@ symbols in this file:
 
 #include "director.h"
 #include "mcc_camera.h" /* port: port/linux/game/mcc_camera.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 
 #include "camera_scripting.h"
 #include "dead_camera.h"
@@ -144,7 +144,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #ifndef HALO_CONSOLE_NO_FORGE
-#include "forge.h" /* port: port/linux/game/forge.c */
+#include "forge.h" /* port: port/common/modes/forge/game/forge.c */
 #endif
 
 /* network_game_globals.c's */
@@ -249,7 +249,7 @@ boolean *director_camera_scripted;
 /* ---------- public code */
 
 #ifndef HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS
-/* port/linux/src/xinput_sdl.c */
+/* port/common/input/host/xinput_sdl.c */
 int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up, int *down, int *switch_key,
 	float *wheel);
 #endif
@@ -451,6 +451,9 @@ short director_desired_perspective(
 				third_person_on_enter = TEST_FLAG(seat->flags, _unit_seat_third_person_on_enter_bit);
 				if (TEST_FLAG(seat->flags, _unit_seat_third_person_camera_bit))
 					following = TRUE;
+				HALO2({ /* port: every seat of a Halo 3 vehicle is third person (the Mongoose's
+					passenger seat, its stand-in's, was first person) */ boolean h3_vehicle_seat_third_person(long vehicle_index);
+					if (h3_vehicle_seat_third_person(unit->object.parent_object_index)) following = TRUE; })
 				if (third_person_on_enter)
 				{
 					if (unit->unit.animation.state == _unit_state_entering_seat)
@@ -482,8 +485,13 @@ short director_desired_perspective(
 		*perspective = _director_perspective_third_person;
 		following = TRUE;
 	}
+	/* port: a Halo 3 turret carried off its mount (missile pod,
+	flamethrower) seen from behind, as Halo 3 shows it: no first-person model
+	for it in the maps (h3_weapon_camera.c) */
+	HALO2({ boolean h3_weapon_camera_following(long unit_index); if (h3_weapon_camera_following(unit_index)) {
+		*perspective = _director_perspective_third_person; following = TRUE; } })
 	/* port: Stubbs mode's camera behind Stubbs, the same for drawing and
-	aiming (port/linux/game/stubbs_player.c) */
+	aiming (port/common/modes/stubbs/game/stubbs_player.c) */
 	if (stubbs_mode_active() && stubbs_player_camera_following(unit_index, perspective))
 		following = TRUE;
 
@@ -761,6 +769,7 @@ static void director_rotate_cameras(
 	return;
 }
 
+HALO2(boolean h3_chase_camera_cut(long unit_index);)
 static void director_choose_game_perspective(
 	short local_player_index,
 	boolean force)
@@ -782,7 +791,7 @@ static void director_choose_game_perspective(
 				director_set_camera(
 					local_player_index,
 					(director_camera_update_proc)following_camera_update,
-					!force);
+					!force HALO2(&& !h3_chase_camera_cut(unit_index)));
 			}
 		}
 		else if (force || director->camera_proc == (director_camera_update_proc)following_camera_update)
@@ -971,7 +980,7 @@ static boolean director_update_controls(
 	controls->local_player_index = local_player_index;
 	controls->seconds_elapsed = director_globals.dtime;
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c) flies the flying
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c) flies the flying
 	camera by its own controls; the player's are not read */
 	{
 		struct forge_camera_input forge_input;
@@ -1017,7 +1026,7 @@ static boolean director_update_controls(
 		second). Backspace still switches in a game */
 		ticks = director_globals.game_mode == _director_mode_game ||
 			director_globals.game_mode == _director_mode_netgame ? key_ticks :
-			MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks);
+			MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks); HALO2({ /* port: not in Halo 3, where the button is RB (enter/leave a seat); h3_spec_vehicles.c */ boolean h3_camera_switch_by_pad(void); if (!h3_camera_switch_by_pad()) ticks = key_ticks; })
 
 		if (director_camera_switch_fast)
 		{
@@ -1232,7 +1241,7 @@ void director_update(
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: Forge's monitor (port/linux/game/forge.c): the flying camera at
+/* port: Forge's monitor (port/common/modes/forge/game/forge.c): the flying camera at
 position looking along forward, as debug_camera_load puts it (fly), or the
 player's own camera again */
 void director_forge_camera(
