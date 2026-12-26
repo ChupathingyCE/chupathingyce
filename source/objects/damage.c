@@ -141,7 +141,7 @@ symbols in this file:
 #include "units/bipeds.h"
 #include "units/units.h"
 #include "units/vehicles.h"
-#include "mcc_damage.h" /* port: port/linux/game/mcc_damage.c */
+#include "mcc_damage.h" /* port: port/common/mcc/game/mcc_damage.c */
 #include "mcc_ui_teams.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */

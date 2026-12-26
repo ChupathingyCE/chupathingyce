@@ -355,7 +355,7 @@ size_t xbox_heap_used(void)
 #ifndef HALO_WINDOW_TRANSLATED
 /* port: MCC maps are linked to their own tag addresses, 0x50000000 for
 MCC's tools, inside the heap's range: the heap leaves that window to them
-(port/linux/src/mcc_memory.c), stepping over it as it grows, from the first
+(port/common/mcc/host/mcc_memory.c), stepping over it as it grows, from the first
 MCC map on for the rest of the run. FALSE when the heap has used the window
 already, or another is held */
 BOOL xbox_heap_reserve_window(unsigned int address, unsigned int size)

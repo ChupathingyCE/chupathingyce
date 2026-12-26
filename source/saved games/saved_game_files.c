@@ -322,7 +322,7 @@ symbols in this file:
 #include "saved games/playlist_profile.h"
 #include "interface/player_ui.h"
 #include "text/text_group.h"
-#include "mcc_progress.h" /* port: port/linux/game/mcc_progress.c */
+#include "mcc_progress.h" /* port: port/common/mcc/game/mcc_progress.c */
 #include "tag_files/tag_groups.h"
 /* the saved game file checksum is an XDK content signature, and enumerated
    saved game metadata is created/deleted through the XDK save game API. */

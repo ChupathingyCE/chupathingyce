@@ -240,7 +240,7 @@ symbols in this file:
 #include "sound/sound_definitions.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
-#include "mcc_projectiles.h" /* port: port/linux/game/mcc_projectiles.c */
+#include "mcc_projectiles.h" /* port: port/common/mcc/game/mcc_projectiles.c */
 #include "mcc_objects.h" /* port: mcc_first_person_weapon_deleted */
 
 #ifdef HALO_PORT_MAXIMUM_NETWORK_PLAYERS
