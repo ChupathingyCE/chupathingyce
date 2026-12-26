@@ -5192,14 +5192,14 @@ static BOOL bg_vertex_cache_make_room(void)
 #endif
 
 /* whether a kept range was made with the current values of the registers
-its streams leave out */
-static BOOL bg_vertex_attributes_match(const struct bg_vertex_entry *entry, unsigned short provided)
+the current program can read from outside the streams */
+static BOOL bg_vertex_attributes_match(const struct bg_vertex_entry *entry, unsigned short inputs)
 {
 	unsigned long index;
 
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
-		if (!(provided & (1U << index)) && memcmp(entry->attributes[index], device.attributes[index], 4 * sizeof(float)))
+		if ((inputs & (1U << index)) && memcmp(entry->attributes[index], device.attributes[index], 4 * sizeof(float)))
 			return FALSE;
 	}
 	return TRUE;
@@ -5215,16 +5215,18 @@ int render_enumerate_active(void);
 them: a vertex buffer, or a dynamic one in *dynamic_out; neither when they
 are to stream (outside the contiguous window, rewritten often, or no room) */
 static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shader_object *declaration,
-	unsigned long first, unsigned long vertex_count, bgfx_dynamic_vertex_buffer_handle_t *dynamic_out)
+	unsigned short inputs, unsigned long first, unsigned long vertex_count,
+	bgfx_dynamic_vertex_buffer_handle_t *dynamic_out)
 {
 	bgfx_vertex_buffer_handle_t none = BGFX_INVALID_HANDLE;
 	unsigned long previous_use;
-	BOOL to_dynamic = FALSE;
+	BOOL to_dynamic = FALSE, replace_variant = FALSE;
 	unsigned long address[16], stride[16], stream, index, hash, generation = 0, watch_serial;
 	unsigned short provided = bg_vertex_provided(declaration);
 	struct bg_vertex_entry *entry;
 	const bgfx_memory_t *memory;
 
+	inputs &= ~provided;
 	*dynamic_out = (bgfx_dynamic_vertex_buffer_handle_t)BGFX_INVALID_HANDLE;
 	memset(address, 0, sizeof(address));
 	memset(stride, 0, sizeof(stride));
@@ -5263,7 +5265,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 				!memcmp(entry->address, address, sizeof(address)) && !memcmp(entry->stride, stride, sizeof(stride)) &&
 				!memcmp(entry->elements, declaration->elements, declaration->element_count * sizeof(entry->elements[0])))
 			{
-				if (bg_vertex_attributes_match(entry, provided))
+				if (bg_vertex_attributes_match(entry, inputs))
 					break;
 				variants++;
 				if (!least_used || entry->used_frame < least_used->used_frame)
@@ -5273,19 +5275,17 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		/* (a range already kept with as many other values as it may have: the
 		least used of them, converted again below) */
 		if (!entry && variants >= BG_VERTEX_VARIANTS)
+		{
 			entry = least_used;
+			replace_variant = TRUE;
+		}
 	}
 	if (!entry)
 	{
 		entry = calloc(1, sizeof(*entry));
 		if (!entry)
 			return none;
-		/* (the values it is made with: converted below, not a rewrite) */
-		for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
-		{
-			if (!(provided & (1U << index)))
-				memcpy(entry->attributes[index], device.attributes[index], 4 * sizeof(float));
-		}
+		memcpy(entry->attributes, device.attributes, sizeof(entry->attributes));
 		entry->declaration = declaration;
 		memcpy(entry->elements, declaration->elements, sizeof(entry->elements));
 		entry->element_count = declaration->element_count;
@@ -5345,16 +5345,7 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		entry->watched_serial = watch_serial;
 		entry->watched_generation = generation;
 	}
-	/* (the registers the streams leave out are part of the vertices) */
-	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
-	{
-		if (!(provided & (1U << index)) && memcmp(entry->attributes[index], device.attributes[index], 4 * sizeof(float)))
-		{
-			memcpy(entry->attributes[index], device.attributes[index], 4 * sizeof(float));
-			generation = ~0UL;
-		}
-	}
-	if (bg_vertex_entry_kept(entry) && generation <= entry->generation)
+	if (!replace_variant && bg_vertex_entry_kept(entry) && generation <= entry->generation)
 	{
 		*dynamic_out = entry->dynamic;
 		return entry->buffer;
@@ -5422,6 +5413,10 @@ static bgfx_vertex_buffer_handle_t bg_vertex_cache_get(const struct vertex_shade
 		bg_vertices_convert(memory->data, declaration, first, vertex_count);
 		bg.account.vertex_seconds += stats_seconds() - start;
 	}
+	/* Record every constant actually baked into this buffer. Another
+	program may use different inputs. A same-frame draw that streams
+	instead must leave the previous buffer's attributes untouched. */
+	memcpy(entry->attributes, device.attributes, sizeof(entry->attributes));
 	entry->generation = generation;
 	if (BGFX_HANDLE_IS_VALID(entry->dynamic))
 	{
@@ -6758,8 +6753,11 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		return;
 	}
 #endif
+	/* (a Halo 2 pass draws with GLSL of its own, a pair's vertex program
+	among it, which may read any register: all of them count) */
 	if (!immediate && BGFX_HANDLE_IS_VALID(handle))
-		cached = bg_vertex_cache_get(declaration, first, vertex_count, &cached_dynamic);
+		cached = bg_vertex_cache_get(declaration, h2_pass ? 0xffff : program->bg_vertex_inputs, first, vertex_count,
+			&cached_dynamic);
 #ifdef HALO_SHADER_PREP
 	/* (and it leaves half of the frame's uniform space and transient
 	buffers to the frame that is shown: past it, its draws are left out) */
