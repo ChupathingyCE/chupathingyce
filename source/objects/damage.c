@@ -150,8 +150,8 @@ symbols in this file:
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "game/game_modes.h" /* port: SWAT's headshots (docs/modes.md) */
 #include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
-#include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
-#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "opensauce_transforms.h" /* port: port/common/modes/opensauce/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/common/modes/opensauce/game/opensauce_units.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 
 /* network_game_globals.c's */
@@ -614,7 +614,7 @@ void object_deplete_body(
 					(unit->unit.player_index == NONE || !cheat.deathless_player) &&
 					unit->unit.parent_seat_index != NONE &&
 					/* port: unless its seat says it lives on, OpenSauce's
-					(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+					(only on an OpenSauce map: port/common/modes/opensauce/game/opensauce_units.c) */
 					!opensauce_units_rider_survives(unit_index))
 				{
 					unit_kill(unit_index);
@@ -1262,7 +1262,7 @@ static void object_damage_aftermath(
 			body_damage_multiplier,
 			body_part);
 		/* port: an OpenSauce map's actor may transform from the damage
-		(port/linux/game/opensauce_transforms.c); any other map, nothing */
+		(port/common/modes/opensauce/game/opensauce_transforms.c); any other map, nothing */
 		opensauce_transforms_unit_damaged(object_index, damage);
 	}
 

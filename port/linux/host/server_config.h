@@ -361,7 +361,7 @@ enum
 	SERVER_SETTING_BETRAYAL_KICK,
 	SERVER_SETTING_AFK_KICK_MINUTES,
 	/* the line each Custom Edition player gets in their chat as they join
-	(port/linux/host/server_ce.c; empty: none) */
+	(port/common/server/host/server_ce.c; empty: none) */
 	SERVER_SETTING_CE_WELCOME,
 	/* a party's players kept on one team where the teams stay even
 	(port/linux/game/party_teams.h; Delta Peer's party teams) */

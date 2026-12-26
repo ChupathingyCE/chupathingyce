@@ -1073,7 +1073,7 @@ boolean network_damage_dealing_report(
 }
 
 #ifdef HALO_SERVER
-/* the dedicated server's combat log (port/linux/host/server_combat.c): each
+/* the dedicated server's combat log (port/common/server/host/server_combat.c): each
 client hit report, taken or refused (and why), and its line of sight */
 void server_combat_report(long machine_index, short player_index, long damage_definition_index, long target_object_index,
 	int accepted, char const *refusal, short sight, float sight_distance);

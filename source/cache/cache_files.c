@@ -230,7 +230,7 @@ version is which family: port/linux/game/content_map_header.h */
 #define CACHE_FILE_VERSION_IS_PC(version) content_map_version_is_halo_pc((uint32_t)(version))
 #define CE_TAG_CACHE_BASE CONTENT_MAP_TAG_BASE_HALO_PC
 /* port: Custom Edition's, or OpenSauce's larger one for a map read with its
-memory upgrades (port/linux/game/opensauce_maps.c) */
+memory upgrades (port/common/modes/opensauce/game/opensauce_maps.c) */
 #include "spv3_mode.h"
 #if defined(HALO_HALO2)
 #include "ark_direct.h" /* port: Halo 2 mode's levels made as they load */
@@ -947,7 +947,7 @@ void scenario_tags_unload(
 	}
 #endif
 #ifdef HALO_CUSTOM_EDITION
-	/* port: what an OpenSauce map changed put back (port/linux/game/opensauce_map.c) */
+	/* port: what an OpenSauce map changed put back (port/common/modes/opensauce/game/opensauce_map.c) */
 	opensauce_map_unloaded();
 	map_kind_opensauce_unloaded();
 #endif
@@ -1698,7 +1698,7 @@ map, a Custom Edition, HaloMD or Halo PC map whose file is on Chupathingy
 maps' blacklist (port/linux/src/map_repo_game.c, map_repo_host_refused):
 TRUE with what the host is told in message. The menus ask as a hosted game's
 map is chosen (not split screen's), the dedicated server for every map it
-would play (port/linux/host/server_commands.c, server_map_playable). A map played
+would play (port/common/server/host/server_commands.c, server_map_playable). A map played
 alone or in split screen isn't asked about: the player's copy is theirs */
 boolean cache_files_map_host_refused(
 	char const *map_name,
@@ -2344,7 +2344,7 @@ long scenario_tags_load(
 
 			/* port: an OpenSauce map's (one with OpenSauce's header) is
 			OpenSauce's module's from here until it unloads
-			(port/linux/game/opensauce_map.c); any other map, nothing */
+			(port/common/modes/opensauce/game/opensauce_map.c); any other map, nothing */
 			opensauce_map_opened(&cache_file_globals.header, scenario_name);
 			tag_cache_base_address = xbox_pointer(CE_TAG_CACHE_BASE);
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
@@ -2542,7 +2542,7 @@ long scenario_tags_load(
 			}
 #endif
 			/* an OpenSauce map's project_yellow read, once its tags are
-			checked (port/linux/game/opensauce_map.c): nothing for another */
+			checked (port/common/modes/opensauce/game/opensauce_map.c): nothing for another */
 			if (ce_map_loaded_unchanged())
 				opensauce_map_tags_loaded(global_tag_instances, ce_header->tag_count, ce_header->scenario_tag_index);
 			/* its gbxmodels made models, from its model data block

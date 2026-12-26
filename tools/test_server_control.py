@@ -1,5 +1,5 @@
 """Runs the C tests of the dedicated server's command lines, control API and
-web admin page (server/tests/control_test.c: port/linux/host/command_line.c,
+web admin page (server/tests/control_test.c: port/common/server/host/command_line.c,
 server/platform/control_protocol.c and control_web.c, with Monocypher and
 the page's files as tools/embed_webui.py embeds them) with the build
 machine's C compiler, under AddressSanitizer and UndefinedBehaviorSanitizer
@@ -38,8 +38,8 @@ MBEDTLS = ROOT / "port" / "third_party" / "mbedtls"
 PLATFORM = ROOT / "server" / "platform"
 SOURCES = [
     ROOT / "server" / "tests" / "control_test.c",
-    ROOT / "port" / "linux" / "host" / "command_line.c",
-    ROOT / "port" / "linux" / "host" / "server_config.c",
+    ROOT / "port" / "common" / "server" / "host" / "command_line.c",
+    ROOT / "port" / "common" / "server" / "host" / "server_config.c",
     ROOT / "port" / "linux" / "src" / "server_names.c",
     PLATFORM / "control_protocol.c",
     PLATFORM / "control_web.c",
@@ -51,7 +51,7 @@ SOURCES = [
 ]
 HARNESS_SOURCES = [
     ROOT / "server" / "tests" / "control_harness.c",
-    ROOT / "port" / "linux" / "host" / "command_line.c",
+    ROOT / "port" / "common" / "server" / "host" / "command_line.c",
     PLATFORM / "server_control.c",
     PLATFORM / "server_terminal.c",
     PLATFORM / "server_roles.c",
@@ -790,7 +790,7 @@ def test_every_command_has_a_permission():
     """Each command in server_commands.c's table has a line in the permission
     table (control_roles.c): one left out would be the console's alone, so
     it is caught here instead of in a moderator's hands."""
-    commands_source = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text()
+    commands_source = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text()
     table = commands_source[commands_source.index("static struct server_command const server_commands[] ="):]
     table = table[:table.index("\n};")]
     commands = re.findall(r'^\s*\{ "(\w+)",', table, re.M)
@@ -808,7 +808,7 @@ def test_help_and_start_up_name_game_types_and_playlists(harness):
     game types and one for playlists, with their commands and their folders
     in the heading (the control API's own save commands in no list), and the
     start-up lines say where both live in the data folder."""
-    source = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text()
+    source = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text()
     table = source[source.index("static struct server_command const server_commands[] ="):]
     table = table[:table.index("\n};")]
     groups = dict(re.findall(r'^\t\{ "(\w+)", .*?(HELP_GROUP_\w+)', table, re.M | re.S))

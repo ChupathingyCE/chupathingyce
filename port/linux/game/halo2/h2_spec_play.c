@@ -147,6 +147,8 @@ static struct
 	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 	/* (second set) */
 	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
+	/* (what a hit does to active camouflage) */
+	int camo;
 	/* (two weapons fired together: wider and weaker) */
 	int dual_penalty;
 	/* (a strike damages whatever object it lands on) */
@@ -211,6 +213,9 @@ static void spec_switches(void)
 	sw.shells = spec_switch("SHELLS", 1);
 	sw.lunge = spec_switch("MELEE_LUNGE", 1);
 	sw.dash = spec_switch("WRAITH_DASH", 1);
+	/* (CAMO_DAMAGE: a hit takes from active camouflage only when it did damage, and never below a twentieth; =0 any
+	hit, down to nothing) */
+	sw.camo = spec_switch("CAMO_DAMAGE", 1);
 	/* (DUAL_PENALTY: a dual wielded weapon fired while the other hand's has just fired has the tag's dual error and
 	damage scale; =0 the single weapon's always) */
 	sw.dual_penalty = spec_switch("DUAL_PENALTY", 1);
@@ -2990,6 +2995,26 @@ real h2_spec_dual_projectile_scale(long projectile_index)
 		if (spec_dual_rounds[i].projectile_index == projectile_index && spec_dual_rounds[i].scale > 0.0f)
 			return spec_dual_rounds[i].scale;
 	return 1.0f;
+}
+
+/* (units.c, a unit's damage) CAMO_DAMAGE: in Halo 2 a hit takes its damage effect's amount from the unit's active
+camouflage only when it did damage to the shield or the body, and the camouflage never goes below a twentieth while
+it is on (the same floor a shot leaves). This engine took the amount for any hit and let it reach nothing. TRUE when
+the rule was applied here (a Halo 2 level): the caller then leaves the camouflage alone */
+boolean h3_level_direct_loaded(void);
+boolean h2_spec_camo_damage(long unit_index, real amount, real shield_damage, real body_damage)
+{
+	struct unit_datum *unit;
+
+	if (!spec_level() || !sw.camo || h3_level_direct_loaded())
+		return FALSE;
+	if (shield_damage <= 0.0f && body_damage <= 0.0f)
+		return TRUE;
+	unit = unit_get(unit_index);
+	unit->unit.active_camouflage -= amount;
+	if (unit->unit.active_camouflage < 0.05f)
+		unit->unit.active_camouflage = 0.05f;
+	return TRUE;
 }
 
 /* ---------- the tick's end: RELOAD, FRAG, and the switch's ready */

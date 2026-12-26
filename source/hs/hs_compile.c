@@ -432,7 +432,7 @@ extern boolean shadowrun_mode_active(void); /* port: port/common/modes/shadowrun
 extern boolean stubbs_mode_script_types_pending(void);
 #endif
 /* port: an OpenSauce map's log of what its scripts name that the game lacks
-(port/linux/game/opensauce_survey.c) */
+(port/common/modes/opensauce/game/opensauce_survey.c) */
 #include "opensauce_survey.h"
 
 /* ---------- constants */

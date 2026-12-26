@@ -4,7 +4,7 @@ SERVER_CONTROL.C
 The dedicated server's console and control API (server/docs/admin.md): a
 thread of their own reads commands typed on the server's standard input
 and the API's HTTP requests, and queues them for the game's main thread,
-which runs them (port/linux/host/server_commands.c, each frame) and hands back
+which runs them (port/common/server/host/server_commands.c, each frame) and hands back
 their output. Nothing here touches the game: it is built with the host's
 ABI, and what crosses to the game's units is plain types.
 

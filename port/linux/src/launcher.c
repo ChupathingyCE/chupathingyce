@@ -1145,7 +1145,7 @@ static struct family *family_add(int kind, const char *folder, const char *name,
 /* every family's folder read again: the four of the families, then each
 pack's folder (maps_<pack>) */
 /* whether a folder is an OpenSauce mod's: its menus a ui.yelo, and no
-ui.map (port/linux/game/opensauce_maps.c) */
+ui.map (port/common/modes/opensauce/game/opensauce_maps.c) */
 static int opensauce_mod_folder(const char *path)
 {
 	char on_disk[256];
@@ -1700,7 +1700,7 @@ static void modes_find(void)
 		if (!SDL_strcasecmp(suffix, "os"))
 			continue;
 		/* (an OpenSauce mod with its own menus, its ui.yelo: a mode as any
-		map pack is, read as SPV3's is, port/linux/game/opensauce_maps.c) */
+		map pack is, read as SPV3's is, port/common/modes/opensauce/game/opensauce_maps.c) */
 		if (opensauce_mod_folder(path))
 		{
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)

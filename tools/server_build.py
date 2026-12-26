@@ -50,7 +50,7 @@ from .linux_build import (
     lto_flags,
     march_flag,
 )
-from .host_sources import HOST_DIR
+from .host_sources import HOST_DIR, HOST_UNITS_DIR
 from .modules import manifest
 from .lp64_build import Lp64Build, Lp64Host, lp64_configure_inputs, lp64_excluded
 from .ninja_syntax import Writer
@@ -209,7 +209,7 @@ def server_configure_inputs() -> List[Path]:
     """Files whose change must re-run configure.py."""
     if not PORT_CONFIG.is_file():
         return [Path(__file__)]
-    return [Path(__file__), Path("tools/sdl_headers.py"), HOST_DIR, SERVER_PLATFORM_DIR, SERVER_WEBUI_DIR, Path("tools/embed_webui.py"),
+    return [Path(__file__), Path("tools/sdl_headers.py"), HOST_DIR, HOST_UNITS_DIR, SERVER_PLATFORM_DIR, SERVER_WEBUI_DIR, Path("tools/embed_webui.py"),
             *lp64_configure_inputs(), *hud_configure_inputs()]
 
 

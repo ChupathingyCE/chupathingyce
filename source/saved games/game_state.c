@@ -235,13 +235,13 @@ static game_state_after_load_proc after_load_procs[] =
 	(port/common/modes/stubbs/game/stubbs_regions.c) */
 	stubbs_regions_forget,
 	/* port: an OpenSauce map's transforms under way end where they stood
-	(port/linux/game/opensauce_transforms.c) */
+	(port/common/modes/opensauce/game/opensauce_transforms.c) */
 	opensauce_transforms_game_state_loaded,
 	/* port: an OpenSauce map's lightmap and sky sets as they were saved
-	(port/linux/game/opensauce_bsp_sets.c) */
+	(port/common/modes/opensauce/game/opensauce_bsp_sets.c) */
 	opensauce_bsp_sets_game_state_loaded,
 	/* port: an OpenSauce map's scripts' runtime values as they were saved
-	(port/linux/game/opensauce_scripts.c) */
+	(port/common/modes/opensauce/game/opensauce_scripts.c) */
 	opensauce_scripts_game_state_loaded
 };
 
@@ -1142,7 +1142,7 @@ boolean game_state_image_accept(
 	{
 		struct data_array const *globals = game_state_image_pointer(image, hs_global_data);
 		/* (and OpenSauce's after the map's, on an OpenSauce map:
-		port/linux/game/opensauce_scripts.c) */
+		port/common/modes/opensauce/game/opensauce_scripts.c) */
 		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count(); HALO2({ boolean halo2_hs_threads_on_demand(void); if (halo2_hs_threads_on_demand()) scenario_count = 0x400 - hs_external_global_count; })
 
 		if (!game_state_image_hs_globals_valid(globals->count, hs_external_global_count, scenario_count))
