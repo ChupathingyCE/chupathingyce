@@ -2553,6 +2553,14 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 			h2_nameplate_lobby_tick();
 	}
+	/* (a network co-op level won: the next one started, h2_progress.c -
+the tests' games too, which have no front end) */
+	if (halo2_mode_game() == 2)
+	{
+		void h2_progress_coop_next_tick(void);
+
+		h2_progress_coop_next_tick();
+	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
 	/* (Halo 3 mode: Halo 3's own front end - the Xbox 360 mainmenu.map's,
