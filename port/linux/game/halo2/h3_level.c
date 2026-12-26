@@ -62,6 +62,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "cseries.h"
 #include "cseries_windows.h"
 #include "h3_level.h"
+#include "h3_coop.h"
 #include "h3_cache.h"
 #include "h3_x360.h"
 #include "h2_level.h"
@@ -200,6 +201,7 @@ enum
 	H3_CLUSTER_SIZE = 0x118,
 	H3_MATERIAL_SIZE = 0x24,
 	H3_INSTANCE_SIZE = 0x78,
+	H3_INSTANCE_DRAWN_MERGED = 0x20,   /* (its flags, +0x36: drawn as part of a merged instance) */
 
 	/* the lightmap BSP (Lbsp) */
 	H3_LBSP_LIGHTPROBE_TEXTURE = 0xE0,
@@ -268,8 +270,17 @@ enum
 	and its surfaces (this engine's most: the PC tier's 524288 a structure
 	BSP, halo_port_capacity.h - the Xbox's 131072 left out 16 to 340
 	instances of nine levels, their geometry missing: Longshore's BSP is
-	361236 surfaces, 502917 vertices with all of them) */
+	361236 surfaces, 502917 vertices with all of them). The 64-bit desktop
+	clients' larger tag cache and structure BSP (halo_port_capacity.h, a
+	Halo 3 level's room) take a level's own count, whatever it is: no vertex
+	budget there, the tag cache's room alone bounds a make (level_make_fitted).
+	At 900000 Icebox stopped 376 instances short, and Waterfall and Edge,
+	made again smaller for the 96 MB, 278 and 68 */
+#ifdef HALO_PORT_H3_WHOLE_LEVELS
+	DEFAULT_VERTEX_BUDGET = 0x7FFFFFFF,
+#else
 	DEFAULT_VERTEX_BUDGET = 900000,
+#endif
 	MAXIMUM_BSP_SURFACES = HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD,
 	/* (the instances' share of the structure BSP's room, MAXIMUM_BSP_SURFACES: at the old 131072 nine multiplayer
 	levels left instances out - Longshore 314, Icebox 542, Waterfall 323, Edge 102. HALO_H3_SURFACE_BUDGET=128000: as
@@ -667,10 +678,12 @@ struct model_made
 };
 
 /* an object: a definition at a scale (hundredths), its slot in the
-palettes (NONE: none), its model (NONE: drawn in the BSP) */
+palettes (NONE: none), its model (NONE: drawn in the BSP, or - undrawn - an
+instance the map draws as part of another: its collision alone) */
 struct object_key
 {
 	short definition;
+	boolean undrawn;
 	long scale;
 	long uses;
 	long slot;
@@ -883,7 +896,7 @@ struct build
 	long leaf_count;
 
 	long instance_count;
-	struct instance { short definition; long key; boolean placed; float matrix[13]; } *instances;
+	struct instance { short definition; long key; boolean placed; boolean undrawn; float matrix[13]; } *instances;
 	/* the clusters whose meshes' instance buckets list each instance (instance_buckets_read):
 	instance i's are instance_clusters[instance_cluster_first[i] ..], instance_cluster_first[i + 1] excluded; and the
 	ones geometry_add puts the triangles it adds through besides its cluster (NULL none) */
@@ -5525,49 +5538,46 @@ over the base's; NONE when its option is not one of these: 0 default (base
 x detail x 4.59, alpha their product), 1 detail blend (the details blended
 by the base's alpha), 7 two detail and 9 two detail black point (base x
 detail x detail 2 x 4.59 squared; 9's alpha the base's black point) */
-/* a sky layer's product of its base map alone (h3_sky_maps.inc): the base as the product's rule takes it, its alpha
-kept. The layer's other maps are not in it - each is drawn with it by its own transform, sampler and animation.
-One a layer: the make tells its record what it found of the base's alpha */
-H3_ALIGN static long bitmap_product_base(struct build *build, int option, long base_tag, long record)
+/* a sky layer's product turned into a product of its base map alone (h3_sky_maps.inc): the base as the product's rule
+takes it, its alpha kept. The layer's other maps are not in it - each is drawn with it by its own transform, sampler
+and animation. The product is the one bitmap_product made for the layer, so the level's bitmaps - and every tag
+numbered after them, the sandbox's weapons among them - are the same whether or not the sky's maps are drawn here: a
+dedicated server, a device without the material passes and HALO_H3_SKY_MAPS=0 make the one map, and a network game
+needs the same tag numbers on every machine. Its detail maps' bitmaps are made, as for the one map, and not drawn.
+FALSE (the layer drawn as one map): no product, or one made for another shader earlier that draws it as one map */
+H3_ALIGN static boolean bitmap_product_base(struct build *build, long product, boolean made_now, long record)
 {
 	struct bitmap *b;
-	long index, source;
 	int i;
 
-	if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE || record == NONE)
-		return NONE;
-	source = bitmap_for_mode(build, base_tag, 2);
-	if (source == NONE)
-		return NONE;
-	b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
-	if (!b)
-		return NONE;
-	build->bitmaps = b;
-	index = build->bitmap_count++;
-	b = &build->bitmaps[index];
-	memset(b, 0, sizeof(*b));
-	b->h3_tag = NONE;
-	b->composite = TRUE;
-	b->product = TRUE;
+	if (product == NONE)
+		return FALSE;
+	b = &build->bitmaps[product];
+	if (record == NONE)
+	{
+		/* (a shader not drawn here whose maps are a drawn layer's: rare - drawn as that layer's base) */
+		if (b->product_base)
+			platform_log("h3 sky maps: %s: also another shader's map, drawn as its base alone there", b->path);
+		return FALSE;
+	}
+	if (!b->product || b->sources[0] == NONE)
+		return FALSE;
+	if (b->product_base)
+		return TRUE;
+	if (!made_now)
+	{
+		platform_log("h3 sky maps: %s: its map is another shader's, drawn as one map: this layer too", b->path);
+		return FALSE;
+	}
 	b->product_base = TRUE;
 	b->sky_maps_plus_one = (short)(record + 1);
-	b->product_option = (short)option;
-	b->page = NONE;
-	b->scale_source = NONE;
-	b->shader = NONE;
-	for (i = 0; i < 4; i++)
-		b->detail_sources[i] = NONE;
-	b->sources[0] = source;
 	b->sources[1] = b->sources[2] = NONE;
-	b->sources[3] = base_tag;
-	b->sources[4] = b->sources[5] = NONE;
 	for (i = 0; i < 4; i++)
 		b->source_scales[i] = 1.0f;
-	b->product_tint[0] = b->product_tint[1] = b->product_tint[2] = 1.0f;
 	b->needs_alpha = TRUE;
-	build->bitmaps[source].needs_alpha = TRUE;
-	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s base %ld", tag_short_name(h3_cache_tag_name(build->cache, base_tag)), record);
-	return index;
+	build->bitmaps[b->sources[0]].needs_alpha = TRUE;
+	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s base %ld", tag_short_name(h3_cache_tag_name(build->cache, b->sources[3])), record);
+	return TRUE;
 }
 
 H3_ALIGN static long bitmap_product(struct build *build, int option, long base_tag, float const *base_scale, long detail_tag,
@@ -5593,7 +5603,7 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	{
 		struct bitmap const *o = &build->bitmaps[i];
 
-		if (o->product && !o->product_base && o->product_option == option && option < 100 && o->sources[3] == base_tag &&
+		if (o->product && o->product_option == option && option < 100 && o->sources[3] == base_tag &&
 			o->sources[4] == detail_tag && o->sources[5] == (option ? detail2_tag : NONE))
 		{
 			return i;
@@ -7006,12 +7016,11 @@ flash_done:
 			/* (its detail drawn with it, sliding: h3_sky_maps.inc) */
 			long maps_record = option == 100 && !build->menu_level ? h3sm_layer(build, postprocess, template_tag, name, 100, "self_illum_map",
 				"self_illum_detail_map", NULL, illum_scale, blend_mode, FALSE) : NONE;
-			long product = maps_record != NONE ? bitmap_product_base(build, option, illum_tag, maps_record) : NONE;
+			long bitmaps_before = build->bitmap_count;
+			long product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
 
-			if (product != NONE)
+			if (bitmap_product_base(build, product, build->bitmap_count > bitmaps_before && product == build->bitmap_count - 1, maps_record))
 				build->shaders[build->shader_count].sky_maps_plus_one = (short)(maps_record + 1);
-			else
-				product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
 			s = &build->shaders[build->shader_count];
 			if (product != NONE)
 			{
@@ -7121,13 +7130,12 @@ flash_done:
 			(made_option == 0 || second_tag != NONE) ?
 			h3sm_layer(build, postprocess, template_tag, name, made_option, "base_map", "detail_map",
 				made_option == 0 ? NULL : with_overlay ? "detail_map_overlay" : "detail_map2", base_scale, blend_mode, sky_layer && blend_mode == 1) : NONE;
-		long product = maps_record != NONE ? bitmap_product_base(build, made_option, base_tag, maps_record) : NONE;
+		long bitmaps_before = build->bitmap_count;
+		long product = bitmap_product(build, made_option, base_tag, base_scale, detail_tag, detail_scale, second_tag,
+			with_overlay ? overlay_scale : detail2_scale);
 
-		if (product != NONE)
+		if (bitmap_product_base(build, product, build->bitmap_count > bitmaps_before && product == build->bitmap_count - 1, maps_record))
 			build->shaders[build->shader_count].sky_maps_plus_one = (short)(maps_record + 1);
-		else
-			product = bitmap_product(build, made_option, base_tag, base_scale, detail_tag, detail_scale, second_tag,
-				with_overlay ? overlay_scale : detail2_scale);
 
 		if (product != NONE && sky_layer)
 		{
@@ -12635,13 +12643,16 @@ H3_ALIGN static void pathfinding_close_objects(struct build *build, struct regio
 stands them so). Out of the way are the scenario's machine placements (0x138, 0x88 each; their palette 0x144) that
 start open - the placement's device flags (0x70) bit 0, or its position group's (0x6E; the device groups 0x12C, 0x28
 each) initial value (0x20) - and its automatic doors, which open for whoever comes: powered (device flags bit 1 clear),
-operating by themselves (machine flags 0x74, bit 0 clear), a door (the machine's 0x190: 0) with a radius (0x18C). The
-others are shut: walls across their way. The count */
+operating by themselves (machine flags 0x74, bit 0 clear), a door (the machine's 0x190: 0) with a radius (0x18C) -, and
+the doors a switch opens: a shut machine whose position group a control placement (0x168, 0x78 each; its group at
+0x6E) has too - the players open it in the game, and a computer player that comes to it from its switch's side does
+(h3_campaign_devices.inc); HALO_H3_NAV_SWITCH_DOORS=0: those shut, as before. The others are shut: walls across their
+way. The count */
 H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3], boolean *shut, long maximum)
 {
 	struct h3_cache *cache = build->cache;
-	long count, palette_count, group_count = 0, found = 0, i;
-	unsigned long placements, palette, groups = 0;
+	long count, palette_count, group_count = 0, control_count = 0, found = 0, i, k;
+	unsigned long placements, palette, groups = 0, controls = 0;
 
 	if (h3_cache_read16(cache, build->scenario) != 1 || env_float("HALO_H3_NAV_DOORS", 1.0f) == 0.0f ||
 		!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_MACHINES), 0x88, &count, &placements) ||
@@ -12651,12 +12662,17 @@ H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3]
 	}
 	if (!h3_cache_block(cache, build->scenario + H3_SCNR(0x12C), 0x28, &group_count, &groups))
 		group_count = 0;
+	if (env_float("HALO_H3_NAV_SWITCH_DOORS", 1.0f) == 0.0f || env_float("HALO_H3_SWITCHES", 1.0f) == 0.0f ||
+		!h3_cache_block(cache, build->scenario + H3_SCNR(0x168), 0x78, &control_count, &controls))
+	{
+		control_count = 0;
+	}
 	for (i = 0; i < count && found < maximum; i++)
 	{
 		unsigned char e[0x88];
 		struct h3_cache_tag t;
 		long tag, index, group;
-		boolean open, automatic;
+		boolean open, automatic, switched = FALSE;
 
 		if (!h3_cache_read(cache, placements + 0x88 * (unsigned long)i, 0x88, e))
 			continue;
@@ -12672,11 +12688,19 @@ H3_ALIGN static long open_machine_places(struct build *build, float (*places)[3]
 			open = h3_cache_readf(cache, groups + 0x28 * (unsigned long)group + 0x20) > 0.5f;
 		automatic = !(read32(e + 0x70) & 2) && !(read32(e + 0x74) & 1) && h3_cache_read16(cache, t.address + 0x190) == 0 &&
 			h3_cache_readf(cache, t.address + 0x18C) > 0.0f;
+		for (k = 0; k < control_count && group >= 0 && !switched; k++)
+		{
+			unsigned char c[0x78];
+
+			switched = h3_cache_read(cache, controls + 0x78 * (unsigned long)k, 0x78, c) && (short)read16(c) >= 0 && !(read32(c + 4) & 0x9) &&
+				(short)read16(c + 0x6E) == group;
+		}
 		memcpy(places[found], e + 8, 12);
-		shut[found] = !open && !automatic;
+		shut[found] = !open && !automatic && !switched;
 		platform_log("h3 level: nav: %s at %.1f %.1f %.1f %s", tag_short_name(h3_cache_tag_name(cache, tag)), readf(e + 8), readf(e + 12),
 			readf(e + 16), open ? "starts open: the way under it stays walkable" : automatic ?
-			"is an automatic door: the way under it stays walkable" : "is shut: no way across it");
+			"is an automatic door: the way under it stays walkable" : switched ? "is opened by a switch: the way under it stays walkable" :
+			"is shut: no way across it");
 		found++;
 	}
 	return found;
@@ -17833,7 +17857,15 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		}
 		sky_alpha_empty = b->sky_layer && !alpha_real;
 		if (b->product_base && b->sky_maps_plus_one)
+		{
+			long si;
+
 			h3sm_alpha_one(b->sky_maps_plus_one - 1, sky_alpha_empty);
+			/* (and every other layer drawn with this base: bitmap_product gave them the same product) */
+			for (si = 0; si < build->shader_count; si++)
+				if (build->shaders[si].sky_maps_plus_one && build->shaders[si].bitmap != NONE && &build->bitmaps[build->shaders[si].bitmap] == b)
+					h3sm_alpha_one(build->shaders[si].sky_maps_plus_one - 1, sky_alpha_empty);
+		}
 	}
 	for (y = 0; y < h; y++)
 	{
@@ -23137,15 +23169,16 @@ H3_ALIGN static long scale_key_collision(float scale)
 	return key;
 }
 
-/* the object (key) of a definition at a scale: found or added (NONE: none) */
-H3_ALIGN static long object_key(struct build *build, short definition, long scale)
+/* the object (key) of a definition at a scale, drawn or not: found or added
+(NONE: none) */
+H3_ALIGN static long object_key(struct build *build, short definition, long scale, boolean undrawn)
 {
 	long i;
 	struct object_key *grown;
 
 	for (i = 0; i < build->key_count; i++)
 	{
-		if (build->keys[i].definition == definition && build->keys[i].scale == scale)
+		if (build->keys[i].definition == definition && build->keys[i].scale == scale && build->keys[i].undrawn == undrawn)
 			return i;
 	}
 	grown = realloc(build->keys, (build->key_count + 1) * sizeof(*grown));
@@ -23155,6 +23188,7 @@ H3_ALIGN static long object_key(struct build *build, short definition, long scal
 	memset(&build->keys[build->key_count], 0, sizeof(*grown));
 	build->keys[build->key_count].definition = definition;
 	build->keys[build->key_count].scale = scale;
+	build->keys[build->key_count].undrawn = undrawn;
 	build->keys[build->key_count].slot = NONE;
 	build->keys[build->key_count].model = NONE;
 	build->keys[build->key_count].prop = NONE;
@@ -24730,6 +24764,26 @@ H3_ALIGN static void grass_gather(struct build *build)
 		kept_total, total, cell_side, build->grass_cell_count, build->grass_set_count);
 }
 
+/* (halo2_mode.c, the tag cache's fill) how far into the tag cache the makes
+since the last ask wrote: the furthest of their tags' ends and of a BSP put
+in place after them. The 64-bit desktop clients' tag cache is larger than
+most levels need, and only what a level wrote is cleared for the next */
+static unsigned long direct_written;
+
+static void direct_written_note(unsigned long end)
+{
+	if (end > direct_written)
+		direct_written = end;
+}
+
+unsigned long h3_level_direct_written_take(void)
+{
+	unsigned long written = direct_written;
+
+	direct_written = 0;
+	return written;
+}
+
 /* (level_make_fitted: the budgets of a make again, its BSP too big for the
 tag cache's room after its tags; 0 the defaults - and first the per-vertex
 light averaged an instance, its vertices shared) */
@@ -24755,7 +24809,7 @@ H3_ALIGN static void repeats_cluster_surfaces(struct build *build, long instance
 
 	for (i = 0; i < instance_count; i++)
 	{
-		if (build->instances[i].definition != definition)
+		if (build->instances[i].definition != definition || build->instances[i].undrawn)
 			continue;
 		for (j = build->instance_cluster_first[i]; j < build->instance_cluster_first[i + 1]; j++)
 			if (build->instance_clusters[j] >= 0 && build->instance_clusters[j] < 512)
@@ -24895,6 +24949,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		fit_surface_default ? fit_surface_default : DEFAULT_SURFACE_BUDGET;
 	long sky_cluster = 0, sky_cluster_size = -1;
 	boolean *modelled = NULL;
+	boolean merged_drawn;
+	long undrawn = 0;
 
 	/* leaves' clusters */
 	if (!h3_cache_block(cache, build->sbsp + H3_SBSP_LEAF_CLUSTERS, 1, &build->leaf_count, &elements))
@@ -25234,6 +25290,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		free(definition_read);
 		return build_fail(build, "out of memory"), FALSE;
 	}
+	/* (an instance the map draws as part of another: Waterfall's 1532 instances are 898 pieces with this flag and 266
+	without scale or collision, each the pieces within its bounds as one mesh in the level's space with its own per-vertex
+	light. Drawn both, the two lay in the same place - one in the level's geometry, one an object lit by a probe - and
+	showed through each other in triangles. The piece keeps its collision and is not drawn.
+	HALO_H3_INSTANCE_MERGED=0: drawn, as before) */
+	merged_drawn = !(getenv("HALO_H3_INSTANCE_MERGED") && !atoi(getenv("HALO_H3_INSTANCE_MERGED")));
 	for (i = 0; i < instance_count; i++)
 	{
 		unsigned char instance[H3_INSTANCE_SIZE];
@@ -25246,6 +25308,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 			order[i].size = readf(instance + 0x4C);
 			build->instances[i].definition = read16(instance + 0x34);
+			build->instances[i].undrawn = merged_drawn && (read16(instance + 0x36) & H3_INSTANCE_DRAWN_MERGED) != 0;
+			undrawn += build->instances[i].undrawn;
 			for (k = 0; k < 12; k++)
 				build->instances[i].matrix[k] = readf(instance + 4 + 4 * k);
 			build->instances[i].matrix[12] = readf(instance);
@@ -25262,6 +25326,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			build->instances[i].definition = NONE;
 	}
 	build->instance_count = instance_count;
+	if (undrawn)
+		platform_log("h3 level: %ld of %ld instances are drawn as part of merged ones: not drawn, their collision kept", undrawn, instance_count);
 	/* each definition's uses: one placed twice or more is made a model (its
 	geometry once, an object at each place: HALO_H3_MODEL_MINIMUM, 2 by
 	default; 0 none), once in the BSP */
@@ -25282,7 +25348,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		{
 			short d = build->instances[i].definition;
 
-			if (d >= 0 && d < build->bsp_geometry.mesh_count)
+			if (d >= 0 && d < build->bsp_geometry.mesh_count && !build->instances[i].undrawn)
 				uses[d]++;
 		}
 		for (i = 0; i < build->bsp_geometry.mesh_count; i++)
@@ -25297,7 +25363,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		instance->key = instance->definition >= 0 && instance->definition < build->bsp_geometry.mesh_count ?
 			object_key(build, instance->definition, instance->definition < build->definition_count &&
 				build->definition_collision[instance->definition].counts[5] > 0 ? scale_key_collision(instance->matrix[12]) :
-				scale_key(instance->matrix[12])) : NONE;
+				scale_key(instance->matrix[12]), instance->undrawn) : NONE;
 		if (instance->key != NONE)
 			build->keys[instance->key].uses++;
 	}
@@ -25317,6 +25383,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 		if (definition < 0 || definition >= build->bsp_geometry.mesh_count)
 			continue;
+		/* (drawn as part of another: its collision's object alone) */
+		if (instance->undrawn)
+		{
+			instance->placed = TRUE;
+			continue;
+		}
 		s = &definition_sections[definition];
 		if (!definition_read[definition])
 		{
@@ -25966,7 +26038,7 @@ of Halo 3's angles, which instance_angles gives back) */
 		scenery whose origin is in solid when that centre is in the level) */
 		for (k = 0; k < 3; k++)
 			key->centre[k] = key->definition < build->definition_count ? build->definition_centre[3 * key->definition + k] * scale : 0.0f;
-		if (!modelled[key->definition])
+		if (key->undrawn || !modelled[key->definition])
 			continue;
 		/* (a placed-twice definition that gets no model is drawn nowhere -
 		its collision alone stands: logged with why) */
@@ -27800,6 +27872,33 @@ H3_ALIGN static short netgame_path(struct netgame *ng, char const *path)
 	return (short)ng->path_count++;
 }
 
+/* a team's Capture the Flag stand whose placement names a parent object that is a vehicle the level places: where that
+vehicle is placed (netgame_gather; h3_gametypes.c keeps the stand on the vehicle made there) */
+static struct { boolean known; float place[3]; } h3_ctf_stand_parents[2];
+
+/* each team's Capture the Flag stand as the level places it for symmetric games ([0]) and for asymmetric ones - One
+Flag - ([1]): a flag placement says which games it is for (every game, symmetric games only, asymmetric games only).
+own: the asymmetric one is a placement for asymmetric games only */
+static struct { boolean known[2], own; float place[2][3]; } h3_ctf_stand_places[2];
+
+boolean h3_level_ctf_stand_place(short team, boolean asymmetric, float place[3], boolean *own)
+{
+	if (team < 0 || team > 1 || !h3_ctf_stand_places[team].known[asymmetric ? 1 : 0])
+		return FALSE;
+	memcpy(place, h3_ctf_stand_places[team].place[asymmetric ? 1 : 0], 3 * sizeof(float));
+	if (own)
+		*own = asymmetric && h3_ctf_stand_places[team].own;
+	return TRUE;
+}
+
+boolean h3_level_ctf_stand_parent(short team, float place[3])
+{
+	if (team < 0 || team > 1 || !h3_ctf_stand_parents[team].known)
+		return FALSE;
+	memcpy(place, h3_ctf_stand_parents[team].place, sizeof(h3_ctf_stand_parents[team].place));
+	return TRUE;
+}
+
 /* Halo 3's game types by the multiplayer objects a map places (scenery and
 crates under objects\multi\<game type>\): counted for the log's summary of
 what the map supports and what this engine plays of it */
@@ -27834,9 +27933,14 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 	long i;
 	/* (each flag's: a CTF flag stand placed for asymmetric games only 1, or no team's 2) */
 	unsigned char flag_spare[NETGAME_MAXIMUM_STARTS];
+	/* (... and the object name its placement names as its parent, NONE: none) */
+	short flag_parent[NETGAME_MAXIMUM_STARTS];
 
 	memset(ng, 0, sizeof(*ng));
 	memset(flag_spare, 0, sizeof(flag_spare));
+	memset(flag_parent, 0xFF, sizeof(flag_parent));
+	memset(h3_ctf_stand_parents, 0, sizeof(h3_ctf_stand_parents));
+	memset(h3_ctf_stand_places, 0, sizeof(h3_ctf_stand_places));
 	for (i = 0; i < H3_STAND_IN_COUNT; i++)
 		ng->kit[i] = scene_pack_find(kit, h3_stand_ins[i].group, h3_stand_ins[i].ce);
 	{
@@ -28126,14 +28230,40 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 						/* (the placement's symmetry, just before its multiplayer properties: 0 every game, 1
 						symmetric games only, 2 asymmetric games only - the MCC and 360 files alike) */
 						unsigned char symmetry[4];
+						unsigned long games = 0;
 
 						if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x34,
-								sizeof(symmetry), symmetry) && read32(symmetry) == 2)
+								sizeof(symmetry), symmetry))
 						{
-							flag_spare[ng->flag_count - 1] = 1;
+							games = read32(symmetry);
 						}
+						if (games == 2)
+							flag_spare[ng->flag_count - 1] = 1;
 						else if (!(team >= 0 && team < 8))
 							flag_spare[ng->flag_count - 1] = 2;
+						/* (a team's stand for each kind of game: the first placed for it; one placed for asymmetric
+						games only before one placed for every game) */
+						if (team >= 0 && team < 8 && games <= 2)
+						{
+							int kind;
+
+							for (kind = 0; kind < 2; kind++)
+							{
+								boolean only = games == (unsigned long)(kind ? 2 : 1);
+
+								if (games == (unsigned long)(kind ? 1 : 2) || (h3_ctf_stand_places[f->team].known[kind] && !(kind && only && !h3_ctf_stand_places[f->team].own)))
+									continue;
+								h3_ctf_stand_places[f->team].known[kind] = TRUE;
+								memcpy(h3_ctf_stand_places[f->team].place[kind], f->position, sizeof(f->position));
+								if (kind && only)
+									h3_ctf_stand_places[f->team].own = TRUE;
+							}
+						}
+						/* (the placement's parent object, an object name's index: in its multiplayer properties - Sandtrap's
+						stands name their Elephants there -, else the object placement's own at 0x46) */
+						flag_parent[ng->flag_count - 1] = (short)read16(mp + 0x12);
+						if (flag_parent[ng->flag_count - 1] < 0 && h3_cache_read(cache, placements + blocks[b].size * i + 0x46, 2, symmetry))
+							flag_parent[ng->flag_count - 1] = (short)read16(symmetry);
 						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f%s",
 							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2],
 							flag_spare[ng->flag_count - 1] == 1 ? " (asymmetric games only)" : "");
@@ -28207,9 +28337,40 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 				continue;
 			}
 			flag_spare[kept] = flag_spare[a];
+			flag_parent[kept] = flag_parent[a];
 			ng->flags[kept++] = ng->flags[a];
 		}
 		ng->flag_count = kept;
+	}
+	/* a CTF stand's parent object: the vehicle placement of that name (0x2 of each), where it is placed */
+	{
+		long a, vehicle_count;
+		unsigned long vehicles;
+
+		if (!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_VEHICLES), 0xA8, &vehicle_count, &vehicles))
+			vehicle_count = 0;
+		for (a = 0; a < ng->flag_count; a++)
+		{
+			short team = ng->flags[a].team;
+			long v;
+
+			if (ng->flags[a].type != 0 || flag_parent[a] < 0 || team < 0 || team > 1 || h3_ctf_stand_parents[team].known)
+				continue;
+			for (v = 0; v < vehicle_count; v++)
+			{
+				unsigned char e[0x14];
+
+				if (h3_cache_read(cache, vehicles + 0xA8 * (unsigned long)v, sizeof(e), e) && (short)read16(e + 2) == flag_parent[a] &&
+					(short)read16(e) >= 0)
+				{
+					h3_ctf_stand_parents[team].known = TRUE;
+					memcpy(h3_ctf_stand_parents[team].place, e + 8, 12);
+					break;
+				}
+			}
+			platform_log("h3 level: netgame: CTF flag stand of team %d names object %d as its parent: %s", (int)team, (int)flag_parent[a],
+				v < vehicle_count ? "a vehicle the level places" : "no vehicle placement of that name");
+		}
 	}
 	ng->multiplayer = ng->start_count > 0;
 	if (ng->multiplayer)
@@ -30891,14 +31052,62 @@ part_sandbox_done:
 						kept++;
 					}
 				}
+				/* (co-op: h3_coop.c names each campaign player's location) */
+				h3_coop_starts_reset();
 				if (chiefs && !getenv("HALO_H3_ALL_STARTS"))
 				{
 					long n = 0;
+					/* (co-op - more than one local player, or a network co-op game -: after the Chief's, the first
+					location of each co-op player - 1 to 3 at 0x16 - at the first Chief's insertion point (0x14), else
+					at any. Alone, the Chief's only, as before) */
+					boolean coop = !ng->multiplayer && !h3_odst && h3_coop_level_wanted();
+					unsigned char coop_start[H3_COOP_MAXIMUM_PLAYERS][0x18];
+					boolean coop_found[H3_COOP_MAXIMUM_PLAYERS] = { FALSE }, coop_matched[H3_COOP_MAXIMUM_PLAYERS] = { FALSE };
+					short first_insertion = NONE, slot;
 
 					for (count = 0; count < kept; count++)
 					{
-						if (read16(h[count] + 0x16) == 0)
+						if (read16(h[count] + 0x16) == 0 && first_insertion == NONE)
+							first_insertion = (short)read16(h[count] + 0x14);
+					}
+					for (count = 0; count < kept; count++)
+					{
+						short player_of = (short)read16(h[count] + 0x16);
+
+						if (coop && player_of > 0 && player_of < H3_COOP_MAXIMUM_PLAYERS && !coop_matched[player_of])
+						{
+							boolean matched = (short)read16(h[count] + 0x14) == first_insertion;
+
+							if (!coop_found[player_of] || matched)
+							{
+								memcpy(coop_start[player_of], h[count], 0x18);
+								coop_found[player_of] = TRUE;
+								coop_matched[player_of] = matched;
+							}
+						}
+						if (player_of == 0)
 							memmove(h[n++], h[count], 0x18);
+					}
+					if (coop && n > 0)
+						h3_coop_start_set(0, 0);
+					for (slot = 1; coop && slot < H3_COOP_MAXIMUM_PLAYERS && n < 64; slot++)
+					{
+						if (!coop_found[slot])
+						{
+							platform_log("h3 level: co-op player %d: no starting location of its own (a step behind the first player)", (int)slot);
+							continue;
+						}
+						memcpy(h[n], coop_start[slot], 0x18);
+						h3_coop_start_set(slot, n);
+						platform_log("h3 level: co-op player %d starts at location %ld (insertion point %d%s)", (int)slot, n,
+							(int)(short)read16(h[n] + 0x14), coop_matched[slot] ? ", the Chief's" : ", not the Chief's");
+						n++;
+					}
+					/* (ODST co-op: the first insertion point's locations kept here, one a player in turn) */
+					if (h3_odst && !ng->multiplayer && h3_coop_wanted() && !__extension__ ({ boolean h3_survival_asked(void); h3_survival_asked(); }))
+					{
+						for (slot = 0; slot < H3_COOP_MAXIMUM_PLAYERS && slot < n; slot++)
+							h3_coop_start_set(slot, slot);
 					}
 					kept = n;
 				}
@@ -31274,6 +31483,7 @@ part_sandbox_done:
 		/* (in place for the tag check as the map loads, and kept for every
 		load of it after: the next part loads where it lies) */
 		memcpy(home, bsp.b.data, bsp.b.size);
+		direct_written_note((unsigned long)(bsp.link - tags.link) + bsp.b.size);
 		if (!kept)
 		{
 			build_fail(build, "out of memory for the level's BSP");
@@ -31295,6 +31505,7 @@ part_sandbox_done:
 		unsigned char *home = tags_base + (bsp.link - tags.link);
 
 		memcpy(home, bsp.b.data, bsp.b.size);
+		direct_written_note((unsigned long)(bsp.link - tags.link) + bsp.b.size);
 		if (getenv("HALO_H3_HEAP_LOG") || getenv("HALO_H3_DEBUG"))
 			platform_log("h3 level: the BSP in place at %p (%lu bytes, file offset %lu): first word %08lx", (void *)home, bsp.b.size,
 				bsp_file_offset, read32(home));
@@ -31452,6 +31663,9 @@ done:
 	h3_sandbox_free(sandbox);
 	h2_graph_free(spartan_graph);
 	free(stream);
+	/* (the tags written where they lie, the tag cache: a make that failed wrote them too) */
+	if (tags.b.fixed)
+		direct_written_note(tags.b.size < tags.b.capacity ? tags.b.size : tags.b.capacity);
 	bytes_free(&tags.b);
 	bytes_free(&bsp.b);
 	bytes_free(&ptags.b);

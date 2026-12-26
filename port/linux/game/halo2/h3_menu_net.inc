@@ -3,7 +3,10 @@ H3_MENU_NET.INC (included by h3_menu.c)
 
 The custom games lobby's network and options, as Halo 3's (Xenia, the retail disc, 12-09):
 
-- SELECT NETWORK MODE: XBOX LIVE (not offered), SYSTEM LINK - its second column HOST GAME ("Host a game on System Link.
+- SELECT NETWORK MODE: XBOX LIVE (on the 360 the party's network; here this port's network: its second column HOST
+  GAME - the lobby hosted for the internet and announced on the game list, as this engine's own menus announce a game
+  they host -, FIND GAME... - XBOX LIVE GAMES, the game list's games - and DIRECT IP... - a game joined by its host's
+  address, as this engine's own DIRECT IP joins one), SYSTEM LINK - its second column HOST GAME ("Host a game on System Link.
   Only players on your local area network may join.") and FIND GAME... ("Find games that are being hosted on System
   Link."), which opens SYSTEM LINK GAMES (Party Leader, Mode, Game, Map, Players; A Join Game, B Cancel) -, LOCAL.
 - The lobby's NETWORK row says which; its status "This party is open to system link." / "...local to this Xbox 360
@@ -84,6 +87,9 @@ struct h3o_online
 static struct
 {
 	boolean set;
+	/* (the lobby's game is a match's - joined by the Guide from a search -: headed MATCHMAKING LOBBY, and the
+	matchmaking lobby again if it is gone) */
+	boolean matched;
 	/* the lobby's network as chosen (its NETWORK row): H3_NET_LOCAL or H3_NET_SYSTEM_LINK */
 	short network;
 	/* SELECT NETWORK MODE's and SELECT GAME TYPE's second column: its focused row, NONE while the first is */
@@ -114,6 +120,13 @@ static struct
 	boolean live_gone_said;
 	/* (XBOX LIVE GAMES: a locked row's password being typed, in its description) */
 	struct h3_net_password password;
+	/* DIRECT IP: the browser's screen with the address row and the addresses kept; the address being typed (wiped as it
+	is entered); whether its host was being looked for last frame; the lobby's game joined by its address */
+	boolean direct_list, direct_looking, direct;
+	struct h3_net_password address;
+	/* a refused join's reason, in the dialog's screen until it is read */
+	boolean refusal_on;
+	char refusal[400];
 	boolean live_reached;   /* (the joined game's lobby heard: its map) */
 	unsigned long live_join_asked;
 	/* LOCAL's START GAME: the game hosted, its start asked for once this machine's player and the bots are in */
@@ -172,6 +185,19 @@ static void h3o_game(struct h3_net_game *out)
 	out->time_limit = h3o.time_limit;
 	out->teams = h3o_team_game(game);
 	out->no_friendly_fire = h3o.no_friendly_fire;
+}
+
+/* the campaign lobby's mission as h3_net.c hosts it: network co-op on that level at the chosen difficulty */
+static void h3o_campaign_game(struct h3_net_game *out)
+{
+	short mission = (short)(h3m.mission >= 0 && h3m.mission < (short)NUMBEROF(h3m_missions) ? h3m.mission : 0);
+
+	h3o_defaults();
+	memset(out, 0, sizeof(*out));
+	snprintf(out->map, sizeof(out->map), "levels\\solo\\%s\\%s", h3m_missions[mission], h3m_missions[mission]);
+	snprintf(out->variant, sizeof(out->variant), "coop");
+	out->coop = TRUE;
+	out->difficulty = h3m.difficulty;
 }
 
 /* (the host's lobby: its game set again as it is chosen) */
@@ -427,10 +453,45 @@ static void h3o_online_follow(boolean on)
 
 static void h3o_browser_fill(void)
 {
-	if (h3o.live_list)
+	if (h3o.direct_list)
+	{
+		/* (DIRECT IP's rows: the address to type, then the addresses kept, each by its name - never the address) */
+		long k, count = 1 + h3_net_saved_count();
+
+		if (count > (long)NUMBEROF(h3o.listed))
+			count = (long)NUMBEROF(h3o.listed);
+		memset(h3o.listed, 0, sizeof(h3o.listed[0]) * (size_t)count);
+		for (k = 0; k < count; k++)
+		{
+			h3o.listed[k].open = h3o.listed[k].compatible = TRUE;
+			if (!k || !h3_net_saved_name((short)(k - 1), h3o.listed[k].leader, (int)sizeof(h3o.listed[k].leader)))
+				snprintf(h3o.listed[k].leader, sizeof(h3o.listed[k].leader), "%s", k ? "" : "ENTER ADDRESS");
+		}
+		h3o.listed_count = count;
+	}
+	else if (h3o.live_list)
 		h3o_online_fill();
 	else
 		h3o.listed_count = h3_net_games(h3o.listed, (long)NUMBEROF(h3o.listed));
+}
+
+/* DIRECT IP's description: the address as it is typed and how to type it, else what the join by address last said */
+static void h3o_direct_description(wchar_t *out, long size)
+{
+	char made[H3_NET_ADDRESS_LENGTH + 200];
+
+	if (h3o.address.on)
+	{
+		char shown[H3_NET_ADDRESS_LENGTH + 8];
+
+		h3_net_password_shown(&h3o.address, shown, sizeof(shown));
+		snprintf(made, sizeof(made), "Address: %s\nType the host's address or name, with :port if it has one.\n"
+			"Up and down change a character.", shown);
+	}
+	else
+		snprintf(made, sizeof(made), "%s", h3_net_address_status()[0] ? h3_net_address_status() :
+			"Join a game by its host's address.\nAn address is hidden once it is entered.");
+	wide_from_ascii(out, size, made);
 }
 
 /* XBOX LIVE's rows, each second: the game list's games this copy plays as its own title - those on a Halo 3
@@ -585,7 +646,7 @@ Link) */
 static boolean h3o_live_offered(void)
 {
 #if defined(HALO_GAME_BROWSER)
-	return h3m.depth >= 2 && h3m.stack[h3m.depth - 2] == _h3m_screen_lobby;
+	return h3m.depth >= 2 && (h3m.stack[h3m.depth - 2] == _h3m_screen_lobby || h3m.stack[h3m.depth - 2] == _h3m_screen_lobby_matchmaking);
 #else
 	return FALSE;
 #endif
@@ -695,6 +756,7 @@ static long h3o_roster(struct h3_net_player *players, long maximum)
 	memset(&players[0], 0, sizeof(players[0]));
 	local_profile_name(players[0].name, NUMBEROF(players[0].name));
 	players[0].local = players[0].host = TRUE;
+	players[0].machine = players[0].controller = NONE;
 	players[0].team = h3m.stack[h3m.depth - 1] == _h3m_screen_lobby_forge ? (char)NONE : h3o_team_game(h3m.game) ? 0 : (char)NONE;
 	count = 1;
 	if (h3o.network == H3_NET_LOCAL)
@@ -709,6 +771,7 @@ static long h3o_roster(struct h3_net_player *players, long maximum)
 			for (c = 0; c < 12 && bot.name[c]; c++)
 				players[count].name[c] = bot.name[c];
 			players[count].bot = TRUE;
+			players[count].machine = players[count].controller = NONE;
 			players[count].team = players[0].team == NONE ? (char)NONE : (char)(count & 1);
 			count++;
 		}
@@ -786,4 +849,182 @@ static boolean h3o_lobby_teams(void)
 	if (h3_net_mode() == H3_NET_JOINED && h3_net_game_get(&joined))
 		return joined.teams;
 	return h3o_team_game(h3m.game);
+}
+
+/* ---------- MATCHMAKING (h3_match.c): Delta's Halo 3 playlists in the 360's matchmaking lobby
+
+The lobby's rows as a 360's on Xbox LIVE: SWITCH LOBBY, NETWORK (Xbox LIVE: Delta), PLAYLIST - SELECT MATCHMAKING
+PLAYLIST, the selection screen's playlists with each one's line in the description (MCC's: its size, how many
+search it) - and START MATCHMAKING, which searches the picked one and opens the 360's searching screen
+(ui\halox\matchmaking\matchmaking_searching) over the lobby: the playlist and its population, the search's stage and
+time; B stops the search. The game found is joined by the Guide (its ticket, Halo 3's invite join) and the custom
+games lobby opens on it, headed MATCHMAKING LOBBY. Where it can't search the status says why and A on PLAYLIST or
+START MATCHMAKING opens the Guide where that is fixed (internet play's setting, PARTY); a guest's NETWORK signs in */
+
+static void screen_open(short screen, short focus);
+static void screen_close(void);
+
+/* (the last state seen: the searching screen opened once a search begins, closed once it ends) */
+static short h3o_match_state = NONE;
+
+static boolean h3o_match_searching(short state)
+{
+	return state == _h3_match_searching || state == _h3_match_found;
+}
+
+static void h3o_match_row(short row, wchar_t *out, long size)
+{
+	struct h3_match_view view;
+	char line[128];
+
+	h3_match_view(&view);
+	if (row == 0)
+		snprintf(line, sizeof(line), "Switch Lobby");
+	else if (row == 1)
+		snprintf(line, sizeof(line), "Network: %s%s", view.state <= _h3_match_offline ? "Local" : "Xbox LIVE",
+			view.state > _h3_match_offline && view.guest ? " (Guest)" : "");
+	else if (row == 2)
+		snprintf(line, sizeof(line), "Playlist: %s", view.chosen != NONE && view.state >= _h3_match_member ? view.playlist : "(Not Available)");
+	else
+		snprintf(line, sizeof(line), "Start Matchmaking");
+	wide_from_utf8(out, size, line);
+}
+
+/* whether a row is offered (drawn bright): PLAYLIST and START MATCHMAKING where it can search, or a search is on */
+static boolean h3o_match_offered(short row)
+{
+	struct h3_match_view view;
+
+	if (row < 2)
+		return TRUE;
+	h3_match_view(&view);
+	return view.state == _h3_match_ready || h3o_match_searching(view.state);
+}
+
+static boolean h3o_playlist_offered(short row)
+{
+	char name[H3_MATCH_NAME], line[H3_MATCH_LINE];
+
+	return h3_match_playlist(row, name, sizeof(name), line, sizeof(line)) != 0;
+}
+
+static void h3o_playlist_text(short row, boolean description, wchar_t *out, long size)
+{
+	char name[H3_MATCH_NAME], line[H3_MATCH_LINE];
+
+	h3_match_playlist(row, name, sizeof(name), line, sizeof(line));
+	wide_from_utf8(out, size, description ? line : name);
+}
+
+/* the lobby's status: the view's line; dim where it can't search */
+static boolean h3o_match_status(wchar_t *out, long size)
+{
+	struct h3_match_view view;
+
+	h3_match_view(&view);
+	wide_from_utf8(out, size, view.status);
+	return view.state >= _h3_match_ready;
+}
+
+/* the searching screen's texts, by name: FALSE for one not drawn */
+static boolean h3o_searching_text(char const *name, wchar_t *out, long size)
+{
+	struct h3_match_view view;
+	char line[H3_MATCH_LINE + 32];
+
+	h3_match_view(&view);
+	line[0] = 0;
+	if (!strcmp(name, "title"))
+	{
+		if (string_by_text("SEARCHING FOR MATCH", out, size))
+			return TRUE;
+		snprintf(line, sizeof(line), "SEARCHING FOR MATCH");
+	}
+	else if (!strcmp(name, "hopper_with_population"))
+		snprintf(line, sizeof(line), "%s, Population: %d", view.playlist, view.searching);
+	else if (!strcmp(name, "status_search_stage"))
+		snprintf(line, sizeof(line), "%s", view.state == _h3_match_found ? (view.joined ? "Joined" : "Connecting") :
+			view.looking ? "Looking for a Server" : "Looking for Players");
+	else if (!strcmp(name, "status"))
+		snprintf(line, sizeof(line), "%s", view.status);
+	else if (!strcmp(name, "tips"))
+		snprintf(line, sizeof(line), "%s", view.playlist_line);
+	else if (!strcmp(name, "party_leader"))
+	{
+		char names[8][32];
+		int leader, count = h3_match_party(names, 8, &leader);
+
+		if (count > 0 && leader >= 0)
+			snprintf(line, sizeof(line), "Party Leader: %s", names[leader]);
+		else
+			return FALSE;
+	}
+	else if (!strcmp(name, "players_in_game"))
+	{
+		char names[8][32];
+		int leader, count = h3_match_party(names, 8, &leader);
+
+		count = count > 0 ? count : 1;
+		snprintf(line, sizeof(line), "%d Player%s", count, count == 1 ? "" : "s");
+	}
+	else
+		return FALSE;
+	wide_from_utf8(out, size, line);
+	return line[0] != 0;
+}
+
+/* the matchmaking lobby's roster: the party's members (its leader first, as the 360's), else this machine's player */
+static long h3o_match_roster(struct h3_net_player *players, long maximum)
+{
+	char names[8][32];
+	int leader, count = h3_match_party(names, 8, &leader), k;
+	long made = 0;
+
+	if (maximum < 1)
+		return 0;
+	if (count <= 0)
+	{
+		memset(&players[0], 0, sizeof(players[0]));
+		local_profile_name(players[0].name, NUMBEROF(players[0].name));
+		players[0].local = players[0].host = TRUE;
+		players[0].team = (char)NONE;
+		return 1;
+	}
+	for (k = 0; k < count && made < maximum; k++)
+	{
+		long c;
+
+		memset(&players[made], 0, sizeof(players[made]));
+		for (c = 0; c < 15 && names[k][c]; c++)
+			players[made].name[c] = (wchar_t)(unsigned char)names[k][c];
+		players[made].host = k == leader;
+		players[made].team = (char)NONE;
+		made++;
+	}
+	return made;
+}
+
+/* (each frame) the searching screen opened as a search begins - here, or from the Guide's PARTY -, closed as it ends */
+static void h3o_match_update(short screen)
+{
+	struct h3_match_view view;
+	short was = h3o_match_state;
+
+	if (screen != _h3m_screen_lobby_matchmaking && screen != _h3m_screen_searching && screen != _h3m_screen_playlists)
+	{
+		h3o_match_state = NONE;
+		return;
+	}
+	/* (the lobby come to: the playlists asked for again) */
+	if (was == NONE)
+		h3_match_open();
+	h3_match_view(&view);
+	h3o_match_state = view.state;
+	if (screen == _h3m_screen_lobby_matchmaking && h3o_match_searching(view.state) && !h3o_match_searching(was))
+		screen_open(_h3m_screen_searching, 0);
+	else if (screen == _h3m_screen_searching && !h3o_match_searching(view.state))
+	{
+		platform_log("h3 menu: matchmaking: the search ended (%s)", view.status);
+		screen_close();
+	}
 }

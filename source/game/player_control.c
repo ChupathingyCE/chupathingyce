@@ -212,13 +212,13 @@ symbols in this file:
 
 #include "real_math.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "shadowrun_buy_menu.h" /* port: port/common/modes/shadowrun/game/shadowrun_buy_menu.c */
 #include "shadowrun_test_carry.h"
-#include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
-#include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
-#include "stubbs_possession.h" /* port: port/linux/game/stubbs_possession.c */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
+#include "stubbs_engine.h" /* port: port/common/modes/stubbs/game/stubbs_engine.c */
+#include "stubbs_possession.h" /* port: port/common/modes/stubbs/game/stubbs_possession.c */
 #include "main/console.h" /* port: console_is_active */
 
 /* ---------- constants */
@@ -370,6 +370,7 @@ static void player_control_modify_desired_angles(
 static void player_action_clear(
 	struct input_blob *input);
 static void player_control_action_test_check_reset_input_blob(
+	short local_player_index,
 	struct input_blob *input);
 static void get_local_player_input_blob(
 	short local_player_index,
@@ -752,11 +753,11 @@ static void handle_one_player_input(
 				players_set_local_player_unit(local_player_index, unit_index);
 			}
 		}
-		/* port: Stubbs's hand (Stubbs mode only: port/linux/game/stubbs_engine.c) */
+		/* port: Stubbs's hand (Stubbs mode only: port/common/modes/stubbs/game/stubbs_engine.c) */
 		if (stubbs_mode_active())
 			stubbs_engine_player_input(local_player_index, &input.player_control_flags,
 				FLAG(_player_control_rotate_grenades_bit), &input.unit_control_flags, &input.throttle);
-		/* port: and the hand on a human's head (port/linux/game/stubbs_possession.c) */
+		/* port: and the hand on a human's head (port/common/modes/stubbs/game/stubbs_possession.c) */
 		if (stubbs_mode_active())
 			stubbs_possession_player_input(local_player_index, input.unit_control_flags);
 		if (TEST_FLAG(input.player_control_flags, _player_control_debug_ninja_rope_bit) &&
@@ -1060,7 +1061,7 @@ void player_control_unzoom(
 		}
 #ifdef HALO_SERVER
 		/* port: a Custom Edition player's choices are kept for it as a local
-		player's are here (port/linux/host/server_ce.c) */
+		player's are here (port/common/server/host/server_ce.c) */
 		else
 		{
 			void server_ce_unzoom(long player_index);
@@ -1458,7 +1459,7 @@ static void get_local_player_input_blob(
 
 #ifndef HALO_CONSOLE_NO_FORGE
 						/* (port: Forge's monitor reads the mouse for its camera,
-						after this, port/linux/game/forge.c; its hidden unit
+						after this, port/common/modes/forge/game/forge.c; its hidden unit
 						does not take it) */
 						{
 							extern boolean forge_monitor_takes_mouse(short local_player_index);
@@ -1649,6 +1650,7 @@ static void get_local_player_input_blob(
 					input->player_control_flags,
 					_player_control_rotate_grenades_bit,
 					effective_buttons[_button_switch_grenade] == TRUE);
+				HALO2({ boolean h3_level_direct_loaded(void); boolean h3_dual_wield_bumpers(long, short, byte, byte, boolean *); boolean h3_take = FALSE; /* port: a Halo 3 level's pad: the left bumper held over a weapon that pairs takes it into the left hand, and each bumper reloads its own hand's weapon while two are held (h2_dual_wield.c) */ if (h3_level_direct_loaded() && h3_dual_wield_bumpers(player->unit_index, (short)gamepad_index, effective_buttons[_button_switch_grenade], effective_buttons[_button_action_reload], &h3_take)) { SET_FLAG(input->player_control_flags, _player_control_rotate_grenades_bit, FALSE); if (h3_take) SET_FLAG(input->unit_control_flags, _unit_control_dual_wield_bit, TRUE); } })
 
 				if (!TEST_FLAG(
 					control->inhibited_button_bit_vector,
@@ -1773,14 +1775,14 @@ static void get_local_player_input_blob(
 	}
 
 	/* port: and Stubbs the Zombie's action tests, beside Halo's (Stubbs mode
-	only: port/linux/game/stubbs_functions.c) */
+	only: port/common/modes/stubbs/game/stubbs_functions.c) */
 	if (stubbs_mode_active())
 	{
 		stubbs_functions_action_note(local_player_index, input->unit_control_flags,
 			TEST_FLAG(input->player_control_flags, _player_control_rotate_grenades_bit),
 			input->throttle.i, input->throttle.j);
 	}
-	player_control_action_test_check_reset_input_blob(input);
+	player_control_action_test_check_reset_input_blob(local_player_index, input);
 	match_assert_valid_real(
 		"c:\\halo\\SOURCE\\game\\player_control.c",
 		0x2B6,
@@ -2029,6 +2031,7 @@ static boolean player_control_skip_press_new(
 }
 
 static void player_control_action_test_check_reset_input_blob(
+	short local_player_index,
 	struct input_blob *input)
 {
 	struct player_control_globals_data *globals;
@@ -2036,8 +2039,9 @@ static void player_control_action_test_check_reset_input_blob(
 	if (player_control_skip_press_new(input->accept != 0) &&
 		(cinematic_can_be_skipped() HALO2(&& __extension__ ({ boolean h2_bugfix1_cinematic_skip_allowed(void); /* port: Halo 2's skip rules (h2_bugfix1.c) */ h2_bugfix1_cinematic_skip_allowed(); })) || network_coop_skip_offered()))
 	{
-		/* port: in network co-op the players vote to skip (network_coop.c) */
-		if (!network_coop_vote_skip())
+		/* port: in network co-op the players vote to skip, each their own
+		vote (network_coop.c) */
+		if (!network_coop_vote_skip(local_player_index))
 			main_skip_cinematic();
 	}
 

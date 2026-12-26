@@ -166,7 +166,7 @@ parser.add_argument(
     "--without-ragdolls",
     dest="with_ragdolls",
     action="store_false",
-    help="the desktop builds without ragdolls (display.ragdolls; port/linux/game/ragdolls.c) and the Jolt "
+    help="the desktop builds without ragdolls (display.ragdolls; port/common/modes/ragdolls/game/ragdolls.c) and the Jolt "
     "Physics they need (Rukus, port/third_party/rukus, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )

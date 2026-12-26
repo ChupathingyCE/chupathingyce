@@ -154,4 +154,31 @@ void halo2_files_move_sets(const char *root);
 /* the next ask looks again (a download of MCC's files just put them in) */
 void halo2_files_forget(void);
 
+/* ---------- one Play row for each game (Halo 2, Halo 3)
+
+Each game has one row on PLAY. It plays one set of the game's files: the
+one [halo2] menus or [halo3] menus names ("xbox" or "mcc"; Halo 3's
+"xbox360" or "mcc"), where those files are here, else the other set that
+is here. The four picks by set (halo2_xbox and the rest) stay as ids: the
+row plays the pick it stands for, and a pick named (--mode,
+HALO_PACK_MENUS, an older launcher.mode) plays its own set */
+
+/* the setting that picks a game's (2 or 3) set: "halo2.menus" or
+"halo3.menus"; NULL for neither */
+const char *halo2_files_menus_key(int game);
+/* the set a game's (2 or 3) row plays now (HALO2_FILES_SET_*), and its
+pick's id */
+const char *halo2_files_row_set(int game);
+const char *halo2_files_row_pick(int game);
+/* how many of a game's sets of files are here (0, 1 or 2): with 2 its
+menus setting is offered */
+int halo2_files_row_choices(int game);
+
+/* (plain C, no files: tools/test_launcher_game_rows.py compiles it) the
+set a row plays: 1 for MCC's, 0 for the base set's (the Xbox's or the
+Xbox 360's). wanted_mcc: the setting names MCC's; base_here, mcc_here:
+those files are here. With neither here, the base set's (its row then
+says where the files go) */
+int halo2_files_row_choose(int wanted_mcc, int base_here, int mcc_here);
+
 #endif

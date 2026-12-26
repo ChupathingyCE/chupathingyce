@@ -1629,7 +1629,13 @@ H2_ALIGN static struct h2w_graph *h2v_graph_make(struct build *build, struct h2v
 			platform_log("h2 vehicles: %s: animation %ld '%s' type %d, %d frames%s", v->name, n, graph->animations[n].name,
 				(int)graph->animations[n].type, (int)graph->animations[n].frame_count, v->has_screen[n] ? ", a screen" : "");
 	}
-	if (!graph->animation_count)
+	/* (none of Halo 2's - the insertion pod's, a level's Phantom's -: its
+	graph still its own, its rig's nodes and no animation, every use of the
+	stand-in's none. Left with the stand-in's graph, the Ghost's 5-node
+	animations were asked of a rig of 3 or 4 nodes, each refused by
+	unit_animation_get_fitting. HALO_H2_EMPTY_VEHICLE_GRAPH_OLD: the
+	stand-in's graph, a test) */
+	if (!graph->animation_count && getenv("HALO_H2_EMPTY_VEHICLE_GRAPH_OLD"))
 	{
 		h2w_graph_free(graph);
 		return NULL;

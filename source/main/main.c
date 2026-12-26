@@ -380,6 +380,7 @@ symbols in this file:
 #include "main/d3d_intimacy.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
+#include "networking/network_client_manager.h" /* port: network_game_client_match_end_take */
 #include "networking/network_server_manager.h" /* port: a co-op game's level won */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
@@ -1141,7 +1142,7 @@ void main_skip_cinematic(
 
 void main_save_map_nonsafe(
 	void)
-{
+{ HALO2(if (h2_scripts_level_fast() && main_globals.revert_map && !getenv("HALO_H2_SAVE_OVER_REVERT_OLD")) { /* port: a Halo 2 level's save asked for while a revert waits is not taken. A cutscene's end reverts to the save made as it began (cinematic_skip_stop), and where a second cutscene follows at once its cinematic_skip_start saved in the same tick: the revert then went to that save, the script took the second cutscene for skipped and it never played (06a's ride in, after the Hierarchs) */ platform_log("main: a save asked for while a revert waits is not taken (game tick %ld)", game_in_progress() ? game_time_get() : -1L); return; })
 	main_globals.saving_map = TRUE;
 	main_globals.save_map_safely = FALSE;
 	return;
@@ -3035,6 +3036,9 @@ static void main_lost_map_private(
 			;)
 		else if (game_connection() != _game_connection_network_server)
 			HALO2_ELSE((void)(halo2_mode_active() && (platform_log("main: the game lost (game tick %ld): reverted to its saved state", game_time_get()), 0)), (void)0), game_state_revert();
+		/* port: Halo 2's co-op goes back to the last checkpoint when everyone is dead, as its campaign does: the host
+		reverts and the others follow (network_coop_reverted); with no checkpoint yet, everyone respawns as below */
+		HALO2(else if (halo2_mode_active() && main_coop_host()) { if (main_coop_host_revert()) platform_log("main: the game lost (game tick %ld): co-op reverted to its checkpoint", game_time_get()); else players_respawn_at_checkpoint(); })
 		else if (players_are_all_dead() || !main_coop_host_revert())
 			players_respawn_at_checkpoint();
 	}
@@ -3215,6 +3219,7 @@ static void main_won_map_private(
 		struct network_game *game = network_game_get_game();
 
 		main_globals.won_map = FALSE;
+		HALO2({ extern boolean h2_progress_coop_won(char const *); if (game && h2_progress_coop_won(game->map.name)) return; })
 		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
 		/* port: the level from the network game's map, on its difficulty, in
 		every local player's profile (coop_progress.c). The solo map name
@@ -4974,10 +4979,16 @@ void main_loop(
 			}
 			else if (connection==_game_connection_network_client)
 			{
-				if (!network_game_client_start_frame())
+				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo2/h3_host_migration.c) */
 				{
-					display_error_when_main_menu_loaded(6);
-					error(_error_silent, "the game host went down");
+					/* port: a Delta match's game, closed by its server after the game: no error, its end */
+					if (network_game_client_match_end_take())
+						error(_error_silent, "the match's game is over");
+					else
+					{
+						display_error_when_main_menu_loaded(6);
+						error(_error_silent, "the game host went down");
+					}
 					MAIN_STAGE("network_game_abort");
 					network_game_abort();
 				}

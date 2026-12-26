@@ -50,6 +50,10 @@ enum
 	K_BLOCK,
 	K_DATUM,
 	K_SWAP8,
+	/* a flags field whose bits lie elsewhere in MCC's: child is its map in h3x_flag_maps */
+	K_FLAGS,
+	/* an enum MCC numbers otherwise: child is its list in h3x_enums */
+	K_ENUM,
 };
 
 struct h3x_field
@@ -70,6 +74,11 @@ struct h3x_group
 {
 	unsigned long tag;
 	long structure;
+};
+
+struct h3x_enum
+{
+	unsigned short first, count;
 };
 
 #include "h3_x360_tags.inc"
@@ -116,12 +125,26 @@ enum
 	H3X_OUTPUT_ROOM = 16 * 1024 * 1024,
 	/* (a script expression: 0x18 bytes; MCC's scenario's block of them: the game's tables') */
 	H3X_EXPRESSION_SIZE = 0x18,
+	/* (MCC's weapon: its barrels, their rounds a second - two floats, the
+	least and the most) */
+	MCC_WEAP_BARRELS = 0x43C,
+	H3X_BARREL_SIZE = 0x134,
+	H3X_BARREL_ROUNDS_PER_SECOND = 0x4,
 	/* (MCC's sLdT: the per-pixel lightmap BSPs, tag references) */
 	MCC_SLDT_LIGHTMAP_BSPS = 0x4,
 	MCC_TAG_REFERENCE_SIZE = 0x10,
 };
 
 /* ---------- private code */
+
+/* a block translated already: count elements of structure at the 360
+address, and where they are in the output (translate_elements); or a
+data's bytes copied already (structure NONE, count its size) */
+struct h3x_done
+{
+	unsigned int address, count, to;
+	int structure;
+};
 
 struct translation
 {
@@ -136,6 +159,9 @@ struct translation
 	boolean over_budget;
 	boolean failed;
 	long depth;
+	/* the blocks translated so far, hashed by address (to: 0 an empty place) */
+	struct h3x_done *done;
+	unsigned long done_capacity, done_count;
 };
 
 H3X_ALIGN static unsigned long be32(unsigned char const *p)
@@ -238,17 +264,72 @@ H3X_ALIGN static unsigned long in_offset(struct translation const *t, unsigned l
 H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long in_at, long count);
 
 /* the most a tag section of this size may become. Each block and each data
-of a map made by the tools is its own bytes of the input, so the output is
-the input in MCC's larger structures: the disc's maps come to between 1.0 and
-1.2 times their tag sections. Nothing stops a file's blocks from all
-pointing at the same bytes, though, and then every level of blocks
-multiplies the output: such a file grew it until the 2 GB limit, minutes and
-gigabytes later. Past the budget the translation fails, as it does there */
+of a map made by the tools is translated once (translate_elements), so the
+output is the input in MCC's larger structures less the input's own tables:
+the disc's maps come to between 0.73 and 0.90 times their tag sections.
+Nothing stops a file's blocks from pointing into each other's bytes at
+different places or with different counts, though, and then every level of
+blocks can still multiply the output: before blocks were translated once, a
+file whose blocks all pointed at the same bytes grew it until the 2 GB
+limit, minutes and gigabytes later. Past the budget the translation fails,
+as it does there */
 H3X_ALIGN static unsigned long h3x_output_budget(unsigned long tags_size)
 {
 	unsigned long long budget = (unsigned long long)tags_size * H3X_OUTPUT_FACTOR + H3X_OUTPUT_ROOM;
 
 	return budget > 0x7FFFFFF0ULL ? 0x7FFFFFF0UL : (unsigned long)budget;
+}
+
+H3X_ALIGN static struct h3x_done *done_place(struct translation const *t, long structure, unsigned long address, long count);
+H3X_ALIGN static void done_add(struct translation *t, long structure, unsigned long address, long count, unsigned long to);
+
+/* a flags field (1, 2 or 4 bytes, big-endian) written little-endian with
+each bit that is set at its place in MCC's field, by the field's map; a bit
+MCC's field has no place for is dropped */
+H3X_ALIGN static void h3x_flags(unsigned char *out, unsigned char const *in, struct h3x_field const *f)
+{
+	unsigned long value = 0, result = 0;
+	long k, bits = (long)f->size * 8;
+	signed char const *map;
+
+	if ((f->size != 1 && f->size != 2 && f->size != 4) || f->child < 0 ||
+		f->child >= (long)(sizeof(h3x_flag_maps) / sizeof(h3x_flag_maps[0])))
+	{
+		return;
+	}
+	map = h3x_flag_maps[f->child];
+	for (k = 0; k < (long)f->size; k++)
+		value = (value << 8) | in[k];
+	for (k = 0; k < bits; k++)
+	{
+		if (((value >> k) & 1) && map[k] >= 0 && map[k] < bits)
+			result |= 1UL << map[k];
+	}
+	for (k = 0; k < (long)f->size; k++)
+		out[k] = (unsigned char)(result >> (8 * k));
+}
+
+/* an enum (1, 2 or 4 bytes, big-endian) written little-endian with MCC's
+number for the 360's value, from the field's list; a value past the list's
+end is kept (NONE, and what MCC added) */
+H3X_ALIGN static void h3x_enum_value(unsigned char *out, unsigned char const *in, struct h3x_field const *f)
+{
+	struct h3x_enum const *e;
+	unsigned long value = 0;
+	long k;
+
+	if ((f->size != 1 && f->size != 2 && f->size != 4) || f->child < 0 ||
+		f->child >= (long)(sizeof(h3x_enums) / sizeof(h3x_enums[0])))
+	{
+		return;
+	}
+	e = &h3x_enums[f->child];
+	for (k = 0; k < (long)f->size; k++)
+		value = (value << 8) | in[k];
+	if (value < e->count)
+		value = h3x_enum_values[e->first + value];
+	for (k = 0; k < (long)f->size; k++)
+		out[k] = (unsigned char)(value >> (8 * k));
 }
 
 /* one element of structure: at in_at of the input to out_at of the output */
@@ -287,6 +368,12 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 				h3x_collision_node(t->out + out_at + f->mcc + k, in + k);
 			break;
 		}
+		case K_FLAGS:
+			h3x_flags(t->out + out_at + f->mcc, in, f);
+			break;
+		case K_ENUM:
+			h3x_enum_value(t->out + out_at + f->mcc, in, f);
+			break;
 		case K_REF:
 			swap4_copy(t->out + out_at + f->mcc, in, 4);
 			swap4_copy(t->out + out_at + f->mcc + 0xC, in + 0xC, 4);
@@ -297,10 +384,17 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 
 			if (!size || size > H3X_MAXIMUM_DATA || from == 0xFFFFFFFFUL)
 				break;
-			to = out_alloc(t, size);
+			/* (the same bytes named by several tags - a function many
+			materials use - copied once, as a shared block is) */
+			to = t->done_capacity ? done_place(t, NONE, be32(in + 0xC), (long)size)->to : 0;
 			if (!to)
-				break;
-			memcpy(t->out + to, t->in + from, size);
+			{
+				to = out_alloc(t, size);
+				if (!to)
+					break;
+				memcpy(t->out + to, t->in + from, size);
+				done_add(t, NONE, be32(in + 0xC), (long)size, to);
+			}
 			le32_put(t->out + out_at + f->mcc, size);
 			swap4_copy(t->out + out_at + f->mcc + 4, in + 4, 8);
 			le32_put(t->out + out_at + f->mcc + 0xC, to >> 2);
@@ -324,8 +418,59 @@ H3X_ALIGN static void translate_element(struct translation *t, long structure, u
 	}
 }
 
+/* the place in t->done of this block, or the empty one it would take */
+H3X_ALIGN static struct h3x_done *done_place(struct translation const *t, long structure, unsigned long address, long count)
+{
+	unsigned long at = ((address >> 2) * 2654435761UL + (unsigned long)structure * 40503UL + (unsigned long)count) & (t->done_capacity - 1);
+
+	while (t->done[at].to && (t->done[at].address != address || t->done[at].structure != structure ||
+		t->done[at].count != (unsigned long)count))
+		at = (at + 1) & (t->done_capacity - 1);
+	return &t->done[at];
+}
+
+/* a translated block noted for done_place. Without memory for the list the
+block is left out, and is only translated again when met again */
+H3X_ALIGN static void done_add(struct translation *t, long structure, unsigned long address, long count, unsigned long to)
+{
+	struct h3x_done *place;
+
+	if ((t->done_count + 1) * 2 > t->done_capacity)
+	{
+		struct translation grown = *t;
+		unsigned long i;
+
+		grown.done_capacity = t->done_capacity ? t->done_capacity * 2 : 1UL << 14;
+		grown.done = calloc(grown.done_capacity, sizeof(*grown.done));
+		if (!grown.done)
+			return;
+		for (i = 0; i < t->done_capacity; i++)
+		{
+			if (t->done[i].to)
+				*done_place(&grown, t->done[i].structure, t->done[i].address, (long)t->done[i].count) = t->done[i];
+		}
+		free(t->done);
+		t->done = grown.done;
+		t->done_capacity = grown.done_capacity;
+	}
+	place = done_place(t, structure, address, count);
+	place->address = (unsigned int)address;
+	place->count = (unsigned int)count;
+	place->structure = (int)structure;
+	place->to = (unsigned int)to;
+	t->done_count++;
+}
+
 /* count elements of structure at the 360 address: their offset in the
-output (0: none, or not in the input) */
+output (0: none, or not in the input).
+Tags share blocks: two regions of a model one permutation block, many
+materials one list of functions - the same address and count in each of
+them, tens of thousands of times a map on the disc. Such a block is
+translated the first time and every other reference is given that one
+output, as MCC's own files hold one block for them. (A copy for each
+reference took more memory, and a reader that tells shared blocks apart
+by their address - a collision model's regions, so as to add each BSP
+once - counted the copies as different blocks) */
 H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long address, long count)
 {
 	struct h3x_struct const *s = &t->tables->structs[structure];
@@ -337,15 +482,57 @@ H3X_ALIGN static unsigned long translate_elements(struct translation *t, long st
 	from = in_offset(t, address, (unsigned long)count * s->x360_size);
 	if (from == 0xFFFFFFFFUL || !s->mcc_size)
 		return 0;
+	if (t->done_capacity && (to = done_place(t, structure, address, count)->to) != 0)
+		return to;
 	to = out_alloc(t, (unsigned long)count * s->mcc_size);
 	if (!to)
 		return 0;
+	/* (noted before its own blocks are translated: one that leads back to
+	itself ends here) */
+	done_add(t, structure, address, count, to);
 	t->depth++;
 	for (i = 0; i < count && !t->failed; i++)
 		translate_element(t, structure, from + (unsigned long)s->x360_size * i, to + (unsigned long)s->mcc_size * i);
 	t->depth--;
 
 	return to;
+}
+
+/* a weapon's barrels with no rate of their own, written as MCC's files have
+them. A barrel that fires a round, then waits its fire recovery (the magnum's,
+the sniper rifle's, a Wraith's mortar) has 0 rounds a second on the 360 and
+30 in MCC's files: a round a tick of the 360's 30 a second, which limits
+nothing either. Every barrel of the two file sets' shared maps that is 0 on
+the 360 is 30 in MCC's (22 barrels of 17 weapons), and no other rate differs.
+Left at 0, a maker saw two values for one barrel and paced its shots by
+which file set the map came from */
+H3X_ALIGN static void barrels_fix(struct translation *t, unsigned long weapon)
+{
+	static unsigned char const thirty[4] = { 0x00, 0x00, 0xF0, 0x41 };
+	unsigned char const *field;
+	unsigned long count, at, i;
+
+	if (weapon + MCC_WEAP_BARRELS + 8 > t->out_size)
+		return;
+	field = t->out + weapon + MCC_WEAP_BARRELS;
+	count = (unsigned long)field[0] | ((unsigned long)field[1] << 8) | ((unsigned long)field[2] << 16) | ((unsigned long)field[3] << 24);
+	at = ((unsigned long)field[4] | ((unsigned long)field[5] << 8) | ((unsigned long)field[6] << 16) | ((unsigned long)field[7] << 24)) << 2;
+	if (!count || count > H3X_MAXIMUM_ELEMENTS || at + count * H3X_BARREL_SIZE > t->out_size)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		unsigned char *rate = t->out + at + H3X_BARREL_SIZE * i + H3X_BARREL_ROUNDS_PER_SECOND;
+		int k, zero = TRUE;
+
+		/* (0.0 a second, least and most: all bits clear) */
+		for (k = 0; k < 8; k++)
+			zero = zero && !rate[k];
+		if (zero)
+		{
+			memcpy(rate, thirty, 4);
+			memcpy(rate + 4, thirty, 4);
+		}
+	}
 }
 
 /* a scenario's script expressions' values made little-endian: the value
@@ -491,9 +678,10 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 	section->tag_addresses = calloc(section->tag_count + 1, sizeof(unsigned long));
 	if (!section->tag_groups || !section->tag_addresses)
 		goto no_memory;
-	/* (the output a little larger than the input: MCC's structures are) */
+	/* (room for the input's size: the disc's maps come out smaller, and
+	out_alloc grows it for one that does not) */
 	t.out_budget = h3x_output_budget(tags_size);
-	t.out_capacity = tags_size + tags_size / 4 + (1UL << 20);
+	t.out_capacity = tags_size + (1UL << 20);
 	t.out = calloc(1, t.out_capacity);
 	if (!t.out)
 		goto no_memory;
@@ -517,6 +705,8 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 		section->tag_addresses[i] = translate_elements(&t, structure, be32(e + 4), 1);
 		if (group_tags[g] == 'scnr' && section->tag_addresses[i])
 			expressions_fix(&t, section->tag_addresses[i]);
+		if (group_tags[g] == 'weap' && section->tag_addresses[i])
+			barrels_fix(&t, section->tag_addresses[i]);
 		/* the sLdT's lightmap BSPs as Lbsp tags, and MCC's references to them */
 		if (group_tags[g] == 'sLdT' && section->tag_addresses[i] && lbsp_structure != NONE)
 		{
@@ -545,6 +735,8 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 	}
 	free(group_tags);
 	group_tags = NULL;
+	free(t.done);
+	t.done = NULL;
 	if (t.failed)
 		goto no_memory;
 	section->data = t.out;
@@ -554,6 +746,7 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 
 no_memory:
 	free(group_tags);
+	free(t.done);
 	free(t.out);
 	h3x_section_free(section);
 	snprintf(why, (size_t)why_size, t.over_budget ? "its tags come to more than a map's can" : "out of memory for its tags");

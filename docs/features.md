@@ -46,8 +46,11 @@ Xbox game's maps, and a `bloodgulch.map` from your Halo CE. [How](halo2.md).
 - Split screen works, with gaps (the kill feed's font, shadows).
 - Dedicated server: our own servers run Halo 2. The server downloads don't
   have it yet; a server built with `configure.py --halo2` does.
-- Campaign: off by default. Its levels load and play, but it isn't ready.
-  `HALO_H2_CAMPAIGN=1` shows **CAMPAIGN** on Halo 2's main menu.
+- The main menu is the full one: **CAMPAIGN**, **XBOX LIVE**, **SPLIT
+  SCREEN**, **SYSTEM LINK** and **SETTINGS** (MCC's files name two of them
+  **LIVE** and **NETWORK**). `HALO_H2_BETA_MENU=1` brings back the short
+  online-only menu.
+- Campaign: its levels load and play, with gaps.
 - The Xbox game's maps play too, not only MCC's. Halo 2 reads their own
   textures and sounds, and MCC's files, if you have them, come second. In our
   tests today, Cairo Station and Metropolis were played to the end on the

@@ -3183,6 +3183,11 @@ static void match_has_refresh(void)
 	if (all)
 		social_copy_text(has, sizeof(has), "xbox,ce");
 #endif
+	/* (Halo 2's and Halo 3's: the set of files this copy plays - "mcc",
+	"xbox", "xbox360", as a listing names them -, the one a playlist of
+	that title needs; each title its own list) */
+	if (browser_files_set(title_current()))
+		social_copy_text(has, sizeof(has), browser_files_set(title_current()));
 	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
 	browser_match_set_has(has);
 }
@@ -3337,6 +3342,17 @@ static void match_join(void)
 	party follows its leader; elsewhere the link alone) */
 	if (guide.open)
 		guide_close();
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: joined through Halo 2's own invite join, its menu
+	taking the game as its own - halo2_mode.c -, as the squad follows its
+	leader; Halo 3 mode's front end likewise) */
+	{
+		boolean halo2_mode_join_invite(char const *link, int open);
+
+		if (title_current() != TITLE_HALO1 && halo2_mode_join_invite(guide.match.join, 0))
+			return;
+	}
+#endif
 	if (!browser_screen_join_link(guide.match.join, "the match") && !p2p_join_invite(guide.match.join))
 	{
 		platform_log("Matchmaking: couldn't reach the game (the link didn't read)");
@@ -3674,6 +3690,11 @@ boolean guide_match_playlist(short index, char *name, int name_size, char *value
 	return match_playlist_value(&guide.match.playlists[index], value, value_size);
 }
 
+void guide_match_playlist_id(short index, char *id, int size)
+{
+	social_copy_text(id, size, index >= 0 && index < guide_match_playlist_count() ? guide.match.playlists[index].id : "");
+}
+
 boolean guide_match_search(short index)
 {
 	if (guide_match_access() != _guide_match_open)
@@ -3684,6 +3705,11 @@ boolean guide_match_search(short index)
 boolean guide_match_can_cancel(void)
 {
 	return match_busy() && match_leads() && match_state() == SOCIAL_MATCH_SEARCHING;
+}
+
+boolean guide_match_in_game(void)
+{
+	return guide.match_joined;
 }
 
 boolean guide_match_cancel(void)
@@ -3713,6 +3739,44 @@ char const *guide_match_message(void)
 boolean guide_match_joining(void)
 {
 	return guide.match_joining[0] != 0;
+}
+
+boolean guide_match_found(char *map, int map_size, char *game_type, int game_type_size, boolean *joined)
+{
+	boolean found = match_state() == SOCIAL_MATCH_FOUND;
+
+	social_copy_text(map, map_size, found ? guide.match.map : "");
+	social_copy_text(game_type, game_type_size, found ? guide.match.game_type : "");
+	if (joined)
+		*joined = found && guide.match_joined;
+	return found;
+}
+
+boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party)
+{
+	struct social_match_playlist const *playlist;
+
+	if (index < 0 || index >= guide_match_playlist_count())
+		return FALSE;
+	playlist = &guide.match.playlists[index];
+	*teams = playlist->teams;
+	*minimum = playlist->minimum;
+	*maximum = playlist->maximum;
+	*largest_party = playlist->largest_party;
+	return TRUE;
+}
+
+boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game)
+{
+	boolean on = match_state() == SOCIAL_MATCH_SEARCHING;
+
+	social_copy_text(playlist, size, on ? guide.match.playlist : "");
+	*seconds = on ? guide.match.seconds + (match_preview() != _match_preview_off ? 0 :
+		(int)((system_milliseconds() - guide.match_heard) / 1000)) : 0;
+	*searching = on ? guide.match.searching : 0;
+	*looking = on && guide.match.looking;
+	*no_game = match_state() == SOCIAL_MATCH_NO_GAME;
+	return on;
 }
 
 short guide_match_take_link(char *key, int size)
@@ -7096,6 +7160,18 @@ void guide_open_party(void)
 	guide_open();
 	if (guide.open)
 		section_go(SOCIAL_SECTION_PARTY);
+}
+
+void guide_open_friends(void)
+{
+	guide_open();
+	if (guide.open)
+		section_go(SOCIAL_SECTION_FRIENDS);
+}
+
+boolean guide_signed_in(void)
+{
+	return friends_signed_in();
 }
 
 void guide_open_workshop(void)

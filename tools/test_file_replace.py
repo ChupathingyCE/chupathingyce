@@ -64,7 +64,7 @@ def test_the_helper(tmp_path):
     source = tmp_path / "replace.c"
     source.write_text(PROGRAM)
     binary = tmp_path / "replace"
-    subprocess.run([cc, "-std=gnu11", "-Wall", "-Werror", "-I", str(ROOT), str(source), str(SRC / "posix_files.c"),
+    subprocess.run([cc, "-std=gnu11", "-D_GNU_SOURCE", "-Wall", "-Werror", "-I", str(ROOT), str(source), str(SRC / "posix_files.c"),
                     "-o", str(binary)], check=True)
     (tmp_path / "f").write_text("old")
     result = subprocess.run([str(binary), "f"], capture_output=True, text=True, cwd=tmp_path)

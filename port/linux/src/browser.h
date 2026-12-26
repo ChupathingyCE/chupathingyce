@@ -396,12 +396,12 @@ the listing is a public game's without a password (not one a password
 opened), whose invite a player in it shares on Discord too */
 int browser_join(const char *invite, int open);
 
-/* whether this copy is the dedicated server (port/linux/host/dedicated.c:
+/* whether this copy is the dedicated server (port/common/server/host/dedicated.c:
 HALO_DEDICATED names its playlist): it joins no invite, leaves the clipboard
 alone and plays no sound */
 int browser_dedicated(void);
 
-/* the invite this copy probes (port/linux/host/probe.c: HALO_PROBE names it,
+/* the invite this copy probes (port/common/server/host/probe.c: HALO_PROBE names it,
 its digits), NULL if it is not a probe: it reads the game the invite leads
 to, prints it, and quits */
 const char *browser_probe(void);
@@ -429,6 +429,13 @@ with the player ID it was done as), or the site's word that the player's
 own ID has a profile (asked once a run, from the first call on); the
 profile's handle in handle (empty when not linked). Never waits. */
 int browser_profile_linked(char *handle, int size);
+/* appearance sync (delta_services/delta_appearance.h): a request to
+POST /v1/game/appearance with this copy's key and fields (JSON members, ""
+reads every look): 1 when asked, 0 while one is still out. Its answer
+once in: 1, with the HTTP status (0: no answer, or no profile here) and the
+answer's text; 0 while it is out */
+int browser_appearance_send(const char *fields);
+int browser_appearance_answer(int *status, char *text, int size);
 
 /* the profile page (stats.chupathingy.org/profile), signed in as this copy's
 player, opened in the web browser (MY PROFILE) */
@@ -805,6 +812,11 @@ certificate's size, and what it says when device is not NULL), else 0
 struct identity_device;
 int browser_identity_card(const unsigned char *account, unsigned char *certificate, int *certificate_size,
 	unsigned char *issuer, struct identity_device *device);
+/* the account's nameplate grant for a title (Delta's title number: 2 Halo 2,
+3 Halo 3) that came with this copy's device certificate, in date by this
+machine's clock, and the certificate's issuer's (IDENTITY_NAMEPLATE_SIZE and
+IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
+int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *issuer);
 /* the device key's signature of message (64 bytes), and its public key
 (may be NULL): 1, else 0 (no device key) */
 int browser_identity_sign(const unsigned char *message, int size, unsigned char *signature, unsigned char *public_key);

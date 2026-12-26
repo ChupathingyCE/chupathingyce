@@ -76,7 +76,7 @@ symbols in this file:
 #include "actions.h"
 #include "actors.h"
 #include "actor_types.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #endif
@@ -305,7 +305,7 @@ void actor_type_decide_action(
 	error" and the AI's recovery each time (#1928). Such an actor now leaves
 	the vehicle action as every Halo type that rides does, and as the retail
 	game's beat cop does: by its combat status once it is in or turned away
-	(Stubbs mode only: port/linux/game/stubbs_mode.c) */
+	(Stubbs mode only: port/common/modes/stubbs/game/stubbs_mode.c) */
 	if (stubbs_mode_active())
 	{
 		struct actor_datum *actor = actor_get(actor_index);

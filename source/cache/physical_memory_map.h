@@ -14,7 +14,8 @@ header included in hcex build.
 structure bsps against (cache_files.c) */
 #ifdef HALO_HALO2
 /* (Halo 2 mode's levels, tags and structure bsp together, need a larger one,
-64 MB - Halo 3 mode's 96 MB -, decided before the first allocation:
+64 MB - Halo 3 mode's 96 MB, more in the 64-bit desktop clients:
+halo_port_capacity.h -, decided before the first allocation:
 port/linux/game/halo2_mode.c. TAG_CACHE_LARGEST_SIZE sizes what is sized
 once, for any mode: Halo 3 mode's. TAG_CACHE_MAXIMUM_SIZE is this run's
 mode's own, what is committed and protected: Halo's the Japanese release's
@@ -24,7 +25,8 @@ Halo 2 mode or Halo's ran into their game states) */
 unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
 #define TAG_CACHE_SIZE (halo2_mode_tag_cache_size(0x1600000UL))
 #define TAG_CACHE_MAXIMUM_SIZE (halo2_mode_tag_cache_size(0x1648000UL))
-#define TAG_CACHE_LARGEST_SIZE 0x6000000
+#include "halo_port_capacity.h"
+#define TAG_CACHE_LARGEST_SIZE HALO_PORT_H3_TAG_CACHE_SIZE
 #else
 #define TAG_CACHE_SIZE 0x1600000
 #endif
@@ -54,7 +56,7 @@ load to the top of that, 0x81A23000, which is past where the desktops'
 game state starts (0x81A00000, halo_port_capacity.h). A desktop whose own
 maps are that release's commits this much and puts its game state
 TAG_CACHE_ASIA_GAME_STATE_SHIFT higher, from start to end
-(port/linux/game/stubbs_mode.c, stubbs_mode_asia_maps); the others, and
+(port/common/modes/stubbs/game/stubbs_mode.c, stubbs_mode_asia_maps); the others, and
 the consoles, refuse those maps plainly */
 #define TAG_CACHE_ASIA_SIZE 0x167D000
 #define TAG_CACHE_ASIA_GAME_STATE_SHIFT 0x40000

@@ -346,6 +346,10 @@ static short const glyph_buttons[NUMBER_OF_UI_BUTTONS] =
 struct lobby_row
 {
 	char name[64];
+	/* (#2974) each of the name's bytes' Quake color code (chat.c's
+	chat_overlay_name; all 0 with chat.colors off, or once the font changed
+	the name) */
+	byte name_codes[64];
 	char sub[32];
 	short player_index;
 	short machine_index;
@@ -1186,8 +1190,11 @@ static void read_players(struct network_game const *game, short local_machine, s
 		if (profile_names_player(index, name, PROFILE_NAME_LENGTH))
 			row->verified = profile_names_verified(index);
 #endif
-		utf8_from_wide(text, sizeof(text), name, (int)ustrlen(name));
+		/* (the name's color codes left out, and kept for its colors, as chat's) */
+		chat_overlay_name(name, text, row->name_codes, (int)MIN(sizeof(text), sizeof(row->name_codes)));
 		ui_overlay_name_shown(UI_FONT_MENU, text, row->name, sizeof(row->name));
+		if (strcmp(text, row->name))
+			memset(row->name_codes, 0, sizeof(row->name_codes));
 		if (!row->name[0])
 		{
 			/* (a name the font can't show, or none: the machine's) */
@@ -3287,8 +3294,12 @@ static void draw_row(struct lobby_row const *row, short order, int column, int v
 	text_x = x + layout->name_x;
 	width = layout->name_width - (row->verified ? 12 : 0) - (row->host ? 13 : 0);
 	fitted(row->name, width, NAME_SIZE, text, sizeof(text));
-	text_x += ui_overlay_text_glow(UI_FONT_MENU, NAME_SIZE, text_x, name_y, UI_ALIGN_LEFT, COLOR_TEXT,
-		0, text) + 4;
+	/* (its colors while it fits whole: chat_overlay_name_draw) */
+	if (!strcmp(text, row->name))
+		text_x += chat_overlay_name_draw(UI_FONT_MENU, NAME_SIZE, text_x, name_y, COLOR_TEXT, text, row->name_codes) + 4;
+	else
+		text_x += ui_overlay_text_glow(UI_FONT_MENU, NAME_SIZE, text_x, name_y, UI_ALIGN_LEFT, COLOR_TEXT,
+			0, text) + 4;
 	if (row->verified)
 	{
 		draw_delta_mark(text_x, name_y + 1.5f, 7.5f, COLOR_DELTA);

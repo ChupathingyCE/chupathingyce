@@ -121,8 +121,8 @@ symbols in this file:
 #ifdef HALO_PORT_CHAT
 #include "chat.h" /* port: port/linux/game/chat.c */
 #endif
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_player.h" /* port: port/common/modes/stubbs/game/stubbs_player.c */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "text/font_group.h"
 #include "text/text_group.h"
@@ -379,7 +379,7 @@ static void hud_show_action_response(
 	short item_name_index; HALO2(extern void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail); extern wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict); hud_h2_prompt_tail_set(render.local_player_index, NULL);) HALO2({ boolean hud1_zoom_hides_prompt(short); /* port (hud1): no prompt over a Halo 3 scope (hud1_zoom.c) */ if (hud1_zoom_hides_prompt(render.local_player_index)) { hud_enable_custom_state_message(render.local_player_index, FALSE); return; } })
 
 #ifndef HALO_CONSOLE_NO_FORGE
-	/* port: Forge's monitor (port/linux/game/forge.c): its hidden unit's
+	/* port: Forge's monitor (port/common/modes/forge/game/forge.c): its hidden unit's
 	prompt is not its to act on, and one shown as the monitor started (a
 	weapon at the player's feet) is taken off the screen */
 	{
@@ -1321,6 +1321,24 @@ static void hud_draw_player_name(
 	/* (centred: 2; scaled about its bottom's middle, over the head) */
 	draw_string_set_draw_mode(font_index, NONE, 2, 0, &color);
 	rasterizer_text_set_scale(hud_player_name_scale(), (real)x, (real)y);
+#ifdef HALO_PORT_CHAT
+	/* port (#2974): an ally's name with color codes in their colors, as
+	chat draws it (chat.colors); an enemy's stays red */
+	{
+		boolean chat_name_colored(wchar_t const *name);
+		void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color, wchar_t const *name,
+			boolean centered);
+		wchar_t coded[GAME_ENGINE_SHOWN_NAME_LENGTH + 2];
+		wchar_t const *with_codes = game_engine_player_shown_name_with_codes(player_index, coded, NUMBEROF(coded));
+
+		if (ally && !headhunter_player_skulls(player_index) && chat_name_colored(with_codes))
+		{
+			chat_draw_name(&bounds, font_index, &color, with_codes, TRUE);
+			rasterizer_text_set_scale(1.0f, 0.0f, 0.0f);
+			return;
+		}
+	}
+#endif
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, name);
 	rasterizer_text_set_scale(1.0f, 0.0f, 0.0f);
 
@@ -1565,7 +1583,7 @@ void hud_draw_screen(
 			chat_draw(render.local_player_index);
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
-		/* port: Forge's monitor's HUD (port/linux/game/forge.c) */
+		/* port: Forge's monitor's HUD (port/common/modes/forge/game/forge.c) */
 		if (!cinematic_in_progress())
 		{
 			extern void forge_draw(short local_player_index);
@@ -1589,7 +1607,7 @@ void hud_draw_screen(
 			{
 				/* port: Stubbs's weapon HUDs are laid out his own way (the dam's
 				track halted drawing one): his HUD is stubbs_player_hud_draw's
-				(Stubbs mode only: port/linux/game/stubbs_player.c) */
+				(Stubbs mode only: port/common/modes/stubbs/game/stubbs_player.c) */
 				if (!stubbs_mode_active() && !shadowrun_mode_hud_replaces_stock() &&
 					!HALO2_HUD_DRAWN(render.local_player_index, player->unit_index))
 					hud_render_weapon_interface(player);
@@ -1612,7 +1630,7 @@ void hud_draw_screen(
 		{
 			hud_play_unit_sounds(player, FALSE);
 		}
-		/* port: Stubbs mode's HUD (port/linux/game/stubbs_player.c) */
+		/* port: Stubbs mode's HUD (port/common/modes/stubbs/game/stubbs_player.c) */
 		if (stubbs_mode_active() && hud_scripted_globals->show_hud && player->unit_index != NONE &&
 			!cinematic_in_progress())
 		{

@@ -39,6 +39,7 @@ boolean h3_net_host(short mode, struct h3_net_game const *game) { (void)mode; (v
 void h3_net_set_game(struct h3_net_game const *game) { (void)game; }
 boolean h3_net_start(void) { return FALSE; }
 void h3_net_leave(char const *why) { (void)why; }
+void h3_net_took_over(void) { }
 void h3_net_search(boolean on) { (void)on; }
 long h3_net_games(struct h3_net_listed *games, long maximum) { (void)games; (void)maximum; return 0; }
 boolean h3_net_join(long row) { (void)row; return FALSE; }
@@ -64,6 +65,21 @@ void h3_net_password_move(struct h3_net_password *password, short delta) { (void
 void h3_net_password_shown(struct h3_net_password const *password, char *out, long size) { (void)password; if (size > 0) out[0] = 0; }
 int h3_net_password_try(struct h3_net_password *password, char *code, long size) { (void)password; (void)code; (void)size; return -1; }
 char const *h3_net_join_refusal(void) { return ""; }
+void h3_net_address_open(struct h3_net_password *line) { (void)line; }
+boolean h3_net_join_address(char const *text) { (void)text; return FALSE; }
+boolean h3_net_join_saved(short index) { (void)index; return FALSE; }
+boolean h3_net_address_looking(void) { return FALSE; }
+char const *h3_net_address_status(void) { return ""; }
+void h3_net_address_cancel(void) {}
+boolean h3_net_joined_by_address(void) { return FALSE; }
+short h3_net_saved_count(void) { return 0; }
+boolean h3_net_saved_name(short index, char *name, int size) { (void)index; (void)name; (void)size; return FALSE; }
+boolean h3_net_hosting_listed(void) { return FALSE; }
+char const *h3_net_listing_line(void) { return ""; }
+void h3_net_address_joined(void) {}
+boolean h3_net_front_end_ready(void) { return FALSE; }
+void h3_net_refused_say(char const *text) { (void)text; }
+boolean h3_net_refused_take(char *text, long size) { (void)text; (void)size; return FALSE; }
 
 #else
 
@@ -87,6 +103,11 @@ char const *h3_net_join_refusal(void) { return ""; }
 #include "memory/data.h"
 #include "input/input.h"
 #include "halo_join_reasons.h"
+#if defined(HALO_GAME_BROWSER)
+#include "../direct_join.h"
+#include "../../src/browser.h"
+#include "../../src/p2p.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,6 +124,8 @@ long network_game_client_join_invite_host(char const *invite);
 /* (halo2_mode.c) why the mode refused the last join - the host's files, its map -, "" for none */
 char const *halo2_mode_join_refusal(void);
 void halo2_mode_join_refusal_clear(void);
+int config_boolean(char const *name);
+boolean halo2_mode_front_end_joins(void);
 
 /* the client's list of the games it hears (network_client_manager.c's struct
 network_advertised_game, 0xE4 bytes; as h2_menu.c's AVAILABLE GAMES reads it -
@@ -148,6 +171,9 @@ enum
 	/* (an invite's game heard full this long is given up: a full game is closed, and the join waited for it to open
 	until its time was up) */
 	H3_NET_INVITE_FULL_MS = 6000,
+	/* (an invite's host that is reached and advertises no game is loading a level: that time is not counted against the
+	join's, which is given up after this long in all) */
+	H3_NET_INVITE_LOADING_MS = 150000,
 };
 
 /* a game joined by its invite from outside the front end (another title's game list, a link opened: h3_net_join_invite),
@@ -187,6 +213,10 @@ static struct
 	/* a join by an invite (h3_net_join_invite): its digits, joined once its host advertises the game through the
 	tunnel (network_game_client_join_invite_host) */
 	char invite[H3_NET_INVITE_DIGITS + 1];
+	/* a join by the host's address (h3_net_join_address): begun by direct_join.c once its host was found */
+	boolean by_address;
+	/* a lobby hosted for the internet, announced on the game list (h3_net_host's H3_NET_LISTED); made public */
+	boolean for_list, list_public;
 	/* the rows of SYSTEM LINK GAMES: each one's game in the client's list */
 	short listed[H3_NET_ADVERTISED_GAMES];
 	long listed_count;
@@ -197,6 +227,10 @@ static struct
 	when it is heard full) */
 	boolean invite_closed;
 	unsigned long invite_full_since;
+	/* (the time its host was reached and advertised no game - loading a level -, not counted against the join's; the
+	last frame it was looked at) */
+	unsigned long invite_silent_ms, invite_frame_at;
+	boolean invite_loading_said;
 	boolean named;
 	/* (SYSTEM LINK GAMES' rows kept a few seconds after their game was last heard) */
 	struct h3_net_listed kept[H3_NET_ADVERTISED_GAMES];
@@ -236,6 +270,11 @@ static void let_go(void)
 
 boolean h3_net_host(short mode, struct h3_net_game const *game)
 {
+	boolean listed = mode == H3_NET_LISTED;
+
+	/* (a game for the game list is the LAN's too: hosted as System Link's, and announced) */
+	if (listed)
+		mode = H3_NET_SYSTEM_LINK;
 	if (mode != H3_NET_LOCAL && mode != H3_NET_SYSTEM_LINK)
 		return FALSE;
 	if (h3n.mode != H3_NET_NONE)
@@ -257,6 +296,16 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	}
 	game_engine_playlist_initialize();
 	network_game_accept_remote_connections(mode == H3_NET_SYSTEM_LINK);
+#if defined(HALO_GAME_BROWSER)
+	/* (announced as this engine's own menus announce a game they host - network_game_start_new_server -: joined from the
+	internet through its invite, and listed in every game list as network.host_public says. A System Link or Local game
+	is never listed: before, neither was said here, and a game hosted after a listed one would have stayed listed.
+	A listed one goes public in h3_net_update once its lobby's game and player are on its server: until then the
+	server reports the front end's own level, which the game list would show for a few seconds) */
+	if (listed)
+		p2p_set_hosting_allowed(TRUE);
+	p2p_set_hosting_public(FALSE);
+#endif
 	if (!create_global_network_game_server() || !create_global_network_game_client())
 	{
 		platform_log("h3 net: no %s lobby: its server could not be made (the port taken by another copy?)", mode_name(mode));
@@ -270,9 +319,12 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	h3n.connection = _game_connection_network_server;
 	h3n.since = system_milliseconds();
 	h3n.said_count = h3n.said_players = NONE;
+	h3n.for_list = listed;
+	h3n.list_public = FALSE;
 	if (game)
 		h3n.game = *game;
-	platform_log("h3 net: a %s lobby hosted (%s on %s)", mode_name(mode), h3n.game.variant, h3n.game.map);
+	platform_log("h3 net: a %s lobby hosted (%s on %s)%s", mode_name(mode), h3n.game.variant, h3n.game.map,
+		listed ? ": for the game list" : "");
 	return TRUE;
 }
 
@@ -288,6 +340,17 @@ static void game_apply(void)
 	if (!cache_files_map_installed(h3n.game.map))
 	{
 		platform_log("h3 net: %s is not installed here", h3n.game.map);
+		return;
+	}
+	/* (the campaign lobby's mission: the level and its co-op settings, as this engine's Map screen sets a campaign
+	level - its game network co-op, h3_coop.c) */
+	if (h3n.game.coop)
+	{
+		extern boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty);
+
+		h3n.game_set = ui_widget_port_cooperative_level_choose(h3n.game.map, h3n.game.difficulty);
+		platform_log("h3 net: the lobby's game: %s as network co-op, difficulty %d%s", h3n.game.map, (int)h3n.game.difficulty,
+			h3n.game_set ? "" : " - refused");
 		return;
 	}
 	main_set_multiplayer_map_name(h3n.game.map);
@@ -372,7 +435,23 @@ boolean h3_net_start(void)
 	if (!h3n.game_set)
 		game_apply();
 	if (!h3n.player_added)
+	{
 		h3n.player_added = network_game_client_add_player(global_network_game_client_get(), 0);
+		/* (a mission hosted from the campaign lobby: the controllers joined there play too, split screen on this machine -
+		h3_coop.c) */
+		if (h3n.player_added && h3n.game.coop)
+		{
+			unsigned h3_coop_lobby_controllers(void);
+			unsigned joined = h3_coop_lobby_controllers();
+			short controller;
+
+			for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+			{
+				if ((joined & (1u << controller)) && network_game_client_add_player(global_network_game_client_get(), controller))
+					platform_log("h3 net: controller %d's player added (split screen on this machine)", (int)controller + 1);
+			}
+		}
+	}
 	platform_log("h3 net: START GAME (%s): %s on %s", mode_name(h3n.mode), h3n.game.variant, h3n.game.map);
 	/* (a lobby back from a game: this engine's main menu, which every machine passes through after a game, holds a
 	hosted game's countdown for its own lobby screen - network_game_reset_to_pregame_ui -, which held the second START
@@ -396,8 +475,232 @@ void h3_net_leave(char const *why)
 	if (h3n.mode == H3_NET_JOINED && global_network_game_client_get())
 		network_game_client_local_player_quit(0);
 	let_go();
+#if defined(HALO_GAME_BROWSER)
+	/* (a listed game left: the next one hosted is listed only if it is asked to be) */
+	if (h3n.for_list)
+		p2p_set_hosting_public(FALSE);
+#endif
 	h3n.mode = H3_NET_NONE;
+	h3n.for_list = h3n.list_public = FALSE;
 	h3n.away = h3n.loading = FALSE;
+}
+
+boolean h3_net_hosting_listed(void)
+{
+	return h3n.for_list && (h3n.mode == H3_NET_SYSTEM_LINK) && global_network_game_server_get() != NULL;
+}
+
+/* the hosted game's listing, as this engine's own lobby says it of a game it hosts (browser.h's browser_host_listing) */
+char const *h3_net_listing_line(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	static int said = -2;
+	int status = 0, listing;
+	char const *line;
+
+	if (!h3_net_hosting_listed())
+	{
+		said = -2;
+		return "";
+	}
+	/* (not public yet: its lobby's game is being set on its server) */
+	listing = h3n.list_public ? browser_host_listing(&status) : BROWSER_HOST_WAITING;
+	switch (listing)
+	{
+	case BROWSER_HOST_LISTED: line = "Listed on the game list: anyone can find and join it."; break;
+	case BROWSER_HOST_NOT_HOSTING: line = "Not listed: internet play is off or not ready yet."; break;
+	case BROWSER_HOST_PRIVATE: line = "Not listed: joined by its invite alone (PUBLIC GAMES is off)."; break;
+	case BROWSER_HOST_OFF: line = "Not listed: LIST MY GAMES is off."; break;
+	case BROWSER_HOST_NO_LIST: line = "Not listed: no game list is set."; break;
+	case BROWSER_HOST_WAITING: line = "Being listed on the game list..."; break;
+	default: line = "Not listed: the game list did not take it. Trying again."; break;
+	}
+	if (listing != said)
+	{
+		said = listing;
+		platform_log("h3 net: the hosted game's listing: %s", line);
+	}
+	return line;
+#else
+	return "";
+#endif
+}
+
+/* ---------- a game joined by its host's address (DIRECT IP; h3_net.h) */
+
+/* whether a join may begin from the front end: its level up and played as the local game (Halo 3's own), or this
+engine's main menu under the basic front end */
+boolean h3_net_front_end_ready(void)
+{
+	return halo2_mode_front_end_joins() && game_in_progress() &&
+		(h3_menu_scene() || (h3_menu_basic_active() && main_menu_is_active()));
+}
+
+/* ---------- a refused join's reason, for the front ends' dialog (h3_net.h) */
+
+static struct
+{
+	char text[400];
+	boolean waiting;
+	/* (the reason last said and when: the same one is said once - the host's refusal reaches the front end as the
+	client's message and again as its lobby's game goes) */
+	char last[400];
+	unsigned long last_at;
+} h3_refused;
+
+void h3_net_refused_say(char const *text)
+{
+	unsigned long now = system_milliseconds();
+	size_t length, last_length = strlen(h3_refused.last);
+
+	if (!text || !text[0])
+		return;
+	length = strlen(text);
+	if (h3_refused.last_at && now - h3_refused.last_at < 15000 && last_length &&
+		!strncmp(text, h3_refused.last, MIN(length, last_length)))
+	{
+		return;
+	}
+	snprintf(h3_refused.text, sizeof(h3_refused.text), "%s", text);
+	snprintf(h3_refused.last, sizeof(h3_refused.last), "%s", text);
+	h3_refused.last_at = now | 1;
+	h3_refused.waiting = TRUE;
+	platform_log("h3 net: a refused join's reason for the front end's dialog: %s", text);
+}
+
+boolean h3_net_refused_take(char *text, long size)
+{
+	if (!h3_refused.waiting)
+		return FALSE;
+	h3_refused.waiting = FALSE;
+	snprintf(text, (size_t)size, "%s", h3_refused.text);
+	return TRUE;
+}
+
+#if defined(HALO_GAME_BROWSER)
+/* (a join by address was looking for its host last frame: one that ends without a game joined leaves its searching
+client behind, let go in h3_net_update) */
+static boolean h3_address_was_looking;
+
+static boolean address_begin(char const *text, short saved)
+{
+	boolean begun;
+
+	if (!halo3_mode_active())
+		return FALSE;
+	if (h3n.mode != H3_NET_NONE)
+		h3_net_leave("DIRECT IP");
+	let_go();
+	halo2_mode_join_refusal_clear();
+	h3_net_refusal_text[0] = 0;
+	h3_invite.pending = FALSE;
+	h3_invite.again = 0;
+	begun = text ? direct_join_start(text) : direct_join_saved_start(saved);
+	/* (the address itself is never logged: direct_join.c names it by its tag) */
+	platform_log("h3 net: DIRECT IP: %s%s", begun ? "looking for the game at the address" : "not begun: ", begun ? "" : direct_join_status());
+	if (!begun)
+		let_go();
+	h3_address_was_looking = begun && direct_join_active();
+	return begun;
+}
+#endif
+
+boolean h3_net_join_address(char const *text)
+{
+#if defined(HALO_GAME_BROWSER)
+	return text ? address_begin(text, NONE) : FALSE;
+#else
+	(void)text;
+	return FALSE;
+#endif
+}
+
+boolean h3_net_join_saved(short index)
+{
+#if defined(HALO_GAME_BROWSER)
+	return address_begin(NULL, index);
+#else
+	(void)index;
+	return FALSE;
+#endif
+}
+
+boolean h3_net_address_looking(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	return direct_join_active();
+#else
+	return FALSE;
+#endif
+}
+
+char const *h3_net_address_status(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	/* (direct_join.c's last word once its join began is that it is joining: true only while the lobby's game is being
+	reached; after, why it was not - "" when it was) */
+	if (!direct_join_active() && !(h3n.mode == H3_NET_JOINED && h3n.by_address) && !strcmp(direct_join_status(), "Joining..."))
+		return h3_net_join_refusal();
+	return direct_join_status();
+#else
+	return "";
+#endif
+}
+
+void h3_net_address_cancel(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	if (direct_join_active())
+		direct_join_cancel();
+#endif
+}
+
+short h3_net_saved_count(void)
+{
+#if defined(HALO_GAME_BROWSER)
+	return direct_join_saved_count();
+#else
+	return 0;
+#endif
+}
+
+boolean h3_net_saved_name(short index, char *name, int size)
+{
+#if defined(HALO_GAME_BROWSER)
+	return direct_join_saved_name(index, name, size);
+#else
+	(void)index; (void)name; (void)size;
+	return FALSE;
+#endif
+}
+
+boolean h3_net_joined_by_address(void)
+{
+	return h3n.mode == H3_NET_JOINED && h3n.by_address;
+}
+
+/* (direct_join.c, Halo 3 mode) the host at the address was found and its join begun - as picking it in a list begins
+one -: the lobby is the host's from here, as a listed game's joined (H3_NET_JOINED: its player added once the client
+is in, its map loaded at the host's start); the front ends open the custom games lobby (h3_net_outside_join_take).
+Before, a join by address was this engine's alone - its own lobby screen opened over Halo 3's front end, and no
+lobby was known here until the game after */
+void h3_net_address_joined(void)
+{
+	memset(&h3n, 0, sizeof(h3n));
+	h3n.mode = H3_NET_JOINED;
+	h3n.connection = _game_connection_network_client;
+	h3n.join_time = h3n.since = system_milliseconds();
+	h3n.said_count = h3n.said_players = NONE;
+	h3n.join_initiated = TRUE;
+	h3n.by_address = TRUE;
+	snprintf(h3n.join_name, sizeof(h3n.join_name), "the game at the address");
+	h3_invite.pending = FALSE;
+	h3_invite.again = 0;
+	h3_invite.lobby_wanted = TRUE;
+#if defined(HALO_GAME_BROWSER)
+	h3_address_was_looking = FALSE;
+#endif
+	platform_log("h3 net: DIRECT IP: the host found, joining its game from Halo 3's front end");
 }
 
 void h3_net_search(boolean on)
@@ -698,6 +1001,16 @@ static void invite_begin(void)
 }
 #endif
 
+#if defined(HALO_GAME_BROWSER)
+/* whether the host of the invite being joined is reached through internet play's tunnel: the tunnel to the host its
+join asked for is up (p2p_join_failure says 0). Its own pings are not asked: on a LAN or one machine their round trip
+can measure 0 ms, which p2p_peer_ping reports as never measured */
+static boolean invite_host_reached(void)
+{
+	return p2p_join_failure() == 0;
+}
+#endif
+
 char const *h3_net_join_refusal(void)
 {
 	return network_game_client_refusal()[0] ? network_game_client_refusal() : h3_net_refusal_text[0] ? h3_net_refusal_text :
@@ -737,6 +1050,30 @@ void h3_net_password_open(struct h3_net_password *password, char const *invite)
 	password_test_type(password);
 }
 
+/* (a controller's up and down on an address: what one is made of, digits first) */
+static char const h3_net_address_letters[] = " 0123456789.:abcdefghijklmnopqrstuvwxyz-[]";
+
+void h3_net_address_open(struct h3_net_password *line)
+{
+	/* (tests) HALO_TEST_H3_ADDRESS: the address typed for the test as the line opens; never logged */
+	char const *test = getenv("HALO_TEST_H3_ADDRESS");
+
+	memset(line, 0, sizeof(*line));
+	line->on = line->address = TRUE;
+	memset(line->keys_held, TRUE, sizeof(line->keys_held));
+	if (test && test[0])
+	{
+		snprintf(line->text, sizeof(line->text), "%.*s", (int)H3_NET_ADDRESS_LENGTH, test);
+		line->at = (short)strlen(line->text);
+		platform_log("h3 net: address line: the test's address typed");
+	}
+}
+
+static long line_most(struct h3_net_password const *password)
+{
+	return password->address ? H3_NET_ADDRESS_LENGTH : H3_NET_PASSWORD_LENGTH;
+}
+
 void h3_net_password_close(struct h3_net_password *password)
 {
 	memset(password, 0, sizeof(*password));
@@ -756,7 +1093,7 @@ static void password_type(struct h3_net_password *password, char c)
 		}
 		return;
 	}
-	if (length >= H3_NET_PASSWORD_LENGTH)
+	if (length >= line_most(password))
 		return;
 	if (password->at > length)
 		password->at = (short)length;
@@ -796,10 +1133,11 @@ void h3_net_password_keys(struct h3_net_password *password)
 
 void h3_net_password_letter(struct h3_net_password *password, short delta)
 {
-	long count = (long)sizeof(h3_net_password_letters) - 1, length = (long)strlen(password->text), k;
+	char const *letters = password->address ? h3_net_address_letters : h3_net_password_letters;
+	long count = (long)strlen(letters), length = (long)strlen(password->text), k;
 	char const *found;
 
-	if (!password->on || password->at < 0 || password->at >= H3_NET_PASSWORD_LENGTH)
+	if (!password->on || password->at < 0 || password->at >= line_most(password))
 		return;
 	password->wrong = FALSE;
 	if (password->at >= length)
@@ -808,16 +1146,16 @@ void h3_net_password_letter(struct h3_net_password *password, short delta)
 		password->text[length] = ' ';
 		password->text[length + 1] = 0;
 	}
-	found = strchr(h3_net_password_letters, password->text[password->at]);
-	k = found ? (long)(found - h3_net_password_letters) : 0;
-	password->text[password->at] = h3_net_password_letters[(k + delta + count) % count];
+	found = strchr(letters, password->text[password->at]);
+	k = found ? (long)(found - letters) : 0;
+	password->text[password->at] = letters[(k + delta + count) % count];
 }
 
 void h3_net_password_move(struct h3_net_password *password, short delta)
 {
 	short at = (short)(password->at + delta);
 
-	if (!password->on || at < 0 || at > (short)strlen(password->text) || at >= H3_NET_PASSWORD_LENGTH)
+	if (!password->on || at < 0 || at > (short)strlen(password->text) || at >= line_most(password))
 		return;
 	password->at = at;
 }
@@ -835,7 +1173,7 @@ void h3_net_password_shown(struct h3_net_password const *password, char *out, lo
 			out[at++] = ']';
 		}
 		else if (k < length)
-			out[at++] = '*';
+			out[at++] = password->address ? password->text[k] : '*';
 	}
 	if (size > 0)
 		out[at] = 0;
@@ -919,6 +1257,8 @@ long h3_net_players(struct h3_net_player *players, long maximum)
 		row->bot = mpbots_machine_is_bot(player->machine_index) != 0;
 		row->local = machine != NONE && player->machine_index == machine;
 		row->host = player->machine_index == 0;
+		row->machine = (short)player->machine_index;
+		row->controller = (short)player->controller_index;
 		count++;
 	}
 	return count;
@@ -941,6 +1281,25 @@ boolean h3_net_change_team(void)
 			return network_game_client_set_team((char)(players[k].team == 1 ? 0 : 1));
 	}
 	return FALSE;
+}
+
+/* (h3_host_migration.c) this machine, joined to another machine's lobby, has taken its game over: the lobby is
+its own from now on (its pause menu's END GAME, the next game) */
+void h3_net_took_over(void)
+{
+	if (h3n.mode != H3_NET_JOINED)
+		return;
+	h3n.mode = H3_NET_SYSTEM_LINK;
+	h3n.connection = _game_connection_network_server;
+	/* (taken over in the lobby: its map and game as the old host had set them, this machine's player in it already;
+	the game keeps its name) */
+	if (h3_net_game_get(&h3n.game))
+		h3n.game_set = TRUE;
+	h3n.player_added = TRUE;
+	h3n.named = TRUE;
+	h3n.since = system_milliseconds();
+	platform_log("h3 net: this machine took the joined lobby's game over: a system link lobby of its own (%s on %s)",
+		h3n.game.variant, h3n.game.map);
 }
 
 boolean h3_net_is_host(void)
@@ -1099,6 +1458,21 @@ void h3_net_update(void)
 		return;
 	}
 #endif
+#if defined(HALO_GAME_BROWSER)
+	/* (a join by address that ended without a game - its host not found, B on its screen -: its searching client let
+	go, the front end's level this machine's own again) */
+	if (h3n.mode == H3_NET_NONE && halo3_mode_active())
+	{
+		boolean looking = direct_join_active();
+
+		if (h3_address_was_looking && !looking)
+		{
+			platform_log("h3 net: DIRECT IP: no game joined (%s)", direct_join_status());
+			let_go();
+		}
+		h3_address_was_looking = looking;
+	}
+#endif
 	if (h3n.mode == H3_NET_NONE)
 		return;
 	/* (the lobby's game gone - the host left, the connection lost, a game ended with B -: this machine's own again) */
@@ -1110,6 +1484,10 @@ void h3_net_update(void)
 	if ((h3n.mode == H3_NET_SEARCHING || h3n.mode == H3_NET_JOINED) && !client)
 	{
 		platform_log("h3 net: the %s lobby's client is gone: Local again", mode_name(h3n.mode));
+		/* (a game joined by its address whose host never answered the join - busy loading a level, or no game at
+		the address -: the engine lets the client go; said as what it is, not as a game that "could not be joined") */
+		if (h3n.mode == H3_NET_JOINED && h3n.by_address && !h3n.player_added && !network_game_client_refusal()[0])
+			snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", JOIN_REASON_NO_ANSWER);
 		let_go();
 		h3n.mode = H3_NET_NONE;
 		return;
@@ -1218,6 +1596,17 @@ void h3_net_update(void)
 				}
 			}
 		}
+#if defined(HALO_GAME_BROWSER)
+		/* (a game for the game list: public once its map, game and name are on its server and reported) */
+		if (h3n.for_list && !h3n.list_public && h3n.game_set && now - h3n.since >= 2000 &&
+			(h3n.named || now - h3n.since >= 5000))
+		{
+			h3n.list_public = TRUE;
+			p2p_set_hosting_public(config_boolean("network.host_public"));
+			platform_log("h3 net: the hosted game is offered to the game list (%s)",
+				config_boolean("network.host_public") ? "public" : "network.host_public is off: by its invite alone");
+		}
+#endif
 	}
 	else if (h3n.mode == H3_NET_JOINED)
 	{
@@ -1274,8 +1663,23 @@ void h3_net_update(void)
 			else
 			{
 				struct network_invite_advertisement heard;
+				long advertised = network_game_client_invite_host_advertisement(h3n.invite, &heard);
+				char const *test_loading = getenv("HALO_TEST_H3_INVITE_LOADING");
 
-				h3n.invite_closed = network_game_client_invite_host_advertisement(h3n.invite, &heard) > 0 && !heard.open;
+				h3n.invite_closed = advertised > 0 && !heard.open;
+				/* (its host reached through the tunnel and advertising nothing: it is loading a level - a server sends no
+				advertisement while it loads -, and that time is not counted against the join's. Before, a join begun as
+				its host started a game ran out its time during the load and said "The host didn't answer") */
+				if (advertised <= 0 && h3n.invite_frame_at && !(test_loading && !atoi(test_loading)) && invite_host_reached())
+				{
+					h3n.invite_silent_ms += MIN(now - h3n.invite_frame_at, 1000UL);
+					if (!h3n.invite_loading_said && h3n.invite_silent_ms >= 3000)
+					{
+						h3n.invite_loading_said = TRUE;
+						platform_log("h3 net: the invite's host is reached and advertises no game: loading a level, waited for");
+					}
+				}
+				h3n.invite_frame_at = now;
 				if (!h3n.invite_closed || heard.player_count < heard.maximum_player_count)
 					h3n.invite_full_since = 0;
 				else if (!h3n.invite_full_since)
@@ -1303,7 +1707,7 @@ void h3_net_update(void)
 		/* (an invite's game whose host refused the join - full, closed, another version -: given up at once, the
 		reason the client's (network_game_client_refusal: cleared as the invite's join began), which the front ends
 		say on their lists; before, the lobby waited out the join's time and said only that the game was gone) */
-		if (h3n.invite[0] && h3n.join_initiated && state < 2 && network_game_client_refusal()[0])
+		if ((h3n.invite[0] || h3n.by_address) && h3n.join_initiated && state < 2 && network_game_client_refusal()[0])
 		{
 			platform_log("h3 net: the host refused the join (%s)", network_game_client_refusal());
 			let_go();
@@ -1317,16 +1721,29 @@ void h3_net_update(void)
 			if (h3n.player_added)
 				platform_log("h3 net: joined: this machine's player is in the host's lobby");
 		}
-		/* (not reached in time: SYSTEM LINK GAMES again - h3_menu.c sees the mode) */
-		if (state < 2 && now - h3n.join_time > (unsigned long)(h3n.invite[0] ? H3_NET_INVITE_JOIN_MS : H3_NET_JOIN_MS))
+		/* (not reached in time: SYSTEM LINK GAMES again - h3_menu.c sees the mode. An invite's: the time its host was
+		loading not counted, up to H3_NET_INVITE_LOADING_MS in all) */
 		{
-			platform_log("h3 net: the game was not reached in %d s", (h3n.invite[0] ? H3_NET_INVITE_JOIN_MS : H3_NET_JOIN_MS) / 1000);
-			/* (an invite's: why, for the front ends' lists - its game stayed closed, or its host was never heard) */
-			if (h3n.invite[0] && !h3n.join_initiated)
-				snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", h3n.invite_closed ? JOIN_REASON_NOT_OPEN : JOIN_REASON_NO_ANSWER);
-			let_go();
-			h3n.mode = H3_NET_NONE;
-			return;
+			/* (tests: HALO_TEST_H3_INVITE_JOIN_MS: an invite's time, shorter than a level's load, and
+			HALO_TEST_H3_INVITE_LOADING=0: a host that is loading is not waited for, as before) */
+			char const *test_ms = getenv("HALO_TEST_H3_INVITE_JOIN_MS");
+			unsigned long limit = (unsigned long)(h3n.invite[0] ? (test_ms && atol(test_ms) > 0 ? atol(test_ms) :
+				H3_NET_INVITE_JOIN_MS) : H3_NET_JOIN_MS);
+			unsigned long elapsed = now - h3n.join_time, silent = h3n.invite[0] ? h3n.invite_silent_ms : 0;
+
+			if (state < 2 && (elapsed - MIN(silent, elapsed) > limit || (h3n.invite[0] && elapsed > H3_NET_INVITE_LOADING_MS)))
+			{
+				platform_log("h3 net: the game was not reached in %lu s (%lu s of it its host loading)", elapsed / 1000, silent / 1000);
+				/* (an invite's: why, for the front ends' lists - its game stayed closed, or its host was never heard) */
+				if (h3n.invite[0] && !h3n.join_initiated)
+					snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", h3n.invite_closed ? JOIN_REASON_NOT_OPEN : JOIN_REASON_NO_ANSWER);
+				/* (an address's: its host never answered the join) */
+				if (h3n.by_address)
+					snprintf(h3_net_refusal_text, sizeof(h3_net_refusal_text), "%s", JOIN_REASON_NO_ANSWER);
+				let_go();
+				h3n.mode = H3_NET_NONE;
+				return;
+			}
 		}
 	}
 	{

@@ -83,8 +83,9 @@ def test_halo3_is_a_mode_beside_halo2():
     for name in ('"Halo 3 (MCC)"', '"Halo 3 (Xbox 360)"'):
         entry = [number for number, line in enumerate(lines) if name in line]
         assert entry and all(guarded[number] for number in entry), name
-    # (each pick's files found by its set alone)
-    assert "halo2_files_set_folder(launcher_titles[index].delta_title" in text
+    # (each pick's files found by its set alone; PLAY shows one row for the
+    # game, the pick of the set it plays: tools/test_launcher_game_rows.py)
+    assert "halo2_files_set_folder(title->delta_title, title->set, NULL, 1024)" in text
     mode = read(MODE)
     # (Halo 2's front end, rules and lighting stay Halo 2 mode's own)
     for gate in ("halo2_mode_game() == 2 && h2_menu_draw()", "halo2_mode_game() == 2 && !testing)\n\t\th2_menu_main_menu_update()",
@@ -101,7 +102,7 @@ def test_the_play_list_has_it_by_its_files():
     for name in ('"Halo 2 (MCC)"', '"Halo 2 (Xbox)"'):
         entry = [number for number, line in enumerate(lines) if name in line]
         assert entry and all(guarded[number] for number in entry), name
-    assert "halo2_files_set_folder(launcher_titles[index].delta_title" in text
+    assert "halo2_files_set_folder(title->delta_title, title->set, NULL, 1024)" in text
 
 
 def test_offline_only():
@@ -151,6 +152,24 @@ def test_the_map_list_has_its_maps():
     found = [number for number, line in enumerate(lines) if "halo2_mode_list_maps(" in line]
     assert found and all(guarded[number] for number in found)
     assert '"%s@" HALO2_MODE_PACK_ID' in text
+
+
+def test_split_screen_hosts_take_no_other_machine():
+    # (Halo 2's menu's Split Screen: both ways the host is made, with the
+    # lobby screen and without it, close it to other machines)
+    text = read(ROOT / "port" / "linux" / "game" / "network_test.c")
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    without_lobby = [number for number, line in enumerate(lines)
+        if "network_game_accept_remote_connections(!network_test.request_local);" in line]
+    assert len(without_lobby) == 1 and guarded[without_lobby[0]]
+    fast = [number for number, line in enumerate(lines) if "player_ui_fast_setup_network_server();" in line]
+    assert len(fast) == 1
+    after = lines[fast[0] + 1:fast[0] + 8]
+    assert any("if (network_test.request_local)" in line for line in after)
+    closed = [fast[0] + 1 + number for number, line in enumerate(after)
+        if "network_game_accept_remote_connections(FALSE);" in line]
+    assert closed and guarded[closed[0]]
 
 
 def test_the_hooks_are_nothing_without_the_mode():

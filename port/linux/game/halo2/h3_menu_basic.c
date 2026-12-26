@@ -20,6 +20,11 @@ alone are offered:
 - the games heard on the local network, one joined with A;
 - the game list's games of Halo 3 (ONLINE GAMES, where the build has the
   game list), one joined by its invite;
+- HOST ONLINE GAME: the lobby hosted for the internet and announced on the
+  game list, as this engine's own menus announce a game they host (h3_net.c);
+- DIRECT IP: a game joined by its host's address, typed or one of those
+  kept, as this engine's own DIRECT IP joins one (direct_join.c);
+- a refused join's reason in a dialog of its own, read with A or B;
 - CONTROLS: this engine's controls page on Halo 3's keys and layout
   (menu_controls.c), where the build has it;
 - PROFILE: the player's profile - one made if there is none -, as the
@@ -50,6 +55,7 @@ interface font.
 #include "h3_level.h"
 #include "h3_net.h"
 #include "h3_survival.h"
+#include "h3_coop.h"
 #include "main/main.h"
 #include "halo2_mode.h"
 #include "mpbots.h"
@@ -61,6 +67,7 @@ interface font.
 #include "saved games/player_profile.h"
 #include "saved games/saved_game_files.h"
 #include "h3_menu_basic_look.h"
+#include "h3_match.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/interface.h"
@@ -68,6 +75,7 @@ interface font.
 #include "text/draw_string.h"
 #include "rasterizer/rasterizer.h"
 #include "../../src/ui_overlay.h"
+#include "halo_join_reasons.h"
 #if defined(HALO_GAME_BROWSER)
 #include "../../src/browser.h"
 #include "titles.h"
@@ -124,6 +132,10 @@ enum
 	_basic_screen_profile,
 	_basic_screen_campaign,
 	_basic_screen_firefight,
+	_basic_screen_direct,
+	/* (MATCHMAKING: Delta's Halo 3 playlists, the 360's flow - h3_match.c) */
+	_basic_screen_matchmaking,
+	_basic_screen_playlists,
 	NUMBER_OF_BASIC_SCREENS,
 
 	_basic_up = 0,
@@ -141,7 +153,17 @@ enum
 	_basic_main_profile,
 	_basic_main_campaign,
 	_basic_main_firefight,
+	_basic_main_host_online,
+	_basic_main_direct,
+	_basic_main_matchmaking,
 	NUMBER_OF_BASIC_MAIN_ROWS,
+
+	/* (MATCHMAKING's rows, the 360 matchmaking lobby's: NETWORK, PLAYLIST, START MATCHMAKING - STOP SEARCHING while it
+	searches) */
+	_basic_match_network = 0,
+	_basic_match_playlist,
+	_basic_match_start,
+	NUMBER_OF_BASIC_MATCH_ROWS,
 
 	_basic_profile_which = 0,
 	_basic_profile_new,
@@ -322,6 +344,16 @@ static struct
 	struct h3_net_password password;
 	unsigned long online_join_asked;
 	boolean online_lobby, online_reached;
+	/* (the lobby's game a match's - joined by the Guide for MATCHMAKING's search -: headed MATCHMAKING LOBBY, and
+	MATCHMAKING again if it is gone) */
+	boolean matched;
+	/* DIRECT IP: the address being typed (wiped as it is entered); whether its host was being looked for last frame;
+	the lobby opened by its join - DIRECT IP again when its game is not reached */
+	struct h3_net_password address;
+	boolean direct_looking, direct_lobby;
+	/* a refused join's reason, shown over the screen until A or B reads it */
+	boolean dialog_on;
+	char dialog[400];
 	/* (PROFILE: the profile colours, read once from the files' globals; the name being typed) */
 	boolean colors_read;
 	unsigned long colors[BASIC_COLORS];
@@ -600,6 +632,12 @@ static void odst_start(char const *file, boolean firefight, short insertion, cha
 
 	snprintf(level, sizeof(level), "levels\\atlas\\%s\\%s", file, file);
 	h3_survival_pick(firefight, insertion);
+	/* (the campaign: a local player for the first controller and each one joined on CAMPAIGN's screen - split screen
+	co-op, h3_coop.c -; Firefight one, as before) */
+	if (firefight)
+		h3_coop_solo_start();
+	else
+		h3_coop_lobby_start();
 	platform_log("h3 menu: basic: ODST %s: %s (%s)", firefight ? "FIREFIGHT" : "CAMPAIGN", level, title);
 	main_set_difficulty(_game_difficulty_level_normal);
 	main_set_map_name(level);
@@ -1242,6 +1280,9 @@ static void screen_open(short screen)
 		basic.focus[screen] = h3_net_mode() == H3_NET_JOINED ? 0 : _basic_lobby_start;
 	else if (screen == _basic_screen_browser)
 		basic.focus[screen] = 0;
+	/* (MATCHMAKING: on START MATCHMAKING, as the 360's lobby opens) */
+	else if (screen == _basic_screen_matchmaking)
+		basic.focus[screen] = _basic_match_start;
 	else if (screen == _basic_screen_profile)
 	{
 		basic.naming = FALSE;
@@ -1274,10 +1315,18 @@ static short main_rows(short *rows)
 	}
 	else
 	{
+#if defined(HALO_GUIDE)
+		/* (first, as the 360's main menu lists MATCHMAKING before CUSTOM GAMES) */
+		rows[count++] = _basic_main_matchmaking;
+#endif
 		rows[count++] = _basic_main_host;
 		rows[count++] = _basic_main_find;
 		if (online_offered())
+		{
 			rows[count++] = _basic_main_online;
+			rows[count++] = _basic_main_host_online;
+			rows[count++] = _basic_main_direct;
+		}
 	}
 #if BASIC_CONTROLS_PAGE
 	rows[count++] = _basic_main_controls;
@@ -1311,6 +1360,9 @@ static short row_count(void)
 	case _basic_screen_online: return (short)basic.online_count;
 	case _basic_screen_campaign: return basic.odst_level_count;
 	case _basic_screen_firefight: return basic.odst_arena_count;
+	case _basic_screen_matchmaking: return NUMBER_OF_BASIC_MATCH_ROWS;
+	case _basic_screen_playlists: return h3_match_playlist_count();
+	case _basic_screen_direct: return (short)(1 + h3_net_saved_count());
 	}
 	return 0;
 }
@@ -1330,6 +1382,13 @@ static void basic_accept(void)
 			screen_open(focus == _basic_main_campaign ? _basic_screen_campaign : _basic_screen_firefight);
 			break;
 		}
+		if (focus == _basic_main_matchmaking)
+		{
+			platform_log("h3 menu: basic: MATCHMAKING");
+			h3_match_open();
+			screen_open(_basic_screen_matchmaking);
+			break;
+		}
 		if (focus == _basic_main_profile)
 		{
 			platform_log("h3 menu: basic: PROFILE");
@@ -1344,7 +1403,7 @@ static void basic_accept(void)
 			break;
 		}
 #endif
-		if (focus == _basic_main_host)
+		if (focus == _basic_main_host || focus == _basic_main_host_online)
 		{
 			if (!basic.map_count)
 			{
@@ -1352,13 +1411,20 @@ static void basic_accept(void)
 				break;
 			}
 			lobby_game(&game);
-			if (!h3_net_host(H3_NET_SYSTEM_LINK, &game))
+			/* (HOST ONLINE GAME: hosted for the internet and announced on the game list) */
+			if (!h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : H3_NET_SYSTEM_LINK, &game))
 			{
 				note("The game could not be hosted.");
 				break;
 			}
-			platform_log("h3 menu: basic: HOST GAME: %s on %s", game.variant, game.map);
+			platform_log("h3 menu: basic: %s: %s on %s", focus == _basic_main_host_online ? "HOST ONLINE GAME" : "HOST GAME",
+				game.variant, game.map);
 			screen_open(_basic_screen_lobby);
+		}
+		else if (focus == _basic_main_direct)
+		{
+			platform_log("h3 menu: basic: DIRECT IP");
+			screen_open(_basic_screen_direct);
 		}
 		else if (focus == _basic_main_find)
 		{
@@ -1426,6 +1492,78 @@ static void basic_accept(void)
 			platform_log("h3 menu: basic: joining \"%s\"", basic.listed[focus].leader);
 			screen_open(_basic_screen_lobby);
 		}
+		break;
+	case _basic_screen_matchmaking:
+	{
+		struct h3_match_view view;
+
+		h3_match_view(&view);
+		/* (NETWORK: where it can't search, the Guide where that is fixed; a guest's signs in to Delta) */
+		if (focus == _basic_match_network)
+		{
+			if (!h3_match_help())
+				note(view.state == _h3_match_ready ? "Signed in to Delta." : view.status);
+			break;
+		}
+		/* (a search on: START MATCHMAKING's row stops it - the leader's) */
+		if (view.state == _h3_match_searching || view.state == _h3_match_found)
+		{
+			if (focus == _basic_match_start && !h3_match_cancel())
+				note("Your party leader stops the search.");
+			break;
+		}
+		/* (it can't search: the Guide where that is fixed - internet play's setting, PARTY) */
+		if (view.state != _h3_match_ready)
+		{
+			if (!h3_match_help())
+				note(view.status);
+			break;
+		}
+		if (focus == _basic_match_playlist)
+		{
+			screen_open(_basic_screen_playlists);
+			basic.focus[_basic_screen_playlists] = view.chosen != NONE ? view.chosen : 0;
+		}
+		else if (!h3_match_start())
+		{
+			h3_match_view(&view);
+			note(view.status);
+		}
+		break;
+	}
+	case _basic_screen_playlists:
+		if (h3_match_choose(focus))
+		{
+			/* (back on PLAYLIST, as the 360's lobby after its picker) */
+			screen_open(_basic_screen_matchmaking);
+			basic.focus[_basic_screen_matchmaking] = _basic_match_playlist;
+		}
+		else
+		{
+			char name[H3_MATCH_NAME], line[H3_MATCH_LINE];
+
+			h3_match_playlist(focus, name, sizeof(name), line, sizeof(line));
+			note(line);
+		}
+		break;
+	case _basic_screen_direct:
+		/* (its host being looked for: nothing more to pick till it is found or given up) */
+		if (h3_net_address_looking())
+			break;
+		/* (the address typed: joined - looked for, its lobby opened once found -, the typed text wiped) */
+		if (basic.address.on)
+		{
+			boolean begun = h3_net_join_address(basic.address.text);
+
+			h3_net_password_close(&basic.address);
+			platform_log("h3 menu: basic: DIRECT IP: the typed address %s", begun ? "is looked for" : "is not joined");
+			break;
+		}
+		if (focus == 0)
+			h3_net_address_open(&basic.address);
+		else if (focus - 1 < h3_net_saved_count())
+			platform_log("h3 menu: basic: DIRECT IP: saved address %d %s", (int)focus, h3_net_join_saved((short)(focus - 1)) ?
+				"is looked for" : "is not joined");
 		break;
 	case _basic_screen_campaign:
 		if (focus >= 0 && focus < basic.odst_level_count)
@@ -1522,9 +1660,29 @@ static void back(void)
 		basic.online_join_asked = 0;
 		screen_open(_basic_screen_main);
 		break;
+	case _basic_screen_direct:
+		/* (the address line: left; its host being looked for: given up; else the main screen) */
+		if (basic.address.on)
+			h3_net_password_close(&basic.address);
+		else if (h3_net_address_looking())
+			h3_net_address_cancel();
+		else
+			screen_open(_basic_screen_main);
+		break;
 	case _basic_screen_campaign:
 	case _basic_screen_firefight:
 		screen_open(_basic_screen_main);
+		break;
+	/* (MATCHMAKING's B: the leader's search stopped, as the 360's searching screen's B; else the main screen - a party
+	member's search, the leader's, goes on. SELECT PLAYLIST's: MATCHMAKING) */
+	case _basic_screen_matchmaking:
+		if (h3_match_cancel())
+			break;
+		screen_open(_basic_screen_main);
+		break;
+	case _basic_screen_playlists:
+		screen_open(_basic_screen_matchmaking);
+		basic.focus[_basic_screen_matchmaking] = _basic_match_playlist;
 		break;
 	case _basic_screen_profile:
 		if (basic.naming)
@@ -1994,6 +2152,26 @@ static void odst_arena_row(short k, char *text, long size, char *value, long val
 	snprintf(text, (size_t)size, "%s", basic_odst_arenas[basic.odst_arenas[k]].title);
 }
 
+/* SELECT PLAYLIST's row: the playlist, how many search it or why it can't be searched */
+static void playlist_row(short k, char *text, long size, char *value, long value_size)
+{
+	char line[H3_MATCH_LINE], *dot;
+
+	h3_match_playlist(k, text, (int)size, line, sizeof(line));
+	/* (the line's last sentence: "3 searching", "Missing maps") */
+	line[strlen(line) > 0 ? strlen(line) - 1 : 0] = 0;
+	dot = strrchr(line, '.');
+	snprintf(value, (size_t)value_size, "%s", dot ? dot + 2 : line);
+}
+
+static boolean match_can_cancel(void)
+{
+	struct h3_match_view view;
+
+	h3_match_view(&view);
+	return view.can_cancel != 0;
+}
+
 static void game_row(short k, char *text, long size, char *value, long value_size)
 {
 	struct h3_net_listed const *game = &basic.listed[k];
@@ -2005,10 +2183,43 @@ static void game_row(short k, char *text, long size, char *value, long value_siz
 		game->playing ? "  IN GAME" : "");
 }
 
+/* DIRECT IP's rows: the address to type - as it is typed; entered, never shown again -, then the addresses kept, each
+by its name ("Saved server 2", a host name as it is: direct_join.h) */
+static void direct_row(short k, char *text, long size, char *value, long value_size)
+{
+	if (k == 0)
+	{
+		snprintf(text, (size_t)size, "ADDRESS");
+		if (basic.address.on)
+			h3_net_password_shown(&basic.address, value, value_size);
+		else
+			snprintf(value, (size_t)value_size, "%s", h3_net_address_looking() ? "..." : "ENTER");
+		return;
+	}
+	if (!h3_net_saved_name((short)(k - 1), text, (int)size))
+		text[0] = 0;
+}
+
 /* ---------- public code */
 
+/* the one place Halo 3's menu screens are picked: TRUE for ours (this file's), FALSE for the Xbox 360's own
+(h3_menu.c). [halo3] menus says which are wanted: "mcc", ours - MCC has no menus of its own -, with the same flow;
+"xbox360" (and no value) the 360's where the files in use have them, ours where they don't. (the layered files plan's
+"best", the 360's screens over MCC's files, plugs in here) */
+static boolean screens_ours(void)
+{
+	char const *wanted = config_string("halo3.menus");
+
+	if (wanted && !strcmp(wanted, "mcc"))
+		return TRUE;
+	if (wanted && wanted[0] && strcmp(wanted, "xbox360"))
+		platform_log("h3 menu: [halo3] menus \"%s\" is not known: the Xbox 360's where the files have them", wanted);
+	/* (halo2_mode.c: the 360's mainmenu.map, in the folder and of the set of files in use) */
+	return !halo2_mode_map_installed("levels\\ui\\mainmenu\\mainmenu");
+}
+
 /* whether the basic front end is this copy's Halo 3 front end: Halo 3 mode, a front end wanted, and the set of files
-in use has no mainmenu.map. The set in use decides (MCC's has none, the Xbox 360's has), not the file alone: a folder
+in use has no mainmenu.map (screens_ours). The set in use decides (MCC's has none, the Xbox 360's has), not the file alone: a folder
 of MCC's files that also holds the disc's mainmenu.map plays MCC's maps, which Halo 3's own front end - made from
 the disc's map, listing the disc's levels - is not the menu of */
 boolean h3_menu_basic_active(void)
@@ -2022,8 +2233,7 @@ boolean h3_menu_basic_active(void)
 		FILE *file = fopen(H3_MAPS_FOLDER "mainmenu.map", "rb");
 
 		basic.looked = TRUE;
-		/* (halo2_mode.c: in the folder and of the set of files in use) */
-		basic.without_menu_map = !halo2_mode_map_installed("levels\\ui\\mainmenu\\mainmenu");
+		basic.without_menu_map = screens_ours();
 		if (file)
 			fclose(file);
 		/* (ODST: its own rows, CAMPAIGN and FIREFIGHT, whatever mainmenu.map is beside its maps. Halo 3's own front
@@ -2076,13 +2286,31 @@ void h3_menu_basic_update(void)
 		basic.note[0] = 0;
 		h3_net_password_close(&basic.password);
 		basic.online_join_asked = 0;
-		basic.online_lobby = TRUE;
+		/* (a game joined by its address: DIRECT IP again if it is not reached; an invite's: ONLINE GAMES) */
+		basic.direct_lobby = h3_net_joined_by_address();
+		basic.online_lobby = !basic.direct_lobby;
 		basic.online_reached = FALSE;
+		h3_net_password_close(&basic.address);
+		{
+			struct h3_match_view view;
+
+			h3_match_view(&view);
+			basic.matched = view.state == _h3_match_found;
+		}
 		screen_open(_basic_screen_lobby);
-		platform_log("h3 menu: basic: the custom games lobby for a game joined by its invite");
+		platform_log("h3 menu: basic: the custom games lobby for a game joined by its %s%s", basic.direct_lobby ? "address" : "invite",
+			basic.matched ? " (a match's)" : "");
+	}
+	/* (a refused join's reason: this front end's dialog) */
+	if (h3_net_refused_take(basic.dialog, sizeof(basic.dialog)))
+	{
+		basic.dialog_on = TRUE;
+		platform_log("h3 menu: basic: dialog: %s", basic.dialog);
 	}
 	if (basic.declined)
 		return;
+	/* (ODST's CAMPAIGN screen: controllers 2 to 4 join and leave, h3_coop.c) */
+	h3_coop_lobby_update(halo3odst_mode_active() && basic.screen == _basic_screen_campaign);
 	if (!was_on)
 	{
 		/* (the profile last played made player 1's again, as Halo's menus make it: the game's name, controls and look are
@@ -2098,12 +2326,21 @@ void h3_menu_basic_update(void)
 		/* (back from a game: its lobby, kept; none: the main screen) */
 		if (h3_net_lobby_kept(NULL))
 			screen_open(_basic_screen_lobby);
+		/* (back from a match's game: MATCHMAKING, as the 360's matchmaking lobby, to search again) */
+		else if (basic.matched)
+		{
+			basic.matched = FALSE;
+			basic.online_lobby = FALSE;
+			h3_match_open();
+			screen_open(_basic_screen_matchmaking);
+		}
 		else if (basic.screen != _basic_screen_browser || h3_net_mode() != H3_NET_SEARCHING)
 			screen_open(_basic_screen_main);
-		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" : "the main screen");
+		platform_log("h3 menu: basic: shown (%s)", basic.screen == _basic_screen_lobby ? "the lobby" :
+			basic.screen == _basic_screen_matchmaking ? "MATCHMAKING" : "the main screen");
 	}
 	/* (an invite's lobby: whether its host's game was reached - its map known) */
-	if (basic.online_lobby && !basic.online_reached && h3_net_mode() == H3_NET_JOINED)
+	if ((basic.online_lobby || basic.direct_lobby) && !basic.online_reached && h3_net_mode() == H3_NET_JOINED)
 	{
 		struct h3_net_game joined;
 
@@ -2111,24 +2348,45 @@ void h3_menu_basic_update(void)
 			basic.online_reached = TRUE;
 	}
 	if (basic.screen != _basic_screen_lobby && basic.screen != _basic_screen_maps)
-		basic.online_lobby = FALSE;
+		basic.online_lobby = basic.direct_lobby = basic.matched = FALSE;
+	/* (DIRECT IP: its host no longer looked for and no game joined - not found, refused before the join -: why, in
+	the dialog; what was wrong with the typed text stays the screen's line) */
+	{
+		boolean looking = h3_net_address_looking();
+
+		if (basic.direct_looking && !looking && h3_net_mode() != H3_NET_JOINED && h3_net_address_status()[0])
+			h3_net_refused_say(h3_net_address_status());
+		basic.direct_looking = looking;
+	}
 	/* (the lobby's game gone - its host left, the join not reached: the main screen; an invite's game, ONLINE GAMES'
 	or a link's: ONLINE GAMES, with why under its list - the host's refusal when the game was never reached (full,
 	another version, its files), as Halo 3's own XBOX LIVE GAMES says it) */
 	if ((basic.screen == _basic_screen_lobby || basic.screen == _basic_screen_maps) && !h3_net_lobby_kept(NULL))
 	{
-		if (basic.online_lobby && online_offered())
+		/* (a match's: MATCHMAKING again, where the Guide's search goes on - a failed join back in the queue) */
+		if (basic.matched)
+		{
+			basic.matched = FALSE;
+			basic.online_lobby = FALSE;
+			screen_open(_basic_screen_matchmaking);
+			platform_log("h3 menu: basic: the match's game is gone: MATCHMAKING");
+		}
+		else if ((basic.online_lobby || basic.direct_lobby) && online_offered())
 		{
 			char const *refusal = h3_net_join_refusal();
 			char line[BASIC_NOTE];
+			boolean direct = basic.direct_lobby;
 
 			snprintf(line, sizeof(line), "%s", refusal[0] ? refusal : basic.online_reached ? "The game is no longer available." :
 				"That game could not be joined.");
-			basic.online_lobby = FALSE;
+			basic.online_lobby = basic.direct_lobby = FALSE;
 			basic.online_at = 0;
-			screen_open(_basic_screen_online);
+			screen_open(direct ? _basic_screen_direct : _basic_screen_online);
 			note_stay(line);
-			platform_log("h3 menu: basic: the joined game is gone (%s): ONLINE GAMES", line);
+			/* (a game never reached: why, in the dialog too - the host's refusal, this machine's own check's) */
+			if (!basic.online_reached)
+				h3_net_refused_say(line);
+			platform_log("h3 menu: basic: the joined game is gone (%s): %s", line, direct ? "DIRECT IP" : "ONLINE GAMES");
 		}
 		else
 		{
@@ -2153,6 +2411,8 @@ void h3_menu_basic_update(void)
 		online_fill();
 	else if (basic.password.on)
 		h3_net_password_close(&basic.password);
+	if (basic.screen != _basic_screen_direct && basic.address.on)
+		h3_net_password_close(&basic.address);
 	online_follow(basic.screen == _basic_screen_online);
 	/* (a joined machine's lobby shows its host's map) */
 	if (h3_net_mode() == H3_NET_JOINED)
@@ -2177,22 +2437,36 @@ void h3_menu_basic_update(void)
 	scripted = test_press();
 	if (basic.screen == _basic_screen_profile && basic.naming)
 		name_keys();
-	if (basic.password.on)
+	if (basic.password.on && !basic.dialog_on)
 		h3_net_password_keys(&basic.password);
+	if (basic.address.on && !basic.dialog_on)
+		h3_net_password_keys(&basic.address);
 	for (input = 0; input < NUMBER_OF_BASIC_INPUTS; input++)
 	{
+		struct h3_net_password *typed = basic.password.on ? &basic.password : basic.address.on ? &basic.address : NULL;
+
 		if (!pressed(input, now) && scripted != input)
 			continue;
+		/* (the dialog: A or B reads it; nothing else is pressed under it) */
+		if (basic.dialog_on)
+		{
+			if (input == _basic_accept || input == _basic_back)
+			{
+				basic.dialog_on = FALSE;
+				platform_log("h3 menu: basic: dialog read");
+			}
+			break;
+		}
 		/* (a note that stayed: read) */
 		if (basic.note_stays)
 			basic.note[0] = 0, basic.note_stays = FALSE;
-		/* (a password being typed: up and down its caret's character, left and right along it) */
-		if (basic.password.on && input <= _basic_right)
+		/* (a password or an address being typed: up and down its caret's character, left and right along it) */
+		if (typed && input <= _basic_right)
 		{
 			if (input == _basic_up || input == _basic_down)
-				h3_net_password_letter(&basic.password, (short)(input == _basic_up ? 1 : -1));
+				h3_net_password_letter(typed, (short)(input == _basic_up ? 1 : -1));
 			else
-				h3_net_password_move(&basic.password, (short)(input == _basic_left ? -1 : 1));
+				h3_net_password_move(typed, (short)(input == _basic_left ? -1 : 1));
 			break;
 		}
 		/* (NAME being typed: up and down the letter, left and right along the name) */
@@ -2238,7 +2512,7 @@ void h3_menu_basic_update(void)
 int h3_menu_basic_draw(void const *bounds)
 {
 	static char const *const titles[NUMBER_OF_BASIC_SCREENS] = { "CUSTOM GAMES", "CUSTOM GAMES LOBBY", "SELECT MAP", "FIND GAME", "ONLINE GAMES",
-		"PROFILE", "CAMPAIGN", "FIREFIGHT" };
+		"PROFILE", "CAMPAIGN", "FIREFIGHT", "DIRECT IP", "MATCHMAKING", "SELECT PLAYLIST" };
 	boolean odst = halo3odst_mode_active();
 	char const *game_title = odst ? "HALO 3: ODST" : "HALO 3";
 	short focus = basic.focus[basic.screen];
@@ -2272,13 +2546,13 @@ int h3_menu_basic_draw(void const *bounds)
 		text_draw(TRUE, 20.0f, x, 48.0f, UI_ALIGN_LEFT, BASIC_WHITE, game_title);
 	}
 	text_draw(FALSE, 12.0f, 584.0f, 72.0f, UI_ALIGN_RIGHT, BASIC_TEXT, odst && basic.screen == _basic_screen_main ? "ALPHA" :
-		titles[basic.screen]);
+		basic.matched && basic.screen == _basic_screen_lobby ? "MATCHMAKING LOBBY" : titles[basic.screen]);
 	switch (basic.screen)
 	{
 	case _basic_screen_main:
 	{
 		static char const *const labels[NUMBER_OF_BASIC_MAIN_ROWS] = { "HOST GAME", "FIND GAME", "ONLINE GAMES", "CONTROLS", "PROFILE",
-			"CAMPAIGN", "FIREFIGHT" };
+			"CAMPAIGN", "FIREFIGHT", "HOST ONLINE GAME", "DIRECT IP", "MATCHMAKING" };
 		short rows[NUMBER_OF_BASIC_MAIN_ROWS], count = main_rows(rows), k;
 		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
 
@@ -2412,6 +2686,9 @@ int h3_menu_basic_draw(void const *bounds)
 		}
 		else if (joined)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 186.0f, UI_ALIGN_LEFT, BASIC_TEXT, game.map[0] ? "The party leader starts the game." : "Joining the game...");
+		/* (a game hosted for the game list: how its listing stands) */
+		else if (h3_net_hosting_listed())
+			text_draw(FALSE, 10.0f, x + 8.0f, y + 188.0f, UI_ALIGN_LEFT, BASIC_TEXT, h3_net_listing_line());
 		if (map && !(joined && !game.map[0]))
 		{
 			snprintf(line, sizeof(line), "%s on %s", game_label, map->title);
@@ -2434,6 +2711,15 @@ int h3_menu_basic_draw(void const *bounds)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No campaign levels in your ODST files.");
 		list_draw(x, y, 260.0f, basic.odst_level_count, focus, odst_level_row);
 		text_draw(FALSE, 10.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Each level starts from its beginning, on Normal.");
+		/* (split screen co-op: who plays, h3_coop.c) */
+		{
+			char line[96];
+			short players = h3_coop_lobby_count();
+
+			snprintf(line, sizeof(line), players > 1 ? "%d players, split screen." : "1 player.", (int)players);
+			text_draw(FALSE, 10.0f, 340.0f, y + 22.0f, UI_ALIGN_LEFT, BASIC_WHITE, line);
+			text_draw(FALSE, 10.0f, 340.0f, y + 38.0f, UI_ALIGN_LEFT, BASIC_DIM, "Controllers 2 to 4: A to join, B to leave.");
+		}
 		break;
 	case _basic_screen_firefight:
 		if (!basic.odst_arena_count)
@@ -2441,11 +2727,71 @@ int h3_menu_basic_draw(void const *bounds)
 		list_draw(x, y, 260.0f, basic.odst_arena_count, focus, odst_arena_row);
 		text_draw(FALSE, 10.0f, 340.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Solo, on Normal. Dropships don't fly yet.");
 		break;
+	case _basic_screen_matchmaking:
+	{
+		struct h3_match_view view;
+		char names[8][32], value[64];
+		int leader = -1, members, k;
+		boolean on;
+
+		h3_match_view(&view);
+		on = view.state == _h3_match_searching || view.state == _h3_match_found;
+		snprintf(value, sizeof(value), "%s", view.state <= _h3_match_offline ? "LOCAL" : view.guest ? "XBOX LIVE (GUEST)" : "XBOX LIVE");
+		row_draw(x, y, 300.0f, focus == _basic_match_network, TRUE, "NETWORK", value);
+		snprintf(value, sizeof(value), "%s", view.chosen != NONE && view.state >= _h3_match_member ? view.playlist : "NOT AVAILABLE");
+		row_draw(x, y + 22.0f, 300.0f, focus == _basic_match_playlist, view.state == _h3_match_ready, "PLAYLIST", value);
+		row_draw(x, y + 44.0f, 300.0f, focus == _basic_match_start, view.state == _h3_match_ready || (on && view.can_cancel),
+			on ? "STOP SEARCHING" : "START MATCHMAKING", on && view.time[0] ? view.time : NULL);
+		wrapped_width_draw(x + 8.0f, y + 78.0f, 300.0f, 2, 10.0f, BASIC_DIM, view.playlist_line);
+		wrapped_width_draw(x + 8.0f, y + 112.0f, 300.0f, 3, 11.0f, view.state >= _h3_match_ready ? BASIC_WHITE : BASIC_DIM, view.status);
+		/* (the party, as the 360's roster beside the lobby: its leader marked; none, this player) */
+		text_draw(FALSE, 11.0f, 372.0f, y + 2.0f, UI_ALIGN_LEFT, BASIC_TEXT, "PARTY");
+		members = h3_match_party(names, 8, &leader);
+		if (members <= 0)
+		{
+			profile_name_of(profile_now(FALSE), names[0], sizeof(names[0]));
+			if (!names[0][0])
+				snprintf(names[0], sizeof(names[0]), "Player 1");
+			members = 1;
+			leader = 0;
+		}
+		for (k = 0; k < members; k++)
+		{
+			snprintf(line, sizeof(line), "%s%s", names[k], k == leader && members > 1 ? "  (Leader)" : "");
+			text_draw(FALSE, 11.0f, 380.0f, y + 24.0f + 18.0f * (float)k, UI_ALIGN_LEFT, BASIC_WHITE, line);
+		}
+		break;
+	}
+	case _basic_screen_playlists:
+		if (!h3_match_playlist_count())
+			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No Halo 3 playlists are on now.");
+		list_draw(x, y, 500.0f, h3_match_playlist_count(), focus, playlist_row);
+		if (!note_shown())
+		{
+			char name[H3_MATCH_NAME], detail[H3_MATCH_LINE];
+
+			h3_match_playlist(focus, name, sizeof(name), detail, sizeof(detail));
+			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, BASIC_DIM, detail);
+		}
+		break;
 	case _basic_screen_browser:
 		if (!basic.listed_count)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "Looking for games on the local network...");
 		list_draw(x, y, 500.0f, (short)basic.listed_count, focus, game_row);
 		break;
+	case _basic_screen_direct:
+	{
+		char const *status = h3_net_address_status();
+
+		list_draw(x, y, 500.0f, row_count(), focus, direct_row);
+		/* (under the list: the line being typed and how; else what the join by address last said) */
+		if (basic.address.on)
+			text_draw(FALSE, 10.0f, x + 8.0f, 395.0f, UI_ALIGN_LEFT, BASIC_DIM, "Type the host's address or name, with :port if it has one. Up and down change a character.");
+		else if (!note_shown())
+			wrapped_width_draw(x + 8.0f, 380.0f, 484.0f, 2, 10.0f, BASIC_DIM, status[0] ? status :
+				"Join a game by its host's address. An address is hidden once it is entered.");
+		break;
+	}
 	case _basic_screen_online:
 		if (!basic.online_count)
 			text_draw(FALSE, 11.0f, x + 8.0f, y + 4.0f, UI_ALIGN_LEFT, BASIC_DIM, "No Halo 3 games on the game list.");
@@ -2481,12 +2827,44 @@ int h3_menu_basic_draw(void const *bounds)
 		float px = x;
 
 		if (!(basic.screen == _basic_screen_lobby && h3_net_mode() == H3_NET_JOINED))
-			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ? "Join Game" :
-				basic.naming ? "Done" : "Select");
+			px = prompt_draw(px, 420.0f, UI_BUTTON_A, "ENTER", basic.screen == _basic_screen_browser || basic.screen == _basic_screen_online ||
+				(basic.screen == _basic_screen_direct && (basic.address.on || focus > 0)) ? "Join Game" : basic.naming ? "Done" : "Select");
 		/* (no ui.map: no Halo menus to go back to, so no B on the main screen) */
 		if (basic.screen != _basic_screen_main || !halo3_mode_without_ui_map())
 			prompt_draw(px, 420.0f, UI_BUTTON_B, "ESC", basic.screen == _basic_screen_main ? "Halo's Menus" : basic.screen == _basic_screen_lobby ? "Leave" :
-				basic.naming || basic.password.on ? "Cancel" : "Back");
+				basic.naming || basic.password.on || basic.address.on || (basic.screen == _basic_screen_direct && h3_net_address_looking()) ?
+				"Cancel" : basic.screen == _basic_screen_matchmaking && match_can_cancel() ? "Stop Searching" : "Back");
+	}
+	/* (a refused join's reason: a dialog over the screen, its lines wrapped, until A or B reads it) */
+	if (basic.dialog_on)
+	{
+		char const *at = basic.dialog;
+		float top = 180.0f;
+		long lines = 0;
+
+		rect_draw(0.0f, 0.0f, 640.0f, 480.0f, 0x00000090u);
+		rect_draw(110.0f, 150.0f, 420.0f, 170.0f, 0x0B1A30F8u);
+		rect_draw(110.0f, 150.0f, 420.0f, 1.0f, BASIC_LINE);
+		rect_draw(110.0f, 319.0f, 420.0f, 1.0f, BASIC_LINE);
+		text_draw(TRUE, 14.0f, 126.0f, 160.0f, UI_ALIGN_LEFT, BASIC_WHITE, JOIN_FAILED_TITLE);
+		/* (each of the reason's lines, wrapped; an empty line between its parts) */
+		while (*at && lines < 7)
+		{
+			char part[BASIC_NOTE];
+			long length = (long)strcspn(at, "\n");
+
+			snprintf(part, sizeof(part), "%.*s", (int)length, at);
+			if (part[0])
+				lines += wrapped_width_draw(126.0f, top + 14.0f * (float)lines, 388.0f, 7 - lines, 10.0f, BASIC_TEXT, part);
+			at += length;
+			if (*at == '\n')
+			{
+				at++;
+				if (*at == '\n')
+					lines++;
+			}
+		}
+		prompt_draw(126.0f, 298.0f, UI_BUTTON_A, "ENTER", "OK");
 	}
 	return TRUE;
 }

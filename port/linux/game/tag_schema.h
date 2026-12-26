@@ -359,7 +359,7 @@ extern struct tag_schema_definition const tag_schema_gbxmodel_schema;
 /* (its tools' overlapping blocks walked as their own where safe:
 _tag_schema_layout_overlaps_walked_bit) */
 extern struct tag_schema_layout const tag_schema_pc_layout;
-/* OpenSauce's (a map with an OpenSauce header: port/linux/game/opensauce_map.c),
+/* OpenSauce's (a map with an OpenSauce header: port/common/modes/opensauce/game/opensauce_map.c),
 tag_schema_opensauce.c: Halo PC's with OpenSauce's groups first and its
 memory upgrades */
 extern struct tag_schema_layout const tag_schema_opensauce_layout;
@@ -408,7 +408,7 @@ boolean tag_validate_tags_layout(
 	long file_length,
 	char const *map_name);
 
-/* (port/linux/game/forge_ai_tags.c, desktop builds) another map's tags, of
+/* (port/common/modes/forge/game/forge_ai_tags.c, desktop builds) another map's tags, of
 the Xbox's layout, at tag_header (copied off the tag cache, their pointers
 moved there), checked as tag_validate_tags checks a map's, with the loaded
 map's check state (for its structure bsps) kept as it was */

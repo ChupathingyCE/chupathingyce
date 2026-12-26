@@ -494,7 +494,7 @@ through as theirs do (cache_files.c loads its tags into its own tag cache,
 platform.h) */
 #include "halo_map_families.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
-#include "opensauce_maps.h" /* port: port/linux/game/opensauce_maps.c */
+#include "opensauce_maps.h" /* port: port/common/modes/opensauce/game/opensauce_maps.c */
 #ifdef HALO_CONSOLE_LOAD_TIMING
 #include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
 #endif
@@ -810,7 +810,7 @@ HANDLE cache_files_ce_map_file(
 /* port: whether a Custom Edition, HaloMD or Halo PC map (<name>@ce, ...) is
 there and not refused, opened as loading it would (ce_map_open); TRUE for
 any other map. The dedicated server asks before it plays one: a map refused
-as it loads stops on the damaged disc error (port/linux/host/dedicated.c) */
+as it loads stops on the damaged disc error (port/common/server/host/dedicated.c) */
 boolean cache_files_map_can_open(
 	const char *map_name)
 {
@@ -1613,7 +1613,7 @@ short cache_file_read(
 	}
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's AI characters' pixels and samples, kept from the
-	campaign map they came from (port/linux/game/forge_ai_tags.c), served at
+	campaign map they came from (port/common/modes/forge/game/forge_ai_tags.c), served at
 	once as an MCC map's are */
 	{
 		extern boolean forge_ai_tags_read(long tag_index, long offset, long size, void *buffer, boolean *read);

@@ -30,9 +30,11 @@ a starting location of the squad in bits 16..28), the index below.
 #include "cseries.h"
 #include "h3_campaign.h"
 #include "h3_survival.h"
+#include "h3_coop.h"
 #include "h3_auto_turret.h"
 #include "h3_vehicle_stall.h"
 boolean h3_spec_rules(void);
+boolean network_coop_active(void);
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -307,6 +309,8 @@ enum
 	_h3s_gp_get,            /* (ODST: gp_boolean_get, gp_integer_get - the campaign's progress, h3s_gp) */
 	_h3s_gp_set,            /* (ODST: gp_boolean_set, gp_integer_set) */
 	_h3s_survival_enabled,  /* (ODST: campaign_survival_enabled - Firefight asked for, h3_survival.c) */
+	_h3s_coop,              /* (game_is_cooperative: a co-op mission - h3_coop.c -, alone 0) */
+	_h3s_coop_count,        /* (game_coop_player_count, player_count: the players in it, alone 1) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -328,8 +332,8 @@ static struct
 	{ "ai_living_count", _h3s_ai_living_count }, { "ai_nonswarm_count", _h3s_ai_living_count },
 	{ "ai_spawn_count", _h3s_ai_spawn_count }, { "ai_living_fraction", _h3s_ai_living_fraction }, { "ai_strength", _h3s_ai_living_fraction },
 	{ "game_difficulty_get", _h3s_game_difficulty }, { "game_difficulty_get_real", _h3s_game_difficulty },
-	{ "game_is_cooperative", _h3s_zero }, { "ai_allegiance_broken", _h3s_zero }, { "game_insertion_point_get", _h3s_insertion_point }, { "game_coop_player_count", _h3s_one },
-	{ "player_count", _h3s_one },
+	{ "game_is_cooperative", _h3s_coop }, { "ai_allegiance_broken", _h3s_zero }, { "game_insertion_point_get", _h3s_insertion_point }, { "game_coop_player_count", _h3s_coop_count },
+	{ "player_count", _h3s_coop_count },
 	{ "ai_allegiance", _h3s_ai_allegiance }, { "ai_grenades", _h3s_ai_grenades },
 	{ "switch_zone_set", _h3s_switch_zone_set }, { "current_zone_set", _h3s_current_zone_set },
 	{ "current_zone_set_fully_active", _h3s_current_zone_set },
@@ -1128,6 +1132,8 @@ static void run_event(char const *kind, char const *format, ...);
 static boolean devices_bound(long name);
 static void stand_in_shield_set(long name, float value, char const *who);
 static void equipment_give(short profile, boolean reset, char const *who);
+static void equipment_step(long packed, boolean reset, char const *who);
+static long player_slot_unit(short slot);
 static void equipment_spawn_check(void);
 static boolean group_initial_on(void);
 static void groups_gather(struct h3_cache *cache, unsigned long scenario);
@@ -1896,15 +1902,63 @@ static boolean player_position(real_point3d *point)
 	return TRUE;
 }
 
+/* the unit of the player the scripts call player<slot>: the first local
+player's for 0 (as player_position), co-op's for the rest (h3_coop.c) */
+static long player_slot_unit(short slot)
+{
+	long player, unit;
+
+	if (slot > 0)
+		return h3_coop_player_unit(slot);
+	player = local_player_get_player_index(0);
+	unit = player != NONE ? player_get(player)->unit_index : NONE;
+	return unit != NONE && object_try_and_get(unit) ? unit : NONE;
+}
+
 /* whether the player is in a trigger volume: his origin (the
 feet) or his middle (the bounding sphere's centre, as Halo 3 tests an
 object) - 020's cave_a_start_trig starts a little over the floor, and the
 player stood in its middle with his feet under it: before, his origin
 alone, and the mission waited. HALO_H3_VOLUME_FEET=1: the origin alone */
+static boolean unit_in_volume(long unit, long volume);
+
 static boolean player_in_volume(long volume)
 {
 	long player = local_player_get_player_index(0);
 	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+
+	return unit_in_volume(unit, volume);
+}
+
+/* (co-op) the players in a trigger volume: any of them - volume_test_players
+-, or all those alive - volume_test_players_all; alone, the player's
+(player_in_volume) */
+static boolean players_in_volume(long volume, boolean all)
+{
+	short slot, alive = 0;
+
+	if (!h3_coop_active())
+		return player_in_volume(volume);
+	for (slot = 0; slot < H3_COOP_MAXIMUM_PLAYERS; slot++)
+	{
+		long unit = player_slot_unit(slot);
+
+		if (unit == NONE || TEST_FLAG(object_get(unit)->object.damage_flags, _object_dead_bit))
+			continue;
+		alive++;
+		if (unit_in_volume(unit, volume))
+		{
+			if (!all)
+				return TRUE;
+		}
+		else if (all)
+			return FALSE;
+	}
+	return all && alive > 0;
+}
+
+static boolean unit_in_volume(long unit, long volume)
+{
 	real_point3d point;
 
 	if (unit == NONE || !object_try_and_get(unit))
@@ -2505,67 +2559,83 @@ static boolean player_get_index(unsigned char const *e, long *index)
 	return TRUE;
 }
 
-/* whether an object expression is the player's: the missions' static
-scripts player0..player3 ((unit (list_get (players) n))), (players), or
-(unit ..) of one of those - this engine has one player, player0 */
-static boolean expression_is_player(unsigned char const *e, int depth)
+/* which player an object expression names: the missions' static scripts
+player0..player3 ((unit (list_get (players) n))) - ODST's player_00.. -,
+(player_get n) on ODST's, (unit ..) or (object_get_parent ..) of one of those:
+0 to 3; (players): H3S_PLAYERS_ALL; NONE no player */
+#define H3S_PLAYERS_ALL 4
+
+static short expression_player_slot(unsigned char const *e, int depth)
 {
 	long script;
 
 	if (!e || depth > 4)
-		return FALSE;
+		return NONE;
 	script = expression_script(e);
 	if (script != NONE)
-		return !strcmp(h3s.scripts[script].name, "player0") || !strcmp(h3s.scripts[script].name, "player_00");
+	{
+		char const *n = h3s.scripts[script].name;
+
+		if (!strncmp(n, "player_0", 8) && n[8] >= '0' && n[8] <= '3' && !n[9])
+			return (short)(n[8] - '0');
+		if (!strncmp(n, "player", 6) && n[6] >= '0' && n[6] <= '3' && !n[7])
+			return (short)(n[6] - '0');
+		return NONE;
+	}
 	if (expression_is_group(e))
 	{
 		unsigned char const *name = expression_at(get32(e + 0x10));
 		char const *text = name ? expression_text(name) : "";
 
 		if (!strcmp(text, "players"))
-			return TRUE;
+			return H3S_PLAYERS_ALL;
 		if (!strcmp(text, "unit") || !strcmp(text, "object_get_parent"))
-			return expression_is_player(expression_at(expression_next(name)), depth + 1);
+			return expression_player_slot(expression_at(expression_next(name)), depth + 1);
 		if (h3s_odst && !strcmp(text, "player_get"))
 		{
 			long index;
 
-			return player_get_index(e, &index) && index == 0;
+			return player_get_index(e, &index) && index >= 0 && index < 4 ? (short)index : NONE;
 		}
 	}
-	return FALSE;
+	return NONE;
 }
 
-/* a co-op player's: the static scripts player1..player3 (player_01..), (unit ..) of one */
+/* whether an object expression is the player's: player0, (players), or (unit
+..) of one of those; in co-op (h3_coop.c) player1..player3 too, each the
+player of that number. Alone this engine has one player, player0 */
+static boolean expression_is_player(unsigned char const *e, int depth)
+{
+	short slot = expression_player_slot(e, depth);
+
+	return slot == 0 || slot == H3S_PLAYERS_ALL || (slot > 0 && slot < H3S_PLAYERS_ALL && h3_coop_active());
+}
+
+/* a co-op player's - player1..player3 (player_01..), (unit ..) of one - when
+there is no co-op: players this engine does not have */
 static boolean expression_is_other_player(unsigned char const *e, int depth)
 {
-	long script;
+	short slot = expression_player_slot(e, depth);
 
-	if (!e || depth > 4)
-		return FALSE;
-	script = expression_script(e);
-	if (script != NONE)
-	{
-		char const *n = h3s.scripts[script].name;
+	return slot > 0 && slot < H3S_PLAYERS_ALL && !h3_coop_active();
+}
 
-		return !strcmp(n, "player1") || !strcmp(n, "player2") || !strcmp(n, "player3") || !strcmp(n, "player_01") || !strcmp(n, "player_02") ||
-			!strcmp(n, "player_03");
-	}
-	if (expression_is_group(e))
-	{
-		unsigned char const *name = expression_at(get32(e + 0x10));
-		char const *text = name ? expression_text(name) : "";
+/* the player number of an object expression that is the player's
+(expression_is_player): 0 for player0 and (players), else its own */
+static short expression_player_number(unsigned char const *e)
+{
+	short slot = expression_player_slot(e, 0);
 
-		if (!strcmp(text, "unit") || !strcmp(text, "object_get_parent"))
-			return expression_is_other_player(expression_at(expression_next(name)), depth + 1);
-		if (h3s_odst && !strcmp(text, "player_get"))
-		{
-			long index;
+	return slot > 0 && slot < H3S_PLAYERS_ALL ? slot : 0;
+}
 
-			return player_get_index(e, &index) && index > 0 && index < 4;
-		}
-	}
-	return FALSE;
+/* the unit of the player an expression that is the player's names (NONE: none) */
+static long expression_player_unit(unsigned char const *e)
+{
+	short number = expression_player_number(e);
+	long player = number > 0 ? h3_coop_player_index(number) : local_player_get_player_index(0);
+
+	return player != NONE ? player_get(player)->unit_index : NONE;
 }
 
 static long squad_living(long squad);
@@ -2583,11 +2653,7 @@ static long expression_object_unit(unsigned char const *e)
 	if (!e)
 		return NONE;
 	if (expression_is_player(e, 0))
-	{
-		long player = local_player_get_player_index(0);
-
-		return player != NONE ? player_get(player)->unit_index : NONE;
-	}
+		return expression_player_unit(e);
 	if (!expression_is_group(e) || !(name = expression_at(get32(e + 0x10))))
 		return NONE;
 	text = expression_text(name);
@@ -2622,9 +2688,9 @@ static boolean expression_object_position(unsigned char const *e, real_point3d *
 {
 	long unit;
 
-	if (e && expression_is_player(e, 0))
+	if (e && expression_is_player(e, 0) && expression_player_number(e) == 0)
 		return player_position(point);
-	if ((unit = expression_object_unit(e)) == NONE)
+	if ((unit = expression_object_unit(e)) == NONE || !object_try_and_get(unit))
 		return FALSE;
 	object_get_origin(unit, point);
 	return TRUE;
@@ -3091,6 +3157,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 		if (!volume)
 			return FALSE;
+		/* (co-op: any player in it, or with volume_test_players_all every one alive) */
+		if (h3_coop_active())
+		{
+			unsigned char const *head = expression_at(get32(e + 0x10));
+
+			*value = players_in_volume((long)(short)(get32(volume + 0x10) & 0xFFFF), head && !strcmp(expression_text(head),
+				"volume_test_players_all")) ? 1.0f : 0.0f;
+			return TRUE;
+		}
 		*value = player_position(&point) && player_in_volume((long)(short)(get32(volume + 0x10) & 0xFFFF)) ? 1.0f : 0.0f;
 		return TRUE;
 	}
@@ -3133,6 +3208,16 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 			else
 				return FALSE;
 			*value = volume_holds((long)(short)(get32(volume + 0x10) & 0xFFFF), &point) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		/* (co-op: (players) any player in it - every one alive for volume_test_objects_all -, player1..3 that one) */
+		if (h3_coop_active())
+		{
+			unsigned char const *head = expression_at(get32(e + 0x10));
+			long v = (long)(short)(get32(volume + 0x10) & 0xFFFF);
+
+			*value = expression_player_slot(object, 0) == H3S_PLAYERS_ALL ? (players_in_volume(v, head && !strcmp(expression_text(head),
+				"volume_test_objects_all")) ? 1.0f : 0.0f) : unit_in_volume(player_slot_unit(expression_player_number(object)), v) ? 1.0f : 0.0f;
 			return TRUE;
 		}
 		*value = player_position(&point) && player_in_volume((long)(short)(get32(volume + 0x10) & 0xFFFF)) ? 1.0f : 0.0f;
@@ -3273,7 +3358,8 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 		if (!list || !expression_is_player(list, 0))
 			return FALSE;
-		*value = 1.0f;
+		/* ((players): the players in the mission - co-op's, alone one; player0..3: one) */
+		*value = expression_player_slot(list, 0) == H3S_PLAYERS_ALL ? (float)h3_coop_player_count() : 1.0f;
 		return TRUE;
 	}
 	case _h3s_any_players_in_vehicle:
@@ -3281,10 +3367,19 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		long player = local_player_get_player_index(0);
 		long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
 		struct object_datum *object = player_unit != NONE ? object_try_and_get(player_unit) : NULL;
+		short slot;
 
 		if (!object)
 			return FALSE;
 		*value = object->object.parent_object_index != NONE ? 1.0f : 0.0f;
+		/* (co-op: any of the players) */
+		for (slot = 1; slot < H3_COOP_MAXIMUM_PLAYERS && *value == 0.0f && h3_coop_active(); slot++)
+		{
+			long unit = player_slot_unit(slot);
+
+			if (unit != NONE && object_get(unit)->object.parent_object_index != NONE)
+				*value = 1.0f;
+		}
 		return TRUE;
 	}
 	case _h3s_device_group_get:
@@ -3339,6 +3434,9 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 			*value = 0.0f;
 			return TRUE;
 		}
+		/* (co-op: player1..3's own unit) */
+		if (unit && expression_player_number(unit) > 0 && expression_is_player(unit, 0))
+			player_unit = expression_player_unit(unit);
 		if (!unit || !expression_is_player(unit, 0) || player_unit == NONE || !(object = object_try_and_get(player_unit)))
 			return FALSE;
 		*value = object->object.parent_object_index != NONE ? 1.0f : 0.0f;
@@ -3550,11 +3648,9 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		struct unit_datum *datum;
 		short k;
 
-		if (!unit || !weapon || !expression_is_player(unit, 0) || player == NONE || (u = player_get(player)->unit_index) == NONE ||
-			!object_try_and_get(u))
-		{
+		(void)player;
+		if (!unit || !weapon || !expression_is_player(unit, 0) || (u = expression_player_unit(unit)) == NONE || !object_try_and_get(u))
 			return FALSE;
-		}
 		want = expression_text(weapon);
 		slash = strrchr(want, '\\');
 		want = slash ? slash + 1 : want;
@@ -3583,11 +3679,14 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		real_vector3d facing;
 		float degrees = 30.0f, d[3], length;
 
-		if (!viewer || !target || !expression_is_player(viewer, 0) || player == NONE || (u = player_get(player)->unit_index) == NONE ||
-			!object_try_and_get(u) || !player_position(&eye))
-		{
+		(void)player;
+		if (!viewer || !target || !expression_is_player(viewer, 0) || (u = expression_player_unit(viewer)) == NONE || !object_try_and_get(u))
 			return FALSE;
-		}
+		/* (player1..3 in co-op: from where that one stands) */
+		if (expression_player_number(viewer) > 0)
+			object_get_origin(u, &eye);
+		else if (!player_position(&eye))
+			return FALSE;
 		if (name && !strcmp(expression_text(name), "objects_can_see_flag"))
 		{
 			long flag = expression_index(target);
@@ -3646,6 +3745,12 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		return TRUE;
 	case _h3s_one:
 		*value = 1.0f;
+		return TRUE;
+	case _h3s_coop:
+		*value = h3_coop_active() ? 1.0f : 0.0f;
+		return TRUE;
+	case _h3s_coop_count:
+		*value = (float)h3_coop_player_count();
 		return TRUE;
 	default:
 		return FALSE;
@@ -3970,8 +4075,10 @@ static void flatten(unsigned long datum, int depth)
 		unsigned char const *profile = unit ? expression_at(expression_next(unit)) : NULL;
 		long index = profile ? expression_index(profile) : NONE;
 
-		if (unit && expression_is_player(unit, 0) && index >= 0 && !(getenv("HALO_H3_ADD_EQUIPMENT") && !atoi(getenv("HALO_H3_ADD_EQUIPMENT"))))
-			step_add(_step_equipment, index, expression_at(expression_next(profile)) ? (long)expression_next(profile) : (long)0xFFFFFFFFUL);
+		/* (co-op: player1..3's - and (players) every player's -, the player's number over the profile's: equipment_step) */
+		if (unit && expression_is_player(unit, 0) && index >= 0 && index < 0x10000 && !(getenv("HALO_H3_ADD_EQUIPMENT") && !atoi(getenv("HALO_H3_ADD_EQUIPMENT"))))
+			step_add(_step_equipment, index | (h3_coop_active() ? (long)expression_player_slot(unit, 0) << 16 : 0L),
+				expression_at(expression_next(profile)) ? (long)expression_next(profile) : (long)0xFFFFFFFFUL);
 		break;
 	}
 	case _h3s_object_set_shield:
@@ -4027,8 +4134,9 @@ static void flatten(unsigned long datum, int depth)
 			name && !strcmp(expression_text(name), "unit") && expression_is_player(object, 0) &&
 			expression_script(expression_at(expression_next(name))) != NONE;
 
+		/* (co-op: player1..3 too, each to its own flag) */
 		if (player0 && flag >= 0 && flag < h3s.flag_count)
-			step_add(_step_teleport, flag, 0);
+			step_add(_step_teleport, flag, expression_player_number(object));
 		break;
 	}
 	case _h3s_reserve_seat:
@@ -4216,7 +4324,7 @@ static void flatten(unsigned long datum, int depth)
 		break;
 	case _h3s_unit_exit_vehicle:
 		if (expression_at(argument) && expression_is_player(expression_at(argument), 0))
-			step_add(_step_player_exit, 0, 0);
+			step_add(_step_player_exit, expression_player_number(expression_at(argument)), 0);
 		break;
 	case _h3s_volume_teleport:
 	{
@@ -4234,7 +4342,7 @@ static void flatten(unsigned long datum, int depth)
 		long index = point && (get16(point + 6) & 0xFF) == H3S_EXPRESSION_VALUE ? point_named(expression_text(point)) : NONE;
 
 		if (object && expression_is_player(object, 0) && index != NONE)
-			step_add(_step_ai_point_teleport, index, 0);
+			step_add(_step_ai_point_teleport, index, expression_player_number(object));
 		break;
 	}
 	case _h3s_vehicle_unload:
@@ -5018,10 +5126,10 @@ static boolean teleport_switch(long bsp);
 when the flag is in the structure BSP made now (an insertion point's,
 after a cutscene: a flag in another BSP waits for the harness or the
 player - he is not put outside the level). HALO_H3_TELEPORT=0: none */
-static void h3s_player_teleport(long flag, char const *who)
+static void h3s_player_teleport(long flag, char const *who, short slot, short behind)
 {
 	long player = local_player_get_player_index(0);
-	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	long unit = slot > 0 ? player_slot_unit(slot) : player != NONE ? player_get(player)->unit_index : NONE;
 	float p[3];
 	long bsp;
 	real_point3d place;
@@ -5035,7 +5143,8 @@ static void h3s_player_teleport(long flag, char const *who)
 	bsp = h3s.zone_set >= 0 && h3s.zone_set < h3s.zone_set_count ? h3_level_point_bsp(p, h3s.zone_set_bsps[h3s.zone_set]) : NONE;
 	if (bsp == NONE)
 		bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL);
-	if (bsp != NONE && h3_level_parts_on() && bsp != h3_level_parts_installed() && !h3s.switching &&
+	/* (the first player's teleport alone switches the level's part: co-op's others follow into the one made) */
+	if (slot == 0 && bsp != NONE && h3_level_parts_on() && bsp != h3_level_parts_installed() && !h3s.switching &&
 		!(HALO_ENV_TICK("HALO_H3_TELEPORT_SWITCH") && !atoi(HALO_ENV_TICK("HALO_H3_TELEPORT_SWITCH"))))
 	{
 		long from = h3_level_parts_installed();
@@ -5069,9 +5178,21 @@ static void h3s_player_teleport(long flag, char const *who)
 	place.x = p[0], place.y = p[1], place.z = p[2] + 0.1f;
 	forward.i = (float)cos(h3s.flags[flag][3]), forward.j = (float)sin(h3s.flags[flag][3]), forward.k = 0.0f;
 	up.i = 0.0f, up.j = 0.0f, up.k = 1.0f;
+	/* (co-op: several players sent to one flag stand in a row behind it, where the level is) */
+	if (behind > 0)
+	{
+		real_point3d back;
+
+		point_from_line3d(&place, &forward, -0.6f * (float)behind, &back);
+		if (scenario_leaf_index_from_point(&back) != NONE)
+			place = back;
+	}
 	object_set_position(unit, &place, &forward, &up);
 	h3s.teleports++;
-	run_event("teleport", "%s: the player to the flag at %.1f %.1f %.1f", who, p[0], p[1], p[2]);
+	if (slot > 0)
+		run_event("teleport", "%s: co-op player %d to the flag at %.1f %.1f %.1f", who, (int)slot, p[0], p[1], p[2]);
+	else
+		run_event("teleport", "%s: the player to the flag at %.1f %.1f %.1f", who, p[0], p[1], p[2]);
 }
 
 /* ---------- private code: the scripts' sound calls (h3_sound1.c plays them) */
@@ -5858,7 +5979,7 @@ static void script_run_steps(long script, long tick)
 
 			if ((unsigned long)step->b != 0xFFFFFFFFUL && !evaluate((unsigned long)step->b, &reset, 0))
 				reset = 1.0f;
-			equipment_give((short)step->a, reset != 0.0f, s->name);
+			equipment_step(step->a, reset != 0.0f, s->name);
 			s->pc++;
 			break;
 		}
@@ -5868,7 +5989,7 @@ static void script_run_steps(long script, long tick)
 			s->pc++;
 			break;
 		case _step_teleport:
-			h3s_player_teleport(step->a, s->name);
+			h3s_player_teleport(step->a, s->name, (short)step->b, 0);
 			s->pc++;
 			break;
 		case _step_vignette:
@@ -6074,7 +6195,7 @@ static void script_run_steps(long script, long tick)
 		case _step_player_exit:
 		{
 			long player = local_player_get_player_index(0);
-			long unit = player != NONE ? player_get(player)->unit_index : NONE;
+			long unit = step->a > 0 ? player_slot_unit((short)step->a) : player != NONE ? player_get(player)->unit_index : NONE;
 
 			if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index != NONE)
 			{
@@ -6088,15 +6209,28 @@ static void script_run_steps(long script, long tick)
 		{
 			real_point3d here;
 
+			short slot, behind = 0;
+
 			if (player_position(&here) && !volume_holds(step->a, &here))
-				h3s_player_teleport(step->b, s->name);
+				h3s_player_teleport(step->b, s->name, 0, behind++);
+			/* (co-op: each other player outside it too, a step behind the one before) */
+			for (slot = 1; slot < H3_COOP_MAXIMUM_PLAYERS && h3_coop_active(); slot++)
+			{
+				long unit = player_slot_unit(slot);
+
+				if (unit == NONE)
+					continue;
+				object_get_origin(unit, &here);
+				if (!volume_holds(step->a, &here))
+					h3s_player_teleport(step->b, s->name, slot, behind++);
+			}
 			s->pc++;
 			break;
 		}
 		case _step_ai_point_teleport:
 		{
 			long player = local_player_get_player_index(0);
-			long unit = player != NONE ? player_get(player)->unit_index : NONE;
+			long unit = step->b > 0 ? player_slot_unit((short)step->b) : player != NONE ? player_get(player)->unit_index : NONE;
 			float const *p = h3sv.points[step->a].position;
 
 			if (unit != NONE && object_try_and_get(unit) && h3_level_point_bsp(p, 0xFFFFFFFFUL) ==
@@ -6632,11 +6766,23 @@ static void mission_won_update(void)
 	run_event("next", "%s won: the next mission, %s", h3s.map, next);
 	platform_log("h3 campaign: %s won: the next mission, %s, is loaded", h3s.map, next);
 	h3_memory_report("the mission won, the next asked for");
+	/* (a network co-op game's host: every machine back to the lobby with the next mission set there, as this
+	engine's co-op round won does - a level change here alone would leave the joiners on the old one) */
+	if (network_coop_active() && game_connection() == _game_connection_network_server)
+	{
+		void network_game_server_port_cooperative_won(char const *next_map);
+
+		platform_log("h3 campaign: network co-op: %s won: the lobby with %s next", h3s.map, level);
+		network_game_server_port_cooperative_won(level);
+		return;
+	}
 	main_set_map_name(level);
 }
 
 /* (a test: HALO_H3_TEST_DIE=s[,s..]) the player killed at those seconds of
-the mission's clock, to see a death go back to the last checkpoint */
+the mission's clock, to see a death go back to the last checkpoint. In co-op
+s:n kills player n (0 to 3) and s:a every player: a death beside living
+teammates, and all of them dead */
 static void test_death(void)
 {
 	char const *setting = HALO_ENV_TICK("HALO_H3_TEST_DIE");
@@ -6650,13 +6796,30 @@ static void test_death(void)
 	{
 		/* (each once: after the revert the clock passes it again) */
 		static long fired_through = -1;
+		char const *colon = strchr(at, ':'), *comma = strchr(at, ',');
 
 		if (atol(at) * 30 == h3s.clock && h3s.clock > fired_through)
 		{
 			fired_through = h3s.clock;
+			hs_compile_and_evaluate("cheat_deathless_player 0");
+			if (colon && (!comma || colon < comma))
+			{
+				short slot;
+
+				for (slot = 0; slot < H3_COOP_MAXIMUM_PLAYERS; slot++)
+				{
+					long u = player_slot_unit(slot);
+
+					if (u == NONE || (colon[1] != 'a' && colon[1] - '0' != slot))
+						continue;
+					platform_log("h3 campaign: test: player %d killed at %ld s (last checkpoint: tick %ld)", (int)slot, h3s.clock / 30, h3s.checkpoint.tick);
+					run_event("test", "player %d killed", (int)slot);
+					unit_kill(u);
+				}
+				continue;
+			}
 			platform_log("h3 campaign: test: the player killed at %ld s (last checkpoint: tick %ld)", h3s.clock / 30, h3s.checkpoint.tick);
 			run_event("test", "the player killed");
-			hs_compile_and_evaluate("cheat_deathless_player 0");
 			unit_kill(unit);
 		}
 	}
@@ -10038,6 +10201,7 @@ void h3_campaign_update(void)
 		checkpoint_take();
 	}
 	test_death();
+	h3_coop_update();
 	h3_survival_over_update();
 	/* (not before a player stands in the level) */
 	if (!player_position(&point))
@@ -10920,6 +11084,42 @@ static void campaign_kills_update(void)
 	unit_kill(unit);
 }
 
+/* (co-op, h3_coop.c) player1..3 killed in a kill trigger volume the scripts
+have not disabled, or below the made structure BSP's world bounds, as the
+first player is (campaign_kills_update); the shared engine respawns them
+beside a living teammate. With cheat_deathless_player: left alone */
+static void campaign_kills_coop_update(void)
+{
+	struct structure_bsp *bsp = global_structure_bsp_get();
+	short slot;
+
+	if (!h3_coop_active() || !bsp || h3s.switching || cheat.deathless_player)
+		return;
+	for (slot = 1; slot < H3_COOP_MAXIMUM_PLAYERS; slot++)
+	{
+		long unit = player_slot_unit(slot), k, in = NONE;
+		struct object_datum *object = unit != NONE ? object_get(unit) : NULL;
+		real_point3d center;
+		boolean below;
+
+		if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			continue;
+		center = object->object.bounding_sphere_center;
+		if (object->object.parent_object_index != NONE && object_try_and_get(object->object.parent_object_index))
+			center = object_get(object->object.parent_object_index)->object.bounding_sphere_center;
+		for (k = 0; k < h3k.count && in == NONE; k++)
+			if (h3k.index[k] >= 0 && h3k.index[k] < H3S_MAXIMUM_VOLUMES && !h3s.kill_volume_off[h3k.index[k]] && kill_volume_holds(&h3k.volumes[k], &center))
+				in = k;
+		below = h3_out_of_world_on() && center.z < bsp->world_bounds.z0 - 5.0f;
+		if (in == NONE && !below)
+			continue;
+		h3k.campaign_kills++;
+		run_event("death", "co-op player %d killed: %s%s at %.1f %.1f %.1f (structure BSP %d)", (int)slot, below ? "below the world" : "kill volume ",
+			below ? "" : h3k.volumes[in].name, center.x, center.y, center.z, (int)global_structure_bsp_index);
+		unit_kill(unit);
+	}
+}
+
 /* a game type's flag, ball or bomb is never deleted here: the engine holds it by index and halts the host when one goes
 ("weapon_is_flag" in object_delete). Its game type takes it home once it has lain untouched for its time: made so at once
 for one a kill volume has (INFERRED: as Halo 3's objectives do; not measured) */
@@ -10987,6 +11187,7 @@ void h3_kill_volumes_update(void)
 	if (!h3k.multiplayer)
 	{
 		campaign_kills_update();
+		campaign_kills_coop_update();
 		return;
 	}
 	recycling_update();
@@ -11355,6 +11556,18 @@ void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
 void h3_campaign_gather_machines(struct h3_cache *cache)
 {
 	(void)cache;
+}
+
+boolean h3_campaign_net_group_entry(int which, unsigned char *entry)
+{
+	(void)which;
+	(void)entry;
+	return FALSE;
+}
+
+void h3_campaign_net_group_told(unsigned char const *entry)
+{
+	(void)entry;
 }
 
 boolean h3_campaign_squad_named(long h3_squad)

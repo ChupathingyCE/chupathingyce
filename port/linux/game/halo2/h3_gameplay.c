@@ -730,6 +730,7 @@ static void gr_update(void)
 #include "mcc_campaign.h"
 
 boolean halo3_mode_active(void);
+long (dual_wield_left_weapon)(long unit_index);
 
 /* (weapons.c's own TU-local block element: the graph's first-person set) */
 struct animation_graph_first_person_weapon_animations
@@ -772,8 +773,12 @@ static short rl_chamber_ticks(struct weapon_definition *definition)
 4 event there: the frame the weapon may fire again); FALSE if it has none, is
 a shotgun (a round a reload) or the rule is off (HALO_H3_RELOAD_KEY=0). The
 frames are the holder's own: an Elite reloads by its arms' graph, its battle
-rifle ready at 40, not the Spartan's 51 */
-static boolean rl_frames(long weapon_index, short *frames, short *key, short *fire, short *end)
+rifle ready at 40, not the Spartan's 51. A weapon held by a unit with a weapon
+in each hand reloads by its graph's dual wielded set ("first_person:dual:"),
+where the graph has one - the files' longer reload (INFERRED from the single
+weapon's rule: a dual wielded reload is not measured yet). *single: the held
+alone set's length, the one weapons.c timed the reload by */
+static boolean rl_frames(long weapon_index, short *frames, short *key, short *fire, short *end, short *single)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
 	struct weapon_definition *h3_first_person_definition(struct weapon_datum const *weapon);
@@ -798,6 +803,18 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	if (index == NONE || index >= graph->animations.count)
 		return FALSE;
 	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+	*single = animation->frame_count;
+	if (graph->first_person_weapon_animations.count > 1 && weapon->object.parent_object_index != NONE &&
+		(dual_wield_left_weapon)(weapon->object.parent_object_index) != NONE)
+	{
+		struct animation_graph_first_person_weapon_animations *dual =
+			TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 1, struct animation_graph_first_person_weapon_animations);
+		short dual_index = dual && dual->animations.count > _first_person_weapon_animation_reload_while_empty ?
+			animation_graph_animation_index_get(&dual->animations)[_first_person_weapon_animation_reload_while_empty].animation_index : NONE;
+
+		if (dual_index != NONE && dual_index < graph->animations.count)
+			animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, dual_index, struct animation);
+	}
 	*frames = animation->frame_count;
 	*key = animation->private_key_frame_index;
 	*fire = animation->private_second_key_frame_index;
@@ -834,10 +851,10 @@ the tick it ends on to chamber, and the weapon's own chamber animation's
 ticks (the magnum 4), before it fires again. */
 short h3_gameplay_reload_ticks(long weapon_index, short magazine_index, short ticks)
 {
-	short frames, key, fire, end;
+	short frames, key, fire, end, single;
 
 	(void)magazine_index;
-	if (!rl_frames(weapon_index, &frames, &key, &fire, &end) || ticks != frames)
+	if (!rl_frames(weapon_index, &frames, &key, &fire, &end, &single) || ticks != single)
 		return ticks;
 	return end;
 }
@@ -855,9 +872,9 @@ void h3_gameplay_reload_update(long weapon_index, short magazine_index)
 	struct weapon_magazine *magazine = magazine_index >= 0 && magazine_index < 2 && magazine_index < definition->weapon.magazines.count ?
 		&weapon->weapon.magazines[magazine_index] : NULL;
 	struct weapon_magazine_definition *m;
-	short frames, key, fire, end, rounds_to_load, rounds_loaded;
+	short frames, key, fire, end, single, rounds_to_load, rounds_loaded;
 
-	if (!magazine || !rl_frames(weapon_index, &frames, &key, &fire, &end) || magazine->original_time != end ||
+	if (!magazine || !rl_frames(weapon_index, &frames, &key, &fire, &end, &single) || magazine->original_time != end ||
 		magazine->state_timer != magazine->original_time - key)
 		return;
 	m = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, magazine_index, struct weapon_magazine_definition);
@@ -1132,6 +1149,22 @@ static void gp_line(long unit_index, struct unit_datum *unit, char const *why)
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[0] : 0,
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[1] : 0,
 		(int)unit->unit.current_grenade_index);
+	/* (the weapon in his left hand, h2_dual_wield.c) */
+	{
+		long left = (dual_wield_left_weapon)(unit_index);
+		struct weapon_datum *l = left != NONE ? weapon_try_and_get(left) : NULL;
+
+		if (l)
+		{
+			char const *name = tag_get_name(l->definition_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			platform_log("gp %ld%s%s: left %s ld %d tot %d mag %d/%d st %d/%d trig %d/%d heat %.3f age %.3f", (long)game_time_get(),
+				why[0] ? " " : "", why, slash ? slash + 1 : name, (int)l->weapon.magazines[0].rounds_loaded,
+				(int)l->weapon.magazines[0].rounds_total, (int)l->weapon.magazines[0].state, (int)l->weapon.magazines[0].state_timer,
+				(int)l->weapon.state, (int)l->weapon.state_timer, (int)l->weapon.triggers[0].state,
+				(int)l->weapon.triggers[0].state_timer, l->weapon.heat, l->weapon.age);
+		}
+	}
 	/* (the vehicle he sits in - its position and speed) */
 	if (unit->object.parent_object_index != NONE)
 	{
@@ -4126,6 +4159,8 @@ boolean h3_gameplay_powerup_take(long player_index, long unit_index, long defini
 	return TRUE;
 }
 
+real h3_gametypes_speed_scale(long player_index);
+
 real h3_gameplay_powerup_speed(long player_index, long unit_index)
 {
 	long slot = player_index & 0xFFFF;
@@ -4134,8 +4169,10 @@ real h3_gameplay_powerup_speed(long player_index, long unit_index)
 	Halo 1 game after a Halo 3 one could meet its entry) */
 	if (!h3_level_direct_loaded())
 		return 1.0f;
-	return slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
-		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
+	/* (and the share of a built-in variant's trait sets: every player's, the carrier's - h3_gametypes.c) */
+	return (slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
+		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f) *
+		h3_gametypes_speed_scale(player_index);
 }
 
 /* ---------- the powerups' return
@@ -4574,6 +4611,16 @@ boolean h3_gameplay_score_in_seconds(void)
 	return h3_level_direct_loaded() && variant &&
 		(variant->game_engine_index == game_engine_king || variant->game_engine_index == game_engine_oddball) &&
 		((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] == H3_SCORE_SECONDS_MARK;
+}
+
+/* (h3_gametypes.c, a built-in variant of King or Oddball starting on a Halo 3 level, every machine) its score to win
+is the settings' points, counted in seconds */
+void h3_gameplay_score_seconds_set(struct game_variant *variant, long points)
+{
+	if (!variant || points <= 0 || (variant->game_engine_index != game_engine_king && variant->game_engine_index != game_engine_oddball))
+		return;
+	variant->universal_variant.score_to_win = points;
+	((byte *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = H3_SCORE_SECONDS_MARK;
 }
 
 /* A Halo 3 level's stock game types play by Halo 3's own default variants of

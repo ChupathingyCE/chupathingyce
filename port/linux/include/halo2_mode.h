@@ -75,8 +75,16 @@ mode's HALO3_MODE_TAG_CACHE_SIZE, else halo_size - asked for before the
 first allocation, the same all run */
 unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
 /* (Halo 3 mode only: its missions' tags and a structure BSP's part; no more
-than physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
-#define HALO3_MODE_TAG_CACHE_SIZE 0x6000000UL
+than physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE. 96 MB, and more in
+the 64-bit desktop clients: halo_port_capacity.h, a Halo 3 level's room) */
+#include "halo_port_capacity.h"
+#define HALO3_MODE_TAG_CACHE_SIZE HALO_PORT_H3_TAG_CACHE_SIZE
+
+/* (cache_files.c) the tag cache's fill before a map's tags and around its
+structure BSPs, size bytes at start: TRUE when Halo 3 mode did it (the
+64-bit desktop clients' larger tag cache, cleared only as far as levels
+have written: halo2_mode.c), FALSE for the loader to fill them with 0xCD */
+boolean halo3_mode_tag_cache_fill(void *tag_cache, void *start, unsigned long size);
 
 /* (halo_port_capacity.h) the game state's address: Halo 2 mode's, above its
 tag cache, else halo_base */
@@ -196,6 +204,12 @@ private, link-local or loopback - network_rules_address_is_local); online
 games not yet (the player is told) */
 struct network_game_client;
 boolean halo2_mode_join_refused(char const *map_name, unsigned long version, struct network_game_client *client);
+
+/* (builds with the modes) Halo 3 mode with its front end in use: a refused join's reason is taken for the front
+end's own dialog (TRUE); FALSE: the caller says it as before, in the system's message box */
+boolean halo2_mode_join_message(char const *text);
+/* (builds with the modes) whether joins are made from Halo 3's front end, which then opens its lobby for them */
+boolean halo2_mode_front_end_joins(void);
 
 /* a Halo 2 or Halo 3 mode map's identity, the version a host sends in its
 game record (cache_files_map_version): which files it is (its top 4 bits:

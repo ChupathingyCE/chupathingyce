@@ -62,6 +62,7 @@ struct h3d_machine
 	unsigned short tag_flags;   /* (mach 0x192: 0 pathfinding obstacle, 1 .. but not when open, 3 portal blocker) */
 	boolean moves;              /* (a door lifted out of the way: a real door - see devices_gather) */
 	boolean door_like;      /* (a platform whose node does not move - 030's vault doors: its other nodes turn -: moved as a door) */
+	boolean switched;       /* (a level without scripts: a control of its position group opens it) */
 	char tag[48];
 	/* (its movement) */
 	float travel;           /* (seconds from 0 to 1: the device's Position Transition Time 0x104; a platform without one: its position
@@ -102,6 +103,8 @@ static struct
 	struct { short name, power_group, position_group; unsigned long device_flags; float place[3]; float power; long last_use; float yaw; } c[H3D_MAXIMUM_CONTROLS];
 	boolean action_was;
 	long front_refused;
+	/* (a level without scripts: each player's action button as last seen) */
+	boolean alone_action_was[16];
 } h3dk;
 
 /* a door's opening: its position, or one less it when the placement's device flags say Position Reversed (bit 3 -
@@ -391,6 +394,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 			for (k = 0; k < h3d.count; k++)
 				if (h3dk.c[h3dk.count].position_group >= 0 && h3d.machines[k].position_group == h3dk.c[h3dk.count].position_group)
 				{
+					h3d.machines[k].switched = TRUE;
 					if (!doors_in_group++)
 						snprintf(first, sizeof(first), "%s", h3d.machines[k].name >= 0 && h3d.machines[k].name < h3s.object_count ?
 							h3s.objects[h3d.machines[k].name].name : h3d.machines[k].tag);
@@ -850,7 +854,229 @@ static void devices_alone_reset(void)
 		m->open_ticks = 0;
 		m->held = FALSE;
 	}
+	/* (and no switch pressed yet: every group as the level starts it) */
+	memset(h3s.group_known, 0, sizeof(h3s.group_known));
+	for (i = 0; i < h3dk.count; i++)
+		h3dk.c[i].last_use = -100000;
+	memset(h3dk.alone_action_was, 0, sizeof(h3dk.alone_action_was));
 	h3d.bind_clock = h3s.clock - 60;
+}
+
+/* ---------- a level without scripts: its switches
+
+A multiplayer level's switch is pressed by any player of the game: the action button, pressed (not held) within reach of
+a powered control with a position group, under the mission's own tests (the panel faced, from its front, nothing of the
+level between), toggles the group, and the machines of the group follow - Orbital's two base doors, each opened by the
+switch inside its base. A control placed "can change only once" (its device flags' bit 2) is pressed once a game.
+
+The host alone decides: it reads every player's action button as it runs that player's input, and its groups' values go
+to the other machines (h3_campaign_net_group_entry: entries of the Halo 3 equipment's message, h3_equipment.c), which
+set their own groups by them - so a door stands the same on every machine, and on one that joins later. A client
+presses nothing by itself.
+
+A computer player does not press buttons. STAND-IN, not from the files: one that stands within H3D_BOT_CONTROL_REACH of
+such a control, on its front side with nothing between (the level, or a machine: not through the shut door), has
+pressed it - the defenders who leave their base by the door open it on the way.
+HALO_H3_SWITCHES=0: no switch of such a level works, as before. */
+
+#define H3D_BOT_CONTROL_REACH 2.5f
+
+int mpbots_player_is_bot(long player_index);
+boolean network_game_distributed_client(void);
+
+static boolean devices_alone_switches_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_SWITCHES") && !atoi(getenv("HALO_H3_SWITCHES")));
+	return on != 0;
+}
+
+static void devices_alone_controls_update(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	if (!h3dk.count || !devices_alone_switches_on() || network_game_distributed_client())
+		return;
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit = (struct unit_datum *)object;
+		long player = unit->unit.player_index, slot, k, best = NONE;
+		boolean bot, action, was;
+		real_point3d here;
+		float best_d;
+
+		if (player == NONE || object->object.parent_object_index != NONE || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			continue;
+		slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player) & (NUMBEROF(h3dk.alone_action_was) - 1);
+		bot = mpbots_player_is_bot(player) != 0;
+		action = (unit->unit.control_flags & FLAG(_unit_control_action_bit)) != 0;
+		was = h3dk.alone_action_was[slot];
+		h3dk.alone_action_was[slot] = action;
+		/* (a computer player is looked at every third of a second) */
+		if (bot ? (h3s.clock + slot) % 10 != 0 : (!action || was))
+			continue;
+		best_d = bot ? H3D_BOT_CONTROL_REACH : H3D_CONTROL_REACH;
+		object_get_origin(iterator.index, &here);
+		for (k = 0; k < h3dk.count; k++)
+		{
+			float dx = h3dk.c[k].place[0] - here.x, dy = h3dk.c[k].place[1] - here.y, dz = h3dk.c[k].place[2] - here.z, d = sqrtf(dx * dx + dy * dy);
+			real_vector3d const *aim = &unit->unit.aiming_vector;
+			float flat = sqrtf(aim->i * aim->i + aim->j * aim->j), length, keep;
+			real_point3d eye = here, panel;
+			real_vector3d ray;
+			struct collision_result hit;
+
+			if (h3dk.c[k].position_group < 0 || h3dk.c[k].position_group >= H3S_MAXIMUM_DEVICE_GROUPS || fabsf(dz) > 2.0f || d >= best_d ||
+				!devices_control_powered(k) || h3s.clock - h3dk.c[k].last_use < 30 ||
+				((h3dk.c[k].device_flags & 4) && h3dk.c[k].last_use > -100000))
+			{
+				continue;
+			}
+			if (!bot && d > 0.05f && flat > 0.01f && (aim->i * dx + aim->j * dy) / (flat * d) < 0.5f)
+				continue;
+			if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT)
+				continue;
+			eye.z += 0.6f;
+			panel.x = h3dk.c[k].place[0], panel.y = h3dk.c[k].place[1], panel.z = h3dk.c[k].place[2];
+			vector_from_points3d(&eye, &panel, &ray);
+			length = sqrtf(ray.i * ray.i + ray.j * ray.j + ray.k * ray.k);
+			keep = length > 0.4f ? (length - 0.35f) / length : 0.0f;
+			ray.i *= keep, ray.j *= keep, ray.k *= keep;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) | (bot ?
+				FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+				FLAG(_collision_test_objects_machines_bit) : 0), &eye, &ray, iterator.index, &hit))
+			{
+				continue;
+			}
+			best = k, best_d = d;
+		}
+		if (best != NONE)
+		{
+			short g = h3dk.c[best].position_group;
+			float now = h3s.group_known[g] ? h3s.group_value[g] : h3s.group_initial_known[g] ? h3s.group_initial[g] : 0.0f;
+			float value = now > 0.5f ? 0.0f : 1.0f;
+
+			h3s.group_value[g] = value;
+			h3s.group_known[g] = TRUE;
+			h3s.group_serial[g]++;
+			h3s.group_immediate[g] = FALSE;
+			h3dk.c[best].last_use = h3s.clock;
+			h3dk.uses++;
+			platform_log("h3 devices: tick %ld: %s %ld at %.2f %.2f %.2f pressed the switch at %.1f %.1f %.1f (%.1f units away): its position group %d to %.0f%s",
+				(long)game_time_get(), bot ? "computer player" : "player", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player), here.x, here.y, here.z,
+				h3dk.c[best].place[0], h3dk.c[best].place[1], h3dk.c[best].place[2], best_d, (int)g, value,
+				(h3dk.c[best].device_flags & 4) ? " (it changes only once)" : "");
+		}
+	}
+}
+
+/* (mpbots.c, the host's computer players) the index'th control a computer player shut in by a door may go to and so
+press: a powered control with a position group, placed "can change only once" and not pressed yet, its group shut
+(under a half); FALSE past the last. The place on its front side where a player stands to press it, and the door its
+group moves (the machine's index, NONE for none). */
+boolean h3_campaign_bot_switch(long index, float *place, long *door)
+{
+	long k, i;
+
+	if (!h3dk.count || !devices_alone_switches_on() || network_game_distributed_client())
+		return FALSE;
+	for (k = 0; k < h3dk.count; k++)
+	{
+		short g = h3dk.c[k].position_group;
+		float now;
+
+		if (g < 0 || g >= H3S_MAXIMUM_DEVICE_GROUPS || !(h3dk.c[k].device_flags & 4) || h3dk.c[k].last_use > -100000 ||
+			!devices_control_powered(k))
+		{
+			continue;
+		}
+		now = h3s.group_known[g] ? h3s.group_value[g] : h3s.group_initial_known[g] ? h3s.group_initial[g] : 0.0f;
+		if (now >= 0.5f || index-- > 0)
+			continue;
+		/* (the door its group moves: the machine the navigation knows it by) */
+		*door = NONE;
+		for (i = 0; i < h3d.count && *door == NONE; i++)
+			if (h3d.machines[i].switched && h3d.machines[i].position_group == g)
+				*door = i;
+		place[0] = h3dk.c[k].place[0];
+		place[1] = h3dk.c[k].place[1];
+		place[2] = h3dk.c[k].place[2];
+		/* (a step out on its front side, where it is pressed from) */
+		if (control_front_sign(k))
+		{
+			place[0] += cosf(h3dk.c[k].yaw) * (float)control_front_sign(k) * 0.8f;
+			place[1] += sinf(h3dk.c[k].yaw) * (float)control_front_sign(k) * 0.8f;
+		}
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* (the network, h3_equipment.c) the host's word on device group 'which' of a level without scripts, as an entry of the
+equipment's message (44 bytes; kind 4: byte 1 the group, byte 2's bit 0 whether a switch has set it this game, its
+value a little-endian float at 8); FALSE: the level has no such group to tell of */
+boolean h3_campaign_net_group_entry(int which, unsigned char *entry)
+{
+	unsigned long bits;
+	long k;
+
+	if (!h3s.devices_alone || !devices_alone_switches_on() || which < 0 || which >= H3S_MAXIMUM_DEVICE_GROUPS || which > 255)
+		return FALSE;
+	for (k = 0; k < h3dk.count && h3dk.c[k].position_group != which; k++)
+		;
+	if (k == h3dk.count)
+		return FALSE;
+	memset(entry, 0, 44);
+	entry[0] = 4;
+	entry[1] = (unsigned char)which;
+	entry[2] = h3s.group_known[which] ? 1 : 0;
+	memcpy(&bits, &h3s.group_value[which], 4);
+	entry[8] = (unsigned char)bits, entry[9] = (unsigned char)(bits >> 8), entry[10] = (unsigned char)(bits >> 16), entry[11] = (unsigned char)(bits >> 24);
+	return TRUE;
+}
+
+/* (a client) the host's word on a device group: this machine's group set by it, and its machines follow */
+void h3_campaign_net_group_told(unsigned char const *entry)
+{
+	unsigned long bits = (unsigned long)entry[8] | ((unsigned long)entry[9] << 8) | ((unsigned long)entry[10] << 16) | ((unsigned long)entry[11] << 24);
+	long g = entry[1], i;
+	float value;
+
+	if (!h3s.devices_alone || !devices_alone_switches_on() || entry[0] != 4 || g >= H3S_MAXIMUM_DEVICE_GROUPS)
+		return;
+	memcpy(&value, &bits, 4);
+	if (!(value >= 0.0f && value <= 1.0f))
+		return;
+	if (entry[2] & 1)
+	{
+		if (h3s.group_known[g] && h3s.group_value[g] == value)
+			return;
+		h3s.group_value[g] = value;
+		h3s.group_known[g] = TRUE;
+		h3s.group_serial[g]++;
+		h3s.group_immediate[g] = FALSE;
+		platform_log("h3 devices: tick %ld: the host's word: position group %ld is at %.0f", (long)game_time_get(), g, value);
+	}
+	else if (h3s.group_known[g])
+	{
+		/* (the host's game began again: the group, and its machines, as the level starts them) */
+		h3s.group_known[g] = FALSE;
+		for (i = 0; i < h3d.count; i++)
+		{
+			if (h3d.machines[i].position_group == g)
+			{
+				float at = h3d.machines[i].position;
+
+				devices_alone_start(&h3d.machines[i]);
+				h3d.machines[i].position = at;
+			}
+		}
+		platform_log("h3 devices: tick %ld: the host's word: position group %ld is as the level starts it", (long)game_time_get(), g);
+	}
 }
 
 /* a living unit (biped or vehicle) in a door's way: within its bounding sphere at its closed place */
@@ -1177,9 +1403,22 @@ static void devices_update(void)
 	}
 	if (!h3d.on || !h3d.count)
 		return;
-	/* (a level without scripts is a multiplayer level: a switch pressed on one machine would move a door on that
-	machine alone - the press is not sent to the others yet -, so the switches are left alone there) */
-	if (!h3s.devices_alone)
+	/* (a level without scripts is a multiplayer level: any player's press counts, and the host's alone) */
+	if (h3s.devices_alone)
+	{
+		devices_alone_controls_update();
+#if HALO_AI_NAV
+		/* (a door a switch opens: the path searches' way through it is closed while it is shut - once a second) */
+		for (i = 0; i < h3d.count && h3s.clock % 30 == 0; i++)
+		{
+			void ai_nav_door_set(long door, long object_index, boolean shut);
+
+			if (h3d.machines[i].switched && h3d.machines[i].object != NONE && devices_alone_switches_on())
+				ai_nav_door_set(i, h3d.machines[i].object, h3d.machines[i].position < 0.5f);
+		}
+#endif
+	}
+	else
 		devices_controls_update();
 	devices_test_commands();
 	if (h3s.clock - h3d.bind_clock >= 60 || h3s.clock < h3d.bind_clock)
@@ -2145,6 +2384,33 @@ static void equipment_give(short profile, boolean reset, char const *who)
 		p->secondary_weapon.weapon.index != NONE ? tag_get_name(p->secondary_weapon.weapon.index) : "no second weapon");
 }
 
+/* (unit_add_equipment's step) the profile given to the player the step names:
+the first player (equipment_give); in co-op (h3_coop.c) player1..3 that one,
+(players) every player. A co-op player not alive now has nothing given: the
+level's respawn gives a profile of its own */
+static void equipment_step(long packed, boolean reset, char const *who)
+{
+	struct scenario *scenario = global_scenario_get();
+	short profile = (short)(packed & 0xFFFF), which = (short)(packed >> 16), slot;
+
+	if (which == 0 || which == 4)
+		equipment_give(profile, reset, who);
+	for (slot = 1; slot < H3_COOP_MAXIMUM_PLAYERS && which != 0; slot++)
+	{
+		long unit = which == 4 || which == slot ? player_slot_unit(slot) : NONE;
+		struct scenario_starting_profile const *p;
+
+		if (unit == NONE || !scenario || profile < 0 || profile >= scenario->starting_profiles.count)
+			continue;
+		p = TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, profile, struct scenario_starting_profile);
+		player_add_equipment(unit, profile, reset);
+		if (object_get(unit)->object.body_vitality <= 0.0f)
+			object_get(unit)->object.body_vitality = 1.0f;
+		run_event("equipment", "%s gives co-op player %d starting profile %d '%.31s'%s", who, (int)slot, (int)profile, p->name,
+			reset ? " (reset)" : "");
+	}
+}
+
 /* the level's first starting profile has no weapon - 020's 'player starting profile_0':
 Crow's Nest began unarmed; its scripts give the player no profile (the barracks Marines' only) - while a profile of the
 Master Chief's (a name beginning "chief") has one: that profile given at the start. STAND-IN for how Halo 3 picks a
@@ -2177,5 +2443,11 @@ static void equipment_spawn_check(void)
 	run_event("equipment", "starting profiles:%s", names);
 	if (TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, 0, struct scenario_starting_profile)->primary_weapon.weapon.index == NONE &&
 		chosen != NONE)
-		equipment_give((short)chosen, TRUE, "the start (its first profile has no weapon)");
+	{
+		/* (co-op: every player, h3_coop.c) */
+		if (h3_coop_active())
+			equipment_step(chosen | (4L << 16), TRUE, "the start (its first profile has no weapon)");
+		else
+			equipment_give((short)chosen, TRUE, "the start (its first profile has no weapon)");
+	}
 }

@@ -35,6 +35,7 @@ STAND_INS = {
     "stubbs_mode.h": "boolean stubbs_mode_active(void);\n",
     "shadowrun_mode.h": "boolean shadowrun_mode_active(void);\n",
     "delta.h": "enum { _delta_capability_shadowrun = 31 };\n",
+    "halo_map_families.h": "short map_family_from_wire_name(char const *wire, char *map, long size);\n",
 }
 
 # (halo2_mode_title_of_map as it now reads a co-op game's level: a Halo 2
@@ -57,6 +58,8 @@ int halo3odst_mode_active(void) { return 0; }
 int halo2_mode_title_of_map(char const *map_name) { return strstr(map_name, "01b_spacestation") ? 2 : 0; }
 int stubbs_mode_active(void) { return 0; }
 int shadowrun_mode_active(void) { return 0; }
+/* (its maps' names as they are: tools/test_halo2_mp_join_titles.py reads the protocol's) */
+short map_family_from_wire_name(char const *wire, char *map, long size) { snprintf(map, (size_t)size, "%s", wire); return 0; }
 
 int main(int count, char **arguments)
 {
@@ -151,5 +154,6 @@ def test_title_of_map_asks_campaign_only_in_halo2_builds():
 
 def test_join_takes_a_campaign_level_only_in_halo2_mode():
     source = (GAME / "halo2_mode.c").read_text(encoding="utf-8")
-    assert ("boolean campaign = game == 2 && map_name && h2_campaign_level_index(map_name) != NONE &&\n"
-            "\t\t\thalo2_mode_map_installed(map_name);") in source
+    # (a Halo 2 campaign level in Halo 2 mode, or a Halo 3 one in Halo 3 mode: h3_coop.c)
+    assert ("boolean campaign = ((game == 2 && map_name && h2_campaign_level_index(map_name) != NONE) ||\n"
+            "\t\t\t(game == 3 && h3_coop_campaign_level(map_name))) && halo2_mode_map_installed(map_name);") in source

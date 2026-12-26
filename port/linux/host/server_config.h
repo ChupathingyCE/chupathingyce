@@ -66,6 +66,10 @@ struct server_builtin
 };
 
 extern const struct server_builtin server_builtins[];
+
+/* an example custom game type: its file's name (no .toml) and text */
+extern const char server_gametype_example_name[];
+extern const char server_gametype_example_text[];
 extern const int server_builtin_count;
 
 /* the built-in game type named so (its index), or -1 */
@@ -214,6 +218,18 @@ enum
 	bytes, the count plus one (server_gametype_mode_options) */
 	SERVER_GAMETYPE_FRAG_GRENADES,
 	SERVER_GAMETYPE_PLASMA_GRENADES,
+	/* Gun Game's own (docs/modes.md): the further options' weapon order
+	and melee demotion bytes (server_gametype_mode_options) */
+	SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER,
+	SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES,
+	/* Infection's own (docs/modes.md): the further options' bytes 2 to 7,
+	in their order */
+	SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SPEED,
+	SERVER_GAMETYPE_INFECTION_SKULL_DAMAGE,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_RESPAWN,
+	SERVER_GAMETYPE_INFECTION_COUNTDOWN,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS,
 
 	SERVER_GAMETYPE_FIELDS,
 	/* a side's vehicles, "pc": every one the map places, as Halo PC places
@@ -345,7 +361,7 @@ enum
 	SERVER_SETTING_BETRAYAL_KICK,
 	SERVER_SETTING_AFK_KICK_MINUTES,
 	/* the line each Custom Edition player gets in their chat as they join
-	(port/linux/host/server_ce.c; empty: none) */
+	(port/common/server/host/server_ce.c; empty: none) */
 	SERVER_SETTING_CE_WELCOME,
 	/* a party's players kept on one team where the teams stay even
 	(port/linux/game/party_teams.h; Delta Peer's party teams) */
@@ -392,6 +408,10 @@ enum
 	/* the chat repeats the announcer's multi-kills and sprees
 	(port/linux/game/chat.h): off unless set, as retail had none */
 	SERVER_SETTING_CHAT_ANNOUNCER,
+	/* players may draw the Enhanced shield look (display.shield_look; OpenCE's
+	message 113 tells their clients, network_distributed.c): off unless set,
+	the Classic look for everyone as on the Xbox */
+	SERVER_SETTING_ALLOW_SHIELD_LOOK,
 	/* each join kept in join_history.txt, with the machine's hardware id
 	and address (server_joins.h): off unless set; and how many days a line
 	is kept */

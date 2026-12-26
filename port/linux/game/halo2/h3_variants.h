@@ -35,6 +35,17 @@ enum
 	_h3_ctf_single_flag,
 	_h3_ctf_neutral_flag,
 
+	/* a variant's trait sets for a player in a role of its game type (h3_variant_settings.role_traits) */
+	_h3_variant_role_carrier = 0,     /* (the flag's, the ball's or the bomb's carrier) */
+	_h3_variant_role_zombie,
+	_h3_variant_role_first_zombie,
+	_h3_variant_role_last_human,
+	_h3_variant_role_hill,            /* (a player inside the hill) */
+	_h3_variant_role_juggernaut,
+	_h3_variant_role_vip,
+	_h3_variant_role_leader,          /* (Slayer's leader) */
+	NUMBER_OF_H3_VARIANT_ROLES,
+
 	/* a trait set's vehicle use */
 	_h3_trait_vehicles_unchanged = 0,
 	_h3_trait_vehicles_none,
@@ -73,6 +84,11 @@ struct h3_variant_settings
 	char player_traits[H3_VARIANT_NAME_SIZE];
 	char weapon_set[H3_VARIANT_NAME_SIZE];
 	char vehicle_set[H3_VARIANT_NAME_SIZE];
+	/* the trait set a player has for a while after he respawns ("": none), and the seconds */
+	char respawn_traits[H3_VARIANT_NAME_SIZE];
+	short respawn_traits_seconds;
+	/* the trait sets of the game type's roles, by _h3_variant_role_* ("": none) */
+	char role_traits[NUMBER_OF_H3_VARIANT_ROLES][H3_VARIANT_NAME_SIZE];
 	/* NONE: the type has none */
 	short score_to_win;
 	/* Slayer */
@@ -150,5 +166,14 @@ char const *h3_variants_weapon_path(
 them all */
 boolean h3_variants_weapon_set_empties(
 	char const *name);
+
+/* what a weapon set (vehicles FALSE) or a vehicle set (TRUE) makes of the
+tag at path, which the multiplayer globals name (by its last name): NULL -
+unchanged (no such set, or the tag is not one it names); "" - taken off the
+map; else the path of the tag that replaces it */
+char const *h3_variants_set_replaces(
+	boolean vehicles,
+	char const *set_name,
+	char const *path);
 
 #endif /* __H3_VARIANTS_H */
