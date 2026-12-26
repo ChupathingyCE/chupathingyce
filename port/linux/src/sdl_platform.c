@@ -4409,6 +4409,21 @@ static char platform_message_title[80];
 static char platform_message_text[600];
 static BOOL platform_message_pending;
 
+/* the game could not start (shell_xbox.c: its renderer or its sound would
+not initialize, the lines before this in debug.txt say why): said in a box
+when someone watches, at once, as the game is about to end; the caller
+then ends the run with a failure. The halt screen draws with the renderer,
+so it cannot show here */
+void platform_start_failed(void)
+{
+	platform_log("the game could not start (the lines above say why): quitting");
+	if (!platform_run_is_quiet())
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy",
+			"Chupathingy couldn't start the game's graphics or sound, so it closed.\n\n"
+			"debug.txt in its logs folder says why. Start it again, or pick another game in setup.",
+			platform_window);
+}
+
 /* shows the player a message in a box of its own (the network code's: a
 host of another version), and logs it */
 void platform_show_message(const char *title, const char *message)

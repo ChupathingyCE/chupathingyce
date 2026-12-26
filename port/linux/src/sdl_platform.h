@@ -207,6 +207,8 @@ elsewhere; on Android this is where finger events reach touch_input.c, which
 is why that module's state is only touched from the main thread */
 void platform_pump_events(void);
 void platform_show_message(const char *title, const char *message);
+/* the game could not start: a box when someone watches (shell_xbox.c) */
+void platform_start_failed(void);
 /* after a bgfx start that did not get going (failed_name, its backend's
 word), or while one is left out since an earlier start (earlier): asks
 whether to stay on the renderer drawing now, or try it again */
