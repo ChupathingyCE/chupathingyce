@@ -33,6 +33,10 @@ its built-in table doesn't have yet, which is the claim the test checks
 before a published table makes it. Without it ours uses what it was built
 with. Nothing reaches the internet or a list server.
 
+CROSSPLAY_WRAP, when set, is a command each copy runs under, given the
+copy's folder and its game: the cross-play gate runs each in a sandbox of
+its own (the command repository's tools/crossplay_sandbox.py, copy).
+
 **Baselines.** Each build also plays itself the same way (control-ours,
 control-theirs), at the same time. A step that fails across builds but
 also fails in the host build's own baseline is a limit of that build or of
@@ -118,6 +122,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import statistics
@@ -176,6 +181,11 @@ THEIR_HOST_QUIRKS = {"next_game"}
 # an OpenCE build's game and its launcher: whichever --theirs names, the
 # other is copied beside it too (build-616 on: halo starts the opence beside it)
 SIBLINGS = ("opence", "halo")
+
+# a program each copy runs under, given its folder and its game (a sandbox:
+# the cross-play gate runs each copy where it can write its own folder
+# alone, and sees neither the other copies' nor the results); none, the game
+WRAP = shlex.split(os.environ.get("CROSSPLAY_WRAP", ""))
 
 TICKS_PER_SECOND = 30
 DEATH_SEEN_TICKS = 2 * TICKS_PER_SECOND
@@ -276,7 +286,7 @@ class Copy:
     def start(self):
         self.output = open(os.path.join(self.folder, "out.log"), "wb")
         self.started_at = time.time()
-        self.process = subprocess.Popen([self.binary], cwd=os.path.join(self.folder, "data"), env=self.env,
+        self.process = subprocess.Popen(WRAP + [self.folder, self.binary] if WRAP else [self.binary], cwd=os.path.join(self.folder, "data"), env=self.env,
             stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True)
         log(f"{self.name}: started")
 
