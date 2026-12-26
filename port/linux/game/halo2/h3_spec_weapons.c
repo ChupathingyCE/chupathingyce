@@ -153,6 +153,7 @@ static struct
 	long discharged[SW_MAXIMUM_WEAPONS];    /* the hold whose charge was let go (its down_since), NONE none */
 	long last_down[SW_MAXIMUM_WEAPONS];     /* the last update it was seen down */
 	long last_round[SW_MAXIMUM_WEAPONS];    /* the update of its last round */
+	long next_round_set[SW_MAXIMUM_WEAPONS]; /* the round (its update) the trigger was down in the update after, NONE none */
 	long charge_since[SW_MAXIMUM_WEAPONS];  /* the update its trigger's charge began, NONE not charging */
 	long next;
 	unsigned long generation;
@@ -195,6 +196,7 @@ static long sw_weapon_find(long weapon_index, boolean create)
 	sw_weapons.down_since[i] = NONE;
 	sw_weapons.last_down[i] = NONE;
 	sw_weapons.last_round[i] = NONE;
+	sw_weapons.next_round_set[i] = NONE;
 	sw_weapons.discharged[i] = NONE;
 	sw_weapons.shell_due[i] = NONE;
 	sw_weapons.charge_since[i] = NONE;
@@ -247,6 +249,9 @@ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean
 				sw_weapons.down_since[i] = now;
 		}
 		sw_weapons.last_down[i] = now;
+		/* (the trigger down in the update after a round: the next round is set - h3_spec_weapon_release_round) */
+		if (sw_weapons.last_round[i] != NONE && sw_weapons.last_round[i] == now - 1)
+			sw_weapons.next_round_set[i] = sw_weapons.last_round[i];
 		/* (a semi-automatic weapon's early press kept - h3_spec_rules.c) */
 		if (sw_weapons.last_round[i] != NONE && sw_weapons.down_since[i] != NONE && sw_weapons.down_since[i] > sw_weapons.last_round[i])
 		{
@@ -255,6 +260,43 @@ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean
 			h3_spec_semi_press(weapon_index);
 		}
 	}
+}
+
+/* (the longest wait for a round that was set: the slowest of these weapons fires every 5 updates) */
+enum { SW_NEXT_ROUND_UPDATES = 6 };
+
+static boolean sw_next_round_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_NEXT_ROUND");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on;
+}
+
+/* whether the weapon's next round is set (the trigger was down in the update after its last round) and still to come */
+static boolean sw_next_round_pending(long weapon_index, long i, long now)
+{
+	return i != NONE && sw_weapons.last_round[i] != NONE && sw_weapons.next_round_set[i] == sw_weapons.last_round[i] &&
+		now > sw_weapons.last_round[i] && now - sw_weapons.last_round[i] <= SW_NEXT_ROUND_UPDATES && sw_next_round_on() &&
+		(sw_weapon_is(weapon_index, "h3_assault_rifle") || sw_weapon_is(weapon_index, "h3_smg") || sw_weapon_is(weapon_index, "h3_spike_rifle") ||
+			sw_weapon_is(weapon_index, "h3_needler") || sw_weapon_is(weapon_index, "h3_plasma_rifle"));
+}
+
+/* (weapons.c, each update, the trigger's rate of fire rising or falling) TRUE: the rate rises as with the trigger
+down - a round that is set comes when a held trigger's would (the needler's second 4 updates after its first, not 5) */
+boolean h3_spec_weapon_next_round_set(long weapon_index, short trigger_index)
+{
+	long i;
+
+	if (trigger_index != 0 || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index))
+		return FALSE;
+	i = sw_weapon_find(weapon_index, FALSE);
+	return sw_next_round_pending(weapon_index, i, (long)game_time_get());
 }
 
 /* Measured on the original game: "an automatic hold of N updates fires
@@ -281,13 +323,21 @@ boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boo
 			return TRUE;
 	}
 
-	if (trigger_index != 0 || latched || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index) ||
-		(h3_spec_round9() && !sw_weapon_is(weapon_index, "h3_assault_rifle")))
-	{
+	if (trigger_index != 0 || latched || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index))
 		return FALSE;
-	}
 	now = (long)game_time_get();
 	i = sw_weapon_find(weapon_index, FALSE);
+	/* Halo 3's automatic weapons decide their next round in the update after a round: with the trigger down then, the
+	next round fires when it falls due whether or not the trigger is still down. Measured on the original, rounds by
+	the updates the trigger was held: assault rifle (a round every 3) 1: 1, 2 to 4: 2, 5 to 7: 3, 8: 4; SMG (every 2)
+	1: 1, 2 and 3: 2, 4 and 5: 3, 6: 4; spike rifle and needler (every 4) 1: 1, 2 to 5: 2, 6: 3; plasma rifle (5 at the
+	start) 1: 1, 2 to 6: 2. A 1-update press 2 updates after an assault rifle round fires nothing.
+	HALO_H3_NEXT_ROUND=0: the rule before */
+	if (sw_next_round_pending(weapon_index, i, now))
+		return TRUE;
+	if (h3_spec_round9() && !sw_weapon_is(weapon_index, "h3_assault_rifle"))
+		return FALSE;
+	/* (below: the rule before, the assault rifle's alone) */
 	if (i == NONE || sw_weapons.last_down[i] != now - 1 || sw_weapons.last_round[i] == NONE ||
 		sw_weapons.down_since[i] == NONE || sw_weapons.down_since[i] > sw_weapons.last_round[i])
 	{
@@ -324,7 +374,7 @@ static long sw_press_wait(long weapon_index)
 	/* (measured on the original game: "a new press fires as soon as 3 updates have passed since the last
 	round, whatever the weapon's held rate" - measured; the spike rifle tapped every 3 fires every 3. The earlier
 	inference max(3, top-rate interval) is gone; HALO_H3_SPEC_PRESS_TOP_RATE=1 brings it back) */
-	if (!(getenv("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(getenv("HALO_H3_SPEC_PRESS_TOP_RATE"))))
+	if (!(HALO_ENV_TICK("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(HALO_ENV_TICK("HALO_H3_SPEC_PRESS_TOP_RATE"))))
 		return wait;
 	if (!h3_spec_round9() || !definition || definition->weapon.triggers.count < 1)
 		return wait;
@@ -1114,7 +1164,7 @@ void h3_spec_aim_point(long unit_index, long target_object_index, real_point3d c
 		distance = normalize3d(&to);
 		level = sw_aim_by_distance(distance, sw_aim.autoaim_start, sw_aim.parameters.autoaim_distance) *
 			sw_aim_by_angle(arccosine(PIN(dot_product3d(direction, &to), -1.0f, 1.0f)), sw_aim.parameters.autoaim_angle);
-		if (getenv("HALO_H3_AIM_LOG"))
+		if (HALO_ENV_TICK("HALO_H3_AIM_LOG"))
 			platform_log("h3 spec aim: spot %d at %.3f over the feet, distance %.2f, level %.2f (the engine's %.2f)", (int)i,
 				center.z - object->object.position.z, distance, level, *autoaim_level);
 		if (level > best && aim_assist_clear_line_of_sight(from, &center, unit_index, target_object_index))

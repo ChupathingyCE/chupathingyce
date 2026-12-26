@@ -3,7 +3,7 @@
 (.github/workflows/build.yml), and collects what it built into dist/:
 
     python tools/ci_build.py linux debug
-    python tools/ci_build.py android release
+    python tools/ci_build.py android64 release
     python tools/ci_build.py server-x64 release --alpine
     python tools/ci_build.py freebsd64 release      (on FreeBSD)
 
@@ -22,13 +22,11 @@ for updates.
 
 The Android app is signed with ChupathingyCE's key when
 port/android/keystore.properties is there (the release workflows write it;
-port/android/README.md): chupathingyce-android-<config>.apk. Without it
+port/android/README.md): chupathingyce-android64-<config>.apk. Without it
 (pull requests, forks), the debug build has the runner's own key,
-chupathingyce-android-debug-testkey.apk, which installs over nothing
+chupathingyce-android64-debug-testkey.apk, which installs over nothing
 signed with ChupathingyCE's key, and the release build is unsigned,
-chupathingyce-android-release-unsigned.apk. The native 64-bit app
-(android64) is the same app, built and named the same way:
-chupathingyce-android64-<config>.apk and so on.
+chupathingyce-android64-release-unsigned.apk.
 
 The dedicated server (server-x86, server-x64, server-arm64:
 tools/server_build.py) is built against musl, so that it is one static
@@ -72,9 +70,8 @@ OUTPUTS = {
     "windows": ["build/windows/chupathingy.exe", "build/windows/SDL3.dll"],
     # the native 64-bit build (ninja windows64; tools/windows_build.py)
     "windows64": ["build/windows64/chupathingy.exe", "build/windows64/SDL3.dll"],
-    "android": [],  # the APK, below
-    # the native 64-bit app (ninja android64; tools/android64_build.py): the
-    # same app, built with -Pnative64, its APK below
+    # the Android app (ninja android64; tools/android64_build.py): its APK,
+    # below
     "android64": [],
     # the application (universal and self-contained: --portable), whole
     "macos": ["build/macos/ChupathingyCE.app"],
@@ -93,11 +90,10 @@ RECOMPLAUNCHER_FILE = "recomplauncher.json"
 ALPINE_IMAGE = "alpine:3.22"
 ALPINE_PACKAGES = ["clang", "lld", "llvm", "gcc", "musl-dev", "linux-headers", "python3", "samurai", "ccache"]
 DOCKER_PLATFORMS = {"server-x86": "linux/386", "server-x64": "linux/amd64", "server-arm64": "linux/arm64"}
-# each Android build's Gradle output folder (the native 64-bit app's is
-# its own, app/build.gradle) and its Gradle options
+# each Android build's Gradle output folder (app/build.gradle) and its
+# Gradle options
 ANDROID_BUILDS = {
-    "android": ("port/android/app/build/outputs/apk", []),
-    "android64": ("port/android/app/build-native64/outputs/apk", ["-Pnative64"]),
+    "android64": ("port/android/app/build-native64/outputs/apk", []),
 }
 
 
@@ -122,7 +118,7 @@ def main() -> int:
     args = parser.parse_args()
     server = args.platform.startswith("server-")
     if args.halo2 and args.platform not in ("server-x64", "server-arm64"):
-        parser.error("--halo2 is for the 64-bit servers (the desktop builds always have it)")
+        parser.error("--halo2 is for the 64-bit servers (the desktop builds and android64 always have it)")
     if args.alpine:
         if not server:
             parser.error("--alpine builds the servers only")
@@ -142,9 +138,9 @@ def main() -> int:
         configure += ["--compiler-launcher", launcher]
     if args.without_ragdolls:
         configure.append("--without-ragdolls")
-    # (the desktop 64-bit builds carry Halo 2 mode, which stays off until
-    # the player picks it: configure.py --halo2)
-    if args.platform in ("macos", "linux64", "windows64") or args.halo2:
+    # (the desktop 64-bit builds and the 64-bit Android app carry Halo 2
+    # mode, which stays off until the player picks it: configure.py --halo2)
+    if args.platform in ("macos", "linux64", "windows64", "android64") or args.halo2:
         configure.append("--halo2")
     if args.window_rebase:
         if args.platform != "windows":
@@ -349,7 +345,7 @@ def keep_native_symbols(platform: str, config: str) -> None:
     symbols = ROOT / "dist" / f"chupathingyce-{platform}-{config}-symbols"
     if platform in ("linux", "linux64", "freebsd64"):
         files = [ROOT / f"build/{platform}/chupathingy"]
-    elif platform in ("android", "android64"):
+    elif platform == "android64":
         files = sorted((ROOT / f"build/{platform}/jniLibs").glob("*/*.so"))
     elif platform == "macos":
         files = []
@@ -385,7 +381,7 @@ def strip_debug(program: Path) -> None:
 
 def server_dist(platform: str, config: str, output: str) -> int:
     """dist/chupathingyce-server-linux-<arch>[-debug]: the server, its
-    README, its playlists, its blocked names list, its license and
+    README and docs, its playlists, its blocked names list, its license and
     THIRD-PARTY-NOTICES.txt. The Windows one,
     dist/chupathingyce-server-windows-x64[-debug], also has start-server.bat
     and its own README.txt (server/windows), and the server's README as
@@ -420,8 +416,18 @@ def server_dist(platform: str, config: str, output: str) -> int:
             # build ships it
             strip_debug(dist / Path(output).name)
         shutil.copy2(ROOT / "server/README.md", dist / "README.md")
+        # (the settings a host changes, in one file to run: as Windows'
+        # start-server.bat)
+        shutil.copy2(ROOT / "server/linux/start-server.sh", dist / "start-server.sh")
+        (dist / "start-server.sh").chmod(0o755)
     for playlist in sorted((ROOT / "server/playlists").glob("*.txt")):
         shutil.copy2(playlist, dist / "playlists")
+    # the docs the README links to (the example custom game type a playlist
+    # above plays is not a file here: admin/ is the host's, and the server
+    # writes it there at its first start, server_admin_first_start)
+    (dist / "docs").mkdir()
+    for page in sorted((ROOT / "server/docs").glob("*.md")):
+        shutil.copy2(page, dist / "docs")
     # (sv_name_filter's list, read from the data folder)
     shutil.copy2(ROOT / "port/linux/host/blocked_names.txt", dist / "blocked_names.txt")
     write_build_ids(symbols)

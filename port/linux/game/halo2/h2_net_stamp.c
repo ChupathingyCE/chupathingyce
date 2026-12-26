@@ -18,11 +18,17 @@ the level builders make (objects, their order, their tags) and with any
 change to the layout or meaning of a Halo 2 or Halo 3 mode's message kind.
 The host sends it to a machine when that machine has loaded
 (_distributed_message_h2_build_stamp, reliably: a version byte, the title,
-the stamp as 16 bits little endian, four bytes of 0). A joiner whose stamp
+the stamp as 16 bits little endian, a byte of the host's physics - bit 0:
+its vehicles' hulls on Rukus, halo2.physics_engine "rukus", which the
+joiner then plays with too (h2_jolt_hull.c) - and three bytes of 0; a
+build before the byte sent 0 there, classic). A joiner whose stamp
 is another leaves the game and says why. A build before this one drops the
-message as a kind it does not know and plays on as it did; a host before
-this one sends none and is checked for nothing. Halo 1 games never carry it
-(h2_net_kinds.c).
+message as a kind it does not know and plays on as it did. A host before
+this one sends none: its joiner, H2_NET_STAMP_WAIT after its game has
+started with no stamp heard, leaves too and says why (12-22: a Halo 2
+server a day older than its joiner built another set of the kit's tags, and
+the joiner never saw its own player - only the sky - with nothing said).
+Halo 1 games never carry it (h2_net_kinds.c).
 
 HALO_H2_BUILD_STAMP_TEST=<number>: this copy's stamp, for a test of the
 refusal with one build.
@@ -35,6 +41,7 @@ refusal with one build.
 #include "network_distributed.h"
 #include "halo2_mode.h"
 #include "halo_join_reasons.h"
+#include "h2_jolt_hull.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +54,10 @@ enum
 {
 	H2_NET_STAMP_VERSION = 1,
 	H2_NET_STAMP_ENTRY_SIZE = 8,
+	/* (a joiner: how long a started game may go without the host's stamp) */
+	H2_NET_STAMP_WAIT = 20000,
+	/* (a joiner: a pause this long between looks is a new map's load) */
+	H2_NET_STAMP_LOAD_GAP = 3000,
 };
 
 struct h2_net_stamp_message
@@ -56,9 +67,12 @@ struct h2_net_stamp_message
 };
 
 void platform_log(char const *format, ...);
+unsigned long system_milliseconds(void);
 void platform_show_message(char const *title, char const *text);
 boolean h2_net_kinds_on(void);
 void h2_menu_join_refused(char const *text);
+
+extern unsigned long halo_map_generation;
 
 static struct
 {
@@ -66,7 +80,18 @@ static struct
 	boolean refused;
 	/* (a joiner) the last host's stamp said in the log */
 	long said;
-} h2_net_stamp;
+	/* (a joiner) when the host's stamp last came, when this game was last
+	looked at, when the current stretch of looks began (after a load) and
+	when its started game was first seen; 0: not yet */
+	unsigned long heard_at, looked_at, looks_since, started_at;
+	/* (a joiner) the map loads counted at the last look */
+	unsigned long looked_generation;
+	/* (a joiner) this stretch's game was left for its missing stamp */
+	boolean gave_up;
+	/* (a joiner) the host's physics byte, -1 none heard yet (each host that
+	keeps a joiner tells its stamp after each load, so it is never stale) */
+	int host_physics;
+} h2_net_stamp = { FALSE, 0, 0, 0, 0, 0, 0, FALSE, -1 };
 
 static unsigned int h2_net_stamp_own(void)
 {
@@ -79,6 +104,11 @@ static unsigned int h2_net_stamp_own(void)
 		own = test && atoi(test) > 0 ? atoi(test) & 0xFFFF : H2_NET_BUILD_STAMP;
 	}
 	return (unsigned int)own;
+}
+
+int h2_net_stamp_host_physics(void)
+{
+	return h2_net_stamp.host_physics;
 }
 
 unsigned short h2_net_stamp_entry_size(void)
@@ -99,8 +129,30 @@ void h2_net_stamp_send(long machine_index)
 	message.entry[1] = (unsigned char)halo2_mode_game();
 	message.entry[2] = (unsigned char)(stamp & 0xFF);
 	message.entry[3] = (unsigned char)(stamp >> 8);
+	message.entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;
 	distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h2_build_stamp, 1,
 		(word)sizeof(message));
+}
+
+/* (a joiner) why it leaves: the host's build newer than this one, or older
+(or one from before the stamp) */
+static void h2_net_stamp_say(boolean newer)
+{
+	char const *title = halo2_mode_game() == 3 ? "Halo 3" : "Halo 2";
+	char text[160];
+
+	if (newer)
+		snprintf(text, sizeof(text), "This server runs a newer version of %s for Chupathingy. Update the game to join it.", title);
+	else
+		snprintf(text, sizeof(text), "This server runs an older version of %s for Chupathingy. Pick another game.", title);
+	if (halo2_mode_game() == 2)
+	{
+		platform_log("%s: %s", JOIN_FAILED_TITLE, text);
+		h2_menu_join_refused(text);
+	}
+	/* (Halo 3's front end: its own dialog; without the front end, the message box) */
+	else if (!halo2_mode_join_message(text))
+		platform_show_message(JOIN_FAILED_TITLE, text);
 }
 
 /* (network_distributed.c, a joiner: the host's stamp) */
@@ -108,7 +160,6 @@ void h2_net_stamp_handle(void const *entries, short count, long machine_index)
 {
 	unsigned char const *entry = (unsigned char const *)entries;
 	unsigned int theirs, mine = h2_net_stamp_own();
-	char text[160];
 
 	if (machine_index != NONE || count < 1 || !h2_net_kinds_on() || global_network_game_server_get() ||
 		entry[0] != H2_NET_STAMP_VERSION)
@@ -116,6 +167,10 @@ void h2_net_stamp_handle(void const *entries, short count, long machine_index)
 		return;
 	}
 	theirs = (unsigned int)entry[2] | (unsigned int)entry[3] << 8;
+	h2_net_stamp.heard_at = system_milliseconds() | 1;
+	if (h2_net_stamp.host_physics != (int)entry[4])
+		platform_log("halo2: the host plays its vehicles on %s", (entry[4] & H2_NET_STAMP_PHYSICS_RUKUS) ? "Rukus" : "the classic physics");
+	h2_net_stamp.host_physics = (int)entry[4];
 	if (theirs == mine)
 	{
 		if (h2_net_stamp.said != (long)theirs)
@@ -127,25 +182,48 @@ void h2_net_stamp_handle(void const *entries, short count, long machine_index)
 	if (h2_net_stamp.refused)
 		return;
 	h2_net_stamp.refused = TRUE;
-	snprintf(text, sizeof(text), theirs > mine ?
-		"This server runs a newer build of the game than yours. Update the game to join it." :
-		"This server runs an older build of the game than yours. Ask its host to update.");
 	platform_log("halo2: leaving the game: the host's build stamp is %u, ours %u", theirs, mine);
-	if (halo2_mode_game() == 2)
-	{
-		platform_log("%s: %s", JOIN_FAILED_TITLE, text);
-		h2_menu_join_refused(text);
-	}
-	else
-		platform_show_message(JOIN_FAILED_TITLE, text);
+	h2_net_stamp_say(theirs > mine);
 }
 
-/* (network_client_manager.c, each look of a joiner in a game) TRUE once:
-the host's build is another, and the game is left */
-boolean h2_net_stamp_refused(void)
+/* (network_client_manager.c, each look of a joiner in a game; started: the
+host has started it) TRUE once: the host's build is another, or it said
+nothing of its build H2_NET_STAMP_WAIT into the game (a host from before
+the stamp), and the game is left */
+boolean h2_net_stamp_refused(boolean started)
 {
+	unsigned long now = system_milliseconds() | 1;
 	boolean refused = h2_net_stamp.refused;
 
 	h2_net_stamp.refused = FALSE;
-	return refused;
+	/* (a pause between looks with another map loaded meanwhile: the host
+	tells the stamp again once this machine has loaded it. A pause on the
+	same map - a stall of this machine a few seconds long after the stamp
+	came - is no load: the stamp heard stays heard, or the game was left
+	H2_NET_STAMP_WAIT later as an older host's) */
+	if (!h2_net_stamp.looked_at ||
+		(now - h2_net_stamp.looked_at >= H2_NET_STAMP_LOAD_GAP && h2_net_stamp.looked_generation != halo_map_generation))
+	{
+		h2_net_stamp.looks_since = h2_net_stamp.looked_at ? h2_net_stamp.looked_at : now;
+		h2_net_stamp.started_at = 0;
+		h2_net_stamp.gave_up = FALSE;
+	}
+	h2_net_stamp.looked_at = now;
+	h2_net_stamp.looked_generation = halo_map_generation;
+	if (refused || !h2_net_kinds_on() || global_network_game_server_get() || network_game_is_splitscreen_local())
+		return refused;
+	if (!started)
+		return FALSE;
+	if (!h2_net_stamp.started_at)
+		h2_net_stamp.started_at = now;
+	/* (heard since this stretch's load: a host of the stamp) */
+	if (h2_net_stamp.heard_at && (long)(h2_net_stamp.heard_at - h2_net_stamp.looks_since) >= 0)
+		return FALSE;
+	if (h2_net_stamp.gave_up || now - h2_net_stamp.started_at < H2_NET_STAMP_WAIT)
+		return FALSE;
+	h2_net_stamp.gave_up = TRUE;
+	platform_log("halo2: leaving the game: the host told no build stamp in %d s (a build from before the stamp)",
+		(int)(H2_NET_STAMP_WAIT / 1000));
+	h2_net_stamp_say(FALSE);
+	return TRUE;
 }

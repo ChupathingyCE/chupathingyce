@@ -1059,7 +1059,7 @@ void ce_status_flags(const struct ce_game_settings *settings, char *player_flags
 	first |= ((universal[6] ? 8u : 0u) | (flags & 0x10)) << 7;
 	first |= ticks_code(universal[12], penalties, 3) << 12;
 	first ^= (flags & 4) << 12;
-	if ((int)universal[16] < 14)
+	if (universal[16] < CE_WEAPON_SETS)
 		first ^= (universal[16] & 0xf) << 15;
 	first ^= (flags & 0x20) << 14;
 	if ((int)universal[5] < 3)

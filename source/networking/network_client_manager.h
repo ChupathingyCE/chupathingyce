@@ -255,6 +255,10 @@ boolean network_game_client_map_name_is_valid(
 host was last heard; NONE otherwise (the ping meter, latency_meter.c) */
 long network_game_client_silent_milliseconds(
 	void);
+/* port: whether the game just left was a Delta match's, closed by its server
+after the game (taken once): its end, said by no error (main.c) */
+boolean network_game_client_match_end_take(
+	void);
 
 /* ---------- globals */
 

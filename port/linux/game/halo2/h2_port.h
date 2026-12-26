@@ -153,7 +153,8 @@ structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_ST
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000
 /* (render.h's MAXIMUM_SURFACES_PER_STRUCTURE in a build with the modes: the surfaces a structure BSP may hold.
 Halo 3 mode's level maker adds instances up to it: Longshore with every instance is about 361000) */
-#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD 0x60000
+#include "halo_port_capacity.h"
+#define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE_HELD HALO_PORT_H3_SURFACES_PER_STRUCTURE
 
 /* (Ark's physical_memory_map.h) the largest tag cache a level may ask for:
 Halo 2 mode's 64 MB (TAG_CACHE_MAXIMUM_SIZE is Halo 3 mode's larger one) */
@@ -179,14 +180,28 @@ what a 32-bit field of the game's structures points to; freed with the
 game's free) */
 void *h2_window_calloc(unsigned long count, unsigned long size);
 
-#if defined(__linux__) && defined(HALO_MUSL)
-/* (musl, the static server's C library: no 64-suffixed file calls and no
-glibc heap tuning; h2_host_compat.c's, under the names the units declare) */
+#if defined(__linux__) && (defined(HALO_MUSL) || defined(__BIONIC__))
+/* (musl, the static server's C library, and bionic, Android's: no
+64-suffixed file calls as glibc has them - musl has none, bionic declares
+its own with off64_t, which the units' declarations would clash with - and
+no glibc heap tuning; h2_host_compat.c's, under the names the units
+declare) */
 #define pread64 h2_host_pread64
 #define pwrite64 h2_host_pwrite64
 #define ftruncate64 h2_host_ftruncate64
 #define fallocate64 h2_host_fallocate64
 #define mallopt h2_host_mallopt
+#if defined(__ANDROID_API__) && __ANDROID_API__ < 30
+/* (a C library older than its memfd_create: the kernel's own call) */
+#define H2_HOST_MEMFD_SYSCALL 1
+#define memfd_create h2_host_memfd_create
+#endif
+#if defined(__BIONIC__)
+/* (bionic: fopencookie only from Android 12L on, by funopen here; no
+pthread_setattr_default_np) */
+#define fopencookie h2_host_fopencookie
+#define pthread_setattr_default_np h2_host_pthread_setattr_default_np
+#endif
 #endif
 
 #if !defined(__linux__)

@@ -134,6 +134,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "h2_rules.h"
+#include "h3_coop.h"
 #include "render/render.h"
 #include "h2_territories.h"
 #include "h2_assault.h"
@@ -141,6 +142,8 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "physics/collision_features.h"
 #include "units/bipeds.h"
 #include "game/player_control.h"
+#include "items/weapons.h"
+#include "network_coop.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -1477,6 +1480,172 @@ void h2_rules_map_loaded(
 	}
 }
 
+/* how far behind a campaign starting location each player past the
+scenario's own count starts (world units: a little more than a biped's
+width) */
+#define H2_RULES_COOP_EXTRA_SPACING 0.6f
+
+/* (players.c, a player's spawn at a starting location) a campaign level
+has a starting location for each of the Xbox's two co-op players; a third or
+fourth player (four-player co-op) is given one of those again
+(h2_rules_spawn_location) and would start inside its first player, the two
+pushing each other off. Such a player starts a step behind it instead, in a
+row for each time the locations come round, or closer when the step leaves
+the level. TRUE with moved filled in; FALSE: the location as it is */
+boolean h2_rules_spawn_location_spread(
+	long player_index,
+	struct player_starting_location const *location,
+	struct player_starting_location *moved)
+{
+	struct scenario *scenario;
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	long row;
+
+	/* (a Halo 3 campaign level's co-op player with no starting location of its own: h3_coop.c) */
+	if (h3_coop_spawn_spread(player_index, location, moved))
+		return TRUE;
+	real_vector3d forward;
+	real step;
+
+	if (!location || !h2_rules_level() || game_engine_running() || absolute < 0)
+		return FALSE;
+	scenario = global_scenario_get();
+	if (scenario->players.count <= 0 || absolute < scenario->players.count)
+		return FALSE;
+	row = absolute / scenario->players.count;
+	forward.i = (real)cos(location->facing);
+	forward.j = (real)sin(location->facing);
+	forward.k = 0.0f;
+	for (step = H2_RULES_COOP_EXTRA_SPACING * (real)row; step > 0.05f; step *= 0.5f)
+	{
+		*moved = *location;
+		point_from_line3d(&location->position, &forward, -step, &moved->position);
+		if (scenario_leaf_index_from_point(&moved->position) != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* how near its starting location a teammate stands for a network co-op
+player's first spawn to be at its own (world units) */
+#define H2_RULES_COOP_START_RADIUS 12.0f
+
+/* (players_respawn_network_coop, players_coop_rescue_stranded) a Halo 2
+campaign's network co-op player placed for the first time, at the level's
+start (spawned at its first checkpoint, or left out of the level by its
+opening cutscene), while the teammate it would join still stands near the
+starting locations: its own starting location, by its player index, as
+Halo 2's co-op starts each player (a third or fourth a step behind the first
+or second, h2_rules_spawn_location_spread), not on the teammate. Later, and
+for one who joins once the others have moved on, FALSE: the spot beside the
+teammate stays */
+boolean h2_rules_coop_start_position(
+	long player_index,
+	long beside_unit_index,
+	real_point3d *position)
+{
+	struct scenario *scenario;
+	struct player_datum *player = player_try_and_get(player_index);
+	struct player_starting_location const *location;
+	struct player_starting_location spread;
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+
+	if (!player || player->statistics.deaths != 0 || beside_unit_index == NONE || !h2_rules_level() ||
+		game_engine_running() || absolute < 0)
+	{
+		return FALSE;
+	}
+	scenario = global_scenario_get();
+	if (scenario->players.count <= 0)
+		return FALSE;
+	location = player_get_starting_location((short)(absolute % scenario->players.count));
+	if (!location || distance_squared3d(&object_get(beside_unit_index)->object.position, &location->position) >=
+		H2_RULES_COOP_START_RADIUS * H2_RULES_COOP_START_RADIUS)
+	{
+		return FALSE;
+	}
+	if (h2_rules_spawn_location_spread(player_index, location, &spread))
+		location = &spread;
+	*position = location->position;
+	/* (a biped's position is at its feet; teleports take its center) */
+	position->z += 0.6f;
+
+	return TRUE;
+}
+
+/* (players.c, player_update's co-op spawn) a Halo 2 campaign's network
+co-op player who joins once the level is under way (one who hasn't died yet,
+spawned beside a teammate) carries what the team carries, not the level's starting
+profile: the weapons of the teammate given (NONE: of the first other player
+who carries any), each with its rounds and charge. A player
+who died and respawns keeps the starting profile. */
+void h2_rules_coop_join_weapons(
+	long player_index,
+	long teammate_unit_index)
+{
+	struct player_datum *player = player_try_and_get(player_index);
+	struct unit_datum *teammate;
+	short index, copied = 0;
+
+	if (!player || player->unit_index == NONE || player->statistics.deaths != 0 || !h2_rules_level() ||
+		game_engine_running() || !network_coop_active())
+	{
+		return;
+	}
+	/* (the teammate beside, else the first other player who carries any) */
+	if (!unit_try_and_get(teammate_unit_index) || teammate_unit_index == player->unit_index ||
+		unit_get_weapon_count(teammate_unit_index) <= 0)
+	{
+		struct data_iterator iterator;
+		struct player_datum *other;
+
+		teammate_unit_index = NONE;
+		data_iterator_new(&iterator, player_data);
+		while ((other = data_iterator_next(&iterator)) != NULL && teammate_unit_index == NONE)
+		{
+			if (iterator.datum_index != player_index && unit_try_and_get(other->unit_index) &&
+				unit_get_weapon_count(other->unit_index) > 0)
+			{
+				teammate_unit_index = other->unit_index;
+			}
+		}
+	}
+	teammate = unit_try_and_get(teammate_unit_index);
+	if (!teammate)
+	{
+		platform_log("h2 rules: co-op: player %ld joined; nobody carries a weapon to copy",
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
+		return;
+	}
+	unit_delete_all_weapons(player->unit_index);
+	for (index = 0; index < MAXIMUM_WEAPONS_PER_UNIT; index++)
+	{
+		struct weapon_datum *source = weapon_try_and_get(teammate->unit.weapon_object_indices[index]);
+		struct object_placement_data placement_data;
+		long weapon_index;
+
+		if (!source)
+			continue;
+		object_placement_data_new(&placement_data, source->definition_index, player->unit_index);
+		weapon_index = object_new(&placement_data);
+		if (weapon_index == NONE)
+			continue;
+		{
+			struct weapon_datum *weapon = weapon_get(weapon_index);
+
+			csmemcpy(weapon->weapon.magazines, source->weapon.magazines, sizeof(weapon->weapon.magazines));
+			weapon->weapon.age = source->weapon.age;
+		}
+		/* (the teammate's weapon in hand first, in hand here too) */
+		if (!unit_add_weapon_to_inventory(player->unit_index, weapon_index, index == teammate->unit.current_weapon_index))
+			object_delete(weapon_index);
+		else
+			copied++;
+	}
+	platform_log("h2 rules: co-op: player %ld joined with the teammate's %d weapons",
+		(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), (int)copied);
+}
+
 boolean h2_rules_spawn_location(
 	long player_index,
 	long *location_index)
@@ -1493,12 +1662,17 @@ boolean h2_rules_spawn_location(
 	second beside the first for co-op -, not this engine's pick at random
 	among them: 01a's second stands outside the inhibitor the training holds
 	the player in, its trigger volume tv_start_spot) */
+	/* (a Halo 3 campaign level in co-op: each campaign player's own starting location, h3_coop.c) */
+	if (h3_coop_spawn_location(player_index, location_index))
+		return TRUE;
 	if (h2_rules_level() && !game_engine_running() && absolute >= 0)
 	{
 		scenario = global_scenario_get();
 		if (scenario->players.count <= 0)
 			return FALSE;
-		*location_index = absolute < scenario->players.count ? absolute : 0;
+		/* (a third or fourth co-op player: the first or second's again,
+		a step behind it - h2_rules_spawn_location_spread) */
+		*location_index = absolute % scenario->players.count;
 		return TRUE;
 	}
 	if (!h2_rules_game() || absolute < 0 || absolute >= H2_RULES_PLAYERS)
