@@ -102,6 +102,8 @@ boolean guide_match_search(short index);
 /* whether this copy can cancel the search (searching, and it leads) */
 boolean guide_match_can_cancel(void);
 boolean guide_match_cancel(void);
+/* whether the game this copy is in is a match's, joined for its search (its host closes it after the game: no error) */
+boolean guide_match_in_game(void);
 /* the search's lines, as PARTY shows them: the first its heading
 (SEARCHING, GAME FOUND, or No game found alone), then its lines; how many */
 enum

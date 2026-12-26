@@ -345,3 +345,6 @@ unsigned char shadowrun_network_console_host(void) { return 0; }
 /* (Shadowrun mode, shadowrun_mode.c: off; the listing's log line is Shadowrun's) */
 unsigned char shadowrun_mode_active(void);
 unsigned char shadowrun_mode_active(void) { return 0; }
+/* (the Guide's: no Delta match here) */
+unsigned char guide_match_in_game(void);
+unsigned char guide_match_in_game(void) { return 0; }
