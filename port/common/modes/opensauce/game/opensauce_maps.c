@@ -264,15 +264,13 @@ boolean opensauce_maps_header_local_only(
 
 /* ---------- where its maps are */
 
+/* (the platform layer's, platform.h: whether an Xbox path's file is there) */
+int platform_file_exists(const char *xbox_path);
+
 static boolean opensauce_maps_file_exists(
 	char const *path)
 {
-	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-
-	if (file == INVALID_HANDLE_VALUE)
-		return FALSE;
-	CloseHandle(file);
-	return TRUE;
+	return platform_file_exists(path) != 0;
 }
 
 /* a map's file name: no folder, family or pack in it */

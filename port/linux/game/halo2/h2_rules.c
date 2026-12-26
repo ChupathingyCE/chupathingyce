@@ -1860,6 +1860,41 @@ long h2_rules_juggernaut_ally_kill_points(
 	return h2_rules_juggernaut() && !kept ? -1 : 0;
 }
 
+/* (game_allegiance.c game_team_is_enemy) whether two players' teams are
+allies in a Halo 2 level's Juggernaut: Halo 2 makes everyone but the
+juggernaut one side (no juggernaut: everyone is everyone's enemy), so the
+others are friends to each other - their HUD and motion sensor show each
+other as friends, only the juggernaut's marker is an enemy's, and a kill of
+one is a betrayal. Halo CE's Juggernaut leaves every player everyone's
+enemy. HALO_H2_JUGGERNAUT_ENEMIES=1: as Halo CE */
+boolean h2_rules_juggernaut_allies(
+	short team_a,
+	short team_b)
+{
+	static int kept = -1;
+	struct game_variant const *variant;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short juggernaut_team = NONE;
+
+	if (team_a == team_b || team_a < 0 || team_b < 0 || !game_engine || !game_engine_running() || !h2_rules_level())
+		return FALSE;
+	variant = game_engine_get_variant();
+	if (variant->game_engine_index != game_engine_oddball || variant->game_engine_variant.oddball.oddball_ball_type != 2)
+		return FALSE;
+	if (kept < 0)
+		kept = getenv("HALO_H2_JUGGERNAUT_ENEMIES") && atoi(getenv("HALO_H2_JUGGERNAUT_ENEMIES")) != 0;
+	if (kept)
+		return FALSE;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player_has_ball(iterator.datum_index))
+			juggernaut_team = player->team_index;
+	}
+	return juggernaut_team != NONE && team_a != juggernaut_team && team_b != juggernaut_team;
+}
+
 long h2_rules_juggernaut_pick(
 	long dead_player_index)
 {
@@ -2572,6 +2607,8 @@ boolean h2_rules_vehicle_placement_allowed(
 }
 
 static boolean h2_rules_variant_stock(struct game_variant *variant, boolean log);
+static boolean h2_rules_variant_stock_apply(struct game_variant *variant, struct game_variant *(*build)(struct game_variant *variant),
+	long score_to_win, long respawn_seconds, long suicide_seconds);
 boolean halo2_mode_active(void);
 
 void h2_rules_variant_defaults(
@@ -2588,6 +2625,23 @@ boolean h2_rules_variant_shown(
 	struct game_variant *variant)
 {
 	return variant && halo2_mode_active() && h2_rules_variant_stock(variant, FALSE);
+}
+
+boolean halo3_mode_active(void);
+
+/* (h3_gametypes.c, a game type asked for by its name in Halo 2 mode) the
+stock game types are MCC's Halo 2 variants of them from the moment they are
+named, not only once the game engine starts on the level: the network game's
+variant is what the game list, a server's card and a joining machine show
+before and during the game, and it said Halo CE's Slayer to 15 for a game
+played to 25. Halo 2's own game list reads the session's game variant, the
+one the game plays (network_session_browser_summary in Kirk's decomp). At
+the level's start h2_rules_variant_defaults finds the values already there */
+void h2_rules_variant_named(
+	struct game_variant *variant)
+{
+	if (variant && halo2_mode_active() && !halo3_mode_active())
+		h2_rules_variant_stock(variant, FALSE);
 }
 
 static boolean h2_rules_variant_stock(
@@ -2623,40 +2677,66 @@ static boolean h2_rules_variant_stock(
 	for (k = 0; k < (long)NUMBEROF(stock); k++)
 	{
 		struct game_variant built;
+		boolean already = FALSE;
 
 		stock[k].build(&built);
 		/* (whatever vehicles it places: "+vehicles", the big team's) */
 		built.universal_variant.vehicle_set = variant->universal_variant.vehicle_set;
 		if (memcmp(variant, &built, sizeof(built)))
-			continue;
-		variant->universal_variant.score_to_win = stock[k].score_to_win;
-		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
-		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
-		/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
-		Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
-		HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
-		if (stock[k].build == build_game_variant_juggernaut &&
-			!(getenv("HALO_H2_JUGGERNAUT_SLOW") && atoi(getenv("HALO_H2_JUGGERNAUT_SLOW")) != 0))
-			variant->game_engine_variant.oddball.speed_with_ball = 1;
-		/* (CTF: MCC's multi flag CTF's flags (@0xF0) 2, sudden death
-		alone - "flag may be returned" (bit 2) off: touching one's own
-		dropped flag does not send it home, its reset time does,
-		h2_rules_ctf_flag_return_ticks) */
-		if (variant->game_engine_index == game_engine_ctf)
-			variant->game_engine_variant.ctf.flag_must_reset = TRUE;
-		/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
-		is all game; Halo CE's Team King moves it every minute, as Crazy King
-		does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
-		Halo CE) */
-		if (stock[k].build == build_game_variant_team_king &&
-			!(getenv("HALO_H2_TEAM_KING_MOVES") && atoi(getenv("HALO_H2_TEAM_KING_MOVES")) != 0))
-			variant->game_engine_variant.king.moving_hill = FALSE;
+		{
+			/* (one made MCC's already, when it was named:
+			h2_rules_variant_named - the same values, said again) */
+			struct game_variant made = built;
+
+			if (!h2_rules_variant_stock_apply(&made, stock[k].build, stock[k].score_to_win,
+				stock[k].respawn_seconds, stock[k].suicide_seconds) || memcmp(variant, &made, sizeof(made)))
+			{
+				continue;
+			}
+			already = TRUE;
+		}
+		if (!already)
+			h2_rules_variant_stock_apply(variant, stock[k].build, stock[k].score_to_win,
+				stock[k].respawn_seconds, stock[k].suicide_seconds);
 		if (log)
 			platform_log("h2 rules: the stock game type as MCC's Halo 2 %s: score to win %ld, %ld s respawn, %ld s suicide penalty, no time limit",
 				stock[k].mcc, stock[k].score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* MCC's values on a stock variant (h2_rules_variant_stock): TRUE */
+static boolean h2_rules_variant_stock_apply(
+	struct game_variant *variant,
+	struct game_variant *(*build)(struct game_variant *variant),
+	long score_to_win,
+	long respawn_seconds,
+	long suicide_seconds)
+{
+	variant->universal_variant.score_to_win = score_to_win;
+	variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
+	variant->universal_variant.suicide_penalty = suicide_seconds * TICKS_PER_SECOND;
+	/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
+	Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
+	HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
+	if (build == build_game_variant_juggernaut &&
+		!(getenv("HALO_H2_JUGGERNAUT_SLOW") && atoi(getenv("HALO_H2_JUGGERNAUT_SLOW")) != 0))
+		variant->game_engine_variant.oddball.speed_with_ball = 1;
+	/* (CTF: MCC's multi flag CTF's flags (@0xF0) 2, sudden death
+	alone - "flag may be returned" (bit 2) off: touching one's own
+	dropped flag does not send it home, its reset time does,
+	h2_rules_ctf_flag_return_ticks) */
+	if (variant->game_engine_index == game_engine_ctf)
+		variant->game_engine_variant.ctf.flag_must_reset = TRUE;
+	/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
+	is all game; Halo CE's Team King moves it every minute, as Crazy King
+	does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
+	Halo CE) */
+	if (build == build_game_variant_team_king &&
+		!(getenv("HALO_H2_TEAM_KING_MOVES") && atoi(getenv("HALO_H2_TEAM_KING_MOVES")) != 0))
+		variant->game_engine_variant.king.moving_hill = FALSE;
+	return TRUE;
 }
 
 short h2_rules_time_limit(

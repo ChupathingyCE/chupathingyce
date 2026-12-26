@@ -77,7 +77,7 @@ symbols in this file:
 #include "text/draw_string.h"
 #include "text/font_group.h"
 #include "text/text_group.h"
-#include "mcc_hud_draw.h" /* port: port/linux/game/mcc_hud_draw.c */
+#include "mcc_hud_draw.h" /* port: port/common/mcc/game/mcc_hud_draw.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 

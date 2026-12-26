@@ -1520,7 +1520,7 @@ static void clear_profile_edit_data(
 }
 
 /* port: the profile being edited, for chester's MCC Settings screens
-(port/linux/game/mcc_ui.c) */
+(port/common/mcc/game/mcc_ui.c) */
 long player_ui_get_edit_profile_index(
 	void)
 {
