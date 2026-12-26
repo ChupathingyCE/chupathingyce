@@ -240,6 +240,19 @@ static void restamp(const unsigned char *payload, int size, long offset, unsigne
 	p2p_sign(data, (int)(sizeof(label) - 1) + signed_size, copy + signed_size);
 }
 
+/* a copy of a listing with another sequence (bytes 6 to 9), signed again now */
+static void sequenced(const unsigned char *payload, int size, unsigned long sequence, unsigned char *copy)
+{
+	unsigned char renumbered[512];
+
+	memcpy(renumbered, payload, (size_t)size);
+	renumbered[6] = (unsigned char)(sequence >> 24);
+	renumbered[7] = (unsigned char)(sequence >> 16);
+	renumbered[8] = (unsigned char)(sequence >> 8);
+	renumbered[9] = (unsigned char)sequence;
+	restamp(renumbered, size, 0, copy);
+}
+
 /* a payload heard on the host's slot (or another), then the browser's pass */
 static void hear(const unsigned char *payload, int size, int retained, const char *slot)
 {
@@ -457,10 +470,12 @@ static void lobby_checks(void)
 	/* titles: a Halo 3 host says its title in the stamp's last byte (a Halo
 	1 host's is 0, as above), and each title's browser believes it: open to
 	Halo 3's, closed to Halo 1's. A Halo 1 game's closed bit (a GOAT H1
-	host's) never makes it another title's */
+	host's) never makes it another title's. Each copy heard is given a
+	sequence past the newer one heard above (sequenced), else it is older */
 	{
 		unsigned char halo3[512], halo1[512], signed_again[512];
 		int stamp, halo3_size, halo1_size;
+		unsigned long sequence = 0x10000000ul;
 
 		check_title = TITLE_HALO3;
 		clock_now += 6000;
@@ -470,12 +485,12 @@ static void lobby_checks(void)
 		memcpy(halo3, published, (size_t)published_size);
 		check(halo3[stamp + 7] == TITLE_HALO3 && ((halo3[3] << 8 | halo3[4]) & TITLES_CLOSED_VERSION) &&
 			!halo3[stamp + 4] && !halo3[stamp + 5] && !halo3[stamp + 6], "a Halo 3 host says its title, closed");
-		hear(halo3, halo3_size, 0, NULL);
+		sequenced(halo3, halo3_size, sequence++, signed_again);
+		hear(signed_again, halo3_size, 0, NULL);
 		check(games(&listing) == 1 && listing.title == TITLE_HALO3 && !(listing.version & TITLES_CLOSED_VERSION),
 			"a Halo 3 copy reads a Halo 3 listing as its own, open");
 		check_title = TITLE_HALO1;
-		halo3[9] = (unsigned char)(halo3[9] + 1);
-		restamp(halo3, halo3_size, 0, signed_again);
+		sequenced(halo3, halo3_size, sequence++, signed_again);
 		hear(signed_again, halo3_size, 0, NULL);
 		check(games(&listing) == 1 && listing.title == TITLE_HALO3 && (listing.version & TITLES_CLOSED_VERSION),
 			"a Halo 1 copy reads it as another title's, closed");
@@ -487,15 +502,13 @@ static void lobby_checks(void)
 		check(!halo1[stamp + 7] && !((halo1[3] << 8 | halo1[4]) & TITLES_CLOSED_VERSION), "a Halo 1 host says no title");
 		/* (and closed, as a GOAT H1 host closes its game) */
 		halo1[3] = (unsigned char)(halo1[3] | 0x80);
-		halo1[9] = (unsigned char)(halo1[9] + 40);
-		restamp(halo1, halo1_size, 0, signed_again);
 		check_title = TITLE_HALO3;
+		sequenced(halo1, halo1_size, sequence++, signed_again);
 		hear(signed_again, halo1_size, 0, NULL);
 		check(games(&listing) == 1 && listing.title == 0 && (listing.version & TITLES_CLOSED_VERSION),
 			"a closed Halo 1 game is closed to a Halo 3 copy");
 		check_title = TITLE_HALO1;
-		halo1[9] = (unsigned char)(halo1[9] + 1);
-		restamp(halo1, halo1_size, 0, signed_again);
+		sequenced(halo1, halo1_size, sequence++, signed_again);
 		hear(signed_again, halo1_size, 0, NULL);
 		check(games(&listing) == 1 && listing.title == 0 && (listing.version & TITLES_CLOSED_VERSION),
 			"and stays closed to a Halo 1 copy");
