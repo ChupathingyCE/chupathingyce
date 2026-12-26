@@ -127,6 +127,18 @@ host path below the data root. Components are matched case-insensitively
 against what exists on disk, as the Xbox file system is case-insensitive. */
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 const char *platform_data_root(void);
+/* the platform layer's files by Xbox path, for the port's own code (the
+Win32 calls the game makes, CreateDirectoryA and FindFirstFileA, are these):
+a folder made, 0, else -1 with errno; whether a file (not a folder) is
+there; a file by its host path (one platform_translate_path gave), opened
+as it is; a folder's entries whose names match a pattern (the path's last
+part, '*' and '?' as Win32's), the next one's name into name, 0 at the end */
+int platform_make_folder(const char *xbox_path);
+int platform_file_exists(const char *xbox_path);
+FILE *platform_host_fopen(const char *path, const char *mode);
+void *platform_find_open(const char *xbox_pattern);
+int platform_find_next(void *find, char *name, unsigned long size);
+void platform_find_close(void *find);
 /* on the desktop, when the data root has no maps folder: offers to copy it
 out of an Xbox disc image into destination (sdl_platform.c; the launcher's
 Welcome, launcher.c), and quits if the player declines; nonzero once

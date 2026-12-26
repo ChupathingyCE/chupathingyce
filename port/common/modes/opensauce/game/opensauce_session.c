@@ -42,6 +42,10 @@ is this machine's file (Delta Peer's MAP, delta_peer_game.c).
 
 /* (delta_peer_game.c's, port/linux/src/delta_peer.h) */
 int delta_peer_game_host_map_state(const char *map_name);
+/* (the platform layer's, platform.h: an Xbox path's file on this machine,
+opened by that path) */
+void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+FILE *platform_host_fopen(const char *path, const char *mode);
 
 static int opensauce_online_hosting;
 
@@ -65,10 +69,9 @@ static boolean opensauce_session_map_header(
 	unsigned char *header,
 	unsigned long size)
 {
-	char file[64], path[384];
-	unsigned long bytes_read = 0;
+	char file[64], path[384], host_path[1024];
 	short family;
-	HANDLE handle;
+	FILE *stream;
 	boolean read;
 
 	if (!map_name || !map_name[0])
@@ -79,11 +82,12 @@ static boolean opensauce_session_map_header(
 	{
 		return FALSE;
 	}
-	handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (handle == INVALID_HANDLE_VALUE)
+	platform_translate_path(path, host_path, sizeof(host_path));
+	stream = platform_host_fopen(host_path, "rb");
+	if (!stream)
 		return FALSE;
-	read = ReadFile(handle, header, size, &bytes_read, NULL) && bytes_read == size;
-	CloseHandle(handle);
+	read = fread(header, 1, size, stream) == size;
+	fclose(stream);
 	return read;
 }
 
