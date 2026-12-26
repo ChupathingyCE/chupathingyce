@@ -1946,6 +1946,16 @@ static pixel32 scoreboard_background_color(
 	return color;
 }
 
+#ifdef HALO_PORT_CHAT
+boolean chat_name_colored(wchar_t const *name);
+void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color, wchar_t const *name,
+	boolean centered);
+
+/* port (#2974): the next row's name with its color codes, its name column
+drawn in their colors (port/linux/game/chat.c, chat.colors); NULL: none */
+static wchar_t const *scoreboard_row_name;
+#endif
+
 /* a row of the scoreboard: its text (tab separated) from the column's left
 (tabs: the column's stops), on the row below the title's (at top) */
 static void scoreboard_draw_row(
@@ -1988,6 +1998,34 @@ static void scoreboard_draw_row(
 	bounds.y0 = (short)(top + row_index * line_height);
 	bounds.y1 = (short)(bounds.y0 + line_height);
 	draw_string_set_draw_mode(font_index, NONE, 0, 0, &color);
+#ifdef HALO_PORT_CHAT
+	/* (a name with colors: the row without it, then the name in its column,
+	each part in its color) */
+	if (tabs && scoreboard_row_name && chat_name_colored(scoreboard_row_name))
+	{
+		wchar_t blanked[128];
+		rectangle2d name_bounds;
+		long from = 0, to = 0, tab_count = 0;
+
+		for (; string[from] && to < (long)NUMBEROF(blanked) - 1; from++)
+		{
+			if (string[from] == L'\t')
+				tab_count++;
+			else if (tab_count == 2)
+				continue;
+			blanked[to++] = string[from];
+		}
+		blanked[to] = 0;
+		rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, blanked);
+		draw_string_set_tab_stops(NULL, 0);
+		name_bounds = bounds;
+		name_bounds.x0 = tab_stops[1];
+		chat_draw_name(&name_bounds, font_index, &color, scoreboard_row_name, FALSE);
+		scoreboard_row_name = NULL;
+		return;
+	}
+	scoreboard_row_name = NULL;
+#endif
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, string);
 	draw_string_set_tab_stops(NULL, 0);
 
@@ -2096,6 +2134,16 @@ static wchar_t const *scoreboard_player_name_with_codes(
 
 #ifdef HALO_PORT_CHAT
 long chat_plain_name(wchar_t const *name, wchar_t *out, long size);
+boolean chat_name_colored(wchar_t const *name);
+void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color, wchar_t const *name,
+	boolean centered);
+#endif
+
+#ifdef HALO_PORT_CHAT
+/* port (#2974): the kill feed's lines being made (multiplayer_message): its
+names keep their color codes, which the HUD's messages draw in their colors
+(hud_messaging.c) */
+static boolean scoreboard_names_keep_codes;
 #endif
 
 /* port: that name without its Quake color codes, as chat shows it
@@ -2116,6 +2164,26 @@ static wchar_t const *scoreboard_player_name(
 		length++;
 	csmemcpy(with_codes, name, length * sizeof(wchar_t));
 	with_codes[length] = 0;
+	if (scoreboard_names_keep_codes)
+	{
+		boolean coded = FALSE;
+		long index;
+
+		length = MIN(length, size - 1);
+		csmemcpy(buffer, with_codes, length * sizeof(wchar_t));
+		buffer[length] = 0;
+		/* (a name with codes ends with "^;", the line's own color back for
+		the words after it: "BluHost died") */
+		for (index = 0; index + 1 < length; index++)
+			coded |= buffer[index] == L'^' && buffer[index + 1] != L'^';
+		if (coded && length + 2 < size)
+		{
+			buffer[length] = L'^';
+			buffer[length + 1] = L';';
+			buffer[length + 2] = 0;
+		}
+		return buffer;
+	}
 	chat_plain_name(with_codes, buffer, size);
 	return buffer;
 #else
@@ -2131,6 +2199,31 @@ wchar_t const *game_engine_player_shown_name(
 	long size)
 {
 	return scoreboard_player_name(player_index, player_get(player_index), buffer, size);
+}
+
+/* port (#2974): that name with its Quake color codes, for the HUD's
+nameplates to draw in their colors */
+wchar_t const *game_engine_player_shown_name_with_codes(
+	long player_index,
+	wchar_t *buffer,
+	long size)
+{
+	struct player_datum const *player = player_get(player_index);
+	wchar_t const *name = scoreboard_player_name_with_codes(player_index, player, buffer, size);
+	long length = 0;
+
+	/* (the player's own name, which may fill its array: ended in buffer) */
+	if (name == player->name && size > 0)
+	{
+		while (length < size - 1 && length < (long)NUMBEROF(player->name) && name[length])
+		{
+			buffer[length] = name[length];
+			length++;
+		}
+		buffer[length] = 0;
+		return buffer;
+	}
+	return name;
 }
 
 #ifdef HALO_GAME_BROWSER
@@ -2583,6 +2676,9 @@ static void game_engine_rasterize_scoreboard(
 		wchar_t *status_string;
 		wchar_t const *shown_name;
 		wchar_t profile_name[SCOREBOARD_PROFILE_NAME_LENGTH];
+#ifdef HALO_PORT_CHAT
+		wchar_t coded_name[GAME_ENGINE_SHOWN_NAME_LENGTH];
+#endif
 		real_argb_color *row_color;
 
 		if (row >= rows || position >= list_counts[list])
@@ -2632,6 +2728,10 @@ static void game_engine_rasterize_scoreboard(
 			ping_string);
 		row_string[NUMBEROF(row_string) - 1] = 0;
 		row_color = has_teams ? &team_colors[PIN(player->team_index, 0, 1)] : &color;
+#ifdef HALO_PORT_CHAT
+		if (!scoreboard_player_bot(player))
+			scoreboard_row_name = game_engine_player_shown_name_with_codes(entry->player_index, coded_name, NUMBEROF(coded_name));
+#endif
 		scoreboard_draw_row(
 			row_string,
 			player_index == entry->player_index,
@@ -3660,13 +3760,21 @@ static void multiplayer_message(
 	if (player->local_player_index != NONE)
 	{
 		wchar_t buffer[1024];
+		boolean made;
 
-		if (multiplayer_message_internal(
+#ifdef HALO_PORT_CHAT
+		scoreboard_names_keep_codes = TRUE;
+#endif
+		made = multiplayer_message_internal(
 			player_index,
 			message,
 			message_data,
 			buffer,
-			NUMBEROF(buffer)))
+			NUMBEROF(buffer));
+#ifdef HALO_PORT_CHAT
+		scoreboard_names_keep_codes = FALSE;
+#endif
+		if (made)
 		{
 			buffer[NUMBEROF(buffer) - 1] = 0;
 			hud_print_message(player->local_player_index, buffer);
@@ -9330,6 +9438,7 @@ real game_engine_get_damage_multiplier(
 	if (damaging_player_index != NONE &&
 		damaged_player_index != NONE)
 	{
+		HALO2({ extern real h2_rules_spawn_protection_scale(long damaging_player_index, long damaged_player_index); result *= h2_rules_spawn_protection_scale(damaging_player_index, damaged_player_index); /* port: Halo 2's spawn protection (h2_rules.c) */ })
 		if (game_engine_test_trait(damaging_player_index, 2))
 		{
 			result *= 1.5f;
