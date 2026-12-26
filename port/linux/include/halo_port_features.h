@@ -403,7 +403,7 @@ shared code calls into no-ops, and the MCC sources build to nothing */
 #endif
 #endif
 
-/* ragdolls (port/linux/game/ragdolls.c, display.ragdolls): a dead body's
+/* ragdolls (port/common/modes/ragdolls/game/ragdolls.c, display.ragdolls): a dead body's
 pose drawn from a rigid body ragdoll on Jolt Physics. The builds that
 compile Jolt (HALO_JOLT: the desktop build scripts set it), and on no
 console (any console's build, whichever switches it sets on its own) nor a

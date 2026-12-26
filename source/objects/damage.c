@@ -149,7 +149,7 @@ symbols in this file:
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "game/game_modes.h" /* port: SWAT's headshots (docs/modes.md) */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
@@ -1107,7 +1107,7 @@ static void object_damage_aftermath(
 	damage_data_validate_owner(damage); HALO2(/* port: a blow to a Halo 2 level's physics prop (ragdolls_props.c) */ ragdolls_props_note_damage(object_index, damage);)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the blow, for the ragdoll of a death it brings or one it strikes
-	(port/linux/game/ragdolls.c; only the picture) */
+	(port/common/modes/ragdolls/game/ragdolls.c; only the picture) */
 	ragdolls_note_damage(object_index, damage);
 #endif
 
