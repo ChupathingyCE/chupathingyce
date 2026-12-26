@@ -260,6 +260,12 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/android64/obj/port/common/modes/forge/game/forge_ai_tags.o
   build/android64/lp64/port/common/modes/forge/game/forge_files.c -> build/android64/obj/port/common/modes/forge/game/forge_files.o
   build/android64/lp64/port/common/modes/forge/game/forge_menu.c -> build/android64/obj/port/common/modes/forge/game/forge_menu.o
+  build/android64/lp64/port/common/modes/mpbots/game/mpbots.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots.o
+  build/android64/lp64/port/common/modes/mpbots/game/mpbots_lobby.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_lobby.o
+  build/android64/lp64/port/common/modes/mpbots/game/mpbots_roles.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_roles.o
+  build/android64/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_routes.o
+  build/android64/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_squads.o
+  build/android64/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/android64/obj/port/common/modes/mpbots/game/mpbots_vantage.o
   build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/android64/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/android64/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -414,12 +420,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/menu_tags.c -> build/android64/obj/port/linux/game/menu_tags.o
   build/android64/lp64/port/linux/game/moderation_screen.c -> build/android64/obj/port/linux/game/moderation_screen.o
   build/android64/lp64/port/linux/game/modern_lighting_scene.c -> build/android64/obj/port/linux/game/modern_lighting_scene.o
-  build/android64/lp64/port/linux/game/mpbots.c -> build/android64/obj/port/linux/game/mpbots.o
-  build/android64/lp64/port/linux/game/mpbots_lobby.c -> build/android64/obj/port/linux/game/mpbots_lobby.o
-  build/android64/lp64/port/linux/game/mpbots_roles.c -> build/android64/obj/port/linux/game/mpbots_roles.o
-  build/android64/lp64/port/linux/game/mpbots_routes.c -> build/android64/obj/port/linux/game/mpbots_routes.o
-  build/android64/lp64/port/linux/game/mpbots_squads.c -> build/android64/obj/port/linux/game/mpbots_squads.o
-  build/android64/lp64/port/linux/game/mpbots_vantage.c -> build/android64/obj/port/linux/game/mpbots_vantage.o
   build/android64/lp64/port/linux/game/msvc_comdat.c -> build/android64/obj/port/linux/game/msvc_comdat.o
   build/android64/lp64/port/linux/game/muzzle_lighting.c -> build/android64/obj/port/linux/game/muzzle_lighting.o
   build/android64/lp64/port/linux/game/needler_lighting.c -> build/android64/obj/port/linux/game/needler_lighting.o

@@ -115,7 +115,7 @@ symbols in this file:
 #include "game/game_statistics_internal.h"
 #include "game/players.h"
 #if HALO_MPBOTS
-#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#include "mpbots.h" /* port: port/common/modes/mpbots/game/mpbots.c */
 #endif
 #include "hs/object_lists.h"
 #include "input/input.h"
@@ -1726,7 +1726,7 @@ void object_cause_damage(
 				get_player_index_from_object_or_parents(damage->owner_object_index));
 #endif
 #if HALO_MPBOTS
-		/* port: the multiplayer bots (port/linux/game/mpbots.c): a bot's damage
+		/* port: the multiplayer bots (port/common/modes/mpbots/game/mpbots.c): a bot's damage
 		to an enemy player and a player's to an enemy bot scaled by the bots'
 		skill, as Halo CE's difficulty scales an enemy's damage to the player
 		and its vitality (Normal: x1) */

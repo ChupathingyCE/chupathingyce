@@ -260,6 +260,12 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_ai_tags.o
   build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_files.o
   build/macos/lp64/port/common/modes/forge/game/forge_menu.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_menu.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_lobby.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_lobby.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_roles.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_roles.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_routes.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_squads.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/macos/obj-arm64/port/common/modes/mpbots/game/mpbots_vantage.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-arm64/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -414,12 +420,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/menu_tags.c -> build/macos/obj-arm64/port/linux/game/menu_tags.o
   build/macos/lp64/port/linux/game/moderation_screen.c -> build/macos/obj-arm64/port/linux/game/moderation_screen.o
   build/macos/lp64/port/linux/game/modern_lighting_scene.c -> build/macos/obj-arm64/port/linux/game/modern_lighting_scene.o
-  build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-arm64/port/linux/game/mpbots.o
-  build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-arm64/port/linux/game/mpbots_lobby.o
-  build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-arm64/port/linux/game/mpbots_roles.o
-  build/macos/lp64/port/linux/game/mpbots_routes.c -> build/macos/obj-arm64/port/linux/game/mpbots_routes.o
-  build/macos/lp64/port/linux/game/mpbots_squads.c -> build/macos/obj-arm64/port/linux/game/mpbots_squads.o
-  build/macos/lp64/port/linux/game/mpbots_vantage.c -> build/macos/obj-arm64/port/linux/game/mpbots_vantage.o
   build/macos/lp64/port/linux/game/msvc_comdat.c -> build/macos/obj-arm64/port/linux/game/msvc_comdat.o
   build/macos/lp64/port/linux/game/muzzle_lighting.c -> build/macos/obj-arm64/port/linux/game/muzzle_lighting.o
   build/macos/lp64/port/linux/game/needler_lighting.c -> build/macos/obj-arm64/port/linux/game/needler_lighting.o
@@ -1688,6 +1688,12 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_ai_tags.o
   build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_files.o
   build/macos/lp64/port/common/modes/forge/game/forge_menu.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_menu.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_lobby.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_lobby.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_roles.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_roles.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_routes.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_squads.o
+  build/macos/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/macos/obj-x86_64/port/common/modes/mpbots/game/mpbots_vantage.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/macos/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/macos/obj-x86_64/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -1842,12 +1848,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/menu_tags.c -> build/macos/obj-x86_64/port/linux/game/menu_tags.o
   build/macos/lp64/port/linux/game/moderation_screen.c -> build/macos/obj-x86_64/port/linux/game/moderation_screen.o
   build/macos/lp64/port/linux/game/modern_lighting_scene.c -> build/macos/obj-x86_64/port/linux/game/modern_lighting_scene.o
-  build/macos/lp64/port/linux/game/mpbots.c -> build/macos/obj-x86_64/port/linux/game/mpbots.o
-  build/macos/lp64/port/linux/game/mpbots_lobby.c -> build/macos/obj-x86_64/port/linux/game/mpbots_lobby.o
-  build/macos/lp64/port/linux/game/mpbots_roles.c -> build/macos/obj-x86_64/port/linux/game/mpbots_roles.o
-  build/macos/lp64/port/linux/game/mpbots_routes.c -> build/macos/obj-x86_64/port/linux/game/mpbots_routes.o
-  build/macos/lp64/port/linux/game/mpbots_squads.c -> build/macos/obj-x86_64/port/linux/game/mpbots_squads.o
-  build/macos/lp64/port/linux/game/mpbots_vantage.c -> build/macos/obj-x86_64/port/linux/game/mpbots_vantage.o
   build/macos/lp64/port/linux/game/msvc_comdat.c -> build/macos/obj-x86_64/port/linux/game/msvc_comdat.o
   build/macos/lp64/port/linux/game/muzzle_lighting.c -> build/macos/obj-x86_64/port/linux/game/muzzle_lighting.o
   build/macos/lp64/port/linux/game/needler_lighting.c -> build/macos/obj-x86_64/port/linux/game/needler_lighting.o

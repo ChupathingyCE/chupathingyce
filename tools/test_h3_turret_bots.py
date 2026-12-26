@@ -3,7 +3,7 @@
 On Valhalla the machine gun turret sits on its rock. A bot going for it from
 the low ground south of it got a search that ended under the rock, and stood
 there jumping at the rock's face until its 25 s for a vehicle ran out; the
-next bot did the same. port/linux/game/mpbots.c now gives such a turret up as
+next bot did the same. port/common/modes/mpbots/game/mpbots.c now gives such a turret up as
 soon as the search says there is no way to it (its search finished, not out
 of room), and leaves it be 30 s; and a bot that comes no nearer in 4 s, nor
 walks 2 units, below the turret gives it up too - on a Halo 3 level only, so Halo 1 games
@@ -13,7 +13,7 @@ These read the source."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BOTS = (ROOT / "port/linux/game/mpbots.c").read_text(encoding="latin-1")
+BOTS = (ROOT / "port/common/modes/mpbots/game/mpbots.c").read_text(encoding="latin-1")
 
 
 def search_take():
