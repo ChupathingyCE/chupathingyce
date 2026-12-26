@@ -317,6 +317,13 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/modes/forge/game/forge_ai_tags.c -> build/server-x86/obj/port/common/modes/forge/game/forge_ai_tags.o
   port/common/modes/forge/game/forge_files.c -> build/server-x86/obj/port/common/modes/forge/game/forge_files.o
   port/common/modes/forge/game/forge_menu.c -> build/server-x86/obj/port/common/modes/forge/game/forge_menu.o
+  port/common/modes/mpbots/game/mpbots.c -> build/server-x86/obj/port/common/modes/mpbots/game/mpbots.o
+  port/common/modes/mpbots/game/mpbots_lobby.c -> build/server-x86/obj/port/common/modes/mpbots/game/mpbots_lobby.o
+  port/common/modes/mpbots/game/mpbots_roles.c -> build/server-x86/obj/port/common/modes/mpbots/game/mpbots_roles.o
+  port/common/modes/mpbots/game/mpbots_routes.c -> build/server-x86/obj/port/common/modes/mpbots/game/mpbots_routes.o
+  port/common/modes/mpbots/game/mpbots_squads.c -> build/server-x86/obj/port/common/modes/mpbots/game/mpbots_squads.o
+  port/common/modes/mpbots/game/mpbots_vantage.c -> build/server-x86/obj/port/common/modes/mpbots/game/mpbots_vantage.o
+  port/common/modes/ragdolls/game/ragdolls.c -> build/server-x86/obj/port/common/modes/ragdolls/game/ragdolls.o
   port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/server-x86/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/server-x86/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/server-x86/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -471,12 +478,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/menu_tags.c -> build/server-x86/obj/port/linux/game/menu_tags.o
   port/linux/game/moderation_screen.c -> build/server-x86/obj/port/linux/game/moderation_screen.o
   port/linux/game/modern_lighting_scene.c -> build/server-x86/obj/port/linux/game/modern_lighting_scene.o
-  port/linux/game/mpbots.c -> build/server-x86/obj/port/linux/game/mpbots.o
-  port/linux/game/mpbots_lobby.c -> build/server-x86/obj/port/linux/game/mpbots_lobby.o
-  port/linux/game/mpbots_roles.c -> build/server-x86/obj/port/linux/game/mpbots_roles.o
-  port/linux/game/mpbots_routes.c -> build/server-x86/obj/port/linux/game/mpbots_routes.o
-  port/linux/game/mpbots_squads.c -> build/server-x86/obj/port/linux/game/mpbots_squads.o
-  port/linux/game/mpbots_vantage.c -> build/server-x86/obj/port/linux/game/mpbots_vantage.o
   port/linux/game/msvc_comdat.c -> build/server-x86/obj/port/linux/game/msvc_comdat.o
   port/linux/game/muzzle_lighting.c -> build/server-x86/obj/port/linux/game/muzzle_lighting.o
   port/linux/game/needler_lighting.c -> build/server-x86/obj/port/linux/game/needler_lighting.o
@@ -514,7 +515,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/powerup_timers.c -> build/server-x86/obj/port/linux/game/powerup_timers.o
   port/linux/game/profile_names.c -> build/server-x86/obj/port/linux/game/profile_names.o
   port/linux/game/profile_screen.c -> build/server-x86/obj/port/linux/game/profile_screen.o
-  port/linux/game/ragdolls.c -> build/server-x86/obj/port/linux/game/ragdolls.o
   port/linux/game/render_enumerate.c -> build/server-x86/obj/port/linux/game/render_enumerate.o
   port/linux/game/render_interpolation.c -> build/server-x86/obj/port/linux/game/render_interpolation.o
   port/linux/game/report_player.c -> build/server-x86/obj/port/linux/game/report_player.o

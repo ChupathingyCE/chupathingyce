@@ -4944,6 +4944,11 @@ boolean h2_scripts_postprocess(
 		}
 	}
 	h2_scripts_globals.count = 0;
+#ifdef HALO_64BIT
+	/* (the runtime's copies of the last level's functions' types let go:
+	the same places get this level's functions) */
+	hs_function_parameter_types_forget();
+#endif
 	h2_scripts_globals.sound_count = 0;
 	h2_scripts_globals.hidden_count = 0;
 	h2_scripts_globals.cinematic_lit_count = 0;
@@ -5875,6 +5880,9 @@ void h2_scripts_dispose_from_old_map(void)
 	report("map left");
 	h2_scripts_runtime_cache_close();
 	h2_scripts_globals.count = 0;
+#ifdef HALO_64BIT
+	hs_function_parameter_types_forget();
+#endif
 	h2_scripts_globals.hidden_count = 0;
 	h2_scripts_globals.cinematic_lit_count = 0;
 	kill_volumes_forget();

@@ -434,7 +434,7 @@ static void mpbots_vantage_choose_points(void)
 		}
 	}
 	/* (debug: HALO_MPBOT_TRACE, every spot scored) */
-	for (index = 0; getenv("HALO_MPBOT_TRACE") && index < mpbots_vantage.candidate_count; index++)
+	for (index = 0; mpbots_tracing() && index < mpbots_vantage.candidate_count; index++)
 	{
 		struct mpbots_vantage_spot const *spot = &mpbots_vantage.candidates[index];
 
@@ -442,7 +442,7 @@ static void mpbots_vantage_choose_points(void)
 			spot->point.x, spot->point.y, spot->point.z, spot->height, (int)spot->open, (int)spot->sees_count, spot->sees,
 			spot->first_score, spot->score);
 	}
-	for (index = 0; getenv("HALO_MPBOT_TRACE") && index < mpbots_vantage.place_count; index++)
+	for (index = 0; mpbots_tracing() && index < mpbots_vantage.place_count; index++)
 		platform_log("mpbots: trace vantage place %ld %s (%.1f %.1f %.1f) weight %.1f", index, mpbots_vantage.places[index].name,
 			mpbots_vantage.places[index].point.x, mpbots_vantage.places[index].point.y, mpbots_vantage.places[index].point.z,
 			mpbots_vantage.places[index].weight);

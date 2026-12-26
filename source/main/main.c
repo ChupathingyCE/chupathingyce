@@ -3219,6 +3219,7 @@ static void main_won_map_private(
 		struct network_game *game = network_game_get_game();
 
 		main_globals.won_map = FALSE;
+		HALO2({ extern boolean h2_progress_coop_won(char const *); if (game && h2_progress_coop_won(game->map.name)) return; })
 		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
 		/* port: the level from the network game's map, on its difficulty, in
 		every local player's profile (coop_progress.c). The solo map name

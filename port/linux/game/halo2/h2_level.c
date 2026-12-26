@@ -24793,6 +24793,42 @@ H2_ALIGN static unsigned long model_made_write(struct model_made_writer *w, long
 		writef(region_at(r, node + 0x68 + 4), 1.0f);
 		writef(region_at(r, node + 0x68 + 20), 1.0f);
 		writef(region_at(r, node + 0x68 + 36), 1.0f);
+		/* (its Halo 2 render model's first node's inverse - forward, left,
+		up and position, at the node's 0x2C - when it is not the identity:
+		'h2ib' at 0x50 and the twelve floats after it, in the model's unused
+		words. The model's vertices are the model's, under its one node
+		"frame" at the object's origin; Halo 2 places them, under a node
+		animated, by the node's place and that inverse. A cutscene's object
+		animated by its root alone (h2_cinematics.c) is placed so: 06a's
+		Phantom interior, its node 1.49 wu above its origin, stood that much
+		too high and the Arbiter and the Brutes rode under it in open space) */
+		if (model->h2_render_model_plus1 && !getenv("HALO_H2_ROOT_BIND_OLD"))
+		{
+			struct h2_cache_tag t;
+			long node_count = 0;
+			unsigned long nodes;
+			unsigned char const *inverse;
+
+			if (h2_cache_tag_get(build->cache, model->h2_render_model_plus1 - 1, &t) &&
+				h2_cache_block(build->cache, t.address + 0x48, 0x60, &node_count, &nodes) && node_count > 0 &&
+				(inverse = h2_cache_at(build->cache, nodes + 0x2C, 48)) != NULL)
+			{
+				float m[12];
+				boolean identity = TRUE;
+
+				for (k = 0; k < 12; k++)
+				{
+					m[k] = readf(inverse + 4 * k);
+					identity = identity && fabsf(m[k] - (k == 0 || k == 4 || k == 8 ? 1.0f : 0.0f)) < 0.0001f;
+				}
+				if (!identity)
+				{
+					write32(region_at(r, root + 0x50), 0x68326962UL); /* 'h2ib' */
+					for (k = 0; k < 12; k++)
+						writef(region_at(r, root + 0x54 + 4 * (unsigned long)k), m[k]);
+				}
+			}
+		}
 	}
 	if (!model_unspill(model))
 	{

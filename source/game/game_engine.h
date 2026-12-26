@@ -912,6 +912,13 @@ wchar_t const *game_engine_player_shown_name(
 	wchar_t *buffer,
 	long size);
 
+/* port (#2974): that name with its Quake color codes (the HUD's nameplates
+draw them in their colors) */
+wchar_t const *game_engine_player_shown_name_with_codes(
+	long player_index,
+	wchar_t *buffer,
+	long size);
+
 void ticks_to_unicode_time_string(
 	long ticks,
 	unsigned long character_count,

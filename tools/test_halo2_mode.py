@@ -154,6 +154,24 @@ def test_the_map_list_has_its_maps():
     assert '"%s@" HALO2_MODE_PACK_ID' in text
 
 
+def test_split_screen_hosts_take_no_other_machine():
+    # (Halo 2's menu's Split Screen: both ways the host is made, with the
+    # lobby screen and without it, close it to other machines)
+    text = read(ROOT / "port" / "linux" / "game" / "network_test.c")
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    without_lobby = [number for number, line in enumerate(lines)
+        if "network_game_accept_remote_connections(!network_test.request_local);" in line]
+    assert len(without_lobby) == 1 and guarded[without_lobby[0]]
+    fast = [number for number, line in enumerate(lines) if "player_ui_fast_setup_network_server();" in line]
+    assert len(fast) == 1
+    after = lines[fast[0] + 1:fast[0] + 8]
+    assert any("if (network_test.request_local)" in line for line in after)
+    closed = [fast[0] + 1 + number for number, line in enumerate(after)
+        if "network_game_accept_remote_connections(FALSE);" in line]
+    assert closed and guarded[closed[0]]
+
+
 def test_the_hooks_are_nothing_without_the_mode():
     hooks = read(ROOT / "port" / "linux" / "include" / "halo2_hooks.h")
     on, off = hooks.split("#else", 1)[0], hooks.split("#else", 1)[1]

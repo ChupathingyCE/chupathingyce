@@ -115,7 +115,7 @@ symbols in this file:
 #include "game/game_statistics_internal.h"
 #include "game/players.h"
 #if HALO_MPBOTS
-#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#include "mpbots.h" /* port: port/common/modes/mpbots/game/mpbots.c */
 #endif
 #include "hs/object_lists.h"
 #include "input/input.h"
@@ -149,7 +149,7 @@ symbols in this file:
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "game/game_modes.h" /* port: SWAT's headshots (docs/modes.md) */
-#include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "ragdolls.h" /* port: display.ragdolls (port/common/modes/ragdolls/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
@@ -1107,7 +1107,7 @@ static void object_damage_aftermath(
 	damage_data_validate_owner(damage); HALO2(/* port: a blow to a Halo 2 level's physics prop (ragdolls_props.c) */ ragdolls_props_note_damage(object_index, damage);)
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the blow, for the ragdoll of a death it brings or one it strikes
-	(port/linux/game/ragdolls.c; only the picture) */
+	(port/common/modes/ragdolls/game/ragdolls.c; only the picture) */
 	ragdolls_note_damage(object_index, damage);
 #endif
 
@@ -1726,7 +1726,7 @@ void object_cause_damage(
 				get_player_index_from_object_or_parents(damage->owner_object_index));
 #endif
 #if HALO_MPBOTS
-		/* port: the multiplayer bots (port/linux/game/mpbots.c): a bot's damage
+		/* port: the multiplayer bots (port/common/modes/mpbots/game/mpbots.c): a bot's damage
 		to an enemy player and a player's to an enemy bot scaled by the bots'
 		skill, as Halo CE's difficulty scales an enemy's damage to the player
 		and its vitality (Normal: x1) */

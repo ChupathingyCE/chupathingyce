@@ -1,5 +1,5 @@
 /* mpbots_tactics.h: (port) the multiplayer bots' routes, vantage points and roles
-(port/linux/game/mpbots_routes.c, mpbots_vantage.c, mpbots_roles.c), for mpbots.c,
+(port/common/modes/mpbots/game/mpbots_routes.c, mpbots_vantage.c, mpbots_roles.c), for mpbots.c,
 whose bots they steer: a bot's goal (a defender's post, a vantage point to
 hold) and the way its path searches go there (a lane's waypoint). Nothing
 here is game state: each map's lanes and vantage points are made again from
@@ -363,5 +363,7 @@ extern struct mpbots_tactics_counts mpbots_tactics_counts;
 const char *config_string(char const *name);
 void platform_log(char const *format, ...);
 unsigned long long mpbots_time_us(void);
+/* whether HALO_MPBOT_TRACE is set, read once (mpbots.c) */
+boolean mpbots_tracing(void);
 
 #endif

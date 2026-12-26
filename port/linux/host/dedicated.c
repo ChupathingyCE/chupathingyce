@@ -30,7 +30,7 @@ screen. Each frame (main.c, beside the user interface) the director:
     player waits (a team game needs players on both teams; joining players
     are put on the smaller team, network_server_manager.c).
 With mpbots.dedicated on, the multiplayer bots wait in the lobby
-(port/linux/game/mpbots_lobby.c); the director counts people without
+(port/common/modes/mpbots/game/mpbots_lobby.c); the director counts people without
 them: no countdown until a person is in (with them, the bots count toward
 the players a game waits for), and a game the people left ends as an empty
 one does, so a server with only bots waits on its entry as an empty one.

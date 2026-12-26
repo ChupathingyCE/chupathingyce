@@ -260,6 +260,13 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/linux64/obj/port/common/modes/forge/game/forge_ai_tags.o
   build/linux64/lp64/port/common/modes/forge/game/forge_files.c -> build/linux64/obj/port/common/modes/forge/game/forge_files.o
   build/linux64/lp64/port/common/modes/forge/game/forge_menu.c -> build/linux64/obj/port/common/modes/forge/game/forge_menu.o
+  build/linux64/lp64/port/common/modes/mpbots/game/mpbots.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots.o
+  build/linux64/lp64/port/common/modes/mpbots/game/mpbots_lobby.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_lobby.o
+  build/linux64/lp64/port/common/modes/mpbots/game/mpbots_roles.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_roles.o
+  build/linux64/lp64/port/common/modes/mpbots/game/mpbots_routes.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_routes.o
+  build/linux64/lp64/port/common/modes/mpbots/game/mpbots_squads.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_squads.o
+  build/linux64/lp64/port/common/modes/mpbots/game/mpbots_vantage.c -> build/linux64/obj/port/common/modes/mpbots/game/mpbots_vantage.o
+  build/linux64/lp64/port/common/modes/ragdolls/game/ragdolls.c -> build/linux64/obj/port/common/modes/ragdolls/game/ragdolls.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_abilities.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_abilities.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_buy_menu.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_buy_menu.o
   build/linux64/lp64/port/common/modes/shadowrun/game/shadowrun_console_link.c -> build/linux64/obj/port/common/modes/shadowrun/game/shadowrun_console_link.o
@@ -414,12 +421,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/menu_tags.c -> build/linux64/obj/port/linux/game/menu_tags.o
   build/linux64/lp64/port/linux/game/moderation_screen.c -> build/linux64/obj/port/linux/game/moderation_screen.o
   build/linux64/lp64/port/linux/game/modern_lighting_scene.c -> build/linux64/obj/port/linux/game/modern_lighting_scene.o
-  build/linux64/lp64/port/linux/game/mpbots.c -> build/linux64/obj/port/linux/game/mpbots.o
-  build/linux64/lp64/port/linux/game/mpbots_lobby.c -> build/linux64/obj/port/linux/game/mpbots_lobby.o
-  build/linux64/lp64/port/linux/game/mpbots_roles.c -> build/linux64/obj/port/linux/game/mpbots_roles.o
-  build/linux64/lp64/port/linux/game/mpbots_routes.c -> build/linux64/obj/port/linux/game/mpbots_routes.o
-  build/linux64/lp64/port/linux/game/mpbots_squads.c -> build/linux64/obj/port/linux/game/mpbots_squads.o
-  build/linux64/lp64/port/linux/game/mpbots_vantage.c -> build/linux64/obj/port/linux/game/mpbots_vantage.o
   build/linux64/lp64/port/linux/game/msvc_comdat.c -> build/linux64/obj/port/linux/game/msvc_comdat.o
   build/linux64/lp64/port/linux/game/muzzle_lighting.c -> build/linux64/obj/port/linux/game/muzzle_lighting.o
   build/linux64/lp64/port/linux/game/needler_lighting.c -> build/linux64/obj/port/linux/game/needler_lighting.o
@@ -457,7 +458,6 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/powerup_timers.c -> build/linux64/obj/port/linux/game/powerup_timers.o
   build/linux64/lp64/port/linux/game/profile_names.c -> build/linux64/obj/port/linux/game/profile_names.o
   build/linux64/lp64/port/linux/game/profile_screen.c -> build/linux64/obj/port/linux/game/profile_screen.o
-  build/linux64/lp64/port/linux/game/ragdolls.c -> build/linux64/obj/port/linux/game/ragdolls.o
   build/linux64/lp64/port/linux/game/render_enumerate.c -> build/linux64/obj/port/linux/game/render_enumerate.o
   build/linux64/lp64/port/linux/game/render_interpolation.c -> build/linux64/obj/port/linux/game/render_interpolation.o
   build/linux64/lp64/port/linux/game/report_player.c -> build/linux64/obj/port/linux/game/report_player.o
@@ -940,7 +940,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/source/units/vehicles.c -> build/linux64/obj/source/units/vehicles.o
 
 flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_party/sysroot -isystem build/linux64/third_party/SDL3/include -std=c++17 -O2 -g -fno-rtti -fno-exceptions -ffp-contract=off -fno-strict-aliasing -D_GLIBCXX_GTHREAD_USE_WEAK=0 -w -DNDEBUG -DHALO_JOLT -Iport/third_party/rukus -Iport/third_party/rukus/include
-  port/linux/game/physics_jolt.cpp -> build/linux64/obj/port/linux/game/physics_jolt.o
+  port/common/modes/ragdolls/game/physics_jolt.cpp -> build/linux64/obj/port/common/modes/ragdolls/game/physics_jolt.o
   port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/AABBTree/AABBTreeBuilder.o
   port/third_party/rukus/Jolt/Core/Color.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/Color.o
   port/third_party/rukus/Jolt/Core/Factory.cpp -> build/linux64/obj/port/third_party/rukus/Jolt/Core/Factory.o
