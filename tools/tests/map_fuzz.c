@@ -287,6 +287,42 @@ void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned l
 }
 #endif
 
+#ifdef HALO_HALO2
+/* (a --halo2 build's: Halo 2 and Halo 3 mode's questions, halo2_mode.c and
+the Halo 3 units, which are not linked here; no map made here is theirs) */
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size)
+{
+	return halo_size;
+}
+
+boolean halo2_mode_pixels_range_contains(long offset, long size);
+boolean halo2_mode_pixels_range_contains(long offset, long size)
+{
+	(void)offset;
+	(void)size;
+	return FALSE;
+}
+
+boolean halo3_mode_active(void);
+boolean halo3_mode_active(void)
+{
+	return FALSE;
+}
+
+boolean h3_level_direct_loaded(void);
+boolean h3_level_direct_loaded(void)
+{
+	return FALSE;
+}
+
+boolean h3_level_odst(void);
+boolean h3_level_odst(void)
+{
+	return FALSE;
+}
+#endif
+
 /* ---------- globals */
 
 static boolean fuzz_verbose;
