@@ -1223,7 +1223,7 @@ struct player_action const *update_server_update_actions(
 	return update->update.actions;
 }
 
-/* port: a bot's action (port/linux/game/mpbots.c) is made in its tick, after
+/* port: a bot's action (port/common/modes/mpbots/game/mpbots.c) is made in its tick, after
 the update was built from its queue (which nothing fills: its machine has no
 connection), so the update holds an idle action. Put in its place, the
 action reaches the clients as any other player's input does

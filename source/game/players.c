@@ -293,7 +293,7 @@ symbols in this file:
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
 #include "lua_sapp.h" /* port: a server script's block_all_objects (port/linux/game/lua_sapp.c) */
 #if HALO_MPBOTS
-#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#include "mpbots.h" /* port: port/common/modes/mpbots/game/mpbots.c */
 #endif
 #include "shadowrun_network.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
@@ -629,7 +629,7 @@ void players_initialize_for_new_map(
 		NONE,
 		sizeof(machine_to_player_table));
 #if HALO_MPBOTS
-	/* port: the multiplayer bots' map (port/linux/game/mpbots.c) */
+	/* port: the multiplayer bots' map (port/common/modes/mpbots/game/mpbots.c) */
 	mpbots_initialize_for_new_map();
 #endif
 
@@ -4945,7 +4945,7 @@ void players_update_before_game(
 	{
 #if HALO_MPBOTS
 		/* port: the multiplayer bots' controls this tick
-		(port/linux/game/mpbots.c), in place of what their queues held */
+		(port/common/modes/mpbots/game/mpbots.c), in place of what their queues held */
 		mpbots_update_actions(actions);
 #endif
 		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)

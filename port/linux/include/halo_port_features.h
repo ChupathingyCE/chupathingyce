@@ -371,7 +371,7 @@ at 0 its source builds to nothing */
 #endif
 #endif
 
-/* the multiplayer bots (port/linux/game/mpbots*.c, port/linux/include/
+/* the multiplayer bots (port/common/modes/mpbots/game/mpbots*.c, port/linux/include/
 mpbots.h): the desktop builds' and Android's, on no console (any console's
 build, whichever switches it sets on its own). HALO_MPBOTS is 1 or 0; at 0
 the bots' sources build to nothing and the shared code's hooks are left
