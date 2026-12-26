@@ -41,7 +41,7 @@
 <a href="https://discord.gg/chupathingy"><img src="https://img.shields.io/discord/1555995995555365045?label=discord&color=5865F2" alt="Discord"></a>
 </p>
 
-<p align="center"><img src="docs/screenshots/hero.jpg" width="820" alt="A Halo CE game with bots outside the red base on Blood Gulch"></p>
+<p align="center"><img src="docs/screenshots/hero.jpg" width="820" alt="A Halo CE game on Blood Gulch, looking at the red base"></p>
 
 Chupathingy is a port of the Halo: Combat Evolved decompilation, and we want it to be the best place to play Halo content. It runs on your PC, Mac, Steam Deck, phone and a growing list of consoles, all in the same online games.
 
