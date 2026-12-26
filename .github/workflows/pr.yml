@@ -79,6 +79,18 @@ jobs:
           name: server-linux-x64
           release-artifact: chupathingyce-server-linux-x64
           release-path: dist/chupathingyce-server-linux-x64
+      # the Halo 2/3 server (the Halo 2 server image's): compiled and linked
+      # only, after the upload so that dist/ keeps the plain server
+      - name: Halo 2 server links
+        run: python3 tools/ci_build.py server-x64 release --alpine --halo2
+      # (its units' allocators, as its compile commands make them - the
+      # macros cseries.h and h2_heap.h set: tools/test_h2_allocators.py -,
+      # in the container that built them)
+      - name: Halo 2 allocators
+        run: >-
+          docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src -e HALO_H2_ALLOCATORS_REQUIRED=1 -e HALO_H2_ALLOCATORS_TARGETS=server-x64 -e PYTHONDONTWRITEBYTECODE=1 alpine:3.22
+          sh -c "apk add --no-cache -q clang lld llvm musl-dev linux-headers python3 py3-pytest samurai &&
+          python3 -m pytest -q -rs -p no:cacheprovider tools/test_h2_allocators.py"
 
   # every unit's compile flags against the baseline (tools/compile_flags.py):
   # configure.py only, nothing compiled. On a failure, this run's flags are

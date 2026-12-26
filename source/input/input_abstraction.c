@@ -71,7 +71,7 @@ symbols in this file:
 #include "halo_keyboard.h" /* port */
 
 #ifndef HALO_CONSOLE_NO_FORGE
-/* port: port/linux/game/forge.c's */
+/* port: port/common/modes/forge/game/forge.c's */
 extern boolean forge_takes_dpad_up(short gamepad_index);
 #endif
 
@@ -959,7 +959,7 @@ void input_abstraction_update(
 				invert_look = local_player_is_piloting_aircraft((short)controller_index);
 			}
 			/* port: in a Forge session its player's d-pad up is the monitor
-			and Spartan button (port/linux/game/forge.c): not a step forward
+			and Spartan button (port/common/modes/forge/game/forge.c): not a step forward
 			or a look up for its Spartan */
 			dpad_up = gamepad->buttons[_gamepad_binary_button_dpad_up];
 #ifndef HALO_CONSOLE_NO_FORGE

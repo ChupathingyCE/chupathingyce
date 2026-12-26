@@ -39,6 +39,8 @@ the calls do nothing.
 
 #include "cseries.h"
 
+#include <wchar.h>
+
 struct h3_cache;
 
 /* (the level's make) the mission's scripts, globals, trigger volumes and
@@ -47,6 +49,22 @@ if it has no scripts or HALO_H3_SCRIPTS=0 */
 void h3_campaign_gather(
 	struct h3_cache *cache,
 	unsigned long scenario);
+/* a level with no mission - a multiplayer level: its machines gathered alone, so that its automatic doors open */
+void h3_campaign_gather_machines(
+	struct h3_cache *cache);
+/* (the network, h3_equipment.c's message) such a level's device groups its switches set: the host's word on group
+which as an entry of 44 bytes (FALSE: no such group), and a client told one */
+boolean h3_campaign_net_group_entry(
+	int which,
+	unsigned char *entry);
+void h3_campaign_net_group_told(
+	unsigned char const *entry);
+/* (mpbots.c) the index'th switch a computer player shut in by its door may go to and press (FALSE past the last):
+the place it is pressed from (x, y, z), and the door it opens (NONE for none) */
+boolean h3_campaign_bot_switch(
+	long index,
+	float *place,
+	long *door);
 
 /* (the level's make) Halo 3's squad h3_squad is this engine's encounter
 (NONE: not made) */
@@ -93,6 +111,31 @@ each tick (hs_runtime.c) */
 struct h3_cache;
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario);
 void h3_kill_volumes_update(void);
+
+/* a mission's own words on screen (h3_campaign_text.c): its chapter titles,
+the HUD's objective line and the primary objectives, read with the level and
+raised by the mission's scripts */
+enum
+{
+	H3_CAMPAIGN_TEXT_OBJECTIVES_SHOW,
+	H3_CAMPAIGN_TEXT_OBJECTIVES_FINISH,
+	H3_CAMPAIGN_TEXT_OBJECTIVES_CLEAR
+};
+
+void h3_campaign_text_load(struct h3_cache *cache, unsigned long scenario);
+void h3_campaign_text_clear(void);
+long h3_campaign_text_title_named(char const *name, long index);
+boolean h3_campaign_text_title_show(long title);
+boolean h3_campaign_text_line_show(long title);
+boolean h3_campaign_text_line(wchar_t const **words);
+char const *h3_campaign_text_title_words(long title);
+void h3_campaign_text_objectives(int what, long index);
+long h3_campaign_text_objective_count(void);
+wchar_t const *h3_campaign_text_objective(long index, boolean *shown, boolean *finished);
+char const *h3_campaign_text_objective_words(long index);
+void h3_campaign_text_nav_point(boolean on, long flag, float const *position, float offset);
+void h3_campaign_text_checkpoint(boolean restore);
+void h3_campaign_text_draw(short local_player_index);
 
 /* what a multiplayer level's scripts ask for, read without running them: a
 function's calls with their constant arguments, and a trigger volume (its

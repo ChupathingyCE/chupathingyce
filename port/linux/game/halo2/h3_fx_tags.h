@@ -87,6 +87,17 @@ enum
 	H3FXT_EMITTER_TINT = 0x260,
 	H3FXT_EMITTER_ALPHA = 0x280,
 	H3FXT_EMITTER_BLACK_POINT = 0x2A0,
+	/* (Halo 3: ODST's emitter - Assembly's ODSTMCC plugin, checked against the maps: a reference (its custom emitter
+	points) after its first eight bytes, so every field past them lies 0x10 higher - h3fxt_emitter_at -, and its
+	relative direction's two ends are vectors where Halo 3's are a radius and two angles each; each emitter 0x2EC bytes
+	in an MCC map, 0x300 in a 360 one - h3fxt_emitter_size) */
+	H3FXT_EMITTER_ODST_SHIFT = 0x10,
+	H3FXT_EMITTER_SIZE_ODST = 0x2EC,
+	H3FXT_EMITTER_SIZE_ODST_360 = 0x300,
+	H3FXT_EMITTER_DIRECTION_ENDS = 0x70,    /* (0xC each: Halo 3's a radius and yaw, pitch; ODST's a vector) */
+	H3FXT_EMITTER_MOVEMENT_FLAGS = 0x178,
+	H3FXT_EMITTER_ACCELERATION_ENDS = 0x1A8, /* (two vectors, world units a second squared) */
+	H3FXT_MOVEMENT_SIZE = 0x18,
 	/* prt3 */
 	H3FXT_PRT3_APPEARANCE = 0x10,
 	H3FXT_PRT3_BILLBOARD = 0x14,
@@ -151,6 +162,7 @@ struct h3fxt_function
 	float color[4][3];                      /* (r g b, 0..1) */
 	float constant;                         /* (the property's word at 0x18) */
 	unsigned long size;                     /* (its data's bytes as stored) */
+	boolean little;                         /* (MCC's map: its words little-endian as stored - h3fxt_curve's little) */
 	long word_count;
 	float words[H3FXT_FUNCTION_WORDS];      /* (from 0x20) */
 };
@@ -189,7 +201,9 @@ enum
 void h3fxt_function_read(struct h3_cache *cache, unsigned long address, struct h3fxt_function *f);
 
 /* a type 8 curve's (its words at s: a segment count, then each segment a
-kind - a byte, the word's top as the 360 stores it, else its bottom (MCC) -,
+kind - a byte, its word's first: the word's top on a 360 map (its words made
+the host's), its bottom on MCC's (little: its words as stored), whose other
+three bytes are padding, 0xCD in MCC's files -,
 its end x, then by kind: 4 a line's two coefficients, 7 a cubic's four of
 x (x^3 first), 10 a cubic's four of the segment's own 0..1, its start x, its
 width and a word not read) value at x: the first segment whose end is past
@@ -204,7 +218,7 @@ enum
 	H3FXT_CURVE_SHORT,          /* (its words end inside it) */
 	H3FXT_CURVE_KIND            /* (a kind not 4, 7, 10) */
 };
-float h3fxt_curve(float const *s, long words, float x, long *used, float *split, long *segments, int *status);
+float h3fxt_curve(float const *s, long words, boolean little, float x, long *used, float *split, long *segments, int *status);
 
 /* a function's 0..1 (its fraction from its least to its most), its value
 and its colour (r g b), at its inputs (input_count of them, the user's
@@ -242,12 +256,22 @@ long h3fxt_sprites(struct h3_cache *cache, long bitm, long sequence, unsigned lo
 
 /* ---------- emitters, particles */
 
+/* whether the effects tags of the map being read are Halo 3: ODST's (h3_level_odst; HALO_H3_FX_ODST=0: read as Halo
+3's, as before - its emitters' fields then read 0x10 early and its effect scenery not found) */
+boolean h3fxt_odst(void);
+
+/* an emitter's layout in the map being read (the level being made, or made last): the bytes of one, and where a
+field of Halo 3's emitter (H3FXT_EMITTER_*) lies in it - Halo 3's own, or Halo 3: ODST's */
+unsigned long h3fxt_emitter_size(struct h3_cache *cache);
+unsigned long h3fxt_emitter_at(unsigned long field);
+
 /* an emitter (its address in its system's emitters): every property and field the users read */
 struct h3fxt_emitter
 {
 	unsigned char shape;
 	float offset_from[3], offset_to[3];
 	float direction_angles[2];
+	float acceleration_from[3], acceleration_to[3];   /* (its particles' self acceleration's two ends) */
 	long physics;               /* (its particle physics template, NONE) */
 	struct h3fxt_function offset, radius, angle, start, maximum, rate, life, acceleration, velocity, rotation, spin, size, scale, tint, alpha,
 		black_point;

@@ -409,6 +409,9 @@ static struct
 	addresses came), and the tunnel then could not reach it */
 	int join_host_answered;
 	int join_punch_failed;
+	/* hosting: players whose join this host answered, and whose tunnel
+	never got through (p2p_take_failed_joins) */
+	int failed_joins;
 	/* the invite joined is a public game's, without a password: a listing's
 	(the game list's, the server browser's open one) or Discord's Join. A
 	player in the game shares it on Discord too: the host makes a new one
@@ -1338,6 +1341,9 @@ static void update_peers(void)
 		}
 		else if (elapsed(peer->offered_time, PUNCH_TIMEOUT))
 		{
+			/* (a player's: a join this host answered) */
+			if (!peer->is_host && p2p.hosting)
+				p2p.failed_joins++;
 			drop_peer(peer, "could not connect (a strict NAT on this side, the other or both; "
 				"network.allow_upnp, or network.tunnel_port forwarded on either router, can help)");
 		}
@@ -2921,6 +2927,17 @@ int p2p_join_failure(void)
 	return failure;
 }
 
+int p2p_take_failed_joins(void)
+{
+	int count;
+
+	pthread_mutex_lock(&p2p_lock);
+	count = p2p.failed_joins;
+	p2p.failed_joins = 0;
+	pthread_mutex_unlock(&p2p_lock);
+	return count;
+}
+
 #ifdef HALO_GAME_BROWSER
 /* the game list's confirmed players (browser.c): the public address a peer
 is heard from, for the game's address of it (its virtual address), 0 if
@@ -3516,6 +3533,10 @@ static void *upnp_thread(void *unused)
 	posix_ulong address = 0;
 	unsigned short external_port = 0;
 	char error[160] = "";
+	/* (the last refusal said, under the lock: said once while the answer
+	stays the same, as a server asks again each time it hosts and its log
+	had the same line every game) */
+	static char said[160];
 	int forwarded;
 
 	(void)unused;
@@ -3545,12 +3566,17 @@ static void *upnp_thread(void *unused)
 		}
 		p2p.upnp_forwarded = 1;
 		p2p.upnp_status = _upnp_forwarded;
+		said[0] = 0;
 		p2p.upnp_candidate.address = address;
 		p2p.upnp_candidate.port = external_port;
 	}
 	else if (!p2p.upnp_forwarded)
 	{
-		platform_log("Internet play: UPnP: %s", error);
+		if (strcmp(said, error))
+		{
+			platform_log("Internet play: UPnP: %s", error);
+			snprintf(said, sizeof(said), "%s", error);
+		}
 		p2p.upnp_status = strstr(error, "no UPnP router") ? _upnp_no_router : _upnp_refused;
 	}
 	pthread_mutex_unlock(&p2p_lock);

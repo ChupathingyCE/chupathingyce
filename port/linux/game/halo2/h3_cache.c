@@ -109,8 +109,10 @@ struct h3_cache
 	char scenario[H3_CACHE_NAME_SIZE];
 	struct h3_file map;
 	unsigned long long virtual_base;
-	/* (an Xbox 360 map: its tag section rebuilt in MCC's layout, in memory) */
+	/* (an Xbox 360 map: its tag section rebuilt in MCC's layout, in memory;
+	ODST's, build 13895, by ODST's tables into MCC ODST's: h3x_header_is_odst) */
 	boolean x360;
+	boolean x360_odst;
 	struct h3x_section x;
 	boolean x_shared;       /* (x.data is the shared translation's: x360_shared) */
 	long resource_type_count;
@@ -436,6 +438,7 @@ static struct
 {
 	char name[32];
 	unsigned long section_size, section_offset;
+	boolean odst;
 	unsigned char *data;
 	unsigned long size;
 	long tag_count, map_tag_count, untranslated;
@@ -459,7 +462,7 @@ H3_ALIGN static boolean x360_shared_take(struct h3_cache *cache)
 	if (!x360_shared_wanted())
 		return FALSE;
 	pthread_mutex_lock(&x360_shared_lock);
-	if (x360_shared.data && !strcmp(x360_shared.name, cache->name) &&
+	if (x360_shared.data && !strcmp(x360_shared.name, cache->name) && x360_shared.odst == cache->x360_odst &&
 		x360_shared.section_size == cache->map.section_size[2] && x360_shared.section_offset == cache->map.section_offset[2])
 	{
 		unsigned long *groups = malloc((size_t)x360_shared.tag_count * sizeof(unsigned long) + 4);
@@ -511,6 +514,7 @@ H3_ALIGN static void x360_shared_offer(struct h3_cache *cache, unsigned long sec
 			memcpy(x360_shared.name, cache->name, sizeof(x360_shared.name));
 			x360_shared.section_size = section_size;
 			x360_shared.section_offset = section_offset;
+			x360_shared.odst = cache->x360_odst;
 			x360_shared.data = cache->x.data;
 			x360_shared.size = cache->x.size;
 			x360_shared.tag_count = cache->x.tag_count;
@@ -557,7 +561,7 @@ H3_ALIGN static void x360_shared_drop_other(struct h3_cache *cache)
 
 	pthread_mutex_lock(&x360_shared_lock);
 	if (x360_shared.data && x360_shared.references == 0 &&
-		(strcmp(x360_shared.name, cache->name) || x360_shared.section_size != cache->map.section_size[2] ||
+		(strcmp(x360_shared.name, cache->name) || x360_shared.odst != cache->x360_odst || x360_shared.section_size != cache->map.section_size[2] ||
 		x360_shared.section_offset != cache->map.section_offset[2]))
 	{
 		data = x360_shared.data;
@@ -581,6 +585,7 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	long i;
 
 	cache->x360 = TRUE;
+	cache->x360_odst = h3x_header_is_odst(header, H3X_HEADER_SIZE);
 	memcpy(cache->name, header + 0x18C, 31);
 	memcpy(cache->scenario, header + 0x1B0, sizeof(cache->scenario) - 1);
 	cache->virtual_base = 0;
@@ -598,7 +603,7 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 			why_set(why, why_size, "its tag section cannot be read");
 			return FALSE;
 		}
-		translated = h3x_translate(tags, cache->map.section_size[2], be32(header + 0x2E8), be32(header + 0x10), &cache->x,
+		translated = h3x_translate(tags, cache->map.section_size[2], be32(header + 0x2E8), be32(header + 0x10), cache->x360_odst, &cache->x,
 			why, why_size);
 		free(tags);
 		if (!translated)
@@ -1295,7 +1300,7 @@ H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long
 
 	if (cache->x360)
 	{
-		index = h3x_string_index(string_id);
+		index = h3x_string_index(cache->x360_odst, string_id);
 		if (index < 0 || index >= cache->string_count || cache->string_offsets[index] < 0)
 			return "";
 		return cache->strings + cache->string_offsets[index];
@@ -1315,6 +1320,34 @@ H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long
 	if (index < 0 || index >= cache->string_count || cache->string_offsets[index] < 0)
 		return "";
 	return cache->strings + cache->string_offsets[index];
+}
+
+H3_ALIGN unsigned long h3_cache_string_id(struct h3_cache const *cache, char const *text)
+{
+	long index, set;
+	unsigned long first = 0, all = 0;
+
+	if (!text || !text[0] || cache->x360 || cache->string_set_count < 1)
+		return 0;
+	for (index = 0; index < cache->string_count; index++)
+		if (cache->string_offsets[index] >= 0 && !strcmp(cache->strings + cache->string_offsets[index], text))
+			break;
+	if (index >= cache->string_count)
+		return 0;
+	for (set = 0; set < cache->string_set_count; set++)
+		all += cache->string_sets[set];
+	/* (h3_cache_string's, undone: set 0's first part, then each set's in turn, then set 0's rest) */
+	if ((unsigned long)index < cache->string_sets[0])
+		return (unsigned long)index;
+	if ((unsigned long)index >= all)
+		return (unsigned long)index - all + cache->string_sets[0];
+	for (set = 0; set < cache->string_set_count; set++)
+	{
+		if ((unsigned long)index < first + cache->string_sets[set])
+			return set == 0 ? (unsigned long)index : ((unsigned long)set << 19) | ((unsigned long)index - first);
+		first += cache->string_sets[set];
+	}
+	return 0;
 }
 
 H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struct h3_resource *resource)
