@@ -23,14 +23,16 @@ in a game has to play the same ones.
 
 Turn mutators on and off in either of these menus:
 
-- **GAME SETUP**, in the game prep menu (the Chupathingy menus' host setup).
-  MUTATORS shows how many are on. Open it for a row per mutator (ON or OFF),
+- **GAME SETUP**, the screen before the lobby when you host a game, in both
+  the Xbox and the Chupathingy menus. The lobby's GAME SETUP row opens it too,
+  in split screen as well. MUTATORS shows how many are on. Open it for a row per mutator (ON or OFF),
   then a row per option of the mutators that are on. X, which puts GAME
   SETUP back to its defaults, turns them all off. START GAME (DONE in split
   screen) saves what you chose. B leaves without saving.
 - **DELTA › SETTINGS › MODS**, under MUTATORS: the same rows. Each change is
   saved as it is made. During a game it takes effect the next time a map
-  loads.
+  loads. This page is the Mods menu ([mods.md](mods.md#the-mods-menu)).
+  It can be opened at any time, even during a game.
 
 A mutator that can't be played shows CAN'T PLAY, with a line saying why (see
 [What isn't played yet](#what-isnt-played-yet)).

@@ -155,6 +155,10 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #ifdef HALO_PORT_MUTATORS
 #include "../../../linux/src/port_mutators.h"
 #endif
+#ifdef HALO_MODS
+#include "../../../linux/src/port_mods.h"
+#include "../../../linux/game/mods.h"
+#endif
 
 #include <stdint.h>
 #include <stdio.h>
@@ -1402,11 +1406,45 @@ static short mutator_option_of(short row)
 	return option >= 0 && option < mutator_option_rows() ? option : NONE;
 }
 
-/* the settings' rows: the shared ones, then voice's, then ALL's, then
-EXTRAS, then the mutators', then their options' */
-static short settings_count(void)
+/* MODS' LOAD ORDER: a row for each mod found (port_mods.c's), the mod
+loaded last at the top, as it plays over those under it; each turned on and
+off, and moved, by itself (the Mods menu, docs/mods.md) */
+enum
+{
+	MAXIMUM_MOD_ROWS = 64,
+};
+
+static short mod_rows(void)
+{
+#ifdef HALO_MODS
+	long count = port_mods_count();
+
+	return (short)(count < MAXIMUM_MOD_ROWS ? count : MAXIMUM_MOD_ROWS);
+#else
+	return 0;
+#endif
+}
+
+/* the first mod row's index: past the shared ones, voice's, ALL's, EXTRAS,
+the mutators' and their options' */
+static short mod_first_row(void)
 {
 	return (short)(settings_before_mutators() + mutator_rows() + mutator_option_rows());
+}
+
+/* a SETTINGS row's mod row (0 the top); NONE for one that isn't a mod's */
+static short mod_of(short row)
+{
+	short mod = (short)(row - mod_first_row());
+
+	return mod >= 0 && mod < mod_rows() ? mod : NONE;
+}
+
+/* the settings' rows: the shared ones, then voice's, then ALL's, then
+EXTRAS, then the mutators', then their options', then the mods' */
+static short settings_count(void)
+{
+	return (short)(mod_first_row() + mod_rows());
 }
 
 /* a SETTINGS row's place in ALL's; NONE for one that isn't ALL's */
@@ -1591,6 +1629,84 @@ static void mutator_option_change(short option, short direction)
 }
 #endif
 
+#ifdef HALO_MODS
+/* a mod row's mod (0 the top: loaded last) */
+static long mod_index(short mod)
+{
+	return port_mods_at(port_mods_count() - 1 - mod);
+}
+
+/* a mod row's label: its place (1 the top), then its name in capitals */
+static void mod_label(short mod, char *text, int size)
+{
+	char const *name = port_mods_name(mod_index(mod));
+	int length = snprintf(text, (size_t)size, "%d. ", mod + 1);
+	int index;
+
+	for (index = 0; name && name[index] && length + 1 < size; index++)
+		text[length++] = (char)(name[index] >= 'a' && name[index] <= 'z' ? name[index] - 'a' + 'A' : name[index]);
+	text[length < size ? length : size - 1] = 0;
+}
+
+/* a mod row's value: ON, OFF, or CAN'T PLAY for one port_mods.c refuses
+(the line under the rows says why) */
+static char const *mod_value(short mod)
+{
+	long index = mod_index(mod);
+
+	if (port_mods_status(index, NULL, 0) == _port_mod_unplayable)
+		return "CAN'T PLAY";
+	return port_mods_on(index) ? "ON" : "OFF";
+}
+
+/* the mods' state kept in load_order.toml and played on the map now, as the
+map's load plays them (mods.c: a local game's, never a network game's) */
+static void mods_keep(void)
+{
+	if (!port_mods_save())
+		message_set("The mods couldn't be saved: they play like this until Chupathingy quits.");
+	mods_apply();
+}
+
+/* a mod turned on or off */
+static void mod_toggle(short mod)
+{
+	long index = mod_index(mod);
+
+	if (index < 0)
+		return;
+	if (port_mods_status(index, NULL, 0) == _port_mod_unplayable)
+	{
+		message_set("This mod can't be played.");
+		return;
+	}
+	port_mods_turn(index, !port_mods_on(index));
+	mods_keep();
+}
+
+/* a mod moved a row up (up: later in the load order, over the one it
+passes) or down; the choice goes with it */
+static void mod_move(short mod, short up)
+{
+	long count = port_mods_count();
+	long position = count - 1 - mod;
+	long moved;
+
+	if (mod_index(mod) < 0)
+		return;
+	moved = port_mods_move(position, up ? 1 : -1);
+	/* (the top one up, or the bottom one down) */
+	if (moved == position)
+		return;
+	mods_keep();
+	/* (a mod gone from the folder as they were found again: the rows are
+	the new ones, the choice kept in them) */
+	count = port_mods_count();
+	if (count > 0)
+		guide.row[SOCIAL_SECTION_SETTINGS] = (short)(mod_first_row() + PIN(count - 1 - moved, 0, mod_rows() - 1));
+}
+#endif
+
 static void setting_change(short setting, short direction)
 {
 	struct settings_row const *row = setting < shared_settings_count() ? settings_row_at(SETTINGS_GROUP_GUIDE, setting) :
@@ -1601,6 +1717,14 @@ static void setting_change(short setting, short direction)
 		shadowrun_extras_step(extra_of(setting), direction);
 		return;
 	}
+#ifdef HALO_MODS
+	/* (A, left and right turn a mod on and off; Y and X move it) */
+	if (mod_of(setting) != NONE)
+	{
+		mod_toggle(mod_of(setting));
+		return;
+	}
+#endif
 #ifdef HALO_PORT_MUTATORS
 	if (mutator_of(setting) != NONE)
 	{
@@ -1758,6 +1882,11 @@ static char const *settings_a_word(short row)
 		return port_mutators_status(mutator_of(row), NULL, 0) != _port_mutator_fine ? NULL :
 			port_mutators_on(mutator_of(row)) ? "TURN OFF" : "TURN ON";
 #endif
+#ifdef HALO_MODS
+	if (mod_of(row) != NONE)
+		return port_mods_status(mod_index(mod_of(row)), NULL, 0) == _port_mod_unplayable ? NULL :
+			port_mods_on(mod_index(mod_of(row))) ? "TURN OFF" : "TURN ON";
+#endif
 	if (row < settings_count())
 		return "CHANGE";
 	if (row >= logs_row() && row < logs_row() + guide_logs_rows())
@@ -1892,6 +2021,16 @@ static char const *settings_row_name(short row, char *text, int size)
 		snprintf(text, (size_t)size, "@mutator%d", mutator_of(row));
 		return text;
 	}
+	if (mutator_option_of(row) != NONE)
+	{
+		snprintf(text, (size_t)size, "@option%d", mutator_option_of(row));
+		return text;
+	}
+	if (mod_of(row) != NONE)
+	{
+		snprintf(text, (size_t)size, "@mod%d", mod_of(row));
+		return text;
+	}
 	if (row == about_row())
 		return "@about";
 	if (is_setup_row(row))
@@ -2018,6 +2157,22 @@ static short settings_lines(short page, struct settings_line *lines)
 		lines[count].kind = (*entry)[0] == '=' ? GUIDE_LINE_INFO : GUIDE_LINE_ACTION;
 		lines[count].row = row;
 		lines[count++].caption = (*entry)[0] == '=' ? *entry + 1 : NULL;
+		/* (LOAD ORDER, after MODS FOLDER: a row for each mod, the one loaded
+		last at the top) */
+		if (!strcmp(*entry, "game.mods") && mod_rows() && count < MAXIMUM_SETTINGS_LINES - 2)
+		{
+			short mod;
+
+			lines[count].kind = GUIDE_LINE_CAPTION;
+			lines[count].row = NONE;
+			lines[count++].caption = "LOAD ORDER";
+			for (mod = 0; mod < mod_rows() && count < MAXIMUM_SETTINGS_LINES - 1; mod++)
+			{
+				lines[count].kind = GUIDE_LINE_ACTION;
+				lines[count].row = (short)(mod_first_row() + mod);
+				lines[count++].caption = NULL;
+			}
+		}
 	}
 	if (page == SETTINGS_PAGE_OTHER)
 	{
@@ -2027,7 +2182,7 @@ static short settings_lines(short page, struct settings_line *lines)
 		for (row = 0; row < rows && count < MAXIMUM_SETTINGS_LINES; row++)
 		{
 			if (all_setting_of(row) != NONE || mutator_of(row) != NONE || mutator_option_of(row) != NONE ||
-				settings_key_listed(settings_row_name(row, text, sizeof(text))))
+				mod_of(row) != NONE || settings_key_listed(settings_row_name(row, text, sizeof(text))))
 			{
 				continue;
 			}
@@ -2051,7 +2206,7 @@ static short settings_row_page(short row)
 	if (all_setting_of(row) != NONE)
 		return SETTINGS_PAGE_ALL;
 #endif
-	if (mutator_of(row) != NONE || mutator_option_of(row) != NONE)
+	if (mutator_of(row) != NONE || mutator_option_of(row) != NONE || mod_of(row) != NONE)
 		return SETTINGS_PAGE_MODS;
 	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
 	{
@@ -6376,6 +6531,22 @@ static void render_settings(void)
 				on);
 		}
 #endif
+#ifdef HALO_MODS
+		else if (mod_of(setting) != NONE)
+		{
+			char label[80];
+
+			mod_label(mod_of(setting), label, sizeof(label));
+			/* (dim while MODS FOLDER is off, or for one that can't be played) */
+			if (!config_boolean("game.mods") ||
+				port_mods_status(mod_index(mod_of(setting)), NULL, 0) == _port_mod_unplayable)
+			{
+				ui_style_setting_plain();
+			}
+			ui_style_setting(CONTENT_LEFT, y, CONTENT_RIGHT - CONTENT_LEFT, SETTING_HEIGHT, 1.0f, label, NULL,
+				mod_value(mod_of(setting)), on);
+		}
+#endif
 		else
 		{
 			if (extra_row_opens(setting))
@@ -6441,6 +6612,23 @@ static void render_settings(void)
 
 		if (port_mutators_status(mutator_of(chosen), reason, sizeof(reason)) != _port_mutator_fine && reason[0])
 			ui_style_text(UI_TEXT_WARNING, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT, reason);
+	}
+#endif
+#ifdef HALO_MODS
+	/* (a mod: why it can't be played, or plays out of the order it asks
+	for; else what the order means) */
+	else if (mod_of(chosen) != NONE)
+	{
+		char reason[200];
+
+		if (!config_boolean("game.mods"))
+			ui_style_text(UI_TEXT_WARNING, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT,
+				"MODS FOLDER is off: no mod is played.");
+		else if (port_mods_status(mod_index(mod_of(chosen)), reason, sizeof(reason)) != _port_mod_fine && reason[0])
+			ui_style_text(UI_TEXT_WARNING, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT, reason);
+		else
+			ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT,
+				"A mod plays over the mods under it. Local games only.");
 	}
 #endif
 }
@@ -6977,6 +7165,17 @@ static short prompts_build(struct ui_style_prompt *prompts)
 		break;
 	case SOCIAL_SECTION_SETTINGS:
 		word = settings_a_word(guide.row[guide.section]);
+#ifdef HALO_MODS
+		/* (a mod's row: Y and X move it in the load order) */
+		if (mod_of(guide.row[guide.section]) != NONE)
+		{
+			if (word)
+				prompt_add(prompts, &count, UI_BUTTON_A, "ENTER", word);
+			word = NULL;
+			prompt_add(prompts, &count, UI_BUTTON_Y, "TAB", "MOVE UP");
+			prompt_add(prompts, &count, UI_BUTTON_X, "M", "MOVE DOWN");
+		}
+#endif
 		break;
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		word = guide_record_prompt();
@@ -8051,6 +8250,13 @@ static void handle_pressed(unsigned int pressed)
 		player_mute_toggle(guide.row[guide.section]);
 	else if ((pressed & GUIDE_INPUT_Y) && guide.section == SOCIAL_SECTION_PLAYERS_HERE)
 		player_add_friend(guide.row[guide.section]);
+#ifdef HALO_MODS
+	else if ((pressed & (GUIDE_INPUT_X | GUIDE_INPUT_Y)) && guide.section == SOCIAL_SECTION_SETTINGS &&
+		mod_of(guide.row[guide.section]) != NONE)
+	{
+		mod_move(mod_of(guide.row[guide.section]), (pressed & GUIDE_INPUT_Y) != 0);
+	}
+#endif
 	else if ((pressed & GUIDE_INPUT_Y) && recent_can_add())
 		recent_option_run(_recent_add);
 	else if ((pressed & GUIDE_INPUT_Y) && (option = shortcut_option(GUIDE_INPUT_Y)) != NONE)

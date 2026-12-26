@@ -135,8 +135,24 @@ names), and is on. A mod gone from the folder is left out.
 
 When a mod that is on names another that is on as `incompatible`, both are
 played and the log says which conflict; `disabled` in `load_order.toml`
-turns one off. A Mods menu that shows the order and turns mods on and off is
-the next step.
+turns one off.
+
+## The Mods menu
+
+The MODS page of the Delta Guide's SETTINGS is the Mods menu. Under MODS
+FOLDER, LOAD ORDER has a row for each mod in the mods folder, the one loaded
+last at the top, since it plays over the mods under it:
+
+- A (or left and right) turns the mod chosen on or off.
+- Y (Tab) moves it up, X (M) down.
+- A mod that can't be played shows CAN'T PLAY. The line under the rows says
+  why, or that a mod is on the wrong side of a mod it asks to load before or
+  after, or that another mod that is on says it can't be played with it.
+- While MODS FOLDER is off, the rows are dimmed and no mod is played.
+
+Each change is written to `load_order.toml` at once (if it can't be, it
+lasts until Chupathingy quits) and played on the map now, in a local game.
+The same page lists the [mutators](mutators.md), which aren't mods.
 
 ## Network games
 

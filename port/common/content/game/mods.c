@@ -16,7 +16,7 @@ match (today: never; the mods are played in local games, campaign, split
 screen and solo multiplayer, and the log says when they are not).
 
 When a map's tags load (scenario_tags_load), when the console asks
-(mods_reload) and when a Mods menu's OK keeps a new order (mods_apply), the
+(mods_reload) and when the Mods menu keeps a change (mods_apply), the
 mods are found again, and each of the map's tags of those groups that a mod
 has a file of (tags\<its name>.<its group's extension>) is played from the
 file, made what this build plays: the tag's definition takes the file's
@@ -360,8 +360,8 @@ void mods_reload(
 	return;
 }
 
-/* (the Mods menu's OK, menu_functions.c) The mods found again and played
-on the map in their new order, quietly. */
+/* (the Mods menu's changes, the Delta Guide's MODS page: guide.c) The mods
+found again and played on the map in their new order, quietly. */
 void mods_apply(
 	void)
 {

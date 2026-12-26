@@ -39,7 +39,7 @@ this plan.
 | 0. Agreement | **Not done** | | No upstream issue. No row in `docs/permissions.md` for clmb's GulchCE mutator code. Module still `content`, not reviewed |
 | 1. Files and tag edits, local | Done | `4e8e03973`…`d97ba276d`, `66d0085f7`, `c9916534e` | `port_mutators.c`, `mutators.c`, `mutator_tags.c` (on `tag_schema`, no separate `tag_walk.c`), `mutator_tag_memory.c`, the four stock mutators, settings, `HALO_PORT_MUTATORS`. Tests: `mutators_test.c`, `mutator_tag_memory_test.c`, `tools/test_mutators.py`. **No parser fuzzer yet** (`mutators_fuzz.c`) |
 | 2. Poses, deaths, explosions, options | Done | `1991332ff`, `df5985229`, `a37ba2335`, `0dfeb1e5f` | `object_pose.c` (with the node-matrix memo), `object_death.c`, `explosion_decals.c`, `[[option]]`, paintball |
-| 3. Menus | Partly done | `552870e9c`, `70b4a4ff0`, `08f315687` | Done: MUTATORS in the Chupathingy menus' GAME SETUP (`host_setup.xml`, `menu_functions.c`) and the Guide's DELTA › SETTINGS › MODS. Not done: the Xbox menu set's server settings; a main-menu Mods menu covering mods and mutators |
+| 3. Menus | Done (with step C) | `552870e9c`, `70b4a4ff0`, `08f315687`, step C | MUTATORS in GAME SETUP (both menu sets, before the lobby and from it) and the Guide's MODS page; the mods' load order on the same page. See "Step C" |
 | 4. Network games | Done, with a new design | `92ee586bc` | See "The network design as built". Tests: `delta_mutators_test.c`, `delta_fuzz.c`, `tools/test_delta_mutators.py` |
 | 5. Add-ons and stock tags | Not started | | A mutator with `addon`, `addon_weapon_menu` or `place` shows CAN'T PLAY |
 | 6. Native HS scripts | Not started | | A mutator with `script` shows CAN'T PLAY |
@@ -184,12 +184,33 @@ Once each pull request is merged, merge `main` back into `mutators-next`.
 
 ## Step C: finish phase 3 (menus)
 
-- MUTATORS in the Xbox menu set's server settings, which is GulchCE's original
-  place (`ce/…server_settings*.xml` in GulchCE). Redo it against
-  Chupathingy's `port/assets/menus` and `tools/ce_menus.py`.
-- A main-menu Mods menu covering both MODS and MUTATORS. `docs/mods.md`
-  already says one is coming.
-- Show ON/OFF and CAN'T PLAY with each mutator's reason in both sets.
+Done:
+
+- **The server settings are GAME SETUP.** GulchCE put MUTATOR OPTIONS in the
+  PC menus' Server Setup. Chupathingy's counterpart is GAME SETUP
+  (`host_setup.xml`, `menu_functions.c`). In both menu sets it opens between
+  Select Map and the lobby when you host (`host_setup_patch` in
+  `menu_tags.c`). The lobby's GAME SETUP row (`lobby_screen.c`, beside CHANGE
+  MAP and ADD PLAYERS) and split screen open it too. Its MUTATORS list was
+  already there from phase 3's commits: each mutator ON, OFF or CAN'T PLAY,
+  with the reason as its help, then the options of those that are on.
+  Nothing more was needed.
+- **The Mods menu is the Guide's MODS page.** Neither the Chupathingy main
+  menu (six rows with DELTA, the last at y 427) nor SETTINGS (nine rows,
+  SAVE CHANGES fixed at y 368) has room for another row. So under MODS
+  FOLDER, LOAD ORDER lists every mod, the one loaded last at the top:
+  - A, left and right turn it on and off; Y and X move it.
+  - It shows CAN'T PLAY, or says why it plays out of order or conflicts.
+  - Each change is kept in `load_order.toml` and played at once
+    (`mods_apply`), in local games only.
+  - Code: `port/linux/game/guide.c` (`mod_rows`, `mod_toggle`, `mod_move`),
+    under `HALO_MODS`. Docs: `docs/mods.md` "The Mods menu".
+
+Left for later:
+
+- The setup screen's Settings still shows MUTATORS and MUTATOR OPTIONS as
+  text (`_kind_text` in `settings_rows.c`).
+- A main-menu row, if the main menu is ever laid out with room for one.
 
 ## Phase 5: add-ons and stock tags
 
@@ -371,7 +392,7 @@ GulchCE: `mutator_hs.c` (421), `mutator_scripts.c` (1,831), plus hooks in
 - [ ] B2. Poses, deaths, explosions, options
 - [ ] B3. GAME SETUP and Guide menus
 - [ ] B4. Network games over Delta (type 48, mode bit `0x10`)
-- [ ] C. Xbox menu set's server settings, main-menu Mods menu
+- [x] C. Mods menu (the Guide's MODS page: mods' load order and on/off, beside the mutators); MUTATORS in GAME SETUP in both menu sets (already there)
 - [ ] 5. Add-ons and stock tags (prototypes first: Xbox window, format, converters)
 - [ ] 6. Native HS scripts (prototype first: script motion against prediction)
 - [ ] 7. Downloads and repositories
