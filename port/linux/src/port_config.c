@@ -2129,6 +2129,14 @@ static const struct config_setting config_settings[] =
 		"In games you host, hits through walls are checked and logged; on,\n"
 		"they are also refused: the shot (or the explosion) needs a clear\n"
 		"line to its target. Off (the default) while the check is reworked." },
+#ifdef HALO_HALO2
+	/* (Halo 2 mode, network_damage.c, #4042) */
+	{ "network.hit_line_of_sight_halo2", _config_boolean, "false", "HALO_NET_HIT_LINE_OF_SIGHT_HALO2",
+		_environment_value, _platform_all | _platform_server,
+		"In Halo 2 games you host, refuse hits through walls, as\n"
+		"network.hit_line_of_sight does, whatever it says. Halo 1 and Halo 3\n"
+		"games follow network.hit_line_of_sight alone." },
+#endif
 	{ "network.max_machines_per_address", _config_integer, "0", "HALO_NET_MAX_MACHINES_PER_ADDRESS",
 		_environment_value, _platform_all,
 		"In games you host, the most machines that may join from one internet\n"
