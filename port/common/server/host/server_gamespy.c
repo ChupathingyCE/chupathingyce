@@ -31,9 +31,9 @@ server's own.
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
-#include "dedicated.h"
-#include "server_admin.h"
-#include "server_config.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_admin.h"
+#include "../../../linux/host/server_config.h"
 #include "titles.h"
 
 #include <stdio.h>
@@ -44,7 +44,7 @@ server's own.
 
 /* (the server program's listing unit, built with the host's ABI: plain
 types only) */
-#include "gamespy_listing.h"
+#include "../../../linux/host/gamespy_listing.h"
 
 /* (network_server_manager_internal.h's) */
 word network_game_server_get_state(struct network_game_server *server, short *state_data);

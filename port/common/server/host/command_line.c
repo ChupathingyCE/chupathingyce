@@ -6,7 +6,7 @@ here is checked as a stranger's: a line comes from the server's console,
 its startup commands or its control API (server/docs/admin.md).
 */
 
-#include "command_line.h"
+#include "../../../linux/host/command_line.h"
 
 #include <stdarg.h>
 #include <stdio.h>

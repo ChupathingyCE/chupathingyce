@@ -29,11 +29,11 @@ connection closed.
 Nothing here logs an address.
 */
 
-#include "ce_transport.h"
-#include "ce_messages.h"
+#include "../../../linux/host/ce_transport.h"
+#include "../../../linux/host/ce_messages.h"
 
 /* (the sockets' addresses, on Linux and Windows) */
-#include "server_host.h"
+#include "../../../linux/host/server_host.h"
 
 #include <pthread.h>
 #include <stdio.h>

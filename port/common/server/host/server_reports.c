@@ -26,9 +26,9 @@ asked for only when the server is linked to the site, where it goes.
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_server_manager.h"
-#include "dedicated.h"
-#include "server_moderation.h"
-#include "server_reports.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_moderation.h"
+#include "../../../linux/host/server_reports.h"
 #include "host_evidence.h"
 
 #include <stdio.h>

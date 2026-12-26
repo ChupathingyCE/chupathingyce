@@ -12,6 +12,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = ROOT / "port" / "linux" / "host"
+# (the server's units; their headers are still in HOST)
+HOST_UNITS = ROOT / "port" / "common" / "server" / "host"
 
 DRIVER = r"""
 #include "ce_messages.h"
@@ -41,7 +43,7 @@ def output(tmp_path_factory):
     folder = tmp_path_factory.mktemp("ce_weapons")
     (folder / "driver.c").write_text(DRIVER, encoding="utf-8")
     result = subprocess.run([cc, "-std=gnu11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", f"-I{HOST}", str(folder / "driver.c"),
-                             str(HOST / "ce_messages.c"), "-o", str(folder / "driver"), "-lm"], capture_output=True, text=True)
+                             str(HOST_UNITS / "ce_messages.c"), "-o", str(folder / "driver"), "-lm"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     return subprocess.run([str(folder / "driver")], capture_output=True, text=True, check=True).stdout.split("\n")
 
@@ -56,9 +58,9 @@ def test_custom_editions_to_ours(output):
 
 
 def test_both_sides_of_the_wire_map_them():
-    server = (HOST / "server_ce.c").read_text(encoding="utf-8")
+    server = (HOST_UNITS / "server_ce.c").read_text(encoding="utf-8")
     assert "settings->universal[16] = ce_weapon_set_to_ce(universal->weapon_set);" in server
     session = (ROOT / "port" / "linux" / "game" / "ce_session.c").read_text(encoding="utf-8")
     assert "universal->weapon_set = ce_weapon_set_from_ce(settings->universal[16]);" in session
-    messages = (HOST / "ce_messages.c").read_text(encoding="utf-8")
+    messages = (HOST_UNITS / "ce_messages.c").read_text(encoding="utf-8")
     assert "if (universal[16] < CE_WEAPON_SETS)" in messages

@@ -35,14 +35,14 @@ given both (dedicated.c). Nothing a client is sent is new.
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game_engine.h"
-#include "command_line.h"
-#include "dedicated.h"
-#include "server_admin.h"
-#include "server_config.h"
+#include "../../../linux/host/command_line.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_admin.h"
+#include "../../../linux/host/server_config.h"
 #include "voice_game.h"
-#include "server_conduct.h"
+#include "../../../linux/host/server_conduct.h"
 #include "network_damage_checks.h"
-#include "server_gametype_variant.h"
+#include "../../../linux/host/server_gametype_variant.h"
 #include "game/game_modes.h"
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
@@ -83,8 +83,8 @@ int opensauce_maps_online_hosting(void);
 boolean host_rules_host_air_turn_aim(void);
 #ifdef HALO_SERVER
 /* (the combat log's, server_combat.h) */
-#include "combat_log.h"
-#include "server_combat.h"
+#include "../../../linux/host/combat_log.h"
+#include "../../../linux/host/server_combat.h"
 /* (the shared ban lists', server_bans.h) */
 int server_bans_sharing(void);
 void server_bans_set_sharing(int sharing);
@@ -94,7 +94,7 @@ boolean server_delta_only(void);
 #endif
 #ifdef HALO_SERVER
 /* (the join history's, server_identity.h) */
-#include "server_identity.h"
+#include "../../../linux/host/server_identity.h"
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);

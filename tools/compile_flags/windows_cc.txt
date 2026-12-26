@@ -671,6 +671,24 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\common\modes\stubbs\game\stubbs_possession.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_possession.o
   port\common\modes\stubbs\game\stubbs_regions.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_regions.o
   port\common\modes\stubbs\game\stubbs_vegetation.c -> build\windows\obj\port\common\modes\stubbs\game\stubbs_vegetation.o
+  port\common\server\host\combat_log.c -> build\windows\obj\port\common\server\host\combat_log.o
+  port\common\server\host\command_line.c -> build\windows\obj\port\common\server\host\command_line.o
+  port\common\server\host\dedicated.c -> build\windows\obj\port\common\server\host\dedicated.o
+  port\common\server\host\probe.c -> build\windows\obj\port\common\server\host\probe.o
+  port\common\server\host\server_admin.c -> build\windows\obj\port\common\server\host\server_admin.o
+  port\common\server\host\server_ce.c -> build\windows\obj\port\common\server\host\server_ce.o
+  port\common\server\host\server_combat.c -> build\windows\obj\port\common\server\host\server_combat.o
+  port\common\server\host\server_commands.c -> build\windows\obj\port\common\server\host\server_commands.o
+  port\common\server\host\server_conduct.c -> build\windows\obj\port\common\server\host\server_conduct.o
+  port\common\server\host\server_config.c -> build\windows\obj\port\common\server\host\server_config.o
+  port\common\server\host\server_delta_only.c -> build\windows\obj\port\common\server\host\server_delta_only.o
+  port\common\server\host\server_gamespy.c -> build\windows\obj\port\common\server\host\server_gamespy.o
+  port\common\server\host\server_gametype_variant.c -> build\windows\obj\port\common\server\host\server_gametype_variant.o
+  port\common\server\host\server_identity.c -> build\windows\obj\port\common\server\host\server_identity.o
+  port\common\server\host\server_matchmaking.c -> build\windows\obj\port\common\server\host\server_matchmaking.o
+  port\common\server\host\server_moderation.c -> build\windows\obj\port\common\server\host\server_moderation.o
+  port\common\server\host\server_reports.c -> build\windows\obj\port\common\server\host\server_reports.o
+  port\common\server\host\server_shared_bans.c -> build\windows\obj\port\common\server\host\server_shared_bans.o
   port\linux\game\ai_nav.c -> build\windows\obj\port\linux\game\ai_nav.o
   port\linux\game\ambient_emitter_lighting.c -> build\windows\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows\obj\port\linux\game\ammo_counter_falloff.o
@@ -840,24 +858,6 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\ui_map_list.c -> build\windows\obj\port\linux\game\ui_map_list.o
   port\linux\game\view_dark.c -> build\windows\obj\port\linux\game\view_dark.o
   port\linux\game\voice_game.c -> build\windows\obj\port\linux\game\voice_game.o
-  port\linux\host\combat_log.c -> build\windows\obj\port\linux\host\combat_log.o
-  port\linux\host\command_line.c -> build\windows\obj\port\linux\host\command_line.o
-  port\linux\host\dedicated.c -> build\windows\obj\port\linux\host\dedicated.o
-  port\linux\host\probe.c -> build\windows\obj\port\linux\host\probe.o
-  port\linux\host\server_admin.c -> build\windows\obj\port\linux\host\server_admin.o
-  port\linux\host\server_ce.c -> build\windows\obj\port\linux\host\server_ce.o
-  port\linux\host\server_combat.c -> build\windows\obj\port\linux\host\server_combat.o
-  port\linux\host\server_commands.c -> build\windows\obj\port\linux\host\server_commands.o
-  port\linux\host\server_conduct.c -> build\windows\obj\port\linux\host\server_conduct.o
-  port\linux\host\server_config.c -> build\windows\obj\port\linux\host\server_config.o
-  port\linux\host\server_delta_only.c -> build\windows\obj\port\linux\host\server_delta_only.o
-  port\linux\host\server_gamespy.c -> build\windows\obj\port\linux\host\server_gamespy.o
-  port\linux\host\server_gametype_variant.c -> build\windows\obj\port\linux\host\server_gametype_variant.o
-  port\linux\host\server_identity.c -> build\windows\obj\port\linux\host\server_identity.o
-  port\linux\host\server_matchmaking.c -> build\windows\obj\port\linux\host\server_matchmaking.o
-  port\linux\host\server_moderation.c -> build\windows\obj\port\linux\host\server_moderation.o
-  port\linux\host\server_reports.c -> build\windows\obj\port\linux\host\server_reports.o
-  port\linux\host\server_shared_bans.c -> build\windows\obj\port\linux\host\server_shared_bans.o
   source\ai\action_alert.c -> build\windows\obj\source\ai\action_alert.o
   source\ai\action_avoid.c -> build\windows\obj\source\ai\action_avoid.o
   source\ai\action_charge.c -> build\windows\obj\source\ai\action_charge.o

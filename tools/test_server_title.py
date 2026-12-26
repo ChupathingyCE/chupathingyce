@@ -1,4 +1,4 @@
-"""What a dedicated server says it plays (port/linux/host/server_commands.c's
+"""What a dedicated server says it plays (port/common/server/host/server_commands.c's
 server_commands_title): the game and its set of files in sv_status, in
 /v1/status and in the line the log has at the start; and the quieter log
 of a server (no lights or mixer lines, UPnP's refusal said once, no "no
@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-COMMANDS = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text(encoding="utf-8")
-DEDICATED = (ROOT / "port" / "linux" / "host" / "dedicated.c").read_text(encoding="utf-8")
+COMMANDS = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text(encoding="utf-8")
+DEDICATED = (ROOT / "port" / "common" / "server" / "host" / "dedicated.c").read_text(encoding="utf-8")
 P2P = (ROOT / "port" / "linux" / "src" / "p2p.c").read_text(encoding="utf-8")
 MIXER = (ROOT / "port" / "linux" / "src" / "dsound_sdl.c").read_text(encoding="utf-8")
 LIGHTS = (ROOT / "source" / "objects" / "object_lights.c").read_text(encoding="utf-8")
@@ -197,7 +197,7 @@ def test_the_halo2_server_has_the_stick_clicks_the_loading_screen_asks():
     # (Halo 3's loading screen's date egg, h3_loading_ui.inc: the game's is
     # xinput_sdl.c's, which a server doesn't link)
     loading = (ROOT / "port" / "linux" / "game" / "halo2" / "h3_loading_ui.inc").read_text(encoding="utf-8")
-    server_input = (ROOT / "port" / "linux" / "host" / "server_input.c").read_text(encoding="utf-8")
+    server_input = (ROOT / "port" / "common" / "server" / "host" / "server_input.c").read_text(encoding="utf-8")
     if "halo_stick_clicks_held()" not in loading:
         pytest.skip("the loading screen asks no stick clicks")
     stub = server_input[server_input.index("int halo_stick_clicks_held(void)"):]

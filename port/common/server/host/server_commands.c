@@ -55,46 +55,46 @@ change.
 #ifdef HALO_MAP_LIST
 #include "halo_map_packs.h"
 #endif
-#include "command_line.h"
-#include "dedicated.h"
-#include "server_matchmaking.h"
+#include "../../../linux/host/command_line.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_matchmaking.h"
 #include "delta.h"
 #ifdef HALO_SERVER
 /* (the server program's control unit, built with the host's ABI: plain
 types only) */
-#include "server_control.h"
+#include "../../../linux/host/server_control.h"
 #endif
-#include "server_admin.h"
-#include "server_conduct.h"
+#include "../../../linux/host/server_admin.h"
+#include "../../../linux/host/server_conduct.h"
 #include "lua_sapp.h"
-#include "server_config.h"
-#include "server_moderation.h"
-#include "../src/server_names.h"
-#include "../game/content_map_header.h"
-#include "../game/game_assets.h"
+#include "../../../linux/host/server_config.h"
+#include "../../../linux/host/server_moderation.h"
+#include "../../../linux/src/server_names.h"
+#include "../../../linux/game/content_map_header.h"
+#include "../../../linux/game/game_assets.h"
 #include "host_evidence.h"
 /* (the Steam link and Workshop downloads: plain types) */
-#include "../src/steam_client_bridge.h"
+#include "../../../linux/src/steam_client_bridge.h"
 #ifdef HALO_SERVER
-#include "server_bans.h"
-#include "server_reports.h"
-#include "server_delta_only.h"
-#include "server_ban_file.h"
-#include "server_shared_bans.h"
-#include "server_identity.h"
-#include "server_combat.h"
+#include "../../../linux/host/server_bans.h"
+#include "../../../linux/host/server_reports.h"
+#include "../../../linux/host/server_delta_only.h"
+#include "../../../linux/host/server_ban_file.h"
+#include "../../../linux/host/server_shared_bans.h"
+#include "../../../linux/host/server_identity.h"
+#include "../../../linux/host/server_combat.h"
 #endif
 #include "cache_files.h"
 #include "shadowrun_layouts.h" /* port: port/common/modes/shadowrun/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h"
 #ifdef HALO_HALO2
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
-#include "../src/halo2_files.h"
+#include "../../../linux/src/halo2_files.h"
 #endif
 
-#include "../game/content_sha256.h"
-#include "../src/port_config.h"
-#include "../src/posix.h"
+#include "../../../linux/game/content_sha256.h"
+#include "../../../linux/src/port_config.h"
+#include "../../../linux/src/posix.h"
 #include "chat.h"
 #include <ctype.h>
 #include <stdio.h>

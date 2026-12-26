@@ -44,14 +44,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units.h"
 #include "tag_files/tag_files.h"
 #include "host_evidence.h"
-#include "dedicated.h"
-#include "server_admin.h"
-#include "server_config.h"
-#include "server_moderation.h"
-#include "../src/port_folders.h"
-#include "combat_log.h"
-#include "combat_log_file.h"
-#include "server_combat.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_admin.h"
+#include "../../../linux/host/server_config.h"
+#include "../../../linux/host/server_moderation.h"
+#include "../../../linux/src/port_folders.h"
+#include "../../../linux/host/combat_log.h"
+#include "../../../linux/host/combat_log_file.h"
+#include "../../../linux/host/server_combat.h"
 
 #include <math.h>
 #include <stdio.h>

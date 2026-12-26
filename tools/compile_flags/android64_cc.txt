@@ -306,6 +306,24 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/common/modes/stubbs/game/stubbs_possession.c -> build/android64/obj/port/common/modes/stubbs/game/stubbs_possession.o
   build/android64/lp64/port/common/modes/stubbs/game/stubbs_regions.c -> build/android64/obj/port/common/modes/stubbs/game/stubbs_regions.o
   build/android64/lp64/port/common/modes/stubbs/game/stubbs_vegetation.c -> build/android64/obj/port/common/modes/stubbs/game/stubbs_vegetation.o
+  build/android64/lp64/port/common/server/host/combat_log.c -> build/android64/obj/port/common/server/host/combat_log.o
+  build/android64/lp64/port/common/server/host/command_line.c -> build/android64/obj/port/common/server/host/command_line.o
+  build/android64/lp64/port/common/server/host/dedicated.c -> build/android64/obj/port/common/server/host/dedicated.o
+  build/android64/lp64/port/common/server/host/probe.c -> build/android64/obj/port/common/server/host/probe.o
+  build/android64/lp64/port/common/server/host/server_admin.c -> build/android64/obj/port/common/server/host/server_admin.o
+  build/android64/lp64/port/common/server/host/server_ce.c -> build/android64/obj/port/common/server/host/server_ce.o
+  build/android64/lp64/port/common/server/host/server_combat.c -> build/android64/obj/port/common/server/host/server_combat.o
+  build/android64/lp64/port/common/server/host/server_commands.c -> build/android64/obj/port/common/server/host/server_commands.o
+  build/android64/lp64/port/common/server/host/server_conduct.c -> build/android64/obj/port/common/server/host/server_conduct.o
+  build/android64/lp64/port/common/server/host/server_config.c -> build/android64/obj/port/common/server/host/server_config.o
+  build/android64/lp64/port/common/server/host/server_delta_only.c -> build/android64/obj/port/common/server/host/server_delta_only.o
+  build/android64/lp64/port/common/server/host/server_gamespy.c -> build/android64/obj/port/common/server/host/server_gamespy.o
+  build/android64/lp64/port/common/server/host/server_gametype_variant.c -> build/android64/obj/port/common/server/host/server_gametype_variant.o
+  build/android64/lp64/port/common/server/host/server_identity.c -> build/android64/obj/port/common/server/host/server_identity.o
+  build/android64/lp64/port/common/server/host/server_matchmaking.c -> build/android64/obj/port/common/server/host/server_matchmaking.o
+  build/android64/lp64/port/common/server/host/server_moderation.c -> build/android64/obj/port/common/server/host/server_moderation.o
+  build/android64/lp64/port/common/server/host/server_reports.c -> build/android64/obj/port/common/server/host/server_reports.o
+  build/android64/lp64/port/common/server/host/server_shared_bans.c -> build/android64/obj/port/common/server/host/server_shared_bans.o
   build/android64/lp64/port/linux/game/ai_nav.c -> build/android64/obj/port/linux/game/ai_nav.o
   build/android64/lp64/port/linux/game/ambient_emitter_lighting.c -> build/android64/obj/port/linux/game/ambient_emitter_lighting.o
   build/android64/lp64/port/linux/game/ammo_counter_falloff.c -> build/android64/obj/port/linux/game/ammo_counter_falloff.o
@@ -475,24 +493,6 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/ui_map_list.c -> build/android64/obj/port/linux/game/ui_map_list.o
   build/android64/lp64/port/linux/game/view_dark.c -> build/android64/obj/port/linux/game/view_dark.o
   build/android64/lp64/port/linux/game/voice_game.c -> build/android64/obj/port/linux/game/voice_game.o
-  build/android64/lp64/port/linux/host/combat_log.c -> build/android64/obj/port/linux/host/combat_log.o
-  build/android64/lp64/port/linux/host/command_line.c -> build/android64/obj/port/linux/host/command_line.o
-  build/android64/lp64/port/linux/host/dedicated.c -> build/android64/obj/port/linux/host/dedicated.o
-  build/android64/lp64/port/linux/host/probe.c -> build/android64/obj/port/linux/host/probe.o
-  build/android64/lp64/port/linux/host/server_admin.c -> build/android64/obj/port/linux/host/server_admin.o
-  build/android64/lp64/port/linux/host/server_ce.c -> build/android64/obj/port/linux/host/server_ce.o
-  build/android64/lp64/port/linux/host/server_combat.c -> build/android64/obj/port/linux/host/server_combat.o
-  build/android64/lp64/port/linux/host/server_commands.c -> build/android64/obj/port/linux/host/server_commands.o
-  build/android64/lp64/port/linux/host/server_conduct.c -> build/android64/obj/port/linux/host/server_conduct.o
-  build/android64/lp64/port/linux/host/server_config.c -> build/android64/obj/port/linux/host/server_config.o
-  build/android64/lp64/port/linux/host/server_delta_only.c -> build/android64/obj/port/linux/host/server_delta_only.o
-  build/android64/lp64/port/linux/host/server_gamespy.c -> build/android64/obj/port/linux/host/server_gamespy.o
-  build/android64/lp64/port/linux/host/server_gametype_variant.c -> build/android64/obj/port/linux/host/server_gametype_variant.o
-  build/android64/lp64/port/linux/host/server_identity.c -> build/android64/obj/port/linux/host/server_identity.o
-  build/android64/lp64/port/linux/host/server_matchmaking.c -> build/android64/obj/port/linux/host/server_matchmaking.o
-  build/android64/lp64/port/linux/host/server_moderation.c -> build/android64/obj/port/linux/host/server_moderation.o
-  build/android64/lp64/port/linux/host/server_reports.c -> build/android64/obj/port/linux/host/server_reports.o
-  build/android64/lp64/port/linux/host/server_shared_bans.c -> build/android64/obj/port/linux/host/server_shared_bans.o
   build/android64/lp64/source/ai/action_alert.c -> build/android64/obj/source/ai/action_alert.o
   build/android64/lp64/source/ai/action_avoid.c -> build/android64/obj/source/ai/action_avoid.o
   build/android64/lp64/source/ai/action_charge.c -> build/android64/obj/source/ai/action_charge.o

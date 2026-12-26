@@ -166,6 +166,34 @@ port/common/modes/stubbs/game/stubbs_possession.c                   modes/stubbs
 port/common/modes/stubbs/game/stubbs_regions.c                      modes/stubbs      port-game
 port/common/modes/stubbs/game/stubbs_vegetation.c                   modes/stubbs      port-game
 
+# port/common/server/host
+port/common/server/host/backtrace.c                                 server            server-host
+port/common/server/host/ce_messages.c                               server            server-host
+port/common/server/host/ce_transport.c                              server            server-host
+port/common/server/host/combat_log.c                                server            director
+port/common/server/host/command_line.c                              server            director
+port/common/server/host/dedicated.c                                 server            director
+port/common/server/host/gamespy_listing.c                           server            server-host
+port/common/server/host/probe.c                                     server            director
+port/common/server/host/sdl_headless.c                              server            server-host
+port/common/server/host/server_admin.c                              server            director
+port/common/server/host/server_ce.c                                 server            director
+port/common/server/host/server_combat.c                             server            director
+port/common/server/host/server_commands.c                           server            director
+port/common/server/host/server_conduct.c                            server            director
+port/common/server/host/server_config.c                             server            director
+port/common/server/host/server_delta_only.c                         server            director
+port/common/server/host/server_gamespy.c                            server            director
+port/common/server/host/server_gametype_variant.c                   server            director
+port/common/server/host/server_identity.c                           server            director
+port/common/server/host/server_input.c                              server            server-host
+port/common/server/host/server_matchmaking.c                        server            director
+port/common/server/host/server_moderation.c                         server            director
+port/common/server/host/server_platform.c                           server            server-host
+port/common/server/host/server_reports.c                            server            director
+port/common/server/host/server_shared_bans.c                        server            director
+port/common/server/host/server_windows.c                            server            server-host
+
 # port/console/game
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
@@ -560,32 +588,6 @@ port/linux/game/view_dark.c                                         render      
 port/linux/game/voice_game.c                                        delta             port-game
 
 # port/linux/host
-port/linux/host/backtrace.c                                         server            server-host
-port/linux/host/ce_messages.c                                       server            server-host
-port/linux/host/ce_transport.c                                      server            server-host
-port/linux/host/combat_log.c                                        server            director
-port/linux/host/command_line.c                                      server            director
-port/linux/host/dedicated.c                                         server            director
-port/linux/host/gamespy_listing.c                                   server            server-host
-port/linux/host/probe.c                                             server            director
-port/linux/host/sdl_headless.c                                      server            server-host
-port/linux/host/server_admin.c                                      server            director
-port/linux/host/server_ce.c                                         server            director
-port/linux/host/server_combat.c                                     server            director
-port/linux/host/server_commands.c                                   server            director
-port/linux/host/server_conduct.c                                    server            director
-port/linux/host/server_config.c                                     server            director
-port/linux/host/server_delta_only.c                                 server            director
-port/linux/host/server_gamespy.c                                    server            director
-port/linux/host/server_gametype_variant.c                           server            director
-port/linux/host/server_identity.c                                   server            director
-port/linux/host/server_input.c                                      server            server-host
-port/linux/host/server_matchmaking.c                                server            director
-port/linux/host/server_moderation.c                                 server            director
-port/linux/host/server_platform.c                                   server            server-host
-port/linux/host/server_reports.c                                    server            director
-port/linux/host/server_shared_bans.c                                server            director
-port/linux/host/server_windows.c                                    server            server-host
 
 # port/linux/src
 port/linux/src/about.c                                              services          platform

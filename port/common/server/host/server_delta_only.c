@@ -27,8 +27,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_game_manager.h"
 #include "networking/network_game_protocol.h"
 #include "networking/network_server_manager.h"
-#include "delta_only.h"
-#include "server_delta_only.h"
+#include "../../../linux/host/delta_only.h"
+#include "../../../linux/host/server_delta_only.h"
 
 #include <string.h>
 

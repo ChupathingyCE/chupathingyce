@@ -19,11 +19,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cseries.h"
 #include "networking/network_server_manager.h"
-#include "command_line.h"
-#include "dedicated.h"
-#include "server_ban_file.h"
-#include "server_shared_bans.h"
-#include "../src/server_names.h"
+#include "../../../linux/host/command_line.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_ban_file.h"
+#include "../../../linux/host/server_shared_bans.h"
+#include "../../../linux/src/server_names.h"
 
 #include <stdio.h>
 #include <string.h>

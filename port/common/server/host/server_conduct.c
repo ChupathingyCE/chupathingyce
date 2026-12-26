@@ -31,9 +31,9 @@ id, to know a second kick from a first.
 #include "objects/objects.h"
 #include "units/units.h"
 #include "conduct_rules.h"
-#include "dedicated.h"
-#include "server_conduct.h"
-#include "server_moderation.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_conduct.h"
+#include "../../../linux/host/server_moderation.h"
 
 #include <stdio.h>
 #include <string.h>

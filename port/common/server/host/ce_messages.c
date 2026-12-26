@@ -26,7 +26,7 @@ bits; machine, controller, team and list index, 8 bits) and three 32-bit
 numbers (the random seed, games played, a local flag).
 */
 
-#include "ce_messages.h"
+#include "../../../linux/host/ce_messages.h"
 
 #include <stdio.h>
 

@@ -41,8 +41,8 @@ gamespy_listing, whose port takes the joins): off by default.
 #include "items/weapon_definitions.h"
 #include "objects/objects.h"
 #include "units/units.h"
-#include "dedicated.h"
-#include "server_admin.h"
+#include "../../../linux/host/dedicated.h"
+#include "../../../linux/host/server_admin.h"
 
 /* the dedicated server's welcome, and whether it reaches everyone
 (port/linux/game/chat.c) */
@@ -56,10 +56,10 @@ int chat_host_welcome_everyone(void);
 
 #ifdef HALO_SERVER
 
-#include "ce_transport.h"
-#include "ce_messages.h"
+#include "../../../linux/host/ce_transport.h"
+#include "../../../linux/host/ce_messages.h"
 #include "script_rcon.h"
-#include "gamespy_listing.h"
+#include "../../../linux/host/gamespy_listing.h"
 
 /* (game_engine_ctf.c's and the other game types', the server's) */
 void game_engine_ctf_get_state(long scores[2], long *flag_swap_timer);
