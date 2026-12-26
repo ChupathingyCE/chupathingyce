@@ -941,6 +941,7 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "halo_menu_screens.h" /* port: menu_screens_waiting */
 #include "mcc_ui.h"
 #include "mcc_maps.h" /* port: the Workshop item PLAY handed over */
+#include "halo_map_families.h" /* port: map_family_parse */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -1128,15 +1129,21 @@ static boolean ui_widget_port_map_hostable(
 /* port: whether this machine has the map the player chose (the list has the
 game's thirteen whether their files are in maps or not); if not, the player
 is told which file to copy. A game set on a map that is not there never
-starts: split screen sat at "Loading level..." */
+starts: split screen sat at "Loading level...". Only the Xbox's own maps are
+asked about: another family's rows are listed from the files found, and
+their own checks say what they lack in their own words */
 static boolean ui_widget_port_map_installed(
 	char const *map_name)
 {
 	void platform_show_message(char const *title, char const *message);
+	char const *tag_name_strip_path(char const *name); /* (tag_files.h's) */
+	boolean mcc_level_name(char const *name); /* (mcc_cache.h's) */
 	char const *file = tag_name_strip_path(map_name);
+	char family_file[64];
 	char message[192];
 
-	if (cache_files_map_installed(map_name))
+	if (mcc_level_name(map_name) || map_family_parse(map_name, family_file, sizeof(family_file)) != _map_family_xbox ||
+		cache_files_map_installed(map_name))
 		return TRUE;
 	snprintf(message, sizeof(message), "You don't have the map %.63s. If you have it, copy %.63s.map into maps.", file, file);
 	platform_show_message("Halo: map missing", message);
