@@ -1,7 +1,7 @@
 diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 --- a/src/renderer_mtl.cpp
 +++ b/src/renderer_mtl.cpp
-@@ -22,6 +22,39 @@
+@@ -22,6 +22,53 @@
  #	include <IOKit/IOKitLib.h>
  #endif // BX_PLATFORM_OSX
  
@@ -10,6 +10,8 @@ diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 +// slowest of each is the longest single compile so far. Compiles that ran on
 +// the application's threads (CallbackI::parallelFor) are added up here on
 +// the render thread, each with its own time.
++#include <mutex>
++static std::mutex mtlStatsLock;
 +struct bgfx_mtl_stats_t
 +{
 +	uint32_t libraries, pipelines;
@@ -21,6 +23,7 @@ diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 +
 +static void mtlStatsLibrary(double _seconds)
 +{
++	std::lock_guard<std::mutex> lock(mtlStatsLock);
 +	bgfx_mtl_stats.libraries++;
 +	bgfx_mtl_stats.library_seconds += _seconds;
 +	bgfx_mtl_stats.library_slowest = bx::max(bgfx_mtl_stats.library_slowest, _seconds);
@@ -28,9 +31,20 @@ diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 +
 +static void mtlStatsPipeline(double _seconds)
 +{
++	std::lock_guard<std::mutex> lock(mtlStatsLock);
 +	bgfx_mtl_stats.pipelines++;
 +	bgfx_mtl_stats.pipeline_seconds += _seconds;
 +	bgfx_mtl_stats.pipeline_slowest = bx::max(bgfx_mtl_stats.pipeline_slowest, _seconds);
++}
++
++extern "C" void bgfx_mtl_snapshot(bgfx_mtl_stats_t* _out, int _resetSlowest)
++{
++	std::lock_guard<std::mutex> lock(mtlStatsLock);
++	*_out = bgfx_mtl_stats;
++	if (_resetSlowest)
++	{
++		bgfx_mtl_stats.library_slowest = bgfx_mtl_stats.pipeline_slowest = 0.0;
++	}
 +}
 +
 +static double mtlStatsSince(int64_t _start)
