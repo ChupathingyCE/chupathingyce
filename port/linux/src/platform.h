@@ -441,6 +441,13 @@ void memory_watch_forget(void *address, unsigned long size);
 
 /* ---------- time */
 
+/* the platform layer's own, for the port's code (the Win32 calls the game
+makes, Sleep and QueryPerformanceCounter, are its imitation of the Xbox's):
+the calling thread waits milliseconds; a monotonic clock in microseconds,
+which debug.fixed_step doesn't hold (xbox_kernel.c) */
+void platform_sleep_ms(unsigned long milliseconds);
+unsigned long long platform_microseconds(void);
+
 /* sleep until a CLOCK_MONOTONIC deadline (clock_nanosleep with
 TIMER_ABSTIME, which macOS lacks) */
 static inline void platform_sleep_until(const struct timespec *deadline)

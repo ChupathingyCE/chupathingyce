@@ -56,7 +56,6 @@ at first: a good one lets its machine in however it was known before.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -69,6 +68,9 @@ at first: a good one lets its machine in however it was known before.
 #include "../../../linux/host/dedicated.h"
 #include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_moderation.h"
+
+/* (cseries_windows.c's: the game's clock, in milliseconds) */
+unsigned long system_milliseconds(void);
 
 #include <stdio.h>
 #include <stdlib.h>
