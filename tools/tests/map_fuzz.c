@@ -1476,7 +1476,7 @@ static void fuzz_ce_load(unsigned char const *data, struct map_header const *hea
 			(long)(tags_end - CE_TAG_CACHE_BASE) : (long)own_size;
 
 		/* (OpenSauce's layout for a map with OpenSauce's header, as
-		cache_files.c chooses it: port/linux/game/opensauce_map.c) */
+		cache_files.c chooses it: port/common/modes/opensauce/game/opensauce_map.c) */
 		unsigned long opensauce_signature;
 		struct tag_schema_layout const *layout;
 		char const *layout_name;

@@ -241,7 +241,7 @@ symbols in this file:
 #include "render/render_debug.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_files.h"
-#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
 
 #include <math.h>
 #include <stdio.h>

@@ -196,7 +196,7 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "units/units.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
-#include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
+#include "opensauce_bsp_sets.h" /* port: port/common/modes/opensauce/game/opensauce_bsp_sets.c */
 #ifdef HALO_CONSOLE_COLLISION_CACHES
 #include "physics/point_leaf_cache.h"
 #endif
@@ -547,7 +547,7 @@ long scenario_get_sky_definition_index(
 
 		definition_index = sky_reference->index;
 		/* port: an OpenSauce map's sky set's sky for this index
-		(port/linux/game/opensauce_bsp_sets.c); any other map, the scenario's */
+		(port/common/modes/opensauce/game/opensauce_bsp_sets.c); any other map, the scenario's */
 		definition_index = opensauce_bsp_sets_sky(sky_index, definition_index);
 	}
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -1262,7 +1262,7 @@ boolean scenario_switch_structure_bsp(
 			structure_culling_load_settings();
 			structure_culling_structure_bsp_loaded();
 			/* port: an OpenSauce map's lightmap and sky sets chosen for this
-			bsp (port/linux/game/opensauce_bsp_sets.c); any other map, none */
+			bsp (port/common/modes/opensauce/game/opensauce_bsp_sets.c); any other map, none */
 			opensauce_bsp_sets_structure_bsp_loaded(structure_bsp_index);
 
 			if (had_old_structure_bsp)

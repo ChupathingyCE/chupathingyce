@@ -2,7 +2,7 @@
 TAG_SCHEMA_OPENSAUCE.C
 
 OpenSauce's tag layout: what the validator (tag_validate.c) checks the tags
-of a map with an OpenSauce header by (port/linux/game/opensauce_map.c), in
+of a map with an OpenSauce header by (port/common/modes/opensauce/game/opensauce_map.c), in
 place of Halo PC's (tag_schema_pc.c). It is Halo PC's, with OpenSauce's own
 groups first and its memory upgrades: a tag cache 1.5 times Custom
 Edition's, and the scripts' syntax for 28501 nodes rather than 19001.

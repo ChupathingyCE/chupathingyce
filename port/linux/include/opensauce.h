@@ -2,9 +2,9 @@
 OPENSAUCE.H
 
 OpenSauce's maps (Custom Edition caches built with OpenSauce's tools, by
-Kornner Studios), in a module of their own (port/linux/game/opensauce_map.c):
+Kornner Studios), in a module of their own (port/common/modes/opensauce/game/opensauce_map.c):
 the OpenSauce header a map carries, whether the map being loaded has one,
-its tags' layout (port/linux/game/tag_schema_opensauce.c) and what of its
+its tags' layout (port/common/modes/opensauce/game/tag_schema_opensauce.c) and what of its
 project_yellow and project_yellow_globals tags the game honors. Nothing here
 is used for a map without an OpenSauce header.
 */
