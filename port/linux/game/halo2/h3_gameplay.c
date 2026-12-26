@@ -37,6 +37,9 @@ Xenia:
   @equip gp script FILE    FILE's "TICKS COMMAND" lines, each that many ticks on
   @equip gp armed FILE     the same, once the player holds a weapon in a game
   @equip gp hold B N       the pad's buttons B ("@aim pad"'s) held N game ticks
+  @equip gp die            the player killed
+  @equip gp killai         every living biped not a player's killed (a test's way through a Firefight wave)
+  @equip gp pkillai        the same, each kill the player's (Firefight's score)
 */
 
 #include "cseries.h"
@@ -438,6 +441,8 @@ void h3_gameplay_map_loaded(void)
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
 #include "items/equipment_definitions.h"
+#include "items/item_definitions.h"
+#include "items/equipment.h"
 #include "effects/effect_definitions.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
@@ -563,14 +568,34 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 	d = magnitude3d(&to);
 	if (!(cone > 0.0f) || cone >= 3.14f || d < 0.05f)
 		return radius > 0.0f && d > radius ? 1.0e30f : d;
-	f = magnitude3d(&facing);
-	c = f > 0.0f ? (to.i * facing.i + to.j * facing.j + to.k * facing.k) / (d * f) : 1.0f;
+	/* (the cone on the level: the unit's middle stands ~0.7 above its feet,
+	so above an entry marker at the feet's height - the Elephant's driver
+	entry on its deck - the line to it was tipped ~35 deg up and outside the
+	25-deg cone from every spot within the radius. The radius stays the
+	distance in space. HALO_H3_SEAT_CONE_LEVEL=0: in space, as before) */
+	{
+		static int level = -1;
+
+		if (level < 0)
+			level = !(getenv("HALO_H3_SEAT_CONE_LEVEL") && !atoi(getenv("HALO_H3_SEAT_CONE_LEVEL")));
+		if (level)
+		{
+			real flat = sqrtf(to.i * to.i + to.j * to.j), facing_flat = sqrtf(facing.i * facing.i + facing.j * facing.j);
+
+			c = flat < 0.05f || facing_flat < 0.01f ? 1.0f : (to.i * facing.i + to.j * facing.j) / (flat * facing_flat);
+		}
+		else
+		{
+			f = magnitude3d(&facing);
+			c = f > 0.0f ? (to.i * facing.i + to.j * facing.j + to.k * facing.k) / (d * f) : 1.0f;
+		}
+	}
 	{
 		/* (HALO_H3_SEAT_LOG=2: a player's tests, once a second a seat) */
 		static long last[64];
 		long e = seat->unused[6];
 
-		if (getenv("HALO_H3_SEAT_LOG") && atoi(getenv("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
+		if (HALO_ENV_TICK("HALO_H3_SEAT_LOG") && atoi(HALO_ENV_TICK("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
 			game_time_get() - last[e] >= 30 && ((struct unit_datum *)unit)->unit.player_index != NONE)
 		{
 			last[e] = game_time_get();
@@ -589,7 +614,7 @@ boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const 
 	float cone, radius, place[3], forward[3], f;
 	real_vector3d facing;
 
-	if ((getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
+	if ((HALO_ENV_TICK("HALO_H3_SEAT_CONE") && !atoi(HALO_ENV_TICK("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
 		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !object_try_and_get(vehicle_index))
 		return FALSE;
 	h3_seat_model_to_world(vehicle_index, place, forward, at, &facing);
@@ -639,7 +664,7 @@ static void gr_update(void)
 	boolean h3_spec_multiplayer(void);
 	boolean spec = h3_spec_multiplayer();
 
-	if (getenv("HALO_H3_BODY_RECHARGE") && !atoi(getenv("HALO_H3_BODY_RECHARGE")))
+	if (HALO_ENV_TICK("HALO_H3_BODY_RECHARGE") && !atoi(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE")))
 		return;
 	if (gr.scenario != global_scenario_index || gr.generation != halo_map_generation)
 	{
@@ -705,6 +730,7 @@ static void gr_update(void)
 #include "mcc_campaign.h"
 
 boolean halo3_mode_active(void);
+long (dual_wield_left_weapon)(long unit_index);
 
 /* (weapons.c's own TU-local block element: the graph's first-person set) */
 struct animation_graph_first_person_weapon_animations
@@ -747,8 +773,12 @@ static short rl_chamber_ticks(struct weapon_definition *definition)
 4 event there: the frame the weapon may fire again); FALSE if it has none, is
 a shotgun (a round a reload) or the rule is off (HALO_H3_RELOAD_KEY=0). The
 frames are the holder's own: an Elite reloads by its arms' graph, its battle
-rifle ready at 40, not the Spartan's 51 */
-static boolean rl_frames(long weapon_index, short *frames, short *key, short *fire, short *end)
+rifle ready at 40, not the Spartan's 51. A weapon held by a unit with a weapon
+in each hand reloads by its graph's dual wielded set ("first_person:dual:"),
+where the graph has one - the files' longer reload (INFERRED from the single
+weapon's rule: a dual wielded reload is not measured yet). *single: the held
+alone set's length, the one weapons.c timed the reload by */
+static boolean rl_frames(long weapon_index, short *frames, short *key, short *fire, short *end, short *single)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
 	struct weapon_definition *h3_first_person_definition(struct weapon_datum const *weapon);
@@ -758,7 +788,7 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	struct animation *animation;
 	short index;
 
-	if (!halo3_mode_active() || (getenv("HALO_H3_RELOAD_KEY") && !atoi(getenv("HALO_H3_RELOAD_KEY"))))
+	if (!halo3_mode_active() || (HALO_ENV_TICK("HALO_H3_RELOAD_KEY") && !atoi(HALO_ENV_TICK("HALO_H3_RELOAD_KEY"))))
 		return FALSE;
 	if (definition->weapon.weapon_type == _weapon_type_shotgun ||
 		definition->weapon.interface_definition.first_person_animations.index == NONE)
@@ -773,6 +803,18 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	if (index == NONE || index >= graph->animations.count)
 		return FALSE;
 	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+	*single = animation->frame_count;
+	if (graph->first_person_weapon_animations.count > 1 && weapon->object.parent_object_index != NONE &&
+		(dual_wield_left_weapon)(weapon->object.parent_object_index) != NONE)
+	{
+		struct animation_graph_first_person_weapon_animations *dual =
+			TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 1, struct animation_graph_first_person_weapon_animations);
+		short dual_index = dual && dual->animations.count > _first_person_weapon_animation_reload_while_empty ?
+			animation_graph_animation_index_get(&dual->animations)[_first_person_weapon_animation_reload_while_empty].animation_index : NONE;
+
+		if (dual_index != NONE && dual_index < graph->animations.count)
+			animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, dual_index, struct animation);
+	}
 	*frames = animation->frame_count;
 	*key = animation->private_key_frame_index;
 	*fire = animation->private_second_key_frame_index;
@@ -809,10 +851,10 @@ the tick it ends on to chamber, and the weapon's own chamber animation's
 ticks (the magnum 4), before it fires again. */
 short h3_gameplay_reload_ticks(long weapon_index, short magazine_index, short ticks)
 {
-	short frames, key, fire, end;
+	short frames, key, fire, end, single;
 
 	(void)magazine_index;
-	if (!rl_frames(weapon_index, &frames, &key, &fire, &end) || ticks != frames)
+	if (!rl_frames(weapon_index, &frames, &key, &fire, &end, &single) || ticks != single)
 		return ticks;
 	return end;
 }
@@ -830,9 +872,9 @@ void h3_gameplay_reload_update(long weapon_index, short magazine_index)
 	struct weapon_magazine *magazine = magazine_index >= 0 && magazine_index < 2 && magazine_index < definition->weapon.magazines.count ?
 		&weapon->weapon.magazines[magazine_index] : NULL;
 	struct weapon_magazine_definition *m;
-	short frames, key, fire, end, rounds_to_load, rounds_loaded;
+	short frames, key, fire, end, single, rounds_to_load, rounds_loaded;
 
-	if (!magazine || !rl_frames(weapon_index, &frames, &key, &fire, &end) || magazine->original_time != end ||
+	if (!magazine || !rl_frames(weapon_index, &frames, &key, &fire, &end, &single) || magazine->original_time != end ||
 		magazine->state_timer != magazine->original_time - key)
 		return;
 	m = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, magazine_index, struct weapon_magazine_definition);
@@ -1107,6 +1149,22 @@ static void gp_line(long unit_index, struct unit_datum *unit, char const *why)
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[0] : 0,
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[1] : 0,
 		(int)unit->unit.current_grenade_index);
+	/* (the weapon in his left hand, h2_dual_wield.c) */
+	{
+		long left = (dual_wield_left_weapon)(unit_index);
+		struct weapon_datum *l = left != NONE ? weapon_try_and_get(left) : NULL;
+
+		if (l)
+		{
+			char const *name = tag_get_name(l->definition_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			platform_log("gp %ld%s%s: left %s ld %d tot %d mag %d/%d st %d/%d trig %d/%d heat %.3f age %.3f", (long)game_time_get(),
+				why[0] ? " " : "", why, slash ? slash + 1 : name, (int)l->weapon.magazines[0].rounds_loaded,
+				(int)l->weapon.magazines[0].rounds_total, (int)l->weapon.magazines[0].state, (int)l->weapon.magazines[0].state_timer,
+				(int)l->weapon.state, (int)l->weapon.state_timer, (int)l->weapon.triggers[0].state,
+				(int)l->weapon.triggers[0].state_timer, l->weapon.heat, l->weapon.age);
+		}
+	}
 	/* (the vehicle he sits in - its position and speed) */
 	if (unit->object.parent_object_index != NONE)
 	{
@@ -3613,6 +3671,20 @@ static boolean gp_test_command(char const *command)
 		platform_log("gp %ld dummyenemy: %s (the player's team %d)", (long)game_time_get(), dummy ? "on the other team" : "no dummy",
 			(int)unit->object.owner_team_index);
 	}
+	else if (!strncmp(command, "dummycamo ", 10))
+	{
+		/* ("dummycamo A": the dummy's active camouflage set to A and held there - 0 lets it go) */
+		struct unit_datum *dummy = gp.dummy != NONE ? (struct unit_datum *)object_try_and_get(gp.dummy) : NULL;
+		float a = 1.0f;
+
+		sscanf(command + 10, "%f", &a);
+		if (dummy && TEST_FLAG(_object_mask_unit, dummy->object.type))
+		{
+			dummy->unit.active_camouflage = a;
+			SET_FLAG(dummy->unit.flags, _unit_active_camouflaged_bit, a > 0.0f);
+		}
+		platform_log("gp %ld dummycamo %.3f: %s", (long)game_time_get(), a, dummy ? "set" : "no dummy");
+	}
 	else if (!strcmp(command, "dummyheal"))
 	{
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
@@ -3777,6 +3849,38 @@ static boolean gp_test_command(char const *command)
 			player_control_get(0)->desired_grenade_index = (short)cur;
 		platform_log("gp: grenades %d %d %d %d, current %d", f, pl, sp, fb, cur);
 	}
+	else if (!strcmp(command, "die"))
+		unit_kill(unit_index);
+	else if (!strcmp(command, "killai") || !strcmp(command, "pkillai"))
+	{
+		/* ("killai": every unit not a player's killed - a test's way through a wave; "pkillai": each kill the
+		player's, as his last hit on it - Firefight's score) */
+		struct object_iterator iterator;
+		struct object_datum *other;
+		long killed = 0;
+		boolean as_player = command[0] == 'p';
+
+		object_iterator_new(&iterator, _object_mask_unit, 0);
+		while ((other = object_iterator_next(&iterator)) != NULL)
+		{
+			struct unit_datum *u = (struct unit_datum *)other;
+
+			if (iterator.index != unit_index && u->unit.player_index == NONE && !TEST_FLAG(other->object.flags, _object_dead_bit) &&
+				other->object.body_vitality > 0.0f && other->object.type == _object_type_biped)
+			{
+				if (as_player)
+				{
+					u->unit.attackers[0].game_time_stamp = (unsigned long)game_time_get();
+					u->unit.attackers[0].damage_inflicted = 1.0f;
+					u->unit.attackers[0].object_index = unit_index;
+					u->unit.attackers[0].player_index = unit->unit.player_index;
+				}
+				unit_kill(iterator.index);
+				killed++;
+			}
+		}
+		platform_log("gp %ld killai: %ld killed", (long)game_time_get(), killed);
+	}
 	else if (!strcmp(command, "nades"))
 		gp.nades = !gp.nades;
 	else if (!strcmp(command, "heal"))
@@ -3859,7 +3963,7 @@ static void pk_update(void)
 	extern unsigned long halo_map_generation;
 	long i;
 
-	if (getenv("HALO_H3_PARKED_HOLD") && !atoi(getenv("HALO_H3_PARKED_HOLD")))
+	if (HALO_ENV_TICK("HALO_H3_PARKED_HOLD") && !atoi(HALO_ENV_TICK("HALO_H3_PARKED_HOLD")))
 		return;
 	if (pk.generation != halo_map_generation || pk.scenario != global_scenario_index)
 	{
@@ -4055,6 +4159,8 @@ boolean h3_gameplay_powerup_take(long player_index, long unit_index, long defini
 	return TRUE;
 }
 
+real h3_gametypes_speed_scale(long player_index);
+
 real h3_gameplay_powerup_speed(long player_index, long unit_index)
 {
 	long slot = player_index & 0xFFFF;
@@ -4063,8 +4169,126 @@ real h3_gameplay_powerup_speed(long player_index, long unit_index)
 	Halo 1 game after a Halo 3 one could meet its entry) */
 	if (!h3_level_direct_loaded())
 		return 1.0f;
-	return slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
-		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f;
+	/* (and the share of a built-in variant's trait sets: every player's, the carrier's - h3_gametypes.c) */
+	return (slot < CUSTOM_POWERUP_PLAYERS && custom_powerups[slot].until > game_time_get() &&
+		custom_powerups[slot].until <= game_time_get() + 10 * TICKS_PER_SECOND && custom_powerups[slot].unit_index == unit_index ? 1.5f : 1.0f) *
+		h3_gametypes_speed_scale(player_index);
+}
+
+/* ---------- the powerups' return
+
+Halo 3's powerup comes back its placement's own time (Guardian's two: 180 seconds) after it was taken, on the next
+whole second: taken in updates 152 and 262, the original's were back in 5581 and 5672. This engine makes every item
+of a placement anew each time the game's clock passes a multiple of its period, taken or not. Here, on a Halo 3
+level, a placement whose collection is a powerup's makes one at the start and then again only once the last one is
+gone and its time has passed since; while it hangs there it does not age. HALO_H3_POWERUP_RESPAWN=0: this engine's */
+enum { POWERUP_SPAWNS = 256 };
+static struct
+{
+	long item_index;   /* the one it made, NONE none or gone */
+	long gone_tick;    /* the update that one was found gone, NONE never made */
+} powerup_spawns[POWERUP_SPAWNS];
+static unsigned long powerup_spawns_generation;
+static long powerup_spawns_tick = NONE;
+
+static boolean powerup_spawns_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_POWERUP_RESPAWN");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on;
+}
+
+static boolean powerup_collection(long collection_index)
+{
+	struct item_collection_definition *collection;
+	struct item_permutation_definition *permutation;
+	struct object_definition *definition;
+	short type;
+
+	if (collection_index == NONE)
+		return FALSE;
+	collection = (struct item_collection_definition *)tag_get('itmc', collection_index);
+	if (collection->permutations.count < 1)
+		return FALSE;
+	permutation = TAG_BLOCK_GET_ELEMENT(&collection->permutations, 0, struct item_permutation_definition);
+	if (permutation->item.index == NONE)
+		return FALSE;
+	definition = object_definition_get(permutation->item.index);
+	if (definition->object.type != _object_type_equipment)
+		return FALSE;
+	type = equipment_definition_get(permutation->item.index)->equipment.powerup_type;
+	return type != _equipment_powerup_none && type != _equipment_powerup_grenade;
+}
+
+/* (game_engine.c's item spawns, each update, each placement of the game's type) -1: not a Halo 3 level's powerup, the
+engine's own rule; else whether to make one now */
+int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, long period)
+{
+	extern unsigned long halo_map_generation;
+	long now = (long)game_time_get();
+
+	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
+		!powerup_collection(collection_index))
+	{
+		return -1;
+	}
+	/* (a new level, or time going back) */
+	if (powerup_spawns_generation != halo_map_generation || now < powerup_spawns_tick)
+	{
+		long i;
+
+		for (i = 0; i < POWERUP_SPAWNS; i++)
+			powerup_spawns[i].item_index = powerup_spawns[i].gone_tick = NONE;
+		powerup_spawns_generation = halo_map_generation;
+	}
+	powerup_spawns_tick = now;
+	if (powerup_spawns[equipment_index].item_index != NONE)
+	{
+		struct item_datum *item = (struct item_datum *)object_try_and_get(powerup_spawns[equipment_index].item_index);
+
+		if (item && item->object.parent_object_index == NONE)
+		{
+			item->item.last_owned_time = now;
+			return 0;
+		}
+		powerup_spawns[equipment_index].item_index = NONE;
+		powerup_spawns[equipment_index].gone_tick = now;
+		if (getenv("HALO_H3_SPEC_LOG"))
+			platform_log("h3 gameplay: %ld: powerup placement %ld taken, back after %ld updates", now, equipment_index, period);
+	}
+	/* (one try a time: were none made, the next is this time on) */
+	if (powerup_spawns[equipment_index].gone_tick == NONE ||
+		(now % TICKS_PER_SECOND == 1 && now - powerup_spawns[equipment_index].gone_tick >= period))
+	{
+		powerup_spawns[equipment_index].gone_tick = now;
+		return 1;
+	}
+	return 0;
+}
+
+void h3_gameplay_powerup_spawned(long equipment_index, long item_index)
+{
+	if (!h3_level_direct_loaded() || !powerup_spawns_on() || equipment_index < 0 || equipment_index >= POWERUP_SPAWNS ||
+		powerup_spawns[equipment_index].item_index != NONE || powerup_spawns_tick != (long)game_time_get())
+	{
+		return;
+	}
+	if (item_index != NONE && object_get(item_index)->object.type == _object_type_equipment &&
+		equipment_definition_get(object_get(item_index)->definition_index)->equipment.powerup_type != _equipment_powerup_none &&
+		equipment_definition_get(object_get(item_index)->definition_index)->equipment.powerup_type != _equipment_powerup_grenade)
+	{
+		powerup_spawns[equipment_index].item_index = item_index;
+		powerup_spawns[equipment_index].gone_tick = (long)game_time_get();
+		if (getenv("HALO_H3_SPEC_LOG"))
+			platform_log("h3 gameplay: %ld: powerup placement %ld made (%s)", (long)game_time_get(), equipment_index,
+				tag_get_name(object_get(item_index)->definition_index));
+	}
 }
 
 /* (game_engine.c, each item the map's own placements make) */
@@ -4116,12 +4340,111 @@ void h3_gameplay_item_reached(long unit_index, long item_index)
 		item->item.last_owned_time = game_time_get();
 }
 
+/* ---------- a powerup's reach
+
+Halo 3 gives a player on foot a powerup in the update after a point POWERUP_REACH_HEIGHT over his feet comes within
+POWERUP_REACH of the powerup's place. Measured on the original, walking slowly into powerups hung at set heights over
+a flat floor, the distance along the floor at which each was taken, by its height over the floor: 0.05: 0.80,
+0.2: 0.85, 0.33 (where the maps hang them): 0.87, 0.6: 0.84, 0.75: 0.80, 0.9: 0.71, 1.1 and 1.3: not taken; the
+camouflage and the overshield alike. This engine gave it as their two bounding spheres touched: 0.58 away from one
+side and 0.40 from the other at 0.33, and nothing 0.7 to its side. HALO_H3_POWERUP_REACH=0: as before */
+#define POWERUP_REACH 0.875f
+#define POWERUP_REACH_HEIGHT 0.39f
+
+enum { POWERUP_REACHES = 64 };
+static struct
+{
+	long unit_index, item_index;
+	long first_tick, last_tick;   /* in reach in every update from the first to the last */
+} powerup_reaches[POWERUP_REACHES];
+static unsigned long powerup_reaches_generation;
+static long powerup_reaches_tick = NONE;
+
+static boolean powerup_reach_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_POWERUP_REACH");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on;
+}
+
+/* (players.c, each item in the player's sphere) TRUE: a Halo 3 level's powerup, taken by the rule here alone */
+boolean h3_gameplay_powerup_reach_rules(long item_index)
+{
+	struct item_datum *item;
+	short type;
+
+	if (!h3_level_direct_loaded() || !powerup_reach_on() || !(item = equipment_try_and_get(item_index)))
+		return FALSE;
+	type = equipment_definition_get(item->definition_index)->equipment.powerup_type;
+	return type != _equipment_powerup_none && type != _equipment_powerup_grenade;
+}
+
+/* (players.c, each update, each player on foot) the powerups in his reach, one a call: the n-th, NONE no more */
+long h3_gameplay_powerup_in_reach(long unit_index, short n)
+{
+	extern unsigned long halo_map_generation;
+	struct object_iterator iterator;
+	struct object_datum *unit;
+	long now = (long)game_time_get(), i;
+
+	if (!h3_level_direct_loaded() || !powerup_reach_on() || !(unit = object_try_and_get(unit_index)))
+		return NONE;
+	if (powerup_reaches_generation != halo_map_generation || now < powerup_reaches_tick)
+	{
+		for (i = 0; i < POWERUP_REACHES; i++)
+			powerup_reaches[i].unit_index = powerup_reaches[i].item_index = powerup_reaches[i].first_tick = powerup_reaches[i].last_tick = NONE;
+		powerup_reaches_generation = halo_map_generation;
+	}
+	powerup_reaches_tick = now;
+	object_iterator_new(&iterator, _object_mask_equipment, 0);
+	while (object_iterator_next(&iterator))
+	{
+		struct object_datum *item = object_get(iterator.index);
+		real dx, dy, dz;
+		long found = NONE, oldest = 0;
+
+		if (item->object.parent_object_index != NONE || !h3_gameplay_powerup_reach_rules(iterator.index))
+			continue;
+		dx = item->object.position.x - unit->object.position.x;
+		dy = item->object.position.y - unit->object.position.y;
+		dz = item->object.position.z - (unit->object.position.z + POWERUP_REACH_HEIGHT);
+		if (dx * dx + dy * dy + dz * dz > POWERUP_REACH * POWERUP_REACH)
+			continue;
+		for (i = 0; i < POWERUP_REACHES && found == NONE; i++)
+		{
+			if (powerup_reaches[i].unit_index == unit_index && powerup_reaches[i].item_index == iterator.index)
+				found = i;
+			else if (powerup_reaches[i].last_tick == NONE || powerup_reaches[i].last_tick < powerup_reaches[oldest].last_tick)
+				oldest = i;
+		}
+		if (found == NONE)
+		{
+			found = oldest;
+			powerup_reaches[found].unit_index = unit_index;
+			powerup_reaches[found].item_index = iterator.index;
+			powerup_reaches[found].last_tick = NONE;
+		}
+		if (powerup_reaches[found].last_tick != now && powerup_reaches[found].last_tick != now - 1)
+			powerup_reaches[found].first_tick = now;
+		powerup_reaches[found].last_tick = now;
+		if (now - powerup_reaches[found].first_tick >= 1 && n-- == 0)
+			return iterator.index;
+	}
+	return NONE;
+}
+
 void h3_gameplay_update(void)
 {
 	/* (TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - for
 	Guardian's player spawning with no weapon) */
 	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */
-	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() < 60)
+	if (HALO_ENV_TICK("HALO_H3_SPAWN_LOG") && game_time_get() < 60)
 	{
 		static long watched = NONE;
 		long player = local_player_get_player_index(0);
@@ -4142,7 +4465,7 @@ void h3_gameplay_update(void)
 				watched = NONE;
 		}
 	}
-	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() % 30 == 0)
+	if (HALO_ENV_TICK("HALO_H3_SPAWN_LOG") && game_time_get() % 30 == 0)
 	{
 		struct objects_information info;
 		long player = local_player_get_player_index(0);
@@ -4269,6 +4592,36 @@ real h3_gameplay_neutral_start_rating(struct player_starting_location const *loc
 }
 
 #include "game/game_engine_playlist.h"
+#include "h3_variants.h"
+
+/* King of the Hill's and Oddball's scores to win are minutes in this engine and points - seconds in the hill or with the
+ball - in Halo 3. A stock King or Oddball started outside Halo 3's lobby (a dedicated server's playlist, the network
+test) on a Halo 3 level plays to the points of the level's own settings: the variant is marked - a byte this engine's
+King and Oddball leave unused - and its score to win counted in seconds (h3_net_score_seconds asks), on every machine. */
+enum
+{
+	H3_SCORE_SECONDS_OFFSET = 2,
+	H3_SCORE_SECONDS_MARK = 0x53,
+};
+
+boolean h3_gameplay_score_in_seconds(void)
+{
+	struct game_variant const *variant = game_engine_get_variant();
+
+	return h3_level_direct_loaded() && variant &&
+		(variant->game_engine_index == game_engine_king || variant->game_engine_index == game_engine_oddball) &&
+		((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] == H3_SCORE_SECONDS_MARK;
+}
+
+/* (h3_gametypes.c, a built-in variant of King or Oddball starting on a Halo 3 level, every machine) its score to win
+is the settings' points, counted in seconds */
+void h3_gameplay_score_seconds_set(struct game_variant *variant, long points)
+{
+	if (!variant || points <= 0 || (variant->game_engine_index != game_engine_king && variant->game_engine_index != game_engine_oddball))
+		return;
+	variant->universal_variant.score_to_win = points;
+	((byte *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = H3_SCORE_SECONDS_MARK;
+}
 
 /* A Halo 3 level's stock game types play by Halo 3's own default variants of
 them, on every machine alike: how long a killed player waits, the wait a
@@ -4277,10 +4630,17 @@ variants carry Halo CE's (a Slayer player back at once, a Team Slayer player
 after 10 s, a King player after 5, King's hill never moved). The values are the defaults of Halo 3's
 built-in variants: Slayer 25 kills and 5 s, Team Slayer 50 and 5 s, Oddball 5 s
 (Team Oddball 10), Multi Flag and Assault 10 s, King of the Hill 3 s and a hill that moves; a
-suicide adds 10 s in all of them. A variant that is not one of the stock ones (a saved
-game type, a game mode's) is left as it is, and so is a score to win the lobby
-has set. King's and Oddball's scores to win are left alone: they count in
-seconds from Halo 3's lobby and in this engine's minutes otherwise. */
+suicide adds 10 s in all of them. A stock type is known by its game engine, teams and
+settings, not by its name: a dedicated server's game type file that starts from one and
+only names it or sets its score limit plays Halo 3's too, and a wait the file sets itself
+stays. A variant with other settings (a saved game type's weapons, say) or a game mode's is
+left as it is, and so is a score to win the lobby has set. King's and Oddball's scores to win count in seconds from
+Halo 3's lobby; a stock one started elsewhere takes the level's points and counts them in seconds too (above); one a game
+type file gave its own score stays in this engine's minutes. The values themselves are read from the level's game engine
+settings (h3_variants.c); the table's are for a level without them. */
+/* (h3_gameplay_variant_named) a variant being built by its name in Halo 3 mode, no level loaded yet */
+static boolean h3_variant_defaults_named;
+
 void h3_gameplay_variant_defaults(struct game_variant *variant)
 {
 	static struct
@@ -4290,48 +4650,115 @@ void h3_gameplay_variant_defaults(struct game_variant *variant)
 		long score_to_win;   /* (0: left alone) */
 		long respawn_seconds;
 		long suicide_seconds;
+		/* (the built-in variant it is in the level's game engine settings: its type and name there) */
+		short settings_type;
+		char const *settings_name;
 	} const stock[] =
 	{
-		{ build_game_variant_slayer, "Slayer", 25, 5, 10 },
-		{ build_game_variant_team_slayer, "Team Slayer", 50, 5, 10 },
-		{ build_game_variant_oddball, "Oddball", 0, 5, 10 },
-		{ build_game_variant_team_oddball, "Team Oddball", 0, 10, 10 },
-		{ build_game_variant_ctf, "Multi Flag", 3, 10, 10 },
-		{ build_game_variant_king, "King of the Hill", 0, 3, 10 },
-		{ build_game_variant_team_king, "Team King", 0, 3, 10 },
+		{ build_game_variant_slayer, "Slayer", 25, 5, 10, _h3_variant_slayer, "slayer" },
+		{ build_game_variant_team_slayer, "Team Slayer", 50, 5, 10, _h3_variant_slayer, "team_slayer" },
+		{ build_game_variant_oddball, "Oddball", 0, 5, 10, _h3_variant_oddball, "oddball" },
+		{ build_game_variant_team_oddball, "Team Oddball", 0, 10, 10, _h3_variant_oddball, "team_oddball" },
+		{ build_game_variant_ctf, "Multi Flag", 3, 10, 10, _h3_variant_ctf, "multi_flag" },
+		{ build_game_variant_king, "King of the Hill", 0, 3, 10, _h3_variant_king, "king" },
+		{ build_game_variant_team_king, "Team King", 0, 3, 10, _h3_variant_king, "team_king" },
 #ifdef HALO_GAME_BROWSER
-		{ build_game_variant_bomb, "Assault", 3, 10, 10 },
+		{ build_game_variant_bomb, "Assault", 3, 10, 10, _h3_variant_assault, "assault" },
 #endif
 	};
 	int h3_net_score_seconds(void);
+	boolean h3_gametypes_builtin_apply(struct game_variant *variant);
 	long k;
 
-	if (!variant || !h3_level_direct_loaded())
+	if (!variant || (!h3_level_direct_loaded() && !h3_variant_defaults_named))
+		return;
+	/* (one of Halo 3's built-in variants played by name: the level's own settings for it - h3_gametypes.c) */
+	/* (not while a variant is only being named: that would forget which built-in variant the running game is) */
+	if (!h3_variant_defaults_named && h3_gametypes_builtin_apply(variant))
+		return;
+	/* (a game mode's variant - Headhunter is King's under another name - is left as it is) */
+	if (__extension__ ({ long game_mode_active(void); game_mode_active(); }))
 		return;
 	for (k = 0; k < (long)NUMBEROF(stock); k++)
 	{
 		struct game_variant built;
-		long stock_score;
+		long stock_score, stock_respawn, stock_suicide;
+		boolean king = stock[k].build == build_game_variant_king;
+		boolean timed = stock[k].settings_type == _h3_variant_king || stock[k].settings_type == _h3_variant_oddball;
+		struct h3_variant_settings const *settings;
+		long score_to_win = stock[k].score_to_win, respawn_seconds = stock[k].respawn_seconds, suicide_seconds = stock[k].suicide_seconds;
 
 		stock[k].build(&built);
 		stock_score = built.universal_variant.score_to_win;
-		/* (whatever vehicles it places, and the score to win as the lobby set it) */
+		stock_respawn = built.universal_variant.respawn_time;
+		stock_suicide = built.universal_variant.suicide_penalty;
+		/* (the stock type is known by its type and settings: its game engine, teams and everything else it sets -
+		whatever it is called, whatever vehicles it places, and whatever it has for the values given here: the score
+		to win as the lobby or a game type file set it, the two waits, King's moving hill. A dedicated server's game
+		type file that starts from a stock type and gives it a name or a score limit is still that type; under
+		another name it used to be left with Halo CE's waits and a hill that never moves) */
+		csmemcpy(built.human_readable_game_description, variant->human_readable_game_description,
+			sizeof(built.human_readable_game_description));
 		built.universal_variant.vehicle_set = variant->universal_variant.vehicle_set;
 		built.universal_variant.score_to_win = variant->universal_variant.score_to_win;
+		built.universal_variant.respawn_time = variant->universal_variant.respawn_time;
+		built.universal_variant.suicide_penalty = variant->universal_variant.suicide_penalty;
+		if (king)
+			built.game_engine_variant.king.moving_hill = variant->game_engine_variant.king.moving_hill;
+		if (timed)
+			((byte *)&built.game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = ((byte const *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET];
 		if (memcmp(variant, &built, sizeof(built)))
 			continue;
+		/* (the values are the level's own, read from its game engine settings - h3_variants.c -; the table's where a
+		level has none) */
+		settings = h3_variants_find(stock[k].settings_type, stock[k].settings_name);
+		if (settings)
+		{
+			if (score_to_win > 0 && settings->score_to_win > 0)
+				score_to_win = settings->score_to_win;
+			respawn_seconds = settings->respawn_seconds;
+			suicide_seconds = settings->suicide_seconds;
+		}
 		/* (a game of Halo 3's lobby has its score to win from the lobby, whatever it is) */
-		if (stock[k].score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
-			variant->universal_variant.score_to_win = stock[k].score_to_win;
-		variant->universal_variant.respawn_time = stock[k].respawn_seconds * TICKS_PER_SECOND;
-		variant->universal_variant.suicide_penalty = stock[k].suicide_seconds * TICKS_PER_SECOND;
+		if (score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds())
+			variant->universal_variant.score_to_win = score_to_win;
+		/* (King's and Oddball's: the level's points, counted in seconds from here - unless the lobby counts them so
+		already, or a game type file gave the game its own minutes) */
+		if (timed && settings && settings->score_to_win > 0 && variant->universal_variant.score_to_win == stock_score && !h3_net_score_seconds() &&
+			!(getenv("HALO_H3_SCORE_SECONDS") && !atoi(getenv("HALO_H3_SCORE_SECONDS"))))
+		{
+			variant->universal_variant.score_to_win = settings->score_to_win;
+			((byte *)&variant->game_engine_variant)[H3_SCORE_SECONDS_OFFSET] = H3_SCORE_SECONDS_MARK;
+		}
+		/* (a wait that is not the stock type's own was set on purpose - a game type file's - and stays) */
+		if (variant->universal_variant.respawn_time == stock_respawn)
+			variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
+		if (variant->universal_variant.suicide_penalty == stock_suicide)
+			variant->universal_variant.suicide_penalty = suicide_seconds * TICKS_PER_SECOND;
 		/* (Halo 3's King of the Hill moves its hill, every 30 s: h3_gameplay_hill_move_ticks) */
-		if (stock[k].build == build_game_variant_king)
+		if (king)
 			variant->game_engine_variant.king.moving_hill = TRUE;
-		platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty",
-			stock[k].name, (long)variant->universal_variant.score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
+		if (!h3_variant_defaults_named)
+			platform_log("h3 gameplay: the stock game type as Halo 3's %s: score to win %ld, %ld s respawn, %ld s suicide penalty (%s)",
+				stock[k].name, (long)variant->universal_variant.score_to_win,
+				(long)(variant->universal_variant.respawn_time / TICKS_PER_SECOND),
+				(long)(variant->universal_variant.suicide_penalty / TICKS_PER_SECOND),
+				settings ? "the level's settings" : "the level has no settings for it");
 		return;
 	}
+}
+
+/* (h3_gametypes.c, a game type asked for by its name in Halo 3 mode) the stock game types are Halo 3's variants of them
+from the moment they are named, not only once the game engine starts on the level: the network game's variant is what
+the game list, the lobby's card and a joining machine show before the game, and it said Halo CE's Slayer to 15 for a
+game played to 25. The same values as at the level's start, which leaves a variant that has them alone */
+void h3_gameplay_variant_named(struct game_variant *variant)
+{
+	if (!variant || !halo3_mode_active())
+		return;
+	h3_variant_defaults_named = TRUE;
+	h3_gameplay_variant_defaults(variant);
+	h3_variant_defaults_named = FALSE;
 }
 
 /* (game_engine_king.c) how long a Halo 3 level's hill stays before it moves to
@@ -4339,20 +4766,31 @@ another, picked at random: 30 s in King of the Hill, a minute in Team King
 (this engine's time) */
 long h3_gameplay_hill_move_ticks(long ticks)
 {
+	struct h3_variant_settings const *settings;
+	long seconds = 30;
+
 	if (!h3_level_direct_loaded() || !game_engine_running() || game_engine_get_variant()->universal_variant.teams)
 		return ticks;
+	/* (the level's own time for its King of the Hill, where its game engine settings were read) */
+	settings = h3_variants_find(_h3_variant_king, "king");
+	if (settings && settings->king_hill_seconds > 0)
+		seconds = settings->king_hill_seconds;
 	if (game_engine_get_variant()->game_engine_variant.king.moving_hill)
-		platform_log("h3 gameplay: King of the Hill at %ld: the hill stays 30 s", (long)game_time_get());
-	return 30 * TICKS_PER_SECOND;
+		platform_log("h3 gameplay: King of the Hill at %ld: the hill stays %ld s", (long)game_time_get(), seconds);
+	return seconds * TICKS_PER_SECOND;
 }
 
 /* (game_engine_ctf.c, through h2_rules.c) a dropped flag nobody touches goes
 home after Halo 3's flag reset time, 30 s, on a Halo 3 level */
 boolean h3_gameplay_ctf_flag_reset(long *ticks)
 {
+	struct h3_variant_settings const *settings;
+
 	if (!h3_level_direct_loaded())
 		return FALSE;
-	*ticks = 30 * TICKS_PER_SECOND;
+	/* (the level's own time for Multi Flag, where its game engine settings were read) */
+	settings = h3_variants_find(_h3_variant_ctf, "multi_flag");
+	*ticks = (settings && settings->ctf_flag_reset_seconds > 0 ? settings->ctf_flag_reset_seconds : 30) * TICKS_PER_SECOND;
 	return TRUE;
 }
 
@@ -4380,13 +4818,29 @@ void h3_gameplay_camo_ding(long unit_index, int kind)
 fades out in 120 as this engine's does; the engine's own powerup lasted its tag's time. HALO_H3_CAMO_DING=0: the tag's */
 short h3_gameplay_powerup_ticks(short powerup_type, short ticks)
 {
-	char const *off = getenv("HALO_H3_CAMO_DING");
+	char const *off = HALO_ENV_TICK("HALO_H3_CAMO_DING");
 
 	if ((off && !atoi(off)) || !h3_level_direct_loaded() || powerup_type != _equipment_powerup_active_camouflage || ticks <= 0)
 		return ticks;
-	if (getenv("HALO_H3_SPEC_LOG"))
+	if (HALO_ENV_TICK("HALO_H3_SPEC_LOG"))
 		platform_log("h3 gameplay: %ld: camouflage for %d updates (the powerup's own %d)", (long)game_time_get(), 30 * TICKS_PER_SECOND, (int)ticks);
 	return 30 * TICKS_PER_SECOND;
+}
+
+/* (game_statistics.c, a kill being counted) whether a player's death that nobody is credited with is his own - a suicide.
+On a Halo 3 level, as in Halo 3: a player who falls out of the level, into a kill volume or below the world, is killed by
+damage of his own. Slayer takes a point from him (0 to -1), as it does when his own grenade kills him, and he waits the
+suicide penalty. A blast that nobody owns stays nobody's: the score does not change. A death an enemy's recent damage is
+credited with stays that enemy's kill. HALO_H3_FALL_SUICIDE=0: nobody's, as before */
+boolean h3_gameplay_death_is_own(long dead_unit_index)
+{
+	char const *off = getenv("HALO_H3_FALL_SUICIDE");
+	struct object_datum *unit;
+
+	if ((off && !atoi(off)) || !h3_level_direct_loaded() || !(unit = object_try_and_get(dead_unit_index)))
+		return FALSE;
+	return TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_bit) ||
+		TEST_FLAG(unit->object.damage_flags, _object_die_act_of_god_silent_bit);
 }
 
 /* (game_engine.c's player_killed) whether a death that was not a kill by another player adds the game type's suicide penalty.
@@ -4417,7 +4871,17 @@ boolean h3_gameplay_neutral_start(struct player_starting_location const *locatio
 	return FALSE;
 }
 
+boolean h3_gameplay_score_in_seconds(void)
+{
+	return FALSE;
+}
+
 void h3_gameplay_variant_defaults(struct game_variant *variant)
+{
+	(void)variant;
+}
+
+void h3_gameplay_variant_named(struct game_variant *variant)
 {
 	(void)variant;
 }
@@ -4466,6 +4930,20 @@ void h3_gameplay_item_spawned(long item_index)
 	(void)item_index;
 }
 
+int h3_gameplay_powerup_spawn_due(long equipment_index, long collection_index, long period)
+{
+	(void)equipment_index;
+	(void)collection_index;
+	(void)period;
+	return -1;
+}
+
+void h3_gameplay_powerup_spawned(long equipment_index, long item_index)
+{
+	(void)equipment_index;
+	(void)item_index;
+}
+
 boolean h3_gameplay_item_unheld_spawn(long item_index)
 {
 	(void)item_index;
@@ -4510,6 +4988,25 @@ void h3_gameplay_item_reached(long unit_index, long item_index)
 {
 	(void)unit_index;
 	(void)item_index;
+}
+
+boolean h3_gameplay_powerup_reach_rules(long item_index)
+{
+	(void)item_index;
+	return FALSE;
+}
+
+long h3_gameplay_powerup_in_reach(long unit_index, short n)
+{
+	(void)unit_index;
+	(void)n;
+	return NONE;
+}
+
+boolean h3_gameplay_death_is_own(long dead_unit_index)
+{
+	(void)dead_unit_index;
+	return FALSE;
 }
 
 /* (test_virtual_pad.c links without the desktop branch too) */

@@ -62,6 +62,7 @@ HALO_H3_HUD_MESSAGES_LOG=1: each event and line in the log.
 #include "units/units.h"
 
 #include "h3_cache.h"
+#include "h3_campaign.h"
 #include "h3_font.h"
 #include "h3_hud_parts.h"
 #include "h3_level.h"
@@ -825,7 +826,7 @@ static boolean h3hm_curve_at(float x, float y, float *cx, float *cy)
 	float unit = h3_hud_parts_scale();
 	int step;
 
-	if (unit <= 0.0f || (getenv("HALO_H3_HUD_MESSAGES_FLAT") && atoi(getenv("HALO_H3_HUD_MESSAGES_FLAT"))))
+	if (unit <= 0.0f || (HALO_ENV_TICK("HALO_H3_HUD_MESSAGES_FLAT") && atoi(HALO_ENV_TICK("HALO_H3_HUD_MESSAGES_FLAT"))))
 		return FALSE;
 	*cx = x / unit, *cy = y / unit;
 	for (step = 0; step < 6; step++)
@@ -872,6 +873,8 @@ void h3_hud_messages_draw(short local_player_index)
 	boolean dead, curved;
 	float canvas_x = 0.0f, canvas_y = 0.0f;
 
+	/* (a mission's chapter title and objective line: h3_campaign_text.c) */
+	h3_campaign_text_draw(local_player_index);
 	if (local_player_index < 0 || local_player_index >= H3HM_LOCAL_PLAYERS || !h3hm_level() || height < 16.0f)
 		return;
 	player_index = local_player_get_player_index(local_player_index);
@@ -881,7 +884,7 @@ void h3_hud_messages_draw(short local_player_index)
 	baseline starts at the measured place, the older ones a line further
 	down the canvas, and each leans as the curve does there; a dead
 	player's are flat) */
-	curved = !dead && h3_font_ready() && h3hm_curve_at(H3HM_LINE_LEFT * scale, H3HM_LINE_BASELINE * scale, &canvas_x, &canvas_y);
+	curved = !dead && (h3_font_ready() || h3_font_has(H3_FONT_OURS, L'A')) && h3hm_curve_at(H3HM_LINE_LEFT * scale, H3HM_LINE_BASELINE * scale, &canvas_x, &canvas_y);
 	if (h3hm.shown[local_player_index].count > 0 && h3hm.shown[local_player_index].lines[0].start > now)
 		h3hm.shown[local_player_index].count = 0;
 	for (k = 0; k < h3hm.shown[local_player_index].count; k++)
@@ -921,6 +924,18 @@ void h3_hud_messages_draw(short local_player_index)
 				if (c == length)
 					font = fonts[f];
 			}
+		}
+		/* (else our own small-text face, in mixed case as Halo 3's lines are - MCC's files have no Halo 3 font -;
+		the stroke text's capitals only where it lacks a letter. HALO_H3_FONT_OURS=0: the stroke text) */
+		if (font == NONE && h3_font_has(H3_FONT_OURS, L'A'))
+		{
+			for (c = 0; c < length; c++)
+			{
+				if (line->text[c] != ' ' && !h3_font_has(H3_FONT_OURS, line->text[c]))
+					break;
+			}
+			if (c == length)
+				font = H3_FONT_OURS;
 		}
 		if (font != NONE)
 		{

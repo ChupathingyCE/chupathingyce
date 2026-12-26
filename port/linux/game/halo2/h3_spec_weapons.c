@@ -153,6 +153,7 @@ static struct
 	long discharged[SW_MAXIMUM_WEAPONS];    /* the hold whose charge was let go (its down_since), NONE none */
 	long last_down[SW_MAXIMUM_WEAPONS];     /* the last update it was seen down */
 	long last_round[SW_MAXIMUM_WEAPONS];    /* the update of its last round */
+	long next_round_set[SW_MAXIMUM_WEAPONS]; /* the round (its update) the trigger was down in the update after, NONE none */
 	long charge_since[SW_MAXIMUM_WEAPONS];  /* the update its trigger's charge began, NONE not charging */
 	long next;
 	unsigned long generation;
@@ -195,6 +196,7 @@ static long sw_weapon_find(long weapon_index, boolean create)
 	sw_weapons.down_since[i] = NONE;
 	sw_weapons.last_down[i] = NONE;
 	sw_weapons.last_round[i] = NONE;
+	sw_weapons.next_round_set[i] = NONE;
 	sw_weapons.discharged[i] = NONE;
 	sw_weapons.shell_due[i] = NONE;
 	sw_weapons.charge_since[i] = NONE;
@@ -247,6 +249,9 @@ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean
 				sw_weapons.down_since[i] = now;
 		}
 		sw_weapons.last_down[i] = now;
+		/* (the trigger down in the update after a round: the next round is set - h3_spec_weapon_release_round) */
+		if (sw_weapons.last_round[i] != NONE && sw_weapons.last_round[i] == now - 1)
+			sw_weapons.next_round_set[i] = sw_weapons.last_round[i];
 		/* (a semi-automatic weapon's early press kept - h3_spec_rules.c) */
 		if (sw_weapons.last_round[i] != NONE && sw_weapons.down_since[i] != NONE && sw_weapons.down_since[i] > sw_weapons.last_round[i])
 		{
@@ -255,6 +260,43 @@ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean
 			h3_spec_semi_press(weapon_index);
 		}
 	}
+}
+
+/* (the longest wait for a round that was set: the slowest of these weapons fires every 5 updates) */
+enum { SW_NEXT_ROUND_UPDATES = 6 };
+
+static boolean sw_next_round_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *setting = getenv("HALO_H3_NEXT_ROUND");
+
+		on = !(setting && *setting && !atoi(setting));
+	}
+	return on;
+}
+
+/* whether the weapon's next round is set (the trigger was down in the update after its last round) and still to come */
+static boolean sw_next_round_pending(long weapon_index, long i, long now)
+{
+	return i != NONE && sw_weapons.last_round[i] != NONE && sw_weapons.next_round_set[i] == sw_weapons.last_round[i] &&
+		now > sw_weapons.last_round[i] && now - sw_weapons.last_round[i] <= SW_NEXT_ROUND_UPDATES && sw_next_round_on() &&
+		(sw_weapon_is(weapon_index, "h3_assault_rifle") || sw_weapon_is(weapon_index, "h3_smg") || sw_weapon_is(weapon_index, "h3_spike_rifle") ||
+			sw_weapon_is(weapon_index, "h3_needler") || sw_weapon_is(weapon_index, "h3_plasma_rifle"));
+}
+
+/* (weapons.c, each update, the trigger's rate of fire rising or falling) TRUE: the rate rises as with the trigger
+down - a round that is set comes when a held trigger's would (the needler's second 4 updates after its first, not 5) */
+boolean h3_spec_weapon_next_round_set(long weapon_index, short trigger_index)
+{
+	long i;
+
+	if (trigger_index != 0 || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index))
+		return FALSE;
+	i = sw_weapon_find(weapon_index, FALSE);
+	return sw_next_round_pending(weapon_index, i, (long)game_time_get());
 }
 
 /* Measured on the original game: "an automatic hold of N updates fires
@@ -281,13 +323,21 @@ boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boo
 			return TRUE;
 	}
 
-	if (trigger_index != 0 || latched || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index) ||
-		(h3_spec_round9() && !sw_weapon_is(weapon_index, "h3_assault_rifle")))
-	{
+	if (trigger_index != 0 || latched || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index))
 		return FALSE;
-	}
 	now = (long)game_time_get();
 	i = sw_weapon_find(weapon_index, FALSE);
+	/* Halo 3's automatic weapons decide their next round in the update after a round: with the trigger down then, the
+	next round fires when it falls due whether or not the trigger is still down. Measured on the original, rounds by
+	the updates the trigger was held: assault rifle (a round every 3) 1: 1, 2 to 4: 2, 5 to 7: 3, 8: 4; SMG (every 2)
+	1: 1, 2 and 3: 2, 4 and 5: 3, 6: 4; spike rifle and needler (every 4) 1: 1, 2 to 5: 2, 6: 3; plasma rifle (5 at the
+	start) 1: 1, 2 to 6: 2. A 1-update press 2 updates after an assault rifle round fires nothing.
+	HALO_H3_NEXT_ROUND=0: the rule before */
+	if (sw_next_round_pending(weapon_index, i, now))
+		return TRUE;
+	if (h3_spec_round9() && !sw_weapon_is(weapon_index, "h3_assault_rifle"))
+		return FALSE;
+	/* (below: the rule before, the assault rifle's alone) */
 	if (i == NONE || sw_weapons.last_down[i] != now - 1 || sw_weapons.last_round[i] == NONE ||
 		sw_weapons.down_since[i] == NONE || sw_weapons.down_since[i] > sw_weapons.last_round[i])
 	{
@@ -324,7 +374,7 @@ static long sw_press_wait(long weapon_index)
 	/* (measured on the original game: "a new press fires as soon as 3 updates have passed since the last
 	round, whatever the weapon's held rate" - measured; the spike rifle tapped every 3 fires every 3. The earlier
 	inference max(3, top-rate interval) is gone; HALO_H3_SPEC_PRESS_TOP_RATE=1 brings it back) */
-	if (!(getenv("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(getenv("HALO_H3_SPEC_PRESS_TOP_RATE"))))
+	if (!(HALO_ENV_TICK("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(HALO_ENV_TICK("HALO_H3_SPEC_PRESS_TOP_RATE"))))
 		return wait;
 	if (!h3_spec_round9() || !definition || definition->weapon.triggers.count < 1)
 		return wait;
@@ -829,6 +879,12 @@ static struct
 engine's its part into the surface. A spike (24.5 units a second, a bounce between 20 and 30) aimed 8 to 50 degrees down at
 The Pit's floor bounces every time in the game; by the part into the surface, 3 to 19, none did. The speed it had as the
 update began: one that slows below its bound within the update of the hit bounces still */
+static struct
+{
+	long projectile_index;
+	real speed, update_speed;    /* (at the surface; as the update began) */
+} sw_impact = { NONE, 0.0f, 0.0f };
+
 real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocity, real impact_velocity)
 {
 	struct object_datum *projectile;
@@ -837,7 +893,32 @@ real h3_spec_impact_velocity(long projectile_index, real_vector3d const *velocit
 	if (!h3_spec_rules() || !(projectile = object_try_and_get(projectile_index)))
 		return impact_velocity;
 	speed = magnitude3d(velocity);
-	return MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+	sw_impact.projectile_index = projectile_index;
+	sw_impact.speed = speed;
+	sw_impact.update_speed = MAX(speed, magnitude3d(&projectile->object.translational_velocity));
+	return sw_impact.update_speed;
+}
+
+/* (projectiles.c projectile_collision) whether a round a bounce left under its minimum speed flies on all the same. Halo 3
+reckons the bounced speed from the speed the round had as the update began, and lets it be a little under the minimum:
+spikes (25 units a second at the muzzle, 12 at the least, a floor that keeps 0.65 of the speed along it and 0.3 of the speed
+into it) fired from the hip at The Pit's floor bounce 12 times of 12 aimed 50 and 51 degrees down, 9 of 12 at 52, 3 of 12
+at 53 and never at 54: bounced speeds of 11.9, 11.8, 11.6, 11.5 and 11.3. Fired from 1.5 units higher they bounce at 38
+degrees (12.0) and not at 46 (11.0). So a bounce goes on from 0.96 of the minimum. By this engine's rule, the speed at
+the floor against the whole minimum, none bounced past 42 degrees. HALO_H3_BOUNCE_SPEED=0: as before */
+boolean h3_spec_bounce_goes_on(long projectile_index, real_vector3d const *bounced_velocity, real minimum_velocity)
+{
+	static int off = -1;
+	real bounced;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOUNCE_SPEED") && !atoi(getenv("HALO_H3_BOUNCE_SPEED"));
+	if (off || !h3_spec_rules() || sw_impact.projectile_index != projectile_index || sw_impact.speed <= 0.0f)
+		return FALSE;
+	/* (an update's flight slows a round by a twentieth at the most: more is a second surface met in the same update, whose
+	speed at the surface is the first bounce's) */
+	bounced = magnitude3d(bounced_velocity) * MIN(sw_impact.update_speed / sw_impact.speed, 1.05f);
+	return bounced >= 0.96f * minimum_velocity;
 }
 
 /* (projectiles.c projectile_collision) a round a bounce left slower than its minimum speed, on a surface it vanishes on where
@@ -1083,7 +1164,7 @@ void h3_spec_aim_point(long unit_index, long target_object_index, real_point3d c
 		distance = normalize3d(&to);
 		level = sw_aim_by_distance(distance, sw_aim.autoaim_start, sw_aim.parameters.autoaim_distance) *
 			sw_aim_by_angle(arccosine(PIN(dot_product3d(direction, &to), -1.0f, 1.0f)), sw_aim.parameters.autoaim_angle);
-		if (getenv("HALO_H3_AIM_LOG"))
+		if (HALO_ENV_TICK("HALO_H3_AIM_LOG"))
 			platform_log("h3 spec aim: spot %d at %.3f over the feet, distance %.2f, level %.2f (the engine's %.2f)", (int)i,
 				center.z - object->object.position.z, distance, level, *autoaim_level);
 		if (level > best && aim_assist_clear_line_of_sight(from, &center, unit_index, target_object_index))

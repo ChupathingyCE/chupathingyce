@@ -302,7 +302,7 @@ void build_sprites_end(
 					&data->centroid,
 					geometry_flags);
 			}
-			rasterizer_dynamic_vertices_delete(group->vertex_buffer_index);
+			rasterizer_dynamic_vertices_delete(group->vertex_buffer_index); HALO2({ void rasterizer_dynamic_vertices_give_back(long, long); /* port: a Halo 2 level's sprites give back the vertices they asked for and did not use: 03b's particle models asked for 16384 a run and the frame's 65536 ran out, a run of them not drawn (HALO_H2_SPRITE_VERTICES_KEPT_OLD: kept, a test) */ if (h2_scripts_level_fast() && !TEST_FLAG(data->flags, _build_sprites_screen_space_bit) && !getenv("HALO_H2_SPRITE_VERTICES_KEPT_OLD")) rasterizer_dynamic_vertices_give_back(group->vertex_buffer_index, (long)NUMBER_OF_VERTICES_PER_QUADRILATERAL * group->sprite_count); })
 		}
 	}
 
@@ -369,8 +369,30 @@ void build_sprite(
 	real fade,
 	unsigned long flags)
 {
-	struct bitmap_group *bitmap_group = bitmap_group_get(data->bitmap_group_index);
+	/* port: the tag's group; a group the game made itself, which has no tag,
+	is drawn the same way (build_sprite_from_bitmap_group) */
+	build_sprite_from_bitmap_group(bitmap_group_get(data->bitmap_group_index), data, mode, sequence_index,
+		sprite_index, untransformed_origin, untransformed_direction, rotation, scale, color, fade, flags);
+}
 
+/* port: build_sprite for a bitmap group in the game's memory rather than the
+map's tags (the enhanced shield look's arcs, port/linux/game/shield_look.c):
+the same projection, batching and depth rules. Based on work by chester
+(OpenCE). */
+void build_sprite_from_bitmap_group(
+	struct bitmap_group *bitmap_group,
+	struct build_sprite_data *data,
+	short mode,
+	short sequence_index,
+	short sprite_index,
+	real_point3d const *untransformed_origin,
+	real_vector3d const *untransformed_direction,
+	real rotation,
+	real scale,
+	real_argb_color const *color,
+	real fade,
+	unsigned long flags)
+{
 	match_assert("c:\\halo\\SOURCE\\render\\render_sprite.c", 418, untransformed_origin);
 	match_assert(
 		"c:\\halo\\SOURCE\\render\\render_sprite.c",

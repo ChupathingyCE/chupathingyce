@@ -607,7 +607,7 @@ are not an MCC implementation dependency. The independent components are:
 | `port/linux/game/mcc_geometry.c` | New model descriptors, model vertex/index conversion, external BSP vertex streams and node palettes. |
 | `port/linux/game/mcc_audio.c` | MCC sound decoding, resampling and Xbox ADPCM encoding into an MCC virtual stream. |
 | `port/linux/game/mcc_resources.c` | MCC-only resource selection, dependency fingerprints, indexed reads and file lifetime. |
-| `port/linux/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
+| `port/common/content/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
 | `port/linux/game/mcc_bitmaps.c` | MCC pixel layout, BC7 decoding and shader/HUD channel normalization into an MCC virtual stream. |
 | `port/linux/game/mcc_texture_cache.c` and `port/linux/src/mcc_texture_bridge.c` | Direct bindings of checked MCC pixel allocations and lazy GPU textures, independent of the Xbox/CE staging cache. |
 | `port/linux/game/mcc_tags.c` | MCC metadata, shader-type, HUD placement and widget normalization. |
@@ -837,7 +837,9 @@ meter never mixes MCC's pieces with ours. The unit HUD's sheets (its panels'
 backgrounds and their meters, `hud_unit_backgrounds` and `hud_unit_meters`)
 are replaced together: a map with one of them its own, as a campaign mod's
 `bitmaps.map` can have, keeps them all its own, so a vehicle's health panel
-never puts MCC's wrench beside ours. Turning High-Res HUD off restores MCC's
+never puts MCC's wrench beside ours. So does a map with a unit HUD panel
+that draws one of those sheets with a bitmap of its own, as Mercury Rising's
+Warthog does (its own name and wrench over the stock meter sheet). Turning High-Res HUD off restores MCC's
 sheets at once.
 
 Visual checks must cover real stock/custom MCC HUDs at native resolution; synthetic

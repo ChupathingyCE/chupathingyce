@@ -7,7 +7,7 @@ UndefinedBehaviorSanitizer on the 64-bit build's code (rewritten for LP64 and
 compiled with the macOS build's flags, as the game's own units are):
 
   MAP_FUZZ_XBOX     an Xbox map: its header, then its tags through the tag
-                    validator (port/linux/game/tag_validate.c, tag_schema*.c),
+                    validator (port/common/content/game/tag_validate.c, tag_schema*.c),
                     then each of its structure BSPs where it loads, as
                     cache_files.c and tools/map_validate.c do; the tags it
                     lets through checked again must need no more correction.
@@ -37,7 +37,7 @@ compiled with the macOS build's flags, as the game's own units are):
                     and mcc_vorbis_decode where the build has MCC maps,
                     as a Custom Edition sound's permutation is decoded.
   MAP_FUZZ_FORGE_AI a campaign map as Forge's AI characters read one into a
-                    multiplayer map (port/linux/game/forge_ai_tags.c): the
+                    multiplayer map (port/common/modes/forge/game/forge_ai_tags.c): the
                     player's own file, so anything; its header, its tags
                     expanded and moved, the tag validator, the characters'
                     tags reached, copied and numbered, their pixels and

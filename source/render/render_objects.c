@@ -90,6 +90,7 @@ symbols in this file:
 #include "math/real_math.h"
 #include "bitmaps/bitmaps.h"
 #include "render/render.h"
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 #include "camera/camera_scripting.h"
 #include "editor/editor_stubs.h"
 #include "rasterizer/rasterizer.h"
@@ -422,7 +423,9 @@ void render_objects(
 	{
 		if (first_person_pass != rasterizer_debug_options.draw_first_person_weapon_first)
 		{
+			HALO2_HOOK_SUN_SHADOWS_CAST(0)
 			first_person_weapon_draw();
+			HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		}
 		else
 		{
@@ -526,6 +529,7 @@ static void find_rendered_objects(
 #endif
 
 	object_marker_end();
+	HALO2({ /* port: a Halo 2 level's scripts' hidden objects (object_hide, h2_scripts.c) left out, and what they carry */ extern boolean h2_scripts_object_hidden(long object_index); short from, to; for (from = 0, to = 0; from < render_object_globals.rendered_object_count; from++) if (!h2_scripts_object_hidden(render_object_globals.rendered_object_indices[from])) render_object_globals.rendered_object_indices[to++] = render_object_globals.rendered_object_indices[from]; render_object_globals.rendered_object_count = to; })
 
 	if (render_object_globals.rendered_object_count == MAXIMUM_RENDERED_OBJECTS &&
 		!reported_rendered_object_overflow)
@@ -703,6 +707,10 @@ static void render_object_list(
 								object_get_change_colors(object_index);
 							model_effect.modifier_animation.values =
 								object_get_function_values(object_index);
+							/* port: a player's stock shield as display.shield_look
+							draws it (port/linux/game/shield_look.c) */
+							shield_look_apply(object_index, definition->object.model.index,
+								object_get_node_matrices(object_index), &model_effect);
 						}
 						else
 						{

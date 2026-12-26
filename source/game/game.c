@@ -435,6 +435,7 @@ void game_tick(
 	decisions that belong to the host. */
 	if (!(network_game_distributed_client() && network_coop_active()))
 		hs_update();
+	HALO2(else if (__extension__ ({ boolean halo3_mode_active(void); halo3_mode_active(); })) { /* port: a Halo 3 level's own updates on a network co-op joiner, its scripts the host's (halo2_mode.c) */ extern void halo3_mode_coop_client_update(void); halo3_mode_coop_client_update(); })
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: a Forge game's or a layout's volumes act on what is in them
 	(port/linux/game/forge_volumes.inc); nothing in any other game */
@@ -1366,6 +1367,10 @@ static unsigned long game_loading_screen_hold_milliseconds(
 
 	if (!config_boolean("display.loading_screen") || !_stricmp(tag_name_strip_path(map_name), "ui"))
 		return 0;
+	/* port: Halo 2 mode's main menu is its own map (main_load_ui_scenario), not ui: held for none either, as Halo 2
+	loads its main menu between games with no wait (else three holds, one for each of its precaches, about 12 s of
+	black after a network game) */
+	HALO2(if (HALO2_MODE() && !_stricmp(map_name, HALO2_SHELL_MAP("levels\\ui\\ui"))) return 0;)
 #ifdef HALO_GAME_BROWSER
 	{ boolean dedicated_server_active(void);
 	  boolean probe_active(void);

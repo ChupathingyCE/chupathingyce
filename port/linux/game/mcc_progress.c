@@ -48,9 +48,9 @@ static int mcc_progress_path(long profile, char path[300])
     return TRUE;
 }
 
-/* Profile renaming copies the native save before deleting its old directory.
- * Carry the MCC companion across that boundary, or leave the old profile intact. */
-boolean mcc_progress_copy(char const *profile_file, char const *new_directory)
+/* one companion file carried from the old profile directory to the new one
+ * (TRUE: copied, or there was none to copy) */
+static boolean mcc_progress_carry(char const *profile_file, char const *new_directory, char const *name)
 {
     char old_path[300], new_path[300];
     char *leaf, *slash;
@@ -62,7 +62,7 @@ boolean mcc_progress_copy(char const *profile_file, char const *new_directory)
     slash = strrchr(old_path, '/');
     if (!leaf || (slash && slash > leaf)) leaf = slash;
     if (!leaf) return FALSE;
-    strcpy(leaf + 1, "mcc_completed.dat");
+    snprintf(leaf + 1, sizeof(old_path) - (size_t)(leaf + 1 - old_path), "%s", name);
     attributes = GetFileAttributesA(old_path);
     if (attributes == (DWORD)-1)
     {
@@ -72,12 +72,37 @@ boolean mcc_progress_copy(char const *profile_file, char const *new_directory)
     if (attributes & FILE_ATTRIBUTE_DIRECTORY) return FALSE;
     size = strlen(new_directory);
     if (!size) return FALSE;
-    snprintf(new_path, sizeof(new_path), "%s%smcc_completed.dat", new_directory,
-        new_directory[size - 1] == '\\' || new_directory[size - 1] == '/' ? "" : "\\");
-    if (!CopyFileA(old_path, new_path, TRUE))
+    snprintf(new_path, sizeof(new_path), "%s%s%s", new_directory,
+        new_directory[size - 1] == '\\' || new_directory[size - 1] == '/' ? "" : "\\", name);
+    return CopyFileA(old_path, new_path, TRUE) ? TRUE : FALSE;
+}
+
+/* Profile renaming copies the native save before deleting its old directory.
+ * Carry the MCC companion across that boundary, or leave the old profile intact.
+ * The port's other files kept beside the profile go with it too: each game's
+ * profile (titles.txt: Halo 2's name and look, Halo 3's look), Halo 3's
+ * settings (halo3_profile.txt), Halo 2's campaign and saved game, the Delta
+ * account choice and the service record. Before, renaming a profile (Halo's
+ * Settings, Halo 3's PROFILE) left them in the deleted directory: the profile
+ * came back with the new name and every other game's choices gone. One that
+ * cannot be copied is reported and the rename goes on (the native save is
+ * whole). */
+boolean mcc_progress_copy(char const *profile_file, char const *new_directory)
+{
+    static char const *const companions[] =
+    {
+        "titles.txt", "halo3_profile.txt", "campaign_h2.txt", "savegame_h2.bin", "delta_account.txt", "service_record.txt",
+    };
+    size_t k;
+    if (!mcc_progress_carry(profile_file, new_directory, "mcc_completed.dat"))
     {
         error(_error_silent, "mcc progress: could not preserve completion records while renaming a profile");
         return FALSE;
+    }
+    for (k = 0; k < sizeof(companions) / sizeof(companions[0]); k++)
+    {
+        if (!mcc_progress_carry(profile_file, new_directory, companions[k]))
+            error(_error_silent, "profile rename: %s was not carried to the renamed profile", companions[k]);
     }
     return TRUE;
 }

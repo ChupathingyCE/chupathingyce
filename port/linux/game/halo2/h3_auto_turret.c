@@ -794,7 +794,7 @@ static void h3at_detach_update(void)
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	if (game_connection() == _game_connection_network_client || (getenv("HALO_H3_TURRET_DETACH") && !atoi(getenv("HALO_H3_TURRET_DETACH"))))
+	if (game_connection() == _game_connection_network_client || (HALO_ENV_TICK("HALO_H3_TURRET_DETACH") && !atoi(HALO_ENV_TICK("HALO_H3_TURRET_DETACH"))))
 		return;
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
@@ -813,6 +813,8 @@ static void h3at_detach_update(void)
 		h3at_detach.melee_down[p] = down;
 		if (!pressed || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || (vehicle_index = unit->object.parent_object_index) == NONE ||
 			!(vehicle = object_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
+			/* (a broken one has dropped its gun already) */
+			TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
 			((struct unit_datum *)vehicle)->unit.gunner_object_index != unit_index || !(name = tag_get_name(vehicle->definition_index)) ||
 			(weapon_tag = h3at_detached_weapon(name)) == NONE)
 		{
