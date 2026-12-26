@@ -10,8 +10,10 @@ These steps use the Chupathingy menus, the default. The **MULTIPLAYER** menu has
 | SPLIT SCREEN | Multiplayer on one screen, with bots if you like. |
 | SYSTEM LINK PLAY | Games on your own network, and **DIRECT IP**. |
 | ONLINE GAMES | The list of games on the internet. Join one or host your own. |
+| FIND GAME | Matchmaking: pick a playlist and the game finds a match. |
 | ONLINE CO-OP | Host the campaign for friends over the internet. |
-| FORGE | The map layout editor, when FORGE is on ([forge.md](../forge.md)). |
+| FORGE | The map layout editor ([forge.md](../forge.md)). On by default on computers. |
+| DELTA | The Delta Guide, when **SHOW IN MENUS** is on in the Guide's **SETTINGS > GUIDE**. On by default on Android. |
 | EDIT GAMETYPES | Make and change game types. |
 
 ## Join a game
@@ -23,15 +25,18 @@ These steps use the Chupathingy menus, the default. The **MULTIPLAYER** menu has
 
 - **LB** and **RB** (**Q** and **C**) switch the list: **ALL**, **CHUPATHINGY + PUBLIC**, **CHUPATHINGY** and **LEGACY**.
 - **X** (**E**) refreshes the list.
-- **F1** shows or hides co-op games.
+- **Back** (**F1**) switches between all games, multiplayer games and co-op games.
+- **LT** and **RT** change the order.
 - A game with a lock has a password. The game asks for it when you join.
 - If you don't have the game's map, the game offers to download it when it can. See [Mods and custom maps](mods-and-custom-maps.md#maps-that-download-themselves).
 
 You can also see every game on [stats.chupathingy.org](https://stats.chupathingy.org) and press **Join** there.
 
-## Find a game (matchmaking)
+## Find a game (matchmaking, beta)
 
-1. From the main menu, pick **MULTIPLAYER**, then **FIND GAME**.
+Matchmaking is in beta. You don't need to sign in to Delta to use it.
+
+1. From the main menu, pick **MULTIPLAYER**, then **FIND GAME (BETA)**.
 2. Pick a playlist. The game searches for players and joins the match it finds.
 3. Pick **CANCEL** to stop searching. **B** goes back, and the search goes on.
 
@@ -46,9 +51,9 @@ In a party, the leader searches for everyone. FIND GAME is on the Delta Guide's 
    - **MAX PLAYERS**.
    - **PUBLIC LOBBY**: **ON** lists your game for everyone. **OFF** keeps it to friends you invite.
    - **PASSWORD**: for a public game. Players type it to join from the list.
-   - **PORT**: the port your game uses (see below).
    - **GAME TYPE**. **Y** (**Tab**) edits it.
-   - **HOST RULES**: team switching, the chat filter, names over heads, the follow camera and more.
+   - **BOTS**: computer players. **A** opens their skill and more. A public game takes bots only with **PUBLIC GAMES** on there.
+   - **HOST RULES**: team switching, the chat filter, names over heads, the follow camera, item respawn times and more. **HOST SPECTATES** lets you watch your game without playing. **PORT**, the last row, is the port your game uses (see below).
 4. Pick **START GAME**.
 
 Friends can also join you from the Delta Guide.
@@ -59,7 +64,7 @@ Games you host play like the Xbox by default: no names over heads, and no watchi
 
 Most homes need nothing. If friends still can't get in, forward a port on your router to your computer. Which one depends on how they join:
 
-- From ONLINE GAMES, an invite or the Delta Guide: **UDP 2302**. GAME SETUP's **PORT** shows the port your game uses, and whether your router opened it by itself. If it shows another port (2303 when a Halo PC server on the same computer has 2302), forward that one.
+- From ONLINE GAMES, an invite or the Delta Guide: **UDP 2302**. **PORT** in GAME SETUP's HOST RULES shows the port your game uses, and whether your router opened it by itself. If it shows another port (2303 when a Halo PC server on the same computer has 2302), forward that one.
 - By DIRECT IP: **TCP and UDP 5150**.
 
 To run a game all day without playing, use the [dedicated server](../../server/README.md).
@@ -177,7 +182,7 @@ To change it, open the Delta Guide and go to **SETTINGS**, then **SOUND**. **VOI
 
 Hold **V** or the D-pad right to talk. **B** or the D-pad left switches who hears you: your party, your team, players near you, or everyone if the host allows it. Voice is never recorded.
 
-Voice chat works on Windows, Mac, Linux and Android.
+Voice chat works on Windows, Mac, Linux, FreeBSD and Android. The consoles don't have it yet.
 
 ## Playing with other Halo players
 

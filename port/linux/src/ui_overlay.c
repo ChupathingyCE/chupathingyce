@@ -58,7 +58,9 @@ Back, each ui_prompt_icon_size square, RGBA; then, in the builds with them
 his gem style (in the same order: LB the white button, RB the black), its
 four face buttons flat, then the PlayStation's and the Switch's four face
 buttons gem then flat, each in UI_BUTTON_A to Y's order (the Switch's by
-position, as SDL gives them: its B, A, Y and X) */
+position, as SDL gives them: its B, A, Y and X), then the Duke's four face
+buttons as Dark Gems (port/assets/buttons_dark: the menus' button redraws
+from OpenCE, CC0) */
 enum
 {
 	SNAPCHIPPER_ICONS = 10,
@@ -68,8 +70,9 @@ enum
 	HD_PLAYSTATION_FLAT = HD_PLAYSTATION_GEM + 4,
 	HD_SWITCH_GEM = HD_PLAYSTATION_FLAT + 4,
 	HD_SWITCH_FLAT = HD_SWITCH_GEM + 4,
+	HD_DUKE_DARK = HD_SWITCH_FLAT + 4,
 #ifdef HALO_HD_BUTTONS
-	NUMBER_OF_ICONS = HD_SWITCH_FLAT + 4,
+	NUMBER_OF_ICONS = HD_DUKE_DARK + 4,
 #else
 	NUMBER_OF_ICONS = SNAPCHIPPER_ICONS,
 #endif
@@ -113,6 +116,9 @@ enum
 	ART_PICTURE_ROWS = 512,
 	ART_GAP = 2,
 	ART_COLUMN = 8,
+	/* (the decoded pieces kept beside the atlas, at most this many bytes:
+	ui_overlay_art_load) */
+	MAXIMUM_KEPT_ART_BYTES = 32 * 1024 * 1024,
 	/* (the atlas's serials, apart from the callers' picture serials) */
 	ART_SERIAL_BASE = 0x40000000,
 };
@@ -130,6 +136,10 @@ struct quad
 	/* the picture's (PICTURE_MARK): 1 ui_overlay_picture's, 2 a piece of
 	art's (ui_overlay_art), its place in the art's atlas */
 	int picture;
+	/* the plasma's (PLASMA_MARK): the rounded rectangle its corners are
+	measured from, where it is a part of a larger one (box_width 0: the quad
+	itself) */
+	float box_x, box_y, box_width, box_height;
 };
 
 struct vertex
@@ -178,7 +188,11 @@ static struct
 	unsigned char *art_texels;
 	struct
 	{
+		/* (x, y: the place in the atlas of the part kept, which is left,
+		top and kept_width by kept_height of the picture's width by height:
+		art_add) */
 		int key, x, y, width, height;
+		int left, top, kept_width, kept_height;
 		/* (the menus' own art, from its PNG: ui_overlay_art_load) */
 		int whole;
 	} art[MAXIMUM_ART];
@@ -190,6 +204,20 @@ static struct
 	start, art_place; and whether it was empty at this frame's start, or
 	made again before any of it was drawn) */
 	int art_forget_next, art_fresh;
+	/* (each piece's pixels as decoded, kept when the atlas is made again,
+	so that a piece let go for room is put back without being decoded
+	again: a screen's pictures that never fit the atlas beside another
+	screen's came back late, decoded again each time the screen opened,
+	#2931. The least lately used go past MAXIMUM_KEPT_ART_BYTES) */
+	struct
+	{
+		int key, width, height, whole;
+		unsigned int used;
+		unsigned char *pixels;
+	} kept[MAXIMUM_ART];
+	int kept_count;
+	size_t kept_bytes;
+	unsigned int kept_clock;
 	/* the plasma's noise map (ui_overlay_plasma_source, else the overlay's
 	own noise: serial -1), the serial in its texture, and the second map's
 	place from the first's this frame (x, y, then its scale), and whether a
@@ -311,8 +339,17 @@ enum
 	BUTTON_STYLE_SWITCH,
 };
 
-/* input.button_style and input.button_look (whether the menus' buttons
-are DKrumpp's flat ones, not his gems), read again when the settings change */
+/* input.button_look's choices: DKrumpp's gems, his flat buttons, or the
+Duke's face buttons as Dark Gems (his gems for the rest) */
+enum
+{
+	BUTTON_LOOK_GEM,
+	BUTTON_LOOK_FLAT,
+	BUTTON_LOOK_DARK_GEMS,
+};
+
+/* input.button_style and input.button_look (BUTTON_LOOK_*), read again when
+the settings change */
 static void button_settings(int *style, int *flat)
 {
 	static unsigned long read_at = (unsigned long)-1;
@@ -332,7 +369,8 @@ static void button_settings(int *style, int *flat)
 				read_style = index;
 		}
 		value = config_string("input.button_look");
-		read_flat = value && !strcmp(value, "flat");
+		read_flat = !value ? BUTTON_LOOK_GEM : !strcmp(value, "flat") ? BUTTON_LOOK_FLAT :
+			!strcmp(value, "dark_gems") ? BUTTON_LOOK_DARK_GEMS : BUTTON_LOOK_GEM;
 	}
 	*style = read_style;
 	*flat = read_flat;
@@ -1026,12 +1064,67 @@ static int art_index(int key)
 	return -1;
 }
 
-int ui_overlay_art_known(int key)
+static int kept_index(int key)
 {
-	return key && art_index(key) >= 0;
+	int index;
+
+	for (index = 0; index < overlay.kept_count; index++)
+	{
+		if (overlay.kept[index].key == key)
+			return index;
+	}
+	return -1;
 }
 
-void ui_overlay_art_forget(void)
+static void kept_drop(int index)
+{
+	overlay.kept_bytes -= (size_t)overlay.kept[index].width * (size_t)overlay.kept[index].height * 4;
+	free(overlay.kept[index].pixels);
+	overlay.kept[index] = overlay.kept[--overlay.kept_count];
+}
+
+/* a piece's pixels kept (taken: freed by the overlay), as placed */
+static void kept_add(int key, unsigned char *pixels, int width, int height, int whole)
+{
+	size_t bytes = (size_t)width * (size_t)height * 4;
+	int index = kept_index(key);
+
+	if (index >= 0)
+		kept_drop(index);
+	if (bytes > MAXIMUM_KEPT_ART_BYTES)
+	{
+		free(pixels);
+		return;
+	}
+	while (overlay.kept_count && (overlay.kept_count >= MAXIMUM_ART ||
+		overlay.kept_bytes + bytes > MAXIMUM_KEPT_ART_BYTES))
+	{
+		int oldest = 0;
+
+		for (index = 1; index < overlay.kept_count; index++)
+		{
+			if (overlay.kept[index].used < overlay.kept[oldest].used)
+				oldest = index;
+		}
+		kept_drop(oldest);
+	}
+	index = overlay.kept_count++;
+	overlay.kept[index].key = key;
+	overlay.kept[index].pixels = pixels;
+	overlay.kept[index].width = width;
+	overlay.kept[index].height = height;
+	overlay.kept[index].whole = whole;
+	overlay.kept[index].used = ++overlay.kept_clock;
+	overlay.kept_bytes += bytes;
+}
+
+int ui_overlay_art_known(int key)
+{
+	return key && (art_index(key) >= 0 || kept_index(key) >= 0);
+}
+
+/* the atlas emptied (the pieces' pixels kept) */
+static void art_clear(void)
 {
 	overlay.art_count = 0;
 	memset(overlay.art_skyline, 0, sizeof(overlay.art_skyline));
@@ -1039,18 +1132,79 @@ void ui_overlay_art_forget(void)
 	overlay.art_serial++;
 }
 
-/* a piece put in the atlas (its edge texels repeated into the gap around
-it, so that filtering at its edge reads none of its neighbors'): its index,
--1 when it doesn't fit */
+void ui_overlay_art_forget(void)
+{
+	art_clear();
+	while (overlay.kept_count)
+		kept_drop(overlay.kept_count - 1);
+}
+
+void ui_overlay_art_fresh_screen(void)
+{
+	/* (only before any of this frame's art is drawn: art_place) */
+	if (!overlay.art_drawn && overlay.art_count)
+	{
+		art_clear();
+		overlay.art_fresh = 1;
+	}
+}
+
+/* the part of a picture to keep in the atlas: its texels that are not
+wholly clear, and ART_GAP clear ones around them where the picture has
+them, so that filtering at the part's edge reads what it read in the
+whole picture. The menus' pictures have wide clear margins (a main menu
+row's words fill about half of its 1024 by 256), and kept whole they
+filled the atlas before a screen's last pictures were in it, which were
+then halved to fit and drawn blurrier than the rest (#3136) */
+static void art_kept_part(const unsigned char *pixels, int width, int height, int *left, int *top, int *right,
+	int *bottom)
+{
+	int row, column;
+
+	*left = width;
+	*top = height;
+	*right = *bottom = -1;
+	for (row = 0; row < height; row++)
+	{
+		const unsigned char *line = pixels + (size_t)row * (size_t)width * 4;
+
+		for (column = 0; column < width; column++)
+		{
+			if (line[column * 4 + 3])
+			{
+				*left = column < *left ? column : *left;
+				*right = column > *right ? column : *right;
+				*top = row < *top ? row : *top;
+				*bottom = row;
+			}
+		}
+	}
+	/* (a picture wholly clear: one texel of it) */
+	if (*right < 0)
+	{
+		*left = *top = *right = *bottom = 0;
+		return;
+	}
+	*left = *left > ART_GAP ? *left - ART_GAP : 0;
+	*top = *top > ART_GAP ? *top - ART_GAP : 0;
+	*right = *right + ART_GAP < width - 1 ? *right + ART_GAP : width - 1;
+	*bottom = *bottom + ART_GAP < height - 1 ? *bottom + ART_GAP : height - 1;
+}
+
+/* a piece put in the atlas, the part of it art_kept_part keeps (its edge
+texels repeated into the gap around it, so that filtering at its edge reads
+none of its neighbors'): its index, -1 when it doesn't fit */
 static int art_add(int key, const unsigned char *pixels, int width, int height)
 {
-	int index, row, x, y;
+	int index, row, x, y, left, top, right, bottom, kept_width, kept_height;
 
-	if (width <= 0 || height <= 0 || width + 2 * ART_GAP > ART_SIZE ||
-		height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS || overlay.art_count >= MAXIMUM_ART)
-	{
+	if (width <= 0 || height <= 0 || overlay.art_count >= MAXIMUM_ART)
 		return -1;
-	}
+	art_kept_part(pixels, width, height, &left, &top, &right, &bottom);
+	kept_width = right - left + 1;
+	kept_height = bottom - top + 1;
+	if (kept_width + 2 * ART_GAP > ART_SIZE || kept_height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS)
+		return -1;
 	if (!overlay.art_texels)
 	{
 		overlay.art_texels = calloc((size_t)ART_SIZE * ART_SIZE, 4);
@@ -1059,7 +1213,7 @@ static int art_add(int key, const unsigned char *pixels, int width, int height)
 	}
 	/* (the lowest place along the skyline the piece and its gap fit) */
 	{
-		int columns = (width + 2 * ART_GAP + ART_COLUMN - 1) / ART_COLUMN, column, best = -1, best_top = 0;
+		int columns = (kept_width + 2 * ART_GAP + ART_COLUMN - 1) / ART_COLUMN, column, best = -1, best_top = 0;
 
 		for (column = 0; column + columns <= ART_SIZE / ART_COLUMN; column++)
 		{
@@ -1073,25 +1227,25 @@ static int art_add(int key, const unsigned char *pixels, int width, int height)
 				best_top = top;
 			}
 		}
-		if (best < 0 || best_top + height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS)
+		if (best < 0 || best_top + kept_height + 2 * ART_GAP > ART_SIZE - ART_PICTURE_ROWS)
 			return -1;
 		for (column = best; column < best + columns; column++)
-			overlay.art_skyline[column] = (unsigned short)(best_top + height + 2 * ART_GAP);
+			overlay.art_skyline[column] = (unsigned short)(best_top + kept_height + 2 * ART_GAP);
 		x = best * ART_COLUMN + ART_GAP;
 		y = best_top + ART_GAP;
 	}
-	for (row = -ART_GAP; row < height + ART_GAP; row++)
+	for (row = -ART_GAP; row < kept_height + ART_GAP; row++)
 	{
-		int from_row = row < 0 ? 0 : row >= height ? height - 1 : row;
+		int from_row = top + (row < 0 ? 0 : row >= kept_height ? kept_height - 1 : row);
 		unsigned char *to = overlay.art_texels + ((size_t)(y + row) * ART_SIZE + (size_t)x) * 4;
-		const unsigned char *from = pixels + (size_t)from_row * (size_t)width * 4;
+		const unsigned char *from = pixels + ((size_t)from_row * (size_t)width + (size_t)left) * 4;
 		int column;
 
-		memcpy(to, from, (size_t)width * 4);
+		memcpy(to, from, (size_t)kept_width * 4);
 		for (column = 1; column <= ART_GAP; column++)
 		{
 			memcpy(to - column * 4, from, 4);
-			memcpy(to + (size_t)(width - 1 + column) * 4, from + (size_t)(width - 1) * 4, 4);
+			memcpy(to + (size_t)(kept_width - 1 + column) * 4, from + (size_t)(kept_width - 1) * 4, 4);
 		}
 	}
 	index = overlay.art_count++;
@@ -1100,6 +1254,10 @@ static int art_add(int key, const unsigned char *pixels, int width, int height)
 	overlay.art[index].y = y;
 	overlay.art[index].width = width;
 	overlay.art[index].height = height;
+	overlay.art[index].left = left;
+	overlay.art[index].top = top;
+	overlay.art[index].kept_width = kept_width;
+	overlay.art[index].kept_height = kept_height;
 	overlay.art_serial++;
 	return index;
 }
@@ -1131,6 +1289,82 @@ static void art_halve(unsigned char *pixels, unsigned long *width, unsigned long
 	*height = half_height;
 }
 
+/* a picture too large for the atlas made the size the window draws it at
+(draw_width by draw_height of the layout), where halving it would leave
+fewer pixels than that: at most a quarter of the atlas's pixels, and never
+smaller than its half. Nonzero when it was (*pixels a new block, the old
+one freed); 0 when halving it is as good */
+static int art_fit_to_window(unsigned char **pixels, unsigned long *width, unsigned long *height, float draw_width,
+	float draw_height)
+{
+	double want_width, want_height, most = (double)(ART_SIZE / 2) * (double)(ART_SIZE / 2);
+	unsigned long to_width, to_height, row, column;
+	unsigned char *to;
+
+	if (draw_width <= 0.0f || draw_height <= 0.0f || overlay.last_scale <= 0.0f || *width < 2 || *height < 2)
+		return 0;
+	want_width = (double)draw_width * overlay.last_scale;
+	want_height = (double)draw_height * overlay.last_scale;
+	if ((double)(*width / 2) >= want_width && (double)(*height / 2) >= want_height)
+		return 0;
+	/* (no larger than it is, nor than the atlas has room for) */
+	if (want_width > (double)*width || want_height > (double)*height)
+	{
+		double shrink = MIN((double)*width / want_width, (double)*height / want_height);
+
+		want_width *= shrink;
+		want_height *= shrink;
+	}
+	if (want_width * want_height > most)
+	{
+		double shrink = sqrt(most / (want_width * want_height));
+
+		want_width *= shrink;
+		want_height *= shrink;
+	}
+	to_width = (unsigned long)want_width;
+	to_height = (unsigned long)want_height;
+	if (to_width > ART_SIZE - 2 * ART_GAP - ART_COLUMN)
+		to_width = ART_SIZE - 2 * ART_GAP - ART_COLUMN;
+	if (to_height > ART_SIZE - ART_PICTURE_ROWS - 2 * ART_GAP)
+		to_height = ART_SIZE - ART_PICTURE_ROWS - 2 * ART_GAP;
+	if (to_width <= (*width + 1) / 2 || to_height <= (*height + 1) / 2)
+		return 0;
+	to = malloc((size_t)to_width * (size_t)to_height * 4);
+	if (!to)
+		return 0;
+	/* (each texel the four nearest its middle, weighed: it is made smaller by
+	less than half) */
+	for (row = 0; row < to_height; row++)
+	{
+		double y = ((double)row + 0.5) * (double)*height / (double)to_height - 0.5;
+		unsigned long y0 = y > 0.0 ? (unsigned long)y : 0, y1 = MIN(y0 + 1, *height - 1);
+		double fy = y > 0.0 ? y - (double)y0 : 0.0;
+
+		for (column = 0; column < to_width; column++)
+		{
+			double x = ((double)column + 0.5) * (double)*width / (double)to_width - 0.5;
+			unsigned long x0 = x > 0.0 ? (unsigned long)x : 0, x1 = MIN(x0 + 1, *width - 1), channel;
+			double fx = x > 0.0 ? x - (double)x0 : 0.0;
+			const unsigned char *a = *pixels + (y0 * *width + x0) * 4, *b = *pixels + (y0 * *width + x1) * 4;
+			const unsigned char *c = *pixels + (y1 * *width + x0) * 4, *d = *pixels + (y1 * *width + x1) * 4;
+
+			for (channel = 0; channel < 4; channel++)
+			{
+				double top = a[channel] + (b[channel] - a[channel]) * fx;
+				double bottom = c[channel] + (d[channel] - c[channel]) * fx;
+
+				to[(row * to_width + column) * 4 + channel] = (unsigned char)(top + (bottom - top) * fy + 0.5);
+			}
+		}
+	}
+	free(*pixels);
+	*pixels = to;
+	*width = to_width;
+	*height = to_height;
+	return 1;
+}
+
 /* a piece put in the atlas, room made for it when it is full: its index, -1
 when it isn't drawn this frame. The atlas is made again at once only while
 no piece of it is drawn this frame: the quads gathered before read their
@@ -1150,7 +1384,7 @@ static int art_place(int key, unsigned char *pixels, const unsigned char *fixed,
 	{
 		if (!overlay.art_drawn && overlay.art_count)
 		{
-			ui_overlay_art_forget();
+			art_clear();
 			overlay.art_fresh = 1;
 		}
 		else if (!overlay.art_fresh)
@@ -1175,7 +1409,7 @@ static void art_frame_done(void)
 	if (overlay.art_forget_next)
 	{
 		overlay.art_forget_next = 0;
-		ui_overlay_art_forget();
+		art_clear();
 	}
 	/* (what doesn't fit an atlas the frame starts empty is too much for it) */
 	overlay.art_fresh = !overlay.art_count;
@@ -1186,6 +1420,35 @@ int ui_overlay_art(int key, const unsigned char *pixels, int width, int height, 
 {
 	return ui_overlay_art_part(key, pixels, width, height, 0.0f, 0.0f, 1.0f, 1.0f, x, y, draw_width, draw_height,
 		color);
+}
+
+/* along one side of a quad that draws a picture's texels from from to to
+(either way round), the share of it, first to last (0 to 1), that draws the
+part the atlas keeps (offset texels from the picture's edge, kept long), and
+those texels from the part's own edge: FALSE when it draws none of it */
+static int art_kept_span(float from, float to, int offset, int kept, float *first, float *last, float *first_texel,
+	float *last_texel)
+{
+	float low = (float)offset, high = (float)(offset + kept);
+
+	*first = 0.0f;
+	*last = 1.0f;
+	if (to != from)
+	{
+		float a = (low - from) / (to - from), b = (high - from) / (to - from);
+
+		*first = a < b ? a : b;
+		*last = a < b ? b : a;
+		*first = *first > 0.0f ? *first : 0.0f;
+		*last = *last < 1.0f ? *last : 1.0f;
+		if (*last <= *first)
+			return 0;
+	}
+	else if (from < low || from > high)
+		return 0;
+	*first_texel = from + *first * (to - from) - low;
+	*last_texel = from + *last * (to - from) - low;
+	return 1;
 }
 
 int ui_overlay_art_part(int key, const unsigned char *pixels, int width, int height, float u0, float v0, float u1,
@@ -1207,20 +1470,44 @@ int ui_overlay_art_part(int key, const unsigned char *pixels, int width, int hei
 		if (index < 0)
 			return 0;
 	}
+	overlay.art_drawn = 1;
+	/* (only the part of the picture the atlas keeps: the rest is clear,
+	art_add) */
+	{
+		float t0, t1, s0, s1;
+
+		if (!art_kept_span(u0 * overlay.art[index].width, u1 * overlay.art[index].width, overlay.art[index].left,
+			overlay.art[index].kept_width, &s0, &s1, &t0, &t1))
+		{
+			return 1;
+		}
+		x += s0 * draw_width;
+		draw_width *= s1 - s0;
+		u0 = (overlay.art[index].x + t0) / (float)ART_SIZE;
+		u1 = (overlay.art[index].x + t1) / (float)ART_SIZE;
+		if (!art_kept_span(v0 * overlay.art[index].height, v1 * overlay.art[index].height, overlay.art[index].top,
+			overlay.art[index].kept_height, &s0, &s1, &t0, &t1))
+		{
+			return 1;
+		}
+		y += s0 * draw_height;
+		draw_height *= s1 - s0;
+		v0 = (overlay.art[index].y + t0) / (float)ART_SIZE;
+		v1 = (overlay.art[index].y + t1) / (float)ART_SIZE;
+	}
 	quad = new_quad();
 	if (!quad)
 		return 0;
-	overlay.art_drawn = 1;
 	quad->x = x;
 	quad->y = y;
 	quad->width = draw_width;
 	quad->height = draw_height;
 	quad->radius = PICTURE_MARK;
 	quad->top = quad->bottom = color;
-	quad->u0 = (overlay.art[index].x + u0 * overlay.art[index].width) / (float)ART_SIZE;
-	quad->v0 = (overlay.art[index].y + v0 * overlay.art[index].height) / (float)ART_SIZE;
-	quad->u1 = (overlay.art[index].x + u1 * overlay.art[index].width) / (float)ART_SIZE;
-	quad->v1 = (overlay.art[index].y + v1 * overlay.art[index].height) / (float)ART_SIZE;
+	quad->u0 = u0;
+	quad->v0 = v0;
+	quad->u1 = u1;
+	quad->v1 = v1;
 	quad->picture = 2;
 	return 1;
 }
@@ -1247,6 +1534,21 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 	index = art_index(key);
 	if (index >= 0)
 		return overlay.art[index].whole ? 2 : 1;
+	/* (a piece let go for room: put back as it was decoded) */
+	index = kept_index(key);
+	if (index >= 0)
+	{
+		int kept = index;
+
+		width = (unsigned long)overlay.kept[kept].width;
+		height = (unsigned long)overlay.kept[kept].height;
+		overlay.kept[kept].used = ++overlay.kept_clock;
+		index = art_place(key, NULL, overlay.kept[kept].pixels, &width, &height);
+		if (index < 0)
+			return 0;
+		overlay.art[index].whole = overlay.kept[kept].whole;
+		return overlay.kept[kept].whole ? 2 : 1;
+	}
 	if (!texture)
 		return 0;
 #ifndef HALO_CONSOLE_NO_GUIDE
@@ -1277,13 +1579,22 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 			width / 2 >= (unsigned long)(draw_width * overlay.last_scale) &&
 			height / 2 >= (unsigned long)(draw_height * overlay.last_scale)))
 	{
+		/* (one that halved would have fewer pixels than the window draws it
+		with, the main menu's logo, 1440 wide at 1080 lines: made the
+		window's size instead, as many pixels as a quarter of the atlas at
+		most, and not stretched up from the half) */
+		if (art_fit_to_window(&pixels, &width, &height, draw_width, draw_height))
+			break;
 		art_halve(pixels, &width, &height);
 	}
 	index = art_place(key, pixels, NULL, &width, &height);
-	free(pixels);
 	if (index < 0)
+	{
+		free(pixels);
 		return 0;
+	}
 	overlay.art[index].whole = whole;
+	kept_add(key, pixels, (int)width, (int)height, whole);
 	return whole ? 2 : 1;
 }
 
@@ -1521,8 +1832,77 @@ static float plasma_scroll(unsigned int time, float per_second)
 	return (float)fmod((double)per_second * 0.001 * (double)time, 1.0);
 }
 
+static void plasma_quad(float x, float y, float width, float height, float radius, unsigned int color,
+	unsigned int time, int menus);
+
 void ui_overlay_plasma(float x, float y, float width, float height, float radius, unsigned int color,
 	unsigned int time)
+{
+	plasma_quad(x, y, width, height, radius, color, time, 0);
+}
+
+void ui_overlay_menu_plasma(float x, float y, float width, float height, float radius, unsigned int color,
+	unsigned int time)
+{
+	plasma_quad(x, y, width, height, radius, color, time, 1);
+}
+
+void ui_overlay_menu_plasma_corners(float x, float y, float width, float height, const float radii[4],
+	unsigned int color, unsigned int time)
+{
+	int first = overlay.quad_count, corner;
+
+	if (radii[0] == radii[1] && radii[0] == radii[2] && radii[0] == radii[3])
+	{
+		plasma_quad(x, y, width, height, radii[0], color, time, 1);
+		return;
+	}
+	/* (a quarter of it to each corner, each measured from the whole
+	rectangle: the shader rounds a quad's nearest corner only) */
+	for (corner = 0; corner < 4; corner++)
+	{
+		float half_width = width * 0.5f, half_height = height * 0.5f;
+		float left = x + (corner & 1 ? half_width : 0.0f), top = y + (corner & 2 ? half_height : 0.0f);
+		struct quad *quad;
+
+		plasma_quad(left, top, half_width, half_height, radii[corner], color, time, 1);
+		if (overlay.quad_count != first + corner + 1)
+			return;
+		quad = &overlay.quads[overlay.quad_count - 1];
+		quad->box_x = x;
+		quad->box_y = y;
+		quad->box_width = width;
+		quad->box_height = height;
+	}
+}
+
+/* a plasma quad's place in window pixels, and its corners' rectangle's
+(the quad's own, or the larger one it is a part of): local_* where the
+quad's edges are from that rectangle's middle */
+static void plasma_place(const struct quad *quad, float scale, float origin_x, float origin_y, float *left,
+	float *top, float *right, float *bottom, float local[4], float *half_width, float *half_height)
+{
+	float box_x = quad->box_width > 0.0f ? quad->box_x : quad->x;
+	float box_y = quad->box_width > 0.0f ? quad->box_y : quad->y;
+	float box_width = quad->box_width > 0.0f ? quad->box_width : quad->width;
+	float box_height = quad->box_width > 0.0f ? quad->box_height : quad->height;
+	float middle_x = origin_x + (box_x + box_width * 0.5f) * scale;
+	float middle_y = origin_y + (box_y + box_height * 0.5f) * scale;
+
+	*left = origin_x + quad->x * scale;
+	*top = origin_y + quad->y * scale;
+	*right = *left + quad->width * scale;
+	*bottom = *top + quad->height * scale;
+	*half_width = box_width * scale * 0.5f;
+	*half_height = box_height * scale * 0.5f;
+	local[0] = *left - middle_x;
+	local[1] = *top - middle_y;
+	local[2] = *right - middle_x;
+	local[3] = *bottom - middle_y;
+}
+
+static void plasma_quad(float x, float y, float width, float height, float radius, unsigned int color,
+	unsigned int time, int menus)
 {
 	/* the menus' two maps: one 311 pixels of the screen a repeat, the other
 	201, each scrolled at its own pace (ui_widget.c) */
@@ -1541,7 +1921,8 @@ void ui_overlay_plasma(float x, float y, float width, float height, float radius
 	quad->width = width;
 	quad->height = height;
 	quad->radius = PLASMA_MARK;
-	quad->thickness = radius;
+	/* (the menus' look: its radius negative, for the shader) */
+	quad->thickness = menus ? -(radius > 0.5f ? radius : 0.5f) : radius;
 	quad->top = quad->bottom = color;
 	/* (the first map's place, anchored to the screen as the menus' is; the
 	second's from it, by the shader) */
@@ -1627,7 +2008,8 @@ static float pill_width(const char *label, float size)
 }
 
 /* the icon a button is drawn with for a style (input.button_style) and
-look (flat: DKrumpp's flat buttons, else his gems), its device's (style_scheme)
+look (BUTTON_LOOK_*: DKrumpp's gems or flat buttons, or the Duke's face
+buttons as Dark Gems), its device's (style_scheme)
 the one used last, or -1 for the device's own drawing (Kenney's, a pill, a
 key cap) */
 static int prompt_icon(int button, int style, int flat, int device)
@@ -1638,19 +2020,22 @@ static int prompt_icon(int button, int style, int flat, int device)
 	/* (AUTO with an Xbox-like pad: snapchipper's, unless AUTO_XBOX_PAD_DUKE) */
 	if (style == BUTTON_STYLE_AUTO && device == PROMPT_SCHEME_XBOX && AUTO_XBOX_PAD_DUKE)
 		style = BUTTON_STYLE_DUKE;
-	/* (the Duke's: his gems, the face buttons flat if asked; the d-pad has none) */
+	/* (the Duke's: his gems, the face buttons flat or Dark Gems if asked; the
+	d-pad has none) */
 	if (style == BUTTON_STYLE_DUKE)
 	{
-		if (flat && face_button(button))
+		if (flat == BUTTON_LOOK_FLAT && face_button(button))
 			return HD_DUKE_FLAT + button;
+		if (flat == BUTTON_LOOK_DARK_GEMS && face_button(button))
+			return HD_DUKE_DARK + button;
 		return button_icon(button) >= 0 ? HD_DUKE_GEM + button_icon(button) : -1;
 	}
 	/* (a PlayStation pad's and a Switch pad's face buttons, his; their other
 	buttons stay Kenney's and the pills: he drew none) */
 	if (device == PROMPT_SCHEME_PLAYSTATION && face_button(button))
-		return (flat ? HD_PLAYSTATION_FLAT : HD_PLAYSTATION_GEM) + button;
+		return (flat == BUTTON_LOOK_FLAT ? HD_PLAYSTATION_FLAT : HD_PLAYSTATION_GEM) + button;
 	if (device == PROMPT_SCHEME_NINTENDO && face_button(button))
-		return (flat ? HD_SWITCH_FLAT : HD_SWITCH_GEM) + button;
+		return (flat == BUTTON_LOOK_FLAT ? HD_SWITCH_FLAT : HD_SWITCH_GEM) + button;
 #else
 	(void)style;
 	(void)flat;
@@ -1659,6 +2044,19 @@ static int prompt_icon(int button, int style, int flat, int device)
 	if (device == PROMPT_SCHEME_XBOX && button_icon(button) >= 0)
 		return button_icon(button);
 	return -1;
+}
+
+/* how far a menu prompt's words come after a button drawn as icon: the
+width it is drawn at, less a little for the Duke's buttons, whose words sit
+right after them as on the Xbox's own pictures ("B=CANCEL"); the HUD's
+(flat_override, ui_overlay_hud_button) keep their width */
+static float icon_advance(int icon, float size, int style, int flat_override)
+{
+	float width = icon_width(icon, size);
+
+	if (style == BUTTON_STYLE_DUKE && flat_override < 0)
+		width -= size * 0.11f;
+	return width;
 }
 
 static float button_width_look(int button, float size, int flat_override)
@@ -1673,7 +2071,7 @@ static float button_width_look(int button, float size, int flat_override)
 	device = style_scheme(style);
 	icon = prompt_icon(button, style, flat, device);
 	if (icon >= 0)
-		return icon_width(icon, size);
+		return icon_advance(icon, size, style, flat_override);
 	/* (Kenney's shape, as wide as it draws: a PlayStation pad's face
 	buttons, every button of the Steam and Wii U pads) */
 	if (((device == PROMPT_SCHEME_PLAYSTATION && face_button(button)) || kenney_device(device)) &&
@@ -1724,7 +2122,10 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 	(the Duke's, a PlayStation pad's and a Switch pad's face buttons) */
 	icon = prompt_icon(button, style, flat, device);
 	if (icon >= 0)
-		return draw_icon(icon, size, x, y, fade(0xFFFFFFFF, share));
+	{
+		draw_icon(icon, size, x, y, fade(0xFFFFFFFF, share));
+		return icon_advance(icon, size, style, flat_override);
+	}
 	/* Kenney's glyphs: a PlayStation pad's face buttons, and every button
 	of the Steam and Wii U pads */
 	if (((device == PROMPT_SCHEME_PLAYSTATION && face_button(button)) || kenney_device(device)) &&
@@ -1775,6 +2176,23 @@ static float button_look(int button, float size, float x, float y, unsigned int 
 float ui_overlay_button(int button, float size, float x, float y, unsigned int color)
 {
 	return button_look(confirm_button(button), size, x, y, color, -1);
+}
+
+/* the prompts' button sizes (ui_overlay.h): the bars' 18 and the questions'
+14, or while the prompts are the Duke's buttons, which stand for the Xbox's
+own pictures, those pictures' sizes (on a 1080-line screen the Duke's art
+then fills the 51 and 39 pixels the Xbox's buttons fill); the keyboard's
+key caps keep the bars' sizes */
+float ui_overlay_prompt_button_size(int small)
+{
+#ifdef HALO_HD_BUTTONS
+	int style, flat;
+
+	button_settings(&style, &flat);
+	if (style == BUTTON_STYLE_DUKE && style_scheme(style) != PROMPT_SCHEME_KEYBOARD)
+		return small ? 19.5f : 25.4f;
+#endif
+	return small ? 14.0f : 18.0f;
 }
 
 float ui_overlay_hud_button_width(int button, float size)
@@ -1932,12 +2350,14 @@ static const char fragment_source[] =
 	radius) */
 	"\tif (v_edge.x < -3.5)\n"
 	"\t{\n"
-	"\t\tvec2 q = abs(v_shape.xy) - v_shape.zw + vec2(v_edge.y);\n"
-	"\t\tfloat d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - v_edge.y;\n"
+	"\t\tfloat r = abs(v_edge.y);\n"
+	"\t\tvec2 q = abs(v_shape.xy) - v_shape.zw + vec2(r);\n"
+	"\t\tfloat d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
 	"\t\tvec4 t0 = texture(plasma, v_texture_coordinate);\n"
 	"\t\tvec4 t1 = texture(plasma, v_texture_coordinate * plasma_shift.z + plasma_shift.xy);\n"
 	"\t\tfloat a0 = t0.a * dot(t0.rgb, vec3(0.3333));\n"
 	"\t\tfloat a1 = t1.a * dot(t1.rgb, vec3(0.3333));\n"
+	UI_OVERLAY_MENU_PLASMA_GLSL("v_edge", "v_color")
 	"\t\tfloat thread = pow(clamp(1.0 - abs(a0 - a1) * 3.0, 0.0, 1.0), 8.0);\n"
 	"\t\tvec3 color = v_color.rgb * (0.8 + 0.6 * a0 * a1) + plasma_thread.rgb * thread * 0.18;\n"
 	"\t\treturn vec4(color, v_color.a * clamp(0.5 - d, 0.0, 1.0) * (0.92 + 0.08 * thread));\n"
@@ -2531,19 +2951,17 @@ static int build_vertices(int shape_count, float scale, float origin_x, float or
 		{
 			/* the plasma: a shape (its corners' radius in edge.y), with the
 			first map's place as its texture coordinates */
-			left = origin_x + quad->x * scale;
-			top = origin_y + quad->y * scale;
-			right = left + quad->width * scale;
-			bottom = top + quad->height * scale;
-			half_width = (right - left) * 0.5f;
-			half_height = (bottom - top) * 0.5f;
+			float local[4];
+
+			plasma_place(quad, scale, origin_x, origin_y, &left, &top, &right, &bottom, local, &half_width,
+				&half_height);
 			radius = quad->thickness * scale;
-			put_vertex(&v[0], left, top, quad->u0, quad->v0, -half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[1], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[3], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[0], left, top, quad->u0, quad->v0, local[0], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[1], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[3], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, local[2], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
 		}
 		else if (index < shape_count)
 		{
@@ -2805,19 +3223,17 @@ void ui_overlay_present(int x, int y, int width, int height, int window_width, i
 		{
 			/* the plasma: a shape (its corners' radius in edge.y), with the
 			first map's place as its texture coordinates */
-			left = origin_x + quad->x * scale;
-			top = origin_y + quad->y * scale;
-			right = left + quad->width * scale;
-			bottom = top + quad->height * scale;
-			half_width = (right - left) * 0.5f;
-			half_height = (bottom - top) * 0.5f;
+			float local[4];
+
+			plasma_place(quad, scale, origin_x, origin_y, &left, &top, &right, &bottom, local, &half_width,
+				&half_height);
 			radius = quad->thickness * scale;
-			put_vertex(&v[0], left, top, quad->u0, quad->v0, -half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[1], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[3], right, top, quad->u1, quad->v0, half_width, -half_height, half_width, half_height, PLASMA_MARK, radius, top_color);
-			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
-			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, -half_width, half_height, half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[0], left, top, quad->u0, quad->v0, local[0], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[1], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[2], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[3], right, top, quad->u1, quad->v0, local[2], local[1], half_width, half_height, PLASMA_MARK, radius, top_color);
+			put_vertex(&v[4], right, bottom, quad->u1, quad->v1, local[2], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
+			put_vertex(&v[5], left, bottom, quad->u0, quad->v1, local[0], local[3], half_width, half_height, PLASMA_MARK, radius, bottom_color);
 		}
 		else if (index < shape_count)
 		{

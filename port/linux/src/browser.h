@@ -133,6 +133,9 @@ struct browser_game
 	(p2p_listing's opence_server): the lists' neutral label
 	(HOST_LABEL_OPENCE_SERVER), nothing more */
 	unsigned char opence_server;
+	/* its game type's name as the list says it (field 18: a Shadowrun
+	game's "Assault"; empty when it does not say) */
+	char gametype[16];
 	/* the host takes no new players now (sv_lock: the list's field 25) */
 	unsigned char joins_locked;
 	/* a dedicated server's signed badge, as the list says it (fields 26 and
@@ -145,7 +148,27 @@ struct browser_game
 	the host's proof on joining; has_badge_key 0 from a list without it */
 	unsigned char has_badge_key;
 	unsigned char badge_key[32];
+	/* the files a Halo 2 or Halo 3 game plays, as its host announced them
+	(field 30: halo2_files.h's "mcc", "xbox", "xbox360"; empty when not said) */
+	char files[8];
 };
+
+/* the files this copy plays a title's games with (halo2_files.h's sets),
+NULL for a title that has none to say (Halo 1's) or none found */
+const char *browser_files_set(int title);
+/* a listed game's files as its tag shows them ("MCC", "Xbox", "360"), NULL
+when not said */
+const char *browser_files_tag(const char *files);
+/* whether a listed game's files are said and not this copy's for its
+title: then the line the player reads ("This server uses MCC's Halo 2
+files. Yours are the Xbox files.") into text, and 1 */
+int browser_files_differ(const struct browser_game *game, int title, char *text, int size);
+/* whether a listed game's files are not this copy's, but this copy has them
+too under their own Play pick (halo2_files.h): that pick's id, which the
+join starts again in (halo2_mode_switch_to_files), and the line the player
+reads ("Joins with your Xbox files.") into text; NULL when not so (then
+browser_files_differ says why it can't be joined, if it can't) */
+const char *browser_files_switch(const struct browser_game *game, int title, char *text, int size);
 
 /* a listed game's badge as players read it ("Official server"; NULL for none) */
 const char *browser_badge_name(int badge);
@@ -336,6 +359,8 @@ enum
 	BROWSER_LIST_FAILED,
 	/* no list (network.browser_url empty) */
 	BROWSER_LIST_NONE,
+	/* internet play off (network.online): no list asked for */
+	BROWSER_LIST_OFF,
 };
 int browser_list_status(void);
 
@@ -371,12 +396,12 @@ the listing is a public game's without a password (not one a password
 opened), whose invite a player in it shares on Discord too */
 int browser_join(const char *invite, int open);
 
-/* whether this copy is the dedicated server (port/linux/host/dedicated.c:
+/* whether this copy is the dedicated server (port/common/server/host/dedicated.c:
 HALO_DEDICATED names its playlist): it joins no invite, leaves the clipboard
 alone and plays no sound */
 int browser_dedicated(void);
 
-/* the invite this copy probes (port/linux/host/probe.c: HALO_PROBE names it,
+/* the invite this copy probes (port/common/server/host/probe.c: HALO_PROBE names it,
 its digits), NULL if it is not a probe: it reads the game the invite leads
 to, prints it, and quits */
 const char *browser_probe(void);
@@ -404,6 +429,13 @@ with the player ID it was done as), or the site's word that the player's
 own ID has a profile (asked once a run, from the first call on); the
 profile's handle in handle (empty when not linked). Never waits. */
 int browser_profile_linked(char *handle, int size);
+/* appearance sync (delta_services/delta_appearance.h): a request to
+POST /v1/game/appearance with this copy's key and fields (JSON members, ""
+reads every look): 1 when asked, 0 while one is still out. Its answer
+once in: 1, with the HTTP status (0: no answer, or no profile here) and the
+answer's text; 0 while it is out */
+int browser_appearance_send(const char *fields);
+int browser_appearance_answer(int *status, char *text, int size);
 
 /* the profile page (stats.chupathingy.org/profile), signed in as this copy's
 player, opened in the web browser (MY PROFILE) */
@@ -477,6 +509,13 @@ network whose host speaks Delta); the browser thread tells the site which
 game (its invite) about once a minute while it does and
 network.share_presence is on. Not on the consoles (HALO_CONSOLE_NO_GUIDE) */
 void browser_presence_playing(int playing);
+/* what a title's menus or game say the player is doing, about once a
+second: the title (titles.h), the activity and who the lobby takes
+(delta_presence.h's DELTA_ACTIVITY_*, DELTA_LOBBY_*). The browser thread
+sends it (with the game's invite when it has one) on a change, at most one
+every 10 s, and once a minute, under the same switches as above; quiet
+longer, and it no longer does */
+void browser_presence_activity(int title, int activity, int lobby);
 
 /* the Guide's friends (social.h): the browser thread polls the site's
 state (POST /v1/social/state) while the game says where the player is,
@@ -499,9 +538,25 @@ enum
 whether the Guide is open (opening it asks again soon); quiet longer, and
 no polling */
 void browser_social_where(int in_game, int guide_open);
+/* the friends state still wanted, where the player is left as it was said
+(the Delta services' reads: delta_social.c) */
+void browser_social_keep(void);
 /* the state into state when its serial is not *serial (then *serial is
 its serial); returns BROWSER_SOCIAL_* */
 int browser_social_get(struct social_state *state, int *serial);
+
+/* how this copy's sign-in to Delta stands, by the friends polls' answers
+and the device's: BROWSER_LOGON_* */
+enum
+{
+	BROWSER_LOGON_PENDING = 0,
+	BROWSER_LOGON_SIGNED_IN,
+	BROWSER_LOGON_NO_PROFILE,
+	BROWSER_LOGON_SITE_DOWN,
+	BROWSER_LOGON_TOO_OLD,
+	BROWSER_LOGON_REVOKED,
+};
+int browser_delta_logon(void);
 
 /* an action on a friend (by handle), one at a time */
 enum
@@ -521,6 +576,17 @@ enum
 	(/v1/game/friends, as ACCEPT to REQUEST) */
 	BROWSER_SOCIAL_CANCEL,
 	BROWSER_SOCIAL_UNBLOCK,
+	/* an invite kept on Delta answered, by its ID in place of a handle
+	(/v1/social/invites): accepted, the halo://join link taken by
+	browser_social_take_join as a join's; declined */
+	BROWSER_SOCIAL_INVITE_ACCEPT,
+	BROWSER_SOCIAL_INVITE_DECLINE,
+	/* a message (social.h's) read, accepted or declined, by its ID in
+	place of a handle (/v1/social/messages): an accepted game invite's
+	halo://join link taken by browser_social_take_join as a join's */
+	BROWSER_SOCIAL_MESSAGE_READ,
+	BROWSER_SOCIAL_MESSAGE_ACCEPT,
+	BROWSER_SOCIAL_MESSAGE_DECLINE,
 	NUMBER_OF_BROWSER_SOCIAL_ACTIONS
 };
 enum
@@ -536,7 +602,8 @@ struct browser_social_result
 	int serial;
 	int state;
 	int action;
-	char handle[24];
+	/* a handle, an invite's ID or a message's (SOCIAL_MESSAGE_ID_SIZE) */
+	char handle[64];
 	/* a short line for a refusal ("Their game is full.") */
 	char message[96];
 };
@@ -588,6 +655,14 @@ if the text was one */
 int browser_party_link(const char *text);
 /* the party link waiting (its code), taken: 1, or 0 for none */
 int browser_party_take_link(char *code, int size);
+/* a halo://find/<playlist> link (opened, handed over, or on the command
+line): kept for the menus, which open FIND GAME with that playlist chosen
+and search only on the player's A. 1 if the text was one (one that doesn't
+read too: the menus say so) */
+int browser_find_link(const char *text);
+/* the find link waiting, taken: 1 with its playlist's ID in key, -1 for one
+that didn't read (key ""), 0 for none */
+int browser_find_take_link(char *key, int size);
 
 /* matchmaking (social.h's /v1/match): the site's playlists and this copy's
 search as last heard into match, when its serial is not *serial; 1 when the
@@ -657,7 +732,7 @@ privacy setting of the site's changed ("hide_stats", "hide_heatmaps",
 void browser_profile_unlink(void);
 void browser_profile_privacy(const char *field, int value);
 /* a friends' privacy rule changed (friend_requests, who_can_join,
-clan_presence: the site's values) */
+clan_presence, page_presence: the site's values) */
 void browser_profile_friends_privacy(const char *field, const char *value);
 void browser_profile_action_seen(void);
 /* a clan's invite answered ("accept" or "decline", clan its ID), or the
@@ -666,8 +741,16 @@ void browser_profile_clan(const char *action, int clan);
 /* a member of the profile's clan kicked, or a player invited to it
 ("kick" or "invite", by handle: a leader's or officer's, DELTA's CLAN);
 the site's /v1/game/clan, its result the action's. 0 for a handle the site
-could not have given. Not on the consoles (no DELTA there yet) */
+could not have given. Also "uninvite" (an invite taken back) and
+"transfer" (the leader's: the clan handed to that member). Not on the
+consoles (no DELTA there yet) */
 int browser_profile_clan_member(const char *action, const char *handle);
+/* (Halo 2's CLAN) a member given a rank by the leader ("officer" or
+"member"), and a clan created (its name and tag, social.h's
+social_clan_name_valid and _tag_valid): as browser_profile_clan_member,
+0 for what the site could not take */
+int browser_profile_clan_rank(const char *handle, const char *rank);
+int browser_profile_clan_create(const char *name, const char *tag);
 
 /* the devices (docs/delta/link.md, Devices): this device signed out (its
 certificate dropped, its key kept; nothing goes to the site as the account
@@ -729,6 +812,11 @@ certificate's size, and what it says when device is not NULL), else 0
 struct identity_device;
 int browser_identity_card(const unsigned char *account, unsigned char *certificate, int *certificate_size,
 	unsigned char *issuer, struct identity_device *device);
+/* the account's nameplate grant for a title (Delta's title number: 2 Halo 2,
+3 Halo 3) that came with this copy's device certificate, in date by this
+machine's clock, and the certificate's issuer's (IDENTITY_NAMEPLATE_SIZE and
+IDENTITY_ISSUER_SIZE bytes): 1 with them, else 0 (none) */
+int browser_identity_nameplate(int title, unsigned char *grant, unsigned char *issuer);
 /* the device key's signature of message (64 bytes), and its public key
 (may be NULL): 1, else 0 (no device key) */
 int browser_identity_sign(const unsigned char *message, int size, unsigned char *signature, unsigned char *public_key);

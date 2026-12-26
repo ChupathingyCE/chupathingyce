@@ -27,7 +27,6 @@ the choice.
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 
 #include "cseries.h"
-#include "cseries/cseries_windows.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/player_ui.h"
@@ -66,7 +65,6 @@ enum
 #define ROW_HEIGHT 32.0f
 #define ROW_TEXT_X 13.0f
 #define ROW_TEXT_Y 5.0f
-#define TEXT_SIZE 21.2f
 #define SMALL_SIZE 15.6f
 #define PANEL_X 275.0f
 #define PANEL_Y 78.0f
@@ -492,26 +490,40 @@ extern struct menu_screen_class const menu_delta_profile_screen;
 static void delta_render(
 	void)
 {
-	short section;
+	short section, pass;
 
 	if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, COLOR_WHITE))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
 	menu_picture_in_widget(HEADER, 0, 35.0f, 11.0f, 35.0f + 363.0f, 11.0f + 59.0f, COLOR_WHITE);
-	for (section = 0; section < sections(); section++)
+	/* (the section chosen drawn after the others and after the panel: its
+	frame on top (the rows are 32 high and 30 apart, and the next row covered
+	its bottom edge), and its end over the panel's edge, as the widgets join a
+	list's chosen item to its panel) */
+	for (pass = 0; pass < 2; pass++)
 	{
-		boolean lit = section == menu_delta.section;
-		float top = row_top[section];
+		if (pass == 1)
+		{
+			menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f,
+				COLOR_WHITE);
+			menu_screens_joined_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f,
+				menu_delta.section == 0, FALSE);
+		}
+		for (section = 0; section < sections(); section++)
+		{
+			boolean lit = section == menu_delta.section;
+			float top = row_top[section];
 
-		menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top", lit ? 1 : 0,
-			ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
-		if (lit)
-			menu_screens_focus_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
-		menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
-			UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
-			profile_screen_section_name(section));
+			if (lit != (pass == 1))
+				continue;
+			menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top",
+				lit ? 1 : 0, ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
+			if (lit)
+				menu_screens_tab_plasma(ROW_X, top, PANEL_X + 2.0f, top + ROW_HEIGHT);
+			menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
+				UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
+				profile_screen_section_name(section));
+		}
 	}
-	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f, COLOR_WHITE);
-	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0xFFFFFF08, (unsigned int)system_milliseconds());
 	panel_render();
 	{
 		char const *const words[3] = { "refresh", "back", "select" };

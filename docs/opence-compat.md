@@ -93,9 +93,9 @@ What it adds is optional:
 
 What this build does:
 
-- **As a host**, it sets 0x08, and 0x10 only in the lobby (lobby status,
-  below); OpenCE's clients of 46 that join a game under way join as clients
-  of 45 do. Its listing says its bots apart (the multiplayer
+- **As a host**, it sets 0x08, and 0x10 in the lobby (lobby status,
+  below) and while a game it accepts late joins to is under way (roster
+  previews, below). Its listing says its bots apart (the multiplayer
   bots' and a dedicated server's, the machines Delta's roster marks with 0x08)
   and its map's format, when people and bots fit; otherwise the stamp stays
   as before (`p2p_set_game_population`).
@@ -134,15 +134,74 @@ the wire (`opence_wire.h`), both reached through
   each machine's round trip in milliseconds (128 of them, -1 not known, at
   most 999) and its co-op extra enemies (a percent a player, 25 to 200, or a
   multiplier, 2 to 32); the client echoes the sample time.
-  - A host of ours sets 0x10 in the lobby only (a client of 46 asks a host
-    with 0x10 for a roster preview of a game under way, which ours don't
-    answer), takes `46 | 0x2000` with features as 45's features and the
+  - A host of ours sets 0x10 in the lobby and while it answers roster
+    previews (below), takes `46 | 0x2000` with features as 45's features and the
     lobby bit, sends the status to those machines and times their answers.
   - A client of ours offers `46 | 0x8000 | 0x2000` to a host with 0x08 and
     0x10 (or 0x08 and 46 advertised), answers the status, and shows each
     machine's round trip under its name in the lobby.
   - Our READY (Delta's lobby state) has no counterpart in their status: an
     OpenCE player still counts as ready, as before.
+
+### The shield look permission (OpenCE 1.1.0c)
+
+OpenCE's 1.1.0c (build-640, still network version 46) adds one optional
+message and nothing else on the wire: distributed message 113, the host's
+permission for each player's own shield look. Their players choose Classic
+(the stock look, the default) or Enhanced; in a network game a client draws
+Classic until its host allows otherwise. Co-op and games that aren't network
+games always allow it. It has nothing to do with message 91's glow, light
+show and overshield.
+
+- **The message**: host to client, reliably over the stream, never a
+  datagram, sent to a machine when it reports ready and to everyone when it
+  changes. 12 bytes like 90 and 91: the header of one entry, a 16-bit value
+  (1 allowed, 0 not) and 16 bits of 0. Any other value is dropped.
+- Their hosts send it to every client, ours included, whatever the join word
+  said. A host that never sends it allows none.
+- **A client of ours** reads it (`network_rules_shield_look_read`), keeps the
+  value for the game (`opence_wire_shield_look_allowed`: back to "not
+  allowed" at each new game) and logs it when it changes. Builds before
+  0.9.3a drop it as a kind they don't know, with one log line a run, which
+  does no harm. A player who picks Enhanced (`display.shield_look`) sees it
+  only where the host allows it.
+- **A host of ours** sends it too (`network_rules_shield_look_write`, the
+  same 12 bytes): when a client reports ready, to everyone when it changes,
+  and again at each new game. It goes only to machines that joined with the
+  lobby bit (0x2000 in the join word: OpenCE 46 and our own clients), so a
+  Legacy 44 client never sees a kind it doesn't know. The value is
+  `network.allow_shield_look` on a player's host and `allow_shield_look` on a
+  dedicated server, both off by default: Classic, the Xbox's look, for
+  everyone until the host says otherwise.
+- No wire ID and no table change: a machine that reads it and one that drops
+  it play the same game.
+
+### OpenCE 1.1.0d to 1.1.1a (build-642 to build-695)
+
+Still network version 46, hosts still advertising 44. Every change on the
+wire is optional and needs no new wire ID or table row:
+
+- **Kill feed policy** (1.1.1): distributed message 114, host to client,
+  shaped like 113 (1 lets each player's own setting show a feed of
+  everyone's kills, 0 turns it off). This build has no such feed, so a
+  client of ours drops 114 unread and unlogged (`NETWORK_RULES_KILL_FEED_KIND`).
+  Our hosts send none, which their clients read as "each player's own".
+- **Killed by an AI enemy** (1.1.1): a dead player's state sets bit 4 (a
+  living player's shield-depleted bit) when no player's biped killed them,
+  and the killing blow sets a flag of its own, for their bystander feed. A
+  client of ours reads a dead player's state without bit 4 and reads a
+  blow's flags 0 to 2 only, so both are ignored. Our hosts leave them clear.
+- **Vehicle boost pushes** (1.1.1): the host marks bit 4 of a damage
+  aftermath event's kill flags so their driver's client predicts the push.
+  Our clients read kill flags only on killing blows and static targets.
+- **Looping sound stops** (co-op): their host may send a stop again under a
+  fresh event number. Our clients take it as any other event.
+- **Custom Edition maps with punctuation** in their file names: their
+  clients now take names like `custom_maps\bob's map`. Ours already did
+  (`network_game_client_map_name_is_valid`), both ways.
+- Map sharing's Community Maps choice, MCC Custom Edition resource maps and
+  the rest are on the joiner's machine or inside the map sharing exchange
+  as before.
 
 ### Headhunter, Multi-Hill King and starting grenades
 
@@ -153,13 +212,16 @@ the wire (`opence_wire.h`), both reached through
   4), then 4 hill ids (4 bytes each, unused ones 0), little-endian. A client
   of ours takes the state at the plain size or the plain size plus 20
   (`opence_wire_king_state_plain`), reads the plain part as before (scores,
-  the hill, the game's end) and leaves the block. It draws only the first
-  hill. Before this, such a state was refused whole, so the host's King
-  scores and its game over never came through it. Our hosts never send the
-  block, so this is no new wire. In Headhunter the bytes of who is on the
-  hill count skulls; our clients never read those bytes from a host.
-- **Headhunter's mode byte** (4) is past the modes this build knows, so the
-  client's options make it none and the game plays as plain King.
+  the hill, the game's end), and finds each hill in the block by its id as
+  it finds the first: it draws each one, marks it as a goal, and counts a
+  player in it as on the hill. Before this, such a state was refused whole,
+  so the host's King scores and its game over never came through it. Our
+  hosts never send the block, so this is no new wire.
+- **Headhunter** (mode 4 on King, [modes.md](modes.md)) is played: our
+  machines read each player's skulls from the bytes of who is on the hill,
+  show the hill's skull marker in view only (goal radar 3), and show
+  skulls as the score. Our host plays one hill, so released Chupathingy
+  builds, which refuse the block, keep the scores.
 - **Starting grenades** (bytes 39 and 40 of the 44-byte gametype options:
   0 for the game's usual count, else the count plus one) are the host's
   alone: it gives them at a spawn, and the counts reach clients with the
@@ -274,6 +336,51 @@ release, as any wire change does. Older console builds keep playing with
 every host of ours while the rule is off: they read no advertisement flag
 and send the plain number, which every host of ours takes.
 
+### Roster previews
+
+A client of 46 looking at a game under way whose host sets 0x08, 0x10 and
+0x02 (in progress) asks the host for its players before joining. The
+datagrams are 254 bytes with the packet type last, from the client's port
+(5151) to the host's (5150); every number little-endian:
+
+- **126, the request**: the host's advertised nonce (8 bytes, the host
+  answers only its own), the client's challenge (8 bytes, echoed), and the
+  first row wanted at byte 244.
+- **127, the reply**: the nonce and challenge, the minutes played, 8 rows of
+  28 bytes (the name, 12 UTF-16 units ending in 0; the ping, -1 not known;
+  whether the player is on Blue; whether they speak), then the first row,
+  the total, how many are on Red, the host's row (8 for none on the page),
+  co-op's difficulty, friendly fire and extra enemies, the version (46) and
+  the type. Red's players come first, then Blue's.
+
+Their client asks again each second, a page at a time 200 milliseconds
+apart, and gives up after 3 seconds without an answer.
+
+- A host of ours (player host or dedicated server) answers 126 while it
+  accepts late joins to the game under way, at most once every 200
+  milliseconds a sender, with the host's own player marked and each
+  machine's round trip. An OpenCE client's game lobby then lists our
+  players by team before joining, as it does an OpenCE host's.
+- A client of ours asks a host of 46 (or ours) the same way for the game the
+  lobby previews, and lists the host's players and teams, the host marked,
+  over the totals the listing gave. The answer is taken only from the host
+  asked, with the nonce and challenge sent, and its rows checked as their
+  client checks them.
+
+### Chat at the carnage report
+
+OpenCE's carnage report is the round's postgame (the game still in
+progress, the screens joined), and their clients chat there with the
+round's chat (87 up, 88 down, 89 the settings). A host of ours takes a line
+up from a loaded machine at the postgame, with the round's checks, as their
+hosts do, and sends its lines down as in the round. A client of ours with
+an OpenCE host already chats there both ways.
+
+A line's sender is the player who said it, also from a split screen: the
+second player's line goes up under their own place in the network game's
+list, in the lobby, the round and the postgame, rather than the machine's
+first player's.
+
 ## Tests
 
 - `tools/test_opence_wire.py`: the rules alone (join word both ways,
@@ -286,6 +393,20 @@ and send the plain number, which every host of ours takes.
 - `tools/test_opence_wire.py` also checks the King state's sizes (the
   plain state, and the plain state and a block of hills; nothing else), and
   `tools/test_host_fuzz.py`'s `king_state` target fuzzes them.
+- `tools/test_opence_wire.py` also builds the roster preview's bytes,
+  round trips them, turns away bad requests and replies (rows past the
+  total, a wrong team, a name without its end, control characters) and
+  checks that hosts answer 126 and advertise 0x10 while they do.
+- `debug.network_test_preview` (`HALO_NETWORK_TEST_PREVIEW`): a joining
+  network test looks at the game under way for that many seconds first and
+  writes the host's roster preview to the log.
+- `tools/test_opence_wire.py` also reads the shield look permission (113:
+  allowed, not allowed, and each malformed form dropped) and checks that a
+  host's 113 reaches its reader before the unknown-kind path, and that our
+  own 113 is the same bytes as OpenCE's.
+- `tools/test_shield_look.py`: Classic by default, the host's permission,
+  113 only to machines with the lobby bit, the recharge flare's timing and
+  the stock noise's hashes.
 - `tools/test_opence_join_features.py`: the join word to hosts of 42 to 46
   without the flag, 45 and 46 played by 44's layout.
 - Cross-play matrix, black box, on our Linux test box in network namespaces
@@ -316,6 +437,8 @@ These came back from a clean-room reading of their testing branch, no code:
 ## Credits
 
 Enemy vehicle entry was first made by biu788 for OpenCE, and the feature
-negotiation by chester. Their defines in `halo_port_limits.h` come under
+negotiation by chester. Roster previews, lobby chat and the carnage report's
+chat are based on work by chester and Guven (OpenCE), read under their grant
+of 2026-12-05. Their defines in `halo_port_limits.h` come under
 chester's grant. Everything else here was written from our own description
 of OpenCE's behavior, without reading their code. Thanks to both!

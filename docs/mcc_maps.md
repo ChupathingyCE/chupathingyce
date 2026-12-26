@@ -10,12 +10,16 @@
 > maps play online: hosted and joined from the menus, in split screen,
 > System Link, internet play and on dedicated servers. See
 > [release-notes/0.9.1.md](release-notes/0.9.1.md).
+>
+> Where the sections below say `mcc_maps`, read `assets_halo/mcc`. The
+> Workshop's setup now has one way on every computer, the game's own Steam
+> download: see [mcc.md](mcc.md). The Steam client and steamcmd paths
+> described under "Getting items from the Delta Guide" are kept for tests
+> only (`debug.workshop_steamcmd`).
 
-This branch adds an independent loader for modern Halo 1 MCC version-13
-caches and **MCC SINGLEPLAYER** / **MCC MULTIPLAYER** choices in the map
-menus. It is an experimental
-runtime adapter, with explicit format limits below. A successful menu
-probe or file audit is not proof that a map plays correctly.
+Chupathingy has its own loader for Halo 1 MCC caches (version 13). MCC
+maps show in the map lists marked [MCC]. It's an adapter with the format
+limits below: a map that shows in the menus may still not play correctly.
 
 ## Loading feedback
 
@@ -37,28 +41,30 @@ does not run gameplay or alter network readiness, authority or map validation.
 
 ## Installation and menus
 
-The Xbox frontend has separate **MCC Campaigns** and **MCC Maps** entries.
+In Chupathingy, MCC maps show in the map lists marked [MCC], and a Workshop
+campaign plays in its own mission order (`game.mcc_campaigns` is only for
+loose campaign files). The rest of this paragraph is GulchCE's menus.
+GulchCE's Xbox frontend has separate **MCC Campaigns** and **MCC Maps** entries.
 MCC Campaigns selects a profile, a campaign folder, a mission and a difficulty,
 using native Xbox-style cards and completion badges. Package previews and
 long-title handling also work in Modern, Classic PC and Stock menus. See
 [MCC menu images and badges](reading/mcc_level_previews.md) for the flow,
 metadata requirements and completion-record limits.
 
-Put the map in the game data root's `mcc_maps` directory, beside `maps` and
-`custom_maps`. For example:
+Put the map in the data folder's `assets_halo/mcc`, beside `assets_halo/maps`
+and `assets_halo/ce`. For example:
 
 ```text
-maps/                 Xbox game data
-custom_maps/          Halo Custom Edition data
-mcc_maps/a10.map       Halo 1 MCC custom map
-mcc_maps/a10.txt       Optional plain-text description
-mcc_maps/sounds.map    Matching MCC resources, when required by the package
-mcc_maps/bitmaps.map   Matching MCC resources, when required by the package
+assets_halo/maps/            Xbox game data
+assets_halo/ce/              Halo Custom Edition data
+assets_halo/mcc/a10.map      Halo 1 MCC custom map
+assets_halo/mcc/a10.txt      Optional plain-text description
+assets_halo/mcc/sounds.map   Matching MCC resources, when required by the package
+assets_halo/mcc/bitmaps.map  Matching MCC resources, when required by the package
 ```
 
 You can also copy an entire downloaded Halo 1 Workshop folder from
-`steamapps/workshop/content/976730/<item id>` into `assets_halo/mcc/<item id>`
-(or `mcc_maps/<item id>`).
+`steamapps/workshop/content/976730/<item id>` into `assets_halo/mcc/<item id>`.
 Leave its `maps`, metadata, images and `halo1/maps` resource folders intact.
 Local discovery does not require Steam or the Steam Discovery setting.
 The menu reads the package title from `ModInfo.json` and level names and PNG
@@ -89,13 +95,13 @@ place as described below. For installations without Steam discovery, install
 MCC's two standard sets once:
 
 ```text
-mcc_maps/_shared/singleplayer/bitmaps.map
-mcc_maps/_shared/multiplayer/bitmaps.map
-mcc_maps/_shared/multiplayer/sounds.map
-mcc_maps/solar_flare/m0.map
-mcc_maps/solar_flare/m1.map
-mcc_maps/solar_flare/sounds.map
-mcc_maps/solar_flare/bitmaps.map
+assets_halo/mcc/_shared/singleplayer/bitmaps.map
+assets_halo/mcc/_shared/multiplayer/bitmaps.map
+assets_halo/mcc/_shared/multiplayer/sounds.map
+assets_halo/mcc/solar_flare/m0.map
+assets_halo/mcc/solar_flare/m1.map
+assets_halo/mcc/solar_flare/sounds.map
+assets_halo/mcc/solar_flare/bitmaps.map
 ```
 
 Copy the `singleplayer` file from MCC's `halo1/maps/bitmaps.map`. Copy the
@@ -105,7 +111,7 @@ are installation labels, not a restriction on the maps that can use them.
 `_shared` is not a level package and its nested resource folders are not menus.
 
 Selection is independent for bitmaps and sounds. A package resource is
-selected first, then a legacy `mcc_maps/bitmaps.map` or `sounds.map` if present.
+selected first, then a legacy `assets_halo/mcc/bitmaps.map` or `sounds.map` if present.
 These explicit overrides are authoritative: unreadable, damaged or incompatible
 files fail rather than being silently replaced. If neither exists, every
 external reference of that type is checked against each installed shared set.
@@ -137,7 +143,7 @@ the requested level. A matching filename without an item id does not prove
 the item is installed. The refusal distinguishes an identified package that
 does not match from a package that cannot be identified locally. Both messages
 name the item and tell the player to copy the host's matching map and required
-resources into `mcc_maps`; a map with no item id gets the fingerprint text,
+resources into `assets_halo/mcc`; a map with no item id gets the fingerprint text,
 naming the level file. A mismatch does not establish which player's copy is
 newer. This does not discover Steam libraries or synchronize manually copied
 packages; those require separate Workshop catalog integration.
@@ -601,7 +607,7 @@ are not an MCC implementation dependency. The independent components are:
 | `port/linux/game/mcc_geometry.c` | New model descriptors, model vertex/index conversion, external BSP vertex streams and node palettes. |
 | `port/linux/game/mcc_audio.c` | MCC sound decoding, resampling and Xbox ADPCM encoding into an MCC virtual stream. |
 | `port/linux/game/mcc_resources.c` | MCC-only resource selection, dependency fingerprints, indexed reads and file lifetime. |
-| `port/linux/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
+| `port/common/content/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
 | `port/linux/game/mcc_bitmaps.c` | MCC pixel layout, BC7 decoding and shader/HUD channel normalization into an MCC virtual stream. |
 | `port/linux/game/mcc_texture_cache.c` and `port/linux/src/mcc_texture_bridge.c` | Direct bindings of checked MCC pixel allocations and lazy GPU textures, independent of the Xbox/CE staging cache. |
 | `port/linux/game/mcc_tags.c` | MCC metadata, shader-type, HUD placement and widget normalization. |
@@ -666,6 +672,16 @@ and unpacks them, and refuses to build when the snapshot grows again without
 a new footer version. A checkpoint whose extra state cannot be captured is
 not written at all, so a revert then starts the map over; the log says so.
 
+A map with more than the engine's 1,024 squads or 256 platoons (counted
+over its encounters when it loads) gets a larger array for whichever limit
+it passes, right below the MCC script threads in the same unused tail; the
+native arrays stay as they were for every other map. If the larger arrays
+don't fit there, the map is refused with a message instead of losing its
+late squads. Such a map's checkpoints use footer version 5: version 4's
+layout, with the payload CRC32 also covering both arrays' sizes and the
+arrays. It takes only version 5, and every other map takes versions 1 to 4.
+Unload puts the original arrays and bytes back.
+
 Campaign snapshots use the existing OpenCE host/client transport, authority
 checks and stale-tick filtering. They are sent only in MCC games; the native
 inventory and co-op message layouts are unchanged. Protocol version 27 is
@@ -683,8 +699,8 @@ shared. MCC compiles a private namespaced instance of the unchanged generic
 `stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. DXT
 and BC7 blocks go through the renderer's shared decoders
 (`content_bitmap_format.c`), with DXT rounded as a PC's GPU rounds it. That
-gives the same texels as the MIT-licensed `port/third_party/bcdec`, which
-decoded MCC's DXT blocks before. This statement does
+gives the same texels as the MIT-licensed bcdec decoder, which decoded MCC's
+DXT blocks before. This statement does
 not claim the legal two-team meaning of formal clean-room reverse
 engineering.
 
@@ -821,7 +837,9 @@ meter never mixes MCC's pieces with ours. The unit HUD's sheets (its panels'
 backgrounds and their meters, `hud_unit_backgrounds` and `hud_unit_meters`)
 are replaced together: a map with one of them its own, as a campaign mod's
 `bitmaps.map` can have, keeps them all its own, so a vehicle's health panel
-never puts MCC's wrench beside ours. Turning High-Res HUD off restores MCC's
+never puts MCC's wrench beside ours. So does a map with a unit HUD panel
+that draws one of those sheets with a bitmap of its own, as Mercury Rising's
+Warthog does (its own name and wrench over the stock meter sheet). Turning High-Res HUD off restores MCC's
 sheets at once.
 
 Visual checks must cover real stock/custom MCC HUDs at native resolution; synthetic

@@ -81,6 +81,9 @@ unsigned network_rules_layout_newest(void);
 #include "../game/network_rules.h"
 #include "../game/game_assets.h"
 
+/* (source/input/input.h's: boolean, a byte) */
+unsigned char input_has_gamepad(short gamepad_index);
+
 enum
 {
 	_role_none = 0,
@@ -621,6 +624,137 @@ int delta_peer_game_linked_name(int choice, const unsigned char *account, char *
 	(void)name;
 	(void)size;
 	return 0;
+#endif
+}
+
+/* nameplates (docs/delta/link.md, "Nameplates"): the plate behind a
+player's name in a title's lobby, a grant (CPLT) of the network's issuer
+for the player's account. A local player's grant is the one that came with
+this copy's certificate, for the account its Halo profile proves as; the
+host takes a player's plate only when the grant checks against the home
+network's root keys and names the account the player proved, on Delta */
+int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
+
+int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	struct identity_device device;
+	struct identity_nameplate nameplate;
+	unsigned char account[IDENTITY_ID_SIZE], certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+	char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+	int choice, certificate_size, tag_length;
+
+	choice = profile_names_local_account(local_player, account);
+	if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length))
+	{
+		if (getenv("HALO_NAMEPLATE_LOG") && getenv("HALO_NAMEPLATE_LOG")[0] == '2')
+			platform_log("nameplate: local player %d: no certificate it proves with (profile %d)", local_player, choice);
+		return 0;
+	}
+	if (!browser_identity_nameplate(title, grant, issuer) ||
+		!identity_parse_nameplate(grant, IDENTITY_NAMEPLATE_SIZE, &nameplate) ||
+		memcmp(nameplate.account, device.account, IDENTITY_ID_SIZE))
+	{
+		return 0;
+	}
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_NAMEPLATE_TEST_TAMPER=N sends plate N in the
+	grant's place, its signature as it was, for the host to refuse) */
+	if (getenv("HALO_NAMEPLATE_TEST_TAMPER"))
+		grant[6] = (unsigned char)atoi(getenv("HALO_NAMEPLATE_TEST_TAMPER"));
+#endif
+	return 1;
+#else
+	(void)local_player;
+	(void)title;
+	(void)grant;
+	(void)issuer;
+	return 0;
+#endif
+}
+
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+/* (HALO_NAMEPLATE_LOG: why a grant was not taken, never its bytes) */
+static void nameplate_say(int machine_index, int local_player, const char *why)
+{
+	if (getenv("HALO_NAMEPLATE_LOG"))
+		platform_log("nameplate: machine %d player %d: %s: plain", machine_index, local_player, why);
+}
+#endif
+
+int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
+	const unsigned char *issuer_data)
+{
+#if defined(HALO_DELTA_IDENTITY) && defined(HALO_DELTA_PEER_IDENTITY)
+	struct identity_issuer issuer;
+	struct identity_nameplate nameplate;
+	unsigned char account[IDENTITY_ID_SIZE];
+	const unsigned char (*roots)[NETWORKS_KEY_SIZE];
+	time_t now = time(NULL);
+	int root_count;
+
+	int unbound = 0;
+
+	if (now <= 0 || !grant || !issuer_data || !delta_peer_game_on_delta())
+		return -1;
+#ifdef HALO_IDENTITY_TEST_KEY
+	/* (a test's build alone: HALO_NAMEPLATE_TEST_UNBOUND=1 takes a system link
+	game's unbound proofs, for loopback tests, which host no internet game) */
+	unbound = getenv("HALO_NAMEPLATE_TEST_UNBOUND") != NULL;
+#endif
+	/* (plates in a bound game alone - an internet game's, its proofs bound
+	to its host -: on system link and offline, everyone's plain, the host's
+	own players too) */
+	if (!delta_game.peer.moderation_binding_length && !unbound)
+		return -1;
+	if (own)
+	{
+		struct identity_device device;
+		unsigned char certificate[IDENTITY_DEVICE_MOST], card_issuer[IDENTITY_ISSUER_SIZE];
+		char tag[DELTA_WIRE_IDENTITY_TAG_SIZE + 1];
+		int choice, certificate_size, tag_length;
+
+		choice = profile_names_local_account(local_player, account);
+		if (!local_certificate(choice, account, certificate, &certificate_size, card_issuer, &device, tag, &tag_length))
+		{
+			nameplate_say(machine_index, local_player, "no certificate of its own to check it by");
+			return -1;
+		}
+		memcpy(account, device.account, sizeof(account));
+	}
+	else
+	{
+		struct delta_peer_identity identity;
+
+		/* (a bound proof of this network's alone: an unbound card could be
+		another game's, replayed) */
+		if (!delta_peer_game_player_identity(machine_index, local_player, &identity) || (!identity.bound && !unbound) ||
+			identity.other_network)
+		{
+			nameplate_say(machine_index, local_player, "no bound proof of this network's");
+			return -1;
+		}
+		memcpy(account, identity.account, sizeof(account));
+	}
+	roots = networks_home_roots(&root_count);
+	if (identity_check_issuer(issuer_data, IDENTITY_ISSUER_SIZE, roots, root_count, (unsigned long)now, &issuer) !=
+			IDENTITY_OK ||
+		identity_check_nameplate(grant, IDENTITY_NAMEPLATE_SIZE, &issuer, (unsigned long)now, &nameplate) != IDENTITY_OK ||
+		nameplate.title != title || memcmp(nameplate.account, account, sizeof(account)) || nameplate.plate < 0 ||
+		nameplate.plate > 7)
+	{
+		nameplate_say(machine_index, local_player, "a grant that doesn't check");
+		return -1;
+	}
+	return nameplate.plate;
+#else
+	(void)machine_index;
+	(void)local_player;
+	(void)own;
+	(void)title;
+	(void)grant;
+	(void)issuer_data;
+	return -1;
 #endif
 }
 
@@ -1331,6 +1465,18 @@ void delta_peer_game_client_frame(int joined, delta_u32 host_ipv4, int host_spea
 	identity_revoked_changed();
 	delta_peer_client_set_party_tag(&delta_game.peer, delta_game.has_party_tag ? delta_game.party_tag : NULL);
 	delta_peer_client_set_match_ticket(&delta_game.peer, delta_game.has_match_ticket ? delta_game.match_ticket : NULL);
+	/* (the players this machine may play with, said in its HELLO: its first
+	and each other controller with a gamepad, the ones split screen lets
+	join, lobby_screen.c's controller_can_join. A host waits for a late
+	joiner's other players only when there are some, #2067) */
+	{
+		short controller;
+		unsigned char count = 1;
+
+		for (controller = 1; controller < 4; controller++)
+			count += input_has_gamepad(controller) ? 1 : 0;
+		delta_game.peer.local.local_players = count;
+	}
 	delta_peer_client_frame(&delta_game.peer, GetTickCount(), joined, host_ipv4, DELTA_PEER_PORT, host_speaks_delta,
 		(unsigned char)(machine_index >= 0 && machine_index < DELTA_PEER_MAXIMUM_MACHINES ? machine_index :
 			DELTA_WIRE_NO_MACHINE),
@@ -1588,6 +1734,13 @@ int delta_peer_game_machine_lacks(int machine_index, int capability)
 	return delta_peer_machine_lacks(&delta_game.peer, GetTickCount(), machine_index, capability);
 }
 
+int delta_peer_game_machine_local_players(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_local_players(&delta_game.peer, machine_index);
+}
+
 unsigned delta_peer_game_machine_modes(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1626,6 +1779,13 @@ int delta_peer_game_machine_is_bot(int machine_index)
 	return delta_peer_machine_is_bot(&delta_game.peer, GetTickCount(), machine_index);
 }
 
+int delta_peer_game_machine_is_legacy(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready || !delta_peer_game_on_delta())
+		return 0;
+	return delta_peer_machine_is_legacy(&delta_game.peer, GetTickCount(), machine_index);
+}
+
 int delta_peer_game_machine_pending(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1645,6 +1805,15 @@ int delta_peer_game_machine_legacy_version(int machine_index)
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 0;
 	return delta_peer_machine_legacy_version(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_machine_build(int machine_index, char *text, int size)
+{
+	if (size > 0)
+		text[0] = 0;
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_build(&delta_game.peer, machine_index, text, size);
 }
 
 int delta_peer_game_machine_platform(int machine_index)

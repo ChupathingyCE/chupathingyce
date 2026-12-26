@@ -106,13 +106,21 @@ public class HaloActivity extends SDLActivity {
         state.putString("pending-layout-export", pendingLayoutExport);
     }
 
-    /** Halo PC maps from the system's file picker (MapImporter); no storage permission */
+    /**
+     * Halo PC maps from the system's file picker (MapImporter); no storage
+     * permission. The touch controls' Options call it, and the Delta Guide's
+     * IMPORT MAPS from the game's thread (host_touch.c's
+     * host_choose_map_files): the picker opens on the UI thread either way.
+     */
     public void chooseMapFiles() {
-        MapImporter.choose(this);
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed())
+                MapImporter.choose(this, null);
+        });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (request == MapImporter.REQUEST_CODE) {
+        if (MapImporter.isRequest(request)) {
             MapImporter.handleResult(this, result, data, null); return;
         }
         if (request != EXPORT_LAYOUT && request != IMPORT_LAYOUT) {
@@ -288,7 +296,7 @@ public class HaloActivity extends SDLActivity {
      * the edges of the screen where Android keeps its gestures; in sticky
      * full screen the first swipe from an edge only shows the system bars,
      * and Android hands that swipe to the game as an ordinary finger, so
-     * the game (port/linux/src/touch_input.c) must ignore touches that
+     * the game (port/common/input/host/touch_input.c) must ignore touches that
      * begin there; returns a copy of {left, top, right, bottom} in pixels:
      * all 0 before Android 10 (which has no insets) and until the first
      * insets arrive. The game's native code calls this through JNI by name

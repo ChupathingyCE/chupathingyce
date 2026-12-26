@@ -50,7 +50,7 @@ from .linux_build import (
     lto_flags,
     march_flag,
 )
-from .host_sources import HOST_DIR
+from .host_sources import HOST_DIR, HOST_UNITS_DIR
 from .modules import manifest
 from .lp64_build import Lp64Build, Lp64Host, lp64_configure_inputs, lp64_excluded
 from .ninja_syntax import Writer
@@ -85,8 +85,9 @@ SERVER_NATIVE_SOURCES = [_unit("sdl_headless.c"), _unit("backtrace.c"),
                          _unit("server_roles.c"), _unit("control_link_protocol.c"),
                          _unit("control_link.c"), _unit("server_events.c"),
                          _unit("gamespy_listing.c"), _unit("ce_transport.c"),
-                         _unit("ce_messages.c"), _unit("server_bans.c"),
-                         _unit("report_queue.c")]
+                         _unit("ce_messages.c"), _unit("server_bans.c"), _unit("server_ban_file.c"),
+                         _unit("delta_only.c"), _unit("report_queue.c"), _unit("combat_log_file.c"),
+                         _unit("server_joins.c")]
 # the Windows server's own (tools/windows_build.py, ninja server-windows64):
 # Ctrl+C, and the Windows service
 SERVER_WINDOWS_SOURCES = [_unit("server_windows.c")]
@@ -208,7 +209,7 @@ def server_configure_inputs() -> List[Path]:
     """Files whose change must re-run configure.py."""
     if not PORT_CONFIG.is_file():
         return [Path(__file__)]
-    return [Path(__file__), Path("tools/sdl_headers.py"), HOST_DIR, SERVER_PLATFORM_DIR, SERVER_WEBUI_DIR, Path("tools/embed_webui.py"),
+    return [Path(__file__), Path("tools/sdl_headers.py"), HOST_DIR, HOST_UNITS_DIR, SERVER_PLATFORM_DIR, SERVER_WEBUI_DIR, Path("tools/embed_webui.py"),
             *lp64_configure_inputs(), *hud_configure_inputs()]
 
 
@@ -301,6 +302,8 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 platform_sources=SERVER_PLATFORM_SOURCES,
                 # (SAPP's Lua scripts: port/linux/game/lua_sapp.c)
                 lua=True,
+                # (Halo 2 mode's units, 64-bit servers only: configure.py --halo2)
+                halo2=getattr(sln, "halo2", False),
                 game_unit_sources=module_sources,
                 game_unit_flags=[f"-iquote {lp64.lp64(folder)}" for folder in module_folders],
             )

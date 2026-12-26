@@ -1,14 +1,14 @@
 /*
 CONTROL_TEST.C
 
-Tests of the dedicated server's command lines (port/linux/host/command_line.c)
+Tests of the dedicated server's command lines (port/common/server/host/command_line.c)
 and its control API's requests, credentials, limits and log
 (server/platform/control_protocol.c), and its web admin page's sessions,
 checks, headers and files (server/platform/control_web.c, with the page's
 files as tools/embed_webui.py embeds them), Delta Control's roles, accounts
 and link (control_roles.c, control_accounts.c, control_link_protocol.c),
 and the server's playlists, game types and settings as text
-(port/linux/host/server_config.c): well-formed input, malformed,
+(port/common/server/host/server_config.c): well-formed input, malformed,
 oversized and cut-short input, and a few thousand random requests (built
 with AddressSanitizer and UndefinedBehaviorSanitizer where the compiler has
 them). Built and run by tools/test_server_control.py; exits nonzero on a
@@ -1032,7 +1032,7 @@ static void test_web_headers(void)
 	control_web_session_cookie(cookie, sizeof(cookie), id, 0);
 	CHECK(!strncmp(cookie, "Set-Cookie: chce_session=0123456789abcdef", 41));
 	CHECK(strstr(cookie, "; HttpOnly") && strstr(cookie, "; SameSite=Strict") && strstr(cookie, "; Path=/"));
-	CHECK(!strstr(cookie, "Secure") && strstr(cookie, "Max-Age=43200"));
+	CHECK(!strstr(cookie, "Secure") && strstr(cookie, "Max-Age=604800"));
 	CHECK(!strcmp(cookie + strlen(cookie) - 2, "\r\n"));
 	control_web_session_cookie(cookie, sizeof(cookie), id, 1);
 	CHECK(strstr(cookie, "; Secure\r\n"));
@@ -1603,6 +1603,24 @@ static void test_server_config(int rounds)
 	CHECK(!server_gametype_parse("score_limit = 50\n", 17, &gametype, error, sizeof(error)));
 	CHECK(!server_gametype_parse("base = \"oddball\"\nscore_limit = 100000\n", 38, &gametype, error, sizeof(error)));
 	CHECK(!server_gametype_parse("base = \"oddball\"\nnothing = 1\n", 29, &gametype, error, sizeof(error)));
+	/* (the starting grenades: a count of 0 to 4, kept as one more, or
+	"default"; written back as the number) */
+	{
+		const char *grenades = "base = \"slayer\"\n[items]\nfrag_grenades = 0\nplasma_grenades = 4\n";
+
+		CHECK(server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)) &&
+			gametype.set[SERVER_GAMETYPE_FRAG_GRENADES] && gametype.values[SERVER_GAMETYPE_FRAG_GRENADES] == 1 &&
+			gametype.values[SERVER_GAMETYPE_PLASMA_GRENADES] == 5);
+		CHECK(server_gametype_format(&gametype, "grenades", text, sizeof(text)) > 0 &&
+			strstr(text, "frag_grenades = 0\n") && strstr(text, "plasma_grenades = 4\n"));
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = \"default\"\nplasma_grenades = \"2\"\n";
+		CHECK(server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)) &&
+			gametype.values[SERVER_GAMETYPE_FRAG_GRENADES] == 0 && gametype.values[SERVER_GAMETYPE_PLASMA_GRENADES] == 3);
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = 5\n";
+		CHECK(!server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)));
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = -1\n";
+		CHECK(!server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)));
+	}
 	CHECK(server_settings_parse("name = \"Friday\"\nmaximum_players = 16\n", 37, &settings, error, sizeof(error)));
 	CHECK(!server_settings_parse("maximum_players = 500\n", 22, &settings, error, sizeof(error)));
 	/* random text: never a crash, nor more than the buffers */
@@ -1623,7 +1641,7 @@ static void test_server_config(int rounds)
 
 /* ---------- game type files, both ways (the game's gametype editor and the
 server write them with server_gametype_format, and read them with
-server_gametype_parse: port/linux/game/gametype_files.c) */
+server_gametype_parse: port/common/content/game/gametype_files.c) */
 
 /* a game type as an editor makes one: a base, a name of any printable
 characters, and settings of its engine's (and every engine's), each a value
@@ -1798,6 +1816,30 @@ static void test_names(void)
 
 		CHECK(server_names_parse(bad, sizeof(bad) - 1) == 0);
 	}
+}
+
+/* the reserved names' words (server_names_has_word) */
+static void test_name_words(void)
+{
+	CHECK(server_names_has_word_text("BOT_SLAYER", "bot"));
+	CHECK(server_names_has_word_text("BOT_SERVER", "bot"));
+	CHECK(server_names_has_word_text("BOT_SERVER", "server"));
+	CHECK(server_names_has_word_text("[bot] Sarge", "bot"));
+	CHECK(server_names_has_word_text("Sarge (BOT)", "bot"));
+	CHECK(server_names_has_word_text("B0T", "bot"));
+	CHECK(server_names_has_word_text("bot7", "bot"));
+	CHECK(server_names_has_word_text("|BOT|", "bot"));
+	CHECK(server_names_has_word_text("SERV3R", "server"));
+	CHECK(server_names_has_word_text("The Server", "server"));
+	CHECK(server_names_has_word_text("\xef\xbc\xa2\xef\xbc\xaf\xef\xbc\xb4", "bot"));
+	CHECK(!server_names_has_word_text("Robot", "bot"));
+	CHECK(!server_names_has_word_text("Abbott", "bot"));
+	CHECK(!server_names_has_word_text("Bottle", "bot"));
+	CHECK(!server_names_has_word_text("R0B0T", "bot"));
+	CHECK(!server_names_has_word_text("Servers", "server"));
+	CHECK(!server_names_has_word_text("Observer", "server"));
+	CHECK(!server_names_has_word_text("", "bot"));
+	CHECK(!server_names_has_word_text("bot", ""));
 }
 
 /* a name (ASCII or UTF-8) as code points, against a name rule */
@@ -2603,6 +2645,7 @@ int main(int argc, char **argv)
 	test_match_admission();
 	test_match_room();
 	test_names();
+	test_name_words();
 	test_name_rules();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

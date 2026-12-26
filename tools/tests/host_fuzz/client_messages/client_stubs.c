@@ -269,6 +269,8 @@ long player_ui_get_active_player_profile(void);
 long player_ui_get_active_player_profile(void) { return 0; }
 long player_ui_local_player_wants_to_play_multiplayer(void);
 long player_ui_local_player_wants_to_play_multiplayer(void) { return 0; }
+long player_ui_get_active_player_profile_index(void);
+long player_ui_get_active_player_profile_index(void) { return -1; }
 long profile_names_local_game_name(void);
 long profile_names_local_game_name(void) { return 0; }
 long transport_client_start(void);
@@ -307,3 +309,42 @@ void opence_wire_client_joined(unsigned word);
 void opence_wire_client_joined(unsigned word) { (void)word; }
 int opence_wire_host_lobby_status(void);
 int opence_wire_host_lobby_status(void) { return 0; }
+/* (its roster previews: none asked for, and a page from a host taken as
+read, which the wire's own tests check) */
+struct network_game_client;
+struct opence_wire_preview_target;
+struct opence_wire_preview_roster;
+struct transport_address;
+int opence_wire_preview_update(struct network_game_client *client, struct opence_wire_preview_target const *target,
+	struct opence_wire_preview_roster *roster);
+int opence_wire_preview_update(struct network_game_client *client, struct opence_wire_preview_target const *target,
+	struct opence_wire_preview_roster *roster)
+{
+	(void)client;
+	(void)target;
+	(void)roster;
+	return 0;
+}
+void opence_wire_preview_receive(struct transport_address const *source, void const *message, int size);
+void opence_wire_preview_receive(struct transport_address const *source, void const *message, int size)
+{
+	(void)source;
+	(void)message;
+	(void)size;
+}
+/* (Shadowrun's console link, shadowrun_network.c: no console host here) */
+void shadowrun_network_console_link_client_frame(unsigned char joined, unsigned long host_address, long machine_index);
+void shadowrun_network_console_link_client_frame(unsigned char joined, unsigned long host_address, long machine_index)
+{
+	(void)joined;
+	(void)host_address;
+	(void)machine_index;
+}
+unsigned char shadowrun_network_console_host(void);
+unsigned char shadowrun_network_console_host(void) { return 0; }
+/* (Shadowrun mode, shadowrun_mode.c: off; the listing's log line is Shadowrun's) */
+unsigned char shadowrun_mode_active(void);
+unsigned char shadowrun_mode_active(void) { return 0; }
+/* (the Guide's: no Delta match here) */
+unsigned char guide_match_in_game(void);
+unsigned char guide_match_in_game(void) { return 0; }

@@ -2,7 +2,7 @@
 
 Chupathingy plays twenty years of community maps and mods next to the Xbox game. Your Xbox maps are still needed for all of them. Retail maps and game files are never downloaded or included: you bring your own.
 
-Each kind of map has its own folder in `assets_halo` ([Your maps](your-maps.md#what-goes-where)). In the map lists, they show after the Xbox maps with a tag: **CE**, **MD**, **PC**, **MCC** or the map pack's.
+Each kind of map has its own folder in `assets_halo` ([Your maps](your-maps.md#what-goes-where)). In the map lists, they show after the Xbox maps (**XBX**) with a tag: **HCE** for Custom Edition, **HMD** for HaloMD, **GBX** for Halo PC, **MCC**, or the map pack's own, such as **CE+X**.
 
 The map lists have rows at the top to search, show one kind of map, and sort.
 
@@ -15,7 +15,7 @@ A few maps can't download:
 - Halo PC's own maps (Blood Gulch, Timberland and the rest). Copy them from your own Halo PC into `assets_halo/pc` or `assets_halo/ce`.
 - HaloMD maps. Download them from HaloMD yourself and put them in `assets_halo/md`. The game says which file it needs.
 
-The game can also get a map from the game's host, if you allow it: **MAPS FROM HOSTS** on the setup screen's NETWORK tab. It's off by default, and those maps aren't checked.
+The game can also get a map from the game's host, if you allow it. The first time, it asks: Allow or Don't allow. It remembers your answer, and you can change it with **MAPS FROM HOSTS** on the setup screen's NETWORK tab. Those maps come from other players and aren't checked by us.
 
 ## Custom Edition maps
 
@@ -28,6 +28,8 @@ Maps compressed for Chimera work as they are on Windows, Mac and Linux.
 Packs of Xbox maps, such as Halo CE+ Xbox, go in a folder of their own: Halo CE+ Xbox goes in `assets_halo/cex`. Copy the contents of the pack's `maps` folder there. Get the pack from its own release page.
 
 To play with the pack's own menus, pick it on the setup screen's **PLAY** page.
+
+On Android, pick the pack's `.zip` with **Import maps, SPV3, Lua** ([Your maps](your-maps.md#on-android)). The app puts it in its own folder and asks which to play when it starts.
 
 ## MCC Workshop
 
@@ -59,13 +61,13 @@ More in [maps.md](../maps.md#opensauce-maps).
 
 ## SPV3
 
-You can try the SPV3 campaign mod on the 64-bit Windows, Mac and Linux builds. Co-op is experimental. You need your own copy of SPV3 3.3.0.
+You can try the SPV3 campaign mod on the 64-bit Windows, Mac and Linux builds and on Android. Co-op is experimental. You need your own copy of SPV3 3.3.0.
 
 1. Open the setup screen (hold **Shift**, or **Back** on a controller, while the game starts).
 2. Go to **MAPS** and pick **ADD SPV3**.
 3. Pick SPV3's release zip. It needs about 12 GB free.
 
-Then pick SPV3 on the **PLAY** page. More in [spv3.md](../spv3.md).
+Then pick SPV3 on the **PLAY** page. On Android, pick the zip with **Import maps, SPV3, Lua** instead. More in [spv3.md](../spv3.md).
 
 ## The mods folder
 
@@ -73,4 +75,11 @@ The `mods` folder in the data folder holds sound mods: music packs, weapon sound
 
 ## Forge
 
-Forge lets you build your own layouts of the multiplayer maps and campaign missions. It's off by default: turn on **FORGE** in the Delta Guide's **SETTINGS > GAME**. Forge games are local only. See [forge.md](../forge.md).
+Forge lets you build your own layouts of the multiplayer maps and campaign missions. It's on by default on computers: **FORGE** in the Delta Guide's **SETTINGS > GAME** turns it off. Forge games are local only. See [forge.md](../forge.md).
+
+## Other games
+
+Two more games run on the same engine. You need your own copy of each, and both are off until you pick them on the setup screen's **PLAY** page.
+
+- **Stubbs the Zombie**: Beta. Put your Stubbs Xbox maps in `assets_stubbs/maps`. See [stubbs.md](../stubbs.md).
+- **Shadowrun**: FASA's unreleased prototype. Add your maps with **ADD SHADOWRUN MAPS** on the setup screen's **MAPS** page. See [shadowrun.md](../shadowrun.md).

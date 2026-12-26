@@ -73,8 +73,9 @@ symbols in this file:
 #include "game/game.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_regions.h" /* port: port/common/modes/stubbs/game/stubbs_regions.c */
+#include "stubbs_looks.h" /* port: port/common/modes/stubbs/game/stubbs_looks.c */
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_geometry.h"
 #include "render/render.h"
@@ -88,6 +89,7 @@ symbols in this file:
 #include "rasterizer/rasterizer_vertex_byte_order.h" /* port: model_rigid_render_radius */
 #include "cache/cache_files.h"
 #include "items/equipment_definitions.h"
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
 #include <float.h>
 #include <xtl.h>
 /* port: model tags and static enclosure recognition at map initialization. */
@@ -356,7 +358,7 @@ static void render_model_parts(
 							&model->shaders,
 							part->shader_index,
 							struct model_shader_reference);
-						shader = shader_definition_get(shader_reference->shader.index);
+						shader = shader_definition_get(HALO2_ELSE(__extension__ ({ extern long h2_weapon_counter_shader(long, long); h2_weapon_counter_shader(object_index, shader_reference->shader.index); }), shader_reference->shader.index));
 
 						if (shader_type_is_valid_for_model(shader->base.type) &&
 							!TEST_FLAG(part->flags, _model_geometry_part_stripped_bit))
@@ -1005,7 +1007,7 @@ short model_get_marker_by_name(
 			}
 
 			if (!region_permutations ||
-				region_permutations[instance->region_index]==instance->permutation_index)
+				region_permutations[instance->region_index]==instance->permutation_index HALO2(|| (instance->permutation_index==0xFF && __extension__ ({ boolean h2_model_marker_every_permutation(void); /* port: a made Halo 2 model's marker on every permutation of its region (h2_level.c) */ h2_model_marker_every_permutation(); }))))
 			{
 				struct object_marker *object_marker;
 				short marker_node_index;
@@ -1234,6 +1236,7 @@ void render_model(
 {
 	struct model *model = model_definition_get(model_index);
 
+	HALO2(HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, TEST_FLAG(flags, _render_model_first_person_bit) ? 1 : 0))
 	profile_enter(render_model_section);
 
 	match_assert("c:\\halo\\SOURCE\\models\\models.c", 82, lighting);
@@ -1280,6 +1283,7 @@ void render_model(
 		{
 			change_colors = default_render_model_change_colors;
 		}
+		HALO2({ extern void const *h3_obj8_draw_colours(long, int, void const *); change_colors = (real_rgb_color const *)h3_obj8_draw_colours(unique_identifier, TEST_FLAG(flags, _render_model_first_person_bit) ? 1 : 0, change_colors); })
 		if (!function_values)
 		{
 			function_values = default_function_values;
@@ -1528,7 +1532,7 @@ void render_model(
 		RASTERIZER_MAXIMUM_NODES_PER_MODEL). A Custom Edition model may have
 		more nodes, up to the model's maximum (a first-person weapon's, the
 		arms' nodes and its own), whose vertices are checked to be skinned to
-		none past them (port/linux/game/ce_models.c) */
+		none past them (port/common/content/game/ce_models.c) */
 		model_parameters.skinning.node_matrix_count =
 			MIN(node_count, RASTERIZER_MAXIMUM_NODES_PER_MODEL - 1);
 #else
@@ -1544,6 +1548,10 @@ void render_model(
 				FLAG(_rasterizer_geometry_no_fog_bit) |
 				FLAG(_rasterizer_geometry_no_zbuffer_bit) |
 				FLAG(_rasterizer_geometry_sky_bit);
+			/* port: (Halo 3 mode) its sky depth-tested (halo3_mode_sky_depth; render_window clears the
+			depth after it) */
+			if (halo3_mode_sky_depth())
+				SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_no_zbuffer_bit, FALSE);
 		}
 		SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_atmospheric_fog_but_no_planar_fog_bit, TEST_FLAG(flags, _render_model_no_planar_fog_bit));
 		SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_first_person_bit, TEST_FLAG(flags, _render_model_first_person_bit));
@@ -1554,6 +1562,10 @@ void render_model(
 		}
 		else
 		{
+			/* port: Stubbs's model shaders' bump maps are drawn by the
+			detail level (stubbs_looks.c) */
+			if (stubbs_mode_active())
+				stubbs_looks_model_detail_level(geometry_detail_level_index);
 			rasterizer_model_begin(&model_parameters, FALSE);
 		}
 		render_model_parts(
@@ -1572,6 +1584,8 @@ void render_model(
 		else
 		{
 			rasterizer_model_end();
+			if (stubbs_mode_active())
+				stubbs_looks_model_detail_level(NONE);
 		}
 	}
 

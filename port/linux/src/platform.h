@@ -40,6 +40,10 @@ void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)))
 until 0 (xbox_kernel.c) */
 void platform_log_durable(int on);
 
+/* from now on platform_log writes standard error alone, no log file (the
+dedicated server's --version, cmd and token: server_platform.c) */
+void platform_log_stderr_only(void);
+
 /* reports an SDK entry point the Linux port does not implement, once per
 name; the caller then behaves as a failing or empty call */
 void platform_unimplemented(const char *name);
@@ -294,12 +298,15 @@ console's own memory (cseries/xbox_address.h) */
 Android build's: four times a 128 MB development kit's, for their larger
 texture cache (halo_port_capacity.h), and eight times in the 64-bit builds,
 whose window is in their own Xbox address space and backed only where it is
-written (xbox_memory.c): the 64-bit desktop clients and Android's, not the
-dedicated server, iOS and tvOS (their memory limits) or a console port; the
-same test as halo_port_capacity.h's texture cache, and
-port/windows/src/win32_memory_watch.c has the same */
-#if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && \
-	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS)
+written (xbox_memory.c): the 64-bit desktop clients and Android's, not
+iOS and tvOS (their memory limits) or a console port; the same test as
+halo_port_capacity.h's texture cache but for the dedicated server, and
+port/windows/src/win32_memory_watch.c has the same. The 64-bit dedicated
+server has it in a build with the modes, where its Halo 3 tag cache is the
+clients' (halo_port_capacity.h, a Halo 3 level's room: 256 MB, which with
+its 256 MB texture cache does not fit 512 MB), and 512 MB otherwise */
+#if defined(HALO_64BIT) && (!defined(HALO_SERVER) || defined(HALO_HALO2)) && !defined(HALO_CONSOLE) && \
+	!defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS)
 #define PLATFORM_CONTIGUOUS_SIZE 0x40000000U
 #else
 #define PLATFORM_CONTIGUOUS_SIZE 0x20000000U

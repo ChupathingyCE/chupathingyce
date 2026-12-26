@@ -1,7 +1,7 @@
 /*
 GAME_ENGINE_SHADOWRUN.C
 
-port: the Shadowrun prototype's game type (port/linux/game/shadowrun_mode.c),
+port: the Shadowrun prototype's game type (port/common/modes/shadowrun/game/shadowrun_mode.c),
 in Shadowrun mode only: game_engine_variant_cleanup gives no other variant
 its index. Two teams (RNA red, Lineage blue) play rounds: a buy phase at
 each round's start, then the round, which a team wins by leaving the other
@@ -198,6 +198,10 @@ struct shadowrun_player
 	long quit_logged_round;     /* (the round its quit was logged in, + 1) */
 	long extra_lives;           /* its engine's 0x2B8E74 (2005): this round's lives past its
 		own, (its deaths - its kills) times the settings' 0x48, at a new round */
+	/* port: the shop in Slayer (game_engine_shadowrun_slayer_shop): its
+	deaths since its last kill, and whether they have paid */
+	long deaths_without_kill;
+	boolean deaths_paid;
 };
 
 /* ---------- prototypes */
@@ -486,6 +490,61 @@ static boolean shadowrun_capture_point_reaches(
 	return FALSE;
 }
 
+/* port: (a test: HALO_SHADOWRUN_TEST_DELIVERY_PROBE) the capture point's
+line-of-sight test against the places a carrier could stand within its
+reach: 16 directions round it at 0.5 and 0.95 world units, the carrier's
+middle 0, 0.3 and 0.6 above the point, each '.' clear or '#' behind a wall;
+the floor under the point, and where each blocked ray at 0.95 met the
+structure (Punny's v0.2 test report, RNA Yard R6) */
+static void shadowrun_capture_point_probe(
+	long point,
+	struct scenario_netgame_flag const *flag)
+{
+	static real const radii[] = { 0.5f, 0.95f };
+	static real const heights[] = { 0.0f, 0.3f, 0.6f };
+	long collision_flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_back_facing_surfaces_bit);
+	struct collision_result collision;
+	real_point3d origin = flag->position;
+	real_vector3d down = { 0.0f, 0.0f, -2.0f };
+	short radius, height, direction;
+
+	origin.z += 0.3f;
+	if (collision_test_vector(collision_flags, &origin, &down, NONE, &collision))
+	{
+		shadowrun_mode_log("test: delivery probe %ld: the floor %.3f below the point (%.2f %.2f %.2f), plane %.2f %.2f %.2f",
+			point, flag->position.z - collision.point.z, flag->position.x, flag->position.y, flag->position.z,
+			collision.plane.n.i, collision.plane.n.j, collision.plane.n.k);
+	}
+	else
+		shadowrun_mode_log("test: delivery probe %ld: no floor under the point", point);
+	for (radius = 0; radius < NUMBEROF(radii); radius++)
+	{
+		for (height = 0; height < NUMBEROF(heights); height++)
+		{
+			char line[17];
+
+			for (direction = 0; direction < 16; direction++)
+			{
+				real angle = (real)direction * (6.2831853f / 16.0f);
+				real_vector3d vector;
+
+				vector.i = flag->position.x + radii[radius] * cosf(angle) - origin.x;
+				vector.j = flag->position.y + radii[radius] * sinf(angle) - origin.y;
+				vector.k = flag->position.z + heights[height] - origin.z;
+				line[direction] = collision_test_vector(collision_flags, &origin, &vector, NONE, &collision) ? '#' : '.';
+				if (line[direction] == '#' && radius == NUMBEROF(radii) - 1 && height == 1)
+				{
+					shadowrun_mode_log("test: delivery probe %ld: direction %d blocked at %.2f of the way, (%.2f %.2f %.2f)",
+						point, direction, collision.t, collision.point.x, collision.point.y, collision.point.z);
+				}
+			}
+			line[16] = 0;
+			shadowrun_mode_log("test: delivery probe %ld: at %.2f, %.1f up: %s", point, radii[radius], heights[height], line);
+		}
+	}
+}
+
 /* the squared distance to the nearest artifact lying loose (its 0x96680) */
 static real shadowrun_nearest_loose_artifact(
 	real_point3d const *position)
@@ -755,6 +814,8 @@ static boolean shadowrun_engine_initialize_for_new_map(
 				shadowrun_globals.capture_points[index]->position.z,
 				shadowrun_capture_point_seconds(shadowrun_globals.capture_points[index]),
 				shadowrun_capture_point_radius(shadowrun_globals.capture_points[index]));
+			if (getenv("HALO_SHADOWRUN_TEST_DELIVERY_PROBE"))
+				shadowrun_capture_point_probe(index, shadowrun_globals.capture_points[index]);
 		}
 		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, pickup_team, MAXIMUM_SHADOWRUN_ARTIFACTS,
 			flag_indices);
@@ -903,6 +964,15 @@ static void shadowrun_test_artifact_run(
 				unit->object.position.x, unit->object.position.y, unit->object.position.z);
 		}
 	}
+}
+
+/* port: Slayer with the shop (game_engine_update): the host's money and
+spells to its clients, a client's buys to its host, and the spells' upkeep */
+void game_engine_shadowrun_slayer_update(
+	void)
+{
+	shadowrun_network_update();
+	shadowrun_abilities_update();
 }
 
 static void shadowrun_engine_update(
@@ -1599,6 +1669,114 @@ boolean game_engine_shadowrun_running(
 	return shadowrun_mode_active() && game_engine && game_engine->type == game_engine_shadowrun;
 }
 
+/* ---------- the shop in Slayer
+
+port: ours, in Shadowrun mode only. Halo's Slayer and Team Slayer, played
+on the prototype's maps, with its shop: a player starts with $0, a pistol
+and no grenades, and the map places no weapons, grenades or powerups. Its
+shop button opens the shop at any time (none opens it at a spawn). A kill
+pays SHADOWRUN_SLAYER_KILL_MONEY, one that follows another within Halo's
+multikill time (its statistics' multiple kills) pays
+SHADOWRUN_SLAYER_MULTIKILL_MONEY instead; three deaths with no kill
+between pay SHADOWRUN_SLAYER_DEATHS_MONEY once, until the player's next
+kill. A suicide or a teammate's kill pays nothing. The money is kept
+through a death; a new map, or a new player in the slot, starts at $0.
+The host decides it all, and its clients hear each player's money in the
+game type's state (shadowrun_network.c), as in the ShadowRun game type */
+
+enum
+{
+	SHADOWRUN_SLAYER_KILL_MONEY = 500,
+	SHADOWRUN_SLAYER_MULTIKILL_MONEY = 750,
+	SHADOWRUN_SLAYER_DEATHS_MONEY = 500,
+	SHADOWRUN_SLAYER_DEATHS = 3,
+};
+
+boolean game_engine_shadowrun_slayer_shop(
+	void)
+{
+	return shadowrun_mode_active() && game_engine && game_engine->type == game_engine_slayer;
+}
+
+/* whether the prototype's money, shop and HUD are played: its game type,
+or Slayer's shop */
+boolean game_engine_shadowrun_shop(
+	void)
+{
+	return game_engine_shadowrun_running() || game_engine_shadowrun_slayer_shop();
+}
+
+void game_engine_shadowrun_slayer_new_map(
+	void)
+{
+	if (!game_engine_shadowrun_slayer_shop())
+		return;
+	csmemset(shadowrun_globals.players, 0, sizeof(shadowrun_globals.players));
+	shadowrun_network_reset();
+	shadowrun_mode_log("shop: %s with the shop: start $0, a pistol, no grenades and nothing on the map; "
+		"a kill $%d, a multikill $%d, %d deaths with no kill $%d once",
+		game_engine_has_teams() ? "Team Slayer" : "Slayer", SHADOWRUN_SLAYER_KILL_MONEY,
+		SHADOWRUN_SLAYER_MULTIKILL_MONEY, SHADOWRUN_SLAYER_DEATHS, SHADOWRUN_SLAYER_DEATHS_MONEY);
+}
+
+void game_engine_shadowrun_slayer_player_added(
+	long player_index)
+{
+	struct shadowrun_player *player = game_engine_shadowrun_slayer_shop() ? shadowrun_player_get(player_index) : NULL;
+
+	if (player)
+		csmemset(player, 0, sizeof(*player));
+}
+
+void game_engine_shadowrun_slayer_killed(
+	long killing_player_index,
+	long dead_player_index,
+	boolean friendly_fire)
+{
+	struct shadowrun_player *dead;
+	struct shadowrun_player *killer;
+
+	if (!game_engine_shadowrun_slayer_shop() || network_game_distributed_client())
+		return;
+	dead = shadowrun_player_get(dead_player_index);
+	killer = killing_player_index != dead_player_index ? shadowrun_player_get(killing_player_index) : NULL;
+	if (killer && !friendly_fire && player_try_and_get(killing_player_index))
+	{
+		/* (Halo's statistics have counted this kill: more than one is a
+		multikill under way) */
+		boolean multikill = player_get(killing_player_index)->statistics.multiple_kills > 1;
+		long pay = multikill ? SHADOWRUN_SLAYER_MULTIKILL_MONEY : SHADOWRUN_SLAYER_KILL_MONEY;
+
+		killer->money += pay;
+		killer->kills++;
+		killer->deaths_without_kill = 0;
+		killer->deaths_paid = FALSE;
+		shadowrun_mode_log("shop: player %08lX killed player %08lX: $%ld%s, has $%ld", (unsigned long)killing_player_index,
+			(unsigned long)dead_player_index, pay, multikill ? " (a multikill)" : "", killer->money);
+	}
+	if (dead)
+	{
+		dead->deaths++;
+		dead->deaths_without_kill++;
+		if (dead->deaths_without_kill >= SHADOWRUN_SLAYER_DEATHS && !dead->deaths_paid)
+		{
+			dead->deaths_paid = TRUE;
+			dead->money += SHADOWRUN_SLAYER_DEATHS_MONEY;
+			shadowrun_mode_log("shop: player %08lX died %ld times with no kill: $%d, has $%ld", (unsigned long)dead_player_index,
+				dead->deaths_without_kill, SHADOWRUN_SLAYER_DEATHS_MONEY, dead->money);
+		}
+	}
+}
+
+/* port: what a Shadowrun game's listing says it plays to: the rounds to
+win, its map's once it runs, the prototypes' 7 in its lobby */
+long game_engine_shadowrun_listed_rounds_to_win(
+	void)
+{
+	return game_engine_shadowrun_running() ? shadowrun_globals.settings.rounds_to_win :
+		shadowrun_default_settings.rounds_to_win;
+}
+
 /* port: the rounds a team needs to win the game (its globals' 0x98), 0
 without its game type: what a listing says it plays to, the variant's
 score being unused */
@@ -1611,7 +1789,7 @@ long game_engine_shadowrun_rounds_to_win(
 long game_engine_shadowrun_money(
 	long player_index)
 {
-	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	return player ? player->money : 0;
 }
@@ -1620,7 +1798,7 @@ void game_engine_shadowrun_set_money(
 	long player_index,
 	long money)
 {
-	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	if (player)
 		player->money = money;
@@ -1629,7 +1807,7 @@ void game_engine_shadowrun_set_money(
 long game_engine_shadowrun_magic_kills(
 	long player_index)
 {
-	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	return player ? player->magic_kills : 0;
 }
@@ -1653,6 +1831,28 @@ boolean game_engine_shadowrun_resurrect(
 	round_player->resurrect_position = *position;
 	player_get(player_index)->respawn_timer = 0;
 	return TRUE;
+}
+
+/* port: the time the HUD's round clock counts from: this machine's game
+time on the host (and in a game of its own); on a network client, the
+host's, as the phases' start times are: the host's latest tick it has heard
+and half the way back (network_distributed.c). A client's own clock can
+run ahead of the host's (a slow host, long frames), and its round clock ran
+out while the host's had a minute left (Punny's v0.2 test report). Without
+a word from the host yet, its own */
+static long game_engine_shadowrun_hud_time(
+	void)
+{
+	extern long distributed_latest_host_time(void);
+	extern real distributed_own_round_trip_ticks(void);
+	long host_time;
+
+	if (!network_game_distributed_client())
+		return game_time_get();
+	host_time = distributed_latest_host_time();
+	if (host_time == NONE)
+		return game_time_get();
+	return host_time + (long)(distributed_own_round_trip_ticks() * 0.5f);
 }
 
 boolean game_engine_shadowrun_hud_state(
@@ -1685,7 +1885,7 @@ boolean game_engine_shadowrun_hud_state(
 	{
 		end = shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND;
 	}
-	state->ticks_left = end - game_time_get();
+	state->ticks_left = end - game_engine_shadowrun_hud_time();
 	state->overtime = state->phase == 0 && shadowrun_globals.overtime;
 	state->artifact_taken = shadowrun_globals.artifact_taken;
 	state->capturing = shadowrun_globals.capturing;
@@ -1806,7 +2006,7 @@ boolean game_engine_shadowrun_network_player(
 	long player_index,
 	struct shadowrun_network_player *player)
 {
-	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *round_player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	if (!round_player)
 		return FALSE;
@@ -1824,7 +2024,7 @@ void game_engine_shadowrun_network_set_player(
 	long player_index,
 	struct shadowrun_network_player const *player)
 {
-	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *round_player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	if (!round_player)
 		return;
@@ -1958,7 +2158,7 @@ struct game_engine shadowrun_engine =
 	shadowrun_engine_player_may_spawn,
 };
 
-/* port: (a test's walk, port/linux/game/shadowrun_test_carry.c) the first
+/* port: (a test's walk, port/common/modes/shadowrun/game/shadowrun_test_carry.c) the first
 capture point's position; FALSE when the map has none */
 boolean game_engine_shadowrun_capture_point_position(
 	real_point3d *point)

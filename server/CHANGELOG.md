@@ -11,6 +11,131 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- Custom game types are easier to find. The control panel has a Game
+  types tab: make one from a built-in, change every setting with real
+  controls, delete it, or import a file saved by the game. Play and the
+  playlist editor offer yours beside the built-ins.
+- The server writes an example, `admin/gametypes/example_snipers.toml`,
+  at its first start, and `playlists/custom_game_types.txt` plays it. The
+  download has the `docs` folder its README links to, and
+  [playlists.md](docs/playlists.md#custom-game-types) has the steps for a
+  server you reach by SSH.
+- The Linux download has `start-server.sh`, like Windows'
+  `start-server.bat`: the playlist and the name at its top, and the folder
+  it is in is the data folder.
+- The start-up lines say where playlists and game types live, and `help`
+  lists them in groups of their own (`help gametypes`, `help playlists`).
+- An easier first setup. The setup link no longer runs out after a day,
+  and the SSH tunnel's command is printed under it. Passwords are 8
+  characters or more. A login lasts 12 hours idle, 7 days at most. A panel
+  on a LAN or Tailscale address is plain HTTP without
+  `HALO_DEDICATED_CONTROL_TLS=off`; a public address, or every address
+  (`0.0.0.0`), is still HTTPS only, and the panel still listens on this
+  machine only unless told otherwise. The Docker compose file has the
+  panel on, at the host's `127.0.0.1:8080`.
+- No browser on the server? `chupathingyce-server cmd sv_setup_start`
+  ends the first-run wait. A console-only command asked through `cmd`
+  says so, in place of "your role does not allow this".
+- The second factor is one box in My account, with a QR code, and can be
+  turned off there. Turning it on gives eight recovery codes, each good
+  once. Its reminder no longer shows on a panel reached on this machine.
+- The server no longer makes `control_totp.key` beside the accounts file.
+  A key file set elsewhere (`HALO_DEDICATED_CONTROL_TOTP_KEY_FILE`) still
+  seals the second factors, and a server that has a `control_totp.key`
+  keeps using it. Going back to an older server with a second factor on:
+  delete the `v1 recovery` lines from `control_accounts.txt` first.
+
+## 0.9.3
+
+- Bots on a dedicated server, for playtesting: `HALO_MPBOTS_DEDICATED=true`
+  with `HALO_MPBOTS_COUNT=<n>` puts that many bots in the lobby, with a
+  slot kept free for the next person; one leaves as each person joins and
+  comes back when they go. The game list, `sv_status` and `/v1/status`
+  count people alone (the bots as `bots`, and `"bot": true` in
+  `/v1/players`), no game starts until a person is in, and a game everyone
+  left ends as before, so a server with only bots waits like an empty one.
+  Games with bots never go to Delta Stats. Off unless set; never on a
+  matchmaking server.
+- At the start the log says what the server plays, in one line: the game
+  and its files (Halo 3, MCC files), the playlist and its title, how many
+  games, the most players, and the bots.
+- `sv_status` says which game the server plays and from which files
+  (`game: Halo 2 (Xbox files)`), and the playlist's title when it has one.
+  `/v1/status` has them as `game`, `files` and
+  `playlist_title`.
+- On a Halo 2 or Halo 3 server, a map that isn't there is named with the
+  folder the server really reads (`maps_halo3_mcc`, or MCC's own).
+- Quieter logs: no line about dynamic lights every few seconds, or about
+  the sound mixer every minute, on a server that draws and plays nothing;
+  a router with no UPnP is said once, not every game; and Halo 2 and Halo
+  3 servers no longer say "no such setting display.hud_scale".
+- The quick start has a part on Halo 2 and Halo 3 servers: the build, the
+  files, the settings, the playlists, and how much memory they take.
+- `delta_only`: a server can take Delta players alone. A game without
+  Delta is told "Delta players only here. Get Chupathingy:
+  chupathingy.org" and dropped a few seconds later. Off unless set.
+- One ban list for all your servers: `HALO_DEDICATED_SHARED_BANS` points
+  several servers at one shared bans file. `sv_ban_shared` (and the panel's
+  Ban dialog) bans a machine on all of them, by hardware id, address and
+  Delta proofs; `name=` rules in the file work everywhere; `sv_unban G...`
+  lifts a ban on all of them. Safe with several servers writing at once.
+- Join history: with `join_history` on, each player who joins or changes
+  their name is kept in `join_history.txt` (name, hardware id, address,
+  client and version), readable by the server's account alone, for 90 days
+  (`join_history_days`). `sv_history` and the panel's History tab show
+  every name a machine used and every machine a name was used from.
+  Addresses show only as tags. Off unless set.
+- An original Xbox on a PAL (50 Hz) TV is no longer kicked and banned for a
+  speed hack: its game runs at 60/50 of time, which the server now allows
+  for an Xbox. Real speed hacks, on an Xbox or anything else, are still
+  caught.
+- Reserved names: a player can't take a name that passes for the server's
+  (BOT or SERVER as a word, its bots' names, its own name, or a name in
+  `reserved_names.txt`). They are told why and kicked, as the name filter
+  kicks. On by default; `reserved_names = false` turns it off.
+- `team_damage_kick`: hits on teammates in one game that kick a player,
+  warned one short of it, as `betrayal_kick` does for kills. Off by default.
+- The combat log: each kill (the weapon, distance, time to kill, shots and
+  hits, the aim just before) and each player's minute (accuracy, headshots,
+  fire rate against the weapon's), every join and leave, each machine's
+  hit reports and why any were refused, and each game's scoreboard in
+  `logs/combat.log`, one JSON object a line, a file a day kept 90 days
+  (`combat_log_days`), readable by the server's account only. On by
+  default; `combat_log = false` turns it off. [docs/combat.md](docs/combat.md)
+- Combat flags: play no weapon could make (fire faster than the weapon,
+  damage past one hit's, a kill with no shot, from past the weapon's range,
+  kills faster than the weapon again and again, an aim snap onto a head),
+  and hit reports no honest client sends (nearly every hit a headshot, many
+  refused, hits through walls from afar, more kills a minute than anyone
+  makes), each written to the combat log and `cheaters.txt`. A flag does
+  nothing more unless its rule is given an action (kick or ban).
+- Stricter checks of the hits clients report, each a setting and each off
+  by default: a headshot checked against the server's own copy of the
+  target, each hit paid for by a shot the server saw,
+  each explosion on the path of a real projectile, hits outside the
+  player's aim refused, melee blows from behind judged by where the server
+  has the striker, and the hit rate and burst made tighter.
+  [docs/combat.md](docs/combat.md#stricter-checks-of-hit-reports)
+- `help` (and `sv_help`) lists the commands by task, with an example for
+  each; `help maps` or `help kick` shows one part. `--help` is grouped the
+  same way.
+- At start the server says how to reach it: where to type commands, the
+  control panel's address and where its token is.
+- `chupathingyce-server cmd <command>` sends a command to the server
+  running from the same data folder, with no token to copy. The control
+  token is kept in `control_token.txt`, readable by the server's account
+  alone: `chupathingyce-server token` shows it, `token reset` makes a new
+  one, and the running server takes it at once.
+- Error messages say what to do next: which list to look at, which help to
+  read, or which setting to change.
+- `welcome_everyone`: when on, the welcome reaches every player, Custom
+  Edition and OpenCE players too, and `ce_welcome` and
+  `opence_welcome_text` take its place for theirs when set. Off unless set,
+  so running servers keep what they do; a new server set up in the control
+  panel has it on.
+- The control panel's Log tab has a box to run a command, and the account
+  pages use plainer words.
+- A quick start for running your own server: [docs/quickstart.md](docs/quickstart.md).
 - As a game starts, the log says how long each machine took to load the
   map, then the whole wait and which machine everyone waited for (the server
   itself when it took longest). A machine left out for still loading is
@@ -18,11 +143,36 @@ gets "No server changes listed." Each version with release notes in
 - Lua scripts written for SAPP run on the server: put them in `sapp/lua`
   and load them with `lua_load` (on the console, or in `sapp/init.txt`).
   Nothing runs until you load one. See [docs/lua.md](docs/lua.md).
+  Server scripts and players' Chimera scripts talk over rcon, as on Custom
+  Edition ([docs/lua.md](docs/lua.md#scripts-rcon)).
+- Matchmaking servers: `HALO_DEDICATED_MATCHMAKING` names the site's
+  matchmaking playlists a linked server plays. It is then on no list and
+  lets in only the players of the match the site gives it, each with a
+  ticket. [docs/settings.md](docs/settings.md#the-server)
+- Enemy vehicle entry (OpenCE 1.0.9's rule): a game type's
+  `vehicles.enemy_vehicle_entry`, or `enemy_vehicle_entry` with
+  `enemy_vehicle_entry_override_gametype` for every map. Off by default.
+- Game types take Headhunter (`king.headhunter`) and the grenades each
+  player spawns with (`items.frag_grenades`, `items.plasma_grenades`).
+  [docs/playlists.md](docs/playlists.md)
+- Custom Edition players hear "game over" once, and their grenade counts
+  stop at 7 instead of wrapping.
 - The server also reads the game's new folders, `assets_halo/maps`,
   `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
   has them. It never moves a data folder's maps: `maps`, `maps_ce` and the
   others stay where they are and still play, so a data folder shared with
   older servers keeps working.
+- Server OPs: `sv_op` makes a player you trust an OP, with a code of their
+  own. They say `!op <code>` in the chat, in a Chupathingy game or an
+  OpenCE one, and can then `!kick`, `!ban`, `!mute` and `!unmute`.
+  `sv_deop` and `sv_ops` manage the list in `ops.txt`, which only the
+  server's account can read.
+- `chat_announcer` (`HALO_DEDICATED_CHAT_ANNOUNCER`): the chat repeats what
+  the announcer calls, such as "Player1 got a Double Kill!". Off by default.
+- A full server still answers the classic status query: the player rows
+  that fit are sent, instead of no answer at all.
+- A client's "ready" messages have a budget: four at once and one more each
+  second from a machine. A real client loses nothing; it asks again.
 
 ## 0.9.2c
 

@@ -283,7 +283,7 @@ static void help_render(
 {
 	static char const a_button[] = "%a-button";
 	struct menu_widget_look look;
-	float line, top;
+	float line, top, space;
 	short lines = 0;
 
 	/* (as the help widget draws it: its lines, the A button drawn in the
@@ -291,6 +291,7 @@ static void help_render(
 	if (!pc_menu_widget_look(SCREENS "help", &look) || !look.font)
 		return;
 	line = menu_text_line_height(look.font);
+	space = menu_text_width(look.font, "x x") - menu_text_width(look.font, "xx") + 2.0f;
 	top = look.y0 + look.text_y;
 	while (*help && top + (lines + 1) * line <= look.y1 + 0.5f)
 	{
@@ -308,16 +309,23 @@ static void help_render(
 
 				if (button)
 					*button = 0;
+				/* (a space after the button: the same gap as before it, to
+				the next word's first character) */
+				if (piece != text && *piece == ' ')
+				{
+					piece++;
+					x += space - (menu_text_end(look.font, piece) - menu_text_width(look.font, piece));
+				}
 				if (*piece)
 				{
 					size_t piece_length = strlen(piece);
 
 					menu_text(look.font, x, y, look.x1, y + line, 0, FALSE, look.text_color, piece);
-					/* (the width measured is the glyphs' alone: a space
-					before the button, which it leaves out, added back) */
-					x += menu_text_width(look.font, piece);
+					/* (to its last character's end: a space before the
+					button, which that leaves out, added back) */
+					x += menu_text_end(look.font, piece);
 					if (button && piece[piece_length - 1] == ' ')
-						x += menu_text_width(look.font, "x x") - menu_text_width(look.font, "xx") + 2.0f;
+						x += space;
 				}
 				if (!button)
 					break;
@@ -482,6 +490,13 @@ static void game_setup_render(
 	}
 	if (view.page == page)
 	{
+		short pass;
+
+		/* (the row focused drawn after the others, its frame on top: the
+		game type editor's rows are 24 apart and 28 high, and the next row
+		covered its bottom edge; the pointer's targets stay in the rows'
+		order) */
+		for (pass = 0; pass < 2; pass++)
 		for (slot = 0; slot < view.slot_count; slot++)
 		{
 			float top = rows_y + slot * spacing;
@@ -489,16 +504,22 @@ static void game_setup_render(
 
 			if (!view.shown[slot])
 				continue;
+			if (pass == 0)
+			{
+				if (view.arrows[slot])
+				{
+					/* (the value's half steps it, the label's is A) */
+					add_target(ROW_X + SPINNER_X - 12.0f, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
+				}
+				add_target(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
+			}
+			if (lit != (pass == 1))
+				continue;
 			/* (a row as its widgets draw it: row_0's picture, label and
 			spinner, or the value shown in its place) */
 			menu_screens_row(SCREENS "row_0", ROW_X, top, lit, view.label[slot], 0,
 				view.arrows[slot] ? view.value[slot] : NULL, 0, view.arrows[slot]);
-			if (view.arrows[slot])
-			{
-				/* (the value's half steps it, the label's is A) */
-				add_target(ROW_X + SPINNER_X - 12.0f, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
-			}
-			else if (view.value[slot][0])
+			if (!view.arrows[slot] && view.value[slot][0])
 			{
 				struct menu_widget_look look;
 				char const *shown;
@@ -507,7 +528,6 @@ static void game_setup_render(
 				if (pc_menu_widget_child(SCREENS "row_0", 2, &shown, &x, &y) && pc_menu_widget_look(shown, &look))
 					menu_widget_text(&look, ROW_X + x, top + y, 0, view.value[slot]);
 			}
-			add_target(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
 		}
 		help_render(view.help);
 	}

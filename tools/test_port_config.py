@@ -308,7 +308,6 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
-	shutil.copy(ROOT / "port/linux/include/ark_hooks.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_capacity.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_console_memory.h", source)
@@ -2310,13 +2309,76 @@ def test_rows_clips(program, directory, kind):
 	rows = row_values(output)
 	check(rows["clips.enabled"][0] == "UNAVAILABLE" and rows["clips.seconds"][0] == "UNAVAILABLE",
 		f"rows/clips unavailable: {rows}")
-	check("clips.enabled.note=CLIPS: NOT ON THIS SYSTEM|1" in output and
-		"clips.seconds.note=CLIPS: NOT ON THIS SYSTEM|1" in output, f"rows/clips unavailable: {output}")
+	check("clips.enabled.note=CLIPS: NOT AVAILABLE|1" in output and
+		"clips.seconds.note=CLIPS: NOT AVAILABLE|1" in output, f"rows/clips unavailable: {output}")
 	text = case.text()
 	case.run("rows", "change", "clips.enabled", "1", environment_extra=unavailable)
 	check(case.text() == text, "rows/clips unavailable: a step wrote the file")
 	_, output = case.run("rows", "change", "clips.enabled", "1")
 	check(row_values(output)["clips.enabled"][0] == "ON", f"rows/clips: {output}")
+
+
+def test_rows_game_list(program, directory, kind):
+	"""The setup screen's GAME LIST (launcher.game_list, its PLAY as rows or
+	a shelf): LIST by default and nothing written for it, a step SHELF and
+	the next LIST again, each written as its word; HALO_LAUNCHER_GAME_LIST
+	decides for a run over the file, and a word it doesn't know is said in
+	the log as the list. Only the builds with the setup screen have the row."""
+	case = Case(program, directory / "rows_game_list")
+	text = fresh_file(case, kind)
+	values, commented = value_lines(text, "game_list")
+	_, output = case.run("rows", "value", "launcher.game_list")
+	rows = row_values(output)
+	if rows.get("launcher.game_list") is None:
+		check(kind in ("android", "console"), f"rows/game_list/{kind}: no GAME LIST row")
+		return
+	check(not values and commented == ['# game_list = "list"'], f"rows/game_list/{kind}: new file has {values} {commented}")
+	shown, now, default, count = rows["launcher.game_list"]
+	check(shown == "LIST" and now == default and count == 2, f"rows/game_list/{kind}: {rows}")
+	_, output = case.run("rows", "change", "launcher.game_list", "1")
+	check(row_values(output)["launcher.game_list"][0] == "SHELF", f"rows/game_list/{kind}: step: {output}")
+	check(value_lines(case.text(), "game_list")[0] == ['game_list = "shelf"'], f"rows/game_list/{kind}: not written")
+	check(case.get("launcher.game_list")[0]["launcher.game_list"] == "shelf", f"rows/game_list/{kind}: not read back")
+	values, _ = case.run("get", "launcher.game_list", environment_extra={"HALO_LAUNCHER_GAME_LIST": "list"})
+	check(values["launcher.game_list"] == "list", f"rows/game_list/{kind}: the variable: {values}")
+	_, output = case.run("rows", "change", "launcher.game_list", "1")
+	check(row_values(output)["launcher.game_list"][0] == "LIST", f"rows/game_list/{kind}: step back: {output}")
+	check(value_lines(case.text(), "game_list")[0] == ['game_list = "list"'], f"rows/game_list/{kind}: back not written")
+	# (another word: said in the log, and PLAY stays the list, launcher.c's shelf_shown)
+	case.path.write_text(case.text().replace('game_list = "list"', 'game_list = "grid"'))
+	_, output = case.get("launcher.game_list")
+	check('launcher.game_list = "grid" is not "list" or "shelf"; using "list"' in output,
+		f"rows/game_list/{kind}: an unknown word: {output}")
+
+
+def test_rows_title_override(program, directory, kind):
+	"""A setting a title holds for the session (title_overrides.c's table,
+	config_override): ANTI-ALIASING shows the value in effect, can't be
+	stepped, chosen, accepted or reset meanwhile, says why in its note, and
+	config.toml is never written; cleared, the player's value is back."""
+	case = Case(program, directory / "rows_title_override")
+	fresh_file(case, kind)
+	case.path.write_text(case.text().replace('# anti_aliasing = ', 'anti_aliasing = "msaa4x"\n# anti_aliasing = ', 1))
+	text = case.text()
+	_, output = case.run("rows", "value", "display.anti_aliasing")
+	rows = row_values(output)
+	if rows.get("display.anti_aliasing") is None:
+		# (a build without the row: the consoles')
+		return
+	check(rows["display.anti_aliasing"][0] == "MSAA 4X", f"rows/title override: {rows}")
+	_, output = case.run("rows", "override", "display.anti_aliasing", "off", "OFF IN SPV3 ON THIS RENDERER",
+		"change", "display.anti_aliasing", "1", "choose", "display.anti_aliasing", "1",
+		"page", "display.anti_aliasing:2:0", "reset", "display.anti_aliasing", "note", "display.anti_aliasing")
+	rows = row_values(output)
+	check(rows["display.anti_aliasing"][0] == "OFF", f"rows/title override: {output}")
+	check("display.anti_aliasing.accept=0" in output and "choose=0" in output, f"rows/title override: {output}")
+	check("display.anti_aliasing.note=ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER|1" in output,
+		f"rows/title override: {output}")
+	check(case.text() == text, "rows/title override: config.toml was written")
+	_, output = case.run("rows", "override", "display.anti_aliasing", "off", "OFF IN SPV3 ON THIS RENDERER",
+		"clear", "display.anti_aliasing", "note", "display.anti_aliasing")
+	check(row_values(output)["display.anti_aliasing"][0] == "MSAA 4X", f"rows/title override cleared: {output}")
+	check("display.anti_aliasing.note=|0" in output, f"rows/title override cleared: {output}")
 
 
 def test_rows_preset_accept(program, directory, kind):
@@ -2800,8 +2862,8 @@ def test_audio_spatial(program, directory, defaults, kind):
 def test_rows_downloads(program, directory, kind):
 	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
 	playlists' maps, and a pick writes network.map_downloads alone; FROM
-	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, off by
-	default; network.playlist_downloads has none."""
+	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, ASK by
+	default (asked once, the first time); network.playlist_downloads has none."""
 	case = Case(program, directory / "rows_downloads")
 	text = fresh_file(case, kind)
 	_, output = case.run("rows", "value", "network.map_downloads", "network.map_downloads_from_host",
@@ -2812,7 +2874,7 @@ def test_rows_downloads(program, directory, kind):
 		return
 	check(rows["network.map_downloads"] == ("ASK", 0, 0, 3), f"rows/downloads: {rows}")
 	if rows["network.map_downloads_from_host"]:
-		check(rows["network.map_downloads_from_host"] == ("OFF", 0, 0, 3), f"rows/downloads: from host {rows}")
+		check(rows["network.map_downloads_from_host"] == ("ASK", 1, 1, 3), f"rows/downloads: from host {rows}")
 	# (a step: the older line commented out where it is, the choice decides)
 	older = with_lines(text, {"network.playlist_downloads": '"never"'})
 	case.path.write_text(older)
@@ -3751,9 +3813,10 @@ def test_rows_all(program, directory, kind):
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "value", key)
 		page_row = row_values(output).get(key)
-		_, output = case.run("rows", *(["allstep", key, "1"] * 50))
+		# (enough steps to come round: the mouse's sensitivities have 80)
+		_, output = case.run("rows", *(["allstep", key, "1"] * 100))
 		shown = re.findall(rf"^{re.escape(key)}\.allvalue=(.*)$", output, re.M)
-		check(len(shown) == 50 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		check(len(shown) == 100 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
 		check(listed[key][2] in shown, f"all/{kind}/{key}: its values don't come round to {listed[key][2]}: {shown}")
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "allstep", key, "1")
@@ -3865,7 +3928,9 @@ def menu_controls_lists():
 	"""port/linux/game/menu_controls.c's settings (the overlay's Controls
 	page): key -> its values ("%25:200:5" a percent's, as fractions)"""
 	text = (ROOT / "port/linux/game/menu_controls.c").read_text()
-	macros = dict(re.findall(r'^#define (\w+) "([^"]*)"$', text, re.M))
+	# (a macro's string may go on over lines: "a|b" \ "c")
+	macros = {name: "".join(re.findall(r'"([^"]*)"', value)) for name, value in
+		re.findall(r'^#define (\w+) ((?:\\\n\s*)?"[^"]*"(?: \\\n\s*"[^"]*")*)$', text, re.M)}
 	body = text[text.index("static struct setting const settings[] ="):]
 	body = body[:body.index("\n};")]
 	lists = {}
@@ -4025,7 +4090,7 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_value_lists_agree):
+				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")

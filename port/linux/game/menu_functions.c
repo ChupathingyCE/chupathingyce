@@ -71,6 +71,7 @@ their handlers open opens.
 #include "../src/update.h"
 #ifdef HALO_GUIDE
 #include "halo_menu_screens.h"
+#include "halo_ui_map_list.h"
 #endif
 #include "networking/network_connection.h"
 /* (the game list's filter and the campaign levels: every build) */
@@ -175,7 +176,8 @@ void pc_menu_game_data_function_invoke(struct widget_instance *widget, long func
 
 /* ---------- constants */
 
-#define MAXIMUM_STRINGS 64
+/* (the mouse's sensitivities: 80) */
+#define MAXIMUM_STRINGS 96
 /* the PC version's custom activation event (this engine never sends it) */
 #define EVENT_CUSTOM_ACTIVATION 32
 #define BUTTON_A 0
@@ -1260,9 +1262,10 @@ static void settings_help(struct widget_instance *list)
 
 		if (row && (!strcmp(row->name, "op_ray_tracing") || !strcmp(row->name, "op_rt_quality")))
 			note = halo_ml_setting_note("display.ray_tracing");
-		/* (MODERN LIGHTING's own row, where its page has no RAY TRACING) */
-		else if (row && !strcmp(row->name, "op_link_lighting") && !halo_ml_ray_tracing_shown())
-			note = "Glow. Off looks like the Xbox.";
+		/* (MODERN LIGHTING's own row, where ray tracing runs: OpenGL on
+		64-bit Linux, a GPU with it; elsewhere its help says glow) */
+		else if (row && !strcmp(row->name, "op_link_lighting") && halo_ml_ray_tracing_support(TRUE) > 0)
+			note = "Ray tracing and glow. Off looks like the Xbox.";
 		if (note)
 		{
 			help_wrapped(lighting_help, note, NUMBEROF(lighting_help));
@@ -1810,6 +1813,31 @@ the seven rows' (FRAME_ORDERS) the Xbox's five of the button settings */
 #define PROFILE_GAMEPAD_FRAME 2
 #define PROFILE_FIRST_LAYOUT_FRAME 7
 
+/* Halo PC's pictures for the rows the Xbox's map has none for, by their
+frames: VIDEO's monitor, AUDIO's speakers, NETWORK's tower and SAVE's tower
+with an arrow, from the player's Custom Edition ui.map
+(ui_map_list_profile_picture_index); NONE for a row that keeps its own */
+static short const profile_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6, 8 };
+
+/* the picture's frame made Halo PC's picture of its row, when the row has
+one (pc_frames, by frame) and the player's files have it: its own frame
+(blank, or the Xbox's picture) otherwise */
+static void profile_pc_picture(struct widget_instance *picture, short const *pc_frames, short count)
+{
+	short frame = picture->animation.current_frame_index;
+	short pc_frame;
+
+	if (frame < 0 || frame >= count || pc_frames[frame] == NONE)
+		return;
+#ifdef HALO_GUIDE
+	pc_frame = ui_map_list_profile_picture_index(pc_frames[frame]);
+#else
+	pc_frame = NONE;
+#endif
+	if (pc_frame != NONE)
+		picture->animation.current_frame_index = pc_frame;
+}
+
 /* "port gamepad layout preview" (the picture's own): on CONTROLS' row, the
 edited profile's button settings */
 static void profile_gamepad_layout(struct widget_instance *picture)
@@ -1817,6 +1845,7 @@ static void profile_gamepad_layout(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 	short frame = picture->animation.current_frame_index;
 
+	profile_pc_picture(picture, profile_pc_frames, (short)NUMBEROF(profile_pc_frames));
 	if (frame == PROFILE_GAMEPAD_FRAME ||
 		(frame >= PROFILE_FIRST_LAYOUT_FRAME && frame < PROFILE_FIRST_LAYOUT_FRAME + _button_preset_bumper_jumper))
 	{
@@ -1838,8 +1867,12 @@ the rows after it keep their frames and words
 (pc_menu_settings_description_index, below) */
 #define CHUPATHINGY_FIRST_LAYOUT_FRAME 9
 
-/* ABOUT's row (the picture's frame for it is blank): this build and the
-project, in the picture's place (its about_text) */
+/* Halo PC's pictures for its rows (profile_pc_picture): VIDEO's monitor,
+AUDIO's speakers, and NETWORK's tower in place of the Xbox's System Link */
+static short const chupathingy_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6 };
+
+/* ABOUT's row (its picture the helmet, at the top): this build and the
+project, under the helmet (its about_text) */
 #define CHUPATHINGY_ABOUT_FRAME 7
 #define CHUPATHINGY_ABOUT_LENGTH 512
 
@@ -1970,7 +2003,7 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	chupathingy_about_version(about, version, first, sizeof(first));
@@ -1978,15 +2011,8 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 		"%s\r\n"
 		"%s\r\n"
 		"\r\n"
-		"By Milenko and contributors.\r\n"
-		"\r\n"
-		"A fan-made port of the Halo: Combat\r\n"
-		"Evolved decompilation. Not affiliated\r\n"
-		"with Microsoft or Bungie.\r\n"
-		"\r\n"
 		"Free software under the GPL-3.0.\r\n"
-		"stats.chupathingy.org\r\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		first, platform);
 	for (index = 0; text[index] && index < CHUPATHINGY_ABOUT_LENGTH - 1; index++)
 		wide[index] = (wchar_t)(unsigned char)text[index];
@@ -2021,23 +2047,30 @@ void pc_menu_settings_about_text(char *text, int size)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	snprintf(text, (size_t)size,
 		"Chupathingy %s\n"
 		"%s\n"
 		"\n"
-		"By Milenko and contributors.\n"
-		"\n"
-		"A fan-made port of the Halo: Combat\n"
-		"Evolved decompilation. Not affiliated\n"
-		"with Microsoft or Bungie.\n"
-		"\n"
 		"Free software under the GPL-3.0.\n"
-		"stats.chupathingy.org\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		version, platform);
+}
+
+/* the overlay's SETTINGS (menu_settings.c): Halo PC's picture of a row, by
+its frame, as the widgets' picture shows it (profile_pc_picture): a frame
+for ui_map_list_picture, or NONE for the row's own */
+short pc_menu_settings_pc_frame(short frame)
+{
+	if (frame < 0 || frame >= (short)NUMBEROF(chupathingy_pc_frames) || chupathingy_pc_frames[frame] == NONE)
+		return NONE;
+#ifdef HALO_GUIDE
+	return ui_map_list_profile_picture_index(chupathingy_pc_frames[frame]);
+#else
+	return NONE;
+#endif
 }
 
 short pc_menu_settings_gamepad_frame(void)
@@ -2074,6 +2107,7 @@ static void chupathingy_settings_picture(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 
 	chupathingy_settings_about(picture);
+	profile_pc_picture(picture, chupathingy_pc_frames, (short)NUMBEROF(chupathingy_pc_frames));
 	if (picture->animation.current_frame_index == PROFILE_GAMEPAD_FRAME)
 	{
 		if (profile && profile->controller_settings.button_preset >= _button_preset_bumper_jumper)
@@ -4435,8 +4469,8 @@ with), its most players, its listing and password, the game type (left and
 right choose another, Y or A edits it), and the host's rules of config.toml
 (network.team_change and its margin, network.chat_filter,
 network.block_mouse_aim_assist, network.allow_player_names,
-network.allow_follow_camera, network.air_turn_aim, network.opence_welcome,
-and the internet play port, network.tunnel_port, last), written as START
+network.allow_follow_camera, network.air_turn_aim, network.item_respawn,
+network.host_spectates, network.opence_welcome, and the internet play port, network.tunnel_port, last), written as START
 GAME (A) opens the lobby.
 The host's rules are a nested list, as the settings screens' are: HOST
 RULES opens it, with its own title, and B goes back out of it. B leaves them as they were.
@@ -4469,8 +4503,17 @@ gametype's choice did) */
 #define HOST_MESSAGE_DURATION 4000
 /* the internet play ports offered (0: the game picks one), and the one set */
 static long const host_ports[] = { 0, 2302, 2303, 2304, 2305, 2306, 2307, 2308, 2309, 2310 };
+/* a port PORT keeps: 0 (the game picks one) or 1024 to 65535. One under
+1024, which Linux keeps for administrators (a hand-edited config.toml's), is
+0, and START writes it so */
+static long host_port_usable(long port)
+{
+	return port >= 1024 && port <= 65535 ? port : 0;
+}
 /* (network.team_change's words: off first, the default, as on the Xbox) */
 static char const *const host_team_changes[] = { "off", "balanced", "allow" };
+/* (network.item_respawn's seconds offered: 0, the default, the map's own) */
+static short const host_item_respawns[] = { 0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180 };
 /* the bots' words (mpbots.skill's, mpbots.teams' and mpbots.routes', as
 port_config.c has them), and the most of them (mpbots.count) */
 static char const *const host_bot_skills[] = { "easy", "normal", "heroic", "legendary" };
@@ -4500,6 +4543,8 @@ enum
 	_host_row_player_names,
 	_host_row_follow_camera,
 	_host_row_air_turn_aim,
+	_host_row_item_respawn,
+	_host_row_host_spectates,
 	_host_row_opence_welcome,
 	/* (the host's rules' last: the internet play port, which few need) */
 	_host_row_port,
@@ -4522,7 +4567,7 @@ static wchar_t const *const host_row_labels[NUMBER_OF_HOST_ROWS] =
 {
 	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"GAME TYPE:", L"TEAM SWITCHING:",
 	L"TEAM SWITCH MARGIN:", L"CHAT FILTER:", L"MOUSE AIM ASSIST:", L"PLAYER NAMES:",
-	L"FOLLOW CAMERA:", L"180 GLITCH:", L"LEGACY WELCOME:", L"PORT:", L"BOTS:", L"SKILL:", L"TEAMS:", L"VEHICLES:",
+	L"FOLLOW CAMERA:", L"180 GLITCH:", L"ITEM RESPAWN:", L"HOST SPECTATES:", L"LEGACY WELCOME:", L"PORT:", L"BOTS:", L"SKILL:", L"TEAMS:", L"VEHICLES:",
 	L"ROUTES:", L"PUBLIC GAMES:", L"BOTS:", L"HOST RULES", L"START GAME",
 };
 
@@ -4555,6 +4600,8 @@ static struct
 	boolean player_names;
 	boolean follow_camera;
 	boolean air_turn_aim;
+	short item_respawn;
+	boolean host_spectates;
 	boolean opence_welcome;
 	long port;
 	/* the bots: mpbots.count, and the places of mpbots.skill, mpbots.teams
@@ -4585,7 +4632,7 @@ static struct
 	struct game_variant base_variant;
 	struct game_variant_options base_options;
 #endif
-} host_setup = { NULL, 0, 1, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, 0, 0, 1, 0, TRUE, 0, FALSE };
+} host_setup = { NULL, 0, 1, TRUE, FALSE, FALSE, FALSE, FALSE, 0, FALSE, FALSE, 0, 0, 1, 0, TRUE, 0, FALSE };
 
 long config_integer(char const *name);
 
@@ -4756,8 +4803,10 @@ static void host_setup_read(void)
 	host_setup.player_names = config_boolean("network.allow_player_names") != 0;
 	host_setup.follow_camera = config_boolean("network.allow_follow_camera") != 0;
 	host_setup.air_turn_aim = config_boolean("network.air_turn_aim") != 0;
+	host_setup.item_respawn = (short)PIN(config_integer("network.item_respawn"), 0, 600);
+	host_setup.host_spectates = config_boolean("network.host_spectates") != 0;
 	host_setup.opence_welcome = config_boolean("network.opence_welcome") != 0;
-	host_setup.port = PIN(config_integer("network.tunnel_port"), 0, 65535);
+	host_setup.port = host_port_usable(config_integer("network.tunnel_port"));
 	host_bots_read(FALSE);
 }
 
@@ -4909,6 +4958,15 @@ static boolean host_setup_value(short row, wchar_t *text)
 	case _host_row_air_turn_aim:
 		ustrncpy(text, host_setup.air_turn_aim ? L"FIXED" : L"XBOX", ROW_TEXT_LENGTH - 1);
 		return TRUE;
+	case _host_row_item_respawn:
+		if (host_setup.item_respawn)
+			usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d S", host_setup.item_respawn);
+		else
+			ustrncpy(text, L"MAP'S", ROW_TEXT_LENGTH - 1);
+		return TRUE;
+	case _host_row_host_spectates:
+		ustrncpy(text, host_setup.host_spectates ? L"ON" : L"OFF", ROW_TEXT_LENGTH - 1);
+		return TRUE;
 	case _host_row_opence_welcome:
 		ustrncpy(text, host_setup.opence_welcome ? L"ON" : L"OFF", ROW_TEXT_LENGTH - 1);
 		return TRUE;
@@ -4982,7 +5040,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_password:
 		return L"Required to join from the game list.";
 	case _host_row_port:
-		return host_help_with_status(L"The UDP port for hosting. Forward it if friends can't join.",
+		return host_help_with_status(L"The port your game uses.",
 			with_status, NUMBEROF(with_status));
 	case _host_row_game_type:
 		if (hosting_cooperative())
@@ -4991,7 +5049,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_team_change:
 		return host_setup.team_change == 1 ? L"Players can change teams within the margin." :
 			host_setup.team_change == 2 ? L"Players can change teams at any time." :
-			L"Players keep the team they joined, as on the Xbox.";
+			L"Players keep the team they joined.";
 	case _host_row_team_change_margin:
 		return L"How uneven the teams can get.";
 	case _host_row_chat_filter:
@@ -5001,13 +5059,18 @@ static wchar_t const *host_setup_help(short row)
 			L"Each player's own aim assist setting decides.";
 	case _host_row_player_names:
 		return host_setup.player_names ? L"Players can show names above heads." :
-			L"Names show only on the player aimed at, as on the Xbox.";
+			L"Names show only on the player you aim at.";
 	case _host_row_follow_camera:
 		return host_setup.follow_camera ? L"Players can watch a teammate while they respawn." :
-			L"Only the death camera while you wait, as on the Xbox.";
+			L"Only the death camera while you wait.";
 	case _host_row_air_turn_aim:
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
-			L"Mid-air turn shots leave at an angle, as on the Xbox.";
+			L"Mid-air turn shots leave at an angle.";
+	case _host_row_item_respawn:
+		return host_setup.item_respawn ? L"Weapons and powerups respawn this often." :
+			L"Weapons and powerups respawn as the map sets.";
+	case _host_row_host_spectates:
+		return host_setup.host_spectates ? L"You watch and never spawn." : L"You play in your game.";
 	case _host_row_opence_welcome:
 		return host_setup.opence_welcome ? L"Legacy players get one line about Chupathingy." :
 			L"Legacy players get no line from you.";
@@ -5109,6 +5172,18 @@ static boolean host_setup_change(short row, short direction)
 	case _host_row_air_turn_aim:
 		host_setup.air_turn_aim = !host_setup.air_turn_aim;
 		return TRUE;
+	case _host_row_item_respawn:
+		/* (a value set by hand between the steps goes to the next) */
+		for (index = 0; index < NUMBEROF(host_item_respawns) - 1 && host_item_respawns[index] < host_setup.item_respawn;
+			index++)
+			;
+		if (host_item_respawns[index] != host_setup.item_respawn && direction > 0)
+			index--;
+		host_setup.item_respawn = host_item_respawns[host_step(index, NUMBEROF(host_item_respawns), direction)];
+		return TRUE;
+	case _host_row_host_spectates:
+		host_setup.host_spectates = !host_setup.host_spectates;
+		return TRUE;
 	case _host_row_opence_welcome:
 		host_setup.opence_welcome = !host_setup.opence_welcome;
 		return TRUE;
@@ -5198,8 +5273,11 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 	host_write("network.allow_player_names", host_setup.player_names ? "true" : "false");
 	host_write("network.allow_follow_camera", host_setup.follow_camera ? "true" : "false");
 	host_write("network.air_turn_aim", host_setup.air_turn_aim ? "true" : "false");
+	snprintf(text, sizeof(text), "%d", host_setup.item_respawn);
+	host_write("network.item_respawn", text);
+	host_write("network.host_spectates", host_setup.host_spectates ? "true" : "false");
 	host_write("network.opence_welcome", host_setup.opence_welcome ? "true" : "false");
-	snprintf(text, sizeof(text), "%ld", host_setup.port);
+	snprintf(text, sizeof(text), "%ld", host_port_usable(host_setup.port));
 	host_write("network.tunnel_port", text);
 	host_bots_write();
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
@@ -5256,9 +5334,13 @@ static void host_setup_defaults(void)
 		!strcmp(text, "true");
 	host_setup.air_turn_aim = config_default("network.air_turn_aim", text, sizeof(text)) &&
 		!strcmp(text, "true");
+	host_setup.item_respawn = config_default("network.item_respawn", text, sizeof(text)) ?
+		(short)PIN(atoi(text), 0, 600) : 0;
+	host_setup.host_spectates = config_default("network.host_spectates", text, sizeof(text)) &&
+		!strcmp(text, "true");
 	host_setup.opence_welcome = config_default("network.opence_welcome", text, sizeof(text)) &&
 		!strcmp(text, "true");
-	host_setup.port = config_default("network.tunnel_port", text, sizeof(text)) ? atol(text) : 0;
+	host_setup.port = config_default("network.tunnel_port", text, sizeof(text)) ? host_port_usable(atol(text)) : 0;
 	host_bots_read(TRUE);
 	multiplayer.maximum_players_index = HOST_DEFAULT_MAXIMUM_PLAYERS_INDEX;
 	multiplayer.game_private = host_starts_private(hosting_cooperative());
@@ -5291,7 +5373,7 @@ static short const host_page_fields[NUMBER_OF_HOST_PAGES][24] =
 	{
 		SERVER_GAMETYPE_WEAPON_SET, SERVER_GAMETYPE_LOADOUT, SERVER_GAMETYPE_PRIMARY_WEAPON,
 		SERVER_GAMETYPE_SECONDARY_WEAPON, SERVER_GAMETYPE_STARTING_EQUIPMENT, SERVER_GAMETYPE_MAP_WEAPONS,
-		SERVER_GAMETYPE_INFINITE_GRENADES, NONE
+		SERVER_GAMETYPE_INFINITE_GRENADES, SERVER_GAMETYPE_FRAG_GRENADES, SERVER_GAMETYPE_PLASMA_GRENADES, NONE
 	},
 	{
 		SERVER_GAMETYPE_VEHICLE_RESPAWN, SERVER_GAMETYPE_RED_VEHICLES, SERVER_GAMETYPE_RED_WARTHOG,
@@ -5308,7 +5390,11 @@ static short const host_page_fields[NUMBER_OF_HOST_PAGES][24] =
 /* (GENERAL's last, past its room in the table above; and the game modes
 layer's MODE and HARDCORE, docs/modes.md) */
 static short const host_general_more[] = { SERVER_GAMETYPE_ODDBALL_TRAIT_WITHOUT_BALL, SERVER_GAMETYPE_RACE_TYPE,
-	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_HARDCORE };
+	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER,
+	SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES, SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SPEED, SERVER_GAMETYPE_INFECTION_SKULL_DAMAGE,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_RESPAWN, SERVER_GAMETYPE_INFECTION_COUNTDOWN,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS, SERVER_GAMETYPE_HEADHUNTER, SERVER_GAMETYPE_HARDCORE };
 
 /* the base's values, for the settings the game type does not give */
 static void host_edit_base(void)
@@ -5333,7 +5419,7 @@ static long host_edit_value(short field)
 	if (host_setup.gametype.set[field])
 		return host_setup.gametype.values[field];
 	/* (the further options' settings: the base's own) */
-	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE)
+	if (server_gametype_field_is_mode_option(field))
 	{
 		return server_gametype_base_mode_value(PIN(host_setup.gametype.values[SERVER_GAMETYPE_BASE], 0,
 			server_builtin_count - 1), field);
@@ -5362,6 +5448,18 @@ static boolean host_edit_shown(short field)
 	/* (no Hardcore on a Bomb game type) */
 	case SERVER_GAMETYPE_HARDCORE:
 		return host_edit_engine() != SERVER_ENGINE_BOMB;
+	/* (a mode's own rows under MODE, while it is the mode: Gun Game's 3) */
+	case SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER:
+	case SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES:
+		return host_edit_value(SERVER_GAMETYPE_MODE) == 3;
+	/* (... and Infection's, 2) */
+	case SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES:
+	case SERVER_GAMETYPE_INFECTION_ZOMBIE_SPEED:
+	case SERVER_GAMETYPE_INFECTION_SKULL_DAMAGE:
+	case SERVER_GAMETYPE_INFECTION_ZOMBIE_RESPAWN:
+	case SERVER_GAMETYPE_INFECTION_COUNTDOWN:
+	case SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS:
+		return host_edit_value(SERVER_GAMETYPE_MODE) == 2;
 	}
 	if (field >= SERVER_GAMETYPE_RED_WARTHOG && field <= SERVER_GAMETYPE_RED_GUN_TURRET)
 		return host_edit_value(SERVER_GAMETYPE_RED_VEHICLES) == SERVER_VEHICLES_CUSTOM;
@@ -5400,7 +5498,9 @@ static wchar_t const *host_edit_label(short field, wchar_t *text)
 	case SERVER_GAMETYPE_SCORE_LIMIT:
 		return host_edit_engine() == SERVER_ENGINE_CTF ? L"CAPTURES TO WIN:" :
 			host_edit_engine() == SERVER_ENGINE_RACE ? L"LAPS TO WIN:" :
-			host_edit_engine() == SERVER_ENGINE_SLAYER ? L"KILLS TO WIN:" : L"MINUTES TO WIN:";
+			host_edit_engine() == SERVER_ENGINE_SLAYER ? L"KILLS TO WIN:" :
+			host_edit_engine() == SERVER_ENGINE_KING && host_edit_value(SERVER_GAMETYPE_HEADHUNTER) ? L"SKULLS TO WIN:" :
+			L"MINUTES TO WIN:";
 	case SERVER_GAMETYPE_PLAYERS_ON_RADAR: return L"PLAYERS ON TRACKER:";
 	case SERVER_GAMETYPE_OBJECTIVES: return L"OBJECTIVES:";
 	case SERVER_GAMETYPE_RED_VEHICLES: return host_edit_value(SERVER_GAMETYPE_TEAMS) ? L"RED VEHICLES:" : L"VEHICLES:";
@@ -5453,6 +5553,9 @@ static boolean host_edit_value_text(short field, wchar_t *text)
 			ustrncpy(text, L"UNLIMITED", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_TIME_LIMIT)
 			ustrncpy(text, L"NONE", ROW_TEXT_LENGTH - 1);
+		else if (!value && field == SERVER_GAMETYPE_SCORE_LIMIT && host_edit_engine() == SERVER_ENGINE_KING &&
+			host_edit_value(SERVER_GAMETYPE_HEADHUNTER))
+			ustrncpy(text, L"NO SKULL LIMIT", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_VEHICLE_RESPAWN)
 			ustrncpy(text, L"NEVER", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_CTF_SINGLE_FLAG_TIME)
@@ -5490,6 +5593,8 @@ static void host_edit_help(short field, wchar_t *text, short size)
 		{ SERVER_GAMETYPE_PRIMARY_WEAPON, L"Everyone spawns with this weapon." },
 		{ SERVER_GAMETYPE_SECONDARY_WEAPON, L"Everyone spawns with this second weapon." },
 		{ SERVER_GAMETYPE_MAP_WEAPONS, L"Weapons placed on the map." },
+		{ SERVER_GAMETYPE_FRAG_GRENADES, L"Frag grenades everyone spawns with." },
+		{ SERVER_GAMETYPE_PLASMA_GRENADES, L"Plasma grenades everyone spawns with." },
 		{ SERVER_GAMETYPE_RED_VEHICLES, L"Red's vehicles." },
 		{ SERVER_GAMETYPE_BLUE_VEHICLES, L"Blue's vehicles." },
 		{ SERVER_GAMETYPE_PLAYERS_ON_RADAR, L"Which players the motion tracker shows." },
@@ -5723,7 +5828,7 @@ static boolean host_edit_save(struct widget_instance *widget, boolean *widget_de
 	}
 	if (gametype_files_save(&host_setup.gametype, NULL, 0) == NONE)
 	{
-		host_message(L"Could not save the game type. See debug.txt.");
+		host_message(L"Could not save the game type.");
 		return FALSE;
 	}
 	server_gametype_variant_build(&host_setup.gametype, &variant, &options);
@@ -6904,6 +7009,19 @@ void pc_menu_profiles_row(short item, char *text, int size)
 	game_report_utf8((unsigned short const *)wide, ROW_TEXT_LENGTH, text, size);
 }
 
+short pc_menu_profiles_row_kind(short item)
+{
+	return item < profile_list.count ? _menu_profile_row_profile :
+		item == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+}
+
+short pc_menu_profiles_row_color(short item)
+{
+	if (item < 0 || item >= profile_list.count)
+		return NONE;
+	return (short)PIN(profile_list.profiles[item].primary_color_index, 0, COLOR_COUNT - 1);
+}
+
 /* the card of the row chosen */
 void pc_menu_profiles_card(struct menu_profile_card *card)
 {
@@ -6913,8 +7031,7 @@ void pc_menu_profiles_card(struct menu_profile_card *card)
 	card->color = NONE;
 	card->level = NONE;
 	card->difficulty = NONE;
-	card->kind = chosen < profile_list.count ? _menu_profile_row_profile :
-		chosen == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+	card->kind = pc_menu_profiles_row_kind(chosen);
 	if (card->kind == _menu_profile_row_profile)
 	{
 		struct player_profile *profile = &profile_list.profiles[chosen];
@@ -6925,6 +7042,7 @@ void pc_menu_profiles_card(struct menu_profile_card *card)
 		card->color = (short)PIN(profile->primary_color_index, 0, COLOR_COUNT - 1);
 		card->level = (short)PIN(profile->last_single_player_map_played, 0, NUMBER_OF_SINGLE_PLAYER_LEVELS - 1);
 		card->inverted = profile->controller_settings.invert_look != 0;
+		card->button_preset = profile->controller_settings.button_preset;
 		player_profile_get_highest_completed_solo_level(profile, &level, &difficulty);
 		if (level != NONE)
 			card->difficulty = difficulty;
@@ -7361,6 +7479,12 @@ static struct
 {
 	short state;
 	boolean campaign;
+	/* the item has one map: the screen opened is skipped, that map chosen
+	there once it is up (workshop_play_choose_only_map), once */
+	boolean only_map;
+	/* the screen that map was chosen on, until the one after it is up
+	(workshop_play_drop_skipped) */
+	long skipped;
 	char item[32];
 	unsigned long time;
 	/* when the main menu was first seen back (0: not yet) */
@@ -7383,9 +7507,15 @@ long ui_widget_port_active_screen_tag(void);
 boolean ui_widget_port_screen_shown_or_behind(long tag);
 boolean ui_widget_port_open_screen(char const *name);
 boolean browser_screen_create_game(void);
+boolean ui_widget_port_screen_press(short button);
+boolean ui_widget_port_map_select_up(void);
+short ui_widget_port_map_select_count(void);
+short ui_widget_port_mcc_campaign_count(void);
+char const *ui_widget_port_mcc_campaign_level(short row);
 void main_screen_shell_load(void);
 boolean ui_widget_port_history_set(long const *screens, short count, long opened);
 long ui_widget_port_history_top(void);
+boolean ui_widget_port_history_drop_top(long screen);
 char const *pc_menus_main_menu_name(void);
 
 /* back from the screen PLAY opened goes where it goes from the menus'
@@ -7475,7 +7605,56 @@ static void workshop_play_unpin(void)
 		platform_log("Workshop: PLAY's item %s no longer leads the map lists", workshop_play.item);
 	workshop_play.pinned = FALSE;
 	workshop_play.screen = NONE;
+	workshop_play.skipped = NONE;
 	mcc_maps_set_first_item(NULL);
+}
+
+/* an item of one map: its map chosen on the screen opened, as A there
+does, so that the player goes on to what comes after it (the game type,
+or the difficulty) and never sees a list of one (#2933). Once the screen
+is up with that map the one chosen: Select Map with the item's map alone,
+or the level select on the item's level, the first of MCC's rows. Back
+from what follows skips it too (workshop_play_drop_skipped) */
+static void workshop_play_choose_only_map(long active)
+{
+	char prefix[48];
+	char const *level;
+
+	if (!workshop_play.only_map || active == NONE || active == workshop_play.from)
+		return;
+	if (!workshop_play.campaign)
+	{
+		if (!ui_widget_port_map_select_up() || ui_widget_port_map_select_count() != 1)
+			return;
+	}
+	else
+	{
+		snprintf(prefix, sizeof(prefix), MCC_MAPS_LEVEL_PREFIX "%s\\", workshop_play.item);
+		level = ui_widget_port_mcc_campaign_count() > 0 ? ui_widget_port_mcc_campaign_level(0) : NULL;
+		if (active != tag_loaded('DeLa', XBOX_SOLO_LEVEL_SELECT) || !level ||
+			_strnicmp(level, prefix, strlen(prefix)))
+		{
+			return;
+		}
+	}
+	workshop_play.only_map = FALSE;
+	workshop_play.skipped = active;
+	platform_log("Workshop: PLAY's item %s has one map: %s chosen", workshop_play.item,
+		workshop_play.campaign ? "its level" : "its map");
+	ui_widget_port_screen_press(_gamepad_analog_button_a);
+}
+
+/* once the screen after the one a map was chosen on is up: that one out
+of the history under it, so back goes where back from the skipped screen
+goes (Create Game's Multiplayer menu, the campaign's screen) and not to a
+list of one map (#3617). Once, on the first screen up after it */
+static void workshop_play_drop_skipped(long active)
+{
+	if (workshop_play.skipped == NONE || active == NONE || active == workshop_play.skipped)
+		return;
+	if (ui_widget_port_history_drop_top(workshop_play.skipped))
+		platform_log("Workshop: PLAY's item %s: back skips the list of one", workshop_play.item);
+	workshop_play.skipped = NONE;
 }
 
 static boolean workshop_play_hand_over(void)
@@ -7491,6 +7670,7 @@ static boolean workshop_play_hand_over(void)
 		return FALSE;
 	}
 	workshop_play.screen = NONE;
+	workshop_play.skipped = NONE;
 	workshop_play.from = from;
 	workshop_play.pinned_time = system_milliseconds();
 	workshop_play.pinned = TRUE;
@@ -7540,6 +7720,7 @@ boolean pc_menu_workshop_play(char const *item, char const *title)
 		return FALSE;
 	/* (a campaign item's own levels lead: its multiplayer maps are extras) */
 	workshop_play.campaign = campaign > 0;
+	workshop_play.only_map = campaign + multiplayer == 1;
 	snprintf(workshop_play.item, sizeof(workshop_play.item), "%s", item);
 	platform_log("Workshop: PLAY item %s: %s (%d campaign, %d multiplayer maps)", item,
 		workshop_play.campaign ? "the level select" : "Create Game", campaign, multiplayer);
@@ -7571,6 +7752,8 @@ void pc_menu_workshop_play_update(void)
 
 		if (workshop_play.screen == NONE && active != NONE && active != workshop_play.from)
 			workshop_play.screen = active;
+		workshop_play_drop_skipped(active);
+		workshop_play_choose_only_map(active);
 		/* (kept through the screens after it, as the difficulty after the
 		level select, and back again; let go at the main menu's own screen
 		or once a game starts) */

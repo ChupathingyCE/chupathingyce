@@ -46,9 +46,9 @@ under Delta Peer.
 | Player key (legacy) | Existing copies, as today | Nothing new. Sent once more, to enroll |
 
 A build trusts both root keys (`identity_key.h`: the primary
-`9c1c4454...468e` and the recovery `a3124502...d29f` of command's
-`keys/identity.pub.json`, made 2026-11-09). The issuer key changes every few months: the site makes a new
-pair and command's `identity-issuer.yml` signs a CISS for it with the root
+`9c1c4454...468e` and the recovery `a3124502...d29f` of the project's
+published key file, made 2026-11-09). The issuer key changes every few months: the site makes a new
+pair and the project's key workflow signs a CISS for it with the root
 key. A device certificate verifies while the issuer certificate that
 vouches for it is in date.
 
@@ -204,6 +204,10 @@ and signatures in lowercase hex):
   from now until the device should refresh (half the certificate's life).
   The account and handle follow the copy's link: a copy linked to a
   profile after it enrolled gets the profile's at its next refresh.
+- **Nameplates.** A certificate answer for a device that has `play` and a
+  handle may also carry `"nameplates"`: the hex of up to 4 CPLT grants
+  (below), one per title, for the account the certificate names.
+
 - **Refusals:** 400 a malformed request; 401 `{"error": "nonce"}` (get a
   new nonce) or `{"error": "signature"}`; 403 with `"revoked": true`,
   `"signed_out": true`, `"locked": true` or `"unknown_copy": true`; 404
@@ -286,8 +290,8 @@ use the times 1790000000 (valid from), 1797776000 (valid until), 1790100000
 legacy enrolled; the list names the test device and sixteen 0x11 bytes.
 The nonce is the bytes 00 to 0f and the audience `stats.chupathingy.org`.
 The same values are in
-`port/linux/tests/identity_vectors.json`, and the game's, the site's and
-command's tests all check them.
+`port/linux/tests/identity_vectors.json`, and the game's and the site's
+tests both check them.
 
 ```
 root public        12762975a2781f981d53c9bfd7625f10b56137eee3235fb5f3eb92c966f023fa
@@ -320,6 +324,39 @@ refresh signature  f09ba64e6aa8ca29d8414d334dca2759d86d29f3757493a2b00be775a770f
 token signature    0c02b24be2e9caa6385ef49de7bf80cb0740c7a73085d8a267c1f7f87978f1e8
                    331b870581b254a5a258c85465b3130d5153e68646b300265f8ea304f0fd0901
 ```
+
+### Nameplates
+
+**CPLT, a nameplate grant** (format 1, 104 bytes; signed by the issuer
+that signs the device certificates, over `"chupathingy nameplate v1\n"` +
+bytes 0 to 39):
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | magic `CPLT` |
+| 4 | 1 | format, 1 |
+| 5 | 1 | title: 2 Halo 2, 3 Halo 3 |
+| 6 | 1 | plate |
+| 7 | 1 | reserved, 0 |
+| 8 | 4 | issued |
+| 12 | 4 | expires |
+| 16 | 8 | the issuer's key ID |
+| 24 | 16 | account |
+| 40 | 64 | signature |
+
+- The plate is the lobby bar drawn behind the player's name. Halo 2's is
+  its account level, 0 to 7 (1 the plain bar; the lobby draws image
+  `level - 1` of the pregame lobby's item background for 2 to 7). Halo 3's
+  is the roster bar, 0 to 3 (0 plain, 1 Seventh Column, 2 Pro, 3 Bungie):
+  a mapping of the network's own, as nothing else carried it.
+- A grant lasts no longer than the certificate it came with, so a plate the
+  network takes away is gone within the certificate's life.
+- A plate is display data only: it grants nothing, as account marks don't.
+  A host takes a joiner's grant only in a game whose proofs are bound to it
+  (an internet game), from a player whose bound proof of the home network
+  names the grant's account, with the issuer chained to the home network's
+  root keys; anything else is the plain plate. The host tells the lobby
+  each player's plate.
 
 ## Devices
 
@@ -626,7 +663,7 @@ on the connections it keeps to our own brokers, the
   Consoles keep polling (they have no Delta friends yet).
 - **The code:** `p2p_signal.c` (`p2p_signal_doorbell`), `p2p.c`
   (`p2p_doorbell`, `p2p_doorbell_rings`), `browser.c` and `social.c` (the
-  ring's poll), and the site's `doorbell.py`. Puma's `test_doorbell.py` tests the site's side.
+  ring's poll), and the site's `doorbell.py`. The site's own tests cover its side.
 
 ## Clans
 

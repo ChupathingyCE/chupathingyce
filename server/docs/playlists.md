@@ -117,6 +117,58 @@ starts. See [docs/playlist-maps.md](../../docs/playlist-maps.md).
 `team_oddball`, `race`, `team_race`, `rally`, `elimination`, `stalker`,
 `accumulation`, `bomb`, `grifball`, `grifball_open_pitch`.
 
+Those are the built-ins. A playlist can also name your own:
+[Custom game types](#custom-game-types).
+
+## Custom game types
+
+A custom game type is a small file in the data folder's
+`admin/gametypes/`. It starts from a built-in and changes what you like:
+score and time limits, lives, health, weapons, vehicles, the motion
+tracker and the rest of the game's own editor. A playlist names it by its
+file's name, like a built-in. Players need nothing new.
+
+There is one to look at: the server writes
+`admin/gametypes/example_snipers.toml` at its first start (yours to change
+or delete from then on), and `playlists/custom_game_types.txt` plays it.
+
+**Make one, on a server you reach by SSH.** In the data folder, with the
+server running:
+
+```sh
+chupathingyce-server cmd sv_gametype_new my_snipers team_slayer
+chupathingyce-server cmd sv_gametype_set my_snipers items.weapon_set sniping
+chupathingyce-server cmd sv_gametype_set my_snipers score_limit 25
+chupathingyce-server cmd sv_gametype my_snipers
+```
+
+The last line lists every setting and its value. Then play it:
+
+```sh
+chupathingyce-server cmd sv_playlist_new weekend
+chupathingyce-server cmd sv_playlist_add weekend bloodgulch my_snipers
+chupathingyce-server cmd sv_playlist_add weekend hangemhigh slayer
+chupathingyce-server cmd sv_playlist_use weekend
+```
+
+`sv_map bloodgulch my_snipers` plays it once, right now. On the server's
+own console, type the same commands without `chupathingyce-server cmd`.
+The control panel does all of it with buttons.
+
+**Bring one from the game.** Every game type you save in the game is also
+a file, `gametypes/<name>.toml` in the game's save folder (Team Snipers
+is `team_snipers.toml`). Copy it to the server's `admin/gametypes/`:
+
+```sh
+scp team_snipers.toml you@your-server:/path/to/data/admin/gametypes/
+```
+
+`sv_gametypes` then lists it, or says what is wrong with it. No restart is
+needed.
+
+**Or write the file by hand.** [Game type files](#game-type-files) below
+has the format.
+
 ### Bomb and Grifball
 
 `bomb`, `grifball` and `grifball_open_pitch` are Chupathingy's own game
@@ -159,8 +211,21 @@ types played by their rules, so OpenCE players join them on a server
 announcing network version 35 or later. The built-ins are `swat`,
 `hardcore` (team Slayer), `hc_ctf`, `hc_oddball` and `hc_king`. A game type
 file with a Slayer base can set `mode = "swat"` (or `"none"`), and one with
-any base but Bomb `hardcore = true`. Chupathingy players on a build without
+any base but Bomb `hardcore = true`. Gun Game is the built-in `gun_game`, or
+a free for all Slayer base with `mode = "gun_game"`; its own settings are
+`gun_game.weapon_order` (`"strongest"`, `"weakest"` or `"random"`) and
+`gun_game.melee_demotes`. Infection is the built-in `infection`, or a team
+Slayer base with `mode = "infection"`; its own settings are
+`infection.first_zombies` (1 to 16), `infection.zombie_speed` (100 to 200,
+percent), `infection.skull_damage` (100 to 250, percent),
+`infection.zombie_respawn` (1 to 30 seconds), `infection.countdown` (0 to 30
+seconds) and `infection.zombie_shields`. On a Halo 3 mode server `infection`
+is Halo 3's own. Chupathingy players on a build without
 the modes are dropped from such a game with a notice, as from a Bomb game.
+
+Headhunter (King's) is `headhunter` and `team_headhunter`, or any King game
+type with `king.headhunter = true`; its objectives are `nav_points_in_view`.
+Every player joins it: a build without Headhunter plays it as King.
 
 Settings of the server's (`config.toml`, or their environment
 variables) tune them:
@@ -188,6 +253,8 @@ game; if there isn't one, that player waits for a second.
 | `bloodgulch.txt` | Blood Gulch only, Team Slayer and Slayer in turn, for the biggest games. |
 | `gearbox.txt` | Halo PC's stock maps as Custom Edition has them (`@ce`), Slayer and Team Slayer in turn. |
 | `grifball.txt` | Grifball: Open Pitch on Blood Gulch, then Grifball on the smaller CTF maps. Chupathingy clients only. |
+| `halo3_beta.txt` | Halo 3 mode only: Slayer on Valhalla, Slayer on The Pit, CTF on Construct. |
+| `custom_game_types.txt` | An example: the custom game type `example_snipers` and two built-ins in turn. |
 
 ## Event playlists
 
@@ -248,6 +315,14 @@ A side's vehicles (`vehicles.red`, `vehicles.blue`) are a vehicle set,
 `"pc"` (every vehicle the map places, as Halo PC places them) or
 `"custom"` (the counts in `vehicles.red_warthog` and the rest).
 
+`items.frag_grenades` and `items.plasma_grenades` are the grenades of each
+kind every player spawns with, 0 to 4 (`frag_grenades = 2` under
+`[items]`). They replace the game's usual count, which depends on the
+map, the number of players and the weapon set, and never go past what a
+player can carry. `"default"`, or no setting, keeps the usual count. With
+`infinite_grenades` the count never goes down. The game keeps them where
+OpenCE does, so a game type means the same on both.
+
 The game writes the same files. Every gametype a player saves, in any of
 the menus' editors (the Chupathingy menus' EDIT GAME TYPE, Gearbox's and the
 Xbox's), is also saved as `gametypes/<name>.toml` in their save folder, and
@@ -255,4 +330,4 @@ a file put there shows up in the game's gametype lists the next time the
 main menu loads. So a game type made in the game can be copied into a
 server's `admin/gametypes/` and played there, and one from a server can be
 hosted from the game; both read and play it with the same code
-(`port/linux/host/server_config.c`, `port/linux/host/server_gametype_variant.c`).
+(`port/common/server/host/server_config.c`, `port/common/server/host/server_gametype_variant.c`).

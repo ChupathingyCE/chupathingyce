@@ -1,4 +1,4 @@
-/* mpbots.h: computer players for multiplayer games (port/linux/game/mpbots.c)
+/* mpbots.h: computer players for multiplayer games (port/common/modes/mpbots/game/mpbots.c)
 
 A bot is a player whose controls come from code instead of a controller: it
 is in the lobby, the scores and the game's rules as any player is, spawns
@@ -71,5 +71,9 @@ void mpbots_lobby_update(void);
 ...), or NULL when it takes them (mpbots.count of them, as far as it has
 room); the lobby's BOTS row says it */
 char const *mpbots_lobby_refusal(void);
+/* the players of the game this machine hosts who are bots (0: none, or no
+game hosted): a dedicated server's game list and director count people
+without them (browser.c, dedicated.c) */
+long mpbots_lobby_bot_players(void);
 
 #endif

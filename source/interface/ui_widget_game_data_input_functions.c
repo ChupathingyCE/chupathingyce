@@ -359,9 +359,9 @@ symbols in this file:
 #include "interface/ui_widget_instance.h"
 #endif
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
+#include "stubbs_campaign.h" /* port: port/common/modes/stubbs/game/stubbs_campaign.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -742,6 +742,12 @@ static void warn_if_difficulty_will_nuke_saved_game(
 	struct widget_instance *widget);
 static void dim_if_no_system_link_cable(
 	struct widget_instance *widget);
+
+#ifdef HALO_CONSOLE_HOST_STATUS
+/* port: the console port's line for its host's lobby while it waits for
+players (halo_console_features.h); NULL for none */
+wchar_t const *console_host_status_text(void);
+#endif
 
 /* port: ui_widget.c's and port/linux/game/menu_tags.c's */
 short ui_widget_port_list_index(
@@ -1151,6 +1157,8 @@ static void server_list_menu_update(
 			if (network_game_client_advertised_game_is_valid(&available_games[game_index]) &&
 				available_games[game_index].platform == _network_game_platform_xbox &&
 				available_games[game_index].open &&
+				/* port: this copy's own title's games alone (titles.h) */
+				network_game_client_advertised_game_own_title(client, &available_games[game_index]) &&
 				displayed_server_count < displayed_server_limit)
 			{
 				displayed_servers[displayed_server_count] = &available_games[game_index];
@@ -1165,6 +1173,8 @@ static void server_list_menu_update(
 			if (network_game_client_advertised_game_is_valid(&available_games[game_index]) &&
 				available_games[game_index].platform == _network_game_platform_xbox &&
 				!available_games[game_index].open &&
+				/* port: this copy's own title's games alone (titles.h) */
+				network_game_client_advertised_game_own_title(client, &available_games[game_index]) &&
 				displayed_server_count < displayed_server_limit)
 			{
 				displayed_servers[displayed_server_count] = &available_games[game_index];
@@ -1457,6 +1467,17 @@ static void server_list_menu_update(
 						_multiplayer_game_text_string_unknown_game_type;
 					break;
 				}
+#ifdef HALO_MAP_LIST
+				/* port: a Shadowrun game, as its host's variant is named
+				(its kind in the advertisement: network_client_manager.c) */
+				if (server->engine_type == game_engine_shadowrun)
+				{
+					ruleset_text->parameters.text_box.string_list_index = ui_map_list_text_index(
+						server->oddball_variant == 1 ? _ui_map_list_text_shadowrun_assault :
+						server->oddball_variant == 2 ? _ui_map_list_text_shadowrun_reversed :
+						_ui_map_list_text_shadowrun_2004);
+				}
+#endif
 #if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
 				/* port: a network co-op game (a campaign level): co-op, as the
 				menus' map list names its game */
@@ -1488,6 +1509,31 @@ static void server_list_menu_update(
 
 				teams_text->parameters.text_box.string_list_index =
 					(server->has_teams == TRUE) ? 12 : 13;
+				/* port: (Shadowrun) a host's game that has no game type yet
+				(its host still setting it up: no co-op level either) shows
+				its map, rules, teams and score limit as being set up, not the
+				first stage's and the zeros it advertises until then (Punny's
+				v0.2 test report) */
+				if (shadowrun_mode_active())
+				{
+					boolean cooperative = main_get_solo_level_from_name(map_name) != NONE;
+					boolean unresolved = server->engine_type == game_engine_none && !cooperative;
+
+					ui_widget_port_text_override_clear(map_name_text);
+					/* (a co-op game's lines as the co-op code above leaves them) */
+					if (!cooperative)
+					{
+						teams_text->visible = !unresolved;
+						score_limit_text->visible = !unresolved;
+						score_limit_type_text->visible = !unresolved;
+					}
+					if (unresolved)
+					{
+						map_bitmap->animation.current_frame_index = 13;
+						ui_widget_port_text_override_set(map_name_text, L"Being set up");
+						ui_widget_port_text_override_set(ruleset_text, L"Being set up");
+					}
+				}
 
 				number_of_players_text->parameters.text_box.text = ui_widget_realloc(
 					number_of_players_text->parameters.text_box.text,
@@ -1768,6 +1814,23 @@ static void network_pregame_status_screen_update(
 				countdown_text->visible = FALSE;
 			}
 			countdown_text->parameters.text_box.text[15] = 0;
+#ifdef HALO_CONSOLE_HOST_STATUS
+			/* port: a console's host waiting for its first player: who can
+			join it (online, listed, or System Link alone), in the status
+			line the wait leaves empty. The port's words, or none */
+			{
+				wchar_t const *host_status = waiting_for_machines && seconds_to_game_start < 0 ?
+					console_host_status_text() : NULL;
+
+				if (host_status)
+				{
+					status_text->visible = TRUE;
+					ui_widget_port_text_override_set(status_text, host_status);
+				}
+				else
+					ui_widget_port_text_override_clear(status_text);
+			}
+#endif
 		}
 
 		match_vassert(
@@ -3050,7 +3113,10 @@ static void multiplayer_game_set_text_box_for_score_limit(
 			0xAC8);
 		if (widget->parameters.text_box.text)
 		{
-			usnprintf(widget->parameters.text_box.text, 7, L"%d", game->variant.universal_variant.score_to_win);
+			/* port: a Shadowrun game's rounds to win (its variant's score is
+			unused: game_engine_shadowrun.c) */
+			usnprintf(widget->parameters.text_box.text, 7, L"%d", game->variant.game_engine_index == game_engine_shadowrun ?
+				game_engine_shadowrun_listed_rounds_to_win() : game->variant.universal_variant.score_to_win);
 			widget->parameters.text_box.text[7] = 0;
 		}
 		return;
@@ -3388,6 +3454,16 @@ static void multiplayer_game_directions(
 
 		if (waiting_for_machines)
 		{
+#ifdef HALO_CONSOLE_HOST_STATUS
+			/* port: the console's line of who can join is in the same place
+			(multiplayer_game_status, above): it is shown instead */
+			if (network_game_client_get_seconds_to_game_start(global_network_game_client_get()) < 0 &&
+				console_host_status_text())
+			{
+				widget->visible = FALSE;
+				return;
+			}
+#endif
 			widget->parameters.text_box.string_list_index =
 				_multiplayer_game_text_string_waiting_for_machine;
 			widget->visible = TRUE;
@@ -4612,7 +4688,7 @@ static void solo_level_select_list_update_displayed_items(
 
 		/* port: Stubbs mode's twelve levels: its ui.map's strings and
 		pictures hold the twelve, then the locked card's and the saved game's
-		(port/linux/game/stubbs_campaign.c) */
+		(port/common/modes/stubbs/game/stubbs_campaign.c) */
 		if (stubbs_mode_active())
 		{
 			long level = displayed_item_indices[item_index];

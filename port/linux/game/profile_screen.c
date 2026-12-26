@@ -205,12 +205,16 @@ static struct privacy_row const privacy_rows[] =
 	/* (the friends' privacy, the site's friends.py) */
 	{ "APPEAR OFFLINE", _privacy_site, "appear_offline", { "false", "true" }, { "NO", "YES" },
 		"Show as offline to your friends." },
+	/* (short words, to fit the value's box: the same as the Chupathingy
+	menus' page, tools/port_settings.py) */
 	{ "FRIEND REQUESTS FROM", _privacy_site, "friend_requests", { "everyone", "friends_of_friends", "nobody" },
-		{ "EVERYONE", "FRIENDS OF FRIENDS", "NOBODY" }, "Who can send you friend requests." },
+		{ "EVERYONE", "FRIENDS+", "NOBODY" }, "Who can send you friend requests." },
 	{ "WHO CAN JOIN ME", _privacy_site, "who_can_join", { "friends", "anyone", "invite" },
 		{ "FRIENDS", "ANYONE", "INVITE ONLY" }, "Who can join your game from Delta." },
 	{ "SHOW MY STATUS TO", _privacy_site, "clan_presence", { "friends", "friends_and_clan" },
-		{ "FRIENDS", "FRIENDS AND CLAN" }, "Who sees when you're on and what you play." },
+		{ "FRIENDS", "FRIENDS+CLAN" }, "Who sees when you're on and what you play." },
+	{ "MY GAME ON MY PAGE", _privacy_site, "page_presence", { "friends", "everyone" },
+		{ "FRIENDS", "EVERYONE" }, "Who sees your game on your profile page." },
 	{ "SHOW PROFILE NAMES", _privacy_game, "display.profile_names", { "true", "false" }, { "ON", "OFF" },
 		"Show players by their Delta names." },
 };
@@ -230,7 +234,7 @@ static char const *const map_names[][2] =
 	{ "beavercreek", "Battle Creek" }, { "bloodgulch", "Blood Gulch" }, { "boardingaction", "Boarding Action" },
 	{ "carousel", "Derelict" }, { "chillout", "Chill Out" }, { "damnation", "Damnation" },
 	{ "hangemhigh", "Hang 'Em High" }, { "longest", "Longest" }, { "prisoner", "Prisoner" },
-	{ "putput", "Chiron TL-34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
+	{ "putput", "Chiron TL34" }, { "ratrace", "Rat Race" }, { "sidewinder", "Sidewinder" }, { "wizard", "Wizard" },
 };
 
 /* ---------- globals */
@@ -567,15 +571,15 @@ static short state_lines(
 	short count = 0;
 
 	if (!config_boolean("network.online"))
-		return add_line(lines, count, maximum, _profile_line_text, "Online play is off");
+		return add_line(lines, count, maximum, _profile_line_text, "Internet play is off");
 	if (status->state == BROWSER_PROFILE_NO_KEY)
-		return add_line(lines, count, maximum, _profile_line_text, "No player key");
+		return add_line(lines, count, maximum, _profile_line_text, "Not signed in");
 	if (status->state == BROWSER_PROFILE_NO_LIST)
-		return add_line(lines, count, maximum, _profile_line_text, "No game list");
+		return add_line(lines, count, maximum, _profile_line_text, "The game list is off");
 	if (!status->has_profile)
 	{
 		if (status->state == BROWSER_PROFILE_FAILED)
-			return add_line(lines, count, maximum, _profile_line_warn, "Site not answering");
+			return add_line(lines, count, maximum, _profile_line_warn, "Can't reach Delta");
 		if (system_milliseconds() - profile_screen.opened_time > LOADING_SHOWN_AFTER || !profile_screen.active)
 			return add_line(lines, count, maximum, _profile_line_dim, "Loading\xE2\x80\xA6");
 		return add_line(lines, count, maximum, _profile_line_dim, " ");
@@ -1174,6 +1178,8 @@ boolean profile_screen_site_setting(
 		snprintf(text, (size_t)size, "%s", profile_screen.profile.who_can_join);
 	else if (!strcmp(field, "clan_presence") && profile_screen.profile.clan_presence[0])
 		snprintf(text, (size_t)size, "%s", profile_screen.profile.clan_presence);
+	else if (!strcmp(field, "page_presence") && profile_screen.profile.page_presence[0])
+		snprintf(text, (size_t)size, "%s", profile_screen.profile.page_presence);
 	else
 		return FALSE;
 	return TRUE;
@@ -1186,8 +1192,11 @@ boolean profile_screen_site_setting_write(
 	if (!linked() || profile_screen.profile.locked)
 		return FALSE;
 	/* (the friends' rules are words, sent with the friends' privacy) */
-	if (!strcmp(field, "friend_requests") || !strcmp(field, "who_can_join") || !strcmp(field, "clan_presence"))
+	if (!strcmp(field, "friend_requests") || !strcmp(field, "who_can_join") || !strcmp(field, "clan_presence") ||
+		!strcmp(field, "page_presence"))
+	{
 		browser_profile_friends_privacy(field, value);
+	}
 	else
 		browser_profile_privacy(field, !strcmp(value, "true"));
 	return TRUE;

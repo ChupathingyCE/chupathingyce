@@ -1436,6 +1436,46 @@ static void client_chat_receive(struct delta_peer *peer, delta_u32 now, const st
 
 /* ---------- voice */
 
+/* (the game's own rules, as Halo 2 had them: its network voice's routing,
+read from the game's code for its behavior) */
+int delta_peer_voice_game_route(const struct delta_peer_voice_world *world, int speaker_machine, int listener_machine,
+	float range)
+{
+	const struct delta_peer_voice_member *speaker, *listener;
+	int same_side;
+	float dx, dy, dz;
+
+	if (!world || !valid_machine(speaker_machine) || !valid_machine(listener_machine) ||
+		speaker_machine == listener_machine)
+	{
+		return _delta_voice_route_none;
+	}
+	speaker = &world->members[speaker_machine];
+	listener = &world->members[listener_machine];
+	if (!speaker->present || !listener->present)
+		return _delta_voice_route_none;
+	if (!world->in_game)
+		return _delta_voice_route_global;
+	/* (a side: the team in a team game, everyone in co-op or a game
+	without teams) */
+	same_side = world->coop || !world->teams || speaker->team == listener->team;
+	/* (the dead talk with the dead of their side, and nobody alive hears
+	them) */
+	if (!speaker->alive)
+		return !listener->alive && same_side ? _delta_voice_route_global : _delta_voice_route_none;
+	/* (the living: their side by radio, the dead of it too) */
+	if (same_side)
+		return _delta_voice_route_global;
+	/* (and anyone near, an enemy too, from where they stand: the listener's
+	body if they died, where they fell) */
+	if (!listener->placed)
+		return _delta_voice_route_none;
+	dx = speaker->position[0] - listener->position[0];
+	dy = speaker->position[1] - listener->position[1];
+	dz = speaker->position[2] - listener->position[2];
+	return dx * dx + dy * dy + dz * dz <= range * range ? _delta_voice_route_proximity : _delta_voice_route_none;
+}
+
 int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const struct delta_peer_voice_world *world,
 	int speaker_machine, int listener_machine, int channel)
 {
@@ -1458,6 +1498,7 @@ int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const st
 	case _delta_voice_channel_team:
 	case _delta_voice_channel_proximity:
 	case _delta_voice_channel_everyone:
+	case _delta_voice_channel_game:
 		break;
 	default:
 		return _delta_voice_route_none;
@@ -1468,6 +1509,10 @@ int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const st
 		return rules->channels & DELTA_VOICE_LOBBY ? _delta_voice_route_global : _delta_voice_route_none;
 	switch (channel)
 	{
+	case _delta_voice_channel_game:
+		if (!(rules->channels & DELTA_VOICE_GAME))
+			return _delta_voice_route_none;
+		return delta_peer_voice_game_route(world, speaker_machine, listener_machine, (float)rules->proximity / 10.0f);
 	case _delta_voice_channel_everyone:
 		return rules->channels & DELTA_VOICE_EVERYONE ? _delta_voice_route_global : _delta_voice_route_none;
 	case _delta_voice_channel_team:
@@ -1520,6 +1565,7 @@ static int voice_channel_bit(int channel)
 	case _delta_voice_channel_proximity: return DELTA_VOICE_PROXIMITY;
 	case _delta_voice_channel_everyone: return DELTA_VOICE_EVERYONE;
 	case _delta_voice_channel_party: return DELTA_VOICE_PARTY;
+	case _delta_voice_channel_game: return DELTA_VOICE_GAME;
 	default: return 0;
 	}
 }
@@ -2991,6 +3037,20 @@ int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int 
 		!elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY);
 }
 
+int delta_peer_machine_is_legacy(const struct delta_peer *peer, delta_u32 now, int machine_index)
+{
+	const struct delta_peer_machine *machine;
+
+	if (!valid_machine(machine_index))
+		return 0;
+	/* (the host's: no Delta session after the handshake's window, and not
+	one of its bots) */
+	if (peer->mode == _mode_host)
+		return !peer->bot_machines[machine_index] && delta_peer_machine_session(peer, now, machine_index) == 0;
+	machine = &peer->machines[machine_index];
+	return !machine->known && machine->legacy && !elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY);
+}
+
 /* the game's map to each client that agreed to ce_maps: at once when it
 changed, then every DELTA_PEER_MAP_INTERVAL */
 static void host_send_maps(struct delta_peer *peer, delta_u32 now)
@@ -3273,6 +3333,17 @@ int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine
 	return peer->peers[machine_index].hello.legacy_version;
 }
 
+int delta_peer_machine_build(const struct delta_peer *peer, int machine_index, char *text, int size)
+{
+	if (size <= 0)
+		return 0;
+	text[0] = 0;
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	snprintf(text, (size_t)size, "%s", peer->peers[machine_index].hello.build);
+	return 1;
+}
+
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index)
 {
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
@@ -3285,6 +3356,13 @@ int delta_peer_machine_memory_class(const struct delta_peer *peer, int machine_i
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
 		return 0;
 	return peer->peers[machine_index].hello.key.memory_class;
+}
+
+int delta_peer_machine_local_players(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].hello.local_players;
 }
 
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index)
@@ -3478,6 +3556,7 @@ static void client_send_hello(struct delta_peer *peer, delta_u32 now)
 	hello.key = peer->local.key;
 	memcpy(hello.build, peer->local.build, sizeof(hello.build));
 	hello.modes = peer->local.modes;
+	hello.local_players = peer->local.local_players;
 	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_hello(data, peer->session, &hello));
 	peer->hello_time = now;
 }
@@ -3682,8 +3761,8 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 			int players = 0;
 			int player;
 
-			/* (a bot the roster stopped naming) */
-			if (!machine->known && (machine->flags & DELTA_ROSTER_BOT) &&
+			/* (a bot, or a Legacy machine, the roster stopped naming) */
+			if (!machine->known && ((machine->flags & DELTA_ROSTER_BOT) || machine->legacy) &&
 				elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY))
 			{
 				memset(machine, 0, sizeof(*machine));
@@ -4079,6 +4158,13 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 					CAPABILITY(_delta_capability_platform)))
 				{
 					machine->flags = DELTA_ROSTER_BOT;
+					machine->seen_time = now;
+				}
+				/* (a machine of the game without Delta: a Legacy game's,
+				marked on the scoreboard too) */
+				else if (!(entry->flags & DELTA_ROSTER_BOT))
+				{
+					machine->legacy = 1;
 					machine->seen_time = now;
 				}
 				continue;

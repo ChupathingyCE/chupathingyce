@@ -2,7 +2,7 @@
 SHADOWRUN_ABILITIES.H
 
 The Shadowrun prototype's magic and tech on its units
-(port/linux/game/shadowrun_abilities.c), in Shadowrun mode only: what a
+(port/common/modes/shadowrun/game/shadowrun_abilities.c), in Shadowrun mode only: what a
 player's unit owns (its executable's unit object 0x490 on), the magic or
 grenade it has selected (0x534), its essence (0xA74) and the casts.
 
@@ -72,6 +72,11 @@ void shadowrun_abilities_biped_physics_done(long biped_index, real last_ground_k
 /* a biped's gravity's scale in the air (its object's 0x1A4: Glider's;
 1 otherwise) */
 real shadowrun_abilities_gravity_scale(long biped_index);
+
+/* a biped's eye over its feet, scaled (both builds' biped sight, 2004
+0x14FF20, 2005 0x15D0E0): its camera height times its size (its race's)
+times 0.8; 1 outside Shadowrun mode */
+real shadowrun_abilities_camera_height_scale(long biped_index);
 
 /* a biped's jump (its 0x1528A0): TRUE, with the direction it jumps, from
 steep ground (off the wall) */
@@ -146,6 +151,22 @@ long shadowrun_abilities_race_count(long player_index);
 char const *shadowrun_abilities_race_name(long race);
 long shadowrun_abilities_race(long player_index);
 void shadowrun_abilities_network_set_race(long player_index, long race);
+/* the spells' scenery (Strangle's thorns, Tree of Life's trees), which
+the netcode does not send: the host's, each in a numbered place, and a
+network client's copies of them, made, moved, sized and deleted to match
+the host's word on a range of places (scenery NULL: none there) */
+enum { MAXIMUM_SHADOWRUN_SPELL_SCENERY = 192 };
+struct shadowrun_spell_scenery
+{
+	long definition_index;
+	real_point3d position;
+	real forward_i, forward_j;
+	real scale;
+};
+boolean shadowrun_abilities_spell_scenery(long index, struct shadowrun_spell_scenery *scenery);
+void shadowrun_abilities_network_set_spell_scenery(long index, struct shadowrun_spell_scenery const *scenery);
+/* (a test plan's heads:<ticks>: each tick measured, then logged) */
+void shadowrun_abilities_test_heads(boolean report);
 boolean shadowrun_abilities_set_race(long player_index, long race);
 /* the 2005 build's loadouts (its matg's 0x600 block): their count, a name,
 one given to a player, the console's cheats_loadout */

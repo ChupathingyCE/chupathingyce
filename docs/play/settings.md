@@ -6,7 +6,7 @@ Chupathingy plays like the Xbox game out of the box. Everything extra is a setti
 
 There are three places. They change the same settings.
 
-- **In the game:** **SETTINGS** on the main menu. It has **CONTROLS SETUP**, **VIDEO SETUP**, **AUDIO SETUP** and **NETWORK SETUP**.
+- **In the game:** **SETTINGS** on the main menu. It has **CONTROLS SETUP**, **VIDEO SETUP**, **AUDIO SETUP** and **NETWORK SETUP**. On a computer, **ADVANCED SETUP** restarts the game on the setup screen.
 - **In the Delta Guide:** press **F3** (backslash `\` on a Mac) and go to **SETTINGS**. It has pages for **DISPLAY**, **SOUND**, **GAME**, **MODS**, **GUIDE** and **ABOUT**, and works over a game in progress.
 - **On the setup screen:** hold **Shift** (or **Back** on a controller) while the game starts, then **SETTINGS**. It has the settings you may want before the game starts, such as the renderer.
 
@@ -49,6 +49,8 @@ On the **VIEW** page:
 | RETICLE SIZE | The size of the crosshair. |
 | RETICLE FOLLOWS FOV | Keeps the crosshair the same size on screen when you change the field of view. |
 | WEAPON MODEL | Hides your weapon and arms. |
+| FOLLOW CAMERA | Watch a teammate while you wait to respawn. Only where the host allows it. |
+| DEATH CAMERA | **BODY** keeps the camera on your body until you respawn. **XBOX** moves it on to other players after 15 seconds. |
 
 On the **ADVANCED** page: shadows, **RAGDOLLS**, **CAMO WEAPON FIX**, **PLASMA SPARKS**, **FULL MODEL DETAIL** (models stay detailed at any distance) and **FAR CLIP** (draws farther, for big maps).
 
@@ -64,15 +66,18 @@ On the **INTERFACE** page of VIDEO SETUP:
 | PLAYER NAMES | Names over players' heads. Only where the host allows them. |
 | PLAYER NAME SIZE | How big those names are. |
 | SCOREBOARD LAYOUT | Team columns, or one list sorted by score. |
+| AUTO SCOREBOARD | Shows the scoreboard without holding its button: **WHILE DEAD** or **ALWAYS**. |
+| SIMPLE COLORS | In games without teams, every other player is red. |
 | POWERUP TIMERS | Shows the seconds left on camo, overshield and other powerups. |
 | MATCH TIMER | A clock in multiplayer games. |
-| FOLLOW CAMERA | Watch a teammate while you wait to respawn. Only where the host allows it. |
+
+DEATH CAMERA, AUTO SCOREBOARD and SIMPLE COLORS are only on the Chupathingy menus' pages. With the Xbox menus, use the setup screen's **ALL** tab.
 
 The Delta Guide's **DISPLAY** page also has **FIELD OF VIEW** and **FRAME RATE**, which change at once in either menu set, **THEME** (the Guide's colors), **CROSSHAIR** (**XBOX** or **LOWERED**, like later Halo games) and **HELMET FLAMES**. Its **GAME** page has **MOUSE SENSITIVITY**. A controller's **LOOK SENSITIVITY** belongs to your profile: it's in the profile's controller settings in both menu sets.
 
 ## Renderer
 
-**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **D3D12 (DEFAULT)** on Windows, **METAL (DEFAULT)** on a Mac and **VULKAN (DEFAULT)** on Linux. If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
+**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **D3D12 (DEFAULT)** on Windows, **METAL (DEFAULT)** on a Mac and **VULKAN (DEFAULT)** on Linux and FreeBSD. The 32-bit builds use **OPENGL (DEFAULT)**. If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
 
 ## Sound
 

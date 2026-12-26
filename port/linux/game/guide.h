@@ -24,6 +24,10 @@ void guide_open(void);
 void guide_close(void);
 /* opened on PARTY (the menus' DELTA rows) */
 void guide_open_party(void);
+/* opened on FRIENDS, where a player who isn't signed in signs in */
+void guide_open_friends(void);
+/* whether this copy is signed in to Delta */
+boolean guide_signed_in(void);
 /* the Guide opened on WORKSHOP (back from its search's on-screen keyboard) */
 void guide_open_workshop(void);
 /* the Guide opened on SETTINGS, on the row of that config key */
@@ -45,6 +49,10 @@ void guide_pointer(struct halo_ui_pointer const *pointer);
 /* each frame, after the menus and the screens of code (the first player's
 render): the Guide, or a toast */
 void guide_render(void);
+/* the ui.map's plasma map handed to the overlay (ui_overlay_plasma_source)
+once it is in the texture cache: the Chupathingy menus on the overlay draw
+their plasma from it too (menu_screens.c) */
+void guide_plasma_look(void);
 
 /* while it is open: the first player's controls are the Guide's
 (player_control.c gives their player none) */
@@ -74,8 +82,6 @@ enum
 	_guide_match_open,
 	/* a search, or a game found: shown, CANCEL the leader's */
 	_guide_match_busy,
-	/* no playlists heard, on a copy not signed in to Delta */
-	_guide_match_signed_out,
 	/* no playlists heard: the site's matchmaking isn't answering */
 	_guide_match_not_answering,
 	/* in a party, not its leader: the leader searches */
@@ -89,11 +95,15 @@ short guide_match_playlist_count(void);
 can't be searched: "Party too big", "Missing maps"); TRUE when it can be
 searched */
 boolean guide_match_playlist(short index, char *name, int name_size, char *value, int value_size);
+/* a playlist's ID ("h2_rumble_pit"), "" past the last */
+void guide_match_playlist_id(short index, char *id, int size);
 /* A on a playlist: searched (FALSE: not, its reason in the message) */
 boolean guide_match_search(short index);
 /* whether this copy can cancel the search (searching, and it leads) */
 boolean guide_match_can_cancel(void);
 boolean guide_match_cancel(void);
+/* whether the game this copy is in is a match's, joined for its search (its host closes it after the game: no error) */
+boolean guide_match_in_game(void);
 /* the search's lines, as PARTY shows them: the first its heading
 (SEARCHING, GAME FOUND, or No game found alone), then its lines; how many */
 enum
@@ -108,6 +118,23 @@ char const *guide_match_message(void);
 /* whether the game found is being joined (FIND GAME's screen goes for
 the join's) */
 boolean guide_match_joining(void);
+/* the game found (its map's and game type's names as the site gives
+them: "lockout", "slayer"), and whether it was joined: TRUE while a game
+is found */
+boolean guide_match_found(char *map, int map_size, char *game_type, int game_type_size, boolean *joined);
+/* a playlist's size: teams (0 free for all), the fewest and most
+players, the largest party it takes; FALSE past the last */
+boolean guide_match_playlist_size(short index, int *teams, int *minimum, int *maximum, int *largest_party);
+/* the search under way: its playlist's ID, its seconds, the players
+searching, whether a server is being looked for; FALSE when none is on
+(no game found last time: no_game TRUE) */
+boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game);
+/* FIND GAME's link (halo://find/<playlist>, browser.c holds it), taken: 1
+with its playlist's ID in key, -1 for one that didn't read, 0 for none */
+short guide_match_take_link(char *key, int size);
+/* the index of the playlist of that ID among guide_match_playlist's, or
+NONE (not listed, or not playable on this copy) */
+short guide_match_playlist_find(char const *id);
 
 #endif
 

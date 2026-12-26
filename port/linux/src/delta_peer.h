@@ -470,6 +470,9 @@ struct delta_peer_voice_member
 	unsigned char team;
 	unsigned char alive;
 	float position[3];
+	/* (the game's rules, _delta_voice_channel_game) position is where the
+	player is, or where they died: alive, or dead with a body */
+	unsigned char placed;
 };
 
 struct delta_peer_voice_world
@@ -672,6 +675,9 @@ struct delta_peer_local
 	/* the game modes it plays (network_rules.h's NETWORK_RULES_MODES_*),
 	said in its HELLO and WELCOME (docs/modes.md) */
 	delta_u32 modes;
+	/* the players it may play with, said in its HELLO (1 to 4: its first
+	and each other controller that could join; 0 not said) */
+	unsigned char local_players;
 	unsigned short legacy_version;
 	/* (with no legacy_table_serial in the env: this, which never changes) */
 	delta_u32 legacy_table_serial;
@@ -704,6 +710,9 @@ struct delta_peer_machine
 	struct delta_platform_key key;
 	struct delta_wire_profile profile;
 	delta_u32 seen_time;
+	/* (a client's) the roster named it without Delta, and not as a bot: a
+	Legacy game's machine (OpenCE's), for the scoreboard */
+	unsigned char legacy;
 };
 
 /* the legacy table's relay with one machine (the host's with each client,
@@ -1123,6 +1132,10 @@ int delta_peer_machine_lacks(const struct delta_peer *peer, delta_u32 now, int m
 machine is not the host, the machine has no session, or its build said none:
 docs/modes.md) */
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index);
+/* (the host's) the players a machine's HELLO said it may play with (1 to 4;
+0 while this machine is not the host, the machine has no session, or its
+build said none) */
+int delta_peer_machine_local_players(const struct delta_peer *peer, int machine_index);
 /* ... and whether one is still in its window: in the game, not the host's,
 no session yet and its window not over (a game that needs the capability
 waits for it) */
@@ -1137,6 +1150,9 @@ HELLO, the newest whose rules it plays (DELTA_LEGACY_NEWEST; earlier builds
 said their HALO_PORT_NETWORK_VERSION, 32 or older): 0 for one without a session
 (an OpenCE machine, or one whose HELLO has not come yet) */
 int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine_index);
+/* (the host's) the build text a machine's HELLO said, into text: 1, else 0
+(no session) */
+int delta_peer_machine_build(const struct delta_peer *peer, int machine_index, char *text, int size);
 /* ... and the platform its HELLO's key names: 0 (unknown) for one without a
 session */
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index);
@@ -1151,6 +1167,11 @@ void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *b
 set them, a client's as its host's roster said (12 seconds after the roster
 last named it, no longer) */
 int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index);
+/* whether a machine of the game is a Legacy game's (no Delta: OpenCE's):
+the host's from its handshakes (delta_peer_machine_session 0, not a bot), a
+client's as its host's roster said (an entry without Delta and not a bot;
+12 seconds after the roster last named it, no longer) */
+int delta_peer_machine_is_legacy(const struct delta_peer *peer, delta_u32 now, int machine_index);
 
 /* ---------- moderation (docs/delta/peer.md, Moderation)
 
@@ -1439,6 +1460,13 @@ the mute and the parties' tags are the caller's to check (a party's frame
 is global for any listener of the same party) */
 int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const struct delta_peer_voice_world *world,
 	int speaker_machine, int listener_machine, int channel);
+/* the game's own rules' route (_delta_voice_channel_game, in a game; range
+in world units), Halo 2's: the living heard by their side (their team; all
+in co-op or without teams), the dead of it too, globally; a living speaker
+also by anyone placed within range, from where they stand; the dead heard
+only by the dead of their side. Outside a game, everyone */
+int delta_peer_voice_game_route(const struct delta_peer_voice_world *world, int speaker_machine, int listener_machine,
+	float range);
 
 /* ---------- verified names (docs/delta/peer.md, Verified names)
 
@@ -1576,6 +1604,15 @@ a Delta profile (choice and account: profile_names.c's, 2 that account, 1
 the copy's own): the handle, in the capitals the profile picked; 0 when it
 is not linked (a guest, no certificate, or not shared) */
 int delta_peer_game_linked_name(int choice, const unsigned char *account, char *name, int size);
+/* nameplates (docs/delta/link.md, "Nameplates"): a local player's grant for
+a title (Delta's title number) and its issuer's certificate, as its Halo
+profile proves as (1; 0 none); and a grant checked for a player of the game
+(own: one of this machine's, local_player its local player; else the
+machine's player as its bound proof says): the plate (0 to 7), or -1 when
+it is no grant of that player's, on Delta, by the home network's keys */
+int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer);
+int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
+	const unsigned char *issuer_data);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time
@@ -1599,11 +1636,17 @@ int delta_peer_game_machine_lacks(int machine_index, int capability);
 /* ... and the game modes its HELLO said it plays (delta_peer_machine_modes;
 0 while this host has no Delta, or the machine no session) */
 unsigned delta_peer_game_machine_modes(int machine_index);
+/* ... and the players its HELLO said it may play with (1 to 4; 0 not
+said, or no Delta: delta_peer_machine_local_players) */
+int delta_peer_game_machine_local_players(int machine_index);
 /* whether a machine of the game is a computer player's (the multiplayer
 bots): this machine's own, or, on a client, as its host's roster says (only
 to a client that agreed to platform: DELTA_ROSTER_BOT). 0 for any other, and
 in a game of a host that says nothing of them (an older build, OpenCE's) */
 int delta_peer_game_machine_is_bot(int machine_index);
+/* ... and whether it is a Legacy game's (delta_peer_machine_is_legacy): 0
+while this game isn't on Delta, so a Legacy host's game marks nobody */
+int delta_peer_game_machine_is_legacy(int machine_index);
 /* whether a player's machine agreed to a capability with the host, as this
 machine knows it (its own, the host's, the roster's); none for a player
 without one */
@@ -1621,6 +1664,9 @@ int delta_peer_game_host_map_state(const char *map_name);
 /* ... and the network version its HELLO said (delta_peer_machine_legacy_version;
 0 while this host has no Delta, or the machine no session) */
 int delta_peer_game_machine_legacy_version(int machine_index);
+/* ... and the build text its HELLO said (delta_peer_machine_build; 0 as for
+the version) */
+int delta_peer_game_machine_build(int machine_index, char *text, int size);
 /* ... and whether its HELLO is under its platform's floor in the legacy
 table in use (delta_platform_floor_refuses: delta.h): 0 while this host has
 no Delta, or the machine no session */

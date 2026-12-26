@@ -33,6 +33,13 @@ On a computer, the setup screen opens it for you: **MAPS**, pick a kind of map, 
 
 The `maps` folder must hold the Xbox maps. Halo PC and Custom Edition maps go in their own folders. If they end up in `maps`, the game opens the setup screen and says what's wrong.
 
+Two other games have folders of their own, beside `assets_halo`:
+
+| Folder | What goes in it |
+| --- | --- |
+| `assets_stubbs/maps` | your Stubbs the Zombie Xbox maps ([Stubbs](../stubbs.md)) |
+| `assets_shadowrun`, `assets_shadowrun_2005`, `assets_shadowrun_r6` | the Shadowrun prototype's maps. **ADD SHADOWRUN MAPS** on the MAPS page copies them in ([Shadowrun](../shadowrun.md)). |
+
 **MAKE THE FOLDERS** on the setup screen's MAPS page makes the empty folders for you.
 
 Older versions (before 0.9.3) used `maps`, `maps_ce`, `maps_pc` and `maps_md` side by side. The first start of 0.9.3 moves them into `assets_halo` for you. Maps you copy into the old folders are still found.
@@ -54,7 +61,17 @@ Most Custom Edition maps don't need to be copied at all. When you join a game on
 
 ## On Android
 
-The disc image is copied when you first start the app. To add Halo PC or Custom Edition maps, hold the app's icon and choose **Import maps**, or open the touch controls' **Options** and choose **Import maps**. Pick `.map` files or a `.zip` of them. The app puts each map in the right folder.
+The disc image is copied when you first start the app. To add Halo PC or Custom Edition maps:
+
+- With a controller, open the Delta Guide and choose **IMPORT MAPS** on **SETTINGS > GAME**. This is the way in on a handheld, whose front end doesn't show the app's shortcuts.
+- Hold the app's icon and choose **Import maps, SPV3, Lua**.
+- Open the touch controls' **Options** and choose it there.
+
+Pick `.map` files or a `.zip` of them. The app puts each map in the right folder. New maps show in the map list the next time you open it.
+
+Import also takes Xbox map packs, such as Halo CE+ Xbox. The app recognizes the pack and puts it in a folder of its own, never over your Xbox maps. Then it asks which one to play when it starts.
+
+Halo 2 and Halo 3 (Beta): choose **A folder** and pick a copy of your MCC `halo2` or `halo3` folder, or pick a Halo 2 or Halo 3 disc image as a file. See [Halo 2 on Android](../halo2.md#on-android).
 
 ## On a console
 
