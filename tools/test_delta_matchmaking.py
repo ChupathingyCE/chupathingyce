@@ -48,7 +48,7 @@ def test_the_services_hear_their_own_titles_playlists():
 
 
 def test_halo2_says_its_files_set_and_joins_its_own_way():
-    guide = read(GAME / "guide.c")
+    guide = read(ROOT / "port" / "common" / "ui" / "game" / "guide.c")
     refresh = guide[guide.index("static void match_has_refresh(void)"):]
     refresh = refresh[:refresh.index("\n}\n")]
     assert "browser_files_set(title_current())" in refresh
