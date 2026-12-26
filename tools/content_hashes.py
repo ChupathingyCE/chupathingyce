@@ -38,6 +38,7 @@ SRC = ROOT / "port" / "linux" / "src"
 GAME = ROOT / "port" / "linux" / "game"
 # (the content module's units, port/common/content)
 CONTENT = ROOT / "port" / "common" / "content" / "game"
+MCC = ROOT / "port" / "common" / "mcc" / "game"
 MONOCYPHER = ROOT / "port" / "third_party" / "monocypher"
 STB = ROOT / "port" / "third_party" / "stb"
 
@@ -136,7 +137,7 @@ def adpcm_code():
     """the mixer's decoder (from its tables to decode_adpcm) and MCC's IMA
     coder (from struct mcc_ima to mcc_ima_quantize), cut out of their files"""
     mixer = (SRC / "dsound_sdl.c").read_text()
-    mcc = (GAME / "mcc_audio.c").read_text()
+    mcc = (MCC / "mcc_audio.c").read_text()
     code = ["#define XBOX_ADPCM_BLOCK_BYTES 36", "#define XBOX_ADPCM_BLOCK_SAMPLES 64",
             "#define CEILING(n, ceiling) ((n) > (ceiling) ? (ceiling) : (n))",
             "#define PIN(n, floor, ceiling) ((n) < (floor) ? (floor) : CEILING((n), (ceiling)))"]

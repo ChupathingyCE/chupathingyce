@@ -25,6 +25,13 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/input/host/touch_input.c -> build/macos/obj-arm64/port/common/input/host/touch_input.o
   build/macos/lp64/port/common/input/host/touch_menu.c -> build/macos/obj-arm64/port/common/input/host/touch_menu.o
   build/macos/lp64/port/common/input/host/xinput_sdl.c -> build/macos/obj-arm64/port/common/input/host/xinput_sdl.o
+  build/macos/lp64/port/common/mcc/host/mcc_environment_shader_gl.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_environment_shader_gl.o
+  build/macos/lp64/port/common/mcc/host/mcc_local_package.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_local_package.o
+  build/macos/lp64/port/common/mcc/host/mcc_manifest.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_manifest.o
+  build/macos/lp64/port/common/mcc/host/mcc_memory.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_memory.o
+  build/macos/lp64/port/common/mcc/host/mcc_menu_metadata.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_menu_metadata.o
+  build/macos/lp64/port/common/mcc/host/mcc_preview_image.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_preview_image.o
+  build/macos/lp64/port/common/mcc/host/mcc_texture_bridge.c -> build/macos/obj-arm64/port/common/mcc/host/mcc_texture_bridge.o
   build/macos/lp64/port/common/modes/forge/host/forge_store.c -> build/macos/obj-arm64/port/common/modes/forge/host/forge_store.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-arm64/port/linux/src/about.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-arm64/port/linux/src/browser.o
@@ -100,13 +107,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/src/map_repo.c -> build/macos/obj-arm64/port/linux/src/map_repo.o
   build/macos/lp64/port/linux/src/map_repo_game.c -> build/macos/obj-arm64/port/linux/src/map_repo_game.o
   build/macos/lp64/port/linux/src/map_share_files.c -> build/macos/obj-arm64/port/linux/src/map_share_files.o
-  build/macos/lp64/port/linux/src/mcc_environment_shader_gl.c -> build/macos/obj-arm64/port/linux/src/mcc_environment_shader_gl.o
-  build/macos/lp64/port/linux/src/mcc_local_package.c -> build/macos/obj-arm64/port/linux/src/mcc_local_package.o
-  build/macos/lp64/port/linux/src/mcc_manifest.c -> build/macos/obj-arm64/port/linux/src/mcc_manifest.o
-  build/macos/lp64/port/linux/src/mcc_memory.c -> build/macos/obj-arm64/port/linux/src/mcc_memory.o
-  build/macos/lp64/port/linux/src/mcc_menu_metadata.c -> build/macos/obj-arm64/port/linux/src/mcc_menu_metadata.o
-  build/macos/lp64/port/linux/src/mcc_preview_image.c -> build/macos/obj-arm64/port/linux/src/mcc_preview_image.o
-  build/macos/lp64/port/linux/src/mcc_texture_bridge.c -> build/macos/obj-arm64/port/linux/src/mcc_texture_bridge.o
   build/macos/lp64/port/linux/src/memory_watch.c -> build/macos/obj-arm64/port/linux/src/memory_watch.o
   build/macos/lp64/port/linux/src/menu_files.c -> build/macos/obj-arm64/port/linux/src/menu_files.o
   build/macos/lp64/port/linux/src/menu_text_fit.c -> build/macos/obj-arm64/port/linux/src/menu_text_fit.o
@@ -256,6 +256,56 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-arm64/port/common/content/game/tag_validate.o
   build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-arm64/port/common/content/game/tag_validate_report.o
   build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-arm64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/mcc/game/mcc_audio.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_audio.o
+  build/macos/lp64/port/common/mcc/game/mcc_bitmaps.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_bitmaps.o
+  build/macos/lp64/port/common/mcc/game/mcc_cache.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_cache.o
+  build/macos/lp64/port/common/mcc/game/mcc_cache_format.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_cache_format.o
+  build/macos/lp64/port/common/mcc/game/mcc_camera.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_camera.o
+  build/macos/lp64/port/common/mcc/game/mcc_campaign.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_campaign.o
+  build/macos/lp64/port/common/mcc/game/mcc_checkpoint.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_checkpoint.o
+  build/macos/lp64/port/common/mcc/game/mcc_damage.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_damage.o
+  build/macos/lp64/port/common/mcc/game/mcc_environment_shader.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_environment_shader.o
+  build/macos/lp64/port/common/mcc/game/mcc_errors.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_errors.o
+  build/macos/lp64/port/common/mcc/game/mcc_game_speed.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_game_speed.o
+  build/macos/lp64/port/common/mcc/game/mcc_geometry.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_geometry.o
+  build/macos/lp64/port/common/mcc/game/mcc_grenades.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_grenades.o
+  build/macos/lp64/port/common/mcc/game/mcc_hud.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_hud.o
+  build/macos/lp64/port/common/mcc/game/mcc_hud_draw.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_hud_draw.o
+  build/macos/lp64/port/common/mcc/game/mcc_identity.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_identity.o
+  build/macos/lp64/port/common/mcc/game/mcc_loading.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_loading.o
+  build/macos/lp64/port/common/mcc/game/mcc_main.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_main.o
+  build/macos/lp64/port/common/mcc/game/mcc_maps.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_maps.o
+  build/macos/lp64/port/common/mcc/game/mcc_menu_preview.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_menu_preview.o
+  build/macos/lp64/port/common/mcc/game/mcc_movement.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_movement.o
+  build/macos/lp64/port/common/mcc/game/mcc_network.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_network.o
+  build/macos/lp64/port/common/mcc/game/mcc_object_names.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_object_names.o
+  build/macos/lp64/port/common/mcc/game/mcc_object_names_network.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_object_names_network.o
+  build/macos/lp64/port/common/mcc/game/mcc_objects.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_objects.o
+  build/macos/lp64/port/common/mcc/game/mcc_package.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_package.o
+  build/macos/lp64/port/common/mcc/game/mcc_particles.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_particles.o
+  build/macos/lp64/port/common/mcc/game/mcc_pause.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_pause.o
+  build/macos/lp64/port/common/mcc/game/mcc_pause_runtime.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_pause_runtime.o
+  build/macos/lp64/port/common/mcc/game/mcc_player.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_player.o
+  build/macos/lp64/port/common/mcc/game/mcc_precache.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_precache.o
+  build/macos/lp64/port/common/mcc/game/mcc_progress.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_progress.o
+  build/macos/lp64/port/common/mcc/game/mcc_projectiles.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_projectiles.o
+  build/macos/lp64/port/common/mcc/game/mcc_recording_control.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_recording_control.o
+  build/macos/lp64/port/common/mcc/game/mcc_recordings.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_recordings.o
+  build/macos/lp64/port/common/mcc/game/mcc_resources.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_resources.o
+  build/macos/lp64/port/common/mcc/game/mcc_script_effects.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_script_effects.o
+  build/macos/lp64/port/common/mcc/game/mcc_script_parameters.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_script_parameters.o
+  build/macos/lp64/port/common/mcc/game/mcc_scripts.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_scripts.o
+  build/macos/lp64/port/common/mcc/game/mcc_seats.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_seats.o
+  build/macos/lp64/port/common/mcc/game/mcc_share_rules.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_share_rules.o
+  build/macos/lp64/port/common/mcc/game/mcc_skulls.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_skulls.o
+  build/macos/lp64/port/common/mcc/game/mcc_sprites.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_sprites.o
+  build/macos/lp64/port/common/mcc/game/mcc_syntax.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_syntax.o
+  build/macos/lp64/port/common/mcc/game/mcc_tag_validate.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_tag_validate.o
+  build/macos/lp64/port/common/mcc/game/mcc_tags.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_tags.o
+  build/macos/lp64/port/common/mcc/game/mcc_terminal.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_terminal.o
+  build/macos/lp64/port/common/mcc/game/mcc_texture_cache.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_texture_cache.o
+  build/macos/lp64/port/common/mcc/game/mcc_ui.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_ui.o
+  build/macos/lp64/port/common/mcc/game/mcc_ui_teams.c -> build/macos/obj-arm64/port/common/mcc/game/mcc_ui_teams.o
   build/macos/lp64/port/common/modes/forge/game/forge.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge.o
   build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_ai_tags.o
   build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-arm64/port/common/modes/forge/game/forge_files.o
@@ -383,56 +433,6 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/map_share_client.c -> build/macos/obj-arm64/port/linux/game/map_share_client.o
   build/macos/lp64/port/linux/game/map_share_host.c -> build/macos/obj-arm64/port/linux/game/map_share_host.o
   build/macos/lp64/port/linux/game/map_share_wire.c -> build/macos/obj-arm64/port/linux/game/map_share_wire.o
-  build/macos/lp64/port/linux/game/mcc_audio.c -> build/macos/obj-arm64/port/linux/game/mcc_audio.o
-  build/macos/lp64/port/linux/game/mcc_bitmaps.c -> build/macos/obj-arm64/port/linux/game/mcc_bitmaps.o
-  build/macos/lp64/port/linux/game/mcc_cache.c -> build/macos/obj-arm64/port/linux/game/mcc_cache.o
-  build/macos/lp64/port/linux/game/mcc_cache_format.c -> build/macos/obj-arm64/port/linux/game/mcc_cache_format.o
-  build/macos/lp64/port/linux/game/mcc_camera.c -> build/macos/obj-arm64/port/linux/game/mcc_camera.o
-  build/macos/lp64/port/linux/game/mcc_campaign.c -> build/macos/obj-arm64/port/linux/game/mcc_campaign.o
-  build/macos/lp64/port/linux/game/mcc_checkpoint.c -> build/macos/obj-arm64/port/linux/game/mcc_checkpoint.o
-  build/macos/lp64/port/linux/game/mcc_damage.c -> build/macos/obj-arm64/port/linux/game/mcc_damage.o
-  build/macos/lp64/port/linux/game/mcc_environment_shader.c -> build/macos/obj-arm64/port/linux/game/mcc_environment_shader.o
-  build/macos/lp64/port/linux/game/mcc_errors.c -> build/macos/obj-arm64/port/linux/game/mcc_errors.o
-  build/macos/lp64/port/linux/game/mcc_game_speed.c -> build/macos/obj-arm64/port/linux/game/mcc_game_speed.o
-  build/macos/lp64/port/linux/game/mcc_geometry.c -> build/macos/obj-arm64/port/linux/game/mcc_geometry.o
-  build/macos/lp64/port/linux/game/mcc_grenades.c -> build/macos/obj-arm64/port/linux/game/mcc_grenades.o
-  build/macos/lp64/port/linux/game/mcc_hud.c -> build/macos/obj-arm64/port/linux/game/mcc_hud.o
-  build/macos/lp64/port/linux/game/mcc_hud_draw.c -> build/macos/obj-arm64/port/linux/game/mcc_hud_draw.o
-  build/macos/lp64/port/linux/game/mcc_identity.c -> build/macos/obj-arm64/port/linux/game/mcc_identity.o
-  build/macos/lp64/port/linux/game/mcc_loading.c -> build/macos/obj-arm64/port/linux/game/mcc_loading.o
-  build/macos/lp64/port/linux/game/mcc_main.c -> build/macos/obj-arm64/port/linux/game/mcc_main.o
-  build/macos/lp64/port/linux/game/mcc_maps.c -> build/macos/obj-arm64/port/linux/game/mcc_maps.o
-  build/macos/lp64/port/linux/game/mcc_menu_preview.c -> build/macos/obj-arm64/port/linux/game/mcc_menu_preview.o
-  build/macos/lp64/port/linux/game/mcc_movement.c -> build/macos/obj-arm64/port/linux/game/mcc_movement.o
-  build/macos/lp64/port/linux/game/mcc_network.c -> build/macos/obj-arm64/port/linux/game/mcc_network.o
-  build/macos/lp64/port/linux/game/mcc_object_names.c -> build/macos/obj-arm64/port/linux/game/mcc_object_names.o
-  build/macos/lp64/port/linux/game/mcc_object_names_network.c -> build/macos/obj-arm64/port/linux/game/mcc_object_names_network.o
-  build/macos/lp64/port/linux/game/mcc_objects.c -> build/macos/obj-arm64/port/linux/game/mcc_objects.o
-  build/macos/lp64/port/linux/game/mcc_package.c -> build/macos/obj-arm64/port/linux/game/mcc_package.o
-  build/macos/lp64/port/linux/game/mcc_particles.c -> build/macos/obj-arm64/port/linux/game/mcc_particles.o
-  build/macos/lp64/port/linux/game/mcc_pause.c -> build/macos/obj-arm64/port/linux/game/mcc_pause.o
-  build/macos/lp64/port/linux/game/mcc_pause_runtime.c -> build/macos/obj-arm64/port/linux/game/mcc_pause_runtime.o
-  build/macos/lp64/port/linux/game/mcc_player.c -> build/macos/obj-arm64/port/linux/game/mcc_player.o
-  build/macos/lp64/port/linux/game/mcc_precache.c -> build/macos/obj-arm64/port/linux/game/mcc_precache.o
-  build/macos/lp64/port/linux/game/mcc_progress.c -> build/macos/obj-arm64/port/linux/game/mcc_progress.o
-  build/macos/lp64/port/linux/game/mcc_projectiles.c -> build/macos/obj-arm64/port/linux/game/mcc_projectiles.o
-  build/macos/lp64/port/linux/game/mcc_recording_control.c -> build/macos/obj-arm64/port/linux/game/mcc_recording_control.o
-  build/macos/lp64/port/linux/game/mcc_recordings.c -> build/macos/obj-arm64/port/linux/game/mcc_recordings.o
-  build/macos/lp64/port/linux/game/mcc_resources.c -> build/macos/obj-arm64/port/linux/game/mcc_resources.o
-  build/macos/lp64/port/linux/game/mcc_script_effects.c -> build/macos/obj-arm64/port/linux/game/mcc_script_effects.o
-  build/macos/lp64/port/linux/game/mcc_script_parameters.c -> build/macos/obj-arm64/port/linux/game/mcc_script_parameters.o
-  build/macos/lp64/port/linux/game/mcc_scripts.c -> build/macos/obj-arm64/port/linux/game/mcc_scripts.o
-  build/macos/lp64/port/linux/game/mcc_seats.c -> build/macos/obj-arm64/port/linux/game/mcc_seats.o
-  build/macos/lp64/port/linux/game/mcc_share_rules.c -> build/macos/obj-arm64/port/linux/game/mcc_share_rules.o
-  build/macos/lp64/port/linux/game/mcc_skulls.c -> build/macos/obj-arm64/port/linux/game/mcc_skulls.o
-  build/macos/lp64/port/linux/game/mcc_sprites.c -> build/macos/obj-arm64/port/linux/game/mcc_sprites.o
-  build/macos/lp64/port/linux/game/mcc_syntax.c -> build/macos/obj-arm64/port/linux/game/mcc_syntax.o
-  build/macos/lp64/port/linux/game/mcc_tag_validate.c -> build/macos/obj-arm64/port/linux/game/mcc_tag_validate.o
-  build/macos/lp64/port/linux/game/mcc_tags.c -> build/macos/obj-arm64/port/linux/game/mcc_tags.o
-  build/macos/lp64/port/linux/game/mcc_terminal.c -> build/macos/obj-arm64/port/linux/game/mcc_terminal.o
-  build/macos/lp64/port/linux/game/mcc_texture_cache.c -> build/macos/obj-arm64/port/linux/game/mcc_texture_cache.o
-  build/macos/lp64/port/linux/game/mcc_ui.c -> build/macos/obj-arm64/port/linux/game/mcc_ui.o
-  build/macos/lp64/port/linux/game/mcc_ui_teams.c -> build/macos/obj-arm64/port/linux/game/mcc_ui_teams.o
   build/macos/lp64/port/linux/game/mcc_workshop.c -> build/macos/obj-arm64/port/linux/game/mcc_workshop.o
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-arm64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-arm64/port/linux/game/menu_controls.o
@@ -1453,6 +1453,13 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/input/host/touch_input.c -> build/macos/obj-x86_64/port/common/input/host/touch_input.o
   build/macos/lp64/port/common/input/host/touch_menu.c -> build/macos/obj-x86_64/port/common/input/host/touch_menu.o
   build/macos/lp64/port/common/input/host/xinput_sdl.c -> build/macos/obj-x86_64/port/common/input/host/xinput_sdl.o
+  build/macos/lp64/port/common/mcc/host/mcc_environment_shader_gl.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_environment_shader_gl.o
+  build/macos/lp64/port/common/mcc/host/mcc_local_package.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_local_package.o
+  build/macos/lp64/port/common/mcc/host/mcc_manifest.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_manifest.o
+  build/macos/lp64/port/common/mcc/host/mcc_memory.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_memory.o
+  build/macos/lp64/port/common/mcc/host/mcc_menu_metadata.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_menu_metadata.o
+  build/macos/lp64/port/common/mcc/host/mcc_preview_image.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_preview_image.o
+  build/macos/lp64/port/common/mcc/host/mcc_texture_bridge.c -> build/macos/obj-x86_64/port/common/mcc/host/mcc_texture_bridge.o
   build/macos/lp64/port/common/modes/forge/host/forge_store.c -> build/macos/obj-x86_64/port/common/modes/forge/host/forge_store.o
   build/macos/lp64/port/linux/src/about.c -> build/macos/obj-x86_64/port/linux/src/about.o
   build/macos/lp64/port/linux/src/browser.c -> build/macos/obj-x86_64/port/linux/src/browser.o
@@ -1528,13 +1535,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/src/map_repo.c -> build/macos/obj-x86_64/port/linux/src/map_repo.o
   build/macos/lp64/port/linux/src/map_repo_game.c -> build/macos/obj-x86_64/port/linux/src/map_repo_game.o
   build/macos/lp64/port/linux/src/map_share_files.c -> build/macos/obj-x86_64/port/linux/src/map_share_files.o
-  build/macos/lp64/port/linux/src/mcc_environment_shader_gl.c -> build/macos/obj-x86_64/port/linux/src/mcc_environment_shader_gl.o
-  build/macos/lp64/port/linux/src/mcc_local_package.c -> build/macos/obj-x86_64/port/linux/src/mcc_local_package.o
-  build/macos/lp64/port/linux/src/mcc_manifest.c -> build/macos/obj-x86_64/port/linux/src/mcc_manifest.o
-  build/macos/lp64/port/linux/src/mcc_memory.c -> build/macos/obj-x86_64/port/linux/src/mcc_memory.o
-  build/macos/lp64/port/linux/src/mcc_menu_metadata.c -> build/macos/obj-x86_64/port/linux/src/mcc_menu_metadata.o
-  build/macos/lp64/port/linux/src/mcc_preview_image.c -> build/macos/obj-x86_64/port/linux/src/mcc_preview_image.o
-  build/macos/lp64/port/linux/src/mcc_texture_bridge.c -> build/macos/obj-x86_64/port/linux/src/mcc_texture_bridge.o
   build/macos/lp64/port/linux/src/memory_watch.c -> build/macos/obj-x86_64/port/linux/src/memory_watch.o
   build/macos/lp64/port/linux/src/menu_files.c -> build/macos/obj-x86_64/port/linux/src/menu_files.o
   build/macos/lp64/port/linux/src/menu_text_fit.c -> build/macos/obj-x86_64/port/linux/src/menu_text_fit.o
@@ -1684,6 +1684,56 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/common/content/game/tag_validate.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate.o
   build/macos/lp64/port/common/content/game/tag_validate_report.c -> build/macos/obj-x86_64/port/common/content/game/tag_validate_report.o
   build/macos/lp64/port/common/input/game/touch_game.c -> build/macos/obj-x86_64/port/common/input/game/touch_game.o
+  build/macos/lp64/port/common/mcc/game/mcc_audio.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_audio.o
+  build/macos/lp64/port/common/mcc/game/mcc_bitmaps.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_bitmaps.o
+  build/macos/lp64/port/common/mcc/game/mcc_cache.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_cache.o
+  build/macos/lp64/port/common/mcc/game/mcc_cache_format.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_cache_format.o
+  build/macos/lp64/port/common/mcc/game/mcc_camera.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_camera.o
+  build/macos/lp64/port/common/mcc/game/mcc_campaign.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_campaign.o
+  build/macos/lp64/port/common/mcc/game/mcc_checkpoint.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_checkpoint.o
+  build/macos/lp64/port/common/mcc/game/mcc_damage.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_damage.o
+  build/macos/lp64/port/common/mcc/game/mcc_environment_shader.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_environment_shader.o
+  build/macos/lp64/port/common/mcc/game/mcc_errors.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_errors.o
+  build/macos/lp64/port/common/mcc/game/mcc_game_speed.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_game_speed.o
+  build/macos/lp64/port/common/mcc/game/mcc_geometry.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_geometry.o
+  build/macos/lp64/port/common/mcc/game/mcc_grenades.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_grenades.o
+  build/macos/lp64/port/common/mcc/game/mcc_hud.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_hud.o
+  build/macos/lp64/port/common/mcc/game/mcc_hud_draw.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_hud_draw.o
+  build/macos/lp64/port/common/mcc/game/mcc_identity.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_identity.o
+  build/macos/lp64/port/common/mcc/game/mcc_loading.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_loading.o
+  build/macos/lp64/port/common/mcc/game/mcc_main.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_main.o
+  build/macos/lp64/port/common/mcc/game/mcc_maps.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_maps.o
+  build/macos/lp64/port/common/mcc/game/mcc_menu_preview.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_menu_preview.o
+  build/macos/lp64/port/common/mcc/game/mcc_movement.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_movement.o
+  build/macos/lp64/port/common/mcc/game/mcc_network.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_network.o
+  build/macos/lp64/port/common/mcc/game/mcc_object_names.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_object_names.o
+  build/macos/lp64/port/common/mcc/game/mcc_object_names_network.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_object_names_network.o
+  build/macos/lp64/port/common/mcc/game/mcc_objects.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_objects.o
+  build/macos/lp64/port/common/mcc/game/mcc_package.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_package.o
+  build/macos/lp64/port/common/mcc/game/mcc_particles.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_particles.o
+  build/macos/lp64/port/common/mcc/game/mcc_pause.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_pause.o
+  build/macos/lp64/port/common/mcc/game/mcc_pause_runtime.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_pause_runtime.o
+  build/macos/lp64/port/common/mcc/game/mcc_player.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_player.o
+  build/macos/lp64/port/common/mcc/game/mcc_precache.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_precache.o
+  build/macos/lp64/port/common/mcc/game/mcc_progress.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_progress.o
+  build/macos/lp64/port/common/mcc/game/mcc_projectiles.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_projectiles.o
+  build/macos/lp64/port/common/mcc/game/mcc_recording_control.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_recording_control.o
+  build/macos/lp64/port/common/mcc/game/mcc_recordings.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_recordings.o
+  build/macos/lp64/port/common/mcc/game/mcc_resources.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_resources.o
+  build/macos/lp64/port/common/mcc/game/mcc_script_effects.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_script_effects.o
+  build/macos/lp64/port/common/mcc/game/mcc_script_parameters.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_script_parameters.o
+  build/macos/lp64/port/common/mcc/game/mcc_scripts.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_scripts.o
+  build/macos/lp64/port/common/mcc/game/mcc_seats.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_seats.o
+  build/macos/lp64/port/common/mcc/game/mcc_share_rules.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_share_rules.o
+  build/macos/lp64/port/common/mcc/game/mcc_skulls.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_skulls.o
+  build/macos/lp64/port/common/mcc/game/mcc_sprites.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_sprites.o
+  build/macos/lp64/port/common/mcc/game/mcc_syntax.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_syntax.o
+  build/macos/lp64/port/common/mcc/game/mcc_tag_validate.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_tag_validate.o
+  build/macos/lp64/port/common/mcc/game/mcc_tags.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_tags.o
+  build/macos/lp64/port/common/mcc/game/mcc_terminal.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_terminal.o
+  build/macos/lp64/port/common/mcc/game/mcc_texture_cache.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_texture_cache.o
+  build/macos/lp64/port/common/mcc/game/mcc_ui.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_ui.o
+  build/macos/lp64/port/common/mcc/game/mcc_ui_teams.c -> build/macos/obj-x86_64/port/common/mcc/game/mcc_ui_teams.o
   build/macos/lp64/port/common/modes/forge/game/forge.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge.o
   build/macos/lp64/port/common/modes/forge/game/forge_ai_tags.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_ai_tags.o
   build/macos/lp64/port/common/modes/forge/game/forge_files.c -> build/macos/obj-x86_64/port/common/modes/forge/game/forge_files.o
@@ -1811,56 +1861,6 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/map_share_client.c -> build/macos/obj-x86_64/port/linux/game/map_share_client.o
   build/macos/lp64/port/linux/game/map_share_host.c -> build/macos/obj-x86_64/port/linux/game/map_share_host.o
   build/macos/lp64/port/linux/game/map_share_wire.c -> build/macos/obj-x86_64/port/linux/game/map_share_wire.o
-  build/macos/lp64/port/linux/game/mcc_audio.c -> build/macos/obj-x86_64/port/linux/game/mcc_audio.o
-  build/macos/lp64/port/linux/game/mcc_bitmaps.c -> build/macos/obj-x86_64/port/linux/game/mcc_bitmaps.o
-  build/macos/lp64/port/linux/game/mcc_cache.c -> build/macos/obj-x86_64/port/linux/game/mcc_cache.o
-  build/macos/lp64/port/linux/game/mcc_cache_format.c -> build/macos/obj-x86_64/port/linux/game/mcc_cache_format.o
-  build/macos/lp64/port/linux/game/mcc_camera.c -> build/macos/obj-x86_64/port/linux/game/mcc_camera.o
-  build/macos/lp64/port/linux/game/mcc_campaign.c -> build/macos/obj-x86_64/port/linux/game/mcc_campaign.o
-  build/macos/lp64/port/linux/game/mcc_checkpoint.c -> build/macos/obj-x86_64/port/linux/game/mcc_checkpoint.o
-  build/macos/lp64/port/linux/game/mcc_damage.c -> build/macos/obj-x86_64/port/linux/game/mcc_damage.o
-  build/macos/lp64/port/linux/game/mcc_environment_shader.c -> build/macos/obj-x86_64/port/linux/game/mcc_environment_shader.o
-  build/macos/lp64/port/linux/game/mcc_errors.c -> build/macos/obj-x86_64/port/linux/game/mcc_errors.o
-  build/macos/lp64/port/linux/game/mcc_game_speed.c -> build/macos/obj-x86_64/port/linux/game/mcc_game_speed.o
-  build/macos/lp64/port/linux/game/mcc_geometry.c -> build/macos/obj-x86_64/port/linux/game/mcc_geometry.o
-  build/macos/lp64/port/linux/game/mcc_grenades.c -> build/macos/obj-x86_64/port/linux/game/mcc_grenades.o
-  build/macos/lp64/port/linux/game/mcc_hud.c -> build/macos/obj-x86_64/port/linux/game/mcc_hud.o
-  build/macos/lp64/port/linux/game/mcc_hud_draw.c -> build/macos/obj-x86_64/port/linux/game/mcc_hud_draw.o
-  build/macos/lp64/port/linux/game/mcc_identity.c -> build/macos/obj-x86_64/port/linux/game/mcc_identity.o
-  build/macos/lp64/port/linux/game/mcc_loading.c -> build/macos/obj-x86_64/port/linux/game/mcc_loading.o
-  build/macos/lp64/port/linux/game/mcc_main.c -> build/macos/obj-x86_64/port/linux/game/mcc_main.o
-  build/macos/lp64/port/linux/game/mcc_maps.c -> build/macos/obj-x86_64/port/linux/game/mcc_maps.o
-  build/macos/lp64/port/linux/game/mcc_menu_preview.c -> build/macos/obj-x86_64/port/linux/game/mcc_menu_preview.o
-  build/macos/lp64/port/linux/game/mcc_movement.c -> build/macos/obj-x86_64/port/linux/game/mcc_movement.o
-  build/macos/lp64/port/linux/game/mcc_network.c -> build/macos/obj-x86_64/port/linux/game/mcc_network.o
-  build/macos/lp64/port/linux/game/mcc_object_names.c -> build/macos/obj-x86_64/port/linux/game/mcc_object_names.o
-  build/macos/lp64/port/linux/game/mcc_object_names_network.c -> build/macos/obj-x86_64/port/linux/game/mcc_object_names_network.o
-  build/macos/lp64/port/linux/game/mcc_objects.c -> build/macos/obj-x86_64/port/linux/game/mcc_objects.o
-  build/macos/lp64/port/linux/game/mcc_package.c -> build/macos/obj-x86_64/port/linux/game/mcc_package.o
-  build/macos/lp64/port/linux/game/mcc_particles.c -> build/macos/obj-x86_64/port/linux/game/mcc_particles.o
-  build/macos/lp64/port/linux/game/mcc_pause.c -> build/macos/obj-x86_64/port/linux/game/mcc_pause.o
-  build/macos/lp64/port/linux/game/mcc_pause_runtime.c -> build/macos/obj-x86_64/port/linux/game/mcc_pause_runtime.o
-  build/macos/lp64/port/linux/game/mcc_player.c -> build/macos/obj-x86_64/port/linux/game/mcc_player.o
-  build/macos/lp64/port/linux/game/mcc_precache.c -> build/macos/obj-x86_64/port/linux/game/mcc_precache.o
-  build/macos/lp64/port/linux/game/mcc_progress.c -> build/macos/obj-x86_64/port/linux/game/mcc_progress.o
-  build/macos/lp64/port/linux/game/mcc_projectiles.c -> build/macos/obj-x86_64/port/linux/game/mcc_projectiles.o
-  build/macos/lp64/port/linux/game/mcc_recording_control.c -> build/macos/obj-x86_64/port/linux/game/mcc_recording_control.o
-  build/macos/lp64/port/linux/game/mcc_recordings.c -> build/macos/obj-x86_64/port/linux/game/mcc_recordings.o
-  build/macos/lp64/port/linux/game/mcc_resources.c -> build/macos/obj-x86_64/port/linux/game/mcc_resources.o
-  build/macos/lp64/port/linux/game/mcc_script_effects.c -> build/macos/obj-x86_64/port/linux/game/mcc_script_effects.o
-  build/macos/lp64/port/linux/game/mcc_script_parameters.c -> build/macos/obj-x86_64/port/linux/game/mcc_script_parameters.o
-  build/macos/lp64/port/linux/game/mcc_scripts.c -> build/macos/obj-x86_64/port/linux/game/mcc_scripts.o
-  build/macos/lp64/port/linux/game/mcc_seats.c -> build/macos/obj-x86_64/port/linux/game/mcc_seats.o
-  build/macos/lp64/port/linux/game/mcc_share_rules.c -> build/macos/obj-x86_64/port/linux/game/mcc_share_rules.o
-  build/macos/lp64/port/linux/game/mcc_skulls.c -> build/macos/obj-x86_64/port/linux/game/mcc_skulls.o
-  build/macos/lp64/port/linux/game/mcc_sprites.c -> build/macos/obj-x86_64/port/linux/game/mcc_sprites.o
-  build/macos/lp64/port/linux/game/mcc_syntax.c -> build/macos/obj-x86_64/port/linux/game/mcc_syntax.o
-  build/macos/lp64/port/linux/game/mcc_tag_validate.c -> build/macos/obj-x86_64/port/linux/game/mcc_tag_validate.o
-  build/macos/lp64/port/linux/game/mcc_tags.c -> build/macos/obj-x86_64/port/linux/game/mcc_tags.o
-  build/macos/lp64/port/linux/game/mcc_terminal.c -> build/macos/obj-x86_64/port/linux/game/mcc_terminal.o
-  build/macos/lp64/port/linux/game/mcc_texture_cache.c -> build/macos/obj-x86_64/port/linux/game/mcc_texture_cache.o
-  build/macos/lp64/port/linux/game/mcc_ui.c -> build/macos/obj-x86_64/port/linux/game/mcc_ui.o
-  build/macos/lp64/port/linux/game/mcc_ui_teams.c -> build/macos/obj-x86_64/port/linux/game/mcc_ui_teams.o
   build/macos/lp64/port/linux/game/mcc_workshop.c -> build/macos/obj-x86_64/port/linux/game/mcc_workshop.o
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-x86_64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-x86_64/port/linux/game/menu_controls.o
