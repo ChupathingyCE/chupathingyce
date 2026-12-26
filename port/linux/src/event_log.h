@@ -272,6 +272,10 @@ struct event_log_game
 	char platform[24];
 	/* a dedicated server's playlist (its file's name: "slayer"), "" none */
 	char playlist[EVENT_LOG_NAME_SIZE];
+	/* the game's title, as its listing and its report say it (titles.h's
+	titles_report_key: "halo2", "halo3"); "" for Halo 1 and the titles
+	that say none, whose batches say none, as before */
+	char title[16];
 	/* the game's unix time at its start (unsigned: no 64-bit member) */
 	unsigned int start_time;
 };
