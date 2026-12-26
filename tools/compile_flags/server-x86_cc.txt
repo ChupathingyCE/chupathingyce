@@ -45,6 +45,13 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/input/host/gyro_aim.c -> build/server-x86/obj/port/common/input/host/gyro_aim.o
   port/common/input/host/touch_input.c -> build/server-x86/obj/port/common/input/host/touch_input.o
   port/common/input/host/touch_menu.c -> build/server-x86/obj/port/common/input/host/touch_menu.o
+  port/common/mcc/host/mcc_environment_shader_gl.c -> build/server-x86/obj/port/common/mcc/host/mcc_environment_shader_gl.o
+  port/common/mcc/host/mcc_local_package.c -> build/server-x86/obj/port/common/mcc/host/mcc_local_package.o
+  port/common/mcc/host/mcc_manifest.c -> build/server-x86/obj/port/common/mcc/host/mcc_manifest.o
+  port/common/mcc/host/mcc_memory.c -> build/server-x86/obj/port/common/mcc/host/mcc_memory.o
+  port/common/mcc/host/mcc_menu_metadata.c -> build/server-x86/obj/port/common/mcc/host/mcc_menu_metadata.o
+  port/common/mcc/host/mcc_preview_image.c -> build/server-x86/obj/port/common/mcc/host/mcc_preview_image.o
+  port/common/mcc/host/mcc_texture_bridge.c -> build/server-x86/obj/port/common/mcc/host/mcc_texture_bridge.o
   port/common/modes/forge/host/forge_store.c -> build/server-x86/obj/port/common/modes/forge/host/forge_store.o
   port/linux/src/about.c -> build/server-x86/obj/port/linux/src/about.o
   port/linux/src/bink_ffmpeg.c -> build/server-x86/obj/port/linux/src/bink_ffmpeg.o
@@ -124,13 +131,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/map_repo.c -> build/server-x86/obj/port/linux/src/map_repo.o
   port/linux/src/map_repo_game.c -> build/server-x86/obj/port/linux/src/map_repo_game.o
   port/linux/src/map_share_files.c -> build/server-x86/obj/port/linux/src/map_share_files.o
-  port/linux/src/mcc_environment_shader_gl.c -> build/server-x86/obj/port/linux/src/mcc_environment_shader_gl.o
-  port/linux/src/mcc_local_package.c -> build/server-x86/obj/port/linux/src/mcc_local_package.o
-  port/linux/src/mcc_manifest.c -> build/server-x86/obj/port/linux/src/mcc_manifest.o
-  port/linux/src/mcc_memory.c -> build/server-x86/obj/port/linux/src/mcc_memory.o
-  port/linux/src/mcc_menu_metadata.c -> build/server-x86/obj/port/linux/src/mcc_menu_metadata.o
-  port/linux/src/mcc_preview_image.c -> build/server-x86/obj/port/linux/src/mcc_preview_image.o
-  port/linux/src/mcc_texture_bridge.c -> build/server-x86/obj/port/linux/src/mcc_texture_bridge.o
   port/linux/src/memory_watch.c -> build/server-x86/obj/port/linux/src/memory_watch.o
   port/linux/src/menu_files.c -> build/server-x86/obj/port/linux/src/menu_files.o
   port/linux/src/menu_text_fit.c -> build/server-x86/obj/port/linux/src/menu_text_fit.o
@@ -313,6 +313,56 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/common/content/game/tag_validate.c -> build/server-x86/obj/port/common/content/game/tag_validate.o
   port/common/content/game/tag_validate_report.c -> build/server-x86/obj/port/common/content/game/tag_validate_report.o
   port/common/input/game/touch_game.c -> build/server-x86/obj/port/common/input/game/touch_game.o
+  port/common/mcc/game/mcc_audio.c -> build/server-x86/obj/port/common/mcc/game/mcc_audio.o
+  port/common/mcc/game/mcc_bitmaps.c -> build/server-x86/obj/port/common/mcc/game/mcc_bitmaps.o
+  port/common/mcc/game/mcc_cache.c -> build/server-x86/obj/port/common/mcc/game/mcc_cache.o
+  port/common/mcc/game/mcc_cache_format.c -> build/server-x86/obj/port/common/mcc/game/mcc_cache_format.o
+  port/common/mcc/game/mcc_camera.c -> build/server-x86/obj/port/common/mcc/game/mcc_camera.o
+  port/common/mcc/game/mcc_campaign.c -> build/server-x86/obj/port/common/mcc/game/mcc_campaign.o
+  port/common/mcc/game/mcc_checkpoint.c -> build/server-x86/obj/port/common/mcc/game/mcc_checkpoint.o
+  port/common/mcc/game/mcc_damage.c -> build/server-x86/obj/port/common/mcc/game/mcc_damage.o
+  port/common/mcc/game/mcc_environment_shader.c -> build/server-x86/obj/port/common/mcc/game/mcc_environment_shader.o
+  port/common/mcc/game/mcc_errors.c -> build/server-x86/obj/port/common/mcc/game/mcc_errors.o
+  port/common/mcc/game/mcc_game_speed.c -> build/server-x86/obj/port/common/mcc/game/mcc_game_speed.o
+  port/common/mcc/game/mcc_geometry.c -> build/server-x86/obj/port/common/mcc/game/mcc_geometry.o
+  port/common/mcc/game/mcc_grenades.c -> build/server-x86/obj/port/common/mcc/game/mcc_grenades.o
+  port/common/mcc/game/mcc_hud.c -> build/server-x86/obj/port/common/mcc/game/mcc_hud.o
+  port/common/mcc/game/mcc_hud_draw.c -> build/server-x86/obj/port/common/mcc/game/mcc_hud_draw.o
+  port/common/mcc/game/mcc_identity.c -> build/server-x86/obj/port/common/mcc/game/mcc_identity.o
+  port/common/mcc/game/mcc_loading.c -> build/server-x86/obj/port/common/mcc/game/mcc_loading.o
+  port/common/mcc/game/mcc_main.c -> build/server-x86/obj/port/common/mcc/game/mcc_main.o
+  port/common/mcc/game/mcc_maps.c -> build/server-x86/obj/port/common/mcc/game/mcc_maps.o
+  port/common/mcc/game/mcc_menu_preview.c -> build/server-x86/obj/port/common/mcc/game/mcc_menu_preview.o
+  port/common/mcc/game/mcc_movement.c -> build/server-x86/obj/port/common/mcc/game/mcc_movement.o
+  port/common/mcc/game/mcc_network.c -> build/server-x86/obj/port/common/mcc/game/mcc_network.o
+  port/common/mcc/game/mcc_object_names.c -> build/server-x86/obj/port/common/mcc/game/mcc_object_names.o
+  port/common/mcc/game/mcc_object_names_network.c -> build/server-x86/obj/port/common/mcc/game/mcc_object_names_network.o
+  port/common/mcc/game/mcc_objects.c -> build/server-x86/obj/port/common/mcc/game/mcc_objects.o
+  port/common/mcc/game/mcc_package.c -> build/server-x86/obj/port/common/mcc/game/mcc_package.o
+  port/common/mcc/game/mcc_particles.c -> build/server-x86/obj/port/common/mcc/game/mcc_particles.o
+  port/common/mcc/game/mcc_pause.c -> build/server-x86/obj/port/common/mcc/game/mcc_pause.o
+  port/common/mcc/game/mcc_pause_runtime.c -> build/server-x86/obj/port/common/mcc/game/mcc_pause_runtime.o
+  port/common/mcc/game/mcc_player.c -> build/server-x86/obj/port/common/mcc/game/mcc_player.o
+  port/common/mcc/game/mcc_precache.c -> build/server-x86/obj/port/common/mcc/game/mcc_precache.o
+  port/common/mcc/game/mcc_progress.c -> build/server-x86/obj/port/common/mcc/game/mcc_progress.o
+  port/common/mcc/game/mcc_projectiles.c -> build/server-x86/obj/port/common/mcc/game/mcc_projectiles.o
+  port/common/mcc/game/mcc_recording_control.c -> build/server-x86/obj/port/common/mcc/game/mcc_recording_control.o
+  port/common/mcc/game/mcc_recordings.c -> build/server-x86/obj/port/common/mcc/game/mcc_recordings.o
+  port/common/mcc/game/mcc_resources.c -> build/server-x86/obj/port/common/mcc/game/mcc_resources.o
+  port/common/mcc/game/mcc_script_effects.c -> build/server-x86/obj/port/common/mcc/game/mcc_script_effects.o
+  port/common/mcc/game/mcc_script_parameters.c -> build/server-x86/obj/port/common/mcc/game/mcc_script_parameters.o
+  port/common/mcc/game/mcc_scripts.c -> build/server-x86/obj/port/common/mcc/game/mcc_scripts.o
+  port/common/mcc/game/mcc_seats.c -> build/server-x86/obj/port/common/mcc/game/mcc_seats.o
+  port/common/mcc/game/mcc_share_rules.c -> build/server-x86/obj/port/common/mcc/game/mcc_share_rules.o
+  port/common/mcc/game/mcc_skulls.c -> build/server-x86/obj/port/common/mcc/game/mcc_skulls.o
+  port/common/mcc/game/mcc_sprites.c -> build/server-x86/obj/port/common/mcc/game/mcc_sprites.o
+  port/common/mcc/game/mcc_syntax.c -> build/server-x86/obj/port/common/mcc/game/mcc_syntax.o
+  port/common/mcc/game/mcc_tag_validate.c -> build/server-x86/obj/port/common/mcc/game/mcc_tag_validate.o
+  port/common/mcc/game/mcc_tags.c -> build/server-x86/obj/port/common/mcc/game/mcc_tags.o
+  port/common/mcc/game/mcc_terminal.c -> build/server-x86/obj/port/common/mcc/game/mcc_terminal.o
+  port/common/mcc/game/mcc_texture_cache.c -> build/server-x86/obj/port/common/mcc/game/mcc_texture_cache.o
+  port/common/mcc/game/mcc_ui.c -> build/server-x86/obj/port/common/mcc/game/mcc_ui.o
+  port/common/mcc/game/mcc_ui_teams.c -> build/server-x86/obj/port/common/mcc/game/mcc_ui_teams.o
   port/common/modes/forge/game/forge.c -> build/server-x86/obj/port/common/modes/forge/game/forge.o
   port/common/modes/forge/game/forge_ai_tags.c -> build/server-x86/obj/port/common/modes/forge/game/forge_ai_tags.o
   port/common/modes/forge/game/forge_files.c -> build/server-x86/obj/port/common/modes/forge/game/forge_files.o
@@ -440,56 +490,6 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/map_share_client.c -> build/server-x86/obj/port/linux/game/map_share_client.o
   port/linux/game/map_share_host.c -> build/server-x86/obj/port/linux/game/map_share_host.o
   port/linux/game/map_share_wire.c -> build/server-x86/obj/port/linux/game/map_share_wire.o
-  port/linux/game/mcc_audio.c -> build/server-x86/obj/port/linux/game/mcc_audio.o
-  port/linux/game/mcc_bitmaps.c -> build/server-x86/obj/port/linux/game/mcc_bitmaps.o
-  port/linux/game/mcc_cache.c -> build/server-x86/obj/port/linux/game/mcc_cache.o
-  port/linux/game/mcc_cache_format.c -> build/server-x86/obj/port/linux/game/mcc_cache_format.o
-  port/linux/game/mcc_camera.c -> build/server-x86/obj/port/linux/game/mcc_camera.o
-  port/linux/game/mcc_campaign.c -> build/server-x86/obj/port/linux/game/mcc_campaign.o
-  port/linux/game/mcc_checkpoint.c -> build/server-x86/obj/port/linux/game/mcc_checkpoint.o
-  port/linux/game/mcc_damage.c -> build/server-x86/obj/port/linux/game/mcc_damage.o
-  port/linux/game/mcc_environment_shader.c -> build/server-x86/obj/port/linux/game/mcc_environment_shader.o
-  port/linux/game/mcc_errors.c -> build/server-x86/obj/port/linux/game/mcc_errors.o
-  port/linux/game/mcc_game_speed.c -> build/server-x86/obj/port/linux/game/mcc_game_speed.o
-  port/linux/game/mcc_geometry.c -> build/server-x86/obj/port/linux/game/mcc_geometry.o
-  port/linux/game/mcc_grenades.c -> build/server-x86/obj/port/linux/game/mcc_grenades.o
-  port/linux/game/mcc_hud.c -> build/server-x86/obj/port/linux/game/mcc_hud.o
-  port/linux/game/mcc_hud_draw.c -> build/server-x86/obj/port/linux/game/mcc_hud_draw.o
-  port/linux/game/mcc_identity.c -> build/server-x86/obj/port/linux/game/mcc_identity.o
-  port/linux/game/mcc_loading.c -> build/server-x86/obj/port/linux/game/mcc_loading.o
-  port/linux/game/mcc_main.c -> build/server-x86/obj/port/linux/game/mcc_main.o
-  port/linux/game/mcc_maps.c -> build/server-x86/obj/port/linux/game/mcc_maps.o
-  port/linux/game/mcc_menu_preview.c -> build/server-x86/obj/port/linux/game/mcc_menu_preview.o
-  port/linux/game/mcc_movement.c -> build/server-x86/obj/port/linux/game/mcc_movement.o
-  port/linux/game/mcc_network.c -> build/server-x86/obj/port/linux/game/mcc_network.o
-  port/linux/game/mcc_object_names.c -> build/server-x86/obj/port/linux/game/mcc_object_names.o
-  port/linux/game/mcc_object_names_network.c -> build/server-x86/obj/port/linux/game/mcc_object_names_network.o
-  port/linux/game/mcc_objects.c -> build/server-x86/obj/port/linux/game/mcc_objects.o
-  port/linux/game/mcc_package.c -> build/server-x86/obj/port/linux/game/mcc_package.o
-  port/linux/game/mcc_particles.c -> build/server-x86/obj/port/linux/game/mcc_particles.o
-  port/linux/game/mcc_pause.c -> build/server-x86/obj/port/linux/game/mcc_pause.o
-  port/linux/game/mcc_pause_runtime.c -> build/server-x86/obj/port/linux/game/mcc_pause_runtime.o
-  port/linux/game/mcc_player.c -> build/server-x86/obj/port/linux/game/mcc_player.o
-  port/linux/game/mcc_precache.c -> build/server-x86/obj/port/linux/game/mcc_precache.o
-  port/linux/game/mcc_progress.c -> build/server-x86/obj/port/linux/game/mcc_progress.o
-  port/linux/game/mcc_projectiles.c -> build/server-x86/obj/port/linux/game/mcc_projectiles.o
-  port/linux/game/mcc_recording_control.c -> build/server-x86/obj/port/linux/game/mcc_recording_control.o
-  port/linux/game/mcc_recordings.c -> build/server-x86/obj/port/linux/game/mcc_recordings.o
-  port/linux/game/mcc_resources.c -> build/server-x86/obj/port/linux/game/mcc_resources.o
-  port/linux/game/mcc_script_effects.c -> build/server-x86/obj/port/linux/game/mcc_script_effects.o
-  port/linux/game/mcc_script_parameters.c -> build/server-x86/obj/port/linux/game/mcc_script_parameters.o
-  port/linux/game/mcc_scripts.c -> build/server-x86/obj/port/linux/game/mcc_scripts.o
-  port/linux/game/mcc_seats.c -> build/server-x86/obj/port/linux/game/mcc_seats.o
-  port/linux/game/mcc_share_rules.c -> build/server-x86/obj/port/linux/game/mcc_share_rules.o
-  port/linux/game/mcc_skulls.c -> build/server-x86/obj/port/linux/game/mcc_skulls.o
-  port/linux/game/mcc_sprites.c -> build/server-x86/obj/port/linux/game/mcc_sprites.o
-  port/linux/game/mcc_syntax.c -> build/server-x86/obj/port/linux/game/mcc_syntax.o
-  port/linux/game/mcc_tag_validate.c -> build/server-x86/obj/port/linux/game/mcc_tag_validate.o
-  port/linux/game/mcc_tags.c -> build/server-x86/obj/port/linux/game/mcc_tags.o
-  port/linux/game/mcc_terminal.c -> build/server-x86/obj/port/linux/game/mcc_terminal.o
-  port/linux/game/mcc_texture_cache.c -> build/server-x86/obj/port/linux/game/mcc_texture_cache.o
-  port/linux/game/mcc_ui.c -> build/server-x86/obj/port/linux/game/mcc_ui.o
-  port/linux/game/mcc_ui_teams.c -> build/server-x86/obj/port/linux/game/mcc_ui_teams.o
   port/linux/game/mcc_workshop.c -> build/server-x86/obj/port/linux/game/mcc_workshop.o
   port/linux/game/medal_hud.c -> build/server-x86/obj/port/linux/game/medal_hud.o
   port/linux/game/menu_controls.c -> build/server-x86/obj/port/linux/game/menu_controls.o

@@ -47,6 +47,12 @@ given both (dedicated.c). Nothing a client is sent is new.
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 
 /* (text chat's, port/linux/game/chat.h) */
+/* (the platform layer's, platform.h: folders and their files by Xbox path) */
+int platform_make_folder(const char *xbox_path);
+void *platform_find_open(const char *xbox_pattern);
+int platform_find_next(void *find, char *name, unsigned long size);
+void platform_find_close(void *find);
+
 void chat_host_set(int mode, int filter);
 int chat_host_mode(void);
 int chat_host_filter(void);
@@ -237,11 +243,11 @@ static void make_folder(
 	char game_path[ADMIN_PATH_SIZE + 8];
 
 	xbox_path(ADMIN_FOLDER, game_path, sizeof(game_path));
-	CreateDirectoryA(game_path, NULL);
+	platform_make_folder(game_path);
 	if (strcmp(path, ADMIN_FOLDER))
 	{
 		xbox_path(path, game_path, sizeof(game_path));
-		CreateDirectoryA(game_path, NULL);
+		platform_make_folder(game_path);
 	}
 }
 
@@ -258,10 +264,10 @@ void server_admin_first_start(void)
 	char problem[256];
 
 	xbox_path(ADMIN_FOLDER, game_path, sizeof(game_path));
-	CreateDirectoryA(game_path, NULL);
+	platform_make_folder(game_path);
 	xbox_path(GAMETYPES_FOLDER, game_path, sizeof(game_path));
 	/* (made now: not there before) */
-	if (!CreateDirectoryA(game_path, NULL))
+	if (platform_make_folder(game_path) != 0)
 		return;
 	snprintf(path, sizeof(path), "%s/%s.toml", GAMETYPES_FOLDER, server_gametype_example_name);
 	write_text(GAMETYPES_FOLDER, path, server_gametype_example_text, problem, sizeof(problem));
@@ -351,8 +357,8 @@ static void list_folder(
 	struct name_list *list)
 {
 	char pattern[ADMIN_PATH_SIZE + 16];
-	WIN32_FIND_DATAA data;
-	HANDLE find;
+	char file_name[260];
+	void *find;
 	size_t extension_length = strlen(extension);
 
 	list->count = 0;
@@ -361,26 +367,25 @@ static void list_folder(
 		char game_path[ADMIN_PATH_SIZE + 24];
 
 		xbox_path(pattern, game_path, sizeof(game_path));
-		find = FindFirstFileA(game_path, &data);
+		find = platform_find_open(game_path);
 	}
-	if (find == INVALID_HANDLE_VALUE)
+	if (!find)
 		return;
-	do
+	while (platform_find_next(find, file_name, sizeof(file_name)))
 	{
 		char name[SERVER_CONFIG_NAME_SIZE];
-		size_t length = strlen(data.cFileName);
+		size_t length = strlen(file_name);
 
 		if (length <= extension_length || length - extension_length >= sizeof(name) ||
-			_stricmp(data.cFileName + length - extension_length, extension))
+			_stricmp(file_name + length - extension_length, extension))
 		{
 			continue;
 		}
-		snprintf(name, sizeof(name), "%.*s", (int)(length - extension_length), data.cFileName);
+		snprintf(name, sizeof(name), "%.*s", (int)(length - extension_length), file_name);
 		if (server_config_name_valid(name) && list->count < MAXIMUM_LISTED)
 			snprintf(list->names[list->count++], sizeof(list->names[0]), "%s", name);
 	}
-	while (FindNextFileA(find, &data));
-	CloseHandle(find);
+	platform_find_close(find);
 	qsort(list->names, (size_t)list->count, sizeof(list->names[0]), name_compare);
 }
 

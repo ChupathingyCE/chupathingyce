@@ -17,7 +17,7 @@ same map's when it plays it:
   and an overlay's or crosshair's item is scaled by its bitmap's flags
   alone, as Halo PC scales it;
 - an MCC map's brought to the Xbox's canvas, as the game brings them when
-  it loads one (port/linux/game/mcc_hud.c) but for what its draw does for
+  it loads one (port/common/mcc/game/mcc_hud.c) but for what its draw does for
   an MCC map, which a kit's HUD is not to it: MCC lays its HUD out on a
   canvas twice the Xbox's, so each placement's offset is halved (but one
   flagged "use high resolution scale", whose offset MCC reads as the Xbox
