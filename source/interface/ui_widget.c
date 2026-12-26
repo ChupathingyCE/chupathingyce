@@ -698,8 +698,8 @@ struct widget_instance;
 #include "mcc_ui.h"
 #include "mcc_ui_network.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
-boolean shadowrun_buy_menu_takes_start(short local_player_index); /* port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+boolean shadowrun_buy_menu_takes_start(short local_player_index); /* port/common/modes/shadowrun/game/shadowrun_buy_menu.c */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
@@ -781,7 +781,7 @@ wchar_t const *guide_pause_label(long string_list_tag);
 #include "halo_menu_screens.h"
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-/* port: the Forge menu (port/linux/game/forge_menu.c): the Multiplayer
+/* port: the Forge menu (port/common/modes/forge/game/forge_menu.c): the Multiplayer
 menu's FORGE lobby, and a Forge game's menu, in the Guide's way */
 #include "../../port/linux/game/forge_menu.h"
 boolean forge_offered(void);
@@ -2731,6 +2731,21 @@ void display_error_when_main_menu_loaded(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* port: the error queued for the main menu, taken off it (NONE: none was):
+(Halo 3 mode's host migration, port/linux/game/halo2/h3_host_migration.c,
+which alone calls it) the game whose lost connection queued it goes on with
+another host */
+short ui_widget_port_take_main_menu_error(
+	void)
+{
+	short error_code = widget_globals.main_menu_deferred_error_code;
+
+	widget_globals.main_menu_deferred_error_code = NONE;
+	return error_code;
+}
+#endif
+
 /* port: an error of the port's own text (as display_error_text_deferred's)
 shown when the main menu is next loaded, as display_error_when_main_menu_loaded
 shows one of the game's: a network game left for a reason the game has no
@@ -2901,7 +2916,7 @@ boolean ui_widgets_take_input(
 #if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
 Guide over a game on this machine alone (port/linux/game/guide.c) and the
-Android touch controls' Options (port/linux/game/touch_game.c) */
+Android touch controls' Options (port/common/input/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
 {
@@ -4437,7 +4452,7 @@ enum
 	ONLINE_GAMES_MAP_BROWSER_ADDED = 0,
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
-	/* FORGE (port/linux/game/forge_menu.c), another copy, before DELTA,
+	/* FORGE (port/common/modes/forge/game/forge_menu.c), another copy, before DELTA,
 	with game.forge and the Chupathingy menus (as they are when the tags
 	load: online_games.forge) */
 	ONLINE_GAMES_FORGE_MOST = 1,
@@ -4711,7 +4726,7 @@ void ui_widget_online_games_tags_loaded(
 	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
 	/* (port: the Shadowrun prototype's menus are its ui.map's as they are,
 	no SETUP, with one row of ours in the Multiplayer menu: ONLINE GAMES,
-	port/linux/game/shadowrun_mode.c) */
+	port/common/modes/shadowrun/game/shadowrun_mode.c) */
 	if (shadowrun_mode_active())
 	{
 		online_games.list_tag = NONE;
@@ -5221,6 +5236,29 @@ CO-OP, which Select Map's B goes back to */
 boolean ui_widget_online_games_create_coop_game(
 	void)
 {
+#ifndef HALO_GAME_BROWSER
+	/* (a console's: the lobby opens on the multiplayer map used last, else
+	Derelict, which the game then leaves for the level chosen. Without that
+	map, on the campaign's first level it has, so co-op needs the campaign's
+	maps alone) */
+	{
+		char const *lobby_map = main_get_multiplayer_map_name();
+		char const *level_name;
+		short level;
+
+		if (!lobby_map || !lobby_map[0])
+			lobby_map = "levels\\test\\carousel\\carousel";
+		for (level = 0; !cache_files_map_installed(lobby_map) && (level_name = main_get_solo_level_name(level)) != NULL;
+			level++)
+		{
+			if (cache_files_map_installed(level_name))
+			{
+				main_set_multiplayer_map_name(level_name);
+				break;
+			}
+		}
+	}
+#endif
 	return ui_widget_online_games_create_game_at(online_games.coop ? COOP_ITEM_POSITION : ONLINE_GAMES_POSITION);
 }
 
@@ -6177,7 +6215,12 @@ short ui_widget_port_list_index(
 void ui_widget_port_go_back(
 	struct widget_instance *widget)
 {
-	widget_instance_go_back_to_previous(widget);
+	/* (port: NULL is the active screen - Halo 2 mode's lobby asks for that,
+	h2_menu.c; with none, nothing to go back from) */
+	if (!widget && widget_globals.initialized)
+		widget = widget_globals.active_widgets[0];
+	if (widget)
+		widget_instance_go_back_to_previous(widget);
 }
 
 struct widget_instance *ui_widget_load_by_name_or_tag(
@@ -6306,7 +6349,7 @@ static void render_state_text(
 	initial_indent = MAX(0, initial_indent);
 	draw_string_set_indents(initial_indent, 0);
 	draw_unicode_string_compute_bounds(bounds, text, &text_bounds, cursor_bounds);
-	cursor_bounds->x0 -= 3;
+	cursor_bounds->x0 -= HALO2_ELSE(__extension__ ({ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); /* port: Halo 2's font gives back no pixels after a run of text, as hud_messaging.c's (h2_font.c): its spaces about a button kept */ h2_font_is_halo2(draw_string_get_font()) ? 0 : 3; }), 3);
 	text_bounds.x0 = bounds->x0;
 #ifdef HALO_GAME_BROWSER
 	if (!draw_string_measuring)
@@ -6403,8 +6446,8 @@ static void render_state_bitmap(
 		if (mcc_hud_icon_draw(bitmap_group_index, bitmap, clip, cursor_bounds, color, icon, TRUE))
 			return;
 		scale = hud_globals_get_scale(local_player_count() > 1) * glyph_scale;
-		point.x = (short)(icon->offset.x * scale + cursor_bounds->x0 + 1.0f);
-		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f);
+		point.x = (short)(HALO2_ELSE(__extension__ ({ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); /* port: Halo 2's font: the button after its space, not pulled back over it (as hud_messaging.c's) */ h2_font_is_halo2(draw_string_get_font()) && icon->offset.x < 0 ? 0 : icon->offset.x; }), icon->offset.x) * scale + cursor_bounds->x0 + 1.0f);
+		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f); HALO2({ /* port: Halo 2's font: the button's middle where Halo 2's button glyph's is on the line (h2_font.c), not Halo CE's icons' offsets', which sat it low */ boolean h2_font_button_middle(long font_index, rectangle2d const *cursor, real *middle); long draw_string_get_font(void); real middle; if (h2_font_button_middle(draw_string_get_font(), cursor_bounds, &middle)) point.y = (short)(middle + 0.5f * (clip ? clip->y1 - clip->y0 : 1.0f) * bitmap->height * scale + 0.5f); })
 #ifdef HALO_GAME_BROWSER
 		if (!draw_string_measuring)
 #endif
@@ -6422,7 +6465,7 @@ static void render_state_bitmap(
 		else if (clip)
 			cursor_bounds->x0 = (short)((clip->x1 - clip->x0) * bitmap->width * glyph_scale + icon->width_offset + point.x);
 		else
-			cursor_bounds->x0 = (short)(bitmap->width * glyph_scale + icon->width_offset + point.x);
+			cursor_bounds->x0 = (short)(bitmap->width * glyph_scale + icon->width_offset + point.x); HALO2({ /* port: in Halo 2's font a button is a glyph of its own width, and the words after it keep their space, as Halo 2's hint text ("Hold [X] to pick up"): Halo CE's icons' width offsets, made for its font's 3 pixels given back after each run (render_state_text), put "to" on the button, "Hold [X]to swap" (h2_font.c) */ boolean h2_font_is_halo2(long font_index); long draw_string_get_font(void); short drawn_x1 = (short)(point.x + (clip ? clip->x1 - clip->x0 : 1.0f) * bitmap->width * scale + 1.0f); if (h2_font_is_halo2(draw_string_get_font()) && !TEST_FLAG(icon->flags, _hud_icon_absolute_width_bit) && cursor_bounds->x0 < drawn_x1) cursor_bounds->x0 = drawn_x1; })
 	}
 
 	return;
@@ -6671,7 +6714,7 @@ static void ui_main_menu_music_missing(
 
 void ui_start_main_menu_music(
 	void)
-{
+{ HALO2(extern int halo2_mode_menu_music_off(void); if (halo2_mode_menu_music_off()) return;)
 	if (!widget_globals.main_menu_music_active && !main_menu_fade_active())
 	{
 		long sound_definition_index = tag_loaded(LOOPING_SOUND_DEFINITION_TAG, "sound\\music\\title1\\title1");
@@ -7501,7 +7544,7 @@ void main_screen_shell_load(
 		{
 			extern char const *pc_menus_root_name(void);
 
-			if (!ui_widget_load_by_name_or_tag(pc_menus_root_name(), NONE, NULL, NONE, NONE, NONE, NONE))
+			if (HALO2(!__extension__ ({ boolean halo2_mode_shell_active(void); /* port: Halo 2 mode's main menu is its own (halo2_mode.c): no screen of this engine's over it */ halo2_mode_shell_active(); }) &&) !ui_widget_load_by_name_or_tag(pc_menus_root_name(), NONE, NULL, NONE, NONE, NONE, NONE))
 				error(_error_silent, "failed to load main screen shell window");
 		}
 #ifdef HALO_GAME_BROWSER
@@ -9861,6 +9904,14 @@ static boolean ui_mouse_menus_active(
 	if (forge_menu_active())
 		return TRUE;
 #endif
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_CONTROLS) && defined(HALO_HALO2)
+	/* (CONTROLS SETUP opened over another game's own menus, Halo 2's and Halo
+	3's, with no screen of widgets under it: the pointer and the keyboard
+	are its own while it is up) */
+	if (menu_controls_up())
+		return TRUE;
+#endif
+	HALO2({ /* port: Halo 2's own menus (h2_menu.c): the main menu, the lobby, the pause */ boolean h2_menu_pointer_wanted(void); if (h2_menu_pointer_wanted()) return TRUE; })
 	return virtual_keyboard_active() || ui_mouse_menu() != NULL || game_engine_showing_postgame();
 }
 
@@ -10050,6 +10101,7 @@ static void ui_widgets_process_mouse(
 		if (ui_debug_targets_enabled())
 			ui_debug_log_keyboard_tap(pointer.click_x, pointer.click_y, hit);
 	}
+	HALO2({ /* port: Halo 2's own menus take the pointer themselves (h2_menu.c) */ boolean h2_menu_pointer_take(struct halo_ui_pointer *pointer); if (pointer_active && !keyboard_active) h2_menu_pointer_take(&pointer); })
 #ifdef HALO_GAME_BROWSER
 	/* Online Games takes the pointer itself, as the virtual keyboard does
 	(and the clipboard invite's question, over it, and moderation's screen);
@@ -11028,7 +11080,7 @@ void render_ui_widgets(
 			ui_mouse_widen_values();
 			ui_mouse_targets_settled = TRUE;
 			ui_debug_log_targets();
-		}
+		} HALO2(if (local_player_index == 0) { extern int h2_menu_lobby_draw(rectangle2d const *bounds); extern int h2_menu_lobby_shown(void); rectangle2d whole; whole.x0 = (short)(-(halo_screen_width() - 640) / 2); whole.x1 = (short)(640 + (halo_screen_width() - 640) / 2); whole.y0 = 0; whole.y1 = 480; if (h2_menu_lobby_shown()) { draw_quad(&whole, 0xFF070C18); h2_menu_lobby_draw(&whole); } })
 #endif
 		if (widget_globals.fade_to_black >= 0.0f &&
 			widget_globals.fade_to_black <= 1.0f)
@@ -11059,13 +11111,13 @@ void render_ui_widgets(
 	if (browser_screen_active())
 		browser_screen_render();
 #ifdef HALO_GAME_BROWSER
-	else if (lobby_screen_active())
+	else if (lobby_screen_active() && !HALO2_LOBBY_SHOWN())
 		lobby_screen_render();
 #endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 	profile_screen_render();
 #endif
-	if (first_players_render)
+	HALO2_HOOK_UI_LOBBY(first_players_render); if (first_players_render)
 	{
 #ifdef HALO_GUIDE
 		menu_screens_render();
@@ -12096,7 +12148,7 @@ static boolean ui_check_for_pause_game(
 		/* MCC selects its owned stock-style pause tree; embedded map menus
 		 * remain available to custom scripts but are never the pause entry. */
 		{
-			if (mcc_pause_runtime_active())
+			HALO2_HOOK_PAUSE(controller_index, pause_pressed); if (mcc_pause_runtime_active())
 			{
 				if ((!network_game || game_engine_allow_pause()) &&
 					pressing_local_player_index == controller_index)
@@ -12621,7 +12673,7 @@ void process_ui_widgets(
 				ui_widget_definition_get(widget->definition_tag_index);
 			struct event_record event = {0};
 
-			if (widget_globals.processing_inhibited ||
+			HALO2_HOOK_UI_HOLD(widget_index, event, widget_event_controller(widget)); if (widget_globals.processing_inhibited ||
 				!get_next_event(&event, widget_event_controller(widget)))
 			{
 				/* the widget still gets one empty event so that its animation,
@@ -12877,6 +12929,21 @@ long ui_widget_port_history_top(
 	void)
 {
 	return widget_globals.widget_stack[0] ? widget_globals.widget_stack[0]->data.previous_widget_tag : NONE;
+}
+
+/* the screen right under the one up taken out of the first player's
+history when it is screen and another is under it: back then skips it.
+FALSE (the history left as it was) otherwise */
+boolean ui_widget_port_history_drop_top(
+	long screen)
+{
+	struct widget_stack_node **top = &widget_globals.widget_stack[0];
+	struct widget_stack_data data;
+
+	if (screen == NONE || !*top || !(*top)->next || (*top)->data.previous_widget_tag != screen)
+		return FALSE;
+	pop_widget(top, &data);
+	return TRUE;
 }
 #endif
 
@@ -13158,5 +13225,20 @@ boolean ui_widget_port_screen_press(
 	widget_instance_process_one_event_recursive(widget, ui_widget_definition_get(widget->definition_tag_index),
 		&event, &deleted);
 	return TRUE;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* port: the screen open on the first stack, by its tag's name ("" for
+none): Halo 2 mode's front end (port/linux/game/halo2/h2_menu.c) draws its
+lobby over this engine's. Last in the file, so that a build without the
+mode compiles it line for line as before */
+char const *ui_widget_port_active_screen_name(
+	void)
+{
+	struct widget_instance *screen = widget_globals.initialized ? widget_globals.active_widgets[0] : NULL;
+	char const *name = screen ? tag_get_name(screen->definition_tag_index) : NULL;
+
+	return name ? name : "";
 }
 #endif

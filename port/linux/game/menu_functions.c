@@ -71,6 +71,7 @@ their handlers open opens.
 #include "../src/update.h"
 #ifdef HALO_GUIDE
 #include "halo_menu_screens.h"
+#include "halo_ui_map_list.h"
 #endif
 #include "networking/network_connection.h"
 /* (the game list's filter and the campaign levels: every build) */
@@ -1812,6 +1813,31 @@ the seven rows' (FRAME_ORDERS) the Xbox's five of the button settings */
 #define PROFILE_GAMEPAD_FRAME 2
 #define PROFILE_FIRST_LAYOUT_FRAME 7
 
+/* Halo PC's pictures for the rows the Xbox's map has none for, by their
+frames: VIDEO's monitor, AUDIO's speakers, NETWORK's tower and SAVE's tower
+with an arrow, from the player's Custom Edition ui.map
+(ui_map_list_profile_picture_index); NONE for a row that keeps its own */
+static short const profile_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6, 8 };
+
+/* the picture's frame made Halo PC's picture of its row, when the row has
+one (pc_frames, by frame) and the player's files have it: its own frame
+(blank, or the Xbox's picture) otherwise */
+static void profile_pc_picture(struct widget_instance *picture, short const *pc_frames, short count)
+{
+	short frame = picture->animation.current_frame_index;
+	short pc_frame;
+
+	if (frame < 0 || frame >= count || pc_frames[frame] == NONE)
+		return;
+#ifdef HALO_GUIDE
+	pc_frame = ui_map_list_profile_picture_index(pc_frames[frame]);
+#else
+	pc_frame = NONE;
+#endif
+	if (pc_frame != NONE)
+		picture->animation.current_frame_index = pc_frame;
+}
+
 /* "port gamepad layout preview" (the picture's own): on CONTROLS' row, the
 edited profile's button settings */
 static void profile_gamepad_layout(struct widget_instance *picture)
@@ -1819,6 +1845,7 @@ static void profile_gamepad_layout(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 	short frame = picture->animation.current_frame_index;
 
+	profile_pc_picture(picture, profile_pc_frames, (short)NUMBEROF(profile_pc_frames));
 	if (frame == PROFILE_GAMEPAD_FRAME ||
 		(frame >= PROFILE_FIRST_LAYOUT_FRAME && frame < PROFILE_FIRST_LAYOUT_FRAME + _button_preset_bumper_jumper))
 	{
@@ -1840,8 +1867,12 @@ the rows after it keep their frames and words
 (pc_menu_settings_description_index, below) */
 #define CHUPATHINGY_FIRST_LAYOUT_FRAME 9
 
-/* ABOUT's row (the picture's frame for it is blank): this build and the
-project, in the picture's place (its about_text) */
+/* Halo PC's pictures for its rows (profile_pc_picture): VIDEO's monitor,
+AUDIO's speakers, and NETWORK's tower in place of the Xbox's System Link */
+static short const chupathingy_pc_frames[] = { NONE, NONE, NONE, 5, 4, 6 };
+
+/* ABOUT's row (its picture the helmet, at the top): this build and the
+project, under the helmet (its about_text) */
 #define CHUPATHINGY_ABOUT_FRAME 7
 #define CHUPATHINGY_ABOUT_LENGTH 512
 
@@ -1972,7 +2003,7 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	chupathingy_about_version(about, version, first, sizeof(first));
@@ -1980,15 +2011,8 @@ static void chupathingy_settings_about(struct widget_instance *picture)
 		"%s\r\n"
 		"%s\r\n"
 		"\r\n"
-		"By Milenko and contributors.\r\n"
-		"\r\n"
-		"A fan-made port of the Halo: Combat\r\n"
-		"Evolved decompilation. Not affiliated\r\n"
-		"with Microsoft or Bungie.\r\n"
-		"\r\n"
 		"Free software under the GPL-3.0.\r\n"
-		"stats.chupathingy.org\r\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		first, platform);
 	for (index = 0; text[index] && index < CHUPATHINGY_ABOUT_LENGTH - 1; index++)
 		wide[index] = (wchar_t)(unsigned char)text[index];
@@ -2023,23 +2047,30 @@ void pc_menu_settings_about_text(char *text, int size)
 	open = strchr(agent, '(');
 	close = open ? strchr(open, ')') : NULL;
 	if (open && close)
-		snprintf(platform, sizeof(platform), "%.*s, %d-bit", (int)(close - open - 1), open + 1, (int)sizeof(void *) * 8);
+		snprintf(platform, sizeof(platform), "%.*s", (int)(close - open - 1), open + 1);
 	else
 		snprintf(platform, sizeof(platform), "%d-bit", (int)sizeof(void *) * 8);
 	snprintf(text, (size_t)size,
 		"Chupathingy %s\n"
 		"%s\n"
 		"\n"
-		"By Milenko and contributors.\n"
-		"\n"
-		"A fan-made port of the Halo: Combat\n"
-		"Evolved decompilation. Not affiliated\n"
-		"with Microsoft or Bungie.\n"
-		"\n"
 		"Free software under the GPL-3.0.\n"
-		"stats.chupathingy.org\n"
-		"github.com/ChupathingyCE/chupathingyce",
+		"Not affiliated with Microsoft or Bungie.",
 		version, platform);
+}
+
+/* the overlay's SETTINGS (menu_settings.c): Halo PC's picture of a row, by
+its frame, as the widgets' picture shows it (profile_pc_picture): a frame
+for ui_map_list_picture, or NONE for the row's own */
+short pc_menu_settings_pc_frame(short frame)
+{
+	if (frame < 0 || frame >= (short)NUMBEROF(chupathingy_pc_frames) || chupathingy_pc_frames[frame] == NONE)
+		return NONE;
+#ifdef HALO_GUIDE
+	return ui_map_list_profile_picture_index(chupathingy_pc_frames[frame]);
+#else
+	return NONE;
+#endif
 }
 
 short pc_menu_settings_gamepad_frame(void)
@@ -2076,6 +2107,7 @@ static void chupathingy_settings_picture(struct widget_instance *picture)
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 
 	chupathingy_settings_about(picture);
+	profile_pc_picture(picture, chupathingy_pc_frames, (short)NUMBEROF(chupathingy_pc_frames));
 	if (picture->animation.current_frame_index == PROFILE_GAMEPAD_FRAME)
 	{
 		if (profile && profile->controller_settings.button_preset >= _button_preset_bumper_jumper)
@@ -5017,7 +5049,7 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_team_change:
 		return host_setup.team_change == 1 ? L"Players can change teams within the margin." :
 			host_setup.team_change == 2 ? L"Players can change teams at any time." :
-			L"Players keep the team they joined, as on the Xbox.";
+			L"Players keep the team they joined.";
 	case _host_row_team_change_margin:
 		return L"How uneven the teams can get.";
 	case _host_row_chat_filter:
@@ -5027,13 +5059,13 @@ static wchar_t const *host_setup_help(short row)
 			L"Each player's own aim assist setting decides.";
 	case _host_row_player_names:
 		return host_setup.player_names ? L"Players can show names above heads." :
-			L"Names show only on the player aimed at, as on the Xbox.";
+			L"Names show only on the player you aim at.";
 	case _host_row_follow_camera:
 		return host_setup.follow_camera ? L"Players can watch a teammate while they respawn." :
-			L"Only the death camera while you wait, as on the Xbox.";
+			L"Only the death camera while you wait.";
 	case _host_row_air_turn_aim:
 		return host_setup.air_turn_aim ? L"Shots after a mid-air turn go where players aim." :
-			L"Mid-air turn shots leave at an angle, as on the Xbox.";
+			L"Mid-air turn shots leave at an angle.";
 	case _host_row_item_respawn:
 		return host_setup.item_respawn ? L"Weapons and powerups respawn this often." :
 			L"Weapons and powerups respawn as the map sets.";
@@ -5358,7 +5390,11 @@ static short const host_page_fields[NUMBER_OF_HOST_PAGES][24] =
 /* (GENERAL's last, past its room in the table above; and the game modes
 layer's MODE and HARDCORE, docs/modes.md) */
 static short const host_general_more[] = { SERVER_GAMETYPE_ODDBALL_TRAIT_WITHOUT_BALL, SERVER_GAMETYPE_RACE_TYPE,
-	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_HEADHUNTER, SERVER_GAMETYPE_HARDCORE };
+	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER,
+	SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES, SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SPEED, SERVER_GAMETYPE_INFECTION_SKULL_DAMAGE,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_RESPAWN, SERVER_GAMETYPE_INFECTION_COUNTDOWN,
+	SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS, SERVER_GAMETYPE_HEADHUNTER, SERVER_GAMETYPE_HARDCORE };
 
 /* the base's values, for the settings the game type does not give */
 static void host_edit_base(void)
@@ -5383,8 +5419,7 @@ static long host_edit_value(short field)
 	if (host_setup.gametype.set[field])
 		return host_setup.gametype.values[field];
 	/* (the further options' settings: the base's own) */
-	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER ||
-		field == SERVER_GAMETYPE_FRAG_GRENADES || field == SERVER_GAMETYPE_PLASMA_GRENADES)
+	if (server_gametype_field_is_mode_option(field))
 	{
 		return server_gametype_base_mode_value(PIN(host_setup.gametype.values[SERVER_GAMETYPE_BASE], 0,
 			server_builtin_count - 1), field);
@@ -5413,6 +5448,18 @@ static boolean host_edit_shown(short field)
 	/* (no Hardcore on a Bomb game type) */
 	case SERVER_GAMETYPE_HARDCORE:
 		return host_edit_engine() != SERVER_ENGINE_BOMB;
+	/* (a mode's own rows under MODE, while it is the mode: Gun Game's 3) */
+	case SERVER_GAMETYPE_GUN_GAME_WEAPON_ORDER:
+	case SERVER_GAMETYPE_GUN_GAME_MELEE_DEMOTES:
+		return host_edit_value(SERVER_GAMETYPE_MODE) == 3;
+	/* (... and Infection's, 2) */
+	case SERVER_GAMETYPE_INFECTION_FIRST_ZOMBIES:
+	case SERVER_GAMETYPE_INFECTION_ZOMBIE_SPEED:
+	case SERVER_GAMETYPE_INFECTION_SKULL_DAMAGE:
+	case SERVER_GAMETYPE_INFECTION_ZOMBIE_RESPAWN:
+	case SERVER_GAMETYPE_INFECTION_COUNTDOWN:
+	case SERVER_GAMETYPE_INFECTION_ZOMBIE_SHIELDS:
+		return host_edit_value(SERVER_GAMETYPE_MODE) == 2;
 	}
 	if (field >= SERVER_GAMETYPE_RED_WARTHOG && field <= SERVER_GAMETYPE_RED_GUN_TURRET)
 		return host_edit_value(SERVER_GAMETYPE_RED_VEHICLES) == SERVER_VEHICLES_CUSTOM;
@@ -6962,6 +7009,19 @@ void pc_menu_profiles_row(short item, char *text, int size)
 	game_report_utf8((unsigned short const *)wide, ROW_TEXT_LENGTH, text, size);
 }
 
+short pc_menu_profiles_row_kind(short item)
+{
+	return item < profile_list.count ? _menu_profile_row_profile :
+		item == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+}
+
+short pc_menu_profiles_row_color(short item)
+{
+	if (item < 0 || item >= profile_list.count)
+		return NONE;
+	return (short)PIN(profile_list.profiles[item].primary_color_index, 0, COLOR_COUNT - 1);
+}
+
 /* the card of the row chosen */
 void pc_menu_profiles_card(struct menu_profile_card *card)
 {
@@ -6971,8 +7031,7 @@ void pc_menu_profiles_card(struct menu_profile_card *card)
 	card->color = NONE;
 	card->level = NONE;
 	card->difficulty = NONE;
-	card->kind = chosen < profile_list.count ? _menu_profile_row_profile :
-		chosen == profile_list.count ? _menu_profile_row_new : _menu_profile_row_delta;
+	card->kind = pc_menu_profiles_row_kind(chosen);
 	if (card->kind == _menu_profile_row_profile)
 	{
 		struct player_profile *profile = &profile_list.profiles[chosen];
@@ -6983,6 +7042,7 @@ void pc_menu_profiles_card(struct menu_profile_card *card)
 		card->color = (short)PIN(profile->primary_color_index, 0, COLOR_COUNT - 1);
 		card->level = (short)PIN(profile->last_single_player_map_played, 0, NUMBER_OF_SINGLE_PLAYER_LEVELS - 1);
 		card->inverted = profile->controller_settings.invert_look != 0;
+		card->button_preset = profile->controller_settings.button_preset;
 		player_profile_get_highest_completed_solo_level(profile, &level, &difficulty);
 		if (level != NONE)
 			card->difficulty = difficulty;
@@ -7422,6 +7482,9 @@ static struct
 	/* the item has one map: the screen opened is skipped, that map chosen
 	there once it is up (workshop_play_choose_only_map), once */
 	boolean only_map;
+	/* the screen that map was chosen on, until the one after it is up
+	(workshop_play_drop_skipped) */
+	long skipped;
 	char item[32];
 	unsigned long time;
 	/* when the main menu was first seen back (0: not yet) */
@@ -7452,6 +7515,7 @@ char const *ui_widget_port_mcc_campaign_level(short row);
 void main_screen_shell_load(void);
 boolean ui_widget_port_history_set(long const *screens, short count, long opened);
 long ui_widget_port_history_top(void);
+boolean ui_widget_port_history_drop_top(long screen);
 char const *pc_menus_main_menu_name(void);
 
 /* back from the screen PLAY opened goes where it goes from the menus'
@@ -7541,6 +7605,7 @@ static void workshop_play_unpin(void)
 		platform_log("Workshop: PLAY's item %s no longer leads the map lists", workshop_play.item);
 	workshop_play.pinned = FALSE;
 	workshop_play.screen = NONE;
+	workshop_play.skipped = NONE;
 	mcc_maps_set_first_item(NULL);
 }
 
@@ -7549,7 +7614,7 @@ does, so that the player goes on to what comes after it (the game type,
 or the difficulty) and never sees a list of one (#2933). Once the screen
 is up with that map the one chosen: Select Map with the item's map alone,
 or the level select on the item's level, the first of MCC's rows. Back
-from what follows comes to it as ever */
+from what follows skips it too (workshop_play_drop_skipped) */
 static void workshop_play_choose_only_map(long active)
 {
 	char prefix[48];
@@ -7573,9 +7638,23 @@ static void workshop_play_choose_only_map(long active)
 		}
 	}
 	workshop_play.only_map = FALSE;
+	workshop_play.skipped = active;
 	platform_log("Workshop: PLAY's item %s has one map: %s chosen", workshop_play.item,
 		workshop_play.campaign ? "its level" : "its map");
 	ui_widget_port_screen_press(_gamepad_analog_button_a);
+}
+
+/* once the screen after the one a map was chosen on is up: that one out
+of the history under it, so back goes where back from the skipped screen
+goes (Create Game's Multiplayer menu, the campaign's screen) and not to a
+list of one map (#3617). Once, on the first screen up after it */
+static void workshop_play_drop_skipped(long active)
+{
+	if (workshop_play.skipped == NONE || active == NONE || active == workshop_play.skipped)
+		return;
+	if (ui_widget_port_history_drop_top(workshop_play.skipped))
+		platform_log("Workshop: PLAY's item %s: back skips the list of one", workshop_play.item);
+	workshop_play.skipped = NONE;
 }
 
 static boolean workshop_play_hand_over(void)
@@ -7591,6 +7670,7 @@ static boolean workshop_play_hand_over(void)
 		return FALSE;
 	}
 	workshop_play.screen = NONE;
+	workshop_play.skipped = NONE;
 	workshop_play.from = from;
 	workshop_play.pinned_time = system_milliseconds();
 	workshop_play.pinned = TRUE;
@@ -7672,6 +7752,7 @@ void pc_menu_workshop_play_update(void)
 
 		if (workshop_play.screen == NONE && active != NONE && active != workshop_play.from)
 			workshop_play.screen = active;
+		workshop_play_drop_skipped(active);
 		workshop_play_choose_only_map(active);
 		/* (kept through the screens after it, as the difficulty after the
 		level select, and back again; let go at the main menu's own screen

@@ -118,11 +118,13 @@ enum
 	_unit_control_throw_grenade_bit,
 	_unit_control_swap_weapons_bit,
 	NUMBER_OF_UNIT_CONTROL_FLAGS,
-	/* port: (Halo 2's dual wielding, units/dual_wield.h) the player takes
-	the weapon nearby in its left hand: a player's action's (player_control.c
-	sets it, players.c takes it off before the unit's controls are set),
-	sent to the host as the other buttons are */
-	_unit_control_dual_wield_bit = NUMBER_OF_UNIT_CONTROL_FLAGS,
+	/* port: (Halo 2's dual wielding, h2_dual_wield.c) the player takes the
+	weapon nearby in his left hand: a player's action's only (player_control.c
+	sets it, players.c reads it; the unit's controls are a word and never see
+	it). Bit 16: 15 is UNIT_CONTROL_PORT_ACTION_ONLY_BIT */
+	_unit_control_dual_wield_bit = NUMBER_OF_UNIT_CONTROL_FLAGS + 1,
+	/* port: (the same) he drops the weapon in his left hand */
+	_unit_control_drop_left_bit,
 
 	UNIT_CONTROL_DRIVER_MASK =
 		FLAG(_unit_control_crouch_modifier_bit) |
@@ -315,7 +317,7 @@ enum
 	NUMBER_OF_UNIT_WEAPON_CLASS_ANIMATIONS,
 };
 
-#ifdef HALO_ARK
+#if defined(HALO_HALO2)
 /* port: Halo 2's gestures, which its vocalizations play (the dialogue
 globals' vocalization "animation impulse": shakefist, cheer, taunt, point,
 hold, wave, advance, fallback) - slots after this engine's, which only a
@@ -406,7 +408,7 @@ enum
 	_unit_base_seat_stand,
 	_unit_base_seat_crouch,
 	_unit_base_seat_flee,
-	_unit_base_seat_flaming,
+	_unit_base_seat_flaming, HALO2(_unit_base_seat_berserk,)
 	NUMBER_OF_UNIT_BASE_SEATS,
 };
 
@@ -854,6 +856,10 @@ void unit_port_play_user_animation(
 /* port: an OpenSauce map's actor variant transforms
 (port/linux/game/opensauce_transforms.c): the unit readies its desired
 weapon at once, and goes back to standing idle */
+/* port: every weapon of the unit deleted, the one in hand too (the game
+modes layer's host-given weapons: source/game/game_modes.c) */
+void unit_port_delete_weapons(
+	long unit_index);
 void unit_port_ready_desired_weapon(
 	long unit_index);
 void unit_port_animation_set_idle(

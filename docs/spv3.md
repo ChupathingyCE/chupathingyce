@@ -153,7 +153,7 @@ your own scripts and for scripts that come inside a map. See
 2. Pick **SPV3**.
 
 You get SPV3's own menus. To play Halo again, hold **Shift** (or **Back** on a
-controller) while Chupathingy starts, and pick **VANILLA HALO**.
+controller) while Chupathingy starts, and pick **HALO**.
 
 To skip the question, set **START WITH** to **SPV3** on the same
 screen.
@@ -176,8 +176,8 @@ What works:
   your last profile's saved game (Save and Quit), or the first mission on
   Legendary when there's none. SPV3's `initc.txt` runs at start, after
   `init.txt`.
-- Its post-processing, on OpenGL and on bgfx. It costs frame rate. Turn it
-  off with `display.opensauce_effects = false`.
+- Its post-processing, on OpenGL and on bgfx, with anti-aliasing on or off.
+  It costs frame rate. Turn it off with `display.opensauce_effects = false`.
 - Its skies and lighting change when its scripts ask, as on a30, b30 and
   d40.
 - All four grenade types, cluster and anti-matter included.
@@ -187,8 +187,6 @@ What works:
 
 Not working yet:
 
-- On bgfx with Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, the effects
-  that need depth don't draw. OpenGL and Metal draw them.
 - Co-op is experimental. It is off by default (`network.opensauce_coop`).
   In online co-op, players who join see zero of the third and fourth
   grenade types, and keep the old skies and lighting.

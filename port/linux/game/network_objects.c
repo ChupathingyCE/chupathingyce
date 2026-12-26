@@ -48,6 +48,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "cseries.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game/players.h"
 #include "networking/network_game_globals.h"
 #include "scenario/scenario.h"
@@ -1245,7 +1246,7 @@ static struct
 	short sends;
 } host_damage_animations[MAXIMUM_QUEUED_DAMAGE_ANIMATIONS];
 static short host_damage_animation_count;
-static byte host_damage_animation_number;
+static byte host_damage_animation_number; HALO2(/* port (Halo 2 mode, port/linux/game/halo2/h2_board_net.c - one line, so that the mode-off build's line numbers stay): a player's unit's boarding animation the host started (its ejection, its blow or grenade on a hull), queued with the picks as an entry of type 0xB0, no damage animation's: a build without it lets the entry go */ void network_objects_h2_board_animation(long unit_index, short animation_index) { if (game_connection() == _game_connection_network_server && host_damage_animation_count < MAXIMUM_QUEUED_DAMAGE_ANIMATIONS) { struct distributed_damage_animation *animation = &host_damage_animations[host_damage_animation_count].animation; animation->unit_index = unit_index; animation->animation_index = animation_index; animation->type = 0xB0; animation->number = ++host_damage_animation_number; host_damage_animations[host_damage_animation_count++].sends = DAMAGE_ANIMATION_SENDS; } })
 
 
 /* whether the animation is one of the unit's graph */
@@ -1335,7 +1336,7 @@ void network_objects_handle_damage_animations(
 	{
 		struct distributed_damage_animation const *animation = &animations[index];
 		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(animation->unit_index);
-		short type;
+		short type; HALO2(if (animation->type == 0xB0) { extern void h2_board_net_handle_animation(long unit_index, short animation_index, byte number); h2_board_net_handle_animation(animation->unit_index, animation->animation_index, animation->number); continue; })
 
 		if (!distributed_object_index_valid(animation->unit_index) || absolute_index >= MAXIMUM_TRACKED_OBJECTS ||
 			animation->type >= NUMBER_OF_UNIT_DAMAGE_ANIMATIONS || !network_objects_client_has(animation->unit_index) ||
@@ -2013,7 +2014,7 @@ static void distributed_host_send_inventories(
 		sent all the same: a client's copy of the unit starts with the unit's
 		own grenades, which the host's count of none takes away) */
 #ifdef HALO_GAME_BROWSER
-		if (unit->unit.player_index != NONE && game_engine_traits_active())
+		if (unit->unit.player_index != NONE && game_mode_traits_active())
 			carries = TRUE;
 #endif
 		if (carries)
@@ -3538,8 +3539,15 @@ static void distributed_client_create(
 		/* placed here when the map loaded, as on the host, or told of
 		before: the same object, where the host has it (unless carried, or
 		this machine's own) */
+		/* port (Halo 2 mode): but not a unit dead here that the host has alive - its game went back to a checkpoint from
+		before that death (everyone dead in co-op): the body goes and the host's living unit is made in its place
+		(network_rules_client_keeps_object) */
 		if (existing_index == change->object_index && existing &&
-			existing->definition_index == change->definition_index)
+			existing->definition_index == change->definition_index
+			HALO2(&& network_rules_client_keeps_object(halo2_mode_active(),
+				TEST_FLAG(_object_mask_unit, existing->object.type) != 0,
+				TEST_FLAG(existing->object.damage_flags, _object_dead_bit) != 0,
+				TEST_FLAG(change->flags, _distributed_object_dead_bit) != 0)))
 		{
 			objects_client_has[absolute_index] = existing_index;
 			if (!TEST_FLAG(change->flags, _distributed_object_carried_bit) &&
@@ -4377,7 +4385,7 @@ void network_objects_set_seat(
 	short seat_index)
 {
 	struct unit_datum *unit = (struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
-	long occupant_index = NONE;
+	long occupant_index = NONE; HALO2(extern boolean h2_board_net_seat_boarded(long unit_index, long vehicle_index, short seat_index); extern void h2_board_net_seat_taken(long unit_index, long vehicle_index, short seat_index); boolean h2_boarded = h2_board_net_seat_boarded(unit_index, vehicle_index, seat_index);)
 
 	if (!unit)
 		return;
@@ -4437,7 +4445,7 @@ void network_objects_set_seat(
 	unit_can_enter_seat(unit_index, vehicle_index, seat_index, &occupant_index);
 	if (occupant_index != NONE && occupant_index != unit_index)
 		unit_exit_seat_end(occupant_index);
-	unit_enter_seat(unit_index, vehicle_index, seat_index);
+	unit_enter_seat(unit_index, vehicle_index, seat_index); HALO2(if (h2_boarded) h2_board_net_seat_taken(unit_index, vehicle_index, seat_index);)
 }
 
 /* the vehicles its own players drive, to the host, with this tick (which
@@ -4837,6 +4845,30 @@ boolean network_objects_client_synchronized(
 	return objects_client_synchronized;
 }
 
+HALO2(/* port (Halo 2 mode; network_coop.c): the co-op host's game went back to a checkpoint. On a wire without checkpoint
+epochs nothing says so to the objects: the host tells each machine all of its objects again at its next asking, and a
+client asks again, so that what died since is alive again there too (distributed_client_create) and what was made since
+goes (objects_client_check_all) */
+void network_objects_h2_reverted(
+	void)
+{
+	if (game_connection() == _game_connection_network_server)
+	{
+		short machine_index;
+
+		for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+			objects_host_machines[machine_index].time = NONE;
+	}
+	else if (game_connection() == _game_connection_network_client)
+	{
+		objects_client_ask_again = TRUE;
+		objects_client_synchronized = FALSE;
+		objects_client_ready_time = NONE;
+		objects_client_ready_interval = CLIENT_READY_INTERVAL_TICKS;
+		objects_client_check_all = TRUE;
+	}
+})
+
 /* (a client of a layout with a checkpoint epoch: network_distributed.c) the
 host's newer epoch (synchronized_again FALSE), or its snapshot's end after
 one (TRUE): every projectile and effect gone, and at the epoch its objects
@@ -5049,5 +5081,54 @@ word network_objects_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (network_distributed_take_over: Halo 3 mode's host migration) this
+machine, a client until now, is the host: the host's lists as a new game
+starts them (nothing told, so every object here is told at the next tick,
+and sent whole to each machine at its ready), the client's tables emptied
+(the objects the old host told it of are this host's own now, at the
+indices every machine has them at), and its own objects - projectiles and
+effects in the client's half of the array - left to end by themselves */
+void network_objects_take_over(
+	void)
+{
+	long absolute_index;
+	short machine_index;
+	short index;
+
+	csmemset(objects_host_inventories, 0, sizeof(objects_host_inventories));
+	host_damage_animation_count = 0;
+	objects_client_tables_empty();
+	for (absolute_index = 0; absolute_index < MAXIMUM_TRACKED_OBJECTS; absolute_index++)
+	{
+		objects_host_told[absolute_index] = NONE;
+		objects_host_state_moving[absolute_index] = FALSE;
+		objects_host_rest_times[absolute_index] = NONE;
+		objects_host_last_objects[absolute_index] = NONE;
+		objects_host_inventories[absolute_index].carried_time = NONE;
+		objects_host_inventories[absolute_index].ammunition_time = NONE;
+	}
+	objects_host_told_count = 0;
+	objects_host_resting_cursor = 0;
+	objects_host_viewers.count = 0;
+	for (machine_index = 0; machine_index < HALO_PORT_MAXIMUM_NETWORK_MACHINES; machine_index++)
+		objects_host_machines[machine_index].time = NONE;
+	csmemset(objects_host_vehicle_predictions, 0, sizeof(objects_host_vehicle_predictions));
+	for (index = 0; index < MAXIMUM_TRACKED_PLAYERS; index++)
+	{
+		objects_host_vehicle_predictions[index].accepted_vehicle_index = NONE;
+		objects_host_vehicle_predictions[index].ground_vehicle_index = NONE;
+		objects_host_vehicle_predictions[index].rest_vehicle_index = NONE;
+	}
+	objects_client_pending_inventory_count = 0;
+	objects_client_synchronized = FALSE;
+	objects_client_local_allocation = FALSE;
+	objects_client_creating_index = NONE;
+	objects_client_creating = FALSE;
+	objects_client_deleting = FALSE;
+	objects_client_new_object_count = 0;
 }
 #endif

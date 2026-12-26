@@ -254,7 +254,7 @@ symbols in this file:
 #include "bungie_net/network/transport_endpoint_winsock.h"
 #include "game/game.h"
 #include "game/game_engine.h"
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
 #include "titles.h" /* port: port/linux/game/titles.c */
 #include "game/players.h"
 #include "networking/network_connection.h"
@@ -1848,6 +1848,7 @@ boolean network_game_server_handle_client_message(
 
 			case _message_type_data:
 				/* the distributed netcode's messages (port/linux/NETCODE.md) */
+				HALO2(if (halo3_mode_active() && !network_game_server_client_machine_is_joined_to_game(server, machine)) { if (!h3_host_migration_rejoin_message(machine, message, message_buffer_size)) result = FALSE; break; }) /* port (Halo 3 mode's host migration: a machine of the game this machine took over, halo2/h3_host_migration.c; any other message from a connection that has not joined is unread, as before) */
 #ifdef HALO_GAME_BROWSER
 				/* port: map sharing's (83 to 86) from a machine that joined,
 				loaded or not, in the lobby or in the game: a machine
@@ -1858,7 +1859,7 @@ boolean network_game_server_handle_client_message(
 					long machine_index;
 
 					network_game_server_get_client_machine(server, machine, &machine_index);
-					if (map_share_host_message(machine_index, message, message_buffer_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(machine_index, message, message_buffer_size); })) break;) if (map_share_host_message(machine_index, message, message_buffer_size))
 						break;
 					/* (port: OpenCE's MCC package request, 103: declined,
 					mcc_network_messages.h) */

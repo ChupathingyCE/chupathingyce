@@ -1295,7 +1295,7 @@ void game_events_update(
 #if HALO_MPBOTS
 	/* (a game with the multiplayer bots in it, or one they were in, is never
 	recorded: bots are no players of Delta Stats. One recording when a bot
-	joins is let go unsent: port/linux/game/mpbots.c) */
+	joins is let go unsent: port/common/modes/mpbots/game/mpbots.c) */
 	if (mpbots_game_has_bots())
 	{
 		if (game_events.recording)

@@ -119,6 +119,9 @@ Each weapon fires on its object's one channel, so a weapon that fires faster
 than its sound lasts (the plasma pistol and rifle) cuts its last shot off at
 every shot; dropped from wherever it was to silence, each cut clicked */
 #define CUT_FADE_FRAMES 240
+/* (Halo 2 mode: Halo 2 let a stopped voice's envelope run out, a tenth of a
+second - cut_fade_frames) the longest fade */
+#define CUT_FADE_MAXIMUM_FRAMES 4800
 
 /* the frames a voice's volume, pan, pitch (its Doppler shift too), low
 passes and way through the HRTF take to move to new ones: 64 (1.3 ms),
@@ -210,6 +213,12 @@ struct sdl_stream
 	(degrees), SetConeOrientation and SetConeOutsideVolume (millibels):
 	voice_cone_gain */
 	float velocity[3];
+#ifdef HALO_HALO2
+	/* (port, Halo 2 mode: how much of Halo 2's Doppler shift the voice's
+	sound takes, its sound class's factor - dsound_sdl_stream_doppler_factor;
+	1 from the start) */
+	float doppler_factor;
+#endif
 	DWORD cone_inside, cone_outside;
 	float cone_orientation[3];
 	LONG cone_outside_volume;
@@ -259,7 +268,7 @@ struct sdl_stream
 	float hrtf_bands[HRTF_BANDS - 1][2];
 	BOOL hrtf_valid;
 
-	/* the fade of the voice Flush cut off (voice_cut_tail): CUT_FADE_FRAMES
+	/* the fade of the voice Flush cut off (voice_cut_tail): cut_tail_frames
 	frames of the output's channels (cut_tail_channels of them), then as
 	many of the reverb's send, already faded; the frames of it left to play
 	and where they start. Made the first time the stream is cut. flushing
@@ -267,6 +276,7 @@ struct sdl_stream
 	given back, may flush the stream again */
 	float *cut_tail;
 	unsigned long cut_tail_channels;
+	unsigned long cut_tail_frames;
 	unsigned long cut_tail_left;
 	unsigned long cut_tail_read;
 	BOOL flushing;
@@ -610,11 +620,40 @@ static float dot3(const float *a, const float *b)
 /* DirectSound's inverse distance law, held beyond the maximum distance. The
 game sets a voice's maximum distance before its minimum, so the maximum can
 be under the minimum for a moment: it is held at the minimum */
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c). The Xbox's Halo 2 sets DirectSound's rolloff to nothing and
+works out a sound's distance gain itself: inverse distance from the
+minimum distance, times a linear fade from 1 at the minimum to silence at
+the maximum (the game gives each voice its sound's maximum distance then,
+sound_manager.c) */
+int dsound_sdl_falloff_halo2;
+/* (and a stereo sound placed in the world: the Xbox's Halo 2 sends both of
+its channels, each at its sound mix's "stereo to 3D" gain, into the one 3D
+voice at the sound's place, so the two are summed there and placed as a
+mono sound is. The gain, 0 while there is none: each channel then goes to
+its own side by the pan, as before) */
+float dsound_sdl_stereo_3d_gain;
+#endif
+
 static float distance_attenuation(const struct sdl_stream *stream, float distance, float rolloff_factor)
 {
 	float minimum = stream->minimum_distance;
 	float maximum = stream->maximum_distance > minimum ? stream->maximum_distance : minimum;
 
+#ifdef HALO_HALO2
+	if (dsound_sdl_falloff_halo2 && minimum > 0.0f && maximum > minimum && maximum < 1.0e6f)
+	{
+		float fade;
+
+		if (distance <= minimum)
+			return 1.0f;
+		if (distance >= maximum)
+			return 0.0f;
+		fade = (maximum - distance) / (maximum - minimum);
+		return minimum / distance * fade;
+	}
+#endif
 	if (minimum <= 0.0f || distance <= minimum)
 		return 1.0f;
 	if (distance > maximum)
@@ -713,6 +752,17 @@ from one tick to the next since the listener's is taken over the ticks it
 was made in (observer.c), so the steps are small. */
 #define DOPPLER_SPEED_OF_SOUND 343.0f
 #define DOPPLER_MAXIMUM 2.0f
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c). The Xbox's Halo 2 leaves DirectSound's Doppler out and bends
+a moving sound's pitch itself: by (c + vl) / (c - vs), the speed of sound
+111.548553 of the game's units a second, the shift held between three
+octaves down and two up) */
+int dsound_sdl_doppler_halo2;
+#define DOPPLER_HALO2_SPEED_OF_SOUND 111.548553f
+#define DOPPLER_HALO2_MINIMUM 0.125f
+#define DOPPLER_HALO2_MAXIMUM 4.0f
+#endif
 
 static float doppler_ratio(const struct sdl_stream *stream)
 {
@@ -734,6 +784,20 @@ static float doppler_ratio(const struct sdl_stream *stream)
 	source_speed = dot3(stream->velocity, to_listener) / length * listener.distance_factor;
 	if (stream->mode != DS3DMODE_HEADRELATIVE)
 		listener_speed = -dot3(listener.velocity, to_listener) / length * listener.distance_factor;
+#ifdef HALO_HALO2
+	if (dsound_sdl_doppler_halo2)
+	{
+		float away = DOPPLER_HALO2_SPEED_OF_SOUND - source_speed / listener.distance_factor;
+
+		ratio = (DOPPLER_HALO2_SPEED_OF_SOUND + listener_speed / listener.distance_factor) / (away > 0.001f ? away : 0.001f);
+		ratio = clamp_real(ratio, DOPPLER_HALO2_MINIMUM, DOPPLER_HALO2_MAXIMUM);
+		/* (the shift, in cents, times the sound class's Doppler factor: none
+		for a class of 0, Halo 2's dialog) */
+		if (stream->doppler_factor <= 0.0f)
+			return 1.0f;
+		return stream->doppler_factor == 1.0f ? ratio : powf(ratio, stream->doppler_factor);
+	}
+#endif
 	source_speed = clamp_real(source_speed, -DOPPLER_SPEED_OF_SOUND, DOPPLER_SPEED_OF_SOUND);
 	listener_speed = clamp_real(listener_speed, -DOPPLER_SPEED_OF_SOUND, DOPPLER_SPEED_OF_SOUND);
 	ratio = 1.0f + (listener_speed + source_speed) / DOPPLER_SPEED_OF_SOUND;
@@ -1456,6 +1520,11 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	struct hrtf_parameters hrtf_parameters;
 	float hrtf_mono[MIX_CHUNK_FRAMES];
 	BOOL binaural;
+#ifdef HALO_HALO2
+	/* a stereo 3D voice's channels summed at this gain (dsound_sdl_stereo_3d_gain) */
+	float stereo_3d_gain = stream->channels == 2 && stream->has_3d && stream->mode != DS3DMODE_DISABLE ?
+		dsound_sdl_stereo_3d_gain : 0.0f;
+#endif
 
 	if (stream->paused || !stream->packet_count || !stream->sample_rate)
 		return;
@@ -1655,6 +1724,10 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 			if (stream->channels == 1)
 				sample_right = sample_left;
 		}
+#ifdef HALO_HALO2
+		if (stereo_3d_gain)
+			sample_left = sample_right = stereo_3d_gain * (sample_left + sample_right);
+#endif
 		/* the room send, with its own low pass */
 		if (room || ramp_room)
 		{
@@ -1757,52 +1830,79 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	stream->ramp_frames = ramp_frames > frame ? ramp_frames - frame : 0;
 }
 
-/* the voice's next CUT_FADE_FRAMES, mixed now at its gains and faded out
-from whole to nothing over them (a half cosine), kept to be played under
-whatever the stream plays next (voice_cut_tail_mix): Flush gives its
-packets back to the game at once, and the game refills them, so nothing of
-theirs is kept but these frames. What was left of an earlier cut's fade
-plays on under this one. Called with the lock held */
+/* (h2_sound.c, a Halo 2 level's sounds loaded) the frames a cut voice
+fades out over there, 0 this mixer's own (CUT_FADE_FRAMES) */
+unsigned long dsound_sdl_cut_fade_frames;
+
+static unsigned long cut_fade_frames(void)
+{
+	unsigned long frames = dsound_sdl_cut_fade_frames ? dsound_sdl_cut_fade_frames : CUT_FADE_FRAMES;
+
+	return frames < CUT_FADE_MAXIMUM_FRAMES ? frames : CUT_FADE_MAXIMUM_FRAMES;
+}
+
+/* the voice's next frames (cut_fade_frames of them), mixed now at its gains
+and faded out from whole to nothing over them (a half cosine), kept to be
+played under whatever the stream plays next (voice_cut_tail_mix): Flush
+gives its packets back to the game at once, and the game refills them, so
+nothing of theirs is kept but these frames. What was left of an earlier
+cut's fade plays on under this one. Called with the lock held */
 static void voice_cut_tail(struct sdl_stream *stream)
 {
-	static float output[CUT_FADE_FRAMES * MAXIMUM_OUTPUT_CHANNELS], send[CUT_FADE_FRAMES];
-	unsigned long channels = output_channels, frame, channel, count;
-	const float *old_send;
+	static float output[CUT_FADE_MAXIMUM_FRAMES * MAXIMUM_OUTPUT_CHANNELS], send[CUT_FADE_MAXIMUM_FRAMES];
+	unsigned long channels = output_channels, frames = cut_fade_frames(), frame, channel, count;
 
 	if (stream->paused || !stream->packet_count || !stream->gains_valid || channels > MAXIMUM_OUTPUT_CHANNELS)
 		return;
-	if (!stream->cut_tail || stream->cut_tail_channels != channels)
+	memset(output, 0, frames * channels * sizeof(float));
+	memset(send, 0, frames * sizeof(float));
+	/* (the earlier fade's rest first: its memory may be made again below) */
+	if (stream->cut_tail && stream->cut_tail_channels == channels)
 	{
-		float *tail = realloc(stream->cut_tail, CUT_FADE_FRAMES * (channels + 1) * sizeof(float));
+		const float *old_send = stream->cut_tail + stream->cut_tail_frames * channels;
+
+		count = stream->cut_tail_left < frames ? stream->cut_tail_left : frames;
+		for (frame = 0; frame < count; frame++)
+		{
+			for (channel = 0; channel < channels; channel++)
+				output[frame * channels + channel] = stream->cut_tail[(stream->cut_tail_read + frame) * channels + channel];
+			send[frame] = old_send[stream->cut_tail_read + frame];
+		}
+	}
+	if (!stream->cut_tail || stream->cut_tail_channels != channels || stream->cut_tail_frames != frames)
+	{
+		float *tail = realloc(stream->cut_tail, frames * (channels + 1) * sizeof(float));
 
 		if (!tail)
+		{
+			stream->cut_tail_left = 0;
 			return;
+		}
 		stream->cut_tail = tail;
 		stream->cut_tail_channels = channels;
-		stream->cut_tail_left = 0;
+		stream->cut_tail_frames = frames;
 	}
-	memset(output, 0, CUT_FADE_FRAMES * channels * sizeof(float));
-	memset(send, 0, sizeof(send));
-	mix_voice(stream, output, send, CUT_FADE_FRAMES);
-	for (frame = 0; frame < CUT_FADE_FRAMES; frame++)
+	/* (a mix's length at a time, as the mixer plays the voice) */
 	{
-		float gain = 0.5f + 0.5f * cosf(3.14159265f * ((float)frame + 0.5f) / (float)CUT_FADE_FRAMES);
+		float *voice = stream->cut_tail, *voice_send = stream->cut_tail + frames * channels;
 
-		for (channel = 0; channel < channels; channel++)
-			output[frame * channels + channel] *= gain;
-		send[frame] *= gain;
+		memset(voice, 0, frames * (channels + 1) * sizeof(float));
+		for (frame = 0; frame < frames; frame += count)
+		{
+			count = frames - frame < CUT_FADE_FRAMES ? frames - frame : CUT_FADE_FRAMES;
+			if (stream->packet_count)
+				mix_voice(stream, voice + frame * channels, voice_send + frame, count);
+		}
+		for (frame = 0; frame < frames; frame++)
+		{
+			float gain = 0.5f + 0.5f * cosf(3.14159265f * ((float)frame + 0.5f) / (float)frames);
+
+			for (channel = 0; channel < channels; channel++)
+				voice[frame * channels + channel] = voice[frame * channels + channel] * gain + output[frame * channels + channel];
+			voice_send[frame] = voice_send[frame] * gain + send[frame];
+		}
 	}
-	count = stream->cut_tail_left;
-	old_send = stream->cut_tail + CUT_FADE_FRAMES * channels;
-	for (frame = 0; frame < count; frame++)
-	{
-		for (channel = 0; channel < channels; channel++)
-			output[frame * channels + channel] += stream->cut_tail[(stream->cut_tail_read + frame) * channels + channel];
-		send[frame] += old_send[stream->cut_tail_read + frame];
-	}
-	memcpy(stream->cut_tail, output, CUT_FADE_FRAMES * channels * sizeof(float));
-	memcpy(stream->cut_tail + CUT_FADE_FRAMES * channels, send, sizeof(send));
-	stream->cut_tail_left = CUT_FADE_FRAMES;
+	stream->cut_tail_left = frames;
 	stream->cut_tail_read = 0;
 }
 
@@ -1823,7 +1923,7 @@ static void voice_cut_tail_mix(struct sdl_stream *stream, float *output, float *
 	}
 	count = frames < stream->cut_tail_left ? frames : stream->cut_tail_left;
 	tail = stream->cut_tail + stream->cut_tail_read * channels;
-	tail_send = stream->cut_tail + CUT_FADE_FRAMES * channels + stream->cut_tail_read;
+	tail_send = stream->cut_tail + stream->cut_tail_frames * channels + stream->cut_tail_read;
 	for (frame = 0; frame < count; frame++)
 	{
 		for (channel = 0; channel < channels; channel++)
@@ -2325,6 +2425,16 @@ static void mix_cost_say(void)
 	hrtf_voices = __atomic_exchange_n(&mix_cost.hrtf_voices, 0, __ATOMIC_RELAXED);
 	if (!frames)
 		return;
+#ifdef HALO_GAME_BROWSER
+	/* (not on a dedicated server or the probe, where nobody hears it: its
+	log had this line every minute) */
+	{
+		int browser_headless(void);
+
+		if (browser_headless())
+			return;
+	}
+#endif
 	platform_log("audio: the mixer took %.1f%% of a core over the last minute (its slowest mix %.1f%% of the "
 		"time it played), up to %lu 3D voices at once, %lu of them through the HRTF",
 		(double)microseconds * OUTPUT_RATE / 1.0e4 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);
@@ -2343,9 +2453,13 @@ static void mix_stream(struct sdl_stream *stream, float *output, float *send, un
 	voice_cut_tail_mix(stream, output, send, frames);
 }
 
+/* one mix at a time: the device's callback and the silent clock's thread
+(silent_clock_thread) hand over as a device closes or opens */
+static pthread_mutex_t mix_running = PTHREAD_MUTEX_INITIALIZER;
+
 static void mix(float *output, unsigned long frames)
 {
-	unsigned long started = mix_clock();
+	unsigned long started;
 	struct sdl_stream *stream;
 	DSI3DL2LISTENER properties;
 	BOOL enabled = reverb_enabled, changed = FALSE;
@@ -2353,6 +2467,8 @@ static void mix(float *output, unsigned long frames)
 	unsigned long serial = 0, index;
 	float level;
 
+	pthread_mutex_lock(&mix_running);
+	started = mix_clock();
 	memset(output, 0, frames * output_channels * sizeof(float));
 	memset(reverb.send, 0, frames * sizeof(float));
 	mix_voices_now = mix_hrtf_voices_now = 0;
@@ -2409,6 +2525,7 @@ static void mix(float *output, unsigned long frames)
 	capture_clip_audio(output, frames, output_channels);
 #endif
 	mix_cost_add(started, frames);
+	pthread_mutex_unlock(&mix_running);
 }
 
 /* ---------- output */
@@ -2477,7 +2594,20 @@ static void *silent_clock_thread(void *parameter)
 default output, which SDL moves to wherever the system's default goes.
 audio.device chooses the game's; a voice output of its own, later, would
 open its stream on audio.voice_device's the same way. */
+static SDL_AudioDeviceID audio_device_listed(char const *name);
+
 static SDL_AudioDeviceID audio_device_named(char const *name)
+{
+	SDL_AudioDeviceID found = audio_device_listed(name);
+
+	if (found == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK && name && name[0] && strcmp(name, "default"))
+		platform_log("audio: there is no output named \"%s\"; the system's default plays", name);
+	return found;
+}
+
+/* audio_device_named's lookup, saying nothing: the output of that name
+plugged in now, else the system's default */
+static SDL_AudioDeviceID audio_device_listed(char const *name)
 {
 	SDL_AudioDeviceID found = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
 	SDL_AudioDeviceID *devices;
@@ -2497,8 +2627,6 @@ static SDL_AudioDeviceID audio_device_named(char const *name)
 		}
 	}
 	SDL_free(devices);
-	if (found == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK)
-		platform_log("audio: there is no output named \"%s\"; the system's default plays", name);
 	return found;
 }
 
@@ -2528,9 +2656,16 @@ int platform_audio_device_names(char const **names, int maximum)
 }
 
 /* the microphones' names (for Audio Setup's Microphone: voice.c opens the
-one audio.voice_input_device names), at most maximum; 0 without SDL's audio */
+one audio.voice_input_device names), at most maximum; 0 without SDL's audio,
+and on a dedicated server, which has no microphone (HALO_PORT_VOICE_AUDIO,
+halo_port_features.h) and whose Windows SDL lists no recording devices */
 int platform_audio_input_device_names(char const **names, int maximum)
 {
+#ifdef HALO_SERVER
+	(void)names;
+	(void)maximum;
+	return 0;
+#else
 	static char stored[32][256];
 	SDL_AudioDeviceID *devices;
 	int count = 0, index, written = 0;
@@ -2550,6 +2685,7 @@ int platform_audio_input_device_names(char const **names, int maximum)
 	}
 	SDL_free(devices);
 	return written;
+#endif
 }
 
 static void audio_silent_clock_start(void)
@@ -2602,6 +2738,49 @@ static void audio_device_update(void)
 		platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
 		audio_silent_clock_start();
 	}
+}
+
+/* (the game's thread, every frame) the output looked at again every
+AUDIO_DEVICE_WATCH_MILLISECONDS: with none open (none at the start, or
+none would open on a change), one opened when one can be; on audio.device's
+output, a new stream on the system's default once it is unplugged, and
+back on it once it is plugged in again (the system's default SDL moves by
+itself) */
+enum { AUDIO_DEVICE_WATCH_MILLISECONDS = 2000 };
+
+static BOOL audio_sdl_output;
+static SDL_AudioDeviceID audio_device_refused;
+
+static void audio_device_watch(void)
+{
+	static Uint64 checked_at;
+	Uint64 now = SDL_GetTicks();
+	SDL_AudioDeviceID wanted;
+
+	if (!audio_sdl_output || now - checked_at < AUDIO_DEVICE_WATCH_MILLISECONDS)
+		return;
+	checked_at = now;
+	if (!audio_stream)
+	{
+		if (audio_stream_open())
+			platform_log("audio: an output opened; sound plays again");
+		return;
+	}
+	if (!audio_device_name[0] || !strcmp(audio_device_name, "default"))
+		return;
+	wanted = audio_device_listed(audio_device_name);
+	/* (an output that refused to open, audio_stream_open, isn't tried
+	again until it is plugged in again) */
+	if (wanted == audio_device || wanted == audio_device_refused)
+		return;
+	platform_log(wanted == SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK ?
+		"audio: \"%s\" was unplugged; the system's default plays" :
+		"audio: \"%s\" is back; it plays again", audio_device_name);
+	SDL_DestroyAudioStream(audio_stream);
+	audio_stream = NULL;
+	if (!audio_stream_open())
+		platform_log("cannot open an audio device (%s); sound is silent until one opens", SDL_GetError());
+	audio_device_refused = audio_stream && audio_device != wanted ? wanted : 0;
 }
 
 /* whether the output's name says it is headphones (a headset, earbuds),
@@ -2746,7 +2925,10 @@ static void audio_start(void)
 		snprintf(frames, sizeof(frames), "%ld", buffer_frames);
 		SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, frames);
 		if (audio_stream_open())
+		{
+			audio_sdl_output = TRUE;
 			return;
+		}
 #ifdef HALO_CONSOLE_AUDIO_OUTPUT
 		/* the console's own output, where SDL has none (the Steam Link's:
 		its HDMI audio is the firmware's own SDL's) */
@@ -2757,8 +2939,12 @@ static void audio_start(void)
 			return;
 		}
 #endif
-		platform_log("cannot open an audio device (%s); sound is silent", SDL_GetError());
+		platform_log("cannot open an audio device (%s); sound is silent until one opens", SDL_GetError());
+		/* (the stream opened later, audio_device_watch, plays the stereo
+		the silent clock mixes until then) */
 		output_channels = 2;
+		audio_spec.channels = (int)output_channels;
+		audio_sdl_output = TRUE;
 	}
 	audio_silent_clock_start();
 }
@@ -2966,7 +3152,7 @@ static HRESULT STDMETHODCALLTYPE stream_discontinuity(IDirectSoundStream *object
 }
 
 /* the stream's packets given back to the game, flushed; faded out over
-CUT_FADE_FRAMES first (voice_cut_tail) when fade is set */
+its fade's frames first (voice_cut_tail) when fade is set */
 static void stream_cut(struct sdl_stream *stream, BOOL fade)
 {
 	mixer_lock_take();
@@ -3067,6 +3253,7 @@ VOID WINAPI DirectSoundDoWork(void)
 			hrtf_update();
 		}
 	}
+	audio_device_watch();
 	streams_complete_finished();
 	mix_cost_say();
 }
@@ -3226,6 +3413,9 @@ HRESULT WINAPI IDirectSound_CreateSoundStream(LPDIRECTSOUND sound, LPCDSSTREAMDE
 	stream->surround_bins[stream->channels - 1][1] = 1.0f;
 	stream->has_3d = (description->dwFlags & DSSTREAMCAPS_CTRL3D) != 0;
 	stream->mode = DS3DMODE_NORMAL;
+#ifdef HALO_HALO2
+	stream->doppler_factor = 1.0f;
+#endif
 	stream->minimum_distance = DS3D_DEFAULTMINDISTANCE;
 	stream->maximum_distance = DS3D_DEFAULTMAXDISTANCE;
 	/* DirectSound's defaults: no cone, facing +z */
@@ -3353,6 +3543,22 @@ HRESULT WINAPI IDirectSoundStream_SetMaxDistance(LPDIRECTSOUNDSTREAM stream, FLO
 	(void)apply;
 	STREAM_SETTER(record->maximum_distance = distance)
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: the Doppler factor of the sound a voice is about to
+play, its Halo 2 sound class's - sound_dsound_xbox.c gives it when the sound
+starts; doppler_ratio) */
+void dsound_sdl_stream_doppler_factor(void *stream, float factor)
+{
+	struct sdl_stream *record = stream_from_interface(stream);
+
+	if (!record || record->doppler_factor == factor)
+		return;
+	mixer_lock_take();
+	record->doppler_factor = factor;
+	pthread_mutex_unlock(&mixer_lock);
+}
+#endif
 
 /* a voice's I3DL2 source properties as the levels the mixer plays them at,
 in millibels: the direct path's and its high frequency level, and the room

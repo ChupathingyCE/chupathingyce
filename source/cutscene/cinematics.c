@@ -79,7 +79,7 @@ symbols in this file:
 #include "text/text_group.h"
 #include "mcc_hud_draw.h" /* port: port/linux/game/mcc_hud_draw.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_mode.h" /* port: port/common/modes/stubbs/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -235,7 +235,7 @@ void cinematic_start(
 {
 	player_input_enable(FALSE);
 	ai_globals_dialogue_triggers_enabled(FALSE);
-	cinematic_globals->show_letterbox = TRUE;
+	cinematic_globals->show_letterbox = TRUE; HALO2_HOOK_CINEMATIC_LETTERBOX(cinematic_globals->show_letterbox);
 	cinematic_globals->letterbox_last_game_time = game_time_get();
 	cinematic_globals->in_progress = TRUE;
 	projectiles_delete_all();
@@ -729,7 +729,7 @@ void cinematic_render(
 }
 
 /* port: a chapter title's fade in, up and fade out times (Stubbs mode's
-cinematic_clear_title: port/linux/game/stubbs_functions.c); FALSE for none */
+cinematic_clear_title: port/common/modes/stubbs/game/stubbs_functions.c); FALSE for none */
 boolean cinematic_title_get_times(
 	short title_index,
 	real *fade_in_time,

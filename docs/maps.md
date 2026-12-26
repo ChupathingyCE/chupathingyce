@@ -20,11 +20,19 @@ assets_halo/
 assets_stubbs/
   maps/        Stubbs the Zombie's Xbox maps
 assets_shadowrun/  Shadowrun's maps (also assets_shadowrun_2005 and assets_shadowrun_r6)
-maps_ark/      Project Ark (Halo 2)
+maps_halo2_mcc/      Halo 2 (MCC): MCC's halo2/h2_maps_win64_dx11
+maps_halo2_xbox/     Halo 2 (Xbox): the Xbox game's maps
+maps_halo3_mcc/      Halo 3 (MCC): MCC's halo3/maps, with its info folder
+maps_halo3_xbox360/  Halo 3 (Xbox 360): the Xbox 360 game's maps
+maps_ark/      the retired --ark test build of Project Ark (left where it is)
 ```
 
+An older `maps_halo2` or `maps_halo3` folder is moved into the right one of
+these at start, by what is in it, and a link is left at its old name. More in
+[Halo 2 and Halo 3 files](#halo-2-and-halo-3-files) below.
+
 Stubbs and Shadowrun have pages of their own: [stubbs.md](stubbs.md) and
-[shadowrun.md](shadowrun.md). Project Ark is on [ark.md](ark.md).
+[shadowrun.md](shadowrun.md). How Halo 2 and Halo 3 play is on [halo2.md](halo2.md).
 
 Before 0.9.3 each of these was a folder of its own next to the others: `maps`, `maps_ce`, `maps_pc`, `maps_md`,
 `maps_cex` (or another `maps_<pack>`), `maps_spv3`, `maps_mcc`, `maps_os`, `maps_stubbs` and `bink`. The first start of
@@ -69,6 +77,140 @@ saves into one. Starting the game with no maps leaves the data folder as it was.
 
 The consoles keep their own folders: `maps`, `maps_ce` and the rest, as before.
 
+## Halo 2 and Halo 3 files
+
+Halo 2 (Beta) and Halo 3 (Beta) have a Play pick for each set of files, and
+each pick has its own folder in the data folder, beside `assets_halo`:
+
+| Pick | Folder | What goes in it |
+| --- | --- | --- |
+| Halo 2 (MCC) | `maps_halo2_mcc` | the files of MCC's `halo2/h2_maps_win64_dx11` folder: `shared.map`, `textures.dat`, the sound banks and the maps |
+| Halo 2 (Xbox) | `maps_halo2_xbox` | the files of the Halo 2 Xbox disc's `maps` folder, with `shared.map` and `mainmenu.map` |
+| Halo 3 (MCC) | `maps_halo3_mcc` | the files of MCC's `halo3/maps` folder, with its `info` folder |
+| Halo 3 (Xbox 360) | `maps_halo3_xbox360` | the files of the Halo 3 Xbox 360 disc's `maps` folder, with `shared.map` and `mainmenu.map` |
+
+Halo is unchanged: its maps stay in `assets_halo/maps` and its other folders in `assets_halo`.
+
+- **From your disc image.** On the setup screen's MAPS page, ADD MAPS FROM A
+  FILE takes a Halo 2 Xbox or Halo 3 Xbox 360 disc image (`.iso`, a whole
+  disc's or its game partition's) as well as Halo's. The game is told by the
+  image's `maps` folder, and that folder is copied whole, with the folders
+  in it (Halo 3's `info`, `images` and `fonts`), into `maps_halo2_xbox` or
+  `maps_halo3_xbox360`. The image is read where it is. A folder that already
+  has files is left as it is: move them aside first. Halo 3's maps are about
+  6 GB, and the copy needs that much free space. The pick shows Ready when
+  it's done.
+
+- **A `maps` folder inside works too.** Copy the disc's or MCC's `maps`
+  folder whole into the pick's folder (`maps_halo3_xbox360/maps/shared.map`)
+  and it's found.
+- **So does a whole disc, one folder down.** A disc extracted to a folder of
+  its own name, put inside the pick's folder, is found too:
+  `maps_halo3_xbox360/Halo 3/maps/shared.map`, with `default.xex` beside
+  `maps`. Only one folder down, and only the one holding that game's files.
+- **What isn't found, the row says.** A pick's folder that holds an `.iso`
+  (add it with ADD MAPS FROM A FILE instead), a Games on Demand package
+  (its `00007000` folder or `Data0000` files: unpack it first), MCC's files,
+  or a `shared.map` with none of Halo 3's levels is passed over, and the
+  pick's help line in PLAY says what was found there.
+- **Inside `assets_halo` works too.** The game also looks for the same
+  folders in `assets_halo` (`assets_halo/maps_halo2_xbox`), and for
+  `assets_halo/halo2` or `assets_halo/halo3`.
+- **Each pick plays its own files.** A folder counts when its `shared.map`
+  is that game's. A Halo 3 folder also needs one of Halo 3's own levels,
+  such as `guardian.map`. A folder that holds the other set (MCC's files in
+  `maps_halo2_xbox`) is passed over, and the log says so.
+- **MCC on Steam.** With Halo 2 or Halo 3 installed in MCC, the MCC picks
+  read its files where they are, and nothing is copied. The Xbox and Xbox
+  360 picks never read MCC's install.
+- **Older folders.** A `maps_halo2` or `maps_halo3` folder from before is
+  moved at start into the folder for its set (MCC, Xbox or Xbox 360), told
+  by its `shared.map`, and a link is left at its old name. The same goes for
+  `halo2`, `halo3`, `maps_halo2` and `maps_halo3` inside `assets_halo`. A
+  folder isn't moved when its new folder is already there (both are read),
+  when it's a link, where no link can be made, or on a dedicated server.
+
+### What they need of Halo's maps
+
+Both games need one file of Halo's: `bloodgulch.map`. Its effects and
+sounds are the kit both games use. The Xbox map in `assets_halo/maps` is
+taken first, then Custom Edition's in `assets_halo/ce` (with its `bitmaps.map`, `sounds.map`
+and `loc.map` beside it), then MCC's own Halo map.
+Nothing else of Halo's is needed. The setup screen opens without Halo's
+Xbox maps, and the picks say what they're missing.
+
+Halo 3 doesn't need Halo's `ui.map`. Without it, the game loads another map
+as the engine's main menu level, under Halo 3's own menus: the Xbox
+`bloodgulch.map`, else one of Halo 3's smaller multiplayer levels. It's
+never seen or played.
+
+### GET FROM YOUR MCC
+
+With MCC on Steam, the setup screen's MAPS page has GET HALO CE FROM YOUR
+MCC, GET HALO 2 FROM YOUR MCC and GET HALO 3 FROM YOUR MCC. Each gets only
+that game's files from your own copy of MCC, through Steam. Only the games
+that play here have a row. The row's value says where it is:
+
+| Value | What it means |
+| --- | --- |
+| a size (About 5.3 GB) | Press to download. We never host these files. |
+| Link Steam first | Play, open the Guide, then SETTINGS > STEAM ACCOUNT > LINK. |
+| In Steam | Steam gets it: in Steam, MCC > Properties > DLC, tick that game's multiplayer. |
+| Not owned | This Steam account doesn't own MCC. Press to open its store page. |
+| a percentage | Getting it. Press again to stop. |
+| Stopped | Press to go on from where it stopped. |
+| Failed | Press to try again. |
+| Ready | The files are in. The pick is in PLAY. |
+
+Without the Steam client (a Mac, or Linux without it), steamcmd gets the
+files into the data folder's `steam` folder, where the MCC picks find them.
+
+### The picks in PLAY
+
+Each pick's row in PLAY says what it has:
+
+| Row says | What it means |
+| --- | --- |
+| Not installed | No files for this pick. Its help line names the folder: "Put the Xbox 360 maps folder's files in maps_halo3_xbox360, beside assets_halo. Or add your disc image in MAPS." When the folder is there but its files aren't the pick's, it says what it found: "Looked in maps_halo3_xbox360: none of Halo 3's own levels. It needs the Xbox 360 maps folder's files." |
+| bloodgulch.map needed | The files are here, but not Halo's `bloodgulch.map` (the Xbox's, Custom Edition's or MCC's): "Halo 2 needs Halo's bloodgulch.map: from your Xbox maps in assets_halo/maps, or Custom Edition's, or MCC's." |
+| Ready | It plays. A help line may say what the files lack, below. |
+
+What a pick's help line can say about its own files (after what it needs
+of Halo's, when it needs something):
+
+- **Missing mainmenu.map: Halo 3 uses its basic menu.** The game's own menus
+  come from `mainmenu.map`. MCC's Halo 3 has none, so it always gets our
+  basic menus.
+- **Missing textures.dat: levels draw without their textures.** MCC's Halo 2
+  keeps its levels' textures in `textures.dat`. The Xbox maps carry their own.
+- **Missing info folder: the map list is read from the map files.** Halo 3's
+  `info` folder has its maps' names and pictures for the menus.
+
+If you start a pick whose files aren't here (`--mode halo3_xbox360`, or a
+saved `launcher.mode`), the setup screen opens and says where it looked.
+It never starts Halo in its place.
+
+`--mode halo2_mcc`, `halo2_xbox`, `halo3_mcc` and `halo3_xbox360` start one
+pick. A bare `--mode halo2` or `halo3` plays the set in the data folder,
+MCC's first. A dedicated server picks a set with `HALO_FILES_SET=mcc`,
+`xbox` or `xbox360`.
+
+### Online
+
+Each game in the game list shows the files its host plays: MCC, Xbox or 360.
+You join hosts with the same files. If you have the host's set too, joining
+starts the game again in that pick. If not, the row says Can't join, and
+which pick plays it.
+
+### Halo 2 and Halo 3 maps in Halo's folders
+
+Halo 2 or Halo 3 maps put in one of Halo's folders (`assets_halo/h3`, say)
+aren't counted as broken Halo maps. The MAPS page shows them in amber ("25
+Halo 3 maps"), each map says "Halo 3 map: play it in Halo 3 (Beta)", and
+CHECK MY MAPS says the same and which folder they go in. A `maps_halo2` or
+`maps_halo3` folder shows as HALO 2 MAPS or HALO 3 MAPS, and its maps count
+as good.
+
 ## Importing at first start
 
 The first-start screen takes your Xbox disc image. It also accepts your Halo PC retail CD image (`.iso`), which fills
@@ -106,12 +248,14 @@ It has five sections: **PLAY**, **MAPS**, **SETTINGS**, **LOGS & HELP** and **AB
 
 **PLAY** lists the ways you can play, each with its state (Ready, or which maps it still needs):
 
-- Vanilla Halo.
+- Halo.
 - Each map pack that has its own menus (an `assets_halo/<pack>` folder with its `ui.map`, such as Halo CE+ Xbox in
   `assets_halo/cex`).
 - SPV3, and OpenSauce mods with their own menus, on the 64-bit desktop builds.
 - Stubbs the Zombie (Beta), if you put your own Stubbs Xbox maps in `assets_stubbs/maps`.
 - Shadowrun, if you add your own Shadowrun maps.
+- Halo 2 and Halo 3, from their Xbox (Xbox 360) files or MCC's, on the 64-bit Windows, Mac and Linux builds
+  and the Android app ([below](#halo-2-and-halo-3-files)).
 
 Once you have more than one, the game asks once whether to pick each time or always play the one you have.
 **START WITH** changes that later (ASK EACH TIME, or one of them), and X (**MAKE DEFAULT**) makes the selected one the

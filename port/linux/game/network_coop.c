@@ -49,15 +49,19 @@ The host also makes up for scripts written for one player: vitality they
 set on player0 is set on every player (a10's shields), and a Pelican's
 Warthog drop brings more Warthogs in a larger game.
 
-Skipping a cutscene is a vote. Pressing the skip key during a skippable
-cutscene votes (a client sends its vote to the host every tick), and the
-host skips once more than half the machines have voted. The skip itself is
+Skipping a cutscene is a vote. Each player pressing the skip key during a
+skippable cutscene votes (a client sends its players' votes to the host
+every tick), and the host skips once more than half the players have voted. The skip itself is
 the campaign's: the host reverts to the state saved when the cutscene began
 and the script carries on past it. Clients catch up through the object,
 device and name syncs. The host keeps its clock running through the revert,
 because the netcode needs it to only go forward (network_coop_reverted).
 A failed mission (game_lost, or the scripts' game_revert) reverts the same
 way, rather than leaving the players stuck in the failure's cutscene.
+In Halo 2 mode so does everyone being dead, as in its campaign (Halo 1's
+co-op respawns everyone where they were at the checkpoint instead), and
+each revert has every client take the host's objects again
+(network_objects_h2_reverted): what died since is alive again there too.
 
 Objects (scenery and devices) that aren't synced by network_objects.c are
 found on a client by their scenario name, or, unnamed, by their object
@@ -446,10 +450,14 @@ struct distributed_coop_object_looks_message
 	struct distributed_coop_object_look looks[MAXIMUM_OBJECT_LOOKS_PER_MESSAGE];
 };
 
-/* a client's vote to skip the cinematic, sent every tick while it stands */
+/* a client's votes to skip the cinematic, sent every tick while they stand */
 struct distributed_coop_skip_vote
 {
+	/* a bit for each local player that voted (an older client: 1 for its vote) */
 	byte voted;
+	/* pad[0]: its local players (an older client sends 0: one vote). The
+	field keeps its name so the record of the wire stays the same: the
+	bytes are, and an older host ignores them (network_format.py) */
 	byte pad[3];
 };
 
@@ -571,17 +579,21 @@ static struct
 /* client: the object names that differed from the host's last time */
 static byte client_names_differing[OBJECT_NAME_BYTES];
 
-/* The cutscene skip vote. The host records when it last heard from each
-client that is showing the cutscene, and when that client last voted. A
-client keeps the host's latest tally for display. */
+/* The cutscene skip vote, one for each player. The host records when it
+last heard from each client that is showing the cutscene, how many players
+it has, and when it last voted and with how many of them. A client keeps the
+host's latest tally for display. */
 static struct
 {
-	boolean voted;
+	/* a bit for each local player that voted */
+	byte voted;
 	boolean offered;
 	short votes;
 	short voters;
 	long client_heard_times[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	long client_vote_times[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	byte client_votes[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	byte client_players[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
 	/* host: no voting before this game time (set after a skip) */
 	long cooldown_until;
 	/* host: the vote passed and main_skip_cinematic was called once */
@@ -595,7 +607,7 @@ static struct
 
 static void client_play_presentation(void);
 /* unit_scripting_commands.c */
-void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality);
+void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality); HALO2(static boolean h2_versus_glass_host(void); static boolean h2_versus_glass_client(void); static void h2_versus_glass_tick(void); static void h2_versus_glass_refresh_mark(short index); boolean h2_glass_net_set_broken(short index); static boolean h2_versus_devices_host(void); static boolean h2_versus_devices_client(void); static short h2_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK; /* port (Halo 2 mode: a versus game's glass, at the file's end - one line, so that the mode-off build's line numbers stay) */)
 
 /* ---------- private code */
 
@@ -728,7 +740,7 @@ static struct distributed_coop_event *event_new(
 {
 	struct distributed_coop_event *event;
 
-	if (!coop_host())
+	if (!coop_host() HALO2(&& !(kind == _coop_event_surface_broken && h2_versus_glass_host())))
 		return NULL;
 	if (coop_events.count == MAXIMUM_QUEUED_EVENTS)
 	{
@@ -933,12 +945,12 @@ static void host_send_device_groups(
 	{
 		struct distributed_coop_device_group *entry = &entries[index];
 		short group_index = group_indices[index];
-		boolean refresh = (index - host_devices.refresh_next + count) % count < DEVICE_GROUP_REFRESHES_PER_TICK;
+		boolean refresh = (index - host_devices.refresh_next + count) % count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
 
 		if (host_devices.moved[group_index])
 		{
 			refresh = refresh || host_resend.joined ||
-				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < DEVICE_GROUP_REFRESHES_PER_TICK;
+				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
 			moved_index++;
 		}
 		entry->changed = host_devices.sends[group_index] != 0;
@@ -949,9 +961,9 @@ static void host_send_device_groups(
 		entries[sent++] = *entry;
 	}
 	host_devices.started = TRUE;
-	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % count) : 0;
+	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % count) : 0;
 	host_devices.moved_refresh_next = moved_count ?
-		(short)((host_devices.moved_refresh_next + DEVICE_GROUP_REFRESHES_PER_TICK) % moved_count) : 0;
+		(short)((host_devices.moved_refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % moved_count) : 0;
 	/* (in messages of at most MAXIMUM_DEVICE_GROUPS_PER_MESSAGE, since a
 	message counts its entries in a byte: each moved to the front, where the
 	message's entries begin, over those already sent) */
@@ -1499,18 +1511,32 @@ static void skip_vote_clear(
 {
 	short index;
 
-	skip_vote.voted = FALSE;
+	skip_vote.voted = 0;
 	skip_vote.votes = 0;
 	for (index = 0; index < NUMBEROF(skip_vote.client_vote_times); index++)
 	{
 		skip_vote.client_heard_times[index] = NONE;
 		skip_vote.client_vote_times[index] = NONE;
+		skip_vote.client_votes[index] = 0;
+		skip_vote.client_players[index] = 0;
 	}
 }
 
+/* the votes in a mask of local players' votes, at most players */
+static short skip_vote_count(
+	byte voted,
+	short players)
+{
+	short count = 0;
+
+	for (; voted; voted &= (byte)(voted - 1))
+		count++;
+	return MIN(count, players);
+}
+
 /* host: counts the votes to skip the cinematic, and skips when more than
-half the machines showing it have voted (one still loading, or joined since
-it began, has no say until it shows it) */
+half the players of the machines showing it have voted (a machine still
+loading, or joined since it began, has no say until it shows it) */
 static void host_count_skip_votes(
 	void)
 {
@@ -1542,19 +1568,21 @@ static void host_count_skip_votes(
 	/* already requested: main.c skips at the end of this frame */
 	if (skip_vote.requested)
 		return;
-	/* the host votes too, unless it is a dedicated server with no player */
-	skip_vote.voters = local_player_get_next(NONE) != NONE ? 1 : 0;
-	skip_vote.votes = skip_vote.voted ? 1 : 0;
+	/* the host's players vote too (a dedicated server has none) */
+	skip_vote.voters = local_player_get_next(NONE) != NONE ? local_player_count() : 0;
+	skip_vote.votes = skip_vote_count(skip_vote.voted, skip_vote.voters);
 	for (index = 0; index < machine_count; index++)
 	{
-		long heard_time = skip_vote.client_heard_times[machine_indices[index]];
-		long vote_time = skip_vote.client_vote_times[machine_indices[index]];
+		long machine_index = machine_indices[index];
+		long heard_time = skip_vote.client_heard_times[machine_index];
+		long vote_time = skip_vote.client_vote_times[machine_index];
+		short players = MAX(1, skip_vote.client_players[machine_index]);
 
 		if (heard_time == NONE || now - heard_time > SKIP_VOTE_HELD_TICKS)
 			continue;
-		skip_vote.voters++;
+		skip_vote.voters += players;
 		if (vote_time != NONE && now - vote_time <= SKIP_VOTE_HELD_TICKS)
-			skip_vote.votes++;
+			skip_vote.votes += skip_vote_count(skip_vote.client_votes[machine_index], players);
 	}
 	if (skip_vote.votes * 2 > skip_vote.voters)
 	{
@@ -2116,13 +2144,14 @@ static void client_apply_event(
 		break;
 	case _coop_event_reverted:
 		client_stop_script_sounds();
+		HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 		break;
 	case _coop_event_surface_broken:
 		if (event->frame == global_structure_bsp_index)
 		{
 			real_point3d epicenter = { event->reals[0], event->reals[1], event->reals[2] };
 
-			breakable_surface_port_break(event->value, &epicenter);
+			HALO2(if (!(event->type == 1 && h2_glass_net_set_broken(event->value)))) breakable_surface_port_break(event->value, &epicenter);
 		}
 		break;
 	case _coop_event_unit_open:
@@ -2263,6 +2292,10 @@ void network_coop_checkpoint_reset(
 		return;
 	client_stop_script_sounds();
 	client_cinematic_end();
+	/* (the host's camera is given back to the director before the record
+	of it is cleared: else the director stays scripted, held at the
+	cutscene's last shot, and the next "own camera" changes nothing) */
+	client_host_camera_set(FALSE);
 	coop_spectate_reset();
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
@@ -2300,7 +2333,7 @@ boolean network_coop_player_collisions(
 boolean network_coop_devices_remote(
 	void)
 {
-	return coop_client();
+	return coop_client() HALO2(|| h2_versus_devices_client());
 }
 
 /* units.c: a vehicle left the vehicle carrying it. When a Pelican drops a
@@ -2389,7 +2422,7 @@ boolean network_coop_set_players_vitality(
 void network_coop_note_device_snap(
 	short group_index)
 {
-	if (coop_host() && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
+	if ((coop_host() HALO2(|| h2_versus_devices_host())) && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
 	{
 #ifdef HALO_CONSOLE_COOP_HEAP
 		if (!host_tables_take())
@@ -2948,7 +2981,7 @@ static void host_send_broken_surfaces(
 			struct structure_breakable_surface *surface = TAG_BLOCK_GET_ELEMENT(&structure_bsp->breakable_surfaces,
 				index, struct structure_breakable_surface);
 
-			network_coop_note_surface_broken(index, &surface->centroid);
+			network_coop_note_surface_broken(index, &surface->centroid); HALO2(h2_versus_glass_refresh_mark(index);)
 			sent++;
 		}
 	}
@@ -2982,11 +3015,12 @@ boolean network_coop_skip_offered(
 }
 
 boolean network_coop_vote_skip(
-	void)
+	short local_player_index)
 {
 	if (!coop_host() && !coop_client())
 		return FALSE;
-	skip_vote.voted = TRUE;
+	if (local_player_index >= 0 && local_player_index < 8)
+		skip_vote.voted |= (byte)(1 << local_player_index);
 	return TRUE;
 }
 
@@ -3022,6 +3056,7 @@ void network_coop_reverted(
 	}
 	/* (the dropships' riders kept are of the game state reverted from) */
 	coop_enemies_reset();
+	HALO2(if (halo2_mode_active()) { void network_objects_h2_reverted(void); network_objects_h2_reverted(); })
 	error(_error_silent, "co-op: reverted %ld ticks, clock kept at %ld", ticks, now);
 	event_new(_coop_event_reverted);
 }
@@ -3047,7 +3082,8 @@ boolean network_coop_skip_vote_status(
 		return FALSE;
 	*votes = skip_vote.votes;
 	*voters = skip_vote.voters;
-	*voted = skip_vote.voted;
+	/* (every player here voted) */
+	*voted = skip_vote_count(skip_vote.voted, local_player_count()) >= local_player_count();
 	return TRUE;
 }
 
@@ -3057,7 +3093,7 @@ void network_coop_host_tick(
 {
 	struct distributed_coop_presentation_message message;
 
-	if (!coop_game())
+	HALO2(h2_versus_glass_tick();) if (!coop_game())
 		return;
 	host_resend_update();
 	players_vitality_keep();
@@ -3089,7 +3125,7 @@ void network_coop_client_tick(
 	void)
 {
 	/* (a multiplayer game's input and camera are its own) */
-	if (!coop_client())
+	HALO2(h2_versus_glass_tick();) if (!coop_client())
 		return;
 	client_play_presentation();
 	players_vitality_keep();
@@ -3102,13 +3138,14 @@ void network_coop_client_tick(
 	/* sent every tick while a skip is offered, voted or not, because the
 	host only counts machines it hears from */
 	if (!network_coop_skip_offered())
-		skip_vote.voted = FALSE;
+		skip_vote.voted = 0;
 	else
 	{
 		struct distributed_coop_skip_vote_message message;
 
 		csmemset(&message.vote, 0, sizeof(message.vote));
 		message.vote.voted = skip_vote.voted;
+		message.vote.pad[0] = (byte)PIN(local_player_count(), 1, 8);
 		distributed_send(&message, _distributed_message_coop_skip_vote, 1, (word)sizeof(message), _distributed_to_host);
 	}
 }
@@ -3169,7 +3206,7 @@ void network_coop_handle_device_states(
 	struct distributed_coop_device_state const *states = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3311,6 +3348,8 @@ void network_coop_handle_skip_vote(
 		return;
 	skip_vote.client_heard_times[machine_index] = game_time_get();
 	skip_vote.client_vote_times[machine_index] = vote->voted ? game_time_get() : NONE;
+	skip_vote.client_votes[machine_index] = vote->voted;
+	skip_vote.client_players[machine_index] = vote->pad[0];
 }
 
 void network_coop_handle_device_groups(
@@ -3320,7 +3359,7 @@ void network_coop_handle_device_groups(
 	struct distributed_coop_device_group const *groups = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3401,7 +3440,7 @@ void network_coop_handle_events(
 	struct distributed_coop_event const *events = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_glass_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3416,7 +3455,7 @@ void network_coop_handle_events(
 		{
 			continue;
 		}
-		client_apply_event(&events[index]);
+		HALO2(if (coop_client() || events[index].kind == _coop_event_surface_broken)) client_apply_event(&events[index]);
 	}
 }
 
@@ -3894,5 +3933,121 @@ word network_coop_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode: glass in a versus game (port/linux/game/halo2/h2_glass.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. Co-op tells its clients each breakable surface the host
+breaks (the surface note above). A versus game on a Halo 2 level does too:
+there the panes stand in the players' way and a round's one test breaks
+them by the host's random number, so a client's own test is not the host's
+(h2_glass.c: on a client it breaks nothing). The same event carries it, in
+the same message, with the same three sends and the same rotation for a
+machine that joined since or lost it - only what the host queues and what
+a client takes differ: surface notes alone. A note from the rotation is
+marked (its type 1) and breaks the pane without its shards. */
+
+boolean h2_glass_on(void);
+void h2_glass_net_tick(void);
+boolean h2_damage_rules(void);
+
+static boolean h2_versus_glass(
+	void)
+{
+	return !coop_game() && h2_glass_on() && global_structure_bsp_get() != NULL;
+}
+
+static boolean h2_versus_glass_host(
+	void)
+{
+	return game_connection() == _game_connection_network_server && h2_versus_glass();
+}
+
+static boolean h2_versus_glass_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && h2_versus_glass();
+}
+
+/* host: the note just queued for pane `index` is the rotation's */
+static void h2_versus_glass_refresh_mark(
+	short index)
+{
+	struct distributed_coop_event *event = coop_events.count ? &coop_events.events[coop_events.count - 1] : NULL;
+
+	if (event && h2_glass_on() && event->kind == _coop_event_surface_broken && event->value == index &&
+		!coop_events.sends[coop_events.count - 1])
+	{
+		event->type = 1;
+	}
+}
+
+/* ---------- Halo 2 mode: devices in a versus game
+
+A Halo 2 multiplayer level has devices players use (Zanzibar's gate switch)
+or that its scripts move, and a Halo 1 versus game synced none: each machine
+moved its own, so a gate the host lowered for one player stayed up on every
+other screen. On a Halo 2 level the host decides devices for a versus game
+as it does for co-op (a client relays its player's use: players.c), and its
+device groups and device states reach the clients by co-op's messages. The
+rotation of unchanged groups is slower than co-op's (every
+H2_DEVICE_ROTATION_TICKS), and the device states go out with the resent
+state (every two seconds, and when a machine joins): a client moves its
+devices toward the groups' values itself, and the states only correct where
+it has drifted (always-turning gears, a late join). */
+
+enum
+{
+	H2_DEVICE_ROTATION_TICKS = 6,
+};
+
+static boolean h2_versus_devices(
+	void)
+{
+	return !coop_game() && global_scenario != NULL && h2_damage_rules();
+}
+
+static boolean h2_versus_devices_host(
+	void)
+{
+	return game_connection() == _game_connection_network_server && h2_versus_devices();
+}
+
+static boolean h2_versus_devices_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && h2_versus_devices();
+}
+
+/* each machine, after each tick of a network game (before co-op's own) */
+static void h2_versus_glass_tick(
+	void)
+{
+	boolean glass, devices;
+
+	h2_glass_net_tick();
+	glass = h2_versus_glass_host();
+	devices = h2_versus_devices_host();
+#ifdef HALO_CONSOLE_COOP_HEAP
+	devices = devices && host_tables_take();
+#endif
+	h2_device_refreshes = !devices || game_time_get() % H2_DEVICE_ROTATION_TICKS == 0 ? DEVICE_GROUP_REFRESHES_PER_TICK : 0;
+	if (!glass && !devices)
+		return;
+	host_resend_update();
+	if (glass)
+	{
+		host_send_broken_surfaces();
+		host_send_events();
+	}
+	if (devices)
+	{
+		host_send_device_groups();
+		if (host_resend.refresh)
+			host_send_device_states();
+	}
 }
 #endif
