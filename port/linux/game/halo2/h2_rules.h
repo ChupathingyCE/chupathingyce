@@ -131,4 +131,8 @@ multiple of its period); NONE while none is due (the last still lies
 there, or its timer has yet to start). FALSE when not a Halo 2 level's game */
 boolean h2_rules_item_next_tick(long equipment_index, long *tick);
 
+/* (game_engine.c) the share of another player's damage a player takes on a
+Halo 2 level: a tenth in the second after he spawns, else all of it */
+real h2_rules_spawn_protection_scale(long damaging_player_index, long damaged_player_index);
+
 #endif

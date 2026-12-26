@@ -155,6 +155,9 @@ its pointers' alignment, so the rest start sizeof(definition) in. */
 /* the same, contiguous, for code that walks them as an array (hs_runtime.c) */
 short const *hs_function_parameter_types(
 	struct hs_function_definition const *function);
+/* port: those copies let go (a Halo 2 level's functions made again) */
+void hs_function_parameter_types_forget(
+	void);
 #endif
 
 struct hs_external_global_definition
