@@ -942,6 +942,7 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "mcc_ui.h"
 #include "mcc_maps.h" /* port: the Workshop item PLAY handed over */
 #include "halo_map_families.h" /* port: map_family_parse */
+#include "mcc_cache.h" /* port: mcc_level_name */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -1137,7 +1138,6 @@ static boolean ui_widget_port_map_installed(
 {
 	void platform_show_message(char const *title, char const *message);
 	char const *tag_name_strip_path(char const *name); /* (tag_files.h's) */
-	boolean mcc_level_name(char const *name); /* (mcc_cache.h's) */
 	char const *file = tag_name_strip_path(map_name);
 	char family_file[64];
 	char message[192];
