@@ -1,0 +1,70 @@
+diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
+--- a/src/renderer_mtl.cpp
++++ b/src/renderer_mtl.cpp
+@@ -4498,12 +4498,54 @@
+ 			endBlitEncoding();
+ 		}
+ 
++		// Consecutive small vertex updates share one CPU-visible upload buffer.
++		// Never overwrite a submitted range. Retire the slab with its blits,
++		// through the same deferred release queue as individual uploads.
++		MTL::Buffer* m_vertexUpload = NULL;
++		uint32_t m_vertexUsed = 0;
++
++		bool stageVertices(MTL::Buffer* _dst, uint32_t _offset, const void* _data, uint32_t _size)
++		{
++			const uint32_t capacity = 256 * 1024;
++			if (0 == _size || _size > capacity / 2)
++			{
++				return false;
++			}
++
++			if (NULL == m_vertexUpload || m_vertexUsed + _size > capacity)
++			{
++				if (NULL != m_vertexUpload)
++				{
++					deferredRelease(m_vertexUpload, MemoryType::Staging);
++				}
++
++				m_vertexUpload = m_device->newBuffer(capacity, MTL::ResourceStorageModeShared | MTL::ResourceCPUCacheModeWriteCombined);
++				if (NULL == m_vertexUpload)
++				{
++					return false;
++				}
++
++				memoryTrack(m_vertexUpload, MemoryType::Staging);
++				m_vertexUsed = 0;
++			}
++
++			bx::memCopy( (uint8_t*)m_vertexUpload->contents() + m_vertexUsed, _data, _size);
++			m_blitCommandEncoder->copyFromBuffer(m_vertexUpload, m_vertexUsed, _dst, _offset, _size);
++			m_vertexUsed += bx::strideAlign(_size, 16);
++			return true;
++		}
++
+ 		void endBlitEncoding()
+ 		{
+ 			if (NULL != m_blitCommandEncoder)
+ 			{
+ 				m_blitCommandEncoder->endEncoding();
+ 				MTL_RELEASE_I(m_blitCommandEncoder);
++				if (NULL != m_vertexUpload)
++				{
++					deferredRelease(m_vertexUpload, MemoryType::Staging);
++					m_vertexUpload = NULL;
++				}
+ 			}
+ 		}
+ 
+@@ -5124,6 +5166,11 @@
+ 	void BufferMtl::update(uint32_t _offset, uint32_t _size, void* _data, bool _discard)
+ 	{
+ 		MTL::BlitCommandEncoder* bce = s_renderMtl->getBlitCommandEncoder();
++
++		if (m_vertex && s_renderMtl->stageVertices(m_ptr, _offset, _data, _size))
++		{
++			return;
++		}
+ 
+ 		if (!m_vertex
+ 		&&  !_discard)
