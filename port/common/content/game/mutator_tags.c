@@ -1026,6 +1026,30 @@ int delta_peer_game_host_mutators(unsigned char const **bytes, int *size, int *f
 
 void *cache_files_tag_cache(unsigned long *size);
 unsigned long cache_files_tag_data_size(void);
+#ifndef HALO_CONSOLE_NO_FORGE
+void *cache_files_tag_room(unsigned long *size);
+extern unsigned long cache_files_reserved_after_tags;
+#endif
+
+/* (an Xbox map's) the tag room's bytes this game's mutators reserved: the
+reserved count before they took theirs and after, and where in the room
+mutator_tag_memory's base is. Given back when nothing took more since, as
+shadowrun_layouts.c gives back its own */
+enum
+{
+	/* a structure BSP's load fills from the tags' own end plus the reserved
+	bytes, and the room begins at that end rounded up to 16: the reservation
+	covers those 16 too */
+	MUTATOR_TAGS_ROOM_SLACK = 16,
+};
+
+static struct
+{
+	boolean reserving;
+	unsigned long reserved_from;
+	unsigned long reserved_to;
+	unsigned long base_in_room;
+} mutator_tags_room;
 
 /* ---------- public code */
 
@@ -1033,6 +1057,9 @@ void mutator_tags_loaded(void)
 {
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
+	/* (a map's tags going let go of every byte reserved past them:
+	forge_ai_tags.c) */
+	csmemset(&mutator_tags_room, 0, sizeof(mutator_tags_room));
 	object_pose_clear();
 	object_death_clear();
 	explosion_decal_clear();
@@ -1048,6 +1075,7 @@ void mutator_tags_unloaded(void)
 {
 	mutator_tags.undo_count = 0;
 	mutator_tags.tags_loaded_since = TRUE;
+	csmemset(&mutator_tags_room, 0, sizeof(mutator_tags_room));
 	object_pose_clear();
 	object_death_clear();
 	explosion_decal_clear();
@@ -1569,15 +1597,64 @@ boolean mutator_tags_play(byte const *edits, long size)
 	return TRUE;
 }
 
-/* the room a mutator's added tags come from: the free end of the tag cache,
-past the map's own tags. It is inside the Xbox window, which everything an
-Xbox address names must be (risk 1); malloc's memory is not */
+/* the last game's reserved bytes, given back */
+static void mutator_tags_memory_give_back(void)
+{
+#ifndef HALO_CONSOLE_NO_FORGE
+	if (mutator_tags_room.reserved_to && cache_files_reserved_after_tags == mutator_tags_room.reserved_to)
+		cache_files_reserved_after_tags = mutator_tags_room.reserved_from;
+#endif
+	csmemset(&mutator_tags_room, 0, sizeof(mutator_tags_room));
+}
+
+/* the room a mutator's added tags come from: past the map's own tags and
+short of its structure BSPs, inside the Xbox window, which everything an
+Xbox address names must be (risk 1); malloc's memory is not.
+
+An Xbox map's is the tag room cache_files.c keeps (cache_files_tag_room),
+past what Forge's AI tags and Shadowrun's layouts reserved there, and what
+is used of it is reserved in turn (mutator_tags_memory_keep). A structure
+BSP's load fills the tag cache past the reserved bytes with 0xCD and reads
+the BSP over them, and a campaign map loads its BSPs as it plays: the copies
+made at the free end of the tag cache were written over at the first BSP
+switch, and a weapon HUD's copied screen effect, become 0xCD, had a mask
+shown only when zoomed whose tag index, 0xCDCDCDCD, crashed the game at the
+first zoom (an accurized MA5B on The Pillar of Autumn). A Custom Edition or
+MCC map, which has no tag room, takes the free end of its tag cache, short
+of any BSP loaded in it */
 static void mutator_tags_memory_open(void)
 {
 	unsigned long cache_size = 0;
 	byte *cache = (byte *)cache_files_tag_cache(&cache_size);
 	unsigned long used = cache_files_tag_data_size();
+	unsigned long end = cache_size;
+	struct scenario *scenario;
 
+	mutator_tags_memory_give_back();
+#ifndef HALO_CONSOLE_NO_FORGE
+	{
+		unsigned long room_size = 0;
+		byte *room = (byte *)cache_files_tag_room(&room_size);
+
+		if (room && cache)
+		{
+			/* 64-byte aligned in the tag cache, as below */
+			unsigned long room_at = (unsigned long)(room - cache);
+			unsigned long at = (room_at + cache_files_reserved_after_tags + 63) & ~63UL;
+
+			if (at + MUTATOR_TAGS_ROOM_SLACK >= room_at + room_size)
+			{
+				mutator_tag_memory_close();
+				return;
+			}
+			mutator_tags_room.reserving = TRUE;
+			mutator_tags_room.reserved_from = cache_files_reserved_after_tags;
+			mutator_tags_room.base_in_room = at - room_at;
+			mutator_tag_memory_open(cache + at, room_at + room_size - MUTATOR_TAGS_ROOM_SLACK - at);
+			return;
+		}
+	}
+#endif
 	/* the map's tags end where they end, so the free part begins at the next
 	alignment: the allocator aligns against its base, and a base that is not
 	aligned would make every alignment it gives out wrong */
@@ -1589,7 +1666,42 @@ static void mutator_tags_memory_open(void)
 		mutator_tag_memory_close();
 		return;
 	}
-	mutator_tag_memory_open(cache + used, cache_size - used);
+	/* (and ends at the first BSP loaded past them) */
+	scenario = global_scenario_get();
+	if (scenario)
+	{
+		long index;
+
+		for (index = 0; index < scenario->structure_bsp_references.count; index++)
+		{
+			struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
+				&scenario->structure_bsp_references, index, struct scenario_structure_bsp_reference);
+			byte *bsp = (byte *)xbox_pointer(reference->base_address);
+
+			if (bsp >= cache + used && bsp < cache + end)
+				end = (unsigned long)(bsp - cache);
+		}
+	}
+	if (used >= end)
+	{
+		mutator_tag_memory_close();
+		return;
+	}
+	mutator_tag_memory_open(cache + used, end - used);
+}
+
+/* (an Xbox map's) what the mutators took of the tag room, reserved, so that
+a structure BSP's load leaves it */
+static void mutator_tags_memory_keep(void)
+{
+#ifndef HALO_CONSOLE_NO_FORGE
+	unsigned long used = mutator_tag_memory_used();
+
+	if (!mutator_tags_room.reserving || !used)
+		return;
+	cache_files_reserved_after_tags = mutator_tags_room.base_in_room + used + MUTATOR_TAGS_ROOM_SLACK;
+	mutator_tags_room.reserved_to = cache_files_reserved_after_tags;
+#endif
 }
 
 /* the set this machine's game plays (a network client's: its host's), and
@@ -1622,8 +1734,12 @@ enum
 /* the edits made, and said so */
 static boolean mutators_play(byte const *edits, long size, char const *whose)
 {
+	boolean played;
+
 	mutator_tags_memory_open();
-	if (!mutator_tags_play(edits, size))
+	played = mutator_tags_play(edits, size);
+	mutator_tags_memory_keep();
+	if (!played)
 		return FALSE;
 	error(_error_log, "mutators: %s: %ld of the map's tags set, %ld passed over", whose,
 		mutator_tags.made, mutator_tags.passed_over);
@@ -1644,6 +1760,7 @@ void mutators_new_game(void)
 	long size;
 
 	mutator_tags_undo();
+	mutator_tags_memory_give_back();
 	mutator_tags.made = 0;
 	mutator_tags.passed_over = 0;
 	/* the last game's poses, deaths and explosion forgotten: this game's are
