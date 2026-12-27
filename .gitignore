@@ -1,6 +1,7 @@
 # IDE folders
 .idea/
 .vs/
+.xibe/
 
 # macOS folder settings
 .DS_Store
