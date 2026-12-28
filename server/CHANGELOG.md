@@ -11,6 +11,10 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- The deploy scripts (`deploy.sh`, `deploy-instance.sh`,
+  `deploy-probe.sh`), the systemd units and the instance settings moved to
+  the server repository's `deploy/` folder. The Dockerfile and the compose
+  file stay here.
 - Custom game types are easier to find. The control panel has a Game
   types tab: make one from a built-in, change every setting with real
   controls, delete it, or import a file saved by the game. Play and the

@@ -3,8 +3,9 @@
 The server needs nothing from the system it runs on, so a container is
 optional: the [quick start](../README.md#quick-start) runs it as it is. A
 container is the easy way to keep one running, restart it when it stops,
-and keep several apart on one machine; `server/deploy/` has what our own
-servers run with.
+and keep several apart on one machine; the server repository's
+[`deploy/`](https://github.com/ChupathingyCE/chupathingy-server/tree/main/deploy)
+has what our own servers run with.
 
 ## Host a server with Docker
 
@@ -143,8 +144,11 @@ host's 127.0.0.1.
 
 ## A service on a Linux host
 
-`server/deploy/deploy.sh` installs or updates the server on a Linux host
-with Docker, over SSH, as the `halo-dedicated` systemd service:
+The server repository's
+[`deploy/deploy.sh`](https://github.com/ChupathingyCE/chupathingy-server/tree/main/deploy)
+installs or updates the server on a Linux host with Docker, over SSH, as
+the `halo-dedicated` systemd service. Run these from a checkout of it
+(`git clone --recursive`):
 
 1. Copy the maps to the host's `/opt/halo-dedicated/data/maps`: `ui.map`
    and the multiplayer maps; Custom Edition maps with their `bitmaps.map`,
@@ -157,7 +161,7 @@ with Docker, over SSH, as the `halo-dedicated` systemd service:
    `/opt/halo-dedicated/data/maps_cex`, played in playlists as
    `<name>@cex` ([Playlists](playlists.md)). The data folder is mounted
    whole, so a pack folder needs no mount of its own.
-2. Run `server/deploy/deploy.sh user@host path/to/chupathingyce-server`,
+2. Run `deploy/deploy.sh user@host path/to/chupathingyce-server`,
    with the server for the host's architecture. It copies the server and
    the playlists, builds the image for that architecture, and installs and
    starts the service. With `--no-restart` it installs them and leaves the
@@ -193,7 +197,7 @@ All play on the host's network, each with system link on a loopback address
 of its own (`HALO_NET_ADDRESS`: 127.0.0.2 the first, 127.0.0.3 the team
 server, 127.0.0.4 `max.env`'s 32-player Slayer, 127.0.0.5 `bloodgulch.env`'s
 128-player Blood Gulch), since two cannot share its port on one address.
-After `deploy.sh`, run `server/deploy/deploy-instance.sh user@host team`.
+After `deploy.sh`, run `deploy/deploy-instance.sh user@host team`.
 Its log is `journalctl -u halo-dedicated@team`.
 
 ## Without Docker
