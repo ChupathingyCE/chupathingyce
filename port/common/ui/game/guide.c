@@ -1023,6 +1023,8 @@ static boolean player_verified(struct player_datum const *player, char *handle, 
 	return FALSE;
 }
 
+static void row_mark(struct social_row *row, char const *domain);
+
 /* another network's player in this game (the identity capability's roster):
 1 and their network's domain (DELTA_NAME_DOMAIN_SIZE), else 0 (one of this
 network's, an OpenCE player, a name alone) */
