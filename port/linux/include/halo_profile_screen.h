@@ -109,7 +109,8 @@ Delta and display.profile_names is on; FALSE: their game name, as before */
 boolean profile_names_player(long player_index, wchar_t *name, long size);
 /* whether the scoreboard draws the Delta mark beside a player (profile_names.c):
 verified in a game on Delta and shown by their name, with display.verified_mark
-and display.profile_names on */
+and display.profile_names on; never another network's player, who shows as
+Name:domain */
 boolean profile_names_verified(long player_index);
 /* whose flame a player's helmet has (profile_names.c, developer_flames.c):
 developer_flames_rules.h's DEVELOPER_FLAMES_TESTER, _DEVELOPER or _OWNER,

@@ -88,6 +88,7 @@ of a game.
 | [security.md](security.md) | how Delta treats hostile input, and where each part's checks are |
 | [ports.md](ports.md) | a port's path to playing with everyone, with the reference client and its tools |
 | [federation.md](federation.md) | proposal: other networks running their own accounts and servers, with names checked across all of them |
+| [federation-names.md](federation-names.md) | how the game shows players from other networks: `Name:domain`, one mark per network, the Delta test network |
 | [MOVING.md](MOVING.md) | which files make up the spec, and which are the game's |
 
 How Chupathingy's own game and server implement all of this (settings,

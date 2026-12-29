@@ -2315,7 +2315,9 @@ static const struct config_setting config_settings[] =
 		"Where the online services come from: sign-in, friends, the game list,\n"
 		"matchmaking, stats and game files. \"delta\" is ours. \"ogh_live\" is\n"
 		"OGH.Live, for the games it covers (Halo 2 and later); it isn't\n"
-		"available yet. Halo always uses Delta." },
+		"available yet. Halo always uses Delta. \"delta_testnet\" is Delta for\n"
+		"testers: with debug.service_choice on it also shows names from other\n"
+		"networks." },
 	{ "network.platform_limits", _config_string, "\"on\"", "HALO_NET_PLATFORM_LIMITS", _environment_value,
 		_platform_all,
 		"Delta hosts keep games to this platform's player limit: \"on\" or\n"
@@ -6357,7 +6359,7 @@ static const struct
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },
 	{ "game.move_old_map_folders", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "network.protocol", { "auto", "opence", "delta", NULL }, NULL },
-	{ "network.service", { "delta", "ogh_live", NULL }, "\"delta\"" },
+	{ "network.service", { "delta", "ogh_live", "delta_testnet", NULL }, "\"delta\"" },
 	{ "network.map_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.workshop_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 #ifdef HALO_HOST_MAP_DOWNLOADS

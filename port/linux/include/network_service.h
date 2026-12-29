@@ -8,6 +8,12 @@ presence, friends and invites, the game list, matchmaking, stats, title
 storage and messages. The game's own traffic between players is the
 title's protocol, whatever the service.
 
+The Delta test network ("delta_testnet") is a debug entry for testers: it
+is Delta in every way (the same sites, the same requests), and only with
+debug.service_choice on does it also show names from other networks
+(network_provider_testnet; docs/delta/federation-names.md) until the
+federation services are live. Without the debug flag it is Delta.
+
 Each provider says which titles it covers and which services it serves.
 A title it doesn't cover uses Delta: Halo 1 always does, so its play with
 our older releases and with Legacy is never this header's. A service the
@@ -59,6 +65,8 @@ enum
 {
 	NETWORK_PROVIDER_DELTA = 0,
 	NETWORK_PROVIDER_OGH_LIVE,
+	/* (a debug entry: Delta, plus names from other networks) */
+	NETWORK_PROVIDER_DELTA_TESTNET,
 	NUMBER_OF_NETWORK_PROVIDERS
 };
 
@@ -90,6 +98,7 @@ static inline const struct network_provider_row *network_provider_row(int provid
 			NETWORK_SERVICE_TITLE_BIT(TITLE_HALO2) | NETWORK_SERVICE_TITLE_BIT(TITLE_HALO3) |
 				NETWORK_SERVICE_TITLE_BIT(TITLE_HALO3ODST),
 			0u },
+		{ "delta_testnet", "Delta test network", NETWORK_SERVICE_EVERY_TITLE, NETWORK_SERVICE_EVERY_SERVICE },
 	};
 
 	return &rows[provider > NETWORK_PROVIDER_DELTA && provider < NUMBER_OF_NETWORK_PROVIDERS ? provider :
@@ -116,15 +125,28 @@ static inline int network_provider_from_key(const char *key)
 }
 
 /* the provider a title's services come from, with network.service's word:
-the chosen one where it covers the title, Delta otherwise (Halo 1 always) */
+the chosen one where it covers the title, Delta otherwise (Halo 1 always;
+the Delta test network is Delta) */
 static inline int network_provider_for(const char *key, int title)
 {
 	int provider = network_provider_from_key(key);
+
+	if (provider == NETWORK_PROVIDER_DELTA_TESTNET)
+		return NETWORK_PROVIDER_DELTA;
 
 	title = titles_known(title);
 	if (title == TITLE_HALO1 || !(network_provider_row(provider)->titles & NETWORK_SERVICE_TITLE_BIT(title)))
 		return NETWORK_PROVIDER_DELTA;
 	return provider;
+}
+
+/* whether network.service's word picks the Delta test network, with the
+debug flag (debug.service_choice) on: names from other networks show then
+(docs/delta/federation-names.md). Any title, Halo 1 too: it changes what
+the Guide draws, never a site or the game's own traffic */
+static inline int network_provider_testnet(const char *key, int debug_flag)
+{
+	return debug_flag && network_provider_from_key(key) == NETWORK_PROVIDER_DELTA_TESTNET;
 }
 
 /* whether a provider serves a service (Chupathingy's own: always) */
@@ -246,6 +268,10 @@ config_string and titles.h's title_current, where both are) */
 #define NETWORK_SERVICE_SITE(service) \
 	network_service_site_for((service), config_string("network.service"), title_current(), \
 		config_string("network.browser_url"))
+/* whether this copy shows names from other networks (the Delta test
+network, with debug.service_choice) */
+#define NETWORK_SERVICE_TESTNET() \
+	network_provider_testnet(config_string("network.service"), config_boolean("debug.service_choice"))
 /* whether this copy's chosen provider serves a service */
 #define NETWORK_SERVICE_SERVED(service) \
 	network_provider_serves(network_provider_for(config_string("network.service"), title_current()), (service))

@@ -101,6 +101,7 @@ covers and the services each serves.
 | --- | --- | --- | --- |
 | Delta | `"delta"` | every title | every service |
 | OGH.Live | `"ogh_live"` | Halo 2, Halo 3, ODST | nothing yet: its adapter isn't written |
+| Delta test network | `"delta_testnet"` | every title | as Delta: the same sites and requests. With `debug.service_choice` on, names from other networks show too ([federation-names.md](federation-names.md)) |
 
 - A title the chosen provider doesn't cover uses Delta. Halo 1 always does,
   so Halo 1's play with older releases and with Legacy never depends on it.

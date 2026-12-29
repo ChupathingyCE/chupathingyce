@@ -435,9 +435,12 @@ boolean profile_names_verified(
 		return FALSE;
 	player = &game->players[player_index];
 	/* (a verified player shown by their name: not one the site marked as
-	another's look-alike, who is masked) */
+	another's look-alike, who is masked, and not another network's, whose
+	name already says where they're from: the Delta mark is this network's
+	alone, docs/delta/federation-names.md) */
 	return network_player_is_valid(player) &&
 		delta_peer_game_player_identity(player->machine_index, player->controller_index, &identity) &&
+		!identity.other_network &&
 		verified_name(&identity, text, (int)sizeof(text), clan, (int)sizeof(clan), &looks_like) && !looks_like;
 }
 

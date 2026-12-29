@@ -88,6 +88,11 @@ struct social_row
 	int verified;
 	/* the list's own key for the row: Players here's machine index */
 	int key;
+	/* another network's mark beside the name (delta_name.h's DELTA_MARK_*
+	plus 1; 0 draws none, as every row before names from other networks)
+	and its color, 0xRRGGBB */
+	int mark;
+	unsigned int mark_color;
 };
 
 struct social_list

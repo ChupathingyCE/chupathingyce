@@ -11,7 +11,10 @@ docs/delta/services.md "Online service providers").
 - every request path the game builds has its service in the header's table;
 - network.service is a setting with "delta" its default, and ONLINE
   SERVICE is hidden unless debug.service_choice is on or another provider
-  is picked.
+  is picked;
+- the Delta test network ("delta_testnet") is Delta for every service of
+  every title, and shows names from other networks only with
+  debug.service_choice on.
 
 Needs a C compiler; no game assets.
 """
@@ -41,7 +44,7 @@ static const char *const site = "https://list.example";
 
 int main(void)
 {
-	static const char *const words[] = { "delta", "ogh_live", "", "nonsense", "DELTA", NULL };
+	static const char *const words[] = { "delta", "ogh_live", "delta_testnet", "", "nonsense", "DELTA", NULL };
 	int word, title, service;
 
 	CHECK(network_provider_from_key(NULL) == NETWORK_PROVIDER_DELTA, "no word is Delta");
@@ -79,6 +82,14 @@ int main(void)
 		}
 	}
 	CHECK(network_provider_for("ogh_live", TITLE_HALO1) == NETWORK_PROVIDER_DELTA, "Halo 1 is always Delta's");
+	/* (the Delta test network: Delta for every service of every title, and
+	names from other networks only with the debug flag) */
+	CHECK(network_provider_from_key("delta_testnet") == NETWORK_PROVIDER_DELTA_TESTNET, "delta_testnet's entry");
+	CHECK(network_provider_testnet("delta_testnet", 1), "the test network with the debug flag");
+	CHECK(!network_provider_testnet("delta_testnet", 0), "not without it");
+	CHECK(!network_provider_testnet("delta", 1) && !network_provider_testnet(NULL, 1), "Delta is not it");
+	for (title = TITLE_UNKNOWN; title < NUMBER_OF_TITLES + 2; title++)
+		CHECK(network_provider_for("delta_testnet", title) == NETWORK_PROVIDER_DELTA, "the test network is Delta");
 	CHECK(network_service_site_for(NETWORK_SERVICE_LIST, "delta", TITLE_HALO2, NULL)[0] == 0, "no site: none");
 
 	/* (the paths: each with its service) */
@@ -208,7 +219,7 @@ def test_browser_requests_go_through_the_seam():
 def test_the_setting_and_its_row():
     config = (SRC / "port_config.c").read_text(encoding="utf-8")
     assert re.search(r'\{ "network\.service", _config_string, "\\"delta\\""', config)
-    assert '{ "network.service", { "delta", "ogh_live", NULL }, "\\"delta\\"" }' in config
+    assert '{ "network.service", { "delta", "ogh_live", "delta_testnet", NULL }, "\\"delta\\"" }' in config
     assert re.search(r'\{ "debug\.service_choice", _config_boolean, "false"', config)
     rows = (SRC / "settings_rows.c").read_text(encoding="utf-8")
     assert '"ONLINE SERVICE", "network.service"' in rows

@@ -372,9 +372,10 @@ static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5
 static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
 	NULL };
 static const char *const volume_names[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", NULL };
-/* (network.service: OGH.Live has no adapter yet, network_service.h) */
-static const char *const service_choices[] = { "delta", "ogh_live", NULL };
-static const char *const service_names[] = { "DELTA", "OGH.LIVE (NOT YET)", NULL };
+/* (network.service: OGH.Live has no adapter yet; the Delta test network is
+a debug entry, network_service.h) */
+static const char *const service_choices[] = { "delta", "ogh_live", "delta_testnet", NULL };
+static const char *const service_names[] = { "DELTA", "OGH.LIVE (NOT YET)", "DELTA TEST NETWORK", NULL };
 static const char *const join_clipboard_choices[] = { "ask", "always", "never", NULL };
 static const char *const chat_show_choices[] = { "all", "team", "off", NULL };
 static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL };

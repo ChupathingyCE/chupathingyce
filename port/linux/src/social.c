@@ -69,6 +69,8 @@ int social_list_add(struct social_list *list, const struct social_row *row)
 	added->muted = row->muted;
 	added->verified = row->verified;
 	added->key = row->key;
+	added->mark = row->mark;
+	added->mark_color = row->mark_color;
 	social_copy_text(added->tag, sizeof(added->tag), row->tag);
 	social_copy_text(added->status, sizeof(added->status), row->status);
 	return list->count++;

@@ -133,6 +133,8 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "halo_ui_pointer.h"
 #include "../../../linux/src/guide_layout.h"
 #include "halo_profile_screen.h"
+#include "delta_name.h"
+#include "network_service.h"
 #include "../../../linux/game/chat.h"
 #include "../../../linux/game/voice_game.h"
 #ifdef HALO_PORT_VOICE_AUDIO
@@ -429,6 +431,9 @@ enum
 	/* a request this player sent (CANCEL), a player they block (UNBLOCK) */
 	_item_outgoing,
 	_item_blocked,
+	/* a friend on another network (the Delta test network's sample players:
+	remote_friends) */
+	_item_remote,
 };
 
 enum
@@ -1018,6 +1023,30 @@ static boolean player_verified(struct player_datum const *player, char *handle, 
 	return FALSE;
 }
 
+/* another network's player in this game (the identity capability's roster):
+1 and their network's domain (DELTA_NAME_DOMAIN_SIZE), else 0 (one of this
+network's, an OpenCE player, a name alone) */
+static boolean player_network(struct player_datum const *player, char *domain)
+{
+	domain[0] = 0;
+#ifdef DELTA_PEER_IDENTITY_CARDS
+	{
+		struct delta_peer_identity identity;
+
+		if (delta_peer_game_on_delta() && delta_peer_game_player_identity(player->network_player_data.machine_index,
+			player->network_player_data.controller_index, &identity) && identity.other_network &&
+			delta_name_domain_valid(identity.network, (int)strlen(identity.network)))
+		{
+			social_copy_text(domain, DELTA_NAME_DOMAIN_SIZE, identity.network);
+			return TRUE;
+		}
+	}
+#else
+	(void)player;
+#endif
+	return FALSE;
+}
+
 /* whether this player is a friend of handle's, asked them this run, or is
 them */
 static boolean handle_is_friend(char const *handle)
@@ -1118,11 +1147,16 @@ static void players_update(void)
 		csmemset(&row, 0, sizeof(row));
 		if (you || !player_verified(player, handle, display))
 			handle[0] = 0;
-		/* (a shared Delta profile's name, else the game name) */
+		/* (a shared Delta profile's name, else the game name; another
+		network's player as Name:domain, with their network's mark) */
 		if (profile_names_player(absolute, shown, NUMBEROF(shown)))
 		{
+			char network[DELTA_NAME_DOMAIN_SIZE];
+
 			utf8_from_wide(row.tag, sizeof(row.tag), shown, NUMBEROF(shown));
 			row.verified = TRUE;
+			if (player_network(player, network))
+				row_mark(&row, network);
 		}
 		else
 			utf8_from_wide(row.tag, sizeof(row.tag), player->name, NUMBEROF(player->name));
@@ -2046,11 +2080,103 @@ static short friends_waiting(void)
 	return (short)(invites_waiting() + friends_state.request_count + friends_state.party_invite_count);
 }
 
+/* ---------- names from other networks (docs/delta/federation-names.md)
+
+Until the federation services are live, only the Delta test network's debug
+entry shows them (network_service.h's network_provider_testnet: network.service
+"delta_testnet" with debug.service_choice on), with these sample players
+from other networks in FRIENDS, and their networks' marks as their node
+certificates would give them. Without it nothing here is drawn or listed. */
+
+struct remote_friend
+{
+	/* handle:domain, the key */
+	char const *name;
+	char const *handle;
+	/* the capitals they picked */
+	char const *display;
+	char const *domain;
+	boolean online;
+	char const *status;
+	/* their network's node certificate, as checked: its glyph and color
+	(certified FALSE: none checked, so the plain unverified mark) */
+	boolean certified;
+	int glyph;
+	unsigned int color;
+};
+
+static struct remote_friend const remote_friends[] =
+{
+	{ "bob:horrible.dev", "bob", "Bob", "horrible.dev", TRUE, "Online", TRUE, DELTA_MARK_CIRCLE, 0xF2A33Au },
+	{ "kim:example.org", "kim", "Kim", "example.org", TRUE, "Online", TRUE, DELTA_MARK_STAR, 0x6FC3FFu },
+	/* (a handle that is also one of ours: another player, by their network) */
+	{ "milenko:horrible.dev", "milenko", "Milenko", "horrible.dev", FALSE, "", TRUE, DELTA_MARK_CIRCLE, 0xF2A33Au },
+	{ "zed:unlisted.example", "zed", "Zed", "unlisted.example", FALSE, "", FALSE, DELTA_MARK_NONE, 0 },
+};
+
+/* whether names from other networks show (the Delta test network's debug
+entry) */
+static boolean remote_names_on(void)
+{
+	return NETWORK_SERVICE_TESTNET() != 0;
+}
+
+static short remote_friend_count(void)
+{
+	return remote_names_on() ? (short)NUMBEROF(remote_friends) : 0;
+}
+
+/* the mark a network's players show with here: home's the Delta mark,
+another network's from its node certificate (the sample's, for now), else
+the plain unverified mark */
+static struct delta_network_mark network_mark(char const *domain)
+{
+	struct delta_network_mark certified;
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(remote_friends); index++)
+	{
+		if (remote_friends[index].certified && !strcmp(remote_friends[index].domain, domain))
+		{
+			certified.glyph = remote_friends[index].glyph;
+			certified.color = remote_friends[index].color;
+			certified.verified = TRUE;
+			return delta_network_mark_for(domain, DELTA_NAME_DELTA_NETWORK, &certified);
+		}
+	}
+	return delta_network_mark_for(domain, DELTA_NAME_DELTA_NETWORK, NULL);
+}
+
+/* a row's mark from a domain: none for home (its rows look as today) */
+static void row_mark(struct social_row *row, char const *domain)
+{
+	struct delta_network_mark mark;
+
+	if (!remote_names_on() || delta_name_is_home(domain, DELTA_NAME_DELTA_NETWORK))
+		return;
+	mark = network_mark(domain);
+	row->mark = mark.glyph + 1;
+	row->mark_color = mark.color;
+}
+
+static void remote_friend_row(short index, struct social_row *row)
+{
+	struct remote_friend const *buddy = &remote_friends[index];
+	char name[DELTA_NAME_SIZE];
+
+	delta_name_show(buddy->display, buddy->domain, DELTA_NAME_DELTA_NETWORK, name, sizeof(name));
+	social_copy_text(row->tag, sizeof(row->tag), name);
+	social_copy_text(row->status, sizeof(row->status), buddy->status);
+	row->state = buddy->online ? SOCIAL_STATE_ONLINE : SOCIAL_STATE_OFFLINE;
+	row_mark(row, buddy->domain);
+}
+
 /* an item's key: an invite's ID, a player's handle */
 static char const *item_key(struct friend_item const *item)
 {
 	switch (item->kind)
 	{
+	case _item_remote: return remote_friends[item->index].name;
 	case _item_invite: return friends_state.invites[item->index].id;
 	case _item_friend: return friends_state.friends[item->index].handle;
 	case _item_request: return friends_state.requests[item->index].handle;
@@ -2113,12 +2239,25 @@ static void items_build(void)
 		else
 			offline++;
 	}
+	/* (friends on other networks after this network's, in each group) */
+	for (index = 0; index < remote_friend_count(); index++)
+	{
+		if (remote_friends[index].online)
+			online++;
+		else
+			offline++;
+	}
 	if (online)
 		item_add(_item_heading, _heading_online);
 	for (index = 0; index < friends_state.friend_count; index++)
 	{
 		if (friends_state.friends[index].online)
 			item_add(_item_friend, index);
+	}
+	for (index = 0; index < remote_friend_count(); index++)
+	{
+		if (remote_friends[index].online)
+			item_add(_item_remote, index);
 	}
 	if (offline)
 	{
@@ -2127,6 +2266,11 @@ static void items_build(void)
 		{
 			if (!friends_state.friends[index].online)
 				item_add(_item_friend, index);
+		}
+		for (index = 0; guide.offline_open && index < remote_friend_count(); index++)
+		{
+			if (!remote_friends[index].online)
+				item_add(_item_remote, index);
 		}
 	}
 	if (friends_state.request_count)
@@ -2236,6 +2380,9 @@ static short item_options(struct friend_item const *item, short *options)
 		break;
 	case _item_blocked:
 		options[count++] = _option_unblock;
+		break;
+	case _item_remote:
+		/* (nothing to do with them until the federation services are live) */
 		break;
 	}
 	return count;
@@ -5403,6 +5550,54 @@ static float measure_kind(void *context, float size, char const *text)
 	return ui_overlay_text_width(ui_style_text_font((int)(intptr_t)context), size, text);
 }
 
+/* another network's mark (social_row's mark: DELTA_MARK_* plus 1), drawn
+white over clear and tinted by its network's color: NETWORK_MARK_PIXELS
+square, made the first time each glyph is drawn */
+enum
+{
+	NETWORK_MARK_PIXELS = 48,
+	NETWORK_MARK_ART_KEY = 0x4E4D4B30,
+};
+
+static unsigned char const *network_mark_pixels(int glyph)
+{
+	static unsigned char pixels[NUMBER_OF_DELTA_MARKS][NETWORK_MARK_PIXELS * NETWORK_MARK_PIXELS * 4];
+	static unsigned char coverage[NETWORK_MARK_PIXELS * NETWORK_MARK_PIXELS];
+	static boolean made[NUMBER_OF_DELTA_MARKS];
+	int index;
+
+	if (!made[glyph])
+	{
+		delta_mark_draw(coverage, glyph, NETWORK_MARK_PIXELS, NETWORK_MARK_PIXELS);
+		for (index = 0; index < NETWORK_MARK_PIXELS * NETWORK_MARK_PIXELS; index++)
+		{
+			pixels[glyph][index * 4 + 0] = pixels[glyph][index * 4 + 1] = pixels[glyph][index * 4 + 2] = 0xFF;
+			pixels[glyph][index * 4 + 3] = coverage[index];
+		}
+		made[glyph] = TRUE;
+	}
+	return pixels[glyph];
+}
+
+/* a row's network mark, size high, its left at x and its middle at middle
+(none for a row without one): the room it took */
+static float network_mark_render(struct social_row const *row, float x, float middle, float size)
+{
+	int glyph = row->mark - 1;
+
+	if (glyph < 0 || glyph >= NUMBER_OF_DELTA_MARKS)
+		return 0.0f;
+	ui_overlay_art(NETWORK_MARK_ART_KEY + glyph, network_mark_pixels(glyph), NETWORK_MARK_PIXELS, NETWORK_MARK_PIXELS,
+		x, middle - size * 0.5f, size, size, ((row->mark_color & 0xFFFFFFu) << 8) | 0xFFu);
+	return size + 4.0f;
+}
+
+/* the room a row's network mark takes after the name */
+static float network_mark_room(struct social_row const *row, float size)
+{
+	return row->mark > 0 && row->mark <= NUMBER_OF_DELTA_MARKS ? size + 7.0f : 0.0f;
+}
+
 /* a player's row: their dot, tag, status line and platform's logo, and a
 mark at its right (FRIENDS' IN PARTY, INVITED; NULL: none). The tag and
 the status are cut short of what is at the right (the chosen row's detail
@@ -5429,19 +5624,24 @@ static void render_row_marked(struct social_row const *row, float x, float y, fl
 		dot_draw(x + 9, y + ROW_HEIGHT * 0.5f - 3, row->state);
 	if (row->status[0])
 	{
-		guide_layout_fit(tag, room, ui_style_text_size(UI_TEXT_NAME), measure_kind, (void *)(intptr_t)UI_TEXT_NAME, 0,
-			fitted, sizeof(fitted));
+		/* (another network's mark right after the name: room kept for it) */
+		guide_layout_fit(tag, room - network_mark_room(row, 9.0f), ui_style_text_size(UI_TEXT_NAME), measure_kind,
+			(void *)(intptr_t)UI_TEXT_NAME, 0, fitted, sizeof(fitted));
 		ui_style_text(UI_TEXT_NAME, x + 22, y + 3, UI_ALIGN_LEFT, fitted);
+		network_mark_render(row, x + 22 + measure_kind((void *)(intptr_t)UI_TEXT_NAME, ui_style_text_size(UI_TEXT_NAME),
+			fitted) + 3.0f, y + 3 + ui_style_text_size(UI_TEXT_NAME) * 0.5f, 9.0f);
 		guide_layout_fit(row->status, room, ui_style_text_size(status_kind), measure_kind, (void *)(intptr_t)status_kind,
 			0, fitted, sizeof(fitted));
 		ui_style_text(status_kind, x + 22, y + 17, UI_ALIGN_LEFT, fitted);
 	}
 	else
 	{
-		guide_layout_fit(tag, room, ui_style_text_size(UI_TEXT_NAME), measure_kind, (void *)(intptr_t)UI_TEXT_NAME, 0,
-			fitted, sizeof(fitted));
+		guide_layout_fit(tag, room - network_mark_room(row, 9.0f), ui_style_text_size(UI_TEXT_NAME), measure_kind,
+			(void *)(intptr_t)UI_TEXT_NAME, 0, fitted, sizeof(fitted));
 		ui_style_text(UI_TEXT_NAME, x + 22, y + (ROW_HEIGHT - ui_style_text_size(UI_TEXT_NAME)) * 0.5f, UI_ALIGN_LEFT,
 			fitted);
+		network_mark_render(row, x + 22 + measure_kind((void *)(intptr_t)UI_TEXT_NAME, ui_style_text_size(UI_TEXT_NAME),
+			fitted) + 3.0f, y + ROW_HEIGHT * 0.5f, 9.0f);
 	}
 	if (row->platform > 0)
 		ui_overlay_platform(row->platform, 11.0f, x + width - 14, y + (ROW_HEIGHT - 11.0f) * 0.5f, COLOR_LABEL, 0);
@@ -5483,6 +5683,9 @@ static void render_players(void)
 
 		ui_style_glass(x, BODY_Y, width, BODY_BOTTOM - BODY_Y, 8, ui_style_color(UI_COLOR_PANE), COLOR_ROW_EDGE);
 		ui_style_text(UI_TEXT_TITLE, x + 12, BODY_Y + 12, UI_ALIGN_LEFT, row->tag);
+		network_mark_render(row, x + 12 + ui_overlay_text_width(ui_style_text_font(UI_TEXT_TITLE),
+			ui_style_text_size(UI_TEXT_TITLE), row->tag) + 4.0f, BODY_Y + 12 + ui_style_text_size(UI_TEXT_TITLE) * 0.5f,
+			12.0f);
 		if (row->platform > 0)
 			ui_overlay_platform(row->platform, 13.0f, x + width - 18, BODY_Y + 12, COLOR_LABEL, 0);
 		if (row->status[0])
@@ -5599,6 +5802,9 @@ static void item_row(struct friend_item const *item, struct social_row *row)
 		row->state = -1;
 		break;
 	}
+	case _item_remote:
+		remote_friend_row(item->index, row);
+		break;
 	}
 }
 
@@ -5622,6 +5828,8 @@ static void render_friend_detail(struct friend_item const *item)
 	}
 	item_row(item, &row);
 	ui_style_text(UI_TEXT_TITLE, x + 12, BODY_Y + 12, UI_ALIGN_LEFT, row.tag);
+	network_mark_render(&row, x + 12 + ui_overlay_text_width(ui_style_text_font(UI_TEXT_TITLE),
+		ui_style_text_size(UI_TEXT_TITLE), row.tag) + 4.0f, BODY_Y + 12 + ui_style_text_size(UI_TEXT_TITLE) * 0.5f, 12.0f);
 	if (row.status[0])
 		ui_style_text(UI_TEXT_LINE, x + 12, BODY_Y + 32, UI_ALIGN_LEFT, row.status);
 	switch (item->kind)
@@ -5641,6 +5849,11 @@ static void render_friend_detail(struct friend_item const *item)
 			strftime(line, sizeof(line), "Friends since %b %d", date);
 		break;
 	}
+	case _item_remote:
+		/* (where they're from, and whether their network checked out) */
+		snprintf(line, sizeof(line), remote_friends[item->index].certified ? "On %s" : "On %s \xC2\xB7 Not verified",
+			remote_friends[item->index].domain);
+		break;
 	}
 	if (line[0])
 		ui_style_text(UI_TEXT_LABEL, x + 12, BODY_Y + 48, UI_ALIGN_LEFT, line);
@@ -5681,6 +5894,10 @@ static void render_friends(void)
 	float y = BODY_Y, center = (CONTENT_LEFT + CONTENT_RIGHT) * 0.5f;
 	char heading[48];
 	int online = social_online_count(&friends_state);
+	short remote;
+
+	for (remote = 0; remote < remote_friend_count(); remote++)
+		online += remote_friends[remote].online;
 
 	if (!guide.friends_loaded)
 	{
@@ -5701,7 +5918,8 @@ static void render_friends(void)
 			if (item->index == _heading_invites)
 				snprintf(heading, sizeof(heading), "INVITES (%d)", invites_waiting());
 			else if (item->index == _heading_online)
-				snprintf(heading, sizeof(heading), "ONLINE (%d OF %d)", online, friends_state.friend_count);
+				snprintf(heading, sizeof(heading), "ONLINE (%d OF %d)", online,
+					friends_state.friend_count + remote_friend_count());
 			else if (item->index == _heading_sent)
 				snprintf(heading, sizeof(heading), "REQUESTS SENT (%d)", friends_state.outgoing_count);
 			else if (item->index == _heading_blocked)
