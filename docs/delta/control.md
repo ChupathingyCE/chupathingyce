@@ -236,7 +236,8 @@ older server never shows `status.match`, so it never gets one.
   changed the game. The site sends a veto only to a server whose status
   says `"veto": true`; an older server would play the first pick. A
   playlist that copies Halo 2's original sends none: Halo 2's matchmaking
-  had no veto.
+  had no veto. Halo 1's playlists have no veto yet: the site sends one
+  only to Halo 2 and Halo 3 playlists that turn it on.
 - **Starting.** Once every reserved machine is in, or after 45 seconds with
   at least `min_players`. Fewer, and the match ends unplayed: its `result`
   says `"completed": false, "reason": "no_players"`, and the site puts its

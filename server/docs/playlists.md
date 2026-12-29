@@ -263,8 +263,13 @@ the carnage report shows:
   over the vote.
 - Only games the server can play now are dealt, and a playlist with fewer
   than two of them has no vote.
+- A matchmaking server never runs it: the network picks its next game
+  (and offers a veto where its playlist has one).
 
 Halo 2 servers vote the same way, on Xbox and MCC files alike.
+
+Chupathingy's own [C] servers run this vote and no other: the chat votes
+(moderation.md), the veto and growing chat pauses stay off there.
 
 ## The playlists included
 

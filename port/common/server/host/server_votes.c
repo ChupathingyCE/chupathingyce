@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_server_manager.h"
 #include "../../../linux/host/dedicated.h"
 #include "../../../linux/host/server_config.h"
+#include "../../../linux/host/server_matchmaking.h"
 #include "../../../linux/host/server_moderation.h"
 #include "../../../linux/host/server_roles.h"
 #include "../../../linux/host/server_votes.h"
@@ -656,7 +657,8 @@ void server_votes_postgame_begin(
 
 	vote_rules_stop(&server_votes.ballot.vote);
 	server_votes.ballot.dealt_count = 0;
-	if (!server_votes.ballot.on || !game)
+	/* (a matchmaking server's next game is the network's, so it has none) */
+	if (!server_votes.ballot.on || !game || server_matchmaking_active())
 		return;
 	/* (the pool: the playlist's games the server can play now) */
 	server_votes.ballot.pool_count = 0;
