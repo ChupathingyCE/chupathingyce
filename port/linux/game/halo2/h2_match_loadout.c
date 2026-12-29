@@ -18,8 +18,8 @@ is the battle rifle, and its secondary stays what the game would have given.
   second weapon - none on the multiplayer maps.
 So a new body's weapon in hand becomes the battle rifle, and the weapon it
 holds besides stays (none if that was the battle rifle). On Halo 2's maps,
-whose starting equipment gives most game types the SMG alone, the SMG goes
-besides the rifle: the BR and SMG start players knew from its matchmaking
+whose starting equipment gives every game type one weapon (the SMG; the
+plasma rifle on Midship and Waterworks), it goes besides the rifle: the BR and SMG start players knew from its matchmaking
 (the variants themselves came from Bungie's servers, not the files). On
 Halo 3's, whose starting profile is the assault rifle alone, the rifle is
 alone too: the default trait set's secondary weapon is none. A player whose

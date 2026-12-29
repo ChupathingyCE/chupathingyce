@@ -226,9 +226,10 @@ older server never shows `status.match`, so it never gets one.
   `HALO_DEDICATED_MATCHMAKING_BOTS=false` turns them off on a server.
 - **Loadout.** `"loadout": "br"` (Halo 2, Halo 3): the battle rifle
   start. Each new body has the battle rifle in hand and keeps the game
-  type's other weapon. On Halo 2's maps, which start most game types with
-  the SMG alone, the SMG goes beside it: the BR and SMG start of Halo 2's
-  matchmaking. On Halo 3's maps, which start with the assault rifle
+  type's other weapon. Halo 2's maps start every game type with one
+  weapon, and it goes beside the rifle: the SMG on most maps (the BR and
+  SMG start of Halo 2's matchmaking), the plasma rifle on Midship and
+  Waterworks. On Halo 3's maps, which start with the assault rifle
   alone, the battle rifle is alone too, as Halo 3's own variants with a
   battle rifle primary left it. A Halo 3 role
   with weapons of its own (a zombie's sword, a VIP's magnum) keeps them.
