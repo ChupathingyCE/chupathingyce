@@ -740,6 +740,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\common\server\host\server_moderation.c -> build\windows64\obj\port\common\server\host\server_moderation.o
   port\common\server\host\server_reports.c -> build\windows64\obj\port\common\server\host\server_reports.o
   port\common\server\host\server_shared_bans.c -> build\windows64\obj\port\common\server\host\server_shared_bans.o
+  port\common\server\host\server_votes.c -> build\windows64\obj\port\common\server\host\server_votes.o
   port\common\ui\game\console_shell.c -> build\windows64\obj\port\common\ui\game\console_shell.o
   port\common\ui\game\controls_screen.c -> build\windows64\obj\port\common\ui\game\controls_screen.o
   port\common\ui\game\duct_tape_logo.c -> build\windows64\obj\port\common\ui\game\duct_tape_logo.o
