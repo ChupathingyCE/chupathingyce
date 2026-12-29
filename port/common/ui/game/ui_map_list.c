@@ -188,8 +188,9 @@ static void ce_map_tidy_name(
 
 #include "halo_map_packs.h"
 
-#ifdef HALO_CUSTOM_EDITION
 #include "bitmaps/bitmap_group.h"
+#include "tag_files/tag_groups.h"
+#ifdef HALO_CUSTOM_EDITION
 #include "bitmaps/bitmaps.h"
 #include "rasterizer/rasterizer_swizzle.h"
 
@@ -209,6 +210,9 @@ static void ce_map_tidy_name(
 enum
 {
 	XBOX_MAP_COUNT = 13,
+	/* (the frame of mp_map_grafix after the thirteen maps': the Xbox's
+	picture of a map it doesn't know) */
+	XBOX_UNKNOWN_MAP_PICTURE = XBOX_MAP_COUNT,
 	/* (the Xbox's thirteen, then the Custom Edition, HaloMD, Halo PC and
 	map packs' maps found, up to this many rows in all; the maps past it
 	are left out, and logged: ui_map_list_refresh) */
@@ -983,7 +987,7 @@ static void add_pack_entry(
 	wchar_t display_name[DISPLAY_NAME_LENGTH];
 	wchar_t lobby_name[DISPLAY_NAME_LENGTH];
 	wchar_t description[DESCRIPTION_LENGTH];
-	short picture_index = xbox_index != NONE ? xbox_index : 9;
+	short picture_index = xbox_index != NONE ? xbox_index : ui_map_list_unknown_picture();
 	short known;
 
 	map_family_parse(map_name, file, sizeof(file));
@@ -1089,7 +1093,7 @@ static void add_pc_entry(
 	wchar_t const *description = L"A Halo Custom\r\nEdition map";
 	wchar_t const *mark = L"CE";
 	long ce_index = CE_UNKNOWN_LEVEL;
-	short picture_index = 9;
+	short picture_index = ui_map_list_unknown_picture();
 	short known;
 
 	name[0] = 0;
@@ -3017,13 +3021,23 @@ short ui_map_list_mcc_picture(
 short ui_map_list_unknown_picture(
 	void)
 {
-	/* (Halo PC's picture for an unknown level; without Halo PC's ui.map, the Xbox's frame 9) */
+	/* (Halo PC's picture for an unknown level; without Halo PC's ui.map,
+	the Xbox's: mp_map_grafix's last frame, the question mark its System
+	Link list shows for a map it doesn't know,
+	ui_widget_game_data_input_functions.c. Blood Gulch's, frame 9, only on
+	a ui.map whose bitmap stops before it: it was every unknown map's
+	picture before, #4399) */
+	long bitmap_index;
+	struct bitmap_group *group;
+
 #ifdef HALO_CUSTOM_EDITION
 	ce_ui_read();
 	if (CE_UNKNOWN_LEVEL < ce_ui.picture_count)
 		return (short)(UI_MAP_LIST_PICTURE_BASE + CE_UNKNOWN_LEVEL);
 #endif
-	return 9;
+	bitmap_index = tag_loaded('bitm', "ui\\shell\\bitmaps\\mp_map_grafix");
+	group = bitmap_index != NONE ? bitmap_group_get(bitmap_index) : NULL;
+	return group && group->bitmaps.count <= XBOX_UNKNOWN_MAP_PICTURE ? 9 : XBOX_UNKNOWN_MAP_PICTURE;
 }
 
 /* the text of a string list index of this list's (UI_MAP_LIST_STRING_BASE
