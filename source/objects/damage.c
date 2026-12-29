@@ -2676,6 +2676,42 @@ void stubbs_object_destroy_region(
 	object_destroy_region(object_index, region_index);
 	stubbs_region_attacker_object_index = NONE;
 }
+
+/* port: the regions that die with the object, destroyed as
+object_damage_body destroys them when the object dies of its damage. A
+network client's copy of a vehicle the host destroyed is killed by a forced
+kill, which sets the dead bit first and so skips that step: its hull stayed
+whole until the player joined again (network_objects.c, #4279). A region
+already destroyed is left as it is */
+void object_destroy_regions_dying_with_object(
+	long object_index)
+{
+	struct object_datum *object = object_get(object_index);
+	struct object_definition *definition = object_definition_get(object->definition_index);
+	long collision_model_index = definition->object.collision_model.index;
+
+	if (collision_model_index != NONE)
+	{
+		struct collision_model *collision_model = collision_model_definition_get(collision_model_index);
+		short region_index;
+
+		/* (no more regions than the object holds, as object_damage_body) */
+		for (region_index = 0;
+			region_index < MIN(collision_model->resistance.regions.count, MAXIMUM_REGIONS_PER_OBJECT);
+			region_index++)
+		{
+			struct damage_region const *region = TAG_BLOCK_GET_ELEMENT(
+				&collision_model->resistance.regions,
+				region_index,
+				struct damage_region);
+
+			if (TEST_FLAG(region->flags, _object_region_dies_when_object_dies_bit))
+				object_destroy_region(object_index, region_index);
+		}
+	}
+
+	return;
+}
 #endif
 
 static void area_of_effect_cause_damage_to_object(

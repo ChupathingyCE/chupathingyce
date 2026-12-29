@@ -3778,7 +3778,13 @@ static void distributed_client_dead_biped(
 }
 
 /* client: a vehicle the host says is dead is destroyed here too, with its
-explosion. No killing blow comes for vehicles, only for bipeds. */
+explosion. No killing blow comes for vehicles, only for bipeds. The kill
+sets the dead bit before the regions that die with the vehicle are
+destroyed, which only happens for one not dead yet (damage.c's
+object_damage_body), so they are destroyed after it: the host's wreck, a
+Banshee's or a Ghost's without its hull, not the whole vehicle sitting dead
+until the player joined again (#4279). Not for a vehicle the kill deleted,
+as some tags do */
 static void distributed_client_dead_vehicle(
 	long object_index)
 {
@@ -3789,6 +3795,10 @@ static void distributed_client_dead_vehicle(
 		return;
 	unit_kill_no_statistics(object_index);
 	object_damage_update(object_index);
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	if (object_try_and_get_and_verify_type(object_index, _object_mask_vehicle))
+		object_destroy_regions_dying_with_object(object_index);
+#endif
 }
 
 /* Client: the velocity that stays on the path of the host's positions for

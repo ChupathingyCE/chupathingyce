@@ -123,6 +123,13 @@ void object_cause_damage(
 	short material_index,
 	real_vector3d const *object_normal);
 
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: the regions that die with the object destroyed, for a network
+client's copy killed by the host's word (damage.c) */
+void object_destroy_regions_dying_with_object(
+	long object_index);
+#endif
+
 /* ---------- globals */
 
 /* ---------- public code */
