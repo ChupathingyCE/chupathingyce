@@ -21,9 +21,8 @@ failed (docs/ci.md).
 
 Each system only checks its own targets, since a target's flags depend on
 the system that configures it (where the SDKs are). Configured with
---portable --pgo=off --lto=off (no -march=native, no profile, no LTO), and
-the 32-bit Linux build once more with --ark (Project Ark's units), as
-"linux-ark". The compiler is kept by its ninja variable ($linux_cc), so its
+--portable --pgo=off --lto=off (no -march=native, no profile, no LTO). The
+compiler is kept by its ninja variable ($linux_cc), so its
 path and version are not compared; neither are the commit and the version
 the build records, nor where the checkout, Homebrew, the NDK or the home
 folder are.
@@ -46,7 +45,6 @@ CONFIGURE_ARGS = ["--portable", "--pgo=off", "--lto=off"]
 # kept from it, under a name of their own; None keeps every rule as it is)
 CONFIGURATIONS: List[Tuple[str, List[str], Optional[Dict[str, str]]]] = [
     ("default", [], None),
-    ("ark", ["--ark"], {"linux_cc": "linux-ark_cc"}),
 ]
 SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".cxx", ".m", ".mm", ".S", ".s")
 
@@ -245,6 +243,19 @@ def per_unit(text: str) -> Dict[str, str]:
     return units
 
 
+# (why a configuration left a target out: build.ninja's comments that say a
+# build is left out, and configure.py's lines that say so)
+WHY_LEFT_OUT = re.compile(r"(build: no |build: the |build: cannot |disabled)", re.IGNORECASE)
+left_out_reasons: List[str] = []
+
+
+def _note_left_out(output: str, text: str) -> None:
+    for line in [*output.splitlines(), *(line[2:] for line in text.splitlines() if line.startswith("# "))]:
+        line = line.strip()
+        if WHY_LEFT_OUT.search(line) and line not in left_out_reasons:
+            left_out_reasons.append(line)
+
+
 def configure(extra: List[str]) -> str:
     command = [sys.executable, "configure.py", *CONFIGURE_ARGS, *extra]
     print("+", " ".join(command), flush=True)
@@ -256,7 +267,9 @@ def configure(extra: List[str]) -> str:
     if result.returncode:
         print(result.stdout[-4000:])
         raise SystemExit("compile flags: configure.py failed")
-    return (ROOT / "build.ninja").read_text(encoding="utf-8")
+    text = (ROOT / "build.ninja").read_text(encoding="utf-8")
+    _note_left_out(result.stdout, text)
+    return text
 
 
 def dumps(do_configure: bool) -> Dict[str, str]:
@@ -298,10 +311,15 @@ def check(texts: Dict[str, str], most: int) -> int:
         write(OUT_DIR / f"{rule}.txt", text)
     expected = sorted(path.stem for path in BASELINE_DIR.glob("*.txt") if owner(path.stem) == system())
     failed = False
-    for rule in expected:
-        if rule not in texts:
-            print(f"FAIL {rule}: configure.py wrote no such target here (its baseline is {baseline_path(rule).relative_to(ROOT)})")
-            failed = True
+    missing = [rule for rule in expected if rule not in texts]
+    for rule in missing:
+        print(f"FAIL {rule}: configure.py wrote no such target here (its baseline is {baseline_path(rule).relative_to(ROOT)})")
+        failed = True
+    if missing:
+        # (most often a toolchain or download that wasn't there, not a change
+        # to the flags: configure.py's own words for it)
+        print("  configure.py left it out: " + ("; ".join(left_out_reasons) if left_out_reasons else
+              "it said nothing about why"))
     for rule in sorted(texts):
         path = baseline_path(rule)
         if not path.exists():

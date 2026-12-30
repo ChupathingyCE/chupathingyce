@@ -1,7 +1,7 @@
-# The fuzz targets, every night and by hand. A pull request's tests only
-# replay the host's targets' saved regressions and seeds
-# (tools/fuzz_support.py), so a crash that fuzzing turns up fails here, on
-# main, and never someone else's change. The host's targets
+# The fuzz targets, every night and by hand. Each target replays its saved
+# regressions and seeds first (tools/fuzz_support.py): the Build's tests
+# don't replay them again (docs/ci.md). A crash that fuzzing turns up fails
+# here, on main, and never someone else's change. The host's targets
 # (tools/test_host_fuzz.py) and the Steam content and Workshop readers
 # (tools/test_steam_content.py, tools/test_workshop_list.py) each fuzz for
 # the seconds given; the map loader's targets (tools/test_map_fuzz.py) run
@@ -44,11 +44,16 @@ jobs:
       - name: Configure
         run: python3 configure.py --portable --release --pgo=off
 
+      # (one target per processor at a time: in turn, the targets had outgrown
+      # the job's 90 minutes, and a cancelled job reports nothing. The budget
+      # shortens each target's seconds, with a warning, before that happens
+      # again, and leaves time for the steps after)
       - name: Fuzz the host's targets
         run: |
           mkdir -p fuzz-out
           cd fuzz-out
-          python3 ../tools/test_host_fuzz.py --seconds "$HALO_FUZZ_SECONDS" --keep-failures .
+          python3 -u ../tools/test_host_fuzz.py --seconds "$HALO_FUZZ_SECONDS" --workers "$(nproc)" \
+            --budget-minutes 60 --keep-failures .
 
       - name: Fuzz the Steam content and Workshop readers
         if: ${{ !cancelled() }}

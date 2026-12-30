@@ -2,7 +2,7 @@
 SETTINGS_ROWS.H
 
 The settings rows the setup screen's Settings (launcher.c) and the Guide's
-SETTINGS (port/linux/game/guide.c) share: each a config.toml key, its label,
+SETTINGS (port/common/ui/game/guide.c) share: each a config.toml key, its label,
 its values and how a step changes it, so that the same setting reads and
 changes the same way wherever it shows (settings_rows.c). The rows are drawn
 with ui_style_setting (ui_overlay_style.c).
@@ -122,7 +122,19 @@ enum
 	are none) */
 	SETTINGS_PAGE_ALL,
 #endif
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build's settings for the Deck: frame rates, the
+	battery's, HDR) */
+	SETTINGS_PAGE_STEAM_DECK,
+#endif
+#ifdef HALO_ANDROID
+	/* (the app's settings for phones and handhelds: heat, speed) */
+	SETTINGS_PAGE_HANDHELD,
+#endif
 	SETTINGS_PAGE_ABOUT,
+	/* (the Shadowrun prototype's mode's: shown only with it loaded,
+	settings_page_count) */
+	SETTINGS_PAGE_SHADOWRUN,
 	NUMBER_OF_SETTINGS_PAGES,
 
 	/* the page a row no page lists goes on, at its end */
@@ -131,6 +143,8 @@ enum
 
 /* the pages' names, in order ("DISPLAY", ...) */
 const char *const *settings_page_names(void);
+/* the pages shown: all but SHADOWRUN outside Shadowrun mode */
+int settings_page_count(void);
 /* a page's lines, NULL ended: "#" and a caption that heads a block, "="
 and a line of information (=version, =platform), else a row by its key (a
 setting's config.toml key, or one of the Guide's own: "@devices", "@link",

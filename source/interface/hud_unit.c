@@ -539,6 +539,7 @@ void hud_play_unit_sounds(
 					}
 				}
 
+				HALO2({ boolean h3_level_direct_loaded(void); boolean h3_sound1_hud_sounds(long, unsigned long); /* port: on a Halo 3 level the shield states play the sounds of Halo 3's own HUD globals (h3_sound1.c), the stand-in HUD's own then none */ if (h3_level_direct_loaded() && h3_sound1_hud_sounds(unit_index, sound_flags)) sound_flags = 0; })
 				hud_play_sound(
 					player->local_player_index,
 					sound_flags,
@@ -679,7 +680,14 @@ void hud_render_damage_indicators(
 		rectangle2d safe_bounds;
 
 		hud_safe_zone_bounds(&safe_bounds);
+#ifndef HALO_CUSTOM_EDITION
 		scale *= mcc_hud_bitmap_scale(definition->indicator_bitmap.index);
+#endif
+		/* port: (with Custom Edition's, the indicator's group scale is
+		hud_bitmap_group_scale's, below, an MCC map's too, as the waypoint
+		arrows have it (hud_nav_points.c): MCC's indicators are twice the
+		Xbox's with the 0.5 HUD scale. Its MCC scale on top of that drew
+		them at a quarter of their size, #2934) */
 
 		player_effect_get_damage_indicators(
 			local_player_index,

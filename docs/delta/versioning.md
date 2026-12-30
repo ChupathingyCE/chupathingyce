@@ -228,6 +228,8 @@ breaking one is 11, so our clients join hosts of 11 and later.
 | 42 | build-344 | In no release of its own: the join request gains a version word, the distributed header grows to 12 bytes (a checkpoint epoch, and the host's boundary message 96), a unit state gains a scripted pose (bit 6), the settings record is 64 bytes longer, and MCC-only messages are added. Played by the host's number | additive |
 | 43 | build-344 | A unit state's deck part (bit 7) and message 107 (riding, which our machines drop), riders thrown from a vehicle on its side; with 42's changes, played by the host's number | additive |
 | 44 | build-355 | No message, record or size changed: the number alone, with 43's layout and rules. Its MCC package sharing is declined by our hosts | additive |
+| 45 | build-567 | No message, record or size changed. Its hosts set the advertisement's flag 0x08 and read bits 14 (UTF-8 chat) and 15 (enemy vehicle entry) of the join request's version word; a machine that offers neither plays as with 44 ([opence-compat.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/opence-compat.md)) | additive |
+| 46 | build-616 | No message, record or size changed. Its hosts advertise 44 by default and set flag 0x10 beside 0x08: a roster preview before joining (datagrams 126 and 127), bit 13 of the join word and lobby status (messages 111 and 112), all optional. Joined by the signed table's row for `chupa-45a` (announce 46, clients to 47, follows build-640), proven by the cross-play test | additive |
 
 ## Layout facts by network version
 
@@ -308,7 +310,10 @@ becomes its default, and a mode past 3 becomes none.
 | 0x23 | zombie shields | 1 | 0 or 1 |
 | 0x24 | weapon order | 0 | 0 to 2 (past 2: 0) |
 | 0x25 | melee demotes | 1 | 0 or 1 |
-| 0x26 to 0x2B | reserved | 0 | 0 |
+| 0x26 | reserved | 0 | 0 |
+| 0x27 | frag grenades | 0 | 0 the game's own count, else the count plus one, 0 to 4 (past 5: 0). The host alone reads it |
+| 0x28 | plasma grenades | 0 | as frag grenades |
+| 0x29 to 0x2B | reserved | 0 | 0 |
 
 The mode counts only on the Slayer engine (SWAT on any team setting,
 Infection with teams alone, Gun Game free for all alone). A reader that
@@ -367,6 +372,7 @@ is the newest breaking one.
 | 43 | unit state part bit 7 (deck, 28 bytes, after the up); drop message 107 (riding); riders leave a vehicle on the ground whose up's height is below 0.200 |
 | 44 | the number alone: 43's layout and rules (the version word is `00 2C`) |
 | 45 | 44's layout and rules (OpenCE 1.0.9). Its hosts set the advertisement's flag 0x08, which says they read bits 14 (UTF-8 chat) and 15 (enemy vehicle entry) of the join request's version word as features the client plays; a client that plays neither sends the host's number alone (`00 2D`), as to any host. Presumed additive (`DELTA_LEGACY_PRESUMED`) until a signed table's row names it |
+| 46 | 44's layout and rules (OpenCE's lobby and server browser redesign). Its hosts advertise 44 by default and set the advertisement's flag 0x10 beside 0x08: they answer a roster preview before joining (datagrams 126 and 127, 254 bytes each) and read bit 13 (0x2000) of the join word, lobby status (distributed messages 111 and 112, once a second in the lobby). A client of 46 sends `46` with bits 13 to 15 only to a host with 0x08 and 0x10 (or 0x08 and 46 advertised), and `45` with bits 14 and 15 to 0x08 alone. Its servers' map vote offers up to six choices and appends 128-byte level names only for clients that asked. The lobby's chat (108 to 110, OpenCE build of 2026-12-14 on) is sent to every client in the lobby, of any version. The public listing's stamp says people and bots apart, and the map's format (opence-compat.md, "Lobby and listings"). A row with a layout `"46"` equal to `"44"` names it |
 
 The epoch's rules (how a host counts it and what a client takes) are in
 "Layouts" (`epoch_kind`, below). A version past 45 has no built-in facts:
@@ -422,13 +428,13 @@ versions (step 2), or the host stays unjoinable.
 45. It adds facts for versions past 44 when OpenCE raises again. Fetch
 `/v1/delta/legacy` and `/v1/delta/legacy.sig` from the list server
 (fallback: the `delta-table` branch on GitHub, "How it travels"), check the
-size (at most 16,384 bytes), then the Ed25519 signature over the
+size (at most 65,536 bytes; tables are published at 16,384 or less), then the Ed25519 signature over the
 document's exact bytes against the keys in [The key](#the-key), then parse.
 Never re-encode the document before checking or relaying it. Rows are by
 wire, and a client of another project's code has no wire: its `announce`,
 `minimum` and `maximum` are proofs for that wire's builds, not for yours.
 The `layouts` facts are facts about OpenCE's hosts, the same for every
-reader: take them from the newest wire's row (`chupa-44b` today) for
+reader: take them from the newest wire's row (`chupa-45a` today) for
 versions past 44, within the limits in "Layouts", and set your range from
 what you play.
 
@@ -584,7 +590,7 @@ written as 128 hex digits. The servers keep the two as files side by side:
 
 | File | What it is |
 | --- | --- |
-| `legacy.json` | the document, as signed (at most 16384 bytes) |
+| `legacy.json` | the document, as signed (at most 16384 bytes while older builds play: "Size and encoding") |
 | `legacy.json.sig` | the signature's 128 hex digits and a line feed |
 
 (The site keeps them in its data folder as `delta_legacy.json` and
@@ -682,7 +688,7 @@ the next serial, and `verify` checks the epoch against `delta_key.h`'s keys
 
 ### Checks
 
-- The size is checked first (16384 bytes of document), then the signature,
+- The size is checked first (65536 bytes of document; 16384 in builds before the layout aliases), then the signature,
   and only then is the document read, by a strict parser (bounded nesting,
   whole numbers only where numbers are read, no trailing bytes, no repeated
   keys) that skips what it doesn't know.
@@ -700,11 +706,21 @@ the next serial, and `verify` checks the epoch against `delta_key.h`'s keys
 
 ### Size and encoding
 
-A document is at most 16,384 bytes (`DELTA_LEGACY_DOCUMENT_SIZE`; a signed
-table, with the signature's 128 hex digits and the line feed, 16,513). Every
-build has room for that much and no more, on consoles too, so a bigger
-document is dropped whole before its signature is checked. The cap is fixed:
-raising it would leave every build already out unable to read the table.
+A document is at most 65,536 bytes (`DELTA_LEGACY_DOCUMENT_SIZE`; a signed
+table, with the signature's 128 hex digits and the line feed, 65,665), from
+the build that reads layout aliases (below). Builds before it have room for
+16,384 bytes and no more, on consoles too, and drop a bigger document whole
+before its signature is checked. So tables are published at 16,384 bytes at
+most (`tools/delta_table.py`'s `PUBLISH_SIZE`) until those builds are gone;
+the larger room is for later.
+
+A row's layout may name another of the row's versions instead of a fact
+(`"46": "44"`, an alias): it is that version's fact, which must be one of the
+row's own (not another alias, nor a version the row lacks). Repeated layouts
+then cost a few bytes each. Builds before this one refuse a row with an
+alias, so the tool writes one, and takes one, only in the row of a wire whose
+every build reads them: chupa-45b on (`ALIAS_WIRE`). For those wires `make`
+writes each layout equal to an earlier one of its row as an alias of it.
 
 So `tools/delta_table.py` writes the document compact: JSON with no
 whitespace between tokens (`separators=(",", ":")`), then a line feed.
@@ -1155,5 +1171,5 @@ next epoch for that ("Epochs", above).
   ("Needs a newer Chupathingy.", "The host is on an older version.", "Map not
   installed:...", "Game is full.", "Password needed." and the rest), used by
   Online Games, the PC Server Browser and the failed-join message. The site's
-  list has the same ones (puma `web/site.js`, `JOIN_REASONS`), and
+  list has the same ones, and
   the two lists must match.

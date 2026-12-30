@@ -17,6 +17,9 @@ where the Guide is (HALO_GUIDE). The consoles have no Guide yet
 
 #include "about.h"
 #include "build_identity.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #include "ui_overlay.h"
 
 #include <stdio.h>
@@ -78,6 +81,8 @@ static const struct about_entry page[] =
 	{ _line_text, "Interface font: fizzy (Cyborg Interface Gothic)." },
 	{ _line_text, "Controller icons: snapchipper." },
 	{ _line_text, "UI art (HD controller buttons): DKrumpp." },
+	{ _line_text, "Xbox 360 and Xbox Slim buttons: chester." },
+	{ _line_text, "Dark Gems buttons: saulob and MrBruh (OpenCE), by way of OpenH1." },
 	{ _line_text, "Grifball court: SlappyThePirate." },
 	{ _line_gap, NULL },
 	{ _line_text, "Built on the Halo decompilation by punpckhdq and bnunu." },
@@ -102,14 +107,13 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Lua: MIT." },
 	{ _line_text, "Chimera's Lua API: GPL-3.0." },
 	{ _line_text, "tomlc17: MIT." },
-	{ _line_text, "musl's maths: MIT." },
+	{ _line_text, "musl's math: MIT." },
 	{ _line_text, "Expat: MIT." },
 	{ _line_text, "Monocypher: BSD-2-Clause or CC0." },
 	{ _line_text, "zlib: zlib License." },
 	{ _line_text, "Zstandard: BSD-3-Clause." },
 	{ _line_text, "LZMA SDK decoder (Igor Pavlov): public domain." },
 	{ _line_text, "Opus: BSD-3-Clause." },
-	{ _line_text, "bcdec: MIT." },
 	{ _line_text, "Jolt Physics: MIT." },
 	{ _line_text, "TLSF: BSD-3-Clause." },
 	{ _line_text, "FFmpeg (the movies): LGPL-2.1 or later." },
@@ -120,13 +124,15 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Steam link code (Milenko x Horrible Dev): MIT." },
 	{ _line_gap, NULL },
 	{ _line_text, "Cyborg Interface Gothic (fizzy): SIL OFL." },
-	{ _line_text, "Chupathingy Titles (Newtown by Roger White, public domain): SIL OFL." },
+	{ _line_text, "Chupathingy Titles (Halo Classic Title by Aaron Summers, CC0; OpenRift): SIL OFL." },
 	{ _line_text, "Overpass: SIL OFL." },
 	{ _line_text, "Hack (the console): MIT and the Bitstream Vera License." },
 	{ _line_text, "Noto Sans (letters Cyborg lacks): SIL OFL." },
 	{ _line_text, "Kenney's Input Prompts: CC0." },
 	{ _line_text, "Controller icons (snapchipper): CC0." },
 	{ _line_text, "HD controller buttons (DKrumpp): used with permission." },
+	{ _line_text, "Xbox 360 and Xbox Slim buttons (chester): GPL-3.0, with his permission." },
+	{ _line_text, "Dark Gems buttons (saulob, MrBruh): CC0." },
 	{ _line_text, "Platform logos: Simple Icons (CC0) and Wikimedia Commons (public domain)." },
 	{ _line_text, "BSD Daemon used with permission." },
 	{ _line_text, "Halo PC Restored HUD art: with Aerocatia's permission." },
@@ -232,8 +238,16 @@ void about_version(char *text, int size)
 
 void about_platform(char *text, int size)
 {
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build, and the Deck it runs on: steam_deck_model.h) */
+	const char *deck = steam_deck_model_name(steam_deck_model());
+
+	snprintf(text, (size_t)size, "%s %s, %d-bit, the Steam Deck build%s%s", build_identity_platform(),
+		build_identity_architecture(), (int)sizeof(void *) * 8, deck ? ", on a " : "", deck ? deck : "");
+#else
 	snprintf(text, (size_t)size, "%s %s, %d-bit", build_identity_platform(), build_identity_architecture(),
 		(int)sizeof(void *) * 8);
+#endif
 }
 
 static void version_text(char *text, int size)

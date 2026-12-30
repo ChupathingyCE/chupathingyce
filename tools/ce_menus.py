@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes the PC version's menus (Halo Custom Edition's) as the port's menu
-files (port/assets/menus/ce, read by port/linux/src/menu_files.c):
+files (port/assets/menus/ce, read by port/common/ui/host/menu_files.c):
 
     python tools/ce_menus.py --tags .../halopc-restored/tags \\
         --definitions .../invader/src/tag/hek/definition \\
@@ -294,7 +294,7 @@ def bounds_text(bounds: tuple) -> str:
 def draw_title(name: str, text: str, title_set: str = "classic") -> str:
     """a title this port has that the PC version has not, as a picture (its
     path in MENUS): the text set in the set's font (TITLE_SETS: Chupathingy
-    Titles, the respaced Newtown, or Cyborg Interface Gothic, as the port's
+    Titles, made from Halo Classic Title, or Cyborg Interface Gothic, as the port's
     titles are: tools/title_assets.py) over the PC headers' backdrop"""
     from PIL import ImageDraw, ImageFont
     title_font, folder, svg_folder = TITLE_SETS[title_set]
@@ -657,6 +657,15 @@ def main() -> None:
     parser.add_argument("--pictures", type=Path,
                         help="the PC version's pictures, as PNGs by tag path: only where each is, to place its placeholder")
     arguments = parser.parse_args()
+    # (what it reads, named before any work, #1101)
+    for name, path, folder in (("--tags", arguments.tags, True), ("--definitions", arguments.definitions, True),
+                               ("--redraws", arguments.redraws, True), ("--placeholder", arguments.placeholder, False),
+                               ("--pictures", arguments.pictures, True)):
+        if path is not None and not (path.is_dir() if folder else path.is_file()):
+            sys.exit(f"ce_menus.py: no {'folder' if folder else 'file'} at {name} {path} (the inputs are in this "
+                     "file's notes at the top)")
+    if not shutil.which("rsvg-convert"):
+        sys.exit("ce_menus.py: needs rsvg-convert (librsvg) on the PATH for the redraws")
     tags = Tags(arguments.tags, arguments.definitions)
     # (the names of the Xbox's own as the game has them, which the tags' own
     # names give a little differently: "create&edit", "NULL")

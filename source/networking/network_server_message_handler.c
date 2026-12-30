@@ -254,6 +254,8 @@ symbols in this file:
 #include "bungie_net/network/transport_endpoint_winsock.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+#include "titles.h" /* port: port/linux/game/titles.c */
 #include "game/players.h"
 #include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
@@ -297,6 +299,10 @@ static boolean network_game_server_join_word_dropped(
 int delta_legacy_announce(void);
 void network_distributed_handle_message(long machine_index, word const *message, word size);
 void network_distributed_handle_stream_message(long machine_index, word const *message, word size);
+boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
+/* (port: network_distributed.c's) whether a client's message on its stream
+is one the host takes at the round's carnage report (postgame): a chat line */
+boolean network_distributed_postgame_message(void const *message, word size);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 boolean network_distributed_mcc_admission_message(long machine_index, void const *message, word size);
 /* (the host's budget for a client machine's lobby messages) */
@@ -335,6 +341,10 @@ enum
 	_game_advertisement_open_bit = 1,
 	_game_advertisement_has_teams_bit,
 	_game_advertisement_oddball_variant_bit,
+	/* port: a Shadowrun game's kind (game_engine_shadowrun.c): Assault, or
+	the reversed Shadowrun; neither, ShadowRun 2004 */
+	_game_advertisement_shadowrun_assault_bit,
+	_game_advertisement_shadowrun_reversed_bit,
 };
 
 #define MINIMUM_TRANSPORT_ERROR_MESSAGE_SIZE (sizeof(word) + TRANSPORT_ERROR_MESSAGE_TEXT_LENGTH + sizeof(byte))
@@ -1838,6 +1848,7 @@ boolean network_game_server_handle_client_message(
 
 			case _message_type_data:
 				/* the distributed netcode's messages (port/linux/NETCODE.md) */
+				HALO2(if (halo3_mode_active() && !network_game_server_client_machine_is_joined_to_game(server, machine)) { if (!h3_host_migration_rejoin_message(machine, message, message_buffer_size)) result = FALSE; break; }) /* port (Halo 3 mode's host migration: a machine of the game this machine took over, halo2/h3_host_migration.c; any other message from a connection that has not joined is unread, as before) */
 #ifdef HALO_GAME_BROWSER
 				/* port: map sharing's (83 to 86) from a machine that joined,
 				loaded or not, in the lobby or in the game: a machine
@@ -1848,7 +1859,7 @@ boolean network_game_server_handle_client_message(
 					long machine_index;
 
 					network_game_server_get_client_machine(server, machine, &machine_index);
-					if (map_share_host_message(machine_index, message, message_buffer_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(machine_index, message, message_buffer_size); })) break;) if (map_share_host_message(machine_index, message, message_buffer_size))
 						break;
 					/* (port: OpenCE's MCC package request, 103: declined,
 					mcc_network_messages.h) */
@@ -1860,11 +1871,27 @@ boolean network_game_server_handle_client_message(
 						break;
 				}
 #endif
+				/* (port: OpenCE's lobby kinds, 108 to 112, from a machine that
+				joined: its lobby chat and lobby status between rounds,
+				network_distributed.h) */
+				if (network_game_server_client_machine_is_joined_to_game(server, machine))
+				{
+					long machine_index;
+
+					if (network_game_server_get_client_machine(server, machine, &machine_index) &&
+						network_distributed_lobby_message(machine_index, message, message_buffer_size, TRUE))
+					{
+						break;
+					}
+				}
 				/* (in game, from a machine that has loaded it, as a datagram
-				is: else dropped) */
+				is; and at the round's carnage report, its chat line alone,
+				an OpenCE player's: else dropped) */
 				if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
-					network_game_server_get_state(server, NULL) == _network_game_server_state_ingame &&
-					network_game_server_client_machine_is_loaded(server, machine))
+					network_game_server_client_machine_is_loaded(server, machine) &&
+					(network_game_server_get_state(server, NULL) == _network_game_server_state_ingame ||
+						(network_game_server_get_state(server, NULL) == _network_game_server_state_postgame &&
+							network_distributed_postgame_message(message, message_buffer_size))))
 				{
 					long machine_index;
 
@@ -1976,6 +2003,13 @@ boolean network_game_server_handle_datagram(
 								network_event("failed to decode a message_client_broadcast_game_search packet");
 							}
 						}
+						break;
+
+					/* port: OpenCE's roster preview of a game under way, a page of
+					its players for a client of theirs that heard it advertised
+					(opence_wire.h); nothing is joined or kept */
+					case OPENCE_WIRE_PREVIEW_REQUEST:
+						opence_wire_preview_answer(server, source_address, message, datagram_size + (short)sizeof(word));
 						break;
 
 					case _message_client_ping:
@@ -2137,6 +2171,33 @@ boolean network_game_server_handle_datagram(
 
 /* ---------- private code */
 
+/* port: whether the game has the player a client machine asks to add: one
+of its own, at the same controller */
+static boolean network_game_server_player_already_in_game(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *client_machine,
+	struct network_player const *player)
+{
+	struct network_game *game = network_game_server_get_game(server);
+	long machine_index = NONE;
+	long index;
+
+	network_game_server_get_client_machine(server, client_machine, &machine_index);
+	if (!game || player->machine_index != machine_index)
+		return FALSE;
+	for (index = 0; index < (long)NUMBEROF(game->players); index++)
+	{
+		if (network_player_is_valid(&game->players[index]) &&
+			game->players[index].machine_index == player->machine_index &&
+			game->players[index].controller_index == player->controller_index)
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 /* a player a client machine asked to add in game, queued: only one of its
 own (the queue takes the player's machine for the machine that asked) */
 static void network_game_server_queue_client_player(
@@ -2268,6 +2329,18 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			{
 				advertisement.flags |= FLAG(_game_advertisement_oddball_variant_bit);
 			}
+			/* port: a Shadowrun game: its kind, and the rounds to win as
+			its score (its variant's is unused) */
+			if (game->variant.game_engine_index == game_engine_shadowrun)
+			{
+				byte kind = ((byte const *)&game->variant.game_engine_variant)[0];
+
+				advertisement.variant_setting = (short)game_engine_shadowrun_listed_rounds_to_win();
+				if (kind == 1)
+					advertisement.flags |= FLAG(_game_advertisement_shadowrun_assault_bit);
+				else if (kind == 2)
+					advertisement.flags |= FLAG(_game_advertisement_shadowrun_reversed_bit);
+			}
 
 			/* the native builds' network version and netcode (a client
 			refuses a host of another version, or of the lockstep netcode
@@ -2282,14 +2355,18 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			of their optional rules, 45: opence_wire.h; otherwise the number
 			as ever) */
 			{
-				unsigned int advertised = opence_wire_host_advertised_version((unsigned int)delta_legacy_announce());
+				/* (a host of another title than Halo 1's with its closed
+				bit: no Halo build joins it, port/linux/include/titles.h) */
+				unsigned int advertised = title_advertised_version(
+					opence_wire_host_advertised_version((unsigned int)delta_legacy_announce()));
 
 				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] = (byte)(advertised & 0xFF);
 				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] = (byte)(advertised >> 8);
 			}
 			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] =
 				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
-				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features());
+				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features(),
+					opence_wire_host_lobby_status() || opence_wire_host_answers_previews());
 #ifdef HALO_GAME_BROWSER
 			/* (and a dedicated server's flag, version 39's, which released
 			Delta clients read as Delta's; the game's kind, 0; and while this
@@ -2300,12 +2377,22 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			{ unsigned char delta_peer_advertised_flags(void);
 			  void delta_peer_advertised_wire(unsigned char *reserved, int size, int engine, int kind);
 			  unsigned char const *network_game_server_mode_options(void);
-			  int hardcore;
-			  int mode = network_rules_modes_mode(network_rules_modes_needed(network_game_server_mode_options(),
-				  game->variant.game_engine_index, game->variant.universal_variant.teams != 0), &hardcore);
+			  int network_rules_kind_of(unsigned char const *options, int engine, int teams);
+			  /* (the kind: Headhunter's 4 on the King engine too) */
+			  int kind = network_rules_kind_of(network_game_server_mode_options(),
+				  game->variant.game_engine_index, game->variant.universal_variant.teams != 0);
 			  advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] |= delta_peer_advertised_flags();
 			  delta_peer_advertised_wire(advertisement.reserved, (int)sizeof(advertisement.reserved),
-				  (int)game->variant.game_engine_index, network_rules_kind_byte(mode, hardcore)); }
+				  (int)game->variant.game_engine_index, kind); }
+			/* (a Halo 2 or Halo 3 host's title, byte 16, so the lists
+			believe it before anything else; Halo 1's stays 0, as ever. Past
+			the old Delta layout's wire text, which ends by byte 15:
+			titles.h) */
+			if (titles_said_number(title_current()) &&
+				!advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET - 1])
+			{
+				advertisement.reserved[TITLES_ADVERTISED_TITLE_OFFSET] = (byte)titles_said_number(title_current());
+			}
 #endif
 			if (network_game_server_get_state(server, NULL) != _network_game_server_state_pregame ||
 				network_game_server_game_is_loading(server))
@@ -2320,6 +2407,7 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			{
 				advertisement.flags |= FLAG(_game_advertisement_open_bit);
 			}
+			network_game_server_capacity_log(server);
 
 			network_game_generate_join_game_token(advertisement.join_game_token);
 #ifdef HALO_BIG_ENDIAN
@@ -2800,7 +2888,21 @@ static boolean network_game_server_handle_message_client_add_player_request_preg
 			/* (port: its name kept to text that draws, as every name from
 			the wire, and told apart from the other players') */
 			network_game_server_clean_player_name(server, &player, NONE);
-			if (network_game_server_add_player_to_game(server, client_machine, &player))
+			/* port: a player already in the game, asked for again: the
+			pregame screen asks every half second until the settings it is
+			sent have the player (network_game_client_add_player), and a
+			reply slower than that crosses a second ask. The settings that
+			add it are on their way: nothing to do, and no failure in the
+			log (network_game_server_queue_player_for_addition does the same
+			for a game in progress) */
+			if (network_game_server_player_already_in_game(server, client_machine, &player))
+			{
+				network_event(
+					"server already has the player from machine #%d at controller index #%d (a repeated request)",
+					player.machine_index,
+					player.controller_index);
+			}
+			else if (network_game_server_add_player_to_game(server, client_machine, &player))
 			{
 				if (!network_game_server_send_game_data_pregame(server))
 				{

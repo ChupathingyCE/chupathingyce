@@ -23,7 +23,10 @@ PE = "main_menu/settings_select/player_setup/player_profile_edit"
 UPDATE_CHANNEL_HELP = "Testing gets new features first and may have bugs. Going back waits for the next release."
 YES_NO = [("YES", "true"), ("NO", "false")]
 ON_OFF = [("ON", "true"), ("OFF", "false")]
-SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in (0.1, 0.15, 0.25, 0.4, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4)]
+# a switch whose OFF draws as the Xbox did (settings_rows.c's xbox_values)
+ON_OFF_XBOX = [("ON", "true"), ("OFF (XBOX)", "false")]
+# the mouse's: 0.1 to 4 in steps of 0.05 (port/linux/src/settings_rows.c)
+SENSITIVITIES = [(f"{step / 20:g}", f"{step / 20:g}") for step in range(2, 81)]
 VOLUMES = [(str(step), f"{step / 10:g}") for step in range(11)]
 # how fast a zoomed view turns, on top of the zoom's own slowing
 # (5% steps, #1422; a value set by hand between them shows as the nearest)
@@ -50,8 +53,8 @@ INSTALL_UPDATE = Action("INSTALL UPDATE:", "install_update", "port update instal
 # "switch", and "console" for the Xbox 360 and the Wii U, which show the
 # Chupathingy menus without the desktop's extras. A row the consoles leave
 # out (a setting they do not have, or one the console decides) is on
-# NOT_CONSOLE. The consoles' rows are packed with no gaps where the others'
-# would be (_console_places).
+# NOT_CONSOLE. Each platform's rows are packed with no gaps where another's
+# would be (_packed_places).
 CONSOLE = "console"
 NOT_CONSOLE = "desktop android switch"
 
@@ -70,6 +73,9 @@ SCREENS = {
         # five links end at 341)
         "spacing": 24,
         "help_top": 368,
+        # (the help widget a little higher, room for two lines above the
+        # bar: the main list ends at 341)
+        "help_widget_top": 364,
         # (nested lists of more rows than fit above the help line, which
         # menu_functions.c scrolls: views_scroll)
         "scrolls": ["interface"],
@@ -77,7 +83,7 @@ SCREENS = {
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
         # the desktop's; the consoles' frame rate in the others')
-        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console"],
+        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console", "max_fps_android"],
         "rows": [
             ("DISPLAY MODE:", "display.mode",
              [("FULLSCREEN", "fullscreen"), ("BORDERLESS", "borderless"), ("WINDOWED", "windowed")],
@@ -115,7 +121,15 @@ SCREENS = {
              [("30 (XBOX)", "30"), ("60", "60"), ("120", "120"), ("144", "144"), ("DISPLAY", "0"),
               ("UNLIMITED", "-1")],
              "30 is the Xbox's. The others are smoothed.",
-             NOT_CONSOLE),
+             "desktop switch"),
+            # (Android's: a handheld's 40 and 45, and the 90 and 120 Hz
+            # panels'; the display's refresh rate follows the one chosen,
+            # port/android/native64/android64_handheld.c)
+            ("FRAME RATE:", "display.max_fps",
+             [("30 (XBOX)", "30"), ("40", "40"), ("45", "45"), ("60", "60"), ("90", "90"), ("120", "120"),
+              ("144", "144"), ("DISPLAY", "0"), ("UNLIMITED", "-1")],
+             "30 is the Xbox's. The others are smoothed.",
+             "android", "max_fps_android"),
             # (the Xbox 360 and the Wii U always wait for the TV and have no
             # limiter: there a number above the TV's rate is the same as AUTO,
             # #1675)
@@ -152,7 +166,7 @@ SCREENS = {
         "views": [
             # (the view's own rows, the field of view first: a page of their
             # own, so that the main list and ADVANCED sit 24 apart)
-            ("view", "VIEW", "The field of view, the weapon and the reticle.", [
+            ("view", "VIEW", "The field of view, the weapon, the legs, the reticle and the follow camera.", [
                 ("FIELD OF VIEW:", "display.field_of_view",
                  [(f"{value}" + (" (XBOX)" if value == 70 else ""), f"{value}")
                   for value in (60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120)],
@@ -174,6 +188,9 @@ SCREENS = {
                 # off by itself on maps that draw their own, SPV3's)
                 ("FIRST-PERSON LEGS:", "display.first_person_legs", ON_OFF,
                  "See your own legs when you look down.\nMaps with their own (SPV3) keep theirs.", None),
+                ("FOLLOW CAMERA:", "display.follow_camera",
+                 [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
+                 "While dead, follow a player's view,\nif the host allows it.", None),
             ]),
             ("advanced", "ADVANCED", "Shadows, lighting and detail.", [
                 # (out of the main list, so that its rows sit 24 apart as
@@ -186,10 +203,10 @@ SCREENS = {
                  None),
                 ("SOFT SHADOWS:", "display.shadow_filtering", ON_OFF,
                  "Soften the edges of object shadows.\nOff draws them sharp.", None),
-                ("CAMO WEAPON FIX:", "display.camo_weapon_fix", ON_OFF,
-                 "Walls never cut your camouflaged weapon.\nOff looks like the Xbox.", None),
-                ("PLASMA SPARKS:", "display.plasma_sparks", ON_OFF,
-                 "Sparks off a live plasma grenade.\nOff looks like the Xbox.", None),
+                ("CAMO WEAPON FIX:", "display.camo_weapon_fix", ON_OFF_XBOX,
+                 "Walls never cut your camouflaged weapon.", None),
+                ("PLASMA SPARKS:", "display.plasma_sparks", ON_OFF_XBOX,
+                 "Sparks off a live plasma grenade.", None),
                 ("FULL MODEL DETAIL:", "display.full_model_detail", ON_OFF,
                  "Always draw models at their highest detail.", None),
                 ("ANISOTROPIC FILTERING:", "display.anisotropic_filtering",
@@ -200,8 +217,8 @@ SCREENS = {
                  "How far the world is drawn.", None),
                 # (port/linux/game/ragdolls.c: the builds with Jolt Physics,
                 # HALO_PORT_RAGDOLLS)
-                ("RAGDOLLS:", "display.ragdolls", ON_OFF,
-                 "Dead bodies fall limp and come to rest.\nOff looks like the Xbox.", "desktop"),
+                ("RAGDOLLS:", "display.ragdolls", ON_OFF_XBOX,
+                 "Dead bodies fall limp and come to rest.", "desktop"),
             ]),
             # (the menus, text, buttons, HUD and scoreboard in one list:
             # more rows than fit above the help line, so it scrolls:
@@ -212,7 +229,7 @@ SCREENS = {
                  [("CHUPATHINGY", "chupathingy"), ("XBOX", "xbox")],
                  "The menus' look. Takes effect on restart.", NOT_CONSOLE),
                 ("TITLE FONT:", "display.title_font", [("CLASSIC", "classic"), ("CYBORG", "cyborg"), ("HALO", "halo")],
-                 "Classic looks like Halo's titles. Cyborg matches\nthe text. Halo makes them from your own Halo files.",
+                 "Classic looks like Halo's titles. Cyborg matches\nthe text. Halo uses your own Halo files.",
                  # (not on the consoles, the Switch included, which have the
                  # classic titles only: HALO_CONSOLE_NO_TITLE_CHOICE)
                  "desktop android"),
@@ -238,10 +255,10 @@ SCREENS = {
                 # follows the controller used last; input.keyboard_prompts
                 # is in config.toml alone)
                 ("BUTTON STYLE:", "input.button_style",
-                 [("AUTO", "auto"), ("DUKE", "duke"), ("XBOX", "xbox"), ("PLAYSTATION", "playstation"),
-                  ("SWITCH", "switch")],
+                 [("AUTO", "auto"), ("DUKE", "duke"), ("XBOX", "xbox"), ("XBOX 360", "xbox_360"),
+                  ("XBOX SLIM", "xbox_slim"), ("PLAYSTATION", "playstation"), ("SWITCH", "switch")],
                  "The buttons in prompts. Auto follows the controller\nyou use.", "desktop android switch"),
-                ("MENU BUTTONS:", "input.button_look", [("GEM", "gem"), ("FLAT", "flat")],
+                ("MENU BUTTONS:", "input.button_look", [("GEM", "gem"), ("FLAT", "flat"), ("DARK GEMS", "dark_gems")],
                  "The buttons in menus and the Guide.", "desktop android switch"),
                 ("HUD BUTTONS:", "input.hud_buttons", [("CLASSIC", "classic"), ("HD", "hd")],
                  "The buttons in a game's prompts. Classic is\nthe map's own, HD the flat ones.", "desktop android switch"),
@@ -262,9 +279,6 @@ SCREENS = {
                 ("MATCH TIMER:", "display.match_timer",
                  [("OFF", "off"), ("REMAINING", "remaining"), ("ELAPSED", "elapsed")],
                  "Show the time left, or the time played, in multiplayer.", None),
-                ("FOLLOW CAMERA:", "display.follow_camera",
-                 [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
-                 "While dead, follow a player's view,\nif the host allows it.", None),
             ]),
             ("hdr", "HDR SETUP", "HDR, the HDR display, tone mapping and brightness.", [
                 ("HDR:", "display.hdr", ON_OFF,
@@ -273,7 +287,7 @@ SCREENS = {
                  "With HDR, on an HDR display, show that light\nbrighter than white. From the next start.", "desktop"),
                 ("TONE MAPPING:", "display.hdr_tone_mapping",
                  [("NEUTRAL", "neutral"), ("ACES", "aces"), ("REINHARD", "reinhard")],
-                 "Neutral keeps the picture and rolls off only the\nbrightest parts. ACES is filmic, Reinhard softer.", "desktop"),
+                 "Neutral only rolls off the brightest parts.\nACES is filmic, Reinhard softer.", "desktop"),
                 ("EXPOSURE:", "display.hdr_exposure",
                  [(f"{value:g}", f"{value:g}") for value in (0.5, 0.75, 1, 1.25, 1.5, 2)],
                  "The view's brightness before tone mapping.", "desktop"),
@@ -293,13 +307,14 @@ SCREENS = {
             # (VALUED_LINKS, menu_functions.c's lighting_link_show); a GPU
             # without ray tracing, or a renderer not OpenGL, shows NOT
             # SUPPORTED: menu_tags.c's spinner_split)
-            ("lighting", "MODERN LIGHTING", "Ray tracing. Off looks like the Xbox.", [
+            # (menu_functions.c names ray tracing in its help where it runs)
+            ("lighting", "MODERN LIGHTING", "Glow. Off looks like the Xbox.", [
                 ("RAY TRACING:", "display.ray_tracing",
-                 [("OFF", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
-                 "Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox.", "desktop"),
+                 [("OFF (XBOX)", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
+                 "Ray-traced sun shadows of characters and vehicles,\nand AO.", "desktop"),
                 ("RT QUALITY:", "display.ray_tracing_quality",
                  [("AUTO", "auto"), ("LOW", "low"), ("MEDIUM", "medium"), ("HIGH", "high")],
-                 "How much ray tracing costs. Lower is faster and softer.\nAuto is Medium on laptops and handhelds, High elsewhere.",
+                 "Lower is faster and softer.\nAuto is Medium on laptops and handhelds, else High.",
                  "desktop", "rt_quality"),
             ]),
         ],
@@ -311,6 +326,8 @@ SCREENS = {
         # Network Setup's)
         "spacing": 30,
         "help_top": 376,
+        # (room for two lines of help above the bar: the rows end at 338)
+        "help_widget_top": 364,
         "rows": [
             ("MASTER VOLUME:", "audio.volume", VOLUMES, "Adjust the overall volume.", None),
             ("MUSIC VOLUME:", "audio.music_volume", VOLUMES, "Adjust the music volume.", None),
@@ -334,7 +351,7 @@ SCREENS = {
              "Pitch shift of moving sounds, as on the Xbox.", None),
             ("HIT SOUNDS:", "audio.hit_sounds", ON_OFF,
              "A tone when your shot hits another player.", None),
-            # (the mods folder's tag files: port/linux/game/mods.c, docs/mods.md)
+            # (the mods folder's tag files: port/common/content/game/mods.c, docs/mods.md)
             ("MODS:", "game.mods", ON_OFF,
              "Sound tags from the mods folder replace a map's.\nLocal games only.", None),
         ],
@@ -365,7 +382,7 @@ SCREENS = {
             # where ALWAYS can be picked)
             ("MAPS FROM HOSTS:", "network.map_downloads_from_host",
              [("OFF", "off"), ("ASK", "ask"), ("ALWAYS", "always")],
-             "From the host, not us, and we haven't checked them.", "desktop android"),
+             "Maps sent by the host. Not checked.", "desktop android"),
             ("JOIN FROM CLIPBOARD:", "network.join_from_clipboard",
              [("ASK", "ask"), ("ALWAYS", "always"), ("NEVER", "never")],
              "Join a game from an invite link on the clipboard.", NOT_CONSOLE),
@@ -447,7 +464,7 @@ GAMEPAD_ROWS = [
     ("IN-GAME HELP:", "profile.ingame_help", ON_OFF, "Show control hints during play.", None),
 ]
 
-# the controller's GYRO page (gyro aiming: port/linux/src/gyro_aim.c, the
+# the controller's GYRO page (gyro aiming: port/common/input/host/gyro_aim.c, the
 # input.gyro_* settings), the desktop's and Android's. The Switch's port has
 # its own page (its tools/switch_menus.py adds GYRO to CONTROLLER_PAGES and
 # its rows), so this one is left out when CONTROLLER_PAGES has GYRO already
@@ -528,7 +545,8 @@ def _screen(folder: str, spec: dict, rows: list, list_inputs: list, list_handler
                                           ("bitmap", header_bitmap)], [])
     # (a help of its own text, set by its screen's function: help_text)
     lines += _widget(f"{base}/help", [("type", "text"), ("controller", 1), ("left", 68),
-                                      ("top", spec.get("help_top", 350)), ("width", 482), ("height", 60),
+                                      ("top", spec.get("help_widget_top", spec.get("help_top", 350))),
+                                      ("width", 482), ("height", 60),
                                       ("string_list", None if spec.get("help_text") else f"{base}/help_strings"),
                                       ("font", "ui\\large_ui"), ("color", "#FFFFFFFF")], [])
     children = [f'<data input="{name}"/>' for name in list_inputs] + list_handlers
@@ -683,26 +701,30 @@ def _mark(base: str, view: str) -> list:
     return _widget(f"{base}/view_{view}", [("width", 1), ("height", 1)], [])
 
 
+# the platforms a row's platform names, each packed on its own
+# (_packed_places): in the order a widget's children for them are written
+PLATFORMS = ("desktop", "android", "switch", CONSOLE)
+
+
+def _platforms(platform) -> list:
+    """the platforms a row is on"""
+    return list(PLATFORMS) if platform is None else [name for name in PLATFORMS if name in platform.split()]
+
+
 def _on_console(platform) -> bool:
     return platform is None or CONSOLE in platform.split()
 
 
-def _off_console(platform) -> str:
-    """the platform's names but the consoles'"""
-    if platform is None:
-        return NOT_CONSOLE
-    return " ".join(name for name in platform.split() if name != CONSOLE)
-
-
-def _console_places(rows: list) -> list:
-    """a list's children ((widget, platform, place)) with the consoles'
+def _packed_places(rows: list) -> list:
+    """a list's children ((widget, platform, place)) with each platform's
     rows packed. A row is in the views its mark names (view_<name>[_<name>],
     the mark before it; before any mark, in every view: menu_functions.c's
     views_show). In the first view a row is in, the places its rows take
-    that the consoles show none in are empty there, and a row the consoles
-    show moves up by those above it, as a second child of the same widget
-    on "console" (the first, then, on the other platforms alone). With no
-    row left out on the consoles, the children are as they were."""
+    that a platform shows none in are empty there, and a row on that
+    platform moves up by those above it, as another child of the same widget
+    for the platforms it moves the same for (the first child, the places as
+    they were, for the platforms it does not move on). With no row left out
+    on any platform, the children are as they were."""
     marks = [row[0].rsplit("/", 1)[-1] for row in rows]
     # (a list without marks is one view)
     every = {view for mark in marks if mark.startswith("view_") for view in mark[5:].split("_")} or {"main"}
@@ -720,15 +742,15 @@ def _console_places(rows: list) -> list:
         part = [row for other, row in enumerate(rows)
                 if not marks[other].startswith("view_") and view in views[other]]
         taken = {other_place for _, _, other_place in part}
-        shown = {other_place for _, other_platform, other_place in part if _on_console(other_platform)}
-        higher = sum(1 for empty in taken - shown if empty < place)
-        if higher and _on_console(platform):
-            # (a row on the consoles alone has no other child)
-            if _off_console(platform):
-                packed.append((widget, _off_console(platform), place))
-            packed.append((widget, CONSOLE, place - higher))
-        else:
+        moves = {}
+        for name in _platforms(platform):
+            shown = {other_place for _, other_platform, other_place in part if name in _platforms(other_platform)}
+            moves.setdefault(sum(1 for empty in taken - shown if empty < place), []).append(name)
+        if list(moves) == [0]:
             packed.append((widget, platform, place))
+            continue
+        for higher, names in sorted(moves.items()):
+            packed.append((widget, " ".join(names), place - higher))
     return packed
 
 
@@ -773,7 +795,7 @@ def _setting_rows(base: str, spec: dict) -> tuple:
     # (the help of the row whose label is string n is n + 1: the buttons' is 0)
     strings = _strings(f"{base}/labels", labels)
     strings += _strings(f"{base}/help_strings", [""] + [text.replace("\n", "\\n") for text in helps])
-    return _console_places(rows) if spec.get("consoles", True) else rows, extra, strings
+    return _packed_places(rows) if spec.get("consoles", True) else rows, extra, strings
 
 
 def _setting_screen(folder: str, spec: dict) -> list:
@@ -932,7 +954,7 @@ def _controls_rows() -> tuple:
     # the other rows' helps are menu_functions.c's own)
     extra += _strings(f"{base}/labels", labels)
     extra += _strings(f"{base}/help_strings", [""] + helps)
-    return _console_places(rows), extra
+    return _packed_places(rows), extra
 
 
 # (the list's: its rows filled in and the help written each frame; on its
@@ -1043,6 +1065,9 @@ CHUPATHINGY_ONLY = {
                 ("SHOW MY STATUS TO:", "site.clan_presence",
                  [("FRIENDS", "friends"), ("FRIENDS+CLAN", "friends_and_clan")],
                  "Who sees when you're on and what you play.", None),
+                ("MY GAME ON MY PAGE:", "site.page_presence",
+                 [("FRIENDS", "friends"), ("EVERYONE", "everyone")],
+                 "Who sees your game on your profile page.", None),
             ]),
         ],
     },
@@ -1232,6 +1257,9 @@ TITLES = {
 CHUPATHINGY_TITLES = {
     "chupathingy/delta_profile/header_delta_profile": "DELTA PROFILE",
     "chupathingy/delta_profile/header_privacy": "PRIVACY",
+    # (GAME SETUP's HOST RULES: port/assets/menus/chupathingy/host_setup.xml)
+    "chupathingy/host/header_host_rules": "HOST RULES",
+    "chupathingy/host/header_bots": "BOTS",
 }
 
 

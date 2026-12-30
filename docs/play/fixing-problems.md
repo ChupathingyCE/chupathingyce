@@ -31,6 +31,8 @@ Try the other renderer:
 3. Set **RENDERER** to **OPENGL (FALLBACK)**.
 4. Go to **PLAY** and start the game.
 
+On Windows, if the world is black but the HUD and menus show, set **RENDERER** to **D3D12 (DEFAULT)** the same way.
+
 If the setup screen doesn't open either, open `config.toml` in a text editor ([where it is](your-maps.md#where-the-folder-is)). Under `[display]`, find the `renderer` line, remove the `#` in front of it, and make it `renderer = "gl"`.
 
 If the game still crashes, [send your logs](#send-your-logs).
@@ -67,7 +69,7 @@ Most Custom Edition maps download when you join. Halo PC's own maps and HaloMD m
 
 ## Friends can't join your game
 
-Forward **UDP 2302** on your router to your computer for friends who join from ONLINE GAMES or an invite, or **TCP and UDP 5150** for friends who join by DIRECT IP. Server Setup shows the port your game uses; forward that one. See [Playing online](playing-online.md#if-friends-cant-join-your-game).
+Forward **UDP 2302** on your router to your computer for friends who join from ONLINE GAMES or an invite, or **TCP and UDP 5150** for friends who join by DIRECT IP. **PORT** in GAME SETUP's HOST RULES shows the port your game uses; forward that one. See [Playing online](playing-online.md#if-friends-cant-join-your-game).
 
 ## The game list is empty
 

@@ -159,6 +159,36 @@ static int directory_has_maps(const char *root)
 	return stat(path, &information) == 0;
 }
 
+/* whether the launcher's pick (--mode) is one of Halo 2's or Halo 3's sets
+with its maps in (Halo2Files.java's modes): those never load Halo's ui.map,
+so they start without the Xbox maps (sdl_platform.c's data_check_maps then
+says if their kit's bloodgulch.map is missing) */
+static int mode_has_files(const char *root, int argc, char *argv[])
+{
+	static const char *const sets[] = { "halo2_xbox", "halo2_mcc", "halo3_mcc", "halo3_xbox360" };
+	char path[700];
+	struct stat information;
+	int index, set;
+
+	for (index = 1; index + 1 < argc; index++)
+	{
+		if (strcmp(argv[index], "--mode"))
+			continue;
+		for (set = 0; set < (int)(sizeof(sets) / sizeof(*sets)); set++)
+		{
+			if (strcmp(argv[index + 1], sets[set]))
+				continue;
+			snprintf(path, sizeof(path), "%s/maps_%s/shared.map", root, sets[set]);
+			if (stat(path, &information) == 0)
+				return 1;
+			snprintf(path, sizeof(path), "%s/assets_halo/maps_%s/shared.map", root, sets[set]);
+			return stat(path, &information) == 0;
+		}
+		return 0;
+	}
+	return 0;
+}
+
 /* Directories the app creates in its external storage are private to it
 (mode 0770 under the app's own group), so the shell user (adb) cannot list
 them. Open the save tree for reading, as the guest build does
@@ -221,10 +251,9 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	/* readable by adb (the shell user), for managing saves */
 	mkdir(save_root, 0775);
 	nftw(save_root, share_entry, 16, FTW_PHYS);
-	if (!directory_has_maps(data_root))
+	if (!directory_has_maps(data_root) && !mode_has_files(data_root, argc, argv))
 	{
-		fatal("The Halo game data was not found.\n\nCopy the maps folder of an Xbox disc of Halo "
-			"into\n%s/assets_halo\nor import it from the launcher screen.", data_root);
+		fatal("Chupathingy needs your Halo maps. Import them from the launcher.");
 	}
 	setenv("HOME", save_root, 1);
 	setenv("HALO_DATA_ROOT", data_root, 1);
@@ -267,7 +296,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 				width);
 		}
 		{
-			/* dp for the touch controls (port/linux/src/touch_input.c): SDL
+			/* dp for the touch controls (port/common/input/host/touch_input.c): SDL
 			gives Android's densityDpi / 160 */
 			float density = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
 			char text[16];

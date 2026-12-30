@@ -43,9 +43,12 @@ LEVELS = ("xbox", "enhanced", "max")
 # What the Xbox look shows of each setting, in plain words.
 SHOWS = {
     "display.shadow_resolution": "Objects' shadows drawn into the Xbox's 128-pixel maps, with their soft, stepped edges.",
+    "display.anisotropic_filtering": "Textures sampled as the Xbox did, blurrier on floors and walls seen at a slant.",
+    "display.full_model_detail": "Models drawn simpler in the distance, as on the Xbox.",
     "display.lighting": "The Xbox's lighting (the table below).",
     "display.scoreboard_background": "No panel behind the scoreboard's text, as on the Xbox.",
     "display.high_res_hud": "The HUD drawn from the maps' own pictures.",
+    "display.shield_look": "The player shield as the Xbox drew it: no arcs and no recharge flare.",
     "display.high_res_text": "The menus' and the HUD's text in the maps' own bitmap fonts.",
     "display.hud_safe_zone": "The HUD 48 and 36 in from the screen's edges in split screen too.",
     "display.performance_mode": "Everything drawn: no performance mode at the start.",
@@ -55,7 +58,7 @@ SHOWS = {
 # console's own, under a HALO_CONSOLE_* define).
 BUILDS = {
     "display.performance_mode": "Steam Link (HALO_CONSOLE_PERFORMANCE_MODE)",
-    "display.glow": "64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING)",
+    "display.glow": "64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android and macOS with bgfx",
 }
 
 

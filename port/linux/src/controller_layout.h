@@ -4,7 +4,7 @@ CONTROLLER_LAYOUT.H
 The controller's buttons for the game's actions (controller_layout.c): the
 profile's button layouts (its button_preset, player_ui.c), and the custom
 layout a player makes on the Controls screen
-(port/linux/game/controls_screen.c), kept in config.toml as
+(port/common/ui/game/controls_screen.c), kept in config.toml as
 controls.controller_layout:
 
 	"jump=A, melee=B, action=X, switch_weapon=Y, switch_grenade=RB, ..."
@@ -105,6 +105,11 @@ reads a preset it does not know); the custom preset's is custom_text's
 (controller_layout_parse), or the default's without one */
 void controller_layout_preset(int preset, const char *custom_text, unsigned char layout[CONTROLLER_ACTION_COUNT]);
 
+/* Stubbs mode's own layouts in place of Halo's (player_ui.c sets it with
+the mode): the presets and their titles are Stubbs the Zombie's six, and
+the default under a custom layout is his */
+void controller_layout_set_stubbs(int on);
+
 /* custom_text read onto the default layout: each "action=button" entry
 swapped in (an entry naming no action or button is skipped). Returns how
 many entries it took */
@@ -137,5 +142,42 @@ const char *controller_layout_kind_title(int kind);
 0 unknown or standard, 1 Xbox 360, 2 Xbox One, 3 PS3, 4 PS4, 5 PS5, 6 a
 Switch's) and the name the pad gives */
 int controller_layout_kind(int sdl_type, const char *name);
+
+/* ---------- each game's own controls (Halo 2 and Halo 3 modes)
+
+As Halo: The Master Chief Collection has them, each game keeps its own
+button layout, chosen on its own menus: Halo 2's BUTTONS (its disc's five,
+Halo's own tables) and Halo 3's BUTTON LAYOUT (its disc's six, with its RB
+for action and reload and X for its equipment). One layout per game for
+every local player. Halo (the game number 0) is the table above and its
+profile's button_preset, exactly as before: nothing here changes them. */
+enum
+{
+	CONTROLLER_GAME_HALO = 0,
+	CONTROLLER_GAME_HALO2 = 2,
+	CONTROLLER_GAME_HALO3 = 3,
+};
+
+/* the game whose controls are in force: halo2_mode.c's halo2_mode_game, set
+when the mode is picked (Halo until then, and always in a build without the
+modes) */
+void controller_layout_set_game(int game);
+
+/* a game's button layouts (Halo: CONTROLLER_PRESET_COUNT) */
+int controller_layout_game_preset_count(int game);
+/* a game's layout by its name as its menus show it or their ids give it
+("Green Thumb", "south_paw", any case), or -1 */
+int controller_layout_game_preset_named(int game, const char *name);
+const char *controller_layout_game_preset_title(int game, int preset);
+void controller_layout_game_preset(int game, int preset, unsigned char layout[CONTROLLER_ACTION_COUNT]);
+
+/* the layout the game's menu chose (Halo 3's profile keeps it, Halo 2's
+config.toml's controls_halo2.button_layout: halo2_mode.c) */
+void controller_layout_set_game_preset(int game, int preset);
+int controller_layout_game_preset_chosen(int game);
+
+/* the buttons of the game in force, in place of the profile's (halo2_mode.c's
+hooks). FALSE for Halo: the profile's own then, as before */
+int controller_layout_game_buttons(unsigned char layout[CONTROLLER_ACTION_COUNT]);
 
 #endif

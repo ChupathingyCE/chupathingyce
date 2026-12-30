@@ -1,6 +1,7 @@
 package com.halo.decomp;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
@@ -70,43 +71,15 @@ public class LauncherActivity extends Activity {
         if (dataRoot != null && !new File(dataRoot, "maps").isDirectory())
             new File(dataRoot, "assets_halo/maps").mkdirs();
         passOnHardwareId();
+        // (the picture for this GPU, before the first start ever)
+        GpuPresets.firstStart(dataRoot);
         passOnInvite(getIntent());
         addImportShortcut();
         if (haveData()) {
-            if (!offer64BitBuild())
-                startGameAfterDriver();
+            startGameAfterDriver();
             return;
         }
         buildInterface();
-    }
-
-    /**
-     * After a start that failed because Android's Java runtime holds the
-     * fixed addresses this build needs (port/android/host/host_main.c writes
-     * memory_map.txt then, and removes it after a start that works): the
-     * native 64-bit build, which needs none, offered in its place. True if
-     * the offer is shown.
-     */
-    private boolean offer64BitBuild() {
-        if (Updater.native64() || dataRoot == null || !new File(dataRoot, "memory_map.txt").isFile())
-            return false;
-        new AlertDialog.Builder(this)
-            .setTitle("This device needs the 64-bit build")
-            .setMessage("The game couldn't start last time on this device.\n\nThe 64-bit build installs over this one "
-                + "and keeps your game data and saves.")
-            .setCancelable(false)
-            .setPositiveButton("Get the 64-bit build", (dialog, which) -> {
-                if (BuildConfig.HALO_RELEASE_BUILD) {
-                    Updater.switchTo64Bit(this);
-                } else {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/ChupathingyCE/chupathingyce/releases")));
-                    finish();
-                }
-            })
-            .setNegativeButton("Try again", (dialog, which) -> startGame())
-            .show();
-        return true;
     }
 
     /**
@@ -185,10 +158,55 @@ public class LauncherActivity extends Activity {
         }
     }
 
+    /**
+     * Whether the game can start: with Halo's Xbox maps, or with only Halo 2's
+     * or Halo 3's files and a bloodgulch.map for their kit (MCC's from Steam
+     * will do), as on a computer: those modes never load Halo's ui.map
+     * (sdl_platform.c's data_check_maps)
+     */
     private boolean haveData() {
-        // (assets_halo/maps, or maps as before 0.9.3: the game moves it)
+        return canStart(dataRoot);
+    }
+
+    static boolean canStart(File dataRoot) {
+        return haveXboxMaps(dataRoot) || (dataRoot != null && !Halo2Files.modes(dataRoot).isEmpty()
+            && Halo2Files.kitMapPresent(dataRoot));
+    }
+
+    private boolean haveXboxMaps() {
+        return haveXboxMaps(dataRoot);
+    }
+
+    /** whether Halo's own Xbox maps are in: assets_halo/maps, or maps as before 0.9.3 (the game moves it) */
+    static boolean haveXboxMaps(File dataRoot) {
         return dataRoot != null && (new File(dataRoot, "assets_halo/maps/ui.map").isFile()
             || new File(dataRoot, "maps/ui.map").isFile());
+    }
+
+    /**
+     * The running game brought to the front, if there is one: its process
+     * (HaloActivity's, ":game") is alive. HaloActivity is the only one of its
+     * kind (singleInstance) and its process ends with it, so starting it
+     * again shows the one that is running, as it is. Its task can't be asked
+     * for instead: Android hides it from the app's own task list once this
+     * screen's task is there.
+     */
+    private boolean resumeRunningGame() {
+        try {
+            ActivityManager manager = getSystemService(ActivityManager.class);
+            List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+            if (processes == null)
+                return false;
+            for (ActivityManager.RunningAppProcessInfo process : processes) {
+                if ((getPackageName() + ":game").equals(process.processName)) {
+                    startActivity(new Intent(this, HaloActivity.class));
+                    return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            // (no answer from the system: the start as before)
+        }
+        return false;
     }
 
     private boolean gameStarted;
@@ -197,15 +215,41 @@ public class LauncherActivity extends Activity {
         if (gameStarted)
             return;
         gameStarted = true;
+        // (the game is up already, left with Home and come back to by the
+        // icon or a link: back to it as it is. The list would be a lie
+        // there: a pick can't change the game that is running)
+        if (resumeRunningGame()) {
+            finish();
+            return;
+        }
         // (with a mode installed beside Halo, the ways to play, as the setup
         // screen asks on a computer: the game takes the one picked for this run)
-        List<String[]> modes = Updater.native64() ? modes() : new ArrayList<>();
-        if (modes.size() > 1) {
+        List<String[]> modes = modes();
+        // (only Halo 2's or Halo 3's files: Halo itself still listed, saying it needs its Xbox maps)
+        boolean xboxMaps = haveXboxMaps();
+        if (modes.size() > 1 || !xboxMaps) {
             String[] names = new String[modes.size()];
             for (int index = 0; index < names.length; index++)
                 names[index] = modes.get(index)[1];
+            if (!xboxMaps)
+                names[0] += " - Xbox maps needed";
+            // (Halo 2 and Halo 3 need Halo's bloodgulch.map, as the setup
+            // screen's PLAY says on a computer: their picks say so here too)
+            boolean kitMap = Halo2Files.kitMapPresent(dataRoot);
+            for (int index = 0; index < names.length; index++) {
+                if (!kitMap && Halo2Files.isMode(modes.get(index)[0]))
+                    names[index] += " - bloodgulch.map needed";
+            }
             new AlertDialog.Builder(this).setTitle("Play")
-                .setItems(names, (dialog, which) -> startGame(modes.get(which)[0]))
+                .setItems(names, (dialog, which) -> {
+                    String mode = modes.get(which)[0];
+                    if (!xboxMaps && !Halo2Files.isMode(mode))
+                        xboxMapsNeeded();
+                    else if (!kitMap && Halo2Files.isMode(mode))
+                        kitMapNeeded();
+                    else
+                        startGame(mode);
+                })
                 .setOnCancelListener(dialog -> finish())
                 .show();
             return;
@@ -213,13 +257,47 @@ public class LauncherActivity extends Activity {
         startGame(null);
     }
 
+    /** Halo picked with only Halo 2's or Halo 3's files: what it needs, then the list again */
+    private void xboxMapsNeeded() {
+        new AlertDialog.Builder(this).setTitle("Xbox maps needed")
+            .setMessage("Halo needs the maps from your Halo Xbox disc (or Halo PC), with their ui.map. "
+                + "MCC's Halo CE files can't start it. Import them, then pick it again. "
+                + "Halo 2 and Halo 3 play without them.")
+            .setPositiveButton("OK", (dialog, which) -> {
+                gameStarted = false;
+                startGame();
+            })
+            .setOnCancelListener(dialog -> {
+                gameStarted = false;
+                startGame();
+            })
+            .show();
+    }
+
+    /** Halo 2 or Halo 3 picked without Halo's bloodgulch.map: what to import, then the list again */
+    private void kitMapNeeded() {
+        new AlertDialog.Builder(this).setTitle("bloodgulch.map needed")
+            .setMessage("Halo 2 and Halo 3 also need Halo's bloodgulch.map. Import your Halo maps with it, "
+                + "then pick them again.")
+            .setPositiveButton("OK", (dialog, which) -> {
+                gameStarted = false;
+                startGame();
+            })
+            .setOnCancelListener(dialog -> {
+                gameStarted = false;
+                startGame();
+            })
+            .show();
+    }
+
     /**
      * The ways to play this data folder has, as the setup screen lists them on
-     * a computer (port/linux/src/launcher.c's modes_find): Halo, then each
+     * a computer (port/common/ui/host/launcher.c's modes_find): Halo, then each
      * pack folder in assets_halo (or maps_&lt;pack&gt; beside it, as before 0.9.3)
      * with its own menus: a ui.map (Halo CE+ Xbox and other Xbox map packs),
      * or a ui.yelo (SPV3 and other OpenSauce mods); then Stubbs the Zombie
-     * with the player's own copy. Each is { id for --mode, name }.
+     * with the player's own copy; then Halo 2's and Halo 3's sets of maps
+     * (Halo2Files). Each is { id for --mode, name }.
      */
     private List<String[]> modes() {
         List<String[]> modes = new ArrayList<>();
@@ -257,7 +335,9 @@ public class LauncherActivity extends Activity {
         }
         if (new File(dataRoot, "assets_stubbs/maps/ui.map").isFile()
             || new File(dataRoot, "maps_stubbs/ui.map").isFile())
-            modes.add(new String[] { "stubbs", "Stubbs the Zombie (early)" });
+            modes.add(new String[] { "stubbs", "Stubbs the Zombie (Beta)" });
+        // (Halo 2's and Halo 3's maps, by set: Project Ark's modes)
+        modes.addAll(Halo2Files.modes(dataRoot));
         return modes;
     }
 
@@ -335,8 +415,7 @@ public class LauncherActivity extends Activity {
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("This phone's GPU, " + choice.gpu + ", can run the game's Vulkan renderer with Turnip, an "
-            + "open-source driver for Adreno GPUs. It downloads once, about "
+        message.setText("Downloading a graphics driver, about "
             + ((choice.driver.size + (1 << 19)) >> 20) + " MB.");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
@@ -382,18 +461,14 @@ public class LauncherActivity extends Activity {
         layout.setBackgroundColor(Color.rgb(12, 16, 20));
 
         TextView title = new TextView(this);
-        title.setText("Halo needs its game data");
+        title.setText("Add your Halo maps");
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setGravity(Gravity.CENTER);
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("Choose an Xbox disc image of Halo: Combat Evolved on this device, any .iso or .xiso. "
-            + "Its maps folder is copied into the app, about 1.8 GB. You can delete the image after.\n\n"
-            + "Or choose the .map files of an Xbox maps folder, or a .zip of them. ui.map is needed.\n\n"
-            + "Or copy a maps folder from a computer:\n"
-            + "adb push <folder with maps>/. " + (dataRoot != null ? dataRoot.getAbsolutePath() : "") + "/");
+        message.setText("Choose an Xbox disc image of Halo: Combat Evolved, or the .map files from its maps folder.");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         message.setGravity(Gravity.CENTER);
@@ -416,8 +491,8 @@ public class LauncherActivity extends Activity {
         // (the maps folder's files, or a .zip of them: MapImporter puts each
         // Xbox map in assets_halo/maps, as the disc image's go)
         pickMaps = new Button(this);
-        pickMaps.setText("Choose map files");
-        pickMaps.setOnClickListener(v -> MapImporter.choose(this));
+        pickMaps.setText("Choose maps");
+        pickMaps.setOnClickListener(v -> MapImporter.choose(this, null));
         LinearLayout.LayoutParams mapsLayout = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT);
         mapsLayout.topMargin = dp(8);
@@ -452,7 +527,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == MapImporter.REQUEST_CODE) {
+        if (MapImporter.isRequest(requestCode)) {
             // (the buttons off while it copies: onResume starts the game
             // only once it is done)
             pick.setEnabled(false);
@@ -463,7 +538,8 @@ public class LauncherActivity extends Activity {
                 if (haveData()) {
                     startGameAfterDriver();
                 } else if (status != null && resultCode == RESULT_OK) {
-                    status.setText("The game still needs ui.map and the other maps of an Xbox maps folder.");
+                    status.setText("The game still needs Halo's Xbox maps (with ui.map), or Halo 2's or Halo 3's "
+                        + "files with a bloodgulch.map.");
                 }
             });
             return;
@@ -504,17 +580,22 @@ public class LauncherActivity extends Activity {
             try (FileInputStream in = new FileInputStream(descriptor.getFileDescriptor())) {
                 FileChannel channel = in.getChannel();
 
-                XisoExtractor.extractMaps(channel, dataRoot, (file, done, total) ->
+                int game = XisoExtractor.extractDisc(channel, dataRoot, (file, done, total) ->
                     report("Extracting maps/" + file + " (" + (done >> 20) + " of " + (total >> 20) + " MB)",
                         total > 0 ? (int) (done * 1000 / total) : 0));
+                handler.post(() -> {
+                    if (haveData()) {
+                        startGameAfterDriver();
+                    } else if (game != XisoExtractor.GAME_HALO) {
+                        // (Halo 2's and Halo 3's modes play on Halo's own data)
+                        fail((game == XisoExtractor.GAME_HALO3 ? "Halo 3" : "Halo 2")
+                            + "'s maps are in. It also needs Halo's bloodgulch.map: choose Halo's disc image or "
+                            + "its map files.");
+                    } else {
+                        fail("The extraction finished but assets_halo/maps/ui.map is missing.");
+                    }
+                });
             }
-            handler.post(() -> {
-                if (haveData()) {
-                    startGameAfterDriver();
-                } else {
-                    fail("The extraction finished but assets_halo/maps/ui.map is missing.");
-                }
-            });
         } catch (XisoExtractor.ExtractException exception) {
             fail(exception.getMessage());
         } catch (Exception exception) {

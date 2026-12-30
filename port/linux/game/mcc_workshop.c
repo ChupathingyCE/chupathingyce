@@ -9,6 +9,7 @@
 #include "mcc_maps.h"
 #include "mcc_package.h"
 #include "../src/mcc_json.h" /* port: our own JSON lookups */
+#include "../src/workshop_games.h" /* port: which game an item is for */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,11 +55,18 @@ static char const *const mcc_workshop_title_path[] = { "Title", "Neutral", NULL 
 
 int mcc_workshop_parse_modinfo(char const *text, int length, struct mcc_workshop_item *item)
 {
+    return mcc_workshop_parse_modinfo_games(text,length,WORKSHOP_GAME_HALO1,item);
+}
+
+int mcc_workshop_parse_modinfo_games(char const *text, int length, int games, struct mcc_workshop_item *item)
+{
     struct json json;
     char engine[32],id[MCC_WORKSHOP_ID_SIZE],title[MCC_WORKSHOP_TITLE_SIZE*4];
     unsigned id_length=0;
     memset(item,0,sizeof(*item));
-    if (!mcc_json_string(text,length,mcc_workshop_engine_path,engine,sizeof(engine)) || strcmp(engine,"Halo1"))
+    /* port: the Engine one of the games asked for (workshop_games.h: never Halo2A's or Halo3ODST's) */
+    if (!mcc_json_string(text,length,mcc_workshop_engine_path,engine,sizeof(engine)) ||
+        !(workshop_game_of_engine(engine) & games))
         return 0;
     if (!mcc_json_find(text,length,mcc_workshop_id_path,&json)) return 0;
     if (peek(&json,'"')) {
@@ -203,18 +211,14 @@ void mcc_workshop_refusal_text(enum mcc_workshop_refusal kind, struct mcc_worksh
     case MCC_WORKSHOP_MISSING:
         /* (said when the Workshop download is not offered: network.workshop_downloads
          * "never", or a build without the Workshop) */
-        snprintf(text,size,"You don't have %s, Steam Workshop item %s. "
-            "Get it in the Delta Guide's Workshop, or turn Workshop downloads on when you join.",title,item->id);
+        snprintf(text,size,"You don't have %s. Get it in the Guide's Workshop.",title);
         break;
     case MCC_WORKSHOP_DIFFERS:
-        snprintf(text,size,"Your copy of %s, Steam Workshop item %s, doesn't match the host's. "
-            "Update it in the Delta Guide's Workshop, or get the host's version.",
-            title,item->id);
+        snprintf(text,size,"Your %s doesn't match the host's. Update it in the Guide's Workshop.",title);
         break;
     default:
         /* (the host's package carries no Workshop item: nothing to fetch) */
-        snprintf(text,size,"The host's MCC map %s isn't on the Steam Workshop. "
-            "You need the same package in " GAME_ASSETS_SHOWN_MCC ".",level);
+        snprintf(text,size,"%s isn't on the Steam Workshop. Get the same files from the host.",level);
         break;
     }
 }

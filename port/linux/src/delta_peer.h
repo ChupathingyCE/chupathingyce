@@ -28,6 +28,7 @@ game state; its limits only make a host take fewer players.
 #ifndef HALO_DELTA_PEER_H
 #define HALO_DELTA_PEER_H
 
+#include "delta_chat_strikes.h"
 #include "delta_wire.h"
 #include "halo_console_features.h"
 
@@ -470,6 +471,9 @@ struct delta_peer_voice_member
 	unsigned char team;
 	unsigned char alive;
 	float position[3];
+	/* (the game's rules, _delta_voice_channel_game) position is where the
+	player is, or where they died: alive, or dead with a body */
+	unsigned char placed;
 };
 
 struct delta_peer_voice_world
@@ -526,6 +530,17 @@ struct delta_peer_grenades_client
 	void (*counts)(void *context, const struct delta_wire_grenade_counts *counts);
 };
 
+/* the Shadowrun game type's (port/linux/game/shadowrun_network.c): a
+client's state from its host, a host's request from a machine (its bytes,
+as they come: the game type checks them). Set only in Shadowrun mode; a
+machine without it does not offer shadowrun */
+struct delta_peer_shadowrun
+{
+	void *context;
+	void (*state)(void *context, const unsigned char *bytes, int size);
+	void (*request)(void *context, int machine_index, const unsigned char *bytes, int size);
+};
+
 /* a host's server badge (the dedicated server's: its certificate and its
 link key, port/linux/host/server_link.h); a host with none does not offer
 server_badge */
@@ -561,9 +576,11 @@ struct delta_peer_host_chat
 	int has_last;
 	delta_u32 last_fingerprint;
 	delta_u32 last_time;
-	/* its lines refused until then, once it said too much too fast */
+	/* its lines refused until then, once it said too much too fast; and
+	its pauses, which grow with repeat spam (delta_peer_set_chat_grows) */
 	int paused;
 	delta_u32 paused_until;
+	struct delta_chat_strikes strikes;
 	/* CHAT_CONFIG as last sent, and when */
 	int config_sent;
 	struct delta_wire_chat_config config;
@@ -658,9 +675,17 @@ struct delta_peer_card
 struct delta_peer_local
 {
 	delta_u32 capabilities;
+	/* the second capability word (bits 32 to 63: 1 << _delta_capability_2_...)
+	and the title's own features (registry.md, Title features), said in its
+	HELLO and WELCOME; 0 offers none */
+	delta_u32 capabilities_2;
+	delta_u32 title_features;
 	/* the game modes it plays (network_rules.h's NETWORK_RULES_MODES_*),
 	said in its HELLO and WELCOME (docs/modes.md) */
 	delta_u32 modes;
+	/* the players it may play with, said in its HELLO (1 to 4: its first
+	and each other controller that could join; 0 not said) */
+	unsigned char local_players;
 	unsigned short legacy_version;
 	/* (with no legacy_table_serial in the env: this, which never changes) */
 	delta_u32 legacy_table_serial;
@@ -690,9 +715,14 @@ struct delta_peer_machine
 	/* DELTA_ROSTER_* */
 	unsigned char flags;
 	delta_u32 capabilities;
+	/* (the host's) its agreed second word */
+	delta_u32 capabilities_2;
 	struct delta_platform_key key;
 	struct delta_wire_profile profile;
 	delta_u32 seen_time;
+	/* (a client's) the roster named it without Delta, and not as a bot: a
+	Legacy game's machine (OpenCE's), for the scoreboard */
+	unsigned char legacy;
 };
 
 /* the legacy table's relay with one machine (the host's with each client,
@@ -732,6 +762,9 @@ struct delta_peer_host_peer
 	delta_u32 session;
 	delta_u32 session_time;
 	delta_u32 agreed;
+	/* the agreed second word and title features */
+	delta_u32 agreed_2;
+	delta_u32 title_features_agreed;
 	struct delta_wire_hello hello;
 	int has_profile;
 	struct delta_wire_profile profile;
@@ -794,7 +827,7 @@ struct delta_peer_host_peer
 /* the room for a signed legacy table going out or coming in: the console
 relays none (it sets only the serial hook, to DELTA_WIRE_TABLE_NONE: relaying()
 is false),
-and its 64 MB do not keep 32 KB for one */
+and its 64 MB do not keep 128 KB for one */
 #ifdef HALO_XBOX_CONSOLE
 #define DELTA_PEER_TABLE_BYTES 1
 #else
@@ -810,8 +843,9 @@ struct delta_peer_table_in
 	int from;
 	delta_u32 serial;
 	delta_u32 total;
-	/* the pieces in (bit n: the piece at n * DELTA_WIRE_TABLE_CHUNK) */
-	delta_u32 pieces;
+	/* the pieces in (bit n % 32 of word n / 32: the piece at
+	n * DELTA_WIRE_TABLE_CHUNK) */
+	delta_u32 pieces[(DELTA_WIRE_TABLE_CHUNKS + 31) / 32];
 	delta_u32 time;
 	unsigned char data[DELTA_PEER_TABLE_BYTES];
 };
@@ -882,6 +916,9 @@ struct delta_peer
 	unsigned char machine_index;
 	struct delta_wire_welcome welcome;
 	delta_u32 agreed;
+	/* the agreed second word and title features with the host */
+	delta_u32 agreed_2;
+	delta_u32 title_features_agreed;
 	struct delta_rate host_rate;
 	struct delta_peer_relay host_relay;
 	/* the host's map (MAP), and a number raised each time it changes (0:
@@ -916,6 +953,8 @@ struct delta_peer
 	machine (-1: none) */
 	struct delta_peer_machine machines[DELTA_PEER_MAXIMUM_MACHINES];
 	delta_u32 room_capabilities;
+	/* the room's second capability word */
+	delta_u32 room_capabilities_2;
 	unsigned char room_players;
 	signed char player_machines[DELTA_PEER_MAXIMUM_PLAYERS];
 
@@ -937,6 +976,9 @@ struct delta_peer
 	unsigned char chat_flags;
 	/* (milliseconds a machine's chat pauses past the rate; 0: none) */
 	delta_u32 chat_cooldown;
+	/* each pause twice the last within a quiet stretch, and long lines
+	counting for two (delta_chat_strikes.h; off unless set) */
+	int chat_grows;
 	int chat_dirty;
 	unsigned char chat_muted[DELTA_PEER_MAXIMUM_MACHINES];
 	delta_u32 chat_mute_until[DELTA_PEER_MAXIMUM_MACHINES];
@@ -988,6 +1030,8 @@ struct delta_peer
 	/* grenade counts: the client's (NULL: none, and GRENADE_COUNTS is
 	dropped) */
 	const struct delta_peer_grenades_client *grenades_client;
+	/* the Shadowrun game type's (NULL: none, not offered) */
+	const struct delta_peer_shadowrun *shadowrun;
 
 	/* voice: the host's rules (voice_hosting: it relays, and offers voice),
 	its game's players (voice_world), each machine's last frame's time
@@ -1109,6 +1153,17 @@ int delta_peer_machine_lacks(const struct delta_peer *peer, delta_u32 now, int m
 machine is not the host, the machine has no session, or its build said none:
 docs/modes.md) */
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index);
+/* the second capability word (docs/delta/peer.md, The second capability
+word): the one a machine agreed with the host (a host's, by machine; a
+client's with its host, any machine_index), the room's, and the title
+features agreed the same way (0: none, or a build before them) */
+delta_u32 delta_peer_agreed_2(const struct delta_peer *peer, int machine_index);
+delta_u32 delta_peer_room_capabilities_2(const struct delta_peer *peer);
+delta_u32 delta_peer_title_features_agreed(const struct delta_peer *peer, int machine_index);
+/* (the host's) the players a machine's HELLO said it may play with (1 to 4;
+0 while this machine is not the host, the machine has no session, or its
+build said none) */
+int delta_peer_machine_local_players(const struct delta_peer *peer, int machine_index);
 /* ... and whether one is still in its window: in the game, not the host's,
 no session yet and its window not over (a game that needs the capability
 waits for it) */
@@ -1123,9 +1178,13 @@ HELLO, the newest whose rules it plays (DELTA_LEGACY_NEWEST; earlier builds
 said their HALO_PORT_NETWORK_VERSION, 32 or older): 0 for one without a session
 (an OpenCE machine, or one whose HELLO has not come yet) */
 int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine_index);
+/* (the host's) the build text a machine's HELLO said, into text: 1, else 0
+(no session) */
+int delta_peer_machine_build(const struct delta_peer *peer, int machine_index, char *text, int size);
 /* ... and the platform its HELLO's key names: 0 (unknown) for one without a
 session */
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index);
+int delta_peer_machine_memory_class(const struct delta_peer *peer, int machine_index);
 /* the host's: which machines of its game are its own computer players (the
 multiplayer bots, port/linux/game/mpbots.c: a machine with no connection,
 one player each), bots[machine_index] not 0 for each (NULL: none). Each
@@ -1136,6 +1195,11 @@ void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *b
 set them, a client's as its host's roster said (12 seconds after the roster
 last named it, no longer) */
 int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index);
+/* whether a machine of the game is a Legacy game's (no Delta: OpenCE's):
+the host's from its handshakes (delta_peer_machine_session 0, not a bot), a
+client's as its host's roster said (an entry without Delta and not a bot;
+12 seconds after the roster last named it, no longer) */
+int delta_peer_machine_is_legacy(const struct delta_peer *peer, delta_u32 now, int machine_index);
 
 /* ---------- moderation (docs/delta/peer.md, Moderation)
 
@@ -1196,6 +1260,9 @@ void delta_peer_set_chat_mode(struct delta_peer *peer, int mode, int flags);
 (past DELTA_PEER_CHAT_SAY_RATE and _BURST): its lines refused, CHAT_REFUSED
 saying how long; 0: each line past the rate refused alone */
 void delta_peer_set_chat_cooldown(struct delta_peer *peer, int seconds);
+/* (the host) whether each pause past the cooldown is twice the last within
+a quiet stretch, and a long line counts for two (delta_chat_strikes.h) */
+void delta_peer_set_chat_grows(struct delta_peer *peer, int grows);
 /* (host) a machine's lines not relayed: for minutes (0: until it leaves
 the game), or relayed again (mute 0) */
 void delta_peer_chat_mute(struct delta_peer *peer, delta_u32 now, int machine_index, int mute, int minutes);
@@ -1363,6 +1430,22 @@ int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
 /* (client) where what the host says goes (NULL: nowhere, dropped) */
 void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client);
 
+/* ---------- the Shadowrun game type's (port/linux/game/shadowrun_network.c)
+
+Its host's state to every client that agreed to shadowrun, and a client's
+requests to its host. */
+
+/* where they go (NULL: nowhere, and shadowrun not offered) */
+void delta_peer_set_shadowrun(struct delta_peer *peer, const struct delta_peer_shadowrun *shadowrun);
+/* (host) the clients that agreed to it now */
+int delta_peer_shadowrun_clients(const struct delta_peer *peer);
+/* (host) its state to each of them (machine_index -1), or to one: how many
+it went to */
+int delta_peer_send_shadowrun_state(struct delta_peer *peer, int machine_index, const unsigned char *bytes, int size);
+/* (client) whether its host agreed to it; a request to it (1 sent) */
+int delta_peer_client_shadowrun_ready(const struct delta_peer *peer);
+int delta_peer_client_send_shadowrun_request(struct delta_peer *peer, const unsigned char *bytes, int size);
+
 /* ---------- voice (docs/delta/peer.md, Voice)
 
 A client says its player's frames on a channel (VOICE_UP); with no frame,
@@ -1408,6 +1491,13 @@ the mute and the parties' tags are the caller's to check (a party's frame
 is global for any listener of the same party) */
 int delta_peer_voice_route(const struct delta_wire_voice_config *rules, const struct delta_peer_voice_world *world,
 	int speaker_machine, int listener_machine, int channel);
+/* the game's own rules' route (_delta_voice_channel_game, in a game; range
+in world units), Halo 2's: the living heard by their side (their team; all
+in co-op or without teams), the dead of it too, globally; a living speaker
+also by anyone placed within range, from where they stand; the dead heard
+only by the dead of their side. Outside a game, everyone */
+int delta_peer_voice_game_route(const struct delta_peer_voice_world *world, int speaker_machine, int listener_machine,
+	float range);
 
 /* ---------- verified names (docs/delta/peer.md, Verified names)
 
@@ -1545,6 +1635,28 @@ a Delta profile (choice and account: profile_names.c's, 2 that account, 1
 the copy's own): the handle, in the capitals the profile picked; 0 when it
 is not linked (a guest, no certificate, or not shared) */
 int delta_peer_game_linked_name(int choice, const unsigned char *account, char *name, int size);
+/* nameplates (docs/delta/link.md, "Nameplates"): a local player's grant for
+a title (Delta's title number) and its issuer's certificate, as its Halo
+profile proves as (1; 0 none); and a grant checked for a player of the game
+(own: one of this machine's, local_player its local player; else the
+machine's player as its bound proof says): the plate (0 to 7), or -1 when
+it is no grant of that player's, on Delta, by the home network's keys */
+int delta_peer_game_local_nameplate(int local_player, int title, unsigned char *grant, unsigned char *issuer);
+int delta_peer_game_nameplate_check(int machine_index, int local_player, int own, int title, const unsigned char *grant,
+	const unsigned char *issuer_data);
+/* armor unlocks (port/linux/src/armor_unlock_rules.h): whether a player
+proves staff, an account mark on a certificate of the home network checked
+against its root keys (own: this machine's local_player, from its own
+certificate, offline too; else the machine's player by its checked card,
+bound to the host in an internet game, unbound counting on system link).
+1 staff, 0 not */
+int delta_peer_game_player_staff(int machine_index, int local_player, int own);
+/* account grants (CGRT, docs/delta/link.md): a local player's grant for a
+title (3 Halo 3; 0 the account's own roles) that came with this copy's
+certificate, for the account its Halo profile proves as, checked against
+the home network's root keys (offline too): 1 with its unlock and role bits,
+0 none */
+int delta_peer_game_local_grant(int local_player, int title, unsigned long *unlocks, unsigned long *roles);
 /* Bomb game types (docs/bomb.md): the host's game's player traits, sent to
 the clients that agreed to bomb (NULL: none: the game is no Bomb game
 type); the client's: the host's traits, and the number raised each time
@@ -1568,11 +1680,17 @@ int delta_peer_game_machine_lacks(int machine_index, int capability);
 /* ... and the game modes its HELLO said it plays (delta_peer_machine_modes;
 0 while this host has no Delta, or the machine no session) */
 unsigned delta_peer_game_machine_modes(int machine_index);
+/* ... and the players its HELLO said it may play with (1 to 4; 0 not
+said, or no Delta: delta_peer_machine_local_players) */
+int delta_peer_game_machine_local_players(int machine_index);
 /* whether a machine of the game is a computer player's (the multiplayer
 bots): this machine's own, or, on a client, as its host's roster says (only
 to a client that agreed to platform: DELTA_ROSTER_BOT). 0 for any other, and
 in a game of a host that says nothing of them (an older build, OpenCE's) */
 int delta_peer_game_machine_is_bot(int machine_index);
+/* ... and whether it is a Legacy game's (delta_peer_machine_is_legacy): 0
+while this game isn't on Delta, so a Legacy host's game marks nobody */
+int delta_peer_game_machine_is_legacy(int machine_index);
 /* whether a player's machine agreed to a capability with the host, as this
 machine knows it (its own, the host's, the roster's); none for a player
 without one */
@@ -1590,12 +1708,18 @@ int delta_peer_game_host_map_state(const char *map_name);
 /* ... and the network version its HELLO said (delta_peer_machine_legacy_version;
 0 while this host has no Delta, or the machine no session) */
 int delta_peer_game_machine_legacy_version(int machine_index);
+/* ... and the build text its HELLO said (delta_peer_machine_build; 0 as for
+the version) */
+int delta_peer_game_machine_build(int machine_index, char *text, int size);
 /* ... and whether its HELLO is under its platform's floor in the legacy
 table in use (delta_platform_floor_refuses: delta.h): 0 while this host has
 no Delta, or the machine no session */
 int delta_peer_game_machine_under_floor(int machine_index);
 /* ... and the platform its HELLO's key names (0 as for the version) */
 int delta_peer_game_machine_platform(int machine_index);
+/* ... and the memory class its HELLO's key names (log2 of megabytes: 6 a
+64 MB Xbox; 0 as for the version, or unknown) */
+int delta_peer_game_machine_memory_class(int machine_index);
 /* whether this machine is under its own platform's floor in the legacy
 table in use, by the network version its HELLO says: a host of ours drops
 it, so it joins no Delta host (and the floor, through *oldest, if asked) */
@@ -1674,6 +1798,15 @@ says goes */
 int delta_peer_game_grenades_clients(void);
 int delta_peer_game_send_grenade_counts(int machine_index, const struct delta_wire_grenade_counts *counts);
 void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client *client);
+
+/* the Shadowrun game type's (port/linux/game/shadowrun_network.c): where its
+messages go, the host's clients that agreed to it and its state to them,
+the client's word that its host did and its requests */
+void delta_peer_game_set_shadowrun(const struct delta_peer_shadowrun *shadowrun);
+int delta_peer_game_shadowrun_clients(void);
+int delta_peer_game_send_shadowrun_state(int machine_index, const unsigned char *bytes, int size);
+int delta_peer_game_shadowrun_ready(void);
+int delta_peer_game_send_shadowrun_request(const unsigned char *bytes, int size);
 
 /* voice (port/linux/game/voice_game.c): the host's rules (NULL: none),
 its game's players each frame, its own player's frames and what it hears;

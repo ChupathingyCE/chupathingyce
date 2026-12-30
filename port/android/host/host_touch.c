@@ -5,16 +5,18 @@ The on-screen touch controls between the overlay and the game. The overlay
 (app/.../TouchControls.java) is an Android view over SDL's surface: it
 hands its stick, buttons and view swipes over JNI on the UI thread, and the
 game reads them through host imports when it reads port 0's controller
-(port/linux/src/touch_input.c). The game hands back what the overlay needs
+(port/common/input/host/touch_input.c). The game hands back what the overlay needs
 to know: whether a menu or a cinematic is up and the input.touch_controls
 setting (host_touch_scene), and how hard port 0 rumbles. It asks the
-activity for the system's gesture insets (host_gesture_insets). While the
+activity for the system's gesture insets (host_gesture_insets), and opens
+the map importer's file picker for the Guide's IMPORT MAPS
+(host_choose_map_files). While the
 overlay's Options or its layout editor is open, the game is told so
 (host_touch_overlay_open) and pauses as its pause menu does.
 
 The phone's gyroscope, with the touch controls' "Gyroscope aim", is read
 with the swipe: each sample goes through gyro aiming's filter (the bias
-learnt while still, smoothing, a deadzone: port/linux/src/gyro_aim.c, Lord
+learnt while still, smoothing, a deadzone: port/common/input/host/gyro_aim.c, Lord
 BirchWood's from his Vita port) and is added up as a turn of its own, to
 which the game applies input.gyro_sensitivity_* and input.gyro_invert_*
 (touch_input.c), as it does to a controller's.
@@ -272,7 +274,7 @@ int host_touch_overlay_open(void)
 }
 
 /* the guest's, at every read of port 0: _touch_scene_* bits
-(port/linux/src/touch_input.c) */
+(port/common/input/host/touch_input.c) */
 void host_touch_scene(int scene)
 {
 	touch_scene = scene;
@@ -330,4 +332,38 @@ void host_gesture_insets(int *insets)
 		memcpy(logged, insets, sizeof(logged));
 		__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "system gesture insets %d,%d,%d,%d", insets[0], insets[1], insets[2], insets[3]);
 	}
+}
+
+/* the map importer (HaloActivity.chooseMapFiles, which opens the system's
+file picker on the UI thread), for the Delta Guide's IMPORT MAPS, the way in
+with a controller; the method is found on the activity's own class, as in
+host_gesture_insets. 1 if it was asked, else 0 */
+int host_choose_map_files(void)
+{
+	JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+	jobject activity = (jobject)SDL_GetAndroidActivity();
+	int asked = 0;
+
+	if (env && activity)
+	{
+		jclass activity_class = (*env)->GetObjectClass(env, activity);
+		jmethodID method = activity_class ? (*env)->GetMethodID(env, activity_class, "chooseMapFiles", "()V") : NULL;
+
+		if (method)
+		{
+			(*env)->CallVoidMethod(env, activity, method);
+			asked = 1;
+		}
+		/* (a pending Java exception would break the thread's next JNI call) */
+		if ((*env)->ExceptionCheck(env))
+		{
+			(*env)->ExceptionClear(env);
+			asked = 0;
+		}
+		if (activity_class)
+			(*env)->DeleteLocalRef(env, activity_class);
+		(*env)->DeleteLocalRef(env, activity);
+	}
+	__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "map import %s", asked ? "opened" : "did not open");
+	return asked;
 }

@@ -62,6 +62,10 @@ DEFAULTS = {
 		"audio.loudness": "xbox",
 		"lua.scripts": "true",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
+		"audio.voice_chat": "push_to_talk",
+		"display.anisotropic_filtering": "16",
+		"display.full_model_detail": "true",
 	},
 	"desktop32": {
 		"display.anti_aliasing": "off",
@@ -76,6 +80,10 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
+		# (game.forge: added below where this build has it)
+		"audio.voice_chat": "push_to_talk",
+		"display.anisotropic_filtering": "0",
+		"display.full_model_detail": "false",
 	},
 	"android": {
 		"display.anti_aliasing": "off",
@@ -90,6 +98,8 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
+		"audio.voice_chat": "push_to_talk",
 	},
 	"server": {
 		"display.anti_aliasing": "off",
@@ -114,8 +124,15 @@ DEFAULTS = {
 		"display.follow_camera": "off",
 		"network.team_change": "off",
 		"display.menus_engine": "widgets",
+		"display.anisotropic_filtering": "0",
+		"display.full_model_detail": "false",
 	},
 }
+
+# (desktop32 built on the Mac, __APPLE__ taken away and no __linux__, has no
+# HALO_MCC, which Forge's settings are under; on Linux it has them)
+if sys.platform.startswith("linux"):
+	DEFAULTS["desktop32"]["game.forge"] = "true"
 
 # the settings an existing file would see change, for each kind of build, with
 # the value the previous release had (the dedicated server is not asked: its
@@ -136,15 +153,21 @@ OLD = {
 	"audio.loudness": "louder",
 	"lua.scripts": "false",
 	"display.menus_engine": "widgets",
+	"game.forge": "false",
+	"audio.voice_chat": "off",
+	"display.anisotropic_filtering": "0",
+	"display.full_model_detail": "false",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"],
-	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
-	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge", "audio.voice_chat", "display.anisotropic_filtering", "display.full_model_detail"],
+	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat"],
+	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat", "game.forge"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
 }
+if sys.platform.startswith("linux"):
+	CHANGED["desktop32"].append("game.forge")
 # the changes of the second question (game.defaults_answered = 2), the
 # third (3), the fourth (4), the fifth (5) and the latest
 # (CONFIG_DEFAULTS_GENERATION): a file answered for an earlier one is asked
@@ -153,7 +176,9 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge",
+	"audio.voice_chat",
+	"display.anisotropic_filtering", "display.full_model_detail"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
@@ -163,8 +188,10 @@ LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer
 # went unused; the fifteenth, the menus' settings pages on the overlay, the
 # Guide's builds' only, and not a file that names the Xbox menus:
 # test_menus_engine_xbox_set; the sixteenth, display.glow's retired
-# "shafts", where OpenGL draws them: test_retired_values)
-GENERATION = "16"
+# "shafts", where OpenGL draws them: test_retired_values; the seventeenth,
+# Forge, push to talk, anisotropic filtering and full model detail on the
+# computers, after the fifth)
+GENERATION = "17"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -185,6 +212,13 @@ DEFINES = {
 	# wherever the test runs: test_lighting_older_values)
 	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	# (the Steam Deck build's, a 64-bit Linux build with its own defaults and
+	# Guide page: configure.py --steam-deck)
+	"steamdeck": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA", "-DHALO_STEAM_DECK"],
+	# (a 64-bit Windows build's renderer default, Direct3D 12, without the rest
+	# of _WIN32: test_windows_renderer_default)
+	"windows64": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
+		"-DHALO_BGFX_D3D12_DEFAULT"],
 	# (configure.py --console-limits: a desktop build with the console's
 	# tables, never a release: test_value_lists_agree's Forge caps)
 	"desktop_console_limits": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
@@ -276,6 +310,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
+	shutil.copy(ROOT / "port/linux/src/steam_deck_model.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_capacity.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
@@ -824,7 +859,7 @@ def test_renamed_setting(program, directory, defaults, kind):
 		check(values["display.loading_screen"] == "true", f"renamed/{name}: loading_screen is {values}")
 		check(float(values["display.loading_screen_campaign_seconds"]) == campaign,
 			f"renamed/{name}: campaign is {values['display.loading_screen_campaign_seconds']}, not {campaign}")
-		check(float(values["display.loading_screen_multiplayer_seconds"]) == 0.0,
+		check(float(values["display.loading_screen_multiplayer_seconds"]) == 4.0,
 			f"renamed/{name}: multiplayer is {values['display.loading_screen_multiplayer_seconds']}")
 		check("unknown setting" not in output, f"renamed/{name}: the old name is reported: {output}")
 		text = case.text()
@@ -1591,6 +1626,49 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 		check(values["display.renderer"] == chosen, f"renderer/{kind}: {chosen} became {values['display.renderer']}")
 
 
+def test_windows_renderer_default(program, directory):
+	"""Windows' renderer default, Direct3D 12 since 0.9.3 (port_config.h's
+	HALO_BGFX_D3D12_DEFAULT; the "windows64" build of DEFINES): a new file
+	has it; a 0.9.2 file (answered at 8) that followed OpenGL is asked once, in the words
+	"Direct3D 12 renderer"; a file that followed bgfx's old default (Vulkan,
+	commented out, the question answered) follows Direct3D 12 unasked; and a
+	renderer the player chose, Vulkan ("bgfx") among them, is kept."""
+	case = Case(program, directory / "new")
+	text = fresh_file(case, "windows64")
+	values, _ = case.get("display.renderer")
+	check(values["display.renderer"] == "d3d12", f"windows/new: the default is {values['display.renderer']}")
+	lines, commented = value_lines(text, "renderer")
+	check(not lines and commented == ['# renderer = "d3d12"'], f"windows/new: {lines} {commented}")
+	for answer, expected in (("keep", "gl"), ("new", "d3d12")):
+		case = Case(program, directory / f"previous_{answer}")
+		text = fresh_file(case, "windows64")
+		text = text.replace('# renderer = "d3d12"', '# renderer = "gl"')
+		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 8", text, flags=re.M)
+		case.path.write_text(text)
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == "gl", f"windows/previous/{answer}: {values['display.renderer']} before the answer")
+		count, output = pending(case)
+		check("Direct3D 12 renderer" in output, f"windows/previous/{answer}: not asked about Direct3D 12: {output}")
+		case.run("answer", answer)
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == expected, f"windows/previous/{answer}: {values['display.renderer']}, not {expected}")
+	# (a file a bgfx build wrote while Vulkan was the default, answered)
+	case = Case(program, directory / "followed_bgfx")
+	text = fresh_file(case, "windows64")
+	case.path.write_text(text.replace('# renderer = "d3d12"', '# renderer = "bgfx"'))
+	values, _ = case.get("display.renderer")
+	check(values["display.renderer"] == "d3d12", f"windows/followed: {values['display.renderer']}")
+	count, output = pending(case)
+	check(count == 0, f"windows/followed: asked: {output}")
+	for chosen in ("bgfx", "d3d11", "d3d12", "gl", "bgfx-gl"):
+		case = Case(program, directory / f"chosen_{chosen}")
+		text = fresh_file(case, "windows64")
+		case.path.write_text(text.replace('# renderer = "d3d12"', f'renderer = "{chosen}"'))
+		case.run("answer", "new")
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == chosen, f"windows/chosen: {chosen} became {values['display.renderer']}")
+
+
 # the [tuning] lines (port_config.c's config_tuning_apply): short, stable,
 # one knob after another as "name=value" with where it came from after a
 # value that is not the default
@@ -1683,7 +1761,8 @@ def test_tuning(program, directory, defaults, kind):
 	check(knobs["preset"] == ("performance", "") and knobs["particles"] == ("512", "(hand)"), f"tuning/potato: {knobs}")
 	check(knobs["shadows"] == ("128", "(preset)"), f"tuning/potato: {knobs}")
 	check(lines[1].startswith("tuning: differs from the defaults: preset=performance ") and "particles=512(hand)" in lines[1]
-		and "aniso=" not in lines[1], f"tuning/potato: {lines[1]!r}")
+		and ("aniso=" in lines[1]) == (DEFAULTS[kind].get("display.anisotropic_filtering", "0") != "0"),
+		f"tuning/potato: {lines[1]!r}")
 	# (potato sets knobs here: nothing to own up to)
 	check(not any("changes nothing" in line for line in lines), f"tuning/potato: {lines}")
 	# (each potato knob this build has is at the preset's value but the one set by hand)
@@ -2234,13 +2313,76 @@ def test_rows_clips(program, directory, kind):
 	rows = row_values(output)
 	check(rows["clips.enabled"][0] == "UNAVAILABLE" and rows["clips.seconds"][0] == "UNAVAILABLE",
 		f"rows/clips unavailable: {rows}")
-	check("clips.enabled.note=CLIPS: NOT ON THIS SYSTEM|1" in output and
-		"clips.seconds.note=CLIPS: NOT ON THIS SYSTEM|1" in output, f"rows/clips unavailable: {output}")
+	check("clips.enabled.note=CLIPS: NOT AVAILABLE|1" in output and
+		"clips.seconds.note=CLIPS: NOT AVAILABLE|1" in output, f"rows/clips unavailable: {output}")
 	text = case.text()
 	case.run("rows", "change", "clips.enabled", "1", environment_extra=unavailable)
 	check(case.text() == text, "rows/clips unavailable: a step wrote the file")
 	_, output = case.run("rows", "change", "clips.enabled", "1")
 	check(row_values(output)["clips.enabled"][0] == "ON", f"rows/clips: {output}")
+
+
+def test_rows_game_list(program, directory, kind):
+	"""The setup screen's GAME LIST (launcher.game_list, its PLAY as rows or
+	a shelf): LIST by default and nothing written for it, a step SHELF and
+	the next LIST again, each written as its word; HALO_LAUNCHER_GAME_LIST
+	decides for a run over the file, and a word it doesn't know is said in
+	the log as the list. Only the builds with the setup screen have the row."""
+	case = Case(program, directory / "rows_game_list")
+	text = fresh_file(case, kind)
+	values, commented = value_lines(text, "game_list")
+	_, output = case.run("rows", "value", "launcher.game_list")
+	rows = row_values(output)
+	if rows.get("launcher.game_list") is None:
+		check(kind in ("android", "console"), f"rows/game_list/{kind}: no GAME LIST row")
+		return
+	check(not values and commented == ['# game_list = "list"'], f"rows/game_list/{kind}: new file has {values} {commented}")
+	shown, now, default, count = rows["launcher.game_list"]
+	check(shown == "LIST" and now == default and count == 2, f"rows/game_list/{kind}: {rows}")
+	_, output = case.run("rows", "change", "launcher.game_list", "1")
+	check(row_values(output)["launcher.game_list"][0] == "SHELF", f"rows/game_list/{kind}: step: {output}")
+	check(value_lines(case.text(), "game_list")[0] == ['game_list = "shelf"'], f"rows/game_list/{kind}: not written")
+	check(case.get("launcher.game_list")[0]["launcher.game_list"] == "shelf", f"rows/game_list/{kind}: not read back")
+	values, _ = case.run("get", "launcher.game_list", environment_extra={"HALO_LAUNCHER_GAME_LIST": "list"})
+	check(values["launcher.game_list"] == "list", f"rows/game_list/{kind}: the variable: {values}")
+	_, output = case.run("rows", "change", "launcher.game_list", "1")
+	check(row_values(output)["launcher.game_list"][0] == "LIST", f"rows/game_list/{kind}: step back: {output}")
+	check(value_lines(case.text(), "game_list")[0] == ['game_list = "list"'], f"rows/game_list/{kind}: back not written")
+	# (another word: said in the log, and PLAY stays the list, launcher.c's shelf_shown)
+	case.path.write_text(case.text().replace('game_list = "list"', 'game_list = "grid"'))
+	_, output = case.get("launcher.game_list")
+	check('launcher.game_list = "grid" is not "list" or "shelf"; using "list"' in output,
+		f"rows/game_list/{kind}: an unknown word: {output}")
+
+
+def test_rows_title_override(program, directory, kind):
+	"""A setting a title holds for the session (title_overrides.c's table,
+	config_override): ANTI-ALIASING shows the value in effect, can't be
+	stepped, chosen, accepted or reset meanwhile, says why in its note, and
+	config.toml is never written; cleared, the player's value is back."""
+	case = Case(program, directory / "rows_title_override")
+	fresh_file(case, kind)
+	case.path.write_text(case.text().replace('# anti_aliasing = ', 'anti_aliasing = "msaa4x"\n# anti_aliasing = ', 1))
+	text = case.text()
+	_, output = case.run("rows", "value", "display.anti_aliasing")
+	rows = row_values(output)
+	if rows.get("display.anti_aliasing") is None:
+		# (a build without the row: the consoles')
+		return
+	check(rows["display.anti_aliasing"][0] == "MSAA 4X", f"rows/title override: {rows}")
+	_, output = case.run("rows", "override", "display.anti_aliasing", "off", "OFF IN SPV3 ON THIS RENDERER",
+		"change", "display.anti_aliasing", "1", "choose", "display.anti_aliasing", "1",
+		"page", "display.anti_aliasing:2:0", "reset", "display.anti_aliasing", "note", "display.anti_aliasing")
+	rows = row_values(output)
+	check(rows["display.anti_aliasing"][0] == "OFF", f"rows/title override: {output}")
+	check("display.anti_aliasing.accept=0" in output and "choose=0" in output, f"rows/title override: {output}")
+	check("display.anti_aliasing.note=ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER|1" in output,
+		f"rows/title override: {output}")
+	check(case.text() == text, "rows/title override: config.toml was written")
+	_, output = case.run("rows", "override", "display.anti_aliasing", "off", "OFF IN SPV3 ON THIS RENDERER",
+		"clear", "display.anti_aliasing", "note", "display.anti_aliasing")
+	check(row_values(output)["display.anti_aliasing"][0] == "MSAA 4X", f"rows/title override cleared: {output}")
+	check("display.anti_aliasing.note=|0" in output, f"rows/title override cleared: {output}")
 
 
 def test_rows_preset_accept(program, directory, kind):
@@ -2278,10 +2420,11 @@ def test_rows_preset_accept(program, directory, kind):
 	case = case_with("performance", {"display.preset": '"performance"'})
 	_, output = case.run("rows", "value", "display.lighting")
 	enhanced = row_values(output)["display.lighting"][2]
-	# (CUSTOM where Performance turns the light effects off: not on Android
-	# and the consoles, which have none)
+	# (CUSTOM where Performance turns the light effects off: not on the
+	# consoles, which have none)
 	custom = row_values(output)["display.lighting"][0] == "CUSTOM"
-	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink")), f"accept/performance: {output}")
+	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink", "android")),
+		f"accept/performance: {output}")
 	_, output = case.run("rows", "choose", "display.lighting", str(enhanced))
 	check("choose=1" in output and row_values(output)["display.lighting"][0] == "ENHANCED", f"accept/enhanced: {output}")
 	check(file_values(case, "display.lighting")["display.lighting"] == '"enhanced"', f"accept/enhanced: {case.text()}")
@@ -2291,6 +2434,25 @@ def test_rows_preset_accept(program, directory, kind):
 	check(row_values(output)["display.lighting"][0] == "ENHANCED" and
 		row_values(output)["display.preset"][0] == ("CUSTOM" if custom else "PERFORMANCE"),
 		f"accept/enhanced next start: {output}")
+	# (XBOX's file, a setting it sets put back at its default by hand: the
+	# default written, not reset to XBOX's value, and PRESET then CUSTOM)
+	case = case_with("xbox_hand", {"display.preset": '"xbox"'})
+	_, hand = case.run("rows", "value", "display.preset", "display.shadow_resolution")
+	shadows = row_values(hand).get("display.shadow_resolution")
+	if shadows and row_values(hand)["display.preset"][0] == "XBOX" and shadows[1] != shadows[2]:
+		_, hand = case.run("rows", "page", f"display.shadow_resolution:{shadows[2]}:0")
+		check("display.shadow_resolution.accept=1" in hand and
+			file_values(case, "display.shadow_resolution")["display.shadow_resolution"] is not None,
+			f"accept/xbox by hand: {hand} {case.text()}")
+		# (and so at the next start)
+		_, hand = case.run("rows", "value", "display.preset", "display.shadow_resolution")
+		check(row_values(hand)["display.shadow_resolution"][1] == shadows[2] and
+			row_values(hand)["display.preset"][0] == "CUSTOM", f"accept/xbox by hand, next start: {hand}")
+		# (and DEFAULTS' (defaulted): back to following XBOX)
+		_, hand = case.run("rows", "page", f"display.shadow_resolution:{shadows[2]}:1", "value",
+			"display.preset", "display.shadow_resolution")
+		check("display.shadow_resolution.accept=2" in hand and
+			row_values(hand)["display.preset"][0] == "XBOX", f"accept/xbox defaulted: {hand}")
 	# (CUSTOM: nothing written)
 	case = case_with("custom", None)
 	before = case.text()
@@ -2723,8 +2885,8 @@ def test_audio_spatial(program, directory, defaults, kind):
 def test_rows_downloads(program, directory, kind):
 	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
 	playlists' maps, and a pick writes network.map_downloads alone; FROM
-	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, off by
-	default; network.playlist_downloads has none."""
+	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, ASK by
+	default (asked once, the first time); network.playlist_downloads has none."""
 	case = Case(program, directory / "rows_downloads")
 	text = fresh_file(case, kind)
 	_, output = case.run("rows", "value", "network.map_downloads", "network.map_downloads_from_host",
@@ -2735,7 +2897,7 @@ def test_rows_downloads(program, directory, kind):
 		return
 	check(rows["network.map_downloads"] == ("ASK", 0, 0, 3), f"rows/downloads: {rows}")
 	if rows["network.map_downloads_from_host"]:
-		check(rows["network.map_downloads_from_host"] == ("OFF", 0, 0, 3), f"rows/downloads: from host {rows}")
+		check(rows["network.map_downloads_from_host"] == ("ASK", 1, 1, 3), f"rows/downloads: from host {rows}")
 	# (a step: the older line commented out where it is, the choice decides)
 	older = with_lines(text, {"network.playlist_downloads": '"never"'})
 	case.path.write_text(older)
@@ -2829,12 +2991,79 @@ def test_frame_rate(program, directory, defaults, kind):
 			f"{label}: reset")
 
 
+def test_steamdeck_rows(program, directory, kind):
+	"""The Steam Deck build's own rows (configure.py --steam-deck): FRAME
+	RATE has the Deck's slider rates (30 (XBOX), 40, 45, 60, 90 (OLED),
+	DISPLAY) with DISPLAY its default; MENU FRAME RATE (tuning.menu_fps) is
+	30 and FRAME WAIT (tuning.frame_wait) SLEEP; a pick of 40 writes
+	display.max_fps 40, and OFF tuning.menu_fps 0."""
+	case = Case(program, directory / "steamdeck_rows")
+	fresh_file(case, "desktop")
+	_, output = case.run("rows", "value", "display.max_fps", "tuning.menu_fps", "tuning.frame_wait")
+	rows = row_values(output)
+	check(rows["display.max_fps"] == ("DISPLAY", 5, 5, 6), f"steamdeck/frame: {rows}")
+	check(rows["tuning.menu_fps"] == ("30", 1, 1, 4), f"steamdeck/menus: {rows}")
+	check(rows["tuning.frame_wait"] and rows["tuning.frame_wait"][0] == "SLEEP", f"steamdeck/wait: {rows}")
+	_, output = case.run("rows", "choose", "display.max_fps", "1", "choose", "tuning.menu_fps", "0")
+	check("\nmax_fps = 40" in case.text() and "\nmenu_fps = 0" in case.text(), f"steamdeck/picks: {output}")
+
+
+def test_steamdeck_lcd_rows(program, directory, kind):
+	"""The LCD Deck (board "Jupiter", HALO_STEAM_DECK_BOARD) is 60 Hz and
+	SDR: FRAME RATE has no 90 there and HDR no HDR DISPLAY, and a file's 90
+	and HDR DISPLAY (an OLED Deck's) run as 60 and TONE MAPPED, quietly and
+	for the run alone: config.toml keeps them. The OLED Deck ("Galileo") and
+	a machine that isn't a Deck keep every choice and the file's values."""
+	def lists(case, board):
+		_, output = case.run("rows", "valuelists", environment_extra={"HALO_STEAM_DECK_BOARD": board})
+		return dict(re.findall(r"^(display\.max_fps|display\.hdr)\.rowvalues=(.*)$", output, re.M))
+
+	def shown(case, board):
+		extra = {"HALO_STEAM_DECK_BOARD": board}
+		values, _ = case.run("get", "display.max_fps", "display.hdr", "display.hdr_output", environment_extra=extra)
+		_, output = case.run("rows", "value", "display.max_fps", "display.hdr", environment_extra=extra)
+		return values, row_values(output)
+
+	every_rate, every_hdr = "30|40|45|60|90|0", "off|tone_mapped|hdr_display"
+	case = Case(program, directory / "steamdeck_lcd_fresh")
+	fresh_file(case, "desktop")
+	for board, rates, hdr in (("Jupiter", "30|40|45|60|0", "off|tone_mapped"), ("Galileo", every_rate, every_hdr),
+			("", every_rate, every_hdr)):
+		label = f"steamdeck/{board or 'no deck'}"
+		check(lists(case, board) == {"display.max_fps": rates, "display.hdr": hdr},
+			f"{label}: {lists(case, board)}")
+		_, rows = shown(case, board)
+		count = rates.count("|") + 1
+		check(rows["display.max_fps"] == ("DISPLAY", count - 1, count - 1, count), f"{label}/fresh: {rows}")
+	# (an OLED Deck's file)
+	case = Case(program, directory / "steamdeck_lcd_oled_file")
+	fresh_file(case, "desktop")
+	case.path.write_text(with_lines(case.text(),
+		{"display.max_fps": "90", "display.hdr": "true", "display.hdr_output": "true"}))
+	before = case.text()
+	values, rows = shown(case, "Jupiter")
+	check((values["display.max_fps"], values["display.hdr_output"]) == ("60", "false"), f"steamdeck/lcd file: {values}")
+	check(rows["display.max_fps"][:2] == ("60", 3) and rows["display.hdr"][:2] == ("TONE MAPPED", 1),
+		f"steamdeck/lcd file rows: {rows}")
+	check(case.text() == before, "steamdeck/lcd file: config.toml written")
+	for board in ("Galileo", ""):
+		values, rows = shown(case, board)
+		check((values["display.max_fps"], values["display.hdr_output"]) == ("90", "true"),
+			f"steamdeck/{board or 'no deck'} file: {values}")
+		check(rows["display.max_fps"][:2] == ("90 (OLED)", 4) and rows["display.hdr"][:2] == ("HDR DISPLAY", 2),
+			f"steamdeck/{board or 'no deck'} file rows: {rows}")
+	# (a pick on the LCD Deck is written as on any other)
+	_, output = case.run("rows", "choose", "display.max_fps", "1", environment_extra={"HALO_STEAM_DECK_BOARD": "Jupiter"})
+	check(re.search(r"^max_fps = 40$", case.text(), re.M), f"steamdeck/lcd pick: {output}")
+
+
 def test_rows_frame_rate(program, directory, kind):
-	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED) shows 30 for
-	an older file's display.interpolation off while display.max_fps isn't
-	set; a pick writes display.max_fps alone, and smooth motion follows it.
-	Its DEFAULTS give DISPLAY, written where the older setting would show 30
-	without it. SMOOTH MOTION has no row."""
+	"""FRAME RATE (30 (XBOX), 60, 120, 144, DISPLAY, UNLIMITED; Android's
+	with 40, 45 and 90 too, #4694) shows 30 for an older file's
+	display.interpolation off while display.max_fps isn't set; a pick writes
+	display.max_fps alone, and smooth motion follows it. Its DEFAULTS give
+	DISPLAY, written where the older setting would show 30 without it.
+	SMOOTH MOTION has no row."""
 	case = Case(program, directory / "rows_frame")
 	text = fresh_file(case, kind)
 	_, output = case.run("rows", "value", "display.max_fps", "display.interpolation")
@@ -2846,7 +3075,9 @@ def test_rows_frame_rate(program, directory, kind):
 	if kind == "console":
 		check(rows["display.max_fps"] == ("DISPLAY", 1, 1, 2), f"rows/frame: {rows}")
 		return
-	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
+	# (where DISPLAY is, of how many, and the one a step from 30 gives)
+	display, count, step = (7, 9, "40") if kind == "android" else (4, 6, "60")
+	check(rows["display.max_fps"] == ("DISPLAY", display, display, count), f"rows/frame: {rows}")
 	# (30 picked: display.max_fps 30 alone, the game's own frames)
 	_, output = case.run("rows", "choose", "display.max_fps", "0")
 	check(row_values(output)["display.max_fps"][:2] == ("30 (XBOX)", 0) and "\nmax_fps = 30" in case.text() and
@@ -2856,22 +3087,22 @@ def test_rows_frame_rate(program, directory, kind):
 	older = with_lines(text, {"display.interpolation": "false"})
 	case.path.write_text(older)
 	_, output = case.run("rows", "value", "display.max_fps")
-	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, 4, 6), f"rows/frame: older {output}")
+	check(row_values(output)["display.max_fps"] == ("30 (XBOX)", 0, display, count), f"rows/frame: older {output}")
 	_, output = case.run("rows", "change", "display.max_fps", "1")
-	check(row_values(output)["display.max_fps"][:2] == ("60", 1) and "\nmax_fps = 60" in case.text() and
+	check(row_values(output)["display.max_fps"][:2] == (step, 1) and f"\nmax_fps = {step}" in case.text() and
 		"\n# interpolation = true" in case.text() and interpolation_of(case) == 1 and pending(case)[0] == 0,
 		f"rows/frame: older step {output}")
 	# (DEFAULTS, or DISPLAY picked, over the older file: DISPLAY, the older
 	# line commented out where it is)
 	for defaulted, accepted in (("1", "2"), ("0", "2")):
 		case.path.write_text(older)
-		_, output = case.run("rows", "page", f"display.max_fps:4:{defaulted}", "value", "display.max_fps")
-		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", 4)
+		_, output = case.run("rows", "page", f"display.max_fps:{display}:{defaulted}", "value", "display.max_fps")
+		check(f"display.max_fps.accept={accepted}" in output and row_values(output)["display.max_fps"][:2] == ("DISPLAY", display)
 			and not re.search(r"^(?:max_fps|interpolation) = ", case.text(), re.M) and interpolation_of(case) == 1,
 			f"rows/frame: defaults {defaulted} {output}")
 	# (DEFAULTS over a new file's 30: reset, as other rows are)
 	case.path.write_text(with_lines(text, {"display.max_fps": "30"}))
-	_, output = case.run("rows", "page", "display.max_fps:4:1", "value", "display.max_fps")
+	_, output = case.run("rows", "page", f"display.max_fps:{display}:1", "value", "display.max_fps")
 	check("display.max_fps.accept=2" in output and not re.search(r"^max_fps = ", case.text(), re.M) and
 		interpolation_of(case) == 1, f"rows/frame: defaults {output}")
 	# (a number the row doesn't list, from an older version: shown as it is)
@@ -3228,7 +3459,8 @@ def test_lighting(program, directory, defaults, kind):
 	if kind == "server":
 		check(not lines and "\n# lighting = " not in case.text(), f"lighting/server: {lines}")
 		return
-	effects = kind not in ("android", "console")
+	# (Android's: with bgfx, asked at run time, lighting_config.c)
+	effects = kind != "console"
 	check('\n# lighting = "enhanced"\n' in case.text(), "lighting: not in a new file")
 	check(values == {"display.lighting": "enhanced", "display.doors_block_light": "true",
 		"display.per_pixel_lighting": "false"}, f"lighting: {values}")
@@ -3673,9 +3905,10 @@ def test_rows_all(program, directory, kind):
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "value", key)
 		page_row = row_values(output).get(key)
-		_, output = case.run("rows", *(["allstep", key, "1"] * 50))
+		# (enough steps to come round: the mouse's sensitivities have 80)
+		_, output = case.run("rows", *(["allstep", key, "1"] * 100))
 		shown = re.findall(rf"^{re.escape(key)}\.allvalue=(.*)$", output, re.M)
-		check(len(shown) == 50 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		check(len(shown) == 100 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
 		check(listed[key][2] in shown, f"all/{kind}/{key}: its values don't come round to {listed[key][2]}: {shown}")
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "allstep", key, "1")
@@ -3743,7 +3976,7 @@ def menus_rows():
 				rows.append(("widgets", row[4], row[1], f"controls_setup/{view}"))
 	# (the overlay's pages, menu_screens.c's lists, and Delta Profile's
 	# privacy rows, profile_screen.c's, which every menu set shows)
-	screens = (ROOT / "port/linux/game/menu_screens.c").read_text()
+	screens = (ROOT / "port/common/ui/game/menu_screens.c").read_text()
 	for name, body in re.findall(r"static char const \*const (\w+)\[\] =\s*\{(.*?)\};", screens, re.S):
 		for key in re.findall(r'"([a-z_]+\.[a-z_0-9]+)"', body):
 			rows.append(("overlay", None, key, name))
@@ -3784,10 +4017,12 @@ VALUE_LISTS_APART = {
 
 
 def menu_controls_lists():
-	"""port/linux/game/menu_controls.c's settings (the overlay's Controls
+	"""port/common/ui/game/menu_controls.c's settings (the overlay's Controls
 	page): key -> its values ("%25:200:5" a percent's, as fractions)"""
-	text = (ROOT / "port/linux/game/menu_controls.c").read_text()
-	macros = dict(re.findall(r'^#define (\w+) "([^"]*)"$', text, re.M))
+	text = (ROOT / "port/common/ui/game/menu_controls.c").read_text()
+	# (a macro's string may go on over lines: "a|b" \ "c")
+	macros = {name: "".join(re.findall(r'"([^"]*)"', value)) for name, value in
+		re.findall(r'^#define (\w+) ((?:\\\n\s*)?"[^"]*"(?: \\\n\s*"[^"]*")*)$', text, re.M)}
 	body = text[text.index("static struct setting const settings[] ="):]
 	body = body[:body.index("\n};")]
 	lists = {}
@@ -3874,6 +4109,12 @@ def test_value_lists_agree(program, directory, kind):
 		numbers = [int(value) for value in values]
 		check(min(numbers) == least and max(numbers) == cap,
 			f"value_lists/{kind}: {key} offers {values}, the build takes {least} to {cap}")
+	# (#2744: a --console-limits build holds 1024 particles at most,
+	# halo_port_capacity.h's HALO_PORT_MAXIMUM_PARTICLES)
+	if "-DHALO_CONSOLE_LIMITS" in DEFINES[kind]:
+		values = homes.get("display.particle_limit", {}).get("settings_rows.c's all")
+		check(bool(values) and max(int(value) for value in values) == 1024,
+			f"value_lists/{kind}: display.particle_limit offers {values}, the build takes 1024 at most")
 
 
 def test_all_table_keys():
@@ -3923,6 +4164,13 @@ def main():
 			except AssertionError as error:
 				print(f"FAIL {kind}: test_old_chupathingy_potato: {error}")
 				failures += 1
+		program = build(arguments.cc, "windows64", directory / "windows64")
+		try:
+			test_windows_renderer_default(program, directory / "windows64" / "cases")
+			print("ok   windows64: test_windows_renderer_default")
+		except AssertionError as error:
+			print(f"FAIL windows64: test_windows_renderer_default: {error}")
+			failures += 1
 		program = build(arguments.cc, "steamlink", directory / "steamlink")
 		try:
 			test_steamlink_preset(program, directory / "steamlink" / "cases")
@@ -3930,13 +4178,19 @@ def main():
 		except AssertionError as error:
 			print(f"FAIL steamlink: test_steamlink_preset: {error}")
 			failures += 1
-		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink"):
+		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "steamdeck"):
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips, test_value_lists_agree):
+				test_rows_all, test_rows_clips, test_rows_title_override, test_value_lists_agree, test_rows_game_list,
+				test_steamdeck_rows, test_steamdeck_lcd_rows):
+				# (the Steam Deck build: a desktop build's rows, but its own
+				# frame rates, which port_settings.py's lists don't have)
+				if (kind == "steamdeck" and test in (test_rows_frame_rate, test_value_lists_agree)) or (
+						kind != "steamdeck" and test in (test_steamdeck_rows, test_steamdeck_lcd_rows)):
+					continue
 				try:
-					test(program, directory / f"{kind}_rows" / "cases", kind)
+					test(program, directory / f"{kind}_rows" / "cases", "desktop" if kind == "steamdeck" else kind)
 					print(f"ok   {kind}: {test.__name__}")
 				except AssertionError as error:
 					print(f"FAIL {kind}: {test.__name__}: {error}")

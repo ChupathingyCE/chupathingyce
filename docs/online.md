@@ -2,13 +2,14 @@
 
 New here? [Playing online](play/playing-online.md) has the short version.
 
-The short version is on the [front page](play/playing-online.md).
-
 ## Playing with other builds
 
 Chupathingy players on every platform always play together.
 
-Chupathingy also plays with OpenCE players when the network versions match. This release plays with OpenCE's network version 44, and still joins their 41 and 43 hosts. The console test builds of November 13 do the same.
+Chupathingy also plays with OpenCE players. Our games show up as network
+version 44, which OpenCE's clients of 44, 45 and 46 all join. We join their
+hosts of 44, 45 and 46, and older ones too. A signed table can follow a new
+OpenCE version without a new download.
 
 Browser builds can't join our games, and we can't join theirs.
 
@@ -35,10 +36,11 @@ Browser builds can't join our games, and we can't join theirs.
 
 | You want to | Do this |
 | --- | --- |
-| Join a game | **Multiplayer → Server Browser** (Online Games in the Xbox menus), pick a game, press **A**. **LB** and **RB** (**Q** and **C** on the keyboard) switch the list: ALL, CHUPATHINGY + PUBLIC (the default: our servers and everyone's public games, without OpenCE's dedicated servers), CHUPATHINGY, and LEGACY (OpenCE's dedicated servers, the empty ones in one row at the end that **A** opens). Or press **Join** on [stats.chupathingy.org](https://stats.chupathingy.org). Co-op games are listed too. A game with a lock has a password: **A** asks for it first. |
-| Host a game | In Online Games, **Y (Create Game)**, or **Multiplayer → Create Game → Internet**, or host on LAN as usual. Your game is listed online by itself, on stats.chupathingy.org and in OpenCE's in-game Server Browser (`public_lobby`/`host_public` under `[network]` in `config.toml` turn that off). |
+| Join a game | **Multiplayer → ONLINE GAMES**, pick a game, press **A**. **LB** and **RB** (**Q** and **C** on the keyboard) switch the list: ALL, CHUPATHINGY + PUBLIC (the default: our servers and everyone's public games, without OpenCE's dedicated servers), CHUPATHINGY, and LEGACY (OpenCE's dedicated servers, the empty ones in one row at the end that **A** opens). Or press **Join** on [stats.chupathingy.org](https://stats.chupathingy.org). Co-op games are listed too. A game with a lock has a password: **A** asks for it first. |
+| Find a game for you | **Multiplayer → FIND GAME**, pick a playlist. In a party, the leader searches for everyone. |
+| Host a game | In ONLINE GAMES, **Y (CREATE GAME)**, or host on LAN from System Link Play as usual. GAME SETUP's **PUBLIC LOBBY** lists your game on stats.chupathingy.org and in OpenCE's in-game Server Browser; **OFF** keeps it to the players you invite (`host_public` under `[network]` in `config.toml` sets where it starts). An online co-op game starts private (`coop_public`). |
 | Invite a friend | Pick the friend in the Delta Guide's FRIENDS, then INVITE TO MY GAME. Or turn on COPY INVITE LINK in Network Setup: when you host, the game copies an invite link (`halo://join/…`). Send it; opening it joins your game. |
-| Join by address | **Multiplayer → Join Game → LAN**, pick **DIRECT IP** at the end of the list (or press **X**), enter the host's address or name under **SERVER ADDRESS**, then **JOIN GAME**. Or type `connect <address>` in the console, or start the game with `--connect <address>`. See [Join by address](#join-by-address). |
+| Join by address | **Multiplayer → System Link Play**, pick **DIRECT IP**, the first row, enter the host's address or name under **SERVER ADDRESS**, then **JOIN GAME**. Or type `connect <address>` in the console, or start the game with `--connect <address>`. See [Join by address](#join-by-address). |
 | Make an account | On [stats.chupathingy.org/profile](https://stats.chupathingy.org/profile), or press **Start** (or **F2** on the keyboard) in Online Games to make one for the player you already are. |
 | Link the game without a browser (Steam Deck, Game Mode) | In Online Games, press **Start** (or **F2** on the keyboard), then pick **LINK PROFILE**. On your phone or computer, go to [stats.chupathingy.org/connect](https://stats.chupathingy.org/connect), enter the code the game shows (or scan its QR code), then press **A** in the game to confirm. |
 | List a game from a build that can't list itself | Sign in on the site, open **Host a Game**, and paste your invite link. |
@@ -79,9 +81,9 @@ System Link finds the games on your own network. **DIRECT IP** joins one it
 can't see: a LAN party across two networks, a VPN, your own server, or a
 friend's game whose port is open.
 
-- **Multiplayer → Join Game → LAN**, then **DIRECT IP**, the last row of the
-  list (or press **X**). In the Xbox menus, which stay as the Xbox had them,
-  use the console's `connect` instead. Enter the
+- **Multiplayer → System Link Play**, then **DIRECT IP**, the first row of
+  the list. In the Xbox menus, which stay as the Xbox had them, use the
+  console's `connect` instead. Enter the
   host's IPv4 address or host name under **SERVER ADDRESS**, with
   `:port` after it if the host isn't on the game's port, 5150. A controller
   gets the on-screen keyboard. **JOIN GAME** joins.
@@ -131,7 +133,12 @@ switch its sections:
 - **RECENT**: Delta players from your last games.
 - **CLAN**: your clan, if you're in one. Clans are made on the site.
 - **SERVICE RECORD**: your stats and medals.
-- **SETTINGS**: the Delta Guide's own settings, and ABOUT.
+- **WORKSHOP**: MCC Workshop maps, once you link Steam. See [mcc.md](mcc.md).
+- **SETTINGS**: the Delta Guide's own settings, in pages: DISPLAY, SOUND,
+  GAME, MODS, GUIDE and ABOUT (and SHADOWRUN while Shadowrun is loaded).
+
+Under the sections, **DISCORD** and **X (TWITTER)** open our Discord server
+and Milenko's X account in your web browser.
 
 Friends, clans and recent players need a Delta profile. Sign in from the
 Delta Guide, or see the table above.
@@ -145,26 +152,30 @@ the link as a QR code for phones.
 
 ## Voice chat
 
-Voice chat is off until you turn it on. Pick PUSH TO TALK or OPEN MIC on
-the VOICE CHAT row of the Delta Guide's SETTINGS. With push to talk, hold **V**,
-or the D-pad right, to talk. **B**, or the D-pad left, switches who hears you: your party,
+Voice chat is push to talk by default on computers and Android since
+0.9.3: you hear others, and you talk while you hold **V**, or the D-pad
+right. The VOICE CHAT row on the SOUND page of the Delta Guide's SETTINGS
+switches between PUSH TO TALK, OPEN MIC and OFF (OFF hears nobody too). **B**, or the D-pad left, switches who hears you: your party,
 your team, players near you, or everyone if the host allows it. Voice goes
 through the game's host and is never recorded. Voice chat works between
-Chupathingy players on Windows, Mac, Linux and Android. Every voice setting
+Chupathingy players on computers and Android. The consoles don't have it yet. Every voice setting
 is in [docs/settings.md](settings.md).
 
 ## Hosting rules
 
 Games you host play like the Xbox by default: no names above heads, no
 follow camera while you wait to respawn, and players keep their team. You can
-allow each one in `config.toml`: `allow_player_names`,
-`allow_follow_camera` and `team_change` under `[network]`
+allow each one in GAME SETUP's **HOST RULES** (PLAYER NAMES, FOLLOW CAMERA and
+TEAM SWITCHING). HOST RULES also has the chat filter, mouse aim assist, the
+180 glitch fix, item respawn, HOST SPECTATES, LEGACY WELCOME and the port. The first three write `allow_player_names`, `allow_follow_camera` and
+`team_change` under `[network]` in `config.toml`
 ([docs/settings.md](settings.md)).
 
 Your game also protects itself while others are in it:
 
 - Hits that look like they went through a wall are written to your log,
   and refused if you turn on `hit_line_of_sight` (off by default for now).
+  In Halo 2 games they're refused by default (`hit_line_of_sight_halo2`).
 - In a public internet game, your own console can't cheat or change the
   game (`host_cheats`). Online Games shows "Host cheats on" when you allow it.
 - The console and cheats can make only so many objects in each game
@@ -187,10 +198,8 @@ Games you host use 2302 (Halo's usual port), or the next free one up to 2306 if 
 
 The campaign can be hosted for friends over the Internet:
 
-1. Multiplayer > **ONLINE CO-OP** (Xbox menus). The map list opens
-   on the campaign's first level; pick a level and a difficulty.
-   Or Multiplayer > **CREATE GAME** > **INTERNET**, and switch the chooser
-   in the top row from MULTIPLAYER to **SINGLEPLAYER**.
+1. Multiplayer > **ONLINE CO-OP**. The map list opens on the campaign's
+   first level; pick a level and a difficulty.
 2. Continue to **Server Setup** (friendly fire, extra enemies, player
    collisions and listing are set there) and start the game.
 

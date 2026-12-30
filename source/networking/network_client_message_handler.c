@@ -215,6 +215,7 @@ int delta_peer_game_host_agreed_mcc_maps(void); /* port/linux/src/delta_peer_gam
 
 /* port/linux/game/network_distributed.c's */
 void network_distributed_handle_message(long machine_index, word const *message, word size);
+boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 
 /* ---------- constants */
@@ -343,7 +344,11 @@ struct message_server_postgame_keep_alive
 
 struct message_server_begin_game
 {
-	long unused;
+	/* port: the host's game time, its low 16 bits (in place of an unused
+	long). The message carries the first two bytes as a short, which on a
+	big-endian machine are a long's high half, so it is a short here */
+	short unused;
+	short pad;
 };
 
 struct message_server_graceful_game_exit_pregame
@@ -523,6 +528,14 @@ boolean network_game_client_handle_message(
 	if (GET_MESSAGE_FLAGS(*message))
 	{
 		network_event("client received client message with invalid flags");
+	}
+	/* port: a host's page of its roster preview (an OpenCE host's, or one of
+	ours), asked for by this client searching (opence_wire.h), taken only
+	from the host asked */
+	else if (message_type == _message_type_packet && network_connection_last_read_was_unreliable() &&
+		((byte *)message)[message_size - 1] == OPENCE_WIRE_PREVIEW_REPLY)
+	{
+		opence_wire_preview_receive(source_address, message, message_size);
 	}
 	/* port: the host sends every message of the game over its connection,
 	only its advertisement and its answer to a ping in datagrams (and the
@@ -759,13 +772,20 @@ boolean network_game_client_handle_message(
 				address */
 				if (network_game_client_address_matches_server(client, source_address))
 				{
+					/* port: OpenCE's lobby kinds (108 to 112), between rounds:
+					its lobby chat and lobby status (network_distributed.h) */
+					if (network_distributed_lobby_message(NONE, message, message_size,
+						!network_connection_last_read_was_unreliable()))
+					{
+						break;
+					}
 #ifdef HALO_GAME_BROWSER
 					/* port: map sharing's (83 to 86), to a map fetch alone
 					(port/linux/game/map_share_client.c); anything else's
 					dropped below, as ever */
 					/* (port: OpenCE's MCC package answer, 104, which this
 					build never asks for: noted and dropped) */
-					if (network_distributed_mcc_share_message(NONE, message, message_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(NONE, message, message_size); })) break; if (__extension__ ({ boolean h2_lobby_info_message(void const *, long); h2_lobby_info_message(message, message_size); })) break;) if (network_distributed_mcc_share_message(NONE, message, message_size))
 						break;
 					if (!map_share_client_message(message, message_size,
 						!network_connection_last_read_was_unreliable()))
@@ -1725,7 +1745,7 @@ static boolean network_game_client_handle_message_server_begin_game(
 			short packet_type = _message_server_begin_game;
 			short packet_version = NETWORK_GAME_MESSAGE_VERSION;
 
-			/* (it decodes 16 bits of its long: the rest zero) */
+			/* (it decodes a short: the pad stays zero) */
 			csmemset(&begin_game, 0, sizeof(begin_game));
 			message_size -= sizeof(word);
 			if (decode_network_game_message(
@@ -1739,7 +1759,7 @@ static boolean network_game_client_handle_message_server_begin_game(
 				/* (a game in progress: the host's time, network_client_manager.c;
 				the message carries 16 bits of it: the rest from the first
 				game update, network_game_client_handle_game_update) */
-				network_game_client_late_join_time = (long)((unsigned long)begin_game.unused & 0xFFFF);
+				network_game_client_late_join_time = (long)(unsigned short)begin_game.unused;
 #ifdef HALO_GAME_BROWSER
 				/* port: a map fetch's machine never loads the game: it stays
 				in the lobby until it leaves (port/linux/game/map_share_client.c) */
@@ -1795,6 +1815,7 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_preg
 				&packet_version,
 				_network_game_packet_class_pregame))
 			{
+				HALO2(if (!__extension__ ({ boolean h3_host_migration_host_leaving(void); h3_host_migration_host_leaving(); }))) /* port (Halo 3 mode, network.host_migration: the next host takes the lobby or the scores over, halo2/h3_host_migration.c) */
 				network_game_client_game_shutdown(client);
 			}
 			else
@@ -2142,6 +2163,7 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_post
 				network_event("failed to decode a message_server_graceful_game_exit_postgame packet (not critical)");
 			}
 
+			HALO2(if (!__extension__ ({ boolean h3_host_migration_host_leaving(void); h3_host_migration_host_leaving(); }))) /* port (Halo 3 mode, network.host_migration: the next host takes the lobby or the scores over, halo2/h3_host_migration.c) */
 			network_game_client_game_shutdown(client);
 		}
 		else

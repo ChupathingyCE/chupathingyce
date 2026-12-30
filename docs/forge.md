@@ -2,11 +2,15 @@
 
 Forge is a layout editor for the multiplayer maps and the campaign missions. You fly the map as a monitor, place, move, turn and delete objects, put down your own spawn points, teleporters and game type objects (CTF flags, hill points, oddball spawns, race checkpoints), place AI characters (from your own campaign maps), and save the result as a layout. A saved layout can then be played as a normal game of any game type.
 
-It's off by default. Turn it on with FORGE in the Delta Guide's SETTINGS, or `game.forge = true` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows FORGE the next time the menus load. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network.
+It's on by default on the computers. Turn it off or on with FORGE in the Delta Guide's SETTINGS, or `game.forge` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows or hides FORGE at once. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network.
+
+Forge isn't in the console builds yet.
+
+On Android, Forge needs a controller: FORGE shows in the Guide's SETTINGS and in the Multiplayer menu while one is in use. The touch controls don't have Forge's buttons yet.
 
 ## Starting from the menus
 
-1. Main menu > MULTIPLAYER > FORGE. FORGE is in the Chupathingy menus (`display.menus = "chupathingy"`, the default); the Xbox menus stay as the Xbox has them.
+1. Main menu > MULTIPLAYER > FORGE. FORGE is in the Chupathingy menus (`display.menus = "chupathingy"`, the default). The Xbox menus have no FORGE row, by design: their Multiplayer menu stays as the Xbox has it. To use Forge with the Xbox menus, switch to the Chupathingy menus, or type `forge start <map>` in the console ([From the console](#from-the-console)).
 
    ![The Multiplayer menu with FORGE](screenshots/forge-multiplayer.jpg)
 
@@ -22,7 +26,7 @@ It's off by default. Turn it on with FORGE in the Delta Guide's SETTINGS, or `ga
 
 ## Building
 
-You start as the monitor. The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
+You start as the monitor, above where you spawned, looking toward the middle of the map. The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
 
 ![The monitor holding a Warthog](screenshots/forge-monitor.jpg)
 
@@ -53,7 +57,7 @@ The keyboard's keys are `controls.forge_*` in `config.toml` (see [settings.md](s
 
 X (E) opens the Forge menu: a narrow panel at the right of the screen, so the map stays in view. Its title and the budget are at the top, then the tabs, the list, a box about the row chosen, and the prompts at its foot. It works like the Delta Guide: LB and RB (Q and E) change the tab, the d-pad (arrows or WASD) moves, A (Enter) chooses, B (Esc) goes back, and the mouse can click rows and prompts. X closes it.
 
-- OBJECT BROWSER: the categories (VEHICLES, WEAPONS, EQUIPMENT, SCENERY, AI, TELEPORTERS, OBJECTIVES, SPAWNING, AI ROUTES, VOLUMES, EFFECTS, DECALS) with how many objects each has. A opens a category, and A on an object places it in your hands. The count at the top right is the budget: 512 objects and markers (`game.forge_objects`, 64 to 512; 256 before).
+- OBJECTS: the categories (VEHICLES, WEAPONS, EQUIPMENT, SCENERY, AI, TELEPORTERS, OBJECTIVES, SPAWNING, AI ROUTES, VOLUMES, EFFECTS, DECALS) with how many objects each has. A opens a category, and A on an object places it in your hands. The count at the top right is the budget: 512 objects and markers (`game.forge_objects`, 64 to 512; 256 before).
 
   ![OBJECTS](screenshots/forge-objects.jpg)
 
@@ -155,6 +159,17 @@ A character placed holds where you put it and fights from there, as before. Its 
 ![A patrol route and a patrol area on Blood Gulch](screenshots/forge-ai-routes.jpg)
 
 What doesn't work yet: a character boards a Banshee but doesn't take off in it. Characters don't take teleporters (the game sends only players through them) or climb ladders. On Hang 'Em High a character going from the ground floor up to the walkways stops below them. Movement is local, as Forge is: nothing of it is sent over the network.
+
+## Halo 3 maps
+
+In Halo 3 mode (`--mode halo3`, the Xbox 360 disc's maps), Forge edits Halo 3's eleven multiplayer maps instead of the Xbox's: Construct, Narrows, The Pit, High Ground, Guardian, Isolation, Valhalla, Epitaph, Sandtrap, Snowbound and Last Resort. The Forge lobby lists them, and `forge start construct`, `forge play construct <layout> ctf` and the layouts work as on any map. Outside Halo 3 mode they aren't offered, and in it the Xbox's maps aren't.
+
+- **Halo 3's own menus:** X opens the map's own Forge screens, not this build's panel: the object creation menu (LB and RB, or left and right, go through Halo 3's seven categories, WEAPONS to GOALS; each object with how many more may be placed and its price; A places, B closes), X there the budget summary (what each category has spent), and with an object held its properties menu. Y goes to this build's LAYOUTS, SKY AND FOG and OPTIONS, which Halo 3's screens don't have. The monitor's HUD is Halo 3's as well: its reticle (on an object, holding one) and the budget meter with the money left. `HALO_H3_FORGE_UI=0` brings back this build's panel.
+- **The palette is the map's own:** the vehicles, weapons, equipment, scenery and teleporters of the map's Halo 3 Forge palette, under Halo 3's names as the map's own strings give them (Fusion Coil, Bubble Shield, Crate, Single...). A kind the map's palette names that no placement of the map makes is made for Forge when the map loads (with Forge on). A kind this build can't make yet isn't offered, and the log says which (the powerups, the machine gun turret carried as a weapon). The four grenades are offered: frag and plasma, and Halo 3's spike and firebomb grenades, which on a Halo 3 multiplayer map are the third and fourth grenade types (picked up as the map's own are, chosen with the switch grenade button, each thrown with its own model and Halo 3's explosion).
+- **The budget is Halo 3's:** each kind costs its price, and the layout's kinds together may cost no more than the map's budget (Construct's is $500). The Forge menu's header and the HUD show it (`Objects 4/512, Budget $18 / $500`), and a kind's box shows its price and how many of it the map allows (`$10 each, 1 of 2 placed`). Past either, the choice is refused and the screen says why. The object count (`game.forge_objects`) holds as well.
+- **Equipment** placed is a pickup as the map's own are: walk over it to carry it, the flashlight's button deploys it. One taken doesn't come back by itself.
+- **No AI characters** on a Halo 3 map: the campaign maps Forge brings characters from are the Xbox's Halo CE missions. The AI, CAMPAIGN VEHICLES and CAMPAIGN OBJECTS categories are empty.
+- **Teleporters:** the Halo 3 pads (Sender Node, Receiver Node, Two-Way Node in TELEPORTERS) take players: the first sender to the first receiver, the second to the second, and two-way nodes in pairs, both ways. Halo 3's own channel setting isn't there yet, so pairs follow the order they were placed in.
 
 ## From the console
 

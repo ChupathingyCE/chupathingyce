@@ -35,6 +35,7 @@ happens again. The dedicated server has none of this.
 #include "build_identity.h"
 #include "crash_report.h"
 #include "port_config.h"
+#include "thread_stop.h" /* a signal stack for each thread: thread_stop_set_started */
 #ifdef HALO_GAME_BROWSER
 #include "browser_http.h"
 #endif
@@ -101,6 +102,48 @@ static char old_crash_log_path[PATH_SIZE];
 static char crash_header[1024];
 static int probe_pipe[2] = { -1, -1 };
 static char alternate_stack[ALTERNATE_STACK_SIZE];
+/* each other thread's own signal stack (crash_thread_stack), freed as the
+thread ends */
+static pthread_key_t thread_stack_key;
+static int thread_stack_key_made;
+
+/* ---------- a signal stack for each thread */
+
+#ifndef HALO_TVOS
+static void crash_thread_stack_free(void *memory)
+{
+	stack_t none;
+
+	memset(&none, 0, sizeof(none));
+	none.ss_flags = SS_DISABLE;
+	sigaltstack(&none, NULL);
+	free(memory);
+}
+
+/* (thread_stop.h's hook: the first thing each of the game's threads does)
+room for the handler after a stack overflow on this thread. A signal stack
+belongs to the thread that set it: with only the first thread's, a worker
+that ran out of stack had nowhere to run the handler and left no report */
+static void crash_thread_stack(void)
+{
+	stack_t stack;
+	void *memory;
+
+	if (!thread_stack_key_made || pthread_getspecific(thread_stack_key))
+		return;
+	memory = malloc(ALTERNATE_STACK_SIZE);
+	if (!memory)
+		return;
+	memset(&stack, 0, sizeof(stack));
+	stack.ss_sp = memory;
+	stack.ss_size = ALTERNATE_STACK_SIZE;
+	if (sigaltstack(&stack, NULL) || pthread_setspecific(thread_stack_key, memory))
+	{
+		crash_thread_stack_free(memory);
+		return;
+	}
+}
+#endif
 
 /* ---------- the report, in the signal handler */
 
@@ -370,10 +413,25 @@ Empty without one */
 static int build_id_note(struct dl_phdr_info *info, size_t size, void *data)
 {
 	char *text = data;
+	uintptr_t here = (uintptr_t)&build_id_note;
 	int index;
 
 	(void)size;
-	/* (the program is the first object: the libraries come after it) */
+	/* (the object this code is in: the program, the first one, on Linux and
+	FreeBSD; the app's libmain.so on Android, where the first is Android's
+	own linker and the report named its build) */
+	for (index = 0; index < info->dlpi_phnum; index++)
+	{
+		uintptr_t start = (uintptr_t)(info->dlpi_addr + info->dlpi_phdr[index].p_vaddr);
+
+		if (info->dlpi_phdr[index].p_type == PT_LOAD && here >= start &&
+			here - start < info->dlpi_phdr[index].p_memsz)
+		{
+			break;
+		}
+	}
+	if (index == info->dlpi_phnum)
+		return 0;
 	for (index = 0; index < info->dlpi_phnum; index++)
 	{
 		const unsigned char *note, *end;
@@ -498,6 +556,10 @@ int posix_crash_install(const char *folder, const char *log_path, const char *ol
 	stack.ss_size = sizeof(alternate_stack);
 	stack.ss_flags = 0;
 	sigaltstack(&stack, NULL);
+	/* (and for each thread started from now on, one of its own) */
+	if (!thread_stack_key_made && !pthread_key_create(&thread_stack_key, crash_thread_stack_free))
+		thread_stack_key_made = 1;
+	thread_stop_set_started(crash_thread_stack);
 #else
 	(void)stack;
 #endif

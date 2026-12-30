@@ -5,7 +5,7 @@ Game type files (server_config.h's struct server_gametype) as the game's own
 gametypes: a base's variant and PC options with a file's settings given to
 them, and back. The dedicated server plays its admin/gametypes files by
 them (server_admin.c), and the game hosts and saves the player's (its save
-folder's gametypes/, port/linux/game/gametype_files.c) by the same code, so
+folder's gametypes/, port/common/content/game/gametype_files.c) by the same code, so
 a file means the same game wherever it is played.
 */
 
@@ -24,6 +24,9 @@ void server_gametype_variant_apply(struct server_gametype const *gametype, struc
 
 /* the game a game type makes: its base's variant and PC options, with its
 settings given to them */
+#ifdef HALO_HALO2
+void server_builtin_variant_halo2(struct game_variant *variant, const char *name);
+#endif
 void server_gametype_variant_build(struct server_gametype const *gametype, struct game_variant *variant,
 	struct game_variant_options *options);
 
@@ -32,13 +35,17 @@ long server_gametype_variant_value(short field, struct game_variant const *varia
 	struct game_variant_options const *options);
 
 /* the gametype's further options (the game modes layer's 16 bytes,
-source/game/game_modes.c) a game type makes: its base's, with its mode and
-hardcore settings given to them; and a base's own value of the mode and
-hardcore settings (SERVER_GAMETYPE_MODE, _HARDCORE) */
+source/game/game_modes.c) a game type makes: its base's, with its mode,
+hardcore and starting grenades settings given to them; and a base's own
+value of those settings (SERVER_GAMETYPE_MODE, _HARDCORE, _FRAG_GRENADES,
+_PLASMA_GRENADES) */
 void server_gametype_mode_options(struct server_gametype const *gametype, unsigned char *modes);
+/* (whether a setting is one of the further options': the mode, Hardcore,
+Headhunter, the starting grenades, a mode's own) */
+boolean server_gametype_field_is_mode_option(short field);
 long server_gametype_base_mode_value(int base, short field);
-/* the mode and hardcore settings of a variant's further options added to a
-captured game type (server_gametype_variant_capture), where they differ from
+/* the mode, hardcore and starting grenades settings of a variant's further
+options added to a captured game type (server_gametype_variant_capture), where they differ from
 its base's */
 void server_gametype_variant_capture_modes(struct server_gametype *gametype, unsigned char const *modes);
 

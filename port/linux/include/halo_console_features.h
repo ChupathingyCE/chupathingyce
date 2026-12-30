@@ -35,10 +35,10 @@ HALO_CONSOLE_MATCH_LIGHT_LIMITS
 	dynamic lights with 13 or more players (or 9 or more with two or more
 	vehicles), no flashlight beams with 5 or more players or 4 or more
 	vehicles, decided at the match's start (port/linux/game/
-	match_light_limits.h, game_engine_build_lighting). Drawing only: the
-	flashlight's toggle, battery and effect run as on every other machine
-	in the game. For a GPU of the original Xbox's size: the desktop builds
-	draw every light
+	match_light_limits.h, game_engine_build_lighting). The dynamic lights
+	are a drawing choice only; the flashlight rule itself (the flashlight
+	off) plays on every build, as retail. For a GPU of the original Xbox's
+	size: the desktop builds draw every dynamic light
 HALO_CONSOLE_WIDGET_POOL_SIZE
 	the menus' widget memory, in bytes, for a console that shows only the
 	Xbox's menus: the desktop's 256 KB is for the PC menus' screens
@@ -55,6 +55,14 @@ HALO_CONSOLE_MAP_LIST_TEXT
 	the original Xbox's 12288 (24 KB for its 128 rows; a row past it keeps
 	its names but not its description, and one without room for its names
 	is left out, both logged). Without it, room for every row's longest
+HALO_CONSOLE_MAP_SWAP_CACHE
+	a big-endian console's copies of each map's tags and structure BSPs as
+	they were swapped to its byte order, kept on its drive the first time
+	the map loads and read in place of the map's on later loads, which then
+	swap nothing (port/console/include/map_swap_cache.h, defined by the
+	console's port; console.map_swap_cache, off by default). A copy that
+	does not match its map, the swap code's version or its own hash is not
+	used, and the map is read and swapped as without it
 HALO_CONSOLE_NO_GUIDE
 	no Guide (port/linux/game/guide.c, over any screen) and no presence
 	sent to the site (browser.c, network.share_presence), their settings
@@ -484,7 +492,7 @@ HALO_CONSOLE_POINT_LEAF_CELLS
 	point past them walks the BSP each time, as it would with no cache
 HALO_CONSOLE_NO_CE_GEARBOX_MAPS
 	no list of the Custom Edition maps made against Halo PC's look
-	(port/linux/game/ce_gearbox_maps.c, about 10 KB of tables): the
+	(port/common/content/game/ce_gearbox_maps.c, about 10 KB of tables): the
 	original Xbox, where every Custom Edition map gets the default look.
 	The file stays in the build and compiles to nothing, so the build's
 	source list needs no change
@@ -529,9 +537,13 @@ HALO_PORT_WIDE_INTERFACE
 HALO_CONSOLE_HOST_PLAYERS
 	the most players a game this console hosts takes, whatever its network
 	tables hold (HALO_CONSOLE_PLAYERS) and whatever Delta says: the original
-	Xbox hosts 16, on LAN or online, and joins games of up to 32 in its
-	builds of 32 (network_server_manager.c's hosted maximum; docs/delta/peer.md,
-	"Platform policy"). Without it a host takes as many as its tables hold
+	Xbox hosts 16 (8 online: HALO_CONSOLE_ONLINE_HOST_PLAYERS) and joins
+	games of up to 32 in its builds of 32 (network_server_manager.c's
+	hosted maximum; docs/delta/peer.md, "Platform policy"). Its host's
+	tables are sized for it too: the hit checks' (network_damage.c), the
+	player slots it gives (network_game_manager.c), and its server's and
+	own client's queues (network_connection.c). Without it a host takes as
+	many as its tables hold
 HALO_CONSOLE_CLIENT_GUARD_TICKS
 	the most ticks a client's frame runs once the spiral guard is on
 	(game_time_client_guard_cap, source/game/game_time.c; 5 without it),
@@ -557,6 +569,20 @@ HALO_CONSOLE_NETWORK_COOP
 	(network_client_message_handler.c). The port builds the co-op layer
 	(port/linux/game/network_coop.c and the coop_*.c beside it). The
 	original Xbox turns it on from its compile line (warthog-xbox's build)
+HALO_CONSOLE_HOST_STATUS
+	a line from the console port in its host's lobby while the host waits
+	for its first player (the Xbox's networked pregame screen's status
+	line, which the wait leaves empty: ui_widget_game_data_input_functions.c),
+	saying who can join: the port's console_host_status_text, NULL for
+	none. The original Xbox turns it on from its compile line, for the
+	games it hosts (warthog-xbox's build)
+HALO_CONSOLE_ONLINE_HOST_PLAYERS
+	the most players a game this console hosts for the internet takes
+	(network_server_manager.c), below its hosting limit
+	(HALO_CONSOLE_HOST_PLAYERS, which a game for System Link alone keeps).
+	The port says whether its games are hosted for the internet
+	(console_host_online). The original Xbox's is 8, the host and 7, from
+	its compile line (warthog-xbox's build)
 HALO_CONSOLE_COOP_PLAYERS
 	the most players of a network co-op game this console plays: a game it
 	hosts takes no more (network_server_manager.c), and it does not join
@@ -776,6 +802,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
+#define HALO_CONSOLE_MAP_SWAP_CACHE 1
 #define HALO_CONSOLE_LOAD_TIMING 1
 #define HALO_CONSOLE_COPY_OVERLAP 1
 #define HALO_CONSOLE_CACHE_FILES_BY_USE 1

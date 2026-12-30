@@ -931,25 +931,25 @@ symbols in this file:
 #include "interface/ui_widget_instance.h"
 #include "saved games/saved_game_files.h"
 #include "saved games/player_profile_list.h" /* port: the profile list's start */
-#ifdef HALO_64BIT
 /* port: (saved games/playlist_profile.h's, whose other prototypes this unit
-declares its own way; the 64-bit build takes no implicit declarations) */
+declares its own way) */
 boolean playlist_profile_get_options(long playlist_profile_index, struct game_variant_options *options);
 boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *modes);
-#endif
 #include "text/unicode.h"
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "halo_console_features.h" /* port: HALO_GUIDE */
 #include "halo_menu_screens.h" /* port: menu_screens_waiting */
 #include "mcc_ui.h"
 #include "mcc_maps.h" /* port: the Workshop item PLAY handed over */
+#include "halo_map_families.h" /* port: map_family_parse */
+#include "mcc_cache.h" /* port: mcc_level_name */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
-#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "spv3_mode.h" /* port: port/common/modes/spv3/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: opensauce_maps_cooperative_level */
 #ifdef HALO_GAME_BROWSER
 #include "lobby_screen.h" /* port: port/linux/game/lobby_screen.c */
@@ -1123,7 +1123,30 @@ static boolean ui_widget_port_map_hostable(
 
 	if (!cache_files_map_host_refused(map_name, message, sizeof(message)))
 		return TRUE;
-	platform_show_message("Halo: map blocked", message);
+	platform_show_message("Map blocked", message);
+	return FALSE;
+}
+
+/* port: whether this machine has the map the player chose (the list has the
+game's thirteen whether their files are in maps or not); if not, the player
+is told which file to copy. A game set on a map that is not there never
+starts: split screen sat at "Loading level...". Only the Xbox's own maps are
+asked about: another family's rows are listed from the files found, and
+their own checks say what they lack in their own words */
+static boolean ui_widget_port_map_installed(
+	char const *map_name)
+{
+	void platform_show_message(char const *title, char const *message);
+	char const *tag_name_strip_path(char const *name); /* (tag_files.h's) */
+	char const *file = tag_name_strip_path(map_name);
+	char family_file[64];
+	char message[192];
+
+	if (mcc_level_name(map_name) || map_family_parse(map_name, family_file, sizeof(family_file)) != _map_family_xbox ||
+		cache_files_map_installed(map_name))
+		return TRUE;
+	snprintf(message, sizeof(message), "You don't have the map %.63s. If you have it, copy %.63s.map into maps.", file, file);
+	platform_show_message("Halo: map missing", message);
 	return FALSE;
 }
 
@@ -1423,6 +1446,63 @@ static struct widget_instance *advanced_controller_option_spinner(
 	while (option_spinner && option_spinner->type != 2)
 		option_spinner = option_spinner->next;
 	return option_spinner;
+}
+
+/* port: Stubbs the Zombie's advanced controller settings. Its list has
+three rows, in its own order: look sensitivity, controller vibration,
+auto-center (its invert is with the thumbsticks in CONTROLLER SETUP, and it
+has no flight stick row). Read as Halo's five, by their places, the
+sensitivity row showed and set invert, the vibration row the sensitivity
+(a sensitivity past 2 has no option there: "<missing string>") and the
+auto-center row the vibration. In Stubbs mode the three rows are read as
+what they are. TRUE once done (Stubbs mode); FALSE for Halo's list. */
+static boolean stubbs_advanced_controller_settings(
+	struct widget_instance *widget,
+	struct player_profile *profile,
+	boolean change)
+{
+	struct widget_instance *list_item;
+	struct widget_instance *option_spinner;
+
+	if (!stubbs_mode_active())
+		return FALSE;
+	/* look sensitivity: 1 to 10 */
+	list_item = widget->child;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+	{
+		long selected_index = option_spinner->parameters.list.selected_index;
+
+		if (selected_index >= 0 && selected_index <= 9)
+			profile->controller_settings.look_sensitivity = (byte)(selected_index + 1);
+	}
+	else
+	{
+		option_spinner->parameters.list.selected_index =
+			profile->controller_settings.look_sensitivity > 0 && profile->controller_settings.look_sensitivity <= 10 ?
+			profile->controller_settings.look_sensitivity - 1 : 0;
+	}
+	/* controller vibration: YES, NO */
+	list_item = list_item->next;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+		profile->controller_settings.vibration_disabled = option_spinner->parameters.list.selected_index == 1;
+	else
+		option_spinner->parameters.list.selected_index = profile->controller_settings.vibration_disabled ? 1 : 0;
+	/* auto-center: YES, NO */
+	list_item = list_item->next;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+		profile->controller_settings.autocenter = option_spinner->parameters.list.selected_index == 0;
+	else
+		option_spinner->parameters.list.selected_index = profile->controller_settings.autocenter ? 0 : 1;
+	return TRUE;
 }
 
 static boolean player_profile_change_advanced_controller_settings(
@@ -1836,12 +1916,21 @@ struct event_handler_globals event_handler_functions =
 
 /* port: the map a campaign level of the menus plays (Stubbs mode's:
 port/linux/game/stubbs_campaign.c) */
+boolean shadowrun_mode_active(void);
+char const *shadowrun_mode_campaign_level(void);
+char const *shadowrun_mode_campaign_row_level(long row);
+short shadowrun_mode_campaign_rows(void);
+
 static char *ui_single_player_level(
 	long level_index)
 {
 	/* (Stubbs's twelve: the last two are past Halo's ten, never read) */
 	if (stubbs_mode_active())
 		return (char *)stubbs_campaign_level_name((short)level_index, NULL);
+	/* port: the Shadowrun prototype's one campaign level, its menus'
+	build's (shadowrun_mode.c): The Artifact (2005), or sp2 (2004) */
+	if (shadowrun_mode_active())
+		return (char *)shadowrun_mode_campaign_row_level(level_index);
 	return event_handler_functions.single_player_levels[level_index];
 }
 
@@ -1858,7 +1947,12 @@ long ui_map_list_lookup(
 
 	if (!map_name)
 		return NONE;
+#ifdef HALO_GUIDE
+	/* (a list not filled yet: a set's view may have no map, the campaign's) */
+	if (!ui_map_list_count_all())
+#else
 	if (!ui_map_list_count())
+#endif
 		ui_map_list_refresh(event_handler_functions.multiplayer_levels);
 	row = ui_map_list_find(map_name);
 	if (row == NONE && strncmp(missing, map_name, sizeof(missing) - 1))
@@ -2431,6 +2525,15 @@ static boolean disable_widget_if_no_xdemos(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+#ifdef HALO_GUIDE
+	/* port: the row is the Xbox's main menu's QUIT on the desktop (ui_widget.c) */
+	{
+		extern boolean ui_widget_main_quit_shown(void);
+
+		if (ui_widget_main_quit_shown())
+			return TRUE;
+	}
+#endif
 	if (!xbox_demos_available())
 	{
 		widget->disabled = TRUE;
@@ -4050,6 +4153,11 @@ static boolean network_game_start_new_server(
 		network_game_accept_remote_connections(FALSE);
 		player_ui_clear_multiplayer_variant();
 		error(2, "failed to initiate a multiplayer game server");
+#ifdef HALO_CONSOLE_HOST_PLAYERS
+		/* port: (a console's: the heap had no room for the server's or its
+		own client's queues; the menus went back with no word) */
+		display_error_text_when_main_menu_loaded(L"Not enough memory to host a game.");
+#endif
 	}
 	return result;
 }
@@ -4483,6 +4591,9 @@ static void playlist_profile_mode_row(
 	long offset,
 	boolean save)
 {
+	/* (MODE's items, in menu_tags.c's order: the mode byte of each, NONE,
+	SWAT, INFECTION and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
+	static byte const mode_items[] = { 0, 1, 2, 3 };
 	byte *modes = player_ui_get_edit_mode_options();
 	struct widget_instance *option_spinner = list_item ? list_item->child : NULL;
 
@@ -4490,6 +4601,24 @@ static void playlist_profile_mode_row(
 		option_spinner = option_spinner->next;
 	if (!option_spinner || !modes)
 		return;
+	if (offset == 0)
+	{
+		short item;
+
+		if (save)
+		{
+			item = option_spinner->parameters.list.selected_index;
+			modes[offset] = mode_items[VALID_INDEX(item, NUMBEROF(mode_items)) ? item : 0];
+			return;
+		}
+		option_spinner->parameters.list.selected_index = 0;
+		for (item = 0; item < (short)NUMBEROF(mode_items); item++)
+		{
+			if (mode_items[item] == modes[offset])
+				option_spinner->parameters.list.selected_index = item;
+		}
+		return;
+	}
 	if (save)
 		modes[offset] = (byte)(option_spinner->parameters.list.selected_index == 1);
 	else
@@ -4837,6 +4966,17 @@ static boolean solo_level_initialize_list_coop(
 	widget->parameters.list.list_items = single_player_level_data;
 	widget->parameters.list.number_of_items = 10;
 	widget->parameters.list.selected_index = PIN(player_ui_get_last_single_player_level_played(0), 0, 9);
+	/* port: the Shadowrun prototype's rows whose maps are there (above) */
+	if (shadowrun_mode_active())
+	{
+		short rows = shadowrun_mode_campaign_rows();
+		short row;
+
+		for (row = 0; row < rows; row++)
+			single_player_level_data[row].available = TRUE;
+		widget->parameters.list.number_of_items = rows;
+		widget->parameters.list.selected_index = PIN(widget->parameters.list.selected_index, 0, rows - 1);
+	}
 	return TRUE;
 }
 
@@ -4853,6 +4993,8 @@ static boolean player_profile_change_advanced_controller_settings(
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3984, widget->type == 3, "expected column list for advanced controller settings widget");
 	if (profile)
 	{
+		if (stubbs_advanced_controller_settings(widget, profile, TRUE)) /* port */
+			return TRUE;
 		list_item = widget->child;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3992, list_item, "expected 'invert joystick' list item");
 		option_spinner = advanced_controller_option_spinner(list_item);
@@ -5354,6 +5496,8 @@ static boolean player_profile_initialize_advanced_controller_settings(
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3844, widget->type == 3, "expected column list for advanced controller settings widget");
 	if (profile)
 	{
+		if (stubbs_advanced_controller_settings(widget, profile, FALSE)) /* port */
+			return TRUE;
 		list_item = widget->child;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3852, list_item, "expected 'invert joystick' list item");
 		option_spinner = advanced_controller_option_spinner(list_item);
@@ -6454,6 +6598,13 @@ static boolean multiplayer_level_select(
 	{
 		return FALSE;
 	}
+	/* port: nor an MCC map that can't be played here: said, and the list
+	stays (mcc_ui.c) */
+	if (!mcc_ui_map_pick(map_name, event ? event->controller_index : 0))
+		return FALSE;
+	/* port: nor a map this machine does not have: said, and the list stays */
+	if (!ui_widget_port_map_installed(map_name))
+		return FALSE;
 	main_set_multiplayer_map_name(map_name);
 	game_engine_override_map_name(map_name);
 	{
@@ -6722,6 +6873,18 @@ static boolean solo_level_initialize_list_single_player(
 #endif
 	}
 #endif
+	/* port: the Shadowrun prototype's rows, only those whose maps are there
+	(its 2005 list names test maps no build has: shadowrun_mode.c), each
+	open */
+	if (shadowrun_mode_active())
+	{
+		short rows = shadowrun_mode_campaign_rows();
+
+		for (level_index = 0; level_index < rows; level_index++)
+			single_player_level_data[level_index].available = TRUE;
+		widget->parameters.list.number_of_items = rows;
+		widget->parameters.list.selected_index = PIN(widget->parameters.list.selected_index, 0, rows - 1);
+	}
 
 	if (persistant_game_data_info.valid == TRUE)
 	{
@@ -6877,6 +7040,7 @@ boolean ui_widget_port_cooperative_level_choose(
 
 	if (!server || !map_name)
 		return FALSE;
+	HALO2({ /* port: a Halo 2 campaign level, in Halo 2 mode (port/linux/game/halo2/h2_campaign.c), or a Halo 3 one in Halo 3 mode (h3_coop.c) */ extern long h2_campaign_level_index(char const *); extern boolean h3_coop_campaign_level(char const *); if (HALO2_MODE() && (h2_campaign_level_index(map_name) != NONE || h3_coop_campaign_level(map_name))) return network_game_server_port_change_cooperative_level(server, map_name, difficulty); })
 	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
 	opensauce_session.c, which the original Xbox's build leaves out) */
 #ifdef HALO_GAME_BROWSER
@@ -6901,16 +7065,23 @@ static boolean console_host_cooperative_shown(
 		!network_game_is_splitscreen_local();
 }
 
-/* a level chosen there: the co-op game set up on it at the difficulty last
-played, and the lobby in Select Map's place, as the gametypes' choice
-opens it (the Xbox's menus have no GAME SETUP). FALSE stays on Select Map */
-static boolean console_host_cooperative_choose(
+#define CONSOLE_COOP_LOBBY_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"
+#define CONSOLE_COOP_DIFFICULTY_SCREEN "ui\\shell\\main_menu\\difficulty_select\\difficulty_select_list_screen"
+#define CONSOLE_COOP_DIFFICULTY_LIST "ui\\shell\\main_menu\\difficulty_select\\difficulty_select_list"
+
+/* the level chosen in ONLINE CO-OP's Select Map, while its difficulty is
+chosen (empty: none) */
+static char console_cooperative_level[128];
+
+/* the co-op game set up on the level at the difficulty, and the lobby in
+the screen's place. FALSE stays where it is */
+static boolean console_host_cooperative_start(
 	struct widget_instance *widget,
 	char const *map_name,
+	short difficulty,
 	boolean *widget_deleted)
 {
-	short difficulty = (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1);
-
 	if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
 	{
 		ui_play_audio_feedback_sound(4);
@@ -6920,9 +7091,76 @@ static boolean console_host_cooperative_choose(
 	SETUP starts co-op so too, menu_functions.c's host_starts_private) */
 	p2p_set_hosting_public(config_boolean("network.coop_public"));
 	ui_play_audio_feedback_sound(2);
-	return ui_widget_port_open(widget,
-		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
-		widget_deleted);
+	return ui_widget_port_open(widget, CONSOLE_COOP_LOBBY_SCREEN, widget_deleted);
+}
+
+/* a level chosen there: the campaign's difficulty screen in Select Map's
+place, as the Xbox's campaign asks it before a level, then the lobby
+(ui_widget_port_console_cooperative_difficulty, below; the Xbox's menus have
+no GAME SETUP). Without the screen, the difficulty last played. FALSE stays
+on Select Map */
+static boolean console_host_cooperative_choose(
+	struct widget_instance *widget,
+	char const *map_name,
+	boolean *widget_deleted)
+{
+	console_cooperative_level[0] = 0;
+	if (!map_name || main_get_solo_level_from_name(map_name) == NONE)
+	{
+		ui_play_audio_feedback_sound(4);
+		return FALSE;
+	}
+	if (tag_loaded(UI_WIDGET_DEFINITION_TAG, CONSOLE_COOP_DIFFICULTY_SCREEN) != NONE)
+	{
+		csstrncpy(console_cooperative_level, map_name, NUMBEROF(console_cooperative_level) - 1);
+		console_cooperative_level[NUMBEROF(console_cooperative_level) - 1] = 0;
+		if (ui_widget_port_open(widget, CONSOLE_COOP_DIFFICULTY_SCREEN, widget_deleted))
+		{
+			ui_play_audio_feedback_sound(2);
+			return TRUE;
+		}
+		console_cooperative_level[0] = 0;
+	}
+	return console_host_cooperative_start(widget, map_name,
+		(short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1), widget_deleted);
+}
+
+/* (ui_widget.c's event_handler_dispatch) A or Start on the difficulty screen
+ONLINE CO-OP opened: the difficulty set as the campaign's screen sets it,
+and the co-op game started on the level chosen, rather than the campaign's
+own handlers (which start a level of one's own). TRUE when it was this */
+boolean ui_widget_port_console_cooperative_difficulty(
+	struct widget_instance *widget,
+	boolean *widget_deleted)
+{
+	long list_tag;
+	struct widget_instance *list;
+	char map_name[NUMBEROF(console_cooperative_level)];
+	short difficulty;
+
+	if (!console_cooperative_level[0])
+		return FALSE;
+	/* (the difficulty screen as a co-op game's host: a campaign of one's
+	own, with no server, has the screen as it was) */
+	if (!global_network_game_server_get() || network_game_is_splitscreen_local())
+	{
+		console_cooperative_level[0] = 0;
+		return FALSE;
+	}
+	list_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, CONSOLE_COOP_DIFFICULTY_LIST);
+	for (list = widget; list && list->definition_tag_index != list_tag; list = list->parent)
+		;
+	if (list_tag == NONE || !list)
+		return FALSE;
+	difficulty = list->parameters.list.selected_index;
+	if (difficulty < 0 || difficulty >= NUMBER_OF_GAME_DIFFICULTY_LEVELS)
+		return FALSE;
+	csstrncpy(map_name, console_cooperative_level, NUMBEROF(map_name) - 1);
+	map_name[NUMBEROF(map_name) - 1] = 0;
+	main_set_difficulty(difficulty);
+	if (console_host_cooperative_start(widget, map_name, difficulty, widget_deleted))
+		console_cooperative_level[0] = 0;
+	return TRUE;
 }
 #endif
 

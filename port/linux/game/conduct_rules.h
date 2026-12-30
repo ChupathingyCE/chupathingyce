@@ -1,7 +1,7 @@
 /*
 CONDUCT_RULES.H
 
-A dedicated server's betrayal and AFK limits (port/linux/host/server_conduct.c,
+A dedicated server's betrayal and AFK limits (port/common/server/host/server_conduct.c,
 server/docs/moderation.md), the parts that need no game to decide: when a
 player's betrayals in a game earn a warning or a kick, whether an automatic
 kick is a player's second in a day (then a short ban), whether a player's
@@ -31,6 +31,8 @@ enum
 {
 	/* the most a limit may be set to: betrayals in a game, idle minutes */
 	CONDUCT_MAXIMUM_BETRAYALS = 100,
+	/* ... and hits on teammates in a game */
+	CONDUCT_MAXIMUM_TEAM_HITS = 1000,
 	CONDUCT_MAXIMUM_AFK_MINUTES = 120,
 	/* a second automatic kick within this long is a ban of this long */
 	CONDUCT_REPEAT_SECONDS = 24 * 60 * 60,

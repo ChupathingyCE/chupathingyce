@@ -222,7 +222,7 @@ enum delta_capability
 	support */
 	_delta_capability_mcc_maps = 24,
 	/* the game modes layer (docs/modes.md): OpenCE's game types played by
-	their version 35 rules (SWAT, Hardcore; Gun Game and Infection to come)
+	their version 35 rules (SWAT, Hardcore, Gun Game, Infection)
 	on a Delta machine. Which of them a machine plays rides in its HELLO's
 	and WELCOME's modes field (one bit a mode), so one bit serves them all.
 	Room-wide for a game of one of them: a host playing one drops every
@@ -267,8 +267,33 @@ enum delta_capability
 	player's game with Lua; a machine without it gets the line as the
 	server's chat line, as before */
 	_delta_capability_script_rcon = 30,
+	/* the Shadowrun prototype's game type (port/linux/game/shadowrun_network.c):
+	its host's round, money and magic (SHADOWRUN_STATE) and a client's
+	purchases and magic selections (SHADOWRUN_REQUEST). Offered only by a
+	machine in Shadowrun mode (its handlers set); any other offers nothing
+	and its messages are unchanged (docs/delta/registry.md: 31, messages 46
+	and 47) */
+	_delta_capability_shadowrun = 31,
 
 	NUMBER_OF_DELTA_CAPABILITIES
+};
+
+/* The second capability word: bits 32 to 63, carried in HELLO's and
+WELCOME's trailing bytes and after ROSTER's entries (docs/delta/peer.md,
+The second capability word). A value here is the bit's place in the second
+word (bit 32 is 0). Every one is a proposal (docs/delta/registry.md): no
+build offers them yet */
+enum delta_capability_2
+{
+	/* (32) Halo 1 on Delta: shots as fire events, the host decides every
+	hit (#4116) */
+	_delta_capability_2_fire_events = 0,
+	/* (33) Halo 1 on Delta: unit states as the fields that changed (#4228) */
+	_delta_capability_2_unit_changes = 1,
+	/* (34) the bandwidth and relevance module's budget (#4227) */
+	_delta_capability_2_bandwidth = 2,
+
+	NUMBER_OF_DELTA_CAPABILITIES_2
 };
 
 /* The platform registry: one byte in every machine's platform key. A
@@ -805,8 +830,10 @@ alone), or last (alive alone) */
 local override's), oldest first, into facts (at most count): how many */
 int delta_legacy_layouts(struct delta_layout_fact *facts, int count);
 
-/* the largest document, and signed table */
-#define DELTA_LEGACY_DOCUMENT_SIZE 16384
+/* the largest document, and signed table. 64 KB from this build; builds
+before it read 16 KB, so tables are published at 16 KB or less
+(tools/delta_table.py's PUBLISH_SIZE) until those builds are gone */
+#define DELTA_LEGACY_DOCUMENT_SIZE 65536
 #define DELTA_LEGACY_SIGNED_SIZE (128 + 1 + DELTA_LEGACY_DOCUMENT_SIZE)
 /* the stack delta_legacy_refresh needs beyond the HTTPS client's (the
 document, its answer's headers and the signature's) */

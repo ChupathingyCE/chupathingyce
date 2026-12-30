@@ -30,6 +30,9 @@ it did before the console had the file.
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 #include "packaged_install.h"
 #include "config_template_repair.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #endif
 
 #include <time.h>
@@ -39,6 +42,7 @@ it did before the console had the file.
 #include <SDL3/SDL.h>
 #endif
 #include <ctype.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -106,13 +110,22 @@ enum
 	display, the sound, the controls and the like, are left out of its file;
 	an older file's lines and the environment still set them, as before */
 	_platform_server = 32,
-	/* (of the GL-layer consoles, only the Xbox 360: its present blit is the
-	one that applies display.gamma for now) */
+	/* (of the GL-layer consoles, only the Xbox 360: of theirs, its present
+	blit is the one that applies display.gamma for now) */
 	_platform_xbox360 = 64,
 	/* a setting a newer one took the place of, read for older files: left
 	out of a new file and never added to an older one, while an older file's
 	line and the environment variable still set it, as the server's are */
 	_platform_old = 128,
+	/* a game mode's own (Shadowrun mode's): left out of a new file and never
+	added to an older one, but written as any other once it is changed (its
+	settings page), so a player who never plays the mode has none of it */
+	_platform_when_used = 256,
+	/* read and written (config_write adds its line, and its section), but
+	never listed in a new file nor added to an older one: Halo 2 and Halo 3
+	modes' own controls, which a Halo player's file need not show, and test
+	switches set through their environment variable */
+	_platform_unlisted = 512,
 };
 
 /* where display.glow "shafts" draws the sun's light shafts: where
@@ -145,6 +158,14 @@ struct config_setting
 	unsigned platforms;
 	const char *comment;
 };
+
+/* the Steam Deck build (configure.py --steam-deck) draws the Deck's own
+1280x800, docked too: gamescope scales it to the TV */
+#ifdef HALO_STEAM_DECK
+#define DEFAULT_RESOLUTION "\"1280x800\""
+#else
+#define DEFAULT_RESOLUTION "\"native\""
+#endif
 
 /* macOS starts in a window, as its games do */
 #ifdef __APPLE__
@@ -299,6 +320,47 @@ dedicated server keeps waiting for a second player: it never needs this. */
 #define DEFAULT_START_ALONE "true"
 #endif
 
+/* the console builds (the original Xbox, the Xbox 360, the Wii U, the
+Switch, the other ports of console_build.py) and the Steam Link, whose
+defaults below stay as they were */
+#if defined(HALO_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER) || defined(HALO_SWITCH_CONSOLE) || \
+	defined(HALO_WIIU_CONSOLE) || defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || \
+	defined(HALO_STEAMLINK)
+#define CONSOLE_DEFAULTS 1
+#endif
+
+/* Forge (game.forge) on by default on the computers since v0.9.3: FORGE in
+the Multiplayer menu. The consoles and the server keep it off */
+#if defined(CONSOLE_DEFAULTS) || defined(HALO_SERVER)
+#define DEFAULT_FORGE "false"
+#else
+#define DEFAULT_FORGE "true"
+#endif
+
+/* voice chat (audio.voice_chat): push to talk by default since v0.9.3, so
+that other players are heard and nothing is sent until the player holds the
+talk key. "off" also hears nobody. The consoles and the server keep it off */
+#if defined(CONSOLE_DEFAULTS) || defined(HALO_SERVER)
+#define DEFAULT_VOICE_CHAT "\"off\""
+#else
+#define DEFAULT_VOICE_CHAT "\"push_to_talk\""
+#endif
+
+/* the 64-bit computers' sharper textures since v0.9.3: anisotropic
+filtering at 16X and every model at full detail at any distance, which the
+Xbox had neither of. On an M-series Mac at 1920x1080 neither cost anything
+the frame times could show, on bgfx (Metal) or OpenGL, at b30's start or
+a10's first fight. The 32-bit builds, for older computers, Android, the
+consoles and the server keep the Xbox's (the Xbox preset sets them back,
+Performance as well) */
+#if defined(HALO_64BIT) && !defined(HALO_ANDROID) && !defined(HALO_SERVER) && !defined(CONSOLE_DEFAULTS)
+#define DEFAULT_ANISOTROPIC_FILTERING "16"
+#define DEFAULT_FULL_MODEL_DETAIL "true"
+#else
+#define DEFAULT_ANISOTROPIC_FILTERING "0"
+#define DEFAULT_FULL_MODEL_DETAIL "false"
+#endif
+
 /* What draws the Chupathingy menus' Video, Audio and Network Setup and
 Delta Privacy: the overlay where the build has it (the Guide's builds,
 menu_screens.c), the pages of widgets elsewhere (the consoles, which show
@@ -414,9 +476,13 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_old,
 		"Used when display.mode is empty. true starts borderless.\n"
 		"false starts in a window. F11 switches." },
-	{ "display.resolution", _config_string, "\"native\"", "HALO_RESOLUTION", _environment_value, _platform_desktop,
+	{ "display.resolution", _config_string, DEFAULT_RESOLUTION, "HALO_RESOLUTION", _environment_value, _platform_desktop,
 		"The resolution in fullscreen and borderless. \"native\" uses the\n"
-		"display's own. Or give a size, like \"1920x1080\". The smallest is 640x480." },
+		"display's own. Or give a size, like \"1920x1080\". The smallest is 640x480."
+#ifdef HALO_STEAM_DECK
+		"\nThe Steam Deck build draws 1280x800, the Deck's screen, on a TV too."
+#endif
+		},
 	{ "display.refresh_rate", _config_real, "0.0", "HALO_REFRESH_RATE", _environment_value, _platform_desktop,
 		"Fullscreen's refresh rate in Hz (the nearest the display has at the\n"
 		"resolution). 0 keeps the display's own. Windows and X11 only: Wayland,\n"
@@ -504,7 +570,7 @@ static const struct config_setting config_settings[] =
 		"the pixels. \"low\": one of each 3x3 block (4x4 at 1920x1080), one\n"
 		"and one. \"auto\" (the default): medium on an integrated GPU (an\n"
 		"APU), high on others. Live, drawing only." },
-	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_desktop,
+	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_all,
 		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
@@ -512,10 +578,10 @@ static const struct config_setting config_settings[] =
 		"retired in v0.9.3, added the sky's light streaked toward the sun\n"
 		"(OpenGL): a file that has it is asked once about \"on\" where it\n"
 		"drew them." },
-	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
+	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_all,
 		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
 		"only; display.lighting's \"max\" turns the glow on." },
-	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_desktop,
+	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_all,
 		"The brightness (linear, 1 is white) display.glow starts from." },
 	{ "display.lighting_unit_floor", _config_real, "0.8", "HALO_LIGHTING_UNIT_FLOOR", _environment_value,
 		_platform_desktop,
@@ -529,6 +595,27 @@ static const struct config_setting config_settings[] =
 		"rest), and its model shaders' normal and specular maps and its BSPs'\n"
 		"directional lightmaps (the bgfx renderer). Only maps that have them\n"
 		"change; false draws them without, for performance." },
+	{ "display.opensauce_weapon_forward", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_FORWARD", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms forward (or back, below\n"
+		"0) by this many world units, -1 to 1, as OpenSauce's weapon position\n"
+		"did. Only how it looks changes. 0 leaves it where the map has it." },
+	{ "display.opensauce_weapon_right", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_RIGHT", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms right (or left, below 0)\n"
+		"by this many world units, -1 to 1. Only how it looks changes." },
+	{ "display.opensauce_weapon_up", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_UP", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms up (or down, below 0)\n"
+		"by this many world units, -1 to 1. Only how it looks changes." },
+	{ "display.opensauce_motion_blur", _config_boolean, "false", "HALO_OPENSAUCE_MOTION_BLUR", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, blur the view as the camera moves, as OpenSauce's\n"
+		"motion blur did (the OpenGL and bgfx renderers). Off at first." },
+	{ "display.opensauce_motion_blur_amount", _config_real, "1.0", "HALO_OPENSAUCE_MOTION_BLUR_AMOUNT",
+		_environment_value, _platform_all,
+		"How strong display.opensauce_motion_blur is, 0 to 5. 1 is OpenSauce's\n"
+		"own." },
 	/* (the two display.opensauce_effects took the place of, until v0.9.3:
 	read while it isn't set, config_opensauce_effects) */
 	{ "display.opensauce_post_processing", _config_boolean, "true", "HALO_OPENSAUCE_POST_PROCESSING",
@@ -588,7 +675,9 @@ static const struct config_setting config_settings[] =
 	{ "display.lighting", _config_string, "\"enhanced\"", "HALO_LIGHTING", _environment_value, _platform_all,
 		"How the game is lit. \"xbox\" is the original game's lighting.\n"
 		"\"enhanced\" adds light from shots and glowing things, and closed doors\n"
-		"stop light. \"max\" adds per-pixel lighting and the glow. The settings\n"
+		"stop light. \"max\" adds per-pixel lighting and the glow (and on Halo 2\n"
+		"levels the sun's shadows, and with bgfx the bump maps lit for each\n"
+		"pixel, a larger bloom and shaded corners). The settings\n"
 		"it sets stay in this file: one you set yourself keeps your value, and\n"
 		"the menus show CUSTOM. The Xbox preset sets \"xbox\". Changes at once." },
 	{ "display.shadow_resolution", _config_integer, DEFAULT_SHADOW_RESOLUTION, "HALO_SHADOW_RESOLUTION",
@@ -599,10 +688,10 @@ static const struct config_setting config_settings[] =
 		"them sharp (best with a higher display.shadow_resolution). The\n"
 		"rasterizer_shadows_convolution console global sets it until this\n"
 		"changes." },
-	{ "display.anisotropic_filtering", _config_integer, "0", "HALO_ANISOTROPIC_FILTERING", _environment_value,
-		_platform_all,
+	{ "display.anisotropic_filtering", _config_integer, DEFAULT_ANISOTROPIC_FILTERING, "HALO_ANISOTROPIC_FILTERING",
+		_environment_value, _platform_all,
 		"Sharper textures seen at an angle: 0, 2, 4, 8 or 16.\n"
-		"0 is off, as on the Xbox." },
+		"0 is off, as on the Xbox. 16 by default on the 64-bit computers." },
 	{ "display.field_of_view", _config_real, "70.0", "HALO_FIELD_OF_VIEW", _environment_value, _platform_all | _platform_xbox,
 		"The first-person field of view in degrees, from 50 to 120.\n"
 		"The Xbox used 70." },
@@ -621,6 +710,22 @@ static const struct config_setting config_settings[] =
 		"spread on screen. It makes no difference at 70." },
 	{ "display.reticle_scale", _config_real, "1.0", "HALO_RETICLE_SCALE", _environment_value, _platform_all,
 		"The reticle's size, 0.5 to 2. 1 is the Xbox's." },
+#if defined(HALO_HALO2)
+	/* (Halo 2 mode's HUD SIZE: h2_hud.c's h2_hud_user_scale, h2_menu.c's
+	Video Setup) */
+	{ "display.hud_scale", _config_real, "1.0", "HALO_HUD_SCALE", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the HUD's size, 0.5 to 2. 1 is Halo 2's own. The\n"
+		"HUD size choice in Halo 2's video settings sets 1.2 (large), 1\n"
+		"(medium) or 0.8 (small). Changes at once." },
+	/* (Halo 2 mode's Brightness: h2_menu.c's Video Setup; no renderer reads
+	it yet, so the picture is drawn as before) */
+	{ "display.brightness", _config_integer, "5", "HALO_BRIGHTNESS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the Brightness choice in Halo 2's video settings,\n"
+		"1 to 10. 5, the default, is the picture as drawn. Only kept and shown\n"
+		"for now: it doesn't change the picture yet." },
+#endif
 	{ "display.crosshair_position", _config_string, "\"retail\"", "HALO_CROSSHAIR_POSITION", _environment_value,
 		_platform_all,
 		"Where the crosshair and your aim sit: \"retail\" (the middle of the\n"
@@ -714,22 +819,6 @@ static const struct config_setting config_settings[] =
 	{ "display.duct_tape_logo", _config_boolean, "false", "HALO_DUCT_TAPE_LOGO", _environment_value, _platform_all,
 		"Tape over the main menu's logo, in the Chupathingy menus. A certain\n"
 		"code on the main menu changes it." },
-	{ "display.map_show_new_game", _config_string, "\"all\"", "HALO_MAP_SHOW_NEW_GAME", _environment_value,
-		_platform_all,
-		"Which maps New Game's multiplayer list shows: \"all\", \"xbox\", \"ce\",\n"
-		"\"md\" or \"mcc\". Show in the list changes it." },
-	{ "display.map_sort_new_game", _config_string, "\"default\"", "HALO_MAP_SORT_NEW_GAME", _environment_value,
-		_platform_all,
-		"The order of New Game's multiplayer list: \"default\", \"az\" or\n"
-		"\"recent\" (recently added first). Sort in the list changes it." },
-	{ "display.map_show_create_game", _config_string, "\"all\"", "HALO_MAP_SHOW_CREATE_GAME", _environment_value,
-		_platform_all,
-		"Which maps Create Game's map list shows: \"all\", \"xbox\", \"ce\",\n"
-		"\"md\" or \"mcc\". Show in the list changes it." },
-	{ "display.map_sort_create_game", _config_string, "\"default\"", "HALO_MAP_SORT_CREATE_GAME",
-		_environment_value, _platform_all,
-		"The order of Create Game's map list: \"default\", \"az\" or \"recent\"\n"
-		"(recently added first). Sort in the list changes it." },
 	{ "display.theme", _config_string, "\"blue\"", "HALO_THEME", _environment_value, _platform_all,
 		"The colors of the Delta Guide and the setup screen: \"blue\" (Halo\n"
 		"Blue), \"green\" (Dashboard Green), \"orange\" (Visor Orange),\n"
@@ -806,10 +895,35 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_xbox,
 		"For \"long_waits\": a respawn wait longer than this many seconds is a\n"
 		"long one. It counts from when the death camera is done." },
+	{ "display.death_camera", _config_string, "\"xbox\"", "HALO_DEATH_CAMERA", _environment_value, _platform_all,
+		"After you die in multiplayer: \"xbox\" (the default) moves the camera\n"
+		"on to other players after a while, as on the Xbox. \"body\" keeps it\n"
+		"on your body until you respawn." },
+	{ "display.auto_scoreboard", _config_string, "\"off\"", "HALO_AUTO_SCOREBOARD", _environment_value, _platform_all,
+		"Show the multiplayer scoreboard without holding its button: \"dead\"\n"
+		"while you wait to respawn, \"always\" all game long. \"off\" (the\n"
+		"default) shows it only while the button is held, as on the Xbox." },
+	/* port: Halo PC's kill feed (game_engine.c's game_engine_kill_feed_show) */
+	{ "display.kill_feed", _config_boolean, "true", "HALO_KILL_FEED", _environment_value, _platform_all,
+		"In multiplayer on Custom Edition, Halo PC and MCC maps, show every\n"
+		"player's death in the HUD's messages, as Halo PC does: \"Guven was\n"
+		"killed by Chester\". false shows only your own kills and deaths. Xbox\n"
+		"maps always show only your own, as on the Xbox. The host can turn it\n"
+		"off for everyone (network.kill_feed)." },
+	{ "display.simple_colors", _config_boolean, "false", "HALO_SIMPLE_COLORS", _environment_value, _platform_all,
+		"In multiplayer games without teams, draw every other player red, so\n"
+		"you can tell them apart at a glance. Your own color and team games\n"
+		"stay as they are. Off by default." },
 	{ "display.scoreboard_team_layout", _config_string, "\"teams\"", "HALO_SCOREBOARD_TEAM_LAYOUT", _environment_value,
 		_platform_all | _platform_xbox,
 		"A team game's scoreboard. \"teams\" gives each team a column.\n"
 		"\"score\" lists everyone in order of score." },
+	/* port: game_engine.c's scoreboard_stats_shown (a multiplayer game's
+	scoreboard has kills, assists and deaths outside Xbox content, unasked) */
+	{ "display.coop_scoreboard_stats", _config_boolean, "false", "HALO_COOP_SCOREBOARD_STATS", _environment_value,
+		_platform_all,
+		"Show each player's kills and deaths on the network co-op scoreboard.\n"
+		"Off by default: neither the Xbox nor Halo PC had a co-op scoreboard." },
 	{ "display.scoreboard_background", _config_boolean, "true", "HALO_SCOREBOARD_BACKGROUND", _environment_value,
 		_platform_all | _platform_xbox,
 		"Draw a panel behind the multiplayer scoreboard." },
@@ -823,7 +937,8 @@ static const struct config_setting config_settings[] =
 		"verified players. false shows just names and scores." },
 	{ "display.scoreboard_platforms", _config_string, "\"auto\"", "HALO_SCOREBOARD_PLATFORMS", _environment_value,
 		_platform_all,
-		"Show each Chupathingy player's platform logo on the scoreboard.\n"
+		"Show each Chupathingy player's platform logo on the scoreboard,\n"
+		"and \"Legacy\" by players without Delta (with the Chupathingy menus).\n"
 		"\"auto\" shows them only with the Chupathingy menus. \"on\" always\n"
 		"shows them, and \"off\" never does. With scoreboard_icons = false\n"
 		"there are no logos, whatever this says." },
@@ -831,6 +946,10 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_console_gl,
 		"Show your ping at the top right in a network game, with \"Connection\n"
 		"problem\" when the host goes quiet. The host sees its slowest player's." },
+	{ "display.net_info", _config_boolean, "false", "HALO_NET_INFO", _environment_value,
+		_platform_all | _platform_console_gl,
+		"Show network info under the ping in a network game: the host's\n"
+		"updates lost, your game traffic up and down, and your NAT type." },
 	{ "display.show_quit_players", _config_boolean, "true", "HALO_SHOW_QUIT_PLAYERS", _environment_value,
 		_platform_all | _platform_xbox,
 		"Keep players who quit on the multiplayer scoreboard." },
@@ -844,7 +963,7 @@ static const struct config_setting config_settings[] =
 		"The shortest time the loading screen stays up for a campaign level\n"
 		"on this machine, in seconds, up to 30. Split screen co-op counts.\n"
 		"0 means no wait. A longer load shows for as long as it takes." },
-	{ "display.loading_screen_multiplayer_seconds", _config_real, "0.0", "HALO_LOADING_SCREEN_MULTIPLAYER_SECONDS",
+	{ "display.loading_screen_multiplayer_seconds", _config_real, "4.0", "HALO_LOADING_SCREEN_MULTIPLAYER_SECONDS",
 		_environment_value, _platform_all,
 		"The same for every other game, up to 5: split screen multiplayer,\n"
 		"system link, online and network co-op. The network waits while the\n"
@@ -940,25 +1059,33 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"Draw Custom Edition and HaloMD maps to 2250, as Chimera does.\n"
 		"Off keeps 1024, as Halo PC did. The Xbox's maps keep theirs." },
-	{ "display.full_model_detail", _config_boolean, "false", "HALO_FULL_MODEL_DETAIL", _environment_value,
-		_platform_all,
-		"Draw every model at full detail at any distance." },
+	{ "display.full_model_detail", _config_boolean, DEFAULT_FULL_MODEL_DETAIL, "HALO_FULL_MODEL_DETAIL",
+		_environment_value, _platform_all,
+		"Draw every model at full detail at any distance. On by default on the\n"
+		"64-bit computers; the Xbox lowered the detail with distance." },
 	{ "display.per_pixel_lighting", _config_boolean, "false", "HALO_PER_PIXEL_LIGHTING", _environment_value,
 		_platform_all,
 		"Light models for each pixel instead of each vertex." },
 	{ "display.light_effects", _config_string, "\"auto\"", "HALO_LIGHT_EFFECTS", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"Light from projectiles, muzzle flashes, glowing emitters and held\n"
 		"weapons, with soft falloff, and blocked by walls. \"high\" is all of\n"
 		"it, \"low\" only the shots and muzzle flashes, \"off\" the game's own\n"
 		"lighting, as on the Xbox. \"auto\" is \"high\", or \"off\" on a software\n"
-		"renderer. It changes only what is drawn, and players are lit by it\n"
-		"only a little. Based on chester's dynamic lighting in GulchCE." },
+		"renderer. It changes only what is drawn. Players are lit by a shot's\n"
+		"own light as on the Xbox, and by the added glows at a third of\n"
+		"their strength. Based on chester's dynamic lighting in GulchCE." },
 	{ "display.camo_weapon_fix", _config_boolean, "false", "HALO_CAMO_WEAPON_FIX", _environment_value,
 		_platform_all,
 		"true: your camouflaged first-person weapon is drawn in front of walls.\n"
 		"false (the default): walls close by cut it away, as on the Xbox.\n"
 		"Drawing only. Based on work by goatbutt and the OpenH1 team." },
+	{ "display.shield_look", _config_string, "\"classic\"", "HALO_SHIELD_LOOK", _environment_value, _platform_all,
+		"How players' stock energy shields are drawn: \"classic\" (the default)\n"
+		"as on the Xbox, or \"enhanced\", with arcs while a shield is down and\n"
+		"a flare as it recharges. A map's own custom shields are kept. In a\n"
+		"network game only if the host allows it (network.allow_shield_look).\n"
+		"Drawing only. Based on work by chester (OpenCE)." },
 	{ "display.doors_block_light", _config_boolean, "true", "HALO_DOORS_BLOCK_LIGHT", _environment_value,
 		_platform_all,
 		"A closed door stops a light behind it from lighting your side, such as\n"
@@ -1080,29 +1207,36 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_BGFX
 /* (the phone's display.renderer is its own, above: one entry a build) */
 #ifndef HALO_VULKAN
-#ifdef HALO_BGFX_DEFAULT
+#if defined(HALO_BGFX_D3D12_DEFAULT)
+	/* (Windows: bgfx on Direct3D 12, its default since 0.9.3, port_config.h) */
+	{ "display.renderer", _config_string, "\"d3d12\"", "HALO_RENDERER", _environment_value, _platform_desktop,
+		"What draws the game. \"d3d12\", the default, is Direct3D 12. \"bgfx\" is\n"
+		"Vulkan and \"d3d11\" is Direct3D 11. \"gl\" is OpenGL, the default\n"
+		"before 0.9.3.\n"
+#elif defined(HALO_BGFX_DEFAULT)
 	/* (bgfx, the 64-bit desktops' default since 0.9.3 and a bgfx tester
 	build's, tools/version.py; OpenGL one choice away on the RENDERER row) */
 	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"bgfx\", the default, is Metal on macOS and\n"
-		"Vulkan on Windows, Linux and FreeBSD. \"gl\" is OpenGL, the default\n"
-		"before 0.9.3.\n"
+		"Vulkan on Linux and FreeBSD. \"gl\" is OpenGL, the default before\n"
+		"0.9.3.\n"
 #else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"gl\" is OpenGL, the default. \"bgfx\" is a new\n"
 		"renderer we are testing: Metal on macOS, Vulkan on Windows and Linux\n"
 		"(the menu's VULKAN (BGFX, TESTING) or METAL (BGFX, TESTING)).\n"
 #endif
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(HALO_BGFX_D3D12_DEFAULT)
 		"On Windows, \"d3d11\" draws with Direct3D 11 instead, for testing on\n"
 		"computers whose Vulkan is missing or bad, and \"d3d12\" with Direct3D 12.\n"
 #endif
 #ifndef __APPLE__
 		"\"bgfx-gl\" draws with bgfx's own OpenGL renderer, for testing.\n"
 #endif
-#if defined(HALO_BGFX_DEFAULT) && defined(_WIN32)
-		"If Vulkan can't start, the game tries Direct3D 11, then bgfx's OpenGL,\n"
-		"then draws with OpenGL. Set \"gl\" to choose OpenGL.\n"
+#if defined(HALO_BGFX_D3D12_DEFAULT)
+		"If the one chosen can't start, the game tries the others in the order\n"
+		"Direct3D 12, Vulkan, Direct3D 11, then bgfx's OpenGL, then draws with\n"
+		"OpenGL. Set \"gl\" to choose OpenGL.\n"
 #elif defined(HALO_BGFX_DEFAULT) && !defined(__APPLE__)
 		"If Vulkan can't start, the game tries bgfx's OpenGL, then draws with\n"
 		"OpenGL. Set \"gl\" to choose OpenGL.\n"
@@ -1142,6 +1276,12 @@ static const struct config_setting config_settings[] =
 	{ "display.crt_filter", _config_boolean, "false", "HALO_CRT_FILTER", _environment_set_is_true, _platform_all,
 		"Put a CRT look over the picture: scanlines, curvature and a phosphor\n"
 		"mask. Only the bgfx renderer has it for now." },
+	{ "display.dithering", _config_boolean, "false", "HALO_DITHERING", _environment_value, _platform_all,
+		"Hide the steps in skies, fog and glows in a fine, still grain: the\n"
+		"picture is drawn in 16 bits a channel and each pixel put on the\n"
+		"window's shade below or above it, so an area's color is the finer one.\n"
+		"The HUD, text, black and white stay as they are. Twice the back\n"
+		"buffer's memory. Only the bgfx renderer has it for now." },
 #ifndef __APPLE__
 	{ "display.vulkan_blocklist", _config_boolean, "true", "HALO_VULKAN_BLOCKLIST", _environment_value,
 		_platform_desktop,
@@ -1170,6 +1310,39 @@ static const struct config_setting config_settings[] =
 		"instead of waiting for the next. OpenGL and Vulkan on Windows, Linux\n"
 		"and Android, and the original Xbox. Direct3D 11 waits, as the log\n"
 		"says. Takes effect at the next start." },
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build's: its battery, sdl_platform.c's frame_wait and
+	menus_frame_interval_ns) */
+	{ "tuning.menu_fps", _config_integer, "30", "HALO_MENU_FPS", _environment_value, _platform_desktop,
+		"The most frames a second in the menus, the pause menu and the\n"
+		"loading screens, to save the battery. 0 draws them at the game's\n"
+		"frame rate. Changes at once." },
+	{ "tuning.frame_wait", _config_string, "\"sleep\"", "HALO_FRAME_WAIT", _environment_value, _platform_desktop,
+		"How the game waits for its next frame under a frame rate limit.\n"
+		"\"sleep\" sleeps the whole wait, which saves the battery. \"precise\"\n"
+		"sleeps a millisecond at a time and spins the end, as other builds do.\n"
+		"Changes at once." },
+#endif
+#ifdef HALO_ANDROID
+	/* (the app's, for phones and handhelds: port/android/native64/
+	android64_handheld.c, its HANDHELD page) */
+	{ "tuning.heat_resolution", _config_boolean, "true", "HALO_HEAT_RESOLUTION", _environment_value, _platform_android,
+		"When Android says the device is about to slow itself down from heat,\n"
+		"draw one step fewer lines (display.resolution_limit: 1080 to 900, 900\n"
+		"to 720, 720 to 480, never under 480), and go back up once it has\n"
+		"cooled for a minute. For this session only: the setting is never\n"
+		"changed. Nothing happens at 480. Changes at once." },
+	{ "display.second_screen", _config_string, "\"off\"", "HALO_SECOND_SCREEN", _environment_value, _platform_android,
+		"What a second screen shows (a dual-screen handheld's other panel):\n"
+		"\"tracker\" (the motion tracker, larger), \"scoreboard\", \"map\" (the\n"
+		"map's picture with its spawns and objectives, you and your team), \"chat\",\n"
+		"or \"off\". The app asks once when it first sees one. Changes at once." },
+	{ "tuning.sustained_performance", _config_boolean, "false", "HALO_SUSTAINED_PERFORMANCE", _environment_value,
+		_platform_android,
+		"Ask Android for the speed the device can keep up for a long time,\n"
+		"where it offers that: steadier frames in a long game, but a lower top\n"
+		"speed. Changes at once." },
+#endif
 	/* (the drawing's knobs: render.c's render_tuning, which holds them in
 	network games) */
 	{ "tuning.particle_thinning", _config_integer, "1", "HALO_PARTICLE_THINNING", _environment_value,
@@ -1276,11 +1449,11 @@ static const struct config_setting config_settings[] =
 		"between neighboring samples, the brightest and harshest." },
 #ifdef HALO_PORT_VOICE_AUDIO
 	/* ---- voice chat (port/linux/src/voice.c, port/linux/game/voice_game.c) */
-	{ "audio.voice_chat", _config_string, "\"off\"", "HALO_VOICE_CHAT", _environment_value, _platform_all,
-		"Voice chat: \"off\" (the default), \"push_to_talk\" (hold V, or the\n"
-		"D-pad right) or \"open_mic\" (talks while you speak). The microphone\n"
-		"opens only when you first talk. Voice goes through the game's host and\n"
-		"is never recorded." },
+	{ "audio.voice_chat", _config_string, DEFAULT_VOICE_CHAT, "HALO_VOICE_CHAT", _environment_value, _platform_all,
+		"Voice chat: \"push_to_talk\" (the default: hold V, or the D-pad\n"
+		"right), \"open_mic\" (talks while you speak) or \"off\" (you neither\n"
+		"talk nor hear anyone). The microphone opens only when you first talk.\n"
+		"Voice goes through the game's host and is never recorded." },
 	{ "audio.voice_channel", _config_string, "\"team\"", "HALO_VOICE_CHANNEL", _environment_value, _platform_all,
 		"The channel you talk on: \"party\", \"team\", \"proximity\" (players\n"
 		"near you, heard from where you are) or \"everyone\" (if the host\n"
@@ -1317,6 +1490,11 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"How fast the view turns up and down with the mouse.\n"
 		"0 uses input.mouse_sensitivity." },
+	{ "input.controller_vibration", _config_boolean, "true", "HALO_CONTROLLER_VIBRATION", _environment_value,
+		_platform_all,
+		"Let the game shake the controller (and the phone, with the touch controls):\n"
+		"the weapons, explosions, hits, vehicles and the Delta Guide's buzz. With\n"
+		"false no rumble reaches the hardware. On by default." },
 	{ "input.invert_mouse", _config_boolean, "false", "HALO_MOUSE_INVERT", _environment_set_is_true, _platform_all,
 		"Moving the mouse forward looks down." },
 	{ "input.mouse_aim_assist", _config_boolean, "false", "HALO_MOUSE_AIM_ASSIST", _environment_value, _platform_all,
@@ -1334,10 +1512,29 @@ static const struct config_setting config_settings[] =
 	{ "input.button_style", _config_string, "\"auto\"", "HALO_BUTTON_STYLE", _environment_value, _platform_all,
 		"The controller buttons the prompts show: \"auto\" (the controller you\n"
 		"use), or one style for every controller: \"duke\" (the original Xbox's),\n"
-		"\"xbox\", \"playstation\" or \"switch\". The keyboard shows its keys.\n"
+		"\"xbox\", \"xbox_360\", \"xbox_slim\" (the original Xbox's Controller S),\n"
+		"\"playstation\" or \"switch\". The keyboard shows its keys.\n"
 		"The Xbox menus show their own." },
+	{ "input.paddle_1", _config_string, "\"none\"", "HALO_PADDLE_1", _environment_value, _platform_all,
+		"The back paddle P1 of a controller (an Elite controller, a handheld's own\n"
+		"back buttons), as one of its buttons: \"none\", \"a\", \"b\", \"x\", \"y\",\n"
+		"\"black\", \"white\", \"lt\", \"rt\", \"ls\", \"rs\", \"back\", \"start\", \"up\",\n"
+		"\"down\", \"left\" or \"right\". Changes at once." },
+	{ "input.paddle_2", _config_string, "\"none\"", "HALO_PADDLE_2", _environment_value, _platform_all,
+		"The back paddle P2, as input.paddle_1 says." },
+	{ "input.paddle_3", _config_string, "\"none\"", "HALO_PADDLE_3", _environment_value, _platform_all,
+		"The back paddle P3, as input.paddle_1 says." },
+	{ "input.paddle_4", _config_string, "\"none\"", "HALO_PADDLE_4", _environment_value, _platform_all,
+		"The back paddle P4, as input.paddle_1 says." },
+#ifdef HALO_ANDROID
+	{ "input.swap_ab", _config_boolean, "false", "HALO_SWAP_AB", _environment_value, _platform_android,
+		"Swap A and B, and X and Y, on a handheld's own controls (AYN, Retroid,\n"
+		"AYANEO, Anbernic), for a device set to the other layout. Other\n"
+		"controllers stay as they are. Changes at once." },
+#endif
 	{ "input.button_look", _config_string, "\"gem\"", "HALO_BUTTON_LOOK", _environment_value, _platform_all,
-		"The look of the menus' and the Guide's buttons: \"gem\" or \"flat\"." },
+		"The look of the menus' and the Guide's buttons: \"gem\", \"flat\" or\n"
+		"\"dark_gems\" (the Duke's face buttons as the menus' own)." },
 	{ "input.hud_buttons", _config_string, "\"classic\"", "HALO_HUD_BUTTONS", _environment_value, _platform_all,
 		"The buttons in a game's prompts (\"Hold X to pick up\"): \"classic\", the\n"
 		"map's own, or \"hd\", input.button_style's flat buttons." },
@@ -1346,8 +1543,16 @@ static const struct config_setting config_settings[] =
 	{ "input.touch_controls", _config_string, "\"auto\"", "HALO_TOUCH_CONTROLS", _environment_value, _platform_android,
 		"On-screen touch controls: \"on\", \"off\", or \"auto\", which shows them\n"
 		"only when no controller is connected." },
+	/* USB controllers through SDL's HIDAPI drivers (sdl_platform.c); the
+	desktop's SDL reads them so already. Off by default, as SDL has it on
+	Android: Android asks each time a controller is plugged in, and the
+	game then holds it, away from other apps */
+	{ "input.raw_hid", _config_boolean, "false", "HALO_RAW_HID", _environment_set_is_true, _platform_android,
+		"USB controllers read by the game itself instead of through Android,\n"
+		"at the controller's own rate. Android asks each time a controller is\n"
+		"plugged in, and the game holds it while it runs. Read at start." },
 #ifdef HALO_PORT_GYRO_AIM
-	/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c): the
+	/* gyro aiming (port/common/input/host/gyro_aim.c, xinput_sdl.c): the
 	controller's gyroscope, each local player from their own. Off by
 	default; the Switch's defaults as they were */
 	{ "input.gyro_aim", _config_string, "\"false\"", "HALO_GYRO_AIM", _environment_value, _platform_all,
@@ -1385,7 +1590,7 @@ static const struct config_setting config_settings[] =
 #endif
 #endif
 
-	/* ---- controls: the keyboard and mouse's own (port/linux/src/xinput_sdl.c) */
+	/* ---- controls: the keyboard and mouse's own (port/common/input/host/xinput_sdl.c) */
 	{ "controls.move_forward", _config_string, "\"W\"", "HALO_KEY_MOVE_FORWARD", _environment_value, _platform_all,
 		"Move forward." },
 	{ "controls.move_backward", _config_string, "\"S\"", "HALO_KEY_MOVE_BACKWARD", _environment_value, _platform_all,
@@ -1447,6 +1652,78 @@ static const struct config_setting config_settings[] =
 		"The Custom controller layout from the Controls screen. It is a list of\n"
 		"action and button pairs separated by commas, like \"jump=B,melee=RB\".\n"
 		"Leave it empty for the default." },
+#endif
+
+#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	/* ---- Halo 2 mode's own button layout (port/common/input/host/controller_layout.c, as
+	Halo: The Master Chief Collection keeps each game's; Halo 3 mode keeps its
+	own in its profile) */
+	{ "controls_halo2.button_layout", _config_string, "\"\"", "HALO_H2_BUTTON_LAYOUT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's button layout, by its name (\"Boxer\"), from Halo 2's BUTTONS\n"
+		"screen. Empty: Default. Halo's own is its profile's, apart from this." },
+	/* ---- Halo 2 and Halo 3 modes' own keyboard and mouse actions
+	(halo_keyboard.h; port/common/input/host/xinput_sdl.c reads them as [controls]'
+	keys, halo2_mode.c gives them to the game's controls) */
+	{ "controls_halo2.dual_wield", _config_string, "\"Left Shift\"", "HALO_H2_KEY_DUAL_WIELD", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's left hand: hold it over a weapon to pick it up as a second\n"
+		"weapon, press it to drop the second weapon." },
+	{ "controls_halo2.fire_left", _config_string, "\"\"", "HALO_H2_KEY_FIRE_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo2.reload_left", _config_string, "\"\"", "HALO_H2_KEY_RELOAD_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Reload Halo 2's second weapon alone. With a key here, the reload key\n"
+		"reloads the right weapon alone. Empty: the reload key reloads both." },
+	{ "controls_halo3.dual_wield", _config_string, "\"Left Shift\"", "HALO_H3_KEY_DUAL_WIELD", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 3's left hand: hold it over a weapon to pick it up as a second\n"
+		"weapon, press it to drop the second weapon." },
+	{ "controls_halo3.fire_left", _config_string, "\"\"", "HALO_H3_KEY_FIRE_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 3's second weapon's fire. Empty uses the grenade key." },
+	{ "controls_halo3.reload_left", _config_string, "\"\"", "HALO_H3_KEY_RELOAD_LEFT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Reload Halo 3's second weapon alone. With a key here, the reload key\n"
+		"reloads the right weapon alone. Empty: the reload key reloads both." },
+	{ "controls_halo3.equipment", _config_string, "\"\"", "HALO_H3_KEY_EQUIPMENT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Use Halo 3's equipment. The flashlight key uses it too." },
+	/* ---- each game's own keys for [controls]' actions: empty (the default)
+	follows [controls], "None" is no key in that game (config_game_binding) */
+#define CONTROLS_GAME_KEY(name, variable) \
+	{ "controls_halo2." name, _config_string, "\"\"", "HALO_H2_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 2's own keys for this control. Empty uses [controls]'. \"None\" is no key." }, \
+	{ "controls_halo3." name, _config_string, "\"\"", "HALO_H3_KEY_" variable, _environment_value, \
+		_platform_desktop | _platform_unlisted, \
+		"Halo 3's own keys for this control. Empty uses [controls]'. \"None\" is no key." },
+	CONTROLS_GAME_KEY("move_forward", "MOVE_FORWARD")
+	CONTROLS_GAME_KEY("move_backward", "MOVE_BACKWARD")
+	CONTROLS_GAME_KEY("strafe_left", "STRAFE_LEFT")
+	CONTROLS_GAME_KEY("strafe_right", "STRAFE_RIGHT")
+	CONTROLS_GAME_KEY("jump", "JUMP")
+	CONTROLS_GAME_KEY("crouch", "CROUCH")
+	CONTROLS_GAME_KEY("fire", "FIRE")
+	CONTROLS_GAME_KEY("throw_grenade", "THROW_GRENADE")
+	CONTROLS_GAME_KEY("melee", "MELEE")
+	CONTROLS_GAME_KEY("reload", "RELOAD")
+	CONTROLS_GAME_KEY("zoom", "ZOOM")
+	CONTROLS_GAME_KEY("switch_weapon", "SWITCH_WEAPON")
+	CONTROLS_GAME_KEY("switch_grenade", "SWITCH_GRENADE")
+	CONTROLS_GAME_KEY("action", "ACTION")
+	CONTROLS_GAME_KEY("flashlight", "FLASHLIGHT")
+	CONTROLS_GAME_KEY("scoreboard", "SCOREBOARD")
+	CONTROLS_GAME_KEY("pause", "PAUSE")
+	CONTROLS_GAME_KEY("chat_all", "CHAT_ALL")
+	CONTROLS_GAME_KEY("chat_team", "CHAT_TEAM")
+	CONTROLS_GAME_KEY("chat_log", "CHAT_LOG")
+	CONTROLS_GAME_KEY("push_to_talk", "PUSH_TO_TALK")
+	CONTROLS_GAME_KEY("voice_channel", "VOICE_CHANNEL")
+	CONTROLS_GAME_KEY("vehicle_secondary_fire", "VEHICLE_SECONDARY_FIRE")
+	CONTROLS_GAME_KEY("walk", "WALK")
+#undef CONTROLS_GAME_KEY
 #endif
 
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -1534,7 +1811,8 @@ static const struct config_setting config_settings[] =
 #endif
 	{ "delta.hint_shown", _config_integer, "0", "HALO_DELTA_HINT_SHOWN", _environment_value, _platform_all,
 		"How many times the main menu has said how to open the Delta Guide\n"
-		"(it says so three times, then no more)." },
+		"(it says so once each time Chupathingy starts, while delta.menu_item\n"
+		"is off)." },
 	{ "delta.guide_background", _config_string, "\"auto\"", "HALO_DELTA_GUIDE_BACKGROUND", _environment_value,
 		_platform_all,
 		"What the Delta Guide draws behind its panel: \"plain\" (a dark\n"
@@ -1594,6 +1872,10 @@ static const struct config_setting config_settings[] =
 		"A file of your own blocked words in the save folder, one per line.\n"
 		"Write \"whole <word>\" to block only the whole word. Lines that start\n"
 		"with # are comments." },
+	{ "chat.colors", _config_boolean, "true", "HALO_CHAT_COLORS", _environment_value, _platform_all | _platform_xbox,
+		"Show the color codes in names and chat lines (\"^1\" red, \"^2\" green and\n"
+		"so on, as Chimera players write them). Off shows them in the usual\n"
+		"colors. The codes are hidden either way." },
 	{ "chat.streamer_mode", _config_boolean, "false", "HALO_CHAT_STREAMER_MODE", _environment_value, _platform_all | _platform_xbox,
 		"Show other players in chat by their team's name. Blocked words are\n"
 		"always starred out." },
@@ -1602,14 +1884,25 @@ static const struct config_setting config_settings[] =
 		_environment_value, _platform_all | _platform_xbox,
 		"Quick messages for the controller, separated by |. D-pad up picks one,\n"
 		"and D-pad down sends it. Leave it empty for none." },
+	{ "chat.quick_all_button", _config_string, "\"off\"", "HALO_CHAT_QUICK_ALL_BUTTON", _environment_value,
+		_platform_all | _platform_xbox,
+		"Hold this button while D-pad down sends a quick message, and it goes\n"
+		"to everyone instead of your team: \"back\", \"white\", \"black\" or\n"
+		"\"off\"." },
 
 	/* ---- game */
 	{ "game.start_with_one_player", _config_boolean, DEFAULT_START_ALONE, "HALO_START_WITH_ONE_PLAYER", _environment_value,
 		_platform_all | _platform_xbox,
 		"Let a game you host start with only you. Others can join while it\n"
-		"is on. false waits for a second player, as on the Xbox." },
+		"is on. With two players or more, a team game still waits for a\n"
+		"player on each team. false waits for a second player, as on the Xbox." },
 	{ "game.unlock_all_levels", _config_boolean, "false", "HALO_UNLOCK_ALL_LEVELS", _environment_value, _platform_all | _platform_xbox,
 		"New profiles start with every campaign level unlocked." },
+	{ "game.weapon_tracking_fix", _config_boolean, "false", "HALO_WEAPON_TRACKING_FIX", _environment_value,
+		_platform_all | _platform_xbox,
+		"true: a new weapon starts with no tracked object. false (the default):\n"
+		"it starts tied to whatever object is in the first slot until a tracking\n"
+		"trigger finishes, as on the Xbox. No stock weapon has a tracking trigger." },
 	{ "game.language", _config_string, "\"\"", "HALO_LANGUAGE", _environment_value, _platform_all,
 		"The game's language: \"ja\", \"de\", \"fr\", \"es\" or \"it\". Leave it\n"
 		"empty for English." },
@@ -1672,6 +1965,30 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_server,
 		"In a Grifball: Open Pitch game you host, a melee hit that doesn't kill\n"
 		"the bomb carrier knocks the bomb out of their hands." },
+#if defined(HALO_HALO2)
+	/* (Halo 2 mode's Subtitles: h2_menu.c's screen writes it, h2_script_text.c
+	shows a cutscene's lines only when it is "on") */
+	{ "game.h2_subtitles", _config_string, "\"auto\"", "HALO_H2_SUBTITLES", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the Subtitles choice in Halo 2's settings, \"auto\"\n"
+		"(the default, Automatic), \"on\" or \"off\". Cutscene lines show only\n"
+		"when it is \"on\"." },
+	/* (Halo 2 mode's chosen skulls: h2_skulls.c's chosen_mask reads it once,
+	h2_skull_choose writes it as the Campaign screen's EXTRAS change) */
+	{ "game.h2_skulls", _config_integer, "0", "HALO_H2_SKULLS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: the skulls chosen in the Campaign screen's EXTRAS, a\n"
+		"mask: 1 Envy, 2 Grunt Birthday Party, 4 Assassins, 8 Thunderstorm, 16\n"
+		"Famine, 32 IWHBYD, 64 Blind, 128 Ghost, 256 Black Eye, 512 Catch, 1024\n"
+		"Sputnik, 2048 Iron, 4096 Mythic, 8192 Anger, 16384 Whuppopotamus. 0,\n"
+		"the default, is none. Campaign levels only." },
+	/* (h2_level.c's h2_level_blue_windshield) */
+	{ "game.h2_blue_windshield", _config_boolean, "false", "HALO_H2_BLUE_WINDSHIELD", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: true draws a vehicle's glass as earlier versions did,\n"
+		"a blue sheet with the reflection added, in place of Halo 2's tinted\n"
+		"glass. From the next level." },
+#endif
 	{ "game.defaults_answered", _config_integer, "0", "HALO_DEFAULTS_ANSWERED", _environment_value, _platform_all,
 		"Chupathingy sets this after it asks about changed defaults.\n"
 		"Don't edit it." },
@@ -1722,14 +2039,15 @@ static const struct config_setting config_settings[] =
 		"blacklist of maps that crash games is still fetched and checked (see\n"
 		"network.maps_url)." },
 #ifdef HALO_HOST_MAP_DOWNLOADS
-	{ "network.map_downloads_from_host", _config_string, "\"off\"", "HALO_NET_MAP_DOWNLOADS_FROM_HOST",
+	{ "network.map_downloads_from_host", _config_string, "\"ask\"", "HALO_NET_MAP_DOWNLOADS_FROM_HOST",
 		_environment_value, _platform_all,
 		"When neither the community repositories nor Chupathingy maps have a\n"
-		"missing Custom Edition map, get it from the game's host: \"off\" (the\n"
-		"default), \"ask\" each time, or \"always\". Maps from hosts come\n"
-		"straight from them, not from us, and we haven't checked them. Turn\n"
-		"this on only if you're OK with that. Blocked maps stay blocked, and\n"
-		"no map comes from a host until the blacklist is loaded." },
+		"missing Custom Edition map, get it from the game's host: \"off\",\n"
+		"\"ask\" or \"always\". Left at the default, the game asks the first\n"
+		"time (Allow or Don't allow) and writes your answer here; set to\n"
+		"\"ask\", it asks each time. Maps from hosts come straight from them,\n"
+		"not from us, and we haven't checked them. Blocked maps stay blocked,\n"
+		"and no map comes from a host until the blacklist is loaded." },
 	{ "network.map_downloads_from_host_limit", _config_integer, "512", "HALO_NET_MAP_DOWNLOADS_FROM_HOST_LIMIT",
 		_environment_value, _platform_all,
 		"The largest map taken from a game's host, in MB: 16 to 768." },
@@ -1741,6 +2059,12 @@ static const struct config_setting config_settings[] =
 		"games comes from. Its index is signed, so a copy of it elsewhere works\n"
 		"too. Leave it empty to turn it off: nothing is fetched from it and no\n"
 		"map is blocked." },
+	{ "network.spv3_news_url", _config_string, "\"https://raw.githubusercontent.com/Masterz1337/SPV3.4/main/news.json\"",
+		"HALO_NET_SPV3_NEWS_URL", _environment_value, _platform_all,
+		"SPV3's news and file list, as SPV3.4's own launcher reads them. The\n"
+		"setup screen shows the news and how many of your SPV3 files have\n"
+		"updates, and opens SPV3's page to get them. Leave it empty to turn it\n"
+		"off: nothing is fetched from it." },
 	/* (network.map_downloads's since v0.9.3: read while it isn't set, and
 	HALO_NET_PLAYLIST_DOWNLOADS over both, config_playlist_downloads) */
 	{ "network.playlist_downloads", _config_string, "\"ask\"", "HALO_NET_PLAYLIST_DOWNLOADS", _environment_value,
@@ -1773,6 +2097,10 @@ static const struct config_setting config_settings[] =
 	{ "network.chat_legacy", _config_boolean, "true", "HALO_NET_CHAT_LEGACY", _environment_value, _platform_all,
 		"In games you host, let OpenCE players chat too while network.chat is\n"
 		"on. Their own text chat is bridged in." },
+	{ "network.chat_announcer", _config_boolean, "false", "HALO_NET_CHAT_ANNOUNCER", _environment_value,
+		_platform_all,
+		"In games you host, the chat repeats the announcer's multi-kills and\n"
+		"sprees: \"Player1 got a Double Kill!\". Off, as retail had none." },
 	{ "network.opence_welcome", _config_boolean, "false", "HALO_NET_OPENCE_WELCOME", _environment_value,
 		_platform_all,
 		"In games you host, tell each OpenCE player once, in their chat, that\n"
@@ -1797,15 +2125,42 @@ static const struct config_setting config_settings[] =
 		"In games you host, let players show names above heads\n"
 		"(display.player_names). Off plays as the Xbox did: a name shows only\n"
 		"on the player aimed at." },
+	{ "network.allow_shield_look", _config_boolean, "false", "HALO_NET_ALLOW_SHIELD_LOOK", _environment_value,
+		_platform_all,
+		"In games you host, let players draw the Enhanced shield look\n"
+		"(display.shield_look). Off keeps the Classic look for everyone, as\n"
+		"the Xbox did. Online co-op always lets players choose." },
+	{ "network.kill_feed", _config_boolean, "true", "HALO_NET_KILL_FEED", _environment_value, _platform_all,
+		"In games you host, let players show the kill feed (display.kill_feed).\n"
+		"false turns it off for everyone: they see only their own kills and\n"
+		"deaths, as on the Xbox." },
 	{ "network.allow_follow_camera", _config_boolean, "false", "HALO_NET_ALLOW_FOLLOW_CAMERA", _environment_value,
 		_platform_all,
 		"In games you host, let players watch a living player's view while\n"
 		"they wait to respawn (display.follow_camera). Off plays as the Xbox\n"
 		"did: the death camera alone." },
+#ifdef HALO_HALO2
+	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
+	{ "network.host_migration", _config_boolean, "true", "HALO_NET_HOST_MIGRATION", _environment_value,
+		_platform_all,
+		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
+		"player's machine takes the game over and it goes on. A host with it\n"
+		"on tells its players each other's addresses; a player with it on can\n"
+		"become the host. The host's bots, the lobby and the scores move too.\n"
+		"LAN games only for now. On by default; off ends the game when the\n"
+		"host leaves." },
+#endif
 	{ "network.late_join_hold", _config_boolean, "false", "HALO_NET_LATE_JOIN_HOLD", _environment_value,
 		_platform_all,
 		"In games you host, players who join a game in progress watch until\n"
 		"the next game starts. Off spawns them at once, as Halo does." },
+	{ "network.item_respawn", _config_integer, "0", "HALO_NET_ITEM_RESPAWN", _environment_value, _platform_all,
+		"In games you host (and games you play alone), the seconds between\n"
+		"weapon and powerup respawns, from 1 to 600. 0 (the default) keeps\n"
+		"each map's own times, as on the Xbox." },
+	{ "network.host_spectates", _config_boolean, "false", "HALO_NET_HOST_SPECTATES", _environment_value, _platform_all,
+		"In network games you host, your players watch and never spawn: a\n"
+		"neutral host without a dedicated server. Off by default." },
 	{ "network.air_turn_aim", _config_boolean, "false", "HALO_NET_AIR_TURN_AIM", _environment_value,
 		_platform_all,
 		"In games you host (and games you play alone), a shot fired while\n"
@@ -1816,13 +2171,18 @@ static const struct config_setting config_settings[] =
 	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
 		"Computer players (bots) in a split screen multiplayer game, or in a\n"
 		"system link game you host: 0 (the default) to 15 join its lobby with\n"
-		"the players, as far as the game has room. In a game you host, people\n"
-		"come first: the bots keep a slot free, and one leaves as each person\n"
-		"joins." },
+		"the players, as far as the game has room. In a game you host, the\n"
+		"bots fill the slots left, so 15 fills a 16 player game." },
 	{ "mpbots.public", _config_boolean, "false", "HALO_MPBOTS_PUBLIC", _environment_value, _platform_all,
 		"Bots in the public internet games you host too (the ones anyone may\n"
 		"join from the game list). false (the default) keeps them to split\n"
 		"screen and system link games, and private ones." },
+	{ "mpbots.dedicated", _config_boolean, "false", "HALO_MPBOTS_DEDICATED", _environment_value, _platform_desktop,
+		"Bots on a dedicated server too: mpbots.count of them wait in its\n"
+		"lobby and play its games, a slot kept free for the next person, one\n"
+		"leaving as each person joins. The game list counts people alone, and\n"
+		"a server with only bots waits as an empty one does. false (the\n"
+		"default): none, as before. Never on a matchmaking server." },
 	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"
@@ -1872,6 +2232,15 @@ static const struct config_setting config_settings[] =
 		"In games you host, hits through walls are checked and logged; on,\n"
 		"they are also refused: the shot (or the explosion) needs a clear\n"
 		"line to its target. Off (the default) while the check is reworked." },
+#ifdef HALO_HALO2
+	/* (Halo 2 mode, network_damage.c, #4042) */
+	{ "network.hit_line_of_sight_halo2", _config_boolean, "true", "HALO_NET_HIT_LINE_OF_SIGHT_HALO2",
+		_environment_value, _platform_all | _platform_server,
+		"In Halo 2 games you host, refuse hits through walls, as\n"
+		"network.hit_line_of_sight does, whatever it says (on by default).\n"
+		"Off: Halo 2 games follow network.hit_line_of_sight. Halo 1 and\n"
+		"Halo 3 games follow network.hit_line_of_sight alone." },
+#endif
 	{ "network.max_machines_per_address", _config_integer, "0", "HALO_NET_MAX_MACHINES_PER_ADDRESS",
 		_environment_value, _platform_all,
 		"In games you host, the most machines that may join from one internet\n"
@@ -1882,12 +2251,18 @@ static const struct config_setting config_settings[] =
 		"In games you host, how many seconds a machine that joins a game in\n"
 		"progress waits after its first player is in, so the players on its\n"
 		"other controllers can join too (split screen), from 0 to 30. It starts\n"
-		"sooner when it has four players. 0 starts it at once." },
+		"sooner when it has four players, or as many as it says it has. 0\n"
+		"starts it at once." },
 	{ "network.pregame_load_timeout", _config_integer, "90", "HALO_NET_PREGAME_LOAD_TIMEOUT", _environment_value,
 		_platform_all | _platform_server | _platform_xbox | _platform_console_gl,
 		"In games you host, how many seconds past the lobby's countdown a\n"
 		"machine may take to load the map before it is dropped and the game\n"
 		"starts without it, from 0 to 3600. 0 waits for ever." },
+	{ "network.lobby_timeout", _config_integer, "30", "HALO_NET_LOBBY_TIMEOUT", _environment_value,
+		_platform_all | _platform_server | _platform_xbox | _platform_console_gl,
+		"In games you host, how many seconds a machine in the lobby that has\n"
+		"the map may be silent before it is dropped (frozen, or its network\n"
+		"gone), from 0 to 3600. 0 never drops it." },
 	{ "network.coop_friendly_fire", _config_string, "\"on\"", "HALO_NET_COOP_FRIENDLY_FIRE", _environment_value,
 		_platform_all,
 		"Friendly fire in online co-op: \"off\", \"on\", \"shields_only\" or\n"
@@ -1942,10 +2317,18 @@ static const struct config_setting config_settings[] =
 		"The list of MCC Workshop items the Delta Guide's Workshop shows (with\n"
 		"MCC on this computer). Empty shows only the items Steam has installed." },
 #endif
+#endif
+	/* (the original Xbox's too, which has no game browser: the games it
+	hosts for the internet, warthog-xbox's game/xbox_host_status.c) */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_XBOX_CONSOLE)
 	{ "network.list_hosted_games", _config_boolean, "true", "HALO_NET_LIST_GAMES", _environment_value,
-		_platform_all | _platform_server,
+		_platform_all | _platform_server | _platform_xbox,
 		"List the public games you host without a password on the game list,\n"
-		"and send their carnage reports." },
+		"and send their carnage reports. On the original Xbox: the games it\n"
+		"hosts with internet play on (8 players at most; off, its games are\n"
+		"for System Link alone)." },
+#endif
+#ifdef HALO_GAME_BROWSER
 	{ "network.report_hosted_games", _config_boolean, "true", "HALO_NET_REPORT_HOSTED", _environment_value,
 		_platform_all | _platform_server,
 		"Send the stats of games you host to the game list." },
@@ -1954,12 +2337,17 @@ static const struct config_setting config_settings[] =
 		"Experimental: let the console's ce_connect <address> join a Halo\n"
 		"Custom Edition 1.0.10 server (a server you run yourself, for now).\n"
 		"Not finished: no menu, and only part of the game works yet." },
-	{ "network.map_share", _config_boolean, "false", "HALO_NET_MAP_SHARE", _environment_value,
+	{ "network.map_share", _config_boolean, "true", "HALO_NET_MAP_SHARE", _environment_value,
 		_platform_all | _platform_server,
 		"Hand the Custom Edition map your game is on to players who join\n"
 		"without it and ask (map sharing, over TCP port 5153): a dedicated\n"
 		"server's game or one you host from the menus. Only the map file the\n"
-		"game is on now, only to machines in the game." },
+		"game is on now, only to machines in the game. On by default; a game\n"
+		"you host from the menus asks once before it first shares." },
+	{ "network.map_share_asked", _config_boolean, "false", "HALO_NET_MAP_SHARE_ASKED", _environment_value,
+		_platform_all,
+		"Chupathingy sets this after it asks once, before a game you host\n"
+		"first shares a map, whether to share maps. Don't edit it." },
 	{ "network.map_share_upload", _config_integer, "1024", "HALO_NET_MAP_SHARE_UPLOAD", _environment_value,
 		_platform_all | _platform_server,
 		"The most map sharing sends, in KB a second, for everyone downloading\n"
@@ -1976,6 +2364,10 @@ static const struct config_setting config_settings[] =
 	{ "network.report_events", _config_boolean, "true", "HALO_NET_REPORT_EVENTS", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: record the games you host for the site's match pages." },
+	{ "network.game_files_test", _config_boolean, "false", "HALO_GAME_FILES_TEST", _environment_value,
+		_platform_all | _platform_server,
+		"Delta: testers get the network's test game files first (needs the\n"
+		"testers' grant on your profile)." },
 	{ "network.events_token", _config_string, "\"\"", "HALO_EVENTS_TOKEN", _environment_value,
 		_platform_all | _platform_server,
 		"A dedicated server's Delta Stats token, from the game list's operator." },
@@ -2000,6 +2392,11 @@ static const struct config_setting config_settings[] =
 		"How to talk to other Chupathingy machines. \"auto\" uses Delta where it\n"
 		"can and OpenCE otherwise. \"opence\" uses OpenCE only. \"delta\" is the\n"
 		"same as \"auto\" for now." },
+	{ "network.service", _config_string, "\"delta\"", "HALO_NET_SERVICE", _environment_value, _platform_all,
+		"Where the online services come from: sign-in, friends, the game list,\n"
+		"matchmaking, stats and game files. \"delta\" is ours. \"ogh_live\" is\n"
+		"OGH.Live, for the games it covers (Halo 2 and later); it isn't\n"
+		"available yet. Halo always uses Delta." },
 	{ "network.platform_limits", _config_string, "\"on\"", "HALO_NET_PLATFORM_LIMITS", _environment_value,
 		_platform_all,
 		"Delta hosts keep games to this platform's player limit: \"on\" or\n"
@@ -2075,6 +2472,12 @@ static const struct config_setting config_settings[] =
 		"each time. Or the way to start in: \"vanilla\", or a pack's id like\n"
 		"\"cex\" for Halo CE+ Xbox. The --play and --mode <id> options skip the\n"
 		"question." },
+	{ "launcher.game_list", _config_string, "\"list\"", "HALO_LAUNCHER_GAME_LIST", _environment_value,
+		_platform_desktop,
+		"How the setup screen's PLAY shows the ways to play: \"list\" (rows) or\n"
+		"\"shelf\" (a banner for the one picked, and a row of banners for the\n"
+		"rest). A picture of your own for a banner: banners/<id>.png (or\n"
+		".jpg, and <id>_hero for the wide one) in the game data folder." },
 	/* (launcher.mode's two, until v0.9.3: read while it isn't set,
 	config_launcher_mode_asks) */
 	{ "launcher.mode_choice", _config_string, "\"ask\"", "HALO_LAUNCHER_MODE_CHOICE", _environment_value,
@@ -2153,47 +2556,203 @@ static const struct config_setting config_settings[] =
 		"while the folder is empty. Local games only: a network game plays the\n"
 		"map's own tags. See docs/mods.md." },
 #ifndef HALO_CONSOLE_NO_FORGE
-	{ "game.forge", _config_boolean, "false", "HALO_FORGE", _environment_value, _platform_desktop,
+	/* (the Shadowrun prototype's mode, port/linux/game/shadowrun_mode.c:
+	where its two builds differ, which one's look is used) */
+	{ "shadowrun.hud", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_HUD", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the HUD, \"2004\" or \"2005\" (the 2005 build's\n"
+		"slots and columns)." },
+	{ "shadowrun.wheel", _config_string, "\"2004\"", "HALO_SHADOWRUN_STYLE_WHEEL", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the item wheel, \"2004\" (names) or \"2005\" (the\n"
+		"pentagon of icons). With the 2005 HUD, the 2005 build's assignment\n"
+		"schemes: \"2005\" its maps' own (6: held, the slot buttons assign),\n"
+		"\"2005-0\" none, \"2005-1\" the periodic table, \"2005-2\" twin columns,\n"
+		"\"2005-3\" a radial opened and shut with a press, \"2005-4\" a radio\n"
+		"radial (a slot held opens it for that slot), \"2005-5\" held, its item\n"
+		"used as it is let go." },
+	{ "shadowrun.buy_menu", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_BUY_MENU", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the buy menu, \"2004\" or \"2005\" (with its race\n"
+		"page)." },
+	{ "shadowrun.version", _config_string, "\"complete\"", "HALO_SHADOWRUN_VERSION", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: which Shadowrun is played. \"complete\" (the\n"
+		"default): the three builds' content in one game, each clash played\n"
+		"as its most finished build has it. \"2004\", \"2005\" or \"r6\": that\n"
+		"build as it shipped (2004: the arenas' own tags; 2005 and r6: that\n"
+		"build's version of every tag). From the next map. A network game\n"
+		"plays the host's." },
+	{ "shadowrun.menus", _config_string, "\"r6\"", "HALO_SHADOWRUN_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: whose menus (ui.map) are played, \"2004\", \"2005\"\n"
+		"or \"r6\" (RNA Yard R6's, the newest: the default). Where that build's\n"
+		"folder has no ui.map, the first that has one. Takes effect at the next\n"
+		"start." },
+	{ "shadowrun.campaign_loadout", _config_integer, "0", "HALO_SHADOWRUN_CAMPAIGN_LOADOUT", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the loadout the 2005 campaign starts with, one of\n"
+		"its globals' five: 0 \"E3 demo\" (Enhanced Vision and Hologram, as its\n"
+		"own build), 1 \"Glider,Vision,Holo,Smoke\", 2 \"Glider,Vision,Tree,Teleport\",\n"
+		"3 \"Glider,Vision,Smoke,Elemental\", 4 \"Everything (testing only!)\"." },
+	{ "shadowrun.summon_elemental", _config_integer, "0", "HALO_SHADOWRUN_SUMMON_ELEMENTAL", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: what Summon Elemental brings on the 2005 maps: 0 the\n"
+		"elemental its build has and never summons (the default), 1 the spirit\n"
+		"bear the maps place." },
+	{ "shadowrun.tree_of_life", _config_integer, "0", "HALO_SHADOWRUN_TREE_OF_LIFE", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: how Tree of Life is cast: 0 thrown, as the 2005\n"
+		"build's grenade, where the map's globals have it (the default), 1 planted\n"
+		"where the aim meets the ground (the 2004 build's)." },
+	{ "shadowrun.weapon_slots", _config_integer, "2", "HALO_SHADOWRUN_WEAPON_SLOTS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: how many weapons a player carries in a game, 1 to\n"
+		"4 (2, Halo's, by default). A network game plays the host's." },
+	{ "shadowrun.dynamic_difficulty", _config_boolean, "true", "HALO_SHADOWRUN_DYNAMIC_DIFFICULTY", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the 2005 campaign's dynamic difficulty, on as FASA\n"
+		"shipped it: enemies hit harder as encounters fall without a death, softer\n"
+		"after deaths." },
+	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: a marker with its distance over the artifact's\n"
+		"carrier, the artifact where it lies, and the delivery point while you\n"
+		"carry it." },
+	{ "shadowrun.unused_enemies", _config_boolean, "false", "HALO_SHADOWRUN_UNUSED_ENEMIES", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the enemies its maps have but never place: two\n"
+		"Ninjas in The Artifact, two teleporting marines in sp2's office." },
+	{ "shadowrun.gun_melee", _config_boolean, "true", "HALO_SHADOWRUN_GUN_MELEE", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: melee with any weapon, on by default (a tap of\n"
+		"melee swings; held, it opens the item wheel). Off plays as FASA's builds\n"
+		"did: B never swings a gun, only the katana's and razorclaws' fire.\n"
+		"In a network game the host's is played." },
+	{ "shadowrun.campaign", _config_string, "\"artifact\"", "HALO_SHADOWRUN_CAMPAIGN", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the level LOAD CAMPAIGN plays: \"artifact\" The\n"
+		"Artifact (the 2005 build's), \"sp2\" the 2004 build's mission on\n"
+		"Longest. Without that build's maps, the other." },
+	{ "shadowrun.ai_drops", _config_integer, "0", "HALO_SHADOWRUN_AI_DROPS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: in a campaign, what every enemy drops when it\n"
+		"dies, as the 2005 build's ai_drop_equipment_when_dead does for one\n"
+		"encounter: 0 nothing, 7 a Teleport spell, 5 a health pack." },
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's multiplayer numbers: port/linux/game/halo2/h2_xbox_tags.c) */
+	{ "halo2.gameplay", _config_string, "\"xbox\"", "HALO_H2_GAMEPLAY", _environment_value,
+		_platform_desktop | _platform_server | _platform_when_used,
+		"Halo 2 mode only: the multiplayer numbers (weapon spread, grenades,\n"
+		"melee and bullet damage, Beaver Creek's teleporter exits). \"xbox\" (the\n"
+		"default): the Xbox's last title update's, on Xbox and MCC maps alike;\n"
+		"MCC's maps have them already. \"disc\": the Xbox disc's, before any\n"
+		"update. From the next map. Set it as the host has it." },
+	/* (the one Play row of each game: which set of its files it plays,
+	halo2_files.c's halo2_files_row_set; h3_menu_basic.c reads Halo 3's) */
+	{ "halo2.menus", _config_string, "\"xbox\"", "HALO_H2_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 2's files and menus, where both sets are here: \"xbox\" (the\n"
+		"default) plays your Xbox files, \"mcc\" plays MCC's. With one set here,\n"
+		"that one plays. HALO 2 MENUS in Settings. At the next start." },
+	{ "halo3.menus", _config_string, "\"xbox360\"", "HALO_H3_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Halo 3's files and menus, where both sets are here: \"xbox360\" (the\n"
+		"default) plays your Xbox 360 files, \"mcc\" plays MCC's. With one set\n"
+		"here, that one plays. HALO 3 MENUS in Settings. At the next start." },
+	/* (halo2/h3_film.c) */
+	{ "halo3.films_record", _config_boolean, "true", "HALO_H3_FILMS_RECORD", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 3 and ODST: each game this machine runs (one it hosts, or a\n"
+		"local one) recorded as a film, as Halo 3 did: the save folder's\n"
+		"halo3/films/recent, the 25 newest kept. Never in a determinism check." },
+	{ "halo3.film_play", _config_string, "\"\"", "HALO_H3_FILM_PLAY", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 3 and ODST: a film to play back (its path): the game it\n"
+		"recorded hosted again with its players, each tick the film's\n"
+		"actions, its checks compared. For tests; Theater is to come." },
+	{ "halo3.film_verify", _config_boolean, "false", "HALO_H3_FILM_VERIFY", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 3 and ODST: with halo3.film_play, quits at the film's end: 0\n"
+		"when the game stayed in sync with it, 3 when it did not." },
+#endif
+#if defined(HALO_HALO2)
+	/* (h2_materials_render.c's h2_materials_tier, read again as the settings
+	change) */
+	{ "halo2.materials", _config_string, "\"full\"", "HALO_H2_MATERIALS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: how a Halo 2 level's materials are drawn: \"full\" (the\n"
+		"default, as Halo 2 draws them) or \"cheap\". Changes at once." },
+	/* (h2_shadows.c's h2_shadows_tier; empty is each build's own) */
+	{ "halo2.shadows", _config_string, "\"\"", "HALO_H2_SHADOWS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (as Halo 2\n"
+		"draws them: four a view, fading with distance; display.lighting \"max\"\n"
+		"casts them from the level's sun), \"cheap\" (every one, as the Xbox\n"
+		"draws Halo's) or \"off\". Empty, the default, is \"full\" on computers\n"
+		"and \"off\" on Android and the Vita. Changes at once." },
+	/* (ragdolls_props.c's props_tier) */
+	{ "halo2.physics", _config_string, "\"\"", "HALO_H2_PHYSICS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: whether a Halo 2 level's crates and other loose\n"
+		"objects move: \"full\", \"reduced\" (fewer at once) or \"off\" (each stays\n"
+		"where the level puts it). Empty, the default, is \"full\" (\"reduced\"\n"
+		"on the Vita). Changes at once." },
+	/* (h2_jolt_hull.c's h2_jolt_hull_setting, read as each map starts) */
+	{ "halo2.physics_engine", _config_string, "\"classic\"", "HALO_H2_PHYSICS_ENGINE", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only, a test: \"rukus\" puts the Warthogs' and the\n"
+		"Scorpion's hulls on Rukus, our physics module, under Halo 2's own\n"
+		"handling. \"classic\", the default, plays them as before. In a game\n"
+		"you join, the host's choice is used. From the next map." },
+	/* (player_models.c's player_models_enabled, read once) */
+	{ "halo2.player_models", _config_boolean, "false", "HALO_PLAYER_MODELS", _environment_value,
+		_platform_all | _platform_when_used,
+		"Halo 2 mode only: true turns on the player models from the maps folder.\n"
+		"false, the default, plays every player as the Spartan. At the next\n"
+		"start." },
+#endif
+	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
-		"console's forge commands. Local games only.\n"
-		"FORGE in the Delta Guide's SETTINGS. See docs/forge.md." },
+		"console's forge commands. Local games only. On by default on the\n"
+		"computers. FORGE in the Delta Guide's SETTINGS. See docs/forge.md." },
 	/* (forge.h FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the console's
 	tables keeps the console's numbers) */
 #ifdef HALO_CONSOLE_LIMITS
-	{ "game.forge_objects", _config_integer, "256", "HALO_FORGE_OBJECTS", _environment_value, _platform_desktop,
+	{ "game.forge_objects", _config_integer, "256", "HALO_FORGE_OBJECTS", _environment_value, _platform_all,
 		"Forge: the most objects and markers a layout holds (64 to 256 on this\n"
 		"build). A layout of more places what fits. See docs/forge.md." },
-	{ "game.forge_ai", _config_integer, "32", "HALO_FORGE_AI", _environment_value, _platform_desktop,
+	{ "game.forge_ai", _config_integer, "32", "HALO_FORGE_AI", _environment_value, _platform_all,
 		"Forge: the most AI characters alive at once (8 to 32 on this build).\n"
 		"Past it, the rest wait for room. See docs/forge.md." },
 #else
-	{ "game.forge_objects", _config_integer, "512", "HALO_FORGE_OBJECTS", _environment_value, _platform_desktop,
+	{ "game.forge_objects", _config_integer, "512", "HALO_FORGE_OBJECTS", _environment_value, _platform_all,
 		"Forge: the most objects and markers a layout holds (64 to 512). A\n"
 		"layout of more places what fits. See docs/forge.md." },
-	{ "game.forge_ai", _config_integer, "128", "HALO_FORGE_AI", _environment_value, _platform_desktop,
+	{ "game.forge_ai", _config_integer, "128", "HALO_FORGE_AI", _environment_value, _platform_all,
 		"Forge: the most AI characters alive at once (8 to 128). Past it, the\n"
 		"rest wait for room. See docs/forge.md." },
 #endif
 	{ "game.forge_hold_to_delete", _config_string, "\"off\"", "HALO_FORGE_HOLD_TO_DELETE", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"How Forge's monitor deletes: \"off\" at a press of Y or the delete key,\n"
 		"\"controller\" when the controller's Y is held half a second (the key\n"
 		"still at a press), \"all\" when either is held. DELETE in the Forge\n"
 		"menu's OPTIONS. See docs/forge.md." },
 	{ "game.forge_grab_range", _config_string, "\"far\"", "HALO_FORGE_GRAB_RANGE", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"How far Forge's crosshair reaches to grab, copy or delete: \"near\"\n"
 		"(20 world units, about 60 m), \"medium\" (35 world units, about 105 m)\n"
 		"or \"far\" (60 world units, about 180 m: the default). GRAB RANGE in the\n"
 		"Forge menu's OPTIONS. See docs/forge.md." },
-	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_desktop,
+	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_all,
 		"Forge's full object list: the Forge menu lists every object the map's\n"
 		"tags have (DEVICES and BIPEDS too), and OTHER MAPS brings objects in\n"
 		"from the other maps in your maps folder (a Banshee on Blood Gulch).\n"
 		"FULL OBJECT LIST in the Forge menu's OPTIONS. See docs/forge.md." },
 	{ "game.forge_held_facing", _config_string, "\"keep\"", "HALO_FORGE_HELD_FACING", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"What Forge's monitor holds: \"keep\" keeps the facing it was grabbed\n"
 		"with (the default); \"view\" turns it with the camera until you turn it\n"
 		"by hand. HELD FACING in the Forge menu's OPTIONS. See docs/forge.md." },
@@ -2235,9 +2794,6 @@ static const struct config_setting config_settings[] =
 		"Empty is steam/ in the data folder. Use a big drive for MCC's files." },
 	{ "paths.steam_api", _config_string, "\"\"", "HALO_STEAM_API", _environment_value, _platform_desktop,
 		"A steam_api library for the Workshop to use. Empty uses MCC's own on Windows." },
-	{ "game.mcc_collections", _config_boolean, "false", "HALO_MCC_COLLECTIONS", _environment_value, _platform_all,
-		"Group identified MCC packages into the bundled Workshop collections.\n"
-		"Works with imported packages without Steam; reopen the map list after changing." },
 	{ "display.mcc_texture_prepare_mb", _config_integer, "0", "HALO_MCC_TEXTURE_PREPARE_MB", _environment_value,
 		_platform_desktop,
 		"OpenGL only: MB of an MCC map's largest textures to send to the GPU while\n"
@@ -2290,12 +2846,26 @@ static const struct config_setting config_settings[] =
 	{ "debug.map_repositories", _config_string, "\"\"", "HALO_MAP_REPOSITORIES", _environment_value, _platform_all,
 		"Tests: the community map repositories asked for a missing map, their\n"
 		"addresses split by spaces. Leave it empty for HaloNet's." },
+	{ "debug.shadowrun_console_host", _config_boolean, "false", "HALO_SHADOWRUN_CONSOLE_HOST", _environment_value,
+		_platform_desktop,
+		"A test: a host in Shadowrun mode plays as the Xbox Shadowrun build does, the\n"
+		"game type over the console link (port 5161) and not Delta Peer. Use it\n"
+		"with network.protocol \"opence\", so the game says nothing of Delta." },
 	{ "debug.network_test_start", _config_real, "15.0", "HALO_NETWORK_TEST_START", _environment_value, _platform_all,
 		"Seconds after hosting before an automated test game starts." },
 	{ "debug.network_test_kill", _config_real, "0.0", "HALO_NETWORK_TEST_KILL", _environment_value,
 		_platform_all,
 		"An automated test host kills its last player every this many seconds.\n"
 		"0 never does." },
+	{ "debug.network_test_leave", _config_real, "0.0", "HALO_NETWORK_TEST_LEAVE", _environment_value,
+		_platform_all | _platform_unlisted,
+		"An automated test client leaves its game this many seconds in, as\n"
+		"LEAVE GAME does. 0 never does." },
+	{ "debug.network_test_host_leave", _config_real, "0.0", "HALO_NETWORK_TEST_HOST_LEAVE", _environment_value,
+		_platform_all | _platform_unlisted,
+		"An automated test host leaves its game (its lobby, the game or the\n"
+		"scores) this many seconds after the test began, as leaving it from\n"
+		"the menus does. 0 never does." },
 	{ "debug.network_test_team_change", _config_real, "0.0", "HALO_NETWORK_TEST_TEAM_CHANGE", _environment_value,
 		_platform_all,
 		"A test player changes teams every this many seconds. 0 never does." },
@@ -2340,6 +2910,11 @@ static const struct config_setting config_settings[] =
 		"The test players shoot with the weapon they carry whose tag's name has\n"
 		"this in it (\"plasma pistol\"), else the one in their hands. A test host\n"
 		"gives the last player one lying about while they carry none." },
+	{ "debug.network_test_preview", _config_real, "0.0", "HALO_NETWORK_TEST_PREVIEW", _environment_value, _platform_all,
+		"With debug.network_test's join: seconds to look at a game under way\n"
+		"before joining it, its players as its host's roster preview says them\n"
+		"(an OpenCE host's, or ours: opence_wire.h), written to the log. 0\n"
+		"joins at once." },
 	{ "debug.network_test_vehicle", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE", _environment_value, _platform_all,
 		"Seconds into a test game to seat the last player in a vehicle. 0 never\n"
 		"does." },
@@ -2404,6 +2979,12 @@ static const struct config_setting config_settings[] =
 	{ "debug.network_test_fall", _config_real, "0.0", "HALO_NETWORK_TEST_FALL", _environment_value, _platform_all,
 		"In an automated test game, the last player is lifted 10 world units\n"
 		"every this many seconds, for a fall that kills. 0 never does." },
+	{ "debug.network_test_vehicle_kill", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE_KILL", _environment_value,
+		_platform_all,
+		"In an automated test game, the host destroys the vehicle the last\n"
+		"player rides, else one no one rides, this many seconds in, and every\n"
+		"machine logs each dead vehicle's\n"
+		"destroyed regions each second after. 0 never does." },
 	{ "debug.network_test_place", _config_string, "\"\"", "HALO_NETWORK_TEST_PLACE", _environment_value,
 		_platform_all,
 		"In an automated test game, \"<x> <y> <z> <yaw> <pitch>[@<seconds>]\" puts\n"
@@ -2417,6 +2998,12 @@ static const struct config_setting config_settings[] =
 		"In an automated test game, every player gets active camouflage this\n"
 		"many seconds in, for 20 seconds. 0 never does. For automated tests\n"
 		"only: it changes the game itself, so never leave it set on a host." },
+	{ "debug.network_test_flip", _config_real, "0.0", "HALO_NETWORK_TEST_FLIP", _environment_value, _platform_all,
+		"Seconds into a test game for the host to turn the vehicle under its\n"
+		"last player over (the one they sit in, else the nearest) and stand\n"
+		"them beside it, where the flip prompt shows. 0 never does. For\n"
+		"automated tests only: it changes the game itself, so never leave it\n"
+		"set on a host." },
 	{ "debug.network_test_elevator", _config_string, "\"\"", "HALO_NETWORK_TEST_ELEVATOR", _environment_value,
 		_platform_all,
 		"In an automated co-op test game, \"<seconds>[:<elevator>[:<rise>[:<bsp>]]]\":\n"
@@ -2525,10 +3112,16 @@ static const struct config_setting config_settings[] =
 		"lets the console's ragdolls tests run in a local game\n"
 		"(port/linux/game/ragdolls.c). 0 for none." },
 #endif
+	{ "debug.campaign_checkpoint", _config_boolean, "false", "HALO_CAMPAIGN_CHECKPOINT", _environment_value, _platform_all,
+		"With debug.determinism, start from u:\\bench\\savegame.bin. Record from real devices." },
 	{ "debug.determinism", _config_string, "\"\"", "HALO_DETERMINISM", _environment_value, _platform_all,
 		"The input replay check (tools/test_determinism.py). \"record:<file>\"\n"
 		"writes each tick's player actions to the file. \"replay:<file>\" plays\n"
 		"them back in place of the controllers. Leave it empty for none." },
+	{ "debug.replay_camera", _config_boolean, "false", "HALO_REPLAY_CAMERA", _environment_value, _platform_all,
+		"With debug.determinism replaying: the first-person and following\n"
+		"cameras look where each local player's recording aims, not where the\n"
+		"live controls do." },
 	{ "debug.determinism_hashes", _config_string, "\"\"", "HALO_DETERMINISM_HASHES", _environment_value,
 		_platform_all,
 		"With debug.determinism: a file that gets a line of hashes of the game's\n"
@@ -2607,9 +3200,9 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_PORT_VOICE_AUDIO
 	{ "debug.voice_test", _config_string, "\"\"", "HALO_VOICE_TEST", _environment_value, _platform_all,
 		"Voice chat tests: \"tone\" (a 440 Hz tone) or a WAV file (16-bit, 48 kHz)\n"
-		"said in place of the microphone, all the time, and each voice heard\n"
-		"logged once a second. Leave it empty for none. Release builds ignore\n"
-		"it." },
+		"said in place of the microphone, all the time, or \"listen\" (nothing\n"
+		"said), and each voice heard logged once a second. Leave it empty for\n"
+		"none. Release builds ignore it." },
 #endif
 #ifndef HALO_CONSOLE_NO_AUDIO_PROBE
 	{ "debug.audio_probe", _config_string, "\"\"", "HALO_AUDIO_PROBE", _environment_value, _platform_all | _platform_xbox,
@@ -2651,8 +3244,9 @@ static const struct config_setting config_settings[] =
 		"\"<item id>:<title>\", for tests. Leave it empty for none." },
 	{ "debug.join_screen", _config_string, "\"\"", "HALO_JOIN_SCREEN_PREVIEW", _environment_value, _platform_desktop,
 		"The join screen (display.join_screen) over the main menu once, with\n"
-		"nothing joined, for tests and screenshots: \"connecting\" or\n"
-		"\"downloading\", then \":<game name>\" if you like. Leave it empty for none." },
+		"nothing joined, for tests and screenshots: \"connecting\",\n"
+		"\"downloading\" or \"password\" (a locked game's password box), then\n"
+		"\":<game name>\" if you like. Leave it empty for none." },
 	{ "debug.lobby_preview", _config_string, "\"\"", "HALO_LOBBY_PREVIEW", _environment_value, _platform_desktop,
 		"The game lobby over the main menu once, with sample players, for\n"
 		"tests and screenshots: \"hosted\", \"joined\", \"server\",\n"
@@ -2672,6 +3266,17 @@ static const struct config_setting config_settings[] =
 		"\"<item id>\" or \"<item id>:<seconds>\" after the main menu or a game\n"
 		"is up (4 by default); \":lobby\" after it: in a lobby this machine\n"
 		"hosts, \":game\": in a game. For tests. Debug builds only. Leave it empty for none." },
+	{ "debug.workshop_join_answer", _config_string, "\"\"", "HALO_WORKSHOP_JOIN_ANSWER", _environment_value,
+		_platform_desktop,
+		"Halo 2 and Halo 3: a join's Workshop question answered by itself after\n"
+		"4 seconds, its screenshot taken first: \"yes\", \"always\", \"no\", or\n"
+		"\"cancel\" (yes, then the download cancelled). For tests. Debug builds\n"
+		"only. Leave it empty for none." },
+	{ "debug.workshop_opted_out", _config_string, "\"\"", "HALO_WORKSHOP_OPTED_OUT", _environment_value,
+		_platform_desktop,
+		"Workshop item ids, by commas, taken as if their authors had asked that\n"
+		"they stay in MCC (the map blocklist's opt-out list). For tests. Debug\n"
+		"builds only. Leave it empty for none." },
 	{ "debug.workshop_steamcmd", _config_boolean, "false", "HALO_WORKSHOP_STEAMCMD", _environment_set_is_true,
 		_platform_desktop,
 		"Workshop downloads with steamcmd (paths.steamcmd) instead of the game's own\n"
@@ -2691,12 +3296,16 @@ static const struct config_setting config_settings[] =
 		"The Delta Guide's Workshop marks an item subscribed without opening\n"
 		"Steam, for tests." },
 #endif
+	{ "debug.service_choice", _config_boolean, "false", "HALO_SERVICE_CHOICE", _environment_set_is_true, _platform_all,
+		"Show ONLINE SERVICE in Network Settings (network.service) while only\n"
+		"Delta is available." },
 	{ "debug.menu_open", _config_string, "\"\"", "HALO_MENU_OPEN", _environment_value, _platform_all,
 		"Start on this menu screen instead of the main menu. Leave it empty for\n"
 		"the main menu." },
 	{ "debug.gpu_flush_draws", _config_integer, "-1", "HALO_GPU_FLUSH_DRAWS", _environment_value, _platform_desktop,
 		"Flush the GPU every this many draws. -1 means every 3 on Intel with\n"
-		"Mesa. 0 never does." },
+		"Mesa from Gen12 (Tiger Lake) on, and on Intel graphics it doesn't\n"
+		"know. 0 never does." },
 	{ "debug.gpu_visibility_readback", _config_string, "\"auto\"", "HALO_GPU_VISIBILITY_READBACK", _environment_value, _platform_desktop,
 		"How lens flare and light glow tests get their results. auto reads\n"
 		"them on the CPU except on NVIDIA. cpu or buffer forces one." },
@@ -2794,12 +3403,14 @@ static const struct config_setting config_settings[] =
 		"Log texture uploads." },
 	{ "debug.texture_no_cache", _config_boolean, "false", "HALO_TEXTURE_NO_CACHE", _environment_set_is_true, _platform_all,
 		"Upload textures again every time they are used." },
-	{ "debug.sample_seconds", _config_real, "0.0", "HALO_SAMPLE", _environment_value, _platform_android,
-		"Log where every game thread is this often, in seconds. 0 never does." },
 #ifdef HALO_SWITCH_CONSOLE
 	/* the Switch's: read by the deko3d renderer in the guest
 	(port/switch/guest/d3d8_dk.c, nv2a_psh_dk.c) and by the host from
 	config.toml itself (port/switch/host/host_main.c, host_dk.c) */
+	/* (the Switch host's sampler, host_debug.c, which logs that it is not
+	built there; the Android one went with the old guest build) */
+	{ "debug.sample_seconds", _config_real, "0.0", "HALO_SAMPLE", _environment_value, _platform_android,
+		"Log where every game thread is this often, in seconds. 0 never does." },
 	{ "debug.log_files", _config_boolean, "true", "HALO_LOG_FILES", _environment_value, _platform_android,
 		"Write the logs to files: debug.txt next to the data, and halo.log.\n"
 		"false writes neither, which saves the card a write for each line. Then\n"
@@ -2893,12 +3504,16 @@ static const struct config_setting config_settings[] =
 	/* ---- console: the original Xbox's own (port/xbox/src/xbox_config.c),
 	once empty files beside default.xbe (D:\memory_64.txt and the rest), and
 	the consoles' on the shared GL layer */
-	{ "console.bypass_security", _config_boolean, "false", NULL, _environment_value, _platform_xbox,
+	/* (true by default since 0.9.3a: the build runs on modded consoles only,
+	where the open mode costs nothing. A file that names false keeps it; one
+	that left it commented out follows. No config_old_defaults row, so a
+	"bypass_security = false" is never taken out as an old default) */
+	{ "console.bypass_security", _config_boolean, "true", NULL, _environment_value, _platform_xbox,
 		"Start the network in its open mode, XNet without its security.\n"
 		"Internet play, the game list and play with the PC builds need it.\n"
-		"false keeps System Link's security, with Xboxes only.\n"
-		"tools/xbox_package.py writes true unless you pass --secure. Read when\n"
-		"Chupathingy starts." },
+		"On by default: the game runs on modded consoles only. false keeps\n"
+		"System Link's security, with Xboxes only, and turns internet play\n"
+		"off. Read when Chupathingy starts." },
 	{ "console.xnet_pages", _config_integer, "40", NULL, _environment_value, _platform_xbox,
 		"The network's own memory with console.bypass_security on, in 4 KB\n"
 		"pages, 24 to 128. 40 is the default. The retail game's System Link\n"
@@ -2967,10 +3582,21 @@ static const struct config_setting config_settings[] =
 		"vertices where they are in memory. false copies every vertex for each\n"
 		"frame instead, as the other renderer does: slower, for comparing when\n"
 		"models look broken. Read when Chupathingy starts." },
-	{ "display.gamma", _config_real, "1.0", NULL, _environment_value, _platform_xbox360,
-		"The console's picture on its way to the screen: 1.0 shows it as drawn;\n"
-		"higher values lift the dark areas (the picture is raised to 1/gamma),\n"
-		"lower ones deepen them. For matching the original Xbox on the same TV." },
+	{ "console.map_swap_cache", _config_boolean, "false", NULL, _environment_value, _platform_xbox360,
+		"Load maps faster after the first time. The first time a map loads,\n"
+		"keep a copy of its tags in the console's byte order in cache\\maps on\n"
+		"the drive (about 8 MB for Blood Gulch, 20 to 30 MB for a campaign map),\n"
+		"and read that copy on later loads instead of converting the map again.\n"
+		"Your maps are never changed. A copy that no longer matches its map\n"
+		"or this build is not used. The cache folder is safe to delete. Read\n"
+		"as each map loads." },
+	{ "display.gamma", _config_real, "1.0", "HALO_GAMMA", _environment_value, _platform_desktop | _platform_xbox360,
+		"BRIGHTNESS: the picture on its way to the screen. 1.0 (the default)\n"
+		"shows it as drawn, as on the Xbox; higher values lift the dark areas\n"
+		"(the picture is raised to 1/gamma), up to 2.0, and lower ones deepen\n"
+		"them, down to 0.5. The HUD changes with it. On a computer, the bgfx and\n"
+		"OpenGL renderers; on the Xbox 360, for matching the original Xbox on\n"
+		"the same TV. Changes at once." },
 	{ "console.picture_frame", _config_integer, "0", NULL, _environment_value, _platform_console_gl,
 		"For comparing the renderers: the picture of this frame, and of the\n"
 		"frame three times as late, written beside the game as pictureN.raw\n"
@@ -3050,6 +3676,14 @@ static const struct
 		"Computer players (bots) in split screen games and the system link\n"
 		"games you host. Off by default." },
 #endif
+	{ "shadowrun", 0,
+		"The Shadowrun prototype's mode: which build's look, where they differ." },
+#if defined(HALO_HALO2)
+	{ "halo2", 0,
+		"Halo 2 mode's own." },
+	{ "halo3", 0,
+		"Halo 3 mode's own." },
+#endif
 #ifdef HALO_LUA
 	{ "lua", 0,
 		"Mods' Lua scripts made for Chimera." },
@@ -3110,12 +3744,14 @@ build's is, but on the dedicated server only those it reads
 (_platform_server) */
 static int config_setting_written(const struct config_setting *setting)
 {
-	if (setting->platforms & _platform_old)
+	if (setting->platforms & (_platform_old | _platform_when_used))
 		return 0;
 #ifdef HALO_SERVER
 	if (!(setting->platforms & _platform_server))
 		return 0;
 #endif
+	if (setting->platforms & _platform_unlisted)
+		return 0;
 	return (setting->platforms & CONFIG_PLATFORM) != 0;
 }
 
@@ -3130,6 +3766,12 @@ struct config_value
 static struct config_value config_values[NUMBER_OF_CONFIG_SETTINGS];
 /* whether the file or the environment gives the setting a value */
 static int config_given[NUMBER_OF_CONFIG_SETTINGS];
+/* a title's value for this session (config_override, title_overrides.c),
+read in place of config_values' while it stands; and the Settings row's note
+for it. The player's value and config.toml are left as they are */
+static int config_overridden[NUMBER_OF_CONFIG_SETTINGS];
+static struct config_value config_override_values[NUMBER_OF_CONFIG_SETTINGS];
+static const char *config_override_notes[NUMBER_OF_CONFIG_SETTINGS];
 /* the settings an existing file would see change with this version's
 defaults, until the player is asked (config_find_new_defaults): 1 for one
 that follows the default (commented out, or not there), 2 for one that an
@@ -3152,6 +3794,8 @@ the new settings write "on" (config_retire_old_values does it unasked
 where "shafts" draws as "on") */
 static int config_glow_shafts_pending;
 static int config_loaded = 0;
+/* config_read_only's: this run writes no settings */
+static int config_no_writes = 0;
 #ifndef HALO_CONSOLE_NO_UPDATER
 /* update.auto as the file or the environment gave it, in a packaged
 install, where update.auto itself is off (config_load) */
@@ -3231,6 +3875,25 @@ int platform_packaged(void)
 }
 
 #if defined(__linux__) && !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
+/* whether the game runs from an AppImage's files unpacked, as RecompLauncher
+plays one (and --appimage-extract leaves one): APPDIR names the folder, as
+the AppImage's runtime does, but APPIMAGE is not set, and the game is its
+usr/bin (base, the executable's folder), which the next version's files
+replace. What the game writes then goes where a mounted AppImage's does */
+static int linux_in_unpacked_appimage(const char *base)
+{
+	const char *appdir = getenv("APPDIR");
+	char folder[PATH_MAX];
+	size_t length;
+
+	if (!appdir || !*appdir || !base || !*base || !realpath(appdir, folder))
+		return 0;
+	length = strlen(folder);
+	while (length > 1 && folder[length - 1] == '/')
+		folder[--length] = '\0';
+	return !strncmp(base, folder, length) && base[length] == '/';
+}
+
 /* An AppImage (which sets APPIMAGE) runs from its own file, mounted
 read-only, and a packaged install (packaged_install.h) from a folder its
 player cannot write: their data and settings go in the save root's usual
@@ -3252,7 +3915,8 @@ static int linux_home_folder(char *path, unsigned long size, const char *setup)
 	int writable = !base || !*base || access(base, W_OK) == 0;
 	char found[256];
 
-	if (!packaged_install_files_in_home(appimage && *appimage, platform_packaged(), writable,
+	if (!packaged_install_files_in_home((appimage && *appimage) || linux_in_unpacked_appimage(base),
+			platform_packaged(), writable,
 			writable || posix_find_entry_case_insensitive(base, setup, found, sizeof(found))))
 	{
 		return 0;
@@ -3296,6 +3960,19 @@ static void config_path(char *path, size_t size)
 {
 #if !defined(HALO_ANDROID) && !defined(HALO_XBOX_CONSOLE)
 	char folder[1024];
+#endif
+#if !defined(HALO_RELEASE) && !defined(HALO_XBOX_CONSOLE)
+	/* (tests: HALO_CONFIG_PATH, a test copy's own config.toml, wherever
+	the rest would look; on Linux the settings are beside the executable
+	when that folder can be written, so test copies of one build would
+	share them otherwise) */
+	const char *test_path = getenv("HALO_CONFIG_PATH");
+
+	if (test_path && *test_path)
+	{
+		snprintf(path, size, "%s", test_path);
+		return;
+	}
 #endif
 #if defined(__APPLE__) && !defined(HALO_XBOX_CONSOLE)
 	const char *save_root = getenv("HALO_SAVE_ROOT");
@@ -3470,6 +4147,8 @@ static int config_write_file(const char *path, const char *text)
 	size_t length = strlen(text);
 	int written;
 
+	if (config_no_writes)
+		return 0;
 	if ((size_t)snprintf(temporary, sizeof(temporary), "%s.new", path) >= sizeof(temporary))
 		return 0;
 #if defined(HALO_ANDROID) || defined(CONFIG_CONSOLE_FILES)
@@ -3556,9 +4235,10 @@ kept for display.glow's retired values and never used; 15, the Chupathingy
 menus' settings pages on the overlay (display.menus_engine, v0.9.3), asked
 of the files with the Chupathingy menus only (config_find_new_defaults);
 16, the glow without the sun's light shafts, display.glow "shafts" retired
-(config_glow_shafts_pending, v0.9.3). A file answered for an earlier
-generation is asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 16
+(config_glow_shafts_pending, v0.9.3); 17, Forge, push to talk, anisotropic
+filtering and full model detail on the computers (v0.9.3). A file answered
+for an earlier generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 17
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
 /* (generation 16's: config_glow_shafts_pending) */
@@ -4305,6 +4985,13 @@ static const struct
 	that names "ask" keeps it, one that left it commented out follows
 	"never" without a question */
 	{ "network.join_from_clipboard", "\"ask\"", 0, NULL, 0 },
+#ifdef HALO_HOST_MAP_DOWNLOADS
+	/* maps from hosts off, the default until 0.9.3 asked the first time one
+	would come (browser_screen.c): a file that names "off" keeps it, one that
+	left it commented out follows without a question here, the map's own
+	question being the one */
+	{ "network.map_downloads_from_host", "\"off\"", 0, NULL, 0 },
+#endif
 	/* the community site's first address, the default until stats.chupathingy.org
 	(the same server, so a file that holds it follows without a question) */
 	{ "network.browser_url", "\"https://halo.milenko.org\"", 1, NULL, 0 },
@@ -4356,6 +5043,12 @@ static const struct
 	check log only while it is reworked (#2022): a file that names true
 	keeps refusing them; one that left it commented out follows */
 	{ "network.hit_line_of_sight", "true", 0, NULL, 0 },
+#ifdef HALO_HALO2
+	/* Halo 2's hits with no line of sight only logged, the default until
+	0.9.3a refused them in Halo 2 games (#4042): a file that names false
+	keeps taking them; one that left it commented out follows */
+	{ "network.hit_line_of_sight_halo2", "false", 0, NULL, 0 },
+#endif
 	/* Chimera's Lua scripts off, the default until 0.9.3 ran them, global
 	and a map's own, as Chimera does (a file that names false keeps them
 	off) */
@@ -4365,6 +5058,8 @@ static const struct
 	(a file that names "gl", or any other renderer, keeps it) */
 #if defined(HALO_VULKAN)
 	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
+#elif defined(HALO_BGFX_D3D12_DEFAULT)
+	{ "display.renderer", "\"gl\"", 0, "Direct3D 12 renderer", 11 },
 #elif defined(__APPLE__)
 	{ "display.renderer", "\"gl\"", 0, "Metal renderer", 11 },
 #else
@@ -4382,6 +5077,22 @@ static const struct
 	Network Setup and Delta Privacy on the overlay (a file that names
 	"widgets" keeps them) */
 	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 15 },
+#endif
+#if !defined(CONSOLE_DEFAULTS) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE_NO_FORGE)
+	/* Forge off, the default until 0.9.3 put FORGE in the computers'
+	Multiplayer menu (a file that names false keeps it off) */
+	{ "game.forge", "false", 0, "Forge in the Multiplayer menu", 17 },
+#endif
+#if !defined(CONSOLE_DEFAULTS) && !defined(HALO_SERVER) && defined(HALO_PORT_VOICE_AUDIO)
+	/* voice chat off, hearing nobody, the default until 0.9.3 made it push
+	to talk (a file that names "off" keeps it) */
+	{ "audio.voice_chat", "\"off\"", 0, "Voice chat: hear others, hold V or the D-pad right to talk", 17 },
+#endif
+#if defined(HALO_64BIT) && !defined(HALO_ANDROID) && !defined(HALO_SERVER) && !defined(CONSOLE_DEFAULTS)
+	/* the Xbox's texture sampling and model detail, the defaults until
+	0.9.3 (a file that names 0 or false keeps them) */
+	{ "display.anisotropic_filtering", "0", 0, "Sharper textures at an angle (16X anisotropic filtering)", 17 },
+	{ "display.full_model_detail", "false", 0, "Full model detail at any distance", 17 },
 #endif
 };
 
@@ -4434,6 +5145,14 @@ static const struct
 	and its other words ("retail", "lan-party") leave the look's */
 	{ "display.look", "display.preset", OLD_DEFAULT_LOOK, 0 },
 	{ "tuning.preset", NULL, NULL, 0 },
+	/* the retired map lists' SHOW and SORT, and the Workshop's MCC
+	collections, which nothing reads since v0.9.3: an older file's lines are
+	taken out */
+	{ "display.map_show_new_game", NULL, NULL, 0 },
+	{ "display.map_sort_new_game", NULL, NULL, 0 },
+	{ "display.map_show_create_game", NULL, NULL, 0 },
+	{ "display.map_sort_create_game", NULL, NULL, 0 },
+	{ "game.mcc_collections", NULL, NULL, 0 },
 };
 
 #define NUMBER_OF_CONFIG_RENAMED (sizeof(config_renamed) / sizeof(config_renamed[0]))
@@ -4908,6 +5627,29 @@ static void config_find_new_defaults(const char *text, toml_datum_t table)
 
 	if (answered_generation >= CONFIG_DEFAULTS_GENERATION)
 		return;
+	/* (a file with no config_version that holds none of the game's settings,
+	named or commented out, is no older version's: every version wrote all
+	of its settings, as values before config_version and commented out
+	since. It is a file made by hand - a test's one line, a note - and like
+	a new file it takes this version's defaults and is not asked. Read as an
+	old file, it kept every changed default at its old value, a hosted game
+	waiting for a second player among them, with no one to answer) */
+	if (version.type == TOML_UNKNOWN)
+	{
+		size_t index;
+		int held = 0;
+
+		for (index = 0; index < NUMBER_OF_CONFIG_SETTINGS && !held; index++)
+		{
+			held = toml_seek(table, config_settings[index].name).type != TOML_UNKNOWN ||
+				config_text_has_commented_key(text, config_settings[index].name);
+		}
+		if (!held)
+		{
+			platform_log("settings: config.toml holds none of the game's settings: it takes this version's defaults, as a new file does");
+			return;
+		}
+	}
 	for (old = 0; old < NUMBER_OF_CONFIG_OLD_DEFAULTS; old++)
 	{
 		long index = config_old_defaults[old].change ? config_setting_index(config_old_defaults[old].name) : -1;
@@ -5688,7 +6430,7 @@ static const struct
 {
 	const char *name;
 	/* NULL ended; "" where empty is one */
-	const char *words[8];
+	const char *words[12];
 	/* what the game does with another, for the log (NULL: what reads the
 	setting says it) */
 	const char *otherwise;
@@ -5711,13 +6453,37 @@ static const struct
 	{ "display.menus_engine", { "widgets", "overlay", NULL }, DEFAULT_MENUS_ENGINE },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
-	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
-	{ "input.button_look", { "gem", "flat", NULL }, "\"gem\"" },
+	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", "xbox_360", "xbox_slim", NULL },
+		"\"auto\"" },
+	{ "input.button_look", { "gem", "flat", "dark_gems", NULL }, "\"gem\"" },
+#ifdef HALO_ANDROID
+	{ "display.second_screen", { "off", "tracker", "scoreboard", "map", "chat", NULL }, "\"off\"" },
+#endif
 	{ "input.hud_buttons", { "classic", "hd", NULL }, "\"classic\"" },
 	{ "display.player_names", { "all", "allies", "allys", "enemies", "none", NULL }, "\"none\"" },
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, "\"teams\"" },
 	{ "display.scoreboard_platforms", { "auto", "on", "off", NULL }, "\"auto\"" },
 	{ "display.follow_camera", { "long_waits", "always", "off", NULL }, "\"off\"" },
+	{ "display.death_camera", { "xbox", "body", NULL }, "\"xbox\"" },
+	{ "display.auto_scoreboard", { "off", "dead", "always", NULL }, "\"off\"" },
+	{ "shadowrun.hud", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
+	{ "shadowrun.wheel", { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4", "2005-5", "map", "best",
+		NULL }, "\"2004\"" },
+	{ "shadowrun.buy_menu", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
+	{ "shadowrun.version", { "complete", "2004", "2005", "r6", NULL }, "\"complete\"" },
+#ifdef HALO_HALO2
+	{ "halo2.gameplay", { "xbox", "disc", NULL }, "\"xbox\"" },
+	{ "halo2.menus", { "xbox", "mcc", NULL }, "\"xbox\"" },
+	{ "halo3.menus", { "xbox360", "mcc", NULL }, "\"xbox360\"" },
+#endif
+#if defined(HALO_HALO2)
+	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
+	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
+	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },
+	{ "halo2.physics_engine", { "classic", "rukus", NULL }, "\"classic\"" },
+#endif
+	{ "shadowrun.menus", { "2004", "2005", "r6", NULL }, "\"r6\"" },
+	{ "shadowrun.campaign", { "artifact", "sp2", NULL }, "\"artifact\"" },
 	{ "display.match_timer", { "off", "remaining", "elapsed", NULL }, "\"off\"" },
 	{ "display.match_timer_position", { "top", "bottom_right", NULL }, "\"top\"" },
 	{ "display.online_games_view", { "all", "public", "chupathingy", "opence", NULL }, "\"public\"" },
@@ -5738,6 +6504,9 @@ static const struct
 	{ "mpbots.routes", { "direct", "lanes", "mixed", NULL }, "\"direct\"" },
 #endif
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },
+#ifdef HALO_STEAM_DECK
+	{ "tuning.frame_wait", { "sleep", "precise", NULL }, "\"sleep\"" },
+#endif
 	{ "tuning.effects", { "full", "reduced", "minimal", NULL }, NULL },
 	{ "audio.spatial", { "headphones", "reverb", "auto", "off", "hrtf", NULL }, DEFAULT_AUDIO_SPATIAL },
 	{ "audio.resampling", { "xbox", "sinc", "linear", NULL }, "\"xbox\"" },
@@ -5746,10 +6515,11 @@ static const struct
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },
 	{ "game.move_old_map_folders", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "network.protocol", { "auto", "opence", "delta", NULL }, NULL },
+	{ "network.service", { "delta", "ogh_live", NULL }, "\"delta\"" },
 	{ "network.map_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.workshop_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 #ifdef HALO_HOST_MAP_DOWNLOADS
-	{ "network.map_downloads_from_host", { "off", "ask", "always", NULL }, "\"off\"" },
+	{ "network.map_downloads_from_host", { "off", "ask", "always", NULL }, "\"ask\"" },
 #endif
 	{ "network.playlist_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.join_from_clipboard", { "ask", "always", "never", NULL }, "\"never\"" },
@@ -5764,6 +6534,7 @@ static const struct
 	{ "crash_reports.upload", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "launcher.show_at_start", { "when_needed", "always", NULL }, "\"when_needed\"" },
 	{ "launcher.mode_choice", { "ask", "default", NULL }, "\"ask\"" },
+	{ "launcher.game_list", { "list", "shelf", NULL }, "\"list\"" },
 #ifndef HALO_CONSOLE_NO_UPDATER
 	{ "update.channel", { "release", "testing", "nightly", NULL }, "\"release\"" },
 #endif
@@ -6001,6 +6772,7 @@ static const struct
 	{ "display.particle_ticks", "particle_ticks", 0, 0, 0, "true", NULL },
 	{ "display.shadow_resolution", "shadows", 0, 0, 0, "128", NULL },
 	{ "display.anisotropic_filtering", "aniso", 0, 0, 0, "0", NULL },
+	{ "display.full_model_detail", "model_detail", 0, 0, 0, "false", NULL },
 	{ "display.anti_aliasing", "aa", 0, 0, 0, "off", NULL },
 	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, "false", NULL },
 	{ "display.light_effects", "light_effects", 0, 0, 0, "off", NULL },
@@ -6191,6 +6963,8 @@ static const struct
 } config_look_knobs[] =
 {
 	{ "display.shadow_resolution", "shadows", { NULL, "128" } },
+	{ "display.anisotropic_filtering", "aniso", { NULL, "0" } },
+	{ "display.full_model_detail", "model_detail", { NULL, "false" } },
 	/* (the light effects, the doors and the rest: the lighting's level,
 	config_lighting_knobs) */
 	{ "display.lighting", "lighting", { NULL, "xbox" } },
@@ -6198,6 +6972,7 @@ static const struct
 #if !defined(HALO_CONSOLE_NO_HIRES) && !defined(HALO_XBOX360_CONSOLE)
 	{ "display.high_res_hud", "high_res_hud", { NULL, "false" } },
 #endif
+	{ "display.shield_look", "shield_look", { NULL, "classic" } },
 #ifndef HALO_CONSOLE_NO_HIRES
 	{ "display.high_res_text", "high_res_text", { NULL, "false" } },
 #endif
@@ -6223,7 +6998,8 @@ is "xbox", config_look_knobs); Performance's own values for the light
 effects and per-pixel lighting come first, unless the player chose the
 level (config_tuning_apply). A setting a build has not, or that draws
 nothing there, is left out: the Light effects on the consoles, and the glow
-where there is no modern lighting (halo_port_features.h). The log says the
+where neither modern lighting (halo_port_features.h) nor Android's bgfx
+draws it. The log says the
 level and its settings at the start and at each map ("lighting: at=boot")
 and each change ("lighting: change"). */
 
@@ -6250,7 +7026,7 @@ static const struct
 #endif
 	{ "display.doors_block_light", "doors_block_light", { "false", NULL, NULL } },
 	{ "display.per_pixel_lighting", "per_pixel", { NULL, NULL, "true" } },
-#ifdef HALO_PORT_MODERN_LIGHTING
+#if defined(HALO_PORT_MODERN_LIGHTING) || defined(HALO_ANDROID) || (defined(__APPLE__) && defined(HALO_BGFX))
 	{ "display.glow", "glow", { NULL, NULL, "on" } },
 #endif
 };
@@ -6322,6 +7098,8 @@ static const char *config_look_knob_value(long index)
 	return NULL;
 }
 
+static void config_shadowrun_apply(void);
+
 /* display.preset read, with config_lock held: another word than a
 preset's is the build's default, said once (the file keeps it). Returns
 the preset, -1 on a build without display.preset */
@@ -6389,6 +7167,76 @@ static void config_look_apply(long changed)
 			config_default_as_text(index, fallback, sizeof(fallback));
 			config_value_set_text(index, value ? value : fallback);
 		}
+	}
+	config_shadowrun_apply();
+}
+
+/* Shadowrun mode (game.pack_menus = "s", port/linux/game/shadowrun_mode.c)
+plays the prototype as its Xbox executable draws it: its own menus, fonts
+and HUD, none of this port's presentation. For the session only (nothing
+is written to config.toml), whatever the player set: the Xbox look, and
+off every layer that restyles or adds to what it draws. */
+static const struct
+{
+	const char *name;
+	const char *value;
+} config_shadowrun_settings[] =
+{
+	{ "display.shadow_resolution", "128" },
+	{ "display.light_effects", "off" },
+	{ "display.doors_block_light", "false" },
+	{ "display.scoreboard_background", "false" },
+	{ "display.high_res_hud", "false" },
+	{ "display.shield_look", "classic" },
+	{ "display.high_res_text", "false" },
+	{ "display.high_res_text_fields", "false" },
+	{ "display.hud_safe_zone", "xbox" },
+	{ "display.menus", "xbox" },
+	{ "display.menus_engine", "widgets" },
+	{ "display.title_font", "classic" },
+	{ "display.developer_flames", "false" },
+	{ "display.version_watermark", "false" },
+	{ "display.duct_tape_logo", "false" },
+	{ "display.glow", "off" },
+	{ "display.per_pixel_lighting", "false" },
+	{ "display.medals", "false" },
+	{ "display.match_timer", "off" },
+	{ "display.lobby", "false" },
+	{ "display.join_screen", "false" },
+	{ "display.pause_controls", "false" },
+	{ "display.pause_change_teams", "false" },
+	{ "display.scoreboard_icons", "false" },
+	{ "display.verified_mark", "false" },
+	{ "display.server_messages", "false" },
+	{ "display.reticle_scales_with_fov", "false" },
+};
+
+static int config_shadowrun_mode(void)
+{
+	long pack = config_setting_index("game.pack_menus");
+
+	return pack >= 0 && config_values[pack].string && !SDL_strncasecmp(config_values[pack].string, "s", 2);
+}
+
+static void config_shadowrun_apply(void)
+{
+	static int said;
+	size_t setting;
+
+	if (!config_shadowrun_mode())
+		return;
+	config_look_now = _look_xbox;
+	for (setting = 0; setting < sizeof(config_shadowrun_settings) / sizeof(config_shadowrun_settings[0]); setting++)
+	{
+		long index = config_setting_index(config_shadowrun_settings[setting].name);
+
+		if (index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM))
+			config_value_set_text(index, config_shadowrun_settings[setting].value);
+	}
+	if (!said)
+	{
+		said = 1;
+		platform_log("look: shadowrun mode: the Xbox look and none of this port's presentation, this session only");
 	}
 }
 
@@ -6969,6 +7817,31 @@ static void config_repair_template(const char *path)
 }
 #endif
 
+#ifdef HALO_STEAM_DECK
+/* the LCD Deck's screen is 60 Hz and SDR: a file's FRAME RATE 90 runs at 60
+there, and HDR DISPLAY as TONE MAPPED (an OLED Deck's file on an LCD Deck).
+For this run only: config.toml keeps the player's values, and a setting
+given stays given. Its rows don't offer them there (settings_rows.c) */
+static void config_steam_deck_screen(void)
+{
+	long max_fps = config_setting_index("display.max_fps");
+	long hdr_output = config_setting_index("display.hdr_output");
+
+	if (steam_deck_model() != STEAM_DECK_LCD)
+		return;
+	if (max_fps >= 0 && config_values[max_fps].integer == 90)
+	{
+		config_set_from_text(&config_values[max_fps], _config_integer, "60");
+		platform_log("steam deck: FRAME RATE 90 runs at 60 on the LCD Deck (display.max_fps)");
+	}
+	if (hdr_output >= 0 && config_values[hdr_output].boolean)
+	{
+		config_set_from_text(&config_values[hdr_output], _config_boolean, "false");
+		platform_log("steam deck: no HDR DISPLAY on the LCD Deck (display.hdr_output)");
+	}
+}
+#endif
+
 static void config_load(void)
 {
 	char path[1024];
@@ -7238,7 +8111,7 @@ static void config_load(void)
 				platform_log("settings: %d line%s of config.toml skipped; every other setting in it is used", skipped,
 					skipped == 1 ? "" : "s");
 			}
-			else if ((completed || updated) && !config_write_file(path, completed ? completed : text))
+			else if (!config_no_writes && (completed || updated) && !config_write_file(path, completed ? completed : text))
 			{
 				platform_log("settings: cannot write %s", path);
 			}
@@ -7252,7 +8125,8 @@ static void config_load(void)
 		toml_free(result);
 		free(text);
 	}
-	else
+	/* (config_read_only: none written, the defaults used) */
+	else if (!config_no_writes)
 	{
 		char *defaults = config_default_text();
 
@@ -7341,6 +8215,9 @@ static void config_load(void)
 		}
 	}
 #endif
+#ifdef HALO_STEAM_DECK
+	config_steam_deck_screen();
+#endif
 }
 
 static const struct config_value *config_value(const char *name, enum config_type type)
@@ -7419,6 +8296,9 @@ static const struct config_value *config_value(const char *name, enum config_typ
 		return &none;
 	}
 #endif
+	/* (a title's value for this session: config_override) */
+	if (config_overridden[index])
+		return &config_override_values[index];
 	return &config_values[index];
 }
 
@@ -7441,6 +8321,53 @@ int config_set(const char *name, const char *value)
 	config_change_count++;
 	config_unlock_and_say();
 	return 1;
+}
+
+int config_override(const char *name, const char *value, const char *note)
+{
+	long index = config_setting_index(name);
+
+	if (index < 0)
+		return 0;
+	/* (the file read first, as config_set does) */
+	config_value(name, config_settings[index].type);
+	pthread_mutex_lock(&config_lock);
+	config_override_values[index] = config_values[index];
+	config_set_from_text(&config_override_values[index], config_settings[index].type, value);
+	config_override_notes[index] = note;
+	config_overridden[index] = 1;
+	config_change_count++;
+	pthread_mutex_unlock(&config_lock);
+	return 1;
+}
+
+void config_override_clear(const char *name)
+{
+	long index = config_setting_index(name);
+
+	if (index < 0)
+		return;
+	pthread_mutex_lock(&config_lock);
+	if (config_overridden[index])
+	{
+		config_overridden[index] = 0;
+		config_override_notes[index] = NULL;
+		config_change_count++;
+	}
+	pthread_mutex_unlock(&config_lock);
+}
+
+const char *config_override_note(const char *name)
+{
+	long index = config_setting_index(name);
+	const char *note;
+
+	if (index < 0)
+		return NULL;
+	pthread_mutex_lock(&config_lock);
+	note = config_overridden[index] ? (config_override_notes[index] ? config_override_notes[index] : "") : NULL;
+	pthread_mutex_unlock(&config_lock);
+	return note;
 }
 
 /* ---------- writing a setting */
@@ -8056,6 +8983,19 @@ int config_loaded_yet(void)
 	return config_loaded;
 }
 
+/* internet play's switch for the requests to other computers (network_gate.h) */
+int network_online_allowed(void)
+{
+	return config_boolean("network.online");
+}
+
+void config_read_only(void)
+{
+	pthread_mutex_lock(&config_lock);
+	config_no_writes = 1;
+	pthread_mutex_unlock(&config_lock);
+}
+
 int config_boolean(const char *name)
 {
 	return config_value(name, _config_boolean)->boolean;
@@ -8078,13 +9018,35 @@ const char *config_string(const char *name)
 	return string ? string : "";
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
+/* the setting whose keys are in force for one of [controls]' actions in a
+game (0 Halo, 2 Halo 2, 3 Halo 3): the game's own table's,
+"controls_halo2.jump" for "controls.jump", when it names any; else
+[controls]' own, as in Halo. A setting that is not [controls]' is itself. */
+const char *config_game_binding(int game, const char *setting)
+{
+	char name[64];
+	long index;
+
+	if ((game != 2 && game != 3) || strncmp(setting, "controls.", 9))
+		return setting;
+	snprintf(name, sizeof(name), "controls_halo%d.%s", game, setting + 9);
+	index = config_setting_index(name);
+	if (index < 0 || !config_string(name)[0])
+		return setting;
+	return config_settings[index].name;
+}
+#endif
+
 /* ---------- the setup screen's Settings (launcher.c, settings_rows.c) */
 
 const char *config_setting_name(int index)
 {
 	if (index < 0 || (size_t)index >= NUMBER_OF_CONFIG_SETTINGS)
 		return NULL;
-	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
+	/* (an unlisted one: not a row of the setup screen's either) */
+	return config_settings[index].platforms & CONFIG_PLATFORM && !(config_settings[index].platforms & _platform_unlisted) ?
+		config_settings[index].name : "";
 }
 
 const char *config_section_name(int index)
@@ -8104,7 +9066,8 @@ int config_setting_kind(const char *name)
 {
 	long index = config_setting_index(name);
 
-	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM))
+	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) ||
+		(config_settings[index].platforms & _platform_unlisted))
 		return -1;
 	switch (config_settings[index].type)
 	{
@@ -8903,6 +9866,12 @@ const char *config_launcher_mode_named(void)
 	if (config_setting_set("launcher.default_mode"))
 		return config_string("launcher.default_mode");
 	return "";
+}
+
+int config_launcher_mode_asks_chosen(void)
+{
+	return !config_launcher_older_environment("HALO_LAUNCHER_MODE_CHOICE") && config_launcher_mode_set() &&
+		config_launcher_mode_word_asks();
 }
 
 int config_launcher_mode_answered(void)

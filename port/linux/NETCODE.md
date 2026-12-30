@@ -68,8 +68,10 @@ with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
   won ends the round as in multiplayer, and the next round is the
   campaign's next level.
 
-  Cutscenes are skipped by vote: more than half the machines must press
-  skip. The host then reverts as single player does, but keeps its clock
+  Cutscenes are skipped by vote: more than half the players must press
+  skip. A client's vote says which of its players voted and how many it
+  has, in what was the message's padding; an older client sends 0 there and
+  counts as one vote, so the change takes no version. The host then reverts as single player does, but keeps its clock
   moving forward (the netcode depends on that) and moves the script
   threads' wake times along with it. The object, device and name syncs
   bring the clients up to date.
@@ -153,7 +155,7 @@ update"), and stays in the list of games. Version 1 was the first of this
 netcode; version 2 lets a machine join a game in progress; version 3 puts
 each player in its slot of the host's player list on every machine;
 version 4 plays the European (PAL) maps as the North American ones
-(`port/linux/game/pal_tags.c`); version 5 corrects a client's own player
+(`port/common/content/game/pal_tags.c`); version 5 corrects a client's own player
 against where it had them at the tick the host has them at, and checks
 what the machines send each other more closely; version 6 sends a unit's
 state and a player's input without the parts that are their defaults, fills
@@ -199,7 +201,7 @@ A client plays its file of that name and version, or one named for its hash
 (`hugeass_0e2b3ee4.map`, a download beside another version of the name),
 and still takes an older host's header checksum and the hashed level names
 (`custom_maps\hugeass_0e2b3ee4`) its map sharing gave
-(`port/linux/game/map_families.c`, `map_family_find_version`). A host hashes
+(`port/common/content/game/map_families.c`, `map_family_find_version`). A host hashes
 a map once a run, when its game is put on it.
 
 Version 30 carries the riders of an elevator by its node's movement of the
@@ -591,7 +593,9 @@ a pregame keep-alive every five seconds from the host
    second) than the vehicle moves in the client's ticks since, those no
    more than its own since and a little jitter (twice the tag's top speed,
    or as fast as the host's own ticks sent its copy in the last few
-   seconds beyond the velocity it took of the client, whichever is more,
+   seconds beyond the velocity it took of the client, whichever is more;
+   since the vehicle's own looping effect last pushed it, a boost, the
+   host's ticks alone, which go as fast as the boost takes it,
    no more than 3 world units a tick, and a tenth more a tick, with the
    blend distance; its velocity no faster, without the tenth, so that the
    client's word does not raise it, so a vehicle falls no faster than
@@ -603,7 +607,15 @@ a pregame keep-alive every five seconds from the host
    (less the client's round trip, half a second at most, and jitter), with
    2 world units more (as a player on foot); a copy at rest that the
    client's word moves wakes, so that it falls and counts its time in the
-   air. The host sends the client its own
+   air. A vehicle's own looping effect (Extinction's Spectre boosts so)
+   pushes and turns it every tick: replayed from the host a round trip
+   late, those turns grew until it tipped over. The host marks such a
+   push's damage event (`_damage_event_vehicle_push_bit`, bit 4 of its
+   kill flags, which an older build reads only on kills), and once its
+   host has marked one, the driver's machine gives its vehicle that push
+   itself, at once, and leaves out the host's word of each one it gave.
+   Its harm stays the host's. No message changes, nor the version. The
+   host sends the client its own
    vehicle every third tick, with the client's tick it took the vehicle at
    (`_distributed_object_predicted_bit` and a 16-bit time in the object's
    state); the client compares that with where it had the vehicle at that

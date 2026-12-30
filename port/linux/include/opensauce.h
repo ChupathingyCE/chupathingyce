@@ -2,9 +2,9 @@
 OPENSAUCE.H
 
 OpenSauce's maps (Custom Edition caches built with OpenSauce's tools, by
-Kornner Studios), in a module of their own (port/linux/game/opensauce_map.c):
+Kornner Studios), in a module of their own (port/common/modes/opensauce/game/opensauce_map.c):
 the OpenSauce header a map carries, whether the map being loaded has one,
-its tags' layout (port/linux/game/tag_schema_opensauce.c) and what of its
+its tags' layout (port/common/modes/opensauce/game/tag_schema_opensauce.c) and what of its
 project_yellow and project_yellow_globals tags the game honors. Nothing here
 is used for a map without an OpenSauce header.
 */
@@ -22,10 +22,17 @@ is used for a map without an OpenSauce header.
 
 /* ---------- constants */
 
+/* OpenSauce's groups its game reads none of (opensauce_map.c) */
+enum
+{
+	NUMBER_OF_OPENSAUCE_HELD_GROUPS = 5,
+};
+
 /* the game state's unused tail (game_state_port_cpu_region), past every
 allocation, as an OpenSauce map uses it: from its first 16-byte boundary,
 the lightmap and sky sets' choices (opensauce_bsp_sets.c), then the
-scripts' runtime values (opensauce_scripts.c) */
+scripts' runtime values (opensauce_scripts.c); the tail's whole layout:
+game_state_tail.h */
 enum
 {
 	OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET = 0,

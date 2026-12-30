@@ -117,6 +117,8 @@ long delta_peer_game_host_frame(void);
 long delta_peer_game_host_frame(void) { return 0; }
 long delta_peer_game_machine_lacks(void);
 long delta_peer_game_machine_lacks(void) { return 0; }
+long delta_peer_game_machine_memory_class(void);
+long delta_peer_game_machine_memory_class(void) { return 0; }
 long delta_peer_game_machine_legacy_version(void);
 long delta_peer_game_machine_legacy_version(void) { return 0; }
 long delta_peer_game_machine_pending(void);
@@ -171,6 +173,11 @@ long game_set_game_mode_options(void);
 long game_set_game_mode_options(void) { return 0; }
 long delta_peer_game_machine_modes(void);
 long delta_peer_game_machine_modes(void) { return 0; }
+int delta_peer_game_machine_local_players(int machine_index);
+int delta_peer_game_machine_local_players(int machine_index) { (void)machine_index; return 0; }
+/* (determinism_check.c) no check's game in the harness */
+int determinism_check_active(void);
+int determinism_check_active(void) { return 0; }
 static unsigned char stub_mode_options[16];
 unsigned char const *player_ui_get_game_mode_options(void);
 unsigned char const *player_ui_get_game_mode_options(void) { return stub_mode_options; }
@@ -182,6 +189,10 @@ long opensauce_maps_join_refusal(void);
 long opensauce_maps_join_refusal(void) { return 0; }
 long p2p_set_game_kind(void);
 long p2p_set_game_kind(void) { return 0; }
+long p2p_set_game_population(void);
+long p2p_set_game_population(void) { return 0; }
+long mpbots_machine_is_bot(void);
+long mpbots_machine_is_bot(void) { return 0; }
 long game_time_end(void);
 long game_time_end(void) { return 0; }
 long game_unload(void);
@@ -377,6 +388,12 @@ long network_distributed_mcc_admission_message(void) { return 0; }
 long network_distributed_mcc_share_message(void) { return 0; }
 long stubbs_mode_active(void);
 long stubbs_mode_active(void) { return 0; }
+unsigned char shadowrun_mode_active(void);
+unsigned char shadowrun_mode_active(void) { return 0; }
+long game_engine_shadowrun_rounds_to_win(void);
+long game_engine_shadowrun_rounds_to_win(void) { return 0; }
+long game_engine_shadowrun_listed_rounds_to_win(void);
+long game_engine_shadowrun_listed_rounds_to_win(void) { return 0; }
 long stubbs_multiplayer_remote_machine_refused(void);
 long stubbs_multiplayer_remote_machine_refused(void) { return 0; }
 long cache_files_map_loadable(void);
@@ -404,6 +421,25 @@ int opence_wire_host_takes_features(void);
 int opence_wire_host_takes_features(void) { return 1; }
 int opence_wire_host_reads_features(void);
 int opence_wire_host_reads_features(void) { return 1; }
+int opence_wire_host_lobby_status(void);
+int opence_wire_host_lobby_status(void) { return 1; }
+/* (its roster previews: answered, as a host under way does, the request
+read and checked by the wire's own tests) */
+struct transport_address;
+int opence_wire_host_answers_previews(void);
+int opence_wire_host_answers_previews(void) { return 1; }
+void opence_wire_preview_answer(struct network_game_server *server, struct transport_address const *source,
+	void const *message, int size);
+void opence_wire_preview_answer(struct network_game_server *server, struct transport_address const *source,
+	void const *message, int size)
+{
+	(void)server;
+	(void)source;
+	(void)message;
+	(void)size;
+}
+void opence_wire_lobby_host_frame(void);
+void opence_wire_lobby_host_frame(void) { }
 unsigned opence_wire_host_advertised_version(unsigned announce);
 unsigned opence_wire_host_advertised_version(unsigned announce) { return announce; }
 static int opence_wire_stub_word;
@@ -415,3 +451,13 @@ unsigned opence_wire_host_machine_features(long machine_index);
 unsigned opence_wire_host_machine_features(long machine_index) { (void)machine_index; return 0; }
 int opence_wire_host_round_rule(struct game_variant const *variant);
 int opence_wire_host_round_rule(struct game_variant const *variant) { (void)variant; return 0; }
+/* (Shadowrun's console link, shadowrun_network.c: no console host here) */
+unsigned char shadowrun_network_console_host(void);
+unsigned char shadowrun_network_console_host(void) { return 0; }
+void shadowrun_network_console_link_host_frame(unsigned char const *machine_indices, unsigned long const *addresses, int count);
+void shadowrun_network_console_link_host_frame(unsigned char const *machine_indices, unsigned long const *addresses, int count)
+{
+	(void)machine_indices;
+	(void)addresses;
+	(void)count;
+}
