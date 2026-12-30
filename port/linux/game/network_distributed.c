@@ -4822,13 +4822,10 @@ static FILE *distributed_trace(
 		fopen, not the game's) */
 		if (path && *path)
 		{
-#ifdef fopen
+#pragma push_macro("fopen")
 #undef fopen
 			distributed_trace_file = fopen(path, "w");
-#define fopen halo_linux_fopen
-#else
-			distributed_trace_file = fopen(path, "w");
-#endif
+#pragma pop_macro("fopen")
 		}
 	}
 	return distributed_trace_file;
