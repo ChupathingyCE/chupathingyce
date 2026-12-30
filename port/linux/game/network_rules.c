@@ -1973,3 +1973,71 @@ int network_rules_first_frames_timed_out(uint32_t silence, uint32_t since_loaded
 		return silence > limit;
 	return network_rules_loaded_machine_timed_out(silence, since_loaded, timeout, grace);
 }
+
+/* the error each slower schedule adds to a copy, against sending it every
+tick (world units, 95 times in 100). Players: every copy of every other
+player on three clients, each tick, at that period alone, 16 players at a
+150 ms round trip and 3% loss, the more of Blood Gulch's and Chill Out's.
+Objects: the dropped
+weapons' copies where each state came (the most the error gets between
+them), which grew by about 0.043 a tick of the period (NETCODE.md, "The
+schedule"). */
+struct network_rules_period_cost
+{
+	int period;
+	float added_error;
+};
+
+static const struct network_rules_period_cost network_rules_player_costs[] =
+{
+	{ 2, 0.010f }, { 3, 0.012f }, { 4, 0.030f }, { 6, 0.073f }, { 8, 0.111f },
+};
+
+static const struct network_rules_period_cost network_rules_object_costs[] =
+{
+	{ 2, 0.043f }, { 3, 0.086f }, { 4, 0.129f }, { 6, 0.215f }, { 8, 0.301f },
+};
+
+/* (the error seen: added_error over the distance, in radians, times the
+pixels a radian takes; compared squared) */
+static int network_rules_period(struct network_rules_period_cost const *costs, size_t count, float distance_squared,
+	float magnification)
+{
+	int period = 1;
+	size_t index;
+
+	if (!(magnification >= 1.0f))
+		magnification = 1.0f;
+	for (index = 0; index < count; index++)
+	{
+		float seen = costs[index].added_error * NETWORK_RULES_VIEW_PIXELS_PER_RADIAN * magnification;
+
+		if (!(seen * seen <= NETWORK_RULES_SCHEDULE_PIXELS * NETWORK_RULES_SCHEDULE_PIXELS * distance_squared))
+			break;
+		period = costs[index].period;
+	}
+	return period;
+}
+
+int network_rules_player_period(float distance_squared, float magnification)
+{
+	return network_rules_period(network_rules_player_costs,
+		sizeof(network_rules_player_costs) / sizeof(network_rules_player_costs[0]), distance_squared, magnification);
+}
+
+int network_rules_object_period(float distance_squared)
+{
+	return network_rules_period(network_rules_object_costs,
+		sizeof(network_rules_object_costs) / sizeof(network_rules_object_costs[0]), distance_squared, 1.0f);
+}
+
+int network_rules_in_zoomed_view(float along, float distance_squared, float magnification)
+{
+	float tangent;
+
+	if (!(magnification >= 1.0f))
+		magnification = 1.0f;
+	tangent = NETWORK_RULES_VIEW_CORNER_TANGENT / magnification;
+	/* (along / distance >= cos(atan(tangent)): along^2 (1 + tangent^2) >= distance^2) */
+	return along > 0.0f && along * along * (1.0f + tangent * tangent) >= distance_squared;
+}

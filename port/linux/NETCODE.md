@@ -8,9 +8,15 @@ full round trip late, and any machine whose simulation differs in the last
 bit goes out of sync.
 
 The native builds replace that (they no longer have the lockstep netcode)
-with the model of later Halo engines (the "distributed" simulation of the
-MonkeyNuts/Ares source)
-with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
+with a "distributed" model of the kind public talks and articles describe,
+keeping the 30 Hz tick: a client predicts its own player and the host is
+the authority on everything else, sending each client what it needs most
+often (Bungie's GDC 2011 talk on Halo: Reach's networking, "I Shot You
+First"; Riot's articles on VALORANT's netcode; Quake III's and Source's
+client prediction; Glenn Fiedler's articles on networked physics). How
+often, how far an error glides and how far the host takes a client's word
+are our own numbers, measured on our own rig ("Where the numbers come
+from", below):
 
 - **Every machine ticks on its own clock.** Nobody waits for anybody: a
   client no longer runs only the ticks the host has sent. A client's clock
@@ -566,8 +572,8 @@ a pregame keep-alive every five seconds from the host
      objects everywhere.
 4. (Done) Corrections: the host sends each client where its moving objects
    are (vehicles, items, bodies) as often as they are near that client's
-   nearest player (every tick within 25 world units, every second within
-   60, every third within 120, every fourth further off), to every client
+   nearest player (every tick within 59 world units, one tick more about
+   every 59 further, every eighth at most: "The schedule"), to every client
    three times over half a second as an object comes to rest (one lost
    would leave a falling body hanging until its turn round all of them),
    and a few of those at rest, round them all. An object at rest that a
@@ -748,7 +754,7 @@ a pregame keep-alive every five seconds from the host
 
 What reaches the other machines, and how, decides how the game feels over
 a real network as much as the model does (compared with Quake III, Source,
-Unity's Netcode for Entities, lightyear, netfox and the Ares source):
+Unity's Netcode for Entities, lightyear and netfox):
 
 - **Datagrams carry only what is theirs.** A datagram is known to be a
   machine's only by the address it came from, which anyone can send one
@@ -809,12 +815,16 @@ Unity's Netcode for Entities, lightyear, netfox and the Ares source):
   players' once a second round them all; the game type's state when it
   changes, at most two and a half times a second.
 - **The players each client needs, when it needs them.** The host sends a
-  client every player's unit and input every tick when they are within 25
-  world units of the client's own players, every second tick within 60,
-  every third within 120, every fourth further off, and every sixth when no
-  cluster of the client's players' can see theirs (the map's potentially
-  visible set, which errs on the side of seeing: Halo's are coarse, and
-  most of a map sees most of it) or they are dead. A client whose players
+  client every player's unit and input as seldom as keeps the error that
+  adds to the client's copy within a pixel of its screen ("The schedule"):
+  every tick within 14 world units of the client's nearest player, every
+  second tick from there, every third from 16.5, every fourth from 41,
+  every sixth from 100 and every eighth from 152; through a zoomed view, as if that many
+  times nearer (a sniper rifle's 8x sees a player 100 world units off as one
+  12.5 off); and every eighth when no cluster of the client's players'
+  can see theirs (the map's potentially visible set, which errs on the side
+  of seeing: Halo's are coarse, and most of a map sees most of it) or they
+  are dead. A client whose players
   are dead is sent the others as from where its players last were alive.
   None is ever left out, but a player who has left the game, whose unit
   goes only when it changes, and a dead player's input, which drives
@@ -823,10 +833,6 @@ Unity's Netcode for Entities, lightyear, netfox and the Ares source):
   - a player's input every tick while their buttons or weapon choices
     change (the ticks it carries), so no jump, grenade or melee of theirs
     is missed, even out of sight;
-  - a player a client's player aims at within 35 degrees at least every
-    second tick, and within 20 degrees through a scope every tick, so a
-    sniper sees a far player move as smoothly as a near one (as Ares
-    raises the priority of what a player zooms onto).
 
   A client's own players' units go to it every tick, their input never (it
   has its own).
@@ -845,6 +851,136 @@ Unity's Netcode for Entities, lightyear, netfox and the Ares source):
   as KCP streams inside the tunnel (`p2p.c`, `port/third_party/kcp`). The
   round trip an acknowledgement reports is the other machine's to set, so
   it is capped at KCP's longest timeout (60 seconds) before it is used.
+
+## Where the numbers come from
+
+How often the host sends what, how far an error glides and how far the host
+takes a client's word are our own numbers: worked out from what each is for,
+then measured on our own rig (`tools/netcode_rig.sh`, "Testing" below) and
+set from what it measured. The public sources gave the ideas, not the
+numbers:
+
+- Bungie's GDC 2011 talk on Halo: Reach's networking ("I Shot You First",
+  David Aldridge): a host that sends each client what matters most to that
+  client's view first, by distance and direction, and that takes a client's
+  word on where its own player is.
+- Riot's articles on VALORANT's netcode ("Peeking into VALORANT's
+  Netcode"): an authoritative server, a client that predicts its own
+  movement, the server's own simulation as the final word.
+- Quake III's source (`cg_predict.c`'s `cg_errorDecay`, 100 ms) and the
+  Source SDK's (`cl_smoothtime`, 0.1 s): a prediction's error smoothed over
+  about 100 ms, and a jump too far for any network put there at once.
+- Glenn Fiedler's "State Synchronization" (Gaffer On Games): updates by
+  priority, each machine's copies smoothed toward what it is told.
+- Halo 1 itself: its 70 degree field of view (`first_person_camera.c`), its
+  weapons' zoom magnification (`weapon_get_zoom_magnification`), its motion
+  sensor's 15 ticks (`motion_sensor.c`), and a biped's collision radius (0.2
+  world units, read from the tags during the tests).
+
+The rig plays 16 players (the host's, 12 server bots and 3 joining clients,
+each a scripted bot) on one Linux machine, each run in a network namespace of
+its own, with netem delaying every packet 40 or 75 ms each way (80 and 150 ms
+round trips) and dropping 1% or 3% of them, for a minute counted after 40
+seconds. Each machine writes its trace; `tools/netcode_measure.py` lines the
+clients' ticks up with the host's (again every 150 ticks: a client's clock
+moves against the host's) and measures every copy of every other player
+against where the host has them.
+
+### The schedule
+
+A copy of another player is driven from the input the host relays every
+tick while their buttons change, and put right by the state the host sends:
+the slower the state comes, the further the copy can drift. What a slower
+schedule adds is seen as an error on the screen: that many world units over
+the distance, in radians, times the pixels a radian takes, 960 / tan 35
+degrees (1371) for a view 1920 pixels across at Halo's 70 degrees, and that
+many times more through a zoomed view. So the host sends each player and
+moving object as seldom as keeps the error that adds within a pixel: the
+smallest error a screen can show.
+
+To measure what each period adds, every other player was sent to every
+client at that period alone (`HALO_NET_TEST_PERIOD`), on Blood Gulch (open)
+and Chill Out (close), at a 150 ms round trip and 3% loss; the error the
+copies had 95 times in 100, less the every-tick one (0.053 world units), the
+larger of the two maps:
+
+| Period (ticks) | Added error (world units) | Every tick nearer than (world units) |
+| --- | --- | --- |
+| 2 | 0.010 | 13.7 |
+| 3 | 0.012 | 16.5 |
+| 4 | 0.030 | 41 |
+| 6 | 0.073 | 100 |
+| 8 | 0.111 | 152 |
+
+Every eighth tick is the slowest for anything in sight: at it, a copy was
+within a biped's collision radius (0.2 world units) of the host's player 95
+times in 100 (0.16), so a shot at the copy is a shot at the player; every
+twelfth was not (0.28). A player out of sight (the map's potentially visible
+set) or dead goes every eighth tick too, so one who comes into sight (sent at
+once) is as close as one in sight; the motion sensor, every 15 ticks, needs
+them less often. A zoomed view counts that many times as near, in its view
+to the corners (a sniper rifle's 8x: a player 100 world units off is sent as
+one 12.5 off, every tick). The moving objects were measured the same way
+(`HALO_NET_TEST_OBJECT_PERIOD`): a dropped weapon's copy met about 0.043
+world units more error a tick of the period, so an object goes one tick
+slower about every 59 world units (every eighth at most); vehicles' copies,
+driven by their drivers' input, barely changed with the period at all.
+
+### Corrections
+
+A copy put right glides half of the way each tick (seven eighths of the
+error in 100 ms, as Quake III and Source smooth theirs), and a larger error
+is put there at once. A client's copies are only seen, so each glides the
+errors it met but once in 10,000 corrections (the 99.99th percentile), so
+that what the network does glides and only a respawn or a teleporter's jump
+does not; the host's copy of a client's player is what every machine is
+told and what hits are checked against, so it glides only what it met 99
+times in 100, and is put where the client says otherwise. A quarter of a
+world unit rounded up:
+
+| Copy | Met (world units) | Glides within |
+| --- | --- | --- |
+| A client's of a player (and of an object: a dropped weapon met 2.2) | 1.21 (99.99%) | 1.25 |
+| A client's of a vehicle | 0.66 (99.99%) | 0.75 |
+| The host's of a client's player | 0.10 (99%) | 0.25 |
+| The host's of a client's vehicle (a scripted drive) | 0.10 (99%) | 0.25 |
+
+### Tolerances
+
+A client puts its own player where the host has them only when the host's
+word on a tick is further than a tolerance from its own record of it: twice
+the furthest the two were apart in every run (0.51 world units), a quarter
+rounded up, 1.25. The host takes a client's word on its player within its
+own tolerance, which must be further than any client's (this build's 1.25,
+older builds' and Legacy's 3) by as far as a player runs in the three ticks
+the host still tells a client which of its ticks it has them at (0.11 world
+units a tick, the fastest 99 times in 100): 3.33, a quarter rounded up, 3.5.
+Nearer, a client the host no longer takes would not put itself right, and
+the two would disagree for good. The furthest the host's copy was from what
+an honest client said was 2.48 world units, within it. A client's vehicle
+keeps its 4 and the host's 5: 1 holds for vehicles to 0.33 world units a
+tick, and the fastest went 0.23.
+
+### Before and after
+
+Each cell is before, then after. 16 players, the mean of the three clients
+(bandwidth: the host's bytes to each client; a copy's error: every copy of
+every other player against the host's, each tick), on Blood Gulch but for the
+last row:
+
+| Round trip, loss | kbit/s a client | Unit states a second | Copy error, 95% (world units) | On screen, 95% (pixels) | Copies within a biped's radius | Copies snapped | Own player corrected |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 80 ms, 1% | 247, 204 | 305, 212 | 0.077, 0.084 | 6.1, 6.3 | 99.7%, 99.8% | 6, 0 | 0, 0 |
+| 80 ms, 3% | 238, 219 | 301, 210 | 0.070, 0.084 | 6.7, 6.3 | 99.6%, 99.7% | 9, 3 | 0, 0 |
+| 150 ms, 1% | 246, 209 | 292, 202 | 0.068, 0.084 | 6.9, 5.6 | 99.6%, 99.7% | 1, 2 | 0, 0 |
+| 150 ms, 3% | 237, 210 | 290, 209 | 0.066, 0.083 | 6.5, 7.0 | 99.9%, 99.6% | 4, 1 | 0, 0 |
+| Chill Out, 150 ms, 3% | 299, 286 | 402, 344 | 0.057, 0.058 | 10.0, 8.9 | 99.9%, 99.9% | 14, 2 | 0, 0 |
+
+The host sends 8 to 17% less on an open map (4% on a close one) and about
+30% fewer unit states (14%), for copies 0.01 to 0.02 world units further off
+that look the same on the screen (within a pixel, as the schedule means
+them to), as many within a biped's radius of the player, and fewer snapped.
+No client's own player was put right in an honest game, before or after.
 
 ## Testing
 
@@ -890,3 +1026,15 @@ The host logs to `debug.txt` when a player on another machine presses the
 action button where the host has nothing for them to pick up, with where it
 has them and the nearest item: a client that sees a pickup the host does
 not.
+
+`tools/netcode_rig.sh` (Linux: `unshare -rn tools/netcode_rig.sh`, with
+`GAME`, `MAPS` and `OUT` set) plays one measured game of 16 players in a
+network namespace of its own, nothing reaching any network, with netem's
+delay and loss on its loopback (`DELAY`, `LOSS`), and `python3
+tools/netcode_measure.py OUT` reads its traces: the numbers of "Where the
+numbers come from". `HALO_NET_TRACE` (a file) has each machine write every
+tick's players, where they aim and their zoom, the vehicles, what the host
+sent each client, what a client took, and every correction, and
+`HALO_NET_TEST_PERIOD` and `HALO_NET_TEST_OBJECT_PERIOD` send every other
+player, or every moving object, at that period alone, to measure what it
+adds. All three are off unless set.

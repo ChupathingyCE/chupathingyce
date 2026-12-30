@@ -94,6 +94,7 @@ static void distributed_client_delete(long object_index);
 #include "mcc_network.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 /* physics.c's */
 extern real global_gravity;
@@ -174,10 +175,9 @@ enum
 	/* the objects the host has at the same indices everywhere */
 	NETWORKED_OBJECT_TYPES =
 		_object_mask_biped | _object_mask_vehicle | _object_mask_weapon | _object_mask_equipment,
-	/* how often the host sends a client a moving object further from its
-	players than each distance below (every tick nearer), and the vehicle the
-	client drives itself */
-	MAXIMUM_OBJECT_PERIOD_TICKS = 4,
+	/* the slowest the host sends a client a moving object
+	(network_rules_object_period), and the vehicle the client drives itself */
+	MAXIMUM_OBJECT_PERIOD_TICKS = NETWORK_RULES_SLOWEST_PERIOD_TICKS,
 	OWN_VEHICLE_PERIOD_TICKS = 3,
 	/* a client: where the vehicles its own players drive were, the last
 	ticks (a power of two, more than the longest round trip) */
@@ -229,13 +229,6 @@ enum
 	PENDING_INVENTORY_TICKS = INVENTORY_REFRESH_TICKS,
 };
 
-/* the distances from a client's nearest player (world units) past which
-the host sends it a moving object every second tick, every third and every
-fourth (as it sends players, network_distributed.c) */
-#define NEAR_OBJECT_DISTANCE 25.0f
-#define MIDDLE_OBJECT_DISTANCE 60.0f
-#define FAR_OBJECT_DISTANCE 120.0f
-
 /* how far an object at rest moves in a tick (world units), or the cosine
 of how far it turns, for the host to send it as a moving one: a script
 moved it (distributed_host_moved_at_rest) */
@@ -254,8 +247,10 @@ not carried on as the path */
 at rest to wake, world units */
 #define VEHICLE_PREDICTION_STILL_DISTANCE 0.01f
 #define LOCAL_VEHICLE_TOLERANCE 4.0f
-/* (the host takes further than a client puts right: between the two they
-would disagree for good) */
+/* (the host takes further than a client puts right, by more than a vehicle
+goes in the ticks between the host's words on it, OWN_VEHICLE_PERIOD_TICKS:
+nearer, the two would disagree for good. 1 holds to 0.33 world units a tick;
+the fastest vehicle in our tests went 0.23, 99 times in 100) */
 #define HOST_VEHICLE_ACCEPT_TOLERANCE 5.0f
 /* how far from the origin an object is (world units): the world's, as the
 camera that follows it has it (observer.c's valid_world_real: a host's
@@ -1114,6 +1109,10 @@ boolean network_objects_reconcile(
 	dx = position->x - object->object.position.x;
 	dy = position->y - object->object.position.y;
 	dz = position->z - object->object.position.z;
+	/* (HALO_NET_TRACE's: every error a correction meets, and the glide it
+	may be) */
+	distributed_trace_line("E %.2f %.4f %d\n", blend_distance, (real)sqrt(dx * dx + dy * dy + dz * dz),
+		(int)object->object.type);
 	/* (so written that its own position gone wrong, not a number, is put
 	right) */
 	if (!(dx * dx + dy * dy + dz * dz <= blend_distance * blend_distance))
@@ -1671,7 +1670,8 @@ static void distributed_host_find_viewers(
 }
 
 /* How often, in ticks, the host sends a moving object's position to a
-client machine, based on its distance from that machine's nearest player.
+client machine, based on its distance from that machine's nearest player
+(network_rules_object_period).
 A machine with no player in the world (dead or joining) spectates someone,
 so the distance is measured from every player instead. Sending such a
 machine every moving object every tick flooded it on campaign levels and
@@ -1684,7 +1684,14 @@ static short distributed_host_object_period(
 	real_point3d const *origins = objects_host_viewers.machines[machine_number].origins;
 	real nearest = -1.0f;
 	short index;
+	static int forced_period = -1;
 
+	/* (HALO_NET_TRACE's measurements, HALO_NET_TEST_OBJECT_PERIOD: every
+	moving object at that period alone) */
+	if (forced_period < 0)
+		forced_period = getenv("HALO_NET_TEST_OBJECT_PERIOD") ? atoi(getenv("HALO_NET_TEST_OBJECT_PERIOD")) : 0;
+	if (forced_period > 0)
+		return (short)forced_period;
 	if (!count)
 	{
 		count = objects_host_viewers.player_unit_count;
@@ -1716,9 +1723,7 @@ static short distributed_host_object_period(
 		if (nearest < 0.0f || distance_squared < nearest)
 			nearest = distance_squared;
 	}
-	return nearest < NEAR_OBJECT_DISTANCE * NEAR_OBJECT_DISTANCE ? 1 :
-		nearest < MIDDLE_OBJECT_DISTANCE * MIDDLE_OBJECT_DISTANCE ? 2 :
-		nearest < FAR_OBJECT_DISTANCE * FAR_OBJECT_DISTANCE ? 3 : MAXIMUM_OBJECT_PERIOD_TICKS;
+	return (short)network_rules_object_period(nearest);
 }
 
 /* ... for other units sent by a machine's index (network_actors.c) */

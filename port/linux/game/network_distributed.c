@@ -19,7 +19,7 @@ rest as the host has it:
   (player_queues_new.c).
 - Every tick, a client sends the host where its own players' units are (it
   predicts them from its own input); the host takes that as they are,
-  within a tolerance, as later Halo engines do, at its next tick (on a
+  within a tolerance, at its next tick (on a
   moving elevator, only across: its own elevator takes them up and down).
 - Every tick, the host sends every client every player's unit: which unit
   the player has, alive or not, the seat it rides, its shields and health
@@ -72,6 +72,7 @@ machine (their datum identifiers need not be).
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "structures/structure_bsp_definitions.h"
+#include "items/weapons.h"
 #include "units/units.h"
 #include "units/biped_definitions.h"
 #include "units/bipeds.h"
@@ -108,6 +109,7 @@ int delta_peer_game_machine_platform(int machine_index);
 #include "mcc_object_names_network.h" /* port (Halo 2 mode, port/linux/game/halo2: h2_medals.c, h2_emblem_net.c - one line, so that the mode-off build's line numbers stay) */ HALO2(void h2_medals_network_send(boolean refresh); void h2_medals_network_send_all(long machine_index); void h2_medals_network_handle(void const *entries, short count, long machine_index); unsigned short h2_medals_network_entry_size(void); void h2_emblem_net_host_tick(void); void h2_emblem_net_client_tick(void); void h2_emblem_net_send_all(long machine_index); void h2_emblem_net_handle(void const *entries, short count, long machine_index); unsigned short h2_emblem_net_entry_size(void);)
 
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -297,11 +299,16 @@ enum
 };
 
 /* world units: how far a client's own player's unit may be from the host's
-before the host takes it no longer, and before the client is put where the
-host has it (no further than that: between the two they would disagree for
-good, the host's player somewhere its own is not) */
+before the client is put where the host has it (network_rules.h), and before
+the host takes it no longer. The host's must be further than any client's,
+of this build or an older one (3, Legacy's too), by as far as a player runs
+in the ticks the host still tells a client it has it at
+(PREDICTION_ECHO_TICKS, at 0.11 world units a tick, the fastest a player ran
+99 times in 100 in our tests): nearer, a client the host no longer takes
+would not put itself right, and the two would disagree for good. A quarter
+rounded up (NETCODE.md, "Tolerances"). */
+#define LOCAL_CORRECTION_TOLERANCE NETWORK_RULES_LOCAL_CORRECTION_TOLERANCE
 #define HOST_ACCEPT_TOLERANCE 3.5f
-#define LOCAL_CORRECTION_TOLERANCE 3.0f
 /* how fast a client's own player's unit moves at most (world units a tick) */
 #define MAXIMUM_PREDICTED_SPEED 2.0f
 /* ... on foot: this many times as fast as a player runs and jumps, or as
@@ -314,24 +321,17 @@ had it on the ground it may be (world units: steps climbed in the ticks a
 prediction is late, where the host and the client have the ground) */
 #define PREDICTED_RISE_TOLERANCE 1.0f
 
-/* how far players are from a client's own (world units) before the host
-sends them to it (their units and their input) every second tick, every
-third, and every fourth; one no cluster of the client's players' can see
-(the map's potentially visible set), or dead, every sixth. The set errs on
-the side of seeing: a player comes into view in it before any line of sight
-does, and is sent at once when they do, as a player whose buttons have
-changed in the ticks their input carries is sent every tick. A player a client's player
-aims near is sent at least every second tick, and every tick through a
-scope (a sniper sees a far player as well as a near one, as Ares does).
-(Cosines of the half angles.) */
-#define NEAR_PLAYER_DISTANCE 25.0f
-#define MIDDLE_PLAYER_DISTANCE 60.0f
-#define FAR_PLAYER_DISTANCE 120.0f
-#define AIMED_AT_COSINE 0.819f /* 35 degrees: on the screen */
-#define SCOPED_AT_COSINE 0.940f /* 20 degrees: in a scope's view, and round it */
+/* how often the host sends each client the other players (their units and
+their input): network_rules_player_period, by how far they are from the
+client's nearest player and how many times that player's view is zoomed
+when they are in it. One no cluster of the client's players' can see (the
+map's potentially visible set), or dead, NETWORK_RULES_HIDDEN_PERIOD_TICKS.
+The set errs on the side of seeing: a player comes into view in it before
+any line of sight does, and is sent at once when they do, as a player whose
+buttons have changed in the ticks their input carries is sent every tick. */
 enum
 {
-	HIDDEN_PLAYER_PERIOD_TICKS = 6,
+	HIDDEN_PLAYER_PERIOD_TICKS = NETWORK_RULES_HIDDEN_PERIOD_TICKS,
 };
 
 /* shields, health and the damage they show in 16 bits: 0 to 4 */
@@ -793,6 +793,7 @@ void distributed_count_correction(
 	boolean snap)
 {
 	distributed_statistics.corrections++;
+	distributed_trace_line("C %d %.4f %d\n", kind, distance, snap ? 1 : 0);
 	if (kind == _net_monitor_own_player || kind == _net_monitor_own_vehicle)
 		distributed_statistics.own_corrections++;
 	net_monitor_correction(kind, distance, snap);
@@ -2582,6 +2583,8 @@ static void distributed_correct_own_unit(
 			/* (on the elevator it was recorded on, how high the host has it
 			is the elevator's phase, which each machine's own copy carries
 			up and down: not corrected, the height left out) */
+			distributed_trace_line("O %.4f\n",
+				(real)sqrt(error.i * error.i + error.j * error.j + error.k * error.k));
 			if (!network_rules_elevator_correction(own->elevator_index, distributed_floor_elevator(unit_index),
 				&error.i))
 			{
@@ -2976,6 +2979,7 @@ static void distributed_take_prediction(
 	dx = position.x - object->object.position.x;
 	dy = position.y - object->object.position.y;
 	dz = position.z - object->object.position.z;
+	distributed_trace_line("A %d %.4f\n", (int)player_index, (real)sqrt(dx * dx + dy * dy + dz * dz));
 	/* (each refusal counted for the server's moderators: host_evidence.h) */
 	if (!(dx * dx + dy * dy + dz * dz <= HOST_ACCEPT_TOLERANCE * HOST_ACCEPT_TOLERANCE))
 	{
@@ -3243,6 +3247,7 @@ static void distributed_handle_unit_state(
 			distributed_correct_own_unit(player, unit_index, state);
 		else
 		{
+			distributed_trace_line("R %d\n", (int)state->player_index);
 			distributed_apply_state(_net_monitor_remote_player, unit_index, state, &state->position,
 				REMOTE_CORRECTION_TOLERANCE,
 				REMOTE_BLEND_DISTANCE, 0.0f, 0.0f);
@@ -3601,7 +3606,7 @@ static word distributed_relayed_action_read(
 /* (the host) what each client is sent this tick of every player: their unit,
 and their input as its last tick ran it (with the buttons of the ticks
 before it). Those near the client's own players every tick, those further,
-or out of their sight, less often (NEAR_PLAYER_DISTANCE), and those dead or
+or out of their sight, less often (network_rules_player_period), and those dead or
 not yet spawned as those out of sight; whose life, seat or shields' state
 changed, or who came into sight, at once; whose buttons changed lately,
 their input every tick; one who has left the game, only a change. A
@@ -3700,7 +3705,7 @@ static void distributed_host_plan_players(
 		real_point3d viewers[MAXIMUM_LOCAL_PLAYERS];
 		unsigned long *viewer_pvs[MAXIMUM_LOCAL_PLAYERS];
 		real_vector3d viewer_aims[MAXIMUM_LOCAL_PLAYERS];
-		boolean viewer_scoped[MAXIMUM_LOCAL_PLAYERS];
+		real viewer_magnifications[MAXIMUM_LOCAL_PLAYERS];
 		short viewer_count = 0;
 		short index;
 
@@ -3711,7 +3716,7 @@ static void distributed_host_plan_players(
 			short viewer_index = player_list[index] != NONE ?
 				(short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_list[index]) : NONE;
 			struct distributed_viewer *viewer = &distributed_viewers[machine_index][index];
-			boolean scoped = FALSE;
+			real magnification = 1.0f;
 
 			if (viewer_index < 0 || viewer_index >= MAXIMUM_TRACKED_PLAYERS)
 				viewer->valid = FALSE;
@@ -3723,8 +3728,20 @@ static void distributed_host_plan_players(
 				viewer->cluster_index = clusters[viewer_index];
 				viewer->position = origins[viewer_index];
 				viewer->aim = unit->unit.aiming_vector;
-				/* (NONE unzoomed: a char, which is unsigned on ARM) */
-				scoped = (signed char)unit->unit.current_zoom_level >= 0;
+				/* (its weapon's zoom: NONE unzoomed, a char, which is unsigned on
+				ARM) */
+				if ((signed char)unit->unit.current_zoom_level >= 0 && unit->unit.current_weapon_index >= 0 &&
+					unit->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT)
+				{
+					long weapon_index = unit_inventory_get_weapon(distributed_living_unit(distributed_player(viewer_index)),
+						unit->unit.current_weapon_index);
+
+					if (weapon_index != NONE)
+					{
+						magnification = weapon_get_zoom_magnification(weapon_index,
+							(short)(signed char)unit->unit.current_zoom_level);
+					}
+				}
 			}
 			if (!viewer->valid)
 				continue;
@@ -3732,7 +3749,7 @@ static void distributed_host_plan_players(
 			viewer_pvs[viewer_count] = viewer->cluster_index >= 0 && viewer->cluster_index < cluster_count ?
 				structure_bsp_get_cluster_pvs(structure_bsp, viewer->cluster_index) : NULL;
 			viewer_aims[viewer_count] = viewer->aim;
-			viewer_scoped[viewer_count++] = scoped;
+			viewer_magnifications[viewer_count++] = magnification;
 		}
 		for (player_index = 0; player_index < MAXIMUM_TRACKED_PLAYERS; player_index++)
 		{
@@ -3753,67 +3770,53 @@ static void distributed_host_plan_players(
 			/* (a client that has had no player alive watches anyone) */
 			else if (!own && viewer_count)
 			{
-				real distances_squared[MAXIMUM_LOCAL_PLAYERS];
-				boolean sees[MAXIMUM_LOCAL_PLAYERS];
 				short to = clusters[player_index];
-				real nearest = -1.0f;
 				boolean visible = FALSE;
 
+				/* each of the client's players: by how far, and through their
+				zoom when the player is in their zoomed view */
+				period = HIDDEN_PLAYER_PERIOD_TICKS;
 				for (index = 0; index < viewer_count; index++)
 				{
 					real dx = origins[player_index].x - viewers[index].x;
 					real dy = origins[player_index].y - viewers[index].y;
 					real dz = origins[player_index].z - viewers[index].z;
-
-					distances_squared[index] = dx * dx + dy * dy + dz * dz;
-					if (nearest < 0.0f || distances_squared[index] < nearest)
-						nearest = distances_squared[index];
+					real distance_squared = dx * dx + dy * dy + dz * dz;
+					real along = dx * viewer_aims[index].i + dy * viewer_aims[index].j + dz * viewer_aims[index].k;
 					/* (outside the map's clusters: in sight, to be safe) */
-					sees[index] = !viewer_pvs[index] || to < 0 || to >= cluster_count ||
+					boolean sees = !viewer_pvs[index] || to < 0 || to >= cluster_count ||
 						BIT_VECTOR_TEST_FLAG(viewer_pvs[index], to);
-					visible |= sees[index];
+					real magnification = sees && viewer_magnifications[index] > 1.0f &&
+						network_rules_in_zoomed_view(along, distance_squared, viewer_magnifications[index]) ?
+						viewer_magnifications[index] : 1.0f;
+
+					visible |= sees;
+					period = MIN(period, (short)network_rules_player_period(distance_squared, magnification));
 				}
-				period = !visible ? HIDDEN_PLAYER_PERIOD_TICKS :
-					nearest < NEAR_PLAYER_DISTANCE * NEAR_PLAYER_DISTANCE ? 1 :
-					nearest < MIDDLE_PLAYER_DISTANCE * MIDDLE_PLAYER_DISTANCE ? 2 :
-					nearest < FAR_PLAYER_DISTANCE * FAR_PLAYER_DISTANCE ? 3 : 4;
+				if (!visible)
+					period = HIDDEN_PLAYER_PERIOD_TICKS;
 				/* (came into sight: at once) */
 				if (visible && !distributed_seen[machine_index][player_index])
 					send = TRUE;
 				distributed_seen[machine_index][player_index] = visible;
 				seen = visible;
-				/* aimed near, when not sent this tick otherwise: the cosine of the
-				angle off the aim, compared squared (along / distance >= cosine) */
-				if (!send && !changed[player_index] && period > 1 && (now + player_index) % period != 0)
-				{
-					short aimed_period = HIDDEN_PLAYER_PERIOD_TICKS;
-
-					for (index = 0; index < viewer_count; index++)
-					{
-						real along;
-
-						if (!sees[index])
-							continue;
-						along = (origins[player_index].x - viewers[index].x) * viewer_aims[index].i +
-							(origins[player_index].y - viewers[index].y) * viewer_aims[index].j +
-							(origins[player_index].z - viewers[index].z) * viewer_aims[index].k;
-						if (along > 0.0f && viewer_scoped[index] &&
-							along * along >= SCOPED_AT_COSINE * SCOPED_AT_COSINE * distances_squared[index])
-						{
-							aimed_period = 1;
-						}
-						else if (along > 0.0f &&
-							along * along >= AIMED_AT_COSINE * AIMED_AT_COSINE * distances_squared[index])
-						{
-							aimed_period = MIN(aimed_period, 2);
-						}
-					}
-					period = MIN(period, aimed_period);
-				}
 			}
 			else
 			{
 				distributed_seen[machine_index][player_index] = TRUE;
+			}
+			/* (HALO_NET_TRACE's measurements, HALO_NET_TEST_PERIOD: every other
+			player sent at that period alone, but for a change) */
+			{
+				static int forced_period = -1;
+
+				if (forced_period < 0)
+					forced_period = getenv("HALO_NET_TEST_PERIOD") ? atoi(getenv("HALO_NET_TEST_PERIOD")) : 0;
+				if (forced_period > 0 && !own)
+				{
+					period = (short)forced_period;
+					send = FALSE;
+				}
 			}
 			send |= changed[player_index] || (now + player_index) % period == 0;
 			if (seen || own)
@@ -4798,6 +4801,150 @@ void network_distributed_new_game(
 	network_coop_new_game();
 }
 
+/* HALO_NET_TRACE (a file): every tick of a network game, each living
+player's unit where this machine has it, where it aims and its zoom, the
+vehicles, which players' units the host sent each client, which this client
+took, and each correction, for measuring the netcode offline
+(tools/netcode_rig.sh, tools/netcode_measure.py; NETCODE.md, "Testing").
+Off (the default), one test a tick. */
+static FILE *distributed_trace_file;
+static boolean distributed_trace_checked;
+
+static FILE *distributed_trace(
+	void)
+{
+	if (!distributed_trace_checked)
+	{
+		char const *path = getenv("HALO_NET_TRACE");
+
+		distributed_trace_checked = TRUE;
+		/* (the path is this computer's, not an Xbox path: stdio.h's own
+		fopen, not the game's) */
+		if (path && *path)
+		{
+#ifdef fopen
+#undef fopen
+			distributed_trace_file = fopen(path, "w");
+#define fopen halo_linux_fopen
+#else
+			distributed_trace_file = fopen(path, "w");
+#endif
+		}
+	}
+	return distributed_trace_file;
+}
+
+static void distributed_trace_tick(
+	void)
+{
+	FILE *file = distributed_trace();
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!file)
+		return;
+	fprintf(file, "T %ld %c\n", (long)game_time_get(),
+		game_connection() == _game_connection_network_server ? 'h' : 'c');
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long unit_index = distributed_living_unit(player);
+		struct unit_datum *unit;
+		real_point3d origin;
+
+		if (unit_index == NONE)
+			continue;
+		unit = unit_get(unit_index);
+		object_get_origin(unit_index, &origin);
+		/* (now and then, its biped's collision radius) */
+		if (game_time_get() % 300 == 0)
+		{
+			struct biped_datum *biped = (struct biped_datum *)object_try_and_get_and_verify_type(unit_index,
+				_object_mask_biped);
+
+			if (biped)
+			{
+				fprintf(file, "U %ld %.4f\n", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
+					biped_definition_get(biped->definition_index)->biped.collision_radius);
+			}
+		}
+		{
+			long weapon_index = unit->unit.current_weapon_index >= 0 &&
+				unit->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT ?
+				unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index) : NONE;
+			real magnification = weapon_index != NONE && (signed char)unit->unit.current_zoom_level >= 0 ?
+				weapon_get_zoom_magnification(weapon_index, (short)(signed char)unit->unit.current_zoom_level) : 1.0f;
+
+			fprintf(file, "P %ld %.4f %.4f %.4f %.3f %.3f %.3f %d %d %d %.2f\n",
+				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), origin.x, origin.y, origin.z,
+				unit->unit.aiming_vector.i, unit->unit.aiming_vector.j, unit->unit.aiming_vector.k,
+				(int)(signed char)unit->unit.current_zoom_level, unit->object.parent_object_index != NONE ? 1 : 0,
+				player->local_player_index != NONE ? 1 : 0, magnification);
+		}
+	}
+	/* (the vehicles, by their index, which is the host's on every machine) */
+	{
+		struct object_iterator vehicles;
+
+		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+		while (object_iterator_next(&vehicles))
+		{
+			struct object_datum *vehicle = object_get(vehicles.index);
+
+			fprintf(file, "V %ld %.4f %.4f %.4f %.3f\n", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(vehicles.index),
+				vehicle->object.position.x, vehicle->object.position.y, vehicle->object.position.z,
+				(real)sqrt(vehicle->object.translational_velocity.i * vehicle->object.translational_velocity.i +
+					vehicle->object.translational_velocity.j * vehicle->object.translational_velocity.j +
+					vehicle->object.translational_velocity.k * vehicle->object.translational_velocity.k));
+		}
+	}
+}
+
+/* (the host) which players' units it sends each client this tick */
+static void distributed_trace_sends(
+	void)
+{
+	FILE *file = distributed_trace();
+
+	if (!file)
+		return;
+	{
+		long machine_indices[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+		short machine_count = distributed_client_machines(machine_indices, HALO_PORT_MAXIMUM_NETWORK_MACHINES);
+		short machine_number;
+
+		for (machine_number = 0; machine_number < machine_count; machine_number++)
+		{
+			long machine_index = machine_indices[machine_number];
+			long *player_list = machine_get_player_list(machine_index);
+			short player_index;
+
+			fprintf(file, "S %ld %ld", machine_index,
+				player_list[0] != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_list[0]) : -1L);
+			for (player_index = 0; player_index < MAXIMUM_TRACKED_PLAYERS; player_index++)
+			{
+				if (TEST_FLAG(distributed_sends[machine_index][player_index], _distributed_send_state_bit))
+					fprintf(file, " %d", player_index);
+			}
+			fputc('\n', file);
+		}
+	}
+}
+
+void distributed_trace_line(
+	char const *format,
+	...)
+{
+	FILE *file = distributed_trace();
+	va_list arguments;
+
+	if (!file)
+		return;
+	va_start(arguments, format);
+	vfprintf(file, format, arguments);
+	va_end(arguments);
+}
+
 /* after each tick (game_time.c) */
 /* every 10 seconds of a network game, each player's network health in the
 log (debug.txt), for playtests: "net health:", the ping (ms, the host's
@@ -4871,7 +5018,10 @@ void network_distributed_tick(
 	distributed_last_sent_time = game_time_get();
 	distributed_layout_refresh();
 	if (connection == _game_connection_network_server || connection == _game_connection_network_client)
+	{
 		distributed_log_health();
+		distributed_trace_tick();
+	}
 	distributed_machines.in_tick = TRUE;
 	if (connection == _game_connection_network_server)
 	{
@@ -4897,6 +5047,7 @@ void network_distributed_tick(
 		network_objects_apply_vehicle_predictions();
 		network_objects_host_tick();
 		distributed_host_plan_players();
+		distributed_trace_sends();
 		network_damage_host_tick();
 		if (distributed_statistics_due || game_time_get() % STATISTICS_INTERVAL_TICKS == 0)
 			distributed_send_statistics(game_time_get() % STATISTICS_REFRESH_TICKS == 0); HALO2(h2_medals_network_send(game_time_get() % STATISTICS_REFRESH_TICKS == 0); h2_emblem_net_host_tick(); h3_appearance_net_host_tick();)

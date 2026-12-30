@@ -27,8 +27,12 @@ struct delta_layout_fact;
 /* ---------- constants */
 
 /* how far (world units) the host's word on a client's own player may be
-from where the client had it before the client moves it there */
-#define NETWORK_RULES_LOCAL_CORRECTION_TOLERANCE 3.0f
+from where the client had it before the client moves it there: twice the
+furthest a client's record and the host's word were apart in our network
+tests, a quarter rounded up (NETCODE.md, "Tolerances"). The host takes a
+client's word to further than any client's of this or an older build puts
+it right (network_distributed.c's HOST_ACCEPT_TOLERANCE). */
+#define NETWORK_RULES_LOCAL_CORRECTION_TOLERANCE 1.25f
 /* how much of the height of that error a client discards while its player
 stands on the same elevator as when it was recorded: the platform's travel
 over a round trip */
@@ -58,7 +62,45 @@ the 32-byte action and the buttons of four ticks (52 bytes in all) */
 #define NETWORK_RULES_INPUT_HEAD_SIZE 12
 #define NETWORK_RULES_INPUT_SIZE 52
 
+/* how often the host sends each client a player or a moving object
+(network_distributed.c, network_objects.c; NETCODE.md, "The schedule"): as
+seldom as keeps the error that adds to the client's copy within
+NETWORK_RULES_SCHEDULE_PIXELS on its screen. A radian of a view 1920
+pixels across takes 960 / tan 35 degrees pixels at Halo's 70 degree field
+of view (first_person_camera.c), and a zoomed view that many times its
+magnification. */
+#define NETWORK_RULES_VIEW_PIXELS_PER_RADIAN 1371.0f
+/* ... the tangent of the angle from the middle of that view to its corner,
+at 16:9 (a zoomed view's: this over its magnification) */
+#define NETWORK_RULES_VIEW_CORNER_TANGENT 0.8033f
+#define NETWORK_RULES_SCHEDULE_PIXELS 1.0f
+/* ... the slowest one in sight is sent (ticks): the slowest whose copies of
+players stayed within a biped's collision radius (0.2 world units) of the
+host's 95 times in 100 in our tests */
+#define NETWORK_RULES_SLOWEST_PERIOD_TICKS 8
+/* ... and a player no player of the client's can see, or a dead one: as
+slowly, so that one coming into sight is where the host has them as one in
+sight is (the motion sensor, every 15 ticks, needs them less often:
+motion_sensor.c's MOTION_SENSOR_UPDATE_PERIOD) */
+#define NETWORK_RULES_HIDDEN_PERIOD_TICKS NETWORK_RULES_SLOWEST_PERIOD_TICKS
+
 /* ---------- prototypes/NETWORK_RULES.C */
+
+/* the ticks between a player's states to a client whose nearest player is
+distance_squared (world units, squared) from them, through a view of
+magnification (1 unzoomed, or for a viewer who does not look at them): the
+slowest of the schedule whose added error stays within the pixels above,
+NETWORK_RULES_SLOWEST_PERIOD_TICKS at most */
+int network_rules_player_period(float distance_squared, float magnification);
+
+/* ... a moving object's (and an actor's unit's), with the error a slower
+schedule adds to an object's copy */
+int network_rules_object_period(float distance_squared);
+
+/* whether something along (world units along a viewer's aim, its distance
+squared distance_squared from the viewer) is in the viewer's view zoomed
+magnification times, to its corners */
+int network_rules_in_zoomed_view(float along, float distance_squared, float magnification);
 
 /* whether a biped is in floor contact with its elevator: not in the air,
 and its elevator counter just set (an elevator it remembers after a jump or
