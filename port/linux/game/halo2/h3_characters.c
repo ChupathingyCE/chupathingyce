@@ -330,7 +330,7 @@ H2_ALIGN static boolean h3c_odst(void)
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	char const *setting = getenv("HALO_ODST_AI");
 
-	return !h3_level_vita_make() && h3_level_odst() && (!setting || atoi(setting) != 0);
+	return h3_level_odst() && (!setting || atoi(setting) != 0);
 #else
 	return FALSE;
 #endif
@@ -343,9 +343,6 @@ H2_ALIGN static boolean h3c_on(void)
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	char const *setting = getenv("HALO_H3_AI");
 
-	/* (the Vita's make on a PC: none, as on the Vita) */
-	if (h3_level_vita_make())
-		return FALSE;
 	/* (an ODST map: HALO_ODST_AI=0 leaves it without characters) */
 	if (h3_level_odst() && !h3c_odst())
 		return FALSE;
@@ -357,6 +354,9 @@ H2_ALIGN static boolean h3c_on(void)
 
 /* whether a unit's model is one made (HALO_H3_AI_UNITS: the names wanted,
 "grunt,jackal"; else the Covenant's infantry and the Marines) */
+/* (h3c_coop_bodies) a co-op player's body made whatever its model's name */
+static boolean h3c_any_unit;
+
 H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 {
 	static char const *const made[] = { "\\grunt\\grunt", "\\jackal\\jackal", "\\brute\\brute", "\\marine\\marine",
@@ -373,6 +373,8 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 
 	if (!path || !last)
 		return FALSE;
+	if (h3c_any_unit)
+		return TRUE;
 	if (setting && setting[0])
 		return strstr(setting, last + 1) != NULL;
 	if (!getenv("HALO_H3_AI_FLOOD") || atoi(getenv("HALO_H3_AI_FLOOD")))
@@ -585,56 +587,28 @@ H2_ALIGN static void h3c_look(struct h3_cache *cache, unsigned long hlmt_address
 	}
 }
 
-/* (h3c_graph_make's, through h3_animation_graph_memo: the level's pixel pack's where it has it) */
-struct h3c_graph_context
-{
-	struct h3_cache *cache;
-	struct h3c_species *species;
-	long jmad;
-	char (*names)[32];
-	struct h2_animation_pose *defaults;
-	short *parents;
-	short node_count;
-	char *why;
-	long why_size;
-	boolean opened;
-};
-
-H2_ALIGN static struct h2_graph *h3c_graph_made(void *context)
-{
-	struct h3c_graph_context *c = context;
-	struct h2_graph_source source;
-	struct h3_animation_source *opened;
-	struct h2_graph *graph;
-
-	opened = c->species->inheriting ? h3_animation_source_open_inheriting(c->cache, c->jmad, &source, c->why, c->why_size) :
-		h3_animation_source_open(c->cache, c->jmad, &source, c->why, c->why_size);
-	if (!opened)
-		return NULL;
-	c->opened = TRUE;
-	graph = h2_graph_make_from(&source, c->jmad, (char const (*)[32])c->names, c->defaults, c->parents, c->node_count, FALSE, c->why,
-		c->why_size);
-	h3_animation_source_close(opened);
-	return graph;
-}
-
 /* a species' graph made on its first biped's nodes */
 H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_species *species, struct h2w_model const *model)
 {
+	struct h2_graph_source source;
+	struct h3_animation_source *opened;
 	char names[H2W_MAXIMUM_NODES][32];
 	struct h2_animation_pose defaults[H2W_MAXIMUM_NODES];
 	short parents[H2W_MAXIMUM_NODES];
 	char why[160];
 	long n;
 	int k;
-	struct h3c_graph_context c;
 
 	long jmad = h3_animation_graph_with_animations(cache, species->jmad);
 
 	why[0] = 0;
-	memset(names, 0, sizeof(names));
-	memset(defaults, 0, sizeof(defaults));
-	memset(parents, 0, sizeof(parents));
+	opened = species->inheriting ? h3_animation_source_open_inheriting(cache, jmad, &source, why, sizeof(why)) :
+		h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
+	if (!opened)
+	{
+		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : "not read");
+		return FALSE;
+	}
 	for (n = 0; n < model->node_count; n++)
 	{
 		struct h2w_node const *node = &model->nodes[n];
@@ -649,21 +623,12 @@ H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_specie
 		defaults[n].rotation[3] = node->rotation[3];
 		defaults[n].scale = 1.0f;
 	}
-	c.cache = cache;
-	c.species = species;
-	c.jmad = jmad;
-	c.names = names;
-	c.defaults = defaults;
-	c.parents = parents;
-	c.node_count = (short)model->node_count;
-	c.why = why;
-	c.why_size = sizeof(why);
-	c.opened = FALSE;
-	species->graph = h3_animation_graph_memo(cache, "characters", jmad, species->inheriting ? 1 : 0, (char const (*)[32])names, defaults,
-		parents, (short)model->node_count, h3c_graph_made, &c);
+	species->graph = h2_graph_make_from(&source, jmad, (char const (*)[32])names, defaults, parents, (short)model->node_count, FALSE,
+		why, sizeof(why));
+	h3_animation_source_close(opened);
 	if (!species->graph)
 	{
-		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : c.opened ? "not made" : "not read");
+		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : "not made");
 		return FALSE;
 	}
 	{
@@ -1303,6 +1268,68 @@ failed:
 		h3c.species_count--;
 	}
 	return NONE;
+}
+
+/* ---------- the co-op players' bodies
+
+In Halo 3's campaign co-op the second player is the Arbiter and the third and
+fourth are Elites: every mission's map holds their player bipeds,
+objects\characters\dervish\dervish and objects\characters\elite\elite_sp,
+beside the Chief's. In a co-op game (local or network: every machine makes
+the same tags) they are made here as the mission's characters are - their
+own models, graphs, sizes and cameras -, named h3\characters\coop_dervish
+and coop_elite_sp, and a co-op player spawns as its own (h3_appearance.c).
+Which body each player takes (the second the Arbiter, the third and fourth
+the Elite) is a STAND-IN: the globals' player representations are not read
+here yet. HALO_H3_COOP_BODIES=0: every player the Chief, as before */
+#define H3C_COOP_BODIES 2
+static short h3c_coop_bipeds[H3C_COOP_BODIES] = { NONE, NONE };
+static long h3c_coop_bipds[H3C_COOP_BODIES] = { NONE, NONE };
+
+H2_ALIGN static void h3c_coop_bodies(struct build *build, struct h3_cache *cache)
+{
+	static char const *const paths[H3C_COOP_BODIES] = { "objects\\characters\\dervish\\dervish", "objects\\characters\\elite\\elite_sp" };
+	static char const *const names[H3C_COOP_BODIES] = { "coop_dervish", "coop_elite_sp" };
+	boolean h3_coop_level_wanted(void);
+	short k;
+
+	for (k = 0; k < H3C_COOP_BODIES; k++)
+		h3c_coop_bipeds[k] = NONE, h3c_coop_bipds[k] = NONE;
+	if (h3c_odst() || !h3c.squad_count || !h3_coop_level_wanted() || (getenv("HALO_H3_COOP_BODIES") && !atoi(getenv("HALO_H3_COOP_BODIES"))))
+		return;
+	for (k = 0; k < H3C_COOP_BODIES; k++)
+	{
+		long bipd = h3_cache_find_tag(cache, 'bipd', paths[k]);
+		short b;
+
+		if (bipd == NONE)
+		{
+			platform_log("h3 characters: co-op body %s: not in this map", paths[k]);
+			continue;
+		}
+		h3c_any_unit = TRUE;
+		b = h3c_biped_for(build, cache, bipd, NULL);
+		h3c_any_unit = FALSE;
+		if (b == NONE)
+		{
+			platform_log("h3 characters: co-op body %s: not made", paths[k]);
+			continue;
+		}
+		snprintf(h3c.bipeds[b]->name, sizeof(h3c.bipeds[b]->name), "%s", names[k]);
+		h3c_coop_bipeds[k] = b;
+		h3c_coop_bipds[k] = bipd;
+		platform_log("h3 characters: co-op body %s made: h3\\characters\\%s", paths[k], names[k]);
+	}
+}
+
+/* (h3_sandbox.c) a co-op body's biped among the characters' tags (NONE: none), and the map's biped it is */
+H2_ALIGN static long h3c_coop_body(short k, long *bipd)
+{
+	if (k < 0 || k >= H3C_COOP_BODIES || h3c_coop_bipeds[k] == NONE || !h3c.gathered)
+		return NONE;
+	if (bipd)
+		*bipd = h3c_coop_bipds[k];
+	return (long)h3c_coop_bipeds[k];
 }
 
 /* a character of the map gathered (its index, NONE) */
@@ -2205,6 +2232,7 @@ the ranks' shots) */
 			}
 		}
 	}
+	h3c_coop_bodies(build, cache);
 	h3c.gathered = h3c.squad_count > 0;
 	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld no script places, %ld starting locations of "
 		"characters not made; %ld crews' cells made; %ld dropships' pilots' cells made; %ld spare squads, %ld at drop points, %ld spawn places given a template), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,

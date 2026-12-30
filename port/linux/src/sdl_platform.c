@@ -1169,17 +1169,6 @@ BOOL platform_sdl_initialize(void)
 	miniupnpc does not, nor does a write to a closed pipe's standard error) */
 	signal(SIGPIPE, SIG_IGN);
 #endif
-#ifdef HALO_HALO2
-	/* (--make-vita-maps OUTDIR LEVEL...: the Vita's level files made, no
-	window, and the copy goes - port/linux/game/halo2/h3_vita_maps.c) */
-	{
-		int h3_vita_maps_wanted(void);
-		int h3_vita_maps_main(void);
-
-		if (h3_vita_maps_wanted())
-			exit(h3_vita_maps_main());
-	}
-#endif
 	/* a copy of the game started to open an invite link hands it to the
 	one already running, and goes */
 	if (p2p_hand_off_invite())
@@ -3975,7 +3964,11 @@ slept: CLOCK_BOOTTIME counts it and CLOCK_MONOTONIC (the game's clock)
 doesn't, so the gap between them grows by it. The log says how long, for a
 bug report after a wake; the frames' pacing starts again (returns 1). A
 network game goes on as it does after any silence: the host's or this
-machine's timeout ends it, and the game is left to the menu as then */
+machine's timeout ends it, and a game this machine joined is joined again
+from the menu (browser_screen_host_lost, through platform_slept_recently) */
+static Uint64 steam_deck_woke_at;
+static unsigned int steam_deck_slept_milliseconds;
+
 static int steam_deck_woke(void)
 {
 	static long long gap_before = -1;
@@ -3989,11 +3982,24 @@ static int steam_deck_woke(void)
 	if (gap_before >= 0 && gap - gap_before >= 2000)
 	{
 		platform_log("steam deck: woke from a sleep of %.1f s", (double)(gap - gap_before) / 1000.0);
+		steam_deck_woke_at = SDL_GetTicks();
+		steam_deck_slept_milliseconds = gap - gap_before > 0x7FFFFFFF ? 0x7FFFFFFFu : (unsigned int)(gap - gap_before);
 		gap_before = gap;
 		return 1;
 	}
 	gap_before = gap;
 	return 0;
+}
+
+unsigned int platform_slept_recently(unsigned int within_milliseconds)
+{
+	/* (a wake this frame's swap has not looked for yet: a game lost in the
+	first frame after it; the swap's pacing starts again by itself, its
+	frame being late) */
+	steam_deck_woke();
+	if (!steam_deck_woke_at || SDL_GetTicks() - steam_deck_woke_at > within_milliseconds)
+		return 0;
+	return steam_deck_slept_milliseconds;
 }
 #else
 #define frame_wait_ns frame_delay_ns

@@ -104,18 +104,6 @@ target kind of h2_effects.c and a tag name of this level's puts it there
 (an effe tag by name made again: _h2fx_target_effect).
 */
 
-/* (the C library's float functions - a PC's and the Vita's - differ in their last bit, and what the effects' make
-computes with them goes into the level's made bitmaps and tags: each is worked in doubles and rounded once here, as
-h3_level.c's make does, so a level made on a PC has the Vita's bytes; undefined again at this file's end) */
-#define sinf(x) ((float)sin((double)(x)))
-#define cosf(x) ((float)cos((double)(x)))
-#define asinf(x) ((float)asin((double)(x)))
-#define atan2f(y, x) ((float)atan2((double)(y), (double)(x)))
-#define expf(x) ((float)exp((double)(x)))
-#define exp2f(x) ((float)exp2((double)(x)))
-#define log2f(x) ((float)log2((double)(x)))
-#define powf(x, y) ((float)pow((double)(x), (double)(y)))
-
 /* ---------- constants */
 
 /* (the layouts' offsets: h3_fx_tags.h's H3FXT_*, shared with the menu and the water) */
@@ -526,17 +514,6 @@ H2_ALIGN static void h3fx_sprite_place(struct h2fx_sprite *sp, unsigned long w, 
 /* (h3fx_sheet_for's strip, as made: its first row, rows, side) */
 static unsigned long h3fx_strip_first, h3fx_strip_rows, h3fx_strip_side;
 
-/* (the level's pixel pack) what h3fx_sheet_for's bake leaves beside the
-sheet's bytes: a memo's aux */
-/* (its words 32 bits on every build: the pack is the same file on a PC and the Vita) */
-struct h3fx_sheet_memo
-{
-	unsigned int image_w, image_h;
-	unsigned int strip_first, strip_rows, strip_side;
-	unsigned int rows_known;
-	float rows[16][3];
-};
-
 /* an RGBA image's texel at (u, v), 0..1 */
 H2_ALIGN static unsigned char const *h3fx_texel(unsigned char const *rgba, unsigned long w, unsigned long h, float u, float v)
 {
@@ -598,10 +575,6 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	float rects[64][4];
 	long rect_count;
 	unsigned long image_w, image_h;
-	int memo_mode = 0;
-	boolean memo_taken = FALSE;
-	unsigned char memo_key[H3_PIXEL_MEMO_KEY_SIZE];
-	unsigned long memo_offset = 0;
 
 	if (base == NONE)
 		return NONE;
@@ -630,99 +603,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		h3fx_sheet_refused(base);
 		return NONE;
 	}
-	/* (a billboard alpha map spans each sprite - the sprite's own 0..1 -,
-	not the sheet: the base map's sprites' rectangles) */
-	rect_count = 0;
-	memset(rects, 0, sizeof(rects));
-	if (albedo == H3FX_ALBEDO_DIFFUSE_BILLBOARD_ALPHA || albedo == H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA)
-	{
-		long sequence_count = h3fxt_sequence_count(cache, base);
-
-		for (i = 0; i < sequence_count; i++)
-		{
-			struct h3fxt_sprite sprites[256];
-			long sprite_count = h3fxt_sprites(cache, base, i, 0, sprites, (long)NUMBEROF(sprites)), k;
-
-			for (k = 0; k < sprite_count && rect_count < (long)NUMBEROF(rects); k++)
-			{
-				memcpy(rects[rect_count], sprites[k].bounds, sizeof(rects[0]));
-				if (rects[rect_count][1] > rects[rect_count][0] && rects[rect_count][3] > rects[rect_count][2])
-					rect_count++;
-			}
-		}
-	}
 	tags[0] = base, tags[1] = palette, tags[2] = alpha;
-	/* (the level's pixel pack, h3_level.h: the sheet as baked is a function
-	of its maps' bytes and of what is hashed here - where a pack is read and
-	has the key, the maps are not read and nothing is baked: the bitmap's
-	bytes are the pack's, and what the bake found on the way - the sizes, the
-	strip, the palette's rows - is the memo's) */
-	memo_mode = h3_level_pixel_memo_mode();
-	if (memo_mode)
-	{
-		struct h3fxt_hash hash[2];
-		struct
-		{
-			unsigned char identity[3][H3_PIXEL_MEMO_KEY_SIZE];
-			int knobs[16];          /* (int: the key the same on every build) */
-			float values[8];
-			float rects[64][4];
-		} material;
-		int half;
-
-		memset(&material, 0, sizeof(material));
-		for (i = 0; i < 3 && memo_mode; i++)
-		{
-			material.knobs[12 + i] = tags[i] != NONE;
-			if (tags[i] != NONE && !h3_bitmap_identity(cache, tags[i], material.identity[i]))
-				memo_mode = 0;
-		}
-		material.knobs[0] = albedo, material.knobs[1] = blend, material.knobs[2] = h3fx_sheet_light;
-		material.knobs[3] = h3fx_sheet_placed, material.knobs[4] = h3fx_sheet_upright, material.knobs[5] = h3fx.sheet_side;
-		material.knobs[6] = h3fx_float_add, material.knobs[7] = h3fx_linear, material.knobs[8] = h3fx_knob("HALO_H3_FX_MAP_CURVE");
-		material.knobs[9] = rect_count, material.knobs[10] = palettized, material.knobs[11] = alpha_mapped;
-		/* (the bitmaps' maker reads the sheet's images: its version, past the first, h3_level.h) */
-		material.knobs[15] = H3_LEVEL_BITMAPS_VERSION != 1 ? H3_LEVEL_BITMAPS_VERSION : 0;
-		material.values[0] = palette_v, material.values[1] = strip, material.values[2] = h3fx_black_cut;
-		material.values[3] = h3fx_sheet_gain[0], material.values[4] = h3fx_sheet_gain[1], material.values[5] = h3fx_sheet_gain[2];
-		memcpy(material.rects, rects, sizeof(rects));
-		/* (the key: the same bytes hashed from two starts) */
-		for (half = 0; half < 2; half++)
-		{
-			h3fxt_hash_begin(&hash[half]);
-			h3fxt_hash_string(&hash[half], half ? "effect sheet 1, the second half" : "effect sheet 1");
-			h3fxt_hash_bytes(&hash[half], &material, sizeof(material));
-			memcpy(memo_key + 8 * half, &hash[half].value, 8);
-		}
-	}
-	if (memo_mode == 1)
-	{
-		struct h3_pixel_memo memo;
-		struct h3fx_sheet_memo aux;
-
-		if (h3_level_pixel_memo_take(memo_key, &memo) && memo.aux_size == sizeof(aux))
-		{
-			memcpy(&aux, memo.aux, sizeof(aux));
-			w = memo.width, h = memo.height;
-			image_w = aux.image_w, image_h = aux.image_h;
-			if (strip > 0.0f)
-			{
-				h3fx_strip_first = aux.strip_first;
-				h3fx_strip_rows = aux.strip_rows;
-				h3fx_strip_side = aux.strip_side;
-			}
-			h3fx.keys[h2fx.sheet_count].rows_known = aux.rows_known != 0;
-			if (aux.rows_known)
-				memcpy(h3fx.keys[h2fx.sheet_count].rows, aux.rows, sizeof(aux.rows));
-			format = memo.format;
-			mipmaps = memo.mipmaps;
-			encoded = NULL;
-			encoded_size = memo.size;
-			memo_offset = memo.pack_offset;
-			memo_taken = TRUE;
-			goto sheet_bitmap;
-		}
-	}
 	h3_bitmaps_two_channel = albedo == H3FX_ALBEDO_DISTORTION;
 	h3_bitmaps_read_rgba(cache, tags, 3, pixels, widths, heights);
 	h3_bitmaps_two_channel = FALSE;
@@ -801,6 +682,26 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			h3_bitmap_free(pixels[0]);
 			pixels[0] = grown;
 			w = nw, h = nh;
+		}
+	}
+	/* (a billboard alpha map spans each sprite - the sprite's own 0..1 -,
+	not the sheet: the base map's sprites' rectangles) */
+	rect_count = 0;
+	if (albedo == H3FX_ALBEDO_DIFFUSE_BILLBOARD_ALPHA || albedo == H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA)
+	{
+		long sequence_count = h3fxt_sequence_count(cache, base);
+
+		for (i = 0; i < sequence_count; i++)
+		{
+			struct h3fxt_sprite sprites[256];
+			long sprite_count = h3fxt_sprites(cache, base, i, 0, sprites, (long)NUMBEROF(sprites)), k;
+
+			for (k = 0; k < sprite_count && rect_count < (long)NUMBEROF(rects); k++)
+			{
+				memcpy(rects[rect_count], sprites[k].bounds, sizeof(rects[0]));
+				if (rects[rect_count][1] > rects[rect_count][0] && rects[rect_count][3] > rects[rect_count][2])
+					rect_count++;
+			}
 		}
 	}
 	/* (a map of light itself, not of its root: its colours made roots, as the rest of the sheet takes them) */
@@ -1057,44 +958,10 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		return NONE;
 	}
 	h3_bitmap_free(out);
-sheet_bitmap:
 	snprintf(path, sizeof(path), "h3\\fx\\%s %ld", tag_short_name(h3_cache_tag_name(cache, base)), h2fx.sheet_count);
 	made = bitmap_made(build, path, (unsigned short)w, (unsigned short)h, format, mipmaps, 0, encoded, encoded_size);
 	if (made == NONE)
 		return NONE;
-	if (memo_taken)
-	{
-		/* (no pixels: the pack's bytes - h3_sandbox_pixels_flush makes them its range of the level's file) */
-		build->bitmaps[made].memo = BITMAP_MEMO_TAKEN;
-		memcpy(build->bitmaps[made].memo_key, memo_key, sizeof(memo_key));
-		build->bitmaps[made].memo_pack_offset = memo_offset;
-	}
-	else if (memo_mode == 2)
-	{
-		struct h3_pixel_memo memo;
-		struct h3fx_sheet_memo aux;
-
-		memset(&memo, 0, sizeof(memo));
-		memset(&aux, 0, sizeof(aux));
-		aux.image_w = image_w, aux.image_h = image_h;
-		if (strip > 0.0f)
-		{
-			aux.strip_first = h3fx_strip_first;
-			aux.strip_rows = h3fx_strip_rows;
-			aux.strip_side = h3fx_strip_side;
-		}
-		aux.rows_known = h3fx.keys[h2fx.sheet_count].rows_known;
-		if (aux.rows_known)
-			memcpy(aux.rows, h3fx.keys[h2fx.sheet_count].rows, sizeof(aux.rows));
-		memo.width = (unsigned short)w, memo.height = (unsigned short)h;
-		memo.format = format, memo.mipmaps = mipmaps;
-		memo.size = encoded_size;
-		memo.aux_size = sizeof(aux);
-		memcpy(memo.aux, &aux, sizeof(aux));
-		h3_level_pixel_memo_note(memo_key, &memo, encoded);
-		build->bitmaps[made].memo = BITMAP_MEMO_NOTED;
-		memcpy(build->bitmaps[made].memo_key, memo_key, sizeof(memo_key));
-	}
 	s = &h2fx.sheets[h2fx.sheet_count];
 	memset(s, 0, sizeof(*s));
 	s->h2_tag = NONE;
@@ -1756,6 +1623,7 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	long pmdf = NONE, distortion_map = NONE;
 	struct h3fxt_emitter read_emitter;
 	float moved_gravity = 0.0f, moved_drag = 0.0f;
+	float gust[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, gust_peak = 0.0f;
 	struct h3fxt_particle read_particle;
 	struct h3fx_light light;
 	float light_birth[2][3], light_birth_most[3], light_life[H2_PARTICLE_STYLE_SAMPLES][3], light_most[3] = { 0.0f, 0.0f, 0.0f };
@@ -1894,9 +1762,37 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			sum += at > 0.0f ? at : 0.0f;
 		}
 		sum /= 64.0f;
+		/* (the wave itself kept: the emitter's count is made its peak's, and each event's is counted from the wave
+		at the game's time as the event starts - h3_effect_gust_count -, so the pieces come in gusts with the same
+		number over a period. The wave's two ends are read where its cosine is at each; kept only where the made
+		function is that cosine between them at every sample. HALO_H3_FX_GUSTS=0: the steady mean, as before) */
+		if (sum > 0.0f && h3fx_knob("HALO_H3_FX_GUSTS"))
+		{
+			float low = h2fx_scalar(&rate, -rate.data[1] * period, 0.5f, 0.0f);
+			float high = h2fx_scalar(&rate, (0.5f - rate.data[1]) * period, 0.5f, 0.0f);
+			boolean cosine = high > 0.0f && high > low;
+
+			for (q = 0; q < 64 && cosine; q++)
+			{
+				float x = period * ((float)q + 0.5f) / 64.0f;
+				float wave = 0.5f - 0.5f * cosf(6.2831853f * (rate.data[0] * x + rate.data[1]));
+
+				if (fabsf(h2fx_scalar(&rate, x, 0.5f, 0.0f) - (low + (high - low) * wave)) > 0.001f * high)
+					cosine = FALSE;
+			}
+			if (cosine)
+			{
+				gust_peak = high;
+				gust[0] = rate.data[0], gust[1] = rate.data[1], gust[2] = low / high, gust[3] = 1.0f;
+				if (h3fx.debug)
+					platform_log("h3 effects: %s: a rate in gusts by the game's time (every %.1f s): %.2f..%.2f a second, its mean %.2f",
+						h3_cache_tag_name(cache, prt3), period, low, high, sum);
+				sum = high;
+			}
+		}
 		if (sum > 0.0f)
 		{
-			if (h3fx.debug)
+			if (h3fx.debug && gust_peak <= 0.0f)
 				platform_log("h3 effects: %s: a periodic rate by the game's time (every %.1f s): its mean %.2f a second",
 					h3_cache_tag_name(cache, prt3), period, sum);
 			memset(&rate, 0, sizeof(rate));
@@ -2211,6 +2107,9 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		if (m->count[1] == 0 && n[1] > 0.0f)
 			m->count[1] = 1;
 		m->chance = n[1] < 1.0f ? 0.5f * (n[0] + n[1]) : 0.0f;
+		/* (a rate in gusts: its count is its peak's, the wave written beside it) */
+		if (gust_peak > 0.0f)
+			memcpy(m->gust, gust, sizeof(m->gust));
 		/* (its starting count at once, a rate's over the event) */
 		m->distribution = bounds[1] > 0.0f && seconds > 0.05f && start_bounds[1] < 0.5f ? 2 : 0;
 	}
@@ -4007,7 +3906,12 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					}
 					for (p = 0; p < (strung ? 1 : profiles) && sheet != NONE; p++)
 					{
-						if (!(thick[p] > 0.0f) || !(shares[p][0] + shares[p][1] + shares[p][2] > 0.03f))
+						/* (a profile too dim to see is still made, drawn black - added, nothing: how bright it is follows the
+						device's light (the frame pass, the bake exposure), and an emitter left out on one machine and not on
+						another moved every tag after the sandbox's particles. HALO_H3_FX_SHEETS_SAME=0: left out, as before) */
+						boolean dim = !(shares[p][0] + shares[p][1] + shares[p][2] > 0.03f);
+
+						if (!(thick[p] > 0.0f) || (dim && !h3fx_knob("HALO_H3_FX_SHEETS_SAME")))
 							continue;
 						m = h3fx_system_emitter(event, tag, sheet, blend, q, location, held, light.times, 1.0f, 1.0f, &light);
 						if (!m)
@@ -4027,9 +3931,9 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 						}
 						for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 							for (i = 0; i < 3; i++)
-								m->style.color[s][i] = h2fx_clamp01(light.times[i] * shares[p][i] * fill);
+								m->style.color[s][i] = dim ? 0.0f : h2fx_clamp01(light.times[i] * shares[p][i] * fill);
 						h2fx.emitter_count++;
-						drawn++;
+						drawn += !dim;
 					}
 					if (h3fx.debug)
 						platform_log("h3 effects: light volume %s system %ld: length %.2f from %.2f thickness %.3f..%.3f, %ld of %ld profiles%s, %ld "
@@ -4477,8 +4381,8 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 /* ---------- private code: effects */
 
 /* an event's screen effects (sefc: 0x84 a layer - its greatest distance 8, that's function 0xC, its lifetime 0x20, that's
-function 0x24, exposure 0x4C (stops), desaturation 0x5C, gamma enhance 0x64 and reduce 0x68, filter 0x6C, floor 0x78)
-in h3_frame.c's table. (Its contrast, 0x60, is not made) */
+function 0x24, the function of the angle from the way its place faces 0x38, exposure 0x4C (stops), desaturation 0x5C,
+gamma enhance 0x64 and reduce 0x68, filter 0x6C, floor 0x78) in h3_frame.c's table. (Its contrast, 0x60, is not made) */
 H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned long parts, long part_count, short const *location_map, long location_count)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -4496,7 +4400,7 @@ H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned lon
 		for (k = 0; k < layers; k++, layer += 0x84)
 		{
 			struct h3_screen_effect e;
-			struct h3fxt_function by_distance, by_age;
+			struct h3fxt_function by_distance, by_age, by_angle;
 			int index;
 
 			memset(&e, 0, sizeof(e));
@@ -4506,13 +4410,15 @@ H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned lon
 			e.lifetime = h3_cache_readf(cache, layer + 0x20);
 			h3fxt_function_read(cache, layer + 0xC - 4, &by_distance);
 			h3fxt_function_read(cache, layer + 0x24 - 4, &by_age);
-			by_distance.input = by_distance.range = by_age.input = by_age.range = 0;
+			h3fxt_function_read(cache, layer + 0x38 - 4, &by_angle);
+			by_distance.input = by_distance.range = by_age.input = by_age.range = by_angle.input = by_angle.range = 0;
 			for (n = 0; n < H3_SCREEN_EFFECT_SAMPLES; n++)
 			{
 				float x = (float)n / (float)(H3_SCREEN_EFFECT_SAMPLES - 1);
 
 				e.by_distance[n] = by_distance.present ? h3fxt_value(&by_distance, &x, 1, 0, 0) : 1.0f;
 				e.by_age[n] = by_age.present ? h3fxt_value(&by_age, &x, 1, 0, 0) : 1.0f;
+				e.by_angle[n] = by_angle.present ? h3fxt_value(&by_angle, &x, 1, 0, 0) : 1.0f;
 			}
 			e.exposure = h3_cache_readf(cache, layer + 0x4C);
 			e.desaturation = h3_cache_readf(cache, layer + 0x5C);
@@ -4537,6 +4443,19 @@ H2_ALIGN static void h3fx_screen_effect_parts(struct h2fx_event *o, unsigned lon
 			if (h3fx.debug)
 				platform_log("h3 effects: screen effect %d: %s layer %ld: %.2f wu, %.2f s, %.2f stops, gamma +%.2f -%.2f, filter %.3f %.3f %.3f", index,
 					h3_cache_tag_name(cache, tag), k, e.distance, e.lifetime, e.exposure, e.gamma_enhance, e.gamma_reduce, e.filter[0], e.filter[1], e.filter[2]);
+			if (h3fx.debug)
+			{
+				char line[3][400];
+				int w[3] = { 0, 0, 0 };
+
+				for (n = 0; n < H3_SCREEN_EFFECT_SAMPLES; n += 2)
+				{
+					w[0] += snprintf(line[0] + w[0], sizeof(line[0]) - (size_t)w[0], " %.2f", e.by_age[n]);
+					w[1] += snprintf(line[1] + w[1], sizeof(line[1]) - (size_t)w[1], " %.2f", e.by_distance[n]);
+					w[2] += snprintf(line[2] + w[2], sizeof(line[2]) - (size_t)w[2], " %.2f", e.by_angle[n]);
+				}
+				platform_log("h3 effects: screen effect %d: by age:%s; by distance:%s; by angle:%s", index, line[0], line[1], line[2]);
+			}
 		}
 	}
 }
@@ -6009,13 +5928,18 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 each: the reference first) run where it stands, along its up. The effect's loop alone, played again as it ends
 (h3_equipment.c). One a script makes waits for the script's object_create of its name or its folder
 (h3_level_effects_scripted). HALO_H3_FX_SCRIPTED_SCENERY=0: those left out, as before.
+Then the scenario's scenery (placements 0xB4, 0xB4 each, the same first words; palette 0xC0, 0x10 each - this
+engine's layout: a 360 file stores both blocks 8 later and its palette 0x30 each, which read here gave every
+scenery another's tag) whose tag attaches an effect at no marker - its origin: Valhalla's waterfall's foot, middle
+and top (their spray and mist, line emitters 0.75..2 wu), its man cannons' and tower's pulses - the same way; this
+engine made only effect scenery's, so those never played. HALO_H3_FX_SCENERY_EFFECTS=0: left out, as before. (Not on ODST's files.)
 Halo 3: ODST's scenario has both blocks 0x34 later, and its attachments are 0x24 each, a flags word before the
 reference (Assembly's ODSTMCC plugins, checked against the maps: the hub's 161 placements, all made by scripts,
 folder by folder) */
 H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 {
 	struct h3_cache *cache = h3fx.cache;
-	long placement_count, palette_count, attachment_count, i, k, placed = 0, waiting = 0;
+	long placement_count, palette_count, attachment_count, i, k, placed = 0, waiting = 0, pass;
 	unsigned long placements, palette, attachments;
 	unsigned long later = h3fxt_odst() ? 0x34 : 0, attachment_size = h3fxt_odst() ? 0x24 : 0x20;
 	unsigned long attachment_reference = h3fxt_odst() ? 4 : 0;
@@ -6023,69 +5947,85 @@ H2_ALIGN static void h3fx_scenery_purposes(struct build *build)
 	/* (a test's, HALO_H3_FX_SCRIPTED_SCENERY=2: those played from the level's start, whatever the scripts do) */
 	boolean scripted_at_once = getenv("HALO_H3_FX_SCRIPTED_SCENERY") && atoi(getenv("HALO_H3_FX_SCRIPTED_SCENERY")) == 2;
 	struct h3_cache_tag scenario;
+	/* (effect scenery, then scenery: their placements' block, its entry's size, the palette's block and entry, the group) */
+	static const struct { unsigned long placements, size, palette, entry, group; } kinds[2] =
+	{
+		{ 0x1B0, 0x54, 0x1BC, 0x10, 'efsc' },
+		{ 0xB4, 0xB4, 0xC0, 0x10, 'scen' },
+	};
 
 	h3_level_effects_clear();
-	if (!h3fx_knob("HALO_H3_LEVEL_FX") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario) ||
-		!h3_cache_block(cache, scenario.address + 0x1B0 + later, 0x54, &placement_count, &placements) ||
-		!h3_cache_block(cache, scenario.address + 0x1BC + later, 0x10, &palette_count, &palette))
-	{
+	if (!h3fx_knob("HALO_H3_LEVEL_FX") || !h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', NULL), &scenario))
 		return;
-	}
-	for (i = 0; i < placement_count; i++)
+	for (pass = 0; pass < 2; pass++)
 	{
-		unsigned long at = placements + 0x54 * (unsigned long)i;
-		long kind = h3_cache_read16(cache, at), object;
-		unsigned long placement_flags = h3_cache_read32(cache, at + 4);
-		boolean scripted = (placement_flags & 9) == 1;
-		float point[3], angles[3], up[3];
-		struct h3_cache_tag t;
-
-		if (h3fx.debug)
-			platform_log("h3 effects: effect scenery %ld of %ld: kind %ld of %ld, flags %08lx", i, placement_count, kind, palette_count,
-				(unsigned long)h3_cache_read32(cache, at + 4));
-		if (kind < 0 || kind >= palette_count || ((placement_flags & 9) && !(scripted && scripted_wanted)))
-			continue;
-		object = h3_cache_reference(cache, palette + 0x10 * (unsigned long)kind);
-		if (object == NONE || !h3_cache_tag_get(cache, object, &t) || t.group_tag != 'efsc' ||
-			!h3_cache_block(cache, t.address + 0xBC, attachment_size, &attachment_count, &attachments))
+		if (pass == 1 && (h3fxt_odst() || !h3fx_knob("HALO_H3_FX_SCENERY_EFFECTS")))
+			break;
+		if (!h3_cache_block(cache, scenario.address + kinds[pass].placements + (pass == 0 ? later : 0), kinds[pass].size, &placement_count, &placements) ||
+			!h3_cache_block(cache, scenario.address + kinds[pass].palette + (pass == 0 ? later : 0), kinds[pass].entry, &palette_count, &palette))
 		{
 			continue;
 		}
-		for (k = 0; k < 3; k++)
+		for (i = 0; i < placement_count; i++)
 		{
-			point[k] = h3_cache_readf(cache, at + 8 + 4 * (unsigned long)k);
-			angles[k] = h3_cache_readf(cache, at + 0x14 + 4 * (unsigned long)k);
-		}
-		up[0] = -cosf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) + sinf(angles[0]) * sinf(angles[2]);
-		up[1] = -sinf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) - cosf(angles[0]) * sinf(angles[2]);
-		up[2] = cosf(angles[1]) * cosf(angles[2]);
-		for (k = 0; k < attachment_count; k++)
-		{
-			unsigned long a = attachments + attachment_size * (unsigned long)k + attachment_reference;
-			long tag = h3_cache_reference(cache, a);
-			struct h3_cache_tag e;
-			short effect, loop;
+			unsigned long at = placements + kinds[pass].size * (unsigned long)i;
+			long kind = h3_cache_read16(cache, at), object;
+			unsigned long placement_flags = h3_cache_read32(cache, at + 4);
+			boolean scripted = (placement_flags & 9) == 1;
+			float point[3], angles[3], up[3];
+			struct h3_cache_tag t;
 
-			if (h3_cache_read32(cache, a) != 'effe' || tag == NONE || !h3_cache_tag_get(cache, tag, &e) || !e.address)
+			if (h3fx.debug && pass == 0)
+				platform_log("h3 effects: effect scenery %ld of %ld: kind %ld of %ld, flags %08lx", i, placement_count, kind, palette_count,
+					(unsigned long)h3_cache_read32(cache, at + 4));
+			/* (a scenery a script makes is left out: its folder's place in the larger entry is not known) */
+			if (kind < 0 || kind >= palette_count || ((placement_flags & 9) && !(scripted && scripted_wanted && pass == 0)))
 				continue;
-			loop = h3_cache_read16(cache, e.address + H3FXT_EFFE_LOOP_START);
-			h3fx.first_event = loop > 0 ? loop : 0;
-			effect = h3fx_effect_made(build, tag);
-			h3fx.first_event = 0;
-			if (h3fx.debug)
-				platform_log("h3 effects: effect scenery %ld at %.2f %.2f %.2f up %.2f %.2f %.2f: %s: %s", i, point[0], point[1], point[2], up[0], up[1],
-					up[2], h3_cache_tag_name(cache, tag), effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
-			if (effect == NONE)
-				continue;
-			h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
-			if (scripted && !scripted_at_once)
+			object = h3_cache_reference(cache, palette + kinds[pass].entry * (unsigned long)kind);
+			if (object == NONE || !h3_cache_tag_get(cache, object, &t) || t.group_tag != kinds[pass].group ||
+				!h3_cache_block(cache, t.address + 0xBC, attachment_size, &attachment_count, &attachments))
 			{
-				h3_level_effect_add_scripted(h2fx.effects[effect].name, point, up, h3_cache_read16(cache, at + 2), h3_cache_read16(cache, at + 0x42));
-				waiting++;
+				continue;
 			}
-			else
-				h3_level_effect_add(h2fx.effects[effect].name, point, up);
-			placed++;
+			for (k = 0; k < 3; k++)
+			{
+				point[k] = h3_cache_readf(cache, at + 8 + 4 * (unsigned long)k);
+				angles[k] = h3_cache_readf(cache, at + 0x14 + 4 * (unsigned long)k);
+			}
+			up[0] = -cosf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) + sinf(angles[0]) * sinf(angles[2]);
+			up[1] = -sinf(angles[0]) * sinf(angles[1]) * cosf(angles[2]) - cosf(angles[0]) * sinf(angles[2]);
+			up[2] = cosf(angles[1]) * cosf(angles[2]);
+			for (k = 0; k < attachment_count; k++)
+			{
+				unsigned long a = attachments + attachment_size * (unsigned long)k + attachment_reference;
+				long tag = h3_cache_reference(cache, a);
+				struct h3_cache_tag e;
+				short effect, loop;
+
+				if (h3_cache_read32(cache, a) != 'effe' || tag == NONE || !h3_cache_tag_get(cache, tag, &e) || !e.address)
+					continue;
+				/* (a scenery's: only one at its origin - no marker named) */
+				if (pass == 1 && h3_cache_read32(cache, a + 0x10) != 0)
+					continue;
+				loop = h3_cache_read16(cache, e.address + H3FXT_EFFE_LOOP_START);
+				h3fx.first_event = loop > 0 ? loop : 0;
+				effect = h3fx_effect_made(build, tag);
+				h3fx.first_event = 0;
+				if (h3fx.debug)
+					platform_log("h3 effects: %s %ld at %.2f %.2f %.2f up %.2f %.2f %.2f: %s: %s", pass == 0 ? "effect scenery" : "scenery", i,
+						point[0], point[1], point[2], up[0], up[1], up[2], h3_cache_tag_name(cache, tag), effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
+				if (effect == NONE)
+					continue;
+				h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
+				if (scripted && !scripted_at_once)
+				{
+					h3_level_effect_add_scripted(h2fx.effects[effect].name, point, up, h3_cache_read16(cache, at + 2), h3_cache_read16(cache, at + 0x42));
+					waiting++;
+				}
+				else
+					h3_level_effect_add(h2fx.effects[effect].name, point, up);
+				placed++;
+			}
 		}
 	}
 	if (placed)
@@ -6977,8 +6917,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		platform_log("h3 effects: auto turret effect %s: %s", h3_cache_tag_name(cache, h3_auto_turrets_effect(i)),
 			effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
 	}
-	/* (what shows a stalled vehicle, h3_vehicle_stall.c, played by name; made in a level made for the Vita too, whose
-	game does not stall vehicles - h3_campaign.c's rules are the desktop's -, for a network game's same tags) */
+	/* (what shows a stalled vehicle, h3_vehicle_stall.c, played by name) */
 	for (i = 0; h3_vehicle_stall_effect(i) != NONE; i++)
 	{
 		short effect = h3fx_effect_made(build, h3_vehicle_stall_effect(i));
@@ -7146,21 +7085,6 @@ H2_ALIGN static void h3fx_fingerprint(struct build *build, long first_bitmap)
 		h3fxt_hash_long(&piece, (long)build->bitmaps[i].pixels_size);
 		if (build->bitmaps[i].pixels)
 			h3fxt_hash_bytes(&piece, build->bitmaps[i].pixels, build->bitmaps[i].pixels_size);
-		else if (build->bitmaps[i].memo == BITMAP_MEMO_TAKEN && build->bitmaps[i].pixels_size)
-		{
-			/* (a sheet the level's pixel pack gave: its bytes read from there for the sum, a piece at a time - nothing kept) */
-			static unsigned char piece_bytes[4096];
-			unsigned long at, size = build->bitmaps[i].pixels_size;
-
-			for (at = 0; at < size; at += sizeof(piece_bytes))
-			{
-				unsigned long n = size - at < sizeof(piece_bytes) ? size - at : sizeof(piece_bytes);
-
-				if (!h3_level_pixel_memo_read(build->bitmaps[i].memo_pack_offset + at, n, piece_bytes))
-					break;
-				h3fxt_hash_bytes(&piece, piece_bytes, n);
-			}
-		}
 	}
 	if (h3fxt_fingerprint_level() > 1)
 		h3fxt_hash_log("campaign", "sheet bitmaps", &piece);
@@ -7178,6 +7102,39 @@ H2_ALIGN static void h3fx_fingerprint(struct build *build, long first_bitmap)
 		h3fxt_hash_log("campaign", "counts", &piece);
 	h3fxt_hash_hash(&all, &piece);
 	h3fxt_hash_log("campaign", "all", &all);
+}
+
+/* the sheets' bitmaps made up to H2FX_MAXIMUM_SHEETS with small unused ones, so every machine has as many. How many
+sheets the effects take depends on the device: a sheet's light gain is part of its key, and it follows the frame pass
+(h3fx_float_add, h3fx_linear) and the level's bake exposure. A dedicated server or a null-renderer host made another
+number of them than a drawing client (Guardian 368 against 300, Sierra 117 347 against 287, Valhalla 324 against 388).
+The sandbox numbers its models, characters, effects and decals after its bitmaps, so all of those had other tag
+numbers there, and a co-op host's AI was not the joiner's. Padded, the tag numbers are the same on every machine and
+each sheet still looks as its device bakes it. The unused bitmaps are 4 x 4 and nothing refers to them.
+HALO_H3_FX_SHEETS_SAME=0: not padded, as before */
+H2_ALIGN static void h3fx_sheets_pad(struct build *build)
+{
+	long i, made = 0;
+
+	if (!h3fx_knob("HALO_H3_FX_SHEETS_SAME"))
+		return;
+	for (i = h2fx.sheet_count; i < H2FX_MAXIMUM_SHEETS; i++)
+	{
+		unsigned char rgba[4 * 4 * 4], *encoded = NULL;
+		unsigned long encoded_size = 0;
+		unsigned short format = 0, mipmaps = 0;
+		char path[64];
+
+		memset(rgba, 0, sizeof(rgba));
+		if (!h3_level_image_encode(rgba, 4, 4, &encoded, &encoded_size, &format, &mipmaps))
+			break;
+		snprintf(path, sizeof(path), "h3\\fx\\unused %ld", i);
+		if (bitmap_made(build, path, 4, 4, format, mipmaps, 0, encoded, encoded_size) == NONE)
+			break;
+		made++;
+	}
+	platform_log("h3 effects: %ld sprite sheets and %ld unused bitmaps: %d on every machine", h2fx.sheet_count, made,
+		(int)H2FX_MAXIMUM_SHEETS);
 }
 
 /* the effects gathered (after the weapons: into the sandbox's build - its
@@ -7259,6 +7216,46 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 			}
 		}
 		platform_log("h3 effects: survey: %ld beam, %ld contrail, %ld light volume parts in the map's effects", found[0], found[1], found[2]);
+		/* (HALO_H3_FX_SURVEY=2, tests: every particle emitter shaped as a tube or a line, its radius and angle) */
+		for (i = 0; i < count && atoi(getenv("HALO_H3_FX_SURVEY")) >= 2; i++)
+		{
+			struct h3_cache_tag t;
+			long event_count, k, system_count, j, emitter_count, e;
+			unsigned long events, systems, emitters;
+
+			if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'effe' ||
+				!h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events))
+				continue;
+			for (k = 0; k < event_count; k++)
+			{
+				if (!h3_cache_block(cache, events + H3FXT_EVENT_SIZE * (unsigned long)k + H3FXT_EVENT_SYSTEMS, H3FXT_SYSTEM_SIZE, &system_count, &systems))
+					continue;
+				for (j = 0; j < system_count; j++)
+				{
+					unsigned long system = systems + H3FXT_SYSTEM_SIZE * (unsigned long)j;
+
+					if (!h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, h3fxt_emitter_size(cache), &emitter_count, &emitters))
+						continue;
+					for (e = 0; e < emitter_count; e++)
+					{
+						struct h3fxt_emitter m;
+						struct h2fx_function f;
+						float r[2], a[2], v[2];
+
+						h3fxt_emitter_read(cache, emitters + h3fxt_emitter_size(cache) * (unsigned long)e, &m);
+						if (m.shape != 4 && m.shape != 9 && m.shape != 1)
+							continue;
+						h3fx_function_made(&m.radius, &f), h2fx_bounds(&f, 0.0f, r);
+						h3fx_function_made(&m.angle, &f), h2fx_bounds(&f, 0.0f, a);
+						h3fx_function_made(&m.velocity, &f), h2fx_bounds(&f, 0.0f, v);
+						platform_log("h3 effects: survey shape %d: %s event %ld system %ld (%s) emitter %ld: radius %.2f..%.2f angle %.1f..%.1f "
+							"speed %.2f..%.2f direction %.1f %.1f", (int)m.shape, h3_cache_tag_name(cache, i), k, j,
+							h3_cache_tag_name(cache, h3_cache_reference(cache, system + H3FXT_SYSTEM_PRT3)), e, r[0], r[1], a[0], a[1], v[0], v[1],
+							m.direction_angles[0], m.direction_angles[1]);
+					}
+				}
+			}
+		}
 	}
 	if (!getenv("HALO_H3_FX_NATIVE_OLD"))
 		h3fx_native_make();
@@ -7294,6 +7291,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 		(int)H2FX_MAXIMUM_EMITTERS, h2fx.target_count, (int)h2fx_maximum_targets(), h2fx.light_count, h2fx.lens_count, h2fx.volume_count,
 		h2fx.contrail_count, h2fx.part_count, build->decal_count, h2fx.effect_decal_count);
 	h3fx_fingerprint(build, before);
+	h3fx_sheets_pad(build);
 	if (!h2fx.target_count)
 	{
 		h2_effects_dispose();
@@ -7398,13 +7396,3 @@ H2_ALIGN static void h3fx1_decals_write(struct build *build, struct region *r, u
 		writef(o + 0xFC, d->extent > 0.0f ? d->extent : (float)b->width);
 	}
 }
-
-
-#undef sinf
-#undef cosf
-#undef asinf
-#undef atan2f
-#undef expf
-#undef exp2f
-#undef log2f
-#undef powf
