@@ -1,3 +1,6 @@
+Quickmatch on XBOX LIVE finds you a game. Bots fill in when it is quiet.
+Most matchmaking games start with a battle rifle in hand.
+After a game on our servers, type !1, !2 or !3 in chat to vote for the next one.
 Messages on XBOX LIVE has friend requests, invites and clan recruits.
 Online Games on XBOX LIVE lists public games and our servers.
 Make a clan in Clan Details on XBOX LIVE, then recruit friends.
