@@ -478,10 +478,13 @@ static void h2_aim_limits_of(struct aim_assist_parameters const *parameters, lon
 	}
 }
 
+/* (h2_aim_full_target: the search run for a sword's lunge, whatever the switch) */
+static boolean h2_aim_forced;
+
 static boolean h2_aim_on(void)
 {
 	h2_aim_switches();
-	return h2_aim_sw.search && h2_player_physics_level_fast();
+	return (h2_aim_sw.search || h2_aim_forced) && h2_player_physics_level_fast();
 }
 
 /* (the left hand's score of the last target found, for its round's bend) */
@@ -622,4 +625,52 @@ boolean h2_aim_bend(long player_index, long target_object_index, real_vector3d c
 			(real)acos(PIN(dot_product3d(to, direction), -1.0f, 1.0f)) * 57.29578f);
 	}
 	return TRUE;
+}
+
+/* ---------- a full-strength target */
+
+/* (h2_sword.c) the target of a unit's aim at full autoaim strength with the
+weapon it holds - Halo 2's aim target (this search: the candidates' points,
+their scores, the best first, the first seen from the eye) when its primary
+score is 1, which the falloff gives within half the weapon's autoaim angle and
+half its autoaim range - NONE otherwise. Run from the unit's camera along its
+aim, whatever HALO_H2_SPEC_AIM_SEARCH says; the last search's target (the left
+round's bend) is kept as it was.
+Halo 2: kirklandsig/halo2-decompiled players/aim_assist.cpp
+player_find_aim_target @0x1a4900, aim_assist_candidate_score @0x1a60f0,
+aim_assist_get_falloff @0x1a4870 (k_full_weight_fraction 0.5),
+aim_assist_get_weapon_limits @0x1a50a0; unchanged in the title updates (TU1
+@0x1a48f0 / @0x1a60e0 / @0x1a4860 / @0x1a5090, TU2 @0x1a64b0 / @0x1a7ca0 /
+@0x1a6420 / @0x1a6c50, TU3 @0x1a8260 / @0x1a9a50 / @0x1a81d0 / @0x1a8a00) */
+long h2_aim_full_target(long unit_index, long weapon_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	struct aim_assist_parameters parameters;
+	real_point3d eye, point;
+	real_vector3d aim;
+	long target = NONE;
+	real autoaim = 0.0f, magnetism = 0.0f;
+	int found;
+
+	if (!unit || weapon_index == NONE || !weapon_try_and_get(weapon_index))
+		return NONE;
+	parameters = weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.aim_assist_parameters;
+	unit_get_camera_position(unit_index, &eye);
+	aim = unit->unit.aiming_vector;
+	if (normalize3d(&aim) < 0.001f)
+		return NONE;
+	{
+		long last_object_index = h2_aim_last.object_index;
+		real last_left_score = h2_aim_last.left_score;
+
+		h2_aim_forced = TRUE;
+		found = h2_aim_find(&parameters, &eye, &aim, unit_index, unit->object.owner_team_index, &target, &point, &autoaim, &magnetism);
+		h2_aim_forced = FALSE;
+		h2_aim_last.object_index = last_object_index;
+		h2_aim_last.left_score = last_left_score;
+	}
+	if (h2_aim_sw.log)
+		platform_log("h2 aim: full target %ld: %lx strength %.3f (limits %.2f deg %.2f wu)", (long)game_time_get(), (unsigned long)target,
+			autoaim, parameters.autoaim_angle * 57.29578f, parameters.autoaim_distance);
+	return found == 1 && autoaim >= 1.0f && TEST_FLAG(_object_mask_unit, object_get(target)->object.type) ? target : NONE;
 }

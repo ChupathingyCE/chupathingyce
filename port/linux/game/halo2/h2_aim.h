@@ -27,4 +27,7 @@ struct h2_aim_target
 /* h2_biped.c, as a biped is made: its model's targets, by the made tag's name */
 void h2_aim_targets_note(char const *tag_name, int count, struct h2_aim_target const *targets);
 
+/* h2_sword.c: the unit's aim target at full autoaim strength with this weapon, Halo 2's (NONE: none) */
+long h2_aim_full_target(long unit_index, long weapon_index);
+
 #endif
