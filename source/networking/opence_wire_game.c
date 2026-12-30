@@ -33,7 +33,8 @@ is on for the round being played.
 
 /* (the round bit in the rules table is the network game's) */
 typedef char opence_wire_round_bit_assert[
-	_network_game_cooperative_enemy_vehicle_entry_bit == 4 ? 1 : -1];
+	_network_game_cooperative_enemy_vehicle_entry_bit == 4 &&
+	_network_game_cooperative_custom_edition_vehicles_bit == 5 ? 1 : -1];
 
 /* ---------- the host's */
 
@@ -106,7 +107,10 @@ int opence_wire_host_takes_features(void)
 
 unsigned opence_wire_host_advertised_version(unsigned announce)
 {
-	return opence_wire_host_needs_now(global_network_game_server_get()) != 0 &&
+	/* (enemy vehicle entry's alone: Custom Edition's vehicle rules leave
+	the number as it is, as OpenCE's hosts do) */
+	return (opence_wire_host_needs_now(global_network_game_server_get()) &
+		opence_wire_rule_join_bit(_opence_wire_rule_enemy_vehicle_entry)) != 0 &&
 		announce >= OPENCE_WIRE_FEATURES_OLDEST_HOST &&
 		announce <= OPENCE_WIRE_FEATURES_VERSION ? OPENCE_WIRE_FEATURES_VERSION : announce;
 }
@@ -168,9 +172,18 @@ int opence_wire_rule_in_play(int rule)
 		return 0;
 	if (!game_engine_running() || game_in_editor())
 		return 0;
+	/* (Custom Edition's vehicle rules in any game not a network one's, a
+	film's too, as Custom Edition places them) */
+	if (rule == _opence_wire_rule_custom_edition_vehicles && connection != _game_connection_network_client &&
+		connection != _game_connection_network_server)
+	{
+		return 1;
+	}
 	/* (a local game: its own gametype's flag) */
 	if (connection == _game_connection_local)
+	{
 		return TEST_FLAG(game_engine_get_variant()->universal_variant.flags, _game_variant_enemy_vehicle_entry_bit) != 0;
+	}
 	if (connection != _game_connection_network_client && connection != _game_connection_network_server)
 		return 0;
 	game = network_game_get_game();
@@ -186,8 +199,10 @@ void opence_wire_note_round(void)
 	if (needs == said)
 		return;
 	said = needs;
-	network_event("OpenCE's enemy vehicle entry is %s for this round (the host's cooperative_flags 0x%02X)",
+	network_event("OpenCE's enemy vehicle entry is %s and Custom Edition's vehicle rules are %s for this round "
+		"(the host's cooperative_flags 0x%02X)",
 		needs & opence_wire_rule_join_bit(_opence_wire_rule_enemy_vehicle_entry) ? "on" : "off",
+		needs & opence_wire_rule_join_bit(_opence_wire_rule_custom_edition_vehicles) ? "on" : "off",
 		game ? (unsigned)game->cooperative_flags : 0u);
 }
 

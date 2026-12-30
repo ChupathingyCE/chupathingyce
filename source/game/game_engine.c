@@ -577,6 +577,7 @@ symbols in this file:
 #include "networking/network_server_manager.h"
 #include "networking/network_game_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "networking/opence_wire.h" /* port: Custom Edition's vehicle rules for the round */
 #include "follow_camera.h" /* port: port/common/ui/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
 #include "host_rules.h" /* port: port/linux/game/host_rules.c */
@@ -9344,19 +9345,53 @@ static short game_engine_nearest_team(
 }
 
 #ifdef HALO_CUSTOM_EDITION
-/* port: a Halo PC map's multiplayer vehicles are chosen by their
-placements, as retail Halo's are and as the maps were made for: a vehicle
-placement (0x78 bytes of the scenario tag) has its multiplayer spawn flags
-at 0x5a, whose low four bits place it by default in slayer, ctf, king and
-oddball. In those game types, unless the variant has no vehicles, only the
-placements whose bit names the game type are placed (and then as the
-variant's vehicle set allows: game_engine_vehicle_placement_allowed), and a
-script may make any vehicle (game_engine_remap_vehicle). Race has no bit,
-and keeps this build's rule. OpenCE's build-145 plays Custom Edition maps
-so, and a game of one must place the same vehicles on every machine. */
+/* port: a Halo Custom Edition map's multiplayer vehicles are chosen by
+their placements, as Custom Edition chooses them and as its maps were made
+for. A vehicle placement (0x78 bytes of the scenario tag) has its
+multiplayer team at 0x58 (1 blue, anything else red) and its spawn flags at
+0x5a: for slayer, ctf, king and oddball in turn, bits 0-3 place it by
+default and bits 8-11 allow it at all. Its type is its vehicle's place
+among the first six of the globals' multiplayer vehicles (warthog, ghost,
+scorpion, banshee, gun turret, rocket warthog); a vehicle not among them is
+never placed at the start. In those game types:
+- the default set places a team's allowed placements that are placed by
+  default;
+- another set places a team's first allowed placements of each type, up to
+  the set's count of it (four of the set's type for a set of one type, the
+  gametype's counts for a custom one). A free for all takes red's set and
+  its counts from both teams' placements in turn;
+- the PC set places every default placement, as before;
+- a script may then make any vehicle (game_engine_remap_vehicle).
+Race has no spawn flag, and keeps this build's rule. Two of Custom
+Edition's limits aren't copied: its eight placements of a type for a team,
+and its reading past a short globals list of vehicles.
+
+Every machine of a game places the vehicles itself, so they all use one
+rule: a network game plays these rules only when its host says so for the
+round (cooperative_flags bit 5, opence_wire.h's custom_edition_vehicles),
+which needs every machine in it able to; otherwise, as with an older host,
+only the placements a game type's default bit names are placed (and then as
+the variant's set allows: game_engine_vehicle_placement_allowed), as
+OpenCE's build-145 placed them. Based on OpenCE PR #988 by Guven. */
 enum
 {
+	CE_VEHICLE_PLACEMENT_SIZE = 0x78,
+	CE_VEHICLE_TEAM_OFFSET = 0x58,
 	CE_VEHICLE_SPAWN_FLAGS_OFFSET = 0x5a,
+	CE_VEHICLE_ALLOWED_BITS = 8,
+	CE_VEHICLE_SET_TYPE_COUNT = 4,
+	NUMBER_OF_CE_MULTIPLAYER_VEHICLES = 6,
+};
+
+/* (the globals' multiplayer vehicles' types, in their order) */
+static byte const game_engine_ce_vehicle_types[NUMBER_OF_CE_MULTIPLAYER_VEHICLES] =
+{
+	_variant_vehicle_warthog,
+	_variant_vehicle_ghost,
+	_variant_vehicle_scorpion,
+	_variant_vehicle_banshee,
+	_variant_vehicle_gun_turret,
+	_variant_vehicle_rocket_warthog,
 };
 
 static short game_engine_ce_vehicle_default_bit(
@@ -9372,25 +9407,148 @@ static short game_engine_ce_vehicle_default_bit(
 	}
 }
 
-boolean game_engine_ce_vehicles_by_placement(
+static boolean game_engine_ce_multiplayer_game(
 	void)
 {
 	extern boolean cache_file_tags_are_ce(void);
 
-	return game_engine && cache_file_tags_are_ce() &&
-		global_variant.universal_variant.vehicle_set != _game_engine_vehicles_none &&
-		game_engine_ce_vehicle_default_bit() != NONE;
+	return game_engine && cache_file_tags_are_ce() && game_engine_ce_vehicle_default_bit() != NONE;
+}
+
+/* whether this game places them by Custom Edition's rules */
+static boolean game_engine_ce_vehicle_rules(
+	void)
+{
+	return game_engine_ce_multiplayer_game() &&
+		opence_wire_rule_in_play(_opence_wire_rule_custom_edition_vehicles);
+}
+
+static word game_engine_ce_vehicle_spawn_flags(
+	struct scenario_object_datum const *placement)
+{
+	word spawn_flags;
+
+	csmemcpy(&spawn_flags, (byte const *)placement + CE_VEHICLE_SPAWN_FLAGS_OFFSET, sizeof(spawn_flags));
+	return spawn_flags;
+}
+
+static short game_engine_ce_vehicle_team(
+	struct scenario_object_datum const *placement)
+{
+	return ((char const *)placement)[CE_VEHICLE_TEAM_OFFSET] == 1 ? 1 : 0;
+}
+
+/* the placement's place among the globals' multiplayer vehicles, else NONE */
+static short game_engine_ce_vehicle_type(
+	struct scenario_object_datum const *placement)
+{
+	struct scenario *scenario = global_scenario_get();
+	long definition_index;
+	short index;
+
+	if (placement->palette_entry_index < 0 || placement->palette_entry_index >= scenario->vehicle_palette.count)
+		return NONE;
+	definition_index = TAG_BLOCK_GET_ELEMENT(&scenario->vehicle_palette, placement->palette_entry_index,
+		struct scenario_object_palette_entry)->reference.index;
+	for (index = 0; definition_index != NONE && index < NUMBER_OF_CE_MULTIPLAYER_VEHICLES; index++)
+	{
+		long vehicle = game_engine_multiplayer_vehicle(index);
+
+		if (vehicle == NONE)
+			break;
+		if (vehicle == definition_index)
+			return index;
+	}
+	return NONE;
+}
+
+/* how many of the type a team's set (not the default or PC set) places */
+static long game_engine_ce_vehicle_set_count(
+	byte set,
+	byte const *counts,
+	short type)
+{
+	short variant_type = game_engine_ce_vehicle_types[type];
+
+	if (set == VARIANT_VEHICLE_SET_CUSTOM)
+		return counts[variant_type];
+	return set >= _game_engine_vehicles_warthog && set - _game_engine_vehicles_warthog == variant_type ?
+		CE_VEHICLE_SET_TYPE_COUNT : 0;
+}
+
+boolean game_engine_ce_vehicles_by_placement(
+	void)
+{
+	/* (the older rule: unless the variant has no vehicles) */
+	return game_engine_ce_vehicle_rules() ||
+		(game_engine_ce_multiplayer_game() &&
+		global_variant.universal_variant.vehicle_set != _game_engine_vehicles_none);
 }
 
 boolean game_engine_ce_vehicle_placement_allowed(
 	struct scenario_object_datum const *placement)
 {
+	struct game_variant_options const *options;
+	struct tag_block *placements;
 	word spawn_flags;
+	boolean teams;
+	short default_bit, allowed_bit, team, side, type;
+	long count, index, rank = NONE;
+	long listed[2] = { 0, 0 };
+	long placed[2] = { 0, 0 };
 
 	if (!game_engine_ce_vehicles_by_placement())
 		return TRUE;
-	csmemcpy(&spawn_flags, (byte const *)placement + CE_VEHICLE_SPAWN_FLAGS_OFFSET, sizeof(spawn_flags));
-	return TEST_FLAG(spawn_flags, game_engine_ce_vehicle_default_bit());
+	default_bit = game_engine_ce_vehicle_default_bit();
+	spawn_flags = game_engine_ce_vehicle_spawn_flags(placement);
+	if (!game_engine_ce_vehicle_rules())
+		return TEST_FLAG(spawn_flags, default_bit);
+	options = game_variant_options_get();
+	teams = global_variant.universal_variant.teams;
+	team = game_engine_ce_vehicle_team(placement);
+	side = teams ? team : 0;
+	if (options->vehicle_set[side] == VARIANT_VEHICLE_SET_PC)
+		return TEST_FLAG(spawn_flags, default_bit);
+	allowed_bit = default_bit + CE_VEHICLE_ALLOWED_BITS;
+	type = game_engine_ce_vehicle_type(placement);
+	if (type == NONE || !TEST_FLAG(spawn_flags, allowed_bit))
+		return FALSE;
+	if (options->vehicle_set[side] == _game_engine_vehicles_default)
+		return TEST_FLAG(spawn_flags, default_bit);
+
+	/* (its place among its team's allowed placements of its type, and how
+	many each team has) */
+	placements = &global_scenario_get()->vehicles;
+	for (index = 0; index < placements->count; index++)
+	{
+		struct scenario_object_datum const *other = (struct scenario_object_datum const *)
+			tag_block_get_element_with_size(placements, index, CE_VEHICLE_PLACEMENT_SIZE);
+
+		if (other == placement)
+			rank = listed[team];
+		if (TEST_FLAG(game_engine_ce_vehicle_spawn_flags(other), allowed_bit) &&
+			game_engine_ce_vehicle_type(other) == type)
+		{
+			listed[game_engine_ce_vehicle_team(other)]++;
+		}
+	}
+	count = game_engine_ce_vehicle_set_count(options->vehicle_set[side], options->vehicle_counts[side], type);
+	if (teams)
+		return rank != NONE && rank < count;
+
+	/* (a free for all takes them from the team with fewer taken, red's when
+	even, else from the other) */
+	for (; count > 0; count--)
+	{
+		short next = placed[0] <= placed[1] ? 0 : 1;
+
+		if (placed[next] >= listed[next])
+			next = 1 - next;
+		if (placed[next] >= listed[next])
+			break;
+		placed[next]++;
+	}
+	return rank != NONE && rank < placed[team];
 }
 #endif
 
@@ -9404,6 +9562,12 @@ boolean game_engine_vehicle_placement_allowed(
 
 	HALO2_HOOK_VEHICLE_PLACEMENT(placement); if (!game_engine || placement->palette_entry_index == NONE)
 		return TRUE;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: Custom Edition's rules are its placements' alone
+	(game_engine_ce_vehicle_placement_allowed) */
+	if (game_engine_ce_vehicle_rules())
+		return TRUE;
+#endif
 	side = global_variant.universal_variant.teams ? game_engine_nearest_team(&placement->position) : 0;
 	set = options->vehicle_set[side];
 	if (set == VARIANT_VEHICLE_SET_PC)
