@@ -167,6 +167,23 @@ def test_join_history(tmp_path):
     assert run.returncode == 0, run.stdout + run.stderr
 
 
+def test_report_queue(tmp_path):
+    """Players' reports (server/platform/report_queue.c, its tests in
+    server/tests/report_queue_test.c): closed, dismissed and opened again,
+    each change in reports.log, the open count following."""
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    binary = tmp_path / "report_queue_test"
+    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "report_queue_test.c", PLATFORM / "report_queue.c",
+                                 PLATFORM / "control_protocol.c", MONOCYPHER, MONOCYPHER.parent / "monocypher-ed25519.c"],
+                    "gnu11")
+    data = tmp_path / "data"
+    data.mkdir()
+    run = subprocess.run([str(binary)], capture_output=True, text=True, env=dict(os.environ, REPORT_QUEUE_TEST_DATA=str(data)))
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
 # ---------- the console, control API and web page whole
 
 
@@ -949,6 +966,64 @@ def test_the_panel_has_nine_tabs():
     assert "panelsOf(name)" in select
     refresh = script[script.index("  async function refresh(background) {"):]
     assert "background ? panels.slice(0, 1) : panels" in refresh[:refresh.index("\n  }\n")]
+
+
+def test_the_panel_speaks_the_games_words():
+    """The control panel's moderation words are the game's: the reasons a
+    warn, kick or ban gives are the Moderation screen's list (plus Other),
+    a report's reason reads as the game's Report a player and sv_reports
+    say it, mute has the screen's two lengths, a report row has Dismiss,
+    Close and Reopen, the bind is "Pair with my game", the site link "Link
+    to the site", roles are labels (Owner, Admin, Moderator, No role), and
+    an admin's People tab draws the invitations alone."""
+    page = (ROOT / "server" / "webui" / "index.html").read_text()
+    script = (ROOT / "server" / "webui" / "app.js").read_text()
+    screen = (ROOT / "port" / "linux" / "game" / "moderation_screen.c").read_text()
+    reporting = (ROOT / "port" / "linux" / "game" / "report_player.c").read_text()
+    queue = (PLATFORM / "report_queue.c").read_text()
+    # (the reasons: the screen's, in its order, then Other)
+    listed = screen[screen.index("moderation_reasons[] ="):]
+    listed = [word for word in re.findall(r'"([^"\n]*)"', listed[:listed.index("};")]) if word]
+    pick = page[page.index('id="confirm-reason-pick"'):]
+    pick = pick[:pick.index("</select>")]
+    assert re.findall(r"<option>([^<]+)</option>", pick) == listed
+    assert '<option value="other">Other</option>' in pick and 'id="confirm-other-label"' in page
+    # (a report's reasons: the game's words, as the server names them)
+    game = reporting[reporting.index("reasons[] ="):]
+    game = re.findall(r'"([^"\n]*)"', game[:game.index("};")])
+    server = queue[queue.index("reason_names[] ="):]
+    server = re.findall(r'"([^"\n]*)"', server[:server.index("};")])[1:]
+    panel = script[script.index("const REPORT_REASONS = {"):]
+    panel = re.findall(r"\d: '([^']+)'", panel[:panel.index("};")])
+    assert [word.lower() for word in game] == server == [word.lower() for word in panel]
+    # (mute's lengths, the screen's; a report row's actions)
+    assert "mute: [['', 'Until they leave'], ['10', '10 minutes']]" in script
+    assert '"Mute chat 10 minutes", _delta_moderation_action_mute, 10,' in screen
+    reports = script[script.index("  async function loadReports() {"):script.index("  // ---------- can people join?")]
+    for wanted in ("button('Dismiss'", "'sv_report_dismiss '", "button('Close'", "'sv_report_close '",
+                   "button('Reopen'", "'sv_report_reopen '", "'ban', true"):
+        assert wanted in reports, wanted
+    assert "Ban 1 day" not in script
+    # (the words for the bind and the site link)
+    assert ">Pair with my game</button>" in page and "Ask my game" not in page
+    assert ">Link to the site</button>" in page and "Link to my" not in page
+    assert '"Pair this game with an account?"' in screen and '"PAIR"' in screen
+    # (roles as labels; the commands' words stay)
+    assert "const ROLE_LABELS = { moderator: 'Moderator', admin: 'Admin', owner: 'Owner' };" in script
+    assert "'No role'" in script and "key proved" not in script
+    assert '<option value="admin">Admin</option>' in page
+    assert 'return "Moderator";' in screen and 'return "No role";' in screen
+    # (People: the owner's blocks, and an admin's own invitations)
+    people = script[script.index("async function loadPeople()"):script.index("function showPeoplePlayers(data)")]
+    assert "$('people-accounts').hidden = !owner;" in people and "$('people-roles').hidden = !owner;" in people
+    assert "owner || entry.made_by === session.name" in people
+    roles = page[page.index('id="people-roles"'):page.index('data-panel="audit"')]
+    for wanted in ('id="require-2fa"', 'id="holders-body"', 'id="mod-add-form"'):
+        assert wanted in roles, wanted
+    # (Status: the matchmaking pool, from sv_status's JSON)
+    assert "status.matchmaking" in script and "'In the matchmaking pool'" in script
+    commands = (ROOT / "port" / "common" / "server" / "host" / "server_commands.c").read_text()
+    assert '", \\"matchmaking\\": "' in commands
 
 
 def owner_and_moderator(running):

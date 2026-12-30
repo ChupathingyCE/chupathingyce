@@ -150,7 +150,7 @@ and the security notes: [docs/moderation.md](docs/moderation.md).
    link privately. Each person chooses their own password and second
    factor. People can require a second factor of everyone.
 4. **Moderators in the game.** A moderator binds their account to their
-   Chupathingy game (My account: join, then Ask my game), or you add them
+   Chupathingy game (My account: join, then Pair with my game), or you add them
    by their moderator key: `sv_mod_add <player> moderator` on the console,
    once they have signed in from the game's Moderation screen, or a line in
    `moderators.txt`. They then warn, kick and ban from the game.
