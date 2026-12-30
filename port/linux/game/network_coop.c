@@ -121,8 +121,10 @@ index and tag, since the map placed them at the same index everywhere.
 #include "coop_spectate.h"
 #include "network_coop.h"
 #include "network_distributed.h"
+#ifdef HALO_GAME_BROWSER
 #include "../src/delta_wire.h"
 #include "../src/delta_peer.h" /* (Delta's mp_devices and mp_looks: Halo 1 multiplayer devices and looks) */
+#endif
 
 /* ---------- constants */
 
@@ -2373,7 +2375,15 @@ does every machine of a host without them. */
 enum
 {
 	MP_DEVICE_ROTATION_TICKS = 6,
+	/* (Delta's second word's bits: delta.h's _delta_capability_2_mp_devices
+	and _mp_looks) */
+	MP_CAPABILITY_DEVICES = 5,
+	MP_CAPABILITY_LOOKS = 6,
 };
+#ifdef HALO_GAME_BROWSER
+typedef char mp_capability_devices_assert[MP_CAPABILITY_DEVICES == _delta_capability_2_mp_devices ? 1 : -1];
+typedef char mp_capability_looks_assert[MP_CAPABILITY_LOOKS == _delta_capability_2_mp_looks ? 1 : -1];
+#endif
 
 /* host: the machines that agreed to each, as of this tick */
 static struct mp_machines
@@ -2392,18 +2402,45 @@ static boolean mp_game(
 	return !coop_game() && game_engine_running() && global_scenario != NULL;
 }
 
+/* whether this machine's host, or that client machine, agreed to the
+capability (Delta Peer's: the desktop builds'; a build without it agrees to
+none) */
+static boolean mp_host_agreed(
+	int capability)
+{
+#ifdef HALO_GAME_BROWSER
+	return delta_peer_game_host_agreed_2(capability) != 0;
+#else
+	(void)capability;
+	return FALSE;
+#endif
+}
+
+static boolean mp_machine_agreed(
+	long machine_index,
+	int capability)
+{
+#ifdef HALO_GAME_BROWSER
+	return delta_peer_game_machine_agreed_2((int)machine_index, capability) != 0;
+#else
+	(void)machine_index;
+	(void)capability;
+	return FALSE;
+#endif
+}
+
 static boolean mp_devices_client(
 	void)
 {
 	return game_connection() == _game_connection_network_client && mp_game() &&
-		delta_peer_game_host_agreed_2(_delta_capability_2_mp_devices);
+		mp_host_agreed(MP_CAPABILITY_DEVICES);
 }
 
 static boolean mp_looks_client(
 	void)
 {
 	return game_connection() == _game_connection_network_client && mp_game() &&
-		delta_peer_game_host_agreed_2(_delta_capability_2_mp_looks);
+		mp_host_agreed(MP_CAPABILITY_LOOKS);
 }
 
 /* host: the client machines that agreed to the capability now; whether a
@@ -2421,7 +2458,7 @@ static boolean mp_machines_update(
 	agreed->count = 0;
 	for (index = 0; index < count; index++)
 	{
-		if (delta_peer_game_machine_agreed_2((int)machines[index], capability))
+		if (mp_machine_agreed(machines[index], capability))
 			agreed->machines[agreed->count++] = machines[index];
 	}
 	for (index = 0; index < agreed->count && !since; index++)
@@ -2492,8 +2529,8 @@ static void mp_host_tick(
 		return;
 	}
 	count = distributed_client_machines(machines, HALO_PORT_MAXIMUM_NETWORK_MACHINES);
-	since = mp_machines_update(&mp_device_machines, machines, count, _delta_capability_2_mp_devices);
-	since = mp_machines_update(&mp_look_machines, machines, count, _delta_capability_2_mp_looks) || since;
+	since = mp_machines_update(&mp_device_machines, machines, count, MP_CAPABILITY_DEVICES);
+	since = mp_machines_update(&mp_look_machines, machines, count, MP_CAPABILITY_LOOKS) || since;
 	if (!mp_device_machines.count && !mp_look_machines.count)
 		return;
 #ifdef HALO_CONSOLE_COOP_HEAP
