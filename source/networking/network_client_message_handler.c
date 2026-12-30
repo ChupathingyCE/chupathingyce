@@ -529,6 +529,14 @@ boolean network_game_client_handle_message(
 	{
 		network_event("client received client message with invalid flags");
 	}
+	/* port: a host's page of its roster preview (an OpenCE host's, or one of
+	ours), asked for by this client searching (opence_wire.h), taken only
+	from the host asked */
+	else if (message_type == _message_type_packet && network_connection_last_read_was_unreliable() &&
+		((byte *)message)[message_size - 1] == OPENCE_WIRE_PREVIEW_REPLY)
+	{
+		opence_wire_preview_receive(source_address, message, message_size);
+	}
 	/* port: the host sends every message of the game over its connection,
 	only its advertisement and its answer to a ping in datagrams (and the
 	distributed netcode's messages, _message_type_data, which are checked as
@@ -777,7 +785,7 @@ boolean network_game_client_handle_message(
 					dropped below, as ever */
 					/* (port: OpenCE's MCC package answer, 104, which this
 					build never asks for: noted and dropped) */
-					if (network_distributed_mcc_share_message(NONE, message, message_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(NONE, message, message_size); })) break; if (__extension__ ({ boolean h2_lobby_info_message(void const *, long); h2_lobby_info_message(message, message_size); })) break;) if (network_distributed_mcc_share_message(NONE, message, message_size))
 						break;
 					if (!map_share_client_message(message, message_size,
 						!network_connection_last_read_was_unreliable()))
@@ -1807,6 +1815,7 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_preg
 				&packet_version,
 				_network_game_packet_class_pregame))
 			{
+				HALO2(if (!__extension__ ({ boolean h3_host_migration_host_leaving(void); h3_host_migration_host_leaving(); }))) /* port (Halo 3 mode, network.host_migration: the next host takes the lobby or the scores over, halo2/h3_host_migration.c) */
 				network_game_client_game_shutdown(client);
 			}
 			else
@@ -2154,6 +2163,7 @@ static boolean network_game_client_handle_message_server_graceful_game_exit_post
 				network_event("failed to decode a message_server_graceful_game_exit_postgame packet (not critical)");
 			}
 
+			HALO2(if (!__extension__ ({ boolean h3_host_migration_host_leaving(void); h3_host_migration_host_leaving(); }))) /* port (Halo 3 mode, network.host_migration: the next host takes the lobby or the scores over, halo2/h3_host_migration.c) */
 			network_game_client_game_shutdown(client);
 		}
 		else

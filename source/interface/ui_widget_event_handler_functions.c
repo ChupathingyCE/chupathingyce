@@ -931,18 +931,18 @@ symbols in this file:
 #include "interface/ui_widget_instance.h"
 #include "saved games/saved_game_files.h"
 #include "saved games/player_profile_list.h" /* port: the profile list's start */
-#ifdef HALO_64BIT
 /* port: (saved games/playlist_profile.h's, whose other prototypes this unit
-declares its own way; the 64-bit build takes no implicit declarations) */
+declares its own way) */
 boolean playlist_profile_get_options(long playlist_profile_index, struct game_variant_options *options);
 boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *modes);
-#endif
 #include "text/unicode.h"
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "halo_console_features.h" /* port: HALO_GUIDE */
 #include "halo_menu_screens.h" /* port: menu_screens_waiting */
 #include "mcc_ui.h"
 #include "mcc_maps.h" /* port: the Workshop item PLAY handed over */
+#include "halo_map_families.h" /* port: map_family_parse */
+#include "mcc_cache.h" /* port: mcc_level_name */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -1123,7 +1123,30 @@ static boolean ui_widget_port_map_hostable(
 
 	if (!cache_files_map_host_refused(map_name, message, sizeof(message)))
 		return TRUE;
-	platform_show_message("Halo: map blocked", message);
+	platform_show_message("Map blocked", message);
+	return FALSE;
+}
+
+/* port: whether this machine has the map the player chose (the list has the
+game's thirteen whether their files are in maps or not); if not, the player
+is told which file to copy. A game set on a map that is not there never
+starts: split screen sat at "Loading level...". Only the Xbox's own maps are
+asked about: another family's rows are listed from the files found, and
+their own checks say what they lack in their own words */
+static boolean ui_widget_port_map_installed(
+	char const *map_name)
+{
+	void platform_show_message(char const *title, char const *message);
+	char const *tag_name_strip_path(char const *name); /* (tag_files.h's) */
+	char const *file = tag_name_strip_path(map_name);
+	char family_file[64];
+	char message[192];
+
+	if (mcc_level_name(map_name) || map_family_parse(map_name, family_file, sizeof(family_file)) != _map_family_xbox ||
+		cache_files_map_installed(map_name))
+		return TRUE;
+	snprintf(message, sizeof(message), "You don't have the map %.63s. If you have it, copy %.63s.map into maps.", file, file);
+	platform_show_message("Halo: map missing", message);
 	return FALSE;
 }
 
@@ -1423,6 +1446,63 @@ static struct widget_instance *advanced_controller_option_spinner(
 	while (option_spinner && option_spinner->type != 2)
 		option_spinner = option_spinner->next;
 	return option_spinner;
+}
+
+/* port: Stubbs the Zombie's advanced controller settings. Its list has
+three rows, in its own order: look sensitivity, controller vibration,
+auto-center (its invert is with the thumbsticks in CONTROLLER SETUP, and it
+has no flight stick row). Read as Halo's five, by their places, the
+sensitivity row showed and set invert, the vibration row the sensitivity
+(a sensitivity past 2 has no option there: "<missing string>") and the
+auto-center row the vibration. In Stubbs mode the three rows are read as
+what they are. TRUE once done (Stubbs mode); FALSE for Halo's list. */
+static boolean stubbs_advanced_controller_settings(
+	struct widget_instance *widget,
+	struct player_profile *profile,
+	boolean change)
+{
+	struct widget_instance *list_item;
+	struct widget_instance *option_spinner;
+
+	if (!stubbs_mode_active())
+		return FALSE;
+	/* look sensitivity: 1 to 10 */
+	list_item = widget->child;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+	{
+		long selected_index = option_spinner->parameters.list.selected_index;
+
+		if (selected_index >= 0 && selected_index <= 9)
+			profile->controller_settings.look_sensitivity = (byte)(selected_index + 1);
+	}
+	else
+	{
+		option_spinner->parameters.list.selected_index =
+			profile->controller_settings.look_sensitivity > 0 && profile->controller_settings.look_sensitivity <= 10 ?
+			profile->controller_settings.look_sensitivity - 1 : 0;
+	}
+	/* controller vibration: YES, NO */
+	list_item = list_item->next;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+		profile->controller_settings.vibration_disabled = option_spinner->parameters.list.selected_index == 1;
+	else
+		option_spinner->parameters.list.selected_index = profile->controller_settings.vibration_disabled ? 1 : 0;
+	/* auto-center: YES, NO */
+	list_item = list_item->next;
+	option_spinner = advanced_controller_option_spinner(list_item);
+	if (!option_spinner)
+		return TRUE;
+	if (change)
+		profile->controller_settings.autocenter = option_spinner->parameters.list.selected_index == 0;
+	else
+		option_spinner->parameters.list.selected_index = profile->controller_settings.autocenter ? 0 : 1;
+	return TRUE;
 }
 
 static boolean player_profile_change_advanced_controller_settings(
@@ -4073,6 +4153,11 @@ static boolean network_game_start_new_server(
 		network_game_accept_remote_connections(FALSE);
 		player_ui_clear_multiplayer_variant();
 		error(2, "failed to initiate a multiplayer game server");
+#ifdef HALO_CONSOLE_HOST_PLAYERS
+		/* port: (a console's: the heap had no room for the server's or its
+		own client's queues; the menus went back with no word) */
+		display_error_text_when_main_menu_loaded(L"Not enough memory to host a game.");
+#endif
 	}
 	return result;
 }
@@ -4506,6 +4591,9 @@ static void playlist_profile_mode_row(
 	long offset,
 	boolean save)
 {
+	/* (MODE's items, in menu_tags.c's order: the mode byte of each, NONE,
+	SWAT, INFECTION and GUN GAME, network_rules.h's NETWORK_RULES_MODE_*) */
+	static byte const mode_items[] = { 0, 1, 2, 3 };
 	byte *modes = player_ui_get_edit_mode_options();
 	struct widget_instance *option_spinner = list_item ? list_item->child : NULL;
 
@@ -4513,6 +4601,24 @@ static void playlist_profile_mode_row(
 		option_spinner = option_spinner->next;
 	if (!option_spinner || !modes)
 		return;
+	if (offset == 0)
+	{
+		short item;
+
+		if (save)
+		{
+			item = option_spinner->parameters.list.selected_index;
+			modes[offset] = mode_items[VALID_INDEX(item, NUMBEROF(mode_items)) ? item : 0];
+			return;
+		}
+		option_spinner->parameters.list.selected_index = 0;
+		for (item = 0; item < (short)NUMBEROF(mode_items); item++)
+		{
+			if (mode_items[item] == modes[offset])
+				option_spinner->parameters.list.selected_index = item;
+		}
+		return;
+	}
 	if (save)
 		modes[offset] = (byte)(option_spinner->parameters.list.selected_index == 1);
 	else
@@ -4887,6 +4993,8 @@ static boolean player_profile_change_advanced_controller_settings(
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3984, widget->type == 3, "expected column list for advanced controller settings widget");
 	if (profile)
 	{
+		if (stubbs_advanced_controller_settings(widget, profile, TRUE)) /* port */
+			return TRUE;
 		list_item = widget->child;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3992, list_item, "expected 'invert joystick' list item");
 		option_spinner = advanced_controller_option_spinner(list_item);
@@ -5388,6 +5496,8 @@ static boolean player_profile_initialize_advanced_controller_settings(
 	match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3844, widget->type == 3, "expected column list for advanced controller settings widget");
 	if (profile)
 	{
+		if (stubbs_advanced_controller_settings(widget, profile, FALSE)) /* port */
+			return TRUE;
 		list_item = widget->child;
 		match_vassert("c:\\halo\\SOURCE\\interface\\ui_widget_event_handler_functions.c", 3852, list_item, "expected 'invert joystick' list item");
 		option_spinner = advanced_controller_option_spinner(list_item);
@@ -6488,6 +6598,13 @@ static boolean multiplayer_level_select(
 	{
 		return FALSE;
 	}
+	/* port: nor an MCC map that can't be played here: said, and the list
+	stays (mcc_ui.c) */
+	if (!mcc_ui_map_pick(map_name, event ? event->controller_index : 0))
+		return FALSE;
+	/* port: nor a map this machine does not have: said, and the list stays */
+	if (!ui_widget_port_map_installed(map_name))
+		return FALSE;
 	main_set_multiplayer_map_name(map_name);
 	game_engine_override_map_name(map_name);
 	{
@@ -6923,6 +7040,7 @@ boolean ui_widget_port_cooperative_level_choose(
 
 	if (!server || !map_name)
 		return FALSE;
+	HALO2({ /* port: a Halo 2 campaign level, in Halo 2 mode (port/linux/game/halo2/h2_campaign.c), or a Halo 3 one in Halo 3 mode (h3_coop.c) */ extern long h2_campaign_level_index(char const *); extern boolean h3_coop_campaign_level(char const *); if (HALO2_MODE() && (h2_campaign_level_index(map_name) != NONE || h3_coop_campaign_level(map_name))) return network_game_server_port_change_cooperative_level(server, map_name, difficulty); })
 	/* (an OpenSauce campaign map, SPV3's, with network.opensauce_coop on:
 	opensauce_session.c, which the original Xbox's build leaves out) */
 #ifdef HALO_GAME_BROWSER

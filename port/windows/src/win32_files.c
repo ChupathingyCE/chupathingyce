@@ -266,6 +266,13 @@ int posix_sync(int descriptor)
 	return _commit(descriptor);
 }
 
+int posix_stream_owner_only(void *stream)
+{
+	/* (a file's access is its folder's here, not a mode) */
+	(void)stream;
+	return 0;
+}
+
 int posix_replace_file(const char *from, const char *to)
 {
 	int attempt;
@@ -288,6 +295,13 @@ int posix_replace_file(const char *from, const char *to)
 		Sleep(50);
 	}
 	return fail();
+}
+
+int posix_temporary_path(const char *path, char *temporary, posix_ulong size)
+{
+	int length = snprintf(temporary, size, "%s.%lu.new", path, (unsigned long)GetCurrentProcessId());
+
+	return length > 0 && (posix_ulong)length < size;
 }
 
 int posix_make_directory(const char *path)

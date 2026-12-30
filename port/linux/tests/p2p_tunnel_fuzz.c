@@ -53,6 +53,12 @@ int config_boolean(const char *name)
 	return 1;
 }
 
+/* (internet play's switch, network_gate.h: port_config.c's, on here) */
+int network_online_allowed(void)
+{
+	return config_boolean("network.online");
+}
+
 const char *config_string(const char *name)
 {
 	(void)name;
@@ -166,6 +172,11 @@ void p2p_signal_start(void)
 {
 }
 
+void p2p_signal_offline(int offline)
+{
+	(void)offline;
+}
+
 void p2p_signal_stop_hosting(void)
 {
 }
@@ -244,11 +255,22 @@ int posix_socket_accept(int socket, void *address, int *address_length)
 	return -1;
 }
 
+/* (p2p_tunnel_check.c sets it: a bind to a chosen port, not 0, fails with
+it, as a port under 1024 or one in use does) */
+static int bind_error;
+static int last_error;
+
 int posix_socket_bind(int socket, const void *address, int address_length)
 {
+	const struct sockaddr_in *name = address;
+
 	(void)socket;
-	(void)address;
 	(void)address_length;
+	if (bind_error && name->sin_port)
+	{
+		last_error = bind_error;
+		return -1;
+	}
 	return 0;
 }
 

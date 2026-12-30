@@ -130,6 +130,11 @@ maps' threads where they meet, color's alpha at most, added over what is
 under it, nothing elsewhere */
 void ui_overlay_menu_plasma(float x, float y, float width, float height, float radius, unsigned int color,
 	unsigned int time);
+/* the same, each corner its own radius: radii top left, top right, bottom
+left, bottom right (0.5 or less: square), so that two can meet along a
+side with no gap or overlap: a chosen row's and its panel's */
+void ui_overlay_menu_plasma_corners(float x, float y, float width, float height, const float radii[4],
+	unsigned int color, unsigned int time);
 /* (its part of the overlay's shaders, after a0, a1 and d: a plasma quad whose
 radius, edge.y, is negative. The two maps' samples, at nine tenths, are
 compared: w = (1 - 2 |a - b|) squared, then half of w and half of
@@ -177,13 +182,13 @@ float ui_overlay_button_width(int button, float size);
 full screen: Online Games', the lobby's and Profiles' bars, the Xbox's
 menus' footers, the Chupathingy menus' and the virtual keyboard's
 (menu_tags.c), which drew theirs at their pictures' heights, three sizes
-smaller (#1872) */
-#define UI_PROMPT_BUTTON_SIZE 18.0f
-/* the smaller size of the pause menu's and the questions' prompts (ui.map's
-"a_butn_sm" pictures: "B =CANCEL A =OK"), as the Xbox draws them: on a
-1080-line screen its _sm buttons are 43 pixels high where the full
-screens' are 55 (0.78) */
-#define UI_PROMPT_BUTTON_SIZE_SMALL 14.0f
+smaller (#1872); and the smaller size of the pause menu's and the
+questions' prompts (ui.map's "a_butn_sm" pictures: "B =CANCEL A =OK"). As
+the Duke's buttons (input.button_style "duke"), the size of the Xbox's own
+pictures, which they stand for (ui_overlay.c) */
+float ui_overlay_prompt_button_size(int small);
+#define UI_PROMPT_BUTTON_SIZE ui_overlay_prompt_button_size(0)
+#define UI_PROMPT_BUTTON_SIZE_SMALL ui_overlay_prompt_button_size(1)
 /* while set, ui_overlay_button draws A as the pad's right face button and
 B as its bottom one (the Guide's CONFIRM BUTTON: RIGHT, delta.confirm_button,
 while the Guide draws; the game's menus and HUD never) */
@@ -437,6 +442,13 @@ at the arrow's place, its value (if any) alone before it */
 void ui_style_setting_opens(void);
 void ui_style_setting(float x, float y, float width, float height, float scale, const char *label, const char *badge,
 	const char *value, int selected);
+/* where the last ui_style_setting's arrows are: where a click on them
+starts (a little left of the left arrow) and the middle between the two;
+both 0 when it drew none */
+void ui_style_setting_arrows(float *left, float *middle);
+/* a click at x on a row whose arrows are those: -1 from the left arrow to
+the middle, 1 past it, 0 left of the arrows (left 0: no arrows, always 0) */
+int ui_style_setting_arrow_step(float left, float middle, float x);
 /* a line of information, read and not pressed (no capsule): its label at
 the left in the labels' color and its value at the right, made smaller to
 fit and then cut; a faint rule under it when rule is set (another line of

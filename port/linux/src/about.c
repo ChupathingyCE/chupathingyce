@@ -17,6 +17,9 @@ where the Guide is (HALO_GUIDE). The consoles have no Guide yet
 
 #include "about.h"
 #include "build_identity.h"
+#ifdef HALO_STEAM_DECK
+#include "steam_deck_model.h"
+#endif
 #include "ui_overlay.h"
 
 #include <stdio.h>
@@ -103,7 +106,7 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Lua: MIT." },
 	{ _line_text, "Chimera's Lua API: GPL-3.0." },
 	{ _line_text, "tomlc17: MIT." },
-	{ _line_text, "musl's maths: MIT." },
+	{ _line_text, "musl's math: MIT." },
 	{ _line_text, "Expat: MIT." },
 	{ _line_text, "Monocypher: BSD-2-Clause or CC0." },
 	{ _line_text, "zlib: zlib License." },
@@ -120,7 +123,7 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Steam link code (Milenko x Horrible Dev): MIT." },
 	{ _line_gap, NULL },
 	{ _line_text, "Cyborg Interface Gothic (fizzy): SIL OFL." },
-	{ _line_text, "Chupathingy Titles (Newtown by Roger White, public domain): SIL OFL." },
+	{ _line_text, "Chupathingy Titles (Halo Classic Title by Aaron Summers, CC0; OpenRift): SIL OFL." },
 	{ _line_text, "Overpass: SIL OFL." },
 	{ _line_text, "Hack (the console): MIT and the Bitstream Vera License." },
 	{ _line_text, "Noto Sans (letters Cyborg lacks): SIL OFL." },
@@ -233,8 +236,16 @@ void about_version(char *text, int size)
 
 void about_platform(char *text, int size)
 {
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build, and the Deck it runs on: steam_deck_model.h) */
+	const char *deck = steam_deck_model_name(steam_deck_model());
+
+	snprintf(text, (size_t)size, "%s %s, %d-bit, the Steam Deck build%s%s", build_identity_platform(),
+		build_identity_architecture(), (int)sizeof(void *) * 8, deck ? ", on a " : "", deck ? deck : "");
+#else
 	snprintf(text, (size_t)size, "%s %s, %d-bit", build_identity_platform(), build_identity_architecture(),
 		(int)sizeof(void *) * 8);
+#endif
 }
 
 static void version_text(char *text, int size)

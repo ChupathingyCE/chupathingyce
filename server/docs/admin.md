@@ -43,6 +43,9 @@ the duration.
 | `sv_welcome [text\|off]` | Shows or sets the welcome: a server message each Chupathingy player gets in their chat as they join (the rest of the line, quotes optional; 127 characters at most). `off`: none. Saved in the settings file (`welcome`), in effect at once; `HALO_DEDICATED_WELCOME` in the environment wins over it. |
 | `sv_mute <player> [minutes]` | Stops passing on a player's chat lines, until they leave the game or for 1 to 1440 minutes. Their game is told ("You are muted"); server messages still reach them. In the audit file. |
 | `sv_unmute <player>` | Passes a muted player's chat lines on again. |
+| `sv_op <player>` | Makes a player an OP and gives them a code of their own, said in the answer only. From the control panel or its API alone: the console's answers are logged. Again for an OP: a new code, the old one no more. ([moderation.md](moderation.md#ops)) |
+| `sv_deop <#number\|name\|player>` | Takes an OP out of `ops.txt`: their number in `sv_ops`, their name, or a player in the game. |
+| `sv_ops` | The OPs in `ops.txt`, and who is signed in. |
 | `sv_team <player> <red\|blue>` | In a team game, moves the player to that team: their unit dies as nobody's kill (no death, suicide or penalty is counted) and they respawn on the new team, as changing teams from the pause menu does, whatever `team_change` says. Never the last player of a team (that would end the game). A Chupathingy player is told an admin moved them. In the audit file. |
 | `sv_kick <player> [reason]` | Drops the player, and every other player on their machine (split screen). They see "game closed" and may join again; a Chupathingy game is told the reason first. |
 | `sv_ban <player> [duration] [reason]` | Drops the player and keeps their machine out: for ever, or for a while (`30m`, `2h`, `7d`, `1w`, `1d12h`; a bare number is minutes). Every player in the game is told. bans.txt's reason says by whom, how long and why. |
@@ -248,7 +251,8 @@ and keeps hosting without it.
 | `8080` | `127.0.0.1:8080`, this machine only |
 | `127.0.0.1:8080` | the same |
 | `[::1]:8080` | IPv6's loopback |
-| `0.0.0.0:8443`, `192.0.2.10:8443` | every address, or that one: beyond this machine, HTTPS only ([moderation.md](moderation.md#remote-access-safely)). |
+| `0.0.0.0:8443`, `192.0.2.10:8443` | every address, or a public one: HTTPS only ([moderation.md](moderation.md#remote-access-safely)). |
+| `192.168.1.20:8080` | that address of your LAN (or Tailscale's): plain HTTP, for that network alone. |
 
 On the loopback address it is plain HTTP: reach it through an SSH tunnel
 (below), or put a reverse proxy with TLS in front. Beyond the loopback
@@ -347,7 +351,13 @@ then twice as long each time, up to 5 minutes.
 `state` is `starting`, `lobby`, `loading`, `in_game` or `postgame`. In
 `/v1/players`, `team` is `red`, `blue` or `null` (no teams), and `score` and
 `ping` are `null` outside a game; `id` is the machine's hardware id, or
-`null` if it told none.
+`null` if it told none. A bot (`mpbots.dedicated`, `HALO_MPBOTS_DEDICATED=true`) has
+`"bot": true`; `/v1/status`'s `players` counts people alone, with
+`"bots": <n>` beside it while bots are in.
+`game` is the game the server plays (`halo`, `halo2`, `halo3`, or
+`shadowrun`), and `files` its set of files (`mcc`, `xbox` or `xbox360`),
+`null` for Halo. `playlist_title` is `HALO_DEDICATED_PLAYLIST_TITLE`, or
+`null`.
 
 ### A token for each admin
 
@@ -541,8 +551,8 @@ it once in its log.
   (no other site's page can send it), `Path=/`, and `Secure` when the
   reverse proxy says the request came over HTTPS. The server keeps only a
   keyed hash of the id, compared in constant time.
-- A session ends after 30 minutes without anything done (the page's own
-  polling does not count), 12 hours after its login, on **Log out**, when
+- A session ends after 12 hours without anything done (the page's own
+  polling does not count), 7 days after its login, on **Log out**, when
   the server restarts, or when its token is rotated or removed. At most 32
   at once.
 - Every change (a command, logout) needs the session's CSRF token in an

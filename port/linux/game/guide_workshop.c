@@ -2,13 +2,15 @@
 GUIDE_WORKSHOP.C
 
 The Guide's WORKSHOP section (guide_workshop.h): Halo: MCC's Steam Workshop
-items for Halo CE, as Steam lists them (workshop_browser.h), and where each
-stands here. The player flow it follows: workshop-flow.md.
+items for Halo CE, Halo 2 and Halo 3, one game's at a time, as Steam lists
+them (workshop_browser.h), and where each stands here. The player flow it
+follows: workshop-flow.md.
 
 - The left list, top to bottom: RETRY (while the list can't load), STEAM
-  (while Steam isn't linked: it opens the sign-in window), SEARCH, SHOW and
-  SORT (rows that are their own value: left and right, or a click on an
-  arrow, step it; A steps it on), the items, and PAGE (Steam's list a page
+  (while Steam isn't linked: it opens the sign-in window), GAME (the game
+  being played to start with; only in a build with more than one), SEARCH,
+  SHOW and SORT (rows that are their own value: left and right, or a click
+  on an arrow, step it; A steps it on), the items, and PAGE (Steam's list a page
   at a time; LT and RT, Page Up and Page Down, from anywhere). The focus
   starts on the first item; one click on an item opens its page.
 - The right pane is the chosen item's page: its title, kind, size, author,
@@ -48,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/ui_overlay.h"
 #include "../src/workshop_browser.h"
 #include "../src/workshop_decisions.h"
+#include "../src/workshop_games.h"
 #include "../src/steam_workshop.h"
 #include "../src/steam_client_bridge.h"
 #include "../src/browser.h"
@@ -124,6 +127,12 @@ enum
 {
 	_row_retry,
 	_row_steam,
+	/* a game's files from the player's own MCC (its row_view: STEAM_TITLE_*) */
+	_row_title,
+	/* DELETE for a title's stopped or failed download (its row_view: STEAM_TITLE_*) */
+	_row_title_discard,
+	/* the game whose items show (workshop_browser_game) */
+	_row_game,
 	_row_search,
 	_row_show,
 	_row_sort,
@@ -131,7 +140,7 @@ enum
 	_row_page,
 };
 
-#define MAXIMUM_ROWS (WORKSHOP_BROWSER_MAXIMUM_ITEMS + 8)
+#define MAXIMUM_ROWS (WORKSHOP_BROWSER_MAXIMUM_ITEMS + 8 + 2 * STEAM_TITLE_COUNT)
 
 /* where an item stands, for its page's buttons and its row's word */
 enum
@@ -289,6 +298,35 @@ static void rows_build(void)
 	if (link_needed())
 	{
 		workshop_view.row_kind[rows] = _row_steam;
+		workshop_view.row_view[rows++] = -1;
+	}
+	/* (each game the build offers, its files here or not; without the
+	Halo 2 mode, Halo CE's alone, when a map needed them or while they come) */
+	for (index = 0; index < STEAM_TITLE_COUNT; index++)
+	{
+		int state = workshop_browser_title(index, NULL, 0);
+
+		if (state == WORKSHOP_TITLE_OFF)
+			continue;
+#ifndef HALO_HALO2
+		if (state == WORKSHOP_TITLE_READY ||
+			(index == STEAM_TITLE_HALO1 && state != WORKSHOP_TITLE_GETTING && !steam_workshop_shared_missing()))
+		{
+			continue;
+		}
+#endif
+		workshop_view.row_kind[rows] = _row_title;
+		workshop_view.row_view[rows++] = index;
+		if (workshop_browser_title_part_kept(index))
+		{
+			workshop_view.row_kind[rows] = _row_title_discard;
+			workshop_view.row_view[rows++] = index;
+		}
+	}
+	/* (only where there is more than one game to pick) */
+	if (workshop_browser_games() & (workshop_browser_games() - 1))
+	{
+		workshop_view.row_kind[rows] = _row_game;
 		workshop_view.row_view[rows++] = -1;
 	}
 	workshop_view.row_kind[rows] = _row_search;
@@ -523,8 +561,11 @@ static short options_of(struct workshop_browser_item const *item, short view, sh
 		boolean own = workshop_browser_in_own_library(view);
 
 		/* (its maps not in the lists: the row that turns them on in PLAY's
-		place, the state its own control) */
-		if (!item_listed(view))
+		place, the state its own control. PLAY is Halo CE's: Halo 2's and
+		Halo 3's items are played from their own menus) */
+		if (item->games && !(item->games & WORKSHOP_GAME_HALO1))
+			;
+		else if (!item_listed(view))
 			options[count++] = _option_steam_maps;
 		else
 			options[count++] = _option_play;
@@ -749,7 +790,13 @@ static void link_follow(void)
 		if (!workshop_view.link_done_time)
 		{
 			workshop_view.link_done_time = now ? now : 1;
-			if (workshop_view.get_after_link[0])
+			/* (a game's files from MCC, LINK pressed on its row: "title:<n>") */
+			if (!strncmp(workshop_view.get_after_link, "title:", 6))
+			{
+				workshop_browser_title_press(atoi(workshop_view.get_after_link + 6));
+				workshop_view.get_after_link[0] = 0;
+			}
+			else if (workshop_view.get_after_link[0])
 			{
 				short view = view_of(workshop_view.get_after_link);
 
@@ -822,6 +869,14 @@ void guide_workshop_link_modal_press(void)
 	int link;
 
 	/* (a question: the left button CANCEL, the right its yes) */
+	/* (a title's download: its part deleted) */
+	if (workshop_view.confirm == _confirm_discard && !strncmp(workshop_view.confirm_id, "title:", 6))
+	{
+		if (workshop_view.modal_option)
+			workshop_browser_title_discard(atoi(workshop_view.confirm_id + 6));
+		confirm_close();
+		return;
+	}
 	if (workshop_view.confirm == _confirm_remove || workshop_view.confirm == _confirm_discard)
 	{
 		short view = view_of(workshop_view.confirm_id);
@@ -855,6 +910,18 @@ void guide_workshop_link_modal_press(void)
 		link_begin(get[0] ? get : NULL);
 		return;
 	}
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (the phone: its code opened in the Steam app on this phone, the
+	window left up for the approval; CANCEL on the right) */
+	if (link == STEAM_LINK_WAITING && !workshop_view.modal_option)
+	{
+		char code[256];
+
+		if (steam_link_poll(code, sizeof(code), NULL, 0) == STEAM_LINK_WAITING && !strncmp(code, "https://", 8))
+			platform_open_url(code);
+		return;
+	}
+#endif
 	link_modal_close();
 }
 
@@ -883,7 +950,7 @@ char const *guide_workshop_link_note(void)
 {
 	/* (linked, with no keyring or Keychain to take the sign-in: said) */
 	if (steam_link_linked(NULL, 0) && !steam_link_store_secure())
-		return "Your Steam sign-in is kept in a private file, not encrypted";
+		return "Steam sign-in saved on this device";
 	return NULL;
 }
 
@@ -1086,7 +1153,12 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 
 		text_line(UI_TEXT_TITLE, center, layout.title.y, layout.title.width, UI_ALIGN_CENTER, "LINK STEAM");
 		link_qr_draw(layout.qr, link == STEAM_LINK_WAITING || link == STEAM_LINK_SCANNED ? text : NULL);
+#ifdef HALO_PORT_ANDROID_STEAM
+		text_line(UI_TEXT_LINE, center, layout.line.y, layout.line.width, UI_ALIGN_CENTER,
+			"Scan with the Steam app, or press STEAM APP");
+#else
 		text_line(UI_TEXT_LINE, center, layout.line.y, layout.line.width, UI_ALIGN_CENTER, "Scan with the Steam app");
+#endif
 		if (done)
 		{
 			snprintf(status, sizeof(status), "Linked");
@@ -1127,6 +1199,22 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 			modal_button(back, "BACK", workshop_view.modal_option != 0, 1, target);
 			return;
 		}
+#ifdef HALO_PORT_ANDROID_STEAM
+		/* (the phone: the code can't be scanned from its own screen, so it
+		opens in the Steam app here too: STEAM APP, and CANCEL) */
+		if (link == STEAM_LINK_WAITING)
+		{
+			struct guide_rect open = layout.button, cancel = layout.button;
+			float each = 100, gap = 8;
+
+			open.width = cancel.width = each;
+			open.x = center - gap * 0.5f - each;
+			cancel.x = center + gap * 0.5f;
+			modal_button(open, "STEAM APP", !workshop_view.modal_option, 0, target);
+			modal_button(cancel, "CANCEL", workshop_view.modal_option != 0, 1, target);
+			return;
+		}
+#endif
 		modal_button(layout.button, done ? "DONE" : "CANCEL", TRUE, 0, target);
 	}
 }
@@ -1567,10 +1655,37 @@ void guide_workshop_move(short step)
 	focus_remember();
 }
 
-/* SHOW's and SORT's values, stepped (the value after the last the first) */
+/* GAME's, SHOW's and SORT's values, stepped (the value after the last the first) */
+static void game_step(short step)
+{
+	short which, at = 0, count = 0;
+	int games[WORKSHOP_GAME_COUNT];
+
+	for (which = 0; which < WORKSHOP_GAME_COUNT; which++)
+	{
+		int game = workshop_game_adapter(which)->game;
+
+		if (!(workshop_browser_games() & game))
+			continue;
+		if (game == workshop_browser_game())
+			at = count;
+		games[count++] = game;
+	}
+	if (count < 2)
+		return;
+	workshop_browser_set_game(games[(at + step + count * 2) % count]);
+	workshop_view.first = 0;
+}
+
 static void show_step(short step)
 {
-	workshop_browser_set_filter((workshop_browser_filter() + step + WORKSHOP_FILTER_COUNT) % WORKSHOP_FILTER_COUNT);
+	int filter = workshop_browser_filter();
+
+	/* (no CAMPAIGN for a game whose items are all multiplayer) */
+	do
+		filter = (filter + step + WORKSHOP_FILTER_COUNT) % WORKSHOP_FILTER_COUNT;
+	while (filter == WORKSHOP_FILTER_CAMPAIGN && workshop_game_of(workshop_browser_game())->multiplayer_only);
+	workshop_browser_set_filter(filter);
 	workshop_view.first = 0;
 }
 
@@ -1585,7 +1700,8 @@ boolean guide_workshop_side_offered(void)
 	if (workshop_view.searching || workshop_view.page)
 		return TRUE;
 	rows_sync();
-	return workshop_view.row_kind[workshop_view.row] == _row_show || workshop_view.row_kind[workshop_view.row] == _row_sort ||
+	return workshop_view.row_kind[workshop_view.row] == _row_game ||
+		workshop_view.row_kind[workshop_view.row] == _row_show || workshop_view.row_kind[workshop_view.row] == _row_sort ||
 		workshop_view.row_kind[workshop_view.row] == _row_page;
 }
 
@@ -1597,6 +1713,9 @@ boolean guide_workshop_side(short step)
 	rows_sync();
 	switch (workshop_view.row_kind[workshop_view.row])
 	{
+	case _row_game:
+		game_step(step);
+		return TRUE;
 	case _row_show:
 		show_step(step);
 		return TRUE;
@@ -1626,8 +1745,40 @@ static void row_press(void)
 	case _row_steam:
 		link_begin(NULL);
 		return;
+	case _row_title:
+	{
+		short title = workshop_view.row_view[workshop_view.row];
+
+		if (workshop_browser_title(title, NULL, 0) == WORKSHOP_TITLE_LINK)
+		{
+			char get[WORKSHOP_BROWSER_ID_SIZE];
+
+			snprintf(get, sizeof(get), "title:%d", title);
+			link_begin(get);
+		}
+		else
+			workshop_browser_title_press(title);
+		return;
+	}
+	case _row_title_discard:
+	{
+		struct steam_bridge_title const *title = steam_bridge_title(workshop_view.row_view[workshop_view.row]);
+
+		/* (asked first, the focus on CANCEL) */
+		if (!title)
+			return;
+		workshop_view.confirm = _confirm_discard;
+		workshop_view.modal_option = 0;
+		snprintf(workshop_view.confirm_id, sizeof(workshop_view.confirm_id), "title:%d",
+			workshop_view.row_view[workshop_view.row]);
+		snprintf(workshop_view.confirm_title, sizeof(workshop_view.confirm_title), "%s", title->name);
+		return;
+	}
 	case _row_search:
 		search_start();
+		return;
+	case _row_game:
+		game_step(1);
 		return;
 	case _row_show:
 		show_step(1);
@@ -1838,11 +1989,19 @@ char const *guide_workshop_prompt(void)
 	}
 	switch (workshop_view.row_kind[workshop_view.row])
 	{
+	case _row_game:
 	case _row_show:
 	case _row_sort: return "CHANGE";
 	case _row_page: return workshop_browser_page_offered(1) ? "NEXT PAGE" : "PREVIOUS";
 	case _row_search: return "SEARCH";
 	case _row_steam: return "LINK";
+	case _row_title:
+	{
+		char const *word = workshop_browser_title_button(workshop_view.row_view[workshop_view.row]);
+
+		return word ? word : "";
+	}
+	case _row_title_discard: return "DELETE";
 	case _row_retry: return "RETRY";
 	default: return "OPEN";
 	}
@@ -2176,6 +2335,41 @@ static void control_render(short row, float left, float y, boolean on,
 		ui_style_setting_plain();
 		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, "STEAM", NULL, "NOT LINKED", on);
 		return;
+	case _row_title:
+	{
+		struct steam_bridge_title const *title = steam_bridge_title(workshop_view.row_view[row]);
+		char label[64], state[32];
+
+		if (!title)
+			return;
+		snprintf(label, sizeof(label), "%s FROM YOUR MCC", title->name);
+		upper(label, label, sizeof(label));
+		switch (workshop_browser_title(workshop_view.row_view[row], state, sizeof(state)))
+		{
+		/* (the phone's: the size Steam gave, else the table's) */
+		case WORKSHOP_TITLE_GET: upper(state[0] ? state : title->size, value, sizeof(value)); break;
+		case WORKSHOP_TITLE_LINK: snprintf(value, sizeof(value), "LINK STEAM"); break;
+		case WORKSHOP_TITLE_NOT_OWNED: snprintf(value, sizeof(value), "NOT OWNED"); break;
+		case WORKSHOP_TITLE_STEAM: snprintf(value, sizeof(value), "IN STEAM"); break;
+		default: snprintf(value, sizeof(value), "%s", state); break;
+		}
+		ui_style_setting_plain();
+		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, label, NULL, value, on);
+		return;
+	}
+	case _row_title_discard:
+	{
+		struct steam_bridge_title const *title = steam_bridge_title(workshop_view.row_view[row]);
+		char label[64];
+
+		if (!title)
+			return;
+		snprintf(label, sizeof(label), "%s DOWNLOAD", title->name);
+		upper(label, label, sizeof(label));
+		ui_style_setting_plain();
+		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, label, NULL, "DELETE", on);
+		return;
+	}
 	case _row_search:
 		if (workshop_view.searching)
 		{
@@ -2193,6 +2387,11 @@ static void control_render(short row, float left, float y, boolean on,
 		}
 		ui_style_setting_plain();
 		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, "SEARCH", NULL, workshop_browser_search(), on);
+		return;
+	case _row_game:
+		snprintf(value, sizeof(value), "%s", workshop_game_of(workshop_browser_game())->name);
+		ui_style_setting(left, y, LIST_WIDTH, CONTROL_HEIGHT, 0.9f, "GAME", NULL, value, on);
+		row_arrows(row, left, y, LIST_WIDTH, CONTROL_HEIGHT, value, target);
 		return;
 	case _row_show:
 		upper(workshop_browser_filter_name(workshop_browser_filter()), value, sizeof(value));

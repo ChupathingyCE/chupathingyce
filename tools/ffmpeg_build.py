@@ -8,8 +8,7 @@ five libraries (LGPL, no GPL parts) for the build the port makes, static: the
 tools/linux_sysroot.py), the 64-bit Linux build, each architecture of the
 macOS application and the two Windows builds (clang for the MSVC target, as
 the game itself is built: tools/windows_build.py; FFmpeg's configure and make
-run under MSYS2's shell there). The Android guest's is tools/android_ffmpeg.py, through
-that build's own pipeline.
+run under MSYS2's shell there), and the 64-bit Android app (the NDK's clang).
 
 Only what the movies use is built: the Bink demuxer, its video and audio
 decoders, the file protocol, swscale (the frame to the texture's BGRA) and
@@ -245,6 +244,9 @@ def main():
                  # codec id)
                  "--enable-demuxer=bink",
                  "--enable-decoder=bink,binkaudio_dct,binkaudio_rdft",
+                 # (Halo 3 mode: the Xbox 360's sounds are XMA2 - wmapro's
+                 # decoders, LGPL; halo3 branch only, droppable)
+                 "--enable-decoder=xma1,xma2",
                  "--enable-protocol=file", "--enable-swscale", "--enable-swresample",
                  # (clips, port/linux/src/capture_clips.c: the MP4 muxer, AAC for
                  # the sound and MPEG-4 Part 2 for the picture where the system

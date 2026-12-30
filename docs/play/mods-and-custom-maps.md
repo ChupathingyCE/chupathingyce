@@ -33,7 +33,7 @@ On Android, pick the pack's `.zip` with **Import maps, SPV3, Lua** ([Your maps](
 
 ## MCC Workshop
 
-If you own Halo: The Master Chief Collection on Steam, you can get Halo CE maps from its Workshop inside the game.
+If you own Halo: The Master Chief Collection on Steam, you can get Halo CE, Halo 2 and Halo 3 maps from its Workshop inside the game. Halo 2 and Halo 3 Workshop maps play on MCC's files, show in the map menus, and download when you join a game on one.
 
 1. Open the Delta Guide and go to **WORKSHOP**.
 2. Follow the rows at the top of the list. They say what's missing.
@@ -81,5 +81,5 @@ Forge lets you build your own layouts of the multiplayer maps and campaign missi
 
 Two more games run on the same engine. You need your own copy of each, and both are off until you pick them on the setup screen's **PLAY** page.
 
-- **Stubbs the Zombie**: early. Put your Stubbs Xbox maps in `assets_stubbs/maps`. See [stubbs.md](../stubbs.md).
+- **Stubbs the Zombie**: Beta. Put your Stubbs Xbox maps in `assets_stubbs/maps`. See [stubbs.md](../stubbs.md).
 - **Shadowrun**: FASA's unreleased prototype. Add your maps with **ADD SHADOWRUN MAPS** on the setup screen's **MAPS** page. See [shadowrun.md](../shadowrun.md).
