@@ -408,12 +408,12 @@ static void press(
 			moderation_screen.active = FALSE;
 		return;
 	}
-	/* a link the server's panel asks for comes first */
+	/* a pairing the server's panel asks for comes first */
 	if (moderation->bind_waiting)
 	{
 		if (button == _gamepad_analog_button_a && settled)
 		{
-			set_status(delta_peer_game_moderation_bind_answer(TRUE) ? "Linked." : "Could not answer the server.");
+			set_status(delta_peer_game_moderation_bind_answer(TRUE) ? "Paired." : "Could not answer the server.");
 		}
 		return;
 	}
@@ -705,10 +705,10 @@ static char const *role_name(
 {
 	switch (role)
 	{
-	case _delta_moderation_role_moderator: return "moderator";
-	case _delta_moderation_role_admin: return "admin";
-	case _delta_moderation_role_owner: return "owner";
-	default: return "no role";
+	case _delta_moderation_role_moderator: return "Moderator";
+	case _delta_moderation_role_admin: return "Admin";
+	case _delta_moderation_role_owner: return "Owner";
+	default: return "No role";
 	}
 }
 
@@ -804,7 +804,7 @@ static void render_banner(
 		ui_overlay_rect(110, 24, 420, 30, 6, COLOR_PANEL);
 		ui_overlay_outline(110, 24, 420, 30, 6, 1.0f, COLOR_PANEL_EDGE);
 		text_with_button(UI_FONT_MENU_SMALL, 10.5f, 320, 33, UI_ALIGN_CENTER, COLOR_TEXT,
-			"Link request from the server. Pause, then press", UI_BUTTON_Y, ".");
+			"Pair request from the server. Pause, then press", UI_BUTTON_Y, ".");
 	}
 }
 
@@ -844,14 +844,14 @@ void moderation_screen_render(
 	y = 108;
 	if (moderation->bind_waiting)
 	{
-		ui_overlay_text(UI_FONT_MENU, 12.0f, 120, y, UI_ALIGN_LEFT, COLOR_TEXT, "Link this game to an account?");
+		ui_overlay_text(UI_FONT_MENU, 12.0f, 120, y, UI_ALIGN_LEFT, COLOR_TEXT, "Pair this game with an account?");
 		snprintf(text, sizeof(text), "Account: %s", moderation->bind_account);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 11.5f, 120, y + 28, UI_ALIGN_LEFT, COLOR_TEXT, text);
 		snprintf(text, sizeof(text), "Server: %s", moderation->bind_server);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 11.5f, 120, y + 46, UI_ALIGN_LEFT, COLOR_TEXT, text);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 9.5f, 120, y + 76, UI_ALIGN_LEFT, COLOR_DIM,
-			"Only link if you asked for this.");
-		x = prompt(UI_BUTTON_A, "LINK", 120, 392);
+			"Only pair if you asked for this.");
+		x = prompt(UI_BUTTON_A, "PAIR", 120, 392);
 		prompt(UI_BUTTON_B, "DECLINE", x, 392);
 		return;
 	}
