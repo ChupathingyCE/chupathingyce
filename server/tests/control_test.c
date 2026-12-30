@@ -2389,6 +2389,8 @@ static void test_link_extras(int rounds)
 	CHECK(control_command_permission("sv_unlock", NULL) == CONTROL_PERMISSION_KICK);
 	CHECK(control_command_permission("sv_reports", NULL) == CONTROL_PERMISSION_WARN);
 	CHECK(control_command_permission("sv_report_close 3", NULL) == CONTROL_PERMISSION_WARN);
+	CHECK(control_command_permission("sv_report_dismiss 3", NULL) == CONTROL_PERMISSION_WARN);
+	CHECK(control_command_permission("sv_report_reopen 3", NULL) == CONTROL_PERMISSION_WARN);
 	CHECK(control_command_permission("sv_ban_lists", NULL) == CONTROL_PERMISSION_VIEW);
 	CHECK(control_command_permission("sv_ban_account 0123456789abcdef0123456789abcdef 2h", NULL) ==
 		CONTROL_PERMISSION_BAN_TIMED);

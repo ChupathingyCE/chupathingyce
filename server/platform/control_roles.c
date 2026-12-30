@@ -144,9 +144,12 @@ static const struct command_permission command_permissions[] =
 	/* (locking joins: a kick's say over who comes in) */
 	{ "sv_lock", CONTROL_PERMISSION_KICK, 1, 0 },
 	{ "sv_unlock", CONTROL_PERMISSION_KICK, 1, 0 },
-	/* (players' reports: moderators' evidence, and closing one) */
+	/* (players' reports: moderators' evidence, and closing, dismissing or
+	reopening one) */
 	{ "sv_reports", CONTROL_PERMISSION_WARN, 0, 0 },
 	{ "sv_report_close", CONTROL_PERMISSION_WARN, 1, 0 },
+	{ "sv_report_dismiss", CONTROL_PERMISSION_WARN, 1, 0 },
+	{ "sv_report_reopen", CONTROL_PERMISSION_WARN, 1, 0 },
 	{ "sv_ban_lists", CONTROL_PERMISSION_VIEW, 0, 0 },
 	/* (who joined, and from which machine: an admin's, the file keeps their
 	addresses) */
