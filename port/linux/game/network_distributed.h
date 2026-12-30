@@ -462,6 +462,10 @@ void network_objects_checkpoint_reset(boolean synchronized_again);
 void network_objects_take_over(void);
 void network_objects_handle_states(void const *entries, short count);
 void network_objects_handle_inventories(void const *entries, short count);
+/* a client: how many grenades of a type its copy of another player's unit is
+to have, as the host says it carries count; one fewer than before that the
+copy did not throw is thrown now */
+short network_objects_client_grenade_count(long unit_index, short grenade_type, short count, boolean may_have_thrown);
 /* (a client) its own player picked up the weapon, to ready once its unit has it */
 void network_objects_client_picked_up_weapon(short local_player_index, long unit_index, long definition_index);
 void network_objects_handle_vehicle_prediction(long machine_index, void const *entries, short count);

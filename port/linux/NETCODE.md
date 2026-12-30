@@ -560,6 +560,19 @@ a pregame keep-alive every five seconds from the host
      read first when both come at once: a spawned player's gun came a
      second after it, at the host's next refresh) and applies it as soon
      as they come.
+   - No grenade is sent: each client's copy of a unit throws its own, from
+     the relayed button, and only if it has one. The host's count, less the
+     one thrown, can come before the button (a player's last grenade was
+     then never seen), or the button be lost: a count of another player's
+     one less than the host said before, with no throw here to account for
+     it (`GRENADE_THROW_TICKS`), is a throw the client missed, begun then
+     (`network_objects_client_grenade_count`). Until the grenade reaches
+     the hand, a repeated count leaves it in the inventory for the hand to
+     take. An AI unit's count tells nothing (its grenades are unlimited),
+     so its throw, a flag of one tick, goes in `IMPULSE_REPEAT_TICKS`
+     entries, and the client tries it for `THROW_HELD_TICKS` or until its
+     unit throws. MCC's and OpenSauce's third and fourth grenade counts go
+     three times on a change. No message changes, nor the version.
    - Players take the units the host spawns them with, seats are the
      host's (a client's own player's once it has ridden otherwise for
      longer than a round trip), and the CTF flags and oddballs are the same

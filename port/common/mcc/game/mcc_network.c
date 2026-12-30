@@ -31,7 +31,11 @@ struct mcc_network_history {
     byte counts[2];
     long changed[2];
     long sent;
+    /* how many more times a change goes, in case one is lost */
+    short repeats;
 };
+/* a change goes again this many times */
+enum { MCC_NETWORK_INVENTORY_REPEATS = 2 };
 static struct mcc_network_history mcc_network_sent[MAXIMUM_TRACKED_OBJECTS];
 static struct mcc_network_history mcc_network_own[MAXIMUM_TRACKED_OBJECTS];
 static long mcc_network_last_tick = NONE;
@@ -101,8 +105,10 @@ static boolean mcc_network_next_due(struct object_iterator *iterator, long now, 
         counts[0] = (byte)mcc_grenades_get(iterator->index, 2);
         counts[1] = (byte)mcc_grenades_get(iterator->index, 3);
         previous = &mcc_network_sent[slot];
-        if (previous->unit == iterator->index && previous->counts[0] == counts[0] && previous->counts[1] == counts[1] &&
-            previous->sent != NONE && now - previous->sent < TICKS_PER_SECOND) continue;
+        if (previous->unit != iterator->index || previous->counts[0] != counts[0] || previous->counts[1] != counts[1])
+            previous->repeats = MCC_NETWORK_INVENTORY_REPEATS + 1;
+        if (previous->repeats <= 0 && previous->sent != NONE && now - previous->sent < TICKS_PER_SECOND) continue;
+        if (previous->repeats > 0) previous->repeats--;
         previous->unit = iterator->index; previous->counts[0] = counts[0]; previous->counts[1] = counts[1]; previous->sent = now;
         return TRUE;
     }
@@ -219,22 +225,29 @@ static void mcc_network_take_counts(long unit_index, byte const counts[2])
 {
     struct unit_datum *unit;
     struct mcc_network_history *own = NULL;
+    boolean local;
     short type;
     real round_trip;
     if (counts[0] > 127 || counts[1] > 127 ||
         !distributed_object_index_valid(unit_index) || !network_objects_client_has(unit_index)) return;
     unit = object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
     if (!unit) return;
-    if (unit->unit.player_index != NONE && distributed_player_is_local(unit->unit.player_index))
+    local = unit->unit.player_index != NONE && distributed_player_is_local(unit->unit.player_index);
+    if (local)
         own = mcc_network_note_own(unit_index, TRUE);
     round_trip = distributed_own_round_trip_ticks();
     if (!(round_trip > 0.0f)) round_trip = 6.0f;
     if (round_trip > 60.0f) round_trip = 60.0f;
     for (type = 0; type < 2; ++type) {
         short current = mcc_grenades_get(unit_index, (short)(type + 2));
+        short host_count = counts[type];
+        /* (another player's throw this machine missed is thrown now:
+         * network_objects.c) */
+        if (!local && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+            host_count = network_objects_client_grenade_count(unit_index, (short)(type + 2), host_count, TRUE);
         if (!own || counts[type] < current || own->changed[type] == NONE ||
             game_time_get() - own->changed[type] > (long)ceil(round_trip) + 5)
-            mcc_grenades_set(unit_index, (short)(type + 2), counts[type]);
+            mcc_grenades_set(unit_index, (short)(type + 2), host_count);
     }
     if (own) mcc_network_note_own(unit_index, FALSE);
 }
