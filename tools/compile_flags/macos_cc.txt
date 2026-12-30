@@ -408,6 +408,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_falloff.o
   build/macos/lp64/port/linux/game/ammo_counter_lighting.c -> build/macos/obj-arm64/port/linux/game/ammo_counter_lighting.o
+  build/macos/lp64/port/linux/game/appearance_sync.c -> build/macos/obj-arm64/port/linux/game/appearance_sync.o
   build/macos/lp64/port/linux/game/audio_probe.c -> build/macos/obj-arm64/port/linux/game/audio_probe.o
   build/macos/lp64/port/linux/game/authored_emitter_lighting.c -> build/macos/obj-arm64/port/linux/game/authored_emitter_lighting.o
   build/macos/lp64/port/linux/game/browser_screen.c -> build/macos/obj-arm64/port/linux/game/browser_screen.o
@@ -494,6 +495,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-arm64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-arm64/port/linux/game/structure_culling.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-arm64/port/linux/game/team_change.o
+  build/macos/lp64/port/linux/game/title_profile.c -> build/macos/obj-arm64/port/linux/game/title_profile.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-arm64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/view_dark.c -> build/macos/obj-arm64/port/linux/game/view_dark.o
   build/macos/lp64/port/linux/game/voice_game.c -> build/macos/obj-arm64/port/linux/game/voice_game.o
@@ -1840,6 +1842,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/ambient_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ambient_emitter_lighting.o
   build/macos/lp64/port/linux/game/ammo_counter_falloff.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_falloff.o
   build/macos/lp64/port/linux/game/ammo_counter_lighting.c -> build/macos/obj-x86_64/port/linux/game/ammo_counter_lighting.o
+  build/macos/lp64/port/linux/game/appearance_sync.c -> build/macos/obj-x86_64/port/linux/game/appearance_sync.o
   build/macos/lp64/port/linux/game/audio_probe.c -> build/macos/obj-x86_64/port/linux/game/audio_probe.o
   build/macos/lp64/port/linux/game/authored_emitter_lighting.c -> build/macos/obj-x86_64/port/linux/game/authored_emitter_lighting.o
   build/macos/lp64/port/linux/game/browser_screen.c -> build/macos/obj-x86_64/port/linux/game/browser_screen.o
@@ -1926,6 +1929,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/stats_log.c -> build/macos/obj-x86_64/port/linux/game/stats_log.o
   build/macos/lp64/port/linux/game/structure_culling.c -> build/macos/obj-x86_64/port/linux/game/structure_culling.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-x86_64/port/linux/game/team_change.o
+  build/macos/lp64/port/linux/game/title_profile.c -> build/macos/obj-x86_64/port/linux/game/title_profile.o
   build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-x86_64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/view_dark.c -> build/macos/obj-x86_64/port/linux/game/view_dark.o
   build/macos/lp64/port/linux/game/voice_game.c -> build/macos/obj-x86_64/port/linux/game/voice_game.o

@@ -773,6 +773,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\ambient_emitter_lighting.c -> build\windows64\obj\port\linux\game\ambient_emitter_lighting.o
   port\linux\game\ammo_counter_falloff.c -> build\windows64\obj\port\linux\game\ammo_counter_falloff.o
   port\linux\game\ammo_counter_lighting.c -> build\windows64\obj\port\linux\game\ammo_counter_lighting.o
+  port\linux\game\appearance_sync.c -> build\windows64\obj\port\linux\game\appearance_sync.o
   port\linux\game\audio_probe.c -> build\windows64\obj\port\linux\game\audio_probe.o
   port\linux\game\authored_emitter_lighting.c -> build\windows64\obj\port\linux\game\authored_emitter_lighting.o
   port\linux\game\browser_screen.c -> build\windows64\obj\port\linux\game\browser_screen.o
@@ -858,6 +859,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\stats_log.c -> build\windows64\obj\port\linux\game\stats_log.o
   port\linux\game\structure_culling.c -> build\windows64\obj\port\linux\game\structure_culling.o
   port\linux\game\team_change.c -> build\windows64\obj\port\linux\game\team_change.o
+  port\linux\game\title_profile.c -> build\windows64\obj\port\linux\game\title_profile.o
   port\linux\game\titles.c -> build\windows64\obj\port\linux\game\titles.o
   port\linux\game\view_dark.c -> build\windows64\obj\port\linux\game\view_dark.o
   port\linux\game\voice_game.c -> build\windows64\obj\port\linux\game\voice_game.o
