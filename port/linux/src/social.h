@@ -202,6 +202,8 @@ enum
 	/* a presence's activity and lobby keys, as the site sends them
 	("matchmaking", "invite") */
 	SOCIAL_PRESENCE_KEY_SIZE = 16,
+	/* a presence detail's key ("heroic", "team_slayer"), its end included */
+	SOCIAL_PRESENCE_DETAIL_SIZE = 32,
 };
 
 /* a friend's game, as the game list has it (none when not listed) */
@@ -247,6 +249,11 @@ struct social_friend
 	("custom", "friends"; "" not said: a site or a copy from before) */
 	char activity[SOCIAL_PRESENCE_KEY_SIZE];
 	char lobby[SOCIAL_PRESENCE_KEY_SIZE];
+	/* the detail their copy says with it, as keys (a campaign's
+	"difficulty" and "coop", a game's "game_type"; "" and 0 not said) */
+	char difficulty[SOCIAL_PRESENCE_DETAIL_SIZE];
+	char game_type[SOCIAL_PRESENCE_DETAIL_SIZE];
+	int coop;
 	/* their voice chat is on (Halo 2's friend record's voice flag), as
 	their copy says it: 0 not said, as a site or a copy from before */
 	int voice;
@@ -953,6 +960,9 @@ struct social_match_playlist
 	int largest_party;
 	/* players searching it now */
 	int searching;
+	/* players in its games now (the site's "playing"; 0 when it doesn't
+	say): with those searching, its players, Halo 3's hopper population */
+	int playing;
 	/* the map sets one of which a player needs to play it (none: anyone) */
 	int need_count;
 	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
