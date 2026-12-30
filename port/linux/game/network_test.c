@@ -3698,6 +3698,7 @@ void network_test_update(
 #else
 
 #include "cseries.h"
+#include "math/real_math.h"
 
 /* (debug.network_test_shots' log: none here) */
 void network_test_note_shot(long unit_index, long tick, short shots, short projectile_index,
