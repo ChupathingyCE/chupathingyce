@@ -434,6 +434,20 @@
         "status": "proposal",
         "ports_never_send": false,
         "note": "one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227)"
+      },
+      {
+        "bit": 37,
+        "name": "mp_devices",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "Halo 1 multiplayer devices: the host decides a multiplayer game's doors, elevators and switches as co-op's does and sends their groups and states (the game's own distributed kinds 72 and 77, co-op's) to each client that agreed to it, everything that has moved when it first agrees (a late joiner); such a client moves none itself. A machine without it moves its own, as before. No Delta Peer message of its own. Built in Chupathingy, not released (35 and 36 are held for party_voice and host_films)"
+      },
+      {
+        "bit": 38,
+        "name": "mp_looks",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "Halo 1 multiplayer objects' looks: the host sends the regions' permutations and the scale of each object whose looks changed after it was made (a part shot off, a broken light: the game's distributed kind 74, co-op's) to each client that agreed to it, and every changed one when it first agrees (a late joiner). A machine without it has each object's looks as the host made it. No Delta Peer message of its own. Built in Chupathingy, not released"
       }
     ]
   },

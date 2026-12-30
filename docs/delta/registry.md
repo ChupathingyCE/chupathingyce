@@ -123,6 +123,8 @@ numbers are held for these features, and change status when one ships.
 | 32 | `fire_events` | proposal |  | Halo 1 on Delta: a client sends its shots as fire events and the host decides every hit, instead of hit reports (game #4116). A Legacy machine keeps sending hit reports |
 | 33 | `unit_changes` | proposal |  | Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change |
 | 34 | `bandwidth` | proposal |  | one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227) |
+| 37 | `mp_devices` | proposal |  | Halo 1 multiplayer devices: the host decides a multiplayer game's doors, elevators and switches as co-op's does and sends their groups and states (the game's distributed kinds 72 and 77, co-op's) to each client that agreed to it, a late joiner too; such a client moves none itself. No Delta Peer message of its own. Built in Chupathingy, not released (35 and 36 are held for `party_voice` and `host_films`) |
+| 38 | `mp_looks` | proposal |  | Halo 1 multiplayer objects' looks: the host sends the regions' permutations and the scale of each object whose looks changed after it was made (a part shot off, a broken light: the game's distributed kind 74, co-op's) to each client that agreed to it, and every changed one when it first agrees (a late joiner). A machine without it has each object's looks as the host made it. No Delta Peer message of its own. Built in Chupathingy, not released |
 
 ### Title features
 

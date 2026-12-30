@@ -1418,6 +1418,45 @@ says that a machine takes these entries.
   effects and a seated player's melee run on the host alone; a client sees
   the seat changes and the damage.
 
+## Multiplayer devices
+
+Halo 1's multiplayer devices, over `mp_devices` (bit 37, in the second
+word). The Xbox played system link in lockstep, so every machine moved every
+door, elevator and switch alike. The distributed netcode leaves a
+multiplayer game's devices to each machine, so they agree only while every
+machine sees the same triggers at the same tick, and a machine that joins
+late has the map's starting states. The capability adds no Delta Peer
+message: the devices go on the game's own connection, in co-op's device
+messages (the distributed kinds 72, the device groups, and 77, the devices'
+positions and power), which only Chupathingy's builds read.
+
+- **The host** of a multiplayer game decides its devices as co-op's host
+  does: a client's player's use of a switch or a door is relayed to it in
+  the player's input. To each client that agreed to `mp_devices` alone it
+  sends each device group as it changes and the unchanged ones in a slow
+  rotation, the positions of the devices that have moved every two seconds,
+  and, when the client first agrees (a late joiner), everything that has
+  moved since the map loaded.
+- **A client** whose host agreed sets no device group itself (its own
+  copies of the scripts and its players' uses are refused) and moves its
+  devices toward the host's groups; their positions correct it where it has
+  drifted.
+- A machine without it (Legacy's, an older build, a console build that
+  doesn't offer it) gets none of these messages and moves its own devices,
+  as before; so does every machine in the game of a host without it.
+
+Objects' looks go the same way, over `mp_looks` (bit 38). The game's own
+messages give an object its regions' permutations when it is made, and no
+change after: a part shot off a vehicle, a light broken, a body's lost
+parts stayed whole on the other machines, and a machine that joined after
+the damage saw none of it. To each client that agreed to it the host sends
+co-op's looks message (the distributed kind 74: each object's regions'
+permutations and its scale) for every object whose looks changed, again for
+every one that ever changed every two seconds, and all of those when the
+client first agrees. A client gives its copy those permutations (only one
+its model has) and that scale. A machine without it keeps each object's
+looks as the host made it, as before.
+
 ## Match tickets
 
 Matchmaking, over `match_ticket` (bit 29). A network puts players from its

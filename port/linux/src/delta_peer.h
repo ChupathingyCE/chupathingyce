@@ -1662,6 +1662,11 @@ unsigned delta_peer_game_host_number(void);
 int delta_peer_game_host_agreed_mcc_maps(void);
 delta_u32 delta_peer_game_host_rules(struct delta_wire_host_rules *rules);
 int delta_peer_game_machine_lacks(int machine_index, int capability);
+/* (the host's) whether a machine agreed to a bit of the second capability
+word with it (an enum delta_capability_2 value: docs/delta/peer.md, The
+second capability word); (a client's) whether its host did. 0 without Delta */
+int delta_peer_game_machine_agreed_2(int machine_index, int capability);
+int delta_peer_game_host_agreed_2(int capability);
 /* ... and the game modes its HELLO said it plays (delta_peer_machine_modes;
 0 while this host has no Delta, or the machine no session) */
 unsigned delta_peer_game_machine_modes(int machine_index);
