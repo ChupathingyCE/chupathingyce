@@ -5216,7 +5216,7 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 /* Halo 3's team colours (the multiplayer globals'), read with the level: h3_level.h */
 float h3_level_team_colours[8][3];
 int h3_level_team_colour_count;
-/* (a dedicated server's kept level brings them back: h2_make_state.h) */
+/* (a kept level brings them back: h2_make_state.h) */
 H2_MAKE_STATE(h3_level_team_colours);
 H2_MAKE_STATE(h3_level_team_colour_count);
 
@@ -33290,15 +33290,19 @@ H3_ALIGN void h3_level_direct_unload_named(char const *name)
 	pthread_mutex_unlock(&direct.lock);
 }
 
-/* ---------- a direct level kept (a dedicated server's: h2_level_keep.h)
+/* ---------- a direct level kept (h2_level_keep.h: a dedicated server's, a player machine's)
 
 What a multiplayer level is once made: its tags in the tag cache (and the
 BSP made in place after them), its header, and its virtual file's ranges -
 the bytes kept in memory or in the spill, the kit pack's places, the BSP's
 place in the tag cache. A native bitmap's range is a dedicated server's
-zeros (h3_level_direct_read): none is kept. A multiplayer level alone is
-kept: a mission's characters and scripts are not in it (one made in parts
-never was), nor ODST's */
+zeros (h3_level_direct_read): none is kept. On a player's machine it names
+its record, and the records are kept (the bitmap as planned: no pixels -
+they are read from the map where they are used, as after a make), with what
+the make left for the drawing outside the tag cache: the lightprobe texture
+kept for the light under objects and the water's coordinate map. A
+multiplayer level alone is kept: a mission's characters and scripts are not
+in it (one made in parts never was), nor ODST's */
 #include "h2_level_keep.h"
 
 enum
@@ -33308,6 +33312,10 @@ enum
 	KEEP_PART_RANGES = H2_LEVEL_KEEP_PART('r', 'a', 'n', 'g'),
 	KEEP_PART_RANGE_BYTES = H2_LEVEL_KEEP_PART('r', 'd', 'a', 't'),
 	KEEP_PART_DIRECT = H2_LEVEL_KEEP_PART('d', 'i', 'r', 'h'),
+	/* (a player machine's: the native bitmaps' records, the light under objects, the water's coordinate map) */
+	KEEP_PART_NATIVE = H2_LEVEL_KEEP_PART('n', 'b', 'm', 'p'),
+	KEEP_PART_LIGHTPROBE = H2_LEVEL_KEEP_PART('o', 'l', 'p', 'b'),
+	KEEP_PART_WATER_MAP = H2_LEVEL_KEEP_PART('w', 'c', 'r', 'd'),
 	/* (the tag cache's fill below this, 0xCD: halo2_mode.c's H3_TAG_CACHE_FILLED_SIZE) */
 	KEEP_FILLED_SIZE = 0x6000000
 };
@@ -33425,6 +33433,55 @@ static int level_clusters_keep_load(struct h2_level_keep_reader const *reader)
 	return TRUE;
 }
 
+/* (a player machine's kept level, under the direct level's lock) the native
+bitmaps' records - each the bitmap as planned, which holds no memory of its
+own (bitmap_native_eligible) -, the lightprobe texture the light under
+objects reads and the water's coordinate map */
+static int keep_drawing_save(struct h2_level_keep_writer *writer)
+{
+	unsigned char words[KEEP_RANGE_SIZE];
+	long k;
+	int ok;
+
+	memset(words, 0, sizeof(words));
+	write32(words, (unsigned long)native.count);
+	write32(words + 4, (unsigned long)sizeof(struct native_bitmap));
+	ok = h2_level_keep_part_open(writer, KEEP_PART_NATIVE) && h2_level_keep_part_add(writer, words, sizeof(words));
+	for (k = 0; ok && k < native.count; k++)
+	{
+		struct native_bitmap n = native.records[k];
+
+		if (n.source.kept || n.source.held_rgba || n.source.haze_cells || n.source.haze_grid)
+			return FALSE;
+		ok = h2_level_keep_part_add(writer, &n, sizeof(n));
+	}
+	ok = ok && h2_level_keep_part_close(writer);
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	{
+		unsigned long texels = object_lightprobe.lightprobe_slices && object_lightprobe.intensity_slices ?
+			(unsigned long)H3_LIGHTPROBE_SIZE * H3_LIGHTPROBE_SIZE : 0;
+
+		memset(words, 0, sizeof(words));
+		write32(words, texels);
+		ok = ok && h2_level_keep_part_open(writer, KEEP_PART_LIGHTPROBE) && h2_level_keep_part_add(writer, words, sizeof(words)) &&
+			h2_level_keep_part_add(writer, object_lightprobe.ranges, sizeof(object_lightprobe.ranges)) &&
+			(!texels || (h2_level_keep_part_add(writer, object_lightprobe.lightprobe_slices, (unsigned long long)texels * H3_LIGHTPROBE_SLICES) &&
+			h2_level_keep_part_add(writer, object_lightprobe.intensity_slices, (unsigned long long)texels * H3_INTENSITY_SLICES))) &&
+			h2_level_keep_part_close(writer);
+	}
+#endif
+	{
+		unsigned long side = h3_water_coordinates ? (unsigned long)h3_water_coordinates_side : 0;
+
+		memset(words, 0, sizeof(words));
+		write32(words, side);
+		ok = ok && h2_level_keep_part_open(writer, KEEP_PART_WATER_MAP) && h2_level_keep_part_add(writer, words, sizeof(words)) &&
+			h2_level_keep_part_add(writer, h3_water_coordinates_at, sizeof(h3_water_coordinates_at)) &&
+			(!side || h2_level_keep_part_add(writer, h3_water_coordinates, 4ULL * side * side)) && h2_level_keep_part_close(writer);
+	}
+	return ok;
+}
+
 int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char const *tags, unsigned long written)
 {
 	unsigned char words[KEEP_RANGE_SIZE], *bounce = NULL;
@@ -33462,12 +33519,13 @@ int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char
 		struct direct_range const *r = &direct.ranges[k];
 		short kind = r->kind == _direct_range_kept || r->kind == _direct_range_spilled ? _direct_range_memory : r->kind;
 
-		if (r->kind == _direct_range_native_bitmap)
-		{
-			/* (a dedicated server's zeros: h3_level_direct_read) */
-			if (!h2_map_source_headless())
-				ok = FALSE;
+		/* (a dedicated server's zeros: h3_level_direct_read; a player machine's names its record, pack_offset) */
+		if (r->kind == _direct_range_native_bitmap && h2_map_source_headless())
 			continue;
+		if (r->kind == _direct_range_native_bitmap && (long)r->pack_offset >= native.count)
+		{
+			ok = FALSE;
+			break;
 		}
 		if (r->kind == _direct_range_in_place && (r->memory < tags || r->memory + r->size > tags + extent))
 		{
@@ -33504,9 +33562,63 @@ int h3_level_direct_keep_save(struct h2_level_keep_writer *writer, unsigned char
 		}
 	}
 	ok = ok && h2_level_keep_part_close(writer);
+	ok = ok && (h2_map_source_headless() || keep_drawing_save(writer));
 	pthread_mutex_unlock(&direct.lock);
 	free(bounce);
 	return ok;
+}
+
+/* (a kept level put in place) the light under objects and the water's
+coordinate map as the make left them (keep_drawing_save); none on a server,
+or where the kept level has none */
+static void keep_drawing_load(struct h2_level_keep_reader const *reader)
+{
+	unsigned long long size = 0;
+	unsigned char const *part;
+
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	free(object_lightprobe.lightprobe_slices);
+	free(object_lightprobe.intensity_slices);
+	object_lightprobe.lightprobe_slices = object_lightprobe.intensity_slices = NULL;
+	part = h2_map_source_headless() ? NULL : h2_level_keep_part_find(reader, KEEP_PART_LIGHTPROBE, &size);
+	if (part && size >= KEEP_RANGE_SIZE + sizeof(object_lightprobe.ranges))
+	{
+		unsigned long long texels = read32(part);
+
+		if (size == KEEP_RANGE_SIZE + sizeof(object_lightprobe.ranges) + texels * (H3_LIGHTPROBE_SLICES + H3_INTENSITY_SLICES))
+		{
+			memcpy(object_lightprobe.ranges, part + KEEP_RANGE_SIZE, sizeof(object_lightprobe.ranges));
+			if (texels && (object_lightprobe.lightprobe_slices = malloc((size_t)texels * H3_LIGHTPROBE_SLICES)) != NULL &&
+				(object_lightprobe.intensity_slices = malloc((size_t)texels * H3_INTENSITY_SLICES)) != NULL)
+			{
+				part += KEEP_RANGE_SIZE + sizeof(object_lightprobe.ranges);
+				memcpy(object_lightprobe.lightprobe_slices, part, (size_t)texels * H3_LIGHTPROBE_SLICES);
+				memcpy(object_lightprobe.intensity_slices, part + texels * H3_LIGHTPROBE_SLICES, (size_t)texels * H3_INTENSITY_SLICES);
+			}
+			else
+			{
+				free(object_lightprobe.lightprobe_slices);
+				object_lightprobe.lightprobe_slices = NULL;
+			}
+		}
+	}
+#endif
+	free(h3_water_coordinates);
+	h3_water_coordinates = NULL;
+	h3_water_coordinates_side = 0;
+	part = h2_map_source_headless() ? NULL : h2_level_keep_part_find(reader, KEEP_PART_WATER_MAP, &size);
+	if (part && size >= KEEP_RANGE_SIZE + sizeof(h3_water_coordinates_at))
+	{
+		unsigned long long side = read32(part);
+
+		if (side && size == KEEP_RANGE_SIZE + sizeof(h3_water_coordinates_at) + 4 * side * side &&
+			(h3_water_coordinates = malloc((size_t)(4 * side * side))) != NULL)
+		{
+			memcpy(h3_water_coordinates_at, part + KEEP_RANGE_SIZE, sizeof(h3_water_coordinates_at));
+			memcpy(h3_water_coordinates, part + KEEP_RANGE_SIZE + sizeof(h3_water_coordinates_at), (size_t)(4 * side * side));
+			h3_water_coordinates_side = (long)side;
+		}
+	}
 }
 
 int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char const *name, unsigned char *tags,
@@ -33524,6 +33636,13 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	unsigned long long at = 0;
 	struct scene_pack_info info;
 	FILE *pack = NULL;
+	/* (a player machine's: the native bitmaps' records and the map their pixels are read from, the drawing's state) */
+	unsigned long long native_size = 0;
+	unsigned char const *native_part = h2_map_source_headless() ? NULL : h2_level_keep_part_find(reader, KEEP_PART_NATIVE,
+		&native_size);
+	struct native_bitmap *records = NULL;
+	long record_count = 0;
+	struct h3_cache *native_cache = NULL;
 
 	if (!head || head_size != CACHE_HEADER_SIZE || !made || tags_size > room || !table || ranges_size % KEEP_RANGE_SIZE ||
 		!words || direct_size != KEEP_RANGE_SIZE || !in_place || in_place_size != sizeof(direct.in_place_header) || !name)
@@ -33549,11 +33668,42 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	pthread_mutex_unlock(&direct.lock);
 	if (!k)
 		return FALSE;
+	if (!h2_map_source_headless())
+	{
+		if (!native_part || native_size < KEEP_RANGE_SIZE || read32(native_part + 4) != sizeof(struct native_bitmap) ||
+			(record_count = (long)read32(native_part)) < 0 ||
+			(unsigned long long)record_count * sizeof(struct native_bitmap) != native_size - KEEP_RANGE_SIZE)
+		{
+			return FALSE;
+		}
+		if (record_count)
+		{
+			char why[H3_CACHE_WHY_SIZE];
+
+			records = malloc((size_t)record_count * sizeof(*records));
+			if (!records)
+				return FALSE;
+			memcpy(records, native_part + KEEP_RANGE_SIZE, (size_t)record_count * sizeof(*records));
+			/* (the map kept open for their reads, as the make leaves it: its tag blocks let go) */
+			native_cache = h3_cache_open(direct.maps_directory, name, why, sizeof(why));
+			if (!native_cache)
+			{
+				platform_log("h3 level: %s: the kept level's map could not be opened for its bitmaps: %s", name, why);
+				free(records);
+				return FALSE;
+			}
+			h3_cache_trim(native_cache);
+		}
+	}
 	/* (everything had first, so that nothing is half in place) */
 	count = (long)(ranges_size / KEEP_RANGE_SIZE);
 	ranges = count ? realloc(NULL, (size_t)count * sizeof(*ranges)) : NULL;
 	if (count && !ranges)
+	{
+		free(records);
+		h3_cache_close(native_cache);
 		return FALSE;
+	}
 	for (k = 0; k < count; k++)
 	{
 		unsigned char const *w = table + (unsigned long long)k * KEEP_RANGE_SIZE;
@@ -33589,6 +33739,11 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 			r->memory = tags + r->pack_offset;
 			r->pack_offset = 0;
 		}
+		else if (r->kind == _direct_range_native_bitmap)
+		{
+			if ((long)r->pack_offset >= record_count)
+				break;
+		}
 		else if (r->kind != _direct_range_pack)
 			break;
 	}
@@ -33606,10 +33761,15 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 				spill_release(ranges[k].pack_offset, ranges[k].size);
 		}
 		free(ranges);
+		free(records);
+		h3_cache_close(native_cache);
 		return FALSE;
 	}
 	pthread_mutex_lock(&direct.lock);
 	direct_ranges_free();
+	native.records = records;
+	native.count = native.capacity = record_count;
+	native.cache = native_cache;
 	direct.ranges = ranges;
 	direct.range_count = direct.range_capacity = count;
 	direct.end = read32(words);
@@ -33638,16 +33798,9 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	{
 		void h3_soft_ceilings_commit(void);
 
-		/* (the light under objects and the water's coordinate map, for drawing alone, let go: a kept level's
-		server draws nothing) */
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-		free(object_lightprobe.lightprobe_slices);
-		free(object_lightprobe.intensity_slices);
-		object_lightprobe.lightprobe_slices = object_lightprobe.intensity_slices = NULL;
-#endif
-		free(h3_water_coordinates);
-		h3_water_coordinates = NULL;
-		h3_water_coordinates_side = 0;
+		/* (the light under objects and the water's coordinate map, for drawing alone: as the make left them on a
+		player's machine, let go on a server - it draws nothing) */
+		keep_drawing_load(reader);
 		/* (and the game as the make's gather leaves a multiplayer level: no mission, its machines from the map) */
 		{
 			void h3_characters_kept_level(struct h3_cache *cache);

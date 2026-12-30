@@ -1,7 +1,8 @@
 /*
 H2_LEVEL_KEEP.H
 
-A dedicated server's built levels kept for reuse (h2_level_keep.c).
+Built levels kept for reuse (h2_level_keep.c): a dedicated server's, and a
+player machine's Halo 3 multiplayer levels.
 
 A Halo 2 or Halo 3 level is made from the original map each time it loads
 (h2_level.c, h3_level.c: the direct level). For one map and one build the
@@ -15,9 +16,13 @@ game's build, every builder's version and the settings the makers read. A
 key that differs, or a kept file that is damaged or cut short, is passed
 over and the level is made again and kept again.
 
-Dedicated servers only (h2_map_source_headless): a player's machine makes
-its levels as before. HALO_LEVEL_KEEP=0 turns it off; HALO_LEVEL_KEEP_DISK=0
-keeps levels in memory only.
+A player's machine keeps its Halo 3 multiplayer levels in its save root's
+cache/level-keep/, written beside the game after the make, the oldest let go
+past HALO_LEVEL_KEEP_DISK_MB (2048; 0 no limit, a server's default); its
+Halo 2 levels and Halo 3's missions are made at every load as before. A
+setting that asks the make for what it makes (a pixel pack, a level image,
+a dump) turns the keep off for that run. HALO_LEVEL_KEEP=0 turns it off;
+HALO_LEVEL_KEEP_DISK=0 keeps levels in memory only.
 */
 
 #ifndef H2_LEVEL_KEEP_H
@@ -78,7 +83,7 @@ struct h2_level_keep_reader
 
 /* ---------- prototypes (h2_level_keep.c) */
 
-/* whether this machine keeps its levels: a dedicated server's */
+/* whether this machine keeps its levels (a player's: its Halo 3 multiplayer levels alone) */
 int h2_level_keep_on(void);
 
 /* a level's key from what it is made from */
