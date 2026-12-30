@@ -810,7 +810,7 @@ static void render_object_list(
 					render_model(
 						definition->object.model.index,
 						level_of_detail_pixels,
-						HALO2_ELSE(__extension__ ({ real_matrix4x3 *h3_held_weapon_drawn(long, real_matrix4x3 *); h3_held_weapon_drawn(object_index, object_get_node_matrices(object_index)); }),
+						HALO2_ELSE(__extension__ ({ real_matrix4x3 *h3_held_weapon_drawn(long, real_matrix4x3 *); h3_held_weapon_drawn(object_index, first_person_body ? (real_matrix4x3 *)first_person_body_node_matrices(object_index) : object_get_node_matrices(object_index)); }),
 							first_person_body
 								? first_person_body_node_matrices(object_index)
 								: object_get_node_matrices(object_index)),
