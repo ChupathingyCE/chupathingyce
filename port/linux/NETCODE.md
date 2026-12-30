@@ -55,6 +55,9 @@ with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
   region's permutation changed after the object was made: a part shot off)
   to each that agreed to `mp_looks` (docs/delta/peer.md, Multiplayer
   devices). A Legacy machine gets neither and has its own, as before.
+  Over `unit_extras` (UNIT_EXTRAS, peer.md, Unit extras) a client also gets
+  each player's flashlight and the heat of the weapon in their hand, and
+  corrects its copies of other players' where they stay apart.
 
   Every machine follows the host's structure BSP: a switch is sent at once
   and reliably, and each client's input says which BSP it has loaded.
@@ -885,7 +888,9 @@ level's elevator in co-op, each machine logging its riders' heights over its
 own floor every tick. `debug.network_test_devices` logs every machine's
 devices each second while the host flips their groups, for
 `tools/device_sync_check.py` to compare, and `debug.network_test_looks` its
-vehicles' regions' permutations while the host changes them.
+vehicles' regions' permutations while the host changes them, and
+`debug.network_test_extras` each player's flashlight and weapon heat while
+the host turns them.
 `debug.network_latency` and
 `debug.network_loss` hold back what a machine receives and drop some of its
 datagrams, to test as over the internet. `debug.network_corrupt` damages

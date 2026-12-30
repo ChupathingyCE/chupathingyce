@@ -316,6 +316,7 @@ a later version may append):
 | 45 | SCRIPT_COMMAND | client to host, if both agreed to `script_rcon` | password length (1, 0 to 31), command length (1, 1 to 255), reserved (2), password (printable ASCII, no space), command (printable ASCII). Its scripts' (or its player's) rcon command, for the host's scripts' `EVENT_COMMAND`; it never runs a server command. At most 30 a second from a machine |
 | 46 | SHADOWRUN_STATE | host to client, if both agreed to `shadowrun` | the game type's state, 1 to 1188 bytes, version 1 first (`port/linux/game/shadowrun_network.c` lays it out). Ten times a second |
 | 47 | SHADOWRUN_REQUEST | client to host, if both agreed to `shadowrun` | version (1), count (1), then 8-byte requests: number (2), the player's index (1), kind (1), argument (4). Sent again every 200 ms until the host's state says it took them; the host checks each as its own buy menu would |
+| 55 | UNIT_EXTRAS | host to client, if both agreed to `unit_extras` (second word) | count (1, at most 98), reserved (3), then 12-byte entries: the host's unit (4, its datum index, which a client's copy shares), the weapon in its hand (4, the same; 0xFFFFFFFF none), flags (1: 0x01 its flashlight on, 0x02 the weapon overheated, 0x04 on its way out of it; others ignored), the weapon's heat (1, 0 to 255 for 0 to 1), reserved (2); reserved bytes are written 0 and ignored |
 
 A roster covers every machine of the game, in as many datagrams as it takes
 (32 machines each). A client forgets a machine the roster has not named for
@@ -1456,6 +1457,36 @@ every one that ever changed every two seconds, and all of those when the
 client first agrees. A client gives its copy those permutations (only one
 its model has) and that scale. A machine without it keeps each object's
 looks as the host made it, as before.
+
+## Unit extras
+
+What of each player's unit and the weapon in its hand the game's own
+messages leave out, over `unit_extras` (bit 39, in the second word) and
+UNIT_EXTRAS (55). A client turns a remote player's flashlight on and off,
+and heats its weapon, from that player's relayed input, as the Xbox did in
+lockstep: a press lost or late left the flashlight wrong until the next
+one, a machine that joined late saw every flashlight off, and a plasma
+weapon's heat stayed out of step until it cooled down.
+
+- **The host** sends each player's unit's entry as it changes (its
+  flashlight or the weapon's overheated bits, the weapon in hand, the heat
+  by a tenth), every two seconds, and every one when a client first
+  agrees (a late joiner).
+- **A client** keeps the newest entry of each player. Where its copy of
+  another player's unit stays apart from the host's for a third of a
+  second (the host's word is older than its own copy by the trip, so a
+  press on its way is let be), it turns the flashlight as the host has it,
+  through the unit's own toggle (its effect, and the game type's
+  flashlight rule, as ever), and gives the weapon the host's heat; its own
+  weapon update then overheats it or lets it recover, with the venting
+  effect. Its own players' units are its own input's.
+- A machine without it (Legacy's, an older build, a console build that
+  doesn't offer it) gets no UNIT_EXTRAS and has them as its copy of the
+  input made them, as before.
+
+A charging weapon's charge is not sent: it is the trigger's state, which
+the relayed trigger drives on every machine, and setting it from the host's
+word would fire a second time.
 
 ## Match tickets
 

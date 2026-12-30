@@ -1973,6 +1973,58 @@ int delta_wire_write_voice_config(unsigned char *data, delta_u32 session, const 
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_VOICE_CONFIG_SIZE;
 }
 
+/* ---------- units' extras */
+
+int delta_wire_read_unit_extras(const unsigned char *payload, int size, struct delta_wire_unit_extras *extras)
+{
+	int index;
+
+	extras->count = 0;
+	if (!payload || size < DELTA_WIRE_UNIT_EXTRAS_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD ||
+		payload[0] > DELTA_WIRE_MAXIMUM_UNIT_EXTRAS ||
+		size < DELTA_WIRE_UNIT_EXTRAS_SIZE + payload[0] * DELTA_WIRE_UNIT_EXTRAS_ENTRY_SIZE)
+	{
+		return 0;
+	}
+	for (index = 0; index < payload[0]; index++)
+	{
+		const unsigned char *entry = payload + DELTA_WIRE_UNIT_EXTRAS_SIZE + index * DELTA_WIRE_UNIT_EXTRAS_ENTRY_SIZE;
+		struct delta_wire_unit_extra *extra = &extras->entries[index];
+
+		extra->object = content_u32le(entry);
+		extra->weapon = content_u32le(entry + 4);
+		extra->flags = (unsigned char)(entry[8] & DELTA_WIRE_UNIT_EXTRA_FLAGS);
+		extra->heat = entry[9];
+	}
+	extras->count = payload[0];
+	return 1;
+}
+
+int delta_wire_write_unit_extras(unsigned char *data, delta_u32 session, const struct delta_wire_unit_extras *extras)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int length;
+	int index;
+
+	if (extras->count < 0 || extras->count > DELTA_WIRE_MAXIMUM_UNIT_EXTRAS)
+		return 0;
+	length = DELTA_WIRE_UNIT_EXTRAS_SIZE + extras->count * DELTA_WIRE_UNIT_EXTRAS_ENTRY_SIZE;
+	clear(payload, length);
+	payload[0] = (unsigned char)extras->count;
+	for (index = 0; index < extras->count; index++)
+	{
+		unsigned char *entry = payload + DELTA_WIRE_UNIT_EXTRAS_SIZE + index * DELTA_WIRE_UNIT_EXTRAS_ENTRY_SIZE;
+		const struct delta_wire_unit_extra *extra = &extras->entries[index];
+
+		write_u32(entry, extra->object);
+		write_u32(entry + 4, extra->weapon);
+		entry[8] = (unsigned char)(extra->flags & DELTA_WIRE_UNIT_EXTRA_FLAGS);
+		entry[9] = extra->heat;
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_unit_extras, length, session);
+	return DELTA_WIRE_HEADER_SIZE + length;
+}
+
 /* ---------- grenade counts */
 
 int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts)

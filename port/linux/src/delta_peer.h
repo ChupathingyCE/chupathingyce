@@ -520,6 +520,15 @@ struct delta_peer_objects_client
 	void (*names)(void *context, const struct delta_wire_object_names *names);
 };
 
+/* the client's units' extras (docs/delta/peer.md, Unit extras): what its
+host's UNIT_EXTRAS said, as it comes (both agreed to unit_extras; read and
+checked for its shape, not what it names) */
+struct delta_peer_extras_client
+{
+	void *context;
+	void (*extras)(void *context, const struct delta_wire_unit_extras *extras);
+};
+
 /* the client's grenade counts (docs/delta/peer.md, Grenade counts): what its
 host's GRENADE_COUNTS said, as it comes (both agreed to grenade_counts;
 read and checked for its shape, not what it names) */
@@ -1024,6 +1033,8 @@ struct delta_peer
 	/* grenade counts: the client's (NULL: none, and GRENADE_COUNTS is
 	dropped) */
 	const struct delta_peer_grenades_client *grenades_client;
+	/* units' extras: the client's (NULL: none, and UNIT_EXTRAS is dropped) */
+	const struct delta_peer_extras_client *extras_client;
 	/* the Shadowrun game type's (NULL: none, not offered) */
 	const struct delta_peer_shadowrun *shadowrun;
 
@@ -1421,6 +1432,17 @@ int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
 /* (client) where what the host says goes (NULL: nowhere, dropped) */
 void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client);
 
+/* Units' extras (docs/delta/peer.md, Unit extras): a host sends UNIT_EXTRAS
+to every client that agreed to unit_extras. */
+
+/* (host) the clients that agreed to unit_extras now */
+int delta_peer_extras_clients(const struct delta_peer *peer);
+/* (host) UNIT_EXTRAS to that client (-1: every one that agreed); how many
+it went to */
+int delta_peer_send_unit_extras(struct delta_peer *peer, int machine_index, const struct delta_wire_unit_extras *extras);
+/* (client) where its host's UNIT_EXTRAS go (NULL: dropped) */
+void delta_peer_set_extras_client(struct delta_peer *peer, const struct delta_peer_extras_client *client);
+
 /* ---------- the Shadowrun game type's (port/linux/game/shadowrun_network.c)
 
 Its host's state to every client that agreed to shadowrun, and a client's
@@ -1788,6 +1810,9 @@ says goes */
 int delta_peer_game_grenades_clients(void);
 int delta_peer_game_send_grenade_counts(int machine_index, const struct delta_wire_grenade_counts *counts);
 void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client *client);
+int delta_peer_game_extras_clients(void);
+int delta_peer_game_send_unit_extras(int machine_index, const struct delta_wire_unit_extras *extras);
+void delta_peer_game_set_extras_client(const struct delta_peer_extras_client *client);
 
 /* the Shadowrun game type's (port/linux/game/shadowrun_network.c): where its
 messages go, the host's clients that agreed to it and its state to them,

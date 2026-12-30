@@ -199,6 +199,14 @@ enum
 		(DELTA_WIRE_MAXIMUM_PAYLOAD - DELTA_WIRE_GRENADE_COUNTS_SIZE) / DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE,
 	DELTA_WIRE_MAXIMUM_GRENADE_COUNT = 127,
 
+	/* units' extras (docs/delta/peer.md, Unit extras): UNIT_EXTRAS's count
+	and reserved bytes, then 12-byte entries, as many as a datagram holds */
+	DELTA_WIRE_UNIT_EXTRAS_SIZE = 4,
+	DELTA_WIRE_UNIT_EXTRAS_ENTRY_SIZE = 12,
+	/* (98) */
+	DELTA_WIRE_MAXIMUM_UNIT_EXTRAS =
+		(DELTA_WIRE_MAXIMUM_PAYLOAD - DELTA_WIRE_UNIT_EXTRAS_SIZE) / DELTA_WIRE_UNIT_EXTRAS_ENTRY_SIZE,
+
 	/* matchmaking (docs/delta/peer.md, Match tickets): MATCH_TICKET's
 	payload, the network's signed ticket (CMTK) as it gave it */
 	DELTA_WIRE_MATCH_TICKET_SIZE = 128,
@@ -590,7 +598,13 @@ enum delta_message_type
 	/* client to host, if both agreed to shadowrun: its players' purchases
 	and magic selections, sent again until the host's state says it has
 	them */
-	_delta_message_shadowrun_request = 47
+	_delta_message_shadowrun_request = 47,
+	/* (48 to 54 are asked for by other features) */
+	/* host to client, if both agreed to unit_extras: what of each player's
+	unit and the weapon in its hand the game's own messages leave out (its
+	flashlight, the weapon's heat and whether it overheated), as it changes
+	and every two seconds */
+	_delta_message_unit_extras = 55
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -1235,6 +1249,36 @@ struct delta_wire_grenade_counts
 	struct delta_wire_grenade_count entries[DELTA_WIRE_MAXIMUM_GRENADE_COUNTS];
 };
 
+/* UNIT_EXTRAS's entry flags: the unit's flashlight on; the weapon in its
+hand overheated, and on its way out of it (the game's own overheated and
+overheated exit bits) */
+enum
+{
+	DELTA_WIRE_UNIT_EXTRA_FLASHLIGHT = 0x01,
+	DELTA_WIRE_UNIT_EXTRA_OVERHEATED = 0x02,
+	DELTA_WIRE_UNIT_EXTRA_OVERHEATED_EXIT = 0x04,
+	DELTA_WIRE_UNIT_EXTRA_FLAGS = 0x07
+};
+
+/* a unit's extras (UNIT_EXTRAS) */
+struct delta_wire_unit_extra
+{
+	/* the host's unit (its datum index: a client's copy has the same) */
+	delta_u32 object;
+	/* the weapon in its hand (the same; 0xFFFFFFFF none) */
+	delta_u32 weapon;
+	/* DELTA_WIRE_UNIT_EXTRA_* (others a later build's: ignored) */
+	unsigned char flags;
+	/* the weapon's heat, 0 to 255 for 0 to 1 */
+	unsigned char heat;
+};
+
+struct delta_wire_unit_extras
+{
+	int count;
+	struct delta_wire_unit_extra entries[DELTA_WIRE_MAXIMUM_UNIT_EXTRAS];
+};
+
 /* a unit's shield and health (UNIT_VITALS) */
 struct delta_wire_unit_vital
 {
@@ -1472,6 +1516,11 @@ grenade count past 127, is refused; the reserved bytes are ignored */
 int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts);
 /* (0 for what the reader would refuse) */
 int delta_wire_write_grenade_counts(unsigned char *data, delta_u32 session, const struct delta_wire_grenade_counts *counts);
+/* UNIT_EXTRAS. A count of entries past what the datagram holds is refused;
+flags a later build adds are dropped */
+int delta_wire_read_unit_extras(const unsigned char *payload, int size, struct delta_wire_unit_extras *extras);
+/* (0 for a count past the most) */
+int delta_wire_write_unit_extras(unsigned char *data, delta_u32 session, const struct delta_wire_unit_extras *extras);
 
 /* SHADOWRUN_STATE and SHADOWRUN_REQUEST: the Shadowrun game type's own
 bytes (port/linux/game/shadowrun_network.c checks them), 1 to

@@ -2406,6 +2406,55 @@ void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_
 	peer->grenades_client = client;
 }
 
+/* ---------- units' extras */
+
+/* (whether a client's session takes units' extras) */
+static int host_extras_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed_2 & peer->local.capabilities_2 & CAPABILITY(_delta_capability_2_unit_extras));
+}
+
+int delta_peer_extras_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_extras_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_unit_extras(struct delta_peer *peer, int machine_index, const struct delta_wire_unit_extras *extras)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int size;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_extras_client(peer, client))
+			continue;
+		size = delta_wire_write_unit_extras(data, client->session, extras);
+		if (!size)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, size);
+		sent++;
+	}
+	return sent;
+}
+
+void delta_peer_set_extras_client(struct delta_peer *peer, const struct delta_peer_extras_client *client)
+{
+	peer->extras_client = client;
+}
+
 /* ---------- the Shadowrun game type's */
 
 void delta_peer_set_shadowrun(struct delta_peer *peer, const struct delta_peer_shadowrun *shadowrun)
@@ -4367,6 +4416,21 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 			break;
 		}
 		peer->script_client->line(peer->script_client->context, &line);
+		break;
+	}
+	case _delta_message_unit_extras:
+	{
+		static struct delta_wire_unit_extras extras;
+
+		if (peer->client_state != _delta_peer_client_delta || !peer->extras_client ||
+			!(peer->agreed_2 & peer->local.capabilities_2 & CAPABILITY(_delta_capability_2_unit_extras)) ||
+			!delta_wire_read_unit_extras(payload, header.length, &extras))
+		{
+			peer->dropped++;
+			break;
+		}
+		if (peer->extras_client->extras)
+			peer->extras_client->extras(peer->extras_client->context, &extras);
 		break;
 	}
 	case _delta_message_grenade_counts:

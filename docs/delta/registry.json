@@ -448,6 +448,13 @@
         "status": "proposal",
         "ports_never_send": false,
         "note": "Halo 1 multiplayer objects' looks: the host sends the regions' permutations and the scale of each object whose looks changed after it was made (a part shot off, a broken light: the game's distributed kind 74, co-op's) to each client that agreed to it, and every changed one when it first agrees (a late joiner). A machine without it has each object's looks as the host made it. No Delta Peer message of its own. Built in Chupathingy, not released"
+      },
+      {
+        "bit": 39,
+        "name": "unit_extras",
+        "status": "proposal",
+        "ports_never_send": false,
+        "note": "Halo 1 units' extras: the host sends what of each player's unit and the weapon in its hand the game's own messages leave out (UNIT_EXTRAS, 55: its flashlight, the weapon's heat and whether it overheated) to each client that agreed to it, as it changes, every two seconds and all of it when it first agrees; a client corrects its copy of another player's where it stays apart. A machine without it has them as its own copy of the player's input made them. Built in Chupathingy, not released"
       }
     ]
   },
@@ -1433,6 +1440,12 @@
       "name": "SHADOWRUN_REQUEST",
       "direction": "client to host",
       "capability": "shadowrun"
+    },
+    {
+      "type": 55,
+      "name": "UNIT_EXTRAS",
+      "direction": "host to client",
+      "capability": "unit_extras"
     }
   ],
   "map_families": [
