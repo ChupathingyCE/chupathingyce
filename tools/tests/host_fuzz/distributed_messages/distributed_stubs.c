@@ -674,3 +674,9 @@ long update_client_relayed_action_time(void) { return 0; }
 static unsigned int fuzz_random_seed;
 void *get_global_random_seed_address(void);
 void *get_global_random_seed_address(void) { return &fuzz_random_seed; }
+
+/* (game_allegiance.c's, for co-op's kill counts: a world where no
+allegiance ever changed, so a team is its own friend and every other team's
+enemy, as game_team_is_enemy answers before any) */
+unsigned char game_team_is_enemy(short our_team_index, short other_team_index);
+unsigned char game_team_is_enemy(short our_team_index, short other_team_index) { return our_team_index != other_team_index; }
