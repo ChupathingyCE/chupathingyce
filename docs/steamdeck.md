@@ -83,10 +83,13 @@ python3 tools/ci_build.py steamdeck release
 That's `configure.py --portable --release --halo2 --steam-deck` and `ninja
 linux64`, into `dist/chupathingyce-steamdeck-release`. Like the 32-bit
 builds, it's optimized with a profile recorded by playing the campaign
-(`pgo/halo_steamdeck.profdata`). To record it again, delete it and build with
-`--pgo=train`: an instrumented Deck build plays the first minute of every
-campaign level in `assets/maps` (it needs a display, about fifteen minutes). Like the Linux build,
-it's built against Debian 11's glibc 2.31, which is what the Steam Linux
+(`pgo/halo_steamdeck.profdata`). That needs clang 22, as the other profiles
+in `pgo/` do; an older clang builds it without one. To record it again,
+delete it and build with `--pgo=train`: an instrumented Deck build plays
+the first minute of every campaign level in `assets/maps`. It needs a
+display and takes about fifteen minutes.
+
+Like the Linux build, it's built against Debian 11's glibc 2.31, which is what the Steam Linux
 Runtime 3 (sniper) has. The Build workflow's `steamdeck` job checks that its
 libraries load in sniper's container. 
 
