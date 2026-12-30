@@ -855,7 +855,7 @@ def test_start_up_keeps_the_clients_lines_off_the_terminal(tmp_path):
         "logs folder: ./logs",
         "data root: .",
         "ChupathingyCE Dedicated Server 0.9.3a (release config) Linux x64",
-        "OpenCE network version 41 (joins 11-45); Delta 1, wire chupa-45a",
+        "OpenCE network version 41 (joins 11-45); Delta 1, wire chupa-45b",
         "dedicated: plays Halo: the playlist playlists/free_for_all.txt, 13 games; up to 16 players",
         "Internet play: hosting on UDP 2302",
         "Delta: the next games this machine hosts announce the usual number",

@@ -413,7 +413,7 @@ LEGACY from a host of major 2, and a BYE (header only):
 ```
 
 A dedicated server's advertisement reserved bytes, announcing 44 with the
-Delta tag of wire `chupa-45a` ([The advertisement](#the-advertisement)):
+Delta tag of wire `chupa-45b` ([The advertisement](#the-advertisement)):
 
 ```hex golden_advert_tag
 2c 00                                 network version 44
@@ -423,9 +423,9 @@ Delta tag of wire `chupa-45a` ([The advertisement](#the-advertisement)):
 44 4c                                 the tag: 'D' 'L'
 01                                    Delta major 1
 01                                    the tag's layout version
-2d 61                                 the host's wire: chupa-45a
+2d 62                                 the host's wire: chupa-45b
 1c 61                                 its oldest compatible wire: chupa-28a
-9c                                    check: 0xa5 xor the eight bytes before
+9f                                    check: 0xa5 xor the eight bytes before
 ```
 
 A port host's reserved bytes, announcing 44 with a tag of layout 2: project
@@ -464,7 +464,7 @@ The stock layout:
 | Bytes | Meaning |
 | --- | --- |
 | 0, 1 | the network version the host announces (little-endian) |
-| 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the host reads OpenCE's join features (from their version 45; hosts of wire `chupa-45a` and later always set it), or from an older GulchCE host the MCC network protocol ([below](#mcc-games)) |
+| 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the host reads OpenCE's join features (from their version 45; hosts of wire `chupa-45a` and later always set it), or from an older GulchCE host the MCC network protocol ([below](#mcc-games)), 0x20 the host can place a Custom Edition map's vehicles by Custom Edition's rules and reads the join word's bit 12 (OpenCE's PR #988; hosts of wire `chupa-45b` and later always set it) |
 | 3 | the game's kind (version 37 and later: a game type in the low seven bits, 0 none, 1 SWAT, 2 Infection, 3 Gun Game; Hardcore in bit 7); 0 before 37 |
 | 4 | with the flag 0x08, the MCC network protocol's version; otherwise zero, but for the old layout below |
 | 5 to 15 | zero, but for the old layout below |
