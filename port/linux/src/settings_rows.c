@@ -20,6 +20,9 @@ a preset of its own the same way (config_lighting_shown).
 
 #include "settings_rows.h"
 #include "steam_client_bridge.h"
+#ifdef HALO_HALO2
+#include "halo2_files.h"
+#endif
 #include "workshop_decisions.h"
 #include "port_config.h"
 #ifdef HALO_PORT_MODERN_LIGHTING
@@ -45,6 +48,7 @@ int platform_display_native_size(long *width, long *height);
 int platform_refresh_rates_settable(void);
 int platform_window_sizes(long *widths, long *heights, int maximum);
 int platform_audio_device_names(const char **names, int maximum);
+int platform_audio_input_device_names(const char **names, int maximum);
 void platform_display_apply(void);
 #endif
 
@@ -62,6 +66,8 @@ enum
 	_kind_window_sizes,
 	/* "default", then the system's outputs */
 	_kind_audio_devices,
+	/* "" (the system's), then the system's microphones */
+	_kind_audio_inputs,
 	/* display.preset (Xbox, Chupathingy, Performance) and display.lighting
 	(Xbox, Enhanced, Max): CUSTOM shown once a setting it sets is the
 	player's own */
@@ -169,6 +175,14 @@ static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX,
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
 value is the Xbox's, menu_tags.c's menus_chosen) */
 static const char *const menus_choices[] = { "chupathingy", "xbox", NULL };
+#ifdef HALO_HALO2
+/* (each game's one row on PLAY: the set of its files it plays, offered
+only with both here, row_shown) */
+static const char *const halo2_menus_choices[] = { "xbox", "mcc", NULL };
+static const char *const halo2_menus_names[] = { "XBOX", "MCC", NULL };
+static const char *const halo3_menus_choices[] = { "xbox360", "mcc", NULL };
+static const char *const halo3_menus_names[] = { "XBOX 360", "MCC", NULL };
+#endif
 /* display.menus_engine's: the pages of widgets, or the overlay's (menu_screens.c) */
 static const char *const menus_engine_choices[] = { "widgets", "overlay", NULL };
 static const char *const menus_engine_names[] = { "CLASSIC", "NEW", NULL };
@@ -237,6 +251,11 @@ static const char *const opensauce_blur_choices[] = { "0.5", "1", "1.5", "2", "3
 static const char *const opensauce_weapon_choices[] = { "-0.1", "-0.09", "-0.08", "-0.07", "-0.06", "-0.05",
 	"-0.04", "-0.03", "-0.02", "-0.01", "0", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06", "0.07", "0.08", "0.09",
 	"0.1", NULL };
+/* display.gamma, BRIGHTNESS: the picture raised to 1 / gamma on its way to
+the window (d3d8_bgfx.inl's bg_blit, d3d8_gl.c's present); 1 is the Xbox's */
+static const char *const brightness_choices[] = { "1", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.8", "2", NULL };
+static const char *const brightness_names[] = { "1.0 (XBOX)", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.8", "2.0",
+	NULL };
 static const char *const reticle_size_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
 static const char *const reticle_size_names[] = { "50%", "75%", "100%", "125%", "150%", "200%", NULL };
 /* the crosshair's place (display.crosshair_position) */
@@ -265,9 +284,19 @@ display's refresh rate, -1 no limit: port_config.c's config_interpolation) */
 /* (a console's: the Xbox's or the TV's, as its page of widgets has them) */
 static const char *const max_fps_choices[] = { "30", "0", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "DISPLAY", NULL };
+#elif defined(HALO_STEAM_DECK)
+/* (the Steam Deck build's: the rates of the Deck's refresh slider, 40 and 45
+for the battery, and the OLED Deck's 90; DISPLAY follows the slider) */
+static const char *const max_fps_choices[] = { "30", "40", "45", "60", "90", "0", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "40", "45", "60", "90 (OLED)", "DISPLAY", NULL };
 #else
 static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };
+#endif
+#ifdef HALO_STEAM_DECK
+/* (tuning.menu_fps: the menus' frame rate, 0 the game's own) */
+static const char *const menu_fps_choices[] = { "0", "30", "40", "60", NULL };
+static const char *const menu_fps_names[] = { "OFF", "30", "40", "60", NULL };
 #endif
 static const char *const field_of_view_choices[] = { "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
@@ -299,6 +328,8 @@ static const char *const far_clip_names[] = { "1024 (XBOX)", "2048", "4096", "81
 static const char *const safe_zone_choices[] = { "xbox", "auto", "pc", NULL };
 static const char *const safe_zone_names[] = { "ON", "SINGLE SCREEN", "OFF", NULL };
 static const char *const console_style_choices[] = { "dropdown", "classic", NULL };
+static const char *const shield_look_choices[] = { "classic", "enhanced", NULL };
+static const char *const shield_look_names[] = { "CLASSIC", "ENHANCED", NULL };
 static const char *const console_style_names[] = { "DROP-DOWN", "CLASSIC", NULL };
 static const char *const player_names_choices[] = { "none", "all", "allies", "enemies", NULL };
 static const char *const name_scale_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
@@ -341,6 +372,9 @@ static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5
 static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
 	NULL };
 static const char *const volume_names[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", NULL };
+/* (network.service: OGH.Live has no adapter yet, network_service.h) */
+static const char *const service_choices[] = { "delta", "ogh_live", NULL };
+static const char *const service_names[] = { "DELTA", "OGH.LIVE (NOT YET)", NULL };
 static const char *const join_clipboard_choices[] = { "ask", "always", "never", NULL };
 static const char *const chat_show_choices[] = { "all", "team", "off", NULL };
 static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL };
@@ -389,6 +423,10 @@ static const struct settings_row settings_rows[] =
 #if defined(__APPLE__) && !defined(HALO_IOS)
 	{ _in_display, "METAL HUD", "display.metal_hud", _kind_toggle, NULL, NULL, 1, 0 },
 #endif
+#ifdef HALO_LAUNCHER
+	/* (the setup screen's own: how PLAY shows the ways to play, launcher.c) */
+	{ _in_display, "GAME LIST", "launcher.game_list", _kind_words, NULL, NULL, 0, 0 },
+#endif
 	/* (the menus, text and buttons, as Video Setup's INTERFACE orders them;
 	in the Guide too: the way back from the Xbox's menus, which have no
 	screen of it, #1210) */
@@ -396,6 +434,12 @@ static const struct settings_row settings_rows[] =
 	/* (read when a settings page opens: the next one, no restart) */
 	{ _in_display | _in_guide, "MENUS ENGINE", "display.menus_engine", _kind_choices, menus_engine_choices,
 	  menus_engine_names, 0, 0 },
+#ifdef HALO_HALO2
+	{ _in_display | _in_guide, "HALO 2 MENUS", "halo2.menus", _kind_choices, halo2_menus_choices, halo2_menus_names,
+	  _restart_in_game, 0 },
+	{ _in_display | _in_guide, "HALO 3 MENUS", "halo3.menus", _kind_choices, halo3_menus_choices, halo3_menus_names,
+	  _restart_in_game, 0 },
+#endif
 #ifdef HALO_TITLE_CHOICE
 	{ _in_display, "TITLE FONT", "display.title_font", _kind_choices, title_font_choices, NULL, 0, 0 },
 #endif
@@ -413,8 +457,14 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "LIGHTING", "display.lighting", _kind_preset, lighting_choices, NULL, 0, 0 },
+#if !defined(HALO_CONSOLE) && !defined(HALO_GL_ES)
+	{ _in_display | _in_guide, "BRIGHTNESS", "display.gamma", _kind_choices, brightness_choices, brightness_names,
+	  0, 0 },
+#endif
 	{ _in_display | _in_guide, "CAMO WEAPON FIX", "display.camo_weapon_fix", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PLASMA SPARKS", "display.plasma_sparks", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "SHIELD LOOK", "display.shield_look", _kind_choices, shield_look_choices,
+	  shield_look_names, 0, 0 },
 	{ _in_display | _in_guide, "HELMET FLAMES", "display.developer_flames", _kind_toggle, NULL, NULL, 0, 0 },
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (in the Guide's SETTINGS, its DISPLAY page's LIGHTING block, under
@@ -436,6 +486,7 @@ static const struct settings_row settings_rows[] =
 
 #ifdef HALO_LAUNCHER
 	{ _in_audio, "OUTPUT", "audio.device", _kind_audio_devices, NULL, NULL, 1, 0 },
+	{ _in_audio, "MICROPHONE", "audio.voice_input_device", _kind_audio_inputs, NULL, NULL, 0, 0 },
 #endif
 	{ _in_audio, "SPEAKERS", "audio.channels", _kind_choices, channels_choices, NULL, 1, 0 },
 	{ _in_audio | _in_guide, "LOUDNESS", "audio.loudness", _kind_words, NULL, NULL, 0, 0 },
@@ -536,6 +587,11 @@ static const struct settings_row settings_rows[] =
 	menu_screens.c lists them by key, as the Guide's pages do theirs) */
 	{ 0, "RESOLUTION", "display.resolution_limit", _kind_choices, resolution_limit_choices, resolution_limit_names, 0, 0 },
 	{ _in_guide, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
+#ifdef HALO_STEAM_DECK
+	/* (the Steam Deck build's own: its STEAM DECK page) */
+	{ _in_guide, "MENU FRAME RATE", "tuning.menu_fps", _kind_choices, menu_fps_choices, menu_fps_names, 0, 0 },
+	{ _in_guide, "FRAME WAIT", "tuning.frame_wait", _kind_words, NULL, NULL, 0, 0 },
+#endif
 	{ _in_guide, "FIELD OF VIEW", "display.field_of_view", _kind_choices, field_of_view_choices, field_of_view_names, 0, 0 },
 	{ 0, "VEHICLE FOV", "display.vehicle_field_of_view", _kind_choices, vehicle_fov_choices, vehicle_fov_names, 0, 0 },
 	{ 0, "VIEWMODEL FOV", "display.viewmodel_field_of_view", _kind_choices, viewmodel_fov_choices, viewmodel_fov_names,
@@ -574,6 +630,7 @@ static const struct settings_row settings_rows[] =
 	{ 0, "MUSIC VOLUME", "audio.music_volume", _kind_choices, volume_choices, volume_names, 0, 0 },
 	{ 0, "EFFECTS VOLUME", "audio.effects_volume", _kind_choices, volume_choices, volume_names, 0, 0 },
 	{ 0, "INTERNET PLAY", "network.online", _kind_toggle, NULL, NULL, 0, 0 },
+	{ 0, "ONLINE SERVICE", "network.service", _kind_choices, service_choices, service_names, 0, 0 },
 	{ 0, "JOIN FROM CLIPBOARD", "network.join_from_clipboard", _kind_choices, join_clipboard_choices, NULL, 0, 0 },
 	{ 0, "COPY INVITE LINK", "network.copy_to_clipboard", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "CHAT", "chat.enabled", _kind_toggle, NULL, NULL, 0, 0 },
@@ -658,6 +715,8 @@ struct values
 	char name[MAXIMUM_VALUES][VALUE_SIZE];
 };
 
+static void values_list(const struct settings_row *row, struct values *values);
+
 static void values_add(struct values *values, const char *value, const char *name)
 {
 	if (values->count >= MAXIMUM_VALUES)
@@ -670,7 +729,48 @@ static void values_add(struct values *values, const char *value, const char *nam
 	values->count++;
 }
 
+/* the values that draw as the Xbox did, named with (XBOX) after them, as
+FRAME RATE's 30 (XBOX) is, in place of a help line saying so */
+static const struct
+{
+	const char *key;
+	const char *value;
+} xbox_values[] =
+{
+	{ "display.light_effects", "off" },
+	{ "display.camo_weapon_fix", "false" },
+	{ "display.plasma_sparks", "false" },
+	{ "display.ragdolls", "false" },
+	{ "display.glow", "off" },
+	{ "display.ray_tracing", "off" },
+};
+
+static void values_mark_xbox(const struct settings_row *row, struct values *values)
+{
+	size_t entry;
+	int index;
+
+	for (entry = 0; entry < sizeof(xbox_values) / sizeof(xbox_values[0]); entry++)
+	{
+		if (strcmp(row->key, xbox_values[entry].key))
+			continue;
+		for (index = 0; index < values->count; index++)
+		{
+			size_t length = strlen(values->name[index]);
+
+			if (same(values->value[index], xbox_values[entry].value) && length + 8 <= VALUE_SIZE)
+				memcpy(values->name[index] + length, " (XBOX)", 8);
+		}
+	}
+}
+
 static void values_of(const struct settings_row *row, struct values *values)
+{
+	values_list(row, values);
+	values_mark_xbox(row, values);
+}
+
+static void values_list(const struct settings_row *row, struct values *values)
 {
 	int index;
 
@@ -689,8 +789,11 @@ static void values_of(const struct settings_row *row, struct values *values)
 		{
 			/* (display.mode's empty word, config_display_mode's: not one
 			to pick) */
+			/* (network.protocol's "opence" shows as LEGACY, the name the
+			menus give that protocol; config.toml's word stays) */
 			if (word[0])
-				values_add(values, word, NULL);
+				values_add(values, word,
+					!strcmp(row->key, "network.protocol") && !strcmp(word, "opence") ? "LEGACY" : NULL);
 		}
 		break;
 	}
@@ -744,6 +847,16 @@ static void values_of(const struct settings_row *row, struct values *values)
 			values_add(values, names[index], names[index]);
 		break;
 	}
+	case _kind_audio_inputs:
+	{
+		const char *names[MAXIMUM_VALUES];
+		int count = platform_audio_input_device_names(names, MAXIMUM_VALUES - 1);
+
+		values_add(values, "", "SYSTEM DEFAULT");
+		for (index = 0; index < count; index++)
+			values_add(values, names[index], names[index]);
+		break;
+	}
 #endif
 	default:
 		break;
@@ -765,6 +878,26 @@ static const char *preset_now(const char *key)
 static int preset_choose(const char *key, const char *word)
 {
 	return strcmp(key, "display.lighting") ? config_preset_choose(word) : config_lighting_choose(word);
+}
+
+/* whether PRESET or LIGHTING sets the setting (one that follows them takes
+their value, not its default) */
+static int preset_sets(const char *key)
+{
+	const char *name;
+	int index;
+
+	for (index = 0; index < MAXIMUM_VALUES && (name = config_preset_setting(index)) != NULL; index++)
+	{
+		if (!strcmp(name, key))
+			return 1;
+	}
+	for (index = 0; index < MAXIMUM_VALUES && (name = config_lighting_knob(index)) != NULL; index++)
+	{
+		if (!strcmp(name, key))
+			return 1;
+	}
+	return 0;
 }
 
 /* a step from the preset shown: from CUSTOM, the preset it was made from
@@ -893,6 +1026,13 @@ static int row_shown(int row)
 	{
 		return 0;
 	}
+#ifdef HALO_ANDROID
+	/* (WORKSHOP FOLDER: the phone's picker gives no folder the game can write
+	to, so the downloads stay in the app's own folder; WORKSHOP MAPS: the
+	phone has no Steam folders of its own to list) */
+	if (settings_rows[row].kind == _kind_folder || !strcmp(settings_rows[row].key, "game.workshop_maps"))
+		return 0;
+#endif
 	/* (HDR's rows: with HDR on, and those of an HDR display's with HDR
 	DISPLAY) */
 	if (settings_key_hdr_level(settings_rows[row].key))
@@ -902,6 +1042,22 @@ static int row_shown(int row)
 
 		if (level < settings_key_hdr_level(settings_rows[row].key))
 			return 0;
+	}
+#ifdef HALO_HALO2
+	/* (HALO 2 MENUS, HALO 3 MENUS: only with both of the game's sets of
+	files here; with one, that one plays and there is nothing to pick) */
+	if ((!strcmp(settings_rows[row].key, "halo2.menus") && halo2_files_row_choices(2) < 2) ||
+		(!strcmp(settings_rows[row].key, "halo3.menus") && halo2_files_row_choices(3) < 2))
+	{
+		return 0;
+	}
+#endif
+	/* (ONLINE SERVICE: only Delta serves anything yet, so with
+	debug.service_choice, or once something else is picked) */
+	if (!strcmp(settings_rows[row].key, "network.service") && !config_boolean("debug.service_choice") &&
+		same(config_string("network.service"), "delta"))
+	{
+		return 0;
 	}
 	/* (Workshop maps: where the Guide has WORKSHOP, MCC on this computer) */
 	if (!workshop_offered && !strcmp(settings_rows[row].key, "game.workshop_maps"))
@@ -1030,19 +1186,29 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 #ifdef SETTINGS_ALL_IN_GUIDE
 	"ALL",
 #endif
+#ifdef HALO_STEAM_DECK
+	"STEAM DECK",
+#endif
 	"ABOUT", "SHADOWRUN",
 };
 
 static const char *const display_lines[] =
 {
-	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
+	"#MENUS", "display.menus", "display.menus_engine", "halo2.menus", "halo3.menus", "display.theme",
+	"delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
+#ifdef HALO_STEAM_DECK
+	/* (FRAME RATE on the STEAM DECK page) */
+	"#VIEW", "display.field_of_view",
+#else
 	"#VIEW", "display.field_of_view", "display.max_fps",
+#endif
 	/* (Apple's Metal HUD, the frame rate's and frame time's: macOS with
 	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
 	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
-	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
+	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks",
+	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
 	/* (LIGHTING; ray tracing's rows are parked, row_shown) */
 	"#LIGHTING", "display.lighting", "display.ray_tracing", "display.ray_tracing_quality",
@@ -1090,6 +1256,17 @@ static const char *const guide_lines[] =
 	"#DEVICES", "@devices", "@link",
 	NULL
 };
+#ifdef HALO_STEAM_DECK
+/* (the Steam Deck build's settings for the Deck in one place: the frame
+rates of its refresh slider, the battery's, the OLED Deck's HDR. FRAME
+RATE is here instead of DISPLAY's #VIEW: a setting has one home) */
+static const char *const steam_deck_lines[] =
+{
+	"#FRAME RATE", "display.max_fps", "display.vsync", "tuning.menu_fps", "tuning.frame_wait",
+	"#PICTURE", "display.preset", "display.hdr",
+	NULL
+};
+#endif
 static const char *const about_lines[] =
 {
 	"#CHUPATHINGY", "=version", "=platform", "@setup", "@about",
@@ -1118,6 +1295,9 @@ static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 	display_lines, sound_lines, game_lines, mods_lines, guide_lines,
 #ifdef SETTINGS_ALL_IN_GUIDE
 	all_lines,
+#endif
+#ifdef HALO_STEAM_DECK
+	steam_deck_lines,
 #endif
 	about_lines, shadowrun_lines,
 };
@@ -1179,9 +1359,18 @@ static int clips_unavailable(const char *key)
 #endif
 }
 
+/* a row whose setting a title holds for the session (title_overrides.c's
+table, port_config.c's config_override): shown at the value in effect, not
+changed meanwhile, settings_row_note saying why */
+static int forced(const struct settings_row *row)
+{
+	return row->kind != _kind_preset && row->kind != _kind_steam_link && row->kind != _kind_folder &&
+		config_override_note(row->key) != NULL;
+}
+
 int settings_row_unavailable(const struct settings_row *row)
 {
-	if (clips_unavailable(row->key))
+	if (clips_unavailable(row->key) || forced(row))
 		return 1;
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_unavailable(row->key);
@@ -1204,12 +1393,17 @@ int settings_row_write_order(const struct settings_row *row)
 
 int settings_row_accept(const struct settings_row *row, int index, int defaulted)
 {
+	if (forced(row))
+		return 0;
 	/* (the default: back to following it, the way config.toml has it with
 	nothing chosen; a preset's level picked by hand is written, and HDR's
 	OFF and V-SYNC's ON as the setup screen's step writes them, the other
-	setting of the two kept) */
+	setting of the two kept. A setting PRESET or LIGHTING sets is written
+	too: following it would follow the preset's value, not the default, and
+	the next start had the preset's back) */
 	if (index == settings_row_choice_default(row) && (defaulted ||
-		(!settings_row_preset(row) && row->kind != _kind_hdr && row->kind != _kind_vsync)))
+		(!settings_row_preset(row) && row->kind != _kind_hdr && row->kind != _kind_vsync &&
+		!preset_sets(row->key))))
 	{
 		settings_row_reset(row);
 		return 2;
@@ -1290,8 +1484,9 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		return;
 	}
 	/* (bgfx draws, a ray tracing row, or clips without an encoder:
-	UNAVAILABLE, settings_row_note says why; the setting keeps its value) */
-	if (settings_row_unavailable(row))
+	UNAVAILABLE, settings_row_note says why; the setting keeps its value.
+	One a title holds shows the value it has: below) */
+	if (settings_row_unavailable(row) && !forced(row))
 	{
 		snprintf(text, (size_t)size, "UNAVAILABLE");
 		return;
@@ -1328,13 +1523,34 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		snprintf(text, (size_t)size, "HEADPHONES ONLY");
 		return;
 	}
+	/* (an output or a microphone not plugged in now: the system's plays,
+	as the old Audio Setup showed it; the name stays in config.toml for
+	when it is back) */
+	if ((row->kind == _kind_audio_devices || row->kind == _kind_audio_inputs) && values.count)
+	{
+		snprintf(text, (size_t)size, "%s", values.name[0]);
+		return;
+	}
 	shown(value, text, size);
 }
 
 const char *settings_row_note(const struct settings_row *row)
 {
+	static char note[128];
+
 	if (clips_unavailable(row->key))
-		return "CLIPS: NOT ON THIS SYSTEM";
+		return "CLIPS: NOT AVAILABLE";
+	/* (a title holds it: ANTI-ALIASING: OFF IN SPV3 ON THIS RENDERER) */
+	if (forced(row))
+	{
+		const char *why = config_override_note(row->key);
+
+		if (why && why[0])
+			snprintf(note, sizeof(note), "%s: %s", settings_row_label(row), why);
+		else
+			snprintf(note, sizeof(note), "%s: SET FOR THIS GAME", settings_row_label(row));
+		return note;
+	}
 #ifdef HALO_PORT_MODERN_LIGHTING
 	return halo_ml_setting_note(row->key);
 #else
@@ -1400,7 +1616,7 @@ void settings_row_change(const struct settings_row *row, int step)
 
 void settings_row_reset(const struct settings_row *row)
 {
-	if (row->kind == _kind_steam_link)
+	if (row->kind == _kind_steam_link || forced(row))
 		return;
 	if (row->kind == _kind_preset)
 	{
@@ -1514,13 +1730,15 @@ static const struct
 	{ "display.per_pixel_lighting",
 	  "Light models per pixel instead of per vertex." },
 	{ "display.light_effects",
-	  "Light from shots, muzzle flashes and glowing things. Off looks like the Xbox. Auto turns it off when slow." },
+	  "Light from shots and glowing things. Auto turns it off when slow." },
 	{ "display.camo_weapon_fix",
-	  "Walls never cut your camouflaged weapon. Off looks like the Xbox." },
+	  "Walls never cut your camouflaged weapon." },
 	{ "display.doors_block_light",
 	  "A closed door stops light from the other side. Off lets it through, as on the Xbox." },
 	{ "display.plasma_sparks",
-	  "Sparks off a live plasma grenade. Off looks like the Xbox." },
+	  "Sparks off a live plasma grenade." },
+	{ "display.shield_look",
+	  "Enhanced adds arcs to broken shields and a flare as they recharge. Classic looks like the Xbox." },
 	{ "display.full_model_detail",
 	  "Always draw models at their highest detail." },
 	{ "display.anisotropic_filtering",
@@ -1528,11 +1746,11 @@ static const struct
 	{ "display.far_clip_distance",
 	  "How far the world is drawn." },
 	{ "display.ragdolls",
-	  "Dead bodies fall limp and come to rest. Off looks like the Xbox." },
+	  "Dead bodies fall limp and come to rest." },
 	{ "display.menus",
 	  "The menus' look. Takes effect on restart." },
 	{ "display.title_font",
-	  "Classic looks like Halo's titles. Cyborg matches the text. Halo makes them from your own Halo files." },
+	  "Classic looks like Halo's titles. Cyborg matches the text. Halo uses your own Halo files." },
 	{ "display.high_res_text",
 	  "Draw text and titles in high resolution." },
 	{ "display.high_res_hud",
@@ -1572,9 +1790,9 @@ static const struct
 	{ "display.simple_colors",
 	  "Without teams, everyone else is red." },
 	{ "display.hdr",
-	  "HDR display is for an HDR screen, from the next start." },
+	  "For HDR screens. Takes effect on restart." },
 	{ "display.hdr_tone_mapping",
-	  "Neutral keeps the picture and rolls off only the brightest parts. ACES is filmic, Reinhard softer." },
+	  "Neutral only rolls off the brightest parts. ACES is filmic, Reinhard softer." },
 	{ "display.hdr_exposure",
 	  "The view's brightness before tone mapping." },
 	{ "display.hdr_paper_white",
@@ -1584,13 +1802,13 @@ static const struct
 	{ "display.hdr_ui_nits",
 	  "The HUD's and menus' white on an HDR display, in nits." },
 	{ "display.glow",
-	  "A soft glow around lights and bright things. Off looks like the Xbox." },
+	  "A soft glow around lights and bright things." },
 	{ "display.glow_intensity",
 	  "How strong the glow is." },
 	{ "display.ray_tracing",
-	  "Ray-traced sun shadows of characters and vehicles, and AO. Off looks like the Xbox." },
+	  "Ray-traced sun shadows of characters and vehicles, and AO." },
 	{ "display.ray_tracing_quality",
-	  "How much ray tracing costs. Lower is faster and softer. Auto is Medium on laptops and handhelds, High elsewhere." },
+	  "Lower is faster and softer. Auto is Medium on laptops and handhelds, else High." },
 	{ "audio.volume",
 	  "Adjust the overall volume." },
 	{ "audio.music_volume",
@@ -1599,6 +1817,8 @@ static const struct
 	  "Adjust the effects and speech volume." },
 	{ "audio.device",
 	  "Choose the audio output device." },
+	{ "audio.voice_input_device",
+	  "The microphone voice chat listens to." },
 	{ "audio.channels",
 	  "Stereo or surround. Takes effect on restart." },
 	{ "audio.spatial",
@@ -1613,10 +1833,12 @@ static const struct
 	  "Host and join games over the internet." },
 	{ "network.allow_upnp",
 	  "Ask the router to forward the game's port." },
+	{ "network.service",
+	  "Friends, the game list and matchmaking. Halo always uses Delta." },
 	{ "network.map_downloads",
 	  "Download missing maps, for games and playlists." },
 	{ "network.map_downloads_from_host",
-	  "From the host, not us, and we haven't checked them." },
+	  "Maps sent by the host. Not checked." },
 	{ "network.join_from_clipboard",
 	  "Join a game from an invite link on the clipboard." },
 	{ "network.copy_to_clipboard",
@@ -1667,7 +1889,7 @@ static const struct
 	{ "audio.resampling",
 	  "How sounds are brought to 48 kHz. Xbox is the Xbox's." },
 	{ "network.protocol",
-	  "Auto uses Delta where it can, and OpenCE otherwise." },
+	  "Auto uses Delta where it can, and Legacy otherwise." },
 	{ "network.list_hosted_games",
 	  "List your public games without a password on the game list." },
 	{ "network.direct_ip_host",
@@ -1777,6 +1999,10 @@ static int choice_of(const struct settings_row *row, const char *stored)
 		if (same(values.value[index], value) || same_number(values.value[index], value))
 			return index;
 	}
+	/* (an output or a microphone not plugged in now: SYSTEM DEFAULT, what
+	plays, chosen; left as it is, the name is kept) */
+	if ((row->kind == _kind_audio_devices || row->kind == _kind_audio_inputs) && values.count)
+		return 0;
 	return -1;
 }
 
@@ -1853,7 +2079,7 @@ int settings_row_choose(const struct settings_row *row, int index)
 {
 	char value[VALUE_SIZE];
 
-	if (index < 0 || index >= settings_row_choice_count(row))
+	if (index < 0 || index >= settings_row_choice_count(row) || forced(row))
 		return 0;
 	/* (a preset picked is written and sets its settings again, even where
 	the row shows it already: after PRESET, LIGHTING's level, which then
@@ -1915,7 +2141,7 @@ static const struct
 } all_settings[] =
 {
 	/* ---- display */
-	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate, on Windows and X11.",
+	{ "display.refresh_rate", "REFRESH RATE", "Fullscreen's refresh rate.",
 	  "0|60|75|100|120|144|165|240", "0=DISPLAY'S", " HZ" },
 	{ "display.stats_log", "FPS LOG", "A line a second in the log, for bug reports.", NULL, NULL, NULL },
 	{ "display.high_res_text_fields", "SHARP LETTERS", "High-res text stays sharp at any size.", NULL, NULL, NULL },
@@ -1972,18 +2198,20 @@ static const struct
 	  "0|2|4|8|16|32", "0=NO LIMIT", NULL },
 	{ "display.specular_light_limit", "SHINE LIGHTS", "Of those, the most that shine on metal.", "0|1|2|4|8",
 	  "0=NO LIMIT", NULL },
-	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen. bgfx only.", NULL, NULL, NULL },
-	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. From the next start.",
+	{ "display.crt_filter", "CRT FILTER", "Scanlines and a curved screen.", NULL, NULL, NULL },
+	{ "display.dithering", "DITHERING", "Hides the steps in skies, fog and glows in a fine grain.", NULL, NULL,
+	  NULL },
+	{ "display.vulkan_blocklist", "VULKAN BLOCKLIST", "Skip Vulkan drivers known to be broken. Takes effect on restart.",
 	  NULL, NULL, NULL },
-	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if OpenGL stutters on Linux. From the next start.",
+	{ "display.gl_buffer_ring", "BUFFER RING", "Try it if the game stutters. Takes effect on restart.",
 	  NULL, NULL, NULL },
-	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "OpenGL: send an MCC map's big textures while it loads.",
+	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "Send an MCC map's big textures while it loads.",
 	  "0|64|128|256|512", "0=OFF", " MB" },
 	/* (Android's: the picture's width at 480 lines, d3d8_gl.c, and where
 	OpenGL ES unpacks textures) */
-	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. From the next start.",
+	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. Takes effect on restart.",
 	  "0|640|720|854", "0=DISPLAY|640=4:3|720=3:2|854=16:9", NULL },
-	{ "display.texture_decode", "TEXTURE DECODE", "OpenGL: CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
+	{ "display.texture_decode", "TEXTURE DECODE", "CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
 	  NULL },
 	{ "display.voice_speakers", "SHOW TALKERS", "Who is talking, at the top right.", NULL, NULL, NULL },
 
@@ -1998,9 +2226,9 @@ static const struct
 
 	/* ---- audio */
 	{ "audio.enabled", "SOUND", "Play sound.", NULL, NULL, NULL },
-	{ "audio.voice_chat", "VOICE CHAT", "Push to talk holds V or the D-pad right.", "off|push_to_talk|open_mic", NULL,
+	{ "audio.voice_chat", "VOICE CHAT", "Hold to talk, or always on.", "off|push_to_talk|open_mic", NULL,
 	  NULL },
-	{ "audio.voice_channel", "VOICE CHANNEL", "The channel you talk on. B switches it.",
+	{ "audio.voice_channel", "VOICE CHANNEL", "The channel you talk on.",
 	  "party|team|proximity|everyone", "proximity=NEARBY", NULL },
 	{ "audio.voice_volume", "VOICE VOLUME", "Other players' voices.", "0:2:0.1", "0=OFF", NULL },
 	{ "audio.voice_volume_party", "PARTY VOLUME", "The party channel.", "0:2:0.1", "0=OFF", NULL },
@@ -2027,7 +2255,7 @@ static const struct
 	  NULL },
 	{ "input.touch_controls", "TOUCH CONTROLS", "On, off, or auto: hidden while a controller is used.",
 	  "on|off|auto", NULL, NULL },
-	{ "input.raw_hid", "DIRECT USB CONTROLLERS", "The game reads USB controllers itself. Android asks each time.",
+	{ "input.raw_hid", "DIRECT USB CONTROLLERS", "Read USB controllers directly.",
 	  NULL, NULL, NULL },
 	{ "input.gyro_aim", "GYRO AIM", "Turn the view with the gyroscope.", "false|true|zoom",
 	  "false=OFF|true=ON|zoom=ONLY ON ZOOM", NULL },
@@ -2056,6 +2284,7 @@ static const struct
 	/* ---- game */
 	{ "game.start_with_one_player", "START ALONE", "A game you host starts with only you.", NULL, NULL, NULL },
 	{ "game.unlock_all_levels", "UNLOCK LEVELS", "New profiles start with every level.", NULL, NULL, NULL },
+	{ "game.weapon_tracking_fix", "WEAPON TRACKING FIX", "A new weapon starts with nothing tracked.", NULL, NULL, NULL },
 	{ "game.language", "LANGUAGE", "The game's language.", "|ja|de|fr|es|it",
 	  "=ENGLISH|ja=JAPANESE|de=GERMAN|fr=FRENCH|es=SPANISH|it=ITALIAN", NULL },
 	{ "game.console_log", "CONSOLE SHOWS", "What the console shows on screen.", NULL, NULL, NULL },
@@ -2074,6 +2303,10 @@ static const struct
 	  "none|normal|overshield", NULL, NULL },
 	{ "game.bomb_open_pitch_fumble", "FUMBLE", "Grifball Open Pitch: a melee knocks the bomb loose.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "halo2.gameplay", "HALO 2 GAMEPLAY", "Multiplayer's numbers: the last Xbox update's, or the disc's.", NULL, NULL,
+	  NULL },
+#endif
 	/* (forge.h's FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the
 	console's tables, configure.py --console-limits, stops at the console's
 	numbers, as port_config.c's help says) */
@@ -2123,6 +2356,8 @@ static const struct
 	{ "network.chat_filter", "MY GAMES' FILTER", "Block lines with blocked words in games you host.", NULL, NULL,
 	  NULL },
 	{ "network.chat_legacy", "LEGACY CHAT", "Legacy players chat in games you host.", NULL, NULL, NULL },
+	{ "network.chat_announcer", "ANNOUNCER CHAT", "Multi-kills and sprees in the chat of games you host.", NULL,
+	  NULL, NULL },
 	{ "network.opence_welcome", "LEGACY WELCOME", "Tell Legacy players once that this is Chupathingy.", NULL, NULL,
 	  NULL },
 	{ "network.keep_parties_together", "KEEP PARTIES", "A party on one team in games you host.", NULL, NULL,
@@ -2131,9 +2366,15 @@ static const struct
 	{ "network.team_change_margin", "TEAM SWITCH MARGIN", "With Balanced: how much bigger a team may be.", "0:16:1",
 	  NULL, NULL },
 	{ "network.allow_player_names", "ALLOW PLAYER NAMES", "Names above heads in games you host.", NULL, NULL, NULL },
+	{ "network.allow_shield_look", "ALLOW SHIELD LOOK", "Players may pick Enhanced shields in games you host.", NULL,
+	  NULL, NULL },
 	{ "network.allow_follow_camera", "ALLOW FOLLOW CAMERA", "The follow camera in games you host.", NULL, NULL, NULL },
 	{ "network.late_join_hold", "LATE JOINERS WAIT", "Players who join late watch until the next game.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "network.host_migration", "HOST MIGRATION", "Halo 3 LAN games go on with a new host when the host leaves.", NULL,
+	  NULL, NULL },
+#endif
 	{ "network.air_turn_aim", "MID-AIR AIM FIX", "A shot fired turned around in the air goes where you aim.", NULL,
 	  NULL, NULL },
 	{ "network.item_respawn", "ITEM RESPAWN", "Seconds between weapon and powerup respawns in games you host.",
@@ -2152,12 +2393,18 @@ static const struct
 	  NULL },
 	{ "network.hit_line_of_sight", "REFUSE WALL HITS", "Refuse hits through walls in games you host.", NULL, NULL,
 	  NULL },
+#ifdef HALO_HALO2
+	{ "network.hit_line_of_sight_halo2", "REFUSE WALL HITS: HALO 2", "Refuse hits through walls in Halo 2 games you host.",
+	  NULL, NULL, NULL },
+#endif
 	{ "network.max_machines_per_address", "MACHINES PER ADDRESS", "The most machines from one internet address.",
 	  "0:16:1", "0=NO LIMIT", NULL },
 	{ "network.late_join_wait", "LATE JOIN WAIT", "Seconds a late machine waits for its other players.", "0:30:1",
 	  "0=NONE", " S" },
 	{ "network.pregame_load_timeout", "LOAD TIMEOUT", "Seconds a machine may take to load before it's dropped.",
 	  "0|30|60|90|120|180|300|600", "0=NONE", " S" },
+	{ "network.lobby_timeout", "LOBBY TIMEOUT", "Seconds a silent machine in the lobby has before it's dropped.",
+	  "0|15|30|60|120|300|600", "0=NONE", " S" },
 	{ "network.coop_friendly_fire", "CO-OP FRIENDLY FIRE", "Friendly fire in online co-op.", NULL,
 	  "shields_only=SHIELDS ONLY|explosives_only=EXPLOSIVES ONLY", NULL },
 	{ "network.coop_ally_friendly_fire", "HIT ALLIES", "Players' hits hurt AI allies in co-op you host.", NULL, NULL,
@@ -2185,6 +2432,10 @@ static const struct
 	  "when_needed=WHEN NEEDED", NULL },
 	{ "launcher.hold_to_open", "HOLD TO OPEN", "Hold Shift or Back at start to open this screen.", NULL, NULL, NULL },
 	{ "launcher.menu_entry", "SETUP IN MENUS", "SETUP in the menus' settings.", NULL, NULL, NULL },
+	{ "launcher.game_list", "GAME LIST", "How PLAY shows the ways to play.", NULL, NULL, NULL },
+
+	/* ---- chat */
+	{ "chat.colors", "CHAT COLORS", "Show the color codes in names and chat lines.", NULL, NULL, NULL },
 
 	/* ---- update */
 	{ "update.offer_64bit", "64-BIT OFFER", "Offer the 64-bit build on 64-bit Windows.", NULL, NULL, NULL },
@@ -2222,6 +2473,7 @@ static const struct
 	{ "display.ray_tracing_quality", "ray tracing's, parked" },
 	/* (written by the game itself) */
 	{ "display.metal_asked", "the game's own record" },
+	{ "network.map_share_asked", "the game's own record" },
 	{ "game.defaults_answered", "the game's own record" },
 	{ "delta.hint_shown", "the game's own record" },
 	{ "display.duct_tape_logo", "a main menu secret" },
@@ -2243,6 +2495,7 @@ static const struct
 	{ "network.events_positions", "a dedicated server's" },
 	{ "network.events_limit", "a dedicated server's" },
 	{ "network.events_part_minutes", "a dedicated server's" },
+	{ "mpbots.dedicated", "a dedicated server's" },
 	/* (a number typed in: Server Setup's PORT has it in the menus) */
 	{ "network.tunnel_port", "a port number" },
 };
@@ -2309,7 +2562,7 @@ static int all_tab_row(const char *key)
 }
 
 /* why a setting does nothing on this computer, or NULL where it works
-(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD and
+(ALL shows it only there): the CRT filter and dithering are bgfx's, MCC PRELOAD and
 TEXTURE DECODE are OpenGL's, and the refresh rate is set on Windows and X11
 only */
 static const char *all_not_here(const char *key)
@@ -2321,13 +2574,16 @@ static const char *all_not_here(const char *key)
 		return platform_refresh_rates_settable() ? NULL : "not on this display";
 #endif
 	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb") &&
-		strcmp(key, "display.texture_decode"))
+		strcmp(key, "display.texture_decode") && strcmp(key, "display.shield_look") &&
+		strcmp(key, "display.dithering"))
 	{
 		return NULL;
 	}
 	current("display.renderer", renderer, sizeof(renderer));
+	if (!strcmp(key, "display.dithering"))
+		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	/* (nor Android's own Vulkan renderer, "vulkan": not bgfx's) */
-	if (!strcmp(key, "display.crt_filter"))
+	if (!strcmp(key, "display.crt_filter") || !strcmp(key, "display.shield_look"))
 		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	return same(renderer, "gl") ? NULL : "OpenGL only";
 }

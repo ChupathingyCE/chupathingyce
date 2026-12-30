@@ -617,7 +617,16 @@ static __inline boolean game_state_get_persistent_storage_path(
 {
 	boolean result;
 
-	result = player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE;
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NO_NETWORK_TEST)
+	boolean determinism_campaign_active(void);
+
+	if (determinism_campaign_active())
+	{
+		strcpy(path, "u:\\bench\\");
+		return TRUE;
+	}
+#endif
+	result = HALO2_ELSE((HALO2_MODE() ? halo2_profile_directory(path) : player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE), player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE);
 
 	return result;
 }
@@ -658,7 +667,7 @@ static HANDLE game_state_open_persistent_storage(
 		{
 			game_state_get_persistent_storage_path(path);
 		}
-		strcat(path, "savegame.bin");
+		strcat(path, HALO2_ELSE((HALO2_MODE() ? halo2_save_file_name() : "savegame.bin"), "savegame.bin"));
 
 		file = CreateFileA(path, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, 0,
 			NULL);
@@ -946,12 +955,13 @@ boolean game_state_read_persistent_storage_header_in(
 	boolean result = FALSE;
 	size_t length = directory ? strlen(directory) : 0;
 
-	if (!length || length + sizeof("\\savegame.bin") > sizeof(path))
+	/* port: room for the longest name a profile's save has (ODST's, h2_port_stubs.c) */
+	if (!length || length + sizeof("\\savegame_odst.bin") > sizeof(path))
 		return FALSE;
 	strcpy(path, directory);
 	if (path[length - 1] != '\\')
 		strcat(path, "\\");
-	strcat(path, "savegame.bin");
+	strcat(path, HALO2_ELSE((HALO2_MODE() ? halo2_save_file_name() : "savegame.bin"), "savegame.bin"));
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
@@ -988,7 +998,7 @@ void *game_state_read_persistent_storage_image(
 
 	if (!game_state_get_persistent_storage_path(path))
 		return NULL;
-	strcat(path, "savegame.bin");
+	strcat(path, HALO2_ELSE((HALO2_MODE() ? halo2_save_file_name() : "savegame.bin"), "savegame.bin"));
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return NULL;

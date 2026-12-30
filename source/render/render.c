@@ -95,6 +95,9 @@ symbols in this file:
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_image_effects.c */
 #include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 #include "opensauce_postprocess.h" /* port: port/linux/game/opensauce_postprocess.c */
+#ifdef HALO_PORT_CHAT
+#include "chat.h" /* port: port/linux/game/chat.c */
+#endif
 #ifdef HALO_DEVELOPER_FLAMES
 /* port: a verified developer's blue flame (port/linux/game/developer_flames.c) */
 void developer_flames_render(void);
@@ -104,6 +107,9 @@ void developer_flames_render(void);
 #endif
 /* port: static transparent part links for the newly loaded model tags. */
 #include "models/models.h"
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
+void rasterizer_set_frustum_z(real z_near, real z_far); /* port: rasterizer_xbox.c (Halo 3 mode's sky near plane) */
+#include "shield_look.h" /* port: port/linux/game/shield_look.c */
 
 /* ---------- constants */
 
@@ -167,7 +173,7 @@ void render_sky(
 
 /* ---------- globals */
 
-struct render_globals render;
+struct render_globals render; HALO2(boolean h2_loading_active(void); void h2_loading_draw(real progress);)
 
 static boolean render_invalid_fog_warning_displayed;
 
@@ -656,6 +662,11 @@ static void render_nonplayer_frame(
 	case 1:
 		render_interface_begin(TRUE);
 		game_engine_nonplayer_post_rasterize();
+#ifdef HALO_PORT_CHAT
+		/* port: the text chat's lines over the carnage report, which covers
+		the players' views (port/linux/game/chat.c) */
+		chat_draw_report();
+#endif
 		render_interface_end(TRUE);
 		break;
 
@@ -699,13 +710,16 @@ void render_frame_pregame(
 
 		render_interface_bounds(&window->rasterizer_camera.viewport_bounds, &bounds);
 		render_interface_begin(TRUE);
+		/* port: (Halo 2 mode's loading screen up - a level's tags being made:
+		no menu drawn, it would read the scenario being loaded) */
+		HALO2(boolean h2_loading_active(void); if (!h2_loading_active()))
 		render_ui_widgets(0, &bounds);
 		render_interface_end(TRUE);
 	}
 	bink_playback_render();
 
 	{
-		real progress;
+		real progress; HALO2(boolean h2_loading_pregame_draw(void); if (!h2_loading_pregame_draw()))
 		if (game_map_loading_in_progress(&progress))
 		{
 			progress_bar_display(progress);
@@ -845,7 +859,9 @@ static void render_window(
 		lights_preprocess_scene submits the frame's (render_sky_lens_flares). Mirrors (the
 		secondary target), and a renderer without the hook, draw it
 		first. HALO_SKY_LATE=0: first, as before */
-		boolean sky_late = render_sky_late_enabled() && rasterizer_target == _render_target_primary;
+		/* port: (Halo 3 mode) its sky depth-tested is drawn first, the depth cleared after it
+		(halo3_mode_sky_depth) */
+		boolean sky_late = render_sky_late_enabled() && rasterizer_target == _render_target_primary && !halo3_mode_sky_depth();
 #endif
 
 		build_sprite_prepare_for_window();
@@ -857,7 +873,26 @@ static void render_window(
 		}
 		else
 #endif
-		render_sky();
+		{
+			/* port: (Halo 3 mode) its sky drawn with its own near plane (halo3_mode_sky_z_near).
+			rasterizer_set_frustum_z writes a depth of -1..1 between its planes, but depth here is
+			clipped and kept 0..1, as the scene's own projection makes it and the sky's layers read it
+			back (h3_sky_layer.h): passed n f / (2f - n) for a near plane n, it makes exactly the 0..1
+			form with near n and far f. Passed n itself the near plane was 2n, and every sky distance
+			read from depth half its own */
+			real sky_z_near = halo3_mode_sky_z_near();
+
+			if (sky_z_near > 0.0f)
+				rasterizer_set_frustum_z(
+					render.camera.z_far * sky_z_near / (2.0f * render.camera.z_far - sky_z_near),
+					render.camera.z_far);
+			render_sky();
+			if (sky_z_near > 0.0f)
+				rasterizer_set_frustum_z(0.0f, 0.0f);
+			/* port: (Halo 3 mode) the depth its sky wrote cleared: the scene is drawn over it */
+			if (halo3_mode_sky_depth())
+				rasterizer_sky_depth_clear();
+		}
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		first_person_weapon_render_update();
 #ifdef HALO_CONSOLE_FILL_SAVERS
@@ -886,7 +921,10 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		lights_preprocess_scene();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
+		HALO2_HOOK_SUN_SHADOWS_BEGIN(rasterizer_camera, rasterizer_target == _render_target_primary)
+		HALO2_HOOK_SUN_SHADOWS_CAST(1)
 		render_objects();
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 		/* port: with OpenSauce's motion blur on, the depth the objects
 		leave, for it to keep them sharp (opensauce_postprocess.c; a no-op
 		otherwise) */
@@ -898,7 +936,10 @@ static void render_window(
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_preprocess();
+		HALO2(HALO2_DRAW_LABEL("structure", NULL))
+		HALO2_HOOK_SUN_SHADOWS_CAST(2)
 		structure_render_lightmaps();
+		HALO2_HOOK_SUN_SHADOWS_CAST(0)
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		if (sky_late)
 		{
@@ -912,9 +953,11 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		/* port: display.ray_tracing's
 		traced shadows take the projected ones' place */
+		HALO2(HALO2_DRAW_LABEL("object_shadow", NULL))
 		if (!modern_lighting_replaces_object_shadows())
 			render_object_shadows();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
+		HALO2(HALO2_DRAW_LABEL("light_diffuse", NULL))
 		lights_render_diffuse();
 
 		if (decals)
@@ -991,7 +1034,7 @@ static void render_window(
 		}
 		if (rasterizer_target == _render_target_primary)
 			modern_lighting_reflections(rasterizer_camera);
-		HALO_PERF_RENDER_PART(_halo_perf_render_transparent);
+		HALO_PERF_RENDER_PART(_halo_perf_render_transparent); HALO3_HOOK_FOLIAGE(rasterizer_target == _render_target_primary);
 		structure_render_transparent_geometry();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_fog();
@@ -1017,6 +1060,7 @@ static void render_window(
 		}
 		/* (port: the weather's sprites left out in weather_particle_systems.c,
 		after its update) */
+		HALO2_HOOK_EFFECTS_BEGIN(rasterizer_target == _render_target_primary);
 		weather_particle_systems_render();
 		render_particles();
 #ifdef HALO_DEVELOPER_FLAMES
@@ -1028,6 +1072,7 @@ static void render_window(
 		/* port: and every effect's (port/linux/game/render_enumerate.c) */
 		render_enumerate_effects();
 #endif
+		HALO2_HOOK_PARTICLES_END(rasterizer_target == _render_target_primary);
 		HALO_PERF_RENDER_PART(_halo_perf_render_transparent);
 		rasterizer_transparent_geometry_draw(TRUE);
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
@@ -1052,7 +1097,8 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_fog_screen();
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);
-		rasterizer_lens_flares_draw();
+		HALO2(HALO2_DRAW_LABEL("lens_flare_then_post", NULL))
+		rasterizer_lens_flares_draw(); HALO2_HOOK_BLOOM(rasterizer_target == _render_target_primary);
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		/* port: Stubbs mode's image effect over the 3D view
 		(port/linux/game/stubbs_image_effects.c) */
@@ -1082,6 +1128,7 @@ static void render_window(
 			rectangle2d bounds;
 
 			/* (the HUD in the interface's units: interface_draw_screen) */
+			HALO2(HALO2_DRAW_LABEL("hud", NULL))
 			interface_draw_screen();
 			rasterizer_screen_flash();
 			/* port: an OpenSauce map's post-processing after the HUD, and after
@@ -1428,6 +1475,9 @@ static void render_player_frame(
 		&rasterizer_frustum,
 		_render_target_primary,
 		has_mirror);
+	/* port: Halo 2 mode's APPEARANCE screen's turning player model over the
+	frame (port/linux/game/halo2/h2_menu.c) */
+	HALO2(void h2_menu_model_render(struct render_camera const *camera); h2_menu_model_render(&window->rasterizer_camera);)
 
 	return;
 }
@@ -1458,6 +1508,7 @@ void render_frame(
 	parameters.game_time_sec = (real)game_time_get() * (1.0f / TICKS_PER_SECOND);
 #endif
 	rasterizer_frame_begin(&parameters);
+	shield_look_update(); /* port: the shield look, one choice for every view of the frame */
 	rasterizer_windows_begin();
 
 	for (window_index = 0; window_index < window_count; window_index++)

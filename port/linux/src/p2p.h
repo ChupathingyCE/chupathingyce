@@ -78,6 +78,10 @@ enum
 	P2P_JOIN_NO_CONNECTION = 2,
 };
 int p2p_join_failure(void);
+/* hosting: how many players' joins failed since it was last asked (the
+host answered, and the tunnel never got through: a strict NAT on either
+side), and none until the next */
+int p2p_take_failed_joins(void);
 
 /* this machine's identifier, which its XNADDR carries (6 bytes) */
 const unsigned char *p2p_identifier(void);
@@ -318,6 +322,10 @@ struct p2p_listing
 	short bot_count;
 	/* the map's format (P2P_MAP_*), from the same stamp */
 	unsigned char map_format;
+	/* the title its host says in the same stamp (titles.h: 2 or 3), 0 when
+	it says none (a Halo 1 game, or the Shadowrun prototype's by its
+	engine) */
+	unsigned char title;
 	/* an OpenCE dedicated server's game, by its flags
 	(delta_compat_opence_server_listing): only a label in the lists */
 	unsigned char opence_server;

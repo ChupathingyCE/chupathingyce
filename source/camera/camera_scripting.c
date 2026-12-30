@@ -53,8 +53,8 @@ symbols in this file:
 #include "tag_files/tag_groups.h"
 #include "game/players.h" /* port: (scripted_camera_mark_cut) */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
-#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
-#include "opensauce_survey.h" /* port: port/linux/game/opensauce_survey.c */
+#include "opensauce.h" /* port: port/common/modes/opensauce/game/opensauce_map.c */
+#include "opensauce_survey.h" /* port: port/common/modes/opensauce/game/opensauce_survey.c */
 
 /* ---------- constants */
 
@@ -252,6 +252,26 @@ void scripted_camera_enable(
 	}
 	camera_script_globals.enabled = enabled;
 	camera_script_globals.first_update = TRUE;
+	return;
+}
+
+/* port: the scripted camera's animation, forgotten. These globals are not
+game state and outlive the map: the animation graph a level's last
+(camera_set_animation) named is a tag of that level. Stubbs's c10 turns the
+scripted camera on and sleeps before it sets a camera, so the camera's
+update read b30's animation graph in c10's tags and the game halted
+("expected tag group 'antr' but got 'snd!'"; the retail game has no such
+check and reads whatever tag is there). Stubbs mode forgets it when a map
+is let go (director_dispose_from_old_map); a Halo game is as it was. */
+void scripted_camera_forget_animation(
+	void)
+{
+	if (camera_script_globals.mode == _camera_script_mode_animation)
+	{
+		camera_script_globals.mode = NONE;
+		camera_script_globals.animation_graph_index = NONE;
+		camera_script_globals.animation_index = 0;
+	}
 	return;
 }
 
@@ -655,7 +675,7 @@ void scripted_camera_update(
 		result->flags &= ~FLAG(5);
 	}
 
-	switch (camera_script_globals.mode)
+	HALO2({ real_point3d h2_point; real_vector3d h2_forward, h2_up; real h2_field_of_view; if (h2_cinematics_camera_frame(&h2_point, &h2_forward, &h2_up, &h2_field_of_view)) { camera_script_globals.mode = _camera_script_mode_point; camera_script_globals.camera_point_index = NONE; camera_script_globals.relative_object_index = NONE; camera_script_globals.point = h2_point; camera_script_globals.forward = h2_forward; camera_script_globals.up = h2_up; camera_script_globals.field_of_view = h2_field_of_view; camera_script_globals.timer = 0.f; } }) switch (camera_script_globals.mode)
 	{
 	case _camera_script_mode_point:
 		if (camera_script_globals.relative_object_index != NONE)

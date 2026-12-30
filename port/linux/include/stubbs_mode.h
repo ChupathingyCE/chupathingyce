@@ -1,7 +1,7 @@
 /*
 STUBBS_MODE.H
 
-Stubbs the Zombie's maps as a preliminary mode (port/linux/game/stubbs_mode.c):
+Stubbs the Zombie's maps as a preliminary mode (port/common/modes/stubbs/game/stubbs_mode.c):
 whether it is on, and its maps' tags read as Halo's. Each part of the mode
 has a header and a file of its own, so work on one never touches another's:
 - stubbs_campaign.h: its levels and their order (stubbs_campaign.c);
@@ -37,6 +37,12 @@ and the game state's address (above the 2005 build's structure bsps) */
 unsigned long stubbs_mode_tag_cache_region_size(unsigned long halo_size);
 unsigned long stubbs_mode_tag_cache_offset(void);
 unsigned long stubbs_mode_game_state_base(unsigned long halo_base);
+
+/* port: whether Halo's own maps here (the data folder's maps\ui.map) are
+the Asia release's, asked once: the tag cache is then that release's
+larger one and the game state starts above it (physical_memory_map.h).
+Never in Stubbs or Shadowrun mode */
+boolean stubbs_mode_asia_maps(void);
 
 /* a line in debug.txt, in Stubbs mode only */
 void stubbs_mode_log(char const *format, ...);

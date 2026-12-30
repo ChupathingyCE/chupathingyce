@@ -61,7 +61,7 @@ SPV3 install in the data folder (assets_halo/spv3) at the first allocation, the 
 starts above that and the room for the port's conversions above it, and the
 part of the window past Custom Edition's own is mapped here; an OpenSauce
 map asking for its memory upgrades is read with it
-(port/linux/game/opensauce_maps.c). On the builds that read those maps, an
+(port/common/modes/opensauce/game/opensauce_maps.c). On the builds that read those maps, an
 OpenSauce maps folder does the same: assets_halo/os with a map in it, or an
 OpenSauce mod's own (assets_halo/<pack> with its ui.yelo). Without one, nothing moves */
 #include "posix.h"
@@ -74,6 +74,20 @@ typedef char verify_heap_above_opensauce_window[OPENSAUCE_TAG_CACHE_TOP + PLATFO
 	OPENSAUCE_HEAP_BASE ? 1 : -1];
 const char *platform_data_root(void);
 int platform_assets_folder(const char *root, const char *name, char *path, unsigned long size);
+const char *config_string(const char *name);
+int halo2_files_pick(const char *id, const char **set);
+int halo3odst_files_picked(void);
+
+/* whether this run starts Halo 2, Halo 3 or ODST (game.pack_menus, as
+halo2_mode.c reads it; halo2_files.c, which reads no files for it). Their
+memory is their own: an SPV3 or OpenSauce install beside their files maps
+nothing and leaves the texture cache its standard size, whose 704 MB with
+the window left Halo 3 too little contiguous memory to start its
+rasterizer. A run starts one game; picking another starts the game again */
+static int heap_ark_game_picked(void)
+{
+	return halo2_files_pick(config_string("game.pack_menus"), NULL) || halo3odst_files_picked();
+}
 
 /* whether name starts with prefix (count characters of it, all when
 count < 0), in any case */
@@ -211,7 +225,7 @@ static BOOL heap_initialize(void)
 		char on_disk[64];
 		const char *root = platform_data_root();
 
-		if (root && root[0] && heap_opensauce_folder(root, on_disk, sizeof(on_disk)))
+		if (root && root[0] && !heap_ark_game_picked() && heap_opensauce_folder(root, on_disk, sizeof(on_disk)))
 		{
 			void *window = xbox_pointer(XBOX_HEAP_BASE);
 
@@ -355,7 +369,7 @@ size_t xbox_heap_used(void)
 #ifndef HALO_WINDOW_TRANSLATED
 /* port: MCC maps are linked to their own tag addresses, 0x50000000 for
 MCC's tools, inside the heap's range: the heap leaves that window to them
-(port/linux/src/mcc_memory.c), stepping over it as it grows, from the first
+(port/common/mcc/host/mcc_memory.c), stepping over it as it grows, from the first
 MCC map on for the rest of the run. FALSE when the heap has used the window
 already, or another is held */
 BOOL xbox_heap_reserve_window(unsigned int address, unsigned int size)
@@ -377,6 +391,40 @@ BOOL xbox_heap_reserve_window(unsigned int address, unsigned int size)
 	return result;
 }
 
+#endif
+
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+/* port: the texture cache's size (halo_port_capacity.h): the larger with
+OpenSauce's tag window mapped, which the heap decides as it starts, so it is
+started here if nothing has started it yet; decided once, before the cache is
+made, and the same for the rest of the run */
+static unsigned long heap_texture_cache_size, heap_texture_cache_standard_size;
+
+unsigned long xbox_heap_texture_cache_size(unsigned long standard, unsigned long opensauce)
+{
+	if (!heap_texture_cache_size)
+	{
+		pthread_mutex_lock(&heap_lock);
+		if (!heap_texture_cache_size)
+		{
+			heap_initialize();
+			heap_texture_cache_standard_size = standard;
+			heap_texture_cache_size = opensauce_tag_window ? opensauce : standard;
+		}
+		pthread_mutex_unlock(&heap_lock);
+	}
+	return heap_texture_cache_size;
+}
+
+/* the standard size after all, when the system would not give the larger
+(physical_memory_map.c): FALSE if it was the standard already */
+int xbox_heap_texture_cache_size_standard(void)
+{
+	if (!heap_texture_cache_size || heap_texture_cache_size == heap_texture_cache_standard_size)
+		return FALSE;
+	heap_texture_cache_size = heap_texture_cache_standard_size;
+	return TRUE;
+}
 #endif
 
 void *xbox_heap_allocate(size_t size, BOOL zero)

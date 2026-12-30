@@ -243,6 +243,7 @@ symbols in this file:
 #include "main/console.h"
 #endif
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "stubbs_functions.h" /* port: port/common/modes/stubbs/game/stubbs_functions.c */
 
 #undef COLLISIONS_EXTERNAL_COLLISION_TEST_LINE
 #undef REAL_MATH_EXTERNAL_NORMALIZE3D
@@ -1207,6 +1208,8 @@ void ai_update_team_status(
 			struct unit_datum *unit = unit_get(prop->unit_index);
 
 			prop->team_index = unit->object.owner_team_index;
+			/* port: (Stubbs mode) the team a disguise shows this actor */
+			prop->team_index = stubbs_functions_prop_team(actor_iterator.index, prop->unit_index, prop->team_index);
 			prop->enemy = game_team_is_enemy(
 				actor->meta.team_index,
 				prop->team_index);
@@ -2356,7 +2359,7 @@ short ai_test_line_of_sight(
 	if (test_line_of_fire)
 		SET_FLAG(collision_flags, _collision_test_ignore_breakable_surfaces_bit, TRUE);
 	else
-		SET_FLAG(collision_flags, _collision_test_ignore_two_sided_surfaces_bit, TRUE);
+		SET_FLAG(collision_flags, _collision_test_ignore_two_sided_surfaces_bit, TRUE); HALO2({ extern boolean h2_rules_level(void); static int h2_surfaces = -1; if (h2_surfaces < 0) h2_surfaces = getenv("HALO_H2_AI_LOS_SURFACES") && atoi(getenv("HALO_H2_AI_LOS_SURFACES")) != 0; if (h2_surfaces && h2_rules_level_fast() && !(game_connection() == _game_connection_local && ai_debug.fast_los)) { SET_FLAG(collision_flags, _collision_test_ignore_two_sided_surfaces_bit, FALSE); SET_FLAG(collision_flags, _collision_test_ignore_invisible_surfaces_bit, TRUE); SET_FLAG(collision_flags, _collision_test_media_bit, TRUE); } })
 
 	if (ignore_vehicles)
 		SET_FLAG(collision_flags, _collision_test_objects_vehicles_bit, FALSE);
@@ -3112,3 +3115,14 @@ static void ai_place_pending_mounted_weapons(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port (h2_ai.c): whether the AI runs - ai_enable's */
+boolean ai_globals_ai_active_get(
+	void)
+{
+	return ai_globals && ai_globals->ai_active;
+}
+
+#endif

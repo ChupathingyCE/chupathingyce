@@ -10,8 +10,9 @@ The maps' titles are set in a commercial typeface. There are two sets of
 pictures, which display.title_font chooses between (SETS):
 - classic (port/assets/titles): Chupathingy Titles
   (port/assets/fonts/ChupathingyTitles-Regular.ttf, SIL Open Font License),
-  Roger White's public-domain Newtown respaced to set them as the maps do
-  (tools/title_font.py), each letter where the old one is;
+  Aaron Summers' public-domain Halo Classic Title, a recreation of the
+  maps' title lettering (tools/title_font.py), each letter where the old
+  one is;
 - cyborg (port/assets/titles_cyborg): Cyborg Interface Gothic, the menus'
   text's font (by fizzy, SIL Open Font License), at its own even spacing,
   the text as a whole where the old text is.
@@ -31,7 +32,7 @@ unevenly, so its words are tracked as its letters are). A selected menu
 item uses its unselected picture's layout (the same letters, read more
 surely). titles.json records where each letter went, which
 tools/title_font.py's spacing is measured from, and the title tool
-(port/linux/src/title_tool.c) places its letters by: with display.title_font
+(port/common/ui/host/title_tool.c) places its letters by: with display.title_font
 = "halo" it makes the "from_files" titles (from_files) on the player's
 machine from the player's own ui.map, in its own lettering, which is never
 shipped as a font or as pictures.
@@ -146,7 +147,7 @@ BACKGROUNDS = {
 
 
 def from_files(tag: str) -> bool:
-    """Whether the title tool (port/linux/src/title_tool.c,
+    """Whether the title tool (port/common/ui/host/title_tool.c,
     display.title_font = "halo") makes the title from the player's own
     ui.map: the screens' headers, a bright text on a dark plate (the main
     menu's items, in a glow or flat, and the carnage report's panel, are
@@ -185,6 +186,18 @@ def fit_glow(image: np.ndarray, mask: np.ndarray) -> tuple:
         if best is None or error < best[0]:
             best = (error, sigma, gain)
     return best[1], best[2]
+
+
+def edge_fade(shape: tuple, reach: float) -> np.ndarray:
+    """What a glow is multiplied by to end at its picture's edges: nothing in
+    the first and last rows and columns, rising to all of it reach pixels in.
+    The maps' own glows end so (a main menu item's text is 7 texels from the
+    top of its picture, nearer than its glow reaches); a blur alone is cut
+    off there, which shows as a hard line above the text."""
+    rows = np.minimum(np.arange(shape[0]), np.arange(shape[0])[::-1])
+    columns = np.minimum(np.arange(shape[1]), np.arange(shape[1])[::-1])
+    reach = max(reach, 1.0)
+    return np.clip(np.minimum.outer(rows, columns) / reach, 0, 1)
 
 
 def fill_in(image: np.ndarray, mask: np.ndarray) -> np.ndarray:
@@ -591,6 +604,8 @@ def build_title(bitmap: dict, text: str, scale: int, layout=None, region=None, s
         sigma, gain = fit_glow(image, mask)
         glow_colour = np.median(image[~edge & (image[..., 3] > 32)][:, :3].astype(float), axis=0)
         glow = np.minimum(1, gain * ndimage.gaussian_filter(letters, sigma * scale))
+        # (ended at the picture's edges, not cut off there, #1101)
+        glow *= edge_fade(glow.shape, sigma * scale)
         background = np.concatenate([np.broadcast_to(glow_colour, glow.shape + (3,)), glow[..., None] * 255], axis=-1)
     else:
         # the background (the plate) with the old text and its edge filled in

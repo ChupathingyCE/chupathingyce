@@ -3,7 +3,7 @@ STUBBS_TAGS_FUZZ.C
 
 libFuzzer's entry for Stubbs the Zombie's tags (tools/test_host_fuzz.py
 builds it, target stubbs_tags): Stubbs mode rewrites a Stubbs map's tags in
-Halo's layouts (port/linux/game/stubbs_mode.c, stubbs_mode_convert_tags)
+Halo's layouts (port/common/modes/stubbs/game/stubbs_mode.c, stubbs_mode_convert_tags)
 before the tag validator has looked at them, so it must keep to the tag data
 it is given whatever the tags say. The input is the tag data, its tag
 header first, linked at Stubbs's tag cache (0x8038B000), in an allocation of
@@ -52,6 +52,9 @@ void *system_calloc(int count, int size)
 }
 void system_free(void *p) { free(p); }
 void error(short priority, const char *format, ...) { (void)priority; (void)format; }
+void platform_log(const char *format, ...) { (void)format; }
+/* (the Asia release's check reads the data folder's ui.map: none here) */
+FILE *halo_linux_fopen(const char *path, const char *mode) { (void)path; (void)mode; return NULL; }
 int halo_linux_vsnprintf(char *buffer, size_t count, const char *format, va_list arguments)
 {
 	return vsnprintf(buffer, count, format, arguments);

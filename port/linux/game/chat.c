@@ -247,6 +247,11 @@ static struct
 	/* (whether OpenCE machines may chat; set: a dedicated server's) */
 	boolean host_legacy_set;
 	boolean host_legacy;
+	/* the host repeats the announcer's multi-kills and sprees in the chat
+	(set: a dedicated server's chat_announcer; else a player's host's
+	network.chat_announcer) */
+	boolean host_announcer_set;
+	boolean host_announcer;
 	/* (seconds a player's chat pauses past the rate; set: a dedicated
 	server's) */
 	boolean host_cooldown_set;
@@ -270,6 +275,7 @@ static struct
 	struct opence_welcome opence_welcome;
 #endif
 	int (*moderator_check)(int machine_index);
+	int (*op_check)(int machine_index, int slot, char const *text, int length);
 	/* the part played last frame (a new game starts the log's state again) */
 	int role;
 	/* debug.chat_test: where its script is, and when it started */
@@ -958,17 +964,31 @@ static int route(struct delta_wire_chat_line const *line, short speaker_team, bo
 	return sent;
 }
 
-/* the host's word on a line of a machine's player, and the line sent on */
-static int host_line(int machine_index, int scope, char const *text, int length)
+/* the host's word on a line of a machine's player (speaker: the one of its
+players who said it, by their place in the network game's list, as OpenCE's
+lines name a split screen's speaker; NONE, or not one of the machine's: its
+first player), and the line sent on */
+static int host_line(int machine_index, long speaker, int scope, char const *text, int length)
 {
 	struct network_game *game = chat_game();
-	long player = machine_player(game, machine_index);
+	long player = game && speaker >= 0 && speaker < HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
+		network_player_is_valid(&game->players[speaker]) && game->players[speaker].machine_index == machine_index ?
+		speaker : machine_player(game, machine_index);
 	boolean teams = game_teams(game);
 	struct delta_wire_chat_line line;
 	int blocked = 0, reason;
+	int op = CHAT_OP_LINE_PLAIN;
 
 	if (player == NONE)
 		return _delta_chat_refused_off;
+	/* a dedicated server's OPs (server_commands.c): "!op <code>" and their
+	commands, which nobody hears (not even the scripts), and their tag */
+	if (chat.op_check)
+		op = chat.op_check(machine_index, (int)player, text, length);
+	if (op == CHAT_OP_LINE_TAKEN)
+		return _delta_chat_refused_none;
+	if (op == CHAT_OP_LINE_REFUSED)
+		return _delta_chat_refused_blocked;
 	/* the dedicated server's Lua scripts' EVENT_CHAT, and their commands (a
 	line beginning with a slash or a backslash, which nobody hears): lua_sapp.c */
 	if (!lua_sapp_chat(player, scope, text, length))
@@ -986,8 +1006,21 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 	line.speaker_player = (unsigned char)player;
 	line.name_length = wide_to_utf8(game->players[player].name, NUMBEROF(game->players[player].name), line.name,
 		(int)sizeof(line.name));
-	line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE);
-	csmemcpy(line.text, text, line.length);
+	if (op == CHAT_OP_LINE_TAGGED)
+	{
+		static char const tag[] = "[OP] ";
+		int tag_length = (int)sizeof(tag) - 1;
+
+		csmemcpy(line.text, tag, tag_length);
+		line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE - tag_length);
+		csmemcpy(line.text + tag_length, text, line.length);
+		line.length += tag_length;
+	}
+	else
+	{
+		line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE);
+		csmemcpy(line.text, text, line.length);
+	}
 	route(&line, player_team(game, player), teams);
 	return _delta_chat_refused_none;
 }
@@ -995,7 +1028,7 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 static int hook_say(void *context, int machine_index, int scope, char const *text, int length)
 {
 	(void)context;
-	return host_line(machine_index, scope, text, length);
+	return host_line(machine_index, NONE, scope, text, length);
 }
 
 static struct delta_peer_chat_host const chat_host = { NULL, hook_say };
@@ -1237,6 +1270,23 @@ int chat_host_legacy(void)
 #endif
 }
 
+void chat_host_set_announcer(int on)
+{
+	chat.host_announcer_set = TRUE;
+	chat.host_announcer = on != 0;
+}
+
+int chat_host_announcer(void)
+{
+	if (chat.host_announcer_set)
+		return chat.host_announcer;
+#ifndef HALO_SERVER
+	return config_boolean("network.chat_announcer");
+#else
+	return FALSE;
+#endif
+}
+
 int chat_host_mode(void)
 {
 	return chat.host_set || delta_peer_game_role() == 2 ? chat.host_mode : _delta_chat_mode_on;
@@ -1245,6 +1295,11 @@ int chat_host_mode(void)
 int chat_host_filter(void)
 {
 	return chat.host_set || delta_peer_game_role() == 2 ? chat.host_filtering : TRUE;
+}
+
+void chat_set_op_check(int (*check)(int machine_index, int slot, char const *text, int length))
+{
+	chat.op_check = check;
 }
 
 void chat_set_moderator_check(int (*check)(int machine_index))
@@ -1315,10 +1370,56 @@ int chat_host_notice(int machine_index, char const *text)
 	return 0;
 }
 
+/* (the host) the server's line to every Chupathingy machine of the game
+and this one's own player, and the host's notice to each OpenCE machine
+with a player in it (once a machine). 1 if anyone was told */
+int chat_host_say_everyone(char const *text)
+{
+	boolean told[MACHINES];
+	struct data_iterator iterator;
+	struct player_datum *player;
+	int said;
+
+	if (!text || game_connection() != _game_connection_network_server || !player_data)
+		return 0;
+	said = chat_server_say(text);
+	csmemset(told, 0, sizeof(told));
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		short machine = player->network_player_data.machine_index;
+
+		if (machine >= 0 && machine < MACHINES && !told[machine])
+		{
+			told[machine] = TRUE;
+			if (chat_host_notice_to_machine(machine, text))
+				said = 1;
+		}
+	}
+	return said;
+}
+
+int chat_host_announce(char const *text)
+{
+	return chat_host_announcer() ? chat_host_say_everyone(text) : 0;
+}
+
 #else
 /* (a console never hosts on Delta: its lines go to the host, and a
 dedicated server's settings are not its) */
 int chat_server_say(char const *text)
+{
+	(void)text;
+	return 0;
+}
+
+int chat_host_say_everyone(char const *text)
+{
+	(void)text;
+	return 0;
+}
+
+int chat_host_announce(char const *text)
 {
 	(void)text;
 	return 0;
@@ -1416,7 +1517,12 @@ static void bridge_up(long machine_index, void const *entry, int size)
 		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
 			line.text, length, &paused);
 		if (!reason)
-			reason = host_line(machine, scope, line.text, length);
+		{
+			struct player_datum *speaker = distributed_player((short)line.player);
+
+			reason = host_line(machine, speaker ? speaker->network_player_data.player_list_index : NONE, scope,
+				line.text, length);
+		}
 	}
 	if (reason)
 	{
@@ -1556,7 +1662,7 @@ static void bridge_lobby_up(long machine_index, void const *entry, int size)
 		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
 			line.text, length, &paused);
 		if (!reason)
-			reason = host_line(machine, scope, line.text, length);
+			reason = host_line(machine, line.player, scope, line.text, length);
 	}
 	if (reason)
 	{
@@ -1827,7 +1933,7 @@ static boolean command(char const *text, int length, int role)
 		else if (machine == NONE)
 			note("No one here by that name");
 		else if (delta_peer_game_role() != 2)
-			note("Mutes need Delta on");
+			note("Can't mute in this game");
 		else
 		{
 			if (minutes > 24 * 60)
@@ -1847,7 +1953,7 @@ static boolean command(char const *text, int length, int role)
 	}
 #endif
 	(void)role;
-	note("Only the host can mute players. Mute one for yourself in the chat log.");
+	note("Only the host can do that.");
 	return TRUE;
 }
 
@@ -1870,7 +1976,7 @@ static void say(short scope, char const *text, int length)
 #ifdef CHAT_HOST
 	if (role == 2)
 	{
-		int reason = host_line(network_game_client_get_local_machine_index(), scope, text, length);
+		int reason = host_line(network_game_client_get_local_machine_index(), NONE, scope, text, length);
 
 		if (reason)
 			note(refusal_text(reason, scope, 0));
@@ -2115,6 +2221,67 @@ static boolean chat_shadowrun_menu_up(void)
 #endif
 }
 
+/* whether Halo 2's or Halo 3's own menus are up for the first player (a
+pause, its screens and dialogs, a lobby, a postgame report): their rows are
+moved through with the d-pad (halo2_mode.c). Never in Halo 1 */
+static boolean chat_title_menu_up(void)
+{
+#ifdef HALO_HALO2
+	extern int halo2_mode_menu_takes_pad(void);
+
+	return halo2_mode_menu_takes_pad() != 0;
+#else
+	return FALSE;
+#endif
+}
+
+/* the button chat.quick_all_button names, held as D-pad down sends a
+quick line in a team game to send it to everyone (#1339): NONE when it is
+"off" (the default) or names none. Back shows the scores as it is held,
+White and Black do their own as they are pressed */
+static short quick_all_button(void)
+{
+	char const *name = config_string("chat.quick_all_button");
+
+	if (!name)
+		return NONE;
+	if (!strcmp(name, "back"))
+		return _gamepad_binary_button_back;
+	if (!strcmp(name, "white"))
+		return _gamepad_analog_button_white;
+	if (!strcmp(name, "black"))
+		return _gamepad_analog_button_black;
+	return NONE;
+}
+
+/* whom a quick line goes to: a team game's team, unless the button that
+sends it to everyone (quick_all_button) is held; everyone otherwise */
+static short quick_scope(
+	boolean teams,
+	short all_button,
+	struct gamepad_state const *pad)
+{
+	if (!teams)
+		return _delta_chat_scope_all;
+	if (all_button != NONE && pad && pad->buttons[all_button])
+		return _delta_chat_scope_all;
+	return _delta_chat_scope_team;
+}
+
+/* the quick line's hint: how to send it, and to whom */
+static char const *quick_hint(void)
+{
+	if (!game_teams(chat_game()))
+		return "D-pad down: send";
+	switch (quick_all_button())
+	{
+	case _gamepad_binary_button_back: return "D-pad down: team, with Back: all";
+	case _gamepad_analog_button_white: return "D-pad down: team, with White: all";
+	case _gamepad_analog_button_black: return "D-pad down: team, with Black: all";
+	}
+	return "D-pad down: team";
+}
+
 static void quick_buttons(void)
 {
 	struct gamepad_state const *pad;
@@ -2166,7 +2333,7 @@ static void quick_buttons(void)
 	}
 	else if (chat.quick_shown)
 	{
-		short scope = game_teams(chat_game()) ? _delta_chat_scope_team : _delta_chat_scope_all;
+		short scope = quick_scope(game_teams(chat_game()), quick_all_button(), pad);
 
 		chat.quick_shown = FALSE;
 		if (may_talk(scope))
@@ -2389,7 +2556,7 @@ void chat_update(void)
 			typing_keys();
 		else if (chat.log_open)
 			log_keys();
-		else if (ui_widgets_take_input() || chat_shadowrun_menu_up())
+		else if (ui_widgets_take_input() || chat_shadowrun_menu_up() || chat_title_menu_up())
 		{
 			/* (a menu's input: the pause menu's and Game Setup's rows are
 			moved through with the d-pad and the arrow keys, the quick
@@ -2446,6 +2613,14 @@ enum
 	/* the lines' left edge, and their bottom above the screen's bottom (in
 	the HUD's units: the motion sensor's left edge, and above its top) */
 	CHAT_LEFT = 4,
+	/* over the carnage report: below its rule (its prompt's line starts at
+	410), from its left to short of its prompt, up from the window's
+	bottom */
+	CHAT_REPORT_LEFT = 24,
+	CHAT_REPORT_RIGHT = 300,
+	CHAT_REPORT_GAP = 12,
+	CHAT_REPORT_TOP = 410,
+	CHAT_REPORT_ABOVE_BOTTOM = 8,
 	CHAT_ABOVE_BOTTOM = 92,
 	/* the lines end this short of the screen's middle */
 	CHAT_SHORT_OF_MIDDLE = 32,
@@ -2562,6 +2737,119 @@ static void entry_words(struct chat_entry const *entry, wchar_t *name, int size)
 	name[length] = 0;
 }
 
+/* ---------- Quake colors (#2974)
+
+Chimera's color codes in names and lines, as its players write them: "^"
+and a character, "^1" red to "^9" grey (Quake III Arena's), then Enemy
+Territory's and Halo's own and a 52-color palette on the letters; "^;" back
+to the line's own color, "^^" a "^". A code lasts to the next or the end of
+the name or the line. With chat.colors off they are drawn in the line's own
+colors, and the codes are left out either way; a player of a game that
+doesn't read them sees them as they were written. The codes and their
+colors are Chimera's (src/chimera/output/color_codes, GPL-3.0), by
+SnowyMouse and Aerocatia. */
+
+static struct
+{
+	char code;
+	unsigned long rgb;
+} const quake_colors[] =
+{
+	{ '0', 0x000000 }, { '1', 0xFF0000 }, { '2', 0x00FF00 }, { '3', 0xFFFF00 }, { '4', 0x0000FF }, { '5', 0x00FFFF },
+	{ '6', 0xFF00FF }, { '7', 0xFFFFFF }, { '8', 0xFF7F00 }, { '9', 0x7F7F7F }, { ')', 0xFF0033 }, { '!', 0xFF9919 },
+	{ '@', 0x7F3F00 }, { '#', 0x7F007F }, { '$', 0x007FFF }, { '%', 0x7F00FF }, { '&', 0x3399CC }, { '*', 0xB21919 },
+	{ '(', 0x006633 }, { '-', 0x999933 }, { '_', 0xCC9933 }, { '=', 0x007F7F }, { '+', 0xFFFF7F }, { '|', 0x7F0000 }, { '\\', 0xCCFFCC },
+	{ ':', 0x00007F }, { '[', 0x2895FF }, { '{', 0x0D3667 }, { ']', 0xCCCCCC }, { '}', 0x45494F }, { '\'', 0xB2B2B2 },
+	{ '"', 0xFF4CFF }, { '<', 0x994C4C }, { ',', 0xFFB2B2 }, { '>', 0x4C4C99 }, { '.', 0xB2B2FF }, { '?', 0x75BAFF },
+	{ '/', 0xDBFFFF }, { 'Q', 0x7C7C7C }, { 'q', 0xBCBCBC }, { 'W', 0x0000FC }, { 'w', 0x0078F8 }, { 'E', 0x0000BC },
+	{ 'e', 0x0058F8 }, { 'R', 0x4428BC }, { 'r', 0x6844FC }, { 'T', 0x940084 }, { 't', 0xD800CC }, { 'Y', 0xA80020 },
+	{ 'y', 0xE40058 }, { 'U', 0xA81000 }, { 'u', 0xF83800 }, { 'I', 0x881400 }, { 'i', 0xE45C10 }, { 'O', 0x503000 },
+	{ 'o', 0xAC7C00 }, { 'P', 0x007800 }, { 'p', 0x00B800 }, { 'A', 0x006800 }, { 'a', 0x00A800 }, { 'S', 0x005800 },
+	{ 's', 0x00A844 }, { 'D', 0x004058 }, { 'd', 0x008888 }, { 'F', 0x3CBCFC }, { 'f', 0xA4E4FC }, { 'G', 0x6888FC },
+	{ 'g', 0xB8B8F8 }, { 'H', 0x9878F8 }, { 'h', 0xD8B8F8 }, { 'J', 0xF878F8 }, { 'j', 0xF8B8F8 }, { 'K', 0xF85898 },
+	{ 'k', 0xF8A4C0 }, { 'L', 0xF87858 }, { 'l', 0xF0D0B0 }, { 'Z', 0xFCA044 }, { 'z', 0xFCE0A8 }, { 'X', 0xF8B800 },
+	{ 'x', 0xF8D878 }, { 'C', 0xB8F818 }, { 'c', 0xD8F878 }, { 'V', 0x58D854 }, { 'v', 0xB8F8B8 }, { 'B', 0x58F898 },
+	{ 'b', 0xB8F8D8 }, { 'N', 0x00E8D8 }, { 'n', 0x00FCFC }, { 'M', 0x787878 }, { 'm', 0xF8D8F8 },
+};
+
+/* a code's color (its alpha the line's): FALSE for "^;" and a character
+that isn't one, which draw in the line's own */
+static boolean quake_color(byte code, real alpha, real_argb_color *color)
+{
+	short index;
+
+	for (index = 0; code && index < (short)NUMBEROF(quake_colors); index++)
+	{
+		if ((byte)quake_colors[index].code == code)
+		{
+			color->alpha = alpha;
+			color->red = (real)((quake_colors[index].rgb >> 16) & 0xFF) / 255.0f;
+			color->green = (real)((quake_colors[index].rgb >> 8) & 0xFF) / 255.0f;
+			color->blue = (real)(quake_colors[index].rgb & 0xFF) / 255.0f;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* a name part's colors (colored_text's): its " (mod)" and ": " after the
+name in the line's own */
+static void name_suffix_plain(wchar_t const *name, byte *codes, long length)
+{
+	static wchar_t const *const suffixes[] = { L": ", L" (mod)" };
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(suffixes); index++)
+	{
+		long count = 0, at;
+
+		while (suffixes[index][count])
+			count++;
+		for (at = 0; at < count && length >= count && name[length - count + at] == suffixes[index][at]; at++)
+			;
+		if (at < count)
+			continue;
+		for (at = length - count; at < length; at++)
+			codes[at] = 0;
+		length -= count;
+	}
+}
+
+/* text without its color codes into out (size of it, ended), and the code
+each of its characters is drawn in into codes (0: the line's own; all 0 with
+chat.colors off). Its length */
+static long colored_text(wchar_t const *text, wchar_t *out, byte *codes, long size)
+{
+	boolean colors = config_boolean("chat.colors");
+	byte code = 0;
+	long length = 0;
+
+	for (; text && *text && length < size - 1; text++)
+	{
+		if (text[0] == L'^' && text[1] == L'^')
+			text++;
+		else if (text[0] == L'^' && text[1])
+		{
+			text++;
+			code = *text == L';' || *text > 0x7E ? 0 : (byte)*text;
+			continue;
+		}
+		out[length] = *text;
+		if (codes)
+			codes[length] = colors ? code : 0;
+		length++;
+	}
+	out[length] = 0;
+	return length;
+}
+
+/* (#2974) a name without its color codes, as chat shows it: the lobby's,
+the scoreboard's and the kill feed's. Its length */
+long chat_plain_name(wchar_t const *name, wchar_t *out, long size)
+{
+	return colored_text(name, out, NULL, size);
+}
+
 /* the parts of an entry's line, each in its own color */
 enum
 {
@@ -2599,6 +2887,59 @@ static short text_width(wchar_t const *text, long first, long count)
 	return cursor.x0;
 }
 
+/* (#2974) whether a name has a color to draw (chat.colors on, and a code
+in it that names one) */
+boolean chat_name_colored(wchar_t const *name)
+{
+	wchar_t plain[WHOLE_LENGTH];
+	byte codes[NUMBEROF(plain)];
+	long count = colored_text(name, plain, codes, NUMBEROF(plain)), index;
+	real_argb_color color;
+
+	for (index = 0; index < count; index++)
+	{
+		if (quake_color(codes[index], 1.0f, &color))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (#2974) a name with its codes drawn from bounds' left (centered: in its
+middle) in the font set
+(draw_string_set_draw_mode's, the line's), each run in its color and the
+rest in color - as chat draws its lines' runs */
+void chat_draw_name(rectangle2d const *bounds, long font_index, real_argb_color const *color, wchar_t const *name,
+	boolean centered)
+{
+	wchar_t plain[WHOLE_LENGTH];
+	byte codes[NUMBEROF(plain)];
+	long count = colored_text(name, plain, codes, NUMBEROF(plain)), index, run;
+	short lead, left = bounds->x0;
+
+	draw_string_set_draw_mode(font_index, NONE, 0, 0, color);
+	lead = (short)(2 * text_width(L"aa", 0, 1) - text_width(L"aa", 0, 2));
+	/* (centered: its middle at the bounds' middle) */
+	if (centered)
+		left = (short)((bounds->x0 + bounds->x1) / 2 - text_width(plain, 0, count) / 2);
+	for (index = 0; index < count; index = run)
+	{
+		wchar_t buffer[NUMBEROF(plain)];
+		rectangle2d drawn = *bounds;
+		real_argb_color shown = *color;
+
+		for (run = index; run < count && codes[run] == codes[index]; run++)
+			;
+		quake_color(codes[index], color->alpha, &shown);
+		csmemcpy(buffer, plain + index, (run - index) * sizeof(wchar_t));
+		buffer[run - index] = 0;
+		drawn.x0 = (short)(left + MAX(0, text_width(plain, 0, index) - (index ? lead : 0)));
+		drawn.x1 = (short)MAX(bounds->x1, drawn.x0 + 1);
+		draw_string_set_draw_mode(font_index, NONE, 0, 0, &shown);
+		rasterizer_draw_unicode_string(&drawn, NULL, NULL, 0, buffer);
+	}
+	draw_string_set_draw_mode(font_index, NONE, 0, 0, color);
+}
+
 /* where the line from first breaks to fit width: past its last whole word
 that fits (a word too long for a line alone, where it reaches the edge) */
 static long line_break(wchar_t const *text, long first, long length, short width)
@@ -2634,27 +2975,47 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 {
 	wchar_t name[NAME_LENGTH + 16];
 	wchar_t whole[WHOLE_LENGTH];
+	wchar_t plain[WHOLE_LENGTH];
 	byte part[WHOLE_LENGTH];
+	/* (each character's Quake color code: colored_text) */
+	byte code[WHOLE_LENGTH];
+	byte plain_codes[WHOLE_LENGTH];
 	long breaks[16];
 	real_argb_color colors[NUMBER_OF_PARTS];
 	short width = (short)(area->x1 - area->x0);
-	short line_count = 0, line, top, pass;
-	long index, length = 0;
+	short line_count = 0, line, top, pass, lead;
+	long index, count, length = 0;
 
 	entry_words(entry, name, NUMBEROF(name));
-	for (index = 0; name[index] && length < WHOLE_LENGTH - 2; index++)
+	count = colored_text(name, plain, plain_codes, NUMBEROF(plain));
+	name_suffix_plain(plain, plain_codes, count);
+	for (index = 0; index < count && length < WHOLE_LENGTH - 2; index++)
 	{
 		part[length] = _part_name;
-		whole[length++] = name[index];
+		code[length] = plain_codes[index];
+		whole[length++] = plain[index];
 	}
-	for (index = 0; entry->text[index] && length < WHOLE_LENGTH - 2; index++)
+	/* (the line being typed as it is typed, its codes shown) */
+	if (caret)
 	{
-		part[length] = entry->masked && entry->text[index] == L'*' ? _part_stars : _part_text;
-		whole[length++] = entry->text[index];
+		for (count = 0; entry->text[count] && count < (long)NUMBEROF(plain) - 1; count++)
+		{
+			plain[count] = entry->text[count];
+			plain_codes[count] = 0;
+		}
+	}
+	else
+		count = colored_text(entry->text, plain, plain_codes, NUMBEROF(plain));
+	for (index = 0; index < count && length < WHOLE_LENGTH - 2; index++)
+	{
+		part[length] = entry->masked && plain[index] == L'*' ? _part_stars : _part_text;
+		code[length] = plain_codes[index];
+		whole[length++] = plain[index];
 	}
 	if (caret)
 	{
 		part[length] = _part_caret;
+		code[length] = 0;
 		whole[length++] = L'_';
 	}
 	whole[length] = 0;
@@ -2671,6 +3032,9 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 
 	/* (its lines: where each starts) */
 	draw_string_set_draw_mode(font_index, NONE, 0, 0, &colors[_part_text]);
+	/* (the font's leading width: the room a string drawn starts with, which
+	a measured width counts once) */
+	lead = (short)(2 * text_width(L"aa", 0, 1) - text_width(L"aa", 0, 2));
 	for (index = 0; index < length && line_count < (short)NUMBEROF(breaks); )
 	{
 		breaks[line_count++] = index;
@@ -2691,12 +3055,17 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 		{
 			wchar_t buffer[WHOLE_LENGTH];
 			rectangle2d bounds = *area;
+			real_argb_color color = colors[part[index]];
 
-			for (run = index; run < end && part[run] == part[index]; run++)
+			for (run = index; run < end && part[run] == part[index] && code[run] == code[index]; run++)
 				;
+			quake_color(code[index], color.alpha, &color);
 			csmemcpy(buffer, whole + index, (run - index) * sizeof(wchar_t));
 			buffer[run - index] = 0;
-			bounds.x0 = (short)(area->x0 + text_width(whole, breaks[line], index - breaks[line]));
+			/* (each run drawn starts its own leading: the run's place is
+			the width before it less the line's own) */
+			bounds.x0 = (short)(area->x0 + MAX(0, text_width(whole, breaks[line], index - breaks[line]) -
+				(index > breaks[line] ? lead : 0)));
 			bounds.x1 = (short)MAX(area->x1, bounds.x0 + 1);
 			bounds.y0 = (short)(top + line * line_height);
 			bounds.y1 = (short)(bounds.y0 + line_height);
@@ -2704,7 +3073,7 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 			{
 				real_argb_color shadow = *global_real_argb_black;
 
-				shadow.alpha = colors[part[index]].alpha * CHAT_SHADOW_ALPHA;
+				shadow.alpha = color.alpha * CHAT_SHADOW_ALPHA;
 				bounds.x0++;
 				bounds.x1++;
 				bounds.y0++;
@@ -2712,7 +3081,7 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 				draw_string_set_draw_mode(font_index, NONE, 0, 0, &shadow);
 			}
 			else
-				draw_string_set_draw_mode(font_index, NONE, 0, 0, &colors[part[index]]);
+				draw_string_set_draw_mode(font_index, NONE, 0, 0, &color);
 			draw_string_set_indents(0, 0);
 			rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, buffer);
 		}
@@ -2720,7 +3089,33 @@ static short draw_entry(long font_index, short line_height, struct chat_entry co
 	return top;
 }
 
+/* whether the carnage report is up: the scores coming up, then shown
+(game_engine_post_rasterize_post_game draws it over the HUD) */
+static boolean carnage_report_up(void)
+{
+	return game_engine_running() && game_engine_postgame_mode() >= 2;
+}
+
+static void draw_lines(short local_player_index, boolean report);
+
 void chat_draw(short local_player_index)
+{
+	/* (the carnage report covers the HUD: chat_draw_report draws them over
+	it instead) */
+	if (!carnage_report_up())
+		draw_lines(local_player_index, FALSE);
+}
+
+void chat_draw_report(void)
+{
+	if (carnage_report_up())
+		draw_lines(local_player_get_next(NONE), TRUE);
+}
+
+/* the lines over the HUD (the lower left, above the motion sensor, short of
+the middle), or over the carnage report (below its rule, left of its
+prompt, where it draws nothing) */
+static void draw_lines(short local_player_index, boolean report)
 {
 	long font_index = hud_get_font_index();
 	struct font_header *font;
@@ -2733,8 +3128,8 @@ void chat_draw(short local_player_index)
 
 	/* (not over a menu: the pause menu, the pregame's; nor under the
 	lobby, which draws them over itself, chat_draw_overlay) */
-	if (local_player_index != local_player_get_next(NONE) || font_index == NONE || !chat_role() ||
-		ui_widgets_active_for_local_player(local_player_index))
+	if (local_player_index == NONE || local_player_index != local_player_get_next(NONE) || font_index == NONE ||
+		!chat_role() || (!report && ui_widgets_active_for_local_player(local_player_index)))
 	{
 		return;
 	}
@@ -2750,6 +3145,20 @@ void chat_draw(short local_player_index)
 	area.y0 = (short)(window.y0 - render.camera.viewport_bounds.y0);
 	area.y1 = (short)(window.y1 - render.camera.viewport_bounds.y0);
 	bottom = (short)(area.y1 - CHAT_ABOVE_BOTTOM);
+	if (report)
+	{
+		short top, prompt_bottom, prompt_left, prompt_right, split;
+
+		/* (the report's own units, the menus' 640 by 480: it is drawn
+		in the window past the players', render_nonplayer_frame) */
+		area.x0 = CHAT_REPORT_LEFT;
+		area.x1 = CHAT_REPORT_RIGHT;
+		if (game_engine_postgame_prompt(&top, &prompt_bottom, &prompt_left, &prompt_right, &split))
+			area.x1 = (short)MIN(area.x1, prompt_left - CHAT_REPORT_GAP);
+		area.y0 = CHAT_REPORT_TOP;
+		area.y1 = 480;
+		bottom = (short)(area.y1 - CHAT_REPORT_ABOVE_BOTTOM);
+	}
 	/* (network co-op draws them through cinematics, hud_draw_screen: kept
 	above the letterbox's bottom bar, an eighth of the view at its fullest,
 	which is drawn over the HUD) */
@@ -2790,8 +3199,8 @@ void chat_draw(short local_player_index)
 			short count = quick_lines(lines);
 
 			wide_from_ascii("Quick", entry.name, NAME_LENGTH);
-			snprintf(text, sizeof(text), "%s   D-pad down: send", count ? lines[MIN(chat.quick_index, count - 1)] :
-				"");
+			snprintf(text, sizeof(text), "%s   %s", count ? lines[MIN(chat.quick_index, count - 1)] : "",
+				quick_hint());
 		}
 		utf8_to_wide(text, (int)strlen(text), entry.text, TEXT_LENGTH);
 		bottom = draw_entry(font_index, line_height, &entry, &area, bottom, 1.0f, chat.typing);
@@ -2867,9 +3276,13 @@ void chat_draw(short local_player_index)
 			if (age > time)
 				alpha = 1.0f - (real)(age - time) / (real)FADE_TIME;
 		}
+		/* (the report's space below its rule holds a few lines: none drawn
+		past its top) */
+		if (report && bottom - line_height < area.y0)
+			break;
 		bottom = draw_entry(font_index, line_height, entry, &area, bottom, alpha, FALSE);
 		shown++;
-		if (bottom < area.y0 + line_height * 4)
+		if (!report && bottom < area.y0 + line_height * 4)
 			break;
 	}
 	rasterizer_text_set_scale(1.0f, 0.0f, 0.0f);
@@ -2988,23 +3401,155 @@ static int overlay_lines(char const *text, int length, float name_width, float w
 	return count;
 }
 
+/* text as UTF-8 into out (size bytes, ended), its color codes left out
+unless typed (the line being typed) and each byte's code in codes (Quake
+colors): its length */
+static int overlay_colored(wchar_t const *text, boolean typed, char *out, byte *codes, int size)
+{
+	wchar_t plain[TEXT_LENGTH + NAME_LENGTH + 16];
+	byte plain_codes[NUMBEROF(plain)];
+	long count, index;
+	int length = 0;
+
+	out[0] = 0;
+	if (typed)
+	{
+		for (count = 0; text[count] && count < (long)NUMBEROF(plain) - 1; count++)
+		{
+			plain[count] = text[count];
+			plain_codes[count] = 0;
+		}
+		plain[count] = 0;
+	}
+	else
+		count = colored_text(text, plain, plain_codes, NUMBEROF(plain));
+	for (index = 0; index < count; index++)
+	{
+		wchar_t one[2];
+		char bytes[8];
+		int added, byte_index;
+
+		one[0] = plain[index];
+		one[1] = 0;
+		added = wide_to_utf8(one, 2, bytes, sizeof(bytes));
+		if (added <= 0 || length + added >= size)
+			break;
+		for (byte_index = 0; byte_index < added; byte_index++)
+		{
+			codes[length] = plain_codes[index];
+			out[length++] = bytes[byte_index];
+		}
+	}
+	out[length] = 0;
+	return length;
+}
+
+/* the overlay's name part's colors: its " (mod)" and ": " in the line's
+own (name_suffix_plain) */
+static void overlay_name_suffix_plain(char const *name, byte *codes)
+{
+	static char const *const suffixes[] = { ": ", " (mod)" };
+	size_t length = strlen(name);
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(suffixes); index++)
+	{
+		size_t count = strlen(suffixes[index]);
+
+		if (length < count || strncmp(name + length - count, suffixes[index], count))
+			continue;
+		memset(codes + length - count, 0, count);
+		length -= count;
+	}
+}
+
+/* text's bytes from start, length of them, at x and y: each run of one
+Quake color code in its color, the rest in color */
+static void overlay_runs(char const *text, byte const *codes, int start, int length, float x, float y,
+	real_argb_color color, real alpha)
+{
+	char run[OVERLAY_TEXT_BYTES];
+	int at = start, end = start + length;
+
+	while (at < end)
+	{
+		real_argb_color shown = color;
+		int next = at;
+
+		while (next < end && codes[next] == codes[at])
+			next++;
+		memcpy(run, text + at, (size_t)(next - at));
+		run[next - at] = 0;
+		quake_color(codes[at], color.alpha, &shown);
+		ui_overlay_text(UI_FONT_MENU, OVERLAY_TEXT_SIZE, x, y, UI_ALIGN_LEFT, overlay_color(shown, alpha), run);
+		x += ui_overlay_text_width(UI_FONT_MENU, OVERLAY_TEXT_SIZE, run);
+		at = next;
+	}
+}
+
+/* (#2974) a name for the overlay: UTF-8 without its color codes into out
+(size bytes) and each byte's code into codes (all 0 with chat.colors off).
+Its length */
+int chat_overlay_name(wchar_t const *name, char *out, byte *codes, int size)
+{
+	return overlay_colored(name, FALSE, out, codes, size);
+}
+
+/* (#2974) a name chat_overlay_name made, drawn at x and y as
+ui_overlay_text_glow draws it, each run of one code in its color and the
+rest in color: its width */
+float chat_overlay_name_draw(int font, float size, float x, float y, unsigned int color, char const *text,
+	byte const *codes)
+{
+	char run[OVERLAY_TEXT_BYTES];
+	real_argb_color base;
+	float start = x;
+	int at = 0, end = (int)strlen(text);
+
+	base.red = (real)((color >> 24) & 0xFF) / 255.0f;
+	base.green = (real)((color >> 16) & 0xFF) / 255.0f;
+	base.blue = (real)((color >> 8) & 0xFF) / 255.0f;
+	base.alpha = (real)(color & 0xFF) / 255.0f;
+	while (at < end)
+	{
+		real_argb_color shown = base;
+		int next = at;
+
+		while (next < end && codes[next] == codes[at])
+			next++;
+		if (next - at >= (int)sizeof(run))
+			next = at + (int)sizeof(run) - 1;
+		memcpy(run, text + at, (size_t)(next - at));
+		run[next - at] = 0;
+		x += ui_overlay_text_glow(font, size, x, y, UI_ALIGN_LEFT,
+			quake_color(codes[at], base.alpha, &shown) ? overlay_color(shown, 1.0f) : color, 0, run);
+		at = next;
+	}
+	return x - start;
+}
+
 /* one entry, its bottom at bottom, in the area left to right, no higher
 than top: its top, or bottom itself if it did not fit */
 static float overlay_entry(struct chat_entry const *entry, float left, float right, float top, float bottom,
 	real alpha, boolean caret)
 {
 	wchar_t name_wide[NAME_LENGTH + 16];
-	char name[OVERLAY_TEXT_BYTES], text[OVERLAY_TEXT_BYTES], line[OVERLAY_TEXT_BYTES];
+	char name[OVERLAY_TEXT_BYTES], text[OVERLAY_TEXT_BYTES];
+	/* (each byte's Quake color code: colored_text) */
+	byte name_codes[OVERLAY_TEXT_BYTES], text_codes[OVERLAY_TEXT_BYTES];
 	int starts[OVERLAY_MAXIMUM_LINES], lengths[OVERLAY_MAXIMUM_LINES];
 	real_argb_color name_color, text_color;
 	float width = right - left - 2 * OVERLAY_PADDING, name_width, height, y;
 	int length, count, index;
 
 	entry_words(entry, name_wide, NUMBEROF(name_wide));
-	wide_to_utf8(name_wide, NUMBEROF(name_wide), name, sizeof(name));
-	length = wide_to_utf8(entry->text, TEXT_LENGTH, text, sizeof(text) - 2);
+	overlay_colored(name_wide, FALSE, name, name_codes, sizeof(name));
+	overlay_name_suffix_plain(name, name_codes);
+	/* (the line being typed as it is typed, its codes shown) */
+	length = overlay_colored(entry->text, caret, text, text_codes, sizeof(text) - 2);
 	if (caret)
 	{
+		text_codes[length] = 0;
 		text[length++] = '_';
 		text[length] = 0;
 	}
@@ -3018,17 +3563,14 @@ static float overlay_entry(struct chat_entry const *entry, float left, float rig
 	ui_overlay_rect(left, y, right - left, height, 3, (OVERLAY_BACKING & 0xFFFFFF00u) |
 		(unsigned int)((OVERLAY_BACKING & 0xFF) * PIN(alpha, 0.0f, 1.0f)));
 	if (name[0])
-		ui_overlay_text(UI_FONT_MENU, OVERLAY_TEXT_SIZE, left + OVERLAY_PADDING, y + OVERLAY_PADDING, UI_ALIGN_LEFT,
-			overlay_color(name_color, alpha), name);
+		overlay_runs(name, name_codes, 0, (int)strlen(name), left + OVERLAY_PADDING, y + OVERLAY_PADDING, name_color,
+			alpha);
 	for (index = 0; index < count; index++)
 	{
 		if (!lengths[index])
 			continue;
-		memcpy(line, text + starts[index], (size_t)lengths[index]);
-		line[lengths[index]] = 0;
-		ui_overlay_text(UI_FONT_MENU, OVERLAY_TEXT_SIZE,
-			left + OVERLAY_PADDING + (index ? 0.0f : name_width), y + OVERLAY_PADDING + index * OVERLAY_LINE_HEIGHT,
-			UI_ALIGN_LEFT, overlay_color(text_color, alpha), line);
+		overlay_runs(text, text_codes, starts[index], lengths[index], left + OVERLAY_PADDING + (index ? 0.0f : name_width),
+			y + OVERLAY_PADDING + index * OVERLAY_LINE_HEIGHT, text_color, alpha);
 	}
 	return y;
 }
@@ -3062,8 +3604,8 @@ void chat_draw_overlay(float left, float top, float right, float bottom)
 			short count = quick_lines(lines);
 
 			wide_from_ascii("Quick", entry.name, NAME_LENGTH);
-			snprintf(text, sizeof(text), "%s   D-pad down: send", count ? lines[MIN(chat.quick_index, count - 1)] :
-				"");
+			snprintf(text, sizeof(text), "%s   %s", count ? lines[MIN(chat.quick_index, count - 1)] : "",
+				quick_hint());
 		}
 		utf8_to_wide(text, (int)strlen(text), entry.text, TEXT_LENGTH);
 		entry_top = overlay_entry(&entry, left, right, top, bottom, 1.0f, chat.typing);

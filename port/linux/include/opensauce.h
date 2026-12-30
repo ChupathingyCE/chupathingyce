@@ -2,9 +2,9 @@
 OPENSAUCE.H
 
 OpenSauce's maps (Custom Edition caches built with OpenSauce's tools, by
-Kornner Studios), in a module of their own (port/linux/game/opensauce_map.c):
+Kornner Studios), in a module of their own (port/common/modes/opensauce/game/opensauce_map.c):
 the OpenSauce header a map carries, whether the map being loaded has one,
-its tags' layout (port/linux/game/tag_schema_opensauce.c) and what of its
+its tags' layout (port/common/modes/opensauce/game/tag_schema_opensauce.c) and what of its
 project_yellow and project_yellow_globals tags the game honors. Nothing here
 is used for a map without an OpenSauce header.
 */
@@ -31,7 +31,8 @@ enum
 /* the game state's unused tail (game_state_port_cpu_region), past every
 allocation, as an OpenSauce map uses it: from its first 16-byte boundary,
 the lightmap and sky sets' choices (opensauce_bsp_sets.c), then the
-scripts' runtime values (opensauce_scripts.c) */
+scripts' runtime values (opensauce_scripts.c); the tail's whole layout:
+game_state_tail.h */
 enum
 {
 	OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET = 0,
@@ -169,14 +170,6 @@ unsigned long opensauce_map_gameplay_flags(
 game's checks don't walk) is a loaded tag of that group */
 boolean opensauce_map_tag_is_group(
 	long tag_index,
-	unsigned long group_tag);
-#endif
-
-/* how many tags of a group OpenSauce's game reads none of (gelc, eqhi,
-unic, sily, sidy) the loaded OpenSauce map has: they are held as they are,
-for what may read them later; 0 for any other group or map */
-#ifdef HALO_CUSTOM_EDITION
-long opensauce_map_held_tag_count(
 	unsigned long group_tag);
 #endif
 

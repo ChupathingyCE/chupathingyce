@@ -322,7 +322,7 @@ symbols in this file:
 #include "saved games/playlist_profile.h"
 #include "interface/player_ui.h"
 #include "text/text_group.h"
-#include "mcc_progress.h" /* port: port/linux/game/mcc_progress.c */
+#include "mcc_progress.h" /* port: port/common/mcc/game/mcc_progress.c */
 #include "tag_files/tag_groups.h"
 /* the saved game file checksum is an XDK content signature, and enumerated
    saved game metadata is created/deleted through the XDK save game API. */
@@ -637,10 +637,18 @@ word saved_game_file_get_type(
 	return SAVED_GAME_FILE_INDEX_TYPE(profile_index);
 }
 
+/* port: Halo 2 mode's count of the changes to the profiles (one made or
+deleted, a memory unit changed, player 1's last profile written), for what
+keeps the profile it last found until they change (player_models.c) */
+HALO2(static unsigned long saved_game_files_profiles_change_count;)
+HALO2(unsigned long saved_game_files_profiles_changes(void) { return saved_game_files_profiles_change_count; })
+HALO2(void saved_game_files_profiles_changed(void) { saved_game_files_profiles_change_count++; })
+
 void saved_game_files_notify_memory_units_changed(
 	void)
 {
 	saved_game_files_globals.memory_units_dirty = TRUE;
+	HALO2(saved_game_files_profiles_changed();)
 
 	return;
 }
@@ -810,6 +818,7 @@ void saved_game_file_remember_player1_last_used_profile_directory(
 		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
 		1050,
 		directory_path);
+	HALO2(saved_game_files_profiles_changed();)
 
 	if (file_reference_create_from_path(&file, "z:\\lastprof.txt", FALSE) &&
 		file_create(&file) &&
@@ -1626,6 +1635,8 @@ long create_enumerated_saved_game_file(
 	long new_profile_index = NONE;
 	short file_system_check;
 
+	HALO2(saved_game_files_profiles_changed();)
+
 	match_assert(
 		"c:\\halo\\SOURCE\\saved games\\saved_game_files.c",
 		332,
@@ -1775,6 +1786,7 @@ boolean delete_enumerated_saved_game_file(
 	struct enumerated_saved_game_file file;
 	boolean success = FALSE;
 
+	HALO2(saved_game_files_profiles_changed();)
 	if (saved_game_files_globals.memory_units_dirty)
 	{
 		error(_error_silent, "failed to delete saved game file because memory units have been inserted/removed");
@@ -2066,6 +2078,8 @@ void saved_game_files_delete_all_custom_profiles(
 	XGAME_FIND_DATA find_data;
 	long number_of_enumerated_files = 0;
 	unsigned long memory_unit_index;
+
+	HALO2(saved_game_files_profiles_changed();)
 
 	memory_unit_index = _memory_unit_hard_drive;
 
@@ -2596,6 +2610,7 @@ static short enumerate_default_playlist_profiles(
 	}
 	else
 	{
+		HALO2(/* port: Halo 2 mode's menus load Halo 2's mainmenu.map, which has no Halo 1 ui tags: Halo 1's defaults are not there to list, and Halo 2's profiles are its own (title_profile.c) */ if (!HALO2_MODE()))
 		error(_error_silent, "failed to enumerate default playlist files because their name string list tag was not loaded");
 	}
 
@@ -2674,6 +2689,7 @@ static short enumerate_default_player_profiles(
 	}
 	else
 	{
+		HALO2(/* port: Halo 2 mode's menus load Halo 2's mainmenu.map, which has no Halo 1 ui tags: Halo 1's defaults are not there to list, and Halo 2's profiles are its own (title_profile.c) */ if (!HALO2_MODE()))
 		error(_error_silent, "failed to enumerate default player profile files because their name string list tag was not loaded");
 	}
 
