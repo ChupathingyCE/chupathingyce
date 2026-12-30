@@ -108,7 +108,8 @@ parser.add_argument(
     "--steam-deck",
     action="store_true",
     help="`ninja linux64` as the Steam Deck's own build (HALO_STEAM_DECK; docs/steamdeck.md): code for the Deck's "
-    "Zen 2 processor (-march=znver2) rather than any x86-64's, the Deck's defaults (1280x800, Vulkan through bgfx, "
+    "Zen 2 processor (-march=znver2) rather than any x86-64's, optimised with its own profile "
+    "(pgo/halo_steamdeck.profdata), the Deck's defaults (1280x800, Vulkan through bgfx, "
     "the frame rates of its refresh slider, a menu frame cap, a sleeping frame limit), a STEAM DECK page in the "
     "settings, and no updates of its own (its data and settings in ~/.local/share/chupathingyce, as the AppImage's). "
     "With --portable (tools/ci_build.py steamdeck), against Debian 11's glibc as the Linux build is",
