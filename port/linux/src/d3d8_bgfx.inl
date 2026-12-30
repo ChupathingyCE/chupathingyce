@@ -674,6 +674,9 @@ struct bg_texture
 	at (memory_watch_serial; 0 never): found again only once a watched page
 	has been written since */
 	unsigned long watched_serial, watched_generation;
+	/* the generation its pixels on the GPU were read at (bg_texture_upload's
+	since), or 0 */
+	unsigned long sent_generation;
 };
 
 /* a render target: a surface's address, its size and kind, at a scale */
@@ -4296,7 +4299,19 @@ static bgfx_texture_handle_t bg_texture_levels_create(const struct xgpu_texture_
 		(description->cube_map || volume ? 0 : BGFX_SAMPLER_NONE), 0, NULL);
 }
 
-static void bg_texture_upload(struct bg_texture *entry, const unsigned char *base, const D3DCOLOR *palette)
+/* a texture's levels sent and kept as they were since debug.gpu_stats's
+last line (bg_texture_upload) */
+static struct
+{
+	unsigned long textures, levels_sent, levels_kept, bytes_sent;
+} bg_texture_stats;
+
+/* since: the generation its pixels were sent as of (bg_texture_get), or 0.
+A texture made before sends each level whose pages have not been written
+since as it is (memory_watch_generation, in its pages: a write near one only
+sends it again); a new one, or 0, sends every level */
+static void bg_texture_upload(struct bg_texture *entry, const unsigned char *base, const D3DCOLOR *palette,
+	unsigned long since)
 {
 	struct xgpu_texture_description *description = &entry->description;
 	BOOL unpacked = bg_texture_unpacked(description);
@@ -4365,7 +4380,10 @@ static void bg_texture_upload(struct bg_texture *entry, const unsigned char *bas
 		entry->created = TRUE;
 		entry->unpacked = unpacked;
 		entry->mipmapped = levels > 1;
+		/* (made here: none of its pixels are on the GPU yet) */
+		since = 0;
 	}
+	bg_texture_stats.textures++;
 	for (face = 0; face < (description->cube_map ? 6UL : 1UL); face++)
 	for (level = 0; level < levels; level++)
 	{
@@ -4381,6 +4399,15 @@ static void bg_texture_upload(struct bg_texture *entry, const unsigned char *bas
 		if (description->pc_layout && description->cube_map)
 			source = base + xgpu_texture_level_offset(description, level) * 6 +
 				(face == 1 ? 2 : face == 2 ? 1 : face) * xgpu_texture_level_bytes(description, level);
+		/* (a level the game has not written since is on the GPU already) */
+		if (since && memory_watch_generation(entry->address + (unsigned long)(source - base),
+			xgpu_texture_level_bytes(description, level)) <= since)
+		{
+			bg_texture_stats.levels_kept++;
+			continue;
+		}
+		bg_texture_stats.levels_sent++;
+		bg_texture_stats.bytes_sent += dxt ? xgpu_texture_level_bytes(description, level) : width * height * depth * 4;
 
 		if (dxt)
 		{
@@ -4474,7 +4501,7 @@ static int bg_mcc_texture_get(const DWORD *resource, const D3DCOLOR *palette,
 		entry->texture.override = -1;
 		entry->next = bg_mcc_textures[bg_mcc_bucket(resource)];
 		bg_mcc_textures[bg_mcc_bucket(resource)] = entry;
-		bg_texture_upload(&entry->texture, (const unsigned char *)pixels, palette);
+		bg_texture_upload(&entry->texture, (const unsigned char *)pixels, palette, 0);
 		if (entry->texture.failed || !entry->texture.created)
 		{
 			entry->texture.failed = TRUE;
@@ -4577,6 +4604,8 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 	}
 	if (!entry->generation || generation > entry->generation || entry->override_settings != hud_hires_settings())
 	{
+		struct xgpu_texture_description before = entry->description;
+
 		entry->description.pc_layout = (resource[0] & D3DCOMMON_PORT_PC_LAYOUT) != 0;
 		entry->description.pc_meter = (resource[0] & D3DCOMMON_PORT_PC_METER) != 0;
 		entry->description.pc_multipurpose = (resource[0] & D3DCOMMON_PORT_PC_MULTIPURPOSE) != 0;
@@ -4612,8 +4641,14 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 			}
 		{
 			double start = stats_seconds();
+			/* (the levels written since its last pixels were sent, unless
+			their layout is read another way now) */
+			unsigned long since = entry->created && before.pc_layout == entry->description.pc_layout &&
+				before.pc_meter == entry->description.pc_meter &&
+				before.pc_multipurpose == entry->description.pc_multipurpose ? entry->sent_generation : 0;
 
-			bg_texture_upload(entry, (const unsigned char *)xbox_pointer(entry->address), palette);
+			bg_texture_upload(entry, (const unsigned char *)xbox_pointer(entry->address), palette, since);
+			entry->sent_generation = entry->created ? entry->generation : 0;
 			stats_frame.texture_seconds += stats_seconds() - start;
 		}
 		}
@@ -12226,6 +12261,11 @@ static void bg_present(void)
 			bg.stat_vertex_dropped, bg.stat_vertex_updated, (unsigned)stats->numVertexBuffers,
 			(unsigned)stats->numDynamicVertexBuffers, bg.pipelines_made - bg.pipelines_at_map, bg_churn.made,
 			bg_churn.freed, bg_churn.frames_with, bg_churn.peak, bg_vpool.page_count, bg_vpool.stat_own);
+		if (bg_texture_stats.textures)
+			platform_log("bgfx frame %lu: textures sent %lu, their levels %lu sent (%.1f MB), %lu kept as they were",
+				device.frame, bg_texture_stats.textures, bg_texture_stats.levels_sent,
+				bg_texture_stats.bytes_sent / 1048576.0, bg_texture_stats.levels_kept);
+		memset(&bg_texture_stats, 0, sizeof(bg_texture_stats));
 		bg_vpool.stat_own = 0;
 		bg_churn.made = bg_churn.freed = bg_churn.frames_with = bg_churn.peak = 0;
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
