@@ -1288,11 +1288,11 @@ static const struct config_setting config_settings[] =
 #endif
 #endif
 #if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
-	{ "display.gl_buffer_ring", _config_boolean, "false", "HALO_GL_BUFFER_RING", _environment_value, _platform_desktop,
+	{ "display.gl_buffer_ring", _config_boolean, "true", "HALO_GL_BUFFER_RING", _environment_value, _platform_desktop,
 		"OpenGL: stream the frame's vertices and indices through a ring of three\n"
 		"buffers, each reused once the GPU is done with it, instead of asking\n"
-		"the driver for a new 32 MB buffer every frame. Try it if OpenGL crashes\n"
-		"or stutters on Linux with Mesa. Off by default while it is tested.\n"
+		"the driver for a new 32 MB buffer every frame. Drivers without fences\n"
+		"get the old way. Set false if OpenGL draws wrong or stutters with it.\n"
 		"Read when Chupathingy starts." },
 #endif
 
