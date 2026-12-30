@@ -267,6 +267,8 @@ static struct
 	silence lets go of it: update_client_handle_relayed_action) */
 	long received_time;
 	boolean let_go_when_silent;
+	/* (when the latest update came: the shots' spread, network_distributed.c) */
+	long update_received_time;
 } update_client_relayed_actions[MAXIMUM_NUMBER_OF_PLAYERS];
 
 /* ... the host: the last tick of each client machine's player's it has
@@ -1284,11 +1286,28 @@ void update_client_handle_relayed_action(
 		&update_client_relayed_actions[player_index].pending_control_flags))
 	{
 		update_client_relayed_actions[player_index].action = *action;
+		update_client_relayed_actions[player_index].update_received_time =
+			game_time_initialized() ? game_time_get() : 0;
 	}
 	/* (an update already had still says the host is relaying) */
 	update_client_relayed_actions[player_index].received_time =
 		game_time_initialized() ? game_time_get() : 0;
 	update_client_relayed_actions[player_index].let_go_when_silent = let_go_when_silent;
+}
+
+boolean update_client_relayed_action_time(
+	short player_index,
+	long *update_number,
+	long *received_time)
+{
+	if (player_index < 0 || player_index >= MAXIMUM_NUMBER_OF_PLAYERS ||
+		!update_client_relayed_actions[player_index].valid)
+	{
+		return FALSE;
+	}
+	*update_number = update_client_relayed_actions[player_index].update_number;
+	*received_time = update_client_relayed_actions[player_index].update_received_time;
+	return TRUE;
 }
 
 boolean update_client_distributed_input(

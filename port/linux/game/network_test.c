@@ -335,6 +335,8 @@ static struct
 	game time the host's item spawns were logged at */
 	real pickup_every;
 	real items_interval;
+	/* debug.network_test_shots */
+	boolean shots;
 	long spawns_logged_time;
 	real bomb_interval;
 	boolean bomb_in_goal;
@@ -594,6 +596,7 @@ static void network_test_read_settings(
 	network_test.pickup_time = (real)config_real("debug.network_test_pickup");
 	network_test.pickup_every = (real)config_real("debug.network_test_pickup_every");
 	network_test.items_interval = (real)config_real("debug.network_test_items");
+	network_test.shots = config_boolean("debug.network_test_shots") != 0;
 	network_test.spawns_logged_time = NONE;
 	network_test.bomb_interval = (real)config_real("debug.network_test_bomb");
 	network_test.bomb_in_goal = config_boolean("debug.network_test_bomb_in_goal");
@@ -1591,6 +1594,65 @@ static void network_test_second_weapon(
 			return;
 		}
 	}
+}
+
+/* debug.network_test_shots: each round this machine fires, as the shots'
+spread drew it (network_distributed.c: "network test: shot <firing unit's
+datum index> <host's tick, -1 unknown> <shot of the tick> <projectile>
+<forward i j k>"), and where its projectile ended, as it was deleted
+("network test: impact <the same four> <x> <y> <z>"), for tools/shot_sync_check.py to compare the
+machines' */
+static struct
+{
+	long unit_index;
+	long tick;
+	short shots;
+	short projectile_index;
+	long projectile_object_index;
+} network_test_projectiles[256], network_test_last_shot;
+
+void network_test_note_shot(
+	long unit_index,
+	long tick,
+	short shots,
+	short projectile_index,
+	real_vector3d const *forward)
+{
+	if (!network_test.shots)
+		return;
+	network_test_last_shot.unit_index = unit_index;
+	network_test_last_shot.tick = tick;
+	network_test_last_shot.shots = shots;
+	network_test_last_shot.projectile_index = projectile_index;
+	platform_log("network test: shot %08lx %ld %d %d %.5f %.5f %.5f", (unsigned long)unit_index, tick, (int)shots,
+		(int)projectile_index, (double)forward->i, (double)forward->j, (double)forward->k);
+}
+
+void network_test_note_projectile(
+	long projectile_object_index)
+{
+	if (!network_test.shots || projectile_object_index == NONE)
+		return;
+	network_test_last_shot.projectile_object_index = projectile_object_index;
+	network_test_projectiles[DATUM_INDEX_TO_ABSOLUTE_INDEX(projectile_object_index) & 255] = network_test_last_shot;
+}
+
+void network_test_note_detonation(
+	long projectile_object_index,
+	real_point3d const *position)
+{
+	short slot;
+
+	if (!network_test.shots || projectile_object_index == NONE)
+		return;
+	slot = (short)(DATUM_INDEX_TO_ABSOLUTE_INDEX(projectile_object_index) & 255);
+	if (network_test_projectiles[slot].projectile_object_index != projectile_object_index)
+		return;
+	network_test_projectiles[slot].projectile_object_index = NONE;
+	platform_log("network test: impact %08lx %ld %d %d %.3f %.3f %.3f",
+		(unsigned long)network_test_projectiles[slot].unit_index, network_test_projectiles[slot].tick,
+		(int)network_test_projectiles[slot].shots, (int)network_test_projectiles[slot].projectile_index,
+		(double)position->x, (double)position->y, (double)position->z);
 }
 
 /* debug.network_test_items: every weapon, equipment and vehicle this
@@ -2935,6 +2997,11 @@ void network_test_update(
 			platform_log("network test: bomb: tick %ld red %ld blue %ld round %ld carrier %ld", game_time_get(),
 				game_engine_bomb_team_score(0), game_engine_bomb_team_score(1), game_engine_bomb_round(), carrier);
 		}
+		/* (debug.network_test_shots: a joining machine's player holds the
+		trigger a second in every three, so that its own rounds are fired as
+		often as the others') */
+		if (network_test.shots && network_test.mode == _network_test_join)
+			test_input_hold_fire(game_time_get() % (3 * TICKS_PER_SECOND) < TICKS_PER_SECOND);
 		/* (debug.network_test_bomb_throw: the joining machine's player, the
 		last, holds the trigger through each interval's first four seconds:
 		the bomb it stands on is picked up with the trigger down, thrown
@@ -3631,6 +3698,23 @@ void network_test_update(
 #else
 
 #include "cseries.h"
+
+/* (debug.network_test_shots' log: none here) */
+void network_test_note_shot(long unit_index, long tick, short shots, short projectile_index,
+	real_vector3d const *forward)
+{
+	return;
+}
+
+void network_test_note_projectile(long projectile_object_index)
+{
+	return;
+}
+
+void network_test_note_detonation(long projectile_object_index, real_point3d const *position)
+{
+	return;
+}
 
 /* (the main loop's call, answered with nothing) */
 void network_test_update(

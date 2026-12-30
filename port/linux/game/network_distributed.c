@@ -141,6 +141,9 @@ unsigned long p2p_peer_endpoint_address(unsigned long virtual_address);
 boolean network_connection_last_read_was_unreliable(void);
 boolean main_menu_is_active(void);
 int config_boolean(char const *name);
+/* network_test.c: debug.network_test_shots' log of each shot's round */
+void network_test_note_shot(long unit_index, long tick, short shots, short projectile_index,
+	real_vector3d const *forward);
 long config_integer(char const *name);
 unsigned int network_game_client_host_network_version(void);
 /* (network_client_message_handler.c's: the project whose plain game the host plays, -1 none) */
@@ -3260,11 +3263,260 @@ static void distributed_handle_unit_state(
 	}
 }
 
+/* ---------- shots' spread
+
+Every machine fires every player's and actor's weapon itself, from the
+input the host relays (and an actor's control), and each drew a shot's error
+from its own random numbers: a remote player's or an actor's bullets, needles
+and plasma flew another way on every screen, and hit and blew up somewhere
+else. In a network game with another machine in it, a shot's error comes
+instead from a number made of the unit that fired it, the host's tick it was
+fired at (as this machine knows it) and the shot's place in that tick (its
+trigger, barrel, round and projectile), so that every machine draws it alike.
+Where a machine can't tell the host's tick (a unit no player or actor
+drives) it draws from its own numbers, as before. A game with no other
+machine (single player, split screen, a host alone) draws from the game's
+random numbers as it always did, so its replays don't change.
+
+The host's tick of a shot, in the host's game time:
+- on the host, its own;
+- a remote player's, on a client: the host's update of the action fired from
+  (the relayed actions' message has it and the host's time, the tick after
+  the one that ran it), and the ticks this machine has held that action
+  since;
+- an actor's, on a client: the host's time of the control fired from (also
+  the tick after), and the ticks held since;
+- its own player's, on a client: its own tick and the host's lead on it (the
+  host's time of a unit state less the client's tick the host had the player
+  at, which is when the host runs that tick's input; the largest of the last
+  second's, since the host at times runs an input a tick later than that).
+
+Nothing goes on the wire: every machine works its number out from what it
+already has. A machine without this (Legacy's, an older build) draws from
+its own numbers, as before. */
+
+enum
+{
+	/* the weapons whose rounds of a tick are counted at once */
+	SHOT_COUNTS = 64,
+	/* how long the largest lead heard lasts */
+	SHOT_LEAD_WINDOW_TICKS = TICKS_PER_SECOND,
+};
+
+/* (a client) the host's update less its game time, from its relayed actions */
+static long distributed_shot_update_lead;
+static boolean distributed_shot_update_lead_valid;
+/* (a client) the host's time less this machine's tick of each of its own
+players' units, from their states */
+static struct distributed_shot_own_lead
+{
+	boolean valid;
+	long lead;
+	/* the largest of the leads heard since lead_time, and when it began */
+	long window_lead;
+	long window_time;
+} distributed_shot_own_leads[MAXIMUM_LOCAL_PLAYERS];
+/* each weapon's trigger's shots of its latest tick, so that two shots of a
+tick differ */
+static struct
+{
+	long weapon_index;
+	long tick;
+	short trigger_index;
+	short shots;
+} distributed_shot_counts[SHOT_COUNTS];
+
+/* (debug.network_shots_own_random) each machine draws from its own numbers,
+as before, for the machines to be compared */
+static boolean distributed_shots_own_random;
+
+static void distributed_shots_reset(
+	void)
+{
+	short index;
+
+	distributed_shots_own_random = config_boolean("debug.network_shots_own_random") != 0;
+	distributed_shot_update_lead_valid = FALSE;
+	csmemset(distributed_shot_own_leads, 0, sizeof(distributed_shot_own_leads));
+	for (index = 0; index < SHOT_COUNTS; index++)
+		distributed_shot_counts[index].weapon_index = NONE;
+}
+
+/* (a client) a unit state of one of its own players: the host's lead */
+static void distributed_note_own_lead(
+	struct distributed_unit_state const *state,
+	long host_time)
+{
+	struct player_datum *player;
+	long now, time;
+	struct distributed_shot_own_lead *own;
+
+	if (game_connection() != _game_connection_network_client ||
+		!TEST_FLAG(state->flags, _distributed_unit_predicted_bit) ||
+		!(player = distributed_player(state->player_index)) ||
+		player->local_player_index < 0 || player->local_player_index >= MAXIMUM_LOCAL_PLAYERS)
+	{
+		return;
+	}
+	now = game_time_get();
+	time = now - (long)(word)((word)now - (word)state->predicted_time);
+	own = &distributed_shot_own_leads[player->local_player_index];
+	/* (the largest of about a second's: the host's tick of an input is at
+	times one later than the state said, never earlier) */
+	if (!own->valid || now - own->window_time >= SHOT_LEAD_WINDOW_TICKS)
+	{
+		if (own->valid)
+			own->lead = own->window_lead;
+		own->window_lead = host_time - time;
+		own->window_time = now;
+	}
+	else if (host_time - time > own->window_lead)
+		own->window_lead = host_time - time;
+	if (!own->valid || own->window_lead > own->lead)
+		own->lead = own->window_lead;
+	own->valid = TRUE;
+}
+
+/* whether a shot's error is drawn alike on every machine: a network game
+of Halo 1 with another machine in it */
+static boolean distributed_shots_shared(
+	void)
+{
+	long machines[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	short connection = game_connection();
+
+	HALO2(if (halo2_mode_active()) return FALSE;)
+	if (connection == _game_connection_network_client)
+		return TRUE;
+	return connection == _game_connection_network_server &&
+		distributed_client_machines(machines, HALO_PORT_MAXIMUM_NETWORK_MACHINES) > 0;
+}
+
+/* the host's tick, in its game time, of a shot the unit fires now (the
+unit that controls its weapon: its gunner's, for a vehicle's gun); NONE
+when this machine can't tell */
+static long distributed_shot_tick(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	long now = game_time_get();
+	long update_number, received_time, host_time;
+	short player_index;
+
+	if (!unit)
+		return NONE;
+	if (unit->unit.gunner_object_index != NONE && unit_try_and_get(unit->unit.gunner_object_index))
+		unit = unit_get(unit->unit.gunner_object_index);
+	if (game_connection() == _game_connection_network_server)
+		return now;
+	player_index = unit->unit.player_index != NONE ?
+		(short)DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) : NONE;
+	if (player_index != NONE)
+	{
+		struct player_datum *player = distributed_player(player_index);
+
+		if (!player)
+			return NONE;
+		if (distributed_player_is_local(unit->unit.player_index))
+		{
+			short local_player_index = player->local_player_index;
+
+			if (local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS ||
+				!distributed_shot_own_leads[local_player_index].valid)
+			{
+				return NONE;
+			}
+			return now + distributed_shot_own_leads[local_player_index].lead;
+		}
+		if (!distributed_shot_update_lead_valid ||
+			!update_client_relayed_action_time(player_index, &update_number, &received_time))
+		{
+			return NONE;
+		}
+		return update_number - distributed_shot_update_lead - 1 + (now - received_time);
+	}
+	/* (an actor's: the gunner's control, else the unit's own) */
+	if (network_actors_control_time(unit->unit.gunner_object_index != NONE ? unit->unit.gunner_object_index : unit_index,
+		&host_time, &received_time) ||
+		network_actors_control_time(unit_index, &host_time, &received_time))
+	{
+		return host_time - 1 + (now - received_time);
+	}
+	return NONE;
+}
+
+/* the round's seed: the firing unit, the tick and the round's place in it */
+static unsigned long distributed_shot_mix(
+	unsigned long hash,
+	unsigned long value)
+{
+	/* (a 32-bit mix: the same on every build) */
+	hash = (hash ^ (value & 0xFFFFFFFFUL)) * 0x01000193UL;
+	hash &= 0xFFFFFFFFUL;
+	hash ^= hash >> 15;
+	hash = (hash * 0x2C1B3C6DUL) & 0xFFFFFFFFUL;
+	hash ^= hash >> 12;
+	return hash;
+}
+
+void network_shot_vector_in_cone3d(
+	long unit_index,
+	long weapon_index,
+	short trigger_index,
+	short marker_index,
+	short projectile_index,
+	real_vector3d const *axis,
+	real inner_cone_angle,
+	real outer_cone_angle,
+	real_vector3d *result)
+{
+	long tick = distributed_shots_shared() ? distributed_shot_tick(unit_index) : NONE;
+	unsigned long seed;
+	short shots = 0;
+
+	if (tick == NONE)
+	{
+		random_vector_in_cone3d(axis, inner_cone_angle, outer_cone_angle, result);
+		network_test_note_shot(unit_index, NONE, 0, projectile_index, result);
+		return;
+	}
+	/* (the weapon's shots of this tick: each one's first round counts it) */
+	{
+		short slot = (short)(DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index) % SHOT_COUNTS);
+
+		if (slot < 0)
+			slot = 0;
+		if (distributed_shot_counts[slot].weapon_index != weapon_index ||
+			distributed_shot_counts[slot].tick != tick ||
+			distributed_shot_counts[slot].trigger_index != trigger_index)
+		{
+			distributed_shot_counts[slot].weapon_index = weapon_index;
+			distributed_shot_counts[slot].tick = tick;
+			distributed_shot_counts[slot].trigger_index = trigger_index;
+			distributed_shot_counts[slot].shots = 0;
+		}
+		if (marker_index == 0 && projectile_index == 0)
+			distributed_shot_counts[slot].shots++;
+		shots = distributed_shot_counts[slot].shots;
+	}
+	seed = distributed_shot_mix(0x811C9DC5UL, (unsigned long)unit_index);
+	seed = distributed_shot_mix(seed, (unsigned long)tick);
+	seed = distributed_shot_mix(seed, (unsigned long)(trigger_index & 0xFF) |
+		((unsigned long)(marker_index & 0xFF) << 8) | ((unsigned long)(shots & 0xFF) << 16));
+	seed = distributed_shot_mix(seed, (unsigned long)projectile_index);
+	if (distributed_shots_own_random)
+		random_vector_in_cone3d(axis, inner_cone_angle, outer_cone_angle, result);
+	else
+		seed_random_vector_in_cone3d(&seed, axis, inner_cone_angle, outer_cone_angle, result);
+	network_test_note_shot(unit_index, tick, shots, projectile_index, result);
+}
+
 /* (a client) the host's word on every player's unit */
 static void distributed_handle_unit_states(
 	byte const *data,
 	byte const *end,
-	short count)
+	short count,
+	long host_time)
 {
 	short index;
 
@@ -3277,6 +3529,7 @@ static void distributed_handle_unit_states(
 			break;
 		data += size;
 		net_monitor_unit_state(state.player_index);
+		distributed_note_own_lead(&state, host_time);
 		distributed_handle_unit_state(&state);
 	}
 }
@@ -3874,13 +4127,17 @@ the host's update, then each player's */
 static void distributed_handle_actions(
 	byte const *data,
 	byte const *end,
-	short count)
+	short count,
+	long host_time)
 {
 	long update_number;
 	short index;
 
 	if (!distributed_take(&data, end, &update_number, sizeof(update_number)))
 		return;
+	/* (the host's update in its time: the shots' spread) */
+	distributed_shot_update_lead = update_number - host_time;
+	distributed_shot_update_lead_valid = TRUE;
 	for (index = 0; index < count; index++)
 	{
 		struct distributed_relayed_action relayed;
@@ -4701,6 +4958,7 @@ void network_distributed_new_game(
 	short player_index;
 
 	distributed_last_sent_time = NONE;
+	distributed_shots_reset();
 	csmemset(distributed_deaths, 0, sizeof(distributed_deaths));
 	csmemset(distributed_seat_disagreements, 0, sizeof(distributed_seat_disagreements));
 	csmemset(distributed_predictions, 0, sizeof(distributed_predictions));
@@ -6670,10 +6928,11 @@ static void distributed_handle_message(
 			(byte const *)message + size, header.count);
 		break;
 	case _distributed_message_unit_states:
-		distributed_handle_unit_states((byte const *)entries, (byte const *)message + size, header.count);
+		distributed_handle_unit_states((byte const *)entries, (byte const *)message + size, header.count,
+			header.game_time);
 		break;
 	case _distributed_message_actor_states:
-		network_actors_handle_states(entries, header.count);
+		network_actors_handle_states(entries, header.count, header.game_time);
 		break;
 	case _distributed_message_structure_bsp:
 		distributed_handle_structure_bsp((struct distributed_structure_bsp const *)entries);
@@ -6910,7 +7169,8 @@ static void distributed_handle_message(
 		distributed_handle_inputs(machine_index, (struct distributed_player_input const *)entries, header.count);
 		break;
 	case _distributed_message_relayed_actions:
-		distributed_handle_actions((byte const *)entries, (byte const *)message + size, header.count);
+		distributed_handle_actions((byte const *)entries, (byte const *)message + size, header.count,
+			header.game_time);
 		break;
 	case _distributed_message_aim_assist_policy:
 	{
