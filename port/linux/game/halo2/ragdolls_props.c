@@ -131,6 +131,7 @@ dz], shoot NAME [n], push NAME n vx vy vz, hash, stats.
 #include "ragdolls.h"
 #include "h2_cache.h"
 #include "h2_damage.h"
+#include "h2_collision_damage.h"
 #include "h2_level.h"
 #include "h2_object_sleep.h"
 #include "h2_phantoms.h"
@@ -286,6 +287,8 @@ effect's instantaneous acceleration times the crate's acceleration scale
 (obje 0x14), a change of velocity in world units a second - none at or
 under this - along the damage's direction, area damage's lifted 0.15 */
 #define H2_OBJECT_ACCELERATION_SCALE 0x14
+/* its collision damage (obje 0x6C..0x8C: h2_collision_damage.c) */
+#define H2_OBJECT_COLLISION_DAMAGE 0x6C
 #define PROPS_H2_IMPULSE_LEAST 0.3f
 #define PROPS_H2_AREA_LIFT 0.15f
 /* a shot's least push (1 m/s for the reference mass) and a melee blow's
@@ -370,6 +373,9 @@ struct props_kind
 	/* Halo 2's acceleration scale (obje 0x14): a blow's velocity change
 	is the damage's acceleration times it */
 	real acceleration_scale;
+	/* Halo 2's collision damage (obje 0x6C..0x8C: the apply scale, the game
+	and the absolute accelerations and scales; h2_collision_damage_prop) */
+	float collision_damage[9];
 	/* Halo 2's convex hull (its one polyhedron's vertices, the object's
 	space; 0: a box or no polyhedron) */
 	short hull_count;
@@ -486,6 +492,9 @@ struct props_prop
 	put, the network's) */
 	real_point3d jolt_position;
 	real_vector3d jolt_forward, jolt_up;
+	/* (Jolt) its velocity as the step began, world units a second (its
+	impact: h2_collision_damage_prop) */
+	real_vector3d jolt_velocity_before;
 	/* (riding a conveyor: above) */
 	real_vector3d belt;
 } __attribute__((aligned(32)));
@@ -1542,6 +1551,12 @@ static void props_kind_read(struct h2_cache *cache, long crate_tag, struct props
 	}
 	kind->mass = props_read_real(cache, physics.address + H2_PHMO_MASS);
 	kind->acceleration_scale = MAX(0.f, props_read_real(cache, t.address + H2_OBJECT_ACCELERATION_SCALE));
+	{
+		int k;
+
+		for (k = 0; k < 9; k++)
+			kind->collision_damage[k] = props_read_real(cache, t.address + H2_OBJECT_COLLISION_DAMAGE + 4 * k);
+	}
 	h2_cache_block(cache, physics.address + H2_PHMO_RIGID_BODIES, H2_PHMO_RIGID_BODY_SIZE, &body_count, &bodies);
 	h2_cache_block(cache, physics.address + H2_PHMO_HINGES, H2_PHMO_HINGE_SIZE, &hinge_count, &hinges);
 	h2_cache_block(cache, physics.address + H2_PHMO_BALL_SOCKETS, H2_PHMO_BALL_SOCKET_SIZE, &ball_count, &balls);
@@ -6005,6 +6020,19 @@ static void props_jolt_tick(
 	/* (... and after it, the weight and the landings of the bipeds on them) */
 	props_jolt_riders();
 	props_jolt_vehicles();
+	/* (each body's velocity as the step begins, the pushes in: what the
+	step's contacts change is its impact) */
+	for (index = 0; index < props.count; index++)
+	{
+		struct props_prop *prop = &props.props[index];
+		float linear[3] = { 0.f, 0.f, 0.f };
+
+		if (prop->jolt_body != NONE && h2_physics_jolt_active(prop->jolt_body))
+			h2_physics_jolt_get_velocity(prop->jolt_body, linear, NULL);
+		prop->jolt_velocity_before.i = linear[0] / PROPS_JOLT_METRES;
+		prop->jolt_velocity_before.j = linear[1] / PROPS_JOLT_METRES;
+		prop->jolt_velocity_before.k = linear[2] / PROPS_JOLT_METRES;
+	}
 	h2_jolt_hulls_before_step();
 	h2_player_bodies_before_step();
 	h2_physics_jolt_step(1.f / TICKS_PER_SECOND, 0);
@@ -6055,6 +6083,26 @@ static void props_jolt_tick(
 		}
 		moved = props_distance(&at, &object->object.position);
 		object_set_position(prop->object_index, &at, &forward, &up);
+		/* (Halo 2's collision damage of its own impact - a battery dropped
+		off a ledge -: the velocity the contacts changed, gravity's step
+		taken out; not as it settles where the level put it, as Halo 2 skips
+		a body just rebuilt) */
+		if (!prop->settling)
+		{
+			float linear[3];
+			real_vector3d change;
+
+			h2_physics_jolt_get_velocity(prop->jolt_body, linear, NULL);
+			change.i = linear[0] / PROPS_JOLT_METRES - prop->jolt_velocity_before.i;
+			change.j = linear[1] / PROPS_JOLT_METRES - prop->jolt_velocity_before.j;
+			change.k = linear[2] / PROPS_JOLT_METRES - prop->jolt_velocity_before.k + global_gravity * TICKS_PER_SECOND;
+			h2_collision_damage_prop(prop->object_index, kind->collision_damage, props_length(&prop->jolt_velocity_before),
+				props_length(&change));
+			/* (destroyed by it: gone, or another object now) */
+			object = object_try_and_get(prop->object_index);
+			if (!object || object->definition_index != prop->definition_index)
+				continue;
+		}
 		prop->jolt_position = object->object.position;
 		prop->jolt_forward = object->object.forward;
 		prop->jolt_up = object->object.up;

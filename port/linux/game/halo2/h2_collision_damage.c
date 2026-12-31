@@ -558,3 +558,42 @@ void h2_collision_damage_tick(long vehicle_index, float const collision[9], real
 		h2cd_damage(vehicle_index, hit_by_other ? owner : h2cd_responsible(vehicle_index), h2cd_crash_scale(body, 1, scale), "its own speed", collision_speed);
 	}
 }
+
+/* a physics prop's (a crate, Halo 2's 'bloc': ragdolls_props.c) own impact,
+rule 2 alone: Halo 2 gives every physics object the same collision damage
+pass a vehicle's is (Kirk, src/havok_component_collision_damage.cpp:98
+havok_component_apply_collision_damage @0x1d96d0, run from
+src/object_attachment.cpp:1452 object_copy_physics_motion @0xbc5e0 for any
+object whose contacts flagged it, src/havok_components.cpp:2878
+havok_component_update_contact @0x1cf520: an impulse over 0.4 per mass;
+never on a distributed client). Its speed damage
+(src/impact_damage_events.cpp:185 havok_collision_apply_speed_damage
+@0x1da9e0): faster than 4 wu/s and the impulse over obje 0x80, the scale
+from 0x88..0x8C as the impulse runs over 0x80..0x84; only an object whose
+model has damage info (havok_component_collision_damage.cpp:296), its own
+the damage. collision the prop's obje 0x6C..0x8C; speed_before its speed
+before the step, impulse its velocity change from the step's contacts
+(both world units a second). The crash window of a vehicle's (rule 3) keeps
+one contact's blow, met over the step and the one after, one blow. */
+void h2_collision_damage_prop(long object_index, float const collision[9], real speed_before, real impulse)
+{
+	static int old = -1;
+	struct h2cd_body *body;
+	real scale;
+
+	/* (HALO_H2_PROP_IMPACT_OLD=1: none, as before, to compare) */
+	if (old < 0)
+		old = getenv("HALO_H2_PROP_IMPACT_OLD") && atoi(getenv("HALO_H2_PROP_IMPACT_OLD"));
+	if (old || !h2_damage_rules_fast() || !collision || !object_try_and_get(object_index))
+		return;
+	if (!(speed_before > 4.0f) || !(impulse > collision[5]) || collision[6] - collision[5] < 0.001f)
+		return;
+	if (!(object_get_maximum_body_vitality(object_index, TRUE) > 0.0f))
+		return;
+	body = h2cd_body_get(object_index, TRUE);
+	if (!body)
+		return;
+	scale = (impulse - collision[5]) * (collision[8] - collision[7]) / (collision[6] - collision[5]) + collision[7];
+	scale = PIN(scale, collision[7], collision[8]);
+	h2cd_damage(object_index, object_index, h2cd_crash_scale(body, 1, scale), "its own impact", impulse);
+}

@@ -40,5 +40,10 @@ rule over what was noted this tick; collision the vehicle's obje 0x6C..0x8C
 (h2vp_definition.collision); speed_before its speed before its physics ran
 (world units a second; negative: its speed now) */
 void h2_collision_damage_tick(long vehicle_index, float const collision[9], real speed_before);
+/* (ragdolls_props.c, the host's, after a Jolt step) a physics prop's own
+impact: collision its obje 0x6C..0x8C, speed_before its speed before the
+step, impulse the velocity the step's contacts changed (world units a
+second) */
+void h2_collision_damage_prop(long object_index, float const collision[9], real speed_before, real impulse);
 
 #endif
