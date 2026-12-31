@@ -33,6 +33,10 @@ long mpbots_wanted_count(void);
 short mpbots_skill(void);
 short mpbots_teams(void);
 
+/* mpbots_skill()'s for "mixed": each bot its own skill, easy to legendary,
+drawn afresh for each game (the number after the four skills) */
+#define MPBOTS_SKILL_MIXED 4
+
 /* the virtual machine bot number `bot_index` (0 up) plays on, NONE when it
 is in no game; set by whoever adds it (mpbots_lobby.c) */
 void mpbots_set_machine(long bot_index, long machine_index);

@@ -1969,7 +1969,7 @@ static const struct
 	{ "mpbots.public",
 	  "Bots in the public internet games you host too." },
 	{ "mpbots.skill",
-	  "How well the bots play, as the campaign's difficulty." },
+	  "How well the bots play, as the campaign's difficulty. Mixed: each bot its own." },
 	{ "mpbots.teams",
 	  "Even spreads them, Against puts them all on the other team." },
 	{ "mpbots.vehicles",

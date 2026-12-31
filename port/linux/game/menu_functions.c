@@ -4523,7 +4523,7 @@ static char const *const host_team_changes[] = { "off", "balanced", "allow" };
 static short const host_item_respawns[] = { 0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180 };
 /* the bots' words (mpbots.skill's, mpbots.teams' and mpbots.routes', as
 port_config.c has them), and the most of them (mpbots.count) */
-static char const *const host_bot_skills[] = { "easy", "normal", "heroic", "legendary" };
+static char const *const host_bot_skills[] = { "easy", "normal", "heroic", "legendary", "mixed" };
 static char const *const host_bot_teams[] = { "even", "against" };
 static char const *const host_bot_routes[] = { "direct", "lanes", "mixed" };
 #define HOST_BOTS_MOST 15

@@ -325,7 +325,7 @@ static struct
 #define BASIC_GAMES 15
 /* (TIME LIMIT's minutes, 0 no limit; BOT SKILL's names, mpbots.skill's) */
 static short const basic_time_limits[] = { 0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 45, 60 };
-static char const *const basic_skills[] = { "easy", "normal", "heroic", "legendary" };
+static char const *const basic_skills[] = { "easy", "normal", "heroic", "legendary", "mixed" };
 
 /* Halo 3: ODST (halo3odst_mode_active): offline, its own rows on the main screen, CAMPAIGN and FIREFIGHT, in place of
 the custom games'. The campaign's levels that play here, in the game's order (c100, the drop, and c200, the epilogue,
