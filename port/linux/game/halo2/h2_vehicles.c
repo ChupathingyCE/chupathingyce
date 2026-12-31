@@ -3117,6 +3117,51 @@ H2_ALIGN static boolean h2v_seat_read(struct h2_cache *cache, unsigned long at, 
 	return TRUE;
 }
 
+#include "h2_aim.h"
+
+/* a vehicle's model's targets (its hlmt's 0x68, 0x1C each: marker, size 4,
+cone 8, relevance 0x10, flags 0x14 - bit 0 locked by human tracking -,
+lock-on distance 0x18) noted for Halo 2's aim search by the made vehicle's
+name (h2_aim.c): what a lock-on weapon locks, as Halo 2's
+unit_get_lock_on_target takes the aim target's model target. Noted as the
+vehicle is made and each time a level loads, from the vehicle's own tag
+(vehicle at its address) */
+H2_ALIGN static void h2v_aim_targets_note(struct h2_cache *cache, unsigned long vehicle, char const *name)
+{
+	struct h2_aim_target targets[H2_AIM_MAXIMUM_TARGETS];
+	struct h2_cache_tag model;
+	long hlmt = h2_cache_reference(cache, vehicle + 0x34), count = 0, q;
+	unsigned long block;
+	int n = 0;
+	char made[96];
+
+	if (hlmt == NONE || !h2_cache_tag_get(cache, hlmt, &model) || !h2_cache_block(cache, model.address + 0x68, 0x1C, &count, &block))
+		return;
+	for (q = 0; q < count && n < H2_AIM_MAXIMUM_TARGETS; q++)
+	{
+		unsigned long at = block + 0x1C * (unsigned long)q;
+		char *ch;
+
+		memset(&targets[n], 0, sizeof(targets[n]));
+		if (!h2_cache_string(cache, h2_cache_read32(cache, at), targets[n].marker, sizeof(targets[n].marker)))
+			continue;
+		for (ch = targets[n].marker; *ch; ch++)
+		{
+			if (*ch == '_')
+				*ch = ' ';
+		}
+		targets[n].size = h2w_read_real(cache, at + 4);
+		targets[n].cone = h2w_read_real(cache, at + 8);
+		targets[n].relevance = h2w_read_real(cache, at + 0x10);
+		targets[n].flags = h2_cache_read32(cache, at + 0x14);
+		targets[n].lock_distance = h2w_read_real(cache, at + 0x18);
+		if (targets[n].marker[0] && targets[n].size >= 0.0f && targets[n].size < 10.0f)
+			n++;
+	}
+	snprintf(made, sizeof(made), "h2\\vehicles\\%s", name);
+	h2_aim_targets_note(made, n, targets);
+}
+
 H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long kind)
 {
 	struct h2_cache *cache = build->cache;
@@ -3291,6 +3336,7 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			unsigned long seats;
 
 			h2v_vehicle_values_read(cache, t.address, v);
+			h2v_aim_targets_note(cache, t.address, v->name);
 			/* (its seats at 0x1C8, 0xB0 each: the label at 4, the maximum
 			relative velocity at 0xA4) */
 			if (h2_cache_block(cache, t.address + 0x1C8, 0xB0, &count, &seats))
@@ -7267,6 +7313,7 @@ H2_ALIGN static long h2v_values_map_loaded(struct h2_cache *cache, struct region
 		v->kind = kind;
 		snprintf(v->name, sizeof(v->name), "%s", h2v_kinds[kind].collection);
 		h2v_vehicle_values_read(cache, t.address, v);
+		h2v_aim_targets_note(cache, t.address, v->name);
 		root = (unsigned char *)tag_get('vehi', made);
 		if (getenv("HALO_H2_WEAPON_VALUES_PERTURB"))
 			writef(root + offsetof(struct unit_definition, object.acceleration_scale), 77.0f);

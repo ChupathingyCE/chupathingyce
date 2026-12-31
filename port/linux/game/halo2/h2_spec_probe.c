@@ -31,6 +31,7 @@ a pad held as a player would hold it.
     vsteer DEG N             for N ticks the look held DEG left of the nose of the vehicle he sits in
     lookveh                  the player's look on the last spawned vehicle
     vehhurt POINTS           POINTS off the last spawned vehicle's body (left above 0)
+    lookother [N]            the player's look on the first other player (the vehicle he rides), N ticks
     aihurt FRACTION [DIST]   every living AI-driven biped within DIST wu (default 30) left FRACTION of its body,
                              stunned as by a hit (h2_damage_body_damaged); their recharge seen with HALO_H2_DAMAGE_LOG
     vkillby                  the last spawned vehicle killed by damage owned by the player
@@ -119,6 +120,7 @@ static struct
 	boolean strafe_velocity;    /* (its velocity set to the step's too; 0: placed only) */
 	boolean dummy_hold;         /* (dummyhold: the dummy kept whole, each hit logged) */
 	long steer_until;           /* (vsteer: the look held DEG off the vehicle's nose until then) */
+	long look_other_until;      /* (lookother N: the look kept on the other player until then) */
 	real steer_angle;
 } pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE, NONE,
 	0.0f, 0.0f, 0.0f, 1, { 0.0f, 0.0f, 0.0f }, TRUE, FALSE, NONE, 0.0f };
@@ -1158,6 +1160,38 @@ static void probe_command(long tick, long unit_index, char const *text)
 				player_control_set_facing(0, &look);
 		}
 	}
+	else if (!strcmp(word, "lookother"))
+	{
+		/* (the player's look on the first other player's unit - the vehicle he rides, when he rides one: a
+		network game's target) */
+		struct data_iterator players;
+		struct player_datum *other;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+		long target = NONE, ticks = atol(text + used);
+
+		/* ("lookother N": kept on him N ticks) */
+		if (ticks > 0)
+			pr.look_other_until = tick + ticks;
+		data_iterator_new(&players, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&players)) != NULL)
+		{
+			if (other->unit_index != NONE && other->unit_index != unit_index && target == NONE)
+				target = object_get_ultimate_parent(other->unit_index);
+		}
+		if (unit && target != NONE && object_try_and_get(target))
+		{
+			struct object_datum *object = object_get(target);
+			real_point3d eye = unit->object.position;
+			real_vector3d look;
+
+			eye.z += 0.6f;
+			look.i = object->object.bounding_sphere_center.x - eye.x;
+			look.j = object->object.bounding_sphere_center.y - eye.y;
+			look.k = object->object.bounding_sphere_center.z - eye.z;
+			if (normalize3d(&look) > 0.0f)
+				player_control_set_facing(0, &look);
+		}
+	}
 	else if (!strcmp(word, "vehhurt"))
 	{
 		/* (POINTS off the body of the last spawned vehicle, not to 0: the kill left to real damage) */
@@ -1297,6 +1331,7 @@ void h2_spec_probe_update(void)
 		pr.trace_until = NONE;
 		pr.hold_until = NONE;
 		pr.steer_until = NONE;
+		pr.look_other_until = NONE;
 	}
 	unit_index = probe_unit();
 	unit = unit_try_and_get(unit_index);
@@ -1308,6 +1343,8 @@ void h2_spec_probe_update(void)
 		platform_log("h2 probe: tick 0 = game tick %ld", tick);
 	}
 	tick -= pr.start;
+	if (pr.look_other_until != NONE && tick < pr.look_other_until)
+		probe_command(tick, unit_index, "lookother");
 	if (pr.steer_until != NONE && tick < pr.steer_until && unit && unit->object.parent_object_index != NONE)
 	{
 		struct object_datum *vehicle = object_try_and_get(unit->object.parent_object_index);

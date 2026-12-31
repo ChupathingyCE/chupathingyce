@@ -28,6 +28,7 @@ struct h2_trigger_timing
 	float charged_time;         /* @20: seconds held charged before its expired action */
 	short expired_action;       /* @24: none, detonate, fire */
 	float release_time;         /* @2C */
+	short count;                /* (the weapon's triggers, weap @2C8's count) */
 };
 
 struct h2_barrel_timing

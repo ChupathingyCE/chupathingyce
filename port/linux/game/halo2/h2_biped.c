@@ -5095,7 +5095,7 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 
 			if (h2_cache_block(host->cache, hlmt.address + 0x68, 0x1C, &count, &block))
 			{
-				for (q = 0; q < count && n < H2_AIM_MAXIMUM_TARGETS; q++)
+				for (q = 0; q < count && n < H2_AIM_MAXIMUM_BIPED_TARGETS; q++)
 				{
 					unsigned char const *e = h2_cache_at(host->cache, block + 0x1C * (unsigned long)q, 0x1C);
 					char *ch;

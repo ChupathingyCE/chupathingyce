@@ -5050,6 +5050,7 @@ H2_ALIGN static void h2w_timing_read(struct h2_cache *cache, unsigned long addre
 	w->timing_barrel_count = 0;
 	if (!h2_cache_block(cache, address + 0x2C8, 0x40, &count, &block) || count < 1)
 		return;
+	w->timing_trigger.count = (short)count;
 	w->timing_trigger.flags = (unsigned char)(h2_cache_read32(cache, block) & 0xFF);
 	w->timing_trigger.behavior = h2w_read_short(cache, block + 6);
 	w->timing_trigger.barrel = h2w_read_short(cache, block + 8);

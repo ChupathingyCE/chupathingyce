@@ -4456,18 +4456,20 @@ static void h2_hud_draw_huds(short local_player_index, struct h2_hud_state *stat
 		{
 			boolean lockable, locking, locked;
 			long target_index;
+			real_point3d target_point;
 			struct object_datum *target;
 
 			state->weapon &= ~(0x100 | 0x200 | 0x400);
 			state->lock_on_screen = FALSE;
-			if (h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &state->lock_fraction, &target_index))
+			if (h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &state->lock_fraction, &target_index, &target_point))
 			{
 				state->weapon |= (lockable ? 0x100 : 0) | (locking ? 0x200 : 0) | (locked ? 0x400 : 0);
-				if (target_index != NONE && (target = object_try_and_get_and_verify_type(target_index, _object_mask_all)) != NULL)
+				/* (the lock's mark follows the target while locking and locked, Kirk's new_hud_anchors.cpp) */
+				if ((locking || locked) && target_index != NONE && (target = object_try_and_get_and_verify_type(target_index, _object_mask_all)) != NULL)
 				{
 					real_point2d screen;
 
-					if (render_camera_world_to_screen(&render.camera, &render.frustum, &target->object.bounding_sphere_center, &screen))
+					if (render_camera_world_to_screen(&render.camera, &render.frustum, &target_point, &screen))
 					{
 						state->lock_on_screen = TRUE;
 						state->lock_point[0] = screen.x - (real)render.camera.viewport_bounds.x0;
