@@ -37,6 +37,10 @@ struct title_rules
 	void (*damage_screen_flash_update)(short local_player_index);
 	/* (damage.c) whether a script keeps the object from dying */
 	unsigned char (*object_cannot_die)(long object_index);
+	/* (damage.c, through h2_damage_body_damaged) a hit took damage points
+	off the object's body: the title's own body rules hear it, and Halo 2's
+	do not */
+	void (*damage_body_damaged)(long object_index, float damage);
 
 	/* ---------- game modes (h2_assault.c, h2_territories.c) */
 
