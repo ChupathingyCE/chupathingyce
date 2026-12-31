@@ -266,6 +266,16 @@ given (a light one bounces ahead of a vehicle) */
 #define PROPS_BIPED_MASS 110.0f
 #define PROPS_VEHICLE_MASS 1500.0f
 #define PROPS_PUSH_MOST 1.25f
+/* a living biped against a crate, Halo 2's: its body (the biped's physics
+mass - the Master Chief's 125 kg -, rotation locked, no restitution:
+havok_component_add_character_body 0x1d6d00) meets the crate's in the
+contact solver, the masses' ratio held to 1/16..16
+(c_havok_component_listener::on_contact_added 0x277a00): the crate is
+carried along at the biped's speed times its share of the two masses, never
+faster than the biped; and only on contact (this far: the vector's skin) */
+#define PROPS_BIPED_PUSH_MASS 125.0f
+#define PROPS_MASS_RATIO_MOST 16.0f
+#define PROPS_CONTACT_SKIN 0.02f
 /* lighter than this, a prop a moving vehicle is about to strike is let
 through (it would stop a Warthog dead, as a wall: CE's vehicles meet
 scenery so) and knocked ahead of it; the vehicle's body taken as this share
@@ -3416,6 +3426,18 @@ static real props_push_share(
 	return MIN(PROPS_PUSH_MOST, 2.f * pusher_mass / (pusher_mass + MAX(1.f, prop_mass)));
 }
 
+/* a living biped's: its share of the two masses (no bounce: its body has no
+restitution), the crate's mass held to at most 16 times the biped's (Halo
+2's contact mass ratio) */
+static real props_biped_push_share(
+	real biped_mass,
+	real prop_mass)
+{
+	real mass = PIN(prop_mass, 1.f, PROPS_MASS_RATIO_MOST * biped_mass);
+
+	return biped_mass / (biped_mass + mass);
+}
+
 /* ---------- the blows (the machine that runs the game) */
 
 /* a prop's particle's place (awake, the solver's; Jolt's, where its shape
@@ -3832,9 +3854,13 @@ scenery; one that finds a prop pushes it */
 static void props_unit_contacts(
 	void)
 {
+	static int biped_old = -1;
 	struct object_iterator iterator;
 	struct object_datum *object;
 
+	/* (HALO_H2_BIPED_PUSH_OLD=1: the bipeds' pushes as before, to compare) */
+	if (biped_old < 0)
+		biped_old = getenv("HALO_H2_BIPED_PUSH_OLD") && atoi(getenv("HALO_H2_BIPED_PUSH_OLD"));
 	object_iterator_new(&iterator, _object_mask_unit, 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
@@ -3849,21 +3875,25 @@ static void props_unit_contacts(
 			continue;
 		unit_radius = vehicle ? object->object.bounding_sphere_radius :
 			MAX(0.1f, biped_definition_get(object->definition_index)->biped.collision_radius);
-		unit_mass = vehicle ? PROPS_VEHICLE_MASS : PROPS_BIPED_MASS;
+		unit_mass = vehicle ? PROPS_VEHICLE_MASS : biped_old ? PROPS_BIPED_MASS : PROPS_BIPED_PUSH_MASS;
 		speed = props_length(&motion);
 		/* (a biped standing against one: where it means to go) */
 		if (!vehicle && speed < 0.25f * PROPS_BIPED_PUSH_SPEED)
 		{
 			real_vector3d throttle = unit->unit.throttle;
+			real deflection;
 
 			throttle.k = 0.f;
-			if (props_length(&throttle) < 0.3f)
+			deflection = props_length(&throttle);
+			if (deflection < 0.3f)
 				continue;
+			/* (as far as the stick is pushed: a light touch, a slow push) */
+			deflection = biped_old ? 1.f : MIN(1.f, deflection);
 			props_normalize(&throttle);
-			motion.i = throttle.i * PROPS_BIPED_PUSH_SPEED;
-			motion.j = throttle.j * PROPS_BIPED_PUSH_SPEED;
+			motion.i = throttle.i * PROPS_BIPED_PUSH_SPEED * deflection;
+			motion.j = throttle.j * PROPS_BIPED_PUSH_SPEED * deflection;
 			motion.k = 0.f;
-			speed = PROPS_BIPED_PUSH_SPEED;
+			speed = PROPS_BIPED_PUSH_SPEED * deflection;
 		}
 		if (speed < 0.003f)
 			continue;
@@ -3909,14 +3939,21 @@ static void props_unit_contacts(
 					start.z -= vehicle ? 0.35f * unit_radius : 0.6f * MAX(0.1f, object->object.bounding_sphere_center.z -
 						object->object.position.z);
 				}
-				vector.i = direction.i * (reach + unit_radius);
-				vector.j = direction.j * (reach + unit_radius);
-				vector.k = direction.k * (reach + unit_radius);
+				/* (a biped's: its side and this tick's step, touching, not near;
+				a vehicle's: its reach ahead) */
+				{
+					real length = vehicle || biped_old ? reach + unit_radius : unit_radius + speed + PROPS_CONTACT_SKIN;
+
+					vector.i = direction.i * length;
+					vector.j = direction.j * length;
+					vector.k = direction.k * length;
+				}
 				props_stats.rays++;
 				if (collision_test_vector(PROPS_CONTACT_FLAGS, &start, &vector, iterator.index, &collision) &&
 					collision.object_index == prop->object_index)
 				{
-					real share = props_push_share(unit_mass, props.kinds[prop->kind].mass);
+					real share = vehicle || biped_old ? props_push_share(unit_mass, props.kinds[prop->kind].mass) :
+						props_biped_push_share(unit_mass, props.kinds[prop->kind].mass);
 					real wanted = speed * share;
 					real_vector3d prop_velocity, dv;
 					real along;
