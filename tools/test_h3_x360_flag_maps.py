@@ -1,5 +1,5 @@
 """The Xbox 360 map reader rebuilds a tag in MCC's layout
-(port/linux/game/halo2/h3_x360.c with the tables of h3_x360_tags.inc). Some
+(port/linux/game/halo3/h3_x360.c with the tables of h3_x360_tags.inc). Some
 flags fields do not have their bits at the same places in the two: MCC took
 bits out and put bits in (a weapon's "can be dual wielded" is bit 22 on the
 360 and bit 16 in MCC's; an object's bits 9 and 11..15 are 8 and 9..13). The

@@ -1347,7 +1347,7 @@ static struct update *update_client_get_update(
 
 #ifdef HALO_HALO2
 /* port: a client of the game becomes its host (Halo 3 mode's host
-migration, port/linux/game/halo2/h3_host_migration.c; no other game calls
+migration, port/linux/game/halo3/h3_host_migration.c; no other game calls
 it): every player has a host's queue, nothing of the old host's relayed
 input is pending, and the host's updates are counted on from the tick this
 machine has run to. The update number the host's next tick builds. */

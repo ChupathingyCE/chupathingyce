@@ -448,7 +448,7 @@
     },
     {
       "name": "Xenia (the Xbox 360's texture layout)",
-      "use": "Reading Xbox 360 textures in Halo 3 mode: the tiled layout's block offsets (port/linux/game/halo2/h3_x360.c, tiled_offset, after Xenia's GetTiledOffset2D) and the CTX1 normal maps' layout (port/linux/game/halo2/h3_level.c).",
+      "use": "Reading Xbox 360 textures in Halo 3 mode: the tiled layout's block offsets (port/linux/game/halo3/h3_x360.c, tiled_offset, after Xenia's GetTiledOffset2D) and the CTX1 normal maps' layout (port/linux/game/halo3/h3_level.c).",
       "source": "https://github.com/xenia-project/xenia",
       "copyright": [
         "Copyright (c) 2015, Ben Vanik."
@@ -462,7 +462,7 @@
         "server"
       ],
       "covers": [
-        "port/linux/game/halo2/h3_x360.c"
+        "port/linux/game/halo3/h3_x360.c"
       ]
     },
     {
@@ -847,6 +847,22 @@
       ],
       "covers": [
         "port/assets/buttons_hd"
+      ]
+    },
+    {
+      "name": "Xbox 360 and Xbox Slim buttons",
+      "use": "The Xbox 360's and the Xbox Slim's buttons in the prompts (input.button_style = \"xbox_360\" and \"xbox_slim\").",
+      "source": "chester's redraws in OpenCE (pull request #953, commit 98f339e89, December 22, 2026)",
+      "copyright": [
+        "chester (chestahh)"
+      ],
+      "license": "GPL-3.0-or-later (relicensed by chester, with credit)",
+      "credit": "Xbox 360 and Xbox Slim controller buttons redrawn by chester (chestahh), from OpenCE, relicensed GPL-3.0-or-later with his permission. port/assets/buttons_360/README.md lists the files.",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/assets/buttons_360"
       ]
     },
     {

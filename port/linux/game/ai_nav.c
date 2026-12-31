@@ -95,7 +95,7 @@ void platform_log(char const *format, ...);
 
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define NAV_WALKABLE_BIT 6
-/* (a Halo 3 level's added surface: halo2/h3_level_nav.inc) */
+/* (a Halo 3 level's added surface: halo3/h3_level_nav.inc) */
 #define NAV_ADDED_BIT 5
 /* the corners of a surface looked at (its ring of edges) */
 #define NAV_CORNERS 16
@@ -2050,7 +2050,7 @@ static void ai_nav_paths_open_ramps(void)
 A Halo 3 level's navigation has surfaces added past the level's own: the
 tops of its instanced geometry, which this engine places as objects, and
 the copies of the level's own walkable surfaces joined to them
-(halo2/h3_level_nav.inc; their pathfinding flag has AI_NAV_ADDED_FLAG_BIT).
+(halo3/h3_level_nav.inc; their pathfinding flag has AI_NAV_ADDED_FLAG_BIT).
 No collision test meets them - no leaf of the BSP lists them -, so a ray
 down from a point finds the object, or the level's surface whose copy is
 walked in its place (nav_walkable). ai_nav_added_surface finds the added surface under a point: the
@@ -2950,7 +2950,7 @@ void ai_nav_test_update(void)
 }
 
 #ifdef HALO_HALO2
-/* (Halo 3 mode: a multiplayer level's door that a switch opens, halo2/h3_campaign_devices.inc) the walkable surfaces
+/* (Halo 3 mode: a multiplayer level's door that a switch opens, halo3/h3_campaign_devices.inc) the walkable surfaces
 the door's object stands across are closed in both copies while it is shut, and those are opened again once it is
 open. Asked again and again by its number: nothing is done while the door is as it was last told; a copy made anew
 has the door's surfaces open again, which is seen by the first of them. Not before the map's regions are made: they

@@ -1816,6 +1816,7 @@ from where each was to the position over the seconds given (also a device
 in no position group - 03b's Scarab -, which device_set_desired_position
 cannot move) */
 enum { H2_DEVICE_ANIMATIONS = 64 };
+void h2_device_animation_events(long device_index, real from, real to, boolean wraps);
 static struct
 {
 	long device_index;
@@ -1846,7 +1847,7 @@ static void device_animations_update(void)
 
 	for (k = 0; k < H2_DEVICE_ANIMATIONS; k++)
 	{
-		real t;
+		real t, from;
 
 		if (h2_device_animations[k].device_index == NONE || !h2_device_animations[k].ticks)
 			continue;
@@ -1864,8 +1865,13 @@ static void device_animations_update(void)
 		}
 		/* (at the end exactly the position asked for: scripts test it with
 		=, 05b's go1to2 waits for (= (device_get_position elev_under) .103)) */
+		from = device_get_position(h2_device_animations[k].device_index);
 		device_position_set(h2_device_animations[k].device_index, t >= 1.0f ? h2_device_animations[k].to :
 			h2_device_animations[k].from + (h2_device_animations[k].to - h2_device_animations[k].from) * t);
+		/* (and the events its animation crosses: Halo 2's device_motion_update,
+		Kirk's devices.cpp:1344) */
+		h2_device_animation_events(h2_device_animations[k].device_index, from,
+			device_get_position(h2_device_animations[k].device_index), FALSE);
 	}
 }
 
@@ -3098,6 +3104,39 @@ static void animation_effect_damage(long unit_index, struct h2_cache *cache, lon
 	}
 }
 
+/* an animation's effect on the unit: its damage parts (above), and the
+effect itself on the unit - its sounds and particles (the blow's
+tartarus_hits and distortion ripple at melee_effect, the hammer's head),
+made by name by h2_effects.c with no damage part (dealt above). Halo 2 plays
+the whole effect at the event's frame */
+static void animation_effect_play(long unit_index, struct h2_cache *cache, long effect_tag)
+{
+	char const *effect_name = h2_cache_tag_name(cache, effect_tag);
+	char tag_name[256];
+	long definition;
+
+	animation_effect_damage(unit_index, cache, effect_tag);
+	if (effect_name && effect_name[0])
+	{
+		snprintf(tag_name, sizeof(tag_name), "h2\\%s", effect_name);
+		definition = tag_loaded('effe', tag_name);
+		if (definition != NONE)
+			effect_new_from_object(definition, unit_index, unit_index, NONE, 1.0f, 1.0f, NULL, NULL);
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG") || HALO_ENV_ONCE("HALO_H2_ANIMATION_SOUND_LOG"))
+			platform_log("h2 scripts: animation effect %s on %08lx at tick %ld: %s", effect_name, (unsigned long)unit_index,
+				(long)game_time_get(), definition != NONE ? "played" : "not made");
+	}
+}
+
+/* (units.c's unit_animation_update, each frame the unit's animation leaves)
+the animation's Halo 2 events at that frame. An animation that keeps the
+Halo 2 animation it was made from (titles/h2_animation.c) plays every sound
+and effect event there, as Halo 2's object_play_animation_event does for a
+unit (Kirk's machine_object_type.cpp:794, @0xbf600, called by
+unit_animation_advance_channels, unit_animation_control.cpp:2528, @0x111650):
+the sounds by h2_sound.c, the effects here. An older level's keeps its first
+effect alone (the unused translation words: the effect, 'h2' and its frame).
+HALO_H2_ANIMATION_EFFECTS_OLD=1: none (the animations keep no event then) */
 H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_index, short animation_index, short frame_index)
 {
 	struct animation_graph const *graph;
@@ -3110,6 +3149,19 @@ H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_ind
 	graph = animation_graph_definition_get(animation_graph_index);
 	if (animation_index >= graph->animations.count)
 		return;
+	if (h2_sound_animation_has_events(animation_graph_index, animation_index, H2_SOUND_ANIMATION_UNIT))
+	{
+		long effects[8], count, k;
+
+		h2_sound_animation_events(unit_index, animation_graph_index, animation_index, frame_index, H2_SOUND_ANIMATION_UNIT, NULL);
+		cache = h2_scripts_cache();
+		if (!cache || HALO_ENV_ONCE("HALO_H2_ANIMATION_EFFECTS_OLD"))
+			return;
+		count = h2_sound_animation_effects(animation_graph_index, animation_index, frame_index, effects, 8);
+		for (k = 0; k < count && object_try_and_get(unit_index); k++)
+			animation_effect_play(unit_index, cache, effects[k]);
+		return;
+	}
 	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
 	event = (unsigned long)animation->unused_translation[1];
 	if ((event >> 16) != 0x6832UL || (short)(event & 0xFFFF) != frame_index)
@@ -3117,27 +3169,71 @@ H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_ind
 	cache = h2_scripts_cache();
 	if (!cache || !object_try_and_get(unit_index))
 		return;
-	animation_effect_damage(unit_index, cache, (long)animation->unused_translation[0]);
-	/* (and the effect itself on the unit: its sounds and particles - the
-	blow's tartarus_hits and distortion ripple at melee_effect, the hammer's
-	head -, made by name by h2_effects.c with no damage part (dealt above).
-	Halo 2 plays the whole effect at the event's frame. HALO_H2_ANIMATION_EFFECT_FX_OLD=1:
-	not made, the damage alone as before) */
-	{
-		char const *effect_name = h2_cache_tag_name(cache, (long)animation->unused_translation[0]);
-		char tag_name[256];
-		long definition;
+	animation_effect_play(unit_index, cache, (long)animation->unused_translation[0]);
+}
 
-		if (effect_name && effect_name[0])
-		{
-			snprintf(tag_name, sizeof(tag_name), "h2\\%s", effect_name);
-			definition = tag_loaded('effe', tag_name);
-			if (definition != NONE)
-				effect_new_from_object(definition, unit_index, unit_index, NONE, 1.0f, 1.0f, NULL, NULL);
-			if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG"))
-				platform_log("h2 scripts: animation effect %s on %08lx: %s", effect_name, (unsigned long)unit_index,
-					definition != NONE ? "played" : "not made");
-		}
+/* (devices.c's device_update, device_machines.c's machine_update, the
+scripts' device animations below: each tick a device's position moves) the
+Halo 2 events its position animation crosses from position from to to.
+Halo 2's device_advance_tick (Kirk's @0x106790, devices.cpp:1359) moves the
+position channel to the new position with set_frame_ratio_and_advance
+(devices.cpp:1442; power's at 1480, a scripted motion's device_motion_update
+@0x107cc0, devices.cpp:1344), and a gear's machine_tick
+(machine_object_type.cpp:434-463) finishes its old turn at 1 before it
+starts the next at 0: every event of the frames crossed, handed to
+object_play_animation_event (@0xbf600, machine_object_type.cpp:794) - its
+sounds at their markers, its effects on the device. A closing door runs its
+animation backwards. h2_objanim.c's graphs keep their Halo 2 position
+animation; a device made otherwise (a level's own gears) has none and is
+silent here. HALO_H2_DEVICE_ANIMATION_SOUNDS_OLD=1: none, as before */
+H2_ALIGN void h2_device_animation_events(long device_index, real from, real to, boolean wraps)
+{
+	struct device_datum *device;
+	struct device_definition *definition;
+	struct animation_graph const *graph;
+	struct tag_block const *animations;
+	short animation_index;
+	long effects[8], count, k, pass;
+	struct h2_cache *cache;
+
+	if (from == to && !wraps)
+		return;
+	if (!h2_scripts_cache() || device_index == NONE || !object_try_and_get(device_index) ||
+		!TEST_FLAG(_object_mask_device, object_get(device_index)->object.type) || HALO_ENV_ONCE("HALO_H2_DEVICE_ANIMATION_SOUNDS_OLD"))
+	{
+		return;
+	}
+	device = device_get(device_index);
+	definition = device_definition_get(device->definition_index);
+	if (definition->object.animation_graph.index == NONE)
+		return;
+	graph = animation_graph_definition_get(definition->object.animation_graph.index);
+	/* (the graph's device animations, devices.c's: the position's index
+	the first of the block at 0x54 of its first element) */
+	if (!graph || graph->device_animations.count < 1)
+		return;
+	animations = (struct tag_block const *)((byte const *)TAG_BLOCK_GET_ELEMENT(&graph->device_animations, 0, byte) + 0x54);
+	if (animations->count < 1)
+		return;
+	animation_index = *TAG_BLOCK_GET_ELEMENT(animations, 0, short);
+	if (!VALID_INDEX(animation_index, graph->animations.count) ||
+		!h2_sound_animation_has_events(definition->object.animation_graph.index, animation_index, H2_SOUND_ANIMATION_DEVICE))
+	{
+		return;
+	}
+	cache = h2_scripts_cache();
+	/* (a gear's turn past 1: its old turn to 1, then the new one from 0) */
+	for (pass = 0; pass < (wraps ? 2 : 1); pass++)
+	{
+		real a = wraps && pass ? 0.0f : from;
+		real b = wraps && !pass ? 1.0f : to;
+
+		h2_sound_animation_events_moved(device_index, definition->object.animation_graph.index, animation_index, a, b,
+			H2_SOUND_ANIMATION_DEVICE);
+		count = h2_sound_animation_effects_moved(definition->object.animation_graph.index, animation_index, a, b,
+			H2_SOUND_ANIMATION_DEVICE, effects, 8);
+		for (k = 0; k < count && object_try_and_get(device_index); k++)
+			animation_effect_play(device_index, cache, effects[k]);
 	}
 }
 

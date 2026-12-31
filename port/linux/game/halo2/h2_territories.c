@@ -29,7 +29,13 @@ each territory it holds each second, to the variant's score to win.
   defaults.
 - The built-in variant is MCC's "3 Plots": a team game, 300 s to win (5
   minutes), 3 territories, 3 s contest time, 5 s control time, 10 s respawn,
-  5 s suicide penalty; free for all plays the same rules.
+  5 s suicide penalty; free for all plays the same rules. The Xbox's is the
+  same: its first Territories preset is 3 Plots, and the Xbox disc's
+  mainmenu.map (tools/h2_variant_presets.py) gives it 300 s, 5 s suicide
+  penalty and 3 s contest over Territories' defaults of 3 territories, 5 s
+  control and 10 s respawn (presets over defaults:
+  game_variant_settings_add_presets @0x149f88). The code's 5 s contest time
+  is Land Grab's and the defaults', not 3 Plots'.
 
 Built on King of the Hill: a Territories game type is a King variant with
 Territories' magic and settings in the variant's bytes past King's one
@@ -64,8 +70,8 @@ once a second, on a host and on a client (what it has from the host).
 
 #include "h2_cache.h"
 #include "h2_territories.h"
-#include "h3_results.h"
 #include "lang.h"
+#include "title_rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -80,7 +86,6 @@ boolean network_game_distributed_client(void);
 byte distributed_player_to_byte(long player_index);
 long distributed_player_from_byte(byte player_index);
 boolean h2_rules_level(void);
-boolean h3_level_direct_loaded(void);
 void game_engine_play_h2_announcement(char const *h2_name);
 /* h2_hud.c's: Halo 2's multiplayer events, the count read for the level */
 void h2_hud_mp_event_named(int kind, int event, long cause_player_index, long effect_player_index, wchar_t const *name);
@@ -661,9 +666,9 @@ static void h2t_set_holder(long territory, long holder, char const *why)
 	h2t_holder_changed(territory, previous, holder);
 	/* (the report's taken and lost) */
 	h2_medals_territory_changed(previous, holder);
-	/* (a Halo 3 level's results: the territory's taker captured it) */
-	if (holder != NONE && h3_level_direct_loaded())
-		h3_results_add(holder, _h3_results_territories_captures, 1);
+	/* (the level's title's own results: the territory's taker captured it) */
+	if (holder != NONE && title_rules()->mode_territory_taken)
+		title_rules()->mode_territory_taken(holder);
 }
 
 /* the host: each living player's territory, and his time falling out of
