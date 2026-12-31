@@ -565,6 +565,7 @@ boolean device_update(
 
 				if (old_position != device->device.position)
 					device->device.flags |= FLAG(_device_position_changed_bit);
+				HALO2(if (HALO2_SCRIPTS_LEVEL() && old_position != device->device.position) { void h2_device_animation_events(long, real, real, boolean); /* port: the Halo 2 sound and effect events its position animation crosses (h2_scripts.c; Kirk's device_advance_tick, devices.cpp:1443) */ h2_device_animation_events(device_index, old_position, device->device.position, FALSE); })
 			}
 		}
 		else

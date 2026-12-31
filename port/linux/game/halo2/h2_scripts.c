@@ -1816,6 +1816,7 @@ from where each was to the position over the seconds given (also a device
 in no position group - 03b's Scarab -, which device_set_desired_position
 cannot move) */
 enum { H2_DEVICE_ANIMATIONS = 64 };
+void h2_device_animation_events(long device_index, real from, real to, boolean wraps);
 static struct
 {
 	long device_index;
@@ -1846,7 +1847,7 @@ static void device_animations_update(void)
 
 	for (k = 0; k < H2_DEVICE_ANIMATIONS; k++)
 	{
-		real t;
+		real t, from;
 
 		if (h2_device_animations[k].device_index == NONE || !h2_device_animations[k].ticks)
 			continue;
@@ -1864,8 +1865,13 @@ static void device_animations_update(void)
 		}
 		/* (at the end exactly the position asked for: scripts test it with
 		=, 05b's go1to2 waits for (= (device_get_position elev_under) .103)) */
+		from = device_get_position(h2_device_animations[k].device_index);
 		device_position_set(h2_device_animations[k].device_index, t >= 1.0f ? h2_device_animations[k].to :
 			h2_device_animations[k].from + (h2_device_animations[k].to - h2_device_animations[k].from) * t);
+		/* (and the events its animation crosses: Halo 2's device_motion_update,
+		Kirk's devices.cpp:1344) */
+		h2_device_animation_events(h2_device_animations[k].device_index, from,
+			device_get_position(h2_device_animations[k].device_index), FALSE);
 	}
 }
 
@@ -3164,6 +3170,71 @@ H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_ind
 	if (!cache || !object_try_and_get(unit_index))
 		return;
 	animation_effect_play(unit_index, cache, (long)animation->unused_translation[0]);
+}
+
+/* (devices.c's device_update, device_machines.c's machine_update, the
+scripts' device animations below: each tick a device's position moves) the
+Halo 2 events its position animation crosses from position from to to.
+Halo 2's device_advance_tick (Kirk's @0x106790, devices.cpp:1359) moves the
+position channel to the new position with set_frame_ratio_and_advance
+(devices.cpp:1442; power's at 1480, a scripted motion's device_motion_update
+@0x107cc0, devices.cpp:1344), and a gear's machine_tick
+(machine_object_type.cpp:434-463) finishes its old turn at 1 before it
+starts the next at 0: every event of the frames crossed, handed to
+object_play_animation_event (@0xbf600, machine_object_type.cpp:794) - its
+sounds at their markers, its effects on the device. A closing door runs its
+animation backwards. h2_objanim.c's graphs keep their Halo 2 position
+animation; a device made otherwise (a level's own gears) has none and is
+silent here. HALO_H2_DEVICE_ANIMATION_SOUNDS_OLD=1: none, as before */
+H2_ALIGN void h2_device_animation_events(long device_index, real from, real to, boolean wraps)
+{
+	struct device_datum *device;
+	struct device_definition *definition;
+	struct animation_graph const *graph;
+	struct tag_block const *animations;
+	short animation_index;
+	long effects[8], count, k, pass;
+	struct h2_cache *cache;
+
+	if (from == to && !wraps)
+		return;
+	if (!h2_scripts_cache() || device_index == NONE || !object_try_and_get(device_index) ||
+		!TEST_FLAG(_object_mask_device, object_get(device_index)->object.type) || HALO_ENV_ONCE("HALO_H2_DEVICE_ANIMATION_SOUNDS_OLD"))
+	{
+		return;
+	}
+	device = device_get(device_index);
+	definition = device_definition_get(device->definition_index);
+	if (definition->object.animation_graph.index == NONE)
+		return;
+	graph = animation_graph_definition_get(definition->object.animation_graph.index);
+	/* (the graph's device animations, devices.c's: the position's index
+	the first of the block at 0x54 of its first element) */
+	if (!graph || graph->device_animations.count < 1)
+		return;
+	animations = (struct tag_block const *)((byte const *)TAG_BLOCK_GET_ELEMENT(&graph->device_animations, 0, byte) + 0x54);
+	if (animations->count < 1)
+		return;
+	animation_index = *TAG_BLOCK_GET_ELEMENT(animations, 0, short);
+	if (!VALID_INDEX(animation_index, graph->animations.count) ||
+		!h2_sound_animation_has_events(definition->object.animation_graph.index, animation_index, H2_SOUND_ANIMATION_DEVICE))
+	{
+		return;
+	}
+	cache = h2_scripts_cache();
+	/* (a gear's turn past 1: its old turn to 1, then the new one from 0) */
+	for (pass = 0; pass < (wraps ? 2 : 1); pass++)
+	{
+		real a = wraps && pass ? 0.0f : from;
+		real b = wraps && !pass ? 1.0f : to;
+
+		h2_sound_animation_events_moved(device_index, definition->object.animation_graph.index, animation_index, a, b,
+			H2_SOUND_ANIMATION_DEVICE);
+		count = h2_sound_animation_effects_moved(definition->object.animation_graph.index, animation_index, a, b,
+			H2_SOUND_ANIMATION_DEVICE, effects, 8);
+		for (k = 0; k < count && object_try_and_get(device_index); k++)
+			animation_effect_play(device_index, cache, effects[k]);
+	}
 }
 
 /* (damage_players <damage>): hs_doc "damages all players with the given damage

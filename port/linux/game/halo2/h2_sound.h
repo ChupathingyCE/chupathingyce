@@ -157,7 +157,11 @@ enum
 {
 	H2_SOUND_ANIMATION_UNIT = 0,
 	H2_SOUND_ANIMATION_FIRST_PERSON = 1,
-	H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND = 2
+	H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND = 2,
+	/* (a machine's or control's position animation: h2_objanim.c's graphs) */
+	H2_SOUND_ANIMATION_DEVICE = 3,
+	/* (a vehicle's hatch or canopy: h2_vehicles.c's graphs) */
+	H2_SOUND_ANIMATION_VEHICLE = 4
 };
 /* whether an animation of a graph keeps its Halo 2 events (played by
 h2_sound_animation_events, not by this engine's one sound) */
@@ -175,6 +179,52 @@ long h2_sound_animation_events(
 	short frame_index,
 	int kind,
 	long *sound_tag);
+/* plays the sound events an animation made of Halo 2's crosses as it
+moves from ratio_a to ratio_b of its frames (a device's position, 0 to 1:
+Halo 2's set_frame_ratio_and_advance), backwards where ratio_b is below
+ratio_a, on object_index: the impulse sound last started, NONE none */
+long h2_sound_animation_events_moved(
+	long object_index,
+	long animation_graph_index,
+	short animation_index,
+	real ratio_a,
+	real ratio_b,
+	int kind);
+/* an animation's Halo 2 source (the jmad and its place), FALSE none */
+boolean h2_sound_animation_source(
+	long animation_graph_index,
+	short animation_index,
+	int kind,
+	long *jmad,
+	short *index);
+/* a jmad's animation by its name, NONE none; its frames (0: no events) */
+short h2_sound_source_animation_named(
+	long jmad,
+	char const *name);
+short h2_sound_source_frames(
+	long jmad,
+	short index);
+/* plays the sound events of a jmad's animation (one this engine plays
+apart from its graphs: a vehicle's hatch) crossed from frame_a to frame_b
+(Halo 2's frames), on object_index: the impulse sound last started, NONE
+none */
+long h2_sound_source_events(
+	long object_index,
+	long jmad,
+	short index,
+	real frame_a,
+	real frame_b,
+	int kind);
+/* the Halo 2 effects (the map's tags) of the effect events crossed so:
+how many, up to maximum */
+long h2_sound_animation_effects_moved(
+	long animation_graph_index,
+	short animation_index,
+	real ratio_a,
+	real ratio_b,
+	int kind,
+	long *effects,
+	long maximum);
 /* the Halo 2 effects (the map's tags) of a unit's animation's effect
 events at frame_index: how many, up to maximum */
 long h2_sound_animation_effects(
