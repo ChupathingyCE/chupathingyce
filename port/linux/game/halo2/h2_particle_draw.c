@@ -60,8 +60,10 @@ struct mesh_vertex
 
 short h2_build_sprite_group(struct build_sprite_data *data, struct bitmap_data *bitmap);   /* (render_sprite.c) */
 
-/* the part of an attached system's next particle each particle has made up: only drawing, in no game state */
+/* the part of an attached system's next particle each particle has made up: only drawing, in no game state
+(its first system's, then the rest's, h2_particle_more_children) */
 static byte child_fractions[CHILD_FRACTIONS];
+static byte more_child_fractions[CHILD_FRACTIONS][H2_PARTICLE_CHILDREN_EACH - 1];
 
 int h2_particle_rules(void)
 {
@@ -253,27 +255,17 @@ static void direction_in_cone(real_vector3d const *axis, real cone, real_vector3
 	result->k = axis->k * cosine(angle) + random.k * sine(angle);
 }
 
-/* a particle's attached particle system for dt seconds: its particles made where the particle is, flying within the
-system's cone about the particle's way. The particle may have died in its movement */
-void h2_particle_shed(long particle_index, real dt)
+/* one attached system's particles for dt seconds from a particle (fraction: its share of the next one made up) */
+static void h2_particle_shed_one(struct particle_datum const *particle, struct h2_particle_child const *child, byte *fraction, real dt)
 {
-	struct particle_datum *particle;
-	struct h2_particle_child child;
 	real_point3d position;
 	real_vector3d axis;
 	real expected;
-	long count, slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(particle_index);
+	long count;
 
-	if (!h2_particle_children_written || !h2_particle_rules() || slot < 0 || slot >= CHILD_FRACTIONS ||
-		particle_data->count > CHILDREN_POOL_LIMIT ||
-		!(particle = (struct particle_datum *)datum_try_and_get(particle_data, particle_index)) ||
-		!h2_particle_style_child(particle_definition_get(particle->definition_index), &child))
-	{
-		return;
-	}
-	expected = child.rate * dt * TICKS_PER_SECOND + child_fractions[slot] / 255.0f;
+	expected = child->rate * dt * TICKS_PER_SECOND + *fraction / 255.0f;
 	count = (long)expected;
-	child_fractions[slot] = (byte)((expected - (real)count) * 255.0f);
+	*fraction = (byte)((expected - (real)count) * 255.0f);
 	if (count <= 0)
 		return;
 	position = particle->position;
@@ -292,20 +284,47 @@ void h2_particle_shed(long particle_index, real dt)
 	}
 	for (count = MIN(count, CHILDREN_A_TICK); count > 0; count--)
 	{
+		struct h2_particle_child const c = *child;
 		struct new_particle_data data;
 
 		memset(&data, 0, sizeof(data));
-		data.definition_index = child.definition_index;
+		data.definition_index = c.definition_index;
 		data.object_index = NONE;
 		data.node_index = NONE;
 		data.local_player_index = NONE;
 		data.position = position;
-		direction_in_cone(&axis, child.cone, &data.direction);
-		scale_vector3d(&data.direction, real_local_random_range(child.velocity[0], child.velocity[1]), &data.velocity);
+		direction_in_cone(&axis, c.cone, &data.direction);
+		scale_vector3d(&data.direction, real_local_random_range(c.velocity[0], c.velocity[1]), &data.velocity);
 		data.rotation = real_local_random_range(0.0f, 2.0f * _pi);
-		data.radius = real_local_random_range(child.radius[0], child.radius[1]);
+		data.radius = real_local_random_range(c.radius[0], c.radius[1]);
 		data.color.alpha = data.color.rgb.red = data.color.rgb.green = data.color.rgb.blue = 1.0f;
 		particle_new(&data);
+	}
+}
+
+/* a particle's attached particle systems for dt seconds: their particles made where the particle is, flying within each
+system's cone about the particle's way - every one of its systems, as Halo 2 makes them (the first in its tag, the rest in
+the level's table). The particle may have died in its movement */
+void h2_particle_shed(long particle_index, real dt)
+{
+	struct particle_datum *particle;
+	struct h2_particle_child child, more[H2_PARTICLE_CHILDREN_EACH - 1];
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(particle_index);
+	int k, more_count;
+
+	if (!h2_particle_children_written || !h2_particle_rules() || slot < 0 || slot >= CHILD_FRACTIONS ||
+		particle_data->count > CHILDREN_POOL_LIMIT ||
+		!(particle = (struct particle_datum *)datum_try_and_get(particle_data, particle_index)) ||
+		!h2_particle_style_child(particle_definition_get(particle->definition_index), &child))
+	{
+		return;
+	}
+	more_count = h2_particle_more_children(particle->definition_index, more, NUMBEROF(more));
+	h2_particle_shed_one(particle, &child, &child_fractions[slot], dt);
+	for (k = 0; k < more_count && datum_try_and_get(particle_data, particle_index); k++)
+	{
+		if (more[k].rate > 0.0f && more[k].radius[1] > 0.0f)
+			h2_particle_shed_one(particle, &more[k], &more_child_fractions[slot][k], dt);
 	}
 }
 
