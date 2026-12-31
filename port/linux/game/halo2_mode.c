@@ -317,8 +317,8 @@ void halo2_mode_log(
 #ifdef HALO_HALO2
 #include "halo2/h2_map_storage.h"
 #include "halo2/h2_workshop_maps.h"
-#include "halo2/h2_workshop_join.h"
-#include "halo2/map_loaders.h"
+#include "titles/h2_workshop_join.h"
+#include "titles/map_loaders.h"
 #include <pthread.h>
 
 #include "../include/halo_port_features.h"
@@ -328,7 +328,7 @@ int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long 
 int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
 int steam_workshop_item_files(const char *item_id, const char *ending);
 #endif
-#include "halo2/h3_cache.h"
+#include "halo3/h3_cache.h"
 boolean h2_cache_file_is_mcc(char const *path);
 unsigned long long vita_host_time_us(void);
 void platform_log(const char *format, ...);
@@ -695,11 +695,11 @@ static void halo2_mode_header_name(
 #endif
 
 #ifdef HALO_HALO2
-#include "halo2/map_loaders.h"
-#include "halo2/mcc_custom_map.h"
-#include "halo2/lang.h"
+#include "titles/map_loaders.h"
+#include "titles/mcc_custom_map.h"
+#include "titles/lang.h"
 #ifdef HALO_HALO2
-#include "halo2/h3_pause.h"
+#include "halo3/h3_pause.h"
 #endif
 
 extern unsigned long halo_map_generation;
@@ -749,7 +749,7 @@ boolean halo2_mode_map_path(
 }
 
 #ifdef HALO_HALO2
-#include "halo2/h2_level_keep.h"
+#include "titles/h2_level_keep.h"
 boolean h2_level_direct_header(char const *name, void *header);
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
 void h2_level_direct_unload_named(char const *name);
@@ -2074,7 +2074,7 @@ long halo2_mode_list_maps(
 }
 
 #ifdef HALO_HALO2
-#include "halo2/workshop_map_list.h"
+#include "titles/workshop_map_list.h"
 #if HALO_MCC
 int steam_workshop_content_folders(char (*folders)[512], int maximum);
 

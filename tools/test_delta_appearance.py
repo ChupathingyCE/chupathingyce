@@ -132,8 +132,8 @@ def test_appearance(tmp_path):
 
 def test_the_fields_match_the_site_and_the_stores():
     # (the same fields titles.txt keeps: h2_port_stubs.c and h3_appearance.c)
-    stubs = (ROOT / "port" / "linux" / "game" / "halo2" / "h2_port_stubs.c").read_text(encoding="utf-8")
-    halo3 = (ROOT / "port" / "linux" / "game" / "halo2" / "h3_appearance.c").read_text(encoding="utf-8")
+    stubs = (ROOT / "port" / "linux" / "game" / "titles" / "h2_port_stubs.c").read_text(encoding="utf-8")
+    halo3 = (ROOT / "port" / "linux" / "game" / "halo3" / "h3_appearance.c").read_text(encoding="utf-8")
     assert 'TITLE_PROFILE_HALO2, "appearance"' in stubs
     for field in ("model", "armor", "colors", "emblem"):
         assert f'TITLE_PROFILE_HALO3, "{field}"' in halo3
@@ -159,7 +159,7 @@ def test_a_look_that_arrives_shows_in_the_open_menus():
     halo2 = ROOT / "port" / "linux" / "game" / "halo2"
     sync = (ROOT / "port" / "linux" / "game" / "appearance_sync.c").read_text(encoding="utf-8")
     assert "appearance_sync.taken++" in sync
-    menu = (halo2 / "h3_menu.c").read_text(encoding="utf-8")
+    menu = (halo2.parent / "halo3" / "h3_menu.c").read_text(encoding="utf-8")
     update = menu[menu.index("void h3_menu_update(void)\n{"):]
     update = update[:update.index("\n}\n")]
     assert "appearance_sync_taken() != seen" in update and "look_from_store();" in update

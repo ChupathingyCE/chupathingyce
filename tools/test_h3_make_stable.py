@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Halo 3 level make gives the same bytes every run, on every machine
-(#4383; port/linux/game/halo2/h3_level.c and h3_make_portable.h).
+(#4383; port/linux/game/halo3/h3_level.c and h3_make_portable.h).
 
 Without maps (CI): h3_make_portable.h, which every unit of the make
 includes, is compiled into a harness and run twice on a fixture, the heap
@@ -47,7 +47,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port/linux/game/halo2"
-HEADER = HALO2 / "h3_make_portable.h"
+HEADER = HALO2.parent / "halo3" / "h3_make_portable.h"
 # (the units whose code makes a level's tags and virtual file)
 MAKE_UNITS = ["h3_level.c", "h3_sandbox.c", "h3_characters.c", "h3_fx_tags.c"]
 
@@ -169,7 +169,7 @@ def harness(tmp_path_factory):
     directory = tmp_path_factory.mktemp("h3_make_stable")
     (directory / "harness.c").write_text(HARNESS)
     out = directory / "harness"
-    subprocess.run([cc, "-std=gnu89", "-O2", "-ffp-contract=off", "-w", "-I", str(HALO2), str(directory / "harness.c"),
+    subprocess.run([cc, "-std=gnu89", "-O2", "-ffp-contract=off", "-w", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"), str(directory / "harness.c"),
                     "-o", str(out), "-lm"], check=True)
     return out
 

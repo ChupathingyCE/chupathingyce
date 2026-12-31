@@ -11,7 +11,7 @@ SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "../game/halo2/workshop_map_list.h"
+#include "../game/titles/workshop_map_list.h"
 
 #include <dirent.h>
 #include <stdio.h>

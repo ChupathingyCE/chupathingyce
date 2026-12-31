@@ -18,7 +18,7 @@ typedef int boolean;
 #define NONE -1
 #define HALO_GUIDE
 #include "../game/guide.h"
-#include "../game/halo2/h3_match.h"
+#include "../game/halo3/h3_match.h"
 
 #include <stdarg.h>
 #include <stdio.h>

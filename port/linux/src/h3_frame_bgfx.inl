@@ -37,7 +37,7 @@ Not here: the frame after the particles (h3_frame_particles_end, a test's
 alone), which the pass then blooms as the effects.
 */
 
-#include "../game/halo2/h3_frame.h"
+#include "../game/halo3/h3_frame.h"
 
 enum
 {

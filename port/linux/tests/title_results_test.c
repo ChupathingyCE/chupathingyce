@@ -15,7 +15,7 @@ SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "../game/halo2/title_results.h"
+#include "../game/titles/title_results.h"
 
 #include <stdio.h>
 #include <stdlib.h>

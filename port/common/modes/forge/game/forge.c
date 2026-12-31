@@ -240,7 +240,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../../../linux/game/guide.h"
 #endif
 #ifdef HALO_HALO2
-#include "../../../../linux/game/halo2/h3_import.h"
+#include "../../../../linux/game/halo3/h3_import.h"
 #endif
 
 #include <math.h>

@@ -10,8 +10,8 @@ h3_saved_files_test --seeds DIR: the game variant and map variant files written 
 seeds).
 */
 
-#include "../game/halo2/h3_package.h"
-#include "../game/halo2/h3_saved_files.h"
+#include "../game/halo3/h3_package.h"
+#include "../game/halo3/h3_saved_files.h"
 
 #include <math.h>
 #include <stdio.h>

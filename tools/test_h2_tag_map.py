@@ -1,4 +1,4 @@
-"""Halo 2 and Halo 3 modes' tags by name (port/linux/game/halo2/h2_tag_map.c):
+"""Halo 2 and Halo 3 modes' tags by name (port/linux/game/titles/h2_tag_map.c):
 the messages that name tags carry each tag's key (its group and name) on the
 wire, turned into this machine's index as they come in, so that a Halo 2
 player on the Xbox's files plays with one on MCC's. A join across the sets
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "port" / "linux" / "game"
-TAG_MAP = GAME / "halo2" / "h2_tag_map.c"
+TAG_MAP = GAME / "titles" / "h2_tag_map.c"
 DISTRIBUTED = GAME / "network_distributed.c"
 HEADER = GAME / "network_distributed.h"
 
@@ -74,7 +74,7 @@ def test_none_stays_none_and_an_unknown_key_is_none():
 
 
 def test_the_stamp_was_raised_and_carries_the_digest():
-    stamp = read(GAME / "halo2" / "h2_net_stamp.c")
+    stamp = read(GAME / "titles" / "h2_net_stamp.c")
     assert int(re.search(r"#define H2_NET_BUILD_STAMP (\d+)", stamp).group(1)) >= 3
     send = function(stamp, "void h2_net_stamp_send(long machine_index)")
     assert "h2_tag_map_digest()" in send and "message.entry[7]" in send

@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
 HULL = HALO2 / "h2_jolt_hull.c"
-STAMP = HALO2 / "h2_net_stamp.c"
+STAMP = HALO2.parent / "titles" / "h2_net_stamp.c"
 CONFIG = ROOT / "port" / "linux" / "src" / "port_config.c"
 
 

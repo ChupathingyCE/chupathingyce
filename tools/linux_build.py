@@ -201,6 +201,10 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
 # HALO_HALO2 (configure.py --halo2, off by default). Without it no unit of
 # the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
+# (Halo 3's and ODST's units, and the code both modes use: the same set, built the same way)
+HALO3_DIR = PORT_DIR / "game" / "halo3"
+TITLES_DIR = PORT_DIR / "game" / "titles"
+HALO2_DIRS = (HALO2_DIR, HALO3_DIR, TITLES_DIR)
 HALO2_DEFINES = ["-DHALO_HALO2"]
 # (and Reach's map reading, port/linux/game/reach: the manifest's reach set,
 # built with Halo 2 mode's units and flags and HALO_REACH, only with
@@ -222,7 +226,7 @@ def reach_enable() -> None:
 # and menu music, MCC's main menu music; Halo 2 mode's units only)
 WMA_DIR = Path("port/third_party/ffmpeg-wma")
 HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
-HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
+HALO2_PORT_HEADER = TITLES_DIR / "h2_port.h"
 # (and its CELT sounds' decoder: Xiph's libcelt 0.11.0, BSD,
 # port/third_party/celt - MCC's Halo CE dialogue, music and streamed sounds,
 # FMOD's CELT banks: the library's files as sources.txt lists them, each with
@@ -803,7 +807,7 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         # the game sources that call them
         f"-iquote {Path(config['game_sources'])}",
         # (and Halo 2 mode's own)
-        *([f"-iquote {HALO2_DIR}"] if units.halo2 else []),
+        *([f"-iquote {d}" for d in HALO2_DIRS] if units.halo2 else []),
         game_defines_and_includes(config),
         sdk_flags,
     ])

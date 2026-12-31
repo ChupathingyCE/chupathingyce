@@ -1,5 +1,5 @@
 """Halo 3's tags read where they lie (port/common/native/game/native_tags.c,
-port/linux/game/halo3/h3_tags.c, port/linux/game/halo2/h3_cache.c;
+port/linux/game/halo3/h3_tags.c, port/linux/game/halo3/h3_cache.c;
 docs/halo3-native.md).
 
 h3_cache.c, h3_x360.c, h3_tags.c and native_tags.c are compiled as they are,
@@ -50,7 +50,7 @@ ZLIB = ROOT / "port/third_party/zlib"
 # (Halo 2 mode's folder's files the units include)
 REWRITTEN = {"h3_cache.c", "h3_cache.h", "h3_x360.c", "h3_x360.h", "h3_x360_tags.inc", "h3_x360_odst_tags.inc",
              "h2_heap.h", "h2_build_heap.h", "h3_map_variant.h", "h2_workshop_maps.h"}
-UNITS = [HALO2 / "h3_cache.c", HALO2 / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c"]
+UNITS = [HALO2.parent / "halo3" / "h3_cache.c", HALO2.parent / "halo3" / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c"]
 MAPS = ["guardian", "riverworld", "sandbox", "cyberdyne", "chill"]
 
 CSERIES = r"""

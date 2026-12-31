@@ -33,8 +33,8 @@ light x the bake's exposure. Opaque, depth tested and written, alpha tested
 at 0.5 on the texture's alpha x the placement's fade.
 */
 
-#include "../game/halo2/h3_foliage.h"
-#include "../game/halo2/h3_tex4_gl.h"
+#include "../game/halo3/h3_foliage.h"
+#include "../game/halo3/h3_tex4_gl.h"
 
 /* ---------- the level's texture store's textures */
 

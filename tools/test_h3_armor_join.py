@@ -49,9 +49,9 @@ def test_h3_armor_join(tmp_path):
         shutil.copy(LINUX / "include" / name, include)
     binary = tmp_path / "h3_armor_join_test"
     build = subprocess.run(
-        [cc, "-std=c99", "-Wall", "-Werror", "-Wno-unused-function", "-O1", "-I", str(include), "-I", str(HALO2),
+        [cc, "-std=c99", "-Wall", "-Werror", "-Wno-unused-function", "-O1", "-I", str(include), "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"),
          "-I", str(LINUX / "src"), "-I", str(LINUX / "game"), "-I", str(MONOCYPHER),
-         str(LINUX / "tests" / "h3_armor_join_test.c"), str(HALO2 / "h3_armor.c"), str(LINUX / "src" / "identity.c"),
+         str(LINUX / "tests" / "h3_armor_join_test.c"), str(HALO2.parent / "halo3" / "h3_armor.c"), str(LINUX / "src" / "identity.c"),
          str(MONOCYPHER / "monocypher.c"), str(MONOCYPHER / "monocypher-ed25519.c"),
          str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c"), "-o", str(binary)],
         capture_output=True, text=True,
@@ -76,7 +76,7 @@ def test_message_and_registry():
 
 
 def test_text_is_public_safe():
-    for path in (LINUX / "tests" / "h3_armor_join_test.c", HALO2 / "h3_armor.c", HALO2 / "h2_nameplate.c"):
+    for path in (LINUX / "tests" / "h3_armor_join_test.c", HALO2.parent / "halo3" / "h3_armor.c", HALO2 / "h2_nameplate.c"):
         text = path.read_text(encoding="utf-8")
         for word in ("/Volumes", "NVMe", "puma", "owner", "Claude"):
             assert word not in text, (path.name, word)

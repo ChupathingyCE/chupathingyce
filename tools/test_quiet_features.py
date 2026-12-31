@@ -184,8 +184,8 @@ FEEDS = {
         ("port/linux/game/game_stats.c", "game_stats_update", "game_events_update", []),
     ],
     "Halo 2's and Halo 3's results (POST /v1/title_results)": [
-        ("port/linux/game/halo2/title_results_game.c", "finish", "event_upload_submit_title_results", []),
-        ("port/linux/game/halo2/title_results_game.c", "title_results_update", "finish",
+        ("port/linux/game/titles/title_results_game.c", "finish", "event_upload_submit_title_results", []),
+        ("port/linux/game/titles/title_results_game.c", "title_results_update", "finish",
          ["!game_engine_can_score()"]),
         ("port/linux/game/game_events.c", "game_events_update", "title_results_update", None),
     ],
@@ -197,8 +197,8 @@ FEEDS = {
         ("port/linux/game/halo2/h2_menu.c", "h2_menu_presence_update", "browser_presence_activity", None),
     ],
     "Halo 3's presence": [
-        ("port/linux/game/halo2/h3_online.c", "h3_online_update", "browser_presence_activity", None),
-        ("port/linux/game/halo2/h3_menu.c", None, "h3_online_update", None),
+        ("port/linux/game/halo3/h3_online.c", "h3_online_update", "browser_presence_activity", None),
+        ("port/linux/game/halo3/h3_menu.c", None, "h3_online_update", None),
     ],
     "a hosted game's listing (POST /v1/announce)": [
         ("source/networking/network_server_manager.c", "network_game_server_idle", "browser_host_update", None),

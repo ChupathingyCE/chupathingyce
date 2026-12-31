@@ -73,7 +73,7 @@ def test_halo2_says_its_files_set_and_joins_its_own_way():
 def test_halo2_and_halo3_say_their_build_stamp():
     # (12-29: a pool server of another build stamp was given a 0.9.3a player's
     # match, and the player left as the game started: the site keeps them apart)
-    stamp = read(HALO2 / "h2_net_stamp.c")
+    stamp = read(HALO2.parent / "titles" / "h2_net_stamp.c")
     assert "unsigned int h2_net_stamp_build(void)\n{\n\treturn h2_net_stamp_own();" in stamp
     browser = read(SRC / "browser.c")
     start = browser.index("static int match_stamp_append(char *fields, int size)")

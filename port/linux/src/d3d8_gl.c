@@ -9482,7 +9482,7 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 	}
 }
 
-#include "../game/halo2/h3_tex4_gl.h"
+#include "../game/halo3/h3_tex4_gl.h"
 /* Halo 3 mode's material textures as the game stores them (port/linux/game/halo2/h3_tex4.inc,
 h3_tex4_gl.h): texture id of the level's store (its generation: a new level's ids are new textures), made from the
 caller's levels in their GL format (the game's BC blocks, or 8-bit texels), bound at a custom program's extra slot or
@@ -10566,7 +10566,7 @@ curve (its alpha the intensity: the exposure meter's); the 11-tap blur at
 a quarter, an eighth and a sixteenth of the frame; the meter (64 x 64, its
 last mip read back: three floats); the composite - light + bloom, the tone
 curve, the display's encode - into the frame. */
-#include "../game/halo2/h3_frame.h"
+#include "../game/halo3/h3_frame.h"
 
 extern void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 extern void (*halo_h3_frame_float)(int on);

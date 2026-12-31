@@ -55,8 +55,8 @@ def test_the_reader_is_built_in_for_the_halo2_build():
 
 
 def test_no_stub_stands_in_for_the_reader():
-    reader = read(HALO2 / "scene_pack_ce.c")
-    for unit in sorted(HALO2.glob("*.c")):
+    reader = read(HALO2.parent / "titles" / "scene_pack_ce.c")
+    for unit in sorted(p for d in ("halo2", "halo3", "titles") for p in (HALO2.parent / d).glob("*.c")):
         if unit.name in READER_UNITS:
             continue
         text = read(unit)
@@ -67,7 +67,7 @@ def test_no_stub_stands_in_for_the_reader():
 
 
 def test_custom_edition_tags_come_from_the_games_own_check():
-    reader = read(HALO2 / "h2_ce_map.c")
+    reader = read(HALO2.parent / "titles" / "h2_ce_map.c")
     assert "ce_map_tags_read(" in reader and "mcc_cache_load(" in reader
     checks = read(CHECKS)
     assert defines(checks, "ce_map_tags_read")
@@ -78,7 +78,7 @@ def test_custom_edition_tags_come_from_the_games_own_check():
 
 def test_the_old_loader_is_gone():
     assert not (HALO2 / "cache_file_formats.c").exists()
-    for unit in sorted(HALO2.glob("*.c")):
+    for unit in sorted(p for d in ("halo2", "halo3", "titles") for p in (HALO2.parent / d).glob("*.c")):
         text = read(unit)
         for name in ("loaded_block_get", "struct load_state", "custom_edition_cache_load_tags",
                      "custom_edition_cache_convert("):
@@ -89,7 +89,7 @@ def kit_open_folders():
     text = read(LEVEL)
     match = re.search(r"static char const \*const folders\[3\] = \{ NULL, \"([^\"]+)\", (\w+) \};", text)
     assert match, "kit_open's folders are not where this test reads them"
-    header = read(HALO2 / "mcc_content.h")
+    header = read(HALO2.parent / "titles" / "mcc_content.h")
     mcc = re.search(r"#define " + match.group(2) + r" \"([^\"]+)\"", header)
     assert mcc
     # (NULL: the maps folder, the Xbox's)

@@ -1,10 +1,10 @@
 """Runs the C tests of Halo 3's Xbox 360 saved files
-(port/linux/game/halo2/h3_saved_files.c) through
+(port/linux/game/halo3/h3_saved_files.c) through
 port/linux/tests/h3_saved_files_test.c, with the build machine's C compiler:
 a game variant of every game engine and a map variant written, read back and
 written again byte for byte, one found inside a save package's other bytes,
 and damaged or foreign files refused with their reasons; and Xbox 360 content
-packages (port/linux/game/halo2/h3_package.c) written in every layout a file's
+packages (port/linux/game/halo3/h3_package.c) written in every layout a file's
 blocks can take - one or two hash tables a level, the second live, split across
 the hash tables, out of order - and read back to the same bytes, damaged or
 foreign ones refused with their reasons. Every file is the
@@ -46,7 +46,7 @@ def lines(tmp_path_factory):
     binary = tmp_path_factory.mktemp("h3_saved_files") / "h3_saved_files_test"
     build = subprocess.run(
         [cc, "-std=gnu99", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-         str(LINUX / "tests" / "h3_saved_files_test.c"), str(HALO2 / "h3_saved_files.c"), str(HALO2 / "h3_package.c"), "-lm", "-o", str(binary)],
+         str(LINUX / "tests" / "h3_saved_files_test.c"), str(HALO2.parent / "halo3" / "h3_saved_files.c"), str(HALO2.parent / "halo3" / "h3_package.c"), "-lm", "-o", str(binary)],
         capture_output=True, text=True,
     )
     assert build.returncode == 0, build.stdout + build.stderr

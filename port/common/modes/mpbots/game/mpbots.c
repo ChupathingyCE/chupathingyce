@@ -317,7 +317,7 @@ and left, the defenders' posts. The map's teleporters are logged once.
 unsigned long long platform_microseconds(void);
 
 #ifdef HALO_HALO2
-#include "../../../../linux/game/halo2/h3_ai.h"
+#include "../../../../linux/game/halo3/h3_ai.h"
 #include "../../../../linux/game/halo2/h2_bots.h"
 /* (Oddball on a Halo 2 level: how near a fighting bot a loose ball is walked
 onto) */
