@@ -123,8 +123,9 @@ def probe_script(path):
     return tick + 60, patterns
 
 
-def play(args, end):
-    """the game run on the probe file work/probe.txt to tick end; the probe's rows [(tick, weapon, loaded, age)]"""
+def play(args, end, commands=""):
+    """the game run on the probe file work/probe.txt to tick end (COMMANDS: test commands before its exit, "L<tick>:..;");
+    the probe's rows [(tick, weapon, loaded, age)]"""
     work = Path(args.work)
     data = work / "data"
     env = {
@@ -136,9 +137,10 @@ def play(args, end):
         "HALO_UPDATE_AUTO": "false", "HALO_NET_LIST_GAMES": "false", "HALO_NET_ALLOW_UPNP": "false",
         "HALO_NET_REPORT_GAMES": "false", "HALO_NET_REPORT_EVENTS": "false",
         "HALO_PACK_MENUS": "halo2", "HALO_NETWORK_TEST": f"local:{args.map}:slayer",
-        "HALO_TEST_COMMANDS": f"L{end}:@exit", "HALO_EXIT_AFTER": str(end + 200),
+        "HALO_TEST_COMMANDS": f"{commands}L{end}:@exit", "HALO_EXIT_AFTER": str(end + 200),
         "HALO_H2_PROBE": str(work / "probe.txt"), "HALO_WINDOW_SIZE": "1280x720",
     }
+    (work / "logs" / "debug.txt").unlink(missing_ok=True)  # (the log of this run alone)
     subprocess.run([args.game], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    timeout=args.timeout, check=False)
     log = (work / "logs" / "debug.txt").read_text(errors="replace")

@@ -67,6 +67,9 @@ struct h2_weapon_fields
 	/* Halo 2's weapon flags (weap @12C: 27 "uses the old dual fire error
 	code", dual wielding all or nothing - units/dual_wield.h) */
 	unsigned long h2_flags;
+	/* Halo 2's reload style (weap @292): 1 a reload in stages, which a
+	press interrupts (the shotgun's) */
+	short reload_style;
 	/* its trigger and barrels' timing (h2_burst.c); barrel_count 0: not read */
 	short barrel_count;
 	struct h2_trigger_timing trigger;

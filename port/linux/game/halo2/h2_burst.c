@@ -37,8 +37,9 @@ reload starts, and a staggered gun fires its markers in turn
 (h2_burst_stagger_marker). The heat lost while overheated
 (h2_weapon_heat_loss) is Halo 2's and Halo 3's. Not taken: lock-on targets
 (a lock-on trigger fires as a player's without one),
-dual wielding's wait for the other hand, a shot past one a tick, and a
-reload a press interrupts (this engine's magazine rules stay).
+dual wielding's wait for the other hand and a shot past one a tick. A
+reload in stages (the shotgun's) a press interrupts, as Halo 2's; any other
+reload refuses the press (this engine's magazine rules stay).
 HALO_H2_BARREL_OFF=1: no Halo 2 trigger and barrel (this engine's own
 rules, without the old bit-packed approximation).
 */
@@ -98,6 +99,7 @@ enum
 	H2B_WAITS_FOR_BURST_END_BIT = 9,
 	H2B_WAITS_FOR_RECOVERY_END_BIT = 10,
 	H2B_KEEPS_FIRE_REQUEST_BIT = 11,
+	H2_RELOAD_INTERRUPTIBLE = 1,
 };
 
 struct h2_barrel_state
@@ -292,6 +294,20 @@ static boolean h2_battery_depleted(long weapon_index, struct h2_weapon_fields co
 	return TEST_FLAG(fields->h2_flags, _weapon_cannot_fire_at_maximum_age_bit) && weapon_get(weapon_index)->weapon.age >= 1.0f;
 }
 
+/* (h2_barrel_can_fire) a reload in stages interrupted by a press: this
+engine's magazine idle, its stage's round not loaded (Halo 2's magazine
+waits to chamber; this engine's shotgun needs no chambering), the weapon's
+reload state let go so the shot's own state and animation play */
+static void h2_reload_interrupt(long weapon_index, struct weapon_magazine *magazine)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+
+	magazine->state = _magazine_idle;
+	magazine->state_timer = 0;
+	if (weapon->weapon.state == _weapon_state_primary_reload || weapon->weapon.state == _weapon_state_secondary_reload)
+		weapon->weapon.state = _weapon_state_idle;
+}
+
 /* weapon_barrel_reset @0x103dd0 */
 static void h2_barrel_reset(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
 {
@@ -338,7 +354,10 @@ static void h2_barrel_begin_late_recovery(struct h2_weapon_fields const *fields,
 		h2_barrel_reset(fields, timing, i);
 }
 
-/* weapon_barrel_can_fire @0x102540 (a reload under way refuses, as a reload no press interrupts) */
+/* weapon_barrel_can_fire @0x102540: a reload under way refuses, but for a
+weapon whose reload goes in stages (Halo 2's reload style 1, the shotgun's),
+which the press interrupts - the stage's round not loaded, the barrel
+fires on that tick - where a round is loaded to fire */
 static boolean h2_barrel_can_fire(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
@@ -364,7 +383,14 @@ static boolean h2_barrel_can_fire(long weapon_index, struct h2_weapon_fields con
 		if (magazine->rounds_loaded < fields->barrels[i].rounds_minimum && barrel->dry_fired)
 			return FALSE;
 		if (magazine->state != _magazine_idle)
-			return FALSE;
+		{
+			if (fields->reload_style != H2_RELOAD_INTERRUPTIBLE || magazine->state != _magazine_reloading ||
+				(magazine->rounds_loaded < fields->barrels[i].rounds_per_shot && !TEST_FLAG(fields->barrels[i].flags, H2B_PARTIAL_SHOTS_BIT)))
+			{
+				return FALSE;
+			}
+			h2_reload_interrupt(weapon_index, magazine);
+		}
 	}
 	return TRUE;
 }

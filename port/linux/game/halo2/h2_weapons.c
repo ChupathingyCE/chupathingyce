@@ -526,6 +526,7 @@ struct h2w_weapon
 	float ammo_scale;
 	long ammo_slot;             /* (its tag: h2w_ammo_first()'s, NONE none) */
 	unsigned long h2_flags;
+	short reload_style;         /* (weap @292: 1 a reload in stages a press interrupts) */
 	/* Halo 2's firing effects' sounds (h2w.sounds', NONE none): its first
 	barrel's firing effects, at most two */
 	long firing_effect_count;
@@ -5235,6 +5236,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 
 		w->h2_flags = f ? read32(f) : 0;
 	}
+	w->reload_style = h2w_read_short(cache, address + 0x292);
 	w->zoom[0] = h2w_read_real(cache, address + 0x200);
 	w->zoom[1] = h2w_read_real(cache, address + 0x204);
 	w->autoaim[0] = h2w_read_real(cache, address + 0x208);
@@ -7959,6 +7961,7 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->dual_error_upper = w->dual_error_angle[1];
 	f->dual_damage_scale = w->dual_damage_scale > 0.0f ? w->dual_damage_scale : 1.0f;
 	f->h2_flags = w->h2_flags;
+	f->reload_style = w->reload_style;
 	f->recoil_lower = w->recoil_angle[0];
 	f->recoil_upper = w->recoil_angle[1];
 	f->recoil_rise = h2w_per_tick(w->recoil_times[0]);
