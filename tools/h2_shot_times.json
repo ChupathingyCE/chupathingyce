@@ -251,6 +251,14 @@
   ]
  },
  "plasma_pistol": {
+  "battery 75": [
+   77
+  ],
+  "battery-taps 4": [
+   3,
+   7,
+   11
+  ],
   "charge 10": [
    12
   ],
@@ -311,6 +319,18 @@
   ]
  },
  "plasma_rifle": {
+  "battery 75": [
+   2,
+   7,
+   12,
+   16
+  ],
+  "battery-taps 4": [
+   2,
+   6,
+   10,
+   14
+  ],
   "hold 75": [
    2,
    7,

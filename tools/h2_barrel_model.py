@@ -33,7 +33,12 @@ include/weapon_definition.h has them). Each pattern starts with a full
 magazine (or a fresh battery) and no heat. A pull is digital: 255 on the
 ticks the trigger is down, 0 on the others, a pad's trigger pulled all the
 way. It does not model lock-on targets (a lock-on trigger fires as a player
-with no target's), batteries or dual wielding. A reload is the unit's
+with no target's) or dual wielding. A battery is weapon["age"] (0 fresh, 1
+spent; this engine's age): a barrel's battery cost a shot (@A8) is added on a
+shot taken, and where the weapon stops when depleted (@12C bit 11) a spent
+battery's shot is a dry fire, and its barrel, dry fired, cannot fire again
+until the trigger is let go (weapon_barrel_can_fire @0x102540,
+weapon_barrel_take_shot @0x102fb0). A reload is the unit's
 animation and this engine's (its 13-tick wait after a burst weapon's last
 round is measured, h2_burst.c), not the barrel's: with weapon["reload"]
 set, an emptied magazine is full again that many ticks after the shot that
@@ -79,7 +84,8 @@ def read_weapon(cache, short_name):
     for tag in cache.tags_of("weap"):
         if tag.address and cache.name(tag.index).split("\\")[-1] == short_name:
             a = tag.address
-            weapon = {"triggers": [], "barrels": [], "reload": None,
+            weapon = {"triggers": [], "barrels": [], "reload": None, "age": 0.0,
+                      "stops_when_depleted": bool(cache.r32(a + 0x12C) >> 11 & 1),
                       "heat": {"recovery": cache.rf(a + 0x150), "overheat": cache.rf(a + 0x154),
                                "loss": cache.rf(a + 0x160), "overheated_loss": cache.rf(a + 0x168)}}
             count, triggers = cache.block(a + 0x2C8)
@@ -100,7 +106,7 @@ def read_weapon(cache, short_name):
                     "burst": (cache.r16(b + 0x1C), cache.r16(b + 0x1E)),
                     "recovery": cache.rf(b + 0x20), "late": cache.rf(b + 0x24),
                     "magazine": cache.r16(b + 0x28), "rounds": cache.r16(b + 0x2A),
-                    "heat": cache.rf(b + 0xA4), "level": (cache.rf(b + 0xD4), cache.rf(b + 0xD8)),
+                    "heat": cache.rf(b + 0xA4), "battery": cache.rf(b + 0xA8), "level": (cache.rf(b + 0xD4), cache.rf(b + 0xD8)),
                 })
             count, magazines = cache.block(a + 0x2C0)
             weapon["loaded"] = cache.r16(magazines + 0xA) if count else 0
@@ -184,6 +190,7 @@ class Weapon:
         self.barrels = [Barrel(tag) for tag in weapon["barrels"]]
         self.loaded = weapon["loaded"]
         self.reload_at = None
+        self.age = f32(weapon.get("age", 0.0))
         self.heat = 0.0
         self.overheated = False
         self.blocked = False
@@ -204,6 +211,8 @@ class Weapon:
         if b < 0 or b >= len(self.barrels):
             return False
         barrel = self.barrels[b]
+        if self.depleted() and barrel.dry:
+            return False
         if barrel.state == RECOVERING or self.overheated:
             return False
         if barrel.tag["magazine"] >= 0:
@@ -213,9 +222,12 @@ class Weapon:
                 return False
         return True
 
+    def depleted(self):
+        return self.w.get("stops_when_depleted") and self.age >= 1.0
+
     def can_charge(self):
         b = self.trigger["primary"]
-        return not (0 <= b < len(self.barrels) and self.barrels[b].state)
+        return not (0 <= b < len(self.barrels) and self.barrels[b].state) and self.age < 1.0
 
     def request(self, b):
         if 0 <= b < len(self.barrels):
@@ -380,10 +392,13 @@ class Weapon:
         if barrel.tag["magazine"] >= 0:
             if self.loaded < rounds and self.loaded >= barrel.tag["rounds"]:
                 burst, rounds = 0, barrel.tag["rounds"]
-            fired = self.loaded >= rounds
+            fired = self.loaded >= rounds and not self.depleted()
             if fired:
                 self.loaded -= rounds
+        else:
+            fired = not self.depleted()
         if fired:
+            self.age = min(1.0, f32(self.age + f32(barrel.tag.get("battery", 0.0))))
             barrel.shots_due = f32(barrel.shots_due - burst)
             barrel.count += burst + 1
             self.heat = min(1.0, f32(self.heat + barrel.tag["heat"]))
