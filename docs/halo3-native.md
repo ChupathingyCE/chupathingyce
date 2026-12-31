@@ -64,7 +64,7 @@ pages, not through copies.
 | The tag instance table: groups and parents, salt, definition; `tag_get`, `tag_try_and_get`, the iterator, names | `native_tags.c` | every title |
 | A stored pointer turned into an offset: `(pointer << shift) - virtual_base` | `native_tags.c`; each title gives its rule | every title, with a per-title rule |
 | Name keys | `native_tags.c` | Halo 2 and Halo 3 |
-| The header, the sections, the string ids, the names, the 360 translation | `port/linux/game/halo2/h3_cache.c`, `h3_x360.c` | Halo 3 |
+| The header, the sections, the string ids, the names, the 360 translation | `port/linux/game/halo3/h3_cache.c`, `h3_x360.c` | Halo 3 |
 | Tag blocks (12 bytes), references (16), data (20) | `port/linux/game/halo3/h3_tags.c` | Halo 3 |
 | The resource pages (zone and play tags, raw deflate, access points) | `h3_cache.c` | Halo 3 for now; the reader is the part N2 makes shared |
 
@@ -117,3 +117,21 @@ do and checks:
   builds. It is proven one piece at a time on replays. The network names
   tags by `native_tag_key`. When N3 replaces the make's consumers, the
   make is no longer needed on a server.
+
+## Surface order on large maps with one cluster
+
+Koi Swamp (#4544) puts the whole level in one cluster. The desktop build
+holds 1,045,483 surfaces for this map. A view can draw 131,072. Sorting
+along the longest axis spent that allowance at one end of the map. The
+missing floor exposed the glowing jade statue before it rose.
+
+When a single cluster exceeds the view limit, the level builder now ranks
+groups of 1,024 consecutive surfaces by the mean area of their bounding
+boxes. Broad surfaces such as the floor come first. Keeping neighbors
+together reduces the number of separate draws. Menus and levels with
+multiple clusters keep their existing order. The limits still apply, so
+smaller details can be missing.
+
+To check the floor, start local split-screen Slayer on Koi Swamp. Run
+`@goto 8.5 44 0.35 260 -12` and look just right of the first player's
+reticle. The ground should cover the statue. Leave all materials enabled.

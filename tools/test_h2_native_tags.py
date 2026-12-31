@@ -44,7 +44,7 @@ HALO2 = ROOT / "port/linux/game/halo2"
 NATIVE = ROOT / "port/common/native/game"
 ZLIB = ROOT / "port/third_party/zlib"
 # (Halo 2 mode's folder's files the units include)
-REWRITTEN = {"h2_tags.c", "h2_tags.h", "h2_xbox_tags.inc", "h2_cache.c", "h2_cache.h", "h2_tag_dump.h", "h2_heap.h",
+REWRITTEN = {"h2_tags.c", "h2_tags.h", "h2_xbox_tags.inc", "h2_cache.c", "h2_cache.h", "h2_map_storage.h", "h2_tag_dump.h", "h2_heap.h",
              "h2_build_heap.h"}
 UNITS = [HALO2 / "h2_tags.c", HALO2 / "h2_cache.c", NATIVE / "native_tags.c", NATIVE / "native_pages.c"]
 MAPS = ["ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron", "foundation", "headlong",
@@ -589,9 +589,9 @@ def binary(tmp_path_factory):
     # (the units as the 64-bit builds compile them: rewritten so that `long`
     # keeps its 32 bits, tools/lp64_rewrite.py, in their own folders' places)
     copy = directory / "lp64"
-    for folder_path in (HALO2, NATIVE):
+    for folder_path in (HALO2, HALO2.parent / "halo3", HALO2.parent / "titles", NATIVE):
         for path in sorted(folder_path.iterdir()):
-            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path != HALO2):
+            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path.parent != HALO2.parent):
                 out = copy / path.relative_to(ROOT)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run([sys.executable, str(ROOT / "tools/lp64_rewrite.py"), "--output", str(out), str(path)], check=True)
@@ -607,7 +607,8 @@ def binary(tmp_path_factory):
     # (the stand-in cseries.h first; the units' own headers from their
     # rewritten folders; zlib's as it is)
     subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", "-I", str(directory),
-                    "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / NATIVE.relative_to(ROOT)), "-I", str(ZLIB),
+                    "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO2.parent.relative_to(ROOT) / "halo3"),
+                    "-I", str(copy / HALO2.parent.relative_to(ROOT) / "titles"), "-I", str(copy / NATIVE.relative_to(ROOT)), "-I", str(ZLIB),
                     "-o", str(out), *sources, "-lpthread"], check=True)
     return out
 

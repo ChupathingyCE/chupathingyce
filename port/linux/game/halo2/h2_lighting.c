@@ -1107,6 +1107,7 @@ struct h2_lighting_entry
 	float lower2[3], upper2[3], lower_base[3], upper_base[3];
 	float lower0[3], upper0[3];
 	struct h2_lighting_function scale1, scale2, scale0, env;
+	float steepness, turn;   /* (0x20 and 0x5C, in degrees: h2_lighting_object_directions) */
 };
 
 static struct
@@ -1232,6 +1233,8 @@ void h2_lighting_global_lighting_read(struct h2_cache *cache)
 		memcpy(out->upper_base, e + 0x50, 12);
 		memcpy(out->lower0, e + 0x68, 12);
 		memcpy(out->upper0, e + 0x74, 12);
+		memcpy(&out->steepness, e + 0x20, 4);
+		memcpy(&out->turn, e + 0x5C, 4);
 		if (h2_lighting_function_read(cache, entries + 0x90 * (unsigned long)i + 0x24, &out->scale1) &&
 			h2_lighting_function_read(cache, entries + 0x90 * (unsigned long)i + 0x60, &out->scale2) &&
 			h2_lighting_function_read(cache, entries + 0x90 * (unsigned long)i + 0x80, &out->scale0) &&
@@ -1453,6 +1456,65 @@ boolean h2_lighting_object_terms(
 				light[0], light[1], light[2], a, ambient[0], ambient[1], ambient[2], direct[1], bounce[1], (int)h2_lighting_sky_set,
 				h2_lighting_sky[0], h2_lighting_sky[1], h2_lighting_sky[2]);
 	}
+	return TRUE;
+}
+
+/* the directions of an object's two lights, as Halo 2's record has them
+(kirklandsig/halo2-decompiled 4efae55, object_surface_lighting.cpp): the
+sample's direction is the normal of the surface the ray hit
+(surface_lighting_sample_triangle, surface_interpolate_normal), not the
+lightmap's incident light; the primary light falls along it reversed, kept
+the entry's steepness limit from straight up or down
+(object_lighting_apply_parameters :806, vector3f_limit_steepness
+flexible_surface.cpp:498), and the secondary light falls the other way,
+turned about the up axis by the entry's turn (:826,
+vector3d_apply_axis_rotation random_numbers.cpp:1089). Without an entry for
+the object's kind Halo 2 takes 15 - handed to the limit as it is, not in
+radians - and a turn of 5 degrees (object_lighting_build_record :895, :914).
+Before, the lights fell along the lightmap's incident direction and its
+reverse: on a floor lit from a window the held weapon was lit from the
+floor's side and its reverse, and on one lit from above its sides by
+neither. HALO_H2_OBJECT_LIGHT_INCIDENT=1: as before */
+boolean h2_lighting_object_directions(float const normal[3], float primary[3], float secondary[3])
+{
+	static int incident = -1;
+	struct h2_lighting_entry const *entry = NULL;
+	float limit, horizontal, turn, c, s, i0, j0, k0;
+	int i;
+
+	if (incident < 0)
+	{
+		char const *setting = getenv("HALO_H2_OBJECT_LIGHT_INCIDENT");
+
+		incident = setting && atoi(setting) != 0;
+	}
+	if (incident || !h2_lighting_object_halo2())
+		return FALSE;
+	for (i = 0; i < h2_global_lighting.count; i++)
+	{
+		if (h2_global_lighting.entries[i].flags & (1UL << (h2_lighting_type + 1) | 1UL))
+			entry = &h2_global_lighting.entries[i];
+	}
+	limit = (float)cos(entry ? entry->steepness * 0.017453293f : 15.0f);
+	turn = (entry ? entry->turn : 5.0f) * 0.017453293f;
+	/* (vector3f_limit_steepness) */
+	i0 = normal[0], j0 = normal[1], k0 = normal[2];
+	if (fabsf(k0) > limit)
+		k0 = k0 < 0.0f ? -limit : limit;
+	horizontal = sqrtf(i0 * i0 + j0 * j0);
+	if ((fabsf(i0) < 0.01f && fabsf(j0) < 0.01f) || horizontal < 0.0001f)
+		i0 = 1.0f, j0 = 0.0f;
+	else
+		i0 /= horizontal, j0 /= horizontal;
+	horizontal = sqrtf(fmaxf(0.0f, 1.0f - k0 * k0));
+	primary[0] = -i0 * horizontal;
+	primary[1] = -j0 * horizontal;
+	primary[2] = -k0;
+	/* (the secondary: the primary reversed, turned about up) */
+	c = cosf(turn), s = sinf(turn);
+	secondary[0] = -primary[0] * c + primary[1] * s;
+	secondary[1] = -primary[1] * c - primary[0] * s;
+	secondary[2] = -primary[2];
 	return TRUE;
 }
 

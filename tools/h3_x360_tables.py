@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""h3_x360_tables.py: writes port/linux/game/halo2/h3_x360_tags.inc, the tables that
+"""h3_x360_tables.py: writes port/linux/game/halo3/h3_x360_tags.inc, the tables that
 rebuild an Xbox 360 Halo 3 tag (big-endian, the retail disc's layout, build
 11855) in MCC's layout (little-endian), the one h3_level.c and the other h3_*
 makers read.
@@ -16,7 +16,7 @@ The table checked in is fd14ef3's; to make it again:
 
   git clone https://github.com/XboxChaos/Assembly && git -C Assembly checkout fd14ef3
   ASSEMBLY_COMMIT=fd14ef3 python3 tools/h3_x360_tables.py Assembly/src/Assembly/Plugins \
-      port/linux/game/halo2/h3_x360_tags.inc
+      port/linux/game/halo3/h3_x360_tags.inc
 
 and the file comes out byte for byte the same.
 
@@ -29,14 +29,14 @@ A flags field whose bits lie at other places in MCC's layout gets a bit map
 (FLAG_FIELDS below), and an enum MCC numbers otherwise a list of values
 (ENUM_FIELDS), both Halo 3 only: --maps prints each mapped field and its moved bits or values.
 
-  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo2/h3_x360_tags.inc [--report] [--maps]
+  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo3/h3_x360_tags.inc [--report] [--maps]
 
 Halo 3: ODST's 360 maps (build 13895) the same way, from Plugins/ODST and
 Plugins/ODSTMCC, into their own table (h3xo_ names, read when the map's
 build is ODST's: h3_x360.c):
 
   ASSEMBLY_COMMIT=fd14ef3 python3 tools/h3_x360_tables.py Assembly/src/Assembly/Plugins \
-      port/linux/game/halo2/h3_x360_odst_tags.inc --odst
+      port/linux/game/halo3/h3_x360_odst_tags.inc --odst
 """
 import difflib
 import os

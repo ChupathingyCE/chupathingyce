@@ -2839,8 +2839,8 @@ static const char *platform_bgfx_name(void)
 		return "OpenGL";
 #endif
 #ifdef _WIN32
-	return strcmp(config_string("display.renderer"), "d3d11") == 0 ? "Direct3D 11" :
-		strcmp(config_string("display.renderer"), "d3d12") == 0 ? "Direct3D 12" : "Vulkan";
+	return strcmp(config_renderer_shown(), "d3d11") == 0 ? "Direct3D 11" :
+		strcmp(config_renderer_shown(), "d3d12") == 0 ? "Direct3D 12" : "Vulkan";
 #else
 	return "Vulkan";
 #endif
@@ -3292,6 +3292,14 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 
 #ifdef HALO_BGFX
 	config_renderer_written = platform_renderer_record_clear;
+#ifdef _WIN32
+	{
+		/* (d3d8_bgfx.inl's: the RENDERER row and bgfx's start ask it) */
+		extern int bg_windows_nvidia(void);
+
+		config_renderer_nvidia = bg_windows_nvidia;
+	}
+#endif
 #endif
 	if (platform_window)
 		return TRUE;
@@ -3964,7 +3972,11 @@ slept: CLOCK_BOOTTIME counts it and CLOCK_MONOTONIC (the game's clock)
 doesn't, so the gap between them grows by it. The log says how long, for a
 bug report after a wake; the frames' pacing starts again (returns 1). A
 network game goes on as it does after any silence: the host's or this
-machine's timeout ends it, and the game is left to the menu as then */
+machine's timeout ends it, and a game this machine joined is joined again
+from the menu (browser_screen_host_lost, through platform_slept_recently) */
+static Uint64 steam_deck_woke_at;
+static unsigned int steam_deck_slept_milliseconds;
+
 static int steam_deck_woke(void)
 {
 	static long long gap_before = -1;
@@ -3978,11 +3990,24 @@ static int steam_deck_woke(void)
 	if (gap_before >= 0 && gap - gap_before >= 2000)
 	{
 		platform_log("steam deck: woke from a sleep of %.1f s", (double)(gap - gap_before) / 1000.0);
+		steam_deck_woke_at = SDL_GetTicks();
+		steam_deck_slept_milliseconds = gap - gap_before > 0x7FFFFFFF ? 0x7FFFFFFFu : (unsigned int)(gap - gap_before);
 		gap_before = gap;
 		return 1;
 	}
 	gap_before = gap;
 	return 0;
+}
+
+unsigned int platform_slept_recently(unsigned int within_milliseconds)
+{
+	/* (a wake this frame's swap has not looked for yet: a game lost in the
+	first frame after it; the swap's pacing starts again by itself, its
+	frame being late) */
+	steam_deck_woke();
+	if (!steam_deck_woke_at || SDL_GetTicks() - steam_deck_woke_at > within_milliseconds)
+		return 0;
+	return steam_deck_slept_milliseconds;
 }
 #else
 #define frame_wait_ns frame_delay_ns
@@ -3990,11 +4015,16 @@ static int steam_deck_woke(void)
 
 /* port/linux/game/stats_log.c's: display.stats_log's shown= */
 void stats_log_frame_shown(void);
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (the app's, each frame, with the time this one waited for the next:
+port/android/native64/android64_handheld.c) */
+void android64_handheld_frame(Uint64 waited_ns);
+#endif
 
 void platform_video_swap(void)
 {
 	static Uint64 next_frame;
-	Uint64 interval, now;
+	Uint64 interval, now, waited;
 	Uint64 swap_start = SDL_GetTicks(), swap_time;
 
 #ifdef HALO_VULKAN
@@ -4040,49 +4070,78 @@ void platform_video_swap(void)
 		next_frame = 0;
 #endif
 	if (!interval)
+	{
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+		android64_handheld_frame(0);
+#endif
 		return;
+	}
 	now = frame_clock_ns();
+	waited = 0;
 	if (next_frame > now)
 	{
-		frame_wait_ns(next_frame - now);
+		waited = next_frame - now;
+		frame_wait_ns(waited);
 		now = next_frame;
 	}
 	/* (a frame more than an interval late starts the count again) */
 	next_frame = now - next_frame > interval ? now + interval : next_frame + interval;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	android64_handheld_frame(waited);
+#endif
 }
 
 #ifdef HALO_ANDROID
-/* (Android) a quit's exit: exit's handlers run as everywhere - the game's
-own, registered as it runs (its logs, its crash reports, the last uploads),
-then this one, registered as the game's library loads -, then _exit, before
-the destructors of the libraries loaded ahead of the game's (Android's UI
-renderer, libhwui). exit() alone ran those while Android's own threads
-(hwui's render thread) still used them, and the quit ended in an abort and
-a crash report (game issue #3893) */
-static volatile int android_exit_quietly;
+/* (Android) every exit() of the game's library comes here
+(tools/android64_build.py links it with --wrap=exit). It runs the library's
+own exit handlers - the game's, registered as it runs (its logs, its crash
+reports, the last uploads), as far as the one registered as the library
+loads -, then _exit with the status.
 
-static void android_exit_quietly_at_exit(void)
+exit() itself runs every library's handlers, newest first, while the
+process's other threads still run. #3894 ended the process at the handler
+registered as the game's library loads, which skipped the libraries loaded
+before it, but not what was registered after it: the statics Android's own
+libraries make on first use (Android's UI renderer, libhwui, and its audio,
+libaudioclient) and the graphics driver's, loaded when the game's window
+opens. Those were destroyed while hwui's render thread and the audio thread
+still used them, and the quit still ended in an abort and a crash report
+(game issues #3893, #4800). Here no other library's handler runs. */
+extern void __cxa_finalize(void *);
+extern void *__dso_handle __attribute__((visibility("hidden")));
+void __wrap_exit(int status) __attribute__((noreturn));
+
+static int android_exit_status;
+static volatile int android_exiting;
+
+static void android_exit_here(void)
 {
-	if (!android_exit_quietly)
+	if (!android_exiting)
 		return;
 	fflush(NULL);
-	_exit(EXIT_SUCCESS);
+	_exit(android_exit_status);
 }
 
-__attribute__((constructor)) static void android_exit_quietly_register(void)
+__attribute__((constructor)) static void android_exit_here_register(void)
 {
-	atexit(android_exit_quietly_at_exit);
+	atexit(android_exit_here);
 }
 
-/* the game ends, as asked: exit(EXIT_SUCCESS), Android's way */
-static void android_exit_success(void)
+void __wrap_exit(int status)
 {
-	android_exit_quietly = 1;
-	exit(EXIT_SUCCESS);
+	/* (an exit while one runs, from a handler or another thread, ends the
+	process at once) */
+	if (__atomic_exchange_n(&android_exiting, 1, __ATOMIC_SEQ_CST))
+	{
+		fflush(NULL);
+		_exit(status);
+	}
+	android_exit_status = status;
+	/* (the game library's handlers only, as dlclose runs them) */
+	__cxa_finalize(&__dso_handle);
+	fflush(NULL);
+	_exit(status);
 }
-#define PLATFORM_EXIT_SUCCESS() android_exit_success()
-#else
-#define PLATFORM_EXIT_SUCCESS() exit(EXIT_SUCCESS)
 #endif
 
 /* The quit event comes while a frame is presented (D3DDevice_Present pumps
@@ -4125,7 +4184,7 @@ void platform_exit_window_closed(void)
 		xgpu_bgfx_closing();
 #endif
 	platform_release_window();
-	PLATFORM_EXIT_SUCCESS();
+	exit(EXIT_SUCCESS);
 }
 
 SDL_Window *platform_sdl_window(void)
@@ -4416,6 +4475,88 @@ void platform_clipboard_set(const char *text)
 {
 	SDL_SetClipboardText(text);
 }
+
+/* a text field's typing from the system's own keyboard (the phone's, the
+Steam Deck's, a desktop's IME): text input on for the window, as a name
+or as a password (hidden, never learned by the phone's keyboard), and
+the text typed since, wiped here once taken. secret -1: off */
+static pthread_mutex_t platform_text_lock = PTHREAD_MUTEX_INITIALIZER;
+static char platform_text[256];
+static int platform_text_on;
+
+static void platform_text_wipe(void)
+{
+	volatile char *at = platform_text;
+	size_t index;
+
+	for (index = 0; index < sizeof(platform_text); index++)
+		at[index] = 0;
+}
+
+void platform_text_input(int secret)
+{
+	if (!platform_window)
+		return;
+	if (SDL_TextInputActive(platform_window))
+		SDL_StopTextInput(platform_window);
+	pthread_mutex_lock(&platform_text_lock);
+	platform_text_wipe();
+	platform_text_on = secret >= 0;
+	pthread_mutex_unlock(&platform_text_lock);
+	if (secret >= 0)
+	{
+		SDL_PropertiesID properties = SDL_CreateProperties();
+
+		SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_TYPE_NUMBER,
+			secret ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN : SDL_TEXTINPUT_TYPE_TEXT_USERNAME);
+		SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+		SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+		SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
+		if (!SDL_StartTextInputWithProperties(platform_window, properties))
+			platform_log("could not start text input: %s", SDL_GetError());
+		SDL_DestroyProperties(properties);
+	}
+}
+
+int platform_text_take(char *out, int size)
+{
+	int length;
+
+	if (!out || size <= 0)
+		return 0;
+	pthread_mutex_lock(&platform_text_lock);
+	snprintf(out, (size_t)size, "%s", platform_text);
+	length = (int)strlen(out);
+	platform_text_wipe();
+	pthread_mutex_unlock(&platform_text_lock);
+	return length;
+}
+
+/* (the event loop's: text typed, kept for platform_text_take) */
+static void platform_text_event(const char *text)
+{
+	size_t used, more;
+
+	if (!text)
+		return;
+	pthread_mutex_lock(&platform_text_lock);
+	if (platform_text_on)
+	{
+		used = strlen(platform_text);
+		more = strlen(text);
+		if (used + more < sizeof(platform_text))
+			memcpy(platform_text + used, text, more + 1);
+	}
+	pthread_mutex_unlock(&platform_text_lock);
+}
+
+#ifndef HALO_RELEASE
+/* (debug.delta_test's "type=": text as if typed, for the screenshot runs) */
+void platform_text_debug_type(const char *text)
+{
+	platform_text_event(text);
+}
+#endif
 
 /* the battery, for the Guide's card: 1 running on it, 2 charging, 0 none
 (a desktop, or plugged in and full, or not known); its percent in percent
@@ -4927,7 +5068,7 @@ void platform_pump_events(void)
 	if (android_quit_requested)
 	{
 		platform_log("quit from the menus");
-		PLATFORM_EXIT_SUCCESS();
+		exit(EXIT_SUCCESS);
 	}
 #endif
 	platform_show_pending_message();
@@ -4986,6 +5127,9 @@ void platform_pump_events(void)
 #endif
 			pthread_mutex_unlock(&input_lock);
 			platform_exit_window_closed();
+		case SDL_EVENT_TEXT_INPUT:
+			platform_text_event(event.text.text);
+			break;
 		case SDL_EVENT_KEY_DOWN:
 		case SDL_EVENT_KEY_UP:
 			if (event.key.scancode < SDL_SCANCODE_COUNT)

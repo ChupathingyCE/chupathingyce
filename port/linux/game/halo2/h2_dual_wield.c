@@ -1271,7 +1271,7 @@ static long dw_net_player_index(long machine_index, long controller_index)
 	return NONE;
 }
 
-/* (halo2/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode) */
+/* (titles/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode) */
 boolean h2_net_kinds_on(void);
 
 static void dw_net_send(struct dw_net_message *message, short count, short destination)

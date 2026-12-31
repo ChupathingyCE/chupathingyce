@@ -82,7 +82,7 @@ boolean halo3_mode_active(void);
 
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define MPBOTS_ROUTES_WALKABLE_BIT 6
-/* (a Halo 3 level's added surface: halo2/h3_level_nav.inc) */
+/* (a Halo 3 level's added surface: halo3/h3_level_nav.inc) */
 #define MPBOTS_ROUTES_ADDED_BIT 5
 /* the most walkable surfaces a map's graph takes (Blood Gulch has 2807);
 more, and the map has no lanes nor vantage points */
@@ -446,7 +446,7 @@ static void mpbots_routes_find_machines(void)
 				continue;
 			}
 		}
-		mpbots_routes.machine_centers[mpbots_routes.machine_count] = object->object.bounding_sphere_center;
+		HALO2(if (__extension__ ({ extern boolean h2_bots_machine_open(long object_index); h2_bots_machine_open(iterator.index); /* port: a Halo 2 level's machine as the searches take it - Beaver Creek's two-way teleporters, two units behind the flag stands, left the floor under each flag out (h2_bots.c) */ })) continue;) mpbots_routes.machine_centers[mpbots_routes.machine_count] = object->object.bounding_sphere_center;
 		mpbots_routes.machine_radii[mpbots_routes.machine_count] = object->object.bounding_sphere_radius;
 		mpbots_routes.machine_count++;
 	}

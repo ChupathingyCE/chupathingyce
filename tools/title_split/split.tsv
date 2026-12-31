@@ -1,0 +1,484 @@
+file	to	why
+port/linux/game/halo2/bitmaps/bitmaps_internal.h	titles	engine header override (declares source/ code) for the mode's units
+port/linux/game/halo2/cache_file_formats.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/carnage_report.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/custom_edition_cache.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/custom_edition_maps.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/emblem_net.h	halo2	H2 emblems only (h2_emblem.c, h2_emblem_net.c)
+port/linux/game/halo2/fsb5.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/fsb5.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/fsb_celt.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/fsb_celt.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/game/player_control.h	titles	engine header override (declares source/ code) for the mode's units
+port/linux/game/halo2/h2_ai.c	halo2	Halo 2
+port/linux/game/halo2/h2_ai.h	halo2	Halo 2
+port/linux/game/halo2/h2_ai_budget.c	halo2	Halo 2
+port/linux/game/halo2/h2_ai_budget.h	halo2	Halo 2
+port/linux/game/halo2/h2_ai_melee.c	halo2	Halo 2
+port/linux/game/halo2/h2_ai_spec.inc	halo2	Halo 2
+port/linux/game/halo2/h2_ai_walk.inc	halo2	Halo 2
+port/linux/game/halo2/h2_ai_wander.c	halo2	Halo 2
+port/linux/game/halo2/h2_aim.c	halo2	Halo 2
+port/linux/game/halo2/h2_aim.h	halo2	Halo 2
+port/linux/game/halo2/h2_animation.c	titles	the animation codec both makes decode with ('Halo 3's codecs are Halo 2's'): 10 H3 users
+port/linux/game/halo2/h2_animation.h	titles	the animation codec both makes decode with ('Halo 3's codecs are Halo 2's'): 10 H3 users
+port/linux/game/halo2/h2_assault.c	halo2	Halo 2
+port/linux/game/halo2/h2_assault.h	halo2	Halo 2
+port/linux/game/halo2/h2_betrayal.c	halo2	Halo 2
+port/linux/game/halo2/h2_betrayal.h	halo2	Halo 2
+port/linux/game/halo2/h2_betrayal_rules.h	halo2	Halo 2
+port/linux/game/halo2/h2_biped.c	halo2	Halo 2
+port/linux/game/halo2/h2_biped.h	halo2	Halo 2
+port/linux/game/halo2/h2_bloom.c	halo2	Halo 2
+port/linux/game/halo2/h2_bloom.h	halo2	Halo 2
+port/linux/game/halo2/h2_board_net.c	halo2	Halo 2
+port/linux/game/halo2/h2_bots.c	halo2	Halo 2
+port/linux/game/halo2/h2_bots.h	halo2	Halo 2
+port/linux/game/halo2/h2_bugfix1.c	halo2	Halo 2
+port/linux/game/halo2/h2_build_heap.c	titles	the level makers' heap; both makes (h3_level, h3_weapons, ...)
+port/linux/game/halo2/h2_build_heap.h	titles	the level makers' heap; both makes (h3_level, h3_weapons, ...)
+port/linux/game/halo2/h2_burst.c	halo2	Halo 2
+port/linux/game/halo2/h2_cache.c	halo2	Halo 2
+port/linux/game/halo2/h2_cache.h	halo2	Halo 2
+port/linux/game/halo2/h2_campaign.c	halo2	Halo 2
+port/linux/game/halo2/h2_campaign.h	halo2	Halo 2
+port/linux/game/halo2/h2_caps.c	titles	'the Halo 2 / Halo 3 converters' limits by platform tier'
+port/linux/game/halo2/h2_caps.h	titles	'the Halo 2 / Halo 3 converters' limits by platform tier'
+port/linux/game/halo2/h2_ce_check.c	titles	the kit from a Halo 1 map (scene_pack_ce.c only)
+port/linux/game/halo2/h2_ce_check.h	titles	the kit from a Halo 1 map (scene_pack_ce.c only)
+port/linux/game/halo2/h2_ce_convert.c	titles	the kit from a Halo 1 map (scene_pack_ce.c only)
+port/linux/game/halo2/h2_ce_hud.c	titles	the kit from a Halo 1 map (scene_pack_ce.c only)
+port/linux/game/halo2/h2_ce_map.c	titles	'the Halo 1 map Halo 2 and Halo 3 modes make their kit from'
+port/linux/game/halo2/h2_ce_map.h	titles	'the Halo 1 map Halo 2 and Halo 3 modes make their kit from'
+port/linux/game/halo2/h2_ce_mcc_sounds.c	titles	the kit from a Halo 1 map (scene_pack_ce.c, scene_packs.c)
+port/linux/game/halo2/h2_ce_pause_lists.c	titles	'the kit takes for Halo 2 and Halo 3 modes' own' pause menus
+port/linux/game/halo2/h2_cinematics.c	halo2	Halo 2
+port/linux/game/halo2/h2_collision_damage.c	halo2	Halo 2
+port/linux/game/halo2/h2_collision_damage.h	halo2	Halo 2
+port/linux/game/halo2/h2_damage.c	halo2	Halo 2
+port/linux/game/halo2/h2_damage.h	halo2	Halo 2
+port/linux/game/halo2/h2_dialogue.c	halo2	Halo 2
+port/linux/game/halo2/h2_dialogue.h	halo2	Halo 2
+port/linux/game/halo2/h2_dual_fp.c	halo2	Halo 2
+port/linux/game/halo2/h2_dual_wield.c	halo2	Halo 2
+port/linux/game/halo2/h2_effects.c	halo2	Halo 2
+port/linux/game/halo2/h2_emblem.c	halo2	Halo 2
+port/linux/game/halo2/h2_emblem.h	halo2	Halo 2
+port/linux/game/halo2/h2_emblem_net.c	halo2	Halo 2
+port/linux/game/halo2/h2_emblem_net.h	halo2	Halo 2
+port/linux/game/halo2/h2_emblem_protocol.c	titles	the emblem wire protocol both use (player_look_protocol.h; h3_appearance.c)
+port/linux/game/halo2/h2_emblem_protocol.h	titles	the emblem wire protocol both use (player_look_protocol.h; h3_appearance.c)
+port/linux/game/halo2/h2_engine_stubs.c	titles	stand-ins for Ark engine calls; 13 H3, 43 H2, 6 shared
+port/linux/game/halo2/h2_fire_event_rules.h	halo2	Halo 2
+port/linux/game/halo2/h2_font.c	halo2	Halo 2
+port/linux/game/halo2/h2_font.h	halo2	Halo 2
+port/linux/game/halo2/h2_gestalt.c	halo2	Halo 2
+port/linux/game/halo2/h2_gestalt.h	halo2	Halo 2
+port/linux/game/halo2/h2_glass.c	halo2	Halo 2
+port/linux/game/halo2/h2_heap.h	titles	the mode's heap header; 22 H3 includers, 23 H2
+port/linux/game/halo2/h2_host_compat.c	titles	host calls + the mode's C heap; 24 H3 units, 27 H2, 8 shared
+port/linux/game/halo2/h2_hud.c	halo2	Halo 2
+port/linux/game/halo2/h2_hud.h	halo2	Halo 2
+port/linux/game/halo2/h2_hud_font.inc	halo2	Halo 2
+port/linux/game/halo2/h2_hud_make.c	halo2	Halo 2
+port/linux/game/halo2/h2_item_physics.c	halo2	Halo 2
+port/linux/game/halo2/h2_item_physics.h	halo2	Halo 2
+port/linux/game/halo2/h2_jolt_hull.c	halo2	Halo 2
+port/linux/game/halo2/h2_jolt_hull.h	halo2	Halo 2
+port/linux/game/halo2/h2_jolt_ragdoll.c	halo2	Halo 2
+port/linux/game/halo2/h2_jolt_ragdoll.h	halo2	Halo 2
+port/linux/game/halo2/h2_level.c	halo2	Halo 2
+port/linux/game/halo2/h2_level.h	halo2	Halo 2
+port/linux/game/halo2/h2_level_fast.h	halo2	Halo 2
+port/linux/game/halo2/h2_level_keep.c	titles	a server's kept levels; both makes (h3_level + 11 H3 registrars)
+port/linux/game/halo2/h2_level_keep.h	titles	a server's kept levels; both makes (h3_level + 11 H3 registrars)
+port/linux/game/halo2/h2_level_rules.h	halo2	Halo 2
+port/linux/game/halo2/h2_lighting.c	halo2	Halo 2
+port/linux/game/halo2/h2_lighting.h	halo2	Halo 2
+port/linux/game/halo2/h2_load_tags.c	halo2	Halo 2
+port/linux/game/halo2/h2_load_tags.h	halo2	Halo 2
+port/linux/game/halo2/h2_loading.c	halo2	Halo 2
+port/linux/game/halo2/h2_loading.h	halo2	Halo 2
+port/linux/game/halo2/h2_lobby_info.c	halo2	Halo 2
+port/linux/game/halo2/h2_machine_riders.c	halo2	Halo 2
+port/linux/game/halo2/h2_machine_riders.h	halo2	Halo 2
+port/linux/game/halo2/h2_make_state.h	titles	make-state registry header; 15 H3 includers, 4 H2
+port/linux/game/halo2/h2_map_picture.c	halo2	Halo 2
+port/linux/game/halo2/h2_map_picture.h	halo2	Halo 2
+port/linux/game/halo2/h2_map_source.c	titles	map sources' layouts and features; 21 H2, 3 H3
+port/linux/game/halo2/h2_map_source.h	titles	map sources' layouts and features; 21 H2, 3 H3
+port/linux/game/halo2/h2_map_storage.h	halo2	Halo 2
+port/linux/game/halo2/h2_match.c	halo2	Halo 2
+port/linux/game/halo2/h2_match.h	halo2	Halo 2
+port/linux/game/halo2/h2_match_loadout.c	titles	'a matchmaking game's starting weapons on a Halo 2 or Halo 3 level'
+port/linux/game/halo2/h2_materials.c	halo2	Halo 2
+port/linux/game/halo2/h2_materials.h	halo2	Halo 2
+port/linux/game/halo2/h2_materials_render.c	halo2	Halo 2
+port/linux/game/halo2/h2_medals.c	halo2	Halo 2
+port/linux/game/halo2/h2_medals.h	halo2	Halo 2
+port/linux/game/halo2/h2_medals_protocol.c	titles	the medal keys shared reports read (title_report.c/.h, carnage_report.h, title_results_game.c)
+port/linux/game/halo2/h2_medals_protocol.h	titles	the medal keys shared reports read (title_report.c/.h, carnage_report.h, title_results_game.c)
+port/linux/game/halo2/h2_memory_files.c	titles	the mode's in-memory files (h2_files_fopen); 12 H3 units, 15 H2, 7 shared
+port/linux/game/halo2/h2_menu.c	halo2	Halo 2
+port/linux/game/halo2/h2_menu.h	halo2	Halo 2
+port/linux/game/halo2/h2_menu_clans.inc	halo2	Halo 2
+port/linux/game/halo2/h2_menu_make.c	halo2	Halo 2
+port/linux/game/halo2/h2_menu_messages.inc	halo2	Halo 2
+port/linux/game/halo2/h2_models_load.inc	halo2	Halo 2
+port/linux/game/halo2/h2_nameplate.c	halo2	Halo 2
+port/linux/game/halo2/h2_nameplate.h	halo2	Halo 2
+port/linux/game/halo2/h2_net_kinds.c	titles	'(Halo 2 and Halo 3 modes)' distributed message kinds
+port/linux/game/halo2/h2_net_stamp.c	titles	'(Halo 2 and Halo 3 modes)' the host's build stamp
+port/linux/game/halo2/h2_objanim.c	halo2	Halo 2
+port/linux/game/halo2/h2_objanim.h	halo2	Halo 2
+port/linux/game/halo2/h2_object_lighting.c	halo2	Halo 2
+port/linux/game/halo2/h2_object_sleep.c	halo2	Halo 2
+port/linux/game/halo2/h2_object_sleep.h	halo2	Halo 2
+port/linux/game/halo2/h2_particle_draw.c	halo2	Halo 2
+port/linux/game/halo2/h2_particle_styles.c	halo2	Halo 2
+port/linux/game/halo2/h2_particle_styles.h	halo2	Halo 2
+port/linux/game/halo2/h2_party.c	halo2	Halo 2
+port/linux/game/halo2/h2_party.h	halo2	Halo 2
+port/linux/game/halo2/h2_phantoms.c	halo2	Halo 2
+port/linux/game/halo2/h2_phantoms.h	halo2	Halo 2
+port/linux/game/halo2/h2_physics_jolt.cpp	halo2	Halo 2's C face on Rukus: its props (ragdolls_props.c) and vehicle hulls (h2_jolt_hull.c)
+port/linux/game/halo2/h2_physics_jolt.h	halo2	Halo 2's C face on Rukus: its props (ragdolls_props.c) and vehicle hulls (h2_jolt_hull.c)
+port/linux/game/halo2/h2_plasma_shield.c	halo2	Halo 2
+port/linux/game/halo2/h2_plasma_shield.h	halo2	Halo 2
+port/linux/game/halo2/h2_play_distance.c	halo2	Halo 2
+port/linux/game/halo2/h2_player_body.c	halo2	Halo 2
+port/linux/game/halo2/h2_player_body.h	halo2	Halo 2
+port/linux/game/halo2/h2_player_models.c	halo2	Halo 2
+port/linux/game/halo2/h2_player_models.h	halo2	Halo 2
+port/linux/game/halo2/h2_player_physics.c	halo2	Halo 2
+port/linux/game/halo2/h2_player_physics.h	halo2	Halo 2
+port/linux/game/halo2/h2_playtest.c	halo2	Halo 2
+port/linux/game/halo2/h2_port.h	titles	force-included into every unit of the set (HALO2_PORT_HEADER)
+port/linux/game/halo2/h2_port_stubs.c	titles	generation counters + stand-ins; 58 H3 units, 55 H2
+port/linux/game/halo2/h2_progress.c	halo2	Halo 2
+port/linux/game/halo2/h2_progress.h	halo2	Halo 2
+port/linux/game/halo2/h2_projectiles.c	halo2	Halo 2
+port/linux/game/halo2/h2_projectiles.h	halo2	Halo 2
+port/linux/game/halo2/h2_ragdoll_rules.c	halo2	Halo 2
+port/linux/game/halo2/h2_ragdoll_rules.h	halo2	Halo 2
+port/linux/game/halo2/h2_range.c	halo2	Halo 2
+port/linux/game/halo2/h2_recoil.c	halo2	Halo 2
+port/linux/game/halo2/h2_render_nodes.c	halo2	Halo 2
+port/linux/game/halo2/h2_render_nodes.h	halo2	Halo 2
+port/linux/game/halo2/h2_render_only.c	halo2	Halo 2
+port/linux/game/halo2/h2_render_only.h	halo2	Halo 2
+port/linux/game/halo2/h2_render_port.c	halo2	Halo 2
+port/linux/game/halo2/h2_rules.c	halo2	Halo 2
+port/linux/game/halo2/h2_rules.h	halo2	Halo 2
+port/linux/game/halo2/h2_run.c	halo2	Halo 2
+port/linux/game/halo2/h2_script_text.c	halo2	Halo 2
+port/linux/game/halo2/h2_scripts.c	halo2	Halo 2
+port/linux/game/halo2/h2_scripts.h	halo2	Halo 2
+port/linux/game/halo2/h2_shadows.c	halo2	Halo 2
+port/linux/game/halo2/h2_shadows.h	halo2	Halo 2
+port/linux/game/halo2/h2_skulls.c	halo2	Halo 2
+port/linux/game/halo2/h2_skulls.h	halo2	Halo 2
+port/linux/game/halo2/h2_sound.c	halo2	Halo 2
+port/linux/game/halo2/h2_sound.h	halo2	Halo 2
+port/linux/game/halo2/h2_sound_codec.c	halo2	Halo 2
+port/linux/game/halo2/h2_sound_codec.h	halo2	Halo 2
+port/linux/game/halo2/h2_sound_table.inc	halo2	Halo 2
+port/linux/game/halo2/h2_spec_play.c	halo2	Halo 2
+port/linux/game/halo2/h2_spec_play.h	halo2	Halo 2
+port/linux/game/halo2/h2_spec_probe.c	halo2	Halo 2
+port/linux/game/halo2/h2_state_trace.c	titles	per-tick state trace of a Halo 2 / Halo 3 game (tests)
+port/linux/game/halo2/h2_stencil_shadows.c	halo2	Halo 2
+port/linux/game/halo2/h2_stencil_shadows.h	halo2	Halo 2
+port/linux/game/halo2/h2_stencil_volume.c	halo2	Halo 2
+port/linux/game/halo2/h2_stencil_volume.h	halo2	Halo 2
+port/linux/game/halo2/h2_sun_shadows.c	halo2	Halo 2
+port/linux/game/halo2/h2_sun_shadows.h	halo2	Halo 2
+port/linux/game/halo2/h2_sword.c	halo2	Halo 2
+port/linux/game/halo2/h2_tag_dump.c	halo2	Halo 2
+port/linux/game/halo2/h2_tag_dump.h	halo2	Halo 2
+port/linux/game/halo2/h2_tag_dump_table.inc	halo2	Halo 2
+port/linux/game/halo2/h2_tag_map.c	titles	'(Halo 2 and Halo 3 modes)' name-keyed tag ids for cross-set play
+port/linux/game/halo2/h2_tags.c	halo2	Halo 2
+port/linux/game/halo2/h2_tags.h	halo2	Halo 2
+port/linux/game/halo2/h2_territories.c	halo2	Halo 2
+port/linux/game/halo2/h2_territories.h	halo2	Halo 2
+port/linux/game/halo2/h2_texture_sidecar.c	halo2	Halo 2
+port/linux/game/halo2/h2_texture_sidecar.h	halo2	Halo 2
+port/linux/game/halo2/h2_texture_source.c	halo2	Halo 2
+port/linux/game/halo2/h2_texture_source.h	halo2	Halo 2
+port/linux/game/halo2/h2_texture_stream.c	halo2	Halo 2
+port/linux/game/halo2/h2_texture_stream.h	halo2	Halo 2
+port/linux/game/halo2/h2_tlsf.c	halo2	Halo 2
+port/linux/game/halo2/h2_vehicle_boost.c	halo2	Halo 2
+port/linux/game/halo2/h2_vehicle_damage.c	halo2	Halo 2
+port/linux/game/halo2/h2_vehicle_damage.h	halo2	Halo 2
+port/linux/game/halo2/h2_vehicle_physics.c	halo2	Halo 2
+port/linux/game/halo2/h2_vehicle_physics.h	halo2	Halo 2
+port/linux/game/halo2/h2_vehicle_wrecks.c	halo2	Halo 2
+port/linux/game/halo2/h2_vehicles.c	halo2	Halo 2
+port/linux/game/halo2/h2_vehphys1.inc	halo2	Halo 2
+port/linux/game/halo2/h2_voice.c	halo2	Halo 2
+port/linux/game/halo2/h2_voice.h	halo2	Halo 2
+port/linux/game/halo2/h2_weapon_counter.c	halo2	Halo 2
+port/linux/game/halo2/h2_weapons.c	halo2	Halo 2
+port/linux/game/halo2/h2_weather_plate.h	halo2	Halo 2
+port/linux/game/halo2/h2_workshop_join.c	titles	'Halo 2 and Halo 3: a join's Workshop map got from Steam'
+port/linux/game/halo2/h2_workshop_join.h	titles	'Halo 2 and Halo 3: a join's Workshop map got from Steam'
+port/linux/game/halo2/h2_workshop_maps.c	halo2	Halo 2
+port/linux/game/halo2/h2_workshop_maps.h	halo2	Halo 2
+port/linux/game/halo2/h2_world.h	halo2	Halo 2
+port/linux/game/halo2/h2_world_load.inc	halo2	Halo 2
+port/linux/game/halo2/h2_world_snapshot.inc	halo2	Halo 2
+port/linux/game/halo2/h2_xbox_tags.c	halo2	Halo 2
+port/linux/game/halo2/h2_xbox_tags.inc	halo2	Halo 2
+port/linux/game/halo2/h3_account.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_account.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_account_rules.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_ai.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_ai.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_ai_round1.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_ai_round2.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_anim.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_anim.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_animation.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_animation.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_appearance.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_appearance.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_armor.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_armor.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_auto_turret.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_auto_turret.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_cache.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_cache.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_cache_check.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_camo.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_campaign.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_campaign.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_campaign_devices.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_campaign_play.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_campaign_text.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_campaign_vehicles.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_characters.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_coop.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_coop.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_cube.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_effects.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_emblem.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_emblem.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_equipment.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_equipment.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_film.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_film.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_foliage.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_foliage.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_foliage_make.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_font.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_font.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_footprint.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_forge.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_forge.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_forge_ui.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_forge_ui.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_frame.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_frame.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_fx_tags.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_fx_tags.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_gameplay.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_gameplay.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_gametypes.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_gren1.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_grenades.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_grenades.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_host_migration.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_anims.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_anims.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_messages.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_parts.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_scoreboard.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_scoreboard.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_tracker.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_tracker.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_hud_waypoints.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_import.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_import.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_level.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_level.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_level_nav.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_level_nav_mesh.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_level_neighbours.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_level_parts.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_level_parts_state.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_loading.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_loading_ui.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_make_portable.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_map_variant.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_map_variant.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_map_variant_net.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_match.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_match.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_medals.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_medals.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_memory.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_basic.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_basic_look.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_basic_look.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_characters.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_effects.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_net.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_pointer.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_scene.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_social.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_menu_theater.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_net.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_net.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_obj8.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_object_light.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_object_light.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_objphys.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_objphys.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_objphys_make.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_online.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_online.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_online_rules.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_package.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_package.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_pause.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_pause.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_pause_ui.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_players.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_report.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_report.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_report_ui.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_results.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_results.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_sandbox.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_sandbox.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_saved_files.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_saved_files.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_sky_maps.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_social.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_social.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_sound.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_sound.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_sound1.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_sound1.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spartan.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spartan.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_ai.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_ai3.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_physics.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_player.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_rules.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_rules.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_vehicles.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_spec_weapons.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_survival.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_survival.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_tex4.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_tex4_gl.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_theater.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_theater.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_theater_ui.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_variants.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_variants.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_vehicle_stall.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_vehicle_stall.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_vehicles.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_vehicles.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_water.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_water.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_weapon_camera.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_weapons.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_weapons.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_x360.c	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_x360.h	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_x360_odst_tags.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/h3_x360_tags.inc	halo3	Halo 3 / ODST
+port/linux/game/halo2/halo2_menu_port.h	halo2	H2 menus only (h2_menu.c, h2_port_stubs.c)
+port/linux/game/halo2/halo_cond.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/hud1_zoom.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/items/h2_weapon_fields.h	halo2	Halo 2
+port/linux/game/halo2/ivorbiscodec.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/lang.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/lang.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/load_profile.h	halo2	h2_texture_stream.c only
+port/linux/game/halo2/main/main_runtime.h	titles	engine header override (declares source/ code) for the mode's units
+port/linux/game/halo2/map_loaders.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/map_loaders.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/math/matrix_math.h	titles	engine header override (declares source/ code) for the mode's units
+port/linux/game/halo2/mcc_content.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mcc_content.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mcc_custom_map.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mcc_custom_map.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mcc_sound.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mcc_sound.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mcc_sound_list.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mcc_sound_list.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mt_pool.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/mt_pool.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/native_switch.h	halo2	H2 tick savings switches (h2_ai.c, h2_phantoms.c, h2_render_nodes.c)
+port/linux/game/halo2/network_wire.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/ogg_sound.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/ogg_sound.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/player_cosmetics.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/player_look_protocol.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/player_looks.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/player_models.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/player_models.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/ptick.h	halo2	H2 physics' tick (h2_collision_damage, h2_machine_riders, h2_object_sleep, h2_vehicle_physics, ragdolls_props)
+port/linux/game/halo2/ragdolls_props.c	halo2	Halo 2's physics props: 9 H2 headers in; H3 calls one send (h3_objphys.c)
+port/linux/game/halo2/ragdolls_props.h	halo2	with ragdolls_props.c
+port/linux/game/halo2/ragdolls_solver.c	halo2	ragdolls_props.c's solver
+port/linux/game/halo2/ragdolls_solver.h	halo2	with ragdolls_solver.c
+port/linux/game/halo2/rasterizer/vita/rasterizer_vita_custom_programs.h	halo2	the Vita twins of H2's material programs (h2_materials_render.c)
+port/linux/game/halo2/render_epoch.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_blocks.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_blocks.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_ce.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_ce.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_recipes.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_recipes.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_room.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_pack_room.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_packs.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/scene_packs.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/stall_trace.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/tag_layouts.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/tag_relocate.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/tag_relocate.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/title_report.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/title_report.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/title_report_game.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/title_results.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/title_results.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/title_results_game.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/units/dual_wield.h	halo2	declares h2_dual_wield.c
+port/linux/game/halo2/units/vehicle_scripting.h	titles	engine header override (declares source/ code) for the mode's units
+port/linux/game/halo2/workshop_map_list.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/workshop_map_list.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/xbox_adpcm_encoder.c	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo2/xbox_adpcm_encoder.h	titles	not one title's code (format, content, kit, physics, net, results, platform)
+port/linux/game/halo3/h3_damage_response.c	halo3	already in halo3/
+port/linux/game/halo3/h3_damage_response.h	halo3	already in halo3/
+port/linux/game/halo3/h3_film_campaign.inc	halo3	already in halo3/
+port/linux/game/halo3/h3_front_scene.inc	halo3	already in halo3/
+port/linux/game/halo3/h3_front_screens.inc	halo3	already in halo3/
+port/linux/game/halo3/h3_hitreg.c	halo3	already in halo3/
+port/linux/game/halo3/h3_impact_effects.c	halo3	already in halo3/
+port/linux/game/halo3/h3_impact_effects.h	halo3	already in halo3/
+port/linux/game/halo3/h3_level_names.c	halo3	already in halo3/
+port/linux/game/halo3/h3_level_names.h	halo3	already in halo3/
+port/linux/game/halo3/h3_placement_rules.c	halo3	already in halo3/
+port/linux/game/halo3/h3_placement_rules.h	halo3	already in halo3/
+port/linux/game/halo3/h3_sky_cards.c	halo3	already in halo3/
+port/linux/game/halo3/h3_sky_cards.h	halo3	already in halo3/
+port/linux/game/halo3/h3_survival_variant.inc	halo3	already in halo3/
+port/linux/game/halo3/h3_survival_waves.inc	halo3	already in halo3/
+port/linux/game/halo3/h3_tags.c	halo3	already in halo3/
+port/linux/game/halo3/h3_tags.h	halo3	already in halo3/
+port/linux/game/halo3/h3_warm.c	halo3	already in halo3/
+port/linux/game/halo3/h3_warm.h	halo3	already in halo3/

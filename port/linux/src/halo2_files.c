@@ -4,7 +4,7 @@ HALO2_FILES.C
 Where the player's own Halo 2 files are, for Halo 2 mode
 (port/linux/game/halo2_mode.c), and Halo 3's for Halo 3 mode. Halo 3: ODST's
 too: its maps are Halo 3's engine's (the same cache files, a few tag layouts
-apart: port/linux/game/halo2/h3_level.c), so with ODST's id picked Halo 3
+apart: port/linux/game/halo3/h3_level.c), so with ODST's id picked Halo 3
 mode plays them, and halo3_files_folder gives ODST's folder.
 
 Two places, in this order:
@@ -261,7 +261,12 @@ static int holds_maps(int game, const char *folder, char *why, size_t why_size)
 			snprintf(why, why_size, "its shared.map is not %s's", game_titles[game]);
 		return 0;
 	}
+	/* (with configure.py --reach and HALO_REACH=1: a folder of Reach's maps has none of Halo 3's levels) */
+#ifdef HALO_REACH
+	if (game == 1 && !holds_halo3_level(folder) && !reach_mode())
+#else
 	if (game == 1 && !holds_halo3_level(folder))
+#endif
 	{
 		snprintf(why, why_size, "none of Halo 3's own levels");
 		return 0;
@@ -1120,6 +1125,30 @@ const char *halo2_files_row_pick(int game)
 	return set ? halo2_files_pick_id(game, set) : NULL;
 }
 
+/* the Xbox's Halo 2 map packs' maps (MCC has them too): Containment and
+Warlock, Sanctuary and Turf, Backwash, Elongation, Gemini, Relic and
+Terminal, Desolation and Tombstone, by their files' names */
+static const char *const halo2_map_pack_maps[] =
+{
+	"containment.map", "warlock.map", "deltatap.map", "turf.map", "backwash.map", "elongation.map", "gemini.map",
+	"dune.map", "triplicate.map", "derelict.map", "highplains.map",
+};
+
+int halo2_files_map_packs(void)
+{
+	char folder[STEAM_WORKSHOP_PATH_SIZE];
+	size_t index;
+
+	if (!halo2_files_folder(folder, sizeof(folder)))
+		return 0;
+	for (index = 0; index < sizeof(halo2_map_pack_maps) / sizeof(*halo2_map_pack_maps); index++)
+	{
+		if (!has_file(folder, halo2_map_pack_maps[index]))
+			return 0;
+	}
+	return 1;
+}
+
 int halo2_files_row_choices(int game)
 {
 	if (game != 2 && game != 3)
@@ -1172,6 +1201,11 @@ const char *halo2_files_none_why(int game, const char *set)
 	(void)game;
 	(void)set;
 	return "";
+}
+
+int halo2_files_map_packs(void)
+{
+	return 0;
 }
 
 void halo2_files_forget(void)
