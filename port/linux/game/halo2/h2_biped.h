@@ -253,6 +253,16 @@ struct h2_bipeds *h2_bipeds_gather(
 void h2_bipeds_free(
 	struct h2_bipeds *bipeds);
 
+/* the Halo 2 sounds of the sound events of the bipeds' made animations
+(the map's tags, none twice) whose entries have every flag of flags
+(h2_graph_sound_tags): how many, up to maximum - the level's tags carry
+them (h2_level.c), h2_sound.c plays them */
+long h2_bipeds_sound_tags(
+	struct h2_bipeds const *bipeds,
+	unsigned short flags,
+	long *tags,
+	long maximum);
+
 /* the tags they are (after the level's), and each one's group and name */
 long h2_bipeds_tag_count(
 	struct h2_bipeds const *bipeds);

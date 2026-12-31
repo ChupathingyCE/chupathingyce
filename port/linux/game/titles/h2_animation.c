@@ -218,6 +218,12 @@ struct ce_animation
 	short left_foot, right_foot;
 	long effect_tag;
 	short effect_frame;
+	/* (Halo 2's) the animation it was made from: its jmad (the graph or one
+	it inherits) and its place there, NONE none - written in the animation's
+	unused rotation words, for h2_sound.c to play its sound and effect events
+	from (h2_sound_animation_events) */
+	long h2_jmad;
+	short h2_index;
 	/* (Halo 2's playback flag "disable weapon ik": written as this engine's
 	flags' _animation_h2_disable_weapon_ik_bit, units.c's weapon IK) */
 	boolean disable_weapon_ik;
@@ -3185,6 +3191,8 @@ H2_ALIGN static short ce_animation_new(struct h2_graph *graph)
 	memset(&grown[graph->animation_count], 0, sizeof(*grown));
 	grown[graph->animation_count].effect_tag = NONE;
 	grown[graph->animation_count].effect_frame = NONE;
+	grown[graph->animation_count].h2_jmad = NONE;
+	grown[graph->animation_count].h2_index = NONE;
 	return (short)graph->animation_count++;
 }
 
@@ -3293,6 +3301,8 @@ H2_ALIGN static short source_make_one(struct h2_graph *graph, short graph_index,
 	a->right_foot = d.right_foot;
 	a->effect_tag = d.effect_tag;
 	a->effect_frame = d.effect_frame;
+	a->h2_jmad = H2_LAYOUT(LAYOUT(graph)) ? graph->graphs[graph_index].tag : NONE;
+	a->h2_index = a->h2_jmad != NONE ? index : NONE;
 	a->disable_weapon_ik = (d.playback & 8) != 0;
 	if (a->effect_tag != NONE && HALO_ENV_ONCE("HALO_H2_DEBUG"))
 		platform_log("h2 animation: '%s' plays effect %s at frame %d", a->name,
@@ -3842,6 +3852,14 @@ H2_ALIGN unsigned long h2_graph_write(
 			write32(o + 0x64, (unsigned long)a->effect_tag);
 			write32(o + 0x68, 0x68320000UL | ((unsigned long)a->effect_frame & 0xFFFF));
 		}
+		/* (the Halo 2 animation it was made from, in the unused rotation
+		words: the jmad's tag, then 'h2' and its place - h2_sound.c reads its
+		sound and effect events from the map) */
+		if (a->h2_jmad != NONE && a->h2_index >= 0)
+		{
+			write32(o + 0x74, (unsigned long)a->h2_jmad);
+			write32(o + 0x78, 0x68320000UL | ((unsigned long)a->h2_index & 0xFFFF));
+		}
 		writef(o + 0x44, a->normalized_weight);
 		for (k = 0; k < 2; k++)
 		{
@@ -3860,6 +3878,58 @@ H2_ALIGN unsigned long h2_graph_write(
 	free(seat_offsets);
 	free(parents);
 	return host->failed(c) ? 0 : root;
+}
+
+H2_ALIGN long h2_graph_sound_tags(
+	struct h2_graph const *graph,
+	unsigned short flags,
+	long *tags,
+	long maximum)
+{
+	struct h2_graph_layout const *L = LAYOUT(graph);
+	long i, count = 0;
+
+	if (!H2_LAYOUT(L))
+		return 0;
+	for (i = 0; i < graph->animation_count; i++)
+	{
+		struct ce_animation const *a = &graph->animations[i];
+		struct h2_cache_tag t;
+		long animation_count, sound_count, event_count, e;
+		unsigned long animations, sounds, events;
+
+		/* (Halo 2's jmad: its sound entries at 0x14, 0xC each; an
+		animation's sound events 8 bytes before its effect events, 8 bytes
+		each - the entry, the frame, the marker) */
+		if (a->h2_jmad == NONE || !src_tag_get(graph, a->h2_jmad, &t) ||
+			!src_block(graph, t.address + L->animations, L->animation_size, &animation_count, &animations) ||
+			a->h2_index < 0 || a->h2_index >= animation_count ||
+			!src_block(graph, t.address + 0x14, 0xC, &sound_count, &sounds) || sound_count < 1 ||
+			!src_block(graph, animations + L->animation_size * (unsigned long)a->h2_index + H2_EFFECT_EVENTS(L) - 8, 8, &event_count, &events))
+		{
+			continue;
+		}
+		for (e = 0; e < event_count && count < maximum; e++)
+		{
+			unsigned char const *v = src_at(graph, events + 8 * (unsigned long)e, 8);
+			short reference = v ? read16(v) : -1;
+			long tag, k;
+
+			unsigned char const *entry = reference >= 0 && reference < sound_count ?
+				src_at(graph, sounds + 0xC * (unsigned long)reference, 0xC) : NULL;
+
+			if (!entry || ((unsigned short)read16(entry + 8) & flags) != flags ||
+				(tag = src_reference(graph, sounds + 0xC * (unsigned long)reference)) == NONE)
+			{
+				continue;
+			}
+			for (k = 0; k < count && tags[k] != tag; k++)
+				;
+			if (k == count)
+				tags[count++] = tag;
+		}
+	}
+	return count;
 }
 
 H2_ALIGN void h2_graph_report(

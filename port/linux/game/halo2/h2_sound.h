@@ -150,6 +150,39 @@ long h2_sound_play_on_object(
 	char const *h2_name,
 	long object_index,
 	real *seconds);
+/* the animations' Halo 2 sound and effect events (h2_sound.c): who plays
+an animation - a unit (its graph made by titles/h2_animation.c), or a
+first-person weapon's slot (h2_weapons.c's graphs) */
+enum
+{
+	H2_SOUND_ANIMATION_UNIT = 0,
+	H2_SOUND_ANIMATION_FIRST_PERSON = 1,
+	H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND = 2
+};
+/* whether an animation of a graph keeps its Halo 2 events (played by
+h2_sound_animation_events, not by this engine's one sound) */
+boolean h2_sound_animation_has_events(
+	long animation_graph_index,
+	short animation_index,
+	int kind);
+/* plays the sound events at frame_index of an animation made of Halo 2's,
+as playback leaves that frame for the next, on object_index: the impulse
+sound last started (NONE none), *sound_tag its tag */
+long h2_sound_animation_events(
+	long object_index,
+	long animation_graph_index,
+	short animation_index,
+	short frame_index,
+	int kind,
+	long *sound_tag);
+/* the Halo 2 effects (the map's tags) of a unit's animation's effect
+events at frame_index: how many, up to maximum */
+long h2_sound_animation_effects(
+	long animation_graph_index,
+	short animation_index,
+	short frame_index,
+	long *effects,
+	long maximum);
 /* what a machine of the level (the name of its definition tag, e.g.
 "house_gate") does when it opens, has opened, is pressed or collides: its
 sound, at `position`. For the code that animates the machines. */
