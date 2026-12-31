@@ -1886,7 +1886,11 @@ of the pin's section, loosened when the pin is shot away) */
 						unsigned long response = responses + 0x50 * r;
 						short type = props_read_short(cache, response + 2);
 
-						if ((type != 3 && type != 4) || h2_cache_read32(cache, response + 0x3C) != group_sid)
+						/* (1 break one, 2 break its group, 3 loosen one, 4 loosen its group:
+						damage_destroy_region_permutation 0xda110 - Ivory Tower's hanging
+						planter breaks its "pot" group, hinge02, at its 25 points; a broken
+						joint is let go here as a loosened one is) */
+						if (type < 1 || type > 4 || h2_cache_read32(cache, response + 0x3C) != group_sid)
 							continue;
 						for (j = 0; j < kind->joint_count; j++)
 						{
