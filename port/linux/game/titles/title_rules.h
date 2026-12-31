@@ -59,9 +59,9 @@ struct title_rules
 	/* (weapons.c, the heat's update) TRUE: the weapon's heat is held this
 	tick - it loses none and does not begin to overheat */
 	unsigned char (*weapon_heat_held)(long weapon_index);
-	/* whether a vehicle's guns marked staggered take their markers in turn
-	(the make's unit flag) */
-	unsigned char guns_stagger;
+	/* (weapons.c, a shot's projectiles, through h2_burst_stagger_marker) the
+	one marker of marker_count a trigger's shot fires from; NONE: every one */
+	short (*gun_marker)(long weapon_index, short trigger_index, long owner_object_index, short marker_count);
 
 	/* ---------- melee (h2_spec_play.c): a strike's lunge at its target
 

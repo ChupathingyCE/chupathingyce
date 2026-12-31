@@ -386,6 +386,9 @@ struct h3w_weapon
 	of 0.15), and whether a barrel's firing effects fire no shot (the laser's
 	first: its aiming tracer, shot count 0..0) */
 	short shots[2];
+	/* (and their flags, at 0: bit 3 a barrel that fires from every marker of
+	its name, bit 12 from one a shot in turn - the missile pod's) */
+	unsigned long barrel_flags[2];
 	float heat[2], age[2];
 	boolean fires_nothing[2];
 	/* its trigger's charge (the plasma pistol's, the laser's): charging and
@@ -2315,6 +2318,7 @@ H2_ALIGN static void h3w_barrel_projectile_read(struct h3_cache *cache, unsigned
 	unsigned long effects;
 	struct h3_cache_tag pt;
 
+	h3->barrel_flags[which] = h3_cache_read32(cache, b);
 	h3->shots[which] = h3_cache_read16(cache, b + H3W_BARREL_SHOTS);
 	h3->heat[which] = h3_cache_readf(cache, b + H3W_BARREL_HEAT);
 	h3->age[which] = h3_cache_readf(cache, b + H3W_BARREL_AGE);
@@ -3632,6 +3636,16 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 			if (getenv("HALO_H2_WEAPON_LOG") || getenv("HALO_H2_DEBUG"))
 				platform_log("h3 weapons: %s: trigger %ld: heat loss age scale %.3f, reload interrupt mode %d: heat held %.0f updates after a fire",
 					w->name, t, h3->heat_age_scale, (int)h3->reload_interrupt, hold);
+		}
+	}
+	/* (the barrels' flags for their markers: one marker a shot or every one, h3_title_rules.c) */
+	{
+		long t;
+
+		for (t = 0; t < 2 && t < trigger_count && (t == 0 || w->second_barrel_index != NONE); t++)
+		{
+			write32(region_at(r, triggers + sizeof(struct weapon_trigger_definition) * (unsigned long)t +
+				offsetof(struct weapon_trigger_definition, port_barrel_flags)), PORT_BARREL_FLAGS_MADE | (h3->barrel_flags[t] & 0xFFFFFUL));
 		}
 	}
 	/* (the stand-in's shell-by-shell type - the kit shotgun's - only where
