@@ -77,13 +77,13 @@ authors.
   from what it shows Halo 2 does. None of its code is in this repository.
 - **Xenia** (Ben Vanik and contributors), BSD-3-Clause: Project Ark's Halo 3
   reads the Xbox 360's tiled textures with a restatement of Xenia's
-  `GetTiledOffset2D` (`port/linux/game/halo2/h3_x360.c`, `tiled_offset`); its
+  `GetTiledOffset2D` (`port/linux/game/halo3/h3_x360.c`, `tiled_offset`); its
   notice is there and the license's full text is
   [LICENSES/BSD-3-Clause-Xenia.txt](../LICENSES/BSD-3-Clause-Xenia.txt).
 - **Assembly** (XboxChaos, GPL-3.0): the public Halo 3 plugin layouts
   (field offsets and sizes) are Project Ark's Halo 3 data-format map,
   checked against the player's own maps. `tools/h3_x360_tables.py` reads them
-  into `port/linux/game/halo2/h3_x360_tags.inc` (offsets, sizes, kinds, the places of flag bits and enum numbers only);
+  into `port/linux/game/halo3/h3_x360_tags.inc` (offsets, sizes, kinds, the places of flag bits and enum numbers only);
   `tools/tag_diff.py` reads the Halo 2 and Halo 3 plugins at run time to
   compare the same map's Xbox (or 360) and MCC tags field by field;
   none of Assembly's code or text is in this tree.

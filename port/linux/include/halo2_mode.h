@@ -108,7 +108,7 @@ boolean halo2_mode_multiplayer_map(char const *map_name);
 its title's stock maps: an MCC Workshop item's (its package beside it,
 links followed), or one whose file name is no stock map's. A map's identity
 is its package and its file's name, never its header's name or scenario
-path (port/linux/game/halo2/mcc_custom_map.h). FALSE outside the modes */
+path (port/linux/game/titles/mcc_custom_map.h). FALSE outside the modes */
 boolean halo2_mode_map_custom(char const *map_name);
 /* the same for the level loaded now: the stock maps' own fixes and looks,
 keyed on their names, are for the stock maps alone */
@@ -236,7 +236,7 @@ boolean halo2_mode_join_message(char const *text);
 /* (builds with the modes) whether joins are made from Halo 3's front end, which then opens its lobby for them */
 boolean halo2_mode_front_end_joins(void);
 /* (builds with the modes) a refused join's line said as the mode says its own: Halo 2's error dialog, Halo 3's front
-end's dialog, else the system's message box (halo2/h2_workshop_join.c's lines) */
+end's dialog, else the system's message box (titles/h2_workshop_join.c's lines) */
 void halo2_mode_join_refusal_show(char const *message);
 /* why the mode refused the last join, as the player was told ("" none) */
 char const *halo2_mode_join_refusal(void);

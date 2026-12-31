@@ -2,7 +2,7 @@
 TITLE_REPORT_TEST.C
 
 A Halo 2 or Halo 3 report line's "carnage" member
-(port/linux/game/halo2/title_report.c), written from records made here:
+(port/linux/game/titles/title_report.c), written from records made here:
 each case printed as "case NAME {...}" for tools/test_title_report.py to
 read as JSON, and the cases that must not fit printed as "empty NAME" when
 they wrote nothing.
@@ -12,7 +12,7 @@ SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "../game/halo2/title_report.h"
+#include "../game/titles/title_report.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,6 +47,11 @@ int main(void)
 	record.best_spree = 6;
 	record.head_shots = 2;
 	show("h2_some", title_report_h2_member(&record, 245, text, sizeof(text)));
+	/* with our extra medals: a Killjoy and two kills from the grave, after Halo 2's */
+	record.extras[H2_EXTRA_MEDAL_KILLJOY] = 1;
+	record.extras[H2_EXTRA_MEDAL_KILL_FROM_THE_GRAVE] = 2;
+	show("h2_extras", title_report_h2_member(&record, 245, text, sizeof(text)));
+	memset(record.extras, 0, sizeof(record.extras));
 
 	/* every medal at its most */
 	for (medal = 0; medal < H2_MEDAL_COUNT; medal++)
@@ -59,6 +64,9 @@ int main(void)
 	for (medal = 0; medal < H2_MEDAL_COUNT; medal++)
 		printf("key %s\n", title_report_h2_key(medal));
 	printf("key-past [%s]\n", title_report_h2_key(H2_MEDAL_COUNT));
+	for (medal = 0; medal < H2_EXTRA_MEDAL_COUNT; medal++)
+		printf("extra %s\n", h2_extra_medal_key(medal));
+	printf("extra-past [%s]\n", h2_extra_medal_key(H2_EXTRA_MEDAL_COUNT));
 
 	/* Halo 3's names as the map has them */
 	{
