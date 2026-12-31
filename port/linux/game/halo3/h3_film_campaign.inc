@@ -2,7 +2,7 @@
 H3_FILM_CAMPAIGN.INC
 
 A Halo 3 film of a campaign mission, or of a game of Firefight (included by
-../halo2/h3_film.c, whose file and records these add to).
+../halo3/h3_film.c, whose file and records these add to).
 
 A multiplayer game is its players' actions from a seed, tick after tick. A
 campaign game is also what the main loop does between ticks: it saves the
@@ -44,7 +44,7 @@ started over, the game left. The next game is the next film, as Halo 3's.
 The campaign's own settings are in the chunk cfcg, after cfst: the
 difficulty, whether it is Firefight, and the chunk's own version (2: a
 cinematic's structure BSP switch is in the stream, 'B'). Films with it are
-version 4 (the Theater's multiplayer films are version 3); a multiplayer
+version 6 (the Theater's multiplayer films are version 5); a multiplayer
 film has none of these records.
 */
 

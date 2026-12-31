@@ -1,0 +1,62 @@
+/*
+H3_TITLE_RULES.C
+
+Halo 3's rules for the code the titles share (titles/title_rules.h): what a
+Halo 2 file used to ask h3_level_direct_loaded() for and then call Halo 3's
+code itself. h3_level.c sets this table while a direct Halo 3 level is
+loaded.
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "cseries.h"
+#include "items/weapons.h"
+
+#include "h3_campaign.h"
+#include "h3_damage_response.h"
+#include "h3_medals.h"
+#include "h3_results.h"
+#include "h3_title_rules.h"
+
+/* (h2_territories.c) the territory's taker captured it: territories_captures */
+static void h3tr_territory_taken(long player_index)
+{
+	h3_results_add(player_index, _h3_results_territories_captures, 1);
+}
+
+/* (h2_burst.c) the heat an overheated weapon loses a tick: its overheated
+heat loss a second where it has one (the plasma rifle's 0.35 against its 0.85:
+2.6 seconds from overheated to usable where the plain loss made it 1.1), else
+the engine's own. Halo 3's weapon_update (tu/objectslibxbox/weapons.cpp,
+@0xfe428, the heat part; Aaron Summers' Halo 3 decomp, f0728e3). The made
+value is the kit's (h2_weapons.c's table of made weapons) */
+static float h3tr_overheated_heat_loss(long weapon_index, float heat_loss)
+{
+	real h2_weapon_overheated_heat_loss(long definition_index);
+	real overheated = h2_weapon_overheated_heat_loss(weapon_get(weapon_index)->definition_index);
+
+	return overheated > 0.0f ? overheated / TICKS_PER_SECOND : heat_loss;
+}
+
+struct title_rules const h3_title_rules =
+{
+	.name = "halo3",
+
+	/* damage */
+	.damage_screen_flash = h3_damage_response_hit,
+	.damage_screen_flash_update = h3_damage_response_update,
+	.object_cannot_die = h3_campaign_object_pinned,
+
+	/* game modes */
+	.mode_round_ended = h3_results_round_ended,
+	.mode_bomb_planted = h3_medals_bomb_planted,
+	.mode_territory_taken = h3tr_territory_taken,
+
+	/* weapons */
+	.weapon_overheated_heat_loss = h3tr_overheated_heat_loss,
+	/* (weapon_barrel_create_projectiles, weapons.cpp @0x34eba0: a barrel
+	flagged so fires its markers in turn) */
+	.guns_stagger = TRUE,
+};

@@ -199,7 +199,7 @@ int halo2_mode_game(
 				are made - h3_memory.c) */
 				h3_memory_mode_started();
 				/* (HALO_H3_CACHE_CHECK=1, debug only: each of its maps read
-				once, a line on what was read - halo2/h3_cache_check.c) */
+				once, a line on what was read - halo3/h3_cache_check.c) */
 				h3_cache_check_folder(HALO3_MODE_MAPS_PATH);
 			}
 		}
@@ -317,8 +317,8 @@ void halo2_mode_log(
 #ifdef HALO_HALO2
 #include "halo2/h2_map_storage.h"
 #include "halo2/h2_workshop_maps.h"
-#include "halo2/h2_workshop_join.h"
-#include "halo2/map_loaders.h"
+#include "titles/h2_workshop_join.h"
+#include "titles/map_loaders.h"
 #include <pthread.h>
 
 #include "../include/halo_port_features.h"
@@ -328,7 +328,7 @@ int steam_workshop_item_folder(const char *item_id, char *folder, unsigned long 
 int steam_workshop_item_map(const char *item_id, const char *stem, int cut, char *path, unsigned long size);
 int steam_workshop_item_files(const char *item_id, const char *ending);
 #endif
-#include "halo2/h3_cache.h"
+#include "halo3/h3_cache.h"
 boolean h2_cache_file_is_mcc(char const *path);
 unsigned long long vita_host_time_us(void);
 void platform_log(const char *format, ...);
@@ -695,11 +695,11 @@ static void halo2_mode_header_name(
 #endif
 
 #ifdef HALO_HALO2
-#include "halo2/map_loaders.h"
-#include "halo2/mcc_custom_map.h"
-#include "halo2/lang.h"
+#include "titles/map_loaders.h"
+#include "titles/mcc_custom_map.h"
+#include "titles/lang.h"
 #ifdef HALO_HALO2
-#include "halo2/h3_pause.h"
+#include "halo3/h3_pause.h"
 #endif
 
 extern unsigned long halo_map_generation;
@@ -749,7 +749,7 @@ boolean halo2_mode_map_path(
 }
 
 #ifdef HALO_HALO2
-#include "halo2/h2_level_keep.h"
+#include "titles/h2_level_keep.h"
 boolean h2_level_direct_header(char const *name, void *header);
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
 void h2_level_direct_unload_named(char const *name);
@@ -1638,7 +1638,7 @@ char const *cache_file_loaded_map_name(void);
 
 /* what map_name's file (a level name's last part, or a file's stem) in a
 title's (2, 3) folder is: a stock map, or a custom map with its package
-(halo2/mcc_custom_map.h); FALSE if the name is no file's. Its identity is
+(titles/mcc_custom_map.h); FALSE if the name is no file's. Its identity is
 the package and the file's stem, never the header's name or scenario path:
 Coldsnap's header says snowbound and it is still Coldsnap */
 static boolean halo2_mode_custom_map_of(
@@ -2074,7 +2074,7 @@ long halo2_mode_list_maps(
 }
 
 #ifdef HALO_HALO2
-#include "halo2/workshop_map_list.h"
+#include "titles/workshop_map_list.h"
 #if HALO_MCC
 int steam_workshop_content_folders(char (*folders)[512], int maximum);
 
@@ -2419,7 +2419,7 @@ boolean halo2_mode_join_invite(char const *link, int open)
 	char const *start;
 	long length = 0;
 
-	/* (Halo 3 mode: joined from Halo 3's own front end - halo2/h3_net.c -, its custom games lobby the joined game's) */
+	/* (Halo 3 mode: joined from Halo 3's own front end - halo3/h3_net.c -, its custom games lobby the joined game's) */
 	if (link && halo3_mode_active() && !(getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0]))
 	{
 		boolean h3_menu_wanted(void);
@@ -2664,7 +2664,7 @@ long halo2_mode_rules_vehicle_set_remap(long vehicle_definition_index, int set, 
 	char const *name;
 	char const *kinds[2] = { NULL, NULL };
 
-	/* (a Halo 3 level: a built-in variant's vehicle set, from the level's own settings - halo2/h3_gametypes.c) */
+	/* (a Halo 3 level: a built-in variant's vehicle set, from the level's own settings - halo3/h3_gametypes.c) */
 	if (halo2_mode_game() == 3)
 	{
 		long h3_gametypes_set_vehicle(long definition_index);
@@ -3285,7 +3285,7 @@ void halo2_mode_menu_update(void)
 	}
 	halo2_mode_switch_update();
 	halo2_mode_view_hold();
-	/* (a join's Workshop map being got from Steam: halo2/h2_workshop_join.c) */
+	/* (a join's Workshop map being got from Steam: titles/h2_workshop_join.c) */
 	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 		h2_workshop_join_update();
 	/* (Halo 3's loading screen, a level in whose first frame drew no HUD: gone all the same, h2_loading.c) */
@@ -3310,7 +3310,7 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 2)
 			h2_emblem_update();
 	}
-	/* (Halo 3 mode: every player's armour and colours, halo2/h3_appearance.c) */
+	/* (Halo 3 mode: every player's armour and colours, halo3/h3_appearance.c) */
 	{
 		extern void h3_appearance_update(void);
 
@@ -3365,7 +3365,7 @@ void halo2_mode_menu_update(void)
 		/* (network.host_migration: the lobby's roster, a lobby taken over) */
 		if (halo2_mode_game() == 3)
 			h3_host_migration_lobby_tick();
-		/* (the host's map variant told to the machines that join, before they load: halo2/h3_map_variant_net.c) */
+		/* (the host's map variant told to the machines that join, before they load: halo3/h3_map_variant_net.c) */
 		{
 			void h3_map_variant_net_tick(void);
 
@@ -3460,7 +3460,7 @@ the tests' games too, which have no front end) */
 			menu_ready = h3_shell_since && system_milliseconds() - h3_shell_since >= wait;
 		}
 		/* (no mainmenu.map in the player's Halo 3 files, MCC's: no level to ask for - the basic front end over this
-		engine's main menu, halo2/h3_menu_basic.c) */
+		engine's main menu, halo3/h3_menu_basic.c) */
 		if (h3_menu_basic_active())
 		{
 			started = TRUE;
@@ -3479,7 +3479,7 @@ the tests' games too, which have no front end) */
 				system_milliseconds() - h3_shell_since);
 			{
 				/* (a Custom Games lobby kept through a network game: the level loaded as the local game it plays
-				under - halo2/h3_net.c) */
+				under - halo3/h3_net.c) */
 				void h3_net_menu_loading(void);
 
 				h3_net_menu_loading();
@@ -3560,7 +3560,7 @@ int halo2_mode_menu_lobby_shown(void)
 #ifdef HALO_HALO2
 	/* (and this engine's main menu as Halo 2's front end's stand-in: hidden
 	under the same dark quad, h2_menu_shell_standing_in; Halo 3 mode's basic
-	front end likewise, halo2/h3_menu_basic.c) */
+	front end likewise, halo3/h3_menu_basic.c) */
 	if (halo2_mode_game() == 3)
 		return h3_menu_basic_shown() || h3_shell_standing_in();
 	return halo2_mode_game() == 2 && (h2_menu_lobby_shown() || h2_menu_shell_standing_in());
@@ -3583,7 +3583,7 @@ char const *halo2_mode_movie_path(short movie)
 	char folder[1024];
 
 	/* (Halo 3 mode's basic front end stands over this engine's main menu -
-	halo2/h3_menu_basic.c -: Halo's attract and credits movies never over it) */
+	halo3/h3_menu_basic.c -: Halo's attract and credits movies never over it) */
 	if (halo2_mode_game() == 3 && movie != _bink_intro_movie && (h3_menu_basic_active() || h3_shell_standing_in()))
 	{
 		path[0] = 0;
@@ -4185,7 +4185,7 @@ boolean halo2_mode_join_refused(
 	/* (an MCC Workshop map the player doesn't have: the join left, and the
 	item offered from Steam - never from the host -, the game joined again
 	once it is in place and its map checked in full then, custom_identity_refused;
-	or why not, in one line: halo2/h2_workshop_join.c) */
+	or why not, in one line: titles/h2_workshop_join.c) */
 	if (map_name && map_name[0] && (halo2_mode_game() == 2 || halo2_mode_game() == 3) &&
 		!halo2_mode_map_installed(map_name))
 	{

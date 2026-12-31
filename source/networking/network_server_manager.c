@@ -8166,7 +8166,7 @@ long network_game_server_machines_lacking(
 
 #ifdef HALO_HALO2
 /* ---------- port: a game taken over from its host (Halo 3 mode's host
-migration, port/linux/game/halo2/h3_host_migration.c; no other game calls
+migration, port/linux/game/halo3/h3_host_migration.c; no other game calls
 these)
 
 The machine that was a client of the game makes this server and gives it

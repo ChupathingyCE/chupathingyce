@@ -26,7 +26,7 @@ def compiler():
 @pytest.fixture(scope="module")
 def program(tmp_path_factory):
 	built = tmp_path_factory.mktemp("h2_betrayal_rules") / "h2_betrayal_rules_test"
-	subprocess.run([compiler(), "-std=c99", "-Wall", "-Werror", "-I", str(HALO2),
+	subprocess.run([compiler(), "-std=c99", "-Wall", "-Werror", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"),
 		str(ROOT / "tools/tests/h2_betrayal_rules_test.c"), "-o", str(built)], check=True)
 	return built
 

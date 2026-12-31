@@ -1249,7 +1249,7 @@ long game_mode_builtin_named(
 	if (!name)
 		return NONE;
 	/* (Halo 3 mode has an Infection of its own under the name:
-	port/linux/game/halo2/h3_gametypes.c) */
+	port/linux/game/halo3/h3_gametypes.c) */
 #ifdef HALO_HALO2
 	if (halo2_mode_active() && !csstrcmp(name, "infection"))
 		return NONE;

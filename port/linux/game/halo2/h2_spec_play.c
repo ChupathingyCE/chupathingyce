@@ -1867,11 +1867,20 @@ melee beside an ally dropped him straight down) */
 static struct
 {
 	long unit; long target; long tick; short left; real step; real speed_before;
-	/* (MELEE_PYRAMID: the lunge up to the target - the gap between the two bodies closed at a speed that climbs to its
-	peak over three updates and falls off before he arrives) */
-	boolean eased, braking; short count, duration; real contact, peak, speed, fall;
+	/* (MELEE_PYRAMID: the lunge up to the target - the gap between the two bodies closed by Halo 2's lunge, or Halo
+	3's dash; its updates, the most it may take) */
+	boolean eased; short duration; real contact;
 	/* (MELEE_TURN: his aim when the lunge began, and whether his weapon lunges - the reach rule's longer gap) */
 	real_vector3d aim0; boolean lunges;
+	/* (a Halo 2 level's lunge: Halo 2's s_biped_lunge_state, below) */
+	struct spec_h2_lunge
+	{
+		long ticks_left, elapsed_ticks, duration_ticks;
+		boolean fast, active, limited, braking;
+		real_point3d start, target;
+		real_vector3d target_displacement, direction;
+		real target_forward_speed, distance, limit, braking_speed, braking_distance;
+	} h2;
 	/* (a Halo 3 level's dash: c_character_physics_mode_melee_datum's state, below) */
 	struct spec_h3_dash
 	{
@@ -2327,9 +2336,236 @@ static boolean spec_h3_dash_update(long slot, struct unit_datum *unit, struct ob
 	return !finished;
 }
 
-/* (MELEE_PYRAMID) one update of the lunge up to the target: the speed climbs a third of its peak an update, holds,
-and from where what is left is its braking distance - or four updates before its time is up - falls off a quarter of
-the way to a walk's 0.75 wu/s an update; over when the bodies touch, he has slowed to that, or its time is up */
+/* ---------- a Halo 2 level's lunge
+
+Halo 2's own lunge, ported from Kirk's Halo 2 decompilation (kirklandsig/halo2-decompiled 4efae55, KirkLazarus and
+contributors, GPL-3.0), src/biped_lunge_and_ragdoll.cpp: biped_lunge_reset @0x1eb640, biped_lunge_update_velocity
+@0x1eb6f0 (the target's speed held to 2.5 wu/s) and biped_lunge_step @0x1eb8a0. Each update: on the first, the way to
+the gap between the bodies, led by the target's speed toward the striker's facing; the step 0.375 of the way an update,
+at most 8 wu/s (12 for a fast lunge, the sword's); up to speed over five updates, then coasting until braking must
+begin (the stopping distance past what is left, or four updates before its time is up); braking a quarter of the speed
+it began with an update, down to a residual 0.75-3.5 wu/s (1.5 times the target's own speed toward him). The way turns
+to his facing when the two are more than 30 degrees apart. Over when braking is done, its estimate runs out, or its
+time and 6 updates more. The original's slow-braking branch leaves its velocity in units an update (a near stop): kept.
+This engine: the velocity across the ground only (the ground's own physics keeps the height and gravity under it), plus
+the ground's braking that update (0.32 wu/s an update), which the original's lunge mode does not run; the gap is the
+centers' distance across the ground less both bodies' radii (the original: the nearest points of the two bodies'
+physics shapes); no moving platform. Not ported: the strike's start from the lunge's estimate (unit_actions.cpp
+@0xea1c0; the strike's damage frame stands) */
+static real spec_h2_lunge_pin(real value, real low, real high)
+{
+	return value < low ? low : value > high ? high : value;
+}
+
+static real spec_h2_lunge_dot(real_vector3d const *a, real_vector3d const *b)
+{
+	return a->i * b->i + a->j * b->j + a->k * b->k;
+}
+
+static real spec_h2_lunge_length(real_vector3d const *v)
+{
+	return sqrtf(v->i * v->i + v->j * v->j + v->k * v->k);
+}
+
+static real spec_h2_lunge_normalize(real_vector3d *v)
+{
+	real length = spec_h2_lunge_length(v);
+
+	if (length != 0.0f)
+		v->i /= length, v->j /= length, v->k /= length;
+	return length;
+}
+
+static void spec_h2_lunge_way(real_point3d const *from, real_point3d const *to, real_vector3d *way)
+{
+	way->i = to->x - from->x, way->j = to->y - from->y, way->k = to->z - from->z;
+}
+
+static void spec_h2_lunge_along(real_point3d const *from, real_vector3d const *way, real scale, real_point3d *out)
+{
+	out->x = from->x + way->i * scale, out->y = from->y + way->j * scale, out->z = from->z + way->k * scale;
+}
+
+/* (biped_lunge_reset) */
+static void spec_h2_lunge_reset(struct spec_h2_lunge *state, boolean fast)
+{
+	memset(state, 0, sizeof(*state));
+	state->fast = fast;
+}
+
+/* (biped_lunge_step) one update: VELOCITY (wu/s) is his, OUT his new one; TRUE when the lunge is over. Distances and
+steps are in world units an update */
+static boolean spec_h2_lunge_step(struct spec_h2_lunge *state, boolean has_target, real_vector3d const *target_velocity,
+	real_point3d const *target_position, real target_distance, real_vector3d const *facing, real_vector3d const *velocity,
+	real_point3d const *position, real_vector3d *out)
+{
+	real const tick = 1.0f / TICKS_PER_SECOND;
+	boolean finished = FALSE;
+
+	if (has_target)
+	{
+		if (!state->active && target_distance > 0.001f)
+		{
+			/* (the time to get there, before the target's motion) */
+			real distance = state->limit != 0.0f ? MIN(target_distance, state->limit) : target_distance;
+			real speed = state->fast ? 12.0f : 8.0f;
+			real step = spec_h2_lunge_pin(distance * 0.375f, 0.001f, tick * speed);
+			real acceleration_distance = 0.5f * (step * 4.0f), step_third = step * (1.0f / 3.0f);
+			real braking_distance = 0.5f * ((step - step_third) * 3.0f), estimated_ticks = 6.0f;
+			real cruise_distance = MAX(0.0f, distance - acceleration_distance - braking_distance);
+			real lead_fraction, length, led_distance, planned_distance, planned_braking_distance, planned_ticks;
+			real planned_cruise_distance;
+			real_vector3d delta;
+
+			if (step > 0.001f)
+				estimated_ticks = cruise_distance / step + 6.0f;
+			/* (the lead: by the target's speed toward his facing; the displacement by its whole velocity) */
+			state->target_forward_speed = spec_h2_lunge_dot(target_velocity, facing);
+			spec_h2_lunge_way(position, target_position, &delta);
+			lead_fraction = spec_h2_lunge_pin(state->target_forward_speed * 1.5f, 0.0f, 2.5f) * 0.4f;
+			length = spec_h2_lunge_length(&delta);
+			if (length > 0.001f)
+				scale_vector3d(&delta, target_distance / length, &delta);
+			scale_vector3d(target_velocity, (tick * estimated_ticks) * lead_fraction, &state->target_displacement);
+			delta.i += state->target_displacement.i, delta.j += state->target_displacement.j, delta.k += state->target_displacement.k;
+			/* (the time again with the lead, the end held to the lunge's limit) */
+			led_distance = spec_h2_lunge_length(&delta);
+			planned_distance = state->limit != 0.0f ? MIN(led_distance, state->limit) : led_distance;
+			step = spec_h2_lunge_pin(planned_distance * 0.375f, 0.001f, tick * speed);
+			acceleration_distance = 0.5f * (step * 4.0f);
+			planned_braking_distance = 0.5f * ((step - step * (1.0f / 3.0f)) * 3.0f);
+			planned_ticks = 6.0f;
+			planned_cruise_distance = MAX(0.0f, planned_distance - acceleration_distance - planned_braking_distance);
+			if (step > 0.001f)
+				planned_ticks = planned_cruise_distance / step + 6.0f;
+			state->limited = state->limit != 0.0f && led_distance > state->limit;
+			state->start = *position;
+			state->distance = state->limited ? state->limit : led_distance;
+			state->active = TRUE;
+			state->duration_ticks = (long)(planned_ticks + (state->fast ? 7.0f : 1.0f));
+			if (led_distance > 0.001f)
+				spec_h2_lunge_along(position, &delta, state->distance / led_distance, &state->target);
+			else
+				state->target = *position;
+			spec_h2_lunge_way(position, &state->target, &state->direction);
+			if (spec_h2_lunge_normalize(&state->direction) == 0.0f)
+				state->direction = *facing;
+		}
+		/* (the gap between the bodies along the way already chosen; a lunge held to its limit keeps its end) */
+		if (state->active)
+		{
+			if (!state->limited)
+			{
+				spec_h2_lunge_along(position, &state->direction, target_distance, &state->target);
+				spec_h2_lunge_along(&state->target, &state->direction,
+					spec_h2_lunge_pin(state->target_forward_speed, 0.0f, 2.5f) * 0.2f, &state->target);
+			}
+			spec_h2_lunge_way(position, &state->target, &state->direction);
+			if (spec_h2_lunge_normalize(&state->direction) == 0.0f)
+				state->direction = *facing;
+		}
+		/* (his facing, where the way is more than 30 degrees from it) */
+		if (spec_h2_lunge_dot(&state->direction, facing) < 0.8660254f)
+			state->direction = *facing;
+	}
+	*out = *velocity;
+	if (state->active)
+	{
+		real distance = state->distance, speed = state->fast ? 12.0f : 8.0f;
+		real step = spec_h2_lunge_pin(distance * 0.375f, 0.001f, tick * speed);
+		real step_gain = step * (1.0f / 3.0f), step_loss = step * (1.0f / 3.0f);
+		real elapsed_ticks = (real)state->elapsed_ticks;
+		real forward_step = spec_h2_lunge_dot(velocity, &state->direction) * tick;
+		real planned_stop_distance = 0.5f * ((step - step_loss) * 3.0f);
+		real stopping_distance = MAX(0.0f, 0.5f * ((forward_step - step_loss) * 3.0f));
+		real_vector3d displacement = state->elapsed_ticks == 0 ? *global_zero_vector3d : *velocity, way;
+		real remaining;
+
+		scale_vector3d(&displacement, tick, &displacement);
+		spec_h2_lunge_way(position, &state->target, &way);
+		remaining = spec_h2_lunge_length(&way);
+		if (step <= 0.001f)
+		{
+			state->braking = TRUE;
+			finished = TRUE;
+			state->ticks_left = 0;
+		}
+		/* (up to speed for five updates, then coasting until braking must begin) */
+		else if (!(state->braking || stopping_distance > remaining || (real)(state->duration_ticks - state->elapsed_ticks) <= 4.0f))
+		{
+			if (elapsed_ticks < 5.0f)
+			{
+				real gain = MIN(step_gain, MAX(0.0f, step - MAX(0.0f, forward_step)));
+
+				out->i = displacement.i + state->direction.i * gain;
+				out->j = displacement.j + state->direction.j * gain;
+				out->k = displacement.k + state->direction.k * gain;
+				scale_vector3d(out, (real)TICKS_PER_SECOND, out);
+				state->ticks_left = (long)(0.5f + ((remaining - (((3.0f - elapsed_ticks) - 0.5f) * step * 0.5f + planned_stop_distance)) /
+					step + (3.0f - elapsed_ticks) + 3.0f));
+			}
+			else
+			{
+				scale_vector3d(&displacement, (real)TICKS_PER_SECOND, out);
+				state->ticks_left = (long)(((remaining - planned_stop_distance) / step + 3.0f) - 0.5f);
+			}
+		}
+		else
+		{
+			/* (the speed to lose and the gap, kept as braking begins) */
+			real residual_step = spec_h2_lunge_pin(state->target_forward_speed * 1.5f, 0.75f, 3.5f) * tick;
+			real_vector3d heading = displacement;
+			real step_length = spec_h2_lunge_length(&displacement);
+			real heading_length = spec_h2_lunge_normalize(&heading);
+
+			if (!state->braking)
+			{
+				state->braking = TRUE;
+				state->braking_speed = MAX(residual_step, step_length - residual_step);
+				state->braking_distance = MAX(0.001f, remaining);
+			}
+			/* (forward: a quarter of the braking speed off an update) */
+			if (spec_h2_lunge_dot(facing, &heading) > step_length * 0.087155744f && heading_length != 0.0f)
+			{
+				real braking_step = state->braking_speed * 0.25f;
+
+				if (step_length > 0.001f)
+				{
+					real loss = MIN(braking_step, step_length);
+
+					out->i = displacement.i - heading.i * loss;
+					out->j = displacement.j - heading.j * loss;
+					out->k = displacement.k - heading.k * loss;
+					scale_vector3d(out, (real)TICKS_PER_SECOND, out);
+					state->ticks_left = (long)(remaining / planned_stop_distance - 0.5f);
+				}
+				else
+				{
+					finished = TRUE;
+					state->ticks_left = 0;
+				}
+			}
+			else
+			{
+				/* (the original's: units an update, not a second; ticks_left set only on a stop) */
+				real brake = (state->braking_speed + residual_step) * (1.0f / 3.0f), loss = MIN(brake, step_length);
+
+				out->i = displacement.i - heading.i * loss;
+				out->j = displacement.j - heading.j * loss;
+				out->k = displacement.k - heading.k * loss;
+				if (step_length - brake + 0.001f < residual_step)
+				{
+					finished = TRUE;
+					state->ticks_left = 0;
+				}
+			}
+		}
+	}
+	state->elapsed_ticks++;
+	return finished || state->ticks_left <= 0 || state->elapsed_ticks >= state->duration_ticks + 6;
+}
+
+/* one update of the lunge up to the target */
 static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_datum const *target)
 {
 	if (h3_level_direct_loaded())
@@ -2340,32 +2576,39 @@ static void spec_lunge_ease(long slot, struct unit_datum *unit, struct object_da
 		return;
 	}
 	{
+	struct spec_h2_lunge *lunge = &spec_lunge[slot].h2;
 	real dx = target->object.position.x - unit->object.position.x, dy = target->object.position.y - unit->object.position.y;
-	real d = sqrtf(dx * dx + dy * dy), gap = d - spec_lunge[slot].contact, slow = 0.75f / TICKS_PER_SECOND, step;
+	real gap = sqrtf(dx * dx + dy * dy) - spec_lunge[slot].contact, target_speed;
+	real_vector3d velocity, target_velocity, out, level;
+	boolean over;
 
-	if (gap <= 0.002f || d < 0.01f || spec_lunge[slot].count >= spec_lunge[slot].duration + 6)
+	/* (biped_lunge_update_velocity: the target's speed held to 2.5 wu/s) */
+	scale_vector3d(&unit->object.translational_velocity, (real)TICKS_PER_SECOND, &velocity);
+	scale_vector3d(&target->object.translational_velocity, (real)TICKS_PER_SECOND, &target_velocity);
+	target_speed = spec_h2_lunge_length(&target_velocity);
+	if (target_speed > 2.5f)
+		scale_vector3d(&target_velocity, 2.5f / target_speed, &target_velocity);
+	over = spec_h2_lunge_step(lunge, TRUE, &target_velocity, &target->object.position, MAX(gap, 0.0f), &unit->object.forward,
+		&velocity, &unit->object.position, &out);
+	spec_lunge[slot].duration = (short)MIN(lunge->duration_ticks, 0x7fff - 8);
+	unit->object.translational_velocity.i = out.i / TICKS_PER_SECOND;
+	unit->object.translational_velocity.j = out.j / TICKS_PER_SECOND;
+	level = out;
+	level.k = 0.0f;
+	if (!over && normalize3d(&level) > 0.0f)
 	{
-		spec_lunge[slot].left = -1;
-		return;
+		/* (+ the ground's braking this update: 0.32 wu/s an update, the player's ramp with the stick let go) */
+		unit->object.translational_velocity.i += level.i * 0.32f / TICKS_PER_SECOND;
+		unit->object.translational_velocity.j += level.j * 0.32f / TICKS_PER_SECOND;
 	}
-	if (!spec_lunge[slot].braking && spec_lunge[slot].count >= 3 &&
-		(1.5f * (spec_lunge[slot].speed - spec_lunge[slot].peak / 3.0f) > gap || spec_lunge[slot].duration - spec_lunge[slot].count <= 4))
-	{
-		spec_lunge[slot].braking = TRUE;
-		spec_lunge[slot].fall = MAX(spec_lunge[slot].speed - slow, 0.0f) * 0.25f;
-	}
-	if (spec_lunge[slot].braking)
-		spec_lunge[slot].speed = MAX(spec_lunge[slot].speed - spec_lunge[slot].fall, slow);
-	else if (spec_lunge[slot].count < 5)
-		spec_lunge[slot].speed = MIN(spec_lunge[slot].speed + spec_lunge[slot].peak / 3.0f, spec_lunge[slot].peak);
-	step = MIN(spec_lunge[slot].speed, gap);
-	/* (+ the ground's braking this update: 0.32 wu/s an update, the player's ramp with the stick let go) */
-	unit->object.translational_velocity.i = dx / d * (step + 0.32f / TICKS_PER_SECOND);
-	unit->object.translational_velocity.j = dy / d * (step + 0.32f / TICKS_PER_SECOND);
 	SET_FLAG(unit->object.flags, _object_at_rest_bit, FALSE);
-	spec_lunge[slot].count++;
-	if (spec_lunge[slot].braking && spec_lunge[slot].speed <= slow + 0.0001f)
-		spec_lunge[slot].left = -1;
+	if (sw.log)
+		platform_log("h2 spec play %ld: lunge update %ld of %ld: %.3f wu between the bodies, %.2f wu/s across the ground%s%s",
+			(long)game_time_get(), lunge->elapsed_ticks, lunge->duration_ticks, gap, sqrtf(out.i * out.i + out.j * out.j),
+			lunge->braking ? ", braking" : "", over ? ": over" : "");
+	/* (over: the walker's again, with the velocity the lunge left) */
+	if (over)
+		spec_lunge[slot].left = 0;
 	}
 }
 
@@ -2681,23 +2924,14 @@ static void spec_lunge_start(long biped_index)
 	spec_lunge[slot].eased = FALSE;
 	if (best != NONE && (spec_h3_melee() || spec_melee_pyramid_on()))
 	{
-		/* (the lunge up to the target: the gap between the two bodies, at most 0.375 of it an update and 8 wu/s) */
+		/* (the lunge up to the target: the gap between the two bodies) */
 		real contact = spec_body_radius((struct object_datum const *)unit) + spec_body_radius(object_get(best));
-		real gap = best_distance - contact, peak, rest;
+		real gap = best_distance - contact;
 
 		if (gap <= 0.0f)
 			return;
-		peak = MIN(gap * 0.375f, 8.0f / TICKS_PER_SECOND);
-		peak = MAX(peak, 0.001f);
-		rest = MAX(gap - 3.0f * peak, 0.0f);
 		spec_lunge[slot].eased = TRUE;
-		spec_lunge[slot].braking = FALSE;
-		spec_lunge[slot].count = 0;
-		spec_lunge[slot].duration = (short)(7.0f + rest / peak);
 		spec_lunge[slot].contact = contact;
-		spec_lunge[slot].peak = peak;
-		spec_lunge[slot].speed = 0.0f;
-		spec_lunge[slot].fall = 0.0f;
 		spec_lunge[slot].unit = biped_index;
 		spec_lunge[slot].speed_before = dot_product3d(&unit->object.translational_velocity, &unit->object.forward) * TICKS_PER_SECOND;
 		spec_lunge[slot].target = best;
@@ -2711,9 +2945,15 @@ static void spec_lunge_start(long biped_index)
 			spec_lunge[slot].duration = 30;
 			spec_h3_dash_start(slot, unit, best);
 		}
+		else
+		{
+			/* (Halo 2's lunge, above: a fast one with a weapon that lunges, the sword; its updates set on the first) */
+			spec_h2_lunge_reset(&spec_lunge[slot].h2, spec_lunge[slot].lunges);
+			spec_lunge[slot].duration = 30;
+		}
 		if (sw.log)
-			platform_log("h2 spec play %ld: melee lunge toward %lx %.2f wu away: the %.2f wu between the bodies (they touch at %.2f), at most %.3f wu an update, %d updates",
-				(long)game_time_get(), (unsigned long)best, best_distance, gap, contact, peak, (int)spec_lunge[slot].duration);
+			platform_log("h2 spec play %ld: melee lunge toward %lx %.2f wu away: the %.2f wu between the bodies (they touch at %.2f)%s",
+				(long)game_time_get(), (unsigned long)best, best_distance, gap, contact, spec_lunge[slot].lunges ? ", fast" : "");
 		/* (its first update now, the strike's own: the blow's update counts from here) */
 		spec_lunge_ease(slot, unit, object_get(best));
 		return;

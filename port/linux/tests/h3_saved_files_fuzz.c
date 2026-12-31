@@ -10,8 +10,8 @@ kind with every range check; a file that reads is written again and read back, a
 back to the same bytes.
 */
 
-#include "../game/halo2/h3_package.h"
-#include "../game/halo2/h3_saved_files.h"
+#include "../game/halo3/h3_package.h"
+#include "../game/halo3/h3_saved_files.h"
 
 #include <stdint.h>
 #include <stdlib.h>

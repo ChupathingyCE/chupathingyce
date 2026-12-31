@@ -1,5 +1,5 @@
 """The Xbox 360 map reader rebuilds a tag in MCC's layout
-(port/linux/game/halo2/h3_x360.c). A weapon barrel paced by its fire recovery
+(port/linux/game/halo3/h3_x360.c). A weapon barrel paced by its fire recovery
 has no rate of its own: 0 rounds a second in the 360's files, 30 in MCC's.
 The reader writes MCC's 30 for the 360's 0, so that a maker sees one value
 whichever file set a map came from; any other rate is kept.

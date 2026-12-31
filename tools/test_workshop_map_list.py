@@ -1,5 +1,5 @@
 """Halo 2 and Halo 3 Workshop maps in the games' map pickers
-(port/linux/game/halo2/workshop_map_list.c): which rows there are and in
+(port/linux/game/titles/workshop_map_list.c): which rows there are and in
 what order, an opted-out item's none, a refused map's kept with its line.
 Builds the unit with port/linux/tests/workshop_map_list_test.c and runs it
 on scratch Steam libraries laid out as Workshop items. No game assets.
@@ -72,8 +72,8 @@ def binary(tmp_path_factory):
         [cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_XOPEN_SOURCE=700", "-Wall", "-Wextra", "-Werror", "-O1",
          "-fsanitize=address,undefined",
          str(ROOT / "port" / "linux" / "tests" / "workshop_map_list_test.c"),
-         str(ROOT / "port" / "linux" / "game" / "halo2" / "workshop_map_list.c"),
-         str(ROOT / "port" / "linux" / "game" / "halo2" / "mcc_custom_map.c"),
+         str(ROOT / "port" / "linux" / "game" / "titles" / "workshop_map_list.c"),
+         str(ROOT / "port" / "linux" / "game" / "titles" / "mcc_custom_map.c"),
          str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c"),
          "-o", str(out)],
         capture_output=True, text=True,
@@ -209,6 +209,6 @@ def test_pickers_use_the_list():
     game = ROOT / "port" / "linux" / "game"
     mode = (game / "halo2_mode.c").read_text(encoding="latin-1")
     assert "workshop_map_list_build(" in mode
-    for name in ("halo2/h2_menu_make.c", "halo2/h3_menu.c", "halo2/h3_menu_basic.c"):
+    for name in ("halo2/h2_menu_make.c", "halo3/h3_menu.c", "halo3/h3_menu_basic.c"):
         text = (game / name).read_text(encoding="latin-1")
         assert "halo2_mode_workshop_maps(" in text, name

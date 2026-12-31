@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""h3_film_info.py FILM [--env]: a Halo 3 film's chunks, setup and records (port/linux/game/halo2/h3_film.c's
+"""h3_film_info.py FILM [--env]: a Halo 3 film's chunks, setup and records (port/linux/game/halo3/h3_film.c's
 format, a campaign film's in port/linux/game/halo3/h3_film_campaign.inc), its size a minute; with --env the map and whether the host watched, for playing it back."""
 import struct
 import sys

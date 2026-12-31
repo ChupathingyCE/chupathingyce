@@ -318,7 +318,7 @@ and left, the defenders' posts. The map's teleporters are logged once.
 unsigned long long platform_microseconds(void);
 
 #ifdef HALO_HALO2
-#include "../../../../linux/game/halo2/h3_ai.h"
+#include "../../../../linux/game/halo3/h3_ai.h"
 #include "../../../../linux/game/halo2/h2_bots.h"
 /* (Oddball on a Halo 2 level: how near a fighting bot a loose ball is walked
 onto) */
@@ -1699,7 +1699,7 @@ void mpbots_damage_dealt(long owner_player_index, long victim_player_index, real
 }
 
 #ifdef HALO_HALO2
-/* (Halo 3 mode's host migration, halo2/h3_host_migration.c) the skill the
+/* (Halo 3 mode's host migration, halo3/h3_host_migration.c) the skill the
 bots of a game this machine took over played at on its old host, kept until
 the next map (NONE: this machine's own setting; MPBOTS_SKILL_MIXED: "mixed",
 each bot's drawn on this machine) */
@@ -1783,7 +1783,7 @@ int mpbots_machine_is_bot(long machine_index)
 {
 #ifdef HALO_HALO2
 	/* (a Halo 3 film played back: the machines of its bots, which the film plays:
-	port/linux/game/halo2/h3_film.c) */
+	port/linux/game/halo3/h3_film.c) */
 	{
 		boolean h3_film_machine_is_bot(long machine_index);
 
@@ -9247,7 +9247,7 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 			return;
 		}
 #ifdef HALO_HALO2
-		/* (a Halo 3 film records it: halo2/h3_film.c) */
+		/* (a Halo 3 film records it: halo3/h3_film.c) */
 		{
 			void h3_film_bot_enters_seat(long unit_index, long vehicle_index, long seat_index);
 
@@ -10742,7 +10742,7 @@ void mpbots_update_actions(struct player_action *actions)
 	if (!game_engine_running() || !mpbots_play_here())
 		return;
 #ifdef HALO_HALO2
-	/* (a Halo 3 film played back plays its bots' actions itself: halo2/h3_film.c) */
+	/* (a Halo 3 film played back plays its bots' actions itself: halo3/h3_film.c) */
 	{
 		boolean h3_film_playing(void);
 

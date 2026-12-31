@@ -427,7 +427,7 @@ static void forge_netgame_objective_position(
 /* (a Halo 3 map's hill with a boundary) its hill's points: around its edge,
 eight for a cylinder (its radius), four for a box (its width across, its
 depth along its facing), at its bottom and top in turn - the points King's
-polygon is made of, as the map's own hills are made (halo2/h3_level.c).
+polygon is made of, as the map's own hills are made (halo3/h3_level.c).
 How many were added */
 static short forge_netgame_hill_boundary(
 	struct forge_spawn const *spawn)

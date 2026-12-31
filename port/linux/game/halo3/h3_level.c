@@ -66,6 +66,9 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h2_make_state.h"
 #include "h3_coop.h"
 #include "h3_cache.h"
+#ifdef HALO_REACH
+#include "../reach/reach_level.h"
+#endif
 #include "h3_x360.h"
 #include "h2_level.h"
 #include "h3_sandbox.h"
@@ -13890,6 +13893,16 @@ static struct
 	unsigned char in_place_header[24];  /* the BSP made in place: its header as made, checked at its read */
 	unsigned long tags_room;        /* (the kept level's: h3_level_direct_keep_save) the room the tags were made in */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
+
+#include "h3_title_rules.h"
+
+/* whether a direct level is made and loaded: with it, the shared code's
+rules are Halo 3's (h3_title_rules.c) */
+static void direct_made_set(boolean made)
+{
+	direct.made = made;
+	title_rules_set(made ? &h3_title_rules : NULL);
+}
 
 /* (the desktop's 32-bit build) the virtual file's large ranges - the made
 bitmaps' pixels, the sandbox's, the lightmaps, a BSP: 120-160 MB a level
@@ -30681,6 +30694,10 @@ void h3_load_progress_end(char const *name)
 	pthread_mutex_unlock(&h3lp.lock);
 }
 
+#ifdef HALO_REACH
+#include "../reach/reach_make.inc"
+#endif
+
 H3_ALIGN static boolean level_make(
 	char const *maps_directory,
 	char const *name,
@@ -30808,6 +30825,23 @@ H3_ALIGN static boolean level_make(
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));
 	if (h3_odst)
 		platform_log("h3 level: %s is a Halo 3: ODST map: read by ODST's layouts", name);
+#endif
+#ifdef HALO_REACH
+	/* (Reach's map: its level given the make in Halo 3's layouts, stand-ins: reach_make.inc) */
+	if (h3_cache_is_reach(build->cache))
+	{
+		/* (Reach's maps hold the groups the ODST test looks for: never read as ODST's) */
+		h3_odst = FALSE;
+		if (part_only || !reach_level_tags(build))
+		{
+			char reach_why[H3_CACHE_WHY_SIZE];
+
+			reach_level_refuse(build->cache, name, reach_why, sizeof(reach_why));
+			build_fail(build, build->result->why[0] ? build->result->why : reach_why);
+			goto done;
+		}
+	}
+	else
 #endif
 	{
 		long sbsp = h3_cache_find_tag(build->cache, 'sbsp', NULL);
@@ -31092,8 +31126,13 @@ part_things_done:
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
 	phase = vita_host_time_us();
 	h3_load_make_step("read", H3LP_READ, 2500.0f);
+#ifdef HALO_REACH
+	if (h3_cache_is_reach(build->cache) ? !reach_level_read(build) : !level_read(build))
+		goto done;
+#else
 	if (!level_read(build))
 		goto done;
+#endif
 	make_times.read = vita_host_time_us() - phase;
 	PARTS_CHECK("read");
 	HEAP_SAMPLE();
@@ -31113,8 +31152,13 @@ part_things_done:
 	}
 	phase = vita_host_time_us();
 	h3_load_make_step("gather", H3LP_GATHER, 300.0f);
+#ifdef HALO_REACH
+	if (h3_cache_is_reach(build->cache) ? !reach_level_gather(build) : !level_gather(build))
+		goto done;
+#else
 	if (!level_gather(build))
 		goto done;
+#endif
 	make_times.gather = vita_host_time_us() - phase;
 	PARTS_CHECK("gather");
 	HEAP_SAMPLE();
@@ -32638,7 +32682,7 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 	if (!apart)
 	{
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 	}
 	memset(h, 0, CACHE_HEADER_SIZE);
 	write32(h, 'head');
@@ -32957,7 +33001,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		(!direct.prepared || strcasecmp(direct.name, name)))
 	{
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 		memcpy(direct.header, direct.next.header, CACHE_HEADER_SIZE);
 		snprintf(direct.name, sizeof(direct.name), "%s", direct.next.name);
 		snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", direct.next.maps_directory);
@@ -32972,7 +33016,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	}
 	pthread_mutex_lock(&direct.lock);
 	direct_ranges_free();
-	direct.made = FALSE;
+	direct_made_set(FALSE);
 	pthread_mutex_unlock(&direct.lock);
 	/* (the loading screen's bar: the make begun, h3_load_step) */
 	h3_load_make_step("setup", H3LP_SETUP, 1500.0f);
@@ -33010,7 +33054,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	memcpy(direct.header, made_header, CACHE_HEADER_SIZE);
 	memcpy(header, made_header, CACHE_HEADER_SIZE);
 	direct.tags_room = room;
-	direct.made = TRUE;
+	direct_made_set(TRUE);
 	pthread_mutex_unlock(&direct.lock);
 	platform_log("h3 level: %s: made directly in %.1f s: %ld tags (%ld the kit's), tags %ld KB, BSP %ld KB, bitmaps %ld KB, "
 		"lightmaps %ld KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in memory (%lu KB in %ld blocks of its own), %lu KB in the spill", name,
@@ -33397,7 +33441,7 @@ H3_ALIGN void h3_level_direct_unload_named(char const *name)
 	{
 		platform_log("h3 level: %s: the direct level let go (%lu KB of memory)", direct.name, direct.kept_bytes / 1024);
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 		direct.prepared = FALSE;
 		parts_clear();
 	}
@@ -33652,7 +33696,7 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	if (direct.next.prepared && !strcasecmp(direct.next.name, name) && (!direct.prepared || strcasecmp(direct.name, name)))
 	{
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 		memcpy(direct.header, direct.next.header, CACHE_HEADER_SIZE);
 		snprintf(direct.name, sizeof(direct.name), "%s", direct.next.name);
 		snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", direct.next.maps_directory);
@@ -33743,7 +33787,7 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	memcpy(tags, made, (size_t)tags_size);
 	direct_written_note((unsigned long)tags_size);
 	h3_odst = read32(words + 8) ? TRUE : FALSE;
-	direct.made = TRUE;
+	direct_made_set(TRUE);
 	memcpy(header, direct.header, CACHE_HEADER_SIZE);
 	pthread_mutex_unlock(&direct.lock);
 	/* (what the make staged - put back with the kept level, h2_make_state.h -

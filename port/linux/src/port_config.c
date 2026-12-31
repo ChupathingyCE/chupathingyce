@@ -2156,7 +2156,7 @@ static const struct config_setting config_settings[] =
 		"they wait to respawn (display.follow_camera). Off plays as the Xbox\n"
 		"did: the death camera alone." },
 #ifdef HALO_HALO2
-	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
+	/* (Halo 3 mode only: port/linux/game/halo3/h3_host_migration.c) */
 	{ "network.host_migration", _config_boolean, "true", "HALO_NET_HOST_MIGRATION", _environment_value,
 		_platform_all,
 		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
@@ -2311,11 +2311,6 @@ static const struct config_setting config_settings[] =
 	{ "network.coop_enemies_multiplier", _config_integer, "2", "HALO_NET_COOP_ENEMIES_MULTIPLIER", _environment_value,
 		_platform_all,
 		"How many times larger each co-op enemy squad is, from 2 to 32." },
-	{ "network.share_profile", _config_boolean, "false", "HALO_NET_SHARE_PROFILE", _environment_value,
-		_platform_all,
-		"SHARE MY PROFILE: send your verified Delta name and your player ID\n"
-		"to other Chupathingy players over Delta. false: they see your game\n"
-		"name." },
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE)
 	{ "network.share_presence", _config_boolean, "true", "HALO_NET_SHARE_PRESENCE", _environment_value,
 		_platform_all,
@@ -2708,7 +2703,7 @@ static const struct config_setting config_settings[] =
 		"The multiplayer level behind Chupathingy's own Halo 3 menus, by its map's\n"
 		"file name (\"riverworld\", \"guardian\"...). Empty (the default): the\n"
 		"open-air level last played, else the first of them in your files." },
-	/* (halo2/h3_film.c) */
+	/* (halo3/h3_film.c) */
 	{ "halo3.films_record", _config_boolean, "true", "HALO_H3_FILMS_RECORD", _environment_value,
 		_platform_all | _platform_when_used,
 		"Halo 3 and ODST: each game this machine runs (one it hosts, or a\n"
@@ -2737,7 +2732,9 @@ static const struct config_setting config_settings[] =
 		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (as Halo 2\n"
 		"draws them: four a view, fading with distance; display.lighting \"max\"\n"
 		"casts them from the level's sun), \"cheap\" (every one, as the Xbox\n"
-		"draws Halo's) or \"off\". Empty, the default, is \"full\" on computers\n"
+		"draws Halo's), \"stencil\" (full's, drawn as hard stencil shadow\n"
+		"volumes: STENCIL SHADOWS in Settings; computers, not on the OpenGL\n"
+		"renderer) or \"off\". Empty, the default, is \"full\" on computers\n"
 		"and \"off\" on Android and the Vita. Changes at once." },
 	/* (ragdolls_props.c's props_tier) */
 	{ "halo2.physics", _config_string, "\"\"", "HALO_H2_PHYSICS", _environment_value,
@@ -5279,6 +5276,10 @@ static const struct
 	{ "display.map_show_create_game", NULL, NULL, 0 },
 	{ "display.map_sort_create_game", NULL, NULL, 0 },
 	{ "game.mcc_collections", NULL, NULL, 0 },
+	/* SHARE MY PROFILE's, until v0.9.3b: a signed-in player always shows
+	who they are in a game now, and SHARE MY PROFILE is the site's (the
+	profile page public: Delta Profile > Privacy), not config.toml's */
+	{ "network.share_profile", NULL, NULL, 0 },
 };
 
 #define NUMBER_OF_CONFIG_RENAMED (sizeof(config_renamed) / sizeof(config_renamed[0]))
@@ -6606,7 +6607,7 @@ static const struct
 #endif
 #if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
-	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
+	{ "halo2.shadows", { "", "full", "cheap", "stencil", "off", "auto", NULL }, "each build's own" },
 	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },
 	{ "halo2.physics_engine", { "classic", "rukus", NULL }, "\"classic\"" },
 #endif

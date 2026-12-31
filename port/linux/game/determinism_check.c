@@ -437,7 +437,7 @@ void determinism_check_game_load(
 	}
 #ifdef HALO_HALO2
 	{
-		/* a Halo 3 film's seed: kept, or the film's put back (halo2/h3_film.c) */
+		/* a Halo 3 film's seed: kept, or the film's put back (halo3/h3_film.c) */
 		void h3_film_game_load(unsigned long *random_seed);
 
 		h3_film_game_load(random_seed);
@@ -482,7 +482,7 @@ static boolean determinism_actions(
 #ifdef HALO_HALO2
 	{
 		/* a Halo 3 film's tick: recorded, or the film's in its place
-		(halo2/h3_film.c) */
+		(halo3/h3_film.c) */
 		boolean h3_film_dequeued(boolean dequeued);
 
 		dequeued = h3_film_dequeued(dequeued);
@@ -696,7 +696,7 @@ unsigned long long determinism_state_hash(
 
 #ifdef HALO_HALO2
 /* the hashes determinism_check_tick_end writes, for a Halo 3 film's checks
-(halo2/h3_film.c): the whole state's, the random seed and the objects
+(halo3/h3_film.c): the whole state's, the random seed and the objects
 counted. TRUE: hashed */
 boolean determinism_check_state_hash(
 	unsigned long long *all,
@@ -722,9 +722,9 @@ void determinism_check_tick_end(
 
 #ifdef HALO_HALO2
 	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
-	only, with or without the check - port/linux/game/halo2/h2_state_trace.c) */
+	only, with or without the check - port/linux/game/titles/h2_state_trace.c) */
 	{ void h2_state_trace_tick(void); h2_state_trace_tick(); }
-	/* (a Halo 3 film's check of the tick: halo2/h3_film.c) */
+	/* (a Halo 3 film's check of the tick: halo3/h3_film.c) */
 	{ void h3_film_tick_end(void); h3_film_tick_end(); }
 #endif
 	/* (a film's tick, with or without the check) */

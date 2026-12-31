@@ -5,7 +5,7 @@ h3_foliage_bgfx.inl, whose texture store it draws from)
 Halo 3 mode's material passes drawn by bgfx: a level's texture pass (a
 terrain's blend map and layers, a plain material's base and details), its
 lightmap pass's relief, and the object materials with their cube maps and
-area tables (port/linux/game/halo2/h3_tex4.inc, h3_obj8.inc, h3_cube.inc).
+area tables (port/linux/game/halo3/h3_tex4.inc, h3_obj8.inc, h3_cube.inc).
 Only OpenGL drew them: the game hands the device a fragment program of its
 own with textures past the device's four stages, and bgfx had neither the
 textures nor the stages, so under bgfx - on a Mac, by default - a level was

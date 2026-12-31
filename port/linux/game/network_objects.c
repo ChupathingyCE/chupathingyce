@@ -321,7 +321,7 @@ struct distributed_object_change
 	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
 };
 
-/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: titles/h2_tag_map.c) */
 typedef char distributed_object_change_definition_offset_assert[
 	offsetof(struct distributed_object_change, definition_index) == H2_TAG_MAP_OBJECT_CHANGE_DEFINITION ? 1 : -1];
 
@@ -1141,7 +1141,7 @@ boolean network_objects_reconcile(
 	real dx, dy, dz;
 
 #ifdef HALO_HALO2
-	/* (a Halo 3 film records what the host takes of a client's word: halo2/h3_film.c) */
+	/* (a Halo 3 film records what the host takes of a client's word: halo3/h3_film.c) */
 	{
 		void h3_film_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 			real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
@@ -1281,7 +1281,7 @@ struct distributed_damage_animation
 	byte number;
 };
 
-/* (its animation goes by name in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+/* (its animation goes by name in Halo 2 and Halo 3 modes: titles/h2_tag_map.c) */
 typedef char distributed_damage_animation_offset_assert[
 	offsetof(struct distributed_damage_animation, unit_index) == H2_TAG_MAP_DAMAGE_ANIMATION_UNIT &&
 	offsetof(struct distributed_damage_animation, animation_index) == H2_TAG_MAP_DAMAGE_ANIMATION ? 1 : -1];

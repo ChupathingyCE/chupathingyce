@@ -3,7 +3,7 @@ H3_FRONT_SCREENS.INC
 
 Chupathingy's own Halo 3 front end, for Halo 3 files with no mainmenu.map
 (MCC's; the Xbox 360's without it; any with [halo3] front_end =
-"chupathingy"). Included by halo2/h3_menu_basic.c, whose logic it shares:
+"chupathingy"). Included by halo3/h3_menu_basic.c, whose logic it shares:
 the custom games lobby and its options, the LAN and online lists, DIRECT IP,
 matchmaking, the profile and its look. What is ours here: the screens' flow
 - Halo 3's front end's: the main menu's CAMPAIGN, MATCHMAKING, CUSTOM GAMES,
