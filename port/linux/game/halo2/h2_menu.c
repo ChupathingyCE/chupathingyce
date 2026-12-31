@@ -197,6 +197,10 @@ static struct
 	short difficulty;           /* (the difficulty chosen: the level select's) */
 	char level[96];             /* (the level chosen: its difficulty next) */
 	short game_kind;            /* (multiplayer: 0 split screen, 1 system link, 2 Create Party) */
+	/* (an online game hosted from ONLINE GAMES' HOST GAME: listed on the game
+	list while its party is Open - Create Party's is not: joined by invite
+	and by friends, as retail's party was -; and whether it is listed now) */
+	boolean host_listed, host_listing;
 	char variant[32];           /* (the game type chosen: this engine's variant) */
 	unsigned long focus_time;   /* (when the focus came to it: its animation) */
 	unsigned long open_time;    /* (when the screen on top opened: its elements' animations in) */
@@ -1268,6 +1272,36 @@ static void h2_menu_online_games_live_addition(struct h2_menu_file_screen *scree
 	screen->item_count++;
 	if (screen->list_visible > 0 && screen->list_visible < screen->item_count)
 		screen->list_visible = (short)screen->item_count;
+}
+
+int config_boolean(const char *name);
+
+/* (HOST GAME's online game) this copy's hosted game on the game list or
+off it: p2p's public listing, as Halo 3's HOST GAME and this engine's own
+menus make theirs (browser.c lists a public game without a password) */
+static void h2_menu_host_listing_set(boolean listed)
+{
+#if defined(HALO_GAME_BROWSER)
+	if (listed)
+		p2p_set_hosting_allowed(TRUE);
+	p2p_set_hosting_public(listed);
+#endif
+	h2_menu.host_listing = listed;
+}
+
+/* (the hosted lobby, each frame) HOST GAME's game listed while its host
+leads it with the party Open (X: Friends Only and Invite Only take it off
+the list) and network.host_public lets games be listed */
+static void h2_menu_host_listing_update(void)
+{
+	boolean want = h2_menu.host_listed && h2_menu.game_kind == 2 && global_network_game_server_get() != NULL &&
+		h2_menu_social.lobby_privacy == DELTA_LOBBY_OPEN && config_boolean("network.host_public");
+
+	if (want == h2_menu.host_listing)
+		return;
+	h2_menu_host_listing_set(want);
+	platform_log("h2 lobby: the hosted game %s the game list%s", want ? "is offered to" : "is taken off",
+		!want && h2_menu.host_listed && !config_boolean("network.host_public") ? " (network.host_public is off)" : "");
 }
 
 static void h2_menu_main_additions(struct h2_menu_file_screen *screen)
@@ -7934,7 +7968,10 @@ static void h2_menu_choose(short screen, long item)
 			}
 			/* (the multiplayer games: which kind, for the map's start) */
 			if (h2_menu_opens[k].opens == H2_MENU_SCREEN_GAME_SELECT)
+			{
 				h2_menu.game_kind = !strcmp(id, "splitscreen") ? 0 : !strcmp(id, "systemlink") ? 1 : 2;
+				h2_menu.host_listed = FALSE;
+			}
 			/* (Xbox Live: this engine's internet play - the Online connection,
 			its games by code, invite and server browser; System Link: Same
 			Wi-Fi, the LAN's. As the settings panel's Connection chooses,
@@ -8222,6 +8259,10 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu.game_kind == 0 ? "split screen" : "hosted");
 			snprintf(h2_menu.map, sizeof(h2_menu.map), "%s", id);
 			h2_menu.lobby_again = FALSE;
+			/* (every game hosted here starts off the game list - a listed
+			one before it would leave it listed -: HOST GAME's is listed once
+			its lobby is up, h2_menu_host_listing_update) */
+			h2_menu_host_listing_set(FALSE);
 			h2_menu_split_players_forget();
 			network_test_request(id, h2_menu.variant, h2_menu.game_kind == 0);
 			h2_menu.leaving = TRUE;
@@ -9317,6 +9358,17 @@ static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
 		h2_menu_squad_row_clear(0);
 		rows = 1;
 	}
+	/* (HOST GAME: a game of this copy's own, listed here for everyone - as
+	System Link's list offers Create New Game -, under the list's games) */
+	if (rows < H2_MENU_MAXIMUM_ITEMS)
+	{
+		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", h2_menu_words(N_("HOST GAME")));
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "%s", "delta_host");
+		snprintf(screen->descriptions[rows], H2_MENU_DESCRIPTION, "%s",
+			h2_menu_words(N_("Host a game on this list. Anyone can join it.")));
+		h2_menu_squad_row_clear(rows);
+		rows++;
+	}
 	/* (Delta matchmaking: QUICK MATCH, on a site with Halo 2 playlists -
 	h2_match.c -, as XBOX LIVE's own first row) */
 	if (rows < H2_MENU_MAXIMUM_ITEMS && h2_match_available())
@@ -9522,6 +9574,20 @@ static void h2_menu_squad_choose(long item)
 			h2_menu_open(H2_MENU_SCREEN_CAMPAIGN_OPTIONS);
 			return;
 		}
+		/* (HOST GAME: the game select and map, then Create Party's own
+		hosted lobby - network_test_request, as below -, listed on the game
+		list: h2_menu_host_listing_update) */
+		if (item >= 0 && item < h2_menu_squad.rows &&
+			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_host"))
+		{
+			platform_log("h2 menu: online games: HOST GAME");
+			h2_menu.game_kind = 2;
+			h2_menu.host_listed = TRUE;
+			network_connection_choose(NETWORK_CONNECTION_ONLINE);
+			h2_menu_sound(_h2_menu_sound_forward);
+			h2_menu_open(H2_MENU_SCREEN_GAME_SELECT);
+			return;
+		}
 		/* (QUICK MATCH: Delta matchmaking's playlists, in the same look) */
 		if (item >= 0 && item < h2_menu_squad.rows &&
 			!strcmp(h2_menu.file->screens[H2_MENU_SCREEN_SQUAD_BROWSER].item_ids[item], "delta_quickmatch"))
@@ -9572,6 +9638,7 @@ static void h2_menu_squad_choose(long item)
 	if (item <= 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
 	{
 		h2_menu.game_kind = 1;
+		h2_menu.host_listed = FALSE;
 		h2_menu_open(H2_MENU_SCREEN_GAME_SELECT);
 		return;
 	}
@@ -10794,6 +10861,7 @@ static void h2_menu_lobby_update(void)
 			platform_log("h2 lobby: privacy %s", delta_presence_lobby_key(h2_menu_social.lobby_privacy));
 		}
 
+		h2_menu_host_listing_update();
 		if (h2_menu.split_rejoin && h2_menu.game_kind == 0)
 			h2_menu_split_players_rejoin(now);
 		if (step && !strncmp(step, "start:", 6) && global_network_game_server_get() && game &&
