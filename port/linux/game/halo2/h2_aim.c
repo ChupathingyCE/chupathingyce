@@ -26,14 +26,20 @@ in Kirk's Halo 2 decompilation as a map only (our own code):
   of the left hand). On foot nothing holds it inside the weapon's
   deviation cone (Halo CE pins it there); seated it is.
 
-Opt-in for now: HALO_H2_SPEC_AIM_SEARCH=1 and HALO_H2_SPEC_AIM_BEND=1.
-Off (the default) is Halo CE's search (the autoaim pill, bipeds in the
-cone only) with Halo 2's tag angles, and the shot pinned in the deviation
-cone. Measured with the probe's battle rifle at 6 and 10 units, the rule
-lands fewer rounds on a strafing Spartan than the old search (its best
-point is usually the small head target, and the round arrives after the
-target moved), so it stays off until a retail capture says which is
-right. HALO_H2_SPEC_PLAY=0 keeps both off.
+On by default, as on the Xbox. The rule above is Kirk's
+player_find_aim_target @0x1a4900 (the candidates and their order,
+aim_assist_candidate_compare; the scores, aim_assist_candidate_score and
+aim_assist_get_falloff @0x1a4870) and player_adjust_shot_direction
+@0x1a4c00 (the bend; on foot no cone, seated the weapon's outer cone),
+players/aim_assist.cpp. Not here yet: a friendly in the reticle as a
+candidate of no score (it bends nothing, it only colors the reticle) and
+the lock-on and homing weapons' order penalty. The 12-20 probe landed
+fewer battle rifle rounds on a strafing Spartan with this rule than with
+the old search; it is the original's rule, so it is the default.
+HALO_H2_SPEC_AIM_SEARCH=0 and HALO_H2_SPEC_AIM_BEND=0 (or
+HALO_H2_SPEC_PLAY=0, every rule) play the old way: Halo CE's search (the
+autoaim pill, bipeds in the cone only) with Halo 2's tag angles, and the
+shot pinned in the deviation cone.
 Nothing here goes on the wire: each machine finds its own player's target
 as before.
 */
@@ -49,6 +55,7 @@ as before.
 #include "items/weapons.h"
 #include "math/real_math.h"
 #include "math/real_math_cones.h"
+#include "camera/director.h"
 #include "objects/objects.h"
 #include "scenario/scenario.h"
 #include "structures/structure_bsp_definitions.h"
@@ -180,8 +187,8 @@ static void h2_aim_switches(void)
 	if (h2_aim_sw.read)
 		return;
 	h2_aim_sw.read = 1;
-	h2_aim_sw.search = h2_aim_switch("AIM_SEARCH", 0);
-	h2_aim_sw.bend = h2_aim_switch("AIM_BEND", 0);
+	h2_aim_sw.search = h2_aim_switch("AIM_SEARCH", 1);
+	h2_aim_sw.bend = h2_aim_switch("AIM_BEND", 1);
 	h2_aim_sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 }
 
@@ -289,6 +296,17 @@ struct h2_aim_candidate
 	long object_index;
 	real_point3d point;
 	real scores[5];
+	short marker;               /* (its model's target: NONE the biped's capsule) */
+	unsigned long flags;        /* (its target's lock-on flags, H2_AIM_TARGET_LOCKABLE) */
+};
+
+/* the search's lock-on mode (Kirk's aim_assist_get_weapon_limits: an idle
+lock-on trigger "ready to lock", one tracking "lock-on tracking") */
+enum
+{
+	H2_AIM_LOCK_NONE = 0,
+	H2_AIM_LOCK_READY,
+	H2_AIM_LOCK_TRACKING,
 };
 
 static struct
@@ -298,6 +316,7 @@ static struct
 	struct h2_aim_limits limits;
 	long ignore_object_index;
 	short team;
+	int lock_mode;              /* H2_AIM_LOCK_... */
 	int count;
 	struct h2_aim_candidate candidates[H2_AIM_MAXIMUM_CANDIDATES];
 } h2_aim_search;
@@ -306,11 +325,25 @@ static int h2_aim_compare(void const *a, void const *b)
 {
 	struct h2_aim_candidate const *first = a, *second = b;
 
+	/* (ready to lock on: a candidate that cannot be locked loses 0.5 of its
+	first score in the order, Kirk's aim_assist_candidate_compare) */
+	if (h2_aim_search.lock_mode == H2_AIM_LOCK_READY)
+	{
+		real one[5], two[5];
+
+		memcpy(one, first->scores, sizeof(one));
+		memcpy(two, second->scores, sizeof(two));
+		if (!(first->flags & H2_AIM_TARGET_LOCKABLE))
+			one[0] -= 0.5f;
+		if (!(second->flags & H2_AIM_TARGET_LOCKABLE))
+			two[0] -= 0.5f;
+		return h2_aim_order(one, first->object_index, two, second->object_index);
+	}
 	return h2_aim_order(first->scores, first->object_index, second->scores, second->object_index);
 }
 
 static void h2_aim_add(long object_index, real_point3d const *base, real_vector3d const *axis, real radius, real magnetism_scale,
-	real cone, real_vector3d const *facing)
+	real cone, real_vector3d const *facing, short marker, unsigned long flags, real lock_distance)
 {
 	struct h2_aim_candidate *candidate;
 	real_vector3d to;
@@ -331,6 +364,16 @@ static void h2_aim_add(long object_index, real_point3d const *base, real_vector3
 		if ((real)acos(PIN(c, -1.0f, 1.0f)) > cone)
 			return;
 	}
+	/* (a lock-on weapon tracking: only a target it can lock, within the
+	target's lock-on distance - the weapon's autoaim range where it has
+	none -, Kirk's aim_assist_candidate_score) */
+	if (h2_aim_search.lock_mode == H2_AIM_LOCK_TRACKING &&
+		(!(flags & H2_AIM_TARGET_LOCKABLE) || distance > (lock_distance == 0.0f ? h2_aim_search.limits.autoaim_distance : lock_distance)))
+	{
+		return;
+	}
+	candidate->marker = marker;
+	candidate->flags = flags;
 	if (h2_aim_sw.log >= 2)
 		platform_log("h2 aim: %lx candidate at %.2f wu %.2f deg (limits %.2f deg %.1f wu): point %.3f %.3f %.3f from %.3f %.3f %.3f axis %.3f %.3f %.3f r %.3f; its origin %.3f %.3f %.3f center %.3f %.3f %.3f",
 			(unsigned long)object_index, distance, angle * 57.29578f, h2_aim_search.limits.autoaim_angle * 57.29578f, h2_aim_search.limits.autoaim_distance,
@@ -412,10 +455,11 @@ static void h2_aim_object(long object_index)
 
 		biped_get_autoaim_pill(object_index, &base, &axis, &width);
 		if (width > 0.0001f || kind < 0 || h2_aim_kinds[kind].count < 1)
-			h2_aim_add(object_index, &base, &axis, width, magnetism_scale, 0.0f, NULL);
+			h2_aim_add(object_index, &base, &axis, width, magnetism_scale, 0.0f, NULL, NONE, 0, 0.0f);
 	}
-	/* (its model's targets) */
-	if (kind >= 0)
+	/* (its model's targets; a vehicle's only in a lock-on weapon's search - Halo 2's aim assist takes them for
+	every weapon, this port's for the lock alone so far) */
+	if (kind >= 0 && (object->object.type != _object_type_vehicle || h2_aim_search.lock_mode != H2_AIM_LOCK_NONE))
 	{
 		int t;
 
@@ -433,7 +477,7 @@ static void h2_aim_object(long object_index)
 			if (found == 2)
 				vector_from_points3d(&markers[0].matrix.position, &markers[1].matrix.position, &axis);
 			h2_aim_add(object_index, &markers[0].matrix.position, &axis, target->size, magnetism_scale * target->relevance, target->cone,
-				&markers[0].matrix.forward);
+				&markers[0].matrix.forward, (short)t, target->flags, target->lock_distance);
 		}
 	}
 }
@@ -490,8 +534,9 @@ static boolean h2_aim_on(void)
 /* (the left hand's score of the last target found, for its round's bend) */
 static struct { long object_index; real left_score; } h2_aim_last;
 
-int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d const *position, real_vector3d const *direction,
-	long ignore_object_index, short ignore_team_index, long *object_index, real_point3d *point, real *autoaim_level, real *magnetism_level)
+/* the candidates in the aim's cone, sorted best first (h2_aim_search; its lock_mode set by the caller): their count */
+static int h2_aim_collect(struct aim_assist_parameters const *parameters, real_point3d const *position, real_vector3d const *direction,
+	long ignore_object_index, short ignore_team_index)
 {
 	long leaf;
 	short cluster_index;
@@ -500,9 +545,7 @@ int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d con
 	long objects[H2_AIM_MAXIMUM_OBJECTS];
 	short cluster_count, object_count, i;
 
-	if (!h2_aim_on())
-		return -1;
-	h2_aim_last.object_index = NONE;
+	h2_aim_search.count = 0;
 	leaf = scenario_leaf_index_from_point(position);
 	if (leaf == NONE)
 		return 0;
@@ -513,7 +556,6 @@ int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d con
 	h2_aim_search.direction = direction;
 	h2_aim_search.ignore_object_index = ignore_object_index;
 	h2_aim_search.team = ignore_team_index;
-	h2_aim_search.count = 0;
 	h2_aim_limits_of(parameters, ignore_object_index, &h2_aim_search.limits);
 	distance = MAX(h2_aim_search.limits.autoaim_distance, MAX(h2_aim_search.limits.left_distance, h2_aim_search.limits.magnetism_distance));
 	angle = MAX(h2_aim_search.limits.autoaim_angle, MAX(h2_aim_search.limits.left_angle, h2_aim_search.limits.magnetism_angle));
@@ -547,10 +589,22 @@ int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d con
 	{
 		h2_aim_tree(objects[i], distance, sine, cosine);
 	}
-	if (h2_aim_search.count < 1)
-		return 0;
-	qsort(h2_aim_search.candidates, (size_t)h2_aim_search.count, sizeof(h2_aim_search.candidates[0]), h2_aim_compare);
-	for (i = 0; i < h2_aim_search.count; i++)
+	if (h2_aim_search.count > 1)
+		qsort(h2_aim_search.candidates, (size_t)h2_aim_search.count, sizeof(h2_aim_search.candidates[0]), h2_aim_compare);
+	return h2_aim_search.count;
+}
+
+int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d const *position, real_vector3d const *direction,
+	long ignore_object_index, short ignore_team_index, long *object_index, real_point3d *point, real *autoaim_level, real *magnetism_level)
+{
+	int i, count;
+
+	if (!h2_aim_on())
+		return -1;
+	h2_aim_last.object_index = NONE;
+	h2_aim_search.lock_mode = H2_AIM_LOCK_NONE;
+	count = h2_aim_collect(parameters, position, direction, ignore_object_index, ignore_team_index);
+	for (i = 0; i < count; i++)
 	{
 		struct h2_aim_candidate const *candidate = &h2_aim_search.candidates[i];
 
@@ -566,6 +620,104 @@ int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d con
 		}
 	}
 	return 0;
+}
+
+/* ---------- the lock-on target */
+
+/* (h2_burst.c, a lock-on weapon's holder, each tick) the target a player's
+lock-on weapon can lock: Halo 2's unit_get_lock_on_target @0x1061c0 on the
+unit's aim target (kirklandsig/halo2-decompiled 4efae55,
+src/weapon_target_lock.cpp; the aim target player_find_aim_target @0x1a4900,
+src/aim_assist.cpp, with aim_assist_get_weapon_limits @0x1a50a0's lock-on
+modes). The aim's best candidate seen from the eye must be one of a
+model's targets that allows a lock (its flags' bit 0: "locked by human
+tracking") at the full first score - within half the weapon's autoaim
+angle and range, zoom narrowing the angle and lengthening the range; a
+weapon whose aim assist needs the zoom finds nothing unzoomed. Ready to
+lock (its trigger idle) a target that cannot be locked loses 0.5 of its
+first score in the order; tracking (locking, locked, lost) only targets
+that can be locked, within their lock-on distance, are candidates. The
+same in the title updates (TU1-TU3: the same code but for its addresses).
+Everything here is the game's state - the unit's own camera and zoom,
+the objects' places -, so each machine of a network game finds the same
+target. TRUE: found (its object and its model target) */
+boolean h2_aim_lock_target(long unit_index, long weapon_index, boolean tracking, long *object_index, short *marker_index)
+{
+	struct unit_datum *unit;
+	struct weapon_definition const *definition;
+	struct aim_assist_parameters parameters;
+	real_point3d camera;
+	real_vector3d forward;
+	real magnification;
+	short zoom_level;
+	int i, count;
+
+	*object_index = NONE;
+	*marker_index = NONE;
+	if (!h2_player_physics_level_fast() || unit_index == NONE || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
+		return FALSE;
+	definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+	zoom_level = unit_get_zoom_level(unit_index);
+	if (zoom_level == NONE && TEST_FLAG(definition->weapon.flags, _weapon_aim_assists_only_when_zoomed_bit))
+		return FALSE;
+	magnification = weapon_get_zoom_magnification(weapon_index, zoom_level);
+	memset(&parameters, 0, sizeof(parameters));
+	parameters.autoaim_angle = definition->weapon.aim_assist_parameters.autoaim_angle / magnification;
+	parameters.autoaim_distance = definition->weapon.aim_assist_parameters.autoaim_distance * magnification;
+	parameters.magnetism_angle = definition->weapon.aim_assist_parameters.magnetism_angle / magnification;
+	parameters.magnetism_distance = definition->weapon.aim_assist_parameters.magnetism_distance * magnification;
+	director_camera_deterministic(unit_index, &camera, &forward);
+	if (normalize3d(&forward) == 0.0f)
+		return FALSE;
+	h2_aim_search.lock_mode = tracking ? H2_AIM_LOCK_TRACKING : H2_AIM_LOCK_READY;
+	count = h2_aim_collect(&parameters, &camera, &forward, unit_index, player_get(unit->unit.player_index)->team_index);
+	h2_aim_search.lock_mode = H2_AIM_LOCK_NONE;
+	/* (HALO_H2_LOCK_LOG=1: the search's best candidates, every 15 ticks) */
+	if (HALO_ENV_ONCE("HALO_H2_LOCK_LOG") && game_time_get() % 15 == 0)
+	{
+		platform_log("h2 lock: aim tick %ld: zoom %d x%.2f, autoaim %.2f deg %.1f wu, %s, %d candidates", (long)game_time_get(), (int)zoom_level,
+			magnification, parameters.autoaim_angle * 57.29578f, parameters.autoaim_distance, tracking ? "tracking" : "ready", count);
+		for (i = 0; i < count && i < 4; i++)
+			platform_log("h2 lock:   %08lx %s marker %d flags %lx score %.3f at %.1f wu %.2f deg", (unsigned long)h2_aim_search.candidates[i].object_index,
+				tag_get_name(object_get(h2_aim_search.candidates[i].object_index)->definition_index), (int)h2_aim_search.candidates[i].marker,
+				h2_aim_search.candidates[i].flags, h2_aim_search.candidates[i].scores[0], h2_aim_search.candidates[i].scores[3],
+				h2_aim_search.candidates[i].scores[4] * 57.29578f);
+	}
+	for (i = 0; i < count; i++)
+	{
+		struct h2_aim_candidate const *candidate = &h2_aim_search.candidates[i];
+
+		if (!aim_assist_clear_line_of_sight(&camera, &candidate->point, unit_index, candidate->object_index))
+		{
+			if (HALO_ENV_ONCE("HALO_H2_LOCK_LOG") && game_time_get() % 15 == 0)
+				platform_log("h2 lock:   %08lx not in sight (%.2f %.2f %.2f from %.2f %.2f %.2f)", (unsigned long)candidate->object_index,
+					candidate->point.x, candidate->point.y, candidate->point.z, camera.x, camera.y, camera.z);
+			continue;
+		}
+		/* (the aim target: the first seen; a lock only on a model target that allows one, at the full first score) */
+		if (candidate->marker == NONE || !(candidate->flags & H2_AIM_TARGET_LOCKABLE) || candidate->scores[0] < 1.0f)
+			return FALSE;
+		*object_index = candidate->object_index;
+		*marker_index = candidate->marker;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* (the HUD's lock, h2_projectiles.c) where one of an object's model targets is: its marker's place */
+boolean h2_aim_target_point(long object_index, short marker_index, real_point3d *point)
+{
+	struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+	struct object_marker marker;
+	int kind;
+
+	if (!object || marker_index < 0 || (kind = h2_aim_kind(object->definition_index)) < 0 || marker_index >= h2_aim_kinds[kind].count ||
+		object_get_marker_by_name(object_index, h2_aim_kinds[kind].targets[marker_index].marker, &marker, 1) < 1)
+	{
+		return FALSE;
+	}
+	*point = marker.matrix.position;
+	return TRUE;
 }
 
 /* ---------- the shot */

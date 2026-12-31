@@ -120,10 +120,10 @@ def test_nothing_is_written():
     # (the levels are made as they load, not into files)
     assert re.search(r"H2_LEVEL_DIRECT_DEFAULT = 1,", read(LEVEL_HEADER))
     # (what the units write by an Xbox path is kept in memory)
-    port = read(halo2 / "h2_port.h")
+    port = read(halo2.parent / "titles" / "h2_port.h")
     for name in ("fopen", "remove", "rename"):
         assert f"#define {name} h2_files_{name}" in port
-    memory = read(halo2 / "h2_memory_files.c")
+    memory = read(halo2.parent / "titles" / "h2_memory_files.c")
     assert "memfd_create(" in memory
     writes = memory[memory.index("FILE *h2_files_fopen("):]
     writes = writes[:writes.index("\n}\n")]

@@ -43,12 +43,18 @@ HALO_H2_DUAL_FP=0: not drawn.
 #include <xtl.h>
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "h2_level_fast.h"
+#include "h2_sound.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 void platform_log(char const *format, ...);
+/* (first_person_weapons.c) the first-person slot posed and drawn now - the view's local player's, or a Halo 3 film's
+Theater view of another player (h3_theater.c) - and the unit posed */
+short first_person_weapon_posed_index(void);
+short first_person_weapon_drawn_slot(void);
+long first_person_weapon_posed_unit(void);
 boolean h3_level_direct_loaded(void);
 void halo2_first_person_offset(struct weapon_definition const *weapon_definition, struct real_matrix4x3 *node_matrices, long node_count);
 
@@ -374,8 +380,11 @@ static boolean dual_fp_remap(long model_index, long graph_index, short *table)
 }
 
 /* the left weapon's animation moved on a game update: its firing, reloads and ready start their animations, which
-play once; idle otherwise */
-static void dual_fp_advance(short local, struct weapon_datum *weapon, struct animation_graph *graph)
+play once; idle otherwise. Each frame it leaves plays its Halo 2 sound events on the left weapon, the offhand's
+(Kirk's first_person_user_animate_weapons, @0x166d75, first_person_users.cpp:1495, the second weapon's channel the
+offhand's, k_weapon_offhand_channel_flags at first_person_users.cpp:92; first_person_weapon_sound_event, @0x166cd1,
+first_person_users.cpp:617: on the weapon) - h2_sound.c */
+static void dual_fp_advance(short local, struct weapon_datum *weapon, struct animation_graph *graph, long graph_index)
 {
 	short rounds = weapon->weapon.magazines[0].rounds_loaded;
 	short magazine_state = weapon->weapon.magazines[0].state;
@@ -397,8 +406,16 @@ static void dual_fp_advance(short local, struct weapon_datum *weapon, struct ani
 	}
 	else
 	{
-		dual_fp[local].frame++;
 		animation_index = dual_fp_animation(graph, dual_fp[local].animation_slot != NONE ? dual_fp[local].animation_slot : _first_person_weapon_animation_idle);
+		if (animation_index != NONE && !getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+		{
+			struct animation const *animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
+
+			h2_sound_animation_events(dual_fp[local].weapon_index, graph_index, animation_index,
+				(short)(animation->frame_count > 0 ? dual_fp[local].frame % animation->frame_count : 0),
+				H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND, NULL);
+		}
+		dual_fp[local].frame++;
 		if (animation_index != NONE &&
 			dual_fp[local].frame >= TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation)->frame_count)
 		{
@@ -565,19 +582,12 @@ static void fp_pose_log(char const *which, long graph_index, struct real_matrix4
 other arm not drawn */
 void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct real_matrix4x3 *matrices, long count)
 {
-	long player_index, unit_index, graph_index;
+	long unit_index = first_person_weapon_posed_unit(), graph_index;
 
-	if (render.local_player_index >= 0 && (player_index = local_player_get_player_index(render.local_player_index)) != NONE &&
-		(unit_index = player_get(player_index)->unit_index) != NONE)
-	{
+	if (unit_index != NONE)
 		fp_pose_log("right", h2_fp_animations(definition, unit_index), matrices, count);
-	}
-	if (render.local_player_index < 0 || !dual_fp_on() || !dual_wield_units_ever ||
-		(player_index = local_player_get_player_index(render.local_player_index)) == NONE ||
-		(unit_index = player_get(player_index)->unit_index) == NONE || dual_wield_left_weapon(unit_index) == NONE)
-	{
+	if (!dual_fp_on() || !dual_wield_units_ever || unit_index == NONE || dual_wield_left_weapon(unit_index) == NONE)
 		return;
-	}
 	graph_index = h2_fp_animations(definition, unit_index);
 	if (graph_index != NONE)
 		dual_fp_hide_arm(graph_index, matrices, count, 'l');
@@ -587,7 +597,7 @@ void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct rea
 of it, and its lights' and effects' markers, by these matrices */
 void h2_dual_fp_pose(long unit_index)
 {
-	short local = render.local_player_index;
+	short local = first_person_weapon_posed_index();
 	long left;
 	struct weapon_datum *weapon;
 	struct weapon_definition *definition;
@@ -642,7 +652,7 @@ void h2_dual_fp_pose(long unit_index)
 	while (dual_fp[local].last_tick < game_time_get())
 	{
 		dual_fp[local].last_tick++;
-		dual_fp_advance(local, weapon, graph);
+		dual_fp_advance(local, weapon, graph, graph_index);
 	}
 	if (dual_fp[local].last_tick > game_time_get())
 		dual_fp[local].last_tick = game_time_get();
@@ -701,7 +711,7 @@ static struct weapon_definition *dual_fp_posed(short local, long unit_index)
 
 void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, struct render_model_effect const *model_effect)
 {
-	short local = render.local_player_index, n, part;
+	short local = first_person_weapon_drawn_slot(), n, part;
 	struct weapon_definition *definition = dual_fp_posed(local, unit_index);
 	struct animation_graph *graph;
 	struct real_matrix4x3 model_matrices[MAXIMUM_NODES_PER_ANIMATION];

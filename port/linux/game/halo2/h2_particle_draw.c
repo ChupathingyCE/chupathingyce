@@ -23,6 +23,7 @@ On a Halo 2 level only: a Halo 3 one's particles are as before.
 #include "math/real_math.h"
 #include "objects/objects.h"
 #include "physics/collisions.h"
+#include "physics/point_physics.h"
 #include "tag_files/tag_files.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
@@ -69,10 +70,70 @@ int h2_particle_rules(void)
 
 /* ---------- movement */
 
+/* a particle's own number for its properties' randoms (h3_particle_accelerate's): its datum's identifier, its life and
+its tag, none of them the game's random numbers */
+static unsigned long particle_seed(struct particle_datum const *particle)
+{
+	unsigned long life_bits = 0;
+
+	memcpy(&life_bits, &particle->lifespan, sizeof(particle->lifespan) < sizeof(life_bits) ? sizeof(particle->lifespan) : sizeof(life_bits));
+	return (unsigned long)(unsigned short)particle->header.identifier * 40503UL + (life_bits & 0xFFFFFFFFUL) * 31UL +
+		(unsigned long)particle->definition_index;
+}
+
+/* (particles.c, a free particle's physics, before its point physics) a Halo 2 particle's motion rules: its velocity, a
+particle datum's translational velocity (every caller's), and its spin - h2_particle_styles.h. A particle of a set
+with none (HALO_H2_PARTICLE_MOTION=old, or a table full): its gravity and drag as before */
 void h2_particle_move(void const *definition, real_vector3d *velocity, real dt)
 {
-	if (h2_particle_rules())
+	struct particle_datum *particle;
+	unsigned short number;
+
+	if (!h2_particle_rules())
+		return;
+	particle = (struct particle_datum *)((char *)velocity - offsetof(struct particle_datum, translational_velocity));
+	number = h2_particle_motion_old() || !h2_particle_marked(definition) ? 0 : h2_particle_motion_of(particle->definition_index);
+	if (!number)
+	{
 		h2_particle_style_motion(definition, &velocity->i, dt);
+		return;
+	}
+	h2_particle_motion_apply(number, particle->lifespan > 0.0f ? particle->age / particle->lifespan : 0.0f, particle_seed(particle),
+		&velocity->i, &particle->angular_velocity, dt);
+}
+
+/* (particles.c, a free particle's physics) the point physics a Halo 2 particle of a set moves by: its own gravity, drag
+and wind none (the rules are its: h2_particle_move), its collisions the set's - with the level when its tag hits the
+structure (and the water when it hits fog planes), its friction and bounce the collision rule's
+(particle_motion_rules.cpp:665: a hit takes friction's share of the velocity along the surface, bounce's of the
+velocity toward it given back) - none without a collision rule. Any other particle's, or HALO_H2_PARTICLE_MOTION=old:
+its own. Hits with objects are left out */
+struct point_physics_definition *h2_particle_physics(long definition_index, struct point_physics_definition *physics)
+{
+	static struct point_physics_definition made;
+	unsigned short number;
+	unsigned long collision_mode = 0;
+	float friction = 0.0f, bounce = 0.0f;
+
+	if (!physics || !h2_particle_rules() || h2_particle_motion_old() || !(number = h2_particle_motion_of(definition_index)) ||
+		!h2_particle_marked(particle_definition_get(definition_index)))
+	{
+		return physics;
+	}
+	made = *physics;
+	made.flags = FLAG(_point_physics_no_gravity_bit);
+	made.air_friction = 0.0f;
+	made.water_friction = 0.0f;
+	made.contact_friction = 0.0f;
+	made.elasticity = 0.0f;
+	if (h2_particle_motion_collision(number, 0.0f, 0, &friction, &bounce, &collision_mode))
+	{
+		SET_FLAG(made.flags, _point_physics_structure_collisions_bit, (collision_mode & H2_PARTICLE_HITS_STRUCTURE) != 0);
+		SET_FLAG(made.flags, _point_physics_water_collisions_bit, (collision_mode & H2_PARTICLE_HITS_FOG_PLANES) != 0);
+		made.contact_friction = friction;
+		made.elasticity = bounce;
+	}
+	return &made;
 }
 
 /* (a test's, HALO_H3_FX_ACCEL_LOG=1) a self-accelerated particle's place, velocity and acceleration, each second of

@@ -1,4 +1,4 @@
-"""Halo 2 mode's map loaders (port/linux/game/halo2/map_loaders.c): a map's
+"""Halo 2 mode's map loaders (port/linux/game/titles/map_loaders.c): a map's
 format told from its header alone (content_map_kind_of,
 port/linux/game/content_map_header.h), and what its loader says it is.
 
@@ -149,8 +149,8 @@ def program(tmp_path_factory):
     top = tmp_path_factory.mktemp("map_formats")
     work = top / "halo2"
     work.mkdir()
-    shutil.copy(HALO2 / "map_loaders.c", work / "map_loaders.c")
-    shutil.copy(HALO2 / "map_loaders.h", work / "map_loaders.h")
+    shutil.copy(HALO2.parent / "titles" / "map_loaders.c", work / "map_loaders.c")
+    shutil.copy(HALO2.parent / "titles" / "map_loaders.h", work / "map_loaders.h")
     shutil.copy(HALO2 / "h2_map_storage.h", work / "h2_map_storage.h")
     shutil.copy(GAME / "content_map_header.h", top / "content_map_header.h")
     shutil.copy(GAME / "content_bytes.h", top / "content_bytes.h")
