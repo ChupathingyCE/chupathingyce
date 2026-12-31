@@ -1240,6 +1240,10 @@ int delta_peer_protocol(void)
 		/* (the lobby's READY: a player host offers it while its lobby is up
 		(lobby_screen.c sets its lobby host); a client says it) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_lobby_ready;
+		/* (Halo 1 multiplayer devices and objects' looks: a host sends them
+		as co-op's does, a client follows them, network_coop.c) */
+		local.capabilities_2 |= (delta_u32)1 << _delta_capability_2_mp_devices;
+		local.capabilities_2 |= (delta_u32)1 << _delta_capability_2_mp_looks;
 #ifndef HALO_CONSOLE_NO_GUIDE
 		/* (a party's tag: the Guide's party says it to the host, and a host
 		keeps a party on one team where it can, party_teams.c) */
@@ -2103,6 +2107,26 @@ int delta_peer_game_machine_lacks(int machine_index, int capability)
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 1;
 	return delta_peer_machine_lacks(&delta_game.peer, GetTickCount(), machine_index, capability);
+}
+
+int delta_peer_game_machine_agreed_2(int machine_index, int capability)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port ||
+		capability < 0 || capability >= 32)
+	{
+		return 0;
+	}
+	return (delta_peer_agreed_2(&delta_game.peer, machine_index) >> capability) & 1;
+}
+
+int delta_peer_game_host_agreed_2(int capability)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready ||
+		delta_game.role != _role_client || capability < 0 || capability >= 32)
+	{
+		return 0;
+	}
+	return (delta_peer_agreed_2(&delta_game.peer, -1) >> capability) & 1;
 }
 
 int delta_peer_game_machine_local_players(int machine_index)

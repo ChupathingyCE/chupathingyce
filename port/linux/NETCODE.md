@@ -47,6 +47,15 @@ with ideas from VALORANT's netcode articles, keeping the 30 Hz tick:
     host's is once that stops, or if they drift apart while it moves;
   - which named objects exist, so scripted creates and deletes match.
 
+  A multiplayer game sends the device groups and positions the same way,
+  to each client that agreed to Delta's `mp_devices` (a slower rotation of
+  the unchanged groups, the moved devices' positions every two seconds,
+  and everything that has moved when a client first agrees, so a late
+  joiner sees the host's doors and platforms), and the objects' looks (a
+  region's permutation changed after the object was made: a part shot off)
+  to each that agreed to `mp_looks` (docs/delta/peer.md, Multiplayer
+  devices). A Legacy machine gets neither and has its own, as before.
+
   Every machine follows the host's structure BSP: a switch is sent at once
   and reliably, and each client's input says which BSP it has loaded.
   Until a client has the host's, the host takes none of its players'
@@ -902,7 +911,10 @@ button on the scores does). `local:<map>[:<variant>...]` sets up a split
 screen game instead, as Multiplayer, Split Screen does: no other machine
 joins it. `debug.network_test_elevator` rides a campaign
 level's elevator in co-op, each machine logging its riders' heights over its
-own floor every tick. `debug.network_test_shots` logs every round each
+own floor every tick. `debug.network_test_devices` logs every machine's
+devices each second while the host flips their groups, for
+`tools/device_sync_check.py` to compare, and `debug.network_test_looks` its
+vehicles' regions' permutations while the host changes them. `debug.network_test_shots` logs every round each
 machine fires, keyed by its shooter and the host's tick, with its
 direction and where its projectile ended (a joining machine's player holds
 the trigger a second in every three), and `tools/shot_sync_check.py`

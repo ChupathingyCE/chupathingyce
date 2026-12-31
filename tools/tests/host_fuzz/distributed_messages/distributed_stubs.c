@@ -667,6 +667,10 @@ long content_sha256_add(void);
 long content_sha256_add(void) { return 0; }
 long content_sha256_end(void);
 long content_sha256_end(void) { return 0; }
+long delta_peer_game_host_agreed_2(void);
+long delta_peer_game_host_agreed_2(void) { return 1; }
+long delta_peer_game_machine_agreed_2(void);
+long delta_peer_game_machine_agreed_2(void) { return 1; }
 long halo2_mode_active(void);
 long halo2_mode_active(void) { return 0; }
 long network_test_note_shot(void);

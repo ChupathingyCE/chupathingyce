@@ -282,7 +282,7 @@ enum delta_capability
 WELCOME's trailing bytes and after ROSTER's entries (docs/delta/peer.md,
 The second capability word). A value here is the bit's place in the second
 word (bit 32 is 0). Every one is a proposal (docs/delta/registry.md): no
-build offers them yet */
+released build offers them yet */
 enum delta_capability_2
 {
 	/* (32) Halo 1 on Delta: shots as fire events, the host decides every
@@ -295,6 +295,21 @@ enum delta_capability_2
 	/* (35) party voice outside a game (docs/delta/peer.md, Party voice;
 	src/party_voice_rules.h): held, nothing sends it yet */
 	_delta_capability_2_party_voice = 3,
+	/* (36 is held for the host's films) */
+	/* (37) Halo 1 multiplayer devices (docs/delta/peer.md, Multiplayer
+	devices): a host decides its game's doors, elevators and switches as
+	co-op's does, and sends their groups and states (the game's co-op
+	device kinds, 72 and 77) to each client that agreed to it, a late joiner
+	too; such a client moves none itself. A machine without it moves its own,
+	as before */
+	_delta_capability_2_mp_devices = 5,
+	/* (38) Halo 1 multiplayer objects' looks (docs/delta/peer.md, Multiplayer
+	devices): the host sends the regions' permutations and the scale of
+	each object whose looks changed after it was made (a part shot off, a
+	broken light; the game's co-op looks kind, 74) to each client that
+	agreed to it, every changed one when it first agrees (a late joiner). A
+	machine without it has each object's looks as the host made it */
+	_delta_capability_2_mp_looks = 6,
 
 	NUMBER_OF_DELTA_CAPABILITIES_2
 };

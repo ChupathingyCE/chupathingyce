@@ -121,6 +121,10 @@ index and tag, since the map placed them at the same index everywhere.
 #include "coop_spectate.h"
 #include "network_coop.h"
 #include "network_distributed.h"
+#ifdef HALO_GAME_BROWSER
+#include "../src/delta_wire.h"
+#include "../src/delta_peer.h" /* (Delta's mp_devices and mp_looks: Halo 1 multiplayer devices and looks) */
+#endif
 
 /* ---------- constants */
 
@@ -606,6 +610,13 @@ static struct
 /* ---------- prototypes */
 
 static void client_play_presentation(void);
+/* Halo 1 multiplayer devices and looks (below) */
+static boolean mp_devices_client(void);
+static boolean mp_looks_client(void);
+static void send_look_message(void *message, short count, word entry_size);
+static void send_device_message(void *message, byte type, short count, word entry_size);
+/* (its rotation's groups a tick: fewer than co-op's but on a join) */
+static short mp_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK;
 static void coop_restore_counts(void);
 /* unit_scripting_commands.c */
 void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality); HALO2(static boolean h2_versus_glass_host(void); static boolean h2_versus_glass_client(void); static void h2_versus_glass_tick(void); static void h2_versus_glass_refresh_mark(short index); boolean h2_glass_net_set_broken(short index); static boolean h2_versus_devices_host(void); static boolean h2_versus_devices_client(void); static short h2_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK; /* port (Halo 2 mode: a versus game's glass, at the file's end - one line, so that the mode-off build's line numbers stay) */)
@@ -946,12 +957,12 @@ static void host_send_device_groups(
 	{
 		struct distributed_coop_device_group *entry = &entries[index];
 		short group_index = group_indices[index];
-		boolean refresh = (index - host_devices.refresh_next + count) % count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
+		boolean refresh = (index - host_devices.refresh_next + count) % count < MIN(mp_device_refreshes, HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK));
 
 		if (host_devices.moved[group_index])
 		{
 			refresh = refresh || host_resend.joined ||
-				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK);
+				(moved_index - host_devices.moved_refresh_next + moved_count) % moved_count < MIN(mp_device_refreshes, HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK));
 			moved_index++;
 		}
 		entry->changed = host_devices.sends[group_index] != 0;
@@ -962,9 +973,9 @@ static void host_send_device_groups(
 		entries[sent++] = *entry;
 	}
 	host_devices.started = TRUE;
-	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % count) : 0;
+	host_devices.refresh_next = count ? (short)((host_devices.refresh_next + MIN(mp_device_refreshes, HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK))) % count) : 0;
 	host_devices.moved_refresh_next = moved_count ?
-		(short)((host_devices.moved_refresh_next + HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK)) % moved_count) : 0;
+		(short)((host_devices.moved_refresh_next + MIN(mp_device_refreshes, HALO2_ELSE(h2_device_refreshes, DEVICE_GROUP_REFRESHES_PER_TICK))) % moved_count) : 0;
 	/* (in messages of at most MAXIMUM_DEVICE_GROUPS_PER_MESSAGE, since a
 	message counts its entries in a byte: each moved to the front, where the
 	message's entries begin, over those already sent) */
@@ -974,7 +985,7 @@ static void host_send_device_groups(
 
 		if (index > 0)
 			csmemcpy(entries, &entries[index], message_count * sizeof(entries[0]));
-		send_to_clients(&host_devices.message, _distributed_message_coop_device_groups, message_count,
+		send_device_message(&host_devices.message, _distributed_message_coop_device_groups, message_count,
 			sizeof(entries[0]));
 	}
 }
@@ -1065,12 +1076,12 @@ static void host_send_device_states(
 		state->power = device->device.power;
 		if (count == MAXIMUM_DEVICE_STATES_PER_MESSAGE)
 		{
-			send_to_clients(&message, _distributed_message_coop_device_states, count, sizeof(message.states[0]));
+			send_device_message(&message, _distributed_message_coop_device_states, count, sizeof(message.states[0]));
 			count = 0;
 		}
 	}
 	if (count > 0)
-		send_to_clients(&message, _distributed_message_coop_device_states, count, sizeof(message.states[0]));
+		send_device_message(&message, _distributed_message_coop_device_states, count, sizeof(message.states[0]));
 }
 
 /* host: where each scenery or machine was last sent, by its absolute
@@ -1330,12 +1341,12 @@ static void host_send_object_looks(
 		look->scale = object->object.scale;
 		if (count == MAXIMUM_OBJECT_LOOKS_PER_MESSAGE)
 		{
-			send_to_clients(&message, _distributed_message_coop_object_looks, count, sizeof(message.looks[0]));
+			send_look_message(&message, count, sizeof(message.looks[0]));
 			count = 0;
 		}
 	}
 	if (count > 0)
-		send_to_clients(&message, _distributed_message_coop_object_looks, count, sizeof(message.looks[0]));
+		send_look_message(&message, count, sizeof(message.looks[0]));
 }
 
 /* ---------- the cinematic screen effect
@@ -2378,7 +2389,218 @@ boolean network_coop_player_collisions(
 boolean network_coop_devices_remote(
 	void)
 {
-	return coop_client() HALO2(|| h2_versus_devices_client());
+	return coop_client() || mp_devices_client() HALO2(|| h2_versus_devices_client());
+}
+
+/* ---------- Halo 1 multiplayer devices and looks
+
+The Xbox game played system link in lockstep, so every machine moved every
+door, elevator and switch alike, and every machine broke the same parts off
+the same objects. The distributed netcode left a multiplayer game's devices
+to each machine: they agreed only while every machine saw the same
+triggers at the same tick, a switch one player used moved on no other
+screen, and a machine that joined late had the map's starting states. An
+object's looks (its regions' permutations: a part shot off, a broken light)
+went with the object when it was made, and no later change went at all.
+
+Between a host and a client that both agreed to Delta's mp_devices
+(docs/delta/peer.md, Multiplayer devices) a multiplayer game's devices go as
+co-op's do: the host decides them (a client's player's use is relayed to it,
+players.c), and sends their groups (72) and their states (77) to that client
+alone, as Halo 2's versus games do: the groups as they change and the
+unchanged in a rotation slower than co-op's, the states of the devices that
+have moved every two seconds, and everything that has moved when the client
+first agrees (a late join). Such a client sets no group itself and follows
+the host's. With mp_looks the host sends that client co-op's looks (74) of
+each object whose looks changed, and of every one that ever did every two
+seconds and when it first agrees. A machine without them (Legacy's, an
+older build, a console) gets nothing new and has its own, as before; so
+does every machine of a host without them. */
+
+enum
+{
+	MP_DEVICE_ROTATION_TICKS = 6,
+	/* (Delta's second word's bits: delta.h's _delta_capability_2_mp_devices
+	and _mp_looks) */
+	MP_CAPABILITY_DEVICES = 5,
+	MP_CAPABILITY_LOOKS = 6,
+};
+#ifdef HALO_GAME_BROWSER
+typedef char mp_capability_devices_assert[MP_CAPABILITY_DEVICES == _delta_capability_2_mp_devices ? 1 : -1];
+typedef char mp_capability_looks_assert[MP_CAPABILITY_LOOKS == _delta_capability_2_mp_looks ? 1 : -1];
+#endif
+
+/* host: the machines that agreed to each, as of this tick */
+static struct mp_machines
+{
+	long machines[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	short count;
+	/* (last tick's, to see one that agreed since) */
+	long known[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	short known_count;
+} mp_device_machines, mp_look_machines;
+
+static boolean mp_game(
+	void)
+{
+	HALO2(if (halo2_mode_active()) return FALSE;)
+	return !coop_game() && game_engine_running() && global_scenario != NULL;
+}
+
+/* whether this machine's host, or that client machine, agreed to the
+capability (Delta Peer's: the desktop builds'; a build without it agrees to
+none) */
+static boolean mp_host_agreed(
+	int capability)
+{
+#ifdef HALO_GAME_BROWSER
+	return delta_peer_game_host_agreed_2(capability) != 0;
+#else
+	(void)capability;
+	return FALSE;
+#endif
+}
+
+static boolean mp_machine_agreed(
+	long machine_index,
+	int capability)
+{
+#ifdef HALO_GAME_BROWSER
+	return delta_peer_game_machine_agreed_2((int)machine_index, capability) != 0;
+#else
+	(void)machine_index;
+	(void)capability;
+	return FALSE;
+#endif
+}
+
+static boolean mp_devices_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && mp_game() &&
+		mp_host_agreed(MP_CAPABILITY_DEVICES);
+}
+
+static boolean mp_looks_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && mp_game() &&
+		mp_host_agreed(MP_CAPABILITY_LOOKS);
+}
+
+/* host: the client machines that agreed to the capability now; whether a
+machine agreed since the last tick (a late joiner, whose HELLO may come
+after it joined) */
+static boolean mp_machines_update(
+	struct mp_machines *agreed,
+	long const *machines,
+	short count,
+	int capability)
+{
+	short index, other;
+	boolean since = FALSE;
+
+	agreed->count = 0;
+	for (index = 0; index < count; index++)
+	{
+		if (mp_machine_agreed(machines[index], capability))
+			agreed->machines[agreed->count++] = machines[index];
+	}
+	for (index = 0; index < agreed->count && !since; index++)
+	{
+		for (other = 0; other < agreed->known_count && agreed->known[other] != agreed->machines[index]; other++)
+			;
+		since = other == agreed->known_count;
+	}
+	csmemcpy(agreed->known, agreed->machines, agreed->count * sizeof(agreed->known[0]));
+	agreed->known_count = agreed->count;
+	return since;
+}
+
+static void mp_send(
+	struct mp_machines const *agreed,
+	void *message,
+	byte type,
+	short count,
+	word entry_size)
+{
+	short index;
+
+	for (index = 0; index < agreed->count; index++)
+	{
+		distributed_send_to_machine(agreed->machines[index], message, type, count,
+			(word)(sizeof(struct distributed_message_header) + count * entry_size));
+	}
+}
+
+/* host: a device message to co-op's clients, or in a multiplayer game to
+the machines that agreed to it */
+static void send_device_message(
+	void *message,
+	byte type,
+	short count,
+	word entry_size)
+{
+	if (coop_game() HALO2(|| h2_versus_devices_host()))
+		send_to_clients(message, type, count, entry_size);
+	else
+		mp_send(&mp_device_machines, message, type, count, entry_size);
+}
+
+/* ... and the objects' looks */
+static void send_look_message(
+	void *message,
+	short count,
+	word entry_size)
+{
+	if (coop_game())
+		send_to_clients(message, _distributed_message_coop_object_looks, count, entry_size);
+	else
+		mp_send(&mp_look_machines, message, _distributed_message_coop_object_looks, count, entry_size);
+}
+
+/* host, after each tick of a multiplayer game */
+static void mp_host_tick(
+	void)
+{
+	long machines[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	short count;
+	boolean since;
+
+	if (game_connection() != _game_connection_network_server || !mp_game())
+	{
+		mp_device_machines.count = mp_device_machines.known_count = 0;
+		mp_look_machines.count = mp_look_machines.known_count = 0;
+		return;
+	}
+	count = distributed_client_machines(machines, HALO_PORT_MAXIMUM_NETWORK_MACHINES);
+	since = mp_machines_update(&mp_device_machines, machines, count, MP_CAPABILITY_DEVICES);
+	since = mp_machines_update(&mp_look_machines, machines, count, MP_CAPABILITY_LOOKS) || since;
+	if (!mp_device_machines.count && !mp_look_machines.count)
+		return;
+#ifdef HALO_CONSOLE_COOP_HEAP
+	if (!host_tables_take())
+		return;
+#endif
+	host_resend_update();
+	if (since)
+	{
+		host_resend.joined = TRUE;
+		host_resend.refresh = TRUE;
+	}
+	if (mp_device_machines.count)
+	{
+		mp_device_refreshes = host_resend.joined || game_time_get() % MP_DEVICE_ROTATION_TICKS == 0 ?
+			DEVICE_GROUP_REFRESHES_PER_TICK : 0;
+		host_send_device_groups();
+		/* (as Halo 2's versus games: a client moves its devices toward the
+		groups' values itself; their states correct it where it has drifted) */
+		if (host_resend.refresh)
+			host_send_device_states();
+		mp_device_refreshes = DEVICE_GROUP_REFRESHES_PER_TICK;
+	}
+	if (mp_look_machines.count)
+		host_send_object_looks();
 }
 
 /* units.c: a vehicle left the vehicle carrying it. When a Pelican drops a
@@ -3420,6 +3642,7 @@ void network_coop_host_tick(
 {
 	struct distributed_coop_presentation_message message;
 
+	mp_host_tick();
 	HALO2(h2_versus_glass_tick();) if (!coop_game())
 		return;
 	host_resend_update();
@@ -3533,7 +3756,7 @@ void network_coop_handle_device_states(
 	struct distributed_coop_device_state const *states = entries;
 	short index;
 
-	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
+	if (!coop_client() && !mp_devices_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3619,7 +3842,7 @@ void network_coop_handle_object_looks(
 	struct distributed_coop_object_look const *looks = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() && !mp_looks_client())
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3686,7 +3909,7 @@ void network_coop_handle_device_groups(
 	struct distributed_coop_device_group const *groups = entries;
 	short index;
 
-	if (!coop_client() HALO2(&& !h2_versus_devices_client()))
+	if (!coop_client() && !mp_devices_client() HALO2(&& !h2_versus_devices_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{

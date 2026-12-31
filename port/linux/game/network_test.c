@@ -169,6 +169,7 @@ network_test_update, which does nothing there */
 #include "network_distributed.h"
 #include "chat.h" /* HALO_NETWORK_TEST_SAY's lines */
 #include "devices/device_definitions.h"
+#include "models/model_definitions.h" /* (debug.network_test_looks: a model's regions) */
 #include "units/bipeds.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
@@ -350,6 +351,16 @@ static struct
 	game time the host's item spawns were logged at */
 	real pickup_every;
 	real items_interval;
+	/* debug.network_test_devices: the interval, and the second last logged
+	and the time last flipped */
+	real devices_interval;
+	long devices_logged_second;
+	long devices_flipped_time;
+	/* debug.network_test_looks: the interval, the second last logged and
+	the time last changed */
+	real looks_interval;
+	long looks_logged_second;
+	long looks_changed_time;
 	/* debug.network_test_shots */
 	boolean shots;
 	long spawns_logged_time;
@@ -615,6 +626,12 @@ static void network_test_read_settings(
 	network_test.pickup_time = (real)config_real("debug.network_test_pickup");
 	network_test.pickup_every = (real)config_real("debug.network_test_pickup_every");
 	network_test.items_interval = (real)config_real("debug.network_test_items");
+	network_test.devices_interval = (real)config_real("debug.network_test_devices");
+	network_test.devices_logged_second = NONE;
+	network_test.devices_flipped_time = NONE;
+	network_test.looks_interval = (real)config_real("debug.network_test_looks");
+	network_test.looks_logged_second = NONE;
+	network_test.looks_changed_time = NONE;
 	network_test.shots = config_boolean("debug.network_test_shots") != 0;
 	network_test.spawns_logged_time = NONE;
 	network_test.bomb_interval = (real)config_real("debug.network_test_bomb");
@@ -1623,6 +1640,135 @@ static void network_test_second_weapon(
 				_player_powerup_active_camouflage, 10 * TICKS_PER_SECOND);
 			return;
 		}
+	}
+}
+
+/* debug.network_test_devices: each second every machine logs its devices
+("network test: device <game time> <absolute index> <position> <power>
+<machine type> <the host's latest tick>",
+after "network test: devices <game time> <count>"), and every that many
+seconds the host flips each device's position group (open to closed, closed
+to open, as a switch or a player at a door does), for tools/device_sync_check.py
+to compare the machines' devices */
+static void network_test_devices(
+	void)
+{
+	long time = game_time_get();
+	struct object_iterator iterator;
+	struct device_datum *device;
+	long count = 0, host_time;
+	short groups[64];
+
+	if (network_test.mode == _network_test_host &&
+		(network_test.devices_flipped_time == NONE || time < network_test.devices_flipped_time ||
+			time - network_test.devices_flipped_time >= (long)(network_test.devices_interval * TICKS_PER_SECOND)))
+	{
+		network_test.devices_flipped_time = time;
+		count = 0;
+		object_iterator_new(&iterator, _object_mask_device, 0);
+		while ((device = object_iterator_next(&iterator)) != NULL)
+		{
+			short group_index = device->device.position_group_index;
+			short flipped;
+			real value;
+			word flags;
+			boolean runtime;
+
+			/* (a group once, however many devices share it) */
+			for (flipped = 0; flipped < count && flipped < NUMBEROF(groups) && groups[flipped] != group_index; flipped++);
+			if (flipped < count || count >= NUMBEROF(groups))
+				continue;
+			if (device_group_network_get(group_index, &value, &flags, &runtime))
+			{
+				groups[count] = group_index;
+				device_group_set_desired_value(group_index, value < 0.5f ? 1.0f : 0.0f);
+				count++;
+			}
+		}
+		platform_log("network test: devices flipped %ld %ld", time, count);
+		count = 0;
+	}
+	if (time / TICKS_PER_SECOND == network_test.devices_logged_second)
+		return;
+	network_test.devices_logged_second = time / TICKS_PER_SECOND;
+	object_iterator_new(&iterator, _object_mask_device, 0);
+	while ((device = object_iterator_next(&iterator)) != NULL)
+		count++;
+	platform_log("network test: devices %ld %ld", time, count);
+	/* (a client's: the host's latest tick it has had, which what it shows
+	of the host's devices is as of) */
+	host_time = game_connection() == _game_connection_network_client ? distributed_latest_host_time() : time;
+	object_iterator_new(&iterator, _object_mask_device, 0);
+	while ((device = object_iterator_next(&iterator)) != NULL)
+	{
+		/* (a machine's type, 2 a platform's that turns round and round; -1 not
+		a machine) */
+		long type = object_try_and_get_and_verify_type(iterator.index, _object_mask_machine) ?
+			(long)machine_definition_get(device->definition_index)->machine.type : -1;
+
+		platform_log("network test: device %ld %ld %.3f %.3f %ld %ld", time, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index),
+			(double)device->device.position, (double)device->device.power, type, host_time);
+	}
+}
+
+/* debug.network_test_looks: each second every machine logs its vehicles'
+regions' permutations ("network test: looks <game time> <absolute index>
+<permutation of each region>"), and every that many seconds the host gives
+each vehicle's first region with more than one permutation its next one, as
+damage that takes a part off does, for the machines' looks to be compared
+(an object's looks after it was made: Delta's mp_looks) */
+static void network_test_looks(
+	void)
+{
+	long time = game_time_get();
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	if (network_test.mode == _network_test_host &&
+		(network_test.looks_changed_time == NONE || time < network_test.looks_changed_time ||
+			time - network_test.looks_changed_time >= (long)(network_test.looks_interval * TICKS_PER_SECOND)))
+	{
+		long changed = 0;
+
+		network_test.looks_changed_time = time;
+		object_iterator_new(&iterator, _object_mask_vehicle, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			long model_index = object_definition_get(object->definition_index)->object.model.index;
+			struct model *model = model_index != NONE ? model_definition_get(model_index) : NULL;
+			short region_index;
+
+			for (region_index = 0; model && region_index < model->regions.count &&
+				region_index < MAXIMUM_REGIONS_PER_OBJECT; region_index++)
+			{
+				short permutations =
+					(short)TAG_BLOCK_GET_ELEMENT(&model->regions, region_index, struct model_region)->permutations.count;
+
+				if (permutations > 1)
+				{
+					byte *permutation = &object->object.region_permutations[region_index];
+
+					*permutation = (byte)(*permutation == (byte)NONE ? 1 : (*permutation + 1) % permutations);
+					changed++;
+					break;
+				}
+			}
+		}
+		platform_log("network test: looks changed %ld %ld", time, changed);
+	}
+	if (time / TICKS_PER_SECOND == network_test.looks_logged_second)
+		return;
+	network_test.looks_logged_second = time / TICKS_PER_SECOND;
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		byte const *permutations = object->object.region_permutations;
+
+		platform_log("network test: looks %ld %ld %d %d %d %d %d %d %d %d", time,
+			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index), (signed char)permutations[0],
+			(signed char)permutations[1], (signed char)permutations[2], (signed char)permutations[3],
+			(signed char)permutations[4], (signed char)permutations[5], (signed char)permutations[6],
+			(signed char)permutations[7]);
 	}
 }
 
@@ -3104,6 +3250,10 @@ void network_test_update(
 		{
 			network_test_log_items();
 		}
+		if (network_test.devices_interval > 0.0f)
+			network_test_devices();
+		if (network_test.looks_interval > 0.0f)
+			network_test_looks();
 		if (network_test.pickup_time > 0.0f)
 		{
 			long pickup_time = (long)(network_test.pickup_time * TICKS_PER_SECOND);

@@ -3063,6 +3063,18 @@ static const struct config_setting config_settings[] =
 		"equipment and vehicle it has, where it is and who holds it (the host\n"
 		"also the map's item spawns, once a game), for the machines' items to be\n"
 		"compared (tools/item_sync_check.py). 0 never does." },
+	{ "debug.network_test_devices", _config_real, "0.0", "HALO_NETWORK_TEST_DEVICES", _environment_value,
+		_platform_all,
+		"In a test game, each machine logs its devices' positions and power each\n"
+		"second, and every this many seconds the host flips each device's\n"
+		"position group (open to closed and back), for the machines' devices to\n"
+		"be compared (tools/device_sync_check.py). 0 never does." },
+	{ "debug.network_test_looks", _config_real, "0.0", "HALO_NETWORK_TEST_LOOKS", _environment_value,
+		_platform_all,
+		"In a test game, each machine logs its vehicles' regions' permutations\n"
+		"each second, and every this many seconds the host gives each vehicle's\n"
+		"first region of several permutations its next, for the machines' looks\n"
+		"to be compared. 0 never does." },
 	{ "debug.network_test_shots", _config_boolean, "false", "HALO_NETWORK_TEST_SHOTS", _environment_value,
 		_platform_all,
 		"In a test game, each machine logs every round it fires, as the shots'\n"
