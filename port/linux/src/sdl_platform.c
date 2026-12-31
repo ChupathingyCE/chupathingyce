@@ -4092,37 +4092,56 @@ void platform_video_swap(void)
 }
 
 #ifdef HALO_ANDROID
-/* (Android) a quit's exit: exit's handlers run as everywhere - the game's
-own, registered as it runs (its logs, its crash reports, the last uploads),
-then this one, registered as the game's library loads -, then _exit, before
-the destructors of the libraries loaded ahead of the game's (Android's UI
-renderer, libhwui). exit() alone ran those while Android's own threads
-(hwui's render thread) still used them, and the quit ended in an abort and
-a crash report (game issue #3893) */
-static volatile int android_exit_quietly;
+/* (Android) every exit() of the game's library comes here
+(tools/android64_build.py links it with --wrap=exit). It runs the library's
+own exit handlers - the game's, registered as it runs (its logs, its crash
+reports, the last uploads), as far as the one registered as the library
+loads -, then _exit with the status.
 
-static void android_exit_quietly_at_exit(void)
+exit() itself runs every library's handlers, newest first, while the
+process's other threads still run. #3894 ended the process at the handler
+registered as the game's library loads, which skipped the libraries loaded
+before it, but not what was registered after it: the statics Android's own
+libraries make on first use (Android's UI renderer, libhwui, and its audio,
+libaudioclient) and the graphics driver's, loaded when the game's window
+opens. Those were destroyed while hwui's render thread and the audio thread
+still used them, and the quit still ended in an abort and a crash report
+(game issues #3893, #4800). Here no other library's handler runs. */
+extern void __cxa_finalize(void *);
+extern void *__dso_handle __attribute__((visibility("hidden")));
+void __wrap_exit(int status) __attribute__((noreturn));
+
+static int android_exit_status;
+static volatile int android_exiting;
+
+static void android_exit_here(void)
 {
-	if (!android_exit_quietly)
+	if (!android_exiting)
 		return;
 	fflush(NULL);
-	_exit(EXIT_SUCCESS);
+	_exit(android_exit_status);
 }
 
-__attribute__((constructor)) static void android_exit_quietly_register(void)
+__attribute__((constructor)) static void android_exit_here_register(void)
 {
-	atexit(android_exit_quietly_at_exit);
+	atexit(android_exit_here);
 }
 
-/* the game ends, as asked: exit(EXIT_SUCCESS), Android's way */
-static void android_exit_success(void)
+void __wrap_exit(int status)
 {
-	android_exit_quietly = 1;
-	exit(EXIT_SUCCESS);
+	/* (an exit while one runs, from a handler or another thread, ends the
+	process at once) */
+	if (__atomic_exchange_n(&android_exiting, 1, __ATOMIC_SEQ_CST))
+	{
+		fflush(NULL);
+		_exit(status);
+	}
+	android_exit_status = status;
+	/* (the game library's handlers only, as dlclose runs them) */
+	__cxa_finalize(&__dso_handle);
+	fflush(NULL);
+	_exit(status);
 }
-#define PLATFORM_EXIT_SUCCESS() android_exit_success()
-#else
-#define PLATFORM_EXIT_SUCCESS() exit(EXIT_SUCCESS)
 #endif
 
 /* The quit event comes while a frame is presented (D3DDevice_Present pumps
@@ -4165,7 +4184,7 @@ void platform_exit_window_closed(void)
 		xgpu_bgfx_closing();
 #endif
 	platform_release_window();
-	PLATFORM_EXIT_SUCCESS();
+	exit(EXIT_SUCCESS);
 }
 
 SDL_Window *platform_sdl_window(void)
@@ -5049,7 +5068,7 @@ void platform_pump_events(void)
 	if (android_quit_requested)
 	{
 		platform_log("quit from the menus");
-		PLATFORM_EXIT_SUCCESS();
+		exit(EXIT_SUCCESS);
 	}
 #endif
 	platform_show_pending_message();
