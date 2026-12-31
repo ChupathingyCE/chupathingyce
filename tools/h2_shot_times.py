@@ -103,15 +103,10 @@ def probe_script(path):
     return tick + 60, patterns
 
 
-def run(args):
+def play(args, end):
+    """the game run on the probe file work/probe.txt to tick end; the probe's rows [(tick, weapon, loaded, age)]"""
     work = Path(args.work)
-    for name in ("home", "save", "logs", "shots", "data"):
-        (work / name).mkdir(parents=True, exist_ok=True)
     data = work / "data"
-    for link, target in (("maps", args.halo_maps), ("maps_halo2", args.h2_maps)):
-        if not (data / link).exists():
-            os.symlink(target, data / link)
-    end, patterns = probe_script(work / "probe.txt")
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(work / "home"),
         "HALO_DATA_ROOT": str(data), "HALO_SAVE_ROOT": str(work / "save"),
@@ -132,6 +127,25 @@ def run(args):
         m = PROBE_LINE.search(line)
         if m:
             rows.append((int(m[1]), m[2], int(m[3]), float(m[7])))
+    return rows
+
+
+def prepare(args):
+    """the work folder's own HOME, save, log, shot and data folders (links to the maps)"""
+    work = Path(args.work)
+    for name in ("home", "save", "logs", "shots", "data"):
+        (work / name).mkdir(parents=True, exist_ok=True)
+    data = work / "data"
+    for link, target in (("maps", args.halo_maps), ("maps_halo2", args.h2_maps)):
+        if not (data / link).exists():
+            os.symlink(target, data / link)
+    return work
+
+
+def run(args):
+    work = prepare(args)
+    end, patterns = probe_script(work / "probe.txt")
+    rows = play(args, end)
     shots = []
     previous = None
     for row in rows:

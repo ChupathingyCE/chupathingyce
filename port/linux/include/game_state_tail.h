@@ -14,6 +14,10 @@ every older saved game stay as they were. The port's parts share them so:
                      (source/interface/hud_nav_points.c)
     up to 8,192      the head's end (GAME_STATE_TAIL_HEAD_BYTES)
 
+  past the head, up from its end: a Halo 2 level's weapons' triggers and
+  barrels (port/linux/game/halo2/h2_burst.c), while one is played, below
+  what the end keeps
+
   the end, down from the tail's last byte: an MCC map's checkpoint footer,
   its object names and its script threads (or a Halo 3 level's live
   grenades in the threads' place), and below the threads an MCC map's
