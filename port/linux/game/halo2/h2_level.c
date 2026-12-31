@@ -18660,6 +18660,13 @@ H2_ALIGN static void objects_gather(struct build *build)
 		{ 0x328, 0x4C, 0x330, FALSE },
 		{ 0xA8, 0x48, 0xB0, TRUE },
 		{ 0xB8, 0x44, 0xC0, TRUE },
+		/* (light fixtures, 'lifi': devices - Kirk's g_object_type_light_fixture,
+		scenario_light_fixtures.cpp:77, its placements at 0xC8, 0x54 each, its
+		palette at 0xD0; light_fixture_place_from_scenario, :45, gives the
+		object the placement's colour, intensity and cone, which no light of
+		this engine's reads. Machines here, their lights their attachments.
+		No shipped map places one. HALO_H2_NO_LIGHT_FIXTURES=1: none) */
+		{ 0xC8, 0x54, 0xD0, TRUE },
 	};
 	int k;
 
@@ -18696,7 +18703,8 @@ H2_ALIGN static void objects_gather(struct build *build)
 		long count, palette_count, i;
 		unsigned long placements, palette;
 
-		if (!h2_cache_block(cache, scenario.address + kinds[k].placements, kinds[k].size, &count, &placements) ||
+		if ((kinds[k].placements == 0xC8 && getenv("HALO_H2_NO_LIGHT_FIXTURES")) ||
+			!h2_cache_block(cache, scenario.address + kinds[k].placements, kinds[k].size, &count, &placements) ||
 			!h2_cache_block(cache, scenario.address + kinds[k].palette, 0x28, &palette_count, &palette))
 		{
 			continue;
