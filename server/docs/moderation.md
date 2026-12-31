@@ -22,7 +22,7 @@ and OpenCE players are kicked and banned like anyone else.
 | Mute a player's chat (`sv_mute`, `sv_unmute`), a server message (`sv_say`) | yes | yes | yes |
 | Kick (`sv_kick`), move a player to a team (`sv_team`) | yes | yes | yes |
 | Lock and unlock joins (`sv_lock`, `sv_unlock`) | yes | yes | yes |
-| Players' reports (`sv_reports`, `sv_report_close`) | yes | yes | yes |
+| Players' reports (`sv_reports`, `sv_report_close`, `sv_report_dismiss`, `sv_report_reopen`) | yes | yes | yes |
 | Ban for up to 7 days (`sv_ban <player> 2h`) | yes | yes | yes |
 | Ban for longer, or for ever (`sv_ban`, `sv_ban_account`) | | yes | yes |
 | Unban (`sv_unban`) | | yes | yes |
@@ -110,8 +110,8 @@ until it is fixed.
 A moderator in a Chupathingy game opens the Moderation screen (Y on a
 controller, or M, from the pause menu) on a server that offers it, signs in
 (A), and picks a player and an action: warn, mute chat (until they leave, or 10
-minutes), unmute chat, kick, ban for an hour, a day, 7 days, 30 days, or
-forever, end game, next map (the control panel's
+minutes), unmute chat, kick, ban for an hour, a day, 7 days (a moderator's
+longest), 30 days, or forever, end game, next map (the control panel's
 actions, by the same names). Only the actions their role allows are shown,
 and the server checks each again. Once signed in, the screen shows their
 role and where it comes from (this server's moderators file, their panel
@@ -183,10 +183,13 @@ player a game.
 first: who reported whom, why, the map, and the server's refusals of the
 reported player's machine when the report came (`sv_evidence`'s counts).
 Players show by their game name, and by their Delta handle when they
-proved one. From the panel a moderator can warn, kick or ban the player if
-they're still in the game, ban their account if they left
-(`sv_ban_account`), or close the report (`sv_report_close`). Each report is
-a line of `reports.log` in the data folder. Never an address.
+proved one. From the panel a moderator can dismiss a report with nothing to
+act on (`sv_report_dismiss`), warn, kick or ban the player if they're still
+in the game, ban their account if they left (`sv_ban_account`), each with
+a ban's length and a reason, or close the report (`sv_report_close`). A
+closed or dismissed report opens again with Reopen (`sv_report_reopen`).
+Each report is a line of `reports.log` in the data folder, and so is each
+change to it. Never an address.
 
 The server keeps the last 200 reports. When it's full, a closed report
 makes room first, then the oldest one the site already took (it's still on
@@ -634,8 +637,8 @@ Recovery codes are kept as hashes, on a line under their account.
 
 ### One person in the panel and in the game
 
-In My account, an account can be bound to its person's game: join the
-server, find your number in Players, and "Ask my game"; your game asks you
+In My account, an account can be paired with its person's game: join the
+server, find your number in Players, and "Pair with my game"; your game asks you
 to confirm (A), and proves your moderator key over Delta Peer. From then on
 your game has your account's role on this server.
 

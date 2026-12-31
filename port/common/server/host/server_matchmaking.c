@@ -1489,6 +1489,12 @@ char const *server_matchmaking_playlists(
 	return server_matchmaking_active() ? matchmaking.playlists : "";
 }
 
+char const *server_matchmaking_donated_state(
+	void)
+{
+	return server_matchmaking_active() && donate.active ? donate.state : "";
+}
+
 long server_matchmaking_bots(
 	void)
 {
@@ -1804,6 +1810,12 @@ boolean server_matchmaking_active(
 }
 
 char const *server_matchmaking_playlists(
+	void)
+{
+	return "";
+}
+
+char const *server_matchmaking_donated_state(
 	void)
 {
 	return "";

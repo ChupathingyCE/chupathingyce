@@ -471,11 +471,14 @@ browser, on a computer or a phone:
   router's UPnP answer, the network, the Server Browser listing and why
   not, the OpenCE network version announced, players, and what to fix),
   then name, state, map and game type, what is next, playlist entry,
-  uptime, version.
+  uptime, version, and for a server in matchmaking mode its playlists
+  (`matchmaking` in `sv_status`'s JSON).
 - **Players**: number, name, team, score, ping, role, and for moderators
-  the Refused column (`sv_evidence`); **Warn**, **Kick**, **Ban** (30
-  minutes to 30 days, or for ever) and the rest, each asked for again
-  before it is done. If the player at that number changed in between,
+  the Refused column (`sv_evidence`); **Warn**, **Mute chat** (until they
+  leave, or 10 minutes), **Kick**, **Ban** (1 hour, 1 day or 7 days; 30
+  days or forever for admins and up) and the rest, each asked for again
+  before it is done, with a reason from the game's list (Cheating,
+  Griefing, Team killing, Abusive chat, Spamming) or Other. If the player at that number changed in between,
   nothing is done.
 - **Maps**: play any of the server's maps with any game type now, skip to
   the playlist's next entry, end the game; the playlist, and what is
@@ -487,7 +490,7 @@ browser, on a computer or a phone:
 - **Settings**: the server's name, the most players, the settings file's
   settings, and the link to the Chupathingy site.
 - **People**: accounts, invitations, and who can moderate
-  ([moderation.md](moderation.md)).
+  ([moderation.md](moderation.md)). An admin sees the invitations alone.
 - **Audit**: the audit file.
 - **My account**: your second factor, your game and your password.
 

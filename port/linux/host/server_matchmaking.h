@@ -22,6 +22,9 @@ in the server program) */
 boolean server_matchmaking_active(void);
 /* its playlists, as set ("team_slayer,ffa"; "" when not in the mode) */
 char const *server_matchmaking_playlists(void);
+/* a donated server's state with its network ("pending", "approved",
+"suspended"; "" when not donated) */
+char const *server_matchmaking_donated_state(void);
 
 /* (dedicated.c, each frame) the site's word taken, machines let in or
 dropped, the match started or ended */

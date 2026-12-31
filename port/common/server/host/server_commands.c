@@ -412,6 +412,10 @@ static struct server_command const server_commands[] =
 		HELP_GROUP_MODERATION, "sv_reports all" },
 	{ "sv_report_close", "sv_report_close <number>", "Closes a report (its number in sv_reports).", 2, 2, FALSE,
 		command_report_close, HELP_GROUP_MODERATION, "sv_report_close 2" },
+	{ "sv_report_dismiss", "sv_report_dismiss <number>", "Closes a report as nothing to act on.", 2, 2, FALSE,
+		command_report_close, HELP_GROUP_MODERATION, "sv_report_dismiss 2" },
+	{ "sv_report_reopen", "sv_report_reopen <number>", "Opens a closed or dismissed report again (sv_reports all).",
+		2, 2, FALSE, command_report_close, HELP_GROUP_MODERATION, "sv_report_reopen 2" },
 	{ "sv_ban_lists", "sv_ban_lists", "The shared ban lists this server takes (picked on the site's My servers) and "
 		"whether it shares its own bans (ban_share).", 1, 1, FALSE, command_ban_lists,
 		HELP_GROUP_MODERATION, "sv_ban_lists" },
@@ -1225,6 +1229,41 @@ static void print_status(
 				command_output_printf(output, ", \"reach\": {%s}", reach);
 		}
 #endif
+		/* (additive: matchmaking mode's playlists, and a donated server's
+		state with its network; null when not in the mode) */
+		command_output_printf(output, ", \"matchmaking\": ");
+		if (server_matchmaking_active())
+		{
+			char const *at = server_matchmaking_playlists();
+			char const *donated = server_matchmaking_donated_state();
+			boolean first = TRUE;
+
+			command_output_printf(output, "{\"playlists\": [");
+			while (*at)
+			{
+				size_t word = strcspn(at, ", ");
+				char name[64];
+
+				if (word && word < sizeof(name))
+				{
+					memcpy(name, at, word);
+					name[word] = 0;
+					command_output_printf(output, "%s", first ? "" : ", ");
+					command_output_json_string(output, name);
+					first = FALSE;
+				}
+				at += word;
+				at += strspn(at, ", ");
+			}
+			command_output_printf(output, "], \"donated\": ");
+			if (donated[0])
+				command_output_json_string(output, donated);
+			else
+				command_output_printf(output, "null");
+			command_output_printf(output, "}");
+		}
+		else
+			command_output_printf(output, "null");
 		command_output_printf(output, "}");
 		return;
 	}
@@ -1261,6 +1300,14 @@ static void print_status(
 	command_output_printf(output, "uptime: %s\n", status.uptime_seconds < 60 ? "under a minute" : uptime);
 	if (status.skipped[0])
 		command_output_printf(output, "last skipped: %s\n", status.skipped);
+	if (server_matchmaking_active())
+	{
+		char const *donated = server_matchmaking_donated_state();
+
+		command_output_printf(output, "matchmaking: %s (%s)\n", !donated[0] || !strcmp(donated, "approved") ?
+			"in the pool" : !strcmp(donated, "suspended") ? "donated, suspended by its network" :
+			"donated, waiting for its network to approve it", server_matchmaking_playlists());
+	}
 #ifdef HALO_SERVER
 	{
 		char reach[512];
@@ -2067,6 +2114,27 @@ static boolean command_report_close(
 	{
 		command_output_printf(output, "%s is not a report's number (sv_reports)\n", line->words[1]);
 		return FALSE;
+	}
+	/* (sv_report_close, sv_report_dismiss and sv_report_reopen) */
+	if (!strcmp(line->words[0], "sv_report_reopen"))
+	{
+		if (!server_reports_reopen((unsigned int)number, actor_display()))
+		{
+			command_output_printf(output, "no closed report #%ld (sv_reports all)\n", number);
+			return FALSE;
+		}
+		command_output_printf(output, "report #%ld is open again\n", number);
+		return TRUE;
+	}
+	if (!strcmp(line->words[0], "sv_report_dismiss"))
+	{
+		if (!server_reports_dismiss((unsigned int)number, actor_display()))
+		{
+			command_output_printf(output, "no open report #%ld\n", number);
+			return FALSE;
+		}
+		command_output_printf(output, "report #%ld dismissed\n", number);
+		return TRUE;
 	}
 	if (!server_reports_close((unsigned int)number, actor_display()))
 	{
