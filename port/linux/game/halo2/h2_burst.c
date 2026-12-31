@@ -26,6 +26,7 @@ taken where Halo 2 takes one. weapons.c then fires the trigger whose
 barrel took it: the trigger's barrel is this engine's first trigger, the
 other (the plasma pistol's charged bolt) its second. The trigger and
 barrel state is kept beside the weapon, in h2_timing (one slot an object,
+in the game state's unused tail so a checkpoint and a saved game keep it;
 reset when the slot's weapon changes or the game's time goes back).
 
 Kept on top, measured in the retail game: a grenade pressed with only the
@@ -57,6 +58,7 @@ rules, without the old bit-packed approximation).
 #include "h2_level_fast.h"
 #include "render_epoch.h" /* HALO_ENV_ONCE */
 #include "title_rules.h"
+#include "game_state_tail.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -121,7 +123,87 @@ struct h2_timing
 	struct h2_barrel_state barrels[2];
 };
 
-static struct h2_timing h2_timing[MAXIMUM_OBJECTS_PER_MAP];
+/* the slots ride in the CPU game state's unused tail, just past its head
+(game_state_tail.h), so a checkpoint, a revert, a core save and load and a
+saved game keep every weapon's trigger and barrels as Halo 2's game state
+keeps them (its weapon datum's triggers and barrels). No game_state_malloc:
+the allocation checksum and older saved games stay as they were. Written
+only on a Halo 2 level, so a Halo 1 level's tail is untouched. A tail
+without the mark (an older saved game, another map's, a first level) starts
+every slot afresh; where the tail has no room, this file's own slots,
+forgotten at a load, as before */
+struct h2_timing_table
+{
+	unsigned long magic;
+	unsigned long slot_bytes;
+	unsigned long cache_file_checksum;
+	unsigned long slot_count;
+	struct h2_timing slots[MAXIMUM_OBJECTS_PER_MAP];
+};
+
+#define H2_TIMING_MAGIC 0x68326274UL /* 'h2bt' */
+
+void *game_state_port_cpu_region(unsigned long *used, unsigned long *capacity);
+void *mcc_checkpoint_script_storage(void *image, unsigned long used, unsigned long capacity, unsigned long bytes);
+unsigned long cache_files_get_checksum(void);
+void platform_log(const char *format, ...);
+
+static struct h2_timing_table *h2_timing_own;
+
+static struct h2_timing_table *h2_timing_place(void)
+{
+	static int placed;
+	static struct h2_timing_table *at;
+
+	if (!placed)
+	{
+		unsigned long used = 0, capacity = 0, offset;
+		unsigned char *image = game_state_port_cpu_region(&used, &capacity);
+		unsigned char *end;
+
+		placed = 1;
+		offset = GAME_STATE_TAIL_HEAD(used) + GAME_STATE_TAIL_HEAD_BYTES;
+		/* (below what MCC's checkpoint footer and script threads keep at the
+		tail's end: neither is live on a Halo 2 level, but they keep their room) */
+		end = image ? (unsigned char *)mcc_checkpoint_script_storage(image, used, capacity, 0) : NULL;
+		if (image && used <= capacity && offset <= capacity && end && end >= image + offset &&
+			sizeof(struct h2_timing_table) <= (unsigned long)(end - (image + offset)))
+		{
+			at = (struct h2_timing_table *)(image + offset);
+		}
+		platform_log("h2 burst: the weapons' triggers and barrels (%lu bytes) %s", (unsigned long)sizeof(struct h2_timing_table),
+			at ? "in the saved game state's tail" : "in this file's own copy, forgotten at each load");
+	}
+	if (at)
+		return at;
+	if (!h2_timing_own)
+		h2_timing_own = calloc(1, sizeof(*h2_timing_own));
+	return h2_timing_own;
+}
+
+/* the slots, every one afresh where the table is not this map's */
+static struct h2_timing *h2_timing_table(void)
+{
+	struct h2_timing_table *table = h2_timing_place();
+	unsigned long checksum = cache_files_get_checksum();
+
+	if (!table)
+		return NULL;
+	if (table->magic != H2_TIMING_MAGIC || table->slot_bytes != sizeof(struct h2_timing) ||
+		table->slot_count != MAXIMUM_OBJECTS_PER_MAP || table->cache_file_checksum != checksum)
+	{
+		long i;
+
+		memset(table, 0, sizeof(*table));
+		for (i = 0; i < MAXIMUM_OBJECTS_PER_MAP; i++)
+			table->slots[i].weapon_index = NONE;
+		table->magic = H2_TIMING_MAGIC;
+		table->slot_bytes = sizeof(struct h2_timing);
+		table->slot_count = MAXIMUM_OBJECTS_PER_MAP;
+		table->cache_file_checksum = checksum;
+	}
+	return table->slots;
+}
 
 /* a weapon whose trigger and barrels run as Halo 2's: its fields, NULL for
 any other (a Halo 1 or Halo 3 level's, one without the values, a weapon
@@ -142,12 +224,12 @@ static struct h2_weapon_fields const *h2_timing_fields(long weapon_index)
 static struct h2_timing *h2_timing_get(long weapon_index)
 {
 	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index);
-	struct h2_timing *timing;
+	struct h2_timing *timing, *slots = h2_timing_table();
 	long now = game_time_get();
 
-	if (slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP)
+	if (!slots || slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP)
 		return NULL;
-	timing = &h2_timing[slot];
+	timing = &slots[slot];
 	if (timing->weapon_index != weapon_index || now < timing->tick)
 	{
 		memset(timing, 0, sizeof(*timing));
@@ -162,13 +244,14 @@ static struct h2_timing *h2_timing_get(long weapon_index)
 static struct h2_timing *h2_timing_now(long weapon_index)
 {
 	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index);
+	struct h2_timing *slots = h2_timing_table();
 
-	if (slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP || h2_timing[slot].weapon_index != weapon_index ||
-		h2_timing[slot].tick != game_time_get())
+	if (!slots || slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP || slots[slot].weapon_index != weapon_index ||
+		slots[slot].tick != game_time_get())
 	{
 		return NULL;
 	}
-	return &h2_timing[slot];
+	return &slots[slot];
 }
 
 /* this engine's trigger a barrel fires: the trigger's barrel the first,
@@ -814,14 +897,15 @@ static long h2_burst_left(long weapon_index, short *barrel_index)
 	struct h2_weapon_fields const *fields = h2_timing_fields(weapon_index);
 	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index);
 	struct h2_barrel_state const *barrel;
+	struct h2_timing *slots;
 	short i;
 
-	if (!fields || slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP || h2_timing[slot].weapon_index != weapon_index)
+	if (!fields || !(slots = h2_timing_table()) || slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP || slots[slot].weapon_index != weapon_index)
 		return 0;
 	i = h2_trigger_barrel(weapon_index, fields, 0);
 	if (i == NONE || fields->barrels[i].burst[1] <= 1)
 		return 0;
-	barrel = &h2_timing[slot].barrels[i];
+	barrel = &slots[slot].barrels[i];
 	*barrel_index = i;
 	return barrel->state == _h2b_firing && barrel->count < fields->barrels[i].burst[1] ? fields->barrels[i].burst[1] - barrel->count : 0;
 }
