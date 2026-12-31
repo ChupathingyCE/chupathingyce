@@ -1,39 +1,45 @@
 /*
 H2_BURST.C
 
-port: a Halo 2 weapon's burst on a Halo 2 level (items/weapons.c's three
-HALO2 hooks). Derived from the retail Xbox game (measured
-2026-12-08, battle rifle traces), not from any
-decompilation: the battle rifle fires three rounds a pull, two ticks apart
-(its trigger's 15 rounds a second); a tap fires all three, the trigger held
-fires one burst and no more until it is let go (its latch); the rounds of a
-burst do not wait for the trigger to be held. The rounds a burst and the
-recovery after it are the barrel's own fields (h2_weapons.c writes them on
-the trigger: port_burst_tag 'brst', burst_shots, burst_recovery_time - the
-battle rifle's 3 and 0.26 s). A weapon without them fires as before.
+port: a Halo 2 weapon's trigger and barrels on a Halo 2 level (items/
+weapons.c's HALO2 hooks), run as Halo 2's weapon update runs them:
+kirklandsig/halo2-decompiled 4efae55, src/weapons.cpp weapon_update
+@0xfdfb0 (weapon_tick), weapon_barrel_can_fire @0x102540,
+weapon_barrel_take_shot @0x102fb0, weapon_barrel_begin_recovery @0x103e60,
+weapon_barrel_begin_late_recovery @0x103f60, weapon_barrel_reset @0x103dd0,
+weapon_trigger_read_pull @0x1027b0, weapon_trigger_can_charge @0x103a90,
+weapon_trigger_begin_charging @0x103ce0, weapon_trigger_set_charged
+@0x102d60, weapon_trigger_fire_charged_shot @0x102e10; src/weapon_holder.cpp
+weapon_barrel_shot_is_due @0x102100. The same code is in the title
+updates: those functions are the retail XBE's in TU1, TU2 and TU3 but for
+their addresses, and TU3's weapon_update differs only in the kick and
+spread a shot adds (moved into a function of its own, which reads the
+barrel blend again after the shot), not in the timing.
 
-The rounds still to come of a burst are kept in four bits of the trigger's
-flags (bits 16..19, which this engine's trigger flags never use); bit 20
-of trigger 0's marks a grenade press swallowed by a burst.
+Each tick, before the triggers are read (h2_barrel_update, from trigger
+0's turn in weapons.c's trigger loop), the weapon's first trigger turns
+its pull into requests - automatic, once a pull, zoom select, press and
+hold with its analog pull (the plasma pistol's press fires, its hold
+charges), charge, lock-on as a player's with no target - and then each
+barrel moves through idle, firing, recovering and late recovery, a shot
+taken where Halo 2 takes one. weapons.c then fires the trigger whose
+barrel took it: the trigger's barrel is this engine's first trigger, the
+other (the plasma pistol's charged bolt) its second. The trigger and
+barrel state is kept beside the weapon, in h2_timing (one slot an object,
+reset when the slot's weapon changes or the game's time goes back).
 
-The recovery after a burst or a single shot follows Halo 2's barrel (Kirk's
-Halo 2 decompilation, the weapon update): the barrel leaves its firing state
-the tick after its last round, waits its hard recovery and then its soft one
-(a fraction carried from one recovery to the next adds a tick to the hard
-part when it reaches one; the hard part is at least a tick), and fires
-again the tick after that (h2_recovery_ticks). With no soft part a new
-pull fires at the earliest floor(30 x recovery) + 2 ticks after the last
-round, one more when the carried fraction is due: the battle rifle's bursts
-13 or 14 ticks apart (0.26 s, 7.8 ticks; the retail game's 13-14),
-the magnum's shots 5 apart (0.1 s); the carbine (0.14 s, soft 0.8) 7, the
-plasma pistol (0.05 s, all soft) 4. The carried fraction (tenths) is kept in bits 24..27 of the
-trigger's flags and the extra tick it owes in bit 21.
-
-A barrel that staggers its fire across its markers (its flag 12, Halo 2's
-and Halo 3's: the Ghost's two guns) fires from one marker a shot, the
-markers in turn (Kirk's Halo 2 decompilation, the barrel's projectiles: its
-shot count modulo the markers found). The marker last fired is kept in bits
-8..15 of the trigger's flags (h2_burst_stagger_marker).
+Kept on top, measured in the retail game: a grenade pressed with only the
+burst's last round to come cuts it (h2_burst_holds_grenade), a burst
+weapon's emptied magazine waits 13 ticks for its reload
+(h2_burst_reload_waits), a burst ends when its weapon is dropped or its
+reload starts, and a staggered gun fires its markers in turn
+(h2_burst_stagger_marker). The heat lost while overheated
+(h2_weapon_heat_loss) is Halo 2's and Halo 3's. Not taken: lock-on targets
+(a lock-on trigger fires as a player's without one), a battery's limits,
+dual wielding's wait for the other hand, a shot past one a tick, and a
+reload a press interrupts (this engine's magazine rules stay).
+HALO_H2_BARREL_OFF=1: no Halo 2 trigger and barrel (this engine's own
+rules, without the old bit-packed approximation).
 */
 
 #include "cseries.h"
@@ -43,14 +49,17 @@ shot count modulo the markers found). The marker last fired is kept in bits
 #include "tag_files/tag_groups.h"
 
 #include "items/weapon_datum_flags.h"
+#include "objects/objects.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
+#include "game/game.h"
 #include "items/h2_weapon_fields.h"
 #include "h2_level_fast.h"
 #include "render_epoch.h" /* HALO_ENV_ONCE */
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
@@ -58,358 +67,781 @@ boolean h3_level_direct_loaded(void);
 
 enum
 {
-	H2_BURST_LEFT_SHIFT = 16,
-	H2_BURST_LEFT_MASK = 0xF,
-	H2_BURST_GRENADE_HELD_BIT = 20,
 	/* (the retail game: a battle rifle emptied by its last
 	round starts its reload 13 ticks after that round, its rounds full 57
 	later - one trace: last round 9565, full 9635; another: last round 9799,
 	full 9869; 70 = 13 + 57, the reload's own 57 measured alone in
 	three reload traces) */
 	H2_BURST_RELOAD_WAIT_TICKS = 13,
-	H2_RECOVERY_OWED_BIT = 21,
-	H2_RECOVERY_PENDING_BIT = 22,
-	H2_RELEASE_SEEN_BIT = 23,
-	H2_RELEASE_SHIFT = 28,
-	H2_RELEASE_MASK = 0xF,
-	H2_RECOVERY_CARRY_SHIFT = 24,
-	H2_RECOVERY_CARRY_MASK = 0xF,
 	/* (a staggered gun's marker last fired) */
 	H2_STAGGER_TURN_SHIFT = 8,
 	H2_STAGGER_TURN_MASK = 0xFF,
 };
 
-void h2_burst_stop(long weapon_index, short trigger_index);
+/* Halo 2's trigger behaviours, actions and states, and its barrel states (Kirk's include/weapon_definition.h, weapons.h) */
+enum
+{
+	_h2t_automatic, _h2t_once_per_pull, _h2t_press_and_hold, _h2t_charge, _h2t_zoom_select, _h2t_lock_on,
+	_h2t_action_fire = 0, _h2t_action_charge, _h2t_action_track, _h2t_action_fire_reversed,
+	_h2t_expired_fire = 2,
+	_h2t_idle = 0, _h2t_charging, _h2t_charged, _h2t_timed_release = 4,
+	_h2b_idle = 0, _h2b_firing, _h2b_recovering, _h2b_late_recovery,
+	H2B_TIMER_LIMIT = 127,
+	H2B_HOLD_TICK_LIMIT = 255,
+	H2B_PULL_REVERSAL = 20,
+	H2B_FULL_PULL = 250,
+	H2B_PRESS_BLOCKS_HOLD = 1,
+	H2B_PARTIAL_SHOTS_BIT = 2,
+	H2B_WAITS_FOR_BURST_END_BIT = 9,
+	H2B_WAITS_FOR_RECOVERY_END_BIT = 10,
+	H2B_KEEPS_FIRE_REQUEST_BIT = 11,
+};
 
-static struct weapon_trigger_definition *h2_burst_definition(long weapon_index, short trigger_index)
+struct h2_barrel_state
+{
+	char state;
+	char timer;                 /* ticks since its last shot, at most 127 */
+	short ticks;                /* its recovery's ticks left */
+	short count;                /* its burst's shots */
+	boolean requested, dry_fired;
+	boolean shot, active;       /* (this tick: a shot taken, firing) */
+	real level, accumulator, shots_due;
+};
+
+struct h2_timing
+{
+	long weapon_index;          /* (NONE: none) */
+	long tick;                  /* the tick it last ran */
+	char trigger_state;
+	short trigger_timer;
+	boolean rearmed, detected_press, detected_hold;
+	boolean grenade_held;       /* (h2_burst_holds_grenade) */
+	unsigned char pull, previous_pull, baseline;
+	signed char direction, hold_ticks;
+	struct h2_barrel_state barrels[2];
+};
+
+static struct h2_timing h2_timing[MAXIMUM_OBJECTS_PER_MAP];
+
+/* a weapon whose trigger and barrels run as Halo 2's: its fields, NULL for
+any other (a Halo 1 or Halo 3 level's, one without the values, a weapon
+that is not Halo 2's) */
+static struct h2_weapon_fields const *h2_timing_fields(long weapon_index)
+{
+	struct h2_weapon_fields const *fields;
+
+	if (!h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_BARREL_OFF"))
+		return NULL;
+	fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
+	if (!fields || fields->barrel_count < 1 || fields->trigger.behavior < _h2t_automatic || fields->trigger.behavior > _h2t_lock_on)
+		return NULL;
+	return fields;
+}
+
+/* the weapon's slot, as it was last tick, or new */
+static struct h2_timing *h2_timing_get(long weapon_index)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index);
+	struct h2_timing *timing;
+	long now = game_time_get();
+
+	if (slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP)
+		return NULL;
+	timing = &h2_timing[slot];
+	if (timing->weapon_index != weapon_index || now < timing->tick)
+	{
+		memset(timing, 0, sizeof(*timing));
+		timing->weapon_index = weapon_index;
+		timing->rearmed = TRUE;
+		timing->tick = now - 1;
+	}
+	return timing;
+}
+
+/* this tick's slot (NULL: not run this tick) */
+static struct h2_timing *h2_timing_now(long weapon_index)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index);
+
+	if (slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP || h2_timing[slot].weapon_index != weapon_index ||
+		h2_timing[slot].tick != game_time_get())
+	{
+		return NULL;
+	}
+	return &h2_timing[slot];
+}
+
+/* this engine's trigger a barrel fires: the trigger's barrel the first,
+its other (the plasma pistol's charged bolt) the second where the weapon
+has two */
+static short h2_barrel_trigger(long weapon_index, struct h2_weapon_fields const *fields, short barrel_index)
+{
+	struct weapon_definition *definition = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+
+	if (barrel_index != fields->trigger.barrel && barrel_index == fields->trigger.primary && definition->weapon.triggers.count > 1)
+		return 1;
+	return 0;
+}
+
+/* the magazine a barrel shoots from, this engine's (its trigger's); NULL a battery */
+static struct weapon_magazine *h2_barrel_magazine(long weapon_index, struct h2_weapon_fields const *fields, short barrel_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
+	short trigger_index = h2_barrel_trigger(weapon_index, fields, barrel_index);
+	struct weapon_trigger_definition *trigger;
+
+	if (fields->barrels[barrel_index].magazine < 0 || trigger_index >= definition->weapon.triggers.count)
+		return NULL;
+	trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, trigger_index, struct weapon_trigger_definition);
+	if (trigger->magazine_index < 0 || trigger->magazine_index > 1 || trigger->magazine_index >= definition->weapon.magazines.count)
+		return NULL;
+	return &weapon->weapon.magazines[trigger->magazine_index];
+}
+
+/* weapon_barrel_reset @0x103dd0 */
+static void h2_barrel_reset(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
+{
+	struct h2_barrel_state *barrel = &timing->barrels[i];
+
+	barrel->timer = 0;
+	barrel->count = 0;
+	barrel->state = _h2b_idle;
+	if (!TEST_FLAG(fields->barrels[i].flags, H2B_KEEPS_FIRE_REQUEST_BIT))
+		barrel->requested = FALSE;
+}
+
+/* weapon_barrel_begin_recovery @0x103e60 (single precision, as the XBE's) */
+static void h2_barrel_begin_recovery(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
+{
+	struct h2_barrel_state *barrel = &timing->barrels[i];
+	real total = (real)TICKS_PER_SECOND * fields->barrels[i].recovery;
+	real partial = (1.0f - fields->barrels[i].late_fraction) * total;
+	long ticks = (long)floor((double)partial);
+
+	barrel->accumulator += (real)((double)total - floor((double)total));
+	if (barrel->accumulator >= 1.0f)
+	{
+		real whole = (real)floor((double)barrel->accumulator);
+
+		barrel->accumulator = (real)((double)barrel->accumulator - (double)whole);
+		ticks += (long)whole;
+	}
+	barrel->ticks = (short)ticks;
+	barrel->state = _h2b_recovering;
+}
+
+/* weapon_barrel_begin_late_recovery @0x103f60 (the x87's precision, as the XBE's) */
+static void h2_barrel_begin_late_recovery(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
+{
+	struct h2_barrel_state *barrel = &timing->barrels[i];
+	double recovery = (double)fields->barrels[i].recovery;
+	long total = (long)floor((double)TICKS_PER_SECOND * recovery);
+	long skipped = (long)floor((1.0 - (double)fields->barrels[i].late_fraction) * (double)TICKS_PER_SECOND * recovery);
+
+	barrel->state = _h2b_late_recovery;
+	barrel->ticks = (short)(total - skipped);
+	if (!barrel->ticks)
+		h2_barrel_reset(fields, timing, i);
+}
+
+/* weapon_barrel_can_fire @0x102540 (a reload under way refuses, as a reload no press interrupts) */
+static boolean h2_barrel_can_fire(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	struct weapon_magazine *magazine;
+	struct h2_barrel_state *barrel;
+
+	if (i < 0 || i >= fields->barrel_count)
+		return FALSE;
+	barrel = &timing->barrels[i];
+	if (barrel->state == _h2b_recovering || TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
+		return FALSE;
+	magazine = h2_barrel_magazine(weapon_index, fields, i);
+	if (magazine)
+	{
+		if (magazine->rounds_loaded < fields->barrels[i].rounds_per_shot && !TEST_FLAG(fields->barrels[i].flags, H2B_PARTIAL_SHOTS_BIT) &&
+			barrel->dry_fired)
+		{
+			return FALSE;
+		}
+		if (magazine->rounds_loaded < fields->barrels[i].rounds_minimum && barrel->dry_fired)
+			return FALSE;
+		if (magazine->state != _magazine_idle)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* weapon_trigger_can_charge @0x103a90 (its primary barrel idle; the battery: its age not full) */
+static boolean h2_trigger_can_charge(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing)
+{
+	short primary = fields->trigger.primary;
+
+	if (primary >= 0 && primary < fields->barrel_count && timing->barrels[primary].state != _h2b_idle)
+		return FALSE;
+	return weapon_get(weapon_index)->weapon.age < 1.0f;
+}
+
+static void h2_barrel_request(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
+{
+	if (i >= 0 && i < fields->barrel_count)
+		timing->barrels[i].requested = TRUE;
+}
+
+/* weapon_barrel_clear_dry_fire @0x102f70 */
+static void h2_barrel_clear_dry_fire(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
+{
+	if (i >= 0 && i < fields->barrel_count && timing->barrels[i].state != _h2b_firing)
+		timing->barrels[i].dry_fired = FALSE;
+}
+
+enum
+{
+	/* (h2_barrel_update's charge events, weapons.c makes their effects) */
+	H2_CHARGE_BEGAN = 1,
+	H2_CHARGE_FULL = 2,
+	H2_CHARGE_ENDED = 4,
+};
+
+static int h2_trigger_begin_charging(struct h2_weapon_fields const *fields, struct h2_timing *timing)
+{
+	timing->trigger_state = _h2t_charging;
+	timing->trigger_timer = (short)lroundf((real)TICKS_PER_SECOND * fields->trigger.charge_time);
+	return H2_CHARGE_BEGAN;
+}
+
+/* weapon_trigger_fire_charged_shot @0x102e10 */
+static int h2_trigger_fire_charged_shot(struct h2_weapon_fields const *fields, struct h2_timing *timing)
+{
+	if (fields->trigger.release_time > 0.0f)
+	{
+		timing->trigger_state = _h2t_timed_release;
+		timing->trigger_timer = (short)lroundf((real)TICKS_PER_SECOND * fields->trigger.release_time);
+		return H2_CHARGE_ENDED;
+	}
+	h2_barrel_request(fields, timing, fields->trigger.primary);
+	timing->trigger_state = _h2t_idle;
+	timing->trigger_timer = 0;
+	timing->detected_press = timing->detected_hold = FALSE;
+	return H2_CHARGE_ENDED;
+}
+
+/* weapon_update's hold test (inlined in weapon_trigger_read_pull) */
+static void h2_trigger_hold(struct h2_timing *timing, long ticks, long threshold, boolean *pressed, boolean *held)
+{
+	long delta = (long)timing->pull - (long)timing->baseline;
+
+	timing->hold_ticks = (signed char)MIN((long)timing->hold_ticks + 1, (long)H2B_HOLD_TICK_LIMIT);
+	if (timing->hold_ticks >= ticks)
+	{
+		if (delta < threshold && timing->pull < H2B_FULL_PULL)
+			*pressed = TRUE;
+		else
+			*held = TRUE;
+	}
+}
+
+/* weapon_trigger_read_pull @0x1027b0 */
+static void h2_trigger_read_pull(struct h2_weapon_fields const *fields, struct h2_timing *timing, boolean *pressed, boolean *held, boolean *released)
+{
+	long ticks = lroundf((real)TICKS_PER_SECOND * fields->trigger.hold_time);
+	long threshold = (unsigned char)(long)(fields->trigger.hold_threshold * 255.0f);
+
+	*pressed = *held = *released = FALSE;
+	if (timing->pull < timing->previous_pull)
+	{
+		if (timing->direction == 1)
+		{
+			if ((long)timing->previous_pull - (long)timing->baseline > H2B_PULL_REVERSAL)
+				*pressed = TRUE;
+			timing->direction = -1;
+			timing->baseline = timing->previous_pull;
+			timing->hold_ticks = 0;
+		}
+	}
+	else if (timing->pull == timing->previous_pull)
+	{
+		if (timing->direction == 1)
+			h2_trigger_hold(timing, ticks, threshold, pressed, held);
+	}
+	else if (timing->direction == -1)
+	{
+		if ((long)timing->baseline - (long)timing->previous_pull > H2B_PULL_REVERSAL)
+			*released = TRUE;
+		timing->baseline = timing->previous_pull;
+		timing->direction = 1;
+		timing->hold_ticks = 0;
+	}
+	else if (!timing->direction)
+	{
+		timing->baseline = 0;
+		timing->direction = 1;
+		timing->hold_ticks = 0;
+	}
+	else
+		h2_trigger_hold(timing, ticks, threshold, pressed, held);
+	if (!timing->pull && !*pressed && !*held)
+		*released = TRUE;
+	else if (!*released)
+	{
+		if (*pressed && (timing->detected_press || timing->detected_hold))
+			*pressed = FALSE;
+		if (*held && (timing->detected_hold || ((fields->trigger.flags & H2B_PRESS_BLOCKS_HOLD) && timing->detected_press)))
+			*held = FALSE;
+	}
+	timing->previous_pull = timing->pull;
+	timing->pull = 0;
+}
+
+/* a press's or a hold's action (weapon_update's press-and-hold case): fire the
+barrel (a press the trigger's, a hold its other; reversed the other way), or charge */
+static int h2_trigger_action(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, short action, boolean press)
+{
+	short fire = press ? fields->trigger.barrel : fields->trigger.primary;
+	short reversed = press ? fields->trigger.primary : fields->trigger.barrel;
+
+	switch (action)
+	{
+	case _h2t_action_fire:
+		if (h2_barrel_can_fire(weapon_index, fields, timing, fire))
+			h2_barrel_request(fields, timing, fire);
+		break;
+	case _h2t_action_fire_reversed:
+		if (h2_barrel_can_fire(weapon_index, fields, timing, reversed))
+			h2_barrel_request(fields, timing, reversed);
+		break;
+	case _h2t_action_charge:
+		if (h2_trigger_can_charge(weapon_index, fields, timing))
+			return h2_trigger_begin_charging(fields, timing);
+		break;
+	}
+	return 0;
+}
+
+/* weapon_update's trigger loop, the first trigger: its pull made requests */
+static int h2_trigger_update(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, boolean down, boolean blocked)
+{
+	struct h2_trigger_timing const *trigger = &fields->trigger;
+	short barrel = trigger->barrel;
+	int events = 0;
+
+	if (blocked)
+	{
+		down = FALSE;
+		timing->hold_ticks = 0;
+	}
+	if (timing->trigger_timer > 0)
+		timing->trigger_timer--;
+	switch (timing->trigger_state)
+	{
+	case _h2t_idle:
+		switch (trigger->behavior)
+		{
+		case _h2t_automatic:
+			if (down && h2_barrel_can_fire(weapon_index, fields, timing, barrel))
+				h2_barrel_request(fields, timing, barrel);
+			if (!down)
+				h2_barrel_clear_dry_fire(fields, timing, barrel);
+			break;
+		case _h2t_zoom_select:
+		{
+			/* (a fresh pull's barrel the zoom's: zoomed, the trigger's other) */
+			long holder = weapon_get(weapon_index)->object.parent_object_index;
+			struct unit_datum *unit = holder != NONE ? unit_try_and_get(holder) : NULL;
+
+			if (unit && unit->unit.current_zoom_level != NONE && trigger->primary != NONE)
+				barrel = trigger->primary;
+		}
+		/* fall through */
+		case _h2t_once_per_pull:
+		case _h2t_lock_on:
+			/* (lock-on: a player's pull without a target, the trigger's barrel) */
+			if (down)
+			{
+				if (timing->rearmed && h2_barrel_can_fire(weapon_index, fields, timing, barrel))
+				{
+					h2_barrel_request(fields, timing, barrel);
+					timing->rearmed = FALSE;
+				}
+			}
+			else
+			{
+				timing->rearmed = TRUE;
+				h2_barrel_clear_dry_fire(fields, timing, trigger->barrel);
+				if (trigger->behavior != _h2t_once_per_pull)
+					h2_barrel_clear_dry_fire(fields, timing, trigger->primary);
+			}
+			break;
+		case _h2t_press_and_hold:
+			if (blocked)
+			{
+				timing->previous_pull = timing->pull = 0;
+				timing->direction = 0;
+			}
+			else if (timing->pull > 0 || timing->previous_pull > 0)
+			{
+				boolean press, hold, release;
+
+				h2_trigger_read_pull(fields, timing, &press, &hold, &release);
+				if (press)
+				{
+					timing->detected_press = TRUE;
+					events |= h2_trigger_action(weapon_index, fields, timing, trigger->press_action, TRUE);
+				}
+				if (hold)
+				{
+					timing->detected_hold = TRUE;
+					events |= h2_trigger_action(weapon_index, fields, timing, trigger->hold_action, FALSE);
+				}
+				if (release)
+				{
+					timing->detected_press = timing->detected_hold = FALSE;
+					h2_barrel_clear_dry_fire(fields, timing, trigger->barrel);
+					h2_barrel_clear_dry_fire(fields, timing, trigger->primary);
+				}
+			}
+			else
+			{
+				timing->detected_press = timing->detected_hold = FALSE;
+				h2_barrel_clear_dry_fire(fields, timing, trigger->barrel);
+				h2_barrel_clear_dry_fire(fields, timing, trigger->primary);
+			}
+			break;
+		case _h2t_charge:
+			if (down && h2_trigger_can_charge(weapon_index, fields, timing))
+				events |= h2_trigger_begin_charging(fields, timing);
+			else
+				h2_barrel_clear_dry_fire(fields, timing, barrel);
+			break;
+		}
+		break;
+	/* (let go early: the trigger's barrel, uncharged) */
+	case _h2t_charging:
+		if (timing->trigger_timer)
+		{
+			if (!down)
+			{
+				h2_barrel_request(fields, timing, barrel);
+				timing->trigger_state = _h2t_idle;
+				timing->trigger_timer = 0;
+				events |= H2_CHARGE_ENDED;
+			}
+		}
+		else
+		{
+			timing->trigger_state = _h2t_charged;
+			timing->trigger_timer = (short)lroundf((real)TICKS_PER_SECOND * trigger->charged_time);
+			events |= H2_CHARGE_FULL;
+		}
+		break;
+	case _h2t_charged:
+		if (!down && !blocked)
+			events |= h2_trigger_fire_charged_shot(fields, timing);
+		if (!timing->trigger_timer && trigger->expired_action == _h2t_expired_fire)
+			events |= h2_trigger_fire_charged_shot(fields, timing);
+		break;
+	}
+	return events;
+}
+
+/* weapon_barrel_shot_is_due @0x102100 */
+static boolean h2_barrel_shot_is_due(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i, boolean *can_end, boolean *must_end)
+{
+	struct h2_barrel_timing const *tag = &fields->barrels[i];
+	struct h2_barrel_state *barrel = &timing->barrels[i];
+	real shots_per_second = (tag->shots_per_second[1] - tag->shots_per_second[0]) * barrel->level + tag->shots_per_second[0];
+	real ticks_per_shot = shots_per_second > 0.0001f ? (real)TICKS_PER_SECOND / shots_per_second : 0.0f;
+	boolean due = FALSE;
+
+	if (!barrel->count || (real)barrel->timer + 1.0f >= ticks_per_shot)
+		due = TRUE;
+	if (tag->burst[0] && barrel->count < tag->burst[0])
+		*can_end = *must_end = FALSE;
+	else if (tag->burst[1] && barrel->count >= tag->burst[1])
+	{
+		*can_end = FALSE;
+		*must_end = TRUE;
+		due = FALSE;
+	}
+	else
+	{
+		*can_end = TRUE;
+		*must_end = FALSE;
+	}
+	if (barrel->dry_fired)
+	{
+		due = FALSE;
+		*must_end = TRUE;
+	}
+	else if (due && 1.0f > ticks_per_shot && ticks_per_shot > 0.0001f)
+		barrel->shots_due += 1.0f / ticks_per_shot;
+	return due;
+}
+
+/* weapon_barrel_take_shot @0x102fb0, its timing: a round paid for, or a
+dry fire (no round, this engine's trigger not fired). One shot a tick: the
+ones due past it are not taken */
+static void h2_barrel_take_shot(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
+{
+	struct h2_barrel_state *barrel = &timing->barrels[i];
+	struct weapon_magazine *magazine = h2_barrel_magazine(weapon_index, fields, i);
+	boolean fired = TRUE;
+
+	if (magazine)
+	{
+		fired = magazine->rounds_loaded >= fields->barrels[i].rounds_per_shot || TEST_FLAG(fields->barrels[i].flags, H2B_PARTIAL_SHOTS_BIT);
+		fired = fired && magazine->rounds_loaded >= fields->barrels[i].rounds_minimum;
+	}
+	if (fired)
+	{
+		barrel->count++;
+		barrel->shot = TRUE;
+	}
+	else
+		barrel->dry_fired = TRUE;
+	barrel->timer = 0;
+}
+
+/* weapon_update's barrel loop: each barrel through its states, its shot taken */
+static void h2_barrels_update(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, boolean blocked)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	short i;
+
+	for (i = 0; i < fields->barrel_count; i++)
+	{
+		struct h2_barrel_timing const *tag = &fields->barrels[i];
+		struct h2_barrel_state *barrel = &timing->barrels[i];
+		struct weapon_magazine *magazine = h2_barrel_magazine(weapon_index, fields, i);
+		/* (measured: a burst ends once its weapon is dropped or its reload begins) */
+		boolean ends = blocked || weapon->object.parent_object_index == NONE || (magazine && magazine->state != _magazine_idle);
+
+		barrel->shot = barrel->active = FALSE;
+		if (barrel->ticks > 0)
+			barrel->ticks--;
+		switch (barrel->state)
+		{
+		case _h2b_idle:
+			if (blocked)
+				barrel->requested = FALSE;
+			else if (barrel->requested)
+			{
+				boolean wait = FALSE;
+
+				if (fields->barrel_count > 1)
+				{
+					struct h2_barrel_state const *other = &timing->barrels[i == 0];
+
+					if (other->state == _h2b_firing && TEST_FLAG(tag->flags, H2B_WAITS_FOR_BURST_END_BIT))
+						wait = TRUE;
+					if (other->state == _h2b_late_recovery && TEST_FLAG(tag->flags, H2B_WAITS_FOR_RECOVERY_END_BIT))
+						wait = TRUE;
+				}
+				if (!wait)
+					barrel->state = _h2b_firing;
+			}
+			/* (an empty magazine's reload: this engine's, weapons.c's idle trigger) */
+			if (barrel->state != _h2b_firing)
+				break;
+		/* (an idle barrel asked shoots on the same tick) */
+		/* fall through */
+		case _h2b_firing:
+		{
+			boolean can_end = FALSE, must_end = FALSE;
+
+			if (ends)
+				h2_barrel_begin_recovery(fields, timing, i);
+			else if (h2_barrel_shot_is_due(fields, timing, i, &can_end, &must_end))
+			{
+				if (can_end && !barrel->requested)
+					h2_barrel_begin_recovery(fields, timing, i);
+				else
+				{
+					barrel->requested = FALSE;
+					barrel->active = TRUE;
+					h2_barrel_take_shot(weapon_index, fields, timing, i);
+				}
+			}
+			else if (must_end || (can_end && !barrel->requested))
+				h2_barrel_begin_recovery(fields, timing, i);
+			else
+			{
+				barrel->active = TRUE;
+				barrel->timer = (char)MIN((long)barrel->timer + 1, (long)H2B_TIMER_LIMIT);
+			}
+			break;
+		}
+		case _h2b_recovering:
+			if (!barrel->ticks)
+				h2_barrel_begin_late_recovery(fields, timing, i);
+			break;
+		case _h2b_late_recovery:
+			if (!barrel->ticks)
+				h2_barrel_reset(fields, timing, i);
+			break;
+		}
+		if (barrel->active)
+		{
+			barrel->level += tag->level_rise * (1.0f / TICKS_PER_SECOND);
+			if (barrel->level > 1.0f)
+				barrel->level = 1.0f;
+		}
+		else if (barrel->level > 0.0f)
+		{
+			barrel->level -= tag->level_decay * (1.0f / TICKS_PER_SECOND);
+			if (barrel->level < 0.0f)
+				barrel->level = 0.0f;
+		}
+	}
+}
+
+/* (weapons.c, every tick, each trigger as it is read - its toggles and
+analog pull made -, before its state) trigger 0's turn runs Halo 2's
+trigger and barrels for the tick; the charge events for weapons.c to make
+(its charging effect, the charged state), 0: none. A trigger is blocked,
+as Halo 2's (input_commands' block, its state timer, overheated), when
+its weapon is being readied or put away or is overheated; a busy unit's
+(a melee, a throw) trigger is let go but its burst goes on, as measured */
+H2_ALIGN int h2_barrel_update(long weapon_index, short trigger_index, boolean down)
+{
+	struct h2_weapon_fields const *fields;
+	struct h2_timing *timing;
+	struct weapon_datum *weapon;
+	boolean blocked;
+	real pull;
+	int events;
+
+	if (trigger_index != 0 || !(fields = h2_timing_fields(weapon_index)) || !(timing = h2_timing_get(weapon_index)))
+		return 0;
+	weapon = weapon_get(weapon_index);
+	timing->tick = game_time_get();
+	blocked = weapon->weapon.state_timer > 0 || TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit);
+	/* (the pull: the holder's analog trigger, a full pull for a held trigger
+	without one - a key, an AI -, none let go; weapon_set_control_input @0x100430) */
+	pull = weapon->weapon.primary_trigger > 0.0f ? weapon->weapon.primary_trigger : (down ? 1.0f : 0.0f);
+	if (!down && TEST_FLAG(weapon->weapon.control_flags, _weapon_control_user_busy_bit))
+		pull = 0.0f;
+	timing->pull = (unsigned char)(long)(MIN(MAX(pull, 0.0f), 1.0f) * 255.0f);
+	events = h2_trigger_update(weapon_index, fields, timing, down, blocked);
+	h2_barrels_update(weapon_index, fields, timing, blocked);
+	return events;
+}
+
+/* the barrel of this engine's trigger, NONE none */
+static short h2_trigger_barrel(long weapon_index, struct h2_weapon_fields const *fields, short trigger_index)
+{
+	short i;
+
+	for (i = 0; i < fields->barrel_count; i++)
+	{
+		if ((i == fields->trigger.barrel || i == fields->trigger.primary) && h2_barrel_trigger(weapon_index, fields, i) == trigger_index)
+			return i;
+	}
+	return NONE;
+}
+
+/* whether this engine's trigger fires this tick: its barrel took a shot
+(h2_barrel_update); -1 not a weapon run as Halo 2's */
+static int h2_barrel_fires(long weapon_index, short trigger_index)
+{
+	struct h2_weapon_fields const *fields;
+	struct h2_timing *timing;
+	short i;
+
+	if (trigger_index < 0 || trigger_index > 1 || !(fields = h2_timing_fields(weapon_index)))
+		return -1;
+	timing = h2_timing_now(weapon_index);
+	if (!timing)
+		return 0;
+	for (i = 0; i < fields->barrel_count; i++)
+	{
+		if (timing->barrels[i].shot && h2_barrel_trigger(weapon_index, fields, i) == trigger_index)
+			return 1;
+	}
+	return 0;
+}
+
+/* (weapons.c's idle trigger: weapon_trigger_begin_firing forced - no
+charge or overload of this engine's -) whether the weapon is run as Halo 2's */
+H2_ALIGN boolean h2_barrel_owns(long weapon_index)
+{
+	return h2_timing_fields(weapon_index) != NULL;
+}
+
+/* (h2_recoil.c) whether this engine's trigger's barrel is firing this tick, Halo 2's "active": a shot taken or
+its burst's next one waited for; -1 not a weapon run as Halo 2's */
+H2_ALIGN int h2_barrel_active(long weapon_index, short trigger_index)
+{
+	struct h2_weapon_fields const *fields;
+	struct h2_timing *timing;
+	short i;
+
+	if (trigger_index < 0 || trigger_index > 1 || !(fields = h2_timing_fields(weapon_index)))
+		return -1;
+	timing = h2_timing_now(weapon_index);
+	if (!timing)
+		return 0;
+	for (i = 0; i < fields->barrel_count; i++)
+	{
+		if (timing->barrels[i].active && h2_barrel_trigger(weapon_index, fields, i) == trigger_index)
+			return 1;
+	}
+	return 0;
+}
+
+/* (weapon_trigger_can_fire_again) -1: the engine's own test; else whether
+the trigger fires this tick (h2_barrel_fires) */
+H2_ALIGN int h2_burst_can_fire(long weapon_index, short trigger_index, real required_ticks, boolean latched, boolean released)
+{
+	(void)required_ticks;
+	(void)latched;
+	(void)released;
+	return h2_barrel_fires(weapon_index, trigger_index);
+}
+
+/* (the idle trigger, every tick, before the trigger is read) whether the
+trigger fires with or without its pull: its barrel took a shot this tick
+(a burst's rounds, a kept request, a charged bolt let go) */
+H2_ALIGN boolean h2_burst_continues(long weapon_index, short trigger_index)
+{
+	return h2_barrel_fires(weapon_index, trigger_index) > 0;
+}
+
+/* (h2_burst_holds_grenade) the burst's rounds still to come, its barrel's */
+static long h2_burst_left(long weapon_index, short *barrel_index)
+{
+	struct h2_weapon_fields const *fields = h2_timing_fields(weapon_index);
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index);
+	struct h2_barrel_state const *barrel;
+	short i;
+
+	if (!fields || slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP || h2_timing[slot].weapon_index != weapon_index)
+		return 0;
+	i = h2_trigger_barrel(weapon_index, fields, 0);
+	if (i == NONE || fields->barrels[i].burst[1] <= 1)
+		return 0;
+	barrel = &h2_timing[slot].barrels[i];
+	*barrel_index = i;
+	return barrel->state == _h2b_firing && barrel->count < fields->barrels[i].burst[1] ? fields->barrels[i].burst[1] - barrel->count : 0;
+}
+
+/* (weapons.c, the idle trigger: an empty magazine's reload) whether the
+reload waits: a burst weapon's emptied magazine starts it 13 ticks after
+the last round (H2_BURST_RELOAD_WAIT_TICKS), the trigger held or not. A
+weapon without a burst reloads the next tick, as before */
+H2_ALIGN boolean h2_burst_reload_waits(long weapon_index, short trigger_index)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
 	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
 	struct weapon_trigger_definition *trigger;
 
-	if (!h2_player_physics_level_fast() || trigger_index < 0 || trigger_index >= definition->weapon.triggers.count || trigger_index > 1)
-		return NULL;
+	if (!h2_player_physics_level_fast() || trigger_index < 0 || trigger_index > 1 || trigger_index >= definition->weapon.triggers.count)
+		return FALSE;
 	trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, trigger_index, struct weapon_trigger_definition);
-	return trigger->port_burst_tag == WEAPON_TRIGGER_BURST_TAG && trigger->burst_shots > 1 ? trigger : NULL;
-}
-
-static unsigned long h2_burst_left(struct weapon_trigger const *trigger)
-{
-	return (trigger->flags >> H2_BURST_LEFT_SHIFT) & H2_BURST_LEFT_MASK;
-}
-
-/* a single-shot Halo 2 weapon's fire recovery, seconds (0: none, or a
-weapon paced by its rounds a second): trigger 0 of a weapon whose barrel
-has no rate of its own */
-static real h2_recovery_single_time(long weapon_index, short trigger_index)
-{
-	struct h2_weapon_fields const *fields;
-
-	if (trigger_index != 0 || !h2_player_physics_level_fast())
-		return 0.0f;
-	fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
-	if (!fields || fields->paced_by_rounds_per_second || fields->fire_recovery_time <= 0.0f)
-		return 0.0f;
-	return fields->fire_recovery_time;
-}
-
-/* the ticks from a burst's or shot's last round to the first round of the
-next pull, Halo 2's barrel: it sees the burst over the tick after its last
-round, then waits its hard recovery, floor((1 - soft) x 30 x recovery)
-ticks and the carried tick when it is owed (at least one tick), then its
-soft recovery, the rest of floor(30 x recovery), and fires the tick after.
-(HALO_H2_RECOVERY_OLD=1: the recovery's own ticks, as before) */
-static real h2_recovery_parts(long weapon_index, struct weapon_trigger const *trigger, real recovery, long *soft_from)
-{
-	struct h2_weapon_fields const *fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
-	real soft = fields ? fields->fire_soft_recovery_fraction : 0.0f;
-	real total = recovery * TICKS_PER_SECOND;
-	long hard, rest;
-
-	hard = (long)floorf((1.0f - soft) * total);
-	rest = (long)floorf(total) - hard;
-	hard += (long)((trigger->flags >> H2_RECOVERY_OWED_BIT) & 1);
-	/* (the hard part ends 1 + its ticks after the last round; from the
-	tick after, a press is taken and kept - h2_burst_trigger_note) */
-	if (soft_from)
-		*soft_from = 2 + MAX(hard, 1);
-	return (real)(2 + MAX(hard, 1) + rest);
-}
-
-static real h2_recovery_ticks(long weapon_index, struct weapon_trigger const *trigger, real recovery)
-{
-	if (HALO_ENV_ONCE("HALO_H2_RECOVERY_OLD"))
-		return recovery * TICKS_PER_SECOND;
-	return h2_recovery_parts(weapon_index, trigger, recovery, NULL);
-}
-
-/* a Halo 2 weapon paced by its rounds a second (the plasma rifle, the SMG):
-its fields, NULL for any other */
-static struct h2_weapon_fields const *h2_paced_fields(long weapon_index, short trigger_index)
-{
-	struct h2_weapon_fields const *fields;
-
-	if (trigger_index != 0 || !h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_AI_TAP_RATE_OLD"))
-		return NULL;
-	fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
-	return fields && fields->paced_by_rounds_per_second ? fields : NULL;
-}
-
-/* the trigger's fire recovery, seconds (0: none): its burst's, or a single
-shot weapon's */
-static real h2_recovery_time(long weapon_index, short trigger_index)
-{
-	struct weapon_trigger_definition *definition = h2_burst_definition(weapon_index, trigger_index);
-
-	return definition ? definition->burst_recovery_time : h2_recovery_single_time(weapon_index, trigger_index);
-}
-
-/* (the last round before a recovery) Halo 2's carried fraction: the
-recovery's part of a tick added, and a tick owed to this recovery once it
-reaches one */
-static void h2_recovery_carry(struct weapon_trigger *trigger, real recovery)
-{
-	real ticks = recovery * TICKS_PER_SECOND;
-	unsigned long carry = (trigger->flags >> H2_RECOVERY_CARRY_SHIFT) & H2_RECOVERY_CARRY_MASK;
-	unsigned long owed = 0;
-
-	carry += (unsigned long)floorf((ticks - floorf(ticks)) * 10.0f + 0.5f);
-	if (carry >= 10)
-	{
-		carry -= 10;
-		owed = 1;
-	}
-	trigger->flags &= ~(((unsigned long)H2_RECOVERY_CARRY_MASK << H2_RECOVERY_CARRY_SHIFT) | ((unsigned long)1 << H2_RECOVERY_OWED_BIT));
-	trigger->flags |= (carry << H2_RECOVERY_CARRY_SHIFT) | (owed << H2_RECOVERY_OWED_BIT);
-}
-
-/* the trigger's magazine has no round for a shot and rounds to reload from:
-it waits for its reload (h2_burst_reload_waits) rather than fire dry */
-static boolean h2_burst_magazine_empty(struct weapon_datum const *weapon, struct weapon_trigger_definition const *definition)
-{
-	struct weapon_magazine const *magazine;
-
-	if (definition->magazine_index < 0 || definition->magazine_index > 1)
+	if (trigger->port_burst_tag != WEAPON_TRIGGER_BURST_TAG || trigger->burst_shots <= 1)
 		return FALSE;
-	magazine = &weapon->weapon.magazines[definition->magazine_index];
-	return magazine->rounds_loaded < MAX(1, definition->rounds_per_shot) && magazine->rounds_total > 0;
-}
-
-/* (weapon_trigger_can_fire_again) -1: no burst here, the engine's own test;
-else whether the trigger may fire this tick: a burst's next round at the
-trigger's rate whatever the trigger, a new burst after the recovery and,
-for a player's latched trigger, only once it has been let go */
-H2_ALIGN int h2_burst_can_fire(long weapon_index, short trigger_index, real required_ticks, boolean latched, boolean released)
-{
-	struct weapon_trigger_definition *definition = h2_burst_definition(weapon_index, trigger_index);
-	struct weapon_trigger *trigger;
-	real since;
-
-	if (!definition)
-	{
-		real recovery = h2_recovery_single_time(weapon_index, trigger_index);
-		struct h2_weapon_fields const *paced;
-
-		/* (a weapon paced by its rounds a second, its trigger let go since
-		its last round: Halo 2's barrel leaves its firing state the tick the
-		trigger is let go and is idle again after its fire recovery, so a
-		new pull fires then - sooner than a round's time at its rate, for a
-		quick tapper: the plasma rifle's 6 to 9 rounds a second held, a pull
-		every 3 ticks tapped) */
-		if (recovery <= 0.0f && (paced = h2_paced_fields(weapon_index, trigger_index)) != NULL)
-		{
-			trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
-			since = (real)trigger->idle_ticks + 1.0f;
-			if (since >= required_ticks)
-				return TRUE;
-			if (!(trigger->flags & ((unsigned long)1 << H2_RELEASE_SEEN_BIT)))
-				return FALSE;
-			return since >= (real)((trigger->flags >> H2_RELEASE_SHIFT) & H2_RELEASE_MASK) - 1.0f +
-				h2_recovery_parts(weapon_index, trigger, paced->fire_recovery_time, NULL);
-		}
-		if (recovery <= 0.0f)
-			return -1;
-		trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
-		since = (real)trigger->idle_ticks + 1.0f;
-		if (latched && !released)
-			return FALSE;
-		return since >= required_ticks && since >= h2_recovery_ticks(weapon_index, trigger, recovery);
-	}
-	trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
-	since = (real)trigger->idle_ticks + 1.0f;
-	/* (an emptied magazine waiting for its reload is not fired dry
-	- a dry shot locks a held trigger, and a locked trigger never reloads:
-	an earlier, reverted attempt showed this) */
-	if (h2_burst_magazine_empty(weapon_get(weapon_index), definition))
-		return FALSE;
-	if (h2_burst_left(trigger))
-		return since >= required_ticks;
-	if (latched && !released)
-		return FALSE;
-	return since >= required_ticks && since >= h2_recovery_ticks(weapon_index, trigger, definition->burst_recovery_time);
-}
-
-/* (the idle trigger, every tick, before the trigger is read) a burst under
-way fires on with the trigger let go - but it ends, its rounds forgotten,
-once the weapon could not fire them now: no holder (dropped), the weapon's
-state timer running (readied, put away), its magazine not idle (a reload
-started) or overheated. Measured in
-the retail game: a battle rifle with 1 or 2 rounds
-loaded fires them, reloads, and fires nothing more until the trigger is
-pulled again (two traces) - before, the rounds left of
-the burst fired by themselves after the reload; it is asked every tick,
-even with the trigger held, so a held trigger cannot fire them either. A
-melee or a grenade pressed inside the burst does not end it: the three
-rounds go, then the melee or the throw (melee 150 and 250 ms in,
-grenade 250 ms in) - so a busy user does not stop it. (Later traces: that grenade's
-press landed after the burst; a grenade press inside it can cut its last
-round - h2_burst_holds_grenade.) A weapon switch inside
-a burst was not seen (the press did not register): put away still ends it.
-The magazine emptied by the burst ends it too (no dry round: see
-h2_burst_can_fire). */
-H2_ALIGN boolean h2_burst_continues(long weapon_index, short trigger_index)
-{
-	struct weapon_trigger_definition *definition = h2_burst_definition(weapon_index, trigger_index);
-	struct weapon_datum *weapon;
-	short magazine_index;
-
-	/* (a press kept from the soft recovery: fired once the recovery is
-	over, the trigger let go or not - h2_burst_trigger_note) */
-	if (trigger_index >= 0 && trigger_index < 2 && h2_player_physics_level_fast())
-	{
-		struct weapon_trigger *trigger;
-
-		weapon = weapon_get(weapon_index);
-		trigger = &weapon->weapon.triggers[trigger_index];
-		if (trigger->flags & ((unsigned long)1 << H2_RECOVERY_PENDING_BIT))
-		{
-			if (weapon->object.parent_object_index == NONE || weapon->weapon.state_timer > 0 ||
-				TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
-			{
-				trigger->flags &= ~((unsigned long)1 << H2_RECOVERY_PENDING_BIT);
-			}
-			else if (!definition || !h2_burst_left(trigger))
-				return TRUE;
-		}
-	}
-	if (!definition)
-		return FALSE;
-	weapon = weapon_get(weapon_index);
-	if (!h2_burst_left(&weapon->weapon.triggers[trigger_index]))
-		return FALSE;
-	magazine_index = definition->magazine_index;
-	if (weapon->object.parent_object_index == NONE ||
-		weapon->weapon.state_timer > 0 ||
-		TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit) ||
-		(magazine_index >= 0 && magazine_index < 2 && weapon->weapon.magazines[magazine_index].state != _magazine_idle) ||
-		h2_burst_magazine_empty(weapon, definition))
-	{
-		h2_burst_stop(weapon_index, trigger_index);
-		return FALSE;
-	}
-	return TRUE;
-}
-
-/* (weapon_trigger_fire, a round fired) the rounds left of the burst: a new
-burst's are its count less this one */
-H2_ALIGN void h2_burst_fired(long weapon_index, short trigger_index)
-{
-	struct weapon_trigger_definition *definition = h2_burst_definition(weapon_index, trigger_index);
-	struct weapon_trigger *trigger;
-	unsigned long left;
-
-	if (trigger_index >= 0 && trigger_index < 2 && h2_player_physics_level_fast())
-	{
-		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~(((unsigned long)1 << H2_RECOVERY_PENDING_BIT) |
-			((unsigned long)1 << H2_RELEASE_SEEN_BIT) | ((unsigned long)H2_RELEASE_MASK << H2_RELEASE_SHIFT));
-	}
-	if (!definition)
-	{
-		real recovery = h2_recovery_single_time(weapon_index, trigger_index);
-
-		if (recovery > 0.0f)
-			h2_recovery_carry(&weapon_get(weapon_index)->weapon.triggers[trigger_index], recovery);
-		return;
-	}
-	trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
-	left = h2_burst_left(trigger);
-	left = left ? left - 1 : (unsigned long)MIN(definition->burst_shots, H2_BURST_LEFT_MASK + 1) - 1;
-	trigger->flags = (trigger->flags & ~((unsigned long)H2_BURST_LEFT_MASK << H2_BURST_LEFT_SHIFT)) | (left << H2_BURST_LEFT_SHIFT);
-	/* (the burst's last round: its recovery's carried tick) */
-	if (!left)
-		h2_recovery_carry(trigger, definition->burst_recovery_time);
-}
-
-/* (weapon_trigger_fire, a shot that failed; h2_burst_continues: a burst
-the weapon cannot go on with) the rounds left are forgotten */
-H2_ALIGN void h2_burst_stop(long weapon_index, short trigger_index)
-{
-	if (trigger_index >= 0 && trigger_index < 2 && h2_player_physics_level_fast())
-		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~((unsigned long)1 << H2_RECOVERY_PENDING_BIT);
-	if (h2_burst_definition(weapon_index, trigger_index))
-		weapon_get(weapon_index)->weapon.triggers[trigger_index].flags &= ~((unsigned long)H2_BURST_LEFT_MASK << H2_BURST_LEFT_SHIFT);
-}
-
-/* (weapons.c, every tick, the trigger read) a press during the soft part
-of the recovery is kept and fired once the recovery is over, however short
-the press: Halo 2's trigger hands its press to the barrel whenever the
-barrel is not in its hard recovery (state 2), and the barrel fires it the
-tick after it is idle again (Kirk's Halo 2 decompilation, the weapon
-update). A press in the hard part is not kept: a held one fires when the
-recovery is over, as before. The carbine (soft 0.8) and the plasma pistol
-(all soft) have such a part; the battle rifle, magnum and sniper rifle
-none. HALO_H2_RECOVERY_OLD=1: no press kept */
-H2_ALIGN void h2_burst_trigger_note(long weapon_index, short trigger_index, boolean down)
-{
-	struct weapon_trigger *trigger;
-	real recovery, interval, since;
-	long soft_from;
-
-	if (!down && h2_paced_fields(weapon_index, trigger_index))
-	{
-		/* (a paced weapon's trigger let go: the tick after its last round
-		it was let go, kept for its recovery - h2_burst_can_fire) */
-		trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
-		if (!(trigger->flags & ((unsigned long)1 << H2_RELEASE_SEEN_BIT)))
-		{
-			unsigned long at = (unsigned long)MIN((long)trigger->idle_ticks + 1, (long)H2_RELEASE_MASK);
-
-			trigger->flags = (trigger->flags & ~((unsigned long)H2_RELEASE_MASK << H2_RELEASE_SHIFT)) |
-				((unsigned long)1 << H2_RELEASE_SEEN_BIT) | (at << H2_RELEASE_SHIFT);
-		}
-		return;
-	}
-	if (!down || trigger_index < 0 || trigger_index > 1 || !h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_RECOVERY_OLD"))
-		return;
-	recovery = h2_recovery_time(weapon_index, trigger_index);
-	if (recovery <= 0.0f)
-		return;
-	trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
-	if (trigger->state != 0 || !(trigger->flags & 1) /* (released since its last shot: weapons.c's bit 0) */ ||
-		(trigger->flags & ((unsigned long)1 << H2_RECOVERY_PENDING_BIT)) || h2_burst_left(trigger))
-	{
-		return;
-	}
-	interval = h2_recovery_parts(weapon_index, trigger, recovery, &soft_from);
-	since = (real)trigger->idle_ticks + 1.0f;
-	if (since >= (real)soft_from && since < interval)
-		trigger->flags |= (unsigned long)1 << H2_RECOVERY_PENDING_BIT;
-}
-
-/* (weapons.c, the idle trigger: an empty magazine's reload) whether the
-reload waits: a burst weapon's emptied magazine starts it 13 ticks after
-the last round (H2_BURST_RELOAD_WAIT_TICKS), the trigger held or not (the
-held trigger is not fired dry meanwhile: h2_burst_can_fire). An earlier
-attempt waited too but fired the held trigger dry, which locked it, and the
-weapon never reloaded. A weapon without a burst reloads the next tick, as
-before */
-H2_ALIGN boolean h2_burst_reload_waits(long weapon_index, short trigger_index)
-{
-	struct weapon_trigger_definition *definition = h2_burst_definition(weapon_index, trigger_index);
-
-	if (!definition)
-		return FALSE;
-	return (real)weapon_get(weapon_index)->weapon.triggers[trigger_index].idle_ticks + 1.0f < (real)H2_BURST_RELOAD_WAIT_TICKS;
+	return (real)weapon->weapon.triggers[trigger_index].idle_ticks + 1.0f < (real)H2_BURST_RELOAD_WAIT_TICKS;
 }
 
 /* (units.c, the unit's grenade throw, every tick) whether the throw press
@@ -441,37 +873,39 @@ in 3 the press was lost and the burst completed; one control after the
 burst threw 3 ticks after round 3. With that latency the earlier 250 ms press
 landed after the burst: it was the control's case, not one inside it. So
 here: a press first seen while the burst's last round is still to come
-cuts the burst (that round forgotten) and the throw goes on; one first seen
-earlier in the burst is lost as before. Where retail's boundary between
-the two lies is not settled (the press's arrival tick is +-2 at that
-latency). HALO_H2_BURST_GRENADE_R4=1: the older rule (every press inside
-a burst lost) */
+cuts the burst (its barrel's recovery begins, that round not fired) and
+the throw goes on; one first seen earlier in the burst is lost as before.
+Where retail's boundary between the two lies is not settled (the press's
+arrival tick is +-2 at that latency). HALO_H2_BURST_GRENADE_R4=1: the
+older rule (every press inside a burst lost) */
 H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 {
 	long weapon_index = unit_inventory_get_weapon(unit_index, unit_get(unit_index)->unit.current_weapon_index);
-	struct weapon_trigger *trigger;
-	unsigned long const held = (unsigned long)1 << H2_BURST_GRENADE_HELD_BIT;
+	struct h2_weapon_fields const *fields;
+	struct h2_timing *timing;
+	short barrel_index = NONE;
+	long left;
 
-	if (weapon_index == NONE || !h2_burst_definition(weapon_index, 0))
+	if (weapon_index == NONE || !(fields = h2_timing_fields(weapon_index)) || !(timing = h2_timing_get(weapon_index)))
 		return FALSE;
-	trigger = &weapon_get(weapon_index)->weapon.triggers[0];
 	if (!pressed)
 	{
-		trigger->flags &= ~held;
+		timing->grenade_held = FALSE;
 		return FALSE;
 	}
-	if (trigger->flags & held)
+	if (timing->grenade_held)
 		return TRUE;
+	left = h2_burst_left(weapon_index, &barrel_index);
 	/* a press first seen with only the burst's last round to come
 	cuts the burst: that round is not fired and the throw goes on */
-	if (h2_burst_left(trigger) == 1 && !HALO_ENV_ONCE("HALO_H2_BURST_GRENADE_R4"))
+	if (left == 1 && !HALO_ENV_ONCE("HALO_H2_BURST_GRENADE_R4"))
 	{
-		h2_burst_stop(weapon_index, 0);
+		h2_barrel_begin_recovery(fields, timing, barrel_index);
 		return FALSE;
 	}
-	if (h2_burst_left(trigger))
-		trigger->flags |= held;
-	return (trigger->flags & held) != 0;
+	if (left)
+		timing->grenade_held = TRUE;
+	return timing->grenade_held;
 }
 
 /* (weapons.c, the heat lost this tick) Halo 2's weapon loses its heat at its

@@ -19,7 +19,7 @@ With --compare it prints every pattern whose ticks differ from a recording
 (the one in tools/ is the barrel timing before Kirk's barrel was ported) and
 exits 1 when one does. With --kirk it prints each pattern beside Kirk's
 barrel's ticks for it (tools/h2_barrel_model.py), shifted by the input's
-latency: the first shot of the first pattern.
+latency: the battle rifle's first shot of its first pattern.
 
 Its copy gets its own HOME, save, log and data folders under --work (links to
 the maps, nothing copied); nothing reaches the network (a local split screen
@@ -155,31 +155,49 @@ def pattern_down(pattern):
     return [k * value for k in range(TAPS)]
 
 
+# (the input's latency, ticks from a press to the game's first round: the battle rifle's first tap, which every weapon shares)
+LATENCY_FROM = "battle_rifle"
+# (a reload is the unit's animation and this engine's, not the barrel's: the ticks from the shot that empties the magazine
+# to the magazine full again, this engine's - the reload begins the tick after, its rounds in at the first-person
+# animation's key frame, tools/test_h2_weapon_timing.py's)
+# (the sniper rifle's: its reload's rounds in 71 updates after it begins, tools/test_h2_weapon_timing.py, begun the tick
+# after the shot)
+RELOADS = {"sniper_rifle": 72}
+
+
 def kirk(maps, recorded):
     """Kirk's barrel's ticks for each recorded pattern (tools/h2_barrel_model.py), shifted by the input's latency (the
-    first shot of the first pattern); None where the model has no such trigger"""
+    battle rifle's first shot of its first pattern); None where the model has no such trigger"""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import h2_barrel_model as model
     from h2_damage_table import Cache
 
     cache = Cache(maps)
-    expected = {}
+    weapons = {}
     for name, magazine, _ in WEAPONS:
         weapon = model.read_weapon(cache, name)
+        if weapon:
+            if magazine:
+                weapon["loaded"] = magazine
+            weapon["reload"] = RELOADS.get(name)
+            weapons[name] = weapon
+    first = recorded.get(LATENCY_FROM, {}).get("taps 40")
+    if LATENCY_FROM not in weapons or not first:
+        return {}
+    latency = first[0] - model.shots(weapons[LATENCY_FROM], pattern_down("taps 40"))[0][0]
+    expected = {}
+    for name, weapon in weapons.items():
         patterns = recorded.get(name, {})
-        if not weapon or not patterns.get("taps 40"):
-            continue
-        if magazine:
-            weapon["loaded"] = magazine
-        try:
-            latency = patterns["taps 40"][0] - model.shots(weapon, pattern_down("taps 40"))[0][0]
-        except ValueError:
-            expected[name] = None
+        if not patterns:
             continue
         expected[name] = {}
         for pattern in patterns:
             down = pattern_down(pattern)
-            expected[name][pattern] = [t + latency for t, _ in model.shots(weapon, down, max(down) + 160)]
+            try:
+                expected[name][pattern] = [t + latency for t, _ in model.shots(weapon, down, max(down) + 160)]
+            except ValueError:
+                expected[name] = None
+                break
     return expected
 
 
