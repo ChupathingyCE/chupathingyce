@@ -87,8 +87,7 @@ damage effect, shield and body before and after).
 
 #include "h2_cache.h"
 #include "h2_damage.h"
-#include "h3_level.h"
-#include "../halo3/h3_damage_response.h"
+#include "title_rules.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -922,14 +921,15 @@ static struct
 } h2d_flash[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 
 /* (player_effect_start) FALSE: not a Halo 2 level, the tag's own flash;
-TRUE: Halo 2's, kept for the tick's end - or on a Halo 3 level Halo 3's
-(h3_damage_response.c), not the stand-in damage effect's */
+TRUE: Halo 2's, kept for the tick's end - or the level's title's own
+(title_rules.h: Halo 3's, h3_damage_response.c), not the stand-in damage
+effect's */
 boolean h2_damage_screen_flash(long player_index, long definition_index, real scale, real total_damage)
 {
 	long local_player_index;
 
-	if (h3_level_direct_loaded())
-		return h3_damage_response_hit(player_index, definition_index, scale, total_damage);
+	if (title_rules()->damage_screen_flash)
+		return title_rules()->damage_screen_flash(player_index, definition_index, scale, total_damage);
 	if (!h2_damage_rules() || getenv("HALO_H2_DAMAGE_FLASH_OLD"))
 		return FALSE;
 	/* (a blast past its damage radius shakes the view and does not flash
@@ -958,10 +958,10 @@ boolean h2_damage_screen_flash_take(short local_player_index, struct screen_flas
 	boolean active, long_flash;
 	real scale;
 
-	/* (a Halo 3 level's hit: its flash its own, h3_damage_response.c) */
-	if (h3_level_direct_loaded())
+	/* (the level's title's own flash: it draws it itself, title_rules.h) */
+	if (title_rules()->damage_screen_flash_update)
 	{
-		h3_damage_response_update(local_player_index);
+		title_rules()->damage_screen_flash_update(local_player_index);
 		return FALSE;
 	}
 	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS || !h2d_flash[local_player_index].pending)

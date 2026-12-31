@@ -577,6 +577,7 @@ port/linux/game/titles/title_report.c                                modes/title
 port/linux/game/titles/title_report_game.c                           modes/titles      halo2
 port/linux/game/titles/title_results.c                               modes/titles      halo2
 port/linux/game/titles/title_results_game.c                          modes/titles      halo2
+port/linux/game/titles/title_rules.c                                 modes/titles      halo2
 port/linux/game/titles/xbox_adpcm_encoder.c                          modes/titles      halo2
 port/linux/game/halo2/h2_ai_melee.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_ai_wander.c                                modes/halo2       halo2
@@ -599,6 +600,7 @@ port/linux/game/halo3/h3_impact_effects.c                           modes/halo3 
 port/linux/game/halo3/h3_damage_response.c                          modes/halo3       halo2
 port/linux/game/halo3/h3_sky_cards.c                                modes/halo3       halo2
 port/linux/game/halo3/h3_tags.c                                     modes/halo3       halo2
+port/linux/game/halo3/h3_title_rules.c                              modes/halo3       halo2
 port/linux/game/halo3/h3_warm.c                                     modes/halo3       halo2
 port/linux/game/halo3/h3_hitreg.c                                   modes/halo3       halo2
 

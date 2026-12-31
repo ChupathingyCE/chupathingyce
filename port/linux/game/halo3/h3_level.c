@@ -13894,6 +13894,16 @@ static struct
 	unsigned long tags_room;        /* (the kept level's: h3_level_direct_keep_save) the room the tags were made in */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
 
+#include "h3_title_rules.h"
+
+/* whether a direct level is made and loaded: with it, the shared code's
+rules are Halo 3's (h3_title_rules.c) */
+static void direct_made_set(boolean made)
+{
+	direct.made = made;
+	title_rules_set(made ? &h3_title_rules : NULL);
+}
+
 /* (the desktop's 32-bit build) the virtual file's large ranges - the made
 bitmaps' pixels, the sandbox's, the lightmaps, a BSP: 120-160 MB a level
 and 60-100 MB more for each part of a mission made in parts - kept in an
@@ -32672,7 +32682,7 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 	if (!apart)
 	{
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 	}
 	memset(h, 0, CACHE_HEADER_SIZE);
 	write32(h, 'head');
@@ -32991,7 +33001,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 		(!direct.prepared || strcasecmp(direct.name, name)))
 	{
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 		memcpy(direct.header, direct.next.header, CACHE_HEADER_SIZE);
 		snprintf(direct.name, sizeof(direct.name), "%s", direct.next.name);
 		snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", direct.next.maps_directory);
@@ -33006,7 +33016,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	}
 	pthread_mutex_lock(&direct.lock);
 	direct_ranges_free();
-	direct.made = FALSE;
+	direct_made_set(FALSE);
 	pthread_mutex_unlock(&direct.lock);
 	/* (the loading screen's bar: the make begun, h3_load_step) */
 	h3_load_make_step("setup", H3LP_SETUP, 1500.0f);
@@ -33044,7 +33054,7 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	memcpy(direct.header, made_header, CACHE_HEADER_SIZE);
 	memcpy(header, made_header, CACHE_HEADER_SIZE);
 	direct.tags_room = room;
-	direct.made = TRUE;
+	direct_made_set(TRUE);
 	pthread_mutex_unlock(&direct.lock);
 	platform_log("h3 level: %s: made directly in %.1f s: %ld tags (%ld the kit's), tags %ld KB, BSP %ld KB, bitmaps %ld KB, "
 		"lightmaps %ld KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in memory (%lu KB in %ld blocks of its own), %lu KB in the spill", name,
@@ -33431,7 +33441,7 @@ H3_ALIGN void h3_level_direct_unload_named(char const *name)
 	{
 		platform_log("h3 level: %s: the direct level let go (%lu KB of memory)", direct.name, direct.kept_bytes / 1024);
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 		direct.prepared = FALSE;
 		parts_clear();
 	}
@@ -33686,7 +33696,7 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	if (direct.next.prepared && !strcasecmp(direct.next.name, name) && (!direct.prepared || strcasecmp(direct.name, name)))
 	{
 		direct_ranges_free();
-		direct.made = FALSE;
+		direct_made_set(FALSE);
 		memcpy(direct.header, direct.next.header, CACHE_HEADER_SIZE);
 		snprintf(direct.name, sizeof(direct.name), "%s", direct.next.name);
 		snprintf(direct.maps_directory, sizeof(direct.maps_directory), "%s", direct.next.maps_directory);
@@ -33777,7 +33787,7 @@ int h3_level_direct_keep_load(struct h2_level_keep_reader const *reader, char co
 	memcpy(tags, made, (size_t)tags_size);
 	direct_written_note((unsigned long)tags_size);
 	h3_odst = read32(words + 8) ? TRUE : FALSE;
-	direct.made = TRUE;
+	direct_made_set(TRUE);
 	memcpy(header, direct.header, CACHE_HEADER_SIZE);
 	pthread_mutex_unlock(&direct.lock);
 	/* (what the make staged - put back with the kept level, h2_make_state.h -
