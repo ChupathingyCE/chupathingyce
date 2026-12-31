@@ -2221,6 +2221,7 @@ int h3_menu_basic_draw(void const *bounds);
 int h2_menu_lobby_draw(void const *bounds);
 int h2_menu_lobby_holds_input(void);
 boolean h2_menu_pause_open(void);
+boolean h2_menu_pause_shown(void);
 #endif
 
 /* ---------- the shell: Halo 2's main menu in this engine's main menu's place
@@ -3580,6 +3581,16 @@ int halo2_mode_menu_lobby_shown(void)
 	if (halo2_mode_game() == 3)
 		return h3_menu_basic_shown() || h3_shell_standing_in();
 	return halo2_mode_game() == 2 && (h2_menu_lobby_shown() || h2_menu_shell_standing_in());
+#else
+	return 0;
+#endif
+}
+
+/* (cinematics.c, HALO2_PAUSE_SHOWN) a Halo 2 level's pause is up */
+int halo2_mode_menu_pause_shown(void)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_game() == 2 && h2_menu_pause_shown();
 #else
 	return 0;
 #endif

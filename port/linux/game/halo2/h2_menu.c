@@ -92,6 +92,7 @@ skin's words' height below the one before.
 #include "h2_campaign.h"
 #include "h2_progress.h"
 #include "rasterizer/rasterizer_cinematics.h"
+#include "cutscene/cinematics.h"
 #include "networking/network_game_globals.h"
 #include "saved games/game_state.h"
 #include "h2_scripts.h"
@@ -1381,20 +1382,34 @@ static void h2_menu_video_additions(struct h2_menu_file_screen *screen)
 multiplayer game's GAME MENU: the first-person view's width
 (display.field_of_view), after the row that opens the settings - left and
 right step it, A too, and the view behind the menu follows at once.
-Halo 2 has none: its list is the rows of campaign_pause_screen_create in
-Kirk's Halo 2 decompilation (Continue, Revert, Restart, Controller Settings,
-Save and Quit), whose panel has the room for a sixth */
+Halo 2 has none: its list is the five rows of c_pause_game_list in Kirk's
+Halo 2 decompilation at 4efae55 (pause_game.h:7, e_pause_game_item;
+menu_screens.cpp:883, c_pause_game_list::bind_item_row, 0x231f6c: Continue,
+Revert, Restart Level, Controller Settings, Save and Quit). So the row is
+left off the pause, which stays Halo 2's own: FIELD OF VIEW is in the Delta
+Guide's settings (settings_rows.c). HALO_H2_PAUSE_FIELD_OF_VIEW=1 puts it
+back on the pause */
 #define H2_MENU_FIELD_OF_VIEW_ROW "ark_field_of_view"
 #define H2_MENU_FIELD_OF_VIEW_SETTING "display.field_of_view"
 /* (the widths the settings screens' FIELD OF VIEW offers, settings_rows.c) */
 static short const h2_menu_field_of_view_choices[] = { 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120 };
+
+/* (plain C: tools/test_h2_pause_rows.py) whether the pause gets the row:
+only when asked for, HALO_H2_PAUSE_FIELD_OF_VIEW set and not 0 */
+static boolean h2_menu_pause_field_of_view_wanted(void)
+{
+	char const *setting = getenv("HALO_H2_PAUSE_FIELD_OF_VIEW");
+
+	return setting && setting[0] && strcmp(setting, "0") != 0;
+}
+/* (end of the plain C) */
 
 static void h2_menu_field_of_view_addition(struct h2_menu_file_screen *screen)
 {
 	int config_setting_kind(char const *name);
 	long at, k;
 
-	if (screen->item_count <= 0 || screen->item_count >= H2_MENU_MAXIMUM_ITEMS ||
+	if (!h2_menu_pause_field_of_view_wanted() || screen->item_count <= 0 || screen->item_count >= H2_MENU_MAXIMUM_ITEMS ||
 		config_setting_kind(H2_MENU_FIELD_OF_VIEW_SETTING) < 0)
 	{
 		return;
@@ -11008,6 +11023,12 @@ boolean h2_menu_pause_open(void)
 		return FALSE;
 	if (h2_menu.pause)
 		return TRUE;
+	/* (none during a cutscene, as Halo 2: Kirk's Halo 2 decompilation at
+	4efae55, window_manager_events.cpp:548, window_manager_handle_campaign_event
+	at 0x149366 - START opens the pause only if !cutscene_is_playing(). Its
+	press goes nowhere else there; ui_widget.c's START asks the same first) */
+	if (cinematic_in_progress())
+		return FALSE;
 	h2_menu_load();
 	if (!h2_menu.loaded)
 		return FALSE;
@@ -11044,6 +11065,11 @@ boolean h2_menu_pause_open(void)
 		game_time_set_paused(TRUE);
 	platform_log("h2 pause: %s opened (%ld items)", h2_menu.file->screens[screen].name, h2_menu.file->screens[screen].item_count);
 	return TRUE;
+}
+
+boolean h2_menu_pause_shown(void)
+{
+	return h2_menu.pause;
 }
 
 /* (tests: HALO_TEST_H2_PAUSE, below) the level's pause menu opened and

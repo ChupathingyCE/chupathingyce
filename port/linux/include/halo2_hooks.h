@@ -69,6 +69,13 @@ lobby (lobby_screen.c) not drawn under it */
 #define HALO2_LOBBY_SHOWN() \
 	(__extension__ ({ extern int halo2_mode_menu_lobby_shown(void); halo2_mode_menu_lobby_shown(); }))
 
+/* (cinematics.c cinematic_render) whether a Halo 2 level's pause is up: the
+letterbox's bars not drawn, as Halo 2 leaves them out while a screen is up
+(Kirk's Halo 2 decompilation at 4efae55, cutscene_draw.cpp:138,
+cutscene_draw_overlay at 0x13c780: !window_manager_has_any_screen()) */
+#define HALO2_PAUSE_SHOWN() \
+	(__extension__ ({ extern int halo2_mode_menu_pause_shown(void); halo2_mode_menu_pause_shown(); }))
+
 /* (ui_widget.c, a screen's events) taken by Halo 2's lobby over it */
 #define HALO2_HOOK_UI_HOLD(widget_index, event, controller) \
 	{ extern int halo2_mode_menu_lobby_holds_input(void); \
@@ -692,6 +699,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_HUD_MENU()
 #define HALO2_HOOK_UI_LOBBY(first)
 #define HALO2_LOBBY_SHOWN() 0
+#define HALO2_PAUSE_SHOWN() 0
 #define HALO2_HOOK_UI_HOLD(widget_index, event, controller)
 #define HALO2_HOOK_PAUSE(controller_index, result)
 

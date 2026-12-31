@@ -483,7 +483,8 @@ void cinematic_render(
 {
 	if ((cinematic_globals->show_letterbox ||
 		cinematic_globals->letterbox_amount > 0.0f) &&
-		!ui_widgets_active())
+		!ui_widgets_active() &&
+		!HALO2_PAUSE_SHOWN())
 	{
 		long game_time;
 		long elapsed_ticks;

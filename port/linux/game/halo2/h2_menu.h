@@ -442,6 +442,8 @@ int h2_menu_draw(void);
 Halo 2 level, when its file has one: TRUE then (HALO_H2_PAUSE=0: never -
 this engine's pause screen) */
 boolean h2_menu_pause_open(void);
+/* whether a level's pause is up (the letterbox's bars not drawn over it) */
+boolean h2_menu_pause_shown(void);
 
 /* (game_engine.c game_engine_post_rasterize_post_game) Halo 2's own
 postgame carnage report drawn over a Halo 2 level's game end, when this
