@@ -51,6 +51,9 @@ or were since its map loaded (the game list report leaves such a game out,
 game_engine.c; Delta Stats records it with the bots' lines marked,
 game_events.c) */
 int mpbots_game_has_bots(void);
+/* each player's kills and deaths, a line each in the log ("game over: Johnson (red) 12 kills, 7 deaths"), as a
+multiplayer game ends (game_engine.c), so that a game's score can be read with its bots' skills */
+void mpbots_log_game_over(void);
 /* the network player for bot number `bot_index`: its name, its machine
 (mpbots_machine), controller 0, no team or colour yet */
 void mpbots_network_player(long bot_index, struct network_player *player);

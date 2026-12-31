@@ -1802,6 +1802,33 @@ int mpbots_player_is_bot(long player_index)
 		mpbots_machine_is_bot(player->network_player_data.machine_index);
 }
 
+void mpbots_log_game_over(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!player_data || !player_data->valid)
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		char name[NUMBEROF(player->name) + 1];
+		long index;
+
+		if (player->quit_out_of_game)
+			continue;
+		for (index = 0; index < (long)NUMBEROF(player->name) && player->name[index]; index++)
+			name[index] = player->name[index] < 128 ? (char)player->name[index] : '?';
+		name[index] = 0;
+		if (game_engine_has_teams())
+			platform_log("game over: %s (%s) %d kills, %d deaths", name, player->team_index == 0 ? "red" : "blue",
+				(int)player->statistics.kills[0], (int)player->statistics.deaths);
+		else
+			platform_log("game over: %s %d kills, %d deaths", name, (int)player->statistics.kills[0],
+				(int)player->statistics.deaths);
+	}
+}
+
 int mpbots_game_has_bots(void)
 {
 	struct data_iterator iterator;

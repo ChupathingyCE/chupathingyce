@@ -6952,6 +6952,11 @@ void game_engine_switch_to_postgame(
 		{
 			game_engine_globals.postgame_state = game_engine_mode_postgame_rasterize;
 		}
+#if HALO_MPBOTS
+		/* port: each player's kills and deaths, a line each in the log (port/common/modes/mpbots/game/
+		mpbots.c) */
+		mpbots_log_game_over();
+#endif
 	}
 
 	return;
@@ -7146,6 +7151,11 @@ void game_engine_end_game(
 		game_engine_globals.postgame_timer = 7.0f; HALO2(if (!__extension__ ({ extern boolean h3_hud_messages_level(void); h3_hud_messages_level(); })) /* port: a Halo 3 level's game over is its own event's (h3_hud_messages.c) */)
 		game_engine_play_multiplayer_sound(_multiplayer_sound_game_over);
 		ui_widgets_close_all();
+#if HALO_MPBOTS
+		/* port: each player's kills and deaths, a line each in the log (port/common/modes/mpbots/game/
+		mpbots.c) */
+		mpbots_log_game_over();
+#endif
 	}
 
 	return;
