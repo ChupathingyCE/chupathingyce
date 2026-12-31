@@ -135,6 +135,10 @@ static int match(struct social_match *out, int *serial)
 	out->playlists[0].maximum = 8;
 	snprintf(out->playlists[1].id, sizeof(out->playlists[1].id), "%s", "ffa");
 	snprintf(out->playlists[1].name, sizeof(out->playlists[1].name), "%s", "Free for All");
+	/* (a level the site said for this copy's player, and Halo 2's hopper rules) */
+	out->playlists[1].level = 12;
+	out->playlists[1].required_level = 3;
+	out->playlists[1].always_listed = 1;
 	*serial = 1;
 	return 1;
 }
@@ -252,6 +256,23 @@ int main(void)
 		"Halo 3's presence with its game");
 	CHECK(delta_social_invite_fields(b, sizeof(b), TITLE_HALO2, "church", INVITE) > 0 &&
 		!strcmp(b, "\"to\": \"church\", \"invite\": \"" INVITE "\", \"title\": \"halo2\""), "Halo 2's invite names it");
+	{
+		struct delta_presence_detail detail;
+
+		memset(&detail, 0, sizeof(detail));
+		detail.stage = "playing";
+		detail.difficulty = "legendary";
+		detail.coop = 1;
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO3, &detail) > 0 &&
+			!strcmp(b, ", \"stage\": \"playing\", \"difficulty\": \"legendary\", \"coop\": true"), "Halo 3's presence detail");
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO1, &detail) == 0 && !b[0], "Halo 1 says no detail");
+		detail.map = "Last Resort";
+		CHECK(delta_presence_detail_fields(b, sizeof(b), TITLE_HALO3, &detail) == -1 && !b[0], "a detail that is not a key: none");
+		detail.map = "zanzibar";
+		CHECK(delta_presence_detail_fields(b, 20, TITLE_HALO3, &detail) == -1 && !b[0], "no room: none");
+		CHECK(delta_presence_activity_of("forge") == DELTA_ACTIVITY_FORGE && delta_presence_activity_of("theater") == DELTA_ACTIVITY_THEATER &&
+			!strcmp(delta_presence_activity_words(DELTA_ACTIVITY_FORGE), "Forge"), "Halo 3's Forge and Theater activities");
+	}
 	delta_presence_line(TITLE_HALO2, DELTA_ACTIVITY_CAMPAIGN, text, sizeof(text));
 	CHECK(!strcmp(text, "Project Ark (Halo 2) \xC2\xB7 Campaign"), "a friend's presence line");
 	delta_presence_line(TITLE_HALO1, 0, text, 7);
@@ -333,11 +354,24 @@ int main(void)
 			"no line when it joins");
 		CHECK(delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "lockout") &&
 			delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "zanzibar"), "a measured map: both sets join");
-		CHECK(!delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "containment"), "a map the Xbox never had: refused");
+		CHECK(delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "containment"), "a map pack's map: both sets join");
+		CHECK(!delta_content_other_set_playable(TITLE_HALO2, mcc, xbox, "needle") &&
+			!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, "street_sweeper"), "a map the Xbox never had: refused");
 		CHECK(!delta_content_other_set_playable(TITLE_HALO2, other_map, mcc, "lockout") &&
 			!delta_content_other_set_playable(TITLE_HALO2, mcc, mcc, "lockout"), "the same set: the plain check");
-		CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 1, 1),
-			"guardian"), "Halo 3: not yet");
+		{
+			unsigned long x360 = delta_content_identity(DELTA_CONTENT_KIND_XBOX360, 0x1234, 0x56);
+
+			CHECK(delta_content_other_set_playable(TITLE_HALO3, mcc, x360, "guardian") &&
+				delta_content_other_set_playable(TITLE_HALO3, x360, mcc, "riverworld"), "Halo 3: a measured map, both sets join");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, mcc, x360, "sandbox"), "Halo 3: a map the 360 files lack: refused");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, x360, mcc, "cyberdyne"),
+				"Halo 3: a map whose pieces are made in another order: refused");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, xbox, mcc, "guardian"),
+				"Halo 3: Halo 2's Xbox kind is no Halo 3 set");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO2, x360, mcc, "lockout"), "Halo 2: the 360's kind is no Halo 2 set");
+			CHECK(!delta_content_other_set_playable(TITLE_HALO3, x360, x360, "guardian"), "Halo 3: the same set: the plain check");
+		}
 		CHECK(!delta_content_other_set_playable(TITLE_HALO2, xbox, mcc, NULL), "no map named: refused");
 		CHECK(delta_content_map_sets(TITLE_HALO2, "ts", text, sizeof(text)) == DELTA_SERVICE_NOT_YET, "map sets: not yet");
 	}
@@ -509,6 +543,12 @@ int main(void)
 		}
 	}
 
+	/* ---------- one profile on two machines: the site's refusal, as it says it */
+	CHECK(!strcmp(social_party_refusal("other_machine", 409), "You're playing on another machine."),
+		"a party refused for the other machine");
+	CHECK(!strcmp(social_party_action_refusal("invite", "other_machine", 409), "You're playing on another machine."),
+		"an invite refused for the other machine");
+
 	/* ---------- playlists */
 	{
 		struct delta_playlist rows[DELTA_PLAYLISTS_MOST];
@@ -527,6 +567,25 @@ int main(void)
 		CHECK(!strcmp(text, "H2 Team Slayer"), "the dedicated server's playlist first");
 		fake_lobby = "";
 		CHECK(delta_playlists_search(TITLE_HALO2, "ts", 1) == DELTA_SERVICE_NOT_YET, "search: not yet");
+		CHECK(delta_playlists_list(TITLE_HALO1, rows, DELTA_PLAYLISTS_MOST) == 2 && rows[1].level == 12 &&
+			rows[1].required_level == 3 && rows[1].always_listed && !rows[0].level && !rows[0].required_level,
+			"a playlist's level and hopper rules, as the site said them");
+	}
+
+	/* ---------- ranks: this copy's own level, as the playlists say it */
+	{
+		struct delta_rating rating;
+
+		CHECK(delta_ratings_get(TITLE_HALO1, "ffa", 0, &rating) == DELTA_SERVICE_OK && rating.level == 12 &&
+			rating.title == TITLE_HALO1, "this copy's level in a playlist");
+		CHECK(delta_ratings_get(TITLE_HALO1, "team_slayer", 0, &rating) == DELTA_SERVICE_NOT_YET && !rating.level,
+			"a playlist with no level yet: no rank");
+		CHECK(delta_ratings_get(TITLE_HALO1, "nope", 0, &rating) == DELTA_SERVICE_NOT_YET, "no such playlist");
+		CHECK(delta_ratings_get(TITLE_HALO1, "ffa", 7, &rating) == DELTA_SERVICE_NOT_YET && !rating.level,
+			"another player's: not yet");
+		CHECK(delta_ratings_best(TITLE_HALO1, text, sizeof(text)) == 12 && !strcmp(text, "Free for All"),
+			"the best level, and where");
+		CHECK(delta_ratings_best(TITLE_HALO2, text, sizeof(text)) == 0 && !text[0], "another title's: none");
 	}
 
 	/* ---------- the services not built yet */

@@ -673,6 +673,11 @@ static struct
 	/* (the silenced SMG every Halo 3 map holds and some place: the SMG's
 	type - its weap's label is "smg" -, its own model, values and graph) */
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "smg" },
+	/* (the Collection's later weapons its Forge palettes name: the Automag, a pistol of its own model and values on
+	the kit's pistol with the Magnum's type; the Golf Club, a melee weapon - its melee lunges, its label its class's -
+	on the kit's plasma pistol as the gravity hammer is) */
+	{ "automag", "objects\\weapons\\pistol\\automag\\automag", "weapons\\pistol\\pistol", FALSE, FALSE, "hp" },
+	{ "golf_club", "objects\\levels\\dlc\\shared\\golf_club\\golf_club", "weapons\\plasma pistol\\plasma pistol", FALSE, TRUE, "hammer" },
 };
 
 /* the first-person animations' names (Halo 2's state, this engine's slot) */
@@ -2088,7 +2093,7 @@ H2_ALIGN static short h2w_meter_shader_made(struct build *build, long shader_tag
 	}
 	swizzle_into(pixels, argb, w, h, 4);
 	free(argb);
-	snprintf(path, sizeof(path), "h2\\bitmaps\\%s meter", tag_short_name(h2_cache_tag_name(cache, shader_tag)));
+	snprintf(path, sizeof(path), "h2\\bitmaps\\%s meter", h2_made_tag_name(cache, shader_tag));
 	b = bitmap_made(build, path, w, h, 11, 0, 0, pixels, (unsigned long)w * h * 4);
 	if (b == NONE)
 		return NONE;
@@ -2392,9 +2397,9 @@ H2_ALIGN static short h2w_plasma_masked_made(struct build *build, long shader_ta
 	swizzle_into(pixels, rgba, w, h, 4);
 	free(rgba);
 	if (current)
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", tag_short_name(h2_cache_tag_name(cache, mask)), current_colour);
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow %06lx", h2_made_tag_name(cache, mask), current_colour);
 	else
-		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow", tag_short_name(h2_cache_tag_name(cache, mask)));
+		snprintf(path, sizeof(path), "h2\\bitmaps\\%s glow", h2_made_tag_name(cache, mask));
 	b = bitmap_made(build, path, w, h, 11, 0, 0, pixels, (unsigned long)w * h * 4);
 	if (b == NONE)
 		return NONE;
