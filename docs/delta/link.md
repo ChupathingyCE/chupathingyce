@@ -518,7 +518,7 @@ and no key.
 | `POST /v1/session/devices {}` | The profile page, signed in (a page the game opened may read it) | `{"devices", "legacy_key"}` |
 | `POST /v1/session/devices/revoke {"device_id"}` | The page, a password session | `{"ok", "devices"}`; 404 for another account's |
 | `POST /v1/session/devices/rename {"device_id", "name"}` | The page, a password session | `{"ok", "devices"}` |
-| `POST /v1/session/devices/signout_all {"auth", "code"?}` | The page, with the password (and the two-step code) | `{"ok", "revoked", "devices"}`: every device revoked and every other session of the account ended; consoles are unlinked, computers' copies aren't |
+| `POST /v1/session/devices/signout_all {"auth", "code"?}` | The page, with the password (and the two-step code, if the account has it on) | `{"ok", "revoked", "devices"}`: every device revoked and every other session of the account ended; consoles are unlinked, computers' copies aren't |
 | `POST /v1/identity/devices {}` | A device's token (`profile`) | `{"devices"}` |
 | `POST /v1/identity/device/revoke {"device_id"}` | A device's token (`devices`) | `{"ok", "devices"}`; 409 `{"this": true}` for itself (it signs out instead); 404 for a console (the site revokes those) |
 | `POST /v1/game/profile` | As before | `"devices"` beside `"copies"`, without `"build"`, at most 16, cut to fit like the rest |
@@ -600,7 +600,7 @@ stops a device, and nobody is locked out:
   account none of whose copies ever used the key from a game, shown as
   "Not used"). The profile page has it under
   Account and security, and the admin page shows it. Off is also how a
-  leaked key is turned off; On takes the password (and the two-step code)
+  leaked key is turned off; On takes the password (and the two-step code, if the account has it on)
   like any change. Any change that turns the key back on is mailed.
 - The profile page no longer offers Install in game, Copy key link or
   Download for Xbox. The `halo://key/` handler, `/v1/session/console_key`
