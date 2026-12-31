@@ -655,10 +655,11 @@ What we know is different from OpenGL:
   own Vulkan renderer to test. See
   [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan).
 
-If OpenGL crashes or stutters on Linux with Mesa drivers, try
-`gl_buffer_ring = true` under `[display]` (`HALO_GL_BUFFER_RING=true` for one
-run). It reuses three buffers for each frame's vertices instead of asking
-the driver for a new one every frame. It's off by default while we test it.
+OpenGL reuses three buffers for each frame's vertices instead of asking
+the driver for a new one every frame (`gl_buffer_ring` under `[display]`,
+on by default since 0.9.3c). If OpenGL draws wrong or stutters after
+0.9.3c, try `gl_buffer_ring = false` (`HALO_GL_BUFFER_RING=false` for one
+run) and tell us.
 
 Tell us how it runs. Post in the Discord with your system and graphics card,
 and what looks wrong or slow next to OpenGL. Send your logs too: see
