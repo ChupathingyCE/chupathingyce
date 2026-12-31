@@ -192,11 +192,14 @@ renderers, until they have been checked on phones.
   it at 0x84400000, both only with the mode on) and which games it joins
   and hosts.
 - `port/linux/src/halo2_files.c`: where the player's files are.
-- `port/linux/game/halo2/`: Project Ark's Halo 2 units, as they are, built
-  only with `HALO_HALO2` (`configure.py --halo2`; off by default, and without it
-  every unit of the game is as it was). `h2_port.h` is force-included
-  ahead of each and gives what they took from Ark's engine; it routes what
-  they write to `h2_memory_files.c`, which keeps it in memory.
+- `port/linux/game/halo2/`: Halo 2's units (Project Ark's, and ours built on
+  them), built only with `HALO_HALO2` (`configure.py --halo2`; off by default,
+  and without it every unit of the game is as it was). The folders beside it:
+  `halo3/` (Halo 3's units, `h3_`), `titles/` (what Halo 2 and Halo 3 share,
+  and the title rules the game types read) and `reach/` (Reach's map reader).
+  `titles/h2_port.h` is force-included ahead of each Halo 2 unit and gives what
+  they took from Ark's engine; it routes what they write to
+  `titles/h2_memory_files.c`, which keeps it in memory.
 - The engine's calls into the mode are each behind `#ifdef HALO_HALO2`
   (`tools/test_halo2_mode.py`).
 - Switches for checking a rule against the one before it:
