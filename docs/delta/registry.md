@@ -399,6 +399,7 @@ A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`,
 | 4 | 0.9.3a: a Halo 3 host with no frame pass makes the same effects' sheets as its joiner (`h3_effects.inc`) |
 | 5 | Halo 3's equipment message carries the host's grenade detonations and their things' ends (`h3_grenades.c`) |
 | 6 | Kept for a cross-set change that needs one; not taken yet |
+| 7 | 0.9.3c: Halo 2's level builders after the 0.9.3b candidate (effects' damage parts, attached systems, accelerations, scenario lights, animation events, codec 2), so a test copy at stamp 5 can't join a 0.9.3c host |
 
 ### Mode kinds
 
