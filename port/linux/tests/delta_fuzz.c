@@ -550,6 +550,31 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 			}
 		}
 		{
+			static struct delta_wire_unit_extras extras;
+			static unsigned char again[DELTA_WIRE_MAXIMUM_DATAGRAM];
+
+			/* (what was read writes again, and reads back the same) */
+			if (delta_wire_read_unit_extras(data + DELTA_WIRE_HEADER_SIZE, header.length, &extras))
+			{
+				static struct delta_wire_unit_extras extras_again;
+				int written;
+
+				if (extras.count > DELTA_WIRE_MAXIMUM_UNIT_EXTRAS ||
+					(extras.count && (extras.entries[extras.count - 1].flags & ~DELTA_WIRE_UNIT_EXTRA_FLAGS)))
+				{
+					__builtin_trap();
+				}
+				written = delta_wire_write_unit_extras(again, 1, &extras);
+				if (!written || !delta_wire_read_unit_extras(again + DELTA_WIRE_HEADER_SIZE, written - DELTA_WIRE_HEADER_SIZE,
+						&extras_again) || extras_again.count != extras.count ||
+					(extras.count && memcmp(&extras.entries[extras.count - 1], &extras_again.entries[extras.count - 1],
+						sizeof(extras.entries[0]))))
+				{
+					__builtin_trap();
+				}
+			}
+		}
+		{
 			static struct delta_wire_unit_vitals vitals;
 			static struct delta_wire_object_names names;
 			const unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;

@@ -310,6 +310,13 @@ enum delta_capability_2
 	agreed to it, every changed one when it first agrees (a late joiner). A
 	machine without it has each object's looks as the host made it */
 	_delta_capability_2_mp_looks = 6,
+	/* (39) Halo 1 units' extras (docs/delta/peer.md, Unit extras): the host
+	sends what of each player's unit and the weapon in its hand the game's
+	own messages leave out (UNIT_EXTRAS: its flashlight, the weapon's heat
+	and whether it overheated) to each client that agreed to it, all of it
+	when it first agrees. A machine without it has them as its own copy of
+	the player's input made them */
+	_delta_capability_2_unit_extras = 7,
 
 	NUMBER_OF_DELTA_CAPABILITIES_2
 };

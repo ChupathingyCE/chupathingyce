@@ -176,6 +176,7 @@ network_test_update, which does nothing there */
 #include "items/weapons.h"
 #include "game/game_engine_slayer.h" /* a Gun Game's scores, logged */
 #include "items/weapon_definitions.h"
+#include "items/weapon_datum_flags.h" /* (debug.network_test_extras: a weapon's overheated bit) */
 #include "items/projectile_definitions.h"
 #include "items/items.h"
 #include "objects/damage.h"
@@ -361,6 +362,12 @@ static struct
 	real looks_interval;
 	long looks_logged_second;
 	long looks_changed_time;
+	/* debug.network_test_extras: the interval, the second last logged, the
+	time last changed and how many times */
+	real extras_interval;
+	long extras_logged_second;
+	long extras_changed_time;
+	long extras_changes;
 	/* debug.network_test_shots */
 	boolean shots;
 	long spawns_logged_time;
@@ -632,6 +639,10 @@ static void network_test_read_settings(
 	network_test.looks_interval = (real)config_real("debug.network_test_looks");
 	network_test.looks_logged_second = NONE;
 	network_test.looks_changed_time = NONE;
+	network_test.extras_interval = (real)config_real("debug.network_test_extras");
+	network_test.extras_logged_second = NONE;
+	network_test.extras_changed_time = NONE;
+	network_test.extras_changes = 0;
 	network_test.shots = config_boolean("debug.network_test_shots") != 0;
 	network_test.spawns_logged_time = NONE;
 	network_test.bomb_interval = (real)config_real("debug.network_test_bomb");
@@ -1769,6 +1780,65 @@ static void network_test_looks(
 			(signed char)permutations[1], (signed char)permutations[2], (signed char)permutations[3],
 			(signed char)permutations[4], (signed char)permutations[5], (signed char)permutations[6],
 			(signed char)permutations[7]);
+	}
+}
+
+/* debug.network_test_extras: each second every machine logs each player's
+flashlight and the heat of the weapon in its hand ("network test: extras
+<game time> <player> <light 0 or 1> <heat> <overheated 0 or 1>"), and every
+that many seconds the host turns each player's flashlight the other way and
+heats each one's weapon to 0.95 (the host's own change, which no player's
+input carries: a lost press, or what a late joiner never saw), for the
+machines' to be compared (Delta's unit_extras) */
+static void network_test_extras(
+	void)
+{
+	long time = game_time_get();
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (network_test.mode == _network_test_host &&
+		(network_test.extras_changed_time == NONE || time < network_test.extras_changed_time ||
+			time - network_test.extras_changed_time >= (long)(network_test.extras_interval * TICKS_PER_SECOND)))
+	{
+		network_test.extras_changed_time = time;
+		network_test.extras_changes++;
+		data_iterator_new(&iterator, player_data);
+		while ((player = data_iterator_next(&iterator)) != NULL)
+		{
+			struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+			long weapon_index;
+
+			if (!unit)
+				continue;
+			unit_set_desired_flashlight_state(player->unit_index,
+				!TEST_FLAG(unit->unit.flags, _unit_integrated_light_on_bit));
+			weapon_index = unit->unit.current_weapon_index >= 0 ?
+				unit_inventory_get_weapon(player->unit_index, unit->unit.current_weapon_index) : NONE;
+			if (weapon_index != NONE && weapon_try_and_get(weapon_index))
+				weapon_get(weapon_index)->weapon.heat = 0.95f;
+		}
+		platform_log("network test: extras changed %ld", time);
+	}
+	if (time / TICKS_PER_SECOND == network_test.extras_logged_second)
+		return;
+	network_test.extras_logged_second = time / TICKS_PER_SECOND;
+	data_iterator_new(&iterator, player_data);
+	while ((player = data_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+		struct weapon_datum *weapon = NULL;
+		long weapon_index;
+
+		if (!unit)
+			continue;
+		weapon_index = unit->unit.current_weapon_index >= 0 ?
+			unit_inventory_get_weapon(player->unit_index, unit->unit.current_weapon_index) : NONE;
+		if (weapon_index != NONE)
+			weapon = weapon_try_and_get(weapon_index);
+		platform_log("network test: extras %ld %ld %d %.3f %d", time, (long)iterator.absolute_index,
+			TEST_FLAG(unit->unit.flags, _unit_integrated_light_on_bit) ? 1 : 0, weapon ? (double)weapon->weapon.heat : 0.0,
+			weapon && TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit) ? 1 : 0);
 	}
 }
 
@@ -3254,6 +3324,8 @@ void network_test_update(
 			network_test_devices();
 		if (network_test.looks_interval > 0.0f)
 			network_test_looks();
+		if (network_test.extras_interval > 0.0f)
+			network_test_extras();
 		if (network_test.pickup_time > 0.0f)
 		{
 			long pickup_time = (long)(network_test.pickup_time * TICKS_PER_SECOND);

@@ -1244,6 +1244,9 @@ int delta_peer_protocol(void)
 		as co-op's does, a client follows them, network_coop.c) */
 		local.capabilities_2 |= (delta_u32)1 << _delta_capability_2_mp_devices;
 		local.capabilities_2 |= (delta_u32)1 << _delta_capability_2_mp_looks;
+		/* (Halo 1 units' extras: a host sends its players' flashlights and
+		weapons' heat, a client takes them, network_objects.c) */
+		local.capabilities_2 |= (delta_u32)1 << _delta_capability_2_unit_extras;
 #ifndef HALO_CONSOLE_NO_GUIDE
 		/* (a party's tag: the Guide's party says it to the host, and a host
 		keeps a party on one team where it can, party_teams.c) */
@@ -2823,6 +2826,28 @@ void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client
 {
 	delta_peer_protocol();
 	delta_peer_set_grenades_client(&delta_game.peer, client);
+}
+
+/* ---------- units' extras (port/linux/game/network_objects.c) */
+
+int delta_peer_game_extras_clients(void)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_extras_clients(&delta_game.peer);
+}
+
+int delta_peer_game_send_unit_extras(int machine_index, const struct delta_wire_unit_extras *extras)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_unit_extras(&delta_game.peer, machine_index, extras);
+}
+
+void delta_peer_game_set_extras_client(const struct delta_peer_extras_client *client)
+{
+	delta_peer_protocol();
+	delta_peer_set_extras_client(&delta_game.peer, client);
 }
 
 /* ---------- the Shadowrun game type's (port/linux/game/shadowrun_network.c) */

@@ -671,6 +671,16 @@ long delta_peer_game_host_agreed_2(void);
 long delta_peer_game_host_agreed_2(void) { return 1; }
 long delta_peer_game_machine_agreed_2(void);
 long delta_peer_game_machine_agreed_2(void) { return 1; }
+long delta_peer_game_extras_clients(void);
+long delta_peer_game_extras_clients(void) { return 0; }
+long delta_peer_game_send_unit_extras(void);
+long delta_peer_game_send_unit_extras(void) { return 0; }
+long delta_peer_game_set_extras_client(void);
+long delta_peer_game_set_extras_client(void) { return 0; }
+long unit_get_local_player_index(void);
+long unit_get_local_player_index(void) { return -1; }
+long unit_set_desired_flashlight_state(void);
+long unit_set_desired_flashlight_state(void) { return 0; }
 long halo2_mode_active(void);
 long halo2_mode_active(void) { return 0; }
 long network_test_note_shot(void);

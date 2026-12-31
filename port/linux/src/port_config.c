@@ -3075,6 +3075,12 @@ static const struct config_setting config_settings[] =
 		"each second, and every this many seconds the host gives each vehicle's\n"
 		"first region of several permutations its next, for the machines' looks\n"
 		"to be compared. 0 never does." },
+	{ "debug.network_test_extras", _config_real, "0.0", "HALO_NETWORK_TEST_EXTRAS", _environment_value,
+		_platform_all,
+		"In a test game, each machine logs each player's flashlight and weapon\n"
+		"heat each second, and every this many seconds the host turns every\n"
+		"player's flashlight the other way and heats every one's weapon, for the\n"
+		"machines' to be compared. 0 never does." },
 	{ "debug.network_test_shots", _config_boolean, "false", "HALO_NETWORK_TEST_SHOTS", _environment_value,
 		_platform_all,
 		"In a test game, each machine logs every round it fires, as the shots'\n"
