@@ -26590,6 +26590,22 @@ H2_ALIGN static boolean level_make(
 	Those a player's unit plays too first - a multiplayer level's every
 	unit is a player's -, then the rest while there is room.
 	HALO_H2_ANIMATION_SOUNDS_OLD=1: none) */
+	/* (and first the devices' position animations' - a lift's, a gate's:
+	h2_scripts.c's h2_device_animation_events plays them) */
+	if (!getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+	{
+		long sounds[64], count, k, i, found = 0, carried = 0, before = h2w.sound_count;
+
+		for (i = 0; i < build->object_count; i++)
+		{
+			count = build->objects[i].anim ? h2_objanim_animation_sound_tags(build->objects[i].anim, build->cache, sounds, 64) : 0;
+			found += count;
+			for (k = 0; k < count; k++)
+				carried += h2w_sound(build->cache, sounds[k]) != NONE;
+		}
+		platform_log("h2 level: the devices' animations play %ld sounds, %ld of them the weapons' (%ld new, %ld of %d)", found,
+			carried, h2w.sound_count - before, h2w.sound_count, (int)H2W_MAXIMUM_SOUNDS);
+	}
 	if (bipeds && !getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
 	{
 		long sounds[256], count, k, carried = 0, before = h2w.sound_count, pass;

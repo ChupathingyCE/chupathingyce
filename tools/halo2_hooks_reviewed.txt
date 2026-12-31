@@ -114,8 +114,11 @@ source/camera/following_camera.c 2371144049295ddb
 source/camera/following_camera.c 6ff46f03cf6e8d35
 source/camera/following_camera.c e8dccea12082d6fa
 source/camera/observer.c 7ef141d8bb95299c
+source/devices/device_machines.c 0771298513f947e1
+source/devices/device_machines.c 0c06f3574542bf86
 source/devices/device_machines.c 2b49562788eb6a1e
 source/devices/device_machines.c 6535871b2c7eba96
+source/devices/device_machines.c a9ec79589d7e31d2
 source/devices/device_machines.c d3268d77813c3746
 source/devices/device_machines.c dd6fc039af3a02d2
 source/devices/device_machines.c f1dee2d9e1acbff7
@@ -124,6 +127,7 @@ source/devices/device_machines.c fdd6696d43660737
 source/devices/devices.c 1a41d7ea3d980952
 source/devices/devices.c 5162910a3bfbac03
 source/devices/devices.c 571f868f68fdffbe
+source/devices/devices.c 69277b2c24978d22
 source/devices/devices.c a1e3c9e5d0439757
 source/devices/devices.c a9ffedc5e044268a
 source/devices/devices.c b93ebee5d821f862

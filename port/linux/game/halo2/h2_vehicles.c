@@ -1445,7 +1445,8 @@ from the opening's first frame (the shut hatch), so the vehicle's object
 overlay plays it over whatever pose it has (objects.c: rotation overlay
 times base, translation added), its frame the hatch function (D out,
 h2_vehicles_write) */
-H2_ALIGN static void h2v_hatch_make(struct h2w_graph *graph, struct h2v_vehicle *v, struct h2w_samples const *base, long piece)
+H2_ALIGN static void h2v_hatch_make(struct h2w_graph *graph, struct h2v_vehicle *v, struct h2w_samples const *base, long piece,
+	long jmad, long index)
 {
 	struct h2w_samples o;
 	struct h2w_animation *a;
@@ -1498,6 +1499,13 @@ H2_ALIGN static void h2v_hatch_make(struct h2w_graph *graph, struct h2v_vehicle 
 		a->slot = NONE;
 		a->sound = a->graph_sound = NONE;
 		a->second_key_frame = NONE;
+		/* (the Halo 2 animation it was made from, its source in the made
+		overlay's unused translation words: the hatch plays the sound events of
+		"combat:opening" and "combat:closing" as Halo 2 plays them,
+		h2_vehicle_boost.c h2vb_hatch_update) */
+		a->h2_events = jmad != NONE && !getenv("HALO_H2_ANIMATION_SOUNDS_OLD");
+		a->h2_jmad = jmad;
+		a->h2_index = (short)index;
 		v->has_screen[graph->animation_count] = FALSE;
 		v->hatches[v->hatch_count++] = (short)graph->animation_count;
 		graph->animation_count++;
@@ -1700,9 +1708,32 @@ H2_ALIGN static struct h2w_graph *h2v_graph_make(struct build *build, struct h2v
 			{
 				boolean closing = !strcmp(h2_name, "combat:closing");
 
+				/* (both one's sound events' sounds the weapons' too - the canopy's
+				and the hatches' opening and closing: h2_sound.c plays them by
+				the level's tags) */
+				if (!getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+				{
+					long event_count, sound_count, e2;
+					unsigned long events, sound_references;
+
+					if (h2_cache_block(cache, entry + H2W_JMAD_FIELD(cache, 0x48), 8, &event_count, &events) &&
+						h2_cache_block(cache, t.address + 0x14, 0xC, &sound_count, &sound_references))
+					{
+						for (e2 = 0; e2 < event_count; e2++)
+						{
+							short reference = h2w_read_short(cache, events + 8 * (unsigned long)e2);
+							unsigned char const *q = reference >= 0 && reference < sound_count ?
+								h2_cache_at(cache, sound_references + 0xC * (unsigned long)reference, 8) : NULL;
+
+							if (q)
+								h2w_sound(cache, h2_cache_tag_from_handle(cache, read32(q + 4)));
+						}
+					}
+				}
+
 				if (closing ? starts_at_rest && !v->physics.has_hatch && !getenv("HALO_H2_HATCH_OLD") : v->physics.has_hatch != 2)
 				{
-					h2v_hatch_make(graph, v, &kept, p);
+					h2v_hatch_make(graph, v, &kept, p, jmad, i);
 					if (v->physics.has_hatch && closing)
 						v->physics.has_hatch = 2;
 					platform_log("h2 vehicles: %s: its hatch the %s's overlay (%s at rest)", v->name, h2_name,

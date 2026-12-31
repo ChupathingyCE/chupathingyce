@@ -6679,12 +6679,17 @@ origin with none or no such marker -, skipped on a unit a player controls
 unless its entry is flagged for players (bit 0); an effect on the object. A
 first-person weapon plays its sounds on the weapon (first_person_weapon_sound_event,
 @0x166cd1, first_person_users.cpp:617), each slot those of its hand. Neither
-of the units' channels plays the entries flagged for a weapon's hand, and this
-engine plays forwards only: the entries flagged backwards-only never.
+of the units' channels plays the entries flagged for a weapon's hand, and a
+unit's or a first-person weapon's animation plays forwards only: the entries
+flagged backwards-only never. A device's position animation plays both ways
+- a door closing runs it backwards (Kirk's device_advance_tick, @0x106790,
+devices.cpp:1359-1490) -, its backwards-only entries then, its forwards-only
+ones not.
 
 This engine's animations made of Halo 2's keep where they came from - the
 jmad and its place - in their unused words (titles/h2_animation.c for the
-bipeds, h2_weapons.c for the first-person weapons); the events are read from
+bipeds, h2_weapons.c for the first-person weapons and the vehicles,
+h2_objanim.c for the devices); the events are read from
 the map once per animation and kept here for the level. A sound is played by
 the level's tag for it: its own sound\h2\<name> (h2_weapons.c makes one for
 each first-person animation's events), else a stand-in whose table row plays
@@ -6704,6 +6709,7 @@ enum
 	GRAPH_ENTRY_PLAYS_FOR_OFFHAND = 2,
 	GRAPH_ENTRY_PLAYS_FOR_PRIMARY = 4,
 	GRAPH_ENTRY_PLAYS_ONLY_IN_FIRST_PERSON = 8,
+	GRAPH_ENTRY_PLAYS_ONLY_FORWARDS = 0x10,
 	GRAPH_ENTRY_PLAYS_ONLY_BACKWARDS = 0x20,
 	/* (an event's tag not looked for yet) */
 	ANIMATION_EVENT_UNRESOLVED = -2
@@ -6718,6 +6724,7 @@ static struct
 		long jmad;
 		short index;
 		short first, count;
+		short frame_count;        /* (Halo 2's frames: a device's position is a ratio of them) */
 	} entries[ANIMATION_EVENT_ENTRIES];
 	struct
 	{
@@ -6807,6 +6814,7 @@ static long animation_events_read(long jmad, short index)
 	h2_cache_block(cache, t.address + 0x14, 0xC, &sound_count, &sounds);
 	h2_cache_block(cache, t.address + 0x1C, 0xC, &effect_count, &effects);
 	entry = animations + layout->animation_size * (unsigned long)index;
+	h2_animation_events.entries[slot].frame_count = (short)(h2_cache_read32(cache, entry + 0x14) & 0xFFFF);
 	if (sound_count > 0 && h2_cache_block(cache, entry + h2_map_source_animation_field(cache, 0x48), 8, &count, &events))
 	{
 		for (e = 0; e < count && made < ANIMATION_EVENTS_PER_ANIMATION && h2_animation_events.event_count < ANIMATION_EVENTS; e++)
@@ -6889,9 +6897,10 @@ static long animation_event_sound_tag(char const *h2_name)
 	return tag_index;
 }
 
-/* an animation of a graph's Halo 2 source: the jmad and its place (a unit's
-graph keeps them in the unused rotation words, a first-person weapon's in
-the unused translation words) */
+/* an animation of a graph's Halo 2 source: the jmad and its place (a
+biped's graph keeps them in the unused rotation words - titles/h2_animation.c
+-, a device's too - h2_objanim.c -, a graph h2_weapons.c makes - a
+first-person weapon's, a vehicle's hatch - in the unused translation words) */
 static boolean animation_source(long animation_graph_index, short animation_index, int kind, long *jmad, short *index)
 {
 	struct animation_graph const *graph;
@@ -6904,7 +6913,8 @@ static boolean animation_source(long animation_graph_index, short animation_inde
 	if (!graph || animation_index >= graph->animations.count)
 		return FALSE;
 	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
-	words = kind == H2_SOUND_ANIMATION_UNIT ? animation->unused_rotation : animation->unused_translation;
+	words = kind == H2_SOUND_ANIMATION_FIRST_PERSON || kind == H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND ||
+		kind == H2_SOUND_ANIMATION_VEHICLE ? animation->unused_translation : animation->unused_rotation;
 	if (((unsigned long)words[1] >> 16) != 0x6832UL)
 		return FALSE;
 	*jmad = words[0];
@@ -6923,27 +6933,63 @@ boolean h2_sound_animation_has_events(
 	return animation_source(animation_graph_index, animation_index, kind, &jmad, &index);
 }
 
-long h2_sound_animation_events(
+/* (the log's) a made animation's name */
+static char const *animation_name(long animation_graph_index, short animation_index)
+{
+	struct animation_graph const *graph = animation_graph_definition_get(animation_graph_index);
+
+	return TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation)->name;
+}
+
+/* whether an event at frame (Halo 2's) is played as playback goes from
+frame_a to frame_b, on kind's channel, and why not - Kirk's
+animation_events_dispatch (@0x1c7450, animation_playback_sampling.cpp:527-
+676): the events from the lower frame up to, not including, the higher; an
+entry flagged for a weapon's hand on that hand's channel alone (a unit's or
+a device's channel is neither's); a forwards-only entry not played
+backwards (frame_a above frame_b), a backwards-only one not forwards */
+static boolean animation_event_crossed(short frame, unsigned short flags, real frame_a, real frame_b, int kind, char const **why)
+{
+	real lower = frame_a > frame_b ? frame_b : frame_a;
+	real upper = frame_a > frame_b ? frame_a : frame_b;
+
+	*why = NULL;
+	if (!((real)frame >= lower && upper > (real)frame))
+		return FALSE;
+	if ((flags & GRAPH_ENTRY_PLAYS_FOR_OFFHAND) && kind != H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND)
+		*why = "the offhand's";
+	else if ((flags & GRAPH_ENTRY_PLAYS_FOR_PRIMARY) && kind != H2_SOUND_ANIMATION_FIRST_PERSON)
+		*why = "the primary weapon's";
+	else if ((flags & GRAPH_ENTRY_PLAYS_ONLY_FORWARDS) && frame_a > frame_b)
+		*why = "forwards only";
+	else if ((flags & GRAPH_ENTRY_PLAYS_ONLY_BACKWARDS) && frame_b > frame_a)
+		*why = "backwards only";
+	return TRUE;
+}
+
+static char const *animation_kind_name(int kind)
+{
+	return kind == H2_SOUND_ANIMATION_UNIT ? "unit" : kind == H2_SOUND_ANIMATION_FIRST_PERSON ? "first person" :
+		kind == H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND ? "first person offhand" : kind == H2_SOUND_ANIMATION_VEHICLE ? "vehicle" : "device";
+}
+
+/* the sound events crossed from frame_a to frame_b played on the object
+(Kirk's object_play_animation_event, @0xbf600, machine_object_type.cpp:794;
+a first-person weapon's first_person_weapon_sound_event, @0x166cd1,
+first_person_users.cpp:617) */
+static long animation_sounds_play(
 	long object_index,
-	long animation_graph_index,
-	short animation_index,
-	short frame_index,
+	char const *animation_name,
+	long slot,
+	real frame_a,
+	real frame_b,
 	int kind,
 	long *sound_tag)
 {
-	struct h2_cache *cache;
-	long jmad, slot, e, played = NONE;
-	short index;
+	struct h2_cache *cache = h2_animation_events.cache;
+	long e, played = NONE;
 	char const *why;
 
-	if (sound_tag)
-		*sound_tag = NONE;
-	if (!animation_source(animation_graph_index, animation_index, kind, &jmad, &index) ||
-		(slot = animation_events_read(jmad, index)) == NONE || !object_try_and_get(object_index))
-	{
-		return NONE;
-	}
-	cache = h2_animation_events.cache;
 	for (e = h2_animation_events.entries[slot].first;
 		e < h2_animation_events.entries[slot].first + h2_animation_events.entries[slot].count; e++)
 	{
@@ -6952,20 +6998,15 @@ long h2_sound_animation_events(
 		char const *h2_name;
 		long sound = NONE;
 
-		if (h2_animation_events.events[e].kind != ANIMATION_EVENT_SOUND || h2_animation_events.events[e].frame != frame_index)
+		if (h2_animation_events.events[e].kind != ANIMATION_EVENT_SOUND ||
+			!animation_event_crossed(h2_animation_events.events[e].frame, flags, frame_a, frame_b, kind, &why))
+		{
 			continue;
-		why = NULL;
-		/* (Kirk's animation_events_dispatch: a hand's entries on that hand's
-		channel alone, a backwards-only entry not played forwards) */
-		if (flags & GRAPH_ENTRY_PLAYS_ONLY_BACKWARDS)
-			why = "backwards only";
-		else if ((flags & GRAPH_ENTRY_PLAYS_FOR_OFFHAND) && kind != H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND)
-			why = "the offhand's";
-		else if ((flags & GRAPH_ENTRY_PLAYS_FOR_PRIMARY) && kind != H2_SOUND_ANIMATION_FIRST_PERSON)
-			why = "the primary weapon's";
+		}
 		/* (object_play_animation_event: a unit a player controls plays the
-		entries flagged for players alone) */
-		else if (kind == H2_SOUND_ANIMATION_UNIT && !(flags & GRAPH_ENTRY_PLAYS_FOR_PLAYER) &&
+		entries flagged for players alone - a player's own unit: this
+		engine's vehicle has no player of its own, its driver has) */
+		if (!why && (kind == H2_SOUND_ANIMATION_UNIT || kind == H2_SOUND_ANIMATION_VEHICLE) && !(flags & GRAPH_ENTRY_PLAYS_FOR_PLAYER) &&
 			TEST_FLAG(_object_mask_unit, object_get(object_index)->object.type) && unit_get(object_index)->unit.player_index != NONE)
 		{
 			why = "a player's unit";
@@ -6988,14 +7029,16 @@ long h2_sound_animation_events(
 			struct sound_definition *d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, h2_animation_events.events[e].tag_index);
 			long v;
 
-			if (kind == H2_SOUND_ANIMATION_UNIT && h2_animation_events.events[e].marker &&
+			/* (a unit's or a device's at its marker, node zero's origin with
+			none; a first-person weapon's on the weapon, node NONE) */
+			if (kind != H2_SOUND_ANIMATION_FIRST_PERSON && kind != H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND && h2_animation_events.events[e].marker &&
 				object_get_marker_by_name(object_index, h2_animation_events.markers[h2_animation_events.events[e].marker - 1], &marker, 1) > 0)
 			{
 				node_index = marker.node_index;
 				position = marker.node_matrix.position;
 				forward = marker.node_matrix.forward;
 			}
-			else if (kind != H2_SOUND_ANIMATION_UNIT)
+			else if (kind == H2_SOUND_ANIMATION_FIRST_PERSON || kind == H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND)
 				node_index = NONE;
 			/* (a vessel's sound its own permutation of the vessel) */
 			for (v = 0; d && d->pitch_ranges.count > 0 && v < h2_sound_globals.vessel_count; v++)
@@ -7017,11 +7060,10 @@ long h2_sound_animation_events(
 		}
 		if (HALO_ENV_ONCE("HALO_H2_ANIMATION_SOUND_LOG"))
 		{
-			struct animation_graph const *graph = animation_graph_definition_get(animation_graph_index);
-
 			platform_log("h2 sound: event tick %ld object %08lx (%s) animation '%s' frame %d: sound %s%s%s: %s%s",
-				(long)game_time_get(), (unsigned long)object_index, kind == H2_SOUND_ANIMATION_UNIT ? "unit" : kind == H2_SOUND_ANIMATION_FIRST_PERSON ? "first person" : "first person offhand",
-				TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation)->name, (int)frame_index, h2_name ? h2_name : "?",
+				(long)game_time_get(), (unsigned long)object_index, animation_kind_name(kind),
+				animation_name, (int)h2_animation_events.events[e].frame,
+				h2_name ? h2_name : "?",
 				h2_animation_events.events[e].marker ? " at " : "",
 				h2_animation_events.events[e].marker ? h2_animation_events.markers[h2_animation_events.events[e].marker - 1] : "",
 				why ? "skipped, " : sound != NONE ? "played as " : "not heard, ",
@@ -7031,6 +7073,151 @@ long h2_sound_animation_events(
 	return played;
 }
 
+long h2_sound_animation_events(
+	long object_index,
+	long animation_graph_index,
+	short animation_index,
+	short frame_index,
+	int kind,
+	long *sound_tag)
+{
+	long jmad, slot;
+	short index;
+
+	if (sound_tag)
+		*sound_tag = NONE;
+	if (!animation_source(animation_graph_index, animation_index, kind, &jmad, &index) ||
+		(slot = animation_events_read(jmad, index)) == NONE || !object_try_and_get(object_index))
+	{
+		return NONE;
+	}
+	/* (the frame left, forwards: the events at it alone) */
+	return animation_sounds_play(object_index, animation_name(animation_graph_index, animation_index), slot,
+		(real)frame_index, (real)frame_index + 1.0f, kind, sound_tag);
+}
+
+/* a device's position (0 to 1) its position animation's Halo 2 frame:
+c_animation_channel::set_frame_ratio_and_advance (Kirk's @0x1c6920,
+animation_playback_sampling.cpp:355-366) - the ratio of the frames less one
+and k_animation_epsilon (0.0001, animation_sampling.h:10) */
+static real animation_frame_at_ratio(long slot, real ratio)
+{
+	real last_frame = (real)(h2_animation_events.entries[slot].frame_count - 1) + 0.0001f;
+	real frame = last_frame * ratio;
+
+	return frame < 0.0f ? 0.0f : frame > last_frame ? last_frame : frame;
+}
+
+long h2_sound_animation_events_moved(
+	long object_index,
+	long animation_graph_index,
+	short animation_index,
+	real ratio_a,
+	real ratio_b,
+	int kind)
+{
+	long jmad, slot;
+	short index;
+
+	if (!animation_source(animation_graph_index, animation_index, kind, &jmad, &index) ||
+		(slot = animation_events_read(jmad, index)) == NONE || !object_try_and_get(object_index) ||
+		h2_animation_events.entries[slot].frame_count < 1)
+	{
+		return NONE;
+	}
+	return animation_sounds_play(object_index, animation_name(animation_graph_index, animation_index), slot,
+		animation_frame_at_ratio(slot, ratio_a), animation_frame_at_ratio(slot, ratio_b), kind, NULL);
+}
+
+boolean h2_sound_animation_source(
+	long animation_graph_index,
+	short animation_index,
+	int kind,
+	long *jmad,
+	short *index)
+{
+	return animation_source(animation_graph_index, animation_index, kind, jmad, index);
+}
+
+short h2_sound_source_animation_named(
+	long jmad,
+	char const *name)
+{
+	struct h2_cache *cache = h2_scripts_cache();
+	struct h2_cache_tag t;
+	long count, i;
+	unsigned long animations;
+	unsigned long size;
+
+	if (!cache || !h2_cache_tag_get(cache, jmad, &t) || t.group_tag != 'jmad')
+		return NONE;
+	size = h2_map_source_layout(cache)->animation_size;
+	if (!h2_cache_block(cache, t.address + 0x2C, size, &count, &animations))
+		return NONE;
+	for (i = 0; i < count; i++)
+	{
+		char found[64];
+
+		if (h2_cache_string(cache, h2_cache_read32(cache, animations + size * (unsigned long)i), found, sizeof(found)) && !strcmp(found, name))
+			return (short)i;
+	}
+	return NONE;
+}
+
+short h2_sound_source_frames(
+	long jmad,
+	short index)
+{
+	long slot = animation_events_read(jmad, index);
+
+	return slot != NONE ? h2_animation_events.entries[slot].frame_count : 0;
+}
+
+long h2_sound_source_events(
+	long object_index,
+	long jmad,
+	short index,
+	real frame_a,
+	real frame_b,
+	int kind)
+{
+	struct h2_cache *cache = h2_scripts_cache();
+	long slot;
+	char name[64] = "";
+
+	if (!h2_sound_globals.loaded || !cache || (slot = animation_events_read(jmad, index)) == NONE || !object_try_and_get(object_index))
+		return NONE;
+	{
+		struct h2_cache_tag t;
+		long count;
+		unsigned long animations, size = h2_map_source_layout(cache)->animation_size;
+
+		if (h2_cache_tag_get(cache, jmad, &t) && h2_cache_block(cache, t.address + 0x2C, size, &count, &animations) && index < count)
+			h2_cache_string(cache, h2_cache_read32(cache, animations + size * (unsigned long)index), name, sizeof(name));
+	}
+	return animation_sounds_play(object_index, name, slot, frame_a, frame_b, kind, NULL);
+}
+
+/* the effects of the effect events crossed from frame_a to frame_b, with
+the sounds' rules (animation_event_crossed) */
+static long animation_effects_crossed(long slot, real frame_a, real frame_b, int kind, long *effects, long maximum)
+{
+	long e, count = 0;
+	char const *why;
+
+	for (e = h2_animation_events.entries[slot].first;
+		e < h2_animation_events.entries[slot].first + h2_animation_events.entries[slot].count && count < maximum; e++)
+	{
+		if (h2_animation_events.events[e].kind == ANIMATION_EVENT_EFFECT &&
+			animation_event_crossed(h2_animation_events.events[e].frame, h2_animation_events.events[e].flags, frame_a, frame_b, kind, &why) &&
+			!why)
+		{
+			effects[count++] = h2_animation_events.events[e].h2_tag;
+		}
+	}
+	return count;
+}
+
 long h2_sound_animation_effects(
 	long animation_graph_index,
 	short animation_index,
@@ -7038,7 +7225,7 @@ long h2_sound_animation_effects(
 	long *effects,
 	long maximum)
 {
-	long jmad, slot, e, count = 0;
+	long jmad, slot;
 	short index;
 
 	if (!animation_source(animation_graph_index, animation_index, H2_SOUND_ANIMATION_UNIT, &jmad, &index) ||
@@ -7046,19 +7233,28 @@ long h2_sound_animation_effects(
 	{
 		return 0;
 	}
-	for (e = h2_animation_events.entries[slot].first;
-		e < h2_animation_events.entries[slot].first + h2_animation_events.entries[slot].count && count < maximum; e++)
-	{
-		unsigned short flags = h2_animation_events.events[e].flags;
+	return animation_effects_crossed(slot, (real)frame_index, (real)frame_index + 1.0f, H2_SOUND_ANIMATION_UNIT, effects, maximum);
+}
 
-		if (h2_animation_events.events[e].kind != ANIMATION_EVENT_EFFECT || h2_animation_events.events[e].frame != frame_index ||
-			(flags & (GRAPH_ENTRY_PLAYS_ONLY_BACKWARDS | GRAPH_ENTRY_PLAYS_FOR_OFFHAND | GRAPH_ENTRY_PLAYS_FOR_PRIMARY)))
-		{
-			continue;
-		}
-		effects[count++] = h2_animation_events.events[e].h2_tag;
+long h2_sound_animation_effects_moved(
+	long animation_graph_index,
+	short animation_index,
+	real ratio_a,
+	real ratio_b,
+	int kind,
+	long *effects,
+	long maximum)
+{
+	long jmad, slot;
+	short index;
+
+	if (!animation_source(animation_graph_index, animation_index, kind, &jmad, &index) ||
+		(slot = animation_events_read(jmad, index)) == NONE || h2_animation_events.entries[slot].frame_count < 1)
+	{
+		return 0;
 	}
-	return count;
+	return animation_effects_crossed(slot, animation_frame_at_ratio(slot, ratio_a), animation_frame_at_ratio(slot, ratio_b),
+		kind, effects, maximum);
 }
 
 boolean h2_sound_machine_event(
