@@ -671,6 +671,19 @@ long delta_peer_game_host_agreed_2(void);
 long delta_peer_game_host_agreed_2(void) { return 1; }
 long delta_peer_game_machine_agreed_2(void);
 long delta_peer_game_machine_agreed_2(void) { return 1; }
+long halo2_mode_active(void);
+long halo2_mode_active(void) { return 0; }
+long network_test_note_shot(void);
+long network_test_note_shot(void) { return 0; }
+long random_vector_in_cone3d(void);
+long random_vector_in_cone3d(void) { return 0; }
+long seed_random_vector_in_cone3d(void);
+long seed_random_vector_in_cone3d(void) { return 0; }
+long update_client_relayed_action_time(void);
+long update_client_relayed_action_time(void) { return 0; }
+static unsigned int fuzz_random_seed;
+void *get_global_random_seed_address(void);
+void *get_global_random_seed_address(void) { return &fuzz_random_seed; }
 long area_of_effect_cause_damage(void);
 long area_of_effect_cause_damage(void) { return 0; }
 long damage_replay_dying_regions(void);

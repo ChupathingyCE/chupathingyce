@@ -255,6 +255,12 @@ short pal_tags_first_person_frames(long graph_index, short animation_index, shor
 #include "muzzle_lighting.h" /* port: port/linux/game/muzzle_lighting.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
 #include "shadowrun_mode.h" /* port: port/common/modes/shadowrun/game/shadowrun_mode.c */
+/* port: the shots' spread in a network game, and debug.network_test_shots' log
+(port/linux/game/network_distributed.c, network_test.c) */
+void network_shot_vector_in_cone3d(long unit_index, long weapon_index, short trigger_index, short marker_index,
+	short projectile_index, real_vector3d const *axis, real inner_cone_angle, real outer_cone_angle,
+	real_vector3d *result);
+void network_test_note_projectile(long projectile_object_index);
 #include "shadowrun_abilities.h" /* port: port/common/modes/shadowrun/game/shadowrun_abilities.c */
 
 /* ---------- constants */
@@ -2722,7 +2728,9 @@ static void trigger_create_projectiles(
 				if (!TEST_FLAG(trigger_definition->flags, _weapon_trigger_use_error_when_unzoomed_bit) ||
 					!TEST_FLAG(weapon->weapon.control_flags, _weapon_control_zoomed_bit))
 				{
-					random_vector_in_cone3d(&data.forward, HALO2_ELSE(__extension__ ({ real h2_spec_dual_minimum(long, long, real); h2_spec_dual_minimum(weapon_index, owner_object_index, trigger_definition->projectile_error_inner_cone_angle); }), trigger_definition->projectile_error_inner_cone_angle), error, &data.forward);
+					/* port: in a network game every machine draws the round's error
+					alike (network_distributed.c, the shots' spread) */
+					network_shot_vector_in_cone3d(owner_object_index, weapon_index, trigger_index, marker_index, projectile_index, &data.forward, HALO2_ELSE(__extension__ ({ real h2_spec_dual_minimum(long, long, real); h2_spec_dual_minimum(weapon_index, owner_object_index, trigger_definition->projectile_error_inner_cone_angle); }), trigger_definition->projectile_error_inner_cone_angle), error, &data.forward);
 				}
 
 				if (projectile_index==0)
@@ -2765,6 +2773,7 @@ static void trigger_create_projectiles(
 				projectile_object_index= object_new(&data);
 				if (projectile_object_index!=NONE)
 				{
+					network_test_note_projectile(projectile_object_index); /* port: debug.network_test_shots */
 					HALO2({ void h2_spec_dual_projectile(long, long, long); /* port: Halo 2's lesser damage while both hands fire (h2_spec_play.c) */ h2_spec_dual_projectile(weapon_index, owner_object_index, projectile_object_index); })
 					if (inside_bsp)
 					{

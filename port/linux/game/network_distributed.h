@@ -417,8 +417,12 @@ void network_actors_new_game(void);
 /* (the host, after each tick) the units its actors drove this tick, to
 each client */
 void network_actors_host_tick(void);
-/* (a client) the host's word on its actors' units */
-void network_actors_handle_states(void const *entries, short count);
+/* (a client) the host's word on its actors' units, sent at the host's game
+time host_time */
+void network_actors_handle_states(void const *entries, short count, long host_time);
+/* (a client) the host's game time of the latest control it sent for an AI
+unit, and this machine's game time when it came; FALSE for none */
+boolean network_actors_control_time(long unit_index, long *host_time, long *received_time);
 word network_actors_entry_size(void);
 /* (a client, in its tick where the host runs its actors) each actor's unit
 given the control the host last sent for it */
