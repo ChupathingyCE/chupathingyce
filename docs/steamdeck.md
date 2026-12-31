@@ -10,7 +10,7 @@ there too ([Getting started](play/getting-started.md#steam-deck)).
 
 | | The Linux build (AppImage, zip) | The Steam Deck build |
 | --- | --- | --- |
-| Processor | any x86-64 | the Deck's Zen 2 (`-march=znver2`) |
+| Processor | any x86-64 | the Deck's Zen 2 (`-march=znver2`), optimized with a profile of its own (`pgo/halo_steamdeck.profdata`) |
 | Renderer | Vulkan through bgfx, OpenGL one choice away | the same |
 | Resolution | the display's own | 1280x800, the Deck's screen, docked too |
 | Frame rates in FRAME RATE | 30, 60, 120, 144, Display, Unlimited | 30, 40, 45, 60, 90 (OLED), Display |
@@ -24,8 +24,8 @@ there too ([Getting started](play/getting-started.md#steam-deck)).
 Its settings, maps and logs are in `~/.local/share/chupathingyce`, the same
 folder as the AppImage's, so you can switch between them.
 
-The game plays the same: `-march=znver2` changes only how fast the code
-runs. The game's sums keep `-ffp-contract=off` and no fast-math, so a
+The game plays the same: `-march=znver2` and the profile change only how
+fast the code runs. The game's sums keep `-ffp-contract=off` and no fast-math, so a
 Deck build and a Linux build stay in step in network games and replays.
 
 ## Set it up
@@ -100,8 +100,15 @@ python3 tools/ci_build.py steamdeck release
 ```
 
 That's `configure.py --portable --release --halo2 --steam-deck` and `ninja
-linux64`, into `dist/chupathingyce-steamdeck-release`. Like the Linux build,
-it's built against Debian 11's glibc 2.31, which is what the Steam Linux
+linux64`, into `dist/chupathingyce-steamdeck-release`. Like the 32-bit
+builds, it's optimized with a profile recorded by playing the campaign
+(`pgo/halo_steamdeck.profdata`). That needs clang 22, as the other profiles
+in `pgo/` do; an older clang builds it without one. To record it again,
+delete it and build with `--pgo=train`: an instrumented Deck build plays
+the first minute of every campaign level in `assets/maps`. It needs a
+display and takes about fifteen minutes.
+
+Like the Linux build, it's built against Debian 11's glibc 2.31, which is what the Steam Linux
 Runtime 3 (sniper) has. The Build workflow's `steamdeck` job checks that its
 libraries load in sniper's container. 
 
