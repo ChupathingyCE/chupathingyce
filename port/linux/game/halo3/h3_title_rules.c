@@ -13,6 +13,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cseries.h"
 #include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "game/game.h"
 
 #include "h3_campaign.h"
 #include "h3_damage_response.h"
@@ -41,6 +43,23 @@ static float h3tr_overheated_heat_loss(long weapon_index, float heat_loss)
 	return overheated > 0.0f ? overheated / TICKS_PER_SECOND : heat_loss;
 }
 
+/* (items/weapons.c) Halo 3's held heat: weapon_update (weapons.cpp @0xfe428, :791-812) loses no heat and begins no
+overheat while the heat is at the overheated threshold, the weapon's reload interrupt mode is 7 and a barrel that heats
+is firing - here the updates after its last fire that h3_weapons.c gives the made weapon (the laser's beam). The
+weapon's f198 (Aaron's alias "jitter") that also holds it is this engine's overcharged, which weapons.c already asks */
+static unsigned char h3tr_heat_held(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
+	real hold = 0.0f;
+	short t;
+
+	for (t = 0; t < definition->weapon.triggers.count && t < 2; t++)
+		hold = MAX(hold, TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, t, struct weapon_trigger_definition)->port_heat_hold);
+	return hold > 0.0f && weapon->weapon.heat >= definition->weapon.heat_overheated_threshold &&
+		(real)((long)game_time_get() - weapon->weapon.game_time_last_fired) < hold;
+}
+
 struct title_rules const h3_title_rules =
 {
 	.name = "halo3",
@@ -57,6 +76,7 @@ struct title_rules const h3_title_rules =
 
 	/* weapons */
 	.weapon_overheated_heat_loss = h3tr_overheated_heat_loss,
+	.weapon_heat_held = h3tr_heat_held,
 	/* (weapon_barrel_create_projectiles, weapons.cpp @0x34eba0: a barrel
 	flagged so fires its markers in turn) */
 	.guns_stagger = TRUE,

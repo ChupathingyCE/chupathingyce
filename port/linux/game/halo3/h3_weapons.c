@@ -110,9 +110,16 @@ enum
 	H3W_WEAP_ZOOM_H3 = 0x320,
 	H3W_WEAP_AUTOAIM_H3 = 0x328,
 	/* how much of a camouflaged holder's camouflage a round fired takes, and how fast it comes back (0: the usual) */
+	/* (its heat loss's age scale, then its rate's, the misfire's start and chance: Aaron Summers' Halo 3 decomp at
+	f0728e3, include/items/weapon_definitions.h heat_loss_age_scale - 0x3B0 there, whose weapon is 0x20 longer before
+	these) */
+	H3W_WEAP_HEAT_AGE_H3 = 0x390,
 	H3W_WEAP_CAMO_DING_H3 = 0x3D0,
 	H3W_WEAP_CLASS_H3 = 0x3DC,
 	H3W_WEAP_LABEL_H3 = 0x3E0,
+	/* (its reload interrupt mode, Aaron's name - 0x406 there: 7 on the Spartan laser alone, whose heat it holds
+	while its beam fires: weapon_update) */
+	H3W_WEAP_RELOAD_INTERRUPT_H3 = 0x3E6,
 	H3W_WEAP_FIRST_PERSON_H3 = 0x3FC,
 	H3W_FIRST_PERSON_SIZE = 0x20,
 	H3W_WEAP_MAGAZINES_H3 = 0x424,
@@ -240,6 +247,8 @@ H2_ALIGN static unsigned long h3w_object_shift(struct h3_cache *cache)
 #define H3W_WEAP_CLASS (H3W_WEAP_CLASS_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_LABEL (H3W_WEAP_LABEL_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_CAMO_DING (H3W_WEAP_CAMO_DING_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_HEAT_AGE (H3W_WEAP_HEAT_AGE_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_RELOAD_INTERRUPT (H3W_WEAP_RELOAD_INTERRUPT_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_FIRST_PERSON (H3W_WEAP_FIRST_PERSON_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_MAGAZINES (H3W_WEAP_MAGAZINES_H3 + h3w_object_shift(cache))
 #define H3W_WEAP_TRIGGERS (H3W_WEAP_TRIGGERS_H3 + h3w_object_shift(cache))
@@ -357,6 +366,8 @@ struct h3w_weapon
 	char h3_name[64];
 	unsigned long flags;        /* the weap's flags (H3W_WEAP_FLAGS) */
 	float camo_ding, camo_regrowth; /* (H3W_WEAP_CAMO_DING) */
+	float heat_age_scale;       /* (H3W_WEAP_HEAT_AGE) */
+	short reload_interrupt;     /* (H3W_WEAP_RELOAD_INTERRUPT) */
 	/* its melee's [0] and its lunge's [1] damage on the Spartan: the damage
 	table's multipliers for the shield and the body (h3w_spartan_multipliers);
 	-1: none read */
@@ -2375,6 +2386,8 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 	h3->flags = h3_cache_read32(cache, address + H3W_WEAP_FLAGS);
 	h3->camo_ding = h3_cache_readf(cache, address + H3W_WEAP_CAMO_DING);
 	h3->camo_regrowth = h3_cache_readf(cache, address + H3W_WEAP_CAMO_DING + 4);
+	h3->heat_age_scale = h3_cache_readf(cache, address + H3W_WEAP_HEAT_AGE);
+	h3->reload_interrupt = (short)h3_cache_read16(cache, address + H3W_WEAP_RELOAD_INTERRUPT);
 	/* (Halo 2's "can be dual wielded" is bit 22: h2_weapons_write reads it
 	there, with the graph's dual set) */
 	w->h2_flags = (h3->flags & (1UL << H3W_WEAP_DUAL_WIELD_BIT)) ? 1UL << 22 : 0;
@@ -3596,6 +3609,31 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 
 	if (!h3 || !triggers || r->b.failed)
 		return;
+	/* (Halo 3's heat, weapon_update @0xfe428, tu/objectslibxbox/weapons.cpp :791-840, Aaron Summers' Halo 3 decomp at
+	f0728e3: the heat lost a tick scaled by 1 - age x its heat loss age scale - this engine's age heat recovery penalty,
+	in its place -, the stand-in's own never; and a weapon of reload interrupt mode 7 loses none and does not begin to
+	overheat at its threshold while a barrel that heats is firing: the Spartan laser through its beam, five rounds of
+	1 heat, one an update - h3_spec_weapons.c's measured beam -, then overheats. HALO_H3_HEAT_OLD=1: the stand-in's
+	penalty and no hold, as before) */
+	if (!(getenv("HALO_H3_HEAT_OLD") && atoi(getenv("HALO_H3_HEAT_OLD"))))
+	{
+		long t;
+
+		writef(region_at(r, root + offsetof(struct weapon_definition, weapon.age_heat_recovery_penalty)),
+			h3->heat_age_scale > 0.0f && h3->heat_age_scale <= 1.0f ? h3->heat_age_scale : 0.0f);
+		/* (on each trigger whose barrel heats: the first's, the second's on the second trigger) */
+		for (t = 0; t < 2 && t < trigger_count; t++)
+		{
+			float heat = t == 0 ? w->heat_per_round : h3->heat[1];
+			float hold = h3->reload_interrupt == 7 && heat > 0.0f && (t == 0 || w->second_barrel_index != NONE) ? (float)MAX(h3->shots[t], 1) : 0.0f;
+
+			writef(region_at(r, triggers + sizeof(struct weapon_trigger_definition) * (unsigned long)t +
+				offsetof(struct weapon_trigger_definition, port_heat_hold)), hold);
+			if (getenv("HALO_H2_WEAPON_LOG") || getenv("HALO_H2_DEBUG"))
+				platform_log("h3 weapons: %s: trigger %ld: heat loss age scale %.3f, reload interrupt mode %d: heat held %.0f updates after a fire",
+					w->name, t, h3->heat_age_scale, (int)h3->reload_interrupt, hold);
+		}
+	}
 	/* (the stand-in's shell-by-shell type - the kit shotgun's - only where
 	Halo 3's weapon reloads one round and its graph has the shotgun's reload
 	enter animation: the mauler on the kit shotgun reloads a magazine, and

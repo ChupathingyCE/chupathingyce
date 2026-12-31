@@ -182,7 +182,12 @@ struct weapon_trigger_definition
 	real ejection_port_unused[3];
 	real heat_generated_per_round;
 	real age_generated_per_round;
-	real heat_unused[1];
+	/* port: (a Halo 3 weapon, h3_weapons.c) the updates after a fire of
+	this trigger whose heat the weapon holds - no heat lost, no overheat
+	begun - while its heat is at its overheated threshold: Halo 3's weapon of
+	reload interrupt mode 7 (the Spartan laser) holds it while a barrel that
+	heats fires; 0: none - in what was an unused word */
+	real port_heat_hold;
 	real overloading_time;
 	long overloading_unused[2];
 	/* port: (Halo 2's weapons, port/linux/game/h2_weapons.c) a burst, when
