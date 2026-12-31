@@ -92,6 +92,9 @@ enum
 	STEAM_CONTENT_WRONG_CODE,
 	/* a password sign-in: too many tries, Steam wants a wait */
 	STEAM_CONTENT_TOO_MANY,
+	/* a password sign-in: Steam's request ran out (or was turned down in the
+	Steam app) before it was approved; steam_content_sign_in_password_again */
+	STEAM_CONTENT_EXPIRED,
 };
 
 /* the size limits when the program gives none: an item's files together, and one file */
@@ -123,6 +126,9 @@ enum
 	STEAM_CONTENT_CODE_APP,
 	/* the code Steam emailed */
 	STEAM_CONTENT_CODE_EMAIL,
+	/* the Steam app's code, or the sign-in approved in the Steam app (its
+	notification; no code typed, the poll sees it) */
+	STEAM_CONTENT_CODE_APP_OR_APPROVE,
 };
 
 /* a download */
@@ -212,6 +218,14 @@ int steam_content_sign_in_code_kind(void);
 /* while CODE: Steam Guard's code sent. A wrong one: CODE again, error
 STEAM_CONTENT_WRONG_CODE */
 void steam_content_sign_in_code(const char *code);
+/* after EXPIRED (or any end but a refused password): a new request with the
+same name and password, kept in memory only until the sign-in ends (linked,
+cancelled, refused, or the QR picked) and never written or logged: 1
+started, 0 none kept (the player types it again) */
+int steam_content_sign_in_password_again(void);
+/* the sign-in asked of Steam now, not at the next poll (the player is back
+from the Steam app) */
+void steam_content_sign_in_check_now(void);
 
 /* the item downloaded into library/steamapps/workshop/content/976730/<id>/
 (queued: one item at a time, all on one logon while they keep coming; its

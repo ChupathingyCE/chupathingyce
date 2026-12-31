@@ -3403,9 +3403,11 @@ static const struct config_setting config_settings[] =
 		_platform_desktop,
 		"Keep the Steam link's token in its file in the data folder, never the\n"
 		"system's secret store (the Keychain), for tests." },
-	{ "debug.steam_link_fake", _config_string, "\"\"", "HALO_STEAM_LINK_FAKE", _environment_value, _platform_desktop,
+	{ "debug.steam_link_fake", _config_string, "\"\"", "HALO_STEAM_LINK_FAKE", _environment_value, _platform_all,
 		"Steam's link and the Workshop's downloads played out without Steam, for\n"
-		"screenshots: \"linked\", \"link=offline\", \"link=expire\", \"get=ok\",\n"
+		"screenshots (the phone's too): \"linked\", \"link=offline\", \"link=expire\",\n"
+		"\"link=wait\" (a password's code asked for: by email with \"email\" in the\n"
+		"account name, the app's code or its approval with \"approve\"), \"get=ok\",\n"
 		"\"get=offline\", \"get=notowned\", \"get=diskfull\", \"get=busy\", \"get=retry\",\n"
 		"joined by commas.\n"
 		"Leave it empty for none." },

@@ -21,16 +21,24 @@ follows: workshop-flow.md.
   the account doesn't own MCC; PLAY and REMOVE once installed (UPDATE
   between them when Steam has a newer one). An item Steam itself installed
   has OPEN IN STEAM in REMOVE's place (workshop_decisions.h).
-- GET while Steam isn't linked opens the sign-in window (its QR, for the
-  Steam app, and the QR's link under it); the item comes once it is
-  scanned. The phone can't scan its own screen: OPEN STEAM APP there hands
-  the link to the Steam app on the same phone, the window left up for the
-  approval. On a computer COPY LINK puts it on the clipboard (for a phone
-  with no camera). A tap or click on the link copies it too. Under them,
-  SIGN IN WITH PASSWORD: the account's name and password, then Steam
-  Guard's code (the Steam app's or the emailed one), typed with the
-  system's own keyboard (the phone's, the Steam Deck's); the password is
-  sent only to Steam, encrypted with its key, and wiped here at once.
+- GET while Steam isn't linked opens the sign-in window. On a phone or a
+  handheld (Android's app, a Steam Deck) that is the account's name and
+  password at once, needing no second device, with SIGN IN WITH A QR CODE
+  INSTEAD under them. On a computer it is the QR, for the Steam app, and
+  the QR's link under it; the item comes once it is scanned. On a phone
+  with the Steam app, OPEN STEAM APP hands the link to it; without one,
+  COPY LINK, the focus on SIGN IN WITH PASSWORD. On a computer COPY LINK
+  puts it on the clipboard. A tap or click on the link copies it too.
+- After the password, one screen for Steam Guard: approve in the Steam app
+  (when Steam offers it; the game waits for the approval itself) or enter
+  the 5-character code from the Steam app or the email, in capitals,
+  pasted or typed with the system's own keyboard (the phone's, the Steam
+  Deck's). Away in the Steam app and back, the game asks Steam at once,
+  asks for the keyboard again and puts a copied code in the empty field.
+  A request that ran out is said, with SEND A NEW REQUEST: the name and
+  password are kept in memory for that until the sign-in ends, never
+  written or logged. The password is sent only to Steam, encrypted with
+  its key.
 - One window for questions (REMOVE's, UNLINK's), CANCEL on the left with the
   focus: B, CANCEL, a right-click or a click beside it leave things as they
   were.
@@ -96,6 +104,7 @@ void platform_open_url(char const *url);
 void platform_clipboard_set(char const *text);
 void platform_text_input(int secret);
 int platform_text_take(char *out, int size);
+int platform_text_keyboard_shown(void);
 
 #define MCC_STORE_PAGE "https://store.steampowered.com/app/976730"
 
@@ -121,6 +130,9 @@ enum
 	/* (the sign-in window's "Link copied", this long) */
 	LINK_COPIED_TIME = 2000,
 	LINK_REFRESHES = 3,
+	/* a frame this long after the last: the game was away (the phone in
+	the Steam app), the sign-in asked of Steam at once */
+	LINK_AWAY_TIME = 2000,
 	/* PLAY that couldn't open its screen: said this long on the page */
 	PLAY_FAILED_TIME = 8000,
 };
@@ -255,6 +267,9 @@ static struct
 	it was last copied */
 	char link_opened[256];
 	unsigned long link_copied_time;
+	/* the Steam app is on this phone (Android's): OPEN STEAM APP; else
+	COPY LINK, the focus on SIGN IN WITH PASSWORD */
+	boolean link_steam_app;
 	/* SIGN IN WITH PASSWORD's form: which (FORM_*), the focus (a field,
 	then the left and right buttons), the field typed into (-1 none), and
 	what is typed (the password wiped once sent, and as the form closes) */
@@ -266,6 +281,12 @@ static struct
 	char form_code[16];
 	/* the form's sign-in sent and not yet answered */
 	boolean form_sent;
+	/* the code form's: the code Steam Guard asked for (STEAM_LINK_CODE_*,
+	kept while a new request starts), the request run out said, and the
+	last frame it followed (the game away when it was long ago) */
+	int form_code_kind;
+	boolean form_expired_shown;
+	unsigned long form_frame_time;
 	/* PLAY couldn't open its screen: the item and when */
 	char play_failed_id[WORKSHOP_BROWSER_ID_SIZE];
 	unsigned long play_failed_time;
@@ -734,8 +755,45 @@ static boolean link_needed(void)
 	return workshop_browser_link_offered() && !steam_link_linked(NULL, 0);
 }
 
-/* Steam's sign-in window over whatever shows, its QR up at once; get:
-the item fetched once the scan links Steam (NULL: none) */
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "../src/steam_deck_model.h"
+#endif
+
+#ifdef HALO_PORT_ANDROID_STEAM
+/* (the app's side, android64_steam_secret.c) */
+extern int android64_steam_app_here(void);
+extern int android64_steam_app_open(const char *url);
+#endif
+
+static void form_open(void);
+
+/* a phone or a handheld (Android's app, a Steam Deck): the account's name
+and password first, the QR only when asked for (no second device needed) */
+static boolean link_password_first(void)
+{
+#if defined(HALO_PORT_ANDROID_STEAM)
+	return TRUE;
+#elif defined(__linux__) && !defined(__ANDROID__)
+	return steam_deck_model() != STEAM_DECK_NONE;
+#else
+	return FALSE;
+#endif
+}
+
+/* the QR window's first focus: OPEN STEAM APP or COPY LINK (0), or SIGN IN
+WITH PASSWORD (2) on a phone without the Steam app */
+static short link_first_option(void)
+{
+#ifdef HALO_PORT_ANDROID_STEAM
+	return workshop_view.link_steam_app ? 0 : 2;
+#else
+	return 0;
+#endif
+}
+
+/* Steam's sign-in window over whatever shows: on a computer its QR up at
+once, on a phone or handheld the name and password; get: the item
+fetched once that links Steam (NULL: none) */
 static void link_begin(char const *get)
 {
 	int link = steam_link_poll(NULL, 0, NULL, 0);
@@ -748,6 +806,18 @@ static void link_begin(char const *get)
 	workshop_view.link_opened[0] = 0;
 	workshop_view.link_copied_time = 0;
 	workshop_view.modal_option = 0;
+#ifdef HALO_PORT_ANDROID_STEAM
+	/* (a phone with no Steam app to approve in: the password first) */
+	workshop_view.link_steam_app = android64_steam_app_here() != 0;
+#else
+	workshop_view.link_steam_app = FALSE;
+#endif
+	workshop_view.modal_option = link_first_option();
+	if (link_password_first())
+	{
+		form_open();
+		return;
+	}
 	if (link != STEAM_LINK_STARTING && link != STEAM_LINK_WAITING && link != STEAM_LINK_SCANNED)
 		steam_link_start();
 }
@@ -898,6 +968,7 @@ enum
 	FORM_TARGET_FIELD = 10,
 	FORM_TARGET_LEFT = 20,
 	FORM_TARGET_RIGHT = 21,
+	FORM_TARGET_BELOW = 22,
 	/* the QR window's SIGN IN WITH PASSWORD, and its link */
 	LINK_TARGET_LINK = 2,
 	LINK_TARGET_PASSWORD = 3,
@@ -923,7 +994,60 @@ static void form_type_into(short field)
 	if (field == workshop_view.form_typing)
 		return;
 	workshop_view.form_typing = field;
-	platform_text_input(field < 0 ? -1 : workshop_view.form == FORM_PASSWORD && field == 1 ? 1 : 0);
+	platform_text_input(field < 0 ? -1 : workshop_view.form == FORM_CODE ? 2 :
+		workshop_view.form == FORM_PASSWORD && field == 1 ? 1 : 0);
+}
+
+/* the code form's: Steam's request ran out before the approval or code */
+static boolean form_expired(void)
+{
+	char error[24];
+
+	return workshop_view.form == FORM_CODE && steam_link_poll(NULL, 0, error, sizeof(error)) == STEAM_LINK_FAILED &&
+		!strcmp(error, "Expired");
+}
+
+/* the form's third button, as wide as the two over it: the QR's way in
+(the name and password's form), or a new request once one ran out (the
+code's); NULL: none */
+static char const *form_below(void)
+{
+	if (workshop_view.form == FORM_PASSWORD)
+		return "SIGN IN WITH A QR CODE INSTEAD";
+	return form_expired() ? "SEND A NEW REQUEST" : NULL;
+}
+
+/* a Steam Guard code on the clipboard (five of the letters and digits its
+codes use, as the Steam app copies one) put in the code's empty field, for
+the player back from the Steam app; never sent by itself */
+static void form_code_from_clipboard(void)
+{
+	static char const alphabet[] = "23456789BCDFGHJKMNPQRTVWXY";
+	char text[64], code[8];
+	size_t length = 0, index;
+	boolean fits = TRUE;
+
+	if (workshop_view.form != FORM_CODE || workshop_view.form_code[0] || workshop_view.form_sent ||
+		!platform_clipboard_get(text, sizeof(text)))
+	{
+		return;
+	}
+	for (index = 0; text[index] && fits; index++)
+	{
+		if (text[index] == ' ' || text[index] == '\n' || text[index] == '\r' || text[index] == '\t')
+			continue;
+		fits = length < 5 && strchr(alphabet, text[index]) != NULL;
+		if (fits)
+			code[length++] = text[index];
+	}
+	code[length] = 0;
+	if (fits && length == 5)
+	{
+		snprintf(workshop_view.form_code, sizeof(workshop_view.form_code), "%s", code);
+		platform_log("Steam: a Steam Guard code put in from the clipboard");
+	}
+	wipe(text, sizeof(text));
+	wipe(code, sizeof(code));
 }
 
 static void form_focus(short focus)
@@ -948,6 +1072,9 @@ static void form_open(void)
 	workshop_view.form = FORM_PASSWORD;
 	workshop_view.form_sent = FALSE;
 	workshop_view.form_typing = -1;
+	workshop_view.form_code_kind = STEAM_LINK_CODE_NONE;
+	workshop_view.form_expired_shown = FALSE;
+	workshop_view.form_frame_time = 0;
 	workshop_view.link_shown_code = workshop_view.link_scanned = workshop_view.link_refreshing = FALSE;
 	workshop_view.link_refreshes = 0;
 	platform_text_field(TRUE);
@@ -1024,13 +1151,38 @@ static void form_follow(void)
 
 	if (workshop_view.form == FORM_NONE)
 		return;
+	/* (back from the Steam app, or any time away: Steam asked at once, the
+	keyboard asked for again, a copied code put in) */
+	{
+		unsigned long now = system_milliseconds();
+
+		if (workshop_view.form_frame_time && now - workshop_view.form_frame_time >= LINK_AWAY_TIME)
+		{
+			platform_log("Steam: back in the game, the sign-in asked of Steam at once");
+			if (link_busy(link))
+				steam_link_check_now();
+			workshop_view.form_typing = -2;
+			form_focus(workshop_view.form_focus);
+			form_code_from_clipboard();
+		}
+		workshop_view.form_frame_time = now ? now : 1;
+	}
+	if (link == STEAM_LINK_CODE)
+	{
+		int kind = steam_link_code_kind();
+
+		if (kind != STEAM_LINK_CODE_NONE)
+			workshop_view.form_code_kind = kind;
+	}
 	if (link == STEAM_LINK_CODE && workshop_view.form != FORM_CODE)
 	{
 		form_type_into(-1);
 		workshop_view.form = FORM_CODE;
 		workshop_view.form_sent = FALSE;
+		workshop_view.form_expired_shown = FALSE;
 		form_wipe();
 		form_focus(0);
+		form_code_from_clipboard();
 	}
 	if (workshop_view.form_sent && link != STEAM_LINK_STARTING && link != STEAM_LINK_CODE)
 	{
@@ -1050,8 +1202,17 @@ static void form_follow(void)
 			form_focus(0);
 		}
 	}
+	/* (the request ran out: said, the focus on SEND A NEW REQUEST) */
+	if (form_expired())
+	{
+		if (!workshop_view.form_expired_shown)
+		{
+			workshop_view.form_expired_shown = TRUE;
+			form_focus((short)(form_fields() + 2));
+		}
+	}
 	/* (failed: back to the name and password, from the start) */
-	if (link == STEAM_LINK_FAILED && workshop_view.form == FORM_CODE)
+	else if (link == STEAM_LINK_FAILED && workshop_view.form == FORM_CODE)
 	{
 		form_type_into(-1);
 		workshop_view.form = FORM_PASSWORD;
@@ -1067,10 +1228,21 @@ static void form_follow(void)
 
 		for (index = 0; index < length; index++)
 		{
-			/* (Steam's names, passwords and codes: printable ASCII) */
-			if ((unsigned char)typed[index] >= ' ' && (unsigned char)typed[index] <= '~' && used + 1 < size)
+			char typed_one = typed[index];
+
+			/* (a code: its letters and digits, in capitals, as Steam Guard
+			shows it; spaces from a paste dropped) */
+			if (workshop_view.form == FORM_CODE)
 			{
-				text[used++] = typed[index];
+				if (typed_one >= 'a' && typed_one <= 'z')
+					typed_one = (char)(typed_one - 32);
+				if (!((typed_one >= '0' && typed_one <= '9') || (typed_one >= 'A' && typed_one <= 'Z')))
+					continue;
+			}
+			/* (Steam's names, passwords and codes: printable ASCII) */
+			if ((unsigned char)typed_one >= ' ' && (unsigned char)typed_one <= '~' && used + 1 < size)
+			{
+				text[used++] = typed_one;
 				text[used] = 0;
 			}
 		}
@@ -1088,7 +1260,7 @@ static void form_follow(void)
 				text[used - 1] = 0;
 		}
 		else if (key.key_code == _key_tab)
-			form_focus((short)((workshop_view.form_focus + 1) % (form_fields() + 2)));
+			form_focus((short)((workshop_view.form_focus + 1) % (form_fields() + (form_below() ? 3 : 2))));
 		else if (key.key_code == _key_return && workshop_view.form_focus < form_fields())
 		{
 			if (workshop_view.form_focus + 1 < form_fields())
@@ -1109,6 +1281,44 @@ void guide_workshop_debug_type(char const *text)
 #else
 	(void)text;
 #endif
+}
+
+/* SIGN IN WITH A QR CODE INSTEAD: the form put away, a QR asked for */
+static void link_qr_instead(void)
+{
+	form_close();
+	workshop_view.link_shown_code = workshop_view.link_scanned = workshop_view.link_refreshing = FALSE;
+	workshop_view.link_refreshes = 0;
+	workshop_view.link_opened[0] = 0;
+	workshop_view.modal_option = link_first_option();
+	platform_log("Steam: a QR code asked for in place of the password");
+	steam_link_start();
+}
+
+/* the form's third button: the QR, or a new request with the name and
+password given (typed again only when they're no longer kept) */
+static void form_below_press(void)
+{
+	if (workshop_view.form == FORM_PASSWORD)
+	{
+		link_qr_instead();
+		return;
+	}
+	if (!form_expired())
+		return;
+	wipe(workshop_view.form_code, sizeof(workshop_view.form_code));
+	workshop_view.form_expired_shown = FALSE;
+	workshop_view.form_sent = FALSE;
+	if (steam_link_start_password_again())
+	{
+		platform_log("Steam: a new sign-in request sent");
+		form_focus(0);
+		return;
+	}
+	form_type_into(-1);
+	workshop_view.form = FORM_PASSWORD;
+	form_wipe();
+	form_focus(1);
 }
 
 static void link_modal_close(void)
@@ -1184,10 +1394,15 @@ void guide_workshop_link_modal_press(void)
 		if (link == STEAM_LINK_DONE)
 			link_modal_close();
 		else if (workshop_view.form_focus < form_fields())
+		{
+			workshop_view.form_typing = -2;
 			form_focus(workshop_view.form_focus);
-		else if (workshop_view.form_focus == form_fields())
+		}
+		else if (workshop_view.form_focus == form_fields() && !form_expired())
 			form_submit();
-		else
+		else if (workshop_view.form_focus == form_fields() + 2 && form_below())
+			form_below_press();
+		else if (workshop_view.form_focus != form_fields())
 			link_modal_close();
 		return;
 	}
@@ -1205,9 +1420,9 @@ void guide_workshop_link_modal_press(void)
 		form_open();
 		return;
 	}
-	/* (a code to scan: the left button OPEN STEAM APP on the phone, COPY
-	LINK elsewhere, the window left up for the approval; CANCEL on the
-	right) */
+	/* (a code to scan: the left button OPEN STEAM APP on a phone with the
+	Steam app, COPY LINK elsewhere, the window left up for the approval;
+	CANCEL on the right) */
 	if (link == STEAM_LINK_WAITING && !workshop_view.modal_option)
 	{
 		char code[256];
@@ -1216,12 +1431,22 @@ void guide_workshop_link_modal_press(void)
 			guide_layout_steam_link(code, NULL, 0))
 		{
 #ifdef HALO_PORT_ANDROID_STEAM
-			platform_log("Steam: the sign-in code opened in the Steam app");
-			snprintf(workshop_view.link_opened, sizeof(workshop_view.link_opened), "%s", code);
-			platform_open_url(code);
-#else
-			link_copy();
+			if (workshop_view.link_steam_app)
+			{
+				if (android64_steam_app_open(code))
+				{
+					platform_log("Steam: the sign-in code opened in the Steam app");
+					snprintf(workshop_view.link_opened, sizeof(workshop_view.link_opened), "%s", code);
+					return;
+				}
+				/* (the app gone, or it wouldn't take the link: the password) */
+				platform_log("Steam: the Steam app didn't take the sign-in code");
+				workshop_view.link_steam_app = FALSE;
+				workshop_view.modal_option = 2;
+				return;
+			}
 #endif
+			link_copy();
 			return;
 		}
 	}
@@ -1236,11 +1461,14 @@ void guide_workshop_link_modal_move(short step)
 	{
 		short fields = form_fields(), focus = workshop_view.form_focus;
 
+		/* (down: the fields, the two buttons, the one under them) */
 		if (step == 2)
-			focus = focus < fields ? (short)(focus + 1) : focus;
+			focus = focus < fields ? (short)(focus + 1) : focus < fields + 2 && form_below() ? (short)(fields + 2) :
+				focus;
 		else if (step == -2)
-			focus = focus >= fields ? (short)(fields - 1) : focus > 0 ? (short)(focus - 1) : focus;
-		else if (focus >= fields)
+			focus = focus == fields + 2 ? fields : focus >= fields ? (short)(fields - 1) : focus > 0 ?
+				(short)(focus - 1) : focus;
+		else if (focus >= fields && focus < fields + 2)
 			focus = (short)(step < 0 ? fields : fields + 1);
 		form_focus(focus);
 		return;
@@ -1267,11 +1495,16 @@ void guide_workshop_link_modal_click(short index)
 	/* (the form's fields and buttons) */
 	if (workshop_view.form != FORM_NONE)
 	{
+		/* (a field tapped: the keyboard asked for again, the player may
+		have put it away) */
 		if (index >= FORM_TARGET_FIELD && index < FORM_TARGET_FIELD + form_fields())
-			form_focus((short)(index - FORM_TARGET_FIELD));
-		else if (index == FORM_TARGET_LEFT || index == FORM_TARGET_RIGHT)
 		{
-			form_focus((short)(form_fields() + (index == FORM_TARGET_RIGHT)));
+			workshop_view.form_typing = -2;
+			form_focus((short)(index - FORM_TARGET_FIELD));
+		}
+		else if (index == FORM_TARGET_LEFT || index == FORM_TARGET_RIGHT || index == FORM_TARGET_BELOW)
+		{
+			form_focus((short)(form_fields() + index - FORM_TARGET_LEFT));
 			guide_workshop_link_modal_press();
 		}
 		return;
@@ -1436,21 +1669,33 @@ static void modal_button(struct guide_rect box, char const *word, boolean on, sh
 		target(box.x, box.y, box.x + box.width, box.y + box.height, GUIDE_WORKSHOP_TARGET_MODAL, index);
 }
 
-/* SIGN IN WITH PASSWORD's window: the name and password (the password
-shown as stars), or Steam Guard's code; a line under them, the status,
-and the left button with CANCEL */
+/* SIGN IN WITH PASSWORD's window: a help of two lines, the name and
+password (the password shown as stars), or Steam Guard's code; a line
+under them, the status, the left button with CANCEL, and the one under
+them (SIGN IN WITH A QR CODE INSTEAD, SEND A NEW REQUEST) */
 static void form_render(struct guide_rect area,
 	void (*target)(float x0, float y0, float x1, float y1, short kind, short index))
 {
-	char error[24], status[64];
+	char error[24], status[64], help_lines[GUIDE_FORM_HELP_LINES][GUIDE_LAYOUT_LINE_SIZE];
 	int link = steam_link_poll(NULL, 0, error, sizeof(error));
 	struct guide_form_layout layout;
 	short fields = form_fields(), field;
 	unsigned int status_color = ui_style_color(UI_COLOR_LABEL);
 	float center;
-	int kind = steam_link_code_kind();
-	boolean done = link == STEAM_LINK_DONE;
+	int kind = workshop_view.form_code_kind, count, index;
+	boolean done = link == STEAM_LINK_DONE, expired = form_expired();
+	char const *help, *below = done ? NULL : form_below();
 
+	/* (the phone's keyboard up over the bottom of the screen: the window
+	at the top, its fields in sight; Enter on the keyboard sends) */
+	if (platform_text_keyboard_shown())
+	{
+		struct guide_form_layout measure;
+
+		guide_layout_form(area, fields, &measure);
+		area.y = 4;
+		area.height = measure.window.height;
+	}
 	guide_layout_form(area, fields, &layout);
 	center = layout.window.x + layout.window.width * 0.5f;
 	ui_overlay_rect(-200, 0, 1040, 480, 0, 0x000000E6);
@@ -1463,6 +1708,24 @@ static void form_render(struct guide_rect area,
 	workshop_view.modal_y1 = layout.window.y + layout.window.height;
 	text_line(UI_TEXT_TITLE, center, layout.title.y, layout.title.width, UI_ALIGN_CENTER,
 		workshop_view.form == FORM_CODE ? "STEAM GUARD" : "SIGN IN TO STEAM");
+	/* (what to do, before the fields) */
+	if (workshop_view.form != FORM_CODE)
+		help = "No second device needed. Approve in the Steam app, or copy the Steam Guard code from it.";
+	else if (kind == STEAM_LINK_CODE_EMAIL)
+		help = "Steam emailed you a code. Check your inbox.";
+	else if (kind == STEAM_LINK_CODE_APP_OR_APPROVE)
+#ifdef HALO_PORT_ANDROID_STEAM
+		help = "Open the Steam app on this phone and tap Approve. The game waits for it.";
+#else
+		help = "Open the Steam app on your phone and tap Approve. The game waits for it.";
+#endif
+	else
+		help = "Open Steam Guard in the Steam app and copy its code.";
+	count = guide_layout_wrap(help, layout.help.width, ui_style_text_size(UI_TEXT_LINE), measure_font,
+		(void *)(intptr_t)ui_style_text_font(UI_TEXT_LINE), GUIDE_FORM_HELP_LINES, help_lines, NULL);
+	for (index = 0; index < count; index++)
+		ui_style_text(UI_TEXT_LINE, center, layout.help.y + index * GUIDE_FORM_HELP_LINE_HEIGHT, UI_ALIGN_CENTER,
+			help_lines[index]);
 	for (field = 0; field < fields; field++)
 	{
 		struct guide_rect box = layout.boxes[field];
@@ -1471,7 +1734,9 @@ static void form_render(struct guide_rect area,
 		boolean on = workshop_view.form_focus == field;
 
 		if (workshop_view.form == FORM_CODE)
-			label = kind == STEAM_LINK_CODE_EMAIL ? "CODE FROM YOUR EMAIL" : "CODE FROM THE STEAM APP";
+			label = kind == STEAM_LINK_CODE_EMAIL ? "ENTER THE CODE FROM THE EMAIL" :
+				kind == STEAM_LINK_CODE_APP_OR_APPROVE ? "OR ENTER THE 5-CHARACTER STEAM GUARD CODE" :
+				"ENTER THE 5-CHARACTER STEAM GUARD CODE";
 		else
 			label = field ? "PASSWORD" : "ACCOUNT NAME";
 		text_line(UI_TEXT_LABEL, layout.labels[field].x, layout.labels[field].y, layout.labels[field].width,
@@ -1480,11 +1745,11 @@ static void form_render(struct guide_rect area,
 		ui_style_row(box.x, box.y, box.width, box.height, on);
 		if (workshop_view.form == FORM_PASSWORD && field == 1)
 		{
-			size_t length = strlen(workshop_view.form_password), index;
+			size_t length = strlen(workshop_view.form_password), at;
 
-			for (index = 0; index < length && index < sizeof(text) - 2; index++)
-				text[index] = '*';
-			text[index] = 0;
+			for (at = 0; at < length && at < sizeof(text) - 2; at++)
+				text[at] = '*';
+			text[at] = 0;
 		}
 		else
 			snprintf(text, sizeof(text), "%s", workshop_view.form == FORM_CODE ? workshop_view.form_code :
@@ -1503,20 +1768,26 @@ static void form_render(struct guide_rect area,
 				(short)(FORM_TARGET_FIELD + field));
 	}
 	text_line(UI_TEXT_LINE, center, layout.line.y, layout.line.width, UI_ALIGN_CENTER,
-		workshop_view.form == FORM_CODE ? (kind == STEAM_LINK_CODE_EMAIL ? "Steam emailed you a code" :
-		"Open Steam Guard in the Steam app") : "Your password goes only to Steam and isn't kept.");
+		workshop_view.form == FORM_CODE ? "Paste it or type it, then SUBMIT." :
+		"Your password goes only to Steam and is never saved.");
 	status[0] = 0;
 	if (done)
 	{
 		snprintf(status, sizeof(status), "Linked");
 		status_color = COLOR_INSTALLED;
 	}
+	else if (expired)
+		snprintf(status, sizeof(status), "The request ran out. Send a new one.");
+	else if (workshop_view.form == FORM_CODE && link == STEAM_LINK_STARTING)
+		snprintf(status, sizeof(status), "Sending a new request");
 	else if (link == STEAM_LINK_SCANNED)
 		snprintf(status, sizeof(status), "Approve in the Steam app");
 	else if (workshop_view.form_sent)
 		snprintf(status, sizeof(status), "Signing in");
 	else if (link == STEAM_LINK_CODE && !strcmp(error, "Wrong code"))
-		snprintf(status, sizeof(status), "Wrong code, try again");
+		snprintf(status, sizeof(status), "Wrong code. Try again.");
+	else if (link == STEAM_LINK_CODE && kind == STEAM_LINK_CODE_APP_OR_APPROVE)
+		snprintf(status, sizeof(status), "Waiting for your approval");
 	else if (link == STEAM_LINK_FAILED && !strcmp(error, "Wrong password"))
 		snprintf(status, sizeof(status), "Wrong name or password");
 	else if (link == STEAM_LINK_FAILED && !strcmp(error, "Too many tries"))
@@ -1541,6 +1812,8 @@ static void form_render(struct guide_rect area,
 	modal_button(layout.left, workshop_view.form == FORM_CODE ? "SUBMIT" : "SIGN IN",
 		workshop_view.form_focus == fields, FORM_TARGET_LEFT, target);
 	modal_button(layout.right, "CANCEL", workshop_view.form_focus == fields + 1, FORM_TARGET_RIGHT, target);
+	if (below)
+		modal_button(layout.below, below, workshop_view.form_focus == fields + 2, FORM_TARGET_BELOW, target);
 }
 
 void guide_workshop_link_modal_render(float left, float top, float right, float bottom,
@@ -1629,7 +1902,8 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 		link_qr_draw(layout.qr, link == STEAM_LINK_WAITING || link == STEAM_LINK_SCANNED ? text : NULL);
 #ifdef HALO_PORT_ANDROID_STEAM
 		text_line(UI_TEXT_LINE, center, layout.line.y, layout.line.width, UI_ALIGN_CENTER,
-			"Open the Steam app, or scan from another phone");
+			workshop_view.link_steam_app ? "Open the Steam app, or scan from another phone" :
+			"Sign in with your password, or scan from another phone");
 #else
 		text_line(UI_TEXT_LINE, center, layout.line.y, layout.line.width, UI_ALIGN_CENTER, "Scan with the Steam app");
 #endif
@@ -1690,15 +1964,12 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 			modal_button(layout.right, "BACK", workshop_view.modal_option != 0, 1, target);
 			return;
 		}
-		/* (a code to scan: on the phone, which can't scan its own screen,
-		OPEN STEAM APP; elsewhere COPY LINK. CANCEL beside it) */
+		/* (a code to scan: on a phone with the Steam app, which can't scan
+		its own screen, OPEN STEAM APP; elsewhere COPY LINK. CANCEL beside it) */
 		if (link == STEAM_LINK_WAITING && code)
 		{
-#ifdef HALO_PORT_ANDROID_STEAM
-			modal_button(layout.left, "OPEN STEAM APP", workshop_view.modal_option == 0, 0, target);
-#else
-			modal_button(layout.left, "COPY LINK", workshop_view.modal_option == 0, 0, target);
-#endif
+			modal_button(layout.left, workshop_view.link_steam_app ? "OPEN STEAM APP" : "COPY LINK",
+				workshop_view.modal_option == 0, 0, target);
 			modal_button(layout.right, "CANCEL", workshop_view.modal_option == 1, 1, target);
 			modal_button(layout.below, "SIGN IN WITH PASSWORD", workshop_view.modal_option == 2, LINK_TARGET_PASSWORD,
 				target);

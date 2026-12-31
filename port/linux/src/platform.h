@@ -259,10 +259,13 @@ beside maps/. */
 opens it) */
 void platform_open_url(const char *url);
 /* text input from the system's keyboard on (secret 0: a name, 1: a
-password, hidden and never learned; -1 off), and the text typed since
+password, hidden and never learned, 2: a code, in capitals; -1 off), and
+the text typed since
 (UTF-8), wiped once taken: its length */
 void platform_text_input(int secret);
 int platform_text_take(char *out, int size);
+/* the system's on-screen keyboard is up (a phone's, a handheld's): 1 */
+int platform_text_keyboard_shown(void);
 #endif
 
 /* ---------- contiguous ("physical") memory

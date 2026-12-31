@@ -65,7 +65,10 @@ without Steam, for the Workshop's screenshot runs (never in a release
 build). Its words: "linked" (else not linked at first), "link=offline" or
 "link=expire" (else the scan goes through), "link=wait" (the code shown
 until cancelled; a password sign-in asks for a code, "12345" taken, by
-email when the account name has "email" in it), "get=ok", "get=offline",
+email when the account name has "email" in it, the app's code or its
+approval when it has "approve", approved in the app 20 seconds on when it
+has "approved", the request run out 20 seconds on when it has "expire"
+(once: a new request then waits)), "get=ok", "get=offline",
 "get=notowned", "get=diskfull", "get=toolarge", "get=busy" or "get=failed"
 (else ok), or "get=retry" (ok, held at Retrying for a few seconds on the
 way). A fake GET counts up for eight seconds; an ok one moves
@@ -76,7 +79,9 @@ static struct
 	int checked, on, linked;
 	unsigned long link_started;
 	/* a password sign-in: the code asked for (by email), sent, or wrong */
-	int password, code_email, code_sent, code_wrong;
+	int password, code_email, code_approve, code_approved, code_sent, code_wrong;
+	/* a password whose request runs out once ("expire" in its name) */
+	int expire_after;
 	char link_outcome[16], get_outcome[16];
 	int count;
 	struct
@@ -125,7 +130,12 @@ static int fake_on(void)
 
 static int fake_link_poll(char *qr_text, int size, char *error, int error_size)
 {
-	unsigned long elapsed = system_milliseconds() - fake.link_started;
+	/* (on the game's 32-bit clock; the start's low bit set to keep it
+	nonzero, so a moment after it can read as just before it) */
+	unsigned int elapsed = (unsigned int)(system_milliseconds() - fake.link_started);
+
+	if (elapsed > 0x7fffffffu)
+		elapsed = 0;
 
 	if (error && error_size > 0)
 		error[0] = 0;
@@ -139,12 +149,24 @@ static int fake_link_poll(char *qr_text, int size, char *error, int error_size)
 			qr_text[0] = 0;
 		if (elapsed < 1000)
 			return STEAM_LINK_STARTING;
+		/* (approved in the Steam app, no code typed) */
+		if (fake.code_approved && elapsed >= 20000)
+			fake.code_sent = 1;
+		if (fake.expire_after && elapsed >= (unsigned int)fake.expire_after && !fake.code_sent)
+		{
+			if (error && error_size > 0)
+				snprintf(error, (size_t)error_size, "Expired");
+			return STEAM_LINK_FAILED;
+		}
 		if (!fake.code_sent)
 		{
 			if (fake.code_wrong && error && error_size > 0)
 				snprintf(error, (size_t)error_size, "Wrong code");
 			return STEAM_LINK_CODE;
 		}
+		if (!fake.linked)
+			platform_log("Steam: the fake sign-in linked (%s, %u ms)", fake.code_approved ? "approved" : "code",
+				elapsed);
 		fake.linked = 1;
 		return STEAM_LINK_DONE;
 	}
@@ -1156,6 +1178,9 @@ void steam_link_start_password(const char *account, const char *password)
 		fake.code_sent = 0;
 		fake.code_wrong = 0;
 		fake.code_email = account && strstr(account, "email") != NULL;
+		fake.code_approve = account && strstr(account, "approve") != NULL;
+		fake.code_approved = account && strstr(account, "approved") != NULL;
+		fake.expire_after = account && strstr(account, "expire") != NULL ? 20000 : 0;
 		return;
 	}
 #endif
@@ -1166,13 +1191,14 @@ int steam_link_code_kind(void)
 {
 #ifndef HALO_RELEASE
 	if (fake_on())
-		return fake.password && !fake.code_sent ? (fake.code_email ? STEAM_LINK_CODE_EMAIL : STEAM_LINK_CODE_APP) :
-			STEAM_LINK_CODE_NONE;
+		return fake.password && !fake.code_sent ? (fake.code_email ? STEAM_LINK_CODE_EMAIL : fake.code_approve ?
+			STEAM_LINK_CODE_APP_OR_APPROVE : STEAM_LINK_CODE_APP) : STEAM_LINK_CODE_NONE;
 #endif
 	switch (steam_content_sign_in_code_kind())
 	{
 	case STEAM_CONTENT_CODE_APP: return STEAM_LINK_CODE_APP;
 	case STEAM_CONTENT_CODE_EMAIL: return STEAM_LINK_CODE_EMAIL;
+	case STEAM_CONTENT_CODE_APP_OR_APPROVE: return STEAM_LINK_CODE_APP_OR_APPROVE;
 	default: return STEAM_LINK_CODE_NONE;
 	}
 }
@@ -1189,6 +1215,31 @@ void steam_link_send_code(const char *code)
 	}
 #endif
 	steam_content_sign_in_code(code);
+}
+
+int steam_link_start_password_again(void)
+{
+#ifndef HALO_RELEASE
+	if (fake_on())
+	{
+		if (!fake.password)
+			return 0;
+		fake.link_started = system_milliseconds() | 1;
+		fake.code_sent = fake.code_wrong = 0;
+		fake.expire_after = 0;
+		return 1;
+	}
+#endif
+	return steam_content_sign_in_password_again();
+}
+
+void steam_link_check_now(void)
+{
+#ifndef HALO_RELEASE
+	if (fake_on())
+		return;
+#endif
+	steam_content_sign_in_check_now();
 }
 
 static int armed;
@@ -1288,6 +1339,8 @@ int steam_link_qr_text(const char *text, char *out, int size)
 void steam_link_start_password(const char *account, const char *password) { (void)account; (void)password; }
 int steam_link_code_kind(void) { return STEAM_LINK_CODE_NONE; }
 void steam_link_send_code(const char *code) { (void)code; }
+int steam_link_start_password_again(void) { return 0; }
+void steam_link_check_now(void) {}
 int steam_link_linked(char *persona, int size)
 {
 	if (persona && size > 0)

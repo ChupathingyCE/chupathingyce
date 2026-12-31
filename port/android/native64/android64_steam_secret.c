@@ -2,7 +2,8 @@
 ANDROID64_STEAM_SECRET.C
 
 The Android app's side of the game's own Steam download: where it keeps the
-sign-in, and the import's Download from Steam.
+sign-in, the Steam app on the same phone for the sign-in's approval, and the
+import's Download from Steam.
 
 Where the game's own Steam download (port/linux/src/steam_content) keeps
 its Steam sign-in on the phone: the token sealed with a key that lives in
@@ -30,6 +31,8 @@ int android64_steam_downloads_asked(int take);
 int android64_steam_secret_put(const char *account, const char *token);
 int android64_steam_secret_get(const char *account, char *token, int size);
 void android64_steam_secret_delete(const char *account);
+int android64_steam_app_here(void);
+int android64_steam_app_open(const char *url);
 
 /* the activity and its method: 0 and nothing to free when either is missing */
 static int method_of(JNIEnv **env, jobject *activity, jmethodID *method, const char *name, const char *signature)
@@ -140,6 +143,40 @@ void android64_steam_secret_delete(const char *account)
 	if (name)
 		(*env)->CallVoidMethod(env, activity, method, name);
 	done_with(env, activity, name);
+}
+
+/* ---------- the Steam app on this phone (the sign-in window's, guide_workshop.c) */
+
+/* 1 when the Steam app is installed here */
+int android64_steam_app_here(void)
+{
+	JNIEnv *env;
+	jobject activity;
+	jmethodID method;
+	jboolean here;
+
+	if (!method_of(&env, &activity, &method, "steamAppHere", "()Z"))
+		return 0;
+	here = (*env)->CallBooleanMethod(env, activity, method);
+	return done_with(env, activity, NULL) && here;
+}
+
+/* Steam's sign-in link opened in the Steam app itself (never a browser):
+1 when it took it */
+int android64_steam_app_open(const char *url)
+{
+	JNIEnv *env;
+	jobject activity;
+	jmethodID method;
+	jstring text;
+	jboolean opened = JNI_FALSE;
+
+	if (!method_of(&env, &activity, &method, "steamAppOpen", "(Ljava/lang/String;)Z"))
+		return 0;
+	text = (*env)->NewStringUTF(env, url);
+	if (text)
+		opened = (*env)->CallBooleanMethod(env, activity, method, text);
+	return done_with(env, activity, text) && opened;
 }
 
 /* ---------- Download from Steam (the app's import, MapImporter.java): the

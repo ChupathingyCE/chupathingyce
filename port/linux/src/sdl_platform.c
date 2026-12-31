@@ -4477,8 +4477,9 @@ void platform_clipboard_set(const char *text)
 }
 
 /* a text field's typing from the system's own keyboard (the phone's, the
-Steam Deck's, a desktop's IME): text input on for the window, as a name
-or as a password (hidden, never learned by the phone's keyboard), and
+Steam Deck's, a desktop's IME): text input on for the window, as a name,
+as a password (hidden, never learned by the phone's keyboard) or as a code
+(capitals, no autocorrect), and
 the text typed since, wiped here once taken. secret -1: off */
 static pthread_mutex_t platform_text_lock = PTHREAD_MUTEX_INITIALIZER;
 static char platform_text[256];
@@ -4493,29 +4494,68 @@ static void platform_text_wipe(void)
 		at[index] = 0;
 }
 
+/* (a field's text input started: its keyboard's kind) */
+static void platform_text_start(int secret)
+{
+	SDL_PropertiesID properties = SDL_CreateProperties();
+
+	SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_TYPE_NUMBER,
+		secret == 1 ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN : secret == 2 ? SDL_TEXTINPUT_TYPE_TEXT :
+		SDL_TEXTINPUT_TYPE_TEXT_USERNAME);
+	/* (a code: capitals, as Steam Guard shows it) */
+	SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER,
+		secret == 2 ? SDL_CAPITALIZE_LETTERS : SDL_CAPITALIZE_NONE);
+	SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+	SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
+	if (!SDL_StartTextInputWithProperties(platform_window, properties))
+		platform_log("could not start text input: %s", SDL_GetError());
+	SDL_DestroyProperties(properties);
+}
+
+/* one field's text input given way to another's: the next started a
+moment after the first stopped, once the phone's keyboard has gone (a
+start while it is still going leaves it hidden) */
+static int platform_text_next = -1;
+static Uint64 platform_text_next_ticks;
+
 void platform_text_input(int secret)
 {
 	if (!platform_window)
 		return;
-	if (SDL_TextInputActive(platform_window))
-		SDL_StopTextInput(platform_window);
+	platform_text_next = -1;
 	pthread_mutex_lock(&platform_text_lock);
 	platform_text_wipe();
 	platform_text_on = secret >= 0;
 	pthread_mutex_unlock(&platform_text_lock);
-	if (secret >= 0)
+	if (SDL_TextInputActive(platform_window))
 	{
-		SDL_PropertiesID properties = SDL_CreateProperties();
-
-		SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_TYPE_NUMBER,
-			secret ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN : SDL_TEXTINPUT_TYPE_TEXT_USERNAME);
-		SDL_SetNumberProperty(properties, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
-		SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
-		SDL_SetBooleanProperty(properties, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
-		if (!SDL_StartTextInputWithProperties(platform_window, properties))
-			platform_log("could not start text input: %s", SDL_GetError());
-		SDL_DestroyProperties(properties);
+		SDL_StopTextInput(platform_window);
+		if (secret >= 0)
+		{
+			platform_text_next = secret;
+			platform_text_next_ticks = SDL_GetTicks() + 150;
+		}
+		return;
 	}
+	if (secret >= 0)
+		platform_text_start(secret);
+}
+
+/* (each frame: the next field's text input, its moment come) */
+static void platform_text_follow(void)
+{
+	if (platform_text_next >= 0 && platform_window && SDL_GetTicks() >= platform_text_next_ticks)
+	{
+		int secret = platform_text_next;
+
+		platform_text_next = -1;
+		platform_text_start(secret);
+	}
+}
+
+int platform_text_keyboard_shown(void)
+{
+	return platform_window && SDL_ScreenKeyboardShown(platform_window);
 }
 
 int platform_text_take(char *out, int size)
@@ -5028,6 +5068,8 @@ void platform_pump_events(void)
 #ifdef MOUSE_WARP_FALLBACK
 	BOOL mouse_needs_warp = FALSE;
 #endif
+
+	platform_text_follow();
 
 #ifdef HALO_CONSOLE_PERFORMANCE_MODE
 	console_performance_update();
