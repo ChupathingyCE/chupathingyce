@@ -33,6 +33,10 @@ long mpbots_wanted_count(void);
 short mpbots_skill(void);
 short mpbots_teams(void);
 
+/* mpbots_skill()'s for "mixed": each bot its own skill, easy to legendary,
+drawn afresh for each game (the number after the four skills) */
+#define MPBOTS_SKILL_MIXED 4
+
 /* the virtual machine bot number `bot_index` (0 up) plays on, NONE when it
 is in no game; set by whoever adds it (mpbots_lobby.c) */
 void mpbots_set_machine(long bot_index, long machine_index);
@@ -47,6 +51,10 @@ or were since its map loaded (the game list report leaves such a game out,
 game_engine.c; Delta Stats records it with the bots' lines marked,
 game_events.c) */
 int mpbots_game_has_bots(void);
+/* the teams' scores ("game over: red 50, blue 41") and each player's kills and deaths, a line each in the log
+("game over: Johnson (red) 12 kills, 7 deaths"), as a multiplayer game ends (game_engine.c), so that a game's score
+can be read with its bots' skills */
+void mpbots_log_game_over(void);
 /* the network player for bot number `bot_index`: its name, its machine
 (mpbots_machine), controller 0, no team or colour yet */
 void mpbots_network_player(long bot_index, struct network_player *player);

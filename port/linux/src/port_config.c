@@ -2213,7 +2213,8 @@ static const struct config_setting config_settings[] =
 		"How well the bots play: \"easy\", \"normal\", \"heroic\" or \"legendary\",\n"
 		"scaled as Halo CE's difficulty scales its AI: how soon they react, how\n"
 		"well they aim and fire, their grenades and blows, their damage to\n"
-		"players and how much players' damage hurts them." },
+		"players and how much players' damage hurts them. \"mixed\" gives each\n"
+		"bot its own of the four, drawn afresh for each game." },
 	{ "mpbots.vehicles", _config_boolean, "true", "HALO_MPBOTS_VEHICLES", _environment_value,
 		_platform_all | _platform_xbox,
 		"The bots drive and ride the map's vehicles (Warthogs, Ghosts and\n"
@@ -6629,7 +6630,7 @@ static const struct
 	/* (the log line for another word is config_lighting_apply's, which uses "enhanced") */
 	{ "display.lighting", { "xbox", "enhanced", "max", NULL }, NULL },
 #if HALO_MPBOTS
-	{ "mpbots.skill", { "easy", "normal", "heroic", "legendary", NULL }, "\"normal\"" },
+	{ "mpbots.skill", { "easy", "normal", "heroic", "legendary", "mixed", NULL }, "\"normal\"" },
 	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
 	{ "mpbots.routes", { "direct", "lanes", "mixed", NULL }, "\"direct\"" },
 #endif

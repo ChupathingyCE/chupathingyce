@@ -46,7 +46,7 @@ static long const h3o_default_scores[H3O_GAMES][2] = { { 25, 50 }, { 3, 3 }, { 5
 	{ 5, 5 }, { 10, 10 }, { 0, 0 }, { 10, 10 } };
 /* (TIME LIMIT's: minutes, 0 No Limit) */
 static short const h3o_time_limits[] = { 0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 45, 60 };
-static char const *const h3o_skills[] = { "easy", "normal", "heroic", "legendary" };
+static char const *const h3o_skills[] = { "easy", "normal", "heroic", "legendary", "mixed" };
 
 /* OPTIONS' rows, in pages as Halo 3's: the first SCORE TO WIN, TEAM <TYPE> and its categories (GENERAL SETTINGS, and
 this port's BOTS); GENERAL SETTINGS' NUMBER OF ROUNDS (one round here, this engine plays no more), TIME LIMIT, FRIENDLY

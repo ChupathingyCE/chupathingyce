@@ -150,7 +150,7 @@ Bots can fill a dedicated server's lobby before anyone joins, and make way as pe
 | --- | --- |
 | `HALO_MPBOTS_DEDICATED=true` | Bots on this server. |
 | `HALO_MPBOTS_COUNT` | How many, 0 to 15. |
-| `HALO_MPBOTS_SKILL` | `easy`, `normal` (the default), `heroic` or `legendary`. |
+| `HALO_MPBOTS_SKILL` | `easy`, `normal` (the default), `heroic`, `legendary` or `mixed` (each bot its own, drawn for each game). |
 
 A slot is always kept free for the next person. The game list counts people and bots apart, and games with bots in them aren't recorded in stats.
 

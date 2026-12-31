@@ -220,7 +220,8 @@ must be before it fires, its bursts and pauses, grenades and blows, and its
 damage to players and how much players' damage hurts it. On a Halo 2 level
 the reactions, the aim and how long a target stays in mind are that level's
 own (halo2/h2_bots.c's h2_bots_skill), and no skill deals a player more than
-the game's damage or takes less.
+the game's damage or takes less. Port: mixed gives each bot its own of the
+four, drawn afresh for each game (mpbots_mixed_skill), and logs them.
 
 Squads (port, team games: mpbots_squads.c): two attackers or roamers to a
 squad, on one lane; in CTF an attacker ahead of its partner holds for it
@@ -847,6 +848,53 @@ static struct mpbots_skill_definition const *mpbots_skill_get(short skill)
 	return &mpbots_skills[PIN(skill, 0, NUMBER_OF_BOTS_SKILLS - 1)];
 }
 
+/* port: a skill's word for the logs, mpbots_skill()'s "mixed" too */
+static char const *mpbots_skill_word(short skill)
+{
+	return skill >= 0 && skill < NUMBER_OF_BOTS_SKILLS ? mpbots_skill_names[skill] : "mixed";
+}
+
+/* port: with mpbots.skill "mixed", bot number `bot_index`'s own skill for
+this game, easy to legendary, each as likely. A hash of the game's random
+seed (made as the host opens its lobby, the same for each game in it), the
+number of games played in the lobby and the bot's number: drawn afresh for
+each game, the same however often it is asked for in one, and without
+touching the bot's own numbers (bot->random) */
+static short mpbots_mixed_skill(long bot_index)
+{
+	unsigned long x = ((unsigned long)network_game_get_random_seed() ^
+		0x9E3779B9UL * (unsigned long)(network_game_get_number_of_games_played() + 1) ^
+		0x85EBCA6BUL * (unsigned long)(bot_index + 1)) & 0xFFFFFFFFUL;
+
+	x ^= x >> 16;
+	x = (x * 0x7FEB352DUL) & 0xFFFFFFFFUL;
+	x ^= x >> 15;
+	x = (x * 0x846CA68BUL) & 0xFFFFFFFFUL;
+	x ^= x >> 16;
+	return (short)(x % NUMBER_OF_BOTS_SKILLS);
+}
+
+/* port: the skill bot number `bot_index` plays at, from the setting
+(`setting`, mpbots_skill()'s): the setting's, or with "mixed" its own */
+static short mpbots_bot_skill(long bot_index, short setting)
+{
+	return setting == MPBOTS_SKILL_MIXED ? mpbots_mixed_skill(bot_index) : setting;
+}
+
+/* port: the skill a player's damage and vitality are scaled by
+(mpbots_damage_dealt's): a bot's own; Normal's for anyone else with "mixed"
+(never used: mpbots_damage_dealt asks only for a bot's) */
+static short mpbots_player_skill(long player_index)
+{
+	struct player_datum *player = player_try_and_get(player_index);
+	long bot_index = player ? mpbots_bot_of_machine(player->network_player_data.machine_index) : NONE;
+	short setting = mpbots_skill();
+
+	if (bot_index != NONE)
+		return mpbots_bot_skill(bot_index, setting);
+	return setting == MPBOTS_SKILL_MIXED ? _mpbots_skill_normal : setting;
+}
+
 /* the vehicle tag's fields a bot drives by (vehicle_definitions.h keeps the
 tag opaque; the places are those actor_moving.c's fragment pins for the
 campaign's drivers) */
@@ -900,6 +948,11 @@ struct mpbots_bot
 	long player_index;
 	long unit_index;
 	unsigned long random;
+	/* port: the skill it plays at this tick: mpbots.skill's, or with "mixed"
+	its own for this game (mpbots_bot_skill); and the game it last logged
+	its own for (NONE: none yet) */
+	short skill;
+	long skill_logged_game;
 
 	/* where it looks (radians) */
 	real yaw;
@@ -1618,7 +1671,9 @@ void mpbots_damage_dealt(long owner_player_index, long victim_player_index, real
 
 		if (owner && victim && victim->unit_index != NONE && mpbots_is_enemy(owner, victim))
 		{
-			struct mpbots_skill_definition const *skill = mpbots_skill_get(mpbots_skill());
+			/* (the bot's skill, its own with "mixed") */
+			struct mpbots_skill_definition const *skill =
+				mpbots_skill_get(mpbots_player_skill(owner_bot ? owner_player_index : victim_player_index));
 
 			if (owner_bot)
 				*damage *= skill->damage_to_players;
@@ -1646,12 +1701,13 @@ void mpbots_damage_dealt(long owner_player_index, long victim_player_index, real
 #ifdef HALO_HALO2
 /* (Halo 3 mode's host migration, halo3/h3_host_migration.c) the skill the
 bots of a game this machine took over played at on its old host, kept until
-the next map (NONE: this machine's own setting) */
+the next map (NONE: this machine's own setting; MPBOTS_SKILL_MIXED: "mixed",
+each bot's drawn on this machine) */
 static short mpbots_skill_kept = NONE;
 
 void mpbots_keep_skill(short skill)
 {
-	mpbots_skill_kept = skill >= 0 && skill < NUMBER_OF_BOTS_SKILLS ? skill : NONE;
+	mpbots_skill_kept = skill >= 0 && skill <= MPBOTS_SKILL_MIXED ? skill : NONE;
 }
 #endif
 
@@ -1670,6 +1726,9 @@ short mpbots_skill(void)
 		if (!strcmp(name, mpbots_skill_names[skill]))
 			return skill;
 	}
+	/* port: each bot its own (mpbots_mixed_skill) */
+	if (!strcmp(name, "mixed"))
+		return MPBOTS_SKILL_MIXED;
 	/* (a number, 0 to 3) */
 	if (name[0] >= '0' && name[0] <= '3' && !name[1])
 		return (short)(name[0] - '0');
@@ -1741,6 +1800,36 @@ int mpbots_player_is_bot(long player_index)
 
 	return player && player->local_player_index == NONE &&
 		mpbots_machine_is_bot(player->network_player_data.machine_index);
+}
+
+void mpbots_log_game_over(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!player_data || !player_data->valid)
+		return;
+	/* (the teams' scores as the scoreboard has them, first) */
+	if (game_engine_has_teams())
+		platform_log("game over: red %ld, blue %ld", game_engine_get_team_score(0), game_engine_get_team_score(1));
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		char name[NUMBEROF(player->name) + 1];
+		long index;
+
+		if (player->quit_out_of_game)
+			continue;
+		for (index = 0; index < (long)NUMBEROF(player->name) && player->name[index]; index++)
+			name[index] = player->name[index] < 128 ? (char)player->name[index] : '?';
+		name[index] = 0;
+		if (game_engine_has_teams())
+			platform_log("game over: %s (%s) %d kills, %d deaths", name, player->team_index == 0 ? "red" : "blue",
+				(int)player->statistics.kills[0], (int)player->statistics.deaths);
+		else
+			platform_log("game over: %s %d kills, %d deaths", name, (int)player->statistics.kills[0],
+				(int)player->statistics.deaths);
+	}
 }
 
 int mpbots_game_has_bots(void)
@@ -5536,7 +5625,7 @@ static boolean mpbots_target_score(struct mpbots_bot *bot, struct player_datum *
 static long mpbots_find_target(struct mpbots_bot *bot, struct player_datum *player, struct unit_datum *unit,
 	real_point3d const *eye)
 {
-	struct mpbots_skill_definition const *skill = mpbots_skill_get(mpbots_globals.skill);
+	struct mpbots_skill_definition const *skill = mpbots_skill_get(bot->skill);
 	struct data_iterator iterator;
 	struct player_datum *other;
 	boolean hurt = game_time_get() - bot->hurt_tick < TICKS_PER_SECOND * 2;
@@ -6201,7 +6290,7 @@ be a while, as one it finds no way to (mpbots_search_take). TRUE while it
 goes for one */
 static boolean mpbots_powerup_goal(struct mpbots_bot *bot, struct unit_datum *unit, real_point3d const *position, boolean fighting)
 {
-	struct mpbots_skill_definition const *skill = mpbots_skill_get(mpbots_globals.skill);
+	struct mpbots_skill_definition const *skill = mpbots_skill_get(bot->skill);
 	long now = game_time_get();
 	real body = unit->object.body_vitality;
 	real heal_below, best_score = REAL_MAX;
@@ -7287,6 +7376,7 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 		mpbots_search_drop(&mpbots_globals.search_slots[bot->search_slot]);
 	csmemset(bot, 0, sizeof(*bot));
 	bot->search_slot = NONE;
+	bot->skill_logged_game = NONE;
 	bot->player_index = player_index;
 	bot->unit_index = NONE;
 	bot->target_player_index = NONE;
@@ -10044,6 +10134,28 @@ static void mpbots_play_count(struct mpbots_bot *bot, struct mpbots_tick *tick)
 		mpbots_globals.play.two_weapon_ticks++;
 }
 
+/* port: with "mixed", each bot's own skill, logged once a game as it first
+plays it ("mpbots: mixed: Johnson (red) is heroic this game"), so that a
+game's carnage report can be read against them */
+static void mpbots_log_mixed_skill(struct mpbots_bot *bot, struct player_datum const *player)
+{
+	long game = network_game_get_number_of_games_played();
+	char name[NUMBEROF(player->name) + 1];
+	long index;
+
+	if (bot->skill_logged_game == game)
+		return;
+	bot->skill_logged_game = game;
+	for (index = 0; index < (long)NUMBEROF(player->name) && player->name[index]; index++)
+		name[index] = player->name[index] < 128 ? (char)player->name[index] : '?';
+	name[index] = 0;
+	if (game_engine_has_teams())
+		platform_log("mpbots: mixed: %s (%s) is %s this game", name, player->team_index == 0 ? "red" : "blue",
+			mpbots_skill_word(bot->skill));
+	else
+		platform_log("mpbots: mixed: %s is %s this game", name, mpbots_skill_word(bot->skill));
+}
+
 static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct player_action *action)
 {
 	struct mpbots_tick tick;
@@ -10052,8 +10164,12 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	long vehicle_index;
 
 	csmemset(&tick, 0, sizeof(tick));
-	tick.skill = mpbots_skill_get(mpbots_globals.skill);
+	/* port: (its own with "mixed": mpbots_mixed_skill) */
+	bot->skill = mpbots_bot_skill(bot_index, mpbots_globals.skill);
+	tick.skill = mpbots_skill_get(bot->skill);
 	tick.player = player_get(bot->player_index);
+	if (mpbots_globals.skill == MPBOTS_SKILL_MIXED)
+		mpbots_log_mixed_skill(bot, tick.player);
 	tick.now = game_time_get();
 	tick.throttle_scale = 1.0f;
 	tick.action = action;
@@ -10489,7 +10605,7 @@ static void mpbots_report(void)
 		return;
 	platform_log("mpbots: tick %ld, %ld bots (%s): %.0f us/tick (%.1f a bot), searches %ld (%ld failed, %ld short, %ld full, %ld unavoided, %ld unsmoothed, tick %.0f us, "
 		"helper %.0f us), shots %ld hit %ld, flag taken %ld (enemy stand reached %ld), ball taken %ld, kills/deaths%s", now, count,
-		mpbots_skill_names[mpbots_skill()],
+		mpbots_skill_word(mpbots_skill()),
 		(double)mpbots_globals.tick_us / (double)mpbots_globals.ticks,
 		mpbots_globals.bot_ticks ? (double)mpbots_globals.tick_us / (double)mpbots_globals.bot_ticks : 0.0,
 		mpbots_globals.searches, mpbots_globals.search_failures, mpbots_globals.search_partials, mpbots_globals.search_overflows,
@@ -10564,7 +10680,7 @@ static void mpbots_report(void)
 			mpbots_globals.play.h2_loose_steps, mpbots_globals.play.h2_loose_holds);
 #endif
 	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "
-		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_names[mpbots_skill()],
+		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_word(mpbots_skill()),
 		mpbots_globals.play.trigger_ticks, mpbots_globals.play.hits_on_bots, (double)mpbots_globals.play.damage_to_bots,
 		mpbots_globals.play.hits_on_players, (double)mpbots_globals.play.damage_to_players,
 		mpbots_globals.play.player_hits_on_bots, (double)mpbots_globals.play.player_damage_to_bots);
