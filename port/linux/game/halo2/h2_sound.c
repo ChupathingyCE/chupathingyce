@@ -568,6 +568,35 @@ static struct
 	char menu_music[160];
 } h2_sound_globals = { FALSE, "", 0, 0, 0, { 0 }, { NULL }, PTHREAD_MUTEX_INITIALIZER };
 
+/* the HUD globals' warning sounds (ui\hud\default's "sounds" block, which
+h2_hud.c starts and stops): Kirk's s_hud_globals_definition::sounds at 0x418
+(include/globals.h:1527), each element an s_interface_sound_entry of 0x18
+bytes (src/new_hud_bitmap_and_sound.cpp:92): the sound (0), the states that
+start it (8), its scale (0xC) and the second HUD style's sound (0x10) */
+enum
+{
+	MAXIMUM_HUD_SOUNDS = H2_SOUND_HUD_SOUNDS,
+	HUD_GLOBALS_SOUNDS_OFFSET = 0x418,
+	HUD_SOUND_ENTRY_BYTES = 0x18
+};
+static struct
+{
+	long count;
+	struct
+	{
+		unsigned long flags;
+		real scale;
+		/* [0] the first style's (the Chief's), [1] the second's (the Arbiter's) */
+		char names[2][160];
+		unsigned long groups[2];
+		/* the level's tag playing it (NONE: none) */
+		long tags[2];
+	} entries[MAXIMUM_HUD_SOUNDS];
+} h2_hud_sounds;
+static void hud_sounds_resolve(void);
+long h2_sound_looping(char const *h2_name);
+long h2_sound_vessel(char const *h2_name);
+
 /* ---------- private code */
 
 static long setting(char const *name, long fallback)
@@ -3520,6 +3549,71 @@ static long loop_plans_read(
 			}
 		}
 	}
+	/* the HUD's warning sounds (ui\hud\default's: the shield's, the
+	rocket launcher's lock): their looping sounds made the level's, as the
+	scripts' are, for h2_hud.c to start and stop */
+	h2_hud_sounds.count = 0;
+	if (!main_menu && setting("HALO_H2_HUD_SOUNDS", 1))
+	{
+		long which;
+
+		for (which = 0; which < 2 && !h2_hud_sounds.count; which++)
+		{
+			struct h2_cache *cache = caches->cache[which];
+			long hudg = cache ? h2_cache_tag_find(cache, 'hudg', "ui\\hud\\default") : NONE, entry_count = 0, e;
+			unsigned long entries = 0;
+			struct h2_cache_tag t;
+
+			if (hudg == NONE || !h2_cache_tag_get(cache, hudg, &t) || t.size < HUD_GLOBALS_SOUNDS_OFFSET + 8 ||
+				!h2_cache_block(cache, t.address + HUD_GLOBALS_SOUNDS_OFFSET, HUD_SOUND_ENTRY_BYTES, &entry_count, &entries))
+			{
+				continue;
+			}
+			for (e = 0; e < entry_count && h2_hud_sounds.count < MAXIMUM_HUD_SOUNDS; e++)
+			{
+				unsigned long at = entries + HUD_SOUND_ENTRY_BYTES * (unsigned long)e;
+				union { unsigned long bits; float value; } scale;
+				long n = h2_hud_sounds.count, style;
+
+				memset(&h2_hud_sounds.entries[n], 0, sizeof(h2_hud_sounds.entries[n]));
+				h2_hud_sounds.entries[n].flags = h2_cache_read32(cache, at + 8);
+				scale.bits = h2_cache_read32(cache, at + 0xC);
+				h2_hud_sounds.entries[n].scale = scale.value >= 0.f && scale.value <= 1.f ? scale.value : 1.f;
+				for (style = 0; style < 2; style++)
+				{
+					long sound = h2_cache_reference(cache, at + (style ? 0x10 : 0));
+					struct h2_cache_tag st;
+
+					h2_hud_sounds.entries[n].tags[style] = NONE;
+					if (sound == NONE || !h2_cache_tag_get(cache, sound, &st) || (st.group_tag != 'lsnd' && st.group_tag != 'snd!'))
+						continue;
+					h2_hud_sounds.entries[n].groups[style] = st.group_tag;
+					snprintf(h2_hud_sounds.entries[n].names[style], sizeof(h2_hud_sounds.entries[n].names[style]), "%s",
+						h2_cache_tag_name(cache, sound));
+					/* (a looping sound: a plan of its own, unless another entry's is the same) */
+					if (st.group_tag == 'lsnd' && count < MAXIMUM_LOOPS)
+					{
+						long j;
+
+						for (j = 0; j < count && strcmp(plans[j].name, h2_hud_sounds.entries[n].names[style]); j++)
+							;
+						if (j == count)
+						{
+							memset(&plans[count], 0, sizeof(plans[count]));
+							snprintf(plans[count].name, sizeof(plans[count].name), "%s", h2_hud_sounds.entries[n].names[style]);
+							if (loop_plan_read(caches, which, sound, &plans[count], music_names, music_count, dump))
+								count++;
+						}
+					}
+				}
+				platform_log("h2 sound: HUD sound %ld: states %lx, scale %.2f (%08lx): %s %s, second style %s %s", n,
+					h2_hud_sounds.entries[n].flags, h2_hud_sounds.entries[n].scale, scale.bits,
+					h2_hud_sounds.entries[n].groups[0] == 'lsnd' ? "looping" : "sound", h2_hud_sounds.entries[n].names[0][0] ? h2_hud_sounds.entries[n].names[0] : "none",
+					h2_hud_sounds.entries[n].groups[1] == 'lsnd' ? "looping" : "sound", h2_hud_sounds.entries[n].names[1][0] ? h2_hud_sounds.entries[n].names[1] : "none");
+				h2_hud_sounds.count++;
+			}
+		}
+	}
 	/* the clusters' background sounds (the level's ambience bed: Zanzibar's
 	"zanzibar ambience" and "ocean waves", each the looping sound its palette
 	entry names, at its tracks' gains - Halo 2 plays the listener's cluster's,
@@ -5560,6 +5654,7 @@ void h2_sounds_map_loaded(
 	h2_sound_globals.random = 0x2468ACE1UL;
 	h2_sound_globals.time = 0.0;
 	h2_sound_globals.loaded = TRUE;
+	hud_sounds_resolve();
 	h2_sound_classes_halo2(TRUE);
 	{
 		unsigned long adpcm = 0;
@@ -5935,6 +6030,74 @@ boolean h2_sound_script_sound(
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* the HUD's warning sounds read at the load given the level's tags that
+play them: a looping sound the one its plan was made (loops_make), a sound
+the stand-in whose table row plays it alone, else its vessel */
+static void hud_sounds_resolve(void)
+{
+	long n, style, carried = 0;
+
+	for (n = 0; n < h2_hud_sounds.count; n++)
+	{
+		for (style = 0; style < 2; style++)
+		{
+			char const *name = h2_hud_sounds.entries[n].names[style];
+			char const *h2_name = !strncmp(name, "sound\\", 6) ? name + 6 : name;
+			long tag_index = NONE, r;
+
+			if (!name[0])
+				continue;
+			if (h2_hud_sounds.entries[n].groups[style] == 'lsnd')
+				tag_index = h2_sound_looping(name);
+			else
+			{
+				for (r = 0; static_rows[r].ce || static_rows[r].h2; r++)
+				{
+					if (static_rows[r].kind == ROW_PLAIN && static_rows[r].ce && static_rows[r].h2 &&
+						!strcmp(bare(static_rows[r].h2), h2_name))
+					{
+						tag_index = tag_loaded(SOUND_DEFINITION_TAG, static_rows[r].ce);
+						if (tag_index != NONE)
+							break;
+					}
+				}
+				if (tag_index == NONE)
+					tag_index = h2_sound_vessel(h2_name);
+			}
+			h2_hud_sounds.entries[n].tags[style] = tag_index;
+			carried += tag_index != NONE;
+			if (tag_index == NONE)
+				platform_log("h2 sound: HUD sound %ld: %s is not carried by the level", n, name);
+		}
+	}
+	if (h2_hud_sounds.count)
+		platform_log("h2 sound: %ld HUD sounds, %ld of their sounds carried", h2_hud_sounds.count, carried);
+}
+
+long h2_sound_hud_sound_count(void)
+{
+	return h2_sound_globals.loaded ? h2_hud_sounds.count : 0;
+}
+
+boolean h2_sound_hud_sound(long index, int style, unsigned long *flags, real *scale, long *tag_index, boolean *looping)
+{
+	if (!h2_sound_globals.loaded || index < 0 || index >= h2_hud_sounds.count)
+		return FALSE;
+	style = style ? 1 : 0;
+	*flags = h2_hud_sounds.entries[index].flags;
+	*scale = h2_hud_sounds.entries[index].scale;
+	*tag_index = h2_hud_sounds.entries[index].tags[style];
+	*looping = h2_hud_sounds.entries[index].groups[style] == 'lsnd';
+	return TRUE;
+}
+
+char const *h2_sound_hud_sound_name(long index, int style)
+{
+	if (!h2_sound_globals.loaded || index < 0 || index >= h2_hud_sounds.count)
+		return "";
+	return h2_hud_sounds.entries[index].names[style ? 1 : 0];
 }
 
 long h2_sound_looping(

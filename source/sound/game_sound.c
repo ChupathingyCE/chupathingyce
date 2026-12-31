@@ -806,6 +806,7 @@ void scripted_looping_sound_start(
 	return;
 }
 
+HALO2(/* port: (h2_hud.c, only on a Halo 2 level) every unattached looping sound of a tag asked to stop: a HUD warning loop that a game state load put back with no handle to it */ long game_sound_port_stop_unattached_loops(long definition_index) { long looping_sound_index, stopped = 0; for (looping_sound_index = data_next_index(game_looping_sound_data, NONE); looping_sound_index != NONE; looping_sound_index = data_next_index(game_looping_sound_data, looping_sound_index)) { struct game_looping_sound_datum *sound = game_looping_sound_get(looping_sound_index); if (sound->definition_index == definition_index && sound->object_index == NONE && TEST_FLAG(sound->flags, _game_looping_sound_unattached_bit)) { SET_FLAG(sound->flags, _game_looping_sound_unattached_stop_bit, TRUE); stopped++; } } return stopped; })
 long unattached_looping_sound_start(
 	long definition_index,
 	long source_object_index,

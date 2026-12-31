@@ -179,6 +179,14 @@ long h2_sound_voice(
 	char const *unit_definition_name,
 	short vocalization_type,
 	long sound_definition_index);
+/* (h2_hud.c) the HUD's warning sounds, ui\hud\default's: how many the level
+has (0 for none: not a Halo 2 level, no audio), and each one's states (the
+bits that start it), scale and the level's tag playing it for a HUD style (0
+the Chief's, 1 the Arbiter's; NONE: not carried), a looping sound or not */
+enum { H2_SOUND_HUD_SOUNDS = 16 };
+long h2_sound_hud_sound_count(void);
+boolean h2_sound_hud_sound(long index, int style, unsigned long *flags, real *scale, long *tag_index, boolean *looping);
+char const *h2_sound_hud_sound_name(long index, int style);
 /* every frame of the game: the scenery, machines' loops and the ambience bed
 started as they end */
 void h2_sounds_update(
