@@ -1,0 +1,5 @@
+Halo 3 Forge, saved films and Theater, and a front end of our own for MCC's files.
+Halo 3 network co-op as the Arbiter and the Elites, and host migration on by default.
+Halo 2 weapons, effects and sounds from the decomp, on more maps across file sets.
+Halo CE online play matches the host more closely, plus a kill feed on Custom Edition maps.
+Halo 2 and Halo 3 don't mix with 0.9.3a: play on the same version as the host.
