@@ -7150,6 +7150,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	free(h3fx.native);
 	memset(&h3fx, 0, sizeof(h3fx));
 	h3_particle_accelerations_clear();
+	h2_particle_motions_clear();
 	h3_screen_effects_clear();
 	h3_impact_effects_clear();
 	h3_effects_water_impacts = FALSE;

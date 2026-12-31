@@ -13,6 +13,8 @@ struct h3_player_rules
 {
 	boolean have_damage;
 	float body, body_minimum_stun, body_stun, body_recharge, body_fraction;
+	/* (the tag's own rate a second, its runtime field; 0: none read) */
+	float body_recharge_rate;
 	float shield, shield_minimum_stun, shield_stun, shield_recharge;
 	/* its biped's (bipd, a second's speeds; FALSE: as they are) */
 	boolean have_biped;
@@ -32,6 +34,16 @@ void h3_gameplay_map_loaded(char const *map_name);
 
 /* each tick (h3_equipment_update): the body's recharge, the probe */
 void h3_gameplay_update(void);
+/* (title_rules.h's damage_body_damaged) a hit took DAMAGE points off the
+object's body: its stun starts there, as Halo 3's object_damage_body sets it */
+void h3_gameplay_body_damaged(long object_index, float damage);
+
+/* an actor variant made from a Halo 3 character carries the character's own
+body rules (its vitality properties: stun time 0x40, body recharge fraction
+0x14 and rate 0x68, Aaron Summers' Halo 3 decomp, character_vitality_properties)
+in its unit properties' spare words: [0] this mark, [1] the stun time, [2]
+the fraction, [3] the rate a second (h3_characters.c writes them) */
+#define H3_GAMEPLAY_VITALITY_MARK 0x68337674UL
 /* "@equip gp ...": TRUE if it was one */
 boolean h3_gameplay_test_command(char const *command);
 /* (halo2_mode.c, a multiplayer spawn on a Halo 3 level) the spawn's grenades

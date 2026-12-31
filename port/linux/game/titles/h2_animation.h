@@ -212,6 +212,17 @@ unsigned long h2_graph_write(
 	struct h2_graph *graph,
 	struct h2_biped_host const *host);
 
+/* the Halo 2 sounds (the map's tags) of the sound events of the animations
+the graph made - each one's own, read from the animation it was made from -
+whose graph entries have every flag of flags (Halo 2's: 1 a sound a unit a
+player controls plays too; 0 any): how many, up to maximum, none twice (the
+level's tags carry them, h2_sound.c plays them) */
+long h2_graph_sound_tags(
+	struct h2_graph const *graph,
+	unsigned short flags,
+	long *tags,
+	long maximum);
+
 void h2_graph_report(
 	struct h2_graph const *graph,
 	struct h2_graph_report *report);

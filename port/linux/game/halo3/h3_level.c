@@ -29439,6 +29439,10 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 	rules.shield_minimum_stun = h3_cache_readf(build->cache, info + 0x28);
 	rules.shield_stun = h3_cache_readf(build->cache, info + 0x2C);
 	rules.shield_recharge = h3_cache_readf(build->cache, info + 0x30);
+	/* (the body's recharge rate a second, the tag's runtime field after the shield's: s_model_damage_info's
+	body_recharge_rate, Aaron Summers' Halo 3 decomp at f0728e3, include/models/model_damage_info.h - 0xE4 on the 360,
+	whose block holds 0x40 more after the body's fraction than these files' 0xA4) */
+	rules.body_recharge_rate = h3_cache_readf(build->cache, info + 0x88);
 	if (!(rules.body > 0.0f && rules.body < 10000.0f && rules.shield >= 0.0f && rules.shield < 10000.0f))
 	{
 		platform_log("h3 level: the player's damage rules: %s's read as body %.1f shield %.1f: Halo CE's stay", h3_cache_tag_name(build->cache, model),
@@ -29496,9 +29500,10 @@ H3_ALIGN static void player_rules_write(struct build *build, struct region *tags
 		return;
 	coll_root = read32(region_at(tags, instances + XBOX_TAG_INSTANCE_SIZE * (coll_id & 0xFFFF) + 20)) - tags->link;
 	h3_gameplay_player_rules_apply(region_at(tags, coll_root), region_at(tags, biped_root), &rules);
-	platform_log("h3 level: the player's damage rules from %s: body %.0f (stunned %.1f s, back in %.1f s to %.2f), shield %.0f (stunned %.1f s,"
-		" back in %.1f s)", h3_cache_tag_name(build->cache, model), rules.body, rules.body_stun, rules.body_recharge, rules.body_fraction,
-		rules.shield, rules.shield_stun, rules.shield_recharge);
+	platform_log("h3 level: the player's damage rules from %s: body %.0f (stunned %.1f s, back in %.1f s to %.2f, %.4f a second), shield %.0f"
+		" (stunned %.1f s, back in %.1f s; its rate %.4f a second)", h3_cache_tag_name(build->cache, model), rules.body, rules.body_stun,
+		rules.body_recharge, rules.body_fraction, rules.body_recharge_rate, rules.shield, rules.shield_stun, rules.shield_recharge,
+		h3_cache_readf(build->cache, info + 0x84));
 }
 
 /* the player's shield as Halo 3 colours it: the map's shield look (its globals' "global_shield_impact_settings": two

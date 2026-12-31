@@ -223,6 +223,182 @@ def test_each_sender_is_still_fed(feature):
             assert gates(body, call) == wanted, (feature, function, call, gates(body, call))
 
 
+# Halo 2's HUD warning sounds (the shield's, the rocket launcher's lock):
+# each starter still called, by a function the game tick still reaches,
+# behind the gates it has today. Nothing fails when one is dropped: the
+# sounds just stop.
+H2_HUD_SOUNDS = [
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_start",
+     ["flags&state", "tag_index!=NONE", "sounds[i]==NONE"]),
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unspatialized_impulse_sound_new",
+     ["flags&state", "tag_index!=NONE", "!looping", "sounds[i]==NONE||!(*playing&(1UL<<i))"]),
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_stop",
+     ["sounds[i]!=NONE", "looping"]),
+    # (each local player's flags, given to the starter every tick)
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_update", "h2_hud_sounds_flags", []),
+    ("source/interface/hud.c", "hud_update", "h2_hud_sounds_update", []),
+    ("source/game/game.c", "game_tick", "hud_update", None),
+    # (the level's sounds for them: the HUD globals' block read, its loops made the level's)
+    ("port/linux/game/halo2/h2_sound.c", "loop_plans_read", "loop_plan_read", None),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sounds_map_loaded", "hud_sounds_resolve", None),
+]
+
+
+@pytest.mark.parametrize("path, function, call, wanted", H2_HUD_SOUNDS)
+def test_halo2_hud_warning_sounds_are_started(path, function, call, wanted):
+    """A Halo 2 level's HUD warning sounds are started, ended and fed each
+    tick (h2_hud.c, Kirk's new_hud_update): the starter is called, not only
+    its gate"""
+    body = body_of(read(path), function)
+    assert re.search(r"\b" + call + r"\s*\(", without_comments(body)), (path, function, call)
+    if wanted is not None:
+        assert gates(body, call) == wanted, (function, call, gates(body, call))
+
+
+def test_halo2_hud_warning_sounds_flags():
+    """The flags the HUD globals' sounds are latched to, as Halo 2 sets them
+    (Kirk's new_hud_update_warning_sounds): each one set from the unit's
+    state, and only a Halo 2 level's tick does anything"""
+    hud = read("port/linux/game/halo2/h2_hud.c")
+    for name, bit in (("SHIELD_RECHARGING", 0), ("SHIELD_FALLING", 1), ("SHIELD_LOW", 2), ("SHIELD_EMPTY", 3),
+                      ("LOCKING_ON", 8), ("TARGET_LOCKED", 9)):
+        assert re.search(r"\bH2_HUD_SOUND_" + name + r" = 1 << " + str(bit) + r",?\n", hud), name
+    flags = re.sub(r"\s+", "", without_comments(body_of(hud, "h2_hud_sounds_flags")))
+    for condition, name in (("TEST_FLAG(unit->object.damage_flags,_object_shield_charging_bit)", "SHIELD_RECHARGING"),
+                            ("shown>shield", "SHIELD_FALLING"),
+                            ("shield<H2_HUD_LOW_SHIELD_SOUND_FRACTION&&shield>0.0f", "SHIELD_LOW"),
+                            ("shield==0.0f", "SHIELD_EMPTY"), ("locking", "LOCKING_ON"), ("locked", "TARGET_LOCKED")):
+        assert "if(" + condition + ")flags|=H2_HUD_SOUND_" + name + ";" in flags, name
+    assert "h2_lock_on_hud(weapon_index," in flags
+    update = re.sub(r"\s+", "", without_comments(body_of(hud, "h2_hud_sounds_update")))
+    assert update.index("if(!h2_hud_sounds_active())") < update.index("h2_hud_sounds_apply(")
+    active = re.sub(r"\s+", "", without_comments(body_of(hud, "h2_hud_sounds_active")))
+    assert "returnh2_rules_level()&&h2_sound_hud_sound_count()>0;" in active
+    # (the stand-in unit HUD's own sounds for the shield kept silent there, not played twice)
+    unit = re.sub(r"\s+", "", without_comments(body_of(read("source/interface/hud_unit.c"), "hud_play_unit_sounds")))
+    assert unit.index("if(h2_hud_sounds_active())sound_flags=0;") < unit.index("hud_play_sound(")
+    assert "h2_hud_sounds_apply(user,h2_hud_sounds_flags(user,player_index,unit));" in update
+
+
+# Halo 2's animation sound and effect events (a reload's, a melee's, a
+# vehicle entry's, a unit's footfalls and grunts): the sender still called
+# from the tick's paths - a unit's animation update, the first-person
+# weapons' update - behind the gates it has today. Nothing fails when one is
+# dropped: the animations just go quiet (#4829).
+H2_ANIMATION_SOUNDS = [
+    ("port/linux/game/halo2/h2_scripts.c", "h2_unit_animation_effect", "h2_sound_animation_events",
+     ["h2_sound_animation_has_events(animation_graph_index,animation_index,H2_SOUND_ANIMATION_UNIT)"]),
+    ("port/linux/game/halo2/h2_scripts.c", "h2_unit_animation_effect", "h2_sound_animation_effects",
+     ["h2_sound_animation_has_events(animation_graph_index,animation_index,H2_SOUND_ANIMATION_UNIT)"]),
+    ("source/units/units.c", "unit_animation_update", "h2_unit_animation_effect", []),
+    ("source/units/units.c", "unit_update_animation", "unit_animation_update", None),
+    ("source/units/bipeds.c", "biped_update", "unit_update_animation", None),
+    # (its call, not the declaration before it in the hook)
+    ("source/interface/first_person_weapons.c", "first_person_weapon_update", r"h2_events_sound=\s*h2_sound_animation_events",
+     ["first_person_weapon->unit_index!=NONE&&first_person_weapon->weapon_index!=NONE",
+      "(first_person_weapon->state_animation.index!=h2_events_animation||first_person_weapon->state_animation.frame_index"
+      "!=h2_events_frame)&&director_get_perspective(local_player_index)==_director_perspective_first_person"
+      "&&!first_person_weapon_view_only(local_player_index)"]),
+    ("source/interface/first_person_weapons.c", "first_person_weapons_update", "first_person_weapon_update", None),
+    ("source/game/game.c", "game_tick", "first_person_weapons_update", None),
+    # (the events read from the map, the sounds played on the object)
+    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events", "animation_events_read", None),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events", "animation_sounds_play", None),
+    ("port/linux/game/halo2/h2_sound.c", "animation_sounds_play", "object_impulse_sound_new", ["!why"]),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sounds_map_loaded", "animation_events_reset", None),
+    # (a device's position animation (#4860): every path that moves its
+    # position - its group's motion, a gear's turn, a script's animation -
+    # hands the frames crossed to h2_device_animation_events. Its call, not
+    # the declaration before it in the hooks)
+    ("source/devices/devices.c", "device_update", r"h2_device_animation_events(?=\s*\(\s*device_index)",
+     ["group->actual_value!=device->device.position||device->device.position_velocity!=0.0f",
+      "HALO2_SCRIPTS_LEVEL()&&old_position!=device->device.position"]),
+    ("source/devices/device_machines.c", "machine_update", r"h2_device_animation_events(?=\s*\(\s*machine_index)",
+     ["definition->machine.type==_machine_type_platform",
+      "HALO2_SCRIPTS_LEVEL()&&(h2_events_wrapped||h2_events_from!=machine->device.position)"]),
+    ("port/linux/game/halo2/h2_scripts.c", "device_animations_update", "h2_device_animation_events", None),
+    ("port/linux/game/halo2/h2_scripts.c", "h2_device_animation_events", "h2_sound_animation_events_moved", None),
+    ("port/linux/game/halo2/h2_scripts.c", "h2_device_animation_events", "h2_sound_animation_effects_moved", None),
+    ("port/linux/game/halo2/h2_scripts.c", "h2_device_animation_events", "animation_effect_play", None),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events_moved", "animation_sounds_play", None),
+    # (the dual wielder's left weapon (#4861): each frame it leaves, the
+    # offhand's events)
+    ("port/linux/game/halo2/h2_dual_fp.c", "dual_fp_advance", "h2_sound_animation_events",
+     ['animation_index!=NONE&&!getenv("HALO_H2_ANIMATION_SOUNDS_OLD")']),
+    ("port/linux/game/halo2/h2_dual_fp.c", "h2_dual_fp_pose", "dual_fp_advance", None),
+    # (a vehicle's hatch or canopy (#4861): its "combat:opening" and
+    # "combat:closing" as it moves, from the vehicle's update)
+    ("port/linux/game/halo2/h2_vehicle_boost.c", "h2vb_hatch_update", "h2vb_hatch_events", None),
+    ("port/linux/game/halo2/h2_vehicle_boost.c", "h2vb_hatch_events", "h2_sound_source_events",
+     ["h2vb.hatches[slot].h2_playing!=NONE"]),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sound_source_events", "animation_sounds_play", None),
+]
+
+
+@pytest.mark.parametrize("path, function, call, wanted", H2_ANIMATION_SOUNDS)
+def test_halo2_animation_sounds_are_played_from_the_tick(path, function, call, wanted):
+    """A Halo 2 level's animation events are played each tick a unit's or a
+    first-person weapon's animation leaves a frame (Kirk's
+    animation_events_dispatch and object_play_animation_event): the sender is
+    called, not only its gate"""
+    body = body_of(read(path), function)
+    assert re.search(r"\b" + call + r"\s*\(", without_comments(body)), (path, function, call)
+    if wanted is not None:
+        assert gates(body, call) == wanted, (function, call, gates(body, call))
+
+
+def test_halo2_animation_sources_are_where_the_player_reads_them():
+    """The made animations keep their Halo 2 source where h2_sound.c reads
+    it back: a biped's in the unused rotation words, a first-person weapon's
+    in the unused translation words, both 'h2' and the place in the second
+    word; and the first-person hook's kind is the first-person one"""
+    graph = without_comments(read("port/linux/game/titles/h2_animation.c"))
+    assert re.search(r"write32\(o \+ 0x74, \(unsigned long\)a->h2_jmad\);", graph)
+    assert re.search(r"write32\(o \+ 0x78, 0x68320000UL \| \(\(unsigned long\)a->h2_index & 0xFFFF\)\);", graph)
+    weapons = without_comments(read("port/linux/game/halo2/h2_weapons.c"))
+    assert "offsetof(struct animation, unused_translation)), (unsigned long)a->h2_jmad);" in weapons
+    assert "offsetof(struct animation, unused_translation) + 4), 0x68320000UL | ((unsigned long)a->h2_index & 0xFFFF));" in weapons
+    sound = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_sound.c"), "animation_source")))
+    assert "if(((unsignedlong)words[1]>>16)!=0x6832UL)returnFALSE;" in sound
+    header = read("port/linux/game/halo2/h2_sound.h")
+    assert re.search(r"\bH2_SOUND_ANIMATION_FIRST_PERSON = 1,", header)
+    hook = re.sub(r"\s+", "", without_comments(body_of(read("source/interface/first_person_weapons.c"), "first_person_weapon_update")))
+    assert "h2_events_animation,h2_events_frame,1,&h2_events_tag)" in hook
+    # (a device's in its position animation's unused rotation words,
+    # h2_objanim.c; a vehicle's hatch overlay is h2_weapons.c's writer's, in
+    # its translation words, h2_vehicles.c)
+    objanim = without_comments(read("port/linux/game/halo2/h2_objanim.c"))
+    assert "write32(o + 0x74, (unsigned long)anim->h2_jmad);" in objanim
+    assert "write32(o + 0x78, 0x68320000UL | ((unsigned long)anim->h2_index & 0xFFFF));" in objanim
+    assert ("words=kind==H2_SOUND_ANIMATION_FIRST_PERSON||kind==H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND||"
+            "kind==H2_SOUND_ANIMATION_VEHICLE?animation->unused_translation:animation->unused_rotation;") in sound
+    hatch = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_vehicles.c"), "h2v_hatch_make")))
+    assert "a->h2_jmad=jmad;a->h2_index=(short)index;" in hatch
+    assert re.search(r"\bH2_SOUND_ANIMATION_DEVICE = 3,", header)
+    assert re.search(r"\bH2_SOUND_ANIMATION_VEHICLE = 4\b", header)
+    assert re.search(r"\bH2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND = 2,", header)
+
+
+def test_halo2_device_animation_events_cross_both_ways():
+    """A device's events fire for the frames its position crosses, both
+    ways (Kirk's animation_events_dispatch: [lower, upper), forwards-only
+    entries not backwards, backwards-only not forwards), its position the
+    ratio of its frames less one plus k_animation_epsilon
+    (set_frame_ratio_and_advance)"""
+    sound = re.sub(r"\s+", "", without_comments(read("port/linux/game/halo2/h2_sound.c")))
+    crossed = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_sound.c"), "animation_event_crossed")))
+    assert "if(!((real)frame>=lower&&upper>(real)frame))returnFALSE;" in crossed
+    assert "(flags&GRAPH_ENTRY_PLAYS_ONLY_FORWARDS)&&frame_a>frame_b" in crossed
+    assert "(flags&GRAPH_ENTRY_PLAYS_ONLY_BACKWARDS)&&frame_b>frame_a" in crossed
+    assert "reallast_frame=(real)(h2_animation_events.entries[slot].frame_count-1)+0.0001f;" in sound
+    # (a unit's and a first-person weapon's frame left: [frame, frame + 1))
+    events = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_sound.c"), "h2_sound_animation_events")))
+    assert "(real)frame_index,(real)frame_index+1.0f,kind,sound_tag);" in events
+    # (a gear passing 1 finishes its old turn first: machine_tick)
+    device = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_scripts.c"), "h2_device_animation_events")))
+    assert "reala=wraps&&pass?0.0f:from;" in device and "realb=wraps&&!pass?1.0f:to;" in device
+
+
 def test_halo2_presence_is_called_each_frame_of_the_menus():
     """Halo 2's presence (the Guide's friends see it) is told from the
     menus' frame"""

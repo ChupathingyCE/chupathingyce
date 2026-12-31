@@ -8954,6 +8954,30 @@ the log says once */
 extern int bgfx_vsync_relaxed;
 extern int bgfx_max_anisotropy;
 
+/* Vulkan's frames go to the display at the end of the bgfx_frame that drew
+them (BGFX_RESET_FLIP_AFTER_RENDER), as OpenGL's SDL_GL_SwapWindow does.
+bgfx's own order presents a frame at the start of the next one's bgfx_frame,
+after the game's work on that next frame, so each present came as late as
+that work was long: the frames' times went up and down with it, and a frame
+whose work ran long missed its turn at the display (game issue #4797, on
+Linux, where Vulkan's frames were uneven and OpenGL's flat). It also takes
+a frame of delay off. HALO_BGFX_PRESENT_NEXT_FRAME=1: bgfx's own order, to
+compare. Metal and Direct3D keep bgfx's order */
+static BOOL bg_present_next_frame(void)
+{
+	static int next = -1;
+
+	if (next < 0)
+	{
+		const char *value = getenv("HALO_BGFX_PRESENT_NEXT_FRAME");
+
+		next = value && atoi(value) > 0;
+		if (next)
+			platform_log("bgfx: each Vulkan frame shown as the next one starts (HALO_BGFX_PRESENT_NEXT_FRAME)");
+	}
+	return next != 0;
+}
+
 static unsigned long bg_reset_flags(void)
 {
 	int present = platform_present_mode();
@@ -8991,6 +9015,8 @@ static unsigned long bg_reset_flags(void)
 	}
 	if (bgfx_max_anisotropy)
 		flags |= BGFX_RESET_MAXANISOTROPY;
+	if (bg_vulkan && !bg_present_next_frame())
+		flags |= BGFX_RESET_FLIP_AFTER_RENDER;
 	return flags;
 }
 
@@ -11372,6 +11398,25 @@ gives way to SDR for the start, and an SDR one then ends the start
 (bg_start_end). Each frame, the game's and the setup screen's */
 extern int bgfx_vk_swapchains_made;
 
+/* the swap chain's images and present mode as bgfx made it last
+(tools/bgfx-patches/0013), logged as they change: how many frames can wait
+for the display, for a report of uneven frames */
+extern int bgfx_vk_swapchain_images;
+extern int bgfx_vk_swapchain_present_mode;
+
+static void bg_swap_chain_log(void)
+{
+	static int images, mode = -2;
+	static const char *const names[] = { "IMMEDIATE", "MAILBOX", "FIFO", "FIFO_RELAXED" };
+
+	if (bgfx_vk_swapchain_images == images && bgfx_vk_swapchain_present_mode == mode)
+		return;
+	images = bgfx_vk_swapchain_images;
+	mode = bgfx_vk_swapchain_present_mode;
+	platform_log("bgfx: Vulkan's swap chain: %d images, %s", images,
+		mode >= 0 && mode < 4 ? names[mode] : "another present mode");
+}
+
 static void bg_swap_chain_check(void)
 {
 	static int allowed, seen, say_at = 1;
@@ -11383,6 +11428,7 @@ static void bg_swap_chain_check(void)
 	{
 		seen = bgfx_vk_swapchains_made;
 		bg_swap_chain_made();
+		bg_swap_chain_log();
 	}
 	unasked = bgfx_vk_swapchains_made - 1 - bg.swap_chains_asked - allowed;
 	if (unasked > 0 && (!BG_START_NOTED || bg_seconds_now() - bg_asked_at < BG_ASKED_GRACE))

@@ -21,17 +21,13 @@ guided angular velocity picked between its bounds for each projectile
 (rule 3); the super-combine at the tag's count of stuck projectiles, the
 parent then taking the attached super detonation damage (rule 4).
 
-Lock-on (items/weapons.c, rule 1: trigger behaviour 5, the
-rocket launcher's "latch-rocketlauncher"): a pull with a lockable target in
-the reticle starts locking (0.5 s) instead of firing; held on the same
-target the lock is made and kept while the target stays;
-released while locked the rocket is fired at it (its locked barrel), while
-locking a rocket is fired unguided; a lost target ends the lock and its
-release fires nothing. Lockable (Halo 2's model targets): a vehicle whose
-hlmt has a target "locked by human tracking", within its lock-on distance
-and the weapon's autoaim angle, in sight. The plasma pistol's tracking
-(plasma tracking) follows bipeds only (their targets are "locked by plasma
-tracking", the vehicles' are not).
+Lock-on (trigger behavior 5, the rocket launcher's): Halo 2's trigger in
+h2_burst.c - a pull with a recent target starts locking (0.5 s) instead of
+firing; held, the lock is made and kept a second at a time while the
+target stays the holder's; let go locked, the locked barrel fires at it,
+while locking the trigger's barrel fires unguided; a lost target ends the
+lock and its release fires nothing - and its target in h2_aim.c (the aim
+target's model target that allows a lock, at the full autoaim score).
 */
 
 #ifndef __H2_PROJECTILES_H
@@ -117,18 +113,12 @@ real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port
 
 /* (weapons.c) a trigger's Halo 2 tracking (_h2_tracking_...) */
 short h2_trigger_tracking(struct weapon_trigger_definition const *trigger);
-/* (weapons.c, each tick, a player's weapon's lock-on trigger) the trigger as
-this engine's trigger code is to see it: down only on the tick a shot is to
-be fired */
-boolean h2_lock_on_trigger_update(long weapon_index, short trigger_index, boolean down);
-/* (weapons.c, a shot) the target a projectile fired now follows: the
-locked target (human tracking), the aim's target if a biped (plasma
-tracking), else the aim's */
-long h2_tracking_target(long weapon_index, struct weapon_trigger_definition const *trigger, long aim_target_index);
-
-/* (h2_hud.c) a weapon's lock: TRUE if it has a lock-on trigger; its state
-(lockable: a target is in the reticle, locking - fraction done -, locked)
-and the target */
-boolean h2_lock_on_hud(long weapon_index, boolean *lockable, boolean *locking, boolean *locked, real *fraction, long *target_index);
+/* (h2_hud.c) a weapon's lock (h2_burst.c's): TRUE if it is a Halo 2 lock-on
+weapon; its state (lockable: a recent target with the trigger idle,
+locking - fraction done -, locked), the target and the point the HUD's
+lock follows (the target's model target) */
+union real_point3d;
+boolean h2_lock_on_hud(long weapon_index, boolean *lockable, boolean *locking, boolean *locked, real *fraction, long *target_index,
+	union real_point3d *target_point);
 
 #endif

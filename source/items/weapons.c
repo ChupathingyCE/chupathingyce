@@ -2646,10 +2646,12 @@ static void trigger_create_projectiles(
 					&origin);
 
 				HALO2({ extern void h2_aim_shot_weapon(long weapon_index); /* port: which hand's round, for Halo 2's bend (h2_aim.c) */ h2_aim_shot_weapon(weapon_index); }) target_object_index= player_aim_projectile(player_index, &origin, &forward);
+				HALO2({ extern long h2_burst_shot_target(long weapon_index, short trigger_index, boolean player, long aim_target); /* port: a Halo 2 lock-on weapon's round follows its stored target from its locked barrel, nothing from the other (h2_burst.c) */ target_object_index= h2_burst_shot_target(weapon_index, trigger_index, TRUE, target_object_index); })
 			}
 			else if (actor_index!=NONE)
 			{
 				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); }) HALO2({ extern boolean h3_ai3_round_unguided(long actor_index); /* port: on a Halo 3 level an AI's rounds leave on their aim and do not home on the target */ if (h3_ai3_round_unguided(actor_index)) target_object_index= NONE; })
+				HALO2({ extern long h2_burst_shot_target(long weapon_index, short trigger_index, boolean player, long aim_target); /* port: an AI's Halo 2 lock-on round follows only a vehicle or a seated biped (h2_burst.c) */ target_object_index= h2_burst_shot_target(weapon_index, trigger_index, FALSE, target_object_index); })
 			}
 		} HALO2({ extern void h2_ai_spec_shot(long unit_index, real_point3d const *origin, real_vector3d const *forward); h2_ai_spec_shot(owner_object_index, &origin, &forward); })
 
@@ -3329,7 +3331,9 @@ boolean weapon_update(
 
 	if (weapon->weapon.heat>0.0f)
 	{
-		if (weapon->weapon.heat>=weapon_definition->weapon.heat_overheated_threshold && !TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
+		boolean heat_held= FALSE; HALO2({ extern unsigned char title_rules_weapon_heat_held(long weapon_index); /* port: the level's title's held heat - Halo 3's Spartan laser's while its beam fires (titles/title_rules.c, h3_title_rules.c) */ heat_held= title_rules_weapon_heat_held(weapon_index); })
+
+		if (weapon->weapon.heat>=weapon_definition->weapon.heat_overheated_threshold && !TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit) && !heat_held)
 		{
 			SET_FLAG(weapon->weapon.flags, _weapon_overheated_bit, TRUE);
 			if (weapon_definition->weapon.weapon_type==_weapon_type_plasma_pistol && TEST_FLAG(weapon->weapon.flags, _weapon_overheat_recoil_bit))
@@ -3344,7 +3348,7 @@ boolean weapon_update(
 			weapon->weapon.overheated_effect_index= weapon_effect_looping_new(weapon_index, weapon_definition->weapon.overheated_effect.index);
 		}
 
-		if (weapon->weapon.overcharged==0.0f)
+		if (weapon->weapon.overcharged==0.0f && !heat_held)
 		{
 			real heat_loss= weapon_definition->weapon.heat_loss_per_second*(1.0f/TICKS_PER_SECOND); HALO2({ extern real h2_weapon_heat_loss(long weapon_index, real heat_loss); /* port: Halo 2's slower heat loss while overheated (h2_burst.c) */ heat_loss= h2_weapon_heat_loss(weapon_index, heat_loss); })
 

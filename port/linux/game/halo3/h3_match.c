@@ -115,6 +115,7 @@ int h3_match_playlist(short index, char *name, int name_size, char *line, int li
 int h3_match_choose(short index) { (void)index; return 0; }
 int h3_match_start(void) { return 0; }
 boolean h3_match_matchmade(void) { return FALSE; }
+boolean h3_match_busy(void) { return FALSE; }
 int h3_match_cancel(void) { return 0; }
 int h3_match_help(void) { return 0; }
 int h3_match_server_list(void) { return 0; }
@@ -376,6 +377,13 @@ int h3_match_start(void)
 	h3_match.asked = TRUE;
 	platform_log("h3 match: searching %s", id);
 	return 1;
+}
+
+boolean h3_match_busy(void)
+{
+	short state = state_now();
+
+	return state == _h3_match_searching || state == _h3_match_found;
 }
 
 boolean h3_match_matchmade(void)

@@ -163,12 +163,14 @@ bounce and shadow from that light */
 	if (halo2_s) memcpy(halo2_sky, (char const *)halo2_s + 0x48, sizeof(halo2_sky)); \
 	if (*(unsigned long const *)((char const *)TAG_BLOCK_GET_ELEMENT(&(structure_bsp)->clusters, halo2_location.cluster_index, \
 	struct structure_cluster) + 0x18) == 0x6832696EUL) halo2_sky[0] = -1.0f; } halo2_mode_object_sky(halo2_sky); } }
-#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal) \
+#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal, surface_normal) \
 	{ extern int halo2_mode_object_terms(float const *, float, float const *, float *, float *, float *, float *, \
-	float *, float *); \
+	float *, float *); extern int halo2_mode_object_directions(float const *, float *, float *); \
 	if (halo2_mode_object_terms((lightmap_color)->n, (accuracy), (diffuse_color)->n, (lighting)->ambient_color.n, \
 	(lighting)->distant_lights[0].color.n, (lighting)->distant_lights[1].color.n, (lighting)->shadow_color.n, \
-	(lighting)->reflection_tint_color.rgb.n, &(lighting)->reflection_tint_color.alpha)) \
+	(lighting)->reflection_tint_color.rgb.n, &(lighting)->reflection_tint_color.alpha) && \
+		!halo2_mode_object_directions((surface_normal)->n, (lighting)->distant_lights[0].direction.n, \
+		(lighting)->distant_lights[1].direction.n)) \
 		(lighting)->distant_lights[1].direction = *(radiosity_normal); }
 
 /* (rasterizer_xbox_environment.c, the lightmap pass) a Halo 2 material's
@@ -666,7 +668,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_MATERIAL_LIGHTMAP_END()
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)
-#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal)
+#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal, surface_normal)
 #define HALO2_HOOK_VEHICLE_PLACEMENT(placement)
 #define HALO2_HOOK_VEHICLE_REMAP(definition_index)
 #define HALO2_HOOK_ITEMS()

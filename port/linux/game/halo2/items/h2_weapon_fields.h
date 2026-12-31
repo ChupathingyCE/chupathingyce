@@ -28,6 +28,7 @@ struct h2_trigger_timing
 	float charged_time;         /* @20: seconds held charged before its expired action */
 	short expired_action;       /* @24: none, detonate, fire */
 	float release_time;         /* @2C */
+	short count;                /* (the weapon's triggers, weap @2C8's count) */
 };
 
 struct h2_barrel_timing
@@ -67,6 +68,9 @@ struct h2_weapon_fields
 	/* Halo 2's weapon flags (weap @12C: 27 "uses the old dual fire error
 	code", dual wielding all or nothing - units/dual_wield.h) */
 	unsigned long h2_flags;
+	/* Halo 2's reload style (weap @292): 1 a reload in stages, which a
+	press interrupts (the shotgun's) */
+	short reload_style;
 	/* its trigger and barrels' timing (h2_burst.c); barrel_count 0: not read */
 	short barrel_count;
 	struct h2_trigger_timing trigger;

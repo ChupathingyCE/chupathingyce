@@ -31,10 +31,13 @@ a pad held as a player would hold it.
     vsteer DEG N             for N ticks the look held DEG left of the nose of the vehicle he sits in
     lookveh                  the player's look on the last spawned vehicle
     vehhurt POINTS           POINTS off the last spawned vehicle's body (left above 0)
+    lookother [N]            the player's look on the first other player (the vehicle he rides), N ticks
     aihurt FRACTION [DIST]   every living AI-driven biped within DIST wu (default 30) left FRACTION of its body,
                              stunned as by a hit (h2_damage_body_damaged); their recharge seen with HALO_H2_DAMAGE_LOG
     vkillby                  the last spawned vehicle killed by damage owned by the player
     killme                   the player's unit killed (an act of god)
+    hurtme NAME [SCALE]      the player's unit hurt by the damage effect whose tag's name has NAME
+                             in it, at SCALE (default 1), through the damage path (shield first)
     goto X Y Z YAW [PITCH]   the player put at X Y Z facing YAW deg (PITCH up)
     scanhere [LENGTH]        the ground along 16 headings from the player (a flat lane)
     strafe SPEED HALF [V]    the last dummy walked side to side across the view (V 0: placed, no velocity)
@@ -49,6 +52,8 @@ a pad held as a player would hold it.
     p2 COMMAND               the command for the second player's unit (pack, set, hands; a host's)
     hands TEXT               a line: the weapon in each hand, the holstered ones
                              and the ones "pack" made that are on the ground or gone
+  HALO_H2_PROBE_FIRST_PLAYER=1: with no local player (a dedicated server),
+  the first player's unit is the probe's
   HALO_H2_PROBE_AI_SPEEDS=1 (with or without a probe file): every AI biped's
   speed per update by its base animation, summed per character and animation
   and logged every 600 ticks ("h2 probe ai speed")
@@ -119,6 +124,7 @@ static struct
 	boolean strafe_velocity;    /* (its velocity set to the step's too; 0: placed only) */
 	boolean dummy_hold;         /* (dummyhold: the dummy kept whole, each hit logged) */
 	long steer_until;           /* (vsteer: the look held DEG off the vehicle's nose until then) */
+	long look_other_until;      /* (lookother N: the look kept on the other player until then) */
 	real steer_angle;
 } pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE, NONE,
 	0.0f, 0.0f, 0.0f, 1, { 0.0f, 0.0f, 0.0f }, TRUE, FALSE, NONE, 0.0f };
@@ -181,6 +187,17 @@ static long probe_unit(void)
 	long player_index = local_player_get_player_index(0);
 	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 
+	/* (HALO_H2_PROBE_FIRST_PLAYER=1, a dedicated server's run: no local
+	player, the first player's unit - a joined client's -, its commands
+	made on the server: spawn, board) */
+	if (!player && getenv("HALO_H2_PROBE_FIRST_PLAYER"))
+	{
+		struct data_iterator iterator;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL && player->unit_index == NONE)
+			;
+	}
 	return player ? player->unit_index : NONE;
 }
 
@@ -1158,6 +1175,38 @@ static void probe_command(long tick, long unit_index, char const *text)
 				player_control_set_facing(0, &look);
 		}
 	}
+	else if (!strcmp(word, "lookother"))
+	{
+		/* (the player's look on the first other player's unit - the vehicle he rides, when he rides one: a
+		network game's target) */
+		struct data_iterator players;
+		struct player_datum *other;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+		long target = NONE, ticks = atol(text + used);
+
+		/* ("lookother N": kept on him N ticks) */
+		if (ticks > 0)
+			pr.look_other_until = tick + ticks;
+		data_iterator_new(&players, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&players)) != NULL)
+		{
+			if (other->unit_index != NONE && other->unit_index != unit_index && target == NONE)
+				target = object_get_ultimate_parent(other->unit_index);
+		}
+		if (unit && target != NONE && object_try_and_get(target))
+		{
+			struct object_datum *object = object_get(target);
+			real_point3d eye = unit->object.position;
+			real_vector3d look;
+
+			eye.z += 0.6f;
+			look.i = object->object.bounding_sphere_center.x - eye.x;
+			look.j = object->object.bounding_sphere_center.y - eye.y;
+			look.k = object->object.bounding_sphere_center.z - eye.z;
+			if (normalize3d(&look) > 0.0f)
+				player_control_set_facing(0, &look);
+		}
+	}
 	else if (!strcmp(word, "vehhurt"))
 	{
 		/* (POINTS off the body of the last spawned vehicle, not to 0: the kill left to real damage) */
@@ -1244,6 +1293,33 @@ static void probe_command(long tick, long unit_index, char const *text)
 	}
 	else if (!strcmp(word, "killme"))
 		unit_kill(unit_index);
+	else if (!strcmp(word, "hurtme"))
+	{
+		/* (a real hit: the shield takes it and is stunned, then recharges - the HUD's shield sounds) */
+		char name[64] = "";
+		float scale = 1.0f;
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+
+		sscanf(text + used, "%63s %f", name, &scale);
+		tag_iterator_new(&tags, 'jpt!');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			if (name[0] && strstr(tag_get_name(tag_index), name))
+				found = tag_index;
+		}
+		if (unit && found != NONE)
+		{
+			struct damage_data damage;
+
+			damage_data_new(&damage, found);
+			damage.scale = scale;
+			object_cause_damage(&damage, unit_index, NONE, NONE, NONE, NULL);
+		}
+		platform_log("h2 probe %ld: hurtme %s x%.2f: shield %.3f body %.3f", tick, found != NONE ? tag_get_name(found) : "(no such damage effect)",
+			scale, unit ? unit->object.shield_vitality : -1.0f, unit ? unit->object.body_vitality : -1.0f);
+	}
 	else if (!strcmp(word, "stopall"))
 	{
 		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, 0, 0);
@@ -1297,6 +1373,7 @@ void h2_spec_probe_update(void)
 		pr.trace_until = NONE;
 		pr.hold_until = NONE;
 		pr.steer_until = NONE;
+		pr.look_other_until = NONE;
 	}
 	unit_index = probe_unit();
 	unit = unit_try_and_get(unit_index);
@@ -1308,6 +1385,8 @@ void h2_spec_probe_update(void)
 		platform_log("h2 probe: tick 0 = game tick %ld", tick);
 	}
 	tick -= pr.start;
+	if (pr.look_other_until != NONE && tick < pr.look_other_until)
+		probe_command(tick, unit_index, "lookother");
 	if (pr.steer_until != NONE && tick < pr.steer_until && unit && unit->object.parent_object_index != NONE)
 	{
 		struct object_datum *vehicle = object_try_and_get(unit->object.parent_object_index);

@@ -346,6 +346,7 @@ void hud_update(
 			}
 		}
 	}
+	HALO2({ void h2_hud_sounds_update(void); /* port: a Halo 2 level's HUD warning sounds, once a tick (h2_hud.c); nothing on any other level */ h2_hud_sounds_update(); })
 	return;
 }
 

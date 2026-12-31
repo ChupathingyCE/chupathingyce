@@ -1769,7 +1769,7 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 
 				if (closing ? starts_at_rest && !v->physics.has_hatch : v->physics.has_hatch != 2)
 				{
-					h2v_hatch_make(graph, v, &kept, p);
+					h2v_hatch_make(graph, v, &kept, p, NONE, NONE);
 					if (v->physics.has_hatch && closing)
 						v->physics.has_hatch = 2;
 					platform_log("h3 vehicles: %s: its hatch the %s's overlay", v->name, h3_name);

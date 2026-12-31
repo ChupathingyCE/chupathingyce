@@ -36,6 +36,9 @@ collision point (within a few centimetres of its plane, its nearest).
 #undef realloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
+/* (h2_port_stubs.c) one more each time a map loads (halo2_mode_map_loaded) */
+extern unsigned long halo_map_generation;
+
 /* ---------- constants */
 
 enum
@@ -63,6 +66,9 @@ static struct
 	void const *structure;      /* the structure the grid is of */
 	long surface_count;
 	struct tag_block surfaces;  /* (its surfaces' block as it was: another level's structure at the same place differs) */
+	unsigned long generation;   /* (halo_map_generation when it was made: a map loaded again since - a network
+	                            game's next round, the client's own reload - may put another structure, or the
+	                            same one with other blocks, where this one was; Ascension's client, #4804) */
 	float x0, y0;
 	long columns, rows;
 	long *first;                /* columns * rows + 1 */
@@ -255,6 +261,13 @@ static void bounds_build(struct structure_bsp *structure)
 	}
 }
 
+/* the grid is of this structure, as this map's load left it */
+static boolean grid_current(struct structure_bsp const *structure)
+{
+	return grid.structure == structure && grid.generation == halo_map_generation &&
+		grid.surface_count == structure->surfaces.count && !memcmp(&grid.surfaces, &structure->surfaces, sizeof(grid.surfaces));
+}
+
 static boolean grid_build(struct structure_bsp *structure)
 {
 	float bounds[4] = { 1e30f, 1e30f, -1e30f, -1e30f };
@@ -264,6 +277,7 @@ static boolean grid_build(struct structure_bsp *structure)
 	grid.structure = structure;
 	grid.surface_count = structure->surfaces.count;
 	grid.surfaces = structure->surfaces;
+	grid.generation = halo_map_generation;
 	triangles_visit(structure, TRUE, bounds, NULL);
 	if (getenv("HALO_H2_OBJECT_TRACE"))
 	{
@@ -336,8 +350,7 @@ boolean h2_lighting_surface_at_point(
 
 	if (!structure || !h2_lighting_overbright())
 		return FALSE;
-	if (grid.structure != structure || grid.surface_count != structure->surfaces.count ||
-		memcmp(&grid.surfaces, &structure->surfaces, sizeof(grid.surfaces)))
+	if (!grid_current(structure))
 		grid_build(structure);
 	if (!grid.first)
 		return FALSE;
@@ -407,8 +420,7 @@ boolean h2_lighting_surface_below_point(
 
 	if (!structure || !h2_lighting_overbright())
 		return FALSE;
-	if (grid.structure != structure || grid.surface_count != structure->surfaces.count ||
-		memcmp(&grid.surfaces, &structure->surfaces, sizeof(grid.surfaces)))
+	if (!grid_current(structure))
 		grid_build(structure);
 	if (!grid.first)
 		return FALSE;

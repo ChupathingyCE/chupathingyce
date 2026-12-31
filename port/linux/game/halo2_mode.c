@@ -2577,6 +2577,22 @@ int halo2_mode_object_terms(float const *light, float accuracy, float const *dif
 #endif
 }
 
+/* (with the terms above) the directions of the object's two lights, Halo 2's
+from the normal of the surface under it (h2_lighting.c
+h2_lighting_object_directions); 0: as the lightmap's incident light, as
+before */
+int halo2_mode_object_directions(float const *surface_normal, float *primary, float *secondary)
+{
+#ifdef HALO_HALO2
+	boolean h2_lighting_object_directions(float const normal[3], float primary[3], float secondary[3]);
+
+	return halo2_mode_game() == 2 && h2_lighting_object_directions(surface_normal, primary, secondary);
+#else
+	(void)surface_normal; (void)primary; (void)secondary;
+	return 0;
+#endif
+}
+
 /* ---------- a Halo 2 level's game rules (port/linux/game/halo2/h2_rules.c) */
 
 /* a Halo 3 level's vehicles are made as placed, not remapped to the kit's

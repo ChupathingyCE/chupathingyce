@@ -2139,6 +2139,7 @@ static void first_person_weapon_update(
 			}
 		}
 
+		HALO2(short h2_events_animation= first_person_weapon->state_animation.index; short h2_events_frame= first_person_weapon->state_animation.frame_index; /* port: the frame the update below leaves, for its Halo 2 sound events (h2_sound.c) */)
 		HALO2(if (HALO2_SCRIPTS_LEVEL() && first_person_weapon->state==_first_person_weapon_state_put_away && first_person_weapon->state_animation.index!=NONE && first_person_weapon->state_animation.frame_index>0 && first_person_weapon->state_animation.frame_index+1>=TAG_BLOCK_GET_ELEMENT(&animation_graph_definition_get(HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index))->animations, first_person_weapon->state_animation.index, struct animation)->frame_count) first_person_weapon->state_animation.frame_index--; /* port: a Halo 2 weapon put away holds its last frame: the update below plays it again */)
 
 #ifndef HALO_XBOX_CONSOLE
@@ -2181,6 +2182,7 @@ static void first_person_weapon_update(
 			first_person_weapon->current_sound_index= sound_definition_index;
 			first_person_weapon->current_sound_state= first_person_weapon->state;
 		}
+		HALO2({ long h2_sound_animation_events(long, long, short, short, int, long *); long h2_events_tag, h2_events_sound= NONE; /* port: a Halo 2 animation's sound events, each as its frame is left, on the weapon (h2_sound.c; Kirk's first_person_weapon_sound_event, first_person_users.cpp:617) - not on a frame held (a put away's last) */ if ((first_person_weapon->state_animation.index!=h2_events_animation || first_person_weapon->state_animation.frame_index!=h2_events_frame) && director_get_perspective(local_player_index)==_director_perspective_first_person && !first_person_weapon_view_only(local_player_index)) { h2_events_sound= h2_sound_animation_events(first_person_weapon->weapon_index, HALO2_FP_ANIMATIONS(weapon_definition, first_person_weapon->unit_index), h2_events_animation, h2_events_frame, 1, &h2_events_tag); } if (h2_events_sound!=NONE) { first_person_weapon_sound_indices[first_person_weapon-first_person_weapons]= h2_events_sound; first_person_weapon->current_sound_index= h2_events_tag; first_person_weapon->current_sound_state= first_person_weapon->state; } })
 
 		moving= magnitude3d(&unit->unit.throttle)>0.1f;
 		if (unit_flying_through_air(first_person_weapon->unit_index))
