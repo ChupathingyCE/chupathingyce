@@ -7,7 +7,12 @@ this port on the retail maps.
         frame between the last and the first. Observe: Ivory Tower's
         elevator platforms in MCC: each rises a floor, holds, and the next
         is in its place with no sink back (this port: the same since the
-        rule; a wrap sank the platform through its rider). */
+        rule; a wrap sank the platform through its rider). The decomp
+        has it: c_animation_channel::set_frame_ratio, the frame (frames
+        - 1) x the ratio (kirklandsig/halo2-decompiled 4efae55,
+        src/animation_playback_sampling.cpp:325), from machine_tick's
+        position (src/machine_object_type.cpp:434). devices.c reads the
+        bit this writes. */
 
 /*
 H2_OBJANIM.C
