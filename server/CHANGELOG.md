@@ -9,6 +9,13 @@ heading for its version, newest first, and a release with nothing to list
 gets "No server changes listed." Each version with release notes in
 `docs/release-notes` has a heading.
 
+## Unreleased
+
+- The deploy scripts (`deploy.sh`, `deploy-instance.sh`,
+  `deploy-probe.sh`), the systemd units and the instance settings moved to
+  the server repository's `deploy/` folder. The Dockerfile and the compose
+  file stay here.
+
 ## 0.9.3a
 
 - Games with bots in them are sent to Delta Stats again, with the bots

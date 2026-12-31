@@ -10,7 +10,8 @@
 # THIRD-PARTY-NOTICES.txt, and the platform built picks it. Nothing
 # runs while it builds, so buildx makes all three on any machine:
 #   docker buildx build --platform linux/386,linux/amd64,linux/arm64 .
-# (deploy.sh puts the one server it is given there, and builds for it)
+# (the server repository's deploy/deploy.sh puts the one server it is
+# given there, and builds for it)
 FROM alpine:3.22
 # (the release workflow, server-image.yml, gives the version and commit)
 ARG VERSION=dev
@@ -23,7 +24,7 @@ LABEL org.opencontainers.image.title="Chupathingy Dedicated Server" \
 	org.opencontainers.image.version="${VERSION}" \
 	org.opencontainers.image.revision="${REVISION}"
 # (BuildKit's, from the platform; Docker's legacy builder needs it given:
-# --build-arg TARGETARCH=amd64, as deploy.sh does)
+# --build-arg TARGETARCH=amd64, as the server repository's deploy.sh does)
 ARG TARGETARCH
 
 # (with its license and THIRD-PARTY-NOTICES.txt, which the server's zip
