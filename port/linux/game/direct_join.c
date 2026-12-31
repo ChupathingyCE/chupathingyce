@@ -115,7 +115,7 @@ void game_connection_set(short connection);
 boolean main_menu_is_active(void);
 boolean game_in_progress(void);
 #ifdef HALO_HALO2
-/* (Halo 3 mode: halo2/h3_net.c) whether its front end is up and a join may begin from it; the join begun, which its
+/* (Halo 3 mode: halo3/h3_net.c) whether its front end is up and a join may begin from it; the join begun, which its
 custom games lobby takes from here */
 boolean halo3_mode_active(void);
 boolean h3_net_front_end_ready(void);

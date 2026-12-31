@@ -23,7 +23,13 @@ Mac, Linux and the Android app. It needs no Steam client and no steamcmd.
    sits at the top of the list. Pick it, or press **GET** on an item, or
    choose **STEAM ACCOUNT** in the Guide's **Settings**. A QR code shows.
    Open the Steam app on your phone, go to **Steam Guard**, scan it and
-   approve. The game never sees your password.
+   approve. The code's link shows under it: **COPY LINK** puts it on the
+   clipboard, so you can open it on a phone that can't scan.
+   No way to scan? **SIGN IN WITH PASSWORD** takes your account name and
+   password, then the code from the Steam app's Steam Guard or the one
+   Steam emails you. The password is encrypted with Steam's own key and
+   sent only to Steam. The game doesn't keep it: it keeps the same sign-in
+   token as the QR code.
 2. **Own MCC.** Your Steam account needs Halo: The Master Chief
    Collection. If it doesn't have it, an item's page says **Needs MCC** and
    offers **STORE**.
@@ -37,10 +43,22 @@ in the data folder). Choose **STEAM ACCOUNT** again and
 
 Your running Steam app stays signed in while the game downloads.
 
+**Your own MCC files on Android.** The Workshop tab's **HALO 2 FROM YOUR
+MCC**, **HALO 3 FROM YOUR MCC** and **HALO CE FROM YOUR MCC** rows work on
+the phone too (the import's **Download from Steam (MCC)** opens them). There
+the game first asks Steam whether your account owns the game and shows the
+size, then **GET** downloads only the files the game reads: Halo 2's maps
+into `maps_halo2_mcc` and its fonts into `h2_fonts`, Halo 3's into
+`maps_halo3_mcc`, beside `assets_halo`, and Halo CE's into the game's own
+Steam library. See [Halo 2 on Android](halo2.md#on-android).
+
 **On Android.** The phone can't scan its own screen, so the sign-in window
-also has **STEAM APP**, which hands the code's link to the phone: where the
-Steam app takes it, approve it there. Or scan the code with the Steam app on
-another phone or tablet signed in to the same account. The downloads go in the app's own data folder; there is no
+has **OPEN STEAM APP** in place of **COPY LINK**. It opens the code's link
+in the Steam app on the same phone. Approve the sign-in there, then switch
+back to the game: the window says **Approve in the Steam app, then come
+back** while it waits. Or scan the code with the Steam app on another phone
+or tablet signed in to the same account, or use **SIGN IN WITH PASSWORD**
+(the phone's own keyboard types it). The downloads go in the app's own data folder; there is no
 **WORKSHOP FOLDER** setting and no **STEAM'S MCC MAPS**, as the phone has
 no Steam library of its own.
 

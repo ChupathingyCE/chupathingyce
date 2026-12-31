@@ -30,6 +30,10 @@ enum
 	IDENTITY_NAMEPLATE_SIZE = IDENTITY_NAMEPLATE_HEADER + 64,
 	/* the most grants a certificate answer carries (a title each) */
 	IDENTITY_NAMEPLATES_MOST = 4,
+	/* an account grant (CGRT): 48 bytes signed, and the signature; the most an answer carries */
+	IDENTITY_GRANT_HEADER = 48,
+	IDENTITY_GRANT_SIZE = IDENTITY_GRANT_HEADER + 64,
+	IDENTITY_GRANTS_MOST = 8,
 	IDENTITY_DEVICE_HEADER = 84,
 	IDENTITY_HANDLE_MOST = 20,
 	IDENTITY_DEVICE_MOST = IDENTITY_DEVICE_HEADER + IDENTITY_HANDLE_MOST + IDENTITY_SIGNATURE_SIZE,
@@ -151,6 +155,16 @@ struct identity_nameplate
 	unsigned char account[IDENTITY_ID_SIZE];
 };
 
+/* an account grant (CGRT): what staff gave an account in a title (its
+unlock bits), or the account's own roles (title 0) */
+struct identity_grant
+{
+	int title;
+	unsigned long issued, expires, unlocks, roles;
+	unsigned char issuer[IDENTITY_KEY_ID_SIZE];
+	unsigned char account[IDENTITY_ID_SIZE];
+};
+
 struct identity_revoked
 {
 	unsigned long serial, issued, next_update;
@@ -196,6 +210,19 @@ issued in its time and in date (IDENTITY_OK) */
 int identity_parse_nameplate(const unsigned char *data, int size, struct identity_nameplate *nameplate);
 int identity_check_nameplate(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	unsigned long now, struct identity_nameplate *nameplate);
+/* an account grant: well-formed (1), then signed by that (checked) issuer,
+issued in its time and in date (IDENTITY_OK) */
+int identity_parse_grant(const unsigned char *data, int size, struct identity_grant *grant);
+int identity_check_grant(const unsigned char *data, int size, const struct identity_issuer *issuer,
+	unsigned long now, struct identity_grant *grant);
+/* an account grant another machine sent with its issuer's certificate (a
+joiner's, to its host): the issuer signed by one of the root keys and in
+date, the grant signed by that issuer, in date, for the title and naming the
+account the player proved (IDENTITY_OK); IDENTITY_NOT_MINE for another
+title's or account's. A grant is never taken on the sender's word */
+int identity_check_account_grant(const unsigned char *grant_data, const unsigned char *issuer_data,
+	const unsigned char (*roots)[IDENTITY_KEY_SIZE], int root_count, unsigned long now, int title,
+	const unsigned char *account, struct identity_grant *grant);
 int identity_parse_revoked(const unsigned char *data, int size, struct identity_revoked *revoked);
 int identity_check_revoked(const unsigned char *data, int size, const struct identity_issuer *issuer,
 	struct identity_revoked *revoked);
@@ -353,6 +380,10 @@ refreshed refresh_after seconds from now (the site's answer; 0: at half
 its life) */
 void identity_have_certificate(struct identity_state *state, const struct identity_device *device,
 	unsigned long refresh_after, unsigned long now);
+/* the saved certificate taken at start: refreshed now when it was issued
+over an hour ago, so the account's grants, plates and marks given since
+(they ride with each certificate) are in this run, not days later */
+void identity_saved_certificate_taken(struct identity_state *state, unsigned long now);
 /* how an identity path answered (status 0: none), and the state updated */
 int identity_answered(struct identity_state *state, int status, const char *response, unsigned long now);
 /* a token to send now, copied to token: 1; 0 to send the key */

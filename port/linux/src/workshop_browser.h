@@ -327,6 +327,11 @@ enum
 	WORKSHOP_TITLE_STEAM,
 	/* STOP pressed: RESUME goes on from its part, DELETE deletes it */
 	WORKSHOP_TITLE_STOPPED,
+	/* the Android app: Steam being asked whether the account owns the game,
+	and how much is to come (GET only once it says) */
+	WORKSHOP_TITLE_CHECKING,
+	/* that asking failed (offline, Steam busy): RETRY asks again */
+	WORKSHOP_TITLE_CHECK_FAILED,
 };
 
 /* where a game's files stand (WORKSHOP_TITLE_*), and its value in words
@@ -438,7 +443,7 @@ steamcmd: downloaded), the bridge turned on for it (the player's yes):
 /* WORKSHOP_CHECK_*: the item asked of Steam (its details, no key) before
 the player is asked: OK with Steam's own title and size for an item of
 MCC's (consumer app 976730) tagged for the game being played (Halo1, or
-Halo2 or Halo3 in those modes: halo2/h2_workshop_join.c); HIDDEN when Steam doesn't show
+Halo2 or Halo3 in those modes: titles/h2_workshop_join.c); HIDDEN when Steam doesn't show
 the item to everyone (private, friends-only or removed); REFUSED otherwise;
 FAILED without an answer. workshop_join_check starts it (0: a bad id) */
 enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED,

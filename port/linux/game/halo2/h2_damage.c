@@ -1,8 +1,22 @@
-/* Not yet confirmed against the original game. The numbered rules here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Rules 1-3 and the shield's recharge are checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and match it:
+  rule 1: weapons/damage.cpp:482 damage_get_armor_multiplier @0xd5bc0 (each
+        damage group's modifier for each of the two armors, multiplied; a
+        pair the table lacks counts as 1);
+  rule 2: weapons/damage.cpp:1701 damage_apply_to_shield @0xd9110 (the
+        overflow divided by the shield's multiplier into the body);
+        k_damage_region_unshielded 0x100 (damage.cpp:392, used at :3247);
+  rule 3: k_damage_region_lethal 0x80 (damage.cpp:392), damage.cpp:2002
+        damage_region_is_lethal, :2012 damage_apply_to_body @0xd8cb0;
+  recharge and overshield: weapons/damage.cpp:3867 object_advance_timers
+        (overshield +1 a second to 3, multiplayer drain of 2 over 90 s,
+        damage.cpp:119-123); :619 object_start_shield_overcharge @0xd6af0.
+Rules 4-6 are not yet checked against it (rule 6's transfer half is
+damage.cpp:3369 damage_propagate_to_riders, rule 5's exit :3791
+damage_on_vehicle_exit @0xdb670); each is kept as it is until it is,
+or until it is observed - the real game (MCC, or the H2EK's tag test run
+as a program) against this port on the retail maps.
 1) the damage table: a damage effect's damage groups' modifier for each
 of the struck material's two armors (general, specific), multiplied.
         Observe: shots to kill each character with each weapon in MCC
@@ -56,6 +70,7 @@ damage effect, shield and body before and after).
 
 #include "cseries.h"
 #include "game/game.h"
+#include "game/game_engine.h"
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "math/periodic_functions.h"
@@ -71,9 +86,12 @@ damage effect, shield and body before and after).
 #include "units/unit_definitions.h"
 #include "units/units.h"
 
+#include "h2_ai.h"
 #include "h2_cache.h"
 #include "h2_damage.h"
+#include "title_rules.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -240,7 +258,8 @@ H2_ALIGN static boolean h2d_armor(struct h2_cache *cache, unsigned long globals,
 }
 
 /* the damage table's multiplier for damage groups on armors (each
-group's modifier for each armor, multiplied) */
+group's modifier for each armor, multiplied; Halo 2: kirklandsig/halo2-decompiled
+weapons/damage.cpp:482 damage_get_armor_multiplier @0xd5bc0) */
 H2_ALIGN static float h2d_table(struct h2_cache *cache, unsigned long globals, unsigned long const groups[2], unsigned long const armor[2])
 {
 	long table_count, group_count, i, j, k;
@@ -755,23 +774,69 @@ static void h2d_held_update(long vehicle_index)
 }
 
 /* the object's collision model's regeneration (NULL: none) */
-static struct damage_resistance const *h2d_regenerates(long object_index, struct object_datum **out)
+/* a unit's body recharge rules, Halo 2's (object_advance_timers below): where a Halo 2 character drives the unit,
+its character's stun time, recharge limit and rate; else its model's. The stun threshold is the model's in both */
+struct h2d_body_rules
 {
-	struct object_datum *object = object_try_and_get(object_index);
-	struct object_definition *definition;
+	real minimum_stun_damage;
+	real stun_time;   /* seconds */
+	real limit;       /* the fraction it recharges to; 0: none */
+	real per_tick;    /* of the whole, before the difficulty's factor */
+};
+
+static struct damage_resistance const *h2d_resistance(struct object_datum const *object)
+{
+	struct object_definition *definition = object_definition_get(object->definition_index);
 	struct collision_model *collision_model;
 
-	if (!object || !TEST_FLAG(_object_mask_unit, object->object.type))
-		return NULL;
-	definition = object_definition_get(object->definition_index);
 	if (definition->object.collision_model.index == NONE ||
-		!(collision_model = collision_model_definition_get(definition->object.collision_model.index)) ||
-		collision_model->resistance.port_body_recharge_velocity <= 0.0f)
+		!(collision_model = collision_model_definition_get(definition->object.collision_model.index)))
 	{
 		return NULL;
 	}
-	*out = object;
 	return &collision_model->resistance;
+}
+
+/* TRUE: its body recharges (a limit and a rate over 0) */
+static boolean h2d_body_rules_get(long object_index, struct object_datum **out, struct h2d_body_rules *rules)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	struct damage_resistance const *resistance;
+	struct h2_character_vitality character;
+
+	if (!object || !TEST_FLAG(_object_mask_unit, object->object.type))
+		return FALSE;
+	resistance = h2d_resistance(object);
+	if (h2_ai_character_vitality(object_index, &character))
+	{
+		rules->minimum_stun_damage = resistance ? resistance->port_body_minimum_stun_damage : 0.0f;
+		rules->stun_time = character.body_stun_time;
+		rules->limit = character.body_recharge_limit;
+		rules->per_tick = character.body_recharge_rate / (real)TICKS_PER_SECOND;
+	}
+	else
+	{
+		/* (the model's rate as the readers keep it, 1 / (recharge time x 30) a tick: the same numbers as before on
+		every multiplayer biped and vehicle) */
+		if (!resistance || resistance->port_body_recharge_velocity <= 0.0f)
+			return FALSE;
+		rules->minimum_stun_damage = resistance->port_body_minimum_stun_damage;
+		rules->stun_time = resistance->port_body_stun_time;
+		rules->limit = resistance->port_body_recharge_fraction;
+		rules->per_tick = resistance->port_body_recharge_velocity;
+	}
+	*out = object;
+	return rules->limit > 0.0f && rules->per_tick > 0.0f;
+}
+
+/* seconds to ticks, rounded to the nearest as Halo 2 rounds (fistp, to even on a half) */
+static short h2d_ticks(real seconds)
+{
+	real ticks = seconds * (real)TICKS_PER_SECOND;
+
+	if (!(ticks > 0.0f))
+		return 0;
+	return ticks >= 32767.0f ? 32767 : (short)lrintf(ticks);
 }
 
 /* ---------- public code (the game) */
@@ -905,13 +970,16 @@ static struct
 } h2d_flash[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 
 /* (player_effect_start) FALSE: not a Halo 2 level, the tag's own flash;
-TRUE: Halo 2's, kept for the tick's end */
+TRUE: Halo 2's, kept for the tick's end - or the level's title's own
+(title_rules.h: Halo 3's, h3_damage_response.c), not the stand-in damage
+effect's */
 boolean h2_damage_screen_flash(long player_index, long definition_index, real scale, real total_damage)
 {
-	extern boolean h3_level_direct_loaded(void);
 	long local_player_index;
 
-	if (!h2_damage_rules() || h3_level_direct_loaded() || getenv("HALO_H2_DAMAGE_FLASH_OLD"))
+	if (title_rules()->damage_screen_flash)
+		return title_rules()->damage_screen_flash(player_index, definition_index, scale, total_damage);
+	if (!h2_damage_rules() || getenv("HALO_H2_DAMAGE_FLASH_OLD"))
 		return FALSE;
 	/* (a blast past its damage radius shakes the view and does not flash
 	it: area_of_effect_cause_damage, below 0) */
@@ -939,6 +1007,12 @@ boolean h2_damage_screen_flash_take(short local_player_index, struct screen_flas
 	boolean active, long_flash;
 	real scale;
 
+	/* (the level's title's own flash: it draws it itself, title_rules.h) */
+	if (title_rules()->damage_screen_flash_update)
+	{
+		title_rules()->damage_screen_flash_update(local_player_index);
+		return FALSE;
+	}
 	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS || !h2d_flash[local_player_index].pending)
 		return FALSE;
 	h2d_flash[local_player_index].pending = FALSE;
@@ -1102,16 +1176,25 @@ void h2_damage_transferring(boolean transferring)
 void h2_damage_body_damaged(long object_index, real damage)
 {
 	struct object_datum *object;
-	struct damage_resistance const *resistance;
+	struct h2d_body_rules rules;
 	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
 
-	if (!h2_damage_rules() || slot >= MAXIMUM_OBJECTS_PER_MAP || !(resistance = h2d_regenerates(object_index, &object)))
+	/* (the level's title's own body rules: Halo 3's, h3_title_rules.c) */
+	if (title_rules()->damage_body_damaged)
+	{
+		title_rules()->damage_body_damaged(object_index, damage);
+		return;
+	}
+	if (!h2_damage_rules() || slot >= MAXIMUM_OBJECTS_PER_MAP || !h2d_body_rules_get(object_index, &object, &rules))
 		return;
 	/* (damage past the body's minimum stuns it) */
-	if (damage > resistance->port_body_minimum_stun_damage)
+	if (damage > rules.minimum_stun_damage)
 	{
 		h2d.bodies[slot].object = object_index;
-		h2d.bodies[slot].stun_ticks = (short)(resistance->port_body_stun_time * TICKS_PER_SECOND);
+		h2d.bodies[slot].stun_ticks = h2d_ticks(rules.stun_time);
+		if (h2d.log)
+			platform_log("h2 damage: %08lx body stunned %d ticks, then back to %.3f at %.5f a tick", (unsigned long)object_index,
+				(int)h2d.bodies[slot].stun_ticks, rules.limit, rules.per_tick);
 	}
 }
 
@@ -1136,42 +1219,90 @@ boolean h2_damage_vehicle_hold(long vehicle_index)
 	return TRUE;
 }
 
+/* Halo 2's body recharge, a tick (on the machine that runs the shields: not a client, which has the host's vitality).
+Halo 2: kirklandsig/halo2-decompiled src/damage.cpp object_advance_timers @0xd5de0, the body part: a character's own
+limit, rate and stun time in place of the model's; nothing up to a limit of 0; the stun runs down, then the body rises
+at its rate, times the difficulty table's recharge factor for a unit, to its limit. A client waits for the host to end
+the stun. The stun is set in damage_apply_to_body @0xd8cb0, rounded to the nearest tick */
 void h2_damage_body_update(long object_index)
 {
 	struct object_datum *object;
-	struct damage_resistance const *resistance;
+	struct h2d_body_rules rules;
 	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
-	real fraction;
+	real recharge;
 
 	if (!h2_damage_rules() || slot >= MAXIMUM_OBJECTS_PER_MAP)
 		return;
 	h2d_held_update(object_index);
-	if (!(resistance = h2d_regenerates(object_index, &object)))
+	if (!h2d_body_rules_get(object_index, &object, &rules))
 		return;
 	if (h2d.bodies[slot].object != object_index)
 	{
 		h2d.bodies[slot].object = object_index;
 		h2d.bodies[slot].stun_ticks = 0;
 	}
-	if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.f)
+	if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.f ||
+		object->object.body_vitality >= rules.limit)
+	{
 		return;
-	fraction = resistance->port_body_recharge_fraction > 0.f ? resistance->port_body_recharge_fraction : 1.f;
-	if (object->object.body_vitality >= fraction)
-		return;
-	/* (stunned, the stun runs down; then the body
-	recharges at its rate to the recharge fraction) */
+	}
 	if (h2d.bodies[slot].stun_ticks > 0)
 	{
 		h2d.bodies[slot].stun_ticks--;
 		return;
 	}
-	object->object.body_vitality += resistance->port_body_recharge_velocity;
-	if (object->object.body_vitality >= fraction)
+	/* (game_get_allegiance_modifier's recharge row: the level's difficulty table, a friend's own row; a multiplayer
+	game takes Normal's, which is 1 in Halo 2's table, so it is left out there) */
+	recharge = rules.per_tick;
+	if (!game_engine_running())
+		recharge *= game_difficulty_get_team_value(_game_difficulty_value_enemy_recharge, object->object.owner_team_index);
+	object->object.body_vitality += recharge;
+	if (object->object.body_vitality >= rules.limit)
 	{
-		object->object.body_vitality = fraction;
+		object->object.body_vitality = rules.limit;
 		if (h2d.log)
-			platform_log("h2 damage: %08lx body recharged to %.3f", (unsigned long)object_index, fraction);
+			platform_log("h2 damage: %08lx body recharged to %.3f", (unsigned long)object_index, rules.limit);
 	}
+}
+
+/* (damage.c, a shield damaged: its stun ticks) Halo 2's: the character's shield stun time where a character drives the
+unit, else the model's, rounded to the nearest tick; TICKS (this engine's, truncated) off a Halo 2 level. This engine
+counts the delay from the hit and rises on the tick after it ends: an elite_major's 10 s gave its first rise 301 ticks
+after the hit, as measured in the original game. (Before this a measured table gave the minor, major and ultra Elites
+and the Jackals their character's times, and every other character its model's.)
+Halo 2: kirklandsig/halo2-decompiled src/damage.cpp damage_apply_to_shield @0xd9110, its stun */
+H2_ALIGN short h2_ai_spec_shield_delay(
+	long object_index,
+	short ticks)
+{
+	struct object_datum *object;
+	struct damage_resistance const *resistance;
+	struct h2_character_vitality character;
+
+	if (!h2_damage_rules() || !(object = object_try_and_get(object_index)))
+		return ticks;
+	if (h2_ai_character_vitality(object_index, &character))
+		return h2d_ticks(character.shield_stun_time);
+	if (!(resistance = h2d_resistance(object)))
+		return ticks;
+	return h2d_ticks(resistance->shield_stun_time);
+}
+
+/* (damage.c, a shield recharging) a tick's refill: a character's shield recharge rate where a character drives the
+unit, times the difficulty's recharge factor that VELOCITY (the model's BASE, so factored) carries; else VELOCITY.
+Halo 2: kirklandsig/halo2-decompiled src/damage.cpp object_advance_timers @0xd5de0, the shield part */
+H2_ALIGN real h2_ai_spec_shield_recharge(
+	long object_index,
+	real base,
+	real velocity)
+{
+	struct object_datum *object;
+	struct h2_character_vitality character;
+
+	if (!h2_damage_rules() || !(object = object_try_and_get(object_index)) || !h2_ai_character_vitality(object_index, &character))
+		return velocity;
+	return character.shield_recharge_rate / (real)TICKS_PER_SECOND *
+		(base > 0.0f ? velocity / base : game_difficulty_get_team_value(_game_difficulty_value_enemy_recharge, object->object.owner_team_index));
 }
 
 void h2_damage_log(long object_index, long definition_index, real shield_before, real body_before)
@@ -1248,33 +1379,25 @@ H2_ALIGN real h2_spec_projectile_scale(real scale)
 	return h2_spec_damage_on() ? 1.0f : scale;
 }
 
-/* (projectiles.c) the same, for the weapons measured in the original game only:
-measured were the SMG (to 25 wu), magnum, battle rifle, plasma pistol, plasma rifle and the human turret; the
-others (shotgun pellets, needles, the carbine, beam rifle, Brute weapons, vehicle guns...) keep this engine's falloff
-until measured. A Halo 2 projectile tag is named "<weapon> bullet" (h2_weapons.c). HALO_H2_FULL_SCALE_ALL=1: every
-projectile, as before */
+/* (projectiles.c, a projectile's impact damage) Halo 2 gives every
+projectile full impact damage: its damage scale starts at 1 when it is made,
+and only a projectile whose tag says "damage scales with distance" loses it,
+by the distance flown (h2_projectiles.c's h2_projectile_distance_scale, the
+next hook; on the stock maps only the shotgun's pellet sets that flag). Halo 2
+has no damage by a projectile's speed at all (Halo CE's, by its speed
+between the tag's initial and final velocities). This engine kept a list of
+six measured projectiles here and the speed rule for the rest; on the stock
+maps the two gave the same damage (carbine at 20 wu, Brute Shot at 10 wu,
+rocket at 15 wu), so the list goes and the rule is Halo 2's for all.
+Halo 2: kirklandsig/halo2-decompiled weapons/projectiles.cpp:1396
+projectile_initialize @0xf8200 (damage_scale = 1), :2357-2369
+projectile_resolve_collision @0xfaa60 (the flag's distance rule, else the
+scale as it is); unchanged in the title updates (TU1 @0xf81b0 / @0xfaa10,
+TU2 @0xf8470 / @0xfacd0, TU3 @0xfc2e0 / @0xfeb40) */
 H2_ALIGN real h2_spec_projectile_scale_for(long projectile_definition_index, real scale)
 {
-	static char const *const measured[] = { "smg bullet", "magnum bullet", "battle_rifle bullet", "plasma_pistol bullet",
-		"plasma_rifle bullet" };
-	char const *name, *last;
-	size_t k;
-
-	if (!h2_spec_damage_on())
-		return scale;
-	if (getenv("HALO_H2_FULL_SCALE_ALL") && atoi(getenv("HALO_H2_FULL_SCALE_ALL")))
-		return 1.0f;
-	name = projectile_definition_index != NONE ? tag_get_name(projectile_definition_index) : NULL;
-	if (!name)
-		return scale;
-	last = strrchr(name, '\\');
-	last = last ? last + 1 : name;
-	for (k = 0; k < sizeof(measured) / sizeof(measured[0]); k++)
-	{
-		if (!strcmp(last, measured[k]))
-			return 1.0f;
-	}
-	return strstr(last, "turret") ? 1.0f : scale;
+	(void)projectile_definition_index;
+	return h2_spec_damage_on() ? 1.0f : scale;
 }
 
 /* (damage.c, area_of_effect_cause_damage_to_object) (measured in the original game; corrects

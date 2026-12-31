@@ -1619,6 +1619,7 @@ boolean network_game_server_machine_without_delta(struct network_game_server *se
 #ifdef HALO_GAME_BROWSER
 boolean dedicated_server_active(void); /* (port/common/server/host/dedicated.c) */
 boolean server_matchmaking_pregame(struct network_game *game); /* (port/common/server/host/server_matchmaking.c) */
+boolean server_matchmaking_active(void);
 long dedicated_playlist_count(void);
 char const *dedicated_playlist_map(long entry);
 #else
@@ -7084,8 +7085,15 @@ static boolean network_game_server_idle_pregame_tasks(
 #endif
 		/* port: the gametype's auto team balance (game_variant_options):
 		the lobby's teams kept within a player of each other, the bigger
-		team's last player moved */
-		if (server->game.variant.universal_variant.teams && server->game.variant_options.auto_team_balance)
+		team's last player moved. Not on a matchmaking server: its teams
+		are its tickets', the site's, which keep a party on one team (a
+		party of 3 against 1 before the bots are in would lose a member to
+		the other team, then get them back on the next frame) */
+		if (server->game.variant.universal_variant.teams && server->game.variant_options.auto_team_balance
+#ifdef HALO_GAME_BROWSER
+			&& !server_matchmaking_active()
+#endif
+			)
 		{
 			for (;;)
 			{
@@ -8207,7 +8215,7 @@ long network_game_server_machines_lacking(
 
 #ifdef HALO_HALO2
 /* ---------- port: a game taken over from its host (Halo 3 mode's host
-migration, port/linux/game/halo2/h3_host_migration.c; no other game calls
+migration, port/linux/game/halo3/h3_host_migration.c; no other game calls
 these)
 
 The machine that was a client of the game makes this server and gives it
