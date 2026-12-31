@@ -103,6 +103,13 @@ void update_client_handle_relayed_action(
 	unsigned short const *control_flags,
 	short count,
 	boolean let_go_when_silent);
+/* port: (a client) the host's update of the latest action it relayed for
+the player at that absolute index, and this machine's game time when it came
+(network_distributed.c's shots' spread); FALSE for none */
+boolean update_client_relayed_action_time(
+	short player_index,
+	long *update_number,
+	long *received_time);
 /* (a client) a local player's last tick, its action and the buttons of the
 ticks up to it; FALSE before its first */
 boolean update_client_distributed_input(
