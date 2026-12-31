@@ -124,7 +124,7 @@ void h2_level_folder_create(void);
 enum
 {
 	/* (the made levels' files are made again when it changes: h2_effects_signature) */
-	H2_EFFECTS_BUILDER_VERSION = 82,   /* (82: a scenario light's holder lit by its light, at its placement's size) (81: a lens flare alone fades over its event by its transition, a quarter second before) (80: distortion particles left out unless HALO_H2_DISTORTION, no renderer draws them) (79: a Halo 3 level's sheets' bitmaps padded to the table's size, the same on every machine) (78: an effect with damage, objects or lights must be deterministic - Halo 2's own bit 2, or its parts -, one found by name never) (77: a Halo 3 beam's pieces marked, drawn in the level's depth in first person too) (76: the plasma pistol's charging sparks by its charge, always on before) (75: a particle tinted by the ground's texture is) (74: no Halo CE light volume on a Halo 2 projectile that has none, the rocket's) (73: particles' drag up to 30 a second, 6 before; a breakable surface's own particles, its shards) (72: Halo 3's ranged values both ends, its contrails' curves, its impacts with no effect bare, 480 sprite sheets) (71: Halo 3's vehicles' own attachments, its particles' edge fade) (70: Halo 3's particles by their light, its powerups' ball) (69: a level object's effect at its attachment's marker, a halo with no angle straight along its direction, a looped effect's particles thinned by its system's distances) (67: the effects and places tables larger) (66: the additive users' premultiplied copies on MCC files too) (65: an emitter's rate particles an update, Halo 2's - an event its rate times its updates, an attached system its rate each update) (64: a projectile with no attachment of Halo 2's has none of the stand-in's effects and contrails) (63: a particle that grows from little flagged, drawn by its life) (62: an event of one tick a burst - muzzle flashes and impact sparks at their rate) (61 (h2-bugfix1, audit H-2/M-5): the additive users' premultiplied copies of a sheet, its own images untouched; A8Y8/A4R4G4B4/A8R8G8B8 too) (60 (h2-bugfix1): an additive particle's sheet premultiplied on an Xbox map, bugs.md E-01) (59: emitters' counts Halo 2's rate a second times the event's duration, a burst's the rate, an attached system's a tick's a 30th - the earlier change had kept 58) (58 (h2/logic-accuracy r8): a campaign level's animation graphs' effects made by name - the hammer blow's sounds and particles) (57 (h2/render-accuracy: a light's periodic brightness animation kept, H2BA at the made light's 0x120)) (56 (fix/h2-vehicle-fx): explosive objects' stages) (55 (fix/h2-vehicle-fx r4); 54 (h2cine r5); 53 (fix/h2-vehicle-fx): the shields' recharge rings drawn, 220 sprite sheets) (52 (fix/h2-vehicle-fx): the accelerations of effects, the Warthog's tail and gated head lights) (50 (fix/h2-rocket-hunter): cloth impacts on type 24, the Hunter armor and skin types 12, 13 their own; 49 (fix/h2-vehicle-fx r2): effect limit, water contacts; 48 (fix/h2-map-parity): level objects' marker names spaced; 47 (fix/h2-vehicle-fx): boost flares, glass by name, every shader's material; 46: glints, a looped emitter's chance, the Banshee's wingtip contrails; 45 (fix/h2-sky-weather): the weather's plates on, their planes' fields; 44: decals merged; 43 (fix/h2-sky-weather): lens flares' sun flag, corona rotation function and reflection flags, up to 12 reflections, the skies' sun flares; 42 (fix/h2-mapfx-11): particle_plasma models, shader flag 12; 41 (fix/h2-mapfx-11): each sprite 2 x its size along its longer side, inputs A and B at 1; 40 (h2bugs): lights black at no intensity, vehicles' attachments off where flashlights_allowed is; 39: 38 (fix/h2-weapons-11): light volumes' x-buffer spacing and iterations kept, their radius world units with no view floor; 38 (h2glow): a vehicle attachment scaled by no function of its vehicle left out, the Warthog's "jump" tail lights; 37 (fix/h2-weapons-11): light volumes in world units with Halo 2's radius floor (1/32 of the view); 36 (fix/h2-weapons-11): vehicle guns' firing effects Halo 2's own; 35 (h2animfx): emitters' emission shapes (line, disc, tube, halo) placed by effects.c, attached particle systems; 34 (h2fx2): impacts' "forward" this engine's negative incident (Halo 2's bullet holes made), particle systems' sort bias; 33 (h2fxparts): sprites that do not spin upright, vertically authored oriented ones along their height; 32 (h2fxparts): no tint from the ground's texture (HALO_H2_DIFFUSE_TINT); 31 (h2fxparts): prt3 flags read by their bits - lightmap lighting 7, deaths 9..12; 30 (h2fxparts): a projectile's material effects by its response - a bounce's, sticking's, a timed detonation's - and the stand-in's own impacts taken out; 29 (h2fx): the weather's background plates; 28 (h2fx): light volumes scaled by marker in world units; 27 (h2fx): distortion particles (the desktop's); 26 (h2fx): particle models' meshes; 25 (h2fx): bipeds' shield effects; 24 (h2fx): crates thrown by effects as debris objects; 23 (h2fx): weapons' ready flares, third-person-only flares; 22 (h2fx): the additive tint pass (flag 14), still oriented particles along their emission; 21: 20 (h2fx): weather; 19 (h2fx): vehicle guns' bolts, attached lens flares; 18 (h2fx): contrails' blend and fade at 0x66 and 0x68; 17 (h2fx): lens flares' corona scale; 16 (h2fx): light volumes as widgets, an impact's forward its incident; 15 (h2fx): Halo 2's lights, lens flares, light volumes and effects' decals made this engine's; 14 (r03a): a level object's attachments at its model's markers, the origin without; 13: r03a merged - 12 (r03a): level objects' attachments at their origin; 12: t6 - an object's attachments at most 8 (05b's gondola); 11: fix/h2-vehicle-damage - the effect limit 320, vehicles' death blasts; 10: S2 - the Banshee bomb's detonation; 9: S2 - the made vehicles' attachments; 7: S7, the Sentinel Beam's liquid beam as contrails; 7 (s1): the level objects' attachments, 224 effects; 8: both merged) */
+	H2_EFFECTS_BUILDER_VERSION = 83,   /* (83: Halo 2's particle physics' motion rules in the level's table, each particle tag bound to its set - gravity, drag and spin drag by the particle's inputs, collisions with the rule's friction and bounce) (82: a scenario light's holder lit by its light, at its placement's size) (81: a lens flare alone fades over its event by its transition, a quarter second before) (80: distortion particles left out unless HALO_H2_DISTORTION, no renderer draws them) (79: a Halo 3 level's sheets' bitmaps padded to the table's size, the same on every machine) (78: an effect with damage, objects or lights must be deterministic - Halo 2's own bit 2, or its parts -, one found by name never) (77: a Halo 3 beam's pieces marked, drawn in the level's depth in first person too) (76: the plasma pistol's charging sparks by its charge, always on before) (75: a particle tinted by the ground's texture is) (74: no Halo CE light volume on a Halo 2 projectile that has none, the rocket's) (73: particles' drag up to 30 a second, 6 before; a breakable surface's own particles, its shards) (72: Halo 3's ranged values both ends, its contrails' curves, its impacts with no effect bare, 480 sprite sheets) (71: Halo 3's vehicles' own attachments, its particles' edge fade) (70: Halo 3's particles by their light, its powerups' ball) (69: a level object's effect at its attachment's marker, a halo with no angle straight along its direction, a looped effect's particles thinned by its system's distances) (67: the effects and places tables larger) (66: the additive users' premultiplied copies on MCC files too) (65: an emitter's rate particles an update, Halo 2's - an event its rate times its updates, an attached system its rate each update) (64: a projectile with no attachment of Halo 2's has none of the stand-in's effects and contrails) (63: a particle that grows from little flagged, drawn by its life) (62: an event of one tick a burst - muzzle flashes and impact sparks at their rate) (61 (h2-bugfix1, audit H-2/M-5): the additive users' premultiplied copies of a sheet, its own images untouched; A8Y8/A4R4G4B4/A8R8G8B8 too) (60 (h2-bugfix1): an additive particle's sheet premultiplied on an Xbox map, bugs.md E-01) (59: emitters' counts Halo 2's rate a second times the event's duration, a burst's the rate, an attached system's a tick's a 30th - the earlier change had kept 58) (58 (h2/logic-accuracy r8): a campaign level's animation graphs' effects made by name - the hammer blow's sounds and particles) (57 (h2/render-accuracy: a light's periodic brightness animation kept, H2BA at the made light's 0x120)) (56 (fix/h2-vehicle-fx): explosive objects' stages) (55 (fix/h2-vehicle-fx r4); 54 (h2cine r5); 53 (fix/h2-vehicle-fx): the shields' recharge rings drawn, 220 sprite sheets) (52 (fix/h2-vehicle-fx): the accelerations of effects, the Warthog's tail and gated head lights) (50 (fix/h2-rocket-hunter): cloth impacts on type 24, the Hunter armor and skin types 12, 13 their own; 49 (fix/h2-vehicle-fx r2): effect limit, water contacts; 48 (fix/h2-map-parity): level objects' marker names spaced; 47 (fix/h2-vehicle-fx): boost flares, glass by name, every shader's material; 46: glints, a looped emitter's chance, the Banshee's wingtip contrails; 45 (fix/h2-sky-weather): the weather's plates on, their planes' fields; 44: decals merged; 43 (fix/h2-sky-weather): lens flares' sun flag, corona rotation function and reflection flags, up to 12 reflections, the skies' sun flares; 42 (fix/h2-mapfx-11): particle_plasma models, shader flag 12; 41 (fix/h2-mapfx-11): each sprite 2 x its size along its longer side, inputs A and B at 1; 40 (h2bugs): lights black at no intensity, vehicles' attachments off where flashlights_allowed is; 39: 38 (fix/h2-weapons-11): light volumes' x-buffer spacing and iterations kept, their radius world units with no view floor; 38 (h2glow): a vehicle attachment scaled by no function of its vehicle left out, the Warthog's "jump" tail lights; 37 (fix/h2-weapons-11): light volumes in world units with Halo 2's radius floor (1/32 of the view); 36 (fix/h2-weapons-11): vehicle guns' firing effects Halo 2's own; 35 (h2animfx): emitters' emission shapes (line, disc, tube, halo) placed by effects.c, attached particle systems; 34 (h2fx2): impacts' "forward" this engine's negative incident (Halo 2's bullet holes made), particle systems' sort bias; 33 (h2fxparts): sprites that do not spin upright, vertically authored oriented ones along their height; 32 (h2fxparts): no tint from the ground's texture (HALO_H2_DIFFUSE_TINT); 31 (h2fxparts): prt3 flags read by their bits - lightmap lighting 7, deaths 9..12; 30 (h2fxparts): a projectile's material effects by its response - a bounce's, sticking's, a timed detonation's - and the stand-in's own impacts taken out; 29 (h2fx): the weather's background plates; 28 (h2fx): light volumes scaled by marker in world units; 27 (h2fx): distortion particles (the desktop's); 26 (h2fx): particle models' meshes; 25 (h2fx): bipeds' shield effects; 24 (h2fx): crates thrown by effects as debris objects; 23 (h2fx): weapons' ready flares, third-person-only flares; 22 (h2fx): the additive tint pass (flag 14), still oriented particles along their emission; 21: 20 (h2fx): weather; 19 (h2fx): vehicle guns' bolts, attached lens flares; 18 (h2fx): contrails' blend and fade at 0x66 and 0x68; 17 (h2fx): lens flares' corona scale; 16 (h2fx): light volumes as widgets, an impact's forward its incident; 15 (h2fx): Halo 2's lights, lens flares, light volumes and effects' decals made this engine's; 14 (r03a): a level object's attachments at its model's markers, the origin without; 13: r03a merged - 12 (r03a): level objects' attachments at their origin; 12: t6 - an object's attachments at most 8 (05b's gondola); 11: fix/h2-vehicle-damage - the effect limit 320, vehicles' death blasts; 10: S2 - the Banshee bomb's detonation; 9: S2 - the made vehicles' attachments; 7: S7, the Sentinel Beam's liquid beam as contrails; 7 (s1): the level objects' attachments, 224 effects; 8: both merged) */
 
 	H2FX_MAXIMUM_EFFECTS = 900,         /* (420 was full on Coagulation once its every weapon and vehicle was made: the grenades' shrapnel left out) */
 	H2FX_MAXIMUM_EFFECTS_CAPPED = 420,  /* (the Vita's) */
@@ -537,6 +537,7 @@ struct h2fx_emitter
 	unsigned long flags;        /* this engine's particle flags */
 	float life[2];
 	short physics;              /* h2fx_physics' */
+	unsigned short motion;      /* (Halo 2's motion rules: h2_particle_motion_add's number, 0 none - h2fx_motion_rules) */
 	struct h2_particle_style style;
 	boolean spins;              /* (Halo 2's prt3 flag 0: turned any way as it is born; else upright) */
 	boolean soft;               /* (Halo 3's: it fades where it meets a surface) */
@@ -1791,6 +1792,82 @@ H2_ALIGN static void h2fx_motion(struct h2_cache *cache, long pmov, float *gravi
 		*drag = 30.0f;
 }
 
+/* Halo 2's particle physics' motion rules added to the level's table
+(h2_particle_styles.h): the tag's collision flags at 8, its rules at 0xC
+(0x14 each: the kind 0, its properties 4 - 0x14 each: the parameter's id,
+then the property: input, range input, modifier and its input, the
+function's data at 8 -, the constant mask 0xC). A property is its rule's by
+its place (particle_motion_rules.cpp:143), as Halo 2 reads them. Its number,
+0 none (no tag, or the table full) */
+H2_ALIGN static unsigned short h2fx_motion_rules(struct h2_cache *cache, long pmov)
+{
+	struct h2_cache_tag t;
+	struct h2_particle_motion motion;
+	long count, k;
+	unsigned long rules;
+
+	if (pmov == NONE || !h2_cache_tag_get(cache, pmov, &t) || t.group_tag != 'pmov' ||
+		!h2_cache_block(cache, t.address + 0xC, 0x14, &count, &rules) || count < 0)
+	{
+		return 0;
+	}
+	memset(&motion, 0, sizeof(motion));
+	motion.collision_mode = h2_cache_read32(cache, t.address + 8);
+	for (k = 0; k < count && motion.count < H2_PARTICLE_MOTION_RULES; k++)
+	{
+		unsigned long rule = rules + 0x14 * (unsigned long)k, properties;
+		unsigned long same = h2_cache_read32(cache, rule + 0xC);
+		short kind = h2fx_read_short(cache, rule);
+		long property_count, j;
+		struct h2_particle_rule *r;
+
+		/* (flocking and wind: no level of the sets this reads uses them - left out, logged) */
+		if (kind != H2_PARTICLE_RULE_GRAVITY_AND_DRAG && kind != H2_PARTICLE_RULE_COLLISIONS)
+		{
+			static long logged = NONE;
+
+			if (logged != pmov)
+				logged = pmov, platform_log("h2 effects: %s: a motion rule of kind %d left out (only gravity and drag, and collisions, are made)",
+				h2_cache_tag_name(cache, pmov), (int)kind);
+			continue;
+		}
+		r = &motion.rules[motion.count++];
+		r->kind = (unsigned char)kind;
+		if (!h2_cache_block(cache, rule + 4, 0x14, &property_count, &properties))
+			continue;
+		for (j = 0; j < property_count && j < (kind == H2_PARTICLE_RULE_COLLISIONS ? 2 : 3); j++)
+		{
+			unsigned long q = properties + 0x14 * (unsigned long)j;
+			struct h2_particle_property *p = &r->properties[j];
+			struct h2fx_function f;
+			short modifier = h2fx_read_short(cache, q + 8), modifier_input = h2fx_read_short(cache, q + 10);
+			float low[H2_PARTICLE_MOTION_SAMPLES], high[H2_PARTICLE_MOTION_SAMPLES];
+			int n, varies = 0;
+
+			h2fx_function_read(cache, q + 4, &f);
+			p->input = (unsigned char)(f.input >= 0 && f.input < 17 ? f.input : 0);
+			p->range = (unsigned char)(f.range >= 0 && f.range < 17 ? f.range : 0);
+			p->modifier = (unsigned char)(modifier == H2_PARTICLE_MODIFIER_ADD || modifier == H2_PARTICLE_MODIFIER_MULTIPLY ? modifier : 0);
+			p->modifier_input = (unsigned char)(p->modifier && modifier_input >= 0 && modifier_input < 17 ? modifier_input : H2_PARTICLE_INPUT_NONE);
+			p->same = (same >> j) & 1;
+			/* (its value over its input at its range input's ends - a constant's at either) */
+			for (n = 0; n < H2_PARTICLE_MOTION_SAMPLES; n++)
+			{
+				float x = (float)n / (float)(H2_PARTICLE_MOTION_SAMPLES - 1);
+
+				low[n] = h2fx_scalar(&f, x, 0.0f, 0.0f);
+				high[n] = (f.flags & 1) ? h2fx_scalar(&f, x, 1.0f, 0.0f) : low[n];
+				varies |= low[n] != low[0] || high[n] != low[0];
+			}
+			p->value = low[0];
+			if (varies)
+				p->varying = h2_particle_motion_samples_add(low, high);
+			r->count = (unsigned char)(j + 1);
+		}
+	}
+	return h2_particle_motion_add(&motion);
+}
+
 /* a particle model's (PRTM) shader's map and blend for an emitter: its
 shader (0x18) - its template's blend (an alpha test's alpha blend, an
 additive or plasma's add), its first map (its runtime properties' (0xC,
@@ -2515,6 +2592,7 @@ H2_ALIGN static boolean h2fx_emitter_make(struct build *build, struct h2fx_effec
 		m->flags |= 1UL << 8;
 	if (m->random_frame)
 		m->flags |= 1UL << 2;
+	m->motion = h2fx_motion_rules(cache, h2_cache_reference(cache, emitter));
 	m->physics = h2fx_physics_kind(cache, h2_cache_reference(cache, emitter));
 	/* (one that does not collide moves by Halo 2's own gravity and drag -
 	its particle physics' first movement's parameters 0 and 1 -, this
@@ -5405,6 +5483,7 @@ H2_ALIGN static void h2_effects_gather(struct build *build)
 	h2fx_made_meshes_free();
 	memset(&h2fx, 0, sizeof(h2fx));
 	h2fx.tier = h2_particle_style_tier();
+	h2_particle_motions_clear();
 	h2fx_weather_tag_count = 0;
 	if (getenv("HALO_H2_NO_EFFECTS") || (setting && !strcmp(setting, "off")) || !h2_map_source_supports(build->cache, _h2_map_subsystem_effects))
 		return;
@@ -7241,6 +7320,9 @@ H2_ALIGN static void h2_effects_write(struct build *build, struct region *r, uns
 		unsigned long root = h2w_tag_copy(r, h2w_root(r, instances, h2fx.kit_particle), H2FX_PARTICLE_SIZE, 'part');
 
 		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (unsigned long)(particle_first + i) + 20), r->link + root);
+		/* (Halo 2's motion rules: the particle tag moved by its set - h2_particle_draw.c) */
+		if (!h2fx_halo3)
+			h2_particle_motion_bind(particle_first + i, m->motion);
 		h2fx_particle_write(r, root, m, tag_id(bitmap_first + h2fx.sheets[m->sheet].images[0]),
 			(long)build->bitmaps[h2fx.sheets[m->sheet].images[0]].width, first);
 		if (m->mesh != NONE)
