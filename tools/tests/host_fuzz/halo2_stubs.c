@@ -66,6 +66,14 @@ STUB boolean h2_emblem_net_lobby_message(long machine_index, void const *message
 	return 0;
 }
 STUB boolean h2_net_stamp_refused(boolean started) { (void)started; return 0; }
+STUB boolean h2_net_stamp_lobby_message(void const *message, long size)
+{
+	(void)message;
+	(void)size;
+	return 0;
+}
+STUB boolean h2_net_stamp_refused_early(void) { return 0; }
+STUB void h2_net_stamp_joining(void) {}
 STUB boolean h3_host_migration_rejoin_message(struct network_game_server_client_machine *machine,
 	void const *message, long size)
 {
@@ -101,6 +109,7 @@ STUB void h2_emblem_net_send_all(long machine_index) { (void)machine_index; }
 STUB void h2_medals_network_send(boolean refresh) { (void)refresh; }
 STUB void h2_medals_network_send_all(long machine_index) { (void)machine_index; }
 STUB void h2_net_stamp_send(long machine_index) { (void)machine_index; }
+STUB void h2_net_stamp_send_joined(long machine_index) { (void)machine_index; }
 STUB void h3_appearance_net_client_tick(void) {}
 STUB void h3_appearance_net_host_tick(void) {}
 STUB void h3_appearance_net_send_all(long machine_index) { (void)machine_index; }

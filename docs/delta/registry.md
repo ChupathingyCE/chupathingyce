@@ -401,6 +401,15 @@ A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`,
 | 6 | Kept for a cross-set change that needs one; not taken yet |
 | 7 | 0.9.3c: Halo 2's level builders after the 0.9.3b candidate (effects' damage parts, attached systems, accelerations, scenario lights, animation events, codec 2), so a test copy at stamp 5 can't join a 0.9.3c host |
 
+Where a host says it. Each is additive: a build that doesn't know it drops or ignores it, and the older ones stay.
+
+| Where | Since | What it is |
+|---|---|---|
+| Kind 57 in the game, when a machine has loaded | stamp 1 | the stamp message (`h2_net_stamp_send`); a joiner of another stamp leaves the game |
+| Kind 57 on the connection stream, when a machine is accepted | 0.9.3c | the same message, before the game settings record and the start (`h2_net_stamp_send_joined`); a joiner of another stamp leaves before it loads the level. A joiner before it drops it |
+| `stamp` in `/v1/announce`, field 31 of `/v1/games.txt?fields=31` | 0.9.3c | the host's stamp, or empty from a host before it ([list.md](list.md)); a browser of Halo 2 or Halo 3 marks a game of its title with another stamp, or none, as another version and doesn't join it |
+| `stamp` in a pool server's matchmaking status | 0.9.3b | the site gives a match only to a server of its players' stamp (none is 4) |
+
 ### Mode kinds
 
 The game's own distributed message kinds that only Halo 2 and Halo 3 games

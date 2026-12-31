@@ -205,6 +205,9 @@ symbols in this file:
 #include "networking/network_messages.h"
 #ifdef HALO_GAME_BROWSER
 #include "networking/network_connection.h"
+#ifdef HALO_HALO2
+#include "interface/ui_widget.h" /* port: a refused join's error (Halo 2 and Halo 3 modes' build stamp) */
+#endif
 #include "map_share.h" /* port: map sharing's messages to the map bot's fetch */
 #include "net_monitor.h" /* port: the server monitor (port/linux/game/net_monitor.c) */
 #endif
@@ -785,7 +788,7 @@ boolean network_game_client_handle_message(
 					dropped below, as ever */
 					/* (port: OpenCE's MCC package answer, 104, which this
 					build never asks for: noted and dropped) */
-					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(NONE, message, message_size); })) break; if (__extension__ ({ boolean h2_lobby_info_message(void const *, long); h2_lobby_info_message(message, message_size); })) break;) if (network_distributed_mcc_share_message(NONE, message, message_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(NONE, message, message_size); })) break; if (__extension__ ({ boolean h2_lobby_info_message(void const *, long); h2_lobby_info_message(message, message_size); })) break; if (network_game_client_get_state(client, NULL) == _network_game_client_state_pregame && __extension__ ({ boolean h2_net_stamp_lobby_message(void const *, long); h2_net_stamp_lobby_message(message, message_size); })) break; /* port (Halo 2 and Halo 3 modes: the host's build stamp before the load, titles/h2_net_stamp.c) */) if (network_distributed_mcc_share_message(NONE, message, message_size))
 						break;
 					if (!map_share_client_message(message, message_size,
 						!network_connection_last_read_was_unreliable()))
@@ -1760,6 +1763,10 @@ static boolean network_game_client_handle_message_server_begin_game(
 				the message carries 16 bits of it: the rest from the first
 				game update, network_game_client_handle_game_update) */
 				network_game_client_late_join_time = (long)(unsigned short)begin_game.unused;
+				/* port (Halo 2 and Halo 3 modes): a host of another build stamp,
+				as it told this machine before the game: the level never loaded
+				(port/linux/game/titles/h2_net_stamp.c) */
+				HALO2(if (__extension__ ({ boolean h2_net_stamp_refused_early(void); h2_net_stamp_refused_early(); })) { display_error_when_main_menu_loaded(_error_network_failed_to_join_game); network_event("the host runs another build: not loading its game"); return FALSE; })
 #ifdef HALO_GAME_BROWSER
 				/* port: a map fetch's machine never loads the game: it stays
 				in the lobby until it leaves (port/linux/game/map_share_client.c) */

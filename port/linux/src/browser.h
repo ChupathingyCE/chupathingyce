@@ -151,7 +151,22 @@ struct browser_game
 	/* the files a Halo 2 or Halo 3 game plays, as its host announced them
 	(field 30: halo2_files.h's "mcc", "xbox", "xbox360"; empty when not said) */
 	char files[8];
+	/* a Halo 2 or Halo 3 host's build stamp as the list says it (field 31,
+	h2_net_stamp.c; 0 when it says none: a host before it), and whether the
+	list said the field for a game of this copy's own Halo 2 or Halo 3 title
+	(has_stamp 0: an older list, a game heard directly, or Halo 1's) */
+	unsigned short stamp;
+	unsigned char has_stamp;
 };
+
+/* a listed game's build stamp against this copy's (Halo 2 and Halo 3, as
+the list says it: has_stamp): -1 the host's is older, or it says none (a
+host from before the list's field), 1 newer, 0 the same or not known. A
+game of another stamp is shown as one of another version
+(browser_game_version_state) and never joined from the lists: a joiner of
+another stamp leaves its host's game (12-31: one did, after it had loaded
+the level and spawned) */
+int browser_game_stamp_state(const struct browser_game *game);
 
 /* the files this copy plays a title's games with (halo2_files.h's sets),
 NULL for a title that has none to say (Halo 1's) or none found */

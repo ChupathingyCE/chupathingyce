@@ -2689,6 +2689,10 @@ static boolean network_game_server_handle_message_client_join_game_request(
 
 							if (result == TRUE)
 							{
+								/* port (Halo 2 and Halo 3 modes): this host's build stamp,
+								before the record and the start, so a joiner of another
+								leaves before it loads (port/linux/game/titles/h2_net_stamp.c) */
+								HALO2({ void h2_net_stamp_send_joined(long machine_index); h2_net_stamp_send_joined(machine_index); })
 								/* port: its record's size decided anew (network
 								version 35's longer one, or the older) */
 								network_game_server_settings_machine_joined(server, server_client_machine);

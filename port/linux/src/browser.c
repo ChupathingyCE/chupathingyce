@@ -499,6 +499,19 @@ static void name_from_utf8(const char *text, unsigned short *name, int length)
 		name[used++] = 0;
 }
 
+/* (Halo 2 and Halo 3) this copy's build stamp, h2_net_stamp.c's (a test's
+HALO_H2_BUILD_STAMP_TEST too); 0 in a build without them */
+static unsigned int browser_build_stamp(void)
+{
+#ifdef HALO_HALO2
+	unsigned int h2_net_stamp_build(void);
+
+	return h2_net_stamp_build();
+#else
+	return 0;
+#endif
+}
+
 /* appends name=value, URL encoded */
 static void form_add(char *form, int size, const char *name, const char *value)
 {
@@ -3353,6 +3366,13 @@ static void announce(const char *invite, const struct hosted_game *game)
 	lists ignore, halo2_files.h) */
 	if (browser_files_set(title_current()))
 		form_add(form, sizeof(form), "files", browser_files_set(title_current()));
+	/* (and its build stamp, h2_net_stamp.c: a field older lists ignore, so a
+	browser marks a game of another stamp before joining it) */
+	if (title_current() != TITLE_HALO1 && browser_build_stamp())
+	{
+		snprintf(text, sizeof(text), "%u", browser_build_stamp());
+		form_add(form, sizeof(form), "stamp", text);
+	}
 	/* (another title's game with the closed bit: no Halo build lists it,
 	titles.h) */
 	snprintf(text, sizeof(text), "%u", title_advertised_version((unsigned int)delta_legacy_announce()));
@@ -3687,16 +3707,17 @@ the playlist, (?fields=24) "opence_server" for an OpenCE dedicated
 server's game, (?fields=25) 1 when the host's joins are locked,
 (?fields=27) a server badge and its label, (?fields=28) the server
 key its certificate names, (?fields=29) the game's title's key, as its
-host advertised it, and (?fields=30) the files a Halo 2 or Halo 3 game
-plays ("mcc", "xbox", "xbox360"; empty when not said). A list from before
-them sends 19, 22, 23, 24, 25, 27, 28 or 29 */
+host advertised it, (?fields=30) the files a Halo 2 or Halo 3 game
+plays ("mcc", "xbox", "xbox360"; empty when not said), and (?fields=31) a
+Halo 2 or Halo 3 host's build stamp (empty when not said). A list from
+before them sends 19, 22, 23, 24, 25, 27, 28, 29 or 30 */
 static int parse_game(char *line, struct browser_game *game)
 {
-	char *fields[30];
+	char *fields[31];
 	int count = 0;
 	char *cursor = line;
 
-	while (count < 30)
+	while (count < 31)
 	{
 		fields[count++] = cursor;
 		cursor = strchr(cursor, '\t');
@@ -3790,6 +3811,19 @@ static int parse_game(char *line, struct browser_game *game)
 			}
 		}
 		title = titles_of_listing(title, game->engine, game->capabilities);
+		/* (a Halo 2 or Halo 3 host's build stamp, ?fields=31, for a game of
+		this copy's own title: one that says none is a host from before it,
+		h2_net_stamp.c) */
+		if (count >= 31 && title != TITLE_HALO1 && title == title_current())
+		{
+			long stamp;
+
+			fields[30][strcspn(fields[30], "\r\n")] = 0;
+			stamp = fields[30][0] && strlen(fields[30]) <= 5 && !fields[30][strspn(fields[30], "0123456789")] ?
+				strtol(fields[30], NULL, 10) : 0;
+			game->stamp = (unsigned short)(stamp > 0 && stamp <= 0xFFFF ? stamp : 0);
+			game->has_stamp = 1;
+		}
 		game->version = (unsigned short)titles_version_for(game->version, title, title_current());
 	}
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
@@ -3899,7 +3933,7 @@ static void update_list(void)
 	co-op games, which the list sends only when asked, for the lists' filter.
 	Every title's games: a list files a host that names no title as Halo 1's,
 	and parse_game keeps this copy's own title's alone) */
-	server_url("/v1/games.txt?fields=30&coop=1&title=all", url, sizeof(url));
+	server_url("/v1/games.txt?fields=31&coop=1&title=all", url, sizeof(url));
 	status = posix_browser_request(url, NULL, NULL, response, sizeof(response), error, sizeof(error));
 	if (!p2p_hosting_invite(own, sizeof(own)))
 		own[0] = 0;
@@ -6448,16 +6482,35 @@ int browser_game_host_cheats(const struct browser_game *game)
 	return (game->capabilities & 1ul << _delta_capability_host_cheats) != 0;
 }
 
+int browser_game_stamp_state(const struct browser_game *game)
+{
+	unsigned int own = browser_build_stamp();
+
+	if (!game->has_stamp || !own || title_current() == TITLE_HALO1 || game->stamp == own)
+		return 0;
+	return game->stamp > own ? 1 : -1;
+}
+
 int browser_game_version_state(const struct browser_game *game)
 {
+	int state;
+
 	/* (a Delta host's other number may still be joined, as above) */
 	if (game->protocol == BROWSER_PROTOCOL_DELTA && delta_peer_protocol() != _delta_peer_protocol_opence)
-		return 0;
-	return browser_version_state(game->version);
+		state = 0;
+	else
+		state = browser_version_state(game->version);
+	/* (and a Halo 2 or Halo 3 host of another build stamp: another version) */
+	return state ? state : browser_game_stamp_state(game);
 }
 
 int browser_game_shown(const struct browser_game *game)
 {
+	/* (a Halo 2 or Halo 3 host of another build stamp: not shown by Halo 2's
+	and Halo 3's own lists - ONLINE GAMES, Quick Match's fallback -, which
+	would join it) */
+	if (!browser_show_all_games() && browser_game_stamp_state(game))
+		return 0;
 	return browser_show_all_games() || game_list_joinable(game->version,
 		game->protocol == BROWSER_PROTOCOL_DELTA && delta_peer_protocol() != _delta_peer_protocol_opence,
 		delta_legacy_minimum(), delta_legacy_maximum());

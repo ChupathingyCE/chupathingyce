@@ -76,8 +76,9 @@ def test_none_stays_none_and_an_unknown_key_is_none():
 def test_the_stamp_was_raised_and_carries_the_digest():
     stamp = read(GAME / "titles" / "h2_net_stamp.c")
     assert int(re.search(r"#define H2_NET_BUILD_STAMP (\d+)", stamp).group(1)) >= 3
-    send = function(stamp, "void h2_net_stamp_send(long machine_index)")
-    assert "h2_tag_map_digest()" in send and "message.entry[7]" in send
+    send = function(stamp, "static void h2_net_stamp_entry(struct h2_net_stamp_message *message)")
+    assert "h2_tag_map_digest()" in send and "message->entry[7]" in send
+    assert "h2_net_stamp_entry(&message);" in function(stamp, "void h2_net_stamp_send(long machine_index)")
     handle = function(stamp, "void h2_net_stamp_handle(")
     assert "h2_tag_map_other_set()" in handle and "plays differently from your files" in handle
 

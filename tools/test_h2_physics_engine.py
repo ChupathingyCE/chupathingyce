@@ -55,8 +55,10 @@ def test_it_is_decided_as_a_map_starts_and_a_joiner_follows_its_host():
 
 def test_the_host_tells_it_in_the_stamp():
     text = read(STAMP)
-    send = function(text, "void h2_net_stamp_send(long machine_index)")
-    assert "message.entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;" in send
+    # (both sends' entry: in the game, and before the load)
+    send = function(text, "static void h2_net_stamp_entry(struct h2_net_stamp_message *message)")
+    assert "message->entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;" in send
+    assert "h2_net_stamp_entry(&message);" in function(text, "void h2_net_stamp_send(long machine_index)")
     handle = function(text, "void h2_net_stamp_handle(")
     assert "h2_net_stamp.host_physics = (int)entry[4];" in handle
     assert re.search(r"H2_NET_STAMP_PHYSICS_RUKUS = 1,", read(HALO2 / "h2_jolt_hull.h"))

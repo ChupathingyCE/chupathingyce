@@ -1545,6 +1545,17 @@ boolean network_game_client_game_settings_updated(
 			return FALSE;
 		}
 		network_game_client_clean_record_names(message_packet);
+#ifdef HALO_HALO2
+		/* port: a Halo 2 or Halo 3 host whose build stamp is another, as it
+		told this machine on accepting it: the join left here, before the
+		map is looked for or loaded, its line said (port/linux/game/titles/h2_net_stamp.c) */
+		if (__extension__ ({ boolean h2_net_stamp_refused_early(void); h2_net_stamp_refused_early(); }))
+		{
+			display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
+			network_event("the host runs another build: not joining its game");
+			return FALSE;
+		}
+#endif
 #ifdef HALO_GAME_BROWSER
 		/* port: a map fetch's machine (port/linux/game/map_share_client.c)
 		reads the record's map as the wire names it, and never looks for it
@@ -2265,6 +2276,7 @@ void network_game_client_accepted_into_game(
 		client->game.machines[message_packet->machine_index].machine_index =
 			(char)message_packet->machine_index;
 		client->state = _network_game_client_state_pregame;
+		HALO2({ void h2_net_stamp_joining(void); h2_net_stamp_joining(); }) /* port (Halo 2 and Halo 3 modes: an earlier host's build stamp forgotten, titles/h2_net_stamp.c) */
 
 		network_game_set_random_seed(message_packet->random_seed);
 		network_event(

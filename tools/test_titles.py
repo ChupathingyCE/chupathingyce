@@ -298,7 +298,7 @@ def test_an_older_ark_host_is_told_by_its_map(modes_binary):
 
 
 # (browser.c's parse_game, its title's part, as the game list reads a line of
-# /v1/games.txt?fields=30: the fields it reads, a game's own)
+# /v1/games.txt?fields=31: the fields it reads, a game's own)
 LIST_PROGRAM = r"""
 #include "titles.h"
 #include "game_list_rules.h"
@@ -311,7 +311,8 @@ LIST_PROGRAM = r"""
 #define HALO2_FILES_SET_XBOX "xbox"
 #define HALO2_FILES_SET_XBOX360 "xbox360"
 
-struct browser_game { char map[64]; short engine; unsigned short version; unsigned long capabilities; char files[16]; };
+struct browser_game { char map[64]; short engine; unsigned short version; unsigned long capabilities; char files[16];
+	unsigned short stamp; unsigned char has_stamp; };
 
 static int own;
 int title_current(void) { return own; }
@@ -320,13 +321,15 @@ int title_current(void) { return own; }
 static unsigned short listed(int own_title, int count, char *title_key, const char *map, unsigned int version, unsigned long capabilities)
 {
 	struct browser_game game_record, *game = &game_record;
-	char *fields[30];
+	char *fields[31];
 	char files[] = "mcc";
+	char stamp[] = "7";
 	int index;
 
 	own = own_title;
-	for (index = 0; index < 30; index++)
+	for (index = 0; index < 31; index++)
 		fields[index] = "";
+	fields[30] = stamp;
 	fields[28] = title_key;
 	fields[29] = files;
 	memset(game, 0, sizeof(*game));
@@ -398,9 +401,9 @@ def test_the_list_believes_a_halo2_or_halo3_title(list_binary, map_name):
 
 def test_the_list_reads_no_title_from_a_map():
     source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
-    assert 'games.txt?fields=30&coop=1&title=all' in source
+    assert 'games.txt?fields=31&coop=1&title=all' in source
     parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
-    assert "char *fields[30];" in parse and "while (count < 30)" in parse
+    assert "char *fields[31];" in parse and "while (count < 31)" in parse
     assert parse.index("titles_from_key(fields[28])") < parse.index("title = titles_of_listing(title, game->engine, game->capabilities);")
     for gone in ("listed_title_unsaid", "title_of_listed_game", "halo2_mode_title_has_map", "title_of_advertised_game"):
         assert gone not in source, gone

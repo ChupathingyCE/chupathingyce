@@ -39,6 +39,15 @@ server a day older than its joiner built another set of the kit's tags, and
 the joiner never saw its own player - only the sky - with nothing said).
 Halo 1 games never carry it (h2_net_kinds.c).
 
+Before the load too (0.9.3c on): the host sends the same message on the
+connection's stream as it accepts a machine, before the game settings record
+and the start, and a joiner of another stamp leaves there and says so, the
+level never loaded (12-31: a 0.9.3c copy joined a 0.9.3a server's game in
+progress from ONLINE GAMES, loaded it, spawned, and only then left). A host
+says its stamp to the game list as well (browser.c: the list's field 31),
+and Halo 2's and Halo 3's lists offer no game of another stamp, nor one of a
+host from before that field (browser_game_stamp_state).
+
 HALO_H2_BUILD_STAMP_TEST=<number>: this copy's stamp, for a test of the
 refusal with one build.
 */
@@ -47,6 +56,7 @@ refusal with one build.
 #include "math/real_math.h"
 #include "networking/network_game_globals.h"
 
+#include "bungie_net/common/message_header.h"
 #include "network_distributed.h"
 #include "halo2_mode.h"
 #include "halo_join_reasons.h"
@@ -94,6 +104,9 @@ boolean h2_net_kinds_on(void);
 void h2_menu_join_refused(char const *text);
 unsigned long h2_tag_map_digest(void);
 boolean h2_tag_map_other_set(void);
+boolean network_distributed_server_send_to_machine_reliably(long machine_index, void *message, word size);
+int network_distributed_share_widen(boolean hosting, void const *message, int size, void *out, int room);
+int network_distributed_share_narrow(boolean hosting, void const *message, int size, void *out, int room);
 
 /* (the maps loaded: halo2_mode_map_loaded. Not halo_map_generation, which a Halo 3 mission made in parts also moves
 at each structure BSP put in - h3_level_parts.inc) */
@@ -116,7 +129,10 @@ static struct
 	/* (a joiner) the host's physics byte, -1 none heard yet (each host that
 	keeps a joiner tells its stamp after each load, so it is never stale) */
 	int host_physics;
-} h2_net_stamp = { FALSE, 0, 0, 0, 0, 0, 0, FALSE, -1 };
+	/* (a joiner) the host told another stamp before its game: the join is
+	left before the load, h2_net_stamp_refused_early */
+	boolean early_refused;
+} h2_net_stamp = { FALSE, 0, 0, 0, 0, 0, 0, FALSE, -1, FALSE };
 
 static unsigned int h2_net_stamp_own(void)
 {
@@ -149,30 +165,133 @@ unsigned short h2_net_stamp_entry_size(void)
 	return H2_NET_STAMP_ENTRY_SIZE;
 }
 
+static void h2_net_stamp_say(boolean);
+
+/* (the host) its stamp's entry, as both sends carry it */
+static void h2_net_stamp_entry(struct h2_net_stamp_message *message)
+{
+	unsigned int stamp = h2_net_stamp_own();
+
+	message->entry[0] = H2_NET_STAMP_VERSION;
+	message->entry[1] = (unsigned char)halo2_mode_game();
+	message->entry[2] = (unsigned char)(stamp & 0xFF);
+	message->entry[3] = (unsigned char)(stamp >> 8);
+	message->entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;
+	{
+		unsigned long digest = h2_tag_map_digest();
+
+		message->entry[5] = (unsigned char)digest;
+		message->entry[6] = (unsigned char)(digest >> 8);
+		message->entry[7] = (unsigned char)(digest >> 16);
+	}
+}
+
 /* (network_distributed.c, the host: a machine has loaded) */
 void h2_net_stamp_send(long machine_index)
 {
 	struct h2_net_stamp_message message;
-	unsigned int stamp = h2_net_stamp_own();
 
 	if (!h2_net_kinds_on() || machine_index == NONE || !global_network_game_server_get())
 		return;
 	memset(&message, 0, sizeof(message));
-	message.entry[0] = H2_NET_STAMP_VERSION;
-	message.entry[1] = (unsigned char)halo2_mode_game();
-	message.entry[2] = (unsigned char)(stamp & 0xFF);
-	message.entry[3] = (unsigned char)(stamp >> 8);
-	message.entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;
-	{
-		unsigned long digest = h2_tag_map_digest();
-
-		message.entry[5] = (unsigned char)digest;
-		message.entry[6] = (unsigned char)(digest >> 8);
-		message.entry[7] = (unsigned char)(digest >> 16);
-	}
+	h2_net_stamp_entry(&message);
 	distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h2_build_stamp, 1,
 		(word)sizeof(message));
 }
+
+/* (network_server_message_handler.c, the host: a machine accepted into its
+game, before its game settings record and any start go to it) the same
+message on the connection's stream, so a joiner of another stamp leaves
+before it loads the level (12-31: a 0.9.3c copy joined a 0.9.3a server's
+game in progress, loaded, spawned, and only then heard the stamp and left).
+The same connection carries the record and the start after it, so a joiner
+reads this first. A joiner before this drops it: the stream's kinds are
+read in a game alone (network_distributed_handle_message), and it hears
+the stamp after its load as ever, from h2_net_stamp_send. The level's
+digest goes as in the game (a host in the lobby has none yet, 0); the
+joiner checks it after its load, with its own */
+void h2_net_stamp_send_joined(long machine_index)
+{
+	struct h2_net_stamp_message message;
+	byte wide[sizeof(message) + 64];
+	int wide_size;
+	word header = 0;
+
+	if (!h2_net_kinds_on() || machine_index == NONE || !global_network_game_server_get() ||
+		network_game_is_splitscreen_local())
+	{
+		return;
+	}
+	memset(&message, 0, sizeof(message));
+	h2_net_stamp_entry(&message);
+	build_message_header(&header, (word)sizeof(message), 2, 0);
+	memcpy(&message.header.header, &header, sizeof(header));
+	message.header.type = _distributed_message_h2_build_stamp;
+	message.header.count = 1;
+	message.header.game_time = 0;
+	wide_size = network_distributed_share_widen(TRUE, &message, (int)sizeof(message), wide, (int)sizeof(wide));
+	if (wide_size && network_distributed_server_send_to_machine_reliably(machine_index, wide, (word)wide_size))
+		platform_log("halo2: told machine #%ld this host's build stamp (%u) before its load", machine_index, h2_net_stamp_own());
+}
+
+/* (network_client_message_handler.c, a joiner in its host's lobby - in a
+game, the game's own message is read as one, h2_net_stamp_handle -: a
+stream message from its host, h2_net_stamp_send_joined's) TRUE if it was the stamp
+(taken or dropped). Another stamp: said now, and the join is left before
+the level loads (h2_net_stamp_refused_early) */
+boolean h2_net_stamp_lobby_message(void const *message, long size)
+{
+	byte narrow[sizeof(struct h2_net_stamp_message) + 64];
+	struct h2_net_stamp_message told;
+	int narrow_size;
+	unsigned int theirs, mine = h2_net_stamp_own();
+
+	if (!h2_net_kinds_on() || size < (long)sizeof(struct distributed_message_header) || size > (long)sizeof(narrow))
+		return FALSE;
+	narrow_size = network_distributed_share_narrow(FALSE, message, (int)size, narrow, (int)sizeof(narrow));
+	if (narrow_size < (int)sizeof(struct distributed_message_header) ||
+		((struct distributed_message_header const *)narrow)->type != _distributed_message_h2_build_stamp)
+	{
+		return FALSE;
+	}
+	if (narrow_size < (int)sizeof(told) || global_network_game_server_get())
+		return TRUE;
+	memcpy(&told, narrow, sizeof(told));
+	if (told.header.count < 1 || told.entry[0] != H2_NET_STAMP_VERSION)
+		return TRUE;
+	theirs = (unsigned int)told.entry[2] | (unsigned int)told.entry[3] << 8;
+	if (theirs == mine)
+	{
+		h2_net_stamp.early_refused = FALSE;
+		platform_log("halo2: the host's build stamp is ours (%u), before the load", theirs);
+		return TRUE;
+	}
+	if (h2_net_stamp.early_refused)
+		return TRUE;
+	h2_net_stamp.early_refused = TRUE;
+	platform_log("halo2: not joining the game: the host's build stamp is %u, ours %u (before the load)", theirs, mine);
+	h2_net_stamp_say(theirs > mine);
+	return TRUE;
+}
+
+/* (network_client_manager.c, a joiner: its game's settings record and its
+start, before anything is loaded for them) TRUE once when the host told
+another stamp before the game: the join is left there */
+boolean h2_net_stamp_refused_early(void)
+{
+	boolean refused = h2_net_stamp.early_refused;
+
+	h2_net_stamp.early_refused = FALSE;
+	return refused;
+}
+
+/* (network_client_manager.c, a joiner: accepted into a host's game) what
+an earlier host told before its game is forgotten */
+void h2_net_stamp_joining(void)
+{
+	h2_net_stamp.early_refused = FALSE;
+}
+
 
 static void h2_net_stamp_say_text(char const *text);
 

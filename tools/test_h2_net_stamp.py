@@ -68,3 +68,57 @@ def test_a_host_from_before_the_stamp_is_left_with_a_reason():
     assert "network_game_is_splitscreen_local()" in refused and "h2_net_kinds_on()" in refused
     assert "H2_NET_STAMP_WAIT" in refused and "h2_net_stamp_say(FALSE);" in refused
     assert "h2_net_stamp.heard_at = system_milliseconds() | 1;" in function(text, "void h2_net_stamp_handle(")
+
+
+def test_the_host_tells_a_joiner_before_its_load():
+    # (12-31: a 0.9.3c copy joined a 0.9.3a server's game in progress,
+    # loaded it, spawned, and only then heard the stamp and left)
+    server = read(ROOT / "source" / "networking" / "network_server_message_handler.c")
+    accepted = server[server.index('"sent _message_type_server_machine_accepted message to %d"'):]
+    # (after the acceptance, before the settings record and any start)
+    assert accepted.index("h2_net_stamp_send_joined(machine_index);") < accepted.index(
+        "network_game_server_settings_machine_joined(server, server_client_machine);")
+    joined = function(read(STAMP), "void h2_net_stamp_send_joined(long machine_index)")
+    assert "message.header.type = _distributed_message_h2_build_stamp;" in joined
+    assert "network_distributed_share_widen(TRUE," in joined
+    assert "network_distributed_server_send_to_machine_reliably(machine_index, wide," in joined
+    # (the game's own send, after the load, stays: the joiners before this one)
+    assert "distributed_send_to_machine_reliably(machine_index, &message, _distributed_message_h2_build_stamp" in function(
+        read(STAMP), "void h2_net_stamp_send(long machine_index)")
+
+
+def test_a_joiner_of_another_build_leaves_before_its_load():
+    handler = read(ROOT / "source" / "networking" / "network_client_message_handler.c")
+    # (read from the host's stream in the lobby alone: in a game it is the game's own message)
+    assert ("network_game_client_get_state(client, NULL) == _network_game_client_state_pregame && __extension__ "
+            "({ boolean h2_net_stamp_lobby_message(void const *, long); h2_net_stamp_lobby_message(message, message_size); })"
+            ) in handler
+    lobby = function(read(STAMP), "boolean h2_net_stamp_lobby_message(void const *message, long size)")
+    assert "h2_net_stamp.early_refused = TRUE;" in lobby and "h2_net_stamp_say(theirs > mine);" in lobby
+    assert "!= _distributed_message_h2_build_stamp" in lobby and "return FALSE;" in lobby
+    # (the settings record, which comes first, and the start: left, nothing looked for or loaded)
+    client = read(ROOT / "source" / "networking" / "network_client_manager.c")
+    settings = function(client, "boolean network_game_client_game_settings_updated(")
+    assert settings.index("h2_net_stamp_refused_early()") < settings.index("precaching map")
+    begin = function(handler, "static boolean network_game_client_handle_message_server_begin_game(\n\tstruct network_game_client "
+                     "*client,\n\tword *message,\n\tshort message_size,\n\tstruct transport_address *source_address)\n{")
+    assert begin.index("h2_net_stamp_refused_early()") < begin.index("network_game_client_game_has_started(client)")
+    # (each join forgets an earlier host's word)
+    accepted = client[client.index("client->state = _network_game_client_state_pregame;\n\t\tHALO2("):]
+    assert accepted.index("h2_net_stamp_joining();") < accepted.index("network_game_set_random_seed(")
+
+
+def test_the_lists_mark_a_game_of_another_stamp():
+    browser = read(ROOT / "port" / "linux" / "src" / "browser.c")
+    # (the host says it in its announcement; the list's field 31 says it back)
+    assert 'form_add(form, sizeof(form), "stamp", text);' in browser
+    assert "/v1/games.txt?fields=31&coop=1&title=all" in browser
+    parse = function(browser, "static int parse_game(char *line, struct browser_game *game)")
+    assert "char *fields[31];" in parse and "game->has_stamp = 1;" in parse
+    state = function(browser, "int browser_game_stamp_state(const struct browser_game *game)")
+    assert "!game->has_stamp" in state and "title_current() == TITLE_HALO1" in state
+    # (another version in the browser; not shown by Halo 2's and Halo 3's own lists, Quick Match's fallback too)
+    assert "browser_game_stamp_state(game)" in function(browser, "int browser_game_version_state(const struct browser_game *game)")
+    assert "browser_game_stamp_state(game)" in function(browser, "int browser_game_shown(const struct browser_game *game)")
+    stubs = read(GAME / "titles" / "h2_port_stubs.c")
+    assert "!browser_game_shown(&games[k])" in function(stubs, "void h2_menu_offline_browse(int on)")

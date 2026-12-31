@@ -44,7 +44,10 @@ OpenCE game's gametype; 19 the announced capabilities; 20 to 22 an Xbox map
 pack's map name, pack and tag; 23 the playlist; 24 `opence_server` for an
 OpenCE dedicated server's game; 25 `1` when the host's joins are locked; 26
 and 27 a server badge and its label; 28 the server key its certificate
-names; `coop=1` asks for co-op games too, which the
+names; 29 the title's key; 30 a Halo 2 or Halo 3 game's files; 31 a Halo
+2 or Halo 3 host's build stamp, from its announcement's `stamp`, empty when
+it says none ([registry.md](registry.md#halo-2-and-halo-3-build-stamp));
+`coop=1` asks for co-op games too, which the
 list leaves out unless asked). A list from before a field sends fewer, and
 the browser reads what it gets. It shows them: the Online
 Games screen's rows (a platform tag before the name, `SRV` for a server), its details (a Host line; the machines beside IN GAME;
