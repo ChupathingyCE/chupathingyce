@@ -97,14 +97,18 @@ def test_steam_content(tmp_path):
 
 
 PASSWORD_MODES = {
-    # mode: (end state, the player's word, the states and words on the way, codes sent)
-    "app": ("done", "none", None, "11111/3 ABCDE/3"),
-    "email": ("done", "none", None, "ZZZZZ/2 ABCDE/2"),
-    "none": ("done", "none", None, "none"),
-    "approve": ("done", "none", "approve", "none"),
-    "wrong-password": ("failed", "Wrong password", None, "none"),
-    "too-many": ("failed", "Too many tries", None, "none"),
-    "code-too-many": ("failed", "Too many tries", None, "11111/3"),
+    # mode: (end state, the player's word, the states and words on the way, codes sent, the code asked for)
+    "app": ("done", "none", None, "11111/3 ABCDE/3", "app-or-approve"),
+    "app-code": ("done", "none", None, "11111/3 ABCDE/3", "app"),
+    "app-approve": ("done", "none", "code", "none", "app-or-approve"),
+    "expire-again": ("done", "none", "failed:Expired", "none", "app-or-approve"),
+    "check-now": ("done", "none", "code", "none", "app-or-approve"),
+    "email": ("done", "none", None, "ZZZZZ/2 ABCDE/2", "email"),
+    "none": ("done", "none", None, "none", "none"),
+    "approve": ("done", "none", "approve", "none", "none"),
+    "wrong-password": ("failed", "Wrong password", None, "none", "none"),
+    "too-many": ("failed", "Too many tries", None, "none", "none"),
+    "code-too-many": ("failed", "Too many tries", None, "11111/3", "app-or-approve"),
 }
 
 
@@ -122,7 +126,7 @@ def test_steam_content_password(tmp_path):
         pytest.skip("no POSIX C compiler")
     binary = tmp_path / "steam_content_password_test"
     build(cc, [TESTS / "steam_content_password_test.c"], binary, tmp_path / "objects", sanitizers(cc, tmp_path))
-    for mode, (state, error, step, codes) in PASSWORD_MODES.items():
+    for mode, (state, error, step, codes, kind) in PASSWORD_MODES.items():
         data = tmp_path / mode
         data.mkdir()
         result = subprocess.run([str(binary), str(data), mode], capture_output=True, text=True, timeout=120,
@@ -132,11 +136,18 @@ def test_steam_content_password(tmp_path):
         assert lines["state"] == state, (mode, result.stdout)
         assert lines["error"] == error, (mode, result.stdout)
         assert lines["codes"] == codes, (mode, result.stdout)
+        assert lines["kind"] == kind, (mode, result.stdout)
+        # (a request that ran out: a new one with the kept password, which is gone once the sign-in ends)
+        assert lines["again"] == ("1" if mode == "expire-again" else "0"), (mode, result.stdout)
+        assert lines["sessions"] == ("2" if mode == "expire-again" else "1"), (mode, result.stdout)
+        assert lines["kept-after"] == "0", (mode, result.stdout)
+        if mode == "check-now":
+            assert int(lines["seconds"]) < 10, (mode, result.stdout)
         if mode != "too-many":
             assert lines["password"] == "ok" and lines["timestamp"] == "ok", (mode, result.stdout)
         if step:
             assert step in lines["seen"].split(), (mode, result.stdout)
-        if mode in ("app", "email"):
+        if mode in ("app", "app-code", "email"):
             assert "code:Wrong code" in lines["seen"], (mode, result.stdout)
         assert lines["linked"] == ("1" if state == "done" else "0"), (mode, result.stdout)
         assert lines["stored"] == ("refresh-from-password" if state == "done" else "none"), (mode, result.stdout)

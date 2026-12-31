@@ -868,13 +868,18 @@ void guide_layout_form(struct guide_rect area, int fields, struct guide_form_lay
 	out->field_count = fields;
 	width = 300;
 	width = width > area.width - 24 ? area.width - 24 : width;
-	height = padding + title + gap + fields * (label + 2 + box + gap) + line + 4 + line + 2 * gap + button + padding;
+	const float help = GUIDE_FORM_HELP_LINES * GUIDE_FORM_HELP_LINE_HEIGHT;
+
+	height = padding + title + gap + help + gap + fields * (label + 2 + box + gap) + line + 4 + line + 2 * gap + button +
+		gap + button + padding;
 	x = area.x + (area.width - width) * 0.5f;
 	y = area.y + (area.height - height) * 0.5f;
 	out->window = rect(x, y, width, height);
 	y += padding;
 	out->title = rect(x + padding, y, width - 2 * padding, title);
 	y += title + gap;
+	out->help = rect(x + padding, y, width - 2 * padding, help);
+	y += help + gap;
 	for (index = 0; index < fields; index++)
 	{
 		out->labels[index] = rect(x + padding, y, width - 2 * padding, label);
@@ -890,6 +895,8 @@ void guide_layout_form(struct guide_rect area, int fields, struct guide_form_lay
 	each = each > 120 ? 120 : each;
 	out->left = rect(x + width * 0.5f - gap * 0.5f - each, y, each, button);
 	out->right = rect(x + width * 0.5f + gap * 0.5f, y, each, button);
+	y += button + gap;
+	out->below = rect(out->left.x, y, 2 * each + gap, button);
 }
 
 int guide_layout_steam_link(const char *text, char *shown, int size)

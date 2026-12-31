@@ -84,13 +84,14 @@ static void check_modal(struct guide_rect area)
 static void check_form(struct guide_rect area, int fields)
 {
 	struct guide_form_layout layout;
-	struct guide_rect pieces[2 * GUIDE_FORM_MAXIMUM_FIELDS + 5];
+	struct guide_rect pieces[2 * GUIDE_FORM_MAXIMUM_FIELDS + 7];
 	int count = 0, index;
 
 	guide_layout_form(area, fields, &layout);
 	CHECK(layout.field_count == fields);
 	CHECK(inside(layout.window, area));
 	pieces[count++] = layout.title;
+	pieces[count++] = layout.help;
 	for (index = 0; index < fields; index++)
 	{
 		pieces[count++] = layout.labels[index];
@@ -101,6 +102,8 @@ static void check_form(struct guide_rect area, int fields)
 	pieces[count++] = layout.status;
 	pieces[count++] = layout.left;
 	pieces[count++] = layout.right;
+	pieces[count++] = layout.below;
+	CHECK(layout.below.width >= layout.left.width + layout.right.width);
 	check_apart(pieces, count, layout.window, fields == 2 ? "password form" : "code form");
 }
 

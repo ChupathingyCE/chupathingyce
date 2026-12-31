@@ -52,13 +52,22 @@ into `maps_halo2_mcc` and its fonts into `h2_fonts`, Halo 3's into
 `maps_halo3_mcc`, beside `assets_halo`, and Halo CE's into the game's own
 Steam library. See [Halo 2 on Android](halo2.md#on-android).
 
-**On Android.** The phone can't scan its own screen, so the sign-in window
-has **OPEN STEAM APP** in place of **COPY LINK**. It opens the code's link
-in the Steam app on the same phone. Approve the sign-in there, then switch
-back to the game: the window says **Approve in the Steam app, then come
-back** while it waits. Or scan the code with the Steam app on another phone
-or tablet signed in to the same account, or use **SIGN IN WITH PASSWORD**
-(the phone's own keyboard types it). The downloads go in the app's own data folder; there is no
+**On Android and the Steam Deck.** No second device is needed. The sign-in
+window asks for your Steam account name and password first, with the
+phone's own keyboard. After the password, one screen gives both ways in:
+open the Steam app on the same phone and tap **Approve** (the game waits
+for it), or enter the 5-character Steam Guard code from the app. The code
+box takes a paste and types in capitals. If your account uses email codes,
+the window says the code was emailed. Switching to the Steam app and back
+keeps the window as it was, and the game checks at once when you return.
+If the request runs out while you are away, **SEND A NEW REQUEST** starts
+another without typing the password again (the game keeps it in memory
+only until the sign-in ends, never on disk). **SIGN IN WITH A QR CODE
+INSTEAD** still shows the code, to scan from another phone or tablet; with
+the Steam app on this phone, **OPEN STEAM APP** opens the code's link in
+it, and without the app the window has **COPY LINK**.
+
+On Android the downloads go in the app's own data folder; there is no
 **WORKSHOP FOLDER** setting and no **STEAM'S MCC MAPS**, as the phone has
 no Steam library of its own.
 
