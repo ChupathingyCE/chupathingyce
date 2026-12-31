@@ -1736,6 +1736,69 @@ H2_ALIGN static boolean face_decode_kept(struct h2_cache *cache, long jmad, long
 	return decoded;
 }
 
+/* HALO_H2_FACE_COVENANT_OLD=1: the faces as before - a graph's own
+phonemes and emotions alone, and the model's nodes named as a face's alone
+(the Elites' mandibles and the Prophets' and Brutes' faces still) */
+H2_ALIGN static boolean face_covenant_old(void)
+{
+	char const *value = getenv("HALO_H2_FACE_COVENANT_OLD");
+
+	return value && value[0] && strcmp(value, "0");
+}
+
+/* an animation of a graph by name, in the graph or else in the graphs it
+inherits, in their order (Halo 2's s_graph_tag::animation_by_name, Kirk's
+animation_graph_lookups.cpp:731, @0x1dd0b0 - its inheritance block, the
+jmad's at 0x4C, 0x20 an entry, the graph at 0): the animation's index, its
+graph in *found; NONE if none has it. The Prophets' graph (prophet\prophet)
+and the Brutes' keep no phonemes or emotions of their own: they inherit
+both from their cinematic_parent_graph */
+H2_ALIGN static long face_graph_animation(struct h2_cache *cache, long jmad, char const *name, long *found)
+{
+	enum { JMAD_INHERITANCE = 0x4C, JMAD_INHERITANCE_SIZE = 0x20 };
+	long graphs[1 + 8], graph_count = 0, g, inherited_count = 0, i;
+	unsigned long inherited = 0;
+	struct h2_cache_tag tag;
+
+	if (jmad == NONE)
+		return NONE;
+	graphs[graph_count++] = jmad;
+	if (!face_covenant_old() && h2_cache_tag_get(cache, jmad, &tag) &&
+		h2_cache_block(cache, tag.address + JMAD_INHERITANCE, JMAD_INHERITANCE_SIZE, &inherited_count, &inherited))
+	{
+		for (i = 0; i < inherited_count && graph_count < (long)(sizeof(graphs) / sizeof(graphs[0])); i++)
+		{
+			long graph = h2_cache_reference(cache, inherited + JMAD_INHERITANCE_SIZE * (unsigned long)i);
+
+			if (graph != NONE)
+				graphs[graph_count++] = graph;
+		}
+	}
+	for (g = 0; g < graph_count; g++)
+	{
+		unsigned long animations;
+		long count;
+
+		if (!h2_cache_tag_get(cache, graphs[g], &tag) ||
+			!h2_cache_block(cache, tag.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations))
+		{
+			continue;
+		}
+		for (i = 0; i < count; i++)
+		{
+			char text[64];
+
+			if (h2_cache_string(cache, h2_cache_read32(cache, animations + JMAD_ANIMATION_SIZE * (unsigned long)i), text, sizeof(text)) &&
+				!strcmp(text, name))
+			{
+				*found = graphs[g];
+				return i;
+			}
+		}
+	}
+	return NONE;
+}
+
 /* (h2_scripts.c: sound_impulse_start on an object) the line's lip-sync
 played on its speaker's face, when it has one and the speaker a graph of
 phonemes; FALSE otherwise */
@@ -1808,15 +1871,14 @@ extern int halo_tick_detail_state; /* 0: no detail timing - no call */
 		face_drop(face);
 		return FALSE;
 	}
-	for (i = 0; i < count && phonemes == NONE; i++)
+	/* (in the graph or a graph it inherits: the Prophets' and the Brutes'
+	are their cinematic_parent_graph's) */
+	(void)count, (void)animations;
+	phonemes = face_graph_animation(cache, jmad, "phonemes", &jmad);
+	if (phonemes != NONE && (!h2_cache_tag_get(cache, jmad, &tag) ||
+		!h2_cache_block(cache, tag.address + JMAD_NODES, JMAD_NODE_SIZE, &node_count_tag, &nodes)))
 	{
-		char text[64];
-
-		if (h2_cache_string(cache, h2_cache_read32(cache, animations + JMAD_ANIMATION_SIZE * i), text, sizeof(text)) &&
-			!strcmp(text, "phonemes"))
-		{
-			phonemes = i;
-		}
+		phonemes = NONE;
 	}
 	{
 		extern unsigned long long halo_tick_detail_begin(void);
@@ -1837,7 +1899,6 @@ extern int halo_tick_detail_state; /* 0: no detail timing - no call */
 		face_drop(face);
 		return FALSE;
 	}
-	h2_build_heap_free(sets);
 	face->node_names = malloc(32 * (size_t)face->node_count);
 	for (i = 0; face->node_names && i < face->node_count; i++)
 	{
@@ -1857,12 +1918,22 @@ extern int halo_tick_detail_state; /* 0: no detail timing - no call */
 			struct model_node const *node = TAG_BLOCK_GET_ELEMENT(&model->nodes, n, struct model_node);
 
 			face->node_map[n] = NONE;
-			/* (the face's alone: the overlay's other nodes are its pose) */
-			if (strncmp(node->name, "f_", 2) && strcmp(node->name, "jaw") && strncmp(node->name, "eye", 3))
+			/* (the nodes the overlay moves, as Halo 2 samples it - an
+			overlay's animated data alone, its static data left out:
+			Kirk's animation_sample_clip_nodes, animation_node_sampling.cpp:236-251,
+			@0x279a40 - the Elites' jaws l_jaw_top, l_jaw_bot, r_jaw_top and
+			r_jaw_bot with them, the Prophets' chin_waddle. A node named as
+			a face's was all before: the Elites' mandibles never moved.
+			HALO_H2_FACE_COVENANT_OLD=1: so again, and the graph's own
+			phonemes alone) */
+			if ((face_covenant_old() || type != 1) && strncmp(node->name, "f_", 2) && strcmp(node->name, "jaw") &&
+				strncmp(node->name, "eye", 3))
+			{
 				continue;
+			}
 			for (k = 0; face->node_names && k < face->node_count; k++)
 			{
-				if (!strncmp(node->name, face->node_names[k], 31))
+				if (!strncmp(node->name, face->node_names[k], 31) && (face_covenant_old() || (sets && (sets[k] & 7))))
 				{
 					face->node_map[n] = k;
 					break;
@@ -1870,14 +1941,24 @@ extern int halo_tick_detail_state; /* 0: no detail timing - no call */
 			}
 		}
 	}
+	h2_build_heap_free(sets);
 	h2_faces.started++;
 	if (HALO_ENV_ONCE("HALO_H2_FACE_LOG"))
 	{
 		short n, mapped = 0;
+		char names[512];
+		size_t at = 0;
 
+		names[0] = 0;
 		for (n = 0; n < face->node_map_count; n++)
-			mapped += face->node_map[n] != NONE;
-		platform_log("h2 faces: %d face nodes of the model's %d in the overlay", mapped, face->node_map_count);
+		{
+			if (face->node_map[n] == NONE)
+				continue;
+			mapped++;
+			if (face->node_names && at < sizeof(names) - 40)
+				at += (size_t)snprintf(names + at, sizeof(names) - at, " %s", face->node_names[face->node_map[n]]);
+		}
+		platform_log("h2 faces: %d face nodes of the model's %d in the overlay:%s", mapped, face->node_map_count, names);
 	}
 	if (HALO_ENV_ONCE("HALO_H2_FACE_LOG"))
 		platform_log("h2 faces: tick %ld: %s on %08lx: %d phonemes, %d keys, %.2f s; %s's phonemes (%d frames)", (long)game_time_get(),
@@ -2120,15 +2201,14 @@ boolean h2_cinematics_emotion(long object_index, char const *name, real weight, 
 		emotion_drop(e);
 		return FALSE;
 	}
-	for (k = 0; k < count && animation == NONE; k++)
+	/* (in the graph or one it inherits, as the phonemes: the Prophets' and
+	the Brutes' their cinematic_parent_graph's, and its nodes) */
+	(void)count, (void)animations;
+	animation = face_graph_animation(cache, jmad, "emotions", &jmad);
+	if (animation != NONE && (!h2_cache_tag_get(cache, jmad, &tag) ||
+		!h2_cache_block(cache, tag.address + JMAD_NODES, JMAD_NODE_SIZE, &node_count_tag, &nodes)))
 	{
-		char text[64];
-
-		if (h2_cache_string(cache, h2_cache_read32(cache, animations + JMAD_ANIMATION_SIZE * k), text, sizeof(text)) &&
-			!strcmp(text, "emotions"))
-		{
-			animation = k;
-		}
+		animation = NONE;
 	}
 	if (animation == NONE || !h2_animation_decode_raw(cache, jmad, animation, &e->poses, &sets, &e->node_count, &e->frame_count,
 		&decoded_type) || e->node_count < 1)
