@@ -1,7 +1,7 @@
 /*
 H3_FRAME_BGFX.INL (included at the end of d3d8_bgfx.inl)
 
-A Halo 3 level's frame pass (port/linux/game/halo2/h3_frame.c, h3_frame.h)
+A Halo 3 level's frame pass (port/linux/game/halo3/h3_frame.c, h3_frame.h)
 drawn by bgfx: what d3d8_gl.c's h3_frame_pass draws with OpenGL, pass for
 pass, so that a level looks the same on Metal, Vulkan and Direct3D as on
 OpenGL. Without it bgfx showed the level's light as it is made - no
@@ -37,7 +37,7 @@ Not here: the frame after the particles (h3_frame_particles_end, a test's
 alone), which the pass then blooms as the effects.
 */
 
-#include "../game/halo2/h3_frame.h"
+#include "../game/halo3/h3_frame.h"
 
 enum
 {

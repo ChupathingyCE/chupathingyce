@@ -615,6 +615,15 @@ static struct h2v_kind
 		{ { "objects\\vehicles\\wraith\\wraith", { 0.0f, 0.0f, 0.0f } } },
 		NULL, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, h2v_wraith_seats, TRUE, NULL, TRUE,
 	},
+	/* (the anti-air Wraith: the Wraith's hull under its anti-air turret, a
+	vehi of its own - where a level's files name it: the Forge palettes of the
+	later Sandbox, Foundry and Avalanche, campaign levels. Its gun its
+	turret's own, no mortar: the stand-in gun's bolt at its turret's values) */
+	{
+		"wraith_anti_air", "vehicles\\ghost\\ghost_mp", NULL, 0, NULL,
+		{ { "objects\\vehicles\\wraith\\wraith_anti_air", { 0.0f, 0.0f, 0.0f } } },
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h2v_wraith_seats, TRUE, NULL, TRUE,
+	},
 	{
 		"scorpion", "vehicles\\scorpion\\scorpion_mp", NULL, 0, NULL,
 		{ { "objects\\vehicles\\scorpion\\scorpion", { 0.0f, 0.0f, 0.0f } } },
@@ -1436,7 +1445,8 @@ from the opening's first frame (the shut hatch), so the vehicle's object
 overlay plays it over whatever pose it has (objects.c: rotation overlay
 times base, translation added), its frame the hatch function (D out,
 h2_vehicles_write) */
-H2_ALIGN static void h2v_hatch_make(struct h2w_graph *graph, struct h2v_vehicle *v, struct h2w_samples const *base, long piece)
+H2_ALIGN static void h2v_hatch_make(struct h2w_graph *graph, struct h2v_vehicle *v, struct h2w_samples const *base, long piece,
+	long jmad, long index)
 {
 	struct h2w_samples o;
 	struct h2w_animation *a;
@@ -1489,6 +1499,13 @@ H2_ALIGN static void h2v_hatch_make(struct h2w_graph *graph, struct h2v_vehicle 
 		a->slot = NONE;
 		a->sound = a->graph_sound = NONE;
 		a->second_key_frame = NONE;
+		/* (the Halo 2 animation it was made from, its source in the made
+		overlay's unused translation words: the hatch plays the sound events of
+		"combat:opening" and "combat:closing" as Halo 2 plays them,
+		h2_vehicle_boost.c h2vb_hatch_update) */
+		a->h2_events = jmad != NONE && !getenv("HALO_H2_ANIMATION_SOUNDS_OLD");
+		a->h2_jmad = jmad;
+		a->h2_index = (short)index;
 		v->has_screen[graph->animation_count] = FALSE;
 		v->hatches[v->hatch_count++] = (short)graph->animation_count;
 		graph->animation_count++;
@@ -1691,9 +1708,32 @@ H2_ALIGN static struct h2w_graph *h2v_graph_make(struct build *build, struct h2v
 			{
 				boolean closing = !strcmp(h2_name, "combat:closing");
 
+				/* (both one's sound events' sounds the weapons' too - the canopy's
+				and the hatches' opening and closing: h2_sound.c plays them by
+				the level's tags) */
+				if (!getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+				{
+					long event_count, sound_count, e2;
+					unsigned long events, sound_references;
+
+					if (h2_cache_block(cache, entry + H2W_JMAD_FIELD(cache, 0x48), 8, &event_count, &events) &&
+						h2_cache_block(cache, t.address + 0x14, 0xC, &sound_count, &sound_references))
+					{
+						for (e2 = 0; e2 < event_count; e2++)
+						{
+							short reference = h2w_read_short(cache, events + 8 * (unsigned long)e2);
+							unsigned char const *q = reference >= 0 && reference < sound_count ?
+								h2_cache_at(cache, sound_references + 0xC * (unsigned long)reference, 8) : NULL;
+
+							if (q)
+								h2w_sound(cache, h2_cache_tag_from_handle(cache, read32(q + 4)));
+						}
+					}
+				}
+
 				if (closing ? starts_at_rest && !v->physics.has_hatch && !getenv("HALO_H2_HATCH_OLD") : v->physics.has_hatch != 2)
 				{
-					h2v_hatch_make(graph, v, &kept, p);
+					h2v_hatch_make(graph, v, &kept, p, jmad, i);
 					if (v->physics.has_hatch && closing)
 						v->physics.has_hatch = 2;
 					platform_log("h2 vehicles: %s: its hatch the %s's overlay (%s at rest)", v->name, h2_name,
@@ -3108,6 +3148,51 @@ H2_ALIGN static boolean h2v_seat_read(struct h2_cache *cache, unsigned long at, 
 	return TRUE;
 }
 
+#include "h2_aim.h"
+
+/* a vehicle's model's targets (its hlmt's 0x68, 0x1C each: marker, size 4,
+cone 8, relevance 0x10, flags 0x14 - bit 0 locked by human tracking -,
+lock-on distance 0x18) noted for Halo 2's aim search by the made vehicle's
+name (h2_aim.c): what a lock-on weapon locks, as Halo 2's
+unit_get_lock_on_target takes the aim target's model target. Noted as the
+vehicle is made and each time a level loads, from the vehicle's own tag
+(vehicle at its address) */
+H2_ALIGN static void h2v_aim_targets_note(struct h2_cache *cache, unsigned long vehicle, char const *name)
+{
+	struct h2_aim_target targets[H2_AIM_MAXIMUM_TARGETS];
+	struct h2_cache_tag model;
+	long hlmt = h2_cache_reference(cache, vehicle + 0x34), count = 0, q;
+	unsigned long block;
+	int n = 0;
+	char made[96];
+
+	if (hlmt == NONE || !h2_cache_tag_get(cache, hlmt, &model) || !h2_cache_block(cache, model.address + 0x68, 0x1C, &count, &block))
+		return;
+	for (q = 0; q < count && n < H2_AIM_MAXIMUM_TARGETS; q++)
+	{
+		unsigned long at = block + 0x1C * (unsigned long)q;
+		char *ch;
+
+		memset(&targets[n], 0, sizeof(targets[n]));
+		if (!h2_cache_string(cache, h2_cache_read32(cache, at), targets[n].marker, sizeof(targets[n].marker)))
+			continue;
+		for (ch = targets[n].marker; *ch; ch++)
+		{
+			if (*ch == '_')
+				*ch = ' ';
+		}
+		targets[n].size = h2w_read_real(cache, at + 4);
+		targets[n].cone = h2w_read_real(cache, at + 8);
+		targets[n].relevance = h2w_read_real(cache, at + 0x10);
+		targets[n].flags = h2_cache_read32(cache, at + 0x14);
+		targets[n].lock_distance = h2w_read_real(cache, at + 0x18);
+		if (targets[n].marker[0] && targets[n].size >= 0.0f && targets[n].size < 10.0f)
+			n++;
+	}
+	snprintf(made, sizeof(made), "h2\\vehicles\\%s", name);
+	h2_aim_targets_note(made, n, targets);
+}
+
 H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long kind)
 {
 	struct h2_cache *cache = build->cache;
@@ -3282,6 +3367,7 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			unsigned long seats;
 
 			h2v_vehicle_values_read(cache, t.address, v);
+			h2v_aim_targets_note(cache, t.address, v->name);
 			/* (its seats at 0x1C8, 0xB0 each: the label at 4, the maximum
 			relative velocity at 0xA4) */
 			if (h2_cache_block(cache, t.address + 0x1C8, 0xB0, &count, &seats))
@@ -7258,6 +7344,7 @@ H2_ALIGN static long h2v_values_map_loaded(struct h2_cache *cache, struct region
 		v->kind = kind;
 		snprintf(v->name, sizeof(v->name), "%s", h2v_kinds[kind].collection);
 		h2v_vehicle_values_read(cache, t.address, v);
+		h2v_aim_targets_note(cache, t.address, v->name);
 		root = (unsigned char *)tag_get('vehi', made);
 		if (getenv("HALO_H2_WEAPON_VALUES_PERTURB"))
 			writef(root + offsetof(struct unit_definition, object.acceleration_scale), 77.0f);

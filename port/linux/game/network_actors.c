@@ -150,7 +150,7 @@ struct distributed_actor_state
 	struct distributed_vector up;
 };
 
-/* (its sound and graph go as their tags' keys in Halo 2 and Halo 3 modes, its animation by name: halo2/h2_tag_map.c) */
+/* (its sound and graph go as their tags' keys in Halo 2 and Halo 3 modes, its animation by name: titles/h2_tag_map.c) */
 typedef char distributed_actor_state_tags_offset_assert[
 	offsetof(struct distributed_actor_state, speech_sound) == H2_TAG_MAP_ACTOR_STATE_SPEECH &&
 	offsetof(struct distributed_actor_state, user_animation_graph) == H2_TAG_MAP_ACTOR_STATE_GRAPH &&

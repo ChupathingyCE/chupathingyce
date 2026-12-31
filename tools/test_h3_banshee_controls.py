@@ -3,7 +3,7 @@
 - its strafe: the fighter block's second speed (0x24..0x30: left and right
   limits, then the rates away from and back toward rest), not the forward
   limit with the strafe's two limits read as its rates
-  (port/linux/game/halo2/h3_vehicles.c);
+  (port/linux/game/halo3/h3_vehicles.c);
 - its tricks' wait and lengths and its dive scale from the block on a Halo 3
   level (2.2 s, 1.8 s, 0), Halo 2's constants kept on a Halo 2 level
   (h2_vehicle_physics.c);
@@ -17,9 +17,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port/linux/game/halo2"
-VEHICLES = (HALO2 / "h3_vehicles.c").read_text(encoding="latin-1")
+VEHICLES = (HALO2.parent / "halo3" / "h3_vehicles.c").read_text(encoding="latin-1")
 PHYSICS = (HALO2 / "h2_vehicle_physics.c").read_text(encoding="latin-1")
-SPEC = (HALO2 / "h3_spec_vehicles.c").read_text(encoding="latin-1")
+SPEC = (HALO2.parent / "halo3" / "h3_spec_vehicles.c").read_text(encoding="latin-1")
 
 
 def fighter_branch():
@@ -108,7 +108,7 @@ def test_the_fighters_rules_are_halo_3s():
 
 H2VEHICLES = (HALO2 / "h2_vehicles.c").read_text(encoding="latin-1")
 BOOST = (HALO2 / "h2_vehicle_boost.c").read_text(encoding="latin-1")
-WEAPONS3 = (HALO2 / "h3_weapons.c").read_text(encoding="latin-1")
+WEAPONS3 = (HALO2.parent / "halo3" / "h3_weapons.c").read_text(encoding="latin-1")
 UNITS = (ROOT / "source/units/units.c").read_text(encoding="latin-1")
 
 

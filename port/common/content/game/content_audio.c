@@ -3,7 +3,7 @@ CONTENT_AUDIO.C
 
 IMA ADPCM's step and its tables, the Xbox ADPCM block decoder and encoder,
 and the windowed-sinc rate converter (content_audio.h). The encoder and the
-converter are Project Ark's (halo2/xbox_adpcm_encoder.c's block coder,
+converter are Project Ark's (titles/xbox_adpcm_encoder.c's block coder,
 halo2/h2_sound_codec.c's converter), shared.
 */
 

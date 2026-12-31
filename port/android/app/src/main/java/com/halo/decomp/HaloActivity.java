@@ -40,6 +40,8 @@ public class HaloActivity extends SDLActivity {
     private volatile int[] gestureInsets = new int[] { 0, 0, 0, 0 };
     /** the on-screen touch controls, over SDL's surface */
     private TouchControls touchControls;
+    /** a dual-screen handheld's other panel (display.second_screen) */
+    private SecondScreen secondScreen;
     private static final int EXPORT_LAYOUT = 401, IMPORT_LAYOUT = 402;
     private String pendingLayoutExport;
 
@@ -77,6 +79,8 @@ public class HaloActivity extends SDLActivity {
         applyFrameRate();
         trackGestureInsets();
         acquireMulticastLock();
+        logControllers();
+        secondScreen = new SecondScreen(this);
         // a new version looked for while the game starts
         Updater.start(this);
         steamDownloadsAsked(getIntent());
@@ -127,6 +131,42 @@ public class HaloActivity extends SDLActivity {
                 }
             }).show();
     }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (secondScreen != null) secondScreen.start();
+    }
+
+    @Override protected void onStop() {
+        if (secondScreen != null) secondScreen.stop();
+        super.onStop();
+    }
+
+    /**
+     * whether a second screen is up (1) or not (0). The game's native code
+     * calls this through JNI by name and signature every two seconds
+     * (android64_handheld.c: "secondScreenShown", "()I"), so it must not be
+     * renamed, retyped or removed as unused.
+     */
+    public int secondScreenShown() {
+        SecondScreen screen = secondScreen;
+        return screen != null && screen.isShown() ? 1 : 0;
+    }
+
+    /**
+     * what the second screen shows, as the game's lines
+     * (port/linux/game/second_screen.c), five times a second while it is
+     * up. Called on the game's thread through JNI by name and signature
+     * (android64_handheld.c: "secondScreen", "(Ljava/lang/String;)V"), so
+     * it must not be renamed, retyped or removed as unused.
+     */
+    public void secondScreen(String text) {
+        SecondScreen screen = secondScreen;
+        if (screen != null) screen.update(text);
+    }
+
+    /** the player's pick for the second screen, written by the game (android64_handheld.c) */
+    static native void nativeSecondScreenChoose(String choice);
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
@@ -373,6 +413,74 @@ public class HaloActivity extends SDLActivity {
         } catch (RuntimeException e) {
             // (no Wi-Fi, or not allowed: the local network may miss games)
             multicastLock = null;
+        }
+    }
+
+    /**
+     * the game mode the player picked for the game in Android's game
+     * settings or Game Dashboard (GameManager.GAME_MODE_*: 1 standard, 2
+     * performance, 3 battery, 4 custom), 0 where Android has none (before
+     * Android 12). The game's native code calls this through JNI by name and
+     * signature every two seconds (android64_handheld.c: "gameMode", "()I"),
+     * so it must not be renamed, retyped or removed as unused.
+     */
+    public int gameMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0;
+        try {
+            android.app.GameManager games = getSystemService(android.app.GameManager.class);
+            return games != null ? games.getGameMode() : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * STEADY SPEED (tuning.sustained_performance): Android's sustained
+     * performance mode for the game's window, where the device has it. The
+     * game's native code calls this through JNI by name and signature when
+     * the setting changes (android64_handheld.c: "setSustainedPerformance",
+     * "(Z)V"), so it must not be renamed, retyped or removed as unused.
+     */
+    public void setSustainedPerformance(boolean on) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            android.os.PowerManager power = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            boolean offered = power != null && power.isSustainedPerformanceModeSupported();
+            if (offered) getWindow().setSustainedPerformanceMode(on);
+            android.util.Log.i("chupathingyce", "steady speed: " + (!offered ? "not offered on this device" :
+                on ? "on" : "off"));
+        });
+    }
+
+    /**
+     * the controllers Android lists, and an AYN handheld's controller style
+     * where a normal app can read it, in the log: a handheld's own controls
+     * are known by name in the game (xinput_sdl.c's gamepad_built_in), and
+     * a tester's log says what each device calls itself. AYN's firmware
+     * keeps its style (Xbox, Odin, Disconnect) in Settings.System's
+     * flip_button_layout and no_create_gamepad_button_layout (as
+     * OdinTools, MIT, reads them); other devices have neither key.
+     */
+    private void logControllers() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || device.isVirtual() ||
+                ((device.getSources() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD &&
+                 (device.getSources() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK))
+                continue;
+            android.util.Log.i("chupathingyce", String.format("controller: \"%s\" %04x:%04x%s", device.getName(),
+                device.getVendorId(), device.getProductId(),
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? (device.isExternal() ? ", says external" :
+                ", says built in") : ""));
+        }
+        try {
+            int flip = android.provider.Settings.System.getInt(getContentResolver(), "flip_button_layout", -1);
+            int none = android.provider.Settings.System.getInt(getContentResolver(), "no_create_gamepad_button_layout", -1);
+            if (flip >= 0 || none >= 0)
+                android.util.Log.i("chupathingyce", "controller style (AYN): " +
+                    (none == 1 ? "disconnect" : flip == 1 ? "xbox" : "odin"));
+        } catch (RuntimeException e) {
+            // (not readable here)
         }
     }
 

@@ -232,6 +232,104 @@ is a particle datum's translational velocity, every caller's: a Halo 3
 particle's self acceleration is found from the particle it belongs to */
 int h2_particle_style_motion(void const *definition, float velocity[3], float dt);
 
+/* ---------- Halo 2's particle physics (pmov): its motion rules
+
+kirklandsig/halo2-decompiled 4efae55, src/particle_motion_rules.cpp: the
+emitter's particle physics tag lists rules that particle_apply_motion_rules
+(0x2ba3a0) runs over its particles each update, in the tag's order:
+- gravity and drag (0x2b8e10, :473): the world's gravity times a scale, then
+  the velocity and the spin each lose their drag's share a second (at most
+  all of it);
+- collisions (0x2b9060, :552): a hit with the level takes friction's share
+  of the velocity along the surface and of the spin, and gives back bounce's
+  share of the velocity toward it; a floor (normal z over 0.8) lets a slow
+  particle rest;
+- flocking (0x2b9b10, :365) and wind (0x2ba100, :236): no multiplayer level
+  or early campaign level uses them (left out: the rule does nothing here).
+A rule's properties are positional (gravity scale, drag, spin drag;
+friction, bounce), each a function of the particle's inputs as its other
+properties are (src/particle_properties.cpp:39). The level builder
+(h2_effects.c) adds each emitter's set to the level's table and binds its
+particle tag to it; particles.c's hooks run it (h2_particle_draw.c).
+HALO_H2_PARTICLE_MOTION=old: gravity and drag alone, as before */
+enum
+{
+	H2_PARTICLE_MOTION_SAMPLES = 8,         /* a varying property's samples over its input */
+	H2_PARTICLE_MOTION_RULES = 4,           /* a set's most */
+	H2_PARTICLE_MOTION_PROPERTIES = 3,      /* a kept rule's most (gravity and drag's) */
+	H2_PARTICLE_MOTION_SETS = 160,
+	H2_PARTICLE_MOTION_VARYING = 320,       /* the level's varying properties' samples */
+	H2_PARTICLE_MOTION_TAGS = 4096,         /* particle tags bound, from the first */
+
+	H2_PARTICLE_RULE_GRAVITY_AND_DRAG = 0,
+	H2_PARTICLE_RULE_COLLISIONS = 1,
+	H2_PARTICLE_RULE_FLOCKING = 2,
+	H2_PARTICLE_RULE_WIND = 3,
+
+	/* (the tag's collision flags, particle_motion_rules.cpp:196) */
+	H2_PARTICLE_HITS_TEST = 1 << 0,
+	H2_PARTICLE_HITS_STRUCTURE = 1 << 1,
+	H2_PARTICLE_HITS_FOG_PLANES = 1 << 2,
+	H2_PARTICLE_HITS_SCENERY = 1 << 3,
+
+	/* (a property's input, e_particle_input: particle_properties.h) */
+	H2_PARTICLE_INPUT_AGE = 0,
+	H2_PARTICLE_INPUT_RANDOM_0 = 2,
+	H2_PARTICLE_INPUT_RANDOM_1 = 3,
+	H2_PARTICLE_INPUT_EFFECT_A = 9,
+	H2_PARTICLE_INPUT_EFFECT_B = 10,
+	H2_PARTICLE_INPUT_RANDOM_2 = 14,
+	H2_PARTICLE_INPUT_RANDOM_3 = 15,
+	H2_PARTICLE_INPUT_NONE = 255,           /* (a modifier's: none) */
+
+	H2_PARTICLE_MODIFIER_ADD = 1,
+	H2_PARTICLE_MODIFIER_MULTIPLY = 2,
+};
+
+/* a rule's property: its value a constant, or sampled over its input at its range input's 0 and 1 (varying: the
+table's samples' number plus one, 0 a constant); then added to or multiplied by its modifier's input */
+struct h2_particle_property
+{
+	unsigned char input, range, modifier, modifier_input;
+	unsigned char same;                     /* (the rule's constant mask's bit: the same for every particle) */
+	unsigned short varying;
+	float value;
+};
+
+struct h2_particle_rule
+{
+	unsigned char kind, count;
+	struct h2_particle_property properties[H2_PARTICLE_MOTION_PROPERTIES];
+};
+
+struct h2_particle_motion
+{
+	unsigned long collision_mode;           /* H2_PARTICLE_HITS_* */
+	unsigned char count;
+	struct h2_particle_rule rules[H2_PARTICLE_MOTION_RULES];
+};
+
+/* whether h2_effects.c wrote the particle tag (its style's mark) */
+int h2_particle_marked(void const *definition);
+/* the level's table, cleared as a level's effects are made */
+void h2_particle_motions_clear(void);
+/* a varying property's samples added: its number plus one (struct h2_particle_property's varying), 0 the table full */
+unsigned short h2_particle_motion_samples_add(float const low[H2_PARTICLE_MOTION_SAMPLES], float const high[H2_PARTICLE_MOTION_SAMPLES]);
+/* a set's number in the table (one like it there: that one's), 0 the table full */
+unsigned short h2_particle_motion_add(struct h2_particle_motion const *motion);
+/* a particle tag (its index) moved by a set; the set of one, 0 none */
+void h2_particle_motion_bind(long tag_index, unsigned short number);
+unsigned short h2_particle_motion_of(long tag_index);
+/* the set's gravity and drag for dt seconds on a particle at age (0..1 of its life), seed its own number: its velocity
+(world units a second) and its spin (spin NULL: none) */
+void h2_particle_motion_apply(unsigned short number, float age, unsigned long seed, float velocity[3], float *spin, float dt);
+/* whether the set has a collision rule; then its friction and bounce (its constant properties alone - the others none,
+as Halo 2's) and its collision flags */
+int h2_particle_motion_collision(unsigned short number, float age, unsigned long seed, float *friction, float *bounce,
+	unsigned long *collision_mode);
+/* HALO_H2_PARTICLE_MOTION=old: the motion before the rules (gravity and drag alone, this engine's point physics') */
+int h2_particle_motion_old(void);
+
 /* the quality tier (HALO_H2_EFFECTS; the platform's) */
 short h2_particle_style_tier(void);
 
