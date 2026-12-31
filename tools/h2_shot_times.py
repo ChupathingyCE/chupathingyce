@@ -49,6 +49,10 @@ TAPS = 6          # taps a pattern
 HOLD = 75         # ticks the trigger is held
 REST = 120        # ticks between patterns (the weapon cools, its recovery ends)
 CHARGES = (10, 20, 30, 60)
+# (a battery all but spent, its age at the pattern's start: the plasma rifle 4 shots from spent, the pistol 3 - patterns
+# "battery 75", the trigger held, and "battery-taps 4")
+BATTERY = {"plasma_rifle": 0.9915, "plasma_pistol": 0.9890}
+BATTERY_TAPS = 4
 
 PROBE_LINE = re.compile(r"chupathingyce: probe (-?\d+): .*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+) age ([0-9.-]+)")
 
@@ -59,8 +63,8 @@ def probe_script(path):
     patterns = []
     tick = 60
 
-    def refill(name, magazine):
-        lines.append(f"{tick} set R {magazine if magazine else -1} 200 0")
+    def refill(name, magazine, age=0):
+        lines.append(f"{tick} set R {magazine if magazine else -1} 200 {age}")
 
     for name, magazine, spacings in WEAPONS:
         lines.append(f"{tick} cmd @weapon 0 {name}")
@@ -98,6 +102,22 @@ def probe_script(path):
                 tick += held
                 patterns.append((name, f"charge {held}", start, tick + 40))
                 tick += REST + 60
+        if name in BATTERY:
+            refill(name, magazine, BATTERY[name])
+            tick += 10
+            start = tick
+            lines.append(f"{tick} hold 1 {HOLD}")
+            tick += HOLD
+            patterns.append((name, f"battery {HOLD}", start, tick + 30))
+            tick += REST
+            refill(name, magazine, BATTERY[name])
+            tick += 10
+            start = tick
+            for _ in range(TAPS):
+                lines.append(f"{tick} hold 1 1")
+                tick += BATTERY_TAPS
+            patterns.append((name, f"battery-taps {BATTERY_TAPS}", start, tick + 30))
+            tick += REST
     lines.insert(0, f"50 trace {tick + 20}")
     path.write_text("\n".join(lines) + "\n")
     return tick + 60, patterns
@@ -164,7 +184,7 @@ def pattern_down(pattern):
     """the ticks the trigger is down in a pattern, from its first tick"""
     kind, value = pattern.split()
     value = int(value)
-    if kind == "hold" or kind == "charge":
+    if kind in ("hold", "charge", "battery"):
         return list(range(value))
     return [k * value for k in range(TAPS)]
 
@@ -208,7 +228,8 @@ def kirk(maps, recorded):
         for pattern in patterns:
             down = pattern_down(pattern)
             try:
-                expected[name][pattern] = [t + latency for t, _ in model.shots(weapon, down, max(down) + 160)]
+                patterned = dict(weapon, age=BATTERY[name]) if pattern.startswith("battery") else weapon
+                expected[name][pattern] = [t + latency for t, _ in model.shots(patterned, down, max(down) + 160)]
             except ValueError:
                 expected[name] = None
                 break

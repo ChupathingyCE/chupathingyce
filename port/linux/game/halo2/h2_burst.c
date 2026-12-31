@@ -36,7 +36,7 @@ weapon's emptied magazine waits 13 ticks for its reload
 reload starts, and a staggered gun fires its markers in turn
 (h2_burst_stagger_marker). The heat lost while overheated
 (h2_weapon_heat_loss) is Halo 2's and Halo 3's. Not taken: lock-on targets
-(a lock-on trigger fires as a player's without one), a battery's limits,
+(a lock-on trigger fires as a player's without one),
 dual wielding's wait for the other hand, a shot past one a tick, and a
 reload a press interrupts (this engine's magazine rules stay).
 HALO_H2_BARREL_OFF=1: no Halo 2 trigger and barrel (this engine's own
@@ -54,6 +54,7 @@ rules, without the old bit-packed approximation).
 #include "units/units.h"
 #include "units/unit_definitions.h"
 #include "game/game.h"
+#include "game/cheats.h"
 #include "items/h2_weapon_fields.h"
 #include "h2_level_fast.h"
 #include "render_epoch.h" /* HALO_ENV_ONCE */
@@ -282,6 +283,15 @@ static struct weapon_magazine *h2_barrel_magazine(long weapon_index, struct h2_w
 	return &weapon->weapon.magazines[trigger->magazine_index];
 }
 
+/* the weapon's battery spent, where it stops the weapon: Halo 2's "stops
+when depleted" (weap @12C bit 11, this engine's "cannot fire at maximum
+age"), its battery this engine's age; infinite ammunition never spends it
+(weapon_barrel_can_fire @0x102540, weapon_barrel_take_shot @0x102fb0) */
+static boolean h2_battery_depleted(long weapon_index, struct h2_weapon_fields const *fields)
+{
+	return TEST_FLAG(fields->h2_flags, _weapon_cannot_fire_at_maximum_age_bit) && weapon_get(weapon_index)->weapon.age >= 1.0f;
+}
+
 /* weapon_barrel_reset @0x103dd0 */
 static void h2_barrel_reset(struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
 {
@@ -338,6 +348,9 @@ static boolean h2_barrel_can_fire(long weapon_index, struct h2_weapon_fields con
 	if (i < 0 || i >= fields->barrel_count)
 		return FALSE;
 	barrel = &timing->barrels[i];
+	/* (a spent battery's barrel, dry fired once, waits for the trigger to be let go) */
+	if (h2_battery_depleted(weapon_index, fields) && barrel->dry_fired && !cheat.infinite_ammo)
+		return FALSE;
 	if (barrel->state == _h2b_recovering || TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
 		return FALSE;
 	magazine = h2_barrel_magazine(weapon_index, fields, i);
@@ -663,26 +676,34 @@ static boolean h2_barrel_shot_is_due(struct h2_weapon_fields const *fields, stru
 }
 
 /* weapon_barrel_take_shot @0x102fb0, its timing: a round paid for, or a
-dry fire (no round, this engine's trigger not fired). One shot a tick: the
-ones due past it are not taken */
+dry fire (no round, this engine's trigger not fired; a spent battery's
+fires this engine's trigger once, for its empty effect - it fires nothing at
+its maximum age). One shot a tick: the ones due past it are not taken */
 static void h2_barrel_take_shot(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, short i)
 {
 	struct h2_barrel_state *barrel = &timing->barrels[i];
 	struct weapon_magazine *magazine = h2_barrel_magazine(weapon_index, fields, i);
+	boolean depleted = h2_battery_depleted(weapon_index, fields);
 	boolean fired = TRUE;
 
 	if (magazine)
 	{
 		fired = magazine->rounds_loaded >= fields->barrels[i].rounds_per_shot || TEST_FLAG(fields->barrels[i].flags, H2B_PARTIAL_SHOTS_BIT);
-		fired = fired && magazine->rounds_loaded >= fields->barrels[i].rounds_minimum;
+		fired = fired && magazine->rounds_loaded >= fields->barrels[i].rounds_minimum && (!depleted || cheat.infinite_ammo);
 	}
+	else
+		fired = !depleted;
 	if (fired)
 	{
 		barrel->count++;
 		barrel->shot = TRUE;
 	}
 	else
+	{
 		barrel->dry_fired = TRUE;
+		if (depleted)
+			barrel->shot = TRUE;
+	}
 	barrel->timer = 0;
 }
 
