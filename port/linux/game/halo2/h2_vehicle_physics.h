@@ -248,5 +248,13 @@ struct h2vp_definition const *h2_vehicle_physics_definition(long definition_inde
 struct h2vp_definition const *h2_vehicle_physics_definition_made(long definition_index);
 /* a Halo 2 level's fighter running a trick (the boost held through it) */
 boolean h2_vehicle_physics_trick_running(long vehicle_index);
+/* (the death push; effects' accelerations) a push of a Halo 2 level's
+vehicle: the direction turned within the cone, times the acceleration and
+its acceleration scale, a second's velocity change at the point; FALSE none */
+boolean h2_vehicle_physics_push(long vehicle_index, real_point3d const *at, real_vector3d const *way, real acceleration, real inner_cone,
+	real outer_cone);
+/* (effects.c) a Halo 2 effect's acceleration: its object's root vehicle pushed */
+void h2_vehicle_physics_effect_push(long object_index, real_point3d const *point, real_vector3d const *forward, real acceleration,
+	real inner_cone, real outer_cone);
 
 #endif

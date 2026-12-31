@@ -204,6 +204,46 @@ int h2_particle_more_children(long parent_definition_index, struct h2_particle_c
 	return n;
 }
 
+/* (the level's make fills it - h2_effects.c -, effects.c reads it each update of an event with one: a kept level brings
+it back) */
+static struct
+{
+	struct h2_effect_acceleration entries[H2_EFFECT_ACCELERATIONS];
+	long count;
+} effect_accelerations;
+H2_MAKE_STATE(effect_accelerations);
+
+void h2_effect_accelerations_set(struct h2_effect_acceleration const *entries, long count)
+{
+	if (count > H2_EFFECT_ACCELERATIONS)
+		count = H2_EFFECT_ACCELERATIONS;
+	memset(&effect_accelerations, 0, sizeof(effect_accelerations));
+	if (count > 0)
+		memcpy(effect_accelerations.entries, entries, sizeof(*entries) * (size_t)count);
+	effect_accelerations.count = count > 0 ? count : 0;
+}
+
+int h2_effect_acceleration_entry(void const *data, int n, short *location, float *acceleration, float *inner_cone, float *outer_cone,
+	short *h2_event)
+{
+	unsigned int words[3];  /* (the tag's: four bytes each) */
+	struct h2_effect_acceleration const *a;
+
+	memcpy(words, data, sizeof(words));
+	if (words[0] != (unsigned int)H2_EFFECT_ACCELERATION_MARK || n < 0 || (unsigned long)n >= words[2] ||
+		(long)words[1] + n >= effect_accelerations.count)
+	{
+		return 0;
+	}
+	a = &effect_accelerations.entries[words[1] + (unsigned int)n];
+	*location = a->location;
+	*acceleration = a->acceleration;
+	*inner_cone = a->inner_cone;
+	*outer_cone = a->outer_cone;
+	*h2_event = a->h2_event;
+	return 1;
+}
+
 int h2_particle_style_child(void const *definition, struct h2_particle_child *child)
 {
 	unsigned char const *p = (unsigned char const *)definition;

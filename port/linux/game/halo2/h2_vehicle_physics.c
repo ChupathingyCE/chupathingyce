@@ -127,6 +127,7 @@ void h3_sound1_vehicle_contact(long vehicle_index, real_point3d const *point, lo
 	real speed, real slip, boolean wheel);
 #include "h2_collision_damage.h"
 #include "h2_jolt_hull.h"
+#include "networking/network_game_globals.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -3183,6 +3184,101 @@ void h2_vehicle_seat_view_limits(
 	angles->pitch = (real)asin(PIN(view.k, -1.0f, 1.0f));
 }
 
+/* (the death push below; h2_vehicle_wrecks.c's effect pushes) a push of
+the vehicle as Halo 2's effects give their object one: the direction (a
+location's forward) turned by an angle between the inner and outer cone
+angles, as the tag has them, about an axis square to it picked at random
+(random_vector_in_cone: the angle goes to sin and cos as it is), times the
+acceleration and the vehicle's acceleration scale, taken as that velocity
+change (a second's) at the point - the body thrown and turned about its
+centre of mass by where the point is. FALSE: none (no direction) */
+boolean h2_vehicle_physics_push(
+	long vehicle_index,
+	real_point3d const *at,
+	real_vector3d const *way,
+	real acceleration,
+	real inner_cone,
+	real outer_cone)
+{
+	struct vehicle_datum *vehicle = (struct vehicle_datum *)object_try_and_get(vehicle_index);
+	real_vector3d direction = *way, change;
+
+	if (!vehicle || vehicle->object.type != _object_type_vehicle || h2vp_normalize(&direction) <= 0.0f)
+		return FALSE;
+	/* (random_vector_in_cone: a random unit vector, the axis square to
+	the direction and it, the direction turned about it by the angle) */
+	{
+		real_vector3d random, axis, across;
+		real z = real_random_range(-1.0f, 1.0f), around = real_random_range(0.0f, 2.0f * (real)M_PI), flat = (real)sqrt(1.0f - z * z);
+		real angle, sine, cosine;
+
+		random.i = flat * (real)cos(around);
+		random.j = flat * (real)sin(around);
+		random.k = z;
+		h2vp_cross(&direction, &random, &axis);
+		if (h2vp_normalize(&axis) > 0.0001f)
+		{
+			angle = real_random_range(inner_cone, outer_cone);
+			sine = (real)sin(angle);
+			cosine = (real)cos(angle);
+			h2vp_cross(&axis, &direction, &across);
+			direction.i = direction.i * cosine + across.i * sine;
+			direction.j = direction.j * cosine + across.j * sine;
+			direction.k = direction.k * cosine + across.k * sine;
+			h2vp_normalize(&direction);
+		}
+	}
+	change = direction;
+	h2vp_scale(&change, acceleration * object_definition_get(vehicle->definition_index)->object.acceleration_scale / (real)TICKS_PER_SECOND);
+	h2vp_point_impulse(vehicle_index, at, &change);
+	return TRUE;
+}
+
+/* (effects.c, each update a Halo 2 effect's event with accelerations is
+on: h2_effects.c's table) the effect's object pushed at a place of the
+acceleration's location, along its forward - the push given its object's
+root: a vehicle, with its acceleration scale (Halo 2 gives an attached
+object's push the root's scale, havok_object_apply_impulse); a unit's
+weapon, an item, a projectile none (this engine's physics has no bodies
+for them to push). The Ghost's dying (hull_destroyed_initial_damage, two
+at its wings), the Scorpion's and the Wraith's shots' recoil. On the machine that runs the game: the game's random
+numbers, as Halo 2's deterministic seed (effect_apply_accelerations,
+kirklandsig/halo2-decompiled 4efae55 src/effect_instances.cpp:2404-2457,
+@0x179fb0). HALO_H2_NO_EFFECT_PUSH none */
+void h2_vehicle_physics_effect_push(
+	long object_index,
+	real_point3d const *point,
+	real_vector3d const *forward,
+	real acceleration,
+	real inner_cone,
+	real outer_cone)
+{
+	struct object_datum *object;
+	long root;
+
+	if (object_index == NONE || network_game_distributed_client() || getenv("HALO_H2_NO_EFFECT_PUSH") ||
+		(object = object_try_and_get(object_index)) == NULL)
+	{
+		return;
+	}
+	root = object->object.parent_object_index == NONE ? object_index : object_get_ultimate_parent(object_index);
+	/* (a dead vehicle's push is its death push alone, h2_vehicle_physics_death_push:
+	the Ghost's explosion, on it, is the one it stands for) */
+	if ((object = object_try_and_get(root)) == NULL || object->object.type != _object_type_vehicle ||
+		TEST_FLAG(object->object.damage_flags, _object_dead_bit) || h2vp_definition_of(object->definition_index) == NULL)
+	{
+		return;
+	}
+	if (h2_vehicle_physics_push(root, point, forward, acceleration, inner_cone, outer_cone) && getenv("HALO_H2_WRECK_TRACE"))
+	{
+		struct vehicle_datum const *vehicle = vehicle_datum_get(root);
+
+		platform_log("h2 effects: %08lx pushed %.2f wu/s (cones %.2f %.2f) at %.2f %.2f %.2f: velocity %.2f %.2f %.2f", (unsigned long)root,
+			acceleration, inner_cone, outer_cone, point->x, point->y, point->z, vehicle->object.translational_velocity.i * TICKS_PER_SECOND,
+			vehicle->object.translational_velocity.j * TICKS_PER_SECOND, vehicle->object.translational_velocity.k * TICKS_PER_SECOND);
+	}
+}
+
 /* (h2_vehicle_wrecks.c, as a vehicle dies, on the machine that runs the
 game) its death's push: Halo 2's destroyed response's transition effect's
 acceleration, as Halo 2's effects give it their object:
@@ -3231,34 +3327,8 @@ boolean h2_vehicle_physics_death_push(
 	direction.i = vehicle->object.forward.i * facing[0] + left.i * facing[1] + vehicle->object.up.i * facing[2];
 	direction.j = vehicle->object.forward.j * facing[0] + left.j * facing[1] + vehicle->object.up.j * facing[2];
 	direction.k = vehicle->object.forward.k * facing[0] + left.k * facing[1] + vehicle->object.up.k * facing[2];
-	if (h2vp_normalize(&direction) <= 0.0f)
+	if (!h2_vehicle_physics_push(vehicle_index, &at, &direction, d->death_push_acceleration, d->death_push_inner, d->death_push_cone))
 		return FALSE;
-	/* (random_vector_in_cone: a random unit vector, the axis square to
-	the direction and it, the direction turned about it by the angle) */
-	{
-		real_vector3d random, axis, across;
-		real z = real_random_range(-1.0f, 1.0f), around = real_random_range(0.0f, 2.0f * (real)M_PI), flat = (real)sqrt(1.0f - z * z);
-		real angle, sine, cosine;
-
-		random.i = flat * (real)cos(around);
-		random.j = flat * (real)sin(around);
-		random.k = z;
-		h2vp_cross(&direction, &random, &axis);
-		if (h2vp_normalize(&axis) > 0.0001f)
-		{
-			angle = real_random_range(d->death_push_inner, d->death_push_cone);
-			sine = (real)sin(angle);
-			cosine = (real)cos(angle);
-			h2vp_cross(&axis, &direction, &across);
-			direction.i = direction.i * cosine + across.i * sine;
-			direction.j = direction.j * cosine + across.j * sine;
-			direction.k = direction.k * cosine + across.k * sine;
-			h2vp_normalize(&direction);
-		}
-	}
-	change = direction;
-	h2vp_scale(&change, d->death_push_acceleration * object_definition->object.acceleration_scale / (real)TICKS_PER_SECOND);
-	h2vp_point_impulse(vehicle_index, &at, &change);
 	if (getenv("HALO_H2_WRECK_TRACE"))
 		platform_log("h2 wrecks: %08lx death push %.2f x %.2f wu/s along %.2f %.2f %.2f at %.2f %.2f %.2f: velocity %.2f %.2f %.2f, spin %.1f deg/s",
 			(unsigned long)vehicle_index, d->death_push_acceleration, object_definition->object.acceleration_scale, direction.i, direction.j, direction.k, at.x, at.y, at.z,

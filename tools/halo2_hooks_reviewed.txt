@@ -136,12 +136,13 @@ source/devices/devices.c f73a5e4db9d465e7
 source/devices/devices.c f78fa1821134c788
 source/effects/contrails.c 7b2c5c384e3d3681
 source/effects/contrails.c 9e110cb40ee8f7dc
+source/effects/effects.c 1255edb2c0d1b07e
+source/effects/effects.c 1ed88235bbf4658b
 source/effects/effects.c 6bde8bcf516b5c8b
 source/effects/effects.c 884aeab0f9bc3baa
 source/effects/effects.c 97a0255a48b8f589
 source/effects/effects.c a75a2a4ea7d3bcb8
 source/effects/effects.c b2acdc33bf153bbb
-source/effects/effects.c dffcaec288d0d901
 source/effects/effects.c e82e37a4718fabaa
 source/effects/effects.c f6ba761f36192aa4
 source/effects/material_effects.c 181abd03363df448
