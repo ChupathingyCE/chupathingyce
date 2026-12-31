@@ -52,6 +52,9 @@ struct title_rules
 	/* (weapons.c) the heat an overheated weapon loses this tick, given the
 	engine's own (heat_loss, a tick's) */
 	float (*weapon_overheated_heat_loss)(long weapon_index, float heat_loss);
+	/* (weapons.c, the heat's update) TRUE: the weapon's heat is held this
+	tick - it loses none and does not begin to overheat */
+	unsigned char (*weapon_heat_held)(long weapon_index);
 	/* whether a vehicle's guns marked staggered take their markers in turn
 	(the make's unit flag) */
 	unsigned char guns_stagger;
@@ -104,6 +107,10 @@ struct title_rules
 	/* a swing's blow: the weapon's own blast with its area damage */
 	void (*sword_blow_blast)(long unit_index, long damage_effect_index, unsigned char log);
 };
+
+/* (items/weapons.c) the level's title's weapon_heat_held; FALSE where it
+has none */
+unsigned char title_rules_weapon_heat_held(long weapon_index);
 
 /* the loaded level's title's rules: never NULL */
 struct title_rules const *title_rules(void);
