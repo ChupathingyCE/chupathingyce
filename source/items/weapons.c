@@ -706,6 +706,7 @@ void weapon_ready(
 	return;
 }
 
+/* checked against the retail Xbox game (0x000bf950): the same */
 boolean weapon_put_away(
 	long weapon_index,
 	boolean immediate)
@@ -1867,7 +1868,7 @@ static void weapon_magazine_start_reload(
 
 				magazine->state = _magazine_reloading;
 				magazine->original_time = magazine->state_timer = weapon_get_first_person_animation_time(weapon_index, 0, _first_person_weapon_animation_reload_while_empty, reload_type);
-				/* port: a Halo 3 reload ends at its animation's type 4 frame (port/linux/game/halo2/h3_gameplay.c) */
+				/* port: a Halo 3 reload ends at its animation's type 4 frame (port/linux/game/halo3/h3_gameplay.c) */
 				HALO2({ extern short h3_gameplay_reload_ticks(long, short, short); magazine->original_time = magazine->state_timer = h3_gameplay_reload_ticks(weapon_index, magazine_index, magazine->state_timer); })
 				HALO2({ extern short h3_spec_weapon_shell_ticks(long, short, short); /* port: the Halo 3 shotgun's shells by the measured timings (h3_spec_weapons.c) */ magazine->original_time = magazine->state_timer = h3_spec_weapon_shell_ticks(weapon_index, magazine_index, magazine->state_timer); })
 			}
@@ -2334,7 +2335,7 @@ static long weapon_effect_new(
 	return result;
 }
 
-// TODO: finish
+/* checked against the retail Xbox game (0x000bf870): the same */
 static void weapon_reset(
 	long weapon_index)
 {
@@ -2410,6 +2411,8 @@ void weapon_preprocess_node_orientations(
 	return;
 }
 
+/* checked against the retail Xbox game (0x000bef70): the same state and
+animation table */
 static boolean weapon_set_state(
 	long weapon_index,
 	short new_state,
@@ -2643,10 +2646,12 @@ static void trigger_create_projectiles(
 					&origin);
 
 				HALO2({ extern void h2_aim_shot_weapon(long weapon_index); /* port: which hand's round, for Halo 2's bend (h2_aim.c) */ h2_aim_shot_weapon(weapon_index); }) target_object_index= player_aim_projectile(player_index, &origin, &forward);
+				HALO2({ extern long h2_burst_shot_target(long weapon_index, short trigger_index, boolean player, long aim_target); /* port: a Halo 2 lock-on weapon's round follows its stored target from its locked barrel, nothing from the other (h2_burst.c) */ target_object_index= h2_burst_shot_target(weapon_index, trigger_index, TRUE, target_object_index); })
 			}
 			else if (actor_index!=NONE)
 			{
 				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); }) HALO2({ extern boolean h3_ai3_round_unguided(long actor_index); /* port: on a Halo 3 level an AI's rounds leave on their aim and do not home on the target */ if (h3_ai3_round_unguided(actor_index)) target_object_index= NONE; })
+				HALO2({ extern long h2_burst_shot_target(long weapon_index, short trigger_index, boolean player, long aim_target); /* port: an AI's Halo 2 lock-on round follows only a vehicle or a seated biped (h2_burst.c) */ target_object_index= h2_burst_shot_target(weapon_index, trigger_index, FALSE, target_object_index); })
 			}
 		} HALO2({ extern void h2_ai_spec_shot(long unit_index, real_point3d const *origin, real_vector3d const *forward); h2_ai_spec_shot(owner_object_index, &origin, &forward); })
 
@@ -3074,7 +3079,7 @@ static void weapon_trigger_fire(
 		}
 	}
 
-	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_burst_fired(long, short); extern void h2_burst_stop(long, short); extern void h2_spec_dual_fired(long); if (fired && !misfired) h2_spec_dual_fired(weapon_index); if (fired && !misfired) h2_burst_fired(weapon_index, trigger_index); else h2_burst_stop(weapon_index, trigger_index); })
+	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_spec_dual_fired(long); if (fired && !misfired) h2_spec_dual_fired(weapon_index); })
 	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error); HALO2({ extern void h3_sound1_weapon_round(long, short, short); /* port: a Halo 3 weapon's own round sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_weapon_round(weapon_index, trigger_index, (short)(!fired ? 2 : misfired ? 1 : 0)); })
 
 	return;
@@ -3233,6 +3238,45 @@ static void weapon_trigger_overcharged(
 	return;
 }
 
+#ifdef HALO_HALO2
+/* port: a Halo 2 weapon's charge, its trigger run as Halo 2's (h2_burst.c
+its barrel update's events: 1 begun, 2 full, 4 ended): the charging effect
+and charged state this engine's charging trigger makes (weapon_trigger_
+begin_firing, weapon_trigger_fully_charged), its trigger left idle */
+static void weapon_h2_charge_events(
+	long weapon_index,
+	short trigger_index,
+	int events)
+{
+	struct weapon_datum *weapon= weapon_get(weapon_index);
+	struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+	struct weapon_trigger *trigger= weapon_trigger_get(weapon, trigger_index);
+	struct weapon_trigger_definition *trigger_definition;
+
+	if (!events || !trigger || trigger_index>=weapon_definition->weapon.triggers.count)
+	{
+		return;
+	}
+	trigger_definition= TAG_BLOCK_GET_ELEMENT(&weapon_definition->weapon.triggers, trigger_index, struct weapon_trigger_definition);
+	if ((events & 4) && trigger->charging_effect_index!=NONE)
+	{
+		effect_stop(trigger->charging_effect_index, TRUE);
+		trigger->charging_effect_index= NONE;
+	}
+	if ((events & 1) && weapon_definition->weapon.triggers.count>1 && trigger->charging_effect_index==NONE)
+	{
+		trigger->charging_effect_index= weapon_effect_new(weapon_index, trigger_definition->charging_effect.index, 0.0f, 0.0f);
+	}
+	if (events & 2)
+	{
+		weapon_set_state(weapon_index, (short)(_weapon_state_primary_charged+trigger_index), TRUE);
+		first_person_weapon_message_from_weapon(weapon_index, _first_person_weapon_message_charged);
+	}
+
+	return;
+}
+#endif
+
 boolean weapon_update(
 	long weapon_index)
 {
@@ -3287,7 +3331,9 @@ boolean weapon_update(
 
 	if (weapon->weapon.heat>0.0f)
 	{
-		if (weapon->weapon.heat>=weapon_definition->weapon.heat_overheated_threshold && !TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
+		boolean heat_held= FALSE; HALO2({ extern unsigned char title_rules_weapon_heat_held(long weapon_index); /* port: the level's title's held heat - Halo 3's Spartan laser's while its beam fires (titles/title_rules.c, h3_title_rules.c) */ heat_held= title_rules_weapon_heat_held(weapon_index); })
+
+		if (weapon->weapon.heat>=weapon_definition->weapon.heat_overheated_threshold && !TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit) && !heat_held)
 		{
 			SET_FLAG(weapon->weapon.flags, _weapon_overheated_bit, TRUE);
 			if (weapon_definition->weapon.weapon_type==_weapon_type_plasma_pistol && TEST_FLAG(weapon->weapon.flags, _weapon_overheat_recoil_bit))
@@ -3302,7 +3348,7 @@ boolean weapon_update(
 			weapon->weapon.overheated_effect_index= weapon_effect_looping_new(weapon_index, weapon_definition->weapon.overheated_effect.index);
 		}
 
-		if (weapon->weapon.overcharged==0.0f)
+		if (weapon->weapon.overcharged==0.0f && !heat_held)
 		{
 			real heat_loss= weapon_definition->weapon.heat_loss_per_second*(1.0f/TICKS_PER_SECOND); HALO2({ extern real h2_weapon_heat_loss(long weapon_index, real heat_loss); /* port: Halo 2's slower heat loss while overheated (h2_burst.c) */ heat_loss= h2_weapon_heat_loss(weapon_index, heat_loss); })
 
@@ -3414,7 +3460,7 @@ boolean weapon_update(
 		switch (magazine->state)
 		{
 		case _magazine_reloading:
-			/* port: a Halo 3 reload's rounds go in at its animation's key frame (port/linux/game/halo2/h3_gameplay.c) */
+			/* port: a Halo 3 reload's rounds go in at its animation's key frame (port/linux/game/halo3/h3_gameplay.c) */
 			HALO2({ extern void h3_gameplay_reload_update(long, short); h3_gameplay_reload_update(weapon_index, magazine_index); })
 			if (magazine->state_timer-1<=0)
 			{
@@ -3473,7 +3519,7 @@ boolean weapon_update(
 		{
 			SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, TRUE);
 		}
-		HALO2({ extern void h2_burst_trigger_note(long, short, boolean); /* port: Halo 2 keeps a press made during a soft fire recovery (h2_burst.c) */ h2_burst_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); })
+		HALO2({ extern int h2_barrel_update(long, short, boolean); /* port: Halo 2's trigger and barrels, its charge's effects here (h2_burst.c) */ weapon_h2_charge_events(weapon_index, trigger_index, h2_barrel_update(weapon_index, trigger_index, triggers_down[trigger_index])); })
 		HALO2({ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean down); boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean down, boolean charging); /* port: spec h3/data-weapons.md DW-13, DW-18 (h3_spec_weapons.c) */ h3_spec_weapon_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); if (h3_spec_weapon_discharge(weapon_index, trigger_index, triggers_down[trigger_index], trigger->state == _trigger_charging || trigger->state == _trigger_charged)) triggers_down[trigger_index] = FALSE; })
 
 		if (trigger->ejection_port_position>0.0f)
@@ -3515,7 +3561,7 @@ boolean weapon_update(
 
 			if ((HALO2(__extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }) ||) triggers_down[trigger_index] HALO2(|| (trigger_index == 0 && __extension__ ({ boolean h3_spec_weapon_burst_pending(long weapon_index); h3_spec_weapon_burst_pending(weapon_index); }))) HALO2(|| (trigger_index == 0 && __extension__ ({ boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boolean latched); /* port: the round due in the release update */ h3_spec_weapon_release_round(weapon_index, trigger_index, TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit)); }))) ) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
 			{
-				weapon_trigger_begin_firing(weapon_index, trigger_index, FALSE); HALO2(if (trigger_index == 0) { void h3_spec_weapon_fired(long weapon_index); h3_spec_weapon_fired(weapon_index); })
+				weapon_trigger_begin_firing(weapon_index, trigger_index, HALO2(__extension__ ({ extern boolean h2_barrel_owns(long); /* port: Halo 2's barrel fired it (h2_burst.c), no charge of this engine's */ h2_barrel_owns(weapon_index); }) ||) FALSE); HALO2(if (trigger_index == 0) { void h3_spec_weapon_fired(long weapon_index); h3_spec_weapon_fired(weapon_index); })
 			}
 			else if (trigger->idle_ticks<127)
 			{
@@ -3678,7 +3724,8 @@ boolean weapon_update(
 			}
 		}
 
-		HALO2({ extern void h2_recoil_update(long, short, boolean, real); extern boolean h2_burst_continues(long, short); /* port: a Halo 2 weapon's recoil fraction (h2_recoil.c) */ h2_recoil_update(weapon_index, trigger_index, (triggers_down[trigger_index] || h2_burst_continues(weapon_index, trigger_index)) && trigger->state != _trigger_locked && trigger->state != _trigger_uninitialized, trigger->error); }) if (trigger->state==_trigger_spewing || trigger->state==_trigger_recovering || triggers_down[trigger_index])
+		HALO2({ extern boolean h2_spread_update(long, short, boolean, boolean, real, real, real *); /* port: a Halo 2 weapon's spread and recoil, Halo 2's rule (h2_recoil.c) */ if (h2_spread_update(weapon_index, trigger_index, trigger->state == _trigger_spewing, triggers_down[trigger_index] && !TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit), trigger_definition->runtime_error_acceleration_time, trigger_definition->runtime_error_deceleration_time, &trigger->error)) continue; })
+		if (trigger->state==_trigger_spewing || trigger->state==_trigger_recovering || triggers_down[trigger_index])
 		{
 			trigger->error+= trigger_definition->runtime_error_acceleration_time;
 			if (trigger->error>1.0f)

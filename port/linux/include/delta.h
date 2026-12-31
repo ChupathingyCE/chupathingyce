@@ -292,7 +292,10 @@ enum delta_capability_2
 	_delta_capability_2_unit_changes = 1,
 	/* (34) the bandwidth and relevance module's budget (#4227) */
 	_delta_capability_2_bandwidth = 2,
-	/* (35 and 36 are held for party voice and the host's films) */
+	/* (35) party voice outside a game (docs/delta/peer.md, Party voice;
+	src/party_voice_rules.h): held, nothing sends it yet */
+	_delta_capability_2_party_voice = 3,
+	/* (36 is held for the host's films) */
 	/* (37) Halo 1 multiplayer devices (docs/delta/peer.md, Multiplayer
 	devices): a host decides its game's doors, elevators and switches as
 	co-op's does, and sends their groups and states (the game's co-op

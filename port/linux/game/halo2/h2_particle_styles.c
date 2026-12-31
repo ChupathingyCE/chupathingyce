@@ -15,6 +15,7 @@ the particle tag, struct particle_definition):
 
 #include "h2_particle_styles.h"
 #include "render_epoch.h"
+#include "h2_make_state.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -224,6 +225,9 @@ static struct
 	struct { float along[3], aside[3], angle, length[2]; } turns[H3_PARTICLE_ACCELERATIONS];
 	int count;
 } accelerations;
+/* (the level's make fills it - h3_particle_acceleration_add -, the particles read it as they move: a kept level brings it
+back, h2_make_state.h) */
+H2_MAKE_STATE(accelerations);
 
 void h3_particle_accelerations_clear(void)
 {
@@ -341,6 +345,194 @@ int h3_particle_acceleration(unsigned char number, float age, unsigned long seed
 	for (k = 0; k < 3; k++)
 		acceleration[k] = length * (c * accelerations.turns[i].along[k] + s * accelerations.turns[i].aside[k]);
 	return 1;
+}
+
+/* ---------- Halo 2's motion rules (h2_particle_styles.h) */
+
+static struct
+{
+	struct h2_particle_motion sets[H2_PARTICLE_MOTION_SETS];
+	int count;
+	struct { float low[H2_PARTICLE_MOTION_SAMPLES], high[H2_PARTICLE_MOTION_SAMPLES]; } varying[H2_PARTICLE_MOTION_VARYING];
+	int varying_count;
+	long first_tag;
+	unsigned short tags[H2_PARTICLE_MOTION_TAGS];
+} motions;
+/* (the level's make fills it, the particles read it as they move: a kept level brings it back) */
+H2_MAKE_STATE(motions);
+
+void h2_particle_motions_clear(void)
+{
+	memset(&motions, 0, sizeof(motions));
+	motions.first_tag = -1;
+}
+
+unsigned short h2_particle_motion_samples_add(float const low[H2_PARTICLE_MOTION_SAMPLES], float const high[H2_PARTICLE_MOTION_SAMPLES])
+{
+	int i;
+
+	for (i = 0; i < motions.varying_count; i++)
+	{
+		if (!memcmp(motions.varying[i].low, low, sizeof(motions.varying[i].low)) &&
+			!memcmp(motions.varying[i].high, high, sizeof(motions.varying[i].high)))
+			return (unsigned short)(i + 1);
+	}
+	if (motions.varying_count >= H2_PARTICLE_MOTION_VARYING)
+		return 0;
+	i = motions.varying_count++;
+	memcpy(motions.varying[i].low, low, sizeof(motions.varying[i].low));
+	memcpy(motions.varying[i].high, high, sizeof(motions.varying[i].high));
+	return (unsigned short)(i + 1);
+}
+
+unsigned short h2_particle_motion_add(struct h2_particle_motion const *motion)
+{
+	int i;
+
+	for (i = 0; i < motions.count; i++)
+	{
+		if (!memcmp(&motions.sets[i], motion, sizeof(*motion)))
+			return (unsigned short)(i + 1);
+	}
+	if (motions.count >= H2_PARTICLE_MOTION_SETS)
+		return 0;
+	motions.sets[motions.count] = *motion;
+	return (unsigned short)++motions.count;
+}
+
+void h2_particle_motion_bind(long tag_index, unsigned short number)
+{
+	tag_index &= 0xFFFF;
+	if (motions.first_tag < 0)
+		motions.first_tag = tag_index;
+	if (tag_index >= motions.first_tag && tag_index - motions.first_tag < H2_PARTICLE_MOTION_TAGS)
+		motions.tags[tag_index - motions.first_tag] = number <= motions.count ? number : 0;
+}
+
+unsigned short h2_particle_motion_of(long tag_index)
+{
+	tag_index &= 0xFFFF;
+	if (motions.first_tag < 0 || tag_index < motions.first_tag || tag_index - motions.first_tag >= H2_PARTICLE_MOTION_TAGS)
+		return 0;
+	return motions.tags[tag_index - motions.first_tag];
+}
+
+int h2_particle_motion_old(void)
+{
+	char const *setting = HALO_ENV_ONCE("HALO_H2_PARTICLE_MOTION");
+
+	return setting && (!strcmp(setting, "old") || !strcmp(setting, "0"));
+}
+
+/* an input of the particle's (particle_property_inputs.cpp): its age; its own randoms, the same all its life (Halo 2's
+four seeds over 65535: here a number of the particle's and the input's); the effect's scales at 1 (h2fx_bounds');
+any other - the system's age, the game's time... - held at a half */
+static float motion_input(unsigned char input, float age, unsigned long seed)
+{
+	switch (input)
+	{
+		case H2_PARTICLE_INPUT_AGE:
+			return !(age > 0.0f) ? 0.0f : age > 1.0f ? 1.0f : age;
+		case H2_PARTICLE_INPUT_RANDOM_0:
+		case H2_PARTICLE_INPUT_RANDOM_1:
+		case H2_PARTICLE_INPUT_RANDOM_2:
+		case H2_PARTICLE_INPUT_RANDOM_3:
+			return acceleration_random(seed, input);
+		case H2_PARTICLE_INPUT_EFFECT_A:
+		case H2_PARTICLE_INPUT_EFFECT_B:
+			return 1.0f;
+	}
+	return 0.5f;
+}
+
+/* a property's value for the particle (particle_evaluate_scalar_property, particle_properties.cpp:39) */
+static float motion_value(struct h2_particle_property const *p, float age, unsigned long seed)
+{
+	float value = p->value;
+
+	if (p->varying > 0 && p->varying <= motions.varying_count)
+	{
+		float const *low = motions.varying[p->varying - 1].low, *high = motions.varying[p->varying - 1].high;
+		float at = motion_input(p->input, age, seed) * (float)(H2_PARTICLE_MOTION_SAMPLES - 1), r = motion_input(p->range, age, seed);
+		int k = (int)at;
+		float a, b;
+
+		if (k > H2_PARTICLE_MOTION_SAMPLES - 2)
+			k = H2_PARTICLE_MOTION_SAMPLES - 2;
+		at -= (float)k;
+		a = low[k] + (low[k + 1] - low[k]) * at;
+		b = high[k] + (high[k + 1] - high[k]) * at;
+		value = a + (b - a) * r;
+	}
+	if (p->modifier_input != H2_PARTICLE_INPUT_NONE)
+	{
+		if (p->modifier == H2_PARTICLE_MODIFIER_ADD)
+			value += motion_input(p->modifier_input, age, seed);
+		else if (p->modifier == H2_PARTICLE_MODIFIER_MULTIPLY)
+			value *= motion_input(p->modifier_input, age, seed);
+	}
+	return value;
+}
+
+static float motion_share(float x)
+{
+	return !(x > 0.0f) ? 0.0f : x > 1.0f ? 1.0f : x;
+}
+
+void h2_particle_motion_apply(unsigned short number, float age, unsigned long seed, float velocity[3], float *spin, float dt)
+{
+	struct h2_particle_motion const *m;
+	int i;
+
+	if (number < 1 || number > motions.count)
+		return;
+	m = &motions.sets[number - 1];
+	for (i = 0; i < m->count; i++)
+	{
+		struct h2_particle_rule const *rule = &m->rules[i];
+
+		/* (particle_apply_gravity_and_drag, 0x2b8e10: gravity, then drag - of the velocity and of the spin - that can
+		stop either but never turn it back. The world's gravity this engine's: 0.0035651792 a tick squared) */
+		if (rule->kind == H2_PARTICLE_RULE_GRAVITY_AND_DRAG)
+		{
+			float scale = rule->count > 0 ? motion_value(&rule->properties[0], age, seed) : 0.0f;
+			float linear = rule->count > 1 ? motion_share(motion_value(&rule->properties[1], age, seed) * dt) : 0.0f;
+			float angular = rule->count > 2 ? motion_share(motion_value(&rule->properties[2], age, seed) * dt) : 0.0f;
+
+			velocity[2] -= 3.2086613f * scale * dt;
+			velocity[0] *= 1.0f - linear;
+			velocity[1] *= 1.0f - linear;
+			velocity[2] *= 1.0f - linear;
+			if (spin)
+				*spin *= 1.0f - angular;
+		}
+	}
+}
+
+int h2_particle_motion_collision(unsigned short number, float age, unsigned long seed, float *friction, float *bounce,
+	unsigned long *collision_mode)
+{
+	struct h2_particle_motion const *m;
+	int i;
+
+	if (number < 1 || number > motions.count)
+		return 0;
+	m = &motions.sets[number - 1];
+	for (i = 0; i < m->count; i++)
+	{
+		struct h2_particle_rule const *rule = &m->rules[i];
+
+		/* (particle_resolve_collisions, 0x2b9060: only the rule's properties the same for every particle are
+		evaluated, the others left 0) */
+		if (rule->kind == H2_PARTICLE_RULE_COLLISIONS)
+		{
+			*friction = rule->count > 0 && rule->properties[0].same ? motion_value(&rule->properties[0], age, seed) : 0.0f;
+			*bounce = rule->count > 1 && rule->properties[1].same ? motion_value(&rule->properties[1], age, seed) : 0.0f;
+			*collision_mode = m->collision_mode;
+			return 1;
+		}
+	}
+	return 0;
 }
 
 /* whether h2_effects.c wrote the particle */
@@ -614,8 +806,19 @@ void h2_particle_style_stretch(void const *definition, float age, float lifespan
 
 	motion_pending = 1.0f;
 	style_stretch(definition, age, lifespan, stretch);
+	/* (its flight in a frame is added to its length, whatever its aspect ratio made that: times it, a spark ten times
+	as long as wide was drawn out ten flights long, a hair metres long from a bullet's impact.
+	HALO_H3_FX_MOTION_TIMES=1: times it, as before) */
 	if (motion != 1.0f)
-		stretch[motion_pending_side == 2 ? 1 : 0] *= motion;
+	{
+		int side = motion_pending_side == 2 ? 1 : 0;
+		char const *times = HALO_ENV_ONCE("HALO_H3_FX_MOTION_TIMES");
+
+		if (times && atoi(times))
+			stretch[side] *= motion;
+		else
+			stretch[side] += motion - 1.0f;
+	}
 }
 
 static void style_stretch(void const *definition, float age, float lifespan, float stretch[3])

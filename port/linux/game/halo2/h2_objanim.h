@@ -59,7 +59,11 @@ enum
 	/* (8: a campaign level's scenery of nodes keeps them, for its cutscenes) */
 	/* (9: a machine moved by named tracks alone - the Scarab - keeps its
 	collision node by node) */
-	H2_OBJANIM_BUILDER_VERSION = 9,
+	/* (10: a device's position animation keeps the Halo 2 animation it was
+	made from in its unused rotation words - its sound and effect events
+	played as its position crosses them, h2_scripts.c
+	h2_device_animation_events -, the level carries their sounds) */
+	H2_OBJANIM_BUILDER_VERSION = 10,
 
 	/* (RASTERIZER_MAXIMUM_NODES_PER_MODEL) */
 	H2_OBJANIM_MAXIMUM_NODES = 44,
@@ -208,6 +212,15 @@ agent */
 long h2_objanim_sound(
 	struct h2_objanim const *anim,
 	short which);
+
+/* the Halo 2 sounds (the map's tags, none twice) of its position
+animation's sound events: how many, up to maximum - the level carries them
+(h2_level.c), h2_sound.c plays them */
+long h2_objanim_animation_sound_tags(
+	struct h2_objanim const *anim,
+	struct h2_cache *cache,
+	long *tags,
+	long maximum);
 
 void h2_objanim_report(
 	struct h2_objanim const *anim,

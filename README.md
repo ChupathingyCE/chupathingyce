@@ -58,7 +58,7 @@ You need your own copy of each game. Chupathingy never includes or downloads Mic
 - **Halo 3: ODST (Alpha)**, Campaign and Firefight, offline, with two players on one screen.
 - **Halo: Combat Evolved**, the Xbox game: the campaign, co-op and every multiplayer map from your disc. It plays like the original, and every extra is a setting.
 - **Halo PC, Custom Edition and HaloMD maps**, beside the Xbox maps.
-- **MCC Workshop maps** and campaigns, from your Halo: The Master Chief Collection on Steam.
+- **MCC Workshop** maps and campaigns for Halo CE, and Workshop maps for Halo 2 and Halo 3, from your Halo: The Master Chief Collection on Steam.
 - **Halo CE+ Xbox**, VKMT's map pack, with its own menus.
 - **SPV3**, the SPV3 team's campaign mod.
 - **Stubbs the Zombie (Beta)**, all twelve levels, with two players on one screen if you like.
@@ -101,13 +101,13 @@ The Welcome screen also takes Halo PC or Custom Edition (**ADD HALO PC OR CUSTOM
 | **Consoles, in testing** | [Xbox](https://github.com/ChupathingyCE/warthog-xbox#readme), [Xbox 360](https://github.com/ChupathingyCE/warthog-360#readme), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu#readme) and [Switch](https://github.com/ChupathingyCE/warthog-switch#readme), as homebrew. |
 | **Community ports** | [Xbox Series](https://github.com/ChupathingyCE/warthog-UWP#readme), [PS3](https://github.com/ChupathingyCE/warthog-ps3), PSP, Vita, PS4 and PS5. |
 
-Halo CE runs on all of them. Halo 2, Halo 3, Halo 3: ODST and Shadowrun need Windows, Mac or Linux. Halo 2 and Halo 3 are early on Android, and Stubbs the Zombie plays there too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
+Halo CE runs on all of them. Halo 2 and Halo 3 run on Windows, Mac, Linux and Android (early on Android). Halo 3: ODST and Shadowrun need Windows, Mac or Linux, and Stubbs the Zombie plays on Android too. Every download is in [docs/install.md](docs/install.md#download), and the consoles have [their own page](https://docs.chupathingy.org/consoles/).
 
 ## Compatibility
 
-- Halo CE plays with Legacy players (OpenCE-compatible clients) in both directions. Every pull request runs a test game against them.
+- Halo CE plays with Legacy players (OpenCE-compatible clients) in both directions. Every pull request runs a wire test, and a game against a real OpenCE build runs every night.
 - For Halo 2 and Halo 3, play on the same version as the host, with the same set of files: MCC, Xbox or Xbox 360.
-- Every desktop build is 64-bit. On a 32-bit PC, stay on 0.9.3.
+- Every desktop build is 64-bit. On a 32-bit PC, stay on 0.9.3: its updater offers 0.9.3a, then stops without changing anything.
 - Your saves, profiles and settings carry over when you update.
 
 The tables are in [docs/compatibility.md](docs/compatibility.md).
@@ -129,7 +129,7 @@ More in [Online](https://docs.chupathingy.org/online/). To run a server, see [Ho
 ## Mods and maps
 
 - **Custom Edition maps** go in their own folders beside the Xbox maps. Join a game on a map you don't have, and the game can get it from the host once you allow it.
-- **MCC Workshop** maps and campaigns come from the Delta Guide's **WORKSHOP** page, if you have MCC on Steam. [How](docs/mcc.md).
+- **MCC Workshop** maps for Halo CE, Halo 2 and Halo 3 come from the Delta Guide's **WORKSHOP** page, if you have MCC on Steam. Halo 2 and Halo 3 Workshop maps play on MCC's files. [How](docs/mcc.md).
 - **SPV3 3.3.0** installs from **ADD SPV3** on the setup screen's **MAPS** page. [How](docs/spv3.md).
 - **Lua** scripts for Chimera run in the game, and SAPP scripts run on servers.
 - **Forge**, the map layout editor, is in the Multiplayer menu on computers.
@@ -167,7 +167,7 @@ GPL-3.0-or-later (releases up to 0.7.5d stay CC0); the Steam modules are MIT. De
 
 Chupathingy was started by [Milenko](https://github.com/MrMilenko).
 
-**Contributors:** [BirchWoodGod](https://github.com/BirchWoodGod), [chestahh](https://github.com/chestahh), [GuvenHuso](https://github.com/GuvenHuso), [xshxdex98](https://github.com/xshxdex98), [JizzyRivers](https://github.com/JizzyRivers), [thelinkin3000](https://github.com/thelinkin3000), [Mayo1970](https://github.com/Mayo1970), [Renkoto](https://github.com/Renkoto), [JoshRob297](https://github.com/JoshRob297), [HiIAmMoot](https://github.com/HiIAmMoot), [Tyberious](https://github.com/Tyberious), ugoboom (Zebouski), [startupfoundry](https://github.com/startupfoundry), [pastudan](https://github.com/pastudan), goatbutt and the OpenH1 team, [hkmodd](https://github.com/hkmodd), mOTA-lEV ([OpenCE-Faber](https://github.com/SutlabSol/OpenCE-Faber)), PeterRichardsonGolf, [NinjaMilez](https://github.com/NinjaMilez), [fate6](https://github.com/fate6), [FulGerNet](https://github.com/FulGerNet), [oatkrs](https://github.com/oatkrs), [lantos1618](https://github.com/lantos1618), [pfista](https://github.com/pfista), [nsafran1217](https://github.com/nsafran1217), [zimm3rmann](https://github.com/zimm3rmann), [saulob](https://github.com/saulob), [bitmoda](https://github.com/bitmoda) and natsu-anon. Who did what is in the git history and [docs/permissions.md](docs/permissions.md).
+**Contributors:** [BirchWoodGod](https://github.com/BirchWoodGod), [chestahh](https://github.com/chestahh), [GuvenHuso](https://github.com/GuvenHuso), [xshxdex98](https://github.com/xshxdex98), [JizzyRivers](https://github.com/JizzyRivers), [thelinkin3000](https://github.com/thelinkin3000), [Mayo1970](https://github.com/Mayo1970), [Renkoto](https://github.com/Renkoto), [JoshRob297](https://github.com/JoshRob297), [HiIAmMoot](https://github.com/HiIAmMoot), [Tyberious](https://github.com/Tyberious), ugoboom (Zebouski), [startupfoundry](https://github.com/startupfoundry), [pastudan](https://github.com/pastudan), goatbutt and the OpenH1 team, [hkmodd](https://github.com/hkmodd), mOTA-lEV ([OpenCE-Faber](https://github.com/SutlabSol/OpenCE-Faber)), PeterRichardsonGolf, [NinjaMilez](https://github.com/NinjaMilez), [fate6](https://github.com/fate6), [FulGerNet](https://github.com/FulGerNet), [oatkrs](https://github.com/oatkrs), [lantos1618](https://github.com/lantos1618), [pfista](https://github.com/pfista), [nsafran1217](https://github.com/nsafran1217), [zimm3rmann](https://github.com/zimm3rmann), [saulob](https://github.com/saulob), [bitmoda](https://github.com/bitmoda), natsu-anon and V ([Scarlet-Noble](https://github.com/Scarlet-Noble)). Who did what is in the git history and [docs/permissions.md](docs/permissions.md).
 
 **Special thanks:** [bnunu](https://github.com/bnunu) and MrBruh; [kirklandsig](https://github.com/kirklandsig), whose [Halo 2 decompilation](https://github.com/kirklandsig/halo2-decompiled) many of Halo 2's rules were written from; Lord BirchWood for the Halo 2 and Halo 3 screenshots; Halo Classic Hub (Punny88) for Shadowrun's lobby, arena layouts and the RNA Yard R6 build; Masterz1337 for SPV3 help; Sabriel and ugoboom for the Halo PC map reports; Sabriel, roundzabout and Mega for Grifball playtesting; Guven and hispanorum; nickarcade for a security report; and the teams behind [Chimera](https://github.com/SnowyMouse/chimera) (SnowyMouse, Aerocatia, Cambidd; its Lua scripting by JerryBrick, its Lua HUD and menu functions by JerryBrick and Sledmine), [OpenSauce](https://github.com/HaloMods/OpenSauce) (Kornner Studios), [reclaimer](https://github.com/Sigmmma/reclaimer) (Sigmmma), SPV3, HaloNet, the HAC2 map repository and [MacGamingMods](https://macgamingmods.com).
 
@@ -182,6 +182,9 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
   [chestahh](https://github.com/chestahh), originally developed for
   [GulchCE](https://github.com/chestahh/GulchCE). [Original OpenCE port](https://github.com/chestahh/GulchCE/tree/035f47bb8fc682675456323dbb3095b506502ec6).
   Used under GPL-3.0-or-later; our changes are in the git history.
+- Stencil shadows after V (Scarlet-Noble)'s
+  [Halo 2 Enhanced](https://github.com/Scarlet-Noble/halo2-enhanced); shadow
+  volume method after id Software's Doom 3 source (GPL).
 - The profile cards on SELECT PROFILE are based on work by
   [chestahh](https://github.com/chestahh) (OpenCE), relicensed GPL-3 by him.
 - Headhunter and other work by GuvenHuso and chester from OpenCE are used
@@ -195,11 +198,14 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
   (`port/assets/buttons_hd`); not under our license. Controller button icons
   by snapchipper (CC0). The Duke's Dark Gems buttons by saulob and MrBruh,
   from OpenCE before its license change (CC0), by way of OpenH1
-  (`port/assets/buttons_dark`).
+  (`port/assets/buttons_dark`). The Xbox 360 and Xbox Slim buttons are
+  chester's redraws from OpenCE, used under GPL-3.0 with his permission
+  (`port/assets/buttons_360`).
 - Grifball: SlappyThePirate's "Grifball Beta" court, used with credit; the
   map isn't included.
-- Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Newtown by
-  Roger White), Overpass, Noto Sans and Hack (SIL OFL, public domain, MIT);
+- Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Halo Classic
+  Title by Aaron Summers, brought in by OpenRift), Overpass, Noto Sans and
+  Hack (SIL OFL, CC0, MIT);
   Kenney's Input Prompts (CC0).
 - Platform logos from [Simple Icons](https://simpleicons.org) (CC0) and
   Wikimedia Commons; the names and logos are their holders' trademarks, used

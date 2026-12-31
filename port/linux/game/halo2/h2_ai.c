@@ -172,6 +172,7 @@ heap's, not the C heap's - h2_build_heap.h) */
 #define H2_BUILD_HEAP_WRAP
 #include "h2_build_heap.h"
 #include "h2_dialogue.h"
+#include "title_rules.h"
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
@@ -8218,6 +8219,10 @@ H2_ALIGN boolean h2_ai_object_cannot_die(
 {
 	short i;
 
+	/* (the level's title's own: Halo 3's scripts' ai_cannot_die and object_cannot_die, h3_campaign.c) */
+	if (title_rules()->object_cannot_die)
+		return title_rules()->object_cannot_die(object_index);
+
 	for (i = 0; i < rt.cannot_die_count; i++)
 	{
 		if (rt.cannot_die[i] == object_index)
@@ -9528,9 +9533,10 @@ static struct
 	real delay, decay;   /* seconds */
 } h2_glow[H2_GLOW_OBJECTS];
 
-/* the character's current damage decay (delay, time) of an object's actor,
-FALSE when none drives it */
-static boolean h2_glow_character_decay(long object_index, real *delay, real *decay)
+/* the vitality block of the Halo 2 character that drives an object (the first up its parents that has one), its
+address in the level's cache; 0 when none drives it. Halo 2: kirklandsig/halo2-decompiled
+src/character_tag_accessors.cpp character_vitality_settings_get @0x1e4a10 */
+static unsigned long h2_character_vitality_block(long object_index, struct h2_cache **cache_out)
 {
 	struct object_datum *object = object_try_and_get(object_index);
 	struct h2_cache *cache = h2_scripts_cache();
@@ -9539,15 +9545,15 @@ static boolean h2_glow_character_decay(long object_index, real *delay, real *dec
 	long at, depth;
 
 	if (!object || !cache || !TEST_FLAG(_object_mask_unit, object->object.type))
-		return FALSE;
+		return 0;
 	if (((struct unit_datum *)object)->unit.actor_index == NONE || !rt.loaded)
-		return FALSE;
+		return 0;
 	actor = actor_get(((struct unit_datum *)object)->unit.actor_index);
 	if (actor->meta.variant_definition_index == NONE)
-		return FALSE;
+		return 0;
 	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
 	if (variant->unused[0] != H2F_MARK)
-		return FALSE;
+		return 0;
 	for (at = (long)variant->unused[1], depth = 0; at != NONE && depth < MAXIMUM_INHERITANCE; depth++)
 	{
 		struct h2_cache_tag t;
@@ -9558,13 +9564,45 @@ static boolean h2_glow_character_decay(long object_index, real *delay, real *dec
 			break;
 		if (h2_cache_block(cache, t.address + H2C_VITALITY, H2C_VITALITY_SIZE, &count, &elements) && count > 0)
 		{
-			*delay = readf(cache, elements + 0x30);
-			*decay = readf(cache, elements + 0x34);
-			return TRUE;
+			*cache_out = cache;
+			return elements;
 		}
 		at = h2_cache_reference(cache, t.address + H2C_PARENT);
 	}
-	return FALSE;
+	return 0;
+}
+
+/* (h2_damage.c) the block's body recharge limit (0x14), body and shield stun times (0x40, 0x48) and recharge rates
+(0x68, 0x6C). Halo 2: kirklandsig/halo2-decompiled include/character_tag_accessors.h s_character_vitality_settings */
+H2_ALIGN boolean h2_ai_character_vitality(
+	long object_index,
+	struct h2_character_vitality *vitality)
+{
+	struct h2_cache *cache = NULL;
+	unsigned long elements = h2_character_vitality_block(object_index, &cache);
+
+	if (!elements)
+		return FALSE;
+	vitality->body_recharge_limit = readf(cache, elements + 0x14);
+	vitality->body_stun_time = readf(cache, elements + 0x40);
+	vitality->shield_stun_time = readf(cache, elements + 0x48);
+	vitality->body_recharge_rate = readf(cache, elements + 0x68);
+	vitality->shield_recharge_rate = readf(cache, elements + 0x6C);
+	return TRUE;
+}
+
+/* the character's current damage decay (delay, time) of an object's actor,
+FALSE when none drives it */
+static boolean h2_glow_character_decay(long object_index, real *delay, real *decay)
+{
+	struct h2_cache *cache = NULL;
+	unsigned long elements = h2_character_vitality_block(object_index, &cache);
+
+	if (!elements)
+		return FALSE;
+	*delay = readf(cache, elements + 0x30);
+	*decay = readf(cache, elements + 0x34);
+	return TRUE;
 }
 
 static real h2_glow_now(long slot)

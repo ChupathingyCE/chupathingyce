@@ -1,8 +1,12 @@
-/* Not yet confirmed against the original game: the rules listed here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* The motion sensor's moving rule here is checked against Kirk's Halo 2
+decompilation (Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus
+and contributors) and matches it: menus_and_screens/hud/radar_blips.cpp:228
+motion_sensor_object_moving @0x1a1d55 (vertical speed x0.33, a player's unit
+at 1.05 x the globals' crouched forward speed, others the HUD's minimum;
+radar_blips.cpp:52-53). The other rules listed here are not yet checked
+against it; each is kept as it is until it is, or until it is observed -
+the real game (MCC, or the H2EK's tag test run as a program) against this
+port on the retail maps.
   - the score display: the charge meter ("player is arming bomb": the
         bomb's arming or a territory's taking) and the Territories bars,
         each in its holder's (else contender's) team colour, filled to its
@@ -82,6 +86,9 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_font.h"
 #include "h2_rules.h"
 #include "h2_heap.h"
+#include "h2_sound.h"
+#include "sound/game_sound.h"
+#include "sound/sound_manager.h"
 #include "../host_rules.h"
 #include "../late_join.h"
 
@@ -2579,6 +2586,96 @@ int h2_hud_event_text(int event, wchar_t const *cause, wchar_t const *effect, wc
 	return TRUE;
 }
 
+/* ---------- the aimed player's name */
+
+/* Halo 2 fades the name over the player its viewer aims at: in over a quarter
+second (256 steps, 34 a tick); when the aim leaves him for no one, out over a
+second (9 a tick), and when it moves to another player, out over a quarter
+second before the new name fades in. The name's opacity is that share to the
+power 1.9, dimmed by the target's camouflage. This engine drew it whole at once
+(and Halo CE's own count fades only the old centre-screen line).
+Halo 2: kirklandsig/halo2-decompiled menus_and_screens/hud/player_marker_activity.cpp:91
+player_name_update_target_fade @0x161f30 (k_name_switch_seconds 0.25,
+k_name_fade_full 256), game_rules/game_engine_shared_rules.cpp:3512
+player_name_get_opacity @0x159690 (k_label_fade_exponent 1.9); unchanged in the
+title updates (TU1 @0x161ec0 / @0x159620, TU2 @0x162140 / @0x1598a0, TU3
+@0x1635d0 / @0x15acd0). Not here: the name a dead viewer or a seated rider sees
+(Halo 2's death and seat timers). */
+
+#define H2_NAME_FADE_FULL 256
+
+static struct
+{
+	long viewer;
+	long target;
+	long opacity;
+} h2_name_fade[MAXIMUM_LOCAL_PLAYERS];
+
+static long h2_hud_name_slot(long viewer_player_index)
+{
+	struct player_datum *viewer = player_try_and_get(viewer_player_index);
+	long slot = viewer ? viewer->local_player_index : NONE;
+
+	if (slot < 0 || slot >= MAXIMUM_LOCAL_PLAYERS)
+		return NONE;
+	if (h2_name_fade[slot].viewer != viewer_player_index)
+	{
+		h2_name_fade[slot].viewer = viewer_player_index;
+		h2_name_fade[slot].target = NONE;
+		h2_name_fade[slot].opacity = 0;
+	}
+	return slot;
+}
+
+/* (game_engine.c internal_rasterize_target_name, on the frame that counts a tick) */
+void h2_hud_aimed_name_tick(long viewer_player_index, long target_player_index)
+{
+	extern boolean h2_rules_level(void);
+	long slot, fast = (long)lroundf((real)H2_NAME_FADE_FULL / ((real)TICKS_PER_SECOND * 0.25f)),
+		slow = (long)lroundf((real)H2_NAME_FADE_FULL / (real)TICKS_PER_SECOND);
+
+	if (!h2_rules_level() || (slot = h2_hud_name_slot(viewer_player_index)) == NONE)
+		return;
+	if (h2_name_fade[slot].target != target_player_index)
+	{
+		if (h2_name_fade[slot].opacity > 0)
+			h2_name_fade[slot].opacity = MAX(h2_name_fade[slot].opacity - (target_player_index == NONE ? slow : fast), 0);
+		if (h2_name_fade[slot].opacity == 0)
+			h2_name_fade[slot].target = target_player_index;
+	}
+	else
+		h2_name_fade[slot].opacity = MIN(h2_name_fade[slot].opacity + fast, H2_NAME_FADE_FULL);
+	if (getenv("HALO_H2_NAME_FADE_LOG"))
+		platform_log("h2 name fade: tick %ld aimed %ld shown %ld opacity %ld/256 (drawn %.3f)", (long)game_time_get(),
+			target_player_index == NONE ? -1L : (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(target_player_index),
+			h2_name_fade[slot].target == NONE ? -1L : (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_name_fade[slot].target),
+			h2_name_fade[slot].opacity, powf((real)h2_name_fade[slot].opacity * (1.0f / H2_NAME_FADE_FULL), 1.9f));
+}
+
+/* (game_engine.c, each frame) TRUE on a Halo 2 level: its aimed name drawn
+here, faded (or none) */
+boolean h2_hud_aimed_name_draw(long viewer_player_index)
+{
+	extern boolean h2_rules_level(void);
+	extern boolean hud_h2_draw_aimed_player_name_faded(long player_index, real opacity);
+	struct player_datum *target;
+	long slot;
+	real opacity;
+
+	if (!h2_rules_level())
+		return FALSE;
+	if ((slot = h2_hud_name_slot(viewer_player_index)) == NONE || h2_name_fade[slot].target == NONE ||
+		h2_name_fade[slot].opacity <= 0 || !(target = player_try_and_get(h2_name_fade[slot].target)) || target->unit_index == NONE)
+	{
+		return TRUE;
+	}
+	opacity = powf((real)h2_name_fade[slot].opacity * (1.0f / H2_NAME_FADE_FULL), 1.9f);
+	opacity *= 1.0f - PIN(unit_get(target->unit_index)->unit.active_camouflage, 0.0f, 1.0f);
+	if (opacity > 0.0f)
+		hud_h2_draw_aimed_player_name_faded(h2_name_fade[slot].target, opacity);
+	return TRUE;
+}
+
 /* ---------- Halo 2's multiplayer events */
 
 /* Halo 2's multiplayer events, as its multiplayer globals list them (mulg,
@@ -3179,10 +3276,10 @@ static void h2_hud_mp_line(struct h2_hud_mp_event const *event, long cause_playe
 
 /* (motion_sensor.c) the slowest speed a player's unit moves at to show on
 a Halo 2 level's motion sensor, world units a tick: 1.05 times the globals'
-player information's sneak forward speed (a crouched walk shows not;
-not yet confirmed: a biped or
-vehicle with a player against the globals' 0x134 block's +0x3C times 1.05,
-others against the HUD globals' minimum). FALSE: not a Halo 2 level or none
+player information's sneak forward speed (a crouched walk shows not; a
+unit with a player against the globals' 0x134 block's +0x3C times 1.05,
+others against the HUD globals' minimum: Halo 2: kirklandsig/halo2-decompiled
+menus_and_screens/hud/radar_blips.cpp:228 motion_sensor_object_moving @0x1a1d55). FALSE: not a Halo 2 level or none
 read */
 int h2_hud_motion_sensor_player_speed(real *per_tick)
 {
@@ -3725,6 +3822,14 @@ boolean h2_hud_kill_told(long killing_player_index, long killing_object_index, l
 			h2_medals_player_killed(killing_player_index, dead_player_index, friendly_fire,
 				killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0,
 				dead_unit ? dead_unit->unit.last_damage_category : 0);
+		if (!getenv("HALO_H2_NO_MEDAL_COUNTS"))
+			h2_medals_kill_extras(killing_player_index, dead_player_index, friendly_fire, victim_spree);
+	}
+	/* (Halo 2's betrayal boot, the host's: h2_betrayal.c) */
+	{
+		extern void h2_betrayal_player_killed(long, long, boolean);
+
+		h2_betrayal_player_killed(killing_player_index, dead_player_index, friendly_fire);
 	}
 	h2_hud_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire,
 		killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0, victim_spree);
@@ -4039,6 +4144,45 @@ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
 		return FALSE;
 	}
 	h2_hud_prompt_player = local_player_index;
+	/* (a Halo 3 level: the switch the player stands at, with nothing else to take - its control's own words, its button
+	token, U+E445, the action button's key) */
+	if (player->action_object_index == NONE)
+	{
+		boolean h3_level_direct_loaded(void);
+		boolean h3_campaign_control_prompt(long unit_index, char *out, long size);
+		char words[96];
+
+		if (h3_level_direct_loaded() && h3_campaign_control_prompt(player->unit_index, words, sizeof(words)))
+		{
+			unsigned char const *p = (unsigned char const *)words;
+			long n = 0;
+
+			out = tails[local_player_index];
+			while (*p && n < 240)
+			{
+				unsigned long c = *p++;
+
+				if (c >= 0xE0 && p[0] && p[1])
+					c = ((c & 0x0F) << 12) | ((unsigned long)(p[0] & 0x3F) << 6) | (p[1] & 0x3F), p += 2;
+				else if (c >= 0xC0 && p[0])
+					c = ((c & 0x1F) << 6) | (p[0] & 0x3F), p += 1;
+				if (c == 0xE445)
+				{
+					out[n] = 0;
+					h2_hud_ascii_append(out, 256, "%action");
+					while (out[n])
+						n++;
+				}
+				else
+					out[n++] = (wchar_t)c;
+			}
+			out[n] = 0;
+			h2_hud_prompt_keys(local_player_index, out, 256);
+			hud_enable_custom_state_message(local_player_index, TRUE);
+			hud_set_state_text(local_player_index, out);
+			return TRUE;
+		}
+	}
 	object_index = player->action_object_index;
 	switch (player->action_result)
 	{
@@ -4315,18 +4459,20 @@ static void h2_hud_draw_huds(short local_player_index, struct h2_hud_state *stat
 		{
 			boolean lockable, locking, locked;
 			long target_index;
+			real_point3d target_point;
 			struct object_datum *target;
 
 			state->weapon &= ~(0x100 | 0x200 | 0x400);
 			state->lock_on_screen = FALSE;
-			if (h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &state->lock_fraction, &target_index))
+			if (h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &state->lock_fraction, &target_index, &target_point))
 			{
 				state->weapon |= (lockable ? 0x100 : 0) | (locking ? 0x200 : 0) | (locked ? 0x400 : 0);
-				if (target_index != NONE && (target = object_try_and_get_and_verify_type(target_index, _object_mask_all)) != NULL)
+				/* (the lock's mark follows the target while locking and locked, Kirk's new_hud_anchors.cpp) */
+				if ((locking || locked) && target_index != NONE && (target = object_try_and_get_and_verify_type(target_index, _object_mask_all)) != NULL)
 				{
 					real_point2d screen;
 
-					if (render_camera_world_to_screen(&render.camera, &render.frustum, &target->object.bounding_sphere_center, &screen))
+					if (render_camera_world_to_screen(&render.camera, &render.frustum, &target_point, &screen))
 					{
 						state->lock_on_screen = TRUE;
 						state->lock_point[0] = screen.x - (real)render.camera.viewport_bounds.x0;
@@ -5435,4 +5581,486 @@ char const *h2_hud_word(char const *id)
 			return h2_hud.words[k].text;
 	}
 	return NULL;
+}
+
+/* ---------- the motion sensor's samples */
+
+extern unsigned long halo_scenario_generation;
+
+/* Halo 2 samples its motion sensor every tick: each tick its list of the
+players' units is made again and a new sample taken of every listed object
+that shows (its place, its moving test), so a blip moves each tick. Its list
+of the other units (the AI, a vehicle no player drives), alive and within 1.5
+times the sensor's range of a local player's eye, not counting height, is made
+again only when its half second's count runs out (15 ticks, then a 16th tick's
+remake). This engine took a whole new scan only every 15 ticks and showed the
+last one between them: a moving blip stepped every half second.
+Halo 2: kirklandsig/halo2-decompiled menus_and_screens/hud/radar_blips.cpp:859
+motion_sensor_sample_players @0x1a22b4, motion_sensor_update_player_units
+@0x1a2336, motion_sensor_update_other_objects @0x1a2505 (k_sensor_search_interval_seconds
+0.5, k_sensor_search_range_scale 1.5), motion_sensor_object_valid @0x1a2084,
+motion_sensor_build_sample @0x1a264e; unchanged in the title updates (TU1
+@0x1a22a4, TU2 @0x1a3e64, TU3 @0x1a5c14). */
+
+#define H2_SENSOR_OTHER_MAXIMUM 256
+
+static struct
+{
+	long generation;
+	long scenario;
+	long countdown;
+	long count;
+	long objects[H2_SENSOR_OTHER_MAXIMUM];
+} h2_sensor_list = { -1, NONE, 0, 0 };
+
+static boolean h2_hud_sensor_level(void)
+{
+	extern boolean h2_rules_level(void);
+
+	return h2_rules_level() && h2_hud_motion_sensor(NULL, NULL);
+}
+
+/* the other units' list made again: every living unit without a player within
+1.5 times the range of a local player's eye, height not counted */
+static void h2_hud_sensor_list_make(void)
+{
+	real_point3d eyes[MAXIMUM_LOCAL_PLAYERS];
+	short eye_count = 0, local_player_index, k;
+	real range = 0.0f, reach_squared;
+	struct object_iterator iterator;
+
+	h2_hud_motion_sensor(&range, NULL);
+	reach_squared = range * 1.5f * range * 1.5f;
+	for (local_player_index = local_player_get_next(NONE); local_player_index != NONE;
+		local_player_index = local_player_get_next(local_player_index))
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+		long unit_index = player_index != NONE ? player_get(player_index)->unit_index : NONE;
+
+		if (unit_index != NONE && eye_count < MAXIMUM_LOCAL_PLAYERS)
+			unit_get_camera_position(unit_index, &eyes[eye_count++]);
+	}
+	h2_sensor_list.count = 0;
+	object_iterator_new(&iterator, _object_mask_unit, TRUE);
+	while (object_iterator_next(&iterator) && h2_sensor_list.count < H2_SENSOR_OTHER_MAXIMUM)
+	{
+		struct unit_datum *unit = unit_get(iterator.index);
+		real_point3d center;
+		real radius;
+
+		if (unit->unit.player_index != NONE || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+			continue;
+		object_get_bounding_sphere(iterator.index, &center, &radius);
+		for (k = 0; k < eye_count; k++)
+		{
+			real di = center.x - eyes[k].x, dj = center.y - eyes[k].y;
+
+			if (di * di + dj * dj <= reach_squared)
+			{
+				h2_sensor_list.objects[h2_sensor_list.count++] = iterator.index;
+				break;
+			}
+		}
+	}
+}
+
+/* (motion_sensor.c motion_sensor_update, each tick) TRUE on a Halo 2 level: a
+new sample this tick; the other units' list made again when its count runs out */
+boolean h2_hud_motion_sensor_every_tick(long game_time)
+{
+	(void)game_time;
+	if (!h2_hud_sensor_level())
+		return FALSE;
+	if (h2_sensor_list.generation != (long)halo_scenario_generation || h2_sensor_list.scenario != global_scenario_index)
+	{
+		h2_sensor_list.generation = (long)halo_scenario_generation;
+		h2_sensor_list.scenario = global_scenario_index;
+		h2_sensor_list.countdown = 0;
+	}
+	if (h2_sensor_list.countdown == 0)
+	{
+		h2_hud_sensor_list_make();
+		h2_sensor_list.countdown = 15;
+	}
+	else
+		h2_sensor_list.countdown--;
+	if (getenv("HALO_H2_SENSOR_LOG"))
+		platform_log("h2 sensor: tick %ld sample; other units listed %ld (next list in %ld ticks)", game_time,
+			(long)h2_sensor_list.count, (long)h2_sensor_list.countdown);
+	return TRUE;
+}
+
+/* (motion_sensor.c's scan) whether a unit may take a blip: a player's unit
+always (its list is made each tick), any other only when the last half
+second's list has it. TRUE off a Halo 2 level */
+boolean h2_hud_motion_sensor_listed(long object_index)
+{
+	struct unit_datum *unit;
+	long k;
+
+	if (!h2_hud_sensor_level())
+		return TRUE;
+	unit = unit_get(object_index);
+	if (unit->unit.player_index != NONE)
+		return TRUE;
+	for (k = 0; k < h2_sensor_list.count; k++)
+	{
+		if (h2_sensor_list.objects[k] == object_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (motion_sensor.c's should_draw_object) a unit firing the weapon in its left
+hand shows on a Halo 2 level's sensor standing still, as one firing its right
+one does: Halo 2 shows a unit holding its primary or its offhand fire. Here a
+dual wielder's left trigger is its grenade button (h2_dual_wield.c), which
+starts no throw, so it showed not.
+Halo 2: kirklandsig/halo2-decompiled menus_and_screens/hud/radar_blips.cpp:443
+motion_sensor_object_visible @0x1a20e6 (k_sensor_fire_mask: primary fire held
+and offhand primary fire); unchanged in TU1 @0x1a20d6, TU2 @0x1a3c96, TU3
+@0x1a5a46 */
+boolean h2_hud_motion_sensor_offhand_fire(long object_index)
+{
+	struct unit_datum *unit;
+
+	if (!h2_hud_sensor_level())
+		return FALSE;
+	unit = unit_get(object_index);
+	return TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) && dual_wield_left_weapon(object_index) != NONE;
+}
+
+/* ---------- the HUD's warning sounds
+
+Halo 2's HUD starts and stops the warning sounds of its HUD globals
+(ui\hud\default's "sounds": the shield recharging, falling, low and empty,
+the rocket launcher locking on and locked) each tick, for each local player
+with sounds of their own. From kirklandsig/halo2-decompiled 4efae55:
+
+- hud_tick_all_players @0x1917b2 (src/hud.cpp:62) runs new_hud_update
+  @0x1391ed (src/new_hud_state_and_layouts.cpp:1320) once a tick: each
+  active local player's new_hud_update_local_player @0x13a838 (:1236), then
+  for every user that is not active the sounds told none (flags 0), which
+  ends their loops.
+- new_hud_update_warning_sounds @0x13a720 (:167) makes the flags (:87): 0x1
+  the shield recharging (the unit's recharging vitality flag), 0x2 falling
+  (the HUD's shown shield above the unit's: it holds the old level 0.5 s
+  after a drop, :1266), 0x4 low (below 0.25 and above 0), 0x8 empty (0),
+  0x100 the primary weapon locking on, 0x200 it has its target locked. Only
+  for a living unit (not body depleted, body above 0), outside cutscenes,
+  with a shown shield and a game that gives the player shields; the lock's
+  flags too. A multiplayer game drops "falling" at a shield of 1 or more.
+- new_hud_apply_sound_flags @0x22beb5 (src/new_hud_bitmap_and_sound.cpp:106)
+  takes each sound of the block whose flags meet: a sound is played
+  unspatialized at the entry's scale when it is not playing yet (a new
+  trigger: the old one faded out first), a looping sound created
+  unattached at the scale when it has none; a sound whose flags no longer
+  meet has its loop asked to stop. Each user keeps its own sounds
+  (s_new_hud_user::warning_sound_indices, include/hud_status.h:370), so
+  split screen players each hear theirs, unspatialized, as on the Xbox.
+- new_hud_is_alternate_style @0x22acb4 (src/new_hud_player_style.cpp:21):
+  the second style's sounds (the entry's alternate) for the Elite's
+  player models. Here: a player whose unit is an Elite (as its tint).
+
+The block's sounds are made the level's at the load (h2_sound.c). This
+engine has no fade out for an impulse sound: one started again while its
+last plays stops that one. */
+
+enum
+{
+	H2_HUD_SOUND_SHIELD_RECHARGING = 1 << 0,
+	H2_HUD_SOUND_SHIELD_FALLING = 1 << 1,
+	H2_HUD_SOUND_SHIELD_LOW = 1 << 2,
+	H2_HUD_SOUND_SHIELD_EMPTY = 1 << 3,
+	H2_HUD_SOUND_LOCKING_ON = 1 << 8,
+	H2_HUD_SOUND_TARGET_LOCKED = 1 << 9
+};
+/* (Kirk's k_low_shield_sound_fraction, k_shield_drop_hold_seconds and
+k_shield_fade_out_seconds, src/new_hud_state_and_layouts.cpp:75) */
+#define H2_HUD_LOW_SHIELD_SOUND_FRACTION 0.25f
+#define H2_HUD_SHIELD_DROP_HOLD_SECONDS 0.5f
+#define H2_HUD_SHIELD_FADE_OUT_SECONDS 1.0f
+#define H2_HUD_NO_SHOWN_SHIELD (-1.0f)
+
+static struct
+{
+	/* (the load or revert last seen: the looping sounds the game state put
+	back are not these handles') */
+	unsigned long revert_count;
+	long last_tick;
+	boolean started;
+	struct
+	{
+		long sounds[H2_SOUND_HUD_SOUNDS];
+		unsigned long playing;
+		int style;
+		real shown_shield;
+		real shield_fade_time;
+		long shield_update_time;
+	} users[MAXIMUM_LOCAL_PLAYERS];
+} h2_hud_sound_state;
+
+static boolean h2_hud_sound_log(void)
+{
+	static int log = -1;
+
+	if (log < 0)
+		log = getenv("HALO_H2_HUD_SOUND_LOG") && atoi(getenv("HALO_H2_HUD_SOUND_LOG")) ? 1 : 0;
+	return log != 0;
+}
+
+/* every user's sounds forgotten: no handle to any (at a level's start, or
+after a game state load put back the looping sounds of its own time - those
+of the HUD's tags are asked to stop, and start again as the flags ask) */
+static void h2_hud_sounds_forget(boolean stop_loops)
+{
+	long game_sound_port_stop_unattached_loops(long definition_index);
+	long u, i;
+
+	if (stop_loops)
+	{
+		long count = h2_sound_hud_sound_count(), stopped = 0;
+
+		for (i = 0; i < count; i++)
+		{
+			int style;
+
+			for (style = 0; style < 2; style++)
+			{
+				unsigned long flags;
+				real scale;
+				long tag_index;
+				boolean looping;
+
+				if (h2_sound_hud_sound(i, style, &flags, &scale, &tag_index, &looping) && looping && tag_index != NONE)
+					stopped += game_sound_port_stop_unattached_loops(tag_index);
+			}
+		}
+		if (h2_hud_sound_log())
+			platform_log("h2 hud sound: tick %ld: a game state load: %ld HUD loops it put back asked to stop", (long)game_time_get(), stopped);
+	}
+	for (u = 0; u < MAXIMUM_LOCAL_PLAYERS; u++)
+	{
+		for (i = 0; i < H2_SOUND_HUD_SOUNDS; i++)
+			h2_hud_sound_state.users[u].sounds[i] = NONE;
+		h2_hud_sound_state.users[u].playing = 0;
+		h2_hud_sound_state.users[u].style = 0;
+		h2_hud_sound_state.users[u].shown_shield = H2_HUD_NO_SHOWN_SHIELD;
+		h2_hud_sound_state.users[u].shield_fade_time = -1.0f;
+		h2_hud_sound_state.users[u].shield_update_time = NONE;
+	}
+}
+
+/* Kirk's new_hud_apply_sound_flags: a user's sounds started and stopped
+for the flags on now */
+static void h2_hud_sounds_apply(short user, unsigned long state)
+{
+	long count = h2_sound_hud_sound_count(), i;
+	int style = h2_hud_sound_state.users[user].style;
+	long *sounds = h2_hud_sound_state.users[user].sounds;
+	unsigned long *playing = &h2_hud_sound_state.users[user].playing;
+
+	for (i = 0; i < count && i < H2_SOUND_HUD_SOUNDS; i++)
+	{
+		unsigned long flags;
+		real scale;
+		long tag_index;
+		boolean looping;
+
+		if (!h2_sound_hud_sound(i, style, &flags, &scale, &tag_index, &looping))
+			continue;
+		if (flags & state)
+		{
+			if (tag_index != NONE)
+			{
+				if (!looping)
+				{
+					if (sounds[i] == NONE || !(*playing & (1UL << i)))
+					{
+						if (sounds[i] != NONE)
+							sound_stop_impulse(sounds[i]);
+						sounds[i] = unspatialized_impulse_sound_new(tag_index, scale);
+						if (h2_hud_sound_log())
+							platform_log("h2 hud sound: player %d tick %ld start %s (states %lx)", (int)user, (long)game_time_get(),
+								h2_sound_hud_sound_name(i, style), state);
+					}
+				}
+				else if (sounds[i] == NONE)
+				{
+					sounds[i] = unattached_looping_sound_start(tag_index, NONE, scale);
+					if (h2_hud_sound_log())
+						platform_log("h2 hud sound: player %d tick %ld start loop %s (states %lx)%s", (int)user, (long)game_time_get(),
+							h2_sound_hud_sound_name(i, style), state, sounds[i] == NONE ? ": NOT STARTED" : "");
+				}
+			}
+			*playing |= 1UL << i;
+		}
+		else if (sounds[i] != NONE)
+		{
+			if (looping)
+				unattached_looping_sound_stop(sounds[i]);
+			if (h2_hud_sound_log())
+				platform_log("h2 hud sound: player %d tick %ld %s %s (states %lx)", (int)user, (long)game_time_get(),
+					looping ? "stop loop" : "done with", h2_sound_hud_sound_name(i, style), state);
+			sounds[i] = NONE;
+			*playing &= ~(1UL << i);
+		}
+	}
+}
+
+/* Kirk's new_hud_update_warning_sounds: the flags of a user's unit now */
+static unsigned long h2_hud_sounds_flags(short user, long player_index, struct unit_datum const *unit)
+{
+	real shown = h2_hud_sound_state.users[user].shown_shield;
+	unsigned long flags = 0;
+
+	if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || !(unit->object.body_vitality > 0.0f) ||
+		cinematic_in_progress())
+	{
+		return 0;
+	}
+	if (shown != H2_HUD_NO_SHOWN_SHIELD && game_engine_has_shield(player_index))
+	{
+		real shield = unit->object.shield_vitality;
+		long weapon_index = unit->unit.current_weapon_index != NONE ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+		boolean lockable = FALSE, locking = FALSE, locked = FALSE;
+		real fraction;
+		long target_index;
+		real_point3d target_point;
+
+		if (TEST_FLAG(unit->object.damage_flags, _object_shield_charging_bit))
+			flags |= H2_HUD_SOUND_SHIELD_RECHARGING;
+		if (shown > shield)
+			flags |= H2_HUD_SOUND_SHIELD_FALLING;
+		if (shield < H2_HUD_LOW_SHIELD_SOUND_FRACTION && shield > 0.0f)
+			flags |= H2_HUD_SOUND_SHIELD_LOW;
+		if (shield == 0.0f)
+			flags |= H2_HUD_SOUND_SHIELD_EMPTY;
+		/* (the primary weapon's lock, as its HUD shows it: h2_projectiles.c) */
+		if (weapon_index != NONE && h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &fraction, &target_index, &target_point))
+		{
+			if (locking)
+				flags |= H2_HUD_SOUND_LOCKING_ON;
+			if (locked)
+				flags |= H2_HUD_SOUND_TARGET_LOCKED;
+		}
+	}
+	if (game_engine_running() && unit->object.shield_vitality >= 1.0f)
+		flags &= ~H2_HUD_SOUND_SHIELD_FALLING;
+	return flags;
+}
+
+/* the shown shield following the unit's (Kirk's new_hud_update_local_player,
+src/new_hud_state_and_layouts.cpp:1266): at once when it rises, after a
+0.5 s hold when it drops */
+static void h2_hud_sounds_shown_shield(short user, struct unit_datum const *unit)
+{
+	real *shown = &h2_hud_sound_state.users[user].shown_shield;
+	real *fade = &h2_hud_sound_state.users[user].shield_fade_time;
+	long *updated = &h2_hud_sound_state.users[user].shield_update_time;
+	long now = (long)game_time_get();
+	real shield;
+
+	if (!unit)
+		return;
+	shield = unit->object.shield_vitality;
+	if (*shown > shield)
+	{
+		if (*fade < 0.0f || *fade > H2_HUD_SHIELD_FADE_OUT_SECONDS)
+			*updated = now;
+		if (H2_HUD_SHIELD_DROP_HOLD_SECONDS > (real)(now - *updated) / (real)TICKS_PER_SECOND)
+			*fade = 0.0f;
+		else
+		{
+			*shown = shield;
+			*fade += (real)(now - *updated) / (real)TICKS_PER_SECOND;
+			*updated = now;
+		}
+	}
+	else
+	{
+		if (shield > *shown)
+		{
+			*shown = shield;
+			*fade = -1.0f;
+		}
+		else
+		{
+			*shown = shield;
+			if (*fade > 0.0f)
+				*fade += (real)(now - *updated) / (real)TICKS_PER_SECOND;
+		}
+		*updated = now;
+	}
+}
+
+/* (hud_unit.c, HALO2 hook) whether a Halo 2 level's HUD warning sounds
+play here: the stand-in unit HUD's own (Halo 1's rules for the same shield
+sounds, its stand-ins carrying Halo 2's) are then kept silent */
+boolean h2_hud_sounds_active(void)
+{
+	return h2_rules_level() && h2_sound_hud_sound_count() > 0;
+}
+
+/* (hud.c's hud_update, HALO2 hook: once a tick) a Halo 2 level's HUD
+warning sounds, Kirk's new_hud_update; nothing on any other level */
+void h2_hud_sounds_update(void)
+{
+	unsigned long revert_count;
+	unsigned long active = 0;
+	long now;
+	short user;
+
+	if (!h2_hud_sounds_active())
+	{
+		h2_hud_sound_state.started = FALSE;
+		return;
+	}
+	{
+		unsigned long game_state_port_revert_count(void);
+
+		revert_count = game_state_port_revert_count();
+	}
+	now = (long)game_time_get();
+	if (!h2_hud_sound_state.started)
+	{
+		h2_hud_sounds_forget(FALSE);
+		h2_hud_sound_state.started = TRUE;
+	}
+	else if (revert_count != h2_hud_sound_state.revert_count || now < h2_hud_sound_state.last_tick)
+	{
+		h2_hud_sounds_forget(TRUE);
+	}
+	h2_hud_sound_state.revert_count = revert_count;
+	h2_hud_sound_state.last_tick = now;
+	for (user = 0; user < MAXIMUM_LOCAL_PLAYERS; user++)
+	{
+		long player_index = local_player_get_player_index(user);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		long unit_index = player ? player->unit_index : NONE;
+		struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+
+		if (!player)
+			continue;
+		active |= 1UL << user;
+		if (unit)
+		{
+			char const *name = tag_get_name(unit->definition_index);
+			int style = name && (strstr(name, "elite") || strstr(name, "dervish")) ? 1 : 0;
+
+			/* (another style's sounds: the last style's end first) */
+			if (style != h2_hud_sound_state.users[user].style)
+			{
+				h2_hud_sounds_apply(user, 0);
+				h2_hud_sound_state.users[user].style = style;
+			}
+		}
+		h2_hud_sounds_apply(user, h2_hud_sounds_flags(user, player_index, unit));
+		h2_hud_sounds_shown_shield(user, unit);
+	}
+	for (user = 0; user < MAXIMUM_LOCAL_PLAYERS; user++)
+	{
+		if (!(active & (1UL << user)))
+			h2_hud_sounds_apply(user, 0);
+	}
 }

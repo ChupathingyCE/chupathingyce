@@ -11,8 +11,8 @@ You can turn each of these off on the setup screen's NETWORK tab, on the PRIVACY
 | Setting | Turns off |
 | --- | --- |
 | `report_joined_games = false` | Reports of games you join |
-| `report_events = false` | Match details of games you host |
-| `report_hosted_games = false` | All reports of games you host (they stay listed) |
+| `report_events = false` | Delta Stats of games you host (Halo 2 and Halo 3 full results still go with the carnage report) |
+| `report_hosted_games = false` | All reports of games you host, Halo 2 and Halo 3 full results included (they stay listed) |
 | `list_hosted_games = false` | Listing your hosted games, and their reports |
 
 The full list of what the site keeps is on [stats.chupathingy.org/delta#tracked](https://stats.chupathingy.org/delta#tracked).
@@ -25,7 +25,7 @@ To keep your address private, set `host_public = false` under `[network]` in `co
 
 ## Games you join
 
-Your service record is on [stats.chupathingy.org](https://stats.chupathingy.org), found by your name. Games you join count even when the host doesn't run Chupathingy: when an online game you joined ends, the game sends stats.chupathingy.org the scoreboard as your game saw it (your own line in full; everyone else's name, team, place, score, kills and deaths) with your player ID. Your copy also confirms your line in the host's report, which puts the game on your profile. To turn both off for games you join, set `report_joined_games = false` under `[network]` in `config.toml`.
+Your service record is on [stats.chupathingy.org](https://stats.chupathingy.org), found by your name. Games you join count even when the host doesn't run Chupathingy: when an online game you joined ends, the game sends stats.chupathingy.org the scoreboard as your game saw it (your own line in full; everyone else's name, team, place, score, kills and deaths) with your player ID. A host you joined by its address is named only by a one-way hash of that address, never the address. Your copy also confirms your line in the host's report, which puts the game on your profile. To turn both off for games you join, set `report_joined_games = false` under `[network]` in `config.toml`.
 
 On a console linked to a Delta profile, the game also claims your own line after each online game, hosted or joined: your name, team, score, kills and deaths, the game's name, map and length, signed by the console. That puts the game on your profile. `report_joined_games = false` turns this off as well.
 
@@ -33,7 +33,9 @@ If your Halo profile plays as a guest, your line is never claimed and your copy 
 
 ## Your verified name in games
 
-If your copy is linked to a Delta profile and you share it (SHARE MY PROFILE under Delta Profile > Privacy, or `share_profile`; off by default), you play under your profile's name, and other Delta players in the game see you as verified (with a small Delta mark on the scoreboard, unless they turned the mark off). To check that, your game sends the host your device certificate, and the host passes it to every Delta player in the game. It holds your account's player ID, your device's ID and its public key, your platform and your name. It never holds your address or any secret. OpenCE players see only your game name. To stop it, turn off sharing your profile.
+If your copy is signed in to a Delta profile, you play under your profile's name, and other Delta players in the game see you as verified (with a small Delta mark on the scoreboard, unless they turned the mark off), with your plate, the looks your profile unlocked and your badges. To check that, your game sends the host your device certificate, and the host passes it to every Delta player in the game. It holds your account's player ID, your device's ID and its public key, your platform and your name. It never holds your address or any secret. Your game also sends them your copy's player ID, so their games can show your profile's public card (your badges, emblem and clan tag). OpenCE players see only your game name. To stop it, sign out of Delta on this device, or play as a guest Halo profile.
+
+SHARE MY PROFILE (Delta Profile > Privacy) is whether your profile page and service record on the site are public. It's the site's "Public service record" switch, on unless you turn it off. Off: other people don't see your record on the site, and other players' games get no public card for you (your badges, emblem and clan tag); your verified name, plate and unlocks still show in games.
 
 ## Showing that you're playing
 
@@ -57,7 +59,7 @@ For each device the site keeps its device ID and public key, the copy it enrolle
 
 ## Games you host
 
-Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. In the Chupathingy menus, the PRIVACY page of Network Setup has `report_hosted_games` (HOSTED GAME STATS), `report_events` (DELTA STATS) and `report_joined_games` (JOINED GAME STATS). The setup screen's Network tab has those and `list_hosted_games` as LIST MY GAMES.
+Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent, and so are Halo 2 and Halo 3 games' full results, which travel with it. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. In the Chupathingy menus, the PRIVACY page of Network Setup has `report_hosted_games` (HOSTED GAME STATS), `report_events` (DELTA STATS) and `report_joined_games` (JOINED GAME STATS). The setup screen's Network tab has those and `list_hosted_games` as LIST MY GAMES.
 
 ## Voice chat
 

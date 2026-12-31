@@ -1,0 +1,42 @@
+diff --git a/src/bgfx.cpp b/src/bgfx.cpp
+--- a/src/bgfx.cpp
++++ b/src/bgfx.cpp
+@@ -61,6 +61,15 @@
+ extern "C" int bgfx_vk_swapchains_made;
+ int bgfx_vk_swapchains_made = 0;
+ 
++// The window's swapchain as last made: its image count and present mode
++// (VkPresentModeKHR), read by the application for its log line, which says
++// how deep the queue of frames to the display is (it declares the same
++// variables).
++extern "C" int bgfx_vk_swapchain_images;
++int bgfx_vk_swapchain_images = 0;
++extern "C" int bgfx_vk_swapchain_present_mode;
++int bgfx_vk_swapchain_present_mode = -1;
++
+ // Whether readTexture waits for the GPU at once, as upstream does, rather
+ // than leaving the copy to be read at the end of the next frame's submit
+ // (Metal and Vulkan: renderer_mtl.cpp, renderer_vk.cpp). Set by the
+diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
+--- a/src/renderer_vk.cpp
++++ b/src/renderer_vk.cpp
+@@ -149,6 +149,9 @@
+ 
+ 	// (the game's, tools/bgfx-patches/0011: each swapchain made, counted)
+ 	extern "C" int bgfx_vk_swapchains_made;
++	// (the game's, tools/bgfx-patches/0013: the last swapchain's images and present mode)
++	extern "C" int bgfx_vk_swapchain_images;
++	extern "C" int bgfx_vk_swapchain_present_mode;
+ 
+ 	struct PresentMode
+ 	{
+@@ -11521,6 +11524,9 @@
+ 			, BX_COUNTOF(m_backBufferColorImage)
+ 			);
+ 
++		bgfx_vk_swapchain_images       = int(m_numSwapChainImages);
++		bgfx_vk_swapchain_present_mode = int(m_sci.presentMode);
++
+ 		setDebugObjectName(device, m_swapChain, "m_swapChain");
+ 
+ 		if (m_numSwapChainImages < m_sci.minImageCount)

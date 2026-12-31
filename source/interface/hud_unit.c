@@ -539,6 +539,8 @@ void hud_play_unit_sounds(
 					}
 				}
 
+				HALO2({ boolean h3_level_direct_loaded(void); boolean h3_sound1_hud_sounds(long, unsigned long); /* port: on a Halo 3 level the shield states play the sounds of Halo 3's own HUD globals (h3_sound1.c), the stand-in HUD's own then none */ if (h3_level_direct_loaded() && h3_sound1_hud_sounds(unit_index, sound_flags)) sound_flags = 0; })
+				HALO2({ boolean h2_hud_sounds_active(void); /* port: on a Halo 2 level the HUD globals' own warning sounds play, by Halo 2's rules (h2_hud.c), the stand-in HUD's then none */ if (h2_hud_sounds_active()) sound_flags = 0; })
 				hud_play_sound(
 					player->local_player_index,
 					sound_flags,
