@@ -542,6 +542,7 @@ port/linux/game/halo3/h3_account.c                                  modes/halo3 
 port/linux/game/halo3/h3_spartan.c                                  modes/halo3       halo2
 port/linux/game/halo3/h3_spec_ai.c                                  modes/halo3       halo2
 port/linux/game/halo3/h3_spec_ai3.c                                 modes/halo3       halo2
+port/linux/game/halo3/h3_spec_melee.c                               modes/halo3       halo2
 port/linux/game/halo3/h3_spec_physics.c                             modes/halo3       halo2
 port/linux/game/halo3/h3_spec_player.c                              modes/halo3       halo2
 port/linux/game/halo3/h3_spec_rules.c                               modes/halo3       halo2

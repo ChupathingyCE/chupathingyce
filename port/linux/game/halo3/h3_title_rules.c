@@ -18,6 +18,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "h3_damage_response.h"
 #include "h3_medals.h"
 #include "h3_results.h"
+#include "h3_spec_melee.h"
 #include "h3_title_rules.h"
 
 /* (h2_territories.c) the territory's taker captured it: territories_captures */
@@ -59,4 +60,22 @@ struct title_rules const h3_title_rules =
 	/* (weapon_barrel_create_projectiles, weapons.cpp @0x34eba0: a barrel
 	flagged so fires its markers in turn) */
 	.guns_stagger = TRUE,
+
+	/* melee (h3_spec_melee.c) */
+	.melee_lunges = h3_spec_melee_lunges,
+	.melee_striker_measure = h3_spec_melee_striker_measure,
+	.melee_reachable = h3_spec_melee_reachable,
+	.melee_target_better = h3_spec_melee_target_better,
+	.lunge_turn = h3_spec_melee_lunge_turn,
+	.lunge_start = h3_spec_melee_lunge_start,
+	.lunge_update = h3_spec_melee_lunge_step,
+	.melee_blow_target = h3_spec_melee_blow_target,
+
+	/* the energy sword and the gravity hammer (h3_spec_melee.c) */
+	.sword_lunges = TRUE,
+	.sword_lunge_range = h3_spec_sword_lunge_range,
+	.sword_plain_strike = h3_spec_sword_plain_strike,
+	.sword_swing_alone = h3_spec_sword_swing_alone,
+	.sword_dash_ticks = h3_spec_sword_dash_ticks,
+	.sword_blow_blast = h3_spec_sword_blow_blast,
 };
