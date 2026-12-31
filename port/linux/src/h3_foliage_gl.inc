@@ -16,7 +16,7 @@ vertex's turned offset from the placement's origin (no mesh normal). The frame p
 exposes it as every level surface.
 */
 
-#include "../game/halo2/h3_foliage.h"
+#include "../game/halo3/h3_foliage.h"
 
 /* (GL 4.2's instancing, not in gl.h's table: looked up once here, through SDL as gl_functions.c does) */
 extern void (*SDL_GL_GetProcAddress(char const *proc))(void);

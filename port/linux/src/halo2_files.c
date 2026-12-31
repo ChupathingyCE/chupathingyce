@@ -4,7 +4,7 @@ HALO2_FILES.C
 Where the player's own Halo 2 files are, for Halo 2 mode
 (port/linux/game/halo2_mode.c), and Halo 3's for Halo 3 mode. Halo 3: ODST's
 too: its maps are Halo 3's engine's (the same cache files, a few tag layouts
-apart: port/linux/game/halo2/h3_level.c), so with ODST's id picked Halo 3
+apart: port/linux/game/halo3/h3_level.c), so with ODST's id picked Halo 3
 mode plays them, and halo3_files_folder gives ODST's folder.
 
 Two places, in this order:
@@ -261,7 +261,12 @@ static int holds_maps(int game, const char *folder, char *why, size_t why_size)
 			snprintf(why, why_size, "its shared.map is not %s's", game_titles[game]);
 		return 0;
 	}
+	/* (with configure.py --reach and HALO_REACH=1: a folder of Reach's maps has none of Halo 3's levels) */
+#ifdef HALO_REACH
+	if (game == 1 && !holds_halo3_level(folder) && !reach_mode())
+#else
 	if (game == 1 && !holds_halo3_level(folder))
+#endif
 	{
 		snprintf(why, why_size, "none of Halo 3's own levels");
 		return 0;

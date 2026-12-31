@@ -1,7 +1,7 @@
 /*
 H3_MATCH_TEST.C
 
-Halo 3's matchmaking lobby (port/linux/game/halo2/h3_match.c) over a fake
+Halo 3's matchmaking lobby (port/linux/game/halo3/h3_match.c) over a fake
 Guide: what the lobby shows in each state, which playlist is picked, the
 playlists' lines, and what START MATCHMAKING, B and help do. Built and run
 by tools/test_h3_match.py.
@@ -18,7 +18,7 @@ typedef int boolean;
 #define NONE -1
 #define HALO_GUIDE
 #include "../game/guide.h"
-#include "../game/halo2/h3_match.h"
+#include "../game/halo3/h3_match.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -39,7 +39,7 @@ struct fake_playlist
 
 static struct
 {
-	boolean online, signed_in, busy, found, joined, member, down, can_cancel, no_game, looking;
+	boolean online, signed_in, busy, found, joined, member, down, can_cancel, no_game, looking, battle_rifles;
 	struct fake_playlist playlists[4];
 	short count;
 	short searched;
@@ -166,6 +166,8 @@ boolean guide_match_found(char *map, int map_size, char *game_type, int game_typ
 	*joined = fake.found && fake.joined;
 	return fake.found;
 }
+
+boolean guide_match_battle_rifles(void) { return fake.found && fake.battle_rifles; }
 
 boolean guide_match_searching(char *playlist, int size, int *seconds, int *searching, boolean *looking, boolean *no_game)
 {
@@ -297,6 +299,10 @@ static void test_found(void)
 	fake.joined = TRUE;
 	h3_match_view(&view);
 	CHECK(!strcmp(view.status, "Game found: Slayer on Valhalla. Joined."));
+	/* (a battle rifle start says so) */
+	fake.battle_rifles = TRUE;
+	h3_match_view(&view);
+	CHECK(!strcmp(view.status, "Game found: Slayer on Valhalla, BR starts. Joined."));
 }
 
 static void test_cannot_search(void)

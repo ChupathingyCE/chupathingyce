@@ -7,7 +7,12 @@ this port on the retail maps.
         frame between the last and the first. Observe: Ivory Tower's
         elevator platforms in MCC: each rises a floor, holds, and the next
         is in its place with no sink back (this port: the same since the
-        rule; a wrap sank the platform through its rider). */
+        rule; a wrap sank the platform through its rider). The decomp
+        has it: c_animation_channel::set_frame_ratio, the frame (frames
+        - 1) x the ratio (kirklandsig/halo2-decompiled 4efae55,
+        src/animation_playback_sampling.cpp:325), from machine_tick's
+        position (src/machine_object_type.cpp:434). devices.c reads the
+        bit this writes. */
 
 /*
 H2_OBJANIM.C
@@ -25,7 +30,7 @@ How each piece becomes this engine's:
   (h2_level.c: a rigid section's node, a rigid-boned or skinned vertex's
   first node through the section's node map);
 - the position animation: decoded frame by frame (every codec: static 1,
-  full-frame 3 and 8, keyframed 4-7 interpolated as Halo 2 does between
+  full-frame 2, 3 and 8, keyframed 4-7 interpolated as Halo 2 does between
   keys), its nodes the model's by name, each rotation conjugated; written
   uncompressed as this engine's overlay (8-byte quaternions, float
   translations and scales), which its device code plays at position x
@@ -206,6 +211,11 @@ struct h2_objanim
 	boolean tracks_only;
 	short frame_count, h2_frame_count, codec;
 	boolean position_snaps;     /* (a looping position) no frame from its last to its first */
+	/* (the Halo 2 animation it was made from: its jmad and its place there,
+	written in the made animation's unused rotation words - h2_sound.c plays
+	its sound and effect events as the position crosses their frames) */
+	long h2_jmad;
+	short h2_index;
 	/* (64 bits: an object has up to H2_OBJANIM_MAXIMUM_NODES nodes, 44 -
 in 32 the shifts past bit 31 were undefined, and the frames' and defaults'
 sizes and their writing disagreed for The Great Journey's 33-node
@@ -370,6 +380,19 @@ H2_ALIGN static long flag_nodes(unsigned char const *flags, int bytes, long node
 	return n;
 }
 
+/* whether a codec 2 track set fits its block (h2_animation.c's
+uncompressed_tracks_fit) */
+H2_ALIGN static boolean uncompressed_tracks_fit(unsigned long offset, long count, unsigned long stride, unsigned long value_size,
+	long frames, unsigned long size)
+{
+	unsigned long long end;
+
+	if (count < 1)
+		return TRUE;
+	end = (unsigned long long)offset + (unsigned long long)(count - 1) * stride + (unsigned long long)frames * value_size;
+	return offset <= size && end <= size;
+}
+
 /* a codec block (size bytes at d) decoded into poses (frames x
 model_nodes) for the graph's nodes the flags (rotation, translation,
 scale: flag_bytes each) name, mapped to the model's by map; FALSE if it is
@@ -440,6 +463,64 @@ H2_ALIGN static boolean codec_decode(struct pose *poses, unsigned char *sets, sh
 				poses[f * model_nodes + node].scale = readf(d + soff + (i * n + (codec == 1 ? 0 : f)) * 4);
 			if (node != NONE)
 				sets[node] |= 4;
+		}
+		return TRUE;
+	}
+	/* codec 2, _uncompressed_animated_data_codec: h2_animation.c's
+	codec_decode_port says how (Kirk's animation_uncompressed_decoders.cpp:12-37) */
+	if (codec == 2)
+	{
+		unsigned long toff, soff, rstride, tstride, sstride;
+
+		if (size < 32)
+			return FALSE;
+		toff = read32(d + 12);
+		soff = read32(d + 16);
+		rstride = read32(d + 20);
+		tstride = read32(d + 24);
+		sstride = read32(d + 28);
+		if (!uncompressed_tracks_fit(32, nr, rstride, 16, frames, size) || !uncompressed_tracks_fit(toff, nt, tstride, 12, frames, size) ||
+			!uncompressed_tracks_fit(soff, ns, sstride, 4, frames, size))
+		{
+			return FALSE;
+		}
+		for (i = 0; i < nr; i++)
+		{
+			short node = map[rotated[i]];
+			int k;
+
+			if (node == NONE)
+				continue;
+			for (f = 0; f < frames; f++)
+			{
+				for (k = 0; k < 4; k++)
+					poses[f * model_nodes + node].rotation[k] = readf(d + 32 + rstride * (unsigned long)i + 16 * (unsigned long)f + 4 * k);
+			}
+			sets[node] |= 1;
+		}
+		for (i = 0; i < nt; i++)
+		{
+			short node = map[translated[i]];
+			int k;
+
+			if (node == NONE)
+				continue;
+			for (f = 0; f < frames; f++)
+			{
+				for (k = 0; k < 3; k++)
+					poses[f * model_nodes + node].translation[k] = readf(d + toff + tstride * (unsigned long)i + 12 * (unsigned long)f + 4 * k);
+			}
+			sets[node] |= 2;
+		}
+		for (i = 0; i < ns; i++)
+		{
+			short node = map[scaled[i]];
+
+			if (node == NONE)
+				continue;
+			for (f = 0; f < frames; f++)
+				poses[f * model_nodes + node].scale = readf(d + soff + sstride * (unsigned long)i + 4 * (unsigned long)f);
+			sets[node] |= 4;
 		}
 		return TRUE;
 	}
@@ -891,6 +972,8 @@ H2_ALIGN static boolean animation_make(struct h2_objanim *anim, struct h2_cache 
 	}
 	free(poses);
 	anim->animated = TRUE;
+	anim->h2_jmad = jmad;
+	anim->h2_index = (short)index;
 	return TRUE;
 }
 
@@ -1438,6 +1521,45 @@ H2_ALIGN long h2_objanim_sound(
 	return which >= 0 && which < NUMBER_OF_H2_OBJANIM_SOUNDS ? anim->sounds[which] : NONE;
 }
 
+H2_ALIGN long h2_objanim_animation_sound_tags(
+	struct h2_objanim const *anim,
+	struct h2_cache *cache,
+	long *tags,
+	long maximum)
+{
+	struct h2_cache_tag t;
+	long animation_count, sound_count, event_count, e, count = 0;
+	unsigned long animations, sounds, events, field;
+
+	/* (Halo 2's jmad: its sound entries at 0x14, 0xC each - the reference,
+	its flags at 8 -; an animation's sound events at MCC's 0x48, 8 bytes
+	each - the entry, the frame, the marker: Kirk's s_animation_sound_event,
+	animation_graph_lookups.h:118) */
+	if (!anim || !anim->animated || anim->h2_jmad == NONE || anim->h2_index < 0 ||
+		!h2_cache_tag_get(cache, anim->h2_jmad, &t) || t.group_tag != 'jmad' ||
+		!h2_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &animation_count, &animations) ||
+		anim->h2_index >= animation_count ||
+		!h2_cache_block(cache, t.address + 0x14, 0xC, &sound_count, &sounds) || sound_count < 1 ||
+		(field = h2_map_source_animation_field(cache, 0x48)) == 0xFFFFFFFFUL ||
+		!h2_cache_block(cache, animations + JMAD_ANIMATION_SIZE * (unsigned long)anim->h2_index + field, 8, &event_count, &events))
+	{
+		return 0;
+	}
+	for (e = 0; e < event_count && count < maximum; e++)
+	{
+		short reference = (short)(h2_cache_read32(cache, events + 8 * (unsigned long)e) & 0xFFFF);
+		long tag, k;
+
+		if (reference < 0 || reference >= sound_count || (tag = h2_cache_reference(cache, sounds + 0xC * (unsigned long)reference)) == NONE)
+			continue;
+		for (k = 0; k < count && tags[k] != tag; k++)
+			;
+		if (k == count)
+			tags[count++] = tag;
+	}
+	return count;
+}
+
 H2_ALIGN void h2_objanim_report(
 	struct h2_objanim const *anim,
 	struct h2_objanim_report *report)
@@ -1537,6 +1659,14 @@ H2_ALIGN unsigned long h2_objanim_write_graph(
 	write32(o + 0x70, (unsigned long)(anim->rotation_flags >> 32));
 	write32(o + 0x7C, (unsigned long)anim->scale_flags);
 	write32(o + 0x80, (unsigned long)(anim->scale_flags >> 32));
+	/* (the Halo 2 animation it was made from, in the unused rotation words:
+	the jmad's tag, then 'h2' and its place - h2_sound.c reads its events
+	from the map, h2_scripts.c's h2_device_animation_events plays them) */
+	if (anim->h2_jmad != NONE && anim->h2_index >= 0)
+	{
+		write32(o + 0x74, (unsigned long)anim->h2_jmad);
+		write32(o + 0x78, 0x68320000UL | ((unsigned long)anim->h2_index & 0xFFFF));
+	}
 	host->data(host->context, animations + 0x8C, anim->defaults, (unsigned long)anim->defaults_size);
 	host->data(host->context, animations + 0xA0, anim->frames, (unsigned long)anim->frames_size);
 	return host->failed(host->context) ? 0 : graph;

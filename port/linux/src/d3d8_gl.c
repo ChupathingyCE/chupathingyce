@@ -3752,7 +3752,7 @@ void WINAPI D3DDevice_SetTextureState_BumpEnv(DWORD stage, D3DTEXTURESTAGESTATET
 }
 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
-/* Halo 3 mode's substitutes (port/linux/game/halo2/h3_tex4.inc): a stage's texture header drawn from a texture
+/* Halo 3 mode's substitutes (port/linux/game/halo3/h3_tex4.inc): a stage's texture header drawn from a texture
 of the store instead (h3t4_stage_set), until another is set there (D3DDevice_SetTexture) */
 static struct
 {
@@ -8918,6 +8918,29 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 #endif
 		if (screenshot_every > 0 && !screenshot_window && device.frame % (unsigned long)screenshot_every == 0)
 			write_screenshot(back_buffer); HALO2({ extern char halo_screenshot_name[64]; if (halo_screenshot_name[0]) { char halo2_shot[72]; snprintf(halo2_shot, sizeof(halo2_shot), "%s_", halo_screenshot_name); draw_log_shot(halo_screenshot_name); halo_screenshot_name[0] = 0; glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0)); write_screenshot_from(halo2_shot, back_buffer->target.gl_width, back_buffer->target.gl_height, TRUE); } })
+#ifdef HALO_HALO2
+		/* (Halo 3's own front end, h3_front_scene.inc: its background level's frame as drawn, without the overlay, read
+		back once a shot to be shown again as a still while the menus come back - asked for only there) */
+		{
+			int h3_front_frame_wanted(void);
+			void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra);
+
+			if (h3_front_frame_wanted())
+			{
+				unsigned long size = back_buffer->target.gl_width * back_buffer->target.gl_height * 4;
+				unsigned char *pixels = size ? malloc(size) : NULL;
+
+				if (pixels)
+				{
+					glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+					glReadPixels(0, 0, (GLsizei)back_buffer->target.gl_width, (GLsizei)back_buffer->target.gl_height, GL_RGBA,
+						GL_UNSIGNED_BYTE, pixels);
+					h3_front_frame_taken(pixels, (long)back_buffer->target.gl_width, (long)back_buffer->target.gl_height, FALSE);
+					free(pixels);
+				}
+			}
+		}
+#endif
 #ifdef HALO_CAPTURE
 		/* (a clip's frame: the game's, the HUD in it, before the overlay goes
 		over; a screenshot is the window's, below) */
@@ -9459,8 +9482,8 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 	}
 }
 
-#include "../game/halo2/h3_tex4_gl.h"
-/* Halo 3 mode's material textures as the game stores them (port/linux/game/halo2/h3_tex4.inc,
+#include "../game/halo3/h3_tex4_gl.h"
+/* Halo 3 mode's material textures as the game stores them (port/linux/game/halo3/h3_tex4.inc,
 h3_tex4_gl.h): texture id of the level's store (its generation: a new level's ids are new textures), made from the
 caller's levels in their GL format (the game's BC blocks, or 8-bit texels), bound at a custom program's extra slot or
 in a stage's texture's place */
@@ -10543,7 +10566,7 @@ curve (its alpha the intensity: the exposure meter's); the 11-tap blur at
 a quarter, an eighth and a sixteenth of the frame; the meter (64 x 64, its
 last mip read back: three floats); the composite - light + bloom, the tone
 curve, the display's encode - into the frame. */
-#include "../game/halo2/h3_frame.h"
+#include "../game/halo3/h3_frame.h"
 
 extern void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 extern void (*halo_h3_frame_float)(int on);

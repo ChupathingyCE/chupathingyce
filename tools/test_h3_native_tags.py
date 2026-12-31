@@ -1,5 +1,5 @@
 """Halo 3's tags read where they lie (port/common/native/game/native_tags.c,
-port/linux/game/halo3/h3_tags.c, port/linux/game/halo2/h3_cache.c;
+port/linux/game/halo3/h3_tags.c, port/linux/game/halo3/h3_cache.c;
 docs/halo3-native.md).
 
 h3_cache.c, h3_x360.c, h3_tags.c and native_tags.c are compiled as they are,
@@ -49,8 +49,8 @@ NATIVE = ROOT / "port/common/native/game"
 ZLIB = ROOT / "port/third_party/zlib"
 # (Halo 2 mode's folder's files the units include)
 REWRITTEN = {"h3_cache.c", "h3_cache.h", "h3_x360.c", "h3_x360.h", "h3_x360_tags.inc", "h3_x360_odst_tags.inc",
-             "h2_heap.h", "h2_build_heap.h", "h2_workshop_maps.h"}
-UNITS = [HALO2 / "h3_cache.c", HALO2 / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c"]
+             "h2_heap.h", "h2_build_heap.h", "h3_map_variant.h", "h2_workshop_maps.h"}
+UNITS = [HALO2.parent / "halo3" / "h3_cache.c", HALO2.parent / "halo3" / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c"]
 MAPS = ["guardian", "riverworld", "sandbox", "cyberdyne", "chill"]
 
 CSERIES = r"""
@@ -76,6 +76,13 @@ HARNESS = r"""
 void platform_log(char const *format, ...)
 {
 	(void)format;
+}
+
+/* (h3_cache.c tells the map variant code a map was opened: no map variant here) */
+void h3_map_variant_cache_opened(struct h3_cache *cache, char const *maps_directory)
+{
+	(void)cache;
+	(void)maps_directory;
 }
 
 /* (h2_workshop_maps.c's: a map's shared files beside it, as outside an MCC
@@ -438,9 +445,9 @@ def build(tmp_path_factory, flags=()):
     # (the units as the 64-bit builds compile them: rewritten so that `long`
     # keeps its 32 bits, tools/lp64_rewrite.py, in their own folders' places)
     copy = directory / "lp64"
-    for folder_path in (HALO2, HALO3, NATIVE):
+    for folder_path in (HALO2, HALO3, HALO2.parent / "titles", NATIVE):
         for path in sorted(folder_path.iterdir()):
-            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path != HALO2):
+            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path.name not in ("halo2", "titles")):
                 out = copy / path.relative_to(ROOT)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run([sys.executable, str(ROOT / "tools/lp64_rewrite.py"), "--output", str(out), str(path)], check=True)
@@ -456,7 +463,8 @@ def build(tmp_path_factory, flags=()):
     # (the stand-in cseries.h first; the units' own headers from their
     # rewritten folders; zlib's as it is)
     subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", *flags, "-I", str(directory),
-                    "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO3.relative_to(ROOT)), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
+                    "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO3.relative_to(ROOT)),
+                    "-I", str(copy / HALO2.parent.relative_to(ROOT) / "titles"), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
     return out
 
 

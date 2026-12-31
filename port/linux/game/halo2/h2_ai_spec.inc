@@ -16,8 +16,7 @@ directly, kept only where it is low-risk.
     the Marines' default cover is not done (see
     spec_cover_wanted);
   - AI fire cadence per weapon, AI damage per round,
-    the Elite's shield recharge, run
-    speeds by character;
+    run speeds by character;
   - an actor trace and an event log (h2_state_trace.c: HALO_STATE_TRACE_ACTORS,
     HALO_STATE_TRACE_EVENTS) that show these in the shared trace format.
 
@@ -1331,85 +1330,7 @@ H2_ALIGN short h2_ai_spec_trigger_delay(
 	return c->interval[(s->burst_shot++) & 1];
 }
 
-/* measured and from the tags: a campaign Elite's shield waits its character's own delay
-after the last damage, then refills at its own rate - "delay = tag seconds x 30 (+1 tick), rate = 1 / (tag recharge
-seconds x 30) of the full shield per tick": elite_major measured (first rise 301 ticks after the hit, then 1/120 a tick;
-tags 10 s / 4 s), the minor elite's refill 1/180 measured and its delay the tag's 15 s ("no rise within 155
-ticks" in any natural fight), elite_ultra 5 s / 2 s (tags), Jackals 12 s / 2 s (tags). This engine counts the delay
-from the hit and rises on the tick after it ends (the player's 5 s gave 151, measured as the retail 151): the ticks
-here are the tag seconds x 30. Before this every Elite rose 151 ticks after damage, at 1/180 */
-struct spec_shield
-{
-	short kind, rank;
-	short delay;     /* ticks */
-	short refill;    /* ticks for a full shield */
-};
-static struct spec_shield const spec_shields[] =
-{
-	{ SPEC_KIND_ELITE, SPEC_RANK_PLAIN, 15 * 30, 6 * 30 },
-	{ SPEC_KIND_ELITE, SPEC_RANK_MAJOR, 10 * 30, 4 * 30 },
-	{ SPEC_KIND_ELITE, SPEC_RANK_ULTRA, 5 * 30, 2 * 30 },
-	{ SPEC_KIND_JACKAL, SPEC_RANK_PLAIN, 12 * 30, 2 * 30 },
-	{ SPEC_KIND_JACKAL, SPEC_RANK_MAJOR, 12 * 30, 2 * 30 },
-	{ SPEC_KIND_JACKAL, SPEC_RANK_ULTRA, 12 * 30, 2 * 30 },
-};
-
-H2_ALIGN static struct spec_shield const *spec_shield_of(long object_index)
-{
-	struct object_datum *object;
-	struct spec_actor *s;
-	long actor_index;
-	size_t k;
-
-	if (!spec_on() || !(object = object_try_and_get(object_index)) || !TEST_FLAG(_object_mask_unit, object->object.type) ||
-		(actor_index = ((struct unit_datum *)object)->unit.actor_index) == NONE || !(s = spec_actor_get(actor_index)))
-	{
-		return NULL;
-	}
-	/* (the plain row is the minor Elite's, which was measured;
-	an Elite of another character - stealth, spec-ops, honor guard, zealot, heretic: a variant named "elite_<other>" -
-	keeps its tag's shield timing. HALO_H2_SPEC_SHIELDS_ALL_ELITES=1: every non-major/ultra Elite, the earlier behaviour) */
-	if (s->kind == SPEC_KIND_ELITE && s->rank == SPEC_RANK_PLAIN &&
-		!(getenv("HALO_H2_SPEC_SHIELDS_ALL_ELITES") && atoi(getenv("HALO_H2_SPEC_SHIELDS_ALL_ELITES"))))
-	{
-		struct actor_datum *actor = actor_try_and_get(actor_index);
-		char const *name = actor ? spec_variant_name(actor) : "-";
-		char const *rank = strchr(name, '_'), *space = strchr(name, ' ');
-
-		if (rank && (!space || rank < space) && strncmp(rank, "_minor", 6))
-			return NULL;
-	}
-	for (k = 0; k < NUMBEROF(spec_shields); k++)
-	{
-		if (spec_shields[k].kind == s->kind && spec_shields[k].rank == s->rank)
-			return &spec_shields[k];
-	}
-	return NULL;
-}
-
-/* (damage.c, a shield damaged: its stun ticks) the character's delay */
-H2_ALIGN short h2_ai_spec_shield_delay(
-	long object_index,
-	short ticks)
-{
-	struct spec_shield const *shield = spec_shield_of(object_index);
-
-	return shield ? shield->delay : ticks;
-}
-
-/* (damage.c, a shield recharging) the character's refill a tick (this engine's difficulty factor on top kept: 1 on
-Normal) */
-H2_ALIGN real h2_ai_spec_shield_recharge(
-	long object_index,
-	real base,
-	real velocity)
-{
-	struct spec_shield const *shield = spec_shield_of(object_index);
-
-	if (!shield || base <= 0.0f)
-		return velocity;
-	return velocity / base * (1.0f / (real)shield->refill);
-}
+/* (the shield's stun and recharge by character: h2_damage.c, h2_ai_spec_shield_delay and h2_ai_spec_shield_recharge) */
 
 /* (bipeds.c, a biped's ground movement) an AI unit's run speed by character, measured (marines
 run at one fixed 2.06 wu/s - the 90th percentile and the max both 2.06) and Elites (median 2.0-2.1,

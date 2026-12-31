@@ -108,10 +108,10 @@ test's carrier drop the bomb once a third armed.
 
 #include "h2_cache.h"
 #include "h2_assault.h"
-#include "h3_results.h"
 #include "h2_medals.h"
 #include "h2_rules.h"
 #include "lang.h"
+#include "title_rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -125,7 +125,6 @@ boolean network_game_distributed_client(void);
 byte distributed_player_to_byte(long player_index);
 long distributed_player_from_byte(byte player_index);
 boolean h2_rules_level(void);
-boolean h3_level_direct_loaded(void);
 void game_engine_play_h2_announcement(char const *h2_name);
 /* h2_hud.c's: Halo 2's multiplayer events (the line for one audience, the
 announcer's line of one), the count read for the level */
@@ -1090,9 +1089,9 @@ static void h2a_end_round(char const *why)
 		game_engine_end_game();
 		return;
 	}
-	/* (a Halo 3 level's results: a round over that is not the game's last) */
-	if (h3_level_direct_loaded())
-		h3_results_round_ended();
+	/* (the level's title's own results: a round over that is not the game's last) */
+	if (title_rules()->mode_round_ended)
+		title_rules()->mode_round_ended();
 	h2a.round++;
 	h2a_start_round(FALSE);
 }
@@ -1192,11 +1191,9 @@ static void h2a_plant(long slot, long carrier, long plate)
 	if (absolute_index != NONE && h2a.armed[absolute_index] < 255)
 		h2a.armed[absolute_index]++;
 	h2_medals_bomb_planted(carrier);
-	{
-		extern void h3_medals_bomb_planted(long player_index);
-
-		h3_medals_bomb_planted(carrier);
-	}
+	/* (the level's title's own medals) */
+	if (title_rules()->mode_bomb_planted)
+		title_rules()->mode_bomb_planted(carrier);
 	platform_log("assault: bomb %ld planted on plate %ld by player %ld (team %ld)", slot, plate, absolute_index, h2a_team(carrier));
 	h2a_event(H2A_EVENT_PLANTED, carrier, NONE, h2a.plates[plate].team, plate);
 }

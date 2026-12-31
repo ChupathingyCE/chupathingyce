@@ -82,7 +82,7 @@ boolean halo3_mode_active(void);
 
 /* a pathfinding surface's flag: walkable (path.c's) */
 #define MPBOTS_ROUTES_WALKABLE_BIT 6
-/* (a Halo 3 level's added surface: halo2/h3_level_nav.inc) */
+/* (a Halo 3 level's added surface: halo3/h3_level_nav.inc) */
 #define MPBOTS_ROUTES_ADDED_BIT 5
 /* the most walkable surfaces a map's graph takes (Blood Gulch has 2807);
 more, and the map has no lanes nor vantage points */
