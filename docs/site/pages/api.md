@@ -53,6 +53,11 @@ Device keys, certificates, tokens and device codes.
 | `DELETE /v2/identity/me/discord` | Unlink Discord | Signed in: devices |
 | `POST /v2/identity/me/discord/start` | Start linking Discord: its sign-in address | Signed in: devices |
 | `POST /v2/identity/me/discord/finish` | Finish linking Discord (the site's callback) | Signed in: devices |
+| `GET /v2/identity/me/github` | The profile's GitHub link (a password session) | Signed in: devices |
+| `PATCH /v2/identity/me/github` | Show the GitHub link on the public page, or not | Signed in: devices |
+| `DELETE /v2/identity/me/github` | Unlink GitHub | Signed in: devices |
+| `POST /v2/identity/me/github/start` | Start linking GitHub: its sign-in address | Signed in: devices |
+| `POST /v2/identity/me/github/finish` | Finish linking GitHub (the site's callback) | Signed in: devices |
 
 ## Presence
 
