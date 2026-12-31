@@ -877,9 +877,10 @@ numbers:
 - Riot's articles on VALORANT's netcode ("Peeking into VALORANT's
   Netcode"): an authoritative server, a client that predicts its own
   movement, the server's own simulation as the final word.
-- Quake III's source (`cg_predict.c`'s `cg_errorDecay`, 100 ms) and the
-  Source SDK's (`cl_smoothtime`, 0.1 s): a prediction's error smoothed over
-  about 100 ms, and a jump too far for any network put there at once.
+- Quake III's source (`cg_predict.c`'s `cg_errorDecay`, 100 ms), and the
+  common practice in client prediction of smoothing a correction over about
+  a tenth of a second: a prediction's error smoothed over about 100 ms, and
+  a jump too far for any network put there at once.
 - Glenn Fiedler's "State Synchronization" (Gaffer On Games): updates by
   priority, each machine's copies smoothed toward what it is told.
 - Halo 1 itself: its 70 degree field of view (`first_person_camera.c`), its
