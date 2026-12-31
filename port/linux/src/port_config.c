@@ -3090,7 +3090,7 @@ static const struct config_setting config_settings[] =
 	{ "debug.network_shots_own_random", _config_boolean, "false", "HALO_NETWORK_SHOTS_OWN_RANDOM", _environment_value,
 		_platform_all,
 		"In a network game, each machine draws the rounds' error from its own\n"
-		"random numbers, as builds before 0.9.3c did, instead of alike on every\n"
+		"random numbers, as builds before 0.9.3b did, instead of alike on every\n"
 		"machine (for comparing the two)." },
 	{ "debug.network_test_bomb", _config_real, "0.0", "HALO_NETWORK_TEST_BOMB", _environment_value, _platform_all,
 		"For an automated test Bomb game (host:<map>:grifball). After this many\n"

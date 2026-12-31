@@ -533,8 +533,8 @@ def test_a_nightly_is_offered_the_release_made_after_it(updater):
 
 
 @pytest.mark.parametrize("environment, channel", [
-    ({"HALO_RELEASE_BUILD": "1", "HALO_VERSION": "0.9.3c"}, "release"),
-    ({"HALO_RELEASE_BUILD": "", "HALO_VERSION": "0.9.3c-nightly.202612300400"}, "nightly"),
+    ({"HALO_RELEASE_BUILD": "1", "HALO_VERSION": "0.9.3b"}, "release"),
+    ({"HALO_RELEASE_BUILD": "", "HALO_VERSION": "0.9.3b-nightly.202612300400"}, "nightly"),
 ])
 def test_shipped_builds_send_their_crash_reports(monkeypatch, environment, channel):
     """A release's and a nightly's crash reports go to the site (POST
