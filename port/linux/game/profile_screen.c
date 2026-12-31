@@ -79,6 +79,10 @@ boolean ui_widget_port_open_screen(char const *name);
 
 /* ---------- constants */
 
+/* the overview's reminder while the profile's two-step sign-in is off */
+#define PROFILE_TWO_STEP_LINE "Turn on two-step sign-in on the site to protect your account. " \
+	"Use an app like Authy, Google Authenticator or Microsoft Authenticator."
+
 enum
 {
 	/* (event_manager.c's event types) */
@@ -660,6 +664,10 @@ static short overview_lines(
 	badges_text(profile, badges, sizeof(badges), 24);
 	if (badges[0])
 		count = add_line(lines, count, maximum, _profile_line_badges, "%s", badges);
+	/* (two-step sign-in is optional: one quiet line until it is on, and
+	nothing here waits on it) */
+	if (profile->has_two_step && !profile->two_step)
+		count = add_line(lines, count, maximum, _profile_line_dim, "%s", PROFILE_TWO_STEP_LINE);
 	if (profile->has_record)
 	{
 		long long hours = (profile->record_seconds + 1800) / 3600;
