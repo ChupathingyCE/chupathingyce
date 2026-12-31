@@ -70,8 +70,8 @@ once a second, on a host and on a client (what it has from the host).
 
 #include "h2_cache.h"
 #include "h2_territories.h"
-#include "h3_results.h"
 #include "lang.h"
+#include "title_rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -86,7 +86,6 @@ boolean network_game_distributed_client(void);
 byte distributed_player_to_byte(long player_index);
 long distributed_player_from_byte(byte player_index);
 boolean h2_rules_level(void);
-boolean h3_level_direct_loaded(void);
 void game_engine_play_h2_announcement(char const *h2_name);
 /* h2_hud.c's: Halo 2's multiplayer events, the count read for the level */
 void h2_hud_mp_event_named(int kind, int event, long cause_player_index, long effect_player_index, wchar_t const *name);
@@ -667,9 +666,9 @@ static void h2t_set_holder(long territory, long holder, char const *why)
 	h2t_holder_changed(territory, previous, holder);
 	/* (the report's taken and lost) */
 	h2_medals_territory_changed(previous, holder);
-	/* (a Halo 3 level's results: the territory's taker captured it) */
-	if (holder != NONE && h3_level_direct_loaded())
-		h3_results_add(holder, _h3_results_territories_captures, 1);
+	/* (the level's title's own results: the territory's taker captured it) */
+	if (holder != NONE && title_rules()->mode_territory_taken)
+		title_rules()->mode_territory_taken(holder);
 }
 
 /* the host: each living player's territory, and his time falling out of

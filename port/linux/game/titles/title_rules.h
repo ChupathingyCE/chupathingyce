@@ -37,6 +37,15 @@ struct title_rules
 	void (*damage_screen_flash_update)(short local_player_index);
 	/* (damage.c) whether a script keeps the object from dying */
 	unsigned char (*object_cannot_die)(long object_index);
+
+	/* ---------- game modes (h2_assault.c, h2_territories.c) */
+
+	/* an Assault round over that is not the game's last */
+	void (*mode_round_ended)(void);
+	/* a bomb planted by its carrier */
+	void (*mode_bomb_planted)(long player_index);
+	/* (the host) a territory taken by the player */
+	void (*mode_territory_taken)(long player_index);
 };
 
 /* the loaded level's title's rules: never NULL */

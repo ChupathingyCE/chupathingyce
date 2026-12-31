@@ -15,7 +15,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "h3_campaign.h"
 #include "h3_damage_response.h"
+#include "h3_medals.h"
+#include "h3_results.h"
 #include "h3_title_rules.h"
+
+/* (h2_territories.c) the territory's taker captured it: territories_captures */
+static void h3tr_territory_taken(long player_index)
+{
+	h3_results_add(player_index, _h3_results_territories_captures, 1);
+}
 
 struct title_rules const h3_title_rules =
 {
@@ -25,4 +33,9 @@ struct title_rules const h3_title_rules =
 	.damage_screen_flash = h3_damage_response_hit,
 	.damage_screen_flash_update = h3_damage_response_update,
 	.object_cannot_die = h3_campaign_object_pinned,
+
+	/* game modes */
+	.mode_round_ended = h3_results_round_ended,
+	.mode_bomb_planted = h3_medals_bomb_planted,
+	.mode_territory_taken = h3tr_territory_taken,
 };
