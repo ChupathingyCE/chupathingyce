@@ -1260,10 +1260,7 @@ const struct settings_row *settings_row_for_key(const char *key)
 
 static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 {
-	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE",
-#ifdef SETTINGS_ALL_IN_GUIDE
-	"ALL",
-#endif
+	"DISPLAY", "LIGHTING", "SOUND", "CONTROLS", "NETWORK", "GAME", "MODS", "GUIDE",
 #ifdef HALO_STEAM_DECK
 	"STEAM DECK",
 #endif
@@ -1292,7 +1289,12 @@ static const char *const display_lines[] =
 	"#EFFECTS", "display.first_person_weapon", "display.first_person_legs", "display.camo_weapon_fix", "display.plasma_sparks",
 	"display.shield_look", "display.ragdolls",
 	"display.developer_flames",
-	/* (LIGHTING; ray tracing's rows are parked, row_shown) */
+	NULL
+};
+/* (LIGHTING; ray tracing's rows are parked, row_shown. The setup screen's
+DISPLAY tab ends with them, launcher.c) */
+static const char *const lighting_lines[] =
+{
 	"#LIGHTING", "display.lighting", "halo2.shadows", "display.ray_tracing", "display.ray_tracing_quality",
 	NULL
 };
@@ -1304,14 +1306,22 @@ static const char *const sound_lines[] =
 	"audio.voice_volume_proximity", "audio.voice_volume_everyone",
 	NULL
 };
-static const char *const game_lines[] =
+/* (the setup screen's GAME tab ends with them, launcher.c) */
+static const char *const controls_lines[] =
 {
-	"game.forge",
 	"#MOUSE", "input.mouse_sensitivity",
 #ifndef HALO_ANDROID
 	/* (the back paddles: Android's are on its HANDHELD page) */
 	"#PADDLES", "input.paddle_1", "input.paddle_2", "input.paddle_3", "input.paddle_4",
 #endif
+	NULL
+};
+/* (the Guide's rows alone: settings_guide_page's, the setup screen's
+NETWORK tab having its own) */
+static const char *const network_lines[] = { NULL };
+static const char *const game_lines[] =
+{
+	"game.forge",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
 	/* (IMPORT MAPS: Android's, the Guide's own row, guide.c) */
 	"#MAPS", "@import_maps",
@@ -1383,16 +1393,9 @@ static const char *const shadowrun_lines[] =
 	"#CAMPAIGN", "shadowrun.campaign", "shadowrun.ai_drops",
 	"#EXTRAS", "@sr_loadout", "@sr_enemies", "@sr_recording", "@sr_item", "@sr_teleport", NULL
 };
-#ifdef SETTINGS_ALL_IN_GUIDE
-/* (ALL's rows are the Guide's own: settings_all_*) */
-static const char *const all_lines[] = { NULL };
-#endif
 static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 {
-	display_lines, sound_lines, game_lines, mods_lines, guide_lines,
-#ifdef SETTINGS_ALL_IN_GUIDE
-	all_lines,
-#endif
+	display_lines, lighting_lines, sound_lines, controls_lines, network_lines, game_lines, mods_lines, guide_lines,
 #ifdef HALO_STEAM_DECK
 	steam_deck_lines,
 #endif
@@ -2248,7 +2251,7 @@ each with why (all_left_out, and all_reason's rules), so that a setting of
 the table is in one place of the setup screen, or named as kept out:
 tools/test_port_config.py's test_rows_all checks it, build by build */
 
-#if defined(HALO_LAUNCHER) || defined(SETTINGS_ROWS_TEST) || defined(SETTINGS_ALL_IN_GUIDE)
+#if defined(HALO_LAUNCHER) || defined(SETTINGS_ROWS_TEST) || defined(HALO_GUIDE)
 
 static const struct
 {
@@ -2433,6 +2436,20 @@ static const struct
 #ifdef HALO_HALO2
 	{ "halo2.gameplay", "HALO 2 GAMEPLAY", "Multiplayer's numbers: the last Xbox update's, or the disc's.", NULL, NULL,
 	  NULL },
+	{ "halo2.materials", "HALO 2 MATERIALS", "Halo 2: draw a level's materials in full, or cheaper.", NULL, NULL, NULL },
+	{ "halo2.physics", "HALO 2 LOOSE OBJECTS", "Halo 2: crates and other loose objects move, fewer of them, or none.",
+	  NULL, "=AUTO", NULL },
+	{ "halo2.player_models", "HALO 2 PLAYER MODELS", "Halo 2: the player models in your maps folder. At the next start.",
+	  NULL, NULL, NULL },
+	{ "game.h2_blue_windshield", "BLUE WINDSHIELDS", "Halo 2: vehicle glass as earlier versions drew it.", NULL, NULL,
+	  NULL },
+	{ "game.forge_halo2", "FORGE IN HALO 2", "Halo 2: Forge's console commands on Halo 2's multiplayer maps.", NULL,
+	  NULL, NULL },
+	{ "halo3.front_end", "HALO 3 MENU STYLE", "Halo 3: its own menus, Chupathingy's, or the plain ones. At the next start.",
+	  NULL, NULL, NULL },
+	{ "halo3.menu_background", "HALO 3 BACKGROUND", "Halo 3: what shows behind Chupathingy's own Halo 3 menus.", NULL,
+	  NULL, NULL },
+	{ "halo3.films_record", "RECORD FILMS", "Halo 3: record each game as a film.", NULL, NULL, NULL },
 #endif
 	/* (forge.h's FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the
 	console's tables, configure.py --console-limits, stops at the console's
@@ -2651,6 +2668,16 @@ static const struct
 	{ "mpbots.dedicated", "a dedicated server's" },
 	/* (a number typed in: Server Setup's PORT has it in the menus) */
 	{ "network.tunnel_port", "a port number" },
+#ifdef HALO_HALO2
+	/* (Halo 2's own settings, in its menus as on the Xbox: its Video and
+	Audio settings, the Campaign screen's skulls) */
+	{ "display.hud_scale", "home: Halo 2's settings" },
+	{ "display.brightness", "home: Halo 2's settings" },
+	{ "game.h2_subtitles", "home: Halo 2's settings" },
+	{ "game.h2_skulls", "home: Halo 2's Campaign" },
+	{ "halo2.physics_engine", "for testing" },
+	{ "halo3.film_verify", "for testing" },
+#endif
 };
 
 #define NUMBER_OF_ALL_LEFT_OUT ((int)(sizeof(all_left_out) / sizeof(all_left_out[0])))
@@ -2667,50 +2694,49 @@ static int all_index(const char *key)
 	return -1;
 }
 
-/* the row a page of the menus has for a key (settings_rows[] with no
-group), in this build, whatever it shows now; -1 for none. In the Guide's
-ALL, any row of the key: the setup screen's tabs' are there too */
-static int all_page_row(const char *key)
+/* whether settings_all_* are the Guide's (settings_guide_*'s): where there
+is no setup screen */
+#ifdef SETTINGS_ALL_IN_GUIDE
+#define ALL_IS_GUIDE 1
+#else
+#define ALL_IS_GUIDE 0
+#endif
+
+/* the row a key shows as: on the setup screen's ALL (guide 0), a page of
+the menus' (settings_rows[] with no group), in this build, whatever it
+shows now; in the Guide's (guide 1), any row of the key, the setup screen's
+tabs' too. -1 for none */
+static int all_page_row(const char *key, int guide)
 {
 	int row;
 
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
 		if (!strcmp(settings_rows[row].key, key) && config_setting_kind(key) >= 0)
-		{
-#ifdef SETTINGS_ALL_IN_GUIDE
-			return row;
-#else
-			return settings_rows[row].groups ? -1 : row;
-#endif
-		}
+			return guide || !settings_rows[row].groups ? row : -1;
 	}
 	return -1;
 }
 
-/* whether a tab of the setup screen's has a row of the key in this build
-(shown now or not: Window Size's in a window, HDR's with HDR on). In the
-Guide's ALL: whether another page of the Guide's SETTINGS has it (a page's
-line, or a row of the Guide's that no page lists, which GAME ends with) */
-static int all_tab_row(const char *key)
+/* on the setup screen (guide 0): whether a tab of its has a row of the key
+in this build (shown now or not: Window Size's in a window, HDR's with HDR
+on). In the Guide (guide 1): whether a page of the Guide's SETTINGS has it
+(a page's line, or a row of the Guide's that no page lists, which goes on
+the page settings_guide_page gives) */
+static int all_tab_row(const char *key, int guide)
 {
 	int row;
 
-#ifdef SETTINGS_ALL_IN_GUIDE
-	if (settings_key_page(key) >= 0)
+	if (guide && settings_key_page(key) >= 0)
 		return 1;
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if ((settings_rows[row].groups & _in_guide) && !strcmp(settings_rows[row].key, key))
+		if ((guide ? (settings_rows[row].groups & _in_guide) : settings_rows[row].groups) &&
+			!strcmp(settings_rows[row].key, key))
+		{
 			return config_setting_kind(key) >= 0;
+		}
 	}
-#else
-	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
-	{
-		if (settings_rows[row].groups && !strcmp(settings_rows[row].key, key))
-			return config_setting_kind(key) >= 0;
-	}
-#endif
 	return 0;
 }
 
@@ -2741,7 +2767,7 @@ static const char *all_not_here(const char *key)
 	return same(renderer, "gl") ? NULL : "OpenGL only";
 }
 
-const char *settings_all_reason(const char *key)
+static const char *all_reason(const char *key, int guide)
 {
 	int index;
 
@@ -2751,12 +2777,11 @@ const char *settings_all_reason(const char *key)
 		return "debug: gated";
 	if (!strncmp(key, "console.", 8))
 		return "a console's";
-	if (all_tab_row(key))
-#ifdef SETTINGS_ALL_IN_GUIDE
-		return "home: a page of the Guide's";
-#else
-		return "home: a tab's row";
-#endif
+	if (all_tab_row(key, guide))
+		return guide ? "home: a page of the Guide's" : "home: a tab's row";
+	/* (the setup screen's own: SETUP, on the Guide's ABOUT, opens it) */
+	if (guide && !strncmp(key, "launcher.", 9))
+		return "home: the setup screen's";
 	for (index = 0; index < NUMBER_OF_ALL_LEFT_OUT; index++)
 	{
 		if (!strcmp(all_left_out[index].key, key))
@@ -2764,38 +2789,60 @@ const char *settings_all_reason(const char *key)
 	}
 	if (config_setting_retired(key))
 		return "retired: a newer setting reads it";
-	if (all_page_row(key) >= 0 || all_index(key) >= 0)
+	if (all_page_row(key, guide) >= 0 || all_index(key) >= 0)
 		return all_not_here(key);
 	if (config_setting_kind(key) == CONFIG_KIND_STRING && !config_setting_word(key, 0))
 		return !strncmp(key, "controls.", 9) ? "a key or button" : "text";
 	return "no row yet";
 }
 
-int settings_all_listed(const char *key)
+static int all_listed(const char *key, int guide)
 {
 	int row;
 
-	if (settings_all_reason(key))
+	if (all_reason(key, guide))
 		return 0;
 	/* (a page's row hidden now: HDR's EXPOSURE with HDR off) */
-	row = all_page_row(key);
+	row = all_page_row(key, guide);
 	return row < 0 || row_shown(row);
 }
 
-const char *settings_all_label(const char *key)
+static const char *all_label(const char *key, int guide)
 {
-	int row = all_page_row(key), index = all_index(key);
+	int row = all_page_row(key, guide), index = all_index(key);
 
 	return row >= 0 ? settings_row_label(&settings_rows[row]) : index >= 0 ? all_settings[index].label : key;
 }
 
-const char *settings_all_help(const char *key)
+static const char *all_help(const char *key, int guide)
 {
-	int row = all_page_row(key), index = all_index(key);
+	int row = all_page_row(key, guide), index = all_index(key);
 
-	if (row >= 0)
+	/* (a row of the setup screen's tabs has none of its own: ALL's, where
+	it has one) */
+	if (row >= 0 && settings_row_help(&settings_rows[row]))
 		return settings_row_help(&settings_rows[row]);
 	return index >= 0 ? all_settings[index].help : NULL;
+}
+
+const char *settings_all_reason(const char *key)
+{
+	return all_reason(key, ALL_IS_GUIDE);
+}
+
+int settings_all_listed(const char *key)
+{
+	return all_listed(key, ALL_IS_GUIDE);
+}
+
+const char *settings_all_label(const char *key)
+{
+	return all_label(key, ALL_IS_GUIDE);
+}
+
+const char *settings_all_help(const char *key)
+{
+	return all_help(key, ALL_IS_GUIDE);
 }
 
 /* the name a value shows as: all_settings' names, else a number with its
@@ -2917,7 +2964,7 @@ void settings_all_value_list(const char *key, char *text, int size)
 	int index, length = 0;
 
 	text[0] = '\0';
-	if (all_page_row(key) >= 0 || all_index(key) < 0)
+	if (all_page_row(key, ALL_IS_GUIDE) >= 0 || all_index(key) < 0)
 		return;
 	all_values(key, &values);
 	for (index = 0; index < values.count && length < size; index++)
@@ -2925,11 +2972,11 @@ void settings_all_value_list(const char *key, char *text, int size)
 }
 #endif
 
-void settings_all_value(const char *key, char *text, int size)
+static void all_value(const char *key, int guide, char *text, int size)
 {
 	struct values values;
 	char value[VALUE_SIZE];
-	int row = all_page_row(key), found;
+	int row = all_page_row(key, guide), found;
 
 	if (row >= 0)
 	{
@@ -2945,11 +2992,11 @@ void settings_all_value(const char *key, char *text, int size)
 		all_name(key, value, text, size);
 }
 
-int settings_all_change(const char *key, int step)
+static int all_change(const char *key, int guide, int step)
 {
 	struct values values;
 	char value[VALUE_SIZE];
-	int row = all_page_row(key), found, index;
+	int row = all_page_row(key, guide), found, index;
 
 	if (row >= 0)
 	{
@@ -2976,9 +3023,9 @@ int settings_all_change(const char *key, int step)
 	return config_write(key, values.value[index]);
 }
 
-void settings_all_reset(const char *key)
+static void all_reset(const char *key, int guide)
 {
-	int row = all_page_row(key);
+	int row = all_page_row(key, guide);
 
 	if (row >= 0)
 		settings_row_reset(&settings_rows[row]);
@@ -2986,9 +3033,313 @@ void settings_all_reset(const char *key)
 		config_reset(key);
 }
 
+void settings_all_value(const char *key, char *text, int size)
+{
+	all_value(key, ALL_IS_GUIDE, text, size);
+}
+
+int settings_all_change(const char *key, int step)
+{
+	return all_change(key, ALL_IS_GUIDE, step);
+}
+
+void settings_all_reset(const char *key)
+{
+	all_reset(key, ALL_IS_GUIDE);
+}
+
 void settings_all_section_name(const char *section, char *text, int size)
 {
 	shown(!strcmp(section, "mpbots") ? "bots" : section, text, size);
+}
+
+/* ---------- the Guide's rows of every other setting (settings_rows.h) */
+
+const char *settings_guide_reason(const char *key)
+{
+	return all_reason(key, 1);
+}
+
+int settings_guide_listed(const char *key)
+{
+	return all_listed(key, 1);
+}
+
+const char *settings_guide_label(const char *key)
+{
+	return all_label(key, 1);
+}
+
+const char *settings_guide_help(const char *key)
+{
+	return all_help(key, 1);
+}
+
+void settings_guide_value(const char *key, char *text, int size)
+{
+	all_value(key, 1, text, size);
+}
+
+int settings_guide_change(const char *key, int step)
+{
+	return all_change(key, 1, step);
+}
+
+void settings_guide_reset(const char *key)
+{
+	all_reset(key, 1);
+}
+
+int settings_guide_restart(const char *key)
+{
+	int row = all_page_row(key, 1);
+
+	return row >= 0 && settings_row_restart_in_game(&settings_rows[row]);
+}
+
+/* the page and block of a setting the Guide shows that no page lists, by
+its key: the first that matches, a pattern ending "*" by its start. Each
+block's caption is the page's own where the page has a block of it (VIEW,
+MOUSE), after whose rows it goes */
+static const struct
+{
+	const char *pattern;
+	int page;
+	const char *caption;
+} guide_homes[] =
+{
+	/* ---- DISPLAY */
+	{ "display.mode", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.resolution", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.window_size", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.resolution_limit", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.refresh_rate", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.vsync", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.vrr", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.renderer", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.resolution_scaling", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.anti_aliasing", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.preset", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.gamma", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.gl_buffer_ring", SETTINGS_PAGE_DISPLAY, "SCREEN" },
+	{ "display.hdr*", SETTINGS_PAGE_DISPLAY, "HDR" },
+	{ "display.viewmodel_field_of_view", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.vehicle_field_of_view", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.reticle_scales_with_fov", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.far_clip_distance", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.custom_edition_far_clip", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.direct_camera", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.follow_camera*", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.death_camera", SETTINGS_PAGE_DISPLAY, "VIEW" },
+	{ "display.lod_by_distance", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.full_model_detail", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.anisotropic_filtering", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.particle_*", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.prepare_shaders", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.mcc_texture_prepare_mb", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.texture_decode", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.crt_filter", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.dithering", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "halo2.materials", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "tuning.particle_thinning", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "tuning.effects", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "tuning.object_cull_pixels", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	{ "display.skip_intro", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.console_*", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.title_font", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.loading_screen*", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.xbox_loading_picture", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.lobby", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.join_screen", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.pause_*", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.delta_profile", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.online_games_view", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.opence_empty_servers", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "halo3.front_end", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "halo3.menu_background", SETTINGS_PAGE_DISPLAY, "MENUS" },
+	{ "display.voice_speakers", SETTINGS_PAGE_SOUND, "VOICE" },
+	/* (the shadows and the lights: LIGHTING) */
+	{ "display.shadow_*", SETTINGS_PAGE_LIGHTING, "SHADOWS" },
+	{ "tuning.shadow_pixels", SETTINGS_PAGE_LIGHTING, "SHADOWS" },
+	{ "display.dynamic_light_limit", SETTINGS_PAGE_LIGHTING, "LIGHTS" },
+	{ "display.specular_light_limit", SETTINGS_PAGE_LIGHTING, "LIGHTS" },
+	{ "display.lighting*", SETTINGS_PAGE_LIGHTING, "LIGHTING" },
+	{ "display.*", SETTINGS_PAGE_DISPLAY, "HUD" },
+	{ "tuning.*", SETTINGS_PAGE_DISPLAY, "DETAIL" },
+	/* ---- SOUND */
+	{ "audio.volume", SETTINGS_PAGE_SOUND, "GAME VOLUME" },
+	{ "audio.music_volume", SETTINGS_PAGE_SOUND, "GAME VOLUME" },
+	{ "audio.effects_volume", SETTINGS_PAGE_SOUND, "GAME VOLUME" },
+	{ "audio.voice_input_device", SETTINGS_PAGE_SOUND, "MICROPHONE" },
+	{ "audio.voice_open_mic_level", SETTINGS_PAGE_SOUND, "MICROPHONE" },
+	{ "audio.voice*", SETTINGS_PAGE_SOUND, "VOICE" },
+	{ "audio.*", SETTINGS_PAGE_SOUND, "SPEAKERS" },
+	/* ---- CONTROLS */
+	{ "input.mouse_*", SETTINGS_PAGE_CONTROLS, "MOUSE" },
+	{ "input.invert_mouse", SETTINGS_PAGE_CONTROLS, "MOUSE" },
+	{ "input.keyboard_prompts", SETTINGS_PAGE_CONTROLS, "MOUSE" },
+	{ "input.gyro_*", SETTINGS_PAGE_CONTROLS, "GYRO" },
+	{ "input.*", SETTINGS_PAGE_CONTROLS, "CONTROLLER" },
+	{ "controls.*", SETTINGS_PAGE_CONTROLS, "CONTROLLER" },
+	/* ---- the Guide's own */
+	{ "delta.hold_back", SETTINGS_PAGE_GUIDE, "OPENING" },
+	{ "delta.pause_menu", SETTINGS_PAGE_GUIDE, "OPENING" },
+	{ "delta.bring_party", SETTINGS_PAGE_GUIDE, "PARTY" },
+	{ "delta.follow_leader", SETTINGS_PAGE_GUIDE, "PARTY" },
+	{ "delta.*", SETTINGS_PAGE_GUIDE, "GUIDE" },
+	/* ---- NETWORK */
+	{ "network.coop_*", SETTINGS_PAGE_NETWORK, "CO-OP YOU HOST" },
+	{ "network.voice*", SETTINGS_PAGE_NETWORK, "VOICE IN MY GAMES" },
+	{ "network.map_*", SETTINGS_PAGE_NETWORK, "MAPS" },
+	{ "network.workshop_downloads_limit_mb", SETTINGS_PAGE_NETWORK, "MAPS" },
+	{ "network.report_*", SETTINGS_PAGE_NETWORK, "REPORTS" },
+	{ "crash_reports.*", SETTINGS_PAGE_NETWORK, "REPORTS" },
+	{ "network.online", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.service", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.protocol", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.allow_upnp", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.public_lobby", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.ping_games", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.doorbell", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.join_from_clipboard", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.copy_to_clipboard", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.direct_ip_host", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.list_hosted_games", SETTINGS_PAGE_NETWORK, "ONLINE" },
+	{ "network.*", SETTINGS_PAGE_NETWORK, "MY GAMES" },
+	{ "chat.*", SETTINGS_PAGE_NETWORK, "CHAT" },
+	{ "discord.*", SETTINGS_PAGE_NETWORK, "DISCORD" },
+	{ "update.*", SETTINGS_PAGE_NETWORK, "UPDATES" },
+	/* ---- GAME */
+	{ "game.forge*", SETTINGS_PAGE_GAME, "FORGE" },
+	{ "game.bomb_*", SETTINGS_PAGE_GAME, "GRIFBALL" },
+	{ "game.workshop_*", SETTINGS_PAGE_GAME, "WORKSHOP" },
+	{ "game.h2_*", SETTINGS_PAGE_GAME, "HALO 2" },
+	{ "halo2.*", SETTINGS_PAGE_GAME, "HALO 2" },
+	{ "halo3.*", SETTINGS_PAGE_GAME, "HALO 3" },
+	{ "mpbots.*", SETTINGS_PAGE_GAME, "BOTS" },
+	{ "clips.*", SETTINGS_PAGE_GAME, "CAPTURE" },
+	{ "game.*", SETTINGS_PAGE_GAME, "GAMEPLAY" },
+	/* ---- MODS */
+	{ "lua.*", SETTINGS_PAGE_MODS, "SCRIPTS" },
+	{ "shadowrun.*", SETTINGS_PAGE_SHADOWRUN, NULL },
+};
+
+static int pattern_matches(const char *pattern, const char *key)
+{
+	size_t length = strlen(pattern);
+
+	if (length && pattern[length - 1] == '*')
+		return !strncmp(pattern, key, length - 1);
+	return !strcmp(pattern, key);
+}
+
+static int guide_home(const char *key)
+{
+	int index;
+
+	for (index = 0; index < (int)(sizeof(guide_homes) / sizeof(guide_homes[0])); index++)
+	{
+		if (pattern_matches(guide_homes[index].pattern, key))
+			return index;
+	}
+	return -1;
+}
+
+int settings_guide_page(const char *key)
+{
+	int home = guide_home(key);
+
+	return home >= 0 ? guide_homes[home].page : SETTINGS_PAGE_OTHER;
+}
+
+const char *settings_guide_caption(const char *key)
+{
+	int home = guide_home(key);
+
+	/* (a section no rule names: its name, as ALL heads it) */
+	if (home < 0)
+	{
+		static char section[32];
+		const char *dot = strchr(key, '.');
+		char name[32];
+
+		snprintf(name, sizeof(name), "%.*s", dot ? (int)(dot - key) : (int)strlen(key), key);
+		settings_all_section_name(name, section, sizeof(section));
+		return section;
+	}
+	return guide_homes[home].caption;
+}
+
+/* ---------- the games a setting changes (settings_rows.h): the first
+pattern that matches; any other setting changes every game (the window,
+the renderer, the sound, Delta, the engine Halo 2 and Halo 3 play on too) */
+static const struct
+{
+	const char *pattern;
+	int games;
+} key_games[] =
+{
+	{ "halo2.*", SETTINGS_GAME_HALO2 },
+	{ "game.h2_*", SETTINGS_GAME_HALO2 },
+	{ "game.forge_halo2", SETTINGS_GAME_HALO2 },
+	{ "network.hit_line_of_sight_halo2", SETTINGS_GAME_HALO2 },
+	{ "display.hud_scale", SETTINGS_GAME_HALO2 },
+	{ "display.brightness", SETTINGS_GAME_HALO2 },
+	{ "halo3.*", SETTINGS_GAME_HALO3 },
+	{ "game.forge_hosted*", SETTINGS_GAME_HALO3 },
+	{ "game.forge_halo3_menus", SETTINGS_GAME_HALO3 },
+	{ "game.forge_camera_*", SETTINGS_GAME_HALO3 },
+	{ "game.forge_game_layout", SETTINGS_GAME_HALO3 },
+	{ "network.host_migration", SETTINGS_GAME_HALO3 },
+	{ "shadowrun.*", SETTINGS_GAME_SHADOWRUN },
+	/* (Halo 1's menus, the menus Stubbs plays in too) */
+	{ "display.menus", SETTINGS_GAME_HALO1 | SETTINGS_GAME_STUBBS },
+	{ "display.menus_engine", SETTINGS_GAME_HALO1 | SETTINGS_GAME_STUBBS },
+	{ "display.title_font", SETTINGS_GAME_HALO1 | SETTINGS_GAME_STUBBS },
+	/* (Custom Edition's and its mods': Halo 1's maps only) */
+	{ "display.opensauce_*", SETTINGS_GAME_HALO1 },
+	{ "lua.*", SETTINGS_GAME_HALO1 },
+	{ "display.custom_edition_far_clip", SETTINGS_GAME_HALO1 },
+	{ "network.map_share*", SETTINGS_GAME_HALO1 },
+	/* (Legacy's, which plays Halo 1 only) */
+	{ "network.chat_legacy", SETTINGS_GAME_HALO1 },
+	{ "network.opence_welcome", SETTINGS_GAME_HALO1 },
+	{ "display.opence_empty_servers", SETTINGS_GAME_HALO1 },
+};
+
+int settings_key_games(const char *key)
+{
+	int index;
+
+	for (index = 0; index < (int)(sizeof(key_games) / sizeof(key_games[0])); index++)
+	{
+		if (pattern_matches(key_games[index].pattern, key))
+			return key_games[index].games;
+	}
+	return SETTINGS_GAMES_ALL;
+}
+
+const char *settings_key_games_tag(const char *key, int game)
+{
+	int games = settings_key_games(key);
+
+	if (games & game)
+		return NULL;
+	switch (games)
+	{
+	case SETTINGS_GAME_HALO1:
+	case SETTINGS_GAME_HALO1 | SETTINGS_GAME_STUBBS:
+		return "HALO 1";
+	case SETTINGS_GAME_HALO2:
+		return "HALO 2";
+	case SETTINGS_GAME_HALO3:
+		return "HALO 3";
+	case SETTINGS_GAME_HALO2 | SETTINGS_GAME_HALO3:
+		return "HALO 2, HALO 3";
+	case SETTINGS_GAME_SHADOWRUN:
+		return "SHADOWRUN";
+	}
+	return NULL;
 }
 
 #endif

@@ -15,8 +15,8 @@ Plain types only: the game's units and the platform's both call it.
 
 #include "launcher.h"
 
-/* the Guide's SETTINGS has ALL, the setup screen's list of every setting,
-where there is no setup screen to hold it: Android's (launcher.h) */
+/* settings_all_* are the Guide's list (settings_guide_*), where there is
+no setup screen with an ALL of its own: Android's (launcher.h) */
 #if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
 #define SETTINGS_ALL_IN_GUIDE 1
 #endif
@@ -79,9 +79,8 @@ void settings_rows_set_workshop_offered(int offered);
 
 /* ---------- the setup screen's ALL (launcher.c): each setting of
 port_config.c's table that no other place of the setup screen has a row of,
-by section, in the table's order. Where the Guide has it
-(SETTINGS_ALL_IN_GUIDE): each setting no other page of the Guide's SETTINGS
-has a row of, the rows of the menus' settings pages among them */
+by section, in the table's order. Where there is no setup screen
+(SETTINGS_ALL_IN_GUIDE): the Guide's, settings_guide_* below */
 
 /* why ALL leaves a setting of this build out ("home: ..." where another
 place of the setup screen has it), or NULL for one it lists */
@@ -105,23 +104,74 @@ void settings_all_value_list(const char *key, char *text, int size);
 /* a section's name on ALL ("DISPLAY", "BOTS") */
 void settings_all_section_name(const char *section, char *text, int size);
 
+/* ---------- the Guide's rows of every other setting (guide.c): each
+setting of port_config.c's table that no page of the Guide's SETTINGS
+lists, nor a row of the Guide's, shown on the page and in the block its
+kind of setting belongs to (settings_guide_page), after the page's own
+rows of that block. A setting with a row of the setup screen's (RENDERER,
+HDR) shows and changes as that row; any other as ALL shows it. So every
+setting the setup screen or the menus have is in the Guide too, in every
+game */
+
+/* why the Guide leaves a setting out ("home: a page of the Guide's" where a
+page lists it), or NULL for one it lists */
+const char *settings_guide_reason(const char *key);
+/* whether the Guide lists it now (HDR's EXPOSURE only with HDR on) */
+int settings_guide_listed(const char *key);
+/* the page it shows on (SETTINGS_PAGE_*), and the caption of its block
+there ("SCREEN", "SHADOWS") */
+int settings_guide_page(const char *key);
+const char *settings_guide_caption(const char *key);
+const char *settings_guide_label(const char *key);
+const char *settings_guide_help(const char *key);
+void settings_guide_value(const char *key, char *text, int size);
+/* the next value (step 1) or the one before (-1), written as the setup
+screen's row or ALL writes it; nonzero if written */
+int settings_guide_change(const char *key, int step);
+void settings_guide_reset(const char *key);
+/* whether a change shows only after a restart, once the game is running
+(settings_row_restart_in_game, for a setting with a row) */
+int settings_guide_restart(const char *key);
+
+/* ---------- the games a setting changes: SETTINGS_GAME_* */
+enum
+{
+	SETTINGS_GAME_HALO1 = 1 << 0,
+	SETTINGS_GAME_HALO2 = 1 << 1,
+	SETTINGS_GAME_HALO3 = 1 << 2,
+	SETTINGS_GAME_STUBBS = 1 << 3,
+	SETTINGS_GAME_SHADOWRUN = 1 << 4,
+	SETTINGS_GAMES_ALL = (1 << 5) - 1,
+};
+
+/* the games whose play a setting changes (SETTINGS_GAMES_ALL for most:
+the window, the renderer, the sound, Delta) */
+int settings_key_games(const char *key);
+/* the games a setting is for, as a row's tag shows them ("HALO 2", "HALO
+1"), where it does nothing in the game being played (game: a
+SETTINGS_GAME_*); NULL where it does something */
+const char *settings_key_games_tag(const char *key, int game);
+
 /* ---------- the Guide's SETTINGS pages (guide.c), which the setup
 screen's Settings follows too (launcher.c: a tab for each but ABOUT) */
 
 enum
 {
 	SETTINGS_PAGE_DISPLAY,
+	/* (the lighting and its shadows: LIGHTING, STENCIL SHADOWS, and the
+	Guide's rows of the shadows' and the lights' settings) */
+	SETTINGS_PAGE_LIGHTING,
 	SETTINGS_PAGE_SOUND,
+	/* (the mouse, the controller, the back paddles, the gyroscope) */
+	SETTINGS_PAGE_CONTROLS,
+	/* (the Guide's own: online play, games you host, chat, Discord,
+	updates; the setup screen has its NETWORK and UPDATES tabs) */
+	SETTINGS_PAGE_NETWORK,
 	SETTINGS_PAGE_GAME,
 	/* (the mods' switches: Chimera's scripts, the mods folder, OpenSauce's
 	looks) */
 	SETTINGS_PAGE_MODS,
 	SETTINGS_PAGE_GUIDE,
-#ifdef SETTINGS_ALL_IN_GUIDE
-	/* (ALL: its lines are the Guide's own, from settings_all_*; the page's
-	are none) */
-	SETTINGS_PAGE_ALL,
-#endif
 #ifdef HALO_STEAM_DECK
 	/* (the Steam Deck build's settings for the Deck: frame rates, the
 	battery's, HDR) */

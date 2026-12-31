@@ -2888,6 +2888,8 @@ static void settings_rows_build(void)
 	{
 	case _tab_display:
 		page_rows(SETTINGS_PAGE_DISPLAY, SETTINGS_GROUP_DISPLAY);
+		/* (the Guide's LIGHTING page: the end of DISPLAY here, as before) */
+		page_rows(SETTINGS_PAGE_LIGHTING, -1);
 #ifdef HALO_GAME_BROWSER
 		/* (the shelf's: its art from SteamGridDB, with the player's key) */
 		if (shelf_shown())
@@ -2899,6 +2901,8 @@ static void settings_rows_build(void)
 		break;
 	case _tab_game:
 		page_rows(SETTINGS_PAGE_GAME, -1);
+		/* (the Guide's CONTROLS page: the mouse's and the paddles' rows) */
+		page_rows(SETTINGS_PAGE_CONTROLS, -1);
 		break;
 	case _tab_mods:
 		page_rows(SETTINGS_PAGE_MODS, -1);

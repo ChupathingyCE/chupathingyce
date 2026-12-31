@@ -41,10 +41,25 @@ screen's resolutions and audio devices left out), each found by its key.
 	                                          then as allstep
 	settings_rows_test homes                  each settings row's key and the
 	                                          places it shows in the Guide
-	                                          (its ALL's too, where it has
-	                                          one: Android's) and on the
+	                                          (its rows of every other
+	                                          setting: "+<page>") and on the
 	                                          setup screen's tabs:
 	                                          "<key>.home=<layer>:<place>"
+	settings_rows_test guide                  the Guide's rows of every other
+	                                          setting (settings_guide_*):
+	                                          "<key>.guide=listed|<label>|
+	                                          <value>|<help>|<shown now 0|1>|
+	                                          <page>|<caption>|<games>", or
+	                                          "<key>.guide=<why it's out>"
+	settings_rows_test guidestep <key> <step> the Guide's step
+	                                          (settings_guide_change), then
+	                                          "<key>.guidevalue=<value>"
+	settings_rows_test guidereset <key>       the Guide's Y
+	                                          (settings_guide_reset), then as
+	                                          guidestep
+	settings_rows_test games <key>...         "<key>.games=<SETTINGS_GAME_*
+	                                          mask>|<tag in Halo 1>|<tag in
+	                                          Halo 2>|<tag in Halo 3>"
 	settings_rows_test valuelists             each setting's values, where it
 	                                          has a list: its settings row's
 	                                          "<key>.rowvalues=a|b|c" (any
@@ -226,7 +241,8 @@ static void print_homes(void)
 		{
 			int setup = 0;
 
-			printf("%s.home=guide:%s\n", settings_row_key(row), names[SETTINGS_PAGE_OTHER]);
+			/* (the Guide puts it on its kind's page, guide.c) */
+			printf("%s.home=guide:%s\n", settings_row_key(row), names[settings_guide_page(settings_row_key(row))]);
 			for (group = 0; group < sizeof(setup_groups) / sizeof(setup_groups[0]); group++)
 			{
 				const struct settings_row *other;
@@ -242,19 +258,17 @@ static void print_homes(void)
 				printf("%s.home=setup:%s\n", settings_row_key(row), names[SETTINGS_PAGE_OTHER]);
 		}
 	}
-#ifdef SETTINGS_ALL_IN_GUIDE
-	/* (the Guide's ALL, where it has the setup screen's list) */
+	/* (the Guide's rows of every other setting, on their pages) */
 	{
 		const char *name;
 		int setting;
 
 		for (setting = 0; (name = config_setting_name(setting)) != NULL; setting++)
 		{
-			if (!settings_all_reason(name))
-				printf("%s.home=guide:ALL\n", name);
+			if (name[0] && !settings_guide_reason(name))
+				printf("%s.home=guide:+%s\n", name, names[settings_guide_page(name)]);
 		}
 	}
-#endif
 	for (group = 0; group < sizeof(setup_groups) / sizeof(setup_groups[0]); group++)
 	{
 		static const char *const tabs[] = { "DISPLAY", "SOUND", "NETWORK", "UPDATES" };
@@ -437,6 +451,56 @@ int settings_rows_test_main(int argc, char **argv)
 				settings_all_reset(key);
 			settings_all_value(key, value, sizeof(value));
 			printf("%s.allvalue=%s\n", key, value);
+		}
+		else if (!strcmp(command, "guide"))
+		{
+			const char *name;
+			int setting;
+
+			for (setting = 0; (name = config_setting_name(setting)) != NULL; setting++)
+			{
+				const char *reason, *help, *caption;
+				char value[128];
+
+				if (!name[0])
+					continue;
+				reason = settings_guide_reason(name);
+				if (reason)
+				{
+					printf("%s.guide=%s\n", name, reason);
+					continue;
+				}
+				settings_guide_value(name, value, sizeof(value));
+				help = settings_guide_help(name);
+				caption = settings_guide_caption(name);
+				printf("%s.guide=listed|%s|%s|%s|%d|%s|%s|%d\n", name, settings_guide_label(name), value,
+					help ? help : "", settings_guide_listed(name), settings_page_names()[settings_guide_page(name)],
+					caption ? caption : "", settings_key_games(name));
+			}
+		}
+		else if ((!strcmp(command, "guidestep") && index + 1 < argc) || (!strcmp(command, "guidereset") && index < argc))
+		{
+			char value[128];
+			const char *key = argv[index++];
+
+			if (!strcmp(command, "guidestep"))
+				printf("guidestep=%d\n", settings_guide_change(key, atoi(argv[index++])));
+			else
+				settings_guide_reset(key);
+			settings_guide_value(key, value, sizeof(value));
+			printf("%s.guidevalue=%s\n", key, value);
+		}
+		else if (!strcmp(command, "games"))
+		{
+			for (; index < argc && strchr(argv[index], '.'); index++)
+			{
+				const char *one = settings_key_games_tag(argv[index], SETTINGS_GAME_HALO1);
+				const char *two = settings_key_games_tag(argv[index], SETTINGS_GAME_HALO2);
+				const char *three = settings_key_games_tag(argv[index], SETTINGS_GAME_HALO3);
+
+				printf("%s.games=%d|%s|%s|%s\n", argv[index], settings_key_games(argv[index]), one ? one : "",
+					two ? two : "", three ? three : "");
+			}
 		}
 		else if (!strcmp(command, "homes"))
 			print_homes();
