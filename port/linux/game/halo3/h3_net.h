@@ -155,6 +155,9 @@ not an invite. Begun once the front end is up; the front end opens the custom ga
 h3_net_outside_join_take says so */
 boolean h3_net_join_invite(char const *invite, int open);
 boolean h3_net_outside_join_take(void);
+/* whether a game is being joined: an invite waiting for the front end, a client searching for its host or joined to
+its lobby (the front end's background camera is held meanwhile: h3_front_scene.inc) */
+boolean h3_net_join_under_way(void);
 /* the lobby's players (at most `maximum`), their count */
 long h3_net_players(struct h3_net_player *players, long maximum);
 /* the most players a lobby's header says it takes ("1 Player (16 max)"): co-op's 4 (H3_COOP_MAXIMUM_PLAYERS), else the
