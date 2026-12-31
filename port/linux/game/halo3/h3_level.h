@@ -27,13 +27,14 @@ enum
 {
 	H3_LEVEL_WHY_SIZE = 192,
 	/* the make's version (the header's 0x704: what made the level's tags) */
-	H3_LEVEL_MAKE_VERSION = 37,  /* (29: a product's detail read over its footprint, h3_footprint.inc;
+	H3_LEVEL_MAKE_VERSION = 38,  /* (29: a product's detail read over its footprint, h3_footprint.inc;
 	30: a round's impact effects by Halo 3's material chain, the water's its crossing's; 31-33: the PS Vita's
 	make, which lives in warthog-vita. Numbers never go back, so main kept 33 with the make of 30; 34: the sky
 	dome's bake - its self-illumination, its light probe's light, the triangles under its rim;
 	35: a halogram's still plasma, Hugetowers' shield dome; 36: a single-cluster level's surfaces past a
 	frame's budget ordered broad ones first, Koi Swamp; 37: the bots' navigation takes a short steep face
-	only under a floor, h3_level_nav.inc) */
+	only under a floor, h3_level_nav.inc; 38: a weapon's heat loss age scale and its reload interrupt mode, a
+	barrel's marker flags, an actor's body recharge rules in its variant, h3_weapons.c and h3_characters.c) */
 	/* (a shield shader's padding, 0x40: Halo 3's colours of it follow, a hit's then the overshield's) */
 	H3_SHIELD_LOOK_MARK = 0x68337368,
 };

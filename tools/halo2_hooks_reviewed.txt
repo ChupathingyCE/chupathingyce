@@ -123,6 +123,7 @@ source/devices/device_machines.c f7b59d7f93e190bd
 source/devices/device_machines.c fdd6696d43660737
 source/devices/devices.c 1a41d7ea3d980952
 source/devices/devices.c 5162910a3bfbac03
+source/devices/devices.c 571f868f68fdffbe
 source/devices/devices.c a1e3c9e5d0439757
 source/devices/devices.c a9ffedc5e044268a
 source/devices/devices.c b93ebee5d821f862
@@ -535,6 +536,7 @@ source/items/weapons.c 86fbcdccd1c79bd1
 source/items/weapons.c 89d46b205ca6d47b
 source/items/weapons.c 8b6fa1ee01034df2
 source/items/weapons.c 8e0efb4e988e45f3
+source/items/weapons.c 8e34f0ede2399477
 source/items/weapons.c 97337fd07c813702
 source/items/weapons.c 9a5fc877d411eda2
 source/items/weapons.c a3f6fb6b233a0cb8

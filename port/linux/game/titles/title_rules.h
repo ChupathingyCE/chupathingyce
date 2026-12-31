@@ -37,6 +37,10 @@ struct title_rules
 	void (*damage_screen_flash_update)(short local_player_index);
 	/* (damage.c) whether a script keeps the object from dying */
 	unsigned char (*object_cannot_die)(long object_index);
+	/* (damage.c, through h2_damage_body_damaged) a hit took damage points
+	off the object's body: the title's own body rules hear it, and Halo 2's
+	do not */
+	void (*damage_body_damaged)(long object_index, float damage);
 
 	/* ---------- game modes (h2_assault.c, h2_territories.c) */
 
@@ -52,9 +56,12 @@ struct title_rules
 	/* (weapons.c) the heat an overheated weapon loses this tick, given the
 	engine's own (heat_loss, a tick's) */
 	float (*weapon_overheated_heat_loss)(long weapon_index, float heat_loss);
-	/* whether a vehicle's guns marked staggered take their markers in turn
-	(the make's unit flag) */
-	unsigned char guns_stagger;
+	/* (weapons.c, the heat's update) TRUE: the weapon's heat is held this
+	tick - it loses none and does not begin to overheat */
+	unsigned char (*weapon_heat_held)(long weapon_index);
+	/* (weapons.c, a shot's projectiles, through h2_burst_stagger_marker) the
+	one marker of marker_count a trigger's shot fires from; NONE: every one */
+	short (*gun_marker)(long weapon_index, short trigger_index, long owner_object_index, short marker_count);
 
 	/* ---------- melee (h2_spec_play.c): a strike's lunge at its target
 
@@ -104,6 +111,10 @@ struct title_rules
 	/* a swing's blow: the weapon's own blast with its area damage */
 	void (*sword_blow_blast)(long unit_index, long damage_effect_index, unsigned char log);
 };
+
+/* (items/weapons.c) the level's title's weapon_heat_held; FALSE where it
+has none */
+unsigned char title_rules_weapon_heat_held(long weapon_index);
 
 /* the loaded level's title's rules: never NULL */
 struct title_rules const *title_rules(void);

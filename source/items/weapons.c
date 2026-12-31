@@ -3331,7 +3331,9 @@ boolean weapon_update(
 
 	if (weapon->weapon.heat>0.0f)
 	{
-		if (weapon->weapon.heat>=weapon_definition->weapon.heat_overheated_threshold && !TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
+		boolean heat_held= FALSE; HALO2({ extern unsigned char title_rules_weapon_heat_held(long weapon_index); /* port: the level's title's held heat - Halo 3's Spartan laser's while its beam fires (titles/title_rules.c, h3_title_rules.c) */ heat_held= title_rules_weapon_heat_held(weapon_index); })
+
+		if (weapon->weapon.heat>=weapon_definition->weapon.heat_overheated_threshold && !TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit) && !heat_held)
 		{
 			SET_FLAG(weapon->weapon.flags, _weapon_overheated_bit, TRUE);
 			if (weapon_definition->weapon.weapon_type==_weapon_type_plasma_pistol && TEST_FLAG(weapon->weapon.flags, _weapon_overheat_recoil_bit))
@@ -3346,7 +3348,7 @@ boolean weapon_update(
 			weapon->weapon.overheated_effect_index= weapon_effect_looping_new(weapon_index, weapon_definition->weapon.overheated_effect.index);
 		}
 
-		if (weapon->weapon.overcharged==0.0f)
+		if (weapon->weapon.overcharged==0.0f && !heat_held)
 		{
 			real heat_loss= weapon_definition->weapon.heat_loss_per_second*(1.0f/TICKS_PER_SECOND); HALO2({ extern real h2_weapon_heat_loss(long weapon_index, real heat_loss); /* port: Halo 2's slower heat loss while overheated (h2_burst.c) */ heat_loss= h2_weapon_heat_loss(weapon_index, heat_loss); })
 
