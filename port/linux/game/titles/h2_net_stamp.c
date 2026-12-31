@@ -65,7 +65,7 @@ sheets than its joiner: 72 more tags on Guardian, h3_effects.inc;
 5: Halo 3's equipment message carries the host's grenade detonations, whose
 things every machine throws and only the host's damage, h3_grenades.c;
 6: kept for a cross-set change, registry.md;
-7: 0.9.3c - Halo 2's level builders after 0.9.3b's candidate: effects'
+7: 0.9.3b - Halo 2's level builders after the earlier 0.9.3b candidate: effects'
 damage parts, attached systems, accelerations, scenario lights, animation
 events, codec 2 (H2 level builder 340, effects builder 86)) */
 #define H2_NET_BUILD_STAMP 7
