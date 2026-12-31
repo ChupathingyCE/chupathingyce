@@ -747,6 +747,7 @@ HALO2(		{ extern boolean halo3_mode_active(void); extern int h2_particle_style_m
 			unsigned long collision_flags; HALO2({ void h2_particle_move(void const *, real_vector3d *, real); /* port: a Halo 2 particle's own gravity and drag (h2_particle_draw.c) */ h2_particle_move(definition, &particle->translational_velocity, dt); })
 
 			HALO2({ extern boolean halo3_mode_active(void); int h2_particle_style_motion(void const *, float *, float); /* port: a Halo 3 particle's own gravity and drag (a tag made by h2_effects.c alone: h2_particle_styles.c); a Halo 2 one's: h2_particle_move above, once a tick */ if (halo3_mode_active()) h2_particle_style_motion(definition, &particle->translational_velocity.i, dt); })
+			HALO2({ struct point_physics_definition *h2_particle_physics(long, struct point_physics_definition *); /* port: a Halo 2 particle's collisions by its motion rules, its friction and bounce, no gravity or drag of the point physics' (h2_particle_draw.c: its own physics on any other level) */ physics = h2_particle_physics(particle->definition_index, physics); })
 
 #ifdef HALO_CONSOLE_COLLISION_CACHES
 			/* port: the particle names its cell (point_leaf_cache.c) */

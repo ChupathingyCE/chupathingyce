@@ -16,15 +16,15 @@ project-ark-dev than `halo2/` did. No release, CI job or console used it, and it
 was never playable, so it has been retired. `halo2/` is the one line. The parts
 of the old build still worth having moved into `halo2/`:
 
-- **The per-tick state trace** is `port/linux/game/halo2/h2_state_trace.c`
+- **The per-tick state trace** is `port/linux/game/titles/h2_state_trace.c`
   (`HALO_STATE_TRACE=<file>`, off by default). Compare two runs with
   `python3 tools/state_trace_diff.py before.csv after.csv`.
-- **The Halo 3 map check** is `port/linux/game/halo2/h3_cache_check.c`. With
+- **The Halo 3 map check** is `port/linux/game/halo3/h3_cache_check.c`. With
   `HALO_H3_CACHE_CHECK=1` and Halo 3 mode on, it logs one line per map in the
   Halo 3 folder: its kind, its tags, its scenario, and how many of a few tag
   groups it holds. It is off by default.
 - **The worker threads' start under a lock**
-  (`port/linux/game/halo2/mt_pool.c`, `tools/test_worker_pool_start.py`).
+  (`port/linux/game/titles/mt_pool.c`, `tools/test_worker_pool_start.py`).
 
 A `maps_ark` folder from the old build is left where it is.
 
@@ -61,9 +61,9 @@ it play.
   file.
 - **Public data-format maps.** Assembly's public Halo 3 plugin layouts (field
   offsets and sizes) say where a tag's fields are. They are checked against the
-  maps. `tools/h3_x360_tables.py` writes `port/linux/game/halo2/h3_x360_tags.inc`
+  maps. `tools/h3_x360_tables.py` writes `port/linux/game/halo3/h3_x360_tags.inc`
   from them ([permissions.md](permissions.md) lists it).
 - **Xenia's description of the 360's tiled textures**: one function,
-  `tiled_offset` in `port/linux/game/halo2/h3_x360.c`, restates Xenia's
+  `tiled_offset` in `port/linux/game/halo3/h3_x360.c`, restates Xenia's
   `GetTiledOffset2D` under its BSD-3-Clause license
   (`LICENSES/BSD-3-Clause-Xenia.txt`).

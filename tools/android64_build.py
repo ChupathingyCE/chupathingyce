@@ -223,6 +223,10 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
                 # 16 KB pages (Android 15 and later)
                 "-Wl,-z,max-page-size=16384",
                 "-Wl,--no-undefined",
+                # every exit() of the game's ends in the platform layer's
+                # __wrap_exit: the game library's exit handlers, then _exit,
+                # and no other library's (sdl_platform.c, game issue #4800)
+                "-Wl,--wrap=exit",
                 # (the C++ runtime only for bgfx and Jolt, linked in: the
                 # game is C)
             ]),

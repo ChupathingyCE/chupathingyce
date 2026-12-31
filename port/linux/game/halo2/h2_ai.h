@@ -180,6 +180,20 @@ short h2_ai_actor_forced_combat_status(
 void h2_ai_dispose_from_old_map(
 	void);
 
+/* (h2_damage.c) the vitality timers of the Halo 2 character that drives a unit: its vitality block, the first up its
+parents that has one. In Halo 2 they take the place of the unit's model's own. FALSE when no character drives it */
+struct h2_character_vitality
+{
+	real body_recharge_limit;   /* the fraction the body recharges to (0: it does not) */
+	real body_stun_time;        /* seconds */
+	real shield_stun_time;      /* seconds */
+	real body_recharge_rate;    /* of the whole, a second */
+	real shield_recharge_rate;  /* of the whole, a second */
+};
+boolean h2_ai_character_vitality(
+	long object_index,
+	struct h2_character_vitality *vitality);
+
 /* (the dialogue) a Halo 2 vocalization's gesture played by its speaker: the dialogue globals' vocalization
 "animation impulse" (1 shakefist, 2 cheer, 5 taunt, 7 point, 8 hold, 9 wave, 10 advance, 11 fallback); TRUE: it plays */
 boolean h2_ai_vocalization_animation(
