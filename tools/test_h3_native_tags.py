@@ -445,9 +445,9 @@ def build(tmp_path_factory, flags=()):
     # (the units as the 64-bit builds compile them: rewritten so that `long`
     # keeps its 32 bits, tools/lp64_rewrite.py, in their own folders' places)
     copy = directory / "lp64"
-    for folder_path in (HALO2, HALO3, NATIVE):
+    for folder_path in (HALO2, HALO3, HALO2.parent / "titles", NATIVE):
         for path in sorted(folder_path.iterdir()):
-            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path != HALO2):
+            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path.name not in ("halo2", "titles")):
                 out = copy / path.relative_to(ROOT)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run([sys.executable, str(ROOT / "tools/lp64_rewrite.py"), "--output", str(out), str(path)], check=True)
@@ -463,7 +463,8 @@ def build(tmp_path_factory, flags=()):
     # (the stand-in cseries.h first; the units' own headers from their
     # rewritten folders; zlib's as it is)
     subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", *flags, "-I", str(directory),
-                    "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO3.relative_to(ROOT)), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
+                    "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO3.relative_to(ROOT)),
+                    "-I", str(copy / HALO2.parent.relative_to(ROOT) / "titles"), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
     return out
 
 

@@ -67,4 +67,4 @@ def test_check_ran(lines, name):
 def test_listed():
     modules = (ROOT / "tools" / "modules.txt").read_text(encoding="utf-8")
     for unit in ("h3_saved_files.c", "h3_package.c", "h3_import.c"):
-        assert "port/linux/game/halo2/" + unit in modules
+        assert "port/linux/game/halo3/" + unit in modules

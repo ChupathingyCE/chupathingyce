@@ -48,10 +48,10 @@ def test_the_reader_is_built_in_for_the_halo2_build():
     listed = {line.split()[0]: line.split()[1:] for line in read(MODULES).splitlines()
               if line.strip() and not line.startswith("#")}
     for unit in READER_UNITS:
-        path = "port/linux/game/halo2/" + unit
+        path = "port/linux/game/titles/" + unit
         assert path in listed, unit + " is not in tools/modules.txt"
         assert "halo2" in listed[path], unit + " is not in the halo2 set"
-        assert (HALO2 / unit).exists()
+        assert (HALO2.parent / "titles" / unit).exists()
 
 
 def test_no_stub_stands_in_for_the_reader():

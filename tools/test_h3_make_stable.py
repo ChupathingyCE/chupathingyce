@@ -197,7 +197,7 @@ def test_the_float_functions_round_once_from_double(harness):
 
 @pytest.mark.parametrize("unit", MAKE_UNITS)
 def test_the_make_units_include_it(unit):
-    assert '#include "h3_make_portable.h"' in (HALO2 / unit).read_text(errors="replace"), f"{unit} does not include h3_make_portable.h"
+    assert '#include "h3_make_portable.h"' in (HALO2.parent / "halo3" / unit).read_text(errors="replace"), f"{unit} does not include h3_make_portable.h"
 
 
 # ---------- the make itself (a build and maps)
