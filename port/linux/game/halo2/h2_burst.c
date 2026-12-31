@@ -1068,8 +1068,8 @@ H2_ALIGN real h2_weapon_heat_loss(long weapon_index, real heat_loss)
 staggered gun fires this shot, the next in turn - its vehicle's unit flag,
 h2_vehicles.c, set from its barrel's flag 12 -; NONE: every marker, as
 before (a Halo 1 level, a gun that does not stagger, one marker;
-HALO_H2_STAGGER_FIRE=0: as before). Another title's guns stagger where its
-rules say so (title_rules.h) */
+HALO_H2_STAGGER_FIRE=0: as before). Another title's guns take their
+markers by that title's rule (title_rules.h: Halo 3's, h3_title_rules.c) */
 H2_ALIGN short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count)
 {
 	boolean h2_rules_level(void);
@@ -1078,7 +1078,9 @@ H2_ALIGN short h2_burst_stagger_marker(long weapon_index, short trigger_index, l
 	struct weapon_trigger *trigger;
 	unsigned long turn;
 
-	if (marker_count < 2 || trigger_index != 0 || owner_object_index == NONE || !(h2_rules_level() || title_rules()->guns_stagger))
+	if (title_rules()->gun_marker)
+		return title_rules()->gun_marker(weapon_index, trigger_index, owner_object_index, marker_count);
+	if (marker_count < 2 || trigger_index != 0 || owner_object_index == NONE || !h2_rules_level())
 		return NONE;
 	{
 		char const *off = HALO_ENV_ONCE("HALO_H2_STAGGER_FIRE");
