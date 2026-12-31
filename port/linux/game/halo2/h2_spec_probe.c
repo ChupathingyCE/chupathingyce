@@ -31,6 +31,8 @@ a pad held as a player would hold it.
     vsteer DEG N             for N ticks the look held DEG left of the nose of the vehicle he sits in
     lookveh                  the player's look on the last spawned vehicle
     vehhurt POINTS           POINTS off the last spawned vehicle's body (left above 0)
+    aihurt FRACTION [DIST]   every living AI-driven biped within DIST wu (default 30) left FRACTION of its body,
+                             stunned as by a hit (h2_damage_body_damaged); their recharge seen with HALO_H2_DAMAGE_LOG
     vkillby                  the last spawned vehicle killed by damage owned by the player
     killme                   the player's unit killed (an act of god)
     goto X Y Z YAW [PITCH]   the player put at X Y Z facing YAW deg (PITCH up)
@@ -1165,6 +1167,31 @@ static void probe_command(long tick, long unit_index, char const *text)
 		if (vehicle && vehicle->object.maximum_body_vitality > 0.0f)
 			vehicle->object.body_vitality = MAX(0.01f, vehicle->object.body_vitality - points / vehicle->object.maximum_body_vitality);
 		platform_log("h2 probe: vehhurt: body %.3f", vehicle ? vehicle->object.body_vitality : -1.0f);
+	}
+	else if (!strcmp(word, "aihurt"))
+	{
+		void h2_damage_body_damaged(long object_index, real damage);
+		struct object_iterator iterator;
+		struct object_datum *other, *self = object_try_and_get(unit_index);
+		real fraction = 0.2f, reach = 30.0f;
+		int hurt = 0;
+
+		sscanf(text + used, "%f %f", &fraction, &reach);
+		object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
+		while (self && (other = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+		{
+			if (((struct unit_datum *)other)->unit.actor_index == NONE || TEST_FLAG(other->object.damage_flags, _object_dead_bit) ||
+				other->object.body_vitality <= fraction ||
+				distance_squared3d(&other->object.bounding_sphere_center, &self->object.bounding_sphere_center) > reach * reach)
+			{
+				continue;
+			}
+			h2_damage_body_damaged(iterator.index, (other->object.body_vitality - fraction) * other->object.maximum_body_vitality);
+			other->object.body_vitality = fraction;
+			platform_log("h2 probe: aihurt: %08lx %s body %.3f", (unsigned long)iterator.index, tag_get_name(other->definition_index), fraction);
+			hurt++;
+		}
+		platform_log("h2 probe: aihurt: %d hurt", hurt);
 	}
 	else if (!strcmp(word, "vkillby"))
 	{
