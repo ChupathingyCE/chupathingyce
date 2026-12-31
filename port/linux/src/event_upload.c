@@ -339,6 +339,13 @@ int event_upload_position_seconds(void)
 	return seconds < 0 ? 0 : seconds > 60 ? 60 : (int)seconds;
 }
 
+int event_upload_track_milliseconds(void)
+{
+	long milliseconds = config_integer("network.events_tracks");
+
+	return milliseconds <= 0 ? 0 : milliseconds < 100 ? 100 : milliseconds > 10000 ? 10000 : (int)milliseconds;
+}
+
 static void submit(char *json, size_t length, char const *game_id, char const *path)
 {
 	struct waiting item;
@@ -389,7 +396,7 @@ void event_upload_submit(char *json, size_t length, char const *game_id)
 	submit(json, length, game_id, "/v1/events");
 }
 
-/* (port/linux/game/halo2/title_results_game.c) whether a Halo 2 or Halo 3
+/* (port/linux/game/titles/title_results_game.c) whether a Halo 2 or Halo 3
 host sends its games' full results: with network.report_hosted_games on, to
 a list it may send to. A listed game or not: a matchmaking pool's server is
 unlisted and sends them with its network.events_token, as its batches */

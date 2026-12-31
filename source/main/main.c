@@ -2136,7 +2136,7 @@ void compute_window_bounds(
 short main_get_window_count(
 	void)
 {
-	boolean single_window = game_engine_force_single_screen() || cinematic_in_progress();
+	boolean single_window = game_engine_force_single_screen() || cinematic_in_progress(); HALO2(boolean h3_film_theater_watching(void); /* port: a Halo 3 film in the Theater is one view, its camera's, whatever local players its game had (h3_film.c) */ if (halo2_mode_active() && h3_film_theater_watching()) single_window = TRUE;)
 
 	return single_window ? 1 : PIN(local_player_count(), 1, MAXIMUM_WINDOWS);
 }
@@ -4572,7 +4572,7 @@ static void main_game_render(
 	last_local_player_index = NONE;
 
 	window_count = PIN(local_player_count(), 1, MAXIMUM_LOCAL_PLAYERS);
-	player_window_count = window_count;
+	player_window_count = window_count; HALO2(boolean h3_film_theater_watching(void); /* port: a Halo 3 film in the Theater draws one window, the first local player's, its camera's (main_get_window_count) */ if (halo2_mode_active() && h3_film_theater_watching()) window_count = player_window_count = 1;)
 	if (force_single_screen || cinematic_in_progress())
 	{
 		window_count = 1;
@@ -4911,7 +4911,7 @@ void main_loop(
 			MAIN_STAGE("mpbots_lobby_update");
 			mpbots_lobby_update();
 #endif
-			HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { /* port: a Halo 3 film ends with its game; one played back sets its lobby up (port/linux/game/halo2/h3_film.c) */ void h3_film_frame(void); h3_film_frame(); })
+			HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { /* port: a Halo 3 film ends with its game; one played back sets its lobby up (port/linux/game/halo3/h3_film.c) */ void h3_film_frame(void); h3_film_frame(); })
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */
 			host_rules_update();
@@ -4990,7 +4990,7 @@ void main_loop(
 			}
 			else if (connection==_game_connection_network_client)
 			{
-				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo2/h3_host_migration.c) */
+				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo3/h3_host_migration.c) */
 				{
 					/* port: a Delta match's game, closed by its server after the game: no error, its end */
 					if (network_game_client_match_end_take())

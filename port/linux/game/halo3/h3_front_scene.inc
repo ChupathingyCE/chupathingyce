@@ -2,7 +2,7 @@
 H3_FRONT_SCENE.INC
 
 The background of Chupathingy's own Halo 3 front end (h3_front_screens.inc,
-included by halo2/h3_menu_basic.c): a multiplayer level of the player's own
+included by halo3/h3_menu_basic.c): a multiplayer level of the player's own
 Halo 3 files, loaded as this engine's main menu loads its map - the shell
 level halo2_mode.c already loads when there is no ui.map (no player made in
 it, no game variant run) - and seen through slow cinematic shots, in the
@@ -48,6 +48,7 @@ Nothing of the level is changed: it is loaded and drawn as any.
 */
 
 #include <math.h>
+#include "h3_front_scene_rules.h"
 
 extern unsigned long halo_map_generation;
 void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward, real_vector3d const *up,
@@ -118,6 +119,11 @@ static struct
 	boolean stills_shown;
 	unsigned long still_at;
 	short still;
+	/* (the frames the level has been drawn since it was up, and the last frame's time while the camera is held for a
+	join: h3_front_scene_rules.h) */
+	long frames_up;
+	unsigned long held_last;
+	boolean held;
 } h3fs = { "", "", "", NONE, -1 };
 
 /* [halo3] menu_background: 0 level (its stills at the returns after the first), 1 still, 2 plain, 3 live (the level
@@ -227,6 +233,16 @@ char const *h3_front_scene_map(void)
 	platform_log("h3 front: the background level %s", h3fs.map);
 	answer = h3fs.map;
 	return answer;
+}
+
+/* (h3_net.c, before an invite's join begins) whether the front end's level has drawn its first frames, or isn't this
+front end's: the first frame of a level makes its first view's shaders, which can take long enough to lose a join */
+boolean h3_front_scene_settled(void)
+{
+	/* (its shots not made for this level yet: none of its frames drawn) */
+	long frames = h3fs.scenario == global_scenario_index && h3fs.generation == (long)halo_map_generation ? h3fs.frames_up : 0;
+
+	return h3fs_rules_scene_settled(h3_front_ours() && h3_front_scene_up(), frames);
 }
 
 /* whether the background level is the scene up now: this engine's main menu, its map the level asked for */
@@ -1011,13 +1027,32 @@ static void h3fs_camera_update(unsigned long now)
 		h3fs.generation = (long)halo_map_generation;
 		h3fs_shots_make();
 		h3fs.shot_at = now;
+		h3fs.frames_up = 0;
 		h3fs_stills_begin();
 	}
+	if (h3fs.frames_up < H3FS_SETTLED_FRAMES)
+		h3fs.frames_up++;
 	if (h3fs.shot_count <= 0)
 	{
 		h3fs.fade = 0.0f;
 		return;
 	}
+	/* (a matchmaking search on, or a game being joined: the camera left where it is - no still taken, no next shot -,
+	as a new view can make a frame long enough to lose the join; the shot goes on from there after) */
+	if (h3fs_rules_camera_held(h3_match_busy(), h3_net_join_under_way()))
+	{
+		if (!h3fs.held)
+			platform_log("h3 front: the background's camera held while a game is searched for or joined%s",
+				h3fs.taking ? " (its stills taken later)" : "");
+		h3fs.held = TRUE;
+		h3fs.shot_at = h3fs_rules_shot_at_held(h3fs.shot_at, h3fs.held_last, now);
+		h3fs.held_last = now;
+		return;
+	}
+	if (h3fs.held)
+		platform_log("h3 front: the background's camera let go");
+	h3fs.held = FALSE;
+	h3fs.held_last = 0;
 	if (h3fs_stills_take(now))
 		return;
 	into = now - h3fs.shot_at;

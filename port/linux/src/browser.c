@@ -44,6 +44,7 @@ with it under the lock.
 #include "browser.h"
 #include "../game/network_rules.h"
 #include "game_report.h"
+#include "legacy_game_key_rules.h"
 #include "delta_peer.h"
 #include "server_badge.h"
 #include "browser_ping.h"
@@ -1056,6 +1057,7 @@ static void read_certificate_file(void)
 		memcpy(identity_copy, saved_copy, IDENTITY_ID_SIZE);
 		read_nameplates_file();
 		read_grants_file();
+		identity_saved_certificate_taken(&identity, identity_clock());
 		return;
 	}
 	/* (one that doesn't check is enrolled again) */
@@ -2887,8 +2889,8 @@ static void card_found(void *context, const char *id, const struct delta_profile
 }
 
 /* the cards of the players the game asked about (browser_player_card),
-CARDS_PER_REQUEST at a time: their public profile cards, by the IDs they
-chose to share in a game (Delta Peer's profile, network.share_profile).
+CARDS_PER_REQUEST at a time: their public profile cards, by the IDs their
+copies sent in a game (Delta Peer's profile, once signed in).
 No key goes; the IDs go to an HTTPS game list alone */
 static void update_cards(void)
 {
@@ -3255,6 +3257,21 @@ const char *browser_files_set(int title)
 int browser_files_map_packs(int title)
 {
 	return title == TITLE_HALO2 && halo2_files_set() && halo2_files_map_packs();
+}
+
+/* (the sets guide.c's match_has_refresh says, from the files alone: the
+first listing's, before the Guide has looked) */
+int browser_files_match_sets(int title, char *out, int size)
+{
+	const char *set = browser_files_set(title);
+
+	if (size > 0)
+		out[0] = 0;
+	if (!set || !set[0] || size <= 0)
+		return 0;
+	snprintf(out, (size_t)size, "%s%s%s", set, browser_files_map_packs(title) ? "," HALO2_FILES_SET_MAP_PACKS : "",
+		title == TITLE_HALO3 ? "," HALO3_FILES_SET_CROSS : "");
+	return 1;
 }
 
 const char *browser_files_tag(const char *files)
@@ -4702,7 +4719,12 @@ static struct
 	int levels[SOCIAL_MATCH_PLAYLISTS * 2];
 	int ratings_absent;
 	unsigned long ratings_failed;
-} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0, 0, { "" }, { 0 }, 0, 0 };
+	/* (Halo 2 and Halo 3) whether the Guide said the sets, and the sets the
+	last listing named: the first listing waits for the files to be known,
+	and a listing for other sets than these is asked again at once */
+	int has_set;
+	char listed_has[SOCIAL_MATCH_HAS_SIZE];
+} matchmaking = { 0, 0, 0, 0, { 0 }, 0, 0, "", "", "", 1, "xbox", { 0 }, 0, 0, -1, 0, 0, { "" }, { 0 }, 0, 0, 0, "" };
 
 /* (the ratings service down or unreachable: asked again no sooner than this, ms) */
 enum { RATINGS_RETRY = 300000 };
@@ -4938,10 +4960,16 @@ static void update_match(void)
 	static char *response;
 	static struct social_match read;
 	char fields[384], error[256], action[12], value[SOCIAL_MATCH_ID_SIZE], name[48], reason[32], url[512];
-	char has[SOCIAL_MATCH_HAS_SIZE];
+	char has[SOCIAL_MATCH_HAS_SIZE], sets[SOCIAL_MATCH_HAS_SIZE];
 	int wanted, polling, listing, players, status, no_key, parsed, linked;
+	/* (a title's copy - Halo 2, Halo 3 - names its sets on the listing:
+	none until its files are known, which the Guide's may not be yet) */
+	int titled = delta_title_field(title_current()) != NULL;
+	int sets_known = titled ? browser_files_match_sets(title_current(), sets, sizeof(sets)) : 1;
 
 	pthread_mutex_lock(&browser_lock);
+	if (titled && !matchmaking.has_set && sets_known)
+		snprintf(matchmaking.has, sizeof(matchmaking.has), "%s", sets);
 	wanted = matchmaking.action_wanted;
 	matchmaking.action_wanted = 0;
 	snprintf(action, sizeof(action), "%s", matchmaking.action);
@@ -4954,8 +4982,10 @@ static void update_match(void)
 	site has matchmaking, so that it learns its leader searched) */
 	polling = !wanted && matchmaking.known == 1 && (matchmaking.polling ? elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL) :
 		browser.party.has && elapsed(matchmaking.poll_time, SOCIAL_MATCH_POLL_PARTY));
-	listing = !wanted && !polling && !matchmaking.absent && (!matchmaking.known || elapsed(matchmaking.listed_time,
-		matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN));
+	listing = !wanted && !polling && !matchmaking.absent && (!titled || matchmaking.has_set || sets_known) &&
+		(!matchmaking.known || elapsed(matchmaking.listed_time, matchmaking.list_wanted == 2 ? 2000 :
+			matchmaking.list_wanted ? 10000 : SOCIAL_MATCH_PLAYLISTS_AGAIN) ||
+		(titled && strcmp(has, matchmaking.listed_has) && elapsed(matchmaking.listed_time, 2000)));
 	pthread_mutex_unlock(&browser_lock);
 	if (!wanted && !polling && !listing)
 		return;
@@ -4980,6 +5010,7 @@ static void update_match(void)
 		pthread_mutex_lock(&browser_lock);
 		matchmaking.listed_time = p2p_now() | 1;
 		matchmaking.list_wanted = 0;
+		snprintf(matchmaking.listed_has, sizeof(matchmaking.listed_has), "%s", has);
 		if (parsed)
 		{
 			if (matchmaking.known != 1)
@@ -5083,13 +5114,23 @@ int browser_match_get(struct social_match *match, int *serial)
 void browser_match_list(void)
 {
 	pthread_mutex_lock(&browser_lock);
-	matchmaking.list_wanted = 1;
+	if (!matchmaking.list_wanted)
+		matchmaking.list_wanted = 1;
+	pthread_mutex_unlock(&browser_lock);
+}
+
+void browser_match_list_now(void)
+{
+	pthread_mutex_lock(&browser_lock);
+	matchmaking.list_wanted = 2;
 	pthread_mutex_unlock(&browser_lock);
 }
 
 void browser_match_set_has(const char *has)
 {
 	pthread_mutex_lock(&browser_lock);
+	if (has)
+		matchmaking.has_set = 1;
 	if (has && strcmp(has, matchmaking.has))
 	{
 		snprintf(matchmaking.has, sizeof(matchmaking.has), "%s", has);
@@ -5664,26 +5705,61 @@ void browser_report_game(int teams, int red_score, int blue_score, int duration_
 	pthread_mutex_unlock(&browser_lock);
 }
 
+/* network_client_manager.c's: where the game last joined was joined */
+void network_game_client_joined_host_address(unsigned long *address, unsigned short *port);
+
+/* the key of the game joined without an invite (legacy_game_key_rules.h):
+1 and its 64 hex digits in key, for a game of a host with no Delta session
+(a Legacy build's) joined at an internet address; 0 for any other */
+static int joined_legacy_game_key(char *key)
+{
+	char text[LEGACY_GAME_KEY_PREIMAGE_SIZE];
+	unsigned char digest[32];
+	unsigned long address;
+	unsigned short port;
+	int length;
+
+	/* (a Delta host reports its own games, as ever) */
+	if (delta_peer_game_on_delta())
+		return 0;
+	network_game_client_joined_host_address(&address, &port);
+	length = legacy_game_key_preimage(address, port, text, (int)sizeof(text));
+	if (!length)
+		return 0;
+	p2p_sha256(text, length, digest);
+	p2p_hex(digest, (int)sizeof(digest), key);
+	return 1;
+}
+
 int browser_client_report(int teams, int red_score, int blue_score, int duration_seconds,
 	const struct browser_report_player *players, int count, const char *extra)
 {
-	char invite[BROWSER_INVITE_LENGTH + 1];
+	char invite[BROWSER_INVITE_LENGTH + 1], key[LEGACY_GAME_KEY_SIZE * 2 + 1];
 	char *body, *report;
+	const char *member;
 	size_t size;
 
-	if (!service_site(NETWORK_SERVICE_STATS)[0] || !config_boolean("network.report_joined_games") ||
-		!p2p_joined_invite(invite, sizeof(invite)))
-	{
+	if (!service_site(NETWORK_SERVICE_STATS)[0] || !config_boolean("network.report_joined_games"))
 		return 0;
+	/* (which game it is: the invite it was joined through, else a Legacy
+	host's by its address; never another game's invite, p2p_joining_host) */
+	if (p2p_joined_invite(invite, sizeof(invite)))
+		member = "invite";
+	else if (joined_legacy_game_key(key))
+	{
+		member = "game_key";
+		memcpy(invite, key, sizeof(key));
 	}
+	else
+		return 0;
 	report = report_json(teams, red_score, blue_score, duration_seconds, players, count, extra, NULL);
 	if (!report)
 		return 0;
-	/* (the invite first: which game it is) */
+	/* (the invite or the key first: which game it is) */
 	size = strlen(report) + BROWSER_INVITE_LENGTH + 32;
 	body = malloc(size);
 	if (body)
-		snprintf(body, size, "{\"invite\": \"%s\", %s", invite, report + 1);
+		snprintf(body, size, "{\"%s\": \"%s\", %s", member, invite, report + 1);
 	free(report);
 	if (!body)
 		return 0;

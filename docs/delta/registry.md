@@ -385,7 +385,7 @@ sent; none means any Delta session.
 
 ## Halo 2 and Halo 3 build stamp
 
-A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/linux/game/halo2/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
+A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/linux/game/titles/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
 
 | Stamp | Change |
 |---|---|
@@ -414,7 +414,7 @@ build; take the next free one here first.
 | 56 | (connection streams) | a dedicated server's playlist |
 | 57 | `h2_build_stamp` | the host's build stamp |
 | 58 | (connection streams) | the lobby's nameplates |
-| 59 | `h2_boot_request` | held: a client's ask that its host boot a betrayer (`h2_betrayal.c`) |
+| 59 | `h2_boot_request` | a client's ask that its host boot a betrayer (`h2_betrayal.c`) |
 | 60 | `h3_appearance` | Halo 3's appearances |
 | 62 | `h3_equipment` | Halo 3's equipment |
 | 63 | `h3_host_migration` | Halo 3's host migration |
@@ -449,7 +449,7 @@ The `direction` byte (`h2_nameplate.c`):
 |---|---|
 | 0 | A joiner's nameplate grant (CPLT), to the host |
 | 1 | The host's table of the lobby's nameplates |
-| 2 | Kept for a joiner's account grant (CGRT) to the host; not sent yet |
+| 2 | A joiner's Halo 3 account grant (CGRT) and its issuer's certificate (CISS), to the host (Halo 3 mode alone): version (1, 1), direction (1, 2), local player (1, 0 to 3), title (1, 3), CGRT (112), CISS (112); an all-zero CGRT and CISS take the player's back. The host keeps it for the game and checks it against the player's card ([link.md](link.md#account-grants)) |
 
 ## Map families
 

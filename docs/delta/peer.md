@@ -126,8 +126,8 @@ What the first ones carry:
   no platform.
 - **`profile`**: a machine's player ID (16 bytes, the game list's) and its
   profile revision (0 until known); the profile itself is the site's
-  ([link.md](link.md)). It is opt-in, since the ID is the same in every game,
-  and it proves nothing: only a verified player shows by their profile
+  ([link.md](link.md)). Only a copy signed in to a Delta profile sends it,
+  since the ID is the same in every game, and it proves nothing: only a verified player shows by their profile
   ([Verified names](#verified-names)).
 - **`ce_maps`**: the game's map's identity, host to client (MAP), so a client
   with another file of the same name leaves rather than playing a map that is
@@ -314,7 +314,7 @@ a later version may append):
 | 43 | MATCH_TICKET | client to host, if both agreed to `match_ticket` | the ticket (128: CMTK, see "Match tickets"), as the network gave it; a longer payload is read as far as this build knows. Sent at once when both agreed (and after each WELCOME or a new ticket), again every half second three times, then every 3 seconds while the client has one. A host takes a machine's changed ticket at most once a second |
 | 44 | SCRIPT_LINE | host to client, if both agreed to `script_rcon` | text length (1, 1 to 255), reserved (3), text (printable ASCII). A line a host's scripts wrote for this machine's player (SAPP's `rprint`), sent in order, at most 30 a second to a machine (the rest wait). A client takes at most 60 a second, 120 at once |
 | 45 | SCRIPT_COMMAND | client to host, if both agreed to `script_rcon` | password length (1, 0 to 31), command length (1, 1 to 255), reserved (2), password (printable ASCII, no space), command (printable ASCII). Its scripts' (or its player's) rcon command, for the host's scripts' `EVENT_COMMAND`; it never runs a server command. At most 30 a second from a machine |
-| 46 | SHADOWRUN_STATE | host to client, if both agreed to `shadowrun` | the game type's state, 1 to 1188 bytes, version 1 first (`port/linux/game/shadowrun_network.c` lays it out). Ten times a second |
+| 46 | SHADOWRUN_STATE | host to client, if both agreed to `shadowrun` | the game type's state, 1 to 1188 bytes, version 1 first (`port/common/modes/shadowrun/game/shadowrun_network.c` lays it out). Ten times a second |
 | 47 | SHADOWRUN_REQUEST | client to host, if both agreed to `shadowrun` | version (1), count (1), then 8-byte requests: number (2), the player's index (1), kind (1), argument (4). Sent again every 200 ms until the host's state says it took them; the host checks each as its own buy menu would |
 | 48 | VOTE_STATE | host to client, if both agreed to `vote` | version (1; 1 now, 0 refused, a later one read as far as this build knows it), kind (1: 0 ballot, 1 veto, 2 kick, 3 shuffle, 4 end game), state (1: 0 none, 1 voting, 2 decided), result (1: 0 running, 1 a choice won or the pick stands, 2 deal again, 3 passed, 4 failed), generation (4, the host's count, raised with each new vote or deal; 0 refused), seconds left (1), choices (1, 1 to 6; 1 for a veto or a chat vote), winner (1, the choice that won; 255 none), flags (1: 0x01 Revote offered, 0x02 a veto offered), dealt again (1, revotes or vetoes used), deals again (1, allowed), needed (1, the votes a veto or a chat vote needs), voters (1), this machine's votes (4, one per local player: the choice, 255 none), reserved (4), then choices + 1 entries of 64 bytes (the last is Revote's, or a veto's or a chat vote's yes): votes (1), reserved (1), first length (1, 0 to 30), second length (1, 0 to 30), first (30: a map's name, or the player a kick is about), second (30: a game type's name). Names are UTF-8, cut at a character's start. Sent at once when it changes and every 2 seconds while a vote runs; a client keeps the newest generation |
 | 49 | VOTE_CHOICE | client to host, if both agreed to `vote` | sequence (4, above the session's last), generation (4, the VOTE_STATE's it answers), player (1, the machine's local player, 0 to 3), choice (1: a ballot's 0 to 5, 6 Revote, a veto's 0, a chat vote's 1 yes or 0 no; 255 takes the vote back), reserved (2). A sequence not above the last, a generation not the host's newest or a choice the vote doesn't take is dropped; at most 4 a second from one machine |
@@ -964,7 +964,7 @@ Delta carries only who can play:
 
 ## Lobby ready
 
-The Chupathingy menus' game lobby ([`port/linux/game/lobby_screen.c`](https://github.com/ChupathingyCE/chupathingyce/blob/main/port/linux/game/lobby_screen.c)) has
+The Chupathingy menus' game lobby ([`port/common/ui/game/lobby_screen.c`](https://github.com/ChupathingyCE/chupathingyce/blob/main/port/common/ui/game/lobby_screen.c)) has
 Halo 2's READY: a player says they are ready, the host sees who isn't, and
 the host's START GAME lets the countdown run. The game protocol has no
 word for it, so it rides on `lobby_ready` (bit 26):
@@ -1635,12 +1635,11 @@ checked that the challenge came from the host it connected to (the
    game) whose copy can prove them, the client sends **ID_PROOF**: the
    device certificate (CDEV), its issuer's (CISS), the flags, the time it
    signed (Unix seconds), the player's name in their capitals, and the
-   device key's signature (below). A local player proves only when their
-   player shares their profile, their Halo
+   device key's signature (below). A local player proves only when their Halo
    profile is signed in (not a guest), and the copy holds an in-date
    certificate for that account with `play` and a handle. An ID_PROOF with
    a certificate length of 0 withdraws a local player (they signed out of
-   Delta, or stopped sharing).
+   Delta).
 3. The host checks it (below). It keeps a checked proof as that player's
    **card**, with the nonce it checked it with, and sends it as **ID_CARD**
    to every client that agreed. A bound card is also told to its
@@ -1913,8 +1912,8 @@ names the accounts and the device of its players' bound proofs:
 `account=<hex>[,<hex>]`, `device=<hex>`. A machine whose players then make
 a bound proof of a banned account or device is dropped at once. A line with
 only those fields is a ban too. These sit beside the address and hardware
-ID bans, which still work alone. A ban by account only reaches players who
-share their profile; everyone is still checked by
+ID bans, which still work alone. A ban by account only reaches players signed
+in to Delta; everyone is still checked by
 address and hardware ID.
 
 **The server panel** shows a Profile column on its Players page: the name

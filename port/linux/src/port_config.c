@@ -42,6 +42,7 @@ it did before the console had the file.
 #include <SDL3/SDL.h>
 #endif
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -752,6 +753,14 @@ static const struct config_setting config_settings[] =
 	{ "display.first_person_weapon", _config_boolean, "true", "HALO_FIRST_PERSON_WEAPON", _environment_value,
 		_platform_all,
 		"Draw your weapon and arms. false hides them." },
+#ifndef HALO_XBOX_CONSOLE
+	/* (not the original Xbox's: its build has no first_person_body.c and
+	keeps the retail drawing, first_person_body.h) */
+	{ "display.first_person_legs", _config_boolean, "false", "HALO_FIRST_PERSON_LEGS", _environment_value,
+		_platform_all,
+		"In first person, draw your own legs and lower body below the view.\n"
+		"Off on maps that draw their own (SPV3)." },
+#endif
 	{ "display.widescreen", _config_string, "\"off\"", NULL, _environment_value, _platform_xbox,
 		"Widescreen on a 16:9 TV. \"off\" keeps the 4:3 picture, as the\n"
 		"original game did: the sharpest, with every pixel of the HUD and\n"
@@ -1283,8 +1292,9 @@ static const struct config_setting config_settings[] =
 	{ "display.vulkan_blocklist", _config_boolean, "true", "HALO_VULKAN_BLOCKLIST", _environment_value,
 		_platform_desktop,
 		"With the bgfx renderer, skip Vulkan drivers known to be broken or slow\n"
-		"on older computers and draw with OpenGL instead. Set false to try\n"
-		"Vulkan anyway. Read when Chupathingy starts." },
+		"on older computers and draw with OpenGL instead, and on Windows start\n"
+		"NVIDIA cards on Direct3D 11 unless renderer names \"d3d12\". Set false\n"
+		"to try them anyway. Read when Chupathingy starts." },
 #endif
 #endif
 #if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && !defined(HALO_SERVER)
@@ -1854,6 +1864,15 @@ static const struct config_setting config_settings[] =
 		"How many seconds a clip keeps, from 5 to 120. Read when Chupathingy\n"
 		"starts." },
 #endif
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	/* ---- films */
+	{ "films.record", _config_boolean, "true", "HALO_FILMS_RECORD", _environment_value, _platform_all,
+		"Record films of your last games in the films folder, beside your\n"
+		"saves: split screen and games with bots for now. false records\n"
+		"nothing. Read when Chupathingy starts." },
+	{ "films.keep", _config_integer, "25", "HALO_FILMS_KEEP", _environment_value, _platform_all,
+		"How many recorded films are kept. The oldest go first." },
+#endif
 
 	/* ---- chat */
 	{ "chat.enabled", _config_boolean, "true", "HALO_CHAT", _environment_value, _platform_all | _platform_xbox,
@@ -2137,7 +2156,7 @@ static const struct config_setting config_settings[] =
 		"they wait to respawn (display.follow_camera). Off plays as the Xbox\n"
 		"did: the death camera alone." },
 #ifdef HALO_HALO2
-	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
+	/* (Halo 3 mode only: port/linux/game/halo3/h3_host_migration.c) */
 	{ "network.host_migration", _config_boolean, "true", "HALO_NET_HOST_MIGRATION", _environment_value,
 		_platform_all,
 		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
@@ -2291,11 +2310,6 @@ static const struct config_setting config_settings[] =
 	{ "network.coop_enemies_multiplier", _config_integer, "2", "HALO_NET_COOP_ENEMIES_MULTIPLIER", _environment_value,
 		_platform_all,
 		"How many times larger each co-op enemy squad is, from 2 to 32." },
-	{ "network.share_profile", _config_boolean, "false", "HALO_NET_SHARE_PROFILE", _environment_value,
-		_platform_all,
-		"SHARE MY PROFILE: send your verified Delta name and your player ID\n"
-		"to other Chupathingy players over Delta. false: they see your game\n"
-		"name." },
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE)
 	{ "network.share_presence", _config_boolean, "true", "HALO_NET_SHARE_PRESENCE", _environment_value,
 		_platform_all,
@@ -2383,6 +2397,10 @@ static const struct config_setting config_settings[] =
 	{ "network.events_limit", _config_integer, "40000", "HALO_EVENTS_LIMIT", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: the most events kept for a game, from 64 to 200000." },
+	{ "network.events_tracks", _config_integer, "0", "HALO_EVENTS_TRACKS", _environment_value,
+		_platform_all | _platform_server,
+		"Delta Stats: milliseconds between each player's tracks for the site's\n"
+		"game viewer, from 100 to 10000. 0 for none." },
 	{ "network.events_part_minutes", _config_integer, "30", "HALO_EVENTS_PART_MINUTES", _environment_value,
 		_platform_all | _platform_server,
 		"Delta Stats: send a long game in parts, one every this many minutes.\n"
@@ -2684,7 +2702,7 @@ static const struct config_setting config_settings[] =
 		"The multiplayer level behind Chupathingy's own Halo 3 menus, by its map's\n"
 		"file name (\"riverworld\", \"guardian\"...). Empty (the default): the\n"
 		"open-air level last played, else the first of them in your files." },
-	/* (halo2/h3_film.c) */
+	/* (halo3/h3_film.c) */
 	{ "halo3.films_record", _config_boolean, "true", "HALO_H3_FILMS_RECORD", _environment_value,
 		_platform_all | _platform_when_used,
 		"Halo 3 and ODST: each game this machine runs (one it hosts, or a\n"
@@ -2713,7 +2731,9 @@ static const struct config_setting config_settings[] =
 		"Halo 2 mode only: objects' shadows on a Halo 2 level: \"full\" (as Halo 2\n"
 		"draws them: four a view, fading with distance; display.lighting \"max\"\n"
 		"casts them from the level's sun), \"cheap\" (every one, as the Xbox\n"
-		"draws Halo's) or \"off\". Empty, the default, is \"full\" on computers\n"
+		"draws Halo's), \"stencil\" (full's, drawn as hard stencil shadow\n"
+		"volumes: STENCIL SHADOWS in Settings; computers, not on the OpenGL\n"
+		"renderer) or \"off\". Empty, the default, is \"full\" on computers\n"
 		"and \"off\" on Android and the Vita. Changes at once." },
 	/* (ragdolls_props.c's props_tier) */
 	{ "halo2.physics", _config_string, "\"\"", "HALO_H2_PHYSICS", _environment_value,
@@ -2741,6 +2761,12 @@ static const struct config_setting config_settings[] =
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
 		"console's forge commands. Local games only. On by default on the\n"
 		"computers. FORGE in the Delta Guide's SETTINGS. See docs/forge.md." },
+#ifdef HALO_HALO2
+	{ "game.forge_halo2", _config_boolean, "false", "HALO_FORGE_HALO2", _environment_value, _platform_all,
+		"Halo 2 mode only: Forge on Halo 2's multiplayer maps, the console's\n"
+		"forge commands for now. Halo 2 had no Forge. Off by default. See\n"
+		"docs/forge.md." },
+#endif
 	/* (forge.h FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the console's
 	tables keeps the console's numbers) */
 #ifdef HALO_CONSOLE_LIMITS
@@ -3751,6 +3777,10 @@ static const struct
 #ifdef HALO_CAPTURE
 	{ "clips", 0,
 		"Video clips of the last moments of a game (F10)." },
+#endif
+#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+	{ "films", 0,
+		"Films of your last games, beside your saves." },
 #endif
 	{ "chat", 0,
 		"The text chat you see and send. The chat rules for games you host are\n"
@@ -5245,6 +5275,10 @@ static const struct
 	{ "display.map_show_create_game", NULL, NULL, 0 },
 	{ "display.map_sort_create_game", NULL, NULL, 0 },
 	{ "game.mcc_collections", NULL, NULL, 0 },
+	/* SHARE MY PROFILE's, until v0.9.3b: a signed-in player always shows
+	who they are in a game now, and SHARE MY PROFILE is the site's (the
+	profile page public: Delta Profile > Privacy), not config.toml's */
+	{ "network.share_profile", NULL, NULL, 0 },
 };
 
 #define NUMBER_OF_CONFIG_RENAMED (sizeof(config_renamed) / sizeof(config_renamed[0]))
@@ -6572,7 +6606,7 @@ static const struct
 #endif
 #if defined(HALO_HALO2)
 	{ "halo2.materials", { "full", "cheap", NULL }, "\"full\"" },
-	{ "halo2.shadows", { "", "full", "cheap", "off", "auto", NULL }, "each build's own" },
+	{ "halo2.shadows", { "", "full", "cheap", "stencil", "off", "auto", NULL }, "each build's own" },
 	{ "halo2.physics", { "", "full", "reduced", "off", NULL }, "\"full\"" },
 	{ "halo2.physics_engine", { "classic", "rukus", NULL }, "\"classic\"" },
 #endif
@@ -8471,6 +8505,19 @@ const char *config_override_note(const char *name)
 line at its default taken out of its comment, now that the player chose
 it), the rest of the file kept as it is */
 void (*config_renderer_written)(void);
+int (*config_renderer_nvidia)(void);
+
+const char *config_renderer_shown(void)
+{
+	const char *renderer = config_string("display.renderer");
+
+#ifdef HALO_BGFX_D3D12_DEFAULT
+	if (!strcmp(renderer, "d3d12") && config_renderer_nvidia && !config_chosen("display.renderer") &&
+		config_boolean("display.vulkan_blocklist") && config_renderer_nvidia())
+		return "d3d11";
+#endif
+	return renderer;
+}
 
 int config_write(const char *name, const char *value)
 {
@@ -9034,7 +9081,8 @@ int config_chosen(const char *name)
 	/* (the file read first) */
 	config_value(name, config_settings[index].type);
 	pthread_mutex_lock(&config_lock);
-	chosen = config_given[index] && !config_pending[index];
+	/* (written this run, or given by the file or the environment) */
+	chosen = (config_touched[index] > 0 || (!config_touched[index] && config_given[index])) && !config_pending[index];
 	pthread_mutex_unlock(&config_lock);
 	return chosen;
 }
@@ -10213,3 +10261,285 @@ int config_hdr_choose(const char *level)
 		return config_write("display.hdr_output", index == 2 ? "true" : "false");
 	return 1;
 }
+
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_XBOX360_CONSOLE)
+/* ---------- the console's setting command (source/main/console.c's
+CONSOLE_SETTING_COMMAND, the same gate less the dedicated server's, whose
+file tools/test_port_config.py checks it refuses the game's settings in)
+
+"setting <key>" says a setting's value, "setting <key> <value>" sets it as
+config.toml would (the same words, and the [tuning] knobs held in range by
+config_tuning_apply, which logs it) and writes it there, and "setting" with
+nothing or the start of a key lists the settings. A network game's holds
+stay: they are made where the settings are read (render.c's render_tuning,
+particles.c, object_lights.c), and the command says so. */
+
+/* what a network game holds, for the settings it holds where they could
+hide or show a player (docs/settings.md, "Tuning") */
+static const struct
+{
+	const char *name;
+	const char *held;
+} config_network_holds[] =
+{
+	{ "tuning.preset", "A network game keeps its knobs from hiding players." },
+	{ "display.particle_limit", "A network game keeps at least 1024 particles." },
+	{ "display.dynamic_light_limit", "A network game keeps at least 8 lights." },
+	{ "display.specular_light_limit", "A network game keeps at least 2 lights with shine." },
+	{ "tuning.particle_thinning", "A network game thins only past 1024 particles." },
+	{ "tuning.effects", "A network game still draws the grass, rain and snow." },
+	{ "tuning.object_cull_pixels", "A network game leaves out only debris." },
+};
+
+#define NUMBER_OF_NETWORK_HOLDS (sizeof(config_network_holds) / sizeof(config_network_holds[0]))
+
+/* whether two words are the same in any case */
+static int config_console_same(const char *a, const char *b)
+{
+	for (; *a && *b; a++, b++)
+	{
+		if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+			return 0;
+	}
+	return *a == *b;
+}
+
+/* whether a setting's value is not shown (a token or a password) */
+static int config_value_hidden(const char *name)
+{
+	size_t length = strlen(name);
+
+	return (length > 6 && !strcmp(name + length - 6, "_token")) ||
+		(length > 9 && !strcmp(name + length - 9, "_password"));
+}
+
+/* a setting's value as config.toml has it ("true", 60, "xbox" in quotes) */
+static void config_console_value(const char *name, char *text, size_t size)
+{
+	char value[300];
+
+	if (!config_text(name, value, sizeof(value)))
+		value[0] = '\0';
+	if (config_value_hidden(name) && value[0])
+		snprintf(text, size, "(hidden)");
+	else if (config_setting_kind(name) == CONFIG_KIND_STRING)
+		snprintf(text, size, "\"%s\"", value);
+	else
+		snprintf(text, size, "%s", value);
+}
+
+/* a word setting's words, "a", "b" or "c" (empty for any text) */
+static void config_console_words(const char *name, char *text, size_t size)
+{
+	size_t word_index;
+
+	text[0] = '\0';
+	for (word_index = 0; word_index < NUMBER_OF_CONFIG_WORDS; word_index++)
+	{
+		const char *const *words = config_words[word_index].words;
+		size_t word;
+
+		if (strcmp(config_words[word_index].name, name) || !config_words[word_index].otherwise)
+			continue;
+		for (word = 0; words[word]; word++)
+		{
+			size_t length = strlen(text);
+
+			snprintf(text + length, size - length, "%s\"%s\"", !word ? "" : !words[word + 1] ? " or " : ", ",
+				words[word]);
+		}
+		return;
+	}
+}
+
+/* value as one of a word setting's words (in its case, an older word as
+its new one: config_check_words): 1 when it is one, or the setting takes
+any text */
+static int config_console_word(const char *name, const char *value, char *word, size_t size)
+{
+	size_t word_index, old;
+
+	snprintf(word, size, "%s", value);
+	for (old = 0; old < NUMBER_OF_CONFIG_OLD_WORDS; old++)
+	{
+		if (!strcmp(config_old_words[old].name, name) && config_console_same(value, config_old_words[old].old_word))
+		{
+			snprintf(word, size, "%s", config_old_words[old].word);
+			break;
+		}
+	}
+	for (word_index = 0; word_index < NUMBER_OF_CONFIG_WORDS; word_index++)
+	{
+		const char *const *words = config_words[word_index].words;
+		size_t index;
+
+		if (strcmp(config_words[word_index].name, name))
+			continue;
+		for (index = 0; words[index]; index++)
+		{
+			if (config_console_same(word, words[index]))
+			{
+				snprintf(word, size, "%s", words[index]);
+				return 1;
+			}
+		}
+		/* (one whose reader takes other text too: display.hud_safe_zone's
+		two numbers) */
+		return !config_words[word_index].otherwise;
+	}
+	return 1;
+}
+
+void config_console_command(const char *arguments, int network_game, void (*say)(int kind, const char *text))
+{
+	char key[128], value[300], text[600], shown[320];
+	const char *name, *end;
+	size_t length;
+	int index, kind, count = 0;
+
+	while (*arguments == ' ')
+		arguments++;
+	for (end = arguments; *end && *end != ' '; end++)
+	{
+	}
+	length = (size_t)(end - arguments);
+	if (length >= sizeof(key))
+	{
+		say(CONFIG_SAY_ERROR, "setting: no setting has a name that long");
+		return;
+	}
+	memcpy(key, arguments, length);
+	key[length] = '\0';
+	while (*end == ' ')
+		end++;
+	/* (a value in quotes, as config.toml writes one, without them) */
+	snprintf(value, sizeof(value), "%s", end);
+	length = strlen(value);
+	while (length && value[length - 1] == ' ')
+		value[--length] = '\0';
+	if (length >= 2 && (value[0] == '"' || value[0] == '\'') && value[length - 1] == value[0])
+	{
+		memmove(value, value + 1, length - 2);
+		value[length - 2] = '\0';
+	}
+	kind = key[0] ? config_setting_kind(key) : -1;
+	if (kind < 0)
+	{
+		/* (none by that name: those whose names start with it) */
+		for (index = 0; (name = config_setting_name(index)) != NULL; index++)
+		{
+			if (!name[0] || strncmp(name, key, strlen(key)))
+				continue;
+			config_console_value(name, shown, sizeof(shown));
+			snprintf(text, sizeof(text), "%s = %s", name, shown);
+			say(CONFIG_SAY_OUTPUT, text);
+			count++;
+		}
+		if (!count)
+		{
+			snprintf(text, sizeof(text), "setting: no setting is named %s", key);
+			say(CONFIG_SAY_ERROR, text);
+			return;
+		}
+		snprintf(text, sizeof(text), "%d setting%s. setting <key> <value> sets one.", count, count == 1 ? "" : "s");
+		say(CONFIG_SAY_NOTE, text);
+		return;
+	}
+	if (!*end)
+	{
+		char fallback[300], words[200];
+
+		config_console_value(key, shown, sizeof(shown));
+		snprintf(text, sizeof(text), "%s = %s", key, shown);
+		say(CONFIG_SAY_OUTPUT, text);
+		config_console_words(key, words, sizeof(words));
+		if (config_default(key, fallback, sizeof(fallback)) && !config_value_hidden(key))
+		{
+			snprintf(text, sizeof(text), "Default: %s%s%s.%s%s", kind == CONFIG_KIND_STRING ? "\"" : "", fallback,
+				kind == CONFIG_KIND_STRING ? "\"" : "", words[0] ? " Takes " : "", words);
+			if (words[0])
+				strcat(text, ".");
+			say(CONFIG_SAY_NOTE, text);
+		}
+		return;
+	}
+	switch (kind)
+	{
+	case CONFIG_KIND_BOOLEAN:
+	{
+		static const char *const yes[] = { "true", "on", "yes", "1" };
+		static const char *const no[] = { "false", "off", "no", "0" };
+		size_t word;
+		int found = -1;
+
+		for (word = 0; word < 4 && found < 0; word++)
+		{
+			if (config_console_same(value, yes[word]))
+				found = 1;
+			else if (config_console_same(value, no[word]))
+				found = 0;
+		}
+		if (found < 0)
+		{
+			snprintf(text, sizeof(text), "setting: %s is true or false", key);
+			say(CONFIG_SAY_ERROR, text);
+			return;
+		}
+		snprintf(value, sizeof(value), "%s", found ? "true" : "false");
+		break;
+	}
+	case CONFIG_KIND_INTEGER:
+	case CONFIG_KIND_REAL:
+	{
+		char *after;
+
+		errno = 0;
+		if (kind == CONFIG_KIND_INTEGER)
+			(void)strtol(value, &after, 10);
+		else
+			(void)strtod(value, &after);
+		if (after == value || *after || errno)
+		{
+			snprintf(text, sizeof(text), "setting: %s takes %s", key,
+				kind == CONFIG_KIND_INTEGER ? "a whole number" : "a number");
+			say(CONFIG_SAY_ERROR, text);
+			return;
+		}
+		break;
+	}
+	default:
+	{
+		char word[300], words[200];
+
+		if (!config_console_word(key, value, word, sizeof(word)))
+		{
+			config_console_words(key, words, sizeof(words));
+			snprintf(text, sizeof(text), "setting: %s takes %s", key, words);
+			say(CONFIG_SAY_ERROR, text);
+			return;
+		}
+		snprintf(value, sizeof(value), "%s", word);
+		break;
+	}
+	}
+	if (!config_write(key, value))
+	{
+		say(CONFIG_SAY_ERROR, "setting: config.toml could not be written (debug.txt says why)");
+		return;
+	}
+	platform_log("settings: the console set %s = %s", key, config_value_hidden(key) ? "(hidden)" : value);
+	config_console_value(key, shown, sizeof(shown));
+	snprintf(text, sizeof(text), "%s = %s", key, shown);
+	say(CONFIG_SAY_OUTPUT, text);
+	if (network_game)
+	{
+		size_t hold;
+
+		for (hold = 0; hold < NUMBER_OF_NETWORK_HOLDS; hold++)
+		{
+			if (!strcmp(config_network_holds[hold].name, key))
+				say(CONFIG_SAY_NOTE, config_network_holds[hold].held);
+		}
+	}
+}
+#endif

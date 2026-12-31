@@ -48,6 +48,31 @@ its own report of the game; a game it hosted, unless
 `network.report_hosted_games` is off. A host's word about who a player is is never taken. No
 IP address is ever recorded or sent, by the game or the site.
 
+### Joined games' reports
+
+When a game a copy joined ends, the copy sends its own report of it
+(`/v1/client_report`, `port/linux/game/game_stats.c`), whoever hosted it,
+with `network.report_joined_games` on. The report names its game in one of
+two ways:
+
+- `invite`: the invite the copy joined through (internet play). A join of
+  any other host forgets it (`p2p_joining_host`), so a report never goes
+  out under another game's invite.
+- `game_key`: for a host with no Delta session (a Legacy build's, such as
+  OpenCE's) joined at an internet address: from the list, by its address,
+  or by a server's change of game. It is 64 hex digits, the SHA-256 of
+  `chupathingy legacy game v1\n` and the host's `a.b.c.d:port`
+  (`port/linux/src/legacy_game_key_rules.h`). Every player of that game
+  sends the same key; the address itself is never sent. A host on this
+  machine, the local network (system link), `100.64.0.0/10` (internet
+  play's tunnel, and carriers' shared range) or a link-local, multicast or
+  reserved address has no key, and its games are not reported this way.
+
+A Delta host's game joined without an invite is not reported by its
+players: its host reports it. The site merges the players' reports of one
+game and gives it a tier (host, verified, player): the services' README,
+"Players' reports".
+
 ### Bots
 
 A game with bots in it (the multiplayer bots, or a dedicated server's bots
@@ -102,7 +127,9 @@ ignored.
  "health": [{"time", "players", "tick_ms", "tick_ms_max", "cpu", "memory_mb"}],
  "moderation": [{"t", "kind", "player", "name", "by", "reason"}],
  "flags": [{"t", "player", "kind", "severity", "detail"}],
- "limits": {"events", "capacity", "sample_seconds", "dropped": {type: n}}}
+ "tracks"?: [[t, player, x, y, z, facing]],
+ "limits": {"events", "capacity", "sample_seconds", "dropped": {type: n},
+            "tracks"?: {"rows", "most", "seconds", "dropped"}}}
 ```
 
 How each is known: kills and damage at the blow, shots per
@@ -120,6 +147,16 @@ second, then every other of those,...), then pickups, rides, spawns and
 medals give way to kills, objectives and moderation; every drop is counted
 in `limits`. Totals are counted before anything is dropped, so they stay
 exact. The site refuses a batch over 2 MB sent or 8 MB of JSON.
+
+Tracks (the site's game viewer, a 2D replay): with `network.events_tracks`
+set (milliseconds, 100 to 10000; 0, the default, for none), each living
+player's place and the way they aim (`facing`, whole degrees, 0 along the
+world's x, counterclockwise) every that many milliseconds. They are kept
+apart from the events, at most 60000 rows (16 players every half second
+for half an hour): when full, every other row of each player is dropped
+and the interval doubles, so a long game stays evenly covered; `limits`
+says the rows, the interval at the end and the drops. A batch without
+tracks has neither member. A player not on Chupathingy has no rows.
 
 Moderation: `event_log_moderation(kind, who, by, reason)` (event_log.h)
 records a kick, ban, warning or other action in the game under way, and a
@@ -176,7 +213,7 @@ to its kills, and its sprees, five kills each, too.
 
 With `display.medals` on, the HUD shows each medal you earn as its icon at
 the end of the kill's line in the kill feed, at the text's height
-(`port/linux/game/medal_hud.c`, from `source/interface/hud_messaging.c`,
+(`port/common/ui/game/medal_hud.c`, from `source/interface/hud_messaging.c`,
 drawn by the overlay). The icons come, fade and scroll with that line.
 Medals no kill's line took get a line of their own, the icons alone. Off,
 the kill feed is retail's. The icons need the game list,

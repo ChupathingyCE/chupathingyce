@@ -1,4 +1,4 @@
-"""Halo 3's friends list and player card (port/linux/game/halo2/h3_social.c,
+"""Halo 3's friends list and player card (port/linux/game/halo3/h3_social.c,
 h3_menu_social.inc, h3_menu_basic.c's FRIENDS) on Delta's friends service.
 
 - the list is the service's people with Halo 3's title: invites first,
@@ -314,7 +314,7 @@ int main(int argc, char **argv)
 }
 """
 
-SOURCES = [HALO2 / "h3_social.c", SERVICES / "delta_services.c", SERVICES / "delta_social.c", SERVICES / "delta_clans.c",
+SOURCES = [HALO2.parent / "halo3" / "h3_social.c", SERVICES / "delta_services.c", SERVICES / "delta_social.c", SERVICES / "delta_clans.c",
            SERVICES / "delta_presence.c", SERVICES / "delta_titles.c", SERVICES / "delta_identity.c",
            SERVICES / "delta_planned.c", SRC / "social.c", SRC / "discord_activity.c", SRC / "delta_profile.c"]
 
@@ -334,7 +334,7 @@ def test_h3_social(tmp_path):
     state.write_text(STATE)
     binary = tmp_path / "h3_social_check"
     subprocess.run([compiler(), "-std=gnu11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-enum-compare", "-Wno-format-truncation",
-                    "-Werror", "-DH3_SOCIAL_TEST", "-DHALO_GAME_BROWSER", f"-I{tmp_path}", f"-I{HALO2}", f"-I{SERVICES}", f"-I{SRC}", "-o", str(binary),
+                    "-Werror", "-DH3_SOCIAL_TEST", "-DHALO_GAME_BROWSER", f"-I{tmp_path}", f"-I{HALO2}", f"-I{HALO2.parent / 'halo3'}", f"-I{HALO2.parent / 'titles'}", f"-I{SERVICES}", f"-I{SRC}", "-o", str(binary),
                     str(source)] + [str(path) for path in SOURCES], check=True)
     result = subprocess.run([str(binary), str(state)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout
@@ -347,9 +347,9 @@ def test_h3_social(tmp_path):
 
 
 def test_front_ends_open_friends():
-    menu = (HALO2 / "h3_menu.c").read_text(encoding="utf-8")
-    social = (HALO2 / "h3_menu_social.inc").read_text(encoding="utf-8")
-    basic = (HALO2 / "h3_menu_basic.c").read_text(encoding="utf-8")
+    menu = (HALO2.parent / "halo3" / "h3_menu.c").read_text(encoding="utf-8")
+    social = (HALO2.parent / "halo3" / "h3_menu_social.inc").read_text(encoding="utf-8")
+    basic = (HALO2.parent / "halo3" / "h3_menu_basic.c").read_text(encoding="utf-8")
     # (the 360's: Y on the main menu, the lobbies and the searching screen; Halo 3's own screens)
     assert '#include "h3_menu_social.inc"' in menu
     assert "case _h3m_y:" in menu and "h3s_open_friends(screen)" in menu

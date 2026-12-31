@@ -17,7 +17,7 @@ def test_h2_fire_event_rules(tmp_path):
 	if not compiler:
 		pytest.skip("needs a C compiler")
 	built = tmp_path / "h2_fire_event_rules_test"
-	subprocess.run([compiler, "-std=c99", "-Wall", "-Werror", "-I", str(ROOT / "port/linux/game/halo2"),
+	subprocess.run([compiler, "-std=c99", "-Wall", "-Werror", "-I", str(ROOT / "port/linux/game/halo2"), "-I", str(ROOT / "port/linux/game/halo3"), "-I", str(ROOT / "port/linux/game/titles"),
 		str(ROOT / "tools/tests/h2_fire_event_rules_test.c"), "-o", str(built)], check=True)
 	result = subprocess.run([str(built)], capture_output=True, text=True)
 	assert result.returncode == 0, result.stderr

@@ -194,14 +194,15 @@ boolean machine_update(
 
 	definition = machine_definition_get(machine->definition_index);
 	if (definition->machine.type == _machine_type_platform)
-	{
+	{ HALO2(real h2_events_from = machine->device.position; boolean h2_events_wrapped = FALSE; /* port: the turn's start and whether it passes 1, for its Halo 2 animation events below */)
 		machine->device.position +=
 			(1.0f - machine->device.power) * definition->device.runtime_maximum_depowered_position_velocity +
 			machine->device.power * definition->device.runtime_maximum_powered_position_velocity;
 		if (machine->device.position >= 1.0f)
 		{
-			machine->device.position -= 1.0f;
+			machine->device.position -= 1.0f; HALO2(h2_events_wrapped = TRUE;)
 		}
+		HALO2(if (HALO2_SCRIPTS_LEVEL() && (h2_events_wrapped || h2_events_from != machine->device.position)) { void h2_device_animation_events(long, real, real, boolean); /* port: a Halo 2 gear's turn's animation events, its old turn finished at 1 first when it passes 1 (h2_scripts.c; Kirk's machine_tick, machine_object_type.cpp:443-463) */ h2_device_animation_events(machine_index, h2_events_from, machine->device.position, h2_events_wrapped); })
 		machine->device.position_velocity = 0.0f;
 		machine->device.flags |= FLAG(_device_position_changed_bit);
 		if (machine->device.position_group_index != NONE HALO2(&& !(h2_rules_level() && machine->device.power == 1.0f && definition->device.runtime_maximum_powered_position_velocity > 0.0f && !getenv("HALO_H2_GEAR_POSITION_OLD"))))

@@ -13,8 +13,8 @@ LAUNCHER = ROOT / "port/common/ui/host/launcher.c"
 MODE = ROOT / "port/linux/game/halo2_mode.c"
 BROWSER = ROOT / "port/linux/src/browser.c"
 ASSETS = ROOT / "port/linux/game/game_assets.h"
-STUBS = ROOT / "port/linux/game/halo2/h2_port_stubs.c"
-H3_BASIC = ROOT / "port/linux/game/halo2/h3_menu_basic.c"
+STUBS = ROOT / "port/linux/game/titles/h2_port_stubs.c"
+H3_BASIC = ROOT / "port/linux/game/halo3/h3_menu_basic.c"
 H2_MENU = ROOT / "port/linux/game/halo2/h2_menu.c"
 
 
@@ -76,7 +76,7 @@ def test_join_across_sets_joins_with_own_files():
     # halo2_mode.c's identity_refused, lets it in or says why not. A game of another title still starts again
     # in that title's mode: halo2_mode_switch_to_title)
     sources = [read(BROWSER), read(MODE), read(STUBS), read(H2_MENU), read(H3_BASIC),
-               (ROOT / "port/linux/game/halo2/h3_menu_net.inc").read_text(encoding="utf-8"),
+               (ROOT / "port/linux/game/halo3/h3_menu_net.inc").read_text(encoding="utf-8"),
                (ROOT / "port/linux/src/browser.h").read_text(encoding="utf-8"),
                (ROOT / "port/linux/include/halo2_mode.h").read_text(encoding="utf-8")]
     for text in sources:
@@ -109,7 +109,7 @@ def test_halo3_front_end_and_maps_follow_the_set_in_use():
     assert 'config_string("halo3.menus")' in picker
     # ("mcc": ours on any files, before the 360's mainmenu.map is looked for)
     assert picker.index('!strcmp(wanted, "mcc")') < picker.index("halo2_mode_map_installed(")
-    menu = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    menu = (ROOT / "port/linux/game/halo3/h3_menu.c").read_text(encoding="utf-8")
     assert "halo2_mode_multiplayer_map(h3m_maps[map])" in function(menu, "static boolean map_installed(short map)")
     missing = function(read(FILES), "static void missing_of(")
     assert 'map_kind(folder, "mainmenu.map") != shared_map_kind(folder)' in missing

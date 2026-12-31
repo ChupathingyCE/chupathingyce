@@ -1,5 +1,5 @@
 """Halo 3: ODST's Xbox 360 maps (build 13895) are read by the 360 map reader
-(port/linux/game/halo2/h3_x360.c) with ODST's own tables
+(port/linux/game/halo3/h3_x360.c) with ODST's own tables
 (h3_x360_odst_tags.inc, from Assembly's ODST and ODSTMCC plugins) into MCC
 ODST's layout, the one h3_level.c reads ODST's levels in. Halo 3's discs and
 the Mythic map pack's (build 12065, Halo 3's layout) keep Halo 3's tables.
@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-UNIT = ROOT / "port/linux/game/halo2/h3_x360.c"
+UNIT = ROOT / "port/linux/game/halo3/h3_x360.c"
 
 CSERIES = r"""
 #ifndef STAND_IN_CSERIES
@@ -199,7 +199,7 @@ def test_odst_tables_are_the_generators(tmp_path):
     out = tmp_path / "odst.inc"
     subprocess.run(["python3", str(ROOT / "tools/h3_x360_tables.py"), plugins, str(out), "--odst"], check=True,
                    env=dict(os.environ, ASSEMBLY_COMMIT="fd14ef3"))
-    assert out.read_bytes() == (ROOT / "port/linux/game/halo2/h3_x360_odst_tags.inc").read_bytes()
+    assert out.read_bytes() == (ROOT / "port/linux/game/halo3/h3_x360_odst_tags.inc").read_bytes()
 
 
 def test_odsts_disc_maps_translate(binary):

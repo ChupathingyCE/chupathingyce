@@ -941,6 +941,36 @@ def test_retired_setting(program, directory, defaults, kind):
 	check(values["game.start_with_one_player"] == "false", f"retired/environment 0: {values}")
 
 
+def test_share_profile_retired(program, directory, defaults, kind):
+	"""network.share_profile, retired with nothing in its place (config_renamed
+	in port_config.c, #4768): a signed-in player always shows who they are in
+	a game, and SHARE MY PROFILE is the site's (Delta Profile > Privacy). A new
+	file does not list it; an older one that has it, on or off, loads without
+	a word about an unknown setting and loses its lines (help text too) once;
+	its environment variable is not a setting any more."""
+	text = fresh_file(Case(program, directory / "share_profile_new"), kind)
+	check("share_profile" not in text and "HALO_NET_SHARE_PROFILE" not in text,
+		"share_profile: a new file lists it")
+	old_block = ("\n# SHARE MY PROFILE: send your verified Delta name and your player ID\n"
+		"# to other Chupathingy players over Delta. false: they see your game\n"
+		"# name.\n# (for one run: HALO_NET_SHARE_PROFILE)\n")
+	for name, line in (("on", "share_profile = true\n"), ("off", "share_profile = false\n"),
+			("commented", "# share_profile = false\n")):
+		case = Case(program, directory / f"share_profile_{name}")
+		text = fresh_file(case, kind)
+		if "\n[network]\n" not in text:
+			check(False, f"share_profile/{name}: no [network]")
+			return
+		case.path.write_text(text.replace("\n[network]\n", "\n[network]\n" + old_block + line, 1))
+		_, output = case.get("game.start_with_one_player")
+		check("unknown setting" not in output and "cannot be read" not in output, f"share_profile/{name}: {output}")
+		after = case.text()
+		check("share_profile" not in after and "SHARE MY PROFILE" not in after and "HALO_NET_SHARE_PROFILE" not in after,
+			f"share_profile/{name}: the old lines stay")
+		case.get("game.start_with_one_player")
+		check(case.text() == after, f"share_profile/{name}: the file changed on the next start")
+
+
 def test_delta_renamed(program, directory, defaults, kind):
 	"""The Guide's settings, named DELTA's in v0.9.1 (config_renamed in
 	port_config.c): a 0.9.0 file with controls.guide, controls.guide_button
@@ -1628,6 +1658,38 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 		check(values["display.renderer"] == chosen, f"renderer/{kind}: {chosen} became {values['display.renderer']}")
 
 
+def test_windows_nvidia_renderer(program, directory):
+	"""Windows on an NVIDIA card (#4712): while display.renderer follows the
+	default, Direct3D 12, the RENDERER row shows Direct3D 11, the one that
+	draws (config_renderer_shown); another card's shows Direct3D 12. Picking
+	Direct3D 12 there writes it, uncommented and chosen, though it is the
+	default, and it then draws and shows. A file that names it, or
+	display.vulkan_blocklist = false, keeps Direct3D 12 too."""
+	case = Case(program, directory / "nvidia_follows")
+	text = fresh_file(case, "windows64")
+	for card, expected in (("nvidia", "d3d11"), ("other", "d3d12")):
+		values, _ = case.run("renderer", card)
+		check(values["display.renderer_shown"] == expected, f"nvidia/{card}: shows {values['display.renderer_shown']}")
+		check(values["display.renderer_chosen"] == "0", f"nvidia/{card}: chosen before a pick")
+	check(case.text() == text, "nvidia: the file changed without a pick")
+	values, _ = case.run("renderer", "nvidia", "d3d12")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/picked: shows {values['display.renderer_shown']}")
+	check(values["display.renderer_chosen"] == "1", "nvidia/picked: not chosen")
+	lines, commented = value_lines(case.text(), "renderer")
+	check(lines == ['renderer = "d3d12"'] and not commented, f"nvidia/picked: {lines} {commented}")
+	values, _ = case.run("renderer", "nvidia")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/picked/next run: shows {values['display.renderer_shown']}")
+	check(values["display.renderer_chosen"] == "1", "nvidia/picked/next run: not chosen")
+	# (another pick on the row, then back: what the menu leaves)
+	values, _ = case.run("renderer", "nvidia", "d3d11")
+	check(values["display.renderer_shown"] == "d3d11", f"nvidia/d3d11: shows {values['display.renderer_shown']}")
+	case = Case(program, directory / "nvidia_blocklist_off")
+	text = fresh_file(case, "windows64")
+	case.path.write_text(re.sub(r"^# vulkan_blocklist = .*$", "vulkan_blocklist = false", text, flags=re.M))
+	values, _ = case.run("renderer", "nvidia")
+	check(values["display.renderer_shown"] == "d3d12", f"nvidia/blocklist off: shows {values['display.renderer_shown']}")
+
+
 def test_windows_renderer_default(program, directory):
 	"""Windows' renderer default, Direct3D 12 since 0.9.3 (port_config.h's
 	HALO_BGFX_D3D12_DEFAULT; the "windows64" build of DEFINES): a new file
@@ -1905,6 +1967,64 @@ def set_look_file(case, kind, values):
 
 LOOK_SETTINGS = ("display.preset", "display.shadow_resolution", "display.doors_block_light",
 	"display.scoreboard_background", "display.high_res_hud", "display.high_res_text", "display.hud_safe_zone")
+
+
+def setting_lines(case, *words):
+	"""The console's setting command on words: its lines, (kind, text)."""
+	_, output = case.run("setting", *words)
+	return [(int(kind), text) for kind, text in re.findall(r"^say(\d): (.*)$", output, re.M)], output
+
+
+def test_setting_command(program, directory, defaults, kind):
+	"""The console's setting command: a setting shown with its default; set
+	as config.toml would set it (a boolean's words, a number, a word of its
+	list in any case, quotes taken off) and written there, with a log line;
+	a value it can't take, or a key that is none, refused in one line and
+	the file left; the start of a key lists the settings; a token hidden;
+	and in a network game a held knob says so."""
+	case = Case(program, directory / "setting")
+	lines, _ = setting_lines(case, "display.vsync")
+	check(lines == [(0, "display.vsync = true"), (1, "Default: true.")], f"setting: shown {lines}")
+	lines, output = setting_lines(case, "display.vsync", "off")
+	check(lines == [(0, "display.vsync = false")], f"setting: set {lines}")
+	check("log: settings: the console set display.vsync = false" in output, f"setting: no log line {output}")
+	values, commented = value_lines(case.text(), "vsync")
+	check(values == ["vsync = false"], f"setting: the file has {values}")
+	before = case.text()
+	for words, refusal in (
+		(("display.vsync", "maybe"), "setting: display.vsync is true or false"),
+		(("display.theme", "purple"), 'setting: display.theme takes "blue", "red", "green", "orange" or "live"'),
+		(("display.max_fps", "2x"), "setting: display.max_fps takes a whole number"),
+		(("display.field_of_view", "wide"), "setting: display.field_of_view takes a number"),
+		(("nothing.at_all", "1"), "setting: no setting is named nothing.at_all"),
+		(("nothing.at_all",), "setting: no setting is named nothing.at_all"),
+	):
+		if kind == "server" and words[0] != "nothing.at_all":
+			continue
+		lines, _ = setting_lines(case, *words)
+		check(lines == [(2, refusal)], f"setting {words}: {lines}")
+	check(case.text() == before, "setting: a refused value changed the file")
+	if kind != "server":
+		lines, _ = setting_lines(case, "display.theme", '"RED"')
+		check(lines == [(0, 'display.theme = "red"')], f"setting: a word {lines}")
+		lines, _ = setting_lines(case, "display.field_of_view", "90")
+		check(lines == [(0, "display.field_of_view = 90")], f"setting: a number {lines}")
+		# (a [tuning] knob out of its range, held in it as config.toml's would be)
+		lines, output = setting_lines(case, "display.particle_limit", "99999999")
+		check(len(lines) == 1 and lines[0][1] != "display.particle_limit = 99999999", f"setting: not held {lines}")
+		check("(clamped)" in output, f"setting: no tuning line {output}")
+		lines, _ = setting_lines(case, "--network", "display.particle_limit", "512")
+		check(lines == [(0, "display.particle_limit = 512"), (1, "A network game keeps at least 1024 particles.")],
+			f"setting: network {lines}")
+	lines, _ = setting_lines(case, "network.events_token", "abc123")
+	check(lines == [(0, "network.events_token = (hidden)")], f"setting: token {lines}")
+	lines, _ = setting_lines(case, "network.events_token")
+	check(lines == [(0, "network.events_token = (hidden)")], f"setting: token shown {lines}")
+	lines, _ = setting_lines(case, "network.")
+	check(len(lines) > 5 and all(text.startswith("network.") for _, text in lines[:-1]), f"setting: list {lines}")
+	check(lines[-1] == (1, f"{len(lines) - 1} settings. setting <key> <value> sets one."), f"setting: {lines[-1]}")
+	everything, _ = setting_lines(case)
+	check(len(everything) > len(lines), f"setting: all {len(everything)}")
 
 
 def test_look(program, directory, defaults, kind):
@@ -4169,7 +4289,8 @@ def part_x360(cc, directory):
 def part_windows64(cc, directory):
 	lines = []
 	program = build(cc, "windows64", directory / "windows64")
-	run_tests(lines, "windows64: ", (test_windows_renderer_default,), program, directory / "windows64" / "cases")
+	run_tests(lines, "windows64: ", (test_windows_renderer_default, test_windows_nvidia_renderer), program,
+		directory / "windows64" / "cases")
 	return lines
 
 
@@ -4233,10 +4354,10 @@ def part_defaults(cc, directory, kind):
 	run_tests(lines, f"{kind}: ", (test_unique_settings, test_new_file, test_previous_release_file,
 		test_answered_first_question, test_start_alone, test_answered_earlier, test_chosen_port_kept,
 		test_file_without_the_settings, test_readded_by_older_version, test_before_config_version,
-		test_renamed_setting, test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write,
+		test_renamed_setting, test_retired_setting, test_share_profile_retired, test_delta_renamed, test_interrupted_write, test_long_string_write,
 		test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set,
 		test_packaged_install, test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs,
-		test_renderer_round_trip, test_look, test_preset_from_older_files, test_preset_xbox_and_potato,
+		test_renderer_round_trip, test_look, test_setting_command, test_preset_from_older_files, test_preset_xbox_and_potato,
 		test_preset_environment, test_lighting, test_hdr_row, test_opensauce_effects, test_window_keys,
 		test_frame_rate, test_vsync_row, test_playlist_downloads, test_launcher_mode, test_coop_enemies_default,
 		test_touch_controls_default, test_audio_spatial),

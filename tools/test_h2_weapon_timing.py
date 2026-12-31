@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Halo 2 weapon timing: the fire recovery after a burst or a single shot and
-the heat lost while overheated, as Halo 2's weapon update has them.
+the heat lost while overheated, as Halo 2's weapon update has them (its
+trigger and barrels run as Halo 2's, h2_burst.c; their shot times are
+tools/test_h2_shot_times.py's).
 
 Under pytest these read the source (the hooks into items/weapons.c are
 HALO2(...) hooks, so a build without Halo 2 mode is unchanged; the timing
@@ -65,16 +67,18 @@ def test_the_rule_gives_halo_2s_numbers():
 
 
 def test_the_source_has_the_rule():
+    # (Halo 2's barrel itself, h2_burst.c: the recoveries as the XBE has them)
     text = read(BURST)
-    assert "floorf((1.0f - soft) * total)" in text
-    assert "2 + MAX(hard, 1) + rest" in text
-    assert "HALO_H2_RECOVERY_OLD" in text
+    assert "real partial = (1.0f - fields->barrels[i].late_fraction) * total;" in text
+    assert "barrel->accumulator += (real)((double)total - floor((double)total));" in text
+    assert "long skipped = (long)floor((1.0 - (double)fields->barrels[i].late_fraction) * (double)TICKS_PER_SECOND * recovery);" in text
+    assert "HALO_H2_BARREL_OFF" in text
     assert "real h2_weapon_heat_loss(long weapon_index, real heat_loss)" in text
     assert "overheated_heat_loss / TICKS_PER_SECOND" in text
 
 
 def test_the_heat_hook_is_a_halo2_hook():
-    for name in ("h2_weapon_heat_loss", "h2_burst_trigger_note"):
+    for name in ("h2_weapon_heat_loss", "h2_barrel_update", "h2_barrel_owns"):
         lines = [line for line in read(WEAPONS).splitlines() if name in line]
         assert lines, f"items/weapons.c does not call {name}"
         for line in lines:
@@ -95,16 +99,17 @@ def test_a_let_go_paced_trigger_is_ready_after_its_recovery():
     # the last bolt when let go the tick after it)
     assert recovery_interval(0.0) == 3
     text = read(BURST)
-    assert "h2_paced_fields" in text and "HALO_H2_AI_TAP_RATE_OLD" in text
+    assert "case _h2b_late_recovery:" in text and "h2_barrel_reset(fields, timing, i);" in text
 
 
 def test_a_press_in_the_soft_recovery_is_kept():
     assert list(soft_window(0.14, 0.8)) == [3, 4, 5, 6]   # carbine
     assert list(soft_window(0.05, 1.0)) == [3]            # plasma pistol
     assert list(soft_window(0.10, 0.0)) == []             # magnum: none
+    # (the press is the barrel's request, kept through its late recovery where it keeps requests)
     text = read(BURST)
-    assert "void h2_burst_trigger_note(long weapon_index, short trigger_index, boolean down)" in text
-    assert "H2_RECOVERY_PENDING_BIT" in text
+    assert "if (!TEST_FLAG(fields->barrels[i].flags, H2B_KEEPS_FIRE_REQUEST_BIT))" in text
+    assert "if (barrel->state == _h2b_recovering || TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))" in text
 
 
 # ---------- the game run

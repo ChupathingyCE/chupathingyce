@@ -240,7 +240,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../../../linux/game/guide.h"
 #endif
 #ifdef HALO_HALO2
-#include "../../../../linux/game/halo2/h3_import.h"
+#include "../../../../linux/game/halo3/h3_import.h"
 #endif
 
 #include <math.h>
@@ -365,7 +365,7 @@ static struct forge_placed const *forge_net_ask_properties;
 #endif
 
 /* port: whether Forge's game is this machine's own: a local game - or, in Halo 3 mode, a split screen game hosted
-here, which no other machine joins (Halo 3's Forge lobby with bots: halo2/h3_net.c) */
+here, which no other machine joins (Halo 3's Forge lobby with bots: halo3/h3_net.c) */
 static boolean forge_connection_local(
 	void)
 {
@@ -629,6 +629,10 @@ static struct
 	/* (Halo 3 mode's multiplayer maps, from the Xbox 360 disc: offered in that
 	mode only, and the Xbox's maps only outside it - forge_map_in_mode) */
 	boolean halo3;
+	/* (Halo 2 mode's multiplayer maps, the disc's and the map packs', on its
+	Xbox or MCC files: a Delta extra, offered in Halo 2 mode only and with
+	game.forge_halo2 on - Halo 2 had no Forge) */
+	boolean halo2;
 } const forge_maps[] =
 {
 	{ "levels\\test\\beavercreek\\beavercreek", "Battle Creek" },
@@ -685,6 +689,31 @@ static struct
 	{ "levels\\multi\\s3d_turf\\s3d_turf", "Icebox", FALSE, TRUE },
 	{ "levels\\multi\\s3d_waterfall\\s3d_waterfall", "Waterfall", FALSE, TRUE },
 #endif
+	{ "scenarios\\multi\\lockout\\lockout", "Lockout", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\ascension\\ascension", "Ascension", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\midship\\midship", "Midship", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\cyclotron\\cyclotron", "Ivory Tower", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\beavercreek\\beavercreek", "Beaver Creek", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\burial_mounds\\burial_mounds", "Burial Mounds", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\colossus\\colossus", "Colossus", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\coagulation\\coagulation", "Coagulation", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\zanzibar\\zanzibar", "Zanzibar", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\headlong\\headlong", "Headlong", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\waterworks\\waterworks", "Waterworks", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\foundation\\foundation", "Foundation", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\containment\\containment", "Containment", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\warlock\\warlock", "Warlock", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\turf\\turf", "Turf", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\gemini\\gemini", "Gemini", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\deltatap\\deltatap", "Sanctuary", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\dune\\dune", "Relic", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\triplicate\\triplicate", "Terminal", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\elongation\\elongation", "Elongation", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\needle\\needle", "Uplift", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\street_sweeper\\street_sweeper", "District", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\backwash\\backwash", "Backwash", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\derelict\\derelict", "Desolation", FALSE, FALSE, TRUE },
+	{ "scenarios\\multi\\highplains\\highplains", "Tombstone", FALSE, FALSE, TRUE },
 };
 
 /* our own names for the multiplayer maps' objects, by the last part of
@@ -5618,17 +5647,29 @@ short forge_map_count(
 boolean cache_files_map_installed(char const *map_name);
 
 /* whether a map of the table is this mode's: Halo 3 mode's maps only in
-Halo 3 mode (port/linux/game/halo2_mode.c), the Xbox's outside it */
+Halo 3 mode (port/linux/game/halo2_mode.c), Halo 2 mode's only in Halo 2
+mode with game.forge_halo2 on, the Xbox's outside Halo 3 mode as before */
 static boolean forge_map_in_mode(
 	short map_index)
 {
 #ifdef HALO_HALO2
 	boolean halo3_mode_active(void);
 
+	if (forge_maps[map_index].halo2)
+		return HALO2_MODE() && !halo3_mode_active() && config_boolean("game.forge_halo2");
 	return forge_maps[map_index].halo3 == (halo3_mode_active() != 0);
 #else
-	return !forge_maps[map_index].halo3;
+	return !forge_maps[map_index].halo3 && !forge_maps[map_index].halo2;
 #endif
+}
+
+/* whether a map of the table is found by its level's file name alone: Halo
+3's (the mode loads levels\multi\<map>\<map> as levels\test\<map>\<map>
+too) and Halo 2's (some a folder deeper, scenarios\multi\halo\<map>\<map>) */
+static boolean forge_map_by_file(
+	short map_index)
+{
+	return forge_maps[map_index].halo3 || forge_maps[map_index].halo2;
 }
 
 /* whether the map is offered: this mode's, and installed */
@@ -5668,7 +5709,7 @@ static short forge_map_of_level(
 		if (!forge_map_in_mode(map_index))
 			continue;
 		if (!_stricmp(level_name, forge_maps[map_index].path) ||
-			(forge_maps[map_index].halo3 && !_stricmp(forge_level_file(level_name), forge_level_file(forge_maps[map_index].path))))
+			(forge_map_by_file(map_index) && !_stricmp(forge_level_file(level_name), forge_level_file(forge_maps[map_index].path))))
 		{
 			return map_index;
 		}
@@ -5688,7 +5729,7 @@ static boolean forge_level_same(
 	if (!_stricmp(a, b))
 		return TRUE;
 	map_index = forge_map_of_level(a);
-	return map_index != NONE && forge_maps[map_index].halo3 && map_index == forge_map_of_level(b);
+	return map_index != NONE && forge_map_by_file(map_index) && map_index == forge_map_of_level(b);
 }
 
 /* a map by its index, its short name (bloodgulch) or its level path, NONE */
@@ -5823,7 +5864,7 @@ static void forge_game_ask(
 
 #ifdef HALO_HALO2
 /* port: (Halo 3 mode) a Forge game of the map asked for as forge_game_start asks, but its map loaded by the split
-screen game Halo 3's Forge lobby hosts (halo2/h3_net.c: the lobby's bots join it); FALSE with why if the map is not
+screen game Halo 3's Forge lobby hosts (halo3/h3_net.c: the lobby's bots join it); FALSE with why if the map is not
 Forge's */
 boolean forge_game_request_hosted(
 	short map_index,
@@ -6291,9 +6332,9 @@ boolean forge_ai_tags_wanted(
 		return FALSE;
 	}
 	map_index = forge_map_of_level(scenario_name);
-	/* (not a Halo 3 map's: the Xbox's campaign characters are Halo CE's, and
-	a Halo 3 level's tag cache has no room of theirs) */
-	return map_index != NONE && !forge_maps[map_index].campaign && !forge_maps[map_index].halo3;
+	/* (not a Halo 3 or Halo 2 map's: the Xbox's campaign characters are Halo
+	CE's, and those levels' tag caches have no room of theirs) */
+	return map_index != NONE && !forge_maps[map_index].campaign && !forge_map_by_file(map_index);
 }
 
 char const *forge_mission_title(
@@ -6321,8 +6362,8 @@ static short forge_packs_of(
 	short faction;
 	short count = 0;
 
-	/* (none on a Halo 3 map: the Xbox's campaign characters are Halo CE's) */
-	if (map_index == NONE || forge_maps[map_index].campaign || forge_maps[map_index].halo3)
+	/* (none on a Halo 3 or Halo 2 map: the Xbox's campaign characters are Halo CE's) */
+	if (map_index == NONE || forge_maps[map_index].campaign || forge_map_by_file(map_index))
 		return 0;
 	for (faction = 0; faction < forge_ai_tags_faction_count(); faction++)
 		count += pack_category == NONE || forge_ai_tags_faction_category(faction) == pack_category ? 1 : 0;
@@ -7350,7 +7391,7 @@ boolean forge_command(
 	}
 #ifdef HALO_HALO2
 	/* (Halo 3: "variant <name>" - the map variant of the player's own files the next games are played on, a file's
-	name or a variant's title -, "variant none", "variant": which. halo2/h3_map_variant.c) */
+	name or a variant's title -, "variant none", "variant": which. halo3/h3_map_variant.c) */
 	if (!strcmp(word, "variant"))
 	{
 		boolean halo3_mode_active(void);
@@ -7379,7 +7420,7 @@ boolean forge_command(
 		return TRUE;
 	}
 	/* (Halo 3: "import <file>" - a player's own game variant or map variant from an Xbox 360, a bare file or a save
-	package, read, checked and kept in the player's folders; halo2/h3_import.c) */
+	package, read, checked and kept in the player's folders; halo3/h3_import.c) */
 	if (!strcmp(word, "import"))
 	{
 		boolean halo3_mode_active(void);
@@ -7407,7 +7448,7 @@ boolean forge_command(
 		return TRUE;
 	}
 	/* (Halo 3: "export map|gametype|package ..." - a layout or game type written as an Xbox 360 file, or put in a
-	package; halo2/h3_import.c) */
+	package; halo3/h3_import.c) */
 	if (!strcmp(word, "export"))
 	{
 		boolean halo3_mode_active(void);

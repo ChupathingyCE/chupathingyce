@@ -43,6 +43,7 @@ HALO_H2_DUAL_FP=0: not drawn.
 #include <xtl.h>
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "h2_level_fast.h"
+#include "h2_sound.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -379,8 +380,11 @@ static boolean dual_fp_remap(long model_index, long graph_index, short *table)
 }
 
 /* the left weapon's animation moved on a game update: its firing, reloads and ready start their animations, which
-play once; idle otherwise */
-static void dual_fp_advance(short local, struct weapon_datum *weapon, struct animation_graph *graph)
+play once; idle otherwise. Each frame it leaves plays its Halo 2 sound events on the left weapon, the offhand's
+(Kirk's first_person_user_animate_weapons, @0x166d75, first_person_users.cpp:1495, the second weapon's channel the
+offhand's, k_weapon_offhand_channel_flags at first_person_users.cpp:92; first_person_weapon_sound_event, @0x166cd1,
+first_person_users.cpp:617: on the weapon) - h2_sound.c */
+static void dual_fp_advance(short local, struct weapon_datum *weapon, struct animation_graph *graph, long graph_index)
 {
 	short rounds = weapon->weapon.magazines[0].rounds_loaded;
 	short magazine_state = weapon->weapon.magazines[0].state;
@@ -402,8 +406,16 @@ static void dual_fp_advance(short local, struct weapon_datum *weapon, struct ani
 	}
 	else
 	{
-		dual_fp[local].frame++;
 		animation_index = dual_fp_animation(graph, dual_fp[local].animation_slot != NONE ? dual_fp[local].animation_slot : _first_person_weapon_animation_idle);
+		if (animation_index != NONE && !getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+		{
+			struct animation const *animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
+
+			h2_sound_animation_events(dual_fp[local].weapon_index, graph_index, animation_index,
+				(short)(animation->frame_count > 0 ? dual_fp[local].frame % animation->frame_count : 0),
+				H2_SOUND_ANIMATION_FIRST_PERSON_OFFHAND, NULL);
+		}
+		dual_fp[local].frame++;
 		if (animation_index != NONE &&
 			dual_fp[local].frame >= TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation)->frame_count)
 		{
@@ -640,7 +652,7 @@ void h2_dual_fp_pose(long unit_index)
 	while (dual_fp[local].last_tick < game_time_get())
 	{
 		dual_fp[local].last_tick++;
-		dual_fp_advance(local, weapon, graph);
+		dual_fp_advance(local, weapon, graph, graph_index);
 	}
 	if (dual_fp[local].last_tick > game_time_get())
 		dual_fp[local].last_tick = game_time_get();

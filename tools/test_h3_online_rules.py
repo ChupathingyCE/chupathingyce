@@ -1,4 +1,4 @@
-"""Halo 3's presence and search screen tips (port/linux/game/halo2/h3_online_rules.h):
+"""Halo 3's presence and search screen tips (port/linux/game/halo3/h3_online_rules.h):
 what a player is doing, from where the front end is and what the game plays,
 and which tip shows. The header is compiled with the system's C compiler and
 its rules run."""
@@ -146,7 +146,7 @@ def test_h3_online_rules(tmp_path):
     source = tmp_path / "rules.c"
     source.write_text(PROGRAM)
     binary = tmp_path / "rules"
-    subprocess.run(["cc", "-std=c99", "-Wall", "-Werror", "-I", str(HALO2), str(source), "-o", str(binary)], check=True)
+    subprocess.run(["cc", "-std=c99", "-Wall", "-Werror", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"), str(source), "-o", str(binary)], check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout
     assert result.stdout.strip() == "ok"
