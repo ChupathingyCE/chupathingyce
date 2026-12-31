@@ -397,7 +397,7 @@ struct distributed_damage_event
 typedef char distributed_damage_event_size_assert[sizeof(struct distributed_damage_event) == 0x6C ? 1 : -1];
 typedef char distributed_damage_event_damage_offset_assert[
 	offsetof(struct distributed_damage_event, damage) == 8 ? 1 : -1];
-/* (the damage's definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+/* (the damage's definition goes as its tag's key in Halo 2 and Halo 3 modes: titles/h2_tag_map.c) */
 typedef char distributed_damage_event_definition_offset_assert[offsetof(struct distributed_damage_event, damage) +
 	offsetof(struct distributed_damage, definition_index) == H2_TAG_MAP_DAMAGE_EVENT_DEFINITION ? 1 : -1];
 
@@ -1163,7 +1163,7 @@ version 34 the host deals itself, whoever placed it) */
 		boolean network_game_server_port_machine_is_virtual(long machine_index);
 #ifdef HALO_HALO2
 		/* (a Halo 3 film played back: a machine that joined the game it
-		recorded reported its hits, which the film deals: halo2/h3_film.c) */
+		recorded reported its hits, which the film deals: halo3/h3_film.c) */
 		boolean h3_film_machine_is_client(long machine_index);
 
 		if (owner && !owner->quit_out_of_game && !h3_hitreg_host_deals(damage, object_index) && /* (a Halo 3 game: not what the host's own copy of the player's projectile deals, which no report brings, and which a film's playback deals as the recording host did) */
@@ -1219,7 +1219,7 @@ void network_damage_host_deal_for_player(
 
 #ifdef HALO_HALO2
 /* (the host) a client's reported hit dealt again, as its report dealt it:
-a Halo 3 film played back (halo2/h3_film.c) */
+a Halo 3 film played back (halo3/h3_film.c) */
 void network_damage_host_deal_report(
 	struct damage_data *damage,
 	long object_index,
@@ -1234,7 +1234,7 @@ void network_damage_host_deal_report(
 }
 
 /* (the host) an explosion dealt now, whoever's it is: a Halo 3 level's
-equipment's (a trip mine, a power drainer: halo2/h3_equipment.c), which the
+equipment's (a trip mine, a power drainer: halo3/h3_equipment.c), which the
 host sets off and no machine's report brings */
 void network_damage_host_area(
 	struct damage_data *damage,
@@ -3690,7 +3690,7 @@ static boolean distributed_report_valid(
 	seen = HALO2(h3_refired ? (short)TRUE :) distributed_target_seen(report->object_index, &report->target_position, ticks);
 	if (seen == FALSE)
 		REPORT_REFUSED("target_position");
-	HALO2(if (!melee && !collision) { boolean h3_equipment_net_refuses_hit(long, boolean, real_point3d const *, real_point3d const *); boolean halo3_mode_active(void); /* port: (a Halo 3 level) one of the host's bubble shields between: the block is the host's, and no mark against the player whose own copy was a moment behind (halo2/h3_equipment.c) */ if (halo3_mode_active() && h3_equipment_net_refuses_hit(player->unit_index, area, area ? &report->damage.epicenter : &report->damage.origin, &target->object.bounding_sphere_center)) { damage_report_refused_quietly = TRUE; REPORT_REFUSED("bubble_shield"); } })
+	HALO2(if (!melee && !collision) { boolean h3_equipment_net_refuses_hit(long, boolean, real_point3d const *, real_point3d const *); boolean halo3_mode_active(void); /* port: (a Halo 3 level) one of the host's bubble shields between: the block is the host's, and no mark against the player whose own copy was a moment behind (halo3/h3_equipment.c) */ if (halo3_mode_active() && h3_equipment_net_refuses_hit(player->unit_index, area, area ? &report->damage.epicenter : &report->damage.origin, &target->object.bounding_sphere_center)) { damage_report_refused_quietly = TRUE; REPORT_REFUSED("bubble_shield"); } })
 	if (seen == NONE)
 	{
 		real_point3d origin;
@@ -3927,7 +3927,7 @@ static boolean distributed_handle_report(
 		return FALSE;
 	damage_dealt_reports++;
 #ifdef HALO_HALO2
-	/* (a Halo 3 film records the damage a client's report deals: halo2/h3_film.c) */
+	/* (a Halo 3 film records the damage a client's report deals: halo3/h3_film.c) */
 	{
 		void h3_film_report_damage(struct damage_data const *damage, long object_index, short node_index,
 			short region_index, short material_index, real_vector3d const *normal);

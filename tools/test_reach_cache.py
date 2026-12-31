@@ -1,5 +1,5 @@
 """Reach's maps through Halo 3's cache reader (port/linux/game/reach,
-port/linux/game/halo2/h3_cache.c, port/linux/game/content_map_header.h):
+port/linux/game/halo3/h3_cache.c, port/linux/game/content_map_header.h):
 configure.py --reach (HALO_REACH), then HALO_REACH=1.
 
 Synthetic bytes only: no map is read, fetched or written but the made-up
@@ -36,7 +36,7 @@ ZLIB = ROOT / "port/third_party/zlib"
 # (Halo 2 mode's folder's files the units include)
 REWRITTEN = {"h3_cache.c", "h3_cache.h", "h3_x360.c", "h3_x360.h", "h3_x360_tags.inc", "h3_x360_odst_tags.inc",
              "h2_heap.h", "h2_build_heap.h", "h3_map_variant.h", "h2_workshop_maps.h"}
-UNITS = [HALO2 / "h3_cache.c", HALO2 / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c",
+UNITS = [HALO2.parent / "halo3" / "h3_cache.c", HALO2.parent / "halo3" / "h3_x360.c", HALO3 / "h3_tags.c", NATIVE / "native_tags.c",
          REACH / "reach_geometry.c"]
 
 CSERIES = r"""
@@ -147,9 +147,9 @@ def build_reader(directory: Path, reach: bool) -> Path:
     keeps its 32 bits), with HALO_REACH or without"""
     cc = compiler()
     copy = directory / "lp64"
-    for folder_path in (HALO2, HALO3, NATIVE, REACH):
+    for folder_path in (HALO2, HALO3, HALO2.parent / "titles", NATIVE, REACH):
         for path in sorted(folder_path.iterdir()):
-            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path != HALO2):
+            if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path.name not in ("halo2", "titles")):
                 out = copy / path.relative_to(ROOT)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run([sys.executable, str(ROOT / "tools/lp64_rewrite.py"), "--output", str(out), str(path)],
@@ -162,7 +162,8 @@ def build_reader(directory: Path, reach: bool) -> Path:
     out = directory / "reader"
     subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", *(["-DHALO_REACH"] if reach else []),
                     "-I", str(directory), "-I", str(copy / HALO2.relative_to(ROOT)),
-                    "-I", str(copy / HALO3.relative_to(ROOT)), "-I", str(copy / REACH.relative_to(ROOT)),
+                    "-I", str(copy / HALO3.relative_to(ROOT)), "-I", str(copy / HALO2.parent.relative_to(ROOT) / "titles"),
+                    "-I", str(copy / REACH.relative_to(ROOT)),
                     "-I", str(ZLIB), "-o", str(out), str(directory / "harness.c"), *(str(unit) for unit in units),
                     *(str(path) for path in sorted(ZLIB.glob("*.c"))), "-lpthread"], check=True)
     return out

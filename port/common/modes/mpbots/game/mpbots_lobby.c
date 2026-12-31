@@ -117,7 +117,7 @@ mpbots_lobby = { NULL, NONE, NULL, 0 };
 #endif
 
 #ifdef HALO_HALO2
-/* (Halo 3 mode's host migration, halo2/h3_host_migration.c) this machine
+/* (Halo 3 mode's host migration, halo3/h3_host_migration.c) this machine
 took a game over from its host with `count` of that host's bots in it, each
 bound to its machine already (mpbots_set_machine): they are this machine's to
 run from now on, and stay whatever its own mpbots.count says, until that is
@@ -398,7 +398,7 @@ void mpbots_lobby_update(void)
 	if (!server)
 		return;
 #ifdef HALO_HALO2
-	/* (a Halo 3 film played back has its own players: halo2/h3_film.c) */
+	/* (a Halo 3 film played back has its own players: halo3/h3_film.c) */
 	{
 		boolean h3_film_playing(void);
 

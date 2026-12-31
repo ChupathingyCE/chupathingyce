@@ -2156,7 +2156,7 @@ static const struct config_setting config_settings[] =
 		"they wait to respawn (display.follow_camera). Off plays as the Xbox\n"
 		"did: the death camera alone." },
 #ifdef HALO_HALO2
-	/* (Halo 3 mode only: port/linux/game/halo2/h3_host_migration.c) */
+	/* (Halo 3 mode only: port/linux/game/halo3/h3_host_migration.c) */
 	{ "network.host_migration", _config_boolean, "true", "HALO_NET_HOST_MIGRATION", _environment_value,
 		_platform_all,
 		"Halo 3 games a player hosts: when the host leaves or is lost, another\n"
@@ -2702,7 +2702,7 @@ static const struct config_setting config_settings[] =
 		"The multiplayer level behind Chupathingy's own Halo 3 menus, by its map's\n"
 		"file name (\"riverworld\", \"guardian\"...). Empty (the default): the\n"
 		"open-air level last played, else the first of them in your files." },
-	/* (halo2/h3_film.c) */
+	/* (halo3/h3_film.c) */
 	{ "halo3.films_record", _config_boolean, "true", "HALO_H3_FILMS_RECORD", _environment_value,
 		_platform_all | _platform_when_used,
 		"Halo 3 and ODST: each game this machine runs (one it hosts, or a\n"

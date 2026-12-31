@@ -480,7 +480,7 @@ static short map_family(
 }
 
 #ifdef HALO_HALO2
-/* (halo2/h3_menu_basic.c) a Halo 3 map's name and picture as Halo 3's menus
+/* (halo3/h3_menu_basic.c) a Halo 3 map's name and picture as Halo 3's menus
 have them */
 char const *h3_menu_basic_map_title(char const *file);
 unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int *height, int *serial);

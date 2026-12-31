@@ -409,7 +409,7 @@ loaded, stops nothing: an index names its sound only.) */
 static long first_person_weapon_sound_indices[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 #ifdef HALO_HALO2
 /* port: the view of a unit no local player is (a Halo 3 film's Theater, the
-watched player's own view: halo2/h3_theater.c) - its slot, NONE none - and
+watched player's own view: halo3/h3_theater.c) - its slot, NONE none - and
 the slot posed now (first_person_weapon_posed_index): first_person_weapon_view_*
 below */
 static short first_person_weapon_view_index= NONE;
@@ -2718,7 +2718,7 @@ static short first_person_weapon_index_from_unit_index(
 void platform_log(char const *format, ...);
 /* (port) a first-person view of a unit no local player is: a Halo 3 film's
 Theater shows the watched player's own view with his weapon and arms in it,
-as Halo 3 draws each view's (halo2/h3_theater.c). The local players' states
+as Halo 3 draws each view's (halo3/h3_theater.c). The local players' states
 stay as the film makes them - the local player's weapon moves where his shots
 start (first_person_weapon_get_marker_by_name) -, so the view has a state of
 its own, in the last slot no local player has: updated each tick and sent

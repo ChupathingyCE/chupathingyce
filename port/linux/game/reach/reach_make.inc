@@ -1,7 +1,7 @@
 /*
 REACH_MAKE.INC
 
-A Reach level made by Halo 3 mode's level make (halo2/h3_level.c, which
+A Reach level made by Halo 3 mode's level make (halo3/h3_level.c, which
 includes this as a part of itself with HALO_REACH: built only with
 configure.py --reach, read only with HALO_REACH=1).
 

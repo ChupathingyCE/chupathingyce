@@ -577,7 +577,7 @@ boolean h3_account_voice_allowed_now(boolean matchmaking);
 boolean h3_match_matchmade(void);
 #endif
 
-/* (Halo 3 mode: a player with Halo 3's voice ban is not sent in a matchmade game - halo2/h3_account.c) */
+/* (Halo 3 mode: a player with Halo 3's voice ban is not sent in a matchmade game - halo3/h3_account.c) */
 static boolean halo3_voice_allowed(void)
 {
 #if defined(HALO_HALO2)

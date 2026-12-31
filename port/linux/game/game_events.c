@@ -73,7 +73,7 @@ Called each frame from game_stats_update (main.c).
 #ifdef HALO_HALO2
 /* (a Halo 2 or Halo 3 game's full results: told every blow, shot and
 death too, whether Delta Stats records or not; Halo 1's games send none) */
-#include "halo2/title_results.h"
+#include "titles/title_results.h"
 #endif
 
 #include <math.h>
@@ -1421,7 +1421,7 @@ void game_events_update(
 		if (!event_upload_enabled() || !game_engine_can_score())
 			return;
 #ifdef HALO_HALO2
-		/* (a Halo 3 film played back is a game that was reported when it was played: halo2/h3_film.c) */
+		/* (a Halo 3 film played back is a game that was reported when it was played: halo3/h3_film.c) */
 		{
 			boolean h3_film_playing(void);
 

@@ -1,7 +1,7 @@
 /*
 H3_ARMOR_JOIN_TEST.C
 
-The host's armor check of Halo 3 joiners (port/linux/game/halo2/h3_armor.c)
+The host's armor check of Halo 3 joiners (port/linux/game/halo3/h3_armor.c)
 with the grant a joiner told it (h2_nameplate.c, kind 58 direction 2):
 h3_armor.c and identity.c as built, over a fake card table in the place of
 Delta Peer's (delta_peer_game_player_staff, delta_peer_game_player_grant).

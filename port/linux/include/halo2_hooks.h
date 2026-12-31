@@ -30,7 +30,7 @@ menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
 	halo2_unit != NONE && !object_try_and_get(halo2_unit) ? " (no longer an object)" : ""); } }
 
 /* (players.c player_spawn) Halo 2 mode: the player's own species, Spartan or
-Elite, from its appearance (port/linux/game/halo2/player_models.c; the host
+Elite, from its appearance (port/linux/game/titles/player_models.c; the host
 decides, every machine sees the unit it sent) */
 #define HALO2_HOOK_PLAYER_UNIT(player_index, unit_definition_index) \
 	{ extern long player_models_unit(long, long); (unit_definition_index) = player_models_unit((player_index), (unit_definition_index)); }
@@ -189,7 +189,7 @@ again for each pixel by a program of its own (h2_render_port.c), and the program
 #define HALO2_HOOK_MATERIAL_LIGHTMAP_END() { extern void halo2_mode_material_lightmap_end(void); halo2_mode_material_lightmap_end(); }
 
 /* (rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
-its own program from its textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc); HALO3_HOOK_TEX4_END
+its own program from its textures as the disc stores them (port/linux/game/halo3/h3_tex4.inc); HALO3_HOOK_TEX4_END
 after the draw gives the translated programs back */
 #define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode) \
 	{ extern boolean h3_tex4_texture_pass(void const *, int, float); \
@@ -422,7 +422,7 @@ the level but not the effects drawn over it (h3_frame.c) */
 	{ boolean halo3_mode_active(void); void h3_frame_effects_begin(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_effects_begin(); }
 /* (render.c: after the opaque surfaces' passes, before the level's transparent geometry) a Halo 3
-level's decorators (port/linux/game/halo2/h3_foliage.c) */
+level's decorators (port/linux/game/halo3/h3_foliage.c) */
 #define HALO3_HOOK_FOLIAGE(primary) \
 	{ void h3_foliage_render(int); h3_foliage_render((primary) ? 1 : 0); }
 /* (render.c: after the particles and contrails, before the sorted transparents) the frame as it stands
