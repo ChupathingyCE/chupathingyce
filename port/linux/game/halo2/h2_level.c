@@ -18142,9 +18142,11 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 			for (q = 0; q < function_total && o->function_count < 4; q++)
 			{
 				unsigned long export_id = h2_cache_read32(cache, functions + 0x20 * q + 8);
+				unsigned long scale_id = getenv("HALO_H2_FUNCTION_SCALE_OLD") ? 0 : h2_cache_read32(cache, functions + 0x20 * q + 0x1C);
 				char import[32] = "";
 				short n = o->function_count;
 				long p, k2;
+				boolean scripted = FALSE;
 
 				if (!export_id || !h2_cache_string(cache, export_id, o->function_names[n], sizeof(o->function_names[n])) ||
 					!o->function_names[n][0])
@@ -18156,6 +18158,32 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 				which reads the object's current_shield_damage - objects.c) */
 				o->function_mode[n] = !import[0] || !strcmp(import, "one") ? 18 : !strcmp(import, "body_vitality") ? 1 :
 					!strcmp(import, "shield_vitality") ? 2 : !strcmp(import, "current_shield_damage") ? 4 : 0;
+				/* (one times a scale only a script gives - the capital ship's
+				wingnut, one scaled by grav_lift_control, its antigrav beams'
+				input. Halo 2 multiplies a function by its scale name's value
+				(object_function_evaluate, 0xba8c0, Kirk's
+				object_function_evaluate.cpp:71), and a name no function of the
+				object exports and no script has set is 0 and off
+				(object_find_named_value, 0xbab40, object_function_lookup.cpp:75).
+				So it is the script's value under the scale's name, 0 until the
+				script sets it, and its shaders fade by it: drawn as 1, the
+				beams hung under every carrier in 00a's intro.
+				HALO_H2_FUNCTION_SCALE_OLD=1: the scale not read, as before) */
+				if (scale_id && o->function_mode[n] == 18)
+				{
+					char scale[32] = "";
+					long e;
+
+					for (e = 0; e < function_total && h2_cache_read32(cache, functions + 0x20 * e + 8) != scale_id; e++)
+						;
+					if (e == function_total && h2_cache_string(cache, scale_id, scale, sizeof(scale)) && scale[0] &&
+						strcmp(scale, "one") && strcmp(scale, "zero"))
+					{
+						snprintf(o->function_names[n], sizeof(o->function_names[n]), "%s", scale);
+						o->function_mode[n] = 0;
+						scripted = TRUE;
+					}
+				}
 				o->function_count++;
 				/* (its model's transparent shaders animated by it) */
 				for (p = 0; p < build->models[model].part_count; p++)
@@ -18167,7 +18195,7 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 
 					/* (not one read from a value only a script gives: faded to
 					nothing until it does) */
-					if (sh->group != 'schi' || sh->fade_source || !o->function_mode[n] || !h2_cache_tag_get(cache, sh->h2_tag, &st) ||
+					if (sh->group != 'schi' || sh->fade_source || (!o->function_mode[n] && !scripted) || !h2_cache_tag_get(cache, sh->h2_tag, &st) ||
 						!h2_cache_block(cache, st.address + 0x20, 0x7C, &definition_count, &definitions) || definition_count < 1 ||
 						!h2_cache_block(cache, definitions + 0x3C, 0x14, &animated_count, &animated))
 					{
@@ -18175,7 +18203,9 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 					}
 					for (k2 = 0; k2 < animated_count; k2++)
 					{
-						if (h2_cache_read32(cache, animated + 0x14 * k2) == export_id)
+						unsigned long input_id = h2_cache_read32(cache, animated + 0x14 * k2);
+
+						if (input_id == export_id || (scripted && input_id == scale_id))
 						{
 							sh->fade_source = (short)(n + 1);
 							break;
