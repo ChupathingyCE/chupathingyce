@@ -56,7 +56,7 @@ int delta_peer_game_on_delta(void);
 
 #ifdef HALO_HALO2
 /* (Halo 3 mode: halo2_mode.c; its levels' own names: halo3/h3_level_names.c; a Halo 3 map's name as Halo 3's menus
-have it: halo2/h3_menu_basic.c) */
+have it: halo3/h3_menu_basic.c) */
 boolean halo3_mode_active(void);
 int halo2_mode_menu_scene(void);
 char const *h3_menu_basic_map_title(char const *file);

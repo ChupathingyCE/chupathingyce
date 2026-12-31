@@ -909,7 +909,7 @@ void game_stats_player_extra(
 	stats_player_members(player, text, size, 0);
 #ifdef HALO_HALO2
 	/* (a Halo 2 or Halo 3 game's own carnage report: its medals, as the
-	title counts them, halo2/title_report.h; left out when it does not fit) */
+	title counts them, titles/title_report.h; left out when it does not fit) */
 	{
 		char carnage[BROWSER_REPORT_EXTRA_SIZE];
 		long used = (long)strlen(text);

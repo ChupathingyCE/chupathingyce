@@ -1,7 +1,7 @@
 /*
 H3_MATCH_TEST.C
 
-Halo 3's matchmaking lobby (port/linux/game/halo2/h3_match.c) over a fake
+Halo 3's matchmaking lobby (port/linux/game/halo3/h3_match.c) over a fake
 Guide: what the lobby shows in each state, which playlist is picked, the
 playlists' lines, and what START MATCHMAKING, B and help do. Built and run
 by tools/test_h3_match.py.

@@ -1,5 +1,5 @@
 /* forge_menu_halo3.inc: a part of forge_menu.c (included at its end).
-Halo 3's own Forge screens (halo2/h3_forge_ui.c): on a
+Halo 3's own Forge screens (halo3/h3_forge_ui.c): on a
 Halo 3 multiplayer map the Forge menu's OBJECTS and PROPERTIES are drawn
 with the map's sandbox screens (the object creation menu, the object
 properties menu) - filled from the same state this menu keeps and driven by

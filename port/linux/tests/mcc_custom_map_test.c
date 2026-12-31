@@ -1,7 +1,7 @@
 /*
 MCC_CUSTOM_MAP_TEST.C
 
-Tests of port/linux/game/halo2/mcc_custom_map.c (tools/test_mcc_custom_map.py):
+Tests of port/linux/game/titles/mcc_custom_map.c (tools/test_mcc_custom_map.py):
 the test makes a scratch folder with a Workshop item's layout and runs this
 with its path.
 

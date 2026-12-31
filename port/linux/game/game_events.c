@@ -1421,7 +1421,7 @@ void game_events_update(
 		if (!event_upload_enabled() || !game_engine_can_score())
 			return;
 #ifdef HALO_HALO2
-		/* (a Halo 3 film played back is a game that was reported when it was played: halo2/h3_film.c) */
+		/* (a Halo 3 film played back is a game that was reported when it was played: halo3/h3_film.c) */
 		{
 			boolean h3_film_playing(void);
 

@@ -1,7 +1,7 @@
 /*
 H3_SAVED_FILES_TEST.C
 
-Halo 3's Xbox 360 saved files (port/linux/game/halo2/h3_saved_files.c), tested on files this test makes itself
+Halo 3's Xbox 360 saved files (port/linux/game/halo3/h3_saved_files.c), tested on files this test makes itself
 (tools/test_h3_saved_files.py): a game variant of every game engine and a map variant written, read back field by
 field and written again byte for byte; one found inside other bytes, as in a save package; and every kind of damaged
 or foreign file refused, with its reason. A line "ok NAME" for each check that holds, "FAIL NAME: ..." otherwise.

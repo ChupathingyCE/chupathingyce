@@ -147,7 +147,7 @@ enum
 	FORGE_NET_HELD_MOST = 64,
 	FORGE_NET_HELD_MS = 4000,
 	FORGE_NET_HOLD_SAY_MS = 1000,
-	/* (the map variant's entries, 0x30 to 0x32, ride the lobby: halo2/h3_map_variant_net.c) */
+	/* (the map variant's entries, 0x30 to 0x32, ride the lobby: halo3/h3_map_variant_net.c) */
 
 	FORGE_NET_SHARED_INDEX = 1 << 0,
 	FORGE_NET_MAP_OBJECT = 1 << 1,

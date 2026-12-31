@@ -1,5 +1,5 @@
 /*
-H3_SURVIVAL_WAVES.INC (halo2/h3_survival.c)
+H3_SURVIVAL_WAVES.INC (halo3/h3_survival.c)
 
 port: a Firefight wave's squad type, from MCC's ODST files.
 

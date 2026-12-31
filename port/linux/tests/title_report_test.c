@@ -2,7 +2,7 @@
 TITLE_REPORT_TEST.C
 
 A Halo 2 or Halo 3 report line's "carnage" member
-(port/linux/game/halo2/title_report.c), written from records made here:
+(port/linux/game/titles/title_report.c), written from records made here:
 each case printed as "case NAME {...}" for tools/test_title_report.py to
 read as JSON, and the cases that must not fit printed as "empty NAME" when
 they wrote nothing.

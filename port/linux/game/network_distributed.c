@@ -453,7 +453,7 @@ struct distributed_pickup
 };
 
 typedef char distributed_pickup_size_assert[sizeof(struct distributed_pickup) == 8 ? 1 : -1];
-/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: titles/h2_tag_map.c) */
 typedef char distributed_pickup_definition_offset_assert[
 	offsetof(struct distributed_pickup, definition_index) == H2_TAG_MAP_PICKUP_DEFINITION ? 1 : -1];
 
@@ -550,7 +550,7 @@ typedef char distributed_unit_bits_assert[_distributed_unit_alive_bit == 0 && _d
 	_distributed_unit_part_powerups_bit == 3 && _distributed_unit_part_camouflage_bit == 4 &&
 	_distributed_unit_part_killer_bit == 5 && NUMBER_OF_PLAYER_POWERUPS == 2 ? 1 : -1];
 static void distributed_send_boundary(long machine_index);
-static boolean distributed_held_back(byte type); HALO2(boolean h2_net_kind_held_back(int type); boolean h2_net_kind_known(int type); void h2_net_kind_sent(int type, int size); unsigned short h2_net_stamp_entry_size(void); void h2_net_stamp_send(long machine_index); void h2_net_stamp_handle(void const *entries, short count, long machine_index); void *h2_tag_map_out(void *message, word size); void const *h2_tag_map_in(void const *message, word size);) /* port (Halo 2 and Halo 3 modes' kinds: halo2/h2_net_kinds.c; their tags by name, halo2/h2_tag_map.c) */
+static boolean distributed_held_back(byte type); HALO2(boolean h2_net_kind_held_back(int type); boolean h2_net_kind_known(int type); void h2_net_kind_sent(int type, int size); unsigned short h2_net_stamp_entry_size(void); void h2_net_stamp_send(long machine_index); void h2_net_stamp_handle(void const *entries, short count, long machine_index); void *h2_tag_map_out(void *message, word size); void const *h2_tag_map_in(void const *message, word size);) /* port (Halo 2 and Halo 3 modes' kinds: titles/h2_net_kinds.c; their tags by name, titles/h2_tag_map.c) */
 static void distributed_checkpoint_reset(boolean keep_receive_times);
 /* the checkpoint epoch: a host's own (counted up at each map and co-op
 revert), a client's as the host's boundary message last said (0: none yet,
@@ -2986,7 +2986,7 @@ static void distributed_take_prediction(
 	dy = position.y - object->object.position.y;
 	dz = position.z - object->object.position.z;
 	/* (each refusal counted for the server's moderators: host_evidence.h) */
-	if (!(dx * dx + dy * dy + dz * dz <= HALO2_ELSE(__extension__ ({ real h3_gameplay_position_accept(short player_index, long unit_index, real accept); real accept = h3_gameplay_position_accept(player_index, unit_index, HOST_ACCEPT_TOLERANCE); /* port: a Halo 3 game's own distance (halo2/h3_gameplay.c) */ accept * accept; }), HOST_ACCEPT_TOLERANCE * HOST_ACCEPT_TOLERANCE)))
+	if (!(dx * dx + dy * dy + dz * dz <= HALO2_ELSE(__extension__ ({ real h3_gameplay_position_accept(short player_index, long unit_index, real accept); real accept = h3_gameplay_position_accept(player_index, unit_index, HOST_ACCEPT_TOLERANCE); /* port: a Halo 3 game's own distance (halo3/h3_gameplay.c) */ accept * accept; }), HOST_ACCEPT_TOLERANCE * HOST_ACCEPT_TOLERANCE)))
 	{
 		host_evidence_note(distributed_player_machine(player_index), _host_evidence_movement);
 		return;
@@ -4276,7 +4276,7 @@ static boolean distributed_kind_known(
 {
 	return (type >= _distributed_message_player_prediction && type <= _distributed_message_pings) ||
 		(type >= _distributed_message_actor_states && type <= _distributed_message_coop_device_states) ||
-		(type >= _distributed_message_chat_up && type <= _distributed_message_shield_effects) HALO2(|| h2_net_kind_known(type)); /* port (Halo 2 and Halo 3 modes' kinds, known only in a game of those modes: halo2/h2_net_kinds.c) */
+		(type >= _distributed_message_chat_up && type <= _distributed_message_shield_effects) HALO2(|| h2_net_kind_known(type)); /* port (Halo 2 and Halo 3 modes' kinds, known only in a game of those modes: titles/h2_net_kinds.c) */
 }
 
 /* a message of a kind this build does not know, from the host (machine_index
@@ -5005,7 +5005,7 @@ void network_distributed_tick(
 		decided first: the damage goes where the players it hurt do), and a
 		kill's statistics before the kill, so that a client announcing it
 		counts it (a double kill, a killing spree) */
-		HALO2({ void h3_film_client_state_begin(void); h3_film_client_state_begin(); /* (a Halo 3 film: the clients' word on their players and vehicles recorded as the host takes it, or the film's taken in its place: halo2/h3_film.c) */ }) distributed_apply_predictions();
+		HALO2({ void h3_film_client_state_begin(void); h3_film_client_state_begin(); /* (a Halo 3 film: the clients' word on their players and vehicles recorded as the host takes it, or the film's taken in its place: halo3/h3_film.c) */ }) distributed_apply_predictions();
 		network_objects_apply_vehicle_predictions(); HALO2({ void h3_film_client_state_end(void); h3_film_client_state_end(); })
 		network_objects_host_tick();
 		distributed_host_plan_players();
@@ -6801,7 +6801,7 @@ static void distributed_handle_message(
 	}
 #endif
 	/* port (Halo 2 and Halo 3 modes): the tags a message names come as their
-	keys, made this machine's indices (halo2/h2_tag_map.c); a batch's
+	keys, made this machine's indices (titles/h2_tag_map.c); a batch's
 	messages each as it is handled */
 	HALO2(if (((struct distributed_message_header const *)message)->type != _distributed_message_batch)
 	{
@@ -7268,7 +7268,7 @@ static void distributed_handle_message(
 		distributed_tell_aim_assist(machine_index);
 		distributed_tell_shield_effects(machine_index);
 		distributed_tell_kill_feed(machine_index);
-		distributed_tell_shield_look(machine_index); HALO2(h2_net_stamp_send(machine_index);) /* port (Halo 2 and Halo 3 modes: this host's build stamp, halo2/h2_net_stamp.c) */
+		distributed_tell_shield_look(machine_index); HALO2(h2_net_stamp_send(machine_index);) /* port (Halo 2 and Halo 3 modes: this host's build stamp, titles/h2_net_stamp.c) */
 		/* (a machine new at its index, which may have joined the game in
 		progress: every player's statistics and the game type's state, after
 		the objects it names) */
@@ -8397,7 +8397,7 @@ long network_wire_self_test(
 
 #ifdef HALO_HALO2
 /* ---------- a game taken over from its host (Halo 3 mode's host migration,
-halo2/h3_host_migration.c; no other game calls these) */
+halo3/h3_host_migration.c; no other game calls these) */
 
 /* (the host) a client machine's round trip in milliseconds; NONE: not measured */
 long network_distributed_machine_round_trip(

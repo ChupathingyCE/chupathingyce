@@ -3752,7 +3752,7 @@ void WINAPI D3DDevice_SetTextureState_BumpEnv(DWORD stage, D3DTEXTURESTAGESTATET
 }
 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
-/* Halo 3 mode's substitutes (port/linux/game/halo2/h3_tex4.inc): a stage's texture header drawn from a texture
+/* Halo 3 mode's substitutes (port/linux/game/halo3/h3_tex4.inc): a stage's texture header drawn from a texture
 of the store instead (h3t4_stage_set), until another is set there (D3DDevice_SetTexture) */
 static struct
 {
@@ -9483,7 +9483,7 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 }
 
 #include "../game/halo3/h3_tex4_gl.h"
-/* Halo 3 mode's material textures as the game stores them (port/linux/game/halo2/h3_tex4.inc,
+/* Halo 3 mode's material textures as the game stores them (port/linux/game/halo3/h3_tex4.inc,
 h3_tex4_gl.h): texture id of the level's store (its generation: a new level's ids are new textures), made from the
 caller's levels in their GL format (the game's BC blocks, or 8-bit texels), bound at a custom program's extra slot or
 in a stage's texture's place */

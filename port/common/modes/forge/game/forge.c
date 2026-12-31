@@ -365,7 +365,7 @@ static struct forge_placed const *forge_net_ask_properties;
 #endif
 
 /* port: whether Forge's game is this machine's own: a local game - or, in Halo 3 mode, a split screen game hosted
-here, which no other machine joins (Halo 3's Forge lobby with bots: halo2/h3_net.c) */
+here, which no other machine joins (Halo 3's Forge lobby with bots: halo3/h3_net.c) */
 static boolean forge_connection_local(
 	void)
 {
@@ -5864,7 +5864,7 @@ static void forge_game_ask(
 
 #ifdef HALO_HALO2
 /* port: (Halo 3 mode) a Forge game of the map asked for as forge_game_start asks, but its map loaded by the split
-screen game Halo 3's Forge lobby hosts (halo2/h3_net.c: the lobby's bots join it); FALSE with why if the map is not
+screen game Halo 3's Forge lobby hosts (halo3/h3_net.c: the lobby's bots join it); FALSE with why if the map is not
 Forge's */
 boolean forge_game_request_hosted(
 	short map_index,
@@ -7391,7 +7391,7 @@ boolean forge_command(
 	}
 #ifdef HALO_HALO2
 	/* (Halo 3: "variant <name>" - the map variant of the player's own files the next games are played on, a file's
-	name or a variant's title -, "variant none", "variant": which. halo2/h3_map_variant.c) */
+	name or a variant's title -, "variant none", "variant": which. halo3/h3_map_variant.c) */
 	if (!strcmp(word, "variant"))
 	{
 		boolean halo3_mode_active(void);
@@ -7420,7 +7420,7 @@ boolean forge_command(
 		return TRUE;
 	}
 	/* (Halo 3: "import <file>" - a player's own game variant or map variant from an Xbox 360, a bare file or a save
-	package, read, checked and kept in the player's folders; halo2/h3_import.c) */
+	package, read, checked and kept in the player's folders; halo3/h3_import.c) */
 	if (!strcmp(word, "import"))
 	{
 		boolean halo3_mode_active(void);
@@ -7448,7 +7448,7 @@ boolean forge_command(
 		return TRUE;
 	}
 	/* (Halo 3: "export map|gametype|package ..." - a layout or game type written as an Xbox 360 file, or put in a
-	package; halo2/h3_import.c) */
+	package; halo3/h3_import.c) */
 	if (!strcmp(word, "export"))
 	{
 		boolean halo3_mode_active(void);

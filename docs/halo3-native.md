@@ -64,7 +64,7 @@ pages, not through copies.
 | The tag instance table: groups and parents, salt, definition; `tag_get`, `tag_try_and_get`, the iterator, names | `native_tags.c` | every title |
 | A stored pointer turned into an offset: `(pointer << shift) - virtual_base` | `native_tags.c`; each title gives its rule | every title, with a per-title rule |
 | Name keys | `native_tags.c` | Halo 2 and Halo 3 |
-| The header, the sections, the string ids, the names, the 360 translation | `port/linux/game/halo2/h3_cache.c`, `h3_x360.c` | Halo 3 |
+| The header, the sections, the string ids, the names, the 360 translation | `port/linux/game/halo3/h3_cache.c`, `h3_x360.c` | Halo 3 |
 | Tag blocks (12 bytes), references (16), data (20) | `port/linux/game/halo3/h3_tags.c` | Halo 3 |
 | The resource pages (zone and play tags, raw deflate, access points) | `h3_cache.c` | Halo 3 for now; the reader is the part N2 makes shared |
 
