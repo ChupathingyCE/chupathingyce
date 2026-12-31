@@ -35,9 +35,9 @@ to are in [peer.md](peer.md).
 | --- | --- |
 | Legacy number | the legacy protocol; matched through the compatibility table and the signed table |
 | Delta Peer | Delta major plus capability bits |
-| Delta List, Stats, Link (HTTP) | the path's `/v1`; a breaking change gets `/v2` beside it |
+| Delta List, Stats, Link (HTTP) | the path's `/v1` (frozen since 2026-12-26, and still served) or `/v2`, where every new route lives; a breaking change in `/v2` would get a `/v3` beside it |
 | Delta Stats events | the event schema's own version |
-| Delta Control | the API's `/v1`; the web page ships with the server |
+| Delta Control | the API's `/v1`, and `/v2/control`; the web page ships with the server |
 
 ## The legacy number
 

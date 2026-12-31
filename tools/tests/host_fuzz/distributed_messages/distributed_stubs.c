@@ -633,10 +633,14 @@ float game_mode_jump_multiplier(void);
 float game_mode_jump_multiplier(void) { return 0.0f; }
 float object_get_maximum_body_vitality(void);
 float object_get_maximum_body_vitality(void) { return 0.0f; }
+float weapon_get_zoom_magnification(void);
+float weapon_get_zoom_magnification(void) { return 1.0f; }
 long halo_linux_fopen(void);
 long halo_linux_fopen(void) { return 0; }
 long halo_linux_fprintf(void);
 long halo_linux_fprintf(void) { return 0; }
+long halo_linux_vfprintf(void);
+long halo_linux_vfprintf(void) { return 0; }
 long global_network_game_client_get(void);
 long global_network_game_client_get(void) { return 0; }
 long global_network_game_server_get(void);
@@ -667,6 +671,33 @@ long content_sha256_add(void);
 long content_sha256_add(void) { return 0; }
 long content_sha256_end(void);
 long content_sha256_end(void) { return 0; }
+long delta_peer_game_host_agreed_2(void);
+long delta_peer_game_host_agreed_2(void) { return 1; }
+long delta_peer_game_machine_agreed_2(void);
+long delta_peer_game_machine_agreed_2(void) { return 1; }
+long delta_peer_game_extras_clients(void);
+long delta_peer_game_extras_clients(void) { return 0; }
+long delta_peer_game_send_unit_extras(void);
+long delta_peer_game_send_unit_extras(void) { return 0; }
+long delta_peer_game_set_extras_client(void);
+long delta_peer_game_set_extras_client(void) { return 0; }
+long unit_get_local_player_index(void);
+long unit_get_local_player_index(void) { return -1; }
+long unit_set_desired_flashlight_state(void);
+long unit_set_desired_flashlight_state(void) { return 0; }
+long halo2_mode_active(void);
+long halo2_mode_active(void) { return 0; }
+long network_test_note_shot(void);
+long network_test_note_shot(void) { return 0; }
+long random_vector_in_cone3d(void);
+long random_vector_in_cone3d(void) { return 0; }
+long seed_random_vector_in_cone3d(void);
+long seed_random_vector_in_cone3d(void) { return 0; }
+long update_client_relayed_action_time(void);
+long update_client_relayed_action_time(void) { return 0; }
+static unsigned int fuzz_random_seed;
+void *get_global_random_seed_address(void);
+void *get_global_random_seed_address(void) { return &fuzz_random_seed; }
 long area_of_effect_cause_damage(void);
 long area_of_effect_cause_damage(void) { return 0; }
 long damage_replay_dying_regions(void);

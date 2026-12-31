@@ -165,6 +165,85 @@ void h2_particle_style_child_write(void *definition, struct h2_particle_child co
 	p[STYLE_CHILD_RADIUS_RATIO] = style_byte(r1 > 0.0f ? child->radius[0] / r1 : 1.0f);
 }
 
+/* (the level's make fills it - h2_effects.c -, the particles read it as they shed: a kept level brings it back) */
+static struct
+{
+	struct { long parent; struct h2_particle_child child; } entries[H2_PARTICLE_MORE_CHILDREN];
+	int count;
+} more_children;
+H2_MAKE_STATE(more_children);
+
+void h2_particle_more_children_clear(void)
+{
+	memset(&more_children, 0, sizeof(more_children));
+}
+
+int h2_particle_more_children_add(long parent_definition_index, struct h2_particle_child const *child)
+{
+	int i, had = 0;
+
+	for (i = 0; i < more_children.count; i++)
+		had += more_children.entries[i].parent == parent_definition_index;
+	if (more_children.count >= H2_PARTICLE_MORE_CHILDREN || had + 1 >= H2_PARTICLE_CHILDREN_EACH)
+		return 0;
+	more_children.entries[more_children.count].parent = parent_definition_index;
+	more_children.entries[more_children.count].child = *child;
+	more_children.count++;
+	return 1;
+}
+
+int h2_particle_more_children(long parent_definition_index, struct h2_particle_child *children, int maximum)
+{
+	int i, n = 0;
+
+	for (i = 0; i < more_children.count && n < maximum; i++)
+	{
+		if (more_children.entries[i].parent == parent_definition_index)
+			children[n++] = more_children.entries[i].child;
+	}
+	return n;
+}
+
+/* (the level's make fills it - h2_effects.c -, effects.c reads it each update of an event with one: a kept level brings
+it back) */
+static struct
+{
+	struct h2_effect_acceleration entries[H2_EFFECT_ACCELERATIONS];
+	long count;
+} effect_accelerations;
+H2_MAKE_STATE(effect_accelerations);
+
+void h2_effect_accelerations_set(struct h2_effect_acceleration const *entries, long count)
+{
+	if (count > H2_EFFECT_ACCELERATIONS)
+		count = H2_EFFECT_ACCELERATIONS;
+	memset(&effect_accelerations, 0, sizeof(effect_accelerations));
+	if (count > 0)
+		memcpy(effect_accelerations.entries, entries, sizeof(*entries) * (size_t)count);
+	effect_accelerations.count = count > 0 ? count : 0;
+}
+
+int h2_effect_acceleration_entry(void const *data, int n, short *location, float *acceleration, float *inner_cone, float *outer_cone,
+	short *h2_event)
+{
+	unsigned int words[3];  /* (the tag's: four bytes each) */
+	struct h2_effect_acceleration const *a;
+
+	memcpy(words, data, sizeof(words));
+	if (words[0] != (unsigned int)H2_EFFECT_ACCELERATION_MARK || n < 0 || (unsigned long)n >= words[2] ||
+		(long)words[1] + n >= effect_accelerations.count)
+	{
+		return 0;
+	}
+	a = &effect_accelerations.entries[words[1] + (unsigned int)n];
+	*location = a->location;
+	*acceleration = a->acceleration;
+	*inner_cone = a->inner_cone;
+	*outer_cone = a->outer_cone;
+	*h2_event = a->h2_event;
+	return 1;
+}
+
 int h2_particle_style_child(void const *definition, struct h2_particle_child *child)
 {
 	unsigned char const *p = (unsigned char const *)definition;
@@ -345,6 +424,194 @@ int h3_particle_acceleration(unsigned char number, float age, unsigned long seed
 	for (k = 0; k < 3; k++)
 		acceleration[k] = length * (c * accelerations.turns[i].along[k] + s * accelerations.turns[i].aside[k]);
 	return 1;
+}
+
+/* ---------- Halo 2's motion rules (h2_particle_styles.h) */
+
+static struct
+{
+	struct h2_particle_motion sets[H2_PARTICLE_MOTION_SETS];
+	int count;
+	struct { float low[H2_PARTICLE_MOTION_SAMPLES], high[H2_PARTICLE_MOTION_SAMPLES]; } varying[H2_PARTICLE_MOTION_VARYING];
+	int varying_count;
+	long first_tag;
+	unsigned short tags[H2_PARTICLE_MOTION_TAGS];
+} motions;
+/* (the level's make fills it, the particles read it as they move: a kept level brings it back) */
+H2_MAKE_STATE(motions);
+
+void h2_particle_motions_clear(void)
+{
+	memset(&motions, 0, sizeof(motions));
+	motions.first_tag = -1;
+}
+
+unsigned short h2_particle_motion_samples_add(float const low[H2_PARTICLE_MOTION_SAMPLES], float const high[H2_PARTICLE_MOTION_SAMPLES])
+{
+	int i;
+
+	for (i = 0; i < motions.varying_count; i++)
+	{
+		if (!memcmp(motions.varying[i].low, low, sizeof(motions.varying[i].low)) &&
+			!memcmp(motions.varying[i].high, high, sizeof(motions.varying[i].high)))
+			return (unsigned short)(i + 1);
+	}
+	if (motions.varying_count >= H2_PARTICLE_MOTION_VARYING)
+		return 0;
+	i = motions.varying_count++;
+	memcpy(motions.varying[i].low, low, sizeof(motions.varying[i].low));
+	memcpy(motions.varying[i].high, high, sizeof(motions.varying[i].high));
+	return (unsigned short)(i + 1);
+}
+
+unsigned short h2_particle_motion_add(struct h2_particle_motion const *motion)
+{
+	int i;
+
+	for (i = 0; i < motions.count; i++)
+	{
+		if (!memcmp(&motions.sets[i], motion, sizeof(*motion)))
+			return (unsigned short)(i + 1);
+	}
+	if (motions.count >= H2_PARTICLE_MOTION_SETS)
+		return 0;
+	motions.sets[motions.count] = *motion;
+	return (unsigned short)++motions.count;
+}
+
+void h2_particle_motion_bind(long tag_index, unsigned short number)
+{
+	tag_index &= 0xFFFF;
+	if (motions.first_tag < 0)
+		motions.first_tag = tag_index;
+	if (tag_index >= motions.first_tag && tag_index - motions.first_tag < H2_PARTICLE_MOTION_TAGS)
+		motions.tags[tag_index - motions.first_tag] = number <= motions.count ? number : 0;
+}
+
+unsigned short h2_particle_motion_of(long tag_index)
+{
+	tag_index &= 0xFFFF;
+	if (motions.first_tag < 0 || tag_index < motions.first_tag || tag_index - motions.first_tag >= H2_PARTICLE_MOTION_TAGS)
+		return 0;
+	return motions.tags[tag_index - motions.first_tag];
+}
+
+int h2_particle_motion_old(void)
+{
+	char const *setting = HALO_ENV_ONCE("HALO_H2_PARTICLE_MOTION");
+
+	return setting && (!strcmp(setting, "old") || !strcmp(setting, "0"));
+}
+
+/* an input of the particle's (particle_property_inputs.cpp): its age; its own randoms, the same all its life (Halo 2's
+four seeds over 65535: here a number of the particle's and the input's); the effect's scales at 1 (h2fx_bounds');
+any other - the system's age, the game's time... - held at a half */
+static float motion_input(unsigned char input, float age, unsigned long seed)
+{
+	switch (input)
+	{
+		case H2_PARTICLE_INPUT_AGE:
+			return !(age > 0.0f) ? 0.0f : age > 1.0f ? 1.0f : age;
+		case H2_PARTICLE_INPUT_RANDOM_0:
+		case H2_PARTICLE_INPUT_RANDOM_1:
+		case H2_PARTICLE_INPUT_RANDOM_2:
+		case H2_PARTICLE_INPUT_RANDOM_3:
+			return acceleration_random(seed, input);
+		case H2_PARTICLE_INPUT_EFFECT_A:
+		case H2_PARTICLE_INPUT_EFFECT_B:
+			return 1.0f;
+	}
+	return 0.5f;
+}
+
+/* a property's value for the particle (particle_evaluate_scalar_property, particle_properties.cpp:39) */
+static float motion_value(struct h2_particle_property const *p, float age, unsigned long seed)
+{
+	float value = p->value;
+
+	if (p->varying > 0 && p->varying <= motions.varying_count)
+	{
+		float const *low = motions.varying[p->varying - 1].low, *high = motions.varying[p->varying - 1].high;
+		float at = motion_input(p->input, age, seed) * (float)(H2_PARTICLE_MOTION_SAMPLES - 1), r = motion_input(p->range, age, seed);
+		int k = (int)at;
+		float a, b;
+
+		if (k > H2_PARTICLE_MOTION_SAMPLES - 2)
+			k = H2_PARTICLE_MOTION_SAMPLES - 2;
+		at -= (float)k;
+		a = low[k] + (low[k + 1] - low[k]) * at;
+		b = high[k] + (high[k + 1] - high[k]) * at;
+		value = a + (b - a) * r;
+	}
+	if (p->modifier_input != H2_PARTICLE_INPUT_NONE)
+	{
+		if (p->modifier == H2_PARTICLE_MODIFIER_ADD)
+			value += motion_input(p->modifier_input, age, seed);
+		else if (p->modifier == H2_PARTICLE_MODIFIER_MULTIPLY)
+			value *= motion_input(p->modifier_input, age, seed);
+	}
+	return value;
+}
+
+static float motion_share(float x)
+{
+	return !(x > 0.0f) ? 0.0f : x > 1.0f ? 1.0f : x;
+}
+
+void h2_particle_motion_apply(unsigned short number, float age, unsigned long seed, float velocity[3], float *spin, float dt)
+{
+	struct h2_particle_motion const *m;
+	int i;
+
+	if (number < 1 || number > motions.count)
+		return;
+	m = &motions.sets[number - 1];
+	for (i = 0; i < m->count; i++)
+	{
+		struct h2_particle_rule const *rule = &m->rules[i];
+
+		/* (particle_apply_gravity_and_drag, 0x2b8e10: gravity, then drag - of the velocity and of the spin - that can
+		stop either but never turn it back. The world's gravity this engine's: 0.0035651792 a tick squared) */
+		if (rule->kind == H2_PARTICLE_RULE_GRAVITY_AND_DRAG)
+		{
+			float scale = rule->count > 0 ? motion_value(&rule->properties[0], age, seed) : 0.0f;
+			float linear = rule->count > 1 ? motion_share(motion_value(&rule->properties[1], age, seed) * dt) : 0.0f;
+			float angular = rule->count > 2 ? motion_share(motion_value(&rule->properties[2], age, seed) * dt) : 0.0f;
+
+			velocity[2] -= 3.2086613f * scale * dt;
+			velocity[0] *= 1.0f - linear;
+			velocity[1] *= 1.0f - linear;
+			velocity[2] *= 1.0f - linear;
+			if (spin)
+				*spin *= 1.0f - angular;
+		}
+	}
+}
+
+int h2_particle_motion_collision(unsigned short number, float age, unsigned long seed, float *friction, float *bounce,
+	unsigned long *collision_mode)
+{
+	struct h2_particle_motion const *m;
+	int i;
+
+	if (number < 1 || number > motions.count)
+		return 0;
+	m = &motions.sets[number - 1];
+	for (i = 0; i < m->count; i++)
+	{
+		struct h2_particle_rule const *rule = &m->rules[i];
+
+		/* (particle_resolve_collisions, 0x2b9060: only the rule's properties the same for every particle are
+		evaluated, the others left 0) */
+		if (rule->kind == H2_PARTICLE_RULE_COLLISIONS)
+		{
+			*friction = rule->count > 0 && rule->properties[0].same ? motion_value(&rule->properties[0], age, seed) : 0.0f;
+			*bounce = rule->count > 1 && rule->properties[1].same ? motion_value(&rule->properties[1], age, seed) : 0.0f;
+			*collision_mode = m->collision_mode;
+			return 1;
+		}
+	}
+	return 0;
 }
 
 /* whether h2_effects.c wrote the particle */

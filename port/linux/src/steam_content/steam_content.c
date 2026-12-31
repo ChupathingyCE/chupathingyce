@@ -144,6 +144,12 @@ static struct
 	char password[256];
 	int code_kind;
 	char code[16];
+	/* the name and password kept for a new request after the first ran
+	out (memory only, wiped as the sign-in ends), and the poll asked for
+	at once */
+	char again_account[128];
+	char again_password[256];
+	volatile int poll_now;
 	/* the downloads */
 	int worker_running;
 	volatile int stop;
@@ -561,6 +567,13 @@ static void session_pump(int milliseconds)
 
 /* ---------- the QR sign-in */
 
+/* (the kept name and password wiped: the lock held) */
+static void again_wipe(void)
+{
+	mbedtls_platform_zeroize(client.again_password, sizeof(client.again_password));
+	mbedtls_platform_zeroize(client.again_account, sizeof(client.again_account));
+}
+
 static void qr_set(int generation, int state, int error, const char *text)
 {
 	pthread_mutex_lock(&client_lock);
@@ -568,6 +581,9 @@ static void qr_set(int generation, int state, int error, const char *text)
 	{
 		client.qr_state = state;
 		client.qr_error = error;
+		/* (ended any way but run out: the kept password goes) */
+		if (state == STEAM_CONTENT_QR_FAILED && error != STEAM_CONTENT_EXPIRED)
+			again_wipe();
 		if (text)
 			snprintf(client.qr_text, sizeof(client.qr_text), "%s", text);
 	}
@@ -658,6 +674,11 @@ static void auth_wait(int generation, struct sc_cm *cm, uint64_t client_id, uint
 			pthread_mutex_unlock(&client_lock);
 			if (code_waiting)
 				break;
+			if (client.poll_now)
+			{
+				client.poll_now = 0;
+				break;
+			}
 			if (sc_cm_ops.receive(cm, &message, 250) < 0)
 				break;
 		}
@@ -691,9 +712,12 @@ static void auth_wait(int generation, struct sc_cm *cm, uint64_t client_id, uint
 		}
 		if (eresult != SC_RESULT_OK)
 		{
-			/* (the QR expired or was refused on the phone) */
+			/* (the QR expired or was refused on the phone; a password's
+			request: a new one can be sent without the password typed again) */
+			sc_log("Steam: the sign-in request ended (EResult %d)", eresult);
 			qr_set(generation, STEAM_CONTENT_QR_FAILED, steam_content_error_from_result(STEAM_CONTENT_STEP_LOGON,
-				eresult) == STEAM_CONTENT_OFFLINE ? STEAM_CONTENT_OFFLINE : STEAM_CONTENT_FAILED, NULL);
+				eresult) == STEAM_CONTENT_OFFLINE ? STEAM_CONTENT_OFFLINE : steamid ? STEAM_CONTENT_EXPIRED :
+				STEAM_CONTENT_FAILED, NULL);
 			goto done;
 		}
 		if (pb_get_number(response, length, 1, 0))
@@ -719,6 +743,10 @@ static void auth_wait(int generation, struct sc_cm *cm, uint64_t client_id, uint
 			free(response);
 			response = NULL;
 			memset(&sign_in, 0, sizeof(sign_in));
+			pthread_mutex_lock(&client_lock);
+			if (generation == client.qr_generation)
+				again_wipe();
+			pthread_mutex_unlock(&client_lock);
 			snprintf(sign_in.account, sizeof(sign_in.account), "%s", account);
 			snprintf(sign_in.token, sizeof(sign_in.token), "%s", token);
 			mbedtls_platform_zeroize(token, sizeof(token));
@@ -763,7 +791,7 @@ static void auth_wait(int generation, struct sc_cm *cm, uint64_t client_id, uint
 		response = NULL;
 	}
 	sc_log("Steam: the sign-in timed out");
-	qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_SIGN_IN, NULL);
+	qr_set(generation, STEAM_CONTENT_QR_FAILED, steamid ? STEAM_CONTENT_EXPIRED : STEAM_CONTENT_SIGN_IN, NULL);
 done:
 	free(response);
 	sc_cm_ops.close(cm);
@@ -991,6 +1019,13 @@ static void *password_thread(void *context)
 	if (!result || eresult != SC_RESULT_OK)
 	{
 		sc_log("Steam: the password sign-in was refused (EResult %d)", result ? eresult : 0);
+		if (result && password_error(eresult) == STEAM_CONTENT_WRONG_PASSWORD)
+		{
+			pthread_mutex_lock(&client_lock);
+			if (generation == client.qr_generation)
+				again_wipe();
+			pthread_mutex_unlock(&client_lock);
+		}
 		qr_set(generation, STEAM_CONTENT_QR_FAILED, result ? password_error(eresult) : STEAM_CONTENT_OFFLINE, NULL);
 		goto done;
 	}
@@ -1034,13 +1069,17 @@ static void *password_thread(void *context)
 				open_door = 1;
 		}
 	}
+	/* (the app's code, or its approval: either one, as the poll goes on) */
+	if (kind == STEAM_CONTENT_CODE_APP && confirm)
+		kind = STEAM_CONTENT_CODE_APP_OR_APPROVE;
 	free(response);
 	response = NULL;
 	pthread_mutex_lock(&client_lock);
 	if (generation == client.qr_generation)
 		client.code_kind = kind;
 	pthread_mutex_unlock(&client_lock);
-	sc_log("Steam: the password sign-in waits for %s", kind == STEAM_CONTENT_CODE_APP ? "the Steam app's code" :
+	sc_log("Steam: the password sign-in waits for %s", kind == STEAM_CONTENT_CODE_APP_OR_APPROVE ?
+		"the Steam app's code or its approval" : kind == STEAM_CONTENT_CODE_APP ? "the Steam app's code" :
 		kind == STEAM_CONTENT_CODE_EMAIL ? "the emailed code" : confirm ? "an approval" : "Steam");
 	qr_set(generation, kind ? STEAM_CONTENT_QR_CODE : confirm && !open_door ? STEAM_CONTENT_QR_SCANNED :
 		STEAM_CONTENT_QR_STARTING, STEAM_CONTENT_OK, NULL);
@@ -2682,6 +2721,9 @@ static void sign_in_start(void *(*thread_main)(void *), const char *account, con
 
 void steam_content_sign_in_qr(void)
 {
+	pthread_mutex_lock(&client_lock);
+	again_wipe();
+	pthread_mutex_unlock(&client_lock);
 	sign_in_start(qr_thread, NULL, NULL);
 }
 
@@ -2698,7 +2740,36 @@ void steam_content_sign_in_password(const char *account, const char *password)
 		return;
 	}
 	sc_log("Steam: a sign-in with a password started");
+	pthread_mutex_lock(&client_lock);
+	snprintf(client.again_account, sizeof(client.again_account), "%s", account);
+	snprintf(client.again_password, sizeof(client.again_password), "%s", password);
+	pthread_mutex_unlock(&client_lock);
 	sign_in_start(password_thread, account, password);
+}
+
+int steam_content_sign_in_password_again(void)
+{
+	char account[sizeof(client.again_account)], password[sizeof(client.again_password)];
+	int kept;
+
+	pthread_mutex_lock(&client_lock);
+	kept = client.again_account[0] && client.again_password[0];
+	snprintf(account, sizeof(account), "%s", client.again_account);
+	snprintf(password, sizeof(password), "%s", client.again_password);
+	pthread_mutex_unlock(&client_lock);
+	if (kept)
+	{
+		sc_log("Steam: a new sign-in request, the same name and password");
+		sign_in_start(password_thread, account, password);
+	}
+	mbedtls_platform_zeroize(password, sizeof(password));
+	mbedtls_platform_zeroize(account, sizeof(account));
+	return kept;
+}
+
+void steam_content_sign_in_check_now(void)
+{
+	client.poll_now = 1;
 }
 
 int steam_content_sign_in_code_kind(void)
@@ -2758,6 +2829,7 @@ void steam_content_sign_in_cancel(void)
 	client.code_kind = STEAM_CONTENT_CODE_NONE;
 	mbedtls_platform_zeroize(client.code, sizeof(client.code));
 	mbedtls_platform_zeroize(client.password, sizeof(client.password));
+	again_wipe();
 	pthread_mutex_unlock(&client_lock);
 }
 
@@ -3089,6 +3161,7 @@ void steam_content_shutdown(void)
 	client.stop = 1;
 	client.cancel_current = 1;
 	client.qr_cancel = 1;
+	again_wipe();
 	pthread_mutex_unlock(&client_lock);
 	while (running && sc_milliseconds() < end)
 	{

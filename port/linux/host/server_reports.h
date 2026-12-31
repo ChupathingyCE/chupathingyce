@@ -73,8 +73,10 @@ struct server_report
 	int want_clip;
 	char clip[SERVER_REPORT_ID_SIZE];
 	int evidence[SERVER_REPORT_EVIDENCE];
-	/* closed (sv_report_close), and by whom */
+	/* closed (sv_report_close), dismissed (sv_report_dismiss: nothing to
+	act on), or neither (open, or reopened: sv_report_reopen); and by whom */
 	int closed;
+	int dismissed;
 	char closed_by[SERVER_REPORT_CLOSED_BY_SIZE];
 };
 
@@ -153,6 +155,12 @@ all), as text or JSON */
 void server_reports_text(int json, int all, char *out, int size);
 /* sv_report_close: 1, else 0 (no such open report) */
 int server_reports_close(unsigned int id, const char *by);
+/* sv_report_dismiss: closed as nothing to act on; 1, else 0 (no such open
+report) */
+int server_reports_dismiss(unsigned int id, const char *by);
+/* sv_report_reopen: a closed or dismissed report open again; 1, else 0 (no
+such closed report: never one let go for room) */
+int server_reports_reopen(unsigned int id, const char *by);
 /* how many are open */
 int server_reports_open(void);
 

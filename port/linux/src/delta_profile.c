@@ -785,6 +785,11 @@ int delta_profile_parse(const char *text, struct delta_profile *profile)
 			profile->locked = boolean_value(&reader);
 		else if (!strcmp(key, "hidden"))
 			profile->hidden = boolean_value(&reader);
+		else if (!strcmp(key, "two_step"))
+		{
+			profile->two_step = boolean_value(&reader);
+			profile->has_two_step = 1;
+		}
 		else if (!strcmp(key, "handle"))
 			text_value(&reader, profile->handle, sizeof(profile->handle));
 		else if (!strcmp(key, "display"))

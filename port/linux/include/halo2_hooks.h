@@ -30,7 +30,7 @@ menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
 	halo2_unit != NONE && !object_try_and_get(halo2_unit) ? " (no longer an object)" : ""); } }
 
 /* (players.c player_spawn) Halo 2 mode: the player's own species, Spartan or
-Elite, from its appearance (port/linux/game/halo2/player_models.c; the host
+Elite, from its appearance (port/linux/game/titles/player_models.c; the host
 decides, every machine sees the unit it sent) */
 #define HALO2_HOOK_PLAYER_UNIT(player_index, unit_definition_index) \
 	{ extern long player_models_unit(long, long); (unit_definition_index) = player_models_unit((player_index), (unit_definition_index)); }
@@ -163,12 +163,14 @@ bounce and shadow from that light */
 	if (halo2_s) memcpy(halo2_sky, (char const *)halo2_s + 0x48, sizeof(halo2_sky)); \
 	if (*(unsigned long const *)((char const *)TAG_BLOCK_GET_ELEMENT(&(structure_bsp)->clusters, halo2_location.cluster_index, \
 	struct structure_cluster) + 0x18) == 0x6832696EUL) halo2_sky[0] = -1.0f; } halo2_mode_object_sky(halo2_sky); } }
-#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal) \
+#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal, surface_normal) \
 	{ extern int halo2_mode_object_terms(float const *, float, float const *, float *, float *, float *, float *, \
-	float *, float *); \
+	float *, float *); extern int halo2_mode_object_directions(float const *, float *, float *); \
 	if (halo2_mode_object_terms((lightmap_color)->n, (accuracy), (diffuse_color)->n, (lighting)->ambient_color.n, \
 	(lighting)->distant_lights[0].color.n, (lighting)->distant_lights[1].color.n, (lighting)->shadow_color.n, \
-	(lighting)->reflection_tint_color.rgb.n, &(lighting)->reflection_tint_color.alpha)) \
+	(lighting)->reflection_tint_color.rgb.n, &(lighting)->reflection_tint_color.alpha) && \
+		!halo2_mode_object_directions((surface_normal)->n, (lighting)->distant_lights[0].direction.n, \
+		(lighting)->distant_lights[1].direction.n)) \
 		(lighting)->distant_lights[1].direction = *(radiosity_normal); }
 
 /* (rasterizer_xbox_environment.c, the lightmap pass) a Halo 2 material's
@@ -189,7 +191,7 @@ again for each pixel by a program of its own (h2_render_port.c), and the program
 #define HALO2_HOOK_MATERIAL_LIGHTMAP_END() { extern void halo2_mode_material_lightmap_end(void); halo2_mode_material_lightmap_end(); }
 
 /* (rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
-its own program from its textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc); HALO3_HOOK_TEX4_END
+its own program from its textures as the disc stores them (port/linux/game/halo3/h3_tex4.inc); HALO3_HOOK_TEX4_END
 after the draw gives the translated programs back */
 #define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode) \
 	{ extern boolean h3_tex4_texture_pass(void const *, int, float); \
@@ -422,7 +424,7 @@ the level but not the effects drawn over it (h3_frame.c) */
 	{ boolean halo3_mode_active(void); void h3_frame_effects_begin(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_effects_begin(); }
 /* (render.c: after the opaque surfaces' passes, before the level's transparent geometry) a Halo 3
-level's decorators (port/linux/game/halo2/h3_foliage.c) */
+level's decorators (port/linux/game/halo3/h3_foliage.c) */
 #define HALO3_HOOK_FOLIAGE(primary) \
 	{ void h3_foliage_render(int); h3_foliage_render((primary) ? 1 : 0); }
 /* (render.c: after the particles and contrails, before the sorted transparents) the frame as it stands
@@ -666,7 +668,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_MATERIAL_LIGHTMAP_END()
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)
-#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal)
+#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal, surface_normal)
 #define HALO2_HOOK_VEHICLE_PLACEMENT(placement)
 #define HALO2_HOOK_VEHICLE_REMAP(definition_index)
 #define HALO2_HOOK_ITEMS()

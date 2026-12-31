@@ -152,6 +152,10 @@ struct delta_profile
 	int locked;
 	/* the profile hides its service record from everyone else */
 	int hidden;
+	/* two-step sign-in, as the site says ("two_step"; an older site says
+	nothing: has_two_step 0). Optional: the panel reminds, never blocks */
+	int has_two_step;
+	int two_step;
 	char handle[48];
 	char display[64];
 	long long created;

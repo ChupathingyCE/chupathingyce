@@ -86,6 +86,9 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_font.h"
 #include "h2_rules.h"
 #include "h2_heap.h"
+#include "h2_sound.h"
+#include "sound/game_sound.h"
+#include "sound/sound_manager.h"
 #include "../host_rules.h"
 #include "../late_join.h"
 
@@ -4456,18 +4459,20 @@ static void h2_hud_draw_huds(short local_player_index, struct h2_hud_state *stat
 		{
 			boolean lockable, locking, locked;
 			long target_index;
+			real_point3d target_point;
 			struct object_datum *target;
 
 			state->weapon &= ~(0x100 | 0x200 | 0x400);
 			state->lock_on_screen = FALSE;
-			if (h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &state->lock_fraction, &target_index))
+			if (h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &state->lock_fraction, &target_index, &target_point))
 			{
 				state->weapon |= (lockable ? 0x100 : 0) | (locking ? 0x200 : 0) | (locked ? 0x400 : 0);
-				if (target_index != NONE && (target = object_try_and_get_and_verify_type(target_index, _object_mask_all)) != NULL)
+				/* (the lock's mark follows the target while locking and locked, Kirk's new_hud_anchors.cpp) */
+				if ((locking || locked) && target_index != NONE && (target = object_try_and_get_and_verify_type(target_index, _object_mask_all)) != NULL)
 				{
 					real_point2d screen;
 
-					if (render_camera_world_to_screen(&render.camera, &render.frustum, &target->object.bounding_sphere_center, &screen))
+					if (render_camera_world_to_screen(&render.camera, &render.frustum, &target_point, &screen))
 					{
 						state->lock_on_screen = TRUE;
 						state->lock_point[0] = screen.x - (real)render.camera.viewport_bounds.x0;
@@ -5723,4 +5728,339 @@ boolean h2_hud_motion_sensor_offhand_fire(long object_index)
 		return FALSE;
 	unit = unit_get(object_index);
 	return TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) && dual_wield_left_weapon(object_index) != NONE;
+}
+
+/* ---------- the HUD's warning sounds
+
+Halo 2's HUD starts and stops the warning sounds of its HUD globals
+(ui\hud\default's "sounds": the shield recharging, falling, low and empty,
+the rocket launcher locking on and locked) each tick, for each local player
+with sounds of their own. From kirklandsig/halo2-decompiled 4efae55:
+
+- hud_tick_all_players @0x1917b2 (src/hud.cpp:62) runs new_hud_update
+  @0x1391ed (src/new_hud_state_and_layouts.cpp:1320) once a tick: each
+  active local player's new_hud_update_local_player @0x13a838 (:1236), then
+  for every user that is not active the sounds told none (flags 0), which
+  ends their loops.
+- new_hud_update_warning_sounds @0x13a720 (:167) makes the flags (:87): 0x1
+  the shield recharging (the unit's recharging vitality flag), 0x2 falling
+  (the HUD's shown shield above the unit's: it holds the old level 0.5 s
+  after a drop, :1266), 0x4 low (below 0.25 and above 0), 0x8 empty (0),
+  0x100 the primary weapon locking on, 0x200 it has its target locked. Only
+  for a living unit (not body depleted, body above 0), outside cutscenes,
+  with a shown shield and a game that gives the player shields; the lock's
+  flags too. A multiplayer game drops "falling" at a shield of 1 or more.
+- new_hud_apply_sound_flags @0x22beb5 (src/new_hud_bitmap_and_sound.cpp:106)
+  takes each sound of the block whose flags meet: a sound is played
+  unspatialized at the entry's scale when it is not playing yet (a new
+  trigger: the old one faded out first), a looping sound created
+  unattached at the scale when it has none; a sound whose flags no longer
+  meet has its loop asked to stop. Each user keeps its own sounds
+  (s_new_hud_user::warning_sound_indices, include/hud_status.h:370), so
+  split screen players each hear theirs, unspatialized, as on the Xbox.
+- new_hud_is_alternate_style @0x22acb4 (src/new_hud_player_style.cpp:21):
+  the second style's sounds (the entry's alternate) for the Elite's
+  player models. Here: a player whose unit is an Elite (as its tint).
+
+The block's sounds are made the level's at the load (h2_sound.c). This
+engine has no fade out for an impulse sound: one started again while its
+last plays stops that one. */
+
+enum
+{
+	H2_HUD_SOUND_SHIELD_RECHARGING = 1 << 0,
+	H2_HUD_SOUND_SHIELD_FALLING = 1 << 1,
+	H2_HUD_SOUND_SHIELD_LOW = 1 << 2,
+	H2_HUD_SOUND_SHIELD_EMPTY = 1 << 3,
+	H2_HUD_SOUND_LOCKING_ON = 1 << 8,
+	H2_HUD_SOUND_TARGET_LOCKED = 1 << 9
+};
+/* (Kirk's k_low_shield_sound_fraction, k_shield_drop_hold_seconds and
+k_shield_fade_out_seconds, src/new_hud_state_and_layouts.cpp:75) */
+#define H2_HUD_LOW_SHIELD_SOUND_FRACTION 0.25f
+#define H2_HUD_SHIELD_DROP_HOLD_SECONDS 0.5f
+#define H2_HUD_SHIELD_FADE_OUT_SECONDS 1.0f
+#define H2_HUD_NO_SHOWN_SHIELD (-1.0f)
+
+static struct
+{
+	/* (the load or revert last seen: the looping sounds the game state put
+	back are not these handles') */
+	unsigned long revert_count;
+	long last_tick;
+	boolean started;
+	struct
+	{
+		long sounds[H2_SOUND_HUD_SOUNDS];
+		unsigned long playing;
+		int style;
+		real shown_shield;
+		real shield_fade_time;
+		long shield_update_time;
+	} users[MAXIMUM_LOCAL_PLAYERS];
+} h2_hud_sound_state;
+
+static boolean h2_hud_sound_log(void)
+{
+	static int log = -1;
+
+	if (log < 0)
+		log = getenv("HALO_H2_HUD_SOUND_LOG") && atoi(getenv("HALO_H2_HUD_SOUND_LOG")) ? 1 : 0;
+	return log != 0;
+}
+
+/* every user's sounds forgotten: no handle to any (at a level's start, or
+after a game state load put back the looping sounds of its own time - those
+of the HUD's tags are asked to stop, and start again as the flags ask) */
+static void h2_hud_sounds_forget(boolean stop_loops)
+{
+	long game_sound_port_stop_unattached_loops(long definition_index);
+	long u, i;
+
+	if (stop_loops)
+	{
+		long count = h2_sound_hud_sound_count(), stopped = 0;
+
+		for (i = 0; i < count; i++)
+		{
+			int style;
+
+			for (style = 0; style < 2; style++)
+			{
+				unsigned long flags;
+				real scale;
+				long tag_index;
+				boolean looping;
+
+				if (h2_sound_hud_sound(i, style, &flags, &scale, &tag_index, &looping) && looping && tag_index != NONE)
+					stopped += game_sound_port_stop_unattached_loops(tag_index);
+			}
+		}
+		if (h2_hud_sound_log())
+			platform_log("h2 hud sound: tick %ld: a game state load: %ld HUD loops it put back asked to stop", (long)game_time_get(), stopped);
+	}
+	for (u = 0; u < MAXIMUM_LOCAL_PLAYERS; u++)
+	{
+		for (i = 0; i < H2_SOUND_HUD_SOUNDS; i++)
+			h2_hud_sound_state.users[u].sounds[i] = NONE;
+		h2_hud_sound_state.users[u].playing = 0;
+		h2_hud_sound_state.users[u].style = 0;
+		h2_hud_sound_state.users[u].shown_shield = H2_HUD_NO_SHOWN_SHIELD;
+		h2_hud_sound_state.users[u].shield_fade_time = -1.0f;
+		h2_hud_sound_state.users[u].shield_update_time = NONE;
+	}
+}
+
+/* Kirk's new_hud_apply_sound_flags: a user's sounds started and stopped
+for the flags on now */
+static void h2_hud_sounds_apply(short user, unsigned long state)
+{
+	long count = h2_sound_hud_sound_count(), i;
+	int style = h2_hud_sound_state.users[user].style;
+	long *sounds = h2_hud_sound_state.users[user].sounds;
+	unsigned long *playing = &h2_hud_sound_state.users[user].playing;
+
+	for (i = 0; i < count && i < H2_SOUND_HUD_SOUNDS; i++)
+	{
+		unsigned long flags;
+		real scale;
+		long tag_index;
+		boolean looping;
+
+		if (!h2_sound_hud_sound(i, style, &flags, &scale, &tag_index, &looping))
+			continue;
+		if (flags & state)
+		{
+			if (tag_index != NONE)
+			{
+				if (!looping)
+				{
+					if (sounds[i] == NONE || !(*playing & (1UL << i)))
+					{
+						if (sounds[i] != NONE)
+							sound_stop_impulse(sounds[i]);
+						sounds[i] = unspatialized_impulse_sound_new(tag_index, scale);
+						if (h2_hud_sound_log())
+							platform_log("h2 hud sound: player %d tick %ld start %s (states %lx)", (int)user, (long)game_time_get(),
+								h2_sound_hud_sound_name(i, style), state);
+					}
+				}
+				else if (sounds[i] == NONE)
+				{
+					sounds[i] = unattached_looping_sound_start(tag_index, NONE, scale);
+					if (h2_hud_sound_log())
+						platform_log("h2 hud sound: player %d tick %ld start loop %s (states %lx)%s", (int)user, (long)game_time_get(),
+							h2_sound_hud_sound_name(i, style), state, sounds[i] == NONE ? ": NOT STARTED" : "");
+				}
+			}
+			*playing |= 1UL << i;
+		}
+		else if (sounds[i] != NONE)
+		{
+			if (looping)
+				unattached_looping_sound_stop(sounds[i]);
+			if (h2_hud_sound_log())
+				platform_log("h2 hud sound: player %d tick %ld %s %s (states %lx)", (int)user, (long)game_time_get(),
+					looping ? "stop loop" : "done with", h2_sound_hud_sound_name(i, style), state);
+			sounds[i] = NONE;
+			*playing &= ~(1UL << i);
+		}
+	}
+}
+
+/* Kirk's new_hud_update_warning_sounds: the flags of a user's unit now */
+static unsigned long h2_hud_sounds_flags(short user, long player_index, struct unit_datum const *unit)
+{
+	real shown = h2_hud_sound_state.users[user].shown_shield;
+	unsigned long flags = 0;
+
+	if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || !(unit->object.body_vitality > 0.0f) ||
+		cinematic_in_progress())
+	{
+		return 0;
+	}
+	if (shown != H2_HUD_NO_SHOWN_SHIELD && game_engine_has_shield(player_index))
+	{
+		real shield = unit->object.shield_vitality;
+		long weapon_index = unit->unit.current_weapon_index != NONE ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+		boolean lockable = FALSE, locking = FALSE, locked = FALSE;
+		real fraction;
+		long target_index;
+		real_point3d target_point;
+
+		if (TEST_FLAG(unit->object.damage_flags, _object_shield_charging_bit))
+			flags |= H2_HUD_SOUND_SHIELD_RECHARGING;
+		if (shown > shield)
+			flags |= H2_HUD_SOUND_SHIELD_FALLING;
+		if (shield < H2_HUD_LOW_SHIELD_SOUND_FRACTION && shield > 0.0f)
+			flags |= H2_HUD_SOUND_SHIELD_LOW;
+		if (shield == 0.0f)
+			flags |= H2_HUD_SOUND_SHIELD_EMPTY;
+		/* (the primary weapon's lock, as its HUD shows it: h2_projectiles.c) */
+		if (weapon_index != NONE && h2_lock_on_hud(weapon_index, &lockable, &locking, &locked, &fraction, &target_index, &target_point))
+		{
+			if (locking)
+				flags |= H2_HUD_SOUND_LOCKING_ON;
+			if (locked)
+				flags |= H2_HUD_SOUND_TARGET_LOCKED;
+		}
+	}
+	if (game_engine_running() && unit->object.shield_vitality >= 1.0f)
+		flags &= ~H2_HUD_SOUND_SHIELD_FALLING;
+	return flags;
+}
+
+/* the shown shield following the unit's (Kirk's new_hud_update_local_player,
+src/new_hud_state_and_layouts.cpp:1266): at once when it rises, after a
+0.5 s hold when it drops */
+static void h2_hud_sounds_shown_shield(short user, struct unit_datum const *unit)
+{
+	real *shown = &h2_hud_sound_state.users[user].shown_shield;
+	real *fade = &h2_hud_sound_state.users[user].shield_fade_time;
+	long *updated = &h2_hud_sound_state.users[user].shield_update_time;
+	long now = (long)game_time_get();
+	real shield;
+
+	if (!unit)
+		return;
+	shield = unit->object.shield_vitality;
+	if (*shown > shield)
+	{
+		if (*fade < 0.0f || *fade > H2_HUD_SHIELD_FADE_OUT_SECONDS)
+			*updated = now;
+		if (H2_HUD_SHIELD_DROP_HOLD_SECONDS > (real)(now - *updated) / (real)TICKS_PER_SECOND)
+			*fade = 0.0f;
+		else
+		{
+			*shown = shield;
+			*fade += (real)(now - *updated) / (real)TICKS_PER_SECOND;
+			*updated = now;
+		}
+	}
+	else
+	{
+		if (shield > *shown)
+		{
+			*shown = shield;
+			*fade = -1.0f;
+		}
+		else
+		{
+			*shown = shield;
+			if (*fade > 0.0f)
+				*fade += (real)(now - *updated) / (real)TICKS_PER_SECOND;
+		}
+		*updated = now;
+	}
+}
+
+/* (hud_unit.c, HALO2 hook) whether a Halo 2 level's HUD warning sounds
+play here: the stand-in unit HUD's own (Halo 1's rules for the same shield
+sounds, its stand-ins carrying Halo 2's) are then kept silent */
+boolean h2_hud_sounds_active(void)
+{
+	return h2_rules_level() && h2_sound_hud_sound_count() > 0;
+}
+
+/* (hud.c's hud_update, HALO2 hook: once a tick) a Halo 2 level's HUD
+warning sounds, Kirk's new_hud_update; nothing on any other level */
+void h2_hud_sounds_update(void)
+{
+	unsigned long revert_count;
+	unsigned long active = 0;
+	long now;
+	short user;
+
+	if (!h2_hud_sounds_active())
+	{
+		h2_hud_sound_state.started = FALSE;
+		return;
+	}
+	{
+		unsigned long game_state_port_revert_count(void);
+
+		revert_count = game_state_port_revert_count();
+	}
+	now = (long)game_time_get();
+	if (!h2_hud_sound_state.started)
+	{
+		h2_hud_sounds_forget(FALSE);
+		h2_hud_sound_state.started = TRUE;
+	}
+	else if (revert_count != h2_hud_sound_state.revert_count || now < h2_hud_sound_state.last_tick)
+	{
+		h2_hud_sounds_forget(TRUE);
+	}
+	h2_hud_sound_state.revert_count = revert_count;
+	h2_hud_sound_state.last_tick = now;
+	for (user = 0; user < MAXIMUM_LOCAL_PLAYERS; user++)
+	{
+		long player_index = local_player_get_player_index(user);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		long unit_index = player ? player->unit_index : NONE;
+		struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+
+		if (!player)
+			continue;
+		active |= 1UL << user;
+		if (unit)
+		{
+			char const *name = tag_get_name(unit->definition_index);
+			int style = name && (strstr(name, "elite") || strstr(name, "dervish")) ? 1 : 0;
+
+			/* (another style's sounds: the last style's end first) */
+			if (style != h2_hud_sound_state.users[user].style)
+			{
+				h2_hud_sounds_apply(user, 0);
+				h2_hud_sound_state.users[user].style = style;
+			}
+		}
+		h2_hud_sounds_apply(user, h2_hud_sounds_flags(user, player_index, unit));
+		h2_hud_sounds_shown_shield(user, unit);
+	}
+	for (user = 0; user < MAXIMUM_LOCAL_PLAYERS; user++)
+	{
+		if (!(active & (1UL << user)))
+			h2_hud_sounds_apply(user, 0);
+	}
 }

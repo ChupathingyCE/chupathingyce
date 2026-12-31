@@ -2,7 +2,7 @@
 H3_FRONT_SCENE.INC
 
 The background of Chupathingy's own Halo 3 front end (h3_front_screens.inc,
-included by halo2/h3_menu_basic.c): a multiplayer level of the player's own
+included by halo3/h3_menu_basic.c): a multiplayer level of the player's own
 Halo 3 files, loaded as this engine's main menu loads its map - the shell
 level halo2_mode.c already loads when there is no ui.map (no player made in
 it, no game variant run) - and seen through slow cinematic shots, in the

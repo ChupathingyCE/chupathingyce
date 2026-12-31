@@ -203,6 +203,40 @@ public class HaloActivity extends SDLActivity {
         SteamSecret.delete(getApplicationContext(), account);
     }
 
+    /** the Steam app's package: Valve's s.team app links (/q/, the sign-in's) go to it */
+    private static final String STEAM_APP = "com.valvesoftware.android.steam.community";
+
+    /**
+     * Whether the Steam app is on this device (the manifest's queries let
+     * the game see it): the sign-in window's OPEN STEAM APP only then,
+     * else SIGN IN WITH PASSWORD first (port/linux/game/guide_workshop.c).
+     */
+    public boolean steamAppHere() {
+        try {
+            getPackageManager().getPackageInfo(STEAM_APP, 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Steam's sign-in link handed to the Steam app itself, never to a web
+     * browser (which can only say "open the Steam app"): false when the
+     * app isn't here or won't take it.
+     */
+    public boolean steamAppOpen(String url) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        intent.setPackage(STEAM_APP);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (MapImporter.isRequest(request)) {
             MapImporter.handleResult(this, result, data, null); return;

@@ -100,7 +100,7 @@ static void h2_emblem_net_game_check(void)
 	}
 }
 
-/* (halo2/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode; a Halo 1 game has
+/* (titles/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode; a Halo 1 game has
 none of this, whoever its other machines are) */
 boolean h2_net_kinds_on(void);
 

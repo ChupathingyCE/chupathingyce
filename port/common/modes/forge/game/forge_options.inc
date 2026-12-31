@@ -154,7 +154,7 @@ static void forge_options_camera_put(
 
 /* the lobby camera's picture: what the monitor sees as the camera is set, taken as a screenshot is (capture.c) with
 none of Forge's own lines or menus drawn in it, into the map's layout folder. It becomes the layout's own at the next
-save (forge_options_picture_saved) and is what Halo 3's Forge lobby shows for the layout (halo2/h3_menu.c). Taken on a
+save (forge_options_picture_saved) and is what Halo 3's Forge lobby shows for the layout (halo3/h3_menu.c). Taken on a
 Halo 3 map alone: no other lobby shows one. A joined machine takes none: the layout and its picture are the host's
 files */
 static void forge_options_picture_take(

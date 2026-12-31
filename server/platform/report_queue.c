@@ -115,8 +115,9 @@ int server_report_json(const struct server_report *report, int site, char *out, 
 	if (!site && length < (size_t)size)
 	{
 		length += (size_t)snprintf(out + length, (size_t)size - length, ", \"id\": %u, \"reason_name\": \"%s\", "
-			"\"player\": %ld, \"closed\": %s, \"closed_by\": %s", report->id, server_report_reason_name(report->reason),
-			report->target_number, report->closed ? "true" : "false", closed_by);
+			"\"player\": %ld, \"closed\": %s, \"dismissed\": %s, \"closed_by\": %s", report->id,
+			server_report_reason_name(report->reason), report->target_number, report->closed ? "true" : "false",
+			report->closed && report->dismissed ? "true" : "false", closed_by);
 	}
 	if (length < (size_t)size)
 		length += (size_t)snprintf(out + length, (size_t)size - length, "}");
@@ -184,6 +185,7 @@ unsigned int server_reports_add(struct server_report *report)
 	if (!report->time)
 		report->time = (long long)time(NULL);
 	report->closed = 0;
+	report->dismissed = 0;
 	report->closed_by[0] = 0;
 	queue.reports[queue.count] = *report;
 	/* (OpenCE players' reports stay here) */
@@ -240,7 +242,8 @@ void server_reports_text(int json, int all, char *out, int size)
 				report->target.name, report->target.handle[0] ? " @" : "", report->target.handle,
 				report->target.delta ? "" : " (OpenCE)", server_report_reason_name(report->reason), report->map,
 				report->evidence[0], report->evidence[1], report->evidence[2], report->evidence[3],
-				report->clip[0] ? ", clip on the site" : "", report->closed ? ", closed by " : "",
+				report->clip[0] ? ", clip on the site" : "",
+				!report->closed ? "" : report->dismissed ? ", dismissed by " : ", closed by ",
 				report->closed ? report->closed_by : "");
 		}
 		shown++;
@@ -252,7 +255,9 @@ void server_reports_text(int json, int all, char *out, int size)
 	pthread_mutex_unlock(&queue_mutex);
 }
 
-int server_reports_close(unsigned int id, const char *by)
+/* a report closed (dismissed or not) or opened again: 1, else 0 (no such
+report in the other state) */
+static int set_closed(unsigned int id, int close, int dismiss, const char *by)
 {
 	int index, found = 0;
 
@@ -261,16 +266,35 @@ int server_reports_close(unsigned int id, const char *by)
 	{
 		struct server_report *report = &queue.reports[index];
 
-		if (report->id != id || report->closed)
+		if (report->id != id || !report->closed == !close)
 			continue;
-		report->closed = 1;
-		snprintf(report->closed_by, sizeof(report->closed_by), "%s", by && by[0] ? by : "-");
-		log_line(report, "closed");
+		report->closed = close;
+		report->dismissed = close && dismiss;
+		if (close)
+			snprintf(report->closed_by, sizeof(report->closed_by), "%s", by && by[0] ? by : "-");
+		else
+			report->closed_by[0] = 0;
+		log_line(report, !close ? "reopened" : dismiss ? "dismissed" : "closed");
 		found = 1;
 		break;
 	}
 	pthread_mutex_unlock(&queue_mutex);
 	return found;
+}
+
+int server_reports_close(unsigned int id, const char *by)
+{
+	return set_closed(id, 1, 0, by);
+}
+
+int server_reports_dismiss(unsigned int id, const char *by)
+{
+	return set_closed(id, 1, 1, by);
+}
+
+int server_reports_reopen(unsigned int id, const char *by)
+{
+	return set_closed(id, 0, 0, by);
 }
 
 int server_reports_open(void)

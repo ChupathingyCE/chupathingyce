@@ -68,6 +68,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "items/items.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+#include "items/weapon_datum_flags.h" /* (Delta's unit_extras: a weapon's overheated bits) */
 #include "items/equipment_definitions.h"
 #include "camera/observer.h"
 #include "cutscene/cinematics.h"
@@ -94,6 +95,7 @@ static void distributed_client_delete(long object_index);
 #include "mcc_network.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 /* physics.c's */
 extern real global_gravity;
@@ -174,10 +176,9 @@ enum
 	/* the objects the host has at the same indices everywhere */
 	NETWORKED_OBJECT_TYPES =
 		_object_mask_biped | _object_mask_vehicle | _object_mask_weapon | _object_mask_equipment,
-	/* how often the host sends a client a moving object further from its
-	players than each distance below (every tick nearer), and the vehicle the
-	client drives itself */
-	MAXIMUM_OBJECT_PERIOD_TICKS = 4,
+	/* the slowest the host sends a client a moving object
+	(network_rules_object_period), and the vehicle the client drives itself */
+	MAXIMUM_OBJECT_PERIOD_TICKS = NETWORK_RULES_SLOWEST_PERIOD_TICKS,
 	OWN_VEHICLE_PERIOD_TICKS = 3,
 	/* a client: where the vehicles its own players drive were, the last
 	ticks (a power of two, more than the longest round trip) */
@@ -229,13 +230,6 @@ enum
 	PENDING_INVENTORY_TICKS = INVENTORY_REFRESH_TICKS,
 };
 
-/* the distances from a client's nearest player (world units) past which
-the host sends it a moving object every second tick, every third and every
-fourth (as it sends players, network_distributed.c) */
-#define NEAR_OBJECT_DISTANCE 25.0f
-#define MIDDLE_OBJECT_DISTANCE 60.0f
-#define FAR_OBJECT_DISTANCE 120.0f
-
 /* how far an object at rest moves in a tick (world units), or the cosine
 of how far it turns, for the host to send it as a moving one: a script
 moved it (distributed_host_moved_at_rest) */
@@ -254,8 +248,10 @@ not carried on as the path */
 at rest to wake, world units */
 #define VEHICLE_PREDICTION_STILL_DISTANCE 0.01f
 #define LOCAL_VEHICLE_TOLERANCE 4.0f
-/* (the host takes further than a client puts right: between the two they
-would disagree for good) */
+/* (the host takes further than a client puts right, by more than a vehicle
+goes in the ticks between the host's words on it, OWN_VEHICLE_PERIOD_TICKS:
+nearer, the two would disagree for good. 1 holds to 0.33 world units a tick;
+the fastest vehicle in our tests went 0.23, 99 times in 100) */
 #define HOST_VEHICLE_ACCEPT_TOLERANCE 5.0f
 /* how far from the origin an object is (world units): the world's, as the
 camera that follows it has it (observer.c's valid_world_real: a host's
@@ -321,7 +317,7 @@ struct distributed_object_change
 	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
 };
 
-/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+/* (its definition goes as its tag's key in Halo 2 and Halo 3 modes: titles/h2_tag_map.c) */
 typedef char distributed_object_change_definition_offset_assert[
 	offsetof(struct distributed_object_change, definition_index) == H2_TAG_MAP_OBJECT_CHANGE_DEFINITION ? 1 : -1];
 
@@ -1141,7 +1137,7 @@ boolean network_objects_reconcile(
 	real dx, dy, dz;
 
 #ifdef HALO_HALO2
-	/* (a Halo 3 film records what the host takes of a client's word: halo2/h3_film.c) */
+	/* (a Halo 3 film records what the host takes of a client's word: halo3/h3_film.c) */
 	{
 		void h3_film_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 			real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
@@ -1158,6 +1154,10 @@ boolean network_objects_reconcile(
 	dx = position->x - object->object.position.x;
 	dy = position->y - object->object.position.y;
 	dz = position->z - object->object.position.z;
+	/* (HALO_NET_TRACE's: every error a correction meets, and the glide it
+	may be) */
+	distributed_trace_line("E %.2f %.4f %d\n", blend_distance, (real)sqrt(dx * dx + dy * dy + dz * dz),
+		(int)object->object.type);
 	/* (so written that its own position gone wrong, not a number, is put
 	right) */
 	if (!(dx * dx + dy * dy + dz * dz <= blend_distance * blend_distance))
@@ -1281,7 +1281,7 @@ struct distributed_damage_animation
 	byte number;
 };
 
-/* (its animation goes by name in Halo 2 and Halo 3 modes: halo2/h2_tag_map.c) */
+/* (its animation goes by name in Halo 2 and Halo 3 modes: titles/h2_tag_map.c) */
 typedef char distributed_damage_animation_offset_assert[
 	offsetof(struct distributed_damage_animation, unit_index) == H2_TAG_MAP_DAMAGE_ANIMATION_UNIT &&
 	offsetof(struct distributed_damage_animation, animation_index) == H2_TAG_MAP_DAMAGE_ANIMATION ? 1 : -1];
@@ -1718,7 +1718,8 @@ static void distributed_host_find_viewers(
 }
 
 /* How often, in ticks, the host sends a moving object's position to a
-client machine, based on its distance from that machine's nearest player.
+client machine, based on its distance from that machine's nearest player
+(network_rules_object_period).
 A machine with no player in the world (dead or joining) spectates someone,
 so the distance is measured from every player instead. Sending such a
 machine every moving object every tick flooded it on campaign levels and
@@ -1731,7 +1732,14 @@ static short distributed_host_object_period(
 	real_point3d const *origins = objects_host_viewers.machines[machine_number].origins;
 	real nearest = -1.0f;
 	short index;
+	static int forced_period = -1;
 
+	/* (HALO_NET_TRACE's measurements, HALO_NET_TEST_OBJECT_PERIOD: every
+	moving object at that period alone) */
+	if (forced_period < 0)
+		forced_period = getenv("HALO_NET_TEST_OBJECT_PERIOD") ? atoi(getenv("HALO_NET_TEST_OBJECT_PERIOD")) : 0;
+	if (forced_period > 0)
+		return (short)forced_period;
 	if (!count)
 	{
 		count = objects_host_viewers.player_unit_count;
@@ -1763,9 +1771,7 @@ static short distributed_host_object_period(
 		if (nearest < 0.0f || distance_squared < nearest)
 			nearest = distance_squared;
 	}
-	return nearest < NEAR_OBJECT_DISTANCE * NEAR_OBJECT_DISTANCE ? 1 :
-		nearest < MIDDLE_OBJECT_DISTANCE * MIDDLE_OBJECT_DISTANCE ? 2 :
-		nearest < FAR_OBJECT_DISTANCE * FAR_OBJECT_DISTANCE ? 3 : MAXIMUM_OBJECT_PERIOD_TICKS;
+	return (short)network_rules_object_period(nearest);
 }
 
 /* ... for other units sent by a machine's index (network_actors.c) */
@@ -3288,6 +3294,270 @@ static void delta_client_name_new(
 static struct delta_peer_objects_client const delta_objects_client = {
 	NULL, delta_client_vitals, delta_client_names_heard
 };
+
+/* ---------- units' extras
+
+What of each player's unit and the weapon in its hand the game's own
+messages leave out, to the clients that agreed to Delta Peer's unit_extras
+(docs/delta/peer.md, Unit extras): its flashlight, and the weapon's heat and
+overheated bits. A client turns a remote player's flashlight and heats its
+weapon from the relayed input, as the Xbox did in lockstep: a lost or late
+press left the flashlight wrong until the next one (a late joiner saw every
+light off), and a plasma weapon's heat out of step until it cooled down.
+The host sends each as it changes (the heat by a tenth) and every two
+seconds, and all of it when a client comes. A client corrects its copy
+where it stays apart from the host's for EXTRAS_SETTLE_TICKS (the host's
+word is older than its own copy by the trip, so a press in flight is let
+be): the flashlight through the unit's own toggle (its effect, and the
+game type's flashlight rule, as ever), the heat set (its own weapon update
+then overheats or recovers it, with the venting effect). Its own
+players' units it leaves to its own input. */
+
+enum
+{
+	EXTRAS_REFRESH_TICKS = 2 * TICKS_PER_SECOND,
+	EXTRAS_SETTLE_TICKS = TICKS_PER_SECOND / 3,
+};
+
+#define EXTRAS_HEAT_STEP 0.1f
+
+static struct delta_extras_sent
+{
+	long unit_index;
+	long weapon_index;
+	byte flags;
+	byte heat;
+	long sent_time;
+} delta_extras_sent[MAXIMUM_TRACKED_PLAYERS];
+static int delta_extras_clients;
+
+/* a client's: what its host last said of each player's unit, and since when
+its own copy has been apart */
+static struct delta_extras_heard
+{
+	long unit_index;
+	long weapon_index;
+	byte flags;
+	byte heat;
+	boolean heard;
+	long light_apart_since;
+	long heat_apart_since;
+} delta_extras_heard[MAXIMUM_TRACKED_PLAYERS];
+
+/* the client's: its host's word, kept for its next tick (the newest of a
+unit's) */
+static struct delta_wire_unit_extra delta_extras_pending[2 * MAXIMUM_TRACKED_PLAYERS];
+static short delta_extras_pending_count;
+
+static void delta_extras_reset(
+	void)
+{
+	short index;
+
+	delta_extras_clients = 0;
+	delta_extras_pending_count = 0;
+	for (index = 0; index < MAXIMUM_TRACKED_PLAYERS; index++)
+	{
+		delta_extras_sent[index].unit_index = NONE;
+		delta_extras_sent[index].sent_time = NONE;
+		delta_extras_heard[index].heard = FALSE;
+		delta_extras_heard[index].light_apart_since = NONE;
+		delta_extras_heard[index].heat_apart_since = NONE;
+	}
+}
+
+/* (how far apart two heats are, in 255ths) */
+static int delta_extras_heat_apart(
+	byte a,
+	byte b)
+{
+	return a > b ? a - b : b - a;
+}
+
+/* a unit's extras as this machine has them; FALSE for none (no unit) */
+static boolean delta_unit_extra(
+	long unit_index,
+	struct delta_wire_unit_extra *extra)
+{
+	struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+	struct weapon_datum *weapon;
+	long weapon_index;
+
+	if (!unit)
+		return FALSE;
+	weapon_index = unit->unit.current_weapon_index >= 0 ?
+		unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index) : NONE;
+	weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+	extra->object = (delta_u32)unit_index;
+	extra->weapon = weapon ? (delta_u32)weapon_index : (delta_u32)NONE;
+	extra->flags = 0;
+	if (TEST_FLAG(unit->unit.flags, _unit_integrated_light_on_bit))
+		extra->flags |= DELTA_WIRE_UNIT_EXTRA_FLASHLIGHT;
+	extra->heat = 0;
+	if (weapon)
+	{
+		real heat = PIN(weapon->weapon.heat, 0.0f, 1.0f);
+
+		if (TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
+			extra->flags |= DELTA_WIRE_UNIT_EXTRA_OVERHEATED;
+		if (TEST_FLAG(weapon->weapon.flags, _weapon_overheated_exit_bit))
+			extra->flags |= DELTA_WIRE_UNIT_EXTRA_OVERHEATED_EXIT;
+		extra->heat = (unsigned char)(heat * 255.0f + 0.5f);
+	}
+	return TRUE;
+}
+
+/* the host's, each tick */
+static void delta_host_extras(
+	void)
+{
+	static struct delta_wire_unit_extras message;
+	int clients = delta_peer_game_extras_clients();
+	/* (a client came: everything again) */
+	boolean everything = clients > delta_extras_clients;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long now = game_time_get();
+
+	delta_extras_clients = clients;
+	if (!clients || game_connection() != _game_connection_network_server)
+		return;
+	message.count = 0;
+	data_iterator_new(&iterator, player_data);
+	while ((player = data_iterator_next(&iterator)) != NULL)
+	{
+		short player_index = (short)iterator.absolute_index;
+		struct delta_extras_sent *sent = &delta_extras_sent[player_index];
+		struct delta_wire_unit_extra *extra = &message.entries[message.count];
+
+		if (player_index < 0 || player_index >= MAXIMUM_TRACKED_PLAYERS || !delta_unit_extra(player->unit_index, extra))
+			continue;
+		if (!everything && sent->unit_index == (long)extra->object && sent->weapon_index == (long)extra->weapon &&
+			sent->flags == extra->flags && delta_extras_heat_apart(sent->heat, extra->heat) < (int)(EXTRAS_HEAT_STEP * 255.0f) &&
+			!(extra->heat == 0 && sent->heat != 0) && sent->sent_time != NONE && now >= sent->sent_time &&
+			now - sent->sent_time < EXTRAS_REFRESH_TICKS)
+		{
+			continue;
+		}
+		sent->unit_index = (long)extra->object;
+		sent->weapon_index = (long)extra->weapon;
+		sent->flags = extra->flags;
+		sent->heat = extra->heat;
+		sent->sent_time = now;
+		if (++message.count == DELTA_WIRE_MAXIMUM_UNIT_EXTRAS)
+		{
+			delta_peer_game_send_unit_extras(NONE, &message);
+			message.count = 0;
+		}
+	}
+	if (message.count)
+		delta_peer_game_send_unit_extras(NONE, &message);
+}
+
+/* the client's: its host's word, kept for its next tick (above) */
+static void delta_client_extras(
+	void *context,
+	struct delta_wire_unit_extras const *extras)
+{
+	short index, pending;
+
+	(void)context;
+	if (!network_game_distributed_client())
+		return;
+	for (index = 0; index < extras->count; index++)
+	{
+		for (pending = 0; pending < delta_extras_pending_count &&
+			delta_extras_pending[pending].object != extras->entries[index].object; pending++)
+			;
+		if (pending == NUMBEROF(delta_extras_pending))
+			continue;
+		delta_extras_pending[pending] = extras->entries[index];
+		if (pending == delta_extras_pending_count)
+			delta_extras_pending_count++;
+	}
+}
+
+/* ... at its tick: what came, by player */
+static void delta_client_take_extras(
+	void)
+{
+	short index;
+
+	for (index = 0; index < delta_extras_pending_count; index++)
+	{
+		struct delta_wire_unit_extra const *extra = &delta_extras_pending[index];
+		long unit_index = (long)extra->object;
+		long player_index = unit_index != NONE && unit_try_and_get(unit_index) ?
+			player_index_from_unit_index(unit_index) : NONE;
+		short absolute_index = player_index != NONE ? (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
+		struct delta_extras_heard *heard;
+
+		if (absolute_index < 0 || absolute_index >= MAXIMUM_TRACKED_PLAYERS)
+			continue;
+		heard = &delta_extras_heard[absolute_index];
+		if (heard->unit_index != unit_index)
+		{
+			heard->light_apart_since = NONE;
+			heard->heat_apart_since = NONE;
+		}
+		heard->unit_index = unit_index;
+		heard->weapon_index = (long)extra->weapon;
+		heard->flags = extra->flags;
+		heard->heat = extra->heat;
+		heard->heard = TRUE;
+	}
+	delta_extras_pending_count = 0;
+}
+
+/* ... at its tick: its copies of the others' units where they stayed apart */
+static void delta_client_apply_extras(
+	void)
+{
+	long now = game_time_get();
+	short index;
+
+	delta_client_take_extras();
+	for (index = 0; index < MAXIMUM_TRACKED_PLAYERS; index++)
+	{
+		struct delta_extras_heard *heard = &delta_extras_heard[index];
+		struct delta_wire_unit_extra own;
+		boolean light_apart, heat_apart;
+
+		if (!heard->heard || !delta_unit_extra(heard->unit_index, &own) ||
+			player_index_from_unit_index(heard->unit_index) == NONE ||
+			unit_get_local_player_index(heard->unit_index) != NONE)
+		{
+			heard->light_apart_since = heard->heat_apart_since = NONE;
+			continue;
+		}
+		light_apart = (own.flags ^ heard->flags) & DELTA_WIRE_UNIT_EXTRA_FLASHLIGHT;
+		heat_apart = own.weapon == (delta_u32)heard->weapon_index && own.weapon != (delta_u32)NONE &&
+			(delta_extras_heat_apart(own.heat, heard->heat) >= (int)(EXTRAS_HEAT_STEP * 255.0f) ||
+				((own.flags ^ heard->flags) & DELTA_WIRE_UNIT_EXTRA_OVERHEATED));
+		if (!light_apart)
+			heard->light_apart_since = NONE;
+		else if (heard->light_apart_since == NONE || now < heard->light_apart_since)
+			heard->light_apart_since = now;
+		else if (now - heard->light_apart_since >= EXTRAS_SETTLE_TICKS)
+		{
+			unit_set_desired_flashlight_state(heard->unit_index, (heard->flags & DELTA_WIRE_UNIT_EXTRA_FLASHLIGHT) != 0);
+			heard->light_apart_since = NONE;
+		}
+		if (!heat_apart)
+			heard->heat_apart_since = NONE;
+		else if (heard->heat_apart_since == NONE || now < heard->heat_apart_since)
+			heard->heat_apart_since = now;
+		else if (now - heard->heat_apart_since >= EXTRAS_SETTLE_TICKS)
+		{
+			weapon_get(heard->weapon_index)->weapon.heat = (real)heard->heat / 255.0f;
+			heard->heat_apart_since = NONE;
+		}
+	}
+}
+
+static struct delta_peer_extras_client const delta_extras_client = {
+	NULL, delta_client_extras
+};
 #endif
 
 void network_objects_host_tick(
@@ -3296,6 +3566,7 @@ void network_objects_host_tick(
 #ifdef HALO_GAME_BROWSER
 	/* (Delta Peer's object sync, before this tick's deletes) */
 	delta_host_objects();
+	delta_host_extras();
 #endif
 	distributed_host_update_objects();
 	distributed_host_find_viewers();
@@ -4738,6 +5009,7 @@ void network_objects_client_tick(
 	if (delta_client_hold_ticks != NONE)
 		delta_client_hold_ticks++;
 	delta_client_apply_vitals();
+	delta_client_apply_extras();
 	delta_client_apply_deletes();
 	delta_client_apply_removed();
 	/* (its own copies kept a little: Delta Peer's object sync) */
@@ -4788,6 +5060,8 @@ void network_objects_new_game(
 #ifdef HALO_GAME_BROWSER
 	delta_objects_reset();
 	delta_peer_game_set_objects_client(&delta_objects_client);
+	delta_extras_reset();
+	delta_peer_game_set_extras_client(&delta_extras_client);
 #endif
 	csmemset(objects_host_inventories, 0, sizeof(objects_host_inventories));
 	host_damage_animation_count = 0;

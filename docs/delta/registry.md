@@ -124,6 +124,9 @@ numbers are held for these features, and change status when one ships.
 | 33 | `unit_changes` | proposal |  | Halo 1 on Delta: the host sends unit states as the fields that changed (game #4228). The Legacy wire and the game's determinism don't change |
 | 34 | `bandwidth` | proposal |  | one bandwidth and relevance module: a machine says the budget it can take, and the host fills each machine's updates by relevance within it (game #4227) |
 | 35 | `party_voice` | proposal |  | party voice outside a game (game #4200): members of a Delta party talk to each other peer to peer, each pair straight to each other first and through the relay when it can't (PARTY_VOICE_HELLO, 50; PARTY_VOICE_FRAME, 51; PARTY_VOICE_BYE, 52; [peer.md](peer.md#party-voice), Party voice). A machine without it uses its game's PARTY channel alone. Held: the rules are built in Chupathingy, nothing sends yet |
+| 37 | `mp_devices` | proposal |  | Halo 1 multiplayer devices: the host decides a multiplayer game's doors, elevators and switches as co-op's does and sends their groups and states (the game's distributed kinds 72 and 77, co-op's) to each client that agreed to it, a late joiner too; such a client moves none itself. No Delta Peer message of its own. Built in Chupathingy, not released (35 and 36 are held for `party_voice` and `host_films`) |
+| 38 | `mp_looks` | proposal |  | Halo 1 multiplayer objects' looks: the host sends the regions' permutations and the scale of each object whose looks changed after it was made (a part shot off, a broken light: the game's distributed kind 74, co-op's) to each client that agreed to it, and every changed one when it first agrees (a late joiner). A machine without it has each object's looks as the host made it. No Delta Peer message of its own. Built in Chupathingy, not released |
+| 39 | `unit_extras` | proposal |  | Halo 1 units' extras: the host sends what of each player's unit and the weapon in its hand the game's own messages leave out (UNIT_EXTRAS, 55: its flashlight, the weapon's heat and whether it overheated) to each client that agreed to it, as it changes, every two seconds and all of it when it first agrees; a client corrects its copy of another player's where it stays apart. A machine without it has them as its own copy of the player's input made them. Built in Chupathingy, not released |
 
 ### Title features
 
@@ -382,10 +385,11 @@ sent; none means any Delta session.
 | 50 | PARTY_VOICE_HELLO | either | `party_voice` |
 | 51 | PARTY_VOICE_FRAME | either | `party_voice` |
 | 52 | PARTY_VOICE_BYE | either | `party_voice` |
+| 55 | UNIT_EXTRAS | host to client | `unit_extras` |
 
 ## Halo 2 and Halo 3 build stamp
 
-A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/linux/game/halo2/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
+A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/linux/game/titles/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
 
 | Stamp | Change |
 |---|---|
@@ -395,6 +399,7 @@ A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`,
 | 4 | 0.9.3a: a Halo 3 host with no frame pass makes the same effects' sheets as its joiner (`h3_effects.inc`) |
 | 5 | Halo 3's equipment message carries the host's grenade detonations and their things' ends (`h3_grenades.c`) |
 | 6 | Kept for a cross-set change that needs one; not taken yet |
+| 7 | 0.9.3c: Halo 2's level builders after the 0.9.3b candidate (effects' damage parts, attached systems, accelerations, scenario lights, animation events, codec 2), so a test copy at stamp 5 can't join a 0.9.3c host |
 
 ### Mode kinds
 

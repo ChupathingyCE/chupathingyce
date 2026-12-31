@@ -89,7 +89,7 @@ enum
 	_distributed_message_h2_dual_wield = 55,
 	/* (Halo 2 and Halo 3 modes) the host's build stamp, to a machine when it
 	has loaded, reliably: a joiner of another build leaves and says why
-	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
+	(titles/h2_net_stamp.c). Kept whatever the build, as the ones above; a
 	build without it drops it as a kind it does not know */
 	_distributed_message_h2_build_stamp = 57,
 	/* (Halo 2 mode) held for a client's ask that its host boot a betrayer
@@ -99,7 +99,7 @@ enum
 	_distributed_message_h2_boot_request = 59,
 	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
 	armour, colours -, a joiner's to the host and the host's table to every
-	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
+	joiner, reliably (halo3/h3_appearance.c), as Halo 2's emblems are. Kept
 	whatever the build, as the three above. (56 is left free: the Halo 2
 	lobby's server card uses it on the connection streams) */
 	_distributed_message_h3_appearance = 60,
@@ -107,11 +107,11 @@ enum
 	player carries, each pickup (there or taken) and each deployed object
 	(where, how old, at rest, ended), to its clients, reliably when one
 	changes and a dozen of them unreliably twice a second
-	(halo2/h3_equipment.c, "the network"). A client that hears it follows
+	(halo3/h3_equipment.c, "the network"). A client that hears it follows
 	it; a build without it drops it as a kind it does not know and plays its
 	own equipment, as before. Kept whatever the build, as the ones above */
 	_distributed_message_h3_equipment = 62,
-	/* (Halo 3 mode) host migration (halo2/h3_host_migration.c,
+	/* (Halo 3 mode) host migration (halo3/h3_host_migration.c,
 	network.host_migration, off by default): the host's roster to its
 	clients, reliably, when the machines change and every few seconds - the
 	game's key, and for each machine its index, its address as the host has
@@ -207,18 +207,27 @@ enum
 /* how far part of an error is closed rather than jumped (world units): the
 host's copy of a client's own player's unit or vehicle, and a client's copy
 of the host's units and objects, which it moves half of the way there each
-tick, drawn as it goes; further, it is put there, drawn gliding
-(network_objects_reconcile). Later Halo engines do the same. */
+tick, drawn as it goes (seven eighths of it in 100 ms, the time Quake III
+and Source smooth a prediction's error over); further, it is put there,
+drawn gliding (network_objects_reconcile). A client's copies are only seen:
+each glides the errors it met in our tests but once in 10,000 corrections,
+so that what the network does glides and only a respawn or a teleporter's
+jump does not. The host's copy of a client's player is what every machine
+is told and what hits are checked against, so it glides only what it met 99
+times in 100, and is put where the client says otherwise (its vehicle's
+too, from a scripted drive: debug.network_test_vehicle). A quarter rounded
+up (NETCODE.md, "Corrections"). */
 #define HOST_BLEND_DISTANCE 0.25f
-#define HOST_VEHICLE_BLEND_DISTANCE 0.5f
-#define REMOTE_BLEND_DISTANCE 1.0f
+#define HOST_VEHICLE_BLEND_DISTANCE 0.25f
+#define REMOTE_BLEND_DISTANCE 1.25f
 /* world units: how far a remote unit may be from where the host says
 before it is put there, and how far from the origin a unit can be (the
 world's, as the camera that follows it has it: observer.c's
 valid_world_real) */
 #define REMOTE_CORRECTION_TOLERANCE 0.05f
 #define UNIT_WORLD_BOUND 5000.0f
-#define REMOTE_VEHICLE_BLEND_DISTANCE 2.0f
+/* (... and a vehicle's: REMOTE_BLEND_DISTANCE's rule) */
+#define REMOTE_VEHICLE_BLEND_DISTANCE 0.75f
 
 enum
 {
@@ -255,7 +264,7 @@ typedef char distributed_message_header_game_time_offset_assert[
 	offsetof(struct distributed_message_header, game_time) == 4 ? 1 : -1];
 typedef char distributed_vector_size_assert[sizeof(struct distributed_vector) == 6 ? 1 : -1];
 
-/* (Halo 2 and Halo 3 modes, halo2/h2_tag_map.c) where the kinds' entries
+/* (Halo 2 and Halo 3 modes, titles/h2_tag_map.c) where the kinds' entries
 name tags: each such field goes on the wire as the tag's key, by its name,
 not this machine's index; an animation of a graph goes as its name's 16-bit
 key (its unit's graph, or the graph field before it). Each kind's module
@@ -287,6 +296,9 @@ a longer message is split where a batch is full */
 	((short)MIN(255, (MAXIMUM_MESSAGE_SIZE - sizeof(struct distributed_message_header)) / sizeof(type)))
 
 /* ---------- prototypes/NETWORK_DISTRIBUTED.C */
+
+/* a line of HALO_NET_TRACE's file, printf's way (nothing when it is off) */
+void distributed_trace_line(char const *format, ...);
 
 /* (a host whose game's layout has a checkpoint epoch: network_rules.h,
 "chupa-43a's facts") a co-op revert: the next epoch, and its boundary to
@@ -417,8 +429,12 @@ void network_actors_new_game(void);
 /* (the host, after each tick) the units its actors drove this tick, to
 each client */
 void network_actors_host_tick(void);
-/* (a client) the host's word on its actors' units */
-void network_actors_handle_states(void const *entries, short count);
+/* (a client) the host's word on its actors' units, sent at the host's game
+time host_time */
+void network_actors_handle_states(void const *entries, short count, long host_time);
+/* (a client) the host's game time of the latest control it sent for an AI
+unit, and this machine's game time when it came; FALSE for none */
+boolean network_actors_control_time(long unit_index, long *host_time, long *received_time);
 word network_actors_entry_size(void);
 /* (a client, in its tick where the host runs its actors) each actor's unit
 given the control the host last sent for it */

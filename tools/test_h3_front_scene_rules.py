@@ -1,4 +1,4 @@
-"""Chupathingy's own Halo 3 front end (port/linux/game/halo2/h3_front_scene_rules.h): the background level's camera
+"""Chupathingy's own Halo 3 front end (port/linux/game/halo3/h3_front_scene_rules.h): the background level's camera
 held still while a matchmaking search is on or a game is being joined, the shot's clock held with it, and an invite's
 join waiting for the level's first frames. A new view of the level can make a frame long enough, on a slow renderer,
 to lose a matchmaking join (#4792: 48 s on llvmpipe, past the server's 45 s). The header is compiled with the
@@ -57,7 +57,7 @@ def test_h3_front_scene_rules(tmp_path):
 def test_front_end_uses_the_rules():
     """The front end holds its camera through the rules, and an invite's join waits for the level to settle."""
     scene = (HALO3 / "h3_front_scene.inc").read_text()
-    net = (HALO3.parent / "halo2" / "h3_net.c").read_text()
+    net = (HALO3 / "h3_net.c").read_text()
     assert "h3fs_rules_camera_held(h3_match_busy(), h3_net_join_under_way())" in scene
     assert scene.index("h3fs_rules_camera_held(") < scene.index("if (h3fs_stills_take(now))")
     assert "h3_front_scene_settled()" in net

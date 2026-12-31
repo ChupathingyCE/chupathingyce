@@ -1,4 +1,4 @@
-"""A Halo 3 level's made maps (port/linux/game/halo2/h3_level.c,
+"""A Halo 3 level's made maps (port/linux/game/halo3/h3_level.c,
 bitmap_product_write): a render method's maps made one map, at most 1024
 texels a side. A detail repeated more times than that holds is read over the
 texels each of the product's covers, their mean (h3_footprint.inc), not at one
@@ -92,7 +92,7 @@ def results(tmp_path_factory):
     work = tmp_path_factory.mktemp("product_footprint")
     (work / "harness.c").write_text(HARNESS)
     binary = work / "harness"
-    subprocess.run([compiler, "-std=gnu11", "-w", "-I", str(HALO2), "-o", str(binary), str(work / "harness.c"), "-lm"],
+    subprocess.run([compiler, "-std=gnu11", "-w", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"), "-o", str(binary), str(work / "harness.c"), "-lm"],
                    check=True)
     out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout
     return {line.split(" ", 1)[0]: [float(v) for v in line.split()[1:]] for line in out.splitlines()}

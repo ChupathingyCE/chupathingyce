@@ -23,6 +23,7 @@ On a Halo 2 level only: a Halo 3 one's particles are as before.
 #include "math/real_math.h"
 #include "objects/objects.h"
 #include "physics/collisions.h"
+#include "physics/point_physics.h"
 #include "tag_files/tag_files.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
@@ -59,8 +60,10 @@ struct mesh_vertex
 
 short h2_build_sprite_group(struct build_sprite_data *data, struct bitmap_data *bitmap);   /* (render_sprite.c) */
 
-/* the part of an attached system's next particle each particle has made up: only drawing, in no game state */
+/* the part of an attached system's next particle each particle has made up: only drawing, in no game state
+(its first system's, then the rest's, h2_particle_more_children) */
 static byte child_fractions[CHILD_FRACTIONS];
+static byte more_child_fractions[CHILD_FRACTIONS][H2_PARTICLE_CHILDREN_EACH - 1];
 
 int h2_particle_rules(void)
 {
@@ -69,10 +72,70 @@ int h2_particle_rules(void)
 
 /* ---------- movement */
 
+/* a particle's own number for its properties' randoms (h3_particle_accelerate's): its datum's identifier, its life and
+its tag, none of them the game's random numbers */
+static unsigned long particle_seed(struct particle_datum const *particle)
+{
+	unsigned long life_bits = 0;
+
+	memcpy(&life_bits, &particle->lifespan, sizeof(particle->lifespan) < sizeof(life_bits) ? sizeof(particle->lifespan) : sizeof(life_bits));
+	return (unsigned long)(unsigned short)particle->header.identifier * 40503UL + (life_bits & 0xFFFFFFFFUL) * 31UL +
+		(unsigned long)particle->definition_index;
+}
+
+/* (particles.c, a free particle's physics, before its point physics) a Halo 2 particle's motion rules: its velocity, a
+particle datum's translational velocity (every caller's), and its spin - h2_particle_styles.h. A particle of a set
+with none (HALO_H2_PARTICLE_MOTION=old, or a table full): its gravity and drag as before */
 void h2_particle_move(void const *definition, real_vector3d *velocity, real dt)
 {
-	if (h2_particle_rules())
+	struct particle_datum *particle;
+	unsigned short number;
+
+	if (!h2_particle_rules())
+		return;
+	particle = (struct particle_datum *)((char *)velocity - offsetof(struct particle_datum, translational_velocity));
+	number = h2_particle_motion_old() || !h2_particle_marked(definition) ? 0 : h2_particle_motion_of(particle->definition_index);
+	if (!number)
+	{
 		h2_particle_style_motion(definition, &velocity->i, dt);
+		return;
+	}
+	h2_particle_motion_apply(number, particle->lifespan > 0.0f ? particle->age / particle->lifespan : 0.0f, particle_seed(particle),
+		&velocity->i, &particle->angular_velocity, dt);
+}
+
+/* (particles.c, a free particle's physics) the point physics a Halo 2 particle of a set moves by: its own gravity, drag
+and wind none (the rules are its: h2_particle_move), its collisions the set's - with the level when its tag hits the
+structure (and the water when it hits fog planes), its friction and bounce the collision rule's
+(particle_motion_rules.cpp:665: a hit takes friction's share of the velocity along the surface, bounce's of the
+velocity toward it given back) - none without a collision rule. Any other particle's, or HALO_H2_PARTICLE_MOTION=old:
+its own. Hits with objects are left out */
+struct point_physics_definition *h2_particle_physics(long definition_index, struct point_physics_definition *physics)
+{
+	static struct point_physics_definition made;
+	unsigned short number;
+	unsigned long collision_mode = 0;
+	float friction = 0.0f, bounce = 0.0f;
+
+	if (!physics || !h2_particle_rules() || h2_particle_motion_old() || !(number = h2_particle_motion_of(definition_index)) ||
+		!h2_particle_marked(particle_definition_get(definition_index)))
+	{
+		return physics;
+	}
+	made = *physics;
+	made.flags = FLAG(_point_physics_no_gravity_bit);
+	made.air_friction = 0.0f;
+	made.water_friction = 0.0f;
+	made.contact_friction = 0.0f;
+	made.elasticity = 0.0f;
+	if (h2_particle_motion_collision(number, 0.0f, 0, &friction, &bounce, &collision_mode))
+	{
+		SET_FLAG(made.flags, _point_physics_structure_collisions_bit, (collision_mode & H2_PARTICLE_HITS_STRUCTURE) != 0);
+		SET_FLAG(made.flags, _point_physics_water_collisions_bit, (collision_mode & H2_PARTICLE_HITS_FOG_PLANES) != 0);
+		made.contact_friction = friction;
+		made.elasticity = bounce;
+	}
+	return &made;
 }
 
 /* (a test's, HALO_H3_FX_ACCEL_LOG=1) a self-accelerated particle's place, velocity and acceleration, each second of
@@ -192,27 +255,17 @@ static void direction_in_cone(real_vector3d const *axis, real cone, real_vector3
 	result->k = axis->k * cosine(angle) + random.k * sine(angle);
 }
 
-/* a particle's attached particle system for dt seconds: its particles made where the particle is, flying within the
-system's cone about the particle's way. The particle may have died in its movement */
-void h2_particle_shed(long particle_index, real dt)
+/* one attached system's particles for dt seconds from a particle (fraction: its share of the next one made up) */
+static void h2_particle_shed_one(struct particle_datum const *particle, struct h2_particle_child const *child, byte *fraction, real dt)
 {
-	struct particle_datum *particle;
-	struct h2_particle_child child;
 	real_point3d position;
 	real_vector3d axis;
 	real expected;
-	long count, slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(particle_index);
+	long count;
 
-	if (!h2_particle_children_written || !h2_particle_rules() || slot < 0 || slot >= CHILD_FRACTIONS ||
-		particle_data->count > CHILDREN_POOL_LIMIT ||
-		!(particle = (struct particle_datum *)datum_try_and_get(particle_data, particle_index)) ||
-		!h2_particle_style_child(particle_definition_get(particle->definition_index), &child))
-	{
-		return;
-	}
-	expected = child.rate * dt * TICKS_PER_SECOND + child_fractions[slot] / 255.0f;
+	expected = child->rate * dt * TICKS_PER_SECOND + *fraction / 255.0f;
 	count = (long)expected;
-	child_fractions[slot] = (byte)((expected - (real)count) * 255.0f);
+	*fraction = (byte)((expected - (real)count) * 255.0f);
 	if (count <= 0)
 		return;
 	position = particle->position;
@@ -231,20 +284,47 @@ void h2_particle_shed(long particle_index, real dt)
 	}
 	for (count = MIN(count, CHILDREN_A_TICK); count > 0; count--)
 	{
+		struct h2_particle_child const c = *child;
 		struct new_particle_data data;
 
 		memset(&data, 0, sizeof(data));
-		data.definition_index = child.definition_index;
+		data.definition_index = c.definition_index;
 		data.object_index = NONE;
 		data.node_index = NONE;
 		data.local_player_index = NONE;
 		data.position = position;
-		direction_in_cone(&axis, child.cone, &data.direction);
-		scale_vector3d(&data.direction, real_local_random_range(child.velocity[0], child.velocity[1]), &data.velocity);
+		direction_in_cone(&axis, c.cone, &data.direction);
+		scale_vector3d(&data.direction, real_local_random_range(c.velocity[0], c.velocity[1]), &data.velocity);
 		data.rotation = real_local_random_range(0.0f, 2.0f * _pi);
-		data.radius = real_local_random_range(child.radius[0], child.radius[1]);
+		data.radius = real_local_random_range(c.radius[0], c.radius[1]);
 		data.color.alpha = data.color.rgb.red = data.color.rgb.green = data.color.rgb.blue = 1.0f;
 		particle_new(&data);
+	}
+}
+
+/* a particle's attached particle systems for dt seconds: their particles made where the particle is, flying within each
+system's cone about the particle's way - every one of its systems, as Halo 2 makes them (the first in its tag, the rest in
+the level's table). The particle may have died in its movement */
+void h2_particle_shed(long particle_index, real dt)
+{
+	struct particle_datum *particle;
+	struct h2_particle_child child, more[H2_PARTICLE_CHILDREN_EACH - 1];
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(particle_index);
+	int k, more_count;
+
+	if (!h2_particle_children_written || !h2_particle_rules() || slot < 0 || slot >= CHILD_FRACTIONS ||
+		particle_data->count > CHILDREN_POOL_LIMIT ||
+		!(particle = (struct particle_datum *)datum_try_and_get(particle_data, particle_index)) ||
+		!h2_particle_style_child(particle_definition_get(particle->definition_index), &child))
+	{
+		return;
+	}
+	more_count = h2_particle_more_children(particle->definition_index, more, NUMBEROF(more));
+	h2_particle_shed_one(particle, &child, &child_fractions[slot], dt);
+	for (k = 0; k < more_count && datum_try_and_get(particle_data, particle_index); k++)
+	{
+		if (more[k].rate > 0.0f && more[k].radius[1] > 0.0f)
+			h2_particle_shed_one(particle, &more[k], &more_child_fractions[slot][k], dt);
 	}
 }
 

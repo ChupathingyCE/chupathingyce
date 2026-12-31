@@ -1,4 +1,4 @@
-"""Halo 3 mode's host migration (port/linux/game/halo2/h3_host_migration.c):
+"""Halo 3 mode's host migration (port/linux/game/halo3/h3_host_migration.c):
 with network.host_migration on, a player-hosted Halo 3 game goes on when its
 host leaves. The host keeps an order of the clients that offered to take the
 game over and sends it with their addresses (the roster); when the host is
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "port" / "linux" / "game"
-MIGRATION = GAME / "halo2" / "h3_host_migration.c"
+MIGRATION = GAME / "halo3" / "h3_host_migration.c"
 DISTRIBUTED = GAME / "network_distributed.c"
 SOURCE = ROOT / "source"
 
@@ -75,7 +75,7 @@ def test_every_way_in_asks_the_setting_or_the_mode():
 
 
 def test_it_is_a_kind_of_the_modes_alone():
-    kinds = function(read(GAME / "halo2" / "h2_net_kinds.c"), "boolean h2_net_kind(int type)")
+    kinds = function(read(GAME / "titles" / "h2_net_kinds.c"), "boolean h2_net_kind(int type)")
     assert "case _distributed_message_h3_host_migration:" in kinds
     assert "_distributed_message_h3_host_migration = 63," in read(GAME / "network_distributed.h")
 

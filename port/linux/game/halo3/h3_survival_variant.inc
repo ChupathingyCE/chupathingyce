@@ -1,5 +1,5 @@
 /*
-H3_SURVIVAL_VARIANT.INC (halo2/h3_survival.c)
+H3_SURVIVAL_VARIANT.INC (halo3/h3_survival.c)
 
 port: a Firefight game variant from MCC's ODST files (game_variants\odst_ff_*.bin, and
 hopper_game_variants\ for the matchmaking ones), read as the game begins.

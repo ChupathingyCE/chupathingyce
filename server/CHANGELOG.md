@@ -9,6 +9,29 @@ heading for its version, newest first, and a release with nothing to list
 gets "No server changes listed." Each version with release notes in
 `docs/release-notes` has a heading.
 
+## Unreleased
+
+- A matchmaking server takes players who searched after its match formed,
+  while it waits or plays. Each takes a bot's place.
+- The control panel's moderation uses the game's words. Warn, Kick and Ban
+  take a reason from the game's list (Cheating, Griefing, Team killing,
+  Abusive chat, Spamming) or Other, and reports show the reasons players
+  picked in the game.
+- Mute chat can last until the player leaves or 10 minutes, as in the
+  game. A report's Ban asks how long, as a player's Ban does.
+- Reports can be dismissed when there is nothing to act on, and a closed
+  or dismissed report can be opened again (`sv_report_dismiss`,
+  `sv_report_reopen`).
+- Status says when the server is in the matchmaking pool, with its
+  playlists, and `sv_status` has them too.
+- Pairing an account with your game is "Pair with my game", here and in
+  the game. Linking the server to your site account is "Link to the
+  site".
+- Roles show as Owner, Admin, Moderator and No role. Commands still take
+  them in lowercase.
+- An admin's People tab shows their invitations alone. The rest of it is
+  the Owner's.
+
 ## 0.9.3a
 
 - Games with bots in them are sent to Delta Stats again, with the bots

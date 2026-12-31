@@ -104,8 +104,27 @@
   }
 
   // a confirmation in the page (a <dialog>, never the browser's own)
-  // (with a duration and a reason, an object { duration, reason })
-  function confirmAction(text, okText, withDuration, withReason, withShared) {
+  // (with a length or a reason, an object { duration, reason, shared }:
+  // length 'ban' or 'mute'; reason true, or 'needed' for one that must be
+  // given; reasons, the game's own list (moderation_screen.c), and Other)
+  const LENGTHS = {
+    ban: [['1h', '1 hour'], ['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days', true], ['forever', 'Forever', true]],
+    mute: [['', 'Until they leave'], ['10', '10 minutes']],
+  };
+  const LENGTH_FIRST = { ban: '1d', mute: '' };
+
+  function confirmReason() {
+    const pick = $('confirm-reason-pick').value;
+    return pick === 'other' ? $('confirm-reason').value.trim() : pick;
+  }
+
+  function confirmReasonShown() {
+    const other = $('confirm-reason-pick').value === 'other';
+    $('confirm-other-label').hidden = $('confirm-reason-label').hidden || !other;
+    if ($('confirm-reason-label').dataset.needed) $('confirm-ok').disabled = !confirmReason();
+  }
+
+  function confirmAction(text, okText, withDuration, withReason, withShared, reason) {
     return new Promise((resolve) => {
       const dialog = $('confirm');
       // (the shared bans file's choice: an admin's, on a server that has one)
@@ -113,25 +132,44 @@
       $('confirm-shared').checked = false;
       $('confirm-text').textContent = text;
       $('confirm-ok').textContent = okText;
-      $('confirm-duration-label').hidden = !withDuration;
+      $('confirm-ok').disabled = false;
+      const lengths = withDuration ? LENGTHS[withDuration === true ? 'ban' : withDuration] : null;
+      $('confirm-duration-label').hidden = !lengths;
+      if (lengths) {
+        // (a ban for longer than 7 days, or for ever, is an admin's)
+        const full = can(0x010);
+        $('confirm-duration').replaceChildren(...lengths.map(([value, label, needsFull]) => {
+          const node = option(value, label);
+          node.disabled = !!needsFull && !full;
+          return node;
+        }));
+        $('confirm-duration').value = LENGTH_FIRST[withDuration === true ? 'ban' : withDuration];
+      }
       $('confirm-reason-label').hidden = !withReason;
-      $('confirm-reason').value = '';
-      // (a ban for longer than 7 days, or for ever, is an admin's)
-      const full = can(0x010);
-      $('confirm-duration').querySelectorAll('option').forEach((node) => {
-        node.disabled = !!node.dataset.full && !full;
-      });
-      if ($('confirm-duration').selectedOptions[0].disabled) $('confirm-duration').value = '1d';
+      $('confirm-reason-label').dataset.needed = withReason === 'needed' ? '1' : '';
+      $('confirm-reason-none').hidden = withReason === 'needed';
+      $('confirm-reason-none').disabled = withReason === 'needed';
+      const listed = Array.from($('confirm-reason-pick').options).some((node) => node.value && node.value === reason);
+      $('confirm-reason-pick').value = listed ? reason : withReason === 'needed' ? 'other' : '';
+      $('confirm-reason').value = reason && !listed ? reason : '';
+      confirmReasonShown();
       dialog.returnValue = '';
       dialog.addEventListener('close', function done() {
         dialog.removeEventListener('close', done);
         if (dialog.returnValue !== 'ok') return resolve(null);
         if (!withDuration && !withReason) return resolve(true);
-        resolve({ duration: $('confirm-duration').value, reason: $('confirm-reason').value.trim(),
+        resolve({ duration: lengths ? $('confirm-duration').value : '', reason: withReason ? confirmReason() : '',
           shared: !!withShared && $('confirm-shared').checked });
       });
       dialog.showModal();
+      if (withReason && $('confirm-reason-pick').value === 'other') $('confirm-reason').focus();
     });
+  }
+
+  // a role as a label (lowercase stays in commands)
+  const ROLE_LABELS = { moderator: 'Moderator', admin: 'Admin', owner: 'Owner' };
+  function roleLabel(role) {
+    return ROLE_LABELS[role] || 'No role';
   }
 
   // whether the session's role has a permission (control_roles.h)
@@ -157,7 +195,7 @@
   function loggedIn(data) {
     session = data;
     csrf = data.csrf;
-    $('who-name').textContent = data.name + ' (' + data.role + ')';
+    $('who-name').textContent = data.name + ' (' + roleLabel(data.role) + ')';
     $('who').hidden = false;
     $('login').hidden = true;
     $('setup').hidden = true;
@@ -532,6 +570,15 @@
     if (status.locked !== undefined) rows.push(['Joins', status.locked ? 'Locked' : 'Open']);
     if (status.late_join_hold !== undefined) rows.push(['Late joiners', status.late_join_hold ? 'Wait for the next game' : 'Spawn at once']);
     if (status.open_reports) rows.push(['Reports', status.open_reports + ' open']);
+    // (matchmaking mode, a start-up setting: its playlists; a donated server
+    // waits for its network to approve it)
+    if (status.matchmaking) {
+      const donated = status.matchmaking.donated;
+      const pool = !donated || donated === 'approved' ? 'In the matchmaking pool' :
+        donated === 'suspended' ? 'Suspended by its network' : 'Waiting for its network to approve it';
+      const lists = status.matchmaking.playlists || [];
+      rows.push(['Matchmaking', pool + (lists.length ? ': ' + lists.join(', ') : '')]);
+    }
     facts.replaceChildren();
     rows.forEach(([name, value]) => {
       facts.append(element('dt', name), element('dd', value));
@@ -563,7 +610,11 @@
 
   // ---------- reports
 
-  const REPORT_REASONS = { 1: 'Cheating', 2: 'Abuse', 3: 'Griefing', 4: 'Name', 5: 'Other' };
+  // the game's words for them (report_player.c; sv_reports says the same)
+  const REPORT_REASONS = { 1: 'Cheating', 2: 'Abuse in chat or voice', 3: 'Griefing or betraying', 4: 'Offensive name',
+    5: 'Something else' };
+  // a warn's or a ban's reason picked for a report's (the game's list)
+  const REPORT_BAN_REASONS = { 1: 'Cheating', 2: 'Abusive chat', 3: 'Griefing' };
 
   function reportPlayer(player) {
     const text = player.name + (player.handle ? ' @' + player.handle : '') + (player.delta ? '' : ' (OpenCE)');
@@ -597,13 +648,14 @@
       // (the reported player, if still in the game by the same name and number)
       const here = players && players.players.find((player) => player.number === report.player && player.name === report.target.name);
       if (!report.closed) {
-        if (here && can(0x002)) actions.append(button('Warn', 'small', () => reportAct(report, 'sv_warn ' + here.number + ' ' + quote('Reported for ' + (REPORT_REASONS[report.reason] || 'something').toLowerCase()))));
-        if (here && can(0x004)) actions.append(button('Kick', 'small', () => reportAct(report, 'sv_kick ' + here.number + ' ' + quote('Reported'))));
-        if (here && can(0x008)) actions.append(button('Ban 1 day', 'small', () => reportAct(report, 'sv_ban ' + here.number + ' 1d ' + quote('Reported'))));
-        if (!here && report.target.account && can(0x008)) actions.append(button('Ban account 1 day', 'small', () => reportAct(report, 'sv_ban_account ' + report.target.account + ' 1d ' + quote('Reported'))));
-        actions.append(button('Close', 'small', () => closeReport(report)));
+        actions.append(button('Dismiss', 'small', () => reportState(report, 'sv_report_dismiss ')));
+        if (here && can(0x002)) actions.append(button('Warn', 'small', () => reportWarn(report, here)));
+        if (here && can(0x004)) actions.append(button('Kick', 'small', () => reportKick(report, here)));
+        if ((here || report.target.account) && can(0x008)) actions.append(button('Ban', 'small danger', () => reportBan(report, here)));
+        actions.append(button('Close', 'small', () => reportState(report, 'sv_report_close ')));
       } else {
-        actions.append(element('span', 'Closed by ' + (report.closed_by || '-'), 'hint'));
+        actions.append(element('span', (report.dismissed ? 'Dismissed by ' : 'Closed by ') + (report.closed_by || '-'), 'hint'),
+          button('Reopen', 'small', () => reportState(report, 'sv_report_reopen ')));
       }
       row.append(
         element('td', String(report.id), 'num'),
@@ -620,10 +672,10 @@
     });
   }
 
+  // an action on the reported player, then the report closed
   async function reportAct(report, line) {
-    if (!(await confirmAction('Run "' + line + '" for report #' + report.id + '?', 'Do it'))) return;
     try {
-      await command(line);
+      if (!(await command(line))) return;
       await command('sv_report_close ' + report.id);
       await loadReports();
     } catch (error) {
@@ -631,9 +683,37 @@
     }
   }
 
-  async function closeReport(report) {
+  async function reportWarn(report, player) {
+    const answer = await confirmAction('Warn ' + player.name + ' for report #' + report.id + '?', 'Warn', false, 'needed',
+      false, REPORT_BAN_REASONS[report.reason]);
+    if (!answer || !answer.reason || !(await stillThere(player))) return;
+    await reportAct(report, 'sv_warn ' + player.number + ' ' + quote(answer.reason));
+  }
+
+  async function reportKick(report, player) {
+    const answer = await confirmAction('Kick ' + player.name + ' for report #' + report.id + '?', 'Kick', false, true,
+      false, REPORT_BAN_REASONS[report.reason]);
+    if (!answer || !(await stillThere(player))) return;
+    await reportAct(report, 'sv_kick ' + player.number + (answer.reason ? ' ' + quote(answer.reason) : ''));
+  }
+
+  // the player's machine while they are in the game, else the account
+  // their game proved
+  async function reportBan(report, player) {
+    const who = player ? player.name : report.target.name + "'s account";
+    const answer = await confirmAction('Ban ' + who + ' for report #' + report.id + '?', 'Ban', 'ban', true, false,
+      REPORT_BAN_REASONS[report.reason]);
+    if (!answer) return;
+    if (player && !(await stillThere(player))) return;
+    const reason = answer.reason ? ' ' + quote(answer.reason) : '';
+    await reportAct(report, player ? 'sv_ban ' + player.number + ' ' + answer.duration + reason :
+      'sv_ban_account ' + report.target.account + ' ' + answer.duration + reason);
+  }
+
+  // Dismiss (nothing to act on), Close and Reopen
+  async function reportState(report, verb) {
     try {
-      await command('sv_report_close ' + report.id);
+      await command(verb + report.id);
       await loadReports();
     } catch (error) {
       failed(error);
@@ -797,7 +877,7 @@
         team,
         element('td', player.score === null ? '-' : player.score, 'num'),
         element('td', player.ping === null ? '-' : player.ping, 'num'),
-        element('td', player.role && player.role !== 'none' ? player.role : player.moderator_key ? 'key proved' : '-'),
+        element('td', roleLabel(player.role)),
       );
       if (moderator) row.append(evidenceCell(refused[player.number]));
       row.append(actions);
@@ -840,7 +920,7 @@
   }
 
   async function warn(player) {
-    const answer = await confirmAction('Warn ' + player.name + '? Their game shows the reason, if it is a Chupathingy game.', 'Warn', false, true);
+    const answer = await confirmAction('Warn ' + player.name + '? Their game shows the reason, if it is a Chupathingy game.', 'Warn', false, 'needed');
     if (!answer || !answer.reason) return;
     try {
       if (!(await stillThere(player))) return;
@@ -850,15 +930,15 @@
     }
   }
 
-  // text chat: a muted player's lines are not passed on until they leave
-  // (or are unmuted); their game is told
+  // text chat: a muted player's lines are not passed on until they leave,
+  // or for 10 minutes (or until unmuted); their game is told
   async function mute(player, on) {
-    const answer = await confirmAction(on ? 'Mute ' + player.name + "'s chat? Their lines are not passed on until they leave; their game is told." :
-      'Unmute ' + player.name + "'s chat?", on ? 'Mute' : 'Unmute', false, false);
+    const answer = await confirmAction(on ? 'Mute ' + player.name + "'s chat? Their lines are not passed on; their game is told." :
+      'Unmute ' + player.name + "'s chat?", on ? 'Mute' : 'Unmute', on ? 'mute' : false, false);
     if (!answer) return;
     try {
       if (!(await stillThere(player))) return;
-      await command((on ? 'sv_mute ' : 'sv_unmute ') + player.number);
+      await command((on ? 'sv_mute ' : 'sv_unmute ') + player.number + (on && answer.duration ? ' ' + answer.duration : ''));
       await loadPlayers(false);
     } catch (error) {
       failed(error);
@@ -1334,7 +1414,7 @@
     const states = {
       off: 'Not linked. Linking lets you manage this server, and give people roles here, from your profile on the Chupathingy site.',
       linking: link.code ? 'Linking: the code is ' + link.code + '.' : 'Linking: the owner is finishing it on the site.',
-      linked: 'Linked to ' + link.owner + '\'s account (site roles at most ' + link.role_cap + ').',
+      linked: 'Linked to ' + link.owner + '\'s account (site roles at most ' + roleLabel(link.role_cap) + ').',
     };
     $('link-state').textContent = link.enabled ? (states[link.state] || '') + (link.problem ? ' ' + link.problem : '')
       : 'The link to the Chupathingy site is off on this server (HALO_DEDICATED_LINK).';
@@ -1736,14 +1816,14 @@
       const actions = element('td', null, 'actions');
       if (owner && account.name !== session.name) {
         const role = element('select');
-        ['moderator', 'admin', 'owner'].forEach((name) => role.append(option(name)));
+        ['moderator', 'admin', 'owner'].forEach((name) => role.append(option(name, roleLabel(name))));
         role.value = account.role;
         role.addEventListener('change', () => peopleCommand('/v1/accounts/role', { user: account.name, role: role.value }));
         actions.append(role,
           button('Reset', 'small', () => resetAccount(account)),
           button('Remove', 'small danger', () => removeAccount(account)));
       }
-      row.append(element('td', account.name), element('td', account.role), element('td', account.totp ? 'on' : 'off'),
+      row.append(element('td', account.name), element('td', roleLabel(account.role)), element('td', account.totp ? 'On' : 'Off'),
         element('td', account.key ? account.key.slice(0, 8) : '-'), actions);
       body.append(row);
     });
@@ -1752,8 +1832,11 @@
     data.invites.forEach((entry) => {
       const row = element('tr');
       const actions = element('td', null, 'actions');
-      actions.append(button('Revoke', 'small', () => peopleCommand('/v1/accounts/revoke', { id: entry.id })));
-      row.append(element('td', entry.role), element('td', entry.account || 'a new account'), element('td', entry.made_by),
+      // (an admin revokes their own; the owner, any)
+      if (owner || entry.made_by === session.name) {
+        actions.append(button('Revoke', 'small', () => peopleCommand('/v1/accounts/revoke', { id: entry.id })));
+      }
+      row.append(element('td', roleLabel(entry.role)), element('td', entry.account || 'a new account'), element('td', entry.made_by),
         element('td', duration(entry.seconds_left)), actions);
       invites.append(row);
     });
@@ -1761,10 +1844,11 @@
       node.disabled = !owner && node.value !== 'moderator';
     });
     $('require-2fa').checked = data.require_2fa;
-    $('require-label').hidden = !owner;
     const holders = $('holders-body');
     holders.replaceChildren();
-    $('mod-add-form').hidden = !owner;
+    // (the roles' controls are the owner's: an admin sees the invitations)
+    $('people-accounts').hidden = !owner;
+    $('people-roles').hidden = !owner;
     $('people-players').hidden = !owner;
     if (owner) {
       const [list, players] = await Promise.all([api('/v1/moderators'), api('/v1/players')]);
@@ -1797,7 +1881,7 @@
         if (role !== 'admin' && role !== 'owner') actions.append(button('Make admin', 'small primary', () => giveRole(player, 'admin')));
         if (!role) actions.append(button('Make moderator', 'small', () => giveRole(player, 'moderator')));
       }
-      row.append(element('td', player.number, 'num'), element('td', player.name), element('td', role || '-'),
+      row.append(element('td', player.number, 'num'), element('td', player.name), element('td', roleLabel(role)),
         element('td', signed || 'not yet'), actions);
       body.append(row);
     });
@@ -1823,7 +1907,7 @@
       const actions = element('td', null, 'actions');
       let detail = '-';
       let keyed = false;
-      let role = entry.role;
+      let role = roleLabel(entry.role);
       if (entry.source === 'file') {
         detail = entry.key.slice(0, 16) + '...';
         keyed = true;
@@ -1833,7 +1917,7 @@
         keyed = !!entry.key;
       } else if (entry.source === 'site') {
         detail = entry.keys + (entry.keys === 1 ? ' game' : ' games') + ' on the profile' + (entry.state === 'cached' ? ' (cached)' : '');
-        if (entry.site_role !== entry.role) role += ' (the site says ' + entry.site_role + ')';
+        if (entry.site_role !== entry.role) role += ' (the site says ' + roleLabel(entry.site_role) + ')';
       }
       row.append(element('td', entry.name || '-'), element('td', role), element('td', FROM[entry.source] || entry.source),
         element('td', detail, keyed ? 'mono' : ''), actions);
@@ -1850,8 +1934,8 @@
     const ago = site.heard_seconds_ago >= 0 ? duration(site.heard_seconds_ago) + ' ago' : 'not yet';
     const states = {
       none: 'Site roles: none (the server is not linked, or the site has given no roles here).',
-      live: 'Site roles: live, at most ' + site.role_cap + ' (HALO_DEDICATED_LINK_ROLE); the site last answered ' + ago + '.',
-      cached: 'Site roles: from the server\'s cache, at most ' + site.role_cap + '. The site has not answered since the server started (last ' + ago + '); they hold ' + site.expire_hours + ' hours without it.',
+      live: 'Site roles: live, at most ' + roleLabel(site.role_cap) + ' (HALO_DEDICATED_LINK_ROLE); the site last answered ' + ago + '.',
+      cached: 'Site roles: from the server\'s cache, at most ' + roleLabel(site.role_cap) + '. The site has not answered since the server started (last ' + ago + '); they hold ' + site.expire_hours + ' hours without it.',
       expired: 'Site roles: dropped, the site has not answered for ' + site.expire_hours + ' hours (last ' + ago + '). They come back, with any change made there, when it answers.',
     };
     $('site-roles').textContent = states[site.state] || '';
@@ -1920,7 +2004,7 @@
     body.replaceChildren();
     data.lines.slice().reverse().forEach((entry) => {
       const row = element('tr', null, entry.ok ? '' : 'refused');
-      row.append(element('td', new Date(entry.time * 1000).toLocaleString()), element('td', (entry.actor || '-') + (entry.role && entry.role !== 'none' ? ' (' + entry.role + ')' : '')),
+      row.append(element('td', new Date(entry.time * 1000).toLocaleString()), element('td', (entry.actor || '-') + (entry.role && entry.role !== 'none' ? ' (' + roleLabel(entry.role) + ')' : '')),
         element('td', entry.via), element('td', entry.action), element('td', entry.target || '-'),
         element('td', entry.reason || '-'), element('td', entry.ok ? 'yes' : 'no'));
       body.append(row);
@@ -1932,7 +2016,7 @@
   async function loadAccount() {
     const data = await api('/v1/session');
     session = data;
-    $('account-facts').replaceChildren(element('dt', 'Name'), element('dd', data.name), element('dt', 'Role'), element('dd', data.role));
+    $('account-facts').replaceChildren(element('dt', 'Name'), element('dd', data.name), element('dt', 'Role'), element('dd', roleLabel(data.role)));
     // (the second factor: the box is its state. Ticking it shows the QR
     // code and asks for a first code; clearing it asks for the password and
     // a code)
@@ -1942,8 +2026,8 @@
     $('totp-facts').hidden = !data.totp || !$('totp-recovery').hidden;
     $('totp-left').textContent = String(data.recovery_codes || 0);
     $('bind-state').textContent = data.key
-      ? 'Your account is bound to your game (moderator key ' + data.key.slice(0, 8) + '...): in the game, your role is your account\'s.'
-      : 'Bind your account to your Chupathingy game, so it has your role in the game: join the server, find your number in Players, and ask your game; it asks you to confirm.';
+      ? 'Your account is paired with your game (moderator key ' + data.key.slice(0, 8) + '...): in the game, your role is your account\'s.'
+      : 'Pair your account with your Chupathingy game, so it has your role in the game: join the server, find your number in Players, and pair; your game asks you to confirm.';
     $('unbind').hidden = !data.key;
   }
 
@@ -2031,7 +2115,7 @@
       await api('/v1/account/bind', { body: { player: $('bind-player').value } });
       show('Asked your game: confirm there (A).');
       const deadline = Date.now() + 130000;
-      const names = { accepted: 'Bound.', declined: 'Your game declined.', no_player: 'No such player.', not_delta: 'That player\'s game is not a Chupathingy game that speaks Delta Peer: it cannot be bound.', expired: 'Nobody answered in the game.' };
+      const names = { accepted: 'Paired.', declined: 'Your game declined.', no_player: 'No such player.', not_delta: 'That player\'s game is not a Chupathingy game that speaks Delta Peer: it cannot be paired.', expired: 'Nobody answered in the game.' };
       while (Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         const state = await api('/v1/account/bind', { background: true });
@@ -2183,6 +2267,11 @@
     $('name-form').addEventListener('submit', setNameAndPlayers);
     $('set-key').addEventListener('change', settingKind);
     $('link-copy').addEventListener('click', copyLink);
+    $('confirm-reason-pick').addEventListener('change', () => {
+      confirmReasonShown();
+      if ($('confirm-reason-pick').value === 'other') $('confirm-reason').focus();
+    });
+    $('confirm-reason').addEventListener('input', confirmReasonShown);
     $('totp-nudge-go').addEventListener('click', () => select('account'));
     $('totp-nudge-later').addEventListener('click', nudgeLater);
     // (every table's cells named by their columns, for the narrow layout's cards)

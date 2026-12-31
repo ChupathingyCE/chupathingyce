@@ -17,7 +17,7 @@ from tools import ninja_syntax
 from tools.android64_build import android64_configure_inputs, generate_android64_build
 from tools.console_build import (GAME_ROOT, add_console_arguments, console_configure_inputs, load_console_port,
                                  relative)
-from tools.linux_build import generate_linux_build, linux_configure_inputs
+from tools.linux_build import generate_linux_build, linux_configure_inputs, reach_enable
 from tools.linux64_build import generate_linux64_build, linux64_configure_inputs
 from tools.macos_build import generate_macos_build, macos_configure_inputs
 from tools.server_build import generate_server_build, server_configure_inputs, server_module_inputs
@@ -98,6 +98,13 @@ parser.add_argument(
     "without it every unit is as it is without the mode",
 )
 parser.add_argument(
+    "--reach",
+    action="store_true",
+    help="with --halo2: Reach's MCC maps read through Halo 3 mode's cache reader, a work in progress "
+    "(HALO_REACH; port/linux/game/reach), on only with HALO_REACH=1 as well. Off in every default and "
+    "release build",
+)
+parser.add_argument(
     "--packaged",
     action="store_true",
     help="desktop builds: a package manager's build (HALO_PACKAGED; port/linux/src/packaged_install.h): "
@@ -108,7 +115,8 @@ parser.add_argument(
     "--steam-deck",
     action="store_true",
     help="`ninja linux64` as the Steam Deck's own build (HALO_STEAM_DECK; docs/steamdeck.md): code for the Deck's "
-    "Zen 2 processor (-march=znver2) rather than any x86-64's, the Deck's defaults (1280x800, Vulkan through bgfx, "
+    "Zen 2 processor (-march=znver2) rather than any x86-64's, optimised with its own profile "
+    "(pgo/halo_steamdeck.profdata), the Deck's defaults (1280x800, Vulkan through bgfx, "
     "the frame rates of its refresh slider, a menu frame cap, a sleeping frame limit), a STEAM DECK page in the "
     "settings, and no updates of its own (its data and settings in ~/.local/share/chupathingyce, as the AppImage's). "
     "With --portable (tools/ci_build.py steamdeck), against Debian 11's glibc as the Linux build is",
@@ -194,6 +202,14 @@ for port in console_ports:
     if hasattr(port.module, "add_arguments"):
         port.module.add_arguments(parser.add_argument_group(f"{port.name} ({port.root})"))
 args = parser.parse_args()
+
+# (Reach's map reading: a work in progress, never in a release)
+if args.reach:
+    if not args.halo2:
+        sys.exit("configure.py: --reach reads Reach's maps through Halo 3 mode's reader: it needs --halo2")
+    if release_build():
+        sys.exit("configure.py: --reach is not for release builds (HALO_RELEASE_BUILD=1)")
+    reach_enable()
 
 # (a release's build updates itself, so it must check the updates'
 # signatures: never one whose update keys are all zero)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks that a kept level leaves the program as a made one would
-(port/linux/game/halo2/h2_level_keep.c, h2_make_state.h).
+(port/linux/game/titles/h2_level_keep.c, h2_make_state.h).
 
 A Halo 2 or Halo 3 dedicated server keeps each level it makes and puts it
 back at the next load instead of making it again. The make also writes

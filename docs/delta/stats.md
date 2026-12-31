@@ -213,7 +213,7 @@ to its kills, and its sprees, five kills each, too.
 
 With `display.medals` on, the HUD shows each medal you earn as its icon at
 the end of the kill's line in the kill feed, at the text's height
-(`port/linux/game/medal_hud.c`, from `source/interface/hud_messaging.c`,
+(`port/common/ui/game/medal_hud.c`, from `source/interface/hud_messaging.c`,
 drawn by the overlay). The icons come, fade and scroll with that line.
 Medals no kill's line took get a line of their own, the icons alone. Off,
 the kill feed is retail's. The icons need the game list,

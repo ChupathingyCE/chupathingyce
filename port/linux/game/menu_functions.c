@@ -4523,7 +4523,7 @@ static char const *const host_team_changes[] = { "off", "balanced", "allow" };
 static short const host_item_respawns[] = { 0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180 };
 /* the bots' words (mpbots.skill's, mpbots.teams' and mpbots.routes', as
 port_config.c has them), and the most of them (mpbots.count) */
-static char const *const host_bot_skills[] = { "easy", "normal", "heroic", "legendary" };
+static char const *const host_bot_skills[] = { "easy", "normal", "heroic", "legendary", "mixed" };
 static char const *const host_bot_teams[] = { "even", "against" };
 static char const *const host_bot_routes[] = { "direct", "lanes", "mixed" };
 #define HOST_BOTS_MOST 15
@@ -4986,7 +4986,8 @@ static boolean host_setup_value(short row, wchar_t *text)
 		return TRUE;
 	case _host_row_bot_skill:
 	{
-		static wchar_t const *const names[] = { L"EASY", L"NORMAL", L"HEROIC", L"LEGENDARY" };
+		/* (host_bot_skills' words, in their order) */
+		static wchar_t const *const names[] = { L"EASY", L"NORMAL", L"HEROIC", L"LEGENDARY", L"MIXED" };
 
 		ustrncpy(text, names[PIN(host_setup.bot_skill, 0, NUMBEROF(names) - 1)], ROW_TEXT_LENGTH - 1);
 		return TRUE;
@@ -5088,7 +5089,9 @@ static wchar_t const *host_setup_help(short row)
 	case _host_row_bot_count:
 		return L"Computer players. One leaves as each person joins.";
 	case _host_row_bot_skill:
-		return L"How well the bots play, as the campaign's difficulty.";
+		return host_setup.bot_skill == (short)NUMBEROF(host_bot_skills) - 1 ?
+			L"Each bot gets a random skill, picked again each game." :
+			L"How well the bots play, as the campaign's difficulty.";
 	case _host_row_bot_teams:
 		return host_setup.bot_teams ? L"All the bots play on the other team." :
 			L"The bots even out the teams.";

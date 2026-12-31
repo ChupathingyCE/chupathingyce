@@ -2,7 +2,7 @@
 H3_FILM_CAMPAIGN.INC
 
 A Halo 3 film of a campaign mission, or of a game of Firefight (included by
-../halo2/h3_film.c, whose file and records these add to).
+../halo3/h3_film.c, whose file and records these add to).
 
 A multiplayer game is its players' actions from a seed, tick after tick. A
 campaign game is also what the main loop does between ticks: it saves the

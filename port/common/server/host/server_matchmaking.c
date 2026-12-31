@@ -99,7 +99,7 @@ unsigned long system_milliseconds(void);
 #ifdef HALO_HALO2
 #include "halo2_mode.h"
 #include "../../../linux/src/halo2_files.h"
-/* (port/linux/game/halo2/h2_match_loadout.c) the match's starting weapons
+/* (port/linux/game/titles/h2_match_loadout.c) the match's starting weapons
 on a Halo 2 or Halo 3 level ("br"; "" the game type's own) */
 void h2_match_loadout_set(char const *name);
 #endif
@@ -808,6 +808,9 @@ static void grow_match(
 	memcpy(matchmaking.match.players, match->players, sizeof(matchmaking.match.players));
 	matchmaking.match.bots = match->bots;
 	matchmaking.changed = TRUE;
+	/* (the link checks tickets against the match it holds: the grown one now,
+	so the later searchers' tickets name places in it) */
+	server_link_use_match(match->id);
 }
 
 static void take_match(
@@ -1489,6 +1492,12 @@ char const *server_matchmaking_playlists(
 	return server_matchmaking_active() ? matchmaking.playlists : "";
 }
 
+char const *server_matchmaking_donated_state(
+	void)
+{
+	return server_matchmaking_active() && donate.active ? donate.state : "";
+}
+
 long server_matchmaking_bots(
 	void)
 {
@@ -1804,6 +1813,12 @@ boolean server_matchmaking_active(
 }
 
 char const *server_matchmaking_playlists(
+	void)
+{
+	return "";
+}
+
+char const *server_matchmaking_donated_state(
 	void)
 {
 	return "";

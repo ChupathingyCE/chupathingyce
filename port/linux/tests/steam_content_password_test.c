@@ -10,9 +10,17 @@ again, a refused password and Steam's "too many" (tools/test_steam_content.py
 runs it). Never a real account: the name and password are made up.
 
 	steam_content_password_test <data folder> <mode>
-		mode: app, email, none, approve, wrong-password, too-many, code-too-many.
+		mode: app (its code or an approval), app-code (its code only),
+		app-approve (approved in the app, no code typed), expire-again
+		(the first request runs out, a new one with the kept password is
+		approved), check-now (a long poll cut short by the player back
+		from the Steam app), email, none, approve, wrong-password,
+		too-many, code-too-many.
 		Prints "state <the end>", "error <the player's word>",
-		"seen <the states and words on the way>", "password <ok|bad|none>",
+		"seen <the states and words on the way>", "kind <the code asked for>",
+		"sessions <requests begun>", "again <the new request: 1 sent>",
+		"kept-after <a new request after the end: 1 sent>", "seconds <to the end>",
+		"password <ok|bad|none>",
 		"codes <each code and its type>", "linked <0|1>" and "stored <token>",
 		and writes everything logged to <data folder>/log.txt (the test
 		then reads the folder for the password)
@@ -72,6 +80,8 @@ static struct
 	int code_taken;
 	char codes[128];
 	int polls;
+	/* BeginAuthSessionViaCredentials' calls */
+	int sessions;
 } fake = { PTHREAD_MUTEX_INITIALIZER, "app" };
 
 static int mode_is(const char *mode)
@@ -182,6 +192,10 @@ static int fake_call(struct sc_cm *cm, const char *method, const void *body, siz
 	else if (!strcmp(method, "Authentication.BeginAuthSessionViaCredentials#1") && !authed)
 	{
 		check_password(body, length);
+		fake.sessions++;
+		fake.polls = 0;
+		if (mode_is("check-now"))
+			interval = 25.0f;
 		if (mode_is("too-many"))
 			*eresult = SC_RESULT_RATE_LIMIT;
 		else if (mode_is("wrong-password") || fake.password_seen != 1 || strcmp(fake.password, PASSWORD))
@@ -194,7 +208,8 @@ static int fake_call(struct sc_cm *cm, const char *method, const void *body, siz
 		pb_writer_init(&confirmation, entry, sizeof(entry));
 		pb_put_varint(&confirmation, 1, mode_is("email") ? 2 : mode_is("none") ? 1 : mode_is("approve") ? 4 : 3);
 		pb_put_bytes(&writer, 4, confirmation.data, confirmation.length);
-		if (mode_is("app") || mode_is("code-too-many"))
+		if (mode_is("app") || mode_is("app-approve") || mode_is("code-too-many") || mode_is("expire-again") ||
+			mode_is("check-now"))
 		{
 			pb_writer_init(&confirmation, entry, sizeof(entry));
 			pb_put_varint(&confirmation, 1, 4);
@@ -222,9 +237,16 @@ static int fake_call(struct sc_cm *cm, const char *method, const void *body, siz
 	else if (!strcmp(method, "Authentication.PollAuthSessionStatus#1") && !authed)
 	{
 		fake.polls++;
+		/* (the first request runs out on Steam's side) */
+		if (mode_is("expire-again") && fake.sessions == 1 && fake.polls >= 2)
+			*eresult = SC_RESULT_EXPIRED;
 		/* (the refresh token once Steam Guard is satisfied: a code taken,
 		none needed, or an approval after a few polls) */
-		if (fake.code_taken || mode_is("none") || (mode_is("approve") && fake.polls >= 2))
+		if (*eresult != SC_RESULT_OK)
+			;
+		else if (fake.code_taken || mode_is("none") || ((mode_is("approve") || mode_is("app-approve")) &&
+			fake.polls >= 2) || (mode_is("expire-again") && fake.sessions == 2 && fake.polls >= 2) ||
+			mode_is("check-now"))
 		{
 			pb_put_string(&writer, 3, TOKEN);
 			pb_put_string(&writer, 4, "access-from-password");
@@ -269,7 +291,8 @@ int main(int argc, char **argv)
 	struct steam_content_host host;
 	char path[1024], line[2300], stored[256] = "", seen[512] = "", last[64] = "", password[64];
 	FILE *file;
-	int state = STEAM_CONTENT_QR_IDLE, error = 0, steps;
+	int state = STEAM_CONTENT_QR_IDLE, error = 0, steps, kind_seen = STEAM_CONTENT_CODE_NONE, again = 0, asked = 0;
+	long long started;
 	mbedtls_mpi n, e;
 	size_t written;
 
@@ -311,6 +334,7 @@ int main(int argc, char **argv)
 	snprintf(password, sizeof(password), "%s", PASSWORD);
 	steam_content_sign_in_password(ACCOUNT, password);
 	memset(password, 0, sizeof(password));
+	started = sc_milliseconds();
 	for (steps = 0; steps < 3000; steps++)
 	{
 		char word[64];
@@ -323,12 +347,36 @@ int main(int argc, char **argv)
 			snprintf(seen + strlen(seen), sizeof(seen) - strlen(seen), "%s%s", seen[0] ? " " : "", word);
 			snprintf(last, sizeof(last), "%s", word);
 		}
+		/* (the request ran out: a new one, the password not given again) */
+		if (state == STEAM_CONTENT_QR_FAILED && error == STEAM_CONTENT_EXPIRED && !again)
+		{
+			again = 1 + steam_content_sign_in_password_again();
+			usleep(10000);
+			continue;
+		}
 		if (state == STEAM_CONTENT_QR_DONE || state == STEAM_CONTENT_QR_FAILED)
 			break;
 		if (state == STEAM_CONTENT_QR_CODE)
 		{
 			int kind = steam_content_sign_in_code_kind();
 
+			if (kind)
+				kind_seen = kind;
+			/* (back from the Steam app: asked at once, not in 25 seconds) */
+			if (mode_is("check-now"))
+			{
+				if (!asked)
+					steam_content_sign_in_check_now();
+				asked = 1;
+				usleep(10000);
+				continue;
+			}
+			/* (approved in the Steam app: no code typed, the poll ends it) */
+			if (mode_is("app-approve") || mode_is("expire-again"))
+			{
+				usleep(10000);
+				continue;
+			}
 			/* (a wrong code first, then the right one: as typed, small letters and a space) */
 			pthread_mutex_lock(&fake.lock);
 			if (!strchr(fake.codes, '/'))
@@ -342,6 +390,14 @@ int main(int argc, char **argv)
 	printf("state %s\n", state_word(state));
 	printf("error %s\n", error ? steam_content_error_text(error) : "none");
 	printf("seen %s\n", seen);
+	printf("seconds %d\n", (int)((sc_milliseconds() - started) / 1000));
+	printf("sessions %d\n", fake.sessions);
+	printf("again %d\n", again ? again - 1 : 0);
+	/* (the kept password gone once the sign-in ended) */
+	printf("kept-after %d\n", steam_content_sign_in_password_again());
+	steam_content_sign_in_cancel();
+	printf("kind %s\n", kind_seen == STEAM_CONTENT_CODE_APP ? "app" : kind_seen == STEAM_CONTENT_CODE_EMAIL ? "email" :
+		kind_seen == STEAM_CONTENT_CODE_APP_OR_APPROVE ? "app-or-approve" : "none");
 	printf("password %s\n", fake.password_seen == 1 ? (strcmp(fake.password, PASSWORD) ? "bad" : "ok") :
 		fake.password_seen ? "bad" : "none");
 	printf("timestamp %s\n", fake.timestamp_ok ? "ok" : "bad");

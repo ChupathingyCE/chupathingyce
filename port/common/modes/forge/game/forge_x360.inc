@@ -2,7 +2,7 @@
 FORGE_X360.INC
 
 Halo 3's Forge menu rows for a player's own Xbox 360 files (included by forge.c, for its statics; the reading, the
-checking and the writing are halo2/h3_import.c's and halo2/h3_map_variant.c's):
+checking and the writing are halo3/h3_import.c's and halo3/h3_map_variant.c's):
 
 - IMPORT XBOX 360 FILES: every file in the player's <save root>/forge/from_xbox360 folder - saved game variants and
   Forge maps, bare or in their save packages - read through the validator and kept. A file that fails is refused
@@ -14,7 +14,7 @@ checking and the writing are halo2/h3_import.c's and halo2/h3_map_variant.c's):
 
 Importing and exporting are each machine's own files: any machine may, and nothing of them is sent. Which map variant
 a network game is played on is the host's alone: a joined machine is told so, and plays on the one the host sends it
-(halo2/h3_map_variant_net.c). A host's choice counts from its next game, when the joined machines are sent it.
+(halo3/h3_map_variant_net.c). A host's choice counts from its next game, when the joined machines are sent it.
 
 Tests: forge import (no file) | forge export (no words) | forge variant next | forge variant load | forge variant list.
 

@@ -346,6 +346,8 @@ enum
 	STEAM_LINK_CODE_APP,
 	/* the code Steam emailed */
 	STEAM_LINK_CODE_EMAIL,
+	/* the Steam app's code, or the sign-in approved in the Steam app */
+	STEAM_LINK_CODE_APP_OR_APPROVE,
 };
 
 int steam_link_available(void);
@@ -363,6 +365,11 @@ void steam_link_start_password(const char *account, const char *password);
 /* while CODE: which code (STEAM_LINK_CODE_*), and the one typed sent */
 int steam_link_code_kind(void);
 void steam_link_send_code(const char *code);
+/* FAILED with "Expired": a new request with the name and password already
+given (kept in memory only): 1 sent, 0 the player types them again */
+int steam_link_start_password_again(void);
+/* the sign-in asked of Steam at once (the player is back from the Steam app) */
+void steam_link_check_now(void);
 /* 0 when the link's token is only in the private file (not encrypted) */
 int steam_link_store_secure(void);
 /* a dedicated server's (sv_workshop_get): an item downloaded into the
@@ -430,6 +437,8 @@ no Steam link, the game's calls doing nothing, their arguments unevaluated */
 #define steam_link_start_password(a0, a1) ((void)sizeof(a0), (void)sizeof(a1), (void)0)
 #define steam_link_code_kind() STEAM_LINK_CODE_NONE
 #define steam_link_send_code(a0) ((void)sizeof(a0), (void)0)
+#define steam_link_start_password_again() 0
+#define steam_link_check_now() ((void)0)
 #define steam_link_set_armed(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_armed() 0
 #define steam_link_store_secure() 1

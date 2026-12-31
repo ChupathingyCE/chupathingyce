@@ -38,6 +38,7 @@ from .linux_build import (
     jolt_sources,
     HALO2_DEFINES,
     HALO2_DIR,
+    HALO2_DIRS,
     HALO2_PORT_HEADER,
     HALO2_WMA_FLAGS,
     WMA_DIR,
@@ -340,7 +341,7 @@ class Lp64Build:
             # the headers of the port's own game units (port/linux/game), for
             # the game sources that call them
             f"-iquote {_quote(lp64(Path(linux_config['game_sources'])))}",
-            *([f"-iquote {_quote(lp64(HALO2_DIR))}"] if host.halo2 else []),
+            *([f"-iquote {_quote(lp64(d))}" for d in HALO2_DIRS] if host.halo2 else []),
             includes, f"-idirafter {xdk}",
         ])
         for source in game_sources(linux_config):

@@ -29,9 +29,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
-#include "../halo2/h3_cache.h"
-#include "../halo2/h3_forge.h"
-#include "../halo2/h3_level.h"
+#include "../halo3/h3_cache.h"
+#include "../halo3/h3_forge.h"
+#include "../halo3/h3_level.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "items/weapons.h"

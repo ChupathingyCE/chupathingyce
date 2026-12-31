@@ -85,7 +85,7 @@
       <h1>Your server is starting</h1>
       <p>Link it to your account on the Chupathingy site. Then you can manage it and give people roles from your profile.</p>
       <div class="stack">
-        <button type="button" class="primary" id="first-run-link-go">Link to my Chupathingy account</button>
+        <button type="button" class="primary" id="first-run-link-go">Link to the site</button>
         <button type="button" class="quiet" id="first-run-done">Not now</button>
       </div>
       <p class="hint">Next, set up a second factor in My account.</p>
@@ -141,7 +141,7 @@
         <label>Server message <input id="say-text" maxlength="200" required></label>
         <button type="submit" class="primary">Say</button>
       </form>
-      <p class="hint">Kick drops every player on that machine (split screen); they may join again. Ban keeps the machine out by its hardware id and address. Warn shows in a Chupathingy player's game. Mute stops passing on a player's chat lines until they leave. A server message shows in every Chupathingy player's chat. These are the actions of the game's Moderation screen (Y over the pause menu). Role: the role of a player whose game proved its moderator key.</p>
+      <p class="hint">Kick drops every player on that machine (split screen); they may join again. Ban keeps the machine out by its hardware id and address. Warn shows in a Chupathingy player's game. Mute stops passing on a player's chat lines until they leave, or for 10 minutes. A server message shows in every Chupathingy player's chat. These are the actions of the game's Moderation screen (Y over the pause menu). Role: the role of a player whose game proved its moderator key.</p>
     </section>
 
     <section class="panel" data-panel="maps" hidden>
@@ -328,7 +328,7 @@
         </div>
       </div>
       <div class="row" id="link-buttons" hidden>
-        <button type="button" id="link-start">Link to my account</button>
+        <button type="button" id="link-start">Link to the site</button>
         <button type="button" id="link-stop" class="quiet">Unlink</button>
       </div>
     </section>
@@ -344,15 +344,17 @@
         </div>
         <p class="hint">A player signs in when their game proves their Delta profile, or from the game's Moderation screen. The role goes in moderators.txt.</p>
       </div>
-      <h2>Accounts</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Name</th><th>Role</th><th>Second factor</th><th>Game</th><th></th></tr></thead>
-          <tbody id="accounts-body"></tbody>
-        </table>
+      <div id="people-accounts" hidden>
+        <h2>Accounts</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Role</th><th>Second factor</th><th>Game</th><th></th></tr></thead>
+            <tbody id="accounts-body"></tbody>
+          </table>
+        </div>
       </div>
       <form id="invite-form" class="row">
-        <label>Invite a <select id="invite-role"><option value="moderator">moderator</option><option value="admin">admin</option><option value="owner">owner</option></select></label>
+        <label>Invite <select id="invite-role"><option value="moderator">Moderator</option><option value="admin">Admin</option><option value="owner">Owner</option></select></label>
         <button type="submit" class="primary">Make an invitation</button>
       </form>
       <p class="notice" id="invite-link" hidden></p>
@@ -363,23 +365,25 @@
           <tbody id="invites-body"></tbody>
         </table>
       </div>
-      <label class="check" id="require-label"><input type="checkbox" id="require-2fa"> Every account needs a second factor</label>
-      <h2>Who can moderate <span class="count" id="holders-count"></span></h2>
-      <p class="hint">Everyone with a role on this server, and where it comes from: moderators.txt in the data folder (people known by the moderator key their game proves), the accounts above, and the Chupathingy site's roles while the server is linked. A key's role is the highest it has. <code>sv_mod_list</code> on the console shows the same.</p>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Name</th><th>Role</th><th>From</th><th>Key or games</th><th></th></tr></thead>
-          <tbody id="holders-body"></tbody>
-        </table>
+      <div id="people-roles" hidden>
+        <label class="check" id="require-label"><input type="checkbox" id="require-2fa"> Every account needs a second factor</label>
+        <h2>Who can moderate <span class="count" id="holders-count"></span></h2>
+        <p class="hint">Everyone with a role on this server, and where it comes from: moderators.txt in the data folder (people known by the moderator key their game proves), the accounts above, and the Chupathingy site's roles while the server is linked. A key's role is the highest it has. <code>sv_mod_list</code> on the console shows the same.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Role</th><th>From</th><th>Key or games</th><th></th></tr></thead>
+            <tbody id="holders-body"></tbody>
+          </table>
+        </div>
+        <p class="hint" id="site-roles"></p>
+        <form id="mod-add-form" class="row">
+          <label>Add to moderators.txt: moderator key <input id="mod-add-key" pattern="[0-9a-fA-F]{64}" spellcheck="false" autocapitalize="off" required></label>
+          <label>Role <select id="mod-add-role"><option value="moderator">Moderator</option><option value="admin">Admin</option><option value="owner">Owner</option></select></label>
+          <label>Name <input id="mod-add-name" maxlength="31"></label>
+          <button type="submit">Add</button>
+        </form>
+        <p class="hint">For someone who isn't in the game. <code>sv_mod_add &lt;player&gt; &lt;role&gt;</code> on the console takes a player's number.</p>
       </div>
-      <p class="hint" id="site-roles"></p>
-      <form id="mod-add-form" class="row">
-        <label>Add to moderators.txt: moderator key <input id="mod-add-key" pattern="[0-9a-fA-F]{64}" spellcheck="false" autocapitalize="off" required></label>
-        <label>Role <select id="mod-add-role"><option value="moderator">moderator</option><option value="admin">admin</option><option value="owner">owner</option></select></label>
-        <label>Name <input id="mod-add-name" maxlength="31"></label>
-        <button type="submit">Add</button>
-      </form>
-      <p class="hint">For someone who isn't in the game. <code>sv_mod_add &lt;player&gt; &lt;role&gt;</code> on the console takes a player's number.</p>
     </section>
 
     <section class="panel" data-panel="audit" data-in="log" hidden>
@@ -424,8 +428,8 @@
       <p class="hint" id="bind-state"></p>
       <form id="bind-form" class="row">
         <label>I am player <input id="bind-player" type="number" min="1" max="128" required></label>
-        <button type="submit">Ask my game</button>
-        <button type="button" id="unbind" class="quiet">Unbind</button>
+        <button type="submit">Pair with my game</button>
+        <button type="button" id="unbind" class="quiet">Unpair</button>
       </form>
       <h2>Password</h2>
       <form id="password-form" class="row">
@@ -441,15 +445,20 @@
   <form method="dialog">
     <p id="confirm-text"></p>
     <label id="confirm-duration-label" hidden>For
-      <select id="confirm-duration">
-        <option value="1h">1 hour</option>
-        <option value="1d" selected>1 day</option>
-        <option value="7d">7 days</option>
-        <option value="30d" data-full="1">30 days</option>
-        <option value="forever" data-full="1">Forever</option>
-      </select>
+      <select id="confirm-duration"></select>
     </label>
     <label id="confirm-reason-label" hidden>Reason
+      <select id="confirm-reason-pick">
+        <option value="" id="confirm-reason-none">None</option>
+        <option>Cheating</option>
+        <option>Griefing</option>
+        <option>Team killing</option>
+        <option>Abusive chat</option>
+        <option>Spamming</option>
+        <option value="other">Other</option>
+      </select>
+    </label>
+    <label id="confirm-other-label" hidden>Other reason
       <input id="confirm-reason" maxlength="127">
     </label>
     <label class="check" id="confirm-shared-label" hidden><input type="checkbox" id="confirm-shared"> On every server sharing the bans file</label>

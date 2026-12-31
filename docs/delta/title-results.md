@@ -74,7 +74,7 @@ inventory below each table.
 
 It is collected on the host only, like the originals' results. Code:
 
-- `port/linux/game/halo2/title_results_game.c` collects it. Halo 1's
+- `port/linux/game/titles/title_results_game.c` collects it. Halo 1's
   events code (`game_events.c`) calls it at each blow, shot and death, and
   each frame.
 - `title_results.c` writes the document.

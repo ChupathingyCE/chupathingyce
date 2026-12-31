@@ -6,8 +6,11 @@ port/linux), compiled as native x86-64 code as the macOS build is
 and desktop OpenGL. It links build/linux64/chupathingy, which is also a dedicated
 server (server/README.md) with the game browser.
 
-As the 32-bit build, it honours --lto and --portable; it is not optimised
-with a profile (the committed profiles are the 32-bit builds'). With
+As the 32-bit build, it honours --lto and --portable. The Steam Deck's
+build (--steam-deck) is also optimised with a profile of its own,
+pgo/halo_steamdeck.profdata (--pgo=train records it, as the 32-bit build's
+own); the plain 64-bit build has none (the other committed profiles are
+the 32-bit builds'). With
 --portable it is built as the 32-bit portable build is
 (linux_build.portable_sdl), against Debian 11's amd64 glibc 2.31 rather than
 the build machine's, with its own SDL3 (libSDL3.so.0) beside it; without,
@@ -19,8 +22,8 @@ from typing import Any, List, Optional
 
 from .bgfx_build import BgfxTarget, bgfx_build, bgfx_available, bgfx_include_flags
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
-from .linux_build import (OPTIMISATION, compile_launcher, ffmpeg_build, linux_sysroot, lto_flags, march_flag,
-                          portable_sdl)
+from .linux_build import (OPTIMISATION, PGO_DIR, compile_launcher, ffmpeg_build, linux_sysroot, lto_flags,
+                          march_flag, pgo_mode, pgo_profile, portable_sdl, profile_use_flags)
 from .lp64_build import (
     LINUX_PORT_CONFIG,
     Lp64Build,
@@ -34,6 +37,12 @@ from .ninja_syntax import Writer
 from .unix64_build import pkg_config_variable
 
 LINUX64_TARGET = "--target=x86_64-linux-gnu"
+# the Steam Deck build's profile (configure.py --steam-deck): recorded by its
+# own instrumented build playing the campaign (tools/pgo_train.py, as the
+# 32-bit builds' are), so it is the Zen 2 build's code that it describes. The
+# game's arithmetic stays as it is: a profile moves code and inlines it, and
+# -ffp-contract=off still keeps FMA out of the sums
+STEAM_DECK_PROFILE = PGO_DIR / "halo_steamdeck.profdata"
 # the CMake toolchain of the portable build's SDL3
 SYSROOT_TOOLCHAIN = Path("tools/linux64_sysroot.cmake")
 
@@ -144,29 +153,58 @@ def generate_linux64_build(n: Writer, sln: Any) -> None:
     # 32-bit build (the host-ABI units have a 32-bit wchar_t and stay native
     # objects)
     lto_cflags, lto_ldflags = lto_flags(sln, build_dir / "thinlto-cache")
-    objects = lp64.objects(host, generated_sources, build_dir / "obj", lto_cflags,
-                           [*([sdl.stamp] if sdl else []), *ffmpeg_inputs])
-    n.build(
-        outputs=output,
-        rule="linux64_link",
-        inputs=objects,
-        variables={
-            # (not position-independent, as the 32-bit build: the addresses
-            # of a crash report's calls, in debug.txt, are the executable's
-            # own, the same from run to run)
-            "ldflags": " ".join([LINUX64_TARGET, "-g", "-no-pie", *(sdl.ldflags if sdl else []), *system_sdl_ldflags,
-                                *lto_ldflags]),
-            # (bgfx's and Jolt's C++: the system's libstdc++, which every
-            # distribution has)
-            "libs": " ".join([*(str(library) for library in bgfx_libraries), *ffmpeg_libs,
-                              *(f"-l{lib}" for lib in config.get("libraries", [])), "-lstdc++"]),
-        },
-        implicit=[Path("tools/linux_link_check.py"), *([sdl.libsdl] if sdl else []), *ffmpeg_inputs, *bgfx_libraries],
-    )
-    # (the portable build's SDL3, beside the executable, and its license)
+
+    def emit(obj_dir: Path, binary: Path, extra_cflags: List[str], extra_ldflags: List[str],
+             implicit_inputs: List[Path]) -> None:
+        """the objects and the executable, with the given extra flags"""
+        objects = lp64.objects(host, generated_sources, obj_dir, extra_cflags,
+                               [*([sdl.stamp] if sdl else []), *ffmpeg_inputs, *implicit_inputs])
+        n.build(
+            outputs=binary,
+            rule="linux64_link",
+            inputs=objects,
+            variables={
+                # (not position-independent, as the 32-bit build: the
+                # addresses of a crash report's calls, in debug.txt, are the
+                # executable's own, the same from run to run)
+                "ldflags": " ".join([LINUX64_TARGET, "-g", "-no-pie", *(sdl.ldflags if sdl else []),
+                                    *system_sdl_ldflags, *extra_ldflags]),
+                # (bgfx's and Jolt's C++: the system's libstdc++, which every
+                # distribution has)
+                "libs": " ".join([*(str(library) for library in bgfx_libraries), *ffmpeg_libs,
+                                  *(f"-l{lib}" for lib in config.get("libraries", [])), "-lstdc++"]),
+            },
+            implicit=[Path("tools/linux_link_check.py"), *([sdl.libsdl] if sdl else []), *ffmpeg_inputs,
+                      *bgfx_libraries],
+        )
+        # (the portable build's SDL3 beside it, which it loads)
+        if sdl is not None:
+            n.build(outputs=binary.parent / sdl.libsdl.name, rule="linux64_copy", inputs=sdl.libsdl)
+
+    # Profile-guided optimisation, the Steam Deck build's only: with its
+    # committed profile, or with --pgo=train one that its instrumented build
+    # records while playing (tools/pgo_train.py), as the 32-bit build does
+    profile = pgo_profile(sln, STEAM_DECK_PROFILE, [], cc) if getattr(sln, "steam_deck", False) else None
+    if profile is not None and pgo_mode(sln) == "train" and profile == STEAM_DECK_PROFILE:
+        instrumented = build_dir / "pgo-generate" / "chupathingy"
+        emit(build_dir / "pgo-generate" / "obj", instrumented, ["-fprofile-generate"], ["-fprofile-generate"], [])
+        n.rule(
+            name="linux64_pgo_train",
+            command="$python tools/pgo_train.py --binary $binary --work $work --output $out",
+            description="LINUX64 PGO TRAINING: playing levels in the instrumented build",
+            pool="console",
+        )
+        n.build(
+            outputs=profile,
+            rule="linux64_pgo_train",
+            order_only=[instrumented, *([instrumented.parent / sdl.libsdl.name] if sdl else [])],
+            variables={"binary": str(instrumented), "work": str(sln.build_dir / "pgo" / "linux64")},
+        )
+    emit(build_dir / "obj", output, [*lto_cflags, *profile_use_flags(profile)], lto_ldflags,
+         [profile] if profile else [])
+    # (the portable build's SDL3's license)
     sdl_outputs = []
     if sdl is not None:
-        n.build(outputs=build_dir / sdl.libsdl.name, rule="linux64_copy", inputs=sdl.libsdl)
         sdl_outputs = [build_dir / sdl.libsdl.name, sdl.license]
     # internet play's MQTT brokers, a file beside the game (network.brokers_file)
     brokers = build_dir / "brokers.txt"

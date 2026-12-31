@@ -27,6 +27,7 @@ const char *steam_content_error_text(int error)
 	case STEAM_CONTENT_WRONG_PASSWORD: return "Wrong password";
 	case STEAM_CONTENT_WRONG_CODE: return "Wrong code";
 	case STEAM_CONTENT_TOO_MANY: return "Too many tries";
+	case STEAM_CONTENT_EXPIRED: return "Expired";
 	default: return "Failed";
 	}
 }

@@ -766,6 +766,12 @@ struct object_made
 	short variant_region_count;
 	char variant_regions[OBJECT_VARIANT_REGIONS][32];
 	char variant_permutations[OBJECT_VARIANT_REGIONS][32];
+	/* (a scenario light's holder - scenario_lights_gather: a machine of no
+	model whose one attachment is the light, h2_effects.c; its h2_tag NONE,
+	the light's Halo 2 'ligh' tag light_tag, at light_radius) */
+	boolean scenario_light;
+	long light_tag;
+	float light_radius;
 };
 
 /* where one is */
@@ -17980,7 +17986,7 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 		variant = 0;
 	for (i = 0; i < build->object_count; i++)
 	{
-		if (build->objects[i].h2_tag == tag && build->objects[i].variant == variant)
+		if (build->objects[i].h2_tag == tag && build->objects[i].variant == variant && !build->objects[i].scenario_light)
 			return (short)i;
 	}
 	/* (a machine of no model whose attachments are all it is -
@@ -18654,6 +18660,13 @@ H2_ALIGN static void objects_gather(struct build *build)
 		{ 0x328, 0x4C, 0x330, FALSE },
 		{ 0xA8, 0x48, 0xB0, TRUE },
 		{ 0xB8, 0x44, 0xC0, TRUE },
+		/* (light fixtures, 'lifi': devices - Kirk's g_object_type_light_fixture,
+		scenario_light_fixtures.cpp:77, its placements at 0xC8, 0x54 each, its
+		palette at 0xD0; light_fixture_place_from_scenario, :45, gives the
+		object the placement's colour, intensity and cone, which no light of
+		this engine's reads. Machines here, their lights their attachments.
+		No shipped map places one. HALO_H2_NO_LIGHT_FIXTURES=1: none) */
+		{ 0xC8, 0x54, 0xD0, TRUE },
 	};
 	int k;
 
@@ -18690,7 +18703,8 @@ H2_ALIGN static void objects_gather(struct build *build)
 		long count, palette_count, i;
 		unsigned long placements, palette;
 
-		if (!h2_cache_block(cache, scenario.address + kinds[k].placements, kinds[k].size, &count, &placements) ||
+		if ((kinds[k].placements == 0xC8 && getenv("HALO_H2_NO_LIGHT_FIXTURES")) ||
+			!h2_cache_block(cache, scenario.address + kinds[k].placements, kinds[k].size, &count, &placements) ||
 			!h2_cache_block(cache, scenario.address + kinds[k].palette, 0x28, &palette_count, &palette))
 		{
 			continue;
@@ -18851,6 +18865,152 @@ H2_ALIGN static void objects_gather(struct build *build)
 	if (getenv("HALO_H2_DEBUG"))
 		fprintf(stderr, "h2 level: objects: %ld kinds, %ld placed, %ld models\n", build->object_count,
 			build->placed_object_count, build->model_count);
+}
+
+/* the scenario's lights (its light placements at 0xE8, 0x6C each, its
+palette at 0xF0, 0x28 each): those Halo 2 makes as a game starts, each held
+by a machine of no model at the light's place, its one attachment the light
+(h2_effects.c, h2_effects_scenario_light). This engine's lights hang on
+objects or last an effect's while, so the machine stands for the light.
+HALO_H2_NO_SCENARIO_LIGHTS=1: none, as before.
+  Which: Kirk's lights_create_from_scenario (dynamic_lights.cpp:1290) and
+light_create_from_placement (:1218): every placement of a palette entry with
+a tag, unless the light is only a flare (the definition's flag 0) or the
+placement is "only on request" (its mode at 0x40 is 3, the lightmaps' alone:
+made only in game types 4 and 5, neither the campaign nor multiplayer); one
+of those still made when the light has a lens flare (0x90). Most placements
+of the shipped maps are mode 3: Lockout's one light is made, one of
+Coagulation's 21, none of Midship's 13.
+  Its size: light_get_shape (:302) - the placement's own shape where its
+flag 0 at 0x3E is set (light_shape_from_placement, :228: its cone's far
+distance, 0x68), else the definition's (light_shape_from_definition: a
+sphere's radii at 0x18 and 0x1C, a cone's far distance at 0x30); a sphere
+reaches its larger radius, a cone its far distance (:1265). This engine's
+light is a sphere of that radius (the shapes: #4821).
+  Its frame: light_create_from_placement's - the light points along the
+placement's matrix's up (matrix4x3_from_euler_angles, matrix4x3.cpp:219,
+the formula objects_gather turns a gear's centre by), its up the matrix's
+left. */
+H2_ALIGN static void scenario_lights_gather(struct build *build)
+{
+	struct h2_cache *cache = build->cache;
+	struct h2_cache_tag scenario;
+	long count, palette_count, i, made = 0;
+	unsigned long placements, palette;
+
+	if (getenv("HALO_H2_NO_SCENARIO_LIGHTS") || getenv("HALO_H2_NO_OBJECTS") ||
+		!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
+		!h2_cache_block(cache, scenario.address + 0xE8, 0x6C, &count, &placements) ||
+		!h2_cache_block(cache, scenario.address + 0xF0, 0x28, &palette_count, &palette))
+	{
+		return;
+	}
+	for (i = 0; i < count; i++)
+	{
+		unsigned char const *p = h2_cache_at(cache, placements + 0x6C * (unsigned long)i, 0x6C), *d;
+		struct h2_cache_tag t;
+		struct object_placed *placed;
+		short entry, kind, object = NONE;
+		long tag, k;
+		float radius, f[3], l[3], u[3], frame[3][3];
+		boolean own_shape;
+
+		if (!p)
+			continue;
+		entry = (short)read16(p);
+		if (entry < 0 || entry >= palette_count)
+			continue;
+		tag = h2_cache_reference(cache, palette + 0x28 * (unsigned long)entry);
+		if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || t.group_tag != 'ligh' || !(d = h2_cache_at(cache, t.address, 0x98)))
+			continue;
+		if (((read32(d) & 1) || (short)read16(p + 0x40) == 3) && h2_cache_reference(cache, t.address + 0x90) == NONE)
+			continue;
+		own_shape = (p[0x3E] & 1) != 0;
+		kind = (short)read16(own_shape ? p + 0x3C : d + 4);
+		if (kind == 0)
+		{
+			float a = own_shape ? readf(p + 0x68) : readf(d + 0x18), b = own_shape ? readf(p + 0x68) : readf(d + 0x1C);
+
+			if (own_shape && readf(d + 0x1C) != 0.0f && readf(d + 0x18) != 0.0f)
+				b *= readf(d + 0x1C) / readf(d + 0x18);
+			radius = a > b ? a : b;
+		}
+		else
+			radius = own_shape ? readf(p + 0x68) : readf(d + 0x30);
+		if (!(radius > 0.0f && radius < 1000.0f))
+			continue;
+		/* (one holder for each light and size) */
+		for (k = 0; k < build->object_count && object == NONE; k++)
+		{
+			if (build->objects[k].scenario_light && build->objects[k].light_tag == tag &&
+				fabsf(build->objects[k].light_radius - radius) < 0.001f)
+			{
+				object = (short)k;
+			}
+		}
+		if (object == NONE)
+		{
+			struct object_made *grown, *o;
+			long sharers = 0;
+
+			if (build->object_count >= build->object_limit ||
+				!(grown = realloc(build->objects, (build->object_count + 1) * sizeof(*grown))))
+			{
+				continue;
+			}
+			build->objects = grown;
+			for (k = 0; k < build->object_count; k++)
+				sharers += build->objects[k].scenario_light && build->objects[k].light_tag == tag;
+			o = &build->objects[build->object_count];
+			memset(o, 0, sizeof(*o));
+			o->h2_tag = NONE;
+			o->group = 'mach';
+			o->model = NONE;
+			o->collision = NONE;
+			o->render_model = NONE;
+			o->blast_damage = NONE;
+			o->shield_damaged_shader = NONE;
+			o->stage_effect[0] = o->stage_effect[1] = o->stage_effect[2] = NONE;
+			o->scenario_light = TRUE;
+			o->light_tag = tag;
+			o->light_radius = radius;
+			if (sharers)
+				snprintf(o->name, sizeof(o->name), "%.40s light %ld", tag_short_name(h2_cache_tag_name(cache, tag)), sharers + 1);
+			else
+				snprintf(o->name, sizeof(o->name), "%.40s light", tag_short_name(h2_cache_tag_name(cache, tag)));
+			object = (short)build->object_count++;
+		}
+		if (!(placed = realloc(build->object_placements, (build->placed_object_count + 1) * sizeof(*placed))))
+			return;
+		build->object_placements = placed;
+		placed = &build->object_placements[build->placed_object_count++];
+		memset(placed, 0, sizeof(*placed));
+		placed->object = object;
+		memcpy(placed->position, p + 8, 12);
+		/* (its frame: forward the matrix's up, left its forward, up its left) */
+		{
+			float cy = cosf(readf(p + 0x14)), sy = sinf(readf(p + 0x14));
+			float cp = cosf(readf(p + 0x18)), sp = sinf(readf(p + 0x18));
+			float cr = cosf(readf(p + 0x1C)), sr = sinf(readf(p + 0x1C));
+
+			f[0] = cy * cp; f[1] = sy * cr - cy * sp * sr; f[2] = cy * sp * cr + sy * sr;
+			l[0] = -sy * cp; l[1] = sy * sp * sr + cy * cr; l[2] = cy * sr - sy * sp * cr;
+			u[0] = -sp; u[1] = -cp * sr; u[2] = cp * cr;
+			memcpy(frame[0], u, sizeof(u));
+			memcpy(frame[1], f, sizeof(f));
+			memcpy(frame[2], l, sizeof(l));
+			angles_from_vectors(frame[0], frame[1], frame[2], placed->rotation);
+		}
+		placed->scale = 1.0f;
+		placed->bsps = h2_placement_bsps(p);
+		placed->name = NONE;
+		made++;
+		if (getenv("HALO_H2_DEBUG"))
+			fprintf(stderr, "h2 level: scenario light %ld %s at %.2f %.2f %.2f: radius %.2f (%s, kind %d), on %s\n", i,
+				h2_cache_tag_name(cache, tag), placed->position[0], placed->position[1], placed->position[2], radius,
+				own_shape ? "its own shape" : "its definition's", (int)kind, build->objects[object].name);
+	}
+	platform_log("h2 level: %ld of %ld scenario lights made", made, count);
 }
 
 /* the structure's water (its water definitions at 0x214, 0xAC each: the
@@ -26383,6 +26543,7 @@ H2_ALIGN static boolean level_make(
 		h2_bipeds_graphs_ahead_begin(build->cache);
 	objects_models_first = build->model_count;
 	objects_gather(build);
+	scenario_lights_gather(build);
 	objects_models_end = build->model_count;
 	decals_gather(build);
 	h2p_mark("objects and decals");
@@ -26423,6 +26584,41 @@ H2_ALIGN static boolean level_make(
 	biped_host_make(&biped_host, &biped_context);
 	bipeds = h2_bipeds_gather(&biped_host);
 	h2_bipeds_graphs_ahead_end();
+	/* (the sounds of the bipeds' animations' Halo 2 sound events - a vehicle
+	entry's, a melee's grunt, a death's - made the weapons' sounds, tags of
+	the level's that h2_sound.c plays them by: h2_sound_animation_events.
+	Those a player's unit plays too first - a multiplayer level's every
+	unit is a player's -, then the rest while there is room.
+	HALO_H2_ANIMATION_SOUNDS_OLD=1: none) */
+	/* (and first the devices' position animations' - a lift's, a gate's:
+	h2_scripts.c's h2_device_animation_events plays them) */
+	if (!getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+	{
+		long sounds[64], count, k, i, found = 0, carried = 0, before = h2w.sound_count;
+
+		for (i = 0; i < build->object_count; i++)
+		{
+			count = build->objects[i].anim ? h2_objanim_animation_sound_tags(build->objects[i].anim, build->cache, sounds, 64) : 0;
+			found += count;
+			for (k = 0; k < count; k++)
+				carried += h2w_sound(build->cache, sounds[k]) != NONE;
+		}
+		platform_log("h2 level: the devices' animations play %ld sounds, %ld of them the weapons' (%ld new, %ld of %d)", found,
+			carried, h2w.sound_count - before, h2w.sound_count, (int)H2W_MAXIMUM_SOUNDS);
+	}
+	if (bipeds && !getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+	{
+		long sounds[256], count, k, carried = 0, before = h2w.sound_count, pass;
+
+		for (pass = 0; pass < 2; pass++)
+		{
+			count = h2_bipeds_sound_tags(bipeds, pass ? 0 : 1, sounds, 256);
+			for (k = 0, carried = 0; k < count; k++)
+				carried += h2w_sound(build->cache, sounds[k]) != NONE;
+			platform_log("h2 level: the bipeds' animations play %ld sounds%s, %ld of them the weapons' (%ld new, %ld of %d)", count,
+				pass ? "" : " a player's unit plays", carried, h2w.sound_count - before, h2w.sound_count, (int)H2W_MAXIMUM_SOUNDS);
+		}
+	}
 	h2ai = h2_ai_gather(build->cache);
 	h2p_mark("bipeds and AI");
 	let_go_from = derived_pixels_let_go(build, sink, let_go_from, fx_at_load, fx_bitmaps_before);

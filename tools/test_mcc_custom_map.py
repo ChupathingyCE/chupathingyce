@@ -1,5 +1,5 @@
 """Halo 2 and Halo 3 custom maps' identity
-(port/linux/game/halo2/mcc_custom_map.c): a map is its package and its
+(port/linux/game/titles/mcc_custom_map.c): a map is its package and its
 file's stem, never its header's name or its scenario's path. Builds the
 unit with port/linux/tests/mcc_custom_map_test.c and runs it on a scratch
 folder laid out as Workshop items, the set folder's files links into them
@@ -89,7 +89,7 @@ def test_mcc_custom_map(tmp_path):
         [cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_XOPEN_SOURCE=700", "-Wall", "-Wextra", "-Werror", "-O1",
          "-fsanitize=address,undefined",
          str(ROOT / "port" / "linux" / "tests" / "mcc_custom_map_test.c"),
-         str(ROOT / "port" / "linux" / "game" / "halo2" / "mcc_custom_map.c"),
+         str(ROOT / "port" / "linux" / "game" / "titles" / "mcc_custom_map.c"),
          str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c"),
          "-o", str(binary)],
         capture_output=True, text=True,
@@ -126,11 +126,11 @@ def test_stock_keyed_places_ask():
     map is custom first (halo2_mode_map_custom, halo2_mode_loaded_map_custom)"""
     game = ROOT / "port" / "linux" / "game"
     asks = {
-        "halo2/h3_spec_vehicles.c": ("halo2_mode_loaded_map_custom()", 3),
-        "halo2/h3_campaign.c": ("halo2_mode_loaded_map_custom()", 1),
-        "halo2/h3_menu_basic_look.c": ("look_map_stock(name)", 2),
-        "halo2/h3_menu.c": ("!halo2_mode_map_custom(h3m_maps[map])", 1),
-        "halo2/h3_menu_basic.c": ("halo2_mode_custom_map_text(map->file", 1),
+        "halo3/h3_spec_vehicles.c": ("halo2_mode_loaded_map_custom()", 3),
+        "halo3/h3_campaign.c": ("halo2_mode_loaded_map_custom()", 1),
+        "halo3/h3_menu_basic_look.c": ("look_map_stock(name)", 2),
+        "halo3/h3_menu.c": ("!halo2_mode_map_custom(h3m_maps[map])", 1),
+        "halo3/h3_menu_basic.c": ("halo2_mode_custom_map_text(map->file", 1),
     }
     for name, (text, count) in asks.items():
         found = (game / name).read_text(encoding="latin-1").count(text)
