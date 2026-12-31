@@ -176,10 +176,10 @@ H2_ALIGN boolean h2_spread_update(long weapon_index, short trigger_index, boolea
 	if (!h2_player_physics_level_fast())
 		return FALSE;
 	{
-		extern boolean h2_burst_continues(long weapon_index, short trigger_index);
+		extern int h2_barrel_active(long weapon_index, short trigger_index);
 
-		/* (Halo 2's barrel in its firing state: a shot this tick, or between a burst's rounds) */
-		active = spewing || h2_burst_continues(weapon_index, trigger_index);
+		/* (Halo 2's barrel in its firing state: a shot this tick, or waiting for its burst's next - h2_burst.c) */
+		active = spewing || h2_barrel_active(weapon_index, trigger_index) > 0;
 	}
 	if (held_automatic && slot >= 0 && slot < H2_RECOIL_SLOTS && trigger_index >= 0 && trigger_index < 2 &&
 		h2_spread_fired[slot].weapon_index == weapon_index && h2_spread_fired[slot].tick[trigger_index] >= 0)

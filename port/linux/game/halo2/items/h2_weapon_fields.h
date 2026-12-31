@@ -12,6 +12,38 @@ Halo CE level's).
 #ifndef __H2_WEAPON_FIELDS_H
 #define __H2_WEAPON_FIELDS_H
 
+/* Halo 2's trigger and barrel timing values (h2_burst.c runs them): the
+weapon's first trigger (weap @2C8, 0x40 each) and its first two barrels
+(@2D0, 0xEC each), as kirklandsig/halo2-decompiled's
+include/weapon_definition.h lays them out */
+struct h2_trigger_timing
+{
+	unsigned char flags;        /* @0 (bit 0: a press blocks the hold) */
+	short behavior;             /* @6: automatic, once a pull, press and hold, charge, zoom select, lock-on */
+	short barrel, primary;      /* @8, @A: the barrel a press fires, the one a hold (or the zoom, or a charge) fires */
+	float hold_time;            /* @10: seconds of pull before a hold */
+	float hold_threshold;       /* @14: the pull a hold rises past, of a full pull */
+	short hold_action, press_action;  /* @18, @1A: fire, charge, track, fire reversed */
+	float charge_time;          /* @1C: seconds to a full charge */
+	float charged_time;         /* @20: seconds held charged before its expired action */
+	short expired_action;       /* @24: none, detonate, fire */
+	float release_time;         /* @2C */
+};
+
+struct h2_barrel_timing
+{
+	unsigned long flags;        /* @0: 2 partial shots, 9 waits for the other's burst, 10 for its recovery, 11 keeps a request */
+	float shots_per_second[2];  /* @4, @8: at firing level 0 and 1 */
+	short burst[2];             /* @1C, @1E: the shots a burst at least and at most (0: no limit) */
+	float recovery;             /* @20: seconds after a burst */
+	float late_fraction;        /* @24: the part of it a request may be made in */
+	short magazine;             /* @28 (NONE: a battery) */
+	short rounds_per_shot;      /* @2A */
+	short rounds_minimum;       /* @2C */
+	float heat_per_shot;        /* @A4 */
+	float level_rise, level_decay;  /* @D4, @D8: the firing level's a second */
+};
+
 struct h2_weapon_fields
 {
 	long definition_index;
@@ -35,15 +67,10 @@ struct h2_weapon_fields
 	/* Halo 2's weapon flags (weap @12C: 27 "uses the old dual fire error
 	code", dual wielding all or nothing - units/dual_wield.h) */
 	unsigned long h2_flags;
-	/* the barrel's fire recovery time, seconds (@20), and whether its shots are paced by rounds per second (@4) rather
-	than by that recovery alone: Halo 2's barrel goes back to idle that long after its trigger is let go (weapons.cpp
-	0x103e60 / 0x103f60 / 0x103dd0), the rounds per second pace only a held trigger */
-	float fire_recovery_time;
-	boolean paced_by_rounds_per_second;
-	/* the soft part of that recovery (@24, 0..1): Halo 2 splits the recovery
-	into a hard part and a soft one (0x103e60, 0x103f60); the shot after it
-	comes 2 + the hard part's ticks (at least 1) + the soft part's (h2_burst.c) */
-	float fire_soft_recovery_fraction;
+	/* its trigger and barrels' timing (h2_burst.c); barrel_count 0: not read */
+	short barrel_count;
+	struct h2_trigger_timing trigger;
+	struct h2_barrel_timing barrels[2];
 };
 
 /* (port/linux/game/h2_weapons.c) a weapon tag's fields; NULL if it has none

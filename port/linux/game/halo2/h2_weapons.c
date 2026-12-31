@@ -445,6 +445,11 @@ struct h2w_weapon
 	and the weapon's ready time (@13C), multiplayer on-ground scale (@C4) */
 	short rounds_reloaded, rounds_held, rounds_box;
 	float reload_time, ready_time, ground_scale;
+	/* its first trigger's and first two barrels' timing values, as Halo 2's
+	weapon update reads them (h2w_timing_read; h2_burst.c runs them) */
+	short timing_barrel_count;
+	struct h2_trigger_timing timing_trigger;
+	struct h2_barrel_timing timing_barrels[2];
 	/* (what a shot takes from its holder's active camouflage, and how fast it comes back, a second) */
 	float camo_ding, camo_regrowth;
 	short projectiles_per_shot;
@@ -5031,6 +5036,55 @@ H2_ALIGN static void h2w_heat_read(struct h2_cache *cache, unsigned long address
 		w->heat[i] = h2w_read_real(cache, address + 0x150 + 4 * i);
 }
 
+/* its trigger's and barrels' timing values (weap @2C8, the first trigger;
+@2D0, the first two barrels), as kirklandsig/halo2-decompiled 4efae55's
+weapon update reads them (src/weapons.cpp weapon_update @0xfdfb0,
+weapon_barrel_shot_is_due @0x102100, the recoveries @0x103e60 and
+@0x103f60): h2_burst.c runs Halo 2's trigger and barrels from them */
+H2_ALIGN static void h2w_timing_read(struct h2_cache *cache, unsigned long address, struct h2w_weapon *w)
+{
+	long count, i;
+	unsigned long block;
+
+	w->timing_barrel_count = 0;
+	if (!h2_cache_block(cache, address + 0x2C8, 0x40, &count, &block) || count < 1)
+		return;
+	w->timing_trigger.flags = (unsigned char)(h2_cache_read32(cache, block) & 0xFF);
+	w->timing_trigger.behavior = h2w_read_short(cache, block + 6);
+	w->timing_trigger.barrel = h2w_read_short(cache, block + 8);
+	w->timing_trigger.primary = h2w_read_short(cache, block + 0xA);
+	w->timing_trigger.hold_time = h2w_read_real(cache, block + 0x10);
+	w->timing_trigger.hold_threshold = h2w_read_real(cache, block + 0x14);
+	w->timing_trigger.hold_action = h2w_read_short(cache, block + 0x18);
+	w->timing_trigger.press_action = h2w_read_short(cache, block + 0x1A);
+	w->timing_trigger.charge_time = h2w_read_real(cache, block + 0x1C);
+	w->timing_trigger.charged_time = h2w_read_real(cache, block + 0x20);
+	w->timing_trigger.expired_action = h2w_read_short(cache, block + 0x24);
+	w->timing_trigger.release_time = h2w_read_real(cache, block + 0x2C);
+	if (!h2_cache_block(cache, address + 0x2D0, 0xEC, &count, &block) || count < 1)
+		return;
+	for (i = 0; i < count && i < 2; i++)
+	{
+		struct h2_barrel_timing *b = &w->timing_barrels[i];
+		unsigned long at = block + 0xEC * (unsigned long)i;
+
+		b->flags = h2_cache_read32(cache, at);
+		b->shots_per_second[0] = h2w_read_real(cache, at + 4);
+		b->shots_per_second[1] = h2w_read_real(cache, at + 8);
+		b->burst[0] = h2w_read_short(cache, at + 0x1C);
+		b->burst[1] = h2w_read_short(cache, at + 0x1E);
+		b->recovery = h2w_read_real(cache, at + 0x20);
+		b->late_fraction = h2w_read_real(cache, at + 0x24);
+		b->magazine = h2w_read_short(cache, at + 0x28);
+		b->rounds_per_shot = h2w_read_short(cache, at + 0x2A);
+		b->rounds_minimum = h2w_read_short(cache, at + 0x2C);
+		b->heat_per_shot = h2w_read_real(cache, at + 0xA4);
+		b->level_rise = h2w_read_real(cache, at + 0xD4);
+		b->level_decay = h2w_read_real(cache, at + 0xD8);
+	}
+	w->timing_barrel_count = (short)i;
+}
+
 /* a Halo 2 weapon's (its weap at address) values - its magazine, trigger,
 barrels, projectile and damage, heat, age, melee, zoom, aim assist,
 movement penalties, first-person offset: what h2_weapons_write writes of it
@@ -5069,6 +5123,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 	if (h2_cache_block(cache, address + 0x2C8, 0x40, &count, &block) && count > 0)
 		w->trigger_behavior = h2w_read_short(cache, block + 6);
 	h2w_barrels_read(cache, address, w);
+	h2w_timing_read(cache, address, w);
 	if (w->barrel)
 	{
 		long projectile;
@@ -7909,14 +7964,16 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->recoil_rise = h2w_per_tick(w->recoil_times[0]);
 	f->recoil_fall = h2w_per_tick(w->recoil_times[1]);
 	f->recoil_function = w->recoil_function;
-	f->fire_recovery_time = w->burst_recovery > 0.0f ? w->burst_recovery : 0.0f;
-	f->fire_soft_recovery_fraction = w->soft_recovery_fraction > 0.0f && w->soft_recovery_fraction <= 1.0f ? w->soft_recovery_fraction : 0.0f;
-	/* (a single-shot weapon's rate was made from its recovery, h2w's "no rate, the shot's recovery its time") */
-	f->paced_by_rounds_per_second = w->rounds_per_second > 0.0f &&
-		!(w->burst_recovery > 0.0f && fabsf(w->rounds_per_second * w->burst_recovery - 1.0f) < 0.01f);
 	/* (Halo 2's heat lost a second while overheated, weap @168: the
 	plasma rifle's and the Sentinel Beam's 0.35, slower than their 0.85) */
 	f->overheated_heat_loss = w->heat[1] > 0.0f && w->heat[6] > 0.0f && w->heat[6] <= 1.0f ? w->heat[6] : 0.0f;
+	/* (its trigger's and barrels' timing, Halo 2's - h2_burst.c; not a Halo 3 weapon's) */
+	if (!w->h3)
+	{
+		f->barrel_count = w->timing_barrel_count;
+		f->trigger = w->timing_trigger;
+		memcpy(f->barrels, w->timing_barrels, sizeof(f->barrels));
+	}
 }
 
 /* ---------- the shadow modes of the loaded level's other objects
