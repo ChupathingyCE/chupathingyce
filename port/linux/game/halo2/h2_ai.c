@@ -8101,13 +8101,17 @@ H2_ALIGN static void object_set_permutation_evaluate(short function_index, long 
 	if (!a)
 		return;
 	object = count > 2 && a[0] != NONE ? object_try_and_get(a[0]) : NULL;
-	if (object && a[1] && a[2])
+	/* (the empty string id comes as 0, not an empty text: 01b's x02_01_setup,
+	(object_set_permutation johnson_x02_01 "helmet" ""), takes his dress cap
+	off his head for the one he holds, johnson_hat. HALO_H2_EMPTY_PERMUTATION_OLD=1:
+	ignored, as before - two caps) */
+	if (object && a[1] && (a[2] || !HALO_ENV_ONCE("HALO_H2_EMPTY_PERMUTATION_OLD")))
 	{
 		struct object_definition *definition = object_definition_get(object->definition_index);
 		struct model *model = definition->object.model.index != NONE ? model_definition_get(definition->object.model.index) : NULL;
 		short region = model ? model_region_find(model, (char const *)xbox_pointer(a[1])) : NONE;
 		short permutation = region != NONE ? model_permutation_find(TAG_BLOCK_GET_ELEMENT(&model->regions, region, struct model_region),
-			((char const *)xbox_pointer(a[2]))[0] ? (char const *)xbox_pointer(a[2]) : "none") : NONE;
+			a[2] && ((char const *)xbox_pointer(a[2]))[0] ? (char const *)xbox_pointer(a[2]) : "none") : NONE;
 
 		if (permutation != NONE)
 			object_region_permutation_set(a[0], region, (byte)permutation);

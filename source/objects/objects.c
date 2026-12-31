@@ -4010,6 +4010,11 @@ static long object_new_internal(
 				object_choose_random_change_colors(object_index, data->change_colors);
 				stubbs_regions_object_new(object_index); /* port: Stubbs mode only */
 				object_choose_random_region_permutations(object_index);
+				/* port: a Halo 2 level's placed character shows the model variant its placement names
+				(Halo 2's object_new_from_placement: object_set_variant from the placement's variant, then the
+				regions chosen from it - h2_ai.c h2_ai_object_variant): 01b's cinematic Johnson in his dress
+				uniform, not the Marine's default armour */
+				HALO2(if (h2_scripts_level_fast() && object->object.type == _object_type_biped && data->variant_number > 0 && !getenv("HALO_H2_PLACED_VARIANT_OLD")) { extern void h2_ai_object_variant(long object_index, short variant_number); h2_ai_object_variant(object_index, data->variant_number); })
 				/* port: keep the usual random draws, then restore the placement
 				before its nodes, collision and attachments use the new object. */
 				if (scenery_index != NONE)
