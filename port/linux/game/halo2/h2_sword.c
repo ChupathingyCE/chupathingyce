@@ -40,6 +40,7 @@ button, no lunge). HALO_H2_SWORD_LOG=1: a line per swing, lunge and strike.
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
 #include "h2_level_fast.h"
+#include "h2_aim.h"
 #include "title_rules.h"
 
 #include <math.h>
@@ -210,6 +211,25 @@ static long sword_lunge_target(long biped_index, struct weapon_definition const 
 
 	if (range <= 0.0f)
 		return NONE;
+	/* (a Halo 2 level: Halo 2 lunges only at its aim target when that has full autoaim strength - within half the
+	sword's autoaim angle and half its range, 3 degrees and 3 wu on the stock sword's 6 and 6, from the camera to the
+	target's nearest aim point (h2_aim.c). This engine took the nearest enemy within the whole angle and range, from
+	the eye's bounding centre: a lunge from twice as far and twice as wide.
+	Halo 2: kirklandsig/halo2-decompiled players/player_lifecycle.cpp:2207 player_perform_action_requests @0x14f820
+	("primary_aim_strength >= 1.0f"); its constants the same in TU1 @0x14f7b0, TU2 @0x14fa30, TU3 @0x150f00) */
+	if (!h3_level_direct_loaded())
+	{
+		long target = NONE, weapon_index = unit->unit.current_weapon_index >= 0 && unit->unit.current_weapon_index < MAXIMUM_WEAPONS_PER_UNIT ?
+			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+		struct object_datum const *other;
+
+		if (weapon_index != NONE)
+			target = h2_aim_full_target(biped_index, weapon_index);
+		if (target == NONE || !(other = object_try_and_get(target)) || TEST_FLAG(other->object.damage_flags, _object_dead_bit))
+			return NONE;
+		*distance = distance3d(&other->object.bounding_sphere_center, &eye);
+		return target;
+	}
 	/* (an angle this engine's aim assist would call none: a narrow cone) */
 	cosine = cosf(angle > 0.01f && angle < 1.5f ? angle : 0.2f);
 	if (normalize3d(&aim) < 0.001f)

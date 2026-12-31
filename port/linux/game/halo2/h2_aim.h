@@ -34,6 +34,8 @@ struct h2_aim_target
 (a vehicle's are candidates of a lock-on weapon's search only) */
 void h2_aim_targets_note(char const *tag_name, int count, struct h2_aim_target const *targets);
 
+/* h2_sword.c: the unit's aim target at full autoaim strength with this weapon, Halo 2's (NONE: none) */
+long h2_aim_full_target(long unit_index, long weapon_index);
 /* (h2_burst.c) the target a player's lock-on weapon can lock now - Halo 2's
 unit_get_lock_on_target on the unit's aim target; tracking: the weapon's
 trigger is locking, locked or lost (only lockable targets, within their
