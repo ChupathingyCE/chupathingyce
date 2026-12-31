@@ -50,6 +50,7 @@ the retail shared.map; Assembly's Halo 2 plugins as a guide):
 
 #include "cseries.h"
 #include "h2_biped.h"
+#include "h2_make_state.h"
 #include "h2_aim.h"
 #include "h2_animation.h"
 #include "h2_map_source.h"
@@ -4170,6 +4171,10 @@ collision model these, its nodes' places in them */
 shader's (h2_bipeds_overshield_shader) */
 static struct { unsigned long biped, shader; } overshields[NUMBER_OF_H2_BIPEDS];
 static short overshield_count = 0;
+/* (a dedicated server's kept level brings them back - the game reads the loaded level's first,
+h2_bipeds_overshields_map_loaded: h2_make_state.h) */
+H2_MAKE_STATE(overshields);
+H2_MAKE_STATE(overshield_count);
 
 /* whether Halo 2's biped flies, as biped_write makes it fly: a vehicle its
 AI flies (the Enforcer), a biped whose physics say so (a Sentinel's
@@ -5090,7 +5095,7 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 
 			if (h2_cache_block(host->cache, hlmt.address + 0x68, 0x1C, &count, &block))
 			{
-				for (q = 0; q < count && n < H2_AIM_MAXIMUM_TARGETS; q++)
+				for (q = 0; q < count && n < H2_AIM_MAXIMUM_BIPED_TARGETS; q++)
 				{
 					unsigned char const *e = h2_cache_at(host->cache, block + 0x1C * (unsigned long)q, 0x1C);
 					char *ch;
@@ -5558,6 +5563,33 @@ H2_ALIGN void h2_bipeds_overshield_colour(
 		if (colour[c] > 1.0f)
 			colour[c] = 1.0f;
 	}
+}
+
+H2_ALIGN long h2_bipeds_sound_tags(
+	struct h2_bipeds const *bipeds,
+	unsigned short flags,
+	long *tags,
+	long maximum)
+{
+	long b, count = 0;
+
+	for (b = 0; bipeds && b < NUMBER_OF_H2_BIPEDS && count < maximum; b++)
+	{
+		struct made_biped const *biped = bipeds->bipeds[b];
+		long found[256], n, k, i;
+
+		if (!biped || biped == &biped_absent || !biped->made || !biped->graph || biped->graph_of != b)
+			continue;
+		n = h2_graph_sound_tags(biped->graph, flags, found, 256);
+		for (i = 0; i < n && count < maximum; i++)
+		{
+			for (k = 0; k < count && tags[k] != found[i]; k++)
+				;
+			if (k == count)
+				tags[count++] = found[i];
+		}
+	}
+	return count;
 }
 
 H2_ALIGN long h2_bipeds_tag_count(

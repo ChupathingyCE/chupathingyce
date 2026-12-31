@@ -56,8 +56,8 @@ static const struct about_entry page[] =
 	{ _line_heading, "CONTRIBUTORS" },
 	{ _line_text, "BirchWoodGod, chestahh, xshxdex98, JizzyRivers, thelinkin3000, Renkoto, JoshRob297, HiIAmMoot, "
 		"Tyberious, ugoboom, startupfoundry, pastudan, goatbutt and the OpenH1 team, hkmodd, mOTA-lEV, "
-		"PeterRichardsonGolf, FulGerNet, oatkrs, lantos1618, pfista, nsafran1217, zimm3rmann, saulob, bitmoda "
-		"and natsu-anon." },
+		"PeterRichardsonGolf, FulGerNet, oatkrs, lantos1618, pfista, nsafran1217, zimm3rmann, saulob, bitmoda, "
+		"natsu-anon and V (Scarlet-Noble)." },
 	{ _line_gap, NULL },
 
 	{ _line_heading, "THANKS" },
@@ -77,10 +77,12 @@ static const struct about_entry page[] =
 	{ _line_text, "Based on work by goatbutt and the OpenH1 team, used under GPL-3.0 with their permission." },
 	{ _line_text, "Xbox HRTF and reverb models: OpenH1, brought into GulchCE by chestahh." },
 	{ _line_text, "mOTA-lEV's OpenCE-Faber work is used under GPL-3.0 with his permission." },
+	{ _line_text, "Stencil shadows after V (Scarlet-Noble)'s Halo 2 Enhanced; shadow volume method after id Software's Doom 3 source (GPL)." },
 	{ _line_text, "HUD art: Aerocatia and Jessie (Halo PC Restored)." },
 	{ _line_text, "Interface font: fizzy (Cyborg Interface Gothic)." },
 	{ _line_text, "Controller icons: snapchipper." },
 	{ _line_text, "UI art (HD controller buttons): DKrumpp." },
+	{ _line_text, "Xbox 360 and Xbox Slim buttons: chester." },
 	{ _line_text, "Dark Gems buttons: saulob and MrBruh (OpenCE), by way of OpenH1." },
 	{ _line_text, "Grifball court: SlappyThePirate." },
 	{ _line_gap, NULL },
@@ -123,13 +125,14 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Steam link code (Milenko x Horrible Dev): MIT." },
 	{ _line_gap, NULL },
 	{ _line_text, "Cyborg Interface Gothic (fizzy): SIL OFL." },
-	{ _line_text, "Chupathingy Titles (Newtown by Roger White, public domain): SIL OFL." },
+	{ _line_text, "Chupathingy Titles (Halo Classic Title by Aaron Summers, CC0; OpenRift): SIL OFL." },
 	{ _line_text, "Overpass: SIL OFL." },
 	{ _line_text, "Hack (the console): MIT and the Bitstream Vera License." },
 	{ _line_text, "Noto Sans (letters Cyborg lacks): SIL OFL." },
 	{ _line_text, "Kenney's Input Prompts: CC0." },
 	{ _line_text, "Controller icons (snapchipper): CC0." },
 	{ _line_text, "HD controller buttons (DKrumpp): used with permission." },
+	{ _line_text, "Xbox 360 and Xbox Slim buttons (chester): GPL-3.0, with his permission." },
 	{ _line_text, "Dark Gems buttons (saulob, MrBruh): CC0." },
 	{ _line_text, "Platform logos: Simple Icons (CC0) and Wikimedia Commons (public domain)." },
 	{ _line_text, "BSD Daemon used with permission." },

@@ -27,7 +27,11 @@ Tiers (HALO_H2_SHADOWS, config.toml's halo2.shadows; live):
 - full (the desktop's default): as Halo 2 casts them - from the level's
   sun (its direction found once a level, the lightmap's incident
   directions averaged where they are most directional), as long as the
-  sun's height makes them, softer and darker in sun, fading in shade.
+  sun's height makes them, softer and darker in sun, fading in shade;
+- stencil: the full tier's casters, directions and colors, each shadow a
+  volume counted in the stencil instead of a projected texture: a look to
+  try, never the default (h2_stencil_shadows.h; computers with bgfx only,
+  "full" elsewhere).
 The Vita, its null build and Android default to off.
 */
 
@@ -36,11 +40,14 @@ The Vita, its null build and Android default to off.
 
 #include "cseries.h"
 
+struct render_lighting;
+
 enum
 {
 	_h2_shadows_off,
 	_h2_shadows_cheap,
 	_h2_shadows_full,
+	_h2_shadows_stencil,
 	NUMBER_OF_H2_SHADOWS_TIERS
 };
 
@@ -59,14 +66,14 @@ object's share of its shadow, 0 none to 1 whole - its place among the four
 and its distance's fade; in split screen too (HALO_H2_SPLIT_SCREEN_SHADOWS=0: none, as the Xbox) */
 void h2_shadows_view_begin(long const *object_indices, short object_count, float (*object_pixels)(long object_index),
 	unsigned char (*object_is_first_person)(long object_index));
-float h2_shadows_view_alpha(long object_index);
+float h2_shadows_view_alpha(long object_index, struct render_lighting const *lighting);
 
 /* (h2_weapons.c, as a level loads) the distance a loaded definition's
 shadow begins to fade at, from its Halo 2 model's tag; none below 0 */
 void h2_shadows_fade_set(long definition_index, float start);
 
 /* whether Halo 2's own rules for its objects' shadows are in force: four
-a view, faded by distance (the full tier) */
+a view, faded by distance (the full and stencil tiers) */
 boolean h2_shadows_retail_rules(void);
 
 /* (object_lights.c, an object's lighting made) on a Halo 2 level with

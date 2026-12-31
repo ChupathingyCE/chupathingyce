@@ -7,15 +7,15 @@ supplies the Xbox SDK declarations it uses, so you don't need the SDK.
 
 ```sh
 python3 configure.py
-ninja            # the game for the computer you're on
+ninja linux64     # or windows64, macos, freebsd64: plain `ninja` on Linux and Windows builds the 32-bit game, which is no longer released
 ```
 
 | Target | Result | Instructions |
 | --- | --- | --- |
 | `ninja macos` | `build/macos/ChupathingyCE.app` | [port/macos/README.md](../port/macos/README.md) |
 | `ninja linux64` | `build/linux64/chupathingy` (64-bit) | [port/linux/README.md](../port/linux/README.md) |
-| `ninja linux` | `build/linux/chupathingy` (32-bit) | [port/linux/README.md](../port/linux/README.md) |
-| `ninja windows` | `build/windows/chupathingy.exe` | [port/windows/README.md](../port/windows/README.md) |
+| `ninja linux` | `build/linux/chupathingy`, 32-bit: CI's test build, not released from 0.9.3a | [port/linux/README.md](../port/linux/README.md) |
+| `ninja windows` | `build/windows/chupathingy.exe`, 32-bit, not released from 0.9.3a (Chupathingy32 builds it with `--window-rebase`) | [port/windows/README.md](../port/windows/README.md) |
 | `ninja windows64` | `build/windows64/chupathingy.exe`, the 64-bit game | [port/windows/README.md](../port/windows/README.md#64-bit) |
 | `ninja freebsd64` | `build/freebsd64/chupathingy`, on FreeBSD | [port/unix/README.md](../port/unix/README.md) |
 | `ninja android64_apk` | the Android app, as released | [port/android/README.md](../port/android/README.md#build-and-install-the-app) |
@@ -36,6 +36,7 @@ Useful `configure.py` options:
 | `--pgo[={use,train,off}]` | Profile-guided optimisation. `use` is the default (the profiles in `pgo/`); `train` records a new profile from a build that plays every campaign level, which needs the game data and a display. |
 | `--linux-cc BINARY`, `--compiler-launcher BINARY` | The compiler for the Linux builds and the server, and a program that runs each compile (ccache). |
 | `--halo2` | Halo 2 and Halo 3 modes (Project Ark's units). The 64-bit desktop releases, the Android app (android64) and a Halo 2 server are built with it. Off by default. |
+| `--reach` | With `--halo2`: reads Reach's MCC maps through Halo 3 mode's reader, a work in progress (`port/linux/game/reach`). On only with `HALO_REACH=1` as well. Never in a release. |
 | `--server-module DIR` | The dedicated server with a server module's units: every C file under `DIR`, with the defines in `DIR/server_module.json`. A module lives in its own repository with the game as a submodule. See [server/docs/building.md](../server/docs/building.md). |
 | `--android-ndk DIR`, `--android-guest-cc BINARY`, `--android-vulkan-validation` | The Android NDK, the clang for the Switch port's guest, and the Vulkan validation layer in the app (adds about 30 MB). |
 | `--console-limits`, `--window-rebase` | Desktop test builds of a console's side: [below](#desktop-test-builds-of-a-consoles-side). |

@@ -1,8 +1,12 @@
-/* Not yet confirmed against the original game. The two rules here were
-taken from Halo 2 decompilations; their citations are gone and each rule
-is kept as it is until it is derived again from what can be observed -
-the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the retail maps.
+/* Rule 1 is checked against Kirk's Halo 2 decompilation
+(Halo 2: kirklandsig/halo2-decompiled, src/ paths; credit KirkLazarus and
+contributors) and matches it: vehicles/vehicles.cpp:3306
+vehicle_update_brake_timer @0xf5bf0 (the brake button, or the throttle
+against the way over 1 wu/s; wheel drive only) and :3375 vehicle_is_braking
+@0xf5d70 (k_brake_hold_seconds 0.5, vehicles.cpp:298). Rule 2 (the
+headlights' fade) is not found there yet; it is kept as it is until it is
+checked or observed - the real game (MCC, or the H2EK's tag test run as a
+program) against this port on the retail maps.
   1) the ticks a Warthog has been braked: its handbrake held, or over 1
         wu/s its throttle against its way; the tail lights' "jump" function
         on for the first half second of a brake or while the handbrake is
@@ -55,6 +59,7 @@ vent's flash and contrail, h2_effects.c - scale by it. HALO_H2_NO_BOOST: none.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
+#include "models/model_animation_definitions.h"
 #include "sound/sound_manager.h"
 #include "h2_sound.h"
 #include "h2_vehicle_physics.h"
@@ -123,6 +128,13 @@ static struct
 		/* (the rider that shuts it, and whether he was killed there: it stays shut) */
 		long rider;
 		boolean rider_killed;
+		/* (Halo 2's: the jmad its overlay was made from, NONE not looked
+		for; the way it last moved, 1 toward 1, -1 toward 0; the Halo 2
+		animation playing for it - "combat:opening" or "combat:closing" -
+		NONE none, and its frame: h2vb_hatch_events) */
+		long h2_jmad;
+		signed char h2_direction;
+		short h2_playing, h2_frame;
 	} hatches[H2VB_MAXIMUM_VEHICLES];
 	/* (each vehicle definition's boost, read as it is first seen: Halo 2's
 	vehi 0x1D0..0x1E0, through its force model's values,
@@ -394,8 +406,11 @@ void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts)
 	if (!(parts & H2VB_PART_BOOST) || !unit || unit->object.type != _object_type_vehicle || (slot = h2vb_slot(unit_index, TRUE)) == NONE)
 		return;
 	kind = &h2vb.kinds[h2vb.vehicles[slot].kind];
-	held = (parts & H2VB_PART_DRIVER_MAY_BOOST) && unit->unit.driver_object_index != NONE && TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) &&
-		unit->unit.throttle.i > 0.1f && unit->object.body_vitality > 0.0f &&
+	/* (a fighter's trick holds it too, as the button does - Halo 2's unit_update_control_input, Kirk's
+	halo2-decompiled, unit_object_type.cpp: boosting is a vehicle performing a trick, or control bit 11) */
+	held = (parts & H2VB_PART_DRIVER_MAY_BOOST) && unit->unit.driver_object_index != NONE &&
+		((TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) && unit->unit.throttle.i > 0.1f) ||
+		h2_vehicle_physics_trick_running(unit_index)) && unit->object.body_vitality > 0.0f &&
 		(h2vb.vehicles[slot].dead_until == NONE || now >= h2vb.vehicles[slot].dead_until) &&
 		h2vb.vehicles[slot].held_ticks < (long)(kind->peak_seconds * TICKS_PER_SECOND);
 	if (held)
@@ -497,6 +512,10 @@ static long h2vb_hatch_slot(long vehicle_index, boolean create)
 	h2vb.hatches[free_slot].frame = NONE;
 	h2vb.hatches[free_slot].rider = NONE;
 	h2vb.hatches[free_slot].rider_killed = FALSE;
+	h2vb.hatches[free_slot].h2_jmad = NONE;
+	h2vb.hatches[free_slot].h2_direction = 0;
+	h2vb.hatches[free_slot].h2_playing = NONE;
+	h2vb.hatches[free_slot].h2_frame = 0;
 	return free_slot;
 }
 
@@ -509,6 +528,64 @@ at rest): toward 1 while any rider is entering or leaving its seat. has_hatch
 2 (the Banshee's canopy: open at rest): toward 1 - shut - once a rider is
 seated, back open while one gets in or out and while it is empty */
 static void h2vb_hatch_update_halo3(struct h2vp_definition const *definition, long slot, long unit_index, struct unit_datum *unit);
+
+/* (h2vb_hatch_update, each update) the hatch's or canopy's Halo 2 sound
+events: as it starts to move one way, Halo 2's "combat:opening" or
+"combat:closing" begins on the vehicle - which one by has_hatch, as above -
+and plays a frame an update (Halo 2's 30 a second) to its end, each frame it
+leaves handing its events to object_play_animation_event (Kirk's
+animation_events_dispatch @0x1c7450, animation_playback_sampling.cpp:527;
+object_play_animation_event @0xbf600, machine_object_type.cpp:794: the
+Banshee's banshee_open and banshee_close at its canopy's marker, the
+Scorpion's, Wraith's and Spectre's hatches). Its source is the overlay's
+(h2_vehicles.c h2v_hatch_make), the other one found by name in its jmad.
+HALO_H2_ANIMATION_SOUNDS_OLD=1: none */
+static void h2vb_hatch_events(struct h2vp_definition const *definition, long slot, long unit_index, struct unit_datum *unit, real was)
+{
+	real now = h2vb.hatches[slot].open;
+	signed char direction = now > was ? 1 : now < was ? -1 : 0;
+
+	if (HALO_ENV_ONCE("HALO_H2_ANIMATION_SOUNDS_OLD"))
+		return;
+	if (h2vb.hatches[slot].h2_jmad == NONE)
+	{
+		long graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index, jmad;
+		struct animation_graph const *graph = graph_index != NONE ? animation_graph_definition_get(graph_index) : NULL;
+		short a, index;
+
+		h2vb.hatches[slot].h2_jmad = 0;
+		for (a = 0; graph && a < graph->animations.count; a++)
+		{
+			char const *name = TAG_BLOCK_GET_ELEMENT(&graph->animations, a, struct animation)->name;
+
+			if (strstr(name, ":hatch") && h2_sound_animation_source(graph_index, a, H2_SOUND_ANIMATION_VEHICLE, &jmad, &index))
+			{
+				h2vb.hatches[slot].h2_jmad = jmad;
+				break;
+			}
+		}
+	}
+	if (!h2vb.hatches[slot].h2_jmad)
+		return;
+	/* (a new way: its animation from its first frame) */
+	if (direction && direction != h2vb.hatches[slot].h2_direction)
+	{
+		boolean opening = (definition->has_hatch == 2) != (direction > 0);
+
+		h2vb.hatches[slot].h2_direction = direction;
+		h2vb.hatches[slot].h2_playing = h2_sound_source_animation_named(h2vb.hatches[slot].h2_jmad, opening ? "combat:opening" : "combat:closing");
+		h2vb.hatches[slot].h2_frame = 0;
+	}
+	if (h2vb.hatches[slot].h2_playing != NONE)
+	{
+		short frames = h2_sound_source_frames(h2vb.hatches[slot].h2_jmad, h2vb.hatches[slot].h2_playing);
+
+		h2_sound_source_events(unit_index, h2vb.hatches[slot].h2_jmad, h2vb.hatches[slot].h2_playing,
+			(real)h2vb.hatches[slot].h2_frame, (real)h2vb.hatches[slot].h2_frame + 1.0f, H2_SOUND_ANIMATION_VEHICLE);
+		if (++h2vb.hatches[slot].h2_frame >= frames)
+			h2vb.hatches[slot].h2_playing = NONE;
+	}
+}
 
 static void h2vb_hatch_update(long unit_index, struct unit_datum *unit)
 {
@@ -551,6 +628,7 @@ static void h2vb_hatch_update(long unit_index, struct unit_datum *unit)
 		if (h2vb.hatches[slot].open != was && HALO_ENV_ONCE("HALO_H2_VEHICLE_LOG"))
 			platform_log("h2 hatch: vehicle %08lx %s %.2f", (unsigned long)unit_index, (definition->has_hatch == 2) == opening ? "closing" : "opening",
 				h2vb.hatches[slot].open);
+		h2vb_hatch_events(definition, slot, unit_index, unit, was);
 	}
 }
 
@@ -677,23 +755,79 @@ boolean h2_vehicle_rider_boosting(long unit_index)
 		h2_vehicle_boost_value(unit->object.parent_object_index) > 0.0f;
 }
 
-/* (player_control.c) whether the unit is the gunner of a vehicle whose
-gun's second trigger is on the melee button (the Banshee's fuel rod bomb:
-force model values' secondary_on_melee) */
-boolean h2_vehicle_secondary_on_melee(long unit_index)
+/* (units.c, a vehicle taking its gunner's controls) a Halo 2 or Halo 3
+vehicle whose gun's second barrel is fired by a trigger on the melee button
+(the Banshee's fuel rod bomb: force model values' secondary_on_melee, the
+trigger's input read from its weapon tag, h2_vehicles.c and h3_vehicles.c):
+its secondary trigger is its gunner's melee, never his left trigger - the
+left trigger boosts it, and this engine's secondary trigger was the left
+trigger's (player_control.c) so a boost fired the bomb too.
+
+Both originals fire a weapon's trigger from the press its input names: a
+vehicle takes its gunner's weapon bits (Halo 2's 16-31, Halo 3's 18-31), and
+of those the left trigger's drives a trigger of input 1 and the B button's,
+set only in a seat, a trigger of input 2. The boost is another bit, 11 (the
+left trigger's too), from the driver.
+- Halo 2: Kirk's halo2-decompiled, unit_object_type.cpp unit_update_control_input
+  (retail 0xc49b0) and unit_update_weapon_control (0xc58f0): bits 16, 17, 29
+  to the weapon's presses 0, 1, 2; player_control_gamepad_input.cpp: 17 the
+  left trigger, 29 B; weapons.cpp: the trigger's input @4 picks the press.
+- Halo 3: Aaron Summers (summers-aaron), Halo 3 decomp, commit f0728e3:
+  objectslibxbox/units.cpp unit_update_control (the gunner's 0xfffc0000) and
+  unit_update_weapons (18, 19, 31 to trigger_down 0, 1, 2), blamlibxbox/
+  player_control.cpp player_control_get_controller_input (19 the left
+  trigger, 31 B in a seat, 11 the left trigger for the boost),
+  objectslibxbox/weapons.cpp weapon_update (trigger_down[input]).
+An AI gunner pulls the secondary trigger itself: left as it is. */
+boolean h2_vehicle_secondary_on_melee(long vehicle_index)
 {
-	struct object_datum *unit = object_try_and_get(unit_index), *parent;
+	struct object_datum *vehicle = object_try_and_get(vehicle_index);
 	struct h2vp_definition const *definition;
 
-	h2vb_level();
-	if (!h2vb.halo2 || !unit || unit->object.parent_object_index == NONE ||
-		(parent = object_try_and_get(unit->object.parent_object_index)) == NULL || parent->object.type != _object_type_vehicle ||
-		((struct unit_datum *)parent)->unit.gunner_object_index != unit_index)
-	{
+	if (!vehicle || vehicle->object.type != _object_type_vehicle)
 		return FALSE;
-	}
-	definition = h2_vehicle_physics_definition(parent->definition_index);
+	h2vb_level();
+	if (!h2vb.halo3 && !(global_scenario_index != NONE && !strncmp(tag_get_name(global_scenario_index), "h2\\", 3)))
+		return FALSE;
+	definition = h2_vehicle_physics_definition_made(vehicle->definition_index);
 	return definition && definition->secondary_on_melee;
+}
+
+/* (units.c, just after the vehicle took its gunner's weapon controls) its
+secondary trigger its player gunner's melee where its gun's second trigger
+is on the melee button (h2_vehicle_secondary_on_melee). HALO_H2_VEHICLE_TRIGGER_LOG=1:
+each change of it logged */
+void h2_vehicle_gunner_triggers(long vehicle_index, struct unit_datum *vehicle, struct unit_datum const *gunner)
+{
+	boolean before, now;
+
+	if (gunner->unit.player_index == NONE || !h2_vehicle_secondary_on_melee(vehicle_index))
+		return;
+	before = TEST_FLAG(vehicle->unit.control_flags, _unit_control_weapon_secondary_trigger_bit);
+	now = TEST_FLAG(gunner->unit.control_flags, _unit_control_use_equipment_bit);
+	/* (a gun that "cannot fire while boosting" - Halo 2's Banshee's, weap flag 19 - holds its bomb while the boost
+	is on: Kirk's weapons.cpp checks the flag against the vehicle's boost before a barrel fires; Halo 3's Banshee's
+	gun can, Aaron's weapons.cpp weapon_barrel_can_fire. h2_vehicle_boost_update_parts' own clear runs before
+	this vehicle takes its gunner's bits) */
+	if (now && (h2_vehicle_physics_definition_made(vehicle->definition_index)->secondary_on_melee & 2) &&
+		h2_vehicle_boost_value(vehicle_index) > 0.0f)
+	{
+		now = FALSE;
+	}
+	SET_FLAG(vehicle->unit.control_flags, _unit_control_weapon_secondary_trigger_bit, now);
+	if (HALO_ENV_ONCE("HALO_H2_VEHICLE_TRIGGER_LOG"))
+	{
+		static long last_vehicle = NONE;
+		static boolean last, last_before;
+
+		if (last_vehicle != vehicle_index || last != now || last_before != before)
+			platform_log("h2 vehicle triggers %ld: %s %08lx: its secondary trigger %s (melee %s, left trigger %s)", (long)game_time_get(),
+				tag_get_name(vehicle->definition_index), (unsigned long)vehicle_index, now ? "pulled" : "let go", now ? "down" : "up",
+				before ? "down" : "up");
+		last_vehicle = vehicle_index;
+		last = now;
+		last_before = before;
+	}
 }
 
 /* (effects, sounds) the vehicle's boost: 0 none .. 1 full */

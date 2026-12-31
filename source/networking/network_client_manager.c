@@ -987,6 +987,13 @@ this machine will say HELLO */
 int delta_compat_join_mark(unsigned short *name, int count);
 /* port: the joined game's host's identifier (its XNADDR's abEnet) */
 static byte network_game_client_joined_host[6];
+#ifdef HALO_GAME_BROWSER
+/* port: the address and port the game being joined was joined at (IPv4,
+first byte highest; 0 for none): a host joined without an invite is named
+by them in its players' reports (network_game_client_joined_host_address) */
+static unsigned long network_game_client_joined_address;
+static word network_game_client_joined_port;
+#endif
 static void network_game_client_delta_frame(struct network_game_client *client);
 void delta_peer_game_stop(int host);
 unsigned delta_peer_game_host_number(void);
@@ -1560,6 +1567,12 @@ boolean network_game_client_game_settings_updated(
 		{
 			char map_name[sizeof(message_packet->map.name)];
 
+#ifdef HALO_HALO2
+			/* port: a Halo 2 or Halo 3 custom map's identity after the
+			name kept for the join's check (halo2_mode_map_name_identity) */
+			if (halo2_mode_active())
+				csmemcpy(map_name, message_packet->map.name, sizeof(map_name));
+#endif
 			map_family_from_wire_name(message_packet->map.name, map_name, sizeof(map_name));
 			csmemcpy(message_packet->map.name, map_name, sizeof(map_name));
 		}
@@ -2497,6 +2510,12 @@ boolean network_game_client_initiate_join_game(
 	/* (its host's identifier, its XNADDR's abEnet: the game joined again
 	once a map it needs is downloaded, browser_screen.c) */
 	csmemcpy(network_game_client_joined_host, game->xnaddr.data + 2, sizeof(network_game_client_joined_host));
+#ifdef HALO_GAME_BROWSER
+	/* (where it is joined: an IPv4 address, or none) */
+	network_game_client_joined_address = address && address->address_length == IPV4_ADDRESS_LENGTH ?
+		(unsigned long)address->address.long_words[0] : 0;
+	network_game_client_joined_port = address ? address->port : 0;
+#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_GAME_REPORTS)
 	/* (the invite's report: the desktop builds' game list, a console's
 	reports, p2p.c) */
@@ -3777,7 +3796,7 @@ static boolean network_game_client_idle_ingame(
 		error(_error_silent, "new idle in game abort hit");
 		display_error_when_main_menu_loaded(_error_network_server_shut_down);
 		success = FALSE;
-	} HALO2(else if (__extension__ ({ boolean h2_net_stamp_refused(boolean started); h2_net_stamp_refused(started); })) { display_error_when_main_menu_loaded(_error_network_failed_to_join_game); network_event("the host runs another build: leaving its game"); success = FALSE; }) /* port (Halo 2 and Halo 3 modes: port/linux/game/halo2/h2_net_stamp.c) */
+	} HALO2(else if (__extension__ ({ boolean h2_net_stamp_refused(boolean started); h2_net_stamp_refused(started); })) { display_error_when_main_menu_loaded(_error_network_failed_to_join_game); network_event("the host runs another build: leaving its game"); success = FALSE; }) /* port (Halo 2 and Halo 3 modes: port/linux/game/titles/h2_net_stamp.c) */
 	else if (!network_game_is_splitscreen_local())
 	{
 		/* (port: and silent all the while this machine has listened, timed
@@ -4658,6 +4677,14 @@ void network_game_client_joined_host_identifier(
 		snprintf(text + index * 2, 3, "%02x", network_game_client_joined_host[index]);
 }
 
+void network_game_client_joined_host_address(
+	unsigned long *address,
+	unsigned short *port)
+{
+	*address = network_game_client_joined_address;
+	*port = network_game_client_joined_port;
+}
+
 long network_game_client_invite_host_advertisement(
 	char const *invite,
 	struct network_invite_advertisement *advertisement)
@@ -4833,7 +4860,7 @@ static void network_game_client_delta_frame(
 #ifdef HALO_HALO2
 /* ---------- port: this machine's connection moved to another host of the
 game it is in (Halo 3 mode's host migration,
-port/linux/game/halo2/h3_host_migration.c; no other game calls it)
+port/linux/game/halo3/h3_host_migration.c; no other game calls it)
 
 The client stays in the game (its lobby, the game under way or the scores
 after it) with its game record, machine index and

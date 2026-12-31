@@ -38,9 +38,12 @@ from .linux_build import (
     jolt_sources,
     HALO2_DEFINES,
     HALO2_DIR,
+    HALO2_DIRS,
     HALO2_PORT_HEADER,
     HALO2_WMA_FLAGS,
     WMA_DIR,
+    CELT_FLAGS,
+    celt_sources,
     halo2_sources,
     LZMA_DIR,
     MBEDTLS_DIR,
@@ -338,7 +341,7 @@ class Lp64Build:
             # the headers of the port's own game units (port/linux/game), for
             # the game sources that call them
             f"-iquote {_quote(lp64(Path(linux_config['game_sources'])))}",
-            *([f"-iquote {_quote(lp64(HALO2_DIR))}"] if host.halo2 else []),
+            *([f"-iquote {_quote(lp64(d))}" for d in HALO2_DIRS] if host.halo2 else []),
             includes, f"-idirafter {xdk}",
         ])
         for source in game_sources(linux_config):
@@ -363,6 +366,8 @@ class Lp64Build:
                     f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))} "
                     + " ".join(host.ffmpeg_cflags))
             add(WMA_DIR / "wma_decoder.c", " ".join([*host.target_flags, "-std=gnu11", "-O2", "-w"]), native=True)
+            for source in celt_sources():
+                add(source, " ".join([*host.target_flags, *CELT_FLAGS]), native=True)
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
             for source in director_sources():

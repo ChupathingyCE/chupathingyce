@@ -1,5 +1,5 @@
 """The Xbox 360 map reader rebuilds a map's tag section in another layout
-(port/linux/game/halo2/h3_x360.c: h3x_translate). Each block of a map made
+(port/linux/game/halo3/h3_x360.c: h3x_translate). Each block of a map made
 by the tools is its own bytes of the section, or bytes several tags share,
 so the output is about the input's size. Nothing stops a file's blocks from
 all pointing at the same bytes, though: with a copy made for every
@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-UNIT = ROOT / "port/linux/game/halo2/h3_x360.c"
+UNIT = ROOT / "port/linux/game/halo3/h3_x360.c"
 
 CSERIES = r"""
 #ifndef STAND_IN_CSERIES

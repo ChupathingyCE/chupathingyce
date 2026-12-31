@@ -201,18 +201,53 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
 # HALO_HALO2 (configure.py --halo2, off by default). Without it no unit of
 # the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
+# (Halo 3's and ODST's units, and the code both modes use: the same set, built the same way)
+HALO3_DIR = PORT_DIR / "game" / "halo3"
+TITLES_DIR = PORT_DIR / "game" / "titles"
+HALO2_DIRS = (HALO2_DIR, HALO3_DIR, TITLES_DIR)
 HALO2_DEFINES = ["-DHALO_HALO2"]
+# (and Reach's map reading, port/linux/game/reach: the manifest's reach set,
+# built with Halo 2 mode's units and flags and HALO_REACH, only with
+# configure.py --reach. Off in every default and release build)
+REACH_DEFINES = ["-DHALO_REACH"]
+_reach = False
+
+
+def reach_enable() -> None:
+    """configure.py --reach: Reach's units and HALO_REACH in Halo 2 mode's build"""
+    global _reach
+    if not _reach:
+        _reach = True
+        HALO2_DEFINES.extend(REACH_DEFINES)
+
+
 # (and its WMA sounds' decoder: FFmpeg's WMA v1/v2 decoder, trimmed,
 # LGPL-2.1-or-later, port/third_party/ffmpeg-wma - the Xbox maps' announcer
 # and menu music, MCC's main menu music; Halo 2 mode's units only)
 WMA_DIR = Path("port/third_party/ffmpeg-wma")
 HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
-HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
+HALO2_PORT_HEADER = TITLES_DIR / "h2_port.h"
+# (and its CELT sounds' decoder: Xiph's libcelt 0.11.0, BSD,
+# port/third_party/celt - MCC's Halo CE dialogue, music and streamed sounds,
+# FMOD's CELT banks: the library's files as sources.txt lists them, each with
+# celt_port.h first (its configuration and its names' celt011_ prefix, apart
+# from Opus's CELT), and the port's face on it, fsb_celt.c; native objects,
+# Halo 2 mode's only)
+CELT_DIR = Path("port/third_party/celt")
+CELT_FLAGS = ("-std=gnu11", "-O2", f"-include {CELT_DIR / 'celt_port.h'}", f"-I{CELT_DIR / 'libcelt'}", "-w")
+
+
+def celt_sources() -> List[Path]:
+    """libcelt's sources (port/third_party/celt/sources.txt) and fsb_celt.c
+    (the manifest's halo2-celt set)"""
+    return ([CELT_DIR / line.strip() for line in (CELT_DIR / "sources.txt").read_text().splitlines() if line.strip()]
+            + manifest().units("halo2-celt"))
 
 
 def halo2_sources() -> List[Path]:
-    """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2)"""
-    return manifest().units("halo2")
+    """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2),
+    and with configure.py --reach the reach set's (port/linux/game/reach)"""
+    return manifest().units("halo2") + (manifest().units("reach") if _reach else [])
 
 
 def jolt_sources(halo2: bool = False) -> List[Path]:
@@ -772,7 +807,7 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         # the game sources that call them
         f"-iquote {Path(config['game_sources'])}",
         # (and Halo 2 mode's own)
-        *([f"-iquote {HALO2_DIR}"] if units.halo2 else []),
+        *([f"-iquote {d}" for d in HALO2_DIRS] if units.halo2 else []),
         game_defines_and_includes(config),
         sdk_flags,
     ])
@@ -790,6 +825,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
         for source in halo2_sources():
             add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
         add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
+        for source in celt_sources():
+            add_object(source, " ".join([abi, *CELT_FLAGS]))
     # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
         for source in director_sources():

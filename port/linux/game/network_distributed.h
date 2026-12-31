@@ -89,12 +89,17 @@ enum
 	_distributed_message_h2_dual_wield = 55,
 	/* (Halo 2 and Halo 3 modes) the host's build stamp, to a machine when it
 	has loaded, reliably: a joiner of another build leaves and says why
-	(halo2/h2_net_stamp.c). Kept whatever the build, as the ones above; a
+	(titles/h2_net_stamp.c). Kept whatever the build, as the ones above; a
 	build without it drops it as a kind it does not know */
 	_distributed_message_h2_build_stamp = 57,
+	/* (Halo 2 mode) held for a client's ask that its host boot a betrayer
+	(halo2/h2_betrayal.c; the original's simulation_event_request_player_boot).
+	Nothing sends it yet; a build without it drops it as a kind it does not
+	know. Kept whatever the build, as the ones above */
+	_distributed_message_h2_boot_request = 59,
 	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
 	armour, colours -, a joiner's to the host and the host's table to every
-	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
+	joiner, reliably (halo3/h3_appearance.c), as Halo 2's emblems are. Kept
 	whatever the build, as the three above. (56 is left free: the Halo 2
 	lobby's server card uses it on the connection streams) */
 	_distributed_message_h3_appearance = 60,
@@ -102,11 +107,11 @@ enum
 	player carries, each pickup (there or taken) and each deployed object
 	(where, how old, at rest, ended), to its clients, reliably when one
 	changes and a dozen of them unreliably twice a second
-	(halo2/h3_equipment.c, "the network"). A client that hears it follows
+	(halo3/h3_equipment.c, "the network"). A client that hears it follows
 	it; a build without it drops it as a kind it does not know and plays its
 	own equipment, as before. Kept whatever the build, as the ones above */
 	_distributed_message_h3_equipment = 62,
-	/* (Halo 3 mode) host migration (halo2/h3_host_migration.c,
+	/* (Halo 3 mode) host migration (halo3/h3_host_migration.c,
 	network.host_migration, off by default): the host's roster to its
 	clients, reliably, when the machines change and every few seconds - the
 	game's key, and for each machine its index, its address as the host has
@@ -176,6 +181,16 @@ enum
 	has. A host announcing 36 or later sends it: stock, or from 38 each
 	machine's own (6) */
 	_distributed_message_shield_effects = 91,
+	/* (Halo 3 mode) Forge with more than one machine (forge/game/
+	forge_network.inc, game.forge_hosted): the host's layout, reliably to
+	its clients - each object placed (once let go), moved (where it was let
+	go, once at rest) or deleted, each of the map's own objects deleted,
+	each palette kind's run-time minimum and maximum -, and the whole of it
+	to a machine that has loaded; a client's placing, moving and deleting
+	asked of the host, reliably, which does them and tells everyone. Halo CE
+	and Halo 2 games send and take none of it; a build without it drops it as
+	a kind it does not know. 92: the next after the shield effects */
+	_distributed_message_h3_forge_edits = 92,
 
 	NUMBER_OF_DISTRIBUTED_MESSAGES
 };
@@ -239,6 +254,25 @@ typedef char distributed_message_header_size_assert[
 typedef char distributed_message_header_game_time_offset_assert[
 	offsetof(struct distributed_message_header, game_time) == 4 ? 1 : -1];
 typedef char distributed_vector_size_assert[sizeof(struct distributed_vector) == 6 ? 1 : -1];
+
+/* (Halo 2 and Halo 3 modes, titles/h2_tag_map.c) where the kinds' entries
+name tags: each such field goes on the wire as the tag's key, by its name,
+not this machine's index; an animation of a graph goes as its name's 16-bit
+key (its unit's graph, or the graph field before it). Each kind's module
+checks its offset */
+enum
+{
+	H2_TAG_MAP_OBJECT_CHANGE_DEFINITION = 8,
+	H2_TAG_MAP_DAMAGE_EVENT_DEFINITION = 8,
+	H2_TAG_MAP_HIT_REPORT_DEFINITION = 4,
+	H2_TAG_MAP_PICKUP_DEFINITION = 4,
+	H2_TAG_MAP_PROPS_STATE_DEFINITION = 4,
+	H2_TAG_MAP_ACTOR_STATE_SPEECH = 44,
+	H2_TAG_MAP_ACTOR_STATE_GRAPH = 48,
+	H2_TAG_MAP_ACTOR_STATE_ANIMATION = 52,
+	H2_TAG_MAP_DAMAGE_ANIMATION_UNIT = 0,
+	H2_TAG_MAP_DAMAGE_ANIMATION = 4,
+};
 
 /* ---------- macros */
 
@@ -372,6 +406,10 @@ server's allow_shield_look, set; a player's host's network.allow_shield_look;
 always in online co-op */
 void network_distributed_set_shield_look_allowed(boolean allowed);
 boolean network_distributed_host_allows_shield_look(void);
+/* the host's kill feed policy (OpenCE's message 114): a dedicated server's
+kill_feed, set; a player's host's network.kill_feed (both on unless set) */
+void network_distributed_set_kill_feed_allowed(boolean allowed);
+boolean network_distributed_host_allows_kill_feed(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
@@ -469,6 +507,8 @@ void network_objects_foreign_set_weapon(long unit_index, short weapon_slot, long
 #endif
 /* a unit in the vehicle's seat as the host has it (NONE: in none) */
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
+/* (the host) a vehicle's own looping effect pushes it this tick */
+void network_objects_note_own_push(long vehicle_index);
 /* (the host) the ticks between sends to a machine of a unit at position, by
 how near that machine's players are (network_actors.c) */
 short network_objects_send_period(long machine_index, real_point3d const *position);
