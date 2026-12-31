@@ -4558,7 +4558,7 @@ H2_ALIGN static boolean h3fx_events_beside(struct h2fx_effect *e)
 				if (made_count >= H2FX_MAXIMUM_EVENTS)
 					return FALSE;
 				memset(&made[made_count], 0, sizeof(made[0]));
-				made[made_count].acceleration_location[0] = made[made_count].acceleration_location[1] = NONE;
+				made[made_count].acceleration_count = 0;
 				made_count++;
 				used = used_parts = 0;
 				open = TRUE;
@@ -4718,7 +4718,7 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 
 			o->duration[0] = o->duration[1], o->duration[1] = d;
 		}
-		o->acceleration_location[0] = o->acceleration_location[1] = NONE;
+		o->acceleration_count = 0;
 		e->event_count++;
 		/* its parts: what this engine keeps of the stand-in's is by kind -
 		a light of Halo 3's keeps the stand-in's light */
@@ -5093,7 +5093,7 @@ H2_ALIGN static short h3fx_effect_of_nothing(void)
 	e->first_emitter = h2fx.emitter_count;
 	e->first_part = h2fx.part_count;
 	e->loop_start = NONE;
-	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->events[0].acceleration_count = 0;
 	e->event_count = 1;
 	h2fx_location(e, "");
 	return (short)h2fx.effect_count++;
@@ -5754,7 +5754,7 @@ H2_ALIGN static short h3fx_attachment_effect(struct build *build, char const *eq
 	}
 	h2fx_location(e, marker);
 	e->events[0].duration[0] = e->events[0].duration[1] = lasts;
-	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->events[0].acceleration_count = 0;
 	e->event_count = 1;
 	o = &h2fx.parts[h2fx.part_count++];
 	memset(o, 0, sizeof(*o));
@@ -6082,7 +6082,7 @@ H2_ALIGN static short h3fx_dated_decal_effect(struct build *build, long tag, uns
 	e->first_part = h2fx.part_count;
 	e->loop_start = 0;
 	e->events[0].duration[0] = e->events[0].duration[1] = 1.0f / 30.0f;
-	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->events[0].acceleration_count = 0;
 	e->event_count = 1;
 	h2fx_location(e, "");
 	e->has_lights = e->has_decals = TRUE;
@@ -6201,7 +6201,7 @@ H2_ALIGN static short h3fx1_empty_effect(char const *name)
 	e->first_part = h2fx.part_count;
 	e->loop_start = NONE;
 	e->events[0].duration[0] = e->events[0].duration[1] = 0.0f;
-	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->events[0].acceleration_count = 0;
 	e->event_count = 1;
 	h2fx_location(e, "");
 	e->has_lights = e->has_decals = TRUE;
@@ -6669,7 +6669,7 @@ H2_ALIGN static short h3fx_ball_effect(struct build *build, long method)
 	e->first_part = h2fx.part_count;
 	e->loop_start = 0;
 	e->events[0].duration[0] = e->events[0].duration[1] = step;
-	e->events[0].acceleration_location[0] = e->events[0].acceleration_location[1] = NONE;
+	e->events[0].acceleration_count = 0;
 	e->event_count = 1;
 	h2fx_location(e, "");
 	e->has_lights = e->has_decals = TRUE;
