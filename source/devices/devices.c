@@ -411,8 +411,13 @@ void device_preprocess_node_orientations(
 					real position = TEST_FLAG(device->device.flags, _device_position_reversed_bit)
 						? 1.0f - device->device.position
 						: device->device.position;
+					/* port: a Halo 2 looping position whose last frame is not its first (Ivory Tower's
+					elevator, the teleporters' rings) is Halo 2's ratio of its frames less one, no frame
+					between the last and the first: c_animation_channel::set_frame_ratio,
+					kirklandsig/halo2-decompiled 4efae55 src/animation_playback_sampling.cpp:325
+					(h2_objanim.c sets the bit) */
 					real frame_index = position *
-						(TEST_FLAG(definition->device.flags, _device_position_loops_bit)
+						(TEST_FLAG(definition->device.flags, _device_position_loops_bit) HALO2(&& !(HALO2_MODE() && (((unsigned long)definition->device.flags >> H2_DEVICE_POSITION_SNAPS_BIT) & 1)))
 							? (real)animation->frame_count
 							: (real)(animation->frame_count - 1));
 
