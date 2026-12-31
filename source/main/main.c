@@ -1139,7 +1139,7 @@ void main_coop_restart_level(
 
 void main_skip_cinematic(
 	void)
-{ HALO2(if (__extension__ ({ boolean h3_cinematic_skip(void); halo3_mode_active() && h3_cinematic_skip(); })) return;)
+{ HALO2(if (__extension__ ({ boolean h3_cinematic_skip(void); boolean h3_film_skip_asked(void); boolean halo3odst_mode_active(void); /* port: a Halo 3 film keeps the skip, or (played back) leaves the viewer's out */ ((halo3_mode_active() || halo3odst_mode_active()) && h3_film_skip_asked()) || (halo3_mode_active() && h3_cinematic_skip()); })) return;)
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
 	main_globals.skip_cinematic = TRUE;
@@ -2136,7 +2136,7 @@ void compute_window_bounds(
 short main_get_window_count(
 	void)
 {
-	boolean single_window = game_engine_force_single_screen() || cinematic_in_progress();
+	boolean single_window = game_engine_force_single_screen() || cinematic_in_progress(); HALO2(boolean h3_film_theater_watching(void); /* port: a Halo 3 film in the Theater is one view, its camera's, whatever local players its game had (h3_film.c) */ if (halo2_mode_active() && h3_film_theater_watching()) single_window = TRUE;)
 
 	return single_window ? 1 : PIN(local_player_count(), 1, MAXIMUM_WINDOWS);
 }
@@ -4572,7 +4572,7 @@ static void main_game_render(
 	last_local_player_index = NONE;
 
 	window_count = PIN(local_player_count(), 1, MAXIMUM_LOCAL_PLAYERS);
-	player_window_count = window_count;
+	player_window_count = window_count; HALO2(boolean h3_film_theater_watching(void); /* port: a Halo 3 film in the Theater draws one window, the first local player's, its camera's (main_get_window_count) */ if (halo2_mode_active() && h3_film_theater_watching()) window_count = player_window_count = 1;)
 	if (force_single_screen || cinematic_in_progress())
 	{
 		window_count = 1;
@@ -4757,7 +4757,7 @@ void main_loop(
 		/* port: debug.txt's waiting lines, once a second (errors.c) */
 		error_log_update();
 #endif
-		if (!game_in_editor())
+		HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_main_requests_begin(void); h3_film_main_requests_begin(); })) goto h3_film_requests_held; /* port: a Halo 3 campaign film played back acts on what the loop is asked (a save, a revert, a structure BSP switch) between the same two ticks as the game recorded did; recording, the pass is noted (port/linux/game/halo3/h3_film_campaign.inc) */) if (!game_in_editor())
 		{
 			if (main_globals.switch_to_structure_bsp_index!=NONE)
 			{
@@ -4870,7 +4870,7 @@ void main_loop(
 			main_reset_map_private();
 		}
 
-		MAIN_STAGE("profile_frame_start");
+		HALO2(h3_film_requests_held: if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { void h3_film_main_requests_end(void); h3_film_main_requests_end(); }) MAIN_STAGE("profile_frame_start");
 		profile_frame_start();
 		MAIN_STAGE("input_frame_begin");
 		input_frame_begin();
@@ -4911,6 +4911,7 @@ void main_loop(
 			MAIN_STAGE("mpbots_lobby_update");
 			mpbots_lobby_update();
 #endif
+			HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); })) { /* port: a Halo 3 film ends with its game; one played back sets its lobby up (port/linux/game/halo3/h3_film.c) */ void h3_film_frame(void); h3_film_frame(); })
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */
 			host_rules_update();
@@ -4989,7 +4990,7 @@ void main_loop(
 			}
 			else if (connection==_game_connection_network_client)
 			{
-				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo2/h3_host_migration.c) */
+				if (!network_game_client_start_frame() HALO2(&& !(halo3_mode_active() && h3_host_migration_host_lost()))) /* port (Halo 3 mode, network.host_migration: another machine takes the game or its lobby over, halo3/h3_host_migration.c) */
 				{
 					/* port: a Delta match's game, closed by its server after the game: no error, its end */
 					if (network_game_client_match_end_take())
@@ -5055,6 +5056,15 @@ void main_loop(
 				MAIN_STAGE("game_list_claims_update");
 				game_list_claims_update();
 				discord_game_update();
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+				{
+					/* Halo 1's color kept on the Delta profile, in the main menu
+					(port/linux/game/appearance_sync.c) */
+					void appearance_sync_halo1_update(void);
+
+					appearance_sync_halo1_update();
+				}
+#endif
 			}
 #endif
 #ifdef HALO_PORT_GAME_REPORTS
@@ -5161,13 +5171,13 @@ void main_loop(
 					game_engine_update_non_deterministic((real)main_globals.halt_time_scale*main_globals.seconds_elapsed);
 				}
 
-				if (main_globals.saving_map)
+				HALO2(if (__extension__ ({ boolean halo3_mode_active(void); boolean halo3odst_mode_active(void); halo3_mode_active() || halo3odst_mode_active(); }) && __extension__ ({ boolean h3_film_main_save_step(void); h3_film_main_save_step(); })) goto h3_film_save_held; /* port: a Halo 3 campaign film: the wait for a safe moment to save takes its steps between the same ticks as recorded */) if (main_globals.saving_map)
 				{
 					MAIN_STAGE("main_save_map_private");
 					main_save_map_private();
 				}
 
-				if (render_frame && !debug_no_drawing)
+				HALO2(h3_film_save_held:;) if (render_frame && !debug_no_drawing)
 				{
 					MAIN_STAGE("profile_render_start");
 					profile_render_start();
@@ -8798,5 +8808,34 @@ boolean main_checkpoint_pending_immediate(
 {
 	return main_globals.saving_map && !main_globals.save_map_safely;
 }
+
+/* port (a Halo 3 film, port/linux/game/halo3/h3_film_campaign.inc): what the loop has been asked to do and
+has not done yet, a bit each (h3_film_campaign.inc's H3_FILM_REQUEST_*), and the structure BSP asked for */
+unsigned long main_port_film_requests(
+	short *structure_bsp_index)
+{
+	unsigned long requests = 0;
+
+	*structure_bsp_index = main_globals.switch_to_structure_bsp_index;
+	if (main_globals.switch_to_structure_bsp_index != NONE) requests |= 1UL << 0;
+	if (main_globals.lost_map) requests |= 1UL << 1;
+	if (main_globals.won_map) requests |= 1UL << 2;
+	if (main_globals.respawn) requests |= 1UL << 3;
+	if (main_globals.save_map_completed) requests |= 1UL << 4;
+	if (main_globals.defer_map_change) requests |= 1UL << 5;
+	if (main_globals.revert_map) requests |= 1UL << 6;
+	if (main_globals.skip_cinematic) requests |= 1UL << 7;
+	if (main_globals.reset_map) requests |= 1UL << 8;
+	if (main_globals.load_core) requests |= 1UL << 9;
+	if (main_globals.want_to_be_at_main_menu) requests |= 1UL << 10;
+	if (main_globals.load_last_solo_level) requests |= 1UL << 11;
+	if (main_globals.run_xdemos) requests |= 1UL << 12;
+	if (main_globals.skip) requests |= 1UL << 13;
+	if (main_globals.queue_map) requests |= 1UL << 14;
+	if (main_coop_restart_requested) requests |= 1UL << 15;
+	if (main_globals.saving_map) requests |= 1UL << 16;
+	return requests;
+}
+
 
 #endif

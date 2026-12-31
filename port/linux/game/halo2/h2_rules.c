@@ -6,6 +6,11 @@ contributors) and match it:
         @0x23ba90 (the same formula, the random bias included). Retail
         also has the ball's and the hill's influences (types 5-8), which
         this file does not add yet;
+  - the spawn draw: each player's own seed, (1 << player index) ^ the
+        game's ID, plus his spawn count, one draw a location in order:
+        src/player_lifecycle.cpp player_choose_spawn_location @0x14ef00
+        (TU1 @0x14ee90, TU2 @0x14f110, TU3 @0x150640, unchanged). This
+        engine has no game ID: the game's random seed as it starts stands in;
   - the flag carrier: game_rules/ctf_assault.cpp:873
         c_ctf_assault_engine::get_player_speed_multiplier @0x240e30 (the
         variant's 0 is 0.75x: include/game_rules/game_variant_validation.h:153)
@@ -345,6 +350,10 @@ static struct
 	boolean teleported[H2_RULES_PLAYERS];
 	real_point3d death_position[H2_RULES_PLAYERS];
 	long spawn_logs;
+	/* the spawn draw's seed parts (h2_rules_spawn_location): the game's ID,
+	and each player's spawns so far */
+	unsigned long game_id;
+	short spawn_count[H2_RULES_PLAYERS];
 	/* MCC's netgame equipment's places and three angles, read as the map
 	loads: an item of a level made before the builder put them in its
 	padding (builder 272's 'ORI1') takes them from here, by its place -
@@ -704,6 +713,11 @@ static void h2_rules_game_check(void)
 	h2_rules.started = FALSE;
 	h2_rules.vehicle_count = 0;
 	h2_rules.spawn_logs = 0;
+	/* (Halo 2's game ID is a random number each game; this engine has none,
+	so the game's random seed as it starts stands in, read, not drawn: the
+	game's random numbers stay as they were) */
+	h2_rules.game_id = *get_global_random_seed_address();
+	memset(h2_rules.spawn_count, 0, sizeof(h2_rules.spawn_count));
 	memset(h2_rules.items, 0, sizeof(h2_rules.items));
 	memset(h2_rules.spawned, 0, sizeof(h2_rules.spawned));
 	memset(h2_rules.died, 0, sizeof(h2_rules.died));
@@ -1795,6 +1809,24 @@ void h2_rules_coop_join_weapons(
 		(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), (int)copied);
 }
 
+/* a starting location's random share (Halo 2: kirklandsig/halo2-decompiled 4efae55
+src/player_spawn_influences.cpp spawn_point_score @0x23ba90, its deterministic
+draw: the seed's next 16 bits over 65535, times the random bias) */
+static real h2_spawn_random_share(unsigned long *seed)
+{
+	return h2_rules.random_bias * ((real)seed_random(seed) * (1.0f / 65535.0f));
+}
+
+/* a player's spawn draw: Halo 2's own seed for it, not the game's random
+numbers (Halo 2: kirklandsig/halo2-decompiled 4efae55 src/player_lifecycle.cpp
+player_choose_spawn_location @0x14ef00: (1 << player index) ^ the game ID's two
+halves, plus the player's spawn count; the same in TU1 @0x14ee90, TU2 @0x14f110
+and TU3 @0x150640). The shift is the Xbox's, its count taken mod 32 */
+static unsigned long h2_spawn_seed(long absolute)
+{
+	return ((1UL << (absolute & 31)) ^ h2_rules.game_id) + (unsigned long)(long)h2_rules.spawn_count[absolute];
+}
+
 boolean h2_rules_spawn_location(
 	long player_index,
 	long *location_index)
@@ -1805,6 +1837,7 @@ boolean h2_rules_spawn_location(
 	boolean initial, logging;
 	long best = NONE, candidates = 0, k;
 	real best_score = -1000.0f, second = -1000.0f, worst = 1000.0f;
+	unsigned long seed, first_seed;
 
 	/* (a campaign level: the player's own starting location, the first
 	player's the first - each of the campaign scenarios has one a player, the
@@ -1833,15 +1866,20 @@ boolean h2_rules_spawn_location(
 	if (!list)
 		return FALSE;
 	h2_influences_collect(player_index, initial, list);
+	/* (Halo 2 scores every location in order, each one the seed's next draw;
+	the locations this game type or spawn does not fit still take theirs, so
+	that every other location's draw is the Xbox's) */
+	seed = first_seed = h2_spawn_seed(absolute);
 	for (k = 0; k < scenario->players.count; k++)
 	{
 		struct player_starting_location *location = player_get_starting_location((short)k);
+		real share = h2_spawn_random_share(&seed);
 		real score;
 
 		if (!h2_location_fits(location, initial))
 			continue;
 		candidates++;
-		score = h2_influences_weight(list, &location->position) + h2_rules.random_bias * real_random_range(0.0f, 1.0f);
+		score = h2_influences_weight(list, &location->position) + share;
 		if (score < worst)
 			worst = score;
 		if (score > best_score && !h2_location_blocked(&location->position))
@@ -1856,10 +1894,12 @@ boolean h2_rules_spawn_location(
 	/* (none of its game type: any - a level of no locations of this game) */
 	if (!candidates)
 	{
+		/* (each location the same draw as above) */
+		seed = first_seed;
 		for (k = 0; k < scenario->players.count; k++)
 		{
 			struct player_starting_location *location = player_get_starting_location((short)k);
-			real score = h2_influences_weight(list, &location->position) + h2_rules.random_bias * real_random_range(0.0f, 1.0f);
+			real score = h2_influences_weight(list, &location->position) + h2_spawn_random_share(&seed);
 
 			if (score > best_score && !h2_location_blocked(&location->position))
 			{
@@ -1889,8 +1929,12 @@ boolean h2_rules_spawn_location(
 		}
 	}
 	free(list);
+	/* (a spawn found moves the player's seed on: Halo 2's spawn count) */
 	if (best != NONE)
+	{
 		h2_rules.spawned[absolute] = TRUE;
+		h2_rules.spawn_count[absolute]++;
+	}
 	*location_index = best;
 	return TRUE;
 }
@@ -2810,7 +2854,21 @@ static boolean h2_rules_variant_stock(
 	variant of this engine each stands for, its score to win (Slayer and
 	Juggernaut kills, CTF captures; King and Oddball this engine's minutes,
 	MCC's seconds / 60), respawn and suicide penalty in seconds. MCC's round
-	time limit is 0 (none) in every one */
+	time limit is 0 (none) in every one.
+	The Xbox's built-in variants are the same in every value here. Kirk's
+	decomp: ui_game_variant_build_default @0x1489b5
+	(menus_and_screens/ui_definition.cpp:95) lays the game variant settings
+	tag's per-game-type defaults over variant_defaults_initialize's, and
+	game_variant_settings_add_presets @0x149f88
+	(game_rules/game_variant_presets.cpp:17) lays each preset over those.
+	The tag in the Xbox disc's mainmenu.map
+	(multiplayer\game_variant_settings\multiplayer_game_settings, read with
+	tools/h2_variant_presets.py) gives: no round time limit in any game type
+	(the code's 480 s is never seen); Slayer 25, 5 s, 5 s; Team Slayer 50;
+	Multi Flag CTF 3, 10 s, 10 s; King 120 s, Crazy King's hill moving
+	every 60 s, Team King 60 s with 10 s respawn and the hill still; Oddball
+	120 s, Team Ball 10 s respawn; 2 on 1 (the first Juggernaut) 15, 5 s,
+	5 s */
 	static struct
 	{
 		struct game_variant *(*build)(struct game_variant *variant);
@@ -2876,6 +2934,11 @@ static boolean h2_rules_variant_stock_apply(
 	variant->universal_variant.respawn_time = respawn_seconds * TICKS_PER_SECOND;
 	variant->universal_variant.suicide_penalty = suicide_seconds * TICKS_PER_SECOND;
 	/* (Juggernaut: MCC's juggernaut movement (@0xF4) 1, normal speed;
+	the Xbox's too: the code's default is 2, fast, 1.5 times
+	(k_variant_default_juggernaut_speed, game_variant_validation.h:120;
+	c_juggernaut_engine::get_player_speed_multiplier @0x1924c0), but the
+	mainmenu.map tag's Juggernaut defaults set setting 96 (the mode
+	parameter, game_variant_fields.cpp:568) to 1 for every Juggernaut.
 	Halo CE's stock Juggernaut leaves him the slow speed, 0.75 times.
 	HALO_H2_JUGGERNAUT_SLOW=1: as Halo CE) */
 	if (build == build_game_variant_juggernaut &&
@@ -2888,7 +2951,8 @@ static boolean h2_rules_variant_stock_apply(
 	if (variant->game_engine_index == game_engine_ctf)
 		variant->game_engine_variant.ctf.flag_must_reset = TRUE;
 	/* (Team King: MCC's hill movement (@0xF4) 0, the hill stays where it
-	is all game; Halo CE's Team King moves it every minute, as Crazy King
+	is all game, as the Xbox's mainmenu.map King defaults have it (moving
+	hill 0, Team King's preset leaves it); Halo CE's Team King moves it every minute, as Crazy King
 	does - MCC's Crazy King every 60 s too. HALO_H2_TEAM_KING_MOVES=1: as
 	Halo CE) */
 	if (build == build_game_variant_team_king &&
@@ -2900,7 +2964,9 @@ static boolean h2_rules_variant_stock_apply(
 short h2_rules_time_limit(
 	short options_time_limit)
 {
-	/* (MCC's default variants have none: the options') */
+	/* (MCC's default variants have none, nor do the Xbox's built-in ones:
+	mainmenu.map's defaults set round time limit 0, over the code's 480 s:
+	the options') */
 	return options_time_limit;
 }
 

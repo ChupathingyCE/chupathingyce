@@ -3,7 +3,7 @@ H3_FOLIAGE_BGFX.INL (included at the end of d3d8_bgfx.inl, after
 h3_frame_bgfx.inl)
 
 A Halo 3 level's decorators - its grass, ferns, hanging vines and leaves -
-drawn by bgfx (port/linux/game/halo2/h3_foliage.h): what h3_foliage_gl.inc
+drawn by bgfx (port/linux/game/halo3/h3_foliage.h): what h3_foliage_gl.inc
 draws with OpenGL's instanced draws. Only OpenGL drew them, and a level made
 for the instanced draw has no other decorators, so under bgfx a level had
 none.
@@ -33,8 +33,8 @@ light x the bake's exposure. Opaque, depth tested and written, alpha tested
 at 0.5 on the texture's alpha x the placement's fade.
 */
 
-#include "../game/halo2/h3_foliage.h"
-#include "../game/halo2/h3_tex4_gl.h"
+#include "../game/halo3/h3_foliage.h"
+#include "../game/halo3/h3_tex4_gl.h"
 
 /* ---------- the level's texture store's textures */
 
