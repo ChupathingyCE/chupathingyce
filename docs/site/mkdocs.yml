@@ -97,6 +97,7 @@ nav:
   - Settings: settings.md
   - Controls: controls.md
   - Hosting and Servers: hosting-and-servers.md
+  - API: api.md
   - Mods and Lua: mods-and-lua.md
   - Consoles: consoles.md
   - Troubleshooting and FAQ: troubleshooting-and-faq.md
