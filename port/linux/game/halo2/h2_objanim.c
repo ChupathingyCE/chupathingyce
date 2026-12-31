@@ -30,7 +30,7 @@ How each piece becomes this engine's:
   (h2_level.c: a rigid section's node, a rigid-boned or skinned vertex's
   first node through the section's node map);
 - the position animation: decoded frame by frame (every codec: static 1,
-  full-frame 3 and 8, keyframed 4-7 interpolated as Halo 2 does between
+  full-frame 2, 3 and 8, keyframed 4-7 interpolated as Halo 2 does between
   keys), its nodes the model's by name, each rotation conjugated; written
   uncompressed as this engine's overlay (8-byte quaternions, float
   translations and scales), which its device code plays at position x
@@ -375,6 +375,19 @@ H2_ALIGN static long flag_nodes(unsigned char const *flags, int bytes, long node
 	return n;
 }
 
+/* whether a codec 2 track set fits its block (h2_animation.c's
+uncompressed_tracks_fit) */
+H2_ALIGN static boolean uncompressed_tracks_fit(unsigned long offset, long count, unsigned long stride, unsigned long value_size,
+	long frames, unsigned long size)
+{
+	unsigned long long end;
+
+	if (count < 1)
+		return TRUE;
+	end = (unsigned long long)offset + (unsigned long long)(count - 1) * stride + (unsigned long long)frames * value_size;
+	return offset <= size && end <= size;
+}
+
 /* a codec block (size bytes at d) decoded into poses (frames x
 model_nodes) for the graph's nodes the flags (rotation, translation,
 scale: flag_bytes each) name, mapped to the model's by map; FALSE if it is
@@ -445,6 +458,64 @@ H2_ALIGN static boolean codec_decode(struct pose *poses, unsigned char *sets, sh
 				poses[f * model_nodes + node].scale = readf(d + soff + (i * n + (codec == 1 ? 0 : f)) * 4);
 			if (node != NONE)
 				sets[node] |= 4;
+		}
+		return TRUE;
+	}
+	/* codec 2, _uncompressed_animated_data_codec: h2_animation.c's
+	codec_decode_port says how (Kirk's animation_uncompressed_decoders.cpp:12-37) */
+	if (codec == 2)
+	{
+		unsigned long toff, soff, rstride, tstride, sstride;
+
+		if (size < 32)
+			return FALSE;
+		toff = read32(d + 12);
+		soff = read32(d + 16);
+		rstride = read32(d + 20);
+		tstride = read32(d + 24);
+		sstride = read32(d + 28);
+		if (!uncompressed_tracks_fit(32, nr, rstride, 16, frames, size) || !uncompressed_tracks_fit(toff, nt, tstride, 12, frames, size) ||
+			!uncompressed_tracks_fit(soff, ns, sstride, 4, frames, size))
+		{
+			return FALSE;
+		}
+		for (i = 0; i < nr; i++)
+		{
+			short node = map[rotated[i]];
+			int k;
+
+			if (node == NONE)
+				continue;
+			for (f = 0; f < frames; f++)
+			{
+				for (k = 0; k < 4; k++)
+					poses[f * model_nodes + node].rotation[k] = readf(d + 32 + rstride * (unsigned long)i + 16 * (unsigned long)f + 4 * k);
+			}
+			sets[node] |= 1;
+		}
+		for (i = 0; i < nt; i++)
+		{
+			short node = map[translated[i]];
+			int k;
+
+			if (node == NONE)
+				continue;
+			for (f = 0; f < frames; f++)
+			{
+				for (k = 0; k < 3; k++)
+					poses[f * model_nodes + node].translation[k] = readf(d + toff + tstride * (unsigned long)i + 12 * (unsigned long)f + 4 * k);
+			}
+			sets[node] |= 2;
+		}
+		for (i = 0; i < ns; i++)
+		{
+			short node = map[scaled[i]];
+
+			if (node == NONE)
+				continue;
+			for (f = 0; f < frames; f++)
+				poses[f * model_nodes + node].scale = readf(d + soff + sstride * (unsigned long)i + 4 * (unsigned long)f);
+			sets[node] |= 4;
 		}
 		return TRUE;
 	}
