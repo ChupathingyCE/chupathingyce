@@ -46,6 +46,7 @@ long h3_net_games(struct h3_net_listed *games, long maximum) { (void)games; (voi
 boolean h3_net_join(long row) { (void)row; return FALSE; }
 boolean h3_net_join_invite(char const *invite, int open) { (void)invite; (void)open; return FALSE; }
 boolean h3_net_outside_join_take(void) { return FALSE; }
+boolean h3_net_join_under_way(void) { return FALSE; }
 long h3_net_players(struct h3_net_player *players, long maximum) { (void)players; (void)maximum; return 0; }
 short h3_net_lobby_most(boolean coop) { return coop ? H3_COOP_MAXIMUM_PLAYERS : H3_NET_LOBBY_MOST; }
 boolean h3_net_change_team(void) { return FALSE; }
@@ -942,9 +943,13 @@ boolean h3_net_join(long row)
 /* whether Halo 3's front end is up: its own level (h3_menu.c), or, with no mainmenu.map in the player's files, this
 engine's main menu under the basic front end (h3_menu_basic.c) */
 #if defined(HALO_GAME_BROWSER)
+boolean h3_front_scene_settled(void);
+
+/* (and, under this engine's own front end, its background level's first frames drawn: the first can take long enough,
+on a slow renderer, to lose the join it would begin in - h3_front_scene_rules.h) */
 static boolean front_end_up(void)
 {
-	return h3_menu_scene() || (h3_menu_basic_active() && main_menu_is_active());
+	return h3_menu_scene() || (h3_menu_basic_active() && main_menu_is_active() && h3_front_scene_settled());
 }
 #endif
 
@@ -1248,6 +1253,11 @@ boolean h3_net_outside_join_take(void)
 		return FALSE;
 	h3_invite.lobby_wanted = FALSE;
 	return TRUE;
+}
+
+boolean h3_net_join_under_way(void)
+{
+	return h3_invite.pending || h3n.mode == H3_NET_JOINED || h3n.mode == H3_NET_SEARCHING;
 }
 
 static struct network_game *lobby_game(void)

@@ -104,6 +104,9 @@ leader, -1 for none): how many, 0 when not in one */
 int h3_match_party(char names[][32], int most, int *leader);
 /* whether the game this copy is in was found and joined by the search */
 boolean h3_match_matchmade(void);
+/* whether a search is on, or its game found and being joined (the front end's background camera is held meanwhile:
+h3_front_scene.inc) */
+boolean h3_match_busy(void);
 /* the site's map and game type IDs, as Halo 3 names them */
 char const *h3_match_map_name(char const *id);
 char const *h3_match_game_type_name(char const *id);

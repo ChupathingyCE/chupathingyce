@@ -138,6 +138,7 @@ unsigned char const *h3_menu_basic_map_picture(char const *file, int *width, int
 boolean h3_front_ours(void) { return FALSE; }
 char const *h3_front_scene_map(void) { return NULL; }
 boolean h3_front_scene_up(void) { return FALSE; }
+boolean h3_front_scene_settled(void) { return TRUE; }
 int h3_front_frame_wanted(void) { return FALSE; }
 void h3_front_frame_taken(unsigned char const *pixels, long width, long height, int bgra) { (void)pixels; (void)width; (void)height; (void)bgra; }
 
