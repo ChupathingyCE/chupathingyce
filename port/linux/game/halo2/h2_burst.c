@@ -56,6 +56,7 @@ rules, without the old bit-packed approximation).
 #include "items/h2_weapon_fields.h"
 #include "h2_level_fast.h"
 #include "render_epoch.h" /* HALO_ENV_ONCE */
+#include "title_rules.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -63,7 +64,6 @@ rules, without the old bit-packed approximation).
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
-boolean h3_level_direct_loaded(void);
 
 enum
 {
@@ -912,28 +912,23 @@ H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 overheated rate while overheated (weap @168, where it has one: the plasma
 rifle's and the Sentinel Beam's 0.35 a second against their 0.85), its
 heat loss a second otherwise (Kirk's Halo 2 decompilation, the weapon
-update). Halo 3's weapon does the same with its own overheated rate - its
-plasma rifle's 0.35 against 0.85 again: 2.6 seconds from overheated to usable
-where the heat loss a second made it 1.1.
+update). Another title's weapon loses it by that title's rule
+(title_rules.h: Halo 3's, h3_title_rules.c).
 HALO_H2_OVERHEAT_LOSS_OLD=1: always the heat loss a second */
 H2_ALIGN real h2_weapon_heat_loss(long weapon_index, real heat_loss)
 {
-	real h2_weapon_overheated_heat_loss(long definition_index);
+	struct title_rules const *rules = title_rules();
 	struct weapon_datum *weapon;
 	struct h2_weapon_fields const *fields;
-	real overheated;
 
-	if (!(h2_player_physics_level_fast() || h3_level_direct_loaded()) || HALO_ENV_ONCE("HALO_H2_OVERHEAT_LOSS_OLD"))
+	if (!(h2_player_physics_level_fast() || rules->weapon_overheated_heat_loss) || HALO_ENV_ONCE("HALO_H2_OVERHEAT_LOSS_OLD"))
 		return heat_loss;
 	weapon = weapon_get(weapon_index);
 	if (!TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
 		return heat_loss;
-	/* (a Halo 3 level's weapon: its made value alone - the fields' reader is a Halo 2 level's) */
-	if (h3_level_direct_loaded())
-	{
-		overheated = h2_weapon_overheated_heat_loss(weapon->definition_index);
-		return overheated > 0.0f ? overheated / TICKS_PER_SECOND : heat_loss;
-	}
+	/* (the level's title's own rule) */
+	if (rules->weapon_overheated_heat_loss)
+		return rules->weapon_overheated_heat_loss(weapon_index, heat_loss);
 	fields = h2_weapon_fields_get(weapon->definition_index);
 	return fields && fields->overheated_heat_loss > 0.0f ? fields->overheated_heat_loss / TICKS_PER_SECOND : heat_loss;
 }
@@ -942,7 +937,8 @@ H2_ALIGN real h2_weapon_heat_loss(long weapon_index, real heat_loss)
 staggered gun fires this shot, the next in turn - its vehicle's unit flag,
 h2_vehicles.c, set from its barrel's flag 12 -; NONE: every marker, as
 before (a Halo 1 level, a gun that does not stagger, one marker;
-HALO_H2_STAGGER_FIRE=0: as before) */
+HALO_H2_STAGGER_FIRE=0: as before). Another title's guns stagger where its
+rules say so (title_rules.h) */
 H2_ALIGN short h2_burst_stagger_marker(long weapon_index, short trigger_index, long owner_object_index, short marker_count)
 {
 	boolean h2_rules_level(void);
@@ -951,7 +947,7 @@ H2_ALIGN short h2_burst_stagger_marker(long weapon_index, short trigger_index, l
 	struct weapon_trigger *trigger;
 	unsigned long turn;
 
-	if (marker_count < 2 || trigger_index != 0 || owner_object_index == NONE || !(h2_rules_level() || h3_level_direct_loaded()))
+	if (marker_count < 2 || trigger_index != 0 || owner_object_index == NONE || !(h2_rules_level() || title_rules()->guns_stagger))
 		return NONE;
 	{
 		char const *off = HALO_ENV_ONCE("HALO_H2_STAGGER_FIRE");

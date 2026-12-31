@@ -46,6 +46,15 @@ struct title_rules
 	void (*mode_bomb_planted)(long player_index);
 	/* (the host) a territory taken by the player */
 	void (*mode_territory_taken)(long player_index);
+
+	/* ---------- weapons (h2_burst.c) */
+
+	/* (weapons.c) the heat an overheated weapon loses this tick, given the
+	engine's own (heat_loss, a tick's) */
+	float (*weapon_overheated_heat_loss)(long weapon_index, float heat_loss);
+	/* whether a vehicle's guns marked staggered take their markers in turn
+	(the make's unit flag) */
+	unsigned char guns_stagger;
 };
 
 /* the loaded level's title's rules: never NULL */
