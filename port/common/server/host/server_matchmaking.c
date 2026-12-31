@@ -808,6 +808,9 @@ static void grow_match(
 	memcpy(matchmaking.match.players, match->players, sizeof(matchmaking.match.players));
 	matchmaking.match.bots = match->bots;
 	matchmaking.changed = TRUE;
+	/* (the link checks tickets against the match it holds: the grown one now,
+	so the later searchers' tickets name places in it) */
+	server_link_use_match(match->id);
 }
 
 static void take_match(

@@ -11,6 +11,8 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- A matchmaking server takes players who searched after its match formed,
+  while it waits or plays. Each takes a bot's place.
 - The control panel's moderation uses the game's words. Warn, Kick and Ban
   take a reason from the game's list (Cheating, Griefing, Team killing,
   Abusive chat, Spamming) or Other, and reports show the reasons players
