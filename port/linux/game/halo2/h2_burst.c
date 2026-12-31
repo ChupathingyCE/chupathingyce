@@ -20,7 +20,7 @@ Each tick, before the triggers are read (h2_barrel_update, from trigger
 0's turn in weapons.c's trigger loop), the weapon's first trigger turns
 its pull into requests - automatic, once a pull, zoom select, press and
 hold with its analog pull (the plasma pistol's press fires, its hold
-charges), charge, lock-on as a player's with no target - and then each
+charges), charge, lock-on (below) - and then each
 barrel moves through idle, firing, recovering and late recovery, a shot
 taken where Halo 2 takes one. weapons.c then fires the trigger whose
 barrel took it: the trigger's barrel is this engine's first trigger, the
@@ -35,9 +35,28 @@ weapon's emptied magazine waits 13 ticks for its reload
 (h2_burst_reload_waits), a burst ends when its weapon is dropped or its
 reload starts, and a staggered gun fires its markers in turn
 (h2_burst_stagger_marker). The heat lost while overheated
-(h2_weapon_heat_loss) is Halo 2's and Halo 3's. Not taken: lock-on targets
-(a lock-on trigger fires as a player's without one),
-dual wielding's wait for the other hand and a shot past one a tick. A
+(h2_weapon_heat_loss) is Halo 2's and Halo 3's. Not taken: dual wielding's
+wait for the other hand and a shot past one a tick.
+
+The lock-on trigger (the rocket launcher's) runs Halo 2's states 5 to 7
+(weapon_update's lock cases; weapon_trigger_begin_lock_on @0x103c40,
+weapon_trigger_lock_target @0x103bd0, weapon_trigger_lose_target
+@0x103b70, weapon_get_recent_target @0x106280; the same code in the
+retail XBE and TU1-TU3 but for their addresses, the half second's 0.5
+the same float in each): the weapon keeps a stored target, refreshed each
+tick from its player's aim (weapon_set_control_input @0x100430,
+h2_aim_lock_target) until it locks. A pull with a target stored in the
+last second starts locking: 15 ticks (half a second), then locked for
+30 (a second), renewed every tick the aim's lockable target is still the
+stored one; a player's lock runs out to "lost". Let go: locking or with
+no target, the trigger's barrel, unguided; locked, the locked barrel,
+whose round follows the stored target (h2_burst_shot_target); lost,
+nothing. An AI's pull fires the locked barrel at once. The two barrels of
+a weapon with this one trigger wait for each other's recovery
+(weapon_barrel_can_fire). The stored target is in the slot, so the
+saved game state keeps it; every machine of a network game finds it
+from the game's own state (the unit's camera and zoom), as it runs the
+weapon. A
 reload in stages (the shotgun's) a press interrupts, as Halo 2's; any other
 reload refuses the press (this engine's magazine rules stay).
 HALO_H2_BARREL_OFF=1: no Halo 2 trigger and barrel (this engine's own
@@ -88,7 +107,8 @@ enum
 	_h2t_automatic, _h2t_once_per_pull, _h2t_press_and_hold, _h2t_charge, _h2t_zoom_select, _h2t_lock_on,
 	_h2t_action_fire = 0, _h2t_action_charge, _h2t_action_track, _h2t_action_fire_reversed,
 	_h2t_expired_fire = 2,
-	_h2t_idle = 0, _h2t_charging, _h2t_charged, _h2t_timed_release = 4,
+	_h2t_idle = 0, _h2t_charging, _h2t_charged, _h2t_waiting_for_target, _h2t_timed_release, _h2t_locking_on, _h2t_locked_on,
+	_h2t_lost_target,
 	_h2b_idle = 0, _h2b_firing, _h2b_recovering, _h2b_late_recovery,
 	H2B_TIMER_LIMIT = 127,
 	H2B_HOLD_TICK_LIMIT = 255,
@@ -99,6 +119,11 @@ enum
 	H2B_WAITS_FOR_BURST_END_BIT = 9,
 	H2B_WAITS_FOR_RECOVERY_END_BIT = 10,
 	H2B_KEEPS_FIRE_REQUEST_BIT = 11,
+	/* (Kirk's s_weapon_barrel_definition: the projectile follows the aim's
+	target, or the weapon's stored target - the rocket launcher's locked
+	barrel's) */
+	H2B_TRACKS_AIM_TARGET_BIT = 0,
+	H2B_TRACKS_STORED_TARGET_BIT = 13,
 	H2_RELOAD_INTERRUPTIBLE = 1,
 };
 
@@ -124,6 +149,12 @@ struct h2_timing
 	unsigned char pull, previous_pull, baseline;
 	signed char direction, hold_ticks;
 	struct h2_barrel_state barrels[2];
+	/* a lock-on weapon's stored target (Halo 2's weapon datum's
+	target_object_index, target_marker_index, last_target_time): its object
+	(NONE none), its model target, the tick it was last the holder's */
+	long target_index;
+	long target_time;
+	short target_marker;
 };
 
 /* the slots ride in the CPU game state's unused tail, just past its head
@@ -239,6 +270,8 @@ static struct h2_timing *h2_timing_get(long weapon_index)
 		timing->weapon_index = weapon_index;
 		timing->rearmed = TRUE;
 		timing->tick = now - 1;
+		timing->target_index = NONE;
+		timing->target_marker = NONE;
 	}
 	return timing;
 }
@@ -372,6 +405,14 @@ static boolean h2_barrel_can_fire(long weapon_index, struct h2_weapon_fields con
 		return FALSE;
 	if (barrel->state == _h2b_recovering || TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
 		return FALSE;
+	/* (a lock-on trigger, the weapon's only one, over two barrels - the
+	rocket launcher's unguided and locked barrels -: each waits for the
+	other's recovery) */
+	if (fields->trigger.count == 1 && fields->barrel_count == 2 && fields->trigger.behavior == _h2t_lock_on &&
+		timing->barrels[i == 0].state == _h2b_recovering)
+	{
+		return FALSE;
+	}
 	magazine = h2_barrel_magazine(weapon_index, fields, i);
 	if (magazine)
 	{
@@ -541,8 +582,58 @@ static int h2_trigger_action(long weapon_index, struct h2_weapon_fields const *f
 	return 0;
 }
 
-/* weapon_update's trigger loop, the first trigger: its pull made requests */
-static int h2_trigger_update(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, boolean down, boolean blocked)
+/* ---------- the lock-on (kirklandsig/halo2-decompiled 4efae55, src/weapons.cpp) */
+
+static boolean h2_lock_log(void)
+{
+	static int log = -1;
+
+	if (log < 0)
+		log = getenv("HALO_H2_LOCK_LOG") != NULL;
+	return log != 0;
+}
+
+/* the trigger's lock state (weapon_trigger_begin_lock_on @0x103c40,
+weapon_trigger_lock_target @0x103bd0, weapon_trigger_lose_target
+@0x103b70, weapon_clear_trigger) */
+static void h2_lock_state(long weapon_index, struct h2_timing *timing, char state, short timer, char const *why)
+{
+	if (h2_lock_log() && timing->trigger_state != state)
+		platform_log("h2 lock: weapon %08lx tick %ld: %d -> %d (%s), target %08lx marker %d", (unsigned long)weapon_index, (long)game_time_get(),
+			(int)timing->trigger_state, (int)state, why, (unsigned long)timing->target_index, (int)timing->target_marker);
+	timing->trigger_state = state;
+	timing->trigger_timer = timer;
+}
+
+/* weapon_trigger_begin_lock_on: half a second to lock (k_weapon_lock_seconds 0.5,
+the retail XBE's and TU1-TU3's float at the multiply), rounded as real_to_long */
+static void h2_lock_begin(long weapon_index, struct h2_timing *timing, char const *why)
+{
+	h2_lock_state(weapon_index, timing, _h2t_locking_on, (short)lroundf((real)TICKS_PER_SECOND * 0.5f), why);
+}
+
+/* weapon_get_recent_target @0x106280: the stored target if it still exists
+and was the holder's less than a second ago */
+static boolean h2_lock_recent(struct h2_timing const *timing)
+{
+	return timing->target_index != NONE && timing->tick - timing->target_time < TICKS_PER_SECOND && object_try_and_get(timing->target_index);
+}
+
+/* unit_get_lock_on_target @0x1061c0 for the weapon's holder (h2_aim.c): its
+aim's lockable target, tracking while the trigger locks, holds or lost one */
+static boolean h2_lock_find(long weapon_index, struct h2_timing const *timing, long *target, short *marker)
+{
+	boolean h2_aim_lock_target(long unit_index, long weapon_index, boolean tracking, long *object_index, short *marker_index);
+	char state = timing->trigger_state;
+
+	return h2_aim_lock_target(weapon_get(weapon_index)->object.parent_object_index, weapon_index,
+		state == _h2t_waiting_for_target || state == _h2t_locking_on || state == _h2t_locked_on || state == _h2t_lost_target, target, marker);
+}
+
+/* weapon_update's trigger loop, the first trigger: its pull made requests
+(player: the weapon's holder is a player's) */
+static int h2_trigger_update(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, boolean down, boolean blocked,
+	boolean player)
 {
 	struct h2_trigger_timing const *trigger = &fields->trigger;
 	short barrel = trigger->barrel;
@@ -577,8 +668,6 @@ static int h2_trigger_update(long weapon_index, struct h2_weapon_fields const *f
 		}
 		/* fall through */
 		case _h2t_once_per_pull:
-		case _h2t_lock_on:
-			/* (lock-on: a player's pull without a target, the trigger's barrel) */
 			if (down)
 			{
 				if (timing->rearmed && h2_barrel_can_fire(weapon_index, fields, timing, barrel))
@@ -593,6 +682,38 @@ static int h2_trigger_update(long weapon_index, struct h2_weapon_fields const *f
 				h2_barrel_clear_dry_fire(fields, timing, trigger->barrel);
 				if (trigger->behavior != _h2t_once_per_pull)
 					h2_barrel_clear_dry_fire(fields, timing, trigger->primary);
+			}
+			break;
+		/* (lock-on: a player's pull with a recent target starts the lock,
+		without one fires the trigger's barrel, unguided; an AI's fires the
+		locked barrel at once) */
+		case _h2t_lock_on:
+			if (down)
+			{
+				if (timing->rearmed && h2_barrel_can_fire(weapon_index, fields, timing, 0))
+				{
+					if (player)
+					{
+						if (h2_lock_recent(timing))
+							h2_lock_begin(weapon_index, timing, "pulled on a target");
+						else if (h2_barrel_can_fire(weapon_index, fields, timing, trigger->barrel))
+						{
+							h2_barrel_request(fields, timing, trigger->barrel);
+							timing->rearmed = FALSE;
+						}
+					}
+					else if (h2_barrel_can_fire(weapon_index, fields, timing, trigger->primary))
+					{
+						h2_barrel_request(fields, timing, trigger->primary);
+						timing->rearmed = FALSE;
+					}
+				}
+			}
+			else
+			{
+				timing->rearmed = TRUE;
+				h2_barrel_clear_dry_fire(fields, timing, trigger->barrel);
+				h2_barrel_clear_dry_fire(fields, timing, trigger->primary);
 			}
 			break;
 		case _h2t_press_and_hold:
@@ -662,6 +783,63 @@ static int h2_trigger_update(long weapon_index, struct h2_weapon_fields const *f
 			events |= h2_trigger_fire_charged_shot(fields, timing);
 		if (!timing->trigger_timer && trigger->expired_action == _h2t_expired_fire)
 			events |= h2_trigger_fire_charged_shot(fields, timing);
+		break;
+	/* (let go while waiting: the trigger's barrel, without a lock; let go
+	after the target was lost: nothing. Held: a recent target starts the
+	lock) */
+	case _h2t_waiting_for_target:
+	case _h2t_lost_target:
+		if (!down && !blocked)
+		{
+			if (timing->trigger_state != _h2t_lost_target && h2_barrel_can_fire(weapon_index, fields, timing, trigger->barrel))
+			{
+				h2_barrel_request(fields, timing, trigger->barrel);
+				timing->rearmed = FALSE;
+			}
+			h2_lock_state(weapon_index, timing, _h2t_idle, 0, timing->trigger_state == _h2t_lost_target ?
+				"let go after the target was lost: nothing fired" : "let go waiting: unguided");
+		}
+		else if (h2_lock_recent(timing))
+			h2_lock_begin(weapon_index, timing, "a target again");
+		break;
+	/* (let go while locking: the trigger's barrel, unguided. Held: the lock
+	made when its half second is up - on the stored target, which may have
+	changed meanwhile -, lost without a recent target) */
+	case _h2t_locking_on:
+		if (!down && !blocked)
+		{
+			if (h2_barrel_can_fire(weapon_index, fields, timing, trigger->barrel))
+			{
+				h2_barrel_request(fields, timing, trigger->barrel);
+				timing->rearmed = FALSE;
+			}
+			h2_lock_state(weapon_index, timing, _h2t_idle, 0, "let go while locking: unguided");
+		}
+		else if (!h2_lock_recent(timing))
+			h2_lock_state(weapon_index, timing, _h2t_lost_target, 0, "target lost while locking");
+		else if (!timing->trigger_timer)
+			h2_lock_state(weapon_index, timing, _h2t_locked_on, (short)TICKS_PER_SECOND, "locked");
+		break;
+	/* (let go: the locked barrel, at the stored target. Held: the lock kept
+	a second, renewed while the holder's lock-on target is the stored one;
+	a player's lost when the second is up) */
+	case _h2t_locked_on:
+		if (!down && !blocked)
+		{
+			if (h2_barrel_can_fire(weapon_index, fields, timing, trigger->primary))
+				h2_barrel_request(fields, timing, trigger->primary);
+			h2_lock_state(weapon_index, timing, _h2t_idle, 0, "let go locked: guided");
+		}
+		else
+		{
+			long target;
+			short marker;
+
+			if (h2_lock_find(weapon_index, timing, &target, &marker) && target == timing->target_index)
+				timing->trigger_timer = (short)TICKS_PER_SECOND;
+			if (!timing->trigger_timer && player)
+				h2_lock_state(weapon_index, timing, _h2t_lost_target, 0, "lock lost");
+		}
 		break;
 	}
 	return events;
@@ -838,7 +1016,7 @@ H2_ALIGN int h2_barrel_update(long weapon_index, short trigger_index, boolean do
 	struct h2_weapon_fields const *fields;
 	struct h2_timing *timing;
 	struct weapon_datum *weapon;
-	boolean blocked;
+	boolean blocked, player;
 	real pull;
 	int events;
 
@@ -853,7 +1031,29 @@ H2_ALIGN int h2_barrel_update(long weapon_index, short trigger_index, boolean do
 	if (!down && TEST_FLAG(weapon->weapon.control_flags, _weapon_control_user_busy_bit))
 		pull = 0.0f;
 	timing->pull = (unsigned char)(long)(MIN(MAX(pull, 0.0f), 1.0f) * 255.0f);
-	events = h2_trigger_update(weapon_index, fields, timing, down, blocked);
+	/* (a lock-on weapon's stored target, as Halo 2's weapon_set_control_input @0x100430 refreshes it before the
+	weapon's update: a player's first trigger, until it locks) */
+	{
+		long holder = weapon->object.parent_object_index;
+		struct unit_datum *unit = holder != NONE ? unit_try_and_get(holder) : NULL;
+
+		player = unit && unit->unit.player_index != NONE;
+		if (timing->target_index != NONE && !object_try_and_get(timing->target_index))
+			timing->target_index = NONE;
+		if (fields->trigger.behavior == _h2t_lock_on && timing->trigger_state != _h2t_locked_on && player)
+		{
+			long target;
+			short marker;
+
+			if (h2_lock_find(weapon_index, timing, &target, &marker))
+			{
+				timing->target_index = target;
+				timing->target_marker = marker;
+				timing->target_time = timing->tick;
+			}
+		}
+	}
+	events = h2_trigger_update(weapon_index, fields, timing, down, blocked, player);
 	h2_barrels_update(weapon_index, fields, timing, blocked);
 	return events;
 }
@@ -936,6 +1136,105 @@ trigger fires with or without its pull: its barrel took a shot this tick
 H2_ALIGN boolean h2_burst_continues(long weapon_index, short trigger_index)
 {
 	return h2_barrel_fires(weapon_index, trigger_index) > 0;
+}
+
+/* (weapons.c, a shot's projectiles) the target a Halo 2 lock-on weapon's
+round follows, Halo 2's weapon_barrel_create_projectiles @0x104150
+(kirklandsig/halo2-decompiled 4efae55, src/weapons.cpp): a player's round
+from a barrel that "tracks the aim target" the aim's (aim_target, this
+engine's player_aim_projectile's), from one that "tracks the stored
+target" - the rocket launcher's locked barrel - the weapon's stored target,
+from any other none (the aim assist only bends it); an AI's from a barrel
+tracking the stored target only a vehicle or a seated biped it aims at.
+Any other weapon (and a Halo 1 level's): aim_target, as before */
+H2_ALIGN long h2_burst_shot_target(long weapon_index, short trigger_index, boolean player, long aim_target)
+{
+	struct h2_weapon_fields const *fields;
+	struct h2_timing *timing;
+	short i, fired = NONE;
+	unsigned long flags;
+
+	if (!(fields = h2_timing_fields(weapon_index)) || fields->trigger.behavior != _h2t_lock_on || !(timing = h2_timing_now(weapon_index)))
+		return aim_target;
+	for (i = 0; i < fields->barrel_count && fired == NONE; i++)
+	{
+		if (timing->barrels[i].shot && h2_barrel_trigger(weapon_index, fields, i) == trigger_index)
+			fired = i;
+	}
+	if (fired == NONE)
+		return aim_target;
+	flags = fields->barrels[fired].flags;
+	if (player)
+	{
+		long target = NONE;
+
+		if (TEST_FLAG(flags, H2B_TRACKS_AIM_TARGET_BIT) && aim_target != NONE)
+			target = aim_target;
+		else if (TEST_FLAG(flags, H2B_TRACKS_STORED_TARGET_BIT) && timing->target_index != NONE && object_try_and_get(timing->target_index))
+			target = timing->target_index;
+		if (h2_lock_log())
+			platform_log("h2 lock: weapon %08lx tick %ld: barrel %d fired, %s %08lx", (unsigned long)weapon_index, (long)game_time_get(),
+				(int)fired, target != NONE ? "guided at" : "unguided", (unsigned long)target);
+		return target;
+	}
+	if (TEST_FLAG(flags, H2B_TRACKS_STORED_TARGET_BIT) && aim_target != NONE)
+	{
+		struct object_datum *object = object_try_and_get(aim_target);
+
+		if (!object || !(object->object.type == _object_type_vehicle ||
+			(object->object.type == _object_type_biped && ((struct unit_datum *)object)->unit.parent_seat_index != NONE)))
+		{
+			return NONE;
+		}
+	}
+	return aim_target;
+}
+
+/* (h2_projectiles.c, the HUD) a Halo 2 lock-on weapon's lock as Halo 2's
+weapon status has it (weapon_get_status, src/weapons.cpp): with rounds
+loaded, its trigger idle with a recent target available, locking (its
+fraction done) or locked, and the target. FALSE: not such a weapon */
+H2_ALIGN boolean h2_burst_lock_status(long weapon_index, boolean *available, boolean *locking, boolean *locked, real *fraction,
+	long *target_index, short *target_marker)
+{
+	struct h2_weapon_fields const *fields;
+	struct h2_timing const *timing;
+	struct h2_timing *slots;
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(weapon_index);
+
+	*available = *locking = *locked = FALSE;
+	*fraction = 0.0f;
+	*target_index = NONE;
+	*target_marker = NONE;
+	if (!(fields = h2_timing_fields(weapon_index)) || fields->trigger.behavior != _h2t_lock_on)
+		return FALSE;
+	if (!(slots = h2_timing_table()) || slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP || slots[slot].weapon_index != weapon_index)
+		return TRUE;
+	timing = &slots[slot];
+	if (weapon_get(weapon_index)->weapon.magazines[0].rounds_loaded <= 0 || timing->target_index == NONE ||
+		!object_try_and_get(timing->target_index))
+	{
+		return TRUE;
+	}
+	switch (timing->trigger_state)
+	{
+	case _h2t_idle:
+		*available = h2_lock_recent(timing);
+		break;
+	case _h2t_locking_on:
+		*locking = TRUE;
+		*fraction = 1.0f - (real)timing->trigger_timer / (real)lroundf((real)TICKS_PER_SECOND * 0.5f);
+		break;
+	case _h2t_locked_on:
+		*locked = TRUE;
+		break;
+	}
+	if (*available || *locking || *locked)
+	{
+		*target_index = timing->target_index;
+		*target_marker = timing->target_marker;
+	}
+	return TRUE;
 }
 
 /* (h2_burst_holds_grenade) the burst's rounds still to come, its barrel's */
