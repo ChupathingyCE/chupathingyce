@@ -36,6 +36,8 @@ a pad held as a player would hold it.
                              stunned as by a hit (h2_damage_body_damaged); their recharge seen with HALO_H2_DAMAGE_LOG
     vkillby                  the last spawned vehicle killed by damage owned by the player
     killme                   the player's unit killed (an act of god)
+    hurtme NAME [SCALE]      the player's unit hurt by the damage effect whose tag's name has NAME
+                             in it, at SCALE (default 1), through the damage path (shield first)
     goto X Y Z YAW [PITCH]   the player put at X Y Z facing YAW deg (PITCH up)
     scanhere [LENGTH]        the ground along 16 headings from the player (a flat lane)
     strafe SPEED HALF [V]    the last dummy walked side to side across the view (V 0: placed, no velocity)
@@ -1278,6 +1280,33 @@ static void probe_command(long tick, long unit_index, char const *text)
 	}
 	else if (!strcmp(word, "killme"))
 		unit_kill(unit_index);
+	else if (!strcmp(word, "hurtme"))
+	{
+		/* (a real hit: the shield takes it and is stunned, then recharges - the HUD's shield sounds) */
+		char name[64] = "";
+		float scale = 1.0f;
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+
+		sscanf(text + used, "%63s %f", name, &scale);
+		tag_iterator_new(&tags, 'jpt!');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			if (name[0] && strstr(tag_get_name(tag_index), name))
+				found = tag_index;
+		}
+		if (unit && found != NONE)
+		{
+			struct damage_data damage;
+
+			damage_data_new(&damage, found);
+			damage.scale = scale;
+			object_cause_damage(&damage, unit_index, NONE, NONE, NONE, NULL);
+		}
+		platform_log("h2 probe %ld: hurtme %s x%.2f: shield %.3f body %.3f", tick, found != NONE ? tag_get_name(found) : "(no such damage effect)",
+			scale, unit ? unit->object.shield_vitality : -1.0f, unit ? unit->object.body_vitality : -1.0f);
+	}
 	else if (!strcmp(word, "stopall"))
 	{
 		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, 0, 0);

@@ -223,6 +223,63 @@ def test_each_sender_is_still_fed(feature):
             assert gates(body, call) == wanted, (feature, function, call, gates(body, call))
 
 
+# Halo 2's HUD warning sounds (the shield's, the rocket launcher's lock):
+# each starter still called, by a function the game tick still reaches,
+# behind the gates it has today. Nothing fails when one is dropped: the
+# sounds just stop.
+H2_HUD_SOUNDS = [
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_start",
+     ["flags&state", "tag_index!=NONE", "sounds[i]==NONE"]),
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unspatialized_impulse_sound_new",
+     ["flags&state", "tag_index!=NONE", "!looping", "sounds[i]==NONE||!(*playing&(1UL<<i))"]),
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_stop",
+     ["sounds[i]!=NONE", "looping"]),
+    # (each local player's flags, given to the starter every tick)
+    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_update", "h2_hud_sounds_flags", []),
+    ("source/interface/hud.c", "hud_update", "h2_hud_sounds_update", []),
+    ("source/game/game.c", "game_tick", "hud_update", None),
+    # (the level's sounds for them: the HUD globals' block read, its loops made the level's)
+    ("port/linux/game/halo2/h2_sound.c", "loop_plans_read", "loop_plan_read", None),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sounds_map_loaded", "hud_sounds_resolve", None),
+]
+
+
+@pytest.mark.parametrize("path, function, call, wanted", H2_HUD_SOUNDS)
+def test_halo2_hud_warning_sounds_are_started(path, function, call, wanted):
+    """A Halo 2 level's HUD warning sounds are started, ended and fed each
+    tick (h2_hud.c, Kirk's new_hud_update): the starter is called, not only
+    its gate"""
+    body = body_of(read(path), function)
+    assert re.search(r"\b" + call + r"\s*\(", without_comments(body)), (path, function, call)
+    if wanted is not None:
+        assert gates(body, call) == wanted, (function, call, gates(body, call))
+
+
+def test_halo2_hud_warning_sounds_flags():
+    """The flags the HUD globals' sounds are latched to, as Halo 2 sets them
+    (Kirk's new_hud_update_warning_sounds): each one set from the unit's
+    state, and only a Halo 2 level's tick does anything"""
+    hud = read("port/linux/game/halo2/h2_hud.c")
+    for name, bit in (("SHIELD_RECHARGING", 0), ("SHIELD_FALLING", 1), ("SHIELD_LOW", 2), ("SHIELD_EMPTY", 3),
+                      ("LOCKING_ON", 8), ("TARGET_LOCKED", 9)):
+        assert re.search(r"\bH2_HUD_SOUND_" + name + r" = 1 << " + str(bit) + r",?\n", hud), name
+    flags = re.sub(r"\s+", "", without_comments(body_of(hud, "h2_hud_sounds_flags")))
+    for condition, name in (("TEST_FLAG(unit->object.damage_flags,_object_shield_charging_bit)", "SHIELD_RECHARGING"),
+                            ("shown>shield", "SHIELD_FALLING"),
+                            ("shield<H2_HUD_LOW_SHIELD_SOUND_FRACTION&&shield>0.0f", "SHIELD_LOW"),
+                            ("shield==0.0f", "SHIELD_EMPTY"), ("locking", "LOCKING_ON"), ("locked", "TARGET_LOCKED")):
+        assert "if(" + condition + ")flags|=H2_HUD_SOUND_" + name + ";" in flags, name
+    assert "h2_lock_on_hud(weapon_index," in flags
+    update = re.sub(r"\s+", "", without_comments(body_of(hud, "h2_hud_sounds_update")))
+    assert update.index("if(!h2_hud_sounds_active())") < update.index("h2_hud_sounds_apply(")
+    active = re.sub(r"\s+", "", without_comments(body_of(hud, "h2_hud_sounds_active")))
+    assert "returnh2_rules_level()&&h2_sound_hud_sound_count()>0;" in active
+    # (the stand-in unit HUD's own sounds for the shield kept silent there, not played twice)
+    unit = re.sub(r"\s+", "", without_comments(body_of(read("source/interface/hud_unit.c"), "hud_play_unit_sounds")))
+    assert unit.index("if(h2_hud_sounds_active())sound_flags=0;") < unit.index("hud_play_sound(")
+    assert "h2_hud_sounds_apply(user,h2_hud_sounds_flags(user,player_index,unit));" in update
+
+
 def test_halo2_presence_is_called_each_frame_of_the_menus():
     """Halo 2's presence (the Guide's friends see it) is told from the
     menus' frame"""
