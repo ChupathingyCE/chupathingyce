@@ -1179,6 +1179,12 @@ void h2_damage_body_damaged(long object_index, real damage)
 	struct h2d_body_rules rules;
 	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
 
+	/* (the level's title's own body rules: Halo 3's, h3_title_rules.c) */
+	if (title_rules()->damage_body_damaged)
+	{
+		title_rules()->damage_body_damaged(object_index, damage);
+		return;
+	}
 	if (!h2_damage_rules() || slot >= MAXIMUM_OBJECTS_PER_MAP || !h2d_body_rules_get(object_index, &object, &rules))
 		return;
 	/* (damage past the body's minimum stuns it) */

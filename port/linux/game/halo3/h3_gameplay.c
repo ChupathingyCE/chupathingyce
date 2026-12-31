@@ -46,6 +46,9 @@ Xenia:
 #include "h3_gameplay.h"
 #include "h3_level.h"
 
+#include "ai/actors.h"
+#include "ai/actor_definitions.h"
+
 #include "game/game_globals.h"
 #include "objects/damage.h"
 #include "objects/object_definitions.h"
@@ -59,11 +62,20 @@ Xenia:
 #include "units/biped_definitions.h"
 
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void gp_write(unsigned char *at, float value)
 {
 	memcpy(at, &value, sizeof(value));
+}
+
+/* HALO_H3_BODY_RULES_OLD=1: the body's recharge as it was before Halo 3's own rules (a fraction of 0 the whole body, the
+recharge time's rate, the stun from the body's drop a tick late and running down whatever the body, no character's or
+difficulty's rules) */
+static boolean gr_old(void)
+{
+	return HALO_ENV_TICK("HALO_H3_BODY_RULES_OLD") && atoi(HALO_ENV_TICK("HALO_H3_BODY_RULES_OLD"));
 }
 
 void h3_gameplay_player_rules_apply(
@@ -78,10 +90,15 @@ void h3_gameplay_player_rules_apply(
 		gp_write(r + offsetof(struct damage_resistance, maximum_body_vitality), rules->body);
 		gp_write(r + offsetof(struct damage_resistance, port_body_minimum_stun_damage), rules->body_minimum_stun);
 		gp_write(r + offsetof(struct damage_resistance, port_body_stun_time), rules->body_stun);
-		/* (of the maximum, a tick: Halo 3's recharge time is the whole body's) */
+		/* (of the maximum, a tick: the tag's own rate a second, as Halo 3's object_damage_update adds tick_length x
+		body_recharge_rate; where none was read, the whole body in its recharge time, as before. HALO_H3_BODY_RULES_OLD=1:
+		always the recharge time's) */
 		gp_write(r + offsetof(struct damage_resistance, port_body_recharge_velocity),
+			rules->body_recharge_rate > 0.0f && !gr_old() ? rules->body_recharge_rate / TICKS_PER_SECOND :
 			rules->body_recharge > 0.0f ? 1.0f / (rules->body_recharge * TICKS_PER_SECOND) : 0.0f);
-		gp_write(r + offsetof(struct damage_resistance, port_body_recharge_fraction), rules->body_fraction > 0.0f ? rules->body_fraction : 1.0f);
+		/* (Halo 3 recharges the body only while it is under its fraction: 0, none. HALO_H3_BODY_RULES_OLD=1: 0 the whole body) */
+		gp_write(r + offsetof(struct damage_resistance, port_body_recharge_fraction),
+			rules->body_fraction > 0.0f || !gr_old() ? rules->body_fraction : 1.0f);
 		gp_write(r + offsetof(struct damage_resistance, maximum_shield_vitality), rules->shield);
 		gp_write(r + offsetof(struct damage_resistance, minimum_shield_stun_damage), rules->shield_minimum_stun);
 		gp_write(r + offsetof(struct damage_resistance, shield_stun_time), rules->shield_stun);
@@ -894,13 +911,23 @@ static struct
 	real last_body[MAXIMUM_OBJECTS_PER_MAP];
 } gr = { NONE, ~0UL };
 
-/* Halo 3's body recharge, campaign and multiplayer alike: object_damage_update (tu/objectslibxbox/damage.cpp:4194, 0xdd9e0,
-Aaron Summers' Halo 3 decomp at f0728e3) runs the body on its own timer. A body hit of more than the model's minimum stun
-damage sets body_stun_ticks to its stun time (object_damage_body, damage.cpp:2816-2829); the timer runs down, and then
-the body refills at its recharge rate a second up to its recharge fraction. A shield hit alone does not touch it. (An
-earlier rule here waited, in multiplayer, for the shield to be full for 90 ticks: it was fitted to one measured blast -
-shield full at +210, body rising from +300 - which the body's own 10 s stun gives as well; it also paused the body for
-a shield-only hit, which Halo 3 does not.) Not ported: the difficulty's team scale on the rate (campaign) */
+/* Halo 3's body recharge, campaign and multiplayer alike, as object_damage_update (tu/objectslibxbox/damage.cpp @0xdd9e0,
+:4387-4428, Aaron Summers' Halo 3 decomp at f0728e3) runs it: while the body is under its recharge fraction and its rate
+is over 0, a stunned body counts its stun down and an unstunned one gains tick_length x the rate, scaled by the
+difficulty's recharge value for the unit's team, up to the fraction. A fraction of 0 is no recharge. The fraction and
+rate are an actor's character's (its vitality properties) where it has them, else the model's damage info's. A body hit
+of more than the model's minimum stun damage sets the stun to its stun time - the actor's character's, else the
+model's - at the hit (object_damage_body @0x339050, :2817-2829: h3_gameplay_body_damaged). A shield hit alone does not
+touch it. (An earlier rule here waited, in multiplayer, for the shield to be full for 90 ticks: it was fitted to one
+measured blast, which the body's own 10 s stun gives as well; it also paused the body for a shield-only hit, which Halo
+3 does not.) Not ported: the damage info's flag 12, which lets a depleted body recharge (a depleted unit here is a dead
+one). HALO_H3_BODY_RULES_OLD=1: the rule as it was before (gr_old) */
+/* HALO_H3_BODY_LOG=1: each stun and each body back to its fraction */
+static boolean gr_log(void)
+{
+	return HALO_ENV_TICK("HALO_H3_BODY_LOG") && atoi(HALO_ENV_TICK("HALO_H3_BODY_LOG"));
+}
+
 static struct damage_resistance const *gr_resistance(struct object_datum const *object)
 {
 	struct object_definition const *definition = object_definition_get(object->definition_index);
@@ -910,13 +937,36 @@ static struct damage_resistance const *gr_resistance(struct object_datum const *
 	return &collision_model_definition_get(definition->object.collision_model.index)->resistance;
 }
 
-static void gr_update(void)
+/* the body rules of a unit's actor's character (H3_GAMEPLAY_VITALITY_MARK): its stun time, fraction and rate a
+second; FALSE: none, the model's hold */
+static boolean gr_character(struct object_datum const *object, real *stun_time, real *fraction, real *rate)
+{
+	struct unit_datum const *unit = (struct unit_datum const *)object;
+	struct actor_variant_definition const *variant;
+	struct actor_datum *actor;
+	unsigned long const *words;
+
+	if (!TEST_FLAG(_object_mask_unit, object->object.type) || unit->unit.actor_index == NONE || gr_old())
+		return FALSE;
+	actor = actor_get(unit->unit.actor_index);
+	if (!actor || actor->meta.variant_definition_index == NONE)
+		return FALSE;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	words = variant->unit.unused;
+	if (words[0] != H3_GAMEPLAY_VITALITY_MARK)
+		return FALSE;
+	memcpy(stun_time, &words[1], sizeof(real));
+	memcpy(fraction, &words[2], sizeof(real));
+	memcpy(rate, &words[3], sizeof(real));
+	return TRUE;
+}
+
+/* the object's slot, its stun cleared for an object new to it (and every slot for a new map); NONE: none */
+static long gr_slot(long object_index, struct object_datum const *object)
 {
 	extern unsigned long halo_map_generation;
-	struct object_iterator iterator;
-	struct object_datum *object;
-	if (HALO_ENV_TICK("HALO_H3_BODY_RECHARGE") && !atoi(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE")))
-		return;
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+
 	if (gr.scenario != global_scenario_index || gr.generation != halo_map_generation)
 	{
 		long i;
@@ -926,38 +976,105 @@ static void gr_update(void)
 		for (i = 0; i < MAXIMUM_OBJECTS_PER_MAP; i++)
 			gr.object[i] = NONE;
 	}
+	if (slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP)
+		return NONE;
+	if (gr.object[slot] != object_index)
+	{
+		gr.object[slot] = object_index;
+		gr.stun_ticks[slot] = 0;
+		gr.last_body[slot] = object->object.body_vitality;
+	}
+	return slot;
+}
+
+void h3_gameplay_body_damaged(long object_index, float damage)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	struct damage_resistance const *r;
+	real stun_time, fraction, rate;
+	long slot;
+
+	if (!object || !TEST_FLAG(_object_mask_unit, object->object.type) || gr_old() ||
+		(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE") && !atoi(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE"))))
+	{
+		return;
+	}
+	r = gr_resistance(object);
+	if (!r || (slot = gr_slot(object_index, object)) == NONE)
+		return;
+	/* (the model's minimum stun damage, the character's stun time where it has one: damage.cpp:2817-2829) */
+	if (!(r->port_body_minimum_stun_damage >= damage))
+	{
+		if (!gr_character(object, &stun_time, &fraction, &rate))
+			stun_time = r->port_body_stun_time;
+		gr.stun_ticks[slot] = (short)(stun_time * TICKS_PER_SECOND + 0.5f);
+		if (gr_log())
+			platform_log("h3 body: %08lx hit for %.1f at %ld: stunned %d ticks (body %.3f)", (unsigned long)object_index, damage,
+				(long)game_time_get(), (int)gr.stun_ticks[slot], object->object.body_vitality);
+	}
+}
+
+static void gr_update(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	if (HALO_ENV_TICK("HALO_H3_BODY_RECHARGE") && !atoi(HALO_ENV_TICK("HALO_H3_BODY_RECHARGE")))
+		return;
 	object_iterator_new(&iterator, _object_mask_unit, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
 		struct damage_resistance const *r = gr_resistance(object);
-		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index);
-		real fraction;
+		real fraction, per_tick, stun_time;
+		long slot;
 
-		if (!r || r->port_body_recharge_velocity <= 0.0f || slot < 0 || slot >= MAXIMUM_OBJECTS_PER_MAP)
+		if (gr_character(object, &stun_time, &fraction, &per_tick))
+			per_tick /= TICKS_PER_SECOND;
+		else if (r)
+		{
+			fraction = r->port_body_recharge_fraction;
+			per_tick = r->port_body_recharge_velocity;
+		}
+		else
 			continue;
-		if (gr.object[slot] != iterator.index)
+		if (per_tick <= 0.0f || (slot = gr_slot(iterator.index, object)) == NONE)
+			continue;
+		if (gr_old())
 		{
-			gr.object[slot] = iterator.index;
-			gr.stun_ticks[slot] = 0;
-			gr.last_body[slot] = object->object.body_vitality;
-		}
-		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.0f)
-		{
+			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.0f)
+			{
+				gr.last_body[slot] = object->object.body_vitality;
+				continue;
+			}
+			if (object->object.body_vitality < gr.last_body[slot] - 1e-6f &&
+				(gr.last_body[slot] - object->object.body_vitality) * object->object.maximum_body_vitality > r->port_body_minimum_stun_damage)
+			{
+				gr.stun_ticks[slot] = (short)(r->port_body_stun_time * TICKS_PER_SECOND + 0.5f);
+			}
+			fraction = fraction > 0.0f ? fraction : 1.0f;
+			if (gr.stun_ticks[slot] > 0)
+				gr.stun_ticks[slot]--;
+			else if (object->object.body_vitality < fraction)
+				object->object.body_vitality = MIN(fraction, object->object.body_vitality + per_tick);
 			gr.last_body[slot] = object->object.body_vitality;
 			continue;
 		}
-		/* (body damage past the minimum stuns it: the stun begins again) */
-		if (object->object.body_vitality < gr.last_body[slot] - 1e-6f &&
-			(gr.last_body[slot] - object->object.body_vitality) * object->object.maximum_body_vitality > r->port_body_minimum_stun_damage)
+		/* (a body with a maximum, not depleted - this engine's dead bit is the depleted bit, 2 in both) */
+		if (!(object->object.maximum_body_vitality > 0.0f) || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			continue;
+		if (object->object.body_vitality < fraction)
 		{
-			gr.stun_ticks[slot] = (short)(r->port_body_stun_time * TICKS_PER_SECOND + 0.5f);
+			if (gr.stun_ticks[slot] == 0)
+			{
+				real recharge = per_tick * game_difficulty_get_team_value(_game_difficulty_value_enemy_recharge, object->object.owner_team_index);
+
+				object->object.body_vitality = MIN(fraction, object->object.body_vitality + recharge);
+				if (gr_log() && object->object.body_vitality >= fraction)
+					platform_log("h3 body: %08lx back to %.3f at %ld (%.5f a tick)", (unsigned long)iterator.index, fraction,
+						(long)game_time_get(), recharge);
+			}
+			else
+				gr.stun_ticks[slot]--;
 		}
-		fraction = r->port_body_recharge_fraction > 0.0f ? r->port_body_recharge_fraction : 1.0f;
-		if (gr.stun_ticks[slot] > 0)
-			gr.stun_ticks[slot]--;
-		else if (object->object.body_vitality < fraction)
-			object->object.body_vitality = MIN(fraction, object->object.body_vitality + r->port_body_recharge_velocity);
-		gr.last_body[slot] = object->object.body_vitality;
 	}
 }
 

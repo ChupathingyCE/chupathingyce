@@ -49,6 +49,7 @@ Desktop only; HALO_H3_AI=0: none of it (the level as before).
 #include "h3_ai.h"
 #include "h3_sandbox.h"
 #include "h3_gren1.h"
+#include "h3_gameplay.h"
 long h3_weapons_extra_grenade_count(void);
 #include "game/game_globals.h"
 #include "ai/actor_types.h"
@@ -3204,6 +3205,21 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 		platform_log("h3 characters: %s: vitality body %.1f shield %.1f (its vitality block %s)", c->name,
 			v->unit.maximum_body_vitality, v->unit.maximum_shield_vitality, c->vitality ? "read" : "none");
 	v->unit.forced_shader_permutation_index = NONE;
+	/* its body's rules, the character's (h3_gameplay.c's body recharge: Halo 3's object_damage_update takes an
+	actor's character's vitality properties over its model's) */
+	memset(v->unit.unused, 0, sizeof(v->unit.unused));
+	if (c->vitality)
+	{
+		float rules[3];
+
+		rules[0] = h3c_real(cache, c->vitality + 0x40, 0.0f);
+		rules[1] = h3c_real(cache, c->vitality + 0x14, 0.0f);
+		rules[2] = h3c_real(cache, c->vitality + 0x68, 0.0f);
+		v->unit.unused[0] = H3_GAMEPLAY_VITALITY_MARK;
+		memcpy(&v->unit.unused[1], rules, sizeof(rules));
+		if (getenv("HALO_H3_AI_DEBUG"))
+			platform_log("h3 characters: %s: body stunned %.2f s, back to %.2f at %.4f a second", c->name, rules[0], rules[1], rules[2]);
+	}
 }
 
 /* (h3pc5) a biped's change colors for its variant: the object's change

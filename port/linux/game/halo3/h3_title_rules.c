@@ -18,6 +18,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "h3_campaign.h"
 #include "h3_damage_response.h"
+#include "h3_gameplay.h"
 #include "h3_medals.h"
 #include "h3_results.h"
 #include "h3_spec_melee.h"
@@ -68,6 +69,7 @@ struct title_rules const h3_title_rules =
 	.damage_screen_flash = h3_damage_response_hit,
 	.damage_screen_flash_update = h3_damage_response_update,
 	.object_cannot_die = h3_campaign_object_pinned,
+	.damage_body_damaged = h3_gameplay_body_damaged,
 
 	/* game modes */
 	.mode_round_ended = h3_results_round_ended,
