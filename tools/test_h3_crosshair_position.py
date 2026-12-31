@@ -1,7 +1,7 @@
 """display.crosshair_position on a Halo 3 level (#3855).
 
 A Halo 3 level draws its own lowered reticle (its camera turned up over the
-aim, zoomed too: port/linux/game/halo2/h3_frame.c). "lowered" moved its view
+aim, zoomed too: port/linux/game/halo3/h3_frame.c). "lowered" moved its view
 a second time - the reticle off the aim - and the view jumped back as a zoom
 began. source/main/main.c's first_person_aim_offset now gives 0 on a Halo 3
 level, in a HALO2() hook that asks the mode (a build without the modes is as
@@ -24,8 +24,8 @@ def test_halo3_keeps_its_own_reticle():
 
 
 HALO2 = ROOT / "port/linux/game/halo2"
-FRAME = (HALO2 / "h3_frame.c").read_text(encoding="latin-1")
-ZOOM = (HALO2 / "hud1_zoom.c").read_text(encoding="latin-1")
+FRAME = (HALO2.parent / "halo3" / "h3_frame.c").read_text(encoding="latin-1")
+ZOOM = (HALO2.parent / "titles" / "hud1_zoom.c").read_text(encoding="latin-1")
 
 
 def test_halo3_zoom_keeps_the_unzoomed_aim():

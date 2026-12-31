@@ -1,4 +1,4 @@
-"""A dedicated server's kept levels (port/linux/game/halo2/h2_level_keep.c):
+"""A dedicated server's kept levels (port/linux/game/titles/h2_level_keep.c):
 a Halo 2 or Halo 3 server makes each level once and keeps it, in memory and
 in <data>/level-keep. A kept level is used again only when its key is the
 same: the map's files, the builders' versions, the game's own build and the
@@ -15,7 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "port" / "linux" / "game"
-KEEP = GAME / "halo2" / "h2_level_keep.c"
+KEEP = GAME / "titles" / "h2_level_keep.c"
 MODE = GAME / "halo2_mode.c"
 
 HARNESS = r"""
@@ -151,7 +151,7 @@ def results(tmp_path_factory):
     work = tmp_path_factory.mktemp("level_keep")
     (work / "harness.c").write_text(HARNESS)
     binary = work / "harness"
-    subprocess.run([compiler, "-std=gnu11", "-w", "-DH2_LEVEL_KEEP_RECORD_ONLY", "-I", str(GAME / "halo2"),
+    subprocess.run([compiler, "-std=gnu11", "-w", "-DH2_LEVEL_KEEP_RECORD_ONLY", "-I", str(GAME / "halo2"), "-I", str(GAME / "halo3"), "-I", str(GAME / "titles"),
                     "-I", str(GAME), "-o", str(binary), str(work / "harness.c"),
                     str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c")], check=True)
     out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout
@@ -191,7 +191,7 @@ def test_the_key_has_every_builder_version_and_the_build():
     for word in ("H2_LEVEL_BUILDER_VERSION", "H2_WEAPONS_BUILDER_VERSION", "H2_OBJANIM_BUILDER_VERSION",
                  "h2_effects_signature", "h2_lighting_build_key", "h2_caps_level_word"):
         assert word in inputs, word
-    h3 = (GAME / "halo2" / "h3_level.c").read_text()
+    h3 = (GAME / "halo3" / "h3_level.c").read_text()
     inputs = h3[h3.index("int h3_level_direct_keep_inputs("):]
     inputs = inputs[:inputs.index("\n}\n")]
     for word in ("H3_LEVEL_MAKE_VERSION", "H3_CACHE_VERSION", "h2_lighting_build_key"):

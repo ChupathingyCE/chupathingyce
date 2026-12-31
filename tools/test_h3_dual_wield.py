@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DUAL_WIELD = ROOT / "port" / "linux" / "game" / "halo2" / "h2_dual_wield.c"
 DUAL_FP = ROOT / "port" / "linux" / "game" / "halo2" / "h2_dual_fp.c"
-GAMEPLAY = ROOT / "port" / "linux" / "game" / "halo2" / "h3_gameplay.c"
+GAMEPLAY = ROOT / "port" / "linux" / "game" / "halo3" / "h3_gameplay.c"
 PLAYER_CONTROL = ROOT / "source" / "game" / "player_control.c"
 
 

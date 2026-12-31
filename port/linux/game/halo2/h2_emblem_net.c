@@ -100,7 +100,7 @@ static void h2_emblem_net_game_check(void)
 	}
 }
 
-/* (halo2/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode; a Halo 1 game has
+/* (titles/h2_net_kinds.c: a game of Halo 2 or Halo 3 mode; a Halo 1 game has
 none of this, whoever its other machines are) */
 boolean h2_net_kinds_on(void);
 
@@ -512,6 +512,13 @@ boolean h2_emblem_net_lobby_message(long machine_index, void const *message, lon
 	/* (Halo 3 mode: a joiner's appearances, the same way) */
 	if (h3_appearance_net_lobby_message(machine_index, message, size))
 		return TRUE;
+	/* (Halo 3 mode: the host's map variant, to a machine that joined: h3_map_variant_net.c) */
+	{
+		boolean h3_map_variant_net_message(long machine_index, void const *message, long size);
+
+		if (h3_map_variant_net_message(machine_index, message, size))
+			return TRUE;
+	}
 	/* (Halo 3 mode, network.host_migration: the lobby's roster and a machine's offer) */
 	{
 		boolean h3_host_migration_lobby_message(long machine_index, void const *message, long size);

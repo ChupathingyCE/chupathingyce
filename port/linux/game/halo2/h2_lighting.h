@@ -159,6 +159,11 @@ extern boolean h2_lighting_trace_on;
 machines, controls...) over a texel all but black (HALO_H2_OBJECT_DARK, the
 luminance under which) */
 boolean h2_lighting_object_reject(float const light[3]);
+/* (object_lights.c, after h2_lighting_object_terms) the directions of an
+object's primary and secondary lights from the normal of the surface under
+it, as Halo 2's record (FALSE: the lightmap's incident light's, as before -
+HALO_H2_OBJECT_LIGHT_INCIDENT=1 or the tuned shares) */
+boolean h2_lighting_object_directions(float const normal[3], float primary[3], float secondary[3]);
 struct h2_cache;
 /* the level's global lighting tag read (as its level is resolved) */
 void h2_lighting_global_lighting_read(struct h2_cache *cache);

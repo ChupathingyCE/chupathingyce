@@ -140,6 +140,8 @@ struct weapon_magazine_definition
 	struct tag_block ammunition_objects;
 };
 
+#define PORT_BARREL_FLAGS_MADE 0x80000000UL
+
 struct weapon_trigger_definition
 {
 	unsigned long flags;
@@ -170,7 +172,11 @@ struct weapon_trigger_definition
 	short projectile_distribution_function;
 	short projectiles_per_shot;
 	real projectile_distribution_angle;
-	real projectile_unused0[1];
+	/* port: (a Halo 3 weapon, h3_weapons.c) its barrel's flags, with
+	PORT_BARREL_FLAGS_MADE: bit 3 it fires from every marker of its name,
+	else from one; bit 12 from one a shot, in turn; 0: none made - in what
+	was an unused word */
+	unsigned long port_barrel_flags;
 	real projectile_error_inner_cone_angle;
 	real projectile_error_angle_lower_bound;
 	real projectile_error_angle_upper_bound;
@@ -182,7 +188,12 @@ struct weapon_trigger_definition
 	real ejection_port_unused[3];
 	real heat_generated_per_round;
 	real age_generated_per_round;
-	real heat_unused[1];
+	/* port: (a Halo 3 weapon, h3_weapons.c) the updates after a fire of
+	this trigger whose heat the weapon holds - no heat lost, no overheat
+	begun - while its heat is at its overheated threshold: Halo 3's weapon of
+	reload interrupt mode 7 (the Spartan laser) holds it while a barrel that
+	heats fires; 0: none - in what was an unused word */
+	real port_heat_hold;
 	real overloading_time;
 	long overloading_unused[2];
 	/* port: (Halo 2's weapons, port/linux/game/h2_weapons.c) a burst, when

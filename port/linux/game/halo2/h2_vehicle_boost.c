@@ -59,6 +59,7 @@ vent's flash and contrail, h2_effects.c - scale by it. HALO_H2_NO_BOOST: none.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
+#include "models/model_animation_definitions.h"
 #include "sound/sound_manager.h"
 #include "h2_sound.h"
 #include "h2_vehicle_physics.h"
@@ -127,6 +128,13 @@ static struct
 		/* (the rider that shuts it, and whether he was killed there: it stays shut) */
 		long rider;
 		boolean rider_killed;
+		/* (Halo 2's: the jmad its overlay was made from, NONE not looked
+		for; the way it last moved, 1 toward 1, -1 toward 0; the Halo 2
+		animation playing for it - "combat:opening" or "combat:closing" -
+		NONE none, and its frame: h2vb_hatch_events) */
+		long h2_jmad;
+		signed char h2_direction;
+		short h2_playing, h2_frame;
 	} hatches[H2VB_MAXIMUM_VEHICLES];
 	/* (each vehicle definition's boost, read as it is first seen: Halo 2's
 	vehi 0x1D0..0x1E0, through its force model's values,
@@ -504,6 +512,10 @@ static long h2vb_hatch_slot(long vehicle_index, boolean create)
 	h2vb.hatches[free_slot].frame = NONE;
 	h2vb.hatches[free_slot].rider = NONE;
 	h2vb.hatches[free_slot].rider_killed = FALSE;
+	h2vb.hatches[free_slot].h2_jmad = NONE;
+	h2vb.hatches[free_slot].h2_direction = 0;
+	h2vb.hatches[free_slot].h2_playing = NONE;
+	h2vb.hatches[free_slot].h2_frame = 0;
 	return free_slot;
 }
 
@@ -516,6 +528,64 @@ at rest): toward 1 while any rider is entering or leaving its seat. has_hatch
 2 (the Banshee's canopy: open at rest): toward 1 - shut - once a rider is
 seated, back open while one gets in or out and while it is empty */
 static void h2vb_hatch_update_halo3(struct h2vp_definition const *definition, long slot, long unit_index, struct unit_datum *unit);
+
+/* (h2vb_hatch_update, each update) the hatch's or canopy's Halo 2 sound
+events: as it starts to move one way, Halo 2's "combat:opening" or
+"combat:closing" begins on the vehicle - which one by has_hatch, as above -
+and plays a frame an update (Halo 2's 30 a second) to its end, each frame it
+leaves handing its events to object_play_animation_event (Kirk's
+animation_events_dispatch @0x1c7450, animation_playback_sampling.cpp:527;
+object_play_animation_event @0xbf600, machine_object_type.cpp:794: the
+Banshee's banshee_open and banshee_close at its canopy's marker, the
+Scorpion's, Wraith's and Spectre's hatches). Its source is the overlay's
+(h2_vehicles.c h2v_hatch_make), the other one found by name in its jmad.
+HALO_H2_ANIMATION_SOUNDS_OLD=1: none */
+static void h2vb_hatch_events(struct h2vp_definition const *definition, long slot, long unit_index, struct unit_datum *unit, real was)
+{
+	real now = h2vb.hatches[slot].open;
+	signed char direction = now > was ? 1 : now < was ? -1 : 0;
+
+	if (HALO_ENV_ONCE("HALO_H2_ANIMATION_SOUNDS_OLD"))
+		return;
+	if (h2vb.hatches[slot].h2_jmad == NONE)
+	{
+		long graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index, jmad;
+		struct animation_graph const *graph = graph_index != NONE ? animation_graph_definition_get(graph_index) : NULL;
+		short a, index;
+
+		h2vb.hatches[slot].h2_jmad = 0;
+		for (a = 0; graph && a < graph->animations.count; a++)
+		{
+			char const *name = TAG_BLOCK_GET_ELEMENT(&graph->animations, a, struct animation)->name;
+
+			if (strstr(name, ":hatch") && h2_sound_animation_source(graph_index, a, H2_SOUND_ANIMATION_VEHICLE, &jmad, &index))
+			{
+				h2vb.hatches[slot].h2_jmad = jmad;
+				break;
+			}
+		}
+	}
+	if (!h2vb.hatches[slot].h2_jmad)
+		return;
+	/* (a new way: its animation from its first frame) */
+	if (direction && direction != h2vb.hatches[slot].h2_direction)
+	{
+		boolean opening = (definition->has_hatch == 2) != (direction > 0);
+
+		h2vb.hatches[slot].h2_direction = direction;
+		h2vb.hatches[slot].h2_playing = h2_sound_source_animation_named(h2vb.hatches[slot].h2_jmad, opening ? "combat:opening" : "combat:closing");
+		h2vb.hatches[slot].h2_frame = 0;
+	}
+	if (h2vb.hatches[slot].h2_playing != NONE)
+	{
+		short frames = h2_sound_source_frames(h2vb.hatches[slot].h2_jmad, h2vb.hatches[slot].h2_playing);
+
+		h2_sound_source_events(unit_index, h2vb.hatches[slot].h2_jmad, h2vb.hatches[slot].h2_playing,
+			(real)h2vb.hatches[slot].h2_frame, (real)h2vb.hatches[slot].h2_frame + 1.0f, H2_SOUND_ANIMATION_VEHICLE);
+		if (++h2vb.hatches[slot].h2_frame >= frames)
+			h2vb.hatches[slot].h2_playing = NONE;
+	}
+}
 
 static void h2vb_hatch_update(long unit_index, struct unit_datum *unit)
 {
@@ -558,6 +628,7 @@ static void h2vb_hatch_update(long unit_index, struct unit_datum *unit)
 		if (h2vb.hatches[slot].open != was && HALO_ENV_ONCE("HALO_H2_VEHICLE_LOG"))
 			platform_log("h2 hatch: vehicle %08lx %s %.2f", (unsigned long)unit_index, (definition->has_hatch == 2) == opening ? "closing" : "opening",
 				h2vb.hatches[slot].open);
+		h2vb_hatch_events(definition, slot, unit_index, unit, was);
 	}
 }
 

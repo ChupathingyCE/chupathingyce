@@ -1834,6 +1834,19 @@ static boolean ragdoll_rig_particles(
 
 /* ---------- the world (the level, its panes, vehicles and machines) */
 
+/* a mesh's arrays let go: an array never made is passed over (an empty
+pane's mesh makes none, and the debug memory's free halts on a NULL - Old
+Mombasa's and the training level's panes on the Steam Deck) */
+static void ragdoll_mesh_free(struct ragdoll_mesh *mesh)
+{
+	if (mesh->vertices)
+		free(mesh->vertices);
+	if (mesh->triangles)
+		free(mesh->triangles);
+	mesh->vertices = NULL;
+	mesh->triangles = NULL;
+}
+
 static boolean ragdoll_mesh_room(struct ragdoll_mesh *mesh, long vertices, long triangles)
 {
 	if (mesh->vertex_count + vertices > mesh->vertex_most)
@@ -2017,8 +2030,7 @@ static void ragdoll_level_mesh(
 	{
 		platform_log("ragdolls: no memory for the level's mesh (%ld vertices, %ld triangles)", count.vertex_count,
 			count.triangle_count);
-		free(mesh.vertices);
-		free(mesh.triangles);
+		ragdoll_mesh_free(&mesh);
 		return;
 	}
 	ragdoll_world.level_scenery = ragdoll_level_gather(&mesh);
@@ -2026,8 +2038,7 @@ static void ragdoll_level_mesh(
 	ragdoll_world.level_body = physics_jolt_add_mesh(mesh.vertices, (int)mesh.vertex_count, mesh.triangles,
 		(int)mesh.triangle_count);
 	ragdoll_world.structure = global_structure_bsp_index;
-	free(mesh.vertices);
-	free(mesh.triangles);
+	ragdoll_mesh_free(&mesh);
 	/* (the panes that stand: a body each, gone when it breaks) */
 	ragdoll_world.pane_count = 0;
 	for (pane = 0; structure && structure->collision_bsp.count > 0 && pane < RAGDOLL_WORLD_PANES &&
@@ -2044,8 +2055,7 @@ static void ragdoll_level_mesh(
 			ragdoll_world.panes[pane] = physics_jolt_add_mesh(mesh.vertices, (int)mesh.vertex_count, mesh.triangles,
 				(int)mesh.triangle_count);
 		}
-		free(mesh.vertices);
-		free(mesh.triangles);
+		ragdoll_mesh_free(&mesh);
 	}
 }
 
@@ -2221,14 +2231,13 @@ static void ragdoll_world_machines(
 					continue;
 				memset(&mesh, 0, sizeof(mesh));
 				for (bsp_index = 0; bsp_index < node->bsps.count; bsp_index++)
-					ragdoll_mesh_add_bsp(&mesh, TAG_BLOCK_GET_ELEMENT(&node->bsps, bsp_index, struct collision_bsp), NULL, -2); HALO2(/* (Halo 2/3 builds: a machine node with no triangles - a Halo 3 one on Sandtrap - is left out; its empty mesh's free(NULL) halted the game) */ if (!mesh.vertices || !mesh.triangles || mesh.triangle_count <= 0) { if (mesh.vertices) free(mesh.vertices); if (mesh.triangles) free(mesh.triangles); continue; })
+					ragdoll_mesh_add_bsp(&mesh, TAG_BLOCK_GET_ELEMENT(&node->bsps, bsp_index, struct collision_bsp), NULL, -2); HALO2(/* (Halo 2/3 builds: a machine node with no triangles - a Halo 3 one on Sandtrap - is left out; its empty mesh's free(NULL) halted the game) */ if (!mesh.vertices || !mesh.triangles || mesh.triangle_count <= 0) { ragdoll_mesh_free(&mesh); continue; })
 				slot = ragdoll_world.machine_part_count++;
 				ragdoll_world.machine_parts[slot].object_index = iterator.index;
 				ragdoll_world.machine_parts[slot].node = node_index;
 				ragdoll_world.machine_parts[slot].body = physics_jolt_add_moving_mesh(mesh.vertices, (int)mesh.vertex_count,
 					mesh.triangles, (int)mesh.triangle_count, position, rotation);
-				free(mesh.vertices);
-				free(mesh.triangles);
+				ragdoll_mesh_free(&mesh);
 			}
 			else
 				physics_jolt_move(ragdoll_world.machine_parts[slot].body, position, rotation, 1.f / TICKS_PER_SECOND);

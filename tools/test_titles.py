@@ -428,16 +428,16 @@ def test_listing_says_the_files():
     tags = source[source.index("const char *browser_files_tag("):source.index("static void announce(")]
     assert 'return "MCC";' in tags and 'return "Xbox";' in tags and 'return "360";' in tags
     # (the lists show the set as a tag alone; the join's own check says when it can't be joined)
-    stubs = (ROOT / "port/linux/game/halo2/h2_port_stubs.c").read_text(encoding="utf-8")
+    stubs = (ROOT / "port/linux/game/titles/h2_port_stubs.c").read_text(encoding="utf-8")
     assert "browser_files_tag(game->files)" in stubs
-    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
+    basic = (ROOT / "port/linux/game/halo3/h3_menu_basic.c").read_text(encoding="utf-8")
     assert "browser_files_tag(games[k].files)" in basic
 
 
 def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
     # (a game with a password is listed locked: both Halo 3 front ends ask for it on a line of their
     # own and join with the invite it opens; a host's refusal is said on the list)
-    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    net = (ROOT / "port/linux/game/halo3/h3_net.c").read_text(encoding="utf-8")
     attempt = net[net.rindex("int h3_net_password_try("):]
     attempt = attempt[:attempt.index("\n}\n")]
     assert "browser_unlock_game(password->invite, password->text, code, (int)size)" in attempt
@@ -445,8 +445,8 @@ def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
     close = net[net.rindex("void h3_net_password_close("):]
     assert "memset(password, 0, sizeof(*password));" in close[:close.index("\n}\n")]
     assert 'platform_log("h3 net: the host refused the join (%s)", network_game_client_refusal());' in net
-    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
-    live = (ROOT / "port/linux/game/halo2/h3_menu_net.inc").read_text(encoding="utf-8")
+    basic = (ROOT / "port/linux/game/halo3/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo3/h3_menu_net.inc").read_text(encoding="utf-8")
     for text, state in ((basic, "basic.password"), (live, "h3o.password")):
         assert f"h3_net_password_open(&{state}, " in text
         assert f"h3_net_password_try(&{state}, code, sizeof(code))" in text
@@ -463,7 +463,7 @@ def test_halo3_lists_ask_a_locked_games_password_and_say_refusals():
 def test_halo3_hosts_a_listed_game_as_halo1_menus_do():
     # (a game hosted for the game list from either Halo 3 front end is announced with the two calls this
     # engine's own menus make; a System Link or Local game is never left listed)
-    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    net = (ROOT / "port/linux/game/halo3/h3_net.c").read_text(encoding="utf-8")
     host = net[net.index("boolean h3_net_host(short mode, struct h3_net_game const *game)\n{"):]
     host = host[:host.index("\n}\n")]
     assert "if (listed)\n\t\tp2p_set_hosting_allowed(TRUE);\n\tp2p_set_hosting_public(FALSE);" in host
@@ -476,8 +476,8 @@ def test_halo3_hosts_a_listed_game_as_halo1_menus_do():
     leave = net[net.index("void h3_net_leave(char const *why)\n{"):]
     assert "p2p_set_hosting_public(FALSE);" in leave[:leave.index("\n}\n")]
     assert "browser_host_listing(&status)" in net
-    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
-    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    basic = (ROOT / "port/linux/game/halo3/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo3/h3_menu.c").read_text(encoding="utf-8")
     # (HOST GAME with no network: a local lobby, BirchWood's host-offline)
     assert ("h3_net_host(focus == _basic_main_host_online ? H3_NET_LISTED : network ? H3_NET_SYSTEM_LINK : H3_NET_LOCAL, "
             "&game)") in basic
@@ -497,13 +497,13 @@ def test_halo3_joins_by_address_through_its_front_ends():
     command = direct[direct.index("static void command_line_connect(void)\n{"):]
     command = command[:command.index("\n}\n")]
     assert "halo2_mode_front_end_joins()" in command and "h3_net_join_address(address)" in command
-    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    net = (ROOT / "port/linux/game/halo3/h3_net.c").read_text(encoding="utf-8")
     begin = net[net.index("static boolean address_begin(char const *text, short saved)\n{"):]
     begin = begin[:begin.index("\n}\n")]
     assert "direct_join_start(text)" in begin and "direct_join_saved_start(saved)" in begin
     assert "%s\", text" not in begin and "text)" not in begin.split("platform_log", 1)[1].split(";", 1)[0]
-    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
-    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    basic = (ROOT / "port/linux/game/halo3/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo3/h3_menu.c").read_text(encoding="utf-8")
     assert "h3_net_join_address(basic.address.text)" in basic and "h3_net_join_address(h3o.address.text)" in live
     for text in (basic, live):
         assert "h3_net_join_saved((short)(focus - 1))" in text
@@ -523,7 +523,7 @@ def test_halo3_says_a_refused_join_in_its_own_dialog():
     joins = mode[mode.index("boolean halo2_mode_front_end_joins(void)\n{"):]
     assert "halo2_mode_game() == 3" in joins[:joins.index("\n}\n")]
     assert mode.count("if (!halo2_mode_join_message(message))\n") == 2
-    stamp = (ROOT / "port/linux/game/halo2/h2_net_stamp.c").read_text(encoding="utf-8")
+    stamp = (ROOT / "port/linux/game/titles/h2_net_stamp.c").read_text(encoding="utf-8")
     assert "else if (!halo2_mode_join_message(text))\n\t\tplatform_show_message(JOIN_FAILED_TITLE, text);" in stamp
     client = (ROOT / "source/networking/network_client_manager.c").read_text(encoding="utf-8")
     shown = [line for line in client.splitlines() if "platform_show_message(JOIN_FAILED_TITLE" in line]
@@ -531,8 +531,8 @@ def test_halo3_says_a_refused_join_in_its_own_dialog():
     assert len(shown) == 3 and len(hooks) == 3
     for line in hooks:
         assert line.strip().startswith("HALO2(if (!(HALO2_MODE() && halo2_mode_join_message(")
-    basic = (ROOT / "port/linux/game/halo2/h3_menu_basic.c").read_text(encoding="utf-8")
-    live = (ROOT / "port/linux/game/halo2/h3_menu.c").read_text(encoding="utf-8")
+    basic = (ROOT / "port/linux/game/halo3/h3_menu_basic.c").read_text(encoding="utf-8")
+    live = (ROOT / "port/linux/game/halo3/h3_menu.c").read_text(encoding="utf-8")
     assert "h3_net_refused_take(basic.dialog, sizeof(basic.dialog))" in basic
     assert "h3_net_refused_take(h3o.refusal, sizeof(h3o.refusal))" in live
     assert "JOIN_FAILED_TITLE" in basic and "JOIN_FAILED_TITLE" in live
@@ -541,7 +541,7 @@ def test_halo3_says_a_refused_join_in_its_own_dialog():
 def test_halo3_waits_for_an_invites_host_that_is_loading():
     # (a host that the tunnel reaches but that sends no advertisement is loading a level: its invite's join waits
     # for it rather than giving up at the invite's 45 s)
-    net = (ROOT / "port/linux/game/halo2/h3_net.c").read_text(encoding="utf-8")
+    net = (ROOT / "port/linux/game/halo3/h3_net.c").read_text(encoding="utf-8")
     reached = net[net.index("static boolean invite_host_reached(void)\n{"):]
     assert "p2p_join_failure() == 0" in reached[:reached.index("\n}\n")]
     update = net[net.index("void h3_net_update(void)\n{"):]
@@ -592,7 +592,7 @@ def test_each_title_lists_only_its_own_games():
     assert "halo2_mode_switch_to_title" not in screen and "game->title" not in screen
     # (and the System Link lists, each title's: network_client_manager.c)
     for path in ("source/interface/ui_widget_game_data_input_functions.c", "port/linux/game/halo2/h2_menu.c",
-                 "port/linux/game/halo2/h3_net.c"):
+                 "port/linux/game/halo3/h3_net.c"):
         assert "network_game_client_advertised_game_own_title(" in (ROOT / path).read_text(encoding="utf-8"), path
 
 
