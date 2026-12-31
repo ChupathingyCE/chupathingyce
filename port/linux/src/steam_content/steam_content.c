@@ -40,6 +40,9 @@ SPDX-License-Identifier: MIT
 #endif
 
 #include "mbedtls/sha1.h"
+#include "mbedtls/rsa.h"
+#include "mbedtls/base64.h"
+#include "mbedtls/platform_util.h"
 
 #define SIGN_IN_FILE "steam_sign_in.txt"
 #define DETAILS_HOST "api.steampowered.com"
@@ -92,6 +95,13 @@ struct depot_want
 	int part_count;
 	char parts[STEAM_CONTENT_MAXIMUM_PARTS][STEAM_CONTENT_PART_SIZE];
 	char install[STEAM_CONTENT_INSTALL_SIZE];
+	/* placed (steam_content_get_depot_placed): each part's folder, "" for
+	MCC's install folder; and the files wanted of them (NULL: all) */
+	int placed;
+	char targets[STEAM_CONTENT_MAXIMUM_PARTS][STEAM_CONTENT_PATH_SIZE];
+	int (*keep)(const char *name);
+	/* steam_content_check_depot: looked at, nothing downloaded */
+	int check;
 };
 
 struct item
@@ -127,6 +137,13 @@ static struct
 	volatile int qr_cancel;
 	int qr_running;
 	int qr_generation;
+	/* a password sign-in: the name and the password handed to its thread
+	(the password wiped once it has it), the code Steam Guard asks for, and
+	one sent for it, waiting for the thread */
+	char password_account[128];
+	char password[256];
+	int code_kind;
+	char code[16];
 	/* the downloads */
 	int worker_running;
 	volatile int stop;
@@ -557,41 +574,253 @@ static void qr_set(int generation, int state, int error, const char *text)
 	pthread_mutex_unlock(&client_lock);
 }
 
+/* (Steam Guard's code sent, on the thread waiting for the sign-in: 1 taken,
+0 wrong (asked again), -1 the sign-in is over) */
+static int auth_send_code(int generation, struct sc_cm *cm, uint64_t client_id, uint64_t steamid)
+{
+	unsigned char body[128], *response = NULL;
+	struct pb_writer writer;
+	size_t length;
+	int eresult, kind;
+	char code[16];
+
+	pthread_mutex_lock(&client_lock);
+	snprintf(code, sizeof(code), "%s", client.code);
+	kind = client.code_kind;
+	mbedtls_platform_zeroize(client.code, sizeof(client.code));
+	pthread_mutex_unlock(&client_lock);
+	if (!code[0])
+		return 1;
+	pb_writer_init(&writer, body, sizeof(body));
+	pb_put_varint(&writer, 1, client_id);
+	pb_put_fixed64(&writer, 2, steamid);
+	pb_put_string(&writer, 3, code);
+	/* (EAuthSessionGuardType: 3 the app's code, 2 the email's) */
+	pb_put_varint(&writer, 4, kind == STEAM_CONTENT_CODE_EMAIL ? 2 : 3);
+	mbedtls_platform_zeroize(code, sizeof(code));
+	if (!sc_cm_ops.call(cm, "Authentication.UpdateAuthSessionWithSteamGuardCode#1", body, writer.length, 0, &response,
+		&length, &eresult))
+	{
+		mbedtls_platform_zeroize(body, sizeof(body));
+		qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_OFFLINE, NULL);
+		return -1;
+	}
+	mbedtls_platform_zeroize(body, sizeof(body));
+	free(response);
+	if (eresult == SC_RESULT_OK)
+	{
+		sc_log("Steam: the Steam Guard code was taken");
+		qr_set(generation, STEAM_CONTENT_QR_STARTING, STEAM_CONTENT_OK, NULL);
+		return 1;
+	}
+	sc_log("Steam: the Steam Guard code was refused (EResult %d)", eresult);
+	if (eresult == SC_RESULT_INVALID_LOGIN_AUTH_CODE || eresult == SC_RESULT_TWO_FACTOR_MISMATCH ||
+		eresult == SC_RESULT_EXPIRED)
+	{
+		qr_set(generation, STEAM_CONTENT_QR_CODE, STEAM_CONTENT_WRONG_CODE, NULL);
+		return 0;
+	}
+	qr_set(generation, STEAM_CONTENT_QR_FAILED, eresult == SC_RESULT_RATE_LIMIT ||
+		eresult == SC_RESULT_LOGON_THROTTLE ? STEAM_CONTENT_TOO_MANY : steam_content_error_from_result(
+		STEAM_CONTENT_STEP_LOGON, eresult) == STEAM_CONTENT_OFFLINE ? STEAM_CONTENT_OFFLINE : STEAM_CONTENT_FAILED,
+		NULL);
+	return -1;
+}
+
+/* a sign-in begun (QR or password) waited for: Steam polled every
+interval until it gives the refresh token (stored, logged on once), the
+time is up, or it is cancelled. steamid: the password's account, for
+Steam Guard's code (0 for the QR). The connection is closed here */
+static void auth_wait(int generation, struct sc_cm *cm, uint64_t client_id, uint64_t steamid,
+	const unsigned char *request_id, size_t request_length, long long interval)
+{
+	unsigned char body[512], *response = NULL;
+	struct pb_writer writer;
+	size_t length;
+	int result, eresult;
+	char url[STEAM_CONTENT_QR_SIZE];
+	long long end;
+	int reconnects = 0;
+
+	end = sc_milliseconds() + STEAM_CONTENT_SIGN_IN_TIMEOUT;
+	while (sc_milliseconds() < end)
+	{
+		struct sc_message message;
+		long long wake = sc_milliseconds() + interval;
+		char token[2048], account[128];
+		int code_waiting = 0;
+
+		/* (the CM's own messages read while waiting; a code sent cuts it short) */
+		while (sc_milliseconds() < wake && !client.qr_cancel)
+		{
+			pthread_mutex_lock(&client_lock);
+			code_waiting = steamid && client.code[0];
+			pthread_mutex_unlock(&client_lock);
+			if (code_waiting)
+				break;
+			if (sc_cm_ops.receive(cm, &message, 250) < 0)
+				break;
+		}
+		if (client.qr_cancel)
+		{
+			qr_set(generation, STEAM_CONTENT_QR_IDLE, STEAM_CONTENT_CANCELLED, NULL);
+			goto done;
+		}
+		if (code_waiting)
+		{
+			int taken = auth_send_code(generation, cm, client_id, steamid);
+
+			if (taken < 0)
+				goto done;
+		}
+		pb_writer_init(&writer, body, sizeof(body));
+		pb_put_varint(&writer, 1, client_id);
+		pb_put_bytes(&writer, 2, request_id, request_length);
+		if (!sc_cm_ops.call(cm, "Authentication.PollAuthSessionStatus#1", body, writer.length, 0, &response, &length,
+			&eresult))
+		{
+			/* (a CM closes a connection that hasn't logged on after a minute or
+			so: the sign-in itself lives on at Steam, polled from another) */
+			sc_cm_ops.close(cm);
+			result = sc_cm_ops.connect(cm, &client.qr_cancel);
+			if (result == STEAM_CONTENT_OK && ++reconnects <= 20)
+				continue;
+			qr_set(generation, STEAM_CONTENT_QR_FAILED, result == STEAM_CONTENT_OK ? STEAM_CONTENT_FAILED : result,
+				NULL);
+			goto done;
+		}
+		if (eresult != SC_RESULT_OK)
+		{
+			/* (the QR expired or was refused on the phone) */
+			qr_set(generation, STEAM_CONTENT_QR_FAILED, steam_content_error_from_result(STEAM_CONTENT_STEP_LOGON,
+				eresult) == STEAM_CONTENT_OFFLINE ? STEAM_CONTENT_OFFLINE : STEAM_CONTENT_FAILED, NULL);
+			goto done;
+		}
+		if (pb_get_number(response, length, 1, 0))
+			client_id = pb_get_number(response, length, 1, 0);
+		if (!steamid && pb_get_string(response, length, 2, url, sizeof(url)) && url[0])
+			qr_set(generation, STEAM_CONTENT_QR_WAITING, STEAM_CONTENT_OK, url);
+		if (!steamid && pb_get_number(response, length, 5, 0))
+		{
+			pthread_mutex_lock(&client_lock);
+			if (generation == client.qr_generation && client.qr_state == STEAM_CONTENT_QR_WAITING)
+				client.qr_state = STEAM_CONTENT_QR_SCANNED;
+			pthread_mutex_unlock(&client_lock);
+		}
+		/* (Steam Guard's new_guard_data, field 7, is never kept: the
+		refresh token alone is) */
+		if (pb_get_string(response, length, 3, token, sizeof(token)) && token[0] &&
+			pb_get_string(response, length, 6, account, sizeof(account)) && account[0])
+		{
+			struct sign_in sign_in, old;
+			int written;
+
+			mbedtls_platform_zeroize(response, length);
+			free(response);
+			response = NULL;
+			memset(&sign_in, 0, sizeof(sign_in));
+			snprintf(sign_in.account, sizeof(sign_in.account), "%s", account);
+			snprintf(sign_in.token, sizeof(sign_in.token), "%s", token);
+			mbedtls_platform_zeroize(token, sizeof(token));
+			pthread_mutex_lock(&client_lock);
+			/* (the install's LoginID kept when one is stored; else a new one) */
+			sign_in_read(&old);
+			sign_in.login_id = old.login_id ? old.login_id : new_login_id();
+			written = sign_in_write(&sign_in);
+			memset(&old, 0, sizeof(old));
+			client.linked = written;
+			client.persona[0] = 0;
+			/* (a new token: the worker's kept connection closed, the renewal
+			asked for again; a refused logon's rest still waited out, as the
+			new sign-in is fine) */
+			client.session_drop = 1;
+			client.token_worked = 0;
+			client.renewed_at = 0;
+			if (logon_resting())
+				client.logon_rest_error = STEAM_CONTENT_SERVERS;
+			pthread_mutex_unlock(&client_lock);
+			memset(&sign_in, 0, sizeof(sign_in));
+			sc_cm_ops.close(cm);
+			if (!written)
+			{
+				sc_log("Steam: the sign-in file could not be written");
+				qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_FAILED, NULL);
+				return;
+			}
+			sc_log(steamid ? "Steam: signed in with a password" : "Steam: signed in by QR");
+			/* (logged on once: the name to show, and the sign-in checked. A
+			refused logon here is Steam's rest after many logons, the new
+			token being good: signed in, the next download waits it out) */
+			result = log_on(cm, &client.qr_cancel, 1);
+			if (result == STEAM_CONTENT_OK)
+				sc_cm_ops.close(cm);
+			qr_set(generation, result == STEAM_CONTENT_OK || result == STEAM_CONTENT_OFFLINE ||
+				result == STEAM_CONTENT_SERVERS ? STEAM_CONTENT_QR_DONE : STEAM_CONTENT_QR_FAILED,
+				result == STEAM_CONTENT_OFFLINE || result == STEAM_CONTENT_SERVERS ? STEAM_CONTENT_OK : result, NULL);
+			return;
+		}
+		free(response);
+		response = NULL;
+	}
+	sc_log("Steam: the sign-in timed out");
+	qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_SIGN_IN, NULL);
+done:
+	free(response);
+	sc_cm_ops.close(cm);
+}
+
+/* (the sign-in's thread done: the next may start) */
+static void auth_thread_done(int generation)
+{
+	pthread_mutex_lock(&client_lock);
+	if (generation == client.qr_generation)
+		client.qr_running = 0;
+	pthread_mutex_unlock(&client_lock);
+}
+
+/* the device the sign-in is for, as BeginAuthSessionVia* take it */
+static size_t auth_device_details(unsigned char *buffer, size_t capacity)
+{
+	struct pb_writer details;
+
+	pb_writer_init(&details, buffer, capacity);
+	pb_put_string(&details, 1, CLIENT_NAME);
+	/* platform type 1, Steam client: the token then logs on to a CM */
+	pb_put_varint(&details, 2, 1);
+	pb_put_varint(&details, 3, 20);
+	return details.length;
+}
+
 static void *qr_thread(void *context)
 {
 	int generation = (int)(intptr_t)context;
 	struct sc_cm cm;
 	unsigned char body[512], *response = NULL;
-	struct pb_writer writer, details;
+	struct pb_writer writer;
 	unsigned char details_buffer[128];
-	size_t length;
+	size_t length, details_length;
 	int result, eresult;
 	uint64_t client_id;
 	unsigned char request_id[256];
 	size_t request_length;
 	const unsigned char *bytes;
 	char url[STEAM_CONTENT_QR_SIZE];
-	long long end, interval = 5000;
+	long long interval = 5000;
 	float seconds;
-	int reconnects = 0;
 
-	result = sc_cm_connect(&cm, &client.qr_cancel);
+	result = sc_cm_ops.connect(&cm, &client.qr_cancel);
 	if (result != STEAM_CONTENT_OK)
 	{
 		qr_set(generation, STEAM_CONTENT_QR_FAILED, result, NULL);
 		goto done;
 	}
-	pb_writer_init(&details, details_buffer, sizeof(details_buffer));
-	pb_put_string(&details, 1, CLIENT_NAME);
-	/* platform type 1, Steam client: the token then logs on to a CM */
-	pb_put_varint(&details, 2, 1);
-	pb_put_varint(&details, 3, 20);
+	details_length = auth_device_details(details_buffer, sizeof(details_buffer));
 	pb_writer_init(&writer, body, sizeof(body));
 	pb_put_string(&writer, 1, CLIENT_NAME);
 	pb_put_varint(&writer, 2, 1);
-	pb_put_bytes(&writer, 3, details.data, details.length);
+	pb_put_bytes(&writer, 3, details_buffer, details_length);
 	pb_put_string(&writer, 4, "Client");
-	if (!sc_cm_call(&cm, "Authentication.BeginAuthSessionViaQR#1", body, writer.length, 0, &response, &length,
+	if (!sc_cm_ops.call(&cm, "Authentication.BeginAuthSessionViaQR#1", body, writer.length, 0, &response, &length,
 		&eresult) || eresult != SC_RESULT_OK)
 	{
 		qr_set(generation, STEAM_CONTENT_QR_FAILED, steam_content_error_from_result(STEAM_CONTENT_STEP_CONNECT,
@@ -618,120 +847,211 @@ static void *qr_thread(void *context)
 	response = NULL;
 	qr_set(generation, STEAM_CONTENT_QR_WAITING, STEAM_CONTENT_OK, url);
 	sc_log("Steam: the sign-in QR is ready");
-	end = sc_milliseconds() + STEAM_CONTENT_SIGN_IN_TIMEOUT;
-	while (sc_milliseconds() < end)
-	{
-		struct sc_message message;
-		long long wake = sc_milliseconds() + interval;
-		char token[2048], account[128];
-
-		/* (the CM's own messages read while waiting) */
-		while (sc_milliseconds() < wake && !client.qr_cancel)
-		{
-			if (sc_cm_receive(&cm, &message, 250) < 0)
-				break;
-		}
-		if (client.qr_cancel)
-		{
-			qr_set(generation, STEAM_CONTENT_QR_IDLE, STEAM_CONTENT_CANCELLED, NULL);
-			goto done;
-		}
-		pb_writer_init(&writer, body, sizeof(body));
-		pb_put_varint(&writer, 1, client_id);
-		pb_put_bytes(&writer, 2, request_id, request_length);
-		if (!sc_cm_call(&cm, "Authentication.PollAuthSessionStatus#1", body, writer.length, 0, &response, &length,
-			&eresult))
-		{
-			/* (a CM closes a connection that hasn't logged on after a minute or
-			so: the sign-in itself lives on at Steam, polled from another) */
-			sc_cm_close(&cm);
-			result = sc_cm_connect(&cm, &client.qr_cancel);
-			if (result == STEAM_CONTENT_OK && ++reconnects <= 20)
-				continue;
-			qr_set(generation, STEAM_CONTENT_QR_FAILED, result == STEAM_CONTENT_OK ? STEAM_CONTENT_FAILED : result,
-				NULL);
-			goto done;
-		}
-		if (eresult != SC_RESULT_OK)
-		{
-			/* (the QR expired or was refused on the phone) */
-			qr_set(generation, STEAM_CONTENT_QR_FAILED, steam_content_error_from_result(STEAM_CONTENT_STEP_LOGON,
-				eresult) == STEAM_CONTENT_OFFLINE ? STEAM_CONTENT_OFFLINE : STEAM_CONTENT_FAILED, NULL);
-			goto done;
-		}
-		if (pb_get_number(response, length, 1, 0))
-			client_id = pb_get_number(response, length, 1, 0);
-		if (pb_get_string(response, length, 2, url, sizeof(url)) && url[0])
-			qr_set(generation, STEAM_CONTENT_QR_WAITING, STEAM_CONTENT_OK, url);
-		if (pb_get_number(response, length, 5, 0))
-		{
-			pthread_mutex_lock(&client_lock);
-			if (generation == client.qr_generation && client.qr_state == STEAM_CONTENT_QR_WAITING)
-				client.qr_state = STEAM_CONTENT_QR_SCANNED;
-			pthread_mutex_unlock(&client_lock);
-		}
-		if (pb_get_string(response, length, 3, token, sizeof(token)) && token[0] &&
-			pb_get_string(response, length, 6, account, sizeof(account)) && account[0])
-		{
-			struct sign_in sign_in, old;
-			int written;
-
-			free(response);
-			response = NULL;
-			memset(&sign_in, 0, sizeof(sign_in));
-			snprintf(sign_in.account, sizeof(sign_in.account), "%s", account);
-			snprintf(sign_in.token, sizeof(sign_in.token), "%s", token);
-			memset(token, 0, sizeof(token));
-			pthread_mutex_lock(&client_lock);
-			/* (the install's LoginID kept when one is stored; else a new one) */
-			sign_in_read(&old);
-			sign_in.login_id = old.login_id ? old.login_id : new_login_id();
-			written = sign_in_write(&sign_in);
-			memset(&old, 0, sizeof(old));
-			client.linked = written;
-			client.persona[0] = 0;
-			/* (a new token: the worker's kept connection closed, the renewal
-			asked for again; a refused logon's rest still waited out, as the
-			new sign-in is fine) */
-			client.session_drop = 1;
-			client.token_worked = 0;
-			client.renewed_at = 0;
-			if (logon_resting())
-				client.logon_rest_error = STEAM_CONTENT_SERVERS;
-			pthread_mutex_unlock(&client_lock);
-			memset(&sign_in, 0, sizeof(sign_in));
-			sc_cm_close(&cm);
-			if (!written)
-			{
-				sc_log("Steam: the sign-in file could not be written");
-				qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_FAILED, NULL);
-				goto done_closed;
-			}
-			sc_log("Steam: signed in by QR");
-			/* (logged on once: the name to show, and the sign-in checked. A
-			refused logon here is Steam's rest after many logons, the new
-			token being good: signed in, the next download waits it out) */
-			result = log_on(&cm, &client.qr_cancel, 1);
-			if (result == STEAM_CONTENT_OK)
-				sc_cm_ops.close(&cm);
-			qr_set(generation, result == STEAM_CONTENT_OK || result == STEAM_CONTENT_OFFLINE ||
-				result == STEAM_CONTENT_SERVERS ? STEAM_CONTENT_QR_DONE : STEAM_CONTENT_QR_FAILED,
-				result == STEAM_CONTENT_OFFLINE || result == STEAM_CONTENT_SERVERS ? STEAM_CONTENT_OK : result, NULL);
-			goto done_closed;
-		}
-		free(response);
-		response = NULL;
-	}
-	sc_log("Steam: the sign-in QR timed out");
-	qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_SIGN_IN, NULL);
+	auth_wait(generation, &cm, client_id, 0, request_id, request_length, interval);
+	auth_thread_done(generation);
+	return NULL;
 done:
 	free(response);
-	sc_cm_close(&cm);
-done_closed:
+	sc_cm_ops.close(&cm);
+	auth_thread_done(generation);
+	return NULL;
+}
+
+/* (Mbed TLS's random numbers, for the password's padding) */
+static int password_random(void *context, unsigned char *out, size_t length)
+{
+	(void)context;
+	return sc_random(out, length) ? 0 : -1;
+}
+
+/* the password encrypted with Steam's key (its modulus and exponent in
+hex, RSA PKCS#1 v1.5) and put in base64, as BeginAuthSessionViaCredentials
+takes it: 1 done. The password itself is wiped by the caller */
+int sc_password_encrypt(const char *modulus, const char *exponent, const char *password, char *out, size_t size)
+{
+	mbedtls_rsa_context rsa;
+	mbedtls_mpi n, e;
+	unsigned char cipher[1024];
+	size_t written = 0, key_length;
+	int ok = 0;
+
+	if (!out || size == 0)
+		return 0;
+	out[0] = 0;
+	mbedtls_rsa_init(&rsa);
+	mbedtls_mpi_init(&n);
+	mbedtls_mpi_init(&e);
+	if (mbedtls_mpi_read_string(&n, 16, modulus) == 0 && mbedtls_mpi_read_string(&e, 16, exponent) == 0 &&
+		mbedtls_rsa_import(&rsa, &n, NULL, NULL, NULL, &e) == 0 && mbedtls_rsa_complete(&rsa) == 0 &&
+		mbedtls_rsa_check_pubkey(&rsa) == 0)
+	{
+		key_length = mbedtls_rsa_get_len(&rsa);
+		if (key_length <= sizeof(cipher) && strlen(password) + 11 <= key_length &&
+			mbedtls_rsa_pkcs1_encrypt(&rsa, password_random, NULL, strlen(password),
+				(const unsigned char *)password, cipher) == 0 &&
+			mbedtls_base64_encode((unsigned char *)out, size, &written, cipher, key_length) == 0)
+		{
+			ok = 1;
+		}
+	}
+	if (!ok)
+		out[0] = 0;
+	mbedtls_platform_zeroize(cipher, sizeof(cipher));
+	mbedtls_mpi_free(&n);
+	mbedtls_mpi_free(&e);
+	mbedtls_rsa_free(&rsa);
+	return ok;
+}
+
+/* the player's word for a refused BeginAuthSessionViaCredentials */
+static int password_error(int eresult)
+{
+	if (eresult == SC_RESULT_INVALID_PASSWORD || eresult == SC_RESULT_ACCOUNT_NOT_FOUND ||
+		eresult == SC_RESULT_ACCESS_DENIED)
+	{
+		return STEAM_CONTENT_WRONG_PASSWORD;
+	}
+	if (eresult == SC_RESULT_RATE_LIMIT || eresult == SC_RESULT_LOGON_THROTTLE)
+		return STEAM_CONTENT_TOO_MANY;
+	return steam_content_error_from_result(STEAM_CONTENT_STEP_CONNECT, eresult) == STEAM_CONTENT_OFFLINE &&
+		(eresult == 0 || eresult == SC_RESULT_NO_CONNECTION || eresult == SC_RESULT_TIMEOUT ||
+		eresult == SC_RESULT_SERVICE_UNAVAILABLE || eresult == SC_RESULT_TRY_ANOTHER_CM) ?
+		STEAM_CONTENT_OFFLINE : STEAM_CONTENT_FAILED;
+}
+
+static void *password_thread(void *context)
+{
+	int generation = (int)(intptr_t)context;
+	struct sc_cm cm;
+	unsigned char body[2048], *response = NULL;
+	struct pb_writer writer;
+	unsigned char details_buffer[128];
+	size_t length = 0, details_length, request_length;
+	int result, eresult, kind = STEAM_CONTENT_CODE_NONE, confirm = 0, open_door = 0;
+	uint64_t client_id, steamid, timestamp;
+	unsigned char request_id[256];
+	const unsigned char *bytes;
+	char account[128], password[256], modulus[1100], exponent[32], encrypted[1400];
+	long long interval = 5000;
+	float seconds;
+
+	/* (the password out of the shared place at once, wiped there) */
+	pthread_mutex_lock(&client_lock);
+	snprintf(account, sizeof(account), "%s", client.password_account);
+	snprintf(password, sizeof(password), "%s", client.password);
+	mbedtls_platform_zeroize(client.password, sizeof(client.password));
+	mbedtls_platform_zeroize(client.password_account, sizeof(client.password_account));
+	pthread_mutex_unlock(&client_lock);
+	encrypted[0] = 0;
+	result = sc_cm_ops.connect(&cm, &client.qr_cancel);
+	if (result != STEAM_CONTENT_OK)
+	{
+		mbedtls_platform_zeroize(password, sizeof(password));
+		qr_set(generation, STEAM_CONTENT_QR_FAILED, result, NULL);
+		goto done;
+	}
+	pb_writer_init(&writer, body, sizeof(body));
+	pb_put_string(&writer, 1, account);
+	if (!sc_cm_ops.call(&cm, "Authentication.GetPasswordRSAPublicKey#1", body, writer.length, 0, &response, &length,
+		&eresult) || eresult != SC_RESULT_OK || !pb_get_string(response, length, 1, modulus, sizeof(modulus)) ||
+		!pb_get_string(response, length, 2, exponent, sizeof(exponent)))
+	{
+		mbedtls_platform_zeroize(password, sizeof(password));
+		sc_log("Steam: Steam's password key was not given (EResult %d)", response ? eresult : 0);
+		qr_set(generation, STEAM_CONTENT_QR_FAILED, response ? password_error(eresult) : STEAM_CONTENT_OFFLINE, NULL);
+		goto done;
+	}
+	timestamp = pb_get_number(response, length, 3, 0);
+	free(response);
+	response = NULL;
+	result = sc_password_encrypt(modulus, exponent, password, encrypted, sizeof(encrypted));
+	mbedtls_platform_zeroize(password, sizeof(password));
+	if (!result)
+	{
+		sc_log("Steam: the password could not be encrypted with Steam's key");
+		qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_FAILED, NULL);
+		goto done;
+	}
+	details_length = auth_device_details(details_buffer, sizeof(details_buffer));
+	pb_writer_init(&writer, body, sizeof(body));
+	pb_put_string(&writer, 1, CLIENT_NAME);
+	pb_put_string(&writer, 2, account);
+	pb_put_string(&writer, 3, encrypted);
+	pb_put_varint(&writer, 4, timestamp);
+	pb_put_varint(&writer, 5, 1);
+	pb_put_varint(&writer, 6, 1);
+	/* (ESessionPersistence 1: persistent, as the QR's) */
+	pb_put_varint(&writer, 7, 1);
+	pb_put_string(&writer, 8, "Client");
+	pb_put_bytes(&writer, 9, details_buffer, details_length);
+	mbedtls_platform_zeroize(encrypted, sizeof(encrypted));
+	result = sc_cm_ops.call(&cm, "Authentication.BeginAuthSessionViaCredentials#1", body, writer.length, 0, &response,
+		&length, &eresult);
+	mbedtls_platform_zeroize(body, sizeof(body));
+	if (!result || eresult != SC_RESULT_OK)
+	{
+		sc_log("Steam: the password sign-in was refused (EResult %d)", result ? eresult : 0);
+		qr_set(generation, STEAM_CONTENT_QR_FAILED, result ? password_error(eresult) : STEAM_CONTENT_OFFLINE, NULL);
+		goto done;
+	}
+	client_id = pb_get_number(response, length, 1, 0);
+	steamid = pb_get_number(response, length, 5, 0);
+	if (!pb_get_bytes(response, length, 2, &bytes, &request_length) || request_length > sizeof(request_id) ||
+		!client_id || !steamid)
+	{
+		qr_set(generation, STEAM_CONTENT_QR_FAILED, STEAM_CONTENT_FAILED, NULL);
+		goto done;
+	}
+	memcpy(request_id, bytes, request_length);
+	{
+		uint32_t raw = (uint32_t)pb_get_number(response, length, 3, 0);
+
+		memcpy(&seconds, &raw, sizeof(seconds));
+		if (seconds >= 1.0f && seconds <= 30.0f)
+			interval = (long long)(seconds * 1000.0f);
+	}
+	/* (what Steam Guard takes: allowed_confirmations' types. The app's code
+	ahead of the email's; an approval in the app or an email polled for) */
+	{
+		struct pb_reader reader;
+		struct pb_field field;
+
+		pb_reader_init(&reader, response, length);
+		while (pb_next(&reader, &field) > 0)
+		{
+			uint64_t type;
+
+			if (field.number != 4 || field.wire != PB_BYTES)
+				continue;
+			type = pb_get_number(field.data, field.length, 1, 0);
+			if (type == 3)
+				kind = STEAM_CONTENT_CODE_APP;
+			else if (type == 2 && kind != STEAM_CONTENT_CODE_APP)
+				kind = STEAM_CONTENT_CODE_EMAIL;
+			else if (type == 4 || type == 5)
+				confirm = 1;
+			else if (type == 1)
+				open_door = 1;
+		}
+	}
+	free(response);
+	response = NULL;
 	pthread_mutex_lock(&client_lock);
 	if (generation == client.qr_generation)
-		client.qr_running = 0;
+		client.code_kind = kind;
 	pthread_mutex_unlock(&client_lock);
+	sc_log("Steam: the password sign-in waits for %s", kind == STEAM_CONTENT_CODE_APP ? "the Steam app's code" :
+		kind == STEAM_CONTENT_CODE_EMAIL ? "the emailed code" : confirm ? "an approval" : "Steam");
+	qr_set(generation, kind ? STEAM_CONTENT_QR_CODE : confirm && !open_door ? STEAM_CONTENT_QR_SCANNED :
+		STEAM_CONTENT_QR_STARTING, STEAM_CONTENT_OK, NULL);
+	auth_wait(generation, &cm, client_id, steamid, request_id, request_length, interval);
+	auth_thread_done(generation);
+	return NULL;
+done:
+	mbedtls_platform_zeroize(account, sizeof(account));
+	free(response);
+	sc_cm_ops.close(&cm);
+	auth_thread_done(generation);
 	return NULL;
 }
 
@@ -753,6 +1073,8 @@ struct download
 	struct depot_want depot;
 	/* a depot's: each file already whole in the install folder, left there */
 	unsigned char *in_install;
+	/* a depot's check: the wanted files' bytes already in place */
+	unsigned long long check_have;
 	/* where it is put together, and where it goes once whole */
 	char folder[STEAM_CONTENT_PATH_SIZE + 64];
 	char final_folder[STEAM_CONTENT_PATH_SIZE + 64];
@@ -892,16 +1214,31 @@ static int file_path(const struct download *download, const struct sc_file *file
 	return !is_link(path);
 }
 
-/* a depot's file's path in the install folder, checked as file_path's is */
+static int part_of(const char *name, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count);
+
+/* a depot's file's path in the install folder (placed: its part's target,
+the part's path left off), checked as file_path's is */
 static int install_path(const struct download *download, const struct sc_file *file, char *path, size_t size)
 {
+	const char *base = download->final_folder, *rest = file->name;
 	size_t at;
 
-	if (!sc_name_safe(file->name) || snprintf(path, size, "%s/%s", download->final_folder, file->name) >= (int)size)
+	if (download->depot.placed)
+	{
+		int part = part_of(file->name, download->depot.parts, download->depot.part_count);
+
+		if (part < 0)
+			return 0;
+		base = download->depot.targets[part];
+		rest = file->name + strlen(download->depot.parts[part]);
+		if (!rest[0])
+			return 0;
+	}
+	if (!sc_name_safe(file->name) || snprintf(path, size, "%s/%s", base, rest) >= (int)size)
 		return 0;
-	if (is_link(download->final_folder))
+	if (is_link(base))
 		return 0;
-	for (at = strlen(download->final_folder) + 1; path[at]; at++)
+	for (at = strlen(base) + 1; path[at]; at++)
 	{
 		if (path[at] == '/')
 		{
@@ -941,6 +1278,59 @@ static int name_in_parts(const char *name, const char (*parts)[STEAM_CONTENT_PAR
 			return 1;
 	}
 	return 0;
+}
+
+/* which of parts a manifest's file is under (any case), the part itself
+not counted: its index, else -1 */
+static int part_of(const char *name, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count)
+{
+	int part;
+
+	for (part = 0; part < part_count; part++)
+	{
+		size_t length = strlen(parts[part]), index;
+
+		for (index = 0; index < length && name[index]; index++)
+		{
+			char a = name[index], b = parts[part][index];
+
+			if (a >= 'A' && a <= 'Z')
+				a = (char)(a + 32);
+			if (b >= 'A' && b <= 'Z')
+				b = (char)(b + 32);
+			if (a != b)
+				break;
+		}
+		if (index == length && name[index])
+			return part;
+	}
+	return -1;
+}
+
+/* a depot's manifest cut to what its download wants: the files under its
+parts, and of those (placed) only the ones its keep takes, a folder
+outside the parts never kept */
+static void manifest_keep_wanted(struct sc_manifest *manifest, const struct depot_want *want)
+{
+	int index, kept = 0;
+
+	sc_manifest_keep(manifest, want->parts, want->part_count);
+	if (!want->placed)
+		return;
+	manifest->total = 0;
+	for (index = 0; index < manifest->file_count; index++)
+	{
+		const struct sc_file *file = &manifest->files[index];
+
+		if (part_of(file->name, want->parts, want->part_count) < 0)
+			continue;
+		if (!(file->flags & SC_FILE_DIRECTORY) && want->keep && !want->keep(file->name))
+			continue;
+		manifest->files[kept++] = *file;
+		if (!(file->flags & SC_FILE_DIRECTORY))
+			manifest->total += file->size;
+	}
+	manifest->file_count = kept;
 }
 
 void sc_manifest_keep(struct sc_manifest *manifest, const char (*parts)[STEAM_CONTENT_PART_SIZE], int part_count)
@@ -1682,7 +2072,31 @@ static int download_item(struct download *download, const char *library, char *w
 	}
 	/* (a title's depot: only the files it needs) */
 	if (download->depot.depot)
-		sc_manifest_keep(&download->manifest, download->depot.parts, download->depot.part_count);
+		manifest_keep_wanted(&download->manifest, &download->depot);
+	/* (a check: what is wanted, and how much of it is in place at its size; nothing fetched) */
+	if (download->depot.check)
+	{
+		char installed[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64];
+		struct stat information;
+		int index;
+
+		if (!download_folders(download, library))
+			return STEAM_CONTENT_FAILED;
+		for (index = 0; index < download->manifest.file_count; index++)
+		{
+			const struct sc_file *file = &download->manifest.files[index];
+
+			if (!(file->flags & SC_FILE_DIRECTORY) && install_path(download, file, installed, sizeof(installed)) &&
+				stat(installed, &information) == 0 && (unsigned long long)information.st_size == file->size)
+			{
+				download->check_have += file->size;
+			}
+		}
+		sc_log("Steam: depot %u: %d files wanted, %llu MB, %llu MB of it here", download->depot.depot,
+			download->manifest.file_count, (unsigned long long)(download->manifest.total >> 20),
+			download->check_have >> 20);
+		return STEAM_CONTENT_OK;
+	}
 	return download_content(download, why, why_size);
 }
 
@@ -1783,7 +2197,7 @@ static int download_content(struct download *download, char *why, size_t why_siz
 			needed += had < file->size ? file->size - had : 0;
 		}
 		room = disk_free(download->folder);
-		if (room && room < needed + (64ull << 20))
+		if (room && room < needed + (sc_host.keep_free ? sc_host.keep_free : 64ull << 20))
 		{
 			snprintf(why, why_size, "%llu MB is needed and the disk has %llu MB free", needed >> 20, room >> 20);
 			return STEAM_CONTENT_DISK_FULL;
@@ -2091,6 +2505,9 @@ static void *worker_thread(void *context)
 				item->progress.error = result;
 				if (download && result == STEAM_CONTENT_OK)
 					item->progress.done = item->progress.total = download->manifest.total;
+				/* (a check: what is already in place) */
+				if (download && result == STEAM_CONTENT_OK && depot.check)
+					item->progress.done = download->check_have;
 			}
 			if (result == STEAM_CONTENT_SIGN_IN)
 				client.linked = 0;
@@ -2124,6 +2541,20 @@ int sc_fetch_depot(unsigned depot, const char *const *parts, int part_count, con
 	if (!depot_want_make(&want, depot, parts, part_count, install))
 		return STEAM_CONTENT_FAILED;
 	sc_manifest_keep(manifest, want.parts, want.part_count);
+	return fetch(STEAM_CONTENT_DEPOT_ID(depot), &want, library, key, hosts, host_count, tls, manifest, why, why_size);
+}
+
+static int depot_place_make(struct depot_want *want, unsigned depot, const struct steam_content_place *place);
+
+int sc_fetch_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library,
+	const unsigned char key[32], const char *const *hosts, int host_count, int tls, struct sc_manifest *manifest,
+	char *why, size_t why_size)
+{
+	struct depot_want want;
+
+	if (!depot_place_make(&want, depot, place))
+		return STEAM_CONTENT_FAILED;
+	manifest_keep_wanted(manifest, &want);
 	return fetch(STEAM_CONTENT_DEPOT_ID(depot), &want, library, key, hosts, host_count, tls, manifest, why, why_size);
 }
 
@@ -2200,7 +2631,8 @@ int steam_content_linked(char *persona, int size)
 	return linked;
 }
 
-void steam_content_sign_in_qr(void)
+/* a sign-in's thread started, the one before it ended */
+static void sign_in_start(void *(*thread_main)(void *), const char *account, const char *password)
 {
 	pthread_t thread;
 	int generation;
@@ -2212,6 +2644,8 @@ void steam_content_sign_in_qr(void)
 	client.qr_state = STEAM_CONTENT_QR_STARTING;
 	client.qr_error = STEAM_CONTENT_OK;
 	client.qr_text[0] = 0;
+	client.code_kind = STEAM_CONTENT_CODE_NONE;
+	mbedtls_platform_zeroize(client.code, sizeof(client.code));
 	pthread_mutex_unlock(&client_lock);
 	/* (the old thread sees the cancel within a quarter second) */
 	{
@@ -2230,17 +2664,73 @@ void steam_content_sign_in_qr(void)
 	pthread_mutex_lock(&client_lock);
 	client.qr_cancel = 0;
 	client.qr_running = 1;
+	snprintf(client.password_account, sizeof(client.password_account), "%s", account ? account : "");
+	snprintf(client.password, sizeof(client.password), "%s", password ? password : "");
 	pthread_mutex_unlock(&client_lock);
-	if (pthread_create(&thread, NULL, qr_thread, (void *)(intptr_t)generation) == 0)
+	if (pthread_create(&thread, NULL, thread_main, (void *)(intptr_t)generation) == 0)
 		pthread_detach(thread);
 	else
 	{
 		pthread_mutex_lock(&client_lock);
+		mbedtls_platform_zeroize(client.password, sizeof(client.password));
 		client.qr_running = 0;
 		client.qr_state = STEAM_CONTENT_QR_FAILED;
 		client.qr_error = STEAM_CONTENT_FAILED;
 		pthread_mutex_unlock(&client_lock);
 	}
+}
+
+void steam_content_sign_in_qr(void)
+{
+	sign_in_start(qr_thread, NULL, NULL);
+}
+
+void steam_content_sign_in_password(const char *account, const char *password)
+{
+	if (!account || !account[0] || !password || !password[0] || strlen(account) >= sizeof(client.password_account) ||
+		strlen(password) >= sizeof(client.password))
+	{
+		pthread_mutex_lock(&client_lock);
+		client.qr_generation++;
+		client.qr_state = STEAM_CONTENT_QR_FAILED;
+		client.qr_error = STEAM_CONTENT_WRONG_PASSWORD;
+		pthread_mutex_unlock(&client_lock);
+		return;
+	}
+	sc_log("Steam: a sign-in with a password started");
+	sign_in_start(password_thread, account, password);
+}
+
+int steam_content_sign_in_code_kind(void)
+{
+	int kind;
+
+	pthread_mutex_lock(&client_lock);
+	kind = client.qr_state == STEAM_CONTENT_QR_CODE ? client.code_kind : STEAM_CONTENT_CODE_NONE;
+	pthread_mutex_unlock(&client_lock);
+	return kind;
+}
+
+void steam_content_sign_in_code(const char *code)
+{
+	char clean[sizeof(client.code)];
+	size_t length = 0;
+
+	/* (Steam Guard's codes: letters and digits, five of them; spaces dropped) */
+	for (; code && *code && length < sizeof(clean) - 1; code++)
+	{
+		if ((*code >= '0' && *code <= '9') || (*code >= 'A' && *code <= 'Z') || (*code >= 'a' && *code <= 'z'))
+			clean[length++] = (char)(*code >= 'a' && *code <= 'z' ? *code - 32 : *code);
+	}
+	clean[length] = 0;
+	pthread_mutex_lock(&client_lock);
+	if (client.qr_state == STEAM_CONTENT_QR_CODE && length)
+	{
+		snprintf(client.code, sizeof(client.code), "%s", clean);
+		client.qr_error = STEAM_CONTENT_OK;
+	}
+	pthread_mutex_unlock(&client_lock);
+	mbedtls_platform_zeroize(clean, sizeof(clean));
 }
 
 int steam_content_sign_in_poll(char *qr_text, int size, int *error)
@@ -2265,6 +2755,9 @@ void steam_content_sign_in_cancel(void)
 	client.qr_generation++;
 	client.qr_state = STEAM_CONTENT_QR_IDLE;
 	client.qr_text[0] = 0;
+	client.code_kind = STEAM_CONTENT_CODE_NONE;
+	mbedtls_platform_zeroize(client.code, sizeof(client.code));
+	mbedtls_platform_zeroize(client.password, sizeof(client.password));
 	pthread_mutex_unlock(&client_lock);
 }
 
@@ -2391,6 +2884,54 @@ int steam_content_get_depot(unsigned depot, const char *const *parts, int part_c
 	return get(STEAM_CONTENT_DEPOT_ID(depot), library, &want);
 }
 
+/* a placed depot's wish: 0 when a part or target is bad (a target is a
+whole path, with no ".." and no link checked here: install_path checks) */
+static int depot_place_make(struct depot_want *want, unsigned depot, const struct steam_content_place *place)
+{
+	int index;
+
+	if (!place || !place->parts || !place->targets || place->count <= 0 ||
+		!depot_want_make(want, depot, place->parts, place->count, "placed"))
+	{
+		return 0;
+	}
+	for (index = 0; index < place->count; index++)
+	{
+		const char *target = place->targets[index];
+		size_t length = strlen(want->parts[index]);
+
+		if (!length || want->parts[index][length - 1] != '/' || !target || target[0] != '/' ||
+			strlen(target) >= sizeof(want->targets[0]) || strstr(target, "/../") ||
+			(strlen(target) >= 3 && !strcmp(target + strlen(target) - 3, "/..")))
+		{
+			return 0;
+		}
+		snprintf(want->targets[index], sizeof(want->targets[0]), "%s", target);
+	}
+	want->placed = 1;
+	want->keep = place->keep;
+	return 1;
+}
+
+int steam_content_get_depot_placed(unsigned depot, const struct steam_content_place *place, const char *library)
+{
+	struct depot_want want;
+
+	if (!depot_place_make(&want, depot, place))
+		return 0;
+	return get(STEAM_CONTENT_DEPOT_ID(depot), library, &want);
+}
+
+int steam_content_check_depot(unsigned depot, const struct steam_content_place *place, const char *library)
+{
+	struct depot_want want;
+
+	if (!depot_place_make(&want, depot, place))
+		return 0;
+	want.check = 1;
+	return get(STEAM_CONTENT_CHECK_ID(depot), library, &want);
+}
+
 int steam_content_logon_rest(void)
 {
 	int minutes;
@@ -2513,7 +3054,10 @@ void steam_content_sign_out(void)
 		free(old);
 		old = NULL;
 	}
-	if (old && old->account[0])
+	/* (the store's entry only when this sign-in is there: a sign-in kept in
+	its file alone - a test tool's, file_only - leaves the store's, which
+	may be another program's sign-in to the same account) */
+	if (old && old->account[0] && old->in_store)
 		sc_secret_delete(old->account);
 	if (sign_in_path(path, sizeof(path)))
 		remove_file(path);

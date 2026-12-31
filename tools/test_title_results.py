@@ -1,5 +1,5 @@
 """Tests a Halo 2 or Halo 3 game's full results document
-(port/linux/game/halo2/title_results.c, docs/delta/title-results.md)
+(port/linux/game/titles/title_results.c, docs/delta/title-results.md)
 through port/linux/tests/title_results_test.c: JSON that parses, with every
 part the services keep (the game, its variant, teams, machines, each
 player's statistics, medals, weapons and versus, the events with where they
@@ -23,7 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [ROOT / "port" / "linux" / "tests" / "title_results_test.c",
-           ROOT / "port" / "linux" / "game" / "halo2" / "title_results.c"]
+           ROOT / "port" / "linux" / "game" / "titles" / "title_results.c"]
 REGISTRY = ROOT / "docs" / "delta" / "registry.json"
 
 
@@ -93,6 +93,21 @@ def test_events_past_room(cases):
     doc = cases["full_events"]
     assert len(doc["events"]) == 4000
     assert doc["limits"]["dropped"] == 5
+
+
+def test_own_result(cases):
+    own, full = cases["own"], cases["full"]
+    assert own["version"] == 1 and own["kind"] == "own" and own["title"] == full["title"]
+    assert own["reporter"] == {"slots": [1]}
+    assert own["game"]["map"] == full["game"]["map"] and own["game"]["ended"] == full["game"]["ended"]
+    # (the scoreboard alone, every line the host's has, nothing more)
+    keys = {"slot", "name", "team", "bot", "quit", "place", "score", "kills", "deaths", "assists", "betrayals",
+            "suicides"}
+    assert [set(player) for player in own["players"]] == [keys] * len(full["players"])
+    for mine, host in zip(own["players"], full["players"]):
+        assert {key: mine[key] for key in keys - {"slot"}} == {key: host[key] for key in keys - {"slot"}}
+    assert [{"team": t["team"], "place": t["place"], "score": t["score"]} for t in full["teams"]] == own["teams"]
+    assert not {"events", "machines", "weapons", "server", "positions"} & set(own)
 
 
 def test_halo3_members(cases):

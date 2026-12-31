@@ -14,7 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 /* ---------- headers */
 
 #include "h3_sky_cards.h"
-#include "../halo2/h3_cache.h"
+#include "../halo3/h3_cache.h"
 
 #include <stdlib.h>
 #include <string.h>

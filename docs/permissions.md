@@ -28,6 +28,7 @@ permissions are kept on file and can be shown on request.
 | Joeveno | Favela Gulch, ported as a Halo map | With credit; his art keeps its own terms | 2026-10-30 |
 | SlappyThePirate | grifball.map (Grifball Beta, 2011) and the assets from it | With credit; hosted on our site, not in git | 2026-10-16 |
 | DKrumpp | HD controller buttons: the original Xbox (Duke), PlayStation and Switch buttons (`port/assets/buttons_hd`) | Used with permission, credit DKrumpp; not under our GPL | 2026-11-13 |
+| chester (chestahh) | His Xbox 360 and Xbox Slim controller button redraws from OpenCE (`port/assets/buttons_360`) | Relicensed by him to GPL-3.0, with credit | 2026-12-22 |
 | Marshall Kirk McKusick | The BSD Daemon, as the FreeBSD platform icon | With his notice: "BSD Daemon used with permission," linked to [his copyright page](http://www.mckusick.com/copyright.html) | 2026-11-11 |
 
 ## Used under their own licenses
@@ -76,13 +77,13 @@ authors.
   from what it shows Halo 2 does. None of its code is in this repository.
 - **Xenia** (Ben Vanik and contributors), BSD-3-Clause: Project Ark's Halo 3
   reads the Xbox 360's tiled textures with a restatement of Xenia's
-  `GetTiledOffset2D` (`port/linux/game/halo2/h3_x360.c`, `tiled_offset`); its
+  `GetTiledOffset2D` (`port/linux/game/halo3/h3_x360.c`, `tiled_offset`); its
   notice is there and the license's full text is
   [LICENSES/BSD-3-Clause-Xenia.txt](../LICENSES/BSD-3-Clause-Xenia.txt).
 - **Assembly** (XboxChaos, GPL-3.0): the public Halo 3 plugin layouts
   (field offsets and sizes) are Project Ark's Halo 3 data-format map,
   checked against the player's own maps. `tools/h3_x360_tables.py` reads them
-  into `port/linux/game/halo2/h3_x360_tags.inc` (offsets, sizes, kinds, the places of flag bits and enum numbers only);
+  into `port/linux/game/halo3/h3_x360_tags.inc` (offsets, sizes, kinds, the places of flag bits and enum numbers only);
   `tools/tag_diff.py` reads the Halo 2 and Halo 3 plugins at run time to
   compare the same map's Xbox (or 360) and MCC tags field by field;
   none of Assembly's code or text is in this tree.

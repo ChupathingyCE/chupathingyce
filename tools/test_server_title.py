@@ -174,7 +174,7 @@ def test_the_halo2_modes_other_settings_are_registered():
         entry = config.index('{ "%s",' % name)
         assert config.rindex("#if defined(HALO_HALO2)", 0, entry) > config.rindex("#endif", 0, entry), name
         assert "_platform_when_used" in config[entry:config.index("},", entry)], name
-    for folder in ("halo2",):
+    for folder in ("halo2", "halo3", "titles"):
         game = ROOT / "port/linux/game" / folder
         code = "".join(path.read_text(encoding="utf-8", errors="replace") for path in game.glob("*.c"))
         for old in ("graphics.h2_", "menus.player_models"):
@@ -196,7 +196,7 @@ def test_the_quick_start_covers_halo2_and_halo3_servers():
 def test_the_halo2_server_has_the_stick_clicks_the_loading_screen_asks():
     # (Halo 3's loading screen's date egg, h3_loading_ui.inc: the game's is
     # xinput_sdl.c's, which a server doesn't link)
-    loading = (ROOT / "port" / "linux" / "game" / "halo2" / "h3_loading_ui.inc").read_text(encoding="utf-8")
+    loading = (ROOT / "port" / "linux" / "game" / "halo3" / "h3_loading_ui.inc").read_text(encoding="utf-8")
     server_input = (ROOT / "port" / "common" / "server" / "host" / "server_input.c").read_text(encoding="utf-8")
     if "halo_stick_clicks_held()" not in loading:
         pytest.skip("the loading screen asks no stick clicks")
