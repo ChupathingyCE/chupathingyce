@@ -3141,7 +3141,11 @@ void damage_get_network_state(
 /* kills the object as falling damage does (an act of god), but credited to a
 player, so that the kill counts in the game's scores: the network tests'
 (port/linux/game/network_test.c) and, in every build, the host's kills for
-a player (network_damage_host_kill_for_player: Bomb's goal blast) */
+a player (network_damage_host_kill_for_player: Bomb's goal blast).
+  With no player (NONE) the kill is no one's, the owner left as
+damage_data_new sets it: a Halo 2 machine's crush (h2_machine_riders.c),
+whose damage Halo 2 credits to the machine's own owner, which a level's
+machine does not have (#4868: player_get(NONE) halted the game) */
 void damage_kill_object_for_player(
 	long object_index,
 	long player_index)
@@ -3150,7 +3154,6 @@ void damage_kill_object_for_player(
 		&scenario_get_game_globals()->falling_damage,
 		0,
 		struct game_globals_falling_damage);
-	struct player_datum *player = player_get(player_index);
 	struct damage_data damage;
 
 	if (falling_damage->falling_damage.index == NONE)
@@ -3158,9 +3161,14 @@ void damage_kill_object_for_player(
 	damage_data_new(&damage, falling_damage->falling_damage.index);
 	damage.scale = 1.f;
 	SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
-	damage.owner_player_index = player_index;
-	damage.owner_object_index = player->unit_index;
-	damage.owner_team_index = (short)player->team_index;
+	if (player_index != NONE)
+	{
+		struct player_datum *player = player_get(player_index);
+
+		damage.owner_player_index = player_index;
+		damage.owner_object_index = player->unit_index;
+		damage.owner_team_index = (short)player->team_index;
+	}
 	object_cause_damage(&damage, object_index, NONE, NONE, NONE, NULL);
 }
 
