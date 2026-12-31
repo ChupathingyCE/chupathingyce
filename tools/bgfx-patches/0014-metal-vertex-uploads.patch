@@ -1,10 +1,12 @@
 diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 --- a/src/renderer_mtl.cpp
 +++ b/src/renderer_mtl.cpp
-@@ -4498,12 +4498,54 @@
- 			endBlitEncoding();
- 		}
+@@ -4547,6 +4547,50 @@
+ 			}
  
+ 			endBlitEncoding();
++		}
++
 +		// Consecutive small vertex updates share one CPU-visible upload buffer.
 +		// Never overwrite a submitted range. Retire the slab with its blits,
 +		// through the same deferred release queue as individual uploads.
@@ -15,6 +17,13 @@ diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 +		{
 +			const uint32_t capacity = 256 * 1024;
 +			if (0 == _size || _size > capacity / 2)
++			{
++				return false;
++			}
++
++			// Only GPUs with memory of their own (AMD in Intel Macs) gain from it.
++			// Apple silicon and Intel's integrated GPUs keep one buffer an upload.
++			if (m_device->hasUnifiedMemory() )
 +			{
 +				return false;
 +			}
@@ -40,11 +49,10 @@ diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 +			m_blitCommandEncoder->copyFromBuffer(m_vertexUpload, m_vertexUsed, _dst, _offset, _size);
 +			m_vertexUsed += bx::strideAlign(_size, 16);
 +			return true;
-+		}
-+
+ 		}
+ 
  		void endBlitEncoding()
- 		{
- 			if (NULL != m_blitCommandEncoder)
+@@ -4555,6 +4599,11 @@
  			{
  				m_blitCommandEncoder->endEncoding();
  				MTL_RELEASE_I(m_blitCommandEncoder);
@@ -56,15 +64,15 @@ diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
  			}
  		}
  
-@@ -5124,6 +5166,11 @@
- 	void BufferMtl::update(uint32_t _offset, uint32_t _size, void* _data, bool _discard)
+@@ -5192,6 +5241,11 @@
  	{
  		MTL::BlitCommandEncoder* bce = s_renderMtl->getBlitCommandEncoder();
-+
+ 
 +		if (m_vertex && s_renderMtl->stageVertices(m_ptr, _offset, _data, _size))
 +		{
 +			return;
 +		}
- 
++
  		if (!m_vertex
  		&&  !_discard)
+ 		{
