@@ -1809,6 +1809,9 @@ void mpbots_log_game_over(void)
 
 	if (!player_data || !player_data->valid)
 		return;
+	/* (the teams' scores as the scoreboard has them, first) */
+	if (game_engine_has_teams())
+		platform_log("game over: red %ld, blue %ld", game_engine_get_team_score(0), game_engine_get_team_score(1));
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{
