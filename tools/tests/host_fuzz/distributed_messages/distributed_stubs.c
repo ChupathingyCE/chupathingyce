@@ -633,10 +633,14 @@ float game_mode_jump_multiplier(void);
 float game_mode_jump_multiplier(void) { return 0.0f; }
 float object_get_maximum_body_vitality(void);
 float object_get_maximum_body_vitality(void) { return 0.0f; }
+float weapon_get_zoom_magnification(void);
+float weapon_get_zoom_magnification(void) { return 1.0f; }
 long halo_linux_fopen(void);
 long halo_linux_fopen(void) { return 0; }
 long halo_linux_fprintf(void);
 long halo_linux_fprintf(void) { return 0; }
+long halo_linux_vfprintf(void);
+long halo_linux_vfprintf(void) { return 0; }
 long global_network_game_client_get(void);
 long global_network_game_client_get(void) { return 0; }
 long global_network_game_server_get(void);

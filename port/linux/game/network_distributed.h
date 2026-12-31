@@ -207,18 +207,27 @@ enum
 /* how far part of an error is closed rather than jumped (world units): the
 host's copy of a client's own player's unit or vehicle, and a client's copy
 of the host's units and objects, which it moves half of the way there each
-tick, drawn as it goes; further, it is put there, drawn gliding
-(network_objects_reconcile). Later Halo engines do the same. */
+tick, drawn as it goes (seven eighths of it in 100 ms, the time Quake III
+and Source smooth a prediction's error over); further, it is put there,
+drawn gliding (network_objects_reconcile). A client's copies are only seen:
+each glides the errors it met in our tests but once in 10,000 corrections,
+so that what the network does glides and only a respawn or a teleporter's
+jump does not. The host's copy of a client's player is what every machine
+is told and what hits are checked against, so it glides only what it met 99
+times in 100, and is put where the client says otherwise (its vehicle's
+too, from a scripted drive: debug.network_test_vehicle). A quarter rounded
+up (NETCODE.md, "Corrections"). */
 #define HOST_BLEND_DISTANCE 0.25f
-#define HOST_VEHICLE_BLEND_DISTANCE 0.5f
-#define REMOTE_BLEND_DISTANCE 1.0f
+#define HOST_VEHICLE_BLEND_DISTANCE 0.25f
+#define REMOTE_BLEND_DISTANCE 1.25f
 /* world units: how far a remote unit may be from where the host says
 before it is put there, and how far from the origin a unit can be (the
 world's, as the camera that follows it has it: observer.c's
 valid_world_real) */
 #define REMOTE_CORRECTION_TOLERANCE 0.05f
 #define UNIT_WORLD_BOUND 5000.0f
-#define REMOTE_VEHICLE_BLEND_DISTANCE 2.0f
+/* (... and a vehicle's: REMOTE_BLEND_DISTANCE's rule) */
+#define REMOTE_VEHICLE_BLEND_DISTANCE 0.75f
 
 enum
 {
@@ -287,6 +296,9 @@ a longer message is split where a batch is full */
 	((short)MIN(255, (MAXIMUM_MESSAGE_SIZE - sizeof(struct distributed_message_header)) / sizeof(type)))
 
 /* ---------- prototypes/NETWORK_DISTRIBUTED.C */
+
+/* a line of HALO_NET_TRACE's file, printf's way (nothing when it is off) */
+void distributed_trace_line(char const *format, ...);
 
 /* (a host whose game's layout has a checkpoint epoch: network_rules.h,
 "chupa-43a's facts") a co-op revert: the next epoch, and its boundary to
