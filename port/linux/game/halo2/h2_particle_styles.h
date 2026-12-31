@@ -137,7 +137,23 @@ struct h2_particle_child
 	float radius[2];
 };
 
+/* a particle's attached systems past its first (Halo 2 makes them all:
+particle_emitter_spawn_at_point, kirklandsig/halo2-decompiled 4efae55
+src/particle_spawning.cpp:93-117, @0x247fd0): kept in the level's table by
+the parent's tag, at most H2_PARTICLE_CHILDREN_EACH a parent with its first */
+enum
+{
+	H2_PARTICLE_CHILDREN_EACH = 6,
+	H2_PARTICLE_MORE_CHILDREN = 64,
+};
+
 /* ---------- prototypes */
+
+/* the level's table of more children emptied (a make's start); one added
+(FALSE: full, or the parent has its most); a parent's, in order: how many */
+void h2_particle_more_children_clear(void);
+int h2_particle_more_children_add(long parent_definition_index, struct h2_particle_child const *child);
+int h2_particle_more_children(long parent_definition_index, struct h2_particle_child *children, int maximum);
 
 /* the child written into a parent's tag (after its style); read back:
 whether it has one, and its values */
