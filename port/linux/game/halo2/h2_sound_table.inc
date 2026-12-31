@@ -273,8 +273,12 @@ H2_SOUND_ROW("sound\\sfx\\ui\\shield_low", "ui\\shield_low\\low\\loop", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\shield_depleted", "ui\\shield_depleted\\deplete\\loop", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\pickup_health", "ui\\pickup_health", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\pickup_invis", "ui\\powerup_invis", 0.0f)
-H2_SOUND_ROW("sound\\dialog\\chief\\deathquiet", "dialog\\combat\\masterchief\\death|dialog\\combat\\masterchief\\pain", 0.0f)
-H2_SOUND_ROW("sound\\dialog\\chief\\deathviolent", "dialog\\combat\\masterchief\\fall_death|dialog\\combat\\masterchief\\death", 0.0f)
+/* (the player's death: Halo 2's Chief says his udlg's dth line - masterchief\\death - for every death but a fall's,
+dth_fall's fall_death (Kirk's ai_unit_death.cpp ai_on_unit_killed @0x1c95d0; the udlg's dth, dth_mjr, dth_slw, dth_hdsht
+and dth_slnt all name death). The stand-in's two deaths are both his death: the pain grunt and the long fall scream
+pooled in with it played for any death) */
+H2_SOUND_ROW("sound\\dialog\\chief\\deathquiet", "dialog\\combat\\masterchief\\death", 0.0f)
+H2_SOUND_ROW("sound\\dialog\\chief\\deathviolent", "dialog\\combat\\masterchief\\death", 0.0f)
 /* Halo 1 sounds Halo 2 has none for: the health heartbeat (Halo 2 has no health meter), the overshield's pickup
 (Halo 2's overshield has no pickup sound) */
 H2_SOUND_SILENT("sound\\sfx\\ui\\health_low_heart")
