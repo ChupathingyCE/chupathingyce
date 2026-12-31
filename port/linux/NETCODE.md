@@ -753,6 +753,25 @@ a pregame keep-alive every five seconds from the host
      them: the host's shields and health, which the client has, say
      whether the shield or the body took the hit, and how much is left of
      it (the host's own copies of a client's projectiles likewise).
+   - Every machine draws a shot's spread alike. The Xbox drew each
+     round's error from the one random seed every machine shared in
+     lockstep; here each machine fires every player's rounds itself, so
+     each drew its own, and a burst or a shotgun's pellets landed apart on
+     each screen (3 to 4 degrees apart at the median in a bots game). In a
+     network game of Halo 1 with another machine in it, a round's error
+     comes instead from a seed made of the shooter, the host's tick it was
+     fired on, the trigger and barrel, the shot of that tick and the
+     projectile of the shot (`network_shot_vector_in_cone3d`,
+     `network_distributed.c`). Each machine finds the host's tick for its
+     own players (its lead on the host, from their own unit states'
+     stamps), for other players (the host's update number in their relayed
+     actions) and for actors (the objects' states' stamp). Nothing new goes
+     on the wire, and a Legacy machine draws as before (its rounds then
+     still differ from ours). The aim and the muzzle still differ a little
+     between machines, an actor's aim error is the host's alone, and what
+     a projectile does after it is fired (its timer, a bounce's random
+     angle) is each machine's own. A solo game and a recording's replay
+     draw from the shared seed as before.
 
 ## Transport
 
@@ -883,7 +902,12 @@ button on the scores does). `local:<map>[:<variant>...]` sets up a split
 screen game instead, as Multiplayer, Split Screen does: no other machine
 joins it. `debug.network_test_elevator` rides a campaign
 level's elevator in co-op, each machine logging its riders' heights over its
-own floor every tick. `debug.network_latency` and
+own floor every tick. `debug.network_test_shots` logs every round each
+machine fires, keyed by its shooter and the host's tick, with its
+direction and where its projectile ended (a joining machine's player holds
+the trigger a second in every three), and `tools/shot_sync_check.py`
+compares the machines' rounds (`debug.network_shots_own_random` draws each
+machine's own spread again, for a before). `debug.network_latency` and
 `debug.network_loss` hold back what a machine receives and drop some of its
 datagrams, to test as over the internet. `debug.network_corrupt` damages
 that share of the datagrams a machine receives at random (bytes changed,

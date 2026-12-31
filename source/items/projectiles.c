@@ -395,6 +395,10 @@ void projectiles_delete_all(
 void projectile_delete(
 	long projectile_index)
 {
+	/* port: debug.network_test_shots, where the round ended (port/linux/game/network_test.c) */
+	void network_test_note_detonation(long projectile_object_index, real_point3d const *position);
+
+	network_test_note_detonation(projectile_index, &object_get(projectile_index)->object.position);
 	return;
 }
 
