@@ -52,6 +52,8 @@ a pad held as a player would hold it.
     p2 COMMAND               the command for the second player's unit (pack, set, hands; a host's)
     hands TEXT               a line: the weapon in each hand, the holstered ones
                              and the ones "pack" made that are on the ground or gone
+  HALO_H2_PROBE_FIRST_PLAYER=1: with no local player (a dedicated server),
+  the first player's unit is the probe's
   HALO_H2_PROBE_AI_SPEEDS=1 (with or without a probe file): every AI biped's
   speed per update by its base animation, summed per character and animation
   and logged every 600 ticks ("h2 probe ai speed")
@@ -185,6 +187,17 @@ static long probe_unit(void)
 	long player_index = local_player_get_player_index(0);
 	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 
+	/* (HALO_H2_PROBE_FIRST_PLAYER=1, a dedicated server's run: no local
+	player, the first player's unit - a joined client's -, its commands
+	made on the server: spawn, board) */
+	if (!player && getenv("HALO_H2_PROBE_FIRST_PLAYER"))
+	{
+		struct data_iterator iterator;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL && player->unit_index == NONE)
+			;
+	}
 	return player ? player->unit_index : NONE;
 }
 

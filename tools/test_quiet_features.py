@@ -280,6 +280,66 @@ def test_halo2_hud_warning_sounds_flags():
     assert "h2_hud_sounds_apply(user,h2_hud_sounds_flags(user,player_index,unit));" in update
 
 
+# Halo 2's animation sound and effect events (a reload's, a melee's, a
+# vehicle entry's, a unit's footfalls and grunts): the sender still called
+# from the tick's paths - a unit's animation update, the first-person
+# weapons' update - behind the gates it has today. Nothing fails when one is
+# dropped: the animations just go quiet (#4829).
+H2_ANIMATION_SOUNDS = [
+    ("port/linux/game/halo2/h2_scripts.c", "h2_unit_animation_effect", "h2_sound_animation_events",
+     ["h2_sound_animation_has_events(animation_graph_index,animation_index,H2_SOUND_ANIMATION_UNIT)"]),
+    ("port/linux/game/halo2/h2_scripts.c", "h2_unit_animation_effect", "h2_sound_animation_effects",
+     ["h2_sound_animation_has_events(animation_graph_index,animation_index,H2_SOUND_ANIMATION_UNIT)"]),
+    ("source/units/units.c", "unit_animation_update", "h2_unit_animation_effect", []),
+    ("source/units/units.c", "unit_update_animation", "unit_animation_update", None),
+    ("source/units/bipeds.c", "biped_update", "unit_update_animation", None),
+    # (its call, not the declaration before it in the hook)
+    ("source/interface/first_person_weapons.c", "first_person_weapon_update", r"h2_events_sound=\s*h2_sound_animation_events",
+     ["first_person_weapon->unit_index!=NONE&&first_person_weapon->weapon_index!=NONE",
+      "(first_person_weapon->state_animation.index!=h2_events_animation||first_person_weapon->state_animation.frame_index"
+      "!=h2_events_frame)&&director_get_perspective(local_player_index)==_director_perspective_first_person"
+      "&&!first_person_weapon_view_only(local_player_index)"]),
+    ("source/interface/first_person_weapons.c", "first_person_weapons_update", "first_person_weapon_update", None),
+    ("source/game/game.c", "game_tick", "first_person_weapons_update", None),
+    # (the events read from the map, the sounds played on the object)
+    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events", "animation_events_read", None),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events", "object_impulse_sound_new", ["!why"]),
+    ("port/linux/game/halo2/h2_sound.c", "h2_sounds_map_loaded", "animation_events_reset", None),
+]
+
+
+@pytest.mark.parametrize("path, function, call, wanted", H2_ANIMATION_SOUNDS)
+def test_halo2_animation_sounds_are_played_from_the_tick(path, function, call, wanted):
+    """A Halo 2 level's animation events are played each tick a unit's or a
+    first-person weapon's animation leaves a frame (Kirk's
+    animation_events_dispatch and object_play_animation_event): the sender is
+    called, not only its gate"""
+    body = body_of(read(path), function)
+    assert re.search(r"\b" + call + r"\s*\(", without_comments(body)), (path, function, call)
+    if wanted is not None:
+        assert gates(body, call) == wanted, (function, call, gates(body, call))
+
+
+def test_halo2_animation_sources_are_where_the_player_reads_them():
+    """The made animations keep their Halo 2 source where h2_sound.c reads
+    it back: a biped's in the unused rotation words, a first-person weapon's
+    in the unused translation words, both 'h2' and the place in the second
+    word; and the first-person hook's kind is the first-person one"""
+    graph = without_comments(read("port/linux/game/titles/h2_animation.c"))
+    assert re.search(r"write32\(o \+ 0x74, \(unsigned long\)a->h2_jmad\);", graph)
+    assert re.search(r"write32\(o \+ 0x78, 0x68320000UL \| \(\(unsigned long\)a->h2_index & 0xFFFF\)\);", graph)
+    weapons = without_comments(read("port/linux/game/halo2/h2_weapons.c"))
+    assert "offsetof(struct animation, unused_translation)), (unsigned long)a->h2_jmad);" in weapons
+    assert "offsetof(struct animation, unused_translation) + 4), 0x68320000UL | ((unsigned long)a->h2_index & 0xFFFF));" in weapons
+    sound = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_sound.c"), "animation_source")))
+    assert "words=kind==H2_SOUND_ANIMATION_UNIT?animation->unused_rotation:animation->unused_translation;" in sound
+    assert "if(((unsignedlong)words[1]>>16)!=0x6832UL)returnFALSE;" in sound
+    header = read("port/linux/game/halo2/h2_sound.h")
+    assert re.search(r"\bH2_SOUND_ANIMATION_FIRST_PERSON = 1,", header)
+    hook = re.sub(r"\s+", "", without_comments(body_of(read("source/interface/first_person_weapons.c"), "first_person_weapon_update")))
+    assert "h2_events_animation,h2_events_frame,1,&h2_events_tag)" in hook
+
+
 def test_halo2_presence_is_called_each_frame_of_the_menus():
     """Halo 2's presence (the Guide's friends see it) is told from the
     menus' frame"""

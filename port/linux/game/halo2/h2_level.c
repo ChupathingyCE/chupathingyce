@@ -26584,6 +26584,25 @@ H2_ALIGN static boolean level_make(
 	biped_host_make(&biped_host, &biped_context);
 	bipeds = h2_bipeds_gather(&biped_host);
 	h2_bipeds_graphs_ahead_end();
+	/* (the sounds of the bipeds' animations' Halo 2 sound events - a vehicle
+	entry's, a melee's grunt, a death's - made the weapons' sounds, tags of
+	the level's that h2_sound.c plays them by: h2_sound_animation_events.
+	Those a player's unit plays too first - a multiplayer level's every
+	unit is a player's -, then the rest while there is room.
+	HALO_H2_ANIMATION_SOUNDS_OLD=1: none) */
+	if (bipeds && !getenv("HALO_H2_ANIMATION_SOUNDS_OLD"))
+	{
+		long sounds[256], count, k, carried = 0, before = h2w.sound_count, pass;
+
+		for (pass = 0; pass < 2; pass++)
+		{
+			count = h2_bipeds_sound_tags(bipeds, pass ? 0 : 1, sounds, 256);
+			for (k = 0, carried = 0; k < count; k++)
+				carried += h2w_sound(build->cache, sounds[k]) != NONE;
+			platform_log("h2 level: the bipeds' animations play %ld sounds%s, %ld of them the weapons' (%ld new, %ld of %d)", count,
+				pass ? "" : " a player's unit plays", carried, h2w.sound_count - before, h2w.sound_count, (int)H2W_MAXIMUM_SOUNDS);
+		}
+	}
 	h2ai = h2_ai_gather(build->cache);
 	h2p_mark("bipeds and AI");
 	let_go_from = derived_pixels_let_go(build, sink, let_go_from, fx_at_load, fx_bitmaps_before);

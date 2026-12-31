@@ -5565,6 +5565,33 @@ H2_ALIGN void h2_bipeds_overshield_colour(
 	}
 }
 
+H2_ALIGN long h2_bipeds_sound_tags(
+	struct h2_bipeds const *bipeds,
+	unsigned short flags,
+	long *tags,
+	long maximum)
+{
+	long b, count = 0;
+
+	for (b = 0; bipeds && b < NUMBER_OF_H2_BIPEDS && count < maximum; b++)
+	{
+		struct made_biped const *biped = bipeds->bipeds[b];
+		long found[256], n, k, i;
+
+		if (!biped || biped == &biped_absent || !biped->made || !biped->graph || biped->graph_of != b)
+			continue;
+		n = h2_graph_sound_tags(biped->graph, flags, found, 256);
+		for (i = 0; i < n && count < maximum; i++)
+		{
+			for (k = 0; k < count && tags[k] != found[i]; k++)
+				;
+			if (k == count)
+				tags[count++] = found[i];
+		}
+	}
+	return count;
+}
+
 H2_ALIGN long h2_bipeds_tag_count(
 	struct h2_bipeds const *bipeds)
 {

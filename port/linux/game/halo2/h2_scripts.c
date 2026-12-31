@@ -3098,6 +3098,39 @@ static void animation_effect_damage(long unit_index, struct h2_cache *cache, lon
 	}
 }
 
+/* an animation's effect on the unit: its damage parts (above), and the
+effect itself on the unit - its sounds and particles (the blow's
+tartarus_hits and distortion ripple at melee_effect, the hammer's head),
+made by name by h2_effects.c with no damage part (dealt above). Halo 2 plays
+the whole effect at the event's frame */
+static void animation_effect_play(long unit_index, struct h2_cache *cache, long effect_tag)
+{
+	char const *effect_name = h2_cache_tag_name(cache, effect_tag);
+	char tag_name[256];
+	long definition;
+
+	animation_effect_damage(unit_index, cache, effect_tag);
+	if (effect_name && effect_name[0])
+	{
+		snprintf(tag_name, sizeof(tag_name), "h2\\%s", effect_name);
+		definition = tag_loaded('effe', tag_name);
+		if (definition != NONE)
+			effect_new_from_object(definition, unit_index, unit_index, NONE, 1.0f, 1.0f, NULL, NULL);
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG") || HALO_ENV_ONCE("HALO_H2_ANIMATION_SOUND_LOG"))
+			platform_log("h2 scripts: animation effect %s on %08lx at tick %ld: %s", effect_name, (unsigned long)unit_index,
+				(long)game_time_get(), definition != NONE ? "played" : "not made");
+	}
+}
+
+/* (units.c's unit_animation_update, each frame the unit's animation leaves)
+the animation's Halo 2 events at that frame. An animation that keeps the
+Halo 2 animation it was made from (titles/h2_animation.c) plays every sound
+and effect event there, as Halo 2's object_play_animation_event does for a
+unit (Kirk's machine_object_type.cpp:794, @0xbf600, called by
+unit_animation_advance_channels, unit_animation_control.cpp:2528, @0x111650):
+the sounds by h2_sound.c, the effects here. An older level's keeps its first
+effect alone (the unused translation words: the effect, 'h2' and its frame).
+HALO_H2_ANIMATION_EFFECTS_OLD=1: none (the animations keep no event then) */
 H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_index, short animation_index, short frame_index)
 {
 	struct animation_graph const *graph;
@@ -3110,6 +3143,19 @@ H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_ind
 	graph = animation_graph_definition_get(animation_graph_index);
 	if (animation_index >= graph->animations.count)
 		return;
+	if (h2_sound_animation_has_events(animation_graph_index, animation_index, H2_SOUND_ANIMATION_UNIT))
+	{
+		long effects[8], count, k;
+
+		h2_sound_animation_events(unit_index, animation_graph_index, animation_index, frame_index, H2_SOUND_ANIMATION_UNIT, NULL);
+		cache = h2_scripts_cache();
+		if (!cache || HALO_ENV_ONCE("HALO_H2_ANIMATION_EFFECTS_OLD"))
+			return;
+		count = h2_sound_animation_effects(animation_graph_index, animation_index, frame_index, effects, 8);
+		for (k = 0; k < count && object_try_and_get(unit_index); k++)
+			animation_effect_play(unit_index, cache, effects[k]);
+		return;
+	}
 	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
 	event = (unsigned long)animation->unused_translation[1];
 	if ((event >> 16) != 0x6832UL || (short)(event & 0xFFFF) != frame_index)
@@ -3117,28 +3163,7 @@ H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_ind
 	cache = h2_scripts_cache();
 	if (!cache || !object_try_and_get(unit_index))
 		return;
-	animation_effect_damage(unit_index, cache, (long)animation->unused_translation[0]);
-	/* (and the effect itself on the unit: its sounds and particles - the
-	blow's tartarus_hits and distortion ripple at melee_effect, the hammer's
-	head -, made by name by h2_effects.c with no damage part (dealt above).
-	Halo 2 plays the whole effect at the event's frame. HALO_H2_ANIMATION_EFFECT_FX_OLD=1:
-	not made, the damage alone as before) */
-	{
-		char const *effect_name = h2_cache_tag_name(cache, (long)animation->unused_translation[0]);
-		char tag_name[256];
-		long definition;
-
-		if (effect_name && effect_name[0])
-		{
-			snprintf(tag_name, sizeof(tag_name), "h2\\%s", effect_name);
-			definition = tag_loaded('effe', tag_name);
-			if (definition != NONE)
-				effect_new_from_object(definition, unit_index, unit_index, NONE, 1.0f, 1.0f, NULL, NULL);
-			if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG"))
-				platform_log("h2 scripts: animation effect %s on %08lx: %s", effect_name, (unsigned long)unit_index,
-					definition != NONE ? "played" : "not made");
-		}
-	}
+	animation_effect_play(unit_index, cache, (long)animation->unused_translation[0]);
 }
 
 /* (damage_players <damage>): hs_doc "damages all players with the given damage
