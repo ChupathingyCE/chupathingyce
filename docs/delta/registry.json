@@ -472,7 +472,7 @@
     "rows": []
   },
   "wires": {
-    "current": "chupa-45a",
+    "current": "chupa-45b",
     "console_floor": "chupa-32a",
     "first_advertised": "chupa-29a",
     "list": [
@@ -558,7 +558,13 @@
         "wire": "chupa-45a",
         "oldest_compatible": "chupa-28a",
         "newest_network_version": 44,
-        "builds": "0.9.3 (in development)"
+        "builds": "0.9.3, 0.9.3a"
+      },
+      {
+        "wire": "chupa-45b",
+        "oldest_compatible": "chupa-28a",
+        "newest_network_version": 44,
+        "builds": "in development"
       }
     ]
   },
@@ -926,6 +932,13 @@
           "meaning": "from OpenCE's network version 45: the host reads the feature bits of a join word (OpenCE's; hosts of wire chupa-45a and later set it always). From older GulchCE hosts: the host plays the MCC network protocol's join and settings record (peer.md, MCC games)",
           "for": "OpenCE's join features; the MCC network protocol (from GulchCE)",
           "status": "in use: OpenCE 45 hosts and Chupathingy hosts from chupa-45a set it; the MCC meaning only from older GulchCE builds"
+        },
+        {
+          "value": 32,
+          "name": "custom_edition_vehicles",
+          "meaning": "the host can place a Custom Edition map's vehicles by Custom Edition's rules and reads bit 12 (0x1000) of the join word, which a client sets only for such a host; it plays a round by them only when every machine in it set the bit (OpenCE's PR #988; Chupathingy hosts from chupa-45b)",
+          "for": "OpenCE's join features",
+          "status": "in use: OpenCE hosts with PR #988 and Chupathingy hosts from chupa-45b set it"
         }
       ],
       "bytes": [

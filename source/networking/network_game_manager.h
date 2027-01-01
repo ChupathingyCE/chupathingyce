@@ -62,6 +62,11 @@ enum
 	(source/networking/opence_wire.h, OPENCE_WIRE_RULES). No host of ours
 	sets it yet */
 	_network_game_cooperative_enemy_vehicle_entry_bit = 4,
+	/* a Custom Edition map's vehicles are placed by Custom Edition's rules
+	this round (OpenCE's, version 46 with the join bit 0x1000): the host's
+	round decision, which needs every machine in the game able to
+	(network_server_manager.c, game_engine_ce_vehicle_placement_allowed) */
+	_network_game_cooperative_custom_edition_vehicles_bit = 5,
 };
 
 struct network_game

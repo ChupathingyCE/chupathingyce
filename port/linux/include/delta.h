@@ -515,8 +515,14 @@ docs/opence-compat.md): a client offers OpenCE's join features it plays
 (enemy vehicle entry, 45 | 0x8000) to a host whose advertisement carries the
 flag 0x08, and plays enemy vehicle entry when such a host turns it on for a
 round (the network game's cooperative_flags bit 4); no host of ours turns it
-on, so the game's messages are chupa-44b's with every older wire. */
-#define DELTA_WIRE "chupa-45a"
+on, so the game's messages are chupa-44b's with every older wire.
+chupa-45b: Custom Edition's vehicle rules (OpenCE's PR #988, still their
+46): a host advertises 0x20 and a client offers the join bit 0x1000 to a
+host that does; the host places a Custom Edition map's vehicles by Custom
+Edition's rules for a round only when every machine in it offered the bit
+(cooperative_flags bit 5), so with an older wire in the game every machine
+places them as chupa-45a does, and the game's messages are chupa-45a's. */
+#define DELTA_WIRE "chupa-45b"
 
 /* Wire compatibility ranges: the oldest wire each one plays the game with,
 without a desync and without losing what the older wire has (a feature the
@@ -544,7 +550,8 @@ has shipped a newer wire. */
 	X("chupa-43a", "chupa-28a") /* chupa-43a's facts, used only with a host of a version a table's layout gives them; the game's messages as chupa-41a's */ \
 	X("chupa-44a", "chupa-28a") /* OpenCE's 44 built in (43's layout), MCC games at the newest proven number, 103 declined; the game's messages as chupa-43a's */ \
 	X("chupa-44b", "chupa-28a") /* the game modes layer (SWAT, Hardcore): a mode game refuses older wires with a notice; the game's messages as chupa-44a's */ \
-	X("chupa-45a", "chupa-28a") /* the OpenCE compatibility wire: OpenCE's join features offered to their hosts that read them, enemy vehicle entry played when their host turns it on; our hosts turn it on for no one, so the game's messages as chupa-44b's */
+	X("chupa-45a", "chupa-28a") /* the OpenCE compatibility wire: OpenCE's join features offered to their hosts that read them, enemy vehicle entry played when their host turns it on; our hosts turn it on for no one, so the game's messages as chupa-44b's */ \
+	X("chupa-45b", "chupa-28a") /* Custom Edition's vehicle rules, played in a round only when every machine offered them; with an older wire in the game, the vehicles and the game's messages as chupa-45a's */
 
 /* Each wire's newest OpenCE network version that every build of it plays by
 its own rules (DELTA_LEGACY_NEWEST when it was made): the most a signed
@@ -562,7 +569,8 @@ version's rules has a new wire. */
 	X("chupa-43a", 43) \
 	X("chupa-44a", 44) \
 	X("chupa-44b", 44) \
-	X("chupa-45a", 44)
+	X("chupa-45a", 44) \
+	X("chupa-45b", 44)
 
 /* the oldest network version a build that reads the tagged advertisement
 says in its HELLO: chupa-39a's row above, the first such wire. A host whose

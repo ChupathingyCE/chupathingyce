@@ -165,7 +165,7 @@ A plain 43, 44 or 45 promises no extensions. */
 #define HALO_PORT_VEHICLE_CAPABILITIES HALO_PORT_JOIN_ENEMY_ENTRY
 
 #define HALO_PORT_JOIN_FEATURES (HALO_PORT_CHAT_CAPABILITIES | HALO_PORT_VEHICLE_CAPABILITIES)
-#define HALO_PORT_JOIN_MASK (HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY)
+#define HALO_PORT_JOIN_MASK (HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY | HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES)
 #define HALO_PORT_JOIN_VERSION(value) (((value) & ~HALO_PORT_JOIN_MASK) == 45 ? 45 : (value))
 /* OpenCE's network version 46 (its hosts advertise 44, the number its
 browsers of 44 and 45 list): the advertisement's flag 0x10 says the host
@@ -179,6 +179,15 @@ of 46, which take it. Delta never gives 0x10 or bit 13 a meaning of its own
 (tools/test_opence_join_features.py) */
 #define HALO_PORT_ADVERTISED_PREVIEW_FLAG 0x10
 #define HALO_PORT_JOIN_LOBBY 0x2000
+/* OpenCE's Custom Edition vehicle rules (its PR #988, version 46): the
+advertisement's flag 0x20 says the host can place a Custom Edition map's
+vehicles by Custom Edition's rules, and reads bit 12 of the join word. A
+client that can too sets the bit only for such a host (an older one refuses
+a join word it doesn't know). The host plays a round by them only when every
+machine in it joined so; otherwise every machine places them by the older
+rule, and nobody is removed (source/networking/opence_wire.h) */
+#define HALO_PORT_ADVERTISED_CUSTOM_EDITION_VEHICLES_FLAG 0x20
+#define HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES 0x1000
 
 /* (OpenCE's 45, as this build plays it: enemy vehicle entry and UTF-8
 chat. A client of ours offers them (45 | 0xC000) only to a host whose

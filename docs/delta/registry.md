@@ -144,7 +144,7 @@ them, but Chupathingy assigns them, not this registry's process. Another
 implementation never writes one: its host leaves the tag out, or writes a
 layout 2 tag with its project number ([Projects](#projects),
 [ports.md](ports.md#if-you-host-games-from-your-port)). The current one
-is `chupa-45a`. The console floor, the oldest wire every
+is `chupa-45b`. The console floor, the oldest wire every
 newer one must still play with, is `chupa-32a`. The first
 wire hosts advertised is `chupa-29a`.
 
@@ -163,7 +163,8 @@ wire hosts advertised is `chupa-29a`.
 | `chupa-43a` | development builds before 0.9.1 (no release) | `chupa-28a` | 43 |
 | `chupa-44a` | 0.9.1, 0.9.1a | `chupa-28a` | 44 |
 | `chupa-44b` | 0.9.2 to 0.9.2c | `chupa-28a` | 44 |
-| `chupa-45a` | 0.9.3 (in development) | `chupa-28a` | 44 |
+| `chupa-45a` | 0.9.3, 0.9.3a | `chupa-28a` | 44 |
+| `chupa-45b` | in development | `chupa-28a` | 44 |
 
 ## Projects
 
@@ -248,6 +249,7 @@ A version word below 0xFF00: a network version.
 | 2 | 0x02 | `in_progress` | the game is under way | the game protocol | in use |
 | 2 | 0x04 | `dedicated` | a dedicated server (version 39 and later); the old Delta layout's flag before that | the game protocol | in use |
 | 2 | 0x08 | `mcc` | from OpenCE's network version 45: the host reads the feature bits of a join word (OpenCE's; hosts of wire `chupa-45a` and later set it always). From older GulchCE hosts: the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | OpenCE's join features; the MCC network protocol (from GulchCE) | in use: OpenCE 45 hosts and Chupathingy hosts from `chupa-45a` set it; the MCC meaning only from older GulchCE builds |
+| 2 | 0x20 | `custom_edition_vehicles` | the host can place a Custom Edition map's vehicles by Custom Edition's rules and reads bit 12 (0x1000) of the join word, which a client sets only for such a host; it plays a round by them only when every machine in it set the bit (OpenCE's PR #988; Chupathingy hosts from `chupa-45b`) | OpenCE's join features | in use: OpenCE hosts with PR #988 and Chupathingy hosts from `chupa-45b` set it |
 | 3 |  | `kind` | the game's kind (version 37 and later), 0 before | the game protocol | in use |
 | 4 |  | `mcc_version` | with the flag 0x08, the MCC network protocol's version | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
 | 5 to 15 |  |  | zero, but for the old Delta layout ([peer.md](peer.md#the-old-layout)) |  | reserved |

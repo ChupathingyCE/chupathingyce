@@ -13,7 +13,8 @@ out, no game state, so tools/test_opence_wire.py builds this file alone.
 
 /* (the join bits in the rules table are halo_port_limits.h's names) */
 typedef char opence_wire_join_bit_assert[
-	HALO_PORT_JOIN_ENEMY_ENTRY == 0x8000 && (HALO_PORT_JOIN_FEATURES & ~HALO_PORT_JOIN_MASK) == 0 ? 1 : -1];
+	HALO_PORT_JOIN_ENEMY_ENTRY == 0x8000 && HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES == 0x1000 &&
+	(HALO_PORT_JOIN_FEATURES & ~HALO_PORT_JOIN_MASK) == 0 ? 1 : -1];
 
 struct opence_wire_rule_row
 {
@@ -33,18 +34,22 @@ static const struct opence_wire_rule_row opence_wire_rule_rows[NUMBER_OF_OPENCE_
 
 unsigned opence_wire_features_played(void)
 {
-	return HALO_PORT_JOIN_FEATURES;
+	return HALO_PORT_JOIN_FEATURES | HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES;
 }
 
 unsigned opence_wire_join_word(unsigned host_version, int flags_known, unsigned flags, unsigned maximum)
 {
-	unsigned features = opence_wire_features_played();
+	unsigned features = opence_wire_features_played() & ~HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES;
 
 	if (!flags_known || !(flags & HALO_PORT_ADVERTISED_CAPABILITIES_FLAG) || !features ||
 		maximum < OPENCE_WIRE_FEATURES_VERSION)
 	{
 		return host_version & 0xFFFF;
 	}
+	/* (Custom Edition's vehicle rules only to a host that says it plays
+	them: an older one refuses the bit) */
+	if (flags & HALO_PORT_ADVERTISED_CUSTOM_EDITION_VEHICLES_FLAG)
+		features |= HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES;
 	/* (a host of 46: the lobby status too, which such a host takes with the
 	features in a word of 46 alone) */
 	if ((flags & HALO_PORT_ADVERTISED_PREVIEW_FLAG) || (host_version & 0xFFFF) == OPENCE_WIRE_LOBBY_VERSION)
@@ -90,7 +95,8 @@ unsigned opence_wire_advertised_flags(int reads_features, int lobby_status)
 {
 	if (!reads_features)
 		return 0;
-	return HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | (lobby_status ? HALO_PORT_ADVERTISED_PREVIEW_FLAG : 0);
+	return HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | HALO_PORT_ADVERTISED_CUSTOM_EDITION_VEHICLES_FLAG |
+		(lobby_status ? HALO_PORT_ADVERTISED_PREVIEW_FLAG : 0);
 }
 
 /* ---------- lobby status (version 46) */

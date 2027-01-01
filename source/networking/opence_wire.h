@@ -161,11 +161,12 @@ first_version).
   record's byte the Xbox left as padding) a host sets for a round the rule is
   on in; clients play by it, never by their own gametype;
 - variant_bit: the gametype's universal flag that asks for it (not read by
-  this build yet: docs/opence-compat.md, "Open questions");
+  this build yet: docs/opence-compat.md, "Open questions"; 0xFF: none);
 - first_version: the first OpenCE network version with it.
 A rule is never renumbered; a new one is a row here and a new wire. */
 #define OPENCE_WIRE_RULES(X) \
-	X(enemy_vehicle_entry, 0x8000, 4, 7, 45) /* a player may take an empty seat of a vehicle an opponent rides in (OpenCE's 1.0.9, biu788's) */
+	X(enemy_vehicle_entry, 0x8000, 4, 7, 45) /* a player may take an empty seat of a vehicle an opponent rides in (OpenCE's 1.0.9, biu788's) */ \
+	X(custom_edition_vehicles, 0x1000, 5, 0xFF, 46) /* a Custom Edition map's vehicles placed by Custom Edition's rules (OpenCE's PR #988, Guven's): on when every machine can, never asked for by a gametype */
 
 enum opence_wire_rule
 {
@@ -177,7 +178,9 @@ enum opence_wire_rule
 
 /* ---------- prototypes/OPENCE_WIRE.C (rules alone) */
 
-/* the join word's features this build plays (HALO_PORT_JOIN_FEATURES) */
+/* the join word's features this build plays (HALO_PORT_JOIN_FEATURES, and
+Custom Edition's vehicle rules, which it offers only to a host advertising
+them: opence_wire_join_word) */
 unsigned opence_wire_features_played(void);
 
 /* a client's join word (16 bits) to a host: its advertised number alone,
@@ -186,7 +189,8 @@ an advertisement, or it is this machine's own game, whose flags are this
 host's) and this build plays a feature and joins OPENCE_WIRE_FEATURES_VERSION
 (maximum: delta_legacy_maximum): then that number with the features played;
 or, to a host that also sets 0x10 or advertises OPENCE_WIRE_LOBBY_VERSION,
-that number with the features and lobby status (HALO_PORT_JOIN_LOBBY) */
+that number with the features and lobby status (HALO_PORT_JOIN_LOBBY), and
+Custom Edition's vehicle rules when the host's flags carry 0x20 */
 unsigned opence_wire_join_word(unsigned host_version, int flags_known, unsigned flags, unsigned maximum);
 
 /* a host's reading of a client's join word: its number, and its features
@@ -207,8 +211,9 @@ lobby status, which reads as 45's features, as OpenCE's hosts of 46 do) */
 int opence_wire_join_word_taken(unsigned word, unsigned announce, int reads_features);
 
 /* the advertisement's flags a host adds: HALO_PORT_ADVERTISED_CAPABILITIES_FLAG
-when it reads feature bits, else none; and HALO_PORT_ADVERTISED_PREVIEW_FLAG
-with it when it sends lobby status (lobby_status: opence_wire_host_lobby_status) */
+and HALO_PORT_ADVERTISED_CUSTOM_EDITION_VEHICLES_FLAG when it reads feature
+bits, else none; and HALO_PORT_ADVERTISED_PREVIEW_FLAG with them when it sends
+lobby status (lobby_status: opence_wire_host_lobby_status) */
 unsigned opence_wire_advertised_flags(int reads_features, int lobby_status);
 
 /* the lobby status's entry (OPENCE_WIRE_LOBBY_STATUS_SIZE bytes) written

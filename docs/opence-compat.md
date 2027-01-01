@@ -301,6 +301,50 @@ This drops older Chupathingy builds and our consoles too, as OpenCE drops
 their own older clients. A Delta notice for them would be nicer; for now
 they get "version too old".
 
+## Custom Edition's vehicle rules
+
+OpenCE's PR #988 (Guven's) places a Custom Edition map's multiplayer vehicles
+as Halo Custom Edition picks them, in slayer, ctf, king and oddball. It keeps
+their network version at 46: the rules are negotiated for each round.
+
+What changes in play, on a Custom Edition map:
+
+- A vehicle must be one of the first six of the map's globals' multiplayer
+  vehicles (warthog, ghost, scorpion, banshee, gun turret, rocket warthog)
+  and allowed in the game type (spawn flags bits 8-11 at 0x5a of the
+  placement). Anything else appears only if the map's scripts make it.
+- The default set: every allowed placement with the game type's default bit
+  (bits 0-3). Banshees, turrets and rocket warthogs too.
+- A set of one type: each team's first four of that type. A custom set: its
+  counts. A free for all takes red's set, and its counts from both teams'
+  placements in turn.
+- A vehicle's team is its placement's (byte 0x58: 1 blue, else red), not the
+  nearest spawn's.
+- The PC set, race, Xbox maps and MCC maps are unchanged.
+
+How it's negotiated:
+
+- Every host of ours advertises 0x20 beside 0x08. A client of ours sets bit
+  12 (0x1000) of its join word only for a host that advertises 0x20, since
+  an older host refuses a word it doesn't know.
+- As each round starts, after enemy vehicle entry has dropped anyone, the
+  host turns the rules on for a slayer, ctf, king or oddball game on a
+  Custom Edition, HaloMD or Halo PC map (to OpenCE, a `custom_maps\`
+  one) only when every joined machine but its own offered the bit. It
+  writes `cooperative_flags` bit 5 and keeps it for the round.
+  Otherwise every machine places the vehicles by the older rule (the
+  default spawn bit, then the variant's sets), and nobody is removed.
+- While a round with the rules loads or plays, a machine joining without the
+  bit is refused as "version too old". The lobby takes it, and the next
+  round is decided again. The advertised number doesn't change for them.
+- A game that isn't a network one (a local game, a film) always plays them.
+
+In code: the rule's row in `OPENCE_WIRE_RULES`, the host's round decision in
+`network_game_server_custom_edition_vehicles_round`
+(`network_server_manager.c`), and the placement in
+`game_engine_ce_vehicle_placement_allowed` (`game_engine.c`). The wire is
+`chupa-45b`.
+
 ## Adding a new OpenCE version
 
 Follow [the bump playbook](delta/versioning.md#the-legacy-number) and
@@ -465,5 +509,6 @@ Enemy vehicle entry was first made by biu788 for OpenCE, and the feature
 negotiation by chester. Roster previews, lobby chat and the carnage report's
 chat are based on work by chester and Guven (OpenCE), read under their grant
 of 2026-12-05. Their defines in `halo_port_limits.h` come under
-chester's grant. Everything else here was written from our own description
+chester's grant. Custom Edition's vehicle rules are based on OpenCE PR #988
+by Guven, under the same grant. Everything else here was written from our own description
 of OpenCE's behavior, without reading their code. Thanks to both!

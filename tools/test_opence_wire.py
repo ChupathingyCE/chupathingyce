@@ -54,7 +54,8 @@ int main(void)
 	int extra, index;
 
 	/* what this build plays */
-	CHECK(opence_wire_features_played() == 0xC000, "the features played are UTF-8 chat and enemy vehicle entry");
+	CHECK(opence_wire_features_played() == 0xD000,
+		"the features played are UTF-8 chat, enemy vehicle entry and Custom Edition's vehicle rules");
 
 	/* the client's word */
 	CHECK(opence_wire_join_word(44, 0, 0, 45) == 44, "no advertisement: the number alone");
@@ -86,16 +87,30 @@ int main(void)
 		opence_wire_join_word_taken(0x802D, 45, 1), "45 with bits taken by a reading host of 43 to 45");
 	CHECK(!opence_wire_join_word_taken(0x802D, 42, 1), "nor by one of 42");
 	CHECK(!opence_wire_join_word_taken(0x402C, 44, 1), "44 with a bit: not taken");
-	CHECK(opence_wire_advertised_flags(1, 0) == HALO_PORT_ADVERTISED_CAPABILITIES_FLAG &&
-		opence_wire_advertised_flags(0, 0) == 0 && opence_wire_advertised_flags(0, 1) == 0, "the advertisement's flag");
-	CHECK(opence_wire_advertised_flags(1, 1) == (HALO_PORT_ADVERTISED_CAPABILITIES_FLAG |
-		HALO_PORT_ADVERTISED_PREVIEW_FLAG), "the lobby status's flag beside it");
+	CHECK(opence_wire_advertised_flags(1, 0) == (HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | 0x20) &&
+		opence_wire_advertised_flags(0, 0) == 0 && opence_wire_advertised_flags(0, 1) == 0,
+		"the advertisement's flags: 0x08, and 0x20 for Custom Edition's vehicle rules");
+	CHECK(opence_wire_advertised_flags(1, 1) == (HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | 0x20 |
+		HALO_PORT_ADVERTISED_PREVIEW_FLAG), "the lobby status's flag beside them");
 	/* OpenCE's 46: lobby status (bit 13), offered with the features in a
 	word of 46 to a host with 0x08 and 0x10, or 0x08 and 46 advertised */
 	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 45) == (46 | 0xC000 | 0x2000), "a 46 host listing 44");
 	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x08, 47) == (46 | 0xC000 | 0x2000), "a host advertising 46");
 	CHECK(opence_wire_join_word(45, 1, 0x01 | 0x08, 46) == (45 | 0xC000), "a 45 host: 45's features alone");
 	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x10, 45) == 44, "0x10 without 0x08: the number alone");
+	/* OpenCE's Custom Edition vehicle rules (its PR #988, still 46): bit 12,
+	offered only to a host that advertises 0x20 */
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10 | 0x20, 45) == (46 | 0xC000 | 0x2000 | 0x1000),
+		"a 46 host with 0x20: the vehicle rules' bit too");
+	CHECK(!(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 45) & 0x1000) &&
+		!(opence_wire_join_word(45, 1, 0x01 | 0x08, 46) & 0x1000), "never to a host without 0x20");
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x20, 45) == 44, "0x20 without 0x08: the number alone");
+	CHECK(opence_wire_join_word_read(46 | 0xF000, 1, &features) == 45 && features == 0xF000,
+		"46 with every bit and the vehicle rules' bit: all kept");
+	CHECK(opence_wire_join_word_read(45 | 0xD000, 1, &features) == 45 && features == 0xD000,
+		"45 with the vehicle rules' bit (an OpenCE client to a host of 0x08 and 0x20 alone): kept");
+	CHECK(opence_wire_join_word_taken(46 | 0xF000, 44, 1) && opence_wire_join_word_taken(46 | 0xF000, 46, 1),
+		"taken by a host of 44 or 46");
 	CHECK(opence_wire_join_word_read(46 | 0xE000, 1, &features) == 45 && features == 0xE000,
 		"46 with every bit: 45's features and lobby status");
 	CHECK(opence_wire_join_word_read(46 | 0x2000, 1, &features) == 45 && features == 0x2000, "46 with lobby status alone");
@@ -280,12 +295,21 @@ int main(void)
 	}
 
 	/* the rules table */
-	CHECK(NUMBER_OF_OPENCE_WIRE_RULES == 1, "one rule");
+	CHECK(NUMBER_OF_OPENCE_WIRE_RULES == 2, "two rules");
 	CHECK(opence_wire_rule_join_bit(_opence_wire_rule_enemy_vehicle_entry) == HALO_PORT_JOIN_ENEMY_ENTRY, "its join bit");
 	CHECK(opence_wire_rule_round_mask(_opence_wire_rule_enemy_vehicle_entry) == 0x10, "its round bit, cooperative_flags bit 4");
 	CHECK(opence_wire_rule_first_version(_opence_wire_rule_enemy_vehicle_entry) == 45, "its first version");
 	CHECK(opence_wire_rule_join_bit(-1) == 0 && opence_wire_rule_round_mask(NUMBER_OF_OPENCE_WIRE_RULES) == 0, "no rule");
 	CHECK(opence_wire_round_needs(0x10) == 0x8000, "a round with enemy vehicle entry needs its bit");
+	CHECK(opence_wire_rule_join_bit(_opence_wire_rule_custom_edition_vehicles) == HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES &&
+		HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES == 0x1000, "Custom Edition's vehicle rules' join bit");
+	CHECK(opence_wire_rule_round_mask(_opence_wire_rule_custom_edition_vehicles) == 0x20,
+		"their round bit, cooperative_flags bit 5");
+	CHECK(opence_wire_rule_first_version(_opence_wire_rule_custom_edition_vehicles) == 46, "their first version");
+	CHECK(opence_wire_round_needs(0x20) == 0x1000 && opence_wire_round_needs(0x30) == 0x9000,
+		"a round with them needs their bit");
+	CHECK(opence_wire_admission_refused(0x1000, 0xE000, 0) && !opence_wire_admission_refused(0x1000, 0x1000, 0),
+		"a machine without their bit, the round on them: refused");
 	CHECK(opence_wire_round_needs(0x01 | 0x02 | 0x04 | 0x08) == 0, "co-op's bits and vehicle riding need nothing");
 
 	/* admission */
@@ -465,7 +489,8 @@ def test_every_host_reads_feature_bits():
     assert takes.strip() == "return opence_wire_host_reads_features();"
     advertised = re.search(r"unsigned opence_wire_host_advertised_version\(unsigned announce\)\s*\{(.*?)\n\}",
                            game, re.S).group(1)
-    assert "opence_wire_host_needs_now(global_network_game_server_get()) != 0" in advertised
+    assert re.search(r"\(opence_wire_host_needs_now\(global_network_game_server_get\(\)\) &\s*"
+                     r"opence_wire_rule_join_bit\(_opence_wire_rule_enemy_vehicle_entry\)\) != 0", advertised)
     assert "opence_wire_host_reads_features" not in advertised
     handler = read("source/networking/network_server_message_handler.c")
     assert re.search(r"HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG\s*\|\s*\(byte\)opence_wire_advertised_flags\("

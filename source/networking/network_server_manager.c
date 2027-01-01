@@ -2548,6 +2548,54 @@ void network_game_server_open_game(
 	return;
 }
 
+/* port: Custom Edition's vehicle rules decided as a round starts, among
+the machines left once enemy vehicle entry has dropped any (opence_wire.h):
+on for a slayer, ctf, king or oddball game on a Custom Edition, HaloMD or
+Halo PC map (to OpenCE, a custom_maps\<name> one) only when every joined
+machine but the host's own offered them in its join; otherwise every machine places
+the vehicles by the older rule, and nobody is removed. cooperative_flags bit
+5, fixed for the round: while it is on, a machine joining without the bit is
+refused as "version too old" (opence_wire_host_needs_now), and the lobby
+takes it for the next round. Based on OpenCE PR #988 by Guven. */
+static void network_game_server_custom_edition_vehicles_round(
+	struct network_game_server *server)
+{
+	short engine = server->game.variant.game_engine_index;
+	short family = map_family_parse(server->game.map.name, NULL, 0);
+	boolean game = (family == _map_family_custom_edition || family == _map_family_halomd ||
+		family == _map_family_halo_pc) &&
+		(engine == game_engine_slayer || engine == game_engine_ctf || engine == game_engine_king ||
+		engine == game_engine_oddball);
+	boolean on = game;
+	long refusing = NONE;
+	long index;
+
+	for (index = 0; on && index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		struct network_game_server_client_machine *machine = &server->client_machines[index];
+
+		if (machine->machine_index == NONE || !network_game_server_client_machine_is_joined_to_game(server, machine) ||
+			network_game_server_client_machine_is_local(server, machine))
+		{
+			continue;
+		}
+		if (!(opence_wire_host_machine_features(machine->machine_index) & HALO_PORT_JOIN_CUSTOM_EDITION_VEHICLES))
+		{
+			on = FALSE;
+			refusing = machine->machine_index;
+		}
+	}
+	if (game && TEST_FLAG(server->game.cooperative_flags, _network_game_cooperative_custom_edition_vehicles_bit) != on)
+	{
+		if (on)
+			network_event("placing the vehicles by Custom Edition's rules this round");
+		else
+			network_event("placing the vehicles by the older rule this round: machine %lx can't use Custom Edition's",
+				refusing);
+	}
+	SET_FLAG(server->game.cooperative_flags, _network_game_cooperative_custom_edition_vehicles_bit, on);
+}
+
 /* port: OpenCE's enemy vehicle entry decided as a round starts
 (opence_wire.h): the host's decision (a dedicated server's override, else
 the gametype's flag; never on a host that hosts no rules) written to the
@@ -2593,6 +2641,7 @@ static boolean network_game_server_opence_round_start(
 	if (!dropping)
 	{
 		waiting_since = 0;
+		network_game_server_custom_edition_vehicles_round(server);
 		return FALSE;
 	}
 	if (!waiting_since)
