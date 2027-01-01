@@ -113,6 +113,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../render/halo2_render.h"
 #include "cache/cache_files_halo2.h"
 #include "game/game_variants_halo2.h"
+#include "game/players_halo2.h"
 #include "halo2_ui.h"
 
 #include <math.h>
@@ -216,6 +217,10 @@ enum
 	UI_LOBBY_LABEL_VARIANT_HALO2 = 4,
 	UI_LOBBY_LABEL_MAP_LINE_HALO2 = 5, /* (ours) the definition's "on" the map */
 	UI_LOBBY_IMAGE_MAP_HALO2 = 2, /* K _lobby_image_map */
+	/* K network_session_screens.cpp _text_choose_team_0 (the seven after
+	it follow) and settings_menu_rows.h _text_no_team */
+	UI_TEXT_CHOOSE_TEAM_0_HALO2 = 0x0500020E,
+	UI_TEXT_NO_TEAM_HALO2 = 0x090001C6,
 	/* K network_session_screens.cpp _text_variant_name: the variant on the map */
 	UI_TEXT_LOBBY_VARIANT_NAME_HALO2 = 0x0F0001DF,
 	UI_LOBBY_SLOT_COUNT_HALO2 = 16, /* K MAXIMUM_PLAYERS_PER_SESSION */
@@ -501,6 +506,11 @@ struct ui_screen_halo2
 	long lobby_status_text;
 	long lobby_help_text;
 	unsigned long lobby_shown_game; /* the game's caption (a sum of its text), for the log */
+	/* the lobby's team choice of the machine's one player (K c_session_lobby_screen::teams[controller]) and
+	whether the last update's game had teams (K was_team_game) */
+	boolean team_selector_open;
+	short team_choice;
+	boolean was_team_game;
 	boolean has_requested_search; /* the browser's (K c_network_squad_browser_screen::has_requested_search) */
 	boolean settings_invalid; /* the lobby's (K c_session_lobby_screen::settings_invalid) */
 	/* the list's records in order, for lists with more than their rows (K
@@ -3171,6 +3181,117 @@ static void screens_halo2_lobby_back_pressed(
 	network_halo2_lobby_leave();
 }
 
+/* K session_lobby_get_maximum_teams (@retail 0x251139): the map's most
+teams for the game type when more than one, else one */
+static long screens_halo2_lobby_maximum_teams(
+	void)
+{
+	struct game_variant_halo2 variant;
+	long campaign_id, map_id;
+	struct multiplayer_level_halo2 const *level;
+
+	if (!screens_halo2_session_lobby_has_valid_game() || !network_halo2_lobby_get_variant(&variant) ||
+		!screens_halo2_session_lobby_get_map(&campaign_id, &map_id))
+		return 1;
+	level = levels_halo2_find_multiplayer(map_id);
+	if (level && variant.engine_type >= GAME_ENGINE_HALO2_TYPE_CAPTURE_THE_FLAG &&
+		variant.engine_type <= GAME_ENGINE_HALO2_TYPE_ASSAULT && level->maximum_teams[variant.engine_type] > 1)
+		return level->maximum_teams[variant.engine_type];
+	return 1;
+}
+
+/* K session_lobby_is_team_game (@retail 0x251364): a custom game whose
+variant has teams (a System Link party's game is a custom game) */
+static boolean screens_halo2_lobby_is_team_game(
+	void)
+{
+	struct game_variant_halo2 variant;
+
+	return network_halo2_lobby_get_variant(&variant) && game_variant_halo2_has_teams(&variant);
+}
+
+/* K c_session_lobby_screen::set_team_choice_open (@retail 0x250cda): in a
+team game, opening copies the player's team (none without a party
+player); closing keeps the choice as the slot's team and sends it */
+static void screens_halo2_lobby_set_team_choice_open(
+	struct ui_screen_halo2 *screen,
+	boolean open)
+{
+	if (open)
+	{
+		if (screens_halo2_lobby_is_team_game())
+		{
+			long count = network_halo2_lobby_player_count(), i;
+
+			screen->team_selector_open = FALSE;
+			screen->team_choice = NONE;
+			for (i = 0; i < count; i++)
+			{
+				int32_t team = NONE;
+				int is_local = 0;
+
+				if (network_halo2_lobby_get_player((int32_t)i, NULL, &team, &is_local) && is_local)
+				{
+					screen->team_choice = (short)team;
+					screen->team_selector_open = TRUE;
+					break;
+				}
+			}
+			platform_log("halo2 engine: lobby: the team choice %s at %d", screen->team_selector_open ? "opens" : "stays closed",
+				(int)screen->team_choice);
+		}
+	}
+	else
+	{
+		screen->team_selector_open = FALSE;
+		if (screens_halo2_lobby_is_team_game())
+			network_halo2_lobby_set_local_team(screen->team_choice);
+	}
+}
+
+/* K c_session_lobby_screen::change_team (@retail 0x250d5c): the choice
+moves and wraps at the map's team limit. (Ours: no variant lets a player
+go without a team yet, K allows_no_team, so the first team is the least) */
+static void screens_halo2_lobby_change_team(
+	struct ui_screen_halo2 *screen,
+	long delta)
+{
+	long value = screen->team_choice + delta;
+	long count = screens_halo2_lobby_maximum_teams();
+
+	if (!screen->team_selector_open)
+		return;
+	if (value < 0)
+		value = count - 1;
+	else if (value >= count)
+		value = 0;
+	screen->team_choice = (short)value;
+	platform_log("halo2 engine: lobby: the team choice moves to %ld", value);
+}
+
+/* K c_session_lobby_screen::reset_teams_on_game_change (@retail 0x250f3a):
+when team selection comes or goes, the choice is the slot's team within the
+team count (eight, or the variant's limit) and the selector closes (which
+sends it in a team game) */
+static void screens_halo2_lobby_reset_teams_on_game_change(
+	struct ui_screen_halo2 *screen)
+{
+	boolean team_game = screens_halo2_lobby_is_team_game();
+
+	if (screen->was_team_game != team_game)
+	{
+		struct game_variant_halo2 variant;
+		long team_count = 1;
+		int32_t team = network_halo2_lobby_local_team();
+
+		if (network_halo2_lobby_get_variant(&variant) && game_variant_halo2_has_teams(&variant))
+			team_count = variant.team_limit ? variant.team_limit : GAME_VARIANT_HALO2_TEAM_LIMIT;
+		screen->team_choice = (short)(team % team_count);
+		screens_halo2_lobby_set_team_choice_open(screen, FALSE);
+	}
+	screen->was_team_game = team_game;
+}
+
 /* K c_session_lobby_screen::on_event (@retail 0x250b1e), then the base
 screen's for the focused button (K c_menu_push_button::on_event @retail
 0x2540e8: A chooses it). A or Start during the countdown asks for a second
@@ -3181,8 +3302,43 @@ static boolean screens_halo2_lobby_on_event(
 	struct ui_widget_halo2 *focus,
 	long button)
 {
+	struct ui_screen_halo2 *screen = focus ? focus->screen : NULL;
+
 	if (network_halo2_lobby_menu_state() == _network_halo2_session_menu_none)
 		return TRUE;
+	/* K: left and right change an open team choice; A, Start or X confirm
+	it; B or Back cancel it (no team, nothing sent) */
+	if (screen && screen->team_selector_open)
+	{
+		switch (button)
+		{
+		case _ui_halo2_button_left:
+			screens_halo2_lobby_change_team(screen, -1);
+			return TRUE;
+		case _ui_halo2_button_right:
+			screens_halo2_lobby_change_team(screen, 1);
+			return TRUE;
+		case _ui_halo2_button_a:
+		case _ui_halo2_button_start:
+		case _ui_halo2_button_x:
+			screens_halo2_lobby_set_team_choice_open(screen, FALSE);
+			return TRUE;
+		case _ui_halo2_button_b:
+		case _ui_halo2_button_back:
+			screen->team_selector_open = FALSE;
+			screen->team_choice = NONE;
+			return TRUE;
+		}
+	}
+	if (screen && button == _ui_halo2_button_x)
+	{
+		/* K: X stops or delays the countdown, else opens the team choice */
+		if (network_halo2_lobby_is_counting_down_starting_or_playing() &&
+			network_halo2_lobby_interrupt_countdown(NETWORK_HALO2_COUNTDOWN_RESTART_SECONDS))
+			return TRUE;
+		screens_halo2_lobby_set_team_choice_open(screen, TRUE);
+		return TRUE;
+	}
 	switch (button)
 	{
 	case _ui_halo2_button_a:
@@ -3263,10 +3419,90 @@ and nothing else: the item text shows it; the placeholder, the color icon
 without the player's appearance the text keeps its definition's color,
 where K takes the hue of the appearance's first color, and the team's
 color waits for the multiplayer globals' team colors) */
+/* K red_green_blue_to_hue (color_conversion.cpp @retail 0x1318d0) */
+static void screens_halo2_rgb_to_hsv(
+	real_rgb_color const *rgb,
+	real hsv[3])
+{
+	real max_value = rgb->red > rgb->green ? rgb->red : rgb->green;
+	real min_value = rgb->red < rgb->green ? rgb->red : rgb->green;
+	real delta;
+
+	max_value = max_value > rgb->blue ? max_value : rgb->blue;
+	min_value = min_value < rgb->blue ? min_value : rgb->blue;
+	delta = max_value - min_value;
+	hsv[2] = max_value;
+	hsv[1] = max_value == 0.0f ? 0.0f : delta / max_value;
+	if (hsv[1] == 0.0f)
+	{
+		hsv[0] = 0.0f;
+		return;
+	}
+	if (rgb->red == max_value)
+		hsv[0] = (rgb->green - rgb->blue) / delta;
+	else if (rgb->green == max_value)
+		hsv[0] = (rgb->blue - rgb->red) / delta + 2.0f;
+	else
+		hsv[0] = (rgb->red - rgb->green) / delta + 4.0f;
+	hsv[0] *= 1.0f / 6.0f;
+	if (hsv[0] < 0.0f)
+		hsv[0] += 1.0f;
+}
+
+/* K hue_to_red_green_blue (color_conversion.cpp @retail 0x131a00) */
+static void screens_halo2_hsv_to_rgb(
+	real const hsv[3],
+	real rgb[3])
+{
+	real scaled_hue = hsv[0] * 6.0f;
+	long sector;
+	real fraction, minimum, falling, rising;
+
+	if (hsv[1] == 0.0f)
+	{
+		rgb[0] = rgb[1] = rgb[2] = hsv[2];
+		return;
+	}
+	sector = (long)scaled_hue;
+	if ((real)sector > scaled_hue)
+		sector--;
+	fraction = scaled_hue - (real)sector;
+	minimum = (1.0f - hsv[1]) * hsv[2];
+	falling = (1.0f - hsv[1] * fraction) * hsv[2];
+	rising = (1.0f - (1.0f - fraction) * hsv[1]) * hsv[2];
+	switch (sector)
+	{
+	case 0: rgb[0] = hsv[2], rgb[1] = rising, rgb[2] = minimum; break;
+	case 1: rgb[0] = falling, rgb[1] = hsv[2], rgb[2] = minimum; break;
+	case 2: rgb[0] = minimum, rgb[1] = hsv[2], rgb[2] = rising; break;
+	case 3: rgb[0] = minimum, rgb[1] = falling, rgb[2] = hsv[2]; break;
+	case 4: rgb[0] = rising, rgb[1] = minimum, rgb[2] = hsv[2]; break;
+	default: rgb[0] = hsv[2], rgb[1] = minimum, rgb[2] = falling; break;
+	}
+}
+
+/* K s_widget_item, the parts the lobby's list sets (ours) */
+struct ui_group_item_halo2
+{
+	unsigned short const *text;
+	long text_id; /* a screen string in place of the text, NONE for none */
+	boolean has_team;
+	short team_index; /* NONE: no team, the default colors */
+};
+
+/* K widget_group_apply_item (@retail 0x2afeae) for an item with a text, and
+(with a team) the team's color: the color icon shows it, and the item text
+takes its hue at the item text's saturation and brightness. (Ours: without
+the player's appearance an item without a team keeps its text's definition
+color, where K takes the hue of the appearance's first color; the emblem
+waits) */
 static void screens_halo2_group_apply_item(
 	struct ui_widget_halo2 *group,
-	unsigned short const *text)
+	struct ui_group_item_halo2 const *item)
 {
+	unsigned short const *text = item->text;
+	real_rgb_color first = { { 1.0f, 1.0f, 1.0f } };
+	boolean colored = item->has_team && item->team_index != NONE;
 	struct widget_grid_block_halo2 const *grid = NULL;
 	struct list_skin_halo2 const *definition = NULL;
 	struct screen_pane_halo2 const *pane = screens_halo2_pane(group->screen, group->screen->current_pane_index);
@@ -3278,6 +3514,9 @@ static void screens_halo2_group_apply_item(
 		definition = (struct list_skin_halo2 const *)cache_files_halo2_tag_get(grid->group.group_tag, grid->group.index);
 	if (!definition)
 		return;
+	/* K: an item without an appearance has white colors, the first the team's */
+	if (colored)
+		player_halo2_team_color(item->team_index, &first);
 	for (child = group->child; child; child = child->next)
 	{
 		long role;
@@ -3292,7 +3531,14 @@ static void screens_halo2_group_apply_item(
 				TAG_BLOCK_HALO2_GET(&definition->bitmaps, child->definition_index, struct bitmap_block_halo2 const);
 
 			role = bitmap ? bitmap->role : NONE;
-			if (role == UI_WIDGET_ROLE_COLOR_ICON_HALO2 || role == UI_WIDGET_ROLE_RANGE_ICON_HALO2 ||
+			if (role == UI_WIDGET_ROLE_COLOR_ICON_HALO2 && colored)
+			{
+				/* K: the first color icon frame (no access level) */
+				child->color[0] = first.red, child->color[1] = first.green, child->color[2] = first.blue;
+				child->frame_index = 0;
+				child->is_visible = TRUE;
+			}
+			else if (role == UI_WIDGET_ROLE_COLOR_ICON_HALO2 || role == UI_WIDGET_ROLE_RANGE_ICON_HALO2 ||
 				role == UI_WIDGET_ROLE_PLACEHOLDER_HALO2)
 				child->is_visible = FALSE;
 			break;
@@ -3307,7 +3553,25 @@ static void screens_halo2_group_apply_item(
 				child->is_visible = FALSE;
 			else if (role == UI_WIDGET_ROLE_ITEM_TEXT_HALO2)
 			{
-				screens_halo2_text_set(&child->text, text);
+				if (item->text_id != NONE)
+				{
+					unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+
+					screens_halo2_screen_get_string(group->screen, item->text_id, buffer);
+					screens_halo2_text_set(&child->text, buffer);
+				}
+				else
+					screens_halo2_text_set(&child->text, text);
+				if (colored)
+				{
+					/* K k_item_text_saturation, k_item_text_brightness */
+					real hsv[3];
+
+					screens_halo2_rgb_to_hsv(&first, hsv);
+					hsv[1] = 0.20833333f;
+					hsv[2] = 0.7916667f;
+					screens_halo2_hsv_to_rgb(hsv, child->color);
+				}
 				child->is_visible = TRUE;
 			}
 			break;
@@ -3320,7 +3584,7 @@ static void screens_halo2_group_apply_item(
 widget's group i, shown; the rest of the first 16 hidden */
 static void screens_halo2_populate_item_groups(
 	struct ui_widget_halo2 *widget,
-	unsigned short const (*texts)[NETWORK_HALO2_LOBBY_NAME_LENGTH],
+	struct ui_group_item_halo2 const *items,
 	long count)
 {
 	long i;
@@ -3331,7 +3595,7 @@ static void screens_halo2_populate_item_groups(
 
 		if (group)
 		{
-			screens_halo2_group_apply_item(group, texts[i]);
+			screens_halo2_group_apply_item(group, &items[i]);
 			group->is_visible = TRUE;
 		}
 	}
@@ -3367,21 +3631,50 @@ static void screens_halo2_lobby_update_player_list(
 	struct ui_screen_halo2 *screen)
 {
 	unsigned short names[UI_LOBBY_SLOT_COUNT_HALO2][NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	struct ui_group_item_halo2 items[UI_LOBBY_SLOT_COUNT_HALO2];
+	short teams[UI_LOBBY_SLOT_COUNT_HALO2];
 	long count = network_halo2_lobby_menu_state() != _network_halo2_session_menu_none ?
 		network_halo2_lobby_player_count() : 0;
 	long shown = 0;
 	unsigned long signature;
+	struct game_variant_halo2 variant;
+	boolean team_game = network_halo2_lobby_get_variant(&variant) && game_variant_halo2_has_teams(&variant);
 	long i;
 
 	if (count > UI_LOBBY_SLOT_COUNT_HALO2)
 		count = UI_LOBBY_SLOT_COUNT_HALO2;
 	for (i = 0; i < count; i++)
 	{
-		if (network_halo2_lobby_get_player((int32_t)i, names[shown], NULL, NULL))
-			shown++;
+		int32_t team = NONE;
+		int is_local = 0;
+
+		if (!network_halo2_lobby_get_player((int32_t)i, names[shown], &team, &is_local))
+			continue;
+		/* K session_lobby_screen_update_player_list (@retail 0x25042d): a
+		team game's players with their teams (NONE: the default colors), and
+		the team this machine's player is choosing with its name */
+		items[shown].text = names[shown];
+		items[shown].text_id = NONE;
+		items[shown].has_team = FALSE;
+		items[shown].team_index = NONE;
+		if (team_game && ((team >= 0 && team < GAME_VARIANT_HALO2_TEAM_LIMIT) || team == NONE))
+		{
+			items[shown].has_team = TRUE;
+			items[shown].team_index = (short)team;
+		}
+		if (is_local && screen->team_selector_open)
+		{
+			short choice = screen->team_choice;
+
+			items[shown].has_team = TRUE;
+			items[shown].team_index = choice;
+			items[shown].text_id = choice == NONE ? UI_TEXT_NO_TEAM_HALO2 :
+				choice >= 0 && choice < GAME_VARIANT_HALO2_TEAM_LIMIT ? UI_TEXT_CHOOSE_TEAM_0_HALO2 + choice : NONE;
+		}
+		teams[shown] = items[shown].has_team ? items[shown].team_index : (short)-2;
+		shown++;
 	}
-	screens_halo2_populate_item_groups(screen->root, (unsigned short const (*)[NETWORK_HALO2_LOBBY_NAME_LENGTH])names,
-		shown);
+	screens_halo2_populate_item_groups(screen->root, items, shown);
 	for (i = 0; i < UI_LOBBY_SLOT_COUNT_HALO2; i++)
 	{
 		struct ui_widget_halo2 *voice;
@@ -3406,7 +3699,7 @@ static void screens_halo2_lobby_update_player_list(
 
 		for (c = 0; c < NETWORK_HALO2_LOBBY_NAME_LENGTH && names[i][c]; c++)
 			signature = signature * 31UL + names[i][c];
-		signature = signature * 31UL + 1UL;
+		signature = signature * 31UL + (unsigned long)(teams[i] + 3);
 	}
 	signature &= 0x7FFFFFFFUL;
 	if ((long)signature != screen->lobby_shown_players)
@@ -3422,6 +3715,9 @@ static void screens_halo2_lobby_update_player_list(
 			for (c = 0; names[i][c] && c < NETWORK_HALO2_LOBBY_NAME_LENGTH && length < (long)sizeof(line) - 2; c++)
 				line[length++] = names[i][c] >= 0x20 && names[i][c] < 0x7F ? (char)names[i][c] : '?';
 			line[length] = 0;
+			/* (a team game's team) */
+			if (teams[i] != -2 && length < (long)sizeof(line) - 16)
+				length += snprintf(line + length, sizeof(line) - (size_t)length, " (team %d)", (int)teams[i]);
 		}
 		platform_log("%s", line);
 		screen->lobby_shown_players = (long)signature;
@@ -3699,6 +3995,8 @@ static void screens_halo2_lobby_update(
 	lobby found invalid are repaired first */
 	if (screen->settings_invalid && screens_halo2_session_lobby_repair_custom_game())
 		screen->settings_invalid = FALSE;
+	/* K update_tree: the team choices follow the game */
+	screens_halo2_lobby_reset_teams_on_game_change(screen);
 
 	if (network_halo2_lobby_is_counting_down_starting_or_playing())
 	{

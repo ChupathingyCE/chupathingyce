@@ -2991,6 +2991,42 @@ int network_halo2_session_player_add(struct network_halo2_game_session *session,
 	return 1;
 }
 
+/* K network_session_player_set_properties (@retail 0x5a9c0): a local
+player's request, the host's own at once (the assigned settings left to the
+host's update), a peer's sent to the host */
+int network_halo2_session_player_set_properties(struct network_halo2_game_session *session, int32_t slot,
+	struct network_halo2_player_properties const *properties, int32_t controller_index, int32_t voice_flags)
+{
+	if (!network_halo2_session_is_live(session) || slot < 0 || slot >= NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE)
+		return 0;
+	if (network_halo2_session_is_host(session))
+	{
+		int32_t player_index = session->membership.members[session->local_member_index].player_indices[slot];
+		struct network_halo2_session_player *player;
+
+		if (player_index == NONE)
+			return 0;
+		player = &session->membership.players[player_index];
+		player->controller_index = controller_index;
+		player->requested_properties = *properties;
+		player->voice_flags = voice_flags;
+		session_roster_changed(session);
+	}
+	else
+	{
+		struct network_halo2_player_properties_message message;
+
+		memset(&message, 0, sizeof(message));
+		message.session_id = session->session_id;
+		message.slot = slot;
+		message.controller_index = controller_index;
+		message.voice_flags = voice_flags;
+		message.properties = *properties;
+		session_send_to_host(session, _network_halo2_message_player_properties, &message);
+	}
+	return 1;
+}
+
 int network_halo2_session_host_set_player_properties(struct network_halo2_game_session *session, int32_t player_index,
 	struct network_halo2_player_properties const *properties)
 {

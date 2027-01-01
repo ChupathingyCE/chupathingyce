@@ -68,6 +68,7 @@ void platform_log(char const *format, ...);
 typedef char main_halo2_options_size_check[sizeof(struct main_halo2_game_options) == MAIN_HALO2_GAME_OPTIONS_SIZE ? 1 : -1];
 typedef char main_halo2_options_path_check[offsetof(struct main_halo2_game_options, map_path) == 0x1C ? 1 : -1];
 typedef char main_halo2_options_difficulty_check[offsetof(struct main_halo2_game_options, difficulty) == 0x12A ? 1 : -1];
+typedef char main_halo2_options_rules_check[offsetof(struct main_halo2_game_options, multiplayer_rules) == 0x134 ? 1 : -1];
 typedef char main_halo2_game_size_check[sizeof(struct main_halo2_current_game) == MAIN_HALO2_CURRENT_GAME_SIZE ? 1 : -1];
 typedef char main_halo2_game_mode_check[offsetof(struct main_halo2_current_game, options) == 8 ? 1 : -1];
 typedef char main_halo2_game_path_check[offsetof(struct main_halo2_current_game, options.map_path) == 0x24 ? 1 : -1];
@@ -1202,6 +1203,8 @@ boolean main_halo2_run_from_environment(
 				main_halo2_log("halo2 engine: the session's map %ld (%s) isn't here; playing %s", (long)roster.map_id,
 					roster.scenario_path, map_file);
 		}
+		/* K game_options' multiplayer_rules: the session's variant */
+		memcpy(options.multiplayer_rules, &roster.multiplayer_rules, sizeof(options.multiplayer_rules));
 		if (roster.multiplayer_rules.engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE)
 		{
 			main_halo2_session_engine_type = roster.multiplayer_rules.engine_type;

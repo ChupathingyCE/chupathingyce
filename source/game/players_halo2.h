@@ -385,6 +385,9 @@ void players_halo2_add_from_options(void);
 void player_halo2_set_unit(long player_index, long unit_index);
 /* K player_spawn_unit (@retail 0x14f2e0): TRUE if the player has a unit */
 boolean player_halo2_spawn_unit(long player_index);
+/* K team_get_color (player_team_colors.cpp @retail 0x7f720): the
+multiplayer globals' team color, or pink */
+void player_halo2_team_color(short team, real_rgb_color *color);
 /* K game_engine_get_player_colors (@retail 0x15f330) with K
 player_get_appearance_colors (@retail 0x7f790): the four colors, TRUE to
 apply them */

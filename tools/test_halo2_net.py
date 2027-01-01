@@ -876,6 +876,68 @@ def test_game_setup_changes_the_map_and_the_variant(tmp_path):
         assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
 
 
+# The host sets up Team Slayer on Coagulation and waits; the member opens
+# the lobby's team choice with X, moves it to the next team and confirms.
+MENU_TEAMS_HOST_PRESSES = MENU_SETUP_HOST_PRESSES.replace(",980:a", ",1040:a")
+MENU_TEAMS_PEER_PRESSES = MENU_PEER_PRESSES + ",930:x,945:right,960:a"
+
+
+def test_lobby_teams_carry_into_team_slayer(tmp_path):
+    """Kirk's lobby team rules: in Team Slayer every player starts on the
+    first team (the slot's team 0, clamped by the host's
+    update_player_properties), and the list shows each team's color. The
+    member picks the second team with X, right and A; the host takes the
+    request, and both machines start Team Slayer with player 0 on team 0
+    and player 1 on team 1, their units too, every tick the same."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not all((engine.MAPS / name).is_file() for name in ("lockout.map", "mainmenu.map", "coagulation.map")):
+        pytest.skip("no Halo 2 Xbox maps")
+    if not halo1_maps().is_dir():
+        pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 67).randrange(20000, 60000, 256)
+    runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
+                            extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_TEAMS_HOST_PRESSES, "HALO_H2_NET_WAIT": "60000"})}
+    runs["peer"] = lab_run(tmp_path / "peer", 2, base, "menu", MODES_PEER_TICKS, window=True,
+                           extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_TEAMS_PEER_PRESSES, "HALO_H2_NET_WAIT": "60000"})
+    texts, report = lab_finish(runs, timeout=240)
+    host, peer = texts["host"], texts["peer"]
+    if "nothing to draw with" in host or "nothing to draw with" in peer:
+        pytest.skip("no device for the menus")
+    assert runs["host"][0].returncode == 0, report
+    missing = in_order(peer, [
+        "halo2 net: joined session",
+        "halo2 engine: the lobby's game: Team Slayer ",
+        "(team 0), ",
+        "halo2 engine: lobby: the team choice opens at 0",
+        "halo2 engine: lobby: the team choice moves to 1",
+        "halo2 net: this machine's player asks for team 1",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 engine: the session's game type 2, teams on",
+        "halo2 engine: coagulation loaded",
+    ])
+    assert missing is None, "peer: %s\n%s" % (missing, report)
+    missing = in_order(host, [
+        "halo2 net: the party's game type is 2, teams on",
+        "(team 0), ",
+        "halo2 net: the game starts at tick 0 with 2 machines",
+        "halo2 engine: the session's game type 2, teams on",
+        "halo2 engine: coagulation loaded",
+    ])
+    assert missing is None, "host: %s\n%s" % (missing, report)
+    for name, text in (("host", host), ("peer", peer)):
+        lists = [line for line in text.splitlines() if "halo2 engine: the lobby lists 2 players" in line]
+        assert lists and re.search(r"\(team 0\), .+ \(team 1\)$", lists[-1]), (name, lists)
+        ends = re.findall(r"halo2 engine: end: player ec7(\d)000\d: .*?, team (-?\d+),", text)
+        units = re.findall(r"halo2 engine: end: player ec7(\d)000\d's unit: controlled by \w+, team (-?\d+),", text)
+        assert ends == [("0", "0"), ("1", "1")] and units == [("0", "0"), ("1", "1")], (name, ends, units)
+    assert "OUT OF SYNC" not in peer, report
+    hosts, peers = positions(host), positions(peer)
+    assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
+    for tick in range(MODES_HOST_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+
+
 # The peer joins, leaves from its lobby with B, goes back to its browser and
 # joins again before the host's Start.
 MENU_REJOIN_HOST_PRESSES = MENU_PATH_PRESSES + ",390:a,900:a"

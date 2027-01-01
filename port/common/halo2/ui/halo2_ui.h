@@ -63,6 +63,7 @@ enum
 	_ui_halo2_button_down,
 	_ui_halo2_button_left,
 	_ui_halo2_button_right,
+	_ui_halo2_button_x,
 	NUMBER_OF_UI_HALO2_BUTTONS,
 
 	/* K glyph_cache.h */

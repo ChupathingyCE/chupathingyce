@@ -422,7 +422,7 @@ static void hs_halo2_evaluate_game_is_campaign_shared(
 	(void)function_index;
 	(void)initialize;
 	hs_halo2_return_boolean(thread_index,
-		game && game->options.game_mode == _main_halo2_game_mode_campaign_level && game->options.rest[0] != 0);
+		game && game->options.game_mode == _main_halo2_game_mode_campaign_level && game->options.is_cooperative != 0);
 }
 
 /* K hs_game_get_script_flag (@retail 0x2a9a70) [570] */

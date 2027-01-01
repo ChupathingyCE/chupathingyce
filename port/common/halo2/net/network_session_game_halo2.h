@@ -311,6 +311,9 @@ int network_halo2_session_set_local_properties(struct network_halo2_game_session
 /* K network_session_player_add (@retail 0x5a880) */
 int network_halo2_session_player_add(struct network_halo2_game_session *session, int32_t slot, struct network_halo2_xuid const *identity,
 	int32_t controller_index, struct network_halo2_player_properties const *properties, int32_t voice_flags);
+/* K network_session_player_set_properties (@retail 0x5a9c0) */
+int network_halo2_session_player_set_properties(struct network_halo2_game_session *session, int32_t slot,
+	struct network_halo2_player_properties const *properties, int32_t controller_index, int32_t voice_flags);
 /* K network_session_host_set_player_properties (@retail 0x5aed0) */
 int network_halo2_session_host_set_player_properties(struct network_halo2_game_session *session, int32_t player_index,
 	struct network_halo2_player_properties const *properties);

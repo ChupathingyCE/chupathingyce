@@ -147,6 +147,7 @@ enum
 {
 	NETWORK_HALO2_LOBBY_VARIANT_SIZE = 0x130, /* K sizeof(s_game_variant) */
 	NETWORK_HALO2_LOBBY_SCENARIO_PATH_LENGTH = 0x80, /* the parameters' path */
+	NETWORK_HALO2_LOBBY_HIGHEST_REQUESTED_TEAM = 16, /* K player_slot_state.cpp k_highest_requested_team */
 };
 
 /* K network_session_interface_get_map_selection (@retail 0x64970): the
@@ -163,6 +164,10 @@ int network_halo2_lobby_set_map(int32_t campaign_id, int32_t map_id, char const 
 live session's rules (K s_game_variant, NETWORK_HALO2_LOBBY_VARIANT_SIZE
 bytes) into variant; false outside a live session */
 int network_halo2_lobby_get_variant(void *variant);
+/* K set_team_choice_open's close: this machine's player asks for a team
+(NONE for none), kept for its next requests; and the team it asks for */
+int network_halo2_lobby_set_local_team(int32_t team);
+int32_t network_halo2_lobby_local_team(void);
 /* K network_session_interface_set_variant (@retail 0x64060) with K
 network_session_parameters_set_game_variant (@retail 0x5b9d0) and
 _set_simulation_kind (@retail 0x5b8e0): the leader's rules (NULL or an

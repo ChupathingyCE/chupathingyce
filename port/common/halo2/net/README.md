@@ -118,7 +118,18 @@ the environment, updates it before each tick and stops it at the end:
   type. A session without a map (the lab's leader) plays the map
   HALO_H2_ENGINE names. Ours: the leader must be the host (a leader's
   parameters-request isn't handled yet), and the simulation stays
-  synchronous where Kirk's game types ask for the distributed one.
+  synchronous where Kirk's game types ask for the distributed one. The
+  variant goes into the game's options (K s_game_options multiplayer_rules
+  at 0x134), where the game reads whether its teams are on.
+- Teams: a player's slot starts on team 0 (K player_slot_reset) and asks
+  for it (K player_slot_get_session_record). The host gives the team
+  (K network_session_interface_update_player_properties @0x65cb0): a
+  request for no team stays none, a team game clamps it to 0..7, and in a
+  free-for-all game each player gets its roster index, a side of its own.
+  The lobby's team choice sends a new request
+  (network_halo2_lobby_set_local_team, K
+  network_session_player_set_properties @0x5a9c0: the host's own at once,
+  a member's in a player-properties message).
 - `HALO_H2_NET_PLAYERS=N`: without the lobby's screen (headless), the lab's
   leader starts the countdown once N machines are in (ours, for tests only).
 

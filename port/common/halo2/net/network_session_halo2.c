@@ -109,6 +109,8 @@ static struct
 	struct network_halo2_member_identity host_identity;
 	struct network_halo2_xuid local_player;
 	uint16_t local_name[NETWORK_HALO2_PLAYER_NAME_LENGTH];
+	/* K the player slot's team (s_player_slot_view::team, 0 after player_slot_reset, NONE for no team) */
+	int32_t local_team;
 	char outcome[32];
 	int32_t local_requests_time;
 	int32_t local_requests_version;
@@ -390,13 +392,13 @@ static void host_forget_machines(void)
 
 /* the player's properties this machine asks for (K s_player_properties,
 K player_slot_get_session_record @retail 0x18fd94): its name, the slot's
-team (0 from K player_slot_reset, player_slot_state.cpp; the lobby's team
-choice waits), the rest the Xbox's defaults */
+team (0 from K player_slot_reset, player_slot_state.cpp, or the lobby's team
+choice), the rest the Xbox's defaults */
 static void local_properties(struct network_halo2_player_properties *properties)
 {
 	memset(properties, 0, sizeof(*properties));
 	memcpy(properties->name, session.local_name, sizeof(properties->name));
-	properties->team = 0;
+	properties->team = (int8_t)session.local_team;
 	properties->hopper_index = NONE;
 	properties->hopper_level = NONE;
 	properties->adjusted_level = NONE;
@@ -1996,6 +1998,28 @@ int network_halo2_lobby_set_map(int32_t campaign_id, int32_t map_id, char const 
 	platform_log("halo2 net: the party's map is %ld (%s)", (long)map_id, parameters->scenario_path);
 	/* K: then the countdown's stop */
 	return network_halo2_session_request_countdown_change(&session.game, 0, 0, _network_halo2_countdown_delay_none, NULL) != 0;
+}
+
+/* K c_session_lobby_screen::set_team_choice_open's close: the slot's team
+kept (K player_slot_get_session_record: NONE, or clamped to 0..16) and the
+player's record sent (K player_slot_send_session_record @retail 0x18fe9e) */
+int network_halo2_lobby_set_local_team(int32_t team)
+{
+	struct network_halo2_player_properties properties;
+
+	if (team != NONE)
+		team = team < 0 ? 0 : team > NETWORK_HALO2_LOBBY_HIGHEST_REQUESTED_TEAM ? NETWORK_HALO2_LOBBY_HIGHEST_REQUESTED_TEAM : team;
+	session.local_team = team;
+	if (!session_live())
+		return 0;
+	local_properties(&properties);
+	platform_log("halo2 net: this machine's player asks for team %ld", (long)team);
+	return network_halo2_session_player_set_properties(&session.game, 0, &properties, 0, 0);
+}
+
+int32_t network_halo2_lobby_local_team(void)
+{
+	return session.local_team;
 }
 
 int network_halo2_lobby_get_variant(void *variant)
