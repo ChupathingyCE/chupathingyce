@@ -63,6 +63,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "units/units_halo2.h"
 #include "game/players_halo2.h"
+#include "game/game_engine_halo2.h"
+#include "main/main_halo2.h"
 #include "halo2_ui.h"
 #include <xdk_d3d8.h>
 
@@ -81,6 +83,14 @@ slot 1; K font_table.txt) */
 
 /* the bitmap group (as bitmaps_halo2.c names it) */
 #define HUD_HALO2_BITMAP_GROUP_TAG 0x6269746DUL /* 'bitm' */
+/* K s_multiplayer_globals (multiplayer_starting_weapons.h): the data
+block at +0x8, its element 0x568 bytes, the score layout's tag at +0x544 */
+#define HUD_HALO2_MULTIPLAYER_GLOBALS_GROUP_TAG 0x6D756C67UL /* 'mulg' */
+#define HUD_HALO2_MULTIPLAYER_DATA_OFFSET 0x8
+#define HUD_HALO2_MULTIPLAYER_DATA_SIZE 0x568
+#define HUD_HALO2_SCORE_LAYOUT_OFFSET 0x544
+/* K k_hud_lead_per_second (new_hud_state_and_layouts.cpp) */
+#define HUD_HALO2_LEAD_PER_SECOND 2.0f
 
 /* K _hud_function_widget_input_0 (string_handles.h), the first of four */
 #define HUD_HALO2_WIDGET_INPUT_0_STRING 0x0A0005CFL
@@ -235,6 +245,27 @@ struct hud_status_halo2
 	boolean has_motion_sensor;
 	boolean has_weapon;
 	struct hud_weapon_halo2 primary_weapon;
+	/* K s_hud_player_status's score display (hud_player_status_build from
+	game_engine_build_score_display); score_layout_index NONE: none */
+	boolean game_engine_active;
+	boolean updates_score_lead;
+	long score_layout_index;
+	boolean teams;
+	boolean leading;
+	boolean timer;
+	boolean has_rival;
+	boolean show_charge;
+	real charge_fraction;
+	real score_fraction;
+	real rival_score_fraction;
+	long player_index;
+	long rival_index;
+	real_rgb_color color;
+	real_rgb_color rival_color;
+	unsigned short score_text[GAME_ENGINE_HALO2_HUD_SCORE_TEXT_CAPACITY];
+	unsigned short rival_text[GAME_ENGINE_HALO2_HUD_SCORE_TEXT_CAPACITY];
+	unsigned short timer_text[GAME_ENGINE_HALO2_HUD_SCORE_TEXT_CAPACITY];
+	unsigned short variant_name[GAME_ENGINE_HALO2_HUD_VARIANT_NAME_CAPACITY];
 };
 
 /* ---------- globals */
@@ -258,6 +289,11 @@ static struct
 	/* K g_interface_draw_inputs: the widget's four inputs and colors */
 	real widget_inputs[HUD_WIDGET_INPUT_COUNT_HALO2];
 	struct shader_input_context_halo2 context;
+	/* K s_new_hud_user::shown_lead: the lead indicator's place, zero to one */
+	real shown_lead;
+	long score_layouts_drawn;
+	long score_layout_index;
+	long score_widgets_drawn;
 } hud_halo2_globals;
 
 /* ---------- private code */
@@ -271,6 +307,63 @@ static boolean hud_halo2_tag_is(
 
 /* (ours) the local player's status, as far as the native game keeps it
 (K hud_player_status_build) */
+/* K hud_player_status_build's score part (hud_player_status.cpp): the
+multiplayer globals' score layout (s_multiplayer_globals_data +0x544) and
+the bars from game_engine_build_score_display */
+static void hud_halo2_status_build_score(
+	struct hud_status_halo2 *status,
+	long player_index)
+{
+	struct game_engine_halo2_score_display display;
+	struct globals_halo2 *globals = globals_halo2_get();
+	unsigned char const *multiplayer;
+	unsigned char const *data;
+	long best;
+
+	if (!game_engine_halo2_is_active())
+		return;
+	status->game_engine_active = TRUE;
+	if (!game_engine_halo2_build_score_display(player_index, &display))
+		return;
+	status->updates_score_lead = TRUE;
+	multiplayer = globals && globals->multiplayer_globals_tag_index != NONE ?
+		cache_files_halo2_tag_get(HUD_HALO2_MULTIPLAYER_GLOBALS_GROUP_TAG, globals->multiplayer_globals_tag_index) : NULL;
+	data = multiplayer ? tag_block_halo2_element((struct tag_block_halo2 const *)(multiplayer + HUD_HALO2_MULTIPLAYER_DATA_OFFSET),
+		0, HUD_HALO2_MULTIPLAYER_DATA_SIZE) : NULL;
+	if (data)
+	{
+		long layout_index;
+
+		memcpy(&layout_index, data + HUD_HALO2_SCORE_LAYOUT_OFFSET, sizeof(layout_index));
+		if (hud_halo2_tag_is(layout_index, NEW_HUD_DEFINITION_HALO2_GROUP_TAG))
+			status->score_layout_index = layout_index;
+	}
+	status->timer = display.timer;
+	memcpy(status->timer_text, display.timer_text, sizeof(status->timer_text));
+	status->teams = display.teams;
+	status->leading = display.leading;
+	status->has_rival = display.rival;
+	status->show_charge = display.charge;
+	status->charge_fraction = display.charge_fraction;
+	memcpy(status->variant_name, display.name, sizeof(status->variant_name));
+	status->color = display.color;
+	status->player_index = display.player_index;
+	memcpy(status->score_text, display.score_text, sizeof(status->score_text));
+	/* K: with no limit, both bars use the higher score as their scale, at least one */
+	best = display.score > display.rival_score ? display.score : display.rival_score;
+	best = best > 1 ? best : 1;
+	status->score_fraction = !display.limit ? (real)display.score / (real)(display.score > best ? display.score : best) :
+		(real)display.score / (real)display.limit;
+	if (display.rival)
+	{
+		status->rival_color = display.rival_color;
+		status->rival_index = display.rival_index;
+		memcpy(status->rival_text, display.rival_text, sizeof(status->rival_text));
+		status->rival_score_fraction = !display.limit ? (real)display.rival_score / (real)best :
+			(real)display.rival_score / (real)display.limit;
+	}
+}
+
 static boolean hud_halo2_status_build(
 	struct hud_status_halo2 *status)
 {
@@ -287,6 +380,9 @@ static boolean hud_halo2_status_build(
 	status->unit_layout_index = NONE;
 	status->primary_weapon.layout_index = NONE;
 	status->selected_grenade_type = NONE;
+	status->score_layout_index = NONE;
+	status->player_index = NONE;
+	status->rival_index = NONE;
 	/* the first local user's player (K players_by_user), else its control's
 	unit */
 	if (globals && globals->players_by_user[0] != NONE)
@@ -294,6 +390,7 @@ static boolean hud_halo2_status_build(
 		struct player_halo2 *player = player_halo2_get(globals->players_by_user[0]);
 		if (player)
 			status->unit_index = player->unit_index;
+		hud_halo2_status_build_score(status, globals->players_by_user[0]);
 	}
 	if (status->unit_index == NONE && control)
 		status->unit_index = control->entries[0].unit_index;
@@ -428,11 +525,25 @@ static void hud_halo2_build_condition_masks(
 			weapon_conditions |= FLAG(_hud_weapon_halo2_depleted_bit);
 	}
 
-	/* (ours) a multiplayer game without teams, a timer or a rival */
-	game_conditions |= FLAG(_hud_game_halo2_free_for_all_bit);
-	game_conditions |= FLAG(_hud_game_halo2_not_leading_bit);
-	game_conditions |= FLAG(_hud_game_halo2_no_timer_bit);
-	game_conditions |= FLAG(_hud_game_halo2_no_rival_bit);
+	/* K: the game's kind and what the score display shows; (ours) the
+	cooperative and talker bits wait for co-op and voice */
+	if (!status->game_engine_active)
+	{
+		/* (ours) a multiplayer game without a game type: no teams, timer or rival */
+		game_conditions |= FLAG(_hud_game_halo2_free_for_all_bit);
+		game_conditions |= FLAG(_hud_game_halo2_not_leading_bit);
+		game_conditions |= FLAG(_hud_game_halo2_no_timer_bit);
+		game_conditions |= FLAG(_hud_game_halo2_no_rival_bit);
+	}
+	else
+	{
+		game_conditions |= status->teams ? FLAG(_hud_game_halo2_teams_bit) : FLAG(_hud_game_halo2_free_for_all_bit);
+		game_conditions |= status->leading ? FLAG(_hud_game_halo2_leading_bit) : FLAG(_hud_game_halo2_not_leading_bit);
+		game_conditions |= status->timer ? FLAG(_hud_game_halo2_has_timer_bit) : FLAG(_hud_game_halo2_no_timer_bit);
+		game_conditions |= status->has_rival ? FLAG(_hud_game_halo2_has_rival_bit) : FLAG(_hud_game_halo2_no_rival_bit);
+		if (status->show_charge)
+			game_conditions |= FLAG(_hud_game_halo2_shows_charge_bit);
+	}
 
 	*weapon_out = weapon;
 	masks[_hud_conditions_halo2_unit] = unit_conditions;
@@ -532,6 +643,19 @@ static void hud_halo2_widget_get_inputs(
 			break;
 		case _hud_input_halo2_battery_fraction:
 			value = weapon ? 1.0f - weapon->battery_used_fraction : 0.0f;
+			break;
+		/* K: the scores from the status, the lead as it's shown */
+		case _hud_input_halo2_score_fraction:
+			value = status->score_fraction;
+			break;
+		case _hud_input_halo2_rival_score_fraction:
+			value = status->rival_score_fraction;
+			break;
+		case _hud_input_halo2_shown_lead:
+			value = hud_halo2_globals.shown_lead;
+			break;
+		case _hud_input_halo2_charge_fraction:
+			value = status->charge_fraction;
 			break;
 		}
 		values[i] = value;
@@ -920,9 +1044,26 @@ static void hud_halo2_draw_bitmap_widget(
 	{
 	case _hud_color_halo2_player_appearance:
 	case _hud_color_halo2_player:
-		memcpy(context->primary_bitmap_color, white, sizeof(white));
-		if (widget->color_source == _hud_color_halo2_player)
-			memcpy(context->secondary_bitmap_color, white, sizeof(white));
+		/* K: the score display's colors; (ours) white without one, and the
+		appearance's palette (K new_hud_set_colored_player) isn't set yet */
+		if (status->score_layout_index != NONE)
+		{
+			memcpy(context->primary_bitmap_color, status->color.n, sizeof(status->color.n));
+			if (widget->color_source == _hud_color_halo2_player)
+				memcpy(context->secondary_bitmap_color, status->color.n, sizeof(status->color.n));
+		}
+		else
+		{
+			memcpy(context->primary_bitmap_color, white, sizeof(white));
+			if (widget->color_source == _hud_color_halo2_player)
+				memcpy(context->secondary_bitmap_color, white, sizeof(white));
+		}
+		break;
+	case _hud_color_halo2_rival_appearance:
+	case _hud_color_halo2_rival:
+		memcpy(context->primary_bitmap_color, status->rival_color.n, sizeof(status->rival_color.n));
+		if (widget->color_source == _hud_color_halo2_rival)
+			memcpy(context->secondary_bitmap_color, status->rival_color.n, sizeof(status->rival_color.n));
 		break;
 	case _hud_color_halo2_shield_layers:
 	{
@@ -1185,7 +1326,32 @@ void hud_halo2_render(
 	if (!hud_halo2_status_build(&status))
 		return;
 	hud_halo2_debug_status(&status);
+	/* K new_hud_update_user: the lead indicator moves two a second toward
+	the lead; (ours) a step for each frame drawn (the runs draw a frame a
+	tick) */
+	if (status.updates_score_lead)
+	{
+		struct main_halo2_game_time *game_time = main_halo2_game_time();
+		real target = status.leading ? 1.0f : 0.0f;
+		real step = HUD_HALO2_LEAD_PER_SECOND / (real)(game_time && game_time->ticks_per_second > 0 ?
+			game_time->ticks_per_second : 30);
+
+		if (target > hud_halo2_globals.shown_lead)
+			hud_halo2_globals.shown_lead = hud_halo2_globals.shown_lead + step > 1.0f ? 1.0f : hud_halo2_globals.shown_lead + step;
+		else if (target < hud_halo2_globals.shown_lead)
+			hud_halo2_globals.shown_lead = hud_halo2_globals.shown_lead - step > 0.0f ? hud_halo2_globals.shown_lead - step : 0.0f;
+	}
+	/* K new_hud_status_draw: the weapon's layout, the score's, the unit's */
 	hud_halo2_layout_draw(status.primary_weapon.layout_index, &status, _hud_weapon_halo2_primary);
+	{
+		long drawn = hud_halo2_globals.widgets_drawn;
+
+		hud_halo2_layout_draw(status.score_layout_index, &status, _hud_weapon_halo2_none);
+		hud_halo2_globals.score_layout_index = status.score_layout_index;
+		hud_halo2_globals.score_widgets_drawn = hud_halo2_globals.widgets_drawn - drawn;
+		if (status.score_layout_index != NONE)
+			hud_halo2_globals.score_layouts_drawn++;
+	}
 	hud_halo2_layout_draw(status.unit_layout_index, &status, _hud_weapon_halo2_none);
 }
 
@@ -1213,6 +1379,22 @@ void hud_halo2_statistics(
 		*widgets_shaded = hud_halo2_globals.widgets_shaded;
 	if (widgets_unshaded)
 		*widgets_unshaded = hud_halo2_globals.widgets_unshaded;
+}
+
+void hud_halo2_score_statistics(
+	long *layout_index,
+	long *frames,
+	long *widgets_drawn,
+	real *shown_lead)
+{
+	if (layout_index)
+		*layout_index = hud_halo2_globals.score_layout_index;
+	if (frames)
+		*frames = hud_halo2_globals.score_layouts_drawn;
+	if (widgets_drawn)
+		*widgets_drawn = hud_halo2_globals.score_widgets_drawn;
+	if (shown_lead)
+		*shown_lead = hud_halo2_globals.shown_lead;
 }
 
 #endif

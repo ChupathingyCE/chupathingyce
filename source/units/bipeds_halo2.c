@@ -769,11 +769,38 @@ boolean biped_halo2_character_shape(
 	return TRUE;
 }
 
+/* a biped tag's pill (K s_physics_capsule_element: 0 standing, 1
+crouched): its ends in the biped's frame and its radius; FALSE without one
+(K spawn_point_has_room reads the first) */
+boolean biped_halo2_definition_pill(
+	long tag_index,
+	long index,
+	float a[3],
+	float b[3],
+	float *radius)
+{
+	struct biped_definition_halo2 const *definition = tag_get(0x62697064UL /* 'bipd' */, tag_index);
+	unsigned char const *pill;
+	boolean mcc = halo2_mcc_loaded();
+
+	if (!definition || index < 0 || index >= definition->biped.physics.pill_shapes.count)
+		return FALSE;
+	pill = tag_block_halo2_element(&definition->biped.physics.pill_shapes, index,
+		mcc ? BIPED_HALO2_MCC_PILL_SIZE : BIPED_PHYSICS_HALO2_PILL_SIZE);
+	if (!pill)
+		return FALSE;
+	memcpy(radius, pill + (mcc ? BIPED_HALO2_MCC_PILL_RADIUS_OFFSET : BIPED_HALO2_PILL_RADIUS_OFFSET), sizeof(*radius));
+	memcpy(a, pill + (mcc ? BIPED_HALO2_MCC_PILL_ENDS_OFFSET : BIPED_HALO2_PILL_ENDS_OFFSET), 3 * sizeof(float));
+	memcpy(b, pill + (mcc ? BIPED_HALO2_MCC_PILL_ENDS_OFFSET : BIPED_HALO2_PILL_ENDS_OFFSET) + 0x10, 3 * sizeof(float));
+	return TRUE;
+}
+
 /* K biped_tick_movement_and_animation (bipeds.cpp @retail 0xdd360), a
 walker's: the unit's update first, the level facing goal, small controls
-dropped, the airborne count, the turn, then the velocity to the body. (The
-stun, riders, landings, skids, the camera and the animations come with
-them) */
+dropped, the airborne count, the turn, then the velocity to the body; a
+rider's: its set, the late update asked of its root, its channels.
+Without a component (K keeps a seated rider's, out of the world) nothing
+runs. (The stun, landings, skids and the camera come with them) */
 boolean biped_halo2_update(
 	long biped_index)
 {
@@ -797,9 +824,10 @@ boolean biped_halo2_update(
 	request.crouched = FALSE;
 	if (biped->unit.object.parent_index != NONE)
 	{
-		/* a rider follows its parent: on a biped, the live or dead biped's
-		set (a vehicle's seats, its airborne dialogue and forced exits come
-		with the vehicles) */
+		/* a rider follows its parent, kept awake: on a biped, the live or
+		dead biped's set. (On a vehicle K asks for the airborne dialogue,
+		checks a fatal descent and a forced exit from an overturned vehicle:
+		with the vehicles' contacts and the unit's requests) */
 		struct object_halo2_header const *parent = object_halo2_header_get(biped->unit.object.parent_index);
 
 		if (parent && parent->type == _object_halo2_biped)
@@ -808,6 +836,16 @@ boolean biped_halo2_update(
 
 			request.set = (parent_object->vitality_flags >> _object_halo2_body_depleted_bit) & 1 ?
 				string_id_halo2_resolve(_halo2_animation_on_dead_biped) : string_id_halo2_resolve(_halo2_animation_on_live_biped);
+		}
+		/* K's tail for every biped with a component: unless it is a dead
+		body at rest (whose unfinished animation and the camera offset come
+		with them), the active time and the update after physics, asked of
+		the root; then the animation channels */
+		if (!(((biped->unit.object.vitality_flags >> _object_halo2_body_depleted_bit) & 1) &&
+			((biped->unit.object.rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1)))
+		{
+			biped->unit.object.last_active_time = time ? time->game_time : 0;
+			object_halo2_request_late_update(biped_index);
 		}
 		return unit_animation_halo2_advance_channels(biped_index, &request) | TRUE;
 	}

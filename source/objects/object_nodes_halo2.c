@@ -359,6 +359,38 @@ real_matrix4x3 const *object_halo2_node_matrices_get(
 	return matrices;
 }
 
+/* K object_nodes_get: the same, to write */
+real_matrix4x3 *object_halo2_nodes_get(
+	long object_index,
+	long *count)
+{
+	struct object_halo2 *object = object_index == NONE ? NULL : object_halo2_get(object_index);
+	long found = 0;
+	real_matrix4x3 *matrices = object ? object_nodes_halo2_matrices(object, &found) : NULL;
+
+	if (count)
+		*count = matrices ? found : 0;
+	return matrices;
+}
+
+/* K object_adjust_node_matrices (object_memory_and_update.cpp @retail
+0xbe1d0): a model with a render model and a graph lets its types adjust
+the built matrices */
+void object_halo2_adjust_node_matrices(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct model_definition_halo2 const *model = object ? object_nodes_halo2_model(object) : NULL;
+
+	if (model && model->render_model_index != NONE && model->animation_graph_index != NONE)
+	{
+		long count;
+		real_matrix4x3 *nodes = object_halo2_nodes_get(object_index, &count);
+
+		object_halo2_dispatch_adjust_node_matrices(object_index, count, nodes);
+	}
+}
+
 /* K object_nodes_build_from_pose (object_transforms.cpp @retail 0xbd090).
 (Physics goes first in Kirk's, writing the nodes its bodies place; and a
 biped's frozen ragdoll keeps its matrices: neither is here, see the file's

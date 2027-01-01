@@ -30,6 +30,8 @@ boolean object_halo2_dispatch_update(long object_index);
 joined the world (the variant's children) */
 void object_halo2_dispatch_finish_creation(long object_index);
 struct animation_orientation_halo2;
+/* K object_dispatch_adjust_node_matrices (object_dispatch.cpp @retail 0x109140) */
+void object_halo2_dispatch_adjust_node_matrices(long object_index, long node_count, real_matrix4x3 *nodes);
 /* K object_dispatch_adjust_node_orientations (object_dispatch.cpp @retail
 0x109050): each type of the object's hierarchy, base first, adjusts the
 sampled pose of the nodes the mask selects (NULL all) */

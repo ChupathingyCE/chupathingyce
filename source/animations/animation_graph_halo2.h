@@ -71,7 +71,30 @@ struct animation_weapon_type_iterator_halo2
 	struct animation_graph_mode_halo2 *class_entry;
 };
 
+/* K s_graph_pair_iterator: a limb marker and the marker it reaches; step
+is the search's fallback ("any" for the class, then the mode, then both) */
+struct animation_pair_iterator_halo2
+{
+	long marker_name;
+	long target_marker_name;
+	short index; /* NONE before the first pair */
+	short step;
+	long mode;
+	long weapon_class;
+};
+
 /* ---------- prototypes/ANIMATION_GRAPH_HALO2.C */
+
+/* K animation_marker_pair_iterator_reset: before the first pair */
+void animation_pair_iterator_halo2_reset(struct animation_pair_iterator_halo2 *iterator);
+/* K animation_graph_next_mode_pair (@retail 0x1dcf20): the next pair of the
+iterator's mode, then of "any" */
+boolean animation_graph_halo2_next_mode_pair(struct animation_graph_halo2 *graph,
+	struct animation_pair_iterator_halo2 *iterator);
+/* K animation_graph_next_weapon_pair (@retail 0x1dcfa0): the next pair of
+the mode and weapon class, then "any" for the class, the mode, both */
+boolean animation_graph_halo2_next_weapon_pair(struct animation_graph_halo2 *graph,
+	struct animation_pair_iterator_halo2 *iterator);
 
 /* the graph of a tag index ('jmad'), NULL none */
 struct animation_graph_halo2 *animation_graph_halo2_get(long graph_tag_index);

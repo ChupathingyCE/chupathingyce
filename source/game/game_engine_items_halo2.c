@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "game/game_engine_items_halo2.h"
+#include "game/player_spawn_influences_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_placement_halo2.h"
@@ -81,7 +82,6 @@ enum
 #define GAME_ENGINE_HALO2_LARGE_GAME_PLAYERS 9
 #define GAME_ENGINE_HALO2_RANDOM_MULTIPLIER 0x19660DUL
 #define GAME_ENGINE_HALO2_RANDOM_INCREMENT 0x3C6EF35FUL
-#define GAME_ENGINE_HALO2_RANDOM_FRACTION_SCALE (1.0f / 65535.0f)
 
 #define ITEM_COLLECTION_HALO2_GROUP_TAG 0x69746D63UL /* 'itmc' */
 #define VEHICLE_COLLECTION_HALO2_GROUP_TAG 0x76656863UL /* 'vehc' */
@@ -328,60 +328,40 @@ void game_engine_items_halo2_player_representation(
 	*model_variant = *(long const *)(representation + PLAYER_HALO2_REPRESENTATION_SPAWN_TAG_OFFSET + 4);
 }
 
-/* the spawn globals' random weight (K spawn_point_score: the mulg tag's
-runtime block, its constants block) */
-static real game_engine_items_halo2_spawn_random_weight(
-	void)
-{
-	struct globals_halo2 *globals = globals_halo2_get();
-	struct tag_block_halo2 const *runtime_block;
-	unsigned char const *runtime;
-	struct tag_block_halo2 const *constants_block;
-	real const *constants;
-	unsigned char const *multiplayer;
-
-	if (!globals || globals->multiplayer_globals_tag_index == NONE)
-		return 0.0f;
-	multiplayer = tag_get(MULTIPLAYER_GLOBALS_HALO2_GROUP_TAG, globals->multiplayer_globals_tag_index);
-	if (!multiplayer)
-		return 0.0f;
-	runtime_block = (struct tag_block_halo2 const *)(multiplayer + 0x8);
-	runtime = tag_block_halo2_element(runtime_block, 0, 0x538);
-	if (!runtime)
-		return 0.0f;
-	constants_block = (struct tag_block_halo2 const *)(runtime + 0x530);
-	constants = tag_block_halo2_element(constants_block, 0, 0x28);
-	return constants ? constants[0] : 0.0f;
-}
-
 /* ---------- public code */
 
 /* K player_choose_spawn_location (player_lifecycle.cpp @retail 0x14ef00),
-deterministic: the best score above -1000. Each point's score is its
-influences' weight plus a random share of the spawn globals' random weight
-(K spawn_point_score @retail 0x23ba90); one player alone has no
-influences. The seed is (1 << the player's slot) ^ the game's id halves,
-plus the player's spawn count (the headless game's id is zero). (The room
-test, K spawn_point_has_room, needs the seam's shape queries) */
+deterministic: the best score above -1000 among the starting locations
+with room for the player's biped (K spawn_point_has_room), each scored by
+the player's spawn influences and a random share of the spawn globals'
+random weight (K spawn_point_score, player_spawn_influences_halo2.c). The
+seed is ((1 << the player's slot) ^ the game's id halves) plus the player's
+spawn count, which advances with a choice */
 short game_engine_items_halo2_choose_spawn_location(
-	long player_index)
+	long player_index,
+	long tag_index)
 {
+	static struct spawn_influence_halo2_list influences;
 	struct scenario_halo2 *scenario = scenario_halo2_get();
 	struct player_halo2 *player = player_halo2_get(player_index);
+	struct main_halo2_current_game *game = main_halo2_current_game();
 	real best = GAME_ENGINE_HALO2_SPAWN_SCORE_FLOOR;
-	real random_weight = game_engine_items_halo2_spawn_random_weight();
 	unsigned long seed;
 	short result = NONE;
 	short index;
 
-	if (!scenario || !player)
+	if (!scenario || !player || !game)
 		return NONE;
-	seed = (1UL << (player_index & 0xFFFF)) + (unsigned long)(unsigned short)player->spawn_count;
+	seed = (((1UL << (player_index & 0xFFFF)) ^ (unsigned long)game->options.game_id[1] ^ (unsigned long)game->options.game_id[0]) +
+		(unsigned long)(unsigned short)player->spawn_count) & 0xFFFFFFFFUL;
+	spawn_influences_halo2_collect(player_index, &influences);
 	for (index = 0; index < scenario->starting_locations.count; index++)
 	{
-		real score = random_weight * ((real)game_engine_items_halo2_random(&seed) * GAME_ENGINE_HALO2_RANDOM_FRACTION_SCALE);
+		struct scenario_starting_location_halo2 const *location =
+			TAG_BLOCK_HALO2_GET(&scenario->starting_locations, index, struct scenario_starting_location_halo2);
+		real score = spawn_point_halo2_score(&location->position, &influences, &seed);
 
-		if (score > best)
+		if (score > best && spawn_point_halo2_has_room(tag_index, &location->position))
 		{
 			result = index;
 			best = score;

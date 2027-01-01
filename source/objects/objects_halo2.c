@@ -783,6 +783,9 @@ long object_halo2_new(
 	object->rigid_body_flags |= 1U << _object_halo2_physics_active_bit;
 	if (objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
 		object_halo2_add_to_clusters(result);
+	/* K object_creation.cpp:328: the finished pose adjusted (K
+	object_adjust_node_matrices) before the wake */
+	object_halo2_adjust_node_matrices(result);
 	object_halo2_wake(result);
 	/* K object_creation.cpp:334: the types finish the object in the
 	world (K object_dispatch_finish_creation @retail 0x108b80: the
@@ -995,9 +998,8 @@ void object_halo2_attach(
 	}
 	child->object_flags &= ~(1UL << _object_halo2_removed_from_world_bit);
 	object_halo2_remove_from_clusters(child_index);
-	if (child->physics_component_index != NONE)
-		physlib_halo2_object_detach(child_index);
-	child->rigid_body_flags &= ~(1U << _object_halo2_physics_active_bit);
+	/* K object_physics_remove_from_world: the component stays the child's */
+	physlib_halo2_object_remove_from_world(child_index);
 	child->parent_index = parent_index;
 	child->attached_node_index = 0;
 	child->next_sibling_index = parent->first_child_index;
@@ -1176,9 +1178,9 @@ void object_halo2_link_to_parent_node(
 	if (((child->rigid_body_flags >> _object_halo2_physics_active_bit) & 1) &&
 		!(OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
 	{
-		if (child->physics_component_index != NONE)
-			physlib_halo2_object_detach(child_index);
-		child->rigid_body_flags &= ~(1U << _object_halo2_physics_active_bit);
+		/* K object_physics_remove_from_world (@retail 0xb8840): out of the
+		world, the component kept */
+		physlib_halo2_object_remove_from_world(child_index);
 	}
 	matrices = object_halo2_node_matrices_get(parent_index, &count);
 	child->parent_index = parent_index;
@@ -1333,6 +1335,11 @@ void object_halo2_detach(
 	object->rigid_body_flags |= 1U << _object_halo2_physics_active_bit;
 	if (objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
 		object_halo2_add_to_clusters(object_index);
+	/* K object_physics_add_to_world, a machine's excepted (K's
+	skips_physics_on_detach is not here): a component kept out of the
+	world gets its bodies back */
+	if (!(OBJECT_HALO2_TYPE_BIT(object_halo2_header_get(object_index)->type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
+		physlib_halo2_object_add_to_world(object_index);
 	object_halo2_make_active(object_index);
 	object_halo2_wake(object_index);
 	object->object_flags &= ~(1UL << _object_halo2_variant_child_bit);
@@ -1492,6 +1499,30 @@ void object_halo2_set_physics_at_rest(
 	}
 }
 
+/* K object_request_late_update (object_memory_and_update.cpp @retail
+0xbba20): the root (the topmost parent, or the object) woken and, if
+active, given the update after physics, which reaches its children. (K's
+walk that wakes attached units comes with them) */
+void object_halo2_request_late_update(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+
+	if (!header)
+		return;
+	if (header->flags & OBJECT_HALO2_HEADER_HAS_PARENT)
+	{
+		while (object_halo2_get(object_index)->parent_index != NONE)
+			object_index = object_halo2_get(object_index)->parent_index;
+		header = object_halo2_header_get(object_index);
+	}
+	if (header->flags & OBJECT_HALO2_HEADER_ACTIVE)
+	{
+		object_halo2_wake(object_index);
+		header->flags |= OBJECT_HALO2_HEADER_LATE_UPDATE;
+	}
+}
+
 /* K object_wake_with_parents (simulation_entity_create.cpp) */
 void object_halo2_wake(
 	long object_index)
@@ -1586,6 +1617,8 @@ static void object_halo2_update_after_physics(
 		object_halo2_nodes_build_from_pose(object_index);
 	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
 		object_halo2_update_after_physics(child);
+	/* K: after the children, the types adjust the built matrices */
+	object_halo2_adjust_node_matrices(object_index);
 }
 
 /* K objects_update_after_physics (object_lifecycle.cpp) */

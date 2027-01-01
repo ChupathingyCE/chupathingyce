@@ -979,3 +979,9 @@ def test_hud_widgets_draw_through_their_shaders(tmp_path):
     assert match, output[-3000:]
     shaded, unshaded = int(match.group(2)), int(match.group(3))
     assert shaded > 0 and unshaded == 0
+    # the score meter: the multiplayer globals' score layout (K
+    # hud_player_status_build), drawn between the weapon's and the unit's
+    # (K new_hud_status_draw), with Slayer's bars from the game engine
+    score = re.search(r"hud score at frame 30: layout [0-9a-f]{8}, drawn in (\d+) frames, (\d+) widgets, lead shown at 1\.000",
+                      output)
+    assert score and int(score.group(1)) > 0 and int(score.group(2)) > 0, output[-3000:]

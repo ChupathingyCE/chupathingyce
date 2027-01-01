@@ -409,6 +409,8 @@ and bipeds.cpp */
 enum
 {
 	_unit_definition_halo2_hides_attached_items_bit = 5,
+	/* K _unit_skip_control_update_bit */
+	_unit_definition_halo2_skip_control_update_bit = 11,
 	/* a unit without an actor takes its parent unit as its gunner
 	(K/include/characters/unit_object_type.h _unit_parent_is_gunner_bit) */
 	_unit_definition_halo2_parent_is_gunner_bit = 26

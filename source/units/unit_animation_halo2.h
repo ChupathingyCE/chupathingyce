@@ -141,6 +141,8 @@ boolean unit_animation_halo2_base_change(long unit_index, long mode, long weapon
 	real blend, boolean force, long flags);
 /* K unit_animation_set_weapon (@retail 0x10fd40) */
 boolean unit_animation_halo2_set_weapon(long unit_index, long weapon_type, long weapon_class, boolean primary);
+/* K unit_animation_supports_weapon (@retail 0x10fcd0) */
+boolean unit_animation_halo2_supports_weapon(long unit_index, long mode, long weapon_class, long weapon_type);
 /* K unit_animation_advance_channels (@retail 0x111650): TRUE while any
 animation runs */
 boolean unit_animation_halo2_advance_channels(long unit_index, struct unit_animation_request_halo2 const *request);
@@ -156,6 +158,9 @@ boolean unit_animation_halo2_play_name(long unit_index, long name, real blend, s
 weapon poses for the unit's set and weapons. (The default overlay and the
 ride overlays are not here: with the overlay channels) */
 void unit_animation_halo2_find_overlays(long unit_index);
+/* K unit_adjust_node_matrices (@retail 0x1130f0): the hand's reach for the
+held weapon and the ride's markers, after the nodes are built */
+void unit_animation_halo2_adjust_node_matrices(long unit_index, long node_count, real_matrix4x3 *nodes);
 /* K unit_adjust_node_orientations (@retail 0x112070), the unit type's
 callback: the action and flinch channels, the dual weapon poses, the aim
 and look, and the grips over the pose. (The default overlay by the

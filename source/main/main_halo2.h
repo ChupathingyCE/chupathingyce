@@ -244,7 +244,6 @@ unsigned int main_halo2_random(unsigned int *seed);
 void main_halo2_players_allocate_state(void);
 void main_halo2_player_control_allocate_globals(void);
 void main_halo2_player_hint_state_initialize(void);
-void main_halo2_game_engine_state_allocate(void);
 void main_halo2_physics_globals_initialize(void);
 void main_halo2_object_carrier_list_initialize(void);
 void main_halo2_object_interpolated_values_initialize(void);
