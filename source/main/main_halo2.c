@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "saved games/game_state_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
+#include "objects/objects_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -185,7 +186,7 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "level_wind" },
 	{ "physics_globals_initialize", main_halo2_physics_globals_initialize },
 	{ "(empty)" },
-	{ "objects_system_create" },
+	{ "objects_system_create", objects_halo2_system_create, objects_halo2_system_dispose },
 	{ "object_carrier_list_initialize" },
 	{ "object_interpolated_values_initialize" },
 	{ "kill_volumes_initialize" },

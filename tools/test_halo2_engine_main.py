@@ -70,6 +70,46 @@ def run(tmp_path, name, ticks):
     return subprocess.run([str(binary())], env=env, capture_output=True, text=True, timeout=300)
 
 
+def rounded(size):
+    """a game-state block's size as the allocator takes it (K
+    game_state_reserve_block: up to 4 bytes)"""
+    return (size + 3) & ~3
+
+
+def data_array(maximum_count, size, alignment_bits=0):
+    """K data_new: the 0x4C header, the records, a bit each, the alignment"""
+    return rounded(0x4C + maximum_count * size + ((maximum_count + 31) >> 5) * 4 + (1 << alignment_bits) - 1)
+
+
+def cluster_partition(payload):
+    """K cluster_partition_initialize: 512 list heads, then 0x800 links each
+    way (0xC bytes and the payload; only 32-byte links are aligned to 32)"""
+    link = 0xC + payload
+    return 512 * 4 + data_array(0x800, link, 5 if link == 32 else 0) + data_array(0x800, 0xC)
+
+
+def bytes_taken():
+    """the rows filled so far, in the Xbox's order (K
+    game_subsystem_callbacks.cpp)"""
+    total = 0x1288 + 4 + 0x1200          # the header, the allocator, the game's globals
+    total += 8                           # 3: random
+    total += 0x24                        # 17: game time
+    total += 0xE4                        # 18: allegiance
+    total += data_array(16, 0x21C) + 0x130  # 19: players and their globals
+    total += 0x264 + 0x6C8 + 0xC9C       # 20-22: player control, hints, the match
+    total += 0x1C                        # 25: physics
+    # 27: objects (K objects_system_create): the widgets and their types'
+    # pools (antenna, cloth, liquid), the device groups, the lights, their
+    # globals and partition, the objects' array, memory (0x100000 and the
+    # loop allocator's 0x50), globals and names, then the two partitions
+    total += data_array(0x40, 0xC) + data_array(12, 0x2BC) + data_array(8, 0x1258) + data_array(64, 0x110)
+    total += data_array(0x400, 0xC)
+    total += data_array(350, 0x110) + 0xC + cluster_partition(0)
+    total += data_array(0x800, 0xC) + 0x100000 + 0x50 + 0x84 + 0x280 * 4
+    total += 2 * cluster_partition(0x14)
+    return total
+
+
 @pytest.mark.parametrize("name,mode,scenario", CASES)
 def test_engine_run(tmp_path, name, mode, scenario):
     if not binary().exists():
@@ -82,13 +122,8 @@ def test_engine_run(tmp_path, name, mode, scenario):
     assert result.returncode == 0, text or result.stderr[-2000:]
     assert "FAILED" not in text, text
     assert re.search(r"game state at 82d47000, the game's globals at 82d4828c, checksum [0-9a-f]{8}, (\d+) bytes taken", text), text
-    # (the rows filled so far, in the Xbox's order: the header 0x1288, the
-    # allocator 4, the game's globals 0x1200, random 8 (row 3), game time
-    # 0x24 (17), allegiance 0xE4 (18), players 0x2210 and 0x130 (19), player
-    # control 0x264 (20), hints 0x6C8 (21), the match 0xC9C (22), physics
-    # 0x1C (25))
     taken = int(re.search(r"(\d+) bytes taken", text).group(1))
-    assert taken == 0x1288 + 4 + 0x1200 + 8 + 0xE4 + 0x2210 + 0x130 + 0x264 + 0x6C8 + 0xC9C + 0x24 + 0x1C, text
+    assert taken == bytes_taken(), text
     loaded = re.search(rf"{re.escape(name)} loaded \((.*)\), mode (\d+), (\d+) tags, section 0 of (\d+), tags at 80061000",
                        text)
     assert loaded, text
