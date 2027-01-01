@@ -982,6 +982,12 @@ void ai_squads_halo2_spawn_selection(long ai_index);
 /* (ours) HALO_H2_ENGINE_AI_PLACE: squads by name, "name[:team],...";
 how many were placed */
 long ai_squads_halo2_place_from_text(char const *text);
+/* ---------- prototypes/AI_SCRIPTS_HALO2.C */
+
+/* K ai_create_team_alliance: the alliance the scripts' ai_allegiance makes
+(with the player's team: incidents and their decay by difficulty) */
+void ai_scripts_halo2_create_team_alliance(short team_a, short team_b);
+
 /* (ours) HALO_H2_ENGINE_AI_SQUADS=1: the scenario's squads in the log */
 void ai_squads_halo2_describe(void (*log_line)(char const *format, ...));
 /* the squad and group definitions (NULL out of range) */

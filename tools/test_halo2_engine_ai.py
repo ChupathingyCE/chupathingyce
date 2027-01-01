@@ -13,13 +13,16 @@ HALO_H2_ENGINE_AI_PLACE places squads by name ("name[:team],...", the team
 an override to make an encounter where the map has none), and
 HALO_H2_ENGINE_AI_TRACE writes a line per awake actor per tick: the
 actor, its squad and team, its behavior stack, target, alertness, fire
-state and position, ending with "end N lines hash X". The checks:
+state, position, weapon, rounds and vitality; then each projectile in
+flight and the shot and hit totals; ending with "end N lines hash X".
+"ally=A-B" in the list makes the alliance a script's ai_allegiance would. The checks:
 
 - 01a_tutorial's squads load and its startup script's ai_place spawns one;
 - the trace is the same over two runs (fixed seed and input);
-- on MCC's 01b_spacestation (with HALO_H2_MCC_MAPS) the marines and the
-  Covenant in the first hall notice each other, go to combat and shoot,
-  and that too is the same over two runs.
+- on MCC's 01b_spacestation (with HALO_H2_MCC_MAPS) marines and Covenant
+  on the atrium floor, armed from their characters, notice each other, go
+  to combat and fire S5e's weapons; the trace has the projectiles in
+  flight and the shot and hit counts each tick, the same over two runs.
 
 Needs HALO_H2_XBOX_MAPS (or ~/halo-maps/maps_halo2_xbox) and a built
 binary; skips without them.
@@ -39,14 +42,20 @@ COUNTS = re.compile(r"halo2 ai: (\d+) squads spawned, (\d+) actors created \((\d
                     r"(\d+) shots")
 TRACE_LOG = re.compile(r"halo2 ai: trace (\d+) lines, hash ([0-9a-f]{8})")
 LINE = re.compile(r"(\d+) actor (\d+) squad (\d+) team (-?\d+) behavior (-?\d+)/(-?\d+)/(-?\d+) target (-?\d+) (-?\d+) "
-                  r"alert (\d+) fire (\d+) at (\S+) (\S+) (\S+)")
+                  r"alert (\d+) fire (\d+) at (\S+) (\S+) (\S+) weapon (-?\d+) rounds (-?\d+) (-?\d+) "
+                  r"vitality (\S+) (\S+)")
+PROJECTILE = re.compile(r"(\d+) projectile (\d+) at (\S+) (\S+) (\S+) velocity (\S+) (\S+) (\S+)")
+SHOTS = re.compile(r"(\d+) projectiles shots (\d+) hits (\d+) (\d+)")
 END = re.compile(r"end (\d+) lines hash ([0-9a-f]{8})")
 # K ai_behavior ids: _behavior_top, combat, ranged_attack, default
 TOP, COMBAT, RANGED, DEFAULT = 1, 0xE, 0xF, 0x68
 # K k_actor_combat_alertness
 COMBAT_ALERT = 7
 MCC = os.environ.get("HALO_H2_MCC_MAPS")
-HALL = "1st_hum_floor_mar,1st_cov_hall_elt,1st_cov_hall_grt"
+SPACESTATION = "d:\\maps_halo2_mcc\\01b_spacestation.map"
+# the player's team and the humans allied (the level's scripts do it after
+# the opening cutscene), then marines and Covenant on the atrium's floor
+FIGHT = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt"
 
 
 def run(tmp_path, name, ticks, extra=None, mcc=False):
@@ -74,16 +83,21 @@ def check_trace(output, lines, ticks):
     assert lines, "no trace file"
     end = END.fullmatch(lines[-1])
     assert end and end.groups() == (count, digest)
-    rows = [LINE.fullmatch(line) for line in lines[:-1]]
-    assert all(rows) and len(rows) == int(count)
-    rows = [row.groups() for row in rows]
+    assert len(lines) - 1 == int(count)
+    rows, projectiles, shots = [], [], []
+    for line in lines[:-1]:
+        match = LINE.fullmatch(line) or PROJECTILE.fullmatch(line) or SHOTS.fullmatch(line)
+        assert match, line
+        (rows if match.re is LINE else projectiles if match.re is PROJECTILE else shots).append(match.groups())
     # the ticks in order, each under the run's count, every position real
     times = [int(row[0]) for row in rows]
     assert times == sorted(times) and times[-1] < ticks
     assert all(abs(float(value)) < 5000.0 for row in rows for value in row[11:14])
     # the behavior root is always the top
     assert all(int(row[4]) == TOP for row in rows)
-    return rows
+    # a shots line closes each tick with awake actors
+    assert len(shots) == len(set(times))
+    return rows, projectiles, shots
 
 
 def test_tutorial_squads(tmp_path):
@@ -94,7 +108,8 @@ def test_tutorial_squads(tmp_path):
     assert squads == 6
     assert (spawned, created, failed) == (1, 1, 0) and actors == awake == 1
     assert "stub ai_spawn " not in output and "stub ai_get_unit" not in output
-    rows = check_trace(output, lines, 300)
+    rows, projectiles, _ = check_trace(output, lines, 300)
+    assert not projectiles
     # a friendly alone: idle, not alert, no target
     assert {(int(row[5]), int(row[6]), int(row[7])) for row in rows} == {(DEFAULT, 2, -1)}
     again, lines_again = run(tmp_path / "b", "01a_tutorial", 300)
@@ -110,25 +125,31 @@ def test_tutorial_placed_encounter_is_stable(tmp_path):
     # the two squads and the script's marine; sight traced through the level
     assert counts[0] == 3 and counts[1] >= 3 and counts[2] == 0
     assert counts[5] > 0
-    rows = check_trace(output, lines, 600)
+    rows, _, _ = check_trace(output, lines, 600)
     assert {int(row[3]) for row in rows} == {2, 3}
     _, lines_again = run(tmp_path / "b", "01a_tutorial", 600, extra)
     assert lines_again == lines
 
 
-def test_spacestation_hall_fight(tmp_path):
-    extra = {"HALO_H2_ENGINE_AI_PLACE": HALL}
-    output, lines = run(tmp_path / "a", "d:\\maps_halo2_mcc\\01b_spacestation.map", 600, extra, mcc=True)
+def test_spacestation_fight(tmp_path):
+    output, lines = run(tmp_path / "a", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     squads = int(STATE.search(output).group(1))
     counts = list(map(int, COUNTS.search(output).groups()))
     assert squads == 117
-    assert counts[0] == 3 and counts[2] == 0
-    # they see each other, go to combat and shoot
+    assert "halo2 ai: alliances: 1-2" in output
+    # three squads, each actor armed from its character (K
+    # actor_initialize_unit_loadout); they see each other and shoot
+    assert counts[0] == 3 and counts[2] == 0 and counts[3] == counts[1]
     assert counts[6] > 0 and counts[9] > 0
-    rows = check_trace(output, lines, 600)
+    rows, projectiles, shots = check_trace(output, lines, 600)
+    assert all(int(row[14]) != -1 for row in rows)
     last = [row for row in rows if int(row[0]) == int(rows[-1][0])]
     fighting = [row for row in last if int(row[5]) == COMBAT and int(row[6]) == RANGED]
     assert fighting and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in fighting)
     assert {int(row[3]) for row in fighting} == {2, 3}
-    _, lines_again = run(tmp_path / "b", "d:\\maps_halo2_mcc\\01b_spacestation.map", 600, extra, mcc=True)
+    # projectiles from S5e's weapons fly and hit (K weapons don't spend an
+    # actor's rounds: the magazines stay full)
+    assert projectiles and int(shots[-1][1]) > 0
+    assert int(shots[-1][2]) + int(shots[-1][3]) > 0
+    _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     assert lines_again == lines

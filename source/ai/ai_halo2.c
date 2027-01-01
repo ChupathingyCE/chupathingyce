@@ -22,6 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "ai/ai_halo2.h"
+#include "game/game_allegiances_halo2.h"
 #include "memory/data_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "main/main_halo2.h"
@@ -30,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -548,6 +550,23 @@ void ai_halo2_log_state(
 		"%ld weapons", counts->squads_spawned, counts->actors_created, counts->actors_failed, counts->weapons_given,
 		counts->sight_checks, counts->sight_traces, counts->notices, counts->decisions, counts->behavior_changes,
 		counts->shots_requested, counts->vehicles_waiting, counts->swarms_waiting, counts->weapons_waiting);
+	{
+		char text[256];
+		long length = 0;
+		short a, b;
+
+		text[0] = 0;
+		for (a = 0; a < GAME_ALLEGIANCES_HALO2_TEAM_COUNT; a++)
+		{
+			for (b = a + 1; b < GAME_ALLEGIANCES_HALO2_TEAM_COUNT; b++)
+			{
+				if (game_allegiances_halo2_team_alliance(a, b) && length < (long)sizeof(text) - 16)
+					length += snprintf(text + length, sizeof(text) - length, " %d-%d%s", a, b,
+						game_allegiances_halo2_team_hostile(a, b) ? " (broken)" : "");
+			}
+		}
+		log_line("halo2 ai: alliances:%s", length ? text : " none");
+	}
 }
 
 #endif

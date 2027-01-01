@@ -39,6 +39,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ai/ai_halo2.h"
 #include "game/game_allegiances_halo2.h"
+#include "items/projectiles_halo2.h"
+#include "items/weapons_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
@@ -1076,11 +1078,21 @@ boolean ai_actors_halo2_trace_open(
 /* a line per awake actor: the tick, the actor, its squad and team, its
 behaviors, its target's object and state, its alertness, firing state and
 place */
+static void ai_actors_halo2_trace_line(
+	char const *line)
+{
+	ai_actors_halo2_trace_hash_text(line);
+	ai_actors_halo2_trace_lines++;
+	if (ai_actors_halo2_trace_file)
+		fputs(line, ai_actors_halo2_trace_file);
+}
+
 void ai_actors_halo2_trace_tick(
 	long game_time)
 {
 	struct data_halo2_array *actors = main_halo2_storage.actors;
-	long index;
+	struct data_halo2_array *headers;
+	long index, awake = 0;
 
 	if (!actors || !actors->valid)
 		return;
@@ -1088,20 +1100,55 @@ void ai_actors_halo2_trace_tick(
 	{
 		struct actor_halo2 *actor = data_halo2_datum_get_absolute(actors, index);
 		struct ai_prop_reference_halo2 *reference;
-		char line[256];
+		struct unit_halo2 *unit;
+		long weapon_index;
+		short loaded, unloaded;
+		char line[288];
 
 		if (!actor || !actor->is_awake)
 			continue;
 		reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+		unit = actor->unit_index != NONE ? unit_halo2_get(actor->unit_index) : NULL;
+		weapon_index = unit ? unit_halo2_current_weapon(actor->unit_index) : NONE;
+		loaded = unloaded = -1;
+		if (weapon_index != NONE)
+			weapon_halo2_rounds(weapon_index, 0, &loaded, &unloaded);
 		snprintf(line, sizeof(line), "%ld actor %ld squad %ld team %d behavior %d/%d/%d target %ld %d alert %d fire %d "
-			"at %.3f %.3f %.3f\n", game_time, index, actor->squad_index == NONE ? -1L : (actor->squad_index & 0xFFFF),
-			actor->team, actor->slots[0].type, actor->slots[1].type, actor->slots[2].type,
-			reference ? (reference->object_index & 0xFFFF) : -1L, reference ? reference->state : -1, actor->alert_state,
-			actor->firing_state, actor->position.x, actor->position.y, actor->position.z);
-		ai_actors_halo2_trace_hash_text(line);
-		ai_actors_halo2_trace_lines++;
-		if (ai_actors_halo2_trace_file)
-			fputs(line, ai_actors_halo2_trace_file);
+			"at %.3f %.3f %.3f weapon %ld rounds %d %d vitality %.3f %.3f\n", game_time, index,
+			actor->squad_index == NONE ? -1L : (actor->squad_index & 0xFFFF), actor->team, actor->slots[0].type,
+			actor->slots[1].type, actor->slots[2].type, reference ? (reference->object_index & 0xFFFF) : -1L,
+			reference ? reference->state : -1, actor->alert_state, actor->firing_state, actor->position.x,
+			actor->position.y, actor->position.z, weapon_index == NONE ? -1L : (weapon_index & 0xFFFF), loaded, unloaded,
+			unit ? unit->object.body_vitality : 0.0f, unit ? unit->object.shield_vitality : 0.0f);
+		ai_actors_halo2_trace_line(line);
+		awake++;
+	}
+	if (!awake)
+		return;
+	/* the projectiles in flight, and the totals (K projectile objects) */
+	headers = objects_halo2_globals.headers;
+	for (index = headers && headers->valid ? data_halo2_next_index(headers, NONE) : NONE; index != NONE;
+		index = data_halo2_next_index(headers, index))
+	{
+		struct object_halo2_header *header = object_halo2_header_get(index);
+		struct object_halo2 *object;
+		char line[192];
+
+		if (!header || header->type != _object_halo2_projectile || !(object = object_halo2_get(index)))
+			continue;
+		snprintf(line, sizeof(line), "%ld projectile %ld at %.3f %.3f %.3f velocity %.3f %.3f %.3f\n", game_time,
+			index & 0xFFFF, object->position.x, object->position.y, object->position.z, object->linear_velocity.i,
+			object->linear_velocity.j, object->linear_velocity.k);
+		ai_actors_halo2_trace_line(line);
+	}
+	{
+		long shots, waiting, object_hits, level_hits;
+		char line[128];
+
+		projectiles_halo2_statistics(&shots, &waiting);
+		projectiles_halo2_hit_counts(&object_hits, &level_hits);
+		snprintf(line, sizeof(line), "%ld projectiles shots %ld hits %ld %ld\n", game_time, shots, object_hits, level_hits);
+		ai_actors_halo2_trace_line(line);
 	}
 }
 

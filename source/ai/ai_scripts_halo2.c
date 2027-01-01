@@ -91,7 +91,7 @@ static struct actor_halo2 *ai_scripts_halo2_first_actor(
 
 /* K ai_create_team_alliance (ai_script_commands.cpp): an alliance with the
 player's team breaks at five incidents that expire by the difficulty */
-static void ai_scripts_halo2_create_team_alliance(
+void ai_scripts_halo2_create_team_alliance(
 	short team_a,
 	short team_b)
 {

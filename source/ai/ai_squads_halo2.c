@@ -347,9 +347,21 @@ static short ai_squads_halo2_choose_spawn_placement(
 	return NONE;
 }
 
-/* K actor_initialize_unit_loadout (actor_lifecycle.cpp @retail 0x1e04a0),
-the part that exists: the vitality limits by difficulty. (The weapons and
-grenades wait on the weapons: counted) */
+/* a weapon of the tag, made to be given (K object_placement_set_defaults
+and object_new_from_placement, as game_engine_give_starting_equipment
+makes them) */
+static long ai_squads_halo2_new_weapon(
+	long weapon_tag)
+{
+	struct object_halo2_placement creation;
+
+	object_halo2_placement_set_defaults(&creation, weapon_tag);
+	return object_halo2_new(&creation);
+}
+
+/* K actor_initialize_unit_loadout (actor_lifecycle.cpp @retail 0x1e04a0):
+the vitality limits by difficulty, then the weapons. (The grenade counts
+wait on the unit's grenades) */
 static void ai_squads_halo2_initialize_unit_loadout(
 	long primary_tag,
 	long character_index,
@@ -401,10 +413,43 @@ static void ai_squads_halo2_initialize_unit_loadout(
 			object->maximum_shield_vitality = shield;
 		}
 	}
+	/* a primary strips the unit's weapons first, even if its creation
+	fails; grenades stay */
 	if (primary_tag != NONE)
-		counts->weapons_waiting++;
+	{
+		long weapon_index;
+
+		unit_halo2_strip_weapons(unit_index);
+		weapon_index = ai_squads_halo2_new_weapon(primary_tag);
+		if (weapon_index != NONE)
+		{
+			if (unit_halo2_give_weapon(unit_index, weapon_index, _unit_halo2_give_weapon_best_immediate))
+				counts->weapons_given++;
+			else
+				object_halo2_request_deletion(weapon_index);
+		}
+	}
 	if (secondary_tag != NONE)
-		counts->weapons_waiting++;
+	{
+		long weapon_index = ai_squads_halo2_new_weapon(secondary_tag);
+
+		if (weapon_index != NONE)
+		{
+			struct character_general_halo2 *general = character_halo2_general_settings(character_index);
+
+			if ((general && (general->flags & (1UL << _character_halo2_try_offhand_bit)) &&
+				unit_halo2_give_weapon(unit_index, weapon_index, _unit_halo2_give_weapon_offhand)) ||
+				unit_halo2_give_weapon(unit_index, weapon_index, _unit_halo2_give_weapon_best_immediate))
+			{
+				counts->weapons_given++;
+			}
+			else
+			{
+				object_halo2_request_deletion(weapon_index);
+			}
+		}
+	}
+	/* (the grenade counts wait on the unit's grenades) */
 	(void)grenade_type;
 }
 
@@ -946,6 +991,16 @@ long ai_squads_halo2_place_from_text(
 		}
 		if (*text == ',')
 			text++;
+		/* "ally=A-B": the alliance a script's ai_allegiance would make */
+		if (!strncmp(name, "ally=", 5))
+		{
+			char *end;
+			short team_a = (short)strtol(name + 5, &end, 10);
+
+			if (*end == '-')
+				ai_scripts_halo2_create_team_alliance(team_a, (short)strtol(end + 1, NULL, 10));
+			continue;
+		}
 		for (index = 0; index < scenario->squads.count && index < AI_HALO2_MAXIMUM_SQUADS; index++)
 		{
 			struct squad_definition_halo2 *definition = ai_squads_halo2_definition(index);
