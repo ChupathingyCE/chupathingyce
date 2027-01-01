@@ -44,7 +44,9 @@ GPL-3.0-or-later, by kirklandsig and contributors):
   states, retries and keepalives, the connect requests' answers) and its
   packet pacing (`network_observer_packet_pacing.cpp`);
 - the dispatcher: `session_message_dispatch.cpp` (the messages from an
-  address and from a channel, to the session they name);
+  address and from a channel, to the session they name), the System Link
+  search of `session_search_lists.cpp`, and the browser summary of
+  `network_session_browser_summary.cpp`;
 - the session's parameters (parameters-update, parameters-request,
   countdown-timer, mode-acknowledge): `network_messages_parameters.cpp`,
   with the game variant's codec of `network_session_codecs.cpp` and its
@@ -110,10 +112,12 @@ the environment, updates it before each tick and stops it at the end:
   its first four bytes (the connection port) or answers a connection
   request by the sender's address. The lab's machines use made-up
   192.0.2.N addresses on the loopback.
-- The joiner asks to join "the session at this address" (a zero session
-  id) and keeps the id from the host's roster. The Xbox learns the id from
-  the host's broadcast reply; its codec and the session description are
-  ported, the search that sends and reads them isn't.
+- The joiner finds the session as the Xbox does: its System Link search
+  (K session_search_lists.cpp) broadcasts a query, the host answers with its
+  session's description (K network_session_build_browser_summary), and the
+  joiner joins the session that the host at the given address described.
+  The description has no scores, clock or session manager state (none):
+  those come with the game's engine and the session manager.
 - The synchronous game starts at tick 0 when HALO_H2_NET_PLAYERS machines
   are in, before the map loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later

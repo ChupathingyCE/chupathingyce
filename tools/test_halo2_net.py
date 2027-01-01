@@ -262,6 +262,7 @@ def test_lockout_session_on_the_lab(tmp_path, loss):
     assert "halo2 net: 192.0.2.2:1001 joins as machine 1" in host_text, report
     assert re.search(r"halo2 net: membership \(\w+\): 2 members, 2 players", host_text), report
     assert re.search(r"halo2 net: channel to 192\.0\.2\.1:\d+ open", peer_text), report
+    assert re.search(r"halo2 net: found session [0-9a-f]{16} at 192\.0\.2\.1:1001, 1 players", peer_text), report
     assert "halo2 net: joined session" in peer_text, report
     assert re.search(r"halo2 net: membership \(\w+\): 2 members, 2 players", peer_text), report
     assert re.search(r'player 1 "Lab 2" on machine 1', host_text), report
@@ -400,6 +401,7 @@ def test_a_third_machine_joins_and_leaves_mid_game(tmp_path):
     assert re.search(r"halo2 net: membership \(leave\): 2 members, 2 players", host_text), report
     assert re.search(r"halo2 net: membership \(\w+\): 3 members, 3 players", peer_text), report
     assert re.search(r"halo2 net: membership \(leave\): 2 members, 2 players", peer_text), report
+    assert re.search(r"halo2 net: found session [0-9a-f]{16} at 192\.0\.2\.1:1001, 2 players", third_text), report
     assert "halo2 net: joined session" in third_text, report
     assert re.search(r"halo2 net: membership \(\w+\): 3 members, 3 players", third_text), report
     assert "halo2 net: FAILED: the game did not start" in third_text, report

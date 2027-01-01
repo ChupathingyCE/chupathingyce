@@ -53,6 +53,9 @@ enum
 	SESSION_PRIVACY_PRIVATE = 1, /* K _network_session_privacy_private */
 };
 #define SESSION_INITIAL_RANDOM_SEED 0xdeadbeef /* K k_session_initial_random_seed */
+#define SESSION_DESCRIPTION_VERSION 2 /* K k_session_description_version */
+#define SESSION_GAME_BUILD_NUMBER 0x2651 /* K k_game_build_number */
+#define SESSION_PARTY_PURPOSE_OWN_GAME 1 /* K _party_purpose_own_game */
 #define SESSION_VARIANT_TEAMS_FLAG 0x1 /* K s_game_variant teams_enabled, the rule flags' first bit */
 
 /* K e_session_send_route */
@@ -1847,6 +1850,80 @@ int network_halo2_session_handle_parameters_update(struct network_halo2_game_ses
 	else
 		session_host_lost(session);
 	return result;
+}
+
+/* K network_session_build_browser_summary (@retail 0x64d70): the
+session's listing for other machines' browsers, in its search replies;
+true if the session is live. (Ours: one session, the session manager's
+state not ported (none), no game running to give scores or a clock, so
+the players are in their roster order as K's sort leaves them then) */
+int network_halo2_session_build_browser_summary(struct network_halo2_game_session const *session,
+	struct network_halo2_session_description *output)
+{
+	struct network_halo2_session_membership const *membership = &session->membership;
+	struct network_halo2_parameters_snapshot const *parameters = &session->parameters;
+	int32_t used, machine_limit, i, count = 0;
+
+	if (!session->network_type || session->network_type == NONE || !NETWORK_HALO2_SESSION_STATE_IS_LIVE(session->state) ||
+		session->host_member_index == NONE)
+		return 0;
+	memset(output, 0, sizeof(*output));
+	output->version = SESSION_DESCRIPTION_VERSION;
+	output->unlisted = 0;
+	output->protocol = NETWORK_HALO2_SESSION_PROTOCOL;
+	output->build = SESSION_GAME_BUILD_NUMBER;
+	output->compatible_build = SESSION_GAME_BUILD_NUMBER;
+	output->network_type = (int16_t)session->network_type;
+	output->session_kind = 0; /* (K c_network_game_session::session_kind: the party's) */
+	output->privacy = (int16_t)parameters->privacy;
+	if (membership->leader_index >= 0 && membership->leader_index < membership->member_count)
+	{
+		memcpy(output->name, membership->members[membership->leader_index].properties.session_name, sizeof(output->name));
+		output->name[NETWORK_HALO2_PLAYER_NAME_LENGTH - 1] = 0;
+	}
+	memcpy(output->session_id, &session->session_id, sizeof(output->session_id));
+	memcpy(output->host_address, membership->members[session->host_member_index].identity.bytes, sizeof(output->host_address));
+	used = membership->player_count;
+	machine_limit = parameters->max_member_count;
+	/* (once every machine's place is taken, the browser shows no openings) */
+	switch (output->privacy)
+	{
+	case 0: /* K _network_session_privacy_public */
+		output->public_used = (int16_t)used;
+		if (membership->member_count < machine_limit)
+			output->public_open = (int16_t)(parameters->max_player_count - used);
+		break;
+	case SESSION_PRIVACY_PRIVATE:
+		output->private_used = (int16_t)used;
+		if (membership->member_count < machine_limit)
+			output->private_open = (int16_t)(parameters->max_player_count - used);
+		break;
+	default: /* K _network_session_privacy_closed */
+		output->private_used = (int16_t)used;
+		break;
+	}
+	output->party_purpose = SESSION_PARTY_PURPOSE_OWN_GAME;
+	output->state = 0; /* K _session_manager_state_none */
+	output->engine_type = parameters->multiplayer_rules.engine_type;
+	output->campaign_id = parameters->campaign_id;
+	output->difficulty = parameters->selected_difficulty;
+	output->map_id = parameters->map_id;
+	output->teams = (parameters->multiplayer_rules.rule_flags & SESSION_VARIANT_TEAMS_FLAG) != 0;
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct network_halo2_session_player const *player = &membership->players[i];
+
+		if (!(membership->player_mask & (1U << i)))
+			continue;
+		memcpy(output->player_id_list[count], &player->identity, sizeof(output->player_id_list[count]));
+		memcpy(output->player_names[count], player->assigned_properties.name, sizeof(output->player_names[count]));
+		output->player_scores[count] = 0;
+		output->player_teams[count] = player->assigned_properties.team;
+		output->player_appearances[count] = player->assigned_properties.appearance;
+		count++;
+	}
+	output->player_count = (int16_t)count;
+	return 1;
 }
 
 /* K session_player_table_build_entry (@retail 0x6e910), without a hopper:

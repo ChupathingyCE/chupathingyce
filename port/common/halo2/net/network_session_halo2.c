@@ -7,23 +7,22 @@ set up from the environment and run once a frame; this machine's players
 in the session; and the synchronous game on the session's channels.
 
 The session is Kirk's c_network_game_session: the joining machine's
-channel (the observer's) finds the host's address, the join goes out of
-band (join-request) until the host admits the machine, and the host's
-roster and settings (membership-update, parameters-update) make it a
-member; it reports its machine (peer-properties) and asks for a place for
-its player (player-add). Leaving is leave-session, answered by
-leave-acknowledge; the host disbands when it goes. The observer keeps a
-channel to each other member, tries again on the Xbox's schedule, and
-paces each connection's packets.
+System Link search finds the host's session (broadcast-search, answered
+by broadcast-reply with the session's description), its channel (the
+observer's) finds the host's address, the join goes out of band
+(join-request) until the host admits the machine, and the host's roster
+and settings (membership-update, parameters-update) make it a member; it
+reports its machine (peer-properties) and asks for a place for its player
+(player-add). Leaving is leave-session, answered by leave-acknowledge; the
+host disbands when it goes. The observer keeps a channel to each other
+member, tries again on the Xbox's schedule, and paces each connection's
+packets. The host puts the game's roster in the settings before the start
+and every machine plays that roster.
 
 What is ours until the rest comes over: the host assigns each player the
 properties it asks for (the Xbox's game session manager sets teams); the
 host's change of host is not here (a host that goes disbands, a lost host
-closes the session: S13d step 3); the join's session id: the joiner asks
-for "the session at this address" (zero) where the Xbox's learns it from
-the host's broadcast reply, then keeps the id the roster gives it; every
-machine builds the game's roster from the session's (the Xbox's host sends
-it in the settings: S13d step 2).
+closes the session: S13d step 3).
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors).
@@ -103,6 +102,8 @@ static struct
 	int32_t local_requests_time;
 	int32_t local_requests_version;
 	unsigned char joined;
+	unsigned char searching; /* (a peer) for the host's session, before the join */
+	struct network_halo2_address search_address;
 	unsigned char host_channel_logged;
 	unsigned char debug;
 	int32_t debug_time;
@@ -444,8 +445,8 @@ static int parse_address(char const *text, struct network_halo2_address *address
 
 /* a machine's identity (K s_session_member_identity, an XNADDR): its
 address, then its machine bytes at 0xA (ours: 00 50 f2 and the address's
-last three bytes, so a joining machine knows the host's from its address,
-as the Xbox's learns it from the host's broadcast reply) */
+last three bytes; a joining machine learns the host's from the host's
+broadcast reply, as the Xbox's does) */
 static void make_identity(struct network_halo2_member_identity *identity, uint32_t address)
 {
 	unsigned char *bytes = identity->bytes;
@@ -539,17 +540,54 @@ int network_halo2_start_from_environment(void)
 	}
 	else
 	{
-		struct network_halo2_session_id id = { 0, 0 };
+		struct network_halo2_session_id search_id;
 
-		make_identity(&session.host_identity, host_address.address.ipv4_address);
+		/* the System Link search first, for the session at that address (K system_link_search_start; the id
+		ours from the clock and the address, as the host's) */
+		search_id.low = (int32_t)(now * 2246822519UL ^ network_transport_halo2_local_address());
+		search_id.high = (int32_t)0x53000000 | (network_transport_halo2_local_address() & 0xFFFF);
+		session.search_address = host_address;
+		session.searching = 1;
+		network_halo2_system_link_search_start(&search_id);
 		platform_log("halo2 net: joining %s", address_text(&host_address));
-		if (!network_halo2_session_join(&session.game, _network_halo2_session_type_system_link, &id, &session.host_identity,
-			&session.local_identity, 1, &session.local_player))
-			platform_log("halo2 net: FAILED: no channel to %s", address_text(&host_address));
-		else
-			strcpy(session.outcome, "joining");
+		strcpy(session.outcome, "searching");
 	}
 	return 1;
+}
+
+/* a peer's search: the session the host at the address answered with (its
+description names the host's identity, whose first four bytes are its
+address) joined once it is found */
+static void session_search_update(void)
+{
+	struct network_halo2_search_result const *results;
+	int32_t i;
+
+	network_halo2_system_link_search_update(&session.gateway);
+	results = network_halo2_system_link_search_results();
+	for (i = 0; results && i < NETWORK_HALO2_SEARCH_RESULT_COUNT; i++)
+	{
+		struct network_halo2_session_description const *description = &results[i].description;
+		struct network_halo2_session_id id;
+		uint32_t ip;
+
+		ip = (uint32_t)description->host_address[0] << 24 | (uint32_t)description->host_address[1] << 16 |
+			(uint32_t)description->host_address[2] << 8 | description->host_address[3];
+		if (!results[i].used || ip != session.search_address.address.ipv4_address)
+			continue;
+		memcpy(&id, description->session_id, sizeof(id));
+		memcpy(session.host_identity.bytes, description->host_address, sizeof(session.host_identity.bytes));
+		platform_log("halo2 net: found session %08lx%08lx at %s, %d players", (unsigned long)(uint32_t)id.high,
+			(unsigned long)(uint32_t)id.low, address_text(&session.search_address), (int)description->player_count);
+		session.searching = 0;
+		network_halo2_system_link_search_stop();
+		if (!network_halo2_session_join(&session.game, _network_halo2_session_type_system_link, &id, &session.host_identity,
+			&session.local_identity, 1, &session.local_player))
+			platform_log("halo2 net: FAILED: no channel to %s", address_text(&session.search_address));
+		else
+			strcpy(session.outcome, "joining");
+		return;
+	}
 }
 
 int network_halo2_active(void)
@@ -571,6 +609,8 @@ void network_halo2_update(void)
 	network_halo2_clock_fix(1);
 	state_before = game->state;
 	network_link_halo2_receive(&session.link);
+	if (session.searching)
+		session_search_update();
 	network_halo2_session_run_state(game);
 	session_local_requests();
 	network_halo2_observer_update(&session.observer);
@@ -952,14 +992,16 @@ int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 	}
 	else if (session.role == _session_role_peer)
 	{
-		while (!session.game_started && session.game.state != _network_halo2_session_state_none && system_milliseconds() - start < wait)
+		while (!session.game_started && (session.searching || session.game.state != _network_halo2_session_state_none) &&
+			system_milliseconds() - start < wait)
 		{
 			network_halo2_update();
 			Sleep(5);
 		}
 		if (!session.game_started)
 		{
-			platform_log("halo2 net: FAILED: the game did not start (%s)", network_halo2_session_state_names[session.game.state]);
+			platform_log("halo2 net: FAILED: the game did not start (%s)",
+				session.searching ? "no session found" : network_halo2_session_state_names[session.game.state]);
 			return 0;
 		}
 	}
