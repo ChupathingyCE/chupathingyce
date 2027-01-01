@@ -611,7 +611,18 @@ void vehicle_halo2_seat_test_update(
 			stand.y = marker.matrix.position.y + marker.matrix.forward.j;
 			stand.z = marker.matrix.position.z + 1.0f;
 			if (collision_halo2_trace_line(COLLISION_HALO2_LEVEL_FLAG | COLLISION_HALO2_INSTANCES_FLAG, &stand, &down, NONE, &collision))
+			{
+				/* the unit's height above the ground where it stands now, kept */
+				struct collision_halo2_result here;
+				real_point3d from = unit->object.position;
+				real height = 0.0f;
+
+				from.z += 1.0f;
+				if (collision_halo2_trace_line(COLLISION_HALO2_LEVEL_FLAG | COLLISION_HALO2_INSTANCES_FLAG, &from, &down, NONE, &here))
+					height = unit->object.position.z - here.point.z;
 				stand = collision.point;
+				stand.z += height;
+			}
 			unit->object.position = stand;
 			memset(&unit->object.linear_velocity, 0, sizeof(unit->object.linear_velocity));
 			if (body >= 0)

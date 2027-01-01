@@ -25,6 +25,11 @@ unit_find_best_seat @0xc8bb0, K unit_actions.cpp unit_action_attach_to_seat
 @0xea1f0): its parent is the Warthog, it is in the Warthog's children,
 it sits in seat 0 and the Warthog's driver is that unit, the same twice.
 
+The drive test (vehicle_drive_halo2.c, K vehicles.cpp vehicle_update_wheel_drive
+@0xf1f80): seated, the player faces along the Warthog and holds full
+throttle for 100 ticks; the Warthog moves more than two world units, the
+same twice.
+
 Needs HALO_H2_XBOX_MAPS (or ~/halo-maps/maps_halo2_xbox) and a built binary;
 skips without them. MCC (HALO_H2_MCC_MAPS): 03a_oldmombasa's placed vehicles
 read as vehicles of their types.
@@ -115,9 +120,6 @@ def test_player_enters_driver_seat(tmp_path):
     assert PHYSICS.search(outputs[0]).group(1) == PHYSICS.search(outputs[1]).group(1)
 
 
-@pytest.mark.xfail(reason="the Warthog's wheel markers sit above the ground its hull rests on, so no friction point "
-                          "touches (the render model's node 0 stands 0.42 above the body's origin); see PROGRESS-S5g",
-                   strict=True)
 def test_throttle_drives_warthog(tmp_path):
     seat_test = {"HALO_H2_ENGINE_SEAT_TEST": "warthog"}
     placed = SEAT_TEST.search(run(tmp_path / "place", "coagulation", 100, seat_test))

@@ -35,6 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/physics/physics_halo2.h"
+#include "../../port/common/halo2/render/render_definitions_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "units/vehicles_halo2.h"
 
@@ -98,6 +99,8 @@ struct physlib_halo2_component
 	long body_count;
 	int bodies[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT];
 	short model_bodies[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT];
+	/* each body's center of mass in its own frame, as given to the seam */
+	float centers[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT][3];
 	signed char main_body;
 	signed char main_node;
 	long maximum_body_level;
@@ -383,6 +386,58 @@ static boolean physlib_halo2_add_shape(
 	return FALSE;
 }
 
+#define PHYSLIB_HALO2_RENDER_MODEL_GROUP_TAG 0x6D6F6465UL /* 'mode' */
+
+/* the render model node's inverse default transform (K s_render_model_node
+inverse: model space to the node in the default pose); FALSE without one */
+static boolean physlib_halo2_node_inverse(
+	struct object_halo2 const *object,
+	long node_index,
+	real_matrix4x3 *inverse)
+{
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	struct model_definition_halo2 const *model;
+	struct render_model_tag_halo2 const *render_model;
+	struct render_model_node_halo2 const *node;
+
+	if (node_index == NONE || !definition || definition->model.index == NONE)
+		return FALSE;
+	model = tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index);
+	if (!model || model->render_model_index == NONE)
+		return FALSE;
+	render_model = tag_get(PHYSLIB_HALO2_RENDER_MODEL_GROUP_TAG, model->render_model_index);
+	if (!render_model || node_index >= render_model->nodes.count)
+		return FALSE;
+	node = TAG_BLOCK_HALO2_GET(&render_model->nodes, node_index, struct render_model_node_halo2);
+	if (!node)
+		return FALSE;
+	memcpy(inverse, node->inverse, sizeof(*inverse));
+	return TRUE;
+}
+
+/* a body's pose as a matrix (its turn applied to the axes) */
+static void physlib_halo2_body_matrix(
+	float const position[3],
+	float const rotation[4],
+	real_matrix4x3 *matrix)
+{
+	float axis[3], turned[3];
+
+	matrix->scale = 1.0f;
+	axis[0] = 1.0f; axis[1] = 0.0f; axis[2] = 0.0f;
+	physlib_halo2_rotate(rotation, axis, turned);
+	matrix->forward.i = turned[0]; matrix->forward.j = turned[1]; matrix->forward.k = turned[2];
+	axis[0] = 0.0f; axis[1] = 1.0f;
+	physlib_halo2_rotate(rotation, axis, turned);
+	matrix->left.i = turned[0]; matrix->left.j = turned[1]; matrix->left.k = turned[2];
+	axis[1] = 0.0f; axis[2] = 1.0f;
+	physlib_halo2_rotate(rotation, axis, turned);
+	matrix->up.i = turned[0]; matrix->up.j = turned[1]; matrix->up.k = turned[2];
+	matrix->position.x = position[0];
+	matrix->position.y = position[1];
+	matrix->position.z = position[2];
+}
+
 /* the object's physics model, or NULL (K object_model_bind_transforms's
 physics_model_data) */
 static struct physics_model_halo2 const *physlib_halo2_object_physics_model(
@@ -402,8 +457,8 @@ static struct physics_model_halo2 const *physlib_halo2_object_physics_model(
 /* K physlib_component_build_from_model (physlib_component_model_bodies.cpp
 @retail 0x1d5940), the bodies of the model's default permutations each as
 its own body. (Node groups held together by links, their joints and the
-nodes' poses come with the models' nodes; every body here takes the
-object's place) */
+animated nodes' poses come with the animations: each body starts at its
+node in the default pose) */
 static long physlib_halo2_build_from_model(
 	long component_index,
 	struct physlib_halo2_component *component,
@@ -449,10 +504,29 @@ static long physlib_halo2_build_from_model(
 		halo2_physics_body_desc_init(&desc);
 		desc.parts = physlib_halo2.parts;
 		desc.part_count = (int)physlib_halo2.part_count;
-		desc.position[0] = object->position.x;
-		desc.position[1] = object->position.y;
-		desc.position[2] = object->position.z;
-		memcpy(desc.rotation, rotation, sizeof(rotation));
+		/* K physlib_component_build_model_body (@retail 0x1d5bf0): the body
+		starts at its node's matrix, the object's own without a node. (The
+		node matrices are the default pose's until the animations give
+		objects theirs: the object's matrix times the node's default
+		transform, the inverse of the node's inverse) */
+		{
+			real_matrix4x3 inverse, node, world, placed;
+
+			desc.position[0] = object->position.x;
+			desc.position[1] = object->position.y;
+			desc.position[2] = object->position.z;
+			memcpy(desc.rotation, rotation, sizeof(rotation));
+			if (physlib_halo2_node_inverse(object, rigid_body->node_index, &inverse))
+			{
+				matrix4x3_inverse(&inverse, &node);
+				matrix4x3_from_point_and_vectors(&world, &object->position, &object->forward, &object->up);
+				matrix4x3_multiply(&world, &node, &placed);
+				desc.position[0] = placed.position.x;
+				desc.position[1] = placed.position.y;
+				desc.position[2] = placed.position.z;
+				physlib_halo2_quaternion_from_axes(&placed.forward, &placed.up, desc.rotation);
+			}
+		}
 		desc.motion = (int)motion;
 		desc.layer = halo2_physics_select_layer(header->type, (int)motion, rigid_body->level, rigid_body->flags, 0);
 		desc.object_index = (int)(component->object_index & 0xFFFF);
@@ -476,6 +550,7 @@ static long physlib_halo2_build_from_model(
 			continue;
 		component->bodies[component->body_count] = (int)body;
 		component->model_bodies[component->body_count] = (short)i;
+		memcpy(component->centers[component->body_count], desc.center_of_mass, sizeof(desc.center_of_mass));
 		component->body_count++;
 		if (highest_level < rigid_body->level)
 			highest_level = rigid_body->level;
@@ -561,6 +636,7 @@ static void physlib_halo2_build_character_body(
 		return;
 	component->bodies[0] = body;
 	component->model_bodies[0] = NONE;
+	memcpy(component->centers[0], desc.center_of_mass, sizeof(desc.center_of_mass));
 	component->body_count = 1;
 	component->main_body = 0;
 	component->main_node = NONE;
@@ -694,10 +770,24 @@ void physlib_halo2_copy_physics_motion(
 				float position[3], rotation[4], axis[3], turned[3];
 				float linear[3], angular[3];
 
-				/* (K physlib_component_body_to_object: one root body is the
-				object's pose; a main body on a node takes the node's inverse
-				pose, which comes with the models' nodes) */
+				real_matrix4x3 inverse, body_matrix, object_matrix;
+				boolean on_node;
+
+				/* K physlib_component_body_to_object (physlib_components.cpp
+				@retail 0x1d43d0): one root body is the object's pose; a
+				main body on a node takes that node's inverse default
+				transform. (A biped's lunge offset comes with the lunge) */
 				halo2_physics_body_get(main_body, position, rotation);
+				on_node = !(component->flags & PHYSLIB_HALO2_COMPONENT_SINGLE_ROOT_BODY) && component->main_node != NONE &&
+					physlib_halo2_node_inverse(object, component->main_node, &inverse);
+				if (on_node)
+				{
+					physlib_halo2_body_matrix(position, rotation, &body_matrix);
+					matrix4x3_multiply(&body_matrix, &inverse, &object_matrix);
+					position[0] = object_matrix.position.x;
+					position[1] = object_matrix.position.y;
+					position[2] = object_matrix.position.z;
+				}
 				object->position.x = position[0];
 				object->position.y = position[1];
 				object->position.z = position[2];
@@ -716,12 +806,20 @@ void physlib_halo2_copy_physics_motion(
 					at_rest = FALSE;
 					goto done;
 				}
-				axis[0] = 1.0f; axis[1] = 0.0f; axis[2] = 0.0f;
-				physlib_halo2_rotate(rotation, axis, turned);
-				object->forward.i = turned[0]; object->forward.j = turned[1]; object->forward.k = turned[2];
-				axis[0] = 0.0f; axis[2] = 1.0f;
-				physlib_halo2_rotate(rotation, axis, turned);
-				object->up.i = turned[0]; object->up.j = turned[1]; object->up.k = turned[2];
+				if (on_node)
+				{
+					object->forward = object_matrix.forward;
+					object->up = object_matrix.up;
+				}
+				else
+				{
+					axis[0] = 1.0f; axis[1] = 0.0f; axis[2] = 0.0f;
+					physlib_halo2_rotate(rotation, axis, turned);
+					object->forward.i = turned[0]; object->forward.j = turned[1]; object->forward.k = turned[2];
+					axis[0] = 0.0f; axis[2] = 1.0f;
+					physlib_halo2_rotate(rotation, axis, turned);
+					object->up.i = turned[0]; object->up.j = turned[1]; object->up.k = turned[2];
+				}
 				if (active)
 				{
 					halo2_physics_body_velocity(component->bodies[0], linear, angular);
@@ -926,20 +1024,13 @@ void physlib_halo2_object_center_of_mass(
 	long root_index = physlib_halo2_object_root(object_index);
 	struct object_halo2 const *root = object_halo2_get(root_index);
 	struct physlib_halo2_component const *component = root ? physlib_halo2_component_get(root->physics_component_index) : NULL;
-	struct physics_model_rigid_body_halo2 const *rigid_body = physlib_halo2_object_rigid_body(root_index, NULL);
 
 	if (component && component->main_body != NONE && component->main_body < component->body_count)
 	{
-		float position[3], rotation[4], local[3] = { 0.0f, 0.0f, 0.0f }, turned[3];
+		float position[3], rotation[4], turned[3];
 
-		if (rigid_body)
-		{
-			local[0] = rigid_body->center_of_mass.i;
-			local[1] = rigid_body->center_of_mass.j;
-			local[2] = rigid_body->center_of_mass.k;
-		}
 		halo2_physics_body_get(component->bodies[component->main_body], position, rotation);
-		physlib_halo2_rotate(rotation, local, turned);
+		physlib_halo2_rotate(rotation, component->centers[component->main_body], turned);
 		center->x = position[0] + turned[0];
 		center->y = position[1] + turned[1];
 		center->z = position[2] + turned[2];
