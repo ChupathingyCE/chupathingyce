@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_cache_halo2.h"
 #include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
 #include "render/render_halo2.h"
+#include "hs/hs_runtime_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -220,7 +221,7 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "interface_start_parts", main_halo2_interface_start_parts },
 	{ "(empty)" },
 	{ "cutscene_initialize", main_halo2_cutscene_initialize },
-	{ "hs_init", main_halo2_hs_init },
+	{ "hs_init", hs_halo2_initialize, hs_halo2_dispose, hs_halo2_map_begin, hs_halo2_map_end },
 	{ "recorded_animation_allocate_pool", main_halo2_recorded_animation_allocate_pool },
 	{ "(empty)" },
 	{ "object_placement_allocate_globals", object_placement_halo2_allocate_globals, NULL,
@@ -566,9 +567,10 @@ void main_halo2_map_unload(
 }
 
 /* K game_loop_tick (@retail 0x137fe0): a local game's update always runs.
-(The simulation's update, and K game_loop_tick_update's systems in its
-order: players, the seed, AI, recorded animation, sound cooldowns, the
-game engine, results, scripts, clusters, objects, physics, impacts,
+The scripts run in their place (K hs_scheduler_update). (The simulation's
+update, and the rest of K game_loop_tick_update's systems in its order:
+players, the seed, AI, recorded animation, sound cooldowns, the game
+engine, results, [scripts], clusters, objects, physics, impacts,
 effects, lights, rounds, countdowns, checkpoints, cutscenes, the animation
 cache, betrayal, first person, camera effects, the HUD, resource waits,
 the scripted camera: each with its system) */
@@ -577,6 +579,7 @@ void main_halo2_game_tick(
 {
 	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
 		return;
+	hs_halo2_scheduler_update();
 	main_halo2_time->game_time++;
 }
 
@@ -764,6 +767,7 @@ boolean main_halo2_run_from_environment(
 	}
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
 		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
+	hs_halo2_log_state(main_halo2_log);
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;
 	main_halo2_title_leave();
 	main_halo2_log("halo2 engine: done, Halo 1's memory taken again");

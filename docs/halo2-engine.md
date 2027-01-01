@@ -52,6 +52,16 @@ Each type's own creation (its callbacks, variants, tints, bounds, clusters, phys
 
 The headless run logs what it placed, by type, against the scenario's placements. `tools/test_halo2_engine_objects.py` reads the same map file with no engine code and works out which placements the Xbox makes into objects. It checks Lockout (5 scenery, 4 sound scenery, 15 crates: its weapons and vehicles come from the game engine), the tutorial and the menu, with no creation failing.
 
+## Scripts (kind 1)
+
+Halo 2's scripts run in `source/hs/hs_runtime_halo2.c`, beside Halo 1's runtime (the same lineage, with another thread layout). It is the subsystem table's row 53 (K hs_init), and the tick runs the scheduler where the Xbox does, after the game engine and before the objects. The threads (0x418 bytes each), the globals' slots and the object lists are the Xbox's records in the game state, their frame pointers Xbox addresses, so a saved game's scripts read in Kirk's builds and ours. The scenario's scripts, globals and compiled nodes are read in place (`port/common/halo2/definitions/hs_definitions_halo2.h`).
+
+When a map starts, one thread works out the globals' first values in order, and then each startup, dormant and continuous script gets a thread. Command scripts wait for the AI. The special forms (begin, if, set, and, or, the arithmetic and comparisons, sleep, sleep_until, sleep_forever, wake) and the built-ins whose systems are here (not, pin, print, the 297 that do nothing, the object lists, random numbers, the difficulty) run as Kirk has them.
+
+The function table has the Xbox's 911 slots (`source/hs/hs_tables_halo2.c`, written by `tools/halo2_hs_tables.py` from Kirk's table: each slot's result, parameters and the name of his evaluator). A slot whose system isn't here yet (AI, sound, the HUD, cinematics, devices, the player's input) runs a counted "not yet" stub. It evaluates the arguments as the Xbox does, logs the function's name once, and returns its type's empty value (false, 0 or NONE). The scripts keep running: a wait on a stubbed condition keeps polling. As a system comes over, its functions are bound to real evaluators in the runtime's table by the name of Kirk's.
+
+The headless run logs the runtime's state after its ticks: each thread's script and sleep, each global's value, and the stubbed calls by function. `tools/test_halo2_engine_scripts.py` reads the same map with no engine code. On the tutorial it checks the threads, each global's first value (worked out from its initializer), the course of 900 ticks (mission_01a wakes training_fade, which ends; the mission waits on the player), the stub counts and a second run's lines. It also checks that the introduction's cinematic script runs to its end and that Lockout, which has no scripts, runs as before.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):
