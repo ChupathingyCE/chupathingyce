@@ -81,18 +81,28 @@ static unsigned long structure_render_halo2_flat_color(
 
 /* K render_map_begin's render globals (the globals' render_settings):
 their bitmap0c, which _engine_texture_globals_0c binds */
-static struct D3DBaseTexture *structure_render_halo2_globals_bitmap(
-	void)
+/* a bitmap of a render globals' reference (K s_render_globals_definition:
+spherical_light_bitmap 0x0, bitmap0c 0x8, depth_lookup_bitmap 0x10, each
+reference's tag index 4 bytes in) */
+static struct D3DBaseTexture *structure_render_halo2_globals_reference_bitmap(
+	long reference_offset,
+	long bitmap_index)
 {
 	struct globals_halo2 const *globals = globals_halo2_get();
 	unsigned char const *settings;
 
 	if (!globals || globals->render_settings.count <= 0 ||
-		!(settings = tag_block_halo2_element(&globals->render_settings, 0, 0x10)))
+		!(settings = tag_block_halo2_element(&globals->render_settings, 0, 0x18)))
 	{
 		return NULL;
 	}
-	return bitmaps_halo2_texture(*(long const *)(settings + 0xC), 0);
+	return bitmaps_halo2_texture(*(long const *)(settings + reference_offset + 4), bitmap_index);
+}
+
+static struct D3DBaseTexture *structure_render_halo2_globals_bitmap(
+	void)
+{
+	return structure_render_halo2_globals_reference_bitmap(0x8, 0);
 }
 
 static boolean structure_render_halo2_lightmaps_on(
@@ -795,6 +805,10 @@ void structure_render_halo2_draw(
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen_with_size, rasterizer_halo2_offscreen_texture());
 	}
 	shaders_halo2_engine_texture_set(_engine_texture_halo2_globals_0c, structure_render_halo2_globals_bitmap());
+	/* K texture_stage_bind_engine_texture (render_device.cpp, _engine_texture_depth_lookup_first and
+	_second): the render globals' depth_lookup_bitmap's first two bitmaps, for the fog mode's passes */
+	shaders_halo2_engine_texture_set(_engine_texture_halo2_depth_lookup_first, structure_render_halo2_globals_reference_bitmap(0x10, 0));
+	shaders_halo2_engine_texture_set(_engine_texture_halo2_depth_lookup_second, structure_render_halo2_globals_reference_bitmap(0x10, 1));
 	structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_lightmap, camera_position, statistics);
 	/* K shader_state_reset: the last pass's closing states */
 	shaders_halo2_reset();
