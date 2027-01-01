@@ -153,7 +153,14 @@ def node_trace(tmp_path, name, ticks, extra=None):
         aim = NODE_AIM.fullmatch(lines[at + 3])
         assert head and base and where and aim, lines[at:at + 4]
         count = int(head[3])
-        matrices = [[float.fromhex(v) for v in line.split()] for line in lines[at + 4:at + 4 + count]]
+        at += 4
+        saved = None
+        if lines[at].startswith("saved "):
+            n = int(lines[at].split()[1])
+            values = [[float.fromhex(v) for v in line.split()] for line in lines[at + 1:at + 1 + n]]
+            saved = [[v[0:4], v[4:7], v[7]] for v in values]
+            at += 1 + n
+        matrices = [[float.fromhex(v) for v in line.split()] for line in lines[at:at + count]]
         fades = [int(v) for v in aim[13].split()]
         assert all(len(m) == 13 for m in matrices)
         rows.append({"tick": int(head[1]), "biped": int(head[2]), "awake": int(head[4]), "model": head[5],
@@ -171,8 +178,8 @@ def node_trace(tmp_path, name, ticks, extra=None):
                      "looking": (int(aim[11]), int(aim[12])),
                      "fade_aim": tuple(fades[0:4]), "fade_look": tuple(fades[4:8]), "fade_lowering": tuple(fades[8:12]),
                      "weapon": int(aim[14]), "player": int(aim[15], 16),
-                     "matrices": matrices})
-        at += 4 + count
+                     "saved": saved, "matrices": matrices})
+        at += count
     return rows, text
 
 
@@ -245,8 +252,9 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
     default pose (posed False), from the map's tags by the reference; with
     the slow stride's clip (K s_animation_state::sample) by the row's
     movement blend; then the unit's aim and look overlays (aim_overlays);
-    then the pose blend from previous, the pose saved when it began, by the
-    row's counter. keep, a list, receives the pose."""
+    then the pose blend from previous, the pose saved when it began (the
+    traced one if None), by the row's counter. keep, a list, receives the
+    pose."""
     import halo2_animation_reference as ref
     import struct as st
     s, address = src.tags[("mode", row["render"])]
@@ -290,6 +298,8 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
                               head, mask)
         progress, duration, curve, flags = row.get("pose", (0, 0, 0, 0))
         if duration and not flags & 2:
+            if previous is None:
+                previous = row["saved"]
             assert previous is not None, row["tick"]
             ref.blend_poses(previous[:limit], head, ref.blend_weight(progress, duration, curve), mask)
         pose[:limit] = head
@@ -299,13 +309,6 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
     for n in range(1, count):
         out.append(ref.multiply(out[nodes[n][0]], ref.matrix(pose[n])))
     return out
-
-
-def spawn_blend(row):
-    """The spawn's pose blend: the unit's first pose, built before the spawn
-    has finished setting it up, blends into the armed idle over the first
-    ticks; the pose it starts from isn't traced"""
-    return bool(row["pose"][1]) and row["tick"] < 7
 
 
 def test_lockout_biped_node_matrices(tmp_path):
@@ -326,8 +329,6 @@ def test_lockout_biped_node_matrices(tmp_path):
     for row in rows:
         assert row["awake"] == 0 and row["base"][0] == -1 and row["slow"] == -1 and row["blend"] == 0.0
         assert row["base"][1] in clips
-        if spawn_blend(row):
-            continue
         expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=aim_overlays(row, clips, screens))
         assert len(expected) == len(row["matrices"])
         for n, (have, want) in enumerate(zip(row["matrices"], expected)):
@@ -345,8 +346,15 @@ def test_lockout_biped_node_matrices(tmp_path):
     changed = sum(1 for n in range(1, len(rows[0]["matrices"]))
                   if max(abs(a - b) for a, b in zip(rows[0]["matrices"][n], rows[-1]["matrices"][n])) > 1e-4)
     assert changed >= 5, changed
-    assert compared == (60 - sum(map(spawn_blend, rows))) * len(rows[0]["matrices"])
-    assert [spawn_blend(row) for row in rows[:6]] == [True] * 5 + [False]
+    assert compared == 60 * len(rows[0]["matrices"])
+    # the spawn's blend: the unit's first pose, built before the spawn has set
+    # it up, blends into the armed idle over the first ticks, from the traced
+    # saved pose, which isn't the default one
+    blended = [row for row in rows if row["pose"][1]]
+    assert blended and blended == rows[:len(blended)] and all(row["saved"] for row in blended)
+    default = []
+    expected_matrices(src, folder, rows[0], None, posed=False, keep=default)
+    assert max(abs(a - b) for a, b in zip(blended[0]["saved"][0][0], default[0][0])) > 0.01
 
 
 # ---------- aim and look (source/units/unit_animation_halo2.c)
@@ -390,10 +398,9 @@ def test_lockout_player_aims(tmp_path):
             assert row["fade_look"] == ref.blend_advance(rows[n - 1]["fade_look"])
         assert row["fade_aim"][1] == 7 and row["fade_aim"][3] & 1
         overlays = aim_overlays(row, clips, screens)
-        if not spawn_blend(row):
-            expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays)
-            for node, (have, want) in enumerate(zip(row["matrices"], expected)):
-                assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
+        expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays)
+        for node, (have, want) in enumerate(zip(row["matrices"], expected)):
+            assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
         raised = [o for o in overlays if o[0][1] == row["raised"][1]]
         if raised and raised[0][3] > 0.5:
             aimed["up"] += 1
@@ -450,7 +457,7 @@ def test_lockout_player_blends_into_walking(tmp_path):
     assert cross > 0 and names[rows[cross - 1]["base"][1]].endswith("idle"), names[rows[cross - 1]["base"][1]]
     # a player's unit takes no transition, only the pose blend
     assert all(row["transition"] == -1 for row in rows)
-    assert all(row["pose"][1] == 0 for row in rows[:cross] if not spawn_blend(row))
+    assert all(row["pose"][1] == 0 for row in rows[6:cross])
     # K animation_blend_counter_set: 0.267 s at 30 ticks, 7 stored, counting
     # up from 1; each tick advances it; at its end it resets
     blended = [row for row in rows[cross:] if row["pose"][1]]
@@ -460,16 +467,19 @@ def test_lockout_player_blends_into_walking(tmp_path):
     previous, pose, compared = None, [], 0
     for n, row in enumerate(rows):
         if n == cross:
+            # the saved pose is the last idle tick's, as rebuilt
             previous = [list(map(list, p[:2])) + [p[2]] for p in pose]
-        if spawn_blend(row):
-            continue
+            for have, want in zip(row["saved"], previous):
+                assert all(abs(h - w) <= 1e-4 for h, w in zip(have[0] + have[1] + [have[2]], want[0] + want[1] + [want[2]]))
+        elif n < cross:
+            previous = None
         slow = clips.get(row["slow"]) if row["slow"] >= 0 else None
         expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=aim_overlays(row, clips, screens),
                                      slow=slow, previous=previous, keep=pose)
         for node, (have, want) in enumerate(zip(row["matrices"], expected)):
             assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
             compared += 1
-    assert compared == (60 - sum(map(spawn_blend, rows))) * len(rows[0]["matrices"])
+    assert compared == 60 * len(rows[0]["matrices"])
     # the blend did it: move_front's first tick without it is not the traced pose
     bare = expected_matrices(src, folder, dict(rows[cross], pose=(0, 0, 0, 0)), clips[rows[cross]["base"][1]],
                              overlays=aim_overlays(rows[cross], clips, screens), slow=clips.get(rows[cross]["slow"]))

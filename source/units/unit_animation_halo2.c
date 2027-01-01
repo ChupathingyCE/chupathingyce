@@ -1305,7 +1305,8 @@ static struct
 
 /* (HALO_H2_ENGINE_NODE_TRACE=<file>: every biped's node matrices each tick,
 with what built them: its tags, its base, slow and transition channels, the
-pose blend and its placement. Reals in C's %a, exact) */
+pose blend and the pose it started from, and its placement. Reals in C's
+%a, exact) */
 static void unit_animation_halo2_trace_nodes(
 	long game_time,
 	long index,
@@ -1363,6 +1364,21 @@ static void unit_animation_halo2_trace_nodes(
 		else
 		{
 			fputs("aim -\n", unit_animation_halo2_trace.nodes);
+		}
+	}
+	/* the pose a blend started from, while it runs */
+	if (state->pose_blend.duration_ticks && !(state->pose_blend.blend_flags & ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG))
+	{
+		struct animation_orientation_halo2 *previous, *orientations;
+		long saved_count;
+
+		orientations = object_halo2_pose_orientations_get(index, &previous, &saved_count);
+		fprintf(unit_animation_halo2_trace.nodes, "saved %ld\n", orientations ? saved_count : 0L);
+		for (n = 0; orientations && n < saved_count; n++)
+		{
+			fprintf(unit_animation_halo2_trace.nodes, "%a %a %a %a %a %a %a %a\n", previous[n].rotation.i,
+				previous[n].rotation.j, previous[n].rotation.k, previous[n].rotation.w, previous[n].position.x,
+				previous[n].position.y, previous[n].position.z, previous[n].scale);
 		}
 	}
 	for (n = 0; n < count; n++)
