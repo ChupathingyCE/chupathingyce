@@ -1024,6 +1024,7 @@ source/cache/cache_files_halo2.c                                    halo2/cache 
 source/cache/cache_files_decompress_windows.c                       decomp            game
 source/cache/cache_files_windows.c                                  decomp            game
 source/cache/physical_memory_map.c                                  decomp            game
+source/cache/physical_memory_map_halo2.c                            halo2/memory      game
 source/cache/predicted_resources.c                                  decomp            game
 source/cache/xbox_sound_cache.c                                     decomp            game
 source/cache/xbox_texture_cache.c                                   decomp            game            console-hot-unit
@@ -1347,6 +1348,7 @@ source/render/render_sprite.c                                       decomp      
 source/render/triangle_strips.c                                     decomp            game
 source/saved%20films/saved_films.c                                  decomp            game
 source/saved%20games/game_state.c                                   decomp            game
+source/saved%20games/game_state_halo2.c                             halo2/saves       game
 source/saved%20games/game_state_xbox.c                              decomp            game
 source/saved%20games/player_profile.c                               decomp            game
 source/saved%20games/playlist_profile.c                             decomp            game

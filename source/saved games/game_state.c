@@ -100,6 +100,10 @@ symbols in this file:
 #include "real_math.h"
 #include "console.h"
 #include "game_state.h"
+#ifdef HALO_HALO2
+#include "game_state_halo2.h"
+#include "cache/physical_memory_map_halo2.h"
+#endif
 #include "game.h"
 #include "cutscene/cinematics.h"
 #include "tag_files.h"
@@ -736,6 +740,11 @@ void *game_state_malloc(
 {
 	byte *pointer;
 
+#ifdef HALO_HALO2
+	/* (port) Halo 2's game state (game_state_halo2.c) */
+	if (halo2_engine_active())
+		return game_state_halo2_reserve_block(name, type, size);
+#endif
 	match_assert("c:\\halo\\SOURCE\\saved games\\game_state.c", 153, !(size&3));
 	match_assert("c:\\halo\\SOURCE\\saved games\\game_state.c", 156, !game_state_globals.locked);
 #ifdef HALO_XBOX_CONSOLE
@@ -783,6 +792,11 @@ void *game_state_gpu_malloc(
 {
 	byte *pointer;
 
+#ifdef HALO_HALO2
+	/* (port) Halo 2's game state (game_state_halo2.c) */
+	if (halo2_engine_active())
+		return game_state_halo2_gpu_reserve_block(name, type, size);
+#endif
 	match_assert("c:\\halo\\SOURCE\\saved games\\game_state.c", 182, !(size&3));
 	match_assert("c:\\halo\\SOURCE\\saved games\\game_state.c", 185, !game_state_globals.locked);
 	match_assert("c:\\halo\\SOURCE\\saved games\\game_state.c", 188, game_state_globals.gpu_allocation_size+size<=GAME_STATE_GPU_SIZE);

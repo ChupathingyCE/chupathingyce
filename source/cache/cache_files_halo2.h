@@ -6,8 +6,9 @@ Halo 2 branch. A Halo 2 Xbox map (cache version 8) is read the way Halo 2
 reads it: its tag index and tag data go into tag memory at the Xbox's own
 addresses (from 0x80061000, in the window of cseries/xbox_address.h), where
 every pointer in them is already right. Nothing in the tags is rewritten.
-tag_get and the tag iterator (cache_files.c) take this branch while a Halo 2
-map is loaded (halo2_engine_active).
+tag_get and the tag iterator (cache_files.c) take this branch while Halo 2
+runs (halo2_engine_active, physical_memory_map_halo2.h). Tag memory comes
+from the bottom of the current Halo 2 stage (physical_memory_map_halo2.h).
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
@@ -141,9 +142,8 @@ struct cache_file_halo2_structure_reference
 
 /* ---------- prototypes/CACHE_FILES_HALO2.C */
 
-/* whether a Halo 2 map is loaded through this branch: the title gate the
-shared systems test */
-boolean halo2_engine_active(void);
+/* whether a Halo 2 map is loaded */
+boolean cache_files_halo2_loaded(void);
 
 /* why the last load or structure load failed ("" if none did) */
 char const *cache_files_halo2_error(void);
