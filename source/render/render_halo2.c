@@ -124,11 +124,11 @@ void render_halo2_frame(
 		statistics->passes_textured = structure.passes_textured;
 		bitmaps_halo2_statistics(&statistics->bitmap_reads, &statistics->bitmap_bytes, &statistics->bitmap_failures);
 		shaders_halo2_statistics(&statistics->programs, &statistics->program_failures);
-		{
-			long resets;
-
-			geometry_cache_halo2_statistics(&statistics->geometry_reads, &statistics->geometry_bytes, &resets);
-		}
+		geometry_cache_halo2_statistics(&statistics->geometry_reads, &statistics->geometry_bytes,
+			&statistics->geometry_evictions);
+		/* K physical_memory_new_frame, for each page cache once a frame */
+		geometry_cache_halo2_new_frame();
+		bitmaps_halo2_new_frame();
 	}
 	rasterizer_halo2_frame_end();
 }

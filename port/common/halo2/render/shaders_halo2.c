@@ -113,7 +113,7 @@ static unsigned long const shaders_halo2_normal_palette[256] =
 leaves out its render states, 2 its pixel program, 4 logs the first
 passes' states, 8 their textures, 16 their inputs, 32 shows one texture
 stage alone (HALO_H2_ENGINE_DEBUG_STAGE), 64 logs each built program, 128
-the lightmap palettes */
+the lightmap palettes, 256 what the page caches freed */
 long shaders_halo2_debug(
 	void)
 {

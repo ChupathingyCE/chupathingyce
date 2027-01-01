@@ -35,6 +35,8 @@ boolean geometry_cache_halo2_initialize_for_new_map(void);
 void geometry_cache_halo2_dispose_from_old_map(void);
 /* TRUE once the block is read and linked: its section's pointers set */
 boolean geometry_cache_halo2_block_acquire(struct geometry_block_info_halo2 *block);
+/* the cache's clock a frame on (K physical_memory_new_frame) */
+void geometry_cache_halo2_new_frame(void);
 void geometry_cache_halo2_statistics(long *reads, long *bytes_used, long *resets);
 
 /* ---------- prototypes/BITMAPS_HALO2.C */
@@ -43,6 +45,8 @@ boolean bitmaps_halo2_initialize_for_new_map(void);
 void bitmaps_halo2_dispose_from_old_map(void);
 /* a bitmap of a bitmap tag as the device's texture (NULL: not yet) */
 struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
+/* the texture cache's clock a frame on (K physical_memory_new_frame) */
+void bitmaps_halo2_new_frame(void);
 void bitmaps_halo2_statistics(long *reads, long *bytes_used, long *failures);
 
 /* ---------- prototypes/SHADERS_HALO2.C */

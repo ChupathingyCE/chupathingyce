@@ -15,10 +15,11 @@ K/src/rendering/texture_creation.cpp (g_texture_hardware_format_table),
 K/src/rendering/bitmap_layout.cpp (bitmap_get_mipmap_count @retail 0x359e0),
 K/include/rendering/bitmap_layout.h (the header's packing).
 
-Ours, for now: the full size only, read at once (K queues the read and
-picks a level by the view's scale), into memory that is not given back
-until the map ends (K's page cache frees the oldest pages: S8's
-page_cache_halo2.c, next). Palette bitmaps are not drawn yet.
+The pages are the page cache allocator's (source/cache/page_cache_halo2.c),
+which frees the oldest bitmaps, a page the measure, to make room, as K's
+texture cache does (_page_cache_frees_greatest_age_per_page). Ours, for
+now: the full size only, read at once (K queues the read and picks a
+level by the view's scale).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -35,10 +36,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files_halo2.h"
 #include "cache/physical_memory_map_halo2.h"
+#include "cache/page_cache_halo2.h"
 #include "../definitions/definitions_halo2.h"
 #include "halo2_render.h"
 #include <xdk_d3d8.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -49,9 +52,13 @@ enum
 {
 	/* (ours) the pixels' memory, from the map's stage */
 	BITMAPS_HALO2_MEMORY_SIZE = 20 * 1024 * 1024,
-	BITMAPS_HALO2_TEXTURE_LIMIT = 1024,
-	/* K k_texture_cache_page_size, k_cache_file_sector_size */
-	BITMAPS_HALO2_PAGE_SIZE = 0x1000,
+	/* K k_texture_cache_entry_limit */
+	BITMAPS_HALO2_TEXTURE_LIMIT = 0x200,
+	/* K k_texture_cache_page_bits, k_cache_file_sector_size */
+	BITMAPS_HALO2_PAGE_SHIFT = 12,
+	BITMAPS_HALO2_PAGE_SIZE = 1 << BITMAPS_HALO2_PAGE_SHIFT,
+	/* (ours) in a bitmap's cache index: its read failed, not tried again */
+	BITMAPS_HALO2_FAILED = -2,
 	BITMAPS_HALO2_SECTOR_SIZE = 0x200,
 	/* K bitmap_layout.h, texture_cache_bitmaps.cpp: the header's Format */
 	TEXTURE_HALO2_FORMAT_BASE = 9,
@@ -93,15 +100,30 @@ static long const bitmaps_halo2_device_formats[2][NUMBER_OF_BITMAP_FORMATS_HALO2
 static struct
 {
 	unsigned char *memory;
-	long size;
-	long used;
+	struct page_cache_halo2 *pages;
+	/* each page cache block's texture and bitmap, by the block's slot */
 	D3DTexture textures[BITMAPS_HALO2_TEXTURE_LIMIT];
-	long texture_count;
+	struct bitmap_element_halo2 *owners[BITMAPS_HALO2_TEXTURE_LIMIT];
 	long reads;
 	long failures;
+	long evictions;
 } bitmaps_halo2_globals;
 
 /* ---------- private code */
+
+/* K texture_cache_block_delete: the bitmap forgets its texture when the page
+cache frees its block */
+static void bitmaps_halo2_block_delete(
+	long handle)
+{
+	long slot = handle & 0xFFFF;
+
+	if (handle == NONE || slot >= BITMAPS_HALO2_TEXTURE_LIMIT || !bitmaps_halo2_globals.owners[slot])
+		return;
+	bitmaps_halo2_globals.owners[slot]->block_indices[0] = NONE;
+	bitmaps_halo2_globals.owners[slot] = NULL;
+	bitmaps_halo2_globals.evictions++;
+}
 
 static long bitmaps_halo2_log2_floor(
 	long value)
@@ -214,19 +236,31 @@ static boolean bitmaps_halo2_build_texture(
 /* ---------- public code */
 
 /* K texture_cache_initialize_for_new_map (@retail 0x12c1e0): memory for
-pixels from the map's stage */
+pixels from the map's stage, and the page allocator over it (K
+texture_cache_initialize @retail 0x12c0d0) */
 boolean bitmaps_halo2_initialize_for_new_map(
 	void)
 {
 	long available = physical_memory_halo2_available();
-	long bytes = BITMAPS_HALO2_MEMORY_SIZE;
+	char const *small = getenv("HALO_H2_ENGINE_CACHE_SMALL");
+	/* (debug) HALO_H2_ENGINE_CACHE_SMALL=1: 2 MB, so the page cache frees
+	bitmaps every frame */
+	long bytes = small && *small == '1' ? 2 * 1024 * 1024 : BITMAPS_HALO2_MEMORY_SIZE;
 
 	bitmaps_halo2_dispose_from_old_map();
 	if (bytes > available)
-		bytes = available & ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);
+		bytes = available;
+	bytes &= ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);
 	if (bytes <= 0 || !(bitmaps_halo2_globals.memory = physical_memory_halo2_malloc_fixed(bytes, PAGE_READWRITE)))
 		return FALSE;
-	bitmaps_halo2_globals.size = bytes;
+	bitmaps_halo2_globals.pages = page_cache_halo2_new("xbox texture cache", bytes >> BITMAPS_HALO2_PAGE_SHIFT,
+		BITMAPS_HALO2_PAGE_SHIFT, BITMAPS_HALO2_TEXTURE_LIMIT, bitmaps_halo2_block_delete, NULL);
+	if (!bitmaps_halo2_globals.pages)
+	{
+		bitmaps_halo2_globals.memory = NULL;
+		return FALSE;
+	}
+	bitmaps_halo2_globals.pages->choice = _page_cache_halo2_frees_greatest_age_per_page;
 	return TRUE;
 }
 
@@ -235,7 +269,20 @@ boolean bitmaps_halo2_initialize_for_new_map(
 void bitmaps_halo2_dispose_from_old_map(
 	void)
 {
+	if (bitmaps_halo2_globals.pages)
+	{
+		page_cache_halo2_flush(bitmaps_halo2_globals.pages);
+		page_cache_halo2_dispose(bitmaps_halo2_globals.pages);
+	}
 	memset(&bitmaps_halo2_globals, 0, sizeof(bitmaps_halo2_globals));
+}
+
+/* K physical_memory_new_frame: the cache's clock a frame on */
+void bitmaps_halo2_new_frame(
+	void)
+{
+	if (bitmaps_halo2_globals.pages)
+		page_cache_halo2_new_frame(bitmaps_halo2_globals.pages);
 }
 
 /* K texture_stage_try_tag_bitmap's lookup with K
@@ -248,10 +295,12 @@ struct D3DBaseTexture *bitmaps_halo2_texture(
 	struct bitmap_tag_halo2 const *definition;
 	struct bitmap_element_halo2 *bitmap;
 	D3DTexture *texture;
+	struct page_cache_halo2_block *block;
+	unsigned char *pixels;
 	long read_size;
-	long slot;
+	long handle;
 
-	if (bitmap_tag_index == NONE || !bitmaps_halo2_globals.memory ||
+	if (bitmap_tag_index == NONE || !bitmaps_halo2_globals.pages ||
 		!(definition = tag_get(BITMAP_TAG_HALO2, bitmap_tag_index)) || definition->bitmaps.count <= 0)
 	{
 		return NULL;
@@ -262,37 +311,45 @@ struct D3DBaseTexture *bitmaps_halo2_texture(
 	{
 		return NULL;
 	}
-	/* (ours) the texture's slot kept in the level's cache index, which is
-	the cache's to use (K block_indices) */
-	slot = bitmap->block_indices[0];
-	if (slot >= 1 && slot <= bitmaps_halo2_globals.texture_count)
-		return (struct D3DBaseTexture *)&bitmaps_halo2_globals.textures[slot - 1];
-	if (slot == -2)
+	/* K: the level's cache index (block_indices) names its page cache block */
+	handle = bitmap->block_indices[0];
+	if (handle == BITMAPS_HALO2_FAILED)
 		return NULL;
-	bitmap->block_indices[0] = -2;
-	if (!(bitmap->flags & BITMAP_HALO2_IS_CACHED_FLAG) || bitmap->data_locations[0] == NONE || bitmap->level_sizes[0] <= 0 ||
-		bitmaps_halo2_globals.texture_count >= BITMAPS_HALO2_TEXTURE_LIMIT)
+	if (handle != NONE && page_cache_halo2_block_get(bitmaps_halo2_globals.pages, handle) &&
+		bitmaps_halo2_globals.owners[handle & 0xFFFF] == bitmap)
 	{
+		page_cache_halo2_block_touch(bitmaps_halo2_globals.pages, handle);
+		return (struct D3DBaseTexture *)&bitmaps_halo2_globals.textures[handle & 0xFFFF];
+	}
+	bitmap->block_indices[0] = NONE;
+	if (!(bitmap->flags & BITMAP_HALO2_IS_CACHED_FLAG) || bitmap->data_locations[0] == NONE || bitmap->level_sizes[0] <= 0)
+	{
+		bitmap->block_indices[0] = BITMAPS_HALO2_FAILED;
 		return NULL;
 	}
 	/* K texture_cache_level_begin_load: the read covers whole sectors */
 	read_size = (bitmap->level_sizes[0] + BITMAPS_HALO2_SECTOR_SIZE - 1) & ~(long)(BITMAPS_HALO2_SECTOR_SIZE - 1);
-	if (bitmaps_halo2_globals.used + read_size > bitmaps_halo2_globals.size)
+	/* (the frame's bitmaps are kept: 0 ticks old) */
+	handle = page_cache_halo2_reserve(bitmaps_halo2_globals.pages, read_size, 0);
+	if (handle == NONE || !(block = page_cache_halo2_block_get(bitmaps_halo2_globals.pages, handle)))
 	{
+		/* (no room this frame: tried again on the next) */
 		bitmaps_halo2_globals.failures++;
 		return NULL;
 	}
-	texture = &bitmaps_halo2_globals.textures[bitmaps_halo2_globals.texture_count];
-	if (!cache_files_halo2_location_read((unsigned long)bitmap->data_locations[0], read_size,
-		bitmaps_halo2_globals.memory + bitmaps_halo2_globals.used) ||
-		!bitmaps_halo2_build_texture(bitmap, bitmaps_halo2_globals.memory + bitmaps_halo2_globals.used, texture))
+	pixels = bitmaps_halo2_globals.memory + ((unsigned long)block->offset << BITMAPS_HALO2_PAGE_SHIFT);
+	texture = &bitmaps_halo2_globals.textures[handle & 0xFFFF];
+	if (!cache_files_halo2_location_read((unsigned long)bitmap->data_locations[0], read_size, pixels) ||
+		!bitmaps_halo2_build_texture(bitmap, pixels, texture))
 	{
+		page_cache_halo2_block_delete(bitmaps_halo2_globals.pages, handle);
+		bitmap->block_indices[0] = BITMAPS_HALO2_FAILED;
 		bitmaps_halo2_globals.failures++;
 		return NULL;
 	}
 	bitmaps_halo2_globals.reads++;
-	bitmaps_halo2_globals.used += (read_size + BITMAPS_HALO2_PAGE_SIZE - 1) & ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);
-	bitmap->block_indices[0] = ++bitmaps_halo2_globals.texture_count;
+	bitmaps_halo2_globals.owners[handle & 0xFFFF] = bitmap;
+	bitmap->block_indices[0] = handle;
 	return (struct D3DBaseTexture *)texture;
 }
 
@@ -302,8 +359,11 @@ void bitmaps_halo2_statistics(
 	long *failures)
 {
 	*reads = bitmaps_halo2_globals.reads;
-	*bytes_used = bitmaps_halo2_globals.used;
+	*bytes_used = bitmaps_halo2_globals.pages ?
+		page_cache_halo2_used_pages(bitmaps_halo2_globals.pages, PAGE_CACHE_HALO2_MAXIMUM_TIME) << BITMAPS_HALO2_PAGE_SHIFT : 0;
 	*failures = bitmaps_halo2_globals.failures;
+	if (shaders_halo2_debug() & 256)
+		shaders_halo2_refused("bitmaps: %ld freed by the page cache", bitmaps_halo2_globals.evictions);
 }
 
 #endif
