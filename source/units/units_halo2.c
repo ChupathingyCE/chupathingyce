@@ -331,6 +331,102 @@ static void unit_halo2_attach_weapon_to_hand(
 	item_halo2_attach_to_unit_marker(weapon_index, unit_index, parent_marker_name, marker_name);
 }
 
+/* K unit_can_ready_weapon (unit_object_type.cpp @retail 0xcd6a0): a seat
+that allows weapons and an idle for the weapon in the mode (the seat's
+label for a rider, NONE or current meaning that one); vehicles skip both;
+the weapon may exclude players */
+boolean unit_halo2_can_ready_weapon(
+	long unit_index,
+	long mode_name,
+	long weapon_index)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct weapon_definition_halo2 const *weapon = unit_halo2_weapon_definition(weapon_index);
+	long const current = string_id_halo2_resolve(_halo2_string_id_current);
+	long seat_mode_name = current;
+	boolean seat_blocks = FALSE, result;
+
+	if (!unit || !weapon)
+		return FALSE;
+	if (unit->object.parent_index != NONE && unit->parent_seat_index != NONE)
+	{
+		struct unit_halo2 const *parent = unit_halo2_get(unit->object.parent_index);
+		struct unit_definition_halo2 const *definition = parent ? unit_halo2_definition(parent) : NULL;
+		struct unit_seat_definition_halo2 const *seat = definition ?
+			TAG_BLOCK_HALO2_GET(&definition->unit.seats, unit->parent_seat_index, struct unit_seat_definition_halo2) : NULL;
+
+		if (seat)
+		{
+			seat_mode_name = seat->label;
+			seat_blocks = !((seat->flags >> _unit_seat_halo2_allows_weapons_bit) & 1);
+		}
+	}
+	if (mode_name == NONE || mode_name == current)
+		mode_name = seat_mode_name;
+	if (object_halo2_header_get(unit_index)->type == _object_halo2_vehicle)
+		result = TRUE;
+	else if (seat_blocks)
+		result = FALSE;
+	else
+		result = unit_animation_halo2_supports_weapon(unit_index, mode_name, weapon->animation_weapon_class,
+			weapon->animation_weapon_type);
+	if (unit->controlling_player != NONE && ((weapon->flags >> _weapon_definition_halo2_exclude_players_bit) & 1))
+		result = FALSE;
+	return result;
+}
+
+/* K unit_action_reset_weapon_animations (unit_actions.cpp @retail 0xe8620):
+the hand's default weapon names, a gunner that can't steer taking its
+parent's primary weapon's */
+void unit_halo2_reset_weapon_animations(
+	long unit_index,
+	boolean primary)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	long weapon_class = string_id_halo2_resolve(_halo2_string_id_default);
+	long weapon_type = weapon_class;
+
+	if (unit->object.parent_index != NONE && unit->parent_seat_index != NONE)
+	{
+		struct unit_halo2 const *parent = unit_halo2_get(unit->object.parent_index);
+		struct unit_definition_halo2 const *definition = unit_halo2_definition(parent);
+		struct unit_seat_definition_halo2 const *seat =
+			TAG_BLOCK_HALO2_GET(&definition->unit.seats, unit->parent_seat_index, struct unit_seat_definition_halo2);
+		long weapon_index = parent->primary_weapon_slot != NONE ? parent->weapon_object_indices[parent->primary_weapon_slot] : NONE;
+
+		if (seat && ((seat->flags >> _unit_seat_halo2_controls_weapon_bit) & 1) &&
+			!((seat->flags >> _unit_seat_halo2_can_steer_bit) & 1) && weapon_index != NONE)
+		{
+			struct weapon_definition_halo2 const *weapon = unit_halo2_weapon_definition(weapon_index);
+
+			weapon_class = weapon->animation_weapon_class;
+			weapon_type = weapon->animation_weapon_type;
+		}
+	}
+	unit_animation_halo2_set_weapon(unit_index, weapon_type, weapon_class, primary);
+}
+
+/* K unit_action_stow_weapon (unit_actions.cpp @retail 0xe8460): the hand's
+weapon into the inventory at once. (K's weapon_finish_late_reloads,
+weapon_begin_stow, the cleared triggers and magazines and the first-person
+view come with the weapon's actions) */
+void unit_halo2_stow_weapon(
+	long unit_index,
+	boolean primary)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	signed char *slot = primary ? &unit->primary_weapon_slot : &unit->secondary_weapon_slot;
+	long weapon_index = *slot != NONE ? unit->weapon_object_indices[*slot] : NONE;
+
+	if (weapon_index != NONE)
+	{
+		item_halo2_put_in_inventory(weapon_index);
+		unit = unit_halo2_get(unit_index);
+		slot = primary ? &unit->primary_weapon_slot : &unit->secondary_weapon_slot;
+		*slot = NONE;
+	}
+}
+
 /* K unit_action_holster_weapon (unit_actions.cpp @retail 0xe8510) and
 unit_action_draw_weapon (@retail 0xe8720), as an immediate switch does
 them: the hand's weapon stowed, the desired one attached to the hand,
@@ -348,6 +444,14 @@ static void unit_halo2_switch_hand_weapon(
 	struct main_halo2_game_time const *time = main_halo2_game_time();
 	long weapon_index;
 
+	/* K unit_action_weapon_switch (@retail 0xe8980): a desired weapon the
+	unit can't ready (none in the slot, or no idle for it in the mode)
+	leaves the switch undone */
+	if (desired != NONE && (unit->weapon_object_indices[desired] == NONE ||
+		!unit_halo2_can_ready_weapon(unit_index, NONE, unit->weapon_object_indices[desired])))
+	{
+		return;
+	}
 	if (*current != NONE)
 	{
 		weapon_index = unit->weapon_object_indices[*current];

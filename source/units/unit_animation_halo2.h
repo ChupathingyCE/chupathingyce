@@ -141,6 +141,8 @@ boolean unit_animation_halo2_base_change(long unit_index, long mode, long weapon
 	real blend, boolean force, long flags);
 /* K unit_animation_set_weapon (@retail 0x10fd40) */
 boolean unit_animation_halo2_set_weapon(long unit_index, long weapon_type, long weapon_class, boolean primary);
+/* K unit_animation_supports_weapon (@retail 0x10fcd0) */
+boolean unit_animation_halo2_supports_weapon(long unit_index, long mode, long weapon_class, long weapon_type);
 /* K unit_animation_advance_channels (@retail 0x111650): TRUE while any
 animation runs */
 boolean unit_animation_halo2_advance_channels(long unit_index, struct unit_animation_request_halo2 const *request);

@@ -1015,6 +1015,49 @@ void physlib_halo2_object_on_activation(
 		physlib_halo2_component_add_to_world(component);
 }
 
+/* K object_physics_remove_from_world (object_transforms.cpp @retail
+0xb8840) over K physlib_component_remove_from_world (physlib_component_removal.cpp
+@retail 0x1d1260): the component leaves the world but stays the object's.
+The seam keeps no bodies outside its world, so they are released here
+and built again when the component comes back */
+void physlib_halo2_object_remove_from_world(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct physlib_halo2_component *component = object ? physlib_halo2_component_get(object->physics_component_index) : NULL;
+
+	if (!object)
+		return;
+	if (component)
+	{
+		physlib_halo2_component_release_bodies(component);
+		component->main_body = NONE;
+		component->main_node = NONE;
+	}
+	object->rigid_body_flags &= ~(1U << _object_halo2_physics_active_bit);
+}
+
+/* K object_physics_add_to_world (object_transforms.cpp @retail 0xb8890)
+over K physlib_component_add_to_world (physlib_component_insertion.cpp
+@retail 0x1d1540): a component out of the world gets its bodies again, at
+the object's place, with its velocities */
+void physlib_halo2_object_add_to_world(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct physlib_halo2_component *component = object ? physlib_halo2_component_get(object->physics_component_index) : NULL;
+
+	if (!object)
+		return;
+	if (component && !component->body_count && physlib_halo2.world)
+	{
+		component->flags = PHYSLIB_HALO2_COMPONENT_USED;
+		physlib_halo2_build_for_object(object->physics_component_index);
+		physlib_halo2_component_add_to_world(component);
+	}
+	object->rigid_body_flags |= 1U << _object_halo2_physics_active_bit;
+}
+
 int physlib_halo2_object_main_body(
 	long object_index)
 {

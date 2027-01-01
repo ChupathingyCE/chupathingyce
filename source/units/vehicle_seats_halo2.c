@@ -36,6 +36,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_markers_halo2.h"
+#include "objects/object_nodes_halo2.h"
+#include "units/unit_animation_halo2.h"
+#include "animations/animation_state_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "physics/collision_bsp_halo2.h"
 #include "game/game_allegiances_halo2.h"
@@ -438,9 +441,44 @@ static boolean vehicle_seats_halo2_attach(
 	unit->object.up = marker.node_matrix.up;
 	unit->parent_seat_index = seat_index;
 	vehicle_halo2_update_driver_and_gunner(vehicle_index);
+	/* a rider that isn't a vehicle: its weapon checked against the seat,
+	then the seat's label as its mode, the idle without an entry animation
+	(K unit_animation_base_change, tries-default-set) */
+	if (object_halo2_header_get(unit_index)->type != _object_halo2_vehicle)
+	{
+		long const current = string_id_halo2_resolve(_halo2_string_id_current);
+		long weapon_index = unit->primary_weapon_slot != NONE ? unit->weapon_object_indices[unit->primary_weapon_slot] : NONE;
+
+		/* a primary weapon the seat's mode can't ready is stowed, then the
+		hand takes its default names. (K drops one that can't be stowed
+		unless multiplayer lets the carrier drive; the drop action isn't
+		here, so such a weapon stays in the hand. K's offhand drop request
+		comes with the unit's actions too) */
+		if (weapon_index == NONE)
+			unit_halo2_reset_weapon_animations(unit_index, TRUE);
+		else if (!unit_halo2_can_ready_weapon(unit_index, NONE, weapon_index))
+		{
+			struct object_halo2 const *weapon = object_halo2_get(weapon_index);
+			struct weapon_definition_halo2 const *definition = weapon ?
+				tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->definition_index) : NULL;
+
+			if (!definition || !((definition->flags >> _weapon_definition_halo2_cannot_be_stowed_bit) & 1))
+				unit_halo2_stow_weapon(unit_index, TRUE);
+			unit_halo2_reset_weapon_animations(unit_index, TRUE);
+		}
+		unit = unit_halo2_get(unit_index);
+		unit_animation_halo2_base_change(unit_index, seat->label, current, current,
+			string_id_halo2_resolve(_halo2_animation_idle), 0.0f, FALSE, ANIMATION_SET_HALO2_TRIES_DEFAULT_SET_FLAG);
+	}
+	/* no entry animation: no blend into the seat (K object_cancel_pose_blend) */
+	if (animation_state_halo2_get(unit_index))
+		object_halo2_cancel_pose_blend(unit_index);
 	memset(&unit->smoothed_ride_acceleration, 0, sizeof(unit->smoothed_ride_acceleration));
 	memset(&unit->local_ride_acceleration, 0, sizeof(unit->local_ride_acceleration));
 	unit->seat_impulse_ticks = 0;
+	/* the rider's nodes before the game hears of the seat (K
+	object_refresh_nodes_and_bounds) */
+	object_halo2_refresh_nodes(unit_index);
 	/* K unit_action_finalize_seat_occupancy: the rider hidden or shown as the
 	seat says (K object_hide_or_show; hiding by region and the seat's
 	closing come with damage regions and the vehicle's animations) */

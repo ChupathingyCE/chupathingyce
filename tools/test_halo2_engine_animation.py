@@ -787,6 +787,74 @@ def test_lockout_player_grips_the_smg(tmp_path):
 
 # ---------- the action overlays (source/units/unit_animation_halo2.c, units_halo2.c)
 
+def test_coagulation_driver_holds_the_wheel(tmp_path):
+    """On Coagulation's seat test the player gets into a Warthog's driver
+    seat, then drives. Seating (K unit_action_attach_to_seat @0xea1f0)
+    stows the rifle, which warthog_d can't ready (K unit_can_ready_weapon
+    @0xcd6a0: no warthog_d:rifle idle), takes the default weapon names (K
+    unit_action_reset_weapon_animations @0xe8620), and changes the base to
+    the seat label's mode. The rider keeps its physics component out of
+    the world (K object_physics_remove_from_world @0xb8840), so its biped
+    tick runs (K biped_tick_movement_and_animation @0xdd360): the base
+    frame and the fades advance, and its root, the Warthog, gets the update
+    after physics (K object_request_late_update @0xbba20). find_overlays
+    finds warthog_d's three ride overlays. The parent hold (K
+    unit_animation_hold_parent @0x113c60, warthog_d's mode pairs) fades in
+    over 0.267 seconds, then both hands' markers are the wheel grips'
+    (axes and place) on every tick. The same twice."""
+    import halo2_animation_reference as ref
+    import test_halo2_engine_vehicles as vehicles
+    from tag_diff import H2Xbox
+    seat = {"HALO_H2_ENGINE_SEAT_TEST": "warthog"}
+    placed = vehicles.SEAT_TEST.search(vehicles.run(tmp_path / "place", "coagulation", 100, seat))
+    assert placed
+    unit, vehicle, _, yaw, vehicle_yaw = placed.groups()
+    extra = dict(seat, HALO_H2_ENGINE_INPUT=f"110 {yaw} 0 0 0 0 0 0;10 {yaw} 0 0 0 0 0 2;"
+                                          f"20 {vehicle_yaw} 0 0 0 0 0 0;100 {vehicle_yaw} 0 1 0 0 0 0")
+    (rows, first), (_, second) = [node_trace(tmp_path / str(run), "coagulation", 240, extra) for run in range(2)]
+    assert first == second
+    src = H2Xbox(str(engine.MAPS) + "/", "coagulation")
+    rides = [row for row in rows if row["ride"]]
+    assert len(rides) > 100 and all(row["ride"]["vehicle"] == int(vehicle, 16) & 0xFFFF for row in rides)
+    assert all(row["ride"]["seat"] == 0 and row["weapon"] == -1 and row["held"] is None for row in rides)
+    assert all((src.string(row["overlays"]["mode"]), src.string(row["overlays"]["class"])) == ("warthog_d", "unarmed")
+               for row in rides)
+    # the base clip plays a frame a tick (looping), one clip throughout
+    assert len({row["base"] for row in rides}) == 1
+    assert all(b["frame"] == a["frame"] + 1.0 or b["frame"] < a["frame"] for a, b in zip(rides, rides[1:]))
+    # the ride overlays: warthog_d's acc_front_back, acc_left_right, acc_up_down
+    names = graph_clip_names(src, rides[0]["graph"])
+    assert [names[i] for _, i in rides[0]["ride"]["overlays"]] == [
+        "warthog_d:acc_front_back", "warthog_d:acc_left_right", "warthog_d:acc_up_down"]
+    assert all(row["ride"]["flags"] & 2 for row in rides)
+    # the parent hold's fade counts up from the seating to full
+    fades = [row["ride"]["fade"] for row in rides]
+    assert fades[0] == (0, 7, 1, 1) and fades[7] == (7, 7, 1, 3), fades[:8]
+    assert all(b == ref.blend_advance(a) for a, b in zip(fades, fades[1:]))
+    warthog = "objects\\vehicles\\warthog\\warthog"
+    held = 0
+    for hand in ("right_hand", "left_hand"):
+        (node, at, rotation), = render_model_markers(src, rows[0]["render"], hand)
+        (target_node, target_at, target_rotation), = render_model_markers(src, warthog, hand + "_wheel_grip_mc")
+        for row in rides[7:]:
+            placed_hand = ref.multiply(row["matrices"][node], ref.matrix([rotation, at, 1.0]))
+            target = ref.multiply(row["ride"]["matrices"][target_node], ref.matrix([target_rotation, target_at, 1.0]))
+            assert all(abs(h - w) <= 1e-4 for h, w in zip(placed_hand[1:], target[1:])), (hand, row["tick"])
+            held += 1
+    assert held == 2 * len(rides[7:])
+    # the rider's nodes move with the Warthog once it drives
+    assert len({tuple(row["matrices"][0]) for row in rides}) > 50
+
+
+def graph_clip_names(src, graph):
+    """a jmad's clip names by index (Xbox layout: the animations block at
+    0x2C, 0x6C each, the name first)"""
+    import struct as st
+    s, address = src.tags[("jmad", graph)]
+    count, at = st.unpack_from("<iI", s.read(address + 0x2C, 8))
+    return [src.string(st.unpack_from("<I", s.read(at + 0x6C * i, 4))[0]) for i in range(count)]
+
+
 def test_spacestation_actors_fire_overlays(tmp_path):
     """On MCC's 01b the atrium's marines and elites fight (as in
     test_halo2_engine_ai): each shot's weapon state tells its holder (K

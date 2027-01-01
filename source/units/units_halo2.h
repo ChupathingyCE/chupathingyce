@@ -278,6 +278,12 @@ boolean unit_halo2_give_weapon(long unit_index, long weapon_index, short mode);
 /* K unit_get_weapon_pickup_options (@retail 0xcd7b0): TRUE if a choice
 survives, the choices in options (UNIT_HALO2_PICKUP_OPTION_COUNT) */
 boolean unit_halo2_get_weapon_pickup_options(long unit_index, long weapon_index, boolean *options);
+/* K unit_can_ready_weapon (@retail 0xcd6a0) */
+boolean unit_halo2_can_ready_weapon(long unit_index, long mode_name, long weapon_index);
+/* K unit_action_reset_weapon_animations (@retail 0xe8620) and
+unit_action_stow_weapon (@retail 0xe8460) */
+void unit_halo2_reset_weapon_animations(long unit_index, boolean primary);
+void unit_halo2_stow_weapon(long unit_index, boolean primary);
 /* K unit_strip_weapons (@retail) and unit_has_weapon_definition */
 void unit_halo2_strip_weapons(long unit_index);
 boolean unit_halo2_has_weapon_definition(long unit_index, long definition_index);

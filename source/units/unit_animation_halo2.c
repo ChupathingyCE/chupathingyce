@@ -812,6 +812,27 @@ boolean unit_animation_halo2_base_change(
 	return result;
 }
 
+/* K unit_animation_supports_weapon (unit_animation_access.cpp @retail
+0x10fcd0): the mode has an idle for the weapon's class and type */
+boolean unit_animation_halo2_supports_weapon(
+	long unit_index,
+	long mode,
+	long weapon_class,
+	long weapon_type)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct animation_names_halo2 names, found;
+	struct animation_in_graph_halo2 animation_id;
+
+	if (!state)
+		return FALSE;
+	animation_id.graph_index = NONE;
+	animation_id.index = NONE;
+	animation_state_halo2_animation_lookup(state, &names, &found, mode, weapon_class, weapon_type,
+		UNIT_ANIMATION_HALO2_ID(_animation_idle), ANIMATION_SET_HALO2_TRIES_DEFAULT_SET_FLAG, &animation_id);
+	return animation_id.index != NONE;
+}
+
 boolean unit_animation_halo2_set_weapon(
 	long unit_index,
 	long weapon_type,
