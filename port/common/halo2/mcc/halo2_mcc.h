@@ -114,6 +114,11 @@ boolean halo2_mcc_contains(unsigned long address, unsigned long long size);
 char const *halo2_mcc_tag_name(long absolute_index);
 /* a string id's text ("" none) */
 char const *halo2_mcc_string(unsigned long string_id);
+/* the number of strings in the map's string table (0 none) */
+unsigned long halo2_mcc_string_count(void);
+/* a number that changes each time a map loads (a cache of the map's string
+ids, string_ids_halo2.c, is rebuilt when it changes) */
+unsigned long halo2_mcc_load_number(void);
 
 /* size bytes of a raw resource (the encoded reference: source in the top two
 bits, the offset in its image below) copied to out; FALSE: not there (a file

@@ -74,8 +74,9 @@ enum
 	UNIT_HALO2_ANIMATION_CONTROL_SIZE = 0x124,
 	UNIT_HALO2_DIALOGUE_SIZE = 0x58,
 	UNIT_HALO2_ACTIONS_SIZE = 0x44,
-	/* K s_unit_animation_control next_mode, s_unit_actions fields */
-	UNIT_HALO2_ANIMATION_NEXT_MODE_OFFSET = 0x4,
+	/* K s_unit_animation_control next_mode (unit_animation_access.h,
+	CHECK_OFFSET 0x2c), s_unit_actions fields */
+	UNIT_HALO2_ANIMATION_NEXT_MODE_OFFSET = 0x2C,
 	UNIT_HALO2_DIALOGUE_TAG_OFFSET = 0x0,
 	UNIT_HALO2_DIALOGUE_UNUSED_OFFSET = 0x4,
 	/* K unit_object_type.cpp k_unit_creation_object_flag */
@@ -87,8 +88,6 @@ enum
 	UNIT_HALO2_AIM_SPEED_SCALE = 255,
 	/* K k_unit_body_depleted (the vitality flags) */
 	_unit_halo2_body_depleted_bit = 2,
-	/* K string ids: _animation_mode_default ("default") */
-	UNIT_HALO2_STANCE_DEFAULT = 0,
 	/* K k_unit_weapon_version_mask, player_interaction.cpp k_player_weapon_limit */
 	UNIT_HALO2_WEAPON_VERSION_MASK = 0xF,
 	UNIT_HALO2_PLAYER_WEAPON_LIMIT = 2,
@@ -450,7 +449,8 @@ void unit_halo2_control_state_set_defaults(
 {
 	memset(state, 0, sizeof(*state));
 	state->aiming_mode = _unit_halo2_aim_default;
-	state->stance_name = UNIT_HALO2_STANCE_DEFAULT;
+	/* K _animation_mode_default ("combat"), the map's number for it */
+	state->stance_name = string_id_halo2_resolve(_halo2_animation_mode_default);
 	state->weapon_set_identifier = NONE;
 	state->main_hand_slot = NONE;
 	state->offhand_slot = NONE;
@@ -619,7 +619,8 @@ boolean unit_halo2_create(
 	unit->aim_direction = unit->object.forward;
 	unit->aim_goal = unit->object.forward;
 	unit->facing_goal = unit->object.forward;
-	unit->stance_name = UNIT_HALO2_STANCE_DEFAULT;
+	/* K unit_on_create (unit_object_type.cpp:5415): _animation_mode_default */
+	unit->stance_name = string_id_halo2_resolve(_halo2_animation_mode_default);
 	if (definition->unit.grenade_type >= 0 && definition->unit.grenade_type < UNIT_HALO2_GRENADE_TYPE_COUNT &&
 		definition->unit.grenade_count >= 0)
 	{

@@ -172,6 +172,7 @@ port/common/content/host/xiso.c                                     content     
 
 # port/common/halo2/definitions
 port/common/halo2/definitions/definitions_halo2.c                   halo2/definitions game
+port/common/halo2/definitions/string_ids_halo2.c                    halo2/definitions game
 
 # port/common/halo2/net
 port/common/halo2/net/bitstream_halo2.c                             halo2/net         game
