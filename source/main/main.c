@@ -2136,6 +2136,7 @@ void compute_window_bounds(
 short main_get_window_count(
 	void)
 {
+	HALO2(boolean halo2_engine_active(void); /* port: Halo 2's native engine draws one view, and Halo 1's game state is given back while it runs (main_halo2.c) */ if (halo2_engine_active()) return 1;)
 	boolean single_window = game_engine_force_single_screen() || cinematic_in_progress(); HALO2(boolean h3_film_theater_watching(void); /* port: a Halo 3 film in the Theater is one view, its camera's, whatever local players its game had (h3_film.c) */ if (halo2_mode_active() && h3_film_theater_watching()) single_window = TRUE;)
 
 	return single_window ? 1 : PIN(local_player_count(), 1, MAXIMUM_WINDOWS);

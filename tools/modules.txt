@@ -173,11 +173,17 @@ port/common/content/host/xiso.c                                     content     
 # port/common/halo2/definitions
 port/common/halo2/definitions/definitions_halo2.c                   halo2/definitions game
 
+# port/common/halo2/render
+port/common/halo2/render/geometry_cache_halo2.c                     halo2/render      game
+port/common/halo2/render/shaders_halo2.c                            halo2/render      game
+port/common/halo2/render/structure_render_halo2.c                   halo2/render      game
+
 # port/common/input/game
 port/common/halo2/physics/physics_halo2_bodies.cpp                  halo2/physics     halo2-jolt
 port/common/halo2/physics/physics_halo2_joints.cpp                  halo2/physics     halo2-jolt
 port/common/halo2/physics/physics_halo2_queries.cpp                 halo2/physics     halo2-jolt
 port/common/halo2/physics/physics_halo2_world.cpp                   halo2/physics     halo2-jolt
+
 port/common/input/game/touch_game.c                                 input             port-game
 
 # port/common/input/host
@@ -1315,6 +1321,7 @@ source/physics/point_physics.c                                      decomp      
 source/physics/terrain_definitions.c                                decomp            game
 source/rasterizer/common/rasterizer_common.c                        decomp            game
 source/rasterizer/rasterizer.c                                      decomp            game
+source/rasterizer/rasterizer_halo2.c                                halo2/render      game
 source/rasterizer/rasterizer_cinematics.c                           decomp            game
 source/rasterizer/rasterizer_debug.c                                decomp            game
 source/rasterizer/rasterizer_frame_statistics.c                     decomp            game
@@ -1354,6 +1361,7 @@ source/rasterizer/xbox/rasterizer_xbox_widgets.c                    decomp      
 source/rasterizer/xbox/shader_transparent_chicago_preprocessor.c    decomp            game
 source/rasterizer/xbox/shader_transparent_generic_preprocessor.c    decomp            game
 source/render/render.c                                              decomp            game            variadic-prototypes
+source/render/render_halo2.c                                        halo2/render      game
 source/render/render_cameras.c                                      decomp            game
 source/render/render_contrails.c                                    decomp            game
 source/render/render_debug.c                                        decomp            game

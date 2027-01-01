@@ -1,0 +1,73 @@
+/*
+HALO2_RENDER.H
+
+Halo 2's renderer pieces that Halo 1 has none of (port/common/halo2/render/
+README.md): the geometry cache, the shaders, the bitmaps and the structure's
+draw. The one header the rest of the engine includes for them. The frame,
+the views and the device are kind 1, beside Halo 1's
+(source/render/render_halo2.c, source/rasterizer/rasterizer_halo2.c).
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors); each unit names the
+Kirk files and functions it comes from.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __HALO2_RENDER_H
+#define __HALO2_RENDER_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "render_definitions_halo2.h"
+
+struct _D3DPixelShaderDef;
+struct D3DBaseTexture;
+
+/* ---------- prototypes/GEOMETRY_CACHE_HALO2.C */
+
+/* the cache's memory from the map's stage (at the map's start) */
+boolean geometry_cache_halo2_initialize_for_new_map(void);
+void geometry_cache_halo2_dispose_from_old_map(void);
+/* TRUE once the block is read and linked: its section's pointers set */
+boolean geometry_cache_halo2_block_acquire(struct geometry_block_info_halo2 *block);
+void geometry_cache_halo2_statistics(long *reads, long *bytes_used, long *resets);
+
+/* ---------- prototypes/SHADERS_HALO2.C */
+
+long shaders_halo2_vertex_shader_variant(long vertex_kind, long variant_index, long tag_index);
+/* a shader's pass: the variant of the pass_index-th pass of its detail
+group's stage (NULL: none), and the pass tag's definition */
+struct shader_pass_variant_halo2 const *shaders_halo2_pass_variant(long shader_tag_index, long group, long stage,
+	long pass_index, long variant_index, struct shader_pass_contents_halo2 const **contents);
+long shaders_halo2_stage_pass_count(long shader_tag_index, long group, long stage);
+/* the part's vertex program and streams (FALSE: it can't be drawn) */
+boolean shaders_halo2_set_vertex_shader(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,
+	unsigned short part_type, struct draw_geometry_halo2 const *geometry);
+boolean shaders_halo2_pixel_program(struct shader_pass_variant_halo2 const *variant, struct _D3DPixelShaderDef *program);
+void shaders_halo2_flat_program(struct _D3DPixelShaderDef *program, unsigned long argb);
+void shaders_halo2_statistics(long *programs, long *failures);
+void shaders_halo2_dispose(void);
+
+/* ---------- prototypes/STRUCTURE_RENDER_HALO2.C */
+
+struct structure_render_halo2_statistics
+{
+	long clusters;
+	long clusters_linked;
+	long parts;
+	long parts_drawn;
+	long triangles;
+	long passes_found;
+	long passes_missing;
+};
+
+/* the loaded structure's clusters drawn (the view's constants set) */
+void structure_render_halo2_draw(struct structure_render_halo2_statistics *statistics);
+
+#endif
+
+#endif
