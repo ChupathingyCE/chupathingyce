@@ -157,6 +157,7 @@ source/effects/effects.c b2acdc33bf153bbb
 source/effects/effects.c e82e37a4718fabaa
 source/effects/effects.c f6ba761f36192aa4
 source/effects/material_effects.c 181abd03363df448
+source/effects/material_effects_halo2.c f1dee2d9e1acbff7
 source/effects/particles.c 50baaa7a62c16a73
 source/effects/particles.c 83eb45dd44b3c355
 source/effects/particles.c 8d03253579835363
@@ -164,6 +165,7 @@ source/effects/particles.c a2534a29fef40bd7
 source/effects/particles.c b955c495fb0d10be
 source/effects/particles.c f691a3b815432a3e
 source/effects/particles.c fd19de02bc6c0ef5
+source/effects/particles_halo2.c f1dee2d9e1acbff7
 source/effects/player_effects.c 181b839d3e9513ba
 source/effects/player_effects.c 8446d02d76f32c20
 source/effects/player_effects.c 924c2511f6625ca6

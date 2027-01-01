@@ -41,6 +41,7 @@ enum
 	COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG = 1 << 26,
 	COLLISION_HALO2_SKIP_BREAKABLE_FLAG = 1 << 27,
 	COLLISION_HALO2_ANY_HIT_FLAG = 1 << 28,
+	COLLISION_HALO2_ADJUST_HIT_POINT_FLAG = 1 << 29,
 	COLLISION_HALO2_REQUIRE_LIGHTMAP_FLAG = 1 << 30,
 
 	/* K k_collision_level_geometry_mask and the two lightmap masks */
@@ -112,6 +113,7 @@ struct collision_halo2_result
 	unsigned char surface_flags;
 	unsigned char breakable_index;
 	short bsp_material_index;
+	short material_type; /* the global material (K material_type), NONE without one */
 	long geometry_instance_index;
 	long struck_object_index;
 	long start_leaf_index;

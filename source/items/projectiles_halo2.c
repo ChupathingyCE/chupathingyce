@@ -32,6 +32,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "physics/collision_bsp_halo2.h"
+#include "effects/effects_halo2.h"
+#include "effects/material_effects_halo2.h"
+#include "sound/sound_halo2.h"
 #include "main/main_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -78,7 +81,32 @@ enum
 	/* K k_maximum_hits_per_tick, the placement's no-cluster flag */
 	PROJECTILE_HALO2_MAXIMUM_HITS_PER_TICK = 10,
 	PROJECTILE_HALO2_UNIT_PROJECT_AIM_ORIGIN_BIT = 3,
+
+	/* K e_projectile_response */
+	_projectile_response_halo2_detonate = 0,
+	_projectile_response_halo2_vanish,
+	_projectile_response_halo2_pass_through,
+	_projectile_response_halo2_attach,
+	_projectile_response_halo2_bounce,
+	_projectile_response_halo2_bounce_with_minimum_damage,
+	_projectile_response_halo2_vanish_with_bounce_effects,
+	/* K k_response_units_only, k_response_exclude_units */
+	PROJECTILE_HALO2_RESPONSE_UNITS_ONLY = 1,
+	PROJECTILE_HALO2_RESPONSE_EXCLUDE_UNITS = 2,
+	/* K _scale_effects_by_damage, _scale_effects_by_angle */
+	PROJECTILE_HALO2_SCALE_EFFECTS_BY_DAMAGE = 0,
+	PROJECTILE_HALO2_SCALE_EFFECTS_BY_ANGLE = 1,
+	/* K k_projectile_material_variant */
+	PROJECTILE_HALO2_MATERIAL_VARIANT = 0,
+	/* K s_global_material: 0xb4, its parent at +8 */
+	PROJECTILE_HALO2_GLOBAL_MATERIAL_SIZE = 0xB4,
+	PROJECTILE_HALO2_GLOBAL_MATERIAL_PARENT_OFFSET = 8,
 };
+
+#define PROJECTILE_HALO2_UNIT_TYPE_MASK OBJECT_HALO2_UNIT_MASK /* K k_object_unit_mask */
+#define PROJECTILE_HALO2_HALF_TURN 3.1415927f            /* K g_vector_half_turn_radians */
+#define PROJECTILE_HALO2_INVERSE_RIGHT_ANGLE 0.63661975f /* K k_inverse_right_angle */
+#define PROJECTILE_HALO2_IMPACT_EFFECT_SPEED 0.25f       /* K k_impact_effect_speed */
 
 #define PROJECTILE_HALO2_PLAYER_SPEED_SCALE 1.5f /* K k_player_projectile_speed_scale */
 #define PROJECTILE_HALO2_FLOOR_NORMAL 0.3f       /* K k_floor_normal_threshold */
@@ -141,7 +169,9 @@ struct projectile_definition_halo2
 	real maximum_range;
 	byte unknowne4[0x128 - 0xE4];
 	byte damage_reporting_type;
-	byte unknown129[0x14C - 0x129];
+	byte unknown129[0x144 - 0x129];
+	long material_effect_index;
+	byte unknown148[4];
 	long impact_damage_index;
 	byte unknown150[0x164 - 0x150];
 	real gravity_scale;
@@ -163,6 +193,35 @@ struct projectile_definition_halo2
 typedef char projectile_definition_halo2_check[offsetof(struct projectile_definition_halo2, material_responses) == 0x19C ? 1 : -1];
 typedef char projectile_definition_halo2_damage_check[offsetof(struct projectile_definition_halo2, impact_damage_index) == 0x14C ? 1 : -1];
 
+/* K s_projectile_material_response (projectile_impact_rules.h) */
+struct projectile_material_response_halo2
+{
+	unsigned short flags;
+	short response;
+	struct tag_reference_halo2 response_effect;
+	byte unknown0c[4];
+	short material_index;
+	byte unknown12[2];
+	short potential_response;
+	unsigned short potential_flags;
+	real potential_chance;
+	real potential_angle[2];
+	real potential_velocity[2];
+	struct tag_reference_halo2 potential_effect;
+	short scale_effects_by;
+	byte unknown36[2];
+	real angular_noise;
+	real velocity_noise;
+	struct tag_reference_halo2 third_effect;
+	real initial_friction;
+	byte unknown4c[4];
+	real parallel_friction;
+	real perpendicular_friction;
+};
+typedef char projectile_material_response_halo2_check[sizeof(struct projectile_material_response_halo2) == 0x58 ? 1 : -1];
+typedef char projectile_material_response_halo2_noise_check[offsetof(struct projectile_material_response_halo2, angular_noise) == 0x38 ? 1 : -1];
+typedef char projectile_definition_halo2_material_effect_check[offsetof(struct projectile_definition_halo2, material_effect_index) == 0x144 ? 1 : -1];
+
 /* ---------- globals */
 
 static struct
@@ -171,6 +230,8 @@ static struct
 	long waiting;
 	long hits;
 	long level_hits;
+	long impact_effects;
+	long impact_sounds;
 } projectiles_halo2;
 
 /* ---------- private code */
@@ -310,7 +371,8 @@ static boolean projectile_halo2_path_hit(
 	long projectile_index,
 	real_point3d const *point,
 	struct halo2_physics_hit *hit,
-	long *hit_object)
+	long *hit_object,
+	short *material_type)
 {
 	struct projectile_halo2 const *projectile = projectile_halo2_get(projectile_index);
 	struct collision_halo2_result level;
@@ -324,7 +386,8 @@ static boolean projectile_halo2_path_hit(
 	vector.i = point->x - projectile->object.position.x;
 	vector.j = point->y - projectile->object.position.y;
 	vector.k = point->z - projectile->object.position.z;
-	level_hit = collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK,
+	level_hit = collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK |
+		COLLISION_HALO2_ADJUST_HIT_POINT_FLAG,
 		&projectile->object.position, &vector, projectile->ignore_object_index, &level);
 	from[0] = projectile->object.position.x;
 	from[1] = projectile->object.position.y;
@@ -337,6 +400,9 @@ static boolean projectile_halo2_path_hit(
 		body_object = physlib_halo2_component_object(body.user);
 		body_hit = body_object != NONE && (!level_hit || body.fraction < level.t);
 	}
+	/* (ours: an object's surface material comes with the objects' collision
+	models; the damage's material stands in below) */
+	*material_type = NONE;
 	if (body_hit)
 	{
 		*hit = body;
@@ -355,29 +421,111 @@ static boolean projectile_halo2_path_hit(
 	hit->normal[2] = level.plane.n.k;
 	hit->user = 0xFFFFFFFFU;
 	*hit_object = NONE;
+	*material_type = level.material_type;
 	return TRUE;
+}
+
+/* K projectile_get_material_response @retail 0xfd4c0: the response to the
+material or its nearest parent with one, else K g_projectile_impact_fallback
+(all zero: detonate, effects scaled by the damage) */
+static struct projectile_material_response_halo2 const *projectile_halo2_material_response(
+	struct projectile_definition_halo2 const *definition,
+	short material_index)
+{
+	static struct projectile_material_response_halo2 const fallback;
+	struct globals_halo2 *globals = globals_halo2_get();
+
+	while (globals && material_index != NONE && material_index >= 0 && material_index < globals->materials.count)
+	{
+		long i;
+
+		for (i = 0; i < definition->material_responses.count; i++)
+		{
+			struct projectile_material_response_halo2 const *response =
+				TAG_BLOCK_HALO2_GET(&definition->material_responses, i, struct projectile_material_response_halo2);
+
+			if (response && response->material_index == material_index)
+				return response;
+		}
+		material_index = *(short const *)((unsigned char const *)tag_block_halo2_element(&globals->materials, material_index,
+			PROJECTILE_HALO2_GLOBAL_MATERIAL_SIZE) + PROJECTILE_HALO2_GLOBAL_MATERIAL_PARENT_OFFSET);
+	}
+	return &fallback;
+}
+
+/* K vector3f_angle_between @retail 0x11ce20 */
+static real projectile_halo2_angle_between(
+	real_vector3d const *first,
+	real_vector3d const *second)
+{
+	real product = (second->i * second->i + second->j * second->j + second->k * second->k) *
+		(first->i * first->i + first->j * first->j + first->k * first->k);
+	real result = 0.0f;
+
+	if (product != 0.0f)
+	{
+		real dot = second->k * first->k + second->j * first->j + second->i * first->i;
+		real cosine = dot / product * dot * 2.0f - 1.0f;
+
+		cosine = cosine < -1.0f ? -1.0f : (cosine > 1.0f ? 1.0f : cosine);
+		result = (real)acos(cosine) * 0.5f;
+		if (dot < 0.0f)
+			result = PROJECTILE_HALO2_HALF_TURN - result;
+	}
+	return result;
 }
 
 /* K projectile_resolve_collision (@retail 0xfaa60), the parts that exist:
 the impact damage of an object hit (scaled by the distance flown when the
-tag says so), then the shot stops, the material responses' bounce, pass
-and attach waiting: a stopped shot below its minimum speed goes off.
-(Breakable surfaces, fog planes, effects and sounds come with them) */
+tag says so), the material's response and its effects and sounds (the
+material effects tag, K projectile_select_collision_effects @retail
+0xfd7d0), then the shot stops; vanishing removes it, detonating sets it
+off. (The bounce, pass and attach, breakable surfaces, fog planes and the
+attached effect wait: those responses stop the shot, and one below its
+minimum speed goes off) */
 static void projectile_halo2_resolve_collision(
 	long projectile_index,
 	real_vector3d *velocity,
 	struct halo2_physics_hit const *hit,
 	long hit_object,
+	short material_type,
 	real_point3d *end_point)
 {
 	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
 	struct projectile_definition_halo2 const *definition = projectile_halo2_definition(projectile);
+	struct projectile_material_response_halo2 const *response;
+	unsigned int *seed = main_halo2_deterministic_seed();
+	long sounds[MATERIAL_EFFECTS_HALO2_SLOT_COUNT] = { NONE, NONE, NONE };
+	long effects[MATERIAL_EFFECTS_HALO2_SLOT_COUNT] = { NONE, NONE, NONE };
+	short material_index = material_type;
+	real remaining_target_vitality = 0.0f;
+	real effect_strength = 1.0f;
+	real_vector3d direction = *velocity, normal;
 	real_point3d point;
-	real damage_scale;
+	real damage_scale, speed, normal_speed, angle;
+	boolean use_alternate;
+	short response_type;
+	long effect_slot;
 
 	point.x = hit->point[0];
 	point.y = hit->point[1];
 	point.z = hit->point[2];
+	normal.i = hit->normal[0];
+	normal.j = hit->normal[1];
+	normal.k = hit->normal[2];
+	speed = (real)sqrt(direction.i * direction.i + direction.j * direction.j + direction.k * direction.k);
+	if (speed != 0.0f)
+	{
+		direction.i /= speed;
+		direction.j /= speed;
+		direction.k /= speed;
+	}
+	else
+	{
+		direction.i = 0.0f;
+		direction.j = 0.0f;
+		direction.k = 1.0f;
+	}
 	if ((definition->flags >> _projectile_definition_halo2_scale_damage_by_distance_bit) & 1)
 	{
 		real dx = point.x - projectile->object.position.x;
@@ -409,20 +557,135 @@ static void projectile_halo2_resolve_collision(
 		damage.direction = *velocity;
 		projectile_halo2_normalize(&damage.direction);
 		damage_halo2_apply_to_object(&damage, hit_object, NONE, NONE, NONE);
+		/* the damage's material can stand for the surface's */
+		if (material_effects_halo2_material_exists(damage.material_index))
+			material_index = damage.material_index;
+		remaining_target_vitality = damage.remaining_vitality;
 		projectiles_halo2.hits++;
 		projectile = projectile_halo2_get(projectile_index);
 	}
 	if (hit_object == NONE)
 		projectiles_halo2.level_hits++;
-	projectile->surface_normal.i = hit->normal[0];
-	projectile->surface_normal.j = hit->normal[1];
-	projectile->surface_normal.k = hit->normal[2];
+	projectile->material_index = material_index;
+	projectile->surface_normal = normal;
+	/* the response; its noise and chance draw from the shared seed */
+	response = projectile_halo2_material_response(definition, material_index);
+	normal_speed = 0.0f - (velocity->i * normal.i + velocity->j * normal.j + velocity->k * normal.k);
+	if (response->velocity_noise > 0.0f)
+		normal_speed -= projectile_halo2_random_real(seed, 0.0f, response->velocity_noise);
+	angle = projectile_halo2_angle_between(&direction, &normal) - PROJECTILE_HALO2_HALF_TURN * 0.5f;
+	if (response->angular_noise > 0.0f)
+		angle += projectile_halo2_random_real(seed, -response->angular_noise, response->angular_noise);
+	use_alternate = response->potential_chance > 0.0f;
+	if (response->potential_angle[1] != 0.0f)
+		use_alternate = use_alternate && angle >= response->potential_angle[0] && angle <= response->potential_angle[1];
+	if (response->potential_velocity[1] != 0.0f)
+		use_alternate = use_alternate && speed >= response->potential_velocity[0] && speed <= response->potential_velocity[1];
+	if (response->potential_flags & (PROJECTILE_HALO2_RESPONSE_EXCLUDE_UNITS | PROJECTILE_HALO2_RESPONSE_UNITS_ONLY))
+	{
+		struct object_halo2_header const *header = hit_object != NONE ? object_halo2_header_get(hit_object) : NULL;
+		boolean unit = header && (OBJECT_HALO2_TYPE_BIT(header->type) & PROJECTILE_HALO2_UNIT_TYPE_MASK);
+
+		if (response->potential_flags & PROJECTILE_HALO2_RESPONSE_EXCLUDE_UNITS)
+			use_alternate = use_alternate && !unit;
+		if (response->potential_flags & PROJECTILE_HALO2_RESPONSE_UNITS_ONLY)
+			use_alternate = use_alternate && unit;
+	}
+	if (response->potential_chance < 1.0f)
+		use_alternate = use_alternate && projectile_halo2_random_real(seed, 0.0f, 1.0f) < response->potential_chance;
+	response_type = use_alternate ? response->potential_response : response->response;
+	switch (response_type)
+	{
+	case _projectile_response_halo2_detonate:
+		effect_slot = _material_effect_halo2_detonate;
+		break;
+	case _projectile_response_halo2_vanish:
+		effect_slot = _material_effect_halo2_projectile_remove;
+		break;
+	case _projectile_response_halo2_pass_through:
+		effect_slot = _material_effect_halo2_penetrate;
+		break;
+	case _projectile_response_halo2_attach:
+		effect_slot = _material_effect_halo2_attach;
+		break;
+	case _projectile_response_halo2_bounce:
+		effect_slot = _material_effect_halo2_reflect;
+		break;
+	case _projectile_response_halo2_bounce_with_minimum_damage:
+	case _projectile_response_halo2_vanish_with_bounce_effects:
+		effect_slot = _material_effect_halo2_alternate_bounce;
+		break;
+	default:
+		effect_slot = NONE;
+		break;
+	}
+	/* (K: a replicated shot's host skips the distance test; no replication
+	yet) */
+	if (effect_slot != NONE && definition->object.footstep_effects.index != NONE)
+		material_effects_halo2_select_tags(definition->object.footstep_effects.index, FALSE, &point, NONE, material_index,
+			effect_slot, PROJECTILE_HALO2_MATERIAL_VARIANT, sounds, effects);
 	*end_point = point;
+	if (response->scale_effects_by == PROJECTILE_HALO2_SCALE_EFFECTS_BY_ANGLE)
+		effect_strength = angle * PROJECTILE_HALO2_INVERSE_RIGHT_ANGLE;
+	else if (response->scale_effects_by == PROJECTILE_HALO2_SCALE_EFFECTS_BY_DAMAGE)
+		effect_strength = damage_scale;
+	effect_strength = effect_strength < 0.0f ? 0.0f : (effect_strength > 1.0f ? 1.0f : effect_strength);
+	remaining_target_vitality = remaining_target_vitality < 0.0f ? 0.0f :
+		(remaining_target_vitality > 1.0f ? 1.0f : remaining_target_vitality);
+	if (normal_speed > PROJECTILE_HALO2_IMPACT_EFFECT_SPEED)
+	{
+		struct effect_owner_halo2 owner;
+		real_vector3d forward = direction;
+		long i;
+
+		owner.object_index = projectile->object.owner_object_index;
+		owner.player_index = projectile->object.credited_player_index;
+		owner.team = projectile->object.owner_team;
+		/* (ours: an object's impact effects stay in the world, not on its
+		node) */
+		for (i = 0; i < MATERIAL_EFFECTS_HALO2_SLOT_COUNT; i++)
+		{
+			if (effects[i] != NONE)
+			{
+				material_effects_halo2_trace("projectile", definition->object.footstep_effects.index, material_index, effect_slot,
+					effects[i], &point);
+				effects_halo2_new_from_impact(&point, &forward, &normal, effects[i], effect_strength, remaining_target_vitality,
+					&owner, FALSE);
+				projectiles_halo2.impact_effects++;
+			}
+		}
+		if (definition->material_effect_index != NONE && material_index != NONE)
+		{
+			effects_halo2_new_from_impact(&point, &forward, &normal, definition->material_effect_index, effect_strength,
+				remaining_target_vitality, &owner, TRUE);
+			projectiles_halo2.impact_effects++;
+		}
+		for (i = 0; i < MATERIAL_EFFECTS_HALO2_SLOT_COUNT; i++)
+		{
+			if (sounds[i] != NONE)
+			{
+				sound_halo2_play_at_position(sounds[i], NONE, &point, &direction, 1.0f);
+				projectiles_halo2.impact_sounds++;
+			}
+		}
+	}
 	velocity->i = velocity->j = velocity->k = 0.0f;
-	if (definition->minimum_speed > 0.0f || definition->maximum_fuse_time == 0.0f)
-		projectile_halo2_request_end_action(projectile, _projectile_halo2_go_off);
-	else
+	switch (response_type)
+	{
+	case _projectile_response_halo2_vanish:
+	case _projectile_response_halo2_vanish_with_bounce_effects:
 		projectile_halo2_request_end_action(projectile, _projectile_halo2_remove);
+		break;
+	case _projectile_response_halo2_detonate:
+		projectile_halo2_request_end_action(projectile, _projectile_halo2_go_off);
+		break;
+	default:
+		if (definition->minimum_speed > 0.0f || definition->maximum_fuse_time == 0.0f)
+			projectile_halo2_request_end_action(projectile, _projectile_halo2_go_off);
+		else
+			projectile_halo2_request_end_action(projectile, _projectile_halo2_remove);
+		break;
+	}
 }
 
 /* K projectile_advance_flight (@retail 0xf8eb0), the parts that exist:
@@ -532,9 +795,10 @@ static void projectile_halo2_advance_flight(
 			{
 				struct halo2_physics_hit collision;
 				long hit_object = NONE;
+				short material_type = NONE;
 
 				traced = TRUE;
-				hit = projectile_halo2_path_hit(projectile_index, &end_point, &collision, &hit_object);
+				hit = projectile_halo2_path_hit(projectile_index, &end_point, &collision, &hit_object, &material_type);
 				if (hit)
 				{
 					real t = collision.fraction;
@@ -548,7 +812,8 @@ static void projectile_halo2_advance_flight(
 						projectile->flags |= 1UL << _projectile_halo2_hit_floor_bit;
 					projectile->ignore_object_index = NONE;
 					collision_count++;
-					projectile_halo2_resolve_collision(projectile_index, &velocity, &collision, hit_object, &end_point);
+					projectile_halo2_resolve_collision(projectile_index, &velocity, &collision, hit_object, material_type,
+						&end_point);
 					projectile = projectile_halo2_get(projectile_index);
 				}
 			}
@@ -855,6 +1120,14 @@ void projectiles_halo2_hit_counts(
 {
 	*object_hits = projectiles_halo2.hits;
 	*level_hits = projectiles_halo2.level_hits;
+}
+
+void projectiles_halo2_impact_counts(
+	long *effects,
+	long *sounds)
+{
+	*effects = projectiles_halo2.impact_effects;
+	*sounds = projectiles_halo2.impact_sounds;
 }
 
 #endif

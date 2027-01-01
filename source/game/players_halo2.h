@@ -396,6 +396,10 @@ void player_action_halo2_initialize(struct player_action_halo2 *action);
 /* K player_control_build_action (@retail 0x186ab0): the local player's
 action from its control state */
 void player_control_halo2_build_action(long player_index, struct player_action_halo2 *action);
+/* K player_name_choose_random (player_team_colors.cpp @retail 0x7f5b0): a
+random name from the multiplayer globals' list, at most capacity - 1
+characters; FALSE without the list */
+boolean player_halo2_name_choose_random(unsigned short *name, long capacity);
 /* K players_update_spawns_and_actions (@retail 0x14d3a0), before the
 objects' tick: actions[slot] for each player in player_mask */
 void players_halo2_update_spawns_and_actions(unsigned long player_mask, struct player_action_halo2 const *actions);

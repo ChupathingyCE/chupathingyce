@@ -44,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../mcc/halo2_mcc.h"
 #include "halo2_render.h"
 #include "rasterizer/rasterizer_halo2.h"
+#include "objects/object_nodes_halo2.h"
 #include <xdk_d3d8.h>
 
 #include <math.h>
@@ -409,6 +410,34 @@ long render_model_halo2_placed_nodes(
 	for (index = 0; index < count; index++)
 		matrix4x3_multiply(world, &pose[index], &nodes[index]);
 	return count;
+}
+
+/* K object_nodes_complete_for_rendering (object_transforms.cpp @retail
+0xbd610) then the object's node matrices (K object_get_node_matrices), as
+the view queue's model entry reads them: the pose the provider built
+(source/objects/object_nodes_halo2.h), its deferred nodes completed first.
+An object without them (NULL), or whose count isn't its model's, keeps
+the model's default pose placed by its matrix */
+long render_model_halo2_object_nodes(
+	long object_index,
+	long render_model_index,
+	real_matrix4x3 const *world,
+	real_matrix4x3 *nodes)
+{
+	struct render_model_tag_halo2 const *model = tag_get(RENDER_MODEL_TAG_HALO2, render_model_index);
+	real_matrix4x3 const *posed;
+	long count = 0;
+
+	if (!model)
+		return 0;
+	object_halo2_nodes_complete_for_rendering(object_index);
+	posed = object_halo2_node_matrices_get(object_index, &count);
+	if (posed && count > 0 && count == model->nodes.count && count <= RENDER_MODEL_HALO2_MAXIMUM_NODES)
+	{
+		memcpy(nodes, posed, (size_t)count * sizeof(*nodes));
+		return count;
+	}
+	return render_model_halo2_placed_nodes(render_model_index, world, nodes);
 }
 
 /* K the view queue's model entries (render_queue.cpp, t_record_fill for a
