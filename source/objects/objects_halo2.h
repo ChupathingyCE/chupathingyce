@@ -27,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+#include "math/real_math.h"
 #include "structures/cluster_partitions_halo2.h"
 
 /* ---------- constants */
@@ -84,6 +85,175 @@ struct objects_halo2_light_globals
 	unsigned char pad09[3];
 };
 
+/* K e_object_kind: the types in the Xbox's order */
+enum object_halo2_type
+{
+	_object_halo2_biped = 0,
+	_object_halo2_vehicle,
+	_object_halo2_weapon,
+	_object_halo2_equipment,
+	_object_halo2_garbage,
+	_object_halo2_projectile,
+	_object_halo2_scenery,
+	_object_halo2_machine,
+	_object_halo2_control,
+	_object_halo2_light_fixture,
+	_object_halo2_sound_scenery,
+	_object_halo2_crate,
+	_object_halo2_creature,
+	OBJECT_HALO2_TYPE_COUNT
+};
+
+/* K object_kinds.h's masks */
+#define OBJECT_HALO2_TYPE_BIT(type) (1UL << (type))
+#define OBJECT_HALO2_UNIT_MASK (OBJECT_HALO2_TYPE_BIT(_object_halo2_biped) | OBJECT_HALO2_TYPE_BIT(_object_halo2_vehicle))
+#define OBJECT_HALO2_ITEM_MASK (OBJECT_HALO2_TYPE_BIT(_object_halo2_weapon) | OBJECT_HALO2_TYPE_BIT(_object_halo2_equipment) | \
+	OBJECT_HALO2_TYPE_BIT(_object_halo2_garbage))
+#define OBJECT_HALO2_DEVICE_MASK (OBJECT_HALO2_TYPE_BIT(_object_halo2_machine) | OBJECT_HALO2_TYPE_BIT(_object_halo2_control) | \
+	OBJECT_HALO2_TYPE_BIT(_object_halo2_light_fixture))
+
+enum
+{
+	/* K object_lifecycle.h, object_datum.h */
+	OBJECT_HALO2_HEADER_ACTIVE = 1,
+	OBJECT_HALO2_HEADER_AWAKE = 2,
+	OBJECT_HALO2_HEADER_LATE_UPDATE = 4,
+	OBJECT_HALO2_HEADER_DEFERRED = 8,
+	OBJECT_HALO2_HEADER_PENDING_DELETION = 0x10,
+	OBJECT_HALO2_HEADER_IN_CLUSTERS = 0x40,
+	_object_halo2_always_active_bit = 1,
+	_object_halo2_in_clusters_bit = 8,
+	_object_halo2_outside_structure_bit = 7,
+	_object_halo2_physics_active_bit = 6,
+	_object_halo2_collidable_bit = 9,
+	_object_halo2_mirrored_bit = 10,
+	_object_halo2_shadow_disabled_bit = 16,
+	_object_halo2_physics_at_rest_bit = 8,
+	OBJECT_HALO2_DATUM_SIZE = 0x12C,
+	/* K placement_identifier.h */
+	_object_halo2_source_with_origin_bsp = 0,
+	_object_halo2_source_ignoring_origin_bsp = 1,
+	_object_halo2_source_created_in_game = 2,
+};
+
+/* a size and an offset from the object's start; NONE for an empty block
+(K s_object_block_reference) */
+struct object_halo2_block
+{
+	short size;
+	short offset;
+};
+
+/* the part every object starts with (K s_object_common_datum) */
+struct object_halo2
+{
+	long definition_index;
+	unsigned long object_flags;
+	unsigned char unknown08[4];
+	long next_sibling_index;
+	long first_child_index;
+	long parent_index;
+	signed char attached_node_index;
+	unsigned char ai_combat_flags;
+	short scenario_placement_index;
+	long next_garbage_index;
+	long garbage_time;
+	long emblem_settings;
+	long leaf_index;
+	short cluster_index;          /* (K s_location: the cluster, then the BSP) */
+	short location_bsp_index;
+	real_point3d bounds_center;
+	real bounds_radius;
+	real_point3d world_bounding_sphere_center;
+	real world_bounding_sphere_radius;
+	real_point3d dynamic_light_sphere_center;
+	real dynamic_light_sphere_radius;
+	long cluster_partition_index;
+	real_point3d position;
+	real_vector3d forward;
+	real_vector3d up;
+	real_vector3d linear_velocity;
+	real_vector3d angular_velocity;
+	real scale;
+	long unique_id;
+	short origin_bsp_index;
+	unsigned char object_type;
+	unsigned char placement_source;
+	short name_index;
+	unsigned char bsp_index;
+	signed char map_item_index;
+	unsigned char bsp_policy;
+	signed char variant_index;
+	unsigned char ai_flags;
+	unsigned char awake_ticks;
+	long physics_component_index;
+	long platform_index;
+	long last_active_time;
+	unsigned short rigid_body_flags;
+	short owner_team;
+	long credited_player_index;
+	long owner_object_index;
+	long lighting_cache_index;
+	short baked_lighting_index;
+	unsigned char unknownd2[2];
+	long replication_entity_index;
+	unsigned char smoothing_flags;
+	unsigned char unknownd9[3];
+	long widget_head;
+	short broken_constraint_mask;
+	short loosened_constraint_mask;
+	real maximum_body_vitality;
+	real maximum_shield_vitality;
+	real body_vitality;
+	real shield_vitality;
+	real recent_shield_damage;
+	real recent_body_damage;
+	real lingering_shield_damage;
+	real lingering_body_damage;
+	short shield_stun_ticks;
+	short body_stun_ticks;
+	unsigned char shield_damage_ticks;
+	unsigned char body_damage_ticks;
+	unsigned short vitality_flags;
+	struct object_halo2_block previous_orientations;
+	struct object_halo2_block orientations;
+	struct object_halo2_block node_matrices;
+	struct object_halo2_block region_permutations;
+	struct object_halo2_block attachments;
+	struct object_halo2_block region_states;
+	struct object_halo2_block change_colors;
+	struct object_halo2_block animation_state;
+};
+
+/* what creating an object is given (K s_object_placement_data): ours is
+host memory, never saved, so only the fields creation reads are kept */
+struct object_halo2_placement
+{
+	long tag_index;
+	unsigned long flags;           /* K _placement_*_bit */
+	long unique_id;
+	short origin_bsp_index;        /* the placement identifier's last four bytes */
+	signed char type;
+	signed char source;            /* NONE: a new identifier */
+	short scenario_placement_index;
+	real_point3d position;
+	real_vector3d forward;
+	real_vector3d up;
+	real_vector3d linear_velocity;
+	real_vector3d angular_velocity;
+	real scale;
+	signed char bsp_policy;
+	long model_variant_override;
+	long tint_mask;
+	real_rgb_color tint_colors[4];
+	short owner_team;
+	long owner_player_index;
+	long owner_object_index;
+	long emblem_settings;
+	short broken_constraint_mask;
+	short loosened_constraint_mask;
+};
+
 /* what the row keeps: the Xbox's globals of the same names (K
 g_object_widgets, g_antennas, g_cloths, g_liquids, g_device_groups,
 g_lights, g_light_globals, g_object_headers, g_object_memory,
@@ -115,6 +285,58 @@ void objects_halo2_system_create(void);
 /* K objects_system_shut_down: the pointers dropped (the memory is the
 game state's) */
 void objects_halo2_system_dispose(void);
+/* an object's common part, or NULL (K OBJECT_DATUM_AT / object_try_get) */
+struct object_halo2 *object_halo2_get(long object_index);
+struct object_halo2_header *object_halo2_header_get(long object_index);
+/* K object_allocate (@retail 0xbc280): a header and size zeroed bytes in
+the objects' memory; NONE without room */
+long object_halo2_allocate(short size);
+/* K object_free (@retail 0xbc300) */
+void object_halo2_free(long object_index);
+/* K object_memory_append (@retail 0xbc380): a zeroed block at the object's
+end, its size and offset in the block reference at that offset */
+boolean object_halo2_memory_append(long object_index, long block_offset, short size, long alignment_bits);
+/* K object_placement_set_defaults (@retail 0xb7930), with no creator or
+owner */
+void object_halo2_placement_set_defaults(struct object_halo2_placement *placement, long tag_index);
+/* K object_new_from_placement (@retail 0xb7b40); NONE on failure */
+long object_halo2_new(struct object_halo2_placement *placement);
+/* K object_claim_scenario_name (object_memory_and_update.cpp) */
+void object_halo2_claim_scenario_name(long object_index, short name_index);
+/* how many objects of each type there are (ours, for the tests and logs) */
+void objects_halo2_count_by_type(long counts[OBJECT_HALO2_TYPE_COUNT]);
+
+/* K location_find_for_position (structure_location.cpp): the point's leaf
+and cluster in the loaded section (NONE outside it, or with none loaded) */
+void object_halo2_location_for_point(real_point3d const *point, long *leaf_index, short *cluster_index);
+/* K object_add_to_clusters (object_attachment.cpp @retail 0xb8600): the
+object located and made active or not by the active clusters */
+void object_halo2_add_to_clusters(long object_index);
+/* K object_make_active (@retail, object_attachment.cpp) and its reverse */
+void object_halo2_make_active(long object_index);
+void object_halo2_make_inactive(long object_index);
+/* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */
+void objects_halo2_enter_structure_bsp(void);
+void objects_halo2_leave_structure_bsp(void);
+/* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90) */
+void object_halo2_set_physics_at_rest(long object_index, boolean at_rest);
+/* K object_wake_with_parents (simulation_entity_create.cpp) */
+void object_halo2_wake(long object_index);
+/* the tick's object passes (K object_lifecycle.cpp): before physics (K
+objects_run_tick_updates @retail 0xb6f10), after it (K
+objects_update_after_physics), and the deferred ones (K objects_finish_tick
+@retail 0xb7150) */
+void objects_halo2_run_tick_updates(void);
+void objects_halo2_update_after_physics(void);
+void objects_halo2_finish_tick(void);
+/* K objects_update_active_clusters (@retail 0xb6df0) */
+void objects_halo2_update_active_clusters(unsigned long const *old_mask, unsigned long const *new_mask, long cluster_count);
+struct collision_bsp_halo2;
+/* the loaded section's collision BSP (K g_structure_collision_bsp), or NULL */
+struct collision_bsp_halo2 const *objects_halo2_structure_collision_bsp(void);
+/* the loaded section's cluster count (0: none loaded) */
+long objects_halo2_structure_cluster_count(void);
+
 /* K objects_system_begin_map (@retail 0xb69d0) and end_map (@retail 0xb6ab0) */
 void objects_halo2_system_begin_map(void);
 void objects_halo2_system_end_map(void);

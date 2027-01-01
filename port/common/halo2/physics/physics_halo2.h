@@ -278,6 +278,9 @@ void halo2_physics_body_set_layer(int body, int layer);
 int halo2_physics_body_layer(int body);
 int halo2_physics_body_active(int body);
 void halo2_physics_body_wake(int body);
+/* put to sleep: an object that enters the world at rest
+(physlib_component_add_to_world, physlib_component_insertion.cpp) */
+void halo2_physics_body_sleep(int body);
 float halo2_physics_body_mass(int body);
 unsigned int halo2_physics_body_user(int body);
 /* the bodies that touch each other, awake, after the last step: the

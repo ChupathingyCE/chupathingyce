@@ -44,6 +44,66 @@ Every row of the subsystem table now takes its game-state blocks in the Xbox's o
 
 `tools/test_halo2_engine_main.py` lists the Xbox's blocks in order and checks the bytes taken, the video part and the checksum against that list. Some sizes come from the layout of Kirk's structs because he has no size check for them: the carrier list, kill volumes, bloom settings and overrides, the decal cache's table, looping sound globals, rumble, camera effects, the AI's joint states and joint command scripts.
 
+### Placing the map's objects
+
+When a map starts, the engine makes the scenario's placements into objects the way the Xbox does (`source/objects/object_placement_halo2.c`, from K/src/maps/scenario_object_placement.cpp). The first pass, at the map's start, places the named and persistent placements and those not tied to one section. The second, when a section of the level loads, places the rest of that section's placements. Each object gets its memory in the objects' loop allocator, with its blocks sized as the Xbox sizes them (`object_halo2_new` in objects_halo2.c, from K object_new_from_placement): attachments, damage regions, tints, node matrices, region permutations, orientations and the animation state. The object reads its definitions through S3's definitions (port/common/halo2/definitions, with the model tag in `model_definitions_halo2.h`).
+
+Each type's own creation (its callbacks, variants, tints, bounds, clusters, physics bodies, widgets and effects) comes with its system. Until then an object holds its identity, its transform, its flags and its empty blocks. The physics check during creation only counts objects against the Xbox's 512 components while the level's physics world isn't running (physics_halo2.h, S6's seam). Hiding and restoring objects on a section change comes with object activation.
+
+The headless run logs what it placed, by type, against the scenario's placements. `tools/test_halo2_engine_objects.py` reads the same map file with no engine code and works out which placements the Xbox makes into objects. It checks Lockout (5 scenery, 4 sound scenery, 15 crates: its weapons and vehicles come from the game engine), the tutorial and the menu, with no creation failing.
+
+## Scripts (kind 1)
+
+Halo 2's scripts run in `source/hs/hs_runtime_halo2.c`, beside Halo 1's runtime (the same lineage, with another thread layout). It is the subsystem table's row 53 (K hs_init), and the tick runs the scheduler where the Xbox does, after the game engine and before the objects. The threads (0x418 bytes each), the globals' slots and the object lists are the Xbox's records in the game state, their frame pointers Xbox addresses, so a saved game's scripts read in Kirk's builds and ours. The scenario's scripts, globals and compiled nodes are read in place (`port/common/halo2/definitions/hs_definitions_halo2.h`).
+
+When a map starts, one thread works out the globals' first values in order, and then each startup, dormant and continuous script gets a thread. Command scripts wait for the AI. The special forms (begin, if, set, and, or, the arithmetic and comparisons, sleep, sleep_until, sleep_forever, wake) and the built-ins whose systems are here (not, pin, print, the 297 that do nothing, the object lists, random numbers, the difficulty) run as Kirk has them.
+
+The function table has the Xbox's 911 slots (`source/hs/hs_tables_halo2.c`, written by `tools/halo2_hs_tables.py` from Kirk's table: each slot's result, parameters and the name of his evaluator). A slot whose system isn't here yet (AI, sound, the HUD, cinematics, devices, the player's input) runs a counted "not yet" stub. It evaluates the arguments as the Xbox does, logs the function's name once, and returns its type's empty value (false, 0 or NONE). The scripts keep running: a wait on a stubbed condition keeps polling. As a system comes over, its functions are bound to real evaluators in the runtime's table by the name of Kirk's.
+
+The headless run logs the runtime's state after its ticks: each thread's script and sleep, each global's value, and the stubbed calls by function. `tools/test_halo2_engine_scripts.py` reads the same map with no engine code. On the tutorial it checks the threads, each global's first value (worked out from its initializer), the course of 900 ticks (mission_01a wakes training_fade, which ends; the mission waits on the player), the stub counts and a second run's lines. It also checks that the introduction's cinematic script runs to its end and that Lockout, which has no scripts, runs as before.
+### Objects in the world and their physics
+
+While a section of the level is loaded, objects find their cluster through the section's tree (`objects_halo2_enter_structure_bsp`, K object_attachment.cpp). They become active when that cluster is active. Until players and their views come over, the headless run treats every cluster as active. The tick runs the objects' passes before and after physics (K object_lifecycle.cpp).
+
+`source/physics/physlib_halo2.c` is the game's physics layer over S6's seam (K/src/physics, never the library):
+- one world for each loaded section, with the level's collision BSP (row 59);
+- a component for each crate or machine, with its bodies from the physics model's spheres, pills, boxes, hulls and lists;
+- the step, and each object's motion copied back from its bodies.
+
+A crate placed at rest starts asleep, as on the Xbox. That's why the seam gained `halo2_physics_body_sleep`. The inner layout of a box or hull is the library's. The offsets used here were measured from the maps' own data, and the file's header lists them.
+
+`tools/test_halo2_engine_objects.py` runs Lockout's 15 crates (14 solid bodies; one is only phantoms). Left alone, they stay where they were placed. Lifted one world unit and woken (`HALO_H2_ENGINE_WAKE`, `HALO_H2_ENGINE_LIFT`), they fall back and settle, asleep. Both runs hash the same twice. Not yet ported:
+- phantoms;
+- joints and node groups;
+- the nodes' poses;
+- contacts and materials;
+- the cluster refresh after a move;
+- bipeds, vehicles and creatures.
+
+Each type's own creation, placement and update run through `source/objects/object_types_halo2.c` (K object_dispatch.cpp and the types' files):
+- scenery (scenery.cpp): the physics scenery map and the pathfinding policy;
+- crates (crates.cpp): skipping damage traces, and staying awake while they move;
+- sound scenery (sound_emitter.cpp): no shadow, and the placement's sound settings.
+
+The other types come with their systems.
+
+On a multiplayer map, `source/game/game_engine_items_halo2.c` runs the map's items and the player's start (K game_engine_shared_rules.cpp, K/src/players):
+- Each netgame equipment placement for the game type is checked once a second, on its own tick.
+- An empty placement, or one whose object was taken, moved or destroyed, waits its respawn time. Then its collection draws a new weapon, piece of equipment or vehicle, on the game's shared seed.
+- The one player's biped, the globals' multiplayer model, is placed at the best-scoring starting location.
+
+Until the game engines come over, the headless run plays the game type named by `HALO_H2_ENGINE_GAME_TYPE` (Slayer by default), with the map's default options. On Lockout that gives 14 weapons and 16 pieces of equipment. Not yet ported:
+- the variants' swaps;
+- vehicles' abandonment;
+- spawn influences and the spawn point's room test;
+- the player's record, team, colors and starting equipment;
+- bipeds' bodies.
+The functions over the game's systems are in `source/hs/hs_functions_halo2.c`: the players' (their units as a list, whether the first local player looks up or down, the switches over control, look and the forced look), the game's (shared campaign, the script flag) and the cinematics'. A test that needs a player's unit (its facing, its look vector) waits on the units: it's counted and gives false or 0. No player has a unit in a headless run yet.
+
+The cinematic state is `source/hs/cinematics_halo2.c`, in the Xbox's records in the game state: the cutscene (playing, the letterbox and its second-long fade, the revert switches, four title slots, the subtitle), the screen's fade to or from a color, and the scripted camera (who has the local cameras, its mode, its ticks, the field of view's change). The camera, camera effects and cutscene rows now have their map callbacks (K camera_modes_reset, camera_clear_map_state, camera_effects_initialize, cutscene_state_reset and stop), and the tick runs K cutscene_update and the scripted camera's count down. Only the state is here: drawing the bars, titles and fade, and the view from the scripted camera, is the renderer's. What else a cutscene's start switches is done where its record is in the game state (the objects' final pose and sound curves, the players' control, the AI's speech, bloom, the looping sounds' details), and deleting the projectiles waits on them (counted).
+
+The headless run logs the runtime's state after its ticks: each thread's script and sleep, each global's value, and the stubbed calls by function. `tools/test_halo2_engine_scripts.py` reads the same map with no engine code. On the tutorial it checks the threads, each global's first value (worked out from its initializer), the course of 900 ticks (mission_01a wakes training_fade, which ends; the mission waits on the player), the stub counts and a second run's lines. It also checks that the introduction's cinematic script runs to its end and that Lockout, which has no scripts, runs as before. The "halo2 cinematics:" lines give the cinematic state, which the test checks against what the scripts do: the tutorial ends its cutscene, gives the camera back and fades from white, and the introduction's cutscene is still playing on the scripted camera.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):
@@ -89,3 +149,22 @@ The test, `tools/test_halo2_definitions.py` (with `HALO_H2_XBOX_MAPS`), reads ev
 `port/common/halo2/physics/` is the seam between Halo 2's game code and Rukus. It answers what Bungie's code asks of its physics library: a world per structure BSP with the level as one fixed body, the game's collision filter, bodies from a physics model, queries, phantoms and joints. It's written from the game side of Kirk's decomp only (K/src/physics/ and the files that call the `physlib_*` functions). Its README says what it covers and what's still to come.
 
 The test, `tools/test_halo2_physics.py`, builds the seam with Rukus alone. With `HALO_H2_XBOX_MAPS`, it also casts rays against shipped levels' collision BSPs and checks them against a plain polygon test.
+
+## Sound (kind 1)
+
+Halo 2's sound plays through our mixer (`port/linux/src/dsound_sdl.c`), the same one Halo 1 uses, so there's one audio system. The mixer gives the Xbox's DirectSound streams, and a stream takes Xbox ADPCM packets, so a sound's samples go from the map to the mixer as the Xbox sent them.
+- `port/common/halo2/definitions/sound_definitions_halo2.h`: the sound tags (snd!, the sound globals ugh!, lsnd, sncl) and a structure's background sounds.
+- `source/cache/page_cache_halo2.c`: Kirk's page cache allocator, which the Xbox's caches share.
+- `source/sound/sound_cache_halo2.c`: the sound cache, 192 pages of 16 KB (3 MB) from the top of Halo 2's memory, taken in the program's start after the game state. It reads a chunk from the map or from mainmenu.map, shared.map or single_player_shared.map beside it. The top two bits of the chunk's location say which.
+- `source/sound/sound_tags_halo2.c`: a sound's pitch ranges, permutations and chunks, with bounds checks, and a permutation decoded through the cache.
+- `source/sound/sound_halo2.c`: the system in the Xbox's order. It starts in the program's start and in its row of the subsystem table (44), resets for each map and updates once a frame. The ADPCM codec gives the cache's chunks to a stream as they are. The level's first background sound plays its tracks' loops, with a new permutation each time one ends.
+
+- `source/sound/sound_mcc_halo2.c`: MCC's sounds, read as MCC keeps them. Its snd! (0x1C) names its file's gestalt (ugh!), and the chunks lie in the sounds_*.dat files beside the map (the remastered sounds in sounds_remastered.dat). A permutation decodes straight to 16-bit PCM at its own rate and channels, through our decoders (`port/linux/game/halo2/h2_sound_codec.c`: Opus, Xbox ADPCM, WMA). It plays on a PCM stream of the same mixer. Nothing is converted to another codec, so nothing is lost on the way.
+
+A voice's source is one of two: the Xbox's ADPCM chunks, straight from the cache, or MCC's PCM, in packets. The mixer and everything after it are the same for both.
+
+Not here yet, each with its system: the listeners and the looping paths (the Xbox plays the listener's cluster's background sound), playbacks and their voices, the start, end and detail sounds of a looping sound, the classes' and the mix's levels, the effects, WMA sounds on Xbox maps (announcer lines and menu music, whole ASF files in their chunks), and MCC's skip chances. MCC's sounds decode as a loop starts, into host memory, not the 3 MB cache.
+
+The headless run plays sound with `HALO_H2_ENGINE_SOUND=1`. `HALO_H2_ENGINE_SOUND_CHECK=1` on an MCC map decodes every permutation of every sound and logs how many give the frames their tags say. The ticks then run in real time, at a frame a tick. `HALO_H2_ENGINE_SOUND_WAV=d:\<path>` records the mixer to `<path>-final.wav` (and `-dry`, `-reverb`) in the data folder.
+
+The test, `tools/test_halo2_sound.py` (with `HALO_H2_XBOX_MAPS`), checks the sound records on the twelve multiplayer maps. It reads and decodes every packed sound through the cache and checks a few of Lockout's levels against a decoder written in Python. It also plays Lockout's ambience through the built game and checks the recording. With `HALO_H2_MCC_MAPS`, it does the same on MCC's Lockout after decoding all its sounds.

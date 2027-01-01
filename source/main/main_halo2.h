@@ -195,7 +195,6 @@ struct main_halo2_storage
 	struct data_halo2_array *hs_threads;
 	struct data_halo2_array *hs_globals;
 	struct data_halo2_array *recorded_animations;
-	void *object_placement;
 	void *ai_globals;
 	void *ai_players;
 	struct data_halo2_array *actors;
@@ -256,9 +255,7 @@ void main_halo2_rumble_allocate_player_states(void);
 void main_halo2_camera_effects_allocate(void);
 void main_halo2_interface_start_parts(void);
 void main_halo2_cutscene_initialize(void);
-void main_halo2_hs_init(void);
 void main_halo2_recorded_animation_allocate_pool(void);
-void main_halo2_object_placement_allocate_globals(void);
 void main_halo2_ai_allocate_game_state(void);
 void main_halo2_physics_allocate_simulation_resources(void);
 void main_halo2_machine_portals_initialize(void);
