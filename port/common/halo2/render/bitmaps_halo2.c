@@ -439,6 +439,8 @@ struct D3DBaseTexture *bitmaps_halo2_texture(
 	{
 		/* (no room this frame: tried again on the next) */
 		bitmaps_halo2_globals.failures++;
+		if (shaders_halo2_debug() & 256)
+			shaders_halo2_refused("bitmaps: no room for %ld bytes (%ldx%ld)", read_size, (long)bitmap->width, (long)bitmap->height);
 		return NULL;
 	}
 	pixels = bitmaps_halo2_globals.memory + ((unsigned long)block->offset << BITMAPS_HALO2_PAGE_SHIFT);
@@ -759,7 +761,8 @@ void bitmaps_halo2_statistics(
 		page_cache_halo2_used_pages(bitmaps_halo2_globals.pages, PAGE_CACHE_HALO2_MAXIMUM_TIME) << BITMAPS_HALO2_PAGE_SHIFT : 0;
 	*failures = bitmaps_halo2_globals.failures;
 	if (shaders_halo2_debug() & 256)
-		shaders_halo2_refused("bitmaps: %ld freed by the page cache", bitmaps_halo2_globals.evictions);
+		shaders_halo2_refused("bitmaps: %ld freed by the page cache, %ld pages of %ld bytes", bitmaps_halo2_globals.evictions,
+			bitmaps_halo2_globals.pages ? bitmaps_halo2_globals.pages->page_count : 0L, (long)BITMAPS_HALO2_PAGE_SIZE);
 }
 
 /* ---------- public code: a check of every bitmap */
