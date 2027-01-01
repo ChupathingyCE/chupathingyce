@@ -62,4 +62,12 @@ While a Halo 2 map is loaded, these functions in `source/cache/cache_files.c` ta
 
 The test, `tools/test_halo2_engine_tags.py` (with `HALO_H2_XBOX_MAPS`), loads the twelve shipped multiplayer maps into a stand-in window. It checks every tag against the native tag core (docs/halo2-native.md) byte for byte. It also follows each structure's collision BSP through the window's own pointers.
 
-MCC's maps (cache version 13) come next. They'll be read into the same window, with only the three groups MCC lays out differently (phmo, lsnd, char) read field by field into Xbox-shaped copies.
+## MCC's maps (kind 2: port/common/halo2/mcc)
+
+MCC's Halo 2 maps (cache version 13) open the way an Xbox map does. They're read as MCC keeps them, never rebuilt into Xbox maps (port/common/halo2/mcc/README.md):
+- The image is inflated from its chunks, and each file's tags go in the window at the addresses their own pointers name. A multiplayer map's start at 0x03200000 and shared.map's at 0, so every pointer is right as it is.
+- The index the game reads is made in the Xbox's layout in a slice at tag memory (0x80061000), as Halo 1's MCC support does for its maps.
+- The groups MCC lays out differently are read field by field into Xbox-shaped copies in the slice: phmo, lsnd, char, matg's sound globals, hudg's hints and sncl's classes. The README lists the others found, and the slice that will read each.
+- `cache_files_halo2_load_map` takes either kind of map. `tag_get` and the rest work the same on both.
+
+The test, `tools/test_halo2_engine_mcc.py` (with `HALO_H2_MCC_MAPS`, and `HALO_H2_XBOX_MAPS` for the comparison), loads MCC's 25 multiplayer maps. It checks every tag against the native core and the copies against the Xbox's own tags. Campaign and menu maps come later: their tags' addresses overlap their shared maps'.

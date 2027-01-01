@@ -32,6 +32,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port/linux/game/halo2"
 NATIVE = ROOT / "port/common/native/game"
+AREA = ROOT / "port/common/halo2/mcc"
 CACHE = ROOT / "source/cache"
 ZLIB = ROOT / "port/third_party/zlib"
 HALO2_FILES = {"h2_tags.c", "h2_tags.h", "h2_xbox_tags.inc", "h2_map_storage.h", "h2_heap.h", "h2_build_heap.h",
@@ -128,6 +129,9 @@ void XPhysicalFree(void *address)
 		}
 	}
 }
+/* (the MCC reader's window pages: an Xbox map takes none) */
+void *halo2_mcc_memory_reserve(unsigned int address, unsigned int size) { (void)address; (void)size; return NULL; }
+void halo2_mcc_memory_release(void *allocation, unsigned int size) { (void)allocation; (void)size; }
 void XPhysicalProtect(void *address, unsigned int size, unsigned int protect) { (void)address; (void)size; (void)protect; }
 /* (what the native core calls of the game) */
 void platform_log(char const *format, ...) { (void)format; }
@@ -316,9 +320,10 @@ def binary(tmp_path_factory):
     for path in sorted(HALO2.iterdir()):
         if path.name in HALO2_FILES:
             rewrite(path, copy / path.relative_to(ROOT))
-    for path in sorted(NATIVE.iterdir()):
-        if path.suffix in (".c", ".h"):
-            rewrite(path, copy / path.relative_to(ROOT))
+    for folder in (NATIVE, AREA):
+        for path in sorted(folder.iterdir()):
+            if path.suffix in (".c", ".h", ".inc"):
+                rewrite(path, copy / path.relative_to(ROOT))
     for name in ("cache_files_halo2.c", "cache_files_halo2.h", "physical_memory_map_halo2.c", "physical_memory_map_halo2.h"):
         rewrite(CACHE / name, copy / "source/cache" / name)
     (copy / "port/third_party").symlink_to(ROOT / "port/third_party", target_is_directory=True)
@@ -328,6 +333,7 @@ def binary(tmp_path_factory):
     rewrite(Path("/dev/stdin"), harness, HARNESS)
     sources = [harness, copy / "source/cache/cache_files_halo2.c", copy / "source/cache/physical_memory_map_halo2.c", copy / "port/linux/game/halo2/h2_tags.c",
                copy / "port/common/native/game/native_tags.c", copy / "port/common/native/game/native_pages.c",
+               copy / "port/common/halo2/mcc/halo2_mcc_map.c", copy / "port/common/halo2/mcc/halo2_mcc_layouts.c",
                *sorted(ZLIB.glob("*.c"))]
     out = directory / "harness"
     subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", "-DHALO_HALO2", "-DHALO_64BIT", "-I", str(directory),

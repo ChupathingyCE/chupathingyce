@@ -306,6 +306,10 @@ port/common/ui/host/posix_ui_font.c                                 ui          
 port/common/ui/host/title_tool.c                                    ui                platform
 port/common/ui/host/ui_overlay_style.c                              ui                platform
 
+# port/common/halo2/mcc
+port/common/halo2/mcc/halo2_mcc_layouts.c                           halo2/mcc         halo2
+port/common/halo2/mcc/halo2_mcc_map.c                               halo2/mcc         halo2
+
 # port/common/native/game
 port/common/native/game/native_tags.c                               native            halo2
 port/common/native/game/native_pages.c                              native            halo2

@@ -44,6 +44,35 @@ void mcc_memory_release(void *allocation, uint32_t size)
     mmap(allocation, size, PROT_READ | PROT_WRITE,
         MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
 }
+
+#ifdef HALO_HALO2
+/* port: MCC's Halo 2 maps (port/common/halo2/mcc): their tags go at the
+addresses their pointers name, the multiplayer maps' from 0x03200000 and
+shared.map's from 0, so below Custom Edition's tag cache (0x40440000) and
+the heap (0x42000000), where nothing else in the window is; the first 64 KB
+stays NULL's. Let go, the pages are the window's reserved ones again */
+void *halo2_mcc_memory_reserve(unsigned int address, unsigned int size)
+{
+    void *wanted = xbox_pointer(address);
+
+    if ((address & 0xFFFFu) || (size & 0xFFFFu) || !size || address < 0x10000u ||
+        address > 0x40000000u || size > 0x40000000u - address) {
+        errno = EINVAL;
+        return NULL;
+    }
+    if (mmap(wanted, size, PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) != wanted)
+        return NULL;
+    return wanted;
+}
+
+void halo2_mcc_memory_release(void *allocation, unsigned int size)
+{
+    if (allocation)
+        mmap(allocation, size, PROT_NONE,
+            MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
+}
+#endif
 #else
 #ifdef HALO_ANDROID
 #include "guest_host.h"
@@ -158,5 +187,20 @@ void mcc_memory_release(void *allocation, uint32_t size)
         munmap(allocation, size);
 #endif
 }
+#ifdef HALO_HALO2
+/* port: MCC's Halo 2 maps are the 64-bit builds' (their tags' addresses
+are low in the Xbox window, which a 32-bit build's own memory holds) */
+void *halo2_mcc_memory_reserve(unsigned int address, unsigned int size)
+{
+    (void)address; (void)size;
+    errno = ENOSYS;
+    return NULL;
+}
+
+void halo2_mcc_memory_release(void *allocation, unsigned int size)
+{
+    (void)allocation; (void)size;
+}
+#endif
 #endif
 #endif /* HALO_MCC */
