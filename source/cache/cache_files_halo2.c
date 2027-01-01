@@ -84,6 +84,12 @@ static struct
 	} mcc_held[2 * CACHE_FILE_HALO2_MAXIMUM_STRUCTURES];
 	long mcc_held_count;
 	struct native_file_map file;
+	/* (ours) the maps the top two bits of a location name (K e_map_dependency:
+	the main menu, shared, single_player_shared), opened when first read, and
+	the map's own path, whose folder they are in */
+	struct native_file_map dependencies[CACHE_FILE_HALO2_DEPENDENCY_COUNT];
+	boolean dependency_tried[CACHE_FILE_HALO2_DEPENDENCY_COUNT];
+	char path[CACHE_FILE_HALO2_PATH_SIZE];
 	struct cache_file_halo2_header header;
 	void *tag_memory;
 	struct cache_file_halo2_tags_header *tags;
@@ -415,6 +421,7 @@ boolean cache_files_halo2_load_map(
 
 	cache_files_halo2_dispose_map();
 	cache_file_halo2_globals.error[0] = 0;
+	snprintf(cache_file_halo2_globals.path, sizeof(cache_file_halo2_globals.path), "%s", path);
 	if (!(halo2_mcc_file_is_mcc(path) ? cache_file_halo2_mcc_load(path) : cache_file_halo2_xbox_load(path)))
 	{
 		char why[sizeof(cache_file_halo2_globals.error)];
@@ -460,8 +467,92 @@ void cache_files_halo2_dispose_map(
 	/* (the tag memory is the stage's: leaving the stage gives it back) */
 	if (cache_file_halo2_globals.file.data)
 		native_file_map_close(&cache_file_halo2_globals.file);
+	{
+		long dependency;
+
+		for (dependency = 0; dependency < CACHE_FILE_HALO2_DEPENDENCY_COUNT; dependency++)
+		{
+			if (cache_file_halo2_globals.dependencies[dependency].data)
+				native_file_map_close(&cache_file_halo2_globals.dependencies[dependency]);
+		}
+	}
 	memset(&cache_file_halo2_globals, 0, offsetof(__typeof__(cache_file_halo2_globals), error));
 	cache_file_halo2_globals.structure_index = NONE;
+}
+
+/* (ours) a dependency's file, opened beside the map when first read */
+static struct native_file_map const *cache_file_halo2_dependency(
+	long dependency)
+{
+	static char const *const names[CACHE_FILE_HALO2_DEPENDENCY_COUNT] =
+	{
+		"mainmenu.map", "shared.map", "single_player_shared.map"
+	};
+	struct native_file_map *map = &cache_file_halo2_globals.dependencies[dependency];
+
+	if (!map->data && !cache_file_halo2_globals.dependency_tried[dependency])
+	{
+		char path[CACHE_FILE_HALO2_PATH_SIZE];
+		char const *slash = strrchr(cache_file_halo2_globals.path, '\\');
+		struct native_file_map header_map;
+		struct cache_file_halo2_header header;
+		int folder = slash ? (int)(slash - cache_file_halo2_globals.path) + 1 : 0;
+
+		cache_file_halo2_globals.dependency_tried[dependency] = TRUE;
+		snprintf(path, sizeof(path), "%.*s%s", folder, cache_file_halo2_globals.path, names[dependency]);
+		if (native_file_map_open(&header_map, path, 0, CACHE_FILE_HALO2_HEADER_SIZE, FALSE))
+		{
+			memcpy(&header, header_map.data, sizeof(header));
+			native_file_map_close(&header_map);
+			if (!cache_file_halo2_header_verify(&header) ||
+				!native_file_map_open(map, path, 0, (unsigned long)header.size, TRUE))
+			{
+				memset(map, 0, sizeof(*map));
+			}
+		}
+	}
+	return map->data ? map : NULL;
+}
+
+/* K cache_file_queue_location_read (@retail 0x213760), read at once: size
+bytes at a location (the map in its top two bits: 0 this one, then K
+e_map_dependency + 1; the offset below) copied to out. An MCC map's raw
+pages are in its inflated images (halo2_mcc_resource_read). (ours) FALSE
+when the file isn't there or the bytes lie past its end */
+boolean cache_files_halo2_location_read(
+	unsigned long location,
+	long size,
+	void *out)
+{
+	struct native_file_map const *map;
+	unsigned long offset = location & CACHE_FILE_HALO2_LOCATION_OFFSET_MASK;
+	unsigned long source = location >> CACHE_FILE_HALO2_LOCATION_MAP_SHIFT;
+
+	if (!cache_file_halo2_globals.loaded || size < 0)
+		return FALSE;
+	if (cache_file_halo2_globals.mcc)
+		return halo2_mcc_resource_read(location, out, (unsigned long)size);
+	map = source ? cache_file_halo2_dependency((long)source - 1) : &cache_file_halo2_globals.file;
+	if (!map || offset > map->size || (unsigned long long)size > map->size - offset)
+		return FALSE;
+	memcpy(out, map->data + offset, (size_t)size);
+	return TRUE;
+}
+
+/* the loaded structure's tag data and its lightmap's (K s_structure_bsp_header,
+the Xbox's g_loaded_level_section and its lightmap); NULL with none loaded */
+void *cache_files_halo2_structure_bsp_data(
+	void)
+{
+	return cache_file_halo2_globals.bsp && cache_file_halo2_globals.bsp->bsp_address ?
+		xbox_pointer(cache_file_halo2_globals.bsp->bsp_address) : NULL;
+}
+
+void *cache_files_halo2_structure_lightmap_data(
+	void)
+{
+	return cache_file_halo2_globals.bsp && cache_file_halo2_globals.bsp->lightmap_address ?
+		xbox_pointer(cache_file_halo2_globals.bsp->lightmap_address) : NULL;
 }
 
 struct cache_file_halo2_header const *cache_files_halo2_header(

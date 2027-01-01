@@ -1,0 +1,65 @@
+/*
+RENDER_HALO2.H
+
+Halo 2's frame (docs/halo2-engine.md): render's Halo 2 branch, beside Halo
+1's render.c. A frame is views, each drawn in passes; the pieces Halo 1 has
+none of are in port/common/halo2/render (halo2_render.h).
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors):
+K/src/rendering/render_frame_views.cpp, K/src/rendering/fullscreen_passes.cpp,
+K/src/rendering/render_lights_shadows_sky.cpp.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __RENDER_HALO2_H
+#define __RENDER_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "rasterizer/rasterizer_halo2.h"
+
+/* ---------- structures */
+
+/* what a frame drew, for the logs and tests */
+struct render_halo2_frame_statistics
+{
+	long clusters;
+	long clusters_linked;
+	long parts;
+	long parts_drawn;
+	long triangles;
+	long passes_found;
+	long passes_missing;
+	long passes_textured;
+	long bitmap_reads;
+	long bitmap_bytes;
+	long bitmap_failures;
+	long programs;
+	long program_failures;
+	long geometry_reads;
+	long geometry_bytes;
+};
+
+/* ---------- prototypes/RENDER_HALO2.C */
+
+/* K render_map_begin / render_map_end (the render row of the subsystem
+table): the device, and the geometry cache in the map's stage */
+boolean render_halo2_map_begin(void);
+void render_halo2_map_end(void);
+/* K render_draw_and_present_frame: one view from the camera, presented */
+void render_halo2_frame(struct rasterizer_halo2_camera const *camera, struct render_halo2_frame_statistics *statistics);
+/* (ours) a camera as the debug camera's file keeps it (position, forward,
+up, field of view: the debug_camera_save format), the view the whole
+screen; FALSE if the file can't be read */
+boolean render_halo2_camera_load(char const *path, struct rasterizer_halo2_camera *camera);
+/* a camera at a place looking along forward, the whole screen */
+void render_halo2_camera_default(struct rasterizer_halo2_camera *camera);
+
+#endif
+
+#endif

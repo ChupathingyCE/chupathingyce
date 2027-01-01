@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_halo2.h"
 #include "sound/sound_cache_halo2.h"
 #include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
+#include "render/render_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -603,6 +604,58 @@ char const *main_halo2_error(
 	return main_halo2_globals.error;
 }
 
+/* (ours) frames of the native engine drawn from a fixed camera
+(HALO_H2_ENGINE_FRAMES; HALO_H2_ENGINE_CAMERA a file in the debug camera's
+format, else the default), a tick before each, the frame
+HALO_H2_ENGINE_SHOT_FRAME (default: 8 before the last) saved as
+HALO_H2_ENGINE_SHOT (default "native") in debug.screenshot_directory. The
+player's view comes with the players and the director; until then the
+ticks run after the frames */
+static long main_halo2_render_frames(
+	long frames)
+{
+	extern char halo_screenshot_name[64];
+	char const *camera_file = getenv("HALO_H2_ENGINE_CAMERA");
+	char const *shot_text = getenv("HALO_H2_ENGINE_SHOT_FRAME");
+	char const *shot_name = getenv("HALO_H2_ENGINE_SHOT");
+	long shot_frame = shot_text && *shot_text ? strtol(shot_text, NULL, 10) : frames - 8;
+	struct rasterizer_halo2_camera camera;
+	struct render_halo2_frame_statistics statistics;
+	long frame;
+
+	if (!render_halo2_map_begin())
+	{
+		main_halo2_log("halo2 engine: nothing to draw with (render_halo2_map_begin: the device, or %ld bytes of the "
+			"map's memory left for the geometry cache)", physical_memory_halo2_available());
+		return 0;
+	}
+	if (!camera_file || !*camera_file || !render_halo2_camera_load(camera_file, &camera))
+	{
+		if (camera_file && *camera_file)
+			main_halo2_log("halo2 engine: the camera file %s can't be read: the default camera", camera_file);
+		render_halo2_camera_default(&camera);
+	}
+	main_halo2_log("halo2 engine: camera at %.3f %.3f %.3f looking %.3f %.3f %.3f, %.4f across, view %dx%d",
+		camera.position[0], camera.position[1], camera.position[2], camera.forward[0], camera.forward[1], camera.forward[2],
+		camera.horizontal_field_of_view, (int)(camera.right - camera.left), (int)(camera.bottom - camera.top));
+	memset(&statistics, 0, sizeof(statistics));
+	for (frame = 0; frame < frames; frame++)
+	{
+		if (frame == shot_frame)
+			snprintf(halo_screenshot_name, 64, "%s", shot_name && *shot_name ? shot_name : "native");
+		render_halo2_frame(&camera, &statistics);
+	}
+	main_halo2_log("halo2 engine: drew %ld frames: %ld of %ld clusters, %ld of %ld parts (%ld triangles), passes %ld found "
+		"%ld missing, %ld textured, %ld vertex programs (%ld failed), %ld geometry blocks read (%ld bytes), %ld bitmaps read "
+		"(%ld bytes, %ld failed)", frames,
+		statistics.clusters_linked, statistics.clusters, statistics.parts_drawn, statistics.parts, statistics.triangles,
+		statistics.passes_found, statistics.passes_missing, statistics.passes_textured, statistics.programs,
+		statistics.program_failures, statistics.geometry_reads, statistics.geometry_bytes, statistics.bitmap_reads,
+		statistics.bitmap_bytes, statistics.bitmap_failures);
+	render_halo2_map_end();
+	return frames;
+}
+
 /* (ours) the native engine headless, from the program's start */
 boolean main_halo2_run_from_environment(
 	int *result)
@@ -674,6 +727,12 @@ boolean main_halo2_run_from_environment(
 	main_halo2_log_objects();
 	if (sound && sound_wav && *sound_wav)
 		recording = audio_capture_start(sound_wav) != 0;
+	{
+		char const *frames_text = getenv("HALO_H2_ENGINE_FRAMES");
+
+		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
+			main_halo2_render_frames(strtol(frames_text, NULL, 10));
+	}
 	for (tick = 0; tick < ticks; tick++)
 	{
 		unsigned long frame_start = system_milliseconds();
