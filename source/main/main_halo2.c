@@ -1100,6 +1100,8 @@ boolean main_halo2_run_from_environment(
 			sound_halo2_impulse_play(impulse_tag, NONE, 1.0f, 0.0f, 0.0f, NONE);
 		if (tick == loop_tick && loop_tag != NONE)
 			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
+		if (tick == 1 && getenv("HALO_H2_ENGINE_TARGET"))
+			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
 		main_halo2_game_tick();
 		if (networked)
 			main_halo2_log("halo2 net: tick %ld, game time %ld, state %08lx", tick, main_halo2_time->game_time,
@@ -1160,6 +1162,7 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log_items("end");
 	players_halo2_describe("end", main_halo2_log);
 	weapons_halo2_describe("end", main_halo2_log);
+	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,

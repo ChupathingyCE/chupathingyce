@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
 #include "items/weapons_halo2.h"
+#include "objects/damage_halo2.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -480,6 +481,8 @@ long object_halo2_new(
 		object_halo2_free(result);
 		return NONE;
 	}
+	/* K object_set_vitality_limits, before the bounds */
+	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
 	/* K object_physics_add_to_world (object_transforms.cpp @retail 0xb8890):

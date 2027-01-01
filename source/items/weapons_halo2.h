@@ -201,6 +201,10 @@ queued shots, after the updates */
 void weapons_halo2_fire_pending_shots(void);
 /* the weapons at the end of a headless run, for the tests */
 void weapons_halo2_describe(char const *when, void (*print)(char const *format, ...));
+/* the headless run's target biped, distance ahead of the player (ours,
+for the tests), and its vitality at the end */
+void weapons_halo2_place_test_target(real distance);
+void weapons_halo2_describe_test_target(char const *when, void (*print)(char const *format, ...));
 
 #endif
 

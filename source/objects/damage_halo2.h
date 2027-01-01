@@ -1,0 +1,85 @@
+/*
+DAMAGE_HALO2.H
+
+Halo 2's damage (kind 1, beside damage.c): an object's vitality limits from
+its model, a damage effect's hit on an object (its shield, then its body,
+through the globals' armor table) and the body's depletion. Halo 1's
+damage.c is untouched.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later): K/src/weapons/damage.cpp, K/include/weapons/damage.h,
+K/include/weapons/damage_event.h, K/include/objects/model_tag.h.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __DAMAGE_HALO2_H
+#define __DAMAGE_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "objects/objects_halo2.h"
+
+/* ---------- constants */
+
+#define DAMAGE_EFFECT_HALO2_GROUP_TAG 0x6A707421UL /* 'jpt!' */
+
+/* the object's vitality_flags (K s_damage_object_flags in damage.cpp) */
+enum
+{
+	_damage_halo2_shield_damaged_bit = 1,
+	_damage_halo2_body_depleted_bit = 2,
+	_damage_halo2_shield_depleted_bit = 3,
+	_damage_halo2_shield_overcharging_bit = 4,
+	_damage_halo2_invulnerable_bit = 7,
+	_damage_halo2_cannot_die_bit = 14,
+};
+
+/* ---------- structures */
+
+/* K s_damage_owner */
+struct damage_halo2_owner
+{
+	long object_index;
+	long player_index;
+	short team;
+};
+
+/* K s_damage_event, the parts the hit reads */
+struct damage_halo2_event
+{
+	long definition_index;
+	unsigned long flags;
+	struct damage_halo2_owner owner;
+	real_point3d position;
+	real_point3d origin;
+	real_vector3d direction;
+	real scale;
+	real damage_multiplier;
+	boolean in_shield_bypass_radius;
+	real remaining_vitality;
+	short material_index;
+	short shot_identifier;
+	unsigned char damage_kind;
+};
+
+/* ---------- prototypes/DAMAGE_HALO2.C */
+
+/* K object_set_vitality_limits (@retail 0xd5c90): the maxima from the
+model's damage info, a positive one starting full */
+void damage_halo2_set_vitality_limits(long object_index);
+/* K damage_event_initialize (@retail 0xd6660) */
+void damage_halo2_event_initialize(struct damage_halo2_event *event, long definition_index);
+/* K damage_apply_to_object (@retail 0xd7b80) */
+void damage_halo2_apply_to_object(struct damage_halo2_event *event, long object_index, short node_index,
+	short region_index, short material_index);
+/* the hits and deaths so far, and the hit that first emptied a body (0
+none), for the tests */
+void damage_halo2_statistics(long *hits, long *depleted, long *first_depleting_hit);
+
+#endif
+
+#endif

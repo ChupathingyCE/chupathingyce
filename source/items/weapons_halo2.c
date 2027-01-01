@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "items/weapons_halo2.h"
 #include "memory/data_halo2.h"
+#include "objects/damage_halo2.h"
 #include "items/projectiles_halo2.h"
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
@@ -1237,7 +1238,7 @@ void weapons_halo2_describe(
 	char const *when,
 	void (*print)(char const *format, ...))
 {
-	long index, count = 0, held = 0, shots = 0, waiting = 0;
+	long index, count = 0, held = 0, shots = 0, waiting = 0, object_hits = 0, level_hits = 0;
 
 	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
 		return;
@@ -1252,8 +1253,9 @@ void weapons_halo2_describe(
 		}
 	}
 	projectiles_halo2_statistics(&shots, &waiting);
-	print("halo2 engine: %s: weapons: %ld (%ld held, %ld loose); shots %ld, waiting %ld", when, count, held, count - held,
-		shots, waiting);
+	projectiles_halo2_hit_counts(&object_hits, &level_hits);
+	print("halo2 engine: %s: weapons: %ld (%ld held, %ld loose); shots %ld, waiting %ld; hits %ld on objects, %ld on the level",
+		when, count, held, count - held, shots, waiting, object_hits, level_hits);
 	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
 		index = data_halo2_next_index(objects_halo2_globals.headers, index))
 	{
@@ -1270,4 +1272,58 @@ void weapons_halo2_describe(
 		}
 	}
 }
+/* the headless run's target (ours, for the tests): a biped of the local
+player's kind, distance ahead of its eyes along its aim on the ground
+below, facing it; then each run's end logs its vitality */
+static long weapons_halo2_test_target = NONE;
+
+void weapons_halo2_place_test_target(
+	real distance)
+{
+	long index;
+
+	weapons_halo2_test_target = NONE;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct unit_halo2 const *unit;
+		struct object_halo2_placement placement;
+		real_point3d eye;
+
+		if (object_halo2_header_get(index)->type != _object_halo2_biped)
+			continue;
+		unit = unit_halo2_get(index);
+		if (unit->controlling_player == NONE)
+			continue;
+		unit_halo2_eye_position(index, &eye);
+		object_halo2_placement_set_defaults(&placement, unit->object.definition_index);
+		placement.position = unit->object.position;
+		placement.position.x += unit->aim_direction.i * distance;
+		placement.position.y += unit->aim_direction.j * distance;
+		placement.forward.i = -unit->object.forward.i;
+		placement.forward.j = -unit->object.forward.j;
+		placement.forward.k = 0.0f;
+		placement.up.i = 0.0f;
+		placement.up.j = 0.0f;
+		placement.up.k = 1.0f;
+		weapons_halo2_test_target = object_halo2_new(&placement);
+		break;
+	}
+}
+
+void weapons_halo2_describe_test_target(
+	char const *when,
+	void (*print)(char const *format, ...))
+{
+	struct object_halo2 const *target = weapons_halo2_test_target != NONE ? object_halo2_get(weapons_halo2_test_target) : NULL;
+	long hits, depleted, killing_hit;
+
+	if (!target)
+		return;
+	damage_halo2_statistics(&hits, &depleted, &killing_hit);
+	print("halo2 engine: %s: target %08lx tag %08lx: body %.6f of %.4f, shield %.6f of %.4f, flags %04x, hits %ld, depleted %ld at hit %ld",
+		when, (unsigned long)weapons_halo2_test_target, (unsigned long)target->definition_index, target->body_vitality, target->maximum_body_vitality,
+		target->shield_vitality, target->maximum_shield_vitality, (unsigned)target->vitality_flags, hits, depleted, killing_hit);
+}
+
 #endif

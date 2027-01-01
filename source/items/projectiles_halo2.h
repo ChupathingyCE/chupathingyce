@@ -24,6 +24,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 /* ---------- prototypes/PROJECTILES_HALO2.C */
 
+/* the projectile type's creation (K projectile_initialize @retail 0xf8200)
+and its tick (K projectile_on_simulation_tick @retail 0xf8de0) */
+boolean projectile_halo2_create(long projectile_index, struct object_halo2_placement const *placement);
+boolean projectile_halo2_update(long projectile_index);
+
 /* K weapon_barrel_create_projectiles (weapons.cpp @retail 0x104150): the
 barrel's queued shot made into projectiles; barrel_blend is the weight of
 the alternate spread and damage */
@@ -32,6 +37,8 @@ void projectile_halo2_create_from_barrel(long weapon_index, short barrel_index, 
 /* how many shots were made and how many waited for a system that isn't
 here (ours, for the headless log and the tests) */
 void projectiles_halo2_statistics(long *shots, long *waiting);
+/* the hits so far on objects and on the level (ours, for the tests) */
+void projectiles_halo2_hit_counts(long *object_hits, long *level_hits);
 
 #endif
 
