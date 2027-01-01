@@ -8,16 +8,11 @@ run as Kirk runs them.
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
 K/src/effects/effect_instances.cpp, K/src/effects/
-particle_simulation_and_rendering.cpp, K/src/animation/
-render_model_attachment_transforms.cpp (a model's markers),
-K/src/base/math/matrix4x3.cpp (matrix3x3_from_quaternion),
-K/src/weapons/weapons.cpp.
+particle_simulation_and_rendering.cpp, K/src/weapons/weapons.cpp.
 
 Ours, where the engine has no piece yet (each marked where it is):
 - visibility: an effect counts as seen by the local players while no view
   has been drawn (K location_is_locally_visible reads the views' clusters);
-- markers: a model's markers on its default pose at the object (no
-  animated nodes yet), the held weapon's at its holder;
 - parts: sounds start; lights, decals, objects, damage and the rest are
   counted and wait for their systems;
 - particles: a system is made, linked, timed and ended as Kirk's are; its
@@ -34,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_markers_halo2.h"
 #include "cache/cache_files_halo2.h"
 #include "sound/sound_halo2.h"
 #include "../../port/common/halo2/render/halo2_render.h"
@@ -56,34 +52,16 @@ enum
 	EFFECTS_HALO2_FIRST_EVENT = 0,
 	EFFECTS_HALO2_VERTICAL_MARKER_COUNT = 2,
 	EFFECTS_HALO2_IMPACT_MARKER_COUNT = 6,
-	/* K render_model_tag.h: s_render_model_tag_view's marker groups, and the
-	sizes of a group and a marker */
-	RENDER_MODEL_HALO2_MARKER_GROUPS_OFFSET = 0x58,
-	RENDER_MODEL_HALO2_MARKER_GROUP_SIZE = 0xC,
-	RENDER_MODEL_HALO2_MARKER_SIZE = 0x24,
 };
 
 #define EFFECTS_HALO2_INITIAL_STEP_SECONDS 1.0f
 #define EFFECTS_HALO2_DEFAULT_INVERSE_LIFETIME 1.0f
 #define EFFECTS_HALO2_TIME_CONSUMED -1.0f
 #define EFFECTS_HALO2_DEFAULT_COLOR 0xFF808080UL
-#define RENDER_MODEL_HALO2_GROUP_TAG 0x6D6F6465UL /* 'mode' */
 #define SOUND_EFFECT_PART_HALO2_GROUP_TAG 0x736E6421UL /* 'snd!' */
 
-/* K s_render_model_marker */
-struct render_model_marker_halo2
-{
-	signed char region_index;
-	signed char permutation_index;
-	unsigned char node_index;
-	unsigned char unknown03;
-	real translation[3];
-	real rotation[4]; /* i, j, k, w */
-	real scale;
-};
-
-/* K s_object_marker */
-struct object_marker_halo2
+/* K s_object_marker, in the effects' transform */
+struct effect_object_marker_halo2
 {
 	short node_index;
 	struct transform_halo2 node_matrix;
@@ -180,28 +158,15 @@ static real effect_halo2_random_between(
 	return lower + (upper - lower) * effect_halo2_random_real(seed);
 }
 
-/* K matrix3x3_from_quaternion @retail 0x141e10 (Kirk's rows) */
-static void transform_halo2_from_quaternion(
+static void transform_halo2_from_matrix(
 	struct transform_halo2 *out,
-	real const quaternion[4])
+	real_matrix4x3 const *matrix)
 {
-	real norm = quaternion[0] * quaternion[0] + quaternion[1] * quaternion[1] + quaternion[2] * quaternion[2] +
-		quaternion[3] * quaternion[3];
-	real scale = norm > 0.0001f ? 2.0f / norm : 0.0f;
-	real xs = quaternion[0] * scale, ys = quaternion[1] * scale, zs = quaternion[2] * scale;
-	real wx = quaternion[3] * xs, wy = quaternion[3] * ys, wz = quaternion[3] * zs;
-	real xx = quaternion[0] * xs, xy = quaternion[0] * ys, xz = quaternion[0] * zs;
-	real yy = quaternion[1] * ys, yz = quaternion[1] * zs, zz = quaternion[2] * zs;
-
-	out->forward.i = 1.0f - (yy + zz);
-	out->left.i = xy - wz;
-	out->up.i = xz + wy;
-	out->forward.j = xy + wz;
-	out->left.j = 1.0f - (xx + zz);
-	out->up.j = yz - wx;
-	out->forward.k = xz - wy;
-	out->left.k = yz + wx;
-	out->up.k = 1.0f - (xx + yy);
+	out->scale = matrix->scale;
+	out->forward = matrix->forward;
+	out->left = matrix->left;
+	out->up = matrix->up;
+	out->position = matrix->position;
 }
 
 static void transform_halo2_vector(
@@ -258,126 +223,33 @@ static void transform_halo2_cross(
 	out->k = a->i * b->j - a->j * b->i;
 }
 
-/* the object's place: its own, or a held object's holder's (ours: a child
-has no node of its parent's placed yet) */
-static boolean effect_halo2_object_transform(
-	long object_index,
-	struct transform_halo2 *out)
-{
-	struct object_halo2 const *object = object_halo2_get(object_index);
-
-	while (object && object->parent_index != NONE)
-		object = object_halo2_get(object->parent_index);
-	if (!object)
-		return FALSE;
-	out->scale = object->scale > 0.0f ? object->scale : 1.0f;
-	out->forward = object->forward;
-	out->up = object->up;
-	transform_halo2_cross(&object->up, &object->forward, &out->left);
-	out->position = object->position;
-	return TRUE;
-}
-
-/* K object_find_markers @retail (object_attachment.cpp) over K
-render_model_marker_group_index @retail 0x1d8f00 and
-render_model_get_group_markers @retail 0x1d8f50: the named markers of the
-object's model, on its nodes (ours: the default pose, effects_halo2.c's
-notice); none found: node 0's place in markers[0] and 0 (1 for no name) */
+/* K object_find_markers (object_markers_halo2.c, on the object's node
+matrices) in the effects' own transform: the named markers of the object's
+model in the world; none found: node 0's place in markers[0] and 0 (1 for
+no name) */
 static long effect_halo2_object_find_markers(
 	long object_index,
 	long marker_name,
-	struct object_marker_halo2 *markers,
+	struct effect_object_marker_halo2 *markers,
 	long count)
 {
-	struct object_halo2 const *object = object_halo2_get(object_index);
-	struct object_definition_halo2 const *definition =
-		object ? cache_files_halo2_tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index) : NULL;
-	struct model_definition_halo2 const *model = definition && definition->model.index != NONE ?
-		cache_files_halo2_tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index) : NULL;
-	unsigned char const *render_model = model && model->render_model_index != NONE ?
-		cache_files_halo2_tag_get(RENDER_MODEL_HALO2_GROUP_TAG, model->render_model_index) : NULL;
-	static real_matrix4x3 nodes[RENDER_MODEL_HALO2_MAXIMUM_NODES];
-	static real_vector3d const forward = { { 1.0f, 0.0f, 0.0f } };
-	static real_vector3d const up = { { 0.0f, 0.0f, 1.0f } };
-	static real_point3d const origin = { { 0.0f, 0.0f, 0.0f } };
-	real_matrix4x3 identity;
-	long node_count = NONE;
-	struct transform_halo2 world;
-	long result = 0;
+	struct object_marker_halo2 found[EFFECT_HALO2_MARKERS_PER_LOCATION_LIMIT];
+	long result, i;
 
-	if (!effect_halo2_object_transform(object_index, &world))
+	if (!object_halo2_get(object_index) || count <= 0)
 		return 0;
-	if (render_model && marker_name != NONE && marker_name != 0)
+	if (count > EFFECT_HALO2_MARKERS_PER_LOCATION_LIMIT)
+		count = EFFECT_HALO2_MARKERS_PER_LOCATION_LIMIT;
+	result = object_halo2_find_markers(object_index, marker_name == NONE ? 0 : marker_name, found, count);
+	for (i = 0; i < (result ? result : 1); i++)
 	{
-		struct tag_block_halo2 groups;
-		long group_index;
-
-		memcpy(&groups, render_model + RENDER_MODEL_HALO2_MARKER_GROUPS_OFFSET, sizeof(groups));
-		for (group_index = 0; group_index < groups.count && !result; group_index++)
-		{
-			unsigned char const *group = tag_block_halo2_element(&groups, group_index, RENDER_MODEL_HALO2_MARKER_GROUP_SIZE);
-			struct tag_block_halo2 list;
-			long name, i;
-
-			if (!group)
-				break;
-			memcpy(&name, group, sizeof(name));
-			if (name != marker_name)
-				continue;
-			memcpy(&list, group + 4, sizeof(list));
-			for (i = 0; i < list.count && result < count; i++)
-			{
-				struct render_model_marker_halo2 const *marker =
-					tag_block_halo2_element(&list, i, RENDER_MODEL_HALO2_MARKER_SIZE);
-				struct object_marker_halo2 *out = &markers[result];
-				struct transform_halo2 node;
-
-				if (!marker)
-					break;
-				out->node_index = marker->node_index;
-				out->node_matrix.scale = 1.0f;
-				transform_halo2_from_quaternion(&out->node_matrix, marker->rotation);
-				out->node_matrix.position.x = marker->translation[0];
-				out->node_matrix.position.y = marker->translation[1];
-				out->node_matrix.position.z = marker->translation[2];
-				out->scale = marker->scale;
-				/* the node's default place in the model, then the object's */
-				if (node_count < 0)
-				{
-					matrix4x3_from_point_and_vectors(&identity, &origin, &forward, &up);
-					node_count = render_model_halo2_placed_nodes(model->render_model_index, &identity, nodes);
-				}
-				if (marker->node_index < node_count)
-				{
-					node.scale = nodes[marker->node_index].scale;
-					node.forward = nodes[marker->node_index].forward;
-					node.left = nodes[marker->node_index].left;
-					node.up = nodes[marker->node_index].up;
-					node.position = nodes[marker->node_index].position;
-					transform_halo2_concatenate(&world, &node, &node);
-				}
-				else
-				{
-					node = world;
-				}
-				transform_halo2_concatenate(&node, &out->node_matrix, &out->matrix);
-				result++;
-			}
-		}
+		markers[i].node_index = found[i].node_index;
+		transform_halo2_from_matrix(&markers[i].node_matrix, &found[i].node_matrix);
+		transform_halo2_from_matrix(&markers[i].matrix, &found[i].matrix);
+		markers[i].scale = 1.0f;
 	}
-	if (!result)
-	{
-		markers->node_index = 0;
-		memset(&markers->node_matrix, 0, sizeof(markers->node_matrix));
-		markers->node_matrix.scale = 1.0f;
-		markers->node_matrix.forward.i = 1.0f;
-		markers->node_matrix.left.j = 1.0f;
-		markers->node_matrix.up.k = 1.0f;
-		markers->matrix = world;
-		markers->scale = 0.0f;
-		if (!marker_name)
-			result = 1;
-	}
+	if (marker_name == NONE)
+		result = 0;
 	return result;
 }
 
@@ -446,7 +318,7 @@ static struct effect_location_halo2 *effect_halo2_location_next(
 
 /* K effect_add_location @retail 0x1785c0 (no sky) */
 static long effect_halo2_add_location(
-	struct object_marker_halo2 const *marker,
+	struct effect_object_marker_halo2 const *marker,
 	struct effect_halo2 *effect,
 	short location_index)
 {
@@ -468,7 +340,7 @@ static long effect_halo2_add_location(
 in the world (ours: the node isn't followed) */
 static void effect_halo2_marker_transform(
 	struct effect_marker_halo2 const *marker,
-	struct object_marker_halo2 *out)
+	struct effect_object_marker_halo2 *out)
 {
 	real_vector3d any_up = { { 0.0f, 0.0f, 1.0f } };
 	real length;
@@ -523,7 +395,7 @@ static void effect_halo2_create_locations(
 	for (location_index = 0; definition && location_index < definition->locations.count &&
 		location_index < EFFECT_HALO2_LOCATION_LIMIT; location_index++)
 	{
-		struct object_marker_halo2 found[EFFECT_HALO2_MARKERS_PER_LOCATION_LIMIT];
+		struct effect_object_marker_halo2 found[EFFECT_HALO2_MARKERS_PER_LOCATION_LIMIT];
 		long name = effect_halo2_location_name(definition, location_index);
 		long count = 0, marker_index = NONE;
 
