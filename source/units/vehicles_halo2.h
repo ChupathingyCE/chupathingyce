@@ -146,6 +146,14 @@ void vehicle_halo2_seat_test_update(void (*print)(char const *format, ...));
 /* (ours, for the headless log) the seated units */
 void vehicle_halo2_describe_riders(char const *when, void (*print)(char const *format, ...));
 
+/* ---------- prototypes/VEHICLE_DRIVE_HALO2.C */
+
+/* K unit_update_control_input's crew part: the driver's controls; TRUE
+with a driver */
+boolean vehicle_halo2_take_crew_input(long vehicle_index);
+/* K vehicle_on_simulation_tick's drive: TRUE to stay awake */
+boolean vehicle_halo2_drive(long vehicle_index);
+
 /* (ours, for the headless log and tests) "vehicles: N (R resting, B with
 bodies)", then each vehicle's line */
 void vehicles_halo2_describe(char const *when, void (*print)(char const *format, ...));

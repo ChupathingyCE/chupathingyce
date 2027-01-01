@@ -626,9 +626,10 @@ void vehicle_halo2_seat_test_update(
 			}
 			vehicle_seats_halo2_test.placed = TRUE;
 			vehicle_seats_halo2_test.vehicle_index = index;
-			print("halo2 engine: seat test: player %08lx by vehicle %08lx seat %ld at %.4f %.4f %.4f, yaw %.6f",
+			print("halo2 engine: seat test: player %08lx by vehicle %08lx seat %ld at %.4f %.4f %.4f, yaw %.6f, vehicle yaw %.6f",
 				(unsigned long)unit_index, (unsigned long)index, seat, stand.x, stand.y, stand.z,
-				(double)atan2(-marker.matrix.forward.j, -marker.matrix.forward.i));
+				(double)atan2(-marker.matrix.forward.j, -marker.matrix.forward.i),
+				(double)atan2(vehicle->unit.object.forward.j, vehicle->unit.object.forward.i));
 			return;
 		}
 	}

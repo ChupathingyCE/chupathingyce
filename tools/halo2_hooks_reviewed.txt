@@ -1058,6 +1058,7 @@ source/units/units.c f1dee2d9e1acbff7
 source/units/units.c fa7e744d40c1414d
 source/units/units.c fc88089f1b02eab4
 source/units/units_halo2.c f1dee2d9e1acbff7
+source/units/vehicle_drive_halo2.c f1dee2d9e1acbff7
 source/units/vehicle_seats_halo2.c f1dee2d9e1acbff7
 source/units/vehicles.c 053a0985843b818d
 source/units/vehicles.c 07f185794bee7370

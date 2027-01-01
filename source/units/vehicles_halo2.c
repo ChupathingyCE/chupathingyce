@@ -206,9 +206,9 @@ void vehicle_halo2_place(
 }
 
 /* K vehicle_on_simulation_tick (@retail 0xefde0): TRUE to stay awake. Here
-so far: the unit's tick, the awake body's time, an attached vehicle held
-at rest, the ground cache cleared and the support position. (The drive,
-step 5; phantoms, the flip, crouch, regions, the riders' fall damage and
+so far: the unit's tick and its driver's controls, the awake body's time,
+an attached vehicle held at rest, a free one's drive (vehicle_drive_halo2.c),
+the ground cache cleared and the support position. (Phantoms, the flip, crouch, regions, the riders' fall damage and
 the animation channels wait for their systems) */
 boolean vehicle_halo2_update(
 	long vehicle_index)
@@ -226,11 +226,15 @@ boolean vehicle_halo2_update(
 		vehicle->unit.object.last_active_time = time ? time->game_time : 0;
 		keep_awake = TRUE;
 	}
+	if (vehicle_halo2_take_crew_input(vehicle_index))
+		keep_awake = TRUE;
 	if (definition->type != _vehicle_halo2_no_drive &&
 		((vehicle->unit.object.rigid_body_flags >> _object_halo2_physics_active_bit) & 1))
 	{
 		if (vehicle->unit.object.parent_index != NONE)
 			object_halo2_set_physics_at_rest(vehicle_index, TRUE);
+		else if (vehicle_halo2_drive(vehicle_index))
+			keep_awake = TRUE;
 	}
 	/* a free body that isn't at rest wants the late update */
 	if (vehicle->unit.object.parent_index == NONE && (vehicle->unit.object.physics_component_index == NONE ||

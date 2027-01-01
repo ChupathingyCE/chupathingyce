@@ -1490,6 +1490,7 @@ source/units/biped_limp_noodle.c                                    decomp      
 source/units/bipeds.c                                               decomp            game
 source/units/bipeds_halo2.c                                         halo2/units       game
 source/units/vehicle_seats_halo2.c                                   halo2/units       game
+source/units/vehicle_drive_halo2.c                                   halo2/units       game
 source/units/vehicles_halo2.c                                        halo2/units       game
 source/units/dialogue_definitions.c                                 decomp            game
 source/units/unit_definitions.c                                     decomp            game

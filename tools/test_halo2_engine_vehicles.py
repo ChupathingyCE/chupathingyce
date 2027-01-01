@@ -43,7 +43,7 @@ VEHICLE = re.compile(r"halo2 engine: end: vehicle ([0-9a-f]{8}): (\S+) type (-?\
                      r"up (\S+) (\S+) (\S+), speed (\S+), body (-?\d+), (\w+), parent ([0-9a-f]{8}), "
                      r"driver ([0-9a-f]{8}), gear (-?\d+), engine (\S+)")
 SEAT_TEST = re.compile(r"halo2 engine: seat test: player ([0-9a-f]{8}) by vehicle ([0-9a-f]{8}) seat (\d+) "
-                       r"at \S+ \S+ \S+, yaw (\S+)")
+                       r"at \S+ \S+ \S+, yaw (\S+), vehicle yaw (\S+)")
 SEAT = re.compile(r"halo2 engine: end: seat: unit ([0-9a-f]{8}) in vehicle ([0-9a-f]{8}) seat (-?\d+) "
                   r"\(driver ([0-9a-f]{8}), gunner ([0-9a-f]{8})\), (\w+), player ([0-9a-f]{8})")
 PHYSICS = re.compile(r"halo2 engine: end: physics: .* hash ([0-9a-f]{8})")
@@ -97,7 +97,7 @@ def test_player_enters_driver_seat(tmp_path):
     seat_test = {"HALO_H2_ENGINE_SEAT_TEST": "warthog"}
     placed = SEAT_TEST.search(run(tmp_path / "place", "coagulation", 100, seat_test))
     assert placed, "the seat test stood no player by a Warthog"
-    unit, vehicle, seat, yaw = placed.groups()
+    unit, vehicle, seat, yaw, vehicle_yaw = placed.groups()
     assert seat == "0"
     # stand there, then hold use (the interaction flags' use held bit) facing the entry marker
     extra = dict(seat_test, HALO_H2_ENGINE_INPUT=f"110 {yaw} 0 0 0 0 0 0;40 {yaw} 0 0 0 0 0 2")
@@ -113,3 +113,22 @@ def test_player_enters_driver_seat(tmp_path):
     assert seats[1] == seats[0]
     assert vehicles(outputs[1]) == vehicles(outputs[0])
     assert PHYSICS.search(outputs[0]).group(1) == PHYSICS.search(outputs[1]).group(1)
+
+
+@pytest.mark.xfail(reason="the Warthog's wheel markers sit above the ground its hull rests on, so no friction point "
+                          "touches (the render model's node 0 stands 0.42 above the body's origin); see PROGRESS-S5g",
+                   strict=True)
+def test_throttle_drives_warthog(tmp_path):
+    seat_test = {"HALO_H2_ENGINE_SEAT_TEST": "warthog"}
+    placed = SEAT_TEST.search(run(tmp_path / "place", "coagulation", 100, seat_test))
+    assert placed
+    unit, vehicle, seat, yaw, vehicle_yaw = placed.groups()
+    # get in, face along the Warthog, then full throttle for 100 ticks
+    extra = dict(seat_test, HALO_H2_ENGINE_INPUT=f"110 {yaw} 0 0 0 0 0 0;10 {yaw} 0 0 0 0 0 2;"
+                                                 f"20 {vehicle_yaw} 0 0 0 0 0 0;100 {vehicle_yaw} 0 1 0 0 0 0")
+    outputs = [run(tmp_path / str(k), "coagulation", 240, extra) for k in range(2)]
+    start = {row[0]: row for row in vehicles(run(tmp_path / "rest", "coagulation", 100))[1]}[vehicle]
+    end = {row[0]: row for row in vehicles(outputs[0])[1]}[vehicle]
+    moved = ((float(end[3]) - float(start[3])) ** 2 + (float(end[4]) - float(start[4])) ** 2) ** 0.5
+    assert moved > 2.0, (start, end)
+    assert vehicles(outputs[1]) == vehicles(outputs[0])
