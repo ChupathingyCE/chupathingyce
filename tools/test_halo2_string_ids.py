@@ -58,7 +58,7 @@ def test_other_rows_are_kirks():
         pytest.skip("no Kirk decomp")
     assert other_rows()
     for name, value, _, file in other_rows():
-        kirk = re.findall(r'^\s*' + name + r'\s*=\s*(0x[0-9a-fA-F]+)', (KIRK / file).read_text(), re.M)
+        kirk = re.findall(r'^\s*(?:enum \{ )?' + name + r'\s*=\s*(0x[0-9a-fA-F]+)', (KIRK / file).read_text(), re.M)
         assert [int(v, 16) for v in kirk] == [value], name
     # none of them repeats a number of the main list
     assert not {v for _, v, _ in rows()} & {v for _, v, _, _ in other_rows()}

@@ -323,6 +323,16 @@ void animation_blend_halo2_node_orientations(struct animation_blend_counter_halo
 	unsigned long const *node_mask, struct animation_orientation_halo2 const *previous,
 	struct animation_orientation_halo2 *orientations);
 
+/* (the devices', devices_halo2.c) K s_animation_state::channel_play_named
+(@retail 0x1cb4c0) (overlay_play_for_class is declared above),
+c_animation_channel::set_frame_ratio (@retail 0x1c6620) and
+set_frame_ratio_and_advance (@retail 0x1c6920) */
+boolean animation_state_halo2_channel_play_named(struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel, long name, unsigned long channel_flags);
+void animation_channel_halo2_set_frame_ratio(struct animation_channel_halo2 *channel, real ratio);
+void animation_channel_halo2_set_frame_ratio_and_advance(struct animation_channel_halo2 *channel, real ratio,
+	struct animation_state_halo2 const *state);
+
 /* (ours) an object's animation state, NULL without one */
 struct animation_state_halo2 *animation_state_halo2_get(long object_index);
 

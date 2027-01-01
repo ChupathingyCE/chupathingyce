@@ -1878,6 +1878,24 @@ static void hs_halo2_bind_functions(
 				break;
 			}
 		}
+		/* the objects' (object_functions_halo2.c) */
+		for (i = 0; i < hs_halo2_object_evaluator_count; i++)
+		{
+			if (!strcmp(name, hs_halo2_object_evaluators[i].kirk_evaluator))
+			{
+				hs_halo2_globals.evaluators[function_index] = hs_halo2_object_evaluators[i].evaluate;
+				break;
+			}
+		}
+		/* the devices' (devices_halo2.c) */
+		for (i = 0; i < hs_halo2_device_evaluator_count; i++)
+		{
+			if (!strcmp(name, hs_halo2_device_evaluators[i].kirk_evaluator))
+			{
+				hs_halo2_globals.evaluators[function_index] = hs_halo2_device_evaluators[i].evaluate;
+				break;
+			}
+		}
 	}
 	memset(hs_halo2_globals.engine_storage, 0, sizeof(hs_halo2_globals.engine_storage));
 	for (i = 0; i < (long)NUMBEROF(hs_halo2_engine_variables); i++)

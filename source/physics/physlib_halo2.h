@@ -53,6 +53,11 @@ inertia and center of mass) and its seam body; NULL and -1 for none */
 struct physics_model_rigid_body_halo2 const *physlib_halo2_object_rigid_body(long object_index, int *body);
 /* the seam's body of an object's main rigid body, or -1 */
 int physlib_halo2_object_main_body(long object_index);
+/* (the machines', devices_halo2.c) K machine_keyframe_rigid_bodies
+(machine_object_type.cpp @retail 0x115b10): TRUE when it moved bodies;
+K machine_clear_keyframed_velocities (@retail 0x115c70) */
+boolean physlib_halo2_machine_keyframe_bodies(long object_index, boolean snap_immediately);
+void physlib_halo2_machine_clear_keyframed_velocities(long object_index);
 
 /* (ours, for the headless log and tests) the bodies and the awake ones, and
 the world's state hash (0 without a world) */
