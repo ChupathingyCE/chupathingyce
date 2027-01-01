@@ -6,16 +6,10 @@ function cites its original in Kirk's Halo 2 decomp
 (kirklandsig/halo2-decompiled, commit 3768648, GPL-3.0-or-later).
 
 What Kirk's does that isn't here yet, each with its system:
-- transitions between sets (K transition_find @retail 0x1ccda0,
-  transition_offset_compute @retail 0x1ce010): the state plays as Kirk's
-  does with g_animation_transitions_enabled false, so the transition
-  channel stays empty;
 - the event callback (K object_play_animation_event: the clips' sounds and
   effects); frame events are still counted in triggered_events;
 - resource requests (K resources_request, animation_touch): the animation
-  cache reads a clip's data when its bytes are wanted;
-- the pose blend's counters (K animation_blend_counter.cpp), which only a
-  transition's end or a blend of the pose starts.
+  cache reads a clip's data when its bytes are wanted.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -59,11 +53,23 @@ enum
 	ANIMATION_HALO2_SQUARE_ROOT_EXPONENT_BIAS = 0x1FC00000
 };
 
-/* K g_animation_movement_blend_enabled (true). K g_animation_transitions_enabled
-is true on the Xbox; ours is false until the transitions are ported (the
-header's list) */
+/* K g_animation_movement_blend_enabled and g_animation_transitions_enabled,
+both true */
 static boolean const animation_halo2_movement_blend_enabled = TRUE;
-static boolean const animation_halo2_transitions_enabled = FALSE;
+static boolean const animation_halo2_transitions_enabled = TRUE;
+
+/* K animation_state.cpp k_transition_end_blend_seconds; the transition kinds
+and k_transition_event_frame_window; animation_graph_lookups.h
+_animation_event_first_transition */
+#define ANIMATION_STATE_HALO2_TRANSITION_END_BLEND_SECONDS 0.267f
+enum
+{
+	_animation_transition_halo2_without_event = 0,
+	_animation_transition_halo2_on_first_event = 1,
+	_animation_transition_halo2_on_fourth_event = 4,
+	ANIMATION_TRANSITION_HALO2_EVENT_FRAME_WINDOW = 3,
+	_animation_event_halo2_first_transition = 5
+};
 
 /* ---------- private code */
 
@@ -337,6 +343,25 @@ static real animation_state_halo2_blend_fraction(
 	return animation_halo2_pin(fraction, 0.0f, 1.0f);
 }
 
+/* K animation_find_next_event_frame (animation_graph_lookups.cpp): the frame
+of the first event of the type after frame (NONE from the start), NONE */
+static long animation_halo2_next_event_frame(
+	struct animation_halo2 const *animation,
+	long type,
+	long frame)
+{
+	long i;
+
+	for (i = 0; i < animation->events.count; i++)
+	{
+		struct animation_event_halo2 const *event = TAG_BLOCK_HALO2_GET(&animation->events, i, struct animation_event_halo2);
+
+		if (event && event->type == type && event->frame > frame)
+			return event->frame;
+	}
+	return NONE;
+}
+
 /* K s_animation_state::update_blend_flags (@retail 0x1cb680) */
 static void animation_state_halo2_update_blend_flags(
 	struct animation_state_halo2 *state)
@@ -461,6 +486,165 @@ static struct animation_in_graph_halo2 animation_state_halo2_movement_blend_look
 		}
 	}
 	return animation_id;
+}
+
+/* K s_animation_state::transition_find (@retail 0x1ccda0): a transition to
+the mode and set, index NONE none. An event on the base's current frame or
+the next two comes first; with neither, a past matching event sets
+wait_for_event */
+static struct animation_in_graph_halo2 animation_state_halo2_transition_find(
+	struct animation_state_halo2 *state,
+	long mode,
+	long set,
+	boolean *wait_for_event)
+{
+	struct animation_in_graph_halo2 result = animation_state_halo2_none();
+	struct animation_in_graph_halo2 transition, event_transition = animation_state_halo2_none();
+	struct animation_graph_halo2 *graph;
+	struct animation_halo2 *animation;
+	long source_set = state->current.set;
+	boolean matched_event = FALSE;
+
+	*wait_for_event = FALSE;
+	if (!animation_halo2_transitions_enabled || !(graph = animation_graph_halo2_get(state->graph_tag_index)))
+		return result;
+	/* the slow set is the source only above the upper weight */
+	if (animation_halo2_movement_blend_enabled && animation_channel_halo2_valid(&state->channels[_animation_state_halo2_channel_slow_movement]) &&
+		animation_state_halo2_blend_fraction(state->movement_blend) > ANIMATION_STATE_HALO2_SLOW_LEADS_ABOVE)
+	{
+		long partner_set = animation_halo2_movement_blend_set_get(source_set);
+
+		if (partner_set != NONE)
+			source_set = partner_set;
+	}
+	transition = animation_graph_halo2_transition_find(graph, state->current.mode, state->current.weapon_class,
+		state->current.weapon_type, source_set, NONE, NONE, mode, set, NONE, NONE, _animation_transition_halo2_without_event);
+	/* event transitions use the current set and the base clip's frame */
+	animation = animation_channel_halo2_get_clip(&state->channels[_animation_state_halo2_channel_base]);
+	if (animation)
+	{
+		long frame = (long)state->channels[_animation_state_halo2_channel_base].frame_position;
+		long kind;
+
+		for (kind = _animation_transition_halo2_on_first_event; kind <= _animation_transition_halo2_on_fourth_event; kind++)
+		{
+			struct animation_in_graph_halo2 candidate = animation_graph_halo2_transition_find(graph, state->current.mode,
+				state->current.weapon_class, state->current.weapon_type, state->current.set, NONE, NONE, mode, set, NONE, NONE,
+				(signed char)kind);
+
+			if (candidate.index != NONE)
+			{
+				long type = _animation_event_halo2_first_transition + kind - _animation_transition_halo2_on_first_event;
+				long event_frame = animation_halo2_next_event_frame(animation, type, NONE);
+
+				while (event_frame != NONE && event_transition.index == NONE)
+				{
+					long frames_since_event = frame - event_frame;
+
+					matched_event = TRUE;
+					if (frames_since_event < 1 && frames_since_event > -ANIMATION_TRANSITION_HALO2_EVENT_FRAME_WINDOW)
+						event_transition = candidate;
+					else
+						event_frame = animation_halo2_next_event_frame(animation, type, event_frame);
+				}
+			}
+		}
+	}
+	if (transition.index != NONE && event_transition.index == NONE)
+		result = transition;
+	else if (event_transition.index != NONE)
+		result = event_transition;
+	else
+		*wait_for_event = matched_event;
+	return result;
+}
+
+/* K s_animation_state::animation_transform_get (@retail 0x1cbec0): the root
+at a time in seconds, the stored first frame near zero */
+static void animation_state_halo2_transform_get(
+	struct animation_state_halo2 const *state,
+	struct animation_in_graph_halo2 animation_id,
+	real seconds,
+	struct animation_orientation_halo2 *transform)
+{
+	struct animation_graph_halo2 *graph = animation_graph_halo2_get(state->graph_tag_index);
+	real frame = seconds * ANIMATION_HALO2_FRAMES_PER_SECOND;
+	struct animation_graph_inheritance_halo2 *inheritance = NULL;
+
+	if (!graph)
+		return;
+	if (fabs(frame) < ANIMATION_HALO2_EPSILON && animation_graph_halo2_initial_transform(graph, animation_id, transform))
+		return;
+	if (animation_id.index != NONE && animation_id.graph_index != NONE)
+		inheritance = animation_graph_halo2_resolve_node_mapping(graph, animation_id);
+	animation_graph_halo2_sample_frame(graph, animation_id, 1, frame, 1.0f, inheritance, NULL, transform, TRUE);
+}
+
+/* K s_animation_state::transition_offset_compute (@retail 0x1ce010): the
+root's gap from the transition's end to the base clip's start */
+static void animation_state_halo2_transition_offset_compute(
+	struct animation_state_halo2 *state)
+{
+	struct animation_channel_halo2 *transition = &state->channels[_animation_state_halo2_channel_transition];
+	struct animation_channel_halo2 *base = &state->channels[_animation_state_halo2_channel_base];
+
+	state->transition_offset.i = 0.0f;
+	state->transition_offset.j = 0.0f;
+	state->transition_offset.k = 0.0f;
+	state->transition_flags &= (unsigned short)~ANIMATION_STATE_HALO2_TRANSITION_HAS_OFFSET_FLAG;
+	if (animation_channel_halo2_valid(transition) && animation_channel_halo2_valid(base) &&
+		animation_channel_halo2_allows(transition, ANIMATION_HALO2_DISABLES_TRANSITION_OFFSET_FLAG))
+	{
+		struct animation_orientation_halo2 end, start;
+		struct animation_halo2 *clip = animation_channel_halo2_get_clip(transition);
+		/* K c_animation_channel::get_duration (@retail 0x1c6ec0) */
+		real duration = clip ? (real)clip->frame_count * (1.0f / ANIMATION_HALO2_FRAMES_PER_SECOND) : 0.0f;
+
+		memset(&end, 0, sizeof(end));
+		end.rotation.w = 1.0f;
+		end.scale = 1.0f;
+		start = end;
+		animation_state_halo2_transform_get(state, transition->animation_id, duration, &end);
+		animation_state_halo2_transform_get(state, base->animation_id, 0.0f, &start);
+		state->transition_offset.i = start.position.x - end.position.x;
+		state->transition_offset.j = start.position.y - end.position.y;
+		state->transition_offset.k = start.position.z - end.position.z;
+		state->transition_flags |= ANIMATION_STATE_HALO2_TRANSITION_HAS_OFFSET_FLAG;
+	}
+}
+
+/* K s_animation_state::translation_apply (@retail 0x1ce110): the root moved
+across the gap by the transition's progress and the pose's weight */
+static void animation_state_halo2_translation_apply(
+	struct animation_state_halo2 const *state,
+	struct animation_orientation_halo2 *root,
+	real scale)
+{
+	struct animation_channel_halo2 const *transition = &state->channels[_animation_state_halo2_channel_transition];
+
+	if ((state->transition_flags & ANIMATION_STATE_HALO2_TRANSITION_HAS_OFFSET_FLAG) && animation_channel_halo2_valid(transition))
+	{
+		real fraction = animation_channel_halo2_get_frame_ratio(transition) * scale;
+
+		root->position.x = root->position.x + state->transition_offset.i * fraction;
+		root->position.y = root->position.y + state->transition_offset.j * fraction;
+		root->position.z = root->position.z + state->transition_offset.k * fraction;
+	}
+}
+
+/* K animation_blend_seconds_remaining (animation_blend_counter.cpp @retail 0x1d9430) */
+static real animation_blend_counter_halo2_seconds_remaining(
+	struct animation_blend_counter_halo2 const *counter)
+{
+	long remaining;
+
+	if (!counter->duration_ticks)
+		return 0.0f;
+	if (counter->blend_flags & ANIMATION_BLEND_COUNTER_HALO2_COUNTS_UP_FLAG)
+		remaining = (signed char)counter->duration_ticks - (signed char)counter->progress_ticks;
+	else
+		remaining = (signed char)counter->progress_ticks;
+	return (real)remaining * animation_halo2_seconds_per_tick();
 }
 
 /* K channel_unpause (animation_state.cpp) */
@@ -870,60 +1054,86 @@ boolean animation_state_halo2_animation_set(
 			&animation_id) &&
 		animation_id.index != NONE && !(state_flags & ANIMATION_SET_HALO2_ONLY_LOOKS_UP_FLAG))
 	{
-		/* (K transition_find @retail 0x1ccda0 when the flags allow one: none
-		until the transitions are ported, so nothing waits for an event) */
 		struct animation_in_graph_halo2 blend_id = animation_state_halo2_none();
+		struct animation_in_graph_halo2 transition_id = animation_state_halo2_none();
+		boolean wait_for_event = FALSE;
 		real fraction = 0.0f;
 		long partner_set = NONE;
 
-		state->transition_flags &= (unsigned short)~ANIMATION_STATE_HALO2_TRANSITION_WAITS_FOR_EVENT_FLAG;
-		/* the old progress carried forward, or counted back from the end */
-		if (((state_flags & ANIMATION_SET_HALO2_KEEPS_FRACTION_FLAG) || (state_flags & ANIMATION_SET_HALO2_REVERSES_FRACTION_FLAG)) &&
-			animation_channel_halo2_valid(base))
+		/* wait only if the caller allows it, the state isn't frozen and the
+		base clip isn't stopped */
+		if (!(state_flags & ANIMATION_SET_HALO2_WITHOUT_TRANSITION_FLAG))
 		{
-			struct animation_halo2 *old_animation = animation_channel_halo2_get_clip(base);
-			real frame_count = old_animation ? (real)old_animation->frame_count - ANIMATION_HALO2_EPSILON : 0.0f;
-
-			if (frame_count > 0.0f)
-			{
-				fraction = animation_halo2_pin(base->frame_position, 0.0f, frame_count) / frame_count;
-				if (state_flags & ANIMATION_SET_HALO2_REVERSES_FRACTION_FLAG)
-					fraction = 1.0f - fraction;
-				fraction = animation_halo2_pin(fraction, 0.0f, 1.0f);
-			}
+			transition_id = animation_state_halo2_transition_find(state, names.mode, names.set, &wait_for_event);
+			wait_for_event &= !(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG);
+			wait_for_event &= (state_flags & ANIMATION_SET_HALO2_MAY_WAIT_FLAG) && animation_channel_halo2_valid(base) &&
+				!animation_channel_halo2_is_stopped(base);
 		}
-		if (!(state_flags & ANIMATION_SET_HALO2_WITHOUT_MOVEMENT_BLEND_FLAG))
+		if (wait_for_event)
+			state->transition_flags |= ANIMATION_STATE_HALO2_TRANSITION_WAITS_FOR_EVENT_FLAG;
+		else
+			state->transition_flags &= (unsigned short)~ANIMATION_STATE_HALO2_TRANSITION_WAITS_FOR_EVENT_FLAG;
+		if (transition_id.index != NONE || !wait_for_event)
 		{
-			blend_id = animation_state_halo2_movement_blend_lookup(state, names.set, names.mode, names.weapon_class,
-				names.weapon_type, &partner_set);
-		}
-		animation_state_halo2_channels_clear(state);
-		if (animation_state_halo2_channel_start(state, base, animation_id, found.set, NONE, NONE,
-			_animation_channel_halo2_source_animation, (unsigned long)channel_flags))
-		{
-			boolean blend_allowed = animation_channel_halo2_allows(base, ANIMATION_HALO2_DISABLES_BLEND_IN_FLAG) && allows_blend_out;
-
-			result = TRUE;
-			/* without a transition, the saved fraction of the new clip */
-			if (!animation_channel_halo2_valid(transition) &&
-				((state_flags & ANIMATION_SET_HALO2_KEEPS_FRACTION_FLAG) || (state_flags & ANIMATION_SET_HALO2_REVERSES_FRACTION_FLAG)) &&
-				fraction > 0.0f)
+			/* the old progress carried forward, or counted back from the end */
+			if (((state_flags & ANIMATION_SET_HALO2_KEEPS_FRACTION_FLAG) || (state_flags & ANIMATION_SET_HALO2_REVERSES_FRACTION_FLAG)) &&
+				animation_channel_halo2_valid(base))
 			{
-				struct animation_halo2 *animation = animation_channel_halo2_get_clip(base);
+				struct animation_halo2 *old_animation = animation_channel_halo2_get_clip(base);
+				real frame_count = old_animation ? (real)old_animation->frame_count - ANIMATION_HALO2_EPSILON : 0.0f;
 
-				if (animation)
-					animation_channel_halo2_set_frame_position(base, ((real)animation->frame_count - ANIMATION_HALO2_EPSILON) * fraction);
+				if (frame_count > 0.0f)
+				{
+					fraction = animation_halo2_pin(base->frame_position, 0.0f, frame_count) / frame_count;
+					if (state_flags & ANIMATION_SET_HALO2_REVERSES_FRACTION_FLAG)
+						fraction = 1.0f - fraction;
+					fraction = animation_halo2_pin(fraction, 0.0f, 1.0f);
+				}
 			}
-			if (!blend_allowed)
-				state->flags |= ANIMATION_STATE_HALO2_BLEND_FORBIDDEN_FLAG;
-			else
-				state->flags &= (unsigned short)~ANIMATION_STATE_HALO2_BLEND_FORBIDDEN_FLAG;
-			/* the slow stride starts at no weight and sends no events */
-			if (blend_id.index != NONE && animation_state_halo2_channel_start(state, slow, blend_id, partner_set, NONE, NONE,
-				_animation_channel_halo2_source_animation,
-				ANIMATION_CHANNEL_HALO2_INTERPOLATES_FLAG | ANIMATION_CHANNEL_HALO2_WITHOUT_EVENTS_MASK))
+			if (!(state_flags & ANIMATION_SET_HALO2_WITHOUT_MOVEMENT_BLEND_FLAG))
 			{
-				state->movement_blend = 0.0f;
+				blend_id = animation_state_halo2_movement_blend_lookup(state, names.set, names.mode, names.weapon_class,
+					names.weapon_type, &partner_set);
+			}
+			animation_state_halo2_channels_clear(state);
+			if (animation_state_halo2_channel_start(state, base, animation_id, found.set, NONE, NONE,
+				_animation_channel_halo2_source_animation, (unsigned long)channel_flags))
+			{
+				boolean blend_allowed = animation_channel_halo2_allows(base, ANIMATION_HALO2_DISABLES_BLEND_IN_FLAG) && allows_blend_out;
+
+				result = TRUE;
+				/* a transition holds the base clip at its start until the handoff */
+				if (transition_id.index != NONE && animation_state_halo2_channel_start(state, transition, transition_id, names.set, NONE,
+					NONE, _animation_channel_halo2_source_transition, ANIMATION_CHANNEL_HALO2_PLAYS_FLAG |
+					ANIMATION_CHANNEL_HALO2_REFRESH_FRAME_ON_START_FLAG | ANIMATION_CHANNEL_HALO2_PICKS_VARIANT_FLAG))
+				{
+					if (base->flags & ANIMATION_CHANNEL_HALO2_PLAYS_FLAG)
+						base->status_flags |= ANIMATION_CHANNEL_HALO2_IS_PAUSED_FLAG;
+					blend_allowed &= animation_channel_halo2_allows(transition, ANIMATION_HALO2_DISABLES_BLEND_IN_FLAG);
+					if (blend_allowed)
+						animation_state_halo2_transition_offset_compute(state);
+				}
+				/* without a transition, the saved fraction of the new clip */
+				if (!animation_channel_halo2_valid(transition) &&
+					((state_flags & ANIMATION_SET_HALO2_KEEPS_FRACTION_FLAG) || (state_flags & ANIMATION_SET_HALO2_REVERSES_FRACTION_FLAG)) &&
+					fraction > 0.0f)
+				{
+					struct animation_halo2 *animation = animation_channel_halo2_get_clip(base);
+
+					if (animation)
+						animation_channel_halo2_set_frame_position(base, ((real)animation->frame_count - ANIMATION_HALO2_EPSILON) * fraction);
+				}
+				if (!blend_allowed)
+					state->flags |= ANIMATION_STATE_HALO2_BLEND_FORBIDDEN_FLAG;
+				else
+					state->flags &= (unsigned short)~ANIMATION_STATE_HALO2_BLEND_FORBIDDEN_FLAG;
+				/* the slow stride starts at no weight and sends no events */
+				if (blend_id.index != NONE && animation_state_halo2_channel_start(state, slow, blend_id, partner_set, NONE, NONE,
+					_animation_channel_halo2_source_animation,
+					ANIMATION_CHANNEL_HALO2_INTERPOLATES_FLAG | ANIMATION_CHANNEL_HALO2_WITHOUT_EVENTS_MASK))
+				{
+					state->movement_blend = 0.0f;
+				}
 			}
 		}
 	}
@@ -962,7 +1172,10 @@ boolean animation_state_halo2_animation_set(
 }
 
 boolean animation_state_halo2_update(
-	struct animation_state_halo2 *state)
+	struct animation_state_halo2 *state,
+	long node_count,
+	struct animation_orientation_halo2 *previous_orientations,
+	struct animation_orientation_halo2 const *current_orientations)
 {
 	struct animation_channel_halo2 *base = &state->channels[_animation_state_halo2_channel_base];
 	struct animation_channel_halo2 *slow = &state->channels[_animation_state_halo2_channel_slow_movement];
@@ -987,10 +1200,15 @@ boolean animation_state_halo2_update(
 			result = FALSE;
 		}
 	}
-	/* the transition's end releases the base clip (K begins the 0.267 s
-	pose blend first, if the transition allows it: with the blends) */
+	/* the transition's end blends the pose out of it, if it allows that,
+	and releases the base clip */
 	if (animation_channel_halo2_valid(transition) && (transition->status_flags & ANIMATION_CHANNEL_HALO2_IS_AT_END_MASK))
 	{
+		if (animation_channel_halo2_allows(transition, ANIMATION_HALO2_DISABLES_BLEND_OUT_FLAG))
+		{
+			animation_state_halo2_begin_pose_blend(state, ANIMATION_STATE_HALO2_TRANSITION_END_BLEND_SECONDS, node_count,
+				previous_orientations, current_orientations);
+		}
 		animation_channel_halo2_clear(transition);
 		if (animation_channel_halo2_valid(base) && (base->flags & ANIMATION_CHANNEL_HALO2_PLAYS_FLAG))
 			base->status_flags &= (unsigned char)~ANIMATION_CHANNEL_HALO2_IS_PAUSED_FLAG;
@@ -1229,8 +1447,16 @@ void animation_state_halo2_sample(
 {
 	struct animation_channel_halo2 const *base = &state->channels[_animation_state_halo2_channel_base];
 	struct animation_channel_halo2 const *slow = &state->channels[_animation_state_halo2_channel_slow_movement];
+	struct animation_channel_halo2 const *transition = &state->channels[_animation_state_halo2_channel_transition];
 
-	if (animation_halo2_movement_blend_enabled && animation_channel_halo2_valid(slow) &&
+	if (animation_halo2_transitions_enabled && animation_channel_halo2_valid(transition))
+	{
+		animation_channel_halo2_sample(transition, weight, node_mask, node_count, transforms);
+		/* only the root, the first transform, takes the offset */
+		if (node_count > 0 && (!node_mask || (node_mask[0] & 1)))
+			animation_state_halo2_translation_apply(state, transforms, weight);
+	}
+	else if (animation_halo2_movement_blend_enabled && animation_channel_halo2_valid(slow) &&
 		state->movement_blend >= ANIMATION_STATE_HALO2_MOVEMENT_BLEND_FULL)
 	{
 		animation_channel_halo2_sample(slow, weight, node_mask, node_count, transforms);
@@ -1469,6 +1695,46 @@ real animation_blend_counter_halo2_get_weight(
 		break;
 	}
 	return animation_halo2_pin(result, 0.0f, 1.0f);
+}
+
+boolean animation_state_halo2_begin_pose_blend(
+	struct animation_state_halo2 *state,
+	real seconds,
+	long node_count,
+	struct animation_orientation_halo2 *previous_orientations,
+	struct animation_orientation_halo2 const *current_orientations)
+{
+	struct animation_blend_counter_halo2 *counter = &state->pose_blend;
+
+	if (node_count <= 0 || seconds <= 0.0f || !previous_orientations || !current_orientations)
+		return FALSE;
+	if (counter->duration_ticks && !(counter->blend_flags & ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG) &&
+		seconds < animation_blend_counter_halo2_seconds_remaining(counter))
+	{
+		return FALSE;
+	}
+	counter->duration_ticks = 0;
+	counter->progress_ticks = 0;
+	counter->blend_flags = 0;
+	memcpy(previous_orientations, current_orientations, (size_t)node_count * sizeof(*previous_orientations));
+	animation_blend_counter_halo2_set(counter, TRUE, seconds);
+	return TRUE;
+}
+
+boolean animation_state_halo2_blend_counters_update(
+	struct animation_state_halo2 *state)
+{
+	boolean result = animation_blend_counter_halo2_advance(&state->pose_blend);
+
+	if (state->pose_blend.blend_flags & ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG)
+	{
+		state->pose_blend.duration_ticks = 0;
+		state->pose_blend.progress_ticks = 0;
+		state->pose_blend.blend_flags = 0;
+	}
+	/* nothing starts the second counter; it keeps its finished flag */
+	result |= animation_blend_counter_halo2_advance(&state->second_blend);
+	return result;
 }
 
 void animation_blend_halo2_node_orientations(

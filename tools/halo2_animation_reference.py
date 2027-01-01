@@ -426,6 +426,33 @@ def sample_aiming(data, sizes, clip_nodes, frame_count, screen, yaw, pitch, weig
         sample_overlay(data, sizes, clip_nodes, frame_count, lower_frame, weight, pose, mask, upper_frame, fraction)
 
 
+def sample_blended(data, sizes, clip_type, clip_nodes, frame_count, frame, interpolate, weight, pose, mask=None):
+    """A base clip blended into pose by weight (K's blend method: the sample without the parent
+    corrections, then each node toward it, the rotation along the shorter arc)"""
+    sampled = [[list(n[0]), list(n[1]), n[2]] for n in pose]
+    sample_clip(data, sizes, clip_type, clip_nodes, frame_count, frame, interpolate, sampled, None, (), mask)
+    for n, (have, want) in enumerate(zip(pose, sampled)):
+        if have == want:
+            continue
+        have[0] = _qblend(have[0], want[0], weight)
+        have[1] = [(want[1][i] - have[1][i]) * weight + have[1][i] for i in range(3)]
+        have[2] = (want[2] - have[2]) * weight + have[2]
+
+
+def blend_poses(previous, pose, weight, mask=None):
+    """K animation_blend_node_orientations: each node from the saved pose toward the new one by weight"""
+    for n, (old, new) in enumerate(zip(previous, pose)):
+        if mask is not None and not mask[n]:
+            continue
+        dot = sum(old[0][i] * new[0][i] for i in range(4))
+        w = -weight if dot < 0 else weight
+        q = [old[0][i] * (1.0 - weight) + new[0][i] * w for i in range(4)]
+        length = sum(c * c for c in q)
+        new[0] = [c / math.sqrt(length) for c in q] if length > 0 else [0.0, 0.0, 0.0, 1.0]
+        new[1] = [(new[1][i] - old[1][i]) * weight + old[1][i] for i in range(3)]
+        new[2] = (new[2] - old[2]) * weight + old[2]
+
+
 def blend_weight(progress, duration, curve):
     """K animation_blend_get_weight over a counter's bytes"""
     if not duration:

@@ -245,8 +245,20 @@ struct animation_in_graph_halo2 animation_state_halo2_animation_get(struct anima
 boolean animation_state_halo2_animation_set(struct animation_state_halo2 *state, long mode, long weapon_class,
 	long weapon_type, long set, long state_flags, long channel_flags);
 /* K s_animation_state::update (@retail 0x1cb710), without the event
-callback (frame events are still counted) */
-boolean animation_state_halo2_update(struct animation_state_halo2 *state);
+callback (frame events are still counted). A transition's end blends the
+pose from the object's current orientations, saved to previous */
+boolean animation_state_halo2_update(struct animation_state_halo2 *state, long node_count,
+	struct animation_orientation_halo2 *previous_orientations,
+	struct animation_orientation_halo2 const *current_orientations);
+/* K animation_state_begin_pose_blend (@retail 0x1cb5f0): save the current
+pose to blend from over the seconds; FALSE without nodes, for no time or
+while a longer blend remains */
+boolean animation_state_halo2_begin_pose_blend(struct animation_state_halo2 *state, real seconds, long node_count,
+	struct animation_orientation_halo2 *previous_orientations,
+	struct animation_orientation_halo2 const *current_orientations);
+/* K s_animation_state::blend_counters_update (@retail 0x1cd4e0): advance
+both counters; a finished pose blend resets */
+boolean animation_state_halo2_blend_counters_update(struct animation_state_halo2 *state);
 /* K s_animation_state::current_animation_get (@retail 0x1cd510) */
 struct animation_in_graph_halo2 animation_state_halo2_current_animation_get(struct animation_state_halo2 *state);
 /* K s_animation_state::movement_rate_get (@retail 0x1cd6c0): zero while the

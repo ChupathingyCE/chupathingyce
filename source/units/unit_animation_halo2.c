@@ -680,6 +680,57 @@ boolean unit_animation_halo2_get_current_names(
 	return FALSE;
 }
 
+/* K name_is_mirrored (unit_animation_control.cpp): the four movement sets */
+static boolean unit_animation_halo2_name_is_mirrored(
+	long name)
+{
+	switch (string_id_halo2_to_kirk(name))
+	{
+	case _halo2_animation_move_forward:
+	case _halo2_animation_move_back:
+	case _halo2_animation_move_left:
+	case _halo2_animation_move_right:
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* K unit_animation_get_blend_time (unit_animation_control.cpp @retail
+0x1137b0): the seconds to blend into the new base clip, at least minimum.
+Landings take half the time unless the mode or weapon changes */
+static real unit_animation_halo2_get_blend_time(
+	boolean weapon_changed,
+	real minimum,
+	boolean mode_changed,
+	long set,
+	long current_set)
+{
+	real result = UNIT_ANIMATION_HALO2_ACTION_BLEND_SECONDS;
+
+	switch (string_id_halo2_to_kirk(set))
+	{
+	case _halo2_animation_landing_0:
+	case _halo2_animation_landing_1:
+	case _halo2_animation_landing_attack:
+		result = UNIT_ANIMATION_HALO2_HALF_BLEND_SECONDS;
+		break;
+	}
+	if (mode_changed || weapon_changed)
+		result = UNIT_ANIMATION_HALO2_ACTION_BLEND_SECONDS;
+	/* idle and the movement sets take the usual time */
+	if (current_set == UNIT_ANIMATION_HALO2_ID(_animation_idle))
+	{
+		if (unit_animation_halo2_name_is_mirrored(set))
+			result = UNIT_ANIMATION_HALO2_ACTION_BLEND_SECONDS;
+	}
+	else if (unit_animation_halo2_name_is_mirrored(current_set) &&
+		(unit_animation_halo2_name_is_mirrored(set) || set == UNIT_ANIMATION_HALO2_ID(_animation_idle)))
+	{
+		result = UNIT_ANIMATION_HALO2_ACTION_BLEND_SECONDS;
+	}
+	return result > minimum ? result : minimum;
+}
+
 boolean unit_animation_halo2_base_change(
 	long unit_index,
 	long mode,
@@ -696,7 +747,6 @@ boolean unit_animation_halo2_base_change(
 	long current_set, old_mode;
 	boolean result;
 
-	(void)blend;
 	if (!unit || !state)
 		return FALSE;
 	current_set = state->current.set;
@@ -726,8 +776,10 @@ boolean unit_animation_halo2_base_change(
 		overlays' flag in K: with the overlay channels) */
 		if (mode_changed || set_changed)
 		{
-			/* (K blends the pose over unit_animation_get_blend_time here: with
-			the pose blend) */
+			real seconds = unit_animation_halo2_get_blend_time(FALSE, blend, mode_changed, set, current_set);
+
+			if (seconds > 0.0f && !(state->flags & ANIMATION_STATE_HALO2_BLEND_FORBIDDEN_FLAG))
+				object_halo2_blend_node_orientations(unit_index, seconds);
 			unit_animation_halo2_find_overlays(unit_index);
 		}
 	}
@@ -775,10 +827,14 @@ boolean unit_animation_halo2_set_weapon(
 		boolean class_changed = old_weapon_class != weapon_class && weapon_class != current;
 		boolean type_changed = old_weapon_type != base_weapon_type && base_weapon_type != current;
 
-		/* (K refreshes the action and flinch overlays and blends the pose
-		here: with the overlay channels and the pose blend) */
 		if (class_changed || type_changed)
 		{
+			real seconds = unit_animation_halo2_get_blend_time(TRUE, 0.0f, FALSE, state->current.set, state->current.set);
+
+			/* (K refreshes the action and flinch overlays here: with the
+			overlay channels) */
+			if (seconds > 0.0f && !(state->flags & ANIMATION_STATE_HALO2_BLEND_FORBIDDEN_FLAG))
+				object_halo2_blend_node_orientations(unit_index, seconds);
 			if (takes_offhand)
 			{
 				control->saved_primary_weapon_class = old_weapon_class;
@@ -845,10 +901,12 @@ boolean unit_animation_halo2_advance_channels(
 	if (animation_channel_halo2_valid(base))
 	{
 		long playing_set;
+		struct animation_orientation_halo2 *previous, *orientations;
+		long orientation_count;
 
-		/* (K passes object_play_animation_event and the pose's blend
-		buffers: with the events and the pose) */
-		animation_state_halo2_update(state);
+		/* (K passes object_play_animation_event too: with the events) */
+		orientations = object_halo2_pose_orientations_get(unit_index, &previous, &orientation_count);
+		animation_state_halo2_update(state, orientation_count, previous, orientations);
 		playing_set = state->current.set;
 		/* (K unit_action_on_animation_event on the base's events: with the
 		actions) */
@@ -1246,8 +1304,8 @@ static struct
 } unit_animation_halo2_trace;
 
 /* (HALO_H2_ENGINE_NODE_TRACE=<file>: every biped's node matrices each tick,
-with what built them: its tags, its base and slow channels and its
-placement. Reals in C's %a, exact) */
+with what built them: its tags, its base, slow and transition channels, the
+pose blend and its placement. Reals in C's %a, exact) */
 static void unit_animation_halo2_trace_nodes(
 	long game_time,
 	long index,
@@ -1259,6 +1317,7 @@ static void unit_animation_halo2_trace_nodes(
 		tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index) : NULL;
 	struct animation_channel_halo2 const *base = &state->channels[_animation_state_halo2_channel_base];
 	struct animation_channel_halo2 const *slow = &state->channels[_animation_state_halo2_channel_slow_movement];
+	struct animation_channel_halo2 const *transition = &state->channels[_animation_state_halo2_channel_transition];
 	real_matrix4x3 const *matrices;
 	long count, n;
 
@@ -1269,10 +1328,13 @@ static void unit_animation_halo2_trace_nodes(
 		index & 0xFFFF, count, (int)object->awake_ticks, cache_files_halo2_tag_name(definition->model.index),
 		model->render_model_index == NONE ? "-" : cache_files_halo2_tag_name(model->render_model_index),
 		state->graph_tag_index == NONE ? "-" : cache_files_halo2_tag_name(state->graph_tag_index));
-	fprintf(unit_animation_halo2_trace.nodes, "base %d %d flags %x rate %a frame %a slow %d %d flags %x rate %a frame %a blend %a\n",
+	fprintf(unit_animation_halo2_trace.nodes, "base %d %d flags %x rate %a frame %a slow %d %d flags %x rate %a frame %a blend %a "
+		"transition %d %d frame %a pose %u %u %u %u\n",
 		(int)base->animation_id.graph_index, (int)base->animation_id.index, (unsigned)base->flags, base->rate,
 		base->frame_position, (int)slow->animation_id.graph_index, (int)slow->animation_id.index, (unsigned)slow->flags,
-		slow->rate, slow->frame_position, state->movement_blend);
+		slow->rate, slow->frame_position, state->movement_blend, (int)transition->animation_id.graph_index,
+		(int)transition->animation_id.index, transition->frame_position, state->pose_blend.progress_ticks,
+		state->pose_blend.duration_ticks, state->pose_blend.curve_type, state->pose_blend.blend_flags);
 	fprintf(unit_animation_halo2_trace.nodes, "at %a %a %a forward %a %a %a up %a %a %a scale %a flags %lx\n",
 		object->position.x, object->position.y, object->position.z, object->forward.i, object->forward.j, object->forward.k,
 		object->up.i, object->up.j, object->up.k, object->scale, (unsigned long)object->object_flags);

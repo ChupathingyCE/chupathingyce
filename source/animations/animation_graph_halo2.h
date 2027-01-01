@@ -86,6 +86,18 @@ and its entry, both NULL for none */
 void animation_graph_halo2_resolve_clip(struct animation_graph_halo2 *graph, struct animation_in_graph_halo2 animation_id,
 	struct animation_graph_halo2 **clip_graph, struct animation_halo2 **animation);
 
+/* K s_graph_tag::transition_find (@retail 0x1dc8c0): the first transition
+clip from the source set to the destination; index NONE none */
+struct animation_in_graph_halo2 animation_graph_halo2_transition_find(struct animation_graph_halo2 *graph, long mode,
+	long weapon_class, long weapon_type, long source_set, signed char source_key_0, signed char source_key_1,
+	long destination_mode, long destination_set, signed char destination_key_0, signed char destination_key_1,
+	signed char event_kind);
+struct animation_orientation_halo2;
+/* K animation_graph_get_initial_transform (@retail 0x1dd8f0): the root's
+stored first frame (the identity and FALSE without one) */
+boolean animation_graph_halo2_initial_transform(struct animation_graph_halo2 *graph,
+	struct animation_in_graph_halo2 animation_id, struct animation_orientation_halo2 *out);
+
 /* K animation_graph_get_aiming_screen (@retail 0x1daf30): the clip's aiming
 grid (Kirk's points past its name), NULL for none */
 struct animation_blend_screen_halo2 const *animation_graph_halo2_get_aiming_screen(struct animation_graph_halo2 *graph,
