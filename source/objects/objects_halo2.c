@@ -507,6 +507,8 @@ long object_halo2_new(
 	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
+	if (animation_state_halo2_get(result))
+		object_halo2_cancel_pose_blend(result);
 	/* K object_refresh_nodes_and_bounds: the nodes (the bounds come with their system) */
 	object_halo2_refresh_nodes(result);
 	object = object_halo2_get(result);
@@ -943,10 +945,10 @@ void object_halo2_wake(
 }
 
 /* K object_tick_before_physics (object_memory_and_update.cpp @retail
-0xbc470), the parts that exist: the late update dropped, the type's update
-(K object_dispatch_update, with the types), the children, the awake ticks
-and the sleep. (Smoothing, animation blends, timers and tints come with
-their systems; the seam adds gravity in its step) */
+0xbc470), the parts that exist: the late update dropped, the animation's
+blend counters, the type's update (K object_dispatch_update, with the
+types), the children, the awake ticks and the sleep. (Smoothing, timers and
+tints come with their systems; the seam adds gravity in its step) */
 static boolean object_halo2_tick_before_physics(
 	long object_index)
 {
@@ -959,6 +961,13 @@ static boolean object_halo2_tick_before_physics(
 		return FALSE;
 	object = object_halo2_get(object_index);
 	header->flags &= ~OBJECT_HALO2_HEADER_LATE_UPDATE;
+	/* the blends advance only with an animation graph */
+	{
+		struct animation_state_halo2 *state = animation_state_halo2_get(object_index);
+
+		if (state && state->graph_tag_index != NONE)
+			keep_awake = animation_state_halo2_blend_counters_update(state);
+	}
 	keep_awake |= object_halo2_dispatch_update(object_index);
 	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
 		keep_awake |= object_halo2_tick_before_physics(child);

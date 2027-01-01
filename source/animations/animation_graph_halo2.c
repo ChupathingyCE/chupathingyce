@@ -22,7 +22,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "main/main_halo2.h"
 #include "animations/animation_graph_halo2.h"
+#include "animations/animation_codecs_halo2.h"
 
+#include <math.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -131,6 +133,144 @@ void animation_graph_halo2_resolve_clip(
 {
 	*clip_graph = animation_id.graph_index == NONE ? graph : animation_graph_halo2_inherited(graph, animation_id.graph_index);
 	*animation = animation_id.index == NONE ? NULL : animation_graph_halo2_animation(*clip_graph, animation_id.index);
+}
+
+/* K s_graph_weapon_type::find_transition (@retail 0x1db070): the first exact
+match; all four keys must match, NONE too */
+static struct animation_in_graph_halo2 animation_weapon_type_halo2_find_transition(
+	struct animation_weapon_type_halo2 *entry,
+	long source_set,
+	signed char source_key_0,
+	signed char source_key_1,
+	long destination_mode,
+	long destination_set,
+	signed char destination_key_0,
+	signed char destination_key_1,
+	signed char event_kind)
+{
+	long group_index;
+
+	for (group_index = 0; group_index < entry->transition_groups.count; group_index++)
+	{
+		struct animation_transition_group_halo2 *group = TAG_BLOCK_HALO2_GET(&entry->transition_groups, group_index,
+			struct animation_transition_group_halo2);
+		long i;
+
+		if (!group || group->name != source_set || group->source_key_0 != source_key_0 || group->source_key_1 != source_key_1)
+			continue;
+		for (i = 0; i < group->transitions.count; i++)
+		{
+			struct animation_transition_halo2 *transition = TAG_BLOCK_HALO2_GET(&group->transitions, i,
+				struct animation_transition_halo2);
+
+			if (transition && transition->destination_mode == destination_mode && transition->destination_set == destination_set &&
+				transition->destination_key_0 == destination_key_0 && transition->destination_key_1 == destination_key_1 &&
+				transition->event_kind == event_kind)
+			{
+				return transition->animation;
+			}
+		}
+	}
+	return animation_in_graph_halo2_none();
+}
+
+/* K s_graph_tag::transition_find (@retail 0x1dc8c0): the source's mode and
+weapon fall back as the iterator does. (Kirk's requests the clip's variants
+and the destination's resources on a match: ours reads a clip when its
+bytes are wanted) */
+struct animation_in_graph_halo2 animation_graph_halo2_transition_find(
+	struct animation_graph_halo2 *graph,
+	long mode,
+	long weapon_class,
+	long weapon_type,
+	long source_set,
+	signed char source_key_0,
+	signed char source_key_1,
+	long destination_mode,
+	long destination_set,
+	signed char destination_key_0,
+	signed char destination_key_1,
+	signed char event_kind)
+{
+	struct animation_in_graph_halo2 result = animation_in_graph_halo2_none();
+
+	if (graph && weapon_class != NONE)
+	{
+		struct animation_weapon_type_iterator_halo2 iterator;
+		long iterator_mode = NONE, iterator_weapon_class = NONE, iterator_weapon_type = NONE;
+		struct animation_weapon_type_halo2 *entry;
+
+		animation_weapon_type_iterator_halo2_new(&iterator, graph, mode, weapon_class, weapon_type);
+		entry = animation_weapon_type_iterator_halo2_next(&iterator, &iterator_mode, &iterator_weapon_class,
+			&iterator_weapon_type);
+		while (entry)
+		{
+			result = animation_weapon_type_halo2_find_transition(entry, source_set, source_key_0, source_key_1,
+				destination_mode, destination_set, destination_key_0, destination_key_1, event_kind);
+			if (result.index != NONE)
+				break;
+			entry = animation_weapon_type_iterator_halo2_next(&iterator, &iterator_mode, &iterator_weapon_class,
+				&iterator_weapon_type);
+		}
+	}
+	return result;
+}
+
+/* K animation_graph_get_initial_transform (@retail 0x1dd8f0): the root's
+stored first frame (its rotation unpacked and normalized: exactly, where
+the Xbox estimates); the identity and FALSE without one */
+boolean animation_graph_halo2_initial_transform(
+	struct animation_graph_halo2 *graph,
+	struct animation_in_graph_halo2 animation_id,
+	struct animation_orientation_halo2 *out)
+{
+	struct animation_graph_halo2 *clip_graph;
+	struct animation_halo2 *animation;
+	struct animation_first_frame_halo2 *first_frame;
+
+	memset(out, 0, sizeof(*out));
+	out->rotation.w = 1.0f;
+	out->scale = 1.0f;
+	animation_graph_halo2_resolve_clip(graph, animation_id, &clip_graph, &animation);
+	if (!animation || animation->first_frame_index == NONE || !clip_graph ||
+		!(first_frame = TAG_BLOCK_HALO2_GET(&clip_graph->first_frames, animation->first_frame_index,
+			struct animation_first_frame_halo2)))
+	{
+		return FALSE;
+	}
+	{
+		real q[4], n;
+		long i;
+
+		for (i = 0; i < 4; i++)
+			q[i] = (real)first_frame->rotation[i];
+		n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+		n = n > 0.0f ? (real)(1.0 / sqrt(n)) : 0.0f;
+		out->rotation.i = q[0] * n;
+		out->rotation.j = q[1] * n;
+		out->rotation.k = q[2] * n;
+		out->rotation.w = q[3] * n;
+	}
+	out->position = first_frame->position;
+	out->scale = first_frame->scale;
+	return TRUE;
+}
+
+/* K animation_graph_get_aiming_screen (@retail 0x1daf30). (Kirk's requests
+the clip's variants first: ours reads a clip when its bytes are wanted) */
+struct animation_blend_screen_halo2 const *animation_graph_halo2_get_aiming_screen(
+	struct animation_graph_halo2 *graph,
+	struct animation_in_graph_halo2 animation_id)
+{
+	struct animation_graph_halo2 *clip_graph;
+	struct animation_halo2 *animation;
+
+	if (!graph || animation_id.index == NONE)
+		return NULL;
+	animation_graph_halo2_resolve_clip(graph, animation_id, &clip_graph, &animation);
+	if (!clip_graph || !animation || animation->blend_screen == NONE)
+		return NULL;
+	return TAG_BLOCK_HALO2_GET(&clip_graph->blend_screens, animation->blend_screen, struct animation_blend_screen_halo2);
 }
 
 /* K sorted_array_find_by_key (sorted_array.cpp @retail 0x1dd560) */

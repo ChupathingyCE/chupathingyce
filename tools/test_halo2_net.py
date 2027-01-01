@@ -376,6 +376,55 @@ def test_two_players_walk_on_the_lab(tmp_path, loss):
     assert remote and int(remote.group(1)) > PEER_TICKS // 2, report
 
 
+HOST_FIRE = "40 1.5367 -0.6 0 0 0 0;60 1.5367 -0.6 0 0 0x10000 1;200 1.5367 -0.6 0 0 0 0"
+PARTICLES_BORN = re.compile(r"halo2 particles: (\d+) born")
+
+
+def test_particles_stay_off_the_synchronous_game(tmp_path):
+    """The host fires the SMG and both machines play the shots' effects. The
+    particles draw only from each machine's own seed (K g_random_seeds'
+    local seed; HALO_H2_ENGINE_LOCAL_SEED, a test-only fixed seed, gives the
+    two machines different ones), never from the shared seed, so the
+    particles differ between the machines while the game's state stays the
+    same tick for tick."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 0x5A).randrange(20000, 60000, 256)
+    trace = {"HALO_H2_ENGINE_PARTICLE_TRACE": "1"}
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, 0,
+                             dict(trace, HALO_H2_ENGINE_INPUT=HOST_FIRE, HALO_H2_ENGINE_LOCAL_SEED="0x1111"))
+    peer = None
+    try:
+        time.sleep(1.0)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS, 0,
+                                 dict(trace, HALO_H2_ENGINE_LOCAL_SEED="0x2222"))
+        for process in (peer, host):
+            process.wait(timeout=120)
+    finally:
+        for process in (host, peer):
+            if process and process.poll() is None:
+                process.kill()
+                process.wait()
+    host_text, peer_text = host_log.read_text(errors="replace"), peer_log.read_text(errors="replace")
+    report = "--- host\n%s\n--- peer\n%s" % (host_text[-3000:], peer_text[-3000:])
+    assert host.returncode == 0 and peer.returncode == 0, report
+    assert "OUT OF SYNC" not in peer_text, report
+    hosts, peers = positions(host_text), positions(peer_text)
+    assert len(hosts) == HOST_TICKS and len(peers) == PEER_TICKS, report
+    for tick in range(PEER_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+    # both machines made particles for the host's shots, and their own seeds
+    # put them in different places
+    for text in (host_text, peer_text):
+        born = PARTICLES_BORN.search(text)
+        assert born and int(born.group(1)) > 0, report
+    smoke = [[line.split("chupathingyce: ", 1)[-1] for line in text.splitlines() if "particles tick" in line and "muzzle_smoke" in line]
+             for text in (host_text, peer_text)]
+    assert smoke[0] and smoke[1] and smoke[0] != smoke[1], report
+
+
 def test_a_third_machine_joins_and_leaves_mid_game(tmp_path):
     """Two machines play; a third joins the session while the game runs,
     waits in it (a machine that comes late gets no saved game yet), and

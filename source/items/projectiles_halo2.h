@@ -39,6 +39,8 @@ here (ours, for the headless log and the tests) */
 void projectiles_halo2_statistics(long *shots, long *waiting);
 /* the hits so far on objects and on the level (ours, for the tests) */
 void projectiles_halo2_hit_counts(long *object_hits, long *level_hits);
+/* the impact effects and sounds the shots' hits started, for the tests */
+void projectiles_halo2_impact_counts(long *effects, long *sounds);
 
 #endif
 

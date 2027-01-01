@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "units/vehicles_halo2.h"
+#include "units/unit_animation_halo2.h"
 #include "items/weapons_halo2.h"
 #include "items/projectiles_halo2.h"
 #include "main/main_halo2.h"
@@ -377,6 +378,24 @@ boolean object_halo2_dispatch_update(
 	if (!header || header->type >= OBJECT_HALO2_TYPE_COUNT || !object_types_halo2[header->type].update)
 		return FALSE;
 	return object_types_halo2[header->type].update(object_index);
+}
+
+void object_halo2_dispatch_adjust_node_orientations(
+	long object_index,
+	unsigned long const *node_mask,
+	long node_count,
+	struct animation_orientation_halo2 *orientations)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+
+	if (!header)
+		return;
+	/* the unit's (K g_object_type_unit: unit_adjust_node_orientations
+	@retail 0x112070) for bipeds and vehicles; (the vehicle's own, K
+	vehicle_adjust_node_orientations, and the devices', K
+	device_adjust_node_orientations, are not here yet) */
+	if (header->type == _object_halo2_biped || header->type == _object_halo2_vehicle)
+		unit_animation_halo2_adjust_node_orientations(object_index, node_mask, node_count, orientations);
 }
 
 /* what the types set, for the headless log: scenery in the scenery map,

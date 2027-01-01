@@ -320,6 +320,172 @@ def sample_clip(data, sizes, clip_type, clip_nodes, frame_count, frame, interpol
     return past
 
 
+def _qblend(a, b, f):
+    """a toward b by f along the shorter arc, normalized (K quaternion_blend)"""
+    if a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0:
+        b = [-c for c in b]
+    return _normalize([(b[i] - a[i]) * f + a[i] for i in range(4)])
+
+
+def sample_overlay(data, sizes, clip_nodes, frame_count, frame, weight, pose, mask=None, blend_frame=None,
+                   blend_fraction=0.0):
+    """An overlay clip's animated block at frame, interpolated, laid over pose by weight (K's overlay, or the
+    weighted overlay below 0.9999); with blend_frame, the two frames mixed first by blend_fraction (K
+    animation_sample_clip_nodes' two frames). mask: a bool per pose node (None all)."""
+    if not weight > EPSILON:
+        return
+    static_flags, _, _, _, static_size, _, animated_size = sizes
+    if not animated_size:
+        return
+    count = min(clip_nodes, len(pose))
+    last = frame_count - 1
+
+    def frame_at(value, exact):
+        index = max(0, min(int(value), last))
+        fraction = value - index
+        if exact:
+            return index, max(0, min(index + 1, last)), fraction, True
+        if index == last:
+            return index, index, 0.0, False
+        if fraction < EPSILON:
+            return index, index + 1, 0.0, False
+        if fraction > NEARLY_ONE:
+            return index + 1, index + 1, 0.0, False
+        return index, index + 1, fraction, True
+
+    first = frame_at(frame, blend_frame is not None)
+    second = frame_at(blend_frame, True) if blend_frame is not None else None
+    block = data[static_size:static_size + animated_size]
+    flags_size = ((clip_nodes + 31) >> 3) & ~3
+    flags_at = static_size + animated_size + static_flags
+
+    def decode(s, at, component, channel):
+        s.frame, s.next, s.fraction = at[0], at[1], at[2]
+        if component == 0:
+            return s.rotation(channel, at[3] or blend_frame is not None)
+        if component == 1:
+            return s.translation(channel, at[3] or blend_frame is not None)
+        return s.scale(channel, at[3] or blend_frame is not None)
+
+    s = Sampler(block)
+    if s.codec == 0 or s.codec > 8:
+        return
+    full = weight > NEARLY_ONE
+    for component in range(3):
+        bits = _flags(data, flags_at + flags_size * component, ((count + 7) // 8) * 8)
+        channel = 0
+        for node in range(count):
+            if not bits[node]:
+                continue
+            if mask is not None and not mask[node]:
+                channel += 1
+                continue
+            value = decode(s, first, component, channel)
+            if second is not None:
+                other = decode(s, second, component, channel)
+                if component == 0:
+                    value = _qblend(value, other, blend_fraction)
+                elif component == 1:
+                    value = [(other[i] - value[i]) * blend_fraction + value[i] for i in range(3)]
+                else:
+                    value = (other - value) * blend_fraction + value
+            if component == 0:
+                if not full:
+                    identity = -1.0 if math.copysign(1.0, value[3]) < 0 else 1.0
+                    value = [value[0] * weight, value[1] * weight, value[2] * weight,
+                             (value[3] - identity) * weight + identity]
+                pose[node][0] = qmul(pose[node][0], value)
+            elif component == 1:
+                pose[node][1] = [pose[node][1][i] + value[i] * (1.0 if full else weight) for i in range(3)]
+            else:
+                pose[node][2] = pose[node][2] * (value if full else (value - 1.0) * weight + 1.0)
+            channel += 1
+
+
+def sample_aiming(data, sizes, clip_nodes, frame_count, screen, yaw, pitch, weight, pose, mask=None):
+    """An aiming grid's pose for a yaw (negative right) and pitch (negative down) in radians (K
+    animation_sample_aiming_screen). screen: (right_yaw_per_frame, left_yaw_per_frame, right_frames,
+    left_frames, down_pitch_per_frame, up_pitch_per_frame, down_frames, up_frames)."""
+    right_yaw, left_yaw, right, left, down_pitch, up_pitch, down, up = screen
+    columns = right + left + 1
+    per = right_yaw if yaw < 0 else left_yaw
+    yaw_frames = 0.0 if per < EPSILON else yaw / per
+    yaw_frame = right + max(-right, min(yaw_frames, left))
+    per = down_pitch if pitch < 0 else up_pitch
+    pitch_frames = 0.0 if per < EPSILON else pitch / per
+    pitch_frame = down + max(-down, min(pitch_frames, up))
+    lower = max(0.0, min(float(math.floor(pitch_frame)), float(down + up)))
+    upper = max(0.0, min(float(math.ceil(pitch_frame)), float(down + up)))
+    lower_frame, upper_frame = columns * lower + yaw_frame, columns * upper + yaw_frame
+    fraction = pitch_frame - lower
+    if fraction < EPSILON:
+        sample_overlay(data, sizes, clip_nodes, frame_count, lower_frame, weight, pose, mask)
+    elif upper - pitch_frame < EPSILON:
+        sample_overlay(data, sizes, clip_nodes, frame_count, upper_frame, weight, pose, mask)
+    else:
+        sample_overlay(data, sizes, clip_nodes, frame_count, lower_frame, weight, pose, mask, upper_frame, fraction)
+
+
+def sample_blended(data, sizes, clip_type, clip_nodes, frame_count, frame, interpolate, weight, pose, mask=None):
+    """A base clip blended into pose by weight (K's blend method: the sample without the parent
+    corrections, then each node toward it, the rotation along the shorter arc)"""
+    sampled = [[list(n[0]), list(n[1]), n[2]] for n in pose]
+    sample_clip(data, sizes, clip_type, clip_nodes, frame_count, frame, interpolate, sampled, None, (), mask)
+    for n, (have, want) in enumerate(zip(pose, sampled)):
+        if have == want:
+            continue
+        have[0] = _qblend(have[0], want[0], weight)
+        have[1] = [(want[1][i] - have[1][i]) * weight + have[1][i] for i in range(3)]
+        have[2] = (want[2] - have[2]) * weight + have[2]
+
+
+def blend_poses(previous, pose, weight, mask=None):
+    """K animation_blend_node_orientations: each node from the saved pose toward the new one by weight"""
+    for n, (old, new) in enumerate(zip(previous, pose)):
+        if mask is not None and not mask[n]:
+            continue
+        dot = sum(old[0][i] * new[0][i] for i in range(4))
+        w = -weight if dot < 0 else weight
+        q = [old[0][i] * (1.0 - weight) + new[0][i] * w for i in range(4)]
+        length = sum(c * c for c in q)
+        new[0] = [c / math.sqrt(length) for c in q] if length > 0 else [0.0, 0.0, 0.0, 1.0]
+        new[1] = [(new[1][i] - old[1][i]) * weight + old[1][i] for i in range(3)]
+        new[2] = (new[2] - old[2]) * weight + old[2]
+
+
+def blend_weight(progress, duration, curve):
+    """K animation_blend_get_weight over a counter's bytes"""
+    if not duration:
+        return 0.0
+    f = progress / max(float(duration), 1.0)
+    if curve == 1:
+        f = max(0.0, min(f * f * 3.0 - f * f * f * 2.0, 1.0))
+    elif curve == 2:
+        cube = f * f * f
+        f = max(0.0, min(cube * f * f * 6.0 - cube * f * 15.0 + cube * 10.0, 1.0))
+    elif curve == 3:
+        f = 1.0 - (f - 1.0) * (f - 1.0)
+    elif curve == 4:
+        f = 1.0 - (1.0 - f) ** 3
+    return max(0.0, min(f, 1.0))
+
+
+def blend_advance(counter):
+    """K animation_blend_counter_advance over (progress, duration, curve, flags)"""
+    progress, duration, curve, flags = counter
+    if not duration or flags & 2:
+        return counter
+    if flags & 1:
+        progress += 1
+        if progress >= duration:
+            progress, flags = duration, flags | 2
+    else:
+        progress -= 1
+        if progress <= 0:
+            progress, flags = 0, flags | 2
+    return (progress, duration, curve, flags)
+
+
 def samples(frame_count):
     """The harness's sample frames: (frame, interpolate)"""
     last = frame_count - 1

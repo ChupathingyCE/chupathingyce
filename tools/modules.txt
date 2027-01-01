@@ -1132,6 +1132,8 @@ source/dialogs/static_text_control.c                                decomp      
 source/dialogs/value_control.c                                      decomp            game
 source/editor/editor_stubs.c                                        decomp            game
 source/effects/effects_halo2.c                                      halo2/effects     game
+source/effects/material_effects_halo2.c                             halo2/effects     game
+source/effects/particles_halo2.c                                    halo2/effects     game
 source/effects/contrail_definitions.c                               decomp            game
 source/effects/contrails.c                                          decomp            game
 source/effects/decal_definitions.c                                  decomp            game
