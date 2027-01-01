@@ -265,6 +265,11 @@ struct game_engine_halo2_globals *game_engine_halo2_globals(void);
 boolean game_engine_halo2_is_active(void);
 /* K game_engine_is_round_active (@retail 0x15b2f0) */
 boolean game_engine_halo2_is_round_active(void);
+/* K game_engine_carrier_can_use_vehicles (game_engine_shared_rules.cpp
+@retail 0x159d80): the rules waive a carried objective's seat limits.
+Only capture the flag, assault and oddball bar the carrier, by their
+rules; those engines and their rules aren't here, so it is TRUE */
+boolean game_engine_halo2_carrier_can_use_vehicles(void);
 /* K game_engine_is_team_game (@retail 0x15eaf0) */
 boolean game_engine_halo2_is_team_game(void);
 /* K game_engine_is_opposing_team (game_allegiances.cpp): the game type's
