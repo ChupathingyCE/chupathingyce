@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_cache_halo2.h"
 #include "sound/sound_tags_halo2.h"
 #include "sound/sound_halo2.h"
+#include "sound/sound_mcc_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <xtl.h>
@@ -49,6 +50,10 @@ enum
 	/* (ours, until the voices come: K has 36 mono and 36 stereo voices
 	and 82 channels; a looping sound has at most this many tracks) */
 	SOUND_HALO2_MAXIMUM_VOICES = 8,
+	/* (ours) an MCC sound's PCM: a packet's frames, and the packets the
+	device holds at once (0.4 s at 48 kHz) */
+	SOUND_HALO2_PCM_PACKET_FRAMES = 4800,
+	SOUND_HALO2_PCM_PACKETS_HELD = 4,
 	/* K k_sound_milliseconds_per_second */
 	SOUND_HALO2_MILLISECONDS_PER_SECOND = 1000,
 };
@@ -60,6 +65,16 @@ enum
 	_sound_halo2_stream_no_chunks, /* the queue is empty, but the stream wasn't stopped */
 	_sound_halo2_stream_one_chunk,
 	_sound_halo2_stream_two_chunks,
+};
+
+/* (ours) where a voice's samples come from: the Xbox's, its ADPCM chunks
+from the sound cache straight to the device; MCC's, a permutation decoded
+to PCM (sound_mcc_halo2.c) and given to the device in packets. One mixer,
+the stream's format says which */
+enum
+{
+	_sound_halo2_source_xbox_adpcm,
+	_sound_halo2_source_mcc_pcm,
 };
 
 /* K e_sound_speaker_mode */
@@ -107,6 +122,13 @@ struct sound_halo2_voice
 	short next_chunk_index;
 	short previous_permutation;
 	unsigned long used_permutations;
+	long source;
+	/* (an MCC sound's: its first range's permutations, the one decoded and
+	the frames of it given to the device, the packets given) */
+	struct sound_mcc_halo2_range mcc_range;
+	struct sound_mcc_halo2_pcm pcm;
+	unsigned long pcm_position;
+	long pcm_packets;
 	struct sound_halo2_stream stream;
 };
 
@@ -157,12 +179,12 @@ another. (The console masks the shift to five bits: at 32 every draw
 resets; the host's shift is kept below 32 the same way) */
 static short sound_halo2_choose_unused_permutation(
 	struct sound_pitch_range_halo2 const *pitch_range,
+	long count,
 	unsigned long *used_mask,
 	short previous,
 	unsigned long *seed,
 	boolean mirror_skip_chance)
 {
-	long count = pitch_range->permutation_count;
 	long rejection_limit = count * 2;
 	long rejections = 0;
 	unsigned long all = ((1UL << (count & 31)) - 1) & 0xFFFFFFFFUL;
@@ -184,7 +206,8 @@ static short sound_halo2_choose_unused_permutation(
 		if (*used_mask & (1UL << index))
 			continue;
 		*used_mask |= 1UL << index;
-		permutation = sound_halo2_permutation(pitch_range, index);
+		/* (an MCC sound's skip chances aren't read yet: none) */
+		permutation = pitch_range ? sound_halo2_permutation(pitch_range, index) : NULL;
 		skip_chance = permutation ? permutation->skip_chance * (1.0f / SOUND_HALO2_MAXIMUM_SKIP_CHANCE) : 0.0f;
 		if (mirror_skip_chance && skip_chance >= SOUND_HALO2_MIRROR_SKIP_THRESHOLD)
 			skip_chance = 1.0f - skip_chance;
@@ -336,6 +359,7 @@ static void sound_halo2_stream_take_completions(
 a stream of the sound's channels and rate, in Xbox ADPCM */
 static boolean sound_halo2_stream_create(
 	struct sound_halo2_stream *stream,
+	long source,
 	long channels,
 	long rate)
 {
@@ -344,16 +368,28 @@ static boolean sound_halo2_stream_create(
 
 	memset(stream, 0, sizeof(*stream));
 	memset(&wave_format, 0, sizeof(wave_format));
-	wave_format.wfx.wFormatTag = WAVE_FORMAT_XBOX_ADPCM;
-	wave_format.wfx.wBitsPerSample = 4;
-	wave_format.wfx.nChannels = (WORD)channels;
-	wave_format.wfx.nBlockAlign = (WORD)(SOUND_HALO2_PACKED_BLOCK_BYTES * channels);
-	wave_format.wfx.nSamplesPerSec = (DWORD)rate;
-	wave_format.wfx.nAvgBytesPerSec = (DWORD)(rate / SOUND_HALO2_PACKED_BLOCK_SAMPLES * SOUND_HALO2_PACKED_BLOCK_BYTES * channels);
-	wave_format.wfx.cbSize = 2;
-	wave_format.wSamplesPerBlock = SOUND_HALO2_PACKED_BLOCK_SAMPLES;
+	if (source == _sound_halo2_source_mcc_pcm)
+	{
+		wave_format.wfx.wFormatTag = WAVE_FORMAT_PCM;
+		wave_format.wfx.wBitsPerSample = 16;
+		wave_format.wfx.nChannels = (WORD)channels;
+		wave_format.wfx.nBlockAlign = (WORD)(2 * channels);
+		wave_format.wfx.nSamplesPerSec = (DWORD)rate;
+		wave_format.wfx.nAvgBytesPerSec = (DWORD)(rate * 2 * channels);
+	}
+	else
+	{
+		wave_format.wfx.wFormatTag = WAVE_FORMAT_XBOX_ADPCM;
+		wave_format.wfx.wBitsPerSample = 4;
+		wave_format.wfx.nChannels = (WORD)channels;
+		wave_format.wfx.nBlockAlign = (WORD)(SOUND_HALO2_PACKED_BLOCK_BYTES * channels);
+		wave_format.wfx.nSamplesPerSec = (DWORD)rate;
+		wave_format.wfx.nAvgBytesPerSec = (DWORD)(rate / SOUND_HALO2_PACKED_BLOCK_SAMPLES * SOUND_HALO2_PACKED_BLOCK_BYTES * channels);
+		wave_format.wfx.cbSize = 2;
+		wave_format.wSamplesPerBlock = SOUND_HALO2_PACKED_BLOCK_SAMPLES;
+	}
 	memset(&description, 0, sizeof(description));
-	description.dwMaxAttachedPackets = SOUND_HALO2_STREAM_CHUNKS;
+	description.dwMaxAttachedPackets = source == _sound_halo2_source_mcc_pcm ? SOUND_HALO2_PCM_PACKETS_HELD : SOUND_HALO2_STREAM_CHUNKS;
 	description.lpwfxFormat = &wave_format.wfx;
 	description.lpfnCallback = sound_halo2_stream_callback;
 	description.lpvContext = stream;
@@ -404,7 +440,8 @@ static void sound_halo2_voice_queue_chunks(
 
 		if (!voice->permutation || voice->next_chunk_index >= voice->permutation->chunk_count)
 		{
-			short index = sound_halo2_choose_unused_permutation(voice->pitch_range, &voice->used_permutations,
+			short index = sound_halo2_choose_unused_permutation(voice->pitch_range, voice->pitch_range->permutation_count,
+				&voice->used_permutations,
 				voice->previous_permutation, &sound_halo2_system.seed, FALSE);
 
 			voice->permutation = sound_halo2_permutation(voice->pitch_range, index);
@@ -432,10 +469,58 @@ static void sound_halo2_voice_queue_chunks(
 	}
 }
 
+/* (ours) an MCC voice fed: the packets the device gave back counted, then
+packets of the decoded permutation while it holds fewer than four; at its
+end the loop's next permutation decoded (the device copies a PCM packet as
+it takes it, so the buffer can go) */
+static void sound_halo2_voice_feed_pcm(
+	struct sound_halo2_voice *voice)
+{
+	struct sound_halo2_stream *stream = &voice->stream;
+	long completed = __atomic_load_n(&stream->completed, __ATOMIC_ACQUIRE);
+
+	sound_halo2_system.chunks_finished += completed - stream->completed_taken;
+	stream->completed_taken = completed;
+	while (voice->pcm_packets - completed < SOUND_HALO2_PCM_PACKETS_HELD)
+	{
+		XMEDIAPACKET packet;
+		DWORD status;
+		unsigned long frames;
+
+		if (!voice->pcm.samples || voice->pcm_position >= voice->pcm.frames)
+		{
+			short index = sound_halo2_choose_unused_permutation(NULL, voice->mcc_range.permutation_count,
+				&voice->used_permutations, voice->previous_permutation, &sound_halo2_system.seed, FALSE);
+
+			if (voice->pcm.samples)
+				free(voice->pcm.samples);
+			voice->pcm_position = 0;
+			voice->previous_permutation = index;
+			if (!sound_mcc_halo2_permutation_decode(voice->definition_index, voice->mcc_range.first_permutation + index, &voice->pcm))
+				return;
+		}
+		if (IDirectSoundStream_GetStatus(stream->stream, &status) < 0 || !(status & XMO_STATUSF_ACCEPT_INPUT_DATA))
+			return;
+		frames = voice->pcm.frames - voice->pcm_position;
+		if (frames > SOUND_HALO2_PCM_PACKET_FRAMES)
+			frames = SOUND_HALO2_PCM_PACKET_FRAMES;
+		memset(&packet, 0, sizeof(packet));
+		packet.pvBuffer = voice->pcm.samples + voice->pcm_position * voice->pcm.channels;
+		packet.dwMaxSize = (DWORD)(frames * voice->pcm.channels * sizeof(short));
+		if (IDirectSoundStream_Process(stream->stream, &packet, NULL) < 0)
+			return;
+		voice->pcm_position += frames;
+		voice->pcm_packets++;
+		sound_halo2_system.packets_submitted++;
+	}
+}
+
 static void sound_halo2_voice_free(
 	struct sound_halo2_voice *voice)
 {
 	sound_halo2_stream_dispose(&voice->stream);
+	if (voice->pcm.samples)
+		free(voice->pcm.samples);
 	memset(voice, 0, sizeof(*voice));
 	voice->definition_index = NONE;
 }
@@ -451,8 +536,17 @@ static boolean sound_halo2_track_start(
 	real gain;
 	long i;
 
-	/* (a WMA loop comes with the WMA codec) */
-	if (!definition || !sound_halo2_definition_is_packed(definition))
+	struct sound_mcc_halo2_sound mcc_sound;
+	boolean mcc = sound_mcc_halo2_active();
+
+	if (mcc)
+	{
+		/* (MCC's: its own records, decoded to PCM) */
+		if (!sound_mcc_halo2_sound(track->loop_sound.index, &mcc_sound) || !mcc_sound.kind)
+			return FALSE;
+	}
+	/* (an Xbox map's WMA loop comes with the WMA codec) */
+	else if (!definition || !sound_halo2_definition_is_packed(definition))
 		return FALSE;
 	for (i = 0; i < SOUND_HALO2_MAXIMUM_VOICES && !voice; i++)
 	{
@@ -461,9 +555,26 @@ static boolean sound_halo2_track_start(
 	}
 	if (!voice)
 		return FALSE;
-	if (!sound_halo2_stream_create(&voice->stream, sound_halo2_channel_count(definition),
+	if (mcc)
+	{
+		memset(voice, 0, sizeof(*voice));
+		voice->source = _sound_halo2_source_mcc_pcm;
+		voice->previous_permutation = NONE;
+		if (!sound_mcc_halo2_range(track->loop_sound.index, 0, &voice->mcc_range) ||
+			!sound_halo2_stream_create(&voice->stream, voice->source, mcc_sound.channels, mcc_sound.rate))
+		{
+			memset(voice, 0, sizeof(*voice));
+			voice->definition_index = NONE;
+			return FALSE;
+		}
+		voice->definition_index = track->loop_sound.index;
+	}
+	else if (!sound_halo2_stream_create(&voice->stream, _sound_halo2_source_xbox_adpcm, sound_halo2_channel_count(definition),
 		sound_halo2_sample_rate(definition->sample_rate_index)))
 		return FALSE;
+	else
+	{
+	voice->source = _sound_halo2_source_xbox_adpcm;
 	voice->definition_index = track->loop_sound.index;
 	voice->definition = definition;
 	voice->pitch_range = sound_halo2_pitch_range(definition, 0);
@@ -474,6 +585,7 @@ static boolean sound_halo2_track_start(
 	{
 		sound_halo2_voice_free(voice);
 		return FALSE;
+	}
 	}
 	/* the track's gain, in decibels (K's level is in hundredths: the
 	device's); (the class's and the mix's levels come with the classes) */
@@ -621,6 +733,8 @@ void sound_halo2_system_reset_for_map(
 	sound_halo2_system.seed = game ? (unsigned long)game->options.initial_random_state : 0;
 	/* (ours: the cache reads from the map the game options name) */
 	sound_cache_halo2_set_map(game ? game->options.map_path : NULL);
+	/* (an MCC map's sounds_neutral.dat, beside it) */
+	sound_mcc_halo2_set_map(game ? game->options.map_path : NULL);
 	/* (the ambience, environments, listeners, the mix, the effects'
 	defaults, the impulses and the WMA output come with their systems) */
 }
@@ -642,6 +756,7 @@ void sound_halo2_system_fade_out_and_stop_all(
 	sound_halo2_system.background_index = NONE;
 	sound_cache_halo2_unload_map();
 	sound_cache_halo2_set_map(NULL);
+	sound_mcc_halo2_set_map(NULL);
 }
 
 void sound_halo2_update_locations(
@@ -679,6 +794,11 @@ void sound_halo2_system_update(
 
 			if (voice->definition_index == NONE)
 				continue;
+			if (voice->source == _sound_halo2_source_mcc_pcm)
+			{
+				sound_halo2_voice_feed_pcm(voice);
+				continue;
+			}
 			/* K sound_voices_update_chunks */
 			sound_halo2_stream_take_completions(&voice->stream);
 			sound_halo2_voice_queue_chunks(voice);

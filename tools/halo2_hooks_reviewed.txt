@@ -890,6 +890,7 @@ source/sound/sound_manager.c d2fa56191d6cdb40
 source/sound/sound_manager.c d7f0fa4ac325e61e
 source/sound/sound_manager.c f1dee2d9e1acbff7
 source/sound/sound_manager.c fb1a6ac53333e62f
+source/sound/sound_mcc_halo2.c f1dee2d9e1acbff7
 source/sound/sound_preferences.c f1dee2d9e1acbff7
 source/sound/sound_tags_halo2.c f1dee2d9e1acbff7
 source/structures/cluster_partitions_halo2.c f1dee2d9e1acbff7

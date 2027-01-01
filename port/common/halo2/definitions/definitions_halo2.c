@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files_halo2.h"
 #include "definitions_halo2.h"
+#include "../mcc/halo2_mcc.h"
 
 /* ---------- private code */
 
@@ -36,6 +37,10 @@ static boolean tag_memory_halo2_holds(
 	unsigned long long first = CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS;
 	unsigned long long end;
 
+	/* (an MCC map's tags read as MCC keeps them lie at their own addresses,
+	outside the slice: port/common/halo2/mcc) */
+	if (halo2_mcc_loaded() && size <= 0xFFFFFFFFULL && halo2_mcc_contains(address, (unsigned long long)size))
+		return TRUE;
 	if (!header || header->tag_memory_size <= 0)
 		return FALSE;
 	end = first + (unsigned long)header->tag_memory_size;
