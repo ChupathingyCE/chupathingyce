@@ -128,6 +128,9 @@ symbols in this file:
 #include "tag_files/tag_groups.h"
 #include "tag_files/files.h"
 #include "cache_files.h"
+#ifdef HALO_HALO2
+#include "cache_files_halo2.h"
+#endif
 #include "physical_memory_map.h"
 #include "sound_cache.h"
 #include "texture_cache.h"
@@ -1119,6 +1122,10 @@ long tag_loaded(
 	jz-k's halo-64 d3245ad */
 	if (!name)
 		return NONE;
+#ifdef HALO_HALO2
+	if (halo2_engine_active())
+		return cache_files_halo2_tag_loaded((unsigned long)group_tag, name);
+#endif
 
 	if (cache_file_globals.tags_loaded)
 	{
@@ -1312,6 +1319,11 @@ long tag_iterator_next(
 {
 	long result = NONE;
 
+#ifdef HALO_HALO2
+	/* (port) a Halo 2 map's tags (cache_files_halo2.c) */
+	if (halo2_engine_active())
+		return cache_files_halo2_tag_iterator_next(&iterator->absolute_index, (unsigned long)iterator->group_tag);
+#endif
 	while (iterator->absolute_index < cache_file_globals.tag_header->tag_count)
 	{
 		struct cache_file_tag_instance *tag_instance =
@@ -3387,6 +3399,16 @@ void *(tag_get)(
 	char returned_group[16]; HALO2({ boolean h2_rules_level(void); void *tag_empty_data(void); struct cache_file_tag_instance const *h2_instance; static int h2_logged; if (h2_rules_level() && cache_file_globals.tags_loaded && ((short)tag_index < 0 || (short)tag_index >= cache_file_globals.tag_header->tag_count || !(h2_instance = cache_get_tag_instance(tag_index))->base_address || (h2_instance->group_tag != group_tag && h2_instance->parent_group_tags[0] != group_tag && h2_instance->parent_group_tags[1] != group_tag))) { if (h2_logged++ < 8) error(_error_silent, "tag_get: %08lx is no %.4s tag on this Halo 2 level: the empty data", (unsigned long)tag_index, (char const *)&group_tag); return tag_empty_data(); } })
 	struct cache_file_tag_instance *tag_instance;
 
+#ifdef HALO_HALO2
+	/* (port) a Halo 2 map's tags (cache_files_halo2.c): one that is not
+	there reads as the empty tag, as below */
+	if (halo2_engine_active())
+	{
+		void *halo2_data = cache_files_halo2_tag_get((unsigned long)group_tag, tag_index);
+
+		return halo2_data ? halo2_data : tag_empty_data();
+	}
+#endif
 	/* port: a reference that names no tag (NONE, an empty tag reference)
 	read as a tag: which group was asked for and where from, once for each
 	group and caller in a map, in a release build too (its asserts below say
@@ -3464,6 +3486,10 @@ boolean tag_index_is_group(
 	short absolute_index = (short)tag_index;
 	struct cache_file_tag_instance *tag_instance;
 
+#ifdef HALO_HALO2
+	if (halo2_engine_active())
+		return cache_files_halo2_tag_is_group(tag_index, (unsigned long)group_tag);
+#endif
 	if (tag_index == NONE || !cache_file_globals.tags_loaded || !global_tag_instances ||
 		absolute_index < 0 || absolute_index >= cache_file_globals.tag_header->tag_count)
 	{
@@ -3507,12 +3533,20 @@ long tag_index_holding_address(
 char *tag_get_name(
 	long tag_index)
 {
+#ifdef HALO_HALO2
+	if (halo2_engine_active())
+		return (char *)cache_files_halo2_tag_name(tag_index);
+#endif
 	return xbox_pointer(cache_get_tag_instance(tag_index)->name);
 }
 
 unsigned long tag_get_group_tag(
 	long tag_index)
 {
+#ifdef HALO_HALO2
+	if (halo2_engine_active())
+		return cache_files_halo2_tag_group(tag_index);
+#endif
 	return cache_get_tag_instance(tag_index)->group_tag;
 }
 
