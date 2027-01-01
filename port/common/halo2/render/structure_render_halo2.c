@@ -527,7 +527,7 @@ static void structure_render_halo2_parts(
 	real const *camera_position,
 	struct structure_render_halo2_statistics *statistics)
 {
-	boolean counted = mode == _render_mode_halo2_lightmap && draw != _structure_draw_halo2_depth;
+	boolean counted = mode != _render_mode_halo2_offscreen && draw != _structure_draw_halo2_depth;
 	long cluster_index;
 
 	for (cluster_index = 0; cluster_index < bsp->clusters.count; cluster_index++)
@@ -597,6 +597,26 @@ void structure_render_halo2_draw(
 	shaders_halo2_reset();
 	if (structure_render_halo2_objects_on())
 		object_render_halo2_draw(camera_position, _render_mode_halo2_lightmap, FALSE, statistics);
+}
+
+/* K render_mode_draw_configured for a later mode of render_view_passes
+(the fog mode after the sky, the transparent mode): the structure's parts
+with the mode's passes, then the objects' */
+void structure_render_halo2_draw_mode(
+	real const *camera_position,
+	long mode,
+	struct structure_render_halo2_statistics *statistics)
+{
+	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
+
+	memset(statistics, 0, sizeof(*statistics));
+	if (!bsp || structure_render_halo2_flat())
+		return;
+	structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, mode, camera_position, statistics);
+	shaders_halo2_reset();
+	if (structure_render_halo2_objects_on())
+		object_render_halo2_draw(camera_position, mode, FALSE, statistics);
+	shaders_halo2_reset();
 }
 
 #endif

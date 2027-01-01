@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "units/units_halo2.h"
+#include "items/weapons_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
@@ -141,6 +142,7 @@ struct players_halo2_input_line
 	real yaw, pitch, forward, left;
 	unsigned long buttons;
 	real fire;
+	unsigned long flags;             /* the interaction flags (use held ...) */
 };
 
 /* ---------- globals */
@@ -769,8 +771,195 @@ static boolean players_halo2_input_parse_line(
 	line->forward = (real)strtod(p, &end); p = end;
 	line->left = (real)strtod(p, &end); p = end;
 	line->buttons = strtoul(p, &end, 0); p = end;
-	line->fire = (real)strtod(p, &end);
+	line->fire = (real)strtod(p, &end); p = end;
+	line->flags = strtoul(p, &end, 0);
 	return TRUE;
+}
+
+/* K k_item_touch_distance (player_interaction.cpp) */
+#define PLAYER_HALO2_ITEM_TOUCH_DISTANCE 0.3f
+
+/* an object's bounding sphere (ours until K object_refresh_nodes_and_bounds:
+the definition's offset turned by the object's axes, its cull radius
+scaled) */
+static void player_halo2_object_bounds(
+	long object_index,
+	real_point3d *center,
+	real *radius)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	real_vector3d left;
+
+	object_halo2_world_position(object_index, center);
+	*radius = 0.0f;
+	if (!definition)
+		return;
+	left.i = object->up.j * object->forward.k - object->up.k * object->forward.j;
+	left.j = object->up.k * object->forward.i - object->up.i * object->forward.k;
+	left.k = object->up.i * object->forward.j - object->up.j * object->forward.i;
+	center->x += (object->forward.i * definition->bounding_offset.x + left.i * definition->bounding_offset.y +
+		object->up.i * definition->bounding_offset.z) * object->scale;
+	center->y += (object->forward.j * definition->bounding_offset.x + left.j * definition->bounding_offset.y +
+		object->up.j * definition->bounding_offset.z) * object->scale;
+	center->z += (object->forward.k * definition->bounding_offset.x + left.k * definition->bounding_offset.y +
+		object->up.k * definition->bounding_offset.z) * object->scale;
+	*radius = definition->cull_radius * object->scale;
+}
+
+/* is the loose object within the player's unit's reach (its bounds plus the
+touch distance: K player_touch_item's test) */
+static boolean player_halo2_within_reach(
+	long unit_index,
+	long object_index)
+{
+	real_point3d unit_center, center;
+	real unit_radius, radius, dx, dy, dz, reach;
+
+	player_halo2_object_bounds(unit_index, &unit_center, &unit_radius);
+	player_halo2_object_bounds(object_index, &center, &radius);
+	dx = center.x - unit_center.x;
+	dy = center.y - unit_center.y;
+	dz = center.z - unit_center.z;
+	reach = unit_radius + PLAYER_HALO2_ITEM_TOUCH_DISTANCE;
+	return dy * dy + dx * dx + dz * dz < reach * reach;
+}
+
+/* a loose weapon in reach that the player's unit could take, the nearest
+first (ours until K player_find_interaction_target @retail 0x151110 and
+its weapon candidates, player_interaction_consider_weapon @retail 0x151780,
+which score the aim too) */
+static long player_halo2_interaction_weapon(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	long index, best = NONE;
+	real best_distance = 0.0f;
+
+	if (!player || player->unit_index == NONE || !objects_halo2_globals.headers)
+		return NONE;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct weapon_halo2 const *weapon = weapon_halo2_get(index);
+		boolean options[UNIT_HALO2_PICKUP_OPTION_COUNT];
+		real_point3d a, b;
+		real distance;
+
+		if (!weapon || weapon->item.object.parent_index != NONE || weapon->item.item.unit_index != NONE ||
+			(object_halo2_header_get(index)->flags & OBJECT_HALO2_HEADER_PENDING_DELETION) ||
+			!player_halo2_within_reach(player->unit_index, index) ||
+			!unit_halo2_get_weapon_pickup_options(player->unit_index, index, options))
+		{
+			continue;
+		}
+		object_halo2_world_position(index, &a);
+		object_halo2_world_position(player->unit_index, &b);
+		distance = (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z);
+		if (best == NONE || distance < best_distance)
+		{
+			best = index;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
+/* K player_interaction_pick_up_weapon (player_interaction.cpp @retail
+0x151940): a loose weapon added to or replacing the hand's, as the unit's
+pickup request does it (K unit_pickup_request's end, unit_give_weapon) */
+static boolean player_halo2_pick_up_weapon(
+	long player_index,
+	boolean primary,
+	long weapon_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	struct weapon_halo2 const *weapon = weapon_halo2_get(weapon_index);
+	boolean options[UNIT_HALO2_PICKUP_OPTION_COUNT];
+	short mode;
+
+	if (!player || !weapon || weapon->item.item.unit_index != NONE ||
+		!unit_halo2_get_weapon_pickup_options(player->unit_index, weapon_index, options))
+		return FALSE;
+	if (primary)
+	{
+		if (options[_unit_halo2_pickup_add_primary])
+			mode = _unit_halo2_give_weapon_primary;
+		else if (options[_unit_halo2_pickup_replace_primary])
+			mode = _unit_halo2_give_weapon_replace_primary;
+		else
+			return FALSE;
+	}
+	else
+	{
+		if (options[_unit_halo2_pickup_add_offhand])
+			mode = _unit_halo2_give_weapon_offhand;
+		else if (options[_unit_halo2_pickup_replace_offhand])
+			mode = _unit_halo2_give_weapon_replace_offhand;
+		else
+			return FALSE;
+	}
+	return unit_halo2_give_weapon(player->unit_index, weapon_index, mode);
+}
+
+/* K player_can_auto_pick_up_weapon (player_interaction.cpp @retail
+0x150dd0): a unit with no weapon; outside multiplayer one with a free slot
+too. (The campaign's free slot and dual wield test come with campaign) */
+static boolean player_halo2_can_auto_pick_up_weapon(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+
+	return unit_halo2_find_next_weapon_slot(player->unit_index, NONE, 0) == NONE;
+}
+
+/* K player_touch_item (player_interaction.cpp @retail 0x150e30), the parts
+that exist: an item in reach (not attached, not one the unit just
+dropped); the automatic pickup of a weapon as the primary when the unit
+carries none. (Taking ammunition from a weapon, grenades, power-ups, the
+HUD's messages and the game engine's cleanup timer come with their
+systems) */
+static void player_halo2_touch_item(
+	long player_index,
+	long object_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	struct item_halo2 const *item = item_halo2_get(object_index);
+	boolean options[UNIT_HALO2_PICKUP_OPTION_COUNT];
+
+	if (!player || player->unit_index == NONE || !item)
+		return;
+	if (item->object.parent_index != NONE || item->item.ignore_object_index == player->unit_index)
+		return;
+	if (!player_halo2_within_reach(player->unit_index, object_index))
+		return;
+	if (weapon_halo2_get(object_index) && unit_halo2_get_weapon_pickup_options(player->unit_index, object_index, options) &&
+		options[_unit_halo2_pickup_add_primary] && player_halo2_can_auto_pick_up_weapon(player_index))
+	{
+		unit_halo2_give_weapon(player->unit_index, object_index, _unit_halo2_give_weapon_primary);
+	}
+}
+
+/* K player_touch_nearby_items (player_interaction.cpp @retail 0x1508e0):
+the items in reach of a unit without a parent. (The search by radius
+through the partitions comes with them: every loose item is tried) */
+static void player_halo2_touch_nearby_items(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	long index;
+
+	if (!player || player->unit_index == NONE || object_halo2_get(player->unit_index)->parent_index != NONE ||
+		!objects_halo2_globals.headers)
+		return;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(index);
+
+		if ((OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_ITEM_MASK) && !(header->flags & OBJECT_HALO2_HEADER_PENDING_DELETION))
+			player_halo2_touch_item(player_index, index);
+	}
 }
 
 /* ---------- public code */
@@ -1024,6 +1213,8 @@ boolean player_halo2_spawn_unit(
 	if (unit_index == NONE)
 		return FALSE;
 	player_halo2_set_unit(player_index, unit_index);
+	if (game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		game_engine_items_halo2_give_starting_equipment(unit_index);
 	game_engine_items_halo2_player_spawned(player_index, location_index, unit_index);
 	memset(player->effect_timers, 0, sizeof(player->effect_timers));
 	player->sprint_ticks = 0;
@@ -1178,7 +1369,41 @@ void players_halo2_update_spawns_and_actions(
 		}
 		player_halo2_action_update_latches(index, &current);
 		player_halo2_apply_unit_controls(index, player->unit_index, &current);
+		/* K player_perform_action_requests (@retail 0x14f820), the pickups:
+		holding use takes a weapon as the primary, holding switch as the
+		offhand. (Flipping vehicles, using the target, the weapon view and
+		dropping the offhand on release come with their systems) */
+		if ((current.flags >> _player_halo2_interaction_use_held_bit) & 1)
+		{
+			long weapon_index = player_halo2_interaction_weapon(index);
+
+			if (weapon_index != NONE && player_halo2_pick_up_weapon(index, TRUE, weapon_index))
+				player->flags |= 1U << _player_halo2_use_consumed_bit;
+		}
+		if ((current.flags >> _player_halo2_interaction_switch_held_bit) & 1)
+		{
+			long weapon_index = player_halo2_interaction_weapon(index);
+
+			if (weapon_index != NONE && player_halo2_pick_up_weapon(index, FALSE, weapon_index))
+				player->flags |= 1U << _player_halo2_switch_consumed_bit;
+		}
 	}
+}
+
+/* K players_late_update (player_lifecycle.cpp @retail 0x14d8b0), the part
+that exists: each player's pickups by touch. (The timed effects, BSP
+switches, hints, the kill for a unit outside the world and teleporter
+blocking come with their systems) */
+void players_halo2_late_update(
+	void)
+{
+	struct data_halo2_array *players = players_halo2_array();
+	long index;
+
+	if (!players || !players->valid)
+		return;
+	for (index = data_halo2_next_index(players, NONE); index != NONE; index = data_halo2_next_index(players, index))
+		player_halo2_touch_nearby_items(index);
 }
 
 boolean players_halo2_input_open(
@@ -1259,6 +1484,7 @@ void players_halo2_input_update(
 			state->movement_j = line->left;
 			state->action_buttons = line->buttons;
 			state->main_fire_pressure = line->fire;
+			state->interaction_flags = (short)line->flags;
 			if (++players_halo2_input.line_tick >= line->ticks)
 			{
 				players_halo2_input.line_tick = 0;
@@ -1270,6 +1496,7 @@ void players_halo2_input_update(
 			state->movement_i = state->movement_j = 0.0f;
 			state->action_buttons = 0;
 			state->main_fire_pressure = 0.0f;
+			state->interaction_flags = 0;
 		}
 	}
 }
@@ -1409,6 +1636,29 @@ void players_halo2_describe(
 				biped->unit.object.linear_velocity.k, biped->unit.object.forward.i, biped->unit.object.forward.j,
 				(int)biped->physics_mode, ((biped->biped_flags >> 0) & 1) ? "airborne" : "grounded", (int)biped->airborne_ticks,
 				biped->walker.normal.i, biped->walker.normal.j, biped->walker.normal.k);
+		}
+		if (unit)
+		{
+			long slot;
+
+			print("halo2 engine: %s: player %08lx's weapons: %08lx %08lx %08lx %08lx, primary %d, desired %d, offhand %d, grenades %d %d",
+				when, (unsigned long)index, (unsigned long)unit->weapon_object_indices[0],
+				(unsigned long)unit->weapon_object_indices[1], (unsigned long)unit->weapon_object_indices[2],
+				(unsigned long)unit->weapon_object_indices[3], (int)unit->primary_weapon_slot, (int)unit->desired_primary_slot,
+				(int)unit->secondary_weapon_slot, (int)unit->grenade_counts[0], (int)unit->grenade_counts[1]);
+			for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT; slot++)
+			{
+				long weapon_index = unit->weapon_object_indices[slot];
+				short loaded = 0, unloaded = 0;
+
+				if (weapon_index == NONE)
+					continue;
+				weapon_halo2_rounds(weapon_index, 0, &loaded, &unloaded);
+				print("halo2 engine: %s: player %08lx's weapon %ld: %08lx tag %08lx, parent %08lx, rounds %d %d", when,
+					(unsigned long)index, slot, (unsigned long)weapon_index,
+					(unsigned long)object_halo2_get(weapon_index)->definition_index,
+					(unsigned long)object_halo2_get(weapon_index)->parent_index, (int)loaded, (int)unloaded);
+			}
 		}
 		if (control)
 		{

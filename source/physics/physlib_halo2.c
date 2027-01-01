@@ -996,4 +996,14 @@ void physlib_halo2_wake_all(
 	}
 }
 
+/* the object a body the seam's queries hit belongs to (their user is the
+component's index; the level's is none): NONE for the level */
+long physlib_halo2_component_object(
+	unsigned int user)
+{
+	struct physlib_halo2_component const *component = physlib_halo2_component_get((long)user);
+
+	return component ? component->object_index : NONE;
+}
+
 #endif

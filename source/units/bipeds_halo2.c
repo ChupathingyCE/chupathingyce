@@ -37,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "physics/physlib_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
+#include "../../port/common/halo2/mcc/halo2_mcc.h"
 #include "../../port/common/halo2/physics/physics_halo2.h"
 
 #include <math.h>
@@ -78,6 +79,11 @@ enum
 	/* K s_physics_capsule_element: radius, then the two ends */
 	BIPED_HALO2_PILL_RADIUS_OFFSET = 0x2C,
 	BIPED_HALO2_PILL_ENDS_OFFSET = 0x30,
+	/* MCC's (halo2_mcc_layouts.inc, the pills 0x50 -> 0x70): the same
+	element with its Havok header grown, the radius and the ends 0xC on */
+	BIPED_HALO2_MCC_PILL_SIZE = 0x70,
+	BIPED_HALO2_MCC_PILL_RADIUS_OFFSET = 0x38,
+	BIPED_HALO2_MCC_PILL_ENDS_OFFSET = 0x40,
 	/* K physlib_component_body_creation.cpp: mean velocity motion */
 	BIPED_HALO2_MOTION_MEAN_VELOCITY = 5,
 	/* K landing kinds */
@@ -546,19 +552,24 @@ boolean biped_halo2_character_shape(
 	struct biped_definition_halo2 const *definition = biped ? biped_halo2_definition(biped) : NULL;
 	struct biped_physics_halo2 const *physics;
 	unsigned char const *pill;
-	long index;
+	long index, radius_offset, ends_offset;
+	boolean mcc;
 
 	if (!definition)
 		return FALSE;
 	physics = &definition->biped.physics;
 	/* K character_physics_get_living_shape: entry 0 standing, 1 crouched */
 	index = ((biped->unit.state_flags >> _unit_halo2_crouching_bit) & 1) && physics->pill_shapes.count > 1 ? 1 : 0;
-	pill = tag_block_halo2_element(&physics->pill_shapes, index, BIPED_PHYSICS_HALO2_PILL_SIZE);
+	mcc = halo2_mcc_loaded();
+	pill = tag_block_halo2_element(&physics->pill_shapes, index,
+		mcc ? BIPED_HALO2_MCC_PILL_SIZE : BIPED_PHYSICS_HALO2_PILL_SIZE);
 	if (!pill)
 		return FALSE;
-	memcpy(radius, pill + BIPED_HALO2_PILL_RADIUS_OFFSET, sizeof(*radius));
-	memcpy(a, pill + BIPED_HALO2_PILL_ENDS_OFFSET, 3 * sizeof(float));
-	memcpy(b, pill + BIPED_HALO2_PILL_ENDS_OFFSET + 0x10, 3 * sizeof(float));
+	radius_offset = mcc ? BIPED_HALO2_MCC_PILL_RADIUS_OFFSET : BIPED_HALO2_PILL_RADIUS_OFFSET;
+	ends_offset = mcc ? BIPED_HALO2_MCC_PILL_ENDS_OFFSET : BIPED_HALO2_PILL_ENDS_OFFSET;
+	memcpy(radius, pill + radius_offset, sizeof(*radius));
+	memcpy(a, pill + ends_offset, 3 * sizeof(float));
+	memcpy(b, pill + ends_offset + 0x10, 3 * sizeof(float));
 	*mass = physics->mass;
 	return TRUE;
 }

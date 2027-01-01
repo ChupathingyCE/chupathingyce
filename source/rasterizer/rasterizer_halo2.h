@@ -28,6 +28,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 enum
 {
 	RASTERIZER_HALO2_CONSTANT_VIEW = -96, /* 12 rows, the projection first */
+	/* K k_fog_first_register, k_fog_register_count (fullscreen_passes.cpp) */
+	RASTERIZER_HALO2_CONSTANT_FOG = -84,
+	RASTERIZER_HALO2_FOG_REGISTER_COUNT = 6,
 	RASTERIZER_HALO2_CONSTANT_COMPRESSION = 74, /* 3 rows */
 };
 
@@ -54,6 +57,8 @@ boolean rasterizer_halo2_initialize(void);
 void rasterizer_halo2_dispose(void);
 /* the screen's size the device draws at (the Xbox's 480 lines) */
 void rasterizer_halo2_screen_size(long *width, long *height);
+/* K frame_apply_parameters' gamma ramp */
+void rasterizer_halo2_gamma_set(real gamma);
 /* a frame begun (the back buffer and depth cleared to color) and ended
 (presented) */
 void rasterizer_halo2_frame_begin(unsigned long clear_color);
@@ -64,6 +69,8 @@ void rasterizer_halo2_view_begin(struct rasterizer_halo2_camera const *camera);
 /* the view's pixels per world unit one unit ahead, up the screen (K
 s_view_projection_matrices::screen_scale_y) */
 real rasterizer_halo2_screen_scale_y(void);
+/* K g_frame_buffer_depth_surface: the back buffer's depth */
+struct D3DSurface *rasterizer_halo2_frame_buffer_depth(void);
 /* K the offscreen mode's target: drawn into between begin and end, then
 read by later passes (K _engine_texture_offscreen) */
 boolean rasterizer_halo2_offscreen_begin(void);

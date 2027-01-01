@@ -53,6 +53,8 @@ void physlib_halo2_statistics(long *components, long *bodies, long *moving, long
 /* (ours, a headless option) every moving body raised by lift (world units)
 and woken */
 void physlib_halo2_wake_all(float lift);
+/* the object of a hit body's user (struct halo2_physics_hit), NONE for the level */
+long physlib_halo2_component_object(unsigned int user);
 
 #endif
 

@@ -55,6 +55,9 @@ long render_model_halo2_draw_parts(long render_model_index, real_matrix4x3 const
 /* K sky_model_render: the view's sky model behind the structure (the
 parts drawn) */
 long sky_halo2_draw(real const *camera_position, real far_distance);
+/* K cluster_get_sky: TRUE if the camera's sky has a model; its clear color
+if it gives one */
+boolean sky_halo2_view_sky(real *clear_color, boolean *has_clear_color);
 
 /* ---------- prototypes/BITMAPS_HALO2.C */
 
@@ -100,8 +103,13 @@ the frame camera's forward, for the passes' vectors */
 void shaders_halo2_lighting_set(struct shader_lighting_halo2 const *lighting);
 void shaders_halo2_lighting_default(struct shader_lighting_halo2 *lighting);
 void shaders_halo2_camera_forward_set(real const *forward);
+/* K g_frame_storage's fog record, for the passes' fog inputs */
+void shaders_halo2_fog_set(struct fog_state_halo2 const *fog);
 real const *shaders_halo2_camera_forward_get(void);
 void shaders_halo2_statistics(long *programs, long *failures);
+/* K vertex_shader_select_global_variant: one of the render globals' vertex
+shaders (e_global_vertex_shader) for immediate vertices; its tag index */
+boolean shaders_halo2_global_vertex_shader_select(long slot, long mode, long variant_index, long *tag_out);
 /* K shader_state_reset: the current pass's closing render states, and no
 pass current */
 void shaders_halo2_reset(void);
@@ -156,6 +164,76 @@ struct structure_render_halo2_statistics
 /* the loaded structure's clusters drawn (the view's constants set), and in
 each mode the objects after them */
 void structure_render_halo2_draw(real const *camera_position, struct structure_render_halo2_statistics *statistics);
+/* a later mode's passes (fog, transparent): the structure's, then the
+objects' */
+void structure_render_halo2_draw_mode(real const *camera_position, long mode,
+	struct structure_render_halo2_statistics *statistics);
+
+/* ---------- prototypes/FOG_HALO2.C */
+
+/* K fog_state_compute_for_view: the view's fog from the clusters near the
+camera, the plane fog and the sky (has_sky: the camera's sky has a model) */
+void fog_halo2_compute_for_view(long cluster_index, struct fog_state_halo2 *fog, real const *position,
+	real const *view_direction, boolean has_sky, boolean enabled);
+/* K g_fog_gamma_weight and g_fog_gamma, the last view's */
+void fog_halo2_gamma_get(real *weight, real *gamma);
+/* K fog_set_shader_constants: the fog's vertex shader rows and the
+device's fog color, for the view's camera */
+void fog_halo2_set_shader_constants(struct fog_state_halo2 const *settings, real const *position, real const *direction);
+/* K pack_color3f: x8r8g8b8 */
+unsigned long fog_halo2_pack_color3f(real const *color);
+void fog_halo2_dispose(void);
+/* K fog_layers_draw's choice: the screen pass the view's fog asks for */
+enum
+{
+	_fog_screen_pass_halo2_none = 0,
+	_fog_screen_pass_halo2_layers,
+	_fog_screen_pass_halo2_flat,
+};
+long fog_halo2_screen_pass(struct fog_state_halo2 const *fog);
+
+/* ---------- prototypes/FULLSCREEN_PASSES_HALO2.C */
+
+struct rasterizer_halo2_camera;
+
+/* K e_render_target (render_targets.h): the ones the screen passes use */
+enum
+{
+	_render_target_halo2_frame_buffer = 0,
+	_render_target_halo2_depth_as_color = 3,
+	_render_target_halo2_quarter_size_first = 7,
+	_render_target_halo2_quarter_size_second = 8,
+};
+/* K _blend_mode_off (render_state_set_blend_mode); NONE keeps the blend */
+enum
+{
+	_fullscreen_blend_halo2_off = 0,
+};
+/* K t_screen_quad_vertex: TRUE if it gives the attribute (0 the position,
+1-4 the textures' coordinates, 5 the plain ones) of a corner t (0..1 across
+bounds: left, right, top, bottom) */
+typedef boolean (*screen_quad_vertex_halo2)(long attribute, real const *bounds, real const *t, real *out, void const *context);
+
+/* the view the screen quads cover (its rectangle and clip distances) */
+void fullscreen_halo2_view_set(struct rasterizer_halo2_camera const *view);
+/* K surface_select_with_viewport */
+void fullscreen_halo2_target_select(long target, boolean use_depth);
+/* K texture_stage_bind_render_target */
+void fullscreen_halo2_bind_target(long stage, long target);
+/* K screen_quad_draw */
+void fullscreen_halo2_screen_quad_draw(boolean (*begin)(void const *context), real const *bounds,
+	screen_quad_vertex_halo2 vertex, void const *context);
+/* K screen_quad_draw_textures */
+void fullscreen_halo2_draw_textures(long target, long blend, unsigned long color_write, boolean use_depth,
+	boolean depth_write, real depth, real distortion, real scale, long count, boolean full_surface);
+/* K render_filter_bloom */
+void fullscreen_halo2_filter_bloom(real passes, real brightness_threshold, real strength, real falloff,
+	real brightness_weight, boolean blend, boolean discard_destination);
+/* K screen_effects_draw's bloom: drawn if strength > 0 */
+void fullscreen_halo2_bloom_draw(real strength, real threshold);
+/* the screen quads drawn so far (for the logs) */
+long fullscreen_halo2_draw_count(void);
+void fullscreen_halo2_dispose(void);
 
 /* ---------- prototypes/OBJECT_LIGHTING_HALO2.C */
 

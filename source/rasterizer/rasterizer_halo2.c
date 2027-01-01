@@ -56,6 +56,9 @@ static struct
 	D3DSurface *offscreen_surface;
 	D3DSurface *saved_target;
 	D3DSurface *saved_depth;
+	/* K g_frame_buffer_depth_surface: the back buffer's depth, kept (the
+	device's current one is another target's while that is drawn) */
+	D3DSurface *frame_buffer_depth;
 } rasterizer_halo2_globals;
 
 /* ---------- private code */
@@ -115,6 +118,12 @@ boolean rasterizer_halo2_initialize(
 			return FALSE;
 		rasterizer_halo2_globals.device_ours = TRUE;
 	}
+	/* K render_device_initialize (render_device.cpp): fog on, the vertex
+	programs' fog the factor */
+	D3DDevice_SetRenderState(D3DRS_FOGENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
+	if (!rasterizer_halo2_globals.frame_buffer_depth)
+		D3DDevice_GetDepthStencilSurface(&rasterizer_halo2_globals.frame_buffer_depth);
 	rasterizer_halo2_globals.initialized = TRUE;
 	return TRUE;
 }
@@ -128,6 +137,9 @@ void rasterizer_halo2_dispose(
 		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.offscreen_texture);
 	rasterizer_halo2_globals.offscreen_surface = NULL;
 	rasterizer_halo2_globals.offscreen_texture = NULL;
+	if (rasterizer_halo2_globals.frame_buffer_depth)
+		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.frame_buffer_depth);
+	rasterizer_halo2_globals.frame_buffer_depth = NULL;
 	if (rasterizer_halo2_globals.device_ours && global_d3d_device)
 	{
 		IDirect3DDevice8_Release(global_d3d_device);
@@ -161,6 +173,30 @@ void rasterizer_halo2_frame_end(
 	void)
 {
 	D3DDevice_Present(NULL, NULL, NULL, NULL);
+}
+
+void platform_log(char const *format, ...);
+
+/* K frame_apply_parameters' ramp (render_device.cpp @retail 0x12a50): each
+shade raised to gamma, the same on the three channels, for
+D3DDevice_SetGammaRamp. Not applied yet: our device has no gamma ramp
+(the game starts at 1 and sets none until the gamma changes, so a frame
+at gamma 1 is the Xbox's); logged once */
+void rasterizer_halo2_gamma_set(
+	real gamma)
+{
+	static boolean said;
+	unsigned char ramp[256];
+	long i;
+
+	for (i = 0; i < 256; i++)
+		ramp[i] = (unsigned char)(long)(pow(i * (1.0f / 255.0f), gamma) * 255.0f);
+	if (!said && gamma != 1.0f)
+	{
+		said = TRUE;
+		platform_log("halo2 engine: gamma %.3f (ramp 64 -> %d, 128 -> %d): not applied, the device has no gamma ramp yet",
+			gamma, (int)ramp[64], (int)ramp[128]);
+	}
 }
 
 /* the view's viewport, for a change of its depth range */
@@ -337,7 +373,7 @@ boolean rasterizer_halo2_offscreen_begin(
 		}
 	}
 	D3DDevice_GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &rasterizer_halo2_globals.saved_target);
-	D3DDevice_GetDepthStencilSurface(&rasterizer_halo2_globals.saved_depth);
+	rasterizer_halo2_globals.saved_depth = rasterizer_halo2_globals.frame_buffer_depth;
 	D3DDevice_SetRenderTarget(rasterizer_halo2_globals.offscreen_surface, rasterizer_halo2_globals.saved_depth);
 	D3DDevice_Clear(0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0);
 	return TRUE;
@@ -349,8 +385,6 @@ void rasterizer_halo2_offscreen_end(
 	D3DDevice_SetRenderTarget(rasterizer_halo2_globals.saved_target, rasterizer_halo2_globals.saved_depth);
 	if (rasterizer_halo2_globals.saved_target)
 		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.saved_target);
-	if (rasterizer_halo2_globals.saved_depth)
-		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.saved_depth);
 	rasterizer_halo2_globals.saved_target = NULL;
 	rasterizer_halo2_globals.saved_depth = NULL;
 }
@@ -374,6 +408,13 @@ void rasterizer_halo2_depth_range_set(
 	viewport.MinZ = minimum;
 	viewport.MaxZ = maximum;
 	D3DDevice_SetViewport(&viewport);
+}
+
+/* K g_frame_buffer_depth_surface: the back buffer's depth (not AddRef'd) */
+struct D3DSurface *rasterizer_halo2_frame_buffer_depth(
+	void)
+{
+	return rasterizer_halo2_globals.frame_buffer_depth;
 }
 
 real rasterizer_halo2_screen_scale_y(
