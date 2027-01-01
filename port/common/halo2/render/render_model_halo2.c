@@ -444,9 +444,11 @@ long render_model_halo2_object_nodes(
 visible entry with a model tag): a model's shown sections at a detail
 level, each part's passes for the mode with the entry's variant, drawn as
 strips; depth draws the first pass's program with no color (ours, as the
-structure's depth pass). The sections shown are each region's first
-permutation (K render_model_get_shown_sections with an object's default
-permutations) */
+structure's depth pass). The sections shown: K render_model_get_shown_sections
+(object_render_cache.cpp @retail 0x3e420), each region's permutation from
+the object's (clamped to the region's; NONE draws nothing there), or the
+first without them. (Ours: the object's current permutations, where K reads
+its drawing cache's copy of them) */
 long render_model_halo2_draw_parts(
 	long render_model_index,
 	real_matrix4x3 const *nodes,
@@ -454,7 +456,9 @@ long render_model_halo2_draw_parts(
 	long detail_level,
 	boolean depth,
 	long mode,
-	long variant_index)
+	long variant_index,
+	signed char const *permutations,
+	long permutation_count)
 {
 	struct render_model_tag_halo2 const *model = tag_get(RENDER_MODEL_TAG_HALO2, render_model_index);
 	static struct node_matrix_halo2 matrices[RENDER_MODEL_HALO2_MAXIMUM_NODES];
@@ -478,8 +482,17 @@ long render_model_halo2_draw_parts(
 		long section_index;
 		long part_index;
 
-		if (!region || region->permutations.count <= 0 ||
-			!(permutation = TAG_BLOCK_HALO2_GET(&region->permutations, 0, struct render_model_permutation_halo2)))
+		long permutation_index = permutations ? (region_index < permutation_count ? permutations[region_index] : NONE) : 0;
+
+		if (permutation_index != NONE && region && region->permutations.count > 0)
+		{
+			if (permutation_index < 0)
+				permutation_index = 0;
+			else if (permutation_index > region->permutations.count - 1)
+				permutation_index = region->permutations.count - 1;
+		}
+		if (permutation_index == NONE || !region || region->permutations.count <= 0 ||
+			!(permutation = TAG_BLOCK_HALO2_GET(&region->permutations, permutation_index, struct render_model_permutation_halo2)))
 		{
 			continue;
 		}

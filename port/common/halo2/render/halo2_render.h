@@ -52,9 +52,12 @@ long render_model_halo2_object_nodes(long object_index, long render_model_index,
 	real_matrix4x3 *nodes);
 /* K the view queue's model entries: the parts of a model's shown sections
 at a detail level drawn with their passes for mode and variant (depth: no
-color, the first pass's program); the parts drawn */
+color, the first pass's program); each region's section by permutations
+(the object's current looks, NONE hiding a region; NULL: each region's
+first, K render_model_get_shown_sections); the parts drawn */
 long render_model_halo2_draw_parts(long render_model_index, real_matrix4x3 const *nodes, long node_count,
-	long detail_level, boolean depth, long mode, long variant_index);
+	long detail_level, boolean depth, long mode, long variant_index, signed char const *permutations,
+	long permutation_count);
 /* K sky_model_render: the view's sky model behind the structure (the
 parts drawn) */
 long sky_halo2_draw(real const *camera_position, real far_distance);
