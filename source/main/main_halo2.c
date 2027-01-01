@@ -782,11 +782,11 @@ static long main_halo2_render_frames(
 	}
 	main_halo2_log("halo2 engine: drew %ld frames: %ld of %ld clusters, %ld of %ld parts (%ld triangles), passes %ld found "
 		"%ld missing, %ld textured, %ld vertex programs (%ld failed), %ld geometry blocks read (%ld bytes), %ld bitmaps read "
-		"(%ld bytes, %ld failed)", frames,
+		"(%ld bytes, %ld failed), %ld sky parts", frames,
 		statistics.clusters_linked, statistics.clusters, statistics.parts_drawn, statistics.parts, statistics.triangles,
 		statistics.passes_found, statistics.passes_missing, statistics.passes_textured, statistics.programs,
 		statistics.program_failures, statistics.geometry_reads, statistics.geometry_bytes, statistics.bitmap_reads,
-		statistics.bitmap_bytes, statistics.bitmap_failures);
+		statistics.bitmap_bytes, statistics.bitmap_failures, statistics.sky_parts);
 	render_halo2_map_end();
 	return frames;
 }

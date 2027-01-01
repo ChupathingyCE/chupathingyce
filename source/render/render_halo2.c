@@ -113,7 +113,13 @@ void render_halo2_frame(
 	if (render_halo2_globals.map_begun)
 	{
 		rasterizer_halo2_view_begin(camera);
-		structure_render_halo2_draw(&structure);
+		memset(&structure, 0, sizeof(structure));
+		/* (debug 2048: the sky alone) */
+		if (!(shaders_halo2_debug() & 2048))
+			structure_render_halo2_draw(&structure);
+		/* K render_view_passes: the sky after the lightmap stage's modes,
+		where the structure left the depth at its farthest */
+		statistics->sky_parts = sky_halo2_draw(camera->position, camera->far_distance);
 		statistics->clusters = structure.clusters;
 		statistics->clusters_linked = structure.clusters_linked;
 		statistics->parts = structure.parts;
@@ -124,20 +130,24 @@ void render_halo2_frame(
 		statistics->passes_textured = structure.passes_textured;
 		bitmaps_halo2_statistics(&statistics->bitmap_reads, &statistics->bitmap_bytes, &statistics->bitmap_failures);
 		shaders_halo2_statistics(&statistics->programs, &statistics->program_failures);
-		{
-			long resets;
-
-			geometry_cache_halo2_statistics(&statistics->geometry_reads, &statistics->geometry_bytes, &resets);
-		}
+		geometry_cache_halo2_statistics(&statistics->geometry_reads, &statistics->geometry_bytes,
+			&statistics->geometry_evictions);
+		/* K physical_memory_new_frame, for each page cache once a frame */
+		geometry_cache_halo2_new_frame();
+		bitmaps_halo2_new_frame();
 	}
 	rasterizer_halo2_frame_end();
 }
+
+FILE *platform_host_fopen(char const *path, char const *mode);
 
 boolean render_halo2_camera_load(
 	char const *path,
 	struct rasterizer_halo2_camera *camera)
 {
-	FILE *file = fopen(path, "r");
+	/* (a host path, not the Xbox's: the platform layer's fopen would
+	translate it into the data root) */
+	FILE *file = platform_host_fopen(path, "r");
 	boolean read;
 
 	if (!file)

@@ -73,7 +73,7 @@ static boolean structure_render_halo2_lightmaps_on(
 {
 	char const *value = getenv("HALO_H2_ENGINE_LIGHTMAPS");
 
-	return value && *value == '1';
+	return !value || *value != '0';
 }
 
 static boolean structure_render_halo2_flat(
@@ -133,6 +133,16 @@ static void structure_render_halo2_lightmap_palettes_load(
 		palette->Lock = 0;
 	}
 	structure_render_halo2_globals.palette_count = index;
+	if (shaders_halo2_debug() & 128)
+	{
+		for (index = 0; index < structure_render_halo2_globals.palette_count && index < 4; index++)
+		{
+			unsigned long const *colors = xbox_pointer(structure_render_halo2_globals.lighting->palettes +
+				(unsigned long)index * LIGHTMAP_HALO2_PALETTE_SIZE);
+			shaders_halo2_refused("palette %ld: %08lx %08lx %08lx %08lx ... %08lx %08lx", index, colors[0], colors[1], colors[2],
+				colors[3], colors[128], colors[255]);
+		}
+	}
 }
 
 /* K render_queue.cpp's cluster lightmap: the cluster's page and palette
@@ -197,9 +207,7 @@ static void structure_render_halo2_parts(
 			continue;
 		parts = xbox_pointer(geometry->parts);
 		indices = xbox_pointer(geometry->indices);
-		/* (the lightmaps wait on the shader inputs, K shader_inputs_refresh:
-		without them the lightmap passes come out too dark, so they are
-		drawn only with HALO_H2_ENGINE_LIGHTMAPS=1 for now) */
+		/* (HALO_H2_ENGINE_LIGHTMAPS=0 draws without them, to compare) */
 		lightmapped = draw == _structure_draw_halo2_passes && mode == _render_mode_halo2_lightmap &&
 			structure_render_halo2_lightmaps_on() && structure_render_halo2_cluster_lightmap(cluster_index);
 		for (part_index = 0; part_index < geometry->part_count; part_index++)
@@ -299,12 +307,15 @@ void structure_render_halo2_draw(
 	if (rasterizer_halo2_offscreen_begin())
 	{
 		structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_offscreen, statistics);
+		shaders_halo2_reset();
 		rasterizer_halo2_offscreen_end();
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen, rasterizer_halo2_offscreen_texture());
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen_with_size, rasterizer_halo2_offscreen_texture());
 	}
 	shaders_halo2_engine_texture_set(_engine_texture_halo2_globals_0c, structure_render_halo2_globals_bitmap());
 	structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_lightmap, statistics);
+	/* K shader_state_reset: the last pass's closing states */
+	shaders_halo2_reset();
 }
 
 #endif

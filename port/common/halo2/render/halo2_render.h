@@ -35,7 +35,18 @@ boolean geometry_cache_halo2_initialize_for_new_map(void);
 void geometry_cache_halo2_dispose_from_old_map(void);
 /* TRUE once the block is read and linked: its section's pointers set */
 boolean geometry_cache_halo2_block_acquire(struct geometry_block_info_halo2 *block);
+/* the cache's clock a frame on (K physical_memory_new_frame) */
+void geometry_cache_halo2_new_frame(void);
 void geometry_cache_halo2_statistics(long *reads, long *bytes_used, long *resets);
+
+/* ---------- prototypes/RENDER_MODEL_HALO2.C */
+
+/* K render_model_draw_with_nodes: a model without an object from its node
+matrices (the parts drawn) */
+long render_model_halo2_draw_with_nodes(long render_model_index, real_matrix4x3 const *nodes, long node_count);
+/* K sky_model_render: the view's sky model behind the structure (the
+parts drawn) */
+long sky_halo2_draw(real const *camera_position, real far_distance);
 
 /* ---------- prototypes/BITMAPS_HALO2.C */
 
@@ -43,6 +54,8 @@ boolean bitmaps_halo2_initialize_for_new_map(void);
 void bitmaps_halo2_dispose_from_old_map(void);
 /* a bitmap of a bitmap tag as the device's texture (NULL: not yet) */
 struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
+/* the texture cache's clock a frame on (K physical_memory_new_frame) */
+void bitmaps_halo2_new_frame(void);
 void bitmaps_halo2_statistics(long *reads, long *bytes_used, long *failures);
 
 /* ---------- prototypes/SHADERS_HALO2.C */
@@ -61,10 +74,16 @@ boolean shaders_halo2_pass_apply(long shader_tag_index, long group, long stage, 
 	struct shader_pass_variant_halo2 const **variant);
 /* what an engine texture binds this frame (K texture_stage_set_engine_source) */
 void shaders_halo2_engine_texture_set(long engine_texture, struct D3DBaseTexture *texture);
+/* (ours) HALO_H2_ENGINE_DEBUG's bits, and a capped log line for them */
+long shaders_halo2_debug(void);
+void shaders_halo2_refused(char const *format, ...);
 /* the lightmap page and its palette the next parts draw with */
 void shaders_halo2_lightmap_set(struct D3DBaseTexture *texture, struct D3DPalette *palette);
 void shaders_halo2_flat_program(struct _D3DPixelShaderDef *program, unsigned long argb);
 void shaders_halo2_statistics(long *programs, long *failures);
+/* K shader_state_reset: the current pass's closing render states, and no
+pass current */
+void shaders_halo2_reset(void);
 void shaders_halo2_dispose(void);
 
 /* ---------- prototypes/STRUCTURE_RENDER_HALO2.C */

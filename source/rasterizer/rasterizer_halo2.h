@@ -68,6 +68,9 @@ void rasterizer_halo2_offscreen_end(void);
 struct D3DBaseTexture *rasterizer_halo2_offscreen_texture(void);
 /* K vertex_compression_set_constants (@retail 0x1cdd0), bounds NULL for none */
 void rasterizer_halo2_compression_set(real const *bounds, long flags);
+/* (ours) the view's depth range, for K's depth clip clamp (0 and 1: the
+view's own) */
+void rasterizer_halo2_depth_range_set(real minimum, real maximum);
 
 #endif
 
