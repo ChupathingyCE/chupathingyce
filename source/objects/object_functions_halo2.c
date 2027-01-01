@@ -69,8 +69,7 @@ enum
 	OBJECT_HALO2_RANDOM_MULTIPLIER = 0x19660d,
 	OBJECT_HALO2_RANDOM_INCREMENT = 0x3c6ef35f,
 	OBJECT_HALO2_RANDOM_SHIFT = 16,
-	/* K object_regions.h s_object: created by its parent's model variant */
-	_object_halo2_variant_child_bit = 26,
+	/* (_object_halo2_variant_child_bit, K object_regions.h: objects_halo2.h) */
 
 	/* K s_object_globals (object_base_type.h) */
 	OBJECT_GLOBALS_HALO2_LAST_LOUD_SHOT_TIME_OFFSET = 0x14,
