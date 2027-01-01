@@ -35,7 +35,8 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 ## What isn't done yet
 
 - The lightmaps. They are palette bitmaps on stage 3.
-- The passes after the lightmap stage, but the fog mode (drawn after the sky).
+- The passes after the lightmap stage, but the fog, water and transparent modes (drawn after the sky, in K render_view_passes' order). The sorted transparent queue (K transparent_queue_draw) isn't built yet.
+- The bloom (K render_filter_bloom): its strength and threshold are worked out, but it isn't drawn. The gamma ramp is worked out, but our device has none to set (at gamma 1 the game sets none either).
 - Fog: the screen pass (K fog_layers_draw) reads the depth buffer as a color texture, which our device doesn't give yet; the fog sheets; the scenario's interpolators for fog ramps.
 - The view volumes a portal search builds (K frustum_build_from_camera), so a found cluster's parts aren't tested against them, and the machines' doors.
 - Objects' light: the rays don't meet objects yet (K's lightmap-model hits, light transfer), no sky sample for flying objects, no scripted light or baked records, and an object keeps its first sample (K samples again as it moves). Their animation, variants and baked vertex colors, and the transparent stage.
@@ -45,5 +46,5 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 ## Tests
 
 - `tools/test_halo2_render.py` checks the layout table and every Xbox map's bitmaps: each bitmap's format, where its pixels are and its size. It also checks the camera's visibility: from fixed cameras on Lockout and Ascension, the game's headless query (`HALO_H2_ENGINE_VISIBILITY_CAMERAS=<file>;<file>`) finds the same clusters as `tools/halo2_visibility_reference.py`, a separate walk of the portals in Python.
-- `HALO_H2_ENGINE_VISIBILITY=0` draws every cluster, `HALO_H2_ENGINE_OBJECTS=0` no objects, `HALO_H2_ENGINE_INSTANCES=0` no instances and `HALO_H2_ENGINE_OBJECT_LIGHT=0` the objects with K's default record, `HALO_H2_ENGINE_FOG=0` no fog and `HALO_H2_ENGINE_FOG_MODE=0` no fog mode, to compare. `HALO_H2_ENGINE_DEBUG` 4096 logs each model part drawn, 8192 each object's light sample and record, 16384 the view's fog.
+- `HALO_H2_ENGINE_VISIBILITY=0` draws every cluster, `HALO_H2_ENGINE_OBJECTS=0` no objects, `HALO_H2_ENGINE_INSTANCES=0` no instances and `HALO_H2_ENGINE_OBJECT_LIGHT=0` the objects with K's default record, `HALO_H2_ENGINE_FOG=0` no fog and `HALO_H2_ENGINE_FOG_MODE=0`, `HALO_H2_ENGINE_WATER_MODE=0` and `HALO_H2_ENGINE_TRANSPARENT=0` leave out those modes, to compare. `HALO_H2_ENGINE_DEBUG` 4096 logs each model part drawn, 8192 each object's light sample and record, 16384 the view's fog, the later modes' counts, the gamma and the bloom's settings.
 - The frame itself is checked against today's Halo 2 mode from the same camera: the Ark vs Native pairs.

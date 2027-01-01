@@ -47,6 +47,10 @@ struct render_halo2_frame_statistics
 	long sky_parts;
 	long fog_parts; /* parts drawn in the fog mode */
 	long transparent_parts; /* parts drawn in the transparent mode */
+	long water_parts; /* parts drawn in the water mode */
+	real gamma; /* K frame_apply_parameters' gamma */
+	real bloom_strength; /* K screen_effects_draw's, for render_filter_bloom */
+	real bloom_threshold;
 	long objects;
 	long objects_drawn;
 	long object_parts;
