@@ -277,7 +277,7 @@ static real damage_halo2_base_amount(
 }
 
 /* K object_mark_shield_depleted (@retail) */
-static void damage_halo2_mark_shield_depleted(
+static void damage_halo2_mark_shield_depleted_at(
 	struct object_halo2 *object)
 {
 	if (!((object->vitality_flags >> _damage_halo2_shield_depleted_bit) & 1))
@@ -290,7 +290,7 @@ static void damage_halo2_mark_shield_depleted(
 /* K object_mark_body_depleted (@retail 0xd6800), the parts that exist: the
 flags, and a unit no longer active. (The regions destroyed on depletion,
 the riders' kills and the parent vehicle's deferred death come with them) */
-static void damage_halo2_mark_body_depleted(
+void damage_halo2_mark_body_depleted(
 	long object_index)
 {
 	struct object_halo2 *object = object_halo2_get(object_index);
@@ -299,7 +299,7 @@ static void damage_halo2_mark_body_depleted(
 	if ((object->vitality_flags >> _damage_halo2_body_depleted_bit) & 1)
 		return;
 	object->vitality_flags |= 1U << _damage_halo2_body_depleted_bit;
-	damage_halo2_mark_shield_depleted(object);
+	damage_halo2_mark_shield_depleted_at(object);
 	damage_halo2.depleted++;
 	if (!damage_halo2.first_depleting_hit)
 		damage_halo2.first_depleting_hit = damage_halo2.hits;
@@ -359,7 +359,7 @@ static void damage_halo2_apply_to_shield(
 					body_damage += overflow * (1.0f / multiplier);
 				object->shield_vitality = 0.0f;
 			}
-			damage_halo2_mark_shield_depleted(object);
+			damage_halo2_mark_shield_depleted_at(object);
 		}
 		if (!((object->vitality_flags >> _damage_halo2_shield_damaged_bit) & 1) &&
 			result->info->shield_damaged_threshold > object->shield_vitality)
@@ -435,14 +435,32 @@ static void damage_halo2_apply_to_body(
 
 /* ---------- public code */
 
+void damage_halo2_mark_shield_depleted(
+	long object_index)
+{
+	damage_halo2_mark_shield_depleted_at(object_halo2_get(object_index));
+}
+
 void damage_halo2_set_vitality_limits(
 	long object_index)
+{
+	damage_halo2_set_vitality_limits_to(object_index, NULL, NULL);
+}
+
+void damage_halo2_set_vitality_limits_to(
+	long object_index,
+	real const *maximum_body_vitality,
+	real const *maximum_shield_vitality)
 {
 	struct object_halo2 *object = object_halo2_get(object_index);
 	struct damage_halo2_info const *info = damage_halo2_object_info(object_index);
 	real maximum_body = info ? info->maximum_body_vitality : 0.0f;
 	real maximum_shield = info ? info->maximum_shield_vitality : 0.0f;
 
+	if (maximum_body_vitality)
+		maximum_body = *maximum_body_vitality;
+	if (maximum_shield_vitality)
+		maximum_shield = *maximum_shield_vitality;
 	object->maximum_body_vitality = maximum_body;
 	object->maximum_shield_vitality = maximum_shield;
 	object->body_vitality = maximum_body > 0.0f ? 1.0f : 0.0f;

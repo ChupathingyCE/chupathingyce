@@ -27,6 +27,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "units/units_halo2.h"
+#include "objects/damage_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "hs/hs_runtime_halo2.h"
 #include "hs/cinematics_halo2.h"
@@ -127,20 +129,53 @@ static boolean hs_halo2_object_is_unit(
 	return header && (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK) != 0;
 }
 
-/* K unit_can_see_object (@retail 0x29f7a0): the unit faces the target
-(a unit's head marker, else the bounds' center) within the angle. The test
-(K unit_is_facing_point) comes with the units: counted, false */
+/* K unit_is_facing_point (unit_script_queries.cpp @retail 0xcc2b0): the
+unit's look within the angle of the point, measured from its head (the
+eyes until the markers come) */
+static boolean hs_halo2_unit_is_facing_point(
+	long unit_index,
+	real_point3d const *point,
+	float angle)
+{
+	struct unit_halo2 const *unit = unit_index != NONE ? unit_halo2_get(unit_index) : NULL;
+	real_point3d head;
+	real_vector3d to_point;
+	real length;
+
+	if (!unit)
+		return FALSE;
+	unit_halo2_eye_position(unit_index, &head);
+	to_point.i = point->x - head.x;
+	to_point.j = point->y - head.y;
+	to_point.k = point->z - head.z;
+	length = (real)sqrt(to_point.i * to_point.i + to_point.j * to_point.j + to_point.k * to_point.k);
+	if (fabsf(length) >= 0.0001f)
+	{
+		to_point.i *= 1.0f / length;
+		to_point.j *= 1.0f / length;
+		to_point.k *= 1.0f / length;
+	}
+	return to_point.k * unit->look_direction.k + to_point.j * unit->look_direction.j +
+		to_point.i * unit->look_direction.i > cos(angle);
+}
+
+/* K unit_can_see_object (@retail 0x29f7a0): the unit faces the target (a
+unit's head, the eyes until the markers come; else the object's place
+until the bounds come) within the angle */
 static boolean hs_halo2_unit_can_see_object(
 	long object_index,
 	long unit_index,
 	float degrees)
 {
-	(void)unit_index;
-	(void)degrees;
-	if (object_index == NONE)
+	real_point3d point;
+
+	if (object_index == NONE || !object_halo2_get(object_index))
 		return FALSE;
-	hs_halo2_function_counts.units_facing_waiting++;
-	return FALSE;
+	if (hs_halo2_object_is_unit(object_index))
+		unit_halo2_eye_position(object_index, &point);
+	else
+		object_halo2_world_position(object_index, &point);
+	return hs_halo2_unit_is_facing_point(unit_index, &point, degrees * 0.017453292f);
 }
 
 /* K object_list_can_see_object (@retail 0x29f850): any of the list's
@@ -181,8 +216,7 @@ static long hs_halo2_local_player_first_index(
 }
 
 /* K player_control_get_look_pitch (@retail 0x187f30): the first local
-player's unit's look pitch above the horizon, 0 without a player or unit.
-The unit's look vector comes with the units: counted, 0 */
+player's unit's look pitch above the horizon, 0 without a player or unit */
 static float hs_halo2_player_control_get_look_pitch(
 	void)
 {
@@ -191,9 +225,15 @@ static float hs_halo2_player_control_get_look_pitch(
 	if (local_player_index != NONE)
 	{
 		long player_index = ((long *)(hs_halo2_players_byte(HS_HALO2_PLAYERS_BY_USER)))[local_player_index];
+		long unit_index = player_index != NONE ? hs_halo2_player_unit(player_index) : NONE;
+		struct unit_halo2 const *unit = unit_index != NONE ? unit_halo2_get(unit_index) : NULL;
 
-		if (player_index != NONE && hs_halo2_player_unit(player_index) != NONE)
-			hs_halo2_function_counts.unit_look_waiting++;
+		if (unit)
+		{
+			real_vector3d look = unit->look_direction;
+
+			return (float)atan2(look.k, sqrt(look.i * look.i + look.j * look.j));
+		}
 	}
 	return 0.0f;
 }
@@ -893,12 +933,271 @@ static void hs_halo2_evaluate_sound_class_ducking(
 	}
 }
 
+/* ---------- private code: the units' evaluators (S5e) */
+
+static struct unit_halo2 *hs_halo2_unit(
+	long unit_index)
+{
+	return unit_index != NONE && hs_halo2_object_is_unit(unit_index) ? unit_halo2_get(unit_index) : NULL;
+}
+
+static void hs_halo2_return_real(
+	long thread_index,
+	float value)
+{
+	union hs_halo2_value result;
+
+	result.bits = 0;
+	result.real = value;
+	hs_halo2_thread_return_value(thread_index, (long)result.bits);
+}
+
+static void hs_halo2_return_short(
+	long thread_index,
+	short value)
+{
+	union hs_halo2_value result;
+
+	result.bits = 0;
+	result.short_integer = value;
+	hs_halo2_thread_return_value(thread_index, (long)result.bits);
+}
+
+/* K hs_unit_set_controlled (@retail) [210]: the controlled bit as asked */
+static void hs_halo2_evaluate_unit_set_controlled(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		struct unit_halo2 *unit = arguments[0].long_integer != NONE ? unit_halo2_get(arguments[0].long_integer) : NULL;
+
+		if (unit)
+		{
+			if (arguments[1].boolean)
+				unit->state_flags |= 1UL << _unit_halo2_controlled_bit;
+			else
+				unit->state_flags &= ~(1UL << _unit_halo2_controlled_bit);
+		}
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_evaluate_unit_team (@retail 0x2a3910) [211]: NONE for no unit */
+static void hs_halo2_evaluate_unit_team(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		struct unit_halo2 const *unit = hs_halo2_unit(arguments[0].long_integer);
+
+		hs_halo2_return_short(thread_index, unit ? unit->team : NONE);
+	}
+}
+
+/* K hs_unit_set_health_limits (@retail 0x2a3f60) [228]: the maxima for a
+body that isn't depleted, filled when positive */
+static void hs_halo2_evaluate_unit_health_limits(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		long unit_index = arguments[0].long_integer;
+		real body = arguments[1].real, shield = arguments[2].real;
+
+		if (unit_index != NONE && object_halo2_get(unit_index) &&
+			!((object_halo2_get(unit_index)->vitality_flags >> _damage_halo2_body_depleted_bit) & 1))
+		{
+			damage_halo2_set_vitality_limits_to(unit_index, &body, &shield);
+		}
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K object_set_health_and_shield (unit_script_functions.cpp): absolute
+values as fractions of the maxima, a drop to zero marking the meter
+depleted */
+static void hs_halo2_object_set_health_and_shield(
+	long object_index,
+	real body_vitality,
+	real shield_vitality)
+{
+	struct object_halo2 *object = object_index != NONE ? object_halo2_get(object_index) : NULL;
+	real shield;
+
+	if (!object || ((object->vitality_flags >> _damage_halo2_body_depleted_bit) & 1))
+		return;
+	if (object->maximum_shield_vitality <= 0.0f)
+		shield = 0.0f;
+	else if (shield_vitality >= object->maximum_shield_vitality)
+		shield = 1.0f;
+	else
+		shield = shield_vitality / object->maximum_shield_vitality;
+	if (object->maximum_body_vitality <= 0.0f)
+		body_vitality = 0.0f;
+	else if (body_vitality >= object->maximum_body_vitality)
+		body_vitality = 1.0f;
+	else
+		body_vitality = body_vitality / object->maximum_body_vitality;
+	if (object->shield_vitality > 0.0f && shield <= 0.0f)
+		damage_halo2_mark_shield_depleted(object_index);
+	object = object_halo2_get(object_index);
+	object->shield_vitality = shield;
+	if (object->body_vitality > 0.0f && body_vitality <= 0.0f)
+		damage_halo2_mark_body_depleted(object_index);
+	object = object_halo2_get(object_index);
+	object->body_vitality = body_vitality;
+}
+
+/* K hs_unit_set_vitality (@retail 0x2a4040) [230] */
+static void hs_halo2_evaluate_unit_set_vitality(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		hs_halo2_object_set_health_and_shield(arguments[0].long_integer, arguments[1].real, arguments[2].real);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_evaluate_body_vitality (@retail 0x2a1a20) [69, 239] and
+hs_evaluate_shield_vitality (@retail 0x2a1a90) [70, 240]: -1 without the
+object, 0 for a depleted body */
+static void hs_halo2_evaluate_body_vitality(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		struct object_halo2 const *object = arguments[0].long_integer != NONE ? object_halo2_get(arguments[0].long_integer) : NULL;
+		float result = -1.0f;
+
+		if (object)
+			result = ((object->vitality_flags >> _damage_halo2_body_depleted_bit) & 1) ? 0.0f : object->body_vitality;
+		hs_halo2_return_real(thread_index, result);
+	}
+}
+
+static void hs_halo2_evaluate_shield_vitality(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		struct object_halo2 const *object = arguments[0].long_integer != NONE ? object_halo2_get(arguments[0].long_integer) : NULL;
+		float result = -1.0f;
+
+		if (object)
+			result = ((object->vitality_flags >> _damage_halo2_body_depleted_bit) & 1) ? 0.0f : object->shield_vitality;
+		hs_halo2_return_real(thread_index, result);
+	}
+}
+
+/* K hs_evaluate_grenade_count (@retail 0x2a4310) [241]: both kinds, 0
+without a unit */
+static void hs_halo2_evaluate_grenade_count(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		struct unit_halo2 const *unit = hs_halo2_unit(arguments[0].long_integer);
+
+		hs_halo2_return_short(thread_index, unit ? (short)(unit->grenade_counts[0] + unit->grenade_counts[1]) : 0);
+	}
+}
+
+/* K hs_unit_has_weapon_in_inventory (@retail 0x2a4380) [242]: any slot */
+static void hs_halo2_evaluate_unit_has_weapon(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		long unit_index = arguments[0].long_integer, definition_index = arguments[1].long_integer;
+
+		hs_halo2_return_boolean(thread_index, unit_index != NONE && definition_index != NONE &&
+			unit_halo2_has_weapon_definition(unit_index, definition_index));
+	}
+}
+
+/* K hs_unit_has_weapon_equipped (@retail 0x2a43e0) [243] and
+unit_is_holding_weapon_type: either hand */
+static void hs_halo2_evaluate_unit_weapon_equipped(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		struct unit_halo2 const *unit = arguments[0].long_integer != NONE ? unit_halo2_get(arguments[0].long_integer) : NULL;
+		long definition_index = arguments[1].long_integer;
+		boolean result = FALSE;
+
+		if (unit && definition_index != NONE)
+		{
+			signed char slots[2];
+			long i;
+
+			slots[0] = unit->primary_weapon_slot;
+			slots[1] = unit->secondary_weapon_slot;
+			for (i = 0; i < 2; i++)
+			{
+				long weapon_index = slots[i] != NONE ? unit->weapon_object_indices[slots[i]] : NONE;
+
+				if (weapon_index != NONE && object_halo2_get(weapon_index)->definition_index == definition_index)
+					result = TRUE;
+			}
+		}
+		hs_halo2_return_boolean(thread_index, result);
+	}
+}
+
 /* ---------- public code */
 
 struct hs_halo2_evaluator_name const hs_halo2_game_evaluators[] =
 {
 	/* the players */
 	{ "hs_evaluate_player_units", hs_halo2_evaluate_player_units },
+	/* the units (S5e) */
+	{ "hs_unit_set_controlled", hs_halo2_evaluate_unit_set_controlled },
+	{ "hs_evaluate_unit_team", hs_halo2_evaluate_unit_team },
+	{ "hs_unit_set_health_limits", hs_halo2_evaluate_unit_health_limits },
+	{ "hs_unit_set_vitality", hs_halo2_evaluate_unit_set_vitality },
+	{ "hs_evaluate_body_vitality", hs_halo2_evaluate_body_vitality },
+	{ "hs_evaluate_shield_vitality", hs_halo2_evaluate_shield_vitality },
+	{ "hs_evaluate_grenade_count", hs_halo2_evaluate_grenade_count },
+	{ "hs_unit_has_weapon_in_inventory", hs_halo2_evaluate_unit_has_weapon },
+	{ "hs_unit_has_weapon_equipped", hs_halo2_evaluate_unit_weapon_equipped },
 	{ "hs_units_can_see_object", hs_halo2_evaluate_can_see_object },
 	{ "hs_players_enable_control", hs_halo2_evaluate_players_enable_control },
 	{ "hs_players_allow_look_only", hs_halo2_evaluate_players_allow_look_only },

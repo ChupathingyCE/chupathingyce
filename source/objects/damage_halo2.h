@@ -71,6 +71,13 @@ struct damage_halo2_event
 /* K object_set_vitality_limits (@retail 0xd5c90): the maxima from the
 model's damage info, a positive one starting full */
 void damage_halo2_set_vitality_limits(long object_index);
+/* the same with the maxima given (NULL: the model's) */
+void damage_halo2_set_vitality_limits_to(long object_index, real const *maximum_body_vitality,
+	real const *maximum_shield_vitality);
+/* K object_mark_shield_depleted and object_mark_body_depleted (@retail
+0xd6800), the parts that exist */
+void damage_halo2_mark_shield_depleted(long object_index);
+void damage_halo2_mark_body_depleted(long object_index);
 /* K damage_event_initialize (@retail 0xd6660) */
 void damage_halo2_event_initialize(struct damage_halo2_event *event, long definition_index);
 /* K damage_apply_to_object (@retail 0xd7b80) */
