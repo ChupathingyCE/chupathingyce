@@ -151,6 +151,7 @@ void render_halo2_map_end(
 	shaders_halo2_dispose();
 	visibility_halo2_dispose();
 	fog_halo2_dispose();
+	fullscreen_halo2_dispose();
 	rasterizer_halo2_dispose();
 	render_halo2_globals.map_begun = FALSE;
 }
@@ -239,9 +240,7 @@ static void render_halo2_gamma_apply(
 
 /* K screen_effects_draw's bloom (render_device.cpp @retail 0x13870): the
 strength and threshold it gives render_filter_bloom, the fog's bloom
-drawn in by its gamma weight. Not drawn yet: render_filter_bloom (the
-screen shrunk to a quarter with the threshold, blurred and added back)
-needs the screen and two small targets as textures */
+drawn in by its gamma weight (fullscreen_passes_halo2.c draws it) */
 static void render_halo2_bloom_settings(
 	real *strength,
 	real *threshold)
@@ -312,6 +311,7 @@ void render_halo2_frame(
 		background; view_stack_activate_frame sets the fog's constants */
 		rasterizer_halo2_frame_begin(0xFF000000UL | fog_halo2_pack_color3f(render_halo2_globals.fog.background_color));
 		rasterizer_halo2_view_begin(&view);
+		fullscreen_halo2_view_set(&view);
 		shaders_halo2_fog_set(&render_halo2_globals.fog);
 		fog_halo2_set_shader_constants(&render_halo2_globals.fog, view.position, view.forward);
 		memset(&structure, 0, sizeof(structure));
@@ -369,10 +369,24 @@ void render_halo2_frame(
 			statistics->bloom_strength = bloom_strength;
 			statistics->bloom_threshold = bloom_threshold;
 			statistics->gamma = render_halo2_globals.current_gamma;
+			/* K screen_effects_draw: the bloom over the finished view
+			(HALO_H2_ENGINE_BLOOM=0 leaves it out, to compare) */
+			if (render_halo2_stage_enabled("HALO_H2_ENGINE_BLOOM"))
+			{
+				long before = fullscreen_halo2_draw_count();
+				/* (debug: HALO_H2_ENGINE_BLOOM_THRESHOLD draws it at another
+				threshold, to see the passes at work; not Kirk's) */
+				char const *debug_threshold = getenv("HALO_H2_ENGINE_BLOOM_THRESHOLD");
+
+				if (debug_threshold && *debug_threshold)
+					bloom_threshold = (real)atof(debug_threshold);
+				fullscreen_halo2_bloom_draw(bloom_strength, bloom_threshold);
+				statistics->bloom_quads = fullscreen_halo2_draw_count() - before;
+			}
 			if (shaders_halo2_debug() & 16384)
 			{
-				platform_log("halo2 engine: gamma %.3f, bloom strength %.3f threshold %.3f (bloom not drawn yet)",
-					render_halo2_globals.current_gamma, bloom_strength, bloom_threshold);
+				platform_log("halo2 engine: gamma %.3f, bloom strength %.3f threshold %.3f, %ld screen quads",
+					render_halo2_globals.current_gamma, bloom_strength, bloom_threshold, statistics->bloom_quads);
 			}
 		}
 		render_halo2_globals.time += 1.0f / 60.0f;

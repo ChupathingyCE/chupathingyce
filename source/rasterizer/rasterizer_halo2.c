@@ -56,6 +56,9 @@ static struct
 	D3DSurface *offscreen_surface;
 	D3DSurface *saved_target;
 	D3DSurface *saved_depth;
+	/* K g_frame_buffer_depth_surface: the back buffer's depth, kept (the
+	device's current one is another target's while that is drawn) */
+	D3DSurface *frame_buffer_depth;
 } rasterizer_halo2_globals;
 
 /* ---------- private code */
@@ -119,6 +122,8 @@ boolean rasterizer_halo2_initialize(
 	programs' fog the factor */
 	D3DDevice_SetRenderState(D3DRS_FOGENABLE, TRUE);
 	D3DDevice_SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
+	if (!rasterizer_halo2_globals.frame_buffer_depth)
+		D3DDevice_GetDepthStencilSurface(&rasterizer_halo2_globals.frame_buffer_depth);
 	rasterizer_halo2_globals.initialized = TRUE;
 	return TRUE;
 }
@@ -132,6 +137,9 @@ void rasterizer_halo2_dispose(
 		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.offscreen_texture);
 	rasterizer_halo2_globals.offscreen_surface = NULL;
 	rasterizer_halo2_globals.offscreen_texture = NULL;
+	if (rasterizer_halo2_globals.frame_buffer_depth)
+		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.frame_buffer_depth);
+	rasterizer_halo2_globals.frame_buffer_depth = NULL;
 	if (rasterizer_halo2_globals.device_ours && global_d3d_device)
 	{
 		IDirect3DDevice8_Release(global_d3d_device);
@@ -365,7 +373,7 @@ boolean rasterizer_halo2_offscreen_begin(
 		}
 	}
 	D3DDevice_GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &rasterizer_halo2_globals.saved_target);
-	D3DDevice_GetDepthStencilSurface(&rasterizer_halo2_globals.saved_depth);
+	rasterizer_halo2_globals.saved_depth = rasterizer_halo2_globals.frame_buffer_depth;
 	D3DDevice_SetRenderTarget(rasterizer_halo2_globals.offscreen_surface, rasterizer_halo2_globals.saved_depth);
 	D3DDevice_Clear(0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0);
 	return TRUE;
@@ -377,8 +385,6 @@ void rasterizer_halo2_offscreen_end(
 	D3DDevice_SetRenderTarget(rasterizer_halo2_globals.saved_target, rasterizer_halo2_globals.saved_depth);
 	if (rasterizer_halo2_globals.saved_target)
 		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.saved_target);
-	if (rasterizer_halo2_globals.saved_depth)
-		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.saved_depth);
 	rasterizer_halo2_globals.saved_target = NULL;
 	rasterizer_halo2_globals.saved_depth = NULL;
 }
@@ -402,6 +408,13 @@ void rasterizer_halo2_depth_range_set(
 	viewport.MinZ = minimum;
 	viewport.MaxZ = maximum;
 	D3DDevice_SetViewport(&viewport);
+}
+
+/* K g_frame_buffer_depth_surface: the back buffer's depth (not AddRef'd) */
+struct D3DSurface *rasterizer_halo2_frame_buffer_depth(
+	void)
+{
+	return rasterizer_halo2_globals.frame_buffer_depth;
 }
 
 real rasterizer_halo2_screen_scale_y(

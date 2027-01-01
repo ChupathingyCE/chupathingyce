@@ -69,6 +69,8 @@ void rasterizer_halo2_view_begin(struct rasterizer_halo2_camera const *camera);
 /* the view's pixels per world unit one unit ahead, up the screen (K
 s_view_projection_matrices::screen_scale_y) */
 real rasterizer_halo2_screen_scale_y(void);
+/* K g_frame_buffer_depth_surface: the back buffer's depth */
+struct D3DSurface *rasterizer_halo2_frame_buffer_depth(void);
 /* K the offscreen mode's target: drawn into between begin and end, then
 read by later passes (K _engine_texture_offscreen) */
 boolean rasterizer_halo2_offscreen_begin(void);
