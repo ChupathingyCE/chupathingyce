@@ -26,6 +26,9 @@ boolean object_halo2_dispatch_create(long object_index, struct object_halo2_plac
 void object_halo2_dispatch_place(long object_index, void const *placement_record);
 /* K object_dispatch_update: TRUE to stay awake */
 boolean object_halo2_dispatch_update(long object_index);
+/* K object_dispatch_finish_creation (@retail 0x108b80): after the object
+joined the world (the variant's children) */
+void object_halo2_dispatch_finish_creation(long object_index);
 struct animation_orientation_halo2;
 /* K object_dispatch_adjust_node_orientations (object_dispatch.cpp @retail
 0x109050): each type of the object's hierarchy, base first, adjusts the

@@ -267,7 +267,7 @@ static void game_engine_items_halo2_create(
 	struct scenario_netgame_equipment_halo2 const *placement = game_engine_items_halo2_placement(index);
 	struct netgame_entry_halo2 *entry = &game_engine_items_halo2.entries[index];
 	struct object_halo2_placement creation;
-	long variant = NONE;
+	long variant = 0; /* K _string_id_none: the definition's default variant */
 	long tag_index = NONE;
 
 	if (!placement)

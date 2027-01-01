@@ -1344,6 +1344,7 @@ source/objects/object_shadows.c                                     decomp      
 source/objects/object_types.c                                       decomp            game            console-hot-unit
 source/objects/objects.c                                            decomp            game            console-hot-unit
 source/objects/object_markers_halo2.c                               halo2/objects     game
+source/objects/object_variants_halo2.c                              halo2/objects     game
 source/objects/objects_halo2.c                                      halo2/objects     game
 source/objects/placeholder_definitions.c                            decomp            game
 source/objects/scenery.c                                            decomp            game

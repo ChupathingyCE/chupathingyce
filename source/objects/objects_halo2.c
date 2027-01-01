@@ -27,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/physics/physics_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
+#include "objects/object_variants_halo2.h"
 #include "items/weapons_halo2.h"
 #include "objects/damage_halo2.h"
 #include "objects/object_markers_halo2.h"
@@ -758,10 +759,13 @@ long object_halo2_new(
 		object_halo2_free(result);
 		return NONE;
 	}
-	/* K object_choose_tint_colors, then object_set_vitality_limits, before
-	the bounds. (K object_set_variant and object_choose_permutations come
-	with the model variants; object_update_tint_colors' functions with the
+	/* K object_creation.cpp:308: the variant (K object_set_variant
+	@retail 0xba540), the regions' looks (K object_choose_permutations
+	@retail 0xba590), the tint colors, then object_set_vitality_limits,
+	before the bounds. (object_update_tint_colors' functions come with the
 	object functions) */
+	object_halo2_set_variant(result, placement->model_variant_override);
+	object_halo2_choose_permutations(result, placement->hidden_region_mask);
 	object_halo2_choose_tint_colors(result, (unsigned long)placement->tint_mask, placement->tint_colors);
 	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
@@ -778,6 +782,11 @@ long object_halo2_new(
 	if (objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
 		object_halo2_add_to_clusters(result);
 	object_halo2_wake(result);
+	/* K object_creation.cpp:334: the types finish the object in the
+	world (K object_dispatch_finish_creation @retail 0x108b80: the
+	variant's children). (The widgets and attachments before it, and the
+	creation effect after it, come with their systems) */
+	object_halo2_dispatch_finish_creation(result);
 	return result;
 }
 
@@ -1324,6 +1333,7 @@ void object_halo2_detach(
 		object_halo2_add_to_clusters(object_index);
 	object_halo2_make_active(object_index);
 	object_halo2_wake(object_index);
+	object->object_flags &= ~(1UL << _object_halo2_variant_child_bit);
 }
 
 /* K object_request_deletion (object_deletion.cpp @retail 0xb8540): marked

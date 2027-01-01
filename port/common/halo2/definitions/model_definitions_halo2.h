@@ -40,6 +40,110 @@ struct model_damage_info_halo2
 HALO2_CHECK_OFFSET(struct model_damage_info_halo2, regions.count, 0xBC);
 HALO2_CHECK_SIZE(struct model_damage_info_halo2, 0xF8);
 
+/* A variant's choice of one look (K s_model_variant_alternative,
+render_model_nodes_and_permutations.cpp): an alternative to its entry's
+permutation, for a damage state and state flags */
+struct model_variant_alternative_halo2
+{
+	byte unknown00[4];
+	signed char permutation_index;
+	byte state_flags;
+	word damage_state;
+	byte unknown08[4];
+	long effect_tag_index;
+	long effect_marker_name;
+	real weight;
+};
+HALO2_CHECK_OFFSET(struct model_variant_alternative_halo2, permutation_index, 0x4);
+HALO2_CHECK_OFFSET(struct model_variant_alternative_halo2, effect_tag_index, 0xC);
+HALO2_CHECK_SIZE(struct model_variant_alternative_halo2, 0x18);
+
+/* One entry of a variant's region (K s_model_variant_permutation): a
+permutation of the model's region, its weight, its alternatives */
+struct model_variant_permutation_halo2
+{
+	byte unknown00[4];
+	signed char permutation_index;
+	byte unknown05[3];
+	real weight;
+	struct tag_block_halo2 alternatives; /* 0x0c, model_variant_alternative_halo2 */
+	byte unknown14[0x20 - 0x14];
+};
+HALO2_CHECK_OFFSET(struct model_variant_permutation_halo2, weight, 0x8);
+HALO2_CHECK_OFFSET(struct model_variant_permutation_halo2, alternatives.count, 0xC);
+HALO2_CHECK_SIZE(struct model_variant_permutation_halo2, 0x20);
+
+/* The permutations a variant allows for one region (K
+s_variant_region_choices) */
+struct model_variant_region_halo2
+{
+	byte unknown00[8];
+	struct tag_block_halo2 permutations; /* 0x08, model_variant_permutation_halo2 */
+	short transparent_sort_level;
+	byte unknown12[2];
+};
+HALO2_CHECK_OFFSET(struct model_variant_region_halo2, permutations.count, 0x8);
+HALO2_CHECK_SIZE(struct model_variant_region_halo2, 0x14);
+
+/* An object the variant attaches (K s_model_variant_child): at the parent
+marker, by the child marker (its origin for zero or NONE); NONE skips it */
+struct model_variant_child_halo2
+{
+	long parent_marker_name;
+	long child_marker_name;
+	byte unknown08[4];
+	long child_tag_index;
+};
+HALO2_CHECK_OFFSET(struct model_variant_child_halo2, child_marker_name, 0x4);
+HALO2_CHECK_OFFSET(struct model_variant_child_halo2, child_tag_index, 0xC);
+HALO2_CHECK_SIZE(struct model_variant_child_halo2, 0x10);
+
+#define MODEL_HALO2_REGION_LIMIT 16 /* K k_model_region_limit */
+
+/* A model variant (K s_model_variant): each model region's entry in the
+variant's regions (NONE: the model chooses), and the children */
+struct model_variant_halo2
+{
+	long name;
+	signed char region_indices[MODEL_HALO2_REGION_LIMIT];
+	struct tag_block_halo2 regions; /* 0x14, model_variant_region_halo2 */
+	struct tag_block_halo2 children; /* 0x1c, model_variant_child_halo2 */
+	byte unknown24[0x2C - 0x24];
+	long playback_label;
+	byte unknown30[4];
+	long dialogue_tag_index;
+};
+HALO2_CHECK_OFFSET(struct model_variant_halo2, region_indices, 0x4);
+HALO2_CHECK_OFFSET(struct model_variant_halo2, regions.count, 0x14);
+HALO2_CHECK_OFFSET(struct model_variant_halo2, children.count, 0x1C);
+HALO2_CHECK_OFFSET(struct model_variant_halo2, dialogue_tag_index, 0x34);
+HALO2_CHECK_SIZE(struct model_variant_halo2, 0x38);
+
+/* A permutation of a model region (K s_model_permutation_mapping): bit 0
+of flags keeps it out of the random draw */
+struct model_permutation_halo2
+{
+	long name;
+	byte flags;
+	signed char collision_index;
+	signed char physics_index;
+	byte unknown07;
+};
+HALO2_CHECK_OFFSET(struct model_permutation_halo2, flags, 0x4);
+HALO2_CHECK_SIZE(struct model_permutation_halo2, 0x8);
+
+/* A model region (K s_model_region_mapping) */
+struct model_region_halo2
+{
+	long name;
+	signed char collision_index;
+	signed char physics_index;
+	byte unknown06[2];
+	struct tag_block_halo2 permutations; /* 0x08, model_permutation_halo2 */
+};
+HALO2_CHECK_OFFSET(struct model_region_halo2, permutations.count, 0x8);
+HALO2_CHECK_SIZE(struct model_region_halo2, 0x10);
+
 /* 'hlmt' (K s_model_tag_view). Each tag index is NONE without that tag */
 struct model_definition_halo2
 {
