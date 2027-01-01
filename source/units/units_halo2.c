@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "units/units_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_markers_halo2.h"
@@ -1160,8 +1161,8 @@ static void unit_halo2_restrict_player_pickup_options(
 
 /* K unit_get_weapon_pickup_options (@retail 0xcd7b0), the parts that
 exist. (K unit_can_ready_weapon asks the animations, which every weapon
-passes until they come; the charging triggers, battery and objectives come
-with their systems) */
+passes until they come; the charging triggers and battery come with
+their systems) */
 boolean unit_halo2_get_weapon_pickup_options(
 	long unit_index,
 	long weapon_index,
@@ -1314,7 +1315,12 @@ boolean unit_halo2_get_weapon_pickup_options(
 	for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
 	{
 		if (options[hand] || options[hand + UNIT_HALO2_HAND_COUNT])
+		{
+			/* a player's pickup: the game type's say (K can_pick_up_objective) */
+			if (unit->controlling_player != NONE && game_engine_halo2_is_active())
+				return game_engine_halo2_can_pick_up_objective(unit->controlling_player, weapon_index);
 			return TRUE;
+		}
 	}
 	return FALSE;
 }

@@ -24,6 +24,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "items/items_halo2.h"
+#include "items/weapons_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
@@ -120,8 +122,17 @@ boolean item_halo2_create(
 	return TRUE;
 }
 
-/* K item_update_held_by_player (@retail 0x10ccc0). (The objective's holder
-comes with the game engines) */
+/* (ours) the weapon is a multiplayer objective (K s_weapon is_objective) */
+static boolean item_halo2_is_objective(
+	long item_index)
+{
+	struct weapon_halo2 const *weapon = weapon_halo2_get(item_index);
+
+	return weapon && ((weapon->status_flags >> _weapon_halo2_objective_bit) & 1);
+}
+
+/* K item_update_held_by_player (@retail 0x10ccc0): an objective's holder
+too (K game_engine_update_objective_holder) */
 void item_halo2_update_held_by_player(
 	long item_index)
 {
@@ -137,6 +148,8 @@ void item_halo2_update_held_by_player(
 		held = unit && unit->controlling_player != NONE;
 	}
 	item_halo2_set_flag(item, _item_halo2_held_by_player_bit, held);
+	if (item_halo2_is_objective(item_index))
+		game_engine_halo2_update_objective_holder(item_index);
 }
 
 /* K item_set_owner_unit (@retail 0x10ca80): a new owner carries the item,
@@ -164,15 +177,24 @@ void item_halo2_set_owner_unit(
 		item_halo2_set_flag(item, _item_halo2_ignores_impulses_bit, FALSE);
 		item->object.leaf_index = NONE;
 		item->object.cluster_index = NONE;
+		item_halo2_update_scale(item_index);
+		/* K: an objective's pickup goes to the game engine */
+		if (item_halo2_is_objective(item_index))
+			game_engine_halo2_on_objective_picked_up(item_index, unit_index);
 	}
 	else
 	{
+		long old_owner = item->item.unit_index;
+
 		item->item.cleanup_start_time = time ? time->game_time : 0;
 		/* K k_item_drop_mask: no longer carried or held by a player */
 		item->item.flags &= (unsigned short)~((1U << _item_halo2_carried_bit) | (1U << _item_halo2_held_by_player_bit));
 		item->item.unit_index = NONE;
+		item_halo2_update_scale(item_index);
+		/* K: an objective's drop, with a game engine */
+		if (item_halo2_is_objective(item_index) && game_engine_halo2_is_active())
+			game_engine_halo2_on_objective_dropped(item_index, old_owner);
 	}
-	item_halo2_update_scale(item_index);
 	item_halo2_update_held_by_player(item_index);
 }
 
