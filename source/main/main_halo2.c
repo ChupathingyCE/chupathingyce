@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_halo2.h"
 #include "sound/sound_cache_halo2.h"
 #include "sound/sound_mcc_halo2.h"
+#include "sound/sound_wma_halo2.h"
 #include <math.h>
 #include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
 #include "render/render_halo2.h"
@@ -812,7 +813,7 @@ boolean main_halo2_run_from_environment(
 	boolean sound = (sound_text && *sound_text && *sound_text != '0') || (sound_wav && *sound_wav);
 	boolean recording = FALSE;
 	char impulse_name[256];
-	long impulse_tick, impulse_tag;
+	long impulse_tick, impulse_tag, loop_tick, loop_tag;
 
 	if (!map_name || !*map_name)
 		return FALSE;
@@ -881,6 +882,21 @@ boolean main_halo2_run_from_environment(
 			check.kinds_failed[3], check.statuses[0], check.statuses[1], check.statuses[2], check.statuses[3], check.statuses[4],
 			check.statuses[5], check.statuses[6]);
 	}
+	/* (HALO_H2_ENGINE_SOUND_CHECK=1 on an Xbox map: every WMA permutation
+	decoded and its length held against its ASF header's and its tag's,
+	sound_wma_halo2.c) */
+	if (getenv("HALO_H2_ENGINE_SOUND_CHECK") && !sound_mcc_halo2_active())
+	{
+		struct sound_wma_halo2_check check;
+
+		sound_wma_halo2_check(&check);
+		main_halo2_log("halo2 engine: wma sounds %ld (%ld of another format), permutations %ld (%ld unread, %ld at another rate), "
+			"decoded %ld, failed %ld, header exact %ld, durations by bytes %ld, tag durations %.0f ms of %.0f ms decoded, "
+			"frames %llu, rms %.4f",
+			check.sounds, check.other_format, check.permutations, check.unread, check.other_rate, check.decoded, check.failed,
+			check.header_exact, check.duration_from_bytes, check.duration_milliseconds, check.decoded_milliseconds, check.frames,
+			check.samples ? sqrt(check.sum_of_squares / (double)check.samples) / 32768.0 : 0.0);
+	}
 	if (sound && sound_wav && *sound_wav)
 		recording = audio_capture_start(sound_wav) != 0;
 	main_halo2_log_physics("start");
@@ -921,12 +937,31 @@ boolean main_halo2_run_from_environment(
 				impulse_tag != NONE ? "found" : "no such sound");
 		}
 	}
+	/* (HALO_H2_ENGINE_SOUND_LOOP=<tag name>@<tick>: that looping sound
+	begun, with no object, as a script's looping_sound_start begins it) */
+	{
+		char const *loop_text = getenv("HALO_H2_ENGINE_SOUND_LOOP");
+		char const *at = loop_text ? strrchr(loop_text, '@') : NULL;
+
+		loop_tick = at ? strtol(at + 1, NULL, 10) : NONE;
+		loop_tag = NONE;
+		if (at && at > loop_text && (size_t)(at - loop_text) < sizeof(impulse_name))
+		{
+			memcpy(impulse_name, loop_text, (size_t)(at - loop_text));
+			impulse_name[at - loop_text] = 0;
+			loop_tag = cache_files_halo2_tag_loaded(0x6C736E64UL /* lsnd */, impulse_name);
+			main_halo2_log("halo2 engine: sound: loop %s at tick %ld (%s)", impulse_name, loop_tick,
+				loop_tag != NONE ? "found" : "no such looping sound");
+		}
+	}
 	for (tick = 0; tick < ticks; tick++)
 	{
 		unsigned long frame_start = system_milliseconds();
 
 		if (tick == impulse_tick && impulse_tag != NONE)
 			sound_halo2_impulse_play(impulse_tag, NONE, 1.0f, 0.0f, 0.0f, NONE);
+		if (tick == loop_tick && loop_tag != NONE)
+			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
 		main_halo2_game_tick();
 		if (sound)
 		{

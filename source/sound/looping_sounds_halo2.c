@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
 #include "hs/cinematics_halo2.h"
+#include "objects/objects_halo2.h"
 #include "sound/sound_tags_halo2.h"
 #include "sound/sound_halo2.h"
 #include "sound/sound_mcc_halo2.h"
@@ -58,6 +59,8 @@ enum
 	_looping_sound_halo2_started_flag = 0x4,
 	_looping_sound_halo2_no_details_flag = 0x8,
 	_looping_sound_halo2_wanted_flag = 0x10,
+	/* the tag's active loop, a script's (K looping_sound_set_active_instance) */
+	_looping_sound_halo2_active_flag = 0x20,
 	/* K k_maximum_chosen_background_loops */
 	SOUND_HALO2_CHOSEN_BACKGROUND_LOOPS = 2,
 	/* the structure's blocks (K s_structure_bsp_tag, globals.h) */
@@ -89,6 +92,8 @@ enum
 #define SOUND_HALO2_PACKED_DISTANCE_MAXIMUM 127.0f
 /* K k_loop_resume_fade_seconds (looping_sounds.cpp) */
 #define SOUND_HALO2_LOOP_RESUME_FADE_SECONDS 0.5f
+/* K looping_sounds_stop_tag's fast fade */
+#define SOUND_HALO2_LOOP_QUICK_FADE_SECONDS 0.01f
 
 /* ---------- structures */
 
@@ -1173,6 +1178,94 @@ boolean looping_sounds_halo2_next_permutation(
 		sound_halo2_choose_unused_permutation(played, playing->pitch_range_index, count, &track->used_permutations,
 			playing->permutation_index, &sound_halo2_system.seed, NULL, FALSE), 0);
 	return TRUE;
+}
+
+/* K looping_sound_find_by_tag @retail 0x18d1c0
+(looping_sound_tag_lookup.cpp): the tag's active loop */
+static long looping_sound_halo2_find_by_tag(
+	long tag_index)
+{
+	long i;
+
+	for (i = 0; i < SOUND_HALO2_MAXIMUM_LOOPING_SOUNDS; i++)
+	{
+		struct looping_sound_halo2_instance *sound = &looping_sounds_halo2.instances[i];
+
+		if (sound->salt && sound->definition_index == tag_index && (sound->flags & _looping_sound_halo2_active_flag))
+			return looping_sound_halo2_index(i);
+	}
+	return NONE;
+}
+
+/* K looping_sounds_stop_tag: the tag's active loop asked to stop, with its
+end tracks or (quickly) its sounds faded over 10 ms */
+static void looping_sound_halo2_stop_tag(
+	long tag_index,
+	boolean quickly)
+{
+	long index = looping_sound_halo2_find_by_tag(tag_index);
+	struct looping_sound_halo2_instance *sound = looping_sound_halo2_get(index);
+	long i;
+
+	if (!sound)
+		return;
+	sound->flags |= _looping_sound_halo2_stop_requested_flag;
+	sound->flags &= ~_looping_sound_halo2_active_flag;
+	if (!quickly)
+		return;
+	for (i = 0; i < SOUND_HALO2_MAXIMUM_SOURCES; i++)
+	{
+		struct sound_halo2_playback *playing = &sound_halo2_system.sources[i];
+
+		if (playing->salt && playing->looping_sound_index == index && !playing->fade_end_time)
+			looping_sound_halo2_fade(((long)(unsigned short)playing->salt << 16) | i, _sound_halo2_fade_linear,
+				SOUND_HALO2_LOOP_QUICK_FADE_SECONDS, FALSE);
+	}
+}
+
+/* K looping_sound_start_by_tag @retail 0x18a430
+(object_looping_sound_playback.cpp): the tag's active loop stopped, a new
+one begun, on the object if there is one. (The object's loop follows it
+and a music track's detaches it with the objects' loops; here the loop
+stays where the object was) */
+void looping_sounds_halo2_start_by_tag(
+	long tag_index,
+	long object_index,
+	real scale)
+{
+	struct looping_sound_halo2 *definition = sound_halo2_looping_sound(tag_index);
+	struct looping_sound_halo2_instance *sound;
+	long index;
+
+	if (tag_index == NONE || !definition)
+		return;
+	looping_sound_halo2_stop_tag(tag_index, FALSE);
+	index = looping_sound_halo2_new(tag_index, scale);
+	if (!(sound = looping_sound_halo2_get(index)))
+		return;
+	sound->flags |= _looping_sound_halo2_active_flag;
+	if (object_index != NONE)
+	{
+		struct object_halo2 *object = object_halo2_get(object_index);
+
+		if (object)
+		{
+			sound->source.spatialization = _sound_halo2_spatialization_in_world;
+			sound->source.position = object->bounds_center;
+			sound->source.forward = object->forward;
+			object_halo2_location_for_point(&sound->source.position, &sound->source.leaf_index, &sound->source.cluster_index);
+		}
+	}
+}
+
+/* K looping_sound_stop_by_tag @retail 0x18a4d0 and
+looping_sound_stop_tag_quickly @retail 0x18a530 */
+void looping_sounds_halo2_stop_by_tag(
+	long tag_index,
+	boolean quickly)
+{
+	if (tag_index != NONE)
+		looping_sound_halo2_stop_tag(tag_index, quickly);
 }
 
 /* K looping_sound_track_stopped @retail 0x21adb0 */

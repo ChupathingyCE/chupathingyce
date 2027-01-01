@@ -796,3 +796,49 @@ def test_native_impulse(tmp_path):
     assert loud > quiet * 3, (loud, quiet)
     if os.environ.get("S8B_SHOWCASE_WAV"):
         shutil.copyfile(recording, os.environ["S8B_SHOWCASE_WAV"])
+
+
+def test_native_wma(tmp_path):
+    """WMA on the Xbox's maps (sound_wma_halo2.c): every permutation of
+    Lockout's WMA sounds (the announcer in eight languages, the menu's
+    music) decoded from its ASF file to the frames its header says. The
+    tags' durations are K's of the ASF file's bytes taken as samples (K
+    sound_definition_permutation_duration), not the play length, as on the
+    Xbox. Then the announcer's "Slayer" played once over the ambience"""
+    maps = Path(maps_folder())
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    text, recording = native_run(tmp_path, maps, "maps_halo2_xbox", "lockout",
+                                 {"HALO_H2_ENGINE_SOUND_CHECK": "1",
+                                  "HALO_H2_ENGINE_SOUND_IMPULSE": "sound\\dialog\\multiplayer\\games\\names\\slayer@90"})
+    checked = re.search(r"wma sounds (\d+) \((\d+) of another format\), permutations (\d+) \((\d+) unread, (\d+) at another rate\), "
+                        r"decoded (\d+), failed (\d+), header exact (\d+), durations by bytes (\d+)", text)
+    assert checked, text
+    sounds, other_format, permutations, unread, other_rate, decoded, failed, header_exact, by_bytes = map(int, checked.groups())
+    # (found on Lockout: 482 sounds, 485 permutations, the 2 menu music
+    # sounds of the packed format's byte count)
+    assert sounds > 400 and permutations >= sounds and unread == 0 and other_rate == 0, text
+    assert failed == 0 and decoded == permutations and header_exact == permutations, text
+    assert by_bytes == sounds and other_format <= 4, text
+    counts = re.search(r"impulses (\d+) played (\d+) failed", text)
+    assert counts and counts.groups() == ("1", "0"), text
+    level = levels(recording)
+    loud = max(level[30:45])
+    quiet = sorted(level[25:])[len(level[25:]) // 2]
+    assert loud > quiet * 3, (loud, quiet)
+
+
+def test_native_menu_music(tmp_path):
+    """The main menu's music, a script's loop (hs looping_sound_start):
+    its WMA tracks decoded and played on one voice, rising from its
+    start"""
+    maps = Path(maps_folder())
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    text, recording = native_run(tmp_path, maps, "maps_halo2_xbox", "mainmenu",
+                                 {"HALO_H2_ENGINE_SOUND_LOOP": "sound\\ui\\main_menu_music\\main_menu_music@15"})
+    assert "sound: loop sound\\ui\\main_menu_music\\main_menu_music at tick 15 (found)" in text, text
+    loops = re.search(r"sound: listener cluster .*?, (\d+) loops \((\d+) started", text)
+    assert loops and loops.groups() == ("1", "1"), text
+    level = levels(recording, 0.5)
+    assert level[0] < 0.0005 and min(level[2:9]) > 0.002, level

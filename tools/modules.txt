@@ -1421,6 +1421,7 @@ source/sound/sound_preferences.c                                    decomp      
 source/sound/sound_scenery.c                                        decomp            game
 source/sound/sound_scenery_group.c                                  decomp            game
 source/sound/sound_tags_halo2.c                                     halo2/sound       game
+source/sound/sound_wma_halo2.c                                      halo2/sound       game
 source/structures/cluster_partitions.c                              decomp            game            console-hot-unit
 source/structures/cluster_partitions_halo2.c                        halo2/objects     game
 source/structures/detail_object_definitions.c                       decomp            game

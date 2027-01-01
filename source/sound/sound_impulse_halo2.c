@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_halo2.h"
 #include "sound/sound_mcc_halo2.h"
 #include "sound/sound_halo2_private.h"
+#include "sound/sound_wma_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <math.h>
@@ -264,7 +265,8 @@ static real sound_halo2_permutation_duration(
 	parameters = TAG_BLOCK_HALO2_GET(&globals->playback_parameters, definition->playback_index, struct sound_playback_parameters_halo2);
 	pitch = (bounds ? (bounds->pitch.lower > bounds->pitch.upper ? bounds->pitch.upper : bounds->pitch.lower) : 0) +
 		(parameters ? (parameters->pitch.lower > parameters->pitch.upper ? parameters->pitch.upper : parameters->pitch.lower) : 0);
-	return (real)sound_halo2_permutation_frames(definition, permutation) * 1000.0f / (real)rate /
+	return (real)(definition->type == _sound_channel_type_halo2_wma ? sound_wma_halo2_tag_frames(definition, permutation) :
+		sound_halo2_permutation_frames(definition, permutation)) * 1000.0f / (real)rate /
 		(real)exp((real)pitch * 0.00057762265f);
 }
 

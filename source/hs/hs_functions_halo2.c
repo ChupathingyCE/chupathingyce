@@ -788,6 +788,52 @@ static void hs_halo2_evaluate_sound_end_tagged(
 	}
 }
 
+/* K hs_looping_sound_start (@retail 0x2aa0f0) [606]: looping_sound_start */
+static void hs_halo2_evaluate_looping_sound_start(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		looping_sounds_halo2_start_by_tag(arguments[0].long_integer, arguments[1].long_integer, arguments[2].real);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_looping_sound_request_normal_loop_end (@retail 0x2aa140) [607]:
+looping_sound_stop */
+static void hs_halo2_evaluate_looping_sound_stop(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		looping_sounds_halo2_stop_by_tag(arguments[0].long_integer, FALSE);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_looping_sound_stop_quickly (@retail 0x2aa180) [608]: looping_sound_fadeout */
+static void hs_halo2_evaluate_looping_sound_stop_quickly(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		looping_sounds_halo2_stop_by_tag(arguments[0].long_integer, TRUE);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
 /* K sound_classes_fade_script_ticks: the time in script ticks */
 static void hs_halo2_sound_classes_fade(
 	unsigned long name_address,
@@ -891,6 +937,9 @@ struct hs_halo2_evaluator_name const hs_halo2_game_evaluators[] =
 	{ "hs_sound_interval_remaining", hs_halo2_evaluate_sound_interval_remaining },
 	{ "hs_sound_permutation_time_left", hs_halo2_evaluate_sound_permutation_time_left },
 	{ "hs_sound_end_tagged", hs_halo2_evaluate_sound_end_tagged },
+	{ "hs_looping_sound_start", hs_halo2_evaluate_looping_sound_start },
+	{ "hs_looping_sound_request_normal_loop_end", hs_halo2_evaluate_looping_sound_stop },
+	{ "hs_looping_sound_stop_quickly", hs_halo2_evaluate_looping_sound_stop_quickly },
 	{ "hs_sound_class_fade_gain", hs_halo2_evaluate_sound_class_gain },
 	{ "hs_sound_class_fade_decibels", hs_halo2_evaluate_sound_class_decibels },
 	{ "hs_sound_class_set_ducking", hs_halo2_evaluate_sound_class_ducking },

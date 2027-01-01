@@ -907,6 +907,7 @@ source/sound/sound_mcc_halo2.c f1dee2d9e1acbff7
 source/sound/sound_playback_halo2.c f1dee2d9e1acbff7
 source/sound/sound_preferences.c f1dee2d9e1acbff7
 source/sound/sound_tags_halo2.c f1dee2d9e1acbff7
+source/sound/sound_wma_halo2.c f1dee2d9e1acbff7
 source/structures/cluster_partitions_halo2.c f1dee2d9e1acbff7
 source/structures/structure_render.c 4013f6a28957daf1
 source/structures/structure_visibility.c 8ef5950766f73ec0

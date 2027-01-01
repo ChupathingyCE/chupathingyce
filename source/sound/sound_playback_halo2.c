@@ -38,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_halo2.h"
 #include "sound/sound_mcc_halo2.h"
 #include "sound/sound_halo2_private.h"
+#include "sound/sound_wma_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
 
@@ -238,7 +239,16 @@ boolean sound_halo2_definition_can_play(
 	if (sound_mcc_halo2_active())
 		return sound_halo2_channel_type(definition_index) != NONE && sound_halo2_pitch_range_count(definition_index) > 0 &&
 			sound_halo2_range_permutation_count(definition_index, 0) > 0;
-	return sound_halo2_definition_is_packed(sound_halo2_definition(definition_index));
+	{
+		struct sound_definition_halo2 *definition = sound_halo2_definition(definition_index);
+		struct sound_pitch_range_halo2 *range;
+
+		/* (K: a WMA sound when the WMA codec has decoded samples; ours
+		decodes a permutation as it starts, sound_wma_halo2.c) */
+		if (definition && definition->type == _sound_channel_type_halo2_wma)
+			return definition->pitch_range_count > 0 && (range = sound_halo2_pitch_range(definition, 0)) && range->permutation_count > 0;
+		return sound_halo2_definition_is_packed(definition);
+	}
 }
 
 /* K sound_get_minimum_distance @retail 0x124fc0 */
@@ -1005,6 +1015,10 @@ boolean sound_halo2_playback_request_chunk(
 
 	if (sound_mcc_halo2_active())
 		return TRUE;
+	/* (a WMA sound's chunks are whole ASF files, decoded as the voice
+	starts, sound_wma_halo2.c: none waits in the cache) */
+	if (sound_halo2_channel_type(sound->definition_index) == _sound_channel_type_halo2_wma)
+		return TRUE;
 	chunk = sound_halo2_playback_chunk(sound, NULL);
 	if (!chunk)
 		return FALSE;
@@ -1342,9 +1356,20 @@ static boolean sound_halo2_voice_ensure_channel(
 
 		if (!definition)
 			return FALSE;
-		voice->source = _sound_halo2_source_xbox_adpcm;
-		voice->channels = sound_halo2_channel_count(definition);
-		voice->rate = sound_halo2_sample_rate(definition->sample_rate_index);
+		if (definition->type == _sound_channel_type_halo2_wma)
+		{
+			/* (a WMA sound: its permutation decoded to PCM, as an MCC sound's) */
+			voice->source = _sound_halo2_source_mcc_pcm;
+			if (!sound_wma_halo2_format(sound->definition_index, sound->pitch_range_index, sound->permutation_index,
+				&voice->channels, &voice->rate))
+				return FALSE;
+		}
+		else
+		{
+			voice->source = _sound_halo2_source_xbox_adpcm;
+			voice->channels = sound_halo2_channel_count(definition);
+			voice->rate = sound_halo2_sample_rate(definition->sample_rate_index);
+		}
 	}
 	positional = (sound->sound_flags & _sound_halo2_flag_positional) != 0;
 	if (!sound_halo2_stream_create(&voice->stream, voice->source, voice->channels, voice->rate, positional))
@@ -1430,7 +1455,9 @@ static void sound_halo2_voice_feed_pcm(
 				free(voice->pcm.samples);
 			memset(&voice->pcm, 0, sizeof(voice->pcm));
 			voice->pcm_position = 0;
-			if (!sound_mcc_halo2_range(sound->definition_index, sound->pitch_range_index, &range) ||
+			if (!sound_mcc_halo2_active() ? !sound_wma_halo2_permutation_decode(sound->definition_index, sound->pitch_range_index,
+					sound->permutation_index, &voice->pcm) :
+				!sound_mcc_halo2_range(sound->definition_index, sound->pitch_range_index, &range) ||
 				!sound_mcc_halo2_permutation_decode(sound->definition_index, range.first_permutation + sound->permutation_index,
 					&voice->pcm))
 			{

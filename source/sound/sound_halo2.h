@@ -120,6 +120,11 @@ real sound_halo2_gain_to_decibels(real gain);
 
 void sound_halo2_classes_fade_by_name(char const *name, real target_decibels, real seconds);
 void sound_halo2_classes_set_ducking(char const *name, boolean enable_ducking);
+/* the scripts' loops (hs looping_sound_start, _stop, _fadeout):
+K looping_sound_start_by_tag @retail 0x18a430, looping_sound_stop_by_tag
+@retail 0x18a4d0 and looping_sound_stop_tag_quickly @retail 0x18a530 */
+void looping_sounds_halo2_start_by_tag(long tag_index, long object_index, real scale);
+void looping_sounds_halo2_stop_by_tag(long tag_index, boolean quickly);
 /* a class's fade now (decibels), for the tests */
 real sound_halo2_class_fade_current(long class_index);
 
