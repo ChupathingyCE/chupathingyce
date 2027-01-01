@@ -326,6 +326,26 @@ void render_halo2_frame(
 		{
 			struct structure_render_halo2_statistics fog_statistics;
 
+			/* K fog_layers_draw (HALO_H2_ENGINE_FOG_PASS=0 leaves it out, to
+			compare) */
+			if (render_halo2_stage_enabled("HALO_H2_ENGINE_FOG_PASS"))
+			{
+				struct fog_state_halo2 pass_fog = render_halo2_globals.fog;
+				/* (debug, not Kirk's: HALO_H2_ENGINE_FOG_FLAT="amount red
+				green blue" draws the flat pass with that flat fog, to see it
+				on maps whose fog has none) */
+				char const *flat = getenv("HALO_H2_ENGINE_FOG_FLAT");
+
+				if (flat && *flat && sscanf(flat, "%f %f %f %f", &pass_fog.flat_amount, &pass_fog.flat_color[0],
+					&pass_fog.flat_color[1], &pass_fog.flat_color[2]) == 4)
+				{
+					pass_fog.fog_mode = _fog_mode_halo2_flat;
+					pass_fog.draws_layers_with_plane = FALSE;
+				}
+				statistics->fog_quads = fullscreen_halo2_fog_layers_draw(&pass_fog);
+			}
+			if (shaders_halo2_debug() & 16384)
+				platform_log("halo2 engine: fog screen pass: %ld screen quads", statistics->fog_quads);
 			memset(&fog_statistics, 0, sizeof(fog_statistics));
 			if (render_halo2_stage_enabled("HALO_H2_ENGINE_FOG_MODE"))
 				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_fog, &fog_statistics);

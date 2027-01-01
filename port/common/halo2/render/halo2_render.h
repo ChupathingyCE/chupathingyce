@@ -231,6 +231,9 @@ void fullscreen_halo2_filter_bloom(real passes, real brightness_threshold, real 
 	real brightness_weight, boolean blend, boolean discard_destination);
 /* K screen_effects_draw's bloom: drawn if strength > 0 */
 void fullscreen_halo2_bloom_draw(real strength, real threshold);
+/* K fog_layers_draw: the view's fog's screen pass (before the fog mode);
+the screen quads it drew */
+long fullscreen_halo2_fog_layers_draw(struct fog_state_halo2 const *fog);
 /* the screen quads drawn so far (for the logs) */
 long fullscreen_halo2_draw_count(void);
 void fullscreen_halo2_dispose(void);

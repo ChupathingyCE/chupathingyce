@@ -151,6 +151,7 @@ static struct
 	struct rasterizer_halo2_camera view;
 	boolean view_set;
 	boolean vertex_shader_failed;
+	boolean layers_logged;
 	long draws;
 } fullscreen_halo2_globals;
 
@@ -901,6 +902,184 @@ void fullscreen_halo2_bloom_draw(
 		fullscreen_halo2_filter_bloom(FULLSCREEN_HALO2_BLOOM_BLUR_PASSES, threshold, strength,
 			FULLSCREEN_HALO2_BLOOM_BLUR_FALLOFF, 0.0f, TRUE, FALSE);
 	}
+}
+
+/* ---------- the fog's screen pass */
+
+/* K fog_layers_begin's and fog_flat_begin's blend (fullscreen_passes.cpp):
+the source by D3DRS_BLENDCOLOR's color (k_pixel32_rgb_mask: its color one,
+its alpha zero), the destination by one minus the source's alpha */
+#define FULLSCREEN_HALO2_RGB_MASK 0x00FFFFFFUL
+
+/* the render states the fog's screen pass changes, kept and put back after
+it (ours: the later modes' passes set only their own, and K leaves them to
+its state cache) */
+static D3DRENDERSTATETYPE const fullscreen_halo2_fog_kept_states[] =
+{
+	D3DRS_COLORWRITEENABLE, D3DRS_ALPHABLENDENABLE, D3DRS_SRCBLEND, D3DRS_DESTBLEND, D3DRS_BLENDOP, D3DRS_BLENDCOLOR,
+	D3DRS_ALPHATESTENABLE, D3DRS_CULLMODE, D3DRS_STENCILENABLE, D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_ZFUNC, D3DRS_ZBIAS,
+};
+#define FULLSCREEN_HALO2_FOG_KEPT_STATES \
+	((long)(sizeof(fullscreen_halo2_fog_kept_states) / sizeof(fullscreen_halo2_fog_kept_states[0])))
+
+/* K g_fullscreen_pass_depth: the distance the fog's rectangle lies at. K's
+g_render_far_depth (k_maximum_depth, past any far plane) puts it at the
+depth buffer's farthest */
+static real fullscreen_halo2_fog_pass_depth;
+
+/* K fog_layers_vertex (fullscreen_passes.cpp @retail 0x26710): a corner's
+position at the pass's depth, the second and third textures' coordinates
+the two layers' depth ramps, the first and fourth the screen's pixels */
+static boolean fullscreen_halo2_fog_layers_vertex(
+	long attribute,
+	real const *bounds,
+	real const *t,
+	real *out,
+	void const *context)
+{
+	struct fog_state_halo2 const *fog = context;
+	real far_distance = fullscreen_halo2_globals.view.far_distance;
+
+	if (fullscreen_halo2_fog_pass_depth <= 0.0f)
+		fullscreen_halo2_fog_pass_depth = FULLSCREEN_HALO2_MAXIMUM_DEPTH;
+	switch (attribute)
+	{
+	case _screen_quad_halo2_position:
+		/* (ours: at or past the far plane the rectangle is put nearer and
+		its depth made the farthest by the viewport, fullscreen_halo2_
+		fog_depth_apply: our device has no D3DRS_DEPTHCLIPCONTROL clamp and
+		would clip it) */
+		fullscreen_halo2_vertex_position(bounds, t, out,
+			fullscreen_halo2_fog_pass_depth < far_distance ? fullscreen_halo2_fog_pass_depth : 1.0f);
+		return TRUE;
+	case _screen_quad_halo2_first_texture + 1:
+	case _screen_quad_halo2_first_texture + 2:
+		{
+			boolean first = attribute == _screen_quad_halo2_first_texture + 1;
+			real start = first ? fog->first_layer_start : fog->second_layer_start;
+			real span = (first ? fog->first_layer_end : fog->second_layer_end) - start;
+			/* (K k_real_epsilon) */
+			real scale = 1.0f / (0.0001f > span ? 0.0001f : span);
+
+			out[0] = far_distance * scale;
+			out[1] = 0.0f;
+			out[2] = 0.0f - start * scale;
+			out[3] = 0.0f;
+			return TRUE;
+		}
+	case _screen_quad_halo2_first_texture:
+	case _screen_quad_halo2_fourth_texture:
+		out[0] = (bounds[1] - bounds[0]) * t[0] + bounds[0];
+		out[1] = (bounds[3] - bounds[2]) * t[1] + bounds[2];
+		out[2] = 0.0f;
+		out[3] = 1.0f;
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/* (ours) the viewport's depth range for the fog's rectangle: 1 to 1 where
+it lies at or past the far plane (K's far depth, where the Xbox clamps it),
+as the sky is drawn (render_model_halo2.c); else the whole range. The view
+on the frame buffer */
+static void fullscreen_halo2_fog_depth_apply(
+	void)
+{
+	D3DVIEWPORT8 viewport;
+
+	viewport.X = (DWORD)fullscreen_halo2_globals.view.left;
+	viewport.Y = (DWORD)fullscreen_halo2_globals.view.top;
+	viewport.Width = (DWORD)(fullscreen_halo2_globals.view.right - fullscreen_halo2_globals.view.left);
+	viewport.Height = (DWORD)(fullscreen_halo2_globals.view.bottom - fullscreen_halo2_globals.view.top);
+	viewport.MinZ = fullscreen_halo2_fog_pass_depth < fullscreen_halo2_globals.view.far_distance ? 0.0f : 1.0f;
+	viewport.MaxZ = 1.0f;
+	D3DDevice_SetViewport(&viewport);
+}
+
+/* K fog_flat_begin (fullscreen_passes.cpp @retail 0x26520): the flat fog
+(the fog's third layer, with no distance range; the plane's color already
+in it inside plane fog) as one color over the view, drawn only if it has
+an amount. The rectangle lies at the far depth, so the depth test leaves
+everything nearer alone */
+static boolean fullscreen_halo2_fog_flat_begin(
+	void const *context)
+{
+	struct fog_state_halo2 const *fog = context;
+	D3DPIXELSHADERDEF program;
+
+	fullscreen_halo2_fog_pass_depth = FULLSCREEN_HALO2_MAXIMUM_DEPTH;
+	if (!(fog->flat_amount > 0.0f))
+		return FALSE;
+	fullscreen_halo2_target_select(_render_target_halo2_frame_buffer, TRUE);
+	fullscreen_halo2_fog_depth_apply();
+	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, FULLSCREEN_HALO2_COLOR_WRITE_ALL);
+	D3DDevice_SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_CONSTANTCOLOR);
+	D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+	D3DDevice_SetRenderState(D3DRS_BLENDCOLOR, FULLSCREEN_HALO2_RGB_MASK);
+	D3DDevice_SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	D3DDevice_SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	/* (ours: our depth buffer is a Z buffer; K's D3DZB_USEW test is the
+	same comparison) */
+	D3DDevice_SetRenderState(D3DRS_ZENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+	D3DDevice_SetRenderState(D3DRS_ZBIAS, 0);
+	memset(&program, 0, sizeof(program));
+	program.PSCombinerCount = 1 | k_combiner_constants_per_stage;
+	program.PSFinalCombinerConstant0 = fullscreen_halo2_pack_color4f(fog->flat_amount, fog->flat_color[0], fog->flat_color[1],
+		fog->flat_color[2]);
+	program.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(_combiner_constant0, _combiner_one, 0, 0);
+	program.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(0, 0, _combiner_constant0 | k_combiner_alpha, 0);
+	D3DDevice_SetPixelShaderProgram(&program);
+	if (!shaders_halo2_global_vertex_shader_select(FULLSCREEN_HALO2_SCREEN_FILTER, 0, 0, NULL))
+	{
+		if (!fullscreen_halo2_globals.vertex_shader_failed)
+			platform_log("halo2 engine: the render globals' screen_filter vertex shader can't be made; no screen passes");
+		fullscreen_halo2_globals.vertex_shader_failed = TRUE;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* K fog_layers_draw (fullscreen_passes.cpp @retail 0x25d50): the screen
+pass the view's fog asks for, before the fog mode: the layers by depth when
+its mode or the plane asks for them, else the flat fog's one color in the
+flat and plane modes. Not in the transparent pass (K
+g_transparent_objects_rendering: not drawn yet). The pass's screen quads */
+long fullscreen_halo2_fog_layers_draw(
+	struct fog_state_halo2 const *fog)
+{
+	long before = fullscreen_halo2_globals.draws;
+	DWORD kept[4][FULLSCREEN_HALO2_KEPT_STATES];
+	DWORD kept_render[FULLSCREEN_HALO2_FOG_KEPT_STATES];
+	long pass = fog_halo2_screen_pass(fog);
+	long i;
+
+	if (pass == _fog_screen_pass_halo2_none)
+		return 0;
+	fullscreen_halo2_states_keep(kept);
+	for (i = 0; i < FULLSCREEN_HALO2_FOG_KEPT_STATES; i++)
+		kept_render[i] = D3D__RenderState[fullscreen_halo2_fog_kept_states[i]];
+	if (pass == _fog_screen_pass_halo2_flat)
+		fullscreen_halo2_screen_quad_draw(fullscreen_halo2_fog_flat_begin, NULL, fullscreen_halo2_fog_layers_vertex, fog);
+	else if (!fullscreen_halo2_globals.layers_logged)
+	{
+		/* (the layers by depth read the depth buffer as a color texture:
+		not yet) */
+		fullscreen_halo2_globals.layers_logged = TRUE;
+		platform_log("halo2 engine: the fog's layers pass (K fog_layers_begin) isn't drawn yet");
+	}
+	/* (K resets D3DRS_DEPTHCLIPCONTROL here: our device has none; the
+frame buffer's whole depth range back) */
+	fullscreen_halo2_target_select(_render_target_halo2_frame_buffer, TRUE);
+	for (i = 0; i < FULLSCREEN_HALO2_FOG_KEPT_STATES; i++)
+		D3DDevice_SetRenderState(fullscreen_halo2_fog_kept_states[i], kept_render[i]);
+	fullscreen_halo2_states_restore((DWORD const (*)[FULLSCREEN_HALO2_KEPT_STATES])kept);
+	return fullscreen_halo2_globals.draws - before;
 }
 
 long fullscreen_halo2_draw_count(

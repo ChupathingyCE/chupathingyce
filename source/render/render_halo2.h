@@ -52,6 +52,7 @@ struct render_halo2_frame_statistics
 	real bloom_strength; /* K screen_effects_draw's, for render_filter_bloom */
 	real bloom_threshold;
 	long bloom_quads; /* the screen quads the bloom drew (0: none) */
+	long fog_quads; /* the screen quads the fog's screen pass drew (0: none) */
 	long objects;
 	long objects_drawn;
 	long object_parts;
