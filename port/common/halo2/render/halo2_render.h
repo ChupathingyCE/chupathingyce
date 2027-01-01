@@ -44,6 +44,14 @@ void geometry_cache_halo2_statistics(long *reads, long *bytes_used, long *resets
 /* K render_model_draw_with_nodes: a model without an object from its node
 matrices (the parts drawn) */
 long render_model_halo2_draw_with_nodes(long render_model_index, real_matrix4x3 const *nodes, long node_count);
+/* K object_compute_node_matrices without an animation: the default pose
+placed by world (the node count; 0 without a model) */
+long render_model_halo2_placed_nodes(long render_model_index, real_matrix4x3 const *world, real_matrix4x3 *nodes);
+/* K the view queue's model entries: the parts of a model's shown sections
+at a detail level drawn with their passes for mode and variant (depth: no
+color, the first pass's program); the parts drawn */
+long render_model_halo2_draw_parts(long render_model_index, real_matrix4x3 const *nodes, long node_count,
+	long detail_level, boolean depth, long mode, long variant_index);
 /* K sky_model_render: the view's sky model behind the structure (the
 parts drawn) */
 long sky_halo2_draw(real const *camera_position, real far_distance);
@@ -80,11 +88,43 @@ void shaders_halo2_refused(char const *format, ...);
 /* the lightmap page and its palette the next parts draw with */
 void shaders_halo2_lightmap_set(struct D3DBaseTexture *texture, struct D3DPalette *palette);
 void shaders_halo2_flat_program(struct _D3DPixelShaderDef *program, unsigned long argb);
+/* K g_shader_input_context's lighting for the next passes (NULL: none) and
+the frame camera's forward, for the passes' vectors */
+void shaders_halo2_lighting_set(struct shader_lighting_halo2 const *lighting);
+void shaders_halo2_lighting_default(struct shader_lighting_halo2 *lighting);
+void shaders_halo2_camera_forward_set(real const *forward);
 void shaders_halo2_statistics(long *programs, long *failures);
 /* K shader_state_reset: the current pass's closing render states, and no
 pass current */
 void shaders_halo2_reset(void);
 void shaders_halo2_dispose(void);
+
+/* ---------- prototypes/VISIBILITY_HALO2.C */
+
+struct rasterizer_halo2_camera;
+
+enum
+{
+	VISIBILITY_HALO2_VISIBLE_CLUSTER_LIMIT = 128, /* K k_visible_cluster_limit */
+};
+
+/* what the camera's query found (K s_visibility_query's found clusters) */
+struct visibility_halo2_result
+{
+	short camera_cluster; /* NONE: none found yet */
+	boolean camera_outside; /* this frame's camera outside the level (its last cluster kept) */
+	boolean complete; /* FALSE: the search ran out of room */
+	short cluster_count;
+	short clusters[VISIBILITY_HALO2_VISIBLE_CLUSTER_LIMIT]; /* in the order found */
+	unsigned long cluster_bits[512 / 32];
+	long windows;
+};
+
+/* K visibility_query_run for the camera's view: its cluster and the
+clusters it sees through the portals */
+struct visibility_halo2_result const *visibility_halo2_camera_run(struct rasterizer_halo2_camera const *view);
+struct visibility_halo2_result const *visibility_halo2_camera_result(void);
+void visibility_halo2_dispose(void);
 
 /* ---------- prototypes/STRUCTURE_RENDER_HALO2.C */
 
@@ -98,10 +138,20 @@ struct structure_render_halo2_statistics
 	long passes_found;
 	long passes_missing;
 	long passes_textured;
+	long objects; /* in the found clusters */
+	long objects_drawn;
+	long object_parts;
 };
 
-/* the loaded structure's clusters drawn (the view's constants set) */
-void structure_render_halo2_draw(struct structure_render_halo2_statistics *statistics);
+/* the loaded structure's clusters drawn (the view's constants set), and in
+each mode the objects after them */
+void structure_render_halo2_draw(real const *camera_position, struct structure_render_halo2_statistics *statistics);
+
+/* ---------- prototypes/OBJECT_RENDER_HALO2.C */
+
+/* the view's objects in one mode (depth: ours, no color) */
+void object_render_halo2_draw(real const *camera_position, long mode, boolean depth,
+	struct structure_render_halo2_statistics *statistics);
 
 #endif
 

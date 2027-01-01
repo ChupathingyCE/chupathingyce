@@ -95,6 +95,7 @@ void render_halo2_map_end(
 	bitmaps_halo2_dispose_from_old_map();
 	geometry_cache_halo2_dispose_from_old_map();
 	shaders_halo2_dispose();
+	visibility_halo2_dispose();
 	rasterizer_halo2_dispose();
 	render_halo2_globals.map_begun = FALSE;
 }
@@ -113,10 +114,13 @@ void render_halo2_frame(
 	if (render_halo2_globals.map_begun)
 	{
 		rasterizer_halo2_view_begin(camera);
+		/* K visibility_build_for_camera: the view's query before its passes */
+		visibility_halo2_camera_run(camera);
+		shaders_halo2_camera_forward_set(camera->forward);
 		memset(&structure, 0, sizeof(structure));
 		/* (debug 2048: the sky alone) */
 		if (!(shaders_halo2_debug() & 2048))
-			structure_render_halo2_draw(&structure);
+			structure_render_halo2_draw(camera->position, &structure);
 		/* K render_view_passes: the sky after the lightmap stage's modes,
 		where the structure left the depth at its farthest */
 		statistics->sky_parts = sky_halo2_draw(camera->position, camera->far_distance);
@@ -128,6 +132,9 @@ void render_halo2_frame(
 		statistics->passes_found = structure.passes_found;
 		statistics->passes_missing = structure.passes_missing;
 		statistics->passes_textured = structure.passes_textured;
+		statistics->objects = structure.objects;
+		statistics->objects_drawn = structure.objects_drawn;
+		statistics->object_parts = structure.object_parts;
 		bitmaps_halo2_statistics(&statistics->bitmap_reads, &statistics->bitmap_bytes, &statistics->bitmap_failures);
 		shaders_halo2_statistics(&statistics->programs, &statistics->program_failures);
 		geometry_cache_halo2_statistics(&statistics->geometry_reads, &statistics->geometry_bytes,

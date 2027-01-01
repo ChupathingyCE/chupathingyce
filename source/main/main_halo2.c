@@ -35,6 +35,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <math.h>
 #include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
 #include "render/render_halo2.h"
+#include "rasterizer/rasterizer_halo2.h"
+#include "../../port/common/halo2/render/halo2_render.h"
 #include "hs/hs_runtime_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
@@ -745,6 +747,58 @@ char const *main_halo2_error(
 	return main_halo2_globals.error;
 }
 
+/* (ours) the camera's visibility query's result in the log: its cluster
+and the clusters found, in the order found */
+static void main_halo2_log_visibility(
+	char const *name,
+	struct rasterizer_halo2_camera const *camera)
+{
+	struct visibility_halo2_result const *result = visibility_halo2_camera_result();
+	char list[VISIBILITY_HALO2_VISIBLE_CLUSTER_LIMIT * 5 + 1];
+	long used = 0;
+	long index;
+
+	list[0] = 0;
+	for (index = 0; index < result->cluster_count && used < (long)sizeof(list) - 6; index++)
+		used += snprintf(list + used, sizeof(list) - used, "%s%d", index ? " " : "", (int)result->clusters[index]);
+	main_halo2_log("halo2 engine: visibility %s: view %dx%d, camera cluster %d%s, %d clusters (%s), %ld windows%s", name,
+		(int)(camera->right - camera->left), (int)(camera->bottom - camera->top), (int)result->camera_cluster,
+		result->camera_outside ? " (outside: its last)" : "", (int)result->cluster_count, list, result->windows,
+		result->complete ? "" : ", out of room");
+}
+
+/* (ours) HALO_H2_ENGINE_VISIBILITY_CAMERAS: each camera file's visibility
+query run headless (no device) and logged, files separated by ';' */
+static void main_halo2_visibility_cameras(
+	char const *files)
+{
+	char path[512];
+	char const *start = files;
+
+	while (start && *start)
+	{
+		char const *end = strchr(start, ';');
+		size_t length = end ? (size_t)(end - start) : strlen(start);
+		struct rasterizer_halo2_camera camera;
+
+		if (length > 0 && length < sizeof(path))
+		{
+			memcpy(path, start, length);
+			path[length] = 0;
+			if (render_halo2_camera_load(path, &camera))
+			{
+				visibility_halo2_camera_run(&camera);
+				main_halo2_log_visibility(path, &camera);
+			}
+			else
+			{
+				main_halo2_log("halo2 engine: visibility %s: the camera file can't be read", path);
+			}
+		}
+		start = end ? end + 1 : NULL;
+	}
+}
+
 /* (ours) frames of the native engine drawn from a fixed camera
 (HALO_H2_ENGINE_FRAMES; HALO_H2_ENGINE_CAMERA a file in the debug camera's
 format, else the default), a tick before each, the frame
@@ -788,11 +842,13 @@ static long main_halo2_render_frames(
 	}
 	main_halo2_log("halo2 engine: drew %ld frames: %ld of %ld clusters, %ld of %ld parts (%ld triangles), passes %ld found "
 		"%ld missing, %ld textured, %ld vertex programs (%ld failed), %ld geometry blocks read (%ld bytes), %ld bitmaps read "
-		"(%ld bytes, %ld failed), %ld sky parts", frames,
+		"(%ld bytes, %ld failed), %ld sky parts, %ld of %ld objects drawn (%ld parts)", frames,
 		statistics.clusters_linked, statistics.clusters, statistics.parts_drawn, statistics.parts, statistics.triangles,
 		statistics.passes_found, statistics.passes_missing, statistics.passes_textured, statistics.programs,
 		statistics.program_failures, statistics.geometry_reads, statistics.geometry_bytes, statistics.bitmap_reads,
-		statistics.bitmap_bytes, statistics.bitmap_failures, statistics.sky_parts);
+		statistics.bitmap_bytes, statistics.bitmap_failures, statistics.sky_parts, statistics.objects_drawn, statistics.objects,
+		statistics.object_parts);
+	main_halo2_log_visibility("frame", &camera);
 	render_halo2_map_end();
 	return frames;
 }
@@ -959,6 +1015,8 @@ boolean main_halo2_run_from_environment(
 		main_halo2_game_clusters_update();
 		physlib_halo2_wake_all(getenv("HALO_H2_ENGINE_LIFT") ? (float)atof(getenv("HALO_H2_ENGINE_LIFT")) : 0.0f);
 	}
+	if (getenv("HALO_H2_ENGINE_VISIBILITY_CAMERAS"))
+		main_halo2_visibility_cameras(getenv("HALO_H2_ENGINE_VISIBILITY_CAMERAS"));
 	{
 		char const *frames_text = getenv("HALO_H2_ENGINE_FRAMES");
 
