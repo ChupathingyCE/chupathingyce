@@ -227,6 +227,8 @@ def lab_run(folder, machine, base, mode, ticks, loss=0, extra=None):
         "HALO_H2_NET_LAB_LOSS": str(loss),
     }
     env.update(extra or {})
+    if os.environ.get("HALO_H2_NET_DEBUG"):
+        env["HALO_H2_NET_DEBUG"] = os.environ["HALO_H2_NET_DEBUG"]
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
     log = open(folder / "run.log", "w")
@@ -415,3 +417,123 @@ def test_a_third_machine_joins_and_leaves_mid_game(tmp_path):
         assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
     assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged %d" % (HOST_TICKS, PEER_TICKS - 1),
                      host_text), report
+
+
+THREE_HOST_TICKS, THREE_PEER_TICKS = 150, 300
+
+
+def lab_three(tmp_path, seed, host_extra=None):
+    """a host and two machines that join it, all three in the game (the host's run shorter)"""
+    base = random.Random(os.getpid() ^ int(time.time()) ^ seed).randrange(20000, 60000, 256)
+    three = {"HALO_H2_NET_PLAYERS": "3"}
+    runs = {}
+    runs["host"] = lab_run(tmp_path / "host", 1, base, "host", THREE_HOST_TICKS,
+                           extra=dict(three, HALO_H2_ENGINE_INPUT=HOST_PATH, **(host_extra or {})))
+    time.sleep(1.0)
+    runs["second"] = lab_run(tmp_path / "second", 2, base, "join:192.0.2.1", THREE_PEER_TICKS,
+                             extra=dict(three, HALO_H2_ENGINE_INPUT=PEER_PATH))
+    time.sleep(0.5)
+    runs["third"] = lab_run(tmp_path / "third", 3, base, "join:192.0.2.1", THREE_PEER_TICKS,
+                            extra=dict(three, HALO_H2_ENGINE_INPUT=HOST_PATH))
+    return runs
+
+
+def lab_finish(runs, timeout=180):
+    try:
+        for process, _ in runs.values():
+            process.wait(timeout=timeout)
+    finally:
+        for process, _ in runs.values():
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+    texts = {name: log.read_text(errors="replace") for name, (_, log) in runs.items()}
+    report = "\n".join("--- %s\n%s" % (name, text[-3000:]) for name, text in texts.items())
+    return texts, report
+
+
+def new_host_of(texts, report):
+    """the machine the two others follow once the first host is gone: (its name, the other's)"""
+    taken = [name for name in ("second", "third") if "halo2 net: this machine takes the game over at tick" in texts[name]]
+    assert len(taken) == 1, report
+    return taken[0], "third" if taken[0] == "second" else "second"
+
+
+def test_the_host_leaves_and_a_peer_takes_over(tmp_path):
+    """Three machines play; the host's run ends first. It hands the session
+    over (Kirk's handoff: it proposes the best peer, the peers agree, the
+    successor takes over and the other peer confirms it), the new host goes
+    on with the game from the ticks it has, and the two machines left run
+    the same ticks to the end, tick for tick the same state."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    texts, report = lab_finish(lab_three(tmp_path, 5))
+    host, second, third = texts["host"], texts["second"], texts["third"]
+    assert "halo2 net: the game starts at tick 0 with 3 machines" in host, report
+    # the host hands over: to machine 1 (K network_session_member_is_better_host: all equal, the first candidate)
+    assert "halo2 net: session hosting -> host handoff" in host, report
+    assert re.search(r"halo2 net: session host handoff -> (established|leaving)", host), report
+    assert "halo2 net: handed off" in host, report
+    assert "halo2 net: session established -> host transition" in second, report
+    assert "halo2 net: session host transition -> hosting" in second, report
+    assert "halo2 net: the host is machine 1 (192.0.2.2:1001), this machine" in second, report
+    assert "halo2 net: the host is machine 1 (192.0.2.2:1001)" in third, report
+    new, other = new_host_of(texts, report)
+    assert new == "second", report
+    assert re.search(r"halo2 net: the new host goes on at tick %d; this machine has the ticks to %d" %
+                     (THREE_HOST_TICKS, THREE_HOST_TICKS - 1), texts[other]), report
+    assert re.search(r"halo2 net: machine \d+ goes on from tick %d \(0 sent again\)" % THREE_HOST_TICKS, texts[new]), report
+    for name in ("second", "third"):
+        assert "OUT OF SYNC" not in texts[name], report
+        assert "halo2 engine: ran %d ticks" % THREE_PEER_TICKS in texts[name], report
+    assert "halo2 engine: ran %d ticks" % THREE_HOST_TICKS in host, report
+    runs = {name: positions(text) for name, text in texts.items()}
+    assert len(runs["host"]) == THREE_HOST_TICKS, report
+    assert len(runs["second"]) == THREE_PEER_TICKS and len(runs["third"]) == THREE_PEER_TICKS, report
+    for tick in range(THREE_PEER_TICKS):
+        assert runs["second"][tick] == runs["third"][tick], "tick %d: %s, %s" % (tick, runs["second"][tick], runs["third"][tick])
+        if tick < THREE_HOST_TICKS:
+            assert runs["host"][tick] == runs["second"][tick], "tick %d: host %s, %s" % (tick, runs["host"][tick], runs["second"][tick])
+    # the game changes after the handoff, and the first host's player stops (its machine left the game)
+    assert len({runs["second"][tick][1] for tick in range(THREE_HOST_TICKS, THREE_PEER_TICKS)}) > 1, report
+
+
+def test_a_lost_host_is_replaced_by_election(tmp_path):
+    """Three machines play; the host's process is killed mid-game. The two
+    machines left lose its channel and elect a host (Kirk's election: each
+    proposes itself, the better proposal wins, the winner takes over once
+    the votes are in and stable), and the game goes on between them."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    runs = lab_three(tmp_path, 7, {"HALO_H2_ENGINE_TICKS": str(THREE_PEER_TICKS)})
+    host_process, host_log = runs["host"]
+    deadline = time.time() + 90
+    while time.time() < deadline and "halo2 net: tick 100," not in host_log.read_text(errors="replace"):
+        time.sleep(0.05)
+    host_process.kill()
+    texts, report = lab_finish(runs, timeout=240)
+    host, second, third = texts["host"], texts["second"], texts["third"]
+    assert "halo2 net: the game starts at tick 0 with 3 machines" in host, report
+    killed_at = max(int(n) for n in re.findall(r"halo2 net: tick (\d+),", host))
+    for name in ("second", "third"):
+        assert "halo2 net: session established -> election" in texts[name], report
+    new, other = new_host_of(texts, report)
+    assert "halo2 net: session election -> host transition" in texts[new], report
+    assert "halo2 net: session election -> established" in texts[other], report
+    # Kirk's choice between two equal proposals: the lower roster index
+    assert new == "second", report
+    assert "halo2 net: the host is machine 1 (192.0.2.2:1001), this machine" in texts[new], report
+    assert "halo2 net: the host is machine 1 (192.0.2.2:1001)" in texts[other], report
+    for name in ("second", "third"):
+        assert "OUT OF SYNC" not in texts[name], report
+        assert "halo2 engine: ran %d ticks" % THREE_PEER_TICKS in texts[name], report
+    runs = {name: positions(text) for name, text in texts.items()}
+    assert len(runs["second"]) == THREE_PEER_TICKS and len(runs["third"]) == THREE_PEER_TICKS, report
+    for tick in range(THREE_PEER_TICKS):
+        assert runs["second"][tick] == runs["third"][tick], "tick %d: %s, %s" % (tick, runs["second"][tick], runs["third"][tick])
+        if tick <= killed_at and tick in runs["host"]:
+            assert runs["host"][tick] == runs["second"][tick], "tick %d: host %s, %s" % (tick, runs["host"][tick], runs["second"][tick])

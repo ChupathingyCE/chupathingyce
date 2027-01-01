@@ -74,7 +74,9 @@ with their actions) to the machines in the game; a peer sends its local
 users' actions and waits for the host's tick, checking it against its own
 (the tick, the game time, the seed). The tick to run (its actions and
 machines) in applied; false: no tick (the session is gone, or nothing came
-in time) */
+in time); NETWORK_HALO2_TICK_AS_HOST: the session made this peer its host,
+so the caller gathers every player's actions and calls again */
+enum { NETWORK_HALO2_TICK_AS_HOST = 2 };
 int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_seed, uint32_t player_mask,
 	struct simulation_halo2_player_action const *actions, uint32_t local_user_mask,
 	struct simulation_halo2_player_action const *local_actions, struct simulation_halo2_block *applied);

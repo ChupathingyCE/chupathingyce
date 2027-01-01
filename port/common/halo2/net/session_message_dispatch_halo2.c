@@ -163,6 +163,35 @@ static struct network_halo2_game_session *find_session(struct network_halo2_game
 	return !memcmp(id, &session->session_id, sizeof(*id)) ? session : NULL;
 }
 
+/* K c_session_message_dispatcher::handle_election (@retail 0x94520): a
+proposal to the session it names; a refusal goes back out of band unless
+the session says none is due */
+static void handle_election(struct network_halo2_game_session *session, struct network_halo2_address const *address,
+	struct network_halo2_election const *message)
+{
+	struct network_halo2_game_session *found = find_session(session, &message->session_id);
+	struct network_halo2_election_refuse reply;
+	struct network_halo2_member_identity identity;
+	int32_t reason = 0;
+	int has_identity = 0;
+
+	memset(&identity, 0, sizeof(identity));
+	if (found)
+	{
+		if (network_halo2_session_handle_election(found, address, message, &reason, &has_identity, &identity))
+			return;
+	}
+	else
+		reason = 1; /* K _election_refusal_no_session */
+	memset(&reply, 0, sizeof(reply));
+	reply.session_id = message->session_id;
+	reply.reason = reason;
+	reply.has_identity = (unsigned char)(has_identity != 0);
+	if (has_identity)
+		reply.identity = identity;
+	network_message_gateway_halo2_queue(session->out_of_band_sender, address, _network_halo2_message_election_refuse, &reply);
+}
+
 int network_halo2_session_dispatch_from_address(struct network_halo2_game_session *session, struct network_halo2_address const *address,
 	int32_t type, void const *message)
 {
@@ -227,9 +256,17 @@ int network_halo2_session_dispatch_from_address(struct network_halo2_game_sessio
 			network_halo2_session_handle_leave(found, address);
 		return 1;
 	case _network_halo2_message_election:
+		handle_election(session, address, message);
+		return 1;
 	case _network_halo2_message_election_refuse:
+		/* K c_session_message_dispatcher::handle_election_refuse (@retail 0x945d0) */
+		if ((found = find_session(session, message)) != NULL)
+			network_halo2_session_handle_election_refuse(found, address);
+		return 1;
 	case _network_halo2_message_host_reestablish:
-		/* (the change of host: S13d step 3) */
+		/* K c_session_message_dispatcher::handle_host_reestablish (@retail 0x94420) */
+		if ((found = find_session(session, message)) != NULL)
+			network_halo2_session_handle_host_reestablish(found, address);
 		return 1;
 	default:
 		return 0;
@@ -309,12 +346,36 @@ int network_halo2_session_dispatch_connection(struct network_halo2_game_session 
 			network_halo2_session_handle_mode_acknowledge(found, message, connection_index);
 		return 1;
 	case _network_halo2_message_host_handoff:
+		/* K c_session_message_dispatcher::handle_host_handoff (@retail 0x94350) */
+		if ((found = find_session(session, message)) != NULL && network_halo2_session_connection_is_host(found, connection_index))
+			network_halo2_session_handle_host_handoff(found, message);
+		return 1;
 	case _network_halo2_message_peer_handoff:
+		/* K c_session_message_dispatcher::handle_host_handoff_acknowledge (@retail 0x94380) */
+		if ((found = find_session(session, message)) != NULL && network_halo2_session_is_live(found) && network_halo2_session_is_host(found))
+			network_halo2_session_handle_host_handoff_acknowledge(found, connection_index, message);
+		return 1;
 	case _network_halo2_message_host_transition:
+		/* K c_session_message_dispatcher::handle_host_transition (@retail 0x943d0) */
+		if ((found = find_session(session, message)) != NULL)
+			network_halo2_session_handle_host_transition(found, connection_index);
+		return 1;
 	case _network_halo2_message_host_reestablish:
+		if ((found = find_session(session, message)) != NULL)
+			network_halo2_session_handle_host_reestablish(found, &connection->address);
+		return 1;
 	case _network_halo2_message_peer_reestablish:
+		/* K c_session_message_dispatcher::handle_peer_ready (@retail 0x94460) */
+		if ((found = find_session(session, message)) != NULL && network_halo2_session_is_host(found))
+			network_halo2_session_handle_peer_ready(found, connection_index);
+		return 1;
 	case _network_halo2_message_election:
+		handle_election(session, &connection->address, message);
+		return 1;
 	case _network_halo2_message_election_refuse:
+		if ((found = find_session(session, message)) != NULL)
+			network_halo2_session_handle_election_refuse(found, &connection->address);
+		return 1;
 	case _network_halo2_message_delegate_leader:
 	case _network_halo2_message_boot_machine:
 	case _network_halo2_message_parameters_request:

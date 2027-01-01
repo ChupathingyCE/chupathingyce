@@ -97,11 +97,24 @@ the environment, updates it before each tick and stops it at the end:
 ## What is ours for now
 
 - The session is Kirk's c_network_game_session in
-  network_session_game_halo2.c, with his observer and dispatcher. What it
-  doesn't do yet: the host handoff and the election (a host that leaves
-  disbands, a lost host closes the session), reservations, matchmaking,
-  the countdown, and the game results. Its modes stay in the lobby; the
-  synchronous game starts beside them (below).
+  network_session_game_halo2.c, with his observer and dispatcher. A host
+  that leaves hands the session over as the Xbox does (the handoff: it
+  proposes its best peer, the peers agree, the successor takes over and
+  the others confirm it), and the peers of a host that is lost elect one
+  of them (each proposes a host, the better proposal wins, and the winner
+  takes over once every remaining machine agrees and the vote has held).
+  What it doesn't do yet: reservations, matchmaking, the countdown, and
+  the game results. Its modes stay in the lobby; the synchronous game
+  starts beside them (below).
+- A new host goes on with the synchronous game from the ticks it has run:
+  it asks each other machine of the game for the last tick it has
+  (synchronous-join, answered by synchronous-actions), sends each the
+  ticks it lacks from the last 256 it keeps, and then sends its own. The
+  Xbox's world instead rebuilds itself as the authority and sends the
+  others a saved game (K simulation_world_become_authority), which needs
+  the saved game that isn't sent yet (below). It also goes on while it
+  looks for a better host after an election (the Xbox's world waits
+  until it hosts again).
 - The observer's quality-of-service probe ends at once with no result and
   there is no bandwidth measurement, so the pacing is the one for a channel
   with no simulation view, voice or measured budget (messages at once, a
@@ -152,4 +165,7 @@ machines 1 and 2: one hosts, the other joins, the two run the same ticks
 with the same state, and the joiner leaves; once on a clean wire and once
 with 15 percent of the packets lost. It runs them once more with a
 scripted player on each machine: both bipeds walk, and the two machines'
-states and the bipeds' places are the same tick for tick.
+states and the bipeds' places are the same tick for tick. With three
+machines, the host's run ends first and it hands the session to a peer,
+or its process is killed and the two others elect a host; either way the
+two machines left run the same ticks to the end.

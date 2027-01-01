@@ -13,16 +13,17 @@ observer's) finds the host's address, the join goes out of band
 (join-request) until the host admits the machine, and the host's roster
 and settings (membership-update, parameters-update) make it a member; it
 reports its machine (peer-properties) and asks for a place for its player
-(player-add). Leaving is leave-session, answered by leave-acknowledge; the
-host disbands when it goes. The observer keeps a channel to each other
+(player-add). Leaving is leave-session, answered by leave-acknowledge; a
+host that goes hands the session to a peer first, and the peers of a lost
+host elect one; the new host goes on with the game. The observer keeps a channel to each other
 member, tries again on the Xbox's schedule, and paces each connection's
 packets. The host puts the game's roster in the settings before the start
 and every machine plays that roster.
 
 What is ours until the rest comes over: the host assigns each player the
-properties it asks for (the Xbox's game session manager sets teams); the
-host's change of host is not here (a host that goes disbands, a lost host
-closes the session: S13d step 3).
+properties it asks for (the Xbox's game session manager sets teams); a
+new host goes on with the ticks it has, sending the others the ones they
+lack, where the Xbox's world restarts and sends a saved game.
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors).
@@ -54,7 +55,7 @@ void Sleep(unsigned long milliseconds);
 enum
 {
 	SESSION_MAXIMUM_MEMBERS = NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION,
-	SESSION_LEAVE_MILLISECONDS = 3000,
+	SESSION_LEAVE_MILLISECONDS = 30000, /* K's handoff can take 25 seconds */
 	SESSION_LOCAL_RETRY_MILLISECONDS = 1000, /* K network_session_interface_add_user's retry */
 	SESSION_OWNER_INDEX = 0, /* K the party session's owner slot */
 };
@@ -84,6 +85,9 @@ struct session_machine
 	uint32_t action_mask;
 	int32_t action_time[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE];
 	int32_t action_sequence;
+	/* (a new host's) asked where its game stands, not answered yet */
+	unsigned char resuming;
+	int32_t resume_time;
 };
 
 static struct
@@ -125,11 +129,34 @@ static struct
 	uint32_t machine_list_mask;
 	unsigned char machine_list_sent;
 	struct network_halo2_machine_address machine_list[SESSION_MAXIMUM_MEMBERS];
+	/* (the log's) the session's state and host last logged */
+	int32_t logged_state;
+	struct network_halo2_member_identity logged_host;
+	unsigned char handed_off; /* (a host) it gave the session to another machine */
+	unsigned char took_over; /* (a peer) the session made it the host, mid-game */
+	int32_t next_tick; /* (a host that took over) the game's next tick */
 } session;
 
 /* the peer's queue of the host's ticks, oldest first (K s_simulation_block) */
 enum { SESSION_TICK_QUEUE = 256 };
 static struct simulation_halo2_block tick_queue[SESSION_TICK_QUEUE];
+/* (ours) the ticks this machine ran last, by tick number: a machine that takes over as host sends the others the
+ones they missed */
+static struct simulation_halo2_block tick_history[SESSION_TICK_QUEUE];
+static unsigned char tick_history_valid[SESSION_TICK_QUEUE];
+
+static void tick_history_store(struct simulation_halo2_block const *block)
+{
+	tick_history[(uint32_t)block->tick_sequence % SESSION_TICK_QUEUE] = *block;
+	tick_history_valid[(uint32_t)block->tick_sequence % SESSION_TICK_QUEUE] = 1;
+}
+
+static struct simulation_halo2_block const *tick_history_find(int32_t tick)
+{
+	uint32_t slot = (uint32_t)tick % SESSION_TICK_QUEUE;
+
+	return tick >= 0 && tick_history_valid[slot] && tick_history[slot].tick_sequence == tick ? &tick_history[slot] : NULL;
+}
 
 /* ---------- helpers */
 
@@ -489,6 +516,7 @@ int network_halo2_start_from_environment(void)
 	struct network_halo2_address host_address;
 
 	memset(&session, 0, sizeof(session));
+	memset(tick_history_valid, 0, sizeof(tick_history_valid));
 	if (!mode || !*mode)
 		return 0;
 	if (!strcmp(mode, "host"))
@@ -590,6 +618,74 @@ static void session_search_update(void)
 	}
 }
 
+/* the session's state and its host in the log, when they change */
+static void log_session_state(void)
+{
+	struct network_halo2_game_session const *game = &session.game;
+
+	if (game->state != session.logged_state)
+	{
+		platform_log("halo2 net: session %s -> %s", network_halo2_session_state_names[session.logged_state],
+			network_halo2_session_state_names[game->state]);
+		if (NETWORK_HALO2_SESSION_STATE_IS_HOSTING(session.logged_state) &&
+			(game->state == _network_halo2_session_state_established || game->state == _network_halo2_session_state_leaving))
+			session.handed_off = 1;
+		session.logged_state = game->state;
+	}
+	if (session_live() && game->host_member_index != NONE &&
+		memcmp(&membership()->members[game->host_member_index].identity, &session.logged_host, sizeof(session.logged_host)))
+	{
+		session.logged_host = membership()->members[game->host_member_index].identity;
+		platform_log("halo2 net: the host is machine %ld (%s)%s", (long)game->host_member_index, identity_text(&session.logged_host),
+			game->host_member_index == game->local_member_index ? ", this machine" : "");
+	}
+}
+
+/* (ours: K's synchronous world rebuilds itself as the authority, K
+simulation_world_become_authority @retail 0x6aee0, and sends the others a
+saved game) a peer the session made its host takes the game over once it
+has run every tick the old host sent: it asks each other machine of the
+game where it stands (synchronous-join with its next tick), sends each the
+ticks it lacks, and goes on from there */
+static void session_take_over_game(void)
+{
+	struct network_halo2_game_session *game = &session.game;
+	struct simulation_halo2_synchronous_join join;
+	int32_t i, j;
+
+	if (session.role != _session_role_peer || !session.game_started || session.queue_count || !network_halo2_session_is_host(game) ||
+		game->state == _network_halo2_session_state_host_transition || network_halo2_session_has_begun_leaving(game))
+		return;
+	session.role = _session_role_host;
+	session.took_over = 1;
+	session.next_tick = session.next_update;
+	session.machine_list_sent = 0;
+	memset(session.machines, 0, sizeof(session.machines));
+	strcpy(session.outcome, "hosting");
+	platform_log("halo2 net: this machine takes the game over at tick %ld", (long)session.next_update);
+	join.starting_update_number = session.next_update;
+	for (i = 0; i < member_count(); i++)
+	{
+		struct network_halo2_machine_address machine = member_machine(i);
+		struct session_machine *record;
+
+		if (i == game->local_member_index)
+			continue;
+		for (j = 0; j < SESSION_MAXIMUM_MEMBERS; j++)
+			if (((session.machine_list_mask >> j) & 1) && !memcmp(&session.machine_list[j], &machine, sizeof(machine)))
+				break;
+		if (j == SESSION_MAXIMUM_MEMBERS)
+			continue;
+		record = machine_record(&machine, 1);
+		if (record && member_send(i, _network_halo2_message_synchronous_join, &join))
+		{
+			record->resuming = 1;
+			record->resume_time = network_halo2_clock_now();
+			record->acknowledged = NONE;
+		}
+	}
+}
+
 int network_halo2_active(void)
 {
 	return session.role != _session_role_none;
@@ -614,6 +710,8 @@ void network_halo2_update(void)
 	network_halo2_session_run_state(game);
 	session_local_requests();
 	network_halo2_observer_update(&session.observer);
+	log_session_state();
+	session_take_over_game();
 	if (session.role == _session_role_peer)
 	{
 		if (!session.host_channel_logged && session_live() &&
@@ -723,14 +821,15 @@ void network_halo2_stop(void)
 	{
 		unsigned long start = system_milliseconds();
 
-		if (session.role == _session_role_host)
-			strcpy(session.outcome, "disbanded");
 		network_halo2_session_leave(game, 0);
+		/* (a host with peers hands the session over first) */
 		while (game->state != _network_halo2_session_state_none && system_milliseconds() - start < SESSION_LEAVE_MILLISECONDS)
 		{
 			network_halo2_update();
 			Sleep(10);
 		}
+		if (session.role == _session_role_host)
+			strcpy(session.outcome, session.handed_off ? "handed off" : "disbanded");
 		if (game->state != _network_halo2_session_state_none)
 		{
 			platform_log("halo2 net: the host did not answer the leave");
@@ -782,7 +881,9 @@ at tick 0 on the freshly loaded map, so the host sends no saved game
 enum
 {
 	SESSION_START_MILLISECONDS = 60000,
-	SESSION_TICK_WAIT_MILLISECONDS = 10000,
+	SESSION_TICK_WAIT_MILLISECONDS = 60000, /* past the observer's loss of a host: 10 seconds of silence, then four tries to reconnect */
+	SESSION_HOST_CHANGE_MILLISECONDS = 90000, /* past K's 45-second election */
+	SESSION_RESUME_MILLISECONDS = 5000,
 };
 
 /* K k_control_expiry_seconds (network_tuning_defaults.cpp) */
@@ -810,6 +911,38 @@ static void synchronous_dispatch(int32_t connection_index, int32_t type, void co
 			break;
 		machine = member_machine(member_index);
 		record = machine_record(&machine, 0);
+		if (record && record->resuming)
+		{
+			/* (ours) a machine's answer to a new host: the ticks it lacks, then it is in the game */
+			int32_t have = actions->acknowledged_update, tick, sent = 0;
+
+			record->resuming = 0;
+			if (have > session.next_tick - 1)
+			{
+				platform_log("halo2 net: machine %ld has ticks to %ld, past this machine's %ld: it leaves the game", (long)member_index,
+					(long)have, (long)session.next_tick - 1);
+				break;
+			}
+			for (tick = have + 1; tick < session.next_tick; tick++)
+			{
+				struct simulation_halo2_block const *block = tick_history_find(tick);
+
+				if (!block || !member_send(member_index, _network_halo2_message_synchronous_update, block))
+					break;
+				sent++;
+			}
+			if (tick < session.next_tick)
+			{
+				platform_log("halo2 net: machine %ld lacks tick %ld, which this machine no longer has: it leaves the game", (long)member_index,
+					(long)tick);
+				break;
+			}
+			record->in_game = 1;
+			record->acknowledged = have;
+			record->action_sequence = actions->action_sequence;
+			platform_log("halo2 net: machine %ld goes on from tick %ld (%ld sent again)", (long)member_index, (long)have + 1, (long)sent);
+			break;
+		}
 		if (!record || !record->in_game || actions->is_out_of_sync)
 			break;
 		if (actions->action_sequence < record->action_sequence || actions->acknowledged_update < record->acknowledged)
@@ -832,11 +965,25 @@ static void synchronous_dispatch(int32_t connection_index, int32_t type, void co
 	{
 		struct simulation_halo2_synchronous_join const *join = message;
 
-		if (network_halo2_session_connection_is_host(game, connection_index) && session_live() && !session.game_started)
+		if (!network_halo2_session_connection_is_host(game, connection_index) || !session_live())
+			break;
+		if (!session.game_started)
 		{
 			session.game_started = 1;
 			session.next_update = join->starting_update_number;
 			platform_log("halo2 net: the game starts at tick %ld", (long)join->starting_update_number);
+		}
+		else
+		{
+			/* (ours) a new host goes on with the game: this machine tells it the last tick it has */
+			struct simulation_halo2_synchronous_actions reply;
+
+			memset(&reply, 0, sizeof(reply));
+			reply.action_sequence = session.action_sequence++;
+			reply.acknowledged_update = session.next_update + session.queue_count - 1;
+			member_send(game->host_member_index, _network_halo2_message_synchronous_actions, &reply);
+			platform_log("halo2 net: the new host goes on at tick %ld; this machine has the ticks to %ld", (long)join->starting_update_number,
+				(long)reply.acknowledged_update);
 		}
 		break;
 	}
@@ -1094,6 +1241,32 @@ int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_se
 			if (!network_halo2_wait_for_game(&roster))
 				return 0;
 		}
+		if (session.took_over)
+		{
+			/* (a new host) the machines' answers first, a while */
+			unsigned long wait_start = system_milliseconds();
+			int waiting = 1;
+
+			while (waiting && system_milliseconds() - wait_start < SESSION_RESUME_MILLISECONDS)
+			{
+				waiting = 0;
+				for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+					waiting |= session.machines[i].valid && session.machines[i].resuming;
+				if (waiting)
+				{
+					network_halo2_update();
+					Sleep(1);
+				}
+			}
+			for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+			{
+				if (session.machines[i].valid && session.machines[i].resuming)
+				{
+					session.machines[i].resuming = 0;
+					platform_log("halo2 net: a machine did not answer the new host: it leaves the game");
+				}
+			}
+		}
 		/* K the host's tick: its sequence, the players' actions (K simulation_world_collect_controls,
 		@retail 0x69110, by the caller), the machines when they change (K simulation_take_machine_change,
 		@retail 0x68350), the game time at its start, the seed */
@@ -1116,6 +1289,7 @@ int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_se
 		}
 		block.game_time = game_time;
 		block.random_seed = random_seed;
+		tick_history_store(&block);
 		for (i = 0; i < member_count(); i++)
 		{
 			struct network_halo2_machine_address machine = member_machine(i);
@@ -1135,13 +1309,22 @@ int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_se
 	}
 	if (session.role != _session_role_peer)
 		return 1;
-	/* the peer: the host's tick, in order */
-	while (session.queue_count == 0 && session.game.state != _network_halo2_session_state_none &&
-		system_milliseconds() - start < (session.game_started ? SESSION_TICK_WAIT_MILLISECONDS : SESSION_START_MILLISECONDS))
+	/* the peer: the host's tick, in order (longer while the session changes its host; a peer made the host
+	runs the tick again, as the host) */
 	{
-		network_halo2_update();
-		if (session.queue_count == 0)
-			Sleep(1);
+		unsigned long limit = session.game_started ? SESSION_TICK_WAIT_MILLISECONDS : SESSION_START_MILLISECONDS;
+
+		while (session.queue_count == 0 && session.game.state != _network_halo2_session_state_none && system_milliseconds() - start < limit)
+		{
+			network_halo2_update();
+			if (session.role == _session_role_host)
+				return NETWORK_HALO2_TICK_AS_HOST;
+			if (session.game.state == _network_halo2_session_state_election || session.game.state == _network_halo2_session_state_host_handoff ||
+				session.game.state == _network_halo2_session_state_host_transition)
+				limit = SESSION_HOST_CHANGE_MILLISECONDS;
+			if (session.queue_count == 0)
+				Sleep(1);
+		}
 	}
 	if (session.queue_count == 0)
 	{
@@ -1159,6 +1342,7 @@ int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_se
 				(unsigned long)random_seed);
 		if (applied)
 			*applied = *block;
+		tick_history_store(block);
 		session.queue_first = (session.queue_first + 1) % SESSION_TICK_QUEUE;
 		session.queue_count--;
 		session.next_update++;
