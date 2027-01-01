@@ -27,6 +27,8 @@ it), each multiplayer map found there is loaded into the window and:
 - each structure loads (its tags have no data until then, as on the Xbox),
   its tag is the core's, and its collision BSP's blocks read through the
   window's pointers as they are agree with the core's.
+- every string id reads as the core's; a raw resource reference reads the
+  map's and shared.map's images where it points.
 With HALO_H2_XBOX_MAPS too, the Xbox's version of the map (where there is
 one) is opened by the core and every tag of it with data is found in the
 MCC map by group and name; the Xbox-shaped copies' fields are compared
@@ -517,6 +519,34 @@ int main(int argc, char **argv)
 		}
 	}
 	cache_files_halo2_unload_structure_bsp();
+
+	/* the string ids, as the core reads them; raw resources by their
+	references (the map's and shared.map's images: each one's index at its
+	header's offset, 'tags' at its end) */
+	{
+		long strings = 0;
+		unsigned char index[0x20];
+		unsigned char header[0x380];
+		FILE *file;
+
+		for (i = 1; i < 0x4000; i++)
+		{
+			CHECK("a string id", !strcmp(halo2_mcc_string((unsigned long)i), h2_tags_string(tags, (unsigned long)i)));
+			strings += halo2_mcc_string((unsigned long)i)[0] != 0;
+		}
+		CHECK("string ids", strings > 1000);
+		for (i = 0; i < 3; i += 2)
+		{
+			snprintf(path, sizeof(path), "%s%s.map", argv[1], i ? "shared" : argv[2]);
+			file = fopen(path, "rb");
+			CHECK("a header", file && fread(header, 1, sizeof(header), file) == sizeof(header));
+			if (file)
+				fclose(file);
+			CHECK("a raw resource", halo2_mcc_resource_read(((unsigned long)i << 30) | u32(header, 0x10), index, sizeof(index)) &&
+				u32(index, 0x1C) == 'tags' && u32(index, 0x18) == (unsigned long)table->count);
+		}
+		CHECK("past the image", !halo2_mcc_resource_read(0x3FFFFFF0UL, index, sizeof(index)));
+	}
 
 	/* the Xbox's version of the map, where there is one */
 	if (argc > 3 && (xbox = h2_tags_open(argv[3], argv[2], why, sizeof(why))) != NULL)
