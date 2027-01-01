@@ -46,6 +46,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
 #include "animations/animation_graph_halo2.h"
+#include "game/game_allegiances_halo2.h"
+#include "ai/ai_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -197,7 +199,7 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 		main_halo2_game_state_map_begin, NULL, main_halo2_game_state_bsp_begin },
 	{ "game_time_globals_allocate", main_halo2_game_time_allocate, NULL,
 		main_halo2_game_time_initialize, main_halo2_game_time_stop },
-	{ "game_allegiance_globals_allocate", main_halo2_game_allegiance_globals_allocate },
+	{ "game_allegiance_globals_allocate", game_allegiances_halo2_allocate, NULL, game_allegiances_halo2_reset_for_map },
 	{ "players_allocate_state", main_halo2_players_allocate_state, main_halo2_storage_dispose,
 		players_halo2_map_begin, players_halo2_map_end },
 	{ "player_control_allocate_globals", main_halo2_player_control_allocate_globals, NULL,
@@ -246,7 +248,7 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "object_placement_allocate_globals", object_placement_halo2_allocate_globals, NULL,
 		object_placement_halo2_map_begin, NULL, object_placement_halo2_bsp_begin, NULL,
 		object_placement_halo2_before_bsp_change },
-	{ "ai_allocate_game_state", main_halo2_ai_allocate_game_state },
+	{ "ai_allocate_game_state", ai_halo2_allocate_game_state, NULL, ai_halo2_map_begin, ai_halo2_map_end },
 	/* (the Xbox's Havok rows: Rukus's, through the physics seam) */
 	{ "physlib_allocate_simulation_resources", main_halo2_physics_allocate_simulation_resources, NULL,
 		physlib_halo2_scenery_map_clear, NULL,
@@ -647,6 +649,12 @@ boolean main_halo2_map_load(
 		memcpy(main_halo2_globals.error, reason, sizeof(reason));
 		return FALSE;
 	}
+	/* K main_start_loaded_map: the squads that start on the map, after the
+	section (K squad_spawn_on_map_start @retail 0x200d80; a distributed
+	client's come with the network's) */
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_campaign_level ||
+		main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		ai_squads_halo2_spawn_on_map_start();
 	main_halo2_game->is_running = TRUE;
 	return TRUE;
 }
@@ -718,6 +726,9 @@ void main_halo2_game_tick(
 	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
 		return;
 	players_halo2_tick();
+	/* K ai_run_tick @retail 0x1c83c0 (after the players and the seed's stir,
+	in K game_loop_tick_update's order) */
+	ai_halo2_run_tick();
 	/* K sound_update_cooldowns @retail 0x20b660 (after the players, in
 	K game_loop_tick_update's order) */
 	sound_halo2_update_cooldowns();
@@ -1112,6 +1123,19 @@ boolean main_halo2_run_from_environment(
 
 		game_engine_items_halo2_start(type && *type ? (short)atoi(type) : GAME_ENGINE_HALO2_TYPE_SLAYER);
 	}
+	/* (HALO_H2_ENGINE_AI_PLACE=name[:team],...: squads placed at the start;
+	HALO_H2_ENGINE_AI_TRACE=<file>: the encounter's trace, a line per awake
+	actor per tick; ai_halo2.h) */
+	if (getenv("HALO_H2_ENGINE_AI_TRACE"))
+		main_halo2_log("halo2 ai: trace to %s%s", getenv("HALO_H2_ENGINE_AI_TRACE"),
+			ai_actors_halo2_trace_open(getenv("HALO_H2_ENGINE_AI_TRACE")) ? "" : " (can't write it)");
+	else
+		ai_actors_halo2_trace_open(NULL);
+	if (getenv("HALO_H2_ENGINE_AI_SQUADS"))
+		ai_squads_halo2_describe(main_halo2_log);
+	if (getenv("HALO_H2_ENGINE_AI_PLACE"))
+		main_halo2_log("halo2 ai: placed %ld squads from HALO_H2_ENGINE_AI_PLACE",
+			ai_squads_halo2_place_from_text(getenv("HALO_H2_ENGINE_AI_PLACE")));
 	if (getenv("HALO_H2_ENGINE_WAKE") && atoi(getenv("HALO_H2_ENGINE_WAKE")))
 	{
 		main_halo2_game_clusters_update();
@@ -1284,6 +1308,14 @@ boolean main_halo2_run_from_environment(
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
 		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
 	hs_halo2_log_state(main_halo2_log);
+	ai_halo2_log_state(main_halo2_log);
+	{
+		long trace_lines;
+		unsigned long trace_hash = ai_actors_halo2_trace_digest(&trace_lines);
+
+		main_halo2_log("halo2 ai: trace %ld lines, hash %08lx", trace_lines, trace_hash);
+	}
+	ai_actors_halo2_trace_close();
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;
 	main_halo2_title_leave();
 	main_halo2_log("halo2 engine: done, Halo 1's memory taken again");

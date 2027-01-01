@@ -21,6 +21,7 @@ read through tag_get with the new records:
   ranges lie in its language's table.
 Skipped without the folder. Nothing is written to the map files."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -866,3 +867,92 @@ def test_text_wraps_inside_its_bounds(text_binary, tmp_path):
     step = font.ascent + font.descent + font.leading
     assert all(b - a == step for a, b in zip(tops, tops[1:]))
     assert all(g[1] >= bounds[1] and g[1] + g[5] <= bounds[3] for g in glyphs)
+
+
+# ---------- the main menu's screens in the game
+
+# The game on mainmenu.map with its native frames (a window, so the device is
+# there): the window manager opens the menu background (5) and Press Start
+# (9); a scripted Start then opens the profile screen (10) in the submenu
+# window, with the row for a new profile. The log lists each window's
+# widgets and their text.
+
+
+def game_binary() -> Path:
+    if os.environ.get("HALO_BINARY"):
+        return Path(os.environ["HALO_BINARY"])
+    return ROOT / "build" / ("macos" if sys.platform == "darwin" else "linux") / "chupathingy"
+
+
+def run_main_menu(tmp_path: Path, frames: int, log_frame: int, menu_input: str = "", map_name: str = "mainmenu",
+                  extra: dict = None) -> str:
+    maps = os.environ.get("HALO_H2_XBOX_MAPS")
+    if not maps:
+        pytest.skip("HALO_H2_XBOX_MAPS is not set (a folder of Halo 2 Xbox maps)")
+    folder = Path(maps).expanduser()
+    if not (folder / f"{map_name}.map").exists():
+        pytest.skip(f"no {map_name}.map")
+    if not game_binary().exists():
+        pytest.skip("no built game")
+    home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
+    for place in (home, saves, data):
+        place.mkdir()
+    (data / "maps_halo2_xbox").symlink_to(folder, target_is_directory=True)
+    # the shell wants Halo 1's maps before it starts a title (HALO_H1_MAPS, or ~/halo-maps/maps)
+    halo1 = Path(os.environ.get("HALO_H1_MAPS", str(Path.home() / "halo-maps" / "maps"))).expanduser()
+    if not halo1.is_dir():
+        pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
+    (data / "maps").symlink_to(halo1, target_is_directory=True)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+           "HALO_DATA_ROOT": str(data), "HALO_LOG_ROOT": str(saves / "logs"),
+           "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false", "HALO_CRASH_REPORTS": "no",
+           "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false", "HALO_NET_LIST_GAMES": "false",
+           "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "", "HALO_NET_MAPS_URL": "",
+           "HALO_NET_ALLOW_UPNP": "false", "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9", "HALO_NO_AUDIO": "1",
+           "HALO_WINDOW_SIZE": "960x540", "HALO_EXIT_AFTER": "600", "HALO_H2_ENGINE": map_name,
+           "HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_FRAMES": str(frames), "HALO_H2_ENGINE_SHOT_FRAME": "-1",
+           "HALO_H2_ENGINE_MENU_LOG": str(log_frame), "HALO_H2_ENGINE_MENU_INPUT": menu_input}
+    env.update(extra or {})
+    result = subprocess.run([str(game_binary())], env=env, capture_output=True, text=True, timeout=300)
+    output = result.stdout + result.stderr
+    if "nothing to draw with" in output:
+        pytest.skip("no device for the native frames")
+    assert "menus at frame" in output, output[-3000:]
+    return output
+
+
+def test_main_menu_opens_press_start(tmp_path):
+    output = run_main_menu(tmp_path, 40, 30)
+    assert "menus at frame 30: screen 9, submenu -1" in output
+    assert "ui window 0: screen 5" in output and "ui window 1: screen 9" in output
+    assert "text PRESS START TO CONTINUE" in output
+    drawn = int(re.search(r"menus at frame 30: screen 9, submenu -1, (\d+) widgets drawn", output).group(1))
+    assert drawn > 0
+
+
+def test_start_opens_the_profile_screen(tmp_path):
+    output = run_main_menu(tmp_path, 60, 50, "20:start")
+    assert "menu press 2 at frame 20: taken" in output
+    assert "menus at frame 50: screen 9, submenu 10" in output
+    assert "ui window 2: screen 10" in output
+    assert "text CHOOSE PROFILE" in output and "text Create New Profile" in output
+
+
+def test_back_closes_the_profile_screen(tmp_path):
+    output = run_main_menu(tmp_path, 110, 100, "20:start,50:b")
+    assert "menu press 1 at frame 50: taken" in output
+    assert "menus at frame 100: screen 9, submenu -1" in output
+
+
+# On Lockout, once the player has spawned, every HUD widget drawn goes
+# through its own shader's widget pass (the meters' fill and the colors come
+# from the pass's animated values), none through the stand-in quad.
+
+
+def test_hud_widgets_draw_through_their_shaders(tmp_path):
+    output = run_main_menu(tmp_path, 40, 30, map_name="lockout", extra={"HALO_H2_ENGINE_TICKS_FIRST": "60"})
+    match = re.search(r"hud at frame 30: (\d+) widgets drawn, bitmaps (\d+) through their shaders and (\d+) through "
+                      r"the stand-in quad", output)
+    assert match, output[-3000:]
+    shaded, unshaded = int(match.group(2)), int(match.group(3))
+    assert shaded > 0 and unshaded == 0

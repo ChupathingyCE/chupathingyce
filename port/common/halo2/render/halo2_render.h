@@ -107,6 +107,9 @@ void shaders_halo2_camera_forward_set(real const *forward);
 void shaders_halo2_fog_set(struct fog_state_halo2 const *fog);
 real const *shaders_halo2_camera_forward_get(void);
 void shaders_halo2_statistics(long *programs, long *failures);
+/* K vertex_shader_select_global_variant: one of the render globals' vertex
+shaders (e_global_vertex_shader) for immediate vertices; its tag index */
+boolean shaders_halo2_global_vertex_shader_select(long slot, long mode, long variant_index, long *tag_out);
 /* K shader_state_reset: the current pass's closing render states, and no
 pass current */
 void shaders_halo2_reset(void);
@@ -188,6 +191,49 @@ enum
 	_fog_screen_pass_halo2_flat,
 };
 long fog_halo2_screen_pass(struct fog_state_halo2 const *fog);
+
+/* ---------- prototypes/FULLSCREEN_PASSES_HALO2.C */
+
+struct rasterizer_halo2_camera;
+
+/* K e_render_target (render_targets.h): the ones the screen passes use */
+enum
+{
+	_render_target_halo2_frame_buffer = 0,
+	_render_target_halo2_depth_as_color = 3,
+	_render_target_halo2_quarter_size_first = 7,
+	_render_target_halo2_quarter_size_second = 8,
+};
+/* K _blend_mode_off (render_state_set_blend_mode); NONE keeps the blend */
+enum
+{
+	_fullscreen_blend_halo2_off = 0,
+};
+/* K t_screen_quad_vertex: TRUE if it gives the attribute (0 the position,
+1-4 the textures' coordinates, 5 the plain ones) of a corner t (0..1 across
+bounds: left, right, top, bottom) */
+typedef boolean (*screen_quad_vertex_halo2)(long attribute, real const *bounds, real const *t, real *out, void const *context);
+
+/* the view the screen quads cover (its rectangle and clip distances) */
+void fullscreen_halo2_view_set(struct rasterizer_halo2_camera const *view);
+/* K surface_select_with_viewport */
+void fullscreen_halo2_target_select(long target, boolean use_depth);
+/* K texture_stage_bind_render_target */
+void fullscreen_halo2_bind_target(long stage, long target);
+/* K screen_quad_draw */
+void fullscreen_halo2_screen_quad_draw(boolean (*begin)(void const *context), real const *bounds,
+	screen_quad_vertex_halo2 vertex, void const *context);
+/* K screen_quad_draw_textures */
+void fullscreen_halo2_draw_textures(long target, long blend, unsigned long color_write, boolean use_depth,
+	boolean depth_write, real depth, real distortion, real scale, long count, boolean full_surface);
+/* K render_filter_bloom */
+void fullscreen_halo2_filter_bloom(real passes, real brightness_threshold, real strength, real falloff,
+	real brightness_weight, boolean blend, boolean discard_destination);
+/* K screen_effects_draw's bloom: drawn if strength > 0 */
+void fullscreen_halo2_bloom_draw(real strength, real threshold);
+/* the screen quads drawn so far (for the logs) */
+long fullscreen_halo2_draw_count(void);
+void fullscreen_halo2_dispose(void);
 
 /* ---------- prototypes/OBJECT_LIGHTING_HALO2.C */
 

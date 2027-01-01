@@ -11,6 +11,19 @@ same bytes by both, then decoded by both, and random streams decoded by both. */
 #include "data_array.h"
 #include "globals.h"
 #include "player_datum.h"
+#include "network_session_records.h"
+#include "network_session_messages.h"
+#include "network_connection_messages.h"
+#include "network_session_codecs.h"
+#include "network_session_description.h"
+#include "session_parameters_update.h"
+#include "session_states.h"
+#include "matchmaking_hopper.h"
+#include "languages.h"
+#include "game_loop.h"
+#include "game_variant_validation.h"
+#include "game_results_snapshot.h"
+#include "simulation_message_codecs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +40,45 @@ byte g_network_empty_identifier[12];
 DWORD GetTickCount(void) { return 12345; }
 int network_session_time_since_start(const s_session_id *) { return 777; }
 char *csprintf_256(char *buffer, const char *, ...) { return buffer; }
+
+bool matchmaking_session_decode(s_bitstream *stream, s_session_description_payload *description);
+
+/* Kirk's records and constants against ours */
+static_assert(sizeof(s_message_parameters_update) == sizeof(struct network_halo2_parameters_update), "parameters-update");
+static_assert(sizeof(s_message_parameters_update_player) == sizeof(struct network_halo2_parameters_update_player), "roster player");
+static_assert(offsetof(s_message_parameters_update, game_players) == offsetof(struct network_halo2_parameters_update, game_players), "game_players");
+static_assert(offsetof(s_message_parameters_update, voice_relay_index) == offsetof(struct network_halo2_parameters_update, voice_relay_index), "voice relay");
+static_assert(sizeof(s_session_parameters_snapshot) == sizeof(struct network_halo2_parameters_snapshot), "snapshot");
+static_assert(offsetof(s_session_parameters_snapshot, game_players) == offsetof(struct network_halo2_parameters_snapshot, game_players), "snapshot players");
+static_assert(offsetof(s_session_parameters_snapshot, voice_relay_index) == offsetof(struct network_halo2_parameters_snapshot, voice_relay_index), "snapshot relay");
+static_assert(sizeof(s_network_message_parameters_request) == sizeof(struct network_halo2_parameters_request), "parameters-request");
+static_assert(sizeof(s_network_message_countdown_timer) == sizeof(struct network_halo2_countdown_timer), "countdown-timer");
+static_assert(sizeof(s_network_message_mode_acknowledge) == sizeof(struct network_halo2_mode_acknowledge), "mode-acknowledge");
+static_assert(sizeof(s_session_summary) == sizeof(struct network_halo2_session_summary), "summary");
+static_assert(sizeof(s_session_join_destination) == sizeof(struct network_halo2_join_destination), "destination");
+static_assert(sizeof(s_game_variant) == sizeof(struct network_halo2_game_variant), "variant");
+static_assert(offsetof(s_game_variant, flag.bomb_fuse_time) == offsetof(struct network_halo2_game_variant, settings.flag.bomb_fuse_time), "variant bomb");
+static_assert(sizeof(s_matchmaking_progress) == sizeof(struct network_halo2_matchmaking_progress), "progress");
+static_assert(sizeof(s_session_description) == sizeof(struct network_halo2_session_description), "description");
+static_assert(sizeof(s_network_message_search_reply) == sizeof(struct network_halo2_search_reply), "broadcast-reply");
+static_assert(sizeof(s_session_description_payload) == sizeof(struct network_halo2_matchmaking_description), "matchmaking");
+static_assert(sizeof(s_game_results_update) == sizeof(struct network_halo2_game_results_update), "results update");
+static_assert(offsetof(s_game_results_update, machines) == offsetof(struct network_halo2_game_results_update, machines), "results machines");
+static_assert(k_game_results_message_size == sizeof(struct network_halo2_game_results), "game-results");
+static_assert(k_network_session_mode_count == NETWORK_HALO2_SESSION_MODE_COUNT, "modes");
+static_assert(k_party_purpose_count == NETWORK_HALO2_PARTY_PURPOSE_COUNT, "party purposes");
+static_assert(k_network_session_kind_count == NETWORK_HALO2_SESSION_KIND_COUNT, "kinds");
+static_assert(k_network_session_type_count == NETWORK_HALO2_SESSION_TYPE_COUNT, "types");
+static_assert(k_network_session_privacy_count == NETWORK_HALO2_PRIVACY_COUNT, "privacy");
+static_assert(k_session_simulation_kind_count == NETWORK_HALO2_SIMULATION_KIND_COUNT, "simulation kinds");
+static_assert(k_language_count == NETWORK_HALO2_LANGUAGE_COUNT, "languages");
+static_assert(k_matchmaking_status_count == NETWORK_HALO2_MATCHMAKING_STATUS_COUNT, "statuses");
+static_assert(k_matchmaking_progress_count == NETWORK_HALO2_MATCHMAKING_PROGRESS_COUNT, "progress kinds");
+static_assert(k_session_manager_state_count == NETWORK_HALO2_SESSION_MANAGER_STATE_COUNT, "manager states");
+static_assert(k_countdown_delay_count == NETWORK_HALO2_COUNTDOWN_DELAY_COUNT, "delays");
+static_assert(k_game_difficulty_count == NETWORK_HALO2_GAME_DIFFICULTY_COUNT, "difficulties");
+static_assert(k_matchmaking_hopper_count == NETWORK_HALO2_HOPPER_COUNT, "hoppers");
+static_assert(k_results_range_count == 86, "statistic table");
 
 static uint32_t our_local(void) { return 12345; }
 static int32_t our_session(struct network_halo2_session_id const *) { return 777; }
@@ -45,8 +97,90 @@ alignas(8) static unsigned char kirk_record[RECORD], our_record[RECORD];
 static void put16(int offset, int value) { int16_t v = (int16_t)value; memcpy(record + offset, &v, 2); }
 static void put32(int offset, int value) { memcpy(record + offset, &value, 4); }
 
+static int get32(int offset) { int value; memcpy(&value, record + offset, 4); return value; }
 static void put8(int offset, int value) { record[offset] = (unsigned char)value; }
 #define BOOL01(offset) put8((offset), record[(offset)] & 1)
+
+/* a summary's counts in range, a variant's type one the encoder knows (K: __assume(0) for the others) */
+static void sanitize_summary(int offset)
+{
+	put32(offset, (int)(next() % 17));
+	put32(offset + 0x184, (int)(next() % 17));
+}
+
+static void sanitize_variant(int offset)
+{
+	static int const types[] = { 0, 1, 2, 3, 4, 7, 8, 9 };
+
+	put32(offset + 0x44, types[next() % 8]);
+}
+
+/* (half the runs: the settings in their ranges, so that more records pass the decoders' checks) */
+static void plausible_summary(int offset)
+{
+	int i, parties = 1 + (int)(next() % 16);
+
+	put32(offset, parties);
+	for (i = 0; i < 16; i++)
+	{
+		put32(offset + 0x2C8 + i * 4, (int)(next() % parties));
+		put32(offset + 0x248 + i * 4, next() % 4 ? (int)(next() % 128) : -1);
+		put32(offset + 0x288 + i * 4, next() % 4 ? (int)(next() & 0x3FFFFFFF) : -1);
+	}
+}
+
+/* (a Slayer or Territories variant in its ranges) */
+static void plausible_variant(int offset)
+{
+	static int const choices[12] = { 3, 7, 7, 4, 4, 4, 6, 6, 19, 3, 20, 20 };
+	int i, territories = next() % 2;
+
+	put16(offset, (int)(next() % 2));
+	put16(offset + 4 + 62, 0);
+	put32(offset + 0x44, territories ? 8 : 2);
+	put32(offset + 0x48, (int)(next() & 0x7FFF));
+	put32(offset + 0x4C, (int)(next() % 7));
+	put32(offset + 0x50, (int)(next() & 0x7FFF));
+	put32(offset + 0x54, (int)(next() & 0x7FFF));
+	put32(offset + 0x58, (int)(next() % 3));
+	put32(offset + 0x74, (int)(next() % 17));
+	put32(offset + 0x78, (int)(next() % 17));
+	for (i = 0; i < 3; i++)
+		put32(offset + 0x7C + i * 4, (int)(next() & 0x7FFF));
+	put32(offset + 0x88, (int)(next() % 3));
+	put32(offset + 0xA4, (int)(next() % 3));
+	put32(offset + 0xA8, (int)(next() % 3));
+	put32(offset + 0xAC, (int)(next() & 0x7FFF));
+	put32(offset + 0xB0, 0);
+	put32(offset + 0xB4, (int)(next() % 9));
+	for (i = 0; i < 12; i++)
+		put8(offset + 0xCC + i, (int)(next() % (choices[i] + 1)));
+	if (territories)
+	{
+		put16(offset + 0xF0, 1 + (int)(next() % 8));
+		put16(offset + 0xF2, 1 + (int)(next() % 0x7FFF));
+		put16(offset + 0xF4, 1 + (int)(next() % 0x7FFF));
+	}
+	else
+		put32(offset + 0xF0, (int)(next() % 8));
+}
+
+static void plausible_destination(int offset)
+{
+	put32(offset, (int)(next() % 2));
+	put32(offset + 0x40, (int)(next() % 3));
+}
+
+static void plausible_session(int mode, int language, int privacy, int purpose, int hopper, int lobby, int simulation)
+{
+	put32(mode, 1 + (int)(next() % 18));
+	put32(language, (int)(next() % 9));
+	put32(privacy, (int)(next() % 3));
+	put32(purpose, (int)(next() % 3));
+	put32(hopper, (int)(next() % 17) - 1);
+	put32(lobby, (int)(next() % 20));
+	put32(simulation, (int)(next() % 3));
+}
 
 /* the counts the encoders loop on, in range (both get the same bytes) */
 static void sanitize(int type)
@@ -103,6 +237,93 @@ static void sanitize(int type)
 	case _network_halo2_message_synchronous_gamestate:
 		put32(4, (int)(next() % 300));
 		break;
+	case _network_halo2_message_broadcast_reply:
+	{
+		int description = 0xC;
+
+		/* (the names end in their arrays, the count in range) */
+		BOOL01(description + 0xB0); BOOL01(description + 0x704);
+		put16(description + 0x18 + 62, 0);
+		put16(description + 0xBC, (int)(next() % 17));
+		for (i = 0; i < 16; i++)
+			put16(description + 0x17E + i * 64 + 62, 0);
+		if (next() % 2)
+		{
+			put16(description + 0x2, (int)(next() % 2));
+			put32(description + 0x4, (int)(next() % 5));
+			put32(description + 0x8, (int)(next() % 0xFFFF));
+			put32(description + 0xC, (int)(next() % 0xFFFF));
+			put16(description + 0x10, (int)(next() % 3));
+			put16(description + 0x12, (int)(next() % 3));
+			put16(description + 0x14, (int)(next() % 3));
+			for (i = 0; i < 4; i++)
+				put16(description + 0x94 + i * 2, (int)(next() % 17));
+			put16(description + 0x9C, (int)(next() % 5));
+			put16(description + 0x9E, (int)(next() % 10));
+			put32(description + 0xA8, (int)(next() % 5) - 1);
+			put32(description + 0xB4, (int)(next() % 3));
+			put32(description + 0xB8, (int)(next() & 0x7FFFFFFF));
+			put32(description + 0x6E0, (int)(next() & 0xFF));
+		}
+		break;
+	}
+	case _network_halo2_message_parameters_update:
+	{
+		static int const flags[] = { 0x10, 0x11, 0x1C, 0x24, 0x2C, 0x38, 0x39, 0x42, 0x48, 0x49, 0x4A, 0x50, 0x51, 0x52,
+			0x70, 0x78, 0x79, 0x88, 0x89, 0x394, 0x420, 0x430, 0x438, 0x440, 0x574, 0x5B6, 0x5B7, 0x1464, 0x1465,
+			0x1466, 0x146A, 0x146B, 0x1484, 0x1485, 0x14CC };
+
+		for (i = 0; i < (int)(sizeof(flags) / sizeof(flags[0])); i++)
+			BOOL01(flags[i]);
+		for (i = 0; i < 16; i++)
+		{
+			BOOL01(0x624 + i * 0xE4); BOOL01(0x624 + i * 0xE4 + 1);
+		}
+		sanitize_summary(0x8C);
+		sanitize_variant(0x444);
+		if (next() % 2)
+		{
+			plausible_session(0x14, 0x20, 0x28, 0x44, 0x4C, 0x74, 0x43C);
+			put32(0xC, next() % 2 ? -1 : (int)(next() % 1000));
+			put32(0x8, 1000 + (int)(next() % 1000));
+			put32(0x18, (int)(next() & 0x7FFFFFFF));
+			put32(0x30, 1 + (int)(next() % 16));
+			put32(0x34, 1 + (int)(next() % 16));
+			put32(0x54, (int)(next() % 5));
+			plausible_summary(0x8C);
+			plausible_variant(0x444);
+			put8(0x5B7, next() % 4 == 0); /* (a roster rarely passes: its players' properties) */
+			put16(0x1468, (int)(next() % 5) - 1);
+			put32(0x146C, (int)(next() % 4096));
+			put32(0x1470, (int)(next() % 3));
+			put32(0x1474, get32(0x1470) ? (int)(next() % 4096) : -1);
+			plausible_destination(0x1488);
+			put32(0x14D0, (int)(next() % 17) - 1);
+		}
+		break;
+	}
+	case _network_halo2_message_parameters_request:
+	{
+		static int const flags[] = { 0x8, 0x10, 0x18, 0x20, 0x28, 0x29, 0x2A, 0x30, 0x31, 0x32, 0x38, 0x39, 0x344,
+			0x3D0, 0x3D8, 0x50C, 0x54E, 0x54F, 0x550, 0x554, 0x555 };
+
+		for (i = 0; i < (int)(sizeof(flags) / sizeof(flags[0])); i++)
+			BOOL01(flags[i]);
+		sanitize_summary(0x3C);
+		sanitize_variant(0x3DC);
+		if (next() % 2)
+		{
+			plausible_session(0xC, 0x14, 0x1C, 0x24, 0x2C, 0x34, 0x3D4);
+			plausible_summary(0x3C);
+			plausible_variant(0x3DC);
+			put16(0x552, (int)(next() % 5) - 1);
+			plausible_destination(0x558);
+		}
+		break;
+	}
+	case _network_halo2_message_countdown_timer:
+		BOOL01(8);
+		break;
 	case _network_halo2_message_view_establishment:
 		if (next() % 2)
 			put32(4, -1);
@@ -135,6 +356,8 @@ int main(int argc, char **argv)
 	network_message_types_register_view_establishment(&kirk);
 	network_message_types_register_test(&kirk);
 	network_message_types_register_synchronous(&kirk);
+	network_message_types_register_session_parameters(&kirk);
+	network_message_types_register_game_results(&kirk);
 	/* the tables the action decoder reads: 2048 objects, and players whose identifiers are 0x8000 and up */
 	{
 		static s_record_pool objects, players;
@@ -163,7 +386,6 @@ int main(int argc, char **argv)
 		if (!mine->initialized)
 			continue;
 		types++;
-		/* (the broadcast reply carries the session description: not ported, not compared) */
 		if (!theirs->initialized || theirs->maximum_size != mine->maximum_size || theirs->minimum_size != mine->minimum_size ||
 			strcmp(theirs->name, mine->name))
 		{
@@ -274,6 +496,69 @@ int main(int argc, char **argv)
 		}
 		printf("type %2d %-20s size 0x%04x: %d encoded (%d decoded back), %d random decoded (%d accepted), Kirk's bytes\n", type, mine->name,
 			(unsigned)mine->maximum_size, encoded, accepted, decoded_random, accepted_random);
+	}
+
+	/* a match's description (a matchmaking probe's reply, not a message): encoded, decoded, random bits decoded */
+	{
+		int round, agreed = 0, accepted = 0, size = (int)sizeof(s_session_description_payload);
+
+		for (round = 0; round < iterations * 4; round++)
+		{
+			s_bitstream k;
+			struct bitstream_halo2 o;
+			int j, bytes;
+			bool kirk_ok;
+			int our_ok;
+
+			for (j = 0; j < size; j++)
+				record[j] = (round % 3 == 0) ? ((next() % 4 == 0) ? 0xFF : (next() % 2 ? 0 : next() & 3)) : (unsigned char)next();
+			put32(0x88, (int)(next() % 17));
+			memset(&k, 0, sizeof(k));
+			memset(kirk_bytes, 0, CAPACITY);
+			memset(our_bytes, 0, CAPACITY);
+			stream_set_buffer(&k, kirk_bytes, CAPACITY);
+			k.mode = _bitstream_mode_writing;
+			matchmaking_session_encode(&k, (s_session_description_payload const *)record);
+			bitstream_halo2_set_buffer(&o, our_bytes, CAPACITY);
+			bitstream_halo2_begin_writing(&o, 1);
+			network_messages_halo2_matchmaking_description_encode(&o, (struct network_halo2_matchmaking_description const *)record);
+			if (k.bit_position != o.bit_position || memcmp(kirk_bytes, our_bytes, CAPACITY))
+			{
+				printf("FAIL matchmaking description: encoding %d differs\n", round);
+				failures++;
+				break;
+			}
+			/* what was written, then random bits */
+			for (j = 0; j < 2; j++)
+			{
+				bytes = j ? 1 + (int)(next() % 80) : (o.bit_position + 7) / 8;
+				if (j)
+				{
+					int b;
+
+					for (b = 0; b < bytes; b++)
+						kirk_bytes[b] = our_bytes[b] = (unsigned char)next();
+				}
+				memset(&k, 0, sizeof(k));
+				stream_set_buffer(&k, kirk_bytes, bytes);
+				k.mode = _bitstream_mode_reading;
+				memset(kirk_record, 0, RECORD);
+				kirk_ok = matchmaking_session_decode(&k, (s_session_description_payload *)kirk_record);
+				bitstream_halo2_set_buffer(&o, our_bytes, bytes);
+				o.mode = _bitstream_halo2_mode_reading;
+				memset(our_record, 0, RECORD);
+				our_ok = network_messages_halo2_matchmaking_description_decode(&o, (struct network_halo2_matchmaking_description *)our_record);
+				if ((kirk_ok != 0) != (our_ok != 0) || memcmp(kirk_record, our_record, size) || k.bit_position != o.bit_position)
+				{
+					printf("FAIL matchmaking description: decoding %d.%d differs (ours %d, Kirk's %d)\n", round, j, our_ok, (int)kirk_ok);
+					failures++;
+					break;
+				}
+				accepted += our_ok != 0;
+			}
+			agreed++;
+		}
+		printf("matchmaking description: %d encoded and decoded (%d accepted), Kirk's bytes\n", agreed, accepted);
 	}
 
 	/* the raw stream: random writes of numbers, bits and buffers at every alignment, then the reads */

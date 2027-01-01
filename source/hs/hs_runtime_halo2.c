@@ -1869,6 +1869,15 @@ static void hs_halo2_bind_functions(
 				break;
 			}
 		}
+		/* the AI's (ai_scripts_halo2.c) */
+		for (i = 0; i < hs_halo2_ai_evaluator_count; i++)
+		{
+			if (!strcmp(name, hs_halo2_ai_evaluators[i].kirk_evaluator))
+			{
+				hs_halo2_globals.evaluators[function_index] = hs_halo2_ai_evaluators[i].evaluate;
+				break;
+			}
+		}
 	}
 	memset(hs_halo2_globals.engine_storage, 0, sizeof(hs_halo2_globals.engine_storage));
 	for (i = 0; i < (long)NUMBEROF(hs_halo2_engine_variables); i++)

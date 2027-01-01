@@ -12,10 +12,6 @@
 #include <stdlib.h>
 #define NEVER { abort(); }
 bool simulation_update_actions_are_close(void *, void *) NEVER
-void game_results_update_encode(s_bitstream *, void *) NEVER
-byte game_results_update_decode(s_bitstream *, void *) NEVER
-void __stdcall session_description_encode(s_bitstream *, void *) NEVER
-bool __stdcall session_description_decode(s_bitstream *, void *) NEVER
 #include "simulation_update_encoding.h"
 #include "real_math_types.h"
 #include "data_array.h"
@@ -27,3 +23,8 @@ bool vector3f::quantized_equal(vector3f const *) const NEVER
 vector3f *g_real_math_forward3d, *g_real_math_left3d, *g_real_math_up3d;
 /* the tables the action decoder reads: set by kirk_reference.cpp */
 s_record_pool *g_player_records, *g_object_headers;
+/* the reset to Slayer's defaults that the variant check makes on its copy: no globals tag, no name */
+#include "localized_string_tables.h"
+s_tag_instance *g_tag_instances;
+s_tag_header_globals *g_globals_tag;
+void __fastcall localized_text_copy(int, int, word *) NEVER

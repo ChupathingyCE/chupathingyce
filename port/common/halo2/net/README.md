@@ -38,12 +38,34 @@ GPL-3.0-or-later, by kirklandsig and contributors):
   `network_memory_initialize.cpp`, the defaults of
   `network_tuning_defaults.cpp`, the connection's own client in
   `simulation/simulation_entity_table.cpp`, the handshake's answers in
-  `session_message_dispatch.cpp`, and the part of the observer's
-  `build_packet` (`network_observer_packet_pacing.cpp`) and
-  `answer_connect_request` (`session_channel_observer.cpp`) that the
-  session's channels use; `K/src/base/crc.cpp` for the messages' checksum;
-- the session: `network_session_host_and_peers.cpp`,
-  `network_session_membership.cpp`.
+  `session_message_dispatch.cpp`; `K/src/base/crc.cpp` for the messages'
+  checksum;
+- the session observer: `session_channel_observer.cpp` (the channels, their
+  states, retries and keepalives, the connect requests' answers) and its
+  packet pacing (`network_observer_packet_pacing.cpp`);
+- the dispatcher: `session_message_dispatch.cpp` (the messages from an
+  address and from a channel, to the session they name), the System Link
+  search of `session_search_lists.cpp`, and the browser summary of
+  `network_session_browser_summary.cpp`;
+- the session's parameters (parameters-update, parameters-request,
+  countdown-timer, mode-acknowledge): `network_messages_parameters.cpp`,
+  with the game variant's codec of `network_session_codecs.cpp` and its
+  check (`K/src/game_rules/game_variant_validation.cpp`), the matchmaking
+  summary's codec of `network_session_membership.cpp` (the join
+  destination's is in `network_messages_parameters.cpp`);
+- the broadcast reply and the session description:
+  `network_session_description.cpp`, the UTF-8 conversions of
+  `K/src/base/unicode_strings.cpp`, and the matchmaking description
+  (`matchmaking_session_encode`/`_decode`/`_is_valid`) of
+  `network_session_codecs.cpp`;
+- the game results: `K/src/game_rules/game_results_record_and_updates.cpp`
+  and its registration in `network_startup_steps.cpp`;
+- the session (c_network_game_session): `network_session_host_and_peers.cpp`
+  (hosting, joining, admission, leaving, disbanding, the time sync, the
+  roster and parameters updates and their handlers, player-add and the
+  player properties), `network_session_membership.cpp` (members, players,
+  the roster update's build and merge), and the parameters' build and merge
+  (`network_session_parameters.cpp`).
 
 Each function cites its `@retail` address. The encoders are Kirk's bit for
 bit: tools/test_halo2_net.py compiles Kirk's own encoders beside ours and
@@ -74,33 +96,37 @@ the environment, updates it before each tick and stops it at the end:
 
 ## What is ours for now
 
-- Kirk's session object (c_network_game_session) isn't ported yet. A small
-  state machine in network_session_halo2.c hosts, joins and leaves with
-  Kirk's messages and roster, in the Xbox's order. The parameters, the
-  election, the host handoff, matchmaking and the simulation's messages
-  come later.
-- The channels are Kirk's connections (both streams and the connection's
-  own client), one to each other machine, and the messages go where the
-  Xbox sends them: the handshake, the join and the leave through the
-  gateway, the rest (the roster, peer properties, player-add, the
-  synchronous game) on the channel. Kirk's session observer isn't ported:
-  the session keeps its channels itself, starts the handshake from both
-  ends and tries again when a connection closes. It answers connection
-  requests by the sender's address, where the observer asks XNet. Its
-  packet pacing is the observer's for a channel with no simulation view,
-  voice or measured budget (messages at once, a report alone four times a
-  second, a keepalive after a second, slower as the unacknowledged window
-  fills); the bandwidth measurement and the probes come with the observer.
-- The joiner asks to join "the session at this address" (a zero session
-  id) and keeps the id from the host's roster. The Xbox learns the id from
-  the host's broadcast reply, and its session description isn't ported yet.
+- The session is Kirk's c_network_game_session in
+  network_session_game_halo2.c, with his observer and dispatcher. What it
+  doesn't do yet: the host handoff and the election (a host that leaves
+  disbands, a lost host closes the session), reservations, matchmaking,
+  the countdown, and the game results. Its modes stay in the lobby; the
+  synchronous game starts beside them (below).
+- The observer's quality-of-service probe ends at once with no result and
+  there is no bandwidth measurement, so the pacing is the one for a channel
+  with no simulation view, voice or measured budget (messages at once, a
+  report alone four times a second, a keepalive after a second, slower as
+  the unacknowledged window fills).
+- No XNet: a machine's identity (XNADDR) is its IPv4 address and machine
+  bytes made from it, and the observer finds an identity's address from
+  its first four bytes (the connection port) or answers a connection
+  request by the sender's address. The lab's machines use made-up
+  192.0.2.N addresses on the loopback.
+- The joiner finds the session as the Xbox does: its System Link search
+  (K session_search_lists.cpp) broadcasts a query, the host answers with its
+  session's description (K network_session_build_browser_summary), and the
+  joiner joins the session that the host at the given address described.
+  The description has no scores, clock or session manager state (none):
+  those come with the game's engine and the session manager.
 - The synchronous game starts at tick 0 when HALO_H2_NET_PLAYERS machines
   are in, before the map loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later
-  is told the next tick but is out of step. Every machine builds the game's
-  roster (K network_session_build_game_roster) from the session's roster,
-  which the host sends before the start on the same channel; the Xbox's
-  host sends it in the session's parameters, not ported yet.
+  stays in the session (in the roster, with its player) without a game,
+  and leaves when its wait (HALO_H2_NET_WAIT, milliseconds) ends. The host
+  builds the game's roster (K network_session_build_game_roster) into the
+  session's parameters just before the start, and every machine plays the
+  roster it got there (the parameters-update goes before the join on each
+  channel).
 - The ticks carry the players' actions as the Xbox's do: a client sends its
   players' actions with each tick it applies (synchronous-actions), the
   host keeps each machine's last ones (valid for two seconds) and puts every
