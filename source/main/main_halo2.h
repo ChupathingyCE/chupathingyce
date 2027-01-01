@@ -230,7 +230,6 @@ extern struct main_halo2_storage main_halo2_storage;
 /* ---------- prototypes/MAIN_HALO2_STORAGE.C */
 
 void main_halo2_random_initialize(void);
-void main_halo2_game_allegiance_globals_allocate(void);
 void main_halo2_players_allocate_state(void);
 void main_halo2_player_control_allocate_globals(void);
 void main_halo2_player_hint_state_initialize(void);
@@ -256,7 +255,6 @@ void main_halo2_camera_effects_allocate(void);
 void main_halo2_interface_start_parts(void);
 void main_halo2_cutscene_initialize(void);
 void main_halo2_recorded_animation_allocate_pool(void);
-void main_halo2_ai_allocate_game_state(void);
 void main_halo2_physics_allocate_simulation_resources(void);
 void main_halo2_machine_portals_initialize(void);
 void main_halo2_interpolators_initialize(void);

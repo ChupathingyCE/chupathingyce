@@ -76,7 +76,11 @@ source/ai/actors.c d14ba113b8fa7871
 source/ai/actors.c d2a438dc3fb12325
 source/ai/ai.c c872d7c046f1a5be
 source/ai/ai.c f1dee2d9e1acbff7
+source/ai/ai_actors_halo2.c f1dee2d9e1acbff7
 source/ai/ai_communication.c 870f41a0537b8c7e
+source/ai/ai_halo2.c f1dee2d9e1acbff7
+source/ai/ai_scripts_halo2.c f1dee2d9e1acbff7
+source/ai/ai_squads_halo2.c f1dee2d9e1acbff7
 source/ai/encounters.c 65a4a0d63a80176f
 source/ai/encounters.c 78fec6c4cd83150b
 source/ai/encounters.c 94760887ec0831c4
@@ -178,6 +182,7 @@ source/game/game.c a28a214cf336e3be
 source/game/game.c c87ac87ada2ca31f
 source/game/game.c d8775a6c511b642b
 source/game/game_allegiance.c 99dee8b10ac3fdfd
+source/game/game_allegiances_halo2.c f1dee2d9e1acbff7
 source/game/game_engine.c 0345de4170c25d2b
 source/game/game_engine.c 04f9c4de11cbadbf
 source/game/game_engine.c 07e6eb4ba25ea149
@@ -339,8 +344,8 @@ source/game/players.c f13f610abb3f3b5a
 source/game/players.c f1dee2d9e1acbff7
 source/game/players.c f4a7c26fb3a1a616
 source/game/players.c f555df8f7b1e573f
-source/hs/cinematics_halo2.c f1dee2d9e1acbff7
 source/game/players_halo2.c f1dee2d9e1acbff7
+source/hs/cinematics_halo2.c f1dee2d9e1acbff7
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
 source/hs/hs.c 8aae152f6af870e5

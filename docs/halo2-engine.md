@@ -156,6 +156,20 @@ Halo 2's System Link network runs beside Halo 1's, never inside it. Halo 1's net
 
 The test, `tools/test_halo2_net.py`, round-trips every message type. It compiles Kirk's own encoders beside ours and compares the bytes. It also runs two headless instances on Lockout as lab machines. One hosts and the other joins, the two run the same ticks with the same state hash tick for tick, and the joiner leaves.
 
+## The AI (kind 3)
+
+Halo 2's AI runs beside Halo 1's, which doesn't change: its own files (`source/ai/ai_*_halo2.c`, `source/game/game_allegiances_halo2.c`), called only from Halo 2's subsystem table and tick. It comes from Kirk's K/src/ai, in pieces:
+
+- `port/common/halo2/definitions/ai_definitions_halo2.h`: the character tag and its blocks, the styles, the globals' AI settings, and the scenario's squads, groups, starting locations, orders and firing positions.
+- `source/ai/ai_halo2.c`: the AI's state in the game state at the Xbox's sizes (actors, swarms, squads, groups, props, the globals), the map's reset, the tick, and actors made and freed. The AI is off in multiplayer, as on the Xbox.
+- `source/ai/ai_squads_halo2.c`: squads placed from the scenario (K squad_spawn): a starting location for each actor, its unit made as a biped or creature through our objects and units, its team from the squad or the unit, and the squads flagged to spawn at the map's start.
+- `source/ai/ai_actors_halo2.c`: each tick, five sight checks through the level's collision (K actor_perception's ranges and notice times), a target, and the behavior root: idle, combat, and the ranged attack (facing, aiming, closing in, bursts). Its controls go to the unit as a player's would.
+- `source/ai/ai_scripts_halo2.c`: the scripts' AI functions (ai_place, ai_place counted, the unit lookups, alliances, enable and grenades).
+
+The headless run takes `HALO_H2_ENGINE_AI_PLACE=name[:team],...` to place squads (the team an override, for encounters on maps without them), `HALO_H2_ENGINE_AI_SQUADS=1` to list the scenario's squads, and `HALO_H2_ENGINE_AI_TRACE=<file>` for a line per awake actor per tick (behavior, target, alertness, fire state, position) ending with its count and hash. The test, `tools/test_halo2_engine_ai.py`, places squads on 01a_tutorial and, with `HALO_H2_MCC_MAPS`, the first hall's fight on 01b_spacestation, and checks that two runs trace the same.
+
+Not yet: pathfinding and firing positions (the actors turn and aim but don't walk to cover), vehicles, swarms, dialogue, orders and the rest of the behavior tree.
+
 ## Sound (kind 1)
 
 Halo 2's sound plays through our mixer (`port/linux/src/dsound_sdl.c`), the same one Halo 1 uses, so there's one audio system. The mixer gives the Xbox's DirectSound streams, and a stream takes Xbox ADPCM packets, so a sound's samples go from the map to the mixer as the Xbox sent them.

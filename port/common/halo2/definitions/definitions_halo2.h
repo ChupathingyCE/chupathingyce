@@ -35,6 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "collision_bsp_definitions_halo2.h"
 #include "sound_definitions_halo2.h"
 #include "hs_definitions_halo2.h"
+#include "ai_definitions_halo2.h"
 
 /* ---------- macros */
 
