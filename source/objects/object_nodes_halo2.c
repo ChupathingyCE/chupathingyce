@@ -8,10 +8,8 @@ its original in Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit
 Not here yet, each labeled where Kirk calls it: the nodes physics places
 (K physlib_component_update_node_matrices: the bodies follow the nodes
 here, physlib_halo2.c), ragdolls, the function animations (K
-object_apply_function_animations), the types' orientation and root
-adjustments (K object_dispatch_adjust_node_orientations,
-object_dispatch_adjust_root_matrix), the pose blend from the previous
-pose, the network's smoothed position, and the unit overlays and eyes of
+object_apply_function_animations), the types' root adjustments (K
+object_dispatch_adjust_root_matrix), the network's smoothed position, and the unit overlays and eyes of
 K object_nodes_complete_for_rendering.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
@@ -28,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_nodes_halo2.h"
+#include "objects/object_types_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "animations/animation_codecs_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -245,9 +244,11 @@ static long object_nodes_halo2_highest_set_bit(
 
 /* K object_sample_animation_pose (object_transforms.cpp @retail 0xbdb60):
 the object's animation into the orientations of the nodes the mask
-selects (NULL all). (The function animations, the types' adjustments and
-the pose blend are not here: see the file's notice) */
+selects (NULL all), then each type's adjustment, then the pose blend from
+the saved pose. (The function animations are not here: see the file's
+notice) */
 static void object_nodes_halo2_sample_animation_pose(
+	long object_index,
 	struct animation_state_halo2 const *state,
 	unsigned long const *node_mask,
 	long node_count,
@@ -262,8 +263,25 @@ static void object_nodes_halo2_sample_animation_pose(
 		if (highest >= 0 && highest + 1 < node_count)
 			node_count = highest + 1;
 	}
-	if (node_count && state->graph_tag_index != NONE && channel->graph_tag_index != NONE && channel->animation_id.index != NONE)
+	if (!node_count)
+		return;
+	if (state->graph_tag_index != NONE && channel->graph_tag_index != NONE && channel->animation_id.index != NONE)
 		animation_state_halo2_sample(state, 1.0f, node_mask, node_count, orientations);
+	/* (K object_apply_function_animations @retail 0xbd970 goes here: see
+	the file's notice) */
+	object_halo2_dispatch_adjust_node_orientations(object_index, node_mask, node_count, orientations);
+	/* an active blend starts from the saved pose */
+	if (state->pose_blend.duration_ticks && !(state->pose_blend.blend_flags & ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG))
+	{
+		struct object_halo2 *object = object_halo2_get(object_index);
+
+		if (object->previous_orientations.offset != NONE)
+		{
+			animation_blend_halo2_node_orientations(&state->pose_blend, node_count, node_mask,
+				(struct animation_orientation_halo2 const *)((unsigned char *)object + object->previous_orientations.offset),
+				orientations);
+		}
+	}
 }
 
 static void object_nodes_halo2_model_deferred_mask(
@@ -407,7 +425,7 @@ void object_halo2_nodes_build_from_pose(
 						mask = sample_mask;
 					}
 				}
-				object_nodes_halo2_sample_animation_pose(state, mask, render_count, orientations);
+				object_nodes_halo2_sample_animation_pose(object_index, state, mask, render_count, orientations);
 				if (mask)
 					object->object_flags |= 1UL << _object_nodes_halo2_has_deferred_nodes_bit;
 				/* the base clip alone says whether the root is absolute */
@@ -460,6 +478,64 @@ void object_halo2_nodes_build_from_pose(
 		object_nodes_halo2_build_root_matrix(&object->position, &object->forward, &object->up, object->scale,
 			(object->object_flags >> _object_halo2_mirrored_bit) & 1, parent, parent_mirrored, &matrices[0]);
 	}
+}
+
+/* K object_blend_node_orientations (object_attachment.cpp @retail 0xba350):
+blend from the current pose over the seconds, and wake the object. A blend
+with more time left goes on */
+void object_halo2_blend_node_orientations(
+	long object_index,
+	real seconds)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct animation_state_halo2 *state = animation_state_halo2_get(object_index);
+	long count;
+	struct animation_orientation_halo2 *orientations;
+
+	if (!object || !state || !object_nodes_halo2_model(object) ||
+		!(orientations = object_nodes_halo2_orientations(object, &count)) || object->previous_orientations.offset == NONE)
+	{
+		return;
+	}
+	animation_state_halo2_begin_pose_blend(state, seconds, count,
+		(struct animation_orientation_halo2 *)((unsigned char *)object + object->previous_orientations.offset), orientations);
+	object_halo2_wake(object_index);
+}
+
+/* K object_cancel_pose_blend (object_regions.cpp @retail 0xba3d0): the new
+pose shows at once */
+void object_halo2_cancel_pose_blend(
+	long object_index)
+{
+	struct animation_state_halo2 *state = animation_state_halo2_get(object_index);
+
+	if (!state)
+		return;
+	state->pose_blend.duration_ticks = 0;
+	state->pose_blend.progress_ticks = 0;
+	state->pose_blend.blend_flags = 0;
+	object_halo2_wake(object_index);
+}
+
+/* the pose the update blends a transition's end from: the object's current
+orientations and the saved ones (NULL, count 0, without them) */
+struct animation_orientation_halo2 *object_halo2_pose_orientations_get(
+	long object_index,
+	struct animation_orientation_halo2 **previous,
+	long *count)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct animation_orientation_halo2 *orientations;
+
+	*previous = NULL;
+	*count = 0;
+	if (!object || !(orientations = object_nodes_halo2_orientations(object, count)) || object->previous_orientations.offset == NONE)
+	{
+		*count = 0;
+		return NULL;
+	}
+	*previous = (struct animation_orientation_halo2 *)((unsigned char *)object + object->previous_orientations.offset);
+	return orientations;
 }
 
 /* K object_refresh_nodes_and_bounds (object_memory_and_update.cpp @retail
@@ -519,7 +595,7 @@ void object_halo2_nodes_complete_for_rendering(
 		node_count = render_model->nodes.count;
 	object->object_flags &= ~(1UL << _object_nodes_halo2_has_deferred_nodes_bit);
 	object_nodes_halo2_model_deferred_mask(model, mask);
-	object_nodes_halo2_sample_animation_pose(state, mask, node_count, orientations);
+	object_nodes_halo2_sample_animation_pose(object_index, state, mask, node_count, orientations);
 	for (node = 1; node < node_count; node++)
 	{
 		struct render_model_node_halo2 const *render_node;

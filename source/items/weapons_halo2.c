@@ -36,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "objects/damage_halo2.h"
 #include "items/projectiles_halo2.h"
+#include "effects/effects_halo2.h"
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
@@ -68,6 +69,11 @@ enum
 	/* K weapons.cpp k_barrel_timer_limit, sizeof(s_weapon_firing_effect) */
 	WEAPON_HALO2_BARREL_TIMER_LIMIT = 127,
 	WEAPON_FIRING_EFFECT_HALO2_SIZE = 0x34,
+	/* K s_weapon_firing_effect: effects[3] (shot, failure, dry fire) at 4,
+	as references */
+	WEAPON_FIRING_EFFECT_HALO2_EFFECTS_OFFSET = 4,
+	WEAPON_HALO2_FIRING_EFFECT_SHOT = 0,
+	WEAPON_HALO2_FIRING_EFFECT_DRY_FIRE = 2,
 	/* K weapons.h k_weapon_wake_commands: every command but the block */
 	WEAPON_HALO2_WAKE_COMMANDS = WEAPON_HALO2_CONTROL_SWITCH | WEAPON_HALO2_CONTROL_PRIMARY | WEAPON_HALO2_CONTROL_SECONDARY |
 		WEAPON_HALO2_CONTROL_REPLICATED_PRIMARY | WEAPON_HALO2_CONTROL_REPLICATED_SECONDARY | WEAPON_HALO2_CONTROL_ZOOM |
@@ -480,6 +486,11 @@ static void weapon_halo2_barrel_take_shot(
 	boolean shot_accepted = FALSE;
 	long rounds = barrel_definition->rounds_per_shot;
 	long extra_shot_count = 0;
+	long effect_tag_index = NONE;
+	long effect_kind;
+	unsigned char const *firing_entry;
+	real effect_strength = 0.0f;
+	real heat_fraction = 0.0f;
 
 	object_halo2_wake(weapon_index);
 	if (barrel->shots_due >= 1.0f)
@@ -550,11 +561,27 @@ static void weapon_halo2_barrel_take_shot(
 			} while (barrel->firing_effect_attempts_remaining <= 0 && effect_index != previous_effect);
 		}
 		--barrel->firing_effect_attempts_remaining;
+		firing_entry = tag_block_halo2_element(&barrel_definition->firing_effects, barrel->firing_effect_index,
+			WEAPON_FIRING_EFFECT_HALO2_SIZE);
+		/* K: the effect for the outcome (no battery failure yet): a dry
+		fire's at full strength, a shot's at the firing level and the
+		heat before this shot's */
 		if (!shot_accepted)
 		{
 			WEAPON_HALO2_SET(barrel->flags, _weapon_halo2_barrel_dry_fired_bit, TRUE);
 			WEAPON_HALO2_SET(barrel->flags, _weapon_halo2_barrel_unreported_dry_fire_bit, TRUE);
+			effect_kind = WEAPON_HALO2_FIRING_EFFECT_DRY_FIRE;
+			effect_strength = 1.0f;
 		}
+		else
+		{
+			effect_kind = WEAPON_HALO2_FIRING_EFFECT_SHOT;
+			effect_strength = barrel->firing_level;
+			heat_fraction = definition->overheat_threshold == 0.0f ? 0.0f : weapon->heat / definition->overheat_threshold;
+		}
+		if (firing_entry)
+			memcpy(&effect_tag_index, firing_entry + WEAPON_FIRING_EFFECT_HALO2_EFFECTS_OFFSET +
+				effect_kind * (long)sizeof(struct tag_reference_halo2) + 4, sizeof(effect_tag_index));
 	}
 	if (shot_accepted)
 	{
@@ -581,6 +608,10 @@ static void weapon_halo2_barrel_take_shot(
 			WEAPON_HALO2_SET(weapon->status_flags, _weapon_halo2_second_barrel_overheat_bit, TRUE);
 	}
 	barrel->timer = 0;
+	/* K weapon_barrel_fire: the firing effect after the attempt (a cycling
+	barrel's marker counter comes with the markers' nodes) */
+	barrel->effect_index = effects_halo2_weapon_play(weapon_index, weapon_halo2_owner_unit(weapon), effect_tag_index,
+		barrel->effect_index, effect_strength, heat_fraction);
 }
 
 /* K weapon_magazine_update (@retail weapons.cpp), the parts that exist:

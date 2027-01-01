@@ -277,7 +277,23 @@ file each is in (@3768648) and the Xbox's text; the same checks */
 	OTHER(_animation_gesture_other, 0xa000767, "shake_fist", "src/characters/unit_animation_control.cpp") \
 	OTHER(_animation_smash_other, 0xd00022c, "smash_forward", "src/characters/unit_animation_control.cpp") \
 	OTHER(_animation_indexed_death, 0x600008d, "s_kill", "src/characters/unit_animation_control.cpp") \
-	OTHER(_animation_indexed_death_over_threshold, 0x600008e, "h_kill", "src/characters/unit_animation_control.cpp")
+	OTHER(_animation_indexed_death_over_threshold, 0x600008e, "h_kill", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_move_other_0, 0xb000018, "slide_front", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_move_other_1, 0xa000019, "slide_back", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_move_turn_left, 0xa00001a, "slide_left", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_move_turn_right, 0xb00001b, "slide_right", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_aim_without_grip_0, 0xc000058, "flying_front", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_aim_without_grip_1, 0xb000059, "flying_back", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_aim_without_grip_2, 0xb00005a, "flying_left", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_aim_without_grip_3, 0xc00005b, "flying_right", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_flinch_channel_overlay, 0x10000551, "constant_overlay", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_aim_raised, 0xc000026, "aim_still_up", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_aim_lowered, 0xe000028, "aim_still_down", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_move_aim_raised, 0xb000027, "aim_move_up", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_move_aim_lowered, 0xd000029, "aim_move_down", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_look, 0x400004b, "look", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_dual_pose, 0xb00054a, "arm_offsets", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_grip, 0x400060b, "grip", "src/characters/unit_animation_control.cpp")
 
 /* K enum string_handle, the Xbox's numbers */
 #define HALO2_STRING_ID_ENUM(name, id, text) _halo2##name = id,

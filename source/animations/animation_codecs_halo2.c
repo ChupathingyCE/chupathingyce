@@ -172,6 +172,15 @@ static unsigned long animation_combined_node_mask_halo2[ANIMATION_HALO2_NODE_MAS
 
 /* ---------- private code: reading the clip */
 
+/* K PIN over reals */
+static real animation_codecs_halo2_pin_real(
+	real value,
+	real minimum,
+	real maximum)
+{
+	return value < minimum ? minimum : (value > maximum ? maximum : value);
+}
+
 static long animation_codecs_halo2_long(
 	long offset)
 {
@@ -1512,6 +1521,74 @@ boolean animation_graph_halo2_sample_frame(
 		return FALSE;
 	animation_halo2_sample_clip_nodes(&data, frame, weight, graph, animation, node_count, inheritance, node_mask, transforms,
 		interpolate, FALSE, 0.0f, 0.0f);
+	return TRUE;
+}
+
+/* K animation_sample_aiming_screen (@retail 0x279e40): the pose a grid of
+frames gives a yaw (negative right) and pitch (negative down) in radians.
+Each row is a pitch step, the lowest first; each column a yaw step, the
+rightmost first. Columns interpolate; the two rows about the pitch mix,
+or one row alone near it */
+boolean animation_halo2_sample_aiming_screen(
+	struct animation_blend_screen_halo2 const *screen,
+	struct animation_graph_halo2 *graph,
+	struct animation_in_graph_halo2 animation_id,
+	long node_count,
+	real yaw,
+	real pitch,
+	real weight,
+	struct animation_graph_inheritance_halo2 const *inheritance,
+	unsigned long const *node_mask,
+	struct animation_orientation_halo2 *transforms)
+{
+	struct animation_graph_halo2 *clip_graph;
+	struct animation_halo2 *animation;
+	struct animation_data_halo2 data;
+	long right_frame_count, left_frame_count, yaw_frame_count, down_frame_count, up_frame_count;
+	real yaw_per_frame, yaw_frames, yaw_frame, pitch_per_frame, pitch_frames, pitch_frame;
+	real lower_row, upper_row, lower_frame, upper_frame, fraction, rows;
+
+	animation_graph_halo2_resolve_clip(graph, animation_id, &clip_graph, &animation);
+	if (!screen || !animation || !animation_graph_halo2_codec_input(&data, graph, animation_id))
+		return FALSE;
+	left_frame_count = screen->left_frame_count;
+	right_frame_count = screen->right_frame_count;
+	yaw_frame_count = right_frame_count + left_frame_count + 1;
+	up_frame_count = screen->up_frame_count;
+	down_frame_count = screen->down_frame_count;
+
+	/* from straight ahead, by each direction's own spacing */
+	yaw_per_frame = yaw < 0.0f ? screen->right_yaw_per_frame : screen->left_yaw_per_frame;
+	yaw_frames = yaw_per_frame < ANIMATION_CODECS_HALO2_EPSILON ? 0.0f : yaw / yaw_per_frame;
+	yaw_frames = animation_codecs_halo2_pin_real(yaw_frames, (real)-right_frame_count, (real)left_frame_count);
+	yaw_frame = (real)right_frame_count + yaw_frames;
+	pitch_per_frame = pitch < 0.0f ? screen->down_pitch_per_frame : screen->up_pitch_per_frame;
+	pitch_frames = pitch_per_frame < ANIMATION_CODECS_HALO2_EPSILON ? 0.0f : pitch / pitch_per_frame;
+	pitch_frames = animation_codecs_halo2_pin_real(pitch_frames, (real)-down_frame_count, (real)up_frame_count);
+	pitch_frame = (real)down_frame_count + pitch_frames;
+
+	/* the same column in the rows about the pitch */
+	rows = (real)(down_frame_count + up_frame_count);
+	lower_row = animation_codecs_halo2_pin_real((real)floor(pitch_frame), 0.0f, rows);
+	upper_row = animation_codecs_halo2_pin_real((real)ceil(pitch_frame), 0.0f, rows);
+	lower_frame = (real)yaw_frame_count * lower_row + yaw_frame;
+	upper_frame = (real)yaw_frame_count * upper_row + yaw_frame;
+	fraction = pitch_frame - lower_row;
+	if (fraction < ANIMATION_CODECS_HALO2_EPSILON)
+	{
+		animation_halo2_sample_clip_nodes(&data, lower_frame, weight, graph, animation, node_count, inheritance, node_mask,
+			transforms, TRUE, FALSE, 0.0f, 0.0f);
+	}
+	else if (upper_row - pitch_frame < ANIMATION_CODECS_HALO2_EPSILON)
+	{
+		animation_halo2_sample_clip_nodes(&data, upper_frame, weight, graph, animation, node_count, inheritance, node_mask,
+			transforms, TRUE, FALSE, 0.0f, 0.0f);
+	}
+	else
+	{
+		animation_halo2_sample_clip_nodes(&data, lower_frame, weight, graph, animation, node_count, inheritance, node_mask,
+			transforms, TRUE, TRUE, upper_frame, fraction);
+	}
 	return TRUE;
 }
 

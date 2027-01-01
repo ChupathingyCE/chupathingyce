@@ -50,6 +50,17 @@ nodes' part: an object that left them out samples them now and rebuilds
 their matrices in place. For the renderer, before it reads the matrices */
 void object_halo2_nodes_complete_for_rendering(long object_index);
 
+struct animation_orientation_halo2;
+/* K object_blend_node_orientations (@retail 0xba350): blend from the
+current pose over the seconds */
+void object_halo2_blend_node_orientations(long object_index, real seconds);
+/* K object_cancel_pose_blend (@retail 0xba3d0) */
+void object_halo2_cancel_pose_blend(long object_index);
+/* the object's current orientations, with the saved pose in previous (NULL,
+count 0, without them) */
+struct animation_orientation_halo2 *object_halo2_pose_orientations_get(long object_index,
+	struct animation_orientation_halo2 **previous, long *count);
+
 /* K matrix4x3_from_rigid_transform (matrix4x3.cpp @retail 0x1421f0): a node
 orientation (rotation i j k w, position, scale) as a matrix, Kirk's way
 (Halo 1's matrix4x3_from_orientation is its transpose) */

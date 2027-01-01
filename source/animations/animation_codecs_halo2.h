@@ -116,6 +116,14 @@ boolean animation_graph_halo2_sample_frame(struct animation_graph_halo2 *graph, 
 	long node_count, real frame, real weight, struct animation_graph_inheritance_halo2 const *inheritance,
 	unsigned long const *node_mask, struct animation_orientation_halo2 *transforms, boolean interpolate);
 
+/* K animation_sample_aiming_screen (@retail 0x279e40): the grid's pose for a
+yaw (negative right) and pitch (negative down) in radians; FALSE (the pose
+untouched) without the clip's bytes */
+boolean animation_halo2_sample_aiming_screen(struct animation_blend_screen_halo2 const *screen,
+	struct animation_graph_halo2 *graph, struct animation_in_graph_halo2 animation_id, long node_count, real yaw,
+	real pitch, real weight, struct animation_graph_inheritance_halo2 const *inheritance, unsigned long const *node_mask,
+	struct animation_orientation_halo2 *transforms);
+
 /* K node_masks_combine (@retail 0x279d40): the two masks' common nodes, NULL
 for all; two distinct masks give a shared buffer the next call overwrites */
 unsigned long const *animation_halo2_node_masks_combine(unsigned long const *mask, unsigned long const *other);

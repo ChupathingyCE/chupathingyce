@@ -148,6 +148,9 @@ real tag_function_halo2_evaluate(struct tag_function_data_halo2 const *function,
 /* K tag_function_get_packed_color: A8R8G8B8, white without data */
 unsigned long tag_function_halo2_packed_color(struct tag_function_data_halo2 const *function, real fraction);
 void tag_function_halo2_color(struct tag_function_data_halo2 const *function, real fraction, real *rgb);
+/* K curve_evaluate_periodic: a periodic curve (K e_periodic_curve) at input
+(the particles' wind gust reads the smooth noise) */
+real curve_halo2_periodic(short curve, real input);
 
 /* ---------- prototypes/SHADER_ANIMATIONS_HALO2.C */
 
