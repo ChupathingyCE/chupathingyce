@@ -116,8 +116,9 @@ void main_halo2_random_initialize(
 	{
 		seeds[0] = MAIN_HALO2_INITIAL_RANDOM_SEED;
 		seeds[1] = (unsigned int)rand() ^ (unsigned int)time(NULL);
-		/* (ours, for tests: HALO_H2_ENGINE_LOCAL_SEED fixes the machine's own
-		seed, which the cosmetic effects and particles draw from) */
+		/* (ours, test-only: HALO_H2_ENGINE_LOCAL_SEED fixes the machine's own
+		seed, which the cosmetic effects and particles draw from; never the
+		shared seed, which the machines keep in step) */
 		if (getenv("HALO_H2_ENGINE_LOCAL_SEED") && *getenv("HALO_H2_ENGINE_LOCAL_SEED"))
 			seeds[1] = (unsigned int)strtoul(getenv("HALO_H2_ENGINE_LOCAL_SEED"), NULL, 0);
 	}
