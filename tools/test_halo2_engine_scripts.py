@@ -270,12 +270,14 @@ def test_tutorial_scripts(tmp_path):
     # tests that need one (the unit's facing, its look) are never reached
     for function in ("player_units", "can_see_object", "player_looking_up", "player_enable_look", "player_look_only",
                      "players_enable_control", "camera_set_control", "fade_to_color", "fade_from_color", "cutscene_end",
-                     "cutscene_set_letterbox", "cutscene_snap_letterbox", "cutscene_show_title", "game_shared_campaign"):
+                     "cutscene_set_letterbox", "cutscene_snap_letterbox", "cutscene_show_title", "game_shared_campaign",
+                     # the sounds' (S8b): played once, the classes' fades, the preloads
+                     "sound_play_impulse", "sound_class_gain", "sound_preload", "sound_permutation_time"):
         assert function not in run["stubs"], function
     assert re.search(r"^waiting: 0 unit facing tests, 0 unit look pitches$", "\n".join(run["lines"]), re.M)
-    # what's left waits on the AI, the sounds' impulses, the HUD, the
-    # objects: the 2,541 calls before S9b are 41
-    for function in ("ai_get_object", "sound_play_impulse"):
+    # what's left waits on the AI, the HUD, the objects: the 2,541 calls
+    # before S9b are 41
+    for function in ("ai_get_object",):
         assert run["stubs"].get(function, 0) > 0, function
     assert run["stubbed"][0] < 100
     # the tutorial's cinematic state, as its scripts leave it: mission_01a's

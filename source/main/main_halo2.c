@@ -702,6 +702,8 @@ void main_halo2_game_tick(
 	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
 		return;
 	game_engine_items_halo2_spawn_player();
+	/* K sound_update_cooldowns @retail 0x20b660 */
+	sound_halo2_update_cooldowns();
 	game_engine_items_halo2_update();
 	/* K game_loop_tick_update (game_loop.cpp): the scripts after the game
 	engine's gameplay tick and before the clusters and objects */
@@ -809,6 +811,8 @@ boolean main_halo2_run_from_environment(
 	char const *sound_wav = getenv("HALO_H2_ENGINE_SOUND_WAV");
 	boolean sound = (sound_text && *sound_text && *sound_text != '0') || (sound_wav && *sound_wav);
 	boolean recording = FALSE;
+	char impulse_name[256];
+	long impulse_tick, impulse_tag;
 
 	if (!map_name || !*map_name)
 		return FALSE;
@@ -900,10 +904,29 @@ boolean main_halo2_run_from_environment(
 		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
 			main_halo2_render_frames(strtol(frames_text, NULL, 10));
 	}
+	/* (HALO_H2_ENGINE_SOUND_IMPULSE=<tag name>@<tick>: that sound played
+	once, with no object, as a script's sound_impulse_start calls it) */
+	{
+		char const *impulse_text = getenv("HALO_H2_ENGINE_SOUND_IMPULSE");
+		char const *at = impulse_text ? strrchr(impulse_text, '@') : NULL;
+
+		impulse_tick = at ? strtol(at + 1, NULL, 10) : NONE;
+		impulse_tag = NONE;
+		if (at && at > impulse_text && (size_t)(at - impulse_text) < sizeof(impulse_name))
+		{
+			memcpy(impulse_name, impulse_text, (size_t)(at - impulse_text));
+			impulse_name[at - impulse_text] = 0;
+			impulse_tag = cache_files_halo2_tag_loaded(0x736E6421UL /* snd! */, impulse_name);
+			main_halo2_log("halo2 engine: sound: impulse %s at tick %ld (%s)", impulse_name, impulse_tick,
+				impulse_tag != NONE ? "found" : "no such sound");
+		}
+	}
 	for (tick = 0; tick < ticks; tick++)
 	{
 		unsigned long frame_start = system_milliseconds();
 
+		if (tick == impulse_tick && impulse_tag != NONE)
+			sound_halo2_impulse_play(impulse_tag, NONE, 1.0f, 0.0f, 0.0f, NONE);
 		main_halo2_game_tick();
 		if (sound)
 		{
@@ -924,6 +947,23 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log("halo2 engine: sound: %ld voices, %ld packets played, %ld chunks back, cache %ld entries, %ld pages, %ld reads, %ld misses",
 			sound_halo2_voices_playing(), sound_halo2_packets_submitted(), sound_halo2_chunks_finished(), sound_cache_halo2_entry_count(),
 			sound_cache_halo2_used_pages(), sound_cache_halo2_reads(), sound_cache_halo2_misses());
+	if (sound)
+	{
+		struct sound_halo2_statistics const *statistics = sound_halo2_statistics();
+
+		main_halo2_log("halo2 engine: sound: %ld starts, %ld failed (%ld skipped, %ld rate limited, %ld not made, %ld unheard, %ld unavailable), "
+			"peak %ld voices, %ld bound, impulses %ld played %ld failed, cooldown steps %ld",
+			statistics->starts, statistics->start_failures[0] + statistics->start_failures[1] + statistics->start_failures[2] +
+			statistics->start_failures[3] + statistics->start_failures[4] + statistics->start_failures[5],
+			statistics->start_failures[1], statistics->start_failures[2], statistics->start_failures[3], statistics->start_failures[4],
+			statistics->start_failures[5], statistics->peak_voices, statistics->voices_bound, statistics->impulses_played, statistics->impulses_failed,
+			statistics->cooldown_steps);
+		main_halo2_log("halo2 engine: sound: listener cluster %d at %.2f %.2f %.2f, %ld loops (%ld started, %ld details), "
+			"ambience %ld loops, primary %ld, %ld switches, gain %.3f",
+			(int)statistics->listener_cluster, statistics->listener_position.x, statistics->listener_position.y,
+			statistics->listener_position.z, statistics->looping_sounds, statistics->loops_started, statistics->details_started,
+			statistics->ambience_loops, statistics->ambience_primary, statistics->ambience_switches, statistics->ambience_gain);
+	}
 	if (recording)
 	{
 		main_halo2_log("halo2 engine: sound: recorded %lu frames at %lu", audio_capture_frames(), audio_capture_rate());
