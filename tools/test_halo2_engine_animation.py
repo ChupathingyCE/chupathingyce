@@ -156,6 +156,15 @@ def node_trace(tmp_path, name, ticks, extra=None):
         assert head and base and where and aim, lines[at:at + 4]
         count = int(head[3])
         at += 4
+        overlays = None
+        if lines[at].startswith("overlays "):
+            v = lines[at].split()
+            channels = [(int(v[1 + 5 * c]), int(v[2 + 5 * c]), int(v[3 + 5 * c], 16), float.fromhex(v[4 + 5 * c]),
+                         float.fromhex(v[5 + 5 * c])) for c in range(3)]
+            assert v[16] == "dual" and v[21] == "grip" and v[26] == "fade", lines[at]
+            overlays = {"channels": channels, "dual": (int(v[18]), int(v[20])), "grip": (int(v[23]), int(v[25])),
+                        "grip_graphs": (int(v[22]), int(v[24])), "fade_grip": tuple(int(x) for x in v[27:31])}
+            at += 1
         tints = None
         if lines[at].startswith("tints"):
             values = [float.fromhex(v) for v in lines[at].split()[1:]]
@@ -197,7 +206,8 @@ def node_trace(tmp_path, name, ticks, extra=None):
                      "looking": (int(aim[11]), int(aim[12])),
                      "fade_aim": tuple(fades[0:4]), "fade_look": tuple(fades[4:8]), "fade_lowering": tuple(fades[8:12]),
                      "weapon": int(aim[14]), "player": int(aim[15], 16),
-                     "saved": saved, "held": held, "tints": tints, "matrices": matrices})
+                     "saved": saved, "held": held, "tints": tints, "overlays": overlays,
+                     "matrices": matrices})
         at += count
     return rows, text
 
@@ -265,15 +275,19 @@ def aim_overlays(row, clips, screens):
     return out
 
 
-def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None, previous=None, keep=None):
+def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None, previous=None, keep=None,
+                      grips=(), rendered=False):
     """The node matrices Kirk's math gives (K object_nodes_build_from_pose over
     object_sample_animation_pose) for a biped in its base clip, or its
     default pose (posed False), from the map's tags by the reference; with
     the slow stride's clip (K s_animation_state::sample) by the row's
     movement blend; then the unit's aim and look overlays (aim_overlays);
+    then its grips (clips, K unit_adjust_node_orientations' last step);
     then the pose blend from previous, the pose saved when it began (the
-    traced one if None), by the row's counter. keep, a list, receives the
-    pose."""
+    traced one if None), by the row's counter. The model's deferred nodes
+    (fingers) keep the default pose unless rendered, when they are sampled
+    the same way over the rest (K object_nodes_complete_for_rendering).
+    keep, a list, receives the pose."""
     import halo2_animation_reference as ref
     import struct as st
     s, address = src.tags[("mode", row["render"])]
@@ -296,32 +310,42 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
         tag, index, e, sizes, data, graph_nodes, parents = clip
         clip_type, clip_nodes, frame_count = e[0x10], e[0x13], st.unpack_from("<h", e, 0x14)[0]
         interpolate = bool(row["flags"] & 0x40) or (bool(row["flags"] & 1) and row["rate"] not in (0.0, 1.0))
-        head = pose[:limit]
         full, epsilon = 0.9999, 0.0001
-        if slow is None or row["blend"] < full:
-            ref.sample_clip(data, sizes, clip_type, clip_nodes, frame_count, row["frame"], interpolate, head,
-                            graph_nodes, parents, mask)
-        if slow is not None and row["blend"] > epsilon:
-            _, _, e2, sizes2, data2, graph_nodes2, parents2 = slow
-            slow_interpolate = bool(row["slow_flags"] & 0x40) or (bool(row["slow_flags"] & 1) and
-                                                                   row["slow_rate"] not in (0.0, 1.0))
-            slow_args = (data2, sizes2, e2[0x10], e2[0x13], st.unpack_from("<h", e2, 0x14)[0], row["slow_frame"],
-                         slow_interpolate)
-            if row["blend"] >= full:
-                ref.sample_clip(*slow_args, head, graph_nodes2, parents2, mask)
-            else:
-                fraction = min(max(min(max(row["blend"] + epsilon, 0.0), full) * 1.0002, 0.0), 1.0)
-                ref.sample_blended(*slow_args, fraction, head, mask)
-        for (_, _, e2, sizes2, data2, _, _), screen, yaw, pitch, weight in overlays:
-            ref.sample_aiming(data2, sizes2, e2[0x13], st.unpack_from("<h", e2, 0x14)[0], screen, yaw, pitch, weight,
-                              head, mask)
         progress, duration, curve, flags = row.get("pose", (0, 0, 0, 0))
-        if duration and not flags & 2:
-            if previous is None:
-                previous = row["saved"]
+        if duration and not flags & 2 and previous is None:
+            previous = row["saved"]
             assert previous is not None, row["tick"]
-            ref.blend_poses(previous[:limit], head, ref.blend_weight(progress, duration, curve), mask)
+
+        def sample(head, mask):
+            if slow is None or row["blend"] < full:
+                ref.sample_clip(data, sizes, clip_type, clip_nodes, frame_count, row["frame"], interpolate, head,
+                                graph_nodes, parents, mask)
+            if slow is not None and row["blend"] > epsilon:
+                _, _, e2, sizes2, data2, graph_nodes2, parents2 = slow
+                slow_interpolate = bool(row["slow_flags"] & 0x40) or (bool(row["slow_flags"] & 1) and
+                                                                       row["slow_rate"] not in (0.0, 1.0))
+                slow_args = (data2, sizes2, e2[0x10], e2[0x13], st.unpack_from("<h", e2, 0x14)[0], row["slow_frame"],
+                             slow_interpolate)
+                if row["blend"] >= full:
+                    ref.sample_clip(*slow_args, head, graph_nodes2, parents2, mask)
+                else:
+                    fraction = min(max(min(max(row["blend"] + epsilon, 0.0), full) * 1.0002, 0.0), 1.0)
+                    ref.sample_blended(*slow_args, fraction, head, mask)
+            for (_, _, e2, sizes2, data2, _, _), screen, yaw, pitch, weight in overlays:
+                ref.sample_aiming(data2, sizes2, e2[0x13], st.unpack_from("<h", e2, 0x14)[0], screen, yaw, pitch, weight,
+                                  head, mask)
+            # a grip's one frame, full weight, onto the nodes it carries
+            for _, _, e2, sizes2, data2, graph_nodes2, parents2 in grips:
+                ref.sample_clip(data2, sizes2, e2[0x10], e2[0x13], st.unpack_from("<h", e2, 0x14)[0], 0.0, False, head,
+                                graph_nodes2, parents2, mask)
+            if duration and not flags & 2:
+                ref.blend_poses(previous[:len(head)], head, ref.blend_weight(progress, duration, curve), mask)
+
+        head = pose[:limit]
+        sample(head, mask)
         pose[:limit] = head
+        if rendered and mask is not None:
+            sample(pose, deferred)
     if keep is not None:
         keep[:] = [[list(n[0]), list(n[1]), n[2]] for n in pose]
     out = [ref.multiply(ref.root_matrix(row["at"], row["forward"], row["up"]), ref.matrix(pose[0]))]
@@ -599,3 +623,47 @@ def test_lockout_player_colors(tmp_path):
         assert row["tints"] == want, (row["tick"], row["tints"], want)
     assert any(c > 0.0 for color in want for c in color)
     assert palette[10] != [1.0, 1.0, 1.0]
+
+
+# ---------- the grips (source/units/unit_animation_halo2.c)
+
+def test_lockout_player_grips_the_smg(tmp_path):
+    """Lockout's player aims up and down with the SMG, traced as the renderer
+    sees its nodes (HALO_H2_ENGINE_NODE_TRACE_RENDERED: the deferred nodes
+    completed, K object_nodes_complete_for_rendering). K
+    unit_adjust_node_orientations' grip, combat:rifle:smg:grip (K
+    unit_animation_find_overlays), poses the fingers over the idle and the
+    aim; every node of every tick is the reference's rebuild, and without the
+    grip the fingers would be elsewhere. Two runs are the same."""
+    import test_halo2_animation as clips_reader
+    from tag_diff import H2Xbox
+    import struct as st
+    extra = {"HALO_H2_ENGINE_INPUT": AIM_UP_DOWN, "HALO_H2_ENGINE_NODE_TRACE_RENDERED": "1"}
+    (rows, first), (_, second) = [node_trace(tmp_path / str(run), "lockout", 50, extra) for run in range(2)]
+    assert first == second
+    folder = str(engine.MAPS) + "/"
+    src = H2Xbox(folder, "lockout")
+    strings = xbox_strings()
+    row = rows[0]
+    grip = row["overlays"]["grip"][0]
+    # no dual poses, no overlay channel playing, the grip on the graph's own clip
+    assert all(r["overlays"]["dual"] == (-1, -1) and r["overlays"]["grip_graphs"][0] == -1 for r in rows)
+    assert all(c[0] == -1 for r in rows for c in r["overlays"]["channels"])
+    # (the hand's reach, K unit_adjust_node_matrices, sets the grip's fade: not here yet)
+    assert all(r["overlays"]["fade_grip"][1] == 0 for r in rows)
+    wanted = {row["base"][1], row["raised"][1], row["lowered"][1], row["looking"][1], grip}
+    clips = {c[1]: c for c in clips_reader.clips(src, folder, True, "lockout") if c[0] == row["graph"] and c[1] in wanted}
+    assert strings.string(st.unpack_from("<I", clips[grip][2], 0)[0]) == "combat:rifle:smg:grip"
+    screens = blend_screens(src, row["graph"])
+    fingers = 0
+    for row in rows:
+        assert row["overlays"]["grip"][0] == grip
+        overlays = aim_overlays(row, clips, screens)
+        expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays, grips=[clips[grip]],
+                                     rendered=True)
+        for node, (have, want) in enumerate(zip(row["matrices"], expected)):
+            assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
+        bare = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays, rendered=True)
+        if max(abs(h - w) for have, want in zip(row["matrices"], bare) for h, w in zip(have, want)) > 0.01:
+            fingers += 1
+    assert fingers == len(rows)
