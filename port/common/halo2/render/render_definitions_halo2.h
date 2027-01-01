@@ -873,6 +873,37 @@ enum
 	_shader_scalar_halo2_hud_opacity = 40,
 };
 
+/* K e_shader_external_vector (shader_external_vector.cpp), the ones read
+so far */
+enum
+{
+	_shader_vector_halo2_camera_forward = 0,
+	_shader_vector_halo2_tint_0 = 3,
+	_shader_vector_halo2_tint_1 = 4,
+	_shader_vector_halo2_primary_direction = 14,
+	_shader_vector_halo2_primary_color = 15,
+	_shader_vector_halo2_secondary_direction = 16,
+	_shader_vector_halo2_secondary_color = 17,
+	_shader_vector_halo2_tint_2 = 21,
+	_shader_vector_halo2_tint_3 = 22,
+	_shader_vector_halo2_scaled_primary_color = 23,
+	_shader_vector_halo2_boosted_ambient_color = 24,
+	_shader_vector_halo2_half_scaled_primary_color = 35,
+};
+
+/* K s_lighting_record (object_drawing_state.h): an object's light */
+struct shader_lighting_halo2
+{
+	real ambient_color[3];
+	real shadow_direction[3];
+	real direction_length;
+	real shadow_intensity;
+	real primary_color[3];
+	real primary_direction[3];
+	real secondary_color[3];
+	real secondary_direction[3];
+};
+
 /* K e_shader_value_wave */
 enum
 {

@@ -103,6 +103,15 @@ static boolean structure_render_halo2_cluster_visible(
 		((visibility->cluster_bits[cluster_index >> 5] >> (cluster_index & 31)) & 1);
 }
 
+/* (ours) HALO_H2_ENGINE_OBJECTS=0: no objects, to compare */
+static boolean structure_render_halo2_objects_on(
+	void)
+{
+	char const *value = getenv("HALO_H2_ENGINE_OBJECTS");
+
+	return !value || *value != '0';
+}
+
 static boolean structure_render_halo2_flat(
 	void)
 {
@@ -313,6 +322,7 @@ static void structure_render_halo2_parts(
 the offscreen mode into its target, then the lightmap mode reading it. So
 far these two, after a depth pass of ours */
 void structure_render_halo2_draw(
+	real const *camera_position,
 	struct structure_render_halo2_statistics *statistics)
 {
 	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
@@ -333,11 +343,15 @@ void structure_render_halo2_draw(
 	D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
 	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
 	structure_render_halo2_parts(bsp, _structure_draw_halo2_depth, _render_mode_halo2_lightmap, statistics);
+	if (structure_render_halo2_objects_on())
+		object_render_halo2_draw(camera_position, _render_mode_halo2_lightmap, TRUE, statistics);
 	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
 	if (rasterizer_halo2_offscreen_begin())
 	{
 		structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_offscreen, statistics);
 		shaders_halo2_reset();
+		if (structure_render_halo2_objects_on())
+			object_render_halo2_draw(camera_position, _render_mode_halo2_offscreen, FALSE, statistics);
 		rasterizer_halo2_offscreen_end();
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen, rasterizer_halo2_offscreen_texture());
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen_with_size, rasterizer_halo2_offscreen_texture());
@@ -346,6 +360,8 @@ void structure_render_halo2_draw(
 	structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_lightmap, statistics);
 	/* K shader_state_reset: the last pass's closing states */
 	shaders_halo2_reset();
+	if (structure_render_halo2_objects_on())
+		object_render_halo2_draw(camera_position, _render_mode_halo2_lightmap, FALSE, statistics);
 }
 
 #endif
