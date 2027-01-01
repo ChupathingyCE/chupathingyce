@@ -255,7 +255,6 @@ void main_halo2_rumble_allocate_player_states(void);
 void main_halo2_camera_effects_allocate(void);
 void main_halo2_interface_start_parts(void);
 void main_halo2_cutscene_initialize(void);
-void main_halo2_hs_init(void);
 void main_halo2_recorded_animation_allocate_pool(void);
 void main_halo2_ai_allocate_game_state(void);
 void main_halo2_physics_allocate_simulation_resources(void);

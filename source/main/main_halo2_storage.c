@@ -77,8 +77,6 @@ enum
 	/* 4 users x 2 weapons x 2 poses x 64 nodes x 32 bytes */
 	MAIN_HALO2_FIRST_PERSON_POSES_SIZE = 4 * 2 * 2 * 64 * 32,
 	MAIN_HALO2_CUTSCENE_SIZE = 0x24,
-	/* K k_hs_engine_global_count */
-	MAIN_HALO2_HS_ENGINE_GLOBAL_COUNT = 0x41D,
 	MAIN_HALO2_AI_GLOBALS_SIZE = 0x374,
 	MAIN_HALO2_AI_PLAYER_COUNT = 2,
 	MAIN_HALO2_AI_PLAYER_SIZE = 0x1C,
@@ -423,35 +421,7 @@ void main_halo2_cutscene_initialize(
 		memset(main_halo2_storage.cutscene, 0, MAIN_HALO2_CUTSCENE_SIZE);
 }
 
-/* K hs_init (hs_scheduler.cpp @retail 0x20a700): the script nodes' pool
-is virtual memory (its records are the scenario's). In the game state: the
-object lists (K object_list_storage.cpp @retail 0x1ded00) and their
-references, then the threads and the globals (K hs_scheduler_init @retail
-0x208ff0), the engine's 0x41D globals taken at their fixed indices. hs_init
-then runs K hs_map_begin (@retail 0x20a750): the lists and threads made
-valid, with no scenario yet */
-void main_halo2_hs_init(
-	void)
-{
-	long i;
-
-	main_halo2_storage.hs_object_lists = data_halo2_new("object list header", 0x30, 0xC, 0);
-	main_halo2_storage.hs_list_objects = reference_list_halo2_new("list object", 0, 0x80);
-	main_halo2_storage.hs_threads = data_halo2_new("hs thread", 0x140, 0x418, 0);
-	main_halo2_storage.hs_globals = data_halo2_new("hs globals", 0xC00, 8, 0);
-	if (main_halo2_storage.hs_threads && main_halo2_storage.hs_globals)
-	{
-		data_halo2_make_valid(main_halo2_storage.hs_globals);
-		for (i = 0; i < MAIN_HALO2_HS_ENGINE_GLOBAL_COUNT; i++)
-			data_halo2_datum_new_at_index(main_halo2_storage.hs_globals, i);
-	}
-	if (main_halo2_storage.hs_object_lists)
-		data_halo2_make_valid(main_halo2_storage.hs_object_lists);
-	if (main_halo2_storage.hs_list_objects)
-		data_halo2_make_valid(main_halo2_storage.hs_list_objects);
-	if (main_halo2_storage.hs_threads)
-		data_halo2_make_valid(main_halo2_storage.hs_threads);
-}
+/* (row 53, K hs_init: the scripts' runtime, source/hs/hs_runtime_halo2.c) */
 
 /* K recorded_animation_allocate_pool (scenario_unit_playback.cpp @retail
 0x1fb2f0) */

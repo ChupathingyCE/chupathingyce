@@ -1133,7 +1133,9 @@ source/hs/hs_compile.c                                              decomp      
 source/hs/hs_globals_external.c                                     decomp            game
 source/hs/hs_library_external.c                                     decomp            game
 source/hs/hs_runtime.c                                              decomp            game
+source/hs/hs_runtime_halo2.c                                        halo2/scripts     game
 source/hs/hs_scenario_definitions.c                                 decomp            game
+source/hs/hs_tables_halo2.c                                         halo2/scripts     game
 source/hs/object_lists.c                                            decomp            game
 source/input/HaloAutoTest.c                                         decomp            game
 source/input/input_abstraction.c                                    decomp            game
