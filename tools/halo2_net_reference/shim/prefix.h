@@ -16,3 +16,10 @@
 #include <wchar.h>
 static inline size_t kirk_wcslen16(const wchar_t *s) { size_t n = 0; while (s[n]) n++; return n; }
 #define wcslen kirk_wcslen16
+static inline void kirk_wcsncpy16(unsigned short *d, const unsigned short *s, size_t n)
+{
+	size_t i = 0;
+	for (; i < n && s[i]; i++) d[i] = s[i];
+	for (; i < n; i++) d[i] = 0;
+}
+#define wcsncpy(d, s, n) kirk_wcsncpy16((unsigned short *)(d), (const unsigned short *)(s), (n))
