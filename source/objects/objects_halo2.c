@@ -699,6 +699,34 @@ void objects_halo2_leave_structure_bsp(
 	objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET] = 0;
 }
 
+/* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90):
+units, machines, crates and creatures with bodies leave rest to them.
+(Waking their bodies, and the host's note for the simulation, come with
+the seam's activation and the simulation) */
+void object_halo2_set_physics_at_rest(
+	long object_index,
+	boolean at_rest)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	struct object_halo2 *object = object_halo2_get(object_index);
+	unsigned long const with_bodies = (1UL << _object_halo2_biped) | (1UL << _object_halo2_vehicle) |
+		(1UL << _object_halo2_machine) | (1UL << _object_halo2_crate) | (1UL << _object_halo2_creature);
+
+	if (((1UL << header->type) & with_bodies) && ((object->object_flags >> _object_halo2_physics_active_bit) & 1) &&
+		object->physics_component_index != NONE)
+	{
+	}
+	else if (at_rest)
+	{
+		object->rigid_body_flags |= 1U << _object_halo2_physics_at_rest_bit;
+	}
+	if (!at_rest)
+	{
+		object->rigid_body_flags &= ~(1U << _object_halo2_physics_at_rest_bit);
+		object_halo2_wake(object_index);
+	}
+}
+
 /* K object_wake_with_parents (simulation_entity_create.cpp) */
 void object_halo2_wake(
 	long object_index)

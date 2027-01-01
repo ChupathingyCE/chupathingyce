@@ -195,8 +195,9 @@ def lockout_physics(tmp_path, extra):
 def test_crates_at_rest(tmp_path):
     places, (components, bodies, moving, awake, _, resting, count) = lockout_physics(tmp_path, {})
     # 15 crates; one is only phantoms (volumes, which come later), 14 solid
-    # bodies, asleep as placed
-    assert (components, bodies, moving, awake, resting, count) == (15, 14, 14, 0, 15, 15)
+    # bodies, asleep as placed; and the player's biped, whose character
+    # bodies come with the bipeds
+    assert (components, bodies, moving, awake, resting, count) == (16, 14, 14, 0, 15, 15)
     assert places["start"] == places["end"]
 
 
@@ -229,3 +230,39 @@ def test_type_callbacks(tmp_path):
     assert result.returncode == 0, output[-2000:]
     assert ("halo2 engine: start: types: 5 scenery mapped, 5 scenery not obstacles, "
             "4 sound scenery without shadows, 14 crates skip damage") in output
+
+
+def items_and_player(tmp_path, name, ticks):
+    path = engine.MAPS / (name + ".map")
+    if not path.exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    result = engine.run(tmp_path, name, ticks)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output[-2000:]
+    items = re.search(r"halo2 engine: end: items: (\d+) of (\d+) placements for the game type, (\d+) with objects \(([^)]*)\)",
+                      output)
+    player = re.search(r"halo2 engine: end: player 0 at start (\d+): (\w+) at (\S+) (\S+) (\S+)(.*)", output)
+    assert items and player, output[-2000:]
+    return items.groups(), player.groups()
+
+
+def test_netgame_items_and_player(tmp_path):
+    """the game type's netgame equipment made into objects once each
+    placement's check comes round (game_engine_items_halo2.c, K
+    game_engine_update_map_items): on Lockout's Slayer, 14 weapons and 16
+    pieces of equipment (its two empty vehicle placements stay empty); and
+    the one player's biped at a starting location, in the level"""
+    (matching, placements, with_objects, by_type), player = items_and_player(tmp_path / "a", "lockout", 60)
+    assert (matching, placements, with_objects) == ("32", "32", "30")
+    assert by_type == "weapon 14, equipment 16"
+    assert player[1] == "biped" and "(outside)" not in player[5]
+    # the same start and the same items on another run
+    again = items_and_player(tmp_path / "b", "lockout", 60)
+    assert again == ((matching, placements, with_objects, by_type), player)
+
+
+def test_items_wait_for_their_check(tmp_path):
+    """each placement is checked once a second on its own tick: after one
+    tick only the first placement has spawned"""
+    (_, _, with_objects, _), _ = items_and_player(tmp_path, "lockout", 1)
+    assert with_objects == "1"

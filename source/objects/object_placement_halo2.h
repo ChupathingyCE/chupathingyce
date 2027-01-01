@@ -39,6 +39,9 @@ void object_placement_halo2_spawn_missing_bsp_objects(void);
 /* the live object made from the placement, or NONE */
 long object_placement_halo2_find(struct scenario_object_placement_halo2 const *record);
 /* placements whose object creation failed since the map began */
+/* K angles_get_forward_and_up (@retail 0x11df60): a placement's yaw,
+pitch and roll as forward and up */
+void object_placement_halo2_forward_and_up(real_vector3d const *rotation, real_vector3d *forward, real_vector3d *up);
 long object_placement_halo2_failure_count(void);
 /* each type's placement count in the scenario */
 void object_placement_halo2_counts(long counts[OBJECT_HALO2_TYPE_COUNT]);

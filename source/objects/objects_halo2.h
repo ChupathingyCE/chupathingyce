@@ -318,6 +318,8 @@ void object_halo2_make_inactive(long object_index);
 /* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */
 void objects_halo2_enter_structure_bsp(void);
 void objects_halo2_leave_structure_bsp(void);
+/* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90) */
+void object_halo2_set_physics_at_rest(long object_index, boolean at_rest);
 /* K object_wake_with_parents (simulation_entity_create.cpp) */
 void object_halo2_wake(long object_index);
 /* the tick's object passes (K object_lifecycle.cpp): before physics (K

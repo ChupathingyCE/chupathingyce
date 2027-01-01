@@ -78,6 +78,18 @@ Each type's own creation, placement and update run through `source/objects/objec
 
 The other types come with their systems.
 
+On a multiplayer map, `source/game/game_engine_items_halo2.c` runs the map's items and the player's start (K game_engine_shared_rules.cpp, K/src/players):
+- Each netgame equipment placement for the game type is checked once a second, on its own tick.
+- An empty placement, or one whose object was taken, moved or destroyed, waits its respawn time. Then its collection draws a new weapon, piece of equipment or vehicle, on the game's shared seed.
+- The one player's biped, the globals' multiplayer model, is placed at the best-scoring starting location.
+
+Until the game engines come over, the headless run plays the game type named by `HALO_H2_ENGINE_GAME_TYPE` (Slayer by default), with the map's default options. On Lockout that gives 14 weapons and 16 pieces of equipment. Not yet ported:
+- the variants' swaps;
+- vehicles' abandonment;
+- spawn influences and the spawn point's room test;
+- the player's record, team, colors and starting equipment;
+- bipeds' bodies.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):

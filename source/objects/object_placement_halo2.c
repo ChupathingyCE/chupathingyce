@@ -242,7 +242,7 @@ static boolean object_placement_halo2_is_bsp_eligible(
 
 /* K matrix4x3_from_euler_angles (@retail, matrix4x3.cpp) as K
 angles_get_forward_and_up (@retail 0x11df60) uses it */
-static void object_placement_halo2_forward_and_up(
+void object_placement_halo2_forward_and_up(
 	real_vector3d const *rotation,
 	real_vector3d *forward,
 	real_vector3d *up)

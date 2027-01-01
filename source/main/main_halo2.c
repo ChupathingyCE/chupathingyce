@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_placement_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
+#include "game/game_engine_items_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -429,6 +430,45 @@ static void main_halo2_log_physics(
 		when, components, bodies, moving, awake, hash, resting, crates);
 }
 
+/* the map items and the player: "items: 12 of 14 placements have objects
+(weapon 9, ...); player 0 at start 3: biped at x y z" */
+static void main_halo2_log_items(
+	char const *when)
+{
+	static char const *const names[OBJECT_HALO2_TYPE_COUNT] =
+	{
+		"biped", "vehicle", "weapon", "equipment", "garbage", "projectile", "scenery", "machine", "control",
+		"light_fixture", "sound_scenery", "crate", "creature"
+	};
+	long placements, matching, with_objects, by_type[OBJECT_HALO2_TYPE_COUNT], unit, type;
+	short location;
+	char line[256];
+	int used = 0;
+
+	game_engine_items_halo2_statistics(&placements, &matching, &with_objects, by_type, &location, &unit);
+	line[0] = 0;
+	for (type = 0; type < OBJECT_HALO2_TYPE_COUNT; type++)
+	{
+		if (by_type[type] && used < (int)sizeof(line))
+			used += snprintf(line + used, sizeof(line) - used, "%s%s %ld", used ? ", " : "", names[type], by_type[type]);
+	}
+	main_halo2_log("halo2 engine: %s: items: %ld of %ld placements for the game type, %ld with objects (%s)", when, matching,
+		placements, with_objects, line);
+	if (unit != NONE)
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(unit);
+		struct object_halo2 const *object = object_halo2_get(unit);
+
+		main_halo2_log("halo2 engine: %s: player 0 at start %d: %s at %.4f %.4f %.4f%s", when, (int)location,
+			header->type < OBJECT_HALO2_TYPE_COUNT ? names[header->type] : "object", object->position.x, object->position.y,
+			object->position.z, header->cluster_index == NONE ? " (outside)" : "");
+	}
+	else
+	{
+		main_halo2_log("halo2 engine: %s: player 0 has no unit", when);
+	}
+}
+
 /* the objects placed, by type, against the scenario's placements: "objects
 placed: scenery 12 of 14, ..." (the Lockout test reads it) */
 static void main_halo2_log_objects(
@@ -635,13 +675,16 @@ static void main_halo2_game_clusters_update(
 }
 
 /* K game_loop_tick (@retail 0x137fe0) and game_loop_tick_update, the parts
-that exist: the clusters, the physics step and the objects' motion after
-it, the clock */
+that exist: the player's spawn (K players_update_spawns_and_actions), the
+map items (K game_engine_tick_gameplay), the clusters, the physics step and
+the objects' motion after it, the clock */
 void main_halo2_game_tick(
 	void)
 {
 	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
 		return;
+	game_engine_items_halo2_spawn_player();
+	game_engine_items_halo2_update();
 	main_halo2_game_clusters_update();
 	objects_halo2_run_tick_updates();
 	physlib_halo2_world_step();
@@ -736,6 +779,15 @@ boolean main_halo2_run_from_environment(
 		cache_files_halo2_structure_count(), (unsigned int)CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS);
 	main_halo2_log_objects();
 	main_halo2_log_physics("start");
+	/* (the game engine's start, K game_engine_start_game: until the engines
+	come over, a multiplayer map plays the game type HALO_H2_ENGINE_GAME_TYPE
+	names, Slayer by default) */
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+	{
+		char const *type = getenv("HALO_H2_ENGINE_GAME_TYPE");
+
+		game_engine_items_halo2_start(type && *type ? (short)atoi(type) : GAME_ENGINE_HALO2_TYPE_SLAYER);
+	}
 	if (getenv("HALO_H2_ENGINE_WAKE") && atoi(getenv("HALO_H2_ENGINE_WAKE")))
 	{
 		main_halo2_game_clusters_update();
@@ -744,6 +796,9 @@ boolean main_halo2_run_from_environment(
 	for (tick = 0; tick < ticks; tick++)
 		main_halo2_game_tick();
 	main_halo2_log_physics("end");
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		main_halo2_log_items("end");
+	game_engine_items_halo2_stop();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
 		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;
