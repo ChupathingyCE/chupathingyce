@@ -83,8 +83,8 @@ void item_halo2_set_owner_unit(long item_index, long unit_index);
 void item_halo2_put_in_inventory(long item_index);
 void item_halo2_take_out_of_inventory(long item_index);
 /* K item_attach_to_unit_marker (@retail 0x10cec0): out of the inventory and
-attached to the unit */
-void item_halo2_attach_to_unit(long item_index, long unit_index);
+attached with its marker on the unit's */
+void item_halo2_attach_to_unit_marker(long item_index, long unit_index, long parent_marker_name, long marker_name);
 /* K item_update_held_by_player (@retail 0x10ccc0) */
 void item_halo2_update_held_by_player(long item_index);
 

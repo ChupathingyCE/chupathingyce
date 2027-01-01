@@ -1573,6 +1573,40 @@ struct animation_in_graph_halo2 animation_state_halo2_overlay_or_animation_get(
 	return animation_id;
 }
 
+boolean animation_state_halo2_overlay_play(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel,
+	unsigned long channel_flags,
+	long set,
+	long weapon_class,
+	long weapon_type)
+{
+	return animation_state_halo2_overlay_play_for_class(state, channel, channel_flags, weapon_class, weapon_type, set);
+}
+
+boolean animation_state_halo2_channel_update(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel)
+{
+	if (state->graph_tag_index == NONE || !animation_channel_halo2_valid(channel))
+		return FALSE;
+	if (!(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG))
+		animation_channel_halo2_update(channel, state);
+	return TRUE;
+}
+
+boolean animation_channel_halo2_allows_blend_in(
+	struct animation_channel_halo2 const *channel)
+{
+	return animation_channel_halo2_allows(channel, ANIMATION_HALO2_DISABLES_BLEND_IN_FLAG);
+}
+
+boolean animation_channel_halo2_allows_blend_out(
+	struct animation_channel_halo2 const *channel)
+{
+	return animation_channel_halo2_allows(channel, ANIMATION_HALO2_DISABLES_BLEND_OUT_FLAG);
+}
+
 /* ---------- public code: the blend counters (K animation_blend_counter.cpp) */
 
 void animation_blend_counter_halo2_set(

@@ -284,6 +284,10 @@ boolean unit_halo2_has_weapon_definition(long unit_index, long definition_index)
 /* K unit_find_next_weapon_slot (@retail 0xcdeb0), direction 0 the most
 recently ready */
 short unit_halo2_find_next_weapon_slot(long unit_index, short slot, short direction);
+/* K unit_on_weapon_state_changed (unit_object_type.cpp @retail 0xc9d00):
+a held weapon that fires, chambers or charges asks for the unit's overlay
+(and its gunner's) for that hand */
+void unit_halo2_on_weapon_state_changed(long unit_index, long weapon_index, long weapon_state);
 /* the drop of a hand's weapon into the world (ours until the unit's
 actions: K _unit_request_drop_weapon's end) */
 boolean unit_halo2_drop_hand_weapon(long unit_index, long hand);

@@ -29,7 +29,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "items/weapons_halo2.h"
 #include "objects/damage_halo2.h"
+#include "objects/object_markers_halo2.h"
+#include "items/items_halo2.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -317,6 +320,258 @@ static boolean objects_halo2_physics_has_room(
 	return TRUE;
 }
 
+/* ---------- the change colors (K object_base_type.cpp, object_regions.cpp) */
+
+/* K s_tint_choice (object_base_type.cpp): a range a tint may be picked from;
+a required model variant of 0 allows every variant */
+struct object_halo2_tint_choice
+{
+	real weight;
+	real_rgb_color lower;
+	real_rgb_color upper;
+	long required_model_variant;
+};
+typedef char object_halo2_tint_choice_size_check[sizeof(struct object_halo2_tint_choice) == 0x20 ? 1 : -1];
+
+/* K s_tint_set: one change color's ranges and the functions that change it */
+struct object_halo2_tint_set
+{
+	struct tag_block_halo2 choices; /* object_halo2_tint_choice */
+	struct tag_block_halo2 functions; /* K s_tint_function, 0x28 bytes each */
+};
+typedef char object_halo2_tint_set_size_check[sizeof(struct object_halo2_tint_set) == 0x10 ? 1 : -1];
+
+/* K red_green_blue_to_hue (color_conversion.cpp @retail 0x1318d0): hue,
+saturation and value, each 0 to 1 */
+static void object_halo2_rgb_to_hsv(
+	real_rgb_color const *rgb,
+	real hsv[3])
+{
+	real max_value = rgb->red > rgb->green ? rgb->red : rgb->green;
+	real min_value = rgb->red < rgb->green ? rgb->red : rgb->green;
+	real delta;
+
+	max_value = max_value > rgb->blue ? max_value : rgb->blue;
+	min_value = min_value < rgb->blue ? min_value : rgb->blue;
+	delta = max_value - min_value;
+	hsv[2] = max_value;
+	hsv[1] = max_value == 0.0f ? 0.0f : delta / max_value;
+	if (hsv[1] == 0.0f)
+	{
+		hsv[0] = 0.0f;
+		return;
+	}
+	if (rgb->red == max_value)
+		hsv[0] = (rgb->green - rgb->blue) / delta;
+	else if (rgb->green == max_value)
+		hsv[0] = (rgb->blue - rgb->red) / delta + 2.0f;
+	else
+		hsv[0] = (rgb->red - rgb->green) / delta + 4.0f;
+	hsv[0] *= 1.0f / 6.0f;
+	if (hsv[0] < 0.0f)
+		hsv[0] += 1.0f;
+}
+
+/* K hue_to_red_green_blue (color_conversion.cpp @retail 0x131a00) */
+static void object_halo2_hsv_to_rgb(
+	real const hsv[3],
+	real_rgb_color *rgb)
+{
+	real scaled_hue = hsv[0] * 6.0f;
+	long sector;
+	real fraction, minimum, falling, rising;
+
+	if (hsv[1] == 0.0f)
+	{
+		rgb->red = rgb->green = rgb->blue = hsv[2];
+		return;
+	}
+	sector = (long)scaled_hue;
+	if ((real)sector > scaled_hue)
+		sector--;
+	fraction = scaled_hue - (real)sector;
+	minimum = (1.0f - hsv[1]) * hsv[2];
+	falling = (1.0f - hsv[1] * fraction) * hsv[2];
+	rising = (1.0f - (1.0f - fraction) * hsv[1]) * hsv[2];
+	switch (sector)
+	{
+	case 0: rgb->red = hsv[2]; rgb->green = rising; rgb->blue = minimum; break;
+	case 1: rgb->red = falling; rgb->green = hsv[2]; rgb->blue = minimum; break;
+	case 2: rgb->red = minimum; rgb->green = hsv[2]; rgb->blue = rising; break;
+	case 3: rgb->red = minimum; rgb->green = falling; rgb->blue = hsv[2]; break;
+	case 4: rgb->red = rising; rgb->green = minimum; rgb->blue = hsv[2]; break;
+	case 5: rgb->red = hsv[2]; rgb->green = minimum; rgb->blue = falling; break;
+	default: break; /* K has no sector for a hue of 1 */
+	}
+}
+
+/* K color_interpolate (color_interpolation.cpp @retail 0x131c20) by hue
+(flag bit 0), the short way round unless bit 1 */
+static void object_halo2_color_interpolate_hsv(
+	real_rgb_color *result,
+	real_rgb_color const *start_color,
+	real_rgb_color const *end_color,
+	unsigned long flags,
+	real fraction)
+{
+	real start_weight = 1.0f - fraction;
+	real start[3], end[3], blended[3];
+
+	object_halo2_rgb_to_hsv(start_color, start);
+	object_halo2_rgb_to_hsv(end_color, end);
+	if ((fabs(start[0] - end[0]) > 0.5f) != (boolean)((flags >> 1) & 1))
+	{
+		if (end[0] > start[0])
+			start[0] += 1.0f;
+		else
+			end[0] += 1.0f;
+	}
+	blended[0] = start[0] * start_weight + end[0] * fraction;
+	if (blended[0] > 1.0f)
+		blended[0] -= 1.0f;
+	blended[1] = start[1] * start_weight + end[1] * fraction;
+	blended[2] = start[2] * start_weight + end[2] * fraction;
+	object_halo2_hsv_to_rgb(blended, result);
+}
+
+/* the object's change colors: count base colors, then count current ones */
+static real_rgb_color *object_halo2_change_colors(
+	struct object_halo2 *object,
+	long *count)
+{
+	*count = (long)((unsigned short)object->change_colors.size / sizeof(real_rgb_color)) / 2;
+	return (real_rgb_color *)((unsigned char *)object + object->change_colors.offset);
+}
+
+/* K object_choose_tint_colors (object_base_type.cpp @retail 0xbe240): the
+colors the mask selects from colors; each other one a weighted choice among
+the ranges its model variant allows and a blend within it, both by the
+object's position and the color's index (white without ranges); clamped,
+and the current colors start at them. (K object_render_state_update_colors
+refreshes render's cache: our render reads the current colors each frame) */
+void object_halo2_choose_tint_colors(
+	long object_index,
+	unsigned long color_mask,
+	real_rgb_color const *colors)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	long count, i;
+	real_rgb_color *output = object_halo2_change_colors(object, &count);
+
+	for (i = 0; i < count; i++)
+	{
+		struct object_halo2_tint_set const *entry = TAG_BLOCK_HALO2_GET(&definition->tint_sets, i, struct object_halo2_tint_set);
+
+		if (color_mask & (1UL << i))
+		{
+			output[i] = colors[i];
+		}
+		else
+		{
+			output[i].red = output[i].green = output[i].blue = 1.0f;
+			if (entry && entry->choices.count > 0)
+			{
+				long choice_count = entry->choices.count, last = NONE, variant_name = 0, j;
+				unsigned long eligible = 0;
+				real total_weight = 0.0f, index = (real)i;
+				real selection = (real)fmod(fabs((object->position.z * 744.12415f + object->position.x * 315.89313f +
+					index * 431.12894f) + object->position.y * 587.12946f), 1.0f);
+				real blend = (real)fmod(fabs(index * 0.71211f + object->position.y), 1.0f);
+
+				if (object->variant_index != NONE && definition->model.index != NONE)
+				{
+					struct model_definition_halo2 const *model = tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index);
+					long const *variant = model ? tag_block_halo2_element(&model->variants, object->variant_index, 0x38) : NULL;
+
+					if (variant)
+						variant_name = *variant;
+				}
+				for (j = 0; j < choice_count; j++)
+				{
+					struct object_halo2_tint_choice const *choice = TAG_BLOCK_HALO2_GET(&entry->choices, j,
+						struct object_halo2_tint_choice);
+
+					if (choice && (!choice->required_model_variant || choice->required_model_variant == variant_name))
+					{
+						last = j;
+						total_weight += choice->weight;
+						eligible |= 1UL << j;
+					}
+				}
+				/* the last eligible choice takes the sum's rounding */
+				if (eligible && total_weight > 0.0f)
+				{
+					real cumulative = 0.0f, target = selection * total_weight;
+
+					for (j = 0; j < choice_count; j++)
+					{
+						struct object_halo2_tint_choice const *choice = TAG_BLOCK_HALO2_GET(&entry->choices, j,
+							struct object_halo2_tint_choice);
+
+						if (eligible & (1UL << j))
+						{
+							cumulative += choice->weight;
+							if (j == last || cumulative >= target)
+							{
+								object_halo2_color_interpolate_hsv(&output[i], &choice->lower, &choice->upper, 1, blend);
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+		output[i].red = output[i].red < 0.0f ? 0.0f : output[i].red > 1.0f ? 1.0f : output[i].red;
+		output[i].green = output[i].green < 0.0f ? 0.0f : output[i].green > 1.0f ? 1.0f : output[i].green;
+		output[i].blue = output[i].blue < 0.0f ? 0.0f : output[i].blue > 1.0f ? 1.0f : output[i].blue;
+		output[i + count] = output[i];
+	}
+}
+
+/* K object_change_color_store (object_regions.cpp @retail 0xbacc0): the base
+and current color; FALSE for an index the object has no color for. (K
+also refreshes render's cached colors, object_render_state_update_colors:
+our render reads the current colors each frame) */
+boolean object_halo2_change_color_store(
+	long object_index,
+	long tint_index,
+	real_rgb_color const *color)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	real_rgb_color *colors;
+	long count;
+
+	if (!object)
+		return FALSE;
+	colors = object_halo2_change_colors(object, &count);
+	if (tint_index < 0 || tint_index >= count)
+		return FALSE;
+	colors[tint_index] = *color;
+	colors[tint_index + count] = *color;
+	return TRUE;
+}
+
+/* K object_get_tint_color (object_regions.cpp @retail 0xbad50): the current
+color; FALSE for an index the object has no color for */
+boolean object_halo2_get_tint_color(
+	long object_index,
+	long tint_index,
+	real_rgb_color *color)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	real_rgb_color *colors;
+	long count;
+
+	if (!object)
+		return FALSE;
+	colors = object_halo2_change_colors(object, &count);
+	if (tint_index < 0 || tint_index >= count)
+		return FALSE;
+	*color = colors[count + tint_index];
+	return TRUE;
+}
+
 /* K object_new_from_placement (@retail 0xb7b40). What is here: the
 object's memory and its blocks sized as the Xbox sizes them, its identity,
 its transform and its starting values. Still to come, each with its system
@@ -503,7 +758,11 @@ long object_halo2_new(
 		object_halo2_free(result);
 		return NONE;
 	}
-	/* K object_set_vitality_limits, before the bounds */
+	/* K object_choose_tint_colors, then object_set_vitality_limits, before
+	the bounds. (K object_set_variant and object_choose_permutations come
+	with the model variants; object_update_tint_colors' functions with the
+	object functions) */
+	object_halo2_choose_tint_colors(result, (unsigned long)placement->tint_mask, placement->tint_colors);
 	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
@@ -746,6 +1005,250 @@ void object_halo2_attach(
 	object_halo2_wake(child_index);
 }
 
+/* K object_fix_orientation_vectors (object_attachment.cpp @retail 0xb91d0):
+forward and up made perpendicular unit vectors; a forward too short takes
+the object's own, an up with nothing perpendicular to forward is built
+from it (K vector3f_get_up_for_forward, vector_angle_and_perpendicular.cpp
+@retail 0x11d090) */
+static void object_halo2_fix_orientation_vectors(
+	long object_index,
+	real_vector3d *forward,
+	real_vector3d *up)
+{
+	real_vector3d left;
+
+	cross_product3d(forward, up, &left);
+	cross_product3d(&left, forward, up);
+	if (normalize3d(forward) > 0.0f)
+	{
+		if (!(normalize3d(up) > 0.0f))
+		{
+			real_vector3d right;
+			real length;
+
+			right.i = forward->j;
+			right.j = 0.0f - forward->i;
+			right.k = 0.0f;
+			length = normalize3d(&right);
+			if (length == 0.0f)
+			{
+				right.i = 1.0f;
+				right.j = right.k = 0.0f;
+			}
+			cross_product3d(&right, forward, up);
+		}
+	}
+	else
+	{
+		struct object_halo2 const *object = object_halo2_get(object_index);
+
+		*forward = object->forward;
+		*up = object->up;
+	}
+}
+
+/* K object_set_placement (object_set_placement.cpp @retail 0xb7430), as
+the attach calls it (update on, physics on, no force, the partition
+renewed): out of its clusters, the position (a root's within the world's
++-32768), the axes, the nodes refreshed, back in its clusters. (The bodies'
+sync, K physlib_object_sync_body_placement, and the network's changed
+flags come with their systems: an attached child has no bodies in the
+world) */
+static boolean object_halo2_set_placement(
+	long object_index,
+	real_point3d const *position,
+	real_vector3d const *forward,
+	real_vector3d const *up)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	boolean in_clusters = (object->object_flags >> _object_halo2_in_clusters_bit) & 1;
+	boolean result = TRUE;
+
+	if (in_clusters)
+		object_halo2_remove_from_clusters(object_index);
+	if (position)
+	{
+		if (object->parent_index == NONE &&
+			!(position->x >= -32768.0f && 32768.0f >= position->x && position->y >= -32768.0f && 32768.0f >= position->y &&
+				position->z >= -32768.0f && 32768.0f >= position->z))
+		{
+			result = FALSE;
+		}
+		else
+		{
+			object->position = *position;
+		}
+	}
+	if (forward)
+	{
+		object->forward = *forward;
+		object->up = *up;
+	}
+	object_halo2_refresh_nodes(object_index);
+	if (in_clusters)
+		object_halo2_add_to_clusters(object_index);
+	return result;
+}
+
+/* K object_move_by_marker (object_attachment.cpp @retail 0xb92d0): the
+object turned and moved so its marker lies on the target */
+static void object_halo2_move_by_marker(
+	long object_index,
+	struct object_marker_halo2 const *marker,
+	real_matrix4x3 const *target)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	real_matrix4x3 local, inverse, relative;
+	real_vector3d forward, up;
+
+	matrix4x3_from_point_and_vectors(&local, &object->position, &object->forward, &object->up);
+	/* the marker relative to the object, undone at the target */
+	matrix4x3_inverse(&local, &inverse);
+	matrix4x3_multiply(&inverse, &marker->matrix, &relative);
+	matrix4x3_inverse(&relative, &inverse);
+	matrix4x3_multiply(target, &inverse, &local);
+	forward = local.forward;
+	up = local.up;
+	object_halo2_fix_orientation_vectors(object_index, &forward, &up);
+	object_halo2_set_placement(object_index, &local.position, &forward, &up);
+}
+
+/* K object_link_to_parent_node (object_attachment.cpp @retail 0xb93b0):
+the child on the parent's node, keeping its pose in the world. Refused for
+a child with a parent or a sibling, an item another unit carries, or one
+that would be its own ancestor. Back in the world if it was out of it,
+inactive, out of its clusters and out of physics, at the head of the
+parent's children, its place and axes now relative to the node, at rest,
+its nodes refreshed, the root active if its cluster is, parent and child
+awake. (The attached lights, the late update's hand-over and the physics
+of the child's subtree, K physlib_object_attach_recursive, come with their
+systems) */
+void object_halo2_link_to_parent_node(
+	long parent_index,
+	long child_index,
+	short node_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(child_index);
+	struct object_halo2 *child = object_halo2_get(child_index);
+	struct object_halo2 *parent = object_halo2_get(parent_index);
+	struct item_halo2 const *item;
+	real_matrix4x3 const *matrices;
+	real_matrix4x3 inverse;
+	real_point3d position;
+	real_vector3d forward, up;
+	long ancestor, count = 0, root;
+
+	if (!header || !child || !parent)
+		return;
+	if (child->parent_index != NONE || child->next_sibling_index != NONE)
+		return;
+	item = item_halo2_get(child_index);
+	if (item && ((item->item.flags >> _item_halo2_carried_bit) & 1) && item->item.unit_index != parent_index)
+		return;
+	for (ancestor = parent_index; ancestor != NONE; ancestor = object_halo2_get(ancestor)->parent_index)
+	{
+		if (ancestor == child_index)
+			return;
+	}
+	if ((child->object_flags >> _object_halo2_removed_from_world_bit) & 1)
+	{
+		child->object_flags &= ~(1UL << _object_halo2_removed_from_world_bit);
+		if (!((child->object_flags >> _object_halo2_in_clusters_bit) & 1) &&
+			objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
+		{
+			object_halo2_add_to_clusters(child_index);
+		}
+	}
+	object_halo2_make_inactive(child_index);
+	if ((child->object_flags >> _object_halo2_in_clusters_bit) & 1)
+		object_halo2_remove_from_clusters(child_index);
+	if (((child->rigid_body_flags >> _object_halo2_physics_active_bit) & 1) &&
+		!(OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
+	{
+		if (child->physics_component_index != NONE)
+			physlib_halo2_object_detach(child_index);
+		child->rigid_body_flags &= ~(1U << _object_halo2_physics_active_bit);
+	}
+	matrices = object_halo2_node_matrices_get(parent_index, &count);
+	child->parent_index = parent_index;
+	child->attached_node_index = (signed char)node_index;
+	child->next_sibling_index = parent->first_child_index;
+	parent->first_child_index = child_index;
+	header->flags |= OBJECT_HALO2_HEADER_HAS_PARENT;
+	child->leaf_index = NONE;
+	child->cluster_index = NONE;
+	child->location_bsp_index = cache_files_halo2_loaded_structure_index();
+	/* the world pose relative to the chosen node */
+	if (matrices && node_index >= 0 && node_index < count)
+	{
+		matrix4x3_inverse(&matrices[node_index], &inverse);
+		matrix4x3_transform_point(&inverse, &child->position, &position);
+		matrix4x3_transform_vector(&inverse, &child->forward, &forward);
+		matrix4x3_transform_vector(&inverse, &child->up, &up);
+		object_halo2_fix_orientation_vectors(child_index, &forward, &up);
+		object_halo2_set_placement(child_index, &position, &forward, &up);
+	}
+	object_halo2_set_physics_at_rest(child_index, TRUE);
+	object_halo2_refresh_nodes(child_index);
+	/* an active root's cluster makes it active */
+	for (root = child_index; object_halo2_get(root)->parent_index != NONE; root = object_halo2_get(root)->parent_index)
+		;
+	{
+		struct object_halo2_header const *root_header = object_halo2_header_get(root);
+		struct main_halo2_current_game *game = main_halo2_current_game();
+
+		if (!(root_header->flags & OBJECT_HALO2_HEADER_ACTIVE) && root_header->cluster_index != NONE && game &&
+			objects_halo2_in_clusters(root, game->active_clusters))
+		{
+			object_halo2_make_active(root);
+		}
+	}
+	object_halo2_wake(parent_index);
+	object_halo2_wake(child_index);
+}
+
+/* K object_attach_by_markers (object_attachment.cpp @retail 0xb8ee0): the
+child moved so its marker (its origin for a name of zero or NONE) lies on
+the parent's, then linked to the parent marker's node. A failed link
+leaves the child moved, inactive and out of its clusters, as K's. (The
+parent's markers are found on the parent itself: K object_get_marker_source
+comes with the markers' parent sources) */
+void object_halo2_attach_by_markers(
+	long parent_index,
+	long parent_marker_name,
+	long child_index,
+	long child_marker_name)
+{
+	struct object_halo2 *child = object_halo2_get(child_index);
+	struct object_marker_halo2 parent_marker, attachment_marker;
+
+	if (!child || !object_halo2_get(parent_index))
+		return;
+	object_halo2_make_inactive(child_index);
+	if ((child->object_flags >> _object_halo2_in_clusters_bit) & 1)
+		object_halo2_remove_from_clusters(child_index);
+	object_halo2_find_markers(parent_index, parent_marker_name, &parent_marker, 1);
+	object_halo2_find_markers(child_index, child_marker_name, &attachment_marker, 1);
+	if (child_marker_name != NONE && child_marker_name != 0)
+	{
+		object_halo2_move_by_marker(child_index, &attachment_marker, &parent_marker.matrix);
+	}
+	else
+	{
+		real_matrix4x3 inverse;
+		real_point3d position;
+		real_vector3d forward, up;
+
+		matrix4x3_inverse(&attachment_marker.node_matrix, &inverse);
+		matrix4x3_transform_point(&inverse, &parent_marker.matrix.position, &position);
+		matrix4x3_transform_vector(&inverse, &parent_marker.matrix.forward, &forward);
+		matrix4x3_transform_vector(&inverse, &parent_marker.matrix.up, &up);
+		object_halo2_fix_orientation_vectors(child_index, &forward, &up);
+		object_halo2_set_placement(child_index, &position, &forward, &up);
+	}
+	object_halo2_link_to_parent_node(parent_index, child_index, parent_marker.node_index);
+}
+
 /* K object_unlink_from_parent (@retail 0xb9890) */
 static void object_halo2_unlink_from_parent(
 	long object_index)
@@ -772,8 +1275,10 @@ static void object_halo2_unlink_from_parent(
 }
 
 /* K object_detach_from_parent (object_attachment.cpp @retail 0xb9a90): at
-its parent's place in the world, back in its clusters and physics, with
-the parent's velocities, active and awake */
+its place in the world (its parent node's matrix times its place), back in
+its clusters and physics, with the parent's velocities, active and awake.
+(K's axes go through object_set_position_and_axes' callbacks; here they are
+normalized) */
 void object_halo2_detach(
 	long object_index)
 {
@@ -781,12 +1286,35 @@ void object_halo2_detach(
 	struct object_halo2 const *parent;
 	real_point3d position;
 
+	real_matrix4x3 const *matrices;
+	long count = 0;
+
 	if (!object || object->parent_index == NONE)
 		return;
-	object_halo2_world_position(object->parent_index, &position);
 	parent = object_halo2_get(object->parent_index);
-	object->forward = parent->forward;
-	object->up = parent->up;
+	matrices = object_halo2_node_matrices_get(object->parent_index, &count);
+	if (matrices && object->attached_node_index >= 0 && object->attached_node_index < count)
+	{
+		/* K object_place_relative_to_matrix (@retail, object_attachment.cpp):
+		the node's matrix times the child's place and axes */
+		real_matrix4x3 const *node = &matrices[object->attached_node_index];
+		real_vector3d forward, up;
+
+		matrix4x3_transform_point(node, &object->position, &position);
+		matrix4x3_transform_vector(node, &object->forward, &forward);
+		matrix4x3_transform_vector(node, &object->up, &up);
+		normalize3d(&forward);
+		normalize3d(&up);
+		object->forward = forward;
+		object->up = up;
+	}
+	else
+	{
+		/* a parent without node matrices: its place and axes (ours) */
+		object_halo2_world_position(object->parent_index, &position);
+		object->forward = parent->forward;
+		object->up = parent->up;
+	}
 	object->linear_velocity = parent->linear_velocity;
 	object->angular_velocity = parent->angular_velocity;
 	object_halo2_unlink_from_parent(object_index);
@@ -810,13 +1338,31 @@ void object_halo2_request_deletion(
 		header->flags |= OBJECT_HALO2_HEADER_PENDING_DELETION;
 }
 
-/* the root's position (K object_get_world_position, until the nodes) */
+/* K object_get_world_position (simulation_entity_create.cpp @retail
+0xb9dd0): a root's position; an attached object's through its parent's
+node (the parent's node matrices; a parent without them gives the root's
+position, as before the nodes came) */
 void object_halo2_world_position(
 	long object_index,
 	real_point3d *position)
 {
 	struct object_halo2 const *object = object_halo2_get(object_index);
+	real_matrix4x3 const *matrices;
+	long count = 0;
 
+	if (!object)
+		return;
+	if (object->parent_index == NONE)
+	{
+		*position = object->position;
+		return;
+	}
+	matrices = object_halo2_node_matrices_get(object->parent_index, &count);
+	if (matrices && object->attached_node_index >= 0 && object->attached_node_index < count)
+	{
+		matrix4x3_transform_point(&matrices[object->attached_node_index], &object->position, position);
+		return;
+	}
 	while (object && object->parent_index != NONE)
 		object = object_halo2_get(object->parent_index);
 	if (object)
