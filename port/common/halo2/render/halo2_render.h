@@ -81,6 +81,11 @@ group's stage (NULL: none), and the pass tag's definition */
 struct shader_pass_variant_halo2 const *shaders_halo2_pass_variant(long shader_tag_index, long group, long stage,
 	long pass_index, long variant_index, struct shader_pass_contents_halo2 const **contents);
 long shaders_halo2_stage_pass_count(long shader_tag_index, long group, long stage);
+/* K pass_tables_get_stage_mask: the stages a detail group draws in */
+unsigned long shaders_halo2_stage_mask(long shader_tag_index, long group);
+/* K render_sort_type_from_flags: the material's type in the transparent
+queue (lower types draw first) */
+long shaders_halo2_sort_type(long shader_tag_index);
 /* the part's vertex program and streams (FALSE: it can't be drawn) */
 boolean shaders_halo2_set_vertex_shader(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,
 	unsigned short part_type, struct draw_geometry_halo2 const *geometry);
@@ -159,6 +164,7 @@ struct structure_render_halo2_statistics
 	long object_parts;
 	long instances; /* drawn, of the found clusters */
 	long instances_vertex_lit;
+	long parts_queued; /* in the transparent queue */
 };
 
 /* the loaded structure's clusters drawn (the view's constants set), and in
@@ -168,6 +174,28 @@ void structure_render_halo2_draw(real const *camera_position, struct structure_r
 objects' */
 void structure_render_halo2_draw_mode(real const *camera_position, long mode,
 	struct structure_render_halo2_statistics *statistics);
+
+/* ---------- prototypes/TRANSPARENT_QUEUE_HALO2.C */
+
+/* K t_transparent_draw_callback: draws an item from its payload */
+typedef void (*transparent_queue_halo2_callback)(void const *payload);
+enum
+{
+	/* K s_transparent_draw_item::payload */
+	TRANSPARENT_QUEUE_HALO2_PAYLOAD_SIZE = 0x40,
+};
+/* the frame's queue emptied, for a camera (K g_frame_storage.camera) */
+void transparent_queue_halo2_begin(real const *camera_position, real const *camera_forward);
+/* K transparent_queue_new_item with render_queue_add_visible_part's item:
+an item of a type at position (the camera depth less the bias), with its
+sort plane if it has one. FALSE: the queue is full */
+boolean transparent_queue_halo2_add(long type, real_point3d const *position, real sort_depth_bias,
+	real_plane3d const *sort_plane, transparent_queue_halo2_callback callback, void const *payload, long size);
+/* K transparent_queue_draw: the items sorted and drawn, then emptied (the
+items drawn) */
+long transparent_queue_halo2_draw(void);
+/* the items the frame has queued, and those the full queue dropped */
+void transparent_queue_halo2_statistics(long *count, long *dropped);
 
 /* ---------- prototypes/FOG_HALO2.C */
 

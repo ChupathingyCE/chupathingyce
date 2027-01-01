@@ -374,13 +374,25 @@ void render_halo2_frame(
 					later.parts_drawn, later.parts, later.passes_found, later.object_parts);
 			}
 			memset(&later, 0, sizeof(later));
+			/* the transparent mode fills the transparent queue (K
+			render_queue_add_visible_part), drawn after it (K
+			transparent_queue_draw; HALO_H2_ENGINE_TRANSPARENT_QUEUE=0 draws
+			its parts in the mode, in the regular order, to compare) */
+			transparent_queue_halo2_begin(view.position, shaders_halo2_camera_forward_get());
 			if (render_halo2_stage_enabled("HALO_H2_ENGINE_TRANSPARENT"))
 				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_transparent, &later);
 			statistics->transparent_parts = later.parts_drawn;
+			statistics->transparent_items = transparent_queue_halo2_draw();
+			shaders_halo2_reset();
 			if (shaders_halo2_debug() & 16384)
 			{
-				platform_log("halo2 engine: transparent mode: %ld of %ld parts, %ld passes, %ld objects' parts",
-					later.parts_drawn, later.parts, later.passes_found, later.object_parts);
+				long queued, dropped;
+
+				transparent_queue_halo2_statistics(&queued, &dropped);
+				platform_log("halo2 engine: transparent mode: %ld of %ld parts, %ld passes, %ld objects' parts; "
+					"transparent queue: %ld items drawn of %ld (%ld dropped)",
+					later.parts_drawn, later.parts, later.passes_found, later.object_parts, statistics->transparent_items,
+					queued, dropped);
 			}
 		}
 		/* K frame_apply_parameters' gamma, and screen_effects_draw's bloom */

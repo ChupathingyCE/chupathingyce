@@ -22,9 +22,19 @@ transform (K visibility_submit_instances, visible_entry_set_transform
 @retail 0x4d830), with its lightmap page (K visible_part_draw_record
 @retail 0x4d0b0). HALO_H2_ENGINE_INSTANCES=0 draws none, to compare.
 
+In the transparent mode, a part whose material draws in the transparent
+stage goes in the transparent queue instead (transparent_queue_halo2.c; K
+render_queue_add_visible_part @retail 0x41040 and visible_part_get_sort_info
+@retail 0x45ce0: its part's position or its instance's center, the level's
+sort plane for the part if it has one, K transparent_plane_find @retail
+0x1e280), and a material with other stages also draws there, in the
+regular order, as K's does. HALO_H2_ENGINE_TRANSPARENT_QUEUE=0 draws them
+all in the mode, in the regular order, to compare.
+
 Not yet Kirk's: the parts' and instances' tests against the view volumes,
 the instances' fade (drawn whole until fully faded), the queue's sort by shader,
-the passes after the lightmap stage.
+the passes after the lightmap stage, the detail group chosen by size (the
+first, the finest, always).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -305,12 +315,197 @@ enum
 	_structure_draw_halo2_passes,
 };
 
-/* K visible_part_draw_record (@retail 0x4d0b0) for a cluster's or an
-instance's section: each part with its material's passes */
+/* K's visible entry of a section: a cluster, or an instance */
+struct structure_render_halo2_entry
+{
+	long cluster_index;
+	struct structure_instance_halo2 const *instance;
+};
+
+/* what a part in the transparent queue draws from (K
+s_transparent_material_item: the material and the part's handle) */
+struct structure_render_halo2_queued_part
+{
+	struct geometry_part_summary_halo2 const *info;
+	struct draw_geometry_halo2 const *geometry;
+	struct structure_instance_halo2 const *instance;
+	long part_index;
+	long shader_tag_index;
+};
+
+static boolean structure_render_halo2_transparent_queue_on(
+	void)
+{
+	char const *value = getenv("HALO_H2_ENGINE_TRANSPARENT_QUEUE");
+
+	return !value || *value != '0';
+}
+
+/* K visible_part_draw_record (@retail 0x4d0b0) for one part: its
+material's passes in a mode. TRUE if a pass drew */
+static boolean structure_render_halo2_part_passes(
+	long draw,
+	long mode,
+	struct geometry_part_summary_halo2 const *info,
+	struct draw_geometry_halo2 const *geometry,
+	struct geometry_part_range_halo2 const *part,
+	long shader_tag_index,
+	long lightmap_kind,
+	struct structure_render_halo2_vertex_light const *light,
+	boolean counted,
+	struct structure_render_halo2_statistics *statistics)
+{
+	static struct structure_render_halo2_vertex_light const no_light;
+	unsigned short const *indices = xbox_pointer(geometry->indices);
+	long variant_index = structure_render_halo2_variant(mode, part, lightmap_kind);
+	long pass_count;
+	long pass_index;
+	boolean drawn = FALSE;
+
+	pass_count = shader_tag_index != NONE ? shaders_halo2_stage_pass_count(shader_tag_index, 0, mode) : 0;
+	if (draw != _structure_draw_halo2_passes && pass_count > 1)
+		pass_count = 1;
+	for (pass_index = 0; pass_index < pass_count; pass_index++)
+	{
+		struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(shader_tag_index, 0, mode,
+			pass_index, variant_index, NULL);
+		D3DPIXELSHADERDEF program;
+
+		if (!variant || variant->vertex_shader_tag == NONE ||
+			!shaders_halo2_set_vertex_shader_lit(variant->vertex_shader_tag, info, part->type, geometry,
+				(light ? light : &no_light)->colors, (light ? light : &no_light)->colors_offset,
+				(light ? light : &no_light)->directions, (light ? light : &no_light)->directions_offset))
+		{
+			continue;
+		}
+		if (draw == _structure_draw_halo2_passes &&
+			shaders_halo2_pass_apply(shader_tag_index, 0, mode, pass_index, variant_index, &variant))
+		{
+			if (counted)
+				statistics->passes_textured++;
+		}
+		else
+		{
+			if (draw == _structure_draw_halo2_passes)
+				continue;
+			shaders_halo2_flat_program(&program, draw == _structure_draw_halo2_depth ? 0 :
+				structure_render_halo2_flat_color(part->material_index));
+			D3DDevice_SetPixelShaderProgram(&program);
+		}
+		/* K render_queue.cpp: a level's parts are lists (only a model's
+		visible entries have strips) */
+		D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLELIST, part->count, indices + part->first);
+		drawn = TRUE;
+	}
+	return drawn;
+}
+
+static void structure_render_halo2_instance_transform(struct structure_instance_halo2 const *instance);
+
+/* K transparent_plane_find (render_device.cpp @retail 0x1e280): a
+part's sort plane, of a cluster's section or an instance's definition
+(K keeps them in a hash table; the level's block, searched, gives the same
+plane) */
+static struct transparent_plane_halo2 const *structure_render_halo2_transparent_plane(
+	struct structure_bsp_render_halo2 const *bsp,
+	long index,
+	boolean is_instance,
+	long part_index)
+{
+	struct transparent_plane_halo2 const *planes;
+	unsigned short key = (unsigned short)((is_instance ? TRANSPARENT_PLANE_HALO2_IS_INSTANCE_FLAG : 0) |
+		(((unsigned long)part_index & 0x7FFF) << TRANSPARENT_PLANE_HALO2_PART_SHIFT));
+	long plane_index;
+
+	if (bsp->transparent_planes.count <= 0 || !bsp->transparent_planes.address)
+		return NULL;
+	planes = xbox_pointer(bsp->transparent_planes.address);
+	for (plane_index = 0; plane_index < bsp->transparent_planes.count; plane_index++)
+	{
+		if (planes[plane_index].index == (short)index && planes[plane_index].instance_and_part == key)
+			return &planes[plane_index];
+	}
+	return NULL;
+}
+
+/* K visible_part_draw_transparent (render_queue.cpp @retail 0x41020): a
+queued part's transparent passes, its instance placed first (K
+visible_entry_set_transform) */
+static void structure_render_halo2_queued_part_draw(
+	void const *payload)
+{
+	struct structure_render_halo2_queued_part const *queued = payload;
+	struct geometry_part_range_halo2 const *parts = xbox_pointer(queued->geometry->parts);
+
+	if (queued->instance)
+		structure_render_halo2_instance_transform(queued->instance);
+	structure_render_halo2_part_passes(_structure_draw_halo2_passes, _render_mode_halo2_transparent, queued->info,
+		queued->geometry, &parts[queued->part_index], queued->shader_tag_index, _lightmap_kind_halo2_none, NULL, FALSE, NULL);
+}
+
+/* K render_queue_add_visible_part's transparent item (@retail 0x41040)
+with visible_part_get_sort_info (@retail 0x45ce0): a cluster's part at its
+position, an instance's at its center, with the part's sort plane (an
+instance's turned and moved by its transform). FALSE: the queue is full */
+static boolean structure_render_halo2_part_queue(
+	struct structure_bsp_render_halo2 const *bsp,
+	struct structure_render_halo2_entry const *entry,
+	struct geometry_part_summary_halo2 const *info,
+	struct draw_geometry_halo2 const *geometry,
+	long part_index,
+	long shader_tag_index)
+{
+	struct geometry_part_range_halo2 const *part = (struct geometry_part_range_halo2 const *)xbox_pointer(geometry->parts) + part_index;
+	struct structure_render_halo2_queued_part queued;
+	struct transparent_plane_halo2 const *found;
+	real_plane3d plane;
+	real_point3d position;
+
+	if (entry->instance)
+	{
+		real_matrix4x3 const *transform = &entry->instance->transform;
+
+		found = structure_render_halo2_transparent_plane(bsp, entry->instance->definition_index, TRUE, part_index);
+		position = entry->instance->center;
+		if (found)
+		{
+			real_vector3d const *normal = &found->sort_plane.n;
+
+			/* (K matrix_transform_vector: turned, without the scale) */
+			plane.n.i = transform->forward.i * normal->i + transform->left.i * normal->j + transform->up.i * normal->k;
+			plane.n.j = transform->forward.j * normal->i + transform->left.j * normal->j + transform->up.j * normal->k;
+			plane.n.k = transform->forward.k * normal->i + transform->left.k * normal->j + transform->up.k * normal->k;
+			plane.d = found->sort_plane.d * transform->scale + transform->position.z * plane.n.k +
+				transform->position.y * plane.n.j + transform->position.x * plane.n.i;
+		}
+	}
+	else
+	{
+		found = structure_render_halo2_transparent_plane(bsp, entry->cluster_index, FALSE, part_index);
+		position.x = part->point3d_position[0];
+		position.y = part->point3d_position[1];
+		position.z = part->point3d_position[2];
+		if (found)
+			plane = found->sort_plane;
+	}
+	queued.info = info;
+	queued.geometry = geometry;
+	queued.instance = entry->instance;
+	queued.part_index = part_index;
+	queued.shader_tag_index = shader_tag_index;
+	return transparent_queue_halo2_add(shaders_halo2_sort_type(shader_tag_index), &position, 0.0f, found ? &plane : NULL,
+		structure_render_halo2_queued_part_draw, &queued, (long)sizeof(queued));
+}
+
+/* K the view queue's parts of a cluster's or an instance's section (K
+render_queue_add_visible_part, then visible_part_draw_record @retail
+0x4d0b0): each part with its material's passes; in the transparent mode a
+part whose material draws in the transparent stage is queued */
 static void structure_render_halo2_section_parts(
 	struct structure_bsp_render_halo2 const *bsp,
 	long draw,
 	long mode,
+	struct structure_render_halo2_entry const *entry,
 	struct geometry_part_summary_halo2 const *info,
 	struct draw_geometry_halo2 const *geometry,
 	long lightmap_kind,
@@ -318,24 +513,20 @@ static void structure_render_halo2_section_parts(
 	boolean counted,
 	struct structure_render_halo2_statistics *statistics)
 {
-	static struct structure_render_halo2_vertex_light const no_light;
 	struct geometry_part_range_halo2 const *parts;
-	unsigned short const *indices;
+	boolean queues = draw == _structure_draw_halo2_passes && mode == _render_mode_halo2_transparent &&
+		structure_render_halo2_transparent_queue_on();
 	long part_index;
 
 	if (!geometry->parts || !geometry->indices)
 		return;
 	parts = xbox_pointer(geometry->parts);
-	indices = xbox_pointer(geometry->indices);
 	for (part_index = 0; part_index < geometry->part_count; part_index++)
 	{
 		struct geometry_part_range_halo2 const *part = &parts[part_index];
 		struct material_shader_reference_halo2 const *material;
 		long shader_tag_index = NONE;
-		long variant_index = structure_render_halo2_variant(mode, part, lightmap_kind);
-		long pass_count;
-		long pass_index;
-		boolean drawn = FALSE;
+		boolean drawn;
 
 		if (counted)
 			statistics->parts++;
@@ -347,41 +538,24 @@ static void structure_render_halo2_section_parts(
 		material = TAG_BLOCK_HALO2_GET(&bsp->materials, part->material_index, struct material_shader_reference_halo2);
 		if (material)
 			shader_tag_index = material->shader_tag_index;
-		pass_count = shader_tag_index != NONE ? shaders_halo2_stage_pass_count(shader_tag_index, 0, mode) : 0;
-		if (draw != _structure_draw_halo2_passes && pass_count > 1)
-			pass_count = 1;
-		for (pass_index = 0; pass_index < pass_count; pass_index++)
+		if (queues && shader_tag_index != NONE)
 		{
-			struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(shader_tag_index, 0, mode,
-				pass_index, variant_index, NULL);
-			D3DPIXELSHADERDEF program;
+			/* K render_queue_add_visible_part: the regular queue takes a
+			part with a stage besides the transparent one, the transparent
+			queue one with the transparent stage */
+			unsigned long stage_mask = shaders_halo2_stage_mask(shader_tag_index, 0);
+			unsigned long transparent_flag = 1UL << _render_mode_halo2_transparent;
 
-			if (!variant || variant->vertex_shader_tag == NONE ||
-				!shaders_halo2_set_vertex_shader_lit(variant->vertex_shader_tag, info, part->type, geometry,
-					(light ? light : &no_light)->colors, (light ? light : &no_light)->colors_offset,
-					(light ? light : &no_light)->directions, (light ? light : &no_light)->directions_offset))
+			if (stage_mask & transparent_flag)
 			{
+				if (structure_render_halo2_part_queue(bsp, entry, info, geometry, part_index, shader_tag_index) && counted)
+					statistics->parts_queued++;
+			}
+			if (!(stage_mask & ~transparent_flag))
 				continue;
-			}
-			if (draw == _structure_draw_halo2_passes &&
-				shaders_halo2_pass_apply(shader_tag_index, 0, mode, pass_index, variant_index, &variant))
-			{
-				if (counted)
-					statistics->passes_textured++;
-			}
-			else
-			{
-				if (draw == _structure_draw_halo2_passes)
-					continue;
-				shaders_halo2_flat_program(&program, draw == _structure_draw_halo2_depth ? 0 :
-					structure_render_halo2_flat_color(part->material_index));
-				D3DDevice_SetPixelShaderProgram(&program);
-			}
-			/* K render_queue.cpp: a level's parts are lists (only a
-			model's visible entries have strips) */
-			D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLELIST, part->count, indices + part->first);
-			drawn = TRUE;
 		}
+		drawn = structure_render_halo2_part_passes(draw, mode, info, geometry, part, shader_tag_index, lightmap_kind, light,
+			counted, statistics);
 		if (!counted)
 			continue;
 		if (!drawn)
@@ -486,6 +660,7 @@ static void structure_render_halo2_instances(
 			struct structure_instance_halo2 const *instance;
 			struct structure_instance_definition_halo2 *definition;
 			struct structure_render_halo2_vertex_light light;
+			struct structure_render_halo2_entry entry;
 			long lightmap_kind = _lightmap_kind_halo2_none;
 
 			if (instance_index < 0 || instance_index >= bsp->instances.count || instance_index >= STRUCTURE_RENDER_HALO2_INSTANCE_LIMIT ||
@@ -514,7 +689,9 @@ static void structure_render_halo2_instances(
 			if (draw == _structure_draw_halo2_passes && mode == _render_mode_halo2_lightmap && structure_render_halo2_lightmaps_on())
 				lightmap_kind = structure_render_halo2_instance_lightmap(instance_index, instance, &light);
 			structure_render_halo2_instance_transform(instance);
-			structure_render_halo2_section_parts(bsp, draw, mode, &definition->section.info,
+			entry.cluster_index = cluster_index;
+			entry.instance = instance;
+			structure_render_halo2_section_parts(bsp, draw, mode, &entry, &definition->section.info,
 				xbox_pointer(definition->section.geometry), lightmap_kind, &light, counted, statistics);
 		}
 	}
@@ -533,6 +710,7 @@ static void structure_render_halo2_parts(
 	for (cluster_index = 0; cluster_index < bsp->clusters.count; cluster_index++)
 	{
 		struct level_cluster_halo2 *cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, cluster_index, struct level_cluster_halo2);
+		struct structure_render_halo2_entry entry;
 		boolean lightmapped;
 
 		if (!cluster || !structure_render_halo2_cluster_visible(cluster_index, cluster) ||
@@ -545,7 +723,9 @@ static void structure_render_halo2_parts(
 		/* (HALO_H2_ENGINE_LIGHTMAPS=0 draws without them, to compare) */
 		lightmapped = draw == _structure_draw_halo2_passes && mode == _render_mode_halo2_lightmap &&
 			structure_render_halo2_lightmaps_on() && structure_render_halo2_cluster_lightmap(cluster_index);
-		structure_render_halo2_section_parts(bsp, draw, mode, &cluster->section.info, xbox_pointer(cluster->section.geometry),
+		entry.cluster_index = cluster_index;
+		entry.instance = NULL;
+		structure_render_halo2_section_parts(bsp, draw, mode, &entry, &cluster->section.info, xbox_pointer(cluster->section.geometry),
 			lightmapped ? _lightmap_kind_halo2_bitmap : _lightmap_kind_halo2_none, NULL, counted, statistics);
 	}
 	structure_render_halo2_instances(bsp, draw, mode, camera_position, counted, statistics);

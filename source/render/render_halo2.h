@@ -53,6 +53,7 @@ struct render_halo2_frame_statistics
 	real bloom_threshold;
 	long bloom_quads; /* the screen quads the bloom drew (0: none) */
 	long fog_quads; /* the screen quads the fog's screen pass drew (0: none) */
+	long transparent_items; /* the transparent queue's items drawn */
 	long objects;
 	long objects_drawn;
 	long object_parts;

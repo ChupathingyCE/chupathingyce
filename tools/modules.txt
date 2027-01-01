@@ -193,6 +193,7 @@ port/common/halo2/render/object_render_halo2.c                      halo2/render
 port/common/halo2/render/shaders_halo2.c                            halo2/render      game
 port/common/halo2/render/render_model_halo2.c                       halo2/render      game
 port/common/halo2/render/structure_render_halo2.c                   halo2/render      game
+port/common/halo2/render/transparent_queue_halo2.c                  halo2/render      game
 port/common/halo2/render/visibility_halo2.c                         halo2/render      game
 
 # port/common/halo2/ui
