@@ -343,3 +343,68 @@ def test_mcc_bitmaps_read(tmp_path, name):
         # (every one read, exactly the entry's pixels, which are the tag's levels)
         assert len(pixels) == level_bytes(width, height, depth, format, mipmaps, 6 if kind == CUBE else 1), where
         assert int(line[12]) == len(pixels) and int(line[13], 16) == zlib.crc32(pixels), where
+
+
+FOG_MODE = re.compile(r"halo2 engine: fog mode: (\d+) of (\d+) parts, (\d+) passes")
+DREW_BITMAPS = re.compile(r"(\d+) bitmaps read \((\d+) bytes, (\d+) failed\)")
+
+
+def mcc_native_run(tmp_path, folder, name, camera, extra):
+    home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
+    for place in (home, saves, data):
+        place.mkdir(parents=True, exist_ok=True)
+    link = data / "maps_halo2_mcc"
+    if not link.exists():
+        link.symlink_to(folder, target_is_directory=True)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+           "HALO_DATA_ROOT": str(data), "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false",
+           "HALO_CRASH_REPORTS": "no", "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false",
+           "HALO_NET_LIST_GAMES": "false", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "",
+           "HALO_NET_MAPS_URL": "", "HALO_NET_ALLOW_UPNP": "false", "HALO_DEDICATED_PUBLIC": "false",
+           "SDL_VIDEO_DRIVER": "dummy", "SDL_AUDIO_DRIVER": "dummy", "HALO_H2_ENGINE": "d:\\maps_halo2_mcc\\%s.map" % name,
+           "HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_FRAMES": "2", "HALO_H2_ENGINE_CAMERA": str(camera),
+           "HALO_H2_ENGINE_DEBUG": "16384"}
+    env.update(extra)
+    result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=400)
+    return result.stdout + result.stderr
+
+
+def test_mcc_fog_mode_drawn(tmp_path):
+    # (ours: MCC's fog-mode passes through our fog_planar program,
+    # shaders_mcc_halo2_fog_planar_program; Lockout's cam1 draws the same
+    # parts' fog passes as the Xbox map, 67 of 93, and none with
+    # HALO_H2_ENGINE_FOG_MODE=0)
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / "lockout.map").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("-8.992137 1.025707 -9.580014 0.695921 0.718118 0.0 0.0 0.0 1.0 1.22173\n")
+    output = mcc_native_run(tmp_path / "on", folder, "lockout", camera, {})
+    frames = [tuple(map(int, groups)) for groups in FOG_MODE.findall(output)]
+    assert len(frames) == 2, output[-3000:]
+    assert all(frame == (67, 93, 67) for frame in frames), frames
+    output = mcc_native_run(tmp_path / "off", folder, "lockout", camera, {"HALO_H2_ENGINE_FOG_MODE": "0"})
+    assert not any(int(groups[0]) for groups in FOG_MODE.findall(output))
+
+
+def test_mcc_texture_cache_room(tmp_path):
+    # (ours, a desktop limit: MCC's texture cache is 128 MB above the Xbox's
+    # range, physical_memory_map_halo2.h; 01b's first hall reads about 80 MB
+    # and none is refused)
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / "01b_spacestation.map").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("60.491 -9.179 7.600 0.537 -0.843 0.0 0.0 0.0 1.0 1.22173\n")
+    output = mcc_native_run(tmp_path, folder, "01b_spacestation", camera, {})
+    found = DREW_BITMAPS.search(output)
+    assert found, output[-3000:]
+    read, size, failed = map(int, found.groups())
+    assert read > 200 and size > 64 * 1024 * 1024 and failed == 0, found.group(0)
+    assert "game state at 82d47000" in output
