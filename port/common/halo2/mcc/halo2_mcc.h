@@ -125,6 +125,15 @@ bits, the offset in its image below) copied to out; FALSE: not there (a file
 not open, past its image, or a page that won't inflate) */
 boolean halo2_mcc_resource_read(unsigned long reference, void *out, unsigned long size);
 
+/* a bitmap's pixels from textures.dat beside the map: the entry at offset
+(stored_size bytes) inflated into out, at most capacity bytes; *out_size
+what was written. FALSE: no textures.dat, not an entry, or it didn't fit */
+boolean halo2_mcc_texture_read(unsigned long offset, unsigned long stored_size, void *out, unsigned long capacity,
+	unsigned long *out_size);
+
+/* zlib's CRC-32 of size bytes (the checks' sums) */
+unsigned long halo2_mcc_crc32(void const *bytes, unsigned long size);
+
 /* ---------- prototypes/HALO2_MCC_LAYOUTS.C */
 
 /* whether a group is one MCC lays out differently (read into copies) */
