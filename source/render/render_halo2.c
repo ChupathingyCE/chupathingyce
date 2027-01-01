@@ -28,7 +28,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/render/halo2_render.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+void platform_log(char const *format, ...);
 
 /* ---------- constants */
 
@@ -46,9 +49,25 @@ the scenario's far clip) */
 static struct
 {
 	boolean map_begun;
+	struct fog_state_halo2 fog; /* K the view context's fog record */
 } render_halo2_globals;
 
 /* ---------- private code */
+
+/* (ours) HALO_H2_ENGINE_FOG=0 draws without fog, to compare */
+static boolean render_halo2_fog_enabled(
+	void)
+{
+	static long enabled = -1;
+
+	if (enabled < 0)
+	{
+		char const *value = getenv("HALO_H2_ENGINE_FOG");
+
+		enabled = !(value && value[0] == '0');
+	}
+	return enabled != 0;
+}
 
 static void render_halo2_camera_screen(
 	struct rasterizer_halo2_camera *camera)
@@ -96,6 +115,7 @@ void render_halo2_map_end(
 	geometry_cache_halo2_dispose_from_old_map();
 	shaders_halo2_dispose();
 	visibility_halo2_dispose();
+	fog_halo2_dispose();
 	rasterizer_halo2_dispose();
 	render_halo2_globals.map_begun = FALSE;
 }
@@ -110,20 +130,60 @@ void render_halo2_frame(
 	struct structure_render_halo2_statistics structure;
 
 	memset(statistics, 0, sizeof(*statistics));
-	rasterizer_halo2_frame_begin(RENDER_HALO2_CLEAR_COLOR);
 	if (render_halo2_globals.map_begun)
 	{
-		rasterizer_halo2_view_begin(camera);
+		struct rasterizer_halo2_camera view = *camera;
+
 		/* K visibility_build_for_camera: the view's query before its passes */
-		visibility_halo2_camera_run(camera);
-		shaders_halo2_camera_forward_set(camera->forward);
+		visibility_halo2_camera_run(&view);
+		shaders_halo2_camera_forward_set(view.forward);
+		/* K render_player_view: the camera's sky, then the view's fog
+		(fog_state_compute_for_view), the sky's clear color as its
+		background */
+		{
+			real clear_color[3];
+			boolean has_clear_color = FALSE;
+			boolean has_sky = sky_halo2_view_sky(clear_color, &has_clear_color);
+
+			fog_halo2_compute_for_view(visibility_halo2_camera_result()->camera_cluster, &render_halo2_globals.fog,
+				view.position, view.forward, has_sky, render_halo2_fog_enabled());
+			if (has_clear_color)
+				memcpy(render_halo2_globals.fog.background_color, clear_color, sizeof(clear_color));
+			/* K: fog can bring the far distance nearer */
+			if (render_halo2_globals.fog.has_far_clip && view.far_distance > render_halo2_globals.fog.far_clip_distance &&
+				render_halo2_globals.fog.far_clip_distance > view.near_distance)
+			{
+				view.far_distance = render_halo2_globals.fog.far_clip_distance;
+			}
+		}
+		/* K render_world_view: the saved frame's clear color is the fog's
+		background; view_stack_activate_frame sets the fog's constants */
+		rasterizer_halo2_frame_begin(0xFF000000UL | fog_halo2_pack_color3f(render_halo2_globals.fog.background_color));
+		rasterizer_halo2_view_begin(&view);
+		shaders_halo2_fog_set(&render_halo2_globals.fog);
+		fog_halo2_set_shader_constants(&render_halo2_globals.fog, view.position, view.forward);
 		memset(&structure, 0, sizeof(structure));
 		/* (debug 2048: the sky alone) */
 		if (!(shaders_halo2_debug() & 2048))
-			structure_render_halo2_draw(camera->position, &structure);
+			structure_render_halo2_draw(view.position, &structure);
 		/* K render_view_passes: the sky after the lightmap stage's modes,
 		where the structure left the depth at its farthest */
-		statistics->sky_parts = sky_halo2_draw(camera->position, camera->far_distance);
+		if (render_halo2_globals.fog.is_sky_visible)
+			statistics->sky_parts = sky_halo2_draw(view.position, view.far_distance);
+		/* K render_view_passes: then the fog layers and the fog mode */
+		{
+			struct structure_render_halo2_statistics fog_statistics;
+
+			memset(&fog_statistics, 0, sizeof(fog_statistics));
+			if (!getenv("HALO_H2_ENGINE_FOG_MODE") || getenv("HALO_H2_ENGINE_FOG_MODE")[0] != '0')
+				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_fog, &fog_statistics);
+			statistics->fog_parts = fog_statistics.parts_drawn;
+			if (shaders_halo2_debug() & 16384)
+			{
+				platform_log("halo2 engine: fog mode: %ld of %ld parts, %ld passes, %ld objects' parts",
+					fog_statistics.parts_drawn, fog_statistics.parts, fog_statistics.passes_found, fog_statistics.object_parts);
+			}
+		}
 		statistics->clusters = structure.clusters;
 		statistics->clusters_linked = structure.clusters_linked;
 		statistics->parts = structure.parts;
@@ -142,6 +202,10 @@ void render_halo2_frame(
 		/* K physical_memory_new_frame, for each page cache once a frame */
 		geometry_cache_halo2_new_frame();
 		bitmaps_halo2_new_frame();
+	}
+	else
+	{
+		rasterizer_halo2_frame_begin(RENDER_HALO2_CLEAR_COLOR);
 	}
 	rasterizer_halo2_frame_end();
 }

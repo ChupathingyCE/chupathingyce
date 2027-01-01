@@ -115,6 +115,10 @@ boolean rasterizer_halo2_initialize(
 			return FALSE;
 		rasterizer_halo2_globals.device_ours = TRUE;
 	}
+	/* K render_device_initialize (render_device.cpp): fog on, the vertex
+	programs' fog the factor */
+	D3DDevice_SetRenderState(D3DRS_FOGENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
 	rasterizer_halo2_globals.initialized = TRUE;
 	return TRUE;
 }

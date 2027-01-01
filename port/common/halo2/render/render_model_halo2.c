@@ -495,6 +495,25 @@ static struct sky_halo2 const *sky_halo2_current(
 	return tag_get(SKY_TAG_HALO2, reference->index);
 }
 
+/* K cluster_get_sky (@retail 0x14b360), its answers: whether the camera's
+sky has a model, and its clear color with K k_sky_has_clear_color_flag */
+boolean sky_halo2_view_sky(
+	real *clear_color,
+	boolean *has_clear_color)
+{
+	struct sky_halo2 const *sky = sky_halo2_current();
+
+	*has_clear_color = FALSE;
+	if (!sky || sky->render_model_index == NONE)
+		return FALSE;
+	if (sky->flags & 0x20)
+	{
+		memcpy(clear_color, sky->clear_color, 3 * sizeof(real));
+		*has_clear_color = TRUE;
+	}
+	return TRUE;
+}
+
 /* (ours, for K's depth clip clamp) the sky drawn from the camera at a
 smaller size, all of it nearer than the far plane: the same picture, since
 a size about the eye doesn't change what the eye sees. K clamps the depths

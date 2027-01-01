@@ -55,6 +55,9 @@ long render_model_halo2_draw_parts(long render_model_index, real_matrix4x3 const
 /* K sky_model_render: the view's sky model behind the structure (the
 parts drawn) */
 long sky_halo2_draw(real const *camera_position, real far_distance);
+/* K cluster_get_sky: TRUE if the camera's sky has a model; its clear color
+if it gives one */
+boolean sky_halo2_view_sky(real *clear_color, boolean *has_clear_color);
 
 /* ---------- prototypes/BITMAPS_HALO2.C */
 
@@ -100,6 +103,8 @@ the frame camera's forward, for the passes' vectors */
 void shaders_halo2_lighting_set(struct shader_lighting_halo2 const *lighting);
 void shaders_halo2_lighting_default(struct shader_lighting_halo2 *lighting);
 void shaders_halo2_camera_forward_set(real const *forward);
+/* K g_frame_storage's fog record, for the passes' fog inputs */
+void shaders_halo2_fog_set(struct fog_state_halo2 const *fog);
 real const *shaders_halo2_camera_forward_get(void);
 void shaders_halo2_statistics(long *programs, long *failures);
 /* K shader_state_reset: the current pass's closing render states, and no
@@ -156,6 +161,33 @@ struct structure_render_halo2_statistics
 /* the loaded structure's clusters drawn (the view's constants set), and in
 each mode the objects after them */
 void structure_render_halo2_draw(real const *camera_position, struct structure_render_halo2_statistics *statistics);
+/* a later mode's passes (fog, transparent): the structure's, then the
+objects' */
+void structure_render_halo2_draw_mode(real const *camera_position, long mode,
+	struct structure_render_halo2_statistics *statistics);
+
+/* ---------- prototypes/FOG_HALO2.C */
+
+/* K fog_state_compute_for_view: the view's fog from the clusters near the
+camera, the plane fog and the sky (has_sky: the camera's sky has a model) */
+void fog_halo2_compute_for_view(long cluster_index, struct fog_state_halo2 *fog, real const *position,
+	real const *view_direction, boolean has_sky, boolean enabled);
+/* K g_fog_gamma_weight and g_fog_gamma, the last view's */
+void fog_halo2_gamma_get(real *weight, real *gamma);
+/* K fog_set_shader_constants: the fog's vertex shader rows and the
+device's fog color, for the view's camera */
+void fog_halo2_set_shader_constants(struct fog_state_halo2 const *settings, real const *position, real const *direction);
+/* K pack_color3f: x8r8g8b8 */
+unsigned long fog_halo2_pack_color3f(real const *color);
+void fog_halo2_dispose(void);
+/* K fog_layers_draw's choice: the screen pass the view's fog asks for */
+enum
+{
+	_fog_screen_pass_halo2_none = 0,
+	_fog_screen_pass_halo2_layers,
+	_fog_screen_pass_halo2_flat,
+};
+long fog_halo2_screen_pass(struct fog_state_halo2 const *fog);
 
 /* ---------- prototypes/OBJECT_LIGHTING_HALO2.C */
 

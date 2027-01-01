@@ -28,6 +28,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 enum
 {
 	RASTERIZER_HALO2_CONSTANT_VIEW = -96, /* 12 rows, the projection first */
+	/* K k_fog_first_register, k_fog_register_count (fullscreen_passes.cpp) */
+	RASTERIZER_HALO2_CONSTANT_FOG = -84,
+	RASTERIZER_HALO2_FOG_REGISTER_COUNT = 6,
 	RASTERIZER_HALO2_CONSTANT_COMPRESSION = 74, /* 3 rows */
 };
 

@@ -45,6 +45,8 @@ struct render_halo2_frame_statistics
 	long geometry_bytes;
 	long geometry_evictions;
 	long sky_parts;
+	long fog_parts; /* parts drawn in the fog mode */
+	long transparent_parts; /* parts drawn in the transparent mode */
 	long objects;
 	long objects_drawn;
 	long object_parts;

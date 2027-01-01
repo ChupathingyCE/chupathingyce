@@ -17,6 +17,7 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `visibility_halo2.c` | the camera's cluster and the clusters it sees through the portals | K/src/rendering/visibility_query.cpp, K/src/cameras/camera_observer_motion.cpp, K/src/base/math/polygon2d_geometry.cpp, polygon_clip_and_projection.cpp |
 | `object_render_halo2.c` | the objects in the found clusters, each at its detail level, after the structure in each mode | K/src/rendering/visibility_query.cpp, render_lights_shadows_sky.cpp (object_choose_detail_level), render_visibility_lists.cpp, fullscreen_passes.cpp (render_context_initialize) |
 | `object_lighting_halo2.c` | each object's light: rays from its center meet the level, the light baked there (lightmap page and palette, or an instance's vertex colors), the surface's color and the light's direction become its lighting record by the lighting tag | K/src/rendering/object_lighting_cache.cpp, object_surface_lighting.cpp, structures.cpp (lightmap_trace_triangle, structure_get_lightmap_triangle), K/src/maps/tag_function.cpp |
+| `fog_halo2.c` | a view's fog: the clusters' fogs near the camera blended (the scenario's fog entries, or their skies along the view), the plane fog found and blended by the viewer's depth, the layers checked and the mode chosen; the background, far clip, gamma and bloom settings it gives; the fog's vertex shader rows and fog color | K/src/rendering/fog_view_state.cpp, fog_cluster_blending.cpp, scenario_fog_clusters.cpp, fog_ramp_blending.cpp, cluster_sky_fog.cpp, fog_plane_lookup.cpp, fog_state.cpp, fullscreen_passes.cpp (fog_set_shader_constants), K/src/maps/structure_cluster_portals.cpp, resource_requests.cpp |
 | `render_model_halo2.c` | a render model drawn without an object (the sky) or placed by an object | K/src/rendering/render_device.cpp, render_lights_shadows_sky.cpp, K/src/objects/render_model_nodes_and_permutations.cpp |
 
 Kirk's game code is the only source. Each file cites the functions it comes from.
@@ -34,7 +35,8 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 ## What isn't done yet
 
 - The lightmaps. They are palette bitmaps on stage 3.
-- The passes after the lightmap stage.
+- The passes after the lightmap stage, but the fog mode (drawn after the sky).
+- Fog: the screen pass (K fog_layers_draw) reads the depth buffer as a color texture, which our device doesn't give yet; the fog sheets; the scenario's interpolators for fog ramps.
 - The view volumes a portal search builds (K frustum_build_from_camera), so a found cluster's parts aren't tested against them, and the machines' doors.
 - Objects' light: the rays don't meet objects yet (K's lightmap-model hits, light transfer), no sky sample for flying objects, no scripted light or baked records, and an object keeps its first sample (K samples again as it moves). Their animation, variants and baked vertex colors, and the transparent stage.
 - Instances: no view-volume test and no fade (an instance is drawn whole until K would fade it out fully).
@@ -43,5 +45,5 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 ## Tests
 
 - `tools/test_halo2_render.py` checks the layout table and every Xbox map's bitmaps: each bitmap's format, where its pixels are and its size. It also checks the camera's visibility: from fixed cameras on Lockout and Ascension, the game's headless query (`HALO_H2_ENGINE_VISIBILITY_CAMERAS=<file>;<file>`) finds the same clusters as `tools/halo2_visibility_reference.py`, a separate walk of the portals in Python.
-- `HALO_H2_ENGINE_VISIBILITY=0` draws every cluster, `HALO_H2_ENGINE_OBJECTS=0` no objects, `HALO_H2_ENGINE_INSTANCES=0` no instances and `HALO_H2_ENGINE_OBJECT_LIGHT=0` the objects with K's default record, to compare. `HALO_H2_ENGINE_DEBUG` 4096 logs each model part drawn, 8192 each object's light sample and record.
+- `HALO_H2_ENGINE_VISIBILITY=0` draws every cluster, `HALO_H2_ENGINE_OBJECTS=0` no objects, `HALO_H2_ENGINE_INSTANCES=0` no instances and `HALO_H2_ENGINE_OBJECT_LIGHT=0` the objects with K's default record, `HALO_H2_ENGINE_FOG=0` no fog and `HALO_H2_ENGINE_FOG_MODE=0` no fog mode, to compare. `HALO_H2_ENGINE_DEBUG` 4096 logs each model part drawn, 8192 each object's light sample and record, 16384 the view's fog.
 - The frame itself is checked against today's Halo 2 mode from the same camera: the Ark vs Native pairs.
