@@ -47,6 +47,22 @@ enum
 	TEXT_HALO2_CHARACTER_RIGHT = 0xE406,
 	TEXT_HALO2_CHARACTER_CENTER = 0xE407,
 
+	/* K render_pass_states.h e_blend_mode, the two the menus use */
+	_interface_blend_halo2_alpha = 0,
+	_interface_blend_halo2_multiply,
+
+	/* K e_gamepad_button, the menus' buttons (ours: the subset the screens
+	handle) */
+	_ui_halo2_button_a = 0,
+	_ui_halo2_button_b,
+	_ui_halo2_button_start,
+	_ui_halo2_button_back,
+	_ui_halo2_button_up,
+	_ui_halo2_button_down,
+	_ui_halo2_button_left,
+	_ui_halo2_button_right,
+	NUMBER_OF_UI_HALO2_BUTTONS,
+
 	/* K glyph_cache.h */
 	GLYPH_CACHE_HALO2_SIZE = 256,
 	GLYPH_CACHE_HALO2_ENTRY_COUNT = 512
@@ -94,6 +110,37 @@ boolean ui_halo2_map_begin(void);
 void ui_halo2_map_end(void);
 /* the interface over the frame's views, in the screen's pixels */
 void ui_halo2_render(long width, long height);
+
+/* ---------- prototypes/STRINGS_HALO2.C */
+
+/* K string_table_load for the game's language, at the map's start */
+boolean strings_halo2_initialize(void);
+void strings_halo2_dispose(void);
+/* K unicode_string_list_has_string */
+boolean strings_halo2_list_has_string(long tag_index, long string_handle);
+/* K localized_text_copy: a string list's text for a string id, into
+LOCALIZED_TEXT_CAPACITY_HALO2 code units */
+void strings_halo2_copy(long tag_index, long string_handle, unsigned short *buffer);
+
+/* ---------- prototypes/SCREENS_HALO2.C */
+
+/* the window manager at the map's start (the main menu opens its
+background and Press Start) and at its end */
+void screens_halo2_map_begin(void);
+void screens_halo2_map_end(void);
+/* K window_manager_update: the menus' clock on by elapsed_ms */
+void screens_halo2_update(long elapsed_ms);
+/* K window_manager_dispatch_controller_event for a press of a
+_ui_halo2_button_; TRUE if a screen took it */
+boolean screens_halo2_button_pressed(long button, long controller_index);
+/* K window_manager_render: the shared windows over the view */
+void screens_halo2_render(long width, long height);
+/* the screens in the menu and submenu windows (NONE without one), and the
+widgets drawn last frame and those whose bitmap wasn't there yet */
+void screens_halo2_statistics(long *screen_id_menu, long *screen_id_submenu, long *widgets_drawn,
+	long *widgets_waiting);
+/* (ours, for the logs) each window's screen and its widgets */
+void screens_halo2_log_tree(void (*log)(char const *line));
 
 /* ---------- prototypes/FONTS_HALO2.C */
 
@@ -171,6 +218,11 @@ region (texture coordinates per corner) over four corners in pixels, clockwise
 from the top left, tinted argb */
 void interface_quads_halo2_draw_bitmap(struct D3DBaseTexture *texture, real const corners[4][2],
 	real const coordinates[4][2], unsigned long argb);
+/* K render_state_set_blend_mode for the quads that follow
+(_interface_blend_halo2_) */
+void interface_quads_halo2_set_blend_mode(long mode);
+/* K interface_rectangle_fill: four corners in pixels, one color */
+void interface_quads_halo2_fill(real const corners[4][2], unsigned long argb);
 /* K the glyph cache's counts (tests) */
 void interface_quads_halo2_statistics(long *glyphs_cached, long *quads_drawn);
 
