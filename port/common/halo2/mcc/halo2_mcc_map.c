@@ -107,6 +107,9 @@ static struct
 	struct halo2_mcc_placement placement;
 } halo2_mcc_globals;
 
+/* (kept through dispose) one more each time a map loads */
+static unsigned long halo2_mcc_load_count;
+
 /* ---------- private code */
 
 static unsigned long le32(
@@ -578,6 +581,7 @@ boolean halo2_mcc_load(
 	halo2_mcc_globals.placement.slice_size = (unsigned long)slice_size;
 	halo2_mcc_globals.placement.normalized_bytes = normalized_bytes;
 	halo2_mcc_globals.loaded = TRUE;
+	halo2_mcc_load_count++;
 	*slice_out = slice;
 	*slice_size_out = (unsigned long)slice_size;
 	return TRUE;
@@ -646,6 +650,19 @@ char const *halo2_mcc_string(
 		return "";
 	text = (char const *)halo2_mcc_globals.strings + offset;
 	return memchr(text, 0, halo2_mcc_globals.string_bytes - offset) ? text : "";
+}
+
+unsigned long halo2_mcc_load_number(
+	void)
+{
+	return halo2_mcc_load_count;
+}
+
+unsigned long halo2_mcc_string_count(
+	void)
+{
+	return halo2_mcc_globals.loaded && halo2_mcc_globals.strings && halo2_mcc_globals.string_offsets ?
+		halo2_mcc_globals.string_count : 0;
 }
 
 boolean halo2_mcc_resource_read(

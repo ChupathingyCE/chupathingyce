@@ -54,7 +54,6 @@ Found, not read into copies yet. Their tags read as MCC has them until the slice
 | bitm | S7 render | its bitmaps' data (0x44), 0x74 and 0xA8: the pixels are in textures.dat |
 | spas | S7 render | its passes' implementations, 0x134 and 0x184 |
 | vrtx | S7 render | the root, 0xC and 0x24: MCC's vertex shaders, not the Xbox's |
-| jmad | S7 render | the root, 0xBC and 0xAC (its animation resources' words at 0xAC..0xBC), and its animations (0x2C) |
 | snd! | S8 sound: read as it is (source/sound/sound_mcc_halo2.c), no copy | the root, 0x14 and 0x1C: alike to 0x14, but its indices name MCC's sound gestalt |
 | ugh! | S8 sound: read as it is (source/sound/sound_mcc_halo2.c), no copy | the root, 0x58 and 0x78: MCC's sound gestalt |
 

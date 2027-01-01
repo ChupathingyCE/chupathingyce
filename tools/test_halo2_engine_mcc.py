@@ -180,40 +180,51 @@ static unsigned long u32(void const *p, unsigned long at)
 }
 
 /* the groups read into copies, with their Xbox root sizes (K: 0x110, 0x2C,
-0xEC, 0x188, 0x488, 8); the first three the native core's tables know
+0xEC, 0x188, 0x488, 8, 0xBC); the first three the native core's tables know
 (h2_tag_layout_*), the rest checked against their own spec here */
-static unsigned long const normalized_groups[6] = { 'phmo', 'lsnd', 'char', 'matg', 'hudg', 'sncl' };
-static unsigned long const normalized_sizes[6] = { 0x110, 0x2C, 0xEC, 0x188, 0x488, 0x08 };
+#define NORMALIZED_GROUPS 7
+static unsigned long const normalized_groups[NORMALIZED_GROUPS] = { 'phmo', 'lsnd', 'char', 'matg', 'hudg', 'sncl', 'jmad' };
+static unsigned long const normalized_sizes[NORMALIZED_GROUPS] = { 0x110, 0x2C, 0xEC, 0x188, 0x488, 0x08, 0xBC };
 
 static int normalized_group(unsigned long group)
 {
 	int k;
 
-	for (k = 0; k < 6; k++)
+	for (k = 0; k < NORMALIZED_GROUPS; k++)
 		if (normalized_groups[k] == group)
 			return k;
 	return -1;
 }
 
 /* the others' one named block each: its offset (the same in both roots),
-the elements' sizes and their spans (MCC, Xbox, bytes; up to two) */
+the elements' sizes and their spans (MCC, Xbox, bytes; up to three), and
+MCC's root size where it's smaller than the Xbox's (0 the same: the copy's
+words past it zero), and the words of an element not compared with the
+Xbox's (a bit each: jmad's clips' name, a string id MCC numbers its own
+way, its weight's last bit, the resource words MCC has not, the data's
+size and pointer) */
+#define BLOCK_SPECS 4
 struct block_spec
 {
 	unsigned long group, offset, mcc_size, xbox_size;
-	unsigned long spans[2][3];
+	unsigned long spans[3][3];
+	unsigned long mcc_root_size;
+	unsigned long xbox_skip_words;
 };
-static struct block_spec const block_specs[3] =
+static struct block_spec const block_specs[BLOCK_SPECS] =
 {
-	{ 'matg', 0xC0, 0x2C, 0x24, { { 0x08, 0x00, 0x24 }, { 0, 0, 0 } } },
-	{ 'hudg', 0x420, 0x1C, 0x14, { { 0x00, 0x00, 0x04 }, { 0x0C, 0x04, 0x10 } } },
-	{ 'sncl', 0x00, 0x78, 0x5C, { { 0x00, 0x00, 0x5C }, { 0, 0, 0 } } },
+	{ 'matg', 0xC0, 0x2C, 0x24, { { 0x08, 0x00, 0x24 }, { 0, 0, 0 } }, 0 },
+	{ 'hudg', 0x420, 0x1C, 0x14, { { 0x00, 0x00, 0x04 }, { 0x0C, 0x04, 0x10 } }, 0 },
+	{ 'sncl', 0x00, 0x78, 0x5C, { { 0x00, 0x00, 0x5C }, { 0, 0, 0 } }, 0 },
+	{ 'jmad', 0x2C, 0x60, 0x6C, { { 0x00, 0x00, 0x20 }, { 0x20, 0x2E, 0x06 }, { 0x28, 0x34, 0x38 } }, 0xAC,
+		(1UL << 0) | (1UL << 7) | (1UL << 8) | (1UL << 9) | (1UL << 10) | (1UL << 11) | (1UL << 13) | (1UL << 14) },
 };
 
 static struct block_spec const *block_spec_of(unsigned long group)
 {
 	int k;
 
-	for (k = 0; k < 3; k++)
+	for (k = 0; k < BLOCK_SPECS; k++)
 		if (block_specs[k].group == group)
 			return &block_specs[k];
 	return NULL;
@@ -238,7 +249,10 @@ static void spec_compare(struct h2_tags *core, struct block_spec const *spec, un
 		if (at == spec->offset + 4)
 			continue;
 		(*words)++;
-		*equal += !memcmp(copy + at, mcc + at, 4);
+		if (spec->mcc_root_size && at >= spec->mcc_root_size)
+			*equal += !u32(copy, at);
+		else
+			*equal += !memcmp(copy + at, mcc + at, 4);
 	}
 	(*words)++;
 	*equal += (long)u32(copy, spec->offset) == m;
@@ -251,7 +265,7 @@ static void spec_compare(struct h2_tags *core, struct block_spec const *spec, un
 	{
 		int k;
 
-		for (k = 0; k < 2 && spec->spans[k][2]; k++)
+		for (k = 0; k < 3 && spec->spans[k][2]; k++)
 		{
 			(*element_words)++;
 			*element_equal += !memcmp(copies + e * spec->xbox_size + spec->spans[k][1],
@@ -595,7 +609,7 @@ int main(int argc, char **argv)
 						{
 							unsigned long xv = u32(xelements + e * spec->xbox_size, k);
 
-							if (xv >= 0x80061000UL && xv < 0x84000000UL)
+							if ((xv >= 0x80061000UL && xv < 0x84000000UL) || (k < 0x80 && (spec->xbox_skip_words >> (k / 4)) & 1))
 								continue;
 							xbox_words++;
 							xbox_equal += u32(copies + e * spec->xbox_size, k) == xv;
