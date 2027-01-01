@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
 #include "units/bipeds_halo2.h"
+#include "units/unit_animation_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -97,6 +98,8 @@ enum
 #define UNIT_HALO2_AIM_CHANGE_THRESHOLD 0.0001f
 
 /* ---------- private code */
+
+static struct weapon_definition_halo2 const *unit_halo2_weapon_definition(long weapon_index);
 
 static struct unit_definition_halo2 const *unit_halo2_definition(
 	struct unit_halo2 const *unit)
@@ -344,6 +347,20 @@ static void unit_halo2_switch_hand_weapon(
 	else
 		unit->secondary_weapon_slot = desired;
 	unit->last_weapon_ready_time[desired] = time ? time->game_time : 0;
+	/* K unit_action_draw_weapon: the weapon's animation names (K
+	unit_animation_set_weapon @retail 0x10fd40; K first asks
+	unit_animation_supports_weapon: with the actions) */
+	{
+		struct weapon_definition_halo2 const *weapon_definition = unit_halo2_weapon_definition(weapon_index);
+		/* the other hand's desired weapon makes the class dual */
+		signed char other_desired = hand == _unit_halo2_hand_primary ? unit->desired_secondary_slot : unit->desired_primary_slot;
+
+		if (weapon_definition)
+			unit_animation_halo2_set_weapon(unit_index, weapon_definition->animation_weapon_type,
+				other_desired != NONE && unit->weapon_object_indices[other_desired] != NONE ?
+				string_id_halo2_resolve(_halo2_animation_dual_weapon_class) :
+				weapon_definition->animation_weapon_class, hand == _unit_halo2_hand_primary);
+	}
 	weapon_halo2_begin_draw(weapon_index, silent, silent);
 }
 
@@ -611,6 +628,11 @@ boolean unit_halo2_create(
 		memcpy(actions + 0x08, &none, sizeof(none));
 		memcpy(actions + 0x0C, &none, sizeof(none));
 		memcpy((unsigned char *)unit + unit->animation_control_offset + UNIT_HALO2_ANIMATION_NEXT_MODE_OFFSET, &none, sizeof(none));
+		/* K unit_animation_reset (unit_object_type.cpp:5401) */
+		unit_animation_halo2_reset(unit_index);
+		unit = unit_halo2_get(unit_index);
+		actions = (unsigned char *)unit + unit->actions_offset;
+		dialogue = (unsigned char *)unit + unit->dialogue_offset;
 		memcpy(dialogue + UNIT_HALO2_DIALOGUE_TAG_OFFSET, &none, sizeof(none));
 		memcpy(dialogue + UNIT_HALO2_DIALOGUE_UNUSED_OFFSET, &none, sizeof(none));
 	}
