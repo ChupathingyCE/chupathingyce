@@ -944,6 +944,29 @@ def test_back_closes_the_profile_screen(tmp_path):
     assert "menus at frame 100: screen 9, submenu -1" in output
 
 
+def test_a_new_profile_opens_the_main_menu(tmp_path):
+    """A on the profile screen's new profile signs controller 0 in with the
+    first free name (Kirk's keyboard is not here yet), the profile screen
+    closes, and Press Start opens the main menu's five rows; down moves the
+    focus, and System Link without a network stays on the main menu."""
+    output = run_main_menu(tmp_path, 330, 250, "20:start,60:a,200:down,210:down,220:down,240:a")
+    assert "halo2 engine: profile Halo0001 made and signed in on controller 0" in output
+    assert "halo2 engine: screen 6 opens in window 1" in output
+    assert "menus at frame 250: screen 6, submenu -1" in output
+    for text in ("CAMPAIGN", "XBOX LIVE", "SPLIT SCREEN", "SYSTEM LINK", "SETTINGS"):
+        assert "text " + text in output, text
+    assert "halo2 engine: main menu: system link" in output
+    assert "halo2 engine: main menu: System Link is unavailable (no network)" in output
+    assert "screen 30 opens" not in output
+
+
+def test_back_on_the_main_menu_signs_out(tmp_path):
+    output = run_main_menu(tmp_path, 260, 250, "20:start,60:a,200:b")
+    assert "halo2 engine: signed out" in output
+    assert "halo2 engine: screen 9 opens in window 1 (a return)" in output
+    assert "menus at frame 250: screen 9, submenu -1" in output
+
+
 # On Lockout, once the player has spawned, every HUD widget drawn goes
 # through its own shader's widget pass (the meters' fill and the colors come
 # from the pass's animated values), none through the stand-in quad.

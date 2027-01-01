@@ -69,6 +69,9 @@ enum
 	_session_role_none,
 	_session_role_host,
 	_session_role_peer,
+	/* (ours) HALO_H2_NET=menu: the network up (K g_network_subsystems_running) and no party yet; the menus host,
+	browse and join (network_lobby_halo2.h), and a party left brings the machine back here */
+	_session_role_idle,
 };
 
 static char const *const connection_state_names[] =
@@ -111,6 +114,8 @@ static struct
 	int32_t local_requests_version;
 	unsigned char joined;
 	unsigned char searching; /* (a peer) for the host's session, before the join */
+	unsigned char browsing; /* (the menus) the squad browser's search (K session_search_menu_open) */
+	unsigned char menu; /* (ours) HALO_H2_NET=menu: the menus host and join */
 	struct network_halo2_address search_address;
 	unsigned char host_channel_logged;
 	unsigned char debug;
@@ -408,14 +413,115 @@ static void local_member_properties(struct network_halo2_member_properties *prop
 	else
 		snprintf(name, sizeof(name), "lab %d", network_transport_halo2_lab_index());
 	word_string_from(properties->machine_name, NETWORK_HALO2_MACHINE_NAME_LENGTH, name);
+	/* K session_lobby_set_names (@retail 0x199bef): the leader's name for the session the browser lists (ours: the
+	player's name) */
+	memcpy(properties->session_name, session.local_name,
+		sizeof(properties->session_name) < sizeof(session.local_name) ? sizeof(properties->session_name) : sizeof(session.local_name));
+	properties->session_name[NETWORK_HALO2_SESSION_NAME_LENGTH - 1] = 0;
 	properties->map_load_status = _network_halo2_map_load_status_ready;
 	properties->map_load_percent = 100;
 	/* (no latency measured: zero, as the roster's decoder takes 0 to 2000 only) */
 }
 
+/* K player_name_choose_random (@retail 0x7f5b0), the game's (main_halo2.c sets it); NULL: no names list */
+static int (*random_name_proc)(uint16_t *name, int32_t capacity);
+
+void network_halo2_lobby_set_random_name_proc(int (*proc)(uint16_t *name, int32_t capacity))
+{
+	random_name_proc = proc;
+}
+
+static int name_equal(uint16_t const *left, uint16_t const *right)
+{
+	int32_t i;
+
+	for (i = 0; i < NETWORK_HALO2_PLAYER_NAME_LENGTH; i++)
+	{
+		if (left[i] != right[i])
+			return 0;
+		if (!left[i])
+			return 1;
+	}
+	return 1;
+}
+
+/* K player_name_choose_unique (player_team_colors.cpp @retail 0x7f660): a name unlike every one in names, the one
+asked for first if it isn't empty, then random ones, at most K k_player_name_attempt_limit tries; false (the last
+try in name, or empty) if none was unique or the random list was needed and missing */
+static int player_name_choose_unique(uint16_t *name, uint16_t const *requested, int32_t count, uint16_t const *const *names)
+{
+	enum { k_player_name_attempt_limit = 100 };
+	int32_t attempt, i;
+	int result = 0;
+
+	memset(name, 0, NETWORK_HALO2_PLAYER_NAME_LENGTH * sizeof(uint16_t));
+	for (attempt = 0; attempt < k_player_name_attempt_limit; attempt++)
+	{
+		if (attempt == 0 && requested && requested[0])
+		{
+			memcpy(name, requested, (NETWORK_HALO2_PLAYER_NAME_LENGTH - 1) * sizeof(uint16_t));
+			name[NETWORK_HALO2_PLAYER_NAME_LENGTH - 1] = 0;
+		}
+		else if (!random_name_proc || !random_name_proc(name, NETWORK_HALO2_PLAYER_NAME_LENGTH))
+			break;
+		result = 1;
+		for (i = 0; i < count; i++)
+		{
+			if (name_equal(names[i], name))
+			{
+				result = 0;
+				break;
+			}
+		}
+		if (result)
+			break;
+	}
+	return result;
+}
+
+/* K network_session_interface_update_player_properties (session_local_users.cpp @retail 0x65cb0), the host's: each
+player's assigned properties from what it asked for, where a player asking for a name before it has one gets a
+name no other player has (the names looked at as they are assigned), and an assigned name stays. (Ours: every
+other field as the player asked for it, where K starts from defaults and sets the team by the variant's rules; no
+cache of the variant and roster versions, so it runs every update) */
+static void host_update_player_properties(struct network_halo2_game_session *game)
+{
+	struct network_halo2_session_membership const *roster = &game->membership;
+	uint16_t const *assigned_names[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
+	int32_t name_count = 0, i;
+
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+		if (roster->player_mask & (1U << i))
+			assigned_names[name_count++] = roster->players[i].assigned_properties.name;
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct network_halo2_session_player const *player = &roster->players[i];
+		struct network_halo2_player_properties properties;
+
+		if (!(roster->player_mask & (1U << i)) || player->controller_index == NONE)
+			continue;
+		properties = player->requested_properties;
+		if (player->requested_properties.name[0] && !player->assigned_properties.name[0])
+			player_name_choose_unique(properties.name, player->requested_properties.name, name_count, assigned_names);
+		else
+			memcpy(properties.name, player->assigned_properties.name, sizeof(properties.name));
+		if (memcmp(&player->assigned_properties, &properties, sizeof(properties)))
+		{
+			if (!name_equal(properties.name, player->requested_properties.name))
+			{
+				char text[NETWORK_HALO2_PLAYER_NAME_LENGTH];
+
+				word_string_to(text, (int32_t)sizeof(text), properties.name, NETWORK_HALO2_PLAYER_NAME_LENGTH);
+				platform_log("halo2 net: player %ld's name is taken: %s instead", (long)i, text);
+			}
+			network_halo2_session_host_set_player_properties(game, i, &properties);
+		}
+	}
+}
+
 /* K network_session_interface_update's local parts (network_session_interface.cpp): this machine's
-properties and its player asked for until the roster has them, every second; (ours) the host assigns each
-player what it asks for */
+properties and its player asked for until the roster has them, every second; the host assigns the
+players' properties (host_update_player_properties) */
 static void session_local_requests(void)
 {
 	struct network_halo2_game_session *game = &session.game;
@@ -439,10 +545,7 @@ static void session_local_requests(void)
 			local_properties(&properties);
 			network_halo2_session_player_add(game, 0, &session.local_player, 0, &properties, 0);
 		}
-		for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
-			if ((roster->player_mask & (1U << i)) && roster->players[i].controller_index != NONE &&
-				memcmp(&roster->players[i].assigned_properties, &roster->players[i].requested_properties, sizeof(properties)))
-				network_halo2_session_host_set_player_properties(game, i, &roster->players[i].requested_properties);
+		host_update_player_properties(game);
 		return;
 	}
 	if (session.local_requests_time && now - session.local_requests_time < SESSION_LOCAL_RETRY_MILLISECONDS &&
@@ -554,6 +657,41 @@ static int32_t clock_session_milliseconds(struct network_halo2_session_id const 
 
 static struct network_halo2_message_clocks const session_clocks = { clock_local_milliseconds, clock_session_milliseconds };
 
+/* K network_session_manager_host_system_link (@retail 0x591f0), the
+session's part: this machine hosts a new System Link party */
+static void session_host_new(void)
+{
+	struct network_halo2_session_id id;
+	unsigned long now = system_milliseconds() ^ ((unsigned long)time(NULL) * 2246822519UL);
+
+	/* (K network_session_create_key: XNet's random key id; ours from the clock and the address) */
+	id.low = (int32_t)(now * 2654435761UL ^ network_transport_halo2_local_address());
+	id.high = (int32_t)0x48320000 | (network_transport_halo2_local_address() & 0xFFFF);
+	session.role = _session_role_host;
+	network_halo2_session_host(&session.game, _network_halo2_session_type_system_link, &session.local_identity, &id);
+	platform_log("halo2 net: hosting session %08lx%08lx", (unsigned long)(uint32_t)id.high, (unsigned long)(uint32_t)id.low);
+	session_local_requests();
+	log_membership();
+	strcpy(session.outcome, "hosting");
+}
+
+/* K network_session_manager_join_description, the session's part: the
+join of the session a search found (its description names the host's
+identity, whose first four bytes are its address) */
+static int session_join_found(struct network_halo2_session_description const *description)
+{
+	struct network_halo2_session_id id;
+
+	memcpy(&id, description->session_id, sizeof(id));
+	memcpy(session.host_identity.bytes, description->host_address, sizeof(session.host_identity.bytes));
+	session.role = _session_role_peer;
+	if (!network_halo2_session_join(&session.game, _network_halo2_session_type_system_link, &id, &session.host_identity,
+		&session.local_identity, 1, &session.local_player))
+		return 0;
+	strcpy(session.outcome, "joining");
+	return 1;
+}
+
 int network_halo2_start_from_environment(void)
 {
 	char const *mode = getenv("HALO_H2_NET");
@@ -575,9 +713,14 @@ int network_halo2_start_from_environment(void)
 		session.role = _session_role_host;
 	else if (!strncmp(mode, "join:", 5) && parse_address(mode + 5, &host_address))
 		session.role = _session_role_peer;
+	else if (!strcmp(mode, "menu"))
+	{
+		session.role = _session_role_idle;
+		session.menu = 1;
+	}
 	else
 	{
-		platform_log("halo2 net: HALO_H2_NET=%s: host, or join:<address>", mode);
+		platform_log("halo2 net: HALO_H2_NET=%s: host, join:<address> or menu", mode);
 		return 0;
 	}
 	if (!network_transport_halo2_start())
@@ -606,17 +749,11 @@ int network_halo2_start_from_environment(void)
 	strcpy(session.outcome, "none");
 	session.debug = getenv("HALO_H2_NET_DEBUG") && *getenv("HALO_H2_NET_DEBUG");
 	if (session.role == _session_role_host)
+		session_host_new();
+	else if (session.role == _session_role_idle)
 	{
-		struct network_halo2_session_id id;
-
-		/* (K network_session_create_key: XNet's random key id; ours from the clock and the address) */
-		id.low = (int32_t)(now * 2654435761UL ^ network_transport_halo2_local_address());
-		id.high = (int32_t)0x48320000 | (network_transport_halo2_local_address() & 0xFFFF);
-		network_halo2_session_host(&session.game, _network_halo2_session_type_system_link, &session.local_identity, &id);
-		platform_log("halo2 net: hosting session %08lx%08lx", (unsigned long)(uint32_t)id.high, (unsigned long)(uint32_t)id.low);
-		session_local_requests();
-		log_membership();
-		strcpy(session.outcome, "hosting");
+		platform_log("halo2 net: the network is up, no party yet (the menus host and join)");
+		strcpy(session.outcome, "in the menus");
 	}
 	else
 	{
@@ -650,22 +787,20 @@ static void session_search_update(void)
 		struct network_halo2_session_description const *description = &results[i].description;
 		struct network_halo2_session_id id;
 		uint32_t ip;
+		struct network_halo2_session_description found; /* (the stop clears the results) */
 
 		ip = (uint32_t)description->host_address[0] << 24 | (uint32_t)description->host_address[1] << 16 |
 			(uint32_t)description->host_address[2] << 8 | description->host_address[3];
 		if (!results[i].used || ip != session.search_address.address.ipv4_address)
 			continue;
 		memcpy(&id, description->session_id, sizeof(id));
-		memcpy(session.host_identity.bytes, description->host_address, sizeof(session.host_identity.bytes));
 		platform_log("halo2 net: found session %08lx%08lx at %s, %d players", (unsigned long)(uint32_t)id.high,
 			(unsigned long)(uint32_t)id.low, address_text(&session.search_address), (int)description->player_count);
+		found = *description;
 		session.searching = 0;
 		network_halo2_system_link_search_stop();
-		if (!network_halo2_session_join(&session.game, _network_halo2_session_type_system_link, &id, &session.host_identity,
-			&session.local_identity, 1, &session.local_player))
+		if (!session_join_found(&found))
 			platform_log("halo2 net: FAILED: no channel to %s", address_text(&session.search_address));
-		else
-			strcpy(session.outcome, "joining");
 		return;
 	}
 }
@@ -1069,6 +1204,8 @@ void network_halo2_update(void)
 	network_link_halo2_receive(&session.link);
 	if (session.searching)
 		session_search_update();
+	else if (session.browsing)
+		network_halo2_system_link_search_update(&session.gateway);
 	network_halo2_session_run_state(game);
 	session_local_requests();
 	manager_update();
@@ -1107,8 +1244,24 @@ void network_halo2_update(void)
 			}
 		}
 	}
-	else
+	else if (session.role == _session_role_host)
 		host_forget_machines();
+	/* (ours) the menus' party gone (left, refused, disbanded or handed over): back to the menus with the network up */
+	if (session.menu && (session.role == _session_role_host || session.role == _session_role_peer) &&
+		game->state == _network_halo2_session_state_none && !session.searching && !manager.launched)
+	{
+		platform_log("halo2 net: no party: back in the menus (%s)", session.outcome);
+		session.role = _session_role_idle;
+		session.joined = 0;
+		session.host_channel_logged = 0;
+		session.handed_off = 0;
+		session.local_requests_time = 0;
+		memset(session.machines, 0, sizeof(session.machines));
+		memset(&manager, 0, sizeof(manager));
+		manager.state = _manager_state_none;
+		manager.logged_mode = NONE;
+		manager.logged_countdown = NONE;
+	}
 	if (session.debug && network_halo2_clock_now() - session.debug_time >= 50)
 	{
 		int32_t i;
@@ -1426,9 +1579,11 @@ static void host_start_members(int32_t tick)
 
 /* the machines the game can start with: this one, and each whose map is
 ready (K network_session_members_ready, @retail 0x6e0f0: past
-_map_load_status_copying, from its peer properties), whose channel is
-open, whose player has its place, and that has the roster and the
-settings as they stand */
+_map_load_status_copying, from its peer properties). (Ours, for the
+lockstep start: also a player in the roster, an open channel, and the
+roster and the settings as they stand; K doesn't ask that the player's
+assigned properties be the ones it asked for, since the host may give it
+another name) */
 static int ready_member_count(void)
 {
 	struct network_halo2_game_session const *game = &session.game;
@@ -1440,9 +1595,7 @@ static int ready_member_count(void)
 		struct network_halo2_session_member_state const *state = &game->member_states[i];
 		int32_t player_index = member->player_indices[0];
 
-		if (player_index == NONE || game->membership.players[player_index].controller_index == NONE ||
-			memcmp(&game->membership.players[player_index].assigned_properties, &game->membership.players[player_index].requested_properties,
-				sizeof(game->membership.players[player_index].assigned_properties)))
+		if (player_index == NONE || game->membership.players[player_index].controller_index == NONE)
 			continue;
 		count += i == game->local_member_index ||
 			(member->properties_valid && member->properties.map_load_status > _network_halo2_map_load_status_copying &&
@@ -1631,6 +1784,219 @@ int network_halo2_lobby_start_countdown(void)
 	return network_halo2_lobby_advance_countdown(NETWORK_HALO2_COUNTDOWN_RESTART_SECONDS, NETWORK_HALO2_COUNTDOWN_LEAST_SECONDS);
 }
 
+/* ---------- the way to the lobby (network_lobby_halo2.h): the browser's
+search, hosting, joining, leaving and the party's players. (Ours: the
+menus reach these with HALO_H2_NET=menu; K's search list keeps K's
+k_maximum_found_sessions results, ours the search's 16) */
+
+_Static_assert(NETWORK_HALO2_LOBBY_NAME_LENGTH == NETWORK_HALO2_PLAYER_NAME_LENGTH, "the browser's names");
+_Static_assert(NETWORK_HALO2_LOBBY_PLAYER_LIMIT == NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION, "the browser's players");
+
+int network_halo2_lobby_network_available(void)
+{
+	return session.role != _session_role_none;
+}
+
+void network_halo2_lobby_search_open(void)
+{
+	struct network_halo2_session_id search_id;
+	unsigned long now = system_milliseconds() ^ ((unsigned long)time(NULL) * 2246822519UL);
+
+	if (session.role == _session_role_none || session.browsing || session.searching)
+		return;
+	/* (the search's id ours from the clock and the address, as the join's search) */
+	search_id.low = (int32_t)(now * 2246822519UL ^ network_transport_halo2_local_address());
+	search_id.high = (int32_t)0x53000000 | (network_transport_halo2_local_address() & 0xFFFF);
+	network_halo2_system_link_search_start(&search_id);
+	session.browsing = 1;
+	platform_log("halo2 net: the browser's search is on");
+}
+
+void network_halo2_lobby_search_close(void)
+{
+	if (!session.browsing)
+		return;
+	session.browsing = 0;
+	network_halo2_system_link_search_stop();
+	platform_log("halo2 net: the browser's search is off");
+}
+
+int32_t network_halo2_lobby_search_next(int32_t index)
+{
+	struct network_halo2_search_result const *results = session.browsing ? network_halo2_system_link_search_results() : NULL;
+	int32_t i;
+
+	for (i = index != NONE ? index + 1 : 0; results && i < NETWORK_HALO2_SEARCH_RESULT_COUNT; i++)
+		if (results[i].used)
+			return i;
+	return NONE;
+}
+
+static struct network_halo2_session_description const *lobby_search_description(int32_t index)
+{
+	struct network_halo2_search_result const *results = session.browsing ? network_halo2_system_link_search_results() : NULL;
+
+	if (!results || index < 0 || index >= NETWORK_HALO2_SEARCH_RESULT_COUNT || !results[index].used ||
+		results[index].description.player_count < 0 ||
+		results[index].description.player_count > NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION)
+		return NULL;
+	return &results[index].description;
+}
+
+int network_halo2_lobby_search_get(int32_t index, struct network_halo2_lobby_squad *squad)
+{
+	struct network_halo2_session_description const *description = lobby_search_description(index);
+	int32_t i;
+
+	memset(squad, 0, sizeof(*squad));
+	if (!description)
+		return 0;
+	memcpy(squad->name, description->name, sizeof(squad->name));
+	squad->name[NETWORK_HALO2_LOBBY_NAME_LENGTH - 1] = 0;
+	squad->state = description->state;
+	squad->privacy = description->privacy;
+	squad->engine_type = description->engine_type;
+	squad->map_id = description->map_id;
+	squad->player_count = description->player_count;
+	squad->teams = description->teams;
+	for (i = 0; i < description->player_count; i++)
+	{
+		memcpy(squad->player_names[i], description->player_names[i], sizeof(squad->player_names[i]));
+		squad->player_names[i][NETWORK_HALO2_LOBBY_NAME_LENGTH - 1] = 0;
+		squad->player_teams[i] = description->player_teams[i];
+	}
+	/* K network_squad_browser_rebuild_items (@retail 0x252ed8): this machine's own reply */
+	squad->own = !memcmp(description->host_address, session.local_identity.bytes, sizeof(session.local_identity.bytes));
+	return 1;
+}
+
+int network_halo2_lobby_search_join(int32_t index)
+{
+	struct network_halo2_session_description const *description = lobby_search_description(index);
+	struct network_halo2_session_description found;
+
+	if (!description || session.role != _session_role_idle)
+		return 0;
+	found = *description;
+	/* (ours) the browser's search stops with the join (K's browser discards its results while joining) */
+	network_halo2_lobby_search_close();
+	if (!session_join_found(&found))
+	{
+		platform_log("halo2 net: FAILED: no channel to the session the browser chose");
+		session.role = _session_role_idle;
+		return 0;
+	}
+	platform_log("halo2 net: joining the session the browser chose, %d players", (int)found.player_count);
+	return 1;
+}
+
+int network_halo2_lobby_host_new_game(void)
+{
+	if (session.role != _session_role_idle)
+		return 0;
+	network_halo2_lobby_search_close();
+	session_host_new();
+	return 1;
+}
+
+void network_halo2_lobby_leave(void)
+{
+	if ((session.role == _session_role_host || session.role == _session_role_peer) &&
+		session.game.state != _network_halo2_session_state_none && !network_halo2_session_has_begun_leaving(&session.game))
+	{
+		platform_log("halo2 net: leaving the party from the lobby");
+		strcpy(session.outcome, session.role == _session_role_host ? "disbanded" : "left");
+		network_halo2_session_leave(&session.game, 0);
+	}
+}
+
+int32_t network_halo2_lobby_machine_count(void)
+{
+	return member_count();
+}
+
+int network_halo2_lobby_get_leader_name(uint16_t *name)
+{
+	struct network_halo2_session_membership const *party;
+	int32_t player_index;
+
+	if (!session_live())
+		return 0;
+	party = membership();
+	if (party->leader_index < 0 || party->leader_index >= party->member_count)
+		return 0;
+	player_index = party->members[party->leader_index].player_indices[0];
+	if (player_index == NONE || !(party->player_mask & (1U << player_index)))
+		return 0;
+	memcpy(name, party->players[player_index].assigned_properties.name, NETWORK_HALO2_LOBBY_NAME_LENGTH * sizeof(uint16_t));
+	name[NETWORK_HALO2_LOBBY_NAME_LENGTH - 1] = 0;
+	return 1;
+}
+
+int network_halo2_lobby_get_variant_name(uint16_t *name)
+{
+	int32_t i;
+
+	if (!session_live())
+		return 0;
+	for (i = 0; i < NETWORK_HALO2_LOBBY_NAME_LENGTH - 1 && i < NETWORK_HALO2_VARIANT_NAME_CAPACITY; i++)
+		name[i] = session.game.parameters.multiplayer_rules.name[i];
+	name[i] = 0;
+	return 1;
+}
+
+void network_halo2_lobby_set_local_name(uint16_t const *name)
+{
+	int32_t i;
+
+	for (i = 0; name && name[i] && i < NETWORK_HALO2_PLAYER_NAME_LENGTH - 1; i++)
+		session.local_name[i] = name[i];
+	for (; i < NETWORK_HALO2_PLAYER_NAME_LENGTH; i++)
+		session.local_name[i] = 0;
+}
+
+/* the party's players by the roster's slots, in order */
+static int32_t lobby_player_slot(int32_t index)
+{
+	int32_t i, count = 0;
+
+	if (!session_live())
+		return NONE;
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		if (!(membership()->player_mask & (1U << i)))
+			continue;
+		if (count++ == index)
+			return i;
+	}
+	return NONE;
+}
+
+int32_t network_halo2_lobby_player_count(void)
+{
+	return session_live() ? player_count() : 0;
+}
+
+int network_halo2_lobby_get_player(int32_t index, uint16_t *name, int32_t *team, int *is_local)
+{
+	int32_t slot = lobby_player_slot(index);
+	struct network_halo2_session_player const *player;
+
+	if (slot == NONE)
+		return 0;
+	player = &membership()->players[slot];
+	if (name)
+	{
+		memcpy(name, player->assigned_properties.name, sizeof(player->assigned_properties.name));
+		name[NETWORK_HALO2_LOBBY_NAME_LENGTH - 1] = 0;
+	}
+	if (team)
+		*team = player->assigned_properties.team;
+	if (is_local)
+		*is_local = player->member_index == session.game.local_member_index;
+	return 1;
+}
+
 /* the game's roster from the host's, in the session's parameters (K
 network_session_build_game_roster, @retail 0x6e720, which the host runs
 before the start: network_session_game_halo2.c): the machines in the
@@ -1680,11 +2046,30 @@ int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 
 int network_halo2_wait_for_game_in_lobby(struct network_halo2_game_roster *roster, void (*frame)(void *context), void *context)
 {
-	unsigned long start = system_milliseconds(), wait = SESSION_START_MILLISECONDS;
+	unsigned long start, wait = SESSION_START_MILLISECONDS;
 	char const *wait_text = getenv("HALO_H2_NET_WAIT");
 
 	if (wait_text && *wait_text && atol(wait_text) > 0)
 		wait = (unsigned long)atol(wait_text);
+again:
+	start = system_milliseconds();
+	/* (ours, HALO_H2_NET=menu) the menus until they host or join a party */
+	if (session.role == _session_role_idle)
+	{
+		if (!frame)
+			return 0;
+		while (session.role == _session_role_idle && system_milliseconds() - start < wait)
+		{
+			network_halo2_update();
+			frame(context);
+		}
+		if (session.role == _session_role_idle)
+		{
+			platform_log("halo2 net: FAILED: no party hosted or joined from the menus");
+			return 0;
+		}
+		start = system_milliseconds();
+	}
 	if (session.role == _session_role_host)
 	{
 		char const *players = getenv("HALO_H2_NET_PLAYERS");
@@ -1709,6 +2094,8 @@ int network_halo2_wait_for_game_in_lobby(struct network_halo2_game_roster *roste
 			else
 				Sleep(5);
 		}
+		if (!manager.launched && session.role == _session_role_idle)
+			goto again; /* (the menus' party left) */
 		if (!manager.launched)
 		{
 			if (ready_member_count() < session.players_to_start)
@@ -1732,6 +2119,8 @@ int network_halo2_wait_for_game_in_lobby(struct network_halo2_game_roster *roste
 			else
 				Sleep(5);
 		}
+		if (!(session.game_started && manager.launched) && session.role == _session_role_idle)
+			goto again; /* (the menus' party left) */
 		if (!(session.game_started && manager.launched))
 		{
 			platform_log("halo2 net: FAILED: the game did not start (%s)",
