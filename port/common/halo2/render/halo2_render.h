@@ -47,6 +47,9 @@ long render_model_halo2_draw_with_nodes(long render_model_index, real_matrix4x3 
 /* K object_compute_node_matrices without an animation: the default pose
 placed by world (the node count; 0 without a model) */
 long render_model_halo2_placed_nodes(long render_model_index, real_matrix4x3 const *world, real_matrix4x3 *nodes);
+/* an object's posed node matrices (the provider), else the default pose placed */
+long render_model_halo2_object_nodes(long object_index, long render_model_index, real_matrix4x3 const *world,
+	real_matrix4x3 *nodes);
 /* K the view queue's model entries: the parts of a model's shown sections
 at a detail level drawn with their passes for mode and variant (depth: no
 color, the first pass's program); the parts drawn */

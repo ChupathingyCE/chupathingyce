@@ -335,6 +335,12 @@ from the next frame): nothing is to be drawn with it then. bgfx only
 (d3d8_bgfx.inl) */
 BOOL D3DDevice_PortDepthAsColorBegin(float near_distance, float far_distance, BOOL sky_stencil);
 
+/* port: vertex programs made from now on undo their screen conversion with
+the viewport's own values, not the reserved c[-38] and c[-37], which Halo
+2's node matrices write over (nv2a_vsh.c); TRUE while Halo 2's renderer
+runs. Halo 1 never calls it */
+void D3DDevice_PortScreenRowsFromViewport(BOOL on);
+
 /* the January build's constant tables below: shared by every unit that
 includes this header (in C++, which gives a const object internal linkage
 by default, they must be declared extern to be shared) */

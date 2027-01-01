@@ -414,6 +414,16 @@ int nv2a_vertex_extra_output = 0;
 hands on as xWorldPosition the position its first world-to-clip row (c[-96]) is multiplied with, a temporary or an
 input. 0 everywhere else: the text is unchanged */
 int nv2a_world_output = 0;
+#ifdef HALO_HALO2
+/* (xdk_d3d8.h's D3DDevice_PortScreenRowsFromViewport) Halo 2's programs
+convert to the screen with rows of their own, c[-86] and c[-85], and use
+c[-46] up for node matrices, so a model section's third node writes over
+the reserved c[-38] and c[-37] that the undo at the end of a program
+reads. While set (the native Halo 2 renderer), the undo reads the
+viewport's own values from its uniforms instead: the numbers those two
+rows hold until something writes over them. Halo 1 never sets it */
+int nv2a_screen_rows_from_viewport = 0;
+#endif
 #endif
 
 char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instruction_count,
@@ -623,6 +633,29 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 			break;
 	}
 
+#ifdef HALO_HALO2
+	if (nv2a_screen_rows_from_viewport)
+	{
+		xgpu_text_append(&text,
+			"\t/* undo the screen-space conversion (the viewport's values, as c[-38] and c[-37]) */\n"
+			"\tvec3 scale = vec3(viewport_scale.x != 0.0 ? viewport_scale.x : 1.0,\n"
+			"\t\tviewport_scale.y != 0.0 ? viewport_scale.y : 1.0,\n"
+			"\t\tviewport_scale.z != 0.0 ? viewport_scale.z : 1.0);\n"
+			"\tvec4 position;\n"
+			"\tif (clip_captured)\n"
+			"\t\tposition = vec4(clip_position.xy + vec2(0.5 + screen_offset, 0.5) * clip_position.w / scale.xy,\n"
+			"\t\t\tviewport_scale.z != 0.0 ? clip_position.z : 0.0, clip_position.w);\n"
+			"\telse\n"
+			"\t{\n"
+			"\t\tvec3 ndc = (vec3(oPos.xy + vec2(0.5 + screen_offset, 0.5), oPos.z) - viewport_offset.xyz) / scale;\n"
+			"\t\tposition = vec4(ndc * oPos.w, oPos.w);\n"
+			"\t}\n"
+			"\tif (!(abs(position.w) > 0.0))\n"
+			"\t\tposition = vec4(0.0, 0.0, 0.0, -1.0);\n"
+			"\tgl_Position = position;\n");
+	}
+	else
+#endif
 	xgpu_text_append(&text,
 		"\t/* undo the screen-space conversion done with c[-38] and c[-37] */\n"
 		"\tvec3 scale = vec3(viewport_scale.x != 0.0 ? viewport_scale.x : 1.0,\n"

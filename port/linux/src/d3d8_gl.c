@@ -5484,6 +5484,18 @@ BOOL D3DDevice_PortDepthAsColorBegin(float near_distance, float far_distance, BO
 	return FALSE;
 }
 
+/* (xdk_d3d8.h) */
+void D3DDevice_PortScreenRowsFromViewport(BOOL on)
+{
+#ifdef HALO_HALO2
+	extern int nv2a_screen_rows_from_viewport;
+
+	nv2a_screen_rows_from_viewport = on ? 1 : 0;
+#else
+	(void)on;
+#endif
+}
+
 int xgpu_opensauce_model_supported(void)
 {
 #ifdef HALO_BGFX

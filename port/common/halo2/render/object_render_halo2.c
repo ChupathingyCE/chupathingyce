@@ -25,7 +25,8 @@ K/src/rendering/object_lighting_cache.cpp (object_lighting_for_drawing
 Not yet Kirk's:
 - scenery's baked vertex colors (the lightmap's object entries) aren't
   read;
-- the pose: the model's default pose placed by the object (no animation);
+- the pose: the provider's node matrices (object_nodes_halo2.h), the
+  model's default pose placed by the object where it has none;
 - the permutations: each region's first (no variants);
 - an object is found by its own cluster (K walks the cluster partitions
   and tests its sphere against the view volumes);
@@ -192,7 +193,7 @@ void object_render_halo2_draw(
 		matrix4x3_from_point_and_vectors(&world, &object->position, &object->forward, &object->up);
 		if (object->scale > 0.0f)
 			world.scale = object->scale;
-		if ((node_count = render_model_halo2_placed_nodes(model->render_model_index, &world, nodes)) <= 0)
+		if ((node_count = render_model_halo2_object_nodes(iterator.datum_index, model->render_model_index, &world, nodes)) <= 0)
 			continue;
 		/* K object_render_batch_setup: the distance scaled by the view's
 		field of view ratio (1 for the default view), up to level 4 */

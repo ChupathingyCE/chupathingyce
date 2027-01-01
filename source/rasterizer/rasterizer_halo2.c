@@ -124,6 +124,10 @@ boolean rasterizer_halo2_initialize(
 	D3DDevice_SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
 	if (!rasterizer_halo2_globals.frame_buffer_depth)
 		D3DDevice_GetDepthStencilSurface(&rasterizer_halo2_globals.frame_buffer_depth);
+	/* (ours) K's node matrices fill c[-46] up, over the rows our device
+	keeps its screen conversion in: the programs read the viewport's own
+	(xdk_d3d8.h) */
+	D3DDevice_PortScreenRowsFromViewport(TRUE);
 	rasterizer_halo2_globals.initialized = TRUE;
 	return TRUE;
 }
@@ -146,6 +150,7 @@ void rasterizer_halo2_dispose(
 		global_d3d_device = NULL;
 	}
 	rasterizer_halo2_globals.device_ours = FALSE;
+	D3DDevice_PortScreenRowsFromViewport(FALSE);
 	rasterizer_halo2_globals.initialized = FALSE;
 }
 
