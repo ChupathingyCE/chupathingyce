@@ -40,7 +40,7 @@ Settings (the environment, read when the transport starts):
   tests; by default random for each run);
 - HALO_H2_POR2_TRACE: a file that gets every frame sent and taken, in hex.
 
-SPDX-FileCopyrightText: 2026 Kirk Lazarus (kirklandsig), the por2 protocol
+SPDX-FileCopyrightText: 2026 kirklandsig (halo2-decompiled), the por2 protocol
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later

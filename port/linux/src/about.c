@@ -75,6 +75,7 @@ static const struct about_entry page[] =
 	{ _line_heading, "NOTICES" },
 	{ _line_text, "Dynamic Lighting, Dynamic Shadows and shared renderer optimisations by chestahh, originally developed for GulchCE." },
 	{ _line_text, "Based on work by goatbutt and the OpenH1 team, used under GPL-3.0 with their permission." },
+	{ _line_text, "Halo 2's PC wire (por2): kirklandsig's protocol, from his Halo 2 decompilation, used with credit." },
 	{ _line_text, "Xbox HRTF and reverb models: OpenH1, brought into GulchCE by chestahh." },
 	{ _line_text, "mOTA-lEV's OpenCE-Faber work is used under GPL-3.0 with his permission." },
 	{ _line_text, "Stencil shadows after V (Scarlet-Noble)'s Halo 2 Enhanced; shadow volume method after id Software's Doom 3 source (GPL)." },

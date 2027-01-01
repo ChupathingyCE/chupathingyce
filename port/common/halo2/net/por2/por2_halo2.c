@@ -13,7 +13,7 @@ rules a receiver keeps and the timings are his; the code and its tables
 are ours, and smaller (one card, no base chosen by itself, no worse-link
 settings). Each part cites where it comes from.
 
-SPDX-FileCopyrightText: 2026 Kirk Lazarus (kirklandsig), the por2 protocol
+SPDX-FileCopyrightText: 2026 kirklandsig (halo2-decompiled), the por2 protocol
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -1240,7 +1240,7 @@ int32_t por2_halo2_connect_status(uint32_t secure)
 }
 
 /* K XNetUnregisterInAddr: a close to a pending or connected peer; the
-address stays for other owners, idle */
+address stays, idle, for the game's other uses of it */
 int por2_halo2_unregister_secure(uint32_t secure)
 {
 	struct association *entry = por2.active ? find_secure(secure) : NULL;

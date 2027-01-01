@@ -32,7 +32,7 @@ Two uses:
 
 Nothing leaves 127.0.0.1.
 
-SPDX-FileCopyrightText: 2026 Kirk Lazarus (kirklandsig), the por2 protocol
+SPDX-FileCopyrightText: 2026 kirklandsig (halo2-decompiled), the por2 protocol
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
