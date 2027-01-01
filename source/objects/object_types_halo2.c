@@ -397,6 +397,20 @@ void object_halo2_dispatch_finish_creation(
 	object_halo2_create_variant_objects(object_index);
 }
 
+/* K object_dispatch_adjust_node_matrices (object_dispatch.cpp @retail
+0x109140): only the unit's (K g_object_type_unit: unit_adjust_node_matrices
+@retail 0x1130f0) */
+void object_halo2_dispatch_adjust_node_matrices(
+	long object_index,
+	long node_count,
+	real_matrix4x3 *nodes)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+
+	if (header && (header->type == _object_halo2_biped || header->type == _object_halo2_vehicle))
+		unit_animation_halo2_adjust_node_matrices(object_index, node_count, nodes);
+}
+
 void object_halo2_dispatch_adjust_node_orientations(
 	long object_index,
 	unsigned long const *node_mask,

@@ -532,3 +532,114 @@ def root_matrix(position, forward, up):
     left = [up[1] * forward[2] - forward[1] * up[2], forward[0] * up[2] - up[0] * forward[2],
             forward[1] * up[0] - forward[0] * up[1]]
     return [1.0] + list(forward) + left + list(up) + list(position)
+
+
+def invert(m):
+    """K matrix4x3_invert over [scale, forward, left, up, position]"""
+    if m[0] == 0.0:
+        return list(m)
+    x, y, z = -m[10], -m[11], -m[12]
+    scale = 1.0
+    if m[0] != 1.0:
+        scale = 1.0 / m[0]
+        x, y, z = x * scale, y * scale, z * scale
+    f, l, u = m[1:4], m[4:7], m[7:10]
+    forward, left, up = [f[0], l[0], u[0]], [f[1], l[1], u[1]], [f[2], l[2], u[2]]
+    position = [forward[0] * x + left[0] * y + up[0] * z, forward[1] * x + left[1] * y + up[1] * z,
+                forward[2] * x + left[2] * y + up[2] * z]
+    return [scale] + forward + left + up + position
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _unit(v):
+    length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) ** 0.5
+    return [c / length for c in v] if length >= 0.0001 else list(v)
+
+
+def two_bone_reach(target, end, root, mid):
+    """K two_bone_chain_reach_target (two_bone_chain.cpp @retail 0x120220),
+    in place over the four matrices"""
+    def d2(a, b):
+        return sum((a[10 + i] - b[10 + i]) ** 2 for i in range(3))
+    mid_root2, end_mid2, root_target2 = d2(mid, root), d2(end, mid), d2(root, target)
+    if not (mid_root2 > 0.0001 and end_mid2 > 0.0001 and root_target2 > 0.0001):
+        return
+    mid_root, end_mid, root_target = mid_root2 ** 0.5, end_mid2 ** 0.5, root_target2 ** 0.5
+    to_mid = [mid[10 + i] - root[10 + i] for i in range(3)]
+    direction = [(target[10 + i] - root[10 + i]) / root_target for i in range(3)]
+    normal = _unit(_cross(direction, to_mid))
+    bend = _cross(normal, direction)
+    limit = (end_mid + mid_root) * 0.98
+    if root_target > limit:
+        target[10:13] = [limit * direction[i] + root[10 + i] for i in range(3)]
+        root_target = limit
+    along = (root_target * root_target + mid_root * mid_root - end_mid * end_mid) / (root_target * 2.0)
+    remaining = root_target - along
+    h2 = mid_root * mid_root - along * along
+    height = h2 ** 0.5 if h2 >= 0.0001 else 0.0
+    for bone, length, sign in ((root, along, 1.0), (mid, remaining, -1.0)):
+        forward = _unit([length * direction[i] + sign * bend[i] * height for i in range(3)])
+        up = _unit(_cross(forward, bone[4:7]))
+        bone[1:4], bone[7:10], bone[4:7] = forward, up, _cross(up, forward)
+        if bone is root:
+            new_mid = [root[10 + i] + forward[i] * mid_root for i in range(3)]
+    mid[10:13] = new_mid
+    end[:] = list(target)
+
+
+def reach_marker_target(nodes, parents, node, marker, target, weight):
+    """K render_model_reach_marker_target (@retail 0x1d90e0): nodes (world
+    matrices) and parents (each node's parent, NONE -1) in place; the
+    node's descendants take its change (K render_model_build_child_node_matrices)"""
+    parent = parents[node]
+    if parent < 0 or parents[parent] < 0:
+        return
+    grandparent = parents[parent]
+    goal = multiply(target, invert(marker))
+    inverse = invert(nodes[node])
+    if not abs(weight - 1.0) < 0.0001:
+        goal[10:13] = [nodes[node][10 + i] * (1.0 - weight) + goal[10 + i] * weight for i in range(3)]
+    two_bone_reach(goal, nodes[node], nodes[grandparent], nodes[parent])
+    delta = multiply(nodes[node], inverse)
+
+    def descendants(of):
+        for child in range(len(nodes)):
+            if parents[child] == of:
+                yield child
+                yield from descendants(child)
+    for child in list(descendants(node)):
+        nodes[child] = multiply(delta, nodes[child])
+
+
+def graph_pairs(src, graph, mode, weapon_class=None):
+    """K animation_graph_next_mode_pair (@retail 0x1dcf20), or with a class K
+    animation_graph_next_weapon_pair (@retail 0x1dcfa0): the marker pairs
+    (marker name, target name) as the iterator gives them"""
+    import struct as st
+    s, address = src.tags[("jmad", graph)]
+
+    def entries(count, at):
+        return {st.unpack_from("<I", s.read(at + 0x14 * e, 4))[0]: s.read(at + 0x14 * e, 0x14) for e in range(count)}
+    modes = entries(*st.unpack_from("<iI", s.read(address + 0x34, 8)))
+    any_id = next((k for k in modes if src.string(k) == "any"), None)
+    if weapon_class is None:
+        steps = [modes.get(mode), modes.get(any_id)]
+    else:
+        steps = []
+        for m, c in ((mode, weapon_class), (mode, any_id), (any_id, weapon_class), (any_id, any_id)):
+            entry = modes.get(m)
+            steps.append(entries(*st.unpack_from("<iI", entry, 4)).get(c) if entry else None)
+    out, index = [], 0
+    for entry in steps:
+        if entry is None:
+            index = 0
+            continue
+        count, at = st.unpack_from("<iI", entry, 0xC)
+        while index < count:
+            out.append(st.unpack_from("<II", s.read(at + 8 * index, 8)))
+            index += 1
+    return out
+

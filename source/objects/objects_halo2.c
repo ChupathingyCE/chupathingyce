@@ -781,6 +781,9 @@ long object_halo2_new(
 	object->rigid_body_flags |= 1U << _object_halo2_physics_active_bit;
 	if (objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
 		object_halo2_add_to_clusters(result);
+	/* K object_creation.cpp:328: the finished pose adjusted (K
+	object_adjust_node_matrices) before the wake */
+	object_halo2_adjust_node_matrices(result);
 	object_halo2_wake(result);
 	/* K object_creation.cpp:334: the types finish the object in the
 	world (K object_dispatch_finish_creation @retail 0x108b80: the
@@ -1579,6 +1582,8 @@ static void object_halo2_update_after_physics(
 		object_halo2_nodes_build_from_pose(object_index);
 	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
 		object_halo2_update_after_physics(child);
+	/* K: after the children, the types adjust the built matrices */
+	object_halo2_adjust_node_matrices(object_index);
 }
 
 /* K objects_update_after_physics (object_lifecycle.cpp) */

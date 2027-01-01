@@ -39,6 +39,11 @@ s_model_tag_view.deferred_node_mask: fingers and the like) keep their
 default pose here until object_halo2_nodes_complete_for_rendering */
 real_matrix4x3 const *object_halo2_node_matrices_get(long object_index, long *count);
 
+/* K object_nodes_get: the matrices to write */
+real_matrix4x3 *object_halo2_nodes_get(long object_index, long *count);
+/* K object_adjust_node_matrices (@retail 0xbe1d0) */
+void object_halo2_adjust_node_matrices(long object_index);
+
 /* K object_nodes_build_from_pose (@retail 0xbd090) */
 void object_halo2_nodes_build_from_pose(long object_index);
 /* K object_refresh_nodes_and_bounds (object_memory_and_update.cpp @retail

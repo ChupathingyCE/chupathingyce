@@ -162,8 +162,10 @@ def node_trace(tmp_path, name, ticks, extra=None, mcc=False):
             channels = [(int(v[1 + 5 * c]), int(v[2 + 5 * c]), int(v[3 + 5 * c], 16), float.fromhex(v[4 + 5 * c]),
                          float.fromhex(v[5 + 5 * c])) for c in range(3)]
             assert v[16] == "dual" and v[21] == "grip" and v[26] == "fade", lines[at]
+            assert v[31] == "mode" and v[33] == "class", lines[at]
             overlays = {"channels": channels, "dual": (int(v[18]), int(v[20])), "grip": (int(v[23]), int(v[25])),
-                        "grip_graphs": (int(v[22]), int(v[24])), "fade_grip": tuple(int(x) for x in v[27:31])}
+                        "grip_graphs": (int(v[22]), int(v[24])), "fade_grip": tuple(int(x) for x in v[27:31]),
+                        "mode": int(v[32], 16), "class": int(v[34], 16)}
             at += 1
         tints = None
         if lines[at].startswith("tints"):
@@ -276,7 +278,7 @@ def aim_overlays(row, clips, screens):
 
 
 def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None, previous=None, keep=None,
-                      grips=(), rendered=False):
+                      grips=(), rendered=False, reach=True):
     """The node matrices Kirk's math gives (K object_nodes_build_from_pose over
     object_sample_animation_pose) for a biped in its base clip, or its
     default pose (posed False), from the map's tags by the reference; with
@@ -287,7 +289,8 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
     traced one if None), by the row's counter. The model's deferred nodes
     (fingers) keep the default pose unless rendered, when they are sampled
     the same way over the rest (K object_nodes_complete_for_rendering).
-    keep, a list, receives the pose."""
+    keep, a list, receives the pose. With a held weapon the hand reaches
+    for it (hand_reach, K unit_adjust_node_matrices) unless reach is False."""
     import halo2_animation_reference as ref
     import struct as st
     s, address = src.tags[("mode", row["render"])]
@@ -344,14 +347,55 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
         head = pose[:limit]
         sample(head, mask)
         pose[:limit] = head
+        built = [list(n) for n in pose]
         if rendered and mask is not None:
             sample(pose, deferred)
     if keep is not None:
         keep[:] = [[list(n[0]), list(n[1]), n[2]] for n in pose]
-    out = [ref.multiply(ref.root_matrix(row["at"], row["forward"], row["up"]), ref.matrix(pose[0]))]
+    if not posed or not reach or not row.get("overlays") or not row.get("held"):
+        built = pose
+    out = [ref.multiply(ref.root_matrix(row["at"], row["forward"], row["up"]), ref.matrix(built[0]))]
     for n in range(1, count):
-        out.append(ref.multiply(out[nodes[n][0]], ref.matrix(pose[n])))
+        out.append(ref.multiply(out[nodes[n][0]], ref.matrix(built[n])))
+    if built is not pose:
+        # the hand's reach for the held weapon (K unit_adjust_node_matrices),
+        # over the nodes built with the deferred ones in their default pose;
+        # then the renderer's deferred nodes, sampled under the moved limbs
+        hand_reach(src, row, out, [parent for parent, _, _ in nodes])
+        for n in range(1, count):
+            if rendered and deferred[n]:
+                out[n] = ref.multiply(out[nodes[n][0]], ref.matrix(pose[n]))
     return out
+
+
+LOCKOUT_SMG = "objects\\weapons\\rifle\\smg\\smg"
+
+
+def hand_reach(src, row, out, parents):
+    """K unit_adjust_node_matrices' weapon hold for a traced row, in place:
+    by the grip fade's weight, each of the graph's weapon pairs for the
+    row's mode and class (K animation_graph_next_weapon_pair) whose marker
+    is on the unit and whose target is on the held weapon bends the
+    marker's node to it (K unit_animation_pull_limbs_to_object); a node
+    takes the first such pair"""
+    import halo2_animation_reference as ref
+    weight = ref.blend_weight(*row["overlays"]["fade_grip"][:3])
+    if not row["overlays"]["fade_grip"][1] or abs(weight) < 0.0001:
+        return
+    weapon = row["held"]
+    weapon_render = LOCKOUT_SMG  # (the one weapon these rows hold)
+    claimed = set()
+    for marker_name, target_name in ref.graph_pairs(src, row["graph"], row["overlays"]["mode"], row["overlays"]["class"]):
+        if marker_name in (0, 0xFFFFFFFF) or target_name in (0, 0xFFFFFFFF):
+            continue
+        markers = render_model_markers(src, row["render"], src.string(marker_name))
+        targets = render_model_markers(src, weapon_render, src.string(target_name))
+        if not markers or markers[0][0] in claimed or not targets:
+            continue
+        (node, at, rotation), (target_node, target_at, target_rotation) = markers[0], targets[0]
+        target = ref.multiply(weapon["matrices"][target_node], ref.matrix([target_rotation, target_at, 1.0]))
+        ref.reach_marker_target(out, parents, node, ref.matrix([rotation, at, 1.0]), target, weight)
+        claimed.add(node)
 
 
 def test_lockout_biped_node_matrices(tmp_path):
@@ -627,14 +671,44 @@ def test_lockout_player_colors(tmp_path):
 
 # ---------- the grips (source/units/unit_animation_halo2.c)
 
+def graph_mode_ids(src, graph):
+    """a graph's mode names (K s_graph_tag modes)"""
+    import struct as st
+    s, address = src.tags[("jmad", graph)]
+    count, at = st.unpack_from("<iI", s.read(address + 0x34, 8))
+    return [st.unpack_from("<I", s.read(at + 0x14 * m, 4))[0] for m in range(count)]
+
+
+def graph_class_ids(src, graph, mode):
+    """a graph mode's weapon class names"""
+    import struct as st
+    s, address = src.tags[("jmad", graph)]
+    count, at = st.unpack_from("<iI", s.read(address + 0x34, 8))
+    for m in range(count):
+        entry = s.read(at + 0x14 * m, 0x14)
+        if src.string(st.unpack_from("<I", entry, 0)[0]) == mode:
+            classes, classes_at = st.unpack_from("<iI", entry, 4)
+            return [st.unpack_from("<I", s.read(classes_at + 0x14 * c, 4))[0] for c in range(classes)]
+    return []
+
+
 def test_lockout_player_grips_the_smg(tmp_path):
     """Lockout's player aims up and down with the SMG, traced as the renderer
     sees its nodes (HALO_H2_ENGINE_NODE_TRACE_RENDERED: the deferred nodes
     completed, K object_nodes_complete_for_rendering). K
     unit_adjust_node_orientations' grip, combat:rifle:smg:grip (K
     unit_animation_find_overlays), poses the fingers over the idle and the
-    aim; every node of every tick is the reference's rebuild, and without the
-    grip the fingers would be elsewhere. Two runs are the same."""
+    aim. Then the hand's reach (K unit_adjust_node_matrices @retail
+    0x1130f0): the grip's fade counts up over 0.267 seconds (K
+    animation_blend_counter_set, smoothstep), and the graph's weapon pairs
+    (combat:rifle's left_hand to left_hand_mc, which the SMG lacks, then
+    any:any's left_hand to left_hand) bend the left arm by the fade's weight
+    until the hand's marker is the SMG's (K unit_animation_pull_limbs_to_object,
+    render_model_reach_marker_target, two_bone_chain_reach_target). Every
+    node of every tick is the reference's rebuild; without the grip the
+    fingers would be elsewhere, and without the reach the left hand would.
+    Two runs are the same."""
+    import halo2_animation_reference as ref
     import test_halo2_animation as clips_reader
     from tag_diff import H2Xbox
     import struct as st
@@ -649,24 +723,51 @@ def test_lockout_player_grips_the_smg(tmp_path):
     # no dual poses, no overlay channel playing, the grip on the graph's own clip
     assert all(r["overlays"]["dual"] == (-1, -1) and r["overlays"]["grip_graphs"][0] == -1 for r in rows)
     assert all(c[0] == -1 for r in rows for c in r["overlays"]["channels"])
-    # (the hand's reach, K unit_adjust_node_matrices, sets the grip's fade: not here yet)
-    assert all(r["overlays"]["fade_grip"][1] == 0 for r in rows)
+    # the grip's fade: in over 0.267 seconds (8 ticks, one less stored), counting up, smoothstep
+    fades = [r["overlays"]["fade_grip"] for r in rows]
+    assert all(f[1] == 7 and f[2] == 1 and f[3] & 1 for f in fades), fades
+    assert all(b[0] == min(a[0] + 1, 7) for a, b in zip(fades, fades[1:])), fades
+    assert fades[0][0] < 7 and fades[-1] == (7, 7, 1, 3)
     wanted = {row["base"][1], row["raised"][1], row["lowered"][1], row["looking"][1], grip}
     clips = {c[1]: c for c in clips_reader.clips(src, folder, True, "lockout") if c[0] == row["graph"] and c[1] in wanted}
     assert strings.string(st.unpack_from("<I", clips[grip][2], 0)[0]) == "combat:rifle:smg:grip"
     screens = blend_screens(src, row["graph"])
-    fingers = 0
+    # the pairs as K's iterator gives them, and the markers they name
+    smg = LOCKOUT_SMG
+    mode, weapon_class = [next(k for k in ids if strings.string(k) == name) for ids, name in
+                          ((graph_mode_ids(src, row["graph"]), "combat"),
+                           (graph_class_ids(src, row["graph"], "combat"), "rifle"))]
+    pairs = [(strings.string(a), strings.string(b)) for a, b in ref.graph_pairs(src, row["graph"], mode, weapon_class)]
+    assert pairs[:2] == [("left_hand", "left_hand_mc"), ("left_hand", "left_hand")], pairs
+    assert render_model_markers(src, smg, "left_hand_mc") == []
+    (hand_node, hand_at, hand_rotation), = render_model_markers(src, row["render"], "left_hand")
+    (smg_node, smg_at, smg_rotation), = render_model_markers(src, smg, "left_hand")
+    hand_marker = ref.matrix([hand_rotation, hand_at, 1.0])
+    fingers = reached = 0
     for row in rows:
         assert row["overlays"]["grip"][0] == grip
+        assert (strings.string(row["overlays"]["mode"]), strings.string(row["overlays"]["class"])) == ("combat", "rifle")
         overlays = aim_overlays(row, clips, screens)
-        expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays, grips=[clips[grip]],
-                                     rendered=True)
+        weight = ref.blend_weight(*row["overlays"]["fade_grip"][:3])
+        target = ref.multiply(row["held"]["matrices"][smg_node], ref.matrix([smg_rotation, smg_at, 1.0]))
+
+        def rebuilt(grips, reach=True):
+            return expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays, grips=grips,
+                                     rendered=True, reach=reach)
+        expected = rebuilt([clips[grip]])
         for node, (have, want) in enumerate(zip(row["matrices"], expected)):
             assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
-        bare = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays, rendered=True)
+        bare = rebuilt([])
         if max(abs(h - w) for have, want in zip(row["matrices"], bare) for h, w in zip(have, want)) > 0.01:
             fingers += 1
-    assert fingers == len(rows)
+        unreached = rebuilt([clips[grip]], reach=False)
+        assert max(abs(h - w) for h, w in zip(row["matrices"][hand_node][10:], unreached[hand_node][10:])) > 0.001
+        # at full weight the hand's marker is the SMG's, axes and place
+        if weight == 1.0:
+            placed = ref.multiply(row["matrices"][hand_node], hand_marker)
+            assert all(abs(h - w) <= 1e-3 for h, w in zip(placed[1:], target[1:])), (row["tick"], placed, target)
+            reached += 1
+    assert fingers == len(rows) and reached >= len(rows) - 8
 
 
 # ---------- the action overlays (source/units/unit_animation_halo2.c, units_halo2.c)
