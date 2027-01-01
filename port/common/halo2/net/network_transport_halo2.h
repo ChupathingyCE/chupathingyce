@@ -92,6 +92,8 @@ void network_transport_halo2_stop(void);
 /* this machine's address as Halo 2 sees it (the lab's, else 0: any) */
 uint32_t network_transport_halo2_local_address(void);
 int network_transport_halo2_lab_index(void);
+/* (ours) HALO_H2_NET_LAB_LOSS: the packets the lab lost so far */
+int32_t network_transport_halo2_lab_dropped(void);
 
 void network_transport_halo2_endpoint_initialize(struct network_halo2_endpoint *endpoint, int16_t type);
 int network_transport_halo2_endpoint_open_at_local_address(struct network_halo2_endpoint *endpoint,

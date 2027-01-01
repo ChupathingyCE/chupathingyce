@@ -6,7 +6,8 @@
 for tools/test_halo2_net.py's byte-for-byte check: `long` spelled `int` (the
 Xbox's 32 bits), the layout checks and the x87 rounding replaced, and the
 pieces of three files whose rest reaches XNet, Live or the game's tables
-cut out (PIECES). Kirk's own code is not changed otherwise.
+cut out (PIECES), and the streams (STREAM_SOURCES) in a folder of their
+own. Kirk's own code is not changed otherwise.
 
 Usage: prepare_kirk.py KIRK OUT    (prints the include folders, one a line)
 """
@@ -28,6 +29,13 @@ SOURCES = [
     "src/players/player_configuration_checks.cpp",
     "src/network/simulation/simulation_update_encoding.cpp",
 ]
+# the streams, for stream_lab (their own folder: the codec check links
+# without them)
+STREAM_SOURCES = [
+    "src/network/network_streams.cpp",
+    "src/network/sequence_window.cpp",
+    "src/base/crc.cpp",
+]
 # the pieces cut from files whose rest reaches the platform, Live or the
 # game's tables: (file, output, includes, [(first line, a function whose end
 # ends the piece)])
@@ -47,6 +55,10 @@ PIECES = [
       "real_math_types.h", "player_control_gamepad_input.h"],
      [("/* Limits of an action and the flags in s_player_action::flags.", None),
       ("// Clears the interaction kind, seat or weapon flags, and object index together.", "bool player_action_input_has_valid_values(")]),
+    # a flag written (@retail 0x194830), which the acknowledgement stream calls
+    ("src/base/bitstream_vectors.cpp", "kirk_write_flag.cpp",
+     ["base_definitions.h", "bitstream.h", "bitstream_vectors.h"],
+     [("// @retail 0x194830", "void bitstream_write_flag(")]),
     # the machine list (@retail 0x87c00, 0x87c80)
     ("src/network/simulation/simulation_position_encoding.cpp", "kirk_machine_list.cpp",
      ["base_definitions.h", "bitstream.h", "simulation_position_encoding.h", "simulation_world_and_updates.h",
@@ -94,6 +106,9 @@ def main():
         text = path.read_text()
         if X87_ROUND[0] in text:
             path.write_text(text.replace(X87_ROUND[0], X87_ROUND[1]))
+    (out / "streams").mkdir(parents=True)
+    for source in STREAM_SOURCES:
+        (out / "streams" / Path(source).name).write_text(rewrite((kirk / source).read_text(errors="replace")))
     for source, name, headers, marks in PIECES:
         lines = rewrite((kirk / source).read_text(errors="replace")).split("\n")
         pieces = []
