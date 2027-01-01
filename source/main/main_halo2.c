@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
+#include "game/players_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -192,8 +193,10 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "game_time_globals_allocate", main_halo2_game_time_allocate, NULL,
 		main_halo2_game_time_initialize, main_halo2_game_time_stop },
 	{ "game_allegiance_globals_allocate", main_halo2_game_allegiance_globals_allocate },
-	{ "players_allocate_state", main_halo2_players_allocate_state, main_halo2_storage_dispose },
-	{ "player_control_allocate_globals", main_halo2_player_control_allocate_globals },
+	{ "players_allocate_state", main_halo2_players_allocate_state, main_halo2_storage_dispose,
+		players_halo2_map_begin, players_halo2_map_end },
+	{ "player_control_allocate_globals", main_halo2_player_control_allocate_globals, NULL,
+		player_control_halo2_reset_users },
 	{ "player_hint_state_initialize", main_halo2_player_hint_state_initialize },
 	{ "game_engine_state_allocate", main_halo2_game_engine_state_allocate },
 	{ "simulation_initialize" },
@@ -624,6 +627,7 @@ boolean main_halo2_map_load(
 	main_halo2_globals.map_loaded = TRUE;
 	main_halo2_game_map_begin(options);
 	object_placement_halo2_spawn_map_objects(FALSE);
+	players_halo2_add_from_options();
 	if (!main_halo2_structure_change(options->starting_bsp_index))
 	{
 		char reason[sizeof(main_halo2_globals.error)];
@@ -694,7 +698,8 @@ static void main_halo2_game_clusters_update(
 }
 
 /* K game_loop_tick (@retail 0x137fe0) and game_loop_tick_update, the parts
-that exist: the player's spawn (K players_update_spawns_and_actions), the
+that exist: the players' spawns and actions (K
+players_update_spawns_and_actions), the
 map items (K game_engine_tick_gameplay), the clusters, the physics step and
 the objects' motion after it, the clock */
 void main_halo2_game_tick(
@@ -702,7 +707,7 @@ void main_halo2_game_tick(
 {
 	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
 		return;
-	game_engine_items_halo2_spawn_player();
+	players_halo2_tick();
 	game_engine_items_halo2_update();
 	/* K game_loop_tick_update (game_loop.cpp): the scripts after the game
 	engine's gameplay tick and before the clusters and objects */
@@ -851,6 +856,14 @@ boolean main_halo2_run_from_environment(
 		else if (type == 2)
 			options.game_mode = _main_halo2_game_mode_main_menu;
 	}
+	/* (the lobby's one local player, K game_add_players_from_options's
+	record; HALO_H2_ENGINE_INPUT names its scripted controls) */
+	{
+		static signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT] = { 0, 0, 0, 0 };
+
+		players_halo2_options_add_local_player(&options, NONE, colors);
+		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
+	}
 	if (!main_halo2_map_load(&options, map_file))
 	{
 		main_halo2_log("halo2 engine: FAILED: %s", main_halo2_error());
@@ -950,7 +963,9 @@ boolean main_halo2_run_from_environment(
 	main_halo2_log_physics("end");
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
 		main_halo2_log_items("end");
+	players_halo2_describe("end", main_halo2_log);
 	game_engine_items_halo2_stop();
+	players_halo2_input_close();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
 		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
 	hs_halo2_log_state(main_halo2_log);

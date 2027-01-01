@@ -16,6 +16,7 @@ Each function cites its original in Kirk's Halo 2 decomp
 K/src/game_rules/game_engine_shared_rules.cpp,
 K/src/game_rules/multiplayer_starting_weapons.cpp,
 K/src/players/player_lifecycle.cpp, K/src/players/player_spawn_influences.cpp.
+The player's spawn itself is in players_halo2.c.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -30,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "objects/object_placement_halo2.h"
 #include "main/main_halo2.h"
+#include "game/players_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
@@ -119,7 +121,6 @@ static struct
 	struct netgame_entry_halo2 entries[GAME_ENGINE_HALO2_NETGAME_PLACEMENT_COUNT];
 	long player_unit_index;
 	short player_location_index;
-	short player_spawn_count;
 } game_engine_items_halo2;
 
 /* ---------- private code */
@@ -291,27 +292,36 @@ static void game_engine_items_halo2_create(
 	}
 }
 
-/* K player_get_representation (player_lifecycle.cpp): a multiplayer game's
-player model is the globals' multiplayer one */
-static long game_engine_items_halo2_player_unit_tag(
+/* K player_get_representation (player_lifecycle.cpp @retail 0x14f040):
+the model clamped, a multiplayer game's two campaign models swapped for
+the multiplayer ones */
+void game_engine_items_halo2_player_representation(
+	long model,
+	long *unit_tag_index,
 	long *model_variant)
 {
 	struct globals_halo2 *globals = globals_halo2_get();
-	long index = PLAYER_HALO2_CAMPAIGN_STANDARD_HUD;
+	struct main_halo2_current_game *game = main_halo2_current_game();
+	long count = globals ? globals->player_representations.count : 0;
+	long index = model < 0 ? 0 : (model > count - 1 ? count - 1 : model);
 	unsigned char const *representation;
 
+	*unit_tag_index = NONE;
 	*model_variant = NONE;
-	if (!globals || globals->player_representations.count <= 0)
-		return NONE;
-	if (index == PLAYER_HALO2_CAMPAIGN_STANDARD_HUD)
-		index = PLAYER_HALO2_MULTIPLAYER_STANDARD_HUD;
-	if (index >= globals->player_representations.count)
-		return NONE;
+	if (game && game->options.game_mode == _main_halo2_game_mode_multiplayer)
+	{
+		if (index == PLAYER_HALO2_CAMPAIGN_STANDARD_HUD)
+			index = PLAYER_HALO2_MULTIPLAYER_STANDARD_HUD;
+		else if (index == PLAYER_HALO2_CAMPAIGN_ALTERNATE_HUD)
+			index = PLAYER_HALO2_MULTIPLAYER_ALTERNATE_HUD;
+	}
+	if (!globals || index < 0 || index >= count)
+		return;
 	representation = tag_block_halo2_element(&globals->player_representations, index, PLAYER_HALO2_REPRESENTATION_SIZE);
 	if (!representation)
-		return NONE;
+		return;
+	*unit_tag_index = *(long const *)(representation + PLAYER_HALO2_REPRESENTATION_SPAWN_TAG_OFFSET);
 	*model_variant = *(long const *)(representation + PLAYER_HALO2_REPRESENTATION_SPAWN_TAG_OFFSET + 4);
-	return *(long const *)(representation + PLAYER_HALO2_REPRESENTATION_SPAWN_TAG_OFFSET);
 }
 
 /* the spawn globals' random weight (K spawn_point_score: the mulg tag's
@@ -340,25 +350,29 @@ static real game_engine_items_halo2_spawn_random_weight(
 	return constants ? constants[0] : 0.0f;
 }
 
-/* K player_choose_spawn_location (@retail 0x14ef00), deterministic: the
-best score above -1000. Each point's score is its influences' weight plus a
-random share of the spawn globals' random weight (K spawn_point_score
-@retail 0x23ba90); one player alone has no influences. (The room test,
-K spawn_point_has_room, needs the seam's shape queries) */
-static short game_engine_items_halo2_choose_spawn_location(
-	void)
+/* ---------- public code */
+
+/* K player_choose_spawn_location (player_lifecycle.cpp @retail 0x14ef00),
+deterministic: the best score above -1000. Each point's score is its
+influences' weight plus a random share of the spawn globals' random weight
+(K spawn_point_score @retail 0x23ba90); one player alone has no
+influences. The seed is (1 << the player's slot) ^ the game's id halves,
+plus the player's spawn count (the headless game's id is zero). (The room
+test, K spawn_point_has_room, needs the seam's shape queries) */
+short game_engine_items_halo2_choose_spawn_location(
+	long player_index)
 {
 	struct scenario_halo2 *scenario = scenario_halo2_get();
+	struct player_halo2 *player = player_halo2_get(player_index);
 	real best = GAME_ENGINE_HALO2_SPAWN_SCORE_FLOOR;
 	real random_weight = game_engine_items_halo2_spawn_random_weight();
-	/* (1 << player slot) ^ the game's id halves, then the spawn count; the
-	headless game's id is zero */
-	unsigned long seed = (1UL << 0) + (unsigned long)game_engine_items_halo2.player_spawn_count;
+	unsigned long seed;
 	short result = NONE;
 	short index;
 
-	if (!scenario)
+	if (!scenario || !player)
 		return NONE;
+	seed = (1UL << (player_index & 0xFFFF)) + (unsigned long)(unsigned short)player->spawn_count;
 	for (index = 0; index < scenario->starting_locations.count; index++)
 	{
 		real score = random_weight * ((real)game_engine_items_halo2_random(&seed) * GAME_ENGINE_HALO2_RANDOM_FRACTION_SCALE);
@@ -370,11 +384,9 @@ static short game_engine_items_halo2_choose_spawn_location(
 		}
 	}
 	if (result != NONE)
-		game_engine_items_halo2.player_spawn_count++;
+		player->spawn_count++;
 	return result;
 }
-
-/* ---------- public code */
 
 /* K game_engine_clear_map_item_entries (@retail 0xace0) and
 game_engine_restart_map_items (@retail 0x15ad30): the placements try to
@@ -460,41 +472,22 @@ void game_engine_items_halo2_update(
 	}
 }
 
-/* K player_spawn_unit (@retail 0x14f2e0), a new unit for the one player:
-the globals' multiplayer model at the chosen start, facing its yaw.
-(The player's record, colors, emblem, team, starting equipment and the
-simulation come with the players) */
-long game_engine_items_halo2_spawn_player(
+/* (ours, for the log) the start and unit of player 0's last spawn */
+void game_engine_items_halo2_player_spawned(
+	long player_index,
+	short location_index,
+	long unit_index)
+{
+	if ((player_index & 0xFFFF) != 0)
+		return;
+	game_engine_items_halo2.player_location_index = location_index;
+	game_engine_items_halo2.player_unit_index = unit_index;
+}
+
+boolean game_engine_items_halo2_started(
 	void)
 {
-	struct scenario_halo2 *scenario = scenario_halo2_get();
-	struct object_halo2_placement creation;
-	struct scenario_starting_location_halo2 const *location;
-	long tag_index, variant;
-	short location_index;
-
-	if (!game_engine_items_halo2.started)
-		return NONE;
-	if (!scenario || game_engine_items_halo2.player_unit_index != NONE)
-		return game_engine_items_halo2.player_unit_index;
-	tag_index = game_engine_items_halo2_player_unit_tag(&variant);
-	location_index = game_engine_items_halo2_choose_spawn_location();
-	if (location_index == NONE || tag_index == NONE)
-		return NONE;
-	location = TAG_BLOCK_HALO2_GET(&scenario->starting_locations, location_index, struct scenario_starting_location_halo2);
-	object_halo2_placement_set_defaults(&creation, tag_index);
-	creation.model_variant_override = variant;
-	creation.position = location->position;
-	creation.forward.i = (real)cos(location->yaw);
-	creation.forward.j = (real)sin(location->yaw);
-	creation.forward.k = 0.0f;
-	creation.up.i = 0.0f;
-	creation.up.j = 0.0f;
-	creation.up.k = 1.0f;
-	creation.owner_player_index = 0;
-	game_engine_items_halo2.player_unit_index = object_halo2_new(&creation);
-	game_engine_items_halo2.player_location_index = location_index;
-	return game_engine_items_halo2.player_unit_index;
+	return game_engine_items_halo2.started;
 }
 
 void game_engine_items_halo2_statistics(

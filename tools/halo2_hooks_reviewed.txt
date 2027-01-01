@@ -340,6 +340,7 @@ source/game/players.c f1dee2d9e1acbff7
 source/game/players.c f4a7c26fb3a1a616
 source/game/players.c f555df8f7b1e573f
 source/hs/cinematics_halo2.c f1dee2d9e1acbff7
+source/game/players_halo2.c f1dee2d9e1acbff7
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
 source/hs/hs.c 8aae152f6af870e5
@@ -956,6 +957,7 @@ source/units/bipeds.c f1dee2d9e1acbff7
 source/units/bipeds.c f76ac109e61a4571
 source/units/bipeds.c f7ee6396f8be3eba
 source/units/bipeds.c fc378ddb84186f89
+source/units/bipeds_halo2.c f1dee2d9e1acbff7
 source/units/unit_dialogue.c 1be8313e722cc814
 source/units/unit_dialogue.c 1f9ba2ba44f8fca0
 source/units/unit_dialogue.c afde73b875998c2a
@@ -1040,6 +1042,7 @@ source/units/units.c ee67e2fcc910bb9e
 source/units/units.c f1dee2d9e1acbff7
 source/units/units.c fa7e744d40c1414d
 source/units/units.c fc88089f1b02eab4
+source/units/units_halo2.c f1dee2d9e1acbff7
 source/units/vehicles.c 053a0985843b818d
 source/units/vehicles.c 07f185794bee7370
 source/units/vehicles.c 22407bf01d2a49ca
