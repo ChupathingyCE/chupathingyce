@@ -42,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../definitions/globals_definitions_halo2.h"
 #include "halo2_render.h"
 #include "shader_animations_halo2.h"
+#include "../mcc/halo2_mcc.h"
 #include <xdk_d3d8.h>
 
 #include <math.h>
@@ -125,6 +126,385 @@ static boolean shaders_halo2_debug_pass(
 	return focus == NONE || (unsigned long)focus == pass_tag;
 }
 
+static boolean shaders_halo2_first_sight(unsigned long key);
+
+/* ---------- (ours) MCC's maps: what the Xbox engine has no data for
+
+An MCC map's passes keep Kirk's tables, bindings, fixed values and render
+states, but in place of the Xbox's NV2A vertex microcode and combiner
+program they hold Direct3D 11 bytecode, which is MCC's own shader code and
+is never read here (render/README.md). So on an MCC map the two programs
+of a pass are ours, made from what the pass itself says:
+- the vertex program (NV2A microcode written here, for our device to
+  translate as it does the Xbox's): the position through Kirk's view
+  constants (c[-96..-93], then the screen conversion with c[-86] and
+  c[-85], as the Xbox's programs end); a stage that samples a material
+  bitmap gets the texture coordinate times the pass's vertex value slot of
+  its stage (stage 0's from the vertex, the others' from stage 0's, the way
+  the Xbox's lightmap_perpixel_tex lays them out), a stage that samples the
+  lightmap gets the lightmap coordinate, one that samples the offscreen
+  target (Kirk's texture accumulation: the offscreen stage's passes draw
+  the material's bitmaps there) its pixel, projected;
+- the pixel program, by what the bindings sample (no table per template
+  needed so far): in a pass without the lightmap or the offscreen target,
+  the first material bitmap's texel, times each further one's times two,
+  alpha the first's (a slot the material leaves empty skipped); in one with
+  them, the offscreen target's texel times the lightmap's times two, its
+  material bitmaps (the bump maps) left out. No bump, environment,
+  self-illumination or specular term yet;
+- the streams as MCC stores them: its own layout numbers (below), read off
+  the strides and the same sections' Xbox streams;
+- the render states: Direct3D 9's numbers and values, set as our device's;
+- the samplers: MCC's bytes (the address modes at 3..5).
+Nothing of this is read from an Xbox map. */
+
+enum
+{
+	SHADER_MCC_HALO2_VARIANT_SIZE = 0x184,
+	SHADER_MCC_HALO2_SOURCE_NONE = 0,
+	SHADER_MCC_HALO2_SOURCE_TEXCOORD,
+	SHADER_MCC_HALO2_SOURCE_LIGHTMAP,
+	SHADER_MCC_HALO2_SOURCE_SCREEN,
+	/* the registers our program reads its streams in */
+	SHADER_MCC_HALO2_REGISTER_POSITION = 0,
+	SHADER_MCC_HALO2_REGISTER_TEXCOORD = 1,
+	SHADER_MCC_HALO2_REGISTER_LIGHTMAP = 2,
+	SHADER_MCC_HALO2_TAG = -2,
+};
+
+/* a variant of the pass's block: MCC's are 0x184 bytes, the Xbox's to
+0x134 then Direct3D 11 bytecode references */
+static struct shader_pass_variant_halo2 const *shaders_halo2_variant(
+	struct shader_pass_contents_halo2 const *contents,
+	long variant_index)
+{
+	if (halo2_mcc_loaded())
+		return tag_block_halo2_element(&contents->variants, variant_index, SHADER_MCC_HALO2_VARIANT_SIZE);
+	return TAG_BLOCK_HALO2_GET(&contents->variants, variant_index, struct shader_pass_variant_halo2);
+}
+
+/* MCC's stream layouts: (register, device type) per element, a register of
+-1 bytes skipped (the type the count), ending 0 0 */
+static boolean shaders_mcc_halo2_layout(
+	long layout,
+	signed char const **elements)
+{
+	static signed char const position[] = { SHADER_MCC_HALO2_REGISTER_POSITION, 0x32, 0, 0 };
+	static signed char const texcoord[] = { SHADER_MCC_HALO2_REGISTER_TEXCOORD, 0x22, 0, 0 };
+	static signed char const frame[] = { -1, 36, 0, 0 };
+	static signed char const lightmap[] = { SHADER_MCC_HALO2_REGISTER_LIGHTMAP, 0x22, 0, 0 };
+	static signed char const incident[] = { -1, 12, 0, 0 };
+
+	switch (layout)
+	{
+	case 1: *elements = position; return TRUE; /* real3 position */
+	case 23: *elements = texcoord; return TRUE; /* real2 texcoord */
+	case 25: *elements = frame; return TRUE; /* real3 normal, binormal, tangent */
+	case 29: *elements = lightmap; return TRUE; /* real2 lightmap texcoord */
+	case 47: *elements = incident; return TRUE; /* real3 incident direction */
+	default: return FALSE;
+	}
+}
+
+/* one NV2A instruction (the fields as nv2a_vsh.c reads them) */
+struct shader_mcc_halo2_operand
+{
+	unsigned char mux; /* 1 temporary, 2 input, 3 constant */
+	unsigned char index;
+	unsigned char swizzle; /* two bits a component, x first */
+};
+
+#define MCC_XYZW 0x1B
+#define MCC_WWWW 0xFF
+#define MCC_XYYY 0x15
+#define MCC_ZWWW 0xBF
+
+static void shaders_mcc_halo2_instruction(
+	DWORD *out,
+	unsigned long mac,
+	unsigned long ilu,
+	struct shader_mcc_halo2_operand a,
+	struct shader_mcc_halo2_operand b,
+	struct shader_mcc_halo2_operand c,
+	long input,
+	long constant,
+	unsigned long mac_mask,
+	unsigned long temporary,
+	unsigned long ilu_mask,
+	unsigned long output_mask,
+	unsigned long output_address,
+	boolean last)
+{
+	out[0] = 0;
+	out[1] = (ilu << 25) | (mac << 21) | ((unsigned long)((constant + 96) & 0xFF) << 13) | ((unsigned long)input << 9) | a.swizzle;
+	out[2] = ((unsigned long)a.index << 28) | ((unsigned long)a.mux << 26) | ((unsigned long)b.swizzle << 17) |
+		((unsigned long)b.index << 13) | ((unsigned long)b.mux << 11) | ((unsigned long)c.swizzle << 2) | ((unsigned long)c.index >> 2);
+	out[3] = ((unsigned long)(c.index & 3) << 30) | ((unsigned long)c.mux << 28) | (mac_mask << 24) | (temporary << 20) |
+		(ilu_mask << 16) | (output_mask << 12) | (output_mask ? 1UL << 11 : 0) | (output_address << 3) | (last ? 1 : 0);
+}
+
+/* the pass's stages: what each samples (SHADER_MCC_HALO2_SOURCE_*) */
+static void shaders_mcc_halo2_sources(
+	struct shader_pass_contents_halo2 const *contents,
+	struct shader_pass_variant_halo2 const *variant,
+	unsigned char sources[4])
+{
+	long index;
+
+	memset(sources, SHADER_MCC_HALO2_SOURCE_NONE, 4);
+	for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
+	{
+		struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
+			SHADER_RANGE_HALO2_FIRST(variant->texture_range) + index, struct shader_texture_binding_halo2);
+
+		if (binding && (shaders_halo2_debug() & 8) && shaders_halo2_first_sight(0x4D000000UL ^ (unsigned long)(size_t)binding))
+			shaders_halo2_refused("mcc: binding %ld of %d: stage %d texture %d engine %d flags %d", index,
+				(int)SHADER_RANGE_HALO2_COUNT(variant->texture_range), (int)binding->stage, (int)binding->texture,
+				(int)binding->engine_texture, (int)binding->flags);
+		if (!binding || binding->stage >= 4)
+			continue;
+		if (binding->texture != SHADER_BINDING_HALO2_NO_TEXTURE && (signed char)binding->texture >= 0 && binding->texture < 8)
+			sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_TEXCOORD;
+		else if (binding->engine_texture == _engine_texture_halo2_lightmap)
+			sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_LIGHTMAP;
+		else if (binding->engine_texture == _engine_texture_halo2_offscreen ||
+			binding->engine_texture == _engine_texture_halo2_offscreen_with_size)
+			sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_SCREEN;
+	}
+	/* (a lightmap pass: its material bitmaps are the bump's, left out) */
+	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_LIGHTMAP, 4) || memchr(sources, SHADER_MCC_HALO2_SOURCE_SCREEN, 4))
+	{
+		for (index = 0; index < 4; index++)
+		{
+			if (sources[index] == SHADER_MCC_HALO2_SOURCE_TEXCOORD)
+				sources[index] = SHADER_MCC_HALO2_SOURCE_NONE;
+		}
+	}
+}
+
+/* our vertex program for these stages and streams, made once */
+static DWORD shaders_mcc_halo2_handle(
+	unsigned char const sources[4],
+	unsigned char const *formats,
+	long stream_count)
+{
+	static struct shader_mcc_halo2_operand const v0 = { 2, 0, MCC_XYZW }, r12 = { 1, 12, MCC_XYZW }, r12w = { 1, 12, MCC_WWWW };
+	static struct shader_mcc_halo2_operand const r1w = { 1, 1, MCC_WWWW }, r2 = { 1, 2, MCC_XYZW }, none = { 0, 0, 0 };
+	static struct shader_mcc_halo2_operand const r3 = { 1, 3, MCC_XYZW };
+	struct shader_mcc_halo2_operand constant_xy = { 3, 0, MCC_XYYY }, constant_zw = { 3, 0, MCC_ZWWW };
+	struct shader_mcc_halo2_operand constant = { 3, 0, MCC_XYZW }, input = { 2, 0, MCC_XYZW };
+	long key = sources[0] | (sources[1] << 2) | (sources[2] << 4) | (sources[3] << 6);
+	DWORD declaration[VERTEX_DECLARATION_HALO2_MAXIMUM];
+	DWORD function[1 + 4 * 24];
+	DWORD *at = function + 1;
+	struct vertex_shader_cache_entry_halo2 *cached;
+	DWORD handle = 0;
+	long count = 0;
+	long index;
+	long stream;
+
+	for (index = 0; index < shaders_halo2_globals.count; index++)
+	{
+		cached = &shaders_halo2_globals.entries[index];
+		if (cached->tag_index == SHADER_MCC_HALO2_TAG && cached->entry_index == key && cached->stream_count == stream_count &&
+			!memcmp(cached->formats, formats, (size_t)stream_count))
+		{
+			return cached->handle;
+		}
+	}
+	/* the declaration: each stream's elements in our registers */
+	for (stream = 0; stream < stream_count; stream++)
+	{
+		signed char const *elements;
+
+		if (!shaders_mcc_halo2_layout(formats[stream], &elements))
+			return 0;
+		declaration[count++] = (D3DVSD_TOKEN_STREAM_HALO2 << D3DVSD_TOKENTYPESHIFT) | (DWORD)stream;
+		for (; elements[1]; elements += 2)
+		{
+			long skip = elements[1];
+
+			if (elements[0] >= 0)
+			{
+				declaration[count++] = (D3DVSD_TOKEN_STREAMDATA_HALO2 << D3DVSD_TOKENTYPESHIFT) |
+					((DWORD)(unsigned char)elements[1] << D3DVSD_DATATYPESHIFT) | (DWORD)elements[0];
+				continue;
+			}
+			while (skip > 0)
+			{
+				long part = skip > 15 ? 15 : skip;
+
+				declaration[count++] = (D3DVSD_TOKEN_STREAMDATA_HALO2 << D3DVSD_TOKENTYPESHIFT) | D3DVSD_DATALOADTYPEMASK |
+					0x08000000UL | ((DWORD)part << D3DVSD_SKIPCOUNTSHIFT);
+				skip -= part;
+			}
+		}
+	}
+	declaration[count++] = D3DVSD_END();
+	/* the position: dph with the view's rows (K RASTERIZER_HALO2_CONSTANT_VIEW) */
+	for (index = 0; index < 4; index++)
+	{
+		constant.index = 0;
+		shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, v0, constant, none, SHADER_MCC_HALO2_REGISTER_POSITION, -96 + index,
+			0, 7, 0, 8 >> index, 0, FALSE);
+		at += 4;
+	}
+	/* stage 0's coordinate (r2) from the vertex and the pass's slot 0 */
+	input.index = 0;
+	shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, input, constant_xy, constant_zw, SHADER_MCC_HALO2_REGISTER_TEXCOORD,
+		-78, 0xC, 2, 0, 0, 0, FALSE);
+	at += 4;
+	for (index = 0; index < 4; index++)
+	{
+		if (sources[index] == SHADER_MCC_HALO2_SOURCE_TEXCOORD)
+		{
+			if (index == 0)
+				shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, r2, none, none, 0, 0, 0, 7, 0, 0xC, 9, FALSE);
+			else
+				shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r2, constant_xy, constant_zw, 0, -78 + index, 0, 7, 0, 0xC,
+					9 + index, FALSE);
+			at += 4;
+		}
+		else if (sources[index] == SHADER_MCC_HALO2_SOURCE_SCREEN)
+		{
+			/* the pixel, projected: (clip.xy * c[-86] + c[-85] * clip.w, clip.w) */
+			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, r12, constant, none, 0, -86, 0xE, 3, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r12w, constant, r3, 0, -85, 0xC, 3, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, r12, none, none, 0, 0, 0x1, 3, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, r3, none, none, 0, 0, 0, 7, 0, 0xF, 9 + index, FALSE);
+			at += 4;
+		}
+		else if (sources[index] == SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
+		{
+			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, input, none, none, SHADER_MCC_HALO2_REGISTER_LIGHTMAP, 0, 0, 7, 0,
+				0xC, 9 + index, FALSE);
+			at += 4;
+		}
+	}
+	/* the screen conversion the Xbox's programs end with: oPos.xyz =
+	r12 * c[-86], r1.w = rcc(r12.w); oPos.xyz = r12 * r1.w + c[-85] */
+	shaders_mcc_halo2_instruction(at, 2 /* mul */, 3 /* rcc */, r12, constant, r12w, 0, -86, 0, 1, 1, 0xE, 0, FALSE);
+	at += 4;
+	shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r12, r1w, constant, 0, -85, 0, 7, 0, 0xE, 0, TRUE);
+	at += 4;
+	function[0] = ((DWORD)((at - function - 1) / 4) << 16) | 0x2078;
+	if (D3DDevice_CreateVertexShader(declaration, function, &handle, 0) < 0 || !handle)
+	{
+		shaders_halo2_globals.failures++;
+		return 0;
+	}
+	shaders_halo2_globals.programs_made++;
+	if (shaders_halo2_globals.count < VERTEX_SHADER_CACHE_HALO2_SIZE)
+	{
+		cached = &shaders_halo2_globals.entries[shaders_halo2_globals.count++];
+		cached->tag_index = SHADER_MCC_HALO2_TAG;
+		cached->entry_index = key;
+		cached->stream_count = stream_count;
+		memcpy(cached->formats, formats, (size_t)stream_count);
+		cached->handle = handle;
+	}
+	return handle;
+}
+
+/* our pixel program for the stages (see above); FALSE: the pass samples
+nothing we make a program for (the fog mode's, over engine textures 14
+and 15: not drawn on MCC's maps yet) */
+static boolean shaders_mcc_halo2_pixel_program(
+	unsigned char const sources[4],
+	D3DPIXELSHADERDEF *program)
+{
+	long first = NONE;
+	long stages = 0;
+	long index;
+
+	memset(program, 0, sizeof(*program));
+	for (index = 0; index < 4; index++)
+	{
+		unsigned long texture = 8 + (unsigned long)index;
+
+		if (sources[index] == SHADER_MCC_HALO2_SOURCE_NONE)
+			continue;
+		program->PSTextureModes |= 1UL << (5 * index); /* project2d */
+		if (first == NONE && (sources[index] == SHADER_MCC_HALO2_SOURCE_TEXCOORD || sources[index] == SHADER_MCC_HALO2_SOURCE_SCREEN))
+		{
+			/* r0 = t * 1, its alpha too */
+			first = index;
+			program->PSRGBInputs[stages] = (texture << 24) | (0x20UL << 16);
+			program->PSAlphaInputs[stages] = ((0x10 | texture) << 24) | (0x30UL << 16);
+			program->PSRGBOutputs[stages] = 0xC0;
+			program->PSAlphaOutputs[stages] = 0xC0;
+		}
+		else
+		{
+			/* r0 = r0 * t * 2 (the lightmap's or a detail's), alpha kept;
+			with nothing before it, r0 = t * 2 */
+			program->PSRGBInputs[stages] = ((first == NONE && !stages ? 0x20UL : 0x0CUL) << 24) | (texture << 16);
+			program->PSAlphaInputs[stages] = ((first == NONE && !stages ? 0x30UL : 0x1CUL) << 24) | (0x30UL << 16);
+			program->PSRGBOutputs[stages] = 0xC0 | (0x10UL << 12);
+			program->PSAlphaOutputs[stages] = 0xC0;
+		}
+		stages++;
+	}
+	if (!stages)
+		return FALSE;
+	program->PSCombinerCount = (unsigned long)stages | 0x100 | 0x1000 | 0x10000;
+	/* the final combiner: A 0, C r0 (so r0), alpha r0's */
+	program->PSFinalCombinerInputsABCD = 0x0CUL << 8;
+	program->PSFinalCombinerInputsEFG = 0x1C80;
+	/* (debug) HALO_H2_ENGINE_MCC_SHOW=<stage>: that stage's texel alone */
+	if (getenv("HALO_H2_ENGINE_MCC_SHOW") && sources[atol(getenv("HALO_H2_ENGINE_MCC_SHOW")) & 3])
+		program->PSFinalCombinerInputsABCD = (8UL + (unsigned long)(atol(getenv("HALO_H2_ENGINE_MCC_SHOW")) & 3)) << 8;
+	return TRUE;
+}
+
+/* Direct3D 9's render state numbers and values, as our device's; FALSE:
+one our device has no use for here (depth bias, slope-scaled bias) */
+static boolean shaders_mcc_halo2_render_state(
+	unsigned long state,
+	unsigned long value,
+	D3DRENDERSTATETYPE *device_state,
+	DWORD *device_value)
+{
+	static unsigned long const blends[] = { 0, 0, 1, 0x300, 0x301, 0x302, 0x303, 0x304, 0x305, 0x306, 0x307, 0x308 };
+	static unsigned long const operations[] = { 0x8006, 0x8006, 0x800A, 0x800B, 0x8007, 0x8008 };
+
+	*device_value = value;
+	switch (state)
+	{
+	case 7: *device_state = D3DRS_ZENABLE; return TRUE;
+	case 14: *device_state = D3DRS_ZWRITEENABLE; return TRUE;
+	case 15: *device_state = D3DRS_ALPHATESTENABLE; return TRUE;
+	case 27: *device_state = D3DRS_ALPHABLENDENABLE; return TRUE;
+	case 24: *device_state = D3DRS_ALPHAREF; return TRUE;
+	case 19: case 20:
+		*device_state = state == 19 ? D3DRS_SRCBLEND : D3DRS_DESTBLEND;
+		*device_value = value < sizeof(blends) / sizeof(blends[0]) ? blends[value] : 1;
+		return TRUE;
+	case 23: case 25:
+		*device_state = state == 23 ? D3DRS_ZFUNC : D3DRS_ALPHAFUNC;
+		*device_value = value >= 1 && value <= 8 ? 0x200 + value - 1 : 0x207;
+		return TRUE;
+	case 22:
+		*device_state = D3DRS_CULLMODE;
+		*device_value = value == 2 ? 0x900 : value == 3 ? 0x901 : 0;
+		return TRUE;
+	case 171:
+		*device_state = D3DRS_BLENDOP;
+		*device_value = value < sizeof(operations) / sizeof(operations[0]) ? operations[value] : 0x8006;
+		return TRUE;
+	case 168:
+		*device_state = D3DRS_COLORWRITEENABLE;
+		*device_value = ((value & 1) ? D3DCOLORWRITEENABLE_RED : 0) | ((value & 2) ? D3DCOLORWRITEENABLE_GREEN : 0) |
+			((value & 4) ? D3DCOLORWRITEENABLE_BLUE : 0) | ((value & 8) ? D3DCOLORWRITEENABLE_ALPHA : 0);
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 /* K shader_state_apply_render_states (@retail 0x18900) */
 static void shaders_halo2_apply_render_states(
 	struct shader_pass_contents_halo2 const *contents,
@@ -141,10 +521,16 @@ static void shaders_halo2_apply_render_states(
 
 		if (state)
 		{
+			D3DRENDERSTATETYPE device_state = (D3DRENDERSTATETYPE)state->state;
+			DWORD device_value = state->value;
+
 			if ((shaders_halo2_debug() & 4) && shaders_halo2_debug_pass(pass_tag))
 				shaders_halo2_refused("pass %08lx variant %ld: state %d = %08lx", pass_tag, variant_index, (int)state->state,
 					(unsigned long)state->value);
-			D3DDevice_SetRenderStateNotInline((D3DRENDERSTATETYPE)state->state, state->value);
+			/* (MCC's: Direct3D 9's, ours to translate) */
+			if (halo2_mcc_loaded() && !shaders_mcc_halo2_render_state(state->state, state->value, &device_state, &device_value))
+				continue;
+			D3DDevice_SetRenderStateNotInline(device_state, device_value);
 		}
 	}
 }
@@ -436,7 +822,7 @@ struct shader_pass_variant_halo2 const *shaders_halo2_pass_variant(
 	}
 	if (contents)
 		*contents = definition;
-	return TAG_BLOCK_HALO2_GET(&definition->variants, variant_index, struct shader_pass_variant_halo2);
+	return shaders_halo2_variant(definition, variant_index);
 }
 
 /* K the count of passes a shader's detail group has at a stage (0: it
@@ -635,6 +1021,56 @@ boolean shaders_halo2_set_vertex_shader_lit(
 		shaders_halo2_refused("vrtx %08lx entry %ld reads inputs %08lx no stream has", (unsigned long)vertex_shader_tag,
 			program_index, mask);
 	return mask == 0;
+}
+
+/* (ours) an MCC map's pass: our vertex program for its stages (see
+"MCC's maps" above) and the geometry's streams as MCC stores them. FALSE if
+the pass, a stream or its layout is missing */
+boolean shaders_halo2_set_vertex_shader_mcc(
+	long shader_tag_index,
+	long stage,
+	long pass_index,
+	long variant_index,
+	struct draw_geometry_halo2 const *geometry)
+{
+	struct shader_pass_contents_halo2 const *contents;
+	struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(shader_tag_index, 0, stage, pass_index,
+		variant_index, &contents);
+	struct geometry_stream_halo2 const *streams;
+	unsigned char formats[VERTEX_STREAMS_HALO2_MAXIMUM];
+	unsigned char sources[4];
+	long stream_count = geometry->stream_count;
+	long index;
+	DWORD handle;
+
+	if (!variant || !contents || stream_count <= 0 || stream_count > VERTEX_STREAMS_HALO2_MAXIMUM || !geometry->streams)
+		return FALSE;
+	streams = xbox_pointer(geometry->streams);
+	for (index = 0; index < stream_count; index++)
+	{
+		if (!streams[index].buffer)
+			return FALSE;
+		formats[index] = streams[index].format;
+	}
+	shaders_mcc_halo2_sources(contents, variant, sources);
+	if (!(handle = shaders_mcc_halo2_handle(sources, formats, stream_count)))
+	{
+		shaders_halo2_refused("mcc: no program for layouts %d %d %d %d %d", (int)formats[0], stream_count > 1 ? (int)formats[1] : -1,
+			stream_count > 2 ? (int)formats[2] : -1, stream_count > 3 ? (int)formats[3] : -1, stream_count > 4 ? (int)formats[4] : -1);
+		return FALSE;
+	}
+	D3DDevice_SetVertexShader(handle);
+	for (index = 0; index < stream_count; index++)
+	{
+		struct fixup_trailer_halo2 const *trailer = xbox_pointer(streams[index].buffer);
+		D3DVertexBuffer *header = &shaders_halo2_globals.streams[index];
+
+		header->Common = trailer->common;
+		header->Data = trailer->physical_address + (unsigned long)streams[index].offset;
+		header->Lock = 0;
+		D3DDevice_SetStreamSource((UINT)index, header, streams[index].stride);
+	}
+	return TRUE;
 }
 
 boolean shaders_halo2_set_vertex_shader(
@@ -1226,7 +1662,7 @@ boolean shaders_halo2_pass_apply(
 		!(pass_tag = tag_get(PASS_TAG_HALO2, pass->pass_tag)) ||
 		!(contents = tag_block_halo2_element((struct tag_block_halo2 const *)&pass_tag->definition_count, 0,
 			(long)sizeof(struct shader_pass_contents_halo2))) ||
-		!(variant = TAG_BLOCK_HALO2_GET(&contents->variants, variant_index, struct shader_pass_variant_halo2)))
+		!(variant = shaders_halo2_variant(contents, variant_index)))
 	{
 		return FALSE;
 	}
@@ -1468,6 +1904,29 @@ boolean shaders_halo2_pass_apply(
 		if (constants_changed & (1UL << index))
 			D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_SHADER_PASS + (int)index, constants[index], 1);
 	}
+	if (halo2_mcc_loaded())
+	{
+		unsigned char sources[4];
+
+		shaders_mcc_halo2_sources(contents, variant, sources);
+		/* (a slot the material leaves empty: nothing to sample) */
+		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
+		{
+			struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
+				SHADER_RANGE_HALO2_FIRST(variant->texture_range) + index, struct shader_texture_binding_halo2);
+
+			if (binding && binding->stage < 4 && sources[binding->stage] == SHADER_MCC_HALO2_SOURCE_TEXCOORD &&
+				binding->texture < 8 && slots[binding->texture].bitmap_tag == NONE)
+			{
+				sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_NONE;
+			}
+		}
+		if ((shaders_halo2_debug() & 8) && shaders_halo2_first_sight(0x4E000000UL ^ (unsigned long)pass->pass_tag))
+			shaders_halo2_refused("mcc: pass %08lx stage %ld sources %d %d %d %d", (unsigned long)pass->pass_tag, stage,
+				sources[0], sources[1], sources[2], sources[3]);
+		if (!shaders_mcc_halo2_pixel_program(sources, &program))
+			return FALSE;
+	}
 	if (shaders_halo2_debug() & 2)
 		shaders_halo2_flat_program(&program, 0xFFC08040UL);
 	if ((shaders_halo2_debug() & 32) && variant_index == 0)
@@ -1541,6 +2000,21 @@ boolean shaders_halo2_pass_apply(
 
 		if (!sampler)
 			continue;
+		if (halo2_mcc_loaded())
+		{
+			/* (MCC's bytes: its address modes at 3..5, Direct3D 9's numbers,
+			the same as our device's; trilinear filtering) */
+			unsigned char const *bytes = (unsigned char const *)sampler;
+
+			D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSU, bytes[3] ? bytes[3] : D3DTADDRESS_WRAP);
+			D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSV, bytes[4] ? bytes[4] : D3DTADDRESS_WRAP);
+			D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSW, bytes[5] ? bytes[5] : D3DTADDRESS_WRAP);
+			D3DDevice_SetTextureStageState(stage, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+			D3DDevice_SetTextureStageState(stage, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+			D3DDevice_SetTextureStageState(stage, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+			sampled |= 1UL << index;
+			continue;
+		}
 		D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSU, sampler->address_u);
 		D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSV, sampler->address_v);
 		D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSW, sampler->address_w);

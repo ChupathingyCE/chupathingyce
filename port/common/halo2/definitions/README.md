@@ -11,6 +11,7 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `tag_links_halo2.h` | references, blocks, layout checks | K/include/maps/tag_links.h, K/include/base/layout_checks.h |
 | `object_definitions_halo2.h` | obje, item, unit, bipd, crea | K/include/objects/object_tag_definitions.h, object_kinds.h, object_attachment.h, K/include/characters/units.h |
 | `weapon_definitions_halo2.h` | weap | K/include/weapons/weapon_definition.h |
+| `vehicle_definitions_halo2.h` | vehi (controls, gears, hover and friction points, contact geometry) | K/include/vehicles/vehicle_tag_definition.h, vehicle_ground_forces.h, K/src/vehicles/vehicles.cpp (the gear) |
 | `scenario_definitions_halo2.h` | scnr | K/include/main/globals.h, K/include/maps/scenario_object_placement.h, K/include/characters/unit_object_type.h, K/src/objects/scenery.cpp, K/src/weapons/weapons.cpp, K/src/game_rules/game_engine_shared_rules.cpp |
 | `globals_definitions_halo2.h` | matg | K/include/main/globals.h |
 | `physics_model_definitions_halo2.h` | phmo | K/include/physics/physics_model_blocks.h, physics_model_body_assembly.h, physlib_components.h, physics_part_tables.h, shape_child_list.h, tag_shape_tree.h, shape_contact_listener.h, physlib_component_constraints.h, K/src/physics/physics_model_shapes.cpp, physics_model_blocks.cpp |

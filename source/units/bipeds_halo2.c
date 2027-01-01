@@ -32,6 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "units/bipeds_halo2.h"
+#include "units/unit_animation_halo2.h"
+#include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "physics/physlib_halo2.h"
@@ -90,6 +92,27 @@ enum
 	_biped_halo2_landing_hard = 1,
 };
 
+/* K e_movement_direction (character_physics_records.h); 0 none */
+enum
+{
+	BIPED_HALO2_MOVEMENT_DIRECTION_NONE = 0,
+	BIPED_HALO2_MOVEMENT_DIRECTION_IDLE = 1,
+	BIPED_HALO2_MOVEMENT_DIRECTION_RIGHT = 2,
+	BIPED_HALO2_MOVEMENT_DIRECTION_LEFT = 3,
+	BIPED_HALO2_MOVEMENT_DIRECTION_FORWARD = 4,
+	BIPED_HALO2_MOVEMENT_DIRECTION_BACK = 5
+};
+
+/* K character_motion_and_contacts.cpp k_minimum_rotation_rate,
+k_facing_snap_cosine_limit, k_facing_near_aligned_cosine,
+k_unlimited_walking_acceleration */
+#define BIPED_HALO2_MINIMUM_ROTATION_RATE 0.0001f
+#define BIPED_HALO2_FACING_SNAP_COSINE_LIMIT 0.5f
+#define BIPED_HALO2_FACING_NEAR_ALIGNED_COSINE 0.99f
+#define BIPED_HALO2_UNLIMITED_WALKING_ACCELERATION 3.4028234663852886e+38f
+/* K bipeds.cpp _control_tight_turn_bit, in the control flags (0x148, our input_buttons) */
+#define BIPED_HALO2_CONTROL_TIGHT_TURN_BIT 3
+
 /* K bipeds.cpp k_movement_input_threshold */
 #define BIPED_HALO2_MOVEMENT_INPUT_THRESHOLD 0.1f
 /* K character_motion_and_contacts.cpp k_default_movement_acceleration */
@@ -126,6 +149,9 @@ struct biped_halo2_movement_input
 	real_vector3d body_velocity;
 	real_vector3d support_normal;
 	struct biped_ground_physics_halo2 const *ground;
+	/* K k_movement_input_facing_goal_reached_flag: the animation's turn
+	reached the facing goal (idle may interrupt) */
+	boolean facing_goal_reached, may_interrupt;
 };
 
 /* ---------- private code */
@@ -322,6 +348,25 @@ static void biped_halo2_update_facing(
 	biped->unit.object.forward = turned;
 }
 
+/* K rotate_direction (biped_lunge_and_ragdoll.cpp): a vector turned about a
+unit axis by an angle's sine and cosine */
+static void biped_halo2_rotate_about(
+	real_vector3d *vector,
+	real_vector3d const *axis,
+	real sine,
+	real cosine)
+{
+	real dot = vector->i * axis->i + vector->j * axis->j + vector->k * axis->k;
+	real projected = dot * (1.0f - cosine);
+	real cross_i = vector->j * axis->k - vector->k * axis->j;
+	real cross_j = vector->k * axis->i - vector->i * axis->k;
+	real cross_k = vector->i * axis->j - vector->j * axis->i;
+
+	vector->i = vector->i * cosine + projected * axis->i - cross_i * sine;
+	vector->j = vector->j * cosine + projected * axis->j - cross_j * sine;
+	vector->k = vector->k * cosine + projected * axis->k - cross_k * sine;
+}
+
 /* K biped_build_movement_input (bipeds.cpp @retail 0xdc5c0) with K
 character_physics_initialize_movement_input (@retail 0x1e5bb0) and K
 character_physics_set_walking_input (@retail 0x1e6120): the player's
@@ -382,8 +427,78 @@ static void biped_halo2_build_movement_input(
 		input->velocity.j *= control.j;
 		input->direction = input->facing_goal;
 	}
-	/* (a biped without player speeds moves by its animation's rate, which
-	comes with the animations: it stands) */
+	else
+	{
+		/* K character_physics_initialize_movement_input (character_motion_and_contacts.cpp
+		@retail 0x1e5bb0, :576): a biped without player speeds moves by its
+		base animation's frame movement, scaled, and turns by its turn
+		rate about up, snapping to the facing goal in a turn animation
+		under a tight turn; then K character_physics_set_walking_input
+		(@retail 0x1e6120) walks along the turned forward, with no
+		acceleration limit on firm footing */
+		struct animation_state_halo2 *state = animation_state_halo2_get(biped_index);
+		struct unit_animation_control_halo2 const *control = unit_animation_halo2_control(biped_index);
+		boolean holds_death_pose = control && (control->flags & UNIT_ANIMATION_HALO2_HOLDS_DEATH_POSE_FLAG);
+
+		if (state && state->graph_tag_index != NONE &&
+			state->channels[_animation_state_halo2_channel_base].graph_tag_index != NONE &&
+			state->channels[_animation_state_halo2_channel_base].animation_id.index != NONE && !holds_death_pose)
+		{
+			real_vector3d movement;
+			real turn_rate;
+
+			animation_state_halo2_movement_rate_get(state, biped_index, &movement, &turn_rate);
+			input->velocity.i = movement.i * input->scale;
+			input->velocity.j = movement.j * input->scale;
+			input->velocity.k = movement.k * input->scale;
+			if (!(fabs(turn_rate) < BIPED_HALO2_MINIMUM_ROTATION_RATE))
+			{
+				struct main_halo2_game_time const *time = main_halo2_game_time();
+				long const current_set = string_id_halo2_to_kirk(state->current.set);
+				boolean turning = current_set == _halo2_animation_turn_left || current_set == _halo2_animation_turn_right;
+				boolean snap = (biped->unit.input_buttons >> BIPED_HALO2_CONTROL_TIGHT_TURN_BIT) & 1;
+				real rotation = turn_rate * (time ? time->seconds_per_tick : 1.0f / 30.0f);
+				real_vector3d rotated = input->direction;
+
+				biped_halo2_rotate_about(&rotated, &input->up, (real)sin(rotation), (real)cos(rotation));
+				if (snap && turning)
+				{
+					real_vector3d const *goal = &input->facing_goal, *forward = &input->direction;
+					real alignment = goal->i * forward->i + goal->j * forward->j + goal->k * forward->k;
+
+					if (alignment > BIPED_HALO2_FACING_SNAP_COSINE_LIMIT)
+					{
+						real_vector3d old_cross, new_cross;
+						boolean moved_away;
+
+						old_cross.i = goal->j * forward->k - goal->k * forward->j;
+						old_cross.j = goal->k * forward->i - goal->i * forward->k;
+						old_cross.k = goal->i * forward->j - goal->j * forward->i;
+						new_cross.i = goal->j * rotated.k - goal->k * rotated.j;
+						new_cross.j = goal->k * rotated.i - goal->i * rotated.k;
+						new_cross.k = goal->i * rotated.j - goal->j * rotated.i;
+						moved_away = alignment > BIPED_HALO2_FACING_NEAR_ALIGNED_COSINE &&
+							alignment > goal->i * rotated.i + goal->j * rotated.j + goal->k * rotated.k;
+						if ((input->up.i * old_cross.i + input->up.j * old_cross.j + input->up.k * old_cross.k) *
+							(input->up.i * new_cross.i + input->up.j * new_cross.j + input->up.k * new_cross.k) <= 0.0f ||
+							moved_away)
+						{
+							rotated = *goal;
+							input->facing_goal_reached = TRUE;
+							input->may_interrupt = TRUE;
+						}
+					}
+				}
+				/* (K's walker takes its forward from the input in
+				character_physics_orient_walker: the turned forward is the
+				biped's) */
+				input->direction = rotated;
+				biped->unit.object.forward = rotated;
+			}
+		}
+		if (!input->slipping && !input->airborne)
+			input->acceleration = BIPED_HALO2_UNLIMITED_WALKING_ACCELERATION;
+	}
 }
 
 /* K character_physics_compute_walking_velocity (character_physics_walking.cpp
@@ -517,6 +632,86 @@ static void biped_halo2_compute_walking_velocity(
 	biped->walker.walk_ticks = (unsigned char)(biped->walker.walk_ticks + 1 > 0x7F ? 0x7F : biped->walker.walk_ticks + 1);
 }
 
+/* K biped_apply_physics_movement (bipeds.cpp @retail 0xe24f0), its
+animation part: the step's direction from the control (K
+character_physics_select_animation_direction @retail 0x1e5b50 and
+character_physics_select_step_direction, character_physics_walking.cpp
+@retail 0x1f1930), the set for it (K biped_choose_movement_animation
+@retail 0xe2e90), then the strides blended by speed (player speeds) or by
+the control. (A hard landing's and flight's modes, the delayed idle after a
+step or a fall, and the platforms' velocity come with them) */
+static void biped_halo2_choose_movement_animation(
+	long biped_index,
+	struct biped_definition_halo2 const *definition,
+	struct biped_halo2_movement_input const *input,
+	real_vector3d const *velocity,
+	struct unit_animation_request_halo2 *request)
+{
+	struct biped_halo2 *biped = biped_halo2_get(biped_index);
+	struct animation_state_halo2 *state = animation_state_halo2_get(biped_index);
+	real_vector3d const *control = &input->control;
+	long direction = BIPED_HALO2_MOVEMENT_DIRECTION_NONE;
+
+	if (!state)
+		return;
+	if (input->facing_goal_reached)
+	{
+		direction = BIPED_HALO2_MOVEMENT_DIRECTION_IDLE;
+	}
+	else if (control->i != 0.0f || control->j != 0.0f || control->k != 0.0f)
+	{
+		if (fabs(control->i) < fabs(control->j))
+			direction = control->j < 0.0f ? BIPED_HALO2_MOVEMENT_DIRECTION_RIGHT : BIPED_HALO2_MOVEMENT_DIRECTION_LEFT;
+		else
+			direction = control->i < 0.0f ? BIPED_HALO2_MOVEMENT_DIRECTION_BACK : BIPED_HALO2_MOVEMENT_DIRECTION_FORWARD;
+	}
+	if (biped->landing_kind != _biped_halo2_landing_hard && request->set == string_id_halo2_resolve(_halo2_animation_idle))
+	{
+		switch (direction)
+		{
+		case BIPED_HALO2_MOVEMENT_DIRECTION_RIGHT:
+			request->set = string_id_halo2_resolve(_halo2_animation_move_right);
+			break;
+		case BIPED_HALO2_MOVEMENT_DIRECTION_LEFT:
+			request->set = string_id_halo2_resolve(_halo2_animation_move_left);
+			break;
+		case BIPED_HALO2_MOVEMENT_DIRECTION_FORWARD:
+			request->set = string_id_halo2_resolve(_halo2_animation_move_forward);
+			break;
+		case BIPED_HALO2_MOVEMENT_DIRECTION_BACK:
+			request->set = string_id_halo2_resolve(_halo2_animation_move_back);
+			break;
+		}
+		/* whether idle may interrupt the current set */
+		if (direction)
+			request->allow_idle = input->may_interrupt;
+	}
+	/* blend by speed or by the control */
+	if (state->graph_tag_index != NONE && animation_channel_halo2_valid(&state->channels[_animation_state_halo2_channel_base]) &&
+		state->current.set != string_id_halo2_resolve(_halo2_animation_scripted) && !(biped->unit.object.awake_ticks > 0))
+	{
+		if ((definition->biped.physics.flags >> _biped_halo2_movement_player_speeds_bit) & 1)
+		{
+			/* the velocity in the biped's frame (K matrix4x3_from_forward_and_up,
+			matrix4x3_unapply_vector) */
+			real_vector3d const *forward = &biped->unit.object.forward, *up = &biped->unit.object.up;
+			real_vector3d left, local;
+
+			left.i = up->j * forward->k - up->k * forward->j;
+			left.j = up->k * forward->i - up->i * forward->k;
+			left.k = up->i * forward->j - up->j * forward->i;
+			local.i = velocity->i * forward->i + velocity->j * forward->j + velocity->k * forward->k;
+			local.j = velocity->i * left.i + velocity->j * left.j + velocity->k * left.k;
+			local.k = velocity->i * up->i + velocity->j * up->j + velocity->k * up->k;
+			animation_state_halo2_blend_by_speed(state, biped_index, &local);
+		}
+		else
+		{
+			animation_state_halo2_blend_by_input(state, biped_index, control);
+		}
+	}
+}
+
 /* ---------- public code */
 
 struct biped_halo2 *biped_halo2_get(
@@ -587,13 +782,35 @@ boolean biped_halo2_update(
 	struct biped_halo2_movement_input input;
 	struct main_halo2_game_time const *time = main_halo2_game_time();
 	boolean keep_awake = unit_halo2_update(biped_index);
+	struct unit_animation_request_halo2 request;
 	int body;
 	real_vector3d velocity, normal;
 	float linear[3], angular[3] = { 0.0f, 0.0f, 0.0f };
 
 	biped = biped_halo2_get(biped_index);
-	if (!biped || !definition || biped->unit.object.physics_component_index == NONE || biped->unit.object.parent_index != NONE)
+	if (!biped || !definition || biped->unit.object.physics_component_index == NONE)
 		return keep_awake;
+	/* the request starts as the current mode's idle */
+	request.mode = string_id_halo2_resolve(_halo2_string_id_current);
+	request.set = string_id_halo2_resolve(_halo2_animation_idle);
+	request.allow_idle = FALSE;
+	request.crouched = FALSE;
+	if (biped->unit.object.parent_index != NONE)
+	{
+		/* a rider follows its parent: on a biped, the live or dead biped's
+		set (a vehicle's seats, its airborne dialogue and forced exits come
+		with the vehicles) */
+		struct object_halo2_header const *parent = object_halo2_header_get(biped->unit.object.parent_index);
+
+		if (parent && parent->type == _object_halo2_biped)
+		{
+			struct object_halo2 const *parent_object = object_halo2_get(biped->unit.object.parent_index);
+
+			request.set = (parent_object->vitality_flags >> _object_halo2_body_depleted_bit) & 1 ?
+				string_id_halo2_resolve(_halo2_animation_on_dead_biped) : string_id_halo2_resolve(_halo2_animation_on_live_biped);
+		}
+		return unit_animation_halo2_advance_channels(biped_index, &request) | TRUE;
+	}
 	body = physlib_halo2_object_main_body(biped_index);
 	biped->unit.facing_goal.k = 0.0f;
 	if (biped_halo2_normalize(&biped->unit.facing_goal) == 0.0f)
@@ -640,9 +857,13 @@ boolean biped_halo2_update(
 	}
 	biped_halo2_update_facing(biped, definition);
 	if (body < 0)
+	{
+		unit_animation_halo2_advance_channels(biped_index, &request);
 		return TRUE;
+	}
 	biped_halo2_build_movement_input(biped_index, definition, body, &input);
 	biped_halo2_compute_walking_velocity(biped, &input, &velocity);
+	biped_halo2_choose_movement_animation(biped_index, definition, &input, &velocity, &request);
 	linear[0] = velocity.i;
 	linear[1] = velocity.j;
 	linear[2] = velocity.k;
@@ -650,6 +871,10 @@ boolean biped_halo2_update(
 	halo2_physics_body_wake(body);
 	biped->unit.object.last_active_time = time ? time->game_time : 0;
 	object_halo2_header_get(biped_index)->flags |= OBJECT_HALO2_HEADER_LATE_UPDATE;
+	/* K: the crouched byte, then (after the unit's active actions: with
+	the actions) the animation channels */
+	request.crouched = (biped->unit.state_flags >> _unit_halo2_crouching_bit) & 1;
+	unit_animation_halo2_advance_channels(biped_index, &request);
 	return TRUE;
 }
 

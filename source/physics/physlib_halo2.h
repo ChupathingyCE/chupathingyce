@@ -24,6 +24,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+struct physics_model_rigid_body_halo2;
+
 /* ---------- prototypes/PHYSLIB_HALO2.C */
 
 /* K physlib_start_structure_simulation (physlib_bsp_lifecycle.cpp @retail
@@ -44,6 +46,11 @@ void physlib_halo2_world_step(void);
 /* K object_copy_physics_motion (object_attachment.cpp @retail 0xbc5e0): an
 object's pose, velocities and rest from its bodies */
 void physlib_halo2_copy_physics_motion(long object_index);
+/* K object_get_center_of_mass (unit_eye_position.cpp @retail 0xb9ef0) */
+void physlib_halo2_object_center_of_mass(long object_index, real_point3d *center);
+/* the physics model's record of an object's main rigid body (its mass,
+inertia and center of mass) and its seam body; NULL and -1 for none */
+struct physics_model_rigid_body_halo2 const *physlib_halo2_object_rigid_body(long object_index, int *body);
 /* the seam's body of an object's main rigid body, or -1 */
 int physlib_halo2_object_main_body(long object_index);
 

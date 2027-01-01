@@ -22,7 +22,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "network_session_game_halo2.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifndef NONE
 #define NONE -1
@@ -2904,10 +2906,10 @@ int32_t network_halo2_session_countdown(struct network_halo2_game_session const 
 /* K network_session_host_prepare_game (@retail 0x6e620): the host's next
 game in start-game mode, with a new id and seed and no roster or finish
 request yet (c_network_game_session::set_game_id, write_initial_random_seed,
-clear_end_requested, set_game_roster(NULL)). (Ours: the seed stays
-SESSION_INITIAL_RANDOM_SEED, where Kirk's is rand() ^ GetTickCount() ^
-time(), as our game doesn't take its seed from the session yet; the id
-comes from the clock and the old id, where XNet gives random bytes) */
+clear_end_requested, set_game_roster(NULL)); the seed is Kirk's, rand() ^
+GetTickCount() ^ time(), which every machine's game starts with (K
+network_session_start_game @retail 0x6ec80). (Ours: the id comes from the
+clock and the old id, where XNet gives random bytes) */
 void network_halo2_session_host_prepare_game(struct network_halo2_game_session *session)
 {
 	struct network_halo2_parameters_snapshot *parameters = &session->parameters;
@@ -2921,7 +2923,7 @@ void network_halo2_session_host_prepare_game(struct network_halo2_game_session *
 	parameters->game_id_low = (int32_t)low;
 	parameters->game_id_high = (int32_t)high;
 	parameters->version++;
-	parameters->initial_random_state = (int32_t)SESSION_INITIAL_RANDOM_SEED;
+	parameters->initial_random_state = (int32_t)((uint32_t)rand() ^ (uint32_t)session_time_now() ^ (uint32_t)time(NULL));
 	parameters->version++;
 	parameters->is_end_requested = 0;
 	parameters->version++;

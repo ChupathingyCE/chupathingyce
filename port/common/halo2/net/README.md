@@ -92,7 +92,13 @@ the environment, updates it before each tick and stops it at the end:
   1006) on every address. `HALO_H2_NET_LAB_LOSS=P` loses P percent of the
   lab's packets on the way in (the same ones each run), to test the
   streams' resends;
-- `HALO_H2_NET_PLAYERS=N`: the host starts the game when N machines are in.
+- `HALO_H2_NET_LOBBY=<menu map>` (mainmenu): the session waits for its game
+  in the lobby on that map, in a window, as the Xbox's lobby does. The
+  lobby's screen opens once the party is in its lobby, and the game starts
+  when a player there chooses Start (scripted with the interface's
+  `HALO_H2_ENGINE_MENU_INPUT`). The game's map loads when the game launches;
+- `HALO_H2_NET_PLAYERS=N`: without the lobby's screen (headless), the lab's
+  leader starts the countdown once N machines are in (ours, for tests only).
 
 ## What is ours for now
 
@@ -112,12 +118,16 @@ the environment, updates it before each tick and stops it at the end:
   roster and sets in-game, and every machine launches the game; at the
   game's end the host sets post-game. Ours: the lab's leader starts the
   countdown (3 seconds, Kirk's shortest, or HALO_H2_NET_COUNTDOWN) once
-  HALO_H2_NET_PLAYERS machines are ready, where the Xbox's lobby waits for
-  a player to press start; the last tick is the game's end
-  (HALO_H2_NET_GAME_END=leave makes it the machine's own leaving instead);
-  the session's seed stays Kirk's first one (k_session_initial_random_seed),
-  as our game doesn't take its seed from the session yet;
-  and with no bandwidth estimates the host skips its search for a better
+  HALO_H2_NET_PLAYERS machines are ready, but only in a headless run with
+  no lobby screen. With HALO_H2_NET_LOBBY, the lobby's screen asks for it
+  as the Xbox does: the leader's Start asks for ten seconds, and A during
+  the countdown takes a second off, down to three (Kirk's session_lobby.cpp
+  through network_lobby_halo2.h, the one net header the screens include).
+  The last tick is the game's end
+  (HALO_H2_NET_GAME_END=leave makes it the machine's own leaving instead).
+  The host gives each game a new seed as Kirk's does, and every machine's
+  game starts from it (the game's options, as K network_session_start_game
+  passes them). With no bandwidth estimates the host skips its search for a better
   host before the start. A synchronous game sends no game results (Kirk's
   only go with a distributed game's views).
 - A new host goes on with the synchronous game from the ticks it has run:
@@ -166,6 +176,24 @@ the environment, updates it before each tick and stops it at the end:
   build. There is no XNet key exchange, so a retail Xbox can't join (S13c).
 - A stream's fragments keep their bytes in their slots, where the Xbox
   takes blocks from its network heap.
+
+## XNet and retail consoles
+
+Kirk's game code keeps its own registry of session keys and its own
+address lookups (K xnet_key_registry.cpp, the transport_security_*
+functions of network_session_codecs.cpp), and calls the Xbox's network
+library (XNet) under them: XNetCreateKey, XNetRegisterKey,
+XNetXnAddrToInAddr, XNetConnect and the rest. Retail System Link starts
+XNet with its security on and hosts with a real key (never the "local
+addresses" mode our machines use now), so what two consoles send each
+other is XNet's own protocol, with Halo 2's messages inside it. That
+protocol is the Xbox library's, not the game's, and is never ported here.
+
+So a computer can't join a retail console. The one way to retail is a
+build for the Xbox itself, where this code calls the real XNet, as
+Kirk's game does. Kirk's PC port doesn't use XNet's wire either. It has
+a protocol of its own, which would need porting for a game with his
+builds.
 
 ## Build and test this piece alone
 
