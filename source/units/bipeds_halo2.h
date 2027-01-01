@@ -138,6 +138,9 @@ boolean biped_halo2_update(long biped_index);
 and the body's center in the body's frame (world axes at the object's
 position). FALSE without a pill or sphere */
 boolean biped_halo2_character_shape(long biped_index, float a[3], float b[3], float *radius, float *mass);
+/* a biped tag's pill by index (0 standing): its ends in the biped's frame
+and its radius, FALSE without one */
+boolean biped_halo2_definition_pill(long tag_index, long index, float a[3], float b[3], float *radius);
 
 #endif
 

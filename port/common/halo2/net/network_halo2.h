@@ -83,6 +83,9 @@ leader counts down once HALO_H2_NET_PLAYERS machines are ready and the host
 starts the game (each is told tick 0 comes next); a peer waits until its
 game launched and it is told. The game's roster out; false: no game */
 int network_halo2_wait_for_game(struct network_halo2_game_roster *roster);
+/* (ours, a lab aid) the variant (K s_game_variant, 0x130) the headless
+leader sets once before its countdown; NULL none */
+void network_halo2_set_lab_variant(void const *variant);
 /* the same with the lobby's screen: frame(context) runs once a pass in place
 of the wait (the menus drawn and their input taken), and the countdown
 starts only when a player asks for it there (network_lobby_halo2.h); no lab

@@ -20,6 +20,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/damage_halo2.h"
 #include "objects/objects_halo2.h"
 #include "units/units_halo2.h"
+#include "units/unit_damage_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "main/main_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -43,11 +45,14 @@ enum
 	DAMAGE_HALO2_EVENT_BLAST = 0x1,
 	DAMAGE_HALO2_EVENT_KILL_OUTRIGHT = 0x4,
 	DAMAGE_HALO2_EVENT_SKIP_SHIELD = 0x20,
+	DAMAGE_HALO2_EVENT_UNSCORED = 0x80,
 	DAMAGE_HALO2_EVENT_PASSED_TO_RIDER = 0x200,
 	DAMAGE_HALO2_RULE_PENETRATE_PROTECTION = 0x20,
 	DAMAGE_HALO2_RULE_SKIP_BODY = 0x40,
 	DAMAGE_HALO2_RULE_SKIP_SHIELD = 0x200,
 	DAMAGE_HALO2_SIDE_EFFECT_DRAIN_SHIELD = 3,
+	/* K game_loop.h _simulation_distributed_client */
+	DAMAGE_HALO2_SIMULATION_DISTRIBUTED_CLIENT = 4,
 	DAMAGE_HALO2_CATEGORY_IGNORE_CAPACITY_DIFFICULTY = 1,
 
 	/* K k_permanent_shield_stun, k_maximum_damage_objects_in_chain */
@@ -261,19 +266,52 @@ static real damage_halo2_random_range(
 	return lower + (upper - lower) * fraction;
 }
 
+/* K damage_get_target_player (@retail 0xd7ae0): the
+player of the first unit from the object out through its carriers */
+static long damage_halo2_target_player(
+	long object_index)
+{
+	while (object_index != NONE)
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(object_index);
+
+		if (header && (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK))
+		{
+			struct unit_halo2 const *unit = unit_halo2_get(object_index);
+
+			return unit ? unit->controlling_player : NONE;
+		}
+		object_index = object_halo2_get(object_index)->parent_index;
+	}
+	return NONE;
+}
+
 /* K damage_calculate_base_amount (@retail 0xd9b60): a random amount
 between the bounds (none drawn when they are equal), blended with the
-minimum by the scale. (The actors' outgoing damage, campaign teams and the
-variants' handicaps come with their systems: each is 1 here) */
+minimum by the scale; in a multiplayer game scaled between the players (K
+game_engine_damage_scale_between_players), a zero clearing the shield's
+bypass. (The actors' outgoing damage and the campaign's teams come with
+their systems) */
 static real damage_halo2_base_amount(
 	struct damage_halo2_event *event,
-	struct damage_halo2_effect const *effect)
+	struct damage_halo2_effect const *effect,
+	long object_index)
 {
 	real amount = effect->damage_lower;
 
 	if (amount != effect->damage_upper)
 		amount = damage_halo2_random_range(effect->damage_lower, effect->damage_upper);
-	return ((1.0f - event->scale) * effect->minimum_damage + amount * event->scale) * event->damage_multiplier;
+	amount = ((1.0f - event->scale) * effect->minimum_damage + amount * event->scale) * event->damage_multiplier;
+	if (game_engine_halo2_is_active())
+	{
+		real scale = game_engine_halo2_damage_scale_between_players(event->owner.player_index,
+			damage_halo2_target_player(object_index));
+
+		amount = scale * amount;
+		if (scale == 0.0f)
+			event->in_shield_bypass_radius = FALSE;
+	}
+	return amount;
 }
 
 /* K object_mark_shield_depleted (@retail) */
@@ -482,11 +520,43 @@ void damage_halo2_event_initialize(
 	event->shot_identifier = NONE;
 }
 
+/* K damage_apply_aftermath (@retail 0xd7590), the parts that exist, with
+the report K damage_build_object_report (@retail 0xd7400) makes: an
+unscored hit's flag travels in the event (K k_damage_unscored); a unit's
+death on a machine that runs the rules is scored (K
+game_engine_score_unit_death), then the unit takes the hit (K
+unit_on_damaged). (The impulses, the hints, the deletion and the
+simulation's event come with them) */
+static void damage_halo2_apply_aftermath(
+	struct damage_halo2_event const *event,
+	struct damage_halo2_effect const *effect,
+	struct damage_halo2_result const *result,
+	long object_index)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	struct main_halo2_current_game *game = main_halo2_current_game();
+	struct unit_damage_halo2_report report;
+	boolean distributed_client = game && game->options.simulation_mode == DAMAGE_HALO2_SIMULATION_DISTRIBUTED_CLIENT;
+
+	if (!header || !(OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK))
+		return;
+	report.definition_index = event->definition_index;
+	report.owner = event->owner;
+	report.shield_damage = result->shield_damage;
+	report.body_damage = result->body_damage;
+	report.damage_category = effect->category;
+	report.damage_kind = event->damage_kind;
+	report.body_depleted = result->body_depleted && !distributed_client;
+	if (!distributed_client && !(event->flags & DAMAGE_HALO2_EVENT_UNSCORED) && report.body_depleted)
+		game_engine_halo2_score_unit_death(object_index, event->owner.player_index, event->owner.team, event->damage_kind);
+	unit_damage_halo2_on_damaged(object_index, &report);
+}
+
 /* the chain from the target out through its carriers, each carrier
 first; an object without damage info passes the hit on untouched. (Kills
 outright and from behind, the shot log, reaction animations, riders,
-constraints, reports and their aftermath, and the AI come with their
-systems) */
+constraints and the AI come with their systems; each object's report
+goes to damage_halo2_apply_aftermath) */
 void damage_halo2_apply_to_object(
 	struct damage_halo2_event *event,
 	long object_index,
@@ -506,7 +576,7 @@ void damage_halo2_apply_to_object(
 	if (!effect || !object_halo2_get(object_index))
 		return;
 	damage_halo2.hits++;
-	amount = damage_halo2_base_amount(event, effect);
+	amount = damage_halo2_base_amount(event, effect, object_index);
 	damage = amount;
 	if (event->flags & (DAMAGE_HALO2_EVENT_BLAST | DAMAGE_HALO2_EVENT_KILL_OUTRIGHT | DAMAGE_HALO2_EVENT_PASSED_TO_RIDER))
 	{
@@ -586,6 +656,7 @@ void damage_halo2_apply_to_object(
 				}
 			}
 		}
+		damage_halo2_apply_aftermath(event, effect, &result, current_index);
 		damage = result.damage;
 	}
 }

@@ -43,6 +43,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "objects/object_variants_halo2.h"
 #include "game/game_engine_items_halo2.h"
+#include "game/game_engine_halo2.h"
+#include "game/game_variants_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
 #include "../../port/common/halo2/ui/halo2_ui.h" /* port: levels_halo2_map_file, the session map's file */
@@ -218,7 +220,8 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "player_control_allocate_globals", main_halo2_player_control_allocate_globals, NULL,
 		player_control_halo2_reset_users },
 	{ "player_hint_state_initialize", main_halo2_player_hint_state_initialize },
-	{ "game_engine_state_allocate", main_halo2_game_engine_state_allocate },
+	{ "game_engine_state_allocate", game_engine_halo2_state_allocate, NULL, game_engine_halo2_set_up_for_map,
+		game_engine_halo2_close_for_map },
 	{ "simulation_initialize" },
 	{ "level_wind" },
 	{ "physics_globals_initialize", main_halo2_physics_globals_initialize },
@@ -665,6 +668,10 @@ boolean main_halo2_map_load(
 		memcpy(main_halo2_globals.error, reason, sizeof(reason));
 		return FALSE;
 	}
+	/* K main_start_loaded_map: the game engine's start after the section
+	(K game_engine_start_game @retail 0x158530), before the squads */
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		game_engine_halo2_start_game();
 	/* K main_start_loaded_map: the squads that start on the map, after the
 	section (K squad_spawn_on_map_start @retail 0x200d80; a distributed
 	client's come with the network's) */
@@ -748,7 +755,8 @@ void main_halo2_game_tick(
 	/* K sound_update_cooldowns @retail 0x20b660 (after the players, in
 	K game_loop_tick_update's order) */
 	sound_halo2_update_cooldowns();
-	game_engine_items_halo2_update();
+	/* K game_engine_tick_gameplay @retail 0x15c150 (the map's items in it) */
+	game_engine_halo2_tick_gameplay();
 	/* K game_loop_tick_update (game_loop.cpp): the scripts after the game
 	engine's gameplay tick and before the clusters and objects */
 	hs_halo2_scheduler_update();
@@ -760,7 +768,11 @@ void main_halo2_game_tick(
 	/* K game_loop_tick_update: impacts_update (waiting), then
 	effects_advance_tick, before the lights and the players' late update */
 	effects_halo2_advance_tick();
+	/* K game_loop_tick_update: the rounds' transitions before the players'
+	late update, the finish countdown after it */
+	game_engine_halo2_update_round_transitions();
 	players_halo2_late_update();
+	game_engine_halo2_finish_countdown_update();
 	cinematics_halo2_tick_update();
 	/* K animation_cache_update (game_loop.cpp:201, after cutscene_update) */
 	animation_cache_halo2_update();
@@ -958,6 +970,64 @@ static void main_halo2_lobby_frame(
 		Sleep((unsigned long)(33 - elapsed));
 }
 
+/* (ours, a lab aid) the variant a headless game plays without the menus:
+the defaults of the game type HALO_H2_ENGINE_GAME_TYPE names (an engine
+number, Slayer's 2 by default; K game_variant_initialize_defaults) with
+HALO_H2_ENGINE_TEAMS (1 on, 0 off), HALO_H2_ENGINE_SCORE_LIMIT,
+HALO_H2_ENGINE_TIME_LIMIT (seconds), HALO_H2_ENGINE_RESPAWN_TIME (seconds)
+HALO_H2_ENGINE_ROUNDS (the round limit's choice) and
+HALO_H2_ENGINE_FRIENDLY_FIRE (1 on, 0 off) set over them */
+#define MAIN_HALO2_LAB_FRIENDLY_FIRE_FLAG 0x80 /* K _variant_friendly_fire_bit 7 */
+#define MAIN_HALO2_MCC_MAP_VERSION 13      /* HALO2_MCC_VERSION */
+#define MAIN_HALO2_MCC_MAP_TYPE_OFFSET 0x18
+static void main_halo2_lab_variant(
+	struct game_variant_halo2 *variant)
+{
+	char const *type = getenv("HALO_H2_ENGINE_GAME_TYPE");
+	char const *teams = getenv("HALO_H2_ENGINE_TEAMS");
+	char const *score = getenv("HALO_H2_ENGINE_SCORE_LIMIT");
+	char const *time_limit = getenv("HALO_H2_ENGINE_TIME_LIMIT");
+	char const *respawn = getenv("HALO_H2_ENGINE_RESPAWN_TIME");
+	char const *rounds = getenv("HALO_H2_ENGINE_ROUNDS");
+	char const *friendly_fire = getenv("HALO_H2_ENGINE_FRIENDLY_FIRE");
+	long engine = type && *type ? atol(type) : GAME_ENGINE_HALO2_TYPE_SLAYER;
+	long defaults_index;
+
+	switch (engine)
+	{
+	case GAME_ENGINE_HALO2_TYPE_CAPTURE_THE_FLAG: defaults_index = _game_variant_defaults_halo2_capture_the_flag; break;
+	case GAME_ENGINE_HALO2_TYPE_ODDBALL: defaults_index = _game_variant_defaults_halo2_oddball; break;
+	case GAME_ENGINE_HALO2_TYPE_KING_OF_THE_HILL: defaults_index = _game_variant_defaults_halo2_king_of_the_hill; break;
+	case GAME_ENGINE_HALO2_TYPE_JUGGERNAUT: defaults_index = _game_variant_defaults_halo2_juggernaut; break;
+	case GAME_ENGINE_HALO2_TYPE_TERRITORIES: defaults_index = _game_variant_defaults_halo2_territories; break;
+	case GAME_ENGINE_HALO2_TYPE_ASSAULT: defaults_index = _game_variant_defaults_halo2_assault; break;
+	default: defaults_index = _game_variant_defaults_halo2_slayer; break;
+	}
+	game_variant_halo2_initialize_defaults(variant, defaults_index);
+	if (teams && *teams)
+	{
+		if (atol(teams))
+			variant->rule_flags |= GAME_VARIANT_HALO2_TEAMS_FLAG;
+		else
+			variant->rule_flags &= ~(uint32_t)GAME_VARIANT_HALO2_TEAMS_FLAG;
+	}
+	if (score && *score)
+		variant->score_limit = (int32_t)atol(score);
+	if (time_limit && *time_limit)
+		variant->round_time_limit = (int32_t)atol(time_limit);
+	if (respawn && *respawn)
+		variant->respawn_time = (int32_t)atol(respawn);
+	if (rounds && *rounds)
+		variant->round_limit = (int32_t)atol(rounds);
+	if (friendly_fire && *friendly_fire)
+	{
+		if (atol(friendly_fire))
+			variant->rule_flags |= MAIN_HALO2_LAB_FRIENDLY_FIRE_FLAG;
+		else
+			variant->rule_flags &= ~(uint32_t)MAIN_HALO2_LAB_FRIENDLY_FIRE_FLAG;
+	}
+}
+
 /* (ours) the session's game type and its teams, from the game's roster (K game_options' variant) */
 static long main_halo2_session_engine_type = GAME_ENGINE_HALO2_TYPE_INACTIVE;
 static boolean main_halo2_session_variant_teams = FALSE;
@@ -1146,8 +1216,19 @@ boolean main_halo2_run_from_environment(
 
 		if (file)
 		{
-			if (fseek(file, offsetof(struct cache_file_halo2_header, type), SEEK_SET) || fread(&type, sizeof(type), 1, file) != 1)
+			long version = 0;
+
+			/* (an MCC map's header, version 13, has its type at +0x18: halo2_mcc_map.c) */
+			if (fseek(file, offsetof(struct cache_file_halo2_header, version), SEEK_SET) ||
+				fread(&version, sizeof(version), 1, file) != 1)
+			{
+				version = 0;
+			}
+			if (fseek(file, version == MAIN_HALO2_MCC_MAP_VERSION ? MAIN_HALO2_MCC_MAP_TYPE_OFFSET :
+				(long)offsetof(struct cache_file_halo2_header, type), SEEK_SET) || fread(&type, sizeof(type), 1, file) != 1)
+			{
 				type = NONE;
+			}
 			fclose(file);
 		}
 		if (type == 1)
@@ -1161,6 +1242,13 @@ boolean main_halo2_run_from_environment(
 	networked = network_halo2_start_from_environment() != 0;
 	if (networked)
 	{
+		/* (ours, a lab aid: the headless leader's variant, main_halo2_lab_variant) */
+		{
+			struct game_variant_halo2 lab_variant;
+
+			main_halo2_lab_variant(&lab_variant);
+			network_halo2_set_lab_variant(&lab_variant);
+		}
 		static struct network_halo2_game_roster roster;
 		static struct session_player_halo2 records[PLAYERS_HALO2_LIMIT];
 		long slot;
@@ -1240,6 +1328,9 @@ boolean main_halo2_run_from_environment(
 
 		players_halo2_options_add_local_player(&options, options.game_mode == _main_halo2_game_mode_multiplayer ? 0 : NONE,
 			colors);
+		/* (ours, a lab aid: the variant without a session, main_halo2_lab_variant) */
+		if (options.game_mode == _main_halo2_game_mode_multiplayer)
+			main_halo2_lab_variant((struct game_variant_halo2 *)options.multiplayer_rules);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
 	}
 	if (!main_halo2_map_load(&options, map_file))
@@ -1292,19 +1383,8 @@ boolean main_halo2_run_from_environment(
 	if (sound && sound_wav && *sound_wav)
 		recording = audio_capture_start(sound_wav) != 0;
 	main_halo2_log_physics("start");
-	/* (the game engine's start, K game_engine_start_game: until the engines
-	come over, a multiplayer map plays the game type HALO_H2_ENGINE_GAME_TYPE
-	names, Slayer by default) */
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
-	{
-		char const *type = getenv("HALO_H2_ENGINE_GAME_TYPE");
-
-		/* (the session's game type, when it has one) */
-		if (main_halo2_session_engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE)
-			game_engine_items_halo2_start((short)main_halo2_session_engine_type);
-		else
-			game_engine_items_halo2_start(type && *type ? (short)atoi(type) : GAME_ENGINE_HALO2_TYPE_SLAYER);
-	}
+		game_engine_halo2_describe("start", main_halo2_log);
 	/* (HALO_H2_ENGINE_AI_PLACE=name[:team],...: squads placed at the start;
 	HALO_H2_ENGINE_AI_TRACE=<file>: the encounter's trace, a line per awake
 	actor per tick; ai_halo2.h) */
@@ -1445,6 +1525,8 @@ boolean main_halo2_run_from_environment(
 			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
 		vehicle_halo2_seat_test_update(main_halo2_log);
 		main_halo2_game_tick();
+		if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+			game_engine_halo2_log_score_changes(tick, main_halo2_log);
 		/* K game_loop_frame_update follows a frame's ticks: run headless, a
 		frame of one tick's seconds (the effects' particle systems) */
 		effects_halo2_advance_frame(main_halo2_time->seconds_per_tick);
@@ -1477,6 +1559,14 @@ boolean main_halo2_run_from_environment(
 			elapsed = (long)(system_milliseconds() - frame_start);
 			if (elapsed < milliseconds)
 				Sleep((unsigned long)(milliseconds - elapsed));
+		}
+		/* K main_game_frame: the game's end once the finish countdown is done
+		(K game_finish_countdown_done; ours: the run ends there) */
+		if (game_engine_halo2_finish_countdown_done())
+		{
+			main_halo2_log("halo2 game engine: the game is over at tick %ld, game time %ld", tick, main_halo2_time->game_time);
+			ticks = tick + 1;
+			break;
 		}
 	}
 	if (sound)
@@ -1543,6 +1633,8 @@ boolean main_halo2_run_from_environment(
 		}
 	}
 	weapons_halo2_describe_test_target("end", main_halo2_log);
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		game_engine_halo2_describe("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,

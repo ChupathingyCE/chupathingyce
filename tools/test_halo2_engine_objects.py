@@ -99,8 +99,8 @@ def bsp_policy(record):
     return {1: 0, 2: 2}.get(record["bsp_policy"], NONE)
 
 
-def expected(game_map):
-    """each type's objects the two passes make"""
+def expected(game_map, multiplayer=False):
+    """each type's objects the two passes make (a multiplayer map's in Slayer, the headless game type)"""
     scenario = game_map.tag(game_map.scenario_index)
     counts = {}
     names = set()
@@ -127,6 +127,12 @@ def expected(game_map):
                 here = bool(record["mask"] & (1 << LOADED_SECTION))
             section_spawn = automatic and not persistent and here
             creatable = record["palette"] != NONE and tag_index != NONE and not (record["flags"] >> 6) & 1
+            if kind == "scenery" and multiplayer:
+                # K object_placement_build_from_scenario: a multiplayer scenery's own game types (bit 1 Slayer, the
+                # headless game type; 0 or all seven: every game type)
+                flags = game_map.u("H", at + 0x5A)
+                if flags not in (0, 0x7F) and not flags >> 1 & 1:
+                    continue
             if not (map_spawn or section_spawn) or not creatable:
                 continue
             if record["name"] != NONE:
@@ -156,15 +162,23 @@ def test_objects_placed(tmp_path, name):
     output = result.stdout + result.stderr
     assert result.returncode == 0, output[-2000:]
     total, failed, counts = placed(output)
-    want = expected(Map(path))
+    want = expected(Map(path), name == "lockout")
     assert failed == 0
     assert counts == want
     assert total == sum(want.values())
     if name == "lockout":
-        # Lockout's own placements: its scenery, sound scenery and crates
-        # (its weapons and vehicles come from the game engine's netgame
-        # equipment, not the scenario's placements)
-        assert (counts["scenery"], counts["sound_scenery"], counts["crate"]) == (5, 4, 15)
+        # Lockout's own placements in Slayer: its sound scenery and crates.
+        # Its 5 scenery are all objects\multi\flag_base\flag_base, the
+        # bases of the objective games: K object_placement_build_from_scenario
+        # (3768648 K/src/maps/scenario_object_placement.cpp @retail 0xd5060)
+        # creates a multiplayer scenery with a mask other than 0 or 0x7F
+        # only if the game type's bit is set (bit 0 CTF, 1 Slayer, 2
+        # Oddball, 3 King, 4 Juggernaut, 5 Territories, 6 Assault). Three
+        # have 0x61 (CTF, Territories, Assault) and two 0x20 (Territories):
+        # none has Slayer's bit, so retail Slayer shows none of them.
+        # Its weapons and vehicles come from the game engine's netgame
+        # equipment, not the scenario's placements
+        assert (counts["scenery"], counts["sound_scenery"], counts["crate"]) == (0, 4, 15)
 
 
 def crates(output):
@@ -221,11 +235,14 @@ def test_type_callbacks(tmp_path):
     """the types' own creation and placement (object_types_halo2.c): Lockout's
     5 scenery enter the physics scenery map and, by their policies, skip being
     pathfinding obstacles; its 4 sound scenery have no shadow; the 14 crates
-    whose bodies are all of level 1 or 2 skip damage traces"""
+    whose bodies are all of level 1 or 2 skip damage traces. (In Territories:
+    its 5 scenery, all flag bases, have Territories' bit (three also CTF's
+    and Assault's) and none has Slayer's: K object_placement_build_from_scenario
+    @retail 0xd5060)"""
     path = engine.MAPS / "lockout.map"
     if not path.exists() or not engine.binary().exists():
         pytest.skip("needs the Xbox maps and a built binary")
-    result = engine.run(tmp_path, "lockout", 1)
+    result = engine.run(tmp_path, "lockout", 1, {"HALO_H2_ENGINE_GAME_TYPE": "8"})
     output = result.stdout + result.stderr
     assert result.returncode == 0, output[-2000:]
     assert ("halo2 engine: start: types: 5 scenery mapped, 5 scenery not obstacles, "

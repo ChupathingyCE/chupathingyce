@@ -385,6 +385,10 @@ void players_halo2_add_from_options(void);
 void player_halo2_set_unit(long player_index, long unit_index);
 /* K player_spawn_unit (@retail 0x14f2e0): TRUE if the player has a unit */
 boolean player_halo2_spawn_unit(long player_index);
+/* an object's bounding sphere's center in the world (ours until K
+object_update_bounding_sphere keeps the object's bounds_center: the
+definition's offset turned by the object's axes) */
+void player_halo2_object_bounds_center(long object_index, real_point3d *center);
 /* K team_get_color (player_team_colors.cpp @retail 0x7f720): the
 multiplayer globals' team color, or pink */
 void player_halo2_team_color(short team, real_rgb_color *color);

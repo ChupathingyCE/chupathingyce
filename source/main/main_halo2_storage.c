@@ -44,8 +44,6 @@ enum
 	/* s_player_control_globals_view: 0x14, then four 0x94 views */
 	MAIN_HALO2_PLAYER_CONTROL_SIZE = 0x14 + 4 * 0x94,
 	MAIN_HALO2_PLAYER_HINTS_SIZE = 0x6C8,
-	MAIN_HALO2_MATCH_STATE_SIZE = 0xC9C,
-	MAIN_HALO2_MATCH_ENGINE_INDEX_OFFSET = 0xC14,
 	MAIN_HALO2_PHYSICS_SIZE = 0x1C,
 	/* rows 28-45 (K CHECK_SIZEs where K has them; otherwise the layout of
 	K's struct: the carrier list, kill volumes, bloom settings and overrides,
@@ -158,21 +156,6 @@ void main_halo2_player_hint_state_initialize(
 	void)
 {
 	main_halo2_storage.player_hints = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_PLAYER_HINTS_SIZE);
-}
-
-/* K game_engine_state_allocate (game_engine_shared_rules.cpp): no game
-engine yet. (The spawn influences it clears are outside the game state) */
-void main_halo2_game_engine_state_allocate(
-	void)
-{
-	unsigned char *match = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_MATCH_STATE_SIZE);
-
-	main_halo2_storage.match = match;
-	if (match)
-	{
-		memset(match, 0, MAIN_HALO2_MATCH_STATE_SIZE);
-		*(long *)(match + MAIN_HALO2_MATCH_ENGINE_INDEX_OFFSET) = NONE;
-	}
 }
 
 /* K physics_globals_initialize (physics_globals.cpp): gravity, the two

@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "game/game_allegiances_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "main/main_halo2.h"
 #include "../../port/common/halo2/definitions/tag_links_halo2.h"
@@ -141,17 +142,20 @@ void game_allegiances_halo2_update(
 	}
 }
 
-/* K game_is_team_hostile (@retail 0x1df560). (A multiplayer game's engine
-decides there, K game_engine_is_opposing_team: no AI runs in one, and
-ours says different teams) */
+/* K game_is_team_hostile (@retail 0x1df560): a campaign's peace bits, a
+multiplayer game's engine (K game_engine_is_opposing_team), else different
+teams */
 boolean game_allegiances_halo2_team_hostile(
 	short team_a,
 	short team_b)
 {
 	struct game_allegiance_globals_halo2 *globals = game_allegiances_halo2_globals();
+	struct main_halo2_current_game *game = main_halo2_current_game();
 
 	if (team_a == NONE || team_b == NONE)
 		return TRUE;
+	if (game && game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		return game_engine_halo2_is_opposing_team(team_a, team_b);
 	if (!game_allegiances_halo2_campaign() || !globals)
 		return team_a != team_b;
 	if (team_a >= 0 && team_a < GAME_ALLEGIANCES_HALO2_TEAM_COUNT && team_b >= 0 && team_b < GAME_ALLEGIANCES_HALO2_TEAM_COUNT)

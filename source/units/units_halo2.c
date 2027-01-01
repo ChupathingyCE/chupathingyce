@@ -620,6 +620,14 @@ boolean unit_halo2_create(
 	memset(&unit->aim_target, 0, sizeof(unit->aim_target));
 	unit->aim_target.object_index = NONE;
 	unit->aim_target.marker_index = NONE;
+	for (i = 0; i < UNIT_HALO2_DAMAGE_SOURCE_COUNT; i++)
+	{
+		unit->damage_sources[i].time = NONE;
+		unit->damage_sources[i].amount = 0.0f;
+		unit->damage_sources[i].object_index = NONE;
+		unit->damage_sources[i].player_index = NONE;
+		unit->damage_codes[i] = 0;
+	}
 	unit->aim_target.player_index = NONE;
 	for (i = 0; i < UNIT_HALO2_DAMAGE_SOURCE_COUNT; i++)
 	{
