@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+# SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Halo 2's engine places the map's objects (object_placement_halo2.c).
+
+The headless run (HALO_H2_ENGINE) logs what it placed by type. This test
+reads the same map file itself, with no engine code, and works out which
+placements the Xbox makes into objects on a level with one section: the map
+start's pass (K object_placement_spawn_map_objects) and the section's
+(K object_placement_spawn_missing_bsp_objects), from Kirk's Halo 2 decomp
+(kirklandsig/halo2-decompiled, commit 3768648, K/src/maps/
+scenario_object_placement.cpp). Each type's count has to match and no
+creation may fail.
+
+Lockout is the multiplayer case; the tutorial and the menu cover campaign
+bipeds, machines and controls. Needs HALO_H2_XBOX_MAPS (or
+~/halo-maps/maps_halo2_xbox) and a built binary; skips without them.
+"""
+
+import re
+import struct
+
+import pytest
+
+import test_halo2_engine_main as engine
+
+TAG_MEMORY = 0x80061000
+NONE = -1
+TYPES = ["biped", "vehicle", "weapon", "equipment", "garbage", "projectile", "scenery", "machine", "control",
+         "light_fixture", "sound_scenery", "crate", "creature"]
+# the scenario's placement and palette blocks and each placement's size
+# (K's object type tables; definitions/scenario_definitions_halo2.h)
+PLACEMENTS = {"biped": (0x60, 0x54), "vehicle": (0x70, 0x54), "weapon": (0x90, 0x54), "equipment": (0x80, 0x38),
+              "scenery": (0x50, 0x5C), "machine": (0xA8, 0x48), "control": (0xB8, 0x44),
+              "light_fixture": (0xC8, 0x54), "sound_scenery": (0xD8, 0x50), "crate": (0x328, 0x4C),
+              "creature": (0x368, 0x34)}
+# K k_object_persistent_placement_mask and the types that may change
+# section without an origin (units, items, crates, creatures)
+PERSISTENT = {"biped", "vehicle", "weapon", "equipment", "garbage", "machine", "control", "crate", "creature"}
+TRANSITIONS = {"biped", "vehicle", "weapon", "equipment", "garbage", "crate", "creature"}
+LOADED_SECTION = 0
+
+
+class Map:
+    """the map's tag memory as the Xbox lays it out at 0x80061000"""
+
+    def __init__(self, path):
+        data = path.read_bytes()
+        offset, size, trailing, memory = struct.unpack_from("<4I", data, 0x10)
+        self.memory = bytearray(memory)
+        self.memory[:size] = data[offset:offset + size]
+        self.memory[memory - trailing:] = data[offset + size:offset + size + trailing]
+        instances, self.scenario_index = struct.unpack_from("<Ii", self.memory, 8)[0], \
+            struct.unpack_from("<i", self.memory, 0xC)[0]
+        count = struct.unpack_from("<i", self.memory, 0x18)[0]
+        self.tags = {}
+        for i in range(count):
+            group, index, address, _ = struct.unpack_from("<IiIi", self.memory, instances - TAG_MEMORY + i * 0x10)
+            self.tags[index & 0xFFFF] = (group, address)
+
+    def u(self, fmt, address):
+        return struct.unpack_from("<" + fmt, self.memory, address - TAG_MEMORY)[0]
+
+    def tag(self, index):
+        entry = self.tags.get(index & 0xFFFF) if index != NONE else None
+        return entry[1] if entry and entry[1] else None
+
+    def block(self, address):
+        return self.u("i", address), self.u("I", address + 4)
+
+
+def can_persist(game_map, kind, tag_index):
+    """K object_placement_can_persist: by type, or scenery whose model has
+    damage info"""
+    if kind in PERSISTENT:
+        return True
+    if kind != "scenery":
+        return False
+    definition = game_map.tag(tag_index)
+    model = game_map.tag(game_map.u("i", definition + 0x38)) if definition else None
+    return bool(model) and game_map.block(model + 0x60)[0] > 0
+
+
+def bsp_policy(record):
+    """K object_placement_get_bsp_policy: 0 allows transitions, 1 keeps the
+    origin, 2 uses the mask"""
+    if record["bsp_policy"] == 0:
+        if record["source"] == 0:
+            return 1
+        if record["source"] == 1:
+            return 0 if record["origin"] == NONE or record["kind"] in TRANSITIONS else 1
+        return NONE
+    return {1: 0, 2: 2}.get(record["bsp_policy"], NONE)
+
+
+def expected(game_map):
+    """each type's objects the two passes make"""
+    scenario = game_map.tag(game_map.scenario_index)
+    counts = {}
+    names = set()
+    for kind in TYPES:
+        counts[kind] = 0
+        if kind not in PLACEMENTS:
+            continue
+        offset, size = PLACEMENTS[kind]
+        count, address = game_map.block(scenario + offset)
+        _, palette = game_map.block(scenario + offset + 8)
+        for i in range(count):
+            at = address + i * size
+            record = {"kind": kind, "palette": game_map.u("h", at), "name": game_map.u("h", at + 2),
+                      "flags": game_map.u("I", at + 4), "mask": game_map.u("H", at + 0x26),
+                      "origin": game_map.u("h", at + 0x2C), "source": game_map.u("b", at + 0x2F),
+                      "bsp_policy": game_map.u("b", at + 0x30)}
+            tag_index = game_map.u("i", palette + record["palette"] * 0x28 + 4) if record["palette"] != NONE else NONE
+            automatic = not record["flags"] & 1
+            persistent = record["name"] != NONE or (tag_index != NONE and can_persist(game_map, kind, tag_index))
+            map_spawn = automatic and (persistent or bsp_policy(record) != 1)
+            if record["bsp_policy"] != 2:
+                here = record["origin"] in (NONE, LOADED_SECTION) or map_spawn
+            else:
+                here = bool(record["mask"] & (1 << LOADED_SECTION))
+            section_spawn = automatic and not persistent and here
+            creatable = record["palette"] != NONE and tag_index != NONE and not (record["flags"] >> 6) & 1
+            if not (map_spawn or section_spawn) or not creatable:
+                continue
+            if record["name"] != NONE:
+                if record["name"] in names:
+                    continue
+                names.add(record["name"])
+            counts[kind] += 1
+    return counts
+
+
+def placed(output):
+    """the engine's line: "N objects placed, F failed: scenery 5 of 5, ..." """
+    line = re.search(r"halo2 engine: (\d+) objects placed, (\d+) failed: (.*)", output)
+    assert line, output[-2000:]
+    counts = {kind: 0 for kind in TYPES}
+    for kind, count in re.findall(r"(\w+) (\d+) of \d+", line.group(3)):
+        counts[kind] = int(count)
+    return int(line.group(1)), int(line.group(2)), counts
+
+
+@pytest.mark.parametrize("name", ["lockout", "01a_tutorial", "mainmenu"])
+def test_objects_placed(tmp_path, name):
+    path = engine.MAPS / f"{name}.map"
+    if not path.exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    result = engine.run(tmp_path, name, 30)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output[-2000:]
+    total, failed, counts = placed(output)
+    want = expected(Map(path))
+    assert failed == 0
+    assert counts == want
+    assert total == sum(want.values())
+    if name == "lockout":
+        # Lockout's own placements: its scenery, sound scenery and crates
+        # (its weapons and vehicles come from the game engine's netgame
+        # equipment, not the scenario's placements)
+        assert (counts["scenery"], counts["sound_scenery"], counts["crate"]) == (5, 4, 15)
