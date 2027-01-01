@@ -51,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/cache_files_halo2.h"
 #include "../definitions/definitions_halo2.h"
 #include "halo2_render.h"
+#include "../mcc/halo2_mcc.h"
 #include "rasterizer/rasterizer_halo2.h"
 #include "../definitions/globals_definitions_halo2.h"
 #include <xdk_d3d8.h>
@@ -371,7 +372,13 @@ static boolean structure_render_halo2_part_passes(
 			pass_index, variant_index, NULL);
 		D3DPIXELSHADERDEF program;
 
-		if (!variant || variant->vertex_shader_tag == NONE ||
+		if (halo2_mcc_loaded())
+		{
+			/* (MCC's: our programs, shaders_halo2.c) */
+			if (!shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index, geometry))
+				continue;
+		}
+		else if (!variant || variant->vertex_shader_tag == NONE ||
 			!shaders_halo2_set_vertex_shader_lit(variant->vertex_shader_tag, info, part->type, geometry,
 				(light ? light : &no_light)->colors, (light ? light : &no_light)->colors_offset,
 				(light ? light : &no_light)->directions, (light ? light : &no_light)->directions_offset))
