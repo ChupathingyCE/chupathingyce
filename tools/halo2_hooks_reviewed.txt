@@ -261,6 +261,7 @@ source/game/game_engine_ctf.c c9f1c57e506f711a
 source/game/game_engine_ctf.c d883c83ff7fd2699
 source/game/game_engine_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_items_halo2.c f1dee2d9e1acbff7
+source/game/game_engine_juggernaut_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_king.c 09e0b84da202440b
 source/game/game_engine_king.c 3b3b1da2372acbae
 source/game/game_engine_king.c 441e0d059334621a

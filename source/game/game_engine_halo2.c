@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "game/game_engine_halo2.h"
+#include "game/game_engine_halo2_types.h"
 #include "game/game_allegiances_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "game/player_spawn_influences_halo2.h"
@@ -123,7 +124,17 @@ enum
 	_game_engine_halo2_handicap_three_quarters = 1,
 	_game_engine_halo2_handicap_half = 2,
 	_game_engine_halo2_handicap_quarter = 3,
+	_game_engine_halo2_variant_camouflage_bit = 2,
+	_game_engine_halo2_variant_damage_boost_bit = 12,
+	_game_engine_halo2_variant_damage_resistance_bit = 13,
 	_game_engine_halo2_variant_respawn_balance_bit = 14,
+	/* K e_variant_shields */
+	_game_engine_halo2_normal_shields = 0,
+	_game_engine_halo2_no_shields = 1,
+	_game_engine_halo2_triple_shields = 2,
+	/* K game_engine_shared_rules.cpp k_juggernaut_extra_shields
+	(_variant_objective_overtime_bit) */
+	GAME_ENGINE_HALO2_JUGGERNAUT_EXTRA_SHIELDS_FLAG = 1 << 1,
 	GAME_ENGINE_HALO2_SECONDS_PER_MINUTE = 60,
 	GAME_ENGINE_HALO2_LOWEST_DISPLAY_SCORE = -32768, /* K k_lowest_display_score */
 	_game_engine_halo2_single_round = 0,
@@ -226,22 +237,11 @@ enum
 #define GAME_ENGINE_HALO2_FINISH_COUNTDOWN_SECONDS 7.0f
 #define GAME_ENGINE_HALO2_FINISH_SOUND_FADE_SECONDS 2.0f
 #define GAME_ENGINE_HALO2_SPAWN_PROTECTION_DAMAGE_SCALE 0.1f /* K k_spawn_protection_damage_scale */
+#define GAME_ENGINE_HALO2_BONUS_DAMAGE_MULTIPLIER 1.5f /* K k_bonus_damage_multiplier */
+#define GAME_ENGINE_HALO2_SPEED_RECOVERY_PER_SECOND 0.15f /* K k_speed_recovery_per_second */
 
 /* ---------- structures */
 
-/* K c_game_engine_interface, the methods that run so far: each game type's
-row, NULL for c_game_engine's default (K game_engine_defaults.cpp) */
-struct game_engine_halo2_type
-{
-	long type;
-	boolean (*set_up_for_map)(void);
-	void (*on_player_joined)(long player_index);
-	void (*on_player_kill)(long killer, long victim, boolean kill_uncredited, long kill_award);
-	void (*update)(void);
-	void (*update_player)(long player_index);
-	boolean (*teams_are_hostile)(short team, short other_team);
-	long (*get_round_ticks_remaining)(long ticks_remaining, boolean updates_overtime, boolean allows_overtime);
-};
 
 /* ---------- globals */
 
@@ -270,6 +270,9 @@ static struct game_engine_halo2_type const game_engine_halo2_slayer =
 	NULL,
 	NULL,
 	NULL,
+	NULL,
+	NULL,
+	NULL,
 };
 
 /* K globals.cpp g_game_engine_table: CTF (1) and Assault (9) share an
@@ -285,7 +288,7 @@ static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_E
 	NULL,
 	NULL,
 	NULL,
-	NULL,
+	&game_engine_halo2_juggernaut,
 	NULL,
 	NULL,
 	NULL,
@@ -312,7 +315,7 @@ static struct main_halo2_current_game *game_engine_halo2_game(
 }
 
 /* K s_current_game's copy of the variant (the options' multiplayer_rules) */
-static struct game_variant_halo2 const *game_engine_halo2_variant(
+struct game_variant_halo2 const *game_engine_halo2_variant(
 	void)
 {
 	struct main_halo2_current_game *game = game_engine_halo2_game();
@@ -320,7 +323,7 @@ static struct game_variant_halo2 const *game_engine_halo2_variant(
 	return game ? (struct game_variant_halo2 const *)game->options.multiplayer_rules : NULL;
 }
 
-static boolean game_engine_halo2_distributed_client(
+boolean game_engine_halo2_distributed_client(
 	void)
 {
 	struct main_halo2_current_game *game = game_engine_halo2_game();
@@ -328,7 +331,7 @@ static boolean game_engine_halo2_distributed_client(
 	return game && game->options.simulation_mode == GAME_ENGINE_HALO2_SIMULATION_DISTRIBUTED_CLIENT;
 }
 
-static long game_engine_halo2_ticks_per_second(
+long game_engine_halo2_ticks_per_second(
 	void)
 {
 	struct main_halo2_game_time const *time = main_halo2_game_time();
@@ -336,7 +339,7 @@ static long game_engine_halo2_ticks_per_second(
 	return time && time->ticks_per_second > 0 ? time->ticks_per_second : 30;
 }
 
-static long game_engine_halo2_game_time(
+long game_engine_halo2_game_time(
 	void)
 {
 	struct main_halo2_game_time const *time = main_halo2_game_time();
@@ -360,7 +363,7 @@ static long game_engine_halo2_seconds_to_ticks(
 }
 
 /* K game_engine_is_team_variant (game_engine_shared_rules.h) */
-static boolean game_engine_halo2_is_team_variant(
+boolean game_engine_halo2_is_team_variant(
 	void)
 {
 	struct game_variant_halo2 const *variant = game_engine_halo2_variant();
@@ -370,7 +373,7 @@ static boolean game_engine_halo2_is_team_variant(
 
 /* ---------- private code: the players */
 
-static short game_engine_halo2_player_team(
+short game_engine_halo2_player_team(
 	struct player_halo2 const *player)
 {
 	return (short)player->settings.team_index;
@@ -378,7 +381,7 @@ static short game_engine_halo2_player_team(
 
 /* K player_iterator_next: the players who haven't left (with_left: every
 record, K data_iterator_next) */
-static long game_engine_halo2_next_player(
+long game_engine_halo2_next_player(
 	long index,
 	boolean with_left)
 {
@@ -392,7 +395,7 @@ static long game_engine_halo2_next_player(
 	return index;
 }
 
-static boolean game_engine_halo2_player_flag(
+boolean game_engine_halo2_player_flag(
 	struct player_halo2 const *player,
 	long bit)
 {
@@ -400,7 +403,7 @@ static boolean game_engine_halo2_player_flag(
 }
 
 /* K player_is_out_of_lives (game_engine_respawn_rules.cpp @retail 0x15db30) */
-static boolean game_engine_halo2_player_is_out_of_lives(
+boolean game_engine_halo2_player_is_out_of_lives(
 	long player_index)
 {
 	struct game_variant_halo2 const *variant = game_engine_halo2_variant();
@@ -1352,7 +1355,7 @@ static void game_engine_halo2_add_team_score(
 
 /* K game_engine_add_player_score (@retail 0x15b7c0): only in an active
 round; a team game adds to the team, a lone player's score to win wins */
-static boolean game_engine_halo2_add_player_score(
+boolean game_engine_halo2_add_player_score(
 	long delta,
 	long player_index)
 {
@@ -2178,9 +2181,45 @@ void game_engine_halo2_on_player_joined(
 	}
 }
 
+/* K game_engine_update_player_speeds (game_engine_shared_rules.cpp
+@retail 0x15c000): each player with a unit moves its speed toward the game
+type's, at once down and 0.15 a second up. (Ours: nothing reads the
+player's speed_scale yet; K's biped movement that does isn't in the
+decomp's units code) */
+static void game_engine_halo2_update_player_speeds(
+	void)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	long index;
+
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		struct player_halo2 *player = player_halo2_get(index);
+		real current = player->speed_scale;
+		real target = 1.0f;
+
+		if (player->unit_index == NONE)
+			continue;
+		if (engine && engine->get_player_speed_multiplier)
+			target = engine->get_player_speed_multiplier(index);
+		if (current != target)
+		{
+			if (current > target)
+				current = target;
+			else
+			{
+				current += GAME_ENGINE_HALO2_SPEED_RECOVERY_PER_SECOND / (real)game_engine_halo2_ticks_per_second();
+				current = current < 0.0f ? 0.0f : current > target ? target : current;
+			}
+			/* (waiting: unit speed) nothing reads speed_scale yet */
+			player->speed_scale = current;
+		}
+	}
+}
+
 /* K game_engine_tick_gameplay (multiplayer_match_transitions.cpp @retail
-0x15c150): the clock, the map's items, each player, the game type, the
-survivors and leaders, the respawn holds */
+0x15c150): the clock, the map's items, the shield rule and each player,
+the game type, the speeds, the survivors and leaders, the respawn holds */
 void game_engine_halo2_tick_gameplay(
 	void)
 {
@@ -2195,6 +2234,14 @@ void game_engine_halo2_tick_gameplay(
 	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
 	{
 		player_count++;
+		/* the shield rule: no shields empties the unit's */
+		if (!game_engine_halo2_player_has_shields(index))
+		{
+			struct player_halo2 const *player = player_halo2_get(index);
+
+			if (player->unit_index != NONE)
+				object_halo2_get(player->unit_index)->shield_vitality = 0.0f;
+		}
 		game_engine_halo2_update_player_timers(index);
 		if (engine->update_player)
 			engine->update_player(index);
@@ -2208,6 +2255,7 @@ void game_engine_halo2_tick_gameplay(
 		engine->update();
 	if (!game_engine_halo2_distributed_client())
 	{
+		game_engine_halo2_update_player_speeds();
 		game_engine_halo2_check_round_survivors();
 		game_engine_halo2_refresh_round_leaders();
 	}
@@ -2304,7 +2352,7 @@ boolean game_engine_halo2_update_player_respawn(
 
 /* K player_respawn_is_queued (game_engine_respawn_rules.cpp @retail
 0x15d770): a dead player waits for a place under the living limit */
-static boolean game_engine_halo2_player_respawn_is_queued(
+boolean game_engine_halo2_player_respawn_is_queued(
 	long player_index)
 {
 	struct game_variant_halo2 const *variant = game_engine_halo2_variant();
@@ -2532,10 +2580,106 @@ void game_engine_halo2_score_unit_death(
 	}
 }
 
+struct game_engine_halo2_globals *game_engine_halo2_match_state(
+	void)
+{
+	return game_engine_halo2_match;
+}
+
+/* K c_game_engine::player_has_bonus (game_engine_defaults.cpp @retail
+0x24dda0) */
+boolean game_engine_halo2_default_player_has_bonus(
+	long player_index,
+	long bonus)
+{
+	struct game_variant_halo2 const *variant = game_engine_halo2_variant();
+
+	(void)player_index;
+	if (!variant)
+		return FALSE;
+	if (bonus == _game_engine_halo2_bonus_extra_damage)
+		return (variant->rule_flags >> _game_engine_halo2_variant_damage_boost_bit) & 1;
+	if (bonus == _game_engine_halo2_bonus_damage_resistance)
+		return (variant->rule_flags >> _game_engine_halo2_variant_damage_resistance_bit) & 1;
+	if (bonus == _game_engine_halo2_bonus_camouflage)
+		return (variant->rule_flags >> _game_engine_halo2_variant_camouflage_bit) & 1;
+	return FALSE;
+}
+
+/* K game_engine_player_has_bonus (@retail 0x15ff50) */
+boolean game_engine_halo2_player_has_bonus(
+	long player_index,
+	long bonus)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+
+	if (!engine)
+		return FALSE;
+	return engine->player_has_bonus ? engine->player_has_bonus(player_index, bonus) :
+		game_engine_halo2_default_player_has_bonus(player_index, bonus);
+}
+
+/* K game_engine_player_has_shields (@retail 0x15eb20): the juggernaut's
+extra shields keep its own */
+boolean game_engine_halo2_player_has_shields(
+	long player_index)
+{
+	struct game_variant_halo2 const *variant = game_engine_halo2_variant();
+	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
+
+	if (!game_engine_halo2_get() || player_index == NONE)
+		return TRUE;
+	if (globals->engine_index == GAME_ENGINE_HALO2_TYPE_JUGGERNAUT && game_engine_halo2_juggernaut_is((short)player_index) &&
+		(variant->settings.engine_flags & GAME_ENGINE_HALO2_JUGGERNAUT_EXTRA_SHIELDS_FLAG))
+	{
+		return TRUE;
+	}
+	return variant->shield_mode != _game_engine_halo2_no_shields;
+}
+
+/* K game_engine_get_maximum_shield (@retail 0x1588b0), the player's limit
+(K k_player_shield_limit_selector): the shield option, the juggernaut's
+triple shields, then the handicap, even on triple shields */
+real game_engine_halo2_get_maximum_shield(
+	long player_index)
+{
+	struct game_variant_halo2 const *variant = game_engine_halo2_variant();
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	real result = 1.0f;
+
+	if (!variant || !player)
+		return 1.0f;
+	if (game_engine_halo2_match && game_engine_halo2_match->engine_index == GAME_ENGINE_HALO2_TYPE_JUGGERNAUT &&
+		game_engine_halo2_juggernaut_is((short)(player_index & 0xFFFF)))
+	{
+		if (variant->settings.engine_flags & GAME_ENGINE_HALO2_JUGGERNAUT_EXTRA_SHIELDS_FLAG)
+			result = 3.0f;
+		else
+			result = variant->shield_mode == _game_engine_halo2_no_shields ? 0.0f : 1.0f;
+	}
+	else if (variant->shield_mode == _game_engine_halo2_no_shields)
+		result = 0.0f;
+	else if (variant->shield_mode == _game_engine_halo2_triple_shields)
+		result = 3.0f;
+	switch (player->settings.handicap)
+	{
+	case _game_engine_halo2_handicap_three_quarters:
+		result *= 0.75f;
+		break;
+	case _game_engine_halo2_handicap_half:
+		result *= 0.5f;
+		break;
+	case _game_engine_halo2_handicap_quarter:
+		result *= 0.25f;
+		break;
+	}
+	return result;
+}
+
 /* K game_engine_damage_scale_between_players (game_engine_shared_rules.cpp
-@retail 0x15dec0): the attacker's handicap, the victim's spawn protection
-and friendly fire off between teammates. (The damage and resistance
-bonuses come with the power-ups' bonuses) */
+@retail 0x15dec0): the attacker's handicap, the damage and resistance
+bonuses, the victim's spawn protection and friendly fire off between
+teammates */
 real game_engine_halo2_damage_scale_between_players(
 	long attacker_index,
 	long victim_index)
@@ -2563,6 +2707,10 @@ real game_engine_halo2_damage_scale_between_players(
 	}
 	if (victim_index != NONE && (victim = player_halo2_get(victim_index)) != NULL)
 	{
+		if (game_engine_halo2_player_has_bonus(attacker_index, _game_engine_halo2_bonus_extra_damage))
+			result *= GAME_ENGINE_HALO2_BONUS_DAMAGE_MULTIPLIER;
+		if (game_engine_halo2_player_has_bonus(victim_index, _game_engine_halo2_bonus_damage_resistance))
+			result *= 0.5f;
 		if (victim->spawn_protection_ticks > 0)
 			result *= GAME_ENGINE_HALO2_SPAWN_PROTECTION_DAMAGE_SCALE;
 		if (!((variant->rule_flags >> _game_engine_halo2_variant_friendly_fire_bit) & 1) &&
@@ -2711,6 +2859,21 @@ void game_engine_halo2_log_score_changes(
 		}
 	}
 	game_engine_halo2_spawns.pending = 0;
+	/* (ours) the game type's own state, whenever it changes */
+	{
+		static char previous_state[256];
+		struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+		char state[256] = "";
+
+		if (engine->describe_state)
+			engine->describe_state(state, sizeof(state));
+		if (strcmp(state, previous_state))
+		{
+			strcpy(previous_state, state);
+			if (state[0])
+				print("halo2 game engine: tick %ld, game time %ld, %s", tick, game_engine_halo2_game_time(), state);
+		}
+	}
 	if (!memcmp(previous.players, globals->statborg.players, sizeof(previous.players)) &&
 		!memcmp(previous.teams, globals->statborg.teams, sizeof(previous.teams)) && previous_round_state == globals->round_state)
 	{
