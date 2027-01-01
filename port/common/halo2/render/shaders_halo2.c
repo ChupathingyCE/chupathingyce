@@ -190,6 +190,9 @@ enum
 	SHADER_MCC_HALO2_REGISTER_COLOR = 7,
 	SHADER_MCC_HALO2_TAG = -2,
 	SHADER_MCC_HALO2_COMPRESSED = 0x10,
+	/* (a transparent-mode pass: each stage's coordinate by its own two
+	rows, as the Xbox's transparent_generic programs place them) */
+	SHADER_MCC_HALO2_TRANSPARENT = 0x20,
 	/* (ours) the rows our dynamic-light program reads: the primary and
 	secondary directions toward the light (rows no pass or view writes:
 	the view's are -96..-85, the fog's -84..-79, the pass's -78..-63, the
@@ -377,6 +380,8 @@ static DWORD shaders_mcc_halo2_handle(
 	programs keep their position's instructions exactly, so the depth pass
 	and the equal-depth passes after it meet) */
 	boolean compressed = (vertex_kind & SHADER_MCC_HALO2_COMPRESSED) != 0;
+	boolean transparent = (vertex_kind & SHADER_MCC_HALO2_TRANSPARENT) != 0;
+	boolean sources_done[4] = { FALSE, FALSE, FALSE, FALSE };
 	DWORD declaration[VERTEX_DECLARATION_HALO2_MAXIMUM];
 	DWORD function[1 + 4 * 64];
 	DWORD *at = function + 1;
@@ -439,7 +444,7 @@ static DWORD shaders_mcc_halo2_handle(
 	}
 	/* a vertex that follows one node (an instance, a rigid section): r0.xyz
 	= the node's rows (K VERTEX_CONSTANT_HALO2_NODES, three) dph the position */
-	vertex_kind &= ~(long)SHADER_MCC_HALO2_COMPRESSED;
+	vertex_kind &= ~(long)(SHADER_MCC_HALO2_COMPRESSED | SHADER_MCC_HALO2_TRANSPARENT);
 	if (vertex_kind == _vertex_kind_halo2_follows_one_node)
 	{
 		for (index = 0; index < 3; index++)
@@ -458,11 +463,13 @@ static DWORD shaders_mcc_halo2_handle(
 			none, SHADER_MCC_HALO2_REGISTER_POSITION, -96 + index, 0, 7, 0, 8 >> index, 0, FALSE);
 		at += 4;
 	}
-	/* stage 0's coordinate (r2) from the vertex and the pass's slot 0 */
+	/* stage 0's coordinate (r2) from the vertex and the pass's slot 0. A
+	model's coordinates come out of their compression first (MCC keeps
+	them as the Xbox's packed values, -1..1, in floats): r8.xy = v1 *
+	c[76].xy + c[76].zw */
 	input.index = 0;
-	if (compressed && getenv("HALO_H2_ENGINE_MCC_TEXCOORD_COMPRESSED"))
+	if (compressed)
 	{
-		/* (out of its compression first: r8.xy = v1 * c[76].xy + c[76].zw) */
 		shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, input, constant_xy, constant_zw, SHADER_MCC_HALO2_REGISTER_TEXCOORD,
 			RASTERIZER_HALO2_CONSTANT_COMPRESSION + 2, 0xC, 8, 0, 0, 0, FALSE);
 		at += 4;
@@ -472,8 +479,35 @@ static DWORD shaders_mcc_halo2_handle(
 		shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, input, constant_xy, constant_zw, SHADER_MCC_HALO2_REGISTER_TEXCOORD,
 			-78, 0xC, 2, 0, 0, 0, FALSE);
 	at += 4;
+	/* a transparent pass: oTn = (r8 dph c[-78 + 2n], r8 dph c[-77 + 2n])
+	(the Xbox's transparent_generic programs; r8.zw stay 0) */
+	if (transparent)
+	{
+		if (!compressed)
+		{
+			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, input, none, none, SHADER_MCC_HALO2_REGISTER_TEXCOORD, 0, 0xC, 8, 0, 0, 0,
+				FALSE);
+			at += 4;
+		}
+		for (index = 0; index < 4; index++)
+		{
+			long row;
+
+			if (sources[index] != SHADER_MCC_HALO2_SOURCE_TEXCOORD)
+				continue;
+			for (row = 0; row < 2; row++)
+			{
+				shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, r8, constant, none, 0, -78 + 2 * index + row, 0, 7, 0, 8 >> row,
+					9 + index, FALSE);
+				at += 4;
+			}
+			sources_done[index] = TRUE;
+		}
+	}
 	for (index = 0; index < 4; index++)
 	{
+		if (sources_done[index])
+			continue;
 		if (sources[index] == SHADER_MCC_HALO2_SOURCE_TEXCOORD || sources[index] == SHADER_MCC_HALO2_SOURCE_BUMP)
 		{
 			if (index == 0)
@@ -625,6 +659,54 @@ static DWORD shaders_mcc_halo2_handle(
 	return handle;
 }
 
+/* (ours) the sky templates' programs, read off the Xbox passes of these
+templates (the Xbox maps' combiners; the programs are ours): MCC's sky
+passes sample their layers as the Xbox's do, but the layers combine
+by the template, not by the stage count:
+- sky_one_alpha_env: the sky's bitmap (the last stage) premultiplied by
+  its alpha, alpha its alpha (K's environment term over its stage 0 cube,
+  t0 * t1 + t2 times the vertex's fresnel, is left out: these skies bind
+  the default black cube and additive bitmaps there);
+- sky_two_alpha_clouds, sky_one_add_two_plus_two: the layers' product,
+  color and alpha, without the doubling;
+- sky_one_add_illum_detail: the layers' product, the color times the
+  first layer's alpha too (the Xbox's vertex color, 1 here) */
+enum
+{
+	SHADER_MCC_HALO2_RULE_STAGES = 0, /* by the stage count (above) */
+	SHADER_MCC_HALO2_RULE_SKY_ALPHA_ENV,
+	SHADER_MCC_HALO2_RULE_SKY_PRODUCT,
+	SHADER_MCC_HALO2_RULE_SKY_ILLUM,
+};
+
+static long shaders_mcc_halo2_rule(
+	long shader_tag_index)
+{
+	static struct
+	{
+		char const *template_name;
+		long rule;
+	} const rules[] =
+	{
+		{ "\\sky_one_alpha_env", SHADER_MCC_HALO2_RULE_SKY_ALPHA_ENV },
+		{ "\\sky_two_alpha_clouds", SHADER_MCC_HALO2_RULE_SKY_PRODUCT },
+		{ "\\sky_one_add_two_plus_two", SHADER_MCC_HALO2_RULE_SKY_PRODUCT },
+		{ "\\sky_one_add_illum_detail", SHADER_MCC_HALO2_RULE_SKY_ILLUM },
+	};
+	char const *name = shaders_halo2_template_name(shader_tag_index);
+	size_t length = strlen(name);
+	long index;
+
+	for (index = 0; index < (long)(sizeof(rules) / sizeof(rules[0])); index++)
+	{
+		size_t suffix = strlen(rules[index].template_name);
+
+		if (length >= suffix && !strcmp(name + length - suffix, rules[index].template_name))
+			return rules[index].rule;
+	}
+	return SHADER_MCC_HALO2_RULE_STAGES;
+}
+
 /* our pixel program for the stages (see above); FALSE: the pass samples
 nothing we make a program for (the fog mode's, over engine textures 14
 and 15: not drawn on MCC's maps yet).
@@ -639,6 +721,7 @@ and 15: not drawn on MCC's maps yet).
   program). No specular, environment or self-illumination term yet */
 static boolean shaders_mcc_halo2_pixel_program(
 	unsigned char const sources[4],
+	long rule,
 	unsigned long const light_colors[3],
 	D3DPIXELSHADERDEF *program)
 {
@@ -675,6 +758,49 @@ static boolean shaders_mcc_halo2_pixel_program(
 			bump = index;
 		else
 			materials[material_count++] = index;
+	}
+	if (rule != SHADER_MCC_HALO2_RULE_STAGES && material_count)
+	{
+		/* (a sky template's layers, see shaders_mcc_halo2_rule) */
+		unsigned long last = 8 + (unsigned long)materials[material_count - 1];
+		unsigned long t0 = 8 + (unsigned long)materials[0];
+
+		if (rule == SHADER_MCC_HALO2_RULE_SKY_ALPHA_ENV)
+		{
+			/* r0 = t.rgb * t.a, alpha t.a; the other stages not sampled */
+			program->PSTextureModes = 1UL << (5 * materials[material_count - 1]);
+			program->PSRGBInputs[stages] = (last << 24) | ((0x10 | last) << 16);
+			program->PSAlphaInputs[stages] = ((0x10 | last) << 24) | (0x30UL << 16);
+			program->PSRGBOutputs[stages] = 0xC0;
+			program->PSAlphaOutputs[stages] = 0xC0;
+			stages++;
+		}
+		else
+		{
+			/* r0 = t0 (times 1), then r0 *= each further layer */
+			program->PSRGBInputs[stages] = (t0 << 24) | (0x20UL << 16);
+			program->PSAlphaInputs[stages] = ((0x10 | t0) << 24) | (0x30UL << 16);
+			program->PSRGBOutputs[stages] = 0xC0;
+			program->PSAlphaOutputs[stages] = 0xC0;
+			stages++;
+			for (index = 1; index < material_count; index++)
+			{
+				unsigned long t = 8 + (unsigned long)materials[index];
+
+				program->PSRGBInputs[stages] = (0x0CUL << 24) | (t << 16);
+				program->PSAlphaInputs[stages] = (0x1CUL << 24) | ((0x10 | t) << 16);
+				program->PSRGBOutputs[stages] = 0xC0;
+				program->PSAlphaOutputs[stages] = 0xC0;
+				stages++;
+			}
+			if (rule == SHADER_MCC_HALO2_RULE_SKY_ILLUM)
+			{
+				program->PSRGBInputs[stages] = (0x0CUL << 24) | ((0x10 | t0) << 16);
+				program->PSRGBOutputs[stages] = 0xC0;
+				stages++;
+			}
+		}
+		material_count = 0;
 	}
 	if (material_count)
 	{
@@ -915,7 +1041,7 @@ void shaders_halo2_refused(
 	...)
 {
 	static long said;
-	char line[256];
+	char line[512];
 	va_list arguments;
 
 	if (said >= (shaders_halo2_debug() & 16 ? 400 : 40))
@@ -1451,6 +1577,8 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 				(int)streams[index].stride, (int)streams[index].vertex_count, (long)streams[index].offset, p[0], p[1], p[2], p[3]);
 		}
 	}
+	if (stage == _render_mode_halo2_transparent)
+		vertex_kind |= SHADER_MCC_HALO2_TRANSPARENT;
 	if (!(handle = shaders_mcc_halo2_handle(sources, formats, stream_count, vertex_kind)))
 	{
 		shaders_halo2_refused("mcc: no program for layouts %d %d %d %d %d", (int)formats[0], stream_count > 1 ? (int)formats[1] : -1,
@@ -2371,7 +2499,8 @@ boolean shaders_halo2_pass_apply(
 				for (j = 0; j < 3; j++)
 					light_colors[index] |= (unsigned long)lrintf(shaders_halo2_pin_unit(color[j]) * 255.0f) << (16 - 8 * j);
 			}
-			if (!shaders_mcc_halo2_pixel_program(sources, light_colors, &program))
+			if (!shaders_mcc_halo2_pixel_program(sources, stage == _render_mode_halo2_transparent ?
+				shaders_mcc_halo2_rule(shader_tag_index) : SHADER_MCC_HALO2_RULE_STAGES, light_colors, &program))
 				return FALSE;
 		}
 	}

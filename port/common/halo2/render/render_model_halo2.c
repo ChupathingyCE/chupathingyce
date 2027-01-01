@@ -720,8 +720,8 @@ long sky_halo2_draw(
 			model->regions.count, model->sections.count, sky->scale, sky->camera_position_scale, sky->yaw,
 			placed[0].position.x, placed[0].position.y, placed[0].position.z, placed[0].scale);
 		if (bounds)
-			shaders_halo2_refused("sky: bounds x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f", bounds[0], bounds[1], bounds[2], bounds[3],
-				bounds[4], bounds[5]);
+			shaders_halo2_refused("sky: bounds x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f u %.3f..%.3f v %.3f..%.3f", bounds[0], bounds[1], bounds[2], bounds[3],
+				bounds[4], bounds[5], bounds[6], bounds[7], bounds[8], bounds[9]);
 	}
 	rasterizer_halo2_depth_range_set(1.0f, 1.0f);
 	drawn = render_model_halo2_draw_with_nodes(sky->render_model_index, placed, count);
