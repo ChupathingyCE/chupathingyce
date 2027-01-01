@@ -317,6 +317,11 @@ boolean bitmaps_halo2_initialize_for_new_map(
 	long bytes = small && *small == '1' ? 2 * 1024 * 1024 : BITMAPS_HALO2_MEMORY_SIZE;
 
 	bitmaps_halo2_dispose_from_old_map();
+	/* (ours) MCC's bitmaps are stored larger than the Xbox's (a8r8g8b8 where
+	the Xbox has P8 or DXT, twice the size for many), so one frame's don't
+	fit Kirk's 20 MB: four times it, as the stage allows */
+	if (halo2_mcc_loaded() && bytes == BITMAPS_HALO2_MEMORY_SIZE && getenv("HALO_H2_ENGINE_MCC_CACHE4"))
+		bytes *= 4;
 	if (bytes > available)
 		bytes = available;
 	bytes &= ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);

@@ -3,8 +3,9 @@ OBJECT_MARKERS_HALO2.C
 
 Halo 2's object markers (object_markers_halo2.h).
 
-Temporary (labeled): the nodes are the render model's default pose, not
-the object's animated node matrices (S5f), and a region's marker counts
+The nodes are the object's node matrices (object_nodes_halo2.h); an
+object without them falls back to the render model's default pose. Still
+temporary (labeled): a region's marker counts
 for the default permutation (0) only, not the object's chosen permutation.
 The parent's markers for an attached object (K object_get_marker_source)
 are not searched.
@@ -27,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "objects/object_markers_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_nodes_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/render/render_definitions_halo2.h"
@@ -176,7 +178,9 @@ long object_halo2_find_markers(
 {
 	struct render_model_tag_halo2 const *model = object_markers_halo2_render_model(object_index);
 	real_matrix4x3 world, node;
-	long found = 0;
+	long found = 0, node_count = 0;
+	/* the object's node matrices (S5i's provider), the default pose without them */
+	real_matrix4x3 const *nodes = object_halo2_node_matrices_get(object_index, &node_count);
 
 	object_halo2_world_matrix(object_index, &world);
 	if (model && name)
@@ -198,11 +202,18 @@ long object_halo2_find_markers(
 					struct render_model_marker_halo2);
 				real_matrix4x3 object_space;
 
-				if (!marker || (marker->region_index != NONE && marker->permutation_index != 0) ||
-					!object_markers_halo2_node_matrix(model, marker->node_index, &node))
+				if (!marker || (marker->region_index != NONE && marker->permutation_index != 0))
+					continue;
+				if (nodes && marker->node_index < node_count)
 				{
+					markers[found].node_index = marker->node_index;
+					object_markers_halo2_matrix_from_quaternion(&markers[found].node_matrix, marker->rotation, marker->translation);
+					matrix4x3_multiply(&nodes[marker->node_index], &markers[found].node_matrix, &markers[found].matrix);
+					found++;
 					continue;
 				}
+				if (!object_markers_halo2_node_matrix(model, marker->node_index, &node))
+					continue;
 				markers[found].node_index = marker->node_index;
 				object_markers_halo2_matrix_from_quaternion(&markers[found].node_matrix, marker->rotation, marker->translation);
 				matrix4x3_multiply(&node, &markers[found].node_matrix, &object_space);
@@ -216,7 +227,9 @@ long object_halo2_find_markers(
 		/* K's fallback: the object's first node */
 		markers[0].node_index = 0;
 		matrix4x3_identity(&markers[0].node_matrix);
-		if (model && object_markers_halo2_node_matrix(model, 0, &node))
+		if (nodes && node_count > 0)
+			markers[0].matrix = nodes[0];
+		else if (model && object_markers_halo2_node_matrix(model, 0, &node))
 			matrix4x3_multiply(&world, &node, &markers[0].matrix);
 		else
 			markers[0].matrix = world;

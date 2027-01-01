@@ -96,6 +96,7 @@ source/ai/path_structure_bsp.c aae66f59b7dbf067
 source/ai/path_structure_bsp.c b66448cb806a1b51
 source/ai/path_structure_bsp.c e9be767ebd0cdc6f
 source/animations/animation_cache_halo2.c f1dee2d9e1acbff7
+source/animations/animation_codecs_halo2.c f1dee2d9e1acbff7
 source/animations/animation_graph_halo2.c f1dee2d9e1acbff7
 source/animations/animation_state_halo2.c f1dee2d9e1acbff7
 source/cache/cache_files.c 5834d0ba5eb629e7
@@ -707,6 +708,7 @@ source/objects/object_lights.c 994269f062abafa5
 source/objects/object_lights.c a425b01fac291af0
 source/objects/object_lights.c f1dee2d9e1acbff7
 source/objects/object_markers_halo2.c f1dee2d9e1acbff7
+source/objects/object_nodes_halo2.c f1dee2d9e1acbff7
 source/objects/object_placement_halo2.c f1dee2d9e1acbff7
 source/objects/object_types.c 1155885a44b5cb38
 source/objects/object_types.c 2dde6874ae73656c

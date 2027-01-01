@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/cache_files_halo2.h"
 #include "../definitions/definitions_halo2.h"
 #include "../definitions/scenario_definitions_halo2.h"
+#include "../mcc/halo2_mcc.h"
 #include "halo2_render.h"
 #include "rasterizer/rasterizer_halo2.h"
 #include <xdk_d3d8.h>
@@ -227,6 +228,43 @@ static void render_model_halo2_section_nodes(
 		D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_NODES, matrices, (DWORD)(count * 3));
 }
 
+/* K render_queue.cpp: a model's visible entries are strips (MCC's too:
+drawn as lists, the sky loses most of its triangles; debug
+HALO_H2_ENGINE_MCC_LISTS=1) */
+static D3DPRIMITIVETYPE render_model_halo2_primitive(
+	void)
+{
+	char const *debug = getenv("HALO_H2_ENGINE_MCC_LISTS");
+
+	return halo2_mcc_loaded() && debug && *debug == '1' ? D3DPT_TRIANGLELIST : D3DPT_TRIANGLESTRIP;
+}
+
+/* a part's vertex program: the pass's own (the Xbox's NV2A microcode), or
+on an MCC map ours (shaders_halo2_set_vertex_shader_mcc), where a rigid
+section follows its node as an instance does (its matrix set by
+render_model_halo2_section_nodes). FALSE: not drawn */
+static boolean render_model_halo2_vertex_shader(
+	long shader_tag_index,
+	long mode,
+	long pass_index,
+	long variant_index,
+	struct shader_pass_variant_halo2 const *variant,
+	struct model_section_record_halo2 const *section,
+	struct geometry_part_range_halo2 const *part,
+	struct render_model_section_geometry_halo2 const *geometry)
+{
+	if (halo2_mcc_loaded())
+	{
+		long kind = section->info.vertex_kind == _vertex_kind_halo2_rigid ? _vertex_kind_halo2_follows_one_node :
+			(long)section->info.vertex_kind;
+
+		return variant && shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index, kind | 0x10 /* compressed */,
+			&geometry->geometry);
+	}
+	return variant && variant->vertex_shader_tag != NONE &&
+		shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &section->info, part->type, &geometry->geometry);
+}
+
 /* ---------- public code */
 
 /* K render_model_draw_with_nodes (@retail 0x4c690): a model without an
@@ -326,8 +364,8 @@ long render_model_halo2_draw_with_nodes(
 				struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(material->shader_tag_index, 0,
 					_render_mode_halo2_transparent, pass_index, 0, NULL);
 
-				if (!variant || variant->vertex_shader_tag == NONE ||
-					!shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &section->info, part->type, &geometry->geometry))
+				if (!render_model_halo2_vertex_shader(material->shader_tag_index, _render_mode_halo2_transparent, pass_index, 0, variant,
+					section, part, geometry))
 				{
 					continue;
 				}
@@ -344,7 +382,7 @@ long render_model_halo2_draw_with_nodes(
 					D3DDevice_SetPixelShaderProgram(&program);
 				}
 				D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
-				D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLESTRIP, part->count, indices + part->first);
+				D3DDevice_DrawIndexedVertices(render_model_halo2_primitive(), part->count, indices + part->first);
 				parts_drawn++;
 			}
 		}
@@ -453,8 +491,8 @@ long render_model_halo2_draw_parts(
 				struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(material->shader_tag_index, 0,
 					mode, pass_index, variant_index, NULL);
 
-				if (!variant || variant->vertex_shader_tag == NONE ||
-					!shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &section->info, part->type, &geometry->geometry))
+				if (!render_model_halo2_vertex_shader(material->shader_tag_index, mode, pass_index, variant_index, variant, section, part,
+					geometry))
 				{
 					if (shaders_halo2_debug() & 4096)
 						shaders_halo2_refused("model %08lx mode %ld part %ld type %u shader %08lx: no variant %ld program (%s)",
@@ -482,7 +520,7 @@ long render_model_halo2_draw_parts(
 						(unsigned long)render_model_index, mode, detail_level, section_index, part_index, part->type, pass_index,
 						pass_count, part->count);
 				/* K render_queue.cpp: a model's visible entries are strips */
-				D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLESTRIP, part->count, indices + part->first);
+				D3DDevice_DrawIndexedVertices(render_model_halo2_primitive(), part->count, indices + part->first);
 				parts_drawn++;
 			}
 		}
@@ -618,6 +656,11 @@ long sky_halo2_draw(
 	long index;
 	long drawn;
 
+	/* (ours) on an MCC map the sky draws only with HALO_H2_ENGINE_MCC_SKY=1
+	for now: its cloud layers' coordinates come out wrong through our
+	programs (render/README.md) */
+	if (halo2_mcc_loaded() && !(getenv("HALO_H2_ENGINE_MCC_SKY") && *getenv("HALO_H2_ENGINE_MCC_SKY") == '1'))
+		return 0;
 	if (!sky || sky->render_model_index == NONE || !(model = tag_get(RENDER_MODEL_TAG_HALO2, sky->render_model_index)))
 		return 0;
 	count = render_model_halo2_default_pose(model, pose);

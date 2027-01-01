@@ -22,7 +22,8 @@ transition_find, transition_offset_compute: the state plays as Kirk's does
 with g_animation_transitions_enabled false), the pose blend's counters,
 event callbacks (sounds and effects: frame events are still counted),
 resource requests (the animation cache reads a clip when its bytes are
-wanted), overlays, hit reactions and the pose itself (sampling).
+wanted), overlays, hit reactions. The pose is sampled (animation_state_halo2_sample) over
+animation_codecs_halo2.c.
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
@@ -66,6 +67,10 @@ enum
 	ANIMATION_CHANNEL_HALO2_SCRIPTED_FLAG = 0x4000,
 	ANIMATION_CHANNEL_HALO2_STARTS_LATE_FLAG = 0x8000,
 	ANIMATION_CHANNEL_HALO2_WITHOUT_EVENTS_MASK = 0x380,
+	ANIMATION_CHANNEL_HALO2_RIGHT_ARM_ONLY_FLAG = 0x400,
+	ANIMATION_CHANNEL_HALO2_LEFT_ARM_ONLY_FLAG = 0x800, /* over the right arm */
+	/* K k_channel_normal_ticks_per_second */
+	ANIMATION_CHANNEL_HALO2_NORMAL_TICKS_PER_SECOND = 30,
 	/* K k_channel_usual_flags */
 	ANIMATION_CHANNEL_HALO2_USUAL_FLAGS = 0x3F,
 
@@ -245,6 +250,16 @@ boolean animation_state_halo2_blend_by_speed(struct animation_state_halo2 *state
 	real_vector3d const *velocity);
 boolean animation_state_halo2_blend_by_input(struct animation_state_halo2 *state, long object_index,
 	real_vector3d const *control);
+
+struct animation_orientation_halo2;
+
+/* K c_animation_channel::sample (@retail 0x1c6f60) and
+s_animation_state::sample (@retail 0x1cd590): the channel's or the
+state's pose, by weight, onto transforms (animation_codecs_halo2.h) */
+void animation_channel_halo2_sample(struct animation_channel_halo2 const *channel, real weight,
+	unsigned long const *node_mask, long node_count, struct animation_orientation_halo2 *transforms);
+void animation_state_halo2_sample(struct animation_state_halo2 const *state, real weight,
+	unsigned long const *node_mask, long node_count, struct animation_orientation_halo2 *transforms);
 
 /* (ours) an object's animation state, NULL without one */
 struct animation_state_halo2 *animation_state_halo2_get(long object_index);

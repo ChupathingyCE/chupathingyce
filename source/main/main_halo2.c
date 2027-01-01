@@ -1413,6 +1413,8 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log_items("end");
 	players_halo2_describe("end", main_halo2_log);
 	weapons_halo2_describe("end", main_halo2_log);
+	vehicles_halo2_describe("end", main_halo2_log);
+	vehicle_halo2_describe_riders("end", main_halo2_log);
 	{
 		struct effects_halo2_statistics const *effects = effects_halo2_statistics();
 
@@ -1431,8 +1433,6 @@ boolean main_halo2_run_from_environment(
 				particles->death_effects);
 		}
 	}
-	vehicles_halo2_describe("end", main_halo2_log);
-	vehicle_halo2_describe_riders("end", main_halo2_log);
 	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
