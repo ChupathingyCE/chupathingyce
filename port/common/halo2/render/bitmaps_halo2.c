@@ -69,6 +69,13 @@ enum
 {
 	/* (ours) the pixels' memory, from the map's stage */
 	BITMAPS_HALO2_MEMORY_SIZE = 20 * 1024 * 1024,
+	/* (ours, a desktop limit for MCC's maps only; the Xbox's stays Kirk's
+	20 MB) MCC stores its bitmaps larger (a8r8g8b8 where the Xbox has P8
+	or DXT, and higher resolutions), so one frame's working set passes
+	20 MB: Lockout's cam1 with its sky reads 26.6 MB, and Kirk's cache
+	then fails the rest of the frame's bitmaps (it frees only bitmaps
+	older than the frame). 64 MB holds every camera checked with room */
+	BITMAPS_HALO2_MCC_MEMORY_SIZE = 64 * 1024 * 1024,
 	/* K k_texture_cache_entry_limit */
 	BITMAPS_HALO2_TEXTURE_LIMIT = 0x200,
 	/* K k_texture_cache_page_bits, k_cache_file_sector_size */
@@ -317,11 +324,9 @@ boolean bitmaps_halo2_initialize_for_new_map(
 	long bytes = small && *small == '1' ? 2 * 1024 * 1024 : BITMAPS_HALO2_MEMORY_SIZE;
 
 	bitmaps_halo2_dispose_from_old_map();
-	/* (ours) MCC's bitmaps are stored larger than the Xbox's (a8r8g8b8 where
-	the Xbox has P8 or DXT, twice the size for many), so one frame's don't
-	fit Kirk's 20 MB: four times it, as the stage allows */
-	if (halo2_mcc_loaded() && bytes == BITMAPS_HALO2_MEMORY_SIZE && getenv("HALO_H2_ENGINE_MCC_CACHE4"))
-		bytes *= 4;
+	/* (ours) MCC's maps: BITMAPS_HALO2_MCC_MEMORY_SIZE, as the stage allows */
+	if (halo2_mcc_loaded() && bytes == BITMAPS_HALO2_MEMORY_SIZE)
+		bytes = BITMAPS_HALO2_MCC_MEMORY_SIZE;
 	if (bytes > available)
 		bytes = available;
 	bytes &= ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);

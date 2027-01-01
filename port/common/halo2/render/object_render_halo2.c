@@ -145,8 +145,12 @@ static boolean object_render_halo2_own_light(
 /* K object_render_state_update_colors (object_render_cache.cpp @retail
 0x3dd10) and object_get_tint_color (object_regions.cpp @retail 0xbad50):
 the shader inputs of an object's drawing state, its current change colors
-as tints (up to 4, each K pack_color3f's RGB bytes) where its definition
-shows them. The rest of the inputs are left empty */
+as tints (up to 4, each K pack_color3f's RGB bytes). K updates them each
+frame where the definition shows change colors, and always (force) when
+the object is made and when object_change_color_store (@retail 0xbacc0)
+sets a color; ours reads the current colors every frame, which is the
+same while colors change only by those calls. The rest of the inputs are
+left empty */
 static void object_render_halo2_input_context(
 	long object_index,
 	struct object_halo2 const *object,
@@ -155,8 +159,8 @@ static void object_render_halo2_input_context(
 {
 	memset(context, 0, sizeof(*context));
 	context->object_index = object_index;
-	if (((definition->runtime_flags >> _object_definition_halo2_shows_change_colors_bit) & 1) &&
-		object->change_colors.offset != NONE && object->change_colors.size > 0)
+	(void)definition;
+	if (object->change_colors.offset != NONE && object->change_colors.size > 0)
 	{
 		real const *colors = (real const *)((unsigned char const *)object + object->change_colors.offset);
 		/* K k_object_tint_array_count: the base colors, then as many current */
