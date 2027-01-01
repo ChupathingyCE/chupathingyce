@@ -65,9 +65,13 @@ So on an MCC map the bitmaps and geometry are drawn as stored, and the vertex an
 - The gamma ramp is worked out, but our device has none to set (at gamma 1 the game sets none either).
 - Fog: the screen pass's lookup-bitmap path (two layers, or a ramp too steep); the fog sheets; the scenario's interpolators for fog ramps. The depth buffer as a color texture is bgfx only (xdk_d3d8.h's D3DCOMMON_PORT_DEPTH_AS_COLOR): on OpenGL, or with a single-sampled depth buffer, the layers pass isn't drawn.
 - The view volumes a portal search builds (K frustum_build_from_camera), so a found cluster's parts aren't tested against them, and the machines' doors.
-- Objects' light: the rays don't meet objects yet (K's lightmap-model hits, light transfer), no sky sample for flying objects, no scripted light or baked records, and an object keeps its first sample (K samples again as it moves). Their animation, variants and baked vertex colors, and the transparent stage.
+- Objects' light: the rays don't meet objects yet (K's lightmap-model hits, light transfer), no sky sample for flying objects, no scripted light or baked records, and an object keeps its first sample (K samples again as it moves). Their variants and baked vertex colors, and the transparent stage. Objects are drawn in the pose the node provider gives (source/objects/object_nodes_halo2.h), and their change colors are the passes' tints where the definition shows them. Only the tints and the object's index reach the passes' context so far.
 - Instances: no view-volume test and no fade (an instance is drawn whole until K would fade it out fully).
 - The page cache. Kirk's geometry and texture caches use the one in source/cache/page_cache_halo2.c.
+
+## Device notes
+
+- While the native renderer runs, rasterizer_halo2_initialize sets D3DDevice_PortScreenRowsFromViewport (xdk_d3d8.h). From then on, translated vertex programs undo the screen conversion with the viewport's own values instead of c[-38]/c[-37], which Halo 2's node matrices write over. They also keep the position where the program multiplies it by c[-86], not only at the reciprocal of w. Halo 1 never sets the flag.
 
 ## Tests
 
