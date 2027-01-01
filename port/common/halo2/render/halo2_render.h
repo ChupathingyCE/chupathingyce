@@ -61,6 +61,9 @@ boolean shaders_halo2_pass_apply(long shader_tag_index, long group, long stage, 
 	struct shader_pass_variant_halo2 const **variant);
 /* what an engine texture binds this frame (K texture_stage_set_engine_source) */
 void shaders_halo2_engine_texture_set(long engine_texture, struct D3DBaseTexture *texture);
+/* (ours) HALO_H2_ENGINE_DEBUG's bits, and a capped log line for them */
+long shaders_halo2_debug(void);
+void shaders_halo2_refused(char const *format, ...);
 /* the lightmap page and its palette the next parts draw with */
 void shaders_halo2_lightmap_set(struct D3DBaseTexture *texture, struct D3DPalette *palette);
 void shaders_halo2_flat_program(struct _D3DPixelShaderDef *program, unsigned long argb);

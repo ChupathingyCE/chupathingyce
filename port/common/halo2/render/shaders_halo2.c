@@ -97,14 +97,24 @@ static struct
 	/* what each engine texture binds this frame */
 	struct D3DBaseTexture *engine_textures[NUMBER_OF_ENGINE_TEXTURES_HALO2];
 	D3DPalette *lightmap_palette;
+	/* K g_default_palette: the normals' palette, on every stage */
+	D3DPalette *default_palette;
+	boolean default_palette_failed;
 } shaders_halo2_globals;
+
+static unsigned long const shaders_halo2_normal_palette[256] =
+{
+#include "normal_palette_halo2.inc"
+};
 
 /* ---------- private code */
 
 /* (ours) HALO_H2_ENGINE_DEBUG's bits, for finding what a pass breaks: 1
 leaves out its render states, 2 its pixel program, 4 logs the first
-passes' states */
-static long shaders_halo2_debug(
+passes' states, 8 their textures, 16 their inputs, 32 shows one texture
+stage alone (HALO_H2_ENGINE_DEBUG_STAGE), 64 logs each built program, 128
+the lightmap palettes */
+long shaders_halo2_debug(
 	void)
 {
 	static long value = -1;
@@ -119,7 +129,7 @@ static long shaders_halo2_debug(
 }
 
 /* (ours) the first few draws refused, and why, in the log */
-static void shaders_halo2_refused(
+void shaders_halo2_refused(
 	char const *format,
 	...)
 {
@@ -527,7 +537,7 @@ boolean shaders_halo2_pixel_program(
 static boolean shaders_halo2_first_sight(
 	unsigned long key)
 {
-	static unsigned long seen[64];
+	static unsigned long seen[512];
 	static long count;
 	long index;
 
@@ -536,7 +546,7 @@ static boolean shaders_halo2_first_sight(
 		if (seen[index] == key)
 			return FALSE;
 	}
-	if (count < 64)
+	if (count < 512)
 		seen[count++] = key;
 	return TRUE;
 }
@@ -1071,6 +1081,16 @@ boolean shaders_halo2_pass_apply(
 		program.PSFinalCombinerInputsABCD = (unsigned long)(8 + debug_stage);
 		program.PSFinalCombinerInputsEFG = 0x20 << 8;
 	}
+	if (getenv("HALO_H2_ENGINE_DEBUG_CUT") && variant_index == 0 && (program.PSCombinerCount & 0xF) > 1)
+	{
+		/* (debug) the program cut after a stage, showing r0 */
+		unsigned long cut = (unsigned long)atol(getenv("HALO_H2_ENGINE_DEBUG_CUT"));
+
+		if (cut >= 1 && cut < (program.PSCombinerCount & 0xF))
+			program.PSCombinerCount = (program.PSCombinerCount & ~0xFUL) | cut;
+		program.PSFinalCombinerInputsABCD = 12;
+		program.PSFinalCombinerInputsEFG = 0x20 << 8;
+	}
 	if ((shaders_halo2_debug() & 64) && shaders_halo2_first_sight(pass->pass_tag ^ (variant_index << 24)))
 	{
 		long t;
@@ -1085,9 +1105,34 @@ boolean shaders_halo2_pass_apply(
 	}
 	D3DDevice_SetPixelShaderProgram(&program);
 
+	/* K render_device_initialize (@retail 0x12560) and
+	lightmap_palettes_load (@retail 0x15b70): the default palette, the
+	normals' (K g_bitmap_normal_palette_table), on the four stages, a paletted
+	bump map's; the lightmap's replaces it on its stage */
+	if (!shaders_halo2_globals.default_palette && !shaders_halo2_globals.default_palette_failed)
+	{
+		D3DCOLOR *colors = NULL;
+
+		if (D3DDevice_CreatePalette(D3DPALETTE_256, &shaders_halo2_globals.default_palette) != S_OK ||
+			!shaders_halo2_globals.default_palette)
+		{
+			shaders_halo2_globals.default_palette = NULL;
+			shaders_halo2_globals.default_palette_failed = TRUE;
+		}
+		else
+		{
+			D3DPalette_Lock(shaders_halo2_globals.default_palette, &colors, 0);
+			if (colors)
+				memcpy(colors, shaders_halo2_normal_palette, sizeof(shaders_halo2_normal_palette));
+		}
+	}
 	/* K shader_load_textures with shader_state_bind_textures */
 	for (index = 0; index < 4; index++)
+	{
 		D3DDevice_SetTexture((DWORD)index, NULL);
+		if (shaders_halo2_globals.default_palette)
+			D3DDevice_SetPalette((DWORD)index, shaders_halo2_globals.default_palette);
+	}
 	for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
 	{
 		struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
@@ -1116,13 +1161,17 @@ boolean shaders_halo2_pass_apply(
 				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSV, target ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
 				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
 			}
-			else if (binding && (shaders_halo2_debug() & 8))
-				shaders_halo2_refused("shader %08lx pass %08lx: stage %d engine texture %d", (unsigned long)shader_tag_index,
-					(unsigned long)pass->pass_tag, (int)binding->stage, (int)binding->engine_texture);
+			if (binding && (shaders_halo2_debug() & 8) && shaders_halo2_first_sight(pass->pass_tag ^ ((unsigned long)variant_index << 24) ^
+				((unsigned long)binding->stage << 28) ^ 0x800000UL))
+				shaders_halo2_refused("pass %08lx variant %ld: stage %d engine texture %d%s", (unsigned long)pass->pass_tag,
+					variant_index, (int)binding->stage, (int)binding->engine_texture,
+					binding->engine_texture < NUMBER_OF_ENGINE_TEXTURES_HALO2 &&
+					shaders_halo2_globals.engine_textures[binding->engine_texture] ? "" : " (none)");
 			continue;
 		}
 		texture = bitmaps_halo2_texture(slots[binding->texture].bitmap_tag, slots[binding->texture].frame);
-		if (shaders_halo2_debug() & 8)
+		if ((shaders_halo2_debug() & 8) && shaders_halo2_first_sight(pass->pass_tag ^ ((unsigned long)variant_index << 24) ^
+			((unsigned long)binding->stage << 28)))
 			shaders_halo2_refused("shader %08lx pass %08lx: stage %d slot %d bitmap %08lx #%ld: %s (engine %d flags %d)",
 				(unsigned long)shader_tag_index, (unsigned long)pass->pass_tag, (int)binding->stage, (int)binding->texture,
 				(unsigned long)slots[binding->texture].bitmap_tag, slots[binding->texture].frame, texture ? "texture" : "none",
@@ -1180,6 +1229,8 @@ void shaders_halo2_lightmap_set(
 void shaders_halo2_dispose(
 	void)
 {
+	if (shaders_halo2_globals.default_palette)
+		D3DResource_Release((D3DResource *)shaders_halo2_globals.default_palette);
 	memset(&shaders_halo2_globals, 0, sizeof(shaders_halo2_globals));
 }
 
