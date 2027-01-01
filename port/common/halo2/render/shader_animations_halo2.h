@@ -148,6 +148,8 @@ real tag_function_halo2_evaluate(struct tag_function_data_halo2 const *function,
 /* K tag_function_get_packed_color: A8R8G8B8, white without data */
 unsigned long tag_function_halo2_packed_color(struct tag_function_data_halo2 const *function, real fraction);
 void tag_function_halo2_color(struct tag_function_data_halo2 const *function, real fraction, real *rgb);
+/* K curve_evaluate_transition: the input pinned to 0..1 (K e_transition_curve) */
+real curve_halo2_transition(real value, short curve);
 
 /* ---------- prototypes/SHADER_ANIMATIONS_HALO2.C */
 

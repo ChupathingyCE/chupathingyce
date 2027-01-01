@@ -493,4 +493,13 @@ void tag_function_halo2_color(
 	rgb[2] = (real)(color & 0xFF) / 255.0f;
 }
 
+/* K curve_evaluate_transition (@retail 0x17ca10), for the object
+functions' light switch (object_functions_halo2.c) */
+real curve_halo2_transition(
+	real value,
+	short curve)
+{
+	return curve_halo2_evaluate_transition(value, curve);
+}
+
 #endif

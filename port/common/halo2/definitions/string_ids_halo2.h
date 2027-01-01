@@ -266,6 +266,74 @@ Xbox and MCC maps by tools/test_halo2_string_ids.py */
 file each is in (@3768648) and the Xbox's text; the same checks */
 #define HALO2_STRING_ID_OTHER_LIST(OTHER) \
 	OTHER(_animation_on_live_biped, 0x1000003c, "melee_continuous", "include/characters/unit_animation_control.h") \
+	OTHER(_object_function_one, 0x30005a6, "one", "include/objects/object_function_lookup.h") \
+	OTHER(_object_function_zero, 0x40005a7, "zero", "include/objects/object_function_lookup.h") \
+	OTHER(_object_function_alive, 0x500055b, "alive", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_heading, 0x700055c, "compass", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_variant, 0x700055d, "variant", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_holiday, 0x70006ba, "holiday", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_loud_shot, 0x90006b5, "all_quiet", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_clock_hour, 0xa0006b6, "time_hours", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_constant_one_6b9, 0xa0006b9, "morse_code", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_clock_minute, 0xc0006b7, "time_minutes", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_clock_second, 0xc0006b8, "time_seconds", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_body_vitality, 0xd000558, "body_vitality", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_shield_vitality, 0xf000559, "shield_vitality", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_random, 0xf0005aa, "random_constant", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_shield_empty, 0xf0005ac, "shield_depleted", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_constant_one_6b4, 0x100006b4, "electrical_power", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_recent_body_damage, 0x13000556, "current_body_damage", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_light_switch, 0x130006bb, "flashlights_allowed", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_recent_shield_damage, 0x15000557, "current_shield_damage", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_excess_shield, 0x1800055a, "object_overshield_amount", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_script_0, 0x1a00071a, "scripted_object_function_a", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_script_1, 0x1a00071b, "scripted_object_function_b", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_script_2, 0x1a00071c, "scripted_object_function_c", "src/objects/object_base_type.cpp") \
+	OTHER(_object_function_script_3, 0x1a00071d, "scripted_object_function_d", "src/objects/object_base_type.cpp") \
+	OTHER(_unit_function_living, 0x90005a1, "can_blink", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_open, 0x90006aa, "unit_open", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_closed, 0xb0006ab, "unit_closed", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_aim_speed, 0xd00059d, "aiming_change", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_overlay_weight, 0xe00059f, "mouth_aperture", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_vertical_throttle, 0xf0006bf, "vertical_thrust", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_driver_power, 0x1100059b, "driver_seat_power", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_gunner_power, 0x1100059c, "gunner_seat_power", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_driver_or_control, 0x140005a2, "driver_seat_occupied", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_gunner, 0x140005a3, "gunner_seat_occupied", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_flashlight, 0x160005a0, "integrated_light_power", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_horizontal_aim_speed, 0x1800059e, "horizontal_aiming_change", "src/characters/unit_object_type.cpp") \
+	OTHER(_unit_function_camouflage, 0x11000088, "active_camouflage", "include/characters/unit_object_type.h") \
+	OTHER(_unit_function_weapon_output, 0x130005a8, "weapon_illumination", "src/characters/unit_object_type.cpp") \
+	OTHER(_weapon_function_shot_charge_or_heat, 0xc000569, "illumination", "include/weapons/weapons.h") \
+	OTHER(_unit_function_barrel_cycle, 0xb0005a9, "barrel_spin", "include/weapons/weapons.h") \
+	OTHER(_weapon_function_enabled_output, 0x1d0007ba, "warthog_chaingun_illumination", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_heat, 0x4000567, "heat", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_switch, 0x5000081, "power", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_battery_ready, 0x9000568, "turned_on", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_bomb_armed, 0xd0006e7, "bomb_is_armed", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_bomb_arming, 0xe0006e6, "bomb_is_arming", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_bomb_unarmed, 0xf0006e5, "bomb_is_unarmed", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_bomb_arming_progress, 0x120006e4, "bomb_arming_amount", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_recent_fire_0, 0xe000572, "primary_firing", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_recent_fire_1, 0x10000573, "secondary_firing", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_charge_0, 0xf000574, "primary_charged", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_charge_1, 0x11000575, "secondary_charged", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_magazine_fraction_0, 0x1200056a, "primary_ammunition", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_magazine_fraction_1, 0x1400056d, "secondary_ammunition", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_firing_level_0, 0x14000570, "primary_rate_of_fire", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_firing_level_1, 0x16000571, "secondary_rate_of_fire", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_shot_pulse_0, 0x1500056e, "primary_ejection_port", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_shot_pulse_1, 0x1700056f, "secondary_ejection_port", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_primary_pressed, 0x14000578, "primary_trigger_down", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_secondary_pressed, 0x16000579, "secondary_trigger_down", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_rounds_ones, 0x1700056b, "primary_ammunition_ones", "src/weapons/weapons.cpp") \
+	OTHER(_weapon_function_rounds_tens, 0x1700056c, "primary_ammunition_tens", "src/weapons/weapons.cpp") \
+	OTHER(_biped_function_flight_speed_fraction, 0xc0005a4, "flying_speed", "src/characters/biped_object_callbacks.cpp") \
+	OTHER(_projectile_function_lifetime, 0xe000562, "time_remaining", "src/weapons/projectiles.cpp") \
+	OTHER(_projectile_function_tracer, 0x6000564, "tracer", "src/weapons/projectiles.cpp") \
+	OTHER(_projectile_function_range_fraction, 0xf000563, "range_remaining", "src/weapons/projectiles.cpp") \
+	OTHER(_projectile_function_acceleration, 0x12000565, "acceleration_range", "src/weapons/projectiles.cpp") \
+	OTHER(_projectile_function_attached, 0x11000566, "projectile_attach", "src/weapons/projectiles.cpp") \
 	OTHER(_animation_move_up, 0x800001c, "climb_up", "include/characters/unit_animation_control.h") \
 	OTHER(_animation_move_down, 0xa00001d, "climb_down", "include/characters/unit_animation_control.h") \
 	OTHER(_animation_move_direction_6, 0xd000035, "stunned_right", "include/characters/unit_animation_control.h") \

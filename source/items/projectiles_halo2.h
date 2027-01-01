@@ -37,6 +37,9 @@ void projectile_halo2_create_from_barrel(long weapon_index, short barrel_index, 
 /* how many shots were made and how many waited for a system that isn't
 here (ours, for the headless log and the tests) */
 void projectiles_halo2_statistics(long *shots, long *waiting);
+/* K projectile_get_function_value (@retail 0xfbe70), the projectile's
+named values (object_functions_halo2.c) */
+boolean projectile_halo2_query_function_value(long projectile_index, long name, real *value, boolean *active);
 /* the hits so far on objects and on the level (ours, for the tests) */
 void projectiles_halo2_hit_counts(long *object_hits, long *level_hits);
 

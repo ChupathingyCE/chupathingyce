@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "items/weapons_halo2.h"
 #include "objects/damage_halo2.h"
+#include "objects/object_functions_halo2.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -799,15 +800,19 @@ void object_halo2_detach(
 }
 
 /* K object_request_deletion (object_deletion.cpp @retail 0xb8540): marked
-for the end of the tick. (The lights, scenario name, map item, garbage and
-carrier lists and the network entity come with them) */
+for the end of the tick, its scripts' named values cleared. (The lights,
+scenario name, map item, garbage and carrier lists and the network entity
+come with them) */
 void object_halo2_request_deletion(
 	long object_index)
 {
 	struct object_halo2_header *header = object_halo2_header_get(object_index);
 
 	if (header)
+	{
 		header->flags |= OBJECT_HALO2_HEADER_PENDING_DELETION;
+		object_halo2_interpolated_values_clear_all(object_index);
+	}
 }
 
 /* the root's position (K object_get_world_position, until the nodes) */

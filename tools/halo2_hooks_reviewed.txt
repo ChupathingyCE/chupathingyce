@@ -692,6 +692,7 @@ source/objects/damage.c ecb05e41b2d6657f
 source/objects/damage.c f1dee2d9e1acbff7
 source/objects/damage.c f3d522926783abb0
 source/objects/damage_halo2.c f1dee2d9e1acbff7
+source/objects/object_functions_halo2.c f1dee2d9e1acbff7
 source/objects/object_lights.c 042c99fe75a23ba3
 source/objects/object_lights.c 11ac0ffa59a9ad26
 source/objects/object_lights.c 164662ceff9b01e3

@@ -857,4 +857,53 @@ void projectiles_halo2_hit_counts(
 	*level_hits = projectiles_halo2.level_hits;
 }
 
+/* K projectile_get_function_value (projectiles.cpp @retail 0xfbe70): the
+shot's lifetime, tracer, range, acceleration and attachment by name, on
+above zero (not clamped); FALSE leaves both alone */
+boolean projectile_halo2_query_function_value(
+	long projectile_index,
+	long name,
+	real *value,
+	boolean *active)
+{
+	struct projectile_halo2 const *projectile = projectile_halo2_get(projectile_index);
+	struct projectile_definition_halo2 const *definition = projectile ? projectile_halo2_definition(projectile) : NULL;
+	real output;
+
+	if (!definition)
+		return FALSE;
+	switch (string_id_halo2_to_kirk(name))
+	{
+	case _halo2_projectile_function_lifetime:
+		output = projectile->lifetime_fraction;
+		break;
+	case _halo2_projectile_function_tracer:
+		output = (projectile->flags & (1UL << _projectile_halo2_tracer_bit)) ? 1.0f : 0.0f;
+		break;
+	case _halo2_projectile_function_range_fraction:
+		output = definition->maximum_range != 0.0f ? projectile->distance_traveled / definition->maximum_range : 0.0f;
+		break;
+	case _halo2_projectile_function_acceleration:
+		if (projectile->flags & (1UL << _projectile_halo2_speed_override_bit))
+			output = 1.0f;
+		else if (definition->launch_speed == 0.0f || definition->terminal_speed == 0.0f)
+			output = 1.0f;
+		else
+		{
+			output = (projectile->distance_traveled - definition->acceleration_start_distance) *
+				definition->inverse_acceleration_distance;
+			output = output < 0.0f ? 0.0f : output > 1.0f ? 1.0f : output;
+		}
+		break;
+	case _halo2_projectile_function_attached:
+		output = (projectile->flags & (1UL << _projectile_halo2_attached_bit)) ? 1.0f : 0.0f;
+		break;
+	default:
+		return FALSE;
+	}
+	*value = output;
+	*active = output > 0.0f;
+	return TRUE;
+}
+
 #endif
