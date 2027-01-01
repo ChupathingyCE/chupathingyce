@@ -23,10 +23,15 @@ K/src/rendering/render_filters_and_visibility.cpp (weather_particles_set_shader
 @retail 0x39780, render_bsp_begin @retail 0x226a0),
 K/include/rendering/weather_particles.h.
 
-Ours (not Kirk's yet, and said so): the fog banks (K weather_fog_layers_update,
-weather_layer_draw) are counted, not drawn; the script's fade (K
+K/src/rendering/render_device.cpp (weather_layer_draw @retail 0x37a60,
+drawn by fullscreen_passes_halo2.c), weather_fog_layers_initialize @retail
+0x36f50 and weather_fog_layers_update @retail 0x37260
+(render_lights_shadows_sky.cpp).
+
+Ours (not Kirk's yet, and said so): the script's fade (K
 weather_fade_update) isn't there, so the weather runs at full strength; one
-view.
+view. A fog bank draws only where the device reads the depth as a color
+texture (bgfx).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -87,6 +92,7 @@ enum
 #define WEATHER_HALO2_INVERSE_FADE_RADIUS_SQUARED 24.999998f
 #define WEATHER_HALO2_ALPHA_SCALE 256.0f
 #define WEATHER_HALO2_POINT_SIZE_SCALE 16777215.0f /* K k_weather_point_size_scale */
+#define WEATHER_HALO2_LEAST_INERTIA 0.0001f /* K k_weather_least_inertia */
 #define WEATHER_HALO2_OPAQUE_WHITE 0xFFFFFFFFUL
 #define WEATHER_HALO2_WIND_DIVISOR_THRESHOLD 0.0001f
 #define WEATHER_HALO2_DEFAULT_MINIMUM_WIND_DIVISOR 0.1f
@@ -94,6 +100,7 @@ enum
 #define WEATHER_HALO2_EPSILON 0.0001f /* K k_real_epsilon */
 #define WEATHER_HALO2_MINIMUM_LENGTH 0.0001f /* K k_real_math_minimum_length */
 #define WEATHER_HALO2_RANDOM_SCALE (1.0f / 65535.0f) /* K k_random_word_maximum_real */
+#define FULLSCREEN_HALO2_WEATHER_PIN(x, low, high) ((x) < (low) ? (low) : (x) > (high) ? (high) : (x))
 
 /* ---------- globals */
 
@@ -108,6 +115,8 @@ static struct
 } weather_halo2_globals;
 
 /* ---------- private code */
+
+static void weather_halo2_fog_layers_initialize(struct weather_layers_halo2 *layers);
 
 /* K g_random_seeds->local_seed */
 static unsigned int *weather_halo2_local_seed(
@@ -243,8 +252,7 @@ static void weather_halo2_particles_initialize(
 }
 
 /* K weather_initialize @retail 0x36ab0 (render_bsp_begin): every weather of
-the structure's palette reset (its fog banks have nothing of ours to reset
-yet), at full strength */
+the structure's palette reset, at full strength */
 static void weather_halo2_initialize(
 	struct structure_bsp_render_halo2 const *bsp)
 {
@@ -258,6 +266,15 @@ static void weather_halo2_initialize(
 		struct weather_definition_halo2 *definition = entry ? weather_halo2_tag(entry->weather.index) : NULL;
 		long j;
 
+		/* K weather_definition_initialize @retail 0x39880: the fog banks,
+		then the particle volumes */
+		for (j = 0; definition && j < definition->fog_banks.count; j++)
+		{
+			struct weather_layers_halo2 *layers = TAG_BLOCK_HALO2_GET(&definition->fog_banks, j, struct weather_layers_halo2);
+
+			if (layers)
+				weather_halo2_fog_layers_initialize(layers);
+		}
 		for (j = 0; definition && j < definition->particle_volumes.count; j++)
 		{
 			struct weather_particle_volume_halo2 *volume =
@@ -409,6 +426,190 @@ static void weather_halo2_to_world(
 		out[i] = frame->axes[0][i] * local[0] + frame->axes[1][i] * local[1] + frame->axes[2][i] * local[2] +
 			frame->position[i];
 	}
+}
+
+/* K weather_fog_layers_initialize @retail 0x36f50: each view's layers
+cleared (their drift kept), at full strength, their speed limits the first
+velocities' lengths and their jitter random */
+static void weather_halo2_fog_layers_initialize(
+	struct weather_layers_halo2 *layers)
+{
+	long i;
+	long k;
+
+	for (i = 0; i < 4; i++)
+	{
+		struct weather_layer_view_halo2 *view = &layers->views[i];
+		struct weather_layer_motion_halo2 *motion = &view->motion;
+
+		memset(view->positions, 0, sizeof(view->positions));
+		memset(motion->fades, 0, sizeof(motion->fades));
+		memset(motion->unknown0c, 0, sizeof(motion->unknown0c));
+		memset(motion->depths, 0, sizeof(motion->depths));
+		memset(motion->camera, 0, sizeof(motion->camera));
+		motion->gain = 1.0f;
+		motion->weather_fade = 1.0f;
+		motion->phase = 0.0f;
+		for (k = 0; k < 3; k++)
+		{
+			real const *velocity = layers->velocities[k];
+
+			motion->maximum_speeds[k] = (real)sqrt((real)(velocity[0] * velocity[0]) + (real)(velocity[1] * velocity[1]) +
+				(real)(velocity[2] * velocity[2]));
+		}
+		for (k = 0; k < 3; k++)
+		{
+			motion->jitter[k][0] = weather_halo2_random() * 2.0f - 1.0f;
+			motion->jitter[k][1] = weather_halo2_random() * 2.0f - 1.0f;
+			motion->jitter[k][2] = weather_halo2_random() * 2.0f - 1.0f;
+		}
+	}
+}
+
+/* K weather_fog_layers_update @retail 0x37260, one view (K's view 0): the
+three layers placed before the camera at their depths, cycling with the
+camera's travel if the bank cycles, moved by the wind, their jitter and
+gravity, and their drift kept in camera space */
+static void weather_halo2_fog_layers_update(
+	struct weather_layers_halo2 *layers,
+	real step,
+	struct weather_definition_halo2 const *definition,
+	struct rasterizer_halo2_camera const *camera,
+	struct weather_halo2_frame const *frame)
+{
+	struct weather_layer_view_halo2 *view = &layers->views[0];
+	struct weather_layer_motion_halo2 *motion = &view->motion;
+	boolean cycle = (layers->flags & 1) != 0;
+	boolean reset_depth_fractions = (layers->flags & 2) != 0;
+	boolean scale_by_view_radius = (layers->flags & 4) != 0;
+	real previous[3];
+	real moved[3];
+	real travel;
+	real range = layers->farthest - layers->nearest;
+	long i;
+
+	motion->weather_fade = weather_halo2_globals.fade_current;
+	memcpy(previous, motion->camera, sizeof(previous));
+	memcpy(motion->camera, camera->position, sizeof(motion->camera));
+	for (i = 0; i < 3; i++)
+		moved[i] = motion->camera[i] - previous[i];
+	travel = camera->forward[0] * moved[0] + camera->forward[1] * moved[1] + camera->forward[2] * moved[2];
+	if (reset_depth_fractions)
+	{
+		layers->initial_depth_fractions[0] = 0.25f;
+		layers->initial_depth_fractions[1] = 0.5f;
+		layers->initial_depth_fractions[2] = 0.75f;
+	}
+	if (cycle)
+	{
+		real phase = travel / range + motion->phase;
+
+		phase -= (real)(long)phase;
+		motion->phase = phase;
+		if (phase < 0.0f)
+			motion->phase = phase + 1.0f;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		struct weather_wind_halo2 const *wind = &definition->wind;
+		real *position = view->positions[i];
+		real *jitter = motion->jitter[i];
+		real *velocity = layers->velocities[i];
+		real old[3];
+		real center[3];
+		real change[3];
+		real advanced[3];
+		real from[3];
+		real to[3];
+		real distance;
+		real radius;
+		real speed;
+		long k;
+
+		if (cycle)
+		{
+			real centered;
+
+			if (motion->phase > layers->initial_depth_fractions[i])
+				motion->depths[i] = layers->initial_depth_fractions[i] + 1.0f - motion->phase;
+			else
+				motion->depths[i] = layers->initial_depth_fractions[i] - motion->phase;
+			distance = motion->depths[i] * range + layers->nearest;
+			centered = motion->depths[i] * 2.0f - 1.0f;
+			motion->fades[i] = (1.0f - centered * centered) * layers->strengths[i];
+		}
+		else
+		{
+			motion->depths[i] = layers->initial_depth_fractions[i];
+			distance = motion->depths[i] * range + layers->nearest;
+			motion->fades[i] = layers->strengths[i];
+		}
+		/* its place in the world, in the middle of the view */
+		radius = (real)(tan(camera->horizontal_field_of_view * 0.5f) * distance);
+		memcpy(old, position, sizeof(old));
+		center[0] = 0.0f;
+		center[1] = 0.0f;
+		center[2] = 0.0f - distance;
+		weather_halo2_to_world(frame, center, position);
+		/* the wind, the jitter and gravity move the drift */
+		jitter[2] = weather_halo2_step_clamped(jitter[2], wind->jitter_step, -1.0f, 1.0f);
+		jitter[0] = weather_halo2_step_clamped(jitter[0], wind->jitter_step, -1.0f, 1.0f);
+		jitter[1] = weather_halo2_step_clamped(jitter[1], wind->jitter_step, -1.0f, 1.0f);
+		change[0] = wind->jitter_force[0] * jitter[0] + wind->velocity[0];
+		change[1] = wind->jitter_force[1] * jitter[1] + wind->velocity[1];
+		change[2] = wind->jitter_force[2] * jitter[2] + wind->velocity[2] - wind->gravity;
+		if (layers->inertias[i] > WEATHER_HALO2_LEAST_INERTIA)
+		{
+			for (k = 0; k < 3; k++)
+				change[k] *= 1.0f / layers->inertias[i];
+		}
+		for (k = 0; k < 3; k++)
+			velocity[k] += change[k];
+		speed = (real)sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
+		if (speed > motion->maximum_speeds[i])
+		{
+			weather_halo2_normalize(velocity);
+			for (k = 0; k < 3; k++)
+				velocity[k] *= motion->maximum_speeds[i];
+		}
+		motion->texture_scales[i] = scale_by_view_radius ? layers->texture_scales[i] * radius : layers->texture_scales[i];
+		/* the drift: the new center less the old one moved on, in the
+		camera's space, y reversed */
+		for (k = 0; k < 3; k++)
+			advanced[k] = old[k] + velocity[k] * step;
+		weather_halo2_to_camera(frame, advanced, from);
+		weather_halo2_to_camera(frame, position, to);
+		from[1] = 0.0f - from[1];
+		to[1] = 0.0f - to[1];
+		motion->offsets[i][0] += to[0] - from[0];
+		motion->offsets[i][1] += to[1] - from[1];
+	}
+}
+
+/* K weather_layer_draw @retail 0x37a60 (render_device.cpp), one view: the
+bank's three textures over the view, each by its strength, faded in by the
+scene's depth (fullscreen_halo2_weather_layer_draw) */
+static boolean weather_halo2_layer_draw(
+	struct weather_layers_halo2 const *layers)
+{
+	struct weather_layer_motion_halo2 const *motion = &layers->views[0].motion;
+	struct fullscreen_halo2_weather_layer layer;
+	real gain = motion->weather_fade * motion->gain;
+	long i;
+
+	for (i = 0; i < 3; i++)
+	{
+		layer.bitmaps[i] = layers->textures[i].index;
+		layer.extents[i] = motion->texture_scales[i];
+		layer.offsets[i][0] = motion->offsets[i][0] * layers->texture_scales[i];
+		layer.offsets[i][1] = motion->offsets[i][1] * layers->texture_scales[i];
+		layer.strengths[i] = FULLSCREEN_HALO2_WEATHER_PIN(motion->fades[i] * gain, 0.0f, 1.0f);
+		layer.final_color[i] = FULLSCREEN_HALO2_WEATHER_PIN(layers->final_color[i], 0.0f, 1.0f);
+	}
+	layer.use_texture_alpha = TRUE;
+	layer.ramp_start = layers->ramp_start;
+	layer.ramp_end = layers->ramp_end;
+	return fullscreen_halo2_weather_layer_draw(&layer);
 }
 
 /* K weather_particles_update @retail 0x38450, one view: the live particles
@@ -923,7 +1124,13 @@ void weather_halo2_update_and_render(
 			continue;
 		weather_halo2_globals.statistics.weathers++;
 		weather_halo2_perturb_wind(&definition->wind);
-		weather_halo2_globals.statistics.fog_banks_skipped += definition->fog_banks.count;
+		for (j = 0; j < definition->fog_banks.count; j++)
+		{
+			struct weather_layers_halo2 *layers = TAG_BLOCK_HALO2_GET(&definition->fog_banks, j, struct weather_layers_halo2);
+
+			if (layers)
+				weather_halo2_fog_layers_update(layers, weather_halo2_globals.elapsed, definition, view, &frame);
+		}
 		for (j = 0; j < definition->particle_volumes.count; j++)
 		{
 			struct weather_particle_volume_halo2 *volume =
@@ -931,6 +1138,22 @@ void weather_halo2_update_and_render(
 
 			if (volume)
 				weather_halo2_particles_update(palette, volume, definition, &frame, distances[i]);
+		}
+		for (j = 0; j < definition->fog_banks.count; j++)
+		{
+			struct weather_layers_halo2 *layers = TAG_BLOCK_HALO2_GET(&definition->fog_banks, j, struct weather_layers_halo2);
+
+			if (layers && !weather_halo2_globals.logged)
+			{
+				platform_log("halo2 engine: weather: fog bank %ld: layers %.2f to %.2f ahead, fade by depth %.2f to %.2f, "
+					"strengths %.2f %.2f %.2f, flags %lx, color %.2f %.2f %.2f", j, layers->nearest, layers->farthest,
+					layers->ramp_start, layers->ramp_end, layers->strengths[0], layers->strengths[1], layers->strengths[2],
+					layers->flags, layers->final_color[0], layers->final_color[1], layers->final_color[2]);
+			}
+			if (layers && weather_halo2_layer_draw(layers))
+				weather_halo2_globals.statistics.fog_banks_drawn++;
+			else
+				weather_halo2_globals.statistics.fog_banks_skipped++;
 		}
 		for (j = 0; j < definition->particle_volumes.count; j++)
 		{
@@ -944,9 +1167,10 @@ void weather_halo2_update_and_render(
 	if (!weather_halo2_globals.logged && weather_halo2_globals.statistics.weathers > 0)
 	{
 		weather_halo2_globals.logged = TRUE;
-		platform_log("halo2 engine: weather: %ld seen, %ld volumes drawn (%ld not read), %ld fog banks not drawn (ours)",
+		platform_log("halo2 engine: weather: %ld seen, %ld volumes drawn (%ld not read), %ld fog banks drawn, %ld not",
 			weather_halo2_globals.statistics.weathers, weather_halo2_globals.statistics.volumes_drawn,
-			weather_halo2_globals.statistics.volumes_missing, weather_halo2_globals.statistics.fog_banks_skipped);
+			weather_halo2_globals.statistics.volumes_missing, weather_halo2_globals.statistics.fog_banks_drawn,
+			weather_halo2_globals.statistics.fog_banks_skipped);
 	}
 }
 

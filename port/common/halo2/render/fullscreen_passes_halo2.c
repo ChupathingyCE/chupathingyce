@@ -108,6 +108,13 @@ enum
 #define FULLSCREEN_HALO2_DEPTH_RAMP_UNITS 65536.0f
 #define FULLSCREEN_HALO2_DEPTH_RAMP_SLOPE_SCALE 256.0f
 #define FULLSCREEN_HALO2_DEPTH_RAMP_FOG_SLOPE_LIMIT 64.0f
+#define FULLSCREEN_HALO2_DEPTH_RAMP_WEATHER_SLOPE_LIMIT 128.0f
+/* K e_depth_ramp_mode: the two drawn here */
+enum
+{
+	_depth_ramp_halo2_layered_fog,
+	_depth_ramp_halo2_weather,
+};
 enum
 {
 	FULLSCREEN_HALO2_DEPTH_RAMP_FRACTION_BITS = 8,
@@ -133,8 +140,13 @@ enum
 	_screen_quad_halo2_plain_coordinates = 5,
 	/* K k_color_write_all */
 	FULLSCREEN_HALO2_COLOR_WRITE_ALL = 0x01010101,
-	/* K _global_vertex_shader_screen_filter */
+	/* K _global_vertex_shader_screen_filter, _weather_layer */
 	FULLSCREEN_HALO2_SCREEN_FILTER = 12,
+	FULLSCREEN_HALO2_WEATHER_LAYER = 21,
+	/* K _vertex_constant_weather_offsets (vertex_inputs.h) */
+	FULLSCREEN_HALO2_WEATHER_OFFSETS = -75,
+	/* K k_color_write_rgb */
+	FULLSCREEN_HALO2_COLOR_WRITE_RGB = 0x00010101,
 	/* K k_blend_factor_inverse_target_color (render_state_cache.h) */
 	FULLSCREEN_HALO2_INVERSE_TARGET_COLOR = 0x307,
 };
@@ -1162,13 +1174,18 @@ the slope in doublings. FALSE for a range it can't draw (empty, reversed
 or too steep); ours: *unreadable TRUE where the device can't read the
 depth yet. *depth_out: the start, at least the near plane (where the depth
 test is then off) */
-static boolean fullscreen_halo2_depth_ramp_layered_fog(
-	struct fog_state_halo2 const *fog,
+static boolean fullscreen_halo2_depth_ramp(
+	long mode,
+	void const *configuration,
 	real low,
 	real high,
 	real *depth_out,
 	boolean *unreadable)
 {
+	struct fog_state_halo2 const *fog = mode == _depth_ramp_halo2_layered_fog ? configuration : NULL;
+	struct fullscreen_halo2_weather_layer const *weather = mode == _depth_ramp_halo2_weather ? configuration : NULL;
+	/* (the weather's: clipped to the slope limit, its states its caller's) */
+	boolean skip_state = weather != NULL;
 	real offset = 0.0f;
 	real inverse_distance = 1.0f / fullscreen_halo2_globals.view.far_distance;
 	real inverse_span, slope, gain;
@@ -1185,8 +1202,17 @@ static boolean fullscreen_halo2_depth_ramp_layered_fog(
 	if (!(high > low))
 		return FALSE;
 	inverse_span = 1.0f / (high - low);
+	if (weather)
+	{
+		/* (too steep: clipped to the limit, the start kept) */
+		if (inverse_span > FULLSCREEN_HALO2_DEPTH_RAMP_WEATHER_SLOPE_LIMIT)
+			inverse_span = FULLSCREEN_HALO2_DEPTH_RAMP_WEATHER_SLOPE_LIMIT;
+		/* (a start before the camera: neither shifted nor an offset) */
+		if (low < 0.0f)
+			return FALSE;
+	}
 	/* (too steep, and neither centered, shifted nor clipped) */
-	if (inverse_span > FULLSCREEN_HALO2_DEPTH_RAMP_FOG_SLOPE_LIMIT)
+	else if (inverse_span > FULLSCREEN_HALO2_DEPTH_RAMP_FOG_SLOPE_LIMIT)
 		return FALSE;
 	slope = inverse_span;
 	/* layered fog keeps the fade already reached at zero depth */
@@ -1197,6 +1223,8 @@ static boolean fullscreen_halo2_depth_ramp_layered_fog(
 		offset = unclamped_offset < 0.0f ? 0.0f : unclamped_offset > 1.0f ? 1.0f : unclamped_offset;
 		low = 0.0f;
 	}
+	if (!skip_state)
+	{
 	if (!fullscreen_halo2_depth_as_color_begin(fog))
 	{
 		*unreadable = TRUE;
@@ -1217,6 +1245,7 @@ static boolean fullscreen_halo2_depth_ramp_layered_fog(
 			platform_log("halo2 engine: the render globals' screen_filter vertex shader can't be made; no screen passes");
 		fullscreen_halo2_globals.vertex_shader_failed = TRUE;
 		return FALSE;
+	}
 	}
 	/* stages 0 to 3: the scene's depth unpacked, the start subtracted */
 	fixed = (long)floor(low * FULLSCREEN_HALO2_DEPTH_RAMP_UNITS);
@@ -1256,6 +1285,7 @@ static boolean fullscreen_halo2_depth_ramp_layered_fog(
 	weight; stages 4 to 6 finish the fade, 6 scaling the layer's color and
 	opacity by what the flat fog leaves; 7 adds the two opacities, the final
 	stage their colors */
+	if (fog)
 	{
 		real amount = FULLSCREEN_HALO2_PIN(fog->first_layer_amount, 0.0f, 1.0f);
 
@@ -1307,6 +1337,62 @@ static boolean fullscreen_halo2_depth_ramp_layered_fog(
 		program.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_vertex_color,
 			_combiner_temporary0 | k_combiner_alpha, 0);
 	}
+	/* the weather (its blending its caller's): stages 4 and 5 each layer's
+	cover from its texture's alpha (or color) by its strength in green, the
+	uncovered parts multiplied; 6 and 7 the fade times the whole cover; the
+	final stage the cover as opacity, the final color scaled by it */
+	else
+	{
+		unsigned long first = weather->use_texture_alpha ? (_combiner_texture1 | k_combiner_alpha) : _combiner_texture1;
+		unsigned long second = weather->use_texture_alpha ? (_combiner_texture2 | k_combiner_alpha) : _combiner_texture2;
+		unsigned long third = weather->use_texture_alpha ? (_combiner_texture3 | k_combiner_alpha) : _combiner_texture3;
+		real green[3];
+		long i;
+
+		for (i = 0; i < 3; i++)
+		{
+			green[0] = 0.0f;
+			green[1] = weather->strengths[i];
+			green[2] = 0.0f;
+			if (i == 0)
+				program.PSConstant0[4] = fog_halo2_pack_color3f(green);
+			else if (i == 1)
+				program.PSConstant1[4] = fog_halo2_pack_color3f(green);
+			else
+				program.PSConstant0[5] = fog_halo2_pack_color3f(green);
+		}
+		program.PSTextureModes = k_texture_modes_all_four;
+		program.PSRGBInputs[4] = PS_COMBINERINPUTS(first, _combiner_constant0, second, _combiner_constant1);
+		program.PSRGBOutputs[4] = COMBINER_PRODUCT_TO(_combiner_vertex_color) | COMBINER_SECOND_PRODUCT_TO(_combiner_second_vertex_color) |
+			k_combiner_dot_product | k_combiner_second_dot_product;
+		program.PSAlphaInputs[4] = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_one,
+			_combiner_temporary1 | k_combiner_alpha, 0) | (exponent > 3 ? (unsigned long)_combiner_one : 0);
+		program.PSAlphaOutputs[4] = fullscreen_halo2_ramp_shift(exponent, 1);
+		program.PSRGBInputs[5] = PS_COMBINERINPUTS(_combiner_vertex_color | k_combiner_inverted,
+			_combiner_second_vertex_color | k_combiner_inverted, third, _combiner_constant0);
+		program.PSRGBOutputs[5] = COMBINER_PRODUCT_TO(_combiner_vertex_color) | COMBINER_SECOND_PRODUCT_TO(_combiner_second_vertex_color) |
+			k_combiner_second_dot_product;
+		program.PSAlphaInputs[5] = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_one,
+			_combiner_temporary1 | k_combiner_alpha, 0) | (exponent > 6 ? (unsigned long)_combiner_one : 0);
+		program.PSAlphaOutputs[5] = fullscreen_halo2_ramp_shift(exponent, 4);
+		{
+			long upper = fullscreen_halo2_quantized_byte(slope * FULLSCREEN_HALO2_DEPTH_RAMP_SLOPE_SCALE / (real)(1L << exponent));
+			long lower = fullscreen_halo2_quantized_byte(slope * 0.5f);
+
+			program.PSConstant1[6] = ((unsigned long)upper << k_combiner_alpha_shift) | (unsigned long)lower;
+		}
+		program.PSRGBInputs[6] = PS_COMBINERINPUTS(_combiner_vertex_color, _combiner_second_vertex_color | k_combiner_inverted, 0, 0);
+		program.PSRGBOutputs[6] = COMBINER_PRODUCT_TO(_combiner_temporary1);
+		program.PSAlphaInputs[6] = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_constant1 | k_combiner_alpha,
+			_combiner_temporary0, _combiner_constant1);
+		program.PSAlphaOutputs[6] = fullscreen_halo2_ramp_first_shift(exponent);
+		program.PSAlphaInputs[7] = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_temporary1 | k_combiner_inverted,
+			0, 0);
+		program.PSAlphaOutputs[7] = COMBINER_PRODUCT_TO(_combiner_temporary1);
+		program.PSFinalCombinerConstant0 = fog_halo2_pack_color3f(weather->final_color);
+		program.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_constant0, 0, 0);
+		program.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(0, 0, _combiner_temporary1 | k_combiner_alpha, 0);
+	}
 	D3DDevice_SetPixelShaderProgram(&program);
 	/* the start, at least the near plane (the depth test off there) */
 	{
@@ -1314,7 +1400,8 @@ static boolean fullscreen_halo2_depth_ramp_layered_fog(
 
 		if (fullscreen_halo2_globals.view.near_distance >= depth)
 		{
-			D3DDevice_SetRenderState(D3DRS_ZENABLE, FALSE);
+			if (!skip_state)
+				D3DDevice_SetRenderState(D3DRS_ZENABLE, FALSE);
 			depth = fullscreen_halo2_globals.view.near_distance;
 		}
 		*depth_out = depth;
@@ -1334,7 +1421,7 @@ static boolean fullscreen_halo2_fog_layers_begin(
 
 	if (fog->second_layer_amount == 0.0f)
 	{
-		if (fullscreen_halo2_depth_ramp_layered_fog(fog, fog->first_layer_start, fog->first_layer_end,
+		if (fullscreen_halo2_depth_ramp(_depth_ramp_halo2_layered_fog, fog, fog->first_layer_start, fog->first_layer_end,
 			&fullscreen_halo2_fog_pass_depth, &unreadable))
 		{
 			fullscreen_halo2_fog_depth_apply();
@@ -1381,6 +1468,138 @@ frame buffer's whole depth range back) */
 		D3DDevice_SetRenderState(fullscreen_halo2_fog_kept_states[i], kept_render[i]);
 	fullscreen_halo2_states_restore((DWORD const (*)[FULLSCREEN_HALO2_KEPT_STATES])kept);
 	return fullscreen_halo2_globals.draws - before;
+}
+
+/* K weather_layer_draw (render_device.cpp @retail 0x37a60): a weather's
+fog bank over the view, a strip of two triangles at the depth the bank
+shows from, stage 0 the scene's depth and 1 to 3 the bank's textures, each
+moved by its drift (vertex rows -75 to -73) and spanning its extent, the
+depth ramp fading it in. Ours: our depth buffer is a Z buffer (K's
+D3DZB_USEW test is the same comparison); the states it sets are put back
+after (as fullscreen_halo2_fog_layers_draw's) */
+boolean fullscreen_halo2_weather_layer_draw(
+	struct fullscreen_halo2_weather_layer const *layer)
+{
+	static real const corners[4][2] = { { -1.0f, -1.0f }, { 1.0f, -1.0f }, { -1.0f, 1.0f }, { 1.0f, 1.0f } };
+	DWORD kept[4][FULLSCREEN_HALO2_KEPT_STATES];
+	DWORD kept_render[FULLSCREEN_HALO2_FOG_KEPT_STATES];
+	D3DVIEWPORT8 viewport;
+	real positions[4][2];
+	real near_distance = fullscreen_halo2_globals.view.near_distance;
+	real far_distance = fullscreen_halo2_globals.view.far_distance;
+	real depth;
+	real ratio;
+	real x, y, z, w;
+	long view_span_x = fullscreen_halo2_globals.view.right - fullscreen_halo2_globals.view.left;
+	long view_span_y = fullscreen_halo2_globals.view.bottom - fullscreen_halo2_globals.view.top;
+	boolean unreadable = FALSE;
+	long i, stage;
+
+	if (!fullscreen_halo2_globals.view_set)
+		return FALSE;
+	fullscreen_halo2_states_keep(kept);
+	for (i = 0; i < FULLSCREEN_HALO2_FOG_KEPT_STATES; i++)
+		kept_render[i] = D3D__RenderState[fullscreen_halo2_fog_kept_states[i]];
+	/* the rows of the layers' drift */
+	for (i = 0; i < 3; i++)
+	{
+		real constants[4];
+
+		constants[0] = layer->offsets[i][0];
+		constants[1] = layer->offsets[i][1];
+		constants[2] = 0.0f;
+		constants[3] = 0.0f;
+		D3DDevice_SetVertexShaderConstant(FULLSCREEN_HALO2_WEATHER_OFFSETS + i, constants, 1);
+	}
+	if (!fullscreen_halo2_depth_ramp(_depth_ramp_halo2_weather, layer, layer->ramp_start, layer->ramp_end, &depth, &unreadable))
+	{
+		fullscreen_halo2_states_restore((DWORD const (*)[FULLSCREEN_HALO2_KEPT_STATES])kept);
+		return FALSE;
+	}
+	/* (ours: the depth buffer as a color texture, if the device can give it) */
+	if (!D3DDevice_PortDepthAsColorBegin(near_distance, far_distance, FALSE))
+	{
+		fullscreen_halo2_states_restore((DWORD const (*)[FULLSCREEN_HALO2_KEPT_STATES])kept);
+		return FALSE;
+	}
+	ratio = far_distance / (far_distance - near_distance);
+	z = ((ratio * depth - ratio * near_distance) / depth) * FULLSCREEN_HALO2_MAXIMUM_DEPTH;
+	z = FULLSCREEN_HALO2_PIN(z, 0.0f, FULLSCREEN_HALO2_MAXIMUM_DEPTH);
+	w = (depth / far_distance) * FULLSCREEN_HALO2_MAXIMUM_DEPTH;
+	w = FULLSCREEN_HALO2_PIN(w, 0.0f, FULLSCREEN_HALO2_MAXIMUM_DEPTH);
+	x = (real)fullscreen_halo2_globals.view.left;
+	y = (real)fullscreen_halo2_globals.view.top;
+	shaders_halo2_reset();
+	/* the whole view, at the depth the bank shows from */
+	positions[0][0] = x - 0.5f;
+	positions[0][1] = y - 0.5f;
+	positions[1][0] = (real)view_span_x + x - 0.5f;
+	positions[1][1] = y - 0.5f;
+	positions[2][0] = x - 0.5f;
+	positions[2][1] = (real)view_span_y + y - 0.5f;
+	positions[3][0] = (real)view_span_x + x - 0.5f;
+	positions[3][1] = (real)view_span_y + y - 0.5f;
+	fullscreen_halo2_target_select(_render_target_halo2_frame_buffer, TRUE);
+	viewport.X = (DWORD)fullscreen_halo2_globals.view.left;
+	viewport.Y = (DWORD)fullscreen_halo2_globals.view.top;
+	viewport.Width = (DWORD)view_span_x;
+	viewport.Height = (DWORD)view_span_y;
+	viewport.MinZ = 0.0f;
+	viewport.MaxZ = 1.0f;
+	D3DDevice_SetViewport(&viewport);
+	/* stage 0 the scene's depth, the others the three textures */
+	fullscreen_halo2_bind_target(0, _render_target_halo2_depth_as_color);
+	fullscreen_halo2_sampler_clamp(0, D3DTEXF_POINT);
+	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, FULLSCREEN_HALO2_COLOR_WRITE_RGB);
+	D3DDevice_SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_ONE);
+	D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+	D3DDevice_SetRenderState(D3DRS_BLENDCOLOR, FULLSCREEN_HALO2_RGB_MASK);
+	D3DDevice_SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATER);
+	D3DDevice_SetRenderState(D3DRS_ALPHAREF, 0);
+	D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	D3DDevice_SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_ZENABLE, depth > near_distance ? TRUE : FALSE);
+	D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+	D3DDevice_SetRenderState(D3DRS_ZBIAS, 0);
+	for (stage = 1; stage <= 3; stage++)
+	{
+		D3DDevice_SetTexture((DWORD)stage, bitmaps_halo2_texture(layer->bitmaps[stage - 1], 0));
+		D3DDevice_SetTextureStageState((DWORD)stage, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+		D3DDevice_SetTextureStageState((DWORD)stage, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+		D3DDevice_SetTextureStageState((DWORD)stage, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		D3DDevice_SetTextureStageState((DWORD)stage, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		D3DDevice_SetTextureStageState((DWORD)stage, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+	}
+	if (!shaders_halo2_global_vertex_shader_select(FULLSCREEN_HALO2_WEATHER_LAYER, 0, 0, NULL))
+	{
+		fullscreen_halo2_target_select(_render_target_halo2_frame_buffer, TRUE);
+		for (i = 0; i < FULLSCREEN_HALO2_FOG_KEPT_STATES; i++)
+			D3DDevice_SetRenderState(fullscreen_halo2_fog_kept_states[i], kept_render[i]);
+		fullscreen_halo2_states_restore((DWORD const (*)[FULLSCREEN_HALO2_KEPT_STATES])kept);
+		return FALSE;
+	}
+	/* attributes 1 to 4: the position again and the three stages' coordinates */
+	D3DDevice_Begin(D3DPT_QUADSTRIP);
+	for (i = 0; i < 4; i++)
+	{
+		D3DDevice_SetVertexData2f(1, positions[i][0], positions[i][1]);
+		D3DDevice_SetVertexData2f(2, layer->extents[0] * corners[i][0], layer->extents[0] * corners[i][1]);
+		D3DDevice_SetVertexData2f(3, layer->extents[1] * corners[i][0], layer->extents[1] * corners[i][1]);
+		D3DDevice_SetVertexData2f(4, layer->extents[2] * corners[i][0], layer->extents[2] * corners[i][1]);
+		D3DDevice_SetVertexData4f(D3DVSDE_VERTEX, positions[i][0], positions[i][1], z, w);
+	}
+	D3DDevice_End();
+	fullscreen_halo2_globals.draws++;
+	shaders_halo2_reset();
+	fullscreen_halo2_target_select(_render_target_halo2_frame_buffer, TRUE);
+	for (i = 0; i < FULLSCREEN_HALO2_FOG_KEPT_STATES; i++)
+		D3DDevice_SetRenderState(fullscreen_halo2_fog_kept_states[i], kept_render[i]);
+	fullscreen_halo2_states_restore((DWORD const (*)[FULLSCREEN_HALO2_KEPT_STATES])kept);
+	return TRUE;
 }
 
 long fullscreen_halo2_draw_count(
