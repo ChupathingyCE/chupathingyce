@@ -1111,6 +1111,7 @@ source/game/game_engine_bomb.c                                      decomp      
 source/game/game_engine_ctf.c                                       decomp            game
 source/game/game_engine_defend.c                                    decomp            game
 source/game/game_engine_items_halo2.c                               halo2/game        game
+source/game/players_halo2.c                                         halo2/game        game
 source/game/game_engine_king.c                                      decomp            game
 source/game/game_engine_list.c                                      decomp            game
 source/game/game_engine_multiplayer_sounds.c                        decomp            game
@@ -1434,5 +1435,6 @@ source/units/unit_definitions.c                                     decomp      
 source/units/unit_dialogue.c                                        decomp            game
 source/units/unit_scripting_commands.c                              decomp            game
 source/units/units.c                                                decomp            game
+source/units/units_halo2.c                                          halo2/units       game
 source/units/vehicle_definitions.c                                  decomp            game
 source/units/vehicles.c                                             decomp            game

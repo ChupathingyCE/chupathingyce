@@ -338,6 +338,7 @@ source/game/players.c f13f610abb3f3b5a
 source/game/players.c f1dee2d9e1acbff7
 source/game/players.c f4a7c26fb3a1a616
 source/game/players.c f555df8f7b1e573f
+source/game/players_halo2.c f1dee2d9e1acbff7
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
 source/hs/hs.c 8aae152f6af870e5
@@ -1028,6 +1029,7 @@ source/units/units.c ee67e2fcc910bb9e
 source/units/units.c f1dee2d9e1acbff7
 source/units/units.c fa7e744d40c1414d
 source/units/units.c fc88089f1b02eab4
+source/units/units_halo2.c f1dee2d9e1acbff7
 source/units/vehicles.c 053a0985843b818d
 source/units/vehicles.c 07f185794bee7370
 source/units/vehicles.c 22407bf01d2a49ca
