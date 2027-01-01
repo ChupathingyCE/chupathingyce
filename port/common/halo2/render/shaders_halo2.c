@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../definitions/definitions_halo2.h"
 #include "../definitions/globals_definitions_halo2.h"
 #include "halo2_render.h"
+#include "shader_animations_halo2.h"
 #include <xdk_d3d8.h>
 
 #include <math.h>
@@ -719,6 +720,8 @@ static struct
 	real camera_forward[3];
 	unsigned long tints[4];
 	long tint_count;
+	struct shader_input_context_halo2 input_context;
+	boolean has_input_context;
 } shaders_halo2_context;
 
 static real shaders_halo2_pin_unit(
@@ -840,14 +843,39 @@ static void shaders_halo2_input_vector(
 			vector = black;
 		}
 		break;
+	/* K: the HUD widgets' colors (g_interface_draw_inputs), black without
+	a context */
+	case 33: vector = shaders_halo2_context.has_input_context ? shaders_halo2_context.input_context.marker_color : black; break;
+	case 34: vector = shaders_halo2_context.has_input_context ? shaders_halo2_context.input_context.secondary_marker_color : black; break;
+	case 36: vector = shaders_halo2_context.has_input_context ? shaders_halo2_context.input_context.primary_bitmap_color : black; break;
+	case 37: vector = shaders_halo2_context.has_input_context ? shaders_halo2_context.input_context.secondary_bitmap_color : black; break;
+	case 38: vector = shaders_halo2_context.has_input_context ? shaders_halo2_context.input_context.tertiary_bitmap_color : black; break;
+	case 39: vector = shaders_halo2_context.has_input_context ? shaders_halo2_context.input_context.hud_vector_39 : black; break;
 	default:
-		/* the projected light's and the HUD's: black for now */
+		/* the projected light's: black for now */
 		vector = black;
 		break;
 	}
 	out[0] = pinned ? shaders_halo2_pin_unit(vector[0] * scale) : vector[0] * scale;
 	out[1] = pinned ? shaders_halo2_pin_unit(vector[1] * scale) : vector[1] * scale;
 	out[2] = pinned ? shaders_halo2_pin_unit(vector[2] * scale) : vector[2] * scale;
+}
+
+/* K shader_inputs_set_context (@retail 0x1bd50): the context the next
+passes read their tints and named values from (NULL: none, the tints
+white) */
+void shaders_halo2_input_context_set(
+	struct shader_input_context_halo2 const *context)
+{
+	long index;
+
+	shaders_halo2_context.has_input_context = context != NULL;
+	if (context)
+		shaders_halo2_context.input_context = *context;
+	shaders_halo2_context.tint_count = context ? context->tint_count : 0;
+	for (index = 0; index < 4; index++)
+		shaders_halo2_context.tints[index] = context ? context->tints[index] : 0xFFFFFFFFUL;
+	shader_animations_halo2_context_set(context);
 }
 
 void shaders_halo2_lighting_set(
@@ -1358,6 +1386,20 @@ boolean shaders_halo2_pass_apply(
 				&program.PSFinalCombinerConstant1 : &program.PSFinalCombinerConstant0;
 		}
 		*out = (*out & ~masks[target->channels & 7]) | (value & masks[target->channels & 7]);
+	}
+	/* K shader_pass_apply: the animated values after the inputs' (they can
+	replace them; shader_animations_halo2.c) */
+	{
+		struct shader_animation_pass_halo2 animation;
+
+		animation.contents = contents;
+		animation.variant = variant;
+		animation.switches = inputs.switches;
+		animation.part_first_stages = parts ? part_first_stages : NULL;
+		animation.program = &program;
+		animation.constants = constants;
+		animation.constants_changed = &constants_changed;
+		shader_animations_halo2_apply(data, group, stage, pass_index, variant_index, &animation);
 	}
 	if (SHADER_RANGE_HALO2_COUNT(variant->input_render_state_range) || SHADER_RANGE_HALO2_COUNT(variant->input_sampler_state_range))
 		shaders_halo2_refused("pass %08lx variant %ld: input render or sampler states (not yet)", (unsigned long)pass->pass_tag,

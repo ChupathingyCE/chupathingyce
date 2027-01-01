@@ -21,12 +21,25 @@ K/src/menus_and_screens/hud/new_hud_widget_layout.cpp
 (new_hud_prepare_widget_text @retail 0x22a871, new_hud_font_from_selector
 @retail 0x22a85b),
 K/src/menus_and_screens/hud/interface_bitmap_quad.cpp
-(interface_render_textured_widget @retail 0x22a664).
+(interface_render_textured_widget @retail 0x22a664),
+K/src/menus_and_screens/hud/user_interface_hud_functions.cpp
+(new_hud_function_evaluate @retail 0x22ace7,
+new_hud_function_context_initialize @retail 0x22a648),
+K/src/players/player_lifecycle.cpp (player_appearance_get_function_value
+@retail 0x14ccf0), K/src/rendering/render_device.cpp
+(vertex_shader_select_global @retail 0x1cc30, render_device_initialize
+@retail 0x12560), K/src/rendering/shader_pass_parameters.cpp
+(render_set_screen_bounds @retail 0x16a30).
 
-Not yet (README.md): the widgets' own shaders (so no meter fill, flash or
-player colors: every bitmap draws whole, in its own colors), the widget
-transforms, overlays, the motion tracker's blips, the score layout, the
-HUD's fade, and the weapon's rounds (the native weapon has no magazine
+Each bitmap widget draws through its own shader's widget pass, with the
+widget's inputs and colors in the HUD's shader context (the pass's
+animated colors fill the meters and flash them), in a 480-high screen
+scaled to the view, inside K's safe area.
+
+Not yet (README.md): the widget transforms, overlays, the motion tracker's
+blips, the score layout and the rival's and zones' colors, the shield's
+drain fade, the HUD's fade, the text widgets' shaders (they draw in the
+quad material), and the weapon's rounds (the native weapon has no magazine
 state yet: the numbers are the definition's starting rounds).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
@@ -45,14 +58,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../definitions/definitions_halo2.h"
 #include "../render/render_definitions_halo2.h"
 #include "../render/halo2_render.h"
+#include "../render/shader_animations_halo2.h"
 #include "cache/cache_files_halo2.h"
 #include "objects/objects_halo2.h"
 #include "units/units_halo2.h"
 #include "game/players_halo2.h"
 #include "halo2_ui.h"
+#include <xdk_d3d8.h>
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -68,6 +84,57 @@ slot 1; K font_table.txt) */
 
 /* K _hud_function_widget_input_0 (string_handles.h), the first of four */
 #define HUD_HALO2_WIDGET_INPUT_0_STRING 0x0A0005CFL
+
+/* K string_handles.h: the other names new_hud_function_evaluate answers */
+#define HUD_HALO2_FUNCTION_ALTERNATE_STYLE 0x090005CEL
+#define HUD_HALO2_FUNCTION_MARKER_OPACITY 0x0C0005CBL
+#define HUD_HALO2_FUNCTION_ICON_TIMER_FRACTION 0x0C0005CCL
+#define HUD_HALO2_FUNCTION_MARKER_INPUT 0x0D0005CAL
+#define HUD_HALO2_FUNCTION_MARKER_FILL_FRACTION 0x0E0005CDL
+#define HUD_HALO2_FUNCTION_LEVEL_RANGE_FRACTION 0x11000600L
+#define HUD_HALO2_FUNCTION_APPEARANCE_ONE 0x0D0005FFL
+#define HUD_HALO2_FUNCTION_EMBLEM_FOREGROUND 0x170005FAL
+#define HUD_HALO2_FUNCTION_EMBLEM_BACKGROUND 0x170005FBL
+#define HUD_HALO2_FUNCTION_APPEARANCE_BIT_0_CLEAR 0x180005FCL
+#define HUD_HALO2_FUNCTION_APPEARANCE_BIT_1_SIGN 0x1D0005FDL
+#define HUD_HALO2_FUNCTION_APPEARANCE_BIT_2_SIGN 0x1D0005FEL
+
+/* K interface_draw_inputs.h: the widgets' shader pass (group, stage, pass
+and variant), and K _global_vertex_shader_bitmap_quad, the render globals'
+vertex shader they draw with */
+#define HUD_HALO2_WIDGET_SHADER_GROUP 0
+#define HUD_HALO2_WIDGET_SHADER_STAGE 1
+#define HUD_HALO2_WIDGET_SHADER_PASS 0
+#define HUD_HALO2_WIDGET_SHADER_VARIANT 0
+#define HUD_HALO2_BITMAP_QUAD_VERTEX_SHADER 20
+/* K interface_render_textured_widget sends the screen position at depth
+and w k_maximum_depth (16777215); (ours) our device clips that far plane
+exactly, and the HUD draws without depth, so a depth of 0 and w of 1 */
+#define HUD_HALO2_SCREEN_DEPTH 0.0f
+#define HUD_HALO2_SCREEN_W 1.0f
+
+/* K vertex_inputs.h: the registers of vertices sent one at a time */
+#define HUD_HALO2_VERTEX_POSITION 0
+#define HUD_HALO2_VERTEX_TEXTURE_COORDINATES 3
+#define HUD_HALO2_VERTEX_COLOR 9
+
+/* K k_vertex_instruction_limit */
+#define HUD_HALO2_VERTEX_PROGRAM_MAXIMUM_INSTRUCTIONS 136
+
+/* K new_hud_bitmap_drawing.cpp: five shield layers, the first layer's two
+colors in each style, the other layers' colors, and the count of widths an
+extended image grows by */
+#define HUD_HALO2_SHIELD_LAYER_COUNT 5
+#define HUD_HALO2_SHIELD_COLOR 0x0055AAUL
+#define HUD_HALO2_SHIELD_SECOND_COLOR 0x0078F0UL
+#define HUD_HALO2_EXTENDED_IMAGE_COUNT 10.0f
+
+/* K render_device_initialize (@retail 0x12560): the safe area's margins on
+a progressive television, in pixels of the 640 by 480 screen (K
+render_set_screen_bounds @retail 0x16a30) */
+#define HUD_HALO2_SAFE_MARGIN_X 32.0f
+#define HUD_HALO2_SAFE_MARGIN_Y 24.0f
+#define HUD_HALO2_SCREEN_HEIGHT 480.0f /* K g_render_screen_base_height */
 
 enum
 {
@@ -139,8 +206,21 @@ static struct
 {
 	long width;
 	long height;
+	/* (ours) the HUD's screen: 480 high, as wide as the view's shape, then
+	scaled to the view (K draws on the 640 by 480 screen) */
+	real scale;
+	real safe_area[4]; /* left, top, right, bottom */
 	long widgets_drawn;
 	long widgets_waiting;
+	long widgets_shaded;
+	long widgets_unshaded;
+	/* the widgets' vertex program (K vertex_shader_select_global) */
+	DWORD vertex_shader;
+	long vertex_shader_tag;
+	boolean vertex_shader_failed;
+	/* K g_interface_draw_inputs: the widget's four inputs and colors */
+	real widget_inputs[HUD_WIDGET_INPUT_COUNT_HALO2];
+	struct shader_input_context_halo2 context;
 } hud_halo2_globals;
 
 /* ---------- private code */
@@ -240,6 +320,35 @@ static boolean hud_halo2_status_build(
 		}
 	}
 	return TRUE;
+}
+
+/* (debug) HALO_H2_ENGINE_HUD="shield=<fraction>,body=<fraction>,loaded=<rounds>,
+reserve=<rounds>": the status the widgets show, in place of the unit's and
+its weapon's (the native objects take no damage and fire no rounds yet) */
+static void hud_halo2_debug_status(
+	struct hud_status_halo2 *status)
+{
+	char const *text = getenv("HALO_H2_ENGINE_HUD");
+
+	while (text && *text)
+	{
+		char const *value = strchr(text, '=');
+
+		if (!value)
+			break;
+		value++;
+		if (!strncmp(text, "shield=", 7))
+			status->shield_vitality = (real)atof(value);
+		else if (!strncmp(text, "body=", 5))
+			status->body_vitality = (real)atof(value);
+		else if (!strncmp(text, "loaded=", 7))
+			status->primary_weapon.loaded_round_count = (short)atoi(value);
+		else if (!strncmp(text, "reserve=", 8))
+			status->primary_weapon.reserve_round_count = (short)atoi(value);
+		text = strchr(value, ',');
+		if (text)
+			text++;
+	}
 }
 
 /* K new_hud_build_condition_masks (@retail 0x13a050) */
@@ -392,43 +501,214 @@ static void hud_halo2_widget_get_inputs(
 	}
 }
 
-/* K new_hud_get_anchor_position (@retail 0x1396c7); (ours) the safe area
-is the screen, and the center doesn't follow the camera's shift yet */
+/* K new_hud_get_anchor_position (@retail 0x1396c7): a corner of the safe
+area or its middle; (ours) the center doesn't follow the camera's shift
+yet, and a target's marker is off the screen */
 static void hud_halo2_anchor_position(
 	long anchor,
 	real *x,
 	real *y)
 {
-	real right = (real)hud_halo2_globals.width;
-	real bottom = (real)hud_halo2_globals.height;
+	real const *safe_area = hud_halo2_globals.safe_area;
 
 	switch (anchor)
 	{
 	case _hud_anchor_halo2_top_right:
-		*x = right;
-		*y = 0.0f;
+		*x = safe_area[2];
+		*y = safe_area[1];
 		break;
 	case _hud_anchor_halo2_top_left:
-		*x = 0.0f;
-		*y = 0.0f;
+		*x = safe_area[0];
+		*y = safe_area[1];
 		break;
 	case _hud_anchor_halo2_bottom_left:
-		*x = 0.0f;
-		*y = bottom;
+		*x = safe_area[0];
+		*y = safe_area[3];
 		break;
 	case _hud_anchor_halo2_bottom_right:
-		*x = right;
-		*y = bottom;
+		*x = safe_area[2];
+		*y = safe_area[3];
 		break;
 	case _hud_anchor_halo2_center:
-		*x = (real)floor(right * 0.5f + 0.5f);
-		*y = (real)floor(bottom * 0.5f + 0.5f);
+		/* K: the middle in whole pixels */
+		*x = (real)(((long)safe_area[0] + (long)safe_area[2]) / 2);
+		*y = (real)(((long)safe_area[1] + (long)safe_area[3]) / 2);
 		break;
 	default:
 		/* K: a target's marker; none without one */
 		*x = *y = 10000.0f;
 		break;
 	}
+}
+
+/* K new_hud_function_evaluate (@retail 0x22ace7): what a widget's shader
+asks for by name. (ours) The local user's style is the first one, the
+markers and timers give 0 until the HUD has them, and the appearance is a
+blank one (K player_appearance_get_function_value @retail 0x14ccf0); the
+other names give 1 */
+static real hud_halo2_function_value(
+	long object_index,
+	long name)
+{
+	(void)object_index;
+	if (name >= HUD_HALO2_WIDGET_INPUT_0_STRING && name < HUD_HALO2_WIDGET_INPUT_0_STRING + HUD_WIDGET_INPUT_COUNT_HALO2)
+		return hud_halo2_globals.widget_inputs[name - HUD_HALO2_WIDGET_INPUT_0_STRING];
+	switch (name)
+	{
+	case HUD_HALO2_FUNCTION_ALTERNATE_STYLE:
+	case HUD_HALO2_FUNCTION_MARKER_OPACITY:
+	case HUD_HALO2_FUNCTION_ICON_TIMER_FRACTION:
+	case HUD_HALO2_FUNCTION_MARKER_INPUT:
+	case HUD_HALO2_FUNCTION_MARKER_FILL_FRACTION:
+		return 0.0f;
+	case HUD_HALO2_FUNCTION_LEVEL_RANGE_FRACTION:
+		/* K: no level range (NONE) over 64 */
+		return -1.0f / 64.0f;
+	case HUD_HALO2_FUNCTION_APPEARANCE_ONE:
+	case HUD_HALO2_FUNCTION_APPEARANCE_BIT_0_CLEAR:
+		return 1.0f;
+	case HUD_HALO2_FUNCTION_EMBLEM_FOREGROUND:
+	case HUD_HALO2_FUNCTION_EMBLEM_BACKGROUND:
+		return 0.0f;
+	case HUD_HALO2_FUNCTION_APPEARANCE_BIT_1_SIGN:
+	case HUD_HALO2_FUNCTION_APPEARANCE_BIT_2_SIGN:
+		return -1.0f;
+	default:
+		return 1.0f;
+	}
+}
+
+static void hud_halo2_unpack_color(
+	unsigned long color,
+	real *rgb)
+{
+	rgb[0] = (real)((color >> 16) & 0xFF) / 255.0f;
+	rgb[1] = (real)((color >> 8) & 0xFF) / 255.0f;
+	rgb[2] = (real)(color & 0xFF) / 255.0f;
+}
+
+/* K vertex_shader_select_global (render_device.cpp @retail 0x1cc30): the
+render globals' bitmap quad program, its entry 0, made once a map with
+the registers of vertices sent one at a time (K
+interface_render_textured_widget's position, texture coordinates and
+color) */
+static DWORD hud_halo2_vertex_shader(
+	void)
+{
+	struct globals_halo2 *globals;
+	unsigned char const *render_globals;
+	struct tag_block_halo2 const *slots;
+	struct tag_reference_halo2 const *slot;
+	struct vertex_shader_tag_halo2 const *definition;
+	struct vertex_shader_entry_halo2 const *entry;
+	unsigned long const *program;
+	DWORD function[1 + 4 * HUD_HALO2_VERTEX_PROGRAM_MAXIMUM_INSTRUCTIONS];
+	DWORD declaration[5];
+	long instructions;
+
+	if (hud_halo2_globals.vertex_shader || hud_halo2_globals.vertex_shader_failed)
+		return hud_halo2_globals.vertex_shader;
+	hud_halo2_globals.vertex_shader_failed = TRUE;
+	/* K s_render_globals_definition: vertex_shaders at 0x58 */
+	globals = globals_halo2_get();
+	render_globals = globals ? TAG_BLOCK_HALO2_GET(&globals->render_settings, 0, unsigned char const) : NULL;
+	if (!render_globals)
+		return 0;
+	slots = (struct tag_block_halo2 const *)(render_globals + 0x58);
+	slot = TAG_BLOCK_HALO2_GET(slots, HUD_HALO2_BITMAP_QUAD_VERTEX_SHADER, struct tag_reference_halo2 const);
+	if (!slot || slot->index == NONE)
+		return 0;
+	definition = (struct vertex_shader_tag_halo2 const *)cache_files_halo2_tag_get(0x76727478UL /* 'vrtx' */, slot->index);
+	entry = definition ? TAG_BLOCK_HALO2_GET((struct tag_block_halo2 const *)&definition->entry_count, 0,
+		struct vertex_shader_entry_halo2 const) : NULL;
+	if (!entry || !entry->program)
+		return 0;
+	/* K vertex_shader_get_program: 16 bytes an instruction; our device
+	takes the Xbox's program header in front */
+	program = xbox_pointer(entry->program);
+	instructions = entry->byte_count >> 4;
+	if (instructions <= 0 || instructions > HUD_HALO2_VERTEX_PROGRAM_MAXIMUM_INSTRUCTIONS)
+		return 0;
+	if ((long)(program[0] >> 16) == instructions && (entry->byte_count & 15) == 4)
+	{
+		memcpy(function, program, (size_t)(1 + 4 * instructions) * sizeof(DWORD));
+	}
+	else
+	{
+		function[0] = ((DWORD)instructions << 16) | 0x2078;
+		memcpy(function + 1, program, (size_t)(4 * instructions) * sizeof(DWORD));
+	}
+	declaration[0] = (1UL << D3DVSD_TOKENTYPESHIFT) | 0;
+	declaration[1] = (2UL << D3DVSD_TOKENTYPESHIFT) | ((DWORD)D3DVSDT_FLOAT4 << D3DVSD_DATATYPESHIFT) | HUD_HALO2_VERTEX_POSITION;
+	declaration[2] = (2UL << D3DVSD_TOKENTYPESHIFT) | ((DWORD)D3DVSDT_FLOAT2 << D3DVSD_DATATYPESHIFT) |
+		HUD_HALO2_VERTEX_TEXTURE_COORDINATES;
+	declaration[3] = (2UL << D3DVSD_TOKENTYPESHIFT) | ((DWORD)D3DVSDT_D3DCOLOR << D3DVSD_DATATYPESHIFT) | HUD_HALO2_VERTEX_COLOR;
+	declaration[4] = D3DVSD_END();
+	if (D3DDevice_CreateVertexShader(declaration, function, &hud_halo2_globals.vertex_shader, 0) < 0)
+		hud_halo2_globals.vertex_shader = 0;
+	hud_halo2_globals.vertex_shader_tag = slot->index;
+	hud_halo2_globals.vertex_shader_failed = hud_halo2_globals.vertex_shader == 0;
+	return hud_halo2_globals.vertex_shader;
+}
+
+/* K interface_render_textured_widget (interface_bitmap_quad.cpp @retail
+0x22a664): the bitmap's region over the quad through the widget's shader,
+its pass for widgets with the HUD's context, and the bitmap quad vertex
+program; nothing until the texture is there. FALSE if the pass can't be
+drawn (the caller draws the quad material instead) */
+static boolean hud_halo2_render_textured_widget(
+	real const corners[4][2],
+	real const coordinates[4][2],
+	long bitmap_tag_index,
+	long bitmap_index,
+	long shader_tag_index,
+	struct D3DBaseTexture *texture)
+{
+	struct shader_pass_variant_halo2 const *variant = NULL;
+	DWORD vertex_shader = hud_halo2_vertex_shader();
+	real scale = hud_halo2_globals.scale;
+	long i;
+
+	(void)bitmap_tag_index;
+	(void)bitmap_index;
+	if (!vertex_shader)
+		return FALSE;
+	/* K: the shader reads the bitmap as the interface bitmap, and the
+	widget's inputs and colors through the HUD's context */
+	shaders_halo2_engine_texture_set(16 /* K _engine_texture_interface_bitmap */, texture);
+	/* (ours) K interface_render_textured_widget sets no states of its own:
+	it draws in the screen's (no depth test, the color without alpha), which
+	the pass's own states then change; ours come after the world's draws, so
+	they're set here as interface_quad_set_material (@retail 0x35b90) sets
+	them */
+	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, 0x00010101UL /* K k_color_write_rgb */);
+	D3DDevice_SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_ZENABLE, 0);
+	D3DDevice_SetRenderState(D3DRS_ZBIAS, 0);
+	D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+	shaders_halo2_input_context_set(&hud_halo2_globals.context);
+	if (!shaders_halo2_pass_apply(shader_tag_index, HUD_HALO2_WIDGET_SHADER_GROUP, HUD_HALO2_WIDGET_SHADER_STAGE,
+		HUD_HALO2_WIDGET_SHADER_PASS, HUD_HALO2_WIDGET_SHADER_VARIANT, &variant))
+	{
+		shaders_halo2_input_context_set(NULL);
+		shaders_halo2_reset();
+		return FALSE;
+	}
+	interface_quads_halo2_set_screen_transform();
+	D3DDevice_SetVertexShader(vertex_shader);
+	D3DDevice_Begin(D3DPT_TRIANGLEFAN);
+	D3DDevice_SetVertexDataColor(HUD_HALO2_VERTEX_COLOR, 0xFFFFFFFFUL);
+	for (i = 0; i < 4; i++)
+	{
+		D3DDevice_SetVertexData2f(HUD_HALO2_VERTEX_TEXTURE_COORDINATES, coordinates[i][0], coordinates[i][1]);
+		D3DDevice_SetVertexData4f(D3DVSDE_VERTEX, corners[i][0] * scale, corners[i][1] * scale, HUD_HALO2_SCREEN_DEPTH,
+			HUD_HALO2_SCREEN_W);
+	}
+	D3DDevice_End();
+	shaders_halo2_input_context_set(NULL);
+	/* (ours) the pass's closing states, so the quads after it start clean */
+	shaders_halo2_reset();
+	return TRUE;
 }
 
 /* K new_hud_get_widget_bitmap (@retail 0x22ae21), the full-screen size */
@@ -492,21 +772,63 @@ static long hud_halo2_widget_bitmap(
 	return NONE;
 }
 
-/* K new_hud_draw_bitmap_widget (@retail 0x22aff1) and
-interface_render_textured_widget (@retail 0x22a664), the full-screen size */
-static void hud_halo2_draw_bitmap_widget(
-	struct new_hud_bitmap_widget_halo2 const *widget)
+/* one draw of a widget's quad: through its shader, else (ours) the quad
+material in the bitmap's own colors */
+static void hud_halo2_draw_widget_quad(
+	struct new_hud_bitmap_widget_halo2 const *widget,
+	real const corners[4][2],
+	real const coordinates[4][2],
+	long bitmap_index,
+	struct D3DBaseTexture *texture)
 {
+	if (!hud_halo2_render_textured_widget(corners, coordinates, widget->bitmap.index, bitmap_index, widget->shader.index,
+		texture))
+	{
+		real scaled[4][2];
+		long i;
+
+		for (i = 0; i < 4; i++)
+		{
+			scaled[i][0] = corners[i][0] * hud_halo2_globals.scale;
+			scaled[i][1] = corners[i][1] * hud_halo2_globals.scale;
+		}
+		interface_quads_halo2_draw_bitmap(texture, (real const (*)[2])scaled, coordinates, 0xFFFFFFFF);
+		hud_halo2_globals.widgets_unshaded++;
+	}
+	else
+	{
+		hud_halo2_globals.widgets_shaded++;
+	}
+	hud_halo2_globals.widgets_drawn++;
+}
+
+/* K new_hud_draw_bitmap_widget (new_hud_bitmap_drawing.cpp @retail
+0x22aff1): the pivot at the anchor, moved by the full-screen offset; the
+shader's colors from the widget's color source; a shield drawn a layer at
+a time; then the image and its mirrored copies. (ours) The widget
+transforms, the rival's and the zones' colors wait for the game's
+score display; the player color is white until players have one */
+static void hud_halo2_draw_bitmap_widget(
+	struct new_hud_bitmap_widget_halo2 const *widget,
+	struct hud_status_halo2 const *status,
+	real const *inputs)
+{
+	static real const white[3] = { 1.0f, 1.0f, 1.0f };
 	struct bitmap_element_halo2 const *bitmap;
 	struct bitmap_tag_halo2 const *tag;
 	struct D3DBaseTexture *texture;
+	struct shader_input_context_halo2 *context = &hud_halo2_globals.context;
 	real bounds[4]; /* x0, x1, y0, y1 */
 	real corners[4][2];
+	real drawn[4][2];
 	real coordinates[4][2];
 	real origin_x, origin_y, pivot_x, pivot_y;
 	real texture_width, texture_height;
+	real quad_width, quad_height;
 	long width = 0, height = 0;
 	long bitmap_index = hud_halo2_widget_bitmap(widget, &width, &height, bounds);
+	unsigned short flags = widget->widget.flags;
+	boolean skip_standard_draw = FALSE;
 	long i;
 
 	if (bitmap_index == NONE)
@@ -516,6 +838,9 @@ static void hud_halo2_draw_bitmap_widget(
 	origin_y += widget->full_y;
 	pivot_x = bounds[0] + (bounds[1] - bounds[0]) * widget->full_pivot[0];
 	pivot_y = bounds[2] + (bounds[3] - bounds[2]) * widget->full_pivot[1];
+	/* K g_interface_draw_inputs.packed_widget_inputs */
+	memcpy(hud_halo2_globals.widget_inputs, inputs, sizeof(hud_halo2_globals.widget_inputs));
+	/* the four corners, in whole pixels from the pivot */
 	for (i = 0; i < 4; i++)
 	{
 		boolean at_bottom = i > 1;
@@ -527,38 +852,140 @@ static void hud_halo2_draw_bitmap_widget(
 		corners[i][0] = origin_x + offset_x;
 		corners[i][1] = origin_y + offset_y;
 	}
-	if (widget->widget.flags & FLAG(_hud_bitmap_halo2_flip_horizontal_bit))
+	if (flags & FLAG(_hud_bitmap_halo2_flip_horizontal_bit))
 	{
 		real x0 = bounds[0];
 		bounds[0] = bounds[1];
 		bounds[1] = x0;
 	}
-	if (widget->widget.flags & FLAG(_hud_bitmap_halo2_flip_vertical_bit))
+	if (flags & FLAG(_hud_bitmap_halo2_flip_vertical_bit))
 	{
 		real y0 = bounds[2];
 		bounds[2] = bounds[3];
 		bounds[3] = y0;
 	}
-	/* K: only a linear bitmap takes its coordinates in pixels */
+	/* K bitmap_predict_texture: nothing until the texture is there */
 	tag = (struct bitmap_tag_halo2 const *)cache_files_halo2_tag_get(HUD_HALO2_BITMAP_GROUP_TAG, widget->bitmap.index);
 	bitmap = tag ? TAG_BLOCK_HALO2_GET(&tag->bitmaps, bitmap_index, struct bitmap_element_halo2 const) : NULL;
 	if (!bitmap)
 		return;
-	texture_width = (bitmap->flags & BITMAP_HALO2_LINEAR_FLAG) ? (real)bitmap->width : 1.0f;
-	texture_height = (bitmap->flags & BITMAP_HALO2_LINEAR_FLAG) ? (real)bitmap->height : 1.0f;
-	coordinates[0][0] = coordinates[3][0] = bounds[0] * texture_width;
-	coordinates[1][0] = coordinates[2][0] = bounds[1] * texture_width;
-	coordinates[0][1] = coordinates[1][1] = bounds[2] * texture_height;
-	coordinates[2][1] = coordinates[3][1] = bounds[3] * texture_height;
-	/* K bitmap_predict_texture: nothing until the texture is there */
 	texture = bitmaps_halo2_texture(widget->bitmap.index, bitmap_index);
 	if (!texture)
 	{
 		hud_halo2_globals.widgets_waiting++;
 		return;
 	}
-	interface_quads_halo2_draw_bitmap(texture, (real const (*)[2])corners, (real const (*)[2])coordinates, 0xFFFFFFFF);
-	hud_halo2_globals.widgets_drawn++;
+	/* K: only a linear bitmap takes its coordinates in pixels */
+	texture_width = (bitmap->flags & BITMAP_HALO2_LINEAR_FLAG) ? (real)bitmap->width : 1.0f;
+	texture_height = (bitmap->flags & BITMAP_HALO2_LINEAR_FLAG) ? (real)bitmap->height : 1.0f;
+
+	switch (widget->color_source)
+	{
+	case _hud_color_halo2_player_appearance:
+	case _hud_color_halo2_player:
+		memcpy(context->primary_bitmap_color, white, sizeof(white));
+		if (widget->color_source == _hud_color_halo2_player)
+			memcpy(context->secondary_bitmap_color, white, sizeof(white));
+		break;
+	case _hud_color_halo2_shield_layers:
+	{
+		/* K: the layers of an overcharge are red, green, yellow and violet;
+		the first takes the style's colors. (ours) The shown shield is the
+		shield: no drain fade yet */
+		static unsigned long const layer_colors[HUD_HALO2_SHIELD_LAYER_COUNT] =
+		{
+			0, 0xFF0000UL, 0x00FF00UL, 0xFFFF00UL, 0x7F00FFUL
+		};
+		long layer;
+
+		skip_standard_draw = TRUE;
+		coordinates[0][0] = coordinates[3][0] = bounds[0] * texture_width;
+		coordinates[1][0] = coordinates[2][0] = bounds[1] * texture_width;
+		coordinates[0][1] = coordinates[1][1] = bounds[2] * texture_height;
+		coordinates[2][1] = coordinates[3][1] = bounds[3] * texture_height;
+		for (layer = 0; layer < HUD_HALO2_SHIELD_LAYER_COUNT; layer++)
+		{
+			real shield_fraction = status->shield_vitality - (real)layer;
+
+			shield_fraction = shield_fraction < 0.0f ? 0.0f : shield_fraction > 1.0f ? 1.0f : shield_fraction;
+			if (shield_fraction <= 0.0f)
+				break;
+			hud_halo2_globals.widget_inputs[0] = shield_fraction;
+			hud_halo2_globals.widget_inputs[1] = shield_fraction;
+			memcpy(context->primary_bitmap_color, white, sizeof(white));
+			if (layer == 0)
+			{
+				hud_halo2_unpack_color(HUD_HALO2_SHIELD_COLOR, context->secondary_bitmap_color);
+				hud_halo2_unpack_color(HUD_HALO2_SHIELD_SECOND_COLOR, context->tertiary_bitmap_color);
+			}
+			else
+			{
+				hud_halo2_unpack_color(layer_colors[layer], context->secondary_bitmap_color);
+				hud_halo2_unpack_color(layer_colors[layer], context->tertiary_bitmap_color);
+			}
+			hud_halo2_draw_widget_quad(widget, (real const (*)[2])corners, (real const (*)[2])coordinates, bitmap_index,
+				texture);
+		}
+		break;
+	}
+	case _hud_color_halo2_zones:
+		/* (ours) no zones without the game's score display */
+		skip_standard_draw = TRUE;
+		break;
+	default:
+		break;
+	}
+
+	/* K: an extended image grows to the left and upwards */
+	if (flags & FLAG(_hud_bitmap_halo2_extend_bit))
+	{
+		real extended_width = corners[1][0] - corners[0][0];
+		real extended_height = corners[2][1] - corners[1][1];
+
+		for (i = 0; i < 4; i++)
+		{
+			if (i != 1 && i != 2)
+				corners[i][0] -= extended_width * HUD_HALO2_EXTENDED_IMAGE_COUNT;
+			if (i <= 1)
+				corners[i][1] -= extended_height * HUD_HALO2_EXTENDED_IMAGE_COUNT;
+		}
+		bounds[0] -= (bounds[1] - bounds[0]) * HUD_HALO2_EXTENDED_IMAGE_COUNT;
+		bounds[2] -= (bounds[3] - bounds[2]) * HUD_HALO2_EXTENDED_IMAGE_COUNT;
+	}
+	if (skip_standard_draw)
+		return;
+	coordinates[0][0] = coordinates[3][0] = bounds[0] * texture_width;
+	coordinates[1][0] = coordinates[2][0] = bounds[1] * texture_width;
+	coordinates[0][1] = coordinates[1][1] = bounds[2] * texture_height;
+	coordinates[2][1] = coordinates[3][1] = bounds[3] * texture_height;
+	hud_halo2_draw_widget_quad(widget, (real const (*)[2])corners, (real const (*)[2])coordinates, bitmap_index, texture);
+	/* K: the mirrored copies to the right, below and in the opposite
+	corner */
+	quad_width = corners[1][0] - corners[0][0];
+	quad_height = corners[2][1] - corners[1][1];
+	if (flags & FLAG(_hud_bitmap_halo2_mirror_right_bit))
+	{
+		memcpy(drawn, corners, sizeof(drawn));
+		drawn[0][0] += quad_width * 2.0f;
+		drawn[3][0] += quad_width * 2.0f;
+		hud_halo2_draw_widget_quad(widget, (real const (*)[2])drawn, (real const (*)[2])coordinates, bitmap_index, texture);
+	}
+	if (flags & FLAG(_hud_bitmap_halo2_mirror_below_bit))
+	{
+		memcpy(drawn, corners, sizeof(drawn));
+		drawn[0][1] += quad_height * 2.0f;
+		drawn[1][1] += quad_height * 2.0f;
+		hud_halo2_draw_widget_quad(widget, (real const (*)[2])drawn, (real const (*)[2])coordinates, bitmap_index, texture);
+	}
+	if ((flags & FLAG(_hud_bitmap_halo2_mirror_right_bit)) && (flags & FLAG(_hud_bitmap_halo2_mirror_below_bit)))
+	{
+		memcpy(drawn, corners, sizeof(drawn));
+		drawn[0][0] += quad_width * 2.0f;
+		drawn[3][0] += quad_width * 2.0f;
+		drawn[0][1] += quad_height * 2.0f;
+		drawn[1][1] += quad_height * 2.0f;
+		hud_halo2_draw_widget_quad(widget, (real const (*)[2])drawn, (real const (*)[2])coordinates, bitmap_index, texture);
+	}
 }
 
 /* K new_hud_prepare_widget_text (@retail 0x22a871) and
@@ -636,10 +1063,15 @@ static void hud_halo2_draw_text_widget(
 	}
 	bounds.top = (short)y;
 	bounds.bottom = (short)(y + 64.0f);
+	/* (ours) in the view's pixels */
+	bounds.left = (short)(bounds.left * hud_halo2_globals.scale);
+	bounds.right = (short)(bounds.right * hud_halo2_globals.scale);
+	bounds.top = (short)(bounds.top * hud_halo2_globals.scale);
+	bounds.bottom = (short)(bounds.bottom * hud_halo2_globals.scale);
 	text_halo2_style_reset();
 	text_halo2_set_font(font);
 	text_halo2_style()->justification = justification;
-	interface_quads_halo2_draw_string(&bounds, text, NULL, NULL, 0, 1.0f, NULL);
+	interface_quads_halo2_draw_string(&bounds, text, NULL, NULL, 0, hud_halo2_globals.scale, NULL);
 	hud_halo2_globals.widgets_drawn++;
 }
 
@@ -669,7 +1101,7 @@ static void hud_halo2_layout_draw(
 		if (!widget || !hud_halo2_widget_conditions_met(&widget->widget.conditions, masks, weapon))
 			continue;
 		hud_halo2_widget_get_inputs(widget->widget.input_selectors, inputs, status, weapon);
-		hud_halo2_draw_bitmap_widget(widget);
+		hud_halo2_draw_bitmap_widget(widget, status, inputs);
 	}
 	for (i = 0; i < layout->text_widgets.count; i++)
 	{
@@ -696,20 +1128,52 @@ void hud_halo2_render(
 	hud_halo2_globals.height = height;
 	hud_halo2_globals.widgets_drawn = 0;
 	hud_halo2_globals.widgets_waiting = 0;
+	hud_halo2_globals.widgets_shaded = 0;
+	hud_halo2_globals.widgets_unshaded = 0;
+	/* (ours) the HUD's screen is 480 pixels high and as wide as the view's
+	shape, scaled to the view; K render_set_screen_bounds: the safe area
+	inside the margins */
+	hud_halo2_globals.scale = height > 0 ? (real)height / HUD_HALO2_SCREEN_HEIGHT : 1.0f;
+	hud_halo2_globals.safe_area[0] = HUD_HALO2_SAFE_MARGIN_X;
+	hud_halo2_globals.safe_area[1] = HUD_HALO2_SAFE_MARGIN_Y;
+	hud_halo2_globals.safe_area[2] = (real)floor((real)width / hud_halo2_globals.scale) - HUD_HALO2_SAFE_MARGIN_X;
+	hud_halo2_globals.safe_area[3] = HUD_HALO2_SCREEN_HEIGHT - HUD_HALO2_SAFE_MARGIN_Y;
+	/* K new_hud_function_context_initialize (@retail 0x22a648): the HUD's
+	context belongs to no object and reads its values by name */
+	memset(&hud_halo2_globals.context, 0, sizeof(hud_halo2_globals.context));
+	hud_halo2_globals.context.object_index = NONE;
+	hud_halo2_globals.context.read_function_value = hud_halo2_function_value;
 	if (!hud_halo2_status_build(&status))
 		return;
+	hud_halo2_debug_status(&status);
 	hud_halo2_layout_draw(status.primary_weapon.layout_index, &status, _hud_weapon_halo2_primary);
 	hud_halo2_layout_draw(status.unit_layout_index, &status, _hud_weapon_halo2_none);
 }
 
+void hud_halo2_dispose(
+	void)
+{
+	if (hud_halo2_globals.vertex_shader)
+		D3DDevice_DeleteVertexShader(hud_halo2_globals.vertex_shader);
+	hud_halo2_globals.vertex_shader = 0;
+	hud_halo2_globals.vertex_shader_tag = NONE;
+	hud_halo2_globals.vertex_shader_failed = FALSE;
+}
+
 void hud_halo2_statistics(
 	long *widgets_drawn,
-	long *widgets_waiting)
+	long *widgets_waiting,
+	long *widgets_shaded,
+	long *widgets_unshaded)
 {
 	if (widgets_drawn)
 		*widgets_drawn = hud_halo2_globals.widgets_drawn;
 	if (widgets_waiting)
 		*widgets_waiting = hud_halo2_globals.widgets_waiting;
+	if (widgets_shaded)
+		*widgets_shaded = hud_halo2_globals.widgets_shaded;
+	if (widgets_unshaded)
+		*widgets_unshaded = hud_halo2_globals.widgets_unshaded;
 }
 
 #endif
