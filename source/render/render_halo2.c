@@ -68,7 +68,12 @@ static struct
 	boolean map_begun;
 	struct fog_state_halo2 fog; /* K the view context's fog record */
 	real current_gamma; /* K g_render_current_gamma */
-	real time; /* K g_frame_parameters.time (ours: the frames drawn at 60 a second) */
+	real time; /* K g_frame_parameters.time: the frame's g_render_time */
+	/* K g_render_time (object_render_cache.cpp): the game's seconds since the
+	map began, added each frame (K game_loop_frame_update @retail 0x137ed0,
+	only while the simulation runs), and the game time it last added */
+	double render_time;
+	long render_game_time;
 } render_halo2_globals;
 
 /* ---------- private code */
@@ -138,7 +143,13 @@ boolean render_halo2_map_begin(
 		}
 	}
 	render_halo2_globals.current_gamma = 1.0f;
+	/* K render_reset_for_map (@retail 0x2b540): the clock from 0 */
 	render_halo2_globals.time = 0.0f;
+	render_halo2_globals.render_time = 0.0;
+	/* (the game time counts from 0 at the map's start, K
+	game_time_globals_initialize; ticks run before the first frame add their
+	seconds to it, as K's next frame update does) */
+	render_halo2_globals.render_game_time = 0;
 	render_halo2_globals.map_begun = TRUE;
 	return TRUE;
 }
@@ -265,6 +276,26 @@ static void render_halo2_bloom_settings(
 	}
 }
 
+/* K game_loop_frame_update (game_loop.cpp @retail 0x137ed0): the game's
+seconds since the last frame added to g_render_time (ours: the ticks run
+since, each its seconds_per_tick), then K draw_all_views (@retail 0x2b5d0)
+sets the frame's time from it */
+static void render_halo2_time_update(
+	void)
+{
+	struct main_halo2_game_time const *game_time = main_halo2_game_time();
+
+	if (game_time)
+	{
+		long ticks = game_time->game_time - render_halo2_globals.render_game_time;
+
+		if (ticks > 0)
+			render_halo2_globals.render_time += (double)((real)ticks * game_time->seconds_per_tick);
+		render_halo2_globals.render_game_time = game_time->game_time;
+	}
+	render_halo2_globals.time = (real)render_halo2_globals.render_time;
+}
+
 /* a stage on unless its variable is 0 (to compare) */
 static boolean render_halo2_stage_enabled(
 	char const *name)
@@ -288,6 +319,7 @@ void render_halo2_frame(
 	{
 		struct rasterizer_halo2_camera view = *camera;
 
+		render_halo2_time_update();
 		/* K visibility_build_for_camera: the view's query before its passes */
 		visibility_halo2_camera_run(&view);
 		shaders_halo2_camera_forward_set(view.forward);
@@ -424,7 +456,6 @@ void render_halo2_frame(
 					render_halo2_globals.current_gamma, bloom_strength, bloom_threshold, statistics->bloom_quads);
 			}
 		}
-		render_halo2_globals.time += 1.0f / 60.0f;
 		statistics->clusters = structure.clusters;
 		statistics->clusters_linked = structure.clusters_linked;
 		statistics->parts = structure.parts;
