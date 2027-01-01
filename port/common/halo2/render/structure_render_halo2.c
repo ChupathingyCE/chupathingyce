@@ -126,17 +126,12 @@ static boolean structure_render_halo2_cluster_visible(
 		((visibility->cluster_bits[cluster_index >> 5] >> (cluster_index & 31)) & 1);
 }
 
-/* (ours) HALO_H2_ENGINE_OBJECTS=0: no objects, to compare. On an MCC map
-objects are off unless it's 1: their lightmap-mode passes (the dynamic
-variant, lit by the lighting record) have no program of ours yet, so
-they'd draw as black holes */
+/* (ours) HALO_H2_ENGINE_OBJECTS=0: no objects, to compare */
 static boolean structure_render_halo2_objects_on(
 	void)
 {
 	char const *value = getenv("HALO_H2_ENGINE_OBJECTS");
 
-	if (halo2_mcc_loaded())
-		return value && *value == '1';
 	return !value || *value != '0';
 }
 

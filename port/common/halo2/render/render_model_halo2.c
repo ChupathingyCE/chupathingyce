@@ -685,11 +685,6 @@ long sky_halo2_draw(
 	long index;
 	long drawn;
 
-	/* (ours) on an MCC map the sky draws only with HALO_H2_ENGINE_MCC_SKY=1
-	for now: its cloud layers' coordinates come out wrong through our
-	programs (render/README.md) */
-	if (halo2_mcc_loaded() && !(getenv("HALO_H2_ENGINE_MCC_SKY") && *getenv("HALO_H2_ENGINE_MCC_SKY") == '1'))
-		return 0;
 	if (!sky || sky->render_model_index == NONE || !(model = tag_get(RENDER_MODEL_TAG_HALO2, sky->render_model_index)))
 		return 0;
 	count = render_model_halo2_default_pose(model, pose);

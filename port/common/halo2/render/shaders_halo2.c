@@ -193,6 +193,8 @@ enum
 	/* (a transparent-mode pass: each stage's coordinate by its own two
 	rows, as the Xbox's transparent_generic programs place them) */
 	SHADER_MCC_HALO2_TRANSPARENT = 0x20,
+	/* K the render globals' vertex shader slot 12 (screen_filter) */
+	SHADER_MCC_HALO2_SCREEN_FILTER_SLOT = 12,
 	/* (ours) the rows our dynamic-light program reads: the primary and
 	secondary directions toward the light (rows no pass or view writes:
 	the view's are -96..-85, the fog's -84..-79, the pass's -78..-63, the
@@ -2744,6 +2746,34 @@ boolean shaders_halo2_global_vertex_shader_select(
 
 	if (tag_out)
 		*tag_out = NONE;
+	/* (ours) on an MCC map the render globals' vertex shaders are MCC's
+	bytecode: the screen filter's program is ours, what the Xbox's is
+	(its 7 instructions, read off the Xbox map: oPos = v0, oT0..oT3 =
+	v1..v4, oD0 = v5, oD1 = v6, the screen quad's immediate attributes) */
+	if (halo2_mcc_loaded() && slot == SHADER_MCC_HALO2_SCREEN_FILTER_SLOT)
+	{
+		static DWORD mcc_handle = 0;
+
+		if (!mcc_handle)
+		{
+			static unsigned char const outputs[7] = { 0, 9, 10, 11, 12, 3, 4 };
+			struct shader_mcc_halo2_operand input = { 2, 0, MCC_XYZW }, none = { 0, 0, 0 };
+			DWORD declaration[1] = { D3DVSD_END() };
+			DWORD function[1 + 4 * 7];
+			long index;
+
+			for (index = 0; index < 7; index++)
+				shaders_mcc_halo2_instruction(function + 1 + 4 * index, 1 /* mov */, 0, input, none, none, index, 0, 0, 7, 0, 0xF,
+					outputs[index], index == 6);
+			function[0] = (7UL << 16) | 0x2078;
+			if (D3DDevice_CreateVertexShader(declaration, function, &mcc_handle, 0) < 0)
+				mcc_handle = 0;
+		}
+		if (!mcc_handle)
+			return FALSE;
+		D3DDevice_SetVertexShader(mcc_handle);
+		return TRUE;
+	}
 	if (!globals || globals->render_settings.count <= 0 ||
 		!(settings = tag_block_halo2_element(&globals->render_settings, 0, 0xD4)))
 	{
