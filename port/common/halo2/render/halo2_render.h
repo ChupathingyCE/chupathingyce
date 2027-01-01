@@ -132,6 +132,18 @@ boolean shaders_halo2_global_vertex_shader_select(long slot, long mode, long var
 pass current */
 void shaders_halo2_reset(void);
 void shaders_halo2_dispose(void);
+/* K shader_pass_set for a tag whose shader data is its own (a particle's):
+the pass of the data's template, the four lighting settings 0 */
+struct material_shader_data_halo2;
+boolean shaders_halo2_pass_apply_material(long tag_index, struct material_shader_data_halo2 const *data, long group,
+	long stage, long pass_index, long variant_index, struct shader_pass_variant_halo2 const **variant);
+/* the variant of a material data's pass at the first detail group (NULL:
+none), and that group's stage mask */
+struct shader_pass_variant_halo2 const *shaders_halo2_material_pass_variant(struct material_shader_data_halo2 const *data,
+	long stage, long pass_index, long variant_index, unsigned long *stage_mask);
+/* a vertex shader tag's entry as the program for immediate vertices (FALSE:
+none with an instruction) */
+boolean shaders_halo2_vertex_shader_immediate(long vertex_shader_tag, long entry_index);
 
 /* ---------- prototypes/VISIBILITY_HALO2.C */
 
@@ -232,6 +244,11 @@ enum
 	_fog_screen_pass_halo2_flat,
 };
 long fog_halo2_screen_pass(struct fog_state_halo2 const *fog);
+/* K cluster_contains_fog */
+boolean fog_halo2_cluster_has_fog(long cluster_index, long fog_tag_index);
+/* K fog_set_vertex_constants: the fog's fourth row, the plane off unless
+enabled */
+void fog_halo2_set_vertex_constants(struct fog_state_halo2 const *settings, boolean enabled);
 
 /* ---------- prototypes/FULLSCREEN_PASSES_HALO2.C */
 
@@ -279,6 +296,24 @@ long fullscreen_halo2_fog_layers_draw(struct fog_state_halo2 const *fog);
 long fullscreen_halo2_draw_count(void);
 void fullscreen_halo2_dispose(void);
 
+/* ---------- prototypes/PARTICLE_RENDER_HALO2.C */
+struct particle_render_halo2_statistics
+{
+	long locations_queued;
+	long locations_drawn;
+	long sprites;
+	long passes_missing;
+	long models_skipped;
+	long material_skipped;
+};
+/* the view the particles are queued for, and its fog (K g_render_frame_number
+a frame on) */
+void particle_render_halo2_view_begin(struct rasterizer_halo2_camera const *view, struct fog_state_halo2 const *fog);
+/* K particle_systems_queue_for_view: the seen locations into the
+transparent queue (the count queued) */
+long particle_render_halo2_queue_for_view(void);
+struct particle_render_halo2_statistics const *particle_render_halo2_statistics(void);
+void particle_render_halo2_dispose(void);
 /* ---------- prototypes/OBJECT_LIGHTING_HALO2.C */
 
 /* K object_lighting_for_drawing: the light the object is drawn with,

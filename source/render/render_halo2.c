@@ -166,6 +166,7 @@ void render_halo2_map_end(
 	shaders_halo2_dispose();
 	visibility_halo2_dispose();
 	fog_halo2_dispose();
+	particle_render_halo2_dispose();
 	fullscreen_halo2_dispose();
 	rasterizer_halo2_dispose();
 	render_halo2_globals.map_begun = FALSE;
@@ -419,6 +420,12 @@ void render_halo2_frame(
 			if (render_halo2_stage_enabled("HALO_H2_ENGINE_TRANSPARENT"))
 				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_transparent, &later);
 			statistics->transparent_parts = later.parts_drawn;
+			/* K render_queues_build's particle_systems_queue_for_view: the
+			particles' locations into the same queue
+			(HALO_H2_ENGINE_PARTICLES=0 leaves them out, to compare) */
+			particle_render_halo2_view_begin(&view, &render_halo2_globals.fog);
+			if (render_halo2_stage_enabled("HALO_H2_ENGINE_PARTICLES"))
+				statistics->particle_locations = particle_render_halo2_queue_for_view();
 			statistics->transparent_items = transparent_queue_halo2_draw();
 			shaders_halo2_reset();
 			if (shaders_halo2_debug() & 16384)
@@ -430,6 +437,10 @@ void render_halo2_frame(
 					"transparent queue: %ld items drawn of %ld (%ld dropped)",
 					later.parts_drawn, later.parts, later.passes_found, later.object_parts, statistics->transparent_items,
 					queued, dropped);
+				platform_log("halo2 engine: particles: %ld locations queued, %ld drawn, %ld sprites; %ld passes missing, %ld models "
+					"and %ld other stages not drawn", statistics->particle_locations, particle_render_halo2_statistics()->locations_drawn,
+					particle_render_halo2_statistics()->sprites, particle_render_halo2_statistics()->passes_missing,
+					particle_render_halo2_statistics()->models_skipped, particle_render_halo2_statistics()->material_skipped);
 			}
 		}
 		/* K frame_apply_parameters' gamma, and screen_effects_draw's bloom */

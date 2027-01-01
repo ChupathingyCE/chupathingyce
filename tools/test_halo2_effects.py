@@ -302,3 +302,38 @@ def test_smg_rounds_play_the_floors_impact_effect(tmp_path):
     # the aim is fixed, so the hits stay close together
     points = [effects[0][4] for effects in by_tick.values()]
     assert max(math.dist(points[0], p) for p in points) < 0.5, points
+
+
+SPRITES = re.compile(r"halo2 engine: particles: (\d+) locations queued, (\d+) drawn, (\d+) sprites; (\d+) passes missing, "
+                     r"(\d+) models and (\d+) other stages not drawn")
+
+
+def test_smg_fire_particles_drawn(tmp_path):
+    # (the render: K particle_systems_queue_for_view puts the seen locations
+    # in the transparent queue, and each is drawn as sprites through the
+    # prt3's pass, port/common/halo2/render/particle_render_halo2.c; a
+    # camera behind the player, 12 ticks into the burst)
+    camera = tmp_path / "camera.txt"
+    camera.write_text("-0.3 -0.9 -9.0 -0.487 0.752 -0.442 -0.240 0.370 0.898 1.2217\n")
+    base = {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_LOCAL_SEED": "0x5151", "HALO_H2_ENGINE_TICKS_FIRST": "22",
+            "HALO_H2_ENGINE_FRAMES": "2", "HALO_H2_ENGINE_CAMERA": str(camera), "HALO_H2_ENGINE_DEBUG": "16384"}
+    if not (engine.MAPS / "lockout.map").exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+
+    def drawn_run(folder, extra):
+        # (a run that draws frames ends at the data root's Halo 1 maps check:
+        # its exit status isn't the test's)
+        result = engine.run(folder, "lockout", 30, extra)
+        output = result.stdout + result.stderr
+        assert "halo2 engine: drew 2 frames" in output, output[-2000:]
+        return output
+
+    output = drawn_run(tmp_path / "on", base)
+    frames = [tuple(map(int, groups)) for groups in SPRITES.findall(output)]
+    assert len(frames) == 2, output[-3000:]
+    queued, drawn, sprites, missing, models, other = frames[-1]
+    # (the counts run on: the second frame's are both frames')
+    assert queued > 0 and drawn == 2 * queued and sprites >= drawn, frames
+    assert missing == 0 and models == 0, frames
+    output = drawn_run(tmp_path / "off", dict(base, HALO_H2_ENGINE_PARTICLES="0"))
+    assert all(int(groups[0]) == 0 and int(groups[2]) == 0 for groups in SPRITES.findall(output)), output[-2000:]

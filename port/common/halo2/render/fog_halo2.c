@@ -1436,6 +1436,33 @@ void fog_halo2_set_shader_constants(
 	D3DDevice_SetRenderState(D3DRS_FOGCOLOR, fog_halo2_pack_color3f(settings->first_layer_color));
 }
 
+/* K cluster_contains_fog (@retail 0x16e210) for the other passes (the
+particles' planar fog by their system's cluster) */
+boolean fog_halo2_cluster_has_fog(
+	long cluster_index,
+	long fog_tag_index)
+{
+	return fog_halo2_cluster_contains_fog(cluster_index, fog_tag_index);
+}
+
+/* K fog_set_vertex_constants (render_device.cpp @retail 0x25ca0): the
+fog's fourth row (K _vertex_constant_fog, -81), its plane amount 0 unless
+enabled */
+void fog_halo2_set_vertex_constants(
+	struct fog_state_halo2 const *settings,
+	boolean enabled)
+{
+	real constants[4];
+	real value = 0.0f - settings->plane_distance *
+		(1.0f / (FOG_HALO2_NEARLY_ZERO > settings->plane_full_depth ? FOG_HALO2_NEARLY_ZERO : settings->plane_full_depth));
+
+	constants[0] = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+	constants[1] = 0.0f;
+	constants[2] = settings->first_layer_amount;
+	constants[3] = enabled ? settings->plane_amount : 0.0f;
+	D3DDevice_SetVertexShaderConstant(RASTERIZER_HALO2_CONSTANT_FOG + 3, constants, 1);
+}
+
 /* K fog_layers_draw's choice (fullscreen_passes.cpp @retail 0x25d50): the
 screen pass a view's fog asks for (drawn by fullscreen_passes_halo2.c's
 fullscreen_halo2_fog_layers_draw); the flat pass (fog_flat_begin) only

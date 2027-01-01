@@ -2156,16 +2156,16 @@ shader_state_bind_textures @retail 0x1b0a0). Not yet: the inputs (K
 shader_inputs_refresh), animations, the lightmap and other engine
 textures, the sampler states (linear filtering, wrapping, here). FALSE if
 the pass can't be drawn this way (a program built from parts) */
-boolean shaders_halo2_pass_apply(
+static boolean shaders_halo2_pass_apply_data(
 	long shader_tag_index,
+	struct material_shader_halo2 const *shader,
+	struct material_shader_data_halo2 const *data,
 	long group,
 	long stage,
 	long pass_index,
 	long variant_index,
 	struct shader_pass_variant_halo2 const **variant_out)
 {
-	struct material_shader_halo2 const *shader = tag_get(SHADER_TAG_HALO2, shader_tag_index);
-	struct material_shader_data_halo2 const *data;
 	struct material_shader_template_halo2 const *template_definition;
 	struct shader_pass_tables_halo2 const *tables;
 	struct shader_stage_group_halo2 const *stage_group;
@@ -2186,8 +2186,7 @@ boolean shaders_halo2_pass_apply(
 	long index;
 
 	*variant_out = NULL;
-	if (!shader || !(data = tag_block_halo2_element((struct tag_block_halo2 const *)&shader->data_count, 0,
-		(long)sizeof(struct material_shader_data_halo2))) ||
+	if (!shader || !data ||
 		!(template_definition = tag_get(TEMPLATE_TAG_HALO2, data->template_index)) ||
 		!(tables = tag_block_halo2_element((struct tag_block_halo2 const *)&template_definition->tables_count, 0,
 			(long)sizeof(struct shader_pass_tables_halo2))) ||
@@ -2680,6 +2679,111 @@ boolean shaders_halo2_pass_apply(
 		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
 		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
 	}
+	return TRUE;
+}
+
+boolean shaders_halo2_pass_apply(
+	long shader_tag_index,
+	long group,
+	long stage,
+	long pass_index,
+	long variant_index,
+	struct shader_pass_variant_halo2 const **variant_out)
+{
+	struct material_shader_halo2 const *shader = tag_get(SHADER_TAG_HALO2, shader_tag_index);
+	struct material_shader_data_halo2 const *data = shader ? tag_block_halo2_element(
+		(struct tag_block_halo2 const *)&shader->data_count, 0, (long)sizeof(struct material_shader_data_halo2)) : NULL;
+
+	*variant_out = NULL;
+	return data && shaders_halo2_pass_apply_data(shader_tag_index, shader, data, group, stage, pass_index, variant_index,
+		variant_out);
+}
+
+/* K shader_pass_set (@retail 0x1bbf0) for a tag other than a shader (a
+particle's, whose shader data is in its own tag): the four lighting settings
+a shader tag gives are 0, and the pass is the data's */
+boolean shaders_halo2_pass_apply_material(
+	long tag_index,
+	struct material_shader_data_halo2 const *data,
+	long group,
+	long stage,
+	long pass_index,
+	long variant_index,
+	struct shader_pass_variant_halo2 const **variant_out)
+{
+	static struct material_shader_halo2 const no_settings;
+
+	*variant_out = NULL;
+	return data && shaders_halo2_pass_apply_data(tag_index, &no_settings, data, group, stage, pass_index, variant_index,
+		variant_out);
+}
+
+/* K material_pass_select's lookup over a material's data: the variant of
+the pass, NULL where any of it is missing (and the stage mask of the first
+detail group through stage_mask) */
+struct shader_pass_variant_halo2 const *shaders_halo2_material_pass_variant(
+	struct material_shader_data_halo2 const *data,
+	long stage,
+	long pass_index,
+	long variant_index,
+	unsigned long *stage_mask)
+{
+	struct material_shader_template_halo2 const *template_definition;
+	struct shader_pass_tables_halo2 const *tables;
+	struct shader_stage_group_halo2 const *stage_group;
+	unsigned short const *range;
+	struct shader_pass_entry_halo2 const *pass;
+	struct shader_pass_tag_halo2 const *pass_tag;
+	struct shader_pass_contents_halo2 const *definition;
+
+	if (stage_mask)
+		*stage_mask = 0;
+	if (!data || !(template_definition = tag_get(TEMPLATE_TAG_HALO2, data->template_index)) ||
+		!(tables = tag_block_halo2_element((struct tag_block_halo2 const *)&template_definition->tables_count, 0,
+			(long)sizeof(struct shader_pass_tables_halo2))) ||
+		!(stage_group = TAG_BLOCK_HALO2_GET(&tables->groups, 0, struct shader_stage_group_halo2)))
+	{
+		return NULL;
+	}
+	if (stage_mask)
+		*stage_mask = stage_group->stage_mask;
+	if (!(range = TAG_BLOCK_HALO2_GET(&tables->stage_ranges, SHADER_RANGE_HALO2_FIRST(stage_group->stage_range) + stage,
+			unsigned short)) ||
+		pass_index >= (long)SHADER_RANGE_HALO2_COUNT(*range) ||
+		!(pass = TAG_BLOCK_HALO2_GET(&tables->passes, SHADER_RANGE_HALO2_FIRST(*range) + pass_index,
+			struct shader_pass_entry_halo2)) ||
+		!(pass_tag = tag_get(PASS_TAG_HALO2, pass->pass_tag)) ||
+		!(definition = tag_block_halo2_element((struct tag_block_halo2 const *)&pass_tag->definition_count, 0,
+			(long)sizeof(struct shader_pass_contents_halo2))))
+	{
+		return NULL;
+	}
+	return shaders_halo2_variant(definition, variant_index);
+}
+
+/* K particle_sprite_bind_shader_pass's vertex shader (vertex_shader_load
+@retail 0x1c590 with vertex_format_select_immediate @retail 0x1ccb0): the
+tag's entry made the program for immediate vertices (no streams); FALSE
+without an entry that has a complete instruction */
+boolean shaders_halo2_vertex_shader_immediate(
+	long vertex_shader_tag,
+	long entry_index)
+{
+	unsigned char formats[1] = { 0 };
+	struct vertex_shader_entry_halo2 const *entry;
+	DWORD handle;
+
+	if (vertex_shader_tag == NONE || !(entry = vertex_shader_halo2_entry(vertex_shader_tag, entry_index)) ||
+		(entry->byte_count >> 4) <= 0)
+	{
+		return FALSE;
+	}
+	if (!(handle = vertex_shader_halo2_handle(vertex_shader_tag, entry_index, formats, 0)))
+	{
+		shaders_halo2_refused("no program for vrtx %08lx entry %ld (immediate)", (unsigned long)vertex_shader_tag, entry_index);
+		return FALSE;
+	}
+	D3DDevice_SetVertexShader(handle);
 	return TRUE;
 }
 
