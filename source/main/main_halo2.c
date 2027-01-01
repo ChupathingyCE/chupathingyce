@@ -32,6 +32,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
 #include "render/render_halo2.h"
 #include "hs/hs_runtime_halo2.h"
+#include "physics/physlib_halo2.h"
+#include "objects/object_types_halo2.h"
+#include "game/game_engine_items_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -193,7 +196,8 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "physics_globals_initialize", main_halo2_physics_globals_initialize },
 	{ "(empty)" },
 	{ "objects_system_create", objects_halo2_system_create, objects_halo2_system_dispose,
-		objects_halo2_system_begin_map, objects_halo2_system_end_map },
+		objects_halo2_system_begin_map, objects_halo2_system_end_map, objects_halo2_enter_structure_bsp,
+		objects_halo2_leave_structure_bsp, NULL, NULL, objects_halo2_update_active_clusters },
 	{ "object_carrier_list_initialize", main_halo2_object_carrier_list_initialize },
 	{ "object_interpolated_values_initialize", main_halo2_object_interpolated_values_initialize },
 	{ "kill_volumes_initialize", main_halo2_kill_volumes_initialize },
@@ -229,7 +233,9 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 		object_placement_halo2_before_bsp_change },
 	{ "ai_allocate_game_state", main_halo2_ai_allocate_game_state },
 	/* (the Xbox's Havok rows: Rukus's, through the physics seam) */
-	{ "physlib_allocate_simulation_resources", main_halo2_physics_allocate_simulation_resources },
+	{ "physlib_allocate_simulation_resources", main_halo2_physics_allocate_simulation_resources, NULL,
+		physlib_halo2_scenery_map_clear, NULL,
+		physlib_halo2_start_structure_simulation, physlib_halo2_stop_structure_simulation },
 	{ "players_relocate_after_bsp_load" },
 	{ "(empty)" },
 	{ "(empty)" },
@@ -390,6 +396,83 @@ static void main_halo2_log(
 	vsnprintf(line, sizeof(line), format, arguments);
 	va_end(arguments);
 	platform_log("%s", line);
+}
+
+/* the physics after the run: "physics: C components, B bodies (M moving,
+A awake), hash H; crates: N resting, lowest drop D" (the physics test reads
+it) */
+static void main_halo2_log_physics(
+	char const *when)
+{
+	long components, bodies, moving, awake, index, resting = 0, crates = 0;
+	unsigned long hash;
+
+	physlib_halo2_statistics(&components, &bodies, &moving, &awake, &hash);
+	if (objects_halo2_globals.headers && objects_halo2_globals.headers->valid)
+	{
+		for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+			index = data_halo2_next_index(objects_halo2_globals.headers, index))
+		{
+			struct object_halo2_header const *header = object_halo2_header_get(index);
+			struct object_halo2 const *object = object_halo2_get(index);
+
+			if (header->type != _object_halo2_crate)
+				continue;
+			crates++;
+			if ((object->rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1)
+				resting++;
+			main_halo2_log("halo2 engine: %s: crate %ld at %.4f %.4f %.4f%s", when, index & 0xFFFF, object->position.x,
+				object->position.y, object->position.z, header->cluster_index == NONE ? " (outside)" : "");
+		}
+	}
+	{
+		long mapped, skipping, shadowless, skipping_damage;
+
+		object_types_halo2_statistics(&mapped, &skipping, &shadowless, &skipping_damage);
+		main_halo2_log("halo2 engine: %s: types: %ld scenery mapped, %ld scenery not obstacles, %ld sound scenery without shadows, %ld crates skip damage",
+			when, mapped, skipping, shadowless, skipping_damage);
+	}
+	main_halo2_log("halo2 engine: %s: physics: %ld components, %ld bodies (%ld moving, %ld awake), hash %08lx; crates: %ld of %ld resting",
+		when, components, bodies, moving, awake, hash, resting, crates);
+}
+
+/* the map items and the player: "items: 12 of 14 placements have objects
+(weapon 9, ...); player 0 at start 3: biped at x y z" */
+static void main_halo2_log_items(
+	char const *when)
+{
+	static char const *const names[OBJECT_HALO2_TYPE_COUNT] =
+	{
+		"biped", "vehicle", "weapon", "equipment", "garbage", "projectile", "scenery", "machine", "control",
+		"light_fixture", "sound_scenery", "crate", "creature"
+	};
+	long placements, matching, with_objects, by_type[OBJECT_HALO2_TYPE_COUNT], unit, type;
+	short location;
+	char line[256];
+	int used = 0;
+
+	game_engine_items_halo2_statistics(&placements, &matching, &with_objects, by_type, &location, &unit);
+	line[0] = 0;
+	for (type = 0; type < OBJECT_HALO2_TYPE_COUNT; type++)
+	{
+		if (by_type[type] && used < (int)sizeof(line))
+			used += snprintf(line + used, sizeof(line) - used, "%s%s %ld", used ? ", " : "", names[type], by_type[type]);
+	}
+	main_halo2_log("halo2 engine: %s: items: %ld of %ld placements for the game type, %ld with objects (%s)", when, matching,
+		placements, with_objects, line);
+	if (unit != NONE)
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(unit);
+		struct object_halo2 const *object = object_halo2_get(unit);
+
+		main_halo2_log("halo2 engine: %s: player 0 at start %d: %s at %.4f %.4f %.4f%s", when, (int)location,
+			header->type < OBJECT_HALO2_TYPE_COUNT ? names[header->type] : "object", object->position.x, object->position.y,
+			object->position.z, header->cluster_index == NONE ? " (outside)" : "");
+	}
+	else
+	{
+		main_halo2_log("halo2 engine: %s: player 0 has no unit", when);
+	}
 }
 
 /* the objects placed, by type, against the scenario's placements: "objects
@@ -574,12 +657,52 @@ engine, results, [scripts], clusters, objects, physics, impacts,
 effects, lights, rounds, countdowns, checkpoints, cutscenes, the animation
 cache, betrayal, first person, camera effects, the HUD, resource waits,
 the scripted camera: each with its system) */
+/* K game_clusters_update (game_loop.cpp @retail), a stand-in until the
+players and their views come over: with no one to see from, every cluster
+of the loaded section is active (the headless run's camera sees it all).
+The rows are told of a change, as K tells them */
+static void main_halo2_game_clusters_update(
+	void)
+{
+	unsigned long old_active[MAIN_HALO2_CLUSTER_MASK_WORDS];
+	long count = objects_halo2_structure_cluster_count(), i;
+
+	if (count > MAIN_HALO2_CLUSTER_MASK_WORDS * 32)
+		count = MAIN_HALO2_CLUSTER_MASK_WORDS * 32;
+	memcpy(old_active, main_halo2_game->active_clusters, sizeof(old_active));
+	memset(main_halo2_game->active_clusters, 0, sizeof(main_halo2_game->active_clusters));
+	for (i = 0; i < count; i++)
+		main_halo2_game->active_clusters[i >> 5] |= 1UL << (i & 31);
+	memcpy(main_halo2_game->visible_clusters, main_halo2_game->active_clusters, sizeof(main_halo2_game->visible_clusters));
+	if (memcmp(old_active, main_halo2_game->active_clusters, sizeof(old_active)))
+	{
+		for (i = 0; i < MAIN_HALO2_SUBSYSTEM_COUNT; i++)
+		{
+			if (main_halo2_subsystem_table[i].active_clusters_changed)
+				main_halo2_subsystem_table[i].active_clusters_changed(old_active, main_halo2_game->active_clusters, count);
+		}
+	}
+}
+
+/* K game_loop_tick (@retail 0x137fe0) and game_loop_tick_update, the parts
+that exist: the player's spawn (K players_update_spawns_and_actions), the
+map items (K game_engine_tick_gameplay), the clusters, the physics step and
+the objects' motion after it, the clock */
 void main_halo2_game_tick(
 	void)
 {
 	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
 		return;
+	game_engine_items_halo2_spawn_player();
+	game_engine_items_halo2_update();
+	/* K game_loop_tick_update (game_loop.cpp): the scripts after the game
+	engine's gameplay tick and before the clusters and objects */
 	hs_halo2_scheduler_update();
+	main_halo2_game_clusters_update();
+	objects_halo2_run_tick_updates();
+	physlib_halo2_world_step();
+	objects_halo2_update_after_physics();
+	objects_halo2_finish_tick();
 	main_halo2_time->game_time++;
 }
 
@@ -730,6 +853,21 @@ boolean main_halo2_run_from_environment(
 	main_halo2_log_objects();
 	if (sound && sound_wav && *sound_wav)
 		recording = audio_capture_start(sound_wav) != 0;
+	main_halo2_log_physics("start");
+	/* (the game engine's start, K game_engine_start_game: until the engines
+	come over, a multiplayer map plays the game type HALO_H2_ENGINE_GAME_TYPE
+	names, Slayer by default) */
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+	{
+		char const *type = getenv("HALO_H2_ENGINE_GAME_TYPE");
+
+		game_engine_items_halo2_start(type && *type ? (short)atoi(type) : GAME_ENGINE_HALO2_TYPE_SLAYER);
+	}
+	if (getenv("HALO_H2_ENGINE_WAKE") && atoi(getenv("HALO_H2_ENGINE_WAKE")))
+	{
+		main_halo2_game_clusters_update();
+		physlib_halo2_wake_all(getenv("HALO_H2_ENGINE_LIFT") ? (float)atof(getenv("HALO_H2_ENGINE_LIFT")) : 0.0f);
+	}
 	{
 		char const *frames_text = getenv("HALO_H2_ENGINE_FRAMES");
 
@@ -765,6 +903,10 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log("halo2 engine: sound: recorded %lu frames at %lu", audio_capture_frames(), audio_capture_rate());
 		audio_capture_stop();
 	}
+	main_halo2_log_physics("end");
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		main_halo2_log_items("end");
+	game_engine_items_halo2_stop();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
 		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
 	hs_halo2_log_state(main_halo2_log);

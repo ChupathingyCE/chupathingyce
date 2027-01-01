@@ -23,6 +23,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/physics/physics_halo2.h"
+#include "physics/physlib_halo2.h"
+#include "objects/object_types_halo2.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -71,6 +73,31 @@ enum
 /* K k_object_skip_orientations_mask */
 #define OBJECT_HALO2_SKIP_ORIENTATIONS_MASK (OBJECT_HALO2_TYPE_BIT(_object_halo2_projectile) | \
 	OBJECT_HALO2_TYPE_BIT(_object_halo2_scenery) | OBJECT_HALO2_DEVICE_MASK | OBJECT_HALO2_TYPE_BIT(_object_halo2_sound_scenery))
+
+/* the fields of the loaded section (sbsp) that locating an object reads
+(K globals.h s_structure_bsp_tag, s_structure_leaf) */
+struct objects_halo2_structure_view
+{
+	unsigned char unknown00[0x18];
+	XPTR(struct collision_bsp_halo2) bsp;
+	unsigned char unknown1c[0x2C - 0x1C];
+	long leaf_count;
+	XPTR(void) leaves;               /* 8 bytes each: the cluster first */
+	unsigned char unknown34[0x9C - 0x34];
+	long cluster_count;
+};
+typedef char objects_halo2_structure_leaves_check[offsetof(struct objects_halo2_structure_view, leaves) == 0x30 ? 1 : -1];
+typedef char objects_halo2_structure_clusters_check[offsetof(struct objects_halo2_structure_view, cluster_count) == 0x9C ? 1 : -1];
+
+enum
+{
+	/* K structure_geometry.h */
+	OBJECTS_HALO2_BSP3D_CHILD_IS_LEAF = 0x800000,
+	OBJECTS_HALO2_BSP3D_LEAF_INDEX_MASK = 0x7FFFFF,
+	OBJECTS_HALO2_STRUCTURE_LEAF_SIZE = 8,
+	/* K s_object_globals::structure_loaded (object_base_type.h) */
+	OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET = 0,
+};
 
 /* each type's datum size (K's type tables: sizeof s_biped, s_vehicle, ...) */
 static short const objects_halo2_datum_sizes[OBJECT_HALO2_TYPE_COUNT] =
@@ -446,8 +473,427 @@ long object_halo2_new(
 		memset((unsigned char *)object + object->attachments.offset, 0xFF,
 			(object->attachments.size / OBJECT_HALO2_ATTACHMENT_SIZE) * OBJECT_HALO2_ATTACHMENT_SIZE);
 	}
+	/* the type's own creation; a type that refuses deletes the object */
+	if (!object_halo2_dispatch_create(result, placement))
+	{
+		object_halo2_free(result);
+		return NONE;
+	}
+	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
+	/* K object_physics_add_to_world (object_transforms.cpp @retail 0xb8890):
+	the flag, and the component's bodies if it has one; then, with a
+	section loaded, the object joins its clusters (K object_reconnect_to_map) */
+	object->rigid_body_flags |= 1U << _object_halo2_physics_active_bit;
+	if (objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
+		object_halo2_add_to_clusters(result);
+	object_halo2_wake(result);
 	return result;
+}
+
+/* the loaded section's tag (K g_loaded_level_section), or NULL */
+static struct objects_halo2_structure_view const *objects_halo2_structure(
+	void)
+{
+	short loaded = cache_files_halo2_loaded_structure_index();
+	unsigned char const *scenario;
+	long count;
+	XPTR(void) first;
+
+	if (loaded == NONE || cache_files_halo2_scenario_index() == NONE)
+		return NULL;
+	scenario = cache_files_halo2_tag_get(SCENARIO_HALO2_GROUP_TAG, cache_files_halo2_scenario_index());
+	if (!scenario)
+		return NULL;
+	memcpy(&count, scenario + CACHE_FILE_HALO2_SCENARIO_STRUCTURES_OFFSET, sizeof(count));
+	memcpy(&first, scenario + CACHE_FILE_HALO2_SCENARIO_STRUCTURES_OFFSET + 4, sizeof(first));
+	if (loaded >= count || !first)
+		return NULL;
+	return cache_files_halo2_tag_get(STRUCTURE_BSP_HALO2_GROUP_TAG,
+		((struct cache_file_halo2_structure_reference const *)xbox_pointer(first))[loaded].bsp_tag_index);
+}
+
+struct collision_bsp_halo2 const *objects_halo2_structure_collision_bsp(
+	void)
+{
+	struct objects_halo2_structure_view const *structure = objects_halo2_structure();
+
+	return structure && structure->bsp ? xbox_pointer(structure->bsp) : NULL;
+}
+
+long objects_halo2_structure_cluster_count(
+	void)
+{
+	struct objects_halo2_structure_view const *structure = objects_halo2_structure();
+
+	return structure ? structure->cluster_count : 0;
+}
+
+/* K bsp3d_find_leaf (structure_cluster_portals.cpp): down the tree by the
+planes' sides to a leaf; each child is 24 bits, signed, after the plane */
+static long objects_halo2_bsp3d_find_leaf(
+	struct collision_bsp_halo2 const *bsp,
+	real_point3d const *point)
+{
+	long node_index = 0;
+
+	do
+	{
+		struct collision_bsp3d_node_halo2 const *node = TAG_BLOCK_HALO2_GET(&bsp->bsp3d_nodes,
+			node_index & OBJECTS_HALO2_BSP3D_LEAF_INDEX_MASK, struct collision_bsp3d_node_halo2);
+		struct collision_bsp_plane_halo2 const *plane;
+		unsigned char const *child;
+		real distance;
+
+		if (!node)
+			return NONE;
+		plane = TAG_BLOCK_HALO2_GET(&bsp->planes, node->plane, struct collision_bsp_plane_halo2);
+		if (!plane)
+			return NONE;
+		distance = plane->plane.n.k * point->z + plane->plane.n.j * point->y + plane->plane.n.i * point->x - plane->plane.d;
+		child = node->children + (distance >= 0.0f ? 3 : 0);
+		node_index = (long)((unsigned long)child[0] | ((unsigned long)child[1] << 8) | ((unsigned long)child[2] << 16));
+		if (node_index & 0x800000L)
+			node_index |= ~0xFFFFFFL;
+	}
+	while (!(node_index & OBJECTS_HALO2_BSP3D_CHILD_IS_LEAF));
+	return node_index == NONE ? NONE : node_index & OBJECTS_HALO2_BSP3D_LEAF_INDEX_MASK;
+}
+
+/* K location_find_for_position (structure_location.cpp) */
+void object_halo2_location_for_point(
+	real_point3d const *point,
+	long *leaf_index,
+	short *cluster_index)
+{
+	struct objects_halo2_structure_view const *structure = objects_halo2_structure();
+	struct collision_bsp_halo2 const *bsp = structure && structure->bsp ? xbox_pointer(structure->bsp) : NULL;
+	long leaf = bsp ? objects_halo2_bsp3d_find_leaf(bsp, point) : NONE;
+
+	*leaf_index = leaf;
+	*cluster_index = NONE;
+	if (leaf != NONE && leaf < structure->leaf_count && structure->leaves)
+		*cluster_index = *(short const *)((unsigned char const *)xbox_pointer(structure->leaves) + leaf * OBJECTS_HALO2_STRUCTURE_LEAF_SIZE);
+}
+
+/* whether the object's cluster is in mask (K object_is_in_clusters walks
+every cluster of the object's partition links; until objects enter the
+partitions, its own cluster stands for them) */
+static boolean objects_halo2_in_clusters(
+	long object_index,
+	unsigned long const *mask)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+
+	return header && header->cluster_index != NONE && mask && ((mask[header->cluster_index >> 5] >> (header->cluster_index & 31)) & 1);
+}
+
+/* K object_make_active (object_attachment.cpp @retail 0xb72a0): a root
+object with a cluster; a unit, machine, crate or creature tells physics */
+void object_halo2_make_active(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+	struct object_halo2 *object = object_halo2_get(object_index);
+
+	if (!header || (header->flags & OBJECT_HALO2_HEADER_ACTIVE) || header->cluster_index == NONE || object->parent_index != NONE)
+		return;
+	header->flags |= OBJECT_HALO2_HEADER_ACTIVE;
+	if (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_PHYSICS_MASK)
+		physlib_halo2_object_on_activation(object_index);
+}
+
+/* K object_make_inactive (@retail 0xb7300) */
+void object_halo2_make_inactive(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+
+	if (header && (header->flags & OBJECT_HALO2_HEADER_ACTIVE))
+		header->flags &= ~OBJECT_HALO2_HEADER_ACTIVE;
+}
+
+/* K object_add_to_clusters (@retail 0xb8600): the location (the bounding
+sphere's centre first in K; the object's position here until bounds come
+over), the header's cluster, the activity; a newly placed object gets its
+physics. (Its links in the cluster partition and its lights come with
+them) */
+void object_halo2_add_to_clusters(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct main_halo2_current_game *game = main_halo2_current_game();
+	boolean unplaced;
+	long leaf_index;
+	short cluster_index;
+
+	if (!header || !object)
+		return;
+	unplaced = header->cluster_index == NONE;
+	object_halo2_location_for_point(&object->position, &leaf_index, &cluster_index);
+	if (cluster_index != NONE)
+	{
+		object->leaf_index = leaf_index;
+		object->cluster_index = cluster_index;
+		object->location_bsp_index = cache_files_halo2_loaded_structure_index();
+		header->cluster_index = cluster_index;
+		object->object_flags &= ~(1UL << _object_halo2_outside_structure_bit);
+	}
+	else
+	{
+		object->object_flags |= 1UL << _object_halo2_outside_structure_bit;
+	}
+	object->object_flags |= 1UL << _object_halo2_in_clusters_bit;
+	header->flags |= OBJECT_HALO2_HEADER_IN_CLUSTERS;
+	if (game && objects_halo2_in_clusters(object_index, game->active_clusters))
+		object_halo2_make_active(object_index);
+	else
+		object_halo2_make_inactive(object_index);
+	if (unplaced && header->cluster_index != NONE)
+		physlib_halo2_object_attach(object_index);
+}
+
+/* K objects_enter_structure_bsp (@retail 0xb6bb0): root objects still in
+the world join the new section's clusters */
+void objects_halo2_enter_structure_bsp(
+	void)
+{
+	long index;
+
+	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
+		return;
+	objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET] = 1;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2 *object = object_halo2_get(index);
+
+		if (object && object->parent_index == NONE)
+			object_halo2_add_to_clusters(index);
+	}
+}
+
+/* K objects_leave_structure_bsp (object_attachment.cpp): every object out
+of the section's clusters and inactive */
+void objects_halo2_leave_structure_bsp(
+	void)
+{
+	long index;
+
+	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
+		return;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header *header = object_halo2_header_get(index);
+		struct object_halo2 *object = object_halo2_get(index);
+
+		object_halo2_make_inactive(index);
+		header->flags &= ~OBJECT_HALO2_HEADER_IN_CLUSTERS;
+		object->object_flags &= ~(1UL << _object_halo2_in_clusters_bit);
+		header->cluster_index = NONE;
+		object->leaf_index = NONE;
+		object->cluster_index = NONE;
+	}
+	objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET] = 0;
+}
+
+/* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90):
+units, machines, crates and creatures with bodies leave rest to them.
+(Waking their bodies, and the host's note for the simulation, come with
+the seam's activation and the simulation) */
+void object_halo2_set_physics_at_rest(
+	long object_index,
+	boolean at_rest)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	struct object_halo2 *object = object_halo2_get(object_index);
+	unsigned long const with_bodies = (1UL << _object_halo2_biped) | (1UL << _object_halo2_vehicle) |
+		(1UL << _object_halo2_machine) | (1UL << _object_halo2_crate) | (1UL << _object_halo2_creature);
+
+	if (((1UL << header->type) & with_bodies) && ((object->object_flags >> _object_halo2_physics_active_bit) & 1) &&
+		object->physics_component_index != NONE)
+	{
+	}
+	else if (at_rest)
+	{
+		object->rigid_body_flags |= 1U << _object_halo2_physics_at_rest_bit;
+	}
+	if (!at_rest)
+	{
+		object->rigid_body_flags &= ~(1U << _object_halo2_physics_at_rest_bit);
+		object_halo2_wake(object_index);
+	}
+}
+
+/* K object_wake_with_parents (simulation_entity_create.cpp) */
+void object_halo2_wake(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+
+	if (!header || (header->flags & OBJECT_HALO2_HEADER_AWAKE))
+		return;
+	while (object_index != NONE && (header = object_halo2_header_get(object_index)) != NULL)
+	{
+		header->flags |= OBJECT_HALO2_HEADER_AWAKE;
+		object_index = object_halo2_get(object_index)->parent_index;
+	}
+}
+
+/* K object_tick_before_physics (object_memory_and_update.cpp @retail
+0xbc470), the parts that exist: the late update dropped, the type's update
+(K object_dispatch_update, with the types), the children, the awake ticks
+and the sleep. (Smoothing, animation blends, timers and tints come with
+their systems; the seam adds gravity in its step) */
+static boolean object_halo2_tick_before_physics(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+	struct object_halo2 *object;
+	boolean keep_awake = FALSE;
+	long child;
+
+	if (!(header->flags & OBJECT_HALO2_HEADER_AWAKE))
+		return FALSE;
+	object = object_halo2_get(object_index);
+	header->flags &= ~OBJECT_HALO2_HEADER_LATE_UPDATE;
+	keep_awake |= object_halo2_dispatch_update(object_index);
+	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
+		keep_awake |= object_halo2_tick_before_physics(child);
+	object = object_halo2_get(object_index);
+	if (object->awake_ticks > 0)
+	{
+		object->awake_ticks--;
+		keep_awake = TRUE;
+	}
+	else if (!keep_awake && !(header->flags & OBJECT_HALO2_HEADER_LATE_UPDATE))
+	{
+		header->flags &= ~OBJECT_HALO2_HEADER_AWAKE;
+	}
+	return keep_awake;
+}
+
+/* K objects_run_tick_updates (object_lifecycle.cpp @retail 0xb6f10): active,
+awake objects not deferred. (The carrier list's pass comes with it) */
+void objects_halo2_run_tick_updates(
+	void)
+{
+	long index;
+
+	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
+		return;
+	objects_halo2_globals.object_globals[3] = 1;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(index);
+
+		if ((header->flags & OBJECT_HALO2_HEADER_ACTIVE) && (header->flags & OBJECT_HALO2_HEADER_AWAKE) &&
+			!(header->flags & OBJECT_HALO2_HEADER_DEFERRED))
+		{
+			object_halo2_tick_before_physics(index);
+		}
+	}
+	objects_halo2_globals.object_globals[3] = 0;
+}
+
+/* K object_update_after_physics (object_memory_and_update.cpp @retail), the
+parts that exist: the motion from the bodies, then the children */
+static void object_halo2_update_after_physics(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	long child;
+
+	if (object->physics_component_index != NONE)
+		physlib_halo2_copy_physics_motion(object_index);
+	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
+		object_halo2_update_after_physics(child);
+}
+
+/* K objects_update_after_physics (object_lifecycle.cpp) */
+void objects_halo2_update_after_physics(
+	void)
+{
+	long index;
+
+	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
+		return;
+	objects_halo2_globals.object_globals[3] = 1;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(index);
+
+		if ((header->flags & OBJECT_HALO2_HEADER_LATE_UPDATE) && !(header->flags & OBJECT_HALO2_HEADER_DEFERRED))
+			object_halo2_update_after_physics(index);
+	}
+	objects_halo2_globals.object_globals[3] = 0;
+}
+
+/* K objects_finish_tick (@retail 0xb7150): the deferred objects' first
+updates. (Pending deletion and garbage come with them) */
+void objects_halo2_finish_tick(
+	void)
+{
+	long index;
+
+	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
+		return;
+	objects_halo2_globals.object_globals[3] = 1;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header *header = object_halo2_header_get(index);
+
+		if ((header->flags & OBJECT_HALO2_HEADER_DEFERRED) && (header->flags & OBJECT_HALO2_HEADER_ACTIVE) &&
+			(header->flags & OBJECT_HALO2_HEADER_AWAKE) && !(header->flags & OBJECT_HALO2_HEADER_PENDING_DELETION))
+		{
+			header->flags &= ~OBJECT_HALO2_HEADER_DEFERRED;
+			object_halo2_tick_before_physics(index);
+			if (header->flags & OBJECT_HALO2_HEADER_LATE_UPDATE)
+				object_halo2_update_after_physics(index);
+		}
+	}
+	objects_halo2_globals.object_globals[3] = 0;
+}
+
+/* K objects_update_active_clusters (@retail 0xb6df0). (Deletion on
+deactivation and the physics islands' cluster marks come with those
+systems) */
+void objects_halo2_update_active_clusters(
+	unsigned long const *old_mask,
+	unsigned long const *new_mask,
+	long cluster_count)
+{
+	long index;
+
+	(void)old_mask;
+	(void)cluster_count;
+	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
+		return;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header *header = object_halo2_header_get(index);
+		struct object_halo2 *object = object_halo2_get(index);
+		boolean active;
+
+		if (!(header->flags & OBJECT_HALO2_HEADER_IN_CLUSTERS))
+			continue;
+		active = objects_halo2_in_clusters(index, new_mask);
+		if ((header->flags & OBJECT_HALO2_HEADER_ACTIVE) && !active &&
+			!((object->object_flags >> _object_halo2_always_active_bit) & 1))
+		{
+			object_halo2_make_inactive(index);
+		}
+		else if (!(header->flags & OBJECT_HALO2_HEADER_ACTIVE) && active)
+		{
+			object_halo2_make_active(index);
+		}
+	}
 }
 
 /* K object_claim_scenario_name (object_memory_and_update.cpp) */
@@ -557,6 +1003,7 @@ void objects_halo2_system_end_map(
 		for (index = data_halo2_next_index(globals->headers, NONE); index != NONE;
 			index = data_halo2_next_index(globals->headers, index))
 		{
+			physlib_halo2_object_detach(index);
 			object_halo2_free(index);
 		}
 	}

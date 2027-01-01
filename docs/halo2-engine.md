@@ -61,6 +61,43 @@ When a map starts, one thread works out the globals' first values in order, and 
 The function table has the Xbox's 911 slots (`source/hs/hs_tables_halo2.c`, written by `tools/halo2_hs_tables.py` from Kirk's table: each slot's result, parameters and the name of his evaluator). A slot whose system isn't here yet (AI, sound, the HUD, cinematics, devices, the player's input) runs a counted "not yet" stub. It evaluates the arguments as the Xbox does, logs the function's name once, and returns its type's empty value (false, 0 or NONE). The scripts keep running: a wait on a stubbed condition keeps polling. As a system comes over, its functions are bound to real evaluators in the runtime's table by the name of Kirk's.
 
 The headless run logs the runtime's state after its ticks: each thread's script and sleep, each global's value, and the stubbed calls by function. `tools/test_halo2_engine_scripts.py` reads the same map with no engine code. On the tutorial it checks the threads, each global's first value (worked out from its initializer), the course of 900 ticks (mission_01a wakes training_fade, which ends; the mission waits on the player), the stub counts and a second run's lines. It also checks that the introduction's cinematic script runs to its end and that Lockout, which has no scripts, runs as before.
+### Objects in the world and their physics
+
+While a section of the level is loaded, objects find their cluster through the section's tree (`objects_halo2_enter_structure_bsp`, K object_attachment.cpp). They become active when that cluster is active. Until players and their views come over, the headless run treats every cluster as active. The tick runs the objects' passes before and after physics (K object_lifecycle.cpp).
+
+`source/physics/physlib_halo2.c` is the game's physics layer over S6's seam (K/src/physics, never the library):
+- one world for each loaded section, with the level's collision BSP (row 59);
+- a component for each crate or machine, with its bodies from the physics model's spheres, pills, boxes, hulls and lists;
+- the step, and each object's motion copied back from its bodies.
+
+A crate placed at rest starts asleep, as on the Xbox. That's why the seam gained `halo2_physics_body_sleep`. The inner layout of a box or hull is the library's. The offsets used here were measured from the maps' own data, and the file's header lists them.
+
+`tools/test_halo2_engine_objects.py` runs Lockout's 15 crates (14 solid bodies; one is only phantoms). Left alone, they stay where they were placed. Lifted one world unit and woken (`HALO_H2_ENGINE_WAKE`, `HALO_H2_ENGINE_LIFT`), they fall back and settle, asleep. Both runs hash the same twice. Not yet ported:
+- phantoms;
+- joints and node groups;
+- the nodes' poses;
+- contacts and materials;
+- the cluster refresh after a move;
+- bipeds, vehicles and creatures.
+
+Each type's own creation, placement and update run through `source/objects/object_types_halo2.c` (K object_dispatch.cpp and the types' files):
+- scenery (scenery.cpp): the physics scenery map and the pathfinding policy;
+- crates (crates.cpp): skipping damage traces, and staying awake while they move;
+- sound scenery (sound_emitter.cpp): no shadow, and the placement's sound settings.
+
+The other types come with their systems.
+
+On a multiplayer map, `source/game/game_engine_items_halo2.c` runs the map's items and the player's start (K game_engine_shared_rules.cpp, K/src/players):
+- Each netgame equipment placement for the game type is checked once a second, on its own tick.
+- An empty placement, or one whose object was taken, moved or destroyed, waits its respawn time. Then its collection draws a new weapon, piece of equipment or vehicle, on the game's shared seed.
+- The one player's biped, the globals' multiplayer model, is placed at the best-scoring starting location.
+
+Until the game engines come over, the headless run plays the game type named by `HALO_H2_ENGINE_GAME_TYPE` (Slayer by default), with the map's default options. On Lockout that gives 14 weapons and 16 pieces of equipment. Not yet ported:
+- the variants' swaps;
+- vehicles' abandonment;
+- spawn influences and the spawn point's room test;
+- the player's record, team, colors and starting equipment;
+- bipeds' bodies.
 
 ## Memory and game state (kind 1)
 

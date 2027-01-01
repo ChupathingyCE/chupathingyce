@@ -315,6 +315,15 @@ extern "C" void halo2_physics_body_wake(int body)
 		rukus_body_activate(halo2_physics.world, body);
 }
 
+/* a body put to sleep as it enters the world at rest (the game's choice:
+physlib_component_add_to_world passes the object's physics_at_rest bit to
+physlib_world_add_entity, physlib_component_insertion.cpp) */
+extern "C" void halo2_physics_body_sleep(int body)
+{
+	if (halo2_physics_note_get(body))
+		rukus_body_deactivate(halo2_physics.world, body);
+}
+
 extern "C" float halo2_physics_body_mass(int body)
 {
 	return halo2_physics_note_get(body) ? rukus_body_mass(halo2_physics.world, body) : 0.f;

@@ -12,6 +12,12 @@ start's pass (K object_placement_spawn_map_objects) and the section's
 scenario_object_placement.cpp). Each type's count has to match and no
 creation may fail.
 
+The physics tests (physlib_halo2.c over the seam) run Lockout's crates:
+placed at rest they start asleep and stay where the scenario put them; lifted
+one world unit and woken (HALO_H2_ENGINE_WAKE, HALO_H2_ENGINE_LIFT) they fall
+back under the game's gravity and settle on the level, asleep. Each run
+hashes the same twice.
+
 Lockout is the multiplayer case; the tutorial and the menu cover campaign
 bipeds, machines and controls. Needs HALO_H2_XBOX_MAPS (or
 ~/halo-maps/maps_halo2_xbox) and a built binary; skips without them.
@@ -159,3 +165,104 @@ def test_objects_placed(tmp_path, name):
         # (its weapons and vehicles come from the game engine's netgame
         # equipment, not the scenario's placements)
         assert (counts["scenery"], counts["sound_scenery"], counts["crate"]) == (5, 4, 15)
+
+
+def crates(output):
+    """the crates' places at the start and the end, and the end's physics line"""
+    places = {"start": {}, "end": {}}
+    for when, index, x, y, z in re.findall(r"halo2 engine: (start|end): crate (\d+) at (\S+) (\S+) (\S+)", output):
+        places[when][int(index)] = (float(x), float(y), float(z))
+    line = re.search(r"halo2 engine: end: physics: (\d+) components, (\d+) bodies \((\d+) moving, (\d+) awake\), "
+                     r"hash ([0-9a-f]+); crates: (\d+) of (\d+) resting", output)
+    assert line, output[-2000:]
+    return places, [int(v) for v in line.groups()[:4]] + [line.group(5)] + [int(v) for v in line.groups()[5:]]
+
+
+def lockout_physics(tmp_path, extra):
+    path = engine.MAPS / "lockout.map"
+    if not path.exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    results = []
+    for run in range(2):
+        result = engine.run(tmp_path / str(run), "lockout", 300, extra)
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output[-2000:]
+        results.append(crates(output))
+    assert results[0][1][4] == results[1][1][4], "the same hash twice"
+    return results[0]
+
+
+def test_crates_at_rest(tmp_path):
+    places, (components, bodies, moving, awake, _, resting, count) = lockout_physics(tmp_path, {})
+    # 15 crates; one is only phantoms (volumes, which come later), 14 solid
+    # bodies, asleep as placed; and the player's biped, whose character
+    # bodies come with the bipeds
+    assert (components, bodies, moving, awake, resting, count) == (16, 14, 14, 0, 15, 15)
+    assert places["start"] == places["end"]
+
+
+def test_crates_settle(tmp_path):
+    places, (components, bodies, moving, awake, _, resting, count) = lockout_physics(
+        tmp_path, {"HALO_H2_ENGINE_WAKE": "1", "HALO_H2_ENGINE_LIFT": "1.0"})
+    assert (bodies, awake, resting) == (14, 0, 15)
+    back = 0
+    for index, start in places["start"].items():
+        end = places["end"][index]
+        # never through the floor: nothing in Lockout falls more than a
+        # ledge's height below where it stood
+        assert end[2] > start[2] - 4.0, (index, start, end)
+        if abs(end[2] - start[2]) < 0.05 and abs(end[0] - start[0]) < 0.1 and abs(end[1] - start[1]) < 0.1:
+            back += 1
+    # most fall back onto the spot they were placed on (a few roll off a ledge)
+    assert back >= 11, back
+
+
+def test_type_callbacks(tmp_path):
+    """the types' own creation and placement (object_types_halo2.c): Lockout's
+    5 scenery enter the physics scenery map and, by their policies, skip being
+    pathfinding obstacles; its 4 sound scenery have no shadow; the 14 crates
+    whose bodies are all of level 1 or 2 skip damage traces"""
+    path = engine.MAPS / "lockout.map"
+    if not path.exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    result = engine.run(tmp_path, "lockout", 1)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output[-2000:]
+    assert ("halo2 engine: start: types: 5 scenery mapped, 5 scenery not obstacles, "
+            "4 sound scenery without shadows, 14 crates skip damage") in output
+
+
+def items_and_player(tmp_path, name, ticks):
+    path = engine.MAPS / (name + ".map")
+    if not path.exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    result = engine.run(tmp_path, name, ticks)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output[-2000:]
+    items = re.search(r"halo2 engine: end: items: (\d+) of (\d+) placements for the game type, (\d+) with objects \(([^)]*)\)",
+                      output)
+    player = re.search(r"halo2 engine: end: player 0 at start (\d+): (\w+) at (\S+) (\S+) (\S+)(.*)", output)
+    assert items and player, output[-2000:]
+    return items.groups(), player.groups()
+
+
+def test_netgame_items_and_player(tmp_path):
+    """the game type's netgame equipment made into objects once each
+    placement's check comes round (game_engine_items_halo2.c, K
+    game_engine_update_map_items): on Lockout's Slayer, 14 weapons and 16
+    pieces of equipment (its two empty vehicle placements stay empty); and
+    the one player's biped at a starting location, in the level"""
+    (matching, placements, with_objects, by_type), player = items_and_player(tmp_path / "a", "lockout", 60)
+    assert (matching, placements, with_objects) == ("32", "32", "30")
+    assert by_type == "weapon 14, equipment 16"
+    assert player[1] == "biped" and "(outside)" not in player[5]
+    # the same start and the same items on another run
+    again = items_and_player(tmp_path / "b", "lockout", 60)
+    assert again == ((matching, placements, with_objects, by_type), player)
+
+
+def test_items_wait_for_their_check(tmp_path):
+    """each placement is checked once a second on its own tick: after one
+    tick only the first placement has spawned"""
+    (_, _, with_objects, _), _ = items_and_player(tmp_path, "lockout", 1)
+    assert with_objects == "1"

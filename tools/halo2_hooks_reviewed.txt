@@ -247,6 +247,7 @@ source/game/game_engine_ctf.c b9cb5c91d1462af8
 source/game/game_engine_ctf.c c6c2d2f3c70403ac
 source/game/game_engine_ctf.c c9f1c57e506f711a
 source/game/game_engine_ctf.c d883c83ff7fd2699
+source/game/game_engine_items_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_king.c 09e0b84da202440b
 source/game/game_engine_king.c 3b3b1da2372acbae
 source/game/game_engine_king.c 441e0d059334621a
@@ -699,6 +700,7 @@ source/objects/object_types.c 4d2b6b8995e3516d
 source/objects/object_types.c 585cabe8d69ce2b1
 source/objects/object_types.c 9bcc3961b24341b3
 source/objects/object_types.c bd46a272e487a845
+source/objects/object_types_halo2.c f1dee2d9e1acbff7
 source/objects/objects.c 117d58595eb3e303
 source/objects/objects.c 163595b475cfb29e
 source/objects/objects.c 1d20653202e530a6
@@ -750,6 +752,7 @@ source/physics/physics.c b7aab4a5ed9f59b0
 source/physics/physics.c ded64a4057e5c490
 source/physics/physics.c e0f6246e0648511c
 source/physics/physics.c f1dee2d9e1acbff7
+source/physics/physlib_halo2.c f1dee2d9e1acbff7
 source/physics/point_physics.c a41c4bd4916284f2
 source/rasterizer/rasterizer_halo2.c f1dee2d9e1acbff7
 source/rasterizer/rasterizer_lights.c 7dd8eb25e385b555

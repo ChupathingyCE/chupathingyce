@@ -1118,6 +1118,7 @@ source/game/game_engine.c                                           decomp      
 source/game/game_engine_bomb.c                                      decomp            game
 source/game/game_engine_ctf.c                                       decomp            game
 source/game/game_engine_defend.c                                    decomp            game
+source/game/game_engine_items_halo2.c                               halo2/game        game
 source/game/game_engine_king.c                                      decomp            game
 source/game/game_engine_list.c                                      decomp            game
 source/game/game_engine_multiplayer_sounds.c                        decomp            game
@@ -1285,6 +1286,7 @@ source/objects/light_definitions.c                                  decomp      
 source/objects/object_definitions.c                                 decomp            game
 source/objects/object_deleted_procs.c                               decomp            game
 source/objects/object_placement_halo2.c                             halo2/objects     game
+source/objects/object_types_halo2.c                                  halo2/objects     game
 source/objects/object_lights.c                                      decomp            game            console-hot-unit
 source/objects/object_shadows.c                                     decomp            game
 source/objects/object_types.c                                       decomp            game            console-hot-unit
@@ -1321,6 +1323,7 @@ source/physics/collisions.c                                         decomp      
 source/physics/physics.c                                            decomp            game
 source/physics/physics_definitions.c                                decomp            game
 source/physics/physics_variables.c                                  decomp            game
+source/physics/physlib_halo2.c                                      halo2/physics     game
 source/physics/point_leaf_cache.c                                   decomp            game
 source/physics/point_physics.c                                      decomp            game
 source/physics/terrain_definitions.c                                decomp            game

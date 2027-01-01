@@ -115,7 +115,16 @@ enum object_halo2_type
 enum
 {
 	/* K object_lifecycle.h, object_datum.h */
+	OBJECT_HALO2_HEADER_ACTIVE = 1,
+	OBJECT_HALO2_HEADER_AWAKE = 2,
+	OBJECT_HALO2_HEADER_LATE_UPDATE = 4,
 	OBJECT_HALO2_HEADER_DEFERRED = 8,
+	OBJECT_HALO2_HEADER_PENDING_DELETION = 0x10,
+	OBJECT_HALO2_HEADER_IN_CLUSTERS = 0x40,
+	_object_halo2_always_active_bit = 1,
+	_object_halo2_in_clusters_bit = 8,
+	_object_halo2_outside_structure_bit = 7,
+	_object_halo2_physics_active_bit = 6,
 	_object_halo2_collidable_bit = 9,
 	_object_halo2_mirrored_bit = 10,
 	_object_halo2_shadow_disabled_bit = 16,
@@ -296,6 +305,37 @@ long object_halo2_new(struct object_halo2_placement *placement);
 void object_halo2_claim_scenario_name(long object_index, short name_index);
 /* how many objects of each type there are (ours, for the tests and logs) */
 void objects_halo2_count_by_type(long counts[OBJECT_HALO2_TYPE_COUNT]);
+
+/* K location_find_for_position (structure_location.cpp): the point's leaf
+and cluster in the loaded section (NONE outside it, or with none loaded) */
+void object_halo2_location_for_point(real_point3d const *point, long *leaf_index, short *cluster_index);
+/* K object_add_to_clusters (object_attachment.cpp @retail 0xb8600): the
+object located and made active or not by the active clusters */
+void object_halo2_add_to_clusters(long object_index);
+/* K object_make_active (@retail, object_attachment.cpp) and its reverse */
+void object_halo2_make_active(long object_index);
+void object_halo2_make_inactive(long object_index);
+/* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */
+void objects_halo2_enter_structure_bsp(void);
+void objects_halo2_leave_structure_bsp(void);
+/* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90) */
+void object_halo2_set_physics_at_rest(long object_index, boolean at_rest);
+/* K object_wake_with_parents (simulation_entity_create.cpp) */
+void object_halo2_wake(long object_index);
+/* the tick's object passes (K object_lifecycle.cpp): before physics (K
+objects_run_tick_updates @retail 0xb6f10), after it (K
+objects_update_after_physics), and the deferred ones (K objects_finish_tick
+@retail 0xb7150) */
+void objects_halo2_run_tick_updates(void);
+void objects_halo2_update_after_physics(void);
+void objects_halo2_finish_tick(void);
+/* K objects_update_active_clusters (@retail 0xb6df0) */
+void objects_halo2_update_active_clusters(unsigned long const *old_mask, unsigned long const *new_mask, long cluster_count);
+struct collision_bsp_halo2;
+/* the loaded section's collision BSP (K g_structure_collision_bsp), or NULL */
+struct collision_bsp_halo2 const *objects_halo2_structure_collision_bsp(void);
+/* the loaded section's cluster count (0: none loaded) */
+long objects_halo2_structure_cluster_count(void);
 
 /* K objects_system_begin_map (@retail 0xb69d0) and end_map (@retail 0xb6ab0) */
 void objects_halo2_system_begin_map(void);

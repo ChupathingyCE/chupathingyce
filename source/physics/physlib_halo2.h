@@ -1,0 +1,57 @@
+/*
+PHYSLIB_HALO2.H
+
+Halo 2's physics components: the game's side of its physics, one
+component per object with bodies (units, machines, crates, creatures),
+over the physics seam (port/common/halo2/physics/physics_halo2.h). The
+world lives while a section of the level is loaded (row 59).
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later), Bungie's physics layer only: K/src/physics/
+physlib_world.cpp, physlib_bsp_lifecycle.cpp, physlib_world_step.cpp,
+physlib_components.cpp, physlib_component_model_bodies.cpp,
+physlib_component_insertion.cpp; K/src/objects/object_attachment.cpp
+(object_copy_physics_motion). K/src/physics_library is never read.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __PHYSLIB_HALO2_H
+#define __PHYSLIB_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+/* ---------- prototypes/PHYSLIB_HALO2.C */
+
+/* K physlib_start_structure_simulation (physlib_bsp_lifecycle.cpp @retail
+0x1c2690): the loaded section's world, its level, every object's
+component; and K physlib_stop_structure_simulation (@retail 0x1c27a0) */
+void physlib_halo2_start_structure_simulation(void);
+void physlib_halo2_stop_structure_simulation(void);
+
+/* K physlib_object_attach (physlib_world.cpp @retail 0x1c35f0) and the
+detach: an object's component made, or taken away with its bodies */
+void physlib_halo2_object_attach(long object_index);
+void physlib_halo2_object_detach(long object_index);
+/* K physlib_object_on_activation (@retail 0x1c3850) */
+void physlib_halo2_object_on_activation(long object_index);
+
+/* K physlib_world_step (physlib_world_step.cpp @retail 0x1c3d30) */
+void physlib_halo2_world_step(void);
+/* K object_copy_physics_motion (object_attachment.cpp @retail 0xbc5e0): an
+object's pose, velocities and rest from its bodies */
+void physlib_halo2_copy_physics_motion(long object_index);
+
+/* (ours, for the headless log and tests) the bodies and the awake ones, and
+the world's state hash (0 without a world) */
+void physlib_halo2_statistics(long *components, long *bodies, long *moving, long *awake, unsigned long *hash);
+/* (ours, a headless option) every moving body raised by lift (world units)
+and woken */
+void physlib_halo2_wake_all(float lift);
+
+#endif
+
+#endif
