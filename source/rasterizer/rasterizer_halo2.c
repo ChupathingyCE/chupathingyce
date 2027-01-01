@@ -170,8 +170,14 @@ void rasterizer_halo2_view_begin(
 	real height = (real)(camera->bottom - camera->top);
 	real left = (real)camera->left;
 	real top = (real)camera->top;
-	real scale_x = 1.0f / (real)tan(camera->horizontal_field_of_view * 0.5f);
-	real scale_y = scale_x * width / height;
+	/* K camera_observer_motion.cpp: the vertical angle from the camera's
+	field of view across the standard 4:3 screen (K k_standard_aspect);
+	K render_camera_get_projection_terms: the width's scale from the
+	view's own shape. (Not yet: K view_camera_from_placement's 0.785
+	factor, which the Ark's view doesn't show; PROGRESS-S7.md) */
+	real vertical_tangent = (real)tan(camera->horizontal_field_of_view * 0.5f) * (3.0f / 4.0f);
+	real scale_y = 1.0f / vertical_tangent;
+	real scale_x = scale_y * height / width;
 	real depth_scale;
 	real scale;
 	long i, j;

@@ -591,6 +591,7 @@ source/main/main.c aac1b9392f57987c
 source/main/main.c ac9a524e99a16c74
 source/main/main.c af629a500cb53b54
 source/main/main.c af78b13e28c5a5ca
+source/main/main.c b3e8d7e9edad3116
 source/main/main.c b6e509a956ae34fb
 source/main/main.c b9cedcfe5e4bc297
 source/main/main.c d83bbd1b6beb17fb
@@ -746,6 +747,7 @@ source/physics/physics.c ded64a4057e5c490
 source/physics/physics.c e0f6246e0648511c
 source/physics/physics.c f1dee2d9e1acbff7
 source/physics/point_physics.c a41c4bd4916284f2
+source/rasterizer/rasterizer_halo2.c f1dee2d9e1acbff7
 source/rasterizer/rasterizer_lights.c 7dd8eb25e385b555
 source/rasterizer/rasterizer_lights.c babc4b945303b466
 source/rasterizer/rasterizer_memory_pool.c c701cdbdda9a84b6
@@ -805,6 +807,7 @@ source/render/render.c d3acc263d53c904a
 source/render/render.c d3fdba5782b8781a
 source/render/render.c e4afb8b7ef324d29
 source/render/render_cameras.c d10b310a38e690df
+source/render/render_halo2.c f1dee2d9e1acbff7
 source/render/render_objects.c 59842f5d3e78df3a
 source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff

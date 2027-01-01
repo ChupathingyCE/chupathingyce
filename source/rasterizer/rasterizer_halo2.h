@@ -40,7 +40,7 @@ struct rasterizer_halo2_camera
 	real position[3];
 	real forward[3];
 	real up[3];
-	real horizontal_field_of_view; /* radians */
+	real horizontal_field_of_view; /* radians, across a 4:3 screen (the observer's field_of_view) */
 	real near_distance;
 	real far_distance;
 	short left, top, right, bottom; /* the view's pixels */
