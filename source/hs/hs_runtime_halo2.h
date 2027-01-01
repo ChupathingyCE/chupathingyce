@@ -251,6 +251,9 @@ extern long const hs_halo2_ai_evaluator_count;
 /* the objects' (object_functions_halo2.c: the named values [59-62]) */
 extern struct hs_halo2_evaluator_name const hs_halo2_object_evaluators[];
 extern long const hs_halo2_object_evaluator_count;
+/* the devices' (devices_halo2.c) */
+extern struct hs_halo2_evaluator_name const hs_halo2_device_evaluators[];
+extern long const hs_halo2_device_evaluator_count;
 /* (ours) what the game's functions reached that waits on a system, for
 the log */
 struct hs_halo2_function_statistics

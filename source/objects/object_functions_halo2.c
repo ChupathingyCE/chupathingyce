@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
 #include "items/projectiles_halo2.h"
+#include "devices/devices_halo2.h"
 #include "hs/hs_runtime_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
@@ -868,9 +869,13 @@ static short object_functions_halo2_hierarchy(
 	case _object_halo2_projectile:
 		queries[count++] = projectile_halo2_query_function_value;
 		break;
-	/* (the machine's, control's and light fixture's K
-	device_export_function, and a machine's or crate's phantoms, K
-	machine_query_function_value, aren't here) */
+	case _object_halo2_machine:
+	case _object_halo2_control:
+	case _object_halo2_light_fixture:
+		/* K device_export_function (devices_halo2.c); (a machine's or
+		crate's phantoms, K machine_query_function_value, aren't here) */
+		queries[count++] = device_halo2_query_function_value;
+		break;
 	default:
 		break;
 	}

@@ -145,6 +145,7 @@ source/devices/devices.c b93ebee5d821f862
 source/devices/devices.c c7435cf24e5e7829
 source/devices/devices.c f73a5e4db9d465e7
 source/devices/devices.c f78fa1821134c788
+source/devices/devices_halo2.c f1dee2d9e1acbff7
 source/effects/contrails.c 7b2c5c384e3d3681
 source/effects/contrails.c 9e110cb40ee8f7dc
 source/effects/effects.c 1255edb2c0d1b07e

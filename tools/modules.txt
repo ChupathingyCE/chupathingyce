@@ -1337,6 +1337,7 @@ source/objects/light_definitions.c                                  decomp      
 source/objects/object_definitions.c                                 decomp            game
 source/objects/object_deleted_procs.c                               decomp            game
 source/objects/object_functions_halo2.c                             halo2/objects     game
+source/devices/devices_halo2.c                                      halo2/objects     game
 source/objects/object_nodes_halo2.c                                 halo2/objects     game
 source/objects/object_placement_halo2.c                             halo2/objects     game
 source/objects/object_types_halo2.c                                  halo2/objects     game

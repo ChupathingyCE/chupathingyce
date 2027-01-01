@@ -51,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "animations/animation_graph_halo2.h"
 #include "units/unit_animation_halo2.h"
 #include "objects/object_functions_halo2.h"
+#include "devices/devices_halo2.h"
 #include "effects/effects_halo2.h"
 
 #include <stdarg.h>
@@ -757,6 +758,7 @@ void main_halo2_game_tick(
 	animation_cache_halo2_update();
 	unit_animation_halo2_trace_tick();
 	object_functions_halo2_trace_tick();
+	devices_halo2_trace_tick();
 	main_halo2_time->game_time++;
 }
 
@@ -1236,6 +1238,11 @@ boolean main_halo2_run_from_environment(
 	object_functions_halo2_trace_open();
 	if (getenv("HALO_H2_ENGINE_FUNCTION_TRACE"))
 		main_halo2_log("halo2 functions: trace to %s", getenv("HALO_H2_ENGINE_FUNCTION_TRACE"));
+	/* (HALO_H2_ENGINE_DEVICE_TRACE=<file>: the devices' changes each tick;
+	devices_halo2.h) */
+	devices_halo2_trace_open();
+	if (getenv("HALO_H2_ENGINE_DEVICE_TRACE"))
+		main_halo2_log("halo2 devices: trace to %s", getenv("HALO_H2_ENGINE_DEVICE_TRACE"));
 	if (getenv("HALO_H2_ENGINE_AI_SQUADS"))
 		ai_squads_halo2_describe(main_halo2_log);
 	if (getenv("HALO_H2_ENGINE_AI_PLACE"))
@@ -1462,6 +1469,15 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log("halo2 functions: %ld function animations sampled", object_functions_halo2_function_animation_count());
 	}
 	object_functions_halo2_trace_close();
+	{
+		long trace_lines;
+		unsigned long trace_hash = devices_halo2_trace_digest(&trace_lines);
+
+		if (getenv("HALO_H2_ENGINE_DEVICE_TRACE"))
+			main_halo2_log("halo2 devices: trace %ld lines, hash %08lx", trace_lines, trace_hash);
+		devices_halo2_describe(main_halo2_log);
+	}
+	devices_halo2_trace_close();
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;
 	main_halo2_title_leave();
 	main_halo2_log("halo2 engine: done, Halo 1's memory taken again");

@@ -334,6 +334,15 @@ file each is in (@3768648) and the Xbox's text; the same checks */
 	OTHER(_projectile_function_range_fraction, 0xf000563, "range_remaining", "src/weapons/projectiles.cpp") \
 	OTHER(_projectile_function_acceleration, 0x12000565, "acceleration_range", "src/weapons/projectiles.cpp") \
 	OTHER(_projectile_function_attached, 0x11000566, "projectile_attach", "src/weapons/projectiles.cpp") \
+	OTHER(_marker_control_facing, 0x500008f, "front", "src/objects/devices.cpp") \
+	OTHER(_device_position_node, 0xd000533, "origin_marker", "src/objects/devices.cpp") \
+	OTHER(_device_function_locked, 0x6000560, "locked", "src/objects/devices.cpp") \
+	OTHER(_device_string_position, 0x8000080, "position", "src/objects/devices.cpp") \
+	OTHER(_device_function_delay_fraction, 0x5000561, "delay", "src/objects/devices.cpp") \
+	OTHER(_device_function_at_or_below_open_threshold, 0x40005ab, "loop", "src/objects/devices.cpp") \
+	OTHER(_device_function_power_speed_ratio, 0xf00055e, "change_in_power", "src/objects/devices.cpp") \
+	OTHER(_device_function_position_speed_ratio, 0x1200055f, "change_in_position", "src/objects/devices.cpp") \
+	OTHER(_marker_machine_one_sided, 0x7000686, "one_way", "src/objects/machine_object_type.cpp") \
 	OTHER(_animation_move_up, 0x800001c, "climb_up", "include/characters/unit_animation_control.h") \
 	OTHER(_animation_move_down, 0xa00001d, "climb_down", "include/characters/unit_animation_control.h") \
 	OTHER(_animation_move_direction_6, 0xd000035, "stunned_right", "include/characters/unit_animation_control.h") \

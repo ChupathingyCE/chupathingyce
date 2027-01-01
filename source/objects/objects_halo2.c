@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapons_halo2.h"
 #include "objects/damage_halo2.h"
 #include "objects/object_functions_halo2.h"
+#include "devices/devices_halo2.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -858,6 +859,7 @@ static void object_halo2_free_with_children(
 	object = object_halo2_get(object_index);
 	if (object->physics_component_index != NONE)
 		physlib_halo2_object_detach(object_index);
+	object_halo2_dispatch_remove(object_index);
 	object_halo2_free(object_index);
 }
 
@@ -1185,6 +1187,7 @@ void objects_halo2_system_begin_map(
 	data_halo2_make_valid(globals->cloths);
 	data_halo2_make_valid(globals->liquids);
 	data_halo2_make_valid(globals->device_groups);
+	device_groups_halo2_create_from_scenario();
 	data_halo2_make_valid(globals->lights);
 	globals->light_globals->is_rendering_enabled = TRUE;
 	objects_halo2_partition_empty(&globals->light_partition);
