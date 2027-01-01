@@ -678,6 +678,7 @@ static void session_release_key(struct network_halo2_game_session *session)
 	if (!session->has_session_key)
 		return;
 	session->observer->owners[session->owner_index].key_index = NONE;
+	network_halo2_security_release_key(session->key_index);
 	memset(&session->session_id, 0, sizeof(session->session_id));
 	session->uses_local_addresses = NONE;
 	session->has_session_key = 0;
@@ -689,6 +690,7 @@ static void session_set_key(struct network_halo2_game_session *session, int32_t 
 	session->has_session_key = 1;
 	session->session_id = *id;
 	session->uses_local_addresses = uses_local_addresses;
+	network_halo2_security_set_key(session->key_index, id);
 	network_halo2_observer_set_owner_key(session->observer, session->owner_index, session->key_index, id, uses_local_addresses);
 }
 

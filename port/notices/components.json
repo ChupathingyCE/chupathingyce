@@ -814,6 +814,23 @@
       ]
     },
     {
+      "name": "Kirk's PC wire for Halo 2 (por2)",
+      "use": "Halo 2's System Link with copies of Kirk's PC build (HALO_H2_NET_WIRE=por2): port/common/halo2/net/por2, and its loopback stand-in for tests, tools/halo2_por2_peer.py.",
+      "source": "https://github.com/kirklandsig/halo2-decompiled (commit 3768648: port/online, the protocol only, written anew in C)",
+      "copyright": [
+        "Copyright kirklandsig (halo2-decompiled)"
+      ],
+      "license": "GPL-3.0-or-later, like the rest of the game",
+      "credit": "The por2 protocol by kirklandsig (https://github.com/kirklandsig), from his Halo 2 decompilation's PC port (https://github.com/kirklandsig/halo2-decompiled), used with credit. Only the protocol is taken; the rest of his port is not.",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/common/halo2/net/por2",
+        "tools/halo2_por2_peer.py"
+      ]
+    },
+    {
       "name": "Dynamic Lighting, Dynamic Shadows and shared renderer optimisations",
       "use": "The Light effects (display.light_effects) and the lighting and shadow work brought over from GulchCE: port/linux/game/*_lighting.c and the changes marked as his in the game's sources.",
       "source": "https://github.com/chestahh/GulchCE/tree/035f47bb8fc682675456323dbb3095b506502ec6",

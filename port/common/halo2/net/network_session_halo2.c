@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "network_halo2.h"
 #include "network_session_game_halo2.h"
 #include "network_lobby_halo2.h"
+#include "por2/por2_halo2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -297,7 +298,8 @@ static void log_membership(void)
 					break;
 			if (j == session.logged_members && session.logged_members > 0 && i != session.game.local_member_index)
 			{
-				platform_log("halo2 net: %s joins as machine %d", identity_text(&roster->members[i].identity), i);
+				platform_log("halo2 net: %s joins as machine %d%s", identity_text(&roster->members[i].identity), i,
+					network_transport_halo2_uses_por2() && !network_halo2_machine_has_delta_extras(i) ? " (Kirk's PC wire: no Delta extras)" : "");
 				session.joins++;
 				why = "join";
 			}
@@ -647,6 +649,12 @@ static void make_identity(struct network_halo2_member_identity *identity, uint32
 	unsigned char *bytes = identity->bytes;
 
 	memset(identity, 0, sizeof(*identity));
+	if (network_transport_halo2_uses_por2())
+	{
+		/* (Kirk's PC wire: the title address his port gives, K port_own_address; por2/por2_halo2.h) */
+		por2_halo2_title_address(bytes);
+		return;
+	}
 	bytes[0] = (unsigned char)(address >> 24);
 	bytes[1] = (unsigned char)(address >> 16);
 	bytes[2] = (unsigned char)(address >> 8);
@@ -657,6 +665,25 @@ static void make_identity(struct network_halo2_member_identity *identity, uint32
 	bytes[NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET + 3] = (unsigned char)(address >> 16);
 	bytes[NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET + 4] = (unsigned char)(address >> 8);
 	bytes[NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET + 5] = (unsigned char)address;
+}
+
+char const *network_halo2_wire_name(void)
+{
+	if (network_transport_halo2_uses_por2())
+		return "por2";
+	return network_transport_halo2_lab_index() ? "lab" : "plain";
+}
+
+/* (ours) Delta's extras, machine by machine (network_halo2.h): a session on
+Kirk's PC wire gets none, as Halo 1's Legacy machines get none
+(delta_peer_game_machine_lacks); elsewhere none yet either, until Halo 2's
+machines tell each other they speak Delta (S15) */
+int network_halo2_machine_has_delta_extras(int32_t member_index)
+{
+	(void)member_index;
+	if (network_transport_halo2_uses_por2())
+		return 0; /* (Kirk's PC wire: never) */
+	return 0; /* (no Delta between Halo 2's machines yet: S15 answers here) */
 }
 
 /* the message codecs' clocks: the session's time, from its clock offset
@@ -680,6 +707,10 @@ static void session_host_new(void)
 {
 	struct network_halo2_session_id id;
 	unsigned long now = system_milliseconds() ^ ((unsigned long)time(NULL) * 2246822519UL);
+
+	/* (por2: every copy on one computer has the same address, so the ids take a random word as well) */
+	if (network_transport_halo2_uses_por2())
+		now ^= por2_halo2_random_word();
 
 	/* (K network_session_create_key: XNet's random key id; ours from the clock and the address) */
 	id.low = (int32_t)(now * 2654435761UL ^ network_transport_halo2_local_address());
@@ -742,6 +773,12 @@ int network_halo2_start_from_environment(void)
 	}
 	if (!network_transport_halo2_start())
 		return 0;
+	if (network_transport_halo2_uses_por2())
+	{
+		now ^= por2_halo2_random_word(); /* (the player's and the search's ids: see session_host_new) */
+		platform_log("halo2 net: on Kirk's PC wire its machines play as Legacy machines play Halo 1: the game whole, "
+			"no Delta extras (no verified names, nameplates or badges)");
+	}
 	network_messages_halo2_register(&session.table);
 	network_messages_halo2_set_clocks(&session_clocks);
 	network_link_halo2_initialize(&session.link);
