@@ -74,14 +74,14 @@ void *tag_block_halo2_element(
 
 struct globals_halo2 *globals_halo2_get(void)
 {
-	if (!halo2_engine_active() || cache_files_halo2_globals_index() == NONE)
+	if (!cache_files_halo2_loaded() || cache_files_halo2_globals_index() == NONE)
 		return NULL;
 	return (struct globals_halo2 *)tag_get(GLOBALS_HALO2_GROUP_TAG, cache_files_halo2_globals_index());
 }
 
 struct scenario_halo2 *scenario_halo2_get(void)
 {
-	if (!halo2_engine_active() || cache_files_halo2_scenario_index() == NONE)
+	if (!cache_files_halo2_loaded() || cache_files_halo2_scenario_index() == NONE)
 		return NULL;
 	return (struct scenario_halo2 *)tag_get(SCENARIO_HALO2_GROUP_TAG, cache_files_halo2_scenario_index());
 }

@@ -40,6 +40,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFINITIONS = ROOT / "port/common/halo2/definitions"
 NATIVE = ROOT / "port/common/native/game"
 CACHE = ROOT / "source/cache"
+MCC = ROOT / "port/common/halo2/mcc"
+ZLIB = ROOT / "port/third_party/zlib"
+HALO2 = ROOT / "port/linux/game/halo2"
 MAPS = ["ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron", "foundation", "headlong",
         "lockout", "midship", "waterworks", "zanzibar"]
 
@@ -78,6 +81,7 @@ CSERIES_WINDOWS = r"""
 #define PAGE_READWRITE 0x04
 void *XPhysicalAlloc(unsigned int size, unsigned int physical_address, unsigned int alignment, unsigned int protect);
 void XPhysicalFree(void *address);
+void XPhysicalProtect(void *address, unsigned int size, unsigned int protect);
 """
 
 REAL_MATH = r"""
@@ -119,6 +123,7 @@ HARNESS = r"""
 #include "math/real_math.h"
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files_halo2.h"
+#include "cache/physical_memory_map_halo2.h"
 #include "definitions_halo2.h"
 #include <sys/mman.h>
 #include <unistd.h>
@@ -167,13 +172,19 @@ void XPhysicalFree(void *address)
 		}
 	}
 }
+/* (the MCC reader's window pages: an Xbox map takes none) */
+void *halo2_mcc_memory_reserve(unsigned int address, unsigned int size) { (void)address; (void)size; return NULL; }
+void halo2_mcc_memory_release(void *allocation, unsigned int size) { (void)allocation; (void)size; }
+void XPhysicalProtect(void *address, unsigned int size, unsigned int protect) { (void)address; (void)size; (void)protect; }
 void platform_log(char const *format, ...) { (void)format; }
 unsigned long long vita_host_time_us(void) { return 0; }
+void h2_build_heap_pressure_add(void (*release)(void)) { (void)release; }
+void h2_build_heap_pressure_remove(void (*release)(void)) { (void)release; }
 
 /* tag_get as cache_files.c has it while a Halo 2 map is loaded */
 void *tag_get(long group_tag, long tag_index)
 {
-	return halo2_engine_active() ? cache_files_halo2_tag_get((unsigned long)group_tag, tag_index) : NULL;
+	return cache_files_halo2_loaded() ? cache_files_halo2_tag_get((unsigned long)group_tag, tag_index) : NULL;
 }
 
 static int failures;
@@ -861,6 +872,14 @@ int main(int argc, char **argv)
 	test_window_base = (unsigned long long)reserved;
 	CHECK("no map: no globals", globals_halo2_get() == NULL);
 	snprintf(path, sizeof(path), "%s%s.map", argv[1], argv[2]);
+	/* (Halo 2 runs: its memory reserved, and the map's stage begun, as
+	K program_run and main_map_resources do) */
+	if (!physical_memory_halo2_reserve() || !physical_memory_halo2_begin_nested_heap())
+	{
+		printf("Halo 2's memory can't be reserved\n");
+		return 6;
+	}
+	CHECK("reserved, no map: no globals", globals_halo2_get() == NULL);
 	if (!cache_files_halo2_load_map(path))
 	{
 		printf("the window reader can't load it: %s\n", cache_files_halo2_error());
@@ -885,6 +904,8 @@ int main(int argc, char **argv)
 	cache_files_halo2_dispose_map();
 	current_tag = "";
 	CHECK("disposed: no scenario", scenario_halo2_get() == NULL);
+	physical_memory_halo2_end_nested_heap();
+	physical_memory_halo2_release();
 	printf("definitions globals %ld scenario %ld objects %ld items %ld units %ld bipeds %ld weapons %ld physics %ld "
 		"collision %ld blocks %ld fields %ld failures %d\n", globals_count, scenario_count, object_count, item_count,
 		unit_count, biped_count, weapon_count, physics_count, collision_count, checked_blocks, checked_fields, failures);
@@ -912,11 +933,17 @@ def binary(tmp_path_factory):
     for path in sorted(DEFINITIONS.iterdir()):
         if path.suffix in (".c", ".h"):
             rewrite(path, copy / path.relative_to(ROOT))
-    for path in sorted(NATIVE.iterdir()):
-        if path.suffix in (".c", ".h"):
+    # (the MCC reader's includes from the Linux game's Halo 2 folder)
+    for path in sorted(HALO2.iterdir()):
+        if path.suffix in (".h", ".inc"):
             rewrite(path, copy / path.relative_to(ROOT))
-    for name in ("cache_files_halo2.c", "cache_files_halo2.h"):
+    for folder in (NATIVE, MCC):
+        for path in sorted(folder.iterdir()):
+            if path.suffix in (".c", ".h", ".inc"):
+                rewrite(path, copy / path.relative_to(ROOT))
+    for name in ("cache_files_halo2.c", "cache_files_halo2.h", "physical_memory_map_halo2.c", "physical_memory_map_halo2.h"):
         rewrite(CACHE / name, copy / "source/cache" / name)
+    (copy / "port/third_party").symlink_to(ROOT / "port/third_party", target_is_directory=True)
     (directory / "cseries.h").write_text(CSERIES)
     (directory / "cseries_windows.h").write_text(CSERIES_WINDOWS)
     rewrite(Path("/dev/stdin"), directory / "tag_files/tag_groups.h", TAG_GROUPS)
@@ -924,11 +951,14 @@ def binary(tmp_path_factory):
     harness = copy / "harness.c"
     rewrite(Path("/dev/stdin"), harness, HARNESS)
     sources = [harness, copy / "port/common/halo2/definitions/definitions_halo2.c",
-               copy / "source/cache/cache_files_halo2.c", copy / "port/common/native/game/native_tags.c"]
+               copy / "source/cache/cache_files_halo2.c", copy / "source/cache/physical_memory_map_halo2.c",
+               copy / "port/common/native/game/native_tags.c", copy / "port/common/native/game/native_pages.c",
+               copy / "port/common/halo2/mcc/halo2_mcc_map.c", copy / "port/common/halo2/mcc/halo2_mcc_layouts.c",
+               *sorted(ZLIB.glob("*.c"))]
     out = directory / "harness"
-    subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DHALO_HALO2", "-DHALO_64BIT", "-I", str(directory),
+    subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", "-DHALO_HALO2", "-DHALO_64BIT", "-I", str(directory),
                     "-I", str(copy / "source"), "-I", str(copy / "port/common/halo2/definitions"),
-                    "-I", str(copy / "port/common/native/game"),
+                    "-I", str(copy / "port/common/native/game"), "-I", str(ZLIB),
                     "-o", str(out), *(str(s) for s in sources), "-lm", "-lpthread"], check=True)
     return out
 

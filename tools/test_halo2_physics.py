@@ -384,6 +384,13 @@ int main(int argc, char **argv)
 		return 3;
 	test_window_base = (unsigned long long)reserved;
 	snprintf(path, sizeof(path), "%s%s.map", argv[1], argv[2]);
+	/* (Halo 2 runs: its memory reserved, and the map's stage begun, as
+	K program_run and main_map_resources do) */
+	if (!physical_memory_halo2_reserve() || !physical_memory_halo2_begin_nested_heap())
+	{
+		printf("Halo 2's memory can't be reserved\n");
+		return 6;
+	}
 	if (!cache_files_halo2_load_map(path))
 	{
 		printf("the window reader can't load it: %s\n", cache_files_halo2_error());
@@ -520,6 +527,8 @@ int main(int argc, char **argv)
 	halo2_physics_world_dispose();
 	cache_files_halo2_unload_structure_bsp();
 	cache_files_halo2_dispose_map();
+	physical_memory_halo2_end_nested_heap();
+	physical_memory_halo2_release();
 	printf("physics level failures %d\n", failures);
 	return failures ? 1 : 0;
 }
@@ -596,10 +605,11 @@ def level_binary(built):
     for path in sorted(tags.HALO2.iterdir()):
         if path.name in tags.HALO2_FILES:
             tags.rewrite(path, copy / path.relative_to(ROOT))
-    for path in sorted(tags.NATIVE.iterdir()):
-        if path.suffix in (".c", ".h"):
-            tags.rewrite(path, copy / path.relative_to(ROOT))
-    for name in ("cache_files_halo2.c", "cache_files_halo2.h"):
+    for folder in (tags.NATIVE, tags.AREA):
+        for path in sorted(folder.iterdir()):
+            if path.suffix in (".c", ".h", ".inc"):
+                tags.rewrite(path, copy / path.relative_to(ROOT))
+    for name in ("cache_files_halo2.c", "cache_files_halo2.h", "physical_memory_map_halo2.c", "physical_memory_map_halo2.h"):
         tags.rewrite(tags.CACHE / name, copy / "source/cache" / name)
     (copy / "port/third_party").symlink_to(ROOT / "port/third_party", target_is_directory=True)
     (directory / "cseries.h").write_text(tags.CSERIES)
@@ -607,8 +617,10 @@ def level_binary(built):
     prefix = tags.HARNESS.split("static int failures;")[0]
     harness = copy / "level.c"
     tags.rewrite(Path("/dev/stdin"), harness, prefix + MAP_HARNESS_MAIN)
-    sources = [harness, copy / "source/cache/cache_files_halo2.c", copy / "port/linux/game/halo2/h2_tags.c",
+    sources = [harness, copy / "source/cache/cache_files_halo2.c", copy / "source/cache/physical_memory_map_halo2.c",
+               copy / "port/linux/game/halo2/h2_tags.c",
                copy / "port/common/native/game/native_tags.c", copy / "port/common/native/game/native_pages.c",
+               copy / "port/common/halo2/mcc/halo2_mcc_map.c", copy / "port/common/halo2/mcc/halo2_mcc_layouts.c",
                *sorted(tags.ZLIB.glob("*.c"))]
     objects = []
     for source in sources:
