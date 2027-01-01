@@ -591,6 +591,30 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		}
 		/* the screen-space conversion takes the reciprocal of the clip-space
 		position's w (rcc of r12.w); keep the position it converts */
+#ifdef HALO_HALO2
+		/* (Halo 2's programs: some multiply the position by the screen
+		row c[-86] an instruction before the reciprocal, so the position is
+		kept where that multiply reads it; the reciprocal then keeps it only
+		if nothing has) */
+		if (nv2a_screen_rows_from_viewport)
+		{
+			struct operand_fields a, b;
+
+			operand_fields(instruction, 'A', &a);
+			operand_fields(instruction, 'B', &b);
+			if (mac == _mac_mul && !relative && a.mux == _mux_temporary && a.index == 12 && b.mux == _mux_constant &&
+				field(instruction, 1, 13, 8) == (unsigned long)(XGPU_VERTEX_CONSTANT_BIAS - 86))
+			{
+				xgpu_text_append(&text, "\tclip_position = oPos;\n\tclip_captured = true;\n");
+			}
+			else if (ilu == _ilu_rcc && field(instruction, 3, 28, 2) == _mux_temporary &&
+				((field(instruction, 2, 0, 2) << 2) | field(instruction, 3, 30, 2)) == 12)
+			{
+				xgpu_text_append(&text, "\tif (!clip_captured)\n\t\tclip_position = oPos;\n\tclip_captured = true;\n");
+			}
+		}
+		else
+#endif
 		if (ilu == _ilu_rcc && field(instruction, 3, 28, 2) == _mux_temporary &&
 			((field(instruction, 2, 0, 2) << 2) | field(instruction, 3, 30, 2)) == 12)
 		{

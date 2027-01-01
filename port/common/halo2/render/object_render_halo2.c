@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/cache_files_halo2.h"
 #include "../definitions/definitions_halo2.h"
 #include "halo2_render.h"
+#include "shader_animations_halo2.h"
 #include "objects/objects_halo2.h"
 #include "memory/data_halo2.h"
 
@@ -141,6 +142,38 @@ static boolean object_render_halo2_own_light(
 	return value != 0;
 }
 
+/* K object_render_state_update_colors (object_render_cache.cpp @retail
+0x3dd10) and object_get_tint_color (object_regions.cpp @retail 0xbad50):
+the shader inputs of an object's drawing state, its current change colors
+as tints (up to 4, each K pack_color3f's RGB bytes) where its definition
+shows them. The rest of the inputs are left empty */
+static void object_render_halo2_input_context(
+	long object_index,
+	struct object_halo2 const *object,
+	struct object_definition_halo2 const *definition,
+	struct shader_input_context_halo2 *context)
+{
+	memset(context, 0, sizeof(*context));
+	context->object_index = object_index;
+	if (((definition->runtime_flags >> _object_definition_halo2_shows_change_colors_bit) & 1) &&
+		object->change_colors.offset != NONE && object->change_colors.size > 0)
+	{
+		real const *colors = (real const *)((unsigned char const *)object + object->change_colors.offset);
+		/* K k_object_tint_array_count: the base colors, then as many current */
+		long count = (long)(object->change_colors.size / (3 * sizeof(real))) / 2;
+		long index;
+
+		for (index = 0; index < count && index < 4; index++)
+		{
+			real const *color = colors + (count + index) * 3;
+
+			context->tints[index] = ((unsigned long)(lrintf(color[0] * 255.0f) & 0xFF) << 16) |
+				((unsigned long)(lrintf(color[1] * 255.0f) & 0xFF) << 8) | (unsigned long)(lrintf(color[2] * 255.0f) & 0xFF);
+			context->tint_count++;
+		}
+	}
+}
+
 /* K visibility_gather_objects_and_lights: an object in a found cluster
 (ours: by its own cluster) */
 static boolean object_render_halo2_visible(
@@ -166,6 +199,7 @@ void object_render_halo2_draw(
 	struct data_halo2_iterator iterator;
 	struct object_halo2_header *header;
 	struct shader_lighting_halo2 lighting;
+	struct shader_input_context_halo2 input_context;
 	boolean counted = mode == _render_mode_halo2_lightmap && !depth;
 	long variant_index = mode == _render_mode_halo2_lightmap ? object_render_halo2_lightmap_kind() : 0;
 
@@ -212,6 +246,8 @@ void object_render_halo2_draw(
 		else
 			shaders_halo2_lighting_default(&lighting);
 		shaders_halo2_lighting_set(&lighting);
+		object_render_halo2_input_context(iterator.datum_index, object, definition, &input_context);
+		shaders_halo2_input_context_set(&input_context);
 		drawn = render_model_halo2_draw_parts(model->render_model_index, nodes, node_count, level, depth, mode, variant_index);
 		if (counted)
 		{
@@ -223,6 +259,7 @@ void object_render_halo2_draw(
 	}
 	shaders_halo2_reset();
 	shaders_halo2_lighting_set(NULL);
+	shaders_halo2_input_context_set(NULL);
 }
 
 #endif
