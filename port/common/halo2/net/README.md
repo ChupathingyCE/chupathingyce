@@ -92,7 +92,13 @@ the environment, updates it before each tick and stops it at the end:
   1006) on every address. `HALO_H2_NET_LAB_LOSS=P` loses P percent of the
   lab's packets on the way in (the same ones each run), to test the
   streams' resends;
-- `HALO_H2_NET_PLAYERS=N`: the host starts the game when N machines are in.
+- `HALO_H2_NET_LOBBY=<menu map>` (mainmenu): the session waits for its game
+  in the lobby on that map, in a window, as the Xbox's lobby does. The
+  lobby's screen opens once the party is in its lobby, and the game starts
+  when a player there chooses Start (scripted with the interface's
+  `HALO_H2_ENGINE_MENU_INPUT`). The game's map loads when the game launches;
+- `HALO_H2_NET_PLAYERS=N`: without the lobby's screen (headless), the lab's
+  leader starts the countdown once N machines are in (ours, for tests only).
 
 ## What is ours for now
 
@@ -112,8 +118,11 @@ the environment, updates it before each tick and stops it at the end:
   roster and sets in-game, and every machine launches the game; at the
   game's end the host sets post-game. Ours: the lab's leader starts the
   countdown (3 seconds, Kirk's shortest, or HALO_H2_NET_COUNTDOWN) once
-  HALO_H2_NET_PLAYERS machines are ready, where the Xbox's lobby waits for
-  a player to press start; the last tick is the game's end
+  HALO_H2_NET_PLAYERS machines are ready, but only in a headless run with
+  no lobby screen. With HALO_H2_NET_LOBBY, the lobby's screen asks for it
+  as the Xbox does: the leader's Start asks for ten seconds, and A during
+  the countdown takes a second off, down to three (Kirk's session_lobby.cpp
+  through network_lobby_halo2.h, the one net header the screens include); the last tick is the game's end
   (HALO_H2_NET_GAME_END=leave makes it the machine's own leaving instead);
   the session's seed stays Kirk's first one (k_session_initial_random_seed),
   as our game doesn't take its seed from the session yet;

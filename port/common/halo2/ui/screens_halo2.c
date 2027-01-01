@@ -11,7 +11,9 @@ menus_and_screens/README.md).
 On the main menu map the window manager opens the menu background (screen
 5) and Press Start (screen 9). Pressing A or Start on it opens the profile
 screen (10) in the submenu window, as K's press start screen does with
-nobody signed in.
+nobody signed in. Once a System Link party is in its lobby, the lobby's
+screen (14) opens in the menu window; its Start button asks the session for
+the countdown (network_lobby_halo2.h).
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
@@ -62,7 +64,14 @@ K/src/menus_and_screens/ui_definition_lookups.cpp
 K/src/menus_and_screens/profile_mode_screen.cpp and profile_select_screen.cpp
 (the profile screen and its new profile row, bind_item_row @retail
 0x24a09b), K/src/players/player_slot_state.cpp
-(player_slot_open_profile_screen @retail 0x1905bf).
+(player_slot_open_profile_screen @retail 0x1905bf),
+K/src/menus_and_screens/session_lobby_screen.cpp (c_session_lobby_screen::load
+@retail 0x24fc53), K/src/menus_and_screens/network_session_screens.cpp
+(c_session_lobby_screen::on_event @retail 0x250b1e, handle_lobby_choice
+@retail 0x250fb3, update_countdown @retail 0x250a8b,
+session_lobby_start_countdown @retail 0x25106c),
+K/src/menus_and_screens/session_lobby.cpp (session_lobby_update_screen
+@retail 0x199b08, session_lobby_sync_menu).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -78,6 +87,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stddef.h>
 #include "tag_files/tag_groups.h"
 #include "../definitions/definitions_halo2.h"
+#include "../net/network_lobby_halo2.h"
 #include "../render/render_definitions_halo2.h"
 #include "../render/halo2_render.h"
 #include "cache/cache_files_halo2.h"
@@ -87,6 +97,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+void platform_log(char const *format, ...);
 
 /* ---------- constants */
 
@@ -153,10 +165,16 @@ enum
 	_screen_kind_halo2_background,
 	_screen_kind_halo2_press_start,
 	_screen_kind_halo2_profile_mode,
+	_screen_kind_halo2_lobby,
+
+	/* K network_session_screens.cpp: the lobby's two buttons */
+	UI_LOBBY_BUTTON_START_HALO2 = 0,
+	UI_LOBBY_BUTTON_SETTINGS_HALO2 = 1,
 
 	/* K screen_ids.h */
 	_screen_halo2_profile_mode = 0xA,
 	_screen_halo2_level_select = 0xB,
+	_screen_halo2_lobby = 0xE,
 	_screen_halo2_options_menu = 0x13,
 	_screen_halo2_signin = 0x1E,
 	_screen_halo2_xbox_live_menu = 0xBA,
@@ -296,6 +314,8 @@ struct ui_screen_halo2
 	struct ui_widget_halo2 *subtitle;
 	struct ui_widget_halo2 *button; /* press start's */
 	struct ui_widget_halo2 *list; /* the profile screen's */
+	struct ui_widget_halo2 *settings_button; /* the lobby's (its start button is button) */
+	long countdown_seconds; /* the lobby's (K c_session_lobby_screen::countdown_seconds) */
 };
 
 /* K c_channel_window */
@@ -1456,7 +1476,8 @@ static void screens_halo2_initialize_titles(
 first pane, the pane's artwork and text, the shared set */
 static void screens_halo2_build(
 	struct ui_screen_halo2 *screen,
-	struct ui_widget_halo2 *button,
+	struct ui_widget_halo2 *const *buttons,
+	long button_count,
 	struct ui_widget_halo2 *list)
 {
 	struct screen_definition_halo2 const *definition = screens_halo2_definition(screen);
@@ -1476,10 +1497,18 @@ static void screens_halo2_build(
 		if (pane)
 		{
 			screen->root->animation_index = (short)(pane->animation_index - 1);
-			if (button && pane->buttons.count > 0)
+			if (button_count > 0 && pane->buttons.count > 0)
 			{
-				screens_halo2_add_child(screen->root, button);
-				screens_halo2_button_apply_definition(button);
+				long i;
+
+				/* K screen_build_current_pane: the layout's buttons the pane defines */
+				for (i = 0; i < button_count && i < pane->buttons.count; i++)
+				{
+					if (!buttons[i])
+						continue;
+					screens_halo2_add_child(screen->root, buttons[i]);
+					screens_halo2_button_apply_definition(buttons[i]);
+				}
 			}
 			else if (list)
 			{
@@ -1604,7 +1633,7 @@ static void screens_halo2_screen_load(
 	switch (screen->kind)
 	{
 	case _screen_kind_halo2_background:
-		screens_halo2_build(screen, NULL, NULL);
+		screens_halo2_build(screen, NULL, 0, NULL);
 		screens_halo2_start_animation(screen->root, _widget_animation_halo2_idle);
 		screens_halo2_pause_animation_tree(screen->root);
 		break;
@@ -1615,7 +1644,7 @@ static void screens_halo2_screen_load(
 			screen->button->button_index = 0;
 			screen->button->text.draw_flags = TEXT_HALO2_WRAPS_FLAG;
 		}
-		screens_halo2_build(screen, screen->button, NULL);
+		screens_halo2_build(screen, &screen->button, 1, NULL);
 		if (screen->button && screen->button->parent == screen->root)
 			screens_halo2_set_focus(screen->button);
 		break;
@@ -1638,7 +1667,7 @@ static void screens_halo2_screen_load(
 				screens_halo2_add_child(screen->list, row);
 			}
 		}
-		screens_halo2_build(screen, NULL, screen->list);
+		screens_halo2_build(screen, NULL, 0, screen->list);
 		for (i = 0; screen->list->child && i < UI_PROFILE_MODE_ROW_COUNT_HALO2; i++)
 		{
 			struct ui_widget_halo2 *row = screen->list->child;
@@ -1671,8 +1700,30 @@ static void screens_halo2_screen_load(
 			screens_halo2_set_focus(screen->list->child);
 		break;
 	}
+	case _screen_kind_halo2_lobby:
+	{
+		/* K c_session_lobby_screen::load (@retail 0x24fc53): the Start and
+		Settings buttons, Start with the focus. (Ours: no entry checks of the
+		game's settings, session_lobby_screen_enter; no panes but the first,
+		the custom game's) */
+		struct ui_widget_halo2 *buttons[2];
+
+		screen->button = screens_halo2_widget_new(_ui_widget_halo2_button, screen);
+		screen->settings_button = screens_halo2_widget_new(_ui_widget_halo2_button, screen);
+		if (screen->button)
+			screen->button->button_index = UI_LOBBY_BUTTON_START_HALO2;
+		if (screen->settings_button)
+			screen->settings_button->button_index = UI_LOBBY_BUTTON_SETTINGS_HALO2;
+		buttons[0] = screen->button;
+		buttons[1] = screen->settings_button;
+		screen->countdown_seconds = NONE;
+		screens_halo2_build(screen, buttons, 2, NULL);
+		if (screen->button && screen->button->parent == screen->root)
+			screens_halo2_set_focus(screen->button);
+		break;
+	}
 	default:
-		screens_halo2_build(screen, NULL, NULL);
+		screens_halo2_build(screen, NULL, 0, NULL);
 		break;
 	}
 }
@@ -1845,6 +1896,132 @@ static boolean screens_halo2_window_can_accept_input(
 		!(root->root->animation.kind_flags & ((1 << _animation_halo2_closing_bit) | (1 << _animation_halo2_opening_bit)));
 }
 
+/* K session_lobby_stop_or_restart_countdown (network_session_screens.cpp):
+the leader asks to stop, another player for ten seconds more */
+static void screens_halo2_lobby_stop_or_restart_countdown(
+	void)
+{
+	network_halo2_lobby_interrupt_countdown(NETWORK_HALO2_COUNTDOWN_RESTART_SECONDS);
+}
+
+/* K c_session_lobby_screen::handle_lobby_choice (@retail 0x250fb3): the
+leader's Start asks for the countdown when the party is ready; Settings
+asks to stop it. (Ours: controller 0 is the machine's signed-in player; the
+squad settings screen Settings opens, and the leader's editing mark, are not
+here yet) */
+static void screens_halo2_lobby_handle_choice(
+	long button_index)
+{
+	if (!network_halo2_lobby_is_leader() || !network_halo2_lobby_local_is_lobby_leader())
+		return;
+	switch (button_index)
+	{
+	case UI_LOBBY_BUTTON_START_HALO2:
+		if (network_halo2_lobby_status() == _network_halo2_lobby_status_ready)
+		{
+			/* K session_lobby_start_countdown (@retail 0x25106c); (ours) the error sound waits for the menus' sounds */
+			boolean made = network_halo2_lobby_start_countdown() != 0;
+
+			platform_log("halo2 engine: lobby start: %s", made ? "the countdown asked for" : "refused");
+		}
+		break;
+	case UI_LOBBY_BUTTON_SETTINGS_HALO2:
+		screens_halo2_lobby_stop_or_restart_countdown();
+		break;
+	}
+}
+
+/* K c_session_lobby_screen::on_event (@retail 0x250b1e), then the base
+screen's for the focused button (K c_menu_push_button::on_event @retail
+0x2540e8: A chooses it). A or Start during the countdown asks for a second
+less; B or Back: the leader stops a countdown. (Ours: no team selector,
+no results, no leaving the lobby from here yet; the party's free slots
+and a second player's sign-in wait for the player slots) */
+static boolean screens_halo2_lobby_on_event(
+	struct ui_widget_halo2 *focus,
+	long button)
+{
+	if (network_halo2_lobby_menu_state() == _network_halo2_session_menu_none)
+		return TRUE;
+	switch (button)
+	{
+	case _ui_halo2_button_a:
+	case _ui_halo2_button_start:
+		if (network_halo2_lobby_is_counting_down_starting_or_playing())
+		{
+			if (network_halo2_lobby_start_countdown())
+				platform_log("halo2 engine: lobby start: a second less asked for");
+		}
+		break;
+	case _ui_halo2_button_b:
+	case _ui_halo2_button_back:
+		if (network_halo2_lobby_is_leader() && network_halo2_lobby_is_counting_down_starting_or_playing())
+			screens_halo2_lobby_stop_or_restart_countdown();
+		return TRUE;
+	}
+	/* the base screen: the focused button */
+	if (button == _ui_halo2_button_a && focus && focus->type == _ui_widget_halo2_button)
+	{
+		screens_halo2_lobby_handle_choice(focus->button_index);
+		return TRUE;
+	}
+	return button == _ui_halo2_button_start;
+}
+
+/* K c_session_lobby_screen::update_countdown (@retail 0x250a8b): the count
+the lobby shows; the leader stops the timer when the lobby can't start.
+(Ours: the count logged where K plays the countdown sound) */
+static void screens_halo2_lobby_update(
+	struct ui_screen_halo2 *screen)
+{
+	long status;
+
+	if (network_halo2_lobby_is_counting_down_starting_or_playing())
+	{
+		long previous = screen->countdown_seconds;
+
+		screen->countdown_seconds = network_halo2_lobby_countdown_seconds();
+		if (screen->countdown_seconds != previous)
+			platform_log("halo2 engine: lobby shows %ld", screen->countdown_seconds);
+	}
+	else
+		screen->countdown_seconds = NONE;
+	if (network_halo2_lobby_is_leader())
+	{
+		status = network_halo2_lobby_status();
+		if (status != _network_halo2_lobby_status_loading_map && (status <= _network_halo2_lobby_status_waiting_for_leader ||
+			status > _network_halo2_lobby_status_counting_down))
+			screens_halo2_lobby_stop_or_restart_countdown();
+	}
+}
+
+/* K session_lobby_update_screen (@retail 0x199b08) and
+session_lobby_sync_menu, the lobby's part: a party in its lobby opens the
+lobby's screen in the menu window for every controller, from any menu
+outside the lobby and the game. (Ours: the session's one local player
+counts as a local player; the path through the main menu, System Link and
+the squad browser is not here yet, so the lobby opens over Press Start) */
+static void screens_halo2_session_lobby_update_screen(
+	void)
+{
+	struct ui_window_halo2 *window = &screens_halo2_globals.windows[_ui_window_halo2_menu];
+	long focused = window->next ? window->next->screen_id : screens_halo2_focused_screen_id();
+
+	if (network_halo2_lobby_menu_state() == _network_halo2_session_menu_lobby && focused != _screen_halo2_lobby)
+	{
+		struct ui_screen_halo2 *screen = screens_halo2_screen_new(_screen_kind_halo2_lobby, _screen_halo2_lobby,
+			_ui_window_halo2_menu, 0xFFFF);
+
+		if (screen)
+		{
+			screens_halo2_set_next(screen, FALSE);
+			platform_log("halo2 engine: the lobby opens");
+		}
+	}
+	if (window->current && window->current->kind == _screen_kind_halo2_lobby)
+		screens_halo2_lobby_update(window->current);
+}
+
 /* K c_widget::on_event: the focused widget, then its parents (K
 c_menu_push_button::on_event, c_press_start_screen::on_event,
 c_ui_screen::on_event) */
@@ -1853,6 +2030,8 @@ static boolean screens_halo2_widget_on_event(
 	long button,
 	long controller_index)
 {
+	if (widget && widget->screen->kind == _screen_kind_halo2_lobby)
+		return (widget->screen->user_flags & (1 << controller_index)) && screens_halo2_lobby_on_event(widget, button);
 	for (; widget; widget = widget->parent)
 	{
 		if (!(widget->screen->user_flags & (1 << controller_index)))
@@ -2381,6 +2560,8 @@ void screens_halo2_update(
 	screens_halo2_window_update(&screens_halo2_globals.windows[_ui_window_halo2_submenu]);
 	if (screens_halo2_globals.main_menu && !screens_halo2_window_in_use(_ui_window_halo2_menu))
 		screens_halo2_open_initial_screen();
+	if (screens_halo2_globals.main_menu)
+		screens_halo2_session_lobby_update_screen();
 }
 
 /* K window_manager_dispatch_controller_event: a press offered to the
