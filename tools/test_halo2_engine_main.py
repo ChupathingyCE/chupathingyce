@@ -81,7 +81,14 @@ def test_engine_run(tmp_path, name, mode, scenario):
     text = "\n".join(lines)
     assert result.returncode == 0, text or result.stderr[-2000:]
     assert "FAILED" not in text, text
-    assert re.search(r"game state at 82d47000, the game's globals at 82d4828c, checksum [0-9a-f]{8}", text), text
+    assert re.search(r"game state at 82d47000, the game's globals at 82d4828c, checksum [0-9a-f]{8}, (\d+) bytes taken", text), text
+    # (the rows filled so far, in the Xbox's order: the header 0x1288, the
+    # allocator 4, the game's globals 0x1200, random 8 (row 3), game time
+    # 0x24 (17), allegiance 0xE4 (18), players 0x2210 and 0x130 (19), player
+    # control 0x264 (20), hints 0x6C8 (21), the match 0xC9C (22), physics
+    # 0x1C (25))
+    taken = int(re.search(r"(\d+) bytes taken", text).group(1))
+    assert taken == 0x1288 + 4 + 0x1200 + 8 + 0xE4 + 0x2210 + 0x130 + 0x264 + 0x6C8 + 0xC9C + 0x24 + 0x1C, text
     loaded = re.search(rf"{re.escape(name)} loaded \((.*)\), mode (\d+), (\d+) tags, section 0 of (\d+), tags at 80061000",
                        text)
     assert loaded, text

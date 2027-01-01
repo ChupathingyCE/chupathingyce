@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/physical_memory_map_halo2.h"
 #include "cache/cache_files_halo2.h"
 #include "saved games/game_state_halo2.h"
+#include "memory/data_halo2.h"
 #include "main/main_halo2.h"
 
 #include <stdarg.h>
@@ -158,7 +159,7 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "transport_layer_create" },
 	{ "(empty)" },
 	{ "static_memory_pool" },
-	{ "random_initialize" },
+	{ "random_initialize", main_halo2_random_initialize },
 	{ "network_create_subsystems" },
 	{ "(empty)" },
 	{ "(empty)" },
@@ -175,14 +176,14 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 		main_halo2_game_state_map_begin, NULL, main_halo2_game_state_bsp_begin },
 	{ "game_time_globals_allocate", main_halo2_game_time_allocate, NULL,
 		main_halo2_game_time_initialize, main_halo2_game_time_stop },
-	{ "game_allegiance_globals_allocate" },
-	{ "players_allocate_state" },
-	{ "player_control_allocate_globals" },
-	{ "player_hint_state_initialize" },
-	{ "game_engine_state_allocate" },
+	{ "game_allegiance_globals_allocate", main_halo2_game_allegiance_globals_allocate },
+	{ "players_allocate_state", main_halo2_players_allocate_state, main_halo2_storage_dispose },
+	{ "player_control_allocate_globals", main_halo2_player_control_allocate_globals },
+	{ "player_hint_state_initialize", main_halo2_player_hint_state_initialize },
+	{ "game_engine_state_allocate", main_halo2_game_engine_state_allocate },
 	{ "simulation_initialize" },
 	{ "level_wind" },
-	{ "physics_globals_initialize" },
+	{ "physics_globals_initialize", main_halo2_physics_globals_initialize },
 	{ "(empty)" },
 	{ "objects_system_create" },
 	{ "object_carrier_list_initialize" },
@@ -586,8 +587,9 @@ boolean main_halo2_run_from_environment(
 		main_halo2_title_leave();
 		return TRUE;
 	}
-	main_halo2_log("halo2 engine: game state at %08x, the game's globals at %08x, checksum %08lx",
-		xbox_address(game_state_halo2_base()), xbox_address(main_halo2_game), (unsigned long)game_state_halo2_checksum());
+	main_halo2_log("halo2 engine: game state at %08x, the game's globals at %08x, checksum %08lx, %ld bytes taken",
+		xbox_address(game_state_halo2_base()), xbox_address(main_halo2_game), (unsigned long)game_state_halo2_checksum(),
+		game_state_halo2_cpu_used());
 	main_halo2_game_options_set_defaults(&options, MAIN_HALO2_DEFAULT_REFRESH_RATE);
 	strncpy(options.map_path, map_file, sizeof(options.map_path) - 1);
 	/* (the mode from the map's type, K e_map_type, as the Xbox's menus pick

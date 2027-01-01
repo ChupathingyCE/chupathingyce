@@ -1175,6 +1175,7 @@ source/main/debug_keys.c                                            decomp      
 source/main/halt_facts.c                                            decomp            game
 source/main/main.c                                                  decomp            game
 source/main/main_halo2.c                                            halo2/main        game
+source/main/main_halo2_storage.c                                    halo2/main        game
 source/main/restricted_beta.c                                       decomp            game
 source/math/geometry.c                                              decomp            game
 source/math/integer_math.c                                          decomp            game
@@ -1190,6 +1191,7 @@ source/memory/byte_swapping.c                                       decomp      
 source/memory/circular_queue.c                                      decomp            game            console-keep-asserts
 source/memory/crc.c                                                 decomp            game            console-keep-asserts
 source/memory/data.c                                                decomp            game            console-keep-asserts
+source/memory/data_halo2.c                                          halo2/memory      game
 source/memory/data_compress.c                                       decomp            game            console-keep-asserts
 source/memory/data_encoding.c                                       decomp            game            console-keep-asserts
 source/memory/data_packet_groups.c                                  decomp            game            console-keep-asserts

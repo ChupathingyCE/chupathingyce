@@ -72,6 +72,9 @@ void game_state_halo2_release_storage(void);
 again, as after every load; and read, for the tests. Never called through */
 void game_state_halo2_allocator_after_load(void);
 unsigned long game_state_halo2_allocator_word(void);
+/* the allocator's block (K g_game_state_allocator): a data array keeps its
+address, as the Xbox's does */
+void *game_state_halo2_allocator(void);
 boolean game_state_halo2_initialized(void);
 
 /* the block, its header, and what is taken of it */

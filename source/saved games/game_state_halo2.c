@@ -103,6 +103,12 @@ void game_state_halo2_allocator_after_load(
 		*(unsigned int *)game_state_halo2_globals.allocator = (unsigned int)GAME_STATE_HALO2_ALLOCATOR_TABLE;
 }
 
+void *game_state_halo2_allocator(
+	void)
+{
+	return game_state_halo2_globals.allocator;
+}
+
 unsigned long game_state_halo2_allocator_word(
 	void)
 {
