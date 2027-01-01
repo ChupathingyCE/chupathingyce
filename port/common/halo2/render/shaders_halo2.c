@@ -192,6 +192,9 @@ enum
 	/* (over engine texture 15, the second: the fog plane's distance and
 	depth, rows -82 and -83) */
 	SHADER_MCC_HALO2_SOURCE_FOG_PLANE,
+	/* (a lightmap pass's environment cube map, with the bump map and the
+	lightmap: the reflection vector, shaders_mcc_halo2_template_programs) */
+	SHADER_MCC_HALO2_SOURCE_ENVIRONMENT,
 	/* the registers our program reads its streams in */
 	SHADER_MCC_HALO2_REGISTER_POSITION = 0,
 	SHADER_MCC_HALO2_REGISTER_TEXCOORD = 1,
@@ -275,6 +278,7 @@ struct shader_mcc_halo2_operand
 	unsigned char mux; /* 1 temporary, 2 input, 3 constant */
 	unsigned char index;
 	unsigned char swizzle; /* two bits a component, x first */
+	unsigned char negate;
 };
 
 #define MCC_XYZW 0x1B
@@ -299,9 +303,11 @@ static void shaders_mcc_halo2_instruction(
 	boolean last)
 {
 	out[0] = 0;
-	out[1] = (ilu << 25) | (mac << 21) | ((unsigned long)((constant + 96) & 0xFF) << 13) | ((unsigned long)input << 9) | a.swizzle;
-	out[2] = ((unsigned long)a.index << 28) | ((unsigned long)a.mux << 26) | ((unsigned long)b.swizzle << 17) |
-		((unsigned long)b.index << 13) | ((unsigned long)b.mux << 11) | ((unsigned long)c.swizzle << 2) | ((unsigned long)c.index >> 2);
+	out[1] = (ilu << 25) | (mac << 21) | ((unsigned long)((constant + 96) & 0xFF) << 13) | ((unsigned long)input << 9) |
+		((unsigned long)(a.negate & 1) << 8) | a.swizzle;
+	out[2] = ((unsigned long)a.index << 28) | ((unsigned long)a.mux << 26) | ((unsigned long)(b.negate & 1) << 25) |
+		((unsigned long)b.swizzle << 17) | ((unsigned long)b.index << 13) | ((unsigned long)b.mux << 11) |
+		((unsigned long)(c.negate & 1) << 10) | ((unsigned long)c.swizzle << 2) | ((unsigned long)c.index >> 2);
 	out[3] = ((unsigned long)(c.index & 3) << 30) | ((unsigned long)c.mux << 28) | (mac_mask << 24) | (temporary << 20) |
 		(ilu_mask << 16) | (output_mask << 12) | (output_mask ? 1UL << 11 : 0) | (output_address << 3) | (last ? 1 : 0);
 }
@@ -597,7 +603,8 @@ static DWORD shaders_mcc_halo2_handle(
 	Its length is the light's directionality, so nothing is normalized:
 	N.L - L.z by the pixel program is the Xbox's directionality *
 	(N.L - L.z) for a unit L. Without the stream, (0.5, 0.5, 0.5): no bump */
-	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4) && !memchr(sources, SHADER_MCC_HALO2_SOURCE_DYNAMIC, 4))
+	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4) && !memchr(sources, SHADER_MCC_HALO2_SOURCE_DYNAMIC, 4) &&
+		!memchr(sources, SHADER_MCC_HALO2_SOURCE_ENVIRONMENT, 4))
 	{
 		struct shader_mcc_halo2_operand incident = { 2, 0, MCC_XYZW }, axis = { 2, 0, MCC_XYZW };
 		struct shader_mcc_halo2_operand const r5 = { 1, 5, MCC_XYZW };
@@ -629,6 +636,100 @@ static DWORD shaders_mcc_halo2_handle(
 		else
 			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, half, none, none, 0, -91, 0, 7, 0, 0xE, 4, FALSE);
 		at += 4;
+	}
+	/* (ours) the environment, as the Xbox's lightmap_perpixel_env program
+	does it (read off the Xbox map's program as math; written here as our
+	NV2A instructions): with L the incident stream (the vertex's frame),
+	E = the camera's place (c[-89]) - the position, N, B, T the vertex's
+	axes in the world (a vertex that follows one node turned by its rows):
+	- oD1.w = |L| (the light's directionality), oD1.xyz = (L/|L|) in the
+	  frame's axes (tangent, binormal, normal) * 0.5 + 0.5;
+	- oD0.xyz = the camera's backward axis (c[-90]) in the same axes * 0.5 +
+	  0.5 (the Xbox's eye vector, one for the view);
+	- the cube stage's coordinate, the reflection: 2 (N.E) N - E (c[-90].w
+	  is Kirk's 2) */
+	{
+		long environment = NONE;
+
+		for (index = 0; index < 4; index++)
+			if (sources[index] == SHADER_MCC_HALO2_SOURCE_ENVIRONMENT)
+				environment = index;
+		if (environment != NONE)
+		{
+			static unsigned char const axes[3] = { SHADER_MCC_HALO2_REGISTER_TANGENT, SHADER_MCC_HALO2_REGISTER_BINORMAL,
+				SHADER_MCC_HALO2_REGISTER_NORMAL };
+			/* the world axes: r10 T, r6 B, r5 N */
+			static unsigned char const world_axes[3] = { 10, 6, 5 };
+			struct shader_mcc_halo2_operand const r4 = { 1, 4, MCC_XYZW }, r4w = { 1, 4, MCC_WWWW };
+			struct shader_mcc_halo2_operand const r5 = { 1, 5, MCC_XYZW }, r7 = { 1, 7, MCC_XYZW }, r7w = { 1, 7, MCC_WWWW };
+			struct shader_mcc_halo2_operand const r11 = { 1, 11, MCC_XYZW }, r11_negated = { 1, 11, MCC_XYZW, 1 };
+			struct shader_mcc_halo2_operand world_negated = world;
+			struct shader_mcc_halo2_operand axis = { 2, 0, MCC_XYZW }, incident = { 2, 0, MCC_XYZW };
+			struct shader_mcc_halo2_operand half = { 3, 0, MCC_WWWW }, two = { 3, 0, MCC_WWWW };
+			long row;
+
+			world_negated.negate = 1;
+			/* r4.w = L.L; r7.w = 1/|L|; r4.xyz = L/|L|; oD1.w = L.L/|L| */
+			shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, incident, incident, none, SHADER_MCC_HALO2_REGISTER_INCIDENT, 0, 0x1, 4,
+				0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 0, 4 /* rsq */, none, none, r4w, 0, 0, 0, 7, 0x1, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, incident, r7w, none, SHADER_MCC_HALO2_REGISTER_INCIDENT, 0, 0xE, 4, 0, 0, 0,
+				FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, r4w, r7w, none, 0, 0, 0, 7, 0, 0x1, 4, FALSE);
+			at += 4;
+			/* the axes in the world */
+			for (index = 0; index < 3; index++)
+			{
+				axis.index = 0;
+				if (vertex_kind == _vertex_kind_halo2_follows_one_node)
+				{
+					for (row = 0; row < 3; row++)
+					{
+						shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, axis, constant, none, axes[index], VERTEX_CONSTANT_HALO2_NODES + row,
+							8 >> row, world_axes[index], 0, 0, 0, FALSE);
+						at += 4;
+					}
+				}
+				else
+				{
+					shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, axis, none, none, axes[index], 0, 0xE, world_axes[index], 0, 0, 0,
+						FALSE);
+					at += 4;
+				}
+			}
+			/* r11 = E = c[-89] - the position */
+			shaders_mcc_halo2_instruction(at, 3 /* add */, 0, constant, none, world_negated, world.mux == 2 ? SHADER_MCC_HALO2_REGISTER_POSITION : 0,
+				-89, 0xE, 11, 0, 0, 0, FALSE);
+			at += 4;
+			/* r7.w = N.E; r7.xyz = N * N.E; oT = r7 * 2 - E */
+			shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, r5, r11, none, 0, 0, 0x1, 7, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, r5, r7w, none, 0, 0, 0xE, 7, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r7, two, r11_negated, 0, -90, 0, 7, 0, 0xE, 9 + environment, FALSE);
+			at += 4;
+			/* oD0.xyz = (c[-90].T, c[-90].B, c[-90].N) * 0.5 + 0.5 */
+			for (index = 0; index < 3; index++)
+			{
+				struct shader_mcc_halo2_operand world_axis = { 1, world_axes[index], MCC_XYZW };
+
+				shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, world_axis, constant, none, 0, -90, 8 >> index, 7, 0, 0, 0, FALSE);
+				at += 4;
+			}
+			shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r7, half, half, 0, -91, 0, 7, 0, 0xE, 3, FALSE);
+			at += 4;
+			/* oD1.xyz = (L.T, L.B, L.N) * 0.5 + 0.5, in the vertex's own axes */
+			for (index = 0; index < 3; index++)
+			{
+				shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, r4, axis, none, axes[index], 0, 8 >> index, 7, 0, 0, 0, FALSE);
+				at += 4;
+			}
+			shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r7, half, half, 0, -91, 0, 7, 0, 0xE, 4, FALSE);
+			at += 4;
+		}
 	}
 	/* (ours) the dynamic light: the directions toward the primary and
 	secondary lights (SHADER_MCC_HALO2_CONSTANT_LIGHT, world space) in the
@@ -876,6 +977,380 @@ static void shaders_mcc_halo2_fog_constants(
 		mask = kind == 6 ? 0xFF000000UL : 0x00FFFFFFUL;
 		out = constant & 1 ? &program->PSConstant1[pixel_stage] : &program->PSConstant0[pixel_stage];
 		*out = (*out & ~mask) | (value & mask);
+	}
+}
+
+/* (ours) MCC's passes that the Xbox draws with a template's own combiner:
+the environment term of the lightmap passes and the self-illumination of
+the last mode before the lights (K _render_mode_last_before_lights). MCC's
+passes are Direct3D 11 bytecode (never read), so each program here is the
+Xbox pass's combiner for that template (as the Xbox map builds it from the
+template's parts), read as math and built from named registers, with the
+Xbox part's own constants; the shader's values come from MCC's pass, its
+fixed value and input targets matched one by one with the Xbox pass's
+(the same values in the same order; MCC names its constants, where the
+Xbox names a stage's). Each builder says its math */
+#define MCC_PS_T(n) (8 + (n))
+#define MCC_PS_V1 0x5
+#define MCC_PS_EXPAND 0x40
+#define MCC_PS_HALF_BIAS 0x80
+#define MCC_PS_SIGNED 0xC0
+#define MCC_PS_SIGNED_NEGATE 0xE0
+#define MCC_PS_AB_DOT 0x2000
+#define MCC_PS_CD_DOT 0x1000
+#define MCC_PS_TIMES_TWO 0x10000
+#define MCC_PS_FINAL_STAGE 8
+
+enum
+{
+	/* a target's channels (K's: red, green, blue, alpha, the color) */
+	MCC_CHANNEL_RED = 0,
+	MCC_CHANNEL_GREEN = 1,
+	MCC_CHANNEL_ALPHA = 3,
+	MCC_CHANNEL_COLOR = 4,
+	/* MCC's kinds (a target's high four bits) */
+	MCC_KIND_X = 0,
+	MCC_KIND_Z = 2,
+	MCC_KIND_ALPHA = 6,
+	MCC_KIND_COLOR = 8,
+};
+
+struct shader_mcc_halo2_template_constant
+{
+	unsigned char mcc_constant; /* the target's low four bits */
+	unsigned char mcc_kind;     /* its high four bits */
+	unsigned char stage;        /* MCC_PS_FINAL_STAGE: the final combiner's */
+	unsigned char second;       /* the stage's C1 */
+	unsigned char channel;
+};
+
+struct shader_mcc_halo2_template_program
+{
+	char const *template_name;
+	long mode;
+	boolean (*build)(unsigned char const sources[4], D3DPIXELSHADERDEF *program);
+	long constant_count;
+	struct shader_mcc_halo2_template_constant constants[10];
+};
+
+/* tex_bump_env_combined's lightmap pass (the Xbox's lightmap_perpixel_env
+program, pass e1bd0048; Ascension's panels_vertical_outdoor), t0 the
+albedo, t1 the environment cube, t2 the bump map, t3 the lightmap, v0 the
+eye and v1 the light's direction (its directionality in the alpha) from
+the vertex program; N = expand(t2), L = expand(v1), E = expand(v0):
+- stage 0: r0 = N.L, t2 = N.E; r0.a = L.z, t1.a = expand(v1.a) * t0.a;
+- stage 1: r1 = L.E; v1.a = v1.a * N.L - v1.a * L.z (the bump's term);
+- stage 2: v0 = N.E * C0 + (1 - N.E) * C1 (perpendicular and parallel
+  colors); r1.a = 2 (N.L N.E - L.E / 2) (the reflected light . E);
+- stage 3: r0 = lightmap + lightmap * v1.a (the diffuse bump);
+  r0.a = N.E * C0.a + (1 - N.E) * C1.a (the environment's brightness);
+- stage 4: r1 = r0 . C1.a (C1.a the part's 0.75), v0 = v0 * t1 (the
+  environment's color); v1.a = r1.a^2, t1.a = C0.a * t1.a;
+- stage 5: r0 = 2 r0 t0, t3 = 2 C0 t3 (the specular color); r1.a = v1.a^2;
+- stage 6: v1 = 0, r1.a = 0 (this template's specular is off);
+- stage 7: v1 = 2 r1.a v1; v0.a = 2 r1.b t0.a (the environment's mask,
+  by the light);
+- the final combiner: v0 * (v0.a r0.a) + v1 + r0, clamped; alpha 0.
+FALSE unless the stages are the template's (albedo, cube, bump, lightmap) */
+static boolean shaders_mcc_halo2_environment_combined_program(
+	unsigned char const sources[4],
+	D3DPIXELSHADERDEF *program)
+{
+	if (sources[0] != SHADER_MCC_HALO2_SOURCE_TEXCOORD || sources[1] != SHADER_MCC_HALO2_SOURCE_ENVIRONMENT ||
+		sources[2] != SHADER_MCC_HALO2_SOURCE_BUMP || sources[3] != SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
+	{
+		return FALSE;
+	}
+	/* project2d, cube map, project2d, project2d */
+	program->PSTextureModes = 1UL | (3UL << 5) | (1UL << 10) | (1UL << 15);
+	program->PSRGBInputs[0] = MCC_PS_INPUTS(MCC_PS_EXPAND | MCC_PS_T(2), MCC_PS_EXPAND | MCC_PS_V1, MCC_PS_EXPAND | MCC_PS_T(2),
+		MCC_PS_EXPAND | MCC_PS_V0);
+	program->PSRGBOutputs[0] = MCC_PS_AB_DOT | MCC_PS_CD_DOT | MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_T(2), 0);
+	program->PSAlphaInputs[0] = MCC_PS_INPUTS(MCC_PS_EXPAND | MCC_PS_V1, MCC_PS_INVERT | MCC_PS_ZERO,
+		MCC_PS_EXPAND | MCC_PS_ALPHA | MCC_PS_V1, MCC_PS_ALPHA | MCC_PS_T(0));
+	program->PSAlphaOutputs[0] = MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_T(1), 0);
+	program->PSRGBInputs[1] = MCC_PS_INPUTS(MCC_PS_EXPAND | MCC_PS_V1, MCC_PS_EXPAND | MCC_PS_V0, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSRGBOutputs[1] = MCC_PS_AB_DOT | MCC_PS_OUTPUTS(MCC_PS_R1, 0, 0);
+	program->PSAlphaInputs[1] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_V1, MCC_PS_SIGNED | MCC_PS_R0,
+		MCC_PS_SIGNED_NEGATE | MCC_PS_ALPHA | MCC_PS_V1, MCC_PS_SIGNED | MCC_PS_ALPHA | MCC_PS_R0);
+	program->PSAlphaOutputs[1] = MCC_PS_OUTPUTS(0, 0, MCC_PS_V1);
+	program->PSRGBInputs[2] = MCC_PS_INPUTS(MCC_PS_T(2), MCC_PS_C0, MCC_PS_INVERT | MCC_PS_T(2), MCC_PS_C1);
+	program->PSRGBOutputs[2] = MCC_PS_OUTPUTS(0, 0, MCC_PS_V0);
+	program->PSAlphaInputs[2] = MCC_PS_INPUTS(MCC_PS_SIGNED | MCC_PS_R0, MCC_PS_SIGNED | MCC_PS_T(2), MCC_PS_HALF_BIAS | MCC_PS_ZERO,
+		MCC_PS_SIGNED | MCC_PS_R1);
+	program->PSAlphaOutputs[2] = MCC_PS_TIMES_TWO | MCC_PS_OUTPUTS(0, 0, MCC_PS_R1);
+	program->PSRGBInputs[3] = MCC_PS_INPUTS(MCC_PS_T(3), MCC_PS_INVERT | MCC_PS_ZERO, MCC_PS_T(3), MCC_PS_SIGNED | MCC_PS_ALPHA | MCC_PS_V1);
+	program->PSRGBOutputs[3] = MCC_PS_OUTPUTS(0, 0, MCC_PS_R0);
+	program->PSAlphaInputs[3] = MCC_PS_INPUTS(MCC_PS_T(2), MCC_PS_ALPHA | MCC_PS_C0, MCC_PS_INVERT | MCC_PS_T(2), MCC_PS_ALPHA | MCC_PS_C1);
+	program->PSAlphaOutputs[3] = MCC_PS_OUTPUTS(0, 0, MCC_PS_R0);
+	program->PSRGBInputs[4] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_ALPHA | MCC_PS_C1, MCC_PS_V0, MCC_PS_T(1));
+	program->PSRGBOutputs[4] = MCC_PS_AB_DOT | MCC_PS_OUTPUTS(MCC_PS_R1, MCC_PS_V0, 0);
+	program->PSAlphaInputs[4] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_R1, MCC_PS_ALPHA | MCC_PS_R1, MCC_PS_ALPHA | MCC_PS_C0,
+		MCC_PS_ALPHA | MCC_PS_T(1));
+	program->PSAlphaOutputs[4] = MCC_PS_OUTPUTS(MCC_PS_V1, MCC_PS_T(1), 0);
+	program->PSConstant1[4] = 0xC0000000UL; /* (the part's) */
+	program->PSRGBInputs[5] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_T(0), MCC_PS_C0, MCC_PS_T(3));
+	program->PSRGBOutputs[5] = MCC_PS_TIMES_TWO | MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_T(3), 0);
+	program->PSAlphaInputs[5] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_V1, MCC_PS_ALPHA | MCC_PS_V1, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSAlphaOutputs[5] = MCC_PS_OUTPUTS(MCC_PS_R1, 0, 0);
+	program->PSRGBInputs[6] = MCC_PS_INPUTS(MCC_PS_SIGNED | MCC_PS_ZERO, MCC_PS_INVERT | MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSRGBOutputs[6] = MCC_PS_OUTPUTS(MCC_PS_V1, 0, 0);
+	program->PSAlphaInputs[6] = MCC_PS_INPUTS(MCC_PS_SIGNED | MCC_PS_ZERO, MCC_PS_INVERT | MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSAlphaOutputs[6] = MCC_PS_OUTPUTS(MCC_PS_R1, 0, 0);
+	program->PSRGBInputs[7] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_R1, MCC_PS_V1, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSRGBOutputs[7] = MCC_PS_TIMES_TWO | MCC_PS_OUTPUTS(MCC_PS_V1, 0, 0);
+	program->PSAlphaInputs[7] = MCC_PS_INPUTS(MCC_PS_R1, MCC_PS_ALPHA | MCC_PS_T(0), MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSAlphaOutputs[7] = MCC_PS_TIMES_TWO | MCC_PS_OUTPUTS(MCC_PS_V0, 0, 0);
+	program->PSCombinerCount = 8 | 0x100 | 0x1000 | 0x10000;
+	/* A v0, B the EF product, C 0, D v1 + r0; E v0.a, F r0.a, G 0 (the sum clamped) */
+	program->PSFinalCombinerInputsABCD = MCC_PS_INPUTS(MCC_PS_V0, MCC_PS_EF, MCC_PS_ZERO, 0x0E);
+	program->PSFinalCombinerInputsEFG = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_V0, MCC_PS_ALPHA | MCC_PS_R0, MCC_PS_ZERO, 0x80);
+	return TRUE;
+}
+
+/* tex_bump_illum and tex_bump_env_illum's self-illumination (the Xbox's
+stencil_emissive pass e3db0266; Lockout's trim_lights, grav_pad), t0 the
+self-illumination map:
+- stage 0: r0 = t0 * C0 (the color);
+- stage 1: r1 = r0 . r0;
+- the final combiner: r0, alpha r1.b */
+static boolean shaders_mcc_halo2_illum_program(
+	unsigned char const sources[4],
+	D3DPIXELSHADERDEF *program)
+{
+	if (sources[0] != SHADER_MCC_HALO2_SOURCE_TEXCOORD)
+		return FALSE;
+	program->PSTextureModes = 1UL;
+	program->PSRGBInputs[0] = MCC_PS_INPUTS(MCC_PS_T(0), MCC_PS_C0, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSRGBOutputs[0] = MCC_PS_OUTPUTS(MCC_PS_R0, 0, 0);
+	program->PSRGBInputs[1] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_R0, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSRGBOutputs[1] = MCC_PS_AB_DOT | MCC_PS_OUTPUTS(MCC_PS_R1, 0, 0);
+	program->PSCombinerCount = 2 | 0x100 | 0x1000 | 0x10000;
+	program->PSFinalCombinerInputsABCD = MCC_PS_INPUTS(MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_R0);
+	program->PSFinalCombinerInputsEFG = MCC_PS_INPUTS(MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_R1, 0x80);
+	return TRUE;
+}
+
+/* tex_bump_illum_3_channel's (the Xbox's pass e6a80533; Ascension's
+light_05_white), t0 the map, its red, green and blue each a channel of
+light:
+- stage 0: r0 = C0 . t0, r1 = C1 . t0 (the red and green channels, C0 and
+  C1 the masks); r0.a = t0.b;
+- stage 1: r0 = r0 * C0 + r1 * C1 (the first two channels' colors);
+- the final combiner: t0.b * (C0 * C0.a) + r0 (the third's color, the
+  final combiner's C0), clamped; alpha 1 */
+static boolean shaders_mcc_halo2_illum_3_channel_program(
+	unsigned char const sources[4],
+	D3DPIXELSHADERDEF *program)
+{
+	if (sources[0] != SHADER_MCC_HALO2_SOURCE_TEXCOORD)
+		return FALSE;
+	program->PSTextureModes = 1UL;
+	program->PSRGBInputs[0] = MCC_PS_INPUTS(MCC_PS_C0, MCC_PS_T(0), MCC_PS_C1, MCC_PS_T(0));
+	program->PSRGBOutputs[0] = MCC_PS_AB_DOT | MCC_PS_CD_DOT | MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_R1, 0);
+	program->PSAlphaInputs[0] = MCC_PS_INPUTS(MCC_PS_T(0), MCC_PS_INVERT | MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSAlphaOutputs[0] = MCC_PS_OUTPUTS(MCC_PS_R0, 0, 0);
+	program->PSRGBInputs[1] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_C0, MCC_PS_R1, MCC_PS_C1);
+	program->PSRGBOutputs[1] = MCC_PS_OUTPUTS(0, 0, MCC_PS_R0);
+	program->PSCombinerCount = 2 | 0x100 | 0x1000 | 0x10000;
+	program->PSFinalCombinerInputsABCD = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_R0, MCC_PS_EF, MCC_PS_ZERO, MCC_PS_R0);
+	program->PSFinalCombinerInputsEFG = MCC_PS_INPUTS(MCC_PS_C0, MCC_PS_ALPHA | MCC_PS_C0, MCC_PS_INVERT | MCC_PS_ZERO, 0x80);
+	return TRUE;
+}
+
+/* tex_bump_env_illum_3_channel_occlusion_combined's (the Xbox's pass
+f2fa1175; Ascension's panel_window), t0 the three channels' map, t1 the
+occlusion map (its red, green and blue each a lerp):
+- stages 0 to 2: v0 = t0.r * A + t0.g * B + t0.b * C0.a * C (the colors),
+  as the 3-channel program;
+- stage 3: r0 = t1.r, r1 = t1.g (the part's masks); r0.a = t1.b;
+- stages 4 to 6: r0 = lerp(C1, C0, t1.r), r1 = lerp(C1, C0, t1.g),
+  v1 = lerp(C1, C0, t1.b) (C1 the part's white);
+- stage 7: r0 = r0 * r1, v0 = v0 * v1;
+- the final combiner: v0 * r0; alpha 1 */
+static boolean shaders_mcc_halo2_illum_3_channel_occlusion_program(
+	unsigned char const sources[4],
+	D3DPIXELSHADERDEF *program)
+{
+	long stage;
+
+	if (sources[0] != SHADER_MCC_HALO2_SOURCE_TEXCOORD || sources[1] != SHADER_MCC_HALO2_SOURCE_TEXCOORD)
+		return FALSE;
+	program->PSTextureModes = 1UL | (1UL << 5);
+	program->PSRGBInputs[0] = MCC_PS_INPUTS(MCC_PS_C0, MCC_PS_T(0), MCC_PS_C1, MCC_PS_T(0));
+	program->PSRGBOutputs[0] = MCC_PS_AB_DOT | MCC_PS_CD_DOT | MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_R1, 0);
+	program->PSAlphaInputs[0] = MCC_PS_INPUTS(MCC_PS_T(0), MCC_PS_INVERT | MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSAlphaOutputs[0] = MCC_PS_OUTPUTS(MCC_PS_R0, 0, 0);
+	program->PSRGBInputs[1] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_C0, MCC_PS_R1, MCC_PS_C1);
+	program->PSRGBOutputs[1] = MCC_PS_OUTPUTS(0, 0, MCC_PS_R0);
+	program->PSAlphaInputs[1] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_R0, MCC_PS_ALPHA | MCC_PS_C0, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSAlphaOutputs[1] = MCC_PS_OUTPUTS(MCC_PS_R0, 0, 0);
+	program->PSRGBInputs[2] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_R0, MCC_PS_C0, MCC_PS_R0, MCC_PS_INVERT | MCC_PS_ZERO);
+	program->PSRGBOutputs[2] = MCC_PS_OUTPUTS(0, 0, MCC_PS_V0);
+	program->PSRGBInputs[3] = MCC_PS_INPUTS(MCC_PS_C0, MCC_PS_T(1), MCC_PS_C1, MCC_PS_T(1));
+	program->PSRGBOutputs[3] = MCC_PS_AB_DOT | MCC_PS_CD_DOT | MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_R1, 0);
+	program->PSAlphaInputs[3] = MCC_PS_INPUTS(MCC_PS_T(1), MCC_PS_INVERT | MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSAlphaOutputs[3] = MCC_PS_OUTPUTS(MCC_PS_R0, 0, 0);
+	program->PSConstant0[3] = 0x00FF0000UL; /* (the part's masks) */
+	program->PSConstant1[3] = 0x0000FF00UL;
+	program->PSRGBInputs[4] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_C0, MCC_PS_INVERT | MCC_PS_R0, MCC_PS_C1);
+	program->PSRGBOutputs[4] = MCC_PS_OUTPUTS(0, 0, MCC_PS_R0);
+	program->PSRGBInputs[5] = MCC_PS_INPUTS(MCC_PS_R1, MCC_PS_C0, MCC_PS_INVERT | MCC_PS_R1, MCC_PS_C1);
+	program->PSRGBOutputs[5] = MCC_PS_OUTPUTS(0, 0, MCC_PS_R1);
+	program->PSRGBInputs[6] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_R0, MCC_PS_C0, MCC_PS_INVERT | MCC_PS_ALPHA | MCC_PS_R0, MCC_PS_C1);
+	program->PSRGBOutputs[6] = MCC_PS_OUTPUTS(0, 0, MCC_PS_V1);
+	for (stage = 4; stage <= 6; stage++)
+		program->PSConstant1[stage] = 0x00FFFFFFUL; /* (the part's white) */
+	program->PSRGBInputs[7] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_R1, MCC_PS_V0, MCC_PS_V1);
+	program->PSRGBOutputs[7] = MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_V0, 0);
+	program->PSCombinerCount = 8 | 0x100 | 0x1000 | 0x10000;
+	program->PSFinalCombinerInputsABCD = MCC_PS_INPUTS(MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_ZERO, MCC_PS_EF);
+	program->PSFinalCombinerInputsEFG = MCC_PS_INPUTS(MCC_PS_V0, MCC_PS_R0, MCC_PS_INVERT | MCC_PS_ZERO, 0x80);
+	return TRUE;
+}
+
+static struct shader_mcc_halo2_template_program const shaders_mcc_halo2_template_programs[] =
+{
+	/* the Xbox's fixed colors 1 and 2 (perpendicular and parallel) to stage
+	2's C0 and C1, 3 and 4 (the environment's brightness) to stage 3's
+	alphas, 5 (the specular color) to stage 5's C0, the input 21 to stage
+	4's C0 alpha; MCC's constants 1, 2, 3, 4, 7 and 5 */
+	{ "\\tex_bump_env_combined", _render_mode_halo2_lightmap, shaders_mcc_halo2_environment_combined_program, 6,
+		{ { 1, MCC_KIND_COLOR, 2, 0, MCC_CHANNEL_COLOR }, { 2, MCC_KIND_COLOR, 2, 1, MCC_CHANNEL_COLOR },
+		{ 3, MCC_KIND_ALPHA, 3, 0, MCC_CHANNEL_ALPHA }, { 4, MCC_KIND_ALPHA, 3, 1, MCC_CHANNEL_ALPHA },
+		{ 7, MCC_KIND_COLOR, 5, 0, MCC_CHANNEL_COLOR }, { 5, MCC_KIND_ALPHA, 4, 0, MCC_CHANNEL_ALPHA } } },
+	/* the color to stage 0's C0; MCC's constant 1 */
+	{ "\\tex_bump_illum", _render_mode_halo2_last_before_lights, shaders_mcc_halo2_illum_program, 1,
+		{ { 1, MCC_KIND_COLOR, 0, 0, MCC_CHANNEL_COLOR } } },
+	{ "\\tex_bump_env_illum", _render_mode_halo2_last_before_lights, shaders_mcc_halo2_illum_program, 1,
+		{ { 1, MCC_KIND_COLOR, 0, 0, MCC_CHANNEL_COLOR } } },
+	/* the masks to stage 0's C0 red and C1 green, the first two colors to
+	stage 1's C0 and C1, the third to the final combiner's C0 with its
+	strength (MCC's alpha of 3) in that alpha; MCC's constants 1, 2, 3, 4, 5 */
+	{ "\\tex_bump_illum_3_channel", _render_mode_halo2_last_before_lights, shaders_mcc_halo2_illum_3_channel_program, 6,
+		{ { 1, MCC_KIND_X, 0, 0, MCC_CHANNEL_RED }, { 2, MCC_KIND_Z, 0, 1, MCC_CHANNEL_GREEN },
+		{ 3, MCC_KIND_COLOR, 1, 0, MCC_CHANNEL_COLOR }, { 4, MCC_KIND_COLOR, 1, 1, MCC_CHANNEL_COLOR },
+		{ 3, MCC_KIND_ALPHA, MCC_PS_FINAL_STAGE, 0, MCC_CHANNEL_ALPHA }, { 5, MCC_KIND_COLOR, MCC_PS_FINAL_STAGE, 0, MCC_CHANNEL_COLOR } } },
+	/* as the 3-channel one, the third color to stage 2's C0 and its
+	strength to stage 1's C0 alpha, then the occlusion's three colors to
+	stages 4, 5 and 6's C0; MCC's constants 1 to 5, 8, 10 and 11 */
+	{ "\\tex_bump_env_illum_3_channel_occlusion_combined", _render_mode_halo2_last_before_lights,
+		shaders_mcc_halo2_illum_3_channel_occlusion_program, 9,
+		{ { 1, MCC_KIND_X, 0, 0, MCC_CHANNEL_RED }, { 2, MCC_KIND_Z, 0, 1, MCC_CHANNEL_GREEN },
+		{ 3, MCC_KIND_COLOR, 1, 0, MCC_CHANNEL_COLOR }, { 3, MCC_KIND_ALPHA, 1, 0, MCC_CHANNEL_ALPHA },
+		{ 4, MCC_KIND_COLOR, 1, 1, MCC_CHANNEL_COLOR }, { 5, MCC_KIND_COLOR, 2, 0, MCC_CHANNEL_COLOR },
+		{ 8, MCC_KIND_COLOR, 4, 0, MCC_CHANNEL_COLOR }, { 10, MCC_KIND_COLOR, 5, 0, MCC_CHANNEL_COLOR },
+		{ 11, MCC_KIND_COLOR, 6, 0, MCC_CHANNEL_COLOR } } },
+};
+
+/* (debug, ours: HALO_H2_ENGINE_MCC_ENVIRONMENT=0 and
+HALO_H2_ENGINE_MCC_ILLUM=0 leave these programs out, to compare) */
+static boolean shaders_mcc_halo2_template_programs_enabled(
+	long mode)
+{
+	char const *value = getenv(mode == _render_mode_halo2_lightmap ? "HALO_H2_ENGINE_MCC_ENVIRONMENT" : "HALO_H2_ENGINE_MCC_ILLUM");
+
+	return !value || value[0] != '0';
+}
+
+/* the template's program for the mode, or NULL */
+static struct shader_mcc_halo2_template_program const *shaders_mcc_halo2_template_program(
+	long shader_tag_index,
+	long mode)
+{
+	char const *name = shaders_halo2_template_name(shader_tag_index);
+	size_t length = strlen(name);
+	long index;
+
+	if (!shaders_mcc_halo2_template_programs_enabled(mode))
+		return NULL;
+	for (index = 0; index < (long)(sizeof(shaders_mcc_halo2_template_programs) / sizeof(shaders_mcc_halo2_template_programs[0]));
+		index++)
+	{
+		char const *suffix = shaders_mcc_halo2_template_programs[index].template_name;
+		size_t suffix_length = strlen(suffix);
+
+		if (shaders_mcc_halo2_template_programs[index].mode == mode && length >= suffix_length &&
+			!strcmp(name + length - suffix_length, suffix))
+		{
+			return &shaders_mcc_halo2_template_programs[index];
+		}
+	}
+	return NULL;
+}
+
+/* the program's constants from MCC's pass: each fixed value and input
+target's MCC constant, by the template's table */
+static void shaders_mcc_halo2_template_constants(
+	struct shader_mcc_halo2_template_program const *template_program,
+	struct shader_pass_tables_halo2 const *tables,
+	struct shader_fixed_value_ranges_halo2 const *fixed,
+	struct material_shader_data_halo2 const *data,
+	struct shader_pass_contents_halo2 const *contents,
+	struct shader_pass_variant_halo2 const *variant,
+	struct shader_inputs_halo2 const *inputs,
+	D3DPIXELSHADERDEF *program)
+{
+	static unsigned long const masks[5] = { 0x00FF0000UL, 0x0000FF00UL, 0x000000FFUL, 0xFF000000UL, 0x00FFFFFFUL };
+	long pass;
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		long count = pass == 0 ? (fixed ? (long)SHADER_RANGE_HALO2_COUNT(fixed->pixel_color_range) : 0) :
+			(long)SHADER_RANGE_HALO2_COUNT(variant->input_pixel_color_range);
+		long index;
+
+		for (index = 0; index < count; index++)
+		{
+			struct shader_value_target_halo2 const *target = pass == 0 ?
+				TAG_BLOCK_HALO2_GET(&tables->fixed_value_targets, SHADER_RANGE_HALO2_FIRST(fixed->pixel_color_range) + index,
+					struct shader_value_target_halo2) :
+				TAG_BLOCK_HALO2_GET(&contents->input_targets, SHADER_RANGE_HALO2_FIRST(variant->input_pixel_color_range) + index,
+					struct shader_value_target_halo2);
+			unsigned long value = 0;
+			boolean have_value = FALSE;
+			long j, k;
+
+			if (!target)
+				continue;
+			for (j = 0; j < template_program->constant_count; j++)
+			{
+				struct shader_mcc_halo2_template_constant const *entry = &template_program->constants[j];
+				unsigned long *out;
+
+				if (entry->mcc_constant != (target->destination & 0xF) || entry->mcc_kind != ((target->destination >> 4) & 0xF))
+					continue;
+				if (!have_value && pass == 0)
+				{
+					unsigned long const *color = TAG_BLOCK_HALO2_GET(&data->colors, target->source, unsigned long);
+
+					if (!color)
+						break;
+					value = *color;
+				}
+				else if (!have_value)
+				{
+					float values[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+					shaders_halo2_input_components(inputs, values, target->source, entry->channel == MCC_CHANNEL_ALPHA ?
+						_shader_value_halo2_w : _shader_value_halo2_color, _shader_wave_halo2_none);
+					for (k = 0; k < 4; k++)
+						values[k] = values[k] < 0.0f ? 0.0f : values[k] > 1.0f ? 1.0f : values[k];
+					/* (K pack_color4f, as the Xbox's inputs) */
+					value = ((unsigned long)lrintf(values[3] * 255.0f) << 24) | ((unsigned long)lrintf(values[0] * 255.0f) << 16) |
+						((unsigned long)lrintf(values[1] * 255.0f) << 8) | (unsigned long)lrintf(values[2] * 255.0f);
+				}
+				have_value = TRUE;
+				if (entry->stage == MCC_PS_FINAL_STAGE)
+					out = entry->second ? &program->PSFinalCombinerConstant1 : &program->PSFinalCombinerConstant0;
+				else
+					out = entry->second ? &program->PSConstant1[entry->stage] : &program->PSConstant0[entry->stage];
+				*out = (*out & ~masks[entry->channel]) | (value & masks[entry->channel]);
+			}
+			if (!have_value && shaders_halo2_first_sight(0x45000000UL ^ (unsigned long)target->destination ^ ((unsigned long)pass << 16)))
+				shaders_halo2_refused("mcc: %s: constant target %04x (not read)", template_program->template_name,
+					(unsigned int)target->destination);
+		}
 	}
 }
 
@@ -2616,11 +3091,15 @@ static boolean shaders_halo2_pass_apply_data(
 	if (halo2_mcc_loaded())
 	{
 		unsigned char sources[4];
+		struct shader_mcc_halo2_template_program const *template_program = shaders_mcc_halo2_template_program(shader_tag_index,
+			stage);
 
 		shaders_mcc_halo2_sources(contents, variant, variant_index, stage, sources);
 		/* (a slot the material leaves empty: nothing to sample; (ours) a
-		slot holding a cube map is the environment's, not drawn yet, never
-		an albedo: tex_bump_env_combined's stage 1) */
+		slot holding a cube map is the environment's, never an albedo:
+		tex_bump_env_combined's stage 1, drawn where the template has our
+		environment program (shaders_mcc_halo2_template_programs), a
+		lightmap pass of the bitmap variant with the bump map) */
 		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
 		{
 			struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
@@ -2630,7 +3109,10 @@ static boolean shaders_halo2_pass_apply_data(
 				binding->texture < 8 && (slots[binding->texture].bitmap_tag == NONE ||
 				bitmaps_halo2_is_cube_map(slots[binding->texture].bitmap_tag, slots[binding->texture].frame)))
 			{
-				sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_NONE;
+				sources[binding->stage] = slots[binding->texture].bitmap_tag != NONE && template_program &&
+					stage == _render_mode_halo2_lightmap && variant_index == _lightmap_kind_halo2_bitmap &&
+					memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4) && memchr(sources, SHADER_MCC_HALO2_SOURCE_LIGHTMAP, 4) ?
+					SHADER_MCC_HALO2_SOURCE_ENVIRONMENT : SHADER_MCC_HALO2_SOURCE_NONE;
 			}
 		}
 		/* (debug) HALO_H2_ENGINE_DEBUG_SHADER=<part of a shader's name>: its passes' bindings and sources */
@@ -2675,7 +3157,12 @@ static boolean shaders_halo2_pass_apply_data(
 				for (j = 0; j < 3; j++)
 					light_colors[index] |= (unsigned long)lrintf(shaders_halo2_pin_unit(color[j]) * 255.0f) << (16 - 8 * j);
 			}
-			if (!shaders_mcc_halo2_pixel_program(sources, stage == _render_mode_halo2_transparent ?
+			/* (a template with a program of its own for the mode, else ours
+			by what the stages sample) */
+			memset(&program, 0, sizeof(program));
+			if (template_program && template_program->build(sources, &program))
+				shaders_mcc_halo2_template_constants(template_program, tables, fixed, data, contents, variant, &inputs, &program);
+			else if (!shaders_mcc_halo2_pixel_program(sources, stage == _render_mode_halo2_transparent ?
 				shaders_mcc_halo2_rule(shader_tag_index) : SHADER_MCC_HALO2_RULE_STAGES, light_colors, &program))
 				return FALSE;
 			if (memchr(sources, SHADER_MCC_HALO2_SOURCE_FOG_LAYERS, 4))

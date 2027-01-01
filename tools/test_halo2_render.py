@@ -410,6 +410,34 @@ def test_mcc_texture_cache_room(tmp_path):
     assert "game state at 82d47000" in output
 
 
+ILLUM_MODE = re.compile(r"halo2 engine: last mode before the lights: (\d+) of (\d+) parts, (\d+) passes")
+
+
+def test_mcc_illum_mode_drawn(tmp_path):
+    # (K render_view_passes draws _render_mode_last_before_lights, the
+    # self-illumination, after the lightmap; MCC's passes there go through
+    # our programs for each template, shaders_mcc_halo2_template_programs.
+    # Ascension's cam3 draws the same parts as the Xbox map, 23 of 101, each
+    # constant target read but MCC's three extra ones of the 3-channel
+    # template, and none with HALO_H2_ENGINE_ILLUM_MODE=0)
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / "ascension.map").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("10.757103 -3.290730 -0.980154 -0.999991 -0.004330 0.0 0.0 0.0 1.0 1.22173\n")
+    output = mcc_native_run(tmp_path / "on", folder, "ascension", camera, {})
+    frames = [tuple(map(int, groups)) for groups in ILLUM_MODE.findall(output)]
+    assert len(frames) == 2, output[-3000:]
+    assert all(frame == (23, 101, 23) for frame in frames), frames
+    unread = sorted(set(re.findall(r"mcc: (\\\S+): constant target (\w+) \(not read\)", output)))
+    assert unread == [("\\tex_bump_illum_3_channel", target) for target in ("0088", "008a", "008b")], unread
+    output = mcc_native_run(tmp_path / "off", folder, "ascension", camera, {"HALO_H2_ENGINE_ILLUM_MODE": "0"})
+    assert not ILLUM_MODE.findall(output)
+
+
 # the FIRE input of test_halo2_effects.py: turn, then a burst of the SMG
 FRAME_TICKS_INPUT = "10 1.5367 -0.6 0 0 0 0;30 1.5367 -0.6 0 0 0x10000 1;20 1.5367 -0.6 0 0 0 0"
 FRAME_TICK = re.compile(r"halo2 engine: frame tick (\d+) \(([^)]*)\): camera at .*, (\d+) of (\d+) parts, (\d+) of (\d+) objects drawn")
