@@ -778,6 +778,68 @@ enum
 	NUMBER_OF_BITMAP_FORMATS_HALO2 = 24,
 };
 
+
+/* K s_lightmap_bitmap_entry (lightmap_object_lookup.h): a cluster's or
+instance's lightmap page and palette */
+struct lightmap_bitmap_entry_halo2
+{
+	short bitmap_index;
+	short palette_index;
+};
+HALO2_CHECK_SIZE(struct lightmap_bitmap_entry_halo2, 4);
+
+/* K s_level_lightmap, the parts read so far */
+struct level_lightmap_halo2
+{
+	unsigned char unknown00[4];
+	long checksum;
+	long palette_count;
+	unsigned long palettes; /* the address of palettes of 256 colors each */
+	unsigned char unknown10[0xC];
+	long bitmap_tag_index;
+	unsigned char unknown20[0xC];
+	XPTR(struct lightmap_bitmap_entry_halo2) cluster_bitmaps;
+};
+HALO2_CHECK_OFFSET(struct level_lightmap_halo2, bitmap_tag_index, 0x1C);
+HALO2_CHECK_OFFSET(struct level_lightmap_halo2, cluster_bitmaps, 0x2C);
+
+/* K s_lightmap_tag_view (globals.h): a structure's lightmap tag (ltmp) */
+struct lightmap_tag_halo2
+{
+	unsigned char unknown00[0x80];
+	long count;
+	XPTR(struct level_lightmap_halo2) lighting;
+};
+HALO2_CHECK_OFFSET(struct lightmap_tag_halo2, lighting, 0x84);
+
+enum
+{
+	/* K lightmap_object_lookup.h k_lightmap_palette_entries, texture_creation.cpp */
+	LIGHTMAP_HALO2_PALETTE_SIZE = 256 * 4,
+	LIGHTMAP_HALO2_PALETTE_LIMIT = 32,
+	LIGHTMAP_HALO2_PALETTE_STAGE = 3,
+};
+
+
+/* K s_shader_combiner_part: a part of a pixel program built from parts,
+its blocks picked by a switch (NONE: the first) */
+struct shader_combiner_part_halo2
+{
+	short switch_index;
+	unsigned short block_range;
+};
+HALO2_CHECK_SIZE(struct shader_combiner_part_halo2, 4);
+
+/* K s_shader_combiner_block */
+struct shader_combiner_block_halo2
+{
+	unsigned char unknown00[2];
+	unsigned char flags; /* 1: its last stage is the final combiner */
+	unsigned char unknown03;
+	unsigned short stage_range;
+};
+HALO2_CHECK_SIZE(struct shader_combiner_block_halo2, 6);
+
 #endif
 
 #endif
