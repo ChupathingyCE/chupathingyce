@@ -167,8 +167,15 @@ def test_objects_placed(tmp_path, name):
     assert counts == want
     assert total == sum(want.values())
     if name == "lockout":
-        # Lockout's own placements in Slayer: its sound scenery and crates;
-        # its 5 scenery are for other game types (their multiplayer flags).
+        # Lockout's own placements in Slayer: its sound scenery and crates.
+        # Its 5 scenery are all objects\multi\flag_base\flag_base, the
+        # bases of the objective games: K object_placement_build_from_scenario
+        # (3768648 K/src/maps/scenario_object_placement.cpp @retail 0xd5060)
+        # creates a multiplayer scenery with a mask other than 0 or 0x7F
+        # only if the game type's bit is set (bit 0 CTF, 1 Slayer, 2
+        # Oddball, 3 King, 4 Juggernaut, 5 Territories, 6 Assault). Three
+        # have 0x61 (CTF, Territories, Assault) and two 0x20 (Territories):
+        # none has Slayer's bit, so retail Slayer shows none of them.
         # Its weapons and vehicles come from the game engine's netgame
         # equipment, not the scenario's placements
         assert (counts["scenery"], counts["sound_scenery"], counts["crate"]) == (0, 4, 15)
@@ -229,8 +236,9 @@ def test_type_callbacks(tmp_path):
     5 scenery enter the physics scenery map and, by their policies, skip being
     pathfinding obstacles; its 4 sound scenery have no shadow; the 14 crates
     whose bodies are all of level 1 or 2 skip damage traces. (In Territories:
-    its 5 scenery are for Territories and two other game types, none for
-    Slayer, K object_placement_build_from_scenario)"""
+    its 5 scenery, all flag bases, have Territories' bit (three also CTF's
+    and Assault's) and none has Slayer's: K object_placement_build_from_scenario
+    @retail 0xd5060)"""
     path = engine.MAPS / "lockout.map"
     if not path.exists() or not engine.binary().exists():
         pytest.skip("needs the Xbox maps and a built binary")
