@@ -1115,9 +1115,17 @@ boolean main_halo2_run_from_environment(
 		main_halo2_visibility_cameras(getenv("HALO_H2_ENGINE_VISIBILITY_CAMERAS"));
 	{
 		char const *frames_text = getenv("HALO_H2_ENGINE_FRAMES");
+		/* (HALO_H2_ENGINE_TICKS_FIRST: that many of the ticks run before the
+		frames, so the players have spawned for the HUD) */
+		char const *first_text = getenv("HALO_H2_ENGINE_TICKS_FIRST");
+		long first_ticks = first_text && *first_text ? strtol(first_text, NULL, 10) : 0;
 
 		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
+		{
+			for (; first_ticks > 0 && ticks > 0; first_ticks--, ticks--)
+				main_halo2_game_tick();
 			main_halo2_render_frames(strtol(frames_text, NULL, 10));
+		}
 	}
 	/* (HALO_H2_ENGINE_SOUND_IMPULSE=<tag name>@<tick>: that sound played
 	once, with no object, as a script's sound_impulse_start calls it) */

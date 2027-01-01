@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/render_halo2.h"
 #include "rasterizer/rasterizer_halo2.h"
 #include "../../port/common/halo2/render/halo2_render.h"
+#include "../../port/common/halo2/ui/halo2_ui.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -83,6 +84,7 @@ boolean render_halo2_map_begin(
 	/* K texture_cache_initialize_for_new_map: the pages left (none: the
 	structure draws untextured) */
 	bitmaps_halo2_initialize_for_new_map();
+	ui_halo2_map_begin();
 	render_halo2_globals.map_begun = TRUE;
 	return TRUE;
 }
@@ -92,6 +94,7 @@ void render_halo2_map_end(
 {
 	if (!render_halo2_globals.map_begun)
 		return;
+	ui_halo2_map_end();
 	bitmaps_halo2_dispose_from_old_map();
 	geometry_cache_halo2_dispose_from_old_map();
 	shaders_halo2_dispose();
@@ -142,6 +145,8 @@ void render_halo2_frame(
 		/* K physical_memory_new_frame, for each page cache once a frame */
 		geometry_cache_halo2_new_frame();
 		bitmaps_halo2_new_frame();
+		/* K render_player_view: the HUD and the screens over the view */
+		ui_halo2_render(camera->right - camera->left, camera->bottom - camera->top);
 	}
 	rasterizer_halo2_frame_end();
 }
