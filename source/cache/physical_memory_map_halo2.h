@@ -51,14 +51,16 @@ in Kirk's builds and ours alike. The extension sits above 0x3145000 and only
 physical_memory_halo2_malloc_extension hands it out: MCC's texture cache,
 whose bitmaps are 32-bit where the Xbox's are DXT or P8. 01b's first hall on
 MCC asks for more than the 31 MB the stage has left after the map's tags
-and the fixed caches (about 740 bitmaps a frame had no room), so the cache
-takes its full 64 MB here. The consoles keep the Xbox's range alone (their
-window is a development kit's 128 MB, and the 64 MB goal) */
+and the fixed caches (about 740 bitmaps a frame had no room), and about
+80 MB in all, so the cache takes 128 MB here: the desktop has the room, and
+later halls may ask for more than the first. The consoles keep the Xbox's
+range alone (their window is a development kit's 128 MB, and the 64 MB
+goal) */
 #if defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE) || defined(HALO_CONSOLE_LIMITS) || \
 	defined(HALO_WINDOW_TRANSLATED) || defined(HALO_IOS) || defined(HALO_TVOS)
 #define PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE 0L
 #else
-#define PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE 0x4000000L
+#define PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE 0x8000000L
 #endif
 
 /* (set in an address through which the processor reaches physical memory) */

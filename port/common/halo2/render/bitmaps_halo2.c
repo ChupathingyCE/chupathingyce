@@ -74,8 +74,11 @@ enum
 	or DXT, and higher resolutions), so one frame's working set passes
 	20 MB: Lockout's cam1 with its sky reads 26.6 MB, and Kirk's cache
 	then fails the rest of the frame's bitmaps (it frees only bitmaps
-	older than the frame). 64 MB holds every camera checked with room */
-	BITMAPS_HALO2_MCC_MEMORY_SIZE = 64 * 1024 * 1024,
+	older than the frame). 01b's first hall reads about 80 MB; 128 MB, from
+	the desktop's extension above the Xbox's range (physical_memory_map_halo2.h),
+	holds every camera checked with room. Where there is no extension (the
+	consoles) the stage's room, as before */
+	BITMAPS_HALO2_MCC_MEMORY_SIZE = 128 * 1024 * 1024,
 	/* K k_texture_cache_entry_limit */
 	BITMAPS_HALO2_TEXTURE_LIMIT = 0x200,
 	/* K k_texture_cache_page_bits, k_cache_file_sector_size */

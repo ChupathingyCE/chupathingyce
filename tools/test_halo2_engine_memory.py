@@ -16,7 +16,7 @@ address X at its base + X). Needs no maps. It checks:
   with another checksum or base address is refused;
 - the stages refuse what doesn't fit (no room, a sixth stage);
 - (ours) the desktop's extension above the Xbox's limit (MCC's texture
-  cache) starts at 0x83145000, leaves the stages' addresses alone, is 64 MB,
+  cache) starts at 0x83145000, leaves the stages' addresses alone, is 128 MB,
   and goes back with the stage that took it;
 - a data array (source/memory/data_halo2.c) takes the Xbox's bytes of the
   state, with its header's pointers as Xbox addresses, salts from its name,
@@ -264,14 +264,14 @@ int main(void)
 	CHECK("no room", !physical_memory_halo2_malloc_fixed(0x10000000, PAGE_READWRITE));
 	/* (ours) the desktop's extension: above the Xbox's range, the stages as they were */
 	{
-		unsigned char *extension = physical_memory_halo2_malloc_extension(0x4000000, PAGE_READWRITE);
+		unsigned char *extension = physical_memory_halo2_malloc_extension(0x8000000, PAGE_READWRITE);
 
 		CHECK("extension above the limit", xbox_address(extension) == 0x83145000U);
 		CHECK("the stages untouched", stages->stage_tops[2] == 0x2C47000 && stages->memory_limit == 0x3145000 &&
 			stages->stage_tops[0] == 0x3145000);
 		CHECK("extension full", !physical_memory_halo2_malloc_extension(0x1000, PAGE_READWRITE));
 		if (extension)
-			memset(extension, 0xA5, 0x4000000);
+			memset(extension, 0xA5, 0x8000000);
 	}
 	physical_memory_halo2_end_nested_heap();
 	CHECK("given back", stages->heap_depth == 1 && stages->stage_bottoms[1] == 0x61000 && stages->stage_tops[1] == 0x2D47000);
