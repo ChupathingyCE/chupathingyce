@@ -197,6 +197,10 @@ int simulation_halo2_player_action_is_valid(struct simulation_halo2_player_actio
 /* K player_action_encode (@retail 0x86f90), player_action_decode (@retail 0x874c0) */
 void simulation_halo2_player_action_encode(struct bitstream_halo2 *stream, struct simulation_halo2_player_action const *action);
 int simulation_halo2_player_action_decode(struct bitstream_halo2 *stream, struct simulation_halo2_player_action *action);
+/* K simulation_controller_set_action (@retail 0x847d0), a synchronous
+game's local player: the action encoded and decoded, so it has a sent one's
+precision */
+void simulation_halo2_player_action_quantize(struct simulation_halo2_player_action *action);
 /* K simulation_update_encode (@retail 0x87d00), simulation_update_decode (@retail 0x87e90) */
 void simulation_halo2_update_encode(struct bitstream_halo2 *stream, struct simulation_halo2_block const *block);
 int simulation_halo2_update_decode(struct bitstream_halo2 *stream, struct simulation_halo2_block *block);

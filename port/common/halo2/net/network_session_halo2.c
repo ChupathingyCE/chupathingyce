@@ -154,6 +154,17 @@ static struct
 	/* (the observer's) when a closed channel is tried again */
 	unsigned long channel_retry_time[SESSION_MAXIMUM_MEMBERS + 1];
 	int32_t channels_closed;
+	/* (the host's) each machine's last actions (K s_simulation_world_player's action for a
+	remote synchronous player) and the last action sequence from it */
+	struct simulation_halo2_player_action remote_actions[SESSION_MAXIMUM_MEMBERS][NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE];
+	uint32_t remote_action_mask[SESSION_MAXIMUM_MEMBERS];
+	int32_t remote_action_time[SESSION_MAXIMUM_MEMBERS][NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE];
+	int32_t game_time; /* (the game time at the last tick begun: K g_game_time_globals->game_time) */
+	int32_t remote_action_sequence[SESSION_MAXIMUM_MEMBERS];
+	int32_t remote_actions_stored;
+	/* (the host's) the machines in the game its updates last gave */
+	uint32_t machine_list_mask;
+	unsigned char machine_list_sent;
 } session;
 
 /* the peer's queue of the host's ticks, oldest first (K s_simulation_block) */
@@ -767,6 +778,7 @@ static void host_dispatch(struct network_halo2_address const *address, int32_t t
 		memcpy(session.members[member_index].machine_name, properties->machine_name, sizeof(session.members[0].machine_name));
 		session.members[member_index].map_load_status = properties->map_load_status;
 		session.members[member_index].map_load_percent = properties->map_load_percent;
+		session.update_version++; /* (a member's properties are in the roster) */
 		word_string_to(name, (int32_t)sizeof(name), properties->machine_name, NETWORK_HALO2_MACHINE_NAME_LENGTH);
 		platform_log("halo2 net: machine %d is \"%s\", map %ld at %ld%%", member_index, name, (long)properties->map_load_status,
 			(long)properties->map_load_percent);
@@ -812,12 +824,31 @@ static void host_dispatch(struct network_halo2_address const *address, int32_t t
 	}
 	case _network_halo2_message_synchronous_actions:
 	{
-		/* K the host's simulation: a client's actions and the last tick it applied (the actions come into the
-		tick with the players' input; here the acknowledgment alone) */
+		/* K c_simulation_view::handle_player_update (@retail 0x85f50) and
+		simulation_world_store_remote_actions (@retail 0x6a7f0): a client's actions, kept for the host's next
+		tick, and the last tick it applied. Neither sequence goes back */
 		struct simulation_halo2_synchronous_actions const *actions = message;
+		int32_t user;
 
-		if (member_index != NONE && session.member_in_game[member_index] && actions->acknowledged_update > session.member_acknowledged[member_index])
-			session.member_acknowledged[member_index] = actions->acknowledged_update;
+		if (member_index == NONE || !session.member_in_game[member_index] || actions->is_out_of_sync)
+			break;
+		if (actions->action_sequence < session.remote_action_sequence[member_index] ||
+			actions->acknowledged_update < session.member_acknowledged[member_index])
+		{
+			break;
+		}
+		session.remote_action_sequence[member_index] = actions->action_sequence;
+		session.member_acknowledged[member_index] = actions->acknowledged_update;
+		for (user = 0; user < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE; user++)
+		{
+			if ((actions->user_mask >> user) & 1)
+			{
+				session.remote_actions[member_index][user] = actions->actions[user];
+				session.remote_action_mask[member_index] |= 1U << user;
+				session.remote_action_time[member_index][user] = session.game_time;
+				session.remote_actions_stored++;
+			}
+		}
 		break;
 	}
 	case _network_halo2_message_ping:
@@ -1235,8 +1266,9 @@ void network_halo2_stop(void)
 		for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
 			if (session.member_acknowledged[i] > acknowledged)
 				acknowledged = session.member_acknowledged[i];
-		platform_log("halo2 net: ticks: %ld sent, %ld applied, %ld dropped, the peers' last acknowledged %ld", (long)session.updates_sent,
-			(long)session.updates_applied, (long)session.updates_dropped, session.role == _session_role_host ? acknowledged : (long)NONE);
+		platform_log("halo2 net: ticks: %ld sent, %ld applied, %ld dropped, the peers' last acknowledged %ld; %ld remote actions",
+			(long)session.updates_sent, (long)session.updates_applied, (long)session.updates_dropped,
+			session.role == _session_role_host ? acknowledged : (long)NONE, (long)session.remote_actions_stored);
 	}
 	platform_log("halo2 net: %s, %d member%s, %d player%s; %ld joined, %ld left; packets %ld sent, %ld read, %ld refused",
 		session_state_names[session.state], member_count(), member_count() == 1 ? "" : "s", player_count(),
@@ -1274,6 +1306,9 @@ enum
 	SESSION_TICK_WAIT_MILLISECONDS = 10000,
 };
 
+/* K k_control_expiry_seconds (network_tuning_defaults.cpp) */
+#define SESSION_CONTROL_EXPIRY_SECONDS 2.0f
+
 /* the machines not yet in the game told which tick comes next (a machine
 that comes late is out of step: the saved game that would bring it to that
 tick is not sent yet) */
@@ -1290,53 +1325,221 @@ static void host_start_members(int32_t tick)
 		{
 			session.member_in_game[i] = 1;
 			session.member_acknowledged[i] = NONE;
+			session.remote_action_mask[i] = 0;
+			session.remote_action_sequence[i] = 0;
 		}
 	}
 }
 
-/* the machines the game can start with: this one, and each whose channel
-is open and has the roster as it stands */
+/* the machines the game can start with: this one, and each with its map
+ready (K network_session_members_ready, @retail 0x6e0f0: past
+_map_load_status_copying, from its peer properties) whose channel is open
+and has the roster as it stands */
 static int ready_member_count(void)
 {
 	int i, count = 0;
 
 	for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
 		count += session.members[i].valid && (i == session.local_member_index ||
-			(channel_established(session.members[i].connection_index) && session.members[i].roster_sent == session.update_version));
+			(session.members[i].map_load_status > 2 /* K _map_load_status_copying */ &&
+				channel_established(session.members[i].connection_index) &&
+				session.members[i].roster_sent == session.update_version));
 	return count;
 }
 
-int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_seed, struct simulation_halo2_block *applied)
+static struct network_halo2_machine_address member_machine(int member_index)
+{
+	struct network_halo2_machine_address machine;
+
+	memcpy(machine.bytes, session.members[member_index].identity.bytes + NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET,
+		sizeof(machine.bytes));
+	return machine;
+}
+
+/* K network_session_build_game_roster (@retail 0x6e720) with K
+session_player_table_build_entry (@retail 0x6e910), without a game
+variant or a hopper: the members' machines and the session's players.
+(Ours: every machine builds it from the roster it has; the Xbox's host
+builds it and sends it in the session's parameters, not ported yet.
+The session keeps no controller of its own: a player's controller is its
+slot on its machine) */
+static void build_game_roster(struct network_halo2_game_roster *roster)
+{
+	int i;
+
+	memset(roster, 0, sizeof(*roster));
+	for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+	{
+		if (session.members[i].valid)
+		{
+			roster->machine_mask |= 1U << i;
+			roster->machines[i] = member_machine(i);
+		}
+	}
+	memcpy(roster->local_machine.bytes, session.local_identity.bytes + NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET,
+		sizeof(roster->local_machine.bytes));
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct session_player const *player = &session.players[i];
+		struct network_halo2_game_player *entry = &roster->players[i];
+
+		if (!player->valid || player->member_index < 0 || player->member_index >= SESSION_MAXIMUM_MEMBERS)
+			continue;
+		entry->active = 1;
+		entry->machine = roster->machines[player->member_index];
+		entry->machine_user_index = player->local_user_index;
+		entry->controller = player->local_user_index;
+		entry->id = player->identity;
+		entry->properties = player->properties;
+	}
+}
+
+int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 {
 	unsigned long start = system_milliseconds();
 
 	if (session.role == _session_role_host)
 	{
+		char const *players = getenv("HALO_H2_NET_PLAYERS");
+
+		session.players_to_start = players && *players ? atoi(players) : 1;
+		while (ready_member_count() < session.players_to_start && system_milliseconds() - start < SESSION_START_MILLISECONDS)
+		{
+			network_halo2_update();
+			Sleep(5);
+		}
+		if (ready_member_count() < session.players_to_start)
+		{
+			platform_log("halo2 net: FAILED: %d of %ld machines came", ready_member_count(), (long)session.players_to_start);
+			return 0;
+		}
+		session.game_started = 1;
+		platform_log("halo2 net: the game starts at tick 0 with %d machines", member_count());
+		/* (the roster went before the join on each channel, so every machine builds the same game) */
+		host_start_members(0);
+		network_halo2_flush();
+	}
+	else if (session.role == _session_role_peer)
+	{
+		while (!session.game_started && (session.state == _session_state_joining || session.state == _session_state_joined) &&
+			system_milliseconds() - start < SESSION_START_MILLISECONDS)
+		{
+			network_halo2_update();
+			Sleep(5);
+		}
+		if (!session.game_started)
+		{
+			platform_log("halo2 net: FAILED: the game did not start (%s)", session_state_names[session.state]);
+			return 0;
+		}
+	}
+	else
+		return 0;
+	build_game_roster(roster);
+	{
+		int i;
+
+		for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+		{
+			char name[NETWORK_HALO2_PLAYER_NAME_LENGTH];
+			struct network_halo2_game_player const *entry = &roster->players[i];
+
+			if (!entry->active)
+				continue;
+			word_string_to(name, sizeof(name), entry->properties.name, NETWORK_HALO2_PLAYER_NAME_LENGTH);
+			platform_log("halo2 net: game player %d: %s, machine %02x%02x%02x%02x%02x%02x, user %d%s", i, name,
+				entry->machine.bytes[0], entry->machine.bytes[1], entry->machine.bytes[2], entry->machine.bytes[3],
+				entry->machine.bytes[4], entry->machine.bytes[5], (int)entry->machine_user_index,
+				memcmp(&entry->machine, &roster->local_machine, sizeof(entry->machine)) ? "" : " (this machine)");
+		}
+	}
+	return 1;
+}
+
+/* K simulation_controller_get_action (@retail 0x84990) for a remote
+player of a synchronous game: the action its machine sent last, while it
+is valid and less than K k_control_expiry_seconds old */
+int network_halo2_remote_action(struct network_halo2_machine_address const *machine, int32_t user_index, int32_t game_time,
+	float seconds_per_tick, struct simulation_halo2_player_action *action)
+{
+	int i;
+
+	if (session.role != _session_role_host || user_index < 0 || user_index >= NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE)
+		return 0;
+	for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+	{
+		struct network_halo2_machine_address member;
+
+		if (!session.members[i].valid || i == session.local_member_index)
+			continue;
+		member = member_machine(i);
+		if (memcmp(&member, machine, sizeof(member)))
+			continue;
+		if (!((session.remote_action_mask[i] >> user_index) & 1) ||
+			(float)(game_time - session.remote_action_time[i][user_index]) * seconds_per_tick >= SESSION_CONTROL_EXPIRY_SECONDS ||
+			!simulation_halo2_player_action_is_valid(&session.remote_actions[i][user_index]))
+		{
+			return 0;
+		}
+		*action = session.remote_actions[i][user_index];
+		return 1;
+	}
+	return 0;
+}
+
+/* (the host's) the machines in the game: this one and each told the tick */
+static uint32_t host_machines_in_game(void)
+{
+	uint32_t mask = 0;
+	int i;
+
+	for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+		if (session.members[i].valid && (i == session.local_member_index || session.member_in_game[i]))
+			mask |= 1U << i;
+	return mask;
+}
+
+int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_seed, uint32_t player_mask,
+	struct simulation_halo2_player_action const *actions, uint32_t local_user_mask,
+	struct simulation_halo2_player_action const *local_actions, struct simulation_halo2_block *applied)
+{
+	unsigned long start = system_milliseconds();
+
+	session.game_time = game_time;
+	if (session.role == _session_role_host)
+	{
 		static struct simulation_halo2_block block;
+		uint32_t machines;
 		int i;
 
 		if (!session.game_started)
 		{
-			char const *players = getenv("HALO_H2_NET_PLAYERS");
+			struct network_halo2_game_roster roster;
 
-			session.players_to_start = players && *players ? atoi(players) : 1;
-			while (ready_member_count() < session.players_to_start && system_milliseconds() - start < SESSION_START_MILLISECONDS)
-			{
-				network_halo2_update();
-				Sleep(5);
-			}
-			if (ready_member_count() < session.players_to_start)
-			{
-				platform_log("halo2 net: FAILED: %d of %ld machines came", ready_member_count(), (long)session.players_to_start);
+			if (!network_halo2_wait_for_game(&roster))
 				return 0;
-			}
-			session.game_started = 1;
-			platform_log("halo2 net: the game starts at tick %ld with %d machines", (long)tick, member_count());
 		}
 		host_start_members(tick);
-		/* K the host's tick: its sequence, the game time at its start, the seed (no input yet: no actions) */
+		/* K the host's tick: its sequence, the players' actions (K simulation_world_collect_controls,
+		@retail 0x69110, by the caller), the machines when they change (K simulation_take_machine_change,
+		@retail 0x68350), the game time at its start, the seed */
 		memset(&block, 0, sizeof(block));
 		block.tick_sequence = tick;
+		block.player_mask = player_mask;
+		for (i = 0; i < SIMULATION_HALO2_PLAYER_LIMIT; i++)
+			if ((player_mask >> i) & 1)
+				block.actions[i] = actions[i];
+		machines = host_machines_in_game();
+		if (!session.machine_list_sent || machines != session.machine_list_mask)
+		{
+			block.has_machine_changes = 1;
+			block.machine_list.mask = machines;
+			for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+				if ((machines >> i) & 1)
+					block.machine_list.machines[i] = member_machine(i);
+			session.machine_list_mask = machines;
+			session.machine_list_sent = 1;
+		}
 		block.game_time = game_time;
 		block.random_seed = random_seed;
 		for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
@@ -1369,7 +1572,6 @@ int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_se
 	}
 	{
 		struct simulation_halo2_block const *block = &tick_queue[session.queue_first];
-		struct simulation_halo2_synchronous_actions actions;
 
 		/* K: a synchronous client checks the tick's number, game time and seed before it applies it */
 		if (block->tick_sequence != tick || block->game_time != game_time || block->random_seed != random_seed)
@@ -1382,11 +1584,21 @@ int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_se
 		session.queue_count--;
 		session.next_update++;
 		session.updates_applied++;
-		/* K message_synchronous_actions: this machine's actions (none yet) and the tick it applied */
-		memset(&actions, 0, sizeof(actions));
-		actions.action_sequence = session.action_sequence++;
-		actions.acknowledged_update = tick;
-		send_channel_message(session.host_connection, _network_halo2_message_synchronous_actions, &actions);
+	}
+	/* K c_simulation_view::send_player_update (@retail 0x85fc0): this machine's players' actions and the last
+	tick it applied */
+	{
+		struct simulation_halo2_synchronous_actions message;
+		int user;
+
+		memset(&message, 0, sizeof(message));
+		message.action_sequence = session.action_sequence++;
+		message.acknowledged_update = session.next_update - 1;
+		message.user_mask = local_user_mask;
+		for (user = 0; user < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE; user++)
+			if ((local_user_mask >> user) & 1)
+				message.actions[user] = local_actions[user];
+		send_channel_message(session.host_connection, _network_halo2_message_synchronous_actions, &message);
 		network_halo2_clock_fix(1);
 		network_halo2_flush();
 		network_halo2_clock_fix(0);

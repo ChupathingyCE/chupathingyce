@@ -94,11 +94,20 @@ the environment, updates it before each tick and stops it at the end:
 - The joiner asks to join "the session at this address" (a zero session
   id) and keeps the id from the host's roster. The Xbox learns the id from
   the host's broadcast reply, and its session description isn't ported yet.
-- The synchronous game starts at tick 0 on the freshly loaded map when
-  HALO_H2_NET_PLAYERS machines are in, so no saved game is sent
+- The synchronous game starts at tick 0 when HALO_H2_NET_PLAYERS machines
+  are in, before the map loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later
-  is told the next tick but is out of step. The ticks carry no actions yet,
-  because player input isn't on the native path. The updates ride the
+  is told the next tick but is out of step. Every machine builds the game's
+  roster (K network_session_build_game_roster) from the session's roster,
+  which the host sends before the start on the same channel; the Xbox's
+  host sends it in the session's parameters, not ported yet.
+- The ticks carry the players' actions as the Xbox's do: a client sends its
+  players' actions with each tick it applies (synchronous-actions), the
+  host keeps each machine's last ones (valid for two seconds) and puts every
+  player's in its tick, its own players' through the codec and back so
+  they are as precise as the sent ones, and every machine runs the host's.
+  The first tick gives the machines in the game, and a player is connected
+  while its machine is in it. The updates ride the
   channel, so a lost packet only delays them.
 - VDP, the Xbox's game-data protocol, is plain UDP here, as on Kirk's PC
   build. There is no XNet key exchange, so a retail Xbox can't join (S13c).
@@ -115,4 +124,6 @@ game code, and (when `kirk/` is found beside the game tree, or
 and the Xbox maps, it also runs two headless instances on Lockout as lab
 machines 1 and 2: one hosts, the other joins, the two run the same ticks
 with the same state, and the joiner leaves; once on a clean wire and once
-with 15 percent of the packets lost.
+with 15 percent of the packets lost. It runs them once more with a
+scripted player on each machine: both bipeds walk, and the two machines'
+states and the bipeds' places are the same tick for tick.

@@ -154,6 +154,16 @@ static struct
 	boolean open;
 } players_halo2_input;
 
+/* the machines of the game's current tick (K the simulation world's
+machine list, which simulation_machine_is_ready reads); none given: the
+local machine alone (the headless run without a network) */
+static struct
+{
+	boolean valid;
+	unsigned long mask;
+	unsigned char machines[PLAYERS_HALO2_LIMIT][6];
+} players_halo2_ready_machines;
+
 /* ---------- private code */
 
 static struct data_halo2_array *players_halo2_array(
@@ -182,6 +192,14 @@ struct player_halo2 *player_halo2_get(
 	if (!players || !players->valid || player_index == NONE)
 		return NULL;
 	return (struct player_halo2 *)data_halo2_datum_get(players, player_index);
+}
+
+long players_halo2_next_index(
+	long player_index)
+{
+	struct data_halo2_array *players = players_halo2_array();
+
+	return players && players->valid ? data_halo2_next_index(players, player_index) : NONE;
 }
 
 static struct main_halo2_current_game *players_halo2_game(
@@ -547,8 +565,34 @@ static void players_halo2_set_local_machine(
 		memset(globals->local_machine_address, 0, 6);
 }
 
+void players_halo2_set_ready_machines(
+	unsigned long machine_mask,
+	unsigned char const machines[PLAYERS_HALO2_LIMIT][6])
+{
+	players_halo2_ready_machines.valid = TRUE;
+	players_halo2_ready_machines.mask = machine_mask;
+	memcpy(players_halo2_ready_machines.machines, machines, sizeof(players_halo2_ready_machines.machines));
+}
+
+/* K simulation_machine_is_ready (@retail 0x686e0), on the machine list above */
+static boolean players_halo2_machine_is_ready(
+	unsigned char const address[6])
+{
+	struct players_halo2_globals const *globals = players_halo2_globals();
+	long i;
+
+	if (!players_halo2_ready_machines.valid)
+		return globals->local_machine_valid && !memcmp(address, globals->local_machine_address, 6);
+	for (i = 0; i < PLAYERS_HALO2_LIMIT; i++)
+	{
+		if (((players_halo2_ready_machines.mask >> i) & 1) && !memcmp(address, players_halo2_ready_machines.machines[i], 6))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* K players_update_connections (@retail 0x14d2a0): a player is connected
-while its machine is ready (ours: the local machine, the only one) */
+while its machine is ready */
 static void players_halo2_update_connections(
 	void)
 {
@@ -563,7 +607,7 @@ static void players_halo2_update_connections(
 
 		if ((player->flags >> _player_halo2_has_left_bit) & 1)
 			continue;
-		connected = globals->local_machine_valid && !memcmp(player->machine_address, globals->local_machine_address, 6);
+		connected = players_halo2_machine_is_ready(player->machine_address);
 		if (connected)
 			player->flags |= 1U << _player_halo2_connected_bit;
 		else
@@ -759,6 +803,7 @@ void players_halo2_map_end(
 	struct players_halo2_globals *globals = players_halo2_globals();
 	struct data_halo2_array *players = players_halo2_array();
 
+	players_halo2_ready_machines.valid = FALSE;
 	if (!globals || !players)
 		return;
 	players->valid = FALSE;
@@ -820,6 +865,22 @@ void players_halo2_options_add_local_player(
 	/* displayed and highest levels NONE (the settings' +0x7E, +0x7F) */
 	player->other_properties[1] = 0xFF;
 	player->other_properties[2] = 0xFF;
+}
+
+void players_halo2_options_set_players(
+	struct main_halo2_game_options *options,
+	unsigned long machine_mask,
+	unsigned char const machines[PLAYERS_HALO2_LIMIT][6],
+	unsigned char const local_machine[6],
+	struct session_player_halo2 const players[PLAYERS_HALO2_LIMIT])
+{
+	struct game_options_players_halo2 *view = (struct game_options_players_halo2 *)options;
+
+	view->machine_mask = (long)machine_mask;
+	memcpy(view->machines, machines, sizeof(view->machines));
+	view->local_machine_valid = TRUE;
+	memcpy(view->local_machine, local_machine, sizeof(view->local_machine));
+	memcpy(view->players, players, sizeof(view->players));
 }
 
 /* K game_add_players_from_options (game_players_setup.cpp @retail 0x137e40) */
@@ -1178,18 +1239,13 @@ input's line (as K player_control_read_gamepad would fill it), the action
 built for each local player (K player_control_build_action), and the
 players updated with them (K players_update_spawns_and_actions, as the
 simulation hands them the tick's controls) */
-void players_halo2_tick(
+void players_halo2_input_update(
 	void)
 {
-	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
-	struct data_halo2_array *players = players_halo2_array();
 	struct players_halo2_globals *globals = players_halo2_globals();
-	unsigned long mask = 0;
-	long index;
 
-	if (!players || !players->valid || !globals)
+	if (!globals || !players_halo2_input.open || globals->players_by_user[0] == NONE)
 		return;
-	if (players_halo2_input.open && globals->players_by_user[0] != NONE)
 	{
 		struct player_control_halo2_state *state = player_control_halo2_state(0);
 
@@ -1216,16 +1272,98 @@ void players_halo2_tick(
 			state->main_fire_pressure = 0.0f;
 		}
 	}
+}
+
+unsigned long players_halo2_collect_actions(
+	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT],
+	players_halo2_remote_action_function remote)
+{
+	struct data_halo2_array *players = players_halo2_array();
+	unsigned long mask = 0;
+	long index;
+
+	if (!players || !players->valid || !players_halo2_globals())
+		return 0;
 	for (index = data_halo2_next_index(players, NONE); index != NONE; index = data_halo2_next_index(players, index))
 	{
 		struct player_halo2 const *player = player_halo2_get(index);
+		long slot = index & 0xFFFF;
 
 		if (player->user_index != NONE)
 		{
-			player_control_halo2_build_action(index, &actions[index & 0xFFFF]);
-			mask |= 1UL << (index & 0xFFFF);
+			player_control_halo2_build_action(index, &actions[slot]);
+			mask |= 1UL << slot;
+		}
+		else if (remote && !((player->flags >> _player_halo2_has_left_bit) & 1) &&
+			remote(player->machine_address, player->machine_user_index, &actions[slot]))
+		{
+			mask |= 1UL << slot;
 		}
 	}
+	return mask;
+}
+
+unsigned long players_halo2_local_user_actions(
+	struct player_action_halo2 actions[PLAYERS_HALO2_LOCAL_LIMIT])
+{
+	struct players_halo2_globals const *globals = players_halo2_globals();
+	unsigned long mask = 0;
+	long user;
+
+	if (!globals || !players_halo2_array() || !players_halo2_array()->valid)
+		return 0;
+	for (user = 0; user < PLAYERS_HALO2_LOCAL_LIMIT; user++)
+	{
+		long player_index = globals->players_by_user[user];
+
+		if (player_index != NONE && player_halo2_get(player_index))
+		{
+			player_control_halo2_build_action(player_index, &actions[user]);
+			mask |= 1UL << user;
+		}
+	}
+	return mask;
+}
+
+/* (the next tick's actions, from the network: used once) */
+static struct
+{
+	boolean valid;
+	unsigned long mask;
+	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
+} players_halo2_given_actions;
+
+void players_halo2_use_actions(
+	unsigned long player_mask,
+	struct player_action_halo2 const *actions)
+{
+	long slot;
+
+	players_halo2_given_actions.valid = TRUE;
+	players_halo2_given_actions.mask = player_mask;
+	for (slot = 0; slot < PLAYERS_HALO2_LIMIT; slot++)
+	{
+		if ((player_mask >> slot) & 1)
+			players_halo2_given_actions.actions[slot] = actions[slot];
+	}
+}
+
+void players_halo2_tick(
+	void)
+{
+	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
+	unsigned long mask;
+
+	if (!players_halo2_array() || !players_halo2_array()->valid || !players_halo2_globals())
+		return;
+	if (players_halo2_given_actions.valid)
+	{
+		players_halo2_given_actions.valid = FALSE;
+		players_halo2_update_spawns_and_actions(players_halo2_given_actions.mask, players_halo2_given_actions.actions);
+		return;
+	}
+	players_halo2_input_update();
+	mask = players_halo2_collect_actions(actions, NULL);
 	players_halo2_update_spawns_and_actions(mask, actions);
 }
 
