@@ -43,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
+#include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
 #include "game/game_allegiances_halo2.h"
@@ -927,6 +928,14 @@ static void main_halo2_lobby_frame(
 		Sleep((unsigned long)(33 - elapsed));
 }
 
+/* K player_name_choose_random for the session's host (network_lobby_halo2.h), from the lobby map's globals */
+static int main_halo2_random_player_name(
+	uint16_t *name,
+	int32_t capacity)
+{
+	return player_halo2_name_choose_random((unsigned short *)name, (long)capacity) ? 1 : 0;
+}
+
 static boolean main_halo2_wait_in_lobby(
 	char const *lobby_map,
 	struct network_halo2_game_roster *roster)
@@ -955,7 +964,9 @@ static boolean main_halo2_wait_in_lobby(
 	memset(&lobby, 0, sizeof(lobby));
 	render_halo2_camera_default(&lobby.camera);
 	main_halo2_log("halo2 engine: the lobby on %s", lobby_file);
+	network_halo2_lobby_set_random_name_proc(main_halo2_random_player_name);
 	waited = network_halo2_wait_for_game_in_lobby(roster, main_halo2_lobby_frame, &lobby) != 0;
+	network_halo2_lobby_set_random_name_proc(NULL);
 	main_halo2_log("halo2 engine: left the lobby after %ld frames", lobby.frames);
 	render_halo2_map_end();
 	main_halo2_map_unload();

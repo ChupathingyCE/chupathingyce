@@ -423,9 +423,105 @@ static void local_member_properties(struct network_halo2_member_properties *prop
 	/* (no latency measured: zero, as the roster's decoder takes 0 to 2000 only) */
 }
 
+/* K player_name_choose_random (@retail 0x7f5b0), the game's (main_halo2.c sets it); NULL: no names list */
+static int (*random_name_proc)(uint16_t *name, int32_t capacity);
+
+void network_halo2_lobby_set_random_name_proc(int (*proc)(uint16_t *name, int32_t capacity))
+{
+	random_name_proc = proc;
+}
+
+static int name_equal(uint16_t const *left, uint16_t const *right)
+{
+	int32_t i;
+
+	for (i = 0; i < NETWORK_HALO2_PLAYER_NAME_LENGTH; i++)
+	{
+		if (left[i] != right[i])
+			return 0;
+		if (!left[i])
+			return 1;
+	}
+	return 1;
+}
+
+/* K player_name_choose_unique (player_team_colors.cpp @retail 0x7f660): a name unlike every one in names, the one
+asked for first if it isn't empty, then random ones, at most K k_player_name_attempt_limit tries; false (the last
+try in name, or empty) if none was unique or the random list was needed and missing */
+static int player_name_choose_unique(uint16_t *name, uint16_t const *requested, int32_t count, uint16_t const *const *names)
+{
+	enum { k_player_name_attempt_limit = 100 };
+	int32_t attempt, i;
+	int result = 0;
+
+	memset(name, 0, NETWORK_HALO2_PLAYER_NAME_LENGTH * sizeof(uint16_t));
+	for (attempt = 0; attempt < k_player_name_attempt_limit; attempt++)
+	{
+		if (attempt == 0 && requested && requested[0])
+		{
+			memcpy(name, requested, (NETWORK_HALO2_PLAYER_NAME_LENGTH - 1) * sizeof(uint16_t));
+			name[NETWORK_HALO2_PLAYER_NAME_LENGTH - 1] = 0;
+		}
+		else if (!random_name_proc || !random_name_proc(name, NETWORK_HALO2_PLAYER_NAME_LENGTH))
+			break;
+		result = 1;
+		for (i = 0; i < count; i++)
+		{
+			if (name_equal(names[i], name))
+			{
+				result = 0;
+				break;
+			}
+		}
+		if (result)
+			break;
+	}
+	return result;
+}
+
+/* K network_session_interface_update_player_properties (session_local_users.cpp @retail 0x65cb0), the host's: each
+player's assigned properties from what it asked for, where a player asking for a name before it has one gets a
+name no other player has (the names looked at as they are assigned), and an assigned name stays. (Ours: every
+other field as the player asked for it, where K starts from defaults and sets the team by the variant's rules; no
+cache of the variant and roster versions, so it runs every update) */
+static void host_update_player_properties(struct network_halo2_game_session *game)
+{
+	struct network_halo2_session_membership const *roster = &game->membership;
+	uint16_t const *assigned_names[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
+	int32_t name_count = 0, i;
+
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+		if (roster->player_mask & (1U << i))
+			assigned_names[name_count++] = roster->players[i].assigned_properties.name;
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct network_halo2_session_player const *player = &roster->players[i];
+		struct network_halo2_player_properties properties;
+
+		if (!(roster->player_mask & (1U << i)) || player->controller_index == NONE)
+			continue;
+		properties = player->requested_properties;
+		if (player->requested_properties.name[0] && !player->assigned_properties.name[0])
+			player_name_choose_unique(properties.name, player->requested_properties.name, name_count, assigned_names);
+		else
+			memcpy(properties.name, player->assigned_properties.name, sizeof(properties.name));
+		if (memcmp(&player->assigned_properties, &properties, sizeof(properties)))
+		{
+			if (!name_equal(properties.name, player->requested_properties.name))
+			{
+				char text[NETWORK_HALO2_PLAYER_NAME_LENGTH];
+
+				word_string_to(text, (int32_t)sizeof(text), properties.name, NETWORK_HALO2_PLAYER_NAME_LENGTH);
+				platform_log("halo2 net: player %ld's name is taken: %s instead", (long)i, text);
+			}
+			network_halo2_session_host_set_player_properties(game, i, &properties);
+		}
+	}
+}
+
 /* K network_session_interface_update's local parts (network_session_interface.cpp): this machine's
-properties and its player asked for until the roster has them, every second; (ours) the host assigns each
-player what it asks for */
+properties and its player asked for until the roster has them, every second; the host assigns the
+players' properties (host_update_player_properties) */
 static void session_local_requests(void)
 {
 	struct network_halo2_game_session *game = &session.game;
@@ -449,10 +545,7 @@ static void session_local_requests(void)
 			local_properties(&properties);
 			network_halo2_session_player_add(game, 0, &session.local_player, 0, &properties, 0);
 		}
-		for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
-			if ((roster->player_mask & (1U << i)) && roster->players[i].controller_index != NONE &&
-				memcmp(&roster->players[i].assigned_properties, &roster->players[i].requested_properties, sizeof(properties)))
-				network_halo2_session_host_set_player_properties(game, i, &roster->players[i].requested_properties);
+		host_update_player_properties(game);
 		return;
 	}
 	if (session.local_requests_time && now - session.local_requests_time < SESSION_LOCAL_RETRY_MILLISECONDS &&
@@ -1486,9 +1579,11 @@ static void host_start_members(int32_t tick)
 
 /* the machines the game can start with: this one, and each whose map is
 ready (K network_session_members_ready, @retail 0x6e0f0: past
-_map_load_status_copying, from its peer properties), whose channel is
-open, whose player has its place, and that has the roster and the
-settings as they stand */
+_map_load_status_copying, from its peer properties). (Ours, for the
+lockstep start: also a player in the roster, an open channel, and the
+roster and the settings as they stand; K doesn't ask that the player's
+assigned properties be the ones it asked for, since the host may give it
+another name) */
 static int ready_member_count(void)
 {
 	struct network_halo2_game_session const *game = &session.game;
@@ -1500,9 +1595,7 @@ static int ready_member_count(void)
 		struct network_halo2_session_member_state const *state = &game->member_states[i];
 		int32_t player_index = member->player_indices[0];
 
-		if (player_index == NONE || game->membership.players[player_index].controller_index == NONE ||
-			memcmp(&game->membership.players[player_index].assigned_properties, &game->membership.players[player_index].requested_properties,
-				sizeof(game->membership.players[player_index].assigned_properties)))
+		if (player_index == NONE || game->membership.players[player_index].controller_index == NONE)
 			continue;
 		count += i == game->local_member_index ||
 			(member->properties_valid && member->properties.map_load_status > _network_halo2_map_load_status_copying &&

@@ -104,7 +104,11 @@ the environment, updates it before each tick and stops it at the end:
   left from the menus brings the machine back to them, the network still
   up. The screens reach the session only through `network_lobby_halo2.h`:
   the search, hosting, joining, leaving, the party's players in the
-  roster's order and its machine count (the lobby's list and B).
+  roster's order and its machine count (the lobby's list and B). The host
+  gives a player asking for a name another player has a random one from
+  the lobby map's multiplayer globals (K player_name_choose_unique, with
+  the game's K player_name_choose_random through
+  network_halo2_lobby_set_random_name_proc).
 - `HALO_H2_NET_PLAYERS=N`: without the lobby's screen (headless), the lab's
   leader starts the countdown once N machines are in (ours, for tests only).
 

@@ -127,6 +127,10 @@ int32_t network_halo2_lobby_player_count(void);
 int network_halo2_lobby_get_player(int32_t index, uint16_t *name, int32_t *team, int *is_local);
 /* K session_party_machine_count: the machines in the party, this one with them */
 int32_t network_halo2_lobby_machine_count(void);
+/* the game's K player_name_choose_random (@retail 0x7f5b0): the host gives
+a player whose name another has a random name with it (K
+player_name_choose_unique); NULL: the name asked for stays */
+void network_halo2_lobby_set_random_name_proc(int (*proc)(uint16_t *name, int32_t capacity));
 /* K session_party_get_leader's first player's name (the leader machine's
 first player, as K parse_leader shows it); false with no party */
 int network_halo2_lobby_get_leader_name(uint16_t *name);

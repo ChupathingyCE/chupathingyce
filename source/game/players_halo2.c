@@ -38,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
+#include "../../port/common/halo2/ui/halo2_ui.h" /* port: strings_halo2_copy (K localized_text_copy) */
 
 #include <ctype.h>
 #include <math.h>
@@ -45,6 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* ---------- constants */
 
@@ -265,6 +267,59 @@ static void players_halo2_team_color(
 		if (team >= 0 && entry)
 			*color = *entry;
 	}
+}
+
+/* K g_random_seeds->local_seed, made as K random_initialize (@retail
+0x146240) makes it: the time, a random number and the tick count mixed;
+(ours) made at its first use */
+static unsigned long players_halo2_local_seed;
+static boolean players_halo2_local_seed_made;
+
+/* K player_name_choose_random (player_team_colors.cpp @retail 0x7f5b0): one
+of the multiplayer globals' hundred player names, by a number from the
+local seed; FALSE (the name untouched) without the list */
+boolean player_halo2_name_choose_random(
+	unsigned short *name,
+	long capacity)
+{
+	enum { k_random_player_name_count = 100, k_random_result_shift = 16 };
+	struct globals_halo2 *globals = globals_halo2_get();
+	unsigned char const *multiplayer;
+	unsigned char const *universal;
+	unsigned short text[LOCALIZED_TEXT_CAPACITY_HALO2];
+	long names_index;
+	long name_index;
+	long i;
+
+	if (!globals || globals->multiplayer_globals_tag_index == NONE || capacity <= 0)
+		return FALSE;
+	multiplayer = tag_get(0x6D756C67UL /* 'mulg' */, globals->multiplayer_globals_tag_index);
+	if (!multiplayer)
+		return FALSE;
+	universal = tag_block_halo2_element((struct tag_block_halo2 const *)multiplayer, 0, 0x20);
+	if (!universal)
+		return FALSE;
+	/* K s_multiplayer_globals_element::player_names, its tag's index after the group */
+	memcpy(&names_index, universal + 4, sizeof(int32_t));
+	names_index = (long)(int32_t)names_index;
+	if (names_index == NONE)
+		return FALSE;
+	if (!players_halo2_local_seed_made)
+	{
+		players_halo2_local_seed = ((unsigned long)rand() ^ (unsigned long)clock() ^ (unsigned long)time(NULL)) & 0xFFFFFFFFUL;
+		players_halo2_local_seed_made = TRUE;
+	}
+	/* K: scale a sample from the local seed to a numbered name */
+	players_halo2_local_seed = (1664525UL * players_halo2_local_seed + 1013904223UL) & 0xFFFFFFFFUL;
+	name_index = (long)(short)(((players_halo2_local_seed >> k_random_result_shift) * k_random_player_name_count) >>
+		k_random_result_shift);
+	text[0] = 0;
+	/* K string_get_number_handle (@retail 0x19fd00): 0 to 9, then 10 on */
+	strings_halo2_copy(names_index, name_index < 10 ? 0x100030AL + name_index : 0x2000314L + (name_index - 10), text);
+	for (i = 0; i < capacity - 1 && text[i]; i++)
+		name[i] = text[i];
+	name[i] = 0;
+	return TRUE;
 }
 
 /* K player_control_local_state: a local user's control entry */

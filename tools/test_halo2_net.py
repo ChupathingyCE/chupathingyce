@@ -768,8 +768,11 @@ def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
     assert "text Create New Game" in browser and "text Halo0001" in browser, report
     # the host's lobby at frame 640, before its Start: both players in its list
     assert "halo2 engine: menus at frame 640: screen 14, submenu -1" in host, report
-    assert "halo2 engine: the lobby lists 2 players: Halo0001, Halo0001" in host, report
-    assert "halo2 engine: the lobby lists 2 players: Halo0001, Halo0001" in peer, report
+    # the peer asked for Halo0001 too: the host gave it another name from the multiplayer globals' list
+    taken = re.search(r"halo2 net: player 1's name is taken: (\S.*) instead", host)
+    assert taken and taken.group(1) != "Halo0001", report
+    assert "halo2 engine: the lobby lists 2 players: Halo0001, %s" % taken.group(1) in host, report
+    assert "halo2 engine: the lobby lists 2 players: Halo0001, %s" % taken.group(1) in peer, report
     assert "halo2 engine: the lobby's status: Waiting for you to start the game" in host, report
     assert "halo2 engine: the lobby's help: " in peer, report
     assert "text Halo0001" in host[host.find("halo2 engine: menus at frame 640"):], report
@@ -814,10 +817,10 @@ def test_a_player_leaves_the_lobby_with_b_and_joins_again(tmp_path):
     assert runs["host"][0].returncode == 0, report
     missing = in_order(host, [
         "halo2 engine: the lobby lists 1 player: Halo0001",
-        "halo2 engine: the lobby lists 2 players: Halo0001, Halo0001",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
         "halo2 net: machine 1 (192.0.2.2:1001) leaves",
         "halo2 engine: the lobby lists 1 player: Halo0001",
-        "halo2 engine: the lobby lists 2 players: Halo0001, Halo0001",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
         "halo2 engine: lobby start: the countdown asked for",
         "halo2 net: the game starts at tick 0 with 2 machines",
     ])
@@ -825,7 +828,7 @@ def test_a_player_leaves_the_lobby_with_b_and_joins_again(tmp_path):
     missing = in_order(peer, [
         "halo2 engine: browser: join ",
         "halo2 engine: screen 14 opens in window 1",
-        "halo2 engine: the lobby lists 2 players: Halo0001, Halo0001",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
         "halo2 engine: lobby: leave (a member, 2 machines)",
         "halo2 net: leaving the party from the lobby",
         "halo2 engine: no party: the lobby goes back to the squad browser",
@@ -833,7 +836,7 @@ def test_a_player_leaves_the_lobby_with_b_and_joins_again(tmp_path):
         "halo2 engine: screen 13 opens in window 1",
         "halo2 engine: browser: join ",
         "halo2 engine: screen 14 opens in window 1",
-        "halo2 engine: the lobby lists 2 players: Halo0001, Halo0001",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
         "halo2 net: the game starts in 10",
         "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
     ])
