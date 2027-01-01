@@ -145,6 +145,7 @@ source/devices/devices.c b93ebee5d821f862
 source/devices/devices.c c7435cf24e5e7829
 source/devices/devices.c f73a5e4db9d465e7
 source/devices/devices.c f78fa1821134c788
+source/devices/devices_halo2.c f1dee2d9e1acbff7
 source/effects/contrails.c 7b2c5c384e3d3681
 source/effects/contrails.c 9e110cb40ee8f7dc
 source/effects/effects.c 1255edb2c0d1b07e
@@ -295,6 +296,7 @@ source/game/game_time.c 1583f9b38aa84108
 source/game/game_time.c 1c9baac7599b0f16
 source/game/game_time.c e910392571b33818
 source/game/game_time.c fb580b54a05eefe3
+source/game/game_variants_halo2.c f1dee2d9e1acbff7
 source/game/player_control.c 1887a3dd86a85753
 source/game/player_control.c 21df4e57a20bea85
 source/game/player_control.c 33f5a28cd59be83f
@@ -694,6 +696,7 @@ source/objects/damage.c ecb05e41b2d6657f
 source/objects/damage.c f1dee2d9e1acbff7
 source/objects/damage.c f3d522926783abb0
 source/objects/damage_halo2.c f1dee2d9e1acbff7
+source/objects/object_functions_halo2.c f1dee2d9e1acbff7
 source/objects/object_lights.c 042c99fe75a23ba3
 source/objects/object_lights.c 11ac0ffa59a9ad26
 source/objects/object_lights.c 164662ceff9b01e3
@@ -721,6 +724,7 @@ source/objects/object_types.c 585cabe8d69ce2b1
 source/objects/object_types.c 9bcc3961b24341b3
 source/objects/object_types.c bd46a272e487a845
 source/objects/object_types_halo2.c f1dee2d9e1acbff7
+source/objects/object_variants_halo2.c f1dee2d9e1acbff7
 source/objects/objects.c 117d58595eb3e303
 source/objects/objects.c 163595b475cfb29e
 source/objects/objects.c 1d20653202e530a6

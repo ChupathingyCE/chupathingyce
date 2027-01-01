@@ -213,11 +213,19 @@ static struct main_halo2_current_game *players_halo2_game(
 	return main_halo2_current_game();
 }
 
-/* K game_engine_is_team_variant: (comes with the variants) no team games */
+/* K game_engine_is_team_variant (game_engine_shared_rules.h): a game
+engine runs and the game's variant has teams. (Ours: the engine runs in a
+multiplayer game whose options' variant has a game type) */
 static boolean players_halo2_teams_enabled(
 	void)
 {
-	return FALSE;
+	struct main_halo2_current_game *game = players_halo2_game();
+	struct game_variant_halo2 variant;
+
+	if (!game || game->options.game_mode != _main_halo2_game_mode_multiplayer)
+		return FALSE;
+	memcpy(&variant, game->options.multiplayer_rules, sizeof(variant));
+	return variant.engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE && game_variant_halo2_has_teams(&variant);
 }
 
 /* K player_color_from_index (player_profile_storage.cpp @retail 0x1a06a0) */
@@ -241,7 +249,7 @@ static void players_halo2_color_from_index(
 
 /* K team_get_color (player_team_colors.cpp @retail 0x7f720): the
 multiplayer globals' team color, or pink */
-static void players_halo2_team_color(
+void player_halo2_team_color(
 	short team,
 	real_rgb_color *color)
 {
@@ -482,8 +490,17 @@ static void player_halo2_apply_object_appearance(
 	if (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK)
 		((struct unit_halo2 *)object)->team = player->settings.team_index;
 	memcpy(&object->emblem_settings, (unsigned char const *)player + 0x89, sizeof(object->emblem_settings));
-	/* (the object's change colors come with the tints) */
-	player_halo2_get_colors(&player->settings.appearance, player->settings.team_index, colors);
+	if (player_halo2_get_colors(&player->settings.appearance, player->settings.team_index, colors))
+	{
+		long i;
+
+		for (i = 0; i < PLAYER_HALO2_APPEARANCE_COLOR_COUNT; i++)
+			object_halo2_change_color_store(object_index, i, &colors[i]);
+	}
+	else
+	{
+		object_halo2_choose_tint_colors(object_index, 0, NULL);
+	}
 }
 
 /* K player_set_configuration (@retail 0x14be90) */
@@ -1177,7 +1194,7 @@ boolean player_halo2_get_colors(
 	}
 	else if (color_team != NONE)
 	{
-		players_halo2_team_color(color_team, &colors[0]);
+		player_halo2_team_color(color_team, &colors[0]);
 		players_halo2_color_from_index(appearance->colors[0], &colors[1]);
 	}
 	return apply;

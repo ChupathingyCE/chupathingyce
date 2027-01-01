@@ -821,7 +821,7 @@ struct ai_prop_reference_halo2
 	long actor_index;
 	long prop_index;
 	short sight_check_priority;
-	unsigned char unknown0e[2];
+	short remembered_checks; /* (ours, in K's unused bytes) the checks since it was last seen or heard */
 	real notice_progress; /* reaching 1 notices */
 	long tracking_index;
 	short type; /* _prop_halo2_enemy, _ally ... */
@@ -1000,6 +1000,11 @@ void ai_actors_halo2_update_all(void);
 /* K actor_take_control, actor_assign_allegiance, actor_refresh_movement_state:
 the actor's unit */
 void ai_actors_halo2_take_control(long actor_index, long unit_index);
+/* K ai_report_weapon_noise (ai_weapon_noise.cpp @retail 0x1ca130), from K
+unit_report_weapon_noise (object_lifecycle.cpp @retail 0xbfc30): a unit's
+shot heard by the actors around it (the riders of a vehicle report its
+noise) */
+void ai_actors_halo2_report_weapon_noise(long unit_index, long priority, long loudness);
 void ai_actors_halo2_assign_allegiance(long actor_index, short team);
 void ai_actors_halo2_refresh_movement_state(long actor_index);
 /* K actor_on_ai_disabled (actor_unit_management.cpp) */

@@ -40,6 +40,16 @@ void network_halo2_stop(void);
 int network_halo2_session_members(void);
 int network_halo2_session_players(void);
 
+/* (ours) the wire this run speaks: "lab", "plain" or "por2" (Kirk's PC
+build's, por2/por2_halo2.h) */
+char const *network_halo2_wire_name(void);
+/* (ours) whether a machine of the session (its member index) gets Delta's
+extras: verified names, nameplates, badges, grants. Never on Kirk's PC wire:
+its machines play the way a Legacy machine plays a Halo 1 game, the game
+itself whole and none of the extras. Nothing in Halo 2 asks Delta yet (S15),
+so it is 0 on every wire for now; the extras, when they come, ask it first */
+int network_halo2_machine_has_delta_extras(int32_t member_index);
+
 /* ---------- the synchronous game */
 
 /* the game's machines and players (K s_game_roster_machines and the
@@ -61,6 +71,11 @@ struct network_halo2_game_roster
 	struct network_halo2_machine_address local_machine;
 	struct network_halo2_game_player players[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
 	int32_t initial_random_state; /* the game's seed, from the host's start-game settings (K network_session_start_game) */
+	/* the game's map and rules, the session's (K network_session_start_game's options) */
+	int32_t campaign_id; /* NONE: multiplayer */
+	int32_t map_id;
+	char scenario_path[NETWORK_HALO2_SCENARIO_PATH_LENGTH];
+	struct network_halo2_game_variant multiplayer_rules;
 };
 
 /* before the map loads: the game through the session's modes; the host's

@@ -185,6 +185,7 @@ port/common/halo2/net/network_session_halo2.c                       halo2/net   
 port/common/halo2/net/network_session_parameters_halo2.c            halo2/net         game
 port/common/halo2/net/network_streams_halo2.c                       halo2/net         game
 port/common/halo2/net/network_transport_halo2.c                     halo2/net         game
+port/common/halo2/net/por2/por2_halo2.c                             halo2/net         game
 port/common/halo2/net/session_channel_observer_halo2.c              halo2/net         game
 port/common/halo2/net/session_message_dispatch_halo2.c              halo2/net         game
 port/common/halo2/net/simulation_update_halo2.c                     halo2/net         game
@@ -210,6 +211,7 @@ port/common/halo2/render/visibility_halo2.c                         halo2/render
 port/common/halo2/ui/fonts_halo2.c                                  halo2/ui          game
 port/common/halo2/ui/hud_halo2.c                                    halo2/ui          game
 port/common/halo2/ui/interface_quads_halo2.c                        halo2/ui          game
+port/common/halo2/ui/levels_halo2.c                                 halo2/ui          game
 port/common/halo2/ui/screens_halo2.c                                halo2/ui          game
 port/common/halo2/ui/strings_halo2.c                                halo2/ui          game
 port/common/halo2/ui/text_halo2.c                                   halo2/ui          game
@@ -1163,6 +1165,7 @@ source/game/game_engine_bomb.c                                      decomp      
 source/game/game_engine_ctf.c                                       decomp            game
 source/game/game_engine_defend.c                                    decomp            game
 source/game/game_engine_items_halo2.c                               halo2/game        game
+source/game/game_variants_halo2.c                                   halo2/game        game
 source/game/players_halo2.c                                         halo2/game        game
 source/game/game_engine_king.c                                      decomp            game
 source/game/game_engine_list.c                                      decomp            game
@@ -1340,6 +1343,8 @@ source/objects/door_portals.c                                       decomp      
 source/objects/light_definitions.c                                  decomp            game
 source/objects/object_definitions.c                                 decomp            game
 source/objects/object_deleted_procs.c                               decomp            game
+source/objects/object_functions_halo2.c                             halo2/objects     game
+source/devices/devices_halo2.c                                      halo2/objects     game
 source/objects/object_nodes_halo2.c                                 halo2/objects     game
 source/objects/object_placement_halo2.c                             halo2/objects     game
 source/objects/object_types_halo2.c                                  halo2/objects     game
@@ -1348,6 +1353,7 @@ source/objects/object_shadows.c                                     decomp      
 source/objects/object_types.c                                       decomp            game            console-hot-unit
 source/objects/objects.c                                            decomp            game            console-hot-unit
 source/objects/object_markers_halo2.c                               halo2/objects     game
+source/objects/object_variants_halo2.c                              halo2/objects     game
 source/objects/objects_halo2.c                                      halo2/objects     game
 source/objects/placeholder_definitions.c                            decomp            game
 source/objects/scenery.c                                            decomp            game

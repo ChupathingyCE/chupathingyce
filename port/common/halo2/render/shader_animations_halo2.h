@@ -152,6 +152,9 @@ void tag_function_halo2_color(struct tag_function_data_halo2 const *function, re
 (the particles' wind gust reads the smooth noise) */
 real curve_halo2_periodic(short curve, real input);
 
+/* K curve_evaluate_transition: the input pinned to 0..1 (K e_transition_curve) */
+real curve_halo2_transition(real value, short curve);
+
 /* ---------- prototypes/SHADER_ANIMATIONS_HALO2.C */
 
 /* the context the next passes read their named values from (NULL: none;

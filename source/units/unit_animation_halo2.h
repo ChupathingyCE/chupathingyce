@@ -47,6 +47,17 @@ enum
 	UNIT_ANIMATION_HALO2_FADE_COUNT = 5,
 	/* K k_stance_preload_requests */
 	UNIT_ANIMATION_HALO2_STANCE_PRELOAD_REQUESTS = 4,
+	/* K s_unit_animation_control flags: a hit reaction plays on the flinch channel */
+	UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG = 0x80,
+	/* K's overlay channels, in order */
+	_unit_animation_halo2_action_channel = 0,
+	_unit_animation_halo2_secondary_action_channel,
+	_unit_animation_halo2_flinch_channel,
+	/* K unit_animation_play_name's overlay_weapon_choice */
+	_unit_animation_halo2_action_default = 0, /* the current weapon class and type */
+	_unit_animation_halo2_action_use_offhand_weapon = 1,
+	_unit_animation_halo2_action_use_primary_weapon = 2, /* the first of two weapons, by its own class */
+	_unit_animation_halo2_action_secondary = 3, /* the offhand weapon, on the second action channel */
 	/* K s_unit_animation_control flags: the aim and look limits are set */
 	UNIT_ANIMATION_HALO2_AIM_LIMITS_FLAG = 0x20,
 	UNIT_ANIMATION_HALO2_LOOK_LIMITS_FLAG = 0x40,
@@ -134,14 +145,22 @@ boolean unit_animation_halo2_set_weapon(long unit_index, long weapon_type, long 
 animation runs */
 boolean unit_animation_halo2_advance_channels(long unit_index, struct unit_animation_request_halo2 const *request);
 
+/* K unit_animation_play_name (@retail 0x113e90): the named set as an
+action overlay (overlay_weapon_choice picks the weapon and channel), else
+as the base set; blend in seconds. TRUE if the overlay starts, the base
+already has that set or the base change works; output gets the channel */
+boolean unit_animation_halo2_play_name(long unit_index, long name, real blend, struct animation_channel_halo2 **output,
+	long overlay_weapon_choice);
+
 /* K unit_animation_find_overlays (@retail 0x113410): the aim, look, grip and
 weapon poses for the unit's set and weapons. (The default overlay and the
 ride overlays are not here: with the overlay channels) */
 void unit_animation_halo2_find_overlays(long unit_index);
 /* K unit_adjust_node_orientations (@retail 0x112070), the unit type's
-callback: the aim and look over the pose. (The action, flinch and default
-overlays, the dual weapon poses, the ride overlays and the grips are not
-here: with the overlay channels) */
+callback: the action and flinch channels, the dual weapon poses, the aim
+and look, and the grips over the pose. (The default overlay by the
+sound's weight and the ride overlays are not here: with the lips and the
+seats) */
 void unit_animation_halo2_adjust_node_orientations(long unit_index, unsigned long const *node_mask, long node_count,
 	struct animation_orientation_halo2 *orientations);
 

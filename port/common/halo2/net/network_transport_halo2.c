@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "network_transport_halo2.h"
+#include "por2/por2_halo2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,6 +72,7 @@ static struct
 	int lab_loss; /* the lab's packets lost on the way in, in percent */
 	uint32_t lab_loss_state;
 	int32_t lab_dropped;
+	int por2; /* (Kirk's PC wire, por2/por2_halo2.h, chosen with HALO_H2_NET_WIRE=por2) */
 } transport;
 
 /* ---------- the lab (ours) */
@@ -117,17 +119,52 @@ int network_transport_halo2_start(void)
 				platform_log("halo2 net: the lab loses %d%% of the packets that come in", transport.lab_loss);
 		}
 	}
+	{
+		char const *wire = getenv("HALO_H2_NET_WIRE");
+
+		if (wire && *wire && strcmp(wire, "lab") && strcmp(wire, "plain"))
+		{
+			if (strcmp(wire, "por2") || transport.lab_index)
+			{
+				platform_log("halo2 net: HALO_H2_NET_WIRE %s: por2 (without the lab), lab or plain", wire);
+				return 0;
+			}
+			if (!por2_halo2_start())
+				return 0;
+			transport.por2 = 1;
+		}
+	}
 	transport.started = 1;
 	return 1;
 }
 
 void network_transport_halo2_stop(void)
 {
+	if (transport.por2)
+	{
+		por2_halo2_log_totals();
+		por2_halo2_stop();
+	}
 	transport.started = 0;
+	transport.por2 = 0;
+}
+
+int network_transport_halo2_uses_por2(void)
+{
+	return transport.started && transport.por2;
+}
+
+/* (ours) once a frame, before the link reads its endpoints: por2's probe port */
+void network_transport_halo2_update(void)
+{
+	if (transport.started && transport.por2)
+		por2_halo2_update();
 }
 
 uint32_t network_transport_halo2_local_address(void)
 {
+	if (transport.por2)
+		return por2_halo2_host_address();
 	return transport.lab_index ? NETWORK_HALO2_LAB_FIRST_ADDRESS + (uint32_t)transport.lab_index : 0;
 }
 
@@ -178,6 +215,14 @@ static int address_to_socket_address(struct network_halo2_address const *address
 			return 0; /* (the lab reaches its machines alone) */
 		ipv4 = LOOPBACK_ADDRESS;
 		port = lab_port(machine, address->port);
+	}
+	else if (transport.por2)
+	{
+		/* (por2: this machine's address, the game's port plus the base; it binds alone) */
+		if (ipv4 != 0)
+			return 0;
+		ipv4 = por2_halo2_host_address();
+		port = por2_halo2_host_port(address->port);
 	}
 	memset(socket_address, 0, sizeof(*socket_address));
 	socket_address->bytes[0] = SOCKET_FAMILY_INET;
@@ -365,6 +410,15 @@ int16_t network_transport_halo2_endpoint_send_to(struct network_halo2_endpoint *
 
 	if (!transport.started || endpoint->socket == NONE)
 		return _network_halo2_transport_result_error;
+	if (transport.por2)
+	{
+		int error, written = por2_halo2_send(endpoint->socket, buffer, length, address, &error);
+
+		if (written >= 0)
+			return (int16_t)written;
+		return error == WINSOCK_WOULD_BLOCK ? _network_halo2_transport_result_would_block
+			: error == WINSOCK_HOST_UNREACHABLE ? _network_halo2_transport_result_host_unreachable : _network_halo2_transport_result_error;
+	}
 	if (transport.lab_index && address->address_length == NETWORK_HALO2_IPV4_ADDRESS_LENGTH &&
 		address->address.ipv4_address == BROADCAST_ADDRESS)
 	{
@@ -402,6 +456,15 @@ int16_t network_transport_halo2_endpoint_receive_from(struct network_halo2_endpo
 
 		if (!transport.started || endpoint->socket == NONE)
 			return _network_halo2_transport_result_error;
+		if (transport.por2)
+		{
+			int error;
+
+			received = por2_halo2_receive(endpoint->socket, buffer, length, address, &error);
+			if (received >= 0)
+				return (int16_t)received;
+			return error == WINSOCK_WOULD_BLOCK ? _network_halo2_transport_result_would_block : _network_halo2_transport_result_error;
+		}
 		memset(&socket_address, 0, sizeof(socket_address));
 		received = posix_socket_recvfrom(endpoint->socket, buffer, length, 0, &socket_address, &socket_address_length);
 		if (received < 0)

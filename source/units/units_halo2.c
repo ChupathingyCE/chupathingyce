@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_markers_halo2.h"
 #include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
 #include "units/bipeds_halo2.h"
@@ -309,6 +310,27 @@ static void unit_halo2_set_slot_weapon(
 	unit_halo2_weapon_set_advance(unit_halo2_get(unit_index));
 }
 
+/* K unit_attach_weapon_to_hand (unit_object_type.cpp @retail 0xd0870): the
+weapon at the unit's right hand marker, or its left for the secondary hand;
+on the weapon, the unit's preferred gun marker if the weapon has it, else
+the weapon's own hand marker (its origin for none) */
+static void unit_halo2_attach_weapon_to_hand(
+	long weapon_index,
+	long unit_index,
+	boolean secondary)
+{
+	struct unit_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG,
+		object_halo2_get(unit_index)->definition_index);
+	struct weapon_definition_halo2 const *weapon_definition = unit_halo2_weapon_definition(weapon_index);
+	struct object_marker_halo2 marker;
+	long parent_marker_name = secondary ? definition->unit.left_hand_marker_name : definition->unit.right_hand_marker_name;
+	long marker_name = definition->unit.preferred_gun_marker_name;
+
+	if (marker_name == NONE || marker_name == 0 || !object_halo2_find_markers(weapon_index, marker_name, &marker, 1))
+		marker_name = weapon_definition ? weapon_definition->hand_marker_name : 0;
+	item_halo2_attach_to_unit_marker(weapon_index, unit_index, parent_marker_name, marker_name);
+}
+
 /* K unit_action_holster_weapon (unit_actions.cpp @retail 0xe8510) and
 unit_action_draw_weapon (@retail 0xe8720), as an immediate switch does
 them: the hand's weapon stowed, the desired one attached to the hand,
@@ -340,7 +362,7 @@ static void unit_halo2_switch_hand_weapon(
 	weapon_index = unit->weapon_object_indices[desired];
 	if (weapon_index == NONE)
 		return;
-	item_halo2_attach_to_unit(weapon_index, unit_index);
+	unit_halo2_attach_weapon_to_hand(weapon_index, unit_index, hand != _unit_halo2_hand_primary);
 	unit = unit_halo2_get(unit_index);
 	if (hand == _unit_halo2_hand_primary)
 		unit->primary_weapon_slot = desired;
@@ -693,6 +715,115 @@ static long unit_halo2_hand_weapon(
 	signed char slot = hand == _unit_halo2_hand_primary ? unit->primary_weapon_slot : unit->secondary_weapon_slot;
 
 	return slot != NONE ? unit->weapon_object_indices[slot] : NONE;
+}
+
+/* K e_unit_request_type's weapon animation requests */
+enum
+{
+	_unit_halo2_request_fire_0 = 2,
+	_unit_halo2_request_fire_1,
+	_unit_halo2_request_chamber_0,
+	_unit_halo2_request_chamber_1,
+	_unit_halo2_request_charge_0,
+	_unit_halo2_request_charge_1,
+	_unit_halo2_request_offhand_fire_0 = 12,
+	_unit_halo2_request_offhand_fire_1,
+	_unit_halo2_request_offhand_chamber_0,
+	_unit_halo2_request_offhand_chamber_1,
+	_unit_halo2_request_offhand_charge_0,
+	_unit_halo2_request_offhand_charge_1
+};
+
+/* K k_animation_quarter_blend_seconds (unit_animation_control.h) */
+#define UNIT_HALO2_QUARTER_BLEND_SECONDS 0.06675f
+
+/* K unit_request_by_type (unit_request_by_type.cpp) through
+unit_request_dispatch (unit_request_dispatch.cpp @retail 0xe6900) to
+g_unit_request_weapon_animation's handler, unit_action_play_weapon_animation
+(unit_actions.cpp @retail 0xe7440): the unit's overlay for a weapon that
+fires, chambers or charges, each hand on its own channel; firing skips the
+overlay blend. (K's dispatch records the request for the unit's player,
+player_request_record_unit_action: with the player's requests) */
+static boolean unit_halo2_request_weapon_animation(
+	long unit_index,
+	long type)
+{
+	real blend = UNIT_HALO2_QUARTER_BLEND_SECONDS;
+	long channel = _unit_animation_halo2_action_default, name;
+
+	switch (type)
+	{
+	case _unit_halo2_request_fire_0:
+	case _unit_halo2_request_fire_1:
+	case _unit_halo2_request_offhand_fire_0:
+	case _unit_halo2_request_offhand_fire_1:
+		blend = 0.0f;
+		break;
+	}
+	switch (type)
+	{
+	case _unit_halo2_request_offhand_fire_0:
+	case _unit_halo2_request_offhand_fire_1:
+	case _unit_halo2_request_offhand_chamber_0:
+	case _unit_halo2_request_offhand_chamber_1:
+	case _unit_halo2_request_offhand_charge_0:
+	case _unit_halo2_request_offhand_charge_1:
+		channel = _unit_animation_halo2_action_secondary;
+		break;
+	}
+	switch (type)
+	{
+	case _unit_halo2_request_fire_0: name = string_id_halo2_resolve(_halo2_animation_fire_0); break;
+	case _unit_halo2_request_fire_1: name = string_id_halo2_resolve(_halo2_animation_fire_1); break;
+	case _unit_halo2_request_chamber_0: name = string_id_halo2_resolve(_halo2_animation_chamber_0); break;
+	case _unit_halo2_request_chamber_1: name = string_id_halo2_resolve(_halo2_animation_chamber_1); break;
+	case _unit_halo2_request_charge_0: name = string_id_halo2_resolve(_halo2_animation_charge_0); break;
+	case _unit_halo2_request_charge_1: name = string_id_halo2_resolve(_halo2_animation_charge_1); break;
+	case _unit_halo2_request_offhand_fire_0: name = string_id_halo2_resolve(_halo2_animation_offhand_fire_0); break;
+	case _unit_halo2_request_offhand_fire_1: name = string_id_halo2_resolve(_halo2_animation_offhand_fire_1); break;
+	case _unit_halo2_request_offhand_chamber_0: name = string_id_halo2_resolve(_halo2_animation_offhand_chamber_0); break;
+	case _unit_halo2_request_offhand_chamber_1: name = string_id_halo2_resolve(_halo2_animation_offhand_chamber_1); break;
+	case _unit_halo2_request_offhand_charge_0: name = string_id_halo2_resolve(_halo2_animation_offhand_charge_0); break;
+	case _unit_halo2_request_offhand_charge_1: name = string_id_halo2_resolve(_halo2_animation_offhand_charge_1); break;
+	default: return FALSE;
+	}
+	object_halo2_wake(unit_index);
+	return unit_animation_halo2_play_name(unit_index, name, blend, NULL, channel);
+}
+
+void unit_halo2_on_weapon_state_changed(
+	long unit_index,
+	long weapon_index,
+	long weapon_state)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	long request_type;
+	boolean offhand;
+
+	if (!unit || weapon_state == _weapon_halo2_state_idle)
+		return;
+	if (weapon_index == unit_halo2_hand_weapon(unit, _unit_halo2_hand_primary))
+		offhand = FALSE;
+	else if (weapon_index == unit_halo2_hand_weapon(unit, _unit_halo2_hand_offhand))
+		offhand = TRUE;
+	else
+		return;
+	switch (weapon_state)
+	{
+	case _weapon_halo2_state_chamber_0: request_type = _unit_halo2_request_chamber_0; break;
+	case _weapon_halo2_state_chamber_1: request_type = _unit_halo2_request_chamber_1; break;
+	case _weapon_halo2_state_fire_0: request_type = _unit_halo2_request_fire_0; break;
+	case _weapon_halo2_state_fire_1: request_type = _unit_halo2_request_fire_1; break;
+	case _weapon_halo2_state_charged_0: request_type = _unit_halo2_request_charge_0; break;
+	case _weapon_halo2_state_charged_1: request_type = _unit_halo2_request_charge_1; break;
+	default: return;
+	}
+	if (offhand)
+		request_type += _unit_halo2_request_offhand_fire_0 - _unit_halo2_request_fire_0;
+	/* the gunner gets the same request even if the unit's fails */
+	unit_halo2_request_weapon_animation(unit_index, request_type);
+	if (unit->gunner_index != NONE)
+		unit_halo2_request_weapon_animation(unit->gunner_index, request_type);
 }
 
 static long unit_halo2_desired_hand_weapon(

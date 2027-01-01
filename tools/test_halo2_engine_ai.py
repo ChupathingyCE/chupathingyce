@@ -6,8 +6,11 @@
 Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 K/src/ai) is the map: the scenario's squads are placed (K squad_spawn,
 ai_place), each actor gets its unit as a biped, and each tick the actors
-look (K actor_perception: sight through the level's collision), pick a
-target and run the behavior root (idle, combat, the ranged attack).
+look and listen (K actor_perception: sight from the head marker through
+the level's collision, the units' constant sounds and heard gunfire), pick
+a target and run the behavior root (idle, combat, the ranged attack). The
+squads' units take their characters' model variants (K
+actor_choose_character_variant), else the model's default.
 
 HALO_H2_ENGINE_AI_PLACE places squads by name ("name[:team],...", the team
 an override to make an encounter where the map has none), and
@@ -20,8 +23,9 @@ flight and the shot and hit totals; ending with "end N lines hash X".
 - 01a_tutorial's squads load and its startup script's ai_place spawns one;
 - the trace is the same over two runs (fixed seed and input);
 - on MCC's 01b_spacestation (with HALO_H2_MCC_MAPS) marines and Covenant
-  on the atrium floor, armed from their characters, notice each other, go
-  to combat and fire S5e's weapons; the trace has the projectiles in
+  on the atrium floor, armed from their characters, notice each other (the
+  atrium's low walls block most sight lines, so the Covenant first hear the
+  marines' shots), go to combat and fire S5e's weapons; the trace has the projectiles in
   flight and the shot and hit counts each tick, the same over two runs;
 - with a Covenant squad out of range on the back balcony, an actor in the
   ranged attack walks in: its biped moves by its move animation's frame
