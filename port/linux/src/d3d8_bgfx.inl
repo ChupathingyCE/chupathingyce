@@ -4704,6 +4704,7 @@ static BOOL bg_texture_get(const DWORD *resource, const D3DCOLOR *palette, struc
 		entry->palette_hash = hash;
 		entry->override = -1;
 		xgpu_texture_describe(format_word, size_word, &entry->description);
+		xgpu_texture_describe_rows(resource[0], &entry->description);
 #ifdef HALO_64BIT
 		entry->address = (unsigned int)data | PLATFORM_CONTIGUOUS_BASE; /* an Xbox address */
 #else

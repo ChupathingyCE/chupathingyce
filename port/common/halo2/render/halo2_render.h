@@ -65,6 +65,8 @@ boolean bitmaps_halo2_initialize_for_new_map(void);
 void bitmaps_halo2_dispose_from_old_map(void);
 /* a bitmap of a bitmap tag as the device's texture (NULL: not yet) */
 struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
+/* a bitmap tag's element at index, the Xbox's or MCC's (their fields to 0x1C alike) */
+struct bitmap_element_halo2 *bitmaps_halo2_element(struct bitmap_tag_halo2 const *definition, long index);
 /* the texture cache's clock a frame on (K physical_memory_new_frame) */
 void bitmaps_halo2_new_frame(void);
 /* K bitmap_sample_color at full size: a r g b, or a palette index for the
@@ -72,6 +74,8 @@ palette format (FALSE: the pixels can't be read) */
 boolean bitmaps_halo2_sample_color(long bitmap_tag_index, long bitmap_index, real u, real v, unsigned long *pixel,
 	short *format);
 void bitmaps_halo2_statistics(long *reads, long *bytes_used, long *failures);
+/* (HALO_H2_ENGINE_BITMAP_CHECK) every bitmap read, a line each into the host file at path */
+void bitmaps_halo2_check(char const *path, long *checked, long *read, long *failed);
 
 /* ---------- prototypes/SHADERS_HALO2.C */
 

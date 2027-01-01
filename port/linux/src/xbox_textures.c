@@ -192,6 +192,12 @@ unsigned long xgpu_texture_level_offset(const struct xgpu_texture_description *d
 	return offset;
 }
 
+void xgpu_texture_describe_rows(DWORD common, struct xgpu_texture_description *description)
+{
+	if ((common & D3DCOMMON_PORT_TIGHT_ROWS) && description->linear)
+		description->pitch = description->width * format_information(description->format).bytes;
+}
+
 unsigned long xgpu_texture_face_size(const struct xgpu_texture_description *description)
 {
 	unsigned long size = xgpu_texture_level_offset(description, description->levels);
@@ -1015,6 +1021,7 @@ unsigned char *xgpu_texture_rgba_palette(const DWORD *resource, const D3DCOLOR *
 #endif
 
 	xgpu_texture_describe(resource[3], resource[4], &description);
+	xgpu_texture_describe_rows(resource[0], &description);
 	description.pc_layout = (resource[0] & D3DCOMMON_PORT_PC_LAYOUT) != 0;
 	information = format_information(description.format);
 	/* (a plain picture: no cube, volume or palette, and not a huge one) */
@@ -1143,6 +1150,7 @@ GLuint xgpu_texture_get(const DWORD *resource, const D3DCOLOR *palette, GLenum *
 		entry->size_word = size_word;
 		entry->palette_hash = hash;
 		xgpu_texture_describe(format_word, size_word, &entry->description);
+		xgpu_texture_describe_rows(resource[0], &entry->description);
 		entry->target = entry->description.cube_map ? GL_TEXTURE_CUBE_MAP :
 			entry->description.depth > 1 ? GL_TEXTURE_3D : GL_TEXTURE_2D;
 #ifdef HALO_64BIT

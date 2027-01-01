@@ -190,6 +190,12 @@ one in green, the stencil in blue). Only where
 D3DDevice_PortDepthAsColorBegin said it can be read (bgfx); Halo 1 never
 makes one (port/common/halo2/render/fullscreen_passes_halo2.c) */
 #define D3DCOMMON_PORT_DEPTH_AS_COLOR 0x08000000
+/* port: a linear texture whose rows are its width apart, not the Size
+word's pitch (64-byte steps) apart: an MCC Halo 2 map's linear bitmap, laid
+out so in textures.dat; addressed by texel as the Xbox's linear textures
+are. Halo 1 never makes one (port/common/halo2/render/bitmaps_halo2.c,
+xbox_textures.c) */
+#define D3DCOMMON_PORT_TIGHT_ROWS 0x04000000
 /* port: a texture format the NV2A has none of: BC7 (BPTC) blocks, a Custom
 Edition map's bitmap in MCC's high-quality compression, its 4x4 blocks 16
 bytes as DXT5's are (ce_repairs.c, xbox_texture_cache.c, xbox_textures.c) */

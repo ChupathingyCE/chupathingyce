@@ -855,6 +855,38 @@ HALO2_CHECK_OFFSET(struct bitmap_element_halo2, level_sizes, 0x34);
 HALO2_CHECK_OFFSET(struct bitmap_element_halo2, texture, 0x50);
 HALO2_CHECK_OFFSET(struct bitmap_element_halo2, last_valid_frame, 0x70);
 
+/* (ours, from MCC's map files) an MCC map's bitmap element: the Xbox's
+fields to 0x1C, then 0x1C bytes more (0x1C the owner tag's datum), then the
+Xbox's data locations, block indices and level sizes; data_locations[0] is
+the pixels' entry in textures.dat and level_sizes[0] its stored bytes. The
+entry inflates to every level the tag names (render/README.md) */
+struct bitmap_element_mcc_halo2
+{
+	tag signature;
+	short width;
+	short height;
+	char depth;
+	unsigned char more_flags;
+	short type;
+	short format;
+	unsigned short flags;
+	short registration_point[2];
+	short mipmap_count;
+	unsigned char level_bias;
+	unsigned char cache_format;
+	unsigned char unknown18[4];
+	long owner_tag;
+	unsigned char unknown20[0x38 - 0x20];
+	long data_locations[3];
+	long block_indices[3];
+	long level_sizes[3];
+	unsigned char unknown5c[0xA8 - 0x5C];
+};
+HALO2_CHECK_SIZE(struct bitmap_element_mcc_halo2, 0xA8);
+HALO2_CHECK_OFFSET(struct bitmap_element_mcc_halo2, data_locations, 0x38);
+HALO2_CHECK_OFFSET(struct bitmap_element_mcc_halo2, block_indices, 0x44);
+HALO2_CHECK_OFFSET(struct bitmap_element_mcc_halo2, level_sizes, 0x50);
+
 /* K s_bitmap_tag: a bitmap tag (bitm) */
 struct bitmap_tag_halo2
 {

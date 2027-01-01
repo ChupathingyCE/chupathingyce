@@ -841,6 +841,15 @@ static long main_halo2_render_frames(
 			"map's memory left for the geometry cache)", physical_memory_halo2_available());
 		return 0;
 	}
+	/* (HALO_H2_ENGINE_BITMAP_CHECK=<host file>: every bitmap read, a line
+	each, bitmaps_halo2.c) */
+	if (getenv("HALO_H2_ENGINE_BITMAP_CHECK") && *getenv("HALO_H2_ENGINE_BITMAP_CHECK"))
+	{
+		long checked, read, failed;
+
+		bitmaps_halo2_check(getenv("HALO_H2_ENGINE_BITMAP_CHECK"), &checked, &read, &failed);
+		main_halo2_log("halo2 engine: bitmap check: %ld bitmaps, %ld read, %ld not read", checked, read, failed);
+	}
 	if (!camera_file || !*camera_file || !render_halo2_camera_load(camera_file, &camera))
 	{
 		if (camera_file && *camera_file)
