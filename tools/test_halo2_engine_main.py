@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -70,6 +71,113 @@ def run(tmp_path, name, ticks):
     return subprocess.run([str(binary())], env=env, capture_output=True, text=True, timeout=300)
 
 
+def rounded(size):
+    """a game-state block's size as the allocator takes it (K
+    game_state_reserve_block: up to 4 bytes)"""
+    return (size + 3) & ~3
+
+
+def data_array(maximum_count, size, alignment_bits=0):
+    """K data_new: the 0x4C header, the records, a bit each, the alignment"""
+    return rounded(0x4C + maximum_count * size + ((maximum_count + 31) >> 5) * 4 + (1 << alignment_bits) - 1)
+
+
+def blocks():
+    """the game state's blocks so far, in the Xbox's order (K
+    game_subsystem_callbacks.cpp), as (size, video): every size goes into
+    the checksum in this order"""
+    cpu = []
+    video = []
+    order = []
+
+    def take(*sizes):
+        for size in sizes:
+            order.append((rounded(size), False))
+
+    def take_video(size):
+        order.append((rounded(size), True))
+
+    def partition(payload):
+        link = 0xC + payload
+        take(512 * 4, data_array(0x800, link, 5 if link == 32 else 0), data_array(0x800, 0xC))
+
+    take(0x1288, 4, 0x1200)              # the header, the allocator, the game's globals
+    take(8)                              # 3: random
+    take(0x24)                           # 17: game time
+    take(0xE4)                           # 18: allegiance
+    take(data_array(16, 0x21C), 0x130)   # 19: players and their globals
+    take(0x264, 0x6C8, 0xC9C)            # 20-22: player control, hints, the match
+    take(0x1C)                           # 25: physics
+    # 27: objects (K objects_system_create): the widgets and their types'
+    # pools (antenna, cloth, liquid), the device groups, the lights, their
+    # globals and partition, the objects' array, memory (0x100000 and the
+    # loop allocator's 0x50), globals and names, then the two partitions
+    take(data_array(0x40, 0xC), data_array(12, 0x2BC), data_array(8, 0x1258), data_array(64, 0x110))
+    take(data_array(0x400, 0xC))
+    take(data_array(350, 0x110), 0xC)
+    partition(0)
+    take(data_array(0x800, 0xC), 0x100000 + 0x50, 0x84, 0x280 * 4)
+    partition(0x14)
+    partition(0x14)
+    take(32 * 0xE8 + 32 * 4 + 4 + 1)     # 28: the carrier list
+    take(0x304)                          # 29: interpolated values
+    take(0x24)                           # 30: kill volumes
+    take(0x3FC, 0x34, 0x24)              # 31: timed effects, bloom settings and overrides
+    take(data_array(256, 0x100), 0x18)   # 32: cached render states, the weather's fade
+    take(0x4201)                         # 34: breakable surfaces
+    take(4, 0x78)                        # 35: camera
+    take((1 + 4) * 4)                    # 36: camera observers
+    # 37: decals, their globals, the vertex buffer (video), the cache's table
+    take(data_array(1024, 0x40), 0x3C2C)
+    take_video(0x500 << 6)
+    take(0x74 + 0x4C + 1024 * 0x18 + 32 * 4)
+    take(data_array(256, 0x48), data_array(1024, 0x38))  # 39: contrails
+    # 40: effects, their locations, then the particles' four pools
+    take(data_array(0x100, 0x190), data_array(0x200, 0x3C))
+    take(data_array(0x80, 0x54), data_array(0x400, 0x40), data_array(0x100, 0x4C), data_array(0x100, 0x34))
+    take(54 * 0x10)                      # 43: sound class fades
+    take(0x1880)                         # 45: sound permutation history
+    take(data_array(1024, 0x18), 0x244)  # 46: object looping sounds, their globals
+    take(2 * 0x14)                       # 47: sound effect tracks
+    take(4 * 0x88 + 0xC)                 # 48: rumble
+    take(0x30 + 4 * 0xA0)                # 49: camera effects
+    # 51: the HUD's flags and state, waypoints, motion sensor, new HUD, the
+    # first-person users and their poses (aligned to 16), mission objectives
+    take(3, 0x13A8, 4 * 4 * 0xC, 0xBC8, 0x1E4, 4 * 0x20CC, 4 * 2 * 2 * 64 * 32 + 16, 5 * 4)
+    take(0x24)                           # 53: cutscene
+    # 54: scripts: object lists and their references, threads, globals
+    take(data_array(0x30, 0xC), data_array(0x80, 0xC), data_array(0x140, 0x418), data_array(0xC00, 8))
+    take(data_array(1, 0xA0))            # 55: recorded animations
+    take(4)                              # 57: object placement
+    # 58: AI (K ai_allocate_game_state)
+    take(0x374, 2 * 0x1C)
+    take(data_array(0x100, 0x888), 100 * 0x10, 0x3C + 0x400 * 4 + 0x100 * (4 + 0xC))
+    take(data_array(32, 0x34), 5 * 0x50)
+    take(data_array(0x100, 0xC4), data_array(0x400, 0x3C), data_array(0x64, 0x124))
+    take(data_array(335, 0x98), data_array(100, 0x38))
+    take(0x20, data_array(20, 0x50), data_array(20, 0xBC), data_array(15, 0x484))
+    take(data_array(0x28, 0xD4), data_array(10, 0x8C))
+    take(2 * 0x7DC, data_array(15, 0x54), 0x10, data_array(10, 0x28), 0x24)
+    take(4, 2000 * 4)                    # 59: the physics word, the scenery map
+    take(512 // 8)                       # 63: machine portals
+    take(0x204)                          # 64: interpolators
+    take(4)                              # 66: the checkpoint sequence
+    return order
+
+
+def bytes_taken():
+    return sum(size for size, video in blocks() if not video)
+
+
+def video_bytes_taken():
+    return sum(size for size, video in blocks() if video)
+
+
+def checksum():
+    """K crc32_add_bytes over each block's size, from -1 and not inverted"""
+    data = b"".join(size.to_bytes(4, "little") for size, video in blocks())
+    return ~zlib.crc32(data, 0) & 0xFFFFFFFF
+
 @pytest.mark.parametrize("name,mode,scenario", CASES)
 def test_engine_run(tmp_path, name, mode, scenario):
     if not binary().exists():
@@ -81,14 +189,12 @@ def test_engine_run(tmp_path, name, mode, scenario):
     text = "\n".join(lines)
     assert result.returncode == 0, text or result.stderr[-2000:]
     assert "FAILED" not in text, text
-    assert re.search(r"game state at 82d47000, the game's globals at 82d4828c, checksum [0-9a-f]{8}, (\d+) bytes taken", text), text
-    # (the rows filled so far, in the Xbox's order: the header 0x1288, the
-    # allocator 4, the game's globals 0x1200, random 8 (row 3), game time
-    # 0x24 (17), allegiance 0xE4 (18), players 0x2210 and 0x130 (19), player
-    # control 0x264 (20), hints 0x6C8 (21), the match 0xC9C (22), physics
-    # 0x1C (25))
+    assert re.search(r"game state at 82d47000, the game's globals at 82d4828c, checksum [0-9a-f]{8}, (\d+) bytes taken, (\d+) of video", text), text
     taken = int(re.search(r"(\d+) bytes taken", text).group(1))
-    assert taken == 0x1288 + 4 + 0x1200 + 8 + 0xE4 + 0x2210 + 0x130 + 0x264 + 0x6C8 + 0xC9C + 0x24 + 0x1C, text
+    assert taken == bytes_taken(), text
+    video = int(re.search(r"(\d+) of video", text).group(1))
+    assert video == video_bytes_taken(), text
+    assert f"checksum {checksum():08x}," in text, text
     loaded = re.search(rf"{re.escape(name)} loaded \((.*)\), mode (\d+), (\d+) tags, section 0 of (\d+), tags at 80061000",
                        text)
     assert loaded, text

@@ -604,6 +604,7 @@ source/main/main.c fdaa6eb06519ea12
 source/main/main_halo2.c f1dee2d9e1acbff7
 source/main/main_halo2_storage.c f1dee2d9e1acbff7
 source/memory/data_halo2.c f1dee2d9e1acbff7
+source/memory/loop_allocator_halo2.c f1dee2d9e1acbff7
 source/models/model_animations.c 843a19cde9367992
 source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087
@@ -711,6 +712,7 @@ source/objects/objects.c dfeb263ee3d1312e
 source/objects/objects.c e0e9c0ea46b3989a
 source/objects/objects.c f1dee2d9e1acbff7
 source/objects/objects.c f45bb6cb72dbcc7e
+source/objects/objects_halo2.c f1dee2d9e1acbff7
 source/objects/scenery.c f1dee2d9e1acbff7
 source/objects/scenery.c f8c52053a590e72d
 source/objects/widgets/light_volumes.c 4832db7f446c9a09
@@ -886,6 +888,7 @@ source/sound/sound_manager.c d7f0fa4ac325e61e
 source/sound/sound_manager.c f1dee2d9e1acbff7
 source/sound/sound_manager.c fb1a6ac53333e62f
 source/sound/sound_preferences.c f1dee2d9e1acbff7
+source/structures/cluster_partitions_halo2.c f1dee2d9e1acbff7
 source/structures/structure_render.c 4013f6a28957daf1
 source/structures/structure_visibility.c 8ef5950766f73ec0
 source/structures/structure_visibility.c f1dee2d9e1acbff7

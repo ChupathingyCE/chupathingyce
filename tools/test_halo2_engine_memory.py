@@ -17,7 +17,13 @@ address X at its base + X). Needs no maps. It checks:
 - the stages refuse what doesn't fit (no room, a sixth stage);
 - a data array (source/memory/data_halo2.c) takes the Xbox's bytes of the
   state, with its header's pointers as Xbox addresses, salts from its name,
-  and records found, missed (another salt), deleted and walked as K's."""
+  and records found, missed (another salt), deleted and walked as K's;
+- a loop allocator (source/memory/loop_allocator_halo2.c) takes its size and
+  the Xbox's 0x50 of the state, its 0x40 header first and its blocks from
+  the next 16-byte boundary;
+- a cluster partition (source/structures/cluster_partitions_halo2.c) takes
+  512 list heads and 0x800 links each way, 32-byte links aligned to 32, and
+  its pools named as K's."""
 import shutil
 import subprocess
 import sys
@@ -30,7 +36,9 @@ ROOT = Path(__file__).resolve().parent.parent
 UNITS = ["source/cache/physical_memory_map_halo2.c", "source/cache/physical_memory_map_halo2.h",
          "source/saved games/game_state_halo2.c", "source/saved games/game_state_halo2.h",
          "source/memory/crc.c", "source/memory/crc.h",
-         "source/memory/data_halo2.c", "source/memory/data_halo2.h"]
+         "source/memory/data_halo2.c", "source/memory/data_halo2.h",
+         "source/memory/loop_allocator_halo2.c", "source/memory/loop_allocator_halo2.h",
+         "source/structures/cluster_partitions_halo2.c", "source/structures/cluster_partitions_halo2.h"]
 
 CSERIES = r"""
 #ifndef STAND_IN_CSERIES
@@ -71,6 +79,8 @@ HARNESS = r"""
 #include "cache/physical_memory_map_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "memory/data_halo2.h"
+#include "memory/loop_allocator_halo2.h"
+#include "structures/cluster_partitions_halo2.h"
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -173,6 +183,56 @@ int main(void)
 		while (data_halo2_iterator_next(&iterator))
 			count++;
 		CHECK("walked", count == 3 && data_halo2_next_index(players, NONE) == first);
+	}
+
+	/* a loop allocator: the objects' (K game_state_loop_allocator_new) */
+	{
+		long before = game_state_halo2_cpu_used();
+		struct loop_allocator_halo2 *loop = loop_allocator_halo2_new_in_game_state(0x1000, "objects");
+
+		CHECK("loop", loop != NULL);
+		CHECK("loop bytes", game_state_halo2_cpu_used() - before == 0x1000 + 0x50);
+		CHECK("loop header", loop->signature == 0x706F6F6CUL && !strcmp(loop->name, "objects") &&
+			loop->size == 0x1000 && loop->free == 0x1000 && !loop->first && !loop->last && !loop->source);
+		CHECK("loop base", loop->base == ((xbox_address(loop) + 0x40 + 15) & ~15U) &&
+			loop->base + 0x1000 <= xbox_address(loop) + 0x1050);
+		{
+			/* the owners' slots live in the window, as an object header's does */
+			unsigned int *slots = game_state_halo2_reserve_block("test", "slots", 3 * 4);
+			unsigned char *moved;
+
+			CHECK("allocate", loop_allocator_halo2_allocate(loop, &slots[0], 0x20) &&
+				loop_allocator_halo2_allocate(loop, &slots[1], 0x31) && loop_allocator_halo2_allocate(loop, &slots[2], 0x10));
+			CHECK("blocks", slots[0] == loop->base + 0x10 && slots[1] == loop->base + 0x40 && slots[2] == loop->base + 0x90 &&
+				loop->free == 0x1000 - (0x30 + 0x50 + 0x20));
+			memset(xbox_pointer(slots[2]), 0x5A, 0x10);
+			loop_allocator_halo2_free(loop, &slots[1]);
+			CHECK("freed", loop->free == 0x1000 - 0x50);
+			loop_allocator_halo2_compact(loop);
+			moved = xbox_pointer(slots[2]);
+			CHECK("compacted", slots[2] == loop->base + 0x40 && moved[0] == 0x5A && moved[15] == 0x5A &&
+				loop->last == slots[2] - 0x10);
+			CHECK("no room", !loop_allocator_halo2_allocate(loop, &slots[1], 0x1000));
+			CHECK("grown in place", loop_allocator_halo2_reallocate(loop, &slots[2], 0x100) && slots[2] == loop->base + 0x40);
+		}
+	}
+
+	/* a cluster partition: the objects' (payload 0x14, links of 32 bytes) */
+	{
+		long before = game_state_halo2_cpu_used();
+		struct cluster_partition_halo2 partition;
+		long links = (0x4C + 0x800 * 0x20 + 0x100 + 31 + 3) & ~3;
+		long back = (0x4C + 0x800 * 0xC + 0x100 + 0 + 3) & ~3;
+
+		cluster_partition_halo2_new(&partition, "collideable object", 0x14);
+		CHECK("partition bytes", game_state_halo2_cpu_used() - before == 0x800 + links + back);
+		CHECK("heads first", xbox_address(partition.cluster_first_data_references) + 0x800 ==
+			xbox_address(partition.data_references));
+		CHECK("links aligned", partition.data_references->size == 0x20 && !(partition.data_references->data & 31) &&
+			partition.data_references->alignment_bits == 5 && partition.cluster_references->size == 0xC &&
+			partition.cluster_references->alignment_bits == 0);
+		CHECK("names", !strcmp(partition.data_references->name, "cluster collideable object refe") &&
+			!strcmp(partition.cluster_references->name, "collideable object cluster refe"));
 	}
 
 	/* a checkpoint out and back */

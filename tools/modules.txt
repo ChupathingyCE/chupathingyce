@@ -1211,6 +1211,7 @@ source/memory/data_packet_groups.c                                  decomp      
 source/memory/data_packets.c                                        decomp            game            console-keep-asserts
 source/memory/fibonacci_heap.c                                      decomp            game            console-keep-asserts
 source/memory/hashtable.c                                           decomp            game            console-keep-asserts
+source/memory/loop_allocator_halo2.c                                halo2/memory      game
 source/memory/lra_cache.c                                           decomp            game            console-keep-asserts
 source/memory/lrar_cache.c                                          decomp            game            console-keep-asserts
 source/memory/lru_cache.c                                           decomp            game            console-keep-asserts
@@ -1277,6 +1278,7 @@ source/objects/object_lights.c                                      decomp      
 source/objects/object_shadows.c                                     decomp            game
 source/objects/object_types.c                                       decomp            game            console-hot-unit
 source/objects/objects.c                                            decomp            game            console-hot-unit
+source/objects/objects_halo2.c                                      halo2/objects     game
 source/objects/placeholder_definitions.c                            decomp            game
 source/objects/scenery.c                                            decomp            game
 source/objects/scenery_group.c                                      decomp            game
@@ -1395,6 +1397,7 @@ source/sound/sound_preferences.c                                    decomp      
 source/sound/sound_scenery.c                                        decomp            game
 source/sound/sound_scenery_group.c                                  decomp            game
 source/structures/cluster_partitions.c                              decomp            game            console-hot-unit
+source/structures/cluster_partitions_halo2.c                        halo2/objects     game
 source/structures/detail_object_definitions.c                       decomp            game
 source/structures/leaf_map.c                                        decomp            game
 source/structures/radiosity/intermediate_radiosity.c                decomp            game

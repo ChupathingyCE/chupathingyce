@@ -38,6 +38,12 @@ Run it headless with `HALO_H2_ENGINE=lockout` (a map in the data folder's maps_h
 
 `source/main/main_halo2_storage.c` holds the rows whose systems aren't here yet but whose game-state blocks are. Each row takes the Xbox's block, of the Xbox's size, in the Xbox's order, and sets what the Xbox sets when it takes it. That keeps a saved game's layout and checksum converging on Kirk's. A system that comes over moves its row's function into its own file and keeps the block. The headless run logs the bytes taken, and `tools/test_halo2_engine_main.py` checks the sum.
 
+## Objects and the rest of the game state (kind 1)
+
+Every row of the subsystem table now takes its game-state blocks in the Xbox's order and size, so a saved game's layout and checksum follow Kirk's build. The objects' row (27) has its own file, `source/objects/objects_halo2.c`: the widgets and their pools, the device groups, the lights and their partition, the objects' array, their memory (a loop allocator), the object globals and names, and the two object partitions. `source/memory/loop_allocator_halo2.c` and `source/structures/cluster_partitions_halo2.c` sit beside Halo 1's versions, with the Xbox's headers. The other rows (28 to 66) keep their blocks in `source/main/main_halo2_storage.c` until their systems come over.
+
+`tools/test_halo2_engine_main.py` lists the Xbox's blocks in order and checks the bytes taken, the video part and the checksum against that list. Some sizes come from the layout of Kirk's structs because he has no size check for them: the carrier list, kill volumes, bloom settings and overrides, the decal cache's table, looping sound globals, rumble, camera effects, the AI's joint states and joint command scripts.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):
