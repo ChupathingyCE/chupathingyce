@@ -97,11 +97,38 @@ the environment, updates it before each tick and stops it at the end:
 ## What is ours for now
 
 - The session is Kirk's c_network_game_session in
-  network_session_game_halo2.c, with his observer and dispatcher. What it
-  doesn't do yet: the host handoff and the election (a host that leaves
-  disbands, a lost host closes the session), reservations, matchmaking,
-  the countdown, and the game results. Its modes stay in the lobby; the
-  synchronous game starts beside them (below).
+  network_session_game_halo2.c, with his observer and dispatcher. A host
+  that leaves hands the session over as the Xbox does (the handoff: it
+  proposes its best peer, the peers agree, the successor takes over and
+  the others confirm it), and the peers of a host that is lost elect one
+  of them (each proposes a host, the better proposal wins, and the winner
+  takes over once every remaining machine agrees and the vote has held).
+  A machine that joins alone asks the host to hold its players' places
+  for three seconds (Kirk's reservations). What it doesn't do: matchmaking.
+- The game starts and ends through Kirk's session modes and his session
+  manager's states (session_states.cpp), each change acknowledged by every
+  peer: in the lobby the leader counts down, at zero the host sets
+  start-game once every machine's map is ready, makes the game's id and
+  roster and sets in-game, and every machine launches the game; at the
+  game's end the host sets post-game. Ours: the lab's leader starts the
+  countdown (3 seconds, Kirk's shortest, or HALO_H2_NET_COUNTDOWN) once
+  HALO_H2_NET_PLAYERS machines are ready, where the Xbox's lobby waits for
+  a player to press start; the last tick is the game's end
+  (HALO_H2_NET_GAME_END=leave makes it the machine's own leaving instead);
+  the session's seed stays Kirk's first one (k_session_initial_random_seed),
+  as our game doesn't take its seed from the session yet;
+  and with no bandwidth estimates the host skips its search for a better
+  host before the start. A synchronous game sends no game results (Kirk's
+  only go with a distributed game's views).
+- A new host goes on with the synchronous game from the ticks it has run:
+  it asks each other machine of the game for the last tick it has
+  (synchronous-join, answered by synchronous-actions), sends each the
+  ticks it lacks from the last 256 it keeps, and then sends its own. The
+  Xbox's world instead rebuilds itself as the authority and sends the
+  others a saved game (K simulation_world_become_authority), which needs
+  the saved game that isn't sent yet (below). It also goes on while it
+  looks for a better host after an election (the Xbox's world waits
+  until it hosts again).
 - The observer's quality-of-service probe ends at once with no result and
   there is no bandwidth measurement, so the pacing is the one for a channel
   with no simulation view, voice or measured budget (messages at once, a
@@ -118,15 +145,15 @@ the environment, updates it before each tick and stops it at the end:
   joiner joins the session that the host at the given address described.
   The description has no scores, clock or session manager state (none):
   those come with the game's engine and the session manager.
-- The synchronous game starts at tick 0 when HALO_H2_NET_PLAYERS machines
-  are in, before the map loads, so no saved game is sent
+- The synchronous game starts at tick 0 when it launches, before the map
+  loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later
   stays in the session (in the roster, with its player) without a game,
   and leaves when its wait (HALO_H2_NET_WAIT, milliseconds) ends. The host
   builds the game's roster (K network_session_build_game_roster) into the
-  session's parameters just before the start, and every machine plays the
-  roster it got there (the parameters-update goes before the join on each
-  channel).
+  session's parameters in start-game, and every machine plays the roster
+  it got there. A peer takes the host's first tick (synchronous-join) even
+  if it comes before the in-game mode, and starts once it has both.
 - The ticks carry the players' actions as the Xbox's do: a client sends its
   players' actions with each tick it applies (synchronous-actions), the
   host keeps each machine's last ones (valid for two seconds) and puts every
@@ -152,4 +179,7 @@ machines 1 and 2: one hosts, the other joins, the two run the same ticks
 with the same state, and the joiner leaves; once on a clean wire and once
 with 15 percent of the packets lost. It runs them once more with a
 scripted player on each machine: both bipeds walk, and the two machines'
-states and the bipeds' places are the same tick for tick.
+states and the bipeds' places are the same tick for tick. With three
+machines, the host's run ends first and it hands the session to a peer,
+or its process is killed and the two others elect a host; either way the
+two machines left run the same ticks to the end.

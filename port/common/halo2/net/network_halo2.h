@@ -62,9 +62,10 @@ struct network_halo2_game_roster
 	struct network_halo2_game_player players[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
 };
 
-/* before the map loads: the host waits for HALO_H2_NET_PLAYERS machines and
-starts the game (each is told tick 0 comes next); a peer waits until it is
-told. The game's roster out; false: no game */
+/* before the map loads: the game through the session's modes; the host's
+leader counts down once HALO_H2_NET_PLAYERS machines are ready and the host
+starts the game (each is told tick 0 comes next); a peer waits until its
+game launched and it is told. The game's roster out; false: no game */
 int network_halo2_wait_for_game(struct network_halo2_game_roster *roster);
 /* (the host's) a remote player's last action, if it is valid and recent */
 int network_halo2_remote_action(struct network_halo2_machine_address const *machine, int32_t user_index, int32_t game_time,
@@ -74,7 +75,9 @@ with their actions) to the machines in the game; a peer sends its local
 users' actions and waits for the host's tick, checking it against its own
 (the tick, the game time, the seed). The tick to run (its actions and
 machines) in applied; false: no tick (the session is gone, or nothing came
-in time) */
+in time); NETWORK_HALO2_TICK_AS_HOST: the session made this peer its host,
+so the caller gathers every player's actions and calls again */
+enum { NETWORK_HALO2_TICK_AS_HOST = 2 };
 int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_seed, uint32_t player_mask,
 	struct simulation_halo2_player_action const *actions, uint32_t local_user_mask,
 	struct simulation_halo2_player_action const *local_actions, struct simulation_halo2_block *applied);

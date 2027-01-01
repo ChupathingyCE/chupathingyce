@@ -1204,11 +1204,16 @@ boolean main_halo2_run_from_environment(
 			struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
 			struct player_action_halo2 local_actions[PLAYERS_HALO2_LOCAL_LIMIT];
 			unsigned long player_mask = 0, user_mask = 0;
+			int begun;
 
 			network_halo2_update();
 			/* the players' actions: the host's for every player (its own and the last each machine sent), a
-			client's for its own users, to send; both run the host's */
+			client's for its own users, to send; both run the host's. A client the session makes the host
+			gathers them again, as the host */
 			players_halo2_input_update();
+		gather_actions:
+			player_mask = 0;
+			user_mask = 0;
 			if (network_halo2_synchronous_client())
 				user_mask = players_halo2_local_user_actions(local_actions);
 			else
@@ -1221,12 +1226,13 @@ boolean main_halo2_run_from_environment(
 					if (player_halo2_get(index)->user_index != NONE && ((player_mask >> (index & 0xFFFF)) & 1))
 						simulation_halo2_player_action_quantize((struct simulation_halo2_player_action *)&actions[index & 0xFFFF]);
 			}
-			if (!network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(),
-					(uint32_t)player_mask, (struct simulation_halo2_player_action const *)actions, (uint32_t)user_mask,
-					(struct simulation_halo2_player_action const *)local_actions, &block))
-			{
+			begun = network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(),
+				(uint32_t)player_mask, (struct simulation_halo2_player_action const *)actions, (uint32_t)user_mask,
+				(struct simulation_halo2_player_action const *)local_actions, &block);
+			if (begun == NETWORK_HALO2_TICK_AS_HOST)
+				goto gather_actions;
+			if (!begun)
 				break;
-			}
 			if (block.has_machine_changes)
 				players_halo2_set_ready_machines(block.machine_list.mask, (unsigned char const (*)[6])block.machine_list.machines);
 			players_halo2_use_actions(block.player_mask, (struct player_action_halo2 const *)block.actions);

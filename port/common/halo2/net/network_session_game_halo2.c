@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "network_session_game_halo2.h"
 
+#include <math.h>
 #include <string.h>
 
 #ifndef NONE
@@ -176,6 +177,91 @@ static int32_t session_find_player(struct network_halo2_game_session const *sess
 			!memcmp(identity, &session->membership.players[i].identity, sizeof(*identity)))
 			return i;
 	return NONE;
+}
+
+/* ---------- the host's reservations (K network_session_reservation_find.cpp, network_session_membership.cpp) */
+
+enum { SESSION_JOIN_RESERVATION_TIME = 3000 }; /* K k_join_reservation_ms (network_tuning_defaults.cpp) */
+
+/* K network_session_find_reservation (@retail 0x62f40): the player's first active one */
+static struct network_halo2_session_reservation *session_find_reservation(struct network_halo2_game_session *session,
+	struct network_halo2_xuid const *identity)
+{
+	int32_t i;
+
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+		if (session->reservations[i].active && !memcmp(&session->reservations[i].identity, identity, sizeof(*identity)))
+			return &session->reservations[i];
+	return NULL;
+}
+
+/* K network_session_add_reservation (@retail 0x62eb0): false if all 16 are in use; one for a player already there
+starts filled */
+static int session_add_reservation(struct network_halo2_game_session *session, struct network_halo2_xuid const *identity,
+	unsigned char const *party_session_id, int32_t timeout, int32_t hopper_level)
+{
+	int32_t i;
+
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct network_halo2_session_reservation *reservation = &session->reservations[i];
+
+		if (reservation->active)
+			continue;
+		reservation->identity = *identity;
+		reservation->time = network_halo2_clock_now();
+		reservation->timeout = timeout;
+		memcpy(reservation->party_session_id, party_session_id, sizeof(reservation->party_session_id));
+		reservation->hopper_level = hopper_level;
+		reservation->active = 1;
+		reservation->joined = session_find_player(session, identity) != NONE;
+		return 1;
+	}
+	return 0;
+}
+
+/* K network_session_expire_reservations (@retail 0x62de0) */
+static void session_expire_reservations(struct network_halo2_game_session *session)
+{
+	int32_t i;
+
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct network_halo2_session_reservation *reservation = &session->reservations[i];
+
+		if (reservation->active && reservation->timeout != NONE &&
+			(uint32_t)network_halo2_clock_elapsed(reservation->time) > (uint32_t)reservation->timeout)
+			reservation->active = 0;
+	}
+}
+
+/* the reservations not filled yet */
+static int32_t session_pending_reservations(struct network_halo2_game_session const *session)
+{
+	int32_t i, pending = 0;
+
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+		pending += session->reservations[i].active && !session->reservations[i].joined;
+	return pending;
+}
+
+/* K network_session_get_open_slot_count (@retail 0x62e30): the places open to players without a reservation */
+static int32_t session_open_slot_count(struct network_halo2_game_session const *session)
+{
+	return session->parameters.max_player_count - session->membership.player_count - session_pending_reservations(session);
+}
+
+/* K network_session_players_fit (@retail 0x5afc0): unfilled reservations take room; unless
+ignore_own_reservations, each incoming player with a reservation brings its place */
+static int session_players_fit(struct network_halo2_game_session const *session, int32_t player_count, struct network_halo2_xuid const *identities,
+	int ignore_own_reservations)
+{
+	int32_t own = 0, i;
+
+	if (!ignore_own_reservations)
+		for (i = 0; i < player_count; i++)
+			own += session_find_reservation((struct network_halo2_game_session *)session, &identities[i]) != NULL;
+	return player_count <= session->parameters.max_player_count - session->membership.player_count - session_pending_reservations(session) + own;
 }
 
 int32_t network_halo2_session_find_member_by_address(struct network_halo2_game_session const *session,
@@ -344,7 +430,7 @@ static void session_roster_changed(struct network_halo2_game_session *session)
 	session->membership_change_count++;
 }
 
-/* K network_session_add_player (@retail 0x600f0) (no reservations) */
+/* K network_session_add_player (@retail 0x600f0): on the host, the player's reservation is filled */
 static void session_add_player(struct network_halo2_game_session *session, int32_t member_index, struct network_halo2_xuid const *xuid,
 	int32_t player_index, int32_t slot)
 {
@@ -360,12 +446,27 @@ static void session_add_player(struct network_halo2_game_session *session, int32
 	session->membership.members[member_index].player_count++;
 	session->membership.player_mask |= 1U << player_index;
 	session->membership.player_count++;
+	if (network_halo2_session_is_host(session))
+	{
+		struct network_halo2_session_reservation *reservation = session_find_reservation(session, xuid);
+
+		if (reservation)
+			reservation->joined = 1;
+	}
 }
 
-/* K network_session_remove_player (@retail 0x60200) */
+/* K network_session_remove_player (@retail 0x60200): on the host, an active reservation holds the place again */
 static void session_remove_player(struct network_halo2_game_session *session, int32_t player_index)
 {
 	struct network_halo2_session_player const *player = &session->membership.players[player_index];
+
+	if (network_halo2_session_is_host(session))
+	{
+		struct network_halo2_session_reservation *reservation = session_find_reservation(session, &player->identity);
+
+		if (reservation)
+			reservation->joined = 0;
+	}
 
 	session->membership.members[player->member_index].player_indices[player->slot] = NONE;
 	session->membership.members[player->member_index].player_count--;
@@ -438,7 +539,7 @@ static void session_disband_member(struct network_halo2_game_session *session, i
 	session_remove_member(session, member_index);
 }
 
-/* K network_session_add_local_player (@retail 0x60000) (no reservations or listener) */
+/* K network_session_add_local_player (@retail 0x60000) (no listener): a reserved place or an open one */
 static int32_t session_add_local_player(struct network_halo2_game_session *session, int32_t member_index, int32_t slot,
 	struct network_halo2_xuid const *identity)
 {
@@ -453,7 +554,7 @@ static int32_t session_add_local_player(struct network_halo2_game_session *sessi
 		player_index = NONE;
 	}
 	if (session_find_player(session, identity) == NONE &&
-		session->parameters.max_player_count - session->membership.player_count > 0)
+		(session_find_reservation(session, identity) || session_open_slot_count(session) > 0))
 	{
 		for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
 		{
@@ -489,6 +590,7 @@ static void session_reset_membership(struct network_halo2_game_session *session,
 	session->baseline_membership.version = NONE;
 	memset(&session->baseline_parameters, 0, sizeof(session->baseline_parameters));
 	session->baseline_parameters.version = NONE;
+	memset(session->reservations, 0, sizeof(session->reservations));
 	session->is_awaiting_mode_acks = 0;
 	session->pending_host_index = NONE;
 	for (i = 0; i < session->membership.member_count; i++)
@@ -614,6 +716,7 @@ void network_halo2_session_close(struct network_halo2_game_session *session)
 	session->membership.version = NONE;
 	memset(&session->parameters, 0, sizeof(session->parameters));
 	session->parameters.version = NONE;
+	memset(session->reservations, 0, sizeof(session->reservations));
 	session->state = _network_halo2_session_state_none;
 }
 
@@ -698,6 +801,8 @@ static void session_disband(struct network_halo2_game_session *session)
 	session_enter_state(session, _network_halo2_session_state_disbanding);
 }
 
+static void session_begin_host_handoff(struct network_halo2_game_session *session, int leave, int32_t peer_index);
+
 void network_halo2_session_leave(struct network_halo2_game_session *session, int immediately)
 {
 	if (session->state == _network_halo2_session_state_none || network_halo2_session_has_begun_leaving(session) ||
@@ -713,13 +818,31 @@ void network_halo2_session_leave(struct network_halo2_game_session *session, int
 		break;
 	case _network_halo2_session_state_hosting:
 	case _network_halo2_session_state_host_handoff:
-		/* (ours for now: K network_session_begin_host_handoff comes with S13d step 3; the host disbands) */
-		session_disband(session);
+		/* a host that leaves hands the session over first; at once, it disbands */
+		if (immediately)
+			session_disband(session);
+		else if (session->state == _network_halo2_session_state_host_handoff)
+			session->state_data.is_leaving_after_handoff = 1;
+		else
+			session_begin_host_handoff(session, 1, NONE);
 		break;
 	case _network_halo2_session_state_host_transition:
 		session->state_data.is_leaving_after_handoff = 1;
 		break;
 	case _network_halo2_session_state_election:
+		if (immediately)
+		{
+			/* the others' vote goes on without this machine */
+			struct network_halo2_election_refuse message;
+
+			memset(&message, 0, sizeof(message));
+			message.session_id = session->session_id;
+			message.reason = 10; /* K _election_refusal_closed */
+			session_send_to_members(session, SEND_BOTH_WAYS, _network_halo2_message_election_refuse, &message);
+			break;
+		}
+		network_halo2_session_close(session);
+		break;
 	case _network_halo2_session_state_disconnected:
 		if (!immediately)
 			network_halo2_session_close(session);
@@ -729,11 +852,604 @@ void network_halo2_session_leave(struct network_halo2_game_session *session, int
 	}
 }
 
-/* K network_session_host_lost (@retail 0x62ab0) (no election yet: S13d step 3) */
+/* ---------- the change of host (K network_session_host_and_peers.cpp,
+network_session_membership.cpp, network_session_host_choice.cpp) */
+
+static void session_send_membership_updates(struct network_halo2_game_session *session);
+static void session_send_parameters_updates(struct network_halo2_game_session *session);
+static void session_enter_state_election(struct network_halo2_game_session *session);
+
+/* K network_configuration_set_session_defaults' times for a change of host (network_tuning_defaults.cpp), in milliseconds */
+enum
+{
+	SESSION_HOST_PROPOSAL_WAIT_TIME = 3000,
+	SESSION_SUCCESSOR_SEARCH_TIME = 10000,
+	SESSION_HOST_COMMIT_WAIT_TIME = 10000,
+	SESSION_HOST_TRANSITION_TIME = 12000,
+	SESSION_FORMER_HOST_NOTIFICATION_TIME = 5000,
+	SESSION_HOST_ELECTION_TIME = 45000,
+	SESSION_ELECTION_PEER_WAIT_TIME = 4000,
+	SESSION_ELECTION_STABILITY_TIME = 6000,
+	SESSION_ELECTION_RESEND_TIME = 1000,
+	SESSION_ELECTION_EARLY_RESEND_TIME = 500, /* K k_election_early_resend_time */
+};
+
+/* K e_election_refusal */
+enum
+{
+	ELECTION_REFUSAL_NO_SESSION = 1,
+	ELECTION_REFUSAL_JOINING,
+	ELECTION_REFUSAL_LEAVING,
+	ELECTION_REFUSAL_HOST_RESPONDS,
+	ELECTION_REFUSAL_UNKNOWN_TO_HOST,
+	ELECTION_REFUSAL_OTHER_HOST,
+	ELECTION_REFUSAL_OTHER_CANDIDATE,
+	ELECTION_REFUSAL_NO_ROSTER,
+	ELECTION_REFUSAL_UNKNOWN_SENDER,
+	ELECTION_REFUSAL_CLOSED,
+};
+
+/* K e_member_latency_index: the words of a member's latency report */
+enum { MEMBER_LATENCY_REACHABLE_MASK, MEMBER_LATENCY_MINIMUM, MEMBER_LATENCY_AVERAGE, MEMBER_LATENCY_MAXIMUM };
+
+/* K network_configuration's host choice (network_tuning_defaults.cpp) */
+#define SESSION_HOST_BANDWIDTH_WEIGHT 1.0172526e-05f
+#define SESSION_HOST_LATENCY_SCALE 0.0125f
+#define SESSION_HOST_LATENCY_EXPONENT 2.0f
+#define SESSION_REQUIRED_HOST_SCORE_LEAD 0.3f /* K k_required_host_score_lead */
+
+static uint32_t session_all_members_mask(struct network_halo2_game_session const *session)
+{
+	return (1U << session->membership.member_count) - 1;
+}
+
+/* K count_bits (@retail 0x63ca0) */
+static int32_t session_count_bits(uint32_t value)
+{
+	value = ((value >> 1) & 0x55555555U) + (value & 0x55555555U);
+	value = ((value >> 2) & 0x33333333U) + (value & 0x33333333U);
+	value = ((value >> 4) & 0x0F0F0F0FU) + (value & 0x0F0F0F0FU);
+	value = ((value >> 8) & 0x00FF00FFU) + (value & 0x00FF00FFU);
+	return (int32_t)((value >> 16) + (value & 0xFFFFU));
+}
+
+/* K network_configuration's host_bandwidth_caps[member_count] (network_tuning_defaults.cpp): the upload above
+which a host gains nothing, by the machines in the session */
+static int32_t session_host_bandwidth_cap(int32_t member_count)
+{
+	int32_t cap_per_machine;
+
+	if (member_count <= 1)
+		return 0;
+	if (member_count < 4) /* K k_constant_rate_player_count */
+		cap_per_machine = 40960;
+	else
+		cap_per_machine = (int32_t)lrintf((float)(member_count - 4) * 0.083333336f * 30720.0f + 40960.0f);
+	return (member_count - 1) * cap_per_machine + 61440;
+}
+
+/* K session_member_score_order: the first member leads the second by more than the required lead */
+static int session_member_score_order(struct network_halo2_session_member const *first, struct network_halo2_session_member const *second,
+	int32_t member_count)
+{
+	int32_t first_latency = first->properties.member_latency[MEMBER_LATENCY_AVERAGE];
+	int32_t second_latency = second->properties.member_latency[MEMBER_LATENCY_AVERAGE];
+	int32_t maximum = session_host_bandwidth_cap(member_count);
+	int32_t first_value = first->properties.estimated_bandwidth, second_value = second->properties.estimated_bandwidth;
+	float score, delta;
+
+	if (first_value > maximum)
+		first_value = maximum;
+	if (second_value <= maximum)
+		maximum = second_value;
+	score = (float)(first_value - maximum) * SESSION_HOST_BANDWIDTH_WEIGHT;
+	delta = (float)(second_latency - first_latency) * SESSION_HOST_LATENCY_SCALE;
+	if (delta > 0.0f)
+		score += (float)pow((double)delta, (double)SESSION_HOST_LATENCY_EXPONENT);
+	else
+		score -= (float)pow((double)-delta, (double)SESSION_HOST_LATENCY_EXPONENT);
+	return score > SESSION_REQUIRED_HOST_SCORE_LEAD;
+}
+
+/* K network_session_member_is_better_host (@retail 0x619b0): the member that reaches more machines, then the one
+with fewer players, then the bandwidth and latency score */
+static int session_member_is_better_host(struct network_halo2_session_member const *members, int32_t first_index, int32_t second_index,
+	int32_t member_count)
+{
+	struct network_halo2_session_member const *first = &members[first_index], *second = &members[second_index];
+	int32_t first_bits = session_count_bits((uint32_t)first->properties.member_latency[MEMBER_LATENCY_REACHABLE_MASK]);
+	int32_t second_bits = session_count_bits((uint32_t)second->properties.member_latency[MEMBER_LATENCY_REACHABLE_MASK]);
+
+	if (first_bits != second_bits)
+		return first_bits > second_bits;
+	if (first->player_count != second->player_count)
+		return first->player_count < second->player_count;
+	return session_member_score_order(first, second, member_count);
+}
+
+/* K network_session_remove_host_candidate (@retail 0x61950) */
+static void session_remove_host_candidate(struct network_halo2_game_session *session, int32_t member_index)
+{
+	struct network_halo2_session_handoff *handoff = &session->state_data.handoff;
+
+	handoff->candidate_mask &= ~(1U << member_index);
+	if (handoff->selected_host_index == member_index)
+	{
+		handoff->is_committed = 0;
+		handoff->is_proposed = 0;
+		handoff->selected_host_index = NONE;
+		handoff->search_start_time = session_time_now();
+	}
+}
+
+/* K network_session_begin_host_handoff (@retail 0x614a0): the host looks for a successor; leave says whether it
+goes once another has taken over; a host alone that leaves disbands */
+static void session_begin_host_handoff(struct network_halo2_game_session *session, int leave, int32_t peer_index)
+{
+	if (session->membership.member_count > 1)
+	{
+		struct network_halo2_session_handoff handoff;
+
+		memset(&handoff, 0, sizeof(handoff));
+		handoff.is_leaving = (unsigned char)(leave != 0);
+		handoff.selected_host_index = NONE;
+		handoff.search_start_time = session_time_now();
+		if (peer_index == NONE)
+			handoff.candidate_mask = session_all_members_mask(session) & ~(1U << session->local_member_index);
+		else
+			handoff.candidate_mask = 1U << peer_index;
+		session_enter_state(session, _network_halo2_session_state_host_handoff);
+		session->state_data.handoff = handoff;
+	}
+	else if (leave)
+		network_halo2_session_leave(session, 1);
+}
+
+/* K network_session_update_host_handoff (@retail 0x61ac0): a successor among the peers that have the latest roster
+and settings, proposed to every peer; committed when all agree (at the deadline, when the successor does) */
+static void session_update_host_handoff(struct network_halo2_game_session *session)
+{
+	struct network_halo2_session_handoff *handoff = &session->state_data.handoff;
+	int search_over = 0;
+	int32_t i;
+
+	if (handoff->selected_host_index == NONE)
+	{
+		if (handoff->candidate_mask)
+		{
+			int32_t selected = handoff->is_leaving ? NONE : session->local_member_index;
+			uint32_t eligible_mask = 0;
+
+			for (i = 0; i < session->membership.member_count; i++)
+			{
+				if ((handoff->candidate_mask & (1U << i)) &&
+					session->member_states[i].last_membership_version == session->membership.version &&
+					session->member_states[i].last_parameters_version == session->parameters.version &&
+					(handoff->is_leaving ||
+						(uint32_t)session->membership.members[i].properties.member_latency[MEMBER_LATENCY_REACHABLE_MASK] ==
+							session_all_members_mask(session)))
+				{
+					eligible_mask |= 1U << i;
+					if (selected == NONE || session_member_is_better_host(session->membership.members, i, selected,
+						session->membership.member_count))
+						selected = i;
+				}
+			}
+			if (selected == session->local_member_index)
+			{
+				if (eligible_mask == handoff->candidate_mask)
+					search_over = 1;
+			}
+			else if (selected != NONE)
+			{
+				handoff->selected_host_index = selected;
+				handoff->candidate_mask &= ~(1U << selected);
+			}
+		}
+		else
+			search_over = 1;
+	}
+	if (handoff->selected_host_index != NONE)
+	{
+		if (!handoff->is_proposed)
+		{
+			struct network_halo2_handoff message;
+
+			memset(&message, 0, sizeof(message));
+			message.session_id = session->session_id;
+			message.member_index = (int16_t)handoff->selected_host_index;
+			message.identity = session->membership.members[handoff->selected_host_index].identity;
+			session_send_to_members(session, SEND_ON_CHANNEL, _network_halo2_message_host_handoff, &message);
+			handoff->is_proposed = 1;
+			handoff->proposal_time = session_time_now();
+			handoff->acknowledged_mask = 1U << session->local_member_index;
+		}
+		if (handoff->is_proposed && !handoff->is_committed)
+		{
+			int confirm = 0;
+
+			if (handoff->acknowledged_mask == session_all_members_mask(session))
+				confirm = 1;
+			else if (session_time_since(handoff->proposal_time) >= SESSION_HOST_PROPOSAL_WAIT_TIME)
+			{
+				if (handoff->acknowledged_mask & (1U << handoff->selected_host_index))
+					confirm = 1;
+				else
+					session_remove_host_candidate(session, handoff->selected_host_index);
+			}
+			if (confirm)
+			{
+				struct network_halo2_session_id id = session->session_id;
+				struct network_halo2_session_member_state const *member = &session->member_states[handoff->selected_host_index];
+
+				if (member->has_channel)
+					network_halo2_observer_send_message(session->observer, session->owner_index, member->channel_index, 0,
+						_network_halo2_message_host_transition, &id);
+				handoff->is_committed = 1;
+				handoff->commit_time = session_time_now();
+				session->pending_host_index = handoff->selected_host_index;
+			}
+		}
+		if (handoff->is_committed && session_time_since(handoff->commit_time) >= SESSION_HOST_COMMIT_WAIT_TIME)
+			session_remove_host_candidate(session, handoff->selected_host_index);
+	}
+	else if (session_time_since(handoff->search_start_time) >= SESSION_SUCCESSOR_SEARCH_TIME)
+		search_over = 1;
+	if (search_over)
+	{
+		int leave = handoff->is_leaving;
+
+		session_enter_state_hosting(session);
+		if (leave)
+			network_halo2_session_leave(session, 1);
+	}
+}
+
+/* K network_session_send_host_reestablish (@retail 0x62550): the new host announces itself on each established
+channel; to the former host only once every other member is ready or leaving, or after a wait */
+static void session_send_host_reestablish(struct network_halo2_game_session *session)
+{
+	struct network_halo2_session_transition *transition = &session->state_data.transition;
+	uint32_t accounted_for = (1U << transition->former_host_index) | transition->leaving_mask | transition->ready_mask;
+	int notify_former_host = accounted_for == session_all_members_mask(session) ||
+		session_time_since(transition->start_time) >= SESSION_FORMER_HOST_NOTIFICATION_TIME;
+	int32_t i;
+
+	for (i = 0; i < session->membership.member_count; i++)
+	{
+		struct network_halo2_session_member_state const *state = &session->member_states[i];
+
+		if (i == transition->former_host_index && !notify_former_host)
+			continue;
+		if (!(transition->notified_mask & (1U << i)) && state->has_channel &&
+			session->observer->channels[state->channel_index].state == _network_halo2_channel_state_established)
+		{
+			struct network_halo2_session_id id = session->session_id;
+
+			network_halo2_observer_send_message(session->observer, session->owner_index, state->channel_index, 0,
+				_network_halo2_message_host_reestablish, &id);
+			transition->notified_mask |= 1U << i;
+		}
+	}
+}
+
+/* K network_session_become_host (@retail 0x61570): this machine takes over, counts itself ready and asks the
+peers to confirm it */
+static void session_become_host(struct network_halo2_game_session *session, int should_find_better_host)
+{
+	if (session->membership.member_count > 1)
+	{
+		struct network_halo2_session_transition transition;
+		int32_t previous_host = session->host_member_index, i;
+
+		if (!network_halo2_session_is_host(session))
+		{
+			session_reset_membership(session, 1);
+			session->host_member_index = session->local_member_index;
+		}
+		memset(&transition, 0, sizeof(transition));
+		transition.start_time = session_time_now();
+		transition.former_host_index = previous_host;
+		transition.should_find_better_host = (unsigned char)(should_find_better_host != 0);
+		transition.notified_mask = 1U << session->local_member_index;
+		transition.ready_mask = transition.notified_mask;
+		session_enter_state(session, _network_halo2_session_state_host_transition);
+		session->state_data.transition = transition;
+		for (i = 0; i < session->membership.member_count; i++)
+		{
+			struct network_halo2_session_member_state const *member = &session->member_states[i];
+
+			if (member->has_channel && session->observer->channels[member->channel_index].state == _network_halo2_channel_state_closed)
+				network_halo2_observer_request_channel(session->observer, member->channel_index);
+		}
+		session_send_host_reestablish(session);
+	}
+	else
+		session_enter_state_hosting(session);
+}
+
+/* K network_session_update_host_transition (@retail 0x61e00): once every peer is ready or leaving, or the wait
+ends, the new host hosts, drops the rest, and sends the roster and settings */
+static void session_update_host_transition(struct network_halo2_game_session *session)
+{
+	struct network_halo2_session_transition *transition = &session->state_data.transition;
+
+	session_send_host_reestablish(session);
+	if ((transition->ready_mask | transition->leaving_mask) == session_all_members_mask(session) ||
+		session_time_since(transition->start_time) >= SESSION_HOST_TRANSITION_TIME)
+	{
+		int leave = transition->is_leaving, find_better_host = transition->should_find_better_host;
+		uint32_t remove_mask = (session_all_members_mask(session) & ~transition->ready_mask) | transition->leaving_mask;
+		int32_t i;
+
+		session_enter_state_hosting(session);
+		for (i = session->membership.member_count - 1; remove_mask && i >= 0; i--)
+			if (i != session->local_member_index && (remove_mask & (1U << i)))
+				session_disband_member(session, i);
+		session_send_membership_updates(session);
+		session_send_parameters_updates(session);
+		if (leave)
+			network_halo2_session_leave(session, 0);
+		else if (find_better_host)
+			session_begin_host_handoff(session, 0, NONE);
+	}
+}
+
+/* ---------- the election's peer map (K network_session_membership.cpp) */
+
+static struct network_halo2_machine_address session_identity_machine(struct network_halo2_member_identity const *identity)
+{
+	struct network_halo2_machine_address machine;
+
+	memcpy(machine.bytes, identity->bytes + NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET, sizeof(machine.bytes));
+	return machine;
+}
+
+/* K session_peer_map_find_machine (@retail 0x63ba0): the last place of the member's machine, or NONE */
+static int32_t session_peer_map_find_machine(struct network_halo2_peer_map const *map, struct network_halo2_member_identity const *member)
+{
+	struct network_halo2_machine_address machine = session_identity_machine(member);
+	int32_t result = NONE, i;
+
+	for (i = 0; i < map->machine_count; i++)
+		if (!memcmp(&machine, &map->machines[i], sizeof(machine)))
+			result = i;
+	return result;
+}
+
+/* K session_peer_map_add_machine */
+static int32_t session_peer_map_add_machine(struct network_halo2_peer_map *map, struct network_halo2_member_identity const *member)
+{
+	if ((uint32_t)map->machine_count >= NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION)
+		return NONE;
+	map->machines[map->machine_count] = session_identity_machine(member);
+	return map->machine_count++;
+}
+
+/* K session_peer_map_add_reachable (@retail 0x63c00), _add_agreement (@retail 0x63c50) */
+static int32_t session_peer_map_add_reachable(struct network_halo2_peer_map *map, struct network_halo2_member_identity const *member)
+{
+	int32_t index = session_peer_map_find_machine(map, member);
+
+	if (index == NONE)
+		index = session_peer_map_add_machine(map, member);
+	if (index != NONE)
+		map->reachable_mask |= 1U << index;
+	return index;
+}
+
+static int32_t session_peer_map_add_agreement(struct network_halo2_peer_map *map, struct network_halo2_member_identity const *member)
+{
+	int32_t index = session_peer_map_find_machine(map, member);
+
+	if (index == NONE)
+		index = session_peer_map_add_machine(map, member);
+	if (index != NONE)
+		map->agreement_mask |= 1U << index;
+	return index;
+}
+
+static int session_peer_map_is_reachable(struct network_halo2_peer_map const *map, struct network_halo2_member_identity const *member)
+{
+	int32_t index = session_peer_map_find_machine(map, member);
+
+	return index != NONE && (map->reachable_mask & (1U << index));
+}
+
+static int session_peer_map_agrees(struct network_halo2_peer_map const *map, struct network_halo2_member_identity const *member)
+{
+	int32_t index = session_peer_map_find_machine(map, member);
+
+	return index != NONE && (map->agreement_mask & (1U << index));
+}
+
+/* K session_peer_map_update_reachable (@retail 0x62c20): two machines reach each other; the map changes only if
+one of them is its proposed host; true if that adds a machine the host reaches */
+static int session_peer_map_update_reachable(struct network_halo2_member_identity const *first, struct network_halo2_peer_map *map,
+	struct network_halo2_member_identity const *second)
+{
+	struct network_halo2_member_identity const *other;
+
+	if (!memcmp(&map->proposed_host, first, sizeof(*first)))
+		other = second;
+	else if (!memcmp(&map->proposed_host, second, sizeof(*second)))
+		other = first;
+	else
+		return 0;
+	if (session_peer_map_is_reachable(map, other))
+		return 0;
+	return session_peer_map_add_reachable(map, other) != NONE;
+}
+
+/* K session_peer_map_set_agreement (@retail 0x62ca0): true when the member's vote changes */
+static int session_peer_map_set_agreement(struct network_halo2_peer_map *map, struct network_halo2_member_identity const *member, int agrees)
+{
+	int already_agrees = session_peer_map_agrees(map, member);
+
+	if (agrees)
+	{
+		if (already_agrees)
+			return 0;
+		session_peer_map_add_agreement(map, member);
+		return 1;
+	}
+	if (already_agrees)
+	{
+		int32_t index = session_peer_map_find_machine(map, member);
+
+		if (index != NONE)
+			map->agreement_mask &= ~(1U << index);
+		return 1;
+	}
+	return 0;
+}
+
+/* K network_session_build_peer_map (@retail 0x62b70): this machine's own proposal, itself first */
+static int32_t session_build_peer_map(struct network_halo2_game_session const *session, struct network_halo2_peer_map *map)
+{
+	struct network_halo2_session_member const *local = &session->membership.members[session->local_member_index];
+
+	memset(map, 0, sizeof(*map));
+	map->previous_host = session->membership.members[session->host_member_index].identity;
+	map->proposed_host = local->identity;
+	map->membership_version = session->membership.version;
+	map->host_member_index = session->local_member_index;
+	map->host_bandwidth_estimate = local->properties.estimated_bandwidth;
+	map->machines[0] = session_identity_machine(&local->identity);
+	map->machine_count = 1;
+	map->reachable_mask = 1;
+	map->agreement_mask = 1;
+	return session->local_member_index;
+}
+
+/* K network_session_enter_state_election (@retail 0x616e0): this machine proposes itself; the former host counts
+as failed */
+static void session_enter_state_election(struct network_halo2_game_session *session)
+{
+	struct network_halo2_session_election election;
+
+	memset(&election, 0, sizeof(election));
+	election.start_time = session_time_now();
+	election.selected_host_index = session_build_peer_map(session, &election.map);
+	election.selection_time = session_time_now();
+	election.participating_member_mask = 1U << session->local_member_index;
+	election.failed_member_mask = 1U << session->host_member_index;
+	session_reset_refusals_and_clock(session);
+	session_enter_state(session, _network_halo2_session_state_election);
+	session->state_data.election = election;
+}
+
+/* K network_session_update_election (@retail 0x61ef0): silent peers fail; this machine takes over when it is the
+choice and every remaining member agrees (with failures, after the reply deadline and a stable vote); it proposes
+itself again when its choice fails; the proposal goes to every member, sooner when it changed; the election ends
+the session at its deadline */
+static void session_update_election(struct network_halo2_game_session *session)
+{
+	struct network_halo2_session_election *election = &session->state_data.election;
+	int32_t i;
+
+	for (i = 0; i < session->membership.member_count; i++)
+	{
+		uint32_t bit = 1U << i;
+
+		if (i == session->local_member_index)
+			continue;
+		if (election->participating_member_mask & bit)
+		{
+			if (session_time_since(election->answer_times[i]) >= SESSION_ELECTION_PEER_WAIT_TIME)
+			{
+				election->participating_member_mask &= ~bit;
+				election->failed_member_mask |= bit;
+			}
+			if (election->participating_member_mask & bit)
+				continue;
+		}
+		if (!(election->failed_member_mask & bit) && session_time_since(election->start_time) >= SESSION_ELECTION_PEER_WAIT_TIME)
+			election->failed_member_mask |= bit;
+	}
+	if (election->selected_host_index == session->local_member_index)
+	{
+		int32_t failed_count = 0, missing_votes = 0;
+
+		for (i = 0; i < session->membership.member_count; i++)
+		{
+			if (election->failed_member_mask & (1U << i))
+				failed_count++;
+			else
+			{
+				int32_t machine_index = session_peer_map_find_machine(&election->map, &session->membership.members[i].identity);
+
+				if (machine_index == NONE || !(election->map.agreement_mask & (1U << machine_index)))
+					missing_votes++;
+			}
+		}
+		if ((failed_count <= 0 || (session_time_since(election->start_time) >= SESSION_ELECTION_PEER_WAIT_TIME &&
+			session_time_since(election->selection_time) >= SESSION_ELECTION_STABILITY_TIME)) && !missing_votes)
+			session_become_host(session, 1);
+	}
+	else if (election->failed_member_mask & (1U << election->selected_host_index))
+	{
+		election->selected_host_index = session_build_peer_map(session, &election->map);
+		election->selection_time = session_time_now();
+	}
+	if (session->state != _network_halo2_session_state_election)
+		return;
+	if (!election->send_time || session_time_since(election->send_time) >= SESSION_ELECTION_RESEND_TIME ||
+		(election->selection_time - election->send_time > 0 && session_time_since(election->send_time) >= SESSION_ELECTION_EARLY_RESEND_TIME))
+	{
+		struct network_halo2_election message;
+
+		memset(&message, 0, sizeof(message));
+		message.session_id = session->session_id;
+		message.map = election->map;
+		for (i = 0; i < session->membership.member_count; i++)
+		{
+			struct network_halo2_session_member_state const *member = &session->member_states[i];
+
+			if (member->has_channel)
+				network_halo2_observer_send_message(session->observer, session->owner_index, member->channel_index, 1,
+					_network_halo2_message_election, &message);
+		}
+		election->send_time = session_time_now();
+	}
+	if (session_time_since(election->start_time) >= SESSION_HOST_ELECTION_TIME)
+		network_halo2_session_close(session);
+}
+
+/* K network_session_host_lost (@retail 0x62ab0): an established peer with a roster of two or more machines (the
+lost host counts) elects a host; else the session closes */
 static void session_host_lost(struct network_halo2_game_session *session)
 {
-	network_halo2_session_close(session);
+	int32_t state = session->state;
+
+	switch (state)
+	{
+	case _network_halo2_session_state_leaving_join:
+	case _network_halo2_session_state_leaving:
+	case _network_halo2_session_state_disbanding:
+		network_halo2_session_close(session);
+		return;
+	case _network_halo2_session_state_host_handoff:
+	case _network_halo2_session_state_host_transition:
+		if (session->state_data.is_leaving_after_handoff)
+		{
+			network_halo2_session_close(session);
+			return;
+		}
+		break;
+	default:
+		break;
+	}
+	if (NETWORK_HALO2_SESSION_STATE_IS_LIVE(state) && !NETWORK_HALO2_SESSION_STATE_IS_HOSTING(state) &&
+		session->membership.version != NONE && session->membership.member_count > 1)
+	{
+		network_halo2_observer_close_channel(session->observer, session->member_states[session->host_member_index].channel_index);
+		session_enter_state_election(session);
+	}
+	else
+		network_halo2_session_close(session);
 }
+
 
 /* ---------- life */
 
@@ -809,6 +1525,7 @@ int network_halo2_session_host(struct network_halo2_game_session *session, int32
 	shows, K network_session_parameters_set_game_variant; an engine of zero isn't a valid variant) */
 	parameters->multiplayer_rules.engine_type = _network_halo2_match_engine_slayer;
 
+	memset(session->reservations, 0, sizeof(session->reservations));
 	memset(&session->membership, 0, sizeof(session->membership));
 	session->has_membership_error = 0;
 	session->host_member_index = 0;
@@ -959,6 +1676,10 @@ int network_halo2_session_join(struct network_halo2_game_session *session, int32
 		request.hopper_levels[i] = NONE;
 		request.hopper_ratings[i] = NONE;
 	}
+	/* a machine that joins alone asks the host to hold its players' places (K session_state_joining_update_alone,
+	@retail 0x6fcc0: session_state_joining_connect with reserve, g_network_configuration.join_reservation_time) */
+	request.reserves_places = 1;
+	request.reservation_timeout = SESSION_JOIN_RESERVATION_TIME;
 	request.member_identity = *identity;
 	session_enter_state_joining(session, host_channel_index, host, &request, &address);
 	return 1;
@@ -977,18 +1698,21 @@ static int32_t session_evaluate_join_request(struct network_halo2_game_session c
 		return _network_halo2_join_refusal_unavailable;
 	if (network_halo2_session_find_member(session, &request->member_identity) == NONE)
 	{
-		/* K network_session_would_exceed_limits (@retail 0x5af70), _players_fit (@retail 0x5afc0) (no reservations) */
+		/* K network_session_would_exceed_limits (@retail 0x5af70), then session_players_fit */
 		if (session->membership.member_count + 1 > session->parameters.max_member_count ||
-			session->membership.player_count + request->player_count > session->parameters.max_player_count)
+			session->membership.player_count + request->player_count > session->parameters.max_player_count ||
+			!session_players_fit(session, request->player_count, request->player_identities, request->reserves_places))
 			return _network_halo2_join_refusal_full;
 	}
 	return _network_halo2_join_refusal_none;
 }
 
-/* K network_session_admit_machine (@retail 0x5c720) (no reservations) */
-static int session_admit_machine(struct network_halo2_game_session *session, struct network_halo2_member_identity const *identity,
+/* K network_session_admit_machine (@retail 0x5c720); a request that reserves places replaces each player's
+reservation with a new one (which can fail without refusing the machine) */
+static int session_admit_machine(struct network_halo2_game_session *session, struct network_halo2_join_request const *request,
 	int32_t *refusal_reason)
 {
+	struct network_halo2_member_identity const *identity = &request->member_identity;
 	struct network_halo2_machine_address machine;
 	int32_t member_index, channel_index;
 
@@ -1025,6 +1749,20 @@ static int session_admit_machine(struct network_halo2_game_session *session, str
 		}
 		network_halo2_observer_close_channel(session->observer, channel_index);
 	}
+	if (request->reserves_places)
+	{
+		int32_t i;
+
+		for (i = 0; i < request->player_count && i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+		{
+			struct network_halo2_session_reservation *reservation = session_find_reservation(session, &request->player_identities[i]);
+
+			if (reservation)
+				reservation->active = 0;
+			session_add_reservation(session, &request->player_identities[i], request->party_session_id, request->reservation_timeout,
+				request->hopper_levels[i]);
+		}
+	}
 	session_add_member(session, session->membership.member_count, identity, 1, channel_index, NULL);
 	network_halo2_observer_request_channel(session->observer, channel_index);
 	session_roster_changed(session);
@@ -1037,7 +1775,7 @@ static int session_reply_join_request(struct network_halo2_game_session *session
 {
 	struct network_halo2_join_refusal message;
 
-	if (refusal_reason == _network_halo2_join_refusal_none && session_admit_machine(session, &request->member_identity, &refusal_reason))
+	if (refusal_reason == _network_halo2_join_refusal_none && session_admit_machine(session, request, &refusal_reason))
 		return 1;
 	memset(&message, 0, sizeof(message));
 	message.session_id = session->session_id;
@@ -1111,7 +1849,8 @@ void network_halo2_session_handle_join_refuse(struct network_halo2_game_session 
 		network_halo2_session_close(session);
 }
 
-/* K network_session_member_leave (@retail 0x5c9e0) (no handoff: its candidates come with step 3) */
+/* K network_session_member_leave (@retail 0x5c9e0): the host lets the member go; while the host changes the
+roster stays: the outgoing host drops it from its candidates, the new host marks it leaving */
 static void session_member_leave(struct network_halo2_game_session *session, int32_t member_index)
 {
 	if (!session_is_ending_or_moving(session))
@@ -1122,6 +1861,10 @@ static void session_member_leave(struct network_halo2_game_session *session, int
 			_network_halo2_message_leave_acknowledge, &message);
 		session_remove_member(session, member_index);
 	}
+	else if (session->state == _network_halo2_session_state_host_handoff)
+		session_remove_host_candidate(session, member_index);
+	else if (session->state == _network_halo2_session_state_host_transition)
+		session->state_data.transition.leaving_mask |= 1U << member_index;
 }
 
 void network_halo2_session_handle_leave(struct network_halo2_game_session *session, struct network_halo2_address const *address)
@@ -2040,7 +2783,152 @@ int network_halo2_session_handle_mode_acknowledge(struct network_halo2_game_sess
 		if (session->member_states[i].has_channel && session->member_states[i].owes_mode_ack)
 			return 1;
 	session->is_awaiting_mode_acks = 0;
+	session->mode_acks_completed++;
 	return 1;
+}
+
+/* ---------- the countdown and the next game */
+
+/* K network_session_set_countdown (@retail 0x5df30): the host applies a
+countdown request (seconds); true if the settings change. Only a request
+credited to the leader starts or stops it; fewer seconds than at the start
+of a delay clear the delay first, and a new delay applies only to a
+countdown that runs and stays running */
+static int session_set_countdown(struct network_halo2_game_session *session, int start, int32_t countdown, int32_t mode,
+	int32_t member_index, uint32_t const *delaying_player_id)
+{
+	struct network_halo2_parameters_snapshot *parameters = &session->parameters;
+	int apply_delay = 0, changed = 0;
+
+	if (member_index != session->membership.leader_index)
+		start = parameters->is_countdown_active;
+	if (parameters->countdown_mode != _network_halo2_countdown_delay_none && parameters->countdown_time_at_delay > countdown)
+	{
+		parameters->countdown_mode = _network_halo2_countdown_delay_none;
+		parameters->countdown_time_at_delay = NONE;
+		memset(parameters->delaying_player_id, 0, sizeof(parameters->delaying_player_id));
+		parameters->version++;
+		changed = 1;
+	}
+	if (mode != _network_halo2_countdown_delay_none && start && parameters->is_countdown_active)
+		apply_delay = 1;
+	if ((int)parameters->is_countdown_active != (start != 0) || parameters->countdown_time != countdown || parameters->countdown_mode != mode)
+	{
+		parameters->is_countdown_active = (unsigned char)(start != 0);
+		parameters->countdown_time = countdown;
+		if (apply_delay)
+		{
+			parameters->countdown_mode = mode;
+			parameters->countdown_time_at_delay = countdown;
+			if (mode == _network_halo2_countdown_delay_by_player)
+			{
+				memcpy(parameters->delaying_player_id, delaying_player_id, sizeof(parameters->delaying_player_id));
+				parameters->version++;
+				return 1;
+			}
+		}
+		else
+		{
+			parameters->countdown_mode = _network_halo2_countdown_delay_none;
+			parameters->countdown_time_at_delay = NONE;
+		}
+		memset(parameters->delaying_player_id, 0, sizeof(parameters->delaying_player_id));
+		parameters->version++;
+		changed = 1;
+	}
+	return changed;
+}
+
+/* K network_session_stop_countdown (@retail 0x5bec0) */
+int network_halo2_session_stop_countdown(struct network_halo2_game_session *session)
+{
+	if (!network_halo2_session_is_live(session) || !network_halo2_session_is_host(session))
+		return 0;
+	session_set_countdown(session, 0, 0 /* K k_countdown_stopped */, _network_halo2_countdown_delay_none,
+		session->membership.leader_index, NULL);
+	return 1;
+}
+
+/* K network_session_request_countdown_change (@retail 0x5bf10): the host
+applies it, a peer sends it to the host (countdown-timer); true while the
+session is live, even if nothing changes */
+int network_halo2_session_request_countdown_change(struct network_halo2_game_session *session, int start, int32_t countdown,
+	int32_t mode, uint32_t const *delaying_player_id)
+{
+	if (!network_halo2_session_is_live(session))
+		return 0;
+	if (network_halo2_session_is_host(session))
+		session_set_countdown(session, start, countdown, mode, session->local_member_index, delaying_player_id);
+	else
+	{
+		struct network_halo2_countdown_timer message;
+
+		memset(&message, 0, sizeof(message));
+		message.session_id = session->session_id;
+		message.start = (unsigned char)(start != 0);
+		message.countdown = countdown;
+		message.countdown_mode = mode;
+		if (mode == _network_halo2_countdown_delay_by_player)
+			memcpy(message.delaying_player_id, delaying_player_id, sizeof(message.delaying_player_id));
+		session_send_to_member(session, session->host_member_index, SEND_ON_CHANNEL, _network_halo2_message_countdown_timer, &message);
+	}
+	return 1;
+}
+
+/* K network_session_handle_countdown_timer (@retail 0x5dea0): a member's
+request on the host; the sender's channel says whether the leader made it */
+int network_halo2_session_handle_countdown_timer(struct network_halo2_game_session *session,
+	struct network_halo2_countdown_timer const *message, int32_t connection_index)
+{
+	int32_t member_index;
+
+	if (!network_halo2_session_is_live(session) || !network_halo2_session_is_host(session))
+		return 0;
+	member_index = network_halo2_session_find_member_by_connection(session, connection_index);
+	if (member_index == NONE || member_index == session->local_member_index)
+		return 0;
+	session_set_countdown(session, message->start, message->countdown, message->countdown_mode, member_index,
+		message->countdown_mode == _network_halo2_countdown_delay_by_player ? message->delaying_player_id : NULL);
+	return 1;
+}
+
+/* K session_get_countdown (session_states.cpp): the seconds left, or NONE
+without a live session and a running countdown; zero: it ran out */
+int32_t network_halo2_session_countdown(struct network_halo2_game_session const *session)
+{
+	if (!network_halo2_session_is_live(session) || !session->parameters.is_countdown_active)
+		return NONE;
+	return session->parameters.countdown_time;
+}
+
+/* K network_session_host_prepare_game (@retail 0x6e620): the host's next
+game in start-game mode, with a new id and seed and no roster or finish
+request yet (c_network_game_session::set_game_id, write_initial_random_seed,
+clear_end_requested, set_game_roster(NULL)). (Ours: the seed stays
+SESSION_INITIAL_RANDOM_SEED, where Kirk's is rand() ^ GetTickCount() ^
+time(), as our game doesn't take its seed from the session yet; the id
+comes from the clock and the old id, where XNet gives random bytes) */
+void network_halo2_session_host_prepare_game(struct network_halo2_game_session *session)
+{
+	struct network_halo2_parameters_snapshot *parameters = &session->parameters;
+	uint32_t low, high;
+
+	if (!network_halo2_session_is_live(session) || !network_halo2_session_is_host(session) ||
+		parameters->mode != _network_halo2_session_mode_start_game)
+		return;
+	low = ((uint32_t)parameters->game_id_low * 2654435761u) ^ (uint32_t)session_time_now();
+	high = ((uint32_t)parameters->game_id_high * 2246822519u) ^ (uint32_t)session->session_id.low;
+	parameters->game_id_low = (int32_t)low;
+	parameters->game_id_high = (int32_t)high;
+	parameters->version++;
+	parameters->initial_random_state = (int32_t)SESSION_INITIAL_RANDOM_SEED;
+	parameters->version++;
+	parameters->is_end_requested = 0;
+	parameters->version++;
+	parameters->has_game_roster = 0;
+	memset(&parameters->game_machines, 0, sizeof(parameters->game_machines));
+	memset(parameters->game_players, 0, sizeof(parameters->game_players));
+	parameters->version++;
 }
 
 /* ---------- the peers' requests */
@@ -2287,6 +3175,332 @@ int network_halo2_session_handle_player_properties(struct network_halo2_game_ses
 	return 1;
 }
 
+/* ---------- the change of host's messages */
+
+/* K network_session_handle_host_handoff (@retail 0x5e210): the host's choice of a successor, saved and echoed when
+it names another member (unless this machine is the one named and is leaving); outside a live session this
+machine leaves */
+int network_halo2_session_handle_host_handoff(struct network_halo2_game_session *session, struct network_halo2_handoff const *message)
+{
+	int32_t member_index = message->member_index;
+
+	if (!network_halo2_session_is_live(session))
+	{
+		network_halo2_session_leave(session, 0);
+		return 0;
+	}
+	if (member_index < 0 || member_index >= session->membership.member_count ||
+		memcmp(&message->identity, &session->membership.members[member_index].identity, sizeof(message->identity)) ||
+		member_index == session->host_member_index)
+		return 0;
+	if (member_index != session->local_member_index || !network_halo2_session_has_begun_leaving(session))
+	{
+		struct network_halo2_handoff reply;
+
+		memset(&reply, 0, sizeof(reply));
+		reply.session_id = session->session_id;
+		session->pending_host_index = member_index;
+		reply.member_index = message->member_index;
+		reply.identity = message->identity;
+		session_send_to_host(session, _network_halo2_message_peer_handoff, &reply);
+	}
+	return 1;
+}
+
+/* K network_session_handle_host_handoff_acknowledge (@retail 0x5e340): a peer agrees on the proposed successor */
+int network_halo2_session_handle_host_handoff_acknowledge(struct network_halo2_game_session *session, int32_t connection_index,
+	struct network_halo2_handoff const *message)
+{
+	struct network_halo2_session_handoff *handoff = &session->state_data.handoff;
+	int32_t member_index, proposed;
+
+	if (session->state != _network_halo2_session_state_host_handoff || !handoff->is_proposed)
+		return 0;
+	member_index = network_halo2_session_find_member_by_connection(session, connection_index);
+	if (member_index == NONE || member_index == session->local_member_index || member_index == session->host_member_index)
+		return 0;
+	proposed = message->member_index;
+	if (proposed < 0 || proposed >= session->membership.member_count || proposed != handoff->selected_host_index ||
+		memcmp(&message->identity, &session->membership.members[proposed].identity, sizeof(message->identity)))
+		return 0;
+	handoff->acknowledged_mask |= 1U << member_index;
+	return 1;
+}
+
+/* K c_session_message_dispatcher::handle_host_transition (@retail 0x943d0): the host's order to the chosen
+successor, which takes over (and looks for a better host after, if a game is running) */
+void network_halo2_session_handle_host_transition(struct network_halo2_game_session *session, int32_t connection_index)
+{
+	if (network_halo2_session_connection_is_host(session, connection_index) && session->pending_host_index == session->local_member_index)
+		session_become_host(session, session->parameters.mode == _network_halo2_session_mode_in_game);
+}
+
+/* K network_session_handle_host_reestablish (@retail 0x5e3f0): a machine says it is the host. A peer in an election
+takes it, as does one whose choice it is or whose host no longer answers; a host steps down, telling its peers who
+takes over (and leaves after, if it was leaving). This machine confirms the host it follows. True if the sender is
+that host */
+int network_halo2_session_handle_host_reestablish(struct network_halo2_game_session *session, struct network_halo2_address const *address)
+{
+	int32_t sender_index = network_halo2_session_find_member_by_address(session, address);
+	int was_host = 0, leave_after_handoff = 0;
+
+	if (sender_index != NONE && sender_index != session->local_member_index)
+	{
+		int32_t state = session->state;
+		int accept_host = 0;
+
+		if (state == _network_halo2_session_state_election)
+			accept_host = 1;
+		else if (NETWORK_HALO2_SESSION_STATE_IS_LIVE(state) && sender_index != session->host_member_index)
+		{
+			if (sender_index == session->pending_host_index)
+				accept_host = 1;
+			else if (!network_halo2_session_is_host(session))
+			{
+				int32_t channel_index = session->member_states[session->host_member_index].channel_index;
+
+				if (channel_index == NONE ||
+					!network_halo2_observer_channel_is_responsive(session->observer, session->owner_index, channel_index))
+					accept_host = 1;
+			}
+		}
+		if (accept_host)
+		{
+			if (network_halo2_session_is_host(session))
+			{
+				struct network_halo2_host_decline message;
+
+				memset(&message, 0, sizeof(message));
+				message.session_id = session->session_id;
+				message.has_details = 1;
+				message.recognizes_sender = 1;
+				message.has_identity = 1;
+				message.identity = session->membership.members[sender_index].identity;
+				session_send_to_members(session, SEND_ON_CHANNEL, _network_halo2_message_host_decline, &message);
+				was_host = 1;
+				if (session->state == _network_halo2_session_state_host_handoff && session->state_data.handoff.is_leaving)
+					leave_after_handoff = 1;
+			}
+			session->host_member_index = sender_index;
+			session->pending_host_index = NONE;
+			if (was_host)
+				session_reset_membership(session, 0);
+			if (session->state != _network_halo2_session_state_leaving)
+				session_enter_state_established(session);
+		}
+	}
+	if (network_halo2_session_address_is_host(session, address))
+	{
+		struct network_halo2_session_member_state const *member_state = &session->member_states[session->host_member_index];
+		struct network_halo2_session_id id = session->session_id;
+
+		if (member_state->has_channel)
+			network_halo2_observer_send_message(session->observer, session->owner_index, member_state->channel_index, 0,
+				_network_halo2_message_peer_reestablish, &id);
+		if (leave_after_handoff)
+			network_halo2_session_leave(session, 0);
+		return 1;
+	}
+	return 0;
+}
+
+/* K network_session_handle_peer_ready (@retail 0x5e640): a peer confirms the new host */
+int network_halo2_session_handle_peer_ready(struct network_halo2_game_session *session, int32_t connection_index)
+{
+	int32_t member_index;
+
+	if (session->state != _network_halo2_session_state_host_transition)
+		return 0;
+	member_index = network_halo2_session_find_member_by_connection(session, connection_index);
+	if (member_index == NONE || member_index == session->local_member_index || member_index == session->host_member_index)
+		return 0;
+	session->state_data.transition.ready_mask |= 1U << member_index;
+	session->member_states[member_index].needs_reestablishment = 0;
+	return 1;
+}
+
+/* K network_session_handle_election_refuse (@retail 0x5ece0): a peer out of the vote */
+int network_halo2_session_handle_election_refuse(struct network_halo2_game_session *session, struct network_halo2_address const *address)
+{
+	struct network_halo2_session_election *election = &session->state_data.election;
+	int32_t member_index;
+	uint32_t bit;
+
+	if (session->state != _network_halo2_session_state_election)
+		return 0;
+	member_index = network_halo2_session_find_member_by_address(session, address);
+	if (member_index == NONE || member_index == session->local_member_index)
+		return 0;
+	bit = 1U << member_index;
+	election->participating_member_mask &= ~bit;
+	election->failed_member_mask |= bit;
+	if (session_peer_map_set_agreement(&election->map, &session->membership.members[member_index].identity, 0))
+		election->selection_time = session_time_now();
+	return 1;
+}
+
+/* K network_session_handle_election (@retail 0x5e7f0): a peer's proposal. This machine compares it with its own
+(a known candidate with a newer roster wins; at the same version, the one that reaches more machines, then the
+higher bandwidth, then the lower roster index), tells the sender it is the host, or ignores it. True if no
+refusal is due */
+int network_halo2_session_handle_election(struct network_halo2_game_session *session, struct network_halo2_address const *address,
+	struct network_halo2_election const *message, int32_t *refusal_reason, int *has_host_identity,
+	struct network_halo2_member_identity *host_identity)
+{
+	int32_t sender = network_halo2_session_find_member_by_address(session, address);
+	int32_t state = session->state;
+	int result = 0, compare_proposals = 0, reestablish_host = 0, suppress_refusal = 0;
+
+	if (state == _network_halo2_session_state_none || state == _network_halo2_session_state_disconnected)
+		*refusal_reason = ELECTION_REFUSAL_NO_SESSION;
+	else if (state == _network_halo2_session_state_election)
+		compare_proposals = 1;
+	else if (state <= _network_halo2_session_state_leaving_join || state > _network_halo2_session_state_host_transition)
+		*refusal_reason = ELECTION_REFUSAL_JOINING;
+	else if (network_halo2_session_has_begun_leaving(session) && !network_halo2_session_is_host(session))
+		*refusal_reason = ELECTION_REFUSAL_LEAVING;
+	else if (state == _network_halo2_session_state_host_transition)
+	{
+		suppress_refusal = 1;
+		if (sender != NONE)
+			reestablish_host = 1;
+	}
+	else
+	{
+		int32_t host_index = session->host_member_index;
+		struct network_halo2_member_identity const *identity = &session->membership.members[host_index].identity;
+		struct network_halo2_session_member_state const *host_state = &session->member_states[host_index];
+		int same_previous_host = !memcmp(identity, &message->map.previous_host, sizeof(*identity));
+
+		if (network_halo2_session_is_host(session))
+		{
+			if (sender == NONE)
+			{
+				*refusal_reason = ELECTION_REFUSAL_UNKNOWN_TO_HOST;
+				*has_host_identity = 1;
+				*host_identity = *identity;
+			}
+			else
+			{
+				suppress_refusal = 1;
+				reestablish_host = 1;
+			}
+		}
+		else if (host_state->channel_index != NONE &&
+			network_halo2_observer_channel_is_responsive(session->observer, session->owner_index, host_state->channel_index))
+		{
+			*refusal_reason = same_previous_host ? ELECTION_REFUSAL_HOST_RESPONDS : ELECTION_REFUSAL_OTHER_HOST;
+			*has_host_identity = 1;
+			*host_identity = *identity;
+		}
+		else if (session->membership.version == NONE)
+			*refusal_reason = ELECTION_REFUSAL_NO_ROSTER;
+		else if (host_state->channel_index != NONE &&
+			session->observer->channels[host_state->channel_index].state == _network_halo2_channel_state_established && !same_previous_host)
+			suppress_refusal = 1;
+		else
+			compare_proposals = 1;
+	}
+	if (compare_proposals)
+	{
+		/* (K: on the Xbox a stranger's proposal starts an election too; Kirk's PC build, followed here, needs a member) */
+		if (session->state != _network_halo2_session_state_election && sender != NONE)
+			session_enter_state_election(session);
+		if (sender == NONE || sender == session->local_member_index)
+			*refusal_reason = ELECTION_REFUSAL_UNKNOWN_SENDER;
+		else
+		{
+			struct network_halo2_session_election *election = &session->state_data.election;
+			struct network_halo2_peer_map proposal = message->map, *map = &election->map;
+			struct network_halo2_member_identity const *sender_identity = &session->membership.members[sender].identity;
+			struct network_halo2_member_identity const *local_identity =
+				&session->membership.members[session->local_member_index].identity;
+			int prefer_proposal = 0, same_candidate = 0, invalid_candidate = 0;
+			int32_t candidate_index;
+
+			session_peer_map_update_reachable(local_identity, &proposal, sender_identity);
+			session_peer_map_update_reachable(local_identity, map, sender_identity);
+			candidate_index = network_halo2_session_find_member(session, &proposal.proposed_host);
+			if (proposal.membership_version > map->membership_version)
+			{
+				if (candidate_index != NONE)
+					prefer_proposal = 1;
+			}
+			else if (proposal.membership_version == map->membership_version)
+			{
+				if (candidate_index == NONE || candidate_index != proposal.host_member_index)
+				{
+					election->participating_member_mask &= ~(1U << sender);
+					election->failed_member_mask |= 1U << sender;
+					*refusal_reason = ELECTION_REFUSAL_OTHER_CANDIDATE;
+					invalid_candidate = 1;
+				}
+				else if (candidate_index == map->host_member_index)
+					same_candidate = 1;
+				else
+				{
+					int32_t current_reach = session_count_bits(map->reachable_mask);
+					int32_t proposed_reach = session_count_bits(proposal.reachable_mask);
+
+					if (proposed_reach > current_reach)
+						prefer_proposal = 1;
+					else if (proposed_reach == current_reach)
+					{
+						if (proposal.host_bandwidth_estimate > map->host_bandwidth_estimate)
+							prefer_proposal = 1;
+						else if (proposal.host_bandwidth_estimate == map->host_bandwidth_estimate &&
+							proposal.host_member_index < map->host_member_index)
+							prefer_proposal = 1;
+					}
+				}
+			}
+			if (!invalid_candidate)
+			{
+				election->participating_member_mask |= 1U << sender;
+				election->failed_member_mask &= ~(1U << sender);
+				election->answer_times[sender] = session_time_now();
+				if (same_candidate)
+				{
+					if (session_peer_map_set_agreement(map, sender_identity, 1))
+						election->selection_time = session_time_now();
+				}
+				else if (prefer_proposal)
+				{
+					*map = proposal;
+					election->selected_host_index = candidate_index;
+					election->selection_time = session_time_now();
+					session_peer_map_set_agreement(map, local_identity, 1);
+				}
+				result = 1;
+			}
+			if (!same_candidate && !prefer_proposal && session_peer_map_set_agreement(map, sender_identity, 0))
+				election->selection_time = session_time_now();
+		}
+	}
+	if (reestablish_host)
+	{
+		struct network_halo2_session_member_state *member = &session->member_states[sender];
+		struct network_halo2_session_id id = session->session_id;
+
+		if (member->has_channel)
+		{
+			if (session->observer->channels[member->channel_index].state == _network_halo2_channel_state_established)
+				network_halo2_observer_send_message(session->observer, session->owner_index, member->channel_index, 0,
+					_network_halo2_message_host_reestablish, &id);
+			network_halo2_observer_send_message(session->observer, session->owner_index, member->channel_index, 1,
+				_network_halo2_message_host_reestablish, &id);
+		}
+		member->last_membership_version = NONE;
+		member->last_parameters_version = NONE;
+		member->needs_reestablishment = 1;
+		if (session->state == _network_halo2_session_state_host_handoff)
+			session_remove_host_candidate(session, sender);
+	}
+	if (!result && suppress_refusal)
+		result = 1;
+	return result;
+}
+
 /* ---------- the observer's owner (K c_network_game_session's c_network_channel_owner methods) */
 
 /* K c_network_game_session::accepts_channel (@retail 0x5f360) */
@@ -2351,6 +3565,11 @@ static void session_channel_connection_changed(void *context, int32_t channel_in
 		}
 		else if (member_index == session->host_member_index)
 			session_reset_refusals_and_clock(session);
+		if (session->state == _network_halo2_session_state_host_transition)
+		{
+			session->state_data.transition.notified_mask &= ~(1U << member_index);
+			session->state_data.transition.ready_mask &= ~(1U << member_index);
+		}
 	}
 }
 
@@ -2426,6 +3645,15 @@ void network_halo2_session_run_state(struct network_halo2_game_session *session)
 	case _network_halo2_session_state_disbanding:
 		network_halo2_session_close(session);
 		break;
+	case _network_halo2_session_state_host_handoff:
+		session_update_host_handoff(session);
+		break;
+	case _network_halo2_session_state_host_transition:
+		session_update_host_transition(session);
+		break;
+	case _network_halo2_session_state_election:
+		session_update_election(session);
+		break;
 	default:
 		break;
 	}
@@ -2433,6 +3661,7 @@ void network_halo2_session_run_state(struct network_halo2_game_session *session)
 		return;
 	if (network_halo2_session_is_host(session))
 	{
+		session_expire_reservations(session);
 		if (!session_is_ending_or_moving(session))
 		{
 			for (i = 0; i < session->membership.member_count; i++)
