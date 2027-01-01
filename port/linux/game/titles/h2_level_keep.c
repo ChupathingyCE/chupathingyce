@@ -1,9 +1,11 @@
 /*
 H2_LEVEL_KEEP.C
 
-A dedicated server's built levels kept for reuse (h2_level_keep.h).
+Built levels kept for reuse (h2_level_keep.h): a dedicated server's, and a
+player machine's Halo 3 levels.
 
-A kept level is one file, <data root>/level-keep/<game>-<folder>-<name>.lvk:
+A kept level is one file, <data root>/level-keep/<game>-<folder>-<name>.lvk
+on a server, <save root>/cache/level-keep/ on a player's machine:
 a header (its format, its size, the key it was made under), the parts the
 maker wrote (its tags, its header, its virtual file's ranges and bytes),
 and the SHA-256 of all of it. It is written to a file of its own and
@@ -14,7 +16,9 @@ over and the level made again.
 Where the folder cannot be written (or HALO_LEVEL_KEEP_DISK=0) the kept
 levels are held in memory for the run instead, up to
 HALO_LEVEL_KEEP_MEMORY_MB (256 unless set), the least recently used let go
-first.
+first. On a player's machine the folder holds HALO_LEVEL_KEEP_DISK_MB at
+most (2048 unless set; 0: no limit, as a server's): past it the least
+recently used files are let go after each one written.
 */
 
 /* ---------- headers */
@@ -305,15 +309,25 @@ void const *h2_level_keep_part_find(struct h2_level_keep_reader const *reader, u
 
 #include <errno.h>
 #include <time.h>
+#include <pthread.h>
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <utime.h>
+#include <dlfcn.h>
+/* (a file's size and time: the platform's stat, struct stat being the host's alone) */
+#include "../../src/posix.h"
 /* (unistd.h's, which _ANSI_SOURCE hides on macOS) */
 int fsync(int descriptor);
+#else
+#include <io.h>
+#include <sys/utime.h>
 #endif
 
 void platform_log(char const *format, ...);
 char const *platform_data_root(void);
+char const *platform_save_root(void);
 char const *build_identity(void);
 int h2_map_source_headless(void);
 int h2_level_kit_ready(void);
@@ -352,6 +366,7 @@ static struct
 	int kit_known;
 	struct memory_record *memory;
 	unsigned long long memory_bytes, memory_budget, serial;
+	unsigned long long disk_budget;  /* (the folder's bytes at most; 0: no limit) */
 	/* (the last take's key: the put after a miss uses it) */
 	unsigned char key[H2_LEVEL_KEEP_KEY_SIZE];
 	char key_name[64];
@@ -473,20 +488,64 @@ static int make_state_find(struct h2_level_keep_reader const *reader, unsigned c
 	return at == size;
 }
 
+/* (a make asked to write what it makes - the PS Vita's maker's copy, its
+pixel and sound packs and tag image; a test's dumps and hashes): the make
+must run, so nothing is kept. Its setting's name, NULL if none is set */
+static char const *make_outputs_asked(void)
+{
+	static char const *const prefixes[] = { "HALO_H3_PIXEL_PACK", "HALO_H3_LEVEL_IMAGE", "HALO_H3_VITA_", "HALO_H3_SOUND_PACK",
+		"HALO_H3_MAKE_HASH", "HALO_H3_ATLAS_PPM", "HALO_H3_DUMP_", "HALO_H2_DUMP_" };
+	static char found[64];
+	long k;
+	size_t i;
+
+	for (k = 0; environ && environ[k]; k++)
+	{
+		char const *entry = environ[k], *equals = strchr(entry, '=');
+		size_t length = equals ? (size_t)(equals - entry) : strlen(entry);
+		int asked = (!strncmp(entry, "HALO_H3_", 8) || !strncmp(entry, "HALO_H2_", 8)) && length >= 5 &&
+			(!strncmp(equals ? equals - 5 : entry, "_DUMP", 5) || strstr(entry, "_DUMP_") != NULL);
+
+		for (i = 0; !asked && i < sizeof(prefixes) / sizeof(prefixes[0]); i++)
+			asked = !strncmp(entry, prefixes[i], strlen(prefixes[i]));
+		/* (a setting made empty or 0 asks for nothing) */
+		if (asked && equals && equals[1] && strcmp(equals + 1, "0"))
+		{
+			snprintf(found, sizeof(found), "%.*s", (int)(length < sizeof(found) ? length : sizeof(found) - 1), entry);
+			return found;
+		}
+	}
+	return NULL;
+}
+
 int h2_level_keep_on(void)
 {
 	if (keep.on < 0)
 	{
 		char const *setting = getenv("HALO_LEVEL_KEEP");
+		char const *outputs = make_outputs_asked();
 
-		keep.on = h2_map_source_headless() && !(setting && !atoi(setting)) && !make_state_broken;
-		if (h2_map_source_headless())
-			platform_log("level keep: %s (%d blocks of the make's state)", keep.on ?
-				"a dedicated server: each level is made once and kept" : make_state_broken ?
-				"off: the make's state registry is full or has a name twice (h2_make_state.h)" :
-				"off (HALO_LEVEL_KEEP=0): each level is made at every load", make_state_count);
+		keep.on = !(setting && !atoi(setting)) && !make_state_broken && !outputs;
+		if (outputs)
+		{
+			platform_log("level keep: off: %s asks the make for what it makes: each level is made at every load", outputs);
+			return keep.on;
+		}
+		platform_log("level keep: %s (%d blocks of the make's state)", keep.on ? h2_map_source_headless() ?
+			"a dedicated server: each level is made once and kept" :
+			"this machine's Halo 3 levels are made once and kept; Halo 2's are made at every load" : make_state_broken ?
+			"off: the make's state registry is full or has a name twice (h2_make_state.h)" :
+			"off (HALO_LEVEL_KEEP=0): each level is made at every load", make_state_count);
 	}
 	return keep.on;
+}
+
+/* (a player's machine keeps its Halo 3 levels alone - Halo 2's make takes a
+few seconds, and what it leaves for the drawing is not kept -, and not the
+main menu: its characters' and effects' state is not kept) */
+static int keep_game_on(int game, char const *name)
+{
+	return h2_level_keep_on() && (h2_map_source_headless() || (game == 3 && name && strcmp(name, "mainmenu")));
 }
 
 /* a file's digest: its size and its ends; zeros if there is no such file */
@@ -538,20 +597,39 @@ static int whole_digest(FILE *file, unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE]
 	return 1;
 }
 
-/* this game's build: its executable whole where it can be read, else its identity */
+/* this game's build: its code's file whole where it can be read (the
+executable, or the Android app's library), else its identity */
 static void build_digest(unsigned char digest[H2_LEVEL_KEEP_KEY_SIZE])
 {
 	if (!keep.build_known)
 	{
 		unsigned long long size = 0;
 		int done = 0;
-#ifdef __linux__
-		FILE *file = fopen("/proc/self/exe", "rb");
+		FILE *file = NULL;
+#if defined(__linux__) && !defined(HALO_ANDROID)
+		file = fopen("/proc/self/exe", "rb");
+#endif
+#ifdef _WIN32
+		{
+			char path[1024];
+			unsigned long __stdcall GetModuleFileNameA(void *module, char *name, unsigned long size);
+			unsigned long length = GetModuleFileNameA(NULL, path, sizeof(path));
 
+			if (length > 0 && length < sizeof(path))
+				file = fopen(path, "rb");
+		}
+#elif !defined(__linux__) || defined(HALO_ANDROID)
+		{
+			Dl_info information;
+
+			/* (the file this code is in: the macOS executable, the Android app's library) */
+			if (!file && dladdr((void *)build_digest, &information) && information.dli_fname && information.dli_fname[0] == '/')
+				file = fopen(information.dli_fname, "rb");
+		}
+#endif
 		done = whole_digest(file, keep.build, &size);
 		if (file)
 			fclose(file);
-#endif
 		if (!done)
 		{
 			char text[400];
@@ -720,29 +798,42 @@ static int key_now(int game, char const *name, unsigned char const *tags, unsign
 	return 1;
 }
 
-/* the folder kept levels are written to, made if need be; FALSE if there is none */
+static void folder_make(char const *path)
+{
+#ifdef _WIN32
+	int _mkdir(char const *path);
+
+	_mkdir(path);
+#else
+	mkdir(path, 0755);
+#endif
+}
+
+/* the folder kept levels are written to, made if need be; FALSE if there is
+none: a server's in its data folder, a player's machine's in its save
+folder's cache (a cache: it may be emptied at any time) */
 static int disk_folder(void)
 {
 	if (keep.disk < 0)
 	{
 		char const *setting = getenv("HALO_LEVEL_KEEP_DISK");
-		char const *root = platform_data_root();
+		int headless = h2_map_source_headless();
+		char const *root = headless ? platform_data_root() : platform_save_root();
 		char probe[700];
 		FILE *file;
 
 		keep.disk = 0;
 		if (!(setting && !atoi(setting)) && root && root[0])
 		{
-			snprintf(keep.folder, sizeof(keep.folder), "%s/level-keep", root);
-#ifdef _WIN32
+			if (headless)
+				snprintf(keep.folder, sizeof(keep.folder), "%s/level-keep", root);
+			else
 			{
-				int _mkdir(char const *path);
-
-				_mkdir(keep.folder);
+				snprintf(keep.folder, sizeof(keep.folder), "%s/cache", root);
+				folder_make(keep.folder);
+				snprintf(keep.folder, sizeof(keep.folder), "%s/cache/level-keep", root);
 			}
-#else
-			mkdir(keep.folder, 0755);
-#endif
+			folder_make(keep.folder);
 			snprintf(probe, sizeof(probe), "%s/.probe", keep.folder);
 			file = fopen(probe, "wb");
 			if (file)
@@ -756,6 +847,8 @@ static int disk_folder(void)
 			char const *budget = getenv("HALO_LEVEL_KEEP_MEMORY_MB");
 
 			keep.memory_budget = (unsigned long long)(budget ? atol(budget) : 256) << 20;
+			budget = getenv("HALO_LEVEL_KEEP_DISK_MB");
+			keep.disk_budget = (unsigned long long)(budget ? atol(budget) : headless ? 0 : 2048) << 20;
 		}
 		if (keep.disk)
 			platform_log("level keep: kept levels in %s", keep.folder);
@@ -769,6 +862,105 @@ static int disk_folder(void)
 static void record_path(char *path, unsigned long size, int game, char const *folder_word, char const *name)
 {
 	snprintf(path, size, "%s/halo%d-%s-%s.lvk", keep.folder, game, folder_word, name);
+}
+
+/* (a kept level used: the newest, the last let go - disk_trim) */
+static void disk_touch(char const *path)
+{
+#ifdef _WIN32
+	_utime(path, NULL);
+#else
+	utime(path, NULL);
+#endif
+}
+
+/* the folder's kept levels (*.lvk) past keep.disk_budget let go, the least
+recently written or used first; never the one just written (but_this) */
+static void disk_trim(char const *but_this)
+{
+	enum { MOST = 256 };
+	struct { char name[128]; unsigned long long size; long long when; } files[MOST];
+	unsigned long long total = 0;
+	int count = 0, k;
+	char path[760];
+
+	if (!keep.disk_budget)
+		return;
+#ifdef _WIN32
+	{
+		struct _finddata64i32_t found;
+		intptr_t search;
+
+		snprintf(path, sizeof(path), "%s/*.lvk", keep.folder);
+		search = _findfirst64i32(path, &found);
+		if (search != -1)
+		{
+			do
+			{
+				if (count < MOST && strlen(found.name) < sizeof(files[0].name))
+				{
+					snprintf(files[count].name, sizeof(files[count].name), "%s", found.name);
+					files[count].size = (unsigned long long)found.size;
+					files[count].when = (long long)found.time_write;
+					total += files[count].size;
+					count++;
+				}
+			} while (_findnext64i32(search, &found) == 0);
+			_findclose(search);
+		}
+	}
+#else
+	{
+		DIR *folder = opendir(keep.folder);
+		struct dirent *entry;
+		struct posix_file_information status;
+		size_t length;
+
+		while (folder && (entry = readdir(folder)) != NULL)
+		{
+			length = strlen(entry->d_name);
+			snprintf(path, sizeof(path), "%s/%s", keep.folder, entry->d_name);
+			/* (a write cut short - the game stopped as it wrote: its file of its own, never renamed - let go once an
+			hour old) */
+			if (length > 5 && !strcmp(entry->d_name + length - 5, ".part") && posix_stat(path, &status) == 0 &&
+				(long long)status.modification_seconds < (long long)time(NULL) - 3600)
+			{
+				remove(path);
+				continue;
+			}
+			if (count >= MOST || length < 5 || length >= sizeof(files[0].name) || strcmp(entry->d_name + length - 4, ".lvk"))
+				continue;
+			if (posix_stat(path, &status) != 0)
+				continue;
+			snprintf(files[count].name, sizeof(files[count].name), "%s", entry->d_name);
+			files[count].size = (unsigned long long)status.size_low | (unsigned long long)status.size_high << 32;
+			files[count].when = (long long)status.modification_seconds;
+			total += files[count].size;
+			count++;
+		}
+		if (folder)
+			closedir(folder);
+	}
+#endif
+	while (total > keep.disk_budget)
+	{
+		int oldest = -1;
+
+		for (k = 0; k < count; k++)
+		{
+			snprintf(path, sizeof(path), "%s/%s", keep.folder, files[k].name);
+			if (files[k].size && (!but_this || strcmp(path, but_this)) && (oldest < 0 || files[k].when < files[oldest].when))
+				oldest = k;
+		}
+		if (oldest < 0)
+			break;
+		snprintf(path, sizeof(path), "%s/%s", keep.folder, files[oldest].name);
+		if (remove(path) == 0)
+			platform_log("level keep: %s let go (%llu KB): the folder past its %llu MB", files[oldest].name,
+				files[oldest].size >> 10, keep.disk_budget >> 20);
+		total -= files[oldest].size;
+		files[oldest].size = 0;
+	}
 }
 
 /* a kept level's file read whole; NULL if there is none */
@@ -797,16 +989,62 @@ static unsigned char *disk_read(char const *path, unsigned long long *size)
 }
 
 /* written to a file of its own, then renamed over the kept one: a reader finds a whole file */
+/* (a level is not kept where it would leave its disk less than this free: the game's other files come first) */
+#define DISK_FREE_LEFT (1024ULL << 20)
+
+/* the free bytes of the disk holding path (~0: not known) */
+static unsigned long long disk_free(char const *path)
+{
+#ifdef _WIN32
+	int posix_disk_space(const char *path, unsigned long *free_low, unsigned long *free_high, unsigned long *total_low,
+		unsigned long *total_high);
+	unsigned long free_low, free_high, total_low, total_high;
+#else
+	posix_ulong free_low, free_high, total_low, total_high;
+#endif
+	char folder[700];
+	char *slash;
+
+	snprintf(folder, sizeof(folder), "%s", path);
+	slash = strrchr(folder, '/');
+#ifdef _WIN32
+	if (!slash || strrchr(folder, '\\') > slash)
+		slash = strrchr(folder, '\\');
+#endif
+	if (slash)
+		*slash = 0;
+	if (posix_disk_space(folder, &free_low, &free_high, &total_low, &total_high) != 0)
+		return ~0ULL;
+	return ((unsigned long long)free_high << 32) | free_low;
+}
+
 static int disk_write(char const *path, unsigned char const *bytes, unsigned long long size)
 {
 	char temporary[720];
 	FILE *file;
 	int ok;
 
+	{
+		unsigned long long room = disk_free(path);
+
+		if (room != ~0ULL && room < size + DISK_FREE_LEFT)
+		{
+			platform_log("level keep: %s: its disk has %llu MB free, under %llu MB with it: not written", path, room >> 20,
+				(size + DISK_FREE_LEFT) >> 20);
+			errno = ENOSPC;
+			return 0;
+		}
+	}
+
 #ifdef _WIN32
 	snprintf(temporary, sizeof(temporary), "%s.part", path);
 #else
-	snprintf(temporary, sizeof(temporary), "%s.%ld.part", path, (long)getpid());
+	{
+		/* (and a write's own: two of one level at once, on their threads, apart) */
+		static unsigned long serial;
+
+		snprintf(temporary, sizeof(temporary), "%s.%ld.%lu.part", path, (long)getpid(), __sync_add_and_fetch(&serial, 1));
+	}
 #endif
 	file = fopen(temporary, "wb");
 	if (!file)
@@ -916,7 +1154,7 @@ int h2_level_keep_take(int game, char const *name, unsigned char *tags, unsigned
 	int ok;
 
 	keep.key_known = 0;
-	if (!h2_level_keep_on() || !name || !name[0])
+	if (!keep_game_on(game, name) || !name || !name[0])
 		return 0;
 	if (!key_now(game, name, tags, room, keep.key, folder_word, sizeof(folder_word)))
 	{
@@ -986,7 +1224,11 @@ int h2_level_keep_take(int game, char const *name, unsigned char *tags, unsigned
 	if (record)
 		record->used = ++keep.serial;
 	else
+	{
 		free(bytes);
+		if (ok)
+			disk_touch(path);
+	}
 	if (!ok)
 	{
 		platform_log("level keep: %s: the kept level could not be put in place: made", name);
@@ -997,6 +1239,38 @@ int h2_level_keep_take(int game, char const *name, unsigned char *tags, unsigned
 	return 1;
 }
 
+/* (a player's machine) a kept level's digest and file, made on a thread of their own */
+struct disk_job
+{
+	struct h2_level_keep_writer writer;
+	unsigned char key[H2_LEVEL_KEEP_KEY_SIZE];
+	char path[700], name[64], key_word[17];
+	unsigned long long started;
+};
+
+static pthread_mutex_t disk_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void *disk_job_run(void *argument)
+{
+	struct disk_job *job = (struct disk_job *)argument;
+
+	if (!writer_end(&job->writer, job->key))
+		platform_log("level keep: %s: no memory for it: not kept", job->name);
+	else if (disk_write(job->path, job->writer.bytes, job->writer.size))
+	{
+		platform_log("level keep: %s: kept (key %s, %llu KB) %.0f ms after its make", job->name, job->key_word,
+			job->writer.size >> 10, (vita_host_time_us() - job->started) / 1000.0);
+		pthread_mutex_lock(&disk_lock);
+		disk_trim(job->path);
+		pthread_mutex_unlock(&disk_lock);
+	}
+	else
+		platform_log("level keep: %s: %s could not be written (%s): not kept", job->name, job->path, strerror(errno));
+	free(job->writer.bytes);
+	free(job);
+	return NULL;
+}
+
 void h2_level_keep_put(int game, char const *name, unsigned char const *tags, unsigned long room, void const *header,
 	unsigned long written)
 {
@@ -1005,7 +1279,7 @@ void h2_level_keep_put(int game, char const *name, unsigned char const *tags, un
 	char path[700], key_word[17];
 	int saved;
 
-	if (!h2_level_keep_on() || !keep.key_known || keep.key_game != game || keep.key_room != room || !name ||
+	if (!keep_game_on(game, name) || !keep.key_known || keep.key_game != game || keep.key_room != room || !name ||
 		strcmp(keep.key_name, name))
 	{
 		return;
@@ -1020,19 +1294,54 @@ void h2_level_keep_put(int game, char const *name, unsigned char const *tags, un
 	h2_level_keep_part(&writer, H2_LEVEL_KEEP_PART('h', 'e', 'a', 'd'), header, 0x800);
 	saved = game == 3 ? h3_level_direct_keep_save(&writer, tags, written) : h2_level_direct_keep_save(&writer, tags, written);
 	saved = saved && make_state_save(&writer);
+	key_text(keep.key, key_word);
+	/* (a player's machine: its digest and its file written beside the game, which goes on into the level - a
+	Halo 3 level's record is 150-300 MB, seconds of a phone's time) */
+	if (saved && !writer.failed && !writer.part_start && !h2_map_source_headless() && disk_folder())
+	{
+		struct disk_job *job = (struct disk_job *)calloc(1, sizeof(*job));
+		pthread_t thread;
+		pthread_attr_t attributes;
+		int begun = 0;
+
+		if (job)
+		{
+			job->writer = writer;
+			memcpy(job->key, keep.key, sizeof(job->key));
+			record_path(job->path, sizeof(job->path), game, keep.key_folder, name);
+			snprintf(job->name, sizeof(job->name), "%s", name);
+			snprintf(job->key_word, sizeof(job->key_word), "%s", key_word);
+			job->started = started;
+			pthread_attr_init(&attributes);
+			pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+			begun = pthread_create(&thread, &attributes, disk_job_run, job) == 0;
+			pthread_attr_destroy(&attributes);
+		}
+		if (begun)
+		{
+			platform_log("level keep: %s: being kept beside the game (key %s, %llu KB put together in %.0f ms)", name, key_word,
+				writer.size >> 10, (vita_host_time_us() - started) / 1000.0);
+			return;
+		}
+		free(job);
+	}
 	if (!saved || !writer_end(&writer, keep.key))
 	{
 		platform_log("level keep: %s: %s: not kept", name, saved ? "no memory for it" : "this level cannot be kept");
 		free(writer.bytes);
 		return;
 	}
-	key_text(keep.key, key_word);
 	if (disk_folder())
 	{
 		record_path(path, sizeof(path), game, keep.key_folder, name);
 		if (disk_write(path, writer.bytes, writer.size))
+		{
 			platform_log("level keep: %s: kept (key %s, %llu KB) in %.0f ms", name, key_word, writer.size >> 10,
 				(vita_host_time_us() - started) / 1000.0);
+			pthread_mutex_lock(&disk_lock);
+			disk_trim(path);
+			pthread_mutex_unlock(&disk_lock);
+		}
 		else
 			platform_log("level keep: %s: %s could not be written (%s): not kept", name, path, strerror(errno));
 		free(writer.bytes);
