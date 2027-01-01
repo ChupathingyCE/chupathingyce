@@ -73,6 +73,9 @@ void bitmaps_halo2_dispose_from_old_map(void);
 struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
 /* a bitmap tag's element at index, the Xbox's or MCC's (their fields to 0x1C alike) */
 struct bitmap_element_halo2 *bitmaps_halo2_element(struct bitmap_tag_halo2 const *definition, long index);
+/* whether a bitmap tag's element at index (its frame, as
+bitmaps_halo2_texture takes it) is a cube map */
+boolean bitmaps_halo2_is_cube_map(long bitmap_tag_index, long bitmap_index);
 /* the texture cache's clock a frame on (K physical_memory_new_frame) */
 void bitmaps_halo2_new_frame(void);
 /* K bitmap_sample_color at full size: a r g b, or a palette index for the

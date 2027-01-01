@@ -364,6 +364,22 @@ void bitmaps_halo2_new_frame(
 		page_cache_halo2_new_frame(bitmaps_halo2_globals.pages);
 }
 
+boolean bitmaps_halo2_is_cube_map(
+	long bitmap_tag_index,
+	long bitmap_index)
+{
+	struct bitmap_tag_halo2 const *definition;
+	struct bitmap_element_halo2 const *bitmap;
+
+	if (bitmap_tag_index == NONE || !(definition = tag_get(BITMAP_TAG_HALO2, bitmap_tag_index)) ||
+		definition->bitmaps.count <= 0)
+	{
+		return FALSE;
+	}
+	bitmap = bitmaps_halo2_element(definition, bitmap_index % definition->bitmaps.count);
+	return bitmap && bitmap->type == _bitmap_type_halo2_cube_map;
+}
+
 /* a bitmap tag's element at index: the Xbox's 0x74-byte one, or MCC's
 0xA8-byte one (its fields to 0x1C the same; the rest by
 bitmaps_halo2_block_index and the MCC struct); NULL outside the block */
