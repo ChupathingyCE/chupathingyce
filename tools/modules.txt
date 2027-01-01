@@ -997,11 +997,15 @@ source/ai/actor_type_sentinel.c                                     decomp      
 source/ai/actor_types.c                                             decomp            game
 source/ai/actors.c                                                  decomp            game
 source/ai/ai.c                                                      decomp            game            variadic-prototypes
+source/ai/ai_actors_halo2.c                                         halo2/ai          game
 source/ai/ai_communication.c                                        decomp            game
 source/ai/ai_debug.c                                                decomp            game            variadic-prototypes
+source/ai/ai_halo2.c                                                halo2/ai          game
 source/ai/ai_profile.c                                              decomp            game
 source/ai/ai_scenario_definitions.c                                 decomp            game
 source/ai/ai_script.c                                               decomp            game
+source/ai/ai_scripts_halo2.c                                        halo2/ai          game
+source/ai/ai_squads_halo2.c                                         halo2/ai          game
 source/ai/encounters.c                                              decomp            game
 source/ai/path.c                                                    decomp            game            console-hot-unit
 source/ai/path_obstacle_avoidance.c                                 decomp            game
@@ -1140,6 +1144,7 @@ source/game/aim_assist.c                                            decomp      
 source/game/cheats.c                                                decomp            game            variadic-prototypes
 source/game/game.c                                                  decomp            game
 source/game/game_allegiance.c                                       decomp            game
+source/game/game_allegiances_halo2.c                                halo2/game        game
 source/game/game_engine.c                                           decomp            game            variadic-prototypes
 source/game/game_engine_bomb.c                                      decomp            game
 source/game/game_engine_ctf.c                                       decomp            game

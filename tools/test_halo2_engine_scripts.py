@@ -280,9 +280,12 @@ def test_tutorial_scripts(tmp_path):
                      "unit_health_limits"):
         assert function not in run["stubs"], function
     assert "waiting: 0 unit facing tests, 0 unit look pitches" in run["lines"]
-    # what's left waits on the AI, the HUD, the objects: the 2,541 calls
-    # before S9b are 41
-    for function in ("ai_get_object",):
+    # the AI's (S11): ai_place, the unit lookups, the alliances
+    for function in ("ai_spawn", "ai_get_object", "ai_get_unit", "ai_create_alliance", "ai_allow_vocalizations"):
+        assert function not in run["stubs"], function
+    # what's left waits on the rest of the AI, the HUD, the objects: the
+    # 2,541 calls before S9b are 41
+    for function in ("ai_replace_scripts",):
         assert run["stubs"].get(function, 0) > 0, function
     assert run["stubbed"][0] < 100
     # the tutorial's cinematic state, as its scripts leave it: mission_01a's

@@ -1,0 +1,1017 @@
+/*
+AI_HALO2.H
+
+Halo 2's AI (kind 3, beside Halo 1's source/ai, which is untouched): the
+AI's records in the game state (its globals, the campaign players' AI
+records, the actors, props and their references, the squads and squad
+groups), its row of the subsystem table (main_halo2.c), the tick (K
+ai_run_tick) and the pieces the rest of the engine calls: the squads' spawns
+(ai_squads_halo2.c), the actors' updates (ai_actors_halo2.c) and the
+encounter trace. docs/halo2-engine.md "The AI" says what is Kirk's and what
+waits.
+
+Kirk's notice (K/src/ai/README.md):
+	An actor makes decisions. It controls a unit (a character's body or a
+	vehicle) or leads a swarm of creatures. Nearby actors on one team form
+	a clump and share knowledge. A prop is the clump's record of an object
+	or swarm. Each actor's reference to the prop records how much that
+	actor has noticed.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors): K/include/ai/actor_datum.h
+(s_actor_view), K/include/ai/squads/squads.h (s_squad_datum,
+s_squad_group_datum), K/include/ai/props.h (s_ai_prop, s_prop_ref,
+s_actor_object_observation), K/include/main/globals.h (s_ai_globals,
+s_ai_player), K/include/ai/behaviors/actor_behavior_slots.h (s_slot,
+s_behavior_request, s_joint_invitation), K/include/ai/ai_team_sides.h;
+K/src/ai/ai.cpp, ai_tick.cpp.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __AI_HALO2_H
+#define __AI_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "cseries.h"
+#include "math/real_math.h"
+#include "../../port/common/halo2/definitions/definitions_halo2.h"
+
+/* ---------- constants */
+
+enum
+{
+	/* K ai.cpp, actor_datum.h, squads.h, props.h */
+	AI_HALO2_MAXIMUM_ACTORS = 0x100,
+	AI_HALO2_MAXIMUM_SQUADS = 335,
+	AI_HALO2_MAXIMUM_SQUAD_GROUPS = 100,
+	AI_HALO2_MAXIMUM_PROPS = 0x100,
+	AI_HALO2_MAXIMUM_PROP_REFERENCES = 0x400,
+	AI_HALO2_MAXIMUM_TRACKINGS = 0x64,
+	AI_HALO2_PLAYER_COUNT = 2, /* the Xbox's campaign players (K k_original_ai_player_slot_count) */
+	AI_HALO2_SLOT_STACK_DEPTH = 4,
+	AI_HALO2_SLOT_LOCAL_BYTES = 0x34,
+	AI_HALO2_JOINT_INVITATION_COUNT = 4,
+	AI_HALO2_SLOT_REQUEST_COUNT = 3,
+	AI_HALO2_CHILD_TIMER_COUNT = 14,
+	AI_HALO2_TRACKED_PROP_LIMIT = 8,
+	AI_HALO2_FIRING_POSITION_HISTORY_COUNT = 4,
+	AI_HALO2_SQUAD_TARGET_AREA_COUNT = 10,
+	AI_HALO2_BEHAVIOR_TYPE_WORDS = 5, /* K s_squad_datum::enabled_types, 0x84-0x98 */
+	AI_HALO2_CHARACTER_TYPE_COUNT = 20,
+
+	/* the records' sizes */
+	AI_HALO2_GLOBALS_SIZE = 0x374,
+	AI_HALO2_PLAYER_SIZE = 0x1C,
+	AI_HALO2_ACTOR_SIZE = 0x888,
+	AI_HALO2_SQUAD_SIZE = 0x98,
+	AI_HALO2_SQUAD_GROUP_SIZE = 0x38,
+	AI_HALO2_PROP_SIZE = 0xC4,
+	AI_HALO2_PROP_REFERENCE_SIZE = 0x3C,
+	AI_HALO2_TRACKING_SIZE = 0x124,
+
+	/* K ai_team_sides.h */
+	_ai_halo2_team_default = 0,
+	_ai_halo2_team_player = 1,
+	_ai_halo2_team_human = 2,
+	_ai_halo2_team_covenant = 3,
+	_ai_halo2_team_flood = 4,
+	_ai_halo2_team_sentinel = 5,
+	_ai_halo2_team_heretic = 6,
+	_ai_halo2_team_prophet = 7,
+
+	/* K actor_datum.h: s_actor_view::activity_mode */
+	_actor_halo2_activity_inactive = 0,
+	_actor_halo2_activity_low,
+	_actor_halo2_activity_default_stance,
+	_actor_halo2_activity_intermediate,
+	_actor_halo2_activity_alert,
+	_actor_halo2_activity_retreat,
+
+	/* s_actor_view::alert_state */
+	_actor_halo2_alert_inactive = 0,
+	_actor_halo2_alert_baseline = 1,
+	_actor_halo2_alert_combat = 7, /* K k_actor_combat_alertness */
+
+	/* s_actor_view::firing_state */
+	_actor_halo2_firing_idle = 0,
+	_actor_halo2_firing_initial_delay,
+	_actor_halo2_firing_burst,
+	_actor_halo2_firing_burst_delay,
+	_actor_halo2_firing_primary_only,
+
+	/* s_actor_view::target_type */
+	_actor_halo2_target_none = 0,
+	_actor_halo2_target_prop,
+	_actor_halo2_target_point,
+
+	/* the direction types (K _actor_direction_) */
+	_actor_halo2_direction_path = 0,
+	_actor_halo2_direction_prop,
+	_actor_halo2_direction_target,
+	_actor_halo2_direction_point,
+	_actor_halo2_direction_vector,
+	_actor_halo2_direction_hazard,
+	_actor_halo2_direction_object,
+
+	/* K props.h: s_prop_ref::type */
+	_prop_halo2_enemy = 1,
+	_prop_halo2_ally = 2,
+	/* s_prop_ref::state */
+	_prop_halo2_unnoticed = 0,
+	_prop_halo2_perceived,
+	_prop_halo2_just_lost,
+	_prop_halo2_remembered,
+	_prop_halo2_being_reacquired,
+	/* the detection levels */
+	_prop_halo2_detection_none = 0,
+	_prop_halo2_detection_faint,
+	_prop_halo2_detection_clear,
+	_prop_halo2_detection_high,
+
+	/* K actor_behavior.h: the behavior types this engine runs (the rest
+	wait, docs/halo2-engine.md) */
+	_behavior_halo2_top = 0x1,
+	_behavior_halo2_at_rest = 0x2,
+	_behavior_halo2_combat = 0xE,
+	_behavior_halo2_ranged_attack = 0xF,
+	_behavior_halo2_default = 0x68, /* K _behavior_default */
+	/* s_slot::state */
+	_slot_halo2_running = 0,
+	_slot_halo2_stopped,
+	_slot_halo2_failed,
+
+	/* K squads.h: s_squad_datum::flags */
+	_squad_halo2_orders_initialized_bit = 2,
+	_squad_halo2_saw_player_bit = 3,
+	_squad_halo2_in_combat_bit = 4,
+	_squad_halo2_own_order_bit = 6,
+	_squad_halo2_active_bit = 7,
+	_squad_halo2_update_statistics_bit = 8,
+	_squad_halo2_always_active_bit = 9,
+
+	/* K ai_script_commands.h: an AI index's kind in its top two bits */
+	_ai_index_halo2_squad = 0,
+	_ai_index_halo2_squad_group,
+	_ai_index_halo2_actor,
+	_ai_index_halo2_starting_location,
+	AI_INDEX_HALO2_TYPE_SHIFT = 30,
+	AI_INDEX_HALO2_VALUE_MASK = 0xFFFF,
+	AI_INDEX_HALO2_LOCATION_SQUAD_MASK = 0x3FFF,
+};
+
+/* K k_ai_index_none: starting location 999 of squad 999 */
+#define AI_INDEX_HALO2_NONE ((long)0xC3E703E7UL)
+
+/* ---------- structures */
+
+/* K s_location (object_queries.h): a leaf and its cluster */
+struct ai_location_halo2
+{
+	long leaf_index;
+	short cluster_index;
+	short bsp_index;
+};
+
+/* K s_slot: one level of the actor's behavior stack */
+struct actor_slot_halo2
+{
+	short type; /* _behavior_halo2_*, or NONE */
+	short state; /* _slot_halo2_* */
+	short child_index;
+	unsigned char unknown6[2];
+	long time; /* the tick it began, NONE if never used */
+	unsigned char local_variables[AI_HALO2_SLOT_LOCAL_BYTES];
+};
+
+/* K s_joint_invitation */
+struct actor_joint_invitation_halo2
+{
+	short type;
+	short participant_index;
+	long joint_index;
+	long expiration_time;
+};
+
+/* K s_behavior_request */
+struct actor_behavior_request_halo2
+{
+	short type;
+	short insertion_mode;
+	short group_type;
+	short reference_behavior_type;
+	short remaining_ticks;
+	short priority;
+};
+
+/* K s_actor_view: one entry of the actors' array. The fields this engine
+names are Kirk's at his offsets; the others keep their place as bytes */
+struct actor_halo2
+{
+	short salt;
+	unsigned char unknown002[2];
+	short behavior_class;
+	unsigned char can_update;
+	unsigned char is_swarm;
+	unsigned char needs_reactivation;
+	unsigned char is_awake;
+	unsigned char is_unassigned;
+	unsigned char unassigned_actor_flag;
+	unsigned char is_cleanup_eligible;
+	unsigned char pending_deletion;
+	unsigned char unknown00e[2];
+	long deactivation_time;
+	long last_active_cluster_time;
+	long unit_index;
+	long swarm_index;
+	long next_actor_index; /* the next in the squad or the unassigned list */
+	short team;
+	unsigned char unknown026[2];
+	long return_squad_index;
+	short reassignment_ticks;
+	unsigned char unknown02e[2];
+	long squad_index;
+	long intended_squad_index;
+	long starting_location_name;
+	unsigned char is_awaiting_squad;
+	unsigned char unknown03d;
+	short bsp_index;
+	unsigned char can_update_path;
+	unsigned char unknown041;
+	short path_update_ticks;
+	unsigned char is_tracking_update_due;
+	unsigned char unknown045;
+	short tracking_update_ticks;
+	unsigned char can_run_sight_check;
+	unsigned char unknown049[3];
+	long creation_time;
+	short sight_check_threshold;
+	unsigned char unknown052[2];
+	long character_index;
+	long first_prop_ref_index;
+	short tracked_prop_ref_indices[2 * AI_HALO2_TRACKED_PROP_LIMIT]; /* K's 0x20 bytes, cleared a short at a time */
+	long clump_index;
+	long next_clump_actor_index;
+	short activity_mode; /* _actor_halo2_activity_* */
+	short alert_state;
+	long alert_decay_ticks;
+	unsigned char has_reached_combat_alertness;
+	unsigned char unknown08d[3];
+	struct actor_slot_halo2 slots[AI_HALO2_SLOT_STACK_DEPTH];
+	short deepest_slot_index;
+	unsigned char unknown192[2];
+	struct actor_joint_invitation_halo2 joint_invitations[AI_HALO2_JOINT_INVITATION_COUNT];
+	struct actor_behavior_request_halo2 behavior_requests[AI_HALO2_SLOT_REQUEST_COUNT];
+	long times[AI_HALO2_CHILD_TIMER_COUNT];
+	unsigned char searching_flag;
+	unsigned char can_share_sightings;
+	unsigned char is_retreat_blocked;
+	unsigned char is_close_approach_enabled;
+	unsigned char avoids_vehicles;
+	unsigned char is_pursuing_aggressively;
+	unsigned char has_handled_pursuit_action;
+	unsigned char reached_firing_position_flag;
+	unsigned char blind_flag;
+	unsigned char flying;
+	unsigned char deployable_weapon_flag;
+	unsigned char unknown22b;
+	real_point3d head_position;
+	real_point3d position;
+	real_vector3d object_forward;
+	struct ai_location_halo2 object_location;
+	real_vector3d velocity;
+	unsigned char is_airborne;
+	unsigned char is_submerged;
+	unsigned char is_driver;
+	unsigned char is_passenger;
+	unsigned char is_gunner;
+	unsigned char in_boarding_seat;
+	unsigned char unknown26a[2];
+	long vehicle_index;
+	short steering_mode;
+	unsigned char unknown272[2];
+	long weapon_holder_index;
+	unsigned char has_cached_location;
+	unsigned char unknown279[3];
+	struct path_node_position_halo2 path_location_point;
+	long path_location_sector_index;
+	real_vector3d forward;
+	real_vector3d aim_direction;
+	real_vector3d look_direction;
+	real_vector3d look_left;
+	real_vector3d look_upward;
+	real combat_strength;
+	real body_vitality;
+	real shield_vitality;
+	real recent_body_damage;
+	real recent_shield_damage;
+	unsigned char has_cached_player_weight;
+	unsigned char unknown2e1[3];
+	real cached_player_weight;
+	long last_vehicle_index;
+	short last_seat_index;
+	short vehicle_memory_ticks;
+	unsigned char was_vehicle_overturned;
+	unsigned char unknown2f1;
+	short seat_reentry_delay_ticks;
+	short vehicle_exit_delay_ticks;
+	unsigned char unknown2f6[2];
+	long vehicle_crouch_start_time;
+	long last_casualty_time;
+	long transition_object_index;
+	short transition_memory_ticks;
+	short combat_inactivity_ticks;
+	long last_damage_callout_time;
+	unsigned char watched_by_player;
+	unsigned char unknown30d;
+	short player_gaze_ticks;
+	short watching_player_index;
+	unsigned char unknown312[2];
+	unsigned long postcombat_regroup_flags;
+	real damage_since_taunt;
+	short attention_player_slot;
+	short player_attention_ticks;
+	short player_attention_loss_ticks;
+	unsigned char unknown322[2];
+	signed char hostile_prop_count;
+	signed char detected_hostile_count;
+	signed char close_ally_count;
+	signed char nearby_ally_count;
+	short threat_level;
+	unsigned char unknown32a[2];
+	long highest_threat_prop_ref_index;
+	unsigned char unknown330[8];
+	long current_target_prop_ref_index; /* NONE without a target */
+	long target_marker;
+	unsigned char has_checked_target_marker;
+	unsigned char unknown341[3];
+	long threat_prop_ref_index;
+	long sight_blocker_index;
+	unsigned char threat_detection_flags[4];
+	long lost_contact_ticks;
+	unsigned char reduces_target_bonus;
+	unsigned char unknown355[0x358 - 0x355];
+	unsigned char hazard_bytes[0x3D4 - 0x358]; /* the hazard and the surprise (K 0x358-0x3d4) */
+	real felt_threat;
+	real smoothed_threat;
+	unsigned char firing_line_flags[4];
+	short firing_line_crouch_ticks;
+	short firing_line_pause_ticks;
+	unsigned char can_cross_broken_surfaces[4];
+	long last_vehicle_charge_time;
+	unsigned char unknown3ec[4];
+	unsigned char can_reuse_firing_position;
+	unsigned char has_evaded;
+	unsigned char uses_search_areas;
+	unsigned char unknown3f3;
+	long dynamic_firing_points_index;
+	long dynamic_firing_set_owner_index;
+	short dynamic_firing_set_failed_update_ticks;
+	short position_history_index;
+	unsigned char firing_position_history[AI_HALO2_FIRING_POSITION_HISTORY_COUNT][6]; /* K s_reference_entry */
+	struct ai_reference_halo2 claimed_firing_position;
+	/* each behavior tick clears from here to goal_type (K actor_run_behavior_tick) */
+	short aiming_mode;
+	unsigned char unknown41e[2];
+	short aiming_direction_type;
+	unsigned char unknown422[2];
+	real_point3d aiming_target; /* K u_actor_target: a point, a vector or an index */
+	short looking_mode;
+	unsigned char unknown432[2];
+	short looking_direction_type;
+	unsigned char unknown436[2];
+	real_point3d looking_target;
+	short unused_look_parameter;
+	unsigned char unknown446[2];
+	unsigned char unused_retreat_flag;
+	unsigned char should_crouch_at_rest;
+	unsigned char should_crouch_while_moving;
+	unsigned char animation_mode_flags[2];
+	unsigned char requests_precise_facing;
+	unsigned char unknown44e[2];
+	unsigned long requested_animation_mode;
+	short axis_override;
+	unsigned char has_direct_movement;
+	unsigned char unknown457;
+	real_vector3d direct_movement_vector;
+	unsigned char movement_request_bytes[0x488 - 0x464]; /* jumps and steering overrides (K 0x464-0x488) */
+	unsigned char wants_to_fire;
+	unsigned char firing_override_flags[3];
+	unsigned char has_point_target;
+	unsigned char unknown48d[3];
+	real_point3d requested_target_point;
+	short target_binding_index;
+	unsigned char unknown49e[2];
+	unsigned char ignores_visibility;
+	unsigned char wants_weapon_lowered;
+	unsigned char wants_weapon_raised;
+	unsigned char unknown4a3;
+	unsigned char swarm_order_bytes[0x4AC - 0x4A4];
+	/* the movement goal survives the clear */
+	short goal_type; /* K _goal_ (actor_path_movement.h); 0 none */
+	unsigned char can_pass_through;
+	unsigned char unknown4af;
+	real pass_through_speed;
+	real speed_scale;
+	struct path_node_position_halo2 goal_target;
+	long goal_sector_index;
+	real arrival_radius_override;
+	real prop_radius;
+	unsigned char has_pass_direction;
+	unsigned char has_facing_override;
+	unsigned char unknown4d6[2];
+	real_vector3d goal_facing;
+	long target_object_index;
+	unsigned char is_cover_goal;
+	unsigned char unknown4e9[3];
+	struct path_node_position_halo2 destination;
+	long destination_sector_index;
+	real destination_radius;
+	short route_status;
+	unsigned char has_attempted_path_search;
+	unsigned char path_failure_data[0x50C - 0x507];
+	unsigned char has_valid_path;
+	unsigned char path_bytes[0x5AC - 0x50D]; /* the route (K 0x50d-0x5ac) */
+	long blocking_object_index;
+	short obstacle_action;
+	unsigned char is_goal_obstructed[2];
+	short path_exclusion_mask;
+	short saved_link_count;
+	unsigned char saved_link_targets[0x5D0 - 0x5B8];
+	unsigned char moving_flag;
+	unsigned char movement_aiming_valid;
+	unsigned char reached_waypoint_flag;
+	unsigned char is_steering_blocked;
+	unsigned char is_crouching;
+	unsigned char unknown5d5;
+	short movement_axis;
+	unsigned char stuck_flag;
+	unsigned char unknown5d9;
+	short stuck_ticks;
+	real_point3d stuck_reference_position;
+	short isolated_search_count;
+	unsigned char unknown5ea[2];
+	real_vector3d path_direction;
+	real_vector3d movement_aiming_direction;
+	unsigned char turning_in_place_flag;
+	unsigned char movement_override_flag;
+	unsigned char movement_override_data[0x61E - 0x606];
+	short movement_pause_ticks;
+	short fire_inhibit_ticks;
+	unsigned char has_jump_velocity;
+	unsigned char unknown623;
+	real jump_bytes[4];
+	long perch_expiration_time;
+	struct path_node_position_halo2 perch_target;
+	real_vector3d perch_normal;
+	unsigned char vehicle_turn[0x684 - 0x654]; /* flying and driving (K 0x654-0x684) */
+	short override_priority;
+	short override_ticks;
+	short override_direction_type;
+	unsigned char unknown68a[2];
+	long override_target_index;
+	unsigned char override_vector_tail[8];
+	long idle_aiming_timer;
+	long idle_looking_timer;
+	short idle_aiming_direction_type;
+	unsigned char unknown6a2[2];
+	long idle_aiming_target_index;
+	unsigned char idle_aiming_vector_tail[8];
+	short idle_looking_direction_type;
+	unsigned char unknown6b2[2];
+	long idle_looking_target_index;
+	unsigned char idle_looking_vector_tail[8];
+	unsigned char can_play_idle_animation;
+	unsigned char unknown6c1[3];
+	long idle_animation_timer;
+	long pending_animation;
+	unsigned char requires_facing_alignment;
+	unsigned char unknown6cd;
+	short dialogue_animation_ticks;
+	unsigned char is_weapon_lowered;
+	unsigned char can_turn_freely;
+	unsigned char requires_precise_facing;
+	unsigned char unknown6d3;
+	real_vector3d reference_facing;
+	real_vector3d aiming_direction;
+	real_vector3d looking_direction;
+	unsigned char aiming;
+	unsigned char unknown6f9;
+	short weave_ticks;
+	short weapon_flags;
+	short firing_state; /* _actor_halo2_firing_* */
+	short firing_state_ticks;
+	short firing_delay_ticks;
+	short shot_delay;
+	short blocked_ticks;
+	unsigned char special_cooldown_bytes[2];
+	short remaining_vehicle_charge_attempts;
+	unsigned char special_fire_flags[4];
+	real firing_pattern_blend;
+	unsigned char moved_during_burst_flag;
+	unsigned char unknown715[3];
+	long burst_start_time;
+	real burst_distance;
+	short short_impact_count;
+	short target_type; /* _actor_halo2_target_* */
+	long target_prop_ref_index;
+	unsigned char point_target_tail[0xC];
+	long target_ticks;
+	unsigned char target_tracking_data[0x758 - 0x738];
+	real_vector3d combat_direction;
+	real aim_distance;
+	unsigned char burst_aim_data[0x79C - 0x768];
+	real_point3d aim_point;
+	unsigned char ballistic_arc_flag;
+	unsigned char unknown7a9[3];
+	real projectile_speed;
+	real_vector3d launch_direction;
+	real projectile_error;
+	real outgoing_damage_scale;
+	short grenade_attempt_ticks;
+	unsigned char uses_high_throw_arc;
+	unsigned char unknown7c7;
+	long last_throw_time;
+	unsigned char tracks_target_flag;
+	unsigned char unknown7cd[3];
+	struct path_node_position_halo2 planned_destination;
+	long grenade_target_prop_ref_index;
+	long grenade_target_vehicle_index;
+	real_vector3d throw_direction;
+	real throw_speed;
+	long last_jump_attempt_time;
+	long animation_mode;
+	long unused_control_value;
+	unsigned char unknown804[8];
+	short output_aiming_mode;
+	unsigned char unknown80e[2];
+	unsigned long unit_action_requests; /* the unit's buttons: crouch 0, jump 1, triggers 16 and 17 */
+	real_vector3d movement; /* the throttle */
+	real primary_weapon_trigger;
+	real offhand_weapon_trigger;
+	real_vector3d output_facing;
+	real_vector3d output_aiming;
+	real_vector3d output_looking;
+	real_point3d output_point;
+	long first_command_script_index;
+	long active_command_script_index;
+	unsigned char unknown860[4];
+	unsigned char order[0x24]; /* K s_cs_state */
+};
+HALO2_CHECK_SIZE(struct actor_slot_halo2, 0x40);
+HALO2_CHECK_OFFSET(struct actor_halo2, behavior_class, 0x4);
+HALO2_CHECK_OFFSET(struct actor_halo2, is_awake, 0x9);
+HALO2_CHECK_OFFSET(struct actor_halo2, pending_deletion, 0xD);
+HALO2_CHECK_OFFSET(struct actor_halo2, unit_index, 0x18);
+HALO2_CHECK_OFFSET(struct actor_halo2, team, 0x24);
+HALO2_CHECK_OFFSET(struct actor_halo2, squad_index, 0x30);
+HALO2_CHECK_OFFSET(struct actor_halo2, bsp_index, 0x3E);
+HALO2_CHECK_OFFSET(struct actor_halo2, can_run_sight_check, 0x48);
+HALO2_CHECK_OFFSET(struct actor_halo2, character_index, 0x54);
+HALO2_CHECK_OFFSET(struct actor_halo2, first_prop_ref_index, 0x58);
+HALO2_CHECK_OFFSET(struct actor_halo2, clump_index, 0x7C);
+HALO2_CHECK_OFFSET(struct actor_halo2, activity_mode, 0x84);
+HALO2_CHECK_OFFSET(struct actor_halo2, alert_state, 0x86);
+HALO2_CHECK_OFFSET(struct actor_halo2, slots, 0x90);
+HALO2_CHECK_OFFSET(struct actor_halo2, deepest_slot_index, 0x190);
+HALO2_CHECK_OFFSET(struct actor_halo2, joint_invitations, 0x194);
+HALO2_CHECK_OFFSET(struct actor_halo2, behavior_requests, 0x1C4);
+HALO2_CHECK_OFFSET(struct actor_halo2, times, 0x1E8);
+HALO2_CHECK_OFFSET(struct actor_halo2, blind_flag, 0x228);
+HALO2_CHECK_OFFSET(struct actor_halo2, head_position, 0x22C);
+HALO2_CHECK_OFFSET(struct actor_halo2, position, 0x238);
+HALO2_CHECK_OFFSET(struct actor_halo2, object_location, 0x250);
+HALO2_CHECK_OFFSET(struct actor_halo2, vehicle_index, 0x26C);
+HALO2_CHECK_OFFSET(struct actor_halo2, weapon_holder_index, 0x274);
+HALO2_CHECK_OFFSET(struct actor_halo2, path_location_sector_index, 0x28C);
+HALO2_CHECK_OFFSET(struct actor_halo2, forward, 0x290);
+HALO2_CHECK_OFFSET(struct actor_halo2, look_left, 0x2B4);
+HALO2_CHECK_OFFSET(struct actor_halo2, combat_strength, 0x2CC);
+HALO2_CHECK_OFFSET(struct actor_halo2, last_vehicle_index, 0x2E8);
+HALO2_CHECK_OFFSET(struct actor_halo2, vehicle_crouch_start_time, 0x2F8);
+HALO2_CHECK_OFFSET(struct actor_halo2, damage_since_taunt, 0x318);
+HALO2_CHECK_OFFSET(struct actor_halo2, hostile_prop_count, 0x324);
+HALO2_CHECK_OFFSET(struct actor_halo2, threat_level, 0x328);
+HALO2_CHECK_OFFSET(struct actor_halo2, current_target_prop_ref_index, 0x338);
+HALO2_CHECK_OFFSET(struct actor_halo2, lost_contact_ticks, 0x350);
+HALO2_CHECK_OFFSET(struct actor_halo2, felt_threat, 0x3D4);
+HALO2_CHECK_OFFSET(struct actor_halo2, last_vehicle_charge_time, 0x3E8);
+HALO2_CHECK_OFFSET(struct actor_halo2, can_reuse_firing_position, 0x3F0);
+HALO2_CHECK_OFFSET(struct actor_halo2, dynamic_firing_points_index, 0x3F4);
+HALO2_CHECK_OFFSET(struct actor_halo2, firing_position_history, 0x400);
+HALO2_CHECK_OFFSET(struct actor_halo2, claimed_firing_position, 0x418);
+HALO2_CHECK_OFFSET(struct actor_halo2, aiming_mode, 0x41C);
+HALO2_CHECK_OFFSET(struct actor_halo2, unused_look_parameter, 0x444);
+HALO2_CHECK_OFFSET(struct actor_halo2, requested_animation_mode, 0x450);
+HALO2_CHECK_OFFSET(struct actor_halo2, axis_override, 0x454);
+HALO2_CHECK_OFFSET(struct actor_halo2, wants_to_fire, 0x488);
+HALO2_CHECK_OFFSET(struct actor_halo2, target_binding_index, 0x49C);
+HALO2_CHECK_OFFSET(struct actor_halo2, goal_type, 0x4AC);
+HALO2_CHECK_OFFSET(struct actor_halo2, goal_target, 0x4B8);
+HALO2_CHECK_OFFSET(struct actor_halo2, goal_facing, 0x4D8);
+HALO2_CHECK_OFFSET(struct actor_halo2, destination, 0x4EC);
+HALO2_CHECK_OFFSET(struct actor_halo2, destination_radius, 0x500);
+HALO2_CHECK_OFFSET(struct actor_halo2, has_attempted_path_search, 0x506);
+HALO2_CHECK_OFFSET(struct actor_halo2, has_valid_path, 0x50C);
+HALO2_CHECK_OFFSET(struct actor_halo2, blocking_object_index, 0x5AC);
+HALO2_CHECK_OFFSET(struct actor_halo2, path_exclusion_mask, 0x5B4);
+HALO2_CHECK_OFFSET(struct actor_halo2, moving_flag, 0x5D0);
+HALO2_CHECK_OFFSET(struct actor_halo2, stuck_ticks, 0x5DA);
+HALO2_CHECK_OFFSET(struct actor_halo2, path_direction, 0x5EC);
+HALO2_CHECK_OFFSET(struct actor_halo2, turning_in_place_flag, 0x604);
+HALO2_CHECK_OFFSET(struct actor_halo2, movement_pause_ticks, 0x61E);
+HALO2_CHECK_OFFSET(struct actor_halo2, perch_expiration_time, 0x634);
+HALO2_CHECK_OFFSET(struct actor_halo2, vehicle_turn, 0x654);
+HALO2_CHECK_OFFSET(struct actor_halo2, override_priority, 0x684);
+HALO2_CHECK_OFFSET(struct actor_halo2, idle_aiming_direction_type, 0x6A0);
+HALO2_CHECK_OFFSET(struct actor_halo2, idle_looking_target_index, 0x6B4);
+HALO2_CHECK_OFFSET(struct actor_halo2, idle_animation_timer, 0x6C4);
+HALO2_CHECK_OFFSET(struct actor_halo2, is_weapon_lowered, 0x6D0);
+HALO2_CHECK_OFFSET(struct actor_halo2, reference_facing, 0x6D4);
+HALO2_CHECK_OFFSET(struct actor_halo2, aiming, 0x6F8);
+HALO2_CHECK_OFFSET(struct actor_halo2, firing_state, 0x6FE);
+HALO2_CHECK_OFFSET(struct actor_halo2, firing_pattern_blend, 0x710);
+HALO2_CHECK_OFFSET(struct actor_halo2, burst_start_time, 0x718);
+HALO2_CHECK_OFFSET(struct actor_halo2, target_type, 0x722);
+HALO2_CHECK_OFFSET(struct actor_halo2, target_prop_ref_index, 0x724);
+HALO2_CHECK_OFFSET(struct actor_halo2, target_ticks, 0x734);
+HALO2_CHECK_OFFSET(struct actor_halo2, combat_direction, 0x758);
+HALO2_CHECK_OFFSET(struct actor_halo2, aim_point, 0x79C);
+HALO2_CHECK_OFFSET(struct actor_halo2, projectile_speed, 0x7AC);
+HALO2_CHECK_OFFSET(struct actor_halo2, grenade_attempt_ticks, 0x7C4);
+HALO2_CHECK_OFFSET(struct actor_halo2, last_throw_time, 0x7C8);
+HALO2_CHECK_OFFSET(struct actor_halo2, planned_destination, 0x7D0);
+HALO2_CHECK_OFFSET(struct actor_halo2, throw_speed, 0x7F4);
+HALO2_CHECK_OFFSET(struct actor_halo2, animation_mode, 0x7FC);
+HALO2_CHECK_OFFSET(struct actor_halo2, output_aiming_mode, 0x80C);
+HALO2_CHECK_OFFSET(struct actor_halo2, unit_action_requests, 0x810);
+HALO2_CHECK_OFFSET(struct actor_halo2, primary_weapon_trigger, 0x820);
+HALO2_CHECK_OFFSET(struct actor_halo2, output_facing, 0x828);
+HALO2_CHECK_OFFSET(struct actor_halo2, output_point, 0x84C);
+HALO2_CHECK_OFFSET(struct actor_halo2, first_command_script_index, 0x858);
+HALO2_CHECK_OFFSET(struct actor_halo2, order, 0x864);
+HALO2_CHECK_SIZE(struct actor_halo2, AI_HALO2_ACTOR_SIZE);
+
+/* K s_squad_datum: a squad's members, order and counts */
+struct squad_halo2
+{
+	short salt;
+	unsigned short flags; /* bit 0 blind, 1 deaf, then _squad_halo2_*_bit */
+	real substitution_balance;
+	short actor_count;
+	short unit_count;
+	short swarm_creature_count;
+	unsigned char unknown0e[2];
+	real average_vitality;
+	unsigned char unknown14[2];
+	short combatant_count;
+	real_point3d position; /* the sum of its actors' positions times unit_count */
+	short spawn_count;
+	signed char maximum_alertness;
+	unsigned char unknown27;
+	short suspension_delay_ticks;
+	short order_index;
+	long order_start_time;
+	signed char target_area_count;
+	unsigned char unknown31;
+	struct ai_reference_halo2 target_areas[AI_HALO2_SQUAD_TARGET_AREA_COUNT];
+	unsigned char unknown5a[2];
+	long target_area_update_time;
+	unsigned char uses_alternate_areas;
+	unsigned char unknown61;
+	short pending_order_index;
+	short order_delay_ticks;
+	short dialogue_type;
+	long first_actor_index;
+	long parent_group_index;
+	long first_vehicle_index;
+	short next_squad_index;
+	signed char team;
+	unsigned char unknown77;
+	long activation_time;
+	short inactive_ticks;
+	short bsp_index;
+	long target_object_index;
+	unsigned long enabled_types[AI_HALO2_BEHAVIOR_TYPE_WORDS];
+};
+HALO2_CHECK_OFFSET(struct squad_halo2, actor_count, 0x8);
+HALO2_CHECK_OFFSET(struct squad_halo2, position, 0x18);
+HALO2_CHECK_OFFSET(struct squad_halo2, spawn_count, 0x24);
+HALO2_CHECK_OFFSET(struct squad_halo2, order_index, 0x2A);
+HALO2_CHECK_OFFSET(struct squad_halo2, target_areas, 0x32);
+HALO2_CHECK_OFFSET(struct squad_halo2, target_area_update_time, 0x5C);
+HALO2_CHECK_OFFSET(struct squad_halo2, first_actor_index, 0x68);
+HALO2_CHECK_OFFSET(struct squad_halo2, next_squad_index, 0x74);
+HALO2_CHECK_OFFSET(struct squad_halo2, team, 0x76);
+HALO2_CHECK_OFFSET(struct squad_halo2, activation_time, 0x78);
+HALO2_CHECK_OFFSET(struct squad_halo2, bsp_index, 0x7E);
+HALO2_CHECK_OFFSET(struct squad_halo2, enabled_types, 0x84);
+HALO2_CHECK_SIZE(struct squad_halo2, AI_HALO2_SQUAD_SIZE);
+
+/* K s_squad_group_datum */
+struct squad_group_halo2
+{
+	short salt;
+	unsigned char unknown02[2];
+	long first_child_index;
+	long first_squad_index;
+	long next_sibling_index;
+	long parent_index;
+	short order_index;
+	unsigned char has_own_order;
+	unsigned char unknown17;
+	long order_start_time;
+	short pending_order_index;
+	short order_delay_ticks;
+	short dialogue_type;
+	unsigned char active;
+	unsigned char orders_initialized;
+	short unit_count;
+	short actor_count;
+	unsigned char in_combat;
+	unsigned char unknown29;
+	short initial_count;
+	short combatant_count;
+	unsigned char unknown2e[2];
+	real average_vitality;
+	short maximum_alertness;
+	unsigned char unknown36[2];
+};
+HALO2_CHECK_OFFSET(struct squad_group_halo2, order_index, 0x14);
+HALO2_CHECK_OFFSET(struct squad_group_halo2, active, 0x22);
+HALO2_CHECK_OFFSET(struct squad_group_halo2, unit_count, 0x24);
+HALO2_CHECK_OFFSET(struct squad_group_halo2, average_vitality, 0x30);
+HALO2_CHECK_SIZE(struct squad_group_halo2, AI_HALO2_SQUAD_GROUP_SIZE);
+
+/* K s_actor_object_observation: a snapshot of an object */
+struct ai_observation_halo2
+{
+	long sample_ticks;
+	real_point3d position;
+	real_point3d torso_marker_point;
+	real_vector3d velocity;
+	struct ai_location_halo2 location;
+	real_point3d sight_point;
+	long vehicle_index;
+	long excluded_object_index;
+	long sector_index;
+	struct path_node_position_halo2 path_position;
+	unsigned char is_path_location_valid;
+	unsigned char unknown59[3];
+	short depleted_body_ticks;
+	unsigned char flags[0xC]; /* depleted body through submerged (K 0x5e-0x6a) */
+	unsigned char unknown6a[2];
+};
+HALO2_CHECK_OFFSET(struct ai_observation_halo2, location, 0x28);
+HALO2_CHECK_OFFSET(struct ai_observation_halo2, sight_point, 0x30);
+HALO2_CHECK_OFFSET(struct ai_observation_halo2, path_position, 0x48);
+HALO2_CHECK_SIZE(struct ai_observation_halo2, 0x6C);
+
+/* K s_ai_prop: an observation shared by a clump (ours until the clumps
+come: an actor's own) */
+struct ai_prop_halo2
+{
+	short salt;
+	short type;
+	short awareness_state;
+	unsigned char unknown06[2];
+	long object_index;
+	short shared_priority;
+	unsigned char unknown0e[2];
+	long priority_override_end_time;
+	long next_index;
+	long first_ref_index;
+	long actor_index; /* the actor controlling the object, or NONE */
+	short team;
+	unsigned char is_swarm;
+	unsigned char is_hostile;
+	unsigned char has_been_friendly;
+	unsigned char is_player_controlled;
+	unsigned char is_ignored;
+	unsigned char unknown27;
+	real damage_from_clump;
+	real damage_to_clump;
+	unsigned char announcements[8];
+	long last_attack_callout_time;
+	unsigned char is_allegiance_announcement_pending;
+	unsigned char unknown3d;
+	struct ai_reference_halo2 history[5];
+	signed char history_index;
+	signed char history_count;
+	struct ai_reference_halo2 current_area;
+	struct ai_observation_halo2 observation;
+};
+HALO2_CHECK_OFFSET(struct ai_prop_halo2, object_index, 0x8);
+HALO2_CHECK_OFFSET(struct ai_prop_halo2, first_ref_index, 0x18);
+HALO2_CHECK_OFFSET(struct ai_prop_halo2, team, 0x20);
+HALO2_CHECK_OFFSET(struct ai_prop_halo2, damage_from_clump, 0x28);
+HALO2_CHECK_OFFSET(struct ai_prop_halo2, last_attack_callout_time, 0x38);
+HALO2_CHECK_OFFSET(struct ai_prop_halo2, observation, 0x58);
+HALO2_CHECK_SIZE(struct ai_prop_halo2, AI_HALO2_PROP_SIZE);
+
+/* K s_prop_ref: one actor's reference to a prop */
+struct ai_prop_reference_halo2
+{
+	short salt;
+	unsigned char unknown02[2];
+	long actor_index;
+	long prop_index;
+	short sight_check_priority;
+	unsigned char unknown0e[2];
+	real notice_progress; /* reaching 1 notices */
+	long tracking_index;
+	short type; /* _prop_halo2_enemy, _ally ... */
+	short tracking_priority;
+	short recent_event_type;
+	short event_remaining_ticks;
+	long object_index;
+	short state; /* _prop_halo2_unnoticed ... */
+	signed char detection_level;
+	signed char visual_detection_level;
+	real distance;
+	long next_index;
+	long previous_index;
+	long next_for_prop;
+	long previous_for_prop;
+};
+HALO2_CHECK_OFFSET(struct ai_prop_reference_halo2, notice_progress, 0x10);
+HALO2_CHECK_OFFSET(struct ai_prop_reference_halo2, type, 0x18);
+HALO2_CHECK_OFFSET(struct ai_prop_reference_halo2, object_index, 0x20);
+HALO2_CHECK_OFFSET(struct ai_prop_reference_halo2, state, 0x24);
+HALO2_CHECK_OFFSET(struct ai_prop_reference_halo2, distance, 0x28);
+HALO2_CHECK_OFFSET(struct ai_prop_reference_halo2, previous_for_prop, 0x38);
+HALO2_CHECK_SIZE(struct ai_prop_reference_halo2, AI_HALO2_PROP_REFERENCE_SIZE);
+
+/* K s_ai_globals: the AI's state in the saved game */
+struct ai_globals_halo2
+{
+	unsigned char enabled;
+	unsigned char active;
+	unsigned char was_enabled;
+	unsigned char searched_firing_positions;
+	unsigned char unused_update_flag;
+	unsigned char unknown05;
+	short path_wait_threshold;
+	short longest_path_wait;
+	unsigned char path_update_used;
+	unsigned char unknown0b;
+	short tracking_wait_threshold;
+	short longest_tracking_wait;
+	unsigned char tracking_update_used;
+	unsigned char unknown11[3];
+	long first_unassigned_actor_index;
+	long maximum_clump_wait_count;
+	real substitution_balance;
+	unsigned char vocalizations_enabled;
+	unsigned char unknown21;
+	short vocalization_silence_ticks;
+	long unused_index_pairs[6]; /* K s_ai_index_pair a, b, c: NONE at map start */
+	short projectile_history_head;
+	short projectile_history_tail;
+	unsigned char projectile_history_events[32 * 0x18];
+	unsigned char grenades_enabled;
+	unsigned char unit_list_storage[0x364 - 0x341];
+	long last_spawn_selection;
+	short sight_check_cursor;
+	short awake_actor_count;
+	long last_player_shot_time;
+	long next_prop_reclaim_time;
+};
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, first_unassigned_actor_index, 0x14);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, maximum_clump_wait_count, 0x18);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, vocalization_silence_ticks, 0x22);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, projectile_history_head, 0x3C);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, projectile_history_events, 0x40);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, grenades_enabled, 0x340);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, last_spawn_selection, 0x364);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, sight_check_cursor, 0x368);
+HALO2_CHECK_OFFSET(struct ai_globals_halo2, awake_actor_count, 0x36A);
+HALO2_CHECK_SIZE(struct ai_globals_halo2, AI_HALO2_GLOBALS_SIZE);
+
+/* K s_ai_player: a campaign player's AI record */
+struct ai_player_halo2
+{
+	long player_index; /* NONE in an unused slot */
+	long reserved_vehicle_index;
+	short reserved_seat_index;
+	short seat_reservation_ticks;
+	long last_shot_time;
+	long last_nonhostile_seat_hit_time;
+	long last_nonhostile_seat_hit_parent_index;
+	unsigned char previous_airborne_ticks;
+	unsigned char overturn_line_requested;
+	unsigned char unknown1a[2];
+};
+HALO2_CHECK_SIZE(struct ai_player_halo2, AI_HALO2_PLAYER_SIZE);
+
+/* (ours) what the AI did that another system waits for, for the log */
+struct ai_halo2_statistics
+{
+	long squads_spawned;
+	long actors_created;
+	long actors_failed; /* no unit, no cluster, or no room */
+	long vehicles_waiting; /* vehicle spawns: vehicles come with S5's vehicles */
+	long swarms_waiting;
+	long weapons_given;
+	long weapons_waiting; /* loadouts that wait on the weapons */
+	long sight_checks;
+	long sight_traces;
+	long notices;
+	long shots_requested;
+	long decisions;
+	long behavior_changes;
+};
+
+/* ---------- prototypes/AI_HALO2.C */
+
+/* the records are main_halo2_storage's (main_halo2.h): ai_globals,
+ai_players, actors, props, prop_refs, squads, squad_groups ... */
+
+/* the row (main_halo2.c, "ai_allocate_game_state"): K ai_allocate_game_state
+(@retail 0x1c7790), K ai_reset_map_state (@retail 0x1c79e0), K
+ai_dispose_from_old_map (@retail 0x1c7b20) */
+void ai_halo2_allocate_game_state(void);
+void ai_halo2_map_begin(void);
+void ai_halo2_map_end(void);
+
+/* K ai_run_tick (@retail 0x1c83c0) */
+void ai_halo2_run_tick(void);
+
+/* the records, by their index with its salt (NULL if free) */
+struct actor_halo2 *actor_halo2_get(long actor_index);
+struct squad_halo2 *squad_halo2_get(long squad_index);
+struct ai_prop_reference_halo2 *ai_prop_reference_halo2_get(long prop_ref_index);
+struct ai_prop_halo2 *ai_prop_halo2_get(long prop_index);
+
+/* K actor_create (@retail 0x1dfb90) */
+long actor_halo2_create(long character_index);
+/* K actor_release_and_unlink, the parts that exist */
+void actor_halo2_release(long actor_index);
+
+/* the character's first nonempty block up its parents (K
+character_general_settings_get and the others), or NULL */
+void *character_halo2_block(long character_index, long block_offset, long element_size, long index);
+struct character_general_halo2 *character_halo2_general_settings(long character_index);
+
+/* the statistics, and the AI's state in the log ("halo2 ai:" lines) */
+struct ai_halo2_statistics *ai_halo2_statistics(void);
+void ai_halo2_log_state(void (*log_line)(char const *format, ...));
+
+/* ---------- prototypes/AI_SQUADS_HALO2.C */
+
+/* K squad_load_scenario_definitions (@retail 0x200b30) */
+void ai_squads_halo2_load_scenario(void);
+/* K squad_spawn_on_map_start (@retail 0x200d80) */
+void ai_squads_halo2_spawn_on_map_start(void);
+/* K squad_spawn (@retail 0x201520) */
+void ai_squads_halo2_spawn(short actor_count, long squad_index, short location_index, boolean collect_garbage);
+/* K squad_add_actor (@retail 0x203d70) and squad_remove_actor */
+void ai_squads_halo2_add_actor(long actor_index, short squad_index, boolean keep_team);
+void ai_squads_halo2_remove_actor(long actor_index);
+/* K actor_add_to_unassigned_list / actor_remove_from_unassigned_list */
+void ai_squads_halo2_add_unassigned(long actor_index);
+void ai_squads_halo2_remove_unassigned(long actor_index);
+/* K squad_update_all (@retail), the parts that exist */
+void ai_squads_halo2_update_all(void);
+/* K ai_spawn_selection (ai_script_commands.cpp @retail 0x273480) */
+void ai_squads_halo2_spawn_selection(long ai_index);
+/* (ours) HALO_H2_ENGINE_AI_PLACE: squads by name, "name[:team],...";
+how many were placed */
+long ai_squads_halo2_place_from_text(char const *text);
+/* ---------- prototypes/AI_SCRIPTS_HALO2.C */
+
+/* K ai_create_team_alliance: the alliance the scripts' ai_allegiance makes
+(with the player's team: incidents and their decay by difficulty) */
+void ai_scripts_halo2_create_team_alliance(short team_a, short team_b);
+
+/* (ours) HALO_H2_ENGINE_AI_SQUADS=1: the scenario's squads in the log */
+void ai_squads_halo2_describe(void (*log_line)(char const *format, ...));
+/* the squad and group definitions (NULL out of range) */
+struct squad_definition_halo2 *ai_squads_halo2_definition(long squad_index);
+
+/* ---------- prototypes/AI_ACTORS_HALO2.C */
+
+/* K actor_update_all (@retail 0x1e2f50) */
+void ai_actors_halo2_update_all(void);
+/* K actor_take_control, actor_assign_allegiance, actor_refresh_movement_state:
+the actor's unit */
+void ai_actors_halo2_take_control(long actor_index, long unit_index);
+void ai_actors_halo2_assign_allegiance(long actor_index, short team);
+void ai_actors_halo2_refresh_movement_state(long actor_index);
+/* K actor_on_ai_disabled (actor_unit_management.cpp) */
+void ai_actors_halo2_on_ai_disabled(void);
+/* (ours) the encounter trace: HALO_H2_ENGINE_AI_TRACE names a file that
+gets a line per awake actor per tick (its behavior, target and place) */
+boolean ai_actors_halo2_trace_open(char const *path);
+void ai_actors_halo2_trace_tick(long game_time);
+void ai_actors_halo2_trace_close(void);
+/* the trace's lines so far and their hash (FNV-1a), traced to a file or not */
+unsigned long ai_actors_halo2_trace_digest(long *lines);
+
+#endif
+
+#endif

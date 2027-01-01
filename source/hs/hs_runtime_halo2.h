@@ -245,6 +245,9 @@ long hs_halo2_object_list_next(long *reference_index);
 the players, the game, the cinematics */
 extern struct hs_halo2_evaluator_name const hs_halo2_game_evaluators[];
 extern long const hs_halo2_game_evaluator_count;
+/* the AI's (ai_scripts_halo2.c) */
+extern struct hs_halo2_evaluator_name const hs_halo2_ai_evaluators[];
+extern long const hs_halo2_ai_evaluator_count;
 /* (ours) what the game's functions reached that waits on a system, for
 the log */
 struct hs_halo2_function_statistics
