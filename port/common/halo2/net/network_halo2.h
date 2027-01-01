@@ -40,6 +40,16 @@ void network_halo2_stop(void);
 int network_halo2_session_members(void);
 int network_halo2_session_players(void);
 
+/* (ours) the wire this run speaks: "lab", "plain" or "por2" (Kirk's PC
+build's, por2/por2_halo2.h) */
+char const *network_halo2_wire_name(void);
+/* (ours) whether a machine of the session (its member index) gets Delta's
+extras: verified names, nameplates, badges, grants. Never on Kirk's PC wire:
+its machines play the way a Legacy machine plays a Halo 1 game, the game
+itself whole and none of the extras. Nothing in Halo 2 asks Delta yet (S15),
+so it is 0 on every wire for now; the extras, when they come, ask it first */
+int network_halo2_machine_has_delta_extras(int32_t member_index);
+
 /* ---------- the synchronous game */
 
 /* the game's machines and players (K s_game_roster_machines and the

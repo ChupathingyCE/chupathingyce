@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_nodes_halo2.h"
+#include "objects/object_markers_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
@@ -100,6 +101,8 @@ struct physlib_halo2_component
 	long body_count;
 	int bodies[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT];
 	short model_bodies[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT];
+	/* each body's motion (HALO2_MOTION_*: K m_motion->kind_code()) */
+	signed char motions[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT];
 	/* each body's center of mass in its own frame, as given to the seam */
 	float centers[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT][3];
 	signed char main_body;
@@ -562,6 +565,7 @@ static long physlib_halo2_build_from_model(
 			continue;
 		component->bodies[component->body_count] = (int)body;
 		component->model_bodies[component->body_count] = (short)i;
+		component->motions[component->body_count] = (signed char)motion;
 		memcpy(component->centers[component->body_count], desc.center_of_mass, sizeof(desc.center_of_mass));
 		component->body_count++;
 		if (highest_level < rigid_body->level)
@@ -648,6 +652,7 @@ static void physlib_halo2_build_character_body(
 		return;
 	component->bodies[0] = body;
 	component->model_bodies[0] = NONE;
+	component->motions[0] = (signed char)desc.motion;
 	memcpy(component->centers[0], desc.center_of_mass, sizeof(desc.center_of_mass));
 	component->body_count = 1;
 	component->main_body = 0;
@@ -777,7 +782,10 @@ void physlib_halo2_copy_physics_motion(
 		{
 			int main_body = component->main_body == NONE ? -1 : component->bodies[component->main_body];
 
-			if (main_body >= 0 && halo2_physics_body_layer(main_body) != HALO2_LAYER_FIXED)
+			/* K physlib_component_main_rigid_body_movable (physlib_components.cpp):
+			neither fixed nor keyframed (an animation moves a machine's) */
+			if (main_body >= 0 && halo2_physics_body_layer(main_body) != HALO2_LAYER_FIXED &&
+				component->motions[component->main_body] != HALO2_MOTION_KEYFRAMED)
 			{
 				float position[3], rotation[4], axis[3], turned[3];
 				float linear[3], angular[3];
@@ -1172,6 +1180,89 @@ long physlib_halo2_component_object(
 	struct physlib_halo2_component const *component = physlib_halo2_component_get((long)user);
 
 	return component ? component->object_index : NONE;
+}
+
+/* (the machines', devices_halo2.c) K machine_keyframe_rigid_bodies
+(machine_object_type.cpp @retail 0x115b10): each body follows its first
+model body's node (the object's root matrix for NONE), snapped there with
+its velocities cleared, or keyframed to arrive in one tick. A machine's
+bodies are all keyframed (K tests each body's motion). TRUE when the
+machine has bodies and node matrices */
+boolean physlib_halo2_machine_keyframe_bodies(
+	long object_index,
+	boolean snap_immediately)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct physlib_halo2_component *component;
+	struct physics_model_halo2 const *model;
+	real_matrix4x3 const *node_matrices;
+	real_matrix4x3 root;
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	float seconds = time ? time->seconds_per_tick : 1.0f / 30.0f;
+	long node_matrix_count = 0;
+	long i;
+
+	if (!object || object->physics_component_index == NONE ||
+		!(component = physlib_halo2_component_get(object->physics_component_index)) ||
+		!(model = physlib_halo2_object_physics_model(object)) ||
+		!(node_matrices = object_halo2_node_matrices_get(object_index, &node_matrix_count)))
+	{
+		return FALSE;
+	}
+	object_halo2_world_matrix(object_index, &root);
+	for (i = 0; i < component->body_count; i++)
+	{
+		struct physics_model_rigid_body_halo2 const *rigid_body;
+		real_matrix4x3 const *matrix = &root;
+		float position[3], rotation[4];
+
+		if (component->model_bodies[i] == NONE || component->motions[i] != HALO2_MOTION_KEYFRAMED)
+			continue;
+		rigid_body = TAG_BLOCK_HALO2_GET(&model->rigid_bodies, component->model_bodies[i], struct physics_model_rigid_body_halo2);
+		if (!rigid_body)
+			continue;
+		if (rigid_body->node_index != NONE && rigid_body->node_index < node_matrix_count)
+			matrix = &node_matrices[rigid_body->node_index];
+		position[0] = matrix->position.x;
+		position[1] = matrix->position.y;
+		position[2] = matrix->position.z;
+		physlib_halo2_quaternion_from_axes(&matrix->forward, &matrix->up, rotation);
+		if (snap_immediately)
+		{
+			float const zero[3] = { 0.0f, 0.0f, 0.0f };
+
+			halo2_physics_body_set_velocity(component->bodies[i], zero, zero);
+			halo2_physics_body_set(component->bodies[i], position, rotation, 0);
+		}
+		else
+		{
+			/* K physlib_component_keyframe_body: the velocities that bring
+			it there in one tick */
+			halo2_physics_body_keyframe(component->bodies[i], position, rotation, seconds);
+		}
+	}
+	return TRUE;
+}
+
+/* K machine_clear_keyframed_velocities (@retail 0x115c70), the bodies' part */
+void physlib_halo2_machine_clear_keyframed_velocities(
+	long object_index)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct physlib_halo2_component *component;
+	float const zero[3] = { 0.0f, 0.0f, 0.0f };
+	long i;
+
+	if (!object || object->physics_component_index == NONE ||
+		!(component = physlib_halo2_component_get(object->physics_component_index)))
+	{
+		return;
+	}
+	for (i = 0; i < component->body_count; i++)
+	{
+		if (component->motions[i] == HALO2_MOTION_KEYFRAMED)
+			halo2_physics_body_set_velocity(component->bodies[i], zero, zero);
+	}
 }
 
 #endif

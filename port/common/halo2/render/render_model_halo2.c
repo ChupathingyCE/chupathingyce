@@ -260,7 +260,7 @@ static boolean render_model_halo2_vertex_shader(
 			(long)section->info.vertex_kind;
 
 		return variant && shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index, kind | 0x10 /* compressed */,
-			&geometry->geometry);
+			&geometry->geometry, NULL, 0, NULL, 0);
 	}
 	return variant && variant->vertex_shader_tag != NONE &&
 		shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &section->info, part->type, &geometry->geometry);
@@ -685,11 +685,6 @@ long sky_halo2_draw(
 	long index;
 	long drawn;
 
-	/* (ours) on an MCC map the sky draws only with HALO_H2_ENGINE_MCC_SKY=1
-	for now: its cloud layers' coordinates come out wrong through our
-	programs (render/README.md) */
-	if (halo2_mcc_loaded() && !(getenv("HALO_H2_ENGINE_MCC_SKY") && *getenv("HALO_H2_ENGINE_MCC_SKY") == '1'))
-		return 0;
 	if (!sky || sky->render_model_index == NONE || !(model = tag_get(RENDER_MODEL_TAG_HALO2, sky->render_model_index)))
 		return 0;
 	count = render_model_halo2_default_pose(model, pose);
@@ -720,8 +715,8 @@ long sky_halo2_draw(
 			model->regions.count, model->sections.count, sky->scale, sky->camera_position_scale, sky->yaw,
 			placed[0].position.x, placed[0].position.y, placed[0].position.z, placed[0].scale);
 		if (bounds)
-			shaders_halo2_refused("sky: bounds x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f", bounds[0], bounds[1], bounds[2], bounds[3],
-				bounds[4], bounds[5]);
+			shaders_halo2_refused("sky: bounds x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f u %.3f..%.3f v %.3f..%.3f", bounds[0], bounds[1], bounds[2], bounds[3],
+				bounds[4], bounds[5], bounds[6], bounds[7], bounds[8], bounds[9]);
 	}
 	rasterizer_halo2_depth_range_set(1.0f, 1.0f);
 	drawn = render_model_halo2_draw_with_nodes(sky->render_model_index, placed, count);

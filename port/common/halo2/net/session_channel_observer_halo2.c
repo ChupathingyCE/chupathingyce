@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "session_channel_observer_halo2.h"
+#include "por2/por2_halo2.h"
 
 #include <math.h>
 #include <string.h>
@@ -68,15 +69,54 @@ static struct network_halo2_link_connection *connection_of(struct network_halo2_
 	return network_halo2_link_connection_get(channel->connection_index);
 }
 
-/* ---------- the machines' addresses (ours in place of XNet) */
+/* ---------- the machines' addresses (ours in place of XNet)
 
-enum { SECURITY_MACHINE_COUNT = 32 };
+The seam under Kirk's game code's XNet calls (K xnet_key_registry.cpp, the
+transport_security_* functions of network_session_codecs.cpp): the session
+keys by the game's key index, and the address lookups. On the lab and the
+plain transport a machine's address is its identity's first word, as
+before. With Kirk's PC wire (HALO_H2_NET_WIRE=por2) they are answered by
+por2/por2_halo2.c as Kirk's port answers them: secure addresses 0.x.y.z
+under a registered key, and connections opened by por2's probe. */
+
+enum { SECURITY_MACHINE_COUNT = 32, SECURITY_KEY_COUNT = 8 };
 
 static struct
 {
 	int32_t count;
 	struct network_halo2_member_identity identities[SECURITY_MACHINE_COUNT];
+	/* K g_transport_and_bandwidth_globals.key_registry: 8 keys, by the game's key index */
+	unsigned char key_set[SECURITY_KEY_COUNT];
+	unsigned char key_ids[SECURITY_KEY_COUNT][8];
 } security;
+
+/* K transport_security_register_key (@retail 0x7a920), as network_session_set_key
+(@retail 0x5fb00) calls it: the session's id is its key id */
+void network_halo2_security_set_key(int32_t key_index, struct network_halo2_session_id const *id)
+{
+	if (key_index < 0 || key_index >= SECURITY_KEY_COUNT)
+		return;
+	network_halo2_security_release_key(key_index);
+	memcpy(security.key_ids[key_index], id, sizeof(security.key_ids[key_index]));
+	security.key_set[key_index] = 1;
+	if (network_transport_halo2_uses_por2() && por2_halo2_register_key(security.key_ids[key_index]))
+		security.key_set[key_index] = 0;
+}
+
+/* K network_session_release_key (@retail 0x5fb60): XNetUnregisterKey */
+void network_halo2_security_release_key(int32_t key_index)
+{
+	if (key_index < 0 || key_index >= SECURITY_KEY_COUNT || !security.key_set[key_index])
+		return;
+	if (network_transport_halo2_uses_por2())
+		por2_halo2_unregister_key(security.key_ids[key_index]);
+	security.key_set[key_index] = 0;
+}
+
+static int security_uses_por2(int32_t uses_local_addresses)
+{
+	return network_transport_halo2_uses_por2() && uses_local_addresses != 1;
+}
 
 static uint32_t identity_ipv4(struct network_halo2_member_identity const *identity)
 {
@@ -105,15 +145,29 @@ void network_halo2_security_remember(struct network_halo2_member_identity const 
 
 void network_halo2_security_forget_all(void)
 {
+	int32_t i;
+
+	for (i = 0; i < SECURITY_KEY_COUNT; i++)
+		network_halo2_security_release_key(i);
 	memset(&security, 0, sizeof(security));
 }
 
 int network_halo2_security_find_address(int32_t key_index, int32_t uses_local_addresses, uint16_t port,
 	struct network_halo2_member_identity const *identity, struct network_halo2_address *address)
 {
-	(void)key_index;
-	(void)uses_local_addresses;
 	memset(address, 0, sizeof(*address));
+	if (security_uses_por2(uses_local_addresses) && key_index >= 0 && key_index < SECURITY_KEY_COUNT)
+	{
+		uint32_t secure;
+
+		/* K transport_security_get_address (@retail 0x7adf0): XNetXnAddrToInAddr under the key */
+		if (!security.key_set[key_index] || por2_halo2_address_to_secure(identity->bytes, security.key_ids[key_index], &secure))
+			return 0;
+		address->address.ipv4_address = secure;
+		address->port = port;
+		address->address_length = NETWORK_HALO2_IPV4_ADDRESS_LENGTH;
+		return 1;
+	}
 	address->address.ipv4_address = identity_ipv4(identity);
 	address->port = port;
 	address->address_length = NETWORK_HALO2_IPV4_ADDRESS_LENGTH;
@@ -137,6 +191,11 @@ int network_halo2_security_resolve_address(struct network_halo2_address const *a
 		identity->bytes[3] = (unsigned char)address->address.ipv4_address;
 		return 1;
 	}
+	if (security_uses_por2(uses_local_addresses) && por2_halo2_is_secure(address->address.ipv4_address))
+	{
+		/* K transport_security_resolve_address (@retail 0x7ab60): XNetInAddrToXnAddr */
+		return !por2_halo2_secure_to_address(address->address.ipv4_address, identity->bytes, NULL);
+	}
 	for (i = 0; i < security.count; i++)
 	{
 		if (identity_ipv4(&security.identities[i]) == address->address.ipv4_address)
@@ -152,7 +211,26 @@ int32_t network_halo2_security_get_connect_status(struct network_halo2_address c
 {
 	if (address->address_length != NETWORK_HALO2_IPV4_ADDRESS_LENGTH || !address->address.ipv4_address)
 		return _network_halo2_connect_status_invalid;
+	if (network_transport_halo2_uses_por2())
+	{
+		/* K XNetGetConnectStatus's four states, the same numbers as ours */
+		switch (por2_halo2_connect_status(address->address.ipv4_address))
+		{
+		case _por2_halo2_status_pending: return _network_halo2_connect_status_pending;
+		case _por2_halo2_status_connected: return _network_halo2_connect_status_connected;
+		case _por2_halo2_status_lost: return _network_halo2_connect_status_lost;
+		default: return _network_halo2_connect_status_idle;
+		}
+	}
 	return _network_halo2_connect_status_connected;
+}
+
+/* K transport_security_connect (@retail 0x7acc0): XNetConnect (por2's
+probe; nothing to do on the lab and the plain transport) */
+void network_halo2_security_connect(struct network_halo2_address const *address)
+{
+	if (network_transport_halo2_uses_por2() && address->address_length == NETWORK_HALO2_IPV4_ADDRESS_LENGTH)
+		por2_halo2_connect(address->address.ipv4_address);
 }
 
 /* ---------- owners and channels */
@@ -439,7 +517,10 @@ int32_t network_halo2_observer_channel_connect_status(struct network_halo2_obser
 	struct network_halo2_observer_channel const *channel = &observer->channels[channel_index];
 
 	if (network_transport_halo2_address_is_set(&channel->address))
+	{
+		network_halo2_security_connect(&channel->address);
 		return network_halo2_security_get_connect_status(&channel->address);
+	}
 	return _network_halo2_connect_status_idle;
 }
 
@@ -462,6 +543,9 @@ static void observer_channel_forget_address(struct network_halo2_observer *obser
 	{
 		if (mark_owner && channel->owner_index >= 0 && channel->owner_index < NETWORK_HALO2_OBSERVER_OWNER_COUNT)
 			channel->failed_owner_mask |= 1U << channel->owner_index;
+		/* (K: XNetUnregisterInAddr, which por2 answers with a close) */
+		if (network_transport_halo2_uses_por2())
+			por2_halo2_unregister_secure(channel->address.address.ipv4_address);
 		memset(&channel->address, 0, sizeof(channel->address));
 	}
 }

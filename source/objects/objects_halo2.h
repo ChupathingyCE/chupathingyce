@@ -329,11 +329,26 @@ K object_detach_from_parent (@retail 0xb9a90): the child out of the world
 and into the parent's children, or back */
 void object_halo2_attach(long parent_index, long child_index);
 void object_halo2_detach(long object_index);
+/* K object_link_to_parent_node (@retail 0xb93b0): the child on the
+parent's node, keeping its pose in the world */
+void object_halo2_link_to_parent_node(long parent_index, long child_index, short node_index);
+/* K object_attach_by_markers (@retail 0xb8ee0): the child's marker (its
+origin for a name of zero or NONE) on the parent's, on the parent marker's
+node */
+void object_halo2_attach_by_markers(long parent_index, long parent_marker_name, long child_index, long child_marker_name);
 /* K object_request_deletion (object_deletion.cpp @retail 0xb8540): freed
 with its children at the end of the tick */
 void object_halo2_request_deletion(long object_index);
-/* the object's position in the world: a child's is its root's (ours until
-the node matrices come: K object_get_world_position) */
+/* K object_choose_tint_colors (object_base_type.cpp @retail 0xbe240): the
+masked colors from colors, the others chosen from the definition's ranges */
+void object_halo2_choose_tint_colors(long object_index, unsigned long color_mask, real_rgb_color const *colors);
+/* K object_change_color_store (object_regions.cpp @retail 0xbacc0): the
+base and current change color of the index; FALSE without it */
+boolean object_halo2_change_color_store(long object_index, long tint_index, real_rgb_color const *color);
+/* K object_get_tint_color (@retail 0xbad50): the current change color */
+boolean object_halo2_get_tint_color(long object_index, long tint_index, real_rgb_color *color);
+/* K object_get_world_position (@retail 0xb9dd0): the object's position in
+the world, a child's through its parent's node */
 void object_halo2_world_position(long object_index, real_point3d *position);
 
 /* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */

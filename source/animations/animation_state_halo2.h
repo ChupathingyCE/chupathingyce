@@ -289,6 +289,19 @@ void animation_channel_halo2_sample_aiming(struct animation_channel_halo2 const 
 /* K s_animation_state::channel_play (@retail 0x1cb490) */
 boolean animation_state_halo2_channel_play(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
 	struct animation_in_graph_halo2 animation_id, unsigned long channel_flags);
+/* K s_animation_state::overlay_play (animation_state.h, inline over
+overlay_play_for_class @retail 0x1cb520): the set's overlay for the mode
+and weapon (NONE or current names the state's) onto the channel */
+boolean animation_state_halo2_overlay_play(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
+	unsigned long channel_flags, long set, long weapon_class, long weapon_type);
+/* K s_animation_state::channel_update (@retail 0x1cb5b0): one tick of a
+channel of the state's graph unless the state is frozen; FALSE without a
+graph or clip */
+boolean animation_state_halo2_channel_update(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel);
+/* K c_animation_channel::allows_blend_in (@retail 0x1c7300) and
+channel_allows_blend_out: TRUE without a clip */
+boolean animation_channel_halo2_allows_blend_in(struct animation_channel_halo2 const *channel);
+boolean animation_channel_halo2_allows_blend_out(struct animation_channel_halo2 const *channel);
 /* K s_animation_state::overlay_or_animation_get (@retail 0x1cbad0): the
 set's overlay, else its base clip; NONE or current names the state's
 weapon */
@@ -309,6 +322,16 @@ orientations by the counter's weight, in place */
 void animation_blend_halo2_node_orientations(struct animation_blend_counter_halo2 const *counter, long node_count,
 	unsigned long const *node_mask, struct animation_orientation_halo2 const *previous,
 	struct animation_orientation_halo2 *orientations);
+
+/* (the devices', devices_halo2.c) K s_animation_state::channel_play_named
+(@retail 0x1cb4c0) (overlay_play_for_class is declared above),
+c_animation_channel::set_frame_ratio (@retail 0x1c6620) and
+set_frame_ratio_and_advance (@retail 0x1c6920) */
+boolean animation_state_halo2_channel_play_named(struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel, long name, unsigned long channel_flags);
+void animation_channel_halo2_set_frame_ratio(struct animation_channel_halo2 *channel, real ratio);
+void animation_channel_halo2_set_frame_ratio_and_advance(struct animation_channel_halo2 *channel, real ratio,
+	struct animation_state_halo2 const *state);
 
 /* (ours) an object's animation state, NULL without one */
 struct animation_state_halo2 *animation_state_halo2_get(long object_index);

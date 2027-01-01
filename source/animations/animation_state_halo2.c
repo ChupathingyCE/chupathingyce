@@ -1573,6 +1573,40 @@ struct animation_in_graph_halo2 animation_state_halo2_overlay_or_animation_get(
 	return animation_id;
 }
 
+boolean animation_state_halo2_overlay_play(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel,
+	unsigned long channel_flags,
+	long set,
+	long weapon_class,
+	long weapon_type)
+{
+	return animation_state_halo2_overlay_play_for_class(state, channel, channel_flags, weapon_class, weapon_type, set);
+}
+
+boolean animation_state_halo2_channel_update(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel)
+{
+	if (state->graph_tag_index == NONE || !animation_channel_halo2_valid(channel))
+		return FALSE;
+	if (!(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG))
+		animation_channel_halo2_update(channel, state);
+	return TRUE;
+}
+
+boolean animation_channel_halo2_allows_blend_in(
+	struct animation_channel_halo2 const *channel)
+{
+	return animation_channel_halo2_allows(channel, ANIMATION_HALO2_DISABLES_BLEND_IN_FLAG);
+}
+
+boolean animation_channel_halo2_allows_blend_out(
+	struct animation_channel_halo2 const *channel)
+{
+	return animation_channel_halo2_allows(channel, ANIMATION_HALO2_DISABLES_BLEND_OUT_FLAG);
+}
+
 /* ---------- public code: the blend counters (K animation_blend_counter.cpp) */
 
 void animation_blend_counter_halo2_set(
@@ -1799,6 +1833,59 @@ struct animation_state_halo2 *animation_state_halo2_get(
 	if (!object || object->animation_state.offset == NONE || object->animation_state.size < (short)sizeof(struct animation_state_halo2))
 		return NULL;
 	return (struct animation_state_halo2 *)((unsigned char *)object + object->animation_state.offset);
+}
+
+/* (the devices' plays, devices_halo2.c) K s_animation_state::
+channel_play_named (@retail 0x1cb4c0): the graph's clip of that name,
+kept with the name as its set */
+boolean animation_state_halo2_channel_play_named(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel,
+	long name,
+	unsigned long channel_flags)
+{
+	struct animation_in_graph_halo2 animation_id;
+
+	if (state->graph_tag_index == NONE)
+		return FALSE;
+	animation_id = animation_graph_halo2_animation_by_name(animation_graph_halo2_get(state->graph_tag_index), name);
+	if (animation_id.index == NONE)
+		return FALSE;
+	return animation_state_halo2_channel_start(state, channel, animation_id, name, NONE, NONE,
+		_animation_channel_halo2_source_animation, channel_flags);
+}
+
+/* K c_animation_channel::set_frame_ratio (@retail 0x1c6620) */
+void animation_channel_halo2_set_frame_ratio(
+	struct animation_channel_halo2 *channel,
+	real ratio)
+{
+	struct animation_halo2 *animation = animation_channel_halo2_get_clip(channel);
+	real last_frame, frame;
+
+	if (!animation)
+		return;
+	last_frame = (real)(animation->frame_count - 1) + ANIMATION_HALO2_EPSILON;
+	frame = last_frame * ratio;
+	animation_channel_halo2_set_frame_position(channel, PIN(frame, 0.0f, last_frame));
+}
+
+/* K c_animation_channel::set_frame_ratio_and_advance (@retail 0x1c6920):
+the frame events between counted (no callback, as the state's update) */
+void animation_channel_halo2_set_frame_ratio_and_advance(
+	struct animation_channel_halo2 *channel,
+	real ratio,
+	struct animation_state_halo2 const *state)
+{
+	struct animation_halo2 *animation = animation_channel_halo2_get_clip(channel);
+	real last_frame, frame;
+
+	if (!animation)
+		return;
+	channel->delay_ticks = 0;
+	last_frame = (real)(animation->frame_count - 1) + ANIMATION_HALO2_EPSILON;
+	frame = last_frame * ratio;
+	animation_channel_halo2_advance(channel, PIN(frame, 0.0f, last_frame), state);
 }
 
 #endif

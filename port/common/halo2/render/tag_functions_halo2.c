@@ -500,4 +500,13 @@ real curve_halo2_periodic(
 	return curve_halo2_evaluate_periodic(curve, input);
 }
 
+/* K curve_evaluate_transition (@retail 0x17ca10), for the object
+functions' light switch (object_functions_halo2.c) */
+real curve_halo2_transition(
+	real value,
+	short curve)
+{
+	return curve_halo2_evaluate_transition(value, curve);
+}
+
 #endif

@@ -224,9 +224,71 @@ protocol is the Xbox library's, not the game's, and is never ported here.
 
 So a computer can't join a retail console. The one way to retail is a
 build for the Xbox itself, where this code calls the real XNet, as
-Kirk's game does. Kirk's PC port doesn't use XNet's wire either. It has
-a protocol of its own, which would need porting for a game with his
-builds.
+Kirk's game does.
+
+Under Kirk's game code's XNet calls sits a small seam of ours, in
+session_channel_observer_halo2.c. The session's key goes to a registry by
+the game's key index (K transport_security_register_key, as
+network_session_set_key calls it). The address lookups (K
+transport_security_get_address, _resolve_address) and the connection's
+status (_connect, _get_connect_status) go through it. On the lab and the
+plain transport a machine's address is its identity's first word, as
+before. On Kirk's PC wire, por2 answers them.
+
+## Kirk's PC build: por2 (por2/)
+
+Kirk's PC port doesn't use XNet's wire either. It has a protocol of its
+own, "por2", and `por2/por2_halo2.c` speaks it, so our Halo 2 plays with
+copies of his PC build:
+
+- every datagram gets a 60-byte header: the magic `por2`, the kind
+  (plain, secure, probe, reply, hello, close), a flag and a number for
+  one sent more than one way, the send order, a mark of the machine it
+  is for (FNV-1a of its port base and name), the sender's title address
+  and the session's key id;
+- every game port moves up by a port base (30000 by default), and port
+  1002 plus the base carries probes, replies, hellos and closes;
+- each peer gets a made-up secure address 0.x.y.z. A secure datagram is
+  taken only under a registered key, and a connection opens when the
+  other copy answers a probe to target 0xff (or sends a secure datagram).
+
+From kirklandsig/halo2-decompiled, commit 3768648, GPL-3.0-or-later, by
+Kirk: `K/port/online/online_host.h`, `online_sockets.cpp`,
+`online_machines.cpp`, `online_probes.cpp` and `docs/how_it_works.md`.
+Only the protocol is taken from his `port/` folder, written anew in C; his
+host-side sockets, voice, accounts and tests are not. Nothing is from the
+XDK or XNet's own workings.
+
+Ours, and smaller than his: one network card, a port base that's set, not
+chosen, no worse-link settings, and no round-trip lookups of our own (the
+observer's still end at once). A copy doesn't send broadcasts to its own
+port base. It answers every probe under a registered key, as the game
+listens under each key it sets. It takes random words into its ids,
+since copies on one computer share an address.
+
+It's chosen per run with `HALO_H2_NET_WIRE=por2`, never by default, and
+never with the lab. Its settings are `HALO_H2_POR2_ADDRESS` (127.0.0.1),
+`HALO_H2_POR2_PORT_BASE` (30000), `HALO_H2_POR2_BROADCAST`,
+`HALO_H2_POR2_LINK_BASES`, `HALO_H2_POR2_NAME` and `HALO_H2_POR2_TRACE`
+(por2_halo2.h).
+
+What interop means, and what it doesn't:
+
+- our machine finds and joins a session a por2 copy hosts, and hosts one
+  a por2 copy finds and joins; the game on top is Kirk's game code on
+  both sides;
+- Kirk's machines play as Legacy machines play a Halo 1 game: the game
+  whole, Delta's extras off for the session (no verified names,
+  nameplates or badges: `network_halo2_machine_has_delta_extras` says no,
+  and the extras ask it first). Delta itself doesn't change;
+- it isn't the Xbox's wire, so it doesn't reach a retail console. Like
+  Kirk's, its datagrams aren't signed or encrypted, so it's for a home
+  network or one computer, never the internet.
+
+The test (`tools/test_halo2_net.py`, the por2 session) runs two of our
+machines on por2 beside `tools/halo2_por2_peer.py`. That's **our own**
+loopback stand-in for a por2 copy, written from Kirk's notes apart from
+the C module. It is not Kirk's build, which is never built or run here.
 
 ## Build and test this piece alone
 

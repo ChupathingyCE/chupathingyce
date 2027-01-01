@@ -92,6 +92,10 @@ void network_transport_halo2_stop(void);
 /* this machine's address as Halo 2 sees it (the lab's, else 0: any) */
 uint32_t network_transport_halo2_local_address(void);
 int network_transport_halo2_lab_index(void);
+/* (ours) HALO_H2_NET_WIRE=por2: this run speaks Kirk's PC wire (por2/por2_halo2.h),
+and the link's poll once a frame for it */
+int network_transport_halo2_uses_por2(void);
+void network_transport_halo2_update(void);
 /* (ours) HALO_H2_NET_LAB_LOSS: the packets the lab lost so far */
 int32_t network_transport_halo2_lab_dropped(void);
 

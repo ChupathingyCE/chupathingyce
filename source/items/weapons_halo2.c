@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "animations/animation_state_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
@@ -468,6 +469,134 @@ static boolean weapon_halo2_barrel_reload_if_empty(
 	return FALSE;
 }
 
+/* K weapon_state_replaceable (weapons.cpp @retail, inlined): idle gives way
+to any state, firing to a later one */
+static boolean weapon_halo2_state_replaceable(
+	short current,
+	short state)
+{
+	switch (current)
+	{
+	case _weapon_halo2_state_idle:
+		return TRUE;
+	case _weapon_halo2_state_fire_0:
+	case _weapon_halo2_state_fire_1:
+		return state >= current;
+	}
+	return FALSE;
+}
+
+/* K weapon_change_state_and_animation (weapons.cpp @retail 0x1058b0): the
+state's set on the weapon's own graph (the dual class first while its
+unit wields two), the state taken only if a clip plays; any state falls
+back to idle's clip, and idle's request succeeds even when no names match.
+The holder is told (K unit_on_weapon_state_changed) */
+boolean weapon_halo2_change_state_and_animation(
+	long weapon_index,
+	short state,
+	boolean force)
+{
+	struct weapon_halo2 *weapon = weapon_halo2_get(weapon_index);
+	struct animation_state_halo2 *animation;
+	long set, state_flags, weapon_class, unit_index;
+
+	if (!weapon)
+		return FALSE;
+	object_halo2_wake(weapon_index);
+	if (!force && !weapon_halo2_state_replaceable(weapon->state, state))
+		return FALSE;
+	animation = animation_state_halo2_get(weapon_index);
+	if (animation && animation->graph_tag_index != NONE)
+	{
+		switch (state)
+		{
+		case _weapon_halo2_state_idle: set = string_id_halo2_resolve(_halo2_animation_idle); break;
+		case _weapon_halo2_state_fire_0: set = string_id_halo2_resolve(_halo2_animation_fire_0); break;
+		case _weapon_halo2_state_fire_1: set = string_id_halo2_resolve(_halo2_animation_fire_1); break;
+		case _weapon_halo2_state_chamber_0: set = string_id_halo2_resolve(_halo2_animation_chamber_0); break;
+		case _weapon_halo2_state_chamber_1: set = string_id_halo2_resolve(_halo2_animation_chamber_1); break;
+		/* both magazines reload as 0 and both triggers charge as 1 */
+		case _weapon_halo2_state_reload_0:
+		case _weapon_halo2_state_reload_1: set = string_id_halo2_resolve(_halo2_animation_reload_0); break;
+		case _weapon_halo2_state_charged_0:
+		case _weapon_halo2_state_charged_1: set = string_id_halo2_resolve(_halo2_animation_charge_1); break;
+		case _weapon_halo2_state_draw: set = string_id_halo2_resolve(_halo2_animation_draw); break;
+		case _weapon_halo2_state_stowing: set = string_id_halo2_resolve(_halo2_animation_put_away); break;
+		default: return FALSE;
+		}
+		state_flags = WEAPON_HALO2_ANIMATION_FLAGS;
+		if (state == _weapon_halo2_state_idle)
+			state_flags |= ANIMATION_SET_HALO2_ACCEPTS_NAMES_FLAG | ANIMATION_SET_HALO2_CLEARS_FIRST_FLAG;
+		weapon_class = string_id_halo2_resolve(_halo2_string_id_default);
+		unit_index = weapon_halo2_inventory_owner(weapon_index);
+		/* K unit_is_dual_wielding (unit_dual_wielding.cpp): both hands hold a slot */
+		if (unit_index != NONE && unit_halo2_get(unit_index) && unit_halo2_get(unit_index)->primary_weapon_slot != NONE &&
+			unit_halo2_get(unit_index)->secondary_weapon_slot != NONE)
+			weapon_class = string_id_halo2_resolve(_halo2_animation_dual_weapon_class);
+		if (animation_state_halo2_animation_set(animation, string_id_halo2_resolve(_halo2_string_id_current), weapon_class,
+				string_id_halo2_resolve(_halo2_string_id_default), set, state_flags, ANIMATION_CHANNEL_HALO2_USUAL_FLAGS))
+		{
+			weapon->state = state;
+		}
+		else if (weapon_class == string_id_halo2_resolve(_halo2_animation_dual_weapon_class) &&
+			animation_state_halo2_animation_set(animation, string_id_halo2_resolve(_halo2_string_id_current),
+				string_id_halo2_resolve(_halo2_string_id_default), string_id_halo2_resolve(_halo2_string_id_default), set,
+				state_flags, ANIMATION_CHANNEL_HALO2_USUAL_FLAGS))
+		{
+			weapon->state = state;
+		}
+	}
+	/* the holder hears of it even if no clip was found */
+	weapon = weapon_halo2_get(weapon_index);
+	if (weapon_halo2_owner_unit(weapon) != NONE)
+		unit_halo2_on_weapon_state_changed(weapon_halo2_owner_unit(weapon), weapon_index, state);
+	return TRUE;
+}
+
+/* K weapon_on_chambering_frame_event (weapons.cpp @retail 0x105740): a
+barrel that pulses on chambering raises shot_pulse at the chambering
+clip's event instead of on the shot */
+static void weapon_halo2_on_chambering_frame_event(
+	long weapon_index)
+{
+	struct weapon_halo2 *weapon = weapon_halo2_get(weapon_index);
+	struct weapon_definition_halo2 const *definition = weapon_halo2_definition(weapon);
+	short barrel_index;
+
+	if (weapon->state == _weapon_halo2_state_chamber_0)
+		barrel_index = 0;
+	else if (weapon->state == _weapon_halo2_state_chamber_1)
+		barrel_index = 1;
+	else
+		return;
+	if (barrel_index < weapon_halo2_count(&definition->barrels, WEAPON_HALO2_BARREL_SLOTS))
+	{
+		struct weapon_barrel_definition_halo2 const *barrel_definition = weapon_halo2_barrel_definition(definition, barrel_index);
+
+		if (barrel_definition->shot_pulse_setting > 0.0f &&
+			WEAPON_HALO2_TEST(barrel_definition->flags, _weapon_barrel_halo2_pulses_on_chambering_bit))
+		{
+			weapon->barrels[barrel_index].shot_pulse = 1.0f;
+		}
+	}
+}
+
+/* K weapon_on_animation_finished (weapons.cpp @retail 0x105800): back to
+idle, unless charged or being put away */
+static void weapon_halo2_on_animation_finished(
+	long weapon_index)
+{
+	switch (weapon_halo2_get(weapon_index)->state)
+	{
+	case _weapon_halo2_state_charged_0:
+	case _weapon_halo2_state_charged_1:
+	case _weapon_halo2_state_stowing:
+		break;
+	default:
+		weapon_halo2_change_state_and_animation(weapon_index, _weapon_halo2_state_idle, TRUE);
+	}
+}
+
 /* K weapon_barrel_take_shot (@retail 0x102fb0), the parts that exist: the
 extra shots due, the rounds (spent only by a player-held weapon), the
 firing effects' turn with its draws from the shared seed, the burst, the
@@ -602,6 +731,9 @@ static void weapon_halo2_barrel_take_shot(
 			weapon->heat = definition->overheat_threshold;
 		else if (weapon->heat > 1.0f)
 			weapon->heat = 1.0f;
+		weapon_halo2_change_state_and_animation(weapon_index, barrel_index ? _weapon_halo2_state_fire_1 : _weapon_halo2_state_fire_0,
+			FALSE);
+		weapon = weapon_halo2_get(weapon_index);
 		WEAPON_HALO2_SET(barrel->flags, _weapon_halo2_barrel_pending_shot_bit, TRUE);
 		WEAPON_HALO2_SET(weapon->status_flags, _weapon_halo2_pending_shot_bit, TRUE);
 		if (definition->weapon_behavior_style == _weapon_halo2_style_second_barrel_overheat && barrel_index == 1)
@@ -755,6 +887,7 @@ boolean weapon_halo2_create(
 	weapon->overheat_effect_index = NONE;
 	weapon->switch_target = 0.0f;
 	weapon->switch_value = 0.0f;
+	weapon_halo2_change_state_and_animation(weapon_index, _weapon_halo2_state_idle, TRUE);
 	weapon->target_object_index = NONE;
 	weapon->target_marker_index = NONE;
 	weapon->last_target_time = 0;
@@ -837,6 +970,37 @@ boolean weapon_halo2_update(
 		player_index = unit_halo2_get(operating_unit)->controlling_player;
 	if (weapon->target_object_index != NONE && !object_halo2_get(weapon->target_object_index))
 		weapon->target_object_index = NONE;
+
+	/* the weapon's own animation (K weapon_update): the state's channels
+	advance; the chambering event, else a clip's end (or a clip of one
+	frame) finishes the state. (K weapon_animation_update's holder clips,
+	weapon_play_holder_animation, come with the scripts that play them; the
+	frame events' sounds and effects with the events) */
+	{
+		struct animation_state_halo2 *state = animation_state_halo2_get(weapon_index);
+
+		if (state)
+		{
+			struct animation_channel_halo2 *base = &state->channels[_animation_state_halo2_channel_base];
+			struct animation_halo2 const *animation = animation_channel_halo2_get_clip(base);
+
+			animation_state_halo2_update(state, 0, NULL, NULL);
+			if (base->triggered_events & WEAPON_HALO2_CHAMBER_EVENT)
+				weapon_halo2_on_chambering_frame_event(weapon_index);
+			else if ((base->status_flags & ANIMATION_CHANNEL_HALO2_IS_ENDING_FLAG) || (animation && animation->frame_count == 1))
+				weapon_halo2_on_animation_finished(weapon_index);
+			weapon = weapon_halo2_get(weapon_index);
+			state = animation_state_halo2_get(weapon_index);
+			base = &state->channels[_animation_state_halo2_channel_base];
+			animation = animation_channel_halo2_get_clip(base);
+			if (base->graph_tag_index != NONE && base->animation_id.index != NONE &&
+				(base->flags & ANIMATION_CHANNEL_HALO2_PLAYS_FLAG) &&
+				!(base->status_flags & ANIMATION_CHANNEL_HALO2_STANDS_STILL_MASK) && animation && animation->frame_count > 1)
+			{
+				keep_awake = TRUE;
+			}
+		}
+	}
 
 	/* the draw delay */
 	if (!WEAPON_HALO2_TEST(weapon->status_flags, _weapon_halo2_draw_delay_elapsed_bit))
@@ -1129,8 +1293,9 @@ void weapon_halo2_set_control_input(
 }
 
 /* K weapon_begin_draw (unit_actions.cpp @retail 0xfff40): the triggers and
-magazines reset, the draw delay started unless immediate. (The draw
-animation, its state ticks and effect come with the animations) */
+magazines reset, the draw state's animation, the draw delay started unless
+immediate. (The state ticks follow the first-person view's draw, and the
+draw effect comes with the effects) */
 void weapon_halo2_begin_draw(
 	long weapon_index,
 	boolean silent,
@@ -1154,6 +1319,8 @@ void weapon_halo2_begin_draw(
 		weapon->magazines[i].ticks = NONE;
 	}
 	object_halo2_wake(weapon_index);
+	weapon_halo2_change_state_and_animation(weapon_index, _weapon_halo2_state_draw, TRUE);
+	weapon = weapon_halo2_get(weapon_index);
 	if (immediate)
 	{
 		weapon->state_ticks = 0;
