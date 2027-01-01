@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "hs/hs_runtime_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
+#include "objects/object_variants_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
@@ -1512,6 +1513,7 @@ boolean main_halo2_run_from_environment(
 	players_halo2_describe("end", main_halo2_log);
 	weapons_halo2_describe("end", main_halo2_log);
 	vehicles_halo2_describe("end", main_halo2_log);
+	object_variants_halo2_describe("end", main_halo2_log);
 	vehicle_halo2_describe_riders("end", main_halo2_log);
 	{
 		struct effects_halo2_statistics const *effects = effects_halo2_statistics();

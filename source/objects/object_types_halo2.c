@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_types_halo2.h"
+#include "objects/object_variants_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "units/vehicles_halo2.h"
 #include "units/unit_animation_halo2.h"
@@ -379,6 +380,22 @@ boolean object_halo2_dispatch_update(
 	if (!header || header->type >= OBJECT_HALO2_TYPE_COUNT || !object_types_halo2[header->type].update)
 		return FALSE;
 	return object_types_halo2[header->type].update(object_index);
+}
+
+/* K object_dispatch_finish_creation (object_dispatch_sse.cpp @retail
+0x108b80), the base object's first: its variant's children (K
+g_object_type_base's finish_creation, object_create_variant_objects
+@retail 0xbe760). (The unit's, K unit_on_creation_finished @retail 0xc4820:
+its starting weapons, the weapon switch request and its driver and
+gunner, is not here yet) */
+void object_halo2_dispatch_finish_creation(
+	long object_index)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+
+	if (!header || header->type >= OBJECT_HALO2_TYPE_COUNT)
+		return;
+	object_halo2_create_variant_objects(object_index);
 }
 
 void object_halo2_dispatch_adjust_node_orientations(

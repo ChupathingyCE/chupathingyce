@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -51,6 +52,9 @@ enum
 	_ai_squads_halo2_difficulty_legendary,
 	/* K squad_management.cpp: a group's squads, parents up to this deep */
 	AI_SQUADS_HALO2_GROUP_DEPTH_LIMIT = 32,
+	/* K k_character_variant_capacity (actor_unit_management.cpp): the
+	model variant indices counted */
+	AI_SQUADS_HALO2_CHARACTER_VARIANT_CAPACITY = 64,
 };
 
 /* K k_random_multiplier, k_random_increment, k_random_result_shift */
@@ -500,6 +504,71 @@ static long ai_squads_halo2_initialize_unit_controller(
 	return actor_index;
 }
 
+/* K actor_choose_character_variant (actor_unit_management.cpp @retail
+0x1e06b0): the model variant name for a new unit of the character, 0 (the
+model's default) without one. One variant is taken as it is; of several,
+the least used among the actors' units of this character (sleeping ones
+too) that name one, ties broken by one draw on the deterministic seed (a
+draw even for a single survivor). The counts are signed bytes, as K's */
+static long ai_squads_halo2_choose_character_variant(
+	long character_index)
+{
+	struct character_definition_halo2 *definition = tag_get(CHARACTER_HALO2_GROUP_TAG, character_index);
+	signed char counts[AI_SQUADS_HALO2_CHARACTER_VARIANT_CAPACITY];
+	signed char tied_entry_indices[AI_SQUADS_HALO2_CHARACTER_VARIANT_CAPACITY];
+	struct character_variant_halo2 const *entry;
+	short choice_count = 0, minimum = SHRT_MAX, i;
+	long actor_index;
+
+	if (!definition || definition->variants.count <= 0)
+		return 0;
+	if (definition->variants.count == 1)
+	{
+		entry = TAG_BLOCK_HALO2_GET(&definition->variants, 0, struct character_variant_halo2);
+		return entry ? entry->model_variant_override : 0;
+	}
+	memset(counts, 0, sizeof(counts));
+	for (actor_index = main_halo2_storage.actors && main_halo2_storage.actors->valid ?
+			data_halo2_next_index(main_halo2_storage.actors, NONE) : NONE;
+		actor_index != NONE; actor_index = data_halo2_next_index(main_halo2_storage.actors, actor_index))
+	{
+		struct actor_halo2 *actor = actor_halo2_get(actor_index);
+		struct object_halo2 *unit;
+
+		if (!actor || actor->character_index != character_index || actor->unit_index == NONE)
+			continue;
+		unit = object_halo2_get(actor->unit_index);
+		if (unit && unit->variant_index >= 0 && unit->variant_index < AI_SQUADS_HALO2_CHARACTER_VARIANT_CAPACITY)
+			counts[unit->variant_index]++;
+	}
+	for (i = 0; i < definition->variants.count; i++)
+	{
+		entry = TAG_BLOCK_HALO2_GET(&definition->variants, i, struct character_variant_halo2);
+		if (entry && entry->model_variant_override && entry->model_variant_index >= 0 &&
+			entry->model_variant_index < AI_SQUADS_HALO2_CHARACTER_VARIANT_CAPACITY)
+		{
+			short count = counts[entry->model_variant_index];
+
+			if (count < minimum)
+			{
+				tied_entry_indices[0] = (signed char)i;
+				choice_count = 1;
+				minimum = count;
+			}
+			else if (count == minimum)
+				tied_entry_indices[choice_count++] = (signed char)i;
+		}
+	}
+	if (choice_count > 0)
+	{
+		short choice = (short)((ai_squads_halo2_random() * (unsigned int)choice_count) >> AI_SQUADS_HALO2_RANDOM_SHIFT);
+
+		entry = TAG_BLOCK_HALO2_GET(&definition->variants, tied_entry_indices[choice], struct character_variant_halo2);
+		return entry ? entry->model_variant_override : 0;
+	}
+	return 0;
+}
+
 /* K actor_create_from_placement (actor_lifecycle.cpp @retail 0x1e0850), the
 parts that exist: the character's unit at the location, facing its yaw and
 pitch, its loadout and its actor; an unalerted start. (A swarm, the
@@ -533,9 +602,11 @@ static long ai_squads_halo2_create_actor_from_placement(
 	objects' nodes (none on the maps here) */
 	creation.position = placement->position.point;
 	ai_squads_halo2_forward_and_up(placement->yaw, placement->pitch, &creation.forward, &creation.up);
-	/* K actor_choose_character_variant picks from the variants: the model's
-	default until the variants come */
-	creation.model_variant_override = placement->variant ? placement->variant : NONE;
+	/* the placement's variant, else the character's choice; 0 is the
+	model's default (K object_set_variant) */
+	creation.model_variant_override = placement->variant;
+	if (!creation.model_variant_override)
+		creation.model_variant_override = ai_squads_halo2_choose_character_variant(character_index);
 	unit_index = object_halo2_new(&creation);
 	if (unit_index != NONE)
 	{

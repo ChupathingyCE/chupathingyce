@@ -33,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "items/weapons_halo2.h"
+#include "ai/ai_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/damage_halo2.h"
 #include "items/projectiles_halo2.h"
@@ -736,6 +737,11 @@ static void weapon_halo2_barrel_take_shot(
 		weapon = weapon_halo2_get(weapon_index);
 		WEAPON_HALO2_SET(barrel->flags, _weapon_halo2_barrel_pending_shot_bit, TRUE);
 		WEAPON_HALO2_SET(weapon->status_flags, _weapon_halo2_pending_shot_bit, TRUE);
+		/* K unit_report_weapon_noise (object_lifecycle.cpp @retail 0xbfc30)
+		with the barrel's firing noise: the AI hears the shot. (K's last
+		loud shot time comes with its users) */
+		ai_actors_halo2_report_weapon_noise(weapon_halo2_owner_unit(weapon), 1, barrel_definition->firing_noise);
+		weapon = weapon_halo2_get(weapon_index);
 		if (definition->weapon_behavior_style == _weapon_halo2_style_second_barrel_overheat && barrel_index == 1)
 			WEAPON_HALO2_SET(weapon->status_flags, _weapon_halo2_second_barrel_overheat_bit, TRUE);
 	}

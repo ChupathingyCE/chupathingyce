@@ -52,6 +52,9 @@ SEAT_TEST = re.compile(r"halo2 engine: seat test: player ([0-9a-f]{8}) by vehicl
 SEAT = re.compile(r"halo2 engine: end: seat: unit ([0-9a-f]{8}) in vehicle ([0-9a-f]{8}) seat (-?\d+) "
                   r"\(driver ([0-9a-f]{8}), gunner ([0-9a-f]{8})\), (\w+), player ([0-9a-f]{8})")
 PHYSICS = re.compile(r"halo2 engine: end: physics: .* hash ([0-9a-f]{8})")
+VARIANT = re.compile(r"halo2 engine: end: variant: object ([0-9a-f]{8}) (\S+) variant (-?\d+) looks (\S+)")
+VARIANT_CHILD = re.compile(r"halo2 engine: end: variant child: ([0-9a-f]{8}) of ([0-9a-f]{8}) node (-?\d+) at (\S+) (\S+) (\S+) "
+                           r"forward (\S+) (\S+) (\S+) up (\S+) (\S+) (\S+) node matrix ((?:\S+ ){12}\S+)")
 MCC = os.environ.get("HALO_H2_MCC_MAPS")
 
 
@@ -75,13 +78,19 @@ def vehicles(output):
 def test_vehicles_rest(tmp_path):
     outputs = [run(tmp_path / str(k), "coagulation", 150) for k in range(2)]
     summary, rows = vehicles(outputs[0])
-    assert summary == ("6", "6", "6")
+    assert summary == ("8", "8", "6")
     kinds = sorted(row[1].rsplit("\\", 1)[-1] for row in rows)
-    assert kinds == ["banshee", "banshee", "ghost", "ghost", "warthog", "warthog"]
+    # each Warthog's default variant attaches its chaingun (K
+    # object_create_variant_objects): a vehicle with no drive, a child
+    # without bodies of its own (K takes its component out of the world)
+    assert kinds == ["banshee", "banshee", "chaingun", "chaingun", "ghost", "ghost", "warthog", "warthog"]
+    ids = {row[0]: row for row in rows}
     for row in rows:
-        assert int(row[10]) >= 0 and row[11] == "resting", row
-        assert float(row[8]) > 0.9, row
-        assert row[12] == "ffffffff" and row[13] == "ffffffff", row
+        assert row[11] == "resting" and float(row[8]) > 0.9 and row[13] == "ffffffff", row
+        if row[1].endswith("chaingun"):
+            assert row[2] == "6" and row[10] == "-1" and ids[row[12]][1].endswith("\\warthog"), row
+        else:
+            assert int(row[10]) >= 0 and row[12] == "ffffffff", row
     # the same run twice: every vehicle's line and the physics hash
     assert vehicles(outputs[1]) == (summary, rows)
     assert PHYSICS.search(outputs[0]).group(1) == PHYSICS.search(outputs[1]).group(1)
@@ -134,3 +143,77 @@ def test_throttle_drives_warthog(tmp_path):
     moved = ((float(end[3]) - float(start[3])) ** 2 + (float(end[4]) - float(start[4])) ** 2) ** 0.5
     assert moved > 2.0, (start, end)
     assert vehicles(outputs[1]) == vehicles(outputs[0])
+
+
+def test_warthog_chaingun_at_its_marker(tmp_path):
+    """Each Warthog takes the variant its collection names (K
+    object_set_variant @0xba540: "default", variant 0), and near the end of
+    its creation (K object_dispatch_finish_creation @0x108b80, the base
+    type's object_create_variant_objects @0xbe760) the variant's child, the
+    chaingun, is made and attached by K object_attach_by_markers @0xb8ee0:
+    the child's origin (its marker name is empty) on the Warthog's "turret"
+    marker, linked to that marker's node. So the child's place on the node
+    is the marker's own transform on it, read here from the render model's
+    tag, and its world matrix is the node's matrix times that. Its regions'
+    looks are the variant's (K render_model_choose_permutations @0x16d280).
+    The same twice."""
+    import struct as st
+    import halo2_animation_reference as ref
+    from tag_diff import H2Xbox
+    from test_halo2_engine_animation import render_model_markers
+    outputs = [run(tmp_path / str(k), "coagulation", 150) for k in range(2)]
+    src = H2Xbox(str(engine.MAPS) + "/", "coagulation")
+    names = {src.tag_name(i): i for i in range(len(src.groups))}
+
+    def model_of(tag, group):
+        """the object's model ('hlmt', its reference at 0x34) and that model's render model ('mode' at 0x4)"""
+        s, address = src.tags[(group, tag)]
+        model = src.tag_name(st.unpack_from("<I", s.read(address + 0x38, 4), 0)[0] & 0xFFFF)
+        s, address = src.tags[("hlmt", model)]
+        return model, src.tag_name(st.unpack_from("<I", s.read(address + 0x4, 4), 0)[0] & 0xFFFF)
+
+    def variants(model):
+        s, address = src.tags[("hlmt", model)]
+        count, at = st.unpack_from("<iI", s.read(address + 0x50, 8), 0)
+        out = []
+        for v in range(count):
+            data = s.read(at + 0x38 * v, 0x38)
+            children_count, children_at = st.unpack_from("<iI", data, 0x1C)
+            children = [st.unpack_from("<IIII", s.read(children_at + 0x10 * c, 0x10), 0) for c in range(children_count)]
+            out.append((src.string(st.unpack_from("<I", data, 0)[0]),
+                        [(src.string(p), src.string(m), src.tag_name(t & 0xFFFF)) for p, m, _, t in children]))
+        return out
+
+    # the variant the Warthog's vehicle collection names
+    s, address = src.tags[("vehc", "multiplayer\\single_vehicles\\warthog")]
+    count, at = st.unpack_from("<iI", s.read(address, 8), 0)
+    assert count == 1
+    wanted = src.string(st.unpack_from("<I", s.read(at + 0xC, 4), 0)[0])
+    warthog = "objects\\vehicles\\warthog\\warthog"
+    model, render = model_of(warthog, "vehi")
+    table = variants(model)
+    index = [name for name, _ in table].index(wanted)
+    [(parent_marker, child_marker, child_tag)] = table[index][1]
+    assert (wanted, parent_marker, child_marker) == ("default", "turret", "")
+    [(node, translation, rotation)] = render_model_markers(src, render, parent_marker)
+    rows = {m[1]: m.groups()[1:] for m in VARIANT.finditer(outputs[0])}
+    children = [m.groups() for m in VARIANT_CHILD.finditer(outputs[0])]
+    assert len(children) == 2
+    for child in children:
+        assert rows[child[1]][0] == warthog and rows[child[1]][1] == str(index)
+        assert rows[child[0]][0] == child_tag and child_tag in names
+        assert int(child[2]) == node
+        place = ref.root_matrix([float.fromhex(v) for v in child[3:6]], [float.fromhex(v) for v in child[6:9]],
+                                [float.fromhex(v) for v in child[9:12]])
+        marker = ref.matrix([rotation, translation, 1.0])
+        assert all(abs(h - w) <= 1e-4 for h, w in zip(place, marker)), (place, marker)
+        # in the world: the Warthog's node times the marker
+        node_matrix = [float.fromhex(v) for v in child[12].split()]
+        world = ref.multiply(node_matrix, place)
+        want = ref.multiply(node_matrix, marker)
+        assert all(abs(h - w) <= 1e-4 for h, w in zip(world[1:], want[1:]))
+        # the variant's looks: each region's entry's permutation (0 on both)
+        assert set(rows[child[1]][2].split(",")) == {"0"} and rows[child[0]][2] == "0"
+    # the same run twice
+    assert [m.groups() for m in VARIANT_CHILD.finditer(outputs[1])] == children
+    assert {m[1]: m.groups()[1:] for m in VARIANT.finditer(outputs[1])} == rows

@@ -132,6 +132,7 @@ enum
 	_object_halo2_mirrored_bit = 10,
 	_object_halo2_animation_initialized_bit = 11, /* K object_creation.cpp */
 	_object_halo2_shadow_disabled_bit = 16,
+	_object_halo2_variant_child_bit = 26, /* K unit_object_type.h */
 	_object_halo2_physics_at_rest_bit = 8,
 	/* K s_object_common_datum vitality_flags */
 	_object_halo2_body_depleted_bit = 2,
@@ -250,6 +251,7 @@ struct object_halo2_placement
 	real scale;
 	signed char bsp_policy;
 	long model_variant_override;
+	unsigned long hidden_region_mask; /* K: a region per bit that shows nothing */
 	long tint_mask;
 	real_rgb_color tint_colors[4];
 	short owner_team;

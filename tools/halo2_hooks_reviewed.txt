@@ -724,6 +724,7 @@ source/objects/object_types.c 585cabe8d69ce2b1
 source/objects/object_types.c 9bcc3961b24341b3
 source/objects/object_types.c bd46a272e487a845
 source/objects/object_types_halo2.c f1dee2d9e1acbff7
+source/objects/object_variants_halo2.c f1dee2d9e1acbff7
 source/objects/objects.c 117d58595eb3e303
 source/objects/objects.c 163595b475cfb29e
 source/objects/objects.c 1d20653202e530a6
