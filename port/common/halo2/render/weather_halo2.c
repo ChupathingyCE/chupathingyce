@@ -86,6 +86,7 @@ enum
 #define WEATHER_HALO2_FADE_RADIUS_SQUARED 0.040000003f
 #define WEATHER_HALO2_INVERSE_FADE_RADIUS_SQUARED 24.999998f
 #define WEATHER_HALO2_ALPHA_SCALE 256.0f
+#define WEATHER_HALO2_POINT_SIZE_SCALE 16777215.0f /* K k_weather_point_size_scale */
 #define WEATHER_HALO2_OPAQUE_WHITE 0xFFFFFFFFUL
 #define WEATHER_HALO2_WIND_DIVISOR_THRESHOLD 0.0001f
 #define WEATHER_HALO2_DEFAULT_MINIMUM_WIND_DIVISOR 0.1f
@@ -693,7 +694,6 @@ static DWORD weather_halo2_float_bits(
 positive age as textured points, or lines (type 2) from where they were a
 trail's length ago */
 static void weather_halo2_particles_render(
-	struct rasterizer_halo2_camera const *view,
 	struct weather_particle_volume_halo2 *volume)
 {
 	boolean lines = volume->type == _weather_particle_halo2_line;
@@ -755,13 +755,16 @@ static void weather_halo2_particles_render(
 		D3DDevice_SetRenderState(D3DRS_LINEWIDTH, weather_halo2_float_bits(volume->line_width));
 		D3DDevice_Begin(D3DPT_LINELIST);
 	}
-	/* K passes the size times 2^24 - 1 in the position's w, and the program
-	divides it by the point's depth. (ours) our device takes the program's
-	point size in the screen's pixels, where we read the NV2A's, with the
-	point scale on, as a fraction of the viewport's height (Direct3D's point
-	scale: the height times the size over the distance, its A and B 0 and C
-	1): so the size goes in times the view's height in the screen's pixels */
-	point_size_scale = (real)(view->bottom - view->top) * D3DDevice_PortScreenPixelScale();
+	/* K passes the size times 2^24 - 1 (k_weather_point_size_scale) in the
+	position's w, and the program divides it by the point's w, which K's
+	projection rows scale by 2^24 - 1 over the far distance
+	(render_projection_set_constants): the program's point size is the size
+	times the far distance over the depth, in the Xbox's pixels (480 lines).
+	(ours) our device takes it in the screen's pixels, so it goes in times
+	the screen's pixels per Xbox pixel down its height. (Our reading: the
+	NV2A's point scale, on with A and B 0 and C 1, adds nothing to the
+	program's size; to check against a retail frame) */
+	point_size_scale = WEATHER_HALO2_POINT_SIZE_SCALE * D3DDevice_PortScreenPixelScale();
 	for (i = 0; i < block->count; i++)
 	{
 		struct weather_particle_vertex_halo2 const *vertex = &vertices[i];
@@ -935,7 +938,7 @@ void weather_halo2_update_and_render(
 				TAG_BLOCK_HALO2_GET(&definition->particle_volumes, j, struct weather_particle_volume_halo2);
 
 			if (volume)
-				weather_halo2_particles_render(view, volume);
+				weather_halo2_particles_render(volume);
 		}
 	}
 	if (!weather_halo2_globals.logged && weather_halo2_globals.statistics.weathers > 0)
