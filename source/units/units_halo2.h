@@ -55,7 +55,41 @@ enum
 	_unit_halo2_input_jump_bit = 1,
 	_unit_halo2_input_primary_trigger_bit = 16,
 	_unit_halo2_input_secondary_trigger_bit = 17,
+	_unit_halo2_input_main_replicated_primary_bit = 18,
+	_unit_halo2_input_main_replicated_secondary_bit = 19,
+	_unit_halo2_input_main_switch_bit = 20,
+	_unit_halo2_input_offhand_primary_bit = 21,
+	_unit_halo2_input_offhand_secondary_bit = 22,
+	_unit_halo2_input_offhand_replicated_primary_bit = 23,
+	_unit_halo2_input_offhand_replicated_secondary_bit = 24,
+	_unit_halo2_input_offhand_switch_bit = 25,
 	_unit_halo2_input_reload_bit = 28,
+	_unit_halo2_input_third_trigger_bit = 29,
+	_unit_halo2_input_main_dry_fire_bit = 30,
+	_unit_halo2_input_offhand_dry_fire_bit = 31,
+};
+
+/* K unit_object_type.h: how unit_give_weapon takes a weapon, and the
+choices unit_get_weapon_pickup_options fills */
+enum
+{
+	_unit_halo2_give_weapon_best = 0,
+	_unit_halo2_give_weapon_best_immediate = 1,
+	_unit_halo2_give_weapon_strip_inventory = 2,
+	_unit_halo2_give_weapon_primary = 3,
+	_unit_halo2_give_weapon_replace_primary = 4,
+	_unit_halo2_give_weapon_offhand = 5,
+	_unit_halo2_give_weapon_replace_offhand = 6,
+	_unit_halo2_give_weapon_offhand_immediate = 7,
+
+	_unit_halo2_pickup_add_primary = 0,
+	_unit_halo2_pickup_add_offhand,
+	_unit_halo2_pickup_replace_primary,
+	_unit_halo2_pickup_replace_offhand,
+	UNIT_HALO2_PICKUP_OPTION_COUNT,
+
+	_unit_halo2_hand_primary = 0,
+	_unit_halo2_hand_offhand = 1,
 };
 
 /* ---------- structures */
@@ -237,6 +271,27 @@ boolean unit_halo2_update(long unit_index);
 
 /* K unit_get_current_weapon: the main hand's weapon, or NONE */
 long unit_halo2_current_weapon(long unit_index);
+
+/* K unit_give_weapon (unit_object_type.cpp @retail 0xcd0c0): TRUE if the
+unit takes the weapon in the mode (_unit_halo2_give_weapon_*) */
+boolean unit_halo2_give_weapon(long unit_index, long weapon_index, short mode);
+/* K unit_get_weapon_pickup_options (@retail 0xcd7b0): TRUE if a choice
+survives, the choices in options (UNIT_HALO2_PICKUP_OPTION_COUNT) */
+boolean unit_halo2_get_weapon_pickup_options(long unit_index, long weapon_index, boolean *options);
+/* K unit_strip_weapons (@retail) and unit_has_weapon_definition */
+void unit_halo2_strip_weapons(long unit_index);
+boolean unit_halo2_has_weapon_definition(long unit_index, long definition_index);
+/* K unit_find_next_weapon_slot (@retail 0xcdeb0), direction 0 the most
+recently ready */
+short unit_halo2_find_next_weapon_slot(long unit_index, short slot, short direction);
+/* the drop of a hand's weapon into the world (ours until the unit's
+actions: K _unit_request_drop_weapon's end) */
+boolean unit_halo2_drop_hand_weapon(long unit_index, long hand);
+/* K unit_get_eye_position (unit_eye_position.cpp @retail 0xcafc0) and
+unit_get_aim_origin (unit_object_type.cpp @retail 0xc8290) */
+void unit_halo2_eye_position(long unit_index, real_point3d *position);
+void unit_halo2_aim_origin(long unit_index, real_point3d *point, real_vector3d *aim, real_vector3d *velocity,
+	real const *offsets, boolean project, boolean use_aim);
 
 #endif
 

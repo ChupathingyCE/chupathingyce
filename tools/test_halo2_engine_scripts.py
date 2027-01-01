@@ -268,14 +268,18 @@ def test_tutorial_scripts(tmp_path):
     # player's unit list, where the player looks, the camera's control, the
     # cutscene, the fades. Since the players slice, the campaign player
     # has a unit, so the tests that need one (the unit's facing, its look)
-    # are reached and counted as waiting until the unit's look is bound
+    # are reached; since the weapons slice (S5e) they read the unit's look
+    # (K unit_is_facing_point, the look's pitch), and the unit's health
+    # limits are bound
     for function in ("player_units", "can_see_object", "player_looking_up", "player_enable_look", "player_look_only",
                      "players_enable_control", "camera_set_control", "fade_to_color", "fade_from_color", "cutscene_end",
                      "cutscene_set_letterbox", "cutscene_snap_letterbox", "cutscene_show_title", "game_shared_campaign",
                      # the sounds' (S8b): played once, the classes' fades, the preloads
-                     "sound_play_impulse", "sound_class_gain", "sound_preload", "sound_permutation_time"):
+                     "sound_play_impulse", "sound_class_gain", "sound_preload", "sound_permutation_time",
+                     # the units' (S5e)
+                     "unit_health_limits"):
         assert function not in run["stubs"], function
-    assert re.search(r"^waiting: \d+ unit facing tests, \d+ unit look pitches$", "\n".join(run["lines"]), re.M)
+    assert "waiting: 0 unit facing tests, 0 unit look pitches" in run["lines"]
     # the AI's (S11): ai_place, the unit lookups, the alliances
     for function in ("ai_spawn", "ai_get_object", "ai_get_unit", "ai_create_alliance", "ai_allow_vocalizations"):
         assert function not in run["stubs"], function

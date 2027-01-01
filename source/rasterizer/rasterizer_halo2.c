@@ -115,6 +115,10 @@ boolean rasterizer_halo2_initialize(
 			return FALSE;
 		rasterizer_halo2_globals.device_ours = TRUE;
 	}
+	/* K render_device_initialize (render_device.cpp): fog on, the vertex
+	programs' fog the factor */
+	D3DDevice_SetRenderState(D3DRS_FOGENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
 	rasterizer_halo2_globals.initialized = TRUE;
 	return TRUE;
 }
@@ -161,6 +165,30 @@ void rasterizer_halo2_frame_end(
 	void)
 {
 	D3DDevice_Present(NULL, NULL, NULL, NULL);
+}
+
+void platform_log(char const *format, ...);
+
+/* K frame_apply_parameters' ramp (render_device.cpp @retail 0x12a50): each
+shade raised to gamma, the same on the three channels, for
+D3DDevice_SetGammaRamp. Not applied yet: our device has no gamma ramp
+(the game starts at 1 and sets none until the gamma changes, so a frame
+at gamma 1 is the Xbox's); logged once */
+void rasterizer_halo2_gamma_set(
+	real gamma)
+{
+	static boolean said;
+	unsigned char ramp[256];
+	long i;
+
+	for (i = 0; i < 256; i++)
+		ramp[i] = (unsigned char)(long)(pow(i * (1.0f / 255.0f), gamma) * 255.0f);
+	if (!said && gamma != 1.0f)
+	{
+		said = TRUE;
+		platform_log("halo2 engine: gamma %.3f (ramp 64 -> %d, 128 -> %d): not applied, the device has no gamma ramp yet",
+			gamma, (int)ramp[64], (int)ramp[128]);
+	}
 }
 
 /* the view's viewport, for a change of its depth range */

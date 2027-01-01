@@ -18,6 +18,9 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `sound_definitions_halo2.h` | snd!, ugh! (the sound globals: pitch ranges, permutations, chunks), lsnd, sncl, sbsp's background sounds and sound environments | K/include/sound/sound_definition_records.h, sound_cache.h, sound_class_definitions.h, looping_sounds.h, sound_playback_lookup.h, sound_animation_data.h, sound_portal_paths.h, K/include/main/globals.h |
 | `hs_definitions_halo2.h` | scnr's scripts, globals and expression nodes; the script types | K/include/scripts/hs.h, K/include/scripts/hs_scheduler.h |
 | `ai_definitions_halo2.h` | char (general, vitality, perception, movement, weapon and grenade settings, variants), styl, matg's AI settings, scnr's squads, starting locations, squad groups, orders and firing zones | K/include/ai/character_tag_accessors.h, K/include/ai/squads/scenario_squads.h, actor_styles.h, K/include/ai/ai_globals_definition.h, K/include/ai/fighting_places/firing_position_ownership.h |
+| `ui_definitions_halo2.h` | wgit (screens, panes, lists, texts, buttons, bitmaps, models, emblems, grids), skin, wigl (the interface globals: animations, widget sets, dialogs, title sets), wgtz (the shared globals), matg's interface tags | K/include/menus_and_screens/screen_widgets.h, ui_widget_base.h, window_channels.h, ui_definition.h, ui_drawing_and_resources.h, screen_ids.h |
+| `hud_definitions_halo2.h` | nhdt (the new HUD's layouts: bitmap, text and overlay widgets, their conditions and transforms), hudg (the HUD globals, warning icons, hint panels) | K/include/menus_and_screens/hud/hud_widgets.h, K/src/menus_and_screens/hud/new_hud_widget_layout.cpp, K/include/main/globals.h |
+| `text_definitions_halo2.h` | unic (string lists), matg's string tables (one a language), and the font files' header and characters (fonts are files beside the maps, not tags) | K/include/menus_and_screens/text/localized_string_tables.h, localized_string_table_records.h, languages.h, font_loading.h, font_cache_characters.h |
 
 Each file cites its Kirk sources and keeps his comments and his size and offset checks. Kirk's game code is the only source. His physics library (`src/physics_library`, `include/physics_library`) is never read: where a shape's inner bytes are only that library's layout, they stay unnamed.
 
@@ -48,6 +51,8 @@ struct weapon_barrel_definition_halo2 *barrel =
 ```sh
 python3 -m pytest tools/test_halo2_definitions.py
 HALO_H2_XBOX_MAPS=~/halo-maps/maps_halo2_xbox python3 -m pytest tools/test_halo2_definitions.py
+# the menus', HUD's and text's records, on the multiplayer maps and mainmenu.map:
+HALO_H2_XBOX_MAPS=~/halo-maps/maps_halo2_xbox python3 -m pytest tools/test_halo2_ui.py
 # the sound records, with the sound cache reading and decoding every sound:
 HALO_H2_XBOX_MAPS=~/halo-maps/maps_halo2_xbox python3 -m pytest tools/test_halo2_sound.py
 ```

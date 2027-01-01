@@ -625,15 +625,58 @@ struct shader_inputs_halo2
 	long switches[8];
 };
 
-/* K shader_input_get_scalar (@retail 0x336f0), without the view's, the
-frame's and an object's inputs yet (ours: their values with none, K's
-defaults where it has them) */
+/* K g_frame_storage's copy of the view's fog (s_fog_state), for the fog
+inputs */
+static struct fog_state_halo2 shaders_halo2_fog;
+
+/* K shader_input_get_scalar (@retail 0x336f0), without the light's
+(shadow opacity), an object's biped transparency and the screen effects'
+weights yet (ours: 0) */
 static float shaders_halo2_input_scalar(
 	struct material_shader_halo2 const *shader,
 	long key)
 {
+	struct fog_state_halo2 const *fog = &shaders_halo2_fog;
+
 	switch (key)
 	{
+	case _shader_scalar_halo2_first_layer_amount:
+	case _shader_scalar_halo2_first_layer_amount_again:
+		return fog->first_layer_amount;
+	case _shader_scalar_halo2_plane_amount:
+	case _shader_scalar_halo2_plane_amount_again:
+		return fog->plane_amount;
+	case _shader_scalar_halo2_layers_fraction:
+	case _shader_scalar_halo2_layers_fraction_again:
+		return fog->layers_fraction;
+	case _shader_scalar_halo2_first_layer_share:
+	case _shader_scalar_halo2_first_layer_share_again:
+		return fog->layers_fraction * fog->first_layer_amount;
+	case _shader_scalar_halo2_plane_amount_at_viewer:
+	case _shader_scalar_halo2_plane_amount_at_viewer_again:
+		return fog->plane_viewer_depth * fog->plane_amount;
+	case _shader_scalar_halo2_plane_amount_left:
+	case _shader_scalar_halo2_plane_amount_left_again:
+		return (1.0f - fog->plane_viewer_depth) * fog->plane_amount;
+	case _shader_scalar_halo2_plane_share_of_layers:
+		return (1.0f - fog->layers_fraction) * fog->plane_amount;
+	case _shader_scalar_halo2_second_layer_amount:
+		return fog->second_layer_amount;
+	case _shader_scalar_halo2_first_layer_priority:
+		return fog->first_layer_priority;
+	case _shader_scalar_halo2_second_layer_uncovered:
+		return (1.0f - fog->first_layer_priority) * fog->second_layer_amount;
+	case _shader_scalar_halo2_first_layer_covering:
+		return fog->first_layer_priority * fog->first_layer_amount;
+	case _shader_scalar_halo2_third_layer_amount:
+		return fog->third_layer_amount;
+	case _shader_scalar_halo2_plane_viewer_depth:
+		return fog->plane_viewer_depth;
+	case _shader_scalar_halo2_fog_sheet_offset:
+		/* the sheets' start in units of their depth, negative */
+		if (fog->sheets_tag_index != NONE && fog->sheet_end_distance > fog->sheet_start_distance)
+			return 0.0f - (1.0f / (fog->sheet_end_distance - fog->sheet_start_distance)) * fog->sheet_start_distance;
+		return 0.0f;
 	case _shader_scalar_halo2_one:
 	case _shader_scalar_halo2_second_one:
 	/* K: 1 without g_shader_input_context (no object) */
@@ -645,8 +688,8 @@ static float shaders_halo2_input_scalar(
 		/* K shader_pass_set (@retail 0x1bbf0): the material's */
 		return shader->primary_light_scale;
 	default:
-		/* the zeros, and for now the light's (shadow opacity), the
-		frame's (layers, planes), fog sheets and screen effects */
+		/* the zeros, and for now the light's (shadow opacity), a biped's
+		transparency and the screen effects */
 		return 0.0f;
 	}
 }
@@ -684,8 +727,7 @@ static real shaders_halo2_pin_unit(
 }
 
 /* K shader_external_vector_get (shader_external_vector.cpp @retail 0x33980),
-without the projected light, the fog (the frame's layers and planes stay
-black until fog comes) and the HUD's inputs */
+without the projected light and the HUD's inputs */
 static void shaders_halo2_input_vector(
 	struct material_shader_halo2 const *shader,
 	long key,
@@ -752,14 +794,59 @@ static void shaders_halo2_input_vector(
 		scale = shader->ambient_light_boost + 1.0f;
 		pinned = TRUE;
 		break;
+	/* K: the two repeat the unscaled fog colors below */
+	case _shader_vector_halo2_first_layer_color:
+	case _shader_vector_halo2_fog_first_layer:
+		vector = shaders_halo2_fog.first_layer_color;
+		break;
+	case _shader_vector_halo2_plane_color:
+	case _shader_vector_halo2_fog_plane:
+		vector = shaders_halo2_fog.plane_color;
+		break;
+	case _shader_vector_halo2_fog_second_layer:
+		vector = shaders_halo2_fog.second_layer_color;
+		break;
+	case _shader_vector_halo2_fog_third_layer:
+		vector = shaders_halo2_fog.third_layer_color;
+		break;
+	/* each fog color weighted by its amount */
+	case _shader_vector_halo2_fog_first_layer_scaled:
+		vector = shaders_halo2_fog.first_layer_color;
+		scale = shaders_halo2_fog.first_layer_amount;
+		break;
+	case _shader_vector_halo2_fog_second_layer_scaled:
+		vector = shaders_halo2_fog.second_layer_color;
+		scale = shaders_halo2_fog.second_layer_amount;
+		break;
+	case _shader_vector_halo2_fog_third_layer_scaled:
+		vector = shaders_halo2_fog.third_layer_color;
+		scale = shaders_halo2_fog.third_layer_amount;
+		break;
+	case _shader_vector_halo2_fog_plane_scaled:
+		vector = shaders_halo2_fog.plane_color;
+		scale = shaders_halo2_fog.plane_amount;
+		break;
+	case _shader_vector_halo2_fog_sheet_direction:
+		/* K: the reversed view direction over the sheets' depth range */
+		if (shaders_halo2_fog.sheets_tag_index != NONE &&
+			shaders_halo2_fog.sheet_end_distance > shaders_halo2_fog.sheet_start_distance)
+		{
+			vector = shaders_halo2_context.camera_forward;
+			scale = -1.0f / (shaders_halo2_fog.sheet_end_distance - shaders_halo2_fog.sheet_start_distance);
+		}
+		else
+		{
+			vector = black;
+		}
+		break;
 	default:
-		/* the fog's, the projected light's and the HUD's: black for now */
+		/* the projected light's and the HUD's: black for now */
 		vector = black;
 		break;
 	}
-	out[0] = pinned ? shaders_halo2_pin_unit(vector[0] * scale) : vector[0];
-	out[1] = pinned ? shaders_halo2_pin_unit(vector[1] * scale) : vector[1];
-	out[2] = pinned ? shaders_halo2_pin_unit(vector[2] * scale) : vector[2];
+	out[0] = pinned ? shaders_halo2_pin_unit(vector[0] * scale) : vector[0] * scale;
+	out[1] = pinned ? shaders_halo2_pin_unit(vector[1] * scale) : vector[1] * scale;
+	out[2] = pinned ? shaders_halo2_pin_unit(vector[2] * scale) : vector[2] * scale;
 }
 
 void shaders_halo2_lighting_set(
@@ -768,6 +855,12 @@ void shaders_halo2_lighting_set(
 	shaders_halo2_context.has_lighting = lighting != NULL;
 	if (lighting)
 		shaders_halo2_context.lighting = *lighting;
+}
+
+void shaders_halo2_fog_set(
+	struct fog_state_halo2 const *fog)
+{
+	shaders_halo2_fog = *fog;
 }
 
 void shaders_halo2_camera_forward_set(

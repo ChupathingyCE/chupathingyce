@@ -230,6 +230,10 @@ extern struct main_halo2_storage main_halo2_storage;
 /* ---------- prototypes/MAIN_HALO2_STORAGE.C */
 
 void main_halo2_random_initialize(void);
+/* K g_random_seeds->deterministic_seed (a seed that is never NULL), and K
+_random (real_math_types.h): the seed stepped, its high 16 bits */
+unsigned int *main_halo2_deterministic_seed(void);
+unsigned int main_halo2_random(unsigned int *seed);
 void main_halo2_players_allocate_state(void);
 void main_halo2_player_control_allocate_globals(void);
 void main_halo2_player_hint_state_initialize(void);

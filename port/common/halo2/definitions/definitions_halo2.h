@@ -36,6 +36,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound_definitions_halo2.h"
 #include "hs_definitions_halo2.h"
 #include "ai_definitions_halo2.h"
+#include "ui_definitions_halo2.h"
+#include "hud_definitions_halo2.h"
+#include "text_definitions_halo2.h"
 
 /* ---------- macros */
 

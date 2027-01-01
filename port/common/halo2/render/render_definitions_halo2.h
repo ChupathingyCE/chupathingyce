@@ -482,7 +482,8 @@ struct structure_bsp_render_halo2
 	struct tag_block_halo2 collision_bsp; /* one collision_bsp_halo2 (K bsp) */
 	unsigned char unknown1c[0x5C - 0x1C];
 	struct tag_block_halo2 portals; /* structure_portal_halo2 */
-	unsigned char unknown64[0x9C - 0x64];
+	struct tag_block_halo2 fog_planes; /* bsp_fog_plane_halo2 */
+	unsigned char unknown6c[0x9C - 0x6C];
 	struct tag_block_halo2 clusters; /* level_cluster_halo2 */
 	struct tag_block_halo2 materials; /* material_shader_reference_halo2 */
 	struct tag_block_halo2 sky_clusters;
@@ -493,6 +494,7 @@ struct structure_bsp_render_halo2
 };
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, collision_bsp, 0x14);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, portals, 0x5C);
+HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, fog_planes, 0x64);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, clusters, 0x9C);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, materials, 0xA4);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, instance_definitions, 0x138);
@@ -940,10 +942,30 @@ HALO2_CHECK_SIZE(struct shader_combiner_block_halo2, 6);
 read so far */
 enum
 {
+	_shader_scalar_halo2_plane_amount = 3,
+	_shader_scalar_halo2_layers_fraction = 4,
+	_shader_scalar_halo2_first_layer_amount = 10,
 	_shader_scalar_halo2_one = 12,
+	_shader_scalar_halo2_first_layer_share = 18,
+	_shader_scalar_halo2_plane_amount_at_viewer = 19,
+	_shader_scalar_halo2_plane_amount_left = 20,
 	_shader_scalar_halo2_primary_light_scale = 21,
 	_shader_scalar_halo2_second_one = 22,
 	_shader_scalar_halo2_object_brightness = 23,
+	_shader_scalar_halo2_first_layer_amount_again = 24,
+	_shader_scalar_halo2_layers_fraction_again = 25,
+	_shader_scalar_halo2_plane_share_of_layers = 26,
+	_shader_scalar_halo2_first_layer_share_again = 27,
+	_shader_scalar_halo2_second_layer_amount = 28,
+	_shader_scalar_halo2_first_layer_priority = 29,
+	_shader_scalar_halo2_second_layer_uncovered = 30,
+	_shader_scalar_halo2_first_layer_covering = 31,
+	_shader_scalar_halo2_third_layer_amount = 32,
+	_shader_scalar_halo2_plane_amount_again = 33,
+	_shader_scalar_halo2_plane_viewer_depth = 34,
+	_shader_scalar_halo2_plane_amount_left_again = 35,
+	_shader_scalar_halo2_plane_amount_at_viewer_again = 36,
+	_shader_scalar_halo2_fog_sheet_offset = 39,
 	_shader_scalar_halo2_hud_opacity = 40,
 };
 
@@ -958,11 +980,22 @@ enum
 	_shader_vector_halo2_primary_color = 15,
 	_shader_vector_halo2_secondary_direction = 16,
 	_shader_vector_halo2_secondary_color = 17,
+	_shader_vector_halo2_first_layer_color = 18,
+	_shader_vector_halo2_plane_color = 19,
 	_shader_vector_halo2_tint_2 = 21,
 	_shader_vector_halo2_tint_3 = 22,
 	_shader_vector_halo2_scaled_primary_color = 23,
 	_shader_vector_halo2_boosted_ambient_color = 24,
+	_shader_vector_halo2_fog_first_layer = 25,
+	_shader_vector_halo2_fog_first_layer_scaled = 26,
+	_shader_vector_halo2_fog_second_layer = 27,
+	_shader_vector_halo2_fog_second_layer_scaled = 28,
+	_shader_vector_halo2_fog_third_layer = 29,
+	_shader_vector_halo2_fog_third_layer_scaled = 30,
+	_shader_vector_halo2_fog_plane = 31,
+	_shader_vector_halo2_fog_plane_scaled = 32,
 	_shader_vector_halo2_half_scaled_primary_color = 35,
+	_shader_vector_halo2_fog_sheet_direction = 41,
 };
 
 /* K s_lighting_record (object_drawing_state.h): an object's light */
@@ -1078,12 +1111,270 @@ struct sky_halo2
 	unsigned char unknown11[3];
 	real scale;
 	real camera_position_scale; /* how much of the camera's movement the sky follows */
-	unsigned char unknown1c[0x80 - 0x1C];
-	real yaw; /* radians about the vertical */
+	unsigned char unknown1c[0x34 - 0x1C];
+	/* K s_sky_tag (scenario_skies.h): the fog and the screen's gamma */
+	real ambient_color[3];
+	unsigned char unknown40[4];
+	real fog_blend_distance; /* capped at 10; nonpositive: the default */
+	struct tag_block_halo2 first_distance_layer; /* sky_fog_base_layer_halo2, the first used */
+	struct tag_block_halo2 second_distance_layer;
+	struct tag_block_halo2 color_layer;
+	struct tag_block_halo2 fog_sheets; /* fog_sheet_settings_halo2 */
+	real gamma_weight; /* nonpositive: no gamma or bloom */
+	real brightness_threshold;
+	real bloom_strength;
+	real gamma; /* 0 counts as 1 */
+	struct tag_block_halo2 lights; /* sky_light_halo2 */
+	real yaw; /* radians about the vertical (K heading) */
+	unsigned char unknown84[0xA0 - 0x84];
+	real clear_color[3];
 };
-HALO2_CHECK_SIZE(struct sky_halo2, 0x84);
+HALO2_CHECK_SIZE(struct sky_halo2, 0xAC);
 HALO2_CHECK_OFFSET(struct sky_halo2, scale, 0x14);
+HALO2_CHECK_OFFSET(struct sky_halo2, ambient_color, 0x34);
+HALO2_CHECK_OFFSET(struct sky_halo2, fog_blend_distance, 0x44);
+HALO2_CHECK_OFFSET(struct sky_halo2, first_distance_layer, 0x48);
+HALO2_CHECK_OFFSET(struct sky_halo2, fog_sheets, 0x60);
+HALO2_CHECK_OFFSET(struct sky_halo2, gamma_weight, 0x68);
+HALO2_CHECK_OFFSET(struct sky_halo2, lights, 0x78);
 HALO2_CHECK_OFFSET(struct sky_halo2, yaw, 0x80);
+HALO2_CHECK_OFFSET(struct sky_halo2, clear_color, 0xA0);
+
+/* ---------- structures: fog (K fog_records.h, fog_state.h, scenario_skies.h,
+cluster_sky_fog.cpp, structure_geometry.h) */
+
+/* K s_fog_sheet_settings */
+struct fog_sheet_settings_halo2
+{
+	real color[3];
+	real secondary_color[3];
+	real minimum_amount;
+	real maximum_amount;
+	real start_distance;
+	real end_distance;
+	unsigned char unknown28[0x4C - 0x28];
+	long tag_index;
+};
+HALO2_CHECK_SIZE(struct fog_sheet_settings_halo2, 0x50);
+
+/* K s_fog_entry_ramp_link */
+struct fog_ramp_link_halo2
+{
+	unsigned char unknown00[0xC];
+	short fog_entry_index;
+	short interpolator_index;
+};
+HALO2_CHECK_SIZE(struct fog_ramp_link_halo2, 0x10);
+
+/* K s_fog_entry: a scenario's fog (scenario+0x340), named by clusters */
+struct fog_entry_halo2
+{
+	unsigned char unknown00[4];
+	real first_layer_color[3];
+	real blend_distance;
+	unsigned char unknown14[4];
+	real first_layer_amount;
+	real first_layer_start;
+	real first_layer_end;
+	real second_layer_color[3];
+	unsigned char unknown30[4];
+	real second_layer_amount;
+	real second_layer_start;
+	real second_layer_end;
+	unsigned char unknown40[4];
+	real plane_blend_color[3];
+	real plane_blend_amount;
+	real plane_blend_weight;
+	real plane_blend_offset;
+	unsigned char unknown5c[0x88 - 0x5C];
+	struct fog_sheet_settings_halo2 sheets;
+	struct tag_block_halo2 ramp_links; /* fog_ramp_link_halo2 */
+	real gamma_weight;
+	real brightness_threshold;
+	real bloom_strength;
+	real gamma;
+	unsigned short flags;
+	unsigned char unknownf2[2];
+};
+HALO2_CHECK_SIZE(struct fog_entry_halo2, 0xF4);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, first_layer_amount, 0x18);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, second_layer_color, 0x24);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, plane_blend_color, 0x44);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, plane_blend_offset, 0x58);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, sheets, 0x88);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, ramp_links, 0xD8);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, gamma_weight, 0xE0);
+HALO2_CHECK_OFFSET(struct fog_entry_halo2, flags, 0xF0);
+
+/* K s_planar_fog_entry (scenario+0x348) */
+struct planar_fog_entry_halo2
+{
+	unsigned char unknown00[8];
+	long tag_index;
+	short material_type;
+	unsigned char unknown0e[2];
+};
+HALO2_CHECK_SIZE(struct planar_fog_entry_halo2, 0x10);
+
+/* K s_plane_fog_sheets */
+struct plane_fog_sheets_halo2
+{
+	real color[3];
+	real secondary_color[3];
+	real minimum_amount;
+	real maximum_amount;
+	real start_distance;
+	real end_distance;
+	real depth_threshold;
+	unsigned char unknown2c[4];
+	long tag_index;
+};
+HALO2_CHECK_SIZE(struct plane_fog_sheets_halo2, 0x34);
+
+/* K s_plane_fog_definition: a plane fog tag */
+struct plane_fog_definition_halo2
+{
+	unsigned short flags;
+	unsigned char unknown02[0xC - 2];
+	real amount;
+	real full_distance;
+	real full_depth;
+	real fade_start_distance;
+	real fade_end_distance;
+	real height_offset_scale;
+	real color[3];
+	struct tag_block_halo2 sheets; /* plane_fog_sheets_halo2 */
+};
+HALO2_CHECK_OFFSET(struct plane_fog_definition_halo2, amount, 0xC);
+HALO2_CHECK_OFFSET(struct plane_fog_definition_halo2, color, 0x24);
+HALO2_CHECK_OFFSET(struct plane_fog_definition_halo2, sheets, 0x30);
+
+/* K s_bsp_fog_plane (structure+0x64) */
+struct bsp_fog_plane_halo2
+{
+	short planar_fog_index;
+	short material_type;
+	real plane[4];
+	unsigned char unknown14[4];
+};
+HALO2_CHECK_SIZE(struct bsp_fog_plane_halo2, 0x18);
+
+/* K s_fog_direction_sample (cluster_sky_fog.cpp) */
+struct sky_fog_direction_sample_halo2
+{
+	real color[3];
+	real intensity;
+	real start_distance;
+	real end_distance;
+	real angle_start;
+	real angle_end;
+	real weights[3];
+};
+HALO2_CHECK_SIZE(struct sky_fog_direction_sample_halo2, 0x2C);
+
+/* K s_fog_base_layer */
+struct sky_fog_base_layer_halo2
+{
+	real color[3];
+	real intensity;
+	real start_distance;
+	real end_distance;
+};
+HALO2_CHECK_SIZE(struct sky_fog_base_layer_halo2, 0x18);
+
+/* K s_sky_light */
+struct sky_light_halo2
+{
+	real direction[3];
+	real heading;
+	real elevation;
+	unsigned char unknown14[4];
+	long lens_flare_index;
+	struct tag_block_halo2 samples[2]; /* sky_fog_direction_sample_halo2: toward, opposite */
+	struct tag_block_halo2 powers;
+};
+HALO2_CHECK_SIZE(struct sky_light_halo2, 0x34);
+HALO2_CHECK_OFFSET(struct sky_light_halo2, samples, 0x1C);
+
+/* K e_fog_mode */
+enum fog_mode_halo2
+{
+	_fog_mode_halo2_none = 0,
+	_fog_mode_halo2_layers = 1,
+	_fog_mode_halo2_flat = 2,
+	_fog_mode_halo2_plane = 3,
+	_fog_mode_halo2_plane_as_first_layer = 4,
+	_fog_mode_halo2_plane_as_second_layer = 5,
+};
+
+/* K s_fog_state (fog_state.h): a view's fog */
+struct fog_state_halo2
+{
+	long fog_mode;
+	real background_color[3];
+	unsigned char is_sky_visible;
+	unsigned char covers_sky;
+	unsigned char unknown12[2];
+	real far_clip_distance;
+	unsigned char has_far_clip;
+	unsigned char unknown19[3];
+	real first_layer_color[3];
+	real first_layer_amount;
+	real first_layer_start;
+	real first_layer_end;
+	real second_layer_color[3];
+	real second_layer_amount;
+	real second_layer_start;
+	real second_layer_end;
+	real third_layer_color[3];
+	real third_layer_amount;
+	real flat_color[3];
+	real flat_amount;
+	long sheets_tag_index;
+	real sheet_color[3];
+	real secondary_sheet_color[3];
+	real minimum_sheet_amount;
+	real maximum_sheet_amount;
+	real sheet_start_distance;
+	real sheet_end_distance;
+	unsigned char draws_sheets_early;
+	unsigned char unknown99[3];
+	long plane_tag_index;
+	real plane_color[3];
+	real plane_amount;
+	real plane_full_distance;
+	real plane_full_depth;
+	real fade_start_distance;
+	real fade_end_distance;
+	unsigned char uses_fallback_fade;
+	unsigned char unknownc1[3];
+	real height_offset_scale;
+	real plane_blend_color[3];
+	real plane_blend_amount;
+	real plane_blend_offset;
+	real plane_blend_weight;
+	real gamma_weight;
+	real brightness_threshold;
+	real bloom_strength;
+	real target_gamma;
+	unsigned long flags;
+	real plane[4];
+	unsigned char has_plane;
+	unsigned char unknown105[3];
+	real plane_distance;
+	real plane_viewer_depth;
+	real plane_start_distance;
+	unsigned char draws_layers_with_plane;
+	unsigned char unknown115[3];
+	real layers_fraction;
+	real first_layer_priority;
+};
+HALO2_CHECK_SIZE(struct fog_state_halo2, 0x120);
+HALO2_CHECK_OFFSET(struct fog_state_halo2, sheets_tag_index, 0x6C);
+HALO2_CHECK_OFFSET(struct fog_state_halo2, plane_color, 0xA0);
+HALO2_CHECK_OFFSET(struct fog_state_halo2, gamma_weight, 0xE0);
+HALO2_CHECK_OFFSET(struct fog_state_halo2, plane_viewer_depth, 0x10C);
+HALO2_CHECK_OFFSET(struct fog_state_halo2, layers_fraction, 0x118);
 
 #endif
 

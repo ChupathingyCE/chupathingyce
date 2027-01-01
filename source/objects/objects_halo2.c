@@ -25,6 +25,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/physics/physics_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
+#include "items/weapons_halo2.h"
+#include "objects/damage_halo2.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -479,6 +481,8 @@ long object_halo2_new(
 		object_halo2_free(result);
 		return NONE;
 	}
+	/* K object_set_vitality_limits, before the bounds */
+	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
 	/* K object_physics_add_to_world (object_transforms.cpp @retail 0xb8890):
@@ -652,6 +656,177 @@ void object_halo2_add_to_clusters(
 		object_halo2_make_inactive(object_index);
 	if (unplaced && header->cluster_index != NONE)
 		physlib_halo2_object_attach(object_index);
+}
+
+/* K object_remove_from_clusters (object_attachment.cpp): the object
+inactive and out of its clusters; the header keeps its cluster, so a root
+can become active again (the partitions' links come with them) */
+void object_halo2_remove_from_clusters(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+	struct object_halo2 *object = object_halo2_get(object_index);
+
+	if (!header || !object)
+		return;
+	object_halo2_make_inactive(object_index);
+	object->object_flags &= ~(1UL << _object_halo2_in_clusters_bit);
+	header->flags &= ~OBJECT_HALO2_HEADER_IN_CLUSTERS;
+}
+
+/* K object_link_to_parent_node (object_attachment.cpp @retail 0xb93b0) at
+the parent's first node: refused for a child with a parent or a sibling,
+or one that would be its own ancestor; back in the world if it was out of
+it, then inactive, out of its clusters and out of physics, at the head of
+the parent's children, woken with the parent. (Markers and node matrices
+come with the animations: the child sits at its parent's origin) */
+void object_halo2_attach(
+	long parent_index,
+	long child_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(child_index);
+	struct object_halo2 *child = object_halo2_get(child_index);
+	struct object_halo2 *parent = object_halo2_get(parent_index);
+	long ancestor;
+
+	if (!header || !child || !parent || child->parent_index != NONE || child->next_sibling_index != NONE)
+		return;
+	for (ancestor = parent_index; ancestor != NONE; ancestor = object_halo2_get(ancestor)->parent_index)
+	{
+		if (ancestor == child_index)
+			return;
+	}
+	child->object_flags &= ~(1UL << _object_halo2_removed_from_world_bit);
+	object_halo2_remove_from_clusters(child_index);
+	if (child->physics_component_index != NONE)
+		physlib_halo2_object_detach(child_index);
+	child->rigid_body_flags &= ~(1U << _object_halo2_physics_active_bit);
+	child->parent_index = parent_index;
+	child->attached_node_index = 0;
+	child->next_sibling_index = parent->first_child_index;
+	parent->first_child_index = child_index;
+	header->flags |= OBJECT_HALO2_HEADER_HAS_PARENT;
+	child->leaf_index = NONE;
+	child->cluster_index = NONE;
+	child->position.x = child->position.y = child->position.z = 0.0f;
+	child->forward.i = 1.0f;
+	child->forward.j = child->forward.k = 0.0f;
+	child->up.i = child->up.j = 0.0f;
+	child->up.k = 1.0f;
+	child->linear_velocity.i = child->linear_velocity.j = child->linear_velocity.k = 0.0f;
+	child->angular_velocity = child->linear_velocity;
+	object_halo2_wake(parent_index);
+	object_halo2_wake(child_index);
+}
+
+/* K object_unlink_from_parent (@retail 0xb9890) */
+static void object_halo2_unlink_from_parent(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+	struct object_halo2 *object = object_halo2_get(object_index);
+	long *link;
+
+	if (!object || object->parent_index == NONE)
+		return;
+	for (link = &object_halo2_get(object->parent_index)->first_child_index; *link != NONE;
+		link = &object_halo2_get(*link)->next_sibling_index)
+	{
+		if (*link == object_index)
+		{
+			*link = object->next_sibling_index;
+			break;
+		}
+	}
+	object->next_sibling_index = NONE;
+	header->flags &= ~OBJECT_HALO2_HEADER_HAS_PARENT;
+	object->parent_index = NONE;
+	object->attached_node_index = NONE;
+}
+
+/* K object_detach_from_parent (object_attachment.cpp @retail 0xb9a90): at
+its parent's place in the world, back in its clusters and physics, with
+the parent's velocities, active and awake */
+void object_halo2_detach(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct object_halo2 const *parent;
+	real_point3d position;
+
+	if (!object || object->parent_index == NONE)
+		return;
+	object_halo2_world_position(object->parent_index, &position);
+	parent = object_halo2_get(object->parent_index);
+	object->forward = parent->forward;
+	object->up = parent->up;
+	object->linear_velocity = parent->linear_velocity;
+	object->angular_velocity = parent->angular_velocity;
+	object_halo2_unlink_from_parent(object_index);
+	object->position = position;
+	object->rigid_body_flags |= 1U << _object_halo2_physics_active_bit;
+	if (objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
+		object_halo2_add_to_clusters(object_index);
+	object_halo2_make_active(object_index);
+	object_halo2_wake(object_index);
+}
+
+/* K object_request_deletion (object_deletion.cpp @retail 0xb8540): marked
+for the end of the tick. (The lights, scenario name, map item, garbage and
+carrier lists and the network entity come with them) */
+void object_halo2_request_deletion(
+	long object_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(object_index);
+
+	if (header)
+		header->flags |= OBJECT_HALO2_HEADER_PENDING_DELETION;
+}
+
+/* the root's position (K object_get_world_position, until the nodes) */
+void object_halo2_world_position(
+	long object_index,
+	real_point3d *position)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+
+	while (object && object->parent_index != NONE)
+		object = object_halo2_get(object->parent_index);
+	if (object)
+		*position = object->position;
+}
+
+/* K object_free_with_children (object_attachment.cpp @retail 0xb8460):
+unlinked and out of the world, its children first, its physics, then the
+type's removal and the free. (Widgets, attachments and the type's remove
+callbacks come with them) */
+static void object_halo2_free_with_children(
+	long object_index,
+	boolean detach)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	long child;
+
+	if (!object)
+		return;
+	if (detach)
+	{
+		if (object->parent_index != NONE)
+			object_halo2_unlink_from_parent(object_index);
+		object_halo2_remove_from_clusters(object_index);
+	}
+	child = object->first_child_index;
+	while (child != NONE)
+	{
+		long next = object_halo2_get(child)->next_sibling_index;
+
+		object_halo2_free_with_children(child, FALSE);
+		child = next;
+	}
+	object = object_halo2_get(object_index);
+	if (object->physics_component_index != NONE)
+		physlib_halo2_object_detach(object_index);
+	object_halo2_free(object_index);
 }
 
 /* K objects_enter_structure_bsp (@retail 0xb6bb0): root objects still in
@@ -830,11 +1005,13 @@ void objects_halo2_update_after_physics(
 		if ((header->flags & OBJECT_HALO2_HEADER_LATE_UPDATE) && !(header->flags & OBJECT_HALO2_HEADER_DEFERRED))
 			object_halo2_update_after_physics(index);
 	}
+	weapons_halo2_fire_pending_shots();
 	objects_halo2_globals.object_globals[3] = 0;
 }
 
 /* K objects_finish_tick (@retail 0xb7150): the deferred objects' first
-updates. (Pending deletion and garbage come with them) */
+updates, the pending shots, the objects marked for deletion freed. (The
+garbage collection comes with it) */
 void objects_halo2_finish_tick(
 	void)
 {
@@ -856,6 +1033,17 @@ void objects_halo2_finish_tick(
 			if (header->flags & OBJECT_HALO2_HEADER_LATE_UPDATE)
 				object_halo2_update_after_physics(index);
 		}
+	}
+	/* the pending shots fire while the objects marked for deletion still
+	exist; then those are freed with their children */
+	weapons_halo2_fire_pending_shots();
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(index);
+
+		if (header->flags & OBJECT_HALO2_HEADER_PENDING_DELETION)
+			object_halo2_free_with_children(index, TRUE);
 	}
 	objects_halo2_globals.object_globals[3] = 0;
 }
