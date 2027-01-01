@@ -137,6 +137,11 @@ static struct
 	long height;
 	long glyphs_cached;
 	long quads_drawn;
+	/* K render_state_set_blend_mode's mode for the quads that follow */
+	long blend_mode;
+	/* (ours) a white texture for the untextured fills (K
+	interface_rectangle_fill) */
+	D3DTexture *white;
 } interface_quads_halo2_globals;
 
 /* ---------- private code */
@@ -322,9 +327,18 @@ static void interface_quads_halo2_set_material(
 	D3DDevice_SetRenderState(D3DRS_ZENABLE, 0);
 	D3DDevice_SetRenderState(D3DRS_ZBIAS, 0);
 	D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
-	/* K render_state_set_blend_mode(_blend_mode_alpha) */
-	D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-	D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	/* K render_state_set_blend_mode (@retail 0x142f0): _blend_mode_alpha,
+	or _blend_mode_multiply (the source times what is there) */
+	if (interface_quads_halo2_globals.blend_mode == _interface_blend_halo2_multiply)
+	{
+		D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_DESTCOLOR);
+		D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ZERO);
+	}
+	else
+	{
+		D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+		D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	}
 	D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
 	/* from pixels to the view (no offset), and the texture coordinates' scale */
 	memset(transform, 0, sizeof(transform));
@@ -484,6 +498,24 @@ boolean interface_quads_halo2_initialize(
 		interface_quads_halo2_dispose();
 		return FALSE;
 	}
+	if (D3DDevice_CreateTexture(4, 4, 1, 0, D3DFMT_LIN_A4R4G4B4, 0, &interface_quads_halo2_globals.white) >= 0 &&
+		interface_quads_halo2_globals.white)
+	{
+		D3DLOCKED_RECT locked;
+		long y, x;
+
+		memset(&locked, 0, sizeof(locked));
+		D3DTexture_LockRect(interface_quads_halo2_globals.white, 0, &locked, NULL, 0);
+		if (locked.pBits)
+		{
+			for (y = 0; y < 4; y++)
+			{
+				for (x = 0; x < 4; x++)
+					*(unsigned short *)((unsigned char *)locked.pBits + y * locked.Pitch + x * 2) = 0xFFFF;
+			}
+		}
+		D3DTexture_UnlockRect(interface_quads_halo2_globals.white, 0);
+	}
 	for (slot = 0; slot < GLYPH_CACHE_HALO2_ENTRY_COUNT; slot++)
 		interface_quads_halo2_clear(slot);
 	interface_quads_halo2_globals.x = 1;
@@ -497,6 +529,8 @@ void interface_quads_halo2_dispose(
 {
 	if (interface_quads_halo2_globals.texture)
 		D3DResource_Release((D3DResource *)interface_quads_halo2_globals.texture);
+	if (interface_quads_halo2_globals.white)
+		D3DResource_Release((D3DResource *)interface_quads_halo2_globals.white);
 	if (interface_quads_halo2_globals.vertex_shader)
 		D3DDevice_DeleteVertexShader(interface_quads_halo2_globals.vertex_shader);
 	memset(&interface_quads_halo2_globals, 0, sizeof(interface_quads_halo2_globals));
@@ -584,6 +618,27 @@ void interface_quads_halo2_draw_bitmap(
 	}
 	interface_quads_halo2_set_material(texture, NULL);
 	interface_quads_halo2_draw_corners(vertices);
+}
+
+/* K render_state_set_blend_mode for the quads that follow */
+void interface_quads_halo2_set_blend_mode(
+	long mode)
+{
+	interface_quads_halo2_globals.blend_mode = mode;
+}
+
+/* K interface_rectangle_fill: four corners in pixels, clockwise from the top
+left, in one color (ours: the quad material over a white texture) */
+void interface_quads_halo2_fill(
+	real const corners[4][2],
+	unsigned long argb)
+{
+	static real const coordinates[4][2] = { { 0.0f, 0.0f }, { 4.0f, 0.0f }, { 4.0f, 4.0f }, { 0.0f, 4.0f } };
+
+	if (!interface_quads_halo2_globals.white)
+		return;
+	interface_quads_halo2_draw_bitmap((struct D3DBaseTexture *)interface_quads_halo2_globals.white, corners, coordinates,
+		argb);
 }
 
 void interface_quads_halo2_statistics(
