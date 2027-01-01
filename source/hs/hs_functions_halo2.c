@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "hs/hs_runtime_halo2.h"
 #include "hs/cinematics_halo2.h"
+#include "sound/sound_halo2.h"
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -657,6 +658,241 @@ static void hs_halo2_evaluate_cutscene_skip_placement(
 	}
 }
 
+/* ---------- private code: the sounds (K hs_game_evaluators.cpp) */
+
+/* K k_script_ticks_per_second */
+#define HS_HALO2_SCRIPT_TICKS_PER_SECOND 30.0f
+
+/* K hs_sound_request_first_chunk (@retail 0x2a9d70) [595]: sound_preload */
+static void hs_halo2_evaluate_sound_preload(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		sound_halo2_request_first_chunk(arguments[0].long_integer);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_sound_play_impulse (@retail 0x2a9e00) [597]: sound_impulse_start,
+the sound once on the object (or nowhere) at the scale */
+static void hs_halo2_evaluate_sound_play_impulse(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		sound_halo2_impulse_play(arguments[0].long_integer, arguments[1].long_integer, arguments[2].real, 0.0f, 0.0f, NONE);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_sound_play_with_gains (@retail 0x2a9e60) [598]: the gains in
+decibels, which playback ignores as K's */
+static void hs_halo2_evaluate_sound_play_with_gains(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		real second = sound_halo2_gain_to_decibels(arguments[4].real);
+		real first = sound_halo2_gain_to_decibels(arguments[3].real);
+
+		sound_halo2_impulse_play(arguments[0].long_integer, arguments[1].long_integer, arguments[2].real, first, second, NONE);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_sound_play_labeled_impulse (@retail 0x2a9ed0) [599] */
+static void hs_halo2_evaluate_sound_play_labeled(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		sound_halo2_impulse_play(arguments[0].long_integer, arguments[1].long_integer, arguments[2].real, 0.0f, 0.0f,
+			arguments[3].long_integer);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_sound_time_left (@retail 0x2a9f30) [600]: thirtieths of a second */
+static void hs_halo2_evaluate_sound_time_left(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+		hs_halo2_thread_return_value(thread_index, sound_halo2_impulse_tag_time_left(arguments[0].long_integer));
+}
+
+/* K hs_sound_interval_remaining (@retail 0x2a9f70) [601]: the ticks left
+of the script's own length, in script ticks */
+static void hs_halo2_evaluate_sound_interval_remaining(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		struct main_halo2_game_time *game_time = main_halo2_game_time();
+		long ticks = sound_halo2_impulse_remaining_ticks(arguments[0].long_integer, arguments[1].long_integer);
+		real seconds_per_tick = game_time ? game_time->seconds_per_tick : 1.0f / 30.0f;
+
+		hs_halo2_thread_return_value(thread_index, (long)floor((real)ticks * seconds_per_tick *
+			HS_HALO2_SCRIPT_TICKS_PER_SECOND + 0.5f));
+	}
+}
+
+/* K hs_sound_permutation_time_left (@retail 0x2a9fe0) [602] */
+static void hs_halo2_evaluate_sound_permutation_time_left(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+		hs_halo2_thread_return_value(thread_index, sound_halo2_impulse_permutation_time_left(arguments[0].long_integer));
+}
+
+/* K hs_sound_end_tagged (@retail 0x2aa020) [603]: sound_impulse_stop */
+static void hs_halo2_evaluate_sound_end_tagged(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		sound_halo2_impulse_fade_and_release(arguments[0].long_integer);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_looping_sound_start (@retail 0x2aa0f0) [606]: looping_sound_start */
+static void hs_halo2_evaluate_looping_sound_start(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		looping_sounds_halo2_start_by_tag(arguments[0].long_integer, arguments[1].long_integer, arguments[2].real);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_looping_sound_request_normal_loop_end (@retail 0x2aa140) [607]:
+looping_sound_stop */
+static void hs_halo2_evaluate_looping_sound_stop(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		looping_sounds_halo2_stop_by_tag(arguments[0].long_integer, FALSE);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_looping_sound_stop_quickly (@retail 0x2aa180) [608]: looping_sound_fadeout */
+static void hs_halo2_evaluate_looping_sound_stop_quickly(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		looping_sounds_halo2_stop_by_tag(arguments[0].long_integer, TRUE);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K sound_classes_fade_script_ticks: the time in script ticks */
+static void hs_halo2_sound_classes_fade(
+	unsigned long name_address,
+	real target_decibels,
+	short ticks)
+{
+	char const *name = xbox_pointer((unsigned int)name_address);
+
+	sound_halo2_classes_fade_by_name(name ? name : "", target_decibels, (real)ticks / HS_HALO2_SCRIPT_TICKS_PER_SECOND);
+}
+
+/* K hs_sound_class_fade_gain (@retail 0x2aa2c0) [615]: sound_class_set_gain,
+a linear gain */
+static void hs_halo2_evaluate_sound_class_gain(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		hs_halo2_sound_classes_fade(arguments[0].bits, sound_halo2_gain_to_decibels(arguments[1].real), arguments[2].short_integer);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_sound_class_fade_decibels (@retail 0x2aa330) [616] */
+static void hs_halo2_evaluate_sound_class_decibels(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		hs_halo2_sound_classes_fade(arguments[0].bits, arguments[1].real, arguments[2].short_integer);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
+/* K hs_sound_class_set_ducking (@retail 0x2aa3a0) [617] */
+static void hs_halo2_evaluate_sound_class_ducking(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_halo2_value *arguments = hs_halo2_arguments(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		char const *name = xbox_pointer((unsigned int)arguments[0].bits);
+
+		sound_halo2_classes_set_ducking(name ? name : "", arguments[1].boolean);
+		hs_halo2_thread_return_value(thread_index, 0);
+	}
+}
+
 /* ---------- public code */
 
 struct hs_halo2_evaluator_name const hs_halo2_game_evaluators[] =
@@ -692,6 +928,21 @@ struct hs_halo2_evaluator_name const hs_halo2_game_evaluators[] =
 	{ "hs_cutscene_schedule_title", hs_halo2_evaluate_cutscene_schedule_title },
 	{ "hs_cutscene_skip_object_placement", hs_halo2_evaluate_cutscene_skip_placement },
 	{ "hs_cutscene_require_revert_check", hs_halo2_evaluate_cutscene_revert_check },
+	/* the sounds */
+	{ "hs_sound_request_first_chunk", hs_halo2_evaluate_sound_preload },
+	{ "hs_sound_play_impulse", hs_halo2_evaluate_sound_play_impulse },
+	{ "hs_sound_play_with_gains", hs_halo2_evaluate_sound_play_with_gains },
+	{ "hs_sound_play_labeled_impulse", hs_halo2_evaluate_sound_play_labeled },
+	{ "hs_sound_time_left", hs_halo2_evaluate_sound_time_left },
+	{ "hs_sound_interval_remaining", hs_halo2_evaluate_sound_interval_remaining },
+	{ "hs_sound_permutation_time_left", hs_halo2_evaluate_sound_permutation_time_left },
+	{ "hs_sound_end_tagged", hs_halo2_evaluate_sound_end_tagged },
+	{ "hs_looping_sound_start", hs_halo2_evaluate_looping_sound_start },
+	{ "hs_looping_sound_request_normal_loop_end", hs_halo2_evaluate_looping_sound_stop },
+	{ "hs_looping_sound_stop_quickly", hs_halo2_evaluate_looping_sound_stop_quickly },
+	{ "hs_sound_class_fade_gain", hs_halo2_evaluate_sound_class_gain },
+	{ "hs_sound_class_fade_decibels", hs_halo2_evaluate_sound_class_decibels },
+	{ "hs_sound_class_set_ducking", hs_halo2_evaluate_sound_class_ducking },
 };
 
 long const hs_halo2_game_evaluator_count = (long)NUMBEROF(hs_halo2_game_evaluators);

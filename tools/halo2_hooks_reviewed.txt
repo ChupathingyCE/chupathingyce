@@ -880,6 +880,7 @@ source/sound/game_sound.c 55de4d4baf2fe8c8
 source/sound/game_sound.c 89db03f705a49bdf
 source/sound/game_sound.c a238dda7764ba0ff
 source/sound/game_sound.c d32982ac4312fc57
+source/sound/looping_sounds_halo2.c f1dee2d9e1acbff7
 source/sound/sound_cache_halo2.c f1dee2d9e1acbff7
 source/sound/sound_dsound_xbox.c 16ba00977ced8984
 source/sound/sound_dsound_xbox.c 193fe299b6130015
@@ -889,6 +890,7 @@ source/sound/sound_dsound_xbox.c ad6952a78ae10e3e
 source/sound/sound_dsound_xbox.c cbb3877249740ab5
 source/sound/sound_dsound_xbox.c f1dee2d9e1acbff7
 source/sound/sound_halo2.c f1dee2d9e1acbff7
+source/sound/sound_impulse_halo2.c f1dee2d9e1acbff7
 source/sound/sound_manager.c 2686c44f87da6cbe
 source/sound/sound_manager.c 286c548450fb221f
 source/sound/sound_manager.c 4594c045d109a40c
@@ -903,8 +905,10 @@ source/sound/sound_manager.c d7f0fa4ac325e61e
 source/sound/sound_manager.c f1dee2d9e1acbff7
 source/sound/sound_manager.c fb1a6ac53333e62f
 source/sound/sound_mcc_halo2.c f1dee2d9e1acbff7
+source/sound/sound_playback_halo2.c f1dee2d9e1acbff7
 source/sound/sound_preferences.c f1dee2d9e1acbff7
 source/sound/sound_tags_halo2.c f1dee2d9e1acbff7
+source/sound/sound_wma_halo2.c f1dee2d9e1acbff7
 source/structures/cluster_partitions_halo2.c f1dee2d9e1acbff7
 source/structures/structure_render.c 4013f6a28957daf1
 source/structures/structure_visibility.c 8ef5950766f73ec0
