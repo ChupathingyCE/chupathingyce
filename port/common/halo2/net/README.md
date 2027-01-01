@@ -38,7 +38,34 @@ go to our Winsock layer as Halo 1's do.
 ## The interface
 
 `network_halo2.h` is the only header the rest of the engine includes from
-here.
+here. The headless run (source/main/main_halo2.c) starts the session from
+the environment, updates it before each tick and stops it at the end:
+
+- `HALO_H2_NET=host`, or `HALO_H2_NET=join:<address>` (the host's IPv4
+  address); `HALO_H2_NET_NAME` is the player's name;
+- `HALO_H2_NET_LAB=N` (1 to 15) with `HALO_H2_NET_LAB_BASE=<port>` makes
+  the instance lab machine 192.0.2.N (TEST-NET-1). Its sockets bind
+  127.0.0.1 alone, at the base + N * 8 + (the Xbox's port - 1000), and a
+  broadcast goes to each other lab machine. So two instances on one
+  machine are two System Link machines, and nothing leaves 127.0.0.1.
+  Without the lab, the endpoints bind the Xbox's ports (1000, 1001, 1005,
+  1006) on every address.
+
+## What is ours for now
+
+- Kirk's session object (c_network_game_session) isn't ported yet. A small
+  state machine in network_session_halo2.c hosts, joins and leaves with
+  Kirk's messages and roster, in the Xbox's order. The parameters, the
+  election, the host handoff, matchmaking and the simulation's messages
+  come later.
+- The channels (link_connection.cpp, the observer) aren't ported yet. The
+  messages the Xbox sends on a channel (the roster, peer properties,
+  player-add) go through the message gateway for now.
+- The joiner asks to join "the session at this address" (a zero session
+  id) and keeps the id from the host's roster. The Xbox learns the id from
+  the host's broadcast reply, and its session description isn't ported yet.
+- VDP, the Xbox's game-data protocol, is plain UDP here, as on Kirk's PC
+  build. There is no XNet key exchange, so a retail Xbox can't join.
 
 ## Build and test this piece alone
 
@@ -46,4 +73,6 @@ here.
 
 The test compiles this folder's units with a small harness and no other
 game code, and (when `kirk/` is found beside the game tree, or
-`HALO_H2_KIRK` names it) Kirk's encoders as the reference.
+`HALO_H2_KIRK` names it) Kirk's encoders as the reference. With the build
+and the Xbox maps, it also runs two headless instances on Lockout as lab
+machines 1 and 2: one hosts, the other joins and leaves.

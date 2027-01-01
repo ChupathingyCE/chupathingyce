@@ -37,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
 #include "game/game_engine_items_halo2.h"
+#include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -802,6 +803,7 @@ boolean main_halo2_run_from_environment(
 	char const *sound_wav = getenv("HALO_H2_ENGINE_SOUND_WAV");
 	boolean sound = (sound_text && *sound_text && *sound_text != '0') || (sound_wav && *sound_wav);
 	boolean recording = FALSE;
+	boolean networked;
 
 	if (!map_name || !*map_name)
 		return FALSE;
@@ -893,11 +895,25 @@ boolean main_halo2_run_from_environment(
 		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
 			main_halo2_render_frames(strtol(frames_text, NULL, 10));
 	}
+	/* (HALO_H2_NET=host or join:<address>: Halo 2's System Link session
+	beside the game, the ticks in real time; network_halo2.h) */
+	networked = network_halo2_start_from_environment() != 0;
 	for (tick = 0; tick < ticks; tick++)
 	{
 		unsigned long frame_start = system_milliseconds();
 
+		/* K main_loop_frame.cpp: the network's update before the game's tick (network_update_services) */
+		if (networked)
+			network_halo2_update();
 		main_halo2_game_tick();
+		if (networked && !sound)
+		{
+			long milliseconds = 1000 / (main_halo2_time->ticks_per_second > 0 ? main_halo2_time->ticks_per_second : 30);
+			long elapsed = (long)(system_milliseconds() - frame_start);
+
+			if (elapsed < milliseconds)
+				Sleep((unsigned long)(milliseconds - elapsed));
+		}
 		if (sound)
 		{
 			/* K main_loop_frame.cpp: the sound's update after the frame's
@@ -922,6 +938,8 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log("halo2 engine: sound: recorded %lu frames at %lu", audio_capture_frames(), audio_capture_rate());
 		audio_capture_stop();
 	}
+	if (networked)
+		network_halo2_stop();
 	main_halo2_log_physics("end");
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
 		main_halo2_log_items("end");

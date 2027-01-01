@@ -145,6 +145,12 @@ The test, `tools/test_halo2_definitions.py` (with `HALO_H2_XBOX_MAPS`), reads ev
 
 The test, `tools/test_halo2_physics.py`, builds the seam with Rukus alone. With `HALO_H2_XBOX_MAPS`, it also casts rays against shipped levels' collision BSPs and checks them against a plain polygon test.
 
+## Network (kind 3: port/common/halo2/net)
+
+Halo 2's System Link network runs beside Halo 1's, never inside it. Halo 1's netcode and its Legacy wire don't change. It has the bit stream and the message codecs, ported from Kirk's decomp with the Xbox's record layouts. The transport endpoints run over the platform's sockets (`port/linux/src/posix.h`), with the packet link and its message gateway on top. A first cut of the session covers host, join and leave. The headless run drives it: `HALO_H2_NET=host` or `join:<address>`. For tests, `HALO_H2_NET_LAB=N` with `HALO_H2_NET_LAB_BASE` makes an instance lab machine 192.0.2.N, on ports of 127.0.0.1 only. The area's README says what is ours until the rest of Kirk's session comes over.
+
+The test, `tools/test_halo2_net.py`, round-trips every message type. It compiles Kirk's own encoders beside ours and compares the bytes. It also runs two headless instances on Lockout as lab machines: one hosts, the other joins and leaves.
+
 ## Sound (kind 1)
 
 Halo 2's sound plays through our mixer (`port/linux/src/dsound_sdl.c`), the same one Halo 1 uses, so there's one audio system. The mixer gives the Xbox's DirectSound streams, and a stream takes Xbox ADPCM packets, so a sound's samples go from the map to the mixer as the Xbox sent them.

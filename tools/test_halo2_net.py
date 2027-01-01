@@ -13,8 +13,20 @@ The layer's units are compiled with small harnesses and no other game code.
   must encode to the same bytes, the same bytes (written or random) must
   decode to the same records with the same verdict, and random runs of raw
   stream writes and reads must agree bit for bit. Without Kirk's tree that
-  half is skipped."""
+  half is skipped.
+- The session on the lab: two headless runs of the built game on Lockout,
+  each in its folder (HOME, the save root, the data root, the Xbox maps
+  linked read-only), as lab machines 1 and 2 (192.0.2.1 and .2 on ports of
+  127.0.0.1 alone, network_transport_halo2.h). Machine 1 hosts, machine 2
+  joins it: both must see the session with 2 members and 2 players, the
+  joiner must leave and the host see it go. Nothing leaves 127.0.0.1, and
+  both runs end on their tick counts (and a timeout). Needs the build and
+  the Xbox maps (as test_halo2_engine_main.py); skips without them."""
 import os
+import re
+import random
+import sys
+import time
 import shutil
 import subprocess
 import tempfile
@@ -27,6 +39,9 @@ NET = ROOT / "port/common/halo2/net"
 REFERENCE = Path(__file__).resolve().parent / "halo2_net_reference"
 UNITS = [NET / "bitstream_halo2.c", NET / "network_messages_halo2.c"]
 ITERATIONS = "300"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_halo2_engine_main as engine  # noqa: E402  (the headless run's binary and maps)
 
 
 def kirk_tree():
@@ -104,3 +119,77 @@ def test_encoding_is_kirks_byte_for_byte(work):
     output = run([str(binary), ITERATIONS])
     assert "35 types, 0 failures" in output, output
     assert "raw stream: 3000 rounds" in output, output
+
+
+def lab_run(folder, machine, base, mode, ticks):
+    home, saves, data = folder / "home", folder / "saves", folder / "data"
+    for each in (home, saves, data):
+        each.mkdir(parents=True, exist_ok=True)
+    (data / "maps_halo2_xbox").symlink_to(engine.MAPS, target_is_directory=True)
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(home),
+        "HALO_SAVE_ROOT": str(saves),
+        "HALO_DATA_ROOT": str(data),
+        "HALO_CONFIG_PATH": str(saves / "config.toml"),
+        "HALO_UPDATE_AUTO": "false",
+        "HALO_CRASH_REPORTS": "no",
+        "HALO_DISCORD_APPLICATION": "",
+        "HALO_NET_ONLINE": "false",
+        "HALO_NET_LIST_GAMES": "false",
+        "HALO_NET_REPORT_GAMES": "false",
+        "HALO_NET_BROWSER": "",
+        "HALO_NET_MAPS_URL": "",
+        "HALO_NET_ALLOW_UPNP": "false",
+        "HALO_DEDICATED_PUBLIC": "false",
+        "SDL_VIDEO_DRIVER": "dummy",
+        "SDL_AUDIO_DRIVER": "dummy",
+        "HALO_H2_ENGINE": "lockout",
+        "HALO_H2_ENGINE_TICKS": str(ticks),
+        "HALO_H2_NET": mode,
+        "HALO_H2_NET_LAB": str(machine),
+        "HALO_H2_NET_LAB_BASE": str(base),
+        "HALO_H2_NET_NAME": "Lab %d" % machine,
+    }
+    if "LD_LIBRARY_PATH" in os.environ:
+        env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    log = open(folder / "run.log", "w")
+    return subprocess.Popen([str(engine.binary())], env=env, stdout=log, stderr=subprocess.STDOUT), folder / "run.log"
+
+
+def test_lockout_session_on_the_lab(tmp_path):
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    base = random.Random(os.getpid() ^ int(time.time())).randrange(20000, 60000, 256)
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", 450)
+    peer = None
+    try:
+        time.sleep(1.0)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", 210)
+        for process in (peer, host):
+            process.wait(timeout=120)
+    finally:
+        for process in (host, peer):
+            if process and process.poll() is None:
+                process.kill()
+                process.wait()
+    host_text, peer_text = host_log.read_text(errors="replace"), peer_log.read_text(errors="replace")
+    report = "--- host\n%s\n--- peer\n%s" % (host_text[-3000:], peer_text[-3000:])
+    assert host.returncode == 0 and peer.returncode == 0, report
+    assert "halo2 net: hosting session" in host_text, report
+    assert "halo2 net: 192.0.2.2:1001 joins as machine 1 with 1 player" in host_text, report
+    assert re.search(r"halo2 net: membership \(join\): 2 members, 2 players", host_text), report
+    assert "halo2 net: channel to 192.0.2.1:1001 open" in peer_text, report
+    assert "halo2 net: joined session" in peer_text, report
+    assert re.search(r"halo2 net: membership \(join\): 2 members, 2 players", peer_text), report
+    assert re.search(r'player 1 "Lab 2" on machine 1', host_text), report
+    assert re.search(r'player 0 "Lab 1" on machine 0', peer_text), report
+    assert re.search(r"halo2 net: membership \(update\): 2 members, 2 players, version 3", peer_text), report
+    assert re.search(r'player 1 "Lab 2" on machine 1', peer_text), report
+    assert "halo2 net: left the session" in peer_text, report
+    assert "halo2 net: left, 0 members, 0 players" in peer_text, report
+    assert "halo2 net: machine 1 (192.0.2.2:1001) leaves" in host_text, report
+    assert re.search(r"halo2 net: membership \(leave\): 1 member, 1 player", host_text), report
+    assert "halo2 engine: ran 450 ticks" in host_text and "halo2 engine: ran 210 ticks" in peer_text, report
