@@ -82,6 +82,8 @@ void ui_halo2_render(
 	if (!ui_halo2_globals.fonts || !ui_halo2_globals.quads)
 		return;
 	interface_quads_halo2_begin(width, height);
+	/* K render_player_view: hud_draw_for_current_player */
+	hud_halo2_render(width, height);
 	/* (debug: HALO_H2_ENGINE_TEXT, a string in font 2 at the top left) */
 	if (debug_text && *debug_text)
 	{

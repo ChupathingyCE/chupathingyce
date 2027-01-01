@@ -300,9 +300,10 @@ static void interface_quads_halo2_draw_corners(
 }
 
 /* K interface_quad_set_material (@retail 0x35b90), as text_draw_characters
-asks for it: one linear bitmap (texture coordinates in pixels), alpha
-blending, the first stage tinted by tint (red, green, blue, or white) */
-static void interface_quads_halo2_set_text_material(
+asks for it: one bitmap (a linear one takes texture coordinates in pixels),
+alpha blending, the first stage tinted by tint (red, green, blue, or white) */
+static void interface_quads_halo2_set_material(
+	struct D3DBaseTexture *texture,
 	real const *tint)
 {
 	static real const white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -345,7 +346,7 @@ static void interface_quads_halo2_set_text_material(
 	constants[17] = 1.0f;
 	D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_SCREEN_TRANSFORM, transform, 5);
 	D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_INTERFACE_QUAD, constants, 6);
-	D3DDevice_SetTexture(0, (D3DBaseTexture *)interface_quads_halo2_globals.texture);
+	D3DDevice_SetTexture(0, texture);
 	for (i = 1; i < 4; i++)
 		D3DDevice_SetTexture((DWORD)i, NULL);
 	D3DDevice_SetTextureStageState(0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
@@ -554,9 +555,35 @@ void interface_quads_halo2_draw_string(
 		wanted_clip.bottom = clip->bottom < wanted_clip.bottom ? clip->bottom : wanted_clip.bottom;
 		wanted_clip.right = clip->right < wanted_clip.right ? clip->right : wanted_clip.right;
 	}
-	interface_quads_halo2_set_text_material(color);
+	interface_quads_halo2_set_material((D3DBaseTexture *)interface_quads_halo2_globals.texture, color);
 	text_halo2_layout_lines(interface_quads_halo2_draw_glyph, NULL, &wanted_bounds, position, &wanted_clip, (short)line_gap,
 		scale, text);
+}
+
+/* K interface_render_textured_widget (@retail 0x22a664), with the quad
+material in place of the widget's shader: a bitmap's region across four
+corners (top left, top right, bottom right, bottom left), in pixels */
+void interface_quads_halo2_draw_bitmap(
+	struct D3DBaseTexture *texture,
+	real const corners[4][2],
+	real const coordinates[4][2],
+	unsigned long argb)
+{
+	struct interface_quad_vertex_halo2 vertices[4];
+	long i;
+
+	if (!interface_quads_halo2_globals.active || interface_quads_halo2_globals.width <= 0 || !texture)
+		return;
+	for (i = 0; i < 4; i++)
+	{
+		vertices[i].x = corners[i][0];
+		vertices[i].y = corners[i][1];
+		vertices[i].u = coordinates[i][0];
+		vertices[i].v = coordinates[i][1];
+		vertices[i].color = (D3DCOLOR)argb;
+	}
+	interface_quads_halo2_set_material(texture, NULL);
+	interface_quads_halo2_draw_corners(vertices);
 }
 
 void interface_quads_halo2_statistics(

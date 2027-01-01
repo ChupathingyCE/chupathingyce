@@ -22,6 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 struct font_header_halo2;
+struct D3DBaseTexture;
 struct font_character_header_halo2;
 
 /* ---------- constants */
@@ -144,6 +145,14 @@ void text_halo2_measure_string(unsigned short const *text, struct short_rectangl
 /* K text_character_is_colored_icon */
 boolean text_halo2_character_is_colored_icon(unsigned long character);
 
+/* ---------- prototypes/HUD_HALO2.C */
+
+/* K new_hud_status_draw: the local player's HUD over a view of width by
+height pixels, in the screen quads begun for it */
+void hud_halo2_render(long width, long height);
+/* the widgets drawn last frame, and those whose bitmap wasn't there yet */
+void hud_halo2_statistics(long *widgets_drawn, long *widgets_waiting);
+
 /* ---------- prototypes/INTERFACE_QUADS_HALO2.C */
 
 /* K font_render_cache_initialize, with the screen quads' vertex program (K
@@ -157,6 +166,11 @@ void interface_quads_halo2_begin(long width, long height);
 red, green, blue tints it); clip NULL for the screen */
 void interface_quads_halo2_draw_string(struct short_rectangle_halo2 const *bounds, unsigned short const *string,
 	struct short_rectangle_halo2 const *clip, short *position, long line_gap, real scale, real const *color);
+/* K interface_render_textured_widget with the quad material: a bitmap's
+region (texture coordinates per corner) over four corners in pixels, clockwise
+from the top left, tinted argb */
+void interface_quads_halo2_draw_bitmap(struct D3DBaseTexture *texture, real const corners[4][2],
+	real const coordinates[4][2], unsigned long argb);
 /* K the glyph cache's counts (tests) */
 void interface_quads_halo2_statistics(long *glyphs_cached, long *quads_drawn);
 

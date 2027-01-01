@@ -911,9 +911,17 @@ boolean main_halo2_run_from_environment(
 	}
 	{
 		char const *frames_text = getenv("HALO_H2_ENGINE_FRAMES");
+		/* (HALO_H2_ENGINE_TICKS_FIRST: that many of the ticks run before the
+		frames, so the players have spawned for the HUD) */
+		char const *first_text = getenv("HALO_H2_ENGINE_TICKS_FIRST");
+		long first_ticks = first_text && *first_text ? strtol(first_text, NULL, 10) : 0;
 
 		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
+		{
+			for (; first_ticks > 0 && ticks > 0; first_ticks--, ticks--)
+				main_halo2_game_tick();
 			main_halo2_render_frames(strtol(frames_text, NULL, 10));
+		}
 	}
 	/* (HALO_H2_NET=host or join:<address>: Halo 2's System Link session
 	beside the game, the ticks in real time; network_halo2.h) */
