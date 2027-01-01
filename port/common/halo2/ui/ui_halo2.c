@@ -173,8 +173,16 @@ void ui_halo2_render(
 		}
 	}
 	screens_halo2_update(UI_HALO2_FRAME_MILLISECONDS);
-	/* (ours) the time the shaders' time-driven curves read (K
-	g_frame_parameters.time), the menus' clock until the frame keeps one */
+	/* the time the shaders' time-driven curves read, the world's and the
+	HUD's alike: K shader_function_evaluate (@retail 0x1b230) reads
+	g_frame_parameters.time, which draw_all_views (@retail 0x2b5d0) sets
+	from g_render_time for the frame the world and the HUD draw in
+	(render_interface_frame @retail 0x2c8a0 leaves it 0). g_render_time
+	adds the frame's game seconds (game_loop_frame_update @retail 0x137ed0,
+	so it stops while the game is paused) and restarts at 0 for each map
+	(render_reset_for_map @retail 0x2b540). (ours) The native frames keep no
+	game seconds yet, so it counts the frames at the UI's step until render
+	keeps K's clock */
 	shader_animations_halo2_time_set((real)ui_halo2_globals.frame * (real)UI_HALO2_FRAME_MILLISECONDS / 1000.0f);
 	interface_quads_halo2_begin(width, height);
 	/* K render_player_view: hud_draw_for_current_player, then the window
