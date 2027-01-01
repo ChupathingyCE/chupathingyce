@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "render/render_halo2.h"
 #include "rasterizer/rasterizer_halo2.h"
 #include "../../port/common/halo2/render/halo2_render.h"
+#include "../../port/common/halo2/render/shader_animations_halo2.h"
 #include "../../port/common/halo2/ui/halo2_ui.h"
 #include "main/main_halo2.h"
 
@@ -294,6 +295,10 @@ static void render_halo2_time_update(
 		render_halo2_globals.render_game_time = game_time->game_time;
 	}
 	render_halo2_globals.time = (real)render_halo2_globals.render_time;
+	/* K draw_all_views (@retail 0x2b5d0): g_frame_parameters.time, which the
+	shaders' time-driven curves read (shader_function_evaluate @retail
+	0x1b230), is g_render_time for the frame the world and the HUD draw in */
+	shader_animations_halo2_time_set(render_halo2_globals.time);
 }
 
 /* a stage on unless its variable is 0 (to compare) */
