@@ -52,6 +52,7 @@ So on an MCC map the bitmaps and geometry are drawn as stored, and the vertex an
 
 ## What isn't done yet
 
+- MCC's maps (shaders_halo2.c, "MCC's maps"): the structure draws through our own programs, made from each pass's bindings. Those programs have no bump, environment, specular or self-illumination term, and no fog pass. The sky and objects still ask for NV2A programs MCC doesn't have, so they aren't drawn. Some of Ascension's parts draw wrong.
 - The lightmaps. They are palette bitmaps on stage 3.
 - The passes after the lightmap stage, but the fog, water and transparent modes (drawn after the sky, in K render_view_passes' order). The transparent queue holds the structure's parts only: objects' transparent parts draw in the mode, and the queue's other items (effects, contrails, antennas, merged depth groups, first-person items) aren't made yet.
 - The gamma ramp is worked out, but our device has none to set (at gamma 1 the game sets none either).
