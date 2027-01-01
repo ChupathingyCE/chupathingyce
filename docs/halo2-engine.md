@@ -144,6 +144,15 @@ MCC's maps (cache version 13) come next. They'll be read into the same window, w
 `port/common/halo2/definitions/` holds the records of Halo 2's tags as the Xbox lays them out: the globals, scenario, object, item, unit, biped, creature and weapon tags, the physics model, and the collision BSP. They keep Kirk's layouts and checks, with `XPTR` pointers, so the engine reads them in place through `tag_get`. Blocks are read with bounds checks against tag memory. The folder's README says where each record comes from and how to test just this piece.
 
 The test, `tools/test_halo2_definitions.py` (with `HALO_H2_XBOX_MAPS`), reads every tag of these groups on the twelve shipped multiplayer maps. It checks their sizes, that every block and pointer stays in tag memory, and fields that have to agree.
+## Animations (kind 2)
+
+`source/animations/` holds Kirk's animation code (K/src/animation) beside Halo 1's, which it leaves untouched.
+- `animation_graph_halo2.c` finds a clip in a graph ('jmad', whose records are in `animation_definitions_halo2.h`) by mode, weapon class, weapon type and set, using Kirk's "any" fallbacks. It also picks variants, gives a clip's bytes and codec input, and reads the movement each frame stores.
+- `animation_cache_halo2.c` reads the Xbox maps' clip data from the graph's resources into 2 KB pages: 4 MB in the shared stage, 3 MB in a campaign's.
+- MCC's clips keep their data in their tags. MCC's graphs are read into Xbox-shaped copies (`halo2_mcc_layouts.inc`).
+- String ids: Kirk's constants are the Xbox's numbers, and MCC renumbers about half of them. Code that compares a tag's id with one of them uses `string_id_halo2_resolve` (`port/common/halo2/definitions/string_ids_halo2.h`).
+- The tests: `tools/test_halo2_animation.py` reads every graph on Lockout (Xbox and MCC) and MCC's 01b against a Python reader of the map files. `tools/test_halo2_string_ids.py` checks the resolver.
+
 ## Physics (kind 2)
 
 `port/common/halo2/physics/` is the seam between Halo 2's game code and Rukus. It answers what Bungie's code asks of its physics library: a world per structure BSP with the level as one fixed body, the game's collision filter, bodies from a physics model, queries, phantoms and joints. It's written from the game side of Kirk's decomp only (K/src/physics/ and the files that call the `physlib_*` functions). Its README says what it covers and what's still to come.
