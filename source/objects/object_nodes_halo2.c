@@ -1,0 +1,538 @@
+/*
+OBJECT_NODES_HALO2.C
+
+Halo 2's object node matrices (object_nodes_halo2.h). Each function cites
+its original in Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit
+3768648, GPL-3.0-or-later).
+
+Not here yet, each labeled where Kirk calls it: the nodes physics places
+(K physlib_component_update_node_matrices: the bodies follow the nodes
+here, physlib_halo2.c), ragdolls, the function animations (K
+object_apply_function_animations), the types' orientation and root
+adjustments (K object_dispatch_adjust_node_orientations,
+object_dispatch_adjust_root_matrix), the pose blend from the previous
+pose, the network's smoothed position, and the unit overlays and eyes of
+K object_nodes_complete_for_rendering.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifdef HALO_HALO2
+
+/* ---------- headers */
+
+#include "cseries.h"
+#include "math/real_math.h"
+#include "tag_files/tag_groups.h"
+#include "objects/objects_halo2.h"
+#include "objects/object_nodes_halo2.h"
+#include "animations/animation_state_halo2.h"
+#include "animations/animation_codecs_halo2.h"
+#include "../../port/common/halo2/definitions/definitions_halo2.h"
+#include "../../port/common/halo2/render/render_definitions_halo2.h"
+
+#include <string.h>
+
+/* ---------- constants */
+
+#define RENDER_MODEL_NODES_HALO2_GROUP_TAG 0x6D6F6465UL /* 'mode' */
+/* K matrix4x3.cpp k_quaternion_norm_squared_epsilon */
+#define OBJECT_NODES_HALO2_QUATERNION_EPSILON 0.0001f
+
+enum
+{
+	/* K object_datum.h */
+	_object_nodes_halo2_keeps_node_orientations_bit = 29,
+	_object_nodes_halo2_has_deferred_nodes_bit = 30,
+	/* K s_model_tag_view deferred_node_mask (model_tag.h CHECK_OFFSET 0xa4) */
+	OBJECT_NODES_HALO2_MODEL_DEFERRED_MASK_OFFSET = 0xA4,
+	/* K s_animation internal_flags: the clip places the root in the world */
+	OBJECT_NODES_HALO2_ABSOLUTE_ROOT_FLAG = 0x2,
+	OBJECT_NODES_HALO2_MATRIX_SIZE = 0x34
+};
+
+typedef char object_nodes_halo2_matrix_check[sizeof(real_matrix4x3) == OBJECT_NODES_HALO2_MATRIX_SIZE ? 1 : -1];
+
+/* ---------- globals */
+
+/* K g_scratch_pose: the pose of an object that doesn't keep one */
+static struct animation_orientation_halo2 object_nodes_halo2_scratch_pose[ANIMATION_HALO2_NODE_LIMIT];
+
+/* ---------- private code */
+
+static struct model_definition_halo2 const *object_nodes_halo2_model(
+	struct object_halo2 const *object)
+{
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+
+	if (!definition || definition->model.index == NONE)
+		return NULL;
+	return tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index);
+}
+
+static struct render_model_tag_halo2 const *object_nodes_halo2_render_model(
+	struct model_definition_halo2 const *model)
+{
+	if (!model || model->render_model_index == NONE)
+		return NULL;
+	return tag_get(RENDER_MODEL_NODES_HALO2_GROUP_TAG, model->render_model_index);
+}
+
+static real_matrix4x3 *object_nodes_halo2_matrices(
+	struct object_halo2 *object,
+	long *count)
+{
+	*count = 0;
+	if (object->node_matrices.offset == NONE || object->node_matrices.size < OBJECT_NODES_HALO2_MATRIX_SIZE)
+		return NULL;
+	*count = (unsigned short)object->node_matrices.size / OBJECT_NODES_HALO2_MATRIX_SIZE;
+	return (real_matrix4x3 *)((unsigned char *)object + object->node_matrices.offset);
+}
+
+static struct animation_orientation_halo2 *object_nodes_halo2_orientations(
+	struct object_halo2 *object,
+	long *count)
+{
+	*count = 0;
+	if (object->orientations.offset == NONE || object->orientations.size < (short)sizeof(struct animation_orientation_halo2))
+		return NULL;
+	*count = (unsigned short)object->orientations.size / (long)sizeof(struct animation_orientation_halo2);
+	return (struct animation_orientation_halo2 *)((unsigned char *)object + object->orientations.offset);
+}
+
+/* K render_model_get_default_orientations (render_model_nodes_and_permutations.cpp
+@retail 0x16d940) */
+static void object_nodes_halo2_default_orientations(
+	struct render_model_tag_halo2 const *render_model,
+	struct animation_orientation_halo2 *orientations,
+	long count)
+{
+	long i;
+
+	for (i = 0; i < render_model->nodes.count && i < count; i++)
+	{
+		struct render_model_node_halo2 const *node = TAG_BLOCK_HALO2_GET(&render_model->nodes, i, struct render_model_node_halo2);
+
+		if (!node)
+			break;
+		orientations[i].rotation.i = node->default_rotation[0];
+		orientations[i].rotation.j = node->default_rotation[1];
+		orientations[i].rotation.k = node->default_rotation[2];
+		orientations[i].rotation.w = node->default_rotation[3];
+		orientations[i].position.x = node->default_translation[0];
+		orientations[i].position.y = node->default_translation[1];
+		orientations[i].position.z = node->default_translation[2];
+		orientations[i].scale = 1.0f;
+	}
+}
+
+static void object_nodes_halo2_orientation_matrix(
+	real_matrix4x3 *out,
+	struct animation_orientation_halo2 const *orientation)
+{
+	real rotation[4];
+
+	rotation[0] = orientation->rotation.i;
+	rotation[1] = orientation->rotation.j;
+	rotation[2] = orientation->rotation.k;
+	rotation[3] = orientation->rotation.w;
+	object_halo2_matrix_from_orientation(out, rotation, &orientation->position, orientation->scale);
+}
+
+/* K object_build_root_matrix (object_transforms.cpp @retail 0xbdc40): the
+placement, below the parent's node; the parent's scale moves the object
+but its size and mirroring don't pass on */
+static void object_nodes_halo2_build_root_matrix(
+	real_point3d const *position,
+	real_vector3d const *forward,
+	real_vector3d const *up,
+	real scale,
+	boolean mirrored,
+	real_matrix4x3 const *parent,
+	boolean parent_mirrored,
+	real_matrix4x3 *out)
+{
+	real_matrix4x3 translation, rotation, temporary;
+
+	matrix4x3_identity(&translation);
+	translation.position = *position;
+	rotation.scale = 1.0f;
+	rotation.forward = *forward;
+	rotation.left.i = up->j * forward->k - forward->j * up->k;
+	rotation.left.j = forward->i * up->k - up->i * forward->k;
+	rotation.left.k = forward->j * up->i - forward->i * up->j;
+	rotation.up = *up;
+	rotation.position.x = 0.0f;
+	rotation.position.y = 0.0f;
+	rotation.position.z = 0.0f;
+	if (mirrored)
+	{
+		rotation.left.i = 0.0f - rotation.left.i;
+		rotation.left.j = 0.0f - rotation.left.j;
+		rotation.left.k = 0.0f - rotation.left.k;
+	}
+	if (scale != 1.0f)
+	{
+		matrix4x3_identity(&temporary);
+		temporary.scale = scale;
+		matrix4x3_multiply(&rotation, &temporary, &rotation);
+	}
+	if (parent)
+	{
+		if (parent->scale != 1.0f || parent_mirrored)
+		{
+			temporary = *parent;
+			if (temporary.scale != 1.0f)
+			{
+				translation.position.x *= temporary.scale;
+				translation.position.y *= temporary.scale;
+				translation.position.z *= temporary.scale;
+				temporary.scale = 1.0f;
+			}
+			if (parent_mirrored)
+			{
+				temporary.left.i = 0.0f - temporary.left.i;
+				temporary.left.j = 0.0f - temporary.left.j;
+				temporary.left.k = 0.0f - temporary.left.k;
+			}
+			parent = &temporary;
+		}
+		matrix4x3_multiply(parent, &translation, out);
+		matrix4x3_multiply(out, &rotation, out);
+	}
+	else
+	{
+		matrix4x3_multiply(&translation, &rotation, out);
+	}
+}
+
+/* K object_node_transform: the parent's node matrix an attached object hangs
+from, NULL without one */
+static real_matrix4x3 const *object_nodes_halo2_parent_matrix(
+	struct object_halo2 const *object,
+	boolean *parent_mirrored)
+{
+	struct object_halo2 *parent;
+	real_matrix4x3 const *matrices;
+	long count, node;
+
+	*parent_mirrored = FALSE;
+	if (object->parent_index == NONE || !(parent = object_halo2_get(object->parent_index)))
+		return NULL;
+	*parent_mirrored = (parent->object_flags >> _object_halo2_mirrored_bit) & 1;
+	matrices = object_nodes_halo2_matrices(parent, &count);
+	node = object->attached_node_index;
+	if (!matrices || node < 0 || node >= count)
+		node = 0;
+	return matrices ? &matrices[node] : NULL;
+}
+
+static long object_nodes_halo2_highest_set_bit(
+	unsigned long const *mask,
+	long count)
+{
+	long i;
+
+	for (i = count - 1; i >= 0; i--)
+	{
+		if (mask[i >> 5] & (1UL << (i & 31)))
+			return i;
+	}
+	return NONE;
+}
+
+/* K object_sample_animation_pose (object_transforms.cpp @retail 0xbdb60):
+the object's animation into the orientations of the nodes the mask
+selects (NULL all). (The function animations, the types' adjustments and
+the pose blend are not here: see the file's notice) */
+static void object_nodes_halo2_sample_animation_pose(
+	struct animation_state_halo2 const *state,
+	unsigned long const *node_mask,
+	long node_count,
+	struct animation_orientation_halo2 *orientations)
+{
+	struct animation_channel_halo2 const *channel = &state->channels[_animation_state_halo2_channel_base];
+
+	if (node_mask)
+	{
+		long highest = object_nodes_halo2_highest_set_bit(node_mask, node_count);
+
+		if (highest >= 0 && highest + 1 < node_count)
+			node_count = highest + 1;
+	}
+	if (node_count && state->graph_tag_index != NONE && channel->graph_tag_index != NONE && channel->animation_id.index != NONE)
+		animation_state_halo2_sample(state, 1.0f, node_mask, node_count, orientations);
+}
+
+static void object_nodes_halo2_model_deferred_mask(
+	struct model_definition_halo2 const *model,
+	unsigned long mask[ANIMATION_HALO2_NODE_MASK_WORDS])
+{
+	unsigned int raw[ANIMATION_HALO2_NODE_MASK_WORDS];
+	long i;
+
+	memcpy(raw, (unsigned char const *)model + OBJECT_NODES_HALO2_MODEL_DEFERRED_MASK_OFFSET, sizeof(raw));
+	for (i = 0; i < ANIMATION_HALO2_NODE_MASK_WORDS; i++)
+		mask[i] = raw[i];
+}
+
+/* ---------- public code */
+
+/* K matrix4x3_from_rigid_transform (matrix4x3.cpp @retail 0x1421f0), its
+rotation as K matrix3x3_from_quaternion (@retail 0x141e10); Kirk's 2 / n
+is a reciprocal estimate refined once, ours is exact */
+void object_halo2_matrix_from_orientation(
+	real_matrix4x3 *out,
+	real const rotation[4],
+	real_point3d const *position,
+	real scale)
+{
+	real norm_squared = rotation[0] * rotation[0] + rotation[1] * rotation[1] + rotation[2] * rotation[2] +
+		rotation[3] * rotation[3];
+
+	if (norm_squared > OBJECT_NODES_HALO2_QUATERNION_EPSILON)
+	{
+		real s = 2.0f / norm_squared;
+		real xs = rotation[0] * s, ys = rotation[1] * s, zs = rotation[2] * s;
+		real wx = rotation[3] * xs, wy = rotation[3] * ys, wz = rotation[3] * zs;
+		real xx = rotation[0] * xs, xy = rotation[0] * ys, xz = rotation[0] * zs;
+		real yy = rotation[1] * ys, yz = rotation[1] * zs, zz = rotation[2] * zs;
+
+		out->forward.i = 1.0f - (yy + zz);
+		out->left.i = xy - wz;
+		out->up.i = xz + wy;
+		out->forward.j = xy + wz;
+		out->left.j = 1.0f - (xx + zz);
+		out->up.j = yz - wx;
+		out->forward.k = xz - wy;
+		out->left.k = yz + wx;
+		out->up.k = 1.0f - (xx + yy);
+	}
+	else
+	{
+		out->forward.i = 1.0f;
+		out->forward.j = 0.0f;
+		out->forward.k = 0.0f;
+		out->left.i = 0.0f;
+		out->left.j = 1.0f;
+		out->left.k = 0.0f;
+		out->up.i = 0.0f;
+		out->up.j = 0.0f;
+		out->up.k = 1.0f;
+	}
+	out->scale = scale;
+	out->position = *position;
+}
+
+real_matrix4x3 const *object_halo2_node_matrices_get(
+	long object_index,
+	long *count)
+{
+	struct object_halo2 *object = object_index == NONE ? NULL : object_halo2_get(object_index);
+	long found = 0;
+	real_matrix4x3 const *matrices = object ? object_nodes_halo2_matrices(object, &found) : NULL;
+
+	if (count)
+		*count = matrices ? found : 0;
+	return matrices;
+}
+
+/* K object_nodes_build_from_pose (object_transforms.cpp @retail 0xbd090).
+(Physics goes first in Kirk's, writing the nodes its bodies place; and a
+biped's frozen ragdoll keeps its matrices: neither is here, see the file's
+notice) */
+void object_halo2_nodes_build_from_pose(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct model_definition_halo2 const *model;
+	struct render_model_tag_halo2 const *render_model;
+	struct animation_orientation_halo2 *orientations;
+	real_matrix4x3 *matrices;
+	real_matrix4x3 const *parent;
+	boolean parent_mirrored, stores_orientations = TRUE, root_absolute = FALSE;
+	long node_count, orientation_count, node;
+
+	if (!object || !(matrices = object_nodes_halo2_matrices(object, &node_count)))
+		return;
+	object->object_flags &= ~(1UL << _object_nodes_halo2_has_deferred_nodes_bit);
+	orientations = object_nodes_halo2_orientations(object, &orientation_count);
+	if (!orientations)
+	{
+		orientations = object_nodes_halo2_scratch_pose;
+		orientation_count = ANIMATION_HALO2_NODE_LIMIT;
+		stores_orientations = FALSE;
+	}
+	model = object_nodes_halo2_model(object);
+	render_model = object_nodes_halo2_render_model(model);
+	parent = object_nodes_halo2_parent_matrix(object, &parent_mirrored);
+	if (render_model)
+	{
+		long render_count = render_model->nodes.count;
+
+		if (render_count > node_count)
+			render_count = node_count;
+		if (render_count > orientation_count)
+			render_count = orientation_count;
+		/* the pose: the default orientations, the animation over them */
+		if (!((object->object_flags >> _object_nodes_halo2_keeps_node_orientations_bit) & 1))
+		{
+			struct animation_state_halo2 const *state = animation_state_halo2_get(object_index);
+
+			object_nodes_halo2_default_orientations(render_model, orientations, render_count);
+			/* K object_is_settling_after_creation: awake_ticks still count */
+			if (state && object->awake_ticks == 0 && state->graph_tag_index != NONE)
+			{
+				unsigned long sample_mask[ANIMATION_HALO2_NODE_MASK_WORDS];
+				unsigned long const *mask = NULL;
+				struct animation_channel_halo2 const *base = &state->channels[_animation_state_halo2_channel_base];
+
+				/* an object that keeps its pose leaves the model's deferred
+				nodes out, for rendering to sample when it needs them */
+				if (stores_orientations)
+				{
+					long i, empty = TRUE;
+
+					object_nodes_halo2_model_deferred_mask(model, sample_mask);
+					for (i = 0; i < ANIMATION_HALO2_NODE_MASK_WORDS; i++)
+						empty &= sample_mask[i] == 0;
+					if (!empty)
+					{
+						for (i = 0; i < ANIMATION_HALO2_NODE_MASK_WORDS; i++)
+							sample_mask[i] = ~sample_mask[i] & 0xFFFFFFFFUL;
+						for (i = node_count; i < ANIMATION_HALO2_NODE_MASK_WORDS * 32; i++)
+							sample_mask[i >> 5] &= ~(1UL << (i & 31));
+						mask = sample_mask;
+					}
+				}
+				object_nodes_halo2_sample_animation_pose(state, mask, render_count, orientations);
+				if (mask)
+					object->object_flags |= 1UL << _object_nodes_halo2_has_deferred_nodes_bit;
+				/* the base clip alone says whether the root is absolute */
+				if (animation_channel_halo2_valid(base))
+				{
+					struct animation_halo2 const *clip = animation_channel_halo2_get_clip(base);
+
+					root_absolute = clip && (clip->internal_flags & OBJECT_NODES_HALO2_ABSOLUTE_ROOT_FLAG);
+				}
+			}
+		}
+		if (!render_model->nodes.count)
+		{
+			memset(&orientations[0], 0, sizeof(orientations[0]));
+			orientations[0].rotation.w = 1.0f;
+			orientations[0].scale = 1.0f;
+		}
+		/* the root, in the world itself or below the placement. (Kirk's
+		shows a client's object at the network's smoothed place, and the
+		types adjust the root: neither is here) */
+		if (root_absolute)
+		{
+			object_nodes_halo2_orientation_matrix(&matrices[0], &orientations[0]);
+		}
+		else
+		{
+			real_matrix4x3 base, root;
+
+			object_nodes_halo2_build_root_matrix(&object->position, &object->forward, &object->up, object->scale,
+				(object->object_flags >> _object_halo2_mirrored_bit) & 1, parent, parent_mirrored, &base);
+			object_nodes_halo2_orientation_matrix(&root, &orientations[0]);
+			matrix4x3_multiply(&base, &root, &matrices[0]);
+		}
+		/* the other nodes, each below its parent */
+		for (node = 1; node < render_count; node++)
+		{
+			struct render_model_node_halo2 const *render_node = TAG_BLOCK_HALO2_GET(&render_model->nodes, node,
+				struct render_model_node_halo2);
+			real_matrix4x3 local;
+
+			if (!render_node || render_node->parent_node_index < 0 || render_node->parent_node_index >= node)
+				continue;
+			object_nodes_halo2_orientation_matrix(&local, &orientations[node]);
+			matrix4x3_multiply(&matrices[render_node->parent_node_index], &local, &matrices[node]);
+		}
+	}
+	else
+	{
+		/* without a render model only the root */
+		object_nodes_halo2_build_root_matrix(&object->position, &object->forward, &object->up, object->scale,
+			(object->object_flags >> _object_halo2_mirrored_bit) & 1, parent, parent_mirrored, &matrices[0]);
+	}
+}
+
+/* K object_refresh_nodes_and_bounds (object_memory_and_update.cpp @retail
+0xbd020) */
+void object_halo2_refresh_nodes(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	long child;
+
+	if (!object)
+		return;
+	object_halo2_nodes_build_from_pose(object_index);
+	for (child = object_halo2_get(object_index)->first_child_index; child != NONE;)
+	{
+		struct object_halo2 *child_object = object_halo2_get(child);
+
+		if (!child_object)
+			break;
+		if (!(OBJECT_HALO2_TYPE_BIT(child_object->object_type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
+			object_halo2_refresh_nodes(child);
+		child = object_halo2_get(child)->next_sibling_index;
+	}
+}
+
+/* K object_nodes_complete_for_rendering (object_transforms.cpp @retail
+0xbd610): the deferred nodes' part. (Kirk's samples them only when one of
+the sections drawn needs one; ours whenever the object left them out. The
+unit overlays and the eyes are not here) */
+void object_halo2_nodes_complete_for_rendering(
+	long object_index)
+{
+	struct object_halo2 *object = object_index == NONE ? NULL : object_halo2_get(object_index);
+	struct model_definition_halo2 const *model;
+	struct render_model_tag_halo2 const *render_model;
+	struct animation_state_halo2 const *state;
+	struct animation_orientation_halo2 *orientations;
+	real_matrix4x3 *matrices;
+	unsigned long mask[ANIMATION_HALO2_NODE_MASK_WORDS];
+	long node_count, orientation_count, node;
+
+	if (!object || !((object->object_flags >> _object_nodes_halo2_has_deferred_nodes_bit) & 1) || object->awake_ticks > 0 ||
+		((object->object_flags >> _object_nodes_halo2_keeps_node_orientations_bit) & 1))
+	{
+		return;
+	}
+	model = object_nodes_halo2_model(object);
+	render_model = object_nodes_halo2_render_model(model);
+	state = animation_state_halo2_get(object_index);
+	matrices = object_nodes_halo2_matrices(object, &node_count);
+	orientations = object_nodes_halo2_orientations(object, &orientation_count);
+	if (!render_model || !state || !matrices || !orientations)
+		return;
+	if (node_count > orientation_count)
+		node_count = orientation_count;
+	if (node_count > render_model->nodes.count)
+		node_count = render_model->nodes.count;
+	object->object_flags &= ~(1UL << _object_nodes_halo2_has_deferred_nodes_bit);
+	object_nodes_halo2_model_deferred_mask(model, mask);
+	object_nodes_halo2_sample_animation_pose(state, mask, node_count, orientations);
+	for (node = 1; node < node_count; node++)
+	{
+		struct render_model_node_halo2 const *render_node;
+		real_matrix4x3 local;
+
+		if (!(mask[node >> 5] & (1UL << (node & 31))))
+			continue;
+		render_node = TAG_BLOCK_HALO2_GET(&render_model->nodes, node, struct render_model_node_halo2);
+		if (!render_node || render_node->parent_node_index < 0 || render_node->parent_node_index >= node)
+			continue;
+		object_nodes_halo2_orientation_matrix(&local, &orientations[node]);
+		matrix4x3_multiply(&matrices[render_node->parent_node_index], &local, &matrices[node]);
+	}
+}
+
+#endif

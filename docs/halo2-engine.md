@@ -151,7 +151,10 @@ The test, `tools/test_halo2_definitions.py` (with `HALO_H2_XBOX_MAPS`), reads ev
 - `animation_cache_halo2.c` reads the Xbox maps' clip data from the graph's resources into 2 KB pages: 4 MB in the shared stage, 3 MB in a campaign's.
 - MCC's clips keep their data in their tags. MCC's graphs are read into Xbox-shaped copies (`halo2_mcc_layouts.inc`).
 - String ids: Kirk's constants are the Xbox's numbers, and MCC renumbers about half of them. Code that compares a tag's id with one of them uses `string_id_halo2_resolve` (`port/common/halo2/definitions/string_ids_halo2.h`).
-- The tests: `tools/test_halo2_animation.py` reads every graph on Lockout (Xbox and MCC) and MCC's 01b against a Python reader of the map files. `tools/test_halo2_string_ids.py` checks the resolver.
+- `animation_codecs_halo2.c` decodes a clip's node tracks from Kirk's nine codecs and writes, blends or lays them over a pose (with the parent corrections of the nodes a clip places in object space, and the node maps of inherited graphs). Rotations are normalized exactly, where the Xbox estimates.
+- `animation_state_halo2.c` plays the clips on an object (base, slow stride, transition) and samples its pose.
+- `source/objects/object_nodes_halo2.c` builds each object's node matrices after physics, as Kirk's `object_nodes_build_from_pose`: the default pose, the animation over it, the root below the placement. Other systems read them with `object_halo2_node_matrices_get`; the renderer first calls `object_halo2_nodes_complete_for_rendering` for a model's deferred nodes. Markers (`object_markers_halo2.c`) sit on them.
+- The tests: `tools/test_halo2_animation.py` reads every graph on Lockout (Xbox and MCC) and MCC's 01b against a Python reader of the map files. It also decodes every clip at five frames against `tools/halo2_animation_reference.py`, a Python decoder written from the formats. `tools/test_halo2_engine_animation.py` rebuilds Lockout's player's node matrices from the map's tags each tick. `tools/test_halo2_string_ids.py` checks the resolver.
 
 ## Physics (kind 2)
 

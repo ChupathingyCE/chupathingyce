@@ -16,6 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "memory/data_halo2.h"
 #include "memory/loop_allocator_halo2.h"
+#include "objects/object_nodes_halo2.h"
 #include "objects/objects_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "saved games/game_state_halo2.h"
@@ -506,6 +507,9 @@ long object_halo2_new(
 	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
+	/* K object_refresh_nodes_and_bounds: the nodes (the bounds come with their system) */
+	object_halo2_refresh_nodes(result);
+	object = object_halo2_get(result);
 	/* K object_physics_add_to_world (object_transforms.cpp @retail 0xb8890):
 	the flag, and the component's bodies if it has one; then, with a
 	section loaded, the object joins its clusters (K object_reconnect_to_map) */
@@ -996,7 +1000,7 @@ void objects_halo2_run_tick_updates(
 }
 
 /* K object_update_after_physics (object_memory_and_update.cpp @retail), the
-parts that exist: the motion from the bodies, then the children */
+parts that exist: the motion from the bodies, the nodes, then the children */
 static void object_halo2_update_after_physics(
 	long object_index)
 {
@@ -1005,6 +1009,9 @@ static void object_halo2_update_after_physics(
 
 	if (object->physics_component_index != NONE)
 		physlib_halo2_copy_physics_motion(object_index);
+	/* the nodes from the pose; a machine's come from its bodies (K), not here yet */
+	if (!(OBJECT_HALO2_TYPE_BIT(object_halo2_header_get(object_index)->type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
+		object_halo2_nodes_build_from_pose(object_index);
 	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
 		object_halo2_update_after_physics(child);
 }
