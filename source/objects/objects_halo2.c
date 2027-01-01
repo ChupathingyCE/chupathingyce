@@ -16,7 +16,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "memory/data_halo2.h"
 #include "memory/loop_allocator_halo2.h"
+#include "objects/object_nodes_halo2.h"
 #include "objects/objects_halo2.h"
+#include "animations/animation_state_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
@@ -320,8 +322,7 @@ object's memory and its blocks sized as the Xbox sizes them, its identity,
 its transform and its starting values. Still to come, each with its system
 (named where K calls them): the types' adjust_placement and create
 callbacks (object_dispatch_adjust_placement, object_dispatch_create), the
-animation state (the graph's trial initialize: ours takes a graph's
-presence), variants, permutations, tints and vitality, the bounds and the
+variants, permutations, tints and vitality, the bounds and the
 clusters, the physics bodies (object_physics_add_to_world over the seam),
 widgets and attachments, the creation effect and the carrier list */
 long object_halo2_new(
@@ -435,13 +436,22 @@ long object_halo2_new(
 			damage_region_count = damage->regions.count;
 		if (model->animation_graph_index != NONE)
 		{
-			has_animation_state = TRUE;
-			needs_orientations = !(OBJECT_HALO2_TYPE_BIT(type) & OBJECT_HALO2_SKIP_ORIENTATIONS_MASK);
-			if ((OBJECT_HALO2_TYPE_BIT(type) & OBJECT_HALO2_DEVICE_MASK) &&
-				(((unsigned char const *)definition)[sizeof(*definition)] & OBJECT_HALO2_DEVICE_KEEPS_ORIENTATIONS))
+			/* K object_creation.cpp:238: a trial state tests the graph
+			against the model before the pose is allocated */
+			struct animation_state_halo2 trial_state;
+
+			animation_state_halo2_reset(&trial_state);
+			if (animation_state_halo2_initialize(&trial_state, model->animation_graph_index, definition->model.index, TRUE))
 			{
-				needs_orientations = TRUE;
+				has_animation_state = TRUE;
+				needs_orientations = !(OBJECT_HALO2_TYPE_BIT(type) & OBJECT_HALO2_SKIP_ORIENTATIONS_MASK);
+				if ((OBJECT_HALO2_TYPE_BIT(type) & OBJECT_HALO2_DEVICE_MASK) &&
+					(((unsigned char const *)definition)[sizeof(*definition)] & OBJECT_HALO2_DEVICE_KEEPS_ORIENTATIONS))
+				{
+					needs_orientations = TRUE;
+				}
 			}
+			animation_state_halo2_channels_clear_partial(&trial_state);
 		}
 	}
 
@@ -468,7 +478,19 @@ long object_halo2_new(
 		return NONE;
 	}
 	object = object_halo2_get(result);
-	if (!has_animation_state)
+	/* K object_creation.cpp:283: the state initialized after the blocks
+	moved the object */
+	if (has_animation_state)
+	{
+		struct animation_state_halo2 *state = (struct animation_state_halo2 *)((unsigned char *)object + object->animation_state.offset);
+
+		animation_state_halo2_reset(state);
+		if (animation_state_halo2_initialize(state, model->animation_graph_index, definition->model.index, TRUE))
+			object->object_flags |= 1UL << _object_halo2_animation_initialized_bit;
+		else
+			object->object_flags &= ~(1UL << _object_halo2_animation_initialized_bit);
+	}
+	else
 		object->awake_ticks = 0;
 	if (definition->attachments.count > 0)
 	{
@@ -485,6 +507,9 @@ long object_halo2_new(
 	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
+	/* K object_refresh_nodes_and_bounds: the nodes (the bounds come with their system) */
+	object_halo2_refresh_nodes(result);
+	object = object_halo2_get(result);
 	/* K object_physics_add_to_world (object_transforms.cpp @retail 0xb8890):
 	the flag, and the component's bodies if it has one; then, with a
 	section loaded, the object joins its clusters (K object_reconnect_to_map) */
@@ -975,7 +1000,7 @@ void objects_halo2_run_tick_updates(
 }
 
 /* K object_update_after_physics (object_memory_and_update.cpp @retail), the
-parts that exist: the motion from the bodies, then the children */
+parts that exist: the motion from the bodies, the nodes, then the children */
 static void object_halo2_update_after_physics(
 	long object_index)
 {
@@ -984,6 +1009,9 @@ static void object_halo2_update_after_physics(
 
 	if (object->physics_component_index != NONE)
 		physlib_halo2_copy_physics_motion(object_index);
+	/* the nodes from the pose; a machine's come from its bodies (K), not here yet */
+	if (!(OBJECT_HALO2_TYPE_BIT(object_halo2_header_get(object_index)->type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
+		object_halo2_nodes_build_from_pose(object_index);
 	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
 		object_halo2_update_after_physics(child);
 }

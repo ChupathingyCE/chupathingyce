@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "object_definitions_halo2.h"
 #include "model_definitions_halo2.h"
 #include "weapon_definitions_halo2.h"
+#include "vehicle_definitions_halo2.h"
 #include "scenario_definitions_halo2.h"
 #include "globals_definitions_halo2.h"
 #include "physics_model_definitions_halo2.h"
@@ -41,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text_definitions_halo2.h"
 #include "string_ids_halo2.h"
 #include "animation_definitions_halo2.h"
+#include "effect_definitions_halo2.h"
 
 /* ---------- macros */
 

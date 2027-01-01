@@ -262,13 +262,33 @@ Xbox and MCC maps by tools/test_halo2_string_ids.py */
 	ENTRY(_match_engine_label_king_short, 0x4000237, "koth") \
 	ENTRY(_match_engine_label_ctf_short, 0x3000439, "ctf") \
 
+/* Kirk's string id constants kept outside string_handles.h, with the
+file each is in (@3768648) and the Xbox's text; the same checks */
+#define HALO2_STRING_ID_OTHER_LIST(OTHER) \
+	OTHER(_animation_on_live_biped, 0x1000003c, "melee_continuous", "include/characters/unit_animation_control.h") \
+	OTHER(_animation_move_up, 0x800001c, "climb_up", "include/characters/unit_animation_control.h") \
+	OTHER(_animation_move_down, 0xa00001d, "climb_down", "include/characters/unit_animation_control.h") \
+	OTHER(_animation_move_direction_6, 0xd000035, "stunned_right", "include/characters/unit_animation_control.h") \
+	OTHER(_animation_move_direction_7, 0xc000034, "stunned_left", "include/characters/unit_animation_control.h") \
+	OTHER(_animation_move_direction_8, 0xd000032, "stunned_front", "include/characters/unit_animation_control.h") \
+	OTHER(_animation_move_direction_9, 0xc000033, "stunned_back", "include/characters/unit_animation_control.h") \
+	OTHER(_animation_on_dead_biped, 0x700003d, "feeding", "src/characters/bipeds.cpp") \
+	OTHER(_animation_play_once, 0x700000d, "gesture", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_gesture_other, 0xa000767, "shake_fist", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_smash_other, 0xd00022c, "smash_forward", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_indexed_death, 0x600008d, "s_kill", "src/characters/unit_animation_control.cpp") \
+	OTHER(_animation_indexed_death_over_threshold, 0x600008e, "h_kill", "src/characters/unit_animation_control.cpp")
+
 /* K enum string_handle, the Xbox's numbers */
 #define HALO2_STRING_ID_ENUM(name, id, text) _halo2##name = id,
+#define HALO2_STRING_ID_OTHER_ENUM(name, id, text, file) _halo2##name = id,
 enum string_id_halo2
 {
 	_halo2_string_id_none = 0,
 	HALO2_STRING_ID_LIST(HALO2_STRING_ID_ENUM)
+	HALO2_STRING_ID_OTHER_LIST(HALO2_STRING_ID_OTHER_ENUM)
 };
+#undef HALO2_STRING_ID_OTHER_ENUM
 #undef HALO2_STRING_ID_ENUM
 
 /* ---------- prototypes/STRING_IDS_HALO2.C */
@@ -277,6 +297,12 @@ enum string_id_halo2
 Xbox map or with no map, MCC's id for its text on an MCC map, NONE if there
 is none. 0 and NONE stay themselves */
 long string_id_halo2_resolve(long xbox_id);
+
+/* the other way: the Kirk constant (the Xbox's number) of the loaded
+map's id, so code can compare or switch on Kirk's names. On an Xbox map or
+with no map it is the id itself; on an MCC map NONE for an id whose text
+isn't one of Kirk's. 0 and NONE stay themselves */
+long string_id_halo2_to_kirk(long map_id);
 
 /* the constant's text in the Xbox's string table ("" if it isn't Kirk's) */
 char const *string_id_halo2_text(long xbox_id);

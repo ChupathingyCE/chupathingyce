@@ -26,6 +26,22 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 
 Kirk's game code is the only source. Each file cites the functions it comes from.
 
+## MCC's maps (cache version 13)
+
+MCC's maps are read as MCC stores them (port/common/halo2/mcc/README.md); nothing is converted to the Xbox's. What differs for drawing, found on the 25 MCC multiplayer maps and 01b against the Xbox's twelve:
+
+| Data | Xbox | MCC |
+|---|---|---|
+| a bitmap's element (bitm +0x44) | 0x74: data_locations 0x1C, block_indices 0x28, level_sizes 0x34 | 0xA8: the same fields 0x1C later (0x38, 0x44, 0x50); 0x1C holds the owner tag |
+| its pixels | raw pages in the map (or shared.map, single_player_shared.map) | a textures.dat entry: chunk count, chunk sizes (negative: stored), zlib chunks of 0x40000; it inflates to exactly the tag's levels |
+| its layout | swizzled, P8 bump maps and lightmaps | rows (PC layout), DXT1/3/5 blocks, a8r8g8b8 bump maps and lightmap pages (each page texel its palette's color), no swizzle flag |
+| a pass (spas) | one definition (0x40), variants 0x134 with the combiner program | three definitions (0x58; the first used), variants 0x184: the Xbox's fields to 0x134 with the combiner program zeroed, then Direct3D 11 bytecode blobs (never read here) |
+| render states | the Xbox device's | Direct3D 9's numbers and values |
+| vertex shaders (vrtx) | NV2A microcode | Direct3D 11 bytecode (never read here) |
+| geometry streams | compressed layouts (packed normals, fraction2 lightmap coordinates) | the same vertices uncompressed: real2 texcoords, 3 x real3 frames, real2 lightmap coordinates, real3 incident direction, in MCC's own layout numbers |
+
+So on an MCC map the bitmaps and geometry are drawn as stored, and the vertex and pixel programs of a pass are ours, built from the pass's own bindings and values (see "What isn't done yet").
+
 ## Interface
 
 `halo2_render.h` is the one header other code includes.
@@ -38,6 +54,7 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 
 ## What isn't done yet
 
+- MCC's maps (shaders_halo2.c, "MCC's maps"): the structure and its instances draw through our own programs, made from each pass's bindings: the albedo by the pass's stage count, the lightmap, and the diffuse bump (lightmap * (1 + N.L - L.z), L MCC's incident direction). Not yet: specular, environment and self-illumination terms, the instances' vertex-colored lightmap variant (it has no bindings on MCC: those instances draw black), the fog mode's passes. Models go through the same programs (a rigid section by its node, its position out of the compression rows), but the sky (`HALO_H2_ENGINE_MCC_SKY=1`: its layers come out wrong) and objects (`HALO_H2_ENGINE_OBJECTS=1`: no program for their dynamic-light variant) are off on MCC maps by default. `HALO_H2_ENGINE_MCC_CACHE4=1` gives MCC's bitmaps four times Kirk's 20 MB texture cache (the sky's fill it). Debug: `HALO_H2_ENGINE_DEBUG_SHADER=<part of a shader's name>` logs that shader's passes (bindings, our sources, and on Xbox maps the combiner program and vertex shader); `HALO_H2_ENGINE_DEBUG` 32768 each MCC geometry's streams and the parts not drawn; `HALO_H2_ENGINE_MCC_SHOW=<stage>` one stage's texel alone.
 - The lightmaps. They are palette bitmaps on stage 3.
 - The passes after the lightmap stage, but the fog, water and transparent modes (drawn after the sky, in K render_view_passes' order). The sorted transparent queue (K transparent_queue_draw) isn't built yet.
 - The bloom (K render_filter_bloom): its strength and threshold are worked out, but it isn't drawn. The gamma ramp is worked out, but our device has none to set (at gamma 1 the game sets none either).

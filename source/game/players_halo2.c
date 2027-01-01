@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_engine_items_halo2.h"
 #include "units/units_halo2.h"
 #include "items/weapons_halo2.h"
+#include "units/vehicles_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
@@ -1430,9 +1431,13 @@ void players_halo2_update_spawns_and_actions(
 		dropping the offhand on release come with their systems) */
 		if ((current.flags >> _player_halo2_interaction_use_held_bit) & 1)
 		{
-			long weapon_index = player_halo2_interaction_weapon(index);
+			long weapon_index;
 
-			if (weapon_index != NONE && player_halo2_pick_up_weapon(index, TRUE, weapon_index))
+			/* a vehicle's seat ranks above a weapon (K e_interaction_kind) */
+			if (vehicle_halo2_player_enter(index))
+				player->flags |= 1U << _player_halo2_use_consumed_bit;
+			else if ((weapon_index = player_halo2_interaction_weapon(index)) != NONE &&
+				player_halo2_pick_up_weapon(index, TRUE, weapon_index))
 				player->flags |= 1U << _player_halo2_use_consumed_bit;
 		}
 		if ((current.flags >> _player_halo2_interaction_switch_held_bit) & 1)

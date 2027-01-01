@@ -777,8 +777,7 @@ static long hud_halo2_widget_bitmap(
 		{
 			struct bitmap_sprite_halo2 const *sprite =
 				TAG_BLOCK_HALO2_GET(&sequence->sprites, 0, struct bitmap_sprite_halo2 const);
-			bitmap = sprite ? TAG_BLOCK_HALO2_GET(&tag->bitmaps, sprite->bitmap_index,
-				struct bitmap_element_halo2 const) : NULL;
+			bitmap = sprite ? bitmaps_halo2_element(tag, sprite->bitmap_index) : NULL;
 			if (!bitmap)
 				return NONE;
 			*width = bitmap->width;
@@ -788,7 +787,7 @@ static long hud_halo2_widget_bitmap(
 		}
 		if (sequence->bitmap_count > 0)
 		{
-			bitmap = TAG_BLOCK_HALO2_GET(&tag->bitmaps, sequence->first_bitmap, struct bitmap_element_halo2 const);
+			bitmap = bitmaps_halo2_element(tag, sequence->first_bitmap);
 			if (!bitmap)
 				return NONE;
 			*width = bitmap->width;
@@ -800,7 +799,7 @@ static long hud_halo2_widget_bitmap(
 	if (sequence_index == 0 && tag->sequences.count == 0 && tag->bitmaps.count > 0)
 	{
 		struct bitmap_element_halo2 const *bitmap =
-			TAG_BLOCK_HALO2_GET(&tag->bitmaps, 0, struct bitmap_element_halo2 const);
+			bitmaps_halo2_element(tag, 0);
 		if (!bitmap)
 			return NONE;
 		*width = bitmap->width;
@@ -904,7 +903,7 @@ static void hud_halo2_draw_bitmap_widget(
 	}
 	/* K bitmap_predict_texture: nothing until the texture is there */
 	tag = (struct bitmap_tag_halo2 const *)cache_files_halo2_tag_get(HUD_HALO2_BITMAP_GROUP_TAG, widget->bitmap.index);
-	bitmap = tag ? TAG_BLOCK_HALO2_GET(&tag->bitmaps, bitmap_index, struct bitmap_element_halo2 const) : NULL;
+	bitmap = tag ? bitmaps_halo2_element(tag, bitmap_index) : NULL;
 	if (!bitmap)
 		return;
 	texture = bitmaps_halo2_texture(widget->bitmap.index, bitmap_index);

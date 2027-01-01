@@ -65,6 +65,8 @@ boolean bitmaps_halo2_initialize_for_new_map(void);
 void bitmaps_halo2_dispose_from_old_map(void);
 /* a bitmap of a bitmap tag as the device's texture (NULL: not yet) */
 struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
+/* a bitmap tag's element at index, the Xbox's or MCC's (their fields to 0x1C alike) */
+struct bitmap_element_halo2 *bitmaps_halo2_element(struct bitmap_tag_halo2 const *definition, long index);
 /* the texture cache's clock a frame on (K physical_memory_new_frame) */
 void bitmaps_halo2_new_frame(void);
 /* K bitmap_sample_color at full size: a r g b, or a palette index for the
@@ -72,6 +74,8 @@ palette format (FALSE: the pixels can't be read) */
 boolean bitmaps_halo2_sample_color(long bitmap_tag_index, long bitmap_index, real u, real v, unsigned long *pixel,
 	short *format);
 void bitmaps_halo2_statistics(long *reads, long *bytes_used, long *failures);
+/* (HALO_H2_ENGINE_BITMAP_CHECK) every bitmap read, a line each into the host file at path */
+void bitmaps_halo2_check(char const *path, long *checked, long *read, long *failed);
 
 /* ---------- prototypes/SHADERS_HALO2.C */
 
@@ -87,6 +91,11 @@ unsigned long shaders_halo2_stage_mask(long shader_tag_index, long group);
 queue (lower types draw first) */
 long shaders_halo2_sort_type(long shader_tag_index);
 /* the part's vertex program and streams (FALSE: it can't be drawn) */
+/* (ours) an MCC map's pass: our vertex program and MCC's streams */
+/* (ours, debug) a shader's template's name ("-": none) */
+char const *shaders_halo2_template_name(long shader_tag_index);
+boolean shaders_halo2_set_vertex_shader_mcc(long shader_tag_index, long stage, long pass_index, long variant_index,
+	long vertex_kind, struct draw_geometry_halo2 const *geometry);
 boolean shaders_halo2_set_vertex_shader(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,
 	unsigned short part_type, struct draw_geometry_halo2 const *geometry);
 boolean shaders_halo2_set_vertex_shader_lit(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,

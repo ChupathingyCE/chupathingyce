@@ -281,6 +281,9 @@ texels; and as the shaders' source has it (nv2a_psh.c's decode) */
 #define XGPU_TEXT_FIELD_RANGE_TEXT "6.0"
 
 void xgpu_texture_describe(DWORD format_word, DWORD size_word, struct xgpu_texture_description *description);
+/* a linear texture's rows its width apart if its Common word says so
+(D3DCOMMON_PORT_TIGHT_ROWS), after xgpu_texture_describe */
+void xgpu_texture_describe_rows(DWORD common, struct xgpu_texture_description *description);
 /* bytes of one face, mip levels included (cube faces are padded) */
 unsigned long xgpu_texture_face_size(const struct xgpu_texture_description *description);
 unsigned long xgpu_texture_level_offset(const struct xgpu_texture_description *description, unsigned long level);

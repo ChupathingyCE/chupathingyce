@@ -51,6 +51,9 @@ static struct string_id_halo2_entry const string_id_halo2_entries[] =
 #define HALO2_STRING_ID_ENTRY(name, id, text) { id, #name, text },
 	HALO2_STRING_ID_LIST(HALO2_STRING_ID_ENTRY)
 #undef HALO2_STRING_ID_ENTRY
+#define HALO2_STRING_ID_OTHER_ENTRY(name, id, text, file) { id, #name, text },
+	HALO2_STRING_ID_OTHER_LIST(HALO2_STRING_ID_OTHER_ENTRY)
+#undef HALO2_STRING_ID_OTHER_ENTRY
 };
 
 #define STRING_ID_HALO2_COUNT ((long)(sizeof(string_id_halo2_entries) / sizeof(string_id_halo2_entries[0])))
@@ -173,6 +176,23 @@ long string_id_halo2_resolve(
 		string_id_halo2_globals.logged[entry] = TRUE;
 	}
 	return id;
+}
+
+long string_id_halo2_to_kirk(
+	long map_id)
+{
+	long entry;
+
+	if (map_id == 0 || map_id == NONE || !halo2_mcc_loaded())
+		return map_id;
+	if (!string_id_halo2_globals.resolved || string_id_halo2_globals.load_number != halo2_mcc_load_number())
+		string_ids_halo2_resolve_all();
+	for (entry = 0; entry < STRING_ID_HALO2_COUNT; entry++)
+	{
+		if (string_id_halo2_globals.mcc_ids[entry] == map_id)
+			return string_id_halo2_entries[entry].xbox_id;
+	}
+	return NONE;
 }
 
 char const *string_id_halo2_text(

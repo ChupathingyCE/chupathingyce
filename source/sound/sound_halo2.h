@@ -109,6 +109,10 @@ sound_impulse_slot_fade_and_release @retail 0x18a380,
 sound_classes_fade_by_name @retail 0x221980 (seconds) and
 sound_classes_set_ducking @retail 0x221a20 */
 void sound_halo2_request_first_chunk(long definition_index);
+/* K sound_play_at_position @retail 0x1895f0 and, at the node's point,
+sound_play_on_node @retail 0x189060: the sound's index or NONE */
+long sound_halo2_play_at_position(long definition_index, long object_index, real_point3d const *position,
+	real_vector3d const *forward, real scale);
 void sound_halo2_impulse_play(long definition_index, long object_index, real scale, real first_decibels,
 	real second_decibels, long label);
 long sound_halo2_impulse_tag_time_left(long definition_index);

@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "objects/object_types_halo2.h"
 #include "units/bipeds_halo2.h"
+#include "units/vehicles_halo2.h"
 #include "items/weapons_halo2.h"
 #include "items/projectiles_halo2.h"
 #include "main/main_halo2.h"
@@ -327,7 +328,7 @@ static struct
 } const object_types_halo2[OBJECT_HALO2_TYPE_COUNT] =
 {
 	{ biped_halo2_create, NULL, biped_halo2_update },
-	{ NULL, NULL, NULL }, /* vehicle */
+	{ vehicle_halo2_create, vehicle_halo2_place, vehicle_halo2_update },
 	{ weapon_halo2_create, weapon_halo2_place, weapon_halo2_update },
 	{ NULL, NULL, NULL }, /* equipment */
 	{ NULL, NULL, NULL }, /* garbage */

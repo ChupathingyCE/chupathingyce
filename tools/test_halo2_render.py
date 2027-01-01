@@ -18,11 +18,21 @@
   (HALO_H2_ENGINE_VISIBILITY_CAMERAS) finds the same camera cluster and the
   same clusters, in the same order, as an independent Python walk of the
   portals (tools/halo2_visibility_reference.py).
-Skipped without the folder. Nothing is written to the map files."""
+- With HALO_H2_MCC_MAPS (MCC's maps, textures.dat beside them), every
+  bitmap of MCC's Lockout and Ascension, read by the built game through its
+  texture cache (HALO_H2_ENGINE_BITMAP_CHECK, bitmaps_halo2.c), against
+  this file's own reading of the map, shared.map and textures.dat: the
+  same elements with the tag's width, height, depth, type, format, flags
+  and mipmaps; a device header of that format, size and levels, in MCC's
+  layout (rows: D3DCOMMON_PORT_PC_LAYOUT; a linear one's rows its width
+  apart: D3DCOMMON_PORT_TIGHT_ROWS); every one read, its pixels exactly the
+  textures.dat entry's inflated bytes, which are exactly the tag's levels.
+Skipped without the folders. Nothing is written to the map files."""
 import os
 import re
 import struct
 import subprocess
+import zlib
 import sys
 from pathlib import Path
 
@@ -209,3 +219,127 @@ def test_visibility_matches_reference(tmp_path, name):
         expected_cluster, expected, _ = reference.run(folder / f"{name}.map", position, forward, up, fov, width, height)
         assert cluster != -1 and expected_cluster == cluster, path
         assert clusters == expected, path
+
+
+# ---------- MCC's bitmaps (cache version 13)
+
+MCC_HEADER_SIZE = 0x380
+MCC_BITMAP_ELEMENT = 0xA8
+PC_LAYOUT, TIGHT_ROWS = 0x40000000, 0x04000000
+
+
+class MccFile:
+    """an MCC map file's image (its chunks inflated) and tag index"""
+
+    def __init__(self, path):
+        data = path.read_bytes()
+        whole, self.index = struct.unpack_from("<I", data, 8)[0], struct.unpack_from("<I", data, 0x10)[0]
+        self.base = struct.unpack_from("<I", data, 0x2D0)[0]
+        if len(data) == whole:
+            image = data
+        else:
+            image = bytearray(data[:MCC_HEADER_SIZE])
+            table, chunks = struct.unpack_from("<II", data, 0x310)
+            for k in range(chunks):
+                stored, offset = struct.unpack_from("<iI", data, table + 8 * k)
+                bytes_ = min(0x40000, whole - len(image))
+                image += data[offset:offset - stored] if stored < 0 else zlib.decompressobj(-15).decompress(
+                    data[offset + 2:offset + stored])[:bytes_]
+            image = bytes(image)
+        self.image = image
+        count, entries = struct.unpack_from("<I", image, self.index + 0x18)[0], struct.unpack_from("<I", image, self.index + 8)[0]
+        self.instances = [struct.unpack_from("<IIII", image, self.index + entries + 16 * k) for k in range(count)]
+
+    def read(self, address, size):
+        at = (address - self.base) % (1 << 32) + self.index
+        assert self.index <= at and at + size <= len(self.image)
+        return self.image[at:at + size]
+
+
+def mcc_textures_entry(textures, offset, stored):
+    """a textures.dat entry inflated: its chunk count, the chunks' sizes
+    (negative: stored as is), then the chunks"""
+    textures.seek(offset)
+    data = textures.read(stored)
+    count = struct.unpack_from("<I", data, 0)[0]
+    sizes = struct.unpack_from("<%di" % count, data, 4)
+    at, out = 4 + 4 * count, b""
+    for size in sizes:
+        out += data[at:at - size] if size < 0 else zlib.decompress(data[at:at + size])
+        at += abs(size)
+    return out
+
+
+def mcc_bitmaps(folder, name):
+    """(absolute index, element, width, height, depth, type, format, flags,
+    mipmaps, pixels) of every bitmap of the map, its shared.map's for the
+    tags it lists without data"""
+    own, shared = MccFile(folder / f"{name}.map"), MccFile(folder / "shared.map")
+    out = []
+    with open(folder / "textures.dat", "rb") as textures:
+        for index, (group, datum, address, size) in enumerate(own.instances):
+            if group != BITMAP:
+                continue
+            file = own
+            if not address:
+                group2, datum2, address, size = shared.instances[index]
+                file = shared
+                if datum2 != datum or not address:
+                    continue
+            tag = file.read(address, 0x4C)
+            count, elements = struct.unpack_from("<iI", tag, 0x44)
+            for element in range(count):
+                e = file.read(elements + element * MCC_BITMAP_ELEMENT, MCC_BITMAP_ELEMENT)
+                width, height, depth, _, kind, format, flags = struct.unpack_from("<hhbBhhH", e, 4)
+                mipmaps = struct.unpack_from("<h", e, 0x14)[0]
+                location, stored = struct.unpack_from("<i", e, 0x38)[0], struct.unpack_from("<i", e, 0x50)[0]
+                out.append((index, element, width, height, depth, kind, format, flags, mipmaps,
+                            mcc_textures_entry(textures, location, stored)))
+    return out
+
+
+@pytest.mark.parametrize("name", ["lockout", "ascension"])
+def test_mcc_bitmaps_read(tmp_path, name):
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / f"{name}.map").exists() or not (folder / "textures.dat").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
+    for place in (home, saves, data):
+        place.mkdir()
+    (data / "maps_halo2_mcc").symlink_to(folder, target_is_directory=True)
+    check = tmp_path / "bitmaps.txt"
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+           "HALO_DATA_ROOT": str(data), "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false",
+           "HALO_CRASH_REPORTS": "no", "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false",
+           "HALO_NET_LIST_GAMES": "false", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "",
+           "HALO_NET_MAPS_URL": "", "HALO_NET_ALLOW_UPNP": "false", "HALO_DEDICATED_PUBLIC": "false",
+           "SDL_VIDEO_DRIVER": "dummy", "SDL_AUDIO_DRIVER": "dummy", "HALO_H2_ENGINE": "d:\\maps_halo2_mcc\\%s.map" % name, "HALO_H2_ENGINE_TICKS": "1",
+           "HALO_H2_ENGINE_FRAMES": "1", "HALO_H2_ENGINE_BITMAP_CHECK": str(check)}
+    result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=400)
+    assert check.exists(), (result.stdout + result.stderr)[-2000:]
+    lines = [line.split() for line in check.read_text().splitlines()]
+    expected = mcc_bitmaps(folder, name)
+    assert len(lines) == len(expected) and len(expected) > 1000
+    for line, (index, element, width, height, depth, kind, format, flags, mipmaps, pixels) in zip(lines, expected):
+        where = f"tag {index} bitmap {element}"
+        assert [int(v) for v in line[:7]] == [index, element, width, height, depth, kind, format], where
+        assert int(line[7], 16) == flags and int(line[8]) == mipmaps, where
+        format_word, size_word, common = (int(v, 16) for v in line[9:12])
+        linear = bool(flags & LINEAR_FLAG)
+        assert (format_word >> 8) & 0xFF == (LINEAR if linear else SWIZZLED)[format], where
+        # (a linear one: its width and height in the Size word; a tiled
+        # one: its base-2 sides, cube flag and levels in the Format word)
+        if linear:
+            assert (size_word & 0xFFF) + 1 == width and ((size_word >> 12) & 0xFFF) + 1 == height, where
+            assert common & TIGHT_ROWS and not common & PC_LAYOUT, where
+        else:
+            assert size_word == 0 and common & PC_LAYOUT and not common & TIGHT_ROWS, where
+            assert 1 << ((format_word >> 20) & 15) == width and 1 << ((format_word >> 24) & 15) == height, where
+            assert bool(format_word & 4) == (kind == CUBE), where
+            assert (format_word >> 16) & 15 == mipmap_count(width, height, depth, format, False, mipmaps) + 1, where
+        # (every one read, exactly the entry's pixels, which are the tag's levels)
+        assert len(pixels) == level_bytes(width, height, depth, format, mipmaps, 6 if kind == CUBE else 1), where
+        assert int(line[12]) == len(pixels) and int(line[13], 16) == zlib.crc32(pixels), where

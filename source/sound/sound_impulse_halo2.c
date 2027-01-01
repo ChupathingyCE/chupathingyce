@@ -550,6 +550,37 @@ void sound_halo2_impulse_play(
 		sound_halo2_system.impulses_failed++;
 }
 
+/* K sound_play_at_position @retail 0x1895f0 (sound_play_requests.cpp): a
+sound at a fixed place in the world, no object; and K sound_play_on_node
+@retail 0x189060 as far as ours goes (the effects' parts,
+effects_halo2.c): the object is kept but the sound stays at the node's
+point as the part made it (ours: no sound source follows a node yet) */
+long sound_halo2_play_at_position(
+	long definition_index,
+	long object_index,
+	real_point3d const *position,
+	real_vector3d const *forward,
+	real scale)
+{
+	struct sound_halo2_play_state state;
+	long sound_index;
+
+	if (definition_index == NONE || !position)
+		return NONE;
+	sound_halo2_play_state_clear(&state, _sound_halo2_spatialization_in_world, scale, NULL);
+	state.location.position = *position;
+	if (forward)
+		state.location.forward = *forward;
+	object_halo2_location_for_point(&state.location.position, &state.location.leaf_index, &state.location.cluster_index);
+	if (object_index != NONE && object_halo2_header_get(object_index))
+	{
+		state.flags |= _sound_halo2_play_state_has_object_flag;
+		state.object_index = object_index;
+	}
+	sound_index = sound_halo2_play_request(definition_index, &state);
+	return sound_index;
+}
+
 /* K sound_impulse_slot_release_on_completion @retail 0x18c910 */
 void sound_halo2_impulse_sound_stopped(
 	long sound_index)

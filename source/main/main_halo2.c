@@ -47,9 +47,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/ui/halo2_ui.h" /* port: levels_halo2_map_file, the session map's file */
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
+#include "units/vehicles_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "ai/ai_halo2.h"
 #include "animations/animation_graph_halo2.h"
+#include "units/unit_animation_halo2.h"
+#include "effects/effects_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -228,7 +231,7 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "decals_allocate_pool", main_halo2_decals_allocate_pool },
 	{ "(empty)" },
 	{ "contrails_pools_allocate", main_halo2_contrails_pools_allocate },
-	{ "effects_pools_allocate", main_halo2_effects_pools_allocate },
+	{ "effects_pools_allocate", main_halo2_effects_pools_allocate, NULL, effects_halo2_map_begin, effects_halo2_map_end },
 	{ "placement_visible_nodes" },
 	{ "physics_initialize_medium_masses" },
 	{ "sound_class_fades_initialize", main_halo2_sound_class_fades_initialize },
@@ -745,8 +748,14 @@ void main_halo2_game_tick(
 	physlib_halo2_world_step();
 	objects_halo2_update_after_physics();
 	objects_halo2_finish_tick();
+	/* K game_loop_tick_update: impacts_update (waiting), then
+	effects_advance_tick, before the lights and the players' late update */
+	effects_halo2_advance_tick();
 	players_halo2_late_update();
 	cinematics_halo2_tick_update();
+	/* K animation_cache_update (game_loop.cpp:201, after cutscene_update) */
+	animation_cache_halo2_update();
+	unit_animation_halo2_trace_tick();
 	main_halo2_time->game_time++;
 }
 
@@ -850,6 +859,15 @@ static long main_halo2_render_frames(
 		main_halo2_log("halo2 engine: nothing to draw with (render_halo2_map_begin: the device, or %ld bytes of the "
 			"map's memory left for the geometry cache)", physical_memory_halo2_available());
 		return 0;
+	}
+	/* (HALO_H2_ENGINE_BITMAP_CHECK=<host file>: every bitmap read, a line
+	each, bitmaps_halo2.c) */
+	if (getenv("HALO_H2_ENGINE_BITMAP_CHECK") && *getenv("HALO_H2_ENGINE_BITMAP_CHECK"))
+	{
+		long checked, read, failed;
+
+		bitmaps_halo2_check(getenv("HALO_H2_ENGINE_BITMAP_CHECK"), &checked, &read, &failed);
+		main_halo2_log("halo2 engine: bitmap check: %ld bitmaps, %ld read, %ld not read", checked, read, failed);
 	}
 	if (!camera_file || !*camera_file || !render_halo2_camera_load(camera_file, &camera))
 	{
@@ -1214,6 +1232,10 @@ boolean main_halo2_run_from_environment(
 		header->scenario_name, main_halo2_game->options.game_mode, cache_files_halo2_tag_count(), (int)main_halo2_game->active_bsp_index,
 		cache_files_halo2_structure_count(), (unsigned int)CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS);
 	main_halo2_log_objects();
+	/* (HALO_H2_ENGINE_EFFECT_CHECK=1: every effect, particle, motion and
+	weather tag read with the definitions, effects_halo2.c) */
+	if (getenv("HALO_H2_ENGINE_EFFECT_CHECK"))
+		effects_halo2_check_tags();
 	/* (HALO_H2_ENGINE_SOUND_CHECK=1 on an MCC map: every sound decoded and
 	measured against its tag, sound_mcc_halo2.c) */
 	if (getenv("HALO_H2_ENGINE_SOUND_CHECK") && sound_mcc_halo2_active())
@@ -1270,6 +1292,11 @@ boolean main_halo2_run_from_environment(
 			ai_actors_halo2_trace_open(getenv("HALO_H2_ENGINE_AI_TRACE")) ? "" : " (can't write it)");
 	else
 		ai_actors_halo2_trace_open(NULL);
+	/* (HALO_H2_ENGINE_ANIMATION_TRACE=<file>: every biped's base animation
+	each tick; unit_animation_halo2.h) */
+	unit_animation_halo2_trace_open();
+	if (getenv("HALO_H2_ENGINE_ANIMATION_TRACE"))
+		main_halo2_log("halo2 animation: trace to %s", getenv("HALO_H2_ENGINE_ANIMATION_TRACE"));
 	if (getenv("HALO_H2_ENGINE_AI_SQUADS"))
 		ai_squads_halo2_describe(main_halo2_log);
 	if (getenv("HALO_H2_ENGINE_AI_PLACE"))
@@ -1292,7 +1319,10 @@ boolean main_halo2_run_from_environment(
 		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
 		{
 			for (; first_ticks > 0 && ticks > 0; first_ticks--, ticks--)
+			{
 				main_halo2_game_tick();
+				effects_halo2_advance_frame(main_halo2_time->seconds_per_tick);
+			}
 			main_halo2_render_frames(strtol(frames_text, NULL, 10));
 		}
 	}
@@ -1382,7 +1412,11 @@ boolean main_halo2_run_from_environment(
 			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
 		if (tick == 1 && getenv("HALO_H2_ENGINE_TARGET"))
 			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
+		vehicle_halo2_seat_test_update(main_halo2_log);
 		main_halo2_game_tick();
+		/* K game_loop_frame_update follows a frame's ticks: run headless, a
+		frame of one tick's seconds (the effects' particle systems) */
+		effects_halo2_advance_frame(main_halo2_time->seconds_per_tick);
 		if (networked)
 		{
 			char positions[512];
@@ -1447,6 +1481,17 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log_items("end");
 	players_halo2_describe("end", main_halo2_log);
 	weapons_halo2_describe("end", main_halo2_log);
+	vehicles_halo2_describe("end", main_halo2_log);
+	vehicle_halo2_describe_riders("end", main_halo2_log);
+	{
+		struct effects_halo2_statistics const *effects = effects_halo2_statistics();
+
+		main_halo2_log("halo2 effects: %ld made (%ld failed, %ld released, %ld live), %ld events, %ld parts (%ld sounds, %ld "
+			"waiting), %ld particle systems (%ld ended, %ld live), %ld emission steps", effects->effects_created,
+			effects->effects_failed, effects->effects_released, effects->effects_live, effects->events_started,
+			effects->parts_started, effects->sounds_started, effects->parts_waiting, effects->particle_systems_created,
+			effects->particle_systems_deleted, effects->particle_systems_live, effects->emission_steps);
+	}
 	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
@@ -1461,6 +1506,14 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log("halo2 ai: trace %ld lines, hash %08lx", trace_lines, trace_hash);
 	}
 	ai_actors_halo2_trace_close();
+	{
+		long trace_lines;
+		unsigned long trace_hash = unit_animation_halo2_trace_digest(&trace_lines);
+
+		if (getenv("HALO_H2_ENGINE_ANIMATION_TRACE"))
+			main_halo2_log("halo2 animation: trace %ld lines, hash %08lx", trace_lines, trace_hash);
+	}
+	unit_animation_halo2_trace_close();
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;
 	main_halo2_title_leave();
 	main_halo2_log("halo2 engine: done, Halo 1's memory taken again");
