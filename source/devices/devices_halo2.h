@@ -139,6 +139,9 @@ struct device_group_halo2
 machine of a machine */
 struct device_halo2 *device_halo2_get(long object_index);
 struct machine_halo2 *machine_halo2_get(long object_index);
+/* the machine's owner of sectors in a BSP as it starts (K
+path_bind_objects_to_bsp, pathfinding_object_owners.cpp @retail 0x295e60) */
+void machine_halo2_bind_to_bsp(long machine_index, short bsp_index);
 struct device_group_halo2 *device_group_halo2_get(long group_index);
 
 /* K device_groups_create_from_scenario (@retail 0x107a30), from

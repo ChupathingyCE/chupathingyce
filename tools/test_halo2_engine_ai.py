@@ -74,6 +74,8 @@ FIGHT = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt,atr2_
 # the floor alone: the walls hide them from each other
 FLOOR = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt"
 POSITIONS = re.compile(r"halo2 ai: (\d+) firing-position searches, (\d+) claims, (\d+) paths planned \((\d+) failed\)")
+PATHS = re.compile(r"halo2 ai: (\d+) sectors, (\d+) path bindings, (\d+) path searches \((\d+) found, (\d+) nodes\), "
+                   r"(\d+) routes \((\d+) steps, (\d+) incomplete\)")
 # K _goal_firing_position, k_route_following, the atrium's zone
 FIRING_POSITION_GOAL, FOLLOWING, ATRIUM_ZONE = 4, 1, 1
 
@@ -162,8 +164,11 @@ def test_spacestation_fight(tmp_path):
     assert counts[6] > 0 and counts[9] > 0
     rows, projectiles, shots = check_trace(output, lines, 600)
     assert all(int(row[14]) != -1 for row in rows)
-    last = [row for row in rows if int(row[0]) == int(rows[-1][0])]
-    fighting = [row for row in last if int(row[5]) == COMBAT and int(row[6]) == RANGED]
+    # both sides fight at ten seconds (by thirteen the Covenant have lost
+    # the last marine: the routes round corners, and a goal drops when
+    # the target isn't seen clearly, K actor_behavior_ranged_attack_move)
+    middle = [row for row in rows if int(row[0]) == 300]
+    fighting = [row for row in middle if int(row[5]) == COMBAT and int(row[6]) == RANGED]
     assert fighting and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in fighting)
     assert {int(row[3]) for row in fighting} == {2, 3}
     # projectiles from S5e's weapons fly and hit (K weapons don't spend an
@@ -222,6 +227,32 @@ def test_spacestation_firing_positions(tmp_path):
         if moved > 1.0 and gap(last) < gap(first):
             walked.append(actor)
     assert walked, {actor: len(track) for actor, track in tracks.items()}
+
+
+def test_spacestation_paths(tmp_path):
+    # the firing positions are ranked by the length of the way there: one
+    # search over the level's sectors from the actor (K
+    # firing_position_select_best_candidate, path_estimate_distance), which
+    # the route to the winner reuses (K actor_plan_path,
+    # path_finalize_actor_route)
+    output, _ = run(tmp_path, SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    searches, claims, planned, failed = map(int, POSITIONS.search(output).groups())
+    sectors, bindings, runs, found, nodes, routes, steps, incomplete = map(int, PATHS.search(output).groups())
+    # 01b's structure has its sectors, and the three lift and door parts
+    # with sectors of their own are bound to their nodes (K
+    # path_bind_objects_to_bsp, path_rebuild_node_bindings)
+    assert sectors > 10000 and bindings == 16
+    assert runs == searches and found == runs and nodes > 8 * runs
+    # every route found, the way round corners in more than one step
+    assert planned > 0 and failed == 0 and routes == planned
+    assert steps > routes and incomplete == 0
+
+
+def test_tutorial_paths(tmp_path):
+    # the Xbox map's pathfinding reads the same way (sbsp +0xC4)
+    output, _ = run(tmp_path, "01a_tutorial", 30)
+    sectors, bindings = map(int, PATHS.search(output).groups()[:2])
+    assert sectors > 10000 and bindings == 16
 
 
 BIPED = re.compile(r"end: player [0-9a-f]{8}'s biped: at (\S+) (\S+) (\S+),")

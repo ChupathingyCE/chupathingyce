@@ -307,8 +307,8 @@ struct character_weapon_halo2 *ai_actors_halo2_weapon_settings(
 /* K prop_sample_object_motion (actor_props.cpp @retail 0x2640c0) and the
 parts of K prop_observation_update_from_object (@retail 0x25ccd0) that
 exist: where the object is, how its root moves and where it is in the
-structure, its head and its body. (The sector and the path position, K
-path_get_target_location, come with step 2's path locations: no sector) */
+structure, its head and its body. (The sector and the path position wait
+for K prop_update_path_location, ai_path_halo2.c) */
 static void ai_actors_halo2_sample_object(
 	long object_index,
 	struct ai_observation_halo2 *state)
@@ -1270,6 +1270,12 @@ void ai_actors_halo2_refresh_movement_state(
 	actor->vehicle_index = NONE;
 	actor->weapon_holder_index = NONE;
 	actor->is_driver = actor->is_passenger = actor->is_gunner = FALSE;
+	/* K: the path location is found again when it can be */
+	if (ai_path_halo2_actor_can_update_location(actor_index))
+	{
+		actor->path_location_sector_index = NONE;
+		actor->has_cached_location = FALSE;
+	}
 	actor->forward = object->forward;
 	actor->aim_direction = unit->aim_direction;
 	actor->look_direction = unit->look_direction;
