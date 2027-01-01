@@ -52,6 +52,7 @@ So on an MCC map the bitmaps and geometry are drawn as stored, and the vertex an
 
 - A run draws with `HALO_H2_ENGINE=<map>` and `HALO_H2_ENGINE_FRAMES=<n>`.
 - `HALO_H2_ENGINE_CAMERA=<file>` gives the camera, in the debug camera's file format.
+- `HALO_H2_ENGINE_FRAMES` draws its frames before the game ticks. To see a moment of play, `HALO_H2_ENGINE_FRAME_TICKS=<tick>[:<name>],...` (debug, ours) draws a frame after each tick instead, from `HALO_H2_ENGINE_FRAME_TICKS_FROM` (default 50 ticks before the first listed one, so the shader compiles are done) to the last listed tick, and saves the frame of each listed tick as `<name>` (default `native-tick<tick>`). `HALO_H2_ENGINE_CAMERA_LOOK_AT=<player index>` turns the camera toward that player's unit each frame. The frames don't change the simulation: `HALO_H2_ENGINE_STATE_TRACE=<file>` writes each tick's state hash (the same with and without frames) and a hash of the whole game state (which a frame changes where Kirk's frame writes: the bloom fades, deferred nodes, and the cosmetic effects' records).
 - The default look draws the offscreen and lightmap stages' passes, with the materials' own bitmaps and programs (no lightmaps yet). `HALO_H2_ENGINE_LOOK=flat` gives each material one flat color.
 
 ## What isn't done yet
