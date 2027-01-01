@@ -682,7 +682,7 @@ def native_run(tmp_path, maps, folder, map_name, extra=None):
         "SDL_VIDEO_DRIVER": "dummy",
         "SDL_AUDIO_DRIVER": "dummy",
         "HALO_H2_ENGINE": "d:\\%s\\%s.map" % (folder, map_name),
-        "HALO_H2_ENGINE_TICKS": "120",
+        "HALO_H2_ENGINE_TICKS": "150",
         # (a game path, in the data folder, as the mixer's probe takes it)
         "HALO_H2_ENGINE_SOUND_WAV": "d:\\s8\\" + map_name,
     }
@@ -695,29 +695,46 @@ def native_run(tmp_path, maps, folder, map_name, extra=None):
     return text, data / "s8" / (map_name + "-final.wav")
 
 
-def check_ambience(text, recording):
-    """Lockout's background sound: both tracks, fed and given back, and
-    the recording holding it with no gap"""
-    assert "halo2 sound: background sound\\ambience\\lockout\\lockout\\lockout, 2 of 2 tracks" in text, text
+def levels(recording, step=0.1):
+    """the recording's level each step seconds"""
+    channels, rate, samples = read_float_wav(recording)
+    assert channels == 2 and rate == 48000
+    window = int(rate * step)
+    frames = len(samples) // channels
+    return [math.sqrt(sum(x * x for x in samples[start * channels:(start + window) * channels]) / (window * channels))
+            for start in range(0, frames - window + 1, window)]
+
+
+def check_ambience(text, recording, fades_in=True):
+    """Lockout's background sound, the listener's cluster's (the portal
+    paths', sound_looping_paths.cpp): both tracks, fed and given back; the
+    recording fading in from silence (a multiplayer map's classes from -64
+    dB over two seconds, and the new loop's own fade) and then holding it
+    with no gap"""
+    assert "halo2 sound: background sound\\ambience\\lockout\\lockout\\lockout (cluster " in text, text
     played = re.search(r"sound: (\d+) voices, (\d+) packets played, (\d+) chunks back, cache (\d+) entries, "
                        r"(\d+) pages, (\d+) reads, (\d+) misses", text)
     assert played, text
     voices, packets, back, entries, pages, reads, misses = map(int, played.groups())
     assert voices == 2 and packets >= 4 and back >= 2 and misses == 0, text
     assert entries <= 512 and pages <= 192, text
-    channels, rate, samples = read_float_wav(recording)
-    assert channels == 2 and rate == 48000
-    frames = len(samples) // channels
-    assert frames >= rate * 3, frames
-    # every tenth of a second after the first holds the ambience (no gap);
-    # the whole at the loops' level through the tracks' gains and the mix
-    window = rate // 10
-    for start in range(window, frames - window, window):
-        part = samples[start * channels:(start + window) * channels]
-        level = math.sqrt(sum(x * x for x in part) / len(part))
-        assert level > 0.001, (start / rate, level)
-    level = math.sqrt(sum(x * x for x in samples) / len(samples))
-    assert 0.002 < level < 0.02, level
+    ambience = re.search(r"sound: listener cluster (-?\d+) at .*?, (\d+) loops \((\d+) started, (\d+) details\), "
+                         r"ambience (\d+) loops, primary (-?\d+), (\d+) switches, gain ([\d.]+)", text)
+    assert ambience, text
+    cluster, loops, started, details, ambience_loops, primary, switches, gain = ambience.groups()
+    assert int(cluster) >= 0 and int(ambience_loops) == 1 and int(primary) >= 0 and int(switches) == 1, text
+    assert float(gain) > 0.99, text
+    level = levels(recording)
+    assert len(level) >= 40, len(level)
+    if fades_in:
+        assert max(level[:5]) < 0.0005, level[:5]
+    # from 2.5 s every tenth of a second holds the ambience (no gap), at
+    # the loops' level through the tracks' gains and the mix
+    steady = level[25:]
+    assert min(steady) > 0.001, steady
+    mean = math.sqrt(sum(x * x for x in steady) / len(steady))
+    assert 0.002 < mean < 0.02, mean
+    return level
 
 
 def test_native_run(tmp_path):
@@ -750,6 +767,78 @@ def test_native_run_mcc(tmp_path):
     assert unread == 0 and sounds > 2000 and opus > 1000 and adpcm > 500, text
     assert no_codec * 50 < sounds, text
     assert failed * 1000 < permutations and exact * 1000 >= decoded * 998, text
-    check_ambience(text, recording)
+    # (the check's decoding takes seconds between the map's start and the
+    # first sound frame, which the fades take as time gone by: no fade in)
+    check_ambience(text, recording, fades_in=False)
     if os.environ.get("S8_SHOWCASE_MCC_WAV"):
         shutil.copyfile(recording, os.environ["S8_SHOWCASE_MCC_WAV"])
+
+
+def test_native_impulse(tmp_path):
+    """A script's sound played once (hs sound_impulse_start, K
+    sound_impulse_slot_play_permutation): Lockout's flag_fail without an
+    object at tick 90, over the ambience; its slot taken and given back"""
+    maps = Path(maps_folder())
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    text, recording = native_run(tmp_path, maps, "maps_halo2_xbox", "lockout",
+                                 {"HALO_H2_ENGINE_SOUND_IMPULSE": "sound\\ui\\flag_fail@90"})
+    assert "sound: impulse sound\\ui\\flag_fail at tick 90 (found)" in text, text
+    counts = re.search(r"sound: (\d+) starts, (\d+) failed .*?, peak (\d+) voices, (\d+) bound, impulses (\d+) played (\d+) failed",
+                       text)
+    assert counts, text
+    starts, failed, peak, bound, played, impulse_failed = map(int, counts.groups())
+    assert starts == 1 and failed == 0 and played == 1 and impulse_failed == 0 and peak == 3, text
+    level = levels(recording)
+    # (tick 90 is 3 s in; the mixer's latency after it)
+    loud = max(level[28:40])
+    quiet = sorted(level[25:])[len(level[25:]) // 2]
+    assert loud > quiet * 3, (loud, quiet)
+    if os.environ.get("S8B_SHOWCASE_WAV"):
+        shutil.copyfile(recording, os.environ["S8B_SHOWCASE_WAV"])
+
+
+def test_native_wma(tmp_path):
+    """WMA on the Xbox's maps (sound_wma_halo2.c): every permutation of
+    Lockout's WMA sounds (the announcer in eight languages, the menu's
+    music) decoded from its ASF file to the frames its header says. The
+    tags' durations are K's of the ASF file's bytes taken as samples (K
+    sound_definition_permutation_duration), not the play length, as on the
+    Xbox. Then the announcer's "Slayer" played once over the ambience"""
+    maps = Path(maps_folder())
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    text, recording = native_run(tmp_path, maps, "maps_halo2_xbox", "lockout",
+                                 {"HALO_H2_ENGINE_SOUND_CHECK": "1",
+                                  "HALO_H2_ENGINE_SOUND_IMPULSE": "sound\\dialog\\multiplayer\\games\\names\\slayer@90"})
+    checked = re.search(r"wma sounds (\d+) \((\d+) of another format\), permutations (\d+) \((\d+) unread, (\d+) at another rate\), "
+                        r"decoded (\d+), failed (\d+), header exact (\d+), durations by bytes (\d+)", text)
+    assert checked, text
+    sounds, other_format, permutations, unread, other_rate, decoded, failed, header_exact, by_bytes = map(int, checked.groups())
+    # (found on Lockout: 482 sounds, 485 permutations, the 2 menu music
+    # sounds of the packed format's byte count)
+    assert sounds > 400 and permutations >= sounds and unread == 0 and other_rate == 0, text
+    assert failed == 0 and decoded == permutations and header_exact == permutations, text
+    assert by_bytes == sounds and other_format <= 4, text
+    counts = re.search(r"impulses (\d+) played (\d+) failed", text)
+    assert counts and counts.groups() == ("1", "0"), text
+    level = levels(recording)
+    loud = max(level[30:45])
+    quiet = sorted(level[25:])[len(level[25:]) // 2]
+    assert loud > quiet * 3, (loud, quiet)
+
+
+def test_native_menu_music(tmp_path):
+    """The main menu's music, a script's loop (hs looping_sound_start):
+    its WMA tracks decoded and played on one voice, rising from its
+    start"""
+    maps = Path(maps_folder())
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    text, recording = native_run(tmp_path, maps, "maps_halo2_xbox", "mainmenu",
+                                 {"HALO_H2_ENGINE_SOUND_LOOP": "sound\\ui\\main_menu_music\\main_menu_music@15"})
+    assert "sound: loop sound\\ui\\main_menu_music\\main_menu_music at tick 15 (found)" in text, text
+    loops = re.search(r"sound: listener cluster .*?, (\d+) loops \((\d+) started", text)
+    assert loops and loops.groups() == ("1", "1"), text
+    level = levels(recording, 0.5)
+    assert level[0] < 0.0005 and min(level[2:9]) > 0.002, level

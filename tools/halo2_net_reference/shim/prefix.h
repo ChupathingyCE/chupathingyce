@@ -11,6 +11,7 @@
 #define __int64 long long
 #define GAME_BUILD 1
 #include <stddef.h>
+#include <math.h>
 #include <string.h>
 #include <wchar.h>
 static inline size_t kirk_wcslen16(const wchar_t *s) { size_t n = 0; while (s[n]) n++; return n; }

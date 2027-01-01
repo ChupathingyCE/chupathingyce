@@ -61,6 +61,7 @@ enum
 {
 	VERTEX_SHADER_CACHE_HALO2_SIZE = 256,
 	VERTEX_STREAMS_HALO2_MAXIMUM = 8, /* K k_maximum_vertex_streams */
+	VERTEX_LAYOUT_HALO2_PACKED_NORMAL = 48, /* K _vertex_layout_packed_normal */
 	VERTEX_DECLARATION_HALO2_MAXIMUM = 64,
 	VERTEX_PROGRAM_HALO2_MAXIMUM_INSTRUCTIONS = 136, /* K k_vertex_instruction_limit */
 	/* the stream token and the data token of a declaration (DirectX 8's) */
@@ -450,15 +451,23 @@ long shaders_halo2_stage_pass_count(
 
 /* K geometry_part_set_vertex_shader (@retail 0x1caa0) with
 vertex_streams_set_for_geometry (@retail 0x1c8c0): the section's program for
-the part's type, and its streams. FALSE if a stream or program is missing,
-or the streams don't supply every input the program reads */
-boolean shaders_halo2_set_vertex_shader(
+the part's type, and its streams, then the baked light's colors and
+directions where given (their first vertex at their offsets; the
+directions always as packed normals). FALSE if a stream or program is
+missing, or the streams don't supply every input the program reads */
+boolean shaders_halo2_set_vertex_shader_lit(
 	long vertex_shader_tag,
 	struct geometry_part_summary_halo2 const *info,
 	unsigned short part_type,
-	struct draw_geometry_halo2 const *geometry)
+	struct draw_geometry_halo2 const *geometry,
+	struct geometry_stream_halo2 const *colors,
+	long colors_offset,
+	struct geometry_stream_halo2 const *directions,
+	long directions_offset)
 {
 	struct geometry_stream_halo2 const *streams;
+	struct geometry_stream_halo2 const *list[VERTEX_STREAMS_HALO2_MAXIMUM];
+	long offsets[VERTEX_STREAMS_HALO2_MAXIMUM];
 	struct vertex_shader_entry_halo2 const *entry;
 	unsigned char formats[VERTEX_STREAMS_HALO2_MAXIMUM];
 	unsigned short const *inputs;
@@ -496,7 +505,7 @@ boolean shaders_halo2_set_vertex_shader(
 	for (index = 0; inputs && index < entry->input_count; index++)
 		mask |= 1UL << (inputs[index] & 31);
 	stream_count = geometry->stream_count;
-	if (stream_count <= 0 || stream_count > VERTEX_STREAMS_HALO2_MAXIMUM || !geometry->streams)
+	if (stream_count <= 0 || stream_count > VERTEX_STREAMS_HALO2_MAXIMUM - 2 || !geometry->streams)
 	{
 		shaders_halo2_refused("%ld streams at %08lx", stream_count, (unsigned long)geometry->streams);
 		return FALSE;
@@ -504,17 +513,36 @@ boolean shaders_halo2_set_vertex_shader(
 	streams = xbox_pointer(geometry->streams);
 	for (index = 0; index < stream_count; index++)
 	{
+		list[index] = &streams[index];
+		offsets[index] = streams[index].offset;
+		formats[index] = streams[index].format;
+	}
+	if (colors)
+	{
+		list[stream_count] = colors;
+		offsets[stream_count] = colors_offset;
+		formats[stream_count] = colors->format;
+		stream_count++;
+	}
+	if (directions)
+	{
+		list[stream_count] = directions;
+		offsets[stream_count] = directions_offset;
+		formats[stream_count] = VERTEX_LAYOUT_HALO2_PACKED_NORMAL;
+		stream_count++;
+	}
+	for (index = 0; index < stream_count; index++)
+	{
 		unsigned char const *layout;
 		long element;
 
-		formats[index] = streams[index].format;
-		if (streams[index].format >= VERTEX_LAYOUT_HALO2_COUNT || !streams[index].buffer)
+		if (formats[index] >= VERTEX_LAYOUT_HALO2_COUNT || !list[index]->buffer)
 		{
-			shaders_halo2_refused("stream %ld: layout %d, buffer %08lx", index, (int)streams[index].format,
-				(unsigned long)streams[index].buffer);
+			shaders_halo2_refused("stream %ld: layout %d, buffer %08lx", index, (int)formats[index],
+				(unsigned long)list[index]->buffer);
 			return FALSE;
 		}
-		layout = vertex_layouts_halo2[streams[index].format];
+		layout = vertex_layouts_halo2[formats[index]];
 		for (element = 0; element < VERTEX_LAYOUT_HALO2_ELEMENT_LIMIT; element++)
 		{
 			signed char type = (signed char)layout[1 + element * 2];
@@ -534,18 +562,27 @@ boolean shaders_halo2_set_vertex_shader(
 	D3DDevice_SetVertexShader(handle);
 	for (index = 0; index < stream_count; index++)
 	{
-		struct fixup_trailer_halo2 const *trailer = xbox_pointer(streams[index].buffer);
+		struct fixup_trailer_halo2 const *trailer = xbox_pointer(list[index]->buffer);
 		D3DVertexBuffer *header = &shaders_halo2_globals.streams[index];
 
 		header->Common = trailer->common;
-		header->Data = trailer->physical_address + (unsigned long)streams[index].offset;
+		header->Data = trailer->physical_address + (unsigned long)offsets[index];
 		header->Lock = 0;
-		D3DDevice_SetStreamSource((UINT)index, header, streams[index].stride);
+		D3DDevice_SetStreamSource((UINT)index, header, list[index]->stride);
 	}
 	if (mask)
 		shaders_halo2_refused("vrtx %08lx entry %ld reads inputs %08lx no stream has", (unsigned long)vertex_shader_tag,
 			program_index, mask);
 	return mask == 0;
+}
+
+boolean shaders_halo2_set_vertex_shader(
+	long vertex_shader_tag,
+	struct geometry_part_summary_halo2 const *info,
+	unsigned short part_type,
+	struct draw_geometry_halo2 const *geometry)
+{
+	return shaders_halo2_set_vertex_shader_lit(vertex_shader_tag, info, part_type, geometry, NULL, 0, NULL, 0);
 }
 
 /* (ours) the pixel program as the variant holds it whole: its words from
@@ -628,9 +665,153 @@ static long shaders_halo2_input_switch(
 	}
 }
 
+/* K g_shader_input_context's lighting (s_lighting_record) and the frame's
+camera, for the vectors; NULL lighting: no context (K: the object's vectors
+are black) */
+static struct
+{
+	struct shader_lighting_halo2 lighting;
+	boolean has_lighting;
+	real camera_forward[3];
+	unsigned long tints[4];
+	long tint_count;
+} shaders_halo2_context;
+
+static real shaders_halo2_pin_unit(
+	real value)
+{
+	return value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+}
+
+/* K shader_external_vector_get (shader_external_vector.cpp @retail 0x33980),
+without the projected light, the fog (the frame's layers and planes stay
+black until fog comes) and the HUD's inputs */
+static void shaders_halo2_input_vector(
+	struct material_shader_halo2 const *shader,
+	long key,
+	float *out)
+{
+	static real const black[3] = { 0.0f, 0.0f, 0.0f };
+	struct shader_lighting_halo2 const *lighting = shaders_halo2_context.has_lighting ? &shaders_halo2_context.lighting : NULL;
+	real const *vector = NULL;
+	real scale = 1.0f;
+	boolean pinned = FALSE;
+
+	switch (key)
+	{
+	case _shader_vector_halo2_camera_forward:
+		vector = shaders_halo2_context.camera_forward;
+		break;
+	case _shader_vector_halo2_tint_0:
+	case _shader_vector_halo2_tint_1:
+	case _shader_vector_halo2_tint_2:
+	case _shader_vector_halo2_tint_3:
+	{
+		long index = key == _shader_vector_halo2_tint_0 ? 0 : key == _shader_vector_halo2_tint_1 ? 1 :
+			key == _shader_vector_halo2_tint_2 ? 2 : 3;
+
+		/* missing tints are white */
+		if (index < shaders_halo2_context.tint_count)
+		{
+			unsigned long tint = shaders_halo2_context.tints[index];
+
+			out[0] = (float)((tint >> 16) & 0xFF) / 255.0f;
+			out[1] = (float)((tint >> 8) & 0xFF) / 255.0f;
+			out[2] = (float)(tint & 0xFF) / 255.0f;
+		}
+		else
+		{
+			out[0] = out[1] = out[2] = 1.0f;
+		}
+		return;
+	}
+	case _shader_vector_halo2_primary_direction:
+		vector = lighting ? lighting->primary_direction : black;
+		break;
+	case _shader_vector_halo2_primary_color:
+		vector = lighting ? lighting->primary_color : black;
+		break;
+	case _shader_vector_halo2_secondary_direction:
+		vector = lighting ? lighting->secondary_direction : black;
+		break;
+	case _shader_vector_halo2_secondary_color:
+		vector = lighting ? lighting->secondary_color : black;
+		break;
+	case _shader_vector_halo2_scaled_primary_color:
+		vector = lighting ? lighting->primary_color : black;
+		scale = shader->primary_light_scale;
+		pinned = TRUE;
+		break;
+	case _shader_vector_halo2_half_scaled_primary_color:
+		vector = lighting ? lighting->primary_color : black;
+		scale = shader->primary_light_scale * 0.5f;
+		pinned = TRUE;
+		break;
+	case _shader_vector_halo2_boosted_ambient_color:
+		vector = lighting ? lighting->ambient_color : black;
+		scale = shader->ambient_light_boost + 1.0f;
+		pinned = TRUE;
+		break;
+	default:
+		/* the fog's, the projected light's and the HUD's: black for now */
+		vector = black;
+		break;
+	}
+	out[0] = pinned ? shaders_halo2_pin_unit(vector[0] * scale) : vector[0];
+	out[1] = pinned ? shaders_halo2_pin_unit(vector[1] * scale) : vector[1];
+	out[2] = pinned ? shaders_halo2_pin_unit(vector[2] * scale) : vector[2];
+}
+
+void shaders_halo2_lighting_set(
+	struct shader_lighting_halo2 const *lighting)
+{
+	shaders_halo2_context.has_lighting = lighting != NULL;
+	if (lighting)
+		shaders_halo2_context.lighting = *lighting;
+}
+
+void shaders_halo2_camera_forward_set(
+	real const *forward)
+{
+	memcpy(shaders_halo2_context.camera_forward, forward, sizeof(shaders_halo2_context.camera_forward));
+}
+
+real const *shaders_halo2_camera_forward_get(
+	void)
+{
+	return shaders_halo2_context.camera_forward;
+}
+
+/* K render_context_initialize (fullscreen_passes.cpp @retail 0x2c3b0): the
+default lighting, a primary light from above */
+void shaders_halo2_lighting_default(
+	struct shader_lighting_halo2 *lighting)
+{
+	/* K k_default_light_elevation_radians */
+	double const elevation = -1.2566370964050293;
+	long i;
+
+	memset(lighting, 0, sizeof(*lighting));
+	for (i = 0; i < 3; i++)
+	{
+		lighting->ambient_color[i] = 0.09f; /* K k_default_ambient_intensity */
+		lighting->primary_color[i] = 0.12f; /* K k_default_primary_intensity */
+		lighting->secondary_color[i] = 0.09f; /* K k_default_secondary_intensity */
+	}
+	lighting->direction_length = 0.4f;
+	lighting->shadow_intensity = 0.4f;
+	lighting->primary_direction[0] = (real)(cos(0.0) * cos(elevation));
+	lighting->primary_direction[1] = (real)(sin(0.0) * cos(elevation));
+	lighting->primary_direction[2] = (real)sin(elevation);
+	for (i = 0; i < 3; i++)
+	{
+		lighting->secondary_direction[i] = 0.0f - lighting->primary_direction[i];
+		lighting->shadow_direction[i] = lighting->primary_direction[i];
+	}
+}
+
 /* K shader_inputs_refresh (@retail 0x1ae70): the inputs the variant reads
-(ours: all of them at each pass; the vectors, K shader_external_vector_get,
-are 0 for now) */
+(ours: all of them at each pass) */
 static void shaders_halo2_inputs_refresh(
 	struct shader_inputs_halo2 *inputs,
 	struct material_shader_halo2 const *shader,
@@ -643,8 +824,8 @@ static void shaders_halo2_inputs_refresh(
 	{
 		if ((variant->scalar_mask[index >> 5] >> (index & 31)) & 1)
 			inputs->scalars[index] = shaders_halo2_input_scalar(shader, index);
-		if (((variant->vector_mask[index >> 5] >> (index & 31)) & 1) && (shaders_halo2_debug() & 16))
-			shaders_halo2_refused("vector input %ld (not yet)", index);
+		if ((variant->vector_mask[index >> 5] >> (index & 31)) & 1)
+			shaders_halo2_input_vector(shader, index, inputs->vectors[index]);
 	}
 	for (index = 0; index < 8; index++)
 	{

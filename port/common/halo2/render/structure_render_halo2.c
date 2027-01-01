@@ -12,9 +12,19 @@ stage: material_stage_choose_variant @retail 0x15d70,
 geometry_part_set_vertex_shader, a level's parts drawn as lists),
 K/src/rendering/render_device.cpp (material_pass_select @retail 0x4b2d0).
 
-Not yet Kirk's: which clusters are drawn (every cluster here; K
-visibility_query_run walks the portals from the camera's), the queue's
-sort by shader, the passes after the lightmap stage.
+The clusters drawn are those the camera's query found
+(visibility_halo2.c, K visibility_gather_clusters_and_instances
+@retail 0x134390: a found cluster with geometry). HALO_H2_ENGINE_VISIBILITY=0
+draws every cluster, to compare.
+
+The found clusters' instances are drawn after them, each placed by its
+transform (K visibility_submit_instances, visible_entry_set_transform
+@retail 0x4d830), with its lightmap page (K visible_part_draw_record
+@retail 0x4d0b0). HALO_H2_ENGINE_INSTANCES=0 draws none, to compare.
+
+Not yet Kirk's: the parts' and instances' tests against the view volumes,
+the instances' fade (drawn whole until fully faded), the queue's sort by shader,
+the passes after the lightmap stage.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -37,6 +47,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <stdlib.h>
 #include <string.h>
+
+enum
+{
+	/* (ours) the instances a frame tracks, by index */
+	STRUCTURE_RENDER_HALO2_INSTANCE_LIMIT = 4096,
+};
 
 /* ---------- private code */
 
@@ -76,6 +92,38 @@ static boolean structure_render_halo2_lightmaps_on(
 	return !value || *value != '0';
 }
 
+/* (ours) HALO_H2_ENGINE_VISIBILITY=0: every cluster drawn */
+static boolean structure_render_halo2_visibility_on(
+	void)
+{
+	char const *value = getenv("HALO_H2_ENGINE_VISIBILITY");
+
+	return !value || *value != '0';
+}
+
+/* K visibility_gather_clusters_and_instances: the found clusters with
+geometry go in the cluster list (a cluster's instances come with them) */
+static boolean structure_render_halo2_cluster_visible(
+	long cluster_index,
+	struct level_cluster_halo2 const *cluster)
+{
+	struct visibility_halo2_result const *visibility = visibility_halo2_camera_result();
+
+	if (!structure_render_halo2_visibility_on())
+		return TRUE;
+	return cluster->section.info.subpart_count > 0 && cluster_index < 512 &&
+		((visibility->cluster_bits[cluster_index >> 5] >> (cluster_index & 31)) & 1);
+}
+
+/* (ours) HALO_H2_ENGINE_OBJECTS=0: no objects, to compare */
+static boolean structure_render_halo2_objects_on(
+	void)
+{
+	char const *value = getenv("HALO_H2_ENGINE_OBJECTS");
+
+	return !value || *value != '0';
+}
+
 static boolean structure_render_halo2_flat(
 	void)
 {
@@ -88,17 +136,17 @@ static boolean structure_render_halo2_flat(
 
 /* K material_stage_choose_variant (@retail 0x15d70) with the queue's
 lightmap override (K render_queue.cpp): the lightmap stage's variant is the
-part's lightmap kind, none for a part without one (and, until the
-lightmaps are bound, for every part); other stages' is 0 */
+entry's lightmap kind for a part with a lightmap, none for a part without
+one; other stages' is 0 */
 static long structure_render_halo2_variant(
 	long mode,
 	struct geometry_part_range_halo2 const *part,
-	boolean lightmapped)
+	long lightmap_kind)
 {
 	if (mode != _render_mode_halo2_lightmap)
 		return 0;
-	return lightmapped && part->type >= _geometry_part_halo2_lightmapped_first &&
-		part->type <= _geometry_part_halo2_lightmapped_third ? _lightmap_kind_halo2_bitmap : _lightmap_kind_halo2_none;
+	return part->type >= _geometry_part_halo2_lightmapped_first &&
+		part->type <= _geometry_part_halo2_lightmapped_third ? lightmap_kind : _lightmap_kind_halo2_none;
 }
 
 /* K lightmap_palettes_load (@retail 0x15b70): the loaded structure's
@@ -133,6 +181,8 @@ static void structure_render_halo2_lightmap_palettes_load(
 		palette->Lock = 0;
 	}
 	structure_render_halo2_globals.palette_count = index;
+	/* a new structure: its objects' light is sampled again */
+	object_lighting_halo2_dispose();
 	if (shaders_halo2_debug() & 128)
 	{
 		for (index = 0; index < structure_render_halo2_globals.palette_count && index < 4; index++)
@@ -168,6 +218,81 @@ static boolean structure_render_halo2_cluster_lightmap(
 	return TRUE;
 }
 
+/* the baked vertex light of an instance (K visible_part_draw_record's
+streams): its colors (K lightmap_get_vertex_color_stream @retail 0x4dc60,
+stream 1, four bytes a vertex in _vertex_layout_color, three otherwise)
+and directions (K lightmap_get_vertex_direction_stream, stream 0, four
+bytes a vertex), each from the instance's first vertex */
+struct structure_render_halo2_vertex_light
+{
+	struct geometry_stream_halo2 const *colors;
+	long colors_offset;
+	struct geometry_stream_halo2 const *directions;
+	long directions_offset;
+};
+
+/* K visible_part_draw_record's lightmap for an instance (@retail 0x4d0b0
+with K visible_geometry_get_lightmap_kind @retail 0x2d000): the
+instance's vertex lighting block read, then its page and palette (K
+s_level_lightmap::instance_bitmaps) and its vertex light. The lightmap
+kind: bitmap, vertex colors, or none (the block not read) */
+static long structure_render_halo2_instance_lightmap(
+	long instance_index,
+	struct structure_instance_halo2 const *instance,
+	struct structure_render_halo2_vertex_light *light)
+{
+	struct level_lightmap_halo2 const *lighting = structure_render_halo2_globals.lighting;
+	struct lightmap_vertex_run_halo2 const *run;
+	struct lightmap_vertex_resource_halo2 *resource;
+	struct lightmap_bitmap_entry_halo2 const *entry;
+	struct D3DBaseTexture *texture = NULL;
+	long first_vertex;
+
+	memset(light, 0, sizeof(*light));
+	shaders_halo2_lightmap_set(NULL, NULL);
+	if (!lighting || lighting->bitmap_tag_index == NONE || !lighting->instance_runs || !lighting->resources ||
+		!lighting->instance_bitmaps)
+	{
+		return _lightmap_kind_halo2_none;
+	}
+	run = (struct lightmap_vertex_run_halo2 const *)xbox_pointer(lighting->instance_runs) + instance_index;
+	if (run->resource_index >= (unsigned short)lighting->resource_count)
+		return _lightmap_kind_halo2_none;
+	resource = (struct lightmap_vertex_resource_halo2 *)xbox_pointer(lighting->resources) + run->resource_index;
+	if (!geometry_cache_halo2_block_acquire(&resource->block))
+		return _lightmap_kind_halo2_none;
+	if (resource->runtime && run->first_vertices)
+	{
+		struct lightmap_vertex_streams_halo2 const *streams = xbox_pointer(resource->runtime);
+
+		first_vertex = *(unsigned short const *)xbox_pointer(run->first_vertices);
+		if (streams->count >= 2 && streams->streams)
+		{
+			struct geometry_stream_halo2 const *list = xbox_pointer(streams->streams);
+
+			if (resource->flags & LIGHTMAP_HALO2_HAS_VERTEX_COLORS_FLAG)
+			{
+				light->colors = &list[1];
+				light->colors_offset = first_vertex * (list[1].format == VERTEX_LAYOUT_HALO2_COLOR ? 4 : 3);
+			}
+			if (resource->flags & LIGHTMAP_HALO2_HAS_VERTEX_DIRECTIONS_FLAG)
+			{
+				light->directions = &list[0];
+				light->directions_offset = first_vertex * 4;
+			}
+		}
+	}
+	entry = (struct lightmap_bitmap_entry_halo2 const *)xbox_pointer(lighting->instance_bitmaps) + instance_index;
+	/* K lightmap_palette_select: the palette where the entry names one */
+	if (entry->bitmap_index != NONE && entry->palette_index >= 0 &&
+		entry->palette_index < structure_render_halo2_globals.palette_count)
+	{
+		texture = bitmaps_halo2_texture(lighting->bitmap_tag_index, entry->bitmap_index);
+		shaders_halo2_lightmap_set(texture, &structure_render_halo2_globals.palettes[entry->palette_index]);
+	}
+	return instance->uses_vertex_lightmap ? _lightmap_kind_halo2_vertex_colors : _lightmap_kind_halo2_bitmap;
+}
+
 /* the structure's parts in a mode: depth only (ours: every part's depth,
 for the passes that test for an equal depth and write none, until the
 stages before them lay it as on the Xbox), one flat color a material, or
@@ -180,10 +305,226 @@ enum
 	_structure_draw_halo2_passes,
 };
 
+/* K visible_part_draw_record (@retail 0x4d0b0) for a cluster's or an
+instance's section: each part with its material's passes */
+static void structure_render_halo2_section_parts(
+	struct structure_bsp_render_halo2 const *bsp,
+	long draw,
+	long mode,
+	struct geometry_part_summary_halo2 const *info,
+	struct draw_geometry_halo2 const *geometry,
+	long lightmap_kind,
+	struct structure_render_halo2_vertex_light const *light,
+	boolean counted,
+	struct structure_render_halo2_statistics *statistics)
+{
+	static struct structure_render_halo2_vertex_light const no_light;
+	struct geometry_part_range_halo2 const *parts;
+	unsigned short const *indices;
+	long part_index;
+
+	if (!geometry->parts || !geometry->indices)
+		return;
+	parts = xbox_pointer(geometry->parts);
+	indices = xbox_pointer(geometry->indices);
+	for (part_index = 0; part_index < geometry->part_count; part_index++)
+	{
+		struct geometry_part_range_halo2 const *part = &parts[part_index];
+		struct material_shader_reference_halo2 const *material;
+		long shader_tag_index = NONE;
+		long variant_index = structure_render_halo2_variant(mode, part, lightmap_kind);
+		long pass_count;
+		long pass_index;
+		boolean drawn = FALSE;
+
+		if (counted)
+			statistics->parts++;
+		if (part->type == _geometry_part_halo2_not_drawn || part->type == _geometry_part_halo2_not_drawn_without_lightmap ||
+			!part->count || (unsigned long)part->first + part->count > (unsigned long)geometry->index_count)
+		{
+			continue;
+		}
+		material = TAG_BLOCK_HALO2_GET(&bsp->materials, part->material_index, struct material_shader_reference_halo2);
+		if (material)
+			shader_tag_index = material->shader_tag_index;
+		pass_count = shader_tag_index != NONE ? shaders_halo2_stage_pass_count(shader_tag_index, 0, mode) : 0;
+		if (draw != _structure_draw_halo2_passes && pass_count > 1)
+			pass_count = 1;
+		for (pass_index = 0; pass_index < pass_count; pass_index++)
+		{
+			struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(shader_tag_index, 0, mode,
+				pass_index, variant_index, NULL);
+			D3DPIXELSHADERDEF program;
+
+			if (!variant || variant->vertex_shader_tag == NONE ||
+				!shaders_halo2_set_vertex_shader_lit(variant->vertex_shader_tag, info, part->type, geometry,
+					(light ? light : &no_light)->colors, (light ? light : &no_light)->colors_offset,
+					(light ? light : &no_light)->directions, (light ? light : &no_light)->directions_offset))
+			{
+				continue;
+			}
+			if (draw == _structure_draw_halo2_passes &&
+				shaders_halo2_pass_apply(shader_tag_index, 0, mode, pass_index, variant_index, &variant))
+			{
+				if (counted)
+					statistics->passes_textured++;
+			}
+			else
+			{
+				if (draw == _structure_draw_halo2_passes)
+					continue;
+				shaders_halo2_flat_program(&program, draw == _structure_draw_halo2_depth ? 0 :
+					structure_render_halo2_flat_color(part->material_index));
+				D3DDevice_SetPixelShaderProgram(&program);
+			}
+			/* K render_queue.cpp: a level's parts are lists (only a
+			model's visible entries have strips) */
+			D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLELIST, part->count, indices + part->first);
+			drawn = TRUE;
+		}
+		if (!counted)
+			continue;
+		if (!drawn)
+		{
+			statistics->passes_missing++;
+			continue;
+		}
+		statistics->passes_found++;
+		statistics->parts_drawn++;
+		statistics->triangles += part->count / 3;
+	}
+}
+
+/* K visible_entry_set_transform (@retail 0x4d830): an instance's
+transform as the node rows (its axes without the scale, as K uploads
+them) */
+static void structure_render_halo2_instance_transform(
+	struct structure_instance_halo2 const *instance)
+{
+	real_matrix4x3 const *matrix = &instance->transform;
+	float constants[12];
+
+	constants[0] = matrix->forward.i;
+	constants[1] = matrix->left.i;
+	constants[2] = matrix->up.i;
+	constants[3] = matrix->position.x;
+	constants[4] = matrix->forward.j;
+	constants[5] = matrix->left.j;
+	constants[6] = matrix->up.j;
+	constants[7] = matrix->position.y;
+	constants[8] = matrix->forward.k;
+	constants[9] = matrix->left.k;
+	constants[10] = matrix->up.k;
+	constants[11] = matrix->position.z;
+	D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_NODES, constants, 3);
+}
+
+/* K visibility_submit_instances (@retail visibility_query.cpp): an
+instance's size on screen; it fades out from 32 to 25 pixels across, a
+small one counting as 1.75 times as large. FALSE: fully faded (ours: no
+fade between, an instance is drawn whole or not at all) */
+static boolean structure_render_halo2_instance_shown(
+	struct structure_instance_halo2 const *instance,
+	real const *camera_position)
+{
+	real dx = instance->center.x - camera_position[0];
+	real dy = instance->center.y - camera_position[1];
+	real dz = instance->center.z - camera_position[2];
+	real const *forward = shaders_halo2_camera_forward_get();
+	real depth;
+	real screen_size;
+
+	depth = dx * forward[0] + dy * forward[1] + dz * forward[2];
+	if (depth < 0.0001f)
+		return TRUE; /* (K: the view depth is at least the near plane) */
+	screen_size = (instance->radius / depth) * rasterizer_halo2_screen_scale_y() * 2.0f;
+	if (instance->radius < 0.13f)
+		screen_size *= 1.75f;
+	return (screen_size - 25.0f) * (1.0f / 7.0f) > 0.0f;
+}
+
+static boolean structure_render_halo2_instances_on(
+	void)
+{
+	char const *value = getenv("HALO_H2_ENGINE_INSTANCES");
+
+	return !value || *value != '0';
+}
+
+/* K visibility_gather_clusters_and_instances (@retail 0x134390) and
+visibility_submit_instances: the found clusters' instances, each once
+(K also tests each against the view volumes; not yet) */
+static void structure_render_halo2_instances(
+	struct structure_bsp_render_halo2 const *bsp,
+	long draw,
+	long mode,
+	real const *camera_position,
+	boolean counted,
+	struct structure_render_halo2_statistics *statistics)
+{
+	static unsigned long seen[STRUCTURE_RENDER_HALO2_INSTANCE_LIMIT / 32];
+	long cluster_index;
+
+	if (!structure_render_halo2_instances_on() || !bsp->instances.address || !bsp->instance_definitions.address)
+		return;
+	memset(seen, 0, sizeof(seen));
+	for (cluster_index = 0; cluster_index < bsp->clusters.count; cluster_index++)
+	{
+		struct level_cluster_halo2 *cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, cluster_index, struct level_cluster_halo2);
+		short const *instance_indices;
+		long reference;
+
+		if (!cluster || !structure_render_halo2_cluster_visible(cluster_index, cluster) ||
+			cluster->instance_indices.count <= 0 || !cluster->instance_indices.address)
+		{
+			continue;
+		}
+		instance_indices = xbox_pointer(cluster->instance_indices.address);
+		for (reference = 0; reference < cluster->instance_indices.count; reference++)
+		{
+			long instance_index = instance_indices[reference];
+			struct structure_instance_halo2 const *instance;
+			struct structure_instance_definition_halo2 *definition;
+			struct structure_render_halo2_vertex_light light;
+			long lightmap_kind = _lightmap_kind_halo2_none;
+
+			if (instance_index < 0 || instance_index >= bsp->instances.count || instance_index >= STRUCTURE_RENDER_HALO2_INSTANCE_LIMIT ||
+				((seen[instance_index >> 5] >> (instance_index & 31)) & 1))
+			{
+				continue;
+			}
+			seen[instance_index >> 5] |= 1UL << (instance_index & 31);
+			instance = (struct structure_instance_halo2 const *)xbox_pointer(bsp->instances.address) + instance_index;
+			if (instance->definition_index < 0 || instance->definition_index >= bsp->instance_definitions.count)
+				continue;
+			definition = (struct structure_instance_definition_halo2 *)xbox_pointer(bsp->instance_definitions.address) +
+				instance->definition_index;
+			if (!structure_render_halo2_instance_shown(instance, camera_position) ||
+				!geometry_cache_halo2_block_acquire(&definition->section.block) || !definition->section.geometry)
+			{
+				continue;
+			}
+			if (counted)
+			{
+				statistics->instances++;
+				if (instance->uses_vertex_lightmap)
+					statistics->instances_vertex_lit++;
+			}
+			memset(&light, 0, sizeof(light));
+			if (draw == _structure_draw_halo2_passes && mode == _render_mode_halo2_lightmap && structure_render_halo2_lightmaps_on())
+				lightmap_kind = structure_render_halo2_instance_lightmap(instance_index, instance, &light);
+			structure_render_halo2_instance_transform(instance);
+			structure_render_halo2_section_parts(bsp, draw, mode, &definition->section.info,
+				xbox_pointer(definition->section.geometry), lightmap_kind, &light, counted, statistics);
+		}
+	}
+}
+
 static void structure_render_halo2_parts(
 	struct structure_bsp_render_halo2 const *bsp,
 	long draw,
 	long mode,
+	real const *camera_position,
 	struct structure_render_halo2_statistics *statistics)
 {
 	boolean counted = mode == _render_mode_halo2_lightmap && draw != _structure_draw_halo2_depth;
@@ -192,89 +533,22 @@ static void structure_render_halo2_parts(
 	for (cluster_index = 0; cluster_index < bsp->clusters.count; cluster_index++)
 	{
 		struct level_cluster_halo2 *cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, cluster_index, struct level_cluster_halo2);
-		struct draw_geometry_halo2 const *geometry;
-		struct geometry_part_range_halo2 const *parts;
-		unsigned short const *indices;
 		boolean lightmapped;
-		long part_index;
 
-		if (!cluster || !geometry_cache_halo2_block_acquire(&cluster->section.block) || !cluster->section.geometry)
+		if (!cluster || !structure_render_halo2_cluster_visible(cluster_index, cluster) ||
+			!geometry_cache_halo2_block_acquire(&cluster->section.block) || !cluster->section.geometry)
+		{
 			continue;
+		}
 		if (counted)
 			statistics->clusters_linked++;
-		geometry = xbox_pointer(cluster->section.geometry);
-		if (!geometry->parts || !geometry->indices)
-			continue;
-		parts = xbox_pointer(geometry->parts);
-		indices = xbox_pointer(geometry->indices);
 		/* (HALO_H2_ENGINE_LIGHTMAPS=0 draws without them, to compare) */
 		lightmapped = draw == _structure_draw_halo2_passes && mode == _render_mode_halo2_lightmap &&
 			structure_render_halo2_lightmaps_on() && structure_render_halo2_cluster_lightmap(cluster_index);
-		for (part_index = 0; part_index < geometry->part_count; part_index++)
-		{
-			struct geometry_part_range_halo2 const *part = &parts[part_index];
-			struct material_shader_reference_halo2 const *material;
-			long shader_tag_index = NONE;
-			long variant_index = structure_render_halo2_variant(mode, part, lightmapped);
-			long pass_count;
-			long pass_index;
-			boolean drawn = FALSE;
-
-			if (counted)
-				statistics->parts++;
-			if (part->type == _geometry_part_halo2_not_drawn || part->type == _geometry_part_halo2_not_drawn_without_lightmap ||
-				!part->count || (unsigned long)part->first + part->count > (unsigned long)geometry->index_count)
-			{
-				continue;
-			}
-			material = TAG_BLOCK_HALO2_GET(&bsp->materials, part->material_index, struct material_shader_reference_halo2);
-			if (material)
-				shader_tag_index = material->shader_tag_index;
-			pass_count = shader_tag_index != NONE ? shaders_halo2_stage_pass_count(shader_tag_index, 0, mode) : 0;
-			if (draw != _structure_draw_halo2_passes && pass_count > 1)
-				pass_count = 1;
-			for (pass_index = 0; pass_index < pass_count; pass_index++)
-			{
-				struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(shader_tag_index, 0, mode,
-					pass_index, variant_index, NULL);
-				D3DPIXELSHADERDEF program;
-
-				if (!variant || variant->vertex_shader_tag == NONE ||
-					!shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &cluster->section.info, part->type, geometry))
-				{
-					continue;
-				}
-				if (draw == _structure_draw_halo2_passes &&
-					shaders_halo2_pass_apply(shader_tag_index, 0, mode, pass_index, variant_index, &variant))
-				{
-					if (counted)
-						statistics->passes_textured++;
-				}
-				else
-				{
-					if (draw == _structure_draw_halo2_passes)
-						continue;
-					shaders_halo2_flat_program(&program, draw == _structure_draw_halo2_depth ? 0 :
-						structure_render_halo2_flat_color(part->material_index));
-					D3DDevice_SetPixelShaderProgram(&program);
-				}
-				/* K render_queue.cpp: a level's parts are lists (only a
-				model's visible entries have strips) */
-				D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLELIST, part->count, indices + part->first);
-				drawn = TRUE;
-			}
-			if (!counted)
-				continue;
-			if (!drawn)
-			{
-				statistics->passes_missing++;
-				continue;
-			}
-			statistics->passes_found++;
-			statistics->parts_drawn++;
-			statistics->triangles += part->count / 3;
-		}
+		structure_render_halo2_section_parts(bsp, draw, mode, &cluster->section.info, xbox_pointer(cluster->section.geometry),
+			lightmapped ? _lightmap_kind_halo2_bitmap : _lightmap_kind_halo2_none, NULL, counted, statistics);
 	}
+	structure_render_halo2_instances(bsp, draw, mode, camera_position, counted, statistics);
 }
 
 /* ---------- public code */
@@ -283,6 +557,7 @@ static void structure_render_halo2_parts(
 the offscreen mode into its target, then the lightmap mode reading it. So
 far these two, after a depth pass of ours */
 void structure_render_halo2_draw(
+	real const *camera_position,
 	struct structure_render_halo2_statistics *statistics)
 {
 	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
@@ -294,7 +569,7 @@ void structure_render_halo2_draw(
 	statistics->clusters = bsp->clusters.count;
 	if (flat)
 	{
-		structure_render_halo2_parts(bsp, _structure_draw_halo2_flat, _render_mode_halo2_lightmap, statistics);
+		structure_render_halo2_parts(bsp, _structure_draw_halo2_flat, _render_mode_halo2_lightmap, camera_position, statistics);
 		return;
 	}
 	if (!structure_render_halo2_globals.lighting)
@@ -302,20 +577,26 @@ void structure_render_halo2_draw(
 	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, 0);
 	D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
 	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
-	structure_render_halo2_parts(bsp, _structure_draw_halo2_depth, _render_mode_halo2_lightmap, statistics);
+	structure_render_halo2_parts(bsp, _structure_draw_halo2_depth, _render_mode_halo2_lightmap, camera_position, statistics);
+	if (structure_render_halo2_objects_on())
+		object_render_halo2_draw(camera_position, _render_mode_halo2_lightmap, TRUE, statistics);
 	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
 	if (rasterizer_halo2_offscreen_begin())
 	{
-		structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_offscreen, statistics);
+		structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_offscreen, camera_position, statistics);
 		shaders_halo2_reset();
+		if (structure_render_halo2_objects_on())
+			object_render_halo2_draw(camera_position, _render_mode_halo2_offscreen, FALSE, statistics);
 		rasterizer_halo2_offscreen_end();
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen, rasterizer_halo2_offscreen_texture());
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen_with_size, rasterizer_halo2_offscreen_texture());
 	}
 	shaders_halo2_engine_texture_set(_engine_texture_halo2_globals_0c, structure_render_halo2_globals_bitmap());
-	structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_lightmap, statistics);
+	structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_lightmap, camera_position, statistics);
 	/* K shader_state_reset: the last pass's closing states */
 	shaders_halo2_reset();
+	if (structure_render_halo2_objects_on())
+		object_render_halo2_draw(camera_position, _render_mode_halo2_lightmap, FALSE, statistics);
 }
 
 #endif

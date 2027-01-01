@@ -21,8 +21,9 @@ K/src/rendering/render_model_matrices.cpp
 (render_model_get_shown_sections @retail 0x3e420),
 K/src/maps/structure_cluster_portals.cpp (cluster_get_sky).
 
-Ours, for now: the sky is the first cluster's with one (K: the camera's
-cluster's); a model's blends are left out (the sky's sections have none).
+The sky is the camera's cluster's (K cluster_get_sky, with the cluster
+the camera's visibility query found). Ours, for now: a model's blends are
+left out (the sky's sections have none).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -328,26 +329,162 @@ long render_model_halo2_draw_with_nodes(
 	return parts_drawn;
 }
 
-/* K cluster_get_sky: a cluster's sky, else the scenario's first with its
-flag (ours: the first cluster that has one, for the camera's cluster) */
+/* K object_compute_node_matrices without an animation (object_nodes.cpp):
+the model's default pose placed by the object's matrix */
+long render_model_halo2_placed_nodes(
+	long render_model_index,
+	real_matrix4x3 const *world,
+	real_matrix4x3 *nodes)
+{
+	struct render_model_tag_halo2 const *model = tag_get(RENDER_MODEL_TAG_HALO2, render_model_index);
+	static real_matrix4x3 pose[RENDER_MODEL_HALO2_MAXIMUM_NODES];
+	long count;
+	long index;
+
+	if (!model || (count = render_model_halo2_default_pose(model, pose)) <= 0)
+		return 0;
+	for (index = 0; index < count; index++)
+		matrix4x3_multiply(world, &pose[index], &nodes[index]);
+	return count;
+}
+
+/* K the view queue's model entries (render_queue.cpp, t_record_fill for a
+visible entry with a model tag): a model's shown sections at a detail
+level, each part's passes for the mode with the entry's variant, drawn as
+strips; depth draws the first pass's program with no color (ours, as the
+structure's depth pass). The sections shown are each region's first
+permutation (K render_model_get_shown_sections with an object's default
+permutations) */
+long render_model_halo2_draw_parts(
+	long render_model_index,
+	real_matrix4x3 const *nodes,
+	long node_count,
+	long detail_level,
+	boolean depth,
+	long mode,
+	long variant_index)
+{
+	struct render_model_tag_halo2 const *model = tag_get(RENDER_MODEL_TAG_HALO2, render_model_index);
+	static struct node_matrix_halo2 matrices[RENDER_MODEL_HALO2_MAXIMUM_NODES];
+	real const *bounds;
+	long region_index;
+	long parts_drawn = 0;
+
+	if (!model || node_count <= 0 || detail_level < 0 || detail_level >= RENDER_MODEL_HALO2_LEVEL_COUNT)
+		return 0;
+	render_model_halo2_vertex_matrices(model, nodes, node_count, matrices);
+	bounds = model->vertex_bounds.count > 0 ? xbox_pointer(model->vertex_bounds.address) : NULL;
+	for (region_index = 0; region_index < model->regions.count; region_index++)
+	{
+		struct render_model_region_halo2 const *region = TAG_BLOCK_HALO2_GET(&model->regions, region_index,
+			struct render_model_region_halo2);
+		struct render_model_permutation_halo2 const *permutation;
+		struct model_section_record_halo2 *section;
+		struct render_model_section_geometry_halo2 const *geometry;
+		struct geometry_part_range_halo2 const *parts;
+		unsigned short const *indices;
+		long section_index;
+		long part_index;
+
+		if (!region || region->permutations.count <= 0 ||
+			!(permutation = TAG_BLOCK_HALO2_GET(&region->permutations, 0, struct render_model_permutation_halo2)))
+		{
+			continue;
+		}
+		section_index = (unsigned char)permutation->section_indices[detail_level];
+		if (section_index == RENDER_MODEL_HALO2_NO_SECTION ||
+			!(section = TAG_BLOCK_HALO2_GET(&model->sections, section_index, struct model_section_record_halo2)) ||
+			section->info.vertex_count <= 0 || section->info.triangle_count <= 0 || section->info.part_count <= 0 ||
+			!geometry_cache_halo2_block_acquire(&section->block) || !section->geometry)
+		{
+			continue;
+		}
+		geometry = xbox_pointer(section->geometry);
+		if (!geometry->geometry.parts || !geometry->geometry.indices)
+			continue;
+		render_model_halo2_section_nodes(model, section, geometry, matrices, node_count);
+		parts = xbox_pointer(geometry->geometry.parts);
+		indices = xbox_pointer(geometry->geometry.indices);
+		for (part_index = 0; part_index < geometry->geometry.part_count; part_index++)
+		{
+			struct geometry_part_range_halo2 const *part = &parts[part_index];
+			struct material_shader_reference_halo2 const *material;
+			long pass_count;
+			long pass_index;
+
+			if (part->material_index == NONE || part->type == _geometry_part_halo2_not_drawn ||
+				part->type == _geometry_part_halo2_not_drawn_without_lightmap || !part->count ||
+				(unsigned long)part->first + part->count > (unsigned long)geometry->geometry.index_count ||
+				!(material = TAG_BLOCK_HALO2_GET(&model->materials, part->material_index, struct material_shader_reference_halo2)) ||
+				material->shader_tag_index == NONE)
+			{
+				continue;
+			}
+			pass_count = shaders_halo2_stage_pass_count(material->shader_tag_index, 0, mode);
+			if (depth && pass_count > 1)
+				pass_count = 1;
+			for (pass_index = 0; pass_index < pass_count; pass_index++)
+			{
+				struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(material->shader_tag_index, 0,
+					mode, pass_index, variant_index, NULL);
+
+				if (!variant || variant->vertex_shader_tag == NONE ||
+					!shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &section->info, part->type, &geometry->geometry))
+				{
+					if (shaders_halo2_debug() & 4096)
+						shaders_halo2_refused("model %08lx mode %ld part %ld type %u shader %08lx: no variant %ld program (%s)",
+							(unsigned long)render_model_index, mode, part_index, part->type, (unsigned long)material->shader_tag_index,
+							variant_index, variant ? "vertex shader" : "variant");
+					continue;
+				}
+				rasterizer_halo2_compression_set(bounds, bounds ? section->info.compression_flags : 0);
+				if (depth)
+				{
+					D3DPIXELSHADERDEF program;
+
+					shaders_halo2_flat_program(&program, 0);
+					D3DDevice_SetPixelShaderProgram(&program);
+				}
+				else if (!shaders_halo2_pass_apply(material->shader_tag_index, 0, mode, pass_index, variant_index, &variant))
+				{
+					if (shaders_halo2_debug() & 4096)
+						shaders_halo2_refused("model %08lx mode %ld part %ld: pass %ld not applied", (unsigned long)render_model_index,
+							mode, part_index, pass_index);
+					continue;
+				}
+				if (shaders_halo2_debug() & 4096)
+					shaders_halo2_refused("model %08lx mode %ld level %ld section %ld part %ld type %u: pass %ld of %ld drawn, %u indices",
+						(unsigned long)render_model_index, mode, detail_level, section_index, part_index, part->type, pass_index,
+						pass_count, part->count);
+				/* K render_queue.cpp: a model's visible entries are strips */
+				D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLESTRIP, part->count, indices + part->first);
+				parts_drawn++;
+			}
+		}
+	}
+	rasterizer_halo2_compression_set(NULL, 0);
+	return parts_drawn;
+}
+
+/* K cluster_get_sky (structure_cluster_portals.cpp @retail 0x14b360): the
+camera's cluster's sky, else the scenario's first with its flag; none
+without a cluster */
 static struct sky_halo2 const *sky_halo2_current(
 	void)
 {
 	struct scenario_halo2 const *scenario = scenario_halo2_get();
 	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
+	struct level_cluster_halo2 const *cluster;
 	struct tag_reference_halo2 const *reference;
-	long sky_index = NONE;
-	long index;
+	long cluster_index = visibility_halo2_camera_result()->camera_cluster;
+	long sky_index;
 
-	if (!scenario || scenario->skies.count <= 0)
-		return NULL;
-	for (index = 0; bsp && index < bsp->clusters.count && sky_index == NONE; index++)
+	if (!scenario || scenario->skies.count <= 0 || !bsp || cluster_index == NONE ||
+		!(cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, cluster_index, struct level_cluster_halo2)))
 	{
-		struct level_cluster_halo2 const *cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, index, struct level_cluster_halo2);
-
-		if (cluster && cluster->sky_index != NONE)
-			sky_index = cluster->sky_index;
+		return NULL;
 	}
+	sky_index = cluster->sky_index;
 	if (sky_index == NONE && (scenario->flags & SCENARIO_HALO2_FIRST_SKY_IS_DEFAULT_FLAG))
 		sky_index = 0;
 	if (sky_index < 0 || sky_index >= scenario->skies.count ||

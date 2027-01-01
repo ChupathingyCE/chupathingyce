@@ -24,6 +24,11 @@ GPL-3.0-or-later, by kirklandsig and contributors):
   `K/include/network/network_connection_messages.h`,
   `network_session_messages.h`, `network_membership_update.h` and
   `network_session_records.h`;
+- the synchronous game's tick update and the players' actions:
+  `simulation/simulation_update_encoding.cpp`, the machine list of
+  `simulation/simulation_position_encoding.cpp`, the actions' defaults and
+  checks of `K/src/players/player_lifecycle.cpp`, and the synchronous
+  family's codecs in `simulation_message_codecs.cpp`;
 - the transport and the link: `network_socket.cpp`,
   `network_address_checks.cpp`, `link_endpoints_and_routes.cpp`,
   `out_of_band_packets.cpp`;
@@ -64,6 +69,12 @@ the environment, updates it before each tick and stops it at the end:
 - The joiner asks to join "the session at this address" (a zero session
   id) and keeps the id from the host's roster. The Xbox learns the id from
   the host's broadcast reply, and its session description isn't ported yet.
+- The synchronous game starts at tick 0 on the freshly loaded map when
+  HALO_H2_NET_PLAYERS machines are in, so no saved game is sent
+  (synchronous-gamestate is ported but unused). A machine that joins later
+  is told the next tick but is out of step. The ticks carry no actions yet,
+  because player input isn't on the native path. A lost update stalls the
+  client until the channels, which resend, carry the updates.
 - VDP, the Xbox's game-data protocol, is plain UDP here, as on Kirk's PC
   build. There is no XNet key exchange, so a retail Xbox can't join.
 

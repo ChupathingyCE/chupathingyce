@@ -45,6 +45,9 @@ struct render_halo2_frame_statistics
 	long geometry_bytes;
 	long geometry_evictions;
 	long sky_parts;
+	long objects;
+	long objects_drawn;
+	long object_parts;
 };
 
 /* ---------- prototypes/RENDER_HALO2.C */

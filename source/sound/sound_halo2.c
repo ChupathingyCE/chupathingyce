@@ -31,10 +31,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_tags_halo2.h"
 #include "sound/sound_halo2.h"
 #include "sound/sound_mcc_halo2.h"
+#include "sound/sound_halo2_private.h"
+#include "objects/objects_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <xtl.h>
 #include <string.h>
+#include <math.h>
 
 void platform_log(char const *format, ...);
 
@@ -42,48 +45,10 @@ void platform_log(char const *format, ...);
 
 enum
 {
-	/* K k_maximum_stream_chunks: a stream holds two chunks, the one playing
-	and the next */
-	SOUND_HALO2_STREAM_CHUNKS = 2,
 	/* K k_smallest_adpcm_packet_size: one stereo or two mono blocks */
 	SOUND_HALO2_SMALLEST_PACKET = 2 * SOUND_HALO2_PACKED_BLOCK_BYTES,
-	/* (ours, until the voices come: K has 36 mono and 36 stereo voices
-	and 82 channels; a looping sound has at most this many tracks) */
-	SOUND_HALO2_MAXIMUM_VOICES = 8,
-	/* (ours) an MCC sound's PCM: a packet's frames, and the packets the
-	device holds at once (0.4 s at 48 kHz) */
-	SOUND_HALO2_PCM_PACKET_FRAMES = 4800,
-	SOUND_HALO2_PCM_PACKETS_HELD = 4,
 	/* K k_sound_milliseconds_per_second */
 	SOUND_HALO2_MILLISECONDS_PER_SECOND = 1000,
-};
-
-/* K e_sound_stream_state */
-enum
-{
-	_sound_halo2_stream_stopped,
-	_sound_halo2_stream_no_chunks, /* the queue is empty, but the stream wasn't stopped */
-	_sound_halo2_stream_one_chunk,
-	_sound_halo2_stream_two_chunks,
-};
-
-/* (ours) where a voice's samples come from: the Xbox's, its ADPCM chunks
-from the sound cache straight to the device; MCC's, a permutation decoded
-to PCM (sound_mcc_halo2.c) and given to the device in packets. One mixer,
-the stream's format says which */
-enum
-{
-	_sound_halo2_source_xbox_adpcm,
-	_sound_halo2_source_mcc_pcm,
-};
-
-/* K e_sound_speaker_mode */
-enum
-{
-	_sound_halo2_speakers_from_sends,
-	_sound_halo2_speakers_front,
-	_sound_halo2_speakers_rear,
-	_sound_halo2_speakers_center,
 };
 
 /* K's random seed (real_math_types.h) */
@@ -92,104 +57,145 @@ enum
 #define SOUND_HALO2_MAXIMUM_RANDOM_WORD 65535.0f
 #define SOUND_HALO2_MAXIMUM_SKIP_CHANCE 65535.0f
 #define SOUND_HALO2_MIRROR_SKIP_THRESHOLD 0.5f
+/* K sound_gain_curves.cpp */
+#define SOUND_HALO2_DECADES_PER_DECIBEL 0.05f
+#define SOUND_HALO2_NATURAL_LOG_OF_TEN 2.3025851f
+#define SOUND_HALO2_DECIBELS_PER_DECADE 20.0f
+/* K k_minimum_interpolation_range (clamped_inverse_lerp.h) */
+#define SOUND_HALO2_MINIMUM_INTERPOLATION_RANGE 0.0001f
+/* K k_minimum_sound_fade_seconds */
+#define SOUND_HALO2_MINIMUM_FADE_SECONDS 0.001f
 
-/* ---------- structures */
+/* ---------- globals */
 
-/* K s_sound_stream, the fields the ADPCM codec uses */
-struct sound_halo2_stream
-{
-	IDirectSoundStream *stream;
-	short state;
-	short chunk_count;
-	short started_count;
-	struct sound_chunk_halo2 *chunks[SOUND_HALO2_STREAM_CHUNKS];
-	long offset; /* a requested byte skip, at least 72 bytes left */
-	/* (ours: the device gives a chunk back on its mixing thread; the game's
-	thread takes the count there in its frame, as K's callback only marks
-	the stream) */
-	volatile long completed;
-	long completed_taken;
-};
-
-/* One voice (K s_sound_voice): a track's loop playing, a permutation's
-chunks given to its stream in turn, a new permutation when one ends */
-struct sound_halo2_voice
-{
-	long definition_index; /* NONE: free */
-	struct sound_definition_halo2 *definition;
-	struct sound_pitch_range_halo2 *pitch_range;
-	struct sound_permutation_halo2 *permutation;
-	short next_chunk_index;
-	short previous_permutation;
-	unsigned long used_permutations;
-	long source;
-	/* (an MCC sound's: its first range's permutations, the one decoded and
-	the frames of it given to the device, the packets given) */
-	struct sound_mcc_halo2_range mcc_range;
-	struct sound_mcc_halo2_pcm pcm;
-	unsigned long pcm_position;
-	long pcm_packets;
-	struct sound_halo2_stream stream;
-};
-
-/* K s_sound_system_view, the fields here */
-static struct
-{
-	long reference_count;
-	boolean hardware_available;
-	boolean initialized;
-	boolean enabled;
-	LPDIRECTSOUND direct_sound;
-	unsigned long last_update_ticks;
-	long clock_milliseconds;
-	real elapsed_time;
-	real master_fade;
-	unsigned long seed;
-	/* the level's background sound playing (NONE: none yet) */
-	long background_index;
-	boolean background_tried;
-	struct sound_halo2_voice voices[SOUND_HALO2_MAXIMUM_VOICES];
-	long packets_submitted;
-	long chunks_finished;
-} sound_halo2_system;
+struct sound_halo2_system_state sound_halo2_system;
 
 static boolean sound_halo2_hardware_wanted = FALSE;
 
 /* ---------- private code */
 
-/* K random_next, random_index (real_math_types.h) */
-static unsigned long sound_halo2_random_next(
+/* K random_next, random_index, random_next_real (real_math_types.h) and
+random_real_between */
+unsigned long sound_halo2_random_next(
 	unsigned long *seed)
 {
 	*seed = (*seed * SOUND_HALO2_RANDOM_MULTIPLIER + SOUND_HALO2_RANDOM_INCREMENT) & 0xFFFFFFFFUL;
 	return *seed >> 16;
 }
 
-static short sound_halo2_random_index(
+short sound_halo2_random_index(
 	unsigned long *seed,
 	short range)
 {
 	return (short)((sound_halo2_random_next(seed) * (unsigned long)range) >> 16);
 }
 
+real sound_halo2_random_real(
+	unsigned long *seed)
+{
+	return (real)sound_halo2_random_next(seed) * (1.0f / SOUND_HALO2_MAXIMUM_RANDOM_WORD);
+}
+
+real sound_halo2_random_real_between(
+	unsigned long *seed,
+	real lower,
+	real upper)
+{
+	return lower + (upper - lower) * sound_halo2_random_real(seed);
+}
+
+/* K decibels_pin (sound_playback.cpp): -64 to 0 */
+real sound_halo2_decibels_pin(
+	real decibels)
+{
+	if (decibels < SOUND_HALO2_SILENCE_DB)
+		return SOUND_HALO2_SILENCE_DB;
+	if (decibels > 0.0f)
+		return 0.0f;
+	return decibels;
+}
+
+/* K sound_decibels_to_gain @retail 0x2195f0: the level pinned first */
+real sound_halo2_decibels_to_gain(
+	real decibels)
+{
+	return (real)exp(sound_halo2_decibels_pin(decibels) * SOUND_HALO2_DECADES_PER_DECIBEL * SOUND_HALO2_NATURAL_LOG_OF_TEN);
+}
+
+/* K sound_gain_to_decibels @retail 0x2197f0 */
+real sound_halo2_gain_to_decibels(
+	real gain)
+{
+	real value = gain < 0.0f ? 0.0f : gain > 1.0f ? 1.0f : gain;
+
+	if (gain > 0.0f)
+	{
+		value = (real)(SOUND_HALO2_DECIBELS_PER_DECADE * log10(value));
+		if (!(value < SOUND_HALO2_SILENCE_DB))
+			return value > 0.0f ? 0.0f : value;
+	}
+	return SOUND_HALO2_SILENCE_DB;
+}
+
+/* K real_inverse_lerp_clamped (clamped_inverse_lerp.cpp) */
+real sound_halo2_inverse_lerp_clamped(
+	real start,
+	real end,
+	real sample,
+	boolean rising_step)
+{
+	real fraction;
+
+	if (!(SOUND_HALO2_MINIMUM_INTERPOLATION_RANGE > fabs(start - end)))
+		fraction = (sample - start) / (end - start);
+	else
+		fraction = (start > sample) == (rising_step != 0) ? 0.0f : 1.0f;
+	if (fraction < 0.0f)
+		fraction = 0.0f;
+	else if (fraction > 1.0f)
+		fraction = 1.0f;
+	return fraction;
+}
+
+/* K sound_apply_limited_delta (sound_playback.h) */
+void sound_halo2_apply_limited_delta(
+	real *current,
+	real delta,
+	real maximum)
+{
+	if (delta > maximum)
+		delta = maximum;
+	else if (delta < -maximum)
+		delta = -maximum;
+	*current += delta;
+}
+
 /* K sound_choose_unused_permutation @retail 0x219110: a random permutation
 the mask doesn't mark yet; each pick marks it, even one its skip chance
 rejects; a full mask starts again, keeping the previous choice if there's
 another. (The console masks the shift to five bits: at 32 every draw
-resets; the host's shift is kept below 32 the same way) */
-static short sound_halo2_choose_unused_permutation(
-	struct sound_pitch_range_halo2 const *pitch_range,
+resets; the host's shift is kept below 32 the same way. An MCC sound's skip
+chances aren't read: none) */
+short sound_halo2_choose_unused_permutation(
+	struct sound_definition_halo2 const *definition,
+	short pitch_range_index,
 	long count,
 	unsigned long *used_mask,
 	short previous,
 	unsigned long *seed,
+	boolean *all_used,
 	boolean mirror_skip_chance)
 {
+	struct sound_pitch_range_halo2 const *pitch_range = definition ? sound_halo2_pitch_range(definition, pitch_range_index) : NULL;
 	long rejection_limit = count * 2;
 	long rejections = 0;
 	unsigned long all = ((1UL << (count & 31)) - 1) & 0xFFFFFFFFUL;
 	short index;
 
+	if (all_used)
+		*all_used = FALSE;
+	if (count <= 0)
+		return 0;
 	for (;;)
 	{
 		struct sound_permutation_halo2 *permutation;
@@ -200,13 +206,14 @@ static short sound_halo2_choose_unused_permutation(
 		{
 			*used_mask = 0;
 			if (count > 1 && previous != NONE)
-				*used_mask = 1UL << previous;
+				*used_mask = 1UL << (previous & 31);
 			previous = NONE;
 		}
 		if (*used_mask & (1UL << index))
 			continue;
 		*used_mask |= 1UL << index;
-		/* (an MCC sound's skip chances aren't read yet: none) */
+		if (all_used && !(~*used_mask & all))
+			*all_used = TRUE;
 		permutation = pitch_range ? sound_halo2_permutation(pitch_range, index) : NULL;
 		skip_chance = permutation ? permutation->skip_chance * (1.0f / SOUND_HALO2_MAXIMUM_SKIP_CHANCE) : 0.0f;
 		if (mirror_skip_chance && skip_chance >= SOUND_HALO2_MIRROR_SKIP_THRESHOLD)
@@ -294,7 +301,7 @@ static void sound_halo2_adpcm_packet_failed(
 /* K sound_stream_update @retail (sound_stream_codecs.cpp): while the device
 is ready and the codec has a chunk it hasn't given, a packet; a
 discontinuity after any */
-static void sound_halo2_stream_update(
+void sound_halo2_stream_update(
 	struct sound_halo2_stream *stream)
 {
 	boolean submitted = FALSE;
@@ -342,7 +349,7 @@ static void CALLBACK sound_halo2_stream_callback(
 }
 
 /* the chunks the device gave back, taken off their stream */
-static void sound_halo2_stream_take_completions(
+void sound_halo2_stream_take_completions(
 	struct sound_halo2_stream *stream)
 {
 	long completed = __atomic_load_n(&stream->completed, __ATOMIC_ACQUIRE);
@@ -356,12 +363,14 @@ static void sound_halo2_stream_take_completions(
 }
 
 /* K sound_driver_channel_create (sound_stream_codecs.cpp, the ADPCM half):
-a stream of the sound's channels and rate, in Xbox ADPCM */
-static boolean sound_halo2_stream_create(
+a stream of the sound's channels and rate, in Xbox ADPCM (an MCC sound's in
+PCM), 3D for a positioned sound */
+boolean sound_halo2_stream_create(
 	struct sound_halo2_stream *stream,
 	long source,
 	long channels,
-	long rate)
+	long rate,
+	boolean positional)
 {
 	XBOXADPCMWAVEFORMAT wave_format;
 	DSSTREAMDESC description;
@@ -393,16 +402,18 @@ static boolean sound_halo2_stream_create(
 	description.lpwfxFormat = &wave_format.wfx;
 	description.lpfnCallback = sound_halo2_stream_callback;
 	description.lpvContext = stream;
+	description.dwFlags = positional ? DSSTREAMCAPS_CTRL3D : 0;
 	if ((IDirectSound_CreateSoundStream(sound_halo2_system.direct_sound, &description, &stream->stream, NULL)) < 0)
 	{
 		stream->stream = NULL;
 		return FALSE;
 	}
 	stream->state = _sound_halo2_stream_no_chunks;
+	stream->positional = positional;
 	return TRUE;
 }
 
-static void sound_halo2_stream_dispose(
+void sound_halo2_stream_dispose(
 	struct sound_halo2_stream *stream)
 {
 	if (!stream->stream)
@@ -424,244 +435,61 @@ static void sound_halo2_stream_dispose(
 	memset(stream, 0, sizeof(*stream));
 }
 
-/* K sound_voice_update_chunks @retail 0x12a450, the queue: while the stream
-has room, the permutation's next chunk loaded and locked for it; at the
-permutation's end the loop's next one (K looping_sounds.cpp, a loop's
-permutation chosen again) */
-static void sound_halo2_voice_queue_chunks(
-	struct sound_halo2_voice *voice)
+/* K sound_stream_add_chunk (sound_stream_codecs.cpp): the chunk, locked
+by the caller, queued behind the stream's one; FALSE if it holds two */
+boolean sound_halo2_stream_add_chunk(
+	struct sound_halo2_stream *stream,
+	struct sound_chunk_halo2 *chunk)
 {
-	struct sound_halo2_stream *stream = &voice->stream;
-
-	while (stream->chunk_count < SOUND_HALO2_STREAM_CHUNKS)
-	{
-		struct sound_chunk_halo2 *chunk;
-		unsigned long result;
-
-		if (!voice->permutation || voice->next_chunk_index >= voice->permutation->chunk_count)
-		{
-			short index = sound_halo2_choose_unused_permutation(voice->pitch_range, voice->pitch_range->permutation_count,
-				&voice->used_permutations,
-				voice->previous_permutation, &sound_halo2_system.seed, FALSE);
-
-			voice->permutation = sound_halo2_permutation(voice->pitch_range, index);
-			voice->previous_permutation = index;
-			voice->next_chunk_index = 0;
-			if (!voice->permutation || voice->permutation->chunk_count <= 0)
-				return;
-		}
-		chunk = sound_halo2_chunk(voice->permutation, voice->next_chunk_index);
-		if (!chunk)
-			return;
-		result = sound_cache_halo2_chunk_acquire_page(voice->definition_index, chunk,
-			_sound_cache_halo2_load_flag | _sound_cache_halo2_lock_flag);
-		if (!(result & _sound_cache_halo2_locked_flag))
-			return;
-		if (!(result & _sound_cache_halo2_read_finished_flag))
-		{
-			/* (the cache had no room this frame: tried again in the next) */
-			sound_cache_halo2_chunk_unlock(chunk);
-			return;
-		}
-		stream->chunks[stream->chunk_count++] = chunk;
-		stream->state = stream->chunk_count == 1 ? _sound_halo2_stream_one_chunk : _sound_halo2_stream_two_chunks;
-		voice->next_chunk_index++;
-	}
-}
-
-/* (ours) an MCC voice fed: the packets the device gave back counted, then
-packets of the decoded permutation while it holds fewer than four; at its
-end the loop's next permutation decoded (the device copies a PCM packet as
-it takes it, so the buffer can go) */
-static void sound_halo2_voice_feed_pcm(
-	struct sound_halo2_voice *voice)
-{
-	struct sound_halo2_stream *stream = &voice->stream;
-	long completed = __atomic_load_n(&stream->completed, __ATOMIC_ACQUIRE);
-
-	sound_halo2_system.chunks_finished += completed - stream->completed_taken;
-	stream->completed_taken = completed;
-	while (voice->pcm_packets - completed < SOUND_HALO2_PCM_PACKETS_HELD)
-	{
-		XMEDIAPACKET packet;
-		DWORD status;
-		unsigned long frames;
-
-		if (!voice->pcm.samples || voice->pcm_position >= voice->pcm.frames)
-		{
-			short index = sound_halo2_choose_unused_permutation(NULL, voice->mcc_range.permutation_count,
-				&voice->used_permutations, voice->previous_permutation, &sound_halo2_system.seed, FALSE);
-
-			if (voice->pcm.samples)
-				free(voice->pcm.samples);
-			voice->pcm_position = 0;
-			voice->previous_permutation = index;
-			if (!sound_mcc_halo2_permutation_decode(voice->definition_index, voice->mcc_range.first_permutation + index, &voice->pcm))
-				return;
-		}
-		if (IDirectSoundStream_GetStatus(stream->stream, &status) < 0 || !(status & XMO_STATUSF_ACCEPT_INPUT_DATA))
-			return;
-		frames = voice->pcm.frames - voice->pcm_position;
-		if (frames > SOUND_HALO2_PCM_PACKET_FRAMES)
-			frames = SOUND_HALO2_PCM_PACKET_FRAMES;
-		memset(&packet, 0, sizeof(packet));
-		packet.pvBuffer = voice->pcm.samples + voice->pcm_position * voice->pcm.channels;
-		packet.dwMaxSize = (DWORD)(frames * voice->pcm.channels * sizeof(short));
-		if (IDirectSoundStream_Process(stream->stream, &packet, NULL) < 0)
-			return;
-		voice->pcm_position += frames;
-		voice->pcm_packets++;
-		sound_halo2_system.packets_submitted++;
-	}
-}
-
-static void sound_halo2_voice_free(
-	struct sound_halo2_voice *voice)
-{
-	sound_halo2_stream_dispose(&voice->stream);
-	if (voice->pcm.samples)
-		free(voice->pcm.samples);
-	memset(voice, 0, sizeof(*voice));
-	voice->definition_index = NONE;
-}
-
-/* a track's loop given a voice (K looping_sound_start's track, the loop
-alone: (the start, end and alternate sounds, fades and the detail sounds
-come with the looping sounds)) */
-static boolean sound_halo2_track_start(
-	struct looping_track_halo2 const *track)
-{
-	struct sound_definition_halo2 *definition = sound_halo2_definition(track->loop_sound.index);
-	struct sound_halo2_voice *voice = NULL;
-	real gain;
-	long i;
-
-	struct sound_mcc_halo2_sound mcc_sound;
-	boolean mcc = sound_mcc_halo2_active();
-
-	if (mcc)
-	{
-		/* (MCC's: its own records, decoded to PCM) */
-		if (!sound_mcc_halo2_sound(track->loop_sound.index, &mcc_sound) || !mcc_sound.kind)
-			return FALSE;
-	}
-	/* (an Xbox map's WMA loop comes with the WMA codec) */
-	else if (!definition || !sound_halo2_definition_is_packed(definition))
+	if (!stream->stream || stream->chunk_count >= SOUND_HALO2_STREAM_CHUNKS)
 		return FALSE;
-	for (i = 0; i < SOUND_HALO2_MAXIMUM_VOICES && !voice; i++)
-	{
-		if (sound_halo2_system.voices[i].definition_index == NONE)
-			voice = &sound_halo2_system.voices[i];
-	}
-	if (!voice)
-		return FALSE;
-	if (mcc)
-	{
-		memset(voice, 0, sizeof(*voice));
-		voice->source = _sound_halo2_source_mcc_pcm;
-		voice->previous_permutation = NONE;
-		if (!sound_mcc_halo2_range(track->loop_sound.index, 0, &voice->mcc_range) ||
-			!sound_halo2_stream_create(&voice->stream, voice->source, mcc_sound.channels, mcc_sound.rate))
-		{
-			memset(voice, 0, sizeof(*voice));
-			voice->definition_index = NONE;
-			return FALSE;
-		}
-		voice->definition_index = track->loop_sound.index;
-	}
-	else if (!sound_halo2_stream_create(&voice->stream, _sound_halo2_source_xbox_adpcm, sound_halo2_channel_count(definition),
-		sound_halo2_sample_rate(definition->sample_rate_index)))
-		return FALSE;
-	else
-	{
-	voice->source = _sound_halo2_source_xbox_adpcm;
-	voice->definition_index = track->loop_sound.index;
-	voice->definition = definition;
-	voice->pitch_range = sound_halo2_pitch_range(definition, 0);
-	voice->permutation = NULL;
-	voice->previous_permutation = NONE;
-	voice->used_permutations = 0;
-	if (!voice->pitch_range || voice->pitch_range->permutation_count <= 0)
-	{
-		sound_halo2_voice_free(voice);
-		return FALSE;
-	}
-	}
-	/* the track's gain, in decibels (K's level is in hundredths: the
-	device's); (the class's and the mix's levels come with the classes) */
-	memcpy(&gain, &track->base_gain, sizeof(gain));
-	IDirectSoundStream_SetVolume(voice->stream.stream, (LONG)(gain * 100.0f));
-	/* K c_sound_effects::add_source_mixbins: the track's speakers; the
-	device folds the rear pair to the front on stereo */
-	if (track->speaker_mode == _sound_halo2_speakers_rear)
-		IDirectSoundStream_SetMixBins(voice->stream.stream, DSMIXBIN_BACK_LEFT | DSMIXBIN_BACK_RIGHT);
-	else if (track->speaker_mode == _sound_halo2_speakers_center)
-		IDirectSoundStream_SetMixBins(voice->stream.stream, DSMIXBIN_FRONT_CENTER);
-	else
-		IDirectSoundStream_SetMixBins(voice->stream.stream, DSMIXBIN_FRONT_LEFT | DSMIXBIN_FRONT_RIGHT);
+	stream->chunks[stream->chunk_count++] = chunk;
+	stream->state = stream->chunk_count == 1 ? _sound_halo2_stream_one_chunk : _sound_halo2_stream_two_chunks;
 	return TRUE;
 }
 
-/* the level's background sound, its tracks started. (Ours until the
-listeners and the looping paths come: K sound_looping_paths.cpp plays
-the listener's cluster's background sound, fading between clusters; here
-the level's first one plays everywhere) */
-static void sound_halo2_background_update(
+/* the loaded section's structure tag (NULL: none) */
+unsigned char *sound_halo2_structure(
 	void)
 {
-	struct scenario_halo2 *scenario;
+	struct scenario_halo2 *scenario = scenario_halo2_get();
 	struct cache_file_halo2_structure_reference const *reference;
-	unsigned char *structure;
-	struct tag_block_halo2 block;
-	long i;
 
-	if (sound_halo2_system.background_tried)
-		return;
-	sound_halo2_system.background_tried = TRUE;
-	scenario = scenario_halo2_get();
 	if (!scenario || cache_files_halo2_loaded_structure_index() == NONE)
-		return;
+		return NULL;
 	reference = TAG_BLOCK_HALO2_GET(&scenario->structure_references, cache_files_halo2_loaded_structure_index(),
 		struct cache_file_halo2_structure_reference);
-	structure = reference ? (unsigned char *)cache_files_halo2_tag_get(STRUCTURE_BSP_HALO2_GROUP_TAG, reference->bsp_tag_index) : NULL;
-	if (!structure)
-		return;
-	memcpy(&block, structure + STRUCTURE_BSP_HALO2_BACKGROUND_SOUNDS_OFFSET, sizeof(block));
-	for (i = 0; i < block.count; i++)
-	{
-		struct structure_background_sound_halo2 *background =
-			TAG_BLOCK_HALO2_GET(&block, i, struct structure_background_sound_halo2);
-		struct looping_sound_halo2 *loop = background ? sound_halo2_looping_sound(background->tag) : NULL;
-		long track_index, started = 0;
-
-		if (!loop)
-			continue;
-		for (track_index = 0; track_index < loop->tracks.count; track_index++)
-		{
-			struct looping_track_halo2 *track = TAG_BLOCK_HALO2_GET(&loop->tracks, track_index, struct looping_track_halo2);
-
-			if (track && sound_halo2_track_start(track))
-				started++;
-		}
-		sound_halo2_system.background_index = i;
-		platform_log("halo2 sound: background %s, %ld of %ld tracks", cache_files_halo2_tag_name(background->tag), started,
-			loop->tracks.count);
-		return;
-	}
+	return reference ? (unsigned char *)cache_files_halo2_tag_get(STRUCTURE_BSP_HALO2_GROUP_TAG, reference->bsp_tag_index) : NULL;
 }
 
-/* K sound_system_update_time @retail 0x1269f0, the clock (the master fade
-of a reverting campaign game comes with the checkpoints) */
+/* K sound_system_update_time @retail 0x1269f0: the clock and the
+ambiences' timers; a reverting campaign game's master fade (out after
+the mix's delay, in again after the revert; ours: the mix's times come
+with the sound mix, so the fade is at once) */
 static void sound_halo2_update_time(
 	void)
 {
+	struct main_halo2_current_game *game = main_halo2_current_game();
 	unsigned long now = system_milliseconds();
 	long elapsed = (long)(now - sound_halo2_system.last_update_ticks);
+	real seconds = (real)elapsed * (1.0f / SOUND_HALO2_MILLISECONDS_PER_SECOND);
 
 	sound_halo2_system.last_update_ticks = now;
 	sound_halo2_system.elapsed_time = (real)elapsed / SOUND_HALO2_MILLISECONDS_PER_SECOND;
 	sound_halo2_system.clock_milliseconds += elapsed;
-	sound_halo2_system.master_fade = 1.0f;
+	sound_halo2_system.ambience_time += seconds;
+	sound_halo2_system.previous_ambience_time += seconds;
+	if (game && game->is_running && game->options.game_mode == _main_halo2_game_mode_campaign_level)
+	{
+		real step = sound_halo2_system.elapsed_time / SOUND_HALO2_MINIMUM_FADE_SECONDS;
+
+		if (game->is_reverting)
+			sound_halo2_apply_limited_delta(&sound_halo2_system.master_fade, 0.0f - sound_halo2_system.master_fade, step);
+		else
+			sound_halo2_apply_limited_delta(&sound_halo2_system.master_fade, 1.0f - sound_halo2_system.master_fade, step);
+	}
+	else
+		sound_halo2_system.master_fade = 1.0f;
 }
 
 /* ---------- public code */
@@ -675,24 +503,30 @@ void sound_halo2_set_hardware_available(
 void sound_halo2_system_initialize(
 	void)
 {
-	long i;
-
 	if (sound_halo2_system.reference_count == 0)
 	{
 		memset(&sound_halo2_system, 0, sizeof(sound_halo2_system));
 		sound_halo2_system.hardware_available = sound_halo2_hardware_wanted;
-		sound_halo2_system.background_index = NONE;
-		for (i = 0; i < SOUND_HALO2_MAXIMUM_VOICES; i++)
-			sound_halo2_system.voices[i].definition_index = NONE;
+		sound_halo2_system.ambience_index = NONE;
+		sound_halo2_system.previous_ambience_index = NONE;
+		sound_halo2_system.playback_voice_count = SOUND_HALO2_VOICE_COUNT;
+		sound_halo2_playbacks_reset();
+		looping_sounds_halo2_reset();
 		/* the cache first, its 3 MB from the program's memory */
 		if (sound_cache_halo2_initialize())
 		{
-			/* (the sound sources, voices, looping sounds, effects and the
-			driver's channels come with their systems; our device is the
-			mixer's: K sound_driver_initialize's DirectSoundCreate) */
+			/* our device is the mixer's: K sound_driver_initialize's
+			DirectSoundCreate. K's voices are 3D with no rolloff (their
+			minimum and maximum distances FLT_MAX): the game works out the
+			distance gain itself (sound_get_position_gain), the device only
+			places the sound */
 			if (!sound_halo2_system.hardware_available ||
 				DirectSoundCreate(NULL, &sound_halo2_system.direct_sound, NULL) >= 0)
+			{
+				if (sound_halo2_system.direct_sound)
+					IDirectSound_SetRolloffFactor(sound_halo2_system.direct_sound, 0.0f, DS3D_IMMEDIATE);
 				sound_halo2_system.initialized = TRUE;
+			}
 		}
 	}
 	sound_halo2_system.reference_count++;
@@ -701,15 +535,10 @@ void sound_halo2_system_initialize(
 void sound_halo2_system_dispose(
 	void)
 {
-	long i;
-
 	if (sound_halo2_system.reference_count <= 0 || --sound_halo2_system.reference_count != 0)
 		return;
-	for (i = 0; i < SOUND_HALO2_MAXIMUM_VOICES; i++)
-	{
-		if (sound_halo2_system.voices[i].definition_index != NONE)
-			sound_halo2_voice_free(&sound_halo2_system.voices[i]);
-	}
+	sound_halo2_playbacks_stop_all();
+	looping_sounds_halo2_reset();
 	sound_cache_halo2_dispose();
 	if (sound_halo2_system.direct_sound)
 		IDirectSound_Release(sound_halo2_system.direct_sound);
@@ -724,48 +553,78 @@ void sound_halo2_system_reset_for_map(
 	if (!sound_halo2_system.initialized)
 		return;
 	sound_halo2_system.master_fade = 1.0f;
-	sound_halo2_system.enabled = sound_halo2_globals() != NULL;
+	sound_halo2_system.enabled = sound_halo2_globals() != NULL || sound_mcc_halo2_active();
 	sound_halo2_system.last_update_ticks = system_milliseconds();
 	sound_halo2_system.clock_milliseconds = 0;
-	sound_halo2_system.background_index = NONE;
-	sound_halo2_system.background_tried = FALSE;
-	/* (ours: the seed from the game's, until K's sound seed comes) */
+	sound_halo2_system.ambience_index = NONE;
+	sound_halo2_system.ambience_time = 0.0f;
+	sound_halo2_system.previous_ambience_index = NONE;
+	sound_halo2_system.previous_ambience_time = 0.0f;
+	memset(sound_halo2_system.listeners, 0, sizeof(sound_halo2_system.listeners));
+	{
+		long i;
+
+		for (i = 0; i < SOUND_HALO2_LISTENER_COUNT; i++)
+		{
+			sound_halo2_system.listeners[i].leaf_index = NONE;
+			sound_halo2_system.listeners[i].cluster_index = NONE;
+		}
+	}
+	/* (ours: the seed from the game's, K's g_random_seeds->local_seed) */
 	sound_halo2_system.seed = game ? (unsigned long)game->options.initial_random_state : 0;
 	/* (ours: the cache reads from the map the game options name) */
 	sound_cache_halo2_set_map(game ? game->options.map_path : NULL);
 	/* (an MCC map's sounds_neutral.dat, beside it) */
 	sound_mcc_halo2_set_map(game ? game->options.map_path : NULL);
-	/* (the ambience, environments, listeners, the mix, the effects'
-	defaults, the impulses and the WMA output come with their systems) */
+	/* K object_looping_sounds_initialize_for_new_map and
+	sound_class_fades_begin_map (the game state's rows run them too; here
+	the sound's) */
+	sound_halo2_impulses_reset_for_map();
+	/* (the environments, the mix, the effects' defaults and the WMA output
+	come with their systems) */
 }
 
 void sound_halo2_system_fade_out_and_stop_all(
 	void)
 {
-	long i;
-
 	if (!sound_halo2_system.initialized)
 		return;
-	/* (K fades each sound out over 0.3 seconds first: with the playbacks) */
-	for (i = 0; i < SOUND_HALO2_MAXIMUM_VOICES; i++)
-	{
-		if (sound_halo2_system.voices[i].definition_index != NONE)
-			sound_halo2_voice_free(&sound_halo2_system.voices[i]);
-	}
+	/* (K fades each sound out over 0.3 seconds, the update while waiting
+	running the device until then; a headless map's end stops them at
+	once) */
+	sound_halo2_playbacks_stop_all();
+	looping_sounds_halo2_reset();
 	sound_halo2_system.enabled = FALSE;
-	sound_halo2_system.background_index = NONE;
 	sound_cache_halo2_unload_map();
 	sound_cache_halo2_set_map(NULL);
 	sound_mcc_halo2_set_map(NULL);
 }
 
+/* K sound_update_locations @retail 0x125920: the world sounds' and the
+listeners' clusters found again in the new section */
 void sound_halo2_update_locations(
 	void)
 {
-	/* (the sounds', listeners' and voices' clusters come with the
-	listeners; a new section starts its background sound again) */
-	if (sound_halo2_system_available())
-		sound_halo2_system.background_tried = FALSE;
+	long i;
+
+	if (!sound_halo2_system_available())
+		return;
+	for (i = 0; i < SOUND_HALO2_MAXIMUM_SOURCES; i++)
+	{
+		struct sound_halo2_playback *sound = &sound_halo2_system.sources[i];
+
+		if (sound->salt && sound->location.spatialization == _sound_halo2_spatialization_in_world)
+			object_halo2_location_for_point(&sound->location.position, &sound->location.leaf_index, &sound->location.cluster_index);
+	}
+	for (i = 0; i < SOUND_HALO2_LISTENER_COUNT; i++)
+	{
+		struct sound_halo2_listener *listener = &sound_halo2_system.listeners[i];
+
+		if (listener->active)
+			object_halo2_location_for_point(&listener->position, &listener->leaf_index, &listener->cluster_index);
+	}
+	/* (the voices' buffers and the loops' sources: K
+	sound_voices_update_locations, looping_sound_update_locations) */
 }
 
 boolean sound_halo2_system_available(
@@ -774,38 +633,29 @@ boolean sound_halo2_system_available(
 	return sound_halo2_system.initialized && sound_halo2_system.hardware_available && sound_halo2_system.enabled;
 }
 
+/* K sound_system_update @retail 0x125b40, in its order */
 void sound_halo2_system_update(
 	void)
 {
-	long i;
-
 	if (sound_halo2_system_available())
 	{
 		/* K sound_driver_begin_frame @retail 0x21ec00 */
 		DirectSoundDoWork();
 		/* (the pause's restart comes with the game time's pause) */
 		sound_halo2_update_time();
-		/* (class fades, listeners and looping sound controllers come with
-		their systems) */
-		sound_halo2_background_update();
-		for (i = 0; i < SOUND_HALO2_MAXIMUM_VOICES; i++)
-		{
-			struct sound_halo2_voice *voice = &sound_halo2_system.voices[i];
-
-			if (voice->definition_index == NONE)
-				continue;
-			if (voice->source == _sound_halo2_source_mcc_pcm)
-			{
-				sound_halo2_voice_feed_pcm(voice);
-				continue;
-			}
-			/* K sound_voices_update_chunks */
-			sound_halo2_stream_take_completions(&voice->stream);
-			sound_halo2_voice_queue_chunks(voice);
-			/* (playbacks, voice assignment and obstruction come with the
-			playbacks) K sound_voices_update_output: the streams fed */
-			sound_halo2_stream_update(&voice->stream);
-		}
+		sound_halo2_class_fades_update(sound_halo2_system.elapsed_time);
+		sound_halo2_listeners_update();
+		/* (K looping_sound_controllers_update: the controllers come with
+		the synchronized loops) K game_looping_sounds_update's background
+		loops, then the loops */
+		looping_sounds_halo2_game_update(sound_halo2_system.elapsed_time);
+		looping_sounds_halo2_update(sound_halo2_system.sources_updated);
+		sound_halo2_voices_update_chunks();
+		sound_halo2_playbacks_update();
+		sound_halo2_playbacks_assign_voices();
+		/* (the obstruction tests come with the collision traces) */
+		sound_halo2_voices_update_output();
+		sound_halo2_system.sources_updated = FALSE;
 	}
 	/* K physical_memory_new_frame on the sound cache's allocator */
 	sound_cache_halo2_new_frame();
@@ -816,9 +666,9 @@ long sound_halo2_voices_playing(
 {
 	long i, count = 0;
 
-	for (i = 0; i < SOUND_HALO2_MAXIMUM_VOICES; i++)
+	for (i = 0; i < SOUND_HALO2_VOICE_COUNT; i++)
 	{
-		if (sound_halo2_system.voices[i].definition_index != NONE)
+		if (sound_halo2_system.voices[i].sound_index != NONE)
 			count++;
 	}
 	return count;
@@ -834,6 +684,43 @@ long sound_halo2_chunks_finished(
 	void)
 {
 	return sound_halo2_system.chunks_finished;
+}
+
+struct sound_halo2_statistics const *sound_halo2_statistics(
+	void)
+{
+	static struct sound_halo2_statistics statistics;
+	long i;
+
+	memset(&statistics, 0, sizeof(statistics));
+	statistics.voices_playing = sound_halo2_voices_playing();
+	statistics.peak_voices = sound_halo2_system.peak_voices;
+	statistics.voices_bound = sound_halo2_system.voices_bound;
+	statistics.starts = sound_halo2_system.starts;
+	for (i = 0; i < SOUND_HALO2_START_FAILURE_COUNT && i < SOUND_HALO2_STATISTICS_FAILURES; i++)
+		statistics.start_failures[i] = sound_halo2_system.start_failures[i];
+	for (i = 0; i < SOUND_HALO2_STOP_REASON_COUNT && i < SOUND_HALO2_STATISTICS_STOPS; i++)
+		statistics.stops[i] = sound_halo2_system.stops[i];
+	statistics.impulses_played = sound_halo2_system.impulses_played;
+	statistics.impulses_failed = sound_halo2_system.impulses_failed;
+	statistics.rate_limited = sound_halo2_system.rate_limited;
+	statistics.cooldown_steps = sound_halo2_system.cooldown_steps;
+	for (i = 0; i < SOUND_HALO2_MAXIMUM_SOURCES; i++)
+	{
+		if (sound_halo2_system.sources[i].salt)
+			statistics.playbacks++;
+	}
+	looping_sounds_halo2_statistics(&statistics);
+	for (i = 0; i < SOUND_HALO2_LISTENER_COUNT; i++)
+	{
+		if (sound_halo2_system.listeners[i].active)
+		{
+			statistics.listener_cluster = sound_halo2_system.listeners[i].cluster_index;
+			statistics.listener_position = sound_halo2_system.listeners[i].position;
+			break;
+		}
+	}
+	return &statistics;
 }
 
 #endif
