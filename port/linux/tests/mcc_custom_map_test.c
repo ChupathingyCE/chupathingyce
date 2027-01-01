@@ -10,7 +10,7 @@ SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "../game/titles/mcc_custom_map.h"
+#include "../../common/ark/titles/mcc_custom_map.h"
 
 #include <dirent.h>
 #include <stdio.h>

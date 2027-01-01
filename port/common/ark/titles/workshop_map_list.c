@@ -11,7 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "workshop_map_list.h"
 #include "mcc_custom_map.h"
-#include "../../src/mcc_json.h" /* port: our own JSON lookups, json_reader.h */
+#include "../../../linux/src/mcc_json.h" /* port: our own JSON lookups, json_reader.h */
 
 #include <stdio.h>
 #include <stdlib.h>

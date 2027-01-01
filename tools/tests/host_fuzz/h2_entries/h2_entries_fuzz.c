@@ -13,8 +13,8 @@ kind's table as network_distributed.c's handlers do. What a table keeps is
 checked to be what its decoder lets through.
 */
 
-#include "../../../../port/linux/game/titles/h2_emblem_protocol.h"
-#include "../../../../port/linux/game/titles/h2_medals_protocol.h"
+#include "../../../../port/common/ark/titles/h2_emblem_protocol.h"
+#include "../../../../port/common/ark/titles/h2_medals_protocol.h"
 
 #include <stdint.h>
 #include <stdlib.h>

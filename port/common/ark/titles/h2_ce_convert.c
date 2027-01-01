@@ -57,7 +57,7 @@ own definitions (sound_definitions.h, bitmap_group.h).
 
 #include "cache_file_formats.h"
 #include "h2_ce_map.h"
-#include "../ce_effect_flags.h"
+#include "../../../linux/game/ce_effect_flags.h"
 #include "ogg_sound.h"
 
 #include <string.h>

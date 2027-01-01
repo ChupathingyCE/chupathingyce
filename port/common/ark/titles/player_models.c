@@ -65,7 +65,7 @@ is left out: its maps have no tag cache to spare for a pack (Forge design,
 #include "h2_player_models.h"
 #include "h2_emblem.h"
 #include "player_looks.h"
-#include "../../src/posix.h"
+#include "../../../linux/src/posix.h"
 
 #include <stdio.h>
 #include <stdlib.h>

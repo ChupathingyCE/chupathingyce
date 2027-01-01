@@ -89,8 +89,8 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_sound.h"
 #include "sound/game_sound.h"
 #include "sound/sound_manager.h"
-#include "../host_rules.h"
-#include "../late_join.h"
+#include "../../linux/game/host_rules.h"
+#include "../../linux/game/late_join.h"
 
 #include <math.h>
 #include <wchar.h>

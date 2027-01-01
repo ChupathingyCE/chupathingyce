@@ -10,8 +10,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 */
 
 #include "mcc_custom_map.h"
-#include "../content_sha256.h"
-#include "../../src/mcc_json.h" /* port: our own JSON lookups, json_reader.h */
+#include "../../../linux/game/content_sha256.h"
+#include "../../../linux/src/mcc_json.h" /* port: our own JSON lookups, json_reader.h */
 
 #include <stdio.h>
 #include <stdlib.h>

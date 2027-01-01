@@ -316,9 +316,9 @@ void halo2_mode_log(
 
 #ifdef HALO_HALO2
 #include "halo2/h2_map_storage.h"
-#include "halo2/h2_workshop_maps.h"
-#include "titles/h2_workshop_join.h"
-#include "titles/map_loaders.h"
+#include "../../common/ark/h2_workshop_maps.h"
+#include "../../common/ark/titles/h2_workshop_join.h"
+#include "../../common/ark/titles/map_loaders.h"
 #include <pthread.h>
 
 #include "../include/halo_port_features.h"
@@ -695,9 +695,9 @@ static void halo2_mode_header_name(
 #endif
 
 #ifdef HALO_HALO2
-#include "titles/map_loaders.h"
-#include "titles/mcc_custom_map.h"
-#include "titles/lang.h"
+#include "../../common/ark/titles/map_loaders.h"
+#include "../../common/ark/titles/mcc_custom_map.h"
+#include "../../common/ark/titles/lang.h"
 #ifdef HALO_HALO2
 #include "halo3/h3_pause.h"
 #endif
@@ -749,7 +749,7 @@ boolean halo2_mode_map_path(
 }
 
 #ifdef HALO_HALO2
-#include "titles/h2_level_keep.h"
+#include "../../common/ark/titles/h2_level_keep.h"
 boolean h2_level_direct_header(char const *name, void *header);
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
 void h2_level_direct_unload_named(char const *name);
@@ -2074,7 +2074,7 @@ long halo2_mode_list_maps(
 }
 
 #ifdef HALO_HALO2
-#include "titles/workshop_map_list.h"
+#include "../../common/ark/titles/workshop_map_list.h"
 #if HALO_MCC
 int steam_workshop_content_folders(char (*folders)[512], int maximum);
 

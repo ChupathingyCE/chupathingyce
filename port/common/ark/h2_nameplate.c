@@ -61,8 +61,8 @@ plate for everyone, as before.
 #include "network_distributed.h"
 #include "network_wire.h"
 #include "halo2_mode.h"
-#include "../../src/delta_peer.h"
-#include "../../src/identity.h"
+#include "../../linux/src/delta_peer.h"
+#include "../../linux/src/identity.h"
 
 #include <stdlib.h>
 #include <string.h>

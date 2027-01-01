@@ -27,7 +27,7 @@ SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "../../src/delta_services/delta_inbox.h"
+#include "../../linux/src/delta_services/delta_inbox.h"
 
 enum
 {

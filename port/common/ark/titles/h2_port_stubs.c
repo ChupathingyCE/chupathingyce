@@ -246,8 +246,8 @@ boolean game_state_persistent_storage_exists(void)
 	return TRUE;
 }
 
-#include "../title_profile.h"
-#include "../appearance_sync.h"
+#include "../../../linux/game/title_profile.h"
+#include "../../../linux/game/appearance_sync.h"
 
 /* ---- the player's Halo 2 profile: its appearance (the Spartan or Elite,
 the armor colors, the emblem - "c0 c1 c2 c3 foreground background flags
@@ -360,7 +360,7 @@ int h2_menu_offline_zero(void)
 /* (the beta's XBOX LIVE, HALO_H2_BETA_MENU: the game list's Halo 2 games,
 this engine's browser.c - those this copy plays as its own title, open to
 it - taken once a browse asks for them) */
-#include "../../src/browser.h"
+#include "../../../linux/src/browser.h"
 #include "titles.h"
 static struct
 {

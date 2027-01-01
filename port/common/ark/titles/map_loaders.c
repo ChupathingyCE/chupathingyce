@@ -11,7 +11,7 @@
 #include "h2_level.h"
 #include "h3_level.h"
 #include "h2_map_storage.h"
-#include "../content_map_header.h"
+#include "../../../linux/game/content_map_header.h"
 
 #ifndef _WIN32
 #include <dirent.h>

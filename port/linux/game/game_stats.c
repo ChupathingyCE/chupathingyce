@@ -57,7 +57,7 @@ Called each frame from the main loop (main.c).
 #include "medal_hud.h"
 #include "titles.h"
 #ifdef HALO_HALO2
-#include "titles/title_report.h"
+#include "../../common/ark/titles/title_report.h"
 #endif
 #ifdef HALO_MEDAL_ICONS
 #include "../src/ui_overlay.h"

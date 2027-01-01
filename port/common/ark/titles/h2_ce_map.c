@@ -32,9 +32,9 @@ pitch ranges and permutations).
 
 #include "cache_file_formats.h"
 #include "h2_ce_map.h"
-#include "../ce_map_tags.h"
-#include "../content_map_header.h"
-#include "../mcc_cache_format.h"
+#include "../../../linux/game/ce_map_tags.h"
+#include "../../../linux/game/content_map_header.h"
+#include "../../../linux/game/mcc_cache_format.h"
 
 #include <stdio.h>
 #include <stdlib.h>

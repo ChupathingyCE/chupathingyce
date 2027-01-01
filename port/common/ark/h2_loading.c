@@ -58,7 +58,7 @@ Vita's shaders.pak lacks.
 #include "halo2_mode.h"
 #include "h3_loading.h"
 #include "h3_level.h"
-#include "../halo3/h3_warm.h"
+#include "../../linux/game/halo3/h3_warm.h"
 
 void platform_log(const char *format, ...);
 

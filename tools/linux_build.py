@@ -201,10 +201,12 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
 # HALO_HALO2 (configure.py --halo2, off by default). Without it no unit of
 # the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
-# (Halo 3's and ODST's units, and the code both modes use: the same set, built the same way)
+# (Halo 3's and ODST's units, and Ark's shared layer both modes use,
+# port/common/ark: the same build, the same way; sets ark-h2, ark-h3, ark)
 HALO3_DIR = PORT_DIR / "game" / "halo3"
-TITLES_DIR = PORT_DIR / "game" / "titles"
-HALO2_DIRS = (HALO2_DIR, HALO3_DIR, TITLES_DIR)
+ARK_DIR = Path("port/common/ark")
+TITLES_DIR = ARK_DIR / "titles"
+HALO2_DIRS = (HALO2_DIR, HALO3_DIR, ARK_DIR, TITLES_DIR)
 HALO2_DEFINES = ["-DHALO_HALO2"]
 # (and Reach's map reading, port/linux/game/reach: the manifest's reach set,
 # built with Halo 2 mode's units and flags and HALO_REACH, only with
@@ -245,9 +247,11 @@ def celt_sources() -> List[Path]:
 
 
 def halo2_sources() -> List[Path]:
-    """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2),
-    and with configure.py --reach the reach set's (port/linux/game/reach)"""
-    return manifest().units("halo2") + (manifest().units("reach") if _reach else [])
+    """Halo 2 mode's units (the manifest's halo2, ark-h2, ark-h3 and ark sets:
+    the native cores and adapters, port/linux/game/halo2, port/linux/game/halo3,
+    port/common/ark), and with
+    configure.py --reach the reach set's (port/linux/game/reach)"""
+    return manifest().units("halo2", "ark-h2", "ark-h3", "ark") + (manifest().units("reach") if _reach else [])
 
 
 def jolt_sources(halo2: bool = False) -> List[Path]:

@@ -14,7 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "../../third_party/zlib/zlib_prefixed.h"
 #include "../game/halo2/h2_map_storage.h"
-#include "../game/halo2/h2_workshop_maps.h"
+#include "../../common/ark/h2_workshop_maps.h"
 
 #include <stdarg.h>
 #include <stdio.h>

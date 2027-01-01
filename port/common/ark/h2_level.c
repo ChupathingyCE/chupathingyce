@@ -81,7 +81,7 @@ const char *cache_files_map_directory(void);
 #include "scene_pack.h"
 #include "scene_packs.h"
 #include "cache_file_formats.h"
-#include "../content_map_header.h"
+#include "../../linux/game/content_map_header.h"
 #include "mcc_content.h"
 #include "tag_schema.h"
 #include "h2_sound.h"
