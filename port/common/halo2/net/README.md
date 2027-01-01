@@ -44,7 +44,9 @@ GPL-3.0-or-later, by kirklandsig and contributors):
   states, retries and keepalives, the connect requests' answers) and its
   packet pacing (`network_observer_packet_pacing.cpp`);
 - the dispatcher: `session_message_dispatch.cpp` (the messages from an
-  address and from a channel, to the session they name);
+  address and from a channel, to the session they name), the System Link
+  search of `session_search_lists.cpp`, and the browser summary of
+  `network_session_browser_summary.cpp`;
 - the session's parameters (parameters-update, parameters-request,
   countdown-timer, mode-acknowledge): `network_messages_parameters.cpp`,
   with the game variant's codec of `network_session_codecs.cpp` and its
@@ -110,19 +112,21 @@ the environment, updates it before each tick and stops it at the end:
   its first four bytes (the connection port) or answers a connection
   request by the sender's address. The lab's machines use made-up
   192.0.2.N addresses on the loopback.
-- The joiner asks to join "the session at this address" (a zero session
-  id) and keeps the id from the host's roster. The Xbox learns the id from
-  the host's broadcast reply; its codec and the session description are
-  ported, the search that sends and reads them isn't.
+- The joiner finds the session as the Xbox does: its System Link search
+  (K session_search_lists.cpp) broadcasts a query, the host answers with its
+  session's description (K network_session_build_browser_summary), and the
+  joiner joins the session that the host at the given address described.
+  The description has no scores, clock or session manager state (none):
+  those come with the game's engine and the session manager.
 - The synchronous game starts at tick 0 when HALO_H2_NET_PLAYERS machines
   are in, before the map loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later
   stays in the session (in the roster, with its player) without a game,
-  and leaves when its wait (HALO_H2_NET_WAIT, milliseconds) ends. Every machine builds the game's
-  roster (K network_session_build_game_roster) from the session's roster,
-  which the host sends before the start on the same channel; the Xbox's
-  host sends it in the session's parameters (parameters-update), whose
-  codec is ported but not sent yet.
+  and leaves when its wait (HALO_H2_NET_WAIT, milliseconds) ends. The host
+  builds the game's roster (K network_session_build_game_roster) into the
+  session's parameters just before the start, and every machine plays the
+  roster it got there (the parameters-update goes before the join on each
+  channel).
 - The ticks carry the players' actions as the Xbox's do: a client sends its
   players' actions with each tick it applies (synchronous-actions), the
   host keeps each machine's last ones (valid for two seconds) and puts every

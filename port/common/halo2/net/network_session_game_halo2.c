@@ -53,6 +53,10 @@ enum
 	SESSION_PRIVACY_PRIVATE = 1, /* K _network_session_privacy_private */
 };
 #define SESSION_INITIAL_RANDOM_SEED 0xdeadbeef /* K k_session_initial_random_seed */
+#define SESSION_DESCRIPTION_VERSION 2 /* K k_session_description_version */
+#define SESSION_GAME_BUILD_NUMBER 0x2651 /* K k_game_build_number */
+#define SESSION_PARTY_PURPOSE_OWN_GAME 1 /* K _party_purpose_own_game */
+#define SESSION_VARIANT_TEAMS_FLAG 0x1 /* K s_game_variant teams_enabled, the rule flags' first bit */
 
 /* K e_session_send_route */
 enum { SEND_ON_CHANNEL, SEND_TO_ADDRESS, SEND_BOTH_WAYS };
@@ -1846,6 +1850,150 @@ int network_halo2_session_handle_parameters_update(struct network_halo2_game_ses
 	else
 		session_host_lost(session);
 	return result;
+}
+
+/* K network_session_build_browser_summary (@retail 0x64d70): the
+session's listing for other machines' browsers, in its search replies;
+true if the session is live. (Ours: one session, the session manager's
+state not ported (none), no game running to give scores or a clock, so
+the players are in their roster order as K's sort leaves them then) */
+int network_halo2_session_build_browser_summary(struct network_halo2_game_session const *session,
+	struct network_halo2_session_description *output)
+{
+	struct network_halo2_session_membership const *membership = &session->membership;
+	struct network_halo2_parameters_snapshot const *parameters = &session->parameters;
+	int32_t used, machine_limit, i, count = 0;
+
+	if (!session->network_type || session->network_type == NONE || !NETWORK_HALO2_SESSION_STATE_IS_LIVE(session->state) ||
+		session->host_member_index == NONE)
+		return 0;
+	memset(output, 0, sizeof(*output));
+	output->version = SESSION_DESCRIPTION_VERSION;
+	output->unlisted = 0;
+	output->protocol = NETWORK_HALO2_SESSION_PROTOCOL;
+	output->build = SESSION_GAME_BUILD_NUMBER;
+	output->compatible_build = SESSION_GAME_BUILD_NUMBER;
+	output->network_type = (int16_t)session->network_type;
+	output->session_kind = 0; /* (K c_network_game_session::session_kind: the party's) */
+	output->privacy = (int16_t)parameters->privacy;
+	if (membership->leader_index >= 0 && membership->leader_index < membership->member_count)
+	{
+		memcpy(output->name, membership->members[membership->leader_index].properties.session_name, sizeof(output->name));
+		output->name[NETWORK_HALO2_PLAYER_NAME_LENGTH - 1] = 0;
+	}
+	memcpy(output->session_id, &session->session_id, sizeof(output->session_id));
+	memcpy(output->host_address, membership->members[session->host_member_index].identity.bytes, sizeof(output->host_address));
+	used = membership->player_count;
+	machine_limit = parameters->max_member_count;
+	/* (once every machine's place is taken, the browser shows no openings) */
+	switch (output->privacy)
+	{
+	case 0: /* K _network_session_privacy_public */
+		output->public_used = (int16_t)used;
+		if (membership->member_count < machine_limit)
+			output->public_open = (int16_t)(parameters->max_player_count - used);
+		break;
+	case SESSION_PRIVACY_PRIVATE:
+		output->private_used = (int16_t)used;
+		if (membership->member_count < machine_limit)
+			output->private_open = (int16_t)(parameters->max_player_count - used);
+		break;
+	default: /* K _network_session_privacy_closed */
+		output->private_used = (int16_t)used;
+		break;
+	}
+	output->party_purpose = SESSION_PARTY_PURPOSE_OWN_GAME;
+	output->state = 0; /* K _session_manager_state_none */
+	output->engine_type = parameters->multiplayer_rules.engine_type;
+	output->campaign_id = parameters->campaign_id;
+	output->difficulty = parameters->selected_difficulty;
+	output->map_id = parameters->map_id;
+	output->teams = (parameters->multiplayer_rules.rule_flags & SESSION_VARIANT_TEAMS_FLAG) != 0;
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct network_halo2_session_player const *player = &membership->players[i];
+
+		if (!(membership->player_mask & (1U << i)))
+			continue;
+		memcpy(output->player_id_list[count], &player->identity, sizeof(output->player_id_list[count]));
+		memcpy(output->player_names[count], player->assigned_properties.name, sizeof(output->player_names[count]));
+		output->player_scores[count] = 0;
+		output->player_teams[count] = player->assigned_properties.team;
+		output->player_appearances[count] = player->assigned_properties.appearance;
+		count++;
+	}
+	output->player_count = (int16_t)count;
+	return 1;
+}
+
+/* K session_player_table_build_entry (@retail 0x6e910), without a hopper:
+one player of the game's roster from the session's record of it. A team
+game clamps an assigned team to the eight; a game without teams puts each
+player on a side of its own (default_team, its roster index); a player
+without a team stays without one */
+static void session_player_table_build_entry(struct network_halo2_session_player const *player,
+	struct network_halo2_machine_address const *machines, struct network_halo2_game_variant const *rules, int8_t default_team,
+	struct network_halo2_parameters_update_player *output)
+{
+	output->is_present = 1;
+	output->has_left = 0;
+	output->address = machines[player->member_index];
+	output->local_user_index = (int16_t)player->slot;
+	output->controller_index = (uint32_t)player->controller_index;
+	memcpy(output->user_identity, &player->identity, sizeof(output->user_identity));
+	output->player_properties = player->assigned_properties;
+	if (rules && output->player_properties.team != NONE)
+	{
+		if (rules->rule_flags & SESSION_VARIANT_TEAMS_FLAG) /* (K teams_enabled) */
+		{
+			if (output->player_properties.team < 0)
+				output->player_properties.team = 0;
+			else if (output->player_properties.team > NETWORK_HALO2_DESCRIPTION_MAXIMUM_TEAMS - 1)
+				output->player_properties.team = NETWORK_HALO2_DESCRIPTION_MAXIMUM_TEAMS - 1;
+		}
+		else
+			output->player_properties.team = default_team;
+	}
+}
+
+/* K network_session_build_game_roster (@retail 0x6e720): the host's
+roster of the next game in the session's parameters, the members' machines
+and the players with a controller, once (a roster that is there stays);
+true only while hosting. (The difficulty's two-player limit is for the
+campaign, which this session doesn't start) */
+int network_halo2_session_build_game_roster(struct network_halo2_game_session *session)
+{
+	struct network_halo2_parameters_snapshot *parameters = &session->parameters;
+	int32_t i;
+
+	if (session->state != _network_halo2_session_state_hosting)
+		return 0;
+	if (!parameters->has_game_roster)
+	{
+		struct network_halo2_game_roster_machines machines;
+		struct network_halo2_parameters_update_player player;
+
+		memset(&machines, 0, sizeof(machines));
+		machines.machine_mask = (1U << session->membership.member_count) - 1;
+		for (i = 0; i < session->membership.member_count; i++)
+			memcpy(&machines.machines[i], session->membership.members[i].identity.bytes + NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET,
+				sizeof(machines.machines[i]));
+		memset(parameters->game_players, 0, sizeof(parameters->game_players));
+		for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+		{
+			if (!(session->membership.player_mask & (1U << i)) || session->membership.players[i].controller_index == NONE)
+				continue;
+			memset(&player, 0, sizeof(player));
+			session_player_table_build_entry(&session->membership.players[i], machines.machines, &parameters->multiplayer_rules,
+				(int8_t)i, &player);
+			memcpy(parameters->game_players[i], &player, sizeof(player));
+		}
+		/* K c_network_game_session::set_game_roster */
+		parameters->has_game_roster = 1;
+		parameters->game_machines = machines;
+		parameters->version++;
+	}
+	return 1;
 }
 
 /* K network_session_set_mode (@retail 0x5a220) */

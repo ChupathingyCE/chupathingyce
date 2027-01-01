@@ -251,6 +251,27 @@ int network_halo2_session_host_set_player_properties(struct network_halo2_game_s
 	struct network_halo2_player_properties const *properties);
 /* K network_session_set_mode (@retail 0x5a220) and the settings the host sets */
 void network_halo2_session_set_mode(struct network_halo2_game_session *session, int32_t mode);
+/* K network_session_build_game_roster: the host's roster of the next game, in the parameters; true while hosting */
+int network_halo2_session_build_game_roster(struct network_halo2_game_session *session);
+/* K s_session_search_result: a session a search found */
+enum { NETWORK_HALO2_SEARCH_RESULT_COUNT = 16 };
+struct network_halo2_search_result
+{
+	int used;
+	int32_t time_found;
+	struct network_halo2_session_description description;
+};
+
+/* the System Link search (K session_search_lists.cpp): a query to every
+machine now and every 1.5 seconds while it is on; the sessions that answered
+in the last two seconds (NULL when no search is on) */
+void network_halo2_system_link_search_start(struct network_halo2_session_id const *search_id);
+void network_halo2_system_link_search_stop(void);
+void network_halo2_system_link_search_update(struct network_halo2_message_gateway *gateway);
+struct network_halo2_search_result const *network_halo2_system_link_search_results(void);
+/* K network_session_build_browser_summary: the session's listing for the search replies; true if it is live */
+int network_halo2_session_build_browser_summary(struct network_halo2_game_session const *session,
+	struct network_halo2_session_description *output);
 /* K network_session_build_game_roster (@retail 0x6e720): the host's game roster in its settings */
 int network_halo2_session_build_game_roster(struct network_halo2_game_session *session);
 
