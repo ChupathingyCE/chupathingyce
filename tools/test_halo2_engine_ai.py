@@ -153,3 +153,17 @@ def test_spacestation_fight(tmp_path):
     assert int(shots[-1][2]) + int(shots[-1][3]) > 0
     _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     assert lines_again == lines
+
+
+BIPED = re.compile(r"end: player [0-9a-f]{8}'s biped: at (\S+) (\S+) (\S+),")
+
+
+def test_spacestation_bipeds_have_bodies(tmp_path):
+    # MCC's biped pills are 0x70 (the Xbox's 0x50): read at MCC's offsets,
+    # every living biped gets its character body, and the player walks
+    output, _ = run(tmp_path, SPACESTATION, 300, {"HALO_H2_ENGINE_INPUT": "300 0 0 1 0"}, mcc=True)
+    start = BIPED.search(output)
+    assert start
+    x, y, _ = map(float, start.groups())
+    # the player's start on 01b is 60.49 -9.18; forward for ten seconds
+    assert ((x - 60.49) ** 2 + (y + 9.18) ** 2) ** 0.5 > 5.0
