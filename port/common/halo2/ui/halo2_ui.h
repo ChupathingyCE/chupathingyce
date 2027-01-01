@@ -1,0 +1,165 @@
+/*
+HALO2_UI.H
+
+Halo 2's interface (port/common/halo2/ui/README.md): the fonts and text
+drawing, the HUD and the menus' screens. The one header the rest of the
+engine includes for them. The tag records are in
+port/common/halo2/definitions (ui_, hud_ and text_definitions_halo2.h).
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors); each unit names the
+Kirk files and functions it comes from.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __HALO2_UI_H
+#define __HALO2_UI_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+struct font_header_halo2;
+struct font_character_header_halo2;
+
+/* ---------- constants */
+
+enum
+{
+	/* K text_layout.h e_text_justification */
+	_text_justification_halo2_left = 0,
+	_text_justification_halo2_right,
+	_text_justification_halo2_center,
+
+	/* K text_layout.h k_text_wraps_flag */
+	TEXT_HALO2_WRAPS_FLAG = 1 << 0,
+	/* K text_layout.cpp k_text_character_capacity: decoded characters of a
+	string, with the terminator */
+	TEXT_HALO2_CHARACTER_CAPACITY = 0x800,
+	/* K globals.h s_draw_string_globals::k_maximum_tab_stops */
+	TEXT_HALO2_MAXIMUM_TAB_STOPS = 16,
+
+	/* K unicode_strings.h: the justification commands in decoded text */
+	TEXT_HALO2_CHARACTER_LEFT = 0xE405,
+	TEXT_HALO2_CHARACTER_RIGHT = 0xE406,
+	TEXT_HALO2_CHARACTER_CENTER = 0xE407,
+
+	/* K glyph_cache.h */
+	GLYPH_CACHE_HALO2_SIZE = 256,
+	GLYPH_CACHE_HALO2_ENTRY_COUNT = 512
+};
+
+/* ---------- structures */
+
+/* K real_math_types.h short_rectangle2d */
+struct short_rectangle_halo2
+{
+	short top;
+	short left;
+	short bottom;
+	short right;
+};
+
+/* K globals.h s_draw_string_globals: the text style (g_text_draw_state).
+Colors are alpha, red, green, blue */
+struct text_style_halo2
+{
+	long font; /* a slot of the font table */
+	unsigned long flags; /* TEXT_HALO2_WRAPS_FLAG */
+	long style; /* kept, not used to place glyphs */
+	long justification;
+	real color[4];
+	boolean shadow;
+	real shadow_color[4];
+	short tab_stop_count;
+	short tab_stops[TEXT_HALO2_MAXIMUM_TAB_STOPS];
+	short first_line_indent;
+	short hanging_indent;
+};
+
+/* what text_halo2_layout_lines calls for each glyph that shows (K
+text_glyph_callback): x and y the glyph's top left corner, source_x and
+source_y the first pixel of its picture to show, width and height not yet
+scaled; colors packed alpha, red, green, blue from the top byte */
+typedef void (*text_halo2_glyph_callback)(void *context, long font, unsigned long character, unsigned long color,
+	unsigned long shadow, real x, real y, real source_x, real source_y, real width, real height, real scale);
+
+/* ---------- prototypes/UI_HALO2.C */
+
+/* at the map's start, once the device is there, and at its end */
+boolean ui_halo2_map_begin(void);
+void ui_halo2_map_end(void);
+/* the interface over the frame's views, in the screen's pixels */
+void ui_halo2_render(long width, long height);
+
+/* ---------- prototypes/FONTS_HALO2.C */
+
+/* K fonts_initialize: the font table in the folder (font_table.txt) and the
+files it names, a header each; FALSE without a table */
+boolean fonts_halo2_initialize(char const *directory);
+void fonts_halo2_dispose(void);
+/* K font_get(g_font_index_table[slot]): NULL for a slot without a file */
+struct font_header_halo2 const *fonts_halo2_header(long slot);
+/* the file a slot reads (K g_font_index_table), NONE without one */
+long fonts_halo2_file_index(long slot);
+/* K font_cache_get_character_header: the checked header of a character of
+the slot's font, NULL if the file has none */
+struct font_character_header_halo2 const *fonts_halo2_character(long slot, unsigned long character);
+/* K font_cache_character_copy_pixels: the character's pixels as 16-bit
+A4R4G4B4, width by height; FALSE if they don't fit in capacity */
+boolean fonts_halo2_character_pixels(long slot, unsigned long character, unsigned short *pixels, long capacity);
+/* K font_character_decode_pixels: the pixel count; a NULL destination only
+counts */
+long fonts_halo2_decode_pixels(long size, void const *pixels, unsigned short *destination);
+/* K font_get_kerning */
+short fonts_halo2_kerning(struct font_header_halo2 const *header, unsigned long first, unsigned long second);
+/* K font_table_entry_line_spacing */
+long fonts_halo2_line_spacing(long slot);
+
+/* ---------- prototypes/TEXT_HALO2.C */
+
+/* K g_text_draw_state */
+struct text_style_halo2 *text_halo2_style(void);
+/* K text_style_reset */
+void text_halo2_style_reset(void);
+/* K text_set_style (colors alpha, red, green, blue; a NULL shadow turns it off) */
+void text_halo2_set_style(long font, long style, long justification, unsigned long flags, real const *color,
+	real const *shadow_color);
+/* K text_set_color (limited to K's brightest text) and text_set_color_unlimited */
+void text_halo2_set_color(real const *color);
+void text_halo2_set_color_unlimited(real const *color);
+void text_halo2_set_font(long font);
+void text_halo2_set_tab_stops(short const *tab_stops, short count);
+/* K unicode_string_to_characters: a string's escapes decoded */
+void text_halo2_decode(long maximum_count, unsigned short const *source, unsigned long *destination);
+/* K text_layout_lines */
+void text_halo2_layout_lines(text_halo2_glyph_callback callback, void *context, struct short_rectangle_halo2 const *bounds,
+	short *end_position, struct short_rectangle_halo2 const *clip, short line_gap, real scale, unsigned long const *text);
+/* K text_measure_string: the rectangle around its glyphs and a cursor's at
+its end */
+void text_halo2_measure_string(unsigned short const *text, struct short_rectangle_halo2 const *bounds,
+	struct short_rectangle_halo2 *ink_bounds, struct short_rectangle_halo2 *cursor_bounds, real scale);
+/* K text_character_is_colored_icon */
+boolean text_halo2_character_is_colored_icon(unsigned long character);
+
+/* ---------- prototypes/INTERFACE_QUADS_HALO2.C */
+
+/* K font_render_cache_initialize, with the screen quads' vertex program (K
+render_device_initialize): at the map's start, once the device is there */
+boolean interface_quads_halo2_initialize(void);
+void interface_quads_halo2_dispose(void);
+/* the screen's size in pixels for the quads that follow (K the screen view,
+view_stack_activate_frame of a _view_mode_screen frame) */
+void interface_quads_halo2_begin(long width, long height);
+/* K text_draw_string: a string drawn in the text style (color, if not NULL,
+red, green, blue tints it); clip NULL for the screen */
+void interface_quads_halo2_draw_string(struct short_rectangle_halo2 const *bounds, unsigned short const *string,
+	struct short_rectangle_halo2 const *clip, short *position, long line_gap, real scale, real const *color);
+/* K the glyph cache's counts (tests) */
+void interface_quads_halo2_statistics(long *glyphs_cached, long *quads_drawn);
+
+#endif
+
+#endif

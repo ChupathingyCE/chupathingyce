@@ -187,6 +187,12 @@ port/common/halo2/render/shaders_halo2.c                            halo2/render
 port/common/halo2/render/render_model_halo2.c                       halo2/render      game
 port/common/halo2/render/structure_render_halo2.c                   halo2/render      game
 
+# port/common/halo2/ui
+port/common/halo2/ui/fonts_halo2.c                                  halo2/ui          game
+port/common/halo2/ui/interface_quads_halo2.c                        halo2/ui          game
+port/common/halo2/ui/text_halo2.c                                   halo2/ui          game
+port/common/halo2/ui/ui_halo2.c                                     halo2/ui          game
+
 # port/common/input/game
 port/common/halo2/physics/physics_halo2_bodies.cpp                  halo2/physics     halo2-jolt
 port/common/halo2/physics/physics_halo2_joints.cpp                  halo2/physics     halo2-jolt

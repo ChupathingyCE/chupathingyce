@@ -533,3 +533,336 @@ def test_ui_definitions_on_a_map(binary, name):
     assert int(values["layouts"]) > 0 or name == "mainmenu"
     assert values["string_tables"] == "9"
     assert values["failures"] == "0"
+
+
+# ---------- the fonts and text (port/common/halo2/ui: fonts_halo2.c, text_halo2.c)
+#
+# The fonts and the layout are compiled without the device, with a harness
+# whose glyph callback draws each glyph's pixels into a picture, as the glyph
+# cache's quads would. With HALO_H2_XBOX_MAPS (its fonts folder), strings are
+# laid out and drawn headless; a reference here reads the font files on its
+# own (header, character table, run-length pixels, kerning) and places the
+# same glyphs: every glyph's place and size, the pen at the end, the measured
+# bounds and every drawn pixel must agree.
+
+UI = ROOT / "port/common/halo2/ui"
+
+TEXT_HARNESS = r"""
+#include "cseries.h"
+#include "cseries_windows.h"
+#include "math/real_math.h"
+#include <stddef.h>
+#include "tag_files/tag_groups.h"
+#include "port/common/halo2/definitions/definitions_halo2.h"
+#include "port/common/halo2/ui/halo2_ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { WIDTH = 640, HEIGHT = 160 };
+static unsigned char picture[HEIGHT][WIDTH];
+static unsigned short pixels[128 * 128];
+
+/* the glyph's alpha into the picture, as the quad would draw it at scale 1 */
+static void draw(void *context, long font, unsigned long character, unsigned long color, unsigned long shadow,
+	real x, real y, real source_x, real source_y, real width, real height, real scale)
+{
+	struct font_character_header_halo2 const *header = fonts_halo2_character(font, character);
+	long w, h, i, j;
+
+	(void)context;
+	(void)shadow;
+	printf("glyph %lu %d %d %d %d %d %d %08lx\n", character, (int)x, (int)y, (int)source_x, (int)source_y, (int)width,
+		(int)height, color);
+	if (!header)
+		return;
+	w = header->width;
+	h = header->height;
+	if (!fonts_halo2_character_pixels(font, character, pixels, 128 * 128))
+		return;
+	for (j = 0; j < (long)height; j++)
+	{
+		for (i = 0; i < (long)width; i++)
+		{
+			long px = (long)x + i, py = (long)y + j;
+			long sx = (long)source_x + i, sy = (long)source_y + j;
+			unsigned a;
+
+			if (px < 0 || py < 0 || px >= WIDTH || py >= HEIGHT || sx >= w || sy >= h)
+				continue;
+			a = pixels[sy * w + sx] >> 12;
+			if (a * 17 > picture[py][px])
+				picture[py][px] = (unsigned char)(a * 17);
+		}
+	}
+}
+
+int main(int argc, char **argv)
+{
+	/* fonts folder, slot, justification, flags, top left bottom right, string, picture */
+	static unsigned short string[1024];
+	static unsigned long characters[TEXT_HALO2_CHARACTER_CAPACITY];
+	static real const color[4] = { 1.0f, 0.5f, 0.75f, 1.0f };
+	struct short_rectangle_halo2 bounds, ink, cursor;
+	short end[2];
+	long slot, i;
+	struct font_header_halo2 const *header;
+	FILE *file;
+
+	if (argc != 11)
+		return 2;
+	if (!fonts_halo2_initialize(argv[1]))
+		return 3;
+	slot = atol(argv[2]);
+	header = fonts_halo2_header(slot);
+	if (!header)
+		return 4;
+	printf("font %d %d %d %d %ld\n", header->ascending_height, header->descending_height, header->leading_height,
+		header->horizontal_inset, header->kerning_pair_count);
+	for (i = 0; argv[9][i] && i < 1023; i++)
+		string[i] = (unsigned char)argv[9][i];
+	string[i] = 0;
+	bounds.top = (short)atol(argv[5]);
+	bounds.left = (short)atol(argv[6]);
+	bounds.bottom = (short)atol(argv[7]);
+	bounds.right = (short)atol(argv[8]);
+	text_halo2_style_reset();
+	text_halo2_set_style(slot, 0, atol(argv[3]), (unsigned long)atol(argv[4]), color, NULL);
+	text_halo2_decode(TEXT_HALO2_CHARACTER_CAPACITY, string, characters);
+	text_halo2_layout_lines(draw, NULL, &bounds, end, NULL, 0, 1.0f, characters);
+	printf("end %d %d\n", end[0], end[1]);
+	text_halo2_measure_string(string, &bounds, &ink, &cursor, 1.0f);
+	printf("ink %d %d %d %d cursor %d %d %d %d\n", ink.top, ink.left, ink.bottom, ink.right, cursor.top, cursor.left,
+		cursor.bottom, cursor.right);
+	file = fopen(argv[10], "wb");
+	if (!file)
+		return 5;
+	fprintf(file, "P5\n%d %d\n255\n", WIDTH, HEIGHT);
+	fwrite(picture, 1, sizeof(picture), file);
+	fclose(file);
+	fonts_halo2_dispose();
+	return 0;
+}
+"""
+
+
+class FontReference:
+    """a Halo 2 font file read on its own: the header at 0x200, a long per
+    character at 0x400 giving its header's place in 16-byte units from
+    0x40400, the header (advance, pixel bytes, width, height, bearings,
+    pixels' offset) and the run-length pixels"""
+
+    def __init__(self, path: Path):
+        import struct
+        self.struct = struct
+        self.data = path.read_bytes()
+        version, self.ascent, self.descent, self.leading, self.inset = struct.unpack_from("<Ihhhh", self.data, 0x200)
+        assert version == 0xF0000001
+        count = self.pair_count = struct.unpack_from("<i", self.data, 0x220)[0]
+        self.pairs = {}
+        for i in range(count):
+            first, second, offset = struct.unpack_from("<BBh", self.data, 0x224 + i * 4)
+            self.pairs.setdefault((first, second), offset)
+        self.first_characters = struct.unpack_from("<8I", self.data, 0x224 + 96 * 4)
+
+    def character(self, code):
+        units = self.struct.unpack_from("<I", self.data, 0x400 + code * 4)[0]
+        at = (units + 0x4040) << 4
+        advance, size, width, height, bearing_x, bearing_y, offset = self.struct.unpack_from("<hHhhhhI", self.data, at)
+        return dict(advance=advance, size=max(1, min(size, 4096)), width=max(0, min(width, 128)),
+                    height=max(0, min(height, 128)), bearing_x=bearing_x, bearing_y=bearing_y, offset=offset)
+
+    def kerning(self, first, second):
+        if not first or not second or first > 255 or second > 255:
+            return 0
+        if not self.first_characters[first >> 5] & (1 << (first & 31)):
+            return 0
+        return self.pairs.get((first, second), 0)
+
+    def alphas(self, header):
+        """the character's four-bit alphas, row by row"""
+        data = self.data[header["offset"]:header["offset"] + header["size"]]
+        out = []
+        expand = lambda a: (a << 1) | (a & 1)  # noqa: E731
+        i = 0
+        while i < len(data):
+            code = data[i]
+            kind = code >> 6
+            if kind == 3:
+                out += [expand((code >> 3) & 7), expand(code & 7)]
+                i += 1
+            elif kind == 2:
+                out.append(expand((code >> 3) & 7))
+                run = [0, 4, 3, 2, 5, 4, 3, 2][code & 7]
+                out += [15 if 1 <= (code & 7) <= 3 else 0] * run
+                i += 1
+            else:
+                run = code & 63
+                if run == 0 and kind == 0:
+                    out.append((data[i + 1] << 8 | data[i + 2]) >> 12)
+                    i += 3
+                else:
+                    out += [0 if kind == 0 else 15] * run
+                    i += 1
+        return out
+
+
+def font_slot_file(fonts: Path, slot: int) -> Path:
+    names = (fonts / "font_table.txt").read_text().split()
+    return fonts / names[slot]
+
+
+def reference_line(font: FontReference, text: str, left: int, top: int, right: int, justification: int):
+    """one line of text (no wrapping) placed as K text_layout_lines does:
+    the pen from the inset on the baseline, each glyph at the pen plus its
+    bearing and kerning, the pen on by its advance, bearing and kerning"""
+    glyphs = []
+    width = 0.0
+    fixed = []
+    # K text_iterator_next: the character before counts for kerning only if
+    # the token two steps back was a character too (none for the first two)
+    for index, character in enumerate(text):
+        code = ord(character)
+        kerning = font.kerning(ord(text[index - 1]), code) if index >= 2 else 0
+        fixed.append((code, font.character(code), kerning))
+    for code, header, kerning in fixed:
+        width = header["advance"] + header["bearing_x"] + kerning + width
+    x = float(font.inset + left)
+    if justification == 1:
+        x = right - left + left - width - font.inset
+    elif justification == 2:
+        x = (right - left - width) * 0.5 + left
+    baseline = float(font.ascent + top)
+    for code, header, kerning in fixed:
+        gx = x + header["bearing_x"] + kerning
+        gy = baseline - header["bearing_y"]
+        if code > 31 and header["width"] > 0 and header["height"] > 0:
+            glyphs.append((code, int(gx), int(gy), header["width"], header["height"], header))
+        x = header["advance"] + x + header["bearing_x"] + kerning
+    return glyphs, (int(x), int(baseline))
+
+
+@pytest.fixture(scope="module")
+def text_binary(tmp_path_factory):
+    cc = shutil.which("clang") or shutil.which("cc")
+    if not cc:
+        pytest.skip("no C compiler")
+    directory = tmp_path_factory.mktemp("halo2_text")
+    copy = directory / "lp64"
+    rewrite = definitions.rewrite
+    for folder in (definitions.DEFINITIONS, UI):
+        for path in sorted(folder.iterdir()):
+            if path.suffix in (".c", ".h"):
+                rewrite(path, copy / path.relative_to(ROOT))
+    for path in sorted(definitions.HALO2.iterdir()):
+        if path.suffix in (".h", ".inc"):
+            rewrite(path, copy / path.relative_to(ROOT))
+    for folder in (definitions.NATIVE, definitions.MCC):
+        for path in sorted(folder.iterdir()):
+            if path.suffix in (".c", ".h", ".inc"):
+                rewrite(path, copy / path.relative_to(ROOT))
+    for name in ("cache_files_halo2.h", "physical_memory_map_halo2.h"):
+        rewrite(definitions.CACHE / name, copy / "source/cache" / name)
+    (directory / "cseries.h").write_text(definitions.CSERIES)
+    (directory / "cseries_windows.h").write_text(definitions.CSERIES_WINDOWS)
+    rewrite(Path("/dev/stdin"), directory / "tag_files/tag_groups.h", definitions.TAG_GROUPS)
+    rewrite(Path("/dev/stdin"), directory / "math/real_math.h", definitions.REAL_MATH)
+    harness = copy / "text_harness.c"
+    rewrite(Path("/dev/stdin"), harness, TEXT_HARNESS)
+    out = directory / "text_harness"
+    subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DHALO_HALO2", "-DHALO_64BIT", "-I", str(directory), "-I", str(copy),
+                    "-I", str(copy / "source"), "-I", str(copy / "port/common/halo2/definitions"),
+                    "-I", str(copy / "port/common/native/game"),
+                    "-o", str(out), str(harness), str(copy / "port/common/halo2/ui/fonts_halo2.c"),
+                    str(copy / "port/common/halo2/ui/text_halo2.c"), "-lm"], check=True)
+    return out
+
+
+def fonts_folder() -> Path:
+    maps = os.environ.get("HALO_H2_XBOX_MAPS")
+    if not maps:
+        pytest.skip("HALO_H2_XBOX_MAPS is not set (a folder of Halo 2 Xbox maps)")
+    fonts = Path(maps).expanduser() / "fonts"
+    if not (fonts / "font_table.txt").exists():
+        pytest.skip("no fonts/font_table.txt")
+    return fonts
+
+
+def run_text(binary, fonts, slot, justification, flags, bounds, text, picture):
+    result = subprocess.run([str(binary), str(fonts) + "/", str(slot), str(justification), str(flags), *map(str, bounds),
+                             text, str(picture)], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    glyphs = [tuple(int(w) if i < 7 else w for i, w in enumerate(line.split()[1:])) for line in lines
+              if line.startswith("glyph ")]
+    end = tuple(int(w) for w in [line for line in lines if line.startswith("end ")][0].split()[1:])
+    ink = [line for line in lines if line.startswith("ink ")][0].split()
+    font = [int(w) for w in [line for line in lines if line.startswith("font ")][0].split()[1:]]
+    return glyphs, end, ink, font
+
+
+def read_picture(path: Path):
+    data = path.read_bytes()
+    header_end = data.index(b"255\n") + 4
+    width, height = map(int, data[3:header_end - 4].split())
+    return width, height, data[header_end:]
+
+
+# the strings the menus and the HUD draw first, each in its own slot's font
+TEXT_CASES = [
+    (2, 0, "PRESS START TO CONTINUE"),
+    (4, 2, "Lockout"),
+    (9, 1, "AVAILABLE GAMES: 12"),
+    (0, 0, "fixedsys 0123456789 (~!@#$%^&*)"),
+    (1, 2, "Slayer: AVAWA Tower, WAVY type"),
+]
+
+
+@pytest.mark.parametrize("slot,justification,text", TEXT_CASES)
+def test_text_matches_the_font_files(text_binary, tmp_path, slot, justification, text):
+    """every glyph's place and size, the pen at the end, the ink's bounds and
+    every pixel drawn, against a reference that reads the font on its own"""
+    fonts = fonts_folder()
+    font = FontReference(font_slot_file(fonts, slot))
+    bounds = (20, 10, 140, 630)  # top left bottom right
+    picture = tmp_path / "text.pgm"
+    glyphs, end, ink, header = run_text(text_binary, fonts, slot, justification, 0, bounds, text, picture)
+    assert header == [font.ascent, font.descent, font.leading, font.inset, font.pair_count]
+    expected, expected_end = reference_line(font, text, bounds[1], bounds[0], bounds[3], justification)
+    assert [(g[0], g[1], g[2], g[5], g[6]) for g in glyphs] == [(e[0], e[1], e[2], e[3], e[4]) for e in expected]
+    if justification == 0:
+        assert end == expected_end
+    # the ink: from the first glyph's left to one past the last's right
+    if expected:
+        assert int(ink[2]) == min(e[1] for e in expected)
+        assert int(ink[1]) == min(e[2] for e in expected)
+        assert int(ink[4]) == max(e[1] + e[3] + 1 for e in expected)
+    # the pixels: the reference's alphas at the same places
+    width, height, pixels = read_picture(picture)
+    want = bytearray(width * height)
+    for code, x, y, w, h, character in expected:
+        alphas = font.alphas(character)
+        assert len(alphas) >= w * h
+        for j in range(h):
+            for i in range(w):
+                px, py = x + i, y + j
+                if 0 <= px < width and 0 <= py < height:
+                    want[py * width + px] = max(want[py * width + px], alphas[j * w + i] * 17)
+    assert bytes(want) == pixels
+    assert any(pixels), "nothing drawn"
+
+
+def test_text_wraps_inside_its_bounds(text_binary, tmp_path):
+    """a wrapped string: more than one line, every glyph inside the bounds'
+    width, each line below the last by the font's line height"""
+    fonts = fonts_folder()
+    slot = 4
+    font = FontReference(font_slot_file(fonts, slot))
+    bounds = (0, 10, 160, 130)
+    glyphs, end, ink, header = run_text(text_binary, fonts, slot, 0, 1, bounds,
+                                        "Capture the flag of the other team and bring it home", tmp_path / "wrap.pgm")
+    tops = sorted({g[2] + font.character(g[0])["bearing_y"] for g in glyphs})
+    assert len(tops) > 1
+    step = font.ascent + font.descent + font.leading
+    assert all(b - a == step for a, b in zip(tops, tops[1:]))
+    assert all(g[1] >= bounds[1] and g[1] + g[5] <= bounds[3] for g in glyphs)
