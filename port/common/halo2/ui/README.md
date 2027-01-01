@@ -36,7 +36,11 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 - `HALO_H2_ENGINE_MENU_INPUT=<frame>:<button>,...` (debug) presses a button on controller 0 at that drawn frame: `a`, `b`, `start`, `back`, `up`, `down`, `left`, `right`. Start on Press Start opens the profile screen (10) in the submenu window; B goes back. `HALO_H2_ENGINE_MENU_LOG=<frame>` logs each window's screen and widgets at that frame.
 - The first frames of a run draw no text: bgfx makes the quads' shaders in the background. A shot wants a frame after about the 20th.
 
+- In a System Link session with `HALO_H2_NET_LOBBY=mainmenu` (net/README.md), the lobby's screen (14) opens in the menu window once the party is in its lobby (K session_lobby_update_screen). A on its START GAME button asks for the countdown; A or Start during the countdown asks for a second less; B stops it (the leader). The session's side is `port/common/halo2/net/network_lobby_halo2.h`.
+
 ## What isn't done yet
+
+- The lobby: the path to it (the main menu's list, System Link, the squad browser and Create New Game), the player list and its teams, Game Setup's screen (GAME SETUP only stops the countdown), leaving from B, a second player's sign-in, the countdown's sounds, and the status and help texts that follow the session.
 
 - The menus beyond Press Start and the profile screen: each screen's own code (the main menu's list and the rest), dialogs, the keyboard, the online menus.
 - In the screens: the models (the background's 3D scene and its camera), emblems, widget grids, progress bars, the list's scroll arrows and its moves, the blur behind a submenu, the text tokens other than the build number, the sounds. Saved profiles: the profile screen shows only the row for a new one.

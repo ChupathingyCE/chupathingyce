@@ -309,7 +309,8 @@ static void main_halo2_dispose_subsystems(
 
 /* K game_map_begin (@retail 0x137ca0), with K game_options_apply
 (@retail 0x137dd0): the options copied in, the rows' map_begin in order.
-(The variant check and the random seed come with their systems) */
+The random numbers all machines share start from the options' seed. (The
+variant check comes with its system) */
 static void main_halo2_game_map_begin(
 	struct main_halo2_game_options const *options)
 {
@@ -318,6 +319,7 @@ static void main_halo2_game_map_begin(
 	main_halo2_game->is_initializing_map = TRUE;
 	main_halo2_game->options = *options;
 	main_halo2_game->options.unused_option_flag = FALSE;
+	*main_halo2_deterministic_seed() = (unsigned int)main_halo2_game->options.initial_random_state;
 	main_halo2_game->is_reverting = FALSE;
 	main_halo2_game->finish_countdown_started = FALSE;
 	main_halo2_game->focus_type = 0;
@@ -890,6 +892,69 @@ static long main_halo2_render_frames(
 	return frames;
 }
 
+/* (ours) HALO_H2_NET_LOBBY=<menu map>: the session's lobby on that map
+(K's lobby lives on the main menu's map, mainmenu) until its game
+launches: each pass of the session's wait draws a frame, which runs the
+menus and their scripted presses (HALO_H2_ENGINE_MENU_INPUT), so a
+player's start in the lobby's screen begins the countdown. The game's map
+loads after it, as the game's launch loads it on the Xbox */
+struct main_halo2_lobby_frames
+{
+	struct rasterizer_halo2_camera camera;
+	struct render_halo2_frame_statistics statistics;
+	long frames;
+};
+
+static void main_halo2_lobby_frame(
+	void *context)
+{
+	struct main_halo2_lobby_frames *lobby = (struct main_halo2_lobby_frames *)context;
+	unsigned long start = system_milliseconds();
+	long elapsed;
+
+	render_halo2_frame(&lobby->camera, &lobby->statistics);
+	lobby->frames++;
+	/* the menus' clock steps 33 ms a frame (ui_halo2.c) */
+	elapsed = (long)(system_milliseconds() - start);
+	if (elapsed < 33)
+		Sleep((unsigned long)(33 - elapsed));
+}
+
+static boolean main_halo2_wait_in_lobby(
+	char const *lobby_map,
+	struct network_halo2_game_roster *roster)
+{
+	static struct main_halo2_lobby_frames lobby;
+	struct main_halo2_game_options lobby_options;
+	char lobby_file[MAIN_HALO2_MAP_PATH_SIZE];
+	boolean waited;
+
+	snprintf(lobby_file, sizeof(lobby_file), "d:\\%s\\%s.map", MAIN_HALO2_XBOX_MAPS_FOLDER, lobby_map);
+	main_halo2_game_options_set_defaults(&lobby_options, MAIN_HALO2_DEFAULT_REFRESH_RATE);
+	strncpy(lobby_options.map_path, lobby_file, sizeof(lobby_options.map_path) - 1);
+	lobby_options.game_mode = _main_halo2_game_mode_main_menu;
+	if (!main_halo2_map_load(&lobby_options, lobby_file))
+	{
+		main_halo2_log("halo2 engine: FAILED: the lobby's map: %s", main_halo2_error());
+		return FALSE;
+	}
+	if (!render_halo2_map_begin())
+	{
+		main_halo2_log("halo2 engine: nothing to draw with (render_halo2_map_begin: the device, or %ld bytes of the "
+			"map's memory left for the geometry cache)", physical_memory_halo2_available());
+		main_halo2_map_unload();
+		return FALSE;
+	}
+	memset(&lobby, 0, sizeof(lobby));
+	render_halo2_camera_default(&lobby.camera);
+	main_halo2_log("halo2 engine: the lobby on %s", lobby_file);
+	waited = network_halo2_wait_for_game_in_lobby(roster, main_halo2_lobby_frame, &lobby) != 0;
+	main_halo2_log("halo2 engine: left the lobby after %ld frames", lobby.frames);
+	render_halo2_map_end();
+	main_halo2_map_unload();
+	return waited;
+}
+
 /* (ours) the game's random seed (K the first of the random block's two) */
 static unsigned long main_halo2_random_seed(
 	void)
@@ -1048,7 +1113,9 @@ boolean main_halo2_run_from_environment(
 		static struct session_player_halo2 records[PLAYERS_HALO2_LIMIT];
 		long slot;
 
-		if (!network_halo2_wait_for_game(&roster))
+		char const *lobby_map = getenv("HALO_H2_NET_LOBBY");
+
+		if (lobby_map && *lobby_map ? !main_halo2_wait_in_lobby(lobby_map, &roster) : !network_halo2_wait_for_game(&roster))
 		{
 			network_halo2_stop();
 			main_halo2_title_leave();
@@ -1071,6 +1138,9 @@ boolean main_halo2_run_from_environment(
 		}
 		players_halo2_options_set_players(&options, roster.machine_mask, (unsigned char const (*)[6])roster.machines,
 			roster.local_machine.bytes, records);
+		/* K network_session_start_game: the session's seed in the game's options */
+		options.initial_random_state = (long)roster.initial_random_state;
+		main_halo2_log("halo2 net: the game's seed %08lx", (unsigned long)(uint32_t)roster.initial_random_state);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
 	}
 	else

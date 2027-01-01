@@ -194,11 +194,19 @@ def test_streams_are_kirks_packet_for_packet(work):
 HOST_TICKS, PEER_TICKS = 300, 240
 
 
-def lab_run(folder, machine, base, mode, ticks, loss=0, extra=None):
+def halo1_maps():
+    """Halo 1's maps, which the shell wants before a window starts a title (HALO_H1_MAPS, or ~/halo-maps/maps)"""
+    return Path(os.environ.get("HALO_H1_MAPS", str(Path.home() / "halo-maps" / "maps"))).expanduser()
+
+
+def lab_run(folder, machine, base, mode, ticks, loss=0, extra=None, window=False):
+    """a lab machine; headless, or with window=True in a window of its own (a device for the menus)"""
     home, saves, data = folder / "home", folder / "saves", folder / "data"
     for each in (home, saves, data):
         each.mkdir(parents=True, exist_ok=True)
     (data / "maps_halo2_xbox").symlink_to(engine.MAPS, target_is_directory=True)
+    if window:
+        (data / "maps").symlink_to(halo1_maps(), target_is_directory=True)
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(home),
@@ -226,6 +234,10 @@ def lab_run(folder, machine, base, mode, ticks, loss=0, extra=None):
         "HALO_H2_NET_PLAYERS": "2",
         "HALO_H2_NET_LAB_LOSS": str(loss),
     }
+    if window:
+        del env["SDL_VIDEO_DRIVER"]
+        env.update({"HALO_WINDOW_SIZE": "960x540", "HALO_NO_AUDIO": "1", "HALO_EXIT_AFTER": "600",
+                    "HALO_LOG_ROOT": str(saves / "logs")})
     env.update(extra or {})
     if os.environ.get("HALO_H2_NET_DEBUG"):
         env["HALO_H2_NET_DEBUG"] = os.environ["HALO_H2_NET_DEBUG"]
@@ -601,8 +613,79 @@ def test_the_game_starts_and_ends_through_the_modes(tmp_path):
     # both play the same game (its id in the host's start-game settings)
     ids = [re.search(r"halo2 net: game ([0-9a-f]{16}) launched with 2 players", text) for text in (host, peer)]
     assert ids[0] and ids[1] and ids[0].group(1) == ids[1].group(1), report
+    # and with the same seed, the host's new one (K network_session_host_prepare_game), not the session's first
+    seeds = [re.search(r"halo2 net: the game's seed ([0-9a-f]{8})", text) for text in (host, peer)]
+    assert seeds[0] and seeds[1] and seeds[0].group(1) == seeds[1].group(1), report
+    assert seeds[0].group(1) != "deadbeef", report
     assert "OUT OF SYNC" not in peer, report
     hosts, peers = positions(host), positions(peer)
     assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
     for tick in range(MODES_HOST_TICKS):
         assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+
+
+def test_the_lobbys_start_begins_the_countdown(tmp_path):
+    """The host waits in the System Link lobby on the main menu's map, in a
+    window: the lobby's screen opens once the party is in its lobby, and the
+    leader's A on its Start button asks for Kirk's countdown (ten seconds);
+    A during the countdown takes a second off. At zero the game starts through
+    the session's modes on Lockout, and the peer (headless, no lab leader on
+    either side) plays the host's ticks."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file() or not (engine.MAPS / "mainmenu.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    if not halo1_maps().is_dir():
+        pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 23).randrange(20000, 60000, 256)
+    runs = {"host": lab_run(tmp_path / "host", 1, base, "host", MODES_HOST_TICKS, window=True,
+                            extra={"HALO_H2_NET_LOBBY": "mainmenu", "HALO_H2_ENGINE_MENU_INPUT": LOBBY_PRESSES,
+                                   "HALO_H2_ENGINE_MENU_LOG": "140"})}
+    time.sleep(1.0)
+    runs["peer"] = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", MODES_PEER_TICKS)
+    texts, report = lab_finish(runs, timeout=150)
+    host, peer = texts["host"], texts["peer"]
+    if "nothing to draw with" in host:
+        pytest.skip("no device for the lobby's screen")
+    # (the peer's run ends with the host's game, before its own tick count: as in the modes' test)
+    assert runs["host"][0].returncode == 0, report
+    missing = in_order(host, [
+        "halo2 engine: the lobby on d:\\maps_halo2_xbox\\mainmenu.map",
+        "halo2 net: session manager none -> pre-game",
+        "halo2 engine: the lobby opens",
+        "halo2 engine: lobby start: the countdown asked for",
+        "halo2 net: the game starts in 10",
+        "halo2 engine: lobby start: a second less asked for",
+        "halo2 net: the game starts in 3",
+        "halo2 net: session mode start-game",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 net: the game starts at tick 0 with 2 machines",
+        "halo2 engine: left the lobby after ",
+        "halo2 engine: lockout loaded",
+    ])
+    assert missing is None, "host: %s\n%s" % (missing, report)
+    # the lobby's screen (14) in the menu window, with its two buttons from the definition
+    assert "halo2 engine: menus at frame 140: screen 14, submenu -1" in host, report
+    assert "text START GAME" in host and "text GAME SETUP" in host, report
+    assert "halo2 engine: lobby shows 10" in host and "halo2 engine: lobby shows 0" in host, report
+    # no lab leader: nothing counted down before the press
+    assert host.find("halo2 net: the game starts in") > host.find("halo2 engine: lobby start: the countdown asked for"), report
+    missing = in_order(peer, [
+        "halo2 net: the game starts in 10",
+        "halo2 net: session manager pre-game -> start-game",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
+    ])
+    assert missing is None, "peer: %s\n%s" % (missing, report)
+    seeds = [re.search(r"halo2 net: the game's seed ([0-9a-f]{8})", text) for text in (host, peer)]
+    assert seeds[0] and seeds[1] and seeds[0].group(1) == seeds[1].group(1), report
+    assert "OUT OF SYNC" not in peer, report
+    hosts, peers = positions(host), positions(peer)
+    assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
+    for tick in range(MODES_HOST_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+
+
+# the host's presses on controller 0 at drawn frames (33 ms each): A on the
+# lobby's Start button once the peer is in, then A twice during the countdown
+LOBBY_PRESSES = "150:a,200:a,230:a"

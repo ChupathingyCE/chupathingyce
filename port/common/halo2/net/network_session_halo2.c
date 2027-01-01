@@ -39,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "network_halo2.h"
 #include "network_session_game_halo2.h"
+#include "network_lobby_halo2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1451,6 +1452,185 @@ static int ready_member_count(void)
 	return count;
 }
 
+
+/* ---------- the lobby, as the menus ask it (network_lobby_halo2.h)
+
+K session_lobby.cpp and the lobby's screen code (network_session_screens.cpp)
+over the network interface of session_local_users.cpp, for a System Link
+party's custom game: no matchmaking, no campaign. (Ours: the machine's one
+player stands for K's session interface user 0; K's signed-in controllers
+and player slots are not here yet) */
+
+/* the local user K's network_session_interface_request_countdown_change
+(@retail 0x64900) needs: valid once the machine's player is in the roster */
+static int lobby_local_user_valid(void)
+{
+	return session_live() && session.game.local_member_index != NONE &&
+		membership()->members[session.game.local_member_index].player_indices[0] != NONE;
+}
+
+/* K network_session_interface_request_countdown_change (@retail 0x64900):
+a live party and a valid local user; a player's delay names the player */
+static int lobby_request_countdown_change(int start, int32_t countdown, int32_t delay_mode)
+{
+	struct network_halo2_session_member const *member;
+	uint32_t identity[3];
+
+	if (!lobby_local_user_valid())
+		return 0;
+	member = &membership()->members[session.game.local_member_index];
+	memcpy(identity, &membership()->players[member->player_indices[0]].identity, sizeof(identity));
+	return network_halo2_session_request_countdown_change(&session.game, start, countdown, delay_mode, identity) != 0;
+}
+
+/* K network_session_interface_get_members_status (@retail 0x652a0): any
+failure gives failed; any copy, copying; else ready if one reports it,
+else in-game; none without a live session */
+static int32_t lobby_members_map_status(void)
+{
+	int32_t status = _network_halo2_map_load_status_none;
+	int32_t i;
+
+	if (!session_live())
+		return status;
+	status = _network_halo2_map_load_status_in_game;
+	for (i = 0; i < member_count(); i++)
+	{
+		int32_t member_status = membership()->members[i].properties.map_load_status;
+
+		if (member_status == _network_halo2_map_load_status_failed)
+			return _network_halo2_map_load_status_failed;
+		if (member_status == _network_halo2_map_load_status_ready && status == _network_halo2_map_load_status_in_game)
+			status = member_status;
+		else if (member_status == _network_halo2_map_load_status_copying)
+			status = member_status;
+	}
+	return status;
+}
+
+int32_t network_halo2_lobby_menu_state(void)
+{
+	if (session.role == _session_role_none) /* K g_network_subsystems_running */
+		return _network_halo2_session_menu_none;
+	switch (manager.state)
+	{
+	case _manager_state_pre_game:
+	case _manager_state_start_game:
+		return _network_halo2_session_menu_lobby;
+	case _manager_state_in_game:
+		return _network_halo2_session_menu_playing;
+	case _manager_state_post_game:
+		return _network_halo2_session_menu_results;
+	}
+	/* (ours: the manager has no joining state; a search or a join on its way is K's joining) */
+	if (session.searching || session.game.state == _network_halo2_session_state_joining)
+		return _network_halo2_session_menu_joining;
+	return _network_halo2_session_menu_none;
+}
+
+int network_halo2_lobby_is_leader(void)
+{
+	return session.role != _session_role_none && manager_local_is_leader();
+}
+
+int network_halo2_lobby_local_is_lobby_leader(void)
+{
+	return manager_local_is_leader() && session.game.parameters.mode == _network_halo2_session_mode_lobby;
+}
+
+int32_t network_halo2_lobby_status(void)
+{
+	int32_t state = network_halo2_lobby_menu_state();
+	int32_t result = _network_halo2_lobby_status_ready;
+
+	if (state == _network_halo2_session_menu_none || !session_live())
+		return _network_halo2_lobby_status_no_party;
+	if (state != _network_halo2_session_menu_lobby)
+		return _network_halo2_lobby_status_not_in_lobby;
+	/* the slowest machine's map, and a failure here told from one elsewhere */
+	switch (lobby_members_map_status())
+	{
+	case _network_halo2_map_load_status_failed:
+		if (session.game.local_member_index != NONE &&
+			membership()->members[session.game.local_member_index].properties.map_load_status == _network_halo2_map_load_status_failed)
+			return _network_halo2_lobby_status_map_failed_here;
+		result = _network_halo2_lobby_status_map_failed_elsewhere;
+		break;
+	case _network_halo2_map_load_status_copying:
+		result = _network_halo2_lobby_status_loading_map;
+		break;
+	}
+	/* (ours: K's team count against the map's limit for a team game waits for the variant's team rules and the
+	map list; Slayer, the default, has no teams) */
+	if (result == _network_halo2_lobby_status_ready || result == _network_halo2_lobby_status_loading_map)
+	{
+		if (network_halo2_session_countdown(&session.game) >= 0)
+			result = _network_halo2_lobby_status_counting_down;
+		else if (network_halo2_lobby_is_leader())
+			result = _network_halo2_lobby_status_ready;
+		else if (result == _network_halo2_lobby_status_ready)
+			result = _network_halo2_lobby_status_waiting_for_leader;
+	}
+	return result;
+}
+
+int32_t network_halo2_lobby_countdown_seconds(void)
+{
+	int32_t result = 0;
+
+	if (network_halo2_lobby_status() == _network_halo2_lobby_status_counting_down)
+	{
+		result = network_halo2_session_countdown(&session.game);
+		if (result <= 0)
+			result = 0;
+	}
+	return result;
+}
+
+int network_halo2_lobby_is_counting_down_starting_or_playing(void)
+{
+	int32_t state = session.role != _session_role_none ? manager.state : _manager_state_none;
+
+	return network_halo2_lobby_status() == _network_halo2_lobby_status_counting_down ||
+		state == _manager_state_in_game || state == _manager_state_start_game;
+}
+
+int network_halo2_lobby_advance_countdown(int32_t countdown, int32_t minimum)
+{
+	int32_t status = network_halo2_lobby_status();
+
+	if (!lobby_local_user_valid())
+		return 0;
+	if (status == _network_halo2_lobby_status_ready)
+		return network_halo2_lobby_is_leader() &&
+			lobby_request_countdown_change(1, countdown, _network_halo2_countdown_delay_none);
+	if (status == _network_halo2_lobby_status_counting_down)
+	{
+		int32_t seconds = network_halo2_lobby_countdown_seconds();
+
+		return seconds > minimum &&
+			lobby_request_countdown_change(1, seconds - NETWORK_HALO2_COUNTDOWN_STEP_SECONDS, _network_halo2_countdown_delay_none);
+	}
+	return 0;
+}
+
+int network_halo2_lobby_interrupt_countdown(int32_t seconds)
+{
+	if (!lobby_local_user_valid() || network_halo2_session_countdown(&session.game) == NONE)
+		return 0;
+	if (network_halo2_lobby_is_leader())
+		return lobby_request_countdown_change(0, seconds, _network_halo2_countdown_delay_none);
+	if (network_halo2_lobby_status() != _network_halo2_lobby_status_counting_down)
+		return 0;
+	return lobby_request_countdown_change(1, seconds, _network_halo2_countdown_delay_by_player);
+}
+
+int network_halo2_lobby_start_countdown(void)
+{
+	/* (K counts the party's machines here and drops the count) */
+	return network_halo2_lobby_advance_countdown(NETWORK_HALO2_COUNTDOWN_RESTART_SECONDS, NETWORK_HALO2_COUNTDOWN_LEAST_SECONDS);
+}
+
 /* the game's roster from the host's, in the session's parameters (K
 network_session_build_game_roster, @retail 0x6e720, which the host runs
 before the start: network_session_game_halo2.c): the machines in the
@@ -1485,6 +1665,8 @@ static int build_game_roster(struct network_halo2_game_roster *roster)
 		memcpy(&entry->id, player.user_identity, sizeof(entry->id));
 		entry->properties = player.player_properties;
 	}
+	/* K network_session_start_game (@retail 0x6ec80): the game starts with the session's seed */
+	roster->initial_random_state = parameters->initial_random_state;
 	/* the game's machine order for the ticks: the roster's */
 	session.machine_list_mask = roster->machine_mask;
 	memcpy(session.machine_list, roster->machines, sizeof(session.machine_list));
@@ -1492,6 +1674,11 @@ static int build_game_roster(struct network_halo2_game_roster *roster)
 }
 
 int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
+{
+	return network_halo2_wait_for_game_in_lobby(roster, NULL, NULL);
+}
+
+int network_halo2_wait_for_game_in_lobby(struct network_halo2_game_roster *roster, void (*frame)(void *context), void *context)
 {
 	unsigned long start = system_milliseconds(), wait = SESSION_START_MILLISECONDS;
 	char const *wait_text = getenv("HALO_H2_NET_WAIT");
@@ -1507,15 +1694,20 @@ int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 		session.players_to_start = players && *players ? atoi(players) : 1;
 		countdown = countdown_text && *countdown_text && atol(countdown_text) >= 0 ? (int32_t)atol(countdown_text) :
 			MANAGER_COUNTDOWN_LEAST_SECONDS;
-		/* (ours, the lab's leader pressing start: the countdown once HALO_H2_NET_PLAYERS machines are ready, K
-		session_lobby_advance_countdown) */
+		/* with the lobby's screen (frame), a player's start there asks for the countdown (K
+		c_session_lobby_screen::handle_lobby_choice, screens_halo2.c). (Ours, the lab's leader, only for headless runs
+		without the screen: the countdown once HALO_H2_NET_PLAYERS machines are ready, as the leader's start would
+		ask it) */
 		while (!manager.launched && session.game.state != _network_halo2_session_state_none && system_milliseconds() - start < wait)
 		{
-			if (session.game.parameters.mode == _network_halo2_session_mode_lobby && manager_local_is_leader() &&
+			if (!frame && session.game.parameters.mode == _network_halo2_session_mode_lobby && manager_local_is_leader() &&
 				network_halo2_session_countdown(&session.game) == NONE && ready_member_count() >= session.players_to_start)
 				network_halo2_session_request_countdown_change(&session.game, 1, countdown, _network_halo2_countdown_delay_none, NULL);
 			network_halo2_update();
-			Sleep(5);
+			if (frame)
+				frame(context);
+			else
+				Sleep(5);
 		}
 		if (!manager.launched)
 		{
@@ -1535,7 +1727,10 @@ int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 			system_milliseconds() - start < wait)
 		{
 			network_halo2_update();
-			Sleep(5);
+			if (frame)
+				frame(context);
+			else
+				Sleep(5);
 		}
 		if (!(session.game_started && manager.launched))
 		{
