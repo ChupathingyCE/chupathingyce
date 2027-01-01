@@ -195,10 +195,13 @@ def parse_node_trace(text):
             assert v[2] == "seat" and v[4] == "nodes" and v[6] == "fade", lines[at]
             n = int(v[5])
             assert v[11] == "overlays", lines[at]
+            a = lines[at + 1].split()
+            assert a[0] == "accel" and a[4] == "local", lines[at + 1]
             ride = {"vehicle": int(v[1]), "seat": int(v[3]), "fade": tuple(int(x) for x in v[7:11]),
                     "overlays": [(int(v[12 + 2 * i]), int(v[13 + 2 * i])) for i in range(3)], "flags": int(v[18], 16),
-                    "matrices": [[float.fromhex(x) for x in line.split()] for line in lines[at + 1:at + 1 + n]]}
-            at += 1 + n
+                    "smoothed": [float.fromhex(x) for x in a[1:4]], "local": [float.fromhex(x) for x in a[5:8]],
+                    "matrices": [[float.fromhex(x) for x in line.split()] for line in lines[at + 2:at + 2 + n]]}
+            at += 2 + n
         saved = None
         if lines[at].startswith("saved "):
             n = int(lines[at].split()[1])
@@ -828,6 +831,18 @@ def test_coagulation_driver_holds_the_wheel(tmp_path):
     assert [names[i] for _, i in rides[0]["ride"]["overlays"]] == [
         "warthog_d:acc_front_back", "warthog_d:acc_left_right", "warthog_d:acc_up_down"]
     assert all(row["ride"]["flags"] & 2 for row in rides)
+    # the ride's acceleration (K unit_update_ride_acceleration @0xce0c0):
+    # the seating's jump from the rider's own last place (K zeroes only the
+    # accelerations) in the first three samples, none while parked, then
+    # forward along the seat's axes as the Warthog speeds up; the smoothed
+    # value keeps 0.7 of itself and takes 0.3 of each sample
+    parked = [row for row in rides[3:] if row["tick"] < 140]
+    assert len(parked) > 20 and all(max(map(abs, row["ride"]["local"])) < 1e-3 for row in parked)
+    assert all(row["ride"]["local"][0] > 0.1 for row in rides if 143 <= row["tick"] <= 155)
+    for a, b in zip(rides, rides[1:]):
+        for i in range(3):
+            smoothed = a["ride"]["smoothed"][i] * 0.7 + b["ride"]["local"][i] * 0.3
+            assert abs(b["ride"]["smoothed"][i] - smoothed) <= 1e-4 * max(1.0, abs(smoothed)), (b["tick"], i)
     # the parent hold's fade counts up from the seating to full
     fades = [row["ride"]["fade"] for row in rides]
     assert fades[0] == (0, 7, 1, 1) and fades[7] == (7, 7, 1, 3), fades[:8]

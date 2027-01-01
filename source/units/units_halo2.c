@@ -781,9 +781,149 @@ boolean unit_halo2_create(
 	return TRUE;
 }
 
-/* K unit_on_update (unit_object_type.cpp @retail), the parts that exist:
-the controls, the weapons' controls, the aim and look. (Seats, damage
-timers, dialogue, team, camouflage and the light come with them) */
+/* K k_ride_*_weight (unit_object_type.cpp) */
+#define UNIT_HALO2_RIDE_PREVIOUS_WEIGHT 0.7f
+#define UNIT_HALO2_RIDE_SAMPLE_WEIGHT 0.3f
+#define UNIT_HALO2_RIDE_SMOOTHED_PREVIOUS_WEIGHT 0.95f
+#define UNIT_HALO2_RIDE_SMOOTHED_SAMPLE_WEIGHT 0.05f
+
+/* K unit_get_acceleration_frame (unit_object_type.cpp:2942): a rider's
+seat marker axes at its parent's place and the seat's settings, or the
+unit's own facing, place and settings */
+static boolean unit_halo2_get_acceleration_frame(
+	long unit_index,
+	real_matrix4x3 *matrix,
+	struct unit_seat_acceleration_halo2 *settings)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+
+	matrix->scale = 1.0f;
+	if (unit->object.parent_index != NONE && unit->parent_seat_index != NONE)
+	{
+		struct unit_definition_halo2 const *definition = unit_halo2_definition(unit_halo2_get(unit->object.parent_index));
+		struct unit_seat_definition_halo2 const *seat = definition ?
+			TAG_BLOCK_HALO2_GET(&definition->unit.seats, unit->parent_seat_index, struct unit_seat_definition_halo2) : NULL;
+		struct object_marker_halo2 marker;
+
+		if (!seat || !object_halo2_find_markers(unit->object.parent_index, seat->marker_name, &marker, 1))
+			return FALSE;
+		*matrix = marker.matrix;
+		object_halo2_world_position(unit->object.parent_index, &matrix->position);
+		*settings = seat->acceleration;
+	}
+	else
+	{
+		struct unit_definition_halo2 const *definition = unit_halo2_definition(unit);
+
+		if (!definition)
+			return FALSE;
+		object_halo2_world_position(unit_index, &matrix->position);
+		matrix->forward = unit->object.forward;
+		matrix->up = unit->object.up;
+		*settings = definition->unit.acceleration;
+	}
+	return TRUE;
+}
+
+/* K unit_update_ride_acceleration (unit_object_type.cpp @retail 0xce0c0):
+the frame's acceleration from two differences of its place, along its
+axes and scaled; the limits' flags from it; a smoothed copy for the ride
+overlays, a skipped sample counting as zero */
+static void unit_halo2_update_ride_acceleration(
+	long unit_index)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	real_matrix4x3 matrix;
+	struct unit_seat_acceleration_halo2 settings;
+	real previous_weight = UNIT_HALO2_RIDE_PREVIOUS_WEIGHT, sample_weight = UNIT_HALO2_RIDE_SAMPLE_WEIGHT;
+	boolean skip_sample = FALSE;
+
+	unit->state_flags &= ~((1UL << _unit_halo2_ride_unseats_rider_bit) | (1UL << _unit_halo2_ride_blocks_actions_bit));
+	if ((unit->object.vitality_flags >> _object_halo2_body_depleted_bit) & 1)
+	{
+		struct biped_halo2 const *biped = object_halo2_header_get(unit_index)->type == _object_halo2_biped ?
+			biped_halo2_get(unit_index) : NULL;
+
+		skip_sample = !biped || !((biped->biped_flags >> _biped_halo2_airborne_bit) & 1);
+	}
+	if (unit_halo2_get_acceleration_frame(unit_index, &matrix, &settings) && !skip_sample)
+	{
+		real const ticks_per_second = time ? (real)time->ticks_per_second : 30.0f;
+		real_vector3d velocity, acceleration, left;
+		real forward, sideways, vertical, limit;
+
+		left.i = matrix.up.j * matrix.forward.k - matrix.up.k * matrix.forward.j;
+		left.j = matrix.up.k * matrix.forward.i - matrix.up.i * matrix.forward.k;
+		left.k = matrix.up.i * matrix.forward.j - matrix.up.j * matrix.forward.i;
+		velocity.i = (matrix.position.x - unit->previous_ride_position.x) * ticks_per_second;
+		velocity.j = (matrix.position.y - unit->previous_ride_position.y) * ticks_per_second;
+		velocity.k = (matrix.position.z - unit->previous_ride_position.z) * ticks_per_second;
+		acceleration.i = (velocity.i - unit->previous_ride_velocity.i) * ticks_per_second;
+		acceleration.j = (velocity.j - unit->previous_ride_velocity.j) * ticks_per_second;
+		acceleration.k = (velocity.k - unit->previous_ride_velocity.k) * ticks_per_second;
+		unit->local_ride_acceleration.i = (matrix.forward.i * acceleration.i + matrix.forward.j * acceleration.j +
+			matrix.forward.k * acceleration.k) * settings.axis_scale.i;
+		unit->local_ride_acceleration.j = (left.i * acceleration.i + left.j * acceleration.j +
+			left.k * acceleration.k) * settings.axis_scale.j;
+		unit->local_ride_acceleration.k = (matrix.up.i * acceleration.i + matrix.up.j * acceleration.j +
+			matrix.up.k * acceleration.k) * settings.axis_scale.k;
+		forward = fabsf(unit->local_ride_acceleration.i);
+		sideways = fabsf(unit->local_ride_acceleration.j);
+		vertical = fabsf(unit->local_ride_acceleration.k);
+		limit = settings.action_limit;
+		if (limit > 0.0f && (forward > limit || sideways > limit || vertical > limit))
+			unit->state_flags |= 1UL << _unit_halo2_ride_blocks_actions_bit;
+		/* (K skips the exit test on a distributed multiplayer client: the
+		simulation here is the host's) */
+		limit = settings.attach_limit;
+		if (limit > 0.0f && unit->object.parent_index != NONE && unit->parent_seat_index != NONE &&
+			(forward > limit || sideways > limit || vertical > limit))
+		{
+			unit->state_flags |= 1UL << _unit_halo2_ride_unseats_rider_bit;
+		}
+		unit->previous_ride_position = matrix.position;
+		unit->previous_ride_velocity = velocity;
+	}
+	else
+	{
+		unit->local_ride_acceleration.i = 0.0f;
+		unit->local_ride_acceleration.j = 0.0f;
+		unit->local_ride_acceleration.k = 0.0f;
+	}
+	if ((unit->state_flags >> _unit_halo2_smooth_acceleration_bit) & 1)
+	{
+		previous_weight = UNIT_HALO2_RIDE_SMOOTHED_PREVIOUS_WEIGHT;
+		sample_weight = UNIT_HALO2_RIDE_SMOOTHED_SAMPLE_WEIGHT;
+		unit->state_flags &= ~(1UL << _unit_halo2_smooth_acceleration_bit);
+	}
+	unit->smoothed_ride_acceleration.i = unit->smoothed_ride_acceleration.i * previous_weight +
+		unit->local_ride_acceleration.i * sample_weight;
+	unit->smoothed_ride_acceleration.j = sample_weight * unit->local_ride_acceleration.j +
+		previous_weight * unit->smoothed_ride_acceleration.j;
+	unit->smoothed_ride_acceleration.k = unit->smoothed_ride_acceleration.k * previous_weight +
+		unit->local_ride_acceleration.k * sample_weight;
+}
+
+/* K unit_update_seats (unit_object_type.cpp @retail 0xc5eb0), the ride's
+part: the acceleration for a unit that updates its controls. (The network
+seat, the forced exit on a rough ride, as K's
+_unit_request_vehicle_exit_immediate, and the powered seats come with the
+vehicles: they are why K returns TRUE) */
+static boolean unit_halo2_update_seats(
+	long unit_index)
+{
+	struct unit_definition_halo2 const *definition = unit_halo2_definition(unit_halo2_get(unit_index));
+
+	if (definition && !((definition->unit.flags >> _unit_definition_halo2_skip_control_update_bit) & 1))
+		unit_halo2_update_ride_acceleration(unit_index);
+	return FALSE;
+}
+
+/* K unit_on_update (unit_object_type.cpp @retail 0xc6b30), the parts that
+exist: the controls, the weapons' controls, the aim and look, the seats'
+ride. (Damage timers, dialogue, team, camouflage and the light come with
+them) */
 boolean unit_halo2_update(
 	long unit_index)
 {
@@ -791,6 +931,7 @@ boolean unit_halo2_update(
 
 	keep_awake |= unit_halo2_update_weapon_control(unit_index);
 	keep_awake |= unit_halo2_update_aim_and_look(unit_index);
+	keep_awake |= unit_halo2_update_seats(unit_index);
 	return keep_awake;
 }
 

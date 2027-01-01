@@ -336,6 +336,9 @@ set_frame_ratio_and_advance (@retail 0x1c6920) */
 boolean animation_state_halo2_channel_play_named(struct animation_state_halo2 *state,
 	struct animation_channel_halo2 *channel, long name, unsigned long channel_flags);
 void animation_channel_halo2_set_frame_ratio(struct animation_channel_halo2 *channel, real ratio);
+/* K c_animation_channel::sample_ratio (@retail 0x1c7200) */
+void animation_channel_halo2_sample_ratio(struct animation_channel_halo2 const *channel, real ratio, real weight,
+	long node_count, struct animation_orientation_halo2 *transforms, unsigned long const *node_mask);
 void animation_channel_halo2_set_frame_ratio_and_advance(struct animation_channel_halo2 *channel, real ratio,
 	struct animation_state_halo2 const *state);
 

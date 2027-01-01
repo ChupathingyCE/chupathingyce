@@ -58,6 +58,8 @@ k_animation_half_blend_seconds, k_full_aim_weight; K k_real_epsilon */
 #define UNIT_ANIMATION_HALO2_HALF_BLEND_SECONDS 0.1335f
 #define UNIT_ANIMATION_HALO2_FULL_AIM_WEIGHT 0.9999f
 #define UNIT_ANIMATION_HALO2_REAL_EPSILON 0.0001f
+/* K k_ride_overlay_midpoint (unit_animation_control.cpp) */
+#define UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT 0.5f
 
 enum
 {
@@ -1409,7 +1411,31 @@ void unit_animation_halo2_adjust_node_orientations(
 	without lip poses: with the lips) */
 	if (state->current.set == UNIT_ANIMATION_HALO2_ID(_animation_scripted))
 		goto grips;
-	/* (K's ride overlays go here: with the seats) */
+	/* the ride overlays: the smoothed acceleration from -1 to 1 spans each
+	clip, and near the middle none plays */
+	if (control->flags & UNIT_ANIMATION_HALO2_HAS_RIDE_OVERLAYS_FLAG)
+	{
+		struct unit_halo2 const *rider = unit_halo2_get(unit_index);
+		long i;
+
+		for (i = 0; i < UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT; i++)
+		{
+			struct animation_in_graph_halo2 id = control->ride_overlays[i];
+			real ratio;
+
+			if (id.index == NONE || id.graph_index == NONE)
+				continue;
+			ratio = (&rider->smoothed_ride_acceleration.i)[i] * UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT +
+				UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT;
+			ratio = PIN(ratio, 0.0f, 1.0f);
+			animation_channel_halo2_reset(&channel);
+			if (!unit_animation_halo2_near_zero(ratio - UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT) &&
+				animation_state_halo2_channel_play(state, &channel, id, 0))
+			{
+				animation_channel_halo2_sample_ratio(&channel, ratio, 1.0f, node_count, orientations, node_mask);
+			}
+		}
+	}
 	/* aim and look share a frame, so the head turns relative to the weapon */
 	if (!((definition->unit.flags >> _unit_animation_halo2_skip_aim_update_bit) & 1))
 	{
@@ -2210,6 +2236,9 @@ static void unit_animation_halo2_trace_nodes(
 				control ? (int)control->ride_overlays[1].graph_index : -1, control ? (int)control->ride_overlays[1].index : -1,
 				control ? (int)control->ride_overlays[2].graph_index : -1, control ? (int)control->ride_overlays[2].index : -1,
 				control ? (unsigned)control->flags : 0U);
+			fprintf(unit_animation_halo2_trace.nodes, "accel %a %a %a local %a %a %a\n",
+				unit->smoothed_ride_acceleration.i, unit->smoothed_ride_acceleration.j, unit->smoothed_ride_acceleration.k,
+				unit->local_ride_acceleration.i, unit->local_ride_acceleration.j, unit->local_ride_acceleration.k);
 			for (n = 0; ride_matrices && n < count; n++)
 			{
 				real_matrix4x3 const *m = &ride_matrices[n];

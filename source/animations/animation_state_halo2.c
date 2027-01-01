@@ -1434,6 +1434,40 @@ void animation_channel_halo2_sample(
 		inheritance, mask, transforms, interpolate);
 }
 
+/* K c_animation_channel::sample_ratio (animation_playback_sampling.cpp
+@retail 0x1c7200) through animation_sample_by_ratio
+(animation_node_sampling.cpp @retail 0x27a060): the clip at a fraction
+(0 to 1) of its length, interpolated, whatever the channel's frame */
+void animation_channel_halo2_sample_ratio(
+	struct animation_channel_halo2 const *channel,
+	real ratio,
+	real weight,
+	long node_count,
+	struct animation_orientation_halo2 *transforms,
+	unsigned long const *node_mask)
+{
+	struct animation_halo2 *animation = animation_channel_halo2_get_clip(channel);
+	struct animation_graph_halo2 *graph = animation_graph_halo2_get(channel->graph_tag_index);
+	unsigned long const *graph_mask = NULL, *mask = NULL;
+	struct animation_graph_inheritance_halo2 *inheritance = NULL;
+	real last_frame, frame;
+
+	if (!animation || !graph)
+		return;
+	if (channel->flags & ANIMATION_CHANNEL_HALO2_LEFT_ARM_ONLY_FLAG)
+		graph_mask = graph->left_arm_node_mask;
+	else if (channel->flags & ANIMATION_CHANNEL_HALO2_RIGHT_ARM_ONLY_FLAG)
+		graph_mask = graph->right_arm_node_mask;
+	if (graph_mask || node_mask)
+		mask = animation_halo2_node_masks_combine(graph_mask, node_mask);
+	if (channel->animation_id.index != NONE && channel->animation_id.graph_index != NONE)
+		inheritance = animation_graph_halo2_resolve_node_mapping(graph, channel->animation_id);
+	last_frame = (real)(animation->frame_count - 1) + ANIMATION_HALO2_EPSILON;
+	frame = PIN(last_frame * ratio, 0.0f, last_frame);
+	animation_graph_halo2_sample_frame(graph, channel->animation_id, node_count, frame, weight,
+		inheritance, mask, transforms, TRUE);
+}
+
 /* K s_animation_state::sample (@retail 0x1cd590): the base clip, the slow
 stride blended over it, or the slow stride alone. (Kirk's samples the
 transition first when one plays: transitions don't start here, see the

@@ -44,6 +44,11 @@ enum
 	_unit_halo2_active_bit = 0,
 	_unit_halo2_controlled_bit = 1,
 	_unit_halo2_crouching_bit = 23,
+	/* K unit_record.h: the ride too rough for actions, rough enough to
+	unseat the rider; the ride smoothed more for one tick */
+	_unit_halo2_ride_blocks_actions_bit = 25,
+	_unit_halo2_ride_unseats_rider_bit = 26,
+	_unit_halo2_smooth_acceleration_bit = 28,
 	_unit_halo2_shows_on_motion_sensor_bit = 30,
 };
 
