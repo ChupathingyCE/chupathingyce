@@ -14,9 +14,9 @@ shared too). The test: `tools/test_h2_native_tags.py`.
 
 ## How Halo 2 loads a map
 
-From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit f0ed32ff):
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648):
 
-- `cache_files_load_map` (map_tags_and_load_progress.cpp) reads the tag
+- `cache_files_load_map` (src/maps/map_tags_and_load_progress.cpp) reads the tag
   index to the bottom of the tag memory and the tag data to its top. There
   is no fixup and no byte swap. Every pointer in the tags is already an
   address in that memory, which begins at 0x80061000 on every retail map.

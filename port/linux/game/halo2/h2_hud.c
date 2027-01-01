@@ -5735,10 +5735,10 @@ boolean h2_hud_motion_sensor_offhand_fire(long object_index)
 Halo 2's HUD starts and stops the warning sounds of its HUD globals
 (ui\hud\default's "sounds": the shield recharging, falling, low and empty,
 the rocket launcher locking on and locked) each tick, for each local player
-with sounds of their own. From kirklandsig/halo2-decompiled 4efae55:
+with sounds of their own. From kirklandsig/halo2-decompiled 3768648:
 
-- hud_tick_all_players @0x1917b2 (src/hud.cpp:62) runs new_hud_update
-  @0x1391ed (src/new_hud_state_and_layouts.cpp:1320) once a tick: each
+- hud_tick_all_players @0x1917b2 (src/menus_and_screens/hud/hud.cpp:62) runs new_hud_update
+  @0x1391ed (src/menus_and_screens/hud/new_hud_state_and_layouts.cpp:1320) once a tick: each
   active local player's new_hud_update_local_player @0x13a838 (:1236), then
   for every user that is not active the sounds told none (flags 0), which
   ends their loops.
@@ -5750,7 +5750,7 @@ with sounds of their own. From kirklandsig/halo2-decompiled 4efae55:
   for a living unit (not body depleted, body above 0), outside cutscenes,
   with a shown shield and a game that gives the player shields; the lock's
   flags too. A multiplayer game drops "falling" at a shield of 1 or more.
-- new_hud_apply_sound_flags @0x22beb5 (src/new_hud_bitmap_and_sound.cpp:106)
+- new_hud_apply_sound_flags @0x22beb5 (src/menus_and_screens/hud/new_hud_bitmap_and_sound.cpp:106)
   takes each sound of the block whose flags meet: a sound is played
   unspatialized at the entry's scale when it is not playing yet (a new
   trigger: the old one faded out first), a looping sound created
@@ -5758,7 +5758,7 @@ with sounds of their own. From kirklandsig/halo2-decompiled 4efae55:
   meet has its loop asked to stop. Each user keeps its own sounds
   (s_new_hud_user::warning_sound_indices, include/hud_status.h:370), so
   split screen players each hear theirs, unspatialized, as on the Xbox.
-- new_hud_is_alternate_style @0x22acb4 (src/new_hud_player_style.cpp:21):
+- new_hud_is_alternate_style @0x22acb4 (src/menus_and_screens/hud/new_hud_player_style.cpp:21):
   the second style's sounds (the entry's alternate) for the Elite's
   player models. Here: a player whose unit is an Elite (as its tint).
 
@@ -5776,7 +5776,7 @@ enum
 	H2_HUD_SOUND_TARGET_LOCKED = 1 << 9
 };
 /* (Kirk's k_low_shield_sound_fraction, k_shield_drop_hold_seconds and
-k_shield_fade_out_seconds, src/new_hud_state_and_layouts.cpp:75) */
+k_shield_fade_out_seconds, src/menus_and_screens/hud/new_hud_state_and_layouts.cpp:75) */
 #define H2_HUD_LOW_SHIELD_SOUND_FRACTION 0.25f
 #define H2_HUD_SHIELD_DROP_HOLD_SECONDS 0.5f
 #define H2_HUD_SHIELD_FADE_OUT_SECONDS 1.0f
@@ -5951,7 +5951,7 @@ static unsigned long h2_hud_sounds_flags(short user, long player_index, struct u
 }
 
 /* the shown shield following the unit's (Kirk's new_hud_update_local_player,
-src/new_hud_state_and_layouts.cpp:1266): at once when it rises, after a
+src/menus_and_screens/hud/new_hud_state_and_layouts.cpp:1266): at once when it rises, after a
 0.5 s hold when it drops */
 static void h2_hud_sounds_shown_shield(short user, struct unit_datum const *unit)
 {

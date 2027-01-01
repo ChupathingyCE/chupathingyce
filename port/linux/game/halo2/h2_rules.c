@@ -8,7 +8,7 @@ contributors) and match it:
         this file does not add yet;
   - the spawn draw: each player's own seed, (1 << player index) ^ the
         game's ID, plus his spawn count, one draw a location in order:
-        src/player_lifecycle.cpp player_choose_spawn_location @0x14ef00
+        src/players/player_lifecycle.cpp player_choose_spawn_location @0x14ef00
         (TU1 @0x14ee90, TU2 @0x14f110, TU3 @0x150640, unchanged). This
         engine has no game ID: the game's random seed as it starts stands in;
   - the flag carrier: game_rules/ctf_assault.cpp:873
@@ -1494,7 +1494,7 @@ boolean h2_rules_level(void)
 each by its scenario, its type and its place on MCC's files (measured on
 both sets, field by field). The Xbox game sends a player who stands within
 half a unit of the entrance marker's own place (halo2-decompiled
-src/teleporters.cpp: teleporter_find_markers @retail 0x19cb20 takes each
+src/game_rules/teleporters.cpp: teleporter_find_markers @retail 0x19cb20 takes each
 key's first entrance marker, teleporter_mark_players_near_entrance @retail
 0x19ce10 tests the distance against g_teleporter_entrance_radius_squared,
 0.25), so a place 0.1 lower is a different teleporter to walk into */
@@ -1809,8 +1809,8 @@ void h2_rules_coop_join_weapons(
 		(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), (int)copied);
 }
 
-/* a starting location's random share (Halo 2: kirklandsig/halo2-decompiled 4efae55
-src/player_spawn_influences.cpp spawn_point_score @0x23ba90, its deterministic
+/* a starting location's random share (Halo 2: kirklandsig/halo2-decompiled 3768648
+src/players/player_spawn_influences.cpp spawn_point_score @0x23ba90, its deterministic
 draw: the seed's next 16 bits over 65535, times the random bias) */
 static real h2_spawn_random_share(unsigned long *seed)
 {
@@ -1818,7 +1818,7 @@ static real h2_spawn_random_share(unsigned long *seed)
 }
 
 /* a player's spawn draw: Halo 2's own seed for it, not the game's random
-numbers (Halo 2: kirklandsig/halo2-decompiled 4efae55 src/player_lifecycle.cpp
+numbers (Halo 2: kirklandsig/halo2-decompiled 3768648 src/players/player_lifecycle.cpp
 player_choose_spawn_location @0x14ef00: (1 << player index) ^ the game ID's two
 halves, plus the player's spawn count; the same in TU1 @0x14ee90, TU2 @0x14f110
 and TU3 @0x150640). The shift is the Xbox's, its count taken mod 32 */

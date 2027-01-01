@@ -4,14 +4,14 @@
     python3 tools/h2_barrel_model.py MAP [WEAPON ...]
 
 A step-by-step model of the trigger and barrel part of Halo 2's weapon
-update, written from kirklandsig/halo2-decompiled 4efae55:
+update, written from kirklandsig/halo2-decompiled 3768648:
 
-- src/weapons.cpp weapon_update @0xfdfb0 (weapon_tick): the heat, then the
+- src/weapons/weapons.cpp weapon_tick @0xfdfb0: the heat, then the
   triggers' requests (automatic, once per pull, zoom select, press and hold,
   charge, lock-on without a target), then each barrel's state (idle, firing,
   recovering, late recovery), all in the same tick;
-- src/weapon_holder.cpp weapon_barrel_shot_is_due @0x102100;
-- src/weapons.cpp weapon_barrel_can_fire @0x102540, weapon_barrel_take_shot
+- src/weapons/weapon_holder.cpp weapon_barrel_shot_is_due @0x102100;
+- src/weapons/weapons.cpp weapon_barrel_can_fire @0x102540, weapon_barrel_take_shot
   @0x102fb0, weapon_barrel_begin_recovery @0x103e60,
   weapon_barrel_begin_late_recovery @0x103f60, weapon_barrel_reset @0x103dd0;
 - the press-and-hold trigger's analog pull and its charge:
@@ -19,7 +19,7 @@ update, written from kirklandsig/halo2-decompiled 4efae55:
   weapon_trigger_begin_charging @0x103ce0, weapon_trigger_set_charged
   @0x102d60, weapon_trigger_fire_charged_shot @0x102e10.
 
-The order is the retail XBE's: in weapon_update every call of the trigger
+The order is the retail XBE's: in weapon_tick every call of the trigger
 loop to weapon_barrel_can_fire (0xfe6cb..0xfeeea) comes before the barrel
 loop's state switch (0xff0bc), whose idle case falls into the firing case
 on the same tick; weapon_barrel_can_fire refuses a barrel in state 2,

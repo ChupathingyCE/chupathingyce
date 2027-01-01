@@ -3,16 +3,16 @@ H2_BURST.C
 
 port: a Halo 2 weapon's trigger and barrels on a Halo 2 level (items/
 weapons.c's HALO2 hooks), run as Halo 2's weapon update runs them:
-kirklandsig/halo2-decompiled 4efae55, src/weapons.cpp weapon_update
+kirklandsig/halo2-decompiled 3768648, src/weapons/weapons.cpp weapon_tick
 @0xfdfb0 (weapon_tick), weapon_barrel_can_fire @0x102540,
 weapon_barrel_take_shot @0x102fb0, weapon_barrel_begin_recovery @0x103e60,
 weapon_barrel_begin_late_recovery @0x103f60, weapon_barrel_reset @0x103dd0,
 weapon_trigger_read_pull @0x1027b0, weapon_trigger_can_charge @0x103a90,
 weapon_trigger_begin_charging @0x103ce0, weapon_trigger_set_charged
-@0x102d60, weapon_trigger_fire_charged_shot @0x102e10; src/weapon_holder.cpp
+@0x102d60, weapon_trigger_fire_charged_shot @0x102e10; src/weapons/weapon_holder.cpp
 weapon_barrel_shot_is_due @0x102100. The same code is in the title
 updates: those functions are the retail XBE's in TU1, TU2 and TU3 but for
-their addresses, and TU3's weapon_update differs only in the kick and
+their addresses, and TU3's weapon_tick differs only in the kick and
 spread a shot adds (moved into a function of its own, which reads the
 barrel blend again after the shot), not in the timing.
 
@@ -39,7 +39,7 @@ reload starts, and a staggered gun fires its markers in turn
 wait for the other hand and a shot past one a tick.
 
 The lock-on trigger (the rocket launcher's) runs Halo 2's states 5 to 7
-(weapon_update's lock cases; weapon_trigger_begin_lock_on @0x103c40,
+(weapon_tick's lock cases; weapon_trigger_begin_lock_on @0x103c40,
 weapon_trigger_lock_target @0x103bd0, weapon_trigger_lose_target
 @0x103b70, weapon_get_recent_target @0x106280; the same code in the
 retail XBE and TU1-TU3 but for their addresses, the half second's 0.5
@@ -490,7 +490,7 @@ static int h2_trigger_fire_charged_shot(struct h2_weapon_fields const *fields, s
 	return H2_CHARGE_ENDED;
 }
 
-/* weapon_update's hold test (inlined in weapon_trigger_read_pull) */
+/* weapon_tick's hold test (inlined in weapon_trigger_read_pull) */
 static void h2_trigger_hold(struct h2_timing *timing, long ticks, long threshold, boolean *pressed, boolean *held)
 {
 	long delta = (long)timing->pull - (long)timing->baseline;
@@ -557,7 +557,7 @@ static void h2_trigger_read_pull(struct h2_weapon_fields const *fields, struct h
 	timing->pull = 0;
 }
 
-/* a press's or a hold's action (weapon_update's press-and-hold case): fire the
+/* a press's or a hold's action (weapon_tick's press-and-hold case): fire the
 barrel (a press the trigger's, a hold its other; reversed the other way), or charge */
 static int h2_trigger_action(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, short action, boolean press)
 {
@@ -582,7 +582,7 @@ static int h2_trigger_action(long weapon_index, struct h2_weapon_fields const *f
 	return 0;
 }
 
-/* ---------- the lock-on (kirklandsig/halo2-decompiled 4efae55, src/weapons.cpp) */
+/* ---------- the lock-on (kirklandsig/halo2-decompiled 3768648, src/weapons/weapons.cpp) */
 
 static boolean h2_lock_log(void)
 {
@@ -630,7 +630,7 @@ static boolean h2_lock_find(long weapon_index, struct h2_timing const *timing, l
 		state == _h2t_waiting_for_target || state == _h2t_locking_on || state == _h2t_locked_on || state == _h2t_lost_target, target, marker);
 }
 
-/* weapon_update's trigger loop, the first trigger: its pull made requests
+/* weapon_tick's trigger loop, the first trigger: its pull made requests
 (player: the weapon's holder is a player's) */
 static int h2_trigger_update(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, boolean down, boolean blocked,
 	boolean player)
@@ -911,7 +911,7 @@ static void h2_barrel_take_shot(long weapon_index, struct h2_weapon_fields const
 	barrel->timer = 0;
 }
 
-/* weapon_update's barrel loop: each barrel through its states, its shot taken */
+/* weapon_tick's barrel loop: each barrel through its states, its shot taken */
 static void h2_barrels_update(long weapon_index, struct h2_weapon_fields const *fields, struct h2_timing *timing, boolean blocked)
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
@@ -1140,7 +1140,7 @@ H2_ALIGN boolean h2_burst_continues(long weapon_index, short trigger_index)
 
 /* (weapons.c, a shot's projectiles) the target a Halo 2 lock-on weapon's
 round follows, Halo 2's weapon_barrel_create_projectiles @0x104150
-(kirklandsig/halo2-decompiled 4efae55, src/weapons.cpp): a player's round
+(kirklandsig/halo2-decompiled 3768648, src/weapons/weapons.cpp): a player's round
 from a barrel that "tracks the aim target" the aim's (aim_target, this
 engine's player_aim_projectile's), from one that "tracks the stored
 target" - the rocket launcher's locked barrel - the weapon's stored target,
@@ -1191,7 +1191,7 @@ H2_ALIGN long h2_burst_shot_target(long weapon_index, short trigger_index, boole
 }
 
 /* (h2_projectiles.c, the HUD) a Halo 2 lock-on weapon's lock as Halo 2's
-weapon status has it (weapon_get_status, src/weapons.cpp): with rounds
+weapon status has it (weapon_get_status, src/weapons/weapons.cpp): with rounds
 loaded, its trigger idle with a recent target available, locking (its
 fraction done) or locked, and the target. FALSE: not such a weapon */
 H2_ALIGN boolean h2_burst_lock_status(long weapon_index, boolean *available, boolean *locking, boolean *locked, real *fraction,

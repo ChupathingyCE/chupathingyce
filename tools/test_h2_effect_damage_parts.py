@@ -2,8 +2,8 @@
 
 An effect event's part that names a damage effect ('jpt!') is dealt as a
 blast at the part's place: effect_create_part's damage case in
-kirklandsig/halo2-decompiled 4efae55, src/effect_instances.cpp:2567-2583
-(@0x17a8a0), which calls damage_apply_in_radius (src/damage.cpp:960,
+kirklandsig/halo2-decompiled 3768648, src/effects/effect_instances.cpp:2567-2583
+(@0x17a8a0), which calls damage_apply_in_radius (src/weapons/damage.cpp:960,
 @0xd6c80). The builder skipped them. Now each damage effect an effect's
 parts name is made into a tag of this engine's, after the weathers, with
 Halo 2's values (h2w_damage_values_write), and the part names it. This

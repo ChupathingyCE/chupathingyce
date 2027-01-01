@@ -4,7 +4,7 @@ h2_particle_styles.c, h2_vehicle_physics.c; source/effects/effects.c).
 Halo 2 pushes an effect's object at every acceleration of the event that
 is on, at every place of the acceleration's location, each update the
 event is on: effect_apply_accelerations in kirklandsig/halo2-decompiled
-4efae55, src/effect_instances.cpp:2404-2457 (@0x179fb0), called from the
+3768648, src/effects/effect_instances.cpp:2404-2457 (@0x179fb0), called from the
 event's update at :2164. The builder kept two locations of the last entry's
 value, and effects.c never called its hook. Now every entry is in the
 level's table (each event's in a row: its first and count at the event's

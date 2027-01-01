@@ -4,8 +4,8 @@ H2_TAGS.C
 Halo 2's tags where they lie (h2_tags.h).
 
 As Halo 2's engine reads its maps (Kirk's Halo 2 decomp, kirklandsig/
-halo2-decompiled, commit f0ed32ff): cache_files_load_map
-(map_tags_and_load_progress.cpp) reads the tag index to the base of the tag
+halo2-decompiled, commit 3768648): cache_files_load_map
+(src/maps/map_tags_and_load_progress.cpp) reads the tag index to the base of the tag
 memory and the tag data to its top, with no fixup and no byte swap, and a
 tag is its index entry's address (cache_tag_instance_get,
 cache_tag_instances.cpp: the datum's low 16 bits the slot, the whole datum

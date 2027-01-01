@@ -3243,7 +3243,7 @@ weapon, an item, a projectile none (this engine's physics has no bodies
 for them to push). The Ghost's dying (hull_destroyed_initial_damage, two
 at its wings), the Scorpion's and the Wraith's shots' recoil. On the machine that runs the game: the game's random
 numbers, as Halo 2's deterministic seed (effect_apply_accelerations,
-kirklandsig/halo2-decompiled 4efae55 src/effect_instances.cpp:2404-2457,
+kirklandsig/halo2-decompiled 3768648 src/effects/effect_instances.cpp:2404-2457,
 @0x179fb0). HALO_H2_NO_EFFECT_PUSH none */
 void h2_vehicle_physics_effect_push(
 	long object_index,

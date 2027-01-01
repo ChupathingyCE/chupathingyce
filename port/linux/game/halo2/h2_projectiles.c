@@ -5,7 +5,7 @@ the real game (MCC, or the H2EK's tag test run as a program) against
 this port on the retail maps.
   1. the lock-on's times and its trigger's states: CONFIRMED and moved to
         h2_burst.c (the trigger) and h2_aim.c (the target), from
-        kirklandsig/halo2-decompiled 4efae55: weapon_update @0xfdfb0's
+        kirklandsig/halo2-decompiled 3768648: weapon_tick @0xfdfb0's
         lock states, weapon_trigger_begin_lock_on @0x103c40 (half a
         second, k_weapon_lock_seconds 0.5), weapon_trigger_lock_target
         @0x103bd0 (a second), weapon_get_recent_target @0x106280 (a

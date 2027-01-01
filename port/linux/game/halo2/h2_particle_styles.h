@@ -138,8 +138,8 @@ struct h2_particle_child
 };
 
 /* a particle's attached systems past its first (Halo 2 makes them all:
-particle_emitter_spawn_at_point, kirklandsig/halo2-decompiled 4efae55
-src/particle_spawning.cpp:93-117, @0x247fd0): kept in the level's table by
+particle_emitter_spawn_at_point, kirklandsig/halo2-decompiled 3768648
+src/effects/particle_spawning.cpp:93-117, @0x247fd0): kept in the level's table by
 the parent's tag, at most H2_PARTICLE_CHILDREN_EACH a parent with its first */
 enum
 {
@@ -274,7 +274,7 @@ int h2_particle_style_motion(void const *definition, float velocity[3], float dt
 
 /* ---------- Halo 2's particle physics (pmov): its motion rules
 
-kirklandsig/halo2-decompiled 4efae55, src/particle_motion_rules.cpp: the
+kirklandsig/halo2-decompiled 3768648, src/effects/particle_motion_rules.cpp: the
 emitter's particle physics tag lists rules that particle_apply_motion_rules
 (0x2ba3a0) runs over its particles each update, in the tag's order:
 - gravity and drag (0x2b8e10, :473): the world's gravity times a scale, then
@@ -288,7 +288,7 @@ emitter's particle physics tag lists rules that particle_apply_motion_rules
   or early campaign level uses them (left out: the rule does nothing here).
 A rule's properties are positional (gravity scale, drag, spin drag;
 friction, bounce), each a function of the particle's inputs as its other
-properties are (src/particle_properties.cpp:39). The level builder
+properties are (src/effects/particle_properties.cpp:39). The level builder
 (h2_effects.c) adds each emitter's set to the level's table and binds its
 particle tag to it; particles.c's hooks run it (h2_particle_draw.c).
 HALO_H2_PARTICLE_MOTION=old: gravity and drag alone, as before */
