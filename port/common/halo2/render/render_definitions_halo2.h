@@ -491,13 +491,31 @@ struct structure_bsp_render_halo2
 	unsigned char unknownbc[0x138 - 0xBC];
 	struct tag_block_halo2 instance_definitions;
 	struct tag_block_halo2 instances;
+	unsigned char unknown148[0x158 - 0x148];
+	struct tag_block_halo2 transparent_planes; /* transparent_plane_halo2 */
 };
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, collision_bsp, 0x14);
+HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, transparent_planes, 0x158);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, portals, 0x5C);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, fog_planes, 0x64);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, clusters, 0x9C);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, materials, 0xA4);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, instance_definitions, 0x138);
+
+/* K s_transparent_plane (render_device.cpp): a part's sort plane, of a
+cluster's section or an instance's definition (in its own space) */
+enum
+{
+	TRANSPARENT_PLANE_HALO2_IS_INSTANCE_FLAG = 1,
+	TRANSPARENT_PLANE_HALO2_PART_SHIFT = 1,
+};
+struct transparent_plane_halo2
+{
+	short index;
+	unsigned short instance_and_part; /* bit 0: is_instance; bits 1 to 15: the part */
+	real_plane3d sort_plane;
+};
+HALO2_CHECK_SIZE(struct transparent_plane_halo2, 0x14);
 
 /* ---------- structures: shaders (K geometry_materials.h, shader_pass_records.h) */
 
@@ -530,13 +548,21 @@ struct material_shader_data_halo2
 HALO2_CHECK_SIZE(struct material_shader_data_halo2, 0x64);
 HALO2_CHECK_OFFSET(struct material_shader_data_halo2, bitmap_index_table, 0x5C);
 
+/* K geometry_materials.h: a material's two lowest flags, its place in the
+transparent queue (K render_sort_type_from_flags) */
+enum
+{
+	MATERIAL_SHADER_HALO2_IS_COMPOUND_FLAG = 1,
+	MATERIAL_SHADER_HALO2_SECOND_SORT_FLAG = 2,
+};
+
 /* K s_material_shader: a shader tag (shad) */
 struct material_shader_halo2
 {
 	unsigned char unknown00[4];
 	long template_index;
 	unsigned char unknown08[0x16 - 8];
-	unsigned short flags;
+	unsigned short flags; /* MATERIAL_SHADER_HALO2_*_FLAG */
 	unsigned char unknown18[0x20 - 0x18];
 	long data_count; /* (the block of its one s_material_shader_data) */
 	XPTR(struct material_shader_data_halo2) data;
@@ -828,6 +854,38 @@ HALO2_CHECK_OFFSET(struct bitmap_element_halo2, data_locations, 0x1C);
 HALO2_CHECK_OFFSET(struct bitmap_element_halo2, level_sizes, 0x34);
 HALO2_CHECK_OFFSET(struct bitmap_element_halo2, texture, 0x50);
 HALO2_CHECK_OFFSET(struct bitmap_element_halo2, last_valid_frame, 0x70);
+
+/* (ours, from MCC's map files) an MCC map's bitmap element: the Xbox's
+fields to 0x1C, then 0x1C bytes more (0x1C the owner tag's datum), then the
+Xbox's data locations, block indices and level sizes; data_locations[0] is
+the pixels' entry in textures.dat and level_sizes[0] its stored bytes. The
+entry inflates to every level the tag names (render/README.md) */
+struct bitmap_element_mcc_halo2
+{
+	tag signature;
+	short width;
+	short height;
+	char depth;
+	unsigned char more_flags;
+	short type;
+	short format;
+	unsigned short flags;
+	short registration_point[2];
+	short mipmap_count;
+	unsigned char level_bias;
+	unsigned char cache_format;
+	unsigned char unknown18[4];
+	long owner_tag;
+	unsigned char unknown20[0x38 - 0x20];
+	long data_locations[3];
+	long block_indices[3];
+	long level_sizes[3];
+	unsigned char unknown5c[0xA8 - 0x5C];
+};
+HALO2_CHECK_SIZE(struct bitmap_element_mcc_halo2, 0xA8);
+HALO2_CHECK_OFFSET(struct bitmap_element_mcc_halo2, data_locations, 0x38);
+HALO2_CHECK_OFFSET(struct bitmap_element_mcc_halo2, block_indices, 0x44);
+HALO2_CHECK_OFFSET(struct bitmap_element_mcc_halo2, level_sizes, 0x50);
 
 /* K s_bitmap_tag: a bitmap tag (bitm) */
 struct bitmap_tag_halo2

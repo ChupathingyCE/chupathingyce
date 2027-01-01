@@ -1351,7 +1351,7 @@ void fog_halo2_compute_for_view(
 	}
 	if (shaders_halo2_debug() & 16384)
 	{
-		platform_log("halo2 engine: fog screen pass %d (0 none, 1 layers, 2 flat; not drawn yet)", (int)fog_halo2_screen_pass(fog));
+		platform_log("halo2 engine: fog screen pass %d (0 none, 1 layers, 2 flat)", (int)fog_halo2_screen_pass(fog));
 		platform_log("halo2 engine: fog cluster %d mode %d sky %d/%d layers %.3f (%.3f %.3f %.3f) %.2f..%.2f / %.3f "
 			"(%.3f %.3f %.3f) %.2f..%.2f third %.3f flat %.3f plane %.3f depth %.3f fraction %.3f gamma %.3f->%.3f "
 			"bloom %.3f threshold %.3f sheets %08lx",
@@ -1436,12 +1436,10 @@ void fog_halo2_set_shader_constants(
 	D3DDevice_SetRenderState(D3DRS_FOGCOLOR, fog_halo2_pack_color3f(settings->first_layer_color));
 }
 
-/* K fog_layers_draw (fullscreen_passes.cpp @retail 0x25d50): the screen
-pass a view's fog asks for. Not drawn yet: K's layers pass (fog_layers_begin
-@retail 0x25e50, depth_ramp_set_pixel_shader @retail 0x3a5c0) reads the
-depth buffer as a color texture (K _render_target_depth_as_color), which
-our device doesn't give yet; the flat pass (fog_flat_begin) shows only with
-a flat amount (none on the maps tried) */
+/* K fog_layers_draw's choice (fullscreen_passes.cpp @retail 0x25d50): the
+screen pass a view's fog asks for (drawn by fullscreen_passes_halo2.c's
+fullscreen_halo2_fog_layers_draw); the flat pass (fog_flat_begin) only
+with a flat amount */
 long fog_halo2_screen_pass(
 	struct fog_state_halo2 const *fog)
 {

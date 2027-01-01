@@ -11,11 +11,15 @@ settings, and leaves. The observer (session_channel_observer_halo2.h)
 keeps the channels. The dispatcher (session_message_dispatch_halo2.c)
 brings the messages.
 
+A host that leaves hands the session to a peer first (the handoff: it
+proposes a successor, the peers agree, the successor takes over and the
+peers confirm it); the peers of a host that is lost elect one of them
+(each proposes a host in a peer map, and a machine that has every
+remaining vote takes over).
+
 What is ours for now: one session (the party, owner 0) where the Xbox
 keeps three (the party, the one being joined, the match); no
-reservations and no listener (System Link's custom games have none); the
-host's handoff and the peers' election come later (S13d step 3): a lost
-host closes the session.
+reservations and no listener (System Link's custom games have none).
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
@@ -175,7 +179,63 @@ struct network_halo2_session_leaving
 	int32_t last_request_time;
 };
 
+/* K s_network_session_handoff_data (0x24): the host looks for a successor */
+struct network_halo2_session_handoff
+{
+	unsigned char is_leaving; /* leave after the handoff, or disband when it fails */
+	unsigned char pad01[3];
+	uint32_t candidate_mask; /* the members still considered */
+	int32_t search_start_time;
+	int32_t selected_host_index; /* NONE while searching */
+	unsigned char is_proposed;
+	unsigned char pad11[3];
+	int32_t proposal_time;
+	uint32_t acknowledged_mask; /* the members that accepted the proposal */
+	unsigned char is_committed;
+	unsigned char pad1d[3];
+	int32_t commit_time;
+};
+
+/* K s_network_session_transition_data (0x18): the new host waits for the peers */
+struct network_halo2_session_transition
+{
+	unsigned char is_leaving;
+	unsigned char should_find_better_host;
+	unsigned char pad02[2];
+	int32_t former_host_index;
+	int32_t start_time;
+	uint32_t notified_mask;
+	uint32_t ready_mask;
+	uint32_t leaving_mask;
+};
+
+/* K s_network_session_election_data (0x118): the peers of a lost host agree on a new one */
+struct network_halo2_session_election
+{
+	int32_t start_time;
+	int32_t send_time; /* the last proposal sent, zero at first */
+	int32_t selection_time; /* the wait starts again when the choice or the votes change */
+	int32_t selected_host_index;
+	struct network_halo2_peer_map map;
+	uint32_t participating_member_mask; /* roster indices: this machine and the peers with recent proposals */
+	uint32_t failed_member_mask; /* the former host and the peers that dropped out */
+	int32_t answer_times[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
+};
+
 /* K c_network_game_session (a host record: our own layout) */
+/* K s_network_session_reservation (network_session_records.h): the host
+holds a place for a player that is on its way */
+struct network_halo2_session_reservation
+{
+	unsigned char active;
+	unsigned char joined;
+	unsigned char party_session_id[8];
+	struct network_halo2_xuid identity;
+	int32_t hopper_level; /* NONE outside a playlist */
+	int32_t time; /* when it was made (ms) */
+	int32_t timeout; /* ms, or NONE: it never ends */
+};
+
 struct network_halo2_game_session
 {
 	struct network_halo2_message_gateway *out_of_band_sender;
@@ -202,8 +262,11 @@ struct network_halo2_game_session
 		struct network_halo2_session_joining joining;
 		struct network_halo2_session_leaving_join leaving_join;
 		struct network_halo2_session_leaving leaving;
+		struct network_halo2_session_handoff handoff;
+		struct network_halo2_session_transition transition;
+		struct network_halo2_session_election election;
 		int32_t disconnect_reason;
-		unsigned char is_leaving_after_handoff;
+		unsigned char is_leaving_after_handoff; /* the first byte of both the handoff and the transition */
 	} state_data;
 	int32_t membership_change_count;
 	int32_t user_reset_count;
@@ -213,6 +276,8 @@ struct network_halo2_game_session
 	unsigned char is_awaiting_mode_acks;
 	int32_t previous_mode;
 	int32_t mode_ack_start_time;
+	struct network_halo2_session_reservation reservations[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
+	int32_t mode_acks_completed; /* (ours, for the log) the mode changes every member acknowledged */
 	unsigned char has_clock_offset;
 	int32_t clock_offset_milliseconds;
 	int32_t creation_time;
@@ -251,6 +316,14 @@ int network_halo2_session_host_set_player_properties(struct network_halo2_game_s
 	struct network_halo2_player_properties const *properties);
 /* K network_session_set_mode (@retail 0x5a220) and the settings the host sets */
 void network_halo2_session_set_mode(struct network_halo2_game_session *session, int32_t mode);
+/* the lobby's countdown (K network_session_request_countdown_change,
+_stop_countdown, session_get_countdown: NONE unless it runs) and the host's
+next game (K network_session_host_prepare_game) */
+int network_halo2_session_request_countdown_change(struct network_halo2_game_session *session, int start, int32_t countdown,
+	int32_t mode, uint32_t const *delaying_player_id);
+int network_halo2_session_stop_countdown(struct network_halo2_game_session *session);
+int32_t network_halo2_session_countdown(struct network_halo2_game_session const *session);
+void network_halo2_session_host_prepare_game(struct network_halo2_game_session *session);
 /* K network_session_build_game_roster: the host's roster of the next game, in the parameters; true while hosting */
 int network_halo2_session_build_game_roster(struct network_halo2_game_session *session);
 /* K s_session_search_result: a session a search found */
@@ -329,6 +402,21 @@ int network_halo2_session_handle_player_properties(struct network_halo2_game_ses
 	struct network_halo2_player_properties_message const *message);
 int network_halo2_session_handle_parameters_update(struct network_halo2_game_session *session,
 	struct network_halo2_parameters_update const *update);
+/* the change of host (K network_session_host_and_peers.cpp) */
+int network_halo2_session_handle_host_handoff(struct network_halo2_game_session *session, struct network_halo2_handoff const *message);
+int network_halo2_session_handle_host_handoff_acknowledge(struct network_halo2_game_session *session, int32_t connection_index,
+	struct network_halo2_handoff const *message);
+void network_halo2_session_handle_host_transition(struct network_halo2_game_session *session, int32_t connection_index);
+int network_halo2_session_handle_host_reestablish(struct network_halo2_game_session *session, struct network_halo2_address const *address);
+int network_halo2_session_handle_peer_ready(struct network_halo2_game_session *session, int32_t connection_index);
+/* K network_session_handle_election (@retail 0x5e7f0): true if no refusal is due; else the reason (and the
+host this machine follows, when has_host_identity) */
+int network_halo2_session_handle_election(struct network_halo2_game_session *session, struct network_halo2_address const *address,
+	struct network_halo2_election const *message, int32_t *refusal_reason, int *has_host_identity,
+	struct network_halo2_member_identity *host_identity);
+int network_halo2_session_handle_election_refuse(struct network_halo2_game_session *session, struct network_halo2_address const *address);
+int network_halo2_session_handle_countdown_timer(struct network_halo2_game_session *session,
+	struct network_halo2_countdown_timer const *message, int32_t connection_index);
 int network_halo2_session_handle_mode_acknowledge(struct network_halo2_game_session *session,
 	struct network_halo2_mode_acknowledge const *message, int32_t connection_index);
 

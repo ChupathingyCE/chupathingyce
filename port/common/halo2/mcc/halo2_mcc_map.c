@@ -105,6 +105,11 @@ static struct
 	unsigned long name_count, name_bytes, string_count, string_bytes;
 	unsigned char const *name_offsets, *names, *string_offsets, *strings;
 	struct halo2_mcc_placement placement;
+	/* textures.dat beside the map (the bitmaps' pixels), opened when first
+	read */
+	FILE *textures;
+	boolean textures_tried;
+	unsigned long textures_size;
 } halo2_mcc_globals;
 
 /* (kept through dispose) one more each time a map loads */
@@ -594,6 +599,8 @@ void halo2_mcc_dispose(
 
 	for (k = 0; k < NUMBER_OF_HALO2_MCC_SOURCES; k++)
 		file_close(&halo2_mcc_globals.files[k]);
+	if (halo2_mcc_globals.textures)
+		fclose(halo2_mcc_globals.textures);
 	memset(&halo2_mcc_globals, 0, sizeof(halo2_mcc_globals));
 }
 
@@ -697,6 +704,96 @@ boolean halo2_mcc_resource_read(
 		return FALSE;
 	memcpy(out, bytes, size);
 	return TRUE;
+}
+
+/* a textures.dat entry (a bitmap's data_locations[0] and level_sizes[0]
+on MCC): its chunk count, each chunk's stored size (negative: stored as it
+is), then the chunks, each a zlib stream of HALO2_MCC_CHUNK_SIZE bytes but
+the last. The same format the Ark's reader takes (port/linux/game/halo2/
+h2_cache.c texture_read); this one reads into the caller's memory */
+boolean halo2_mcc_texture_read(
+	unsigned long offset,
+	unsigned long stored_size,
+	void *out,
+	unsigned long capacity,
+	unsigned long *out_size)
+{
+	unsigned char *stored;
+	unsigned long count, k, at, written = 0;
+	boolean ok = TRUE;
+
+	*out_size = 0;
+	if (!halo2_mcc_globals.loaded || offset == 0xFFFFFFFFUL || stored_size < 8)
+		return FALSE;
+	if (!halo2_mcc_globals.textures && !halo2_mcc_globals.textures_tried)
+	{
+		char path[1100];
+
+		halo2_mcc_globals.textures_tried = TRUE;
+		snprintf(path, sizeof(path), "%stextures.dat", halo2_mcc_globals.directory);
+		halo2_mcc_globals.textures = fopen(path, "rb");
+		if (halo2_mcc_globals.textures && !fseek(halo2_mcc_globals.textures, 0, SEEK_END))
+		{
+			long size = ftell(halo2_mcc_globals.textures);
+
+			halo2_mcc_globals.textures_size = size > 0 ? (unsigned long)size : 0;
+		}
+	}
+	if (!halo2_mcc_globals.textures || offset > halo2_mcc_globals.textures_size ||
+		stored_size > halo2_mcc_globals.textures_size - offset || !(stored = malloc(stored_size)))
+	{
+		return FALSE;
+	}
+	if (fseek(halo2_mcc_globals.textures, (long)offset, SEEK_SET) ||
+		fread(stored, 1, stored_size, halo2_mcc_globals.textures) != stored_size)
+	{
+		free(stored);
+		return FALSE;
+	}
+	count = le32(stored);
+	if (!count || count >= 4096 || 4 + 4 * count > stored_size)
+	{
+		free(stored);
+		return FALSE;
+	}
+	at = 4 + 4 * count;
+	for (k = 0; k < count && ok; k++)
+	{
+		long chunk = (long)le32(stored + 4 + 4 * k);
+		unsigned long bytes = chunk < 0 ? (unsigned long)-chunk : (unsigned long)chunk;
+
+		if (bytes > stored_size - at || written >= capacity)
+		{
+			ok = FALSE;
+			break;
+		}
+		if (chunk < 0)
+		{
+			unsigned long take = bytes < capacity - written ? bytes : capacity - written;
+
+			memcpy((unsigned char *)out + written, stored + at, take);
+			ok = take == bytes;
+			written += take;
+		}
+		else
+		{
+			uLongf length = (uLongf)(capacity - written < HALO2_MCC_CHUNK_SIZE ? capacity - written : HALO2_MCC_CHUNK_SIZE);
+
+			ok = uncompress((Bytef *)out + written, &length, stored + at, (uLong)bytes) == Z_OK;
+			written += (unsigned long)length;
+		}
+		at += bytes;
+	}
+	free(stored);
+	*out_size = written;
+	return ok;
+}
+
+unsigned long halo2_mcc_crc32(
+	void const *bytes,
+	unsigned long size)
+{
+	return (unsigned long)crc32(0, (Bytef const *)bytes, (uInt)size);
 }
 
 #endif

@@ -99,6 +99,43 @@ slot 1; K font_table.txt) */
 #define HUD_HALO2_FUNCTION_APPEARANCE_BIT_1_SIGN 0x1D0005FDL
 #define HUD_HALO2_FUNCTION_APPEARANCE_BIT_2_SIGN 0x1D0005FEL
 
+/* the names above are the Xbox's string ids (K string_handles.h); an MCC map
+numbers the same names differently, so a name read from the map's tags is
+turned back into the Xbox id it stands for (string_id_halo2_resolve gives
+each Xbox id's number in the loaded map) before it is compared */
+static long const hud_halo2_xbox_names[] =
+{
+	_halo2_hud_function_widget_input_0,
+	_halo2_hud_function_widget_input_1,
+	_halo2_hud_function_widget_input_2,
+	_halo2_hud_function_widget_input_3,
+	_halo2_hud_function_alternate_style,
+	_halo2_hud_function_marker_opacity,
+	_halo2_hud_function_icon_timer_fraction,
+	_halo2_hud_function_marker_input,
+	_halo2_hud_function_marker_fill_fraction,
+	_halo2_hud_function_level_range_fraction,
+	_halo2_hud_function_appearance_one,
+	_halo2_hud_function_emblem_foreground,
+	_halo2_hud_function_emblem_background,
+	_halo2_hud_function_appearance_bit_0_clear,
+	_halo2_hud_function_appearance_bit_1_sign,
+	_halo2_hud_function_appearance_bit_2_sign,
+};
+
+static long hud_halo2_name_as_xbox(
+	long name)
+{
+	size_t i;
+
+	for (i = 0; i < sizeof(hud_halo2_xbox_names) / sizeof(hud_halo2_xbox_names[0]); i++)
+	{
+		if (name == string_id_halo2_resolve(hud_halo2_xbox_names[i]))
+			return hud_halo2_xbox_names[i];
+	}
+	return name;
+}
+
 /* K interface_draw_inputs.h: the widgets' shader pass (group, stage, pass
 and variant), and K _global_vertex_shader_bitmap_quad, the render globals'
 vertex shader they draw with */
@@ -551,6 +588,7 @@ static real hud_halo2_function_value(
 	long name)
 {
 	(void)object_index;
+	name = hud_halo2_name_as_xbox(name);
 	if (name >= HUD_HALO2_WIDGET_INPUT_0_STRING && name < HUD_HALO2_WIDGET_INPUT_0_STRING + HUD_WIDGET_INPUT_COUNT_HALO2)
 		return hud_halo2_globals.widget_inputs[name - HUD_HALO2_WIDGET_INPUT_0_STRING];
 	switch (name)
@@ -739,8 +777,7 @@ static long hud_halo2_widget_bitmap(
 		{
 			struct bitmap_sprite_halo2 const *sprite =
 				TAG_BLOCK_HALO2_GET(&sequence->sprites, 0, struct bitmap_sprite_halo2 const);
-			bitmap = sprite ? TAG_BLOCK_HALO2_GET(&tag->bitmaps, sprite->bitmap_index,
-				struct bitmap_element_halo2 const) : NULL;
+			bitmap = sprite ? bitmaps_halo2_element(tag, sprite->bitmap_index) : NULL;
 			if (!bitmap)
 				return NONE;
 			*width = bitmap->width;
@@ -750,7 +787,7 @@ static long hud_halo2_widget_bitmap(
 		}
 		if (sequence->bitmap_count > 0)
 		{
-			bitmap = TAG_BLOCK_HALO2_GET(&tag->bitmaps, sequence->first_bitmap, struct bitmap_element_halo2 const);
+			bitmap = bitmaps_halo2_element(tag, sequence->first_bitmap);
 			if (!bitmap)
 				return NONE;
 			*width = bitmap->width;
@@ -762,7 +799,7 @@ static long hud_halo2_widget_bitmap(
 	if (sequence_index == 0 && tag->sequences.count == 0 && tag->bitmaps.count > 0)
 	{
 		struct bitmap_element_halo2 const *bitmap =
-			TAG_BLOCK_HALO2_GET(&tag->bitmaps, 0, struct bitmap_element_halo2 const);
+			bitmaps_halo2_element(tag, 0);
 		if (!bitmap)
 			return NONE;
 		*width = bitmap->width;
@@ -866,7 +903,7 @@ static void hud_halo2_draw_bitmap_widget(
 	}
 	/* K bitmap_predict_texture: nothing until the texture is there */
 	tag = (struct bitmap_tag_halo2 const *)cache_files_halo2_tag_get(HUD_HALO2_BITMAP_GROUP_TAG, widget->bitmap.index);
-	bitmap = tag ? TAG_BLOCK_HALO2_GET(&tag->bitmaps, bitmap_index, struct bitmap_element_halo2 const) : NULL;
+	bitmap = tag ? bitmaps_halo2_element(tag, bitmap_index) : NULL;
 	if (!bitmap)
 		return;
 	texture = bitmaps_halo2_texture(widget->bitmap.index, bitmap_index);
@@ -1001,6 +1038,7 @@ static void hud_halo2_draw_text_widget(
 	struct short_rectangle_halo2 bounds;
 	real x, y;
 	long value;
+	long name;
 	long font;
 	long i;
 	short justification;
@@ -1014,12 +1052,13 @@ static void hud_halo2_draw_text_widget(
 	/* K new_hud_function_evaluate (@retail 0x22ace7): the string ids
 	_hud_function_widget_input_0..3 (K string_handles.h) read the inputs;
 	(ours) the others show nothing yet */
-	if (widget->text < HUD_HALO2_WIDGET_INPUT_0_STRING ||
-		widget->text >= HUD_HALO2_WIDGET_INPUT_0_STRING + HUD_WIDGET_INPUT_COUNT_HALO2)
+	name = hud_halo2_name_as_xbox(widget->text);
+	if (name < HUD_HALO2_WIDGET_INPUT_0_STRING ||
+		name >= HUD_HALO2_WIDGET_INPUT_0_STRING + HUD_WIDGET_INPUT_COUNT_HALO2)
 	{
 		return;
 	}
-	value = (long)inputs[widget->text - HUD_HALO2_WIDGET_INPUT_0_STRING];
+	value = (long)inputs[name - HUD_HALO2_WIDGET_INPUT_0_STRING];
 	if (widget->widget.flags & FLAG(_hud_text_halo2_two_digits_bit))
 	{
 		value = value < 0 ? 0 : value > 99 ? 99 : value;

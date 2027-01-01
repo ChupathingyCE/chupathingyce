@@ -201,6 +201,7 @@ port/common/halo2/render/shader_animations_halo2.c                  halo2/render
 port/common/halo2/render/tag_functions_halo2.c                      halo2/render      game
 port/common/halo2/render/render_model_halo2.c                       halo2/render      game
 port/common/halo2/render/structure_render_halo2.c                   halo2/render      game
+port/common/halo2/render/transparent_queue_halo2.c                  halo2/render      game
 port/common/halo2/render/visibility_halo2.c                         halo2/render      game
 
 # port/common/halo2/ui
@@ -1341,6 +1342,7 @@ source/objects/object_lights.c                                      decomp      
 source/objects/object_shadows.c                                     decomp            game
 source/objects/object_types.c                                       decomp            game            console-hot-unit
 source/objects/objects.c                                            decomp            game            console-hot-unit
+source/objects/object_markers_halo2.c                               halo2/objects     game
 source/objects/objects_halo2.c                                      halo2/objects     game
 source/objects/placeholder_definitions.c                            decomp            game
 source/objects/scenery.c                                            decomp            game
@@ -1502,6 +1504,9 @@ source/units/biped_limp_noodle.c                                    decomp      
 source/units/bipeds.c                                               decomp            game
 source/units/bipeds_halo2.c                                         halo2/units       game
 source/units/unit_animation_halo2.c                                 halo2/units       game
+source/units/vehicle_seats_halo2.c                                   halo2/units       game
+source/units/vehicle_drive_halo2.c                                   halo2/units       game
+source/units/vehicles_halo2.c                                        halo2/units       game
 source/units/dialogue_definitions.c                                 decomp            game
 source/units/unit_definitions.c                                     decomp            game
 source/units/unit_dialogue.c                                        decomp            game
