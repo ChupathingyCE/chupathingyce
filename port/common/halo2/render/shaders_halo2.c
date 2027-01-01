@@ -816,6 +816,7 @@ boolean shaders_halo2_pass_apply(
 	unsigned long constants_changed = 0;
 	unsigned char part_first_stages[8];
 	struct shader_inputs_halo2 inputs;
+	unsigned long sampled;
 	long parts;
 	long index;
 
@@ -1126,6 +1127,34 @@ boolean shaders_halo2_pass_apply(
 				memcpy(colors, shaders_halo2_normal_palette, sizeof(shaders_halo2_normal_palette));
 		}
 	}
+	/* K shader_state_apply_samplers (@retail 0x189a0): the variant's
+	sampler states, a stage each from stage 0; two settings share a byte,
+	four bits each (K k_sampler_field_bits) */
+	sampled = 0;
+	for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->sampler_state_range) && index < 4; index++)
+	{
+		struct shader_sampler_states_halo2 const *sampler = TAG_BLOCK_HALO2_GET(&contents->sampler_states,
+			SHADER_RANGE_HALO2_FIRST(variant->sampler_state_range) + index, struct shader_sampler_states_halo2);
+		DWORD stage = (DWORD)index;
+
+		if (!sampler)
+			continue;
+		D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSU, sampler->address_u);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSV, sampler->address_v);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_ADDRESSW, sampler->address_w);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_MAGFILTER, sampler->mip_filters & 15);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_MINFILTER, sampler->filters >> 4);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_MIPFILTER, sampler->mip_filters >> 4);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_MIPMAPLODBIAS, sampler->lod_bias);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_MAXMIPLEVEL, sampler->mip_limits >> 4);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_MAXANISOTROPY, sampler->mip_limits & 15);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_COLORKEYOP, sampler->color_flags >> 4);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_COLORSIGN, sampler->color_sign);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_ALPHAKILL, sampler->color_flags & 15);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_BORDERCOLOR, sampler->border_color);
+		D3DDevice_SetTextureStageState(stage, D3DTSS_COLORKEYCOLOR, sampler->key_color);
+		sampled |= 1UL << index;
+	}
 	/* K shader_load_textures with shader_state_bind_textures */
 	for (index = 0; index < 4; index++)
 	{
@@ -1150,6 +1179,12 @@ boolean shaders_halo2_pass_apply(
 					binding->engine_texture == _engine_texture_halo2_offscreen_with_size;
 
 				D3DDevice_SetTexture((DWORD)binding->stage, shaders_halo2_globals.engine_textures[binding->engine_texture]);
+				if ((sampled >> binding->stage) & 1)
+				{
+					if (binding->engine_texture == _engine_texture_halo2_lightmap && shaders_halo2_globals.lightmap_palette)
+						D3DDevice_SetPalette((DWORD)binding->stage, shaders_halo2_globals.lightmap_palette);
+					continue;
+				}
 				/* K lightmap_palette_select: the lightmap's palette (on stage 3,
 				where the lightmap passes bind it) */
 				if (binding->engine_texture == _engine_texture_halo2_lightmap && shaders_halo2_globals.lightmap_palette)
@@ -1177,6 +1212,9 @@ boolean shaders_halo2_pass_apply(
 				(unsigned long)slots[binding->texture].bitmap_tag, slots[binding->texture].frame, texture ? "texture" : "none",
 				(int)binding->engine_texture, (int)binding->flags);
 		D3DDevice_SetTexture((DWORD)binding->stage, texture);
+		/* (ours, where the pass sets no sampler states) */
+		if ((sampled >> binding->stage) & 1)
+			continue;
 		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
 		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
 		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
