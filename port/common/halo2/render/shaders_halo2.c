@@ -494,8 +494,11 @@ static DWORD shaders_mcc_halo2_handle(
 /* our pixel program for the stages (see above); FALSE: the pass samples
 nothing we make a program for (the fog mode's, over engine textures 14
 and 15: not drawn on MCC's maps yet).
-- the albedo into r0: the offscreen target's texel, else the first material
-  bitmap's times each further one's times two, alpha the first's;
+- the albedo into r0, by how many material (or offscreen target) stages
+  the pass has, as the Xbox's passes of these templates combine them: one,
+  its texel; two, t0 * t1 * 2 (alpha t0's * t1's); three, a detail blend,
+  lerp(t1, t2, t0.a) * t0 * 2; four, t0 * t1 * 2 with t2's * t3's alpha
+  (an alpha test's mask);
 - with the lightmap: r0 = albedo * lightmap * 2, and with a bump stage the
   Xbox lightmap passes' diffuse bump, lightmap * (1 + N.L - L.z), N the
   bump map's normal and L the incident direction from oD1 (see the vertex
@@ -510,42 +513,64 @@ static boolean shaders_mcc_halo2_pixel_program(
 	long stages = 0;
 	long index;
 
+	long materials[4];
+	long material_count = 0;
+
 	memset(program, 0, sizeof(*program));
 	for (index = 0; index < 4; index++)
 	{
-		unsigned long texture = 8 + (unsigned long)index;
-
 		if (sources[index] == SHADER_MCC_HALO2_SOURCE_NONE)
 			continue;
 		program->PSTextureModes |= 1UL << (5 * index); /* project2d */
 		if (sources[index] == SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
-		{
 			lightmap = index;
-			continue;
-		}
-		if (sources[index] == SHADER_MCC_HALO2_SOURCE_BUMP)
-		{
+		else if (sources[index] == SHADER_MCC_HALO2_SOURCE_BUMP)
 			bump = index;
-			continue;
-		}
-		if (first == NONE)
+		else
+			materials[material_count++] = index;
+	}
+	if (material_count)
+	{
+		unsigned long t0 = 8 + (unsigned long)materials[0];
+
+		first = materials[0];
+		if (material_count == 1)
 		{
-			/* r0 = t * 1, its alpha too */
-			first = index;
-			program->PSRGBInputs[stages] = (texture << 24) | (0x20UL << 16);
-			program->PSAlphaInputs[stages] = ((0x10 | texture) << 24) | (0x30UL << 16);
+			/* r0 = t0, its alpha too */
+			program->PSRGBInputs[stages] = (t0 << 24) | (0x20UL << 16);
+			program->PSAlphaInputs[stages] = ((0x10 | t0) << 24) | (0x30UL << 16);
 			program->PSRGBOutputs[stages] = 0xC0;
 			program->PSAlphaOutputs[stages] = 0xC0;
+			stages++;
+		}
+		else if (material_count == 3)
+		{
+			/* a detail blend: r0 = lerp(t1, t2, t0.a), then r0 * t0 * 2 */
+			unsigned long t1 = 8 + (unsigned long)materials[1], t2 = 8 + (unsigned long)materials[2];
+
+			program->PSRGBInputs[stages] = ((0x30 | t0) << 24) | (t1 << 16) | ((0x10 | t0) << 8) | t2;
+			program->PSAlphaInputs[stages] = ((0x30 | t0) << 24) | ((0x10 | t1) << 16) | ((0x10 | t0) << 8) | (0x10 | t2);
+			program->PSRGBOutputs[stages] = 0xC00;
+			program->PSAlphaOutputs[stages] = 0xC00;
+			stages++;
+			program->PSRGBInputs[stages] = (0x0CUL << 24) | (t0 << 16);
+			program->PSRGBOutputs[stages] = 0xC0 | (0x10UL << 12);
+			stages++;
 		}
 		else
 		{
-			/* r0 = r0 * t * 2 (a detail bitmap), alpha kept */
-			program->PSRGBInputs[stages] = (0x0CUL << 24) | (texture << 16);
-			program->PSAlphaInputs[stages] = (0x1CUL << 24) | (0x30UL << 16);
+			/* r0 = t0 * t1 * 2; alpha t0's * t1's, or with four, t2's *
+			t3's (an alpha test's mask) */
+			unsigned long t1 = 8 + (unsigned long)materials[1];
+
+			program->PSRGBInputs[stages] = (t0 << 24) | (t1 << 16);
 			program->PSRGBOutputs[stages] = 0xC0 | (0x10UL << 12);
+			program->PSAlphaInputs[stages] = material_count >= 4 ?
+				(((0x10UL | (8 + (unsigned long)materials[2])) << 24) | ((0x10UL | (8 + (unsigned long)materials[3])) << 16)) :
+				(((0x10UL | t0) << 24) | ((0x10UL | t1) << 16));
 			program->PSAlphaOutputs[stages] = 0xC0;
+			stages++;
 		}
-		stages++;
 	}
 	if (lightmap != NONE)
 	{
