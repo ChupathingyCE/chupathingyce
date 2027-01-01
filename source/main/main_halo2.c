@@ -894,10 +894,31 @@ struct main_halo2_lobby_frames
 static void main_halo2_lobby_frame(
 	void *context)
 {
+	extern char halo_screenshot_name[64];
 	struct main_halo2_lobby_frames *lobby = (struct main_halo2_lobby_frames *)context;
 	unsigned long start = system_milliseconds();
+	char const *shots = getenv("HALO_H2_ENGINE_LOBBY_SHOTS");
 	long elapsed;
 
+	/* (HALO_H2_ENGINE_LOBBY_SHOTS=<frame>:<name>,...: shots of the menus at those frames, in
+	debug.screenshot_directory) */
+	while (shots && *shots)
+	{
+		char const *end = strchr(shots, ',');
+		char const *colon = strchr(shots, ':');
+		size_t length = end ? (size_t)(end - shots) : strlen(shots);
+
+		if (colon && colon < shots + length && strtol(shots, NULL, 10) == lobby->frames)
+		{
+			size_t name_length = (size_t)(shots + length - (colon + 1));
+
+			if (name_length > 63)
+				name_length = 63;
+			memcpy(halo_screenshot_name, colon + 1, name_length);
+			halo_screenshot_name[name_length] = 0;
+		}
+		shots = end ? end + 1 : NULL;
+	}
 	render_halo2_frame(&lobby->camera, &lobby->statistics);
 	lobby->frames++;
 	/* the menus' clock steps 33 ms a frame (ui_halo2.c) */
@@ -1100,6 +1121,11 @@ boolean main_halo2_run_from_environment(
 		long slot;
 
 		char const *lobby_map = getenv("HALO_H2_NET_LOBBY");
+		char const *net_mode = getenv("HALO_H2_NET");
+
+		/* (HALO_H2_NET=menu: the way to the lobby through the menus, on the main menu's map unless another is named) */
+		if ((!lobby_map || !*lobby_map) && net_mode && !strcmp(net_mode, "menu"))
+			lobby_map = "mainmenu";
 
 		if (lobby_map && *lobby_map ? !main_halo2_wait_in_lobby(lobby_map, &roster) : !network_halo2_wait_for_game(&roster))
 		{

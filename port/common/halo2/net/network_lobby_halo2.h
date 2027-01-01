@@ -73,4 +73,57 @@ int network_halo2_lobby_interrupt_countdown(int32_t seconds);
 was made (the caller plays the error sound outside the countdown) */
 int network_halo2_lobby_start_countdown(void);
 
+/* ---------- the way to the lobby: the squad browser, hosting, joining,
+leaving, and the party's players (the menus' own path, HALO_H2_NET=menu) */
+
+enum
+{
+	NETWORK_HALO2_LOBBY_NAME_LENGTH = 32, /* the description's names (NETWORK_HALO2_PLAYER_NAME_LENGTH) */
+	NETWORK_HALO2_LOBBY_PLAYER_LIMIT = 16, /* K k_session_description_maximum_players */
+};
+
+/* a squad the System Link search found, as the browser shows it (K
+s_session_description's fields) */
+struct network_halo2_lobby_squad
+{
+	uint16_t name[NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	int32_t state; /* K e_session_manager_state */
+	int32_t privacy; /* K e_network_session_privacy */
+	int32_t engine_type;
+	int32_t map_id;
+	int32_t player_count;
+	int32_t teams;
+	uint16_t player_names[NETWORK_HALO2_LOBBY_PLAYER_LIMIT][NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	int16_t player_teams[NETWORK_HALO2_LOBBY_PLAYER_LIMIT];
+	int own; /* this machine's own session (K: the host address is the title address) */
+};
+
+/* K transport_is_started: the network is up */
+int network_halo2_lobby_network_available(void);
+/* K session_search_menu_open (@retail 0x199b33) and session_search_menu_set_running
+(@retail 0x199b5b): the System Link search on, for the browser */
+void network_halo2_lobby_search_open(void);
+/* K session_search_menu_close (@retail 0x199b45) */
+void network_halo2_lobby_search_close(void);
+/* K session_search_menu_next (@retail 0x199b6a): the next result after index
+(NONE: the first), or NONE */
+int32_t network_halo2_lobby_search_next(int32_t index);
+/* K session_search_menu_get_description (@retail 0x199bbf): false without one */
+int network_halo2_lobby_search_get(int32_t index, struct network_halo2_lobby_squad *squad);
+/* K session_search_menu_join (@retail 0x199c47): false if it could not start */
+int network_halo2_lobby_search_join(int32_t index);
+/* K session_lobby_host_new_game (@retail 0x199df9) for System Link: the
+machine hosts a new party; false if it could not */
+int network_halo2_lobby_host_new_game(void);
+/* K session_lobby_leave_both (@retail 0x199e2e), the party's part: a peer
+leaves, a host hands the party over or disbands it */
+void network_halo2_lobby_leave(void);
+/* K session_lobby_set_names (@retail 0x199bef): the signed-in profile's name
+is the machine's player's and the session's (ours: before hosting or joining) */
+void network_halo2_lobby_set_local_name(uint16_t const *name);
+/* the party's players in the roster's order (K network_session_interface_get_player_*):
+the number, and one's name, team (NONE: none) and whether it is this machine's */
+int32_t network_halo2_lobby_player_count(void);
+int network_halo2_lobby_get_player(int32_t index, uint16_t *name, int32_t *team, int *is_local);
+
 #endif

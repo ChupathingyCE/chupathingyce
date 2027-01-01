@@ -689,3 +689,89 @@ def test_the_lobbys_start_begins_the_countdown(tmp_path):
 # the host's presses on controller 0 at drawn frames (33 ms each): A on the
 # lobby's Start button once the peer is in, then A twice during the countdown
 LOBBY_PRESSES = "150:a,200:a,230:a"
+
+
+# The way to the lobby through the menus (HALO_H2_NET=menu), on controller 0
+# at drawn frames: Start on Press Start, A on the profile screen's new
+# profile (Halo0001), down three times to System Link on the main menu and A,
+# A on the System Link sign-in; then on the squad browser the host chooses
+# Create New Game and the peer, once the host's game is listed under it, goes
+# down to it and joins. The host's A on the lobby's Start begins the countdown.
+MENU_PATH_PRESSES = "140:start,180:a,260:down,270:down,280:down,300:a,340:a"
+MENU_HOST_PRESSES = MENU_PATH_PRESSES + ",390:a,660:a"
+MENU_PEER_PRESSES = MENU_PATH_PRESSES + ",540:down,560:a"
+
+
+def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
+    """Both machines go from Press Start through the profile, the main menu,
+    System Link and its sign-in to the squad browser (Kirk's screens, in a
+    window each). The host creates a new game and its lobby opens; the
+    peer's browser lists the host's game, the peer joins it from there and
+    its lobby opens too. The host's Start then counts down and the game
+    starts through the session's modes, every tick the same on both."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file() or not (engine.MAPS / "mainmenu.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    if not halo1_maps().is_dir():
+        pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 29).randrange(20000, 60000, 256)
+    runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
+                            extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_HOST_PRESSES, "HALO_H2_ENGINE_MENU_LOG": "640",
+                                   "HALO_H2_NET_WAIT": "60000"})}
+    runs["peer"] = lab_run(tmp_path / "peer", 2, base, "menu", MODES_PEER_TICKS, window=True,
+                           extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_PEER_PRESSES, "HALO_H2_ENGINE_MENU_LOG": "530",
+                                  "HALO_H2_NET_WAIT": "60000"})
+    texts, report = lab_finish(runs, timeout=200)
+    host, peer = texts["host"], texts["peer"]
+    if "nothing to draw with" in host or "nothing to draw with" in peer:
+        pytest.skip("no device for the menus")
+    assert runs["host"][0].returncode == 0, report
+    path = [
+        "halo2 net: the network is up, no party yet",
+        "halo2 engine: the lobby on d:\\maps_halo2_xbox\\mainmenu.map",
+        "halo2 engine: screen 9 opens in window 1",
+        "halo2 engine: screen 10 opens in window 2",
+        "halo2 engine: profile Halo0001 made and signed in on controller 0",
+        "halo2 engine: screen 6 opens in window 1",
+        "halo2 engine: main menu: system link",
+        "halo2 engine: screen 30 opens in window 1",
+        "halo2 net: the browser's search is on",
+        "halo2 engine: screen 13 opens in window 1",
+    ]
+    missing = in_order(host, path + [
+        "halo2 engine: browser: create a new game",
+        "halo2 net: hosting session",
+        "halo2 net: session manager none -> pre-game",
+        "halo2 engine: screen 14 opens in window 1",
+        "halo2 engine: lobby start: the countdown asked for",
+        "halo2 net: the game starts in 10",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 net: the game starts at tick 0 with 2 machines",
+        "halo2 engine: left the lobby after ",
+        "halo2 engine: lockout loaded",
+    ])
+    assert missing is None, "host: %s\n%s" % (missing, report)
+    missing = in_order(peer, path + [
+        "halo2 engine: browser: join ",
+        "halo2 net: joining the session the browser chose, 1 players",
+        "halo2 engine: screen 14 opens in window 1",
+        "halo2 net: joined session",
+        "halo2 net: the game starts in 10",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
+    ])
+    assert missing is None, "peer: %s\n%s" % (missing, report)
+    # the peer's browser at frame 530: Create New Game, then the host's game under its profile's name
+    assert "halo2 engine: menus at frame 530: screen 13, submenu -1" in peer, report
+    browser = peer[peer.find("halo2 engine: menus at frame 530"):]
+    assert "text Create New Game" in browser and "text Halo0001" in browser, report
+    # the host's lobby at frame 640, before its Start
+    assert "halo2 engine: menus at frame 640: screen 14, submenu -1" in host, report
+    seeds = [re.search(r"halo2 net: the game's seed ([0-9a-f]{8})", text) for text in (host, peer)]
+    assert seeds[0] and seeds[1] and seeds[0].group(1) == seeds[1].group(1), report
+    assert "OUT OF SYNC" not in peer, report
+    hosts, peers = positions(host), positions(peer)
+    assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
+    for tick in range(MODES_HOST_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])

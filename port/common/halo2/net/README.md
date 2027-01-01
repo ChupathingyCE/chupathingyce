@@ -97,6 +97,12 @@ the environment, updates it before each tick and stops it at the end:
   lobby's screen opens once the party is in its lobby, and the game starts
   when a player there chooses Start (scripted with the interface's
   `HALO_H2_ENGINE_MENU_INPUT`). The game's map loads when the game launches;
+- `HALO_H2_NET=menu`: the network comes up with no party, and the menus
+  take the way to the lobby (on mainmenu, unless `HALO_H2_NET_LOBBY` names
+  another map): the squad browser's System Link search, Create New Game
+  (this machine hosts) or a listed game (this machine joins it). A party
+  left from the menus brings the machine back to them, the network still
+  up. The screens reach the session only through `network_lobby_halo2.h`;
 - `HALO_H2_NET_PLAYERS=N`: without the lobby's screen (headless), the lab's
   leader starts the countdown once N machines are in (ours, for tests only).
 
