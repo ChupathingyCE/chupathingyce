@@ -1852,7 +1852,7 @@ static void hs_halo2_thread_run(
 	struct hs_halo2_thread *thread = hs_halo2_thread_get(thread_index);
 	struct hs_script_halo2 *script = NULL;
 	struct main_halo2_current_game *game = main_halo2_current_game();
-	unsigned int stack = xbox_address(&thread->stack);
+	XPTR(struct hs_halo2_frame) stack = xbox_address(&thread->stack);
 
 	hs_halo2_globals.running_thread_index = thread_index;
 	hs_halo2_globals.statistics.thread_runs++;
