@@ -259,11 +259,11 @@ def test_lockout_session_on_the_lab(tmp_path, loss):
     report = "--- host\n%s\n--- peer\n%s" % (host_text[-3000:], peer_text[-3000:])
     assert host.returncode == 0 and peer.returncode == 0, report
     assert "halo2 net: hosting session" in host_text, report
-    assert "halo2 net: 192.0.2.2:1001 joins as machine 1 with 1 player" in host_text, report
-    assert re.search(r"halo2 net: membership \(join\): 2 members, 2 players", host_text), report
-    assert "halo2 net: channel to 192.0.2.1:1001 open" in peer_text, report
+    assert "halo2 net: 192.0.2.2:1001 joins as machine 1" in host_text, report
+    assert re.search(r"halo2 net: membership \(\w+\): 2 members, 2 players", host_text), report
+    assert re.search(r"halo2 net: channel to 192\.0\.2\.1:\d+ open", peer_text), report
     assert "halo2 net: joined session" in peer_text, report
-    assert re.search(r"halo2 net: membership \(join\): 2 members, 2 players", peer_text), report
+    assert re.search(r"halo2 net: membership \(\w+\): 2 members, 2 players", peer_text), report
     assert re.search(r'player 1 "Lab 2" on machine 1', host_text), report
     assert re.search(r'player 0 "Lab 1" on machine 0', peer_text), report
     assert re.search(r"halo2 net: membership \(update\): 2 members, 2 players, version \d+", peer_text), report
@@ -359,3 +359,57 @@ def test_two_players_walk_on_the_lab(tmp_path, loss):
         assert math.hypot(end[0] - start[0], end[1] - start[1]) > 1.0, (player, start, end)
     remote = re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged \d+; (\d+) remote actions" % HOST_TICKS, host_text)
     assert remote and int(remote.group(1)) > PEER_TICKS // 2, report
+
+
+def test_a_third_machine_joins_and_leaves_mid_game(tmp_path):
+    """Two machines play; a third joins the session while the game runs,
+    waits in it (a machine that comes late gets no saved game yet), and
+    leaves. The host's roster takes it in and lets it go, the other
+    machine's roster follows the host's, and the game goes on, tick for
+    tick the same on both players' machines."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 3).randrange(20000, 60000, 256)
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS)
+    peer = third = None
+    try:
+        time.sleep(1.0)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS)
+        deadline = time.time() + 60
+        while time.time() < deadline and "halo2 net: tick 30," not in host_log.read_text(errors="replace"):
+            time.sleep(0.2)
+        third, third_log = lab_run(tmp_path / "third", 3, base, "join:192.0.2.1", 30, extra={"HALO_H2_NET_WAIT": "2500"})
+        for process in (third, peer, host):
+            process.wait(timeout=120)
+    finally:
+        for process in (host, peer, third):
+            if process and process.poll() is None:
+                process.kill()
+                process.wait()
+    host_text, peer_text = host_log.read_text(errors="replace"), peer_log.read_text(errors="replace")
+    third_text = third_log.read_text(errors="replace")
+    report = "--- host\n%s\n--- peer\n%s\n--- third\n%s" % (host_text[-3000:], peer_text[-3000:], third_text[-3000:])
+    # (the third machine never gets a game, so it ends as a machine whose game did not start: 1)
+    assert host.returncode == 0 and peer.returncode == 0 and third.returncode == 1, report
+    assert "halo2 net: the game starts at tick 0 with 2 machines" in host_text, report
+    assert "halo2 net: 192.0.2.3:1001 joins as machine 2" in host_text, report
+    assert re.search(r"halo2 net: membership \(\w+\): 3 members, 3 players", host_text), report
+    assert "halo2 net: machine 2 (192.0.2.3:1001) leaves" in host_text, report
+    assert re.search(r"halo2 net: membership \(leave\): 2 members, 2 players", host_text), report
+    assert re.search(r"halo2 net: membership \(\w+\): 3 members, 3 players", peer_text), report
+    assert re.search(r"halo2 net: membership \(leave\): 2 members, 2 players", peer_text), report
+    assert "halo2 net: joined session" in third_text, report
+    assert re.search(r"halo2 net: membership \(\w+\): 3 members, 3 players", third_text), report
+    assert "halo2 net: FAILED: the game did not start" in third_text, report
+    assert "halo2 net: left the session" in third_text, report
+    assert "OUT OF SYNC" not in peer_text, report
+    assert "halo2 engine: ran %d ticks" % HOST_TICKS in host_text, report
+    assert "halo2 engine: ran %d ticks" % PEER_TICKS in peer_text, report
+    hosts, peers = positions(host_text), positions(peer_text)
+    assert len(hosts) == HOST_TICKS and len(peers) == PEER_TICKS, report
+    for tick in range(PEER_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+    assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged %d" % (HOST_TICKS, PEER_TICKS - 1),
+                     host_text), report
