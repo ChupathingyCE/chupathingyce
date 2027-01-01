@@ -174,18 +174,85 @@ static unsigned long u32(void const *p, unsigned long at)
 	return v;
 }
 
-/* the groups read into copies, with their Xbox root sizes (K: 0x110, 0x2C, 0xEC) */
-static unsigned long const normalized_groups[3] = { 'phmo', 'lsnd', 'char' };
-static unsigned long const normalized_sizes[3] = { 0x110, 0x2C, 0xEC };
+/* the groups read into copies, with their Xbox root sizes (K: 0x110, 0x2C,
+0xEC, 0x188, 0x488, 8); the first three the native core's tables know
+(h2_tag_layout_*), the rest checked against their own spec here */
+static unsigned long const normalized_groups[6] = { 'phmo', 'lsnd', 'char', 'matg', 'hudg', 'sncl' };
+static unsigned long const normalized_sizes[6] = { 0x110, 0x2C, 0xEC, 0x188, 0x488, 0x08 };
 
 static int normalized_group(unsigned long group)
 {
 	int k;
 
-	for (k = 0; k < 3; k++)
+	for (k = 0; k < 6; k++)
 		if (normalized_groups[k] == group)
 			return k;
 	return -1;
+}
+
+/* the others' one named block each: its offset (the same in both roots),
+the elements' sizes and their spans (MCC, Xbox, bytes; up to two) */
+struct block_spec
+{
+	unsigned long group, offset, mcc_size, xbox_size;
+	unsigned long spans[2][3];
+};
+static struct block_spec const block_specs[3] =
+{
+	{ 'matg', 0xC0, 0x2C, 0x24, { { 0x08, 0x00, 0x24 }, { 0, 0, 0 } } },
+	{ 'hudg', 0x420, 0x1C, 0x14, { { 0x00, 0x00, 0x04 }, { 0x0C, 0x04, 0x10 } } },
+	{ 'sncl', 0x00, 0x78, 0x5C, { { 0x00, 0x00, 0x5C }, { 0, 0, 0 } } },
+};
+
+static struct block_spec const *block_spec_of(unsigned long group)
+{
+	int k;
+
+	for (k = 0; k < 3; k++)
+		if (block_specs[k].group == group)
+			return &block_specs[k];
+	return NULL;
+}
+
+/* a copy of one of the others against the core's MCC struct: the root's
+words alike but the block's pointer, the block's count the same, each
+element's spans the same bytes, the copies in the slice */
+static void spec_compare(struct h2_tags *core, struct block_spec const *spec, unsigned char const *mcc,
+	unsigned char const *copy, unsigned long xbox_size, long *words, long *equal, long *pointers_bad,
+	long *element_words, long *element_equal)
+{
+	unsigned long at;
+	long m = 0, e;
+	unsigned char const *elements = h2_tag_block(core, mcc + spec->offset, spec->mcc_size, &m);
+	unsigned char const *copies = xbox_pointer(u32(copy, spec->offset + 4));
+	struct halo2_mcc_placement placement;
+
+	halo2_mcc_placement(&placement);
+	for (at = 0; at + 4 <= xbox_size; at += 4)
+	{
+		if (at == spec->offset + 4)
+			continue;
+		(*words)++;
+		*equal += !memcmp(copy + at, mcc + at, 4);
+	}
+	(*words)++;
+	*equal += (long)u32(copy, spec->offset) == m;
+	if (m && (u32(copy, spec->offset + 4) < placement.slice_address ||
+		u32(copy, spec->offset + 4) - placement.slice_address >= placement.slice_size))
+	{
+		(*pointers_bad)++;
+	}
+	for (e = 0; elements && copies && e < m; e++)
+	{
+		int k;
+
+		for (k = 0; k < 2 && spec->spans[k][2]; k++)
+		{
+			(*element_words)++;
+			*element_equal += !memcmp(copies + e * spec->xbox_size + spec->spans[k][1],
+				elements + e * spec->mcc_size + spec->spans[k][0], spec->spans[k][2]);
+		}
+	}
 }
 
 /* a struct of the copy against the core's MCC one through the core's own
@@ -349,7 +416,11 @@ int main(int argc, char **argv)
 			CHECK("its copy in the slice", instance->address >= placement.slice_address &&
 				instance->address - placement.slice_address < placement.slice_size &&
 				(unsigned long)instance->size >= normalized_sizes[n]);
-			copy_compare(tags, layout, view, data, normalized_sizes[n], 0, &copy_words, &copy_equal, &copy_pointers_bad);
+			if (block_spec_of(group))
+				spec_compare(tags, block_spec_of(group), view, data, normalized_sizes[n], &copy_words, &copy_equal,
+					&copy_pointers_bad, &element_words, &element_equal);
+			else
+				copy_compare(tags, layout, view, data, normalized_sizes[n], 0, &copy_words, &copy_equal, &copy_pointers_bad);
 			if (group == 'phmo')
 				elements_compare(tags, layout, view, data, &element_words, &element_equal);
 			continue;
@@ -468,11 +539,34 @@ int main(int argc, char **argv)
 				unsigned long k;
 				struct h2_tag_layout const *layout = h2_tag_layout_root(tags, group);
 
+				struct block_spec const *spec = block_spec_of(group);
+
+				if (spec)
+				{
+					long xn = 0, e;
+					unsigned char const *xelements = h2_tag_block(xbox, xdata + spec->offset, spec->xbox_size, &xn);
+					unsigned char const *copies = xbox_pointer(u32(data, spec->offset + 4));
+
+					xbox_counts++;
+					xbox_counts_equal += (long)u32(data, spec->offset) == xn;
+					for (e = 0; xelements && copies && xn == (long)u32(data, spec->offset) && e < xn; e++)
+					{
+						for (k = 0; k + 4 <= spec->xbox_size; k += 4)
+						{
+							unsigned long xv = u32(xelements + e * spec->xbox_size, k);
+
+							if (xv >= 0x80061000UL && xv < 0x84000000UL)
+								continue;
+							xbox_words++;
+							xbox_equal += u32(copies + e * spec->xbox_size, k) == xv;
+						}
+					}
+				}
 				for (k = 0; k + 4 <= normalized_sizes[n]; k += 4)
 				{
 					unsigned long xv = u32(xdata, k);
 					boolean pointer = xv >= 0x80061000UL && xv < 0x84000000UL;
-					boolean block = layout && h2_tag_layout_block(layout, k) != NULL;
+					boolean block = (layout && h2_tag_layout_block(layout, k) != NULL) || (spec && k == spec->offset);
 
 					if (block)
 					{

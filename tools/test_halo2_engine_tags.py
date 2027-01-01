@@ -309,7 +309,7 @@ def binary(tmp_path_factory):
             rewrite(path, copy / path.relative_to(ROOT))
     for folder in (NATIVE, AREA):
         for path in sorted(folder.iterdir()):
-            if path.suffix in (".c", ".h"):
+            if path.suffix in (".c", ".h", ".inc"):
                 rewrite(path, copy / path.relative_to(ROOT))
     for name in ("cache_files_halo2.c", "cache_files_halo2.h"):
         rewrite(CACHE / name, copy / "source/cache" / name)

@@ -68,6 +68,7 @@ struct h2x_group
 #define H2X_STRUCT_SPANS(mcc_size, xb_size, spans) { mcc_size, xb_size, spans, H2X_COUNT(spans), NULL, 0 }
 
 #include "../../../linux/game/halo2/h2_xbox_tags.inc"
+#include "halo2_mcc_layouts.inc"
 
 /* ---------- constants */
 
@@ -109,6 +110,11 @@ static struct h2x_struct const *layout_root(
 	{
 		if (h2x_groups[g].group_tag == group_tag)
 			return h2x_groups[g].root;
+	}
+	for (g = 0; g < H2X_COUNT(halo2_mcc_groups); g++)
+	{
+		if (halo2_mcc_groups[g].group_tag == group_tag)
+			return halo2_mcc_groups[g].root;
 	}
 	return NULL;
 }
@@ -227,6 +233,24 @@ boolean halo2_mcc_layout_differs(
 	unsigned long group_tag)
 {
 	return layout_root(group_tag) != NULL;
+}
+
+char const *halo2_mcc_layout_pending(
+	unsigned long group_tag,
+	char const **slice)
+{
+	short g;
+
+	for (g = 0; g < H2X_COUNT(halo2_mcc_pending_groups); g++)
+	{
+		if (halo2_mcc_pending_groups[g].group_tag == group_tag)
+		{
+			if (slice)
+				*slice = halo2_mcc_pending_groups[g].slice;
+			return halo2_mcc_pending_groups[g].what;
+		}
+	}
+	return NULL;
 }
 
 unsigned long halo2_mcc_layout_size(

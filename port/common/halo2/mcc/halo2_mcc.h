@@ -16,7 +16,8 @@ An MCC map is read as MCC keeps it, never rebuilt into an Xbox map file:
   MCC-owned slice at the Xbox's tag memory (0x80061000), as Halo 1's
   mcc_runtime does for its maps: the tags header, the group table, one
   16-byte instance per tag whose address is the tag's own in the window;
-- the few groups MCC lays out differently (phmo, lsnd, char) are read field
+- the groups MCC lays out differently (phmo, lsnd, char, matg, hudg, sncl;
+  README.md lists the rest found) are read field
   by field into Xbox-shaped copies in the slice (halo2_mcc_layouts.c), and
   their instances point at the copies. Blocks whose elements are laid out
   alike keep pointing into MCC's own data.
@@ -123,6 +124,11 @@ boolean halo2_mcc_resource_read(unsigned long reference, void *out, unsigned lon
 
 /* whether a group is one MCC lays out differently (read into copies) */
 boolean halo2_mcc_layout_differs(unsigned long group_tag);
+
+/* a group found laid out differently whose copy isn't made yet: what
+differs, and the slice that will read it (*slice); NULL: none. Until then
+its tags read as MCC has them */
+char const *halo2_mcc_layout_pending(unsigned long group_tag, char const **slice);
 
 /* the bytes the Xbox-shaped copy of a tag of group_tag at mcc_address
 needs (0: it can't be read: a block outside the window, too deep) */
