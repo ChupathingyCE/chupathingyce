@@ -44,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_engine_items_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "game/players_halo2.h"
+#include "items/weapons_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -723,6 +724,7 @@ void main_halo2_game_tick(
 	physlib_halo2_world_step();
 	objects_halo2_update_after_physics();
 	objects_halo2_finish_tick();
+	players_halo2_late_update();
 	cinematics_halo2_tick_update();
 	main_halo2_time->game_time++;
 }
@@ -907,6 +909,43 @@ static unsigned long main_halo2_state_hash(
 	return hash;
 }
 
+/* the actions carry over the network as the Xbox's bytes */
+typedef char main_halo2_action_size_check[sizeof(struct player_action_halo2) == sizeof(struct simulation_halo2_player_action) &&
+	sizeof(struct simulation_halo2_player_action) == PLAYER_ACTION_HALO2_SIZE ? 1 : -1];
+typedef char main_halo2_machine_size_check[sizeof(struct network_halo2_machine_address) == 6 ? 1 : -1];
+
+/* (the host's) a remote player's action for the tick (network_halo2.h) */
+static boolean main_halo2_remote_action(
+	unsigned char const machine[6],
+	short machine_user_index,
+	struct player_action_halo2 *action)
+{
+	return network_halo2_remote_action((struct network_halo2_machine_address const *)machine, machine_user_index,
+		(int32_t)main_halo2_time->game_time, main_halo2_time->seconds_per_tick, (struct simulation_halo2_player_action *)action) != 0;
+}
+
+/* (ours, for the network's log) each player's unit's position */
+static void main_halo2_player_positions(
+	char *text,
+	size_t size)
+{
+	size_t length = 0;
+	long index;
+
+	text[0] = 0;
+	for (index = players_halo2_next_index(NONE); index != NONE; index = players_halo2_next_index(index))
+	{
+		struct player_halo2 const *player = player_halo2_get(index);
+		struct object_halo2 const *object;
+
+		if (!player || player->unit_index == NONE || !(object = object_halo2_get(player->unit_index)))
+			continue;
+		if (length < size)
+			length += (size_t)snprintf(text + length, size - length, " %ld at %.4f %.4f %.4f", index & 0xFFFF, object->position.x,
+				object->position.y, object->position.z);
+	}
+}
+
 /* (ours) the native engine headless, from the program's start */
 boolean main_halo2_run_from_environment(
 	int *result)
@@ -968,6 +1007,42 @@ boolean main_halo2_run_from_environment(
 		else if (type == 2)
 			options.game_mode = _main_halo2_game_mode_main_menu;
 	}
+	/* (HALO_H2_NET=host or join:<address>: Halo 2's System Link session
+	beside the game, the ticks in real time; network_halo2.h. The game's
+	machines and players come from the session, before the map loads) */
+	networked = network_halo2_start_from_environment() != 0;
+	if (networked)
+	{
+		static struct network_halo2_game_roster roster;
+		static struct session_player_halo2 records[PLAYERS_HALO2_LIMIT];
+		long slot;
+
+		if (!network_halo2_wait_for_game(&roster))
+		{
+			network_halo2_stop();
+			main_halo2_title_leave();
+			return TRUE;
+		}
+		memset(records, 0, sizeof(records));
+		for (slot = 0; slot < PLAYERS_HALO2_LIMIT; slot++)
+		{
+			struct network_halo2_game_player const *entry = &roster.players[slot];
+
+			if (!entry->active)
+				continue;
+			/* K session_player_table_build_entry (@retail 0x6e910): the record from the session's player */
+			records[slot].active = TRUE;
+			records[slot].machine_user_index = entry->machine_user_index;
+			records[slot].controller = entry->controller;
+			memcpy(records[slot].machine, entry->machine.bytes, sizeof(records[slot].machine));
+			memcpy(records[slot].id, &entry->id, sizeof(records[slot].id));
+			memcpy(records[slot].name, &entry->properties, sizeof(entry->properties));
+		}
+		players_halo2_options_set_players(&options, roster.machine_mask, (unsigned char const (*)[6])roster.machines,
+			roster.local_machine.bytes, records);
+		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
+	}
+	else
 	/* (the lobby's one local player, K game_add_players_from_options's
 	record; HALO_H2_ENGINE_INPUT names its scripted controls) */
 	{
@@ -1040,13 +1115,18 @@ boolean main_halo2_run_from_environment(
 		main_halo2_visibility_cameras(getenv("HALO_H2_ENGINE_VISIBILITY_CAMERAS"));
 	{
 		char const *frames_text = getenv("HALO_H2_ENGINE_FRAMES");
+		/* (HALO_H2_ENGINE_TICKS_FIRST: that many of the ticks run before the
+		frames, so the players have spawned for the HUD) */
+		char const *first_text = getenv("HALO_H2_ENGINE_TICKS_FIRST");
+		long first_ticks = first_text && *first_text ? strtol(first_text, NULL, 10) : 0;
 
 		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
+		{
+			for (; first_ticks > 0 && ticks > 0; first_ticks--, ticks--)
+				main_halo2_game_tick();
 			main_halo2_render_frames(strtol(frames_text, NULL, 10));
+		}
 	}
-	/* (HALO_H2_NET=host or join:<address>: Halo 2's System Link session
-	beside the game, the ticks in real time; network_halo2.h) */
-	networked = network_halo2_start_from_environment() != 0;
 	/* (HALO_H2_ENGINE_SOUND_IMPULSE=<tag name>@<tick>: that sound played
 	once, with no object, as a script's sound_impulse_start calls it) */
 	{
@@ -1090,18 +1170,52 @@ boolean main_halo2_run_from_environment(
 		first (a client runs it when it comes) */
 		if (networked)
 		{
+			static struct simulation_halo2_block block;
+			struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
+			struct player_action_halo2 local_actions[PLAYERS_HALO2_LOCAL_LIMIT];
+			unsigned long player_mask = 0, user_mask = 0;
+
 			network_halo2_update();
-			if (!network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(), NULL))
+			/* the players' actions: the host's for every player (its own and the last each machine sent), a
+			client's for its own users, to send; both run the host's */
+			players_halo2_input_update();
+			if (network_halo2_synchronous_client())
+				user_mask = players_halo2_local_user_actions(local_actions);
+			else
+			{
+				long index;
+
+				player_mask = players_halo2_collect_actions(actions, main_halo2_remote_action);
+				/* K simulation_controller_set_action: the host's own players' actions as precise as the sent ones */
+				for (index = players_halo2_next_index(NONE); index != NONE; index = players_halo2_next_index(index))
+					if (player_halo2_get(index)->user_index != NONE && ((player_mask >> (index & 0xFFFF)) & 1))
+						simulation_halo2_player_action_quantize((struct simulation_halo2_player_action *)&actions[index & 0xFFFF]);
+			}
+			if (!network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(),
+					(uint32_t)player_mask, (struct simulation_halo2_player_action const *)actions, (uint32_t)user_mask,
+					(struct simulation_halo2_player_action const *)local_actions, &block))
+			{
 				break;
+			}
+			if (block.has_machine_changes)
+				players_halo2_set_ready_machines(block.machine_list.mask, (unsigned char const (*)[6])block.machine_list.machines);
+			players_halo2_use_actions(block.player_mask, (struct player_action_halo2 const *)block.actions);
 		}
 		if (tick == impulse_tick && impulse_tag != NONE)
 			sound_halo2_impulse_play(impulse_tag, NONE, 1.0f, 0.0f, 0.0f, NONE);
 		if (tick == loop_tick && loop_tag != NONE)
 			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
+		if (tick == 1 && getenv("HALO_H2_ENGINE_TARGET"))
+			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
 		main_halo2_game_tick();
 		if (networked)
-			main_halo2_log("halo2 net: tick %ld, game time %ld, state %08lx", tick, main_halo2_time->game_time,
-				main_halo2_state_hash());
+		{
+			char positions[512];
+
+			main_halo2_player_positions(positions, sizeof(positions));
+			main_halo2_log("halo2 net: tick %ld, game time %ld, state %08lx, players%s", tick, main_halo2_time->game_time,
+				main_halo2_state_hash(), positions);
+		}
 		if (networked && !sound && !network_halo2_synchronous_client())
 		{
 			long milliseconds = 1000 / (main_halo2_time->ticks_per_second > 0 ? main_halo2_time->ticks_per_second : 30);
@@ -1157,6 +1271,8 @@ boolean main_halo2_run_from_environment(
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
 		main_halo2_log_items("end");
 	players_halo2_describe("end", main_halo2_log);
+	weapons_halo2_describe("end", main_halo2_log);
+	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,

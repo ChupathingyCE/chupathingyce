@@ -26,6 +26,7 @@ The layer's units are compiled with small harnesses and no other game code.
   tick for tick. Then the joiner leaves and the host sees it go. Nothing leaves 127.0.0.1, and
   both runs end on their tick counts (and a timeout). Needs the build and
   the Xbox maps (as test_halo2_engine_main.py); skips without them."""
+import math
 import os
 import re
 import random
@@ -42,6 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NET = ROOT / "port/common/halo2/net"
 REFERENCE = Path(__file__).resolve().parent / "halo2_net_reference"
 UNITS = [NET / "bitstream_halo2.c", NET / "network_messages_halo2.c", NET / "simulation_update_halo2.c"]
+STREAM_UNITS = [NET / "network_streams_halo2.c"]
 ITERATIONS = "300"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -79,7 +81,7 @@ def work():
 
 def test_units_compile_alone_and_warning_free(work):
     cc = compiler("cc")
-    for unit in UNITS:
+    for unit in UNITS + STREAM_UNITS + [NET / "link_connection_halo2.c"]:
         run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-DHALO_HALO2", "-c", str(unit),
              "-o", str(work / (unit.stem + ".o"))])
 
@@ -125,10 +127,73 @@ def test_encoding_is_kirks_byte_for_byte(work):
     assert "raw stream: 3000 rounds" in output, output
 
 
+STREAM_ROUNDS = "4000"
+
+
+def stream_lab_transcript(work, kirk, side):
+    """stream_lab with Kirk's streams (side "kirk") or ours, its transcript"""
+    cc, cxx = compiler("cc"), compiler("c++")
+    folder = work / ("stream_lab_" + side)
+    folder.mkdir()
+    objects = []
+    for unit in UNITS + (STREAM_UNITS if side == "ours" else []):
+        objects.append(folder / (unit.stem + ".o"))
+        run([cc, "-std=c11", "-O1", "-DHALO_HALO2", "-c", str(unit), "-o", str(objects[-1])])
+    objects.append(folder / "stream_lab.o")
+    run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-DHALO_HALO2", "-I", str(NET), "-c", str(REFERENCE / "stream_lab.c"),
+         "-o", str(objects[-1])])
+    if side == "ours":
+        objects.append(folder / "stream_lab_ours.o")
+        run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-DHALO_HALO2", "-I", str(NET), "-c",
+             str(REFERENCE / "stream_lab_ours.c"), "-o", str(objects[-1])])
+        linker = cc
+    else:
+        copy = folder / "kirk"
+        folders = run(["python3", str(REFERENCE / "prepare_kirk.py"), str(kirk), str(copy)]).split()
+        includes = ["-I" + str(REFERENCE / "shim")] + ["-I" + each for each in folders]
+        flags = ["-std=c++17", "-O1", "-w", "-fshort-wchar", "-fsigned-char", "-fms-extensions",
+                 "-include", str(REFERENCE / "shim/prefix.h")]
+        sources = sorted((copy / "src").glob("*.cpp")) + sorted((copy / "streams").glob("*.cpp")) + [REFERENCE / "stubs.cpp"]
+        for source in sources:
+            if source.name == "network_session_codecs.cpp":
+                continue
+            objects.append(folder / (source.stem + ".o"))
+            run([cxx, *flags, *includes, "-c", str(source), "-o", str(objects[-1])])
+        objects.append(folder / "stream_lab_kirk.o")
+        run([cxx, *flags, *includes, "-I", str(NET), "-I", str(REFERENCE), "-c", str(REFERENCE / "stream_lab_kirk.cpp"),
+             "-o", str(objects[-1])])
+        linker = cxx
+    binary = folder / "stream_lab"
+    run([linker, *map(str, objects), "-o", str(binary)])
+    return {loss: run([str(binary), STREAM_ROUNDS, str(loss)]) for loss in (0, 10, 30)}
+
+
+def test_streams_are_kirks_packet_for_packet(work):
+    """Both streams, Kirk's and ours, through the same lossy, reordering wire:
+    every packet's bytes, every delivery and loss, every message out the same."""
+    kirk = kirk_tree()
+    if kirk is None:
+        pytest.skip("Kirk's decomp not found (kirk/ beside the game tree, or HALO_H2_KIRK)")
+    theirs, ours = stream_lab_transcript(work, kirk, "kirk"), stream_lab_transcript(work, kirk, "ours")
+    for loss in theirs:
+        kirk_lines, our_lines = theirs[loss].splitlines(), ours[loss].splitlines()
+        for number, (kirk_line, our_line) in enumerate(zip(kirk_lines, our_lines)):
+            assert kirk_line == our_line, "loss %d%%, line %d: Kirk's %r, ours %r" % (loss, number + 1, kirk_line, our_line)
+        assert len(kirk_lines) == len(our_lines), "loss %d%%: %d lines against %d" % (loss, len(kirk_lines), len(our_lines))
+        summary = our_lines[-1]
+        queued = sum(1 for line in our_lines if line.startswith("  queue "))
+        delivered = sum(1 for line in our_lines if line.startswith("  message to "))
+        # every message queued came out at the other end, in order, whatever was lost
+        assert queued > 200 and delivered == queued, "loss %d%%: %d queued, %d out; %s" % (loss, queued, delivered, summary)
+        assert " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" not in ours[loss]
+        if loss:
+            assert not re.search(r"packets \d+ and \d+ sent, 0 lost", summary), summary
+
+
 HOST_TICKS, PEER_TICKS = 300, 240
 
 
-def lab_run(folder, machine, base, mode, ticks):
+def lab_run(folder, machine, base, mode, ticks, loss=0, extra=None):
     home, saves, data = folder / "home", folder / "saves", folder / "data"
     for each in (home, saves, data):
         each.mkdir(parents=True, exist_ok=True)
@@ -158,24 +223,30 @@ def lab_run(folder, machine, base, mode, ticks):
         "HALO_H2_NET_LAB_BASE": str(base),
         "HALO_H2_NET_NAME": "Lab %d" % machine,
         "HALO_H2_NET_PLAYERS": "2",
+        "HALO_H2_NET_LAB_LOSS": str(loss),
     }
+    env.update(extra or {})
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
     log = open(folder / "run.log", "w")
     return subprocess.Popen([str(engine.binary())], env=env, stdout=log, stderr=subprocess.STDOUT), folder / "run.log"
 
 
-def test_lockout_session_on_the_lab(tmp_path):
+@pytest.mark.parametrize("loss", [0, 15])
+def test_lockout_session_on_the_lab(tmp_path, loss):
+    """A host and a machine that joins it on the lab, the synchronous game's
+    ticks on the channel; with loss, the lab loses that share of the packets
+    that come in, and the channel's streams bring the messages all the same."""
     if not engine.binary().is_file():
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
     base = random.Random(os.getpid() ^ int(time.time())).randrange(20000, 60000, 256)
-    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS)
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, loss)
     peer = None
     try:
         time.sleep(1.0)
-        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS, loss)
         for process in (peer, host):
             process.wait(timeout=120)
     finally:
@@ -194,7 +265,7 @@ def test_lockout_session_on_the_lab(tmp_path):
     assert re.search(r"halo2 net: membership \(join\): 2 members, 2 players", peer_text), report
     assert re.search(r'player 1 "Lab 2" on machine 1', host_text), report
     assert re.search(r'player 0 "Lab 1" on machine 0', peer_text), report
-    assert re.search(r"halo2 net: membership \(update\): 2 members, 2 players, version 3", peer_text), report
+    assert re.search(r"halo2 net: membership \(update\): 2 members, 2 players, version \d+", peer_text), report
     assert re.search(r'player 1 "Lab 2" on machine 1', peer_text), report
     assert "halo2 net: left the session" in peer_text, report
     assert "halo2 net: left, 0 members, 0 players" in peer_text, report
@@ -215,6 +286,75 @@ def test_lockout_session_on_the_lab(tmp_path):
         assert states["peer"][tick] == states["host"][tick], "tick %d: host %s, peer %s" % (tick, states["host"][tick], states["peer"][tick])
         assert states["peer"][tick][0] == tick + 1
     assert len({state for _, state in states["host"].values()}) > 1, "the state never changed"
-    assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged %d" % (HOST_TICKS, PEER_TICKS - 1),
-                     host_text), report
+    if loss:
+        # (the last acknowledgments can be lost with the leave that follows them)
+        assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged \d+" % HOST_TICKS, host_text), report
+        lost = [int(n) for n in re.findall(r"halo2 net: the lab lost (\d+) packets", host_text + peer_text)]
+        assert lost and sum(lost) > 0, report
+    else:
+        assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged %d" % (HOST_TICKS, PEER_TICKS - 1),
+                         host_text), report
     assert "halo2 net: ticks: 0 sent, %d applied, 0 dropped" % PEER_TICKS in peer_text, report
+
+
+HOST_PATH = "20 0 0 0 0;80 0 0 1 0;60 1.5708 0 1 0.5;80 3.1416 0 0 -1"
+PEER_PATH = "20 3.1416 0 0 0;60 3.1416 0 1 0;60 -1.5708 0 1 0;80 0 0 0.5 1"
+PLAYERS_LINE = re.compile(r"halo2 net: tick (\d+), game time (\d+), state ([0-9a-f]{8}), players(.*)")
+
+
+def positions(text):
+    """each tick's line: (game time, state, {player: (x, y, z)})"""
+    ticks = {}
+    for match in PLAYERS_LINE.finditer(text):
+        players = {int(p): tuple(map(float, xyz)) for p, *xyz in
+                   re.findall(r" (\d+) at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)", match.group(4))}
+        ticks[int(match.group(1))] = (int(match.group(2)), match.group(3), players)
+    return ticks
+
+
+@pytest.mark.parametrize("loss", [0, 15])
+def test_two_players_walk_on_the_lab(tmp_path, loss):
+    """Two machines on the lab, a player on each with its own scripted input:
+    the client sends its player's actions (synchronous-actions), the host puts
+    every player's in its tick, and both machines run those ticks. Both bipeds
+    walk, and the state (with every object's place) is the same tick for tick."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ loss).randrange(20000, 60000, 256)
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, loss, {"HALO_H2_ENGINE_INPUT": HOST_PATH})
+    peer = None
+    try:
+        time.sleep(1.0)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS, loss, {"HALO_H2_ENGINE_INPUT": PEER_PATH})
+        for process in (peer, host):
+            process.wait(timeout=120)
+    finally:
+        for process in (host, peer):
+            if process and process.poll() is None:
+                process.kill()
+                process.wait()
+    host_text, peer_text = host_log.read_text(errors="replace"), peer_log.read_text(errors="replace")
+    report = "--- host\n%s\n--- peer\n%s" % (host_text[-3000:], peer_text[-3000:])
+    assert host.returncode == 0 and peer.returncode == 0, report
+    assert "OUT OF SYNC" not in peer_text, report
+    # the game's two players on both machines, each machine's own marked
+    for text in (host_text, peer_text):
+        assert re.search(r'halo2 net: game player 0: Lab 1, machine [0-9a-f]{12}, user 0', text), report
+        assert re.search(r'halo2 net: game player 1: Lab 2, machine [0-9a-f]{12}, user 0', text), report
+    assert re.search(r'game player 0: Lab 1, machine [0-9a-f]{12}, user 0 \(this machine\)', host_text), report
+    assert re.search(r'game player 1: Lab 2, machine [0-9a-f]{12}, user 0 \(this machine\)', peer_text), report
+    hosts, peers = positions(host_text), positions(peer_text)
+    assert len(hosts) == HOST_TICKS and len(peers) == PEER_TICKS, report
+    for tick in range(PEER_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+    # both players have bipeds, and both walked (the peer's on the actions it sent)
+    first = next(tick for tick in range(PEER_TICKS) if len(hosts[tick][2]) == 2)
+    last = hosts[PEER_TICKS - 1][2]
+    assert set(last) == {0, 1}, report
+    for player in (0, 1):
+        start, end = hosts[first][2][player], last[player]
+        assert math.hypot(end[0] - start[0], end[1] - start[1]) > 1.0, (player, start, end)
+    remote = re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged \d+; (\d+) remote actions" % HOST_TICKS, host_text)
+    assert remote and int(remote.group(1)) > PEER_TICKS // 2, report

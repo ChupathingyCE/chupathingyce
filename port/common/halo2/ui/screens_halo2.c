@@ -1,0 +1,2517 @@
+/*
+SCREENS_HALO2.C
+
+Halo 2's menu screens, the retail set (halo2_ui.h): the window manager, its
+windows and their screens, the widgets a screen builds from its definition
+in the interface tags (pictures, labels, buttons, lists and their rows),
+their animations, input and drawing. A screen's code supplies its buttons
+or list; the definition supplies the text and the artwork (K
+menus_and_screens/README.md).
+
+On the main menu map the window manager opens the menu background (screen
+5) and Press Start (screen 9). Pressing A or Start on it opens the profile
+screen (10) in the submenu window, as K's press start screen does with
+nobody signed in.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors):
+K/src/menus_and_screens/window_manager.cpp (window_manager_update @retail
+0x1479c3, window_manager_render @retail 0x147af1,
+window_manager_open_initial_screen @retail 0x1483c3,
+window_manager_focused_screen_id @retail 0x147f4f,
+ui_definition_find_screen_tag @retail 0x148098,
+window_manager_update_depth_range @retail 0x147f1e),
+K/src/menus_and_screens/window_channels.cpp (c_channel_window::update
+@retail 0x234ebc, render @retail 0x234f8c, set_next @retail 0x23519d, the
+menu background window @retail 0x234ccd and 0x234dd1,
+channel_window_dispatch_event @retail 0x23515d,
+channel_window_can_accept_input @retail 0x235246,
+screen_collect_visible_widgets @retail 0x23566a,
+screen_compare_widget_depth @retail 0x2356d8, channel_window_draw_screen
+@retail 0x2353a5), K/src/menus_and_screens/ui_widgets.cpp
+(c_ui_widget::update @retail 0x22e3cd, build_animation @retail 0x22e65e,
+set_animation @retail 0x22e89c, start_animation @retail 0x22e957,
+can_render @retail 0x22e3b4, widget_project_bounds @retail 0x22ea81,
+widget_text_draw @retail 0x22cd48, c_label_widget_base::render @retail
+0x2538f5), K/src/menus_and_screens/screen_widget_builder.cpp (c_ui_screen::build
+@retail 0x22f8df, screen_build_current_pane @retail 0x22f6ca,
+screen_build_pane_widgets @retail 0x22fc08, screen_add_widget_set @retail
+0x22facd, screen_initialize_title @retail 0x22fda6,
+screen_initialize_subtitle @retail 0x22ff53),
+K/src/menus_and_screens/screen_widget_core.cpp (screen_get_string @retail
+0x230134, screen_has_underlying_window @retail 0x23029a, screen_get_fade @retail 0x230374, c_screen_with_menu::load),
+K/src/menus_and_screens/widget_buttons_and_text.cpp
+(widget_text_apply_definition @retail 0x253765,
+widget_button_apply_definition @retail 0x253cff, c_menu_push_button::render
+@retail 0x253ea8, on_event @retail 0x2540e8),
+K/src/menus_and_screens/widget_groups.cpp (c_ui_image::c_ui_image,
+widget_group_build_children, widget_group_add_text, widget_get_child_bounds
+@retail 0x2bafa4), K/src/menus_and_screens/settings_and_options_screens.cpp
+(c_ui_image::render @retail 0x2b0540, bitmap_widget_draw_bitmap @retail
+0x2b0565, the menu background screen @retail 0x2b7289),
+K/src/menus_and_screens/list_widget_navigation.cpp (list_layout_items
+@retail 0x24bc12), K/src/menus_and_screens/ui_drawing_and_resources.cpp
+(ui_project_point @retail 0x2360c3, ui_project_rectangle @retail 0x23618e,
+ui_draw_sprite @retail 0x235e5e, ui_draw_scrolling_bitmap @retail 0x235f31,
+ui_definition_get_string @retail 0x23620d), K/src/menus_and_screens/ui_definition.cpp
+(ui_shared_globals_get @retail 0x1482e8, ui_definition_get @retail 0x148350,
+ui_definition_get_skin @retail 0x14837a),
+K/src/menus_and_screens/ui_definition_lookups.cpp
+(ui_definition_get_subtitle_text), K/src/menus_and_screens/start_prompt_screen.cpp
+(the press start screen @retail 0x22f11e to 0x22f3b5),
+K/src/menus_and_screens/profile_mode_screen.cpp and profile_select_screen.cpp
+(the profile screen and its new profile row, bind_item_row @retail
+0x24a09b), K/src/players/player_slot_state.cpp
+(player_slot_open_profile_screen @retail 0x1905bf).
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "cseries.h"
+
+#ifdef HALO_HALO2
+
+#include "cseries_windows.h"
+#include "math/real_math.h"
+#include <stddef.h>
+#include "tag_files/tag_groups.h"
+#include "../definitions/definitions_halo2.h"
+#include "../render/render_definitions_halo2.h"
+#include "../render/halo2_render.h"
+#include "cache/cache_files_halo2.h"
+#include "halo2_ui.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---------- constants */
+
+#define SCREENS_HALO2_BITMAP_GROUP_TAG 0x6269746DUL /* 'bitm' */
+#define SCREENS_HALO2_SKIN_GROUP_TAG LIST_SKIN_HALO2_GROUP_TAG
+
+enum
+{
+	/* K e_ui_widget_type (screen_widgets.h) */
+	_ui_widget_halo2_screen = 0,
+	_ui_widget_halo2_list,
+	_ui_widget_halo2_list_row,
+	_ui_widget_halo2_button,
+	_ui_widget_halo2_tab_bar = 5,
+	_ui_widget_halo2_label,
+	_ui_widget_halo2_model,
+	_ui_widget_halo2_image,
+	_ui_widget_halo2_emblem,
+	_ui_widget_halo2_group,
+
+	/* K e_widget_animation_kind */
+	_widget_animation_halo2_open = 0,
+	_widget_animation_halo2_open_on_return,
+	_widget_animation_halo2_close_on_return,
+	_widget_animation_halo2_close,
+	_widget_animation_halo2_idle,
+
+	/* K s_ui_transition_state::kind_flags */
+	_animation_halo2_opening_bit = 0,
+	_animation_halo2_closing_bit,
+	_animation_halo2_idle_bit,
+	_animation_halo2_paused_bit,
+
+	/* K e_animation_loop */
+	_animation_loop_halo2_none = 0,
+	_animation_loop_halo2_repeat,
+	_animation_loop_halo2_back_once,
+	_animation_loop_halo2_back_and_forth,
+
+	/* K the idle playback of s_widget_animation_definition */
+	_idle_playback_halo2_once = 0,
+	_idle_playback_halo2_back_and_forth,
+	_idle_playback_halo2_repeat,
+	_idle_playback_halo2_once_3,
+
+	/* K e_list_row_animation */
+	_list_item_halo2_gets_focus = 0,
+	_list_item_halo2_loses_focus,
+	_list_item_halo2_without_focus,
+
+	/* K c_ui_text_base::flags */
+	UI_TEXT_HALO2_PULSES_FLAG = 1 << 0,
+	UI_TEXT_HALO2_UPPER_CASE_FLAG = 1 << 1,
+	UI_TEXT_HALO2_NO_SHADOW_FLAG = 1 << 2,
+
+	/* K e_menu_background state */
+	_menu_background_halo2_hidden = 0,
+	_menu_background_halo2_fades_out,
+	_menu_background_halo2_fades_in,
+	_menu_background_halo2_shown,
+
+	/* (ours) which screen's code a screen runs */
+	_screen_kind_halo2_plain = 0,
+	_screen_kind_halo2_background,
+	_screen_kind_halo2_press_start,
+	_screen_kind_halo2_profile_mode,
+
+	/* K screen_ids.h */
+	_screen_halo2_profile_mode = 0xA,
+	_screen_halo2_level_select = 0xB,
+	_screen_halo2_options_menu = 0x13,
+	_screen_halo2_signin = 0x1E,
+	_screen_halo2_xbox_live_menu = 0xBA,
+
+	/* K the windows the menus draw in, back to front (window_manager_render) */
+	_ui_window_halo2_background = 0,
+	_ui_window_halo2_menu,
+	_ui_window_halo2_submenu,
+	NUMBER_OF_UI_WINDOWS_HALO2,
+
+	/* (ours) the pools: K's user interface heap holds as many as fit */
+	UI_WIDGET_HALO2_LIMIT = 512,
+	UI_SCREEN_HALO2_LIMIT = 8,
+	/* K k_ui_text_capacity */
+	UI_TEXT_HALO2_CAPACITY = 0x100,
+	/* K k_drawn_widget_limit */
+	UI_DRAWN_WIDGET_HALO2_LIMIT = 256,
+	/* K k_ui_default_label_font, k_interface_default_font */
+	UI_DEFAULT_LABEL_FONT_HALO2 = 1,
+	UI_INTERFACE_DEFAULT_FONT_HALO2 = 0,
+	/* K k_default_cursor_character, k_default_typing_delay (ui_widgets.cpp) */
+	UI_DEFAULT_TYPING_DELAY_HALO2 = 30,
+	/* K screen_widget_builder.cpp */
+	UI_FRONT_LAYER_HALO2 = 0x7FFF,
+	UI_SCREEN_LABEL_HALF_WIDTH_HALO2 = 100,
+	UI_DEFAULT_TITLE_TOP_HALO2 = 100,
+	UI_DEFAULT_TITLE_BOTTOM_HALO2 = 80,
+	UI_DEFAULT_SUBTITLE_TOP_HALO2 = -100,
+	UI_DEFAULT_SUBTITLE_BOTTOM_HALO2 = -120,
+	/* K ui_get_split_screen_offset: the Xbox's screen */
+	UI_HALF_SCREEN_WIDTH_HALO2 = 320,
+	UI_HALF_SCREEN_HEIGHT_HALO2 = 240,
+	/* K k_menu_background_transition_milliseconds */
+	UI_MENU_BACKGROUND_TRANSITION_HALO2 = 250,
+	/* K window_manager_render: black, then a fade, after the map loads */
+	UI_OPENING_BLACK_END_HALO2 = 3000,
+	UI_OPENING_FADE_END_HALO2 = 4000,
+	/* K k_profile_mode_row_count */
+	UI_PROFILE_MODE_ROW_COUNT_HALO2 = 4,
+	/* K profile_select_screen.cpp _text_new_profile */
+	UI_TEXT_NEW_PROFILE_HALO2 = 0x12000195,
+	/* K user_interface_text_parser.h _text_token_build_number */
+	UI_TEXT_TOKEN_BUILD_NUMBER_HALO2 = 0xE415,
+	/* K ui_definition_lookups.cpp k_ui_subtitle_count */
+	UI_SUBTITLE_COUNT_HALO2 = 25
+};
+
+#define UI_SCREEN_LABEL_GRAY_HALO2 0.7f
+#define UI_TEXT_PULSE_RADIANS_PER_MILLISECOND_HALO2 0.003f
+#define UI_WIDGET_DEPTH_TOLERANCE_HALO2 0.001f
+#define UI_DEFAULT_CURSOR_CHARACTER_HALO2 0x5F /* '_' */
+
+/* ---------- structures */
+
+/* K s_ui_transition_state */
+struct ui_animation_halo2
+{
+	long type;
+	struct widget_animation_key_halo2 const *keyframes;
+	short keyframe_count;
+	short keyframe_index;
+	short direction;
+	unsigned short kind_flags;
+	long delay;
+	long loop_mode;
+	unsigned long start_time;
+	unsigned long last_step_time;
+	long cycle_time;
+	real offset[3];
+	real opacity;
+};
+
+/* K c_ui_text_base */
+struct ui_text_halo2
+{
+	unsigned short characters[UI_TEXT_HALO2_CAPACITY];
+	long font;
+	real color[3];
+	short flags; /* UI_TEXT_HALO2_..._FLAG */
+	long style;
+	long justification;
+	unsigned long draw_flags;
+	real scale;
+	short cursor;
+	short length;
+	unsigned long cursor_update_time;
+};
+
+struct ui_screen_halo2;
+
+/* K c_ui_widget and the kinds built on it, as one record */
+struct ui_widget_halo2
+{
+	boolean in_use;
+	short type; /* _ui_widget_halo2_... */
+	short layer;
+	short definition_index;
+	short animation_index;
+	long animation_delay_time;
+	boolean is_drawable;
+	boolean is_visible;
+	struct widget_bounds_halo2 bounds;
+	real color[3];
+	struct ui_animation_halo2 animation;
+	struct ui_widget_halo2 *parent;
+	struct ui_widget_halo2 *child;
+	struct ui_widget_halo2 *next;
+	struct ui_screen_halo2 *screen; /* the screen at the root */
+	/* labels and buttons */
+	struct ui_text_halo2 text;
+	short button_index;
+	/* pictures (K c_ui_image) */
+	struct bitmap_block_halo2 const *bitmap;
+	short frame_index;
+	real scroll_offset[2];
+	unsigned long previous_frame_time;
+	unsigned long image_start_time;
+	/* lists (K c_ui_item_list) and rows (K c_ui_list_entry) */
+	struct list_definition_halo2 const *list;
+	long datum_index;
+	boolean can_wrap_focus;
+};
+
+/* K c_ui_screen */
+struct ui_screen_halo2
+{
+	boolean in_use;
+	long kind; /* _screen_kind_halo2_... */
+	long screen_id;
+	long window; /* _ui_window_halo2_... */
+	long tag_index;
+	short current_pane_index;
+	boolean ignores_underlying_windows;
+	unsigned short user_flags;
+	struct ui_widget_halo2 *root;
+	struct ui_widget_halo2 *title;
+	struct ui_widget_halo2 *subtitle;
+	struct ui_widget_halo2 *button; /* press start's */
+	struct ui_widget_halo2 *list; /* the profile screen's */
+};
+
+/* K c_channel_window */
+struct ui_window_halo2
+{
+	struct ui_screen_halo2 *current;
+	struct ui_screen_halo2 *next;
+	struct ui_screen_halo2 *previous;
+	struct ui_widget_halo2 *focus;
+	boolean next_is_return;
+	/* the menu background window (K c_menu_background_window) */
+	long state;
+	struct widget_animation_key_halo2 transition_keys[2];
+};
+
+/* K s_screen_sort_entry */
+struct ui_sort_entry_halo2
+{
+	struct ui_widget_halo2 *widget;
+	real depth;
+	short layer;
+};
+
+/* ---------- globals */
+
+static struct
+{
+	boolean active;
+	boolean main_menu;
+	unsigned long time_ms; /* K g_window_manager_time_ms */
+	unsigned long opening_fade_start_time;
+	real depth_range[3]; /* near, reference, far */
+	struct ui_window_halo2 windows[NUMBER_OF_UI_WINDOWS_HALO2];
+	struct ui_widget_halo2 widgets[UI_WIDGET_HALO2_LIMIT];
+	struct ui_screen_halo2 screens[UI_SCREEN_HALO2_LIMIT];
+	struct ui_screen_halo2 *removed[UI_SCREEN_HALO2_LIMIT];
+	/* the Xbox's 640 by 480 window scaled to the view (ours) */
+	long width;
+	long height;
+	real scale;
+	real offset_x;
+	real offset_y;
+	long widgets_drawn;
+	long widgets_waiting;
+	long screens_opened;
+} screens_halo2_globals;
+
+/* ---------- private code: the interface tags */
+
+/* K ui_shared_globals_get (@retail 0x1482e8): the main menu's, the
+campaign's or multiplayer's shared globals by the map's type */
+static struct ui_shared_globals_halo2 const *screens_halo2_shared_globals(
+	void)
+{
+	struct globals_halo2 *globals = globals_halo2_get();
+	struct cache_file_halo2_header const *header = cache_files_halo2_header();
+	struct ui_tag_references_halo2 const *references;
+	long tag_index;
+
+	if (!globals || !header || globals->interface_tags.count <= 0)
+		return NULL;
+	references = TAG_BLOCK_HALO2_GET(&globals->interface_tags, 0, struct ui_tag_references_halo2 const);
+	if (!references)
+		return NULL;
+	switch (header->type)
+	{
+	case _map_type_halo2_campaign:
+		tag_index = references->campaign_shared_globals.index;
+		break;
+	case _map_type_halo2_multiplayer:
+		tag_index = references->multiplayer_shared_globals.index;
+		break;
+	case _map_type_halo2_main_menu:
+		tag_index = references->main_menu_shared_globals.index;
+		break;
+	default:
+		tag_index = NONE;
+		break;
+	}
+	return tag_index == NONE ? NULL :
+		(struct ui_shared_globals_halo2 const *)cache_files_halo2_tag_get(UI_SHARED_GLOBALS_HALO2_GROUP_TAG, tag_index);
+}
+
+/* K ui_definition_get (@retail 0x148350) */
+static struct ui_globals_definition_halo2 const *screens_halo2_ui_globals(
+	void)
+{
+	struct ui_shared_globals_halo2 const *shared = screens_halo2_shared_globals();
+
+	if (!shared || shared->ui_definition.index == NONE)
+		return NULL;
+	return (struct ui_globals_definition_halo2 const *)cache_files_halo2_tag_get(UI_GLOBALS_HALO2_GROUP_TAG,
+		shared->ui_definition.index);
+}
+
+/* K ui_definition_get_skin (@retail 0x14837a) */
+static struct list_skin_halo2 const *screens_halo2_skin(
+	short index)
+{
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+	struct tag_reference_halo2 const *skin;
+
+	if (!globals || index < 0 || index >= globals->skins.count)
+		return NULL;
+	skin = TAG_BLOCK_HALO2_GET(&globals->skins, index, struct tag_reference_halo2 const);
+	if (!skin || skin->index == NONE)
+		return NULL;
+	return (struct list_skin_halo2 const *)cache_files_halo2_tag_get(SCREENS_HALO2_SKIN_GROUP_TAG, skin->index);
+}
+
+/* K ui_definition_find_screen_tag (@retail 0x148098) */
+static long screens_halo2_find_screen_tag(
+	long screen_id)
+{
+	struct ui_shared_globals_halo2 const *shared = screens_halo2_shared_globals();
+	long i;
+
+	if (!shared)
+		return NONE;
+	for (i = 0; i < shared->screens.count; i++)
+	{
+		struct tag_reference_halo2 const *reference =
+			TAG_BLOCK_HALO2_GET(&shared->screens, i, struct tag_reference_halo2 const);
+		struct screen_definition_halo2 const *definition;
+
+		if (!reference || reference->index == NONE)
+			continue;
+		definition = (struct screen_definition_halo2 const *)cache_files_halo2_tag_get(SCREEN_DEFINITION_HALO2_GROUP_TAG,
+			reference->index);
+		if (definition && definition->screen_id == screen_id)
+			return reference->index;
+	}
+	return NONE;
+}
+
+static struct screen_definition_halo2 const *screens_halo2_definition(
+	struct ui_screen_halo2 const *screen)
+{
+	if (!screen || screen->tag_index == NONE)
+		return NULL;
+	return (struct screen_definition_halo2 const *)cache_files_halo2_tag_get(SCREEN_DEFINITION_HALO2_GROUP_TAG,
+		screen->tag_index);
+}
+
+static struct screen_pane_halo2 const *screens_halo2_pane(
+	struct ui_screen_halo2 const *screen,
+	short pane_index)
+{
+	struct screen_definition_halo2 const *definition = screens_halo2_definition(screen);
+
+	if (!definition || pane_index < 0 || pane_index >= definition->panes.count)
+		return NULL;
+	return TAG_BLOCK_HALO2_GET(&definition->panes, pane_index, struct screen_pane_halo2 const);
+}
+
+/* K c_widget::screen_get_string (@retail 0x230134) */
+static void screens_halo2_screen_get_string(
+	struct ui_screen_halo2 const *screen,
+	long string_handle,
+	unsigned short *buffer)
+{
+	struct screen_definition_halo2 const *definition = screens_halo2_definition(screen);
+
+	buffer[0] = 0;
+	if (string_handle != NONE && definition)
+		strings_halo2_copy(definition->string_list.index, string_handle, buffer);
+}
+
+/* K ui_definition_get_subtitle_text: the subtitle's string id by its
+number, in the interface globals' strings */
+static void screens_halo2_subtitle_text(
+	long subtitle_type,
+	unsigned short *buffer)
+{
+	static long const string_ids[UI_SUBTITLE_COUNT_HALO2] =
+	{
+		NONE, 0x0F0006CE, 0x110006CF, 0x100006D0, 0x130006D1, 0x110006D2, 0x0E0006D3, 0x180006D4, 0x090006D5,
+		0x080006D6, 0x1A0006D7, 0x180006D8, 0x080006D9, 0x080006DA, 0x230006DB, 0x250006DC, 0x240006DD, 0x1C0006DE,
+		NONE, NONE, NONE, NONE, NONE, NONE, NONE
+	};
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+
+	buffer[0] = 0;
+	if (globals && subtitle_type > 0 && subtitle_type < UI_SUBTITLE_COUNT_HALO2 && string_ids[subtitle_type] != NONE)
+		strings_halo2_copy(globals->string_list.index, string_ids[subtitle_type], buffer);
+}
+
+static struct bitmap_element_halo2 const *screens_halo2_bitmap_element(
+	long tag_index,
+	long bitmap_index)
+{
+	struct bitmap_tag_halo2 const *tag;
+
+	if (tag_index == NONE || !cache_files_halo2_tag_is_group(tag_index, SCREENS_HALO2_BITMAP_GROUP_TAG))
+		return NULL;
+	tag = (struct bitmap_tag_halo2 const *)cache_files_halo2_tag_get(SCREENS_HALO2_BITMAP_GROUP_TAG, tag_index);
+	if (!tag || bitmap_index < 0 || bitmap_index >= tag->bitmaps.count)
+		return NULL;
+	return TAG_BLOCK_HALO2_GET(&tag->bitmaps, bitmap_index, struct bitmap_element_halo2 const);
+}
+
+static long screens_halo2_bitmap_count(
+	long tag_index)
+{
+	struct bitmap_tag_halo2 const *tag;
+
+	if (tag_index == NONE || !cache_files_halo2_tag_is_group(tag_index, SCREENS_HALO2_BITMAP_GROUP_TAG))
+		return 0;
+	tag = (struct bitmap_tag_halo2 const *)cache_files_halo2_tag_get(SCREENS_HALO2_BITMAP_GROUP_TAG, tag_index);
+	return tag ? tag->bitmaps.count : 0;
+}
+
+/* ---------- private code: text */
+
+static void screens_halo2_text_set(
+	struct ui_text_halo2 *text,
+	unsigned short const *string)
+{
+	long i;
+
+	for (i = 0; string && string[i] && i < UI_TEXT_HALO2_CAPACITY - 1; i++)
+		text->characters[i] = string[i];
+	text->characters[i] = 0;
+	/* K c_ui_text_base::update_length: a typed-out text starts again */
+	text->length = (short)i;
+	if (text->cursor != NONE)
+		text->cursor = 0;
+}
+
+/* K c_ui_text_base::c_ui_text_base and setup (@retail 0x22cd0a) */
+static void screens_halo2_text_setup(
+	struct ui_text_halo2 *text,
+	unsigned short const *string,
+	long font,
+	real const *color,
+	short flags,
+	long justification)
+{
+	text->cursor = NONE;
+	screens_halo2_text_set(text, string);
+	text->font = font;
+	memcpy(text->color, color, sizeof(text->color));
+	text->flags = flags;
+	text->style = NONE;
+	text->justification = justification;
+}
+
+/* K parse_text_substitutions (user_interface_text_parser.cpp @retail
+0x22d2ee): the tokens in the private use range replaced by their text in
+place; (ours) only the build number's (K _text_token_build_number, which
+expands to nothing) so far, the others are left for the font to draw */
+static void screens_halo2_parse_text_substitutions(
+	unsigned short *string)
+{
+	unsigned short *read = string;
+	unsigned short *write = string;
+
+	for (; *read; read++)
+	{
+		if (*read == UI_TEXT_TOKEN_BUILD_NUMBER_HALO2)
+			continue;
+		*write++ = *read;
+	}
+	*write = 0;
+}
+
+/* (ours) K unicode_string_upper, for the Basic Latin and Latin-1 letters */
+static void screens_halo2_string_upper(
+	unsigned short *string)
+{
+	for (; *string; string++)
+	{
+		if ((*string >= 'a' && *string <= 'z') || (*string >= 0xE0 && *string <= 0xFE && *string != 0xF7))
+			*string = (unsigned short)(*string - 0x20);
+	}
+}
+
+/* ---------- private code: widgets */
+
+static struct ui_widget_halo2 *screens_halo2_widget_new(
+	short type,
+	struct ui_screen_halo2 *screen)
+{
+	static real const white[3] = { 1.0f, 1.0f, 1.0f };
+	long i;
+
+	for (i = 0; i < UI_WIDGET_HALO2_LIMIT; i++)
+	{
+		struct ui_widget_halo2 *widget = &screens_halo2_globals.widgets[i];
+
+		if (widget->in_use)
+			continue;
+		/* K c_ui_widget::c_ui_widget (@retail 0x22e27b): visible and white,
+		with zero bounds and no animation */
+		memset(widget, 0, sizeof(*widget));
+		widget->in_use = TRUE;
+		widget->type = type;
+		widget->screen = screen;
+		widget->is_drawable = TRUE;
+		widget->is_visible = TRUE;
+		widget->definition_index = NONE;
+		widget->animation_index = NONE;
+		widget->datum_index = NONE;
+		widget->animation.opacity = 1.0f;
+		widget->animation.direction = 1;
+		memcpy(widget->color, white, sizeof(white));
+		/* K c_ui_text_base::c_ui_text_base */
+		widget->text.font = UI_INTERFACE_DEFAULT_FONT_HALO2;
+		widget->text.style = NONE;
+		widget->text.cursor = NONE;
+		widget->text.draw_flags = TEXT_HALO2_WRAPS_FLAG;
+		widget->text.justification = _text_justification_halo2_center;
+		widget->text.scale = 1.0f;
+		memcpy(widget->text.color, white, sizeof(white));
+		return widget;
+	}
+	return NULL;
+}
+
+/* K c_ui_widget::add_child (@retail 0x22eb18): the last child */
+static void screens_halo2_add_child(
+	struct ui_widget_halo2 *parent,
+	struct ui_widget_halo2 *widget)
+{
+	struct ui_widget_halo2 **link = &parent->child;
+
+	while (*link)
+		link = &(*link)->next;
+	*link = widget;
+	widget->parent = parent;
+	widget->next = NULL;
+}
+
+static void screens_halo2_widget_free_tree(
+	struct ui_widget_halo2 *widget)
+{
+	while (widget)
+	{
+		struct ui_widget_halo2 *next = widget->next;
+
+		screens_halo2_widget_free_tree(widget->child);
+		widget->in_use = FALSE;
+		widget = next;
+	}
+}
+
+/* K c_ui_widget::set_animation (@retail 0x22e89c) */
+static void screens_halo2_set_animation(
+	struct ui_widget_halo2 *widget,
+	struct ui_animation_halo2 const *transition)
+{
+	struct ui_animation_halo2 *animation = &widget->animation;
+
+	*animation = *transition;
+	animation->direction = transition->direction >= 0 ? 1 : -1;
+	animation->start_time = screens_halo2_globals.time_ms;
+	animation->last_step_time = (unsigned long)transition->delay + screens_halo2_globals.time_ms;
+	animation->offset[0] = animation->offset[1] = animation->offset[2] = 0.0f;
+	animation->opacity = 1.0f;
+}
+
+static boolean screens_halo2_has_focus_in_subtree(
+	struct ui_widget_halo2 const *widget);
+
+/* K c_ui_widget::build_animation (@retail 0x22e65e) */
+static void screens_halo2_build_animation(
+	struct ui_widget_halo2 *widget,
+	struct ui_animation_halo2 *animation,
+	short index,
+	long kind)
+{
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+
+	memset(animation, 0, sizeof(*animation));
+	animation->type = kind;
+	animation->direction = 1;
+	animation->opacity = 1.0f;
+	if (!globals)
+		return;
+	/* only opening animations wait for the widget's intro delay */
+	if (kind > _widget_animation_halo2_open_on_return)
+	{
+		animation->kind_flags = (unsigned short)((kind > _widget_animation_halo2_close) * (1 << _animation_halo2_closing_bit) +
+			(1 << _animation_halo2_closing_bit));
+	}
+	else
+	{
+		animation->kind_flags = 1 << _animation_halo2_opening_bit;
+		animation->delay = widget->animation_delay_time;
+	}
+	animation->loop_mode = _animation_loop_halo2_none;
+	if (widget->screen && widget->screen->kind == _screen_kind_halo2_background)
+	{
+		/* the background and its children fade as its window says (K
+		c_menu_background_window::get_transition @retail 0x234d9e) */
+		struct ui_window_halo2 *window = &screens_halo2_globals.windows[_ui_window_halo2_background];
+
+		if (index != NONE)
+		{
+			animation->cycle_time = UI_MENU_BACKGROUND_TRANSITION_HALO2;
+			animation->keyframe_count = 2;
+			animation->keyframes = window->transition_keys;
+		}
+		animation->last_step_time = screens_halo2_globals.time_ms;
+	}
+	else if (widget->type == _ui_widget_halo2_list_row && kind == _widget_animation_halo2_idle)
+	{
+		/* a row has the animation of its list's skin */
+		struct list_skin_halo2 const *skin = widget->parent && widget->parent->list ?
+			screens_halo2_skin(widget->parent->list->skin_index) : NULL;
+		long row_animation = screens_halo2_has_focus_in_subtree(widget) ? _list_item_halo2_gets_focus :
+			_list_item_halo2_without_focus;
+		struct list_item_animation_halo2 const *item = skin && row_animation < skin->item_animations.count ?
+			TAG_BLOCK_HALO2_GET(&skin->item_animations, row_animation, struct list_item_animation_halo2 const) : NULL;
+
+		if (item)
+		{
+			animation->keyframes = TAG_BLOCK_HALO2_GET(&item->keyframes, 0, struct widget_animation_key_halo2 const);
+			animation->keyframe_count = (short)item->keyframes.count;
+			animation->cycle_time = item->playback_time;
+		}
+	}
+	else if (index >= 0 && index < globals->animations.count)
+	{
+		struct widget_animation_definition_halo2 const *definition =
+			TAG_BLOCK_HALO2_GET(&globals->animations, index, struct widget_animation_definition_halo2 const);
+		struct widget_animation_keys_halo2 const *keys = NULL;
+
+		if (!definition)
+			return;
+		switch (kind)
+		{
+		case _widget_animation_halo2_open:
+			keys = &definition->opening;
+			animation->direction = 1;
+			break;
+		case _widget_animation_halo2_open_on_return:
+			keys = &definition->replacing;
+			animation->direction = -1;
+			break;
+		case _widget_animation_halo2_close_on_return:
+			keys = &definition->opening;
+			animation->direction = -1;
+			break;
+		case _widget_animation_halo2_close:
+			keys = &definition->replacing;
+			animation->direction = 1;
+			break;
+		case _widget_animation_halo2_idle:
+			animation->keyframes = TAG_BLOCK_HALO2_GET(&definition->idle_keyframes, 0,
+				struct widget_animation_key_halo2 const);
+			animation->keyframe_count = (short)definition->idle_keyframes.count;
+			switch (definition->idle_playback)
+			{
+			case _idle_playback_halo2_back_and_forth:
+				animation->loop_mode = _animation_loop_halo2_back_and_forth;
+				break;
+			case _idle_playback_halo2_repeat:
+				animation->loop_mode = _animation_loop_halo2_repeat;
+				break;
+			default:
+				animation->loop_mode = _animation_loop_halo2_none;
+				break;
+			}
+			animation->cycle_time = definition->idle_playback_time;
+			break;
+		}
+		if (keys)
+		{
+			animation->keyframes = TAG_BLOCK_HALO2_GET(&keys->keyframes, 0, struct widget_animation_key_halo2 const);
+			animation->keyframe_count = (short)keys->keyframes.count;
+			animation->cycle_time = keys->playback_time;
+			if (animation->direction < 0)
+				animation->keyframe_index = animation->keyframe_count > 0 ? (short)(animation->keyframe_count - 1) : 0;
+		}
+	}
+}
+
+/* K c_ui_widget::start_animation (@retail 0x22e957) */
+static void screens_halo2_start_animation(
+	struct ui_widget_halo2 *widget,
+	long kind)
+{
+	struct ui_animation_halo2 animation;
+	struct ui_widget_halo2 *child;
+
+	screens_halo2_build_animation(widget, &animation, widget->animation_index, kind);
+	if (widget->type == _ui_widget_halo2_list_row)
+	{
+		/* K set_subtree_animation: a row shares its keyframes with everything in it */
+		struct ui_widget_halo2 *stack[64];
+		long count = 0;
+
+		screens_halo2_set_animation(widget, &animation);
+		for (child = widget->child; child && count < 64; child = child->next)
+			stack[count++] = child;
+		while (count > 0)
+		{
+			struct ui_widget_halo2 *item = stack[--count];
+
+			screens_halo2_set_animation(item, &animation);
+			for (child = item->child; child && count < 64; child = child->next)
+				stack[count++] = child;
+		}
+		return;
+	}
+	screens_halo2_set_animation(widget, &animation);
+	for (child = widget->child; child; child = child->next)
+		screens_halo2_start_animation(child, kind);
+}
+
+static void screens_halo2_pause_animation_tree(
+	struct ui_widget_halo2 *widget)
+{
+	struct ui_widget_halo2 *child;
+
+	widget->animation.kind_flags |= 1 << _animation_halo2_paused_bit;
+	for (child = widget->child; child; child = child->next)
+		screens_halo2_pause_animation_tree(child);
+}
+
+static void screens_halo2_queue_removal(
+	struct ui_screen_halo2 *screen);
+
+/* K c_ui_widget::update (@retail 0x22e3cd): the keyframes stepped to the
+time, the offset and opacity between two of them; a closing screen queues
+its removal at the end, an opening one goes idle */
+static void screens_halo2_widget_update(
+	struct ui_widget_halo2 *widget,
+	unsigned long time)
+{
+	struct ui_animation_halo2 *animation = &widget->animation;
+	unsigned short flags = animation->kind_flags;
+	boolean is_screen = widget->type == _ui_widget_halo2_screen;
+	boolean start_idle = FALSE;
+	boolean remove_screen = FALSE;
+
+	if (animation->keyframe_count > 0 && animation->cycle_time > 0 && animation->keyframes &&
+		animation->last_step_time <= screens_halo2_globals.time_ms)
+	{
+		long frame_time = animation->keyframe_count > 1 ? animation->cycle_time / (animation->keyframe_count - 1) :
+			animation->cycle_time;
+		unsigned long next_time;
+		long elapsed;
+
+		if (frame_time <= 0)
+			frame_time = 1;
+		next_time = animation->last_step_time + (unsigned long)frame_time;
+		elapsed = (long)(time - animation->last_step_time);
+		while (time >= next_time)
+		{
+			short frame = (short)(animation->keyframe_index + animation->direction);
+
+			remove_screen = FALSE;
+			if (frame < 0 || frame == animation->keyframe_count)
+			{
+				remove_screen = (flags & (1 << _animation_halo2_closing_bit)) && is_screen;
+				if (remove_screen)
+					break;
+				start_idle = is_screen &&
+					((flags & (1 << _animation_halo2_opening_bit)) || (flags & (1 << _animation_halo2_closing_bit)));
+				switch (animation->loop_mode)
+				{
+				case _animation_loop_halo2_repeat:
+					frame = frame < 0 ? (short)(animation->keyframe_count - 1) : 0;
+					break;
+				case _animation_loop_halo2_none:
+					frame = animation->keyframe_index;
+					break;
+				default:
+					animation->direction = (short)-animation->direction;
+					frame = animation->keyframe_index;
+					break;
+				}
+				if (start_idle)
+					break;
+			}
+			if (!(flags & (1 << _animation_halo2_paused_bit)))
+				animation->keyframe_index = frame;
+			next_time += (unsigned long)frame_time;
+			animation->last_step_time = time;
+			elapsed -= frame_time;
+		}
+		if (!remove_screen)
+		{
+			short next = (short)(animation->keyframe_index + animation->direction);
+			struct widget_animation_key_halo2 const *from;
+			struct widget_animation_key_halo2 const *to;
+			real t;
+			long i;
+
+			if (next < 0 || next == animation->keyframe_count)
+			{
+				switch (animation->loop_mode)
+				{
+				case _animation_loop_halo2_none:
+					next = animation->keyframe_index;
+					break;
+				case _animation_loop_halo2_repeat:
+					if (next < 0)
+					{
+						animation->keyframe_index = (short)(animation->keyframe_count - 1);
+						next = (short)(animation->keyframe_index - 1);
+					}
+					else
+					{
+						animation->keyframe_index = 0;
+						next = 1;
+					}
+					break;
+				case _animation_loop_halo2_back_once:
+					if (next < 0)
+					{
+						next = animation->keyframe_index;
+						break;
+					}
+					/* fall through */
+				default:
+					animation->direction = (short)-animation->direction;
+					next = (short)(animation->keyframe_index + animation->direction);
+					break;
+				}
+			}
+			if (next < 0 || next >= animation->keyframe_count)
+				next = animation->keyframe_index;
+			if (elapsed < 1)
+				elapsed = 1;
+			t = (real)elapsed / (real)frame_time;
+			from = &animation->keyframes[animation->keyframe_index];
+			to = &animation->keyframes[next];
+			for (i = 0; i < 3; i++)
+				animation->offset[i] = from->offset[i] + (to->offset[i] - from->offset[i]) * t;
+			animation->opacity = from->opacity + (to->opacity - from->opacity) * t;
+		}
+	}
+	else
+	{
+		remove_screen = (flags & (1 << _animation_halo2_closing_bit)) && is_screen;
+		start_idle = is_screen && ((flags & (1 << _animation_halo2_opening_bit)) ||
+			(flags & (1 << _animation_halo2_closing_bit)));
+	}
+	/* only a screen at the root of the tree queues itself for removal */
+	if (remove_screen && widget->parent)
+		remove_screen = FALSE;
+	if (remove_screen)
+		screens_halo2_queue_removal(widget->screen);
+	else if (start_idle)
+		screens_halo2_start_animation(widget, _widget_animation_halo2_idle);
+}
+
+/* K c_ui_image::update_tree (settings_and_options_screens.cpp @retail
+0x2b0328): the frame by the definition's rate, the size of the frame shown,
+and the scroll offsets, each wrapping between 0 and 1; (ours) the progress
+bars' fill waits */
+static void screens_halo2_image_update(
+	struct ui_widget_halo2 *widget)
+{
+	struct bitmap_block_halo2 const *block = widget->bitmap;
+	unsigned long now = screens_halo2_globals.time_ms;
+	unsigned long frame_duration;
+	real seconds;
+	long i;
+
+	if (block && !(block->flags & FLAG(_bitmap_block_halo2_progress_bar_bit)) && block->bitmap.index != NONE)
+	{
+		struct bitmap_element_halo2 const *shown;
+		long count = screens_halo2_bitmap_count(block->bitmap.index);
+
+		frame_duration = block->frames_per_second >= 0.001f ? (unsigned long)(1000.0f / block->frames_per_second) : 0;
+		if (frame_duration > 0 && count > 0)
+			widget->frame_index = (short)(((now - widget->image_start_time) / frame_duration) % (unsigned long)count);
+		shown = screens_halo2_bitmap_element(block->bitmap.index, widget->frame_index);
+		if (shown)
+		{
+			widget->bounds.right = (short)(widget->bounds.left + shown->width);
+			widget->bounds.bottom = (short)(widget->bounds.top - shown->height);
+		}
+	}
+	if (block)
+	{
+		seconds = widget->previous_frame_time > 0 ? (real)(now - widget->previous_frame_time) * 0.001f : 0.0f;
+		widget->scroll_offset[0] += block->scroll_speed_x * seconds;
+		widget->scroll_offset[1] += block->scroll_speed_y * seconds;
+		for (i = 0; i < 2; i++)
+		{
+			while (widget->scroll_offset[i] > 1.0f)
+				widget->scroll_offset[i] -= 1.0f;
+			while (widget->scroll_offset[i] < 0.0f)
+				widget->scroll_offset[i] += 1.0f;
+		}
+	}
+	widget->previous_frame_time = now;
+}
+
+/* K c_ui_widget::update_tree (@retail 0x22e391) */
+static void screens_halo2_update_tree(
+	struct ui_widget_halo2 *widget)
+{
+	struct ui_widget_halo2 *child;
+
+	screens_halo2_widget_update(widget, screens_halo2_globals.time_ms);
+	for (child = widget->child; child; child = child->next)
+		screens_halo2_update_tree(child);
+	if (widget->type == _ui_widget_halo2_image)
+		screens_halo2_image_update(widget);
+}
+
+/* K c_ui_widget::can_render (@retail 0x22e3b4) */
+static boolean screens_halo2_can_render(
+	struct ui_widget_halo2 const *widget)
+{
+	return widget->is_drawable && widget->is_visible && widget->animation.last_step_time <= screens_halo2_globals.time_ms;
+}
+
+/* K c_ui_widget::get_bounds (@retail 0x22e9c6) */
+static void screens_halo2_get_bounds(
+	struct ui_widget_halo2 const *widget,
+	struct widget_bounds_halo2 *bounds)
+{
+	short x = (short)widget->animation.offset[0];
+	short y = (short)widget->animation.offset[1];
+
+	*bounds = widget->bounds;
+	bounds->left = (short)(bounds->left + x);
+	bounds->right = (short)(bounds->right + x);
+	bounds->top = (short)(bounds->top + y);
+	bounds->bottom = (short)(bounds->bottom + y);
+}
+
+/* K widget_get_child_bounds (@retail 0x2bafa4), images and emblems that
+their definitions leave out excluded */
+static void screens_halo2_child_bounds(
+	struct ui_widget_halo2 const *widget,
+	struct widget_bounds_halo2 *bounds)
+{
+	struct ui_widget_halo2 const *child;
+
+	bounds->left = 0x7FFF;
+	bounds->right = -0x8000;
+	bounds->top = -0x8000;
+	bounds->bottom = 0x7FFF;
+	for (child = widget->child; child; child = child->next)
+	{
+		struct widget_bounds_halo2 child_bounds;
+
+		if (child->type == _ui_widget_halo2_image && child->bitmap &&
+			(child->bitmap->flags & FLAG(_bitmap_block_halo2_excluded_from_bounds_bit)))
+		{
+			continue;
+		}
+		screens_halo2_get_bounds(child, &child_bounds);
+		if (child_bounds.left < bounds->left)
+			bounds->left = child_bounds.left;
+		if (child_bounds.right > bounds->right)
+			bounds->right = child_bounds.right;
+		if (child_bounds.top > bounds->top)
+			bounds->top = child_bounds.top;
+		if (child_bounds.bottom < bounds->bottom)
+			bounds->bottom = child_bounds.bottom;
+	}
+	if ((short)(bounds->right - bounds->left) < 0 || (short)(bounds->top - bounds->bottom) < 0)
+	{
+		bounds->top = 0;
+		bounds->left = 0;
+	}
+}
+
+static boolean screens_halo2_has_focus_in_subtree(
+	struct ui_widget_halo2 const *widget)
+{
+	struct ui_widget_halo2 const *focus;
+
+	if (!widget->screen)
+		return FALSE;
+	for (focus = screens_halo2_globals.windows[widget->screen->window].focus; focus; focus = focus->parent)
+	{
+		if (focus == widget)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* K c_ui_image::c_ui_image (widget_groups.cpp): a picture at its
+definition's top left, the size of its bitmap's first image */
+static struct ui_widget_halo2 *screens_halo2_add_bitmap(
+	struct ui_widget_halo2 *parent,
+	struct bitmap_block_halo2 const *definition)
+{
+	struct ui_widget_halo2 *widget = screens_halo2_widget_new(_ui_widget_halo2_image, parent->screen);
+	struct bitmap_element_halo2 const *first;
+
+	if (!widget)
+		return NULL;
+	widget->bitmap = definition;
+	widget->image_start_time = screens_halo2_globals.time_ms;
+	widget->animation_index = (short)(definition->animation_index - 1);
+	first = screens_halo2_bitmap_element(definition->bitmap.index, 0);
+	if (definition->flags & FLAG(_bitmap_block_halo2_progress_bar_bit))
+	{
+		widget->bounds.left = widget->bounds.right = definition->x;
+		widget->bounds.top = definition->y;
+		widget->bounds.bottom = definition->progress_bottom;
+	}
+	else if (first)
+	{
+		widget->bounds.top = definition->y;
+		widget->bounds.left = definition->x;
+		widget->bounds.right = (short)(definition->x + first->width);
+		widget->bounds.bottom = (short)(definition->y - first->height);
+	}
+	if (definition->frame_index >= 0 && definition->frame_index < screens_halo2_bitmap_count(definition->bitmap.index))
+		widget->frame_index = definition->frame_index;
+	widget->layer = definition->layer;
+	screens_halo2_add_child(parent, widget);
+	return widget;
+}
+
+/* K widget_text_apply_definition (@retail 0x253765) */
+static void screens_halo2_text_apply_definition(
+	struct ui_widget_halo2 *widget,
+	short definition_index,
+	struct text_block_halo2 const *definition)
+{
+	unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+	long justification;
+	long font;
+	short flags = 0;
+	real color[3];
+
+	widget->definition_index = definition_index;
+	widget->animation_delay_time = definition->intro_delay;
+	if (definition->flags & FLAG(_text_block_halo2_align_left_bit))
+		justification = _text_justification_halo2_left;
+	else if (definition->flags & FLAG(_text_block_halo2_align_right_bit))
+		justification = _text_justification_halo2_right;
+	else
+		justification = _text_justification_halo2_center;
+	if (definition->flags & FLAG(_text_block_halo2_pulses_bit))
+		flags = UI_TEXT_HALO2_PULSES_FLAG;
+	widget->animation_index = (short)(definition->animation_index - 1);
+	widget->layer = definition->layer;
+	font = (definition->flags & FLAG(_text_block_halo2_typed_out_bit)) ? UI_DEFAULT_LABEL_FONT_HALO2 : definition->font;
+	color[0] = definition->color[1];
+	color[1] = definition->color[2];
+	color[2] = definition->color[3];
+	screens_halo2_screen_get_string(widget->screen, definition->string_handle, buffer);
+	widget->bounds = definition->bounds;
+	screens_halo2_text_setup(&widget->text, buffer, font, color, flags, justification);
+	if (definition->flags & FLAG(_text_block_halo2_typed_out_bit))
+	{
+		struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+
+		widget->text.flags |= UI_TEXT_HALO2_NO_SHADOW_FLAG;
+		if (globals)
+			widget->text.scale = globals->typewriter_text_scale;
+		widget->text.cursor = 0;
+	}
+}
+
+/* K widget_text_set_style (@retail 0x2538a6) */
+static void screens_halo2_text_set_style(
+	struct ui_widget_halo2 *widget,
+	short animation_index,
+	short font,
+	unsigned long flags,
+	real const *argb,
+	struct widget_bounds_halo2 const *bounds)
+{
+	struct text_block_halo2 definition;
+
+	memset(&definition, 0, sizeof(definition));
+	definition.flags = flags;
+	definition.animation_index = animation_index;
+	memcpy(definition.color, argb, sizeof(definition.color));
+	definition.string_handle = NONE;
+	definition.font = font;
+	definition.bounds = *bounds;
+	screens_halo2_text_apply_definition(widget, NONE, &definition);
+}
+
+/* K screen_add_text_widget (@retail 0x22f9bf) */
+static struct ui_widget_halo2 *screens_halo2_add_text(
+	struct ui_widget_halo2 *parent,
+	short definition_index,
+	struct text_block_halo2 const *definition)
+{
+	struct ui_widget_halo2 *widget = screens_halo2_widget_new(_ui_widget_halo2_label, parent->screen);
+
+	if (!widget)
+		return NULL;
+	screens_halo2_add_child(parent, widget);
+	screens_halo2_text_apply_definition(widget, definition_index, definition);
+	return widget;
+}
+
+/* K widget_button_apply_definition (@retail 0x253cff): the button's entry
+in the first pane */
+static void screens_halo2_button_apply_definition(
+	struct ui_widget_halo2 *button)
+{
+	static real const white[3] = { 1.0f, 1.0f, 1.0f };
+	struct screen_pane_halo2 const *pane = screens_halo2_pane(button->screen, 0);
+	struct button_block_halo2 const *definition = pane && button->button_index >= 0 &&
+		button->button_index < pane->buttons.count ?
+		TAG_BLOCK_HALO2_GET(&pane->buttons, button->button_index, struct button_block_halo2 const) : NULL;
+	unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+	long justification = _text_justification_halo2_center;
+	long font = UI_DEFAULT_LABEL_FONT_HALO2;
+	short flags = 0;
+	real const *color = white;
+
+	buffer[0] = 0;
+	if (definition)
+	{
+		if (definition->flags & FLAG(_text_block_halo2_align_left_bit))
+			justification = _text_justification_halo2_left;
+		else if (definition->flags & FLAG(_text_block_halo2_align_right_bit))
+			justification = _text_justification_halo2_right;
+		if (definition->flags & FLAG(_text_block_halo2_pulses_bit))
+			flags = UI_TEXT_HALO2_PULSES_FLAG;
+		button->bounds = definition->bounds;
+		button->animation_index = (short)(definition->animation_index - 1);
+		button->animation_delay_time = definition->intro_delay;
+		button->layer = definition->layer;
+		screens_halo2_screen_get_string(button->screen, definition->string_handle, buffer);
+		color = definition->color;
+		font = definition->font;
+		button->definition_index = button->button_index;
+	}
+	screens_halo2_text_setup(&button->text, buffer, font, color, flags, justification);
+}
+
+/* K widget_group_build_children (widget_groups.cpp) for a list's row: the
+skin's pictures and texts from the row's top left */
+static void screens_halo2_row_build_children(
+	struct ui_widget_halo2 *row,
+	struct list_skin_halo2 const *skin,
+	short x,
+	short y)
+{
+	long i;
+
+	for (i = 0; i < skin->bitmaps.count; i++)
+	{
+		struct bitmap_block_halo2 const *definition =
+			TAG_BLOCK_HALO2_GET(&skin->bitmaps, i, struct bitmap_block_halo2 const);
+		struct ui_widget_halo2 *bitmap = definition ? screens_halo2_add_bitmap(row, definition) : NULL;
+
+		if (bitmap)
+		{
+			struct widget_bounds_halo2 bounds;
+			short height;
+
+			screens_halo2_get_bounds(bitmap, &bounds);
+			height = (short)(bounds.bottom - bounds.top >= 0 ? bounds.bottom - bounds.top : bounds.top - bounds.bottom);
+			bounds.top = (short)(bounds.top + height + y);
+			bounds.bottom = (short)(bounds.bottom + height + y);
+			bounds.left = (short)(bounds.left + x);
+			bounds.right = (short)(bounds.right + x);
+			bitmap->bounds = bounds;
+			bitmap->definition_index = (short)i;
+		}
+	}
+	for (i = 0; i < skin->texts.count; i++)
+	{
+		struct text_block_halo2 const *definition = TAG_BLOCK_HALO2_GET(&skin->texts, i, struct text_block_halo2 const);
+		struct ui_widget_halo2 *text = definition ? screens_halo2_add_text(row, (short)i, definition) : NULL;
+
+		if (text)
+		{
+			/* K widget_group_add_text: the text starts empty */
+			text->text.characters[0] = 0;
+			text->text.length = 0;
+			text->bounds.top = (short)(text->bounds.top + y);
+			text->bounds.bottom = (short)(text->bounds.bottom + y);
+			text->bounds.left = (short)(text->bounds.left + x);
+			text->bounds.right = (short)(text->bounds.right + x);
+		}
+	}
+}
+
+/* K list_layout_items (@retail 0x24bc12): the rows' contents, each below
+the one before */
+static void screens_halo2_list_layout_items(
+	struct ui_widget_halo2 *list)
+{
+	struct list_definition_halo2 const *definition = list->list;
+	struct list_skin_halo2 const *skin;
+	struct ui_widget_halo2 *item = list->child;
+	short x, y, width = 0, height = 0;
+	long i;
+
+	list->can_wrap_focus = definition && (definition->flags & 1);
+	list->animation_index = definition ? (short)(definition->animation_index - 1) : 0;
+	list->animation_delay_time = definition ? definition->intro_delay : 0;
+	if (!definition)
+		return;
+	skin = screens_halo2_skin(definition->skin_index);
+	x = definition->x;
+	y = definition->y;
+	for (i = 0; i < definition->item_count && item; i++)
+	{
+		struct widget_bounds_halo2 extents;
+
+		if (skin)
+			screens_halo2_row_build_children(item, skin, x, y);
+		item->animation_index = list->animation_index;
+		item->animation_delay_time = list->animation_delay_time;
+		screens_halo2_child_bounds(item, &extents);
+		height = (short)(extents.top - extents.bottom);
+		y = (short)(y - height);
+		width = (short)(extents.right - extents.left);
+		item = item->next;
+	}
+	list->bounds.left = x;
+	list->bounds.right = (short)(x + width);
+	list->bounds.top = y;
+	list->bounds.bottom = (short)(i * height + y);
+}
+
+/* K screen_build_pane_widgets (@retail 0x22fc08): the pane's pictures, then
+its labels; (ours) emblems, grids and models wait */
+static void screens_halo2_build_pane_widgets(
+	struct ui_screen_halo2 *screen)
+{
+	struct screen_pane_halo2 const *pane = screens_halo2_pane(screen, screen->current_pane_index);
+	long i;
+
+	if (!pane)
+		return;
+	for (i = 0; i < pane->bitmaps.count; i++)
+	{
+		struct bitmap_block_halo2 const *definition = TAG_BLOCK_HALO2_GET(&pane->bitmaps, i, struct bitmap_block_halo2 const);
+		struct ui_widget_halo2 *bitmap = definition ? screens_halo2_add_bitmap(screen->root, definition) : NULL;
+
+		if (bitmap)
+			bitmap->definition_index = (short)i;
+	}
+	for (i = 0; i < pane->texts.count; i++)
+	{
+		struct text_block_halo2 const *definition = TAG_BLOCK_HALO2_GET(&pane->texts, i, struct text_block_halo2 const);
+
+		if (definition)
+			screens_halo2_add_text(screen->root, (short)i, definition);
+	}
+}
+
+/* K screen_add_widget_set (@retail 0x22facd): the shared set's pictures,
+numbered 0, -1, -2 */
+static void screens_halo2_add_widget_set(
+	struct ui_screen_halo2 *screen,
+	short set_index)
+{
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+	struct widget_set_halo2 const *set;
+	long i;
+
+	if (!globals || set_index < 0 || set_index >= 32 || set_index >= globals->widget_sets.count)
+		return;
+	set = TAG_BLOCK_HALO2_GET(&globals->widget_sets, set_index, struct widget_set_halo2 const);
+	if (!set)
+		return;
+	for (i = 0; i < set->bitmaps.count; i++)
+	{
+		struct bitmap_block_halo2 const *definition = TAG_BLOCK_HALO2_GET(&set->bitmaps, i, struct bitmap_block_halo2 const);
+		struct ui_widget_halo2 *bitmap = definition ? screens_halo2_add_bitmap(screen->root, definition) : NULL;
+
+		if (bitmap)
+			bitmap->definition_index = (short)-i;
+	}
+}
+
+/* K screen_initialize_title (@retail 0x22fda6) and screen_initialize_subtitle
+(@retail 0x22ff53) */
+static void screens_halo2_initialize_titles(
+	struct ui_screen_halo2 *screen)
+{
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+	struct screen_definition_halo2 const *definition = screens_halo2_definition(screen);
+	struct screen_pane_halo2 const *first_pane = screens_halo2_pane(screen, 0);
+	short animation_index = first_pane ? (short)(first_pane->animation_index - 1) : NONE;
+	unsigned short text[UI_TEXT_HALO2_CAPACITY];
+	real color[4] = { 1.0f, UI_SCREEN_LABEL_GRAY_HALO2, UI_SCREEN_LABEL_GRAY_HALO2, UI_SCREEN_LABEL_GRAY_HALO2 };
+	long set = 0;
+	struct widget_bounds_halo2 bounds;
+
+	if (definition)
+	{
+		if (definition->flags & FLAG(_screen_definition_halo2_title_set_3_bit))
+			set = 3;
+		else if (definition->flags & FLAG(_screen_definition_halo2_title_set_2_bit))
+			set = 2;
+		else if (definition->flags & FLAG(_screen_definition_halo2_title_set_1_bit))
+			set = 1;
+	}
+	/* the title, unless the screen hides it */
+	if (!definition || !(definition->flags & FLAG(_screen_definition_halo2_no_title_bit)))
+	{
+		long font = UI_DEFAULT_LABEL_FONT_HALO2;
+
+		screen->title = screens_halo2_widget_new(_ui_widget_halo2_label, screen);
+		if (screen->title)
+		{
+			bounds.left = -UI_SCREEN_LABEL_HALF_WIDTH_HALO2;
+			bounds.right = UI_SCREEN_LABEL_HALF_WIDTH_HALO2;
+			bounds.top = UI_DEFAULT_TITLE_TOP_HALO2;
+			bounds.bottom = UI_DEFAULT_TITLE_BOTTOM_HALO2;
+			text[0] = 0;
+			screens_halo2_add_child(screen->root, screen->title);
+			if (globals)
+			{
+				memcpy(color, globals->title_color, sizeof(color));
+				if (definition)
+				{
+					font = globals->title_fonts[set];
+					bounds = globals->title_bounds[set].title;
+					screens_halo2_screen_get_string(screen, definition->title_string_id, text);
+				}
+			}
+			screens_halo2_text_set_style(screen->title, animation_index, (short)font,
+				FLAG(_text_block_halo2_align_left_bit), color, &bounds);
+			screen->title->text.flags |= UI_TEXT_HALO2_UPPER_CASE_FLAG;
+			screens_halo2_text_set(&screen->title->text, text);
+			screen->title->layer = UI_FRONT_LAYER_HALO2;
+		}
+	}
+	/* the subtitle */
+	screen->subtitle = screens_halo2_widget_new(_ui_widget_halo2_label, screen);
+	if (screen->subtitle)
+	{
+		color[0] = 1.0f;
+		color[1] = color[2] = color[3] = UI_SCREEN_LABEL_GRAY_HALO2;
+		bounds.left = -UI_SCREEN_LABEL_HALF_WIDTH_HALO2;
+		bounds.right = UI_SCREEN_LABEL_HALF_WIDTH_HALO2;
+		bounds.top = UI_DEFAULT_SUBTITLE_TOP_HALO2;
+		bounds.bottom = UI_DEFAULT_SUBTITLE_BOTTOM_HALO2;
+		text[0] = 0;
+		screens_halo2_add_child(screen->root, screen->subtitle);
+		if (globals)
+		{
+			memcpy(color, globals->title_color, sizeof(color));
+			if (definition)
+			{
+				memcpy(color, definition->subtitle_color, sizeof(color));
+				bounds = globals->title_bounds[set].subtitle;
+				screens_halo2_subtitle_text(definition->subtitle_type, text);
+			}
+		}
+		screens_halo2_text_set_style(screen->subtitle, animation_index, UI_DEFAULT_LABEL_FONT_HALO2,
+			FLAG(_text_block_halo2_align_right_bit), color, &bounds);
+		screens_halo2_text_set(&screen->subtitle->text, text);
+		screen->subtitle->layer = UI_FRONT_LAYER_HALO2;
+	}
+}
+
+/* K c_ui_screen::build (@retail 0x22f8df) with screen_build_current_pane
+(@retail 0x22f6ca): the titles, the code's buttons or list attached to the
+first pane, the pane's artwork and text, the shared set */
+static void screens_halo2_build(
+	struct ui_screen_halo2 *screen,
+	struct ui_widget_halo2 *button,
+	struct ui_widget_halo2 *list)
+{
+	struct screen_definition_halo2 const *definition = screens_halo2_definition(screen);
+	struct screen_pane_halo2 const *pane;
+
+	screens_halo2_initialize_titles(screen);
+	if (!definition)
+		return;
+	screen->ignores_underlying_windows =
+		(definition->flags & FLAG(_screen_definition_halo2_ignores_underlying_windows_bit)) != 0;
+	if (definition->panes.count <= 0)
+		return;
+	if (definition->panes.count == 1 || (definition->flags & FLAG(_screen_definition_halo2_dynamic_panes_bit)))
+	{
+		screen->current_pane_index = 0;
+		pane = screens_halo2_pane(screen, 0);
+		if (pane)
+		{
+			screen->root->animation_index = (short)(pane->animation_index - 1);
+			if (button && pane->buttons.count > 0)
+			{
+				screens_halo2_add_child(screen->root, button);
+				screens_halo2_button_apply_definition(button);
+			}
+			else if (list)
+			{
+				list->list = pane->lists.count > 0 ?
+					TAG_BLOCK_HALO2_GET(&pane->lists, 0, struct list_definition_halo2 const) : NULL;
+				screens_halo2_add_child(screen->root, list);
+				screens_halo2_list_layout_items(list);
+			}
+			screens_halo2_build_pane_widgets(screen);
+		}
+	}
+	screens_halo2_add_widget_set(screen, (short)(definition->widget_set - 1));
+}
+
+/* ---------- private code: screens and windows */
+
+static struct ui_screen_halo2 *screens_halo2_screen_new(
+	long kind,
+	long screen_id,
+	long window,
+	unsigned short user_flags)
+{
+	long i;
+
+	for (i = 0; i < UI_SCREEN_HALO2_LIMIT; i++)
+	{
+		struct ui_screen_halo2 *screen = &screens_halo2_globals.screens[i];
+
+		if (screen->in_use)
+			continue;
+		memset(screen, 0, sizeof(*screen));
+		screen->in_use = TRUE;
+		screen->kind = kind;
+		screen->screen_id = screen_id;
+		screen->window = window;
+		screen->user_flags = user_flags;
+		screen->tag_index = screens_halo2_find_screen_tag(screen_id);
+		screen->root = screens_halo2_widget_new(_ui_widget_halo2_screen, screen);
+		if (!screen->root)
+		{
+			screen->in_use = FALSE;
+			return NULL;
+		}
+		return screen;
+	}
+	return NULL;
+}
+
+static void screens_halo2_screen_free(
+	struct ui_screen_halo2 *screen)
+{
+	long i;
+
+	if (!screen || !screen->in_use)
+		return;
+	for (i = 0; i < NUMBER_OF_UI_WINDOWS_HALO2; i++)
+	{
+		struct ui_window_halo2 *window = &screens_halo2_globals.windows[i];
+
+		if (window->current == screen)
+			window->current = NULL;
+		if (window->next == screen)
+			window->next = NULL;
+		if (window->previous == screen)
+			window->previous = NULL;
+		if (window->focus && window->focus->screen == screen)
+			window->focus = NULL;
+	}
+	screens_halo2_widget_free_tree(screen->root);
+	screen->in_use = FALSE;
+}
+
+/* K window_manager_queue_screen_removal */
+static void screens_halo2_queue_removal(
+	struct ui_screen_halo2 *screen)
+{
+	long i;
+
+	for (i = 0; i < UI_SCREEN_HALO2_LIMIT; i++)
+	{
+		if (screens_halo2_globals.removed[i] == screen)
+			return;
+	}
+	for (i = 0; i < UI_SCREEN_HALO2_LIMIT; i++)
+	{
+		if (!screens_halo2_globals.removed[i])
+		{
+			screens_halo2_globals.removed[i] = screen;
+			return;
+		}
+	}
+}
+
+/* K c_channel_window::set_next (@retail 0x23519d) */
+static void screens_halo2_set_next(
+	struct ui_screen_halo2 *screen,
+	boolean is_return)
+{
+	struct ui_window_halo2 *window = &screens_halo2_globals.windows[screen->window];
+
+	if (window->next && window->next != screen)
+		screens_halo2_screen_free(window->next);
+	window->next = screen;
+	window->next_is_return = is_return;
+	screens_halo2_globals.screens_opened++;
+}
+
+/* K c_ui_widget::set_focus with the window's focus (channel_window_set_focus
+@retail 0x23536a) */
+static void screens_halo2_set_focus(
+	struct ui_widget_halo2 *widget)
+{
+	screens_halo2_globals.windows[widget->screen->window].focus = widget;
+}
+
+/* the screen's own load (K c_press_start_screen::load @retail 0x22f1f7,
+c_menu_background_screen::load @retail 0x2b7289, c_screen_with_menu::load,
+the profile list's rows) */
+static void screens_halo2_screen_load(
+	struct ui_screen_halo2 *screen)
+{
+	switch (screen->kind)
+	{
+	case _screen_kind_halo2_background:
+		screens_halo2_build(screen, NULL, NULL);
+		screens_halo2_start_animation(screen->root, _widget_animation_halo2_idle);
+		screens_halo2_pause_animation_tree(screen->root);
+		break;
+	case _screen_kind_halo2_press_start:
+		screen->button = screens_halo2_widget_new(_ui_widget_halo2_button, screen);
+		if (screen->button)
+		{
+			screen->button->button_index = 0;
+			screen->button->text.draw_flags = TEXT_HALO2_WRAPS_FLAG;
+		}
+		screens_halo2_build(screen, screen->button, NULL);
+		if (screen->button && screen->button->parent == screen->root)
+			screens_halo2_set_focus(screen->button);
+		break;
+	case _screen_kind_halo2_profile_mode:
+	{
+		long i;
+
+		/* K c_profile_mode_list: four rows; (ours) no saved profiles yet, so
+		the list's one record is the row for a new profile */
+		screen->list = screens_halo2_widget_new(_ui_widget_halo2_list, screen);
+		if (!screen->list)
+			break;
+		for (i = 0; i < UI_PROFILE_MODE_ROW_COUNT_HALO2; i++)
+		{
+			struct ui_widget_halo2 *row = screens_halo2_widget_new(_ui_widget_halo2_list_row, screen);
+
+			if (row)
+			{
+				row->datum_index = i == 0 ? 0 : NONE;
+				screens_halo2_add_child(screen->list, row);
+			}
+		}
+		screens_halo2_build(screen, NULL, screen->list);
+		for (i = 0; screen->list->child && i < UI_PROFILE_MODE_ROW_COUNT_HALO2; i++)
+		{
+			struct ui_widget_halo2 *row = screen->list->child;
+			long k;
+
+			for (k = 0; k < i && row; k++)
+				row = row->next;
+			if (!row)
+				break;
+			/* (ours) a row without a record shows nothing */
+			row->is_visible = row->datum_index != NONE;
+			if (row->datum_index != NONE)
+			{
+				/* K bind_item_row (@retail 0x24a09b): the new profile row's text */
+				struct ui_widget_halo2 *text;
+
+				for (text = row->child; text && text->type != _ui_widget_halo2_label; text = text->next);
+				if (text)
+				{
+					unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+
+					screens_halo2_screen_get_string(screen, UI_TEXT_NEW_PROFILE_HALO2, buffer);
+					screens_halo2_text_set(&text->text, buffer);
+					text->is_visible = TRUE;
+				}
+			}
+		}
+		/* K c_ui_item_list::initialize: focus on the first row */
+		if (screen->list->child)
+			screens_halo2_set_focus(screen->list->child);
+		break;
+	}
+	default:
+		screens_halo2_build(screen, NULL, NULL);
+		break;
+	}
+}
+
+/* K c_channel_window::update (@retail 0x234ebc) */
+static void screens_halo2_window_update(
+	struct ui_window_halo2 *window)
+{
+	if (window->next)
+	{
+		boolean is_returning = window->next_is_return;
+		struct ui_screen_halo2 *next = window->next;
+
+		screens_halo2_set_focus(next->root);
+		screens_halo2_screen_load(next);
+		screens_halo2_start_animation(next->root, is_returning ? _widget_animation_halo2_open_on_return :
+			_widget_animation_halo2_open);
+		if (window->current)
+		{
+			if (window->previous)
+				screens_halo2_screen_free(window->previous);
+			if (window->current)
+			{
+				window->previous = window->current;
+				screens_halo2_start_animation(window->current->root, is_returning ?
+					_widget_animation_halo2_close_on_return : _widget_animation_halo2_close);
+			}
+		}
+		window->current = next;
+		window->next = NULL;
+		if (!window->focus || window->focus->screen != next)
+			screens_halo2_set_focus(next->root);
+	}
+	if (window->current)
+		screens_halo2_update_tree(window->current->root);
+	if (window->previous)
+		screens_halo2_update_tree(window->previous->root);
+}
+
+static boolean screens_halo2_window_in_use(
+	long window)
+{
+	return screens_halo2_globals.windows[window].current || screens_halo2_globals.windows[window].next;
+}
+
+/* K window_manager_focused_screen_id (@retail 0x147f4f): the menu window's */
+static long screens_halo2_focused_screen_id(
+	void)
+{
+	struct ui_widget_halo2 const *focus = screens_halo2_globals.windows[_ui_window_halo2_menu].focus;
+
+	return focus && focus->screen ? focus->screen->screen_id : NONE;
+}
+
+/* K channel_window_load_menu_background (@retail 0x234dd1): the background
+current at once, without an opening animation, on the main menu only */
+static void screens_halo2_load_menu_background(
+	struct ui_window_halo2 *window)
+{
+	struct ui_screen_halo2 *screen;
+
+	if (!screens_halo2_globals.main_menu)
+		return;
+	screen = screens_halo2_screen_new(_screen_kind_halo2_background, _screen_halo2_menu_background,
+		_ui_window_halo2_background, 0);
+	if (!screen)
+		return;
+	window->current = screen;
+	screens_halo2_screen_load(screen);
+}
+
+/* K c_menu_background_window::update (@retail 0x234ccd): shown, hidden or
+faded by the screen with focus in the menu window */
+static void screens_halo2_background_update(
+	void)
+{
+	struct ui_window_halo2 *window = &screens_halo2_globals.windows[_ui_window_halo2_background];
+
+	if (screens_halo2_globals.main_menu && !window->current)
+		screens_halo2_load_menu_background(window);
+	if (window->current)
+	{
+		long new_state;
+
+		switch (screens_halo2_focused_screen_id())
+		{
+		case NONE:
+		case _screen_halo2_title:
+			new_state = _menu_background_halo2_hidden;
+			break;
+		case _screen_halo2_top_menu:
+			new_state = _menu_background_halo2_fades_out;
+			break;
+		case _screen_halo2_level_select:
+		case _screen_halo2_options_menu:
+		case _screen_halo2_signin:
+		case _screen_halo2_xbox_live_menu:
+			new_state = _menu_background_halo2_fades_in;
+			break;
+		default:
+			new_state = _menu_background_halo2_shown;
+			break;
+		}
+		if (window->state != new_state)
+		{
+			real start = 0.0f, target = 0.0f;
+
+			switch (new_state)
+			{
+			case _menu_background_halo2_fades_out:
+				if (window->state >= _menu_background_halo2_fades_out)
+					start = 1.0f;
+				break;
+			case _menu_background_halo2_fades_in:
+				if (window->state >= _menu_background_halo2_fades_in)
+					start = 1.0f;
+				target = 1.0f;
+				break;
+			case _menu_background_halo2_shown:
+				start = target = 1.0f;
+				break;
+			}
+			window->transition_keys[0].opacity = start;
+			window->transition_keys[1].opacity = target;
+			screens_halo2_start_animation(window->current->root, _widget_animation_halo2_idle);
+			window->state = new_state;
+		}
+	}
+	screens_halo2_window_update(window);
+}
+
+/* K press_start_screen_open (@retail 0x22f11e), as
+window_manager_open_initial_screen (@retail 0x1483c3) opens it with nobody
+signed in */
+static void screens_halo2_open_initial_screen(
+	void)
+{
+	struct ui_screen_halo2 *screen = screens_halo2_screen_new(_screen_kind_halo2_press_start, _screen_halo2_title,
+		_ui_window_halo2_menu, 0xFFFF);
+
+	if (screen)
+		screens_halo2_set_next(screen, FALSE);
+}
+
+/* K c_press_start_screen::handle_start (@retail 0x22f3b5) with nobody signed
+in and room to save: press_start_sign_in, player_slot_open_profile_screen
+(@retail 0x1905bf) and window_manager_open_submenu_screen with the
+profile screen (K profile_mode_screen_load @retail 0x18f42d); (ours) no
+network, so the local sign-in */
+static void screens_halo2_press_start_handle_start(
+	long controller_index)
+{
+	struct ui_screen_halo2 *screen;
+
+	if (screens_halo2_window_in_use(_ui_window_halo2_submenu))
+		return;
+	screen = screens_halo2_screen_new(_screen_kind_halo2_profile_mode, _screen_halo2_profile_mode,
+		_ui_window_halo2_submenu, (unsigned short)(1 << controller_index));
+	if (screen)
+		screens_halo2_set_next(screen, FALSE);
+}
+
+/* K channel_window_can_accept_input (@retail 0x235246) */
+static boolean screens_halo2_window_can_accept_input(
+	struct ui_window_halo2 const *window)
+{
+	struct ui_screen_halo2 const *root = window->focus ? window->focus->screen : NULL;
+
+	return root && root == window->current &&
+		!(root->root->animation.kind_flags & ((1 << _animation_halo2_closing_bit) | (1 << _animation_halo2_opening_bit)));
+}
+
+/* K c_widget::on_event: the focused widget, then its parents (K
+c_menu_push_button::on_event, c_press_start_screen::on_event,
+c_ui_screen::on_event) */
+static boolean screens_halo2_widget_on_event(
+	struct ui_widget_halo2 *widget,
+	long button,
+	long controller_index)
+{
+	for (; widget; widget = widget->parent)
+	{
+		if (!(widget->screen->user_flags & (1 << controller_index)))
+			continue;
+		if (widget->type == _ui_widget_halo2_button && widget->screen->kind == _screen_kind_halo2_press_start &&
+			(button == _ui_halo2_button_a || button == _ui_halo2_button_start))
+		{
+			screens_halo2_press_start_handle_start(controller_index);
+			return TRUE;
+		}
+		if (widget->type == _ui_widget_halo2_screen && (button == _ui_halo2_button_b || button == _ui_halo2_button_back) &&
+			widget->screen->kind == _screen_kind_halo2_profile_mode)
+		{
+			/* K window_manager_go_back: the submenu closes back to Press Start */
+			struct ui_window_halo2 *window = &screens_halo2_globals.windows[widget->screen->window];
+
+			if (!(widget->animation.kind_flags & (1 << _animation_halo2_closing_bit)))
+				screens_halo2_start_animation(widget, _widget_animation_halo2_close_on_return);
+			window->focus = NULL;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* ---------- private code: drawing */
+
+/* K ui_project_point (@retail 0x2360c3) into the Xbox's 640 by 480 window,
+then (ours) that window scaled to the view's height and centered */
+static void screens_halo2_project_point(
+	real *x,
+	real *y,
+	real *z)
+{
+	real reference_depth = screens_halo2_globals.depth_range[1];
+	real scale;
+
+	if (fabs(reference_depth) < 1e-6f)
+		reference_depth = 1.0f;
+	*z += reference_depth;
+	if (*z >= 0.0f)
+		*z = *z > 1.0f ? *z : 1.0f;
+	else
+		*z = -1.0f < *z ? -1.0f : *z;
+	scale = 1.0f / ((1.0f / reference_depth) * *z);
+	*x = *x * scale + (real)UI_HALF_SCREEN_WIDTH_HALO2;
+	*y = (real)UI_HALF_SCREEN_HEIGHT_HALO2 - *y * scale;
+	*z -= reference_depth;
+	*x = *x * screens_halo2_globals.scale + screens_halo2_globals.offset_x;
+	*y = *y * screens_halo2_globals.scale + screens_halo2_globals.offset_y;
+}
+
+/* K widget_project_bounds (@retail 0x22ea81) with ui_project_rectangle
+(@retail 0x23618e) */
+static void screens_halo2_project_bounds(
+	struct ui_widget_halo2 const *widget,
+	real rectangle[4])
+{
+	real z0 = widget->animation.offset[2], z1 = widget->animation.offset[2];
+
+	rectangle[0] = widget->bounds.left + widget->animation.offset[0];
+	rectangle[1] = widget->bounds.top + widget->animation.offset[1];
+	rectangle[2] = widget->bounds.right + widget->animation.offset[0];
+	rectangle[3] = widget->bounds.bottom + widget->animation.offset[1];
+	screens_halo2_project_point(&rectangle[0], &rectangle[1], &z0);
+	screens_halo2_project_point(&rectangle[2], &rectangle[3], &z1);
+}
+
+/* K ui_draw_textured_rectangle (@retail 0x23675a): the quad once the texture
+is there */
+static void screens_halo2_draw_textured_rectangle(
+	long tag_index,
+	long bitmap_index,
+	real const texture[4], /* left, top, right, bottom */
+	unsigned long color,
+	long mode,
+	real const bounds[4]) /* x0, y0, x1, y1 */
+{
+	struct D3DBaseTexture *handle = bitmaps_halo2_texture(tag_index, bitmap_index);
+	real corners[4][2];
+	real coordinates[4][2];
+	long i;
+
+	if (!handle)
+	{
+		screens_halo2_globals.widgets_waiting++;
+		return;
+	}
+	corners[0][0] = bounds[0];
+	corners[0][1] = bounds[1];
+	corners[1][0] = bounds[2];
+	corners[1][1] = bounds[1];
+	corners[2][0] = bounds[2];
+	corners[2][1] = bounds[3];
+	corners[3][0] = bounds[0];
+	corners[3][1] = bounds[3];
+	for (i = 0; i < 4; i++)
+	{
+		coordinates[i][0] = i % 3 ? texture[2] : texture[0];
+		coordinates[i][1] = i > 1 ? texture[3] : texture[1];
+	}
+	interface_quads_halo2_set_blend_mode(mode);
+	interface_quads_halo2_draw_bitmap(handle, (real const (*)[2])corners, (real const (*)[2])coordinates, color);
+	interface_quads_halo2_set_blend_mode(_interface_blend_halo2_alpha);
+	screens_halo2_globals.widgets_drawn++;
+}
+
+/* K ui_draw_sprite (@retail 0x235e5e), the whole image clamped to its edges */
+static void screens_halo2_draw_sprite(
+	long tag_index,
+	long bitmap_index,
+	struct bitmap_element_halo2 const *element,
+	real const from[4],
+	real const to[4],
+	unsigned long color,
+	long mode)
+{
+	real width = element->width > 1 ? (real)element->width : 1.0f;
+	real height = element->height > 1 ? (real)element->height : 1.0f;
+	real texture[4];
+
+	texture[0] = 0.0f;
+	texture[1] = 0.0f;
+	texture[2] = (from[2] - from[0]) / width;
+	texture[3] = (from[3] - from[1]) / height;
+	if (texture[2] > 1.0f)
+		texture[2] = 1.0f;
+	if (texture[3] > 1.0f)
+		texture[3] = 1.0f;
+	if (element->flags & BITMAP_HALO2_LINEAR_FLAG)
+	{
+		texture[2] *= (real)element->width;
+		texture[3] *= (real)element->height;
+	}
+	screens_halo2_draw_textured_rectangle(tag_index, bitmap_index, texture, color, mode, to);
+}
+
+/* K ui_draw_scrolling_bitmap (@retail 0x235f31): four pieces that meet at
+split */
+static void screens_halo2_draw_scrolling_bitmap(
+	long tag_index,
+	long bitmap_index,
+	struct bitmap_element_halo2 const *element,
+	real const destination[4],
+	real const split[2],
+	unsigned long color,
+	long mode)
+{
+	long i;
+
+	for (i = 0; i < 4; i++)
+	{
+		real bounds[4], texture[4];
+		real middle_x = (destination[2] - destination[0]) * split[0] + destination[0];
+		real middle_y = (destination[3] - destination[1]) * split[1] + destination[1];
+		boolean right = (i & 1) != 0;
+		boolean bottom = (i & 2) != 0;
+
+		bounds[0] = right ? middle_x : destination[0];
+		bounds[2] = right ? destination[2] : middle_x;
+		bounds[1] = bottom ? middle_y : destination[1];
+		bounds[3] = bottom ? destination[3] : middle_y;
+		texture[0] = right ? 0.0f : 1.0f - split[0];
+		texture[2] = right ? 1.0f - split[0] : 1.0f;
+		texture[1] = bottom ? 0.0f : 1.0f - split[1];
+		texture[3] = bottom ? 1.0f - split[1] : 1.0f;
+		if (bounds[2] - bounds[0] >= 1.0f && bounds[3] - bounds[1] >= 1.0f)
+		{
+			if (element->flags & BITMAP_HALO2_LINEAR_FLAG)
+			{
+				texture[0] *= (real)element->width;
+				texture[2] *= (real)element->width;
+				texture[1] *= (real)element->height;
+				texture[3] *= (real)element->height;
+			}
+			screens_halo2_draw_textured_rectangle(tag_index, bitmap_index, texture, color, mode, bounds);
+		}
+	}
+}
+
+static unsigned long screens_halo2_pack_color(
+	real alpha,
+	real const *rgb)
+{
+	real channels[4];
+	unsigned long color = 0;
+	long i;
+
+	channels[0] = alpha;
+	channels[1] = rgb[0];
+	channels[2] = rgb[1];
+	channels[3] = rgb[2];
+	for (i = 0; i < 4; i++)
+	{
+		real value = channels[i] * 255.0f;
+		long byte_value = (long)floor(value + 0.5f);
+
+		byte_value = byte_value < 0 ? 0 : byte_value > 255 ? 255 : byte_value;
+		color = (color << 8) | (unsigned long)byte_value;
+	}
+	return color;
+}
+
+/* K c_ui_image::render (@retail 0x2b0540) and bitmap_widget_draw_bitmap
+(@retail 0x2b0565); (ours) progress bars wait */
+static void screens_halo2_image_render(
+	struct ui_widget_halo2 const *widget)
+{
+	struct bitmap_block_halo2 const *definition = widget->bitmap;
+	struct bitmap_element_halo2 const *element;
+	real source[4], rectangle[4];
+	unsigned long color;
+	long mode;
+
+	if (!definition || definition->bitmap.index == NONE ||
+		(definition->flags & FLAG(_bitmap_block_halo2_progress_bar_bit)))
+	{
+		return;
+	}
+	element = screens_halo2_bitmap_element(definition->bitmap.index, widget->frame_index);
+	if (!element)
+		element = screens_halo2_bitmap_element(definition->bitmap.index, 0);
+	if (!element)
+		return;
+	color = screens_halo2_pack_color(widget->animation.opacity, widget->color);
+	source[0] = source[1] = 0.0f;
+	source[2] = (real)element->width;
+	source[3] = (real)element->height;
+	screens_halo2_project_bounds(widget, rectangle);
+	/* K: draw mode 1 multiplies, every other mode blends by alpha */
+	mode = definition->draw_mode == 1 ? _interface_blend_halo2_multiply : _interface_blend_halo2_alpha;
+	if (definition->scroll_speed_x == 0.0f && definition->scroll_speed_y == 0.0f)
+		screens_halo2_draw_sprite(definition->bitmap.index, widget->frame_index, element, source, rectangle, color, mode);
+	else
+		screens_halo2_draw_scrolling_bitmap(definition->bitmap.index, widget->frame_index, element, rectangle,
+			widget->scroll_offset, color, mode);
+}
+
+/* K widget_text_draw (@retail 0x22cd48): the text in its box, typed out,
+pulsing and in capitals as its flags say */
+static void screens_halo2_text_draw(
+	struct ui_text_halo2 *text,
+	struct widget_bounds_halo2 const *bounds,
+	real depth,
+	real alpha)
+{
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+	unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+	struct short_rectangle_halo2 projected;
+	real x0, y0, z0, x1, y1, z1;
+	real color[4], shadow[4];
+	real scale;
+	long i;
+
+	if (!text->characters[0] || bounds->right == bounds->left || bounds->bottom == bounds->top)
+		return;
+	for (i = 0; text->characters[i] && i < UI_TEXT_HALO2_CAPACITY - 1; i++)
+		buffer[i] = text->characters[i];
+	buffer[i] = 0;
+	if (text->cursor >= 0)
+	{
+		unsigned short cursor_character = globals ? globals->cursor_character : UI_DEFAULT_CURSOR_CHARACTER_HALO2;
+		long cursor = text->cursor <= UI_TEXT_HALO2_CAPACITY - 2 ? text->cursor : UI_TEXT_HALO2_CAPACITY - 2;
+
+		buffer[cursor] = cursor_character;
+		buffer[cursor + 1] = 0;
+		text->cursor = (short)cursor;
+		if (!text->cursor_update_time)
+		{
+			text->cursor_update_time = screens_halo2_globals.time_ms;
+		}
+		else if (screens_halo2_globals.time_ms - text->cursor_update_time >=
+			(unsigned long)(globals ? globals->typing_delay : UI_DEFAULT_TYPING_DELAY_HALO2))
+		{
+			text->cursor_update_time = screens_halo2_globals.time_ms;
+			text->cursor = (short)(cursor + 1);
+			if (text->cursor == text->length)
+				text->cursor = NONE;
+		}
+	}
+	screens_halo2_parse_text_substitutions(buffer);
+	if (text->flags & UI_TEXT_HALO2_PULSES_FLAG)
+		alpha *= (real)((cos((double)screens_halo2_globals.time_ms * UI_TEXT_PULSE_RADIANS_PER_MILLISECOND_HALO2) + 1.0) * 0.5);
+	if (text->flags & UI_TEXT_HALO2_UPPER_CASE_FLAG)
+		screens_halo2_string_upper(buffer);
+	color[0] = alpha;
+	memcpy(color + 1, text->color, 3 * sizeof(real));
+	shadow[0] = (text->flags & UI_TEXT_HALO2_NO_SHADOW_FLAG) ? 0.0f : alpha;
+	shadow[1] = shadow[2] = shadow[3] = 0.0f;
+	text_halo2_set_style(text->font, text->style, text->justification, text->draw_flags, color, shadow);
+	x0 = bounds->left;
+	y0 = bounds->top;
+	z0 = depth;
+	x1 = bounds->right;
+	y1 = bounds->bottom;
+	z1 = depth;
+	screens_halo2_project_point(&x0, &y0, &z0);
+	screens_halo2_project_point(&x1, &y1, &z1);
+	projected.left = (short)x0;
+	projected.top = (short)y0;
+	projected.right = (short)x1;
+	projected.bottom = (short)y1;
+	text_halo2_set_tab_stops(NULL, 0);
+	scale = (x1 - x0) * text->scale / (real)(bounds->right - bounds->left);
+	interface_quads_halo2_draw_string(&projected, buffer, &projected, NULL, 0, scale, NULL);
+	screens_halo2_globals.widgets_drawn++;
+}
+
+/* K c_label_widget_base::render (@retail 0x2538f5) and
+c_menu_push_button::render (@retail 0x253ea8): the text tinted by the
+widget's color; (ours) a button's picture waits */
+static void screens_halo2_label_render(
+	struct ui_widget_halo2 *widget)
+{
+	struct widget_bounds_halo2 bounds;
+	real saved[3];
+	long i;
+
+	screens_halo2_get_bounds(widget, &bounds);
+	memcpy(saved, widget->text.color, sizeof(saved));
+	for (i = 0; i < 3; i++)
+		widget->text.color[i] = saved[i] * widget->color[i];
+	screens_halo2_text_draw(&widget->text, &bounds, widget->animation.offset[2], widget->animation.opacity);
+	memcpy(widget->text.color, saved, sizeof(saved));
+}
+
+/* K screen_collect_visible_widgets (@retail 0x23566a) */
+static void screens_halo2_collect_visible(
+	struct ui_widget_halo2 *widget,
+	struct ui_sort_entry_halo2 *entries,
+	long *count)
+{
+	struct ui_widget_halo2 *child;
+
+	if (!screens_halo2_can_render(widget))
+		return;
+	for (child = widget->child; child; child = child->next)
+		screens_halo2_collect_visible(child, entries, count);
+	if (*count < UI_DRAWN_WIDGET_HALO2_LIMIT)
+	{
+		entries[*count].widget = widget;
+		entries[*count].depth = widget->animation.offset[2];
+		entries[*count].layer = widget->layer;
+		(*count)++;
+	}
+}
+
+/* K screen_compare_widget_depth (@retail 0x2356d8): far to near, then the
+lower layer, then the higher type */
+static int screens_halo2_compare_depth(
+	void const *first,
+	void const *second)
+{
+	struct ui_sort_entry_halo2 const *left = (struct ui_sort_entry_halo2 const *)first;
+	struct ui_sort_entry_halo2 const *right = (struct ui_sort_entry_halo2 const *)second;
+	real difference = left->depth - right->depth;
+
+	if ((difference >= 0.0f ? difference : -difference) <= UI_WIDGET_DEPTH_TOLERANCE_HALO2)
+	{
+		if (left->layer != right->layer)
+			return left->layer > right->layer ? 1 : -1;
+		if (left->widget->type != right->widget->type)
+			return left->widget->type < right->widget->type ? 1 : -1;
+		/* (ours) the tree's order for a stable sort */
+		return left->widget < right->widget ? -1 : left->widget > right->widget ? 1 : 0;
+	}
+	return right->depth > left->depth ? 1 : -1;
+}
+
+/* K channel_window_draw_screen (@retail 0x2353a5) */
+static void screens_halo2_draw_screen(
+	struct ui_screen_halo2 *screen)
+{
+	struct ui_sort_entry_halo2 entries[UI_DRAWN_WIDGET_HALO2_LIMIT];
+	real nearest = screens_halo2_globals.depth_range[0] - screens_halo2_globals.depth_range[1];
+	real farthest = screens_halo2_globals.depth_range[2] - screens_halo2_globals.depth_range[1];
+	long count = 0;
+	long i;
+
+	screens_halo2_collect_visible(screen->root, entries, &count);
+	if (count > 0)
+		qsort(entries, (size_t)count, sizeof(entries[0]), screens_halo2_compare_depth);
+	for (i = 0; i < count; i++)
+	{
+		struct ui_widget_halo2 *widget = entries[i].widget;
+
+		if (entries[i].depth < nearest || entries[i].depth > farthest)
+			continue;
+		switch (widget->type)
+		{
+		case _ui_widget_halo2_image:
+			screens_halo2_image_render(widget);
+			break;
+		case _ui_widget_halo2_label:
+		case _ui_widget_halo2_button:
+			screens_halo2_label_render(widget);
+			break;
+		}
+	}
+}
+
+/* K screen_has_underlying_window: a submenu over the menu window */
+static boolean screens_halo2_has_underlying_window(
+	struct ui_screen_halo2 const *screen)
+{
+	if (screen->ignores_underlying_windows)
+		return FALSE;
+	return screen->window == _ui_window_halo2_submenu && screens_halo2_window_in_use(_ui_window_halo2_menu);
+}
+
+/* K screen_get_fade (@retail 0x230374) */
+static real screens_halo2_screen_fade(
+	struct ui_screen_halo2 const *screen)
+{
+	struct ui_animation_halo2 const *animation = &screen->root->animation;
+	unsigned long elapsed = screens_halo2_globals.time_ms - animation->start_time;
+
+	if (animation->kind_flags & (1 << _animation_halo2_opening_bit))
+		return elapsed && animation->cycle_time > 0 ? (real)elapsed / (real)animation->cycle_time : 0.0f;
+	if (animation->kind_flags & (1 << _animation_halo2_closing_bit))
+		return elapsed && animation->cycle_time > 0 ? 1.0f - (real)elapsed / (real)animation->cycle_time : 1.0f;
+	return 1.0f;
+}
+
+/* K window_fill_background: the whole view */
+static void screens_halo2_fill_view(
+	unsigned long color)
+{
+	real corners[4][2];
+
+	corners[0][0] = corners[3][0] = 0.0f;
+	corners[1][0] = corners[2][0] = (real)screens_halo2_globals.width;
+	corners[0][1] = corners[1][1] = 0.0f;
+	corners[2][1] = corners[3][1] = (real)screens_halo2_globals.height;
+	interface_quads_halo2_fill(corners, color);
+}
+
+/* K c_channel_window::render (@retail 0x234f8c): the tint behind screens over
+another window, then the previous, current and next screens; (ours) the
+blur (K render_filter_blur) waits */
+static void screens_halo2_window_render(
+	struct ui_window_halo2 *window)
+{
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+	boolean tint = FALSE;
+	real fade = 0.0f;
+
+	if (window->previous && screens_halo2_has_underlying_window(window->previous))
+	{
+		fade += screens_halo2_screen_fade(window->previous);
+		tint = TRUE;
+	}
+	if (window->current && screens_halo2_has_underlying_window(window->current))
+	{
+		fade += screens_halo2_screen_fade(window->current);
+		tint = TRUE;
+	}
+	fade = fade < 0.0f ? 0.0f : fade > 1.0f ? 1.0f : fade;
+	if (tint)
+	{
+		unsigned long color = globals ? screens_halo2_pack_color(globals->tint[0] * fade, globals->tint + 1) :
+			((unsigned long)(fade * 191.25f) << 24) | 0x0F;
+
+		screens_halo2_fill_view(color);
+	}
+	if (window->previous)
+		screens_halo2_draw_screen(window->previous);
+	if (window->current)
+		screens_halo2_draw_screen(window->current);
+	if (window->next)
+		screens_halo2_draw_screen(window->next);
+}
+
+/* ---------- public code */
+
+/* at the map's start (K window_manager_initialize, the background window's
+prepare_for_map, and the opening fade's clock) */
+void screens_halo2_map_begin(
+	void)
+{
+	struct cache_file_halo2_header const *header = cache_files_halo2_header();
+
+	screens_halo2_map_end();
+	screens_halo2_globals.main_menu = header && header->type == _map_type_halo2_main_menu;
+	screens_halo2_globals.active = screens_halo2_shared_globals() != NULL;
+	screens_halo2_globals.opening_fade_start_time = screens_halo2_globals.time_ms;
+	if (screens_halo2_globals.active)
+		screens_halo2_load_menu_background(&screens_halo2_globals.windows[_ui_window_halo2_background]);
+}
+
+void screens_halo2_map_end(
+	void)
+{
+	long i;
+
+	for (i = 0; i < UI_SCREEN_HALO2_LIMIT; i++)
+		screens_halo2_screen_free(&screens_halo2_globals.screens[i]);
+	memset(&screens_halo2_globals, 0, sizeof(screens_halo2_globals));
+}
+
+/* K window_manager_update (@retail 0x1479c3): the clock, the screens queued
+for removal, the windows, and Press Start again on the main menu */
+void screens_halo2_update(
+	long elapsed_ms)
+{
+	struct ui_globals_definition_halo2 const *globals;
+	long i;
+
+	if (!screens_halo2_globals.active)
+		return;
+	screens_halo2_globals.time_ms += (unsigned long)(elapsed_ms > 0 ? elapsed_ms : 0);
+	/* K window_manager_update_depth_range (@retail 0x147f1e) */
+	globals = screens_halo2_ui_globals();
+	if (globals)
+		memcpy(screens_halo2_globals.depth_range, globals->depth_range, sizeof(screens_halo2_globals.depth_range));
+	for (i = 0; i < UI_SCREEN_HALO2_LIMIT; i++)
+	{
+		if (screens_halo2_globals.removed[i])
+		{
+			screens_halo2_screen_free(screens_halo2_globals.removed[i]);
+			screens_halo2_globals.removed[i] = NULL;
+		}
+	}
+	screens_halo2_background_update();
+	screens_halo2_window_update(&screens_halo2_globals.windows[_ui_window_halo2_menu]);
+	screens_halo2_window_update(&screens_halo2_globals.windows[_ui_window_halo2_submenu]);
+	if (screens_halo2_globals.main_menu && !screens_halo2_window_in_use(_ui_window_halo2_menu))
+		screens_halo2_open_initial_screen();
+}
+
+/* K window_manager_dispatch_controller_event: a press offered to the
+submenu window first, then the menu window (K
+channel_window_dispatch_event @retail 0x23515d) */
+boolean screens_halo2_button_pressed(
+	long button,
+	long controller_index)
+{
+	static long const order[] = { _ui_window_halo2_submenu, _ui_window_halo2_menu };
+	long i;
+
+	if (!screens_halo2_globals.active)
+		return FALSE;
+	for (i = 0; i < (long)NUMBEROF(order); i++)
+	{
+		struct ui_window_halo2 *window = &screens_halo2_globals.windows[order[i]];
+
+		if (!screens_halo2_window_in_use(order[i]))
+			continue;
+		if (!screens_halo2_window_can_accept_input(window))
+			return TRUE;
+		if (window->focus && screens_halo2_widget_on_event(window->focus, button, controller_index))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* K window_manager_render (@retail 0x147af1) for the shared windows, back to
+front, then the opening fade from black */
+void screens_halo2_render(
+	long width,
+	long height)
+{
+	unsigned long elapsed;
+	long i;
+
+	screens_halo2_globals.widgets_drawn = 0;
+	screens_halo2_globals.widgets_waiting = 0;
+	if (!screens_halo2_globals.active || width <= 0 || height <= 0)
+		return;
+	screens_halo2_globals.width = width;
+	screens_halo2_globals.height = height;
+	screens_halo2_globals.scale = (real)height / (real)(2 * UI_HALF_SCREEN_HEIGHT_HALO2);
+	screens_halo2_globals.offset_x = ((real)width - (real)(2 * UI_HALF_SCREEN_WIDTH_HALO2) * screens_halo2_globals.scale) * 0.5f;
+	screens_halo2_globals.offset_y = 0.0f;
+	for (i = 0; i < NUMBER_OF_UI_WINDOWS_HALO2; i++)
+		screens_halo2_window_render(&screens_halo2_globals.windows[i]);
+	if (screens_halo2_globals.main_menu)
+	{
+		unsigned long color = 0;
+
+		elapsed = screens_halo2_globals.time_ms - screens_halo2_globals.opening_fade_start_time;
+		if (elapsed <= UI_OPENING_BLACK_END_HALO2)
+		{
+			color = 0xFF000000UL;
+		}
+		else if (elapsed <= UI_OPENING_FADE_END_HALO2)
+		{
+			real fade = (1.0f - (real)(elapsed - UI_OPENING_BLACK_END_HALO2) * 0.001f) * 255.0f;
+
+			color = (unsigned long)(long)fade << 24;
+		}
+		if (color)
+			screens_halo2_fill_view(color);
+	}
+}
+
+void screens_halo2_statistics(
+	long *screen_id_menu,
+	long *screen_id_submenu,
+	long *widgets_drawn,
+	long *widgets_waiting)
+{
+	struct ui_window_halo2 const *menu = &screens_halo2_globals.windows[_ui_window_halo2_menu];
+	struct ui_window_halo2 const *submenu = &screens_halo2_globals.windows[_ui_window_halo2_submenu];
+
+	if (screen_id_menu)
+		*screen_id_menu = menu->current ? menu->current->screen_id : NONE;
+	if (screen_id_submenu)
+		*screen_id_submenu = submenu->current ? submenu->current->screen_id : NONE;
+	if (widgets_drawn)
+		*widgets_drawn = screens_halo2_globals.widgets_drawn;
+	if (widgets_waiting)
+		*widgets_waiting = screens_halo2_globals.widgets_waiting;
+}
+
+/* (ours, for the logs) each drawn screen's widgets: type, bounds and text */
+void screens_halo2_log_tree(
+	void (*log_line)(char const *line))
+{
+	long w;
+
+	for (w = 0; w < NUMBER_OF_UI_WINDOWS_HALO2; w++)
+	{
+		struct ui_screen_halo2 const *screen = screens_halo2_globals.windows[w].current;
+		struct ui_widget_halo2 const *stack[64];
+		long count = 0;
+		char line[256];
+
+		if (!screen)
+			continue;
+		snprintf(line, sizeof(line), "halo2 engine: ui window %ld: screen %ld (tag %08lx)", w, screen->screen_id,
+			(unsigned long)screen->tag_index);
+		log_line(line);
+		stack[count++] = screen->root;
+		while (count > 0)
+		{
+			struct ui_widget_halo2 const *widget = stack[--count];
+			struct ui_widget_halo2 const *child;
+			char text[96];
+			long i, length = 0;
+
+			for (i = 0; widget->text.characters[i] && length < (long)sizeof(text) - 8; i++)
+			{
+				unsigned short character = widget->text.characters[i];
+
+				if (character >= 0x20 && character < 0x7F)
+					text[length++] = (char)character;
+				else
+					length += snprintf(text + length, sizeof(text) - (size_t)length, "<%04x>", character);
+			}
+			text[length] = 0;
+			snprintf(line, sizeof(line), "halo2 engine: ui  type %d layer %d bounds %d %d %d %d opacity %.2f%s%s%s",
+				widget->type, widget->layer, widget->bounds.top, widget->bounds.left, widget->bounds.bottom,
+				widget->bounds.right, widget->animation.opacity, widget->is_visible ? "" : " hidden", i ? " text " : "", text);
+			log_line(line);
+			for (child = widget->child; child && count < 64; child = child->next)
+				stack[count++] = child;
+		}
+	}
+}
+
+#endif

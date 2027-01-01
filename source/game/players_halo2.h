@@ -351,6 +351,8 @@ struct main_halo2_game_options;
 
 /* the game state's players (rows 19 and 20), or NULL */
 struct player_halo2 *player_halo2_get(long player_index);
+/* the player after player_index (NONE: the first), or NONE */
+long players_halo2_next_index(long player_index);
 struct players_halo2_globals *players_halo2_globals(void);
 struct player_control_halo2_globals *player_control_halo2_globals(void);
 
@@ -365,6 +367,16 @@ void player_control_halo2_reset_users(void);
 (ours, the headless run) one local player in slot 0 on this machine */
 void players_halo2_options_add_local_player(struct main_halo2_game_options *options, short team_index,
 	signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT]);
+/* the options' machines and players from a network game's roster (K
+s_game_options +0x268, +0x2CD, +0x2D4, as network_session_build_game_roster
+fills them) */
+void players_halo2_options_set_players(struct main_halo2_game_options *options, unsigned long machine_mask,
+	unsigned char const machines[PLAYERS_HALO2_LIMIT][6], unsigned char const local_machine[6],
+	struct session_player_halo2 const players[PLAYERS_HALO2_LIMIT]);
+/* the machines of the tick (K the simulation world's machine list, which
+players_update_connections asks of each player's machine); until it is
+given, the local machine alone */
+void players_halo2_set_ready_machines(unsigned long machine_mask, unsigned char const machines[PLAYERS_HALO2_LIMIT][6]);
 /* K game_add_players_from_options (@retail 0x137e40): after the map's
 objects, before its section */
 void players_halo2_add_from_options(void);
@@ -393,9 +405,27 @@ inline list ("ticks yaw pitch forward left [buttons] [fire]" per line, or ';'
 between them), played into local player 0's control state; FALSE unset */
 boolean players_halo2_input_open(char const *text_or_path);
 void players_halo2_input_close(void);
+/* the scripted input into local user 0's control state, once a tick */
+void players_halo2_input_update(void);
+/* K simulation_world_collect_controls (@retail 0x69110): each local
+player's action (K player_control_build_action) and, through remote, each
+other player's last one; the mask of players with an action */
+typedef boolean (*players_halo2_remote_action_function)(unsigned char const machine[6], short machine_user_index,
+	struct player_action_halo2 *action);
+unsigned long players_halo2_collect_actions(struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT],
+	players_halo2_remote_action_function remote);
+/* the local users' actions (K the synchronous client's, for
+send_player_update); the mask of users with one */
+unsigned long players_halo2_local_user_actions(struct player_action_halo2 actions[PLAYERS_HALO2_LOCAL_LIMIT]);
+/* the next tick's actions given (a network game's tick): that tick skips
+the input and the collection */
+void players_halo2_use_actions(unsigned long player_mask, struct player_action_halo2 const *actions);
 /* the headless tick's players: the input into the control state, the
 action built and the players updated */
 void players_halo2_tick(void);
+/* K players_late_update (player_lifecycle.cpp @retail 0x14d8b0): after
+the objects, each player's pickups by touch */
+void players_halo2_late_update(void);
 
 /* (ours, for the logs and tests) a hash of every player record and the
 control state */

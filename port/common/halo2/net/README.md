@@ -1,8 +1,9 @@
 # Halo 2's network layer
 
 Halo 2's own System Link code: the bit streams, the messages, the
-transport endpoints, the message gateway and the session (host, join,
-leave), running over Chupathingy's sockets. It is a kind-3 area of the
+transport endpoints, the message gateway, the connections with their
+acknowledgement and message streams, and the session (host, join, leave,
+the synchronous game's ticks), running over Chupathingy's sockets. It is a kind-3 area of the
 Halo 2 engine work (docs/halo2-engine.md): Halo 2's network replaces
 Halo 1's update model with its own entities, events and sessions, so it
 sits beside Halo 1's network code (source/networking), never inside it.
@@ -31,13 +32,25 @@ GPL-3.0-or-later, by kirklandsig and contributors):
   family's codecs in `simulation_message_codecs.cpp`;
 - the transport and the link: `network_socket.cpp`,
   `network_address_checks.cpp`, `link_endpoints_and_routes.cpp`,
-  `out_of_band_packets.cpp`;
+  `link_entries.cpp`, `out_of_band_packets.cpp`;
+- the connections and their streams: `link_connection.cpp`,
+  `network_streams.cpp`, `sequence_window.cpp`, the streams' storage of
+  `network_memory_initialize.cpp`, the defaults of
+  `network_tuning_defaults.cpp`, the connection's own client in
+  `simulation/simulation_entity_table.cpp`, the handshake's answers in
+  `session_message_dispatch.cpp`, and the part of the observer's
+  `build_packet` (`network_observer_packet_pacing.cpp`) and
+  `answer_connect_request` (`session_channel_observer.cpp`) that the
+  session's channels use; `K/src/base/crc.cpp` for the messages' checksum;
 - the session: `network_session_host_and_peers.cpp`,
   `network_session_membership.cpp`.
 
 Each function cites its `@retail` address. The encoders are Kirk's bit for
 bit: tools/test_halo2_net.py compiles Kirk's own encoders beside ours and
-compares the bytes. No XDK or XNet header is read; the Xbox's socket calls
+compares the bytes. It does the same for the two streams: Kirk's and ours
+run one scenario (two machines, random messages, a wire that loses and
+reorders packets) and must give the same packets, deliveries, losses and
+messages, line for line. No XDK or XNet header is read; the Xbox's socket calls
 go to our Winsock layer as Halo 1's do.
 
 ## The interface
@@ -54,7 +67,10 @@ the environment, updates it before each tick and stops it at the end:
   broadcast goes to each other lab machine. So two instances on one
   machine are two System Link machines, and nothing leaves 127.0.0.1.
   Without the lab, the endpoints bind the Xbox's ports (1000, 1001, 1005,
-  1006) on every address.
+  1006) on every address. `HALO_H2_NET_LAB_LOSS=P` loses P percent of the
+  lab's packets on the way in (the same ones each run), to test the
+  streams' resends;
+- `HALO_H2_NET_PLAYERS=N`: the host starts the game when N machines are in.
 
 ## What is ours for now
 
@@ -63,20 +79,40 @@ the environment, updates it before each tick and stops it at the end:
   Kirk's messages and roster, in the Xbox's order. The parameters, the
   election, the host handoff, matchmaking and the simulation's messages
   come later.
-- The channels (link_connection.cpp, the observer) aren't ported yet. The
-  messages the Xbox sends on a channel (the roster, peer properties,
-  player-add) go through the message gateway for now.
+- The channels are Kirk's connections (both streams and the connection's
+  own client), one to each other machine, and the messages go where the
+  Xbox sends them: the handshake, the join and the leave through the
+  gateway, the rest (the roster, peer properties, player-add, the
+  synchronous game) on the channel. Kirk's session observer isn't ported:
+  the session keeps its channels itself, starts the handshake from both
+  ends and tries again when a connection closes. It answers connection
+  requests by the sender's address, where the observer asks XNet. Its
+  packet pacing is the observer's for a channel with no simulation view,
+  voice or measured budget (messages at once, a report alone four times a
+  second, a keepalive after a second, slower as the unacknowledged window
+  fills); the bandwidth measurement and the probes come with the observer.
 - The joiner asks to join "the session at this address" (a zero session
   id) and keeps the id from the host's roster. The Xbox learns the id from
   the host's broadcast reply, and its session description isn't ported yet.
-- The synchronous game starts at tick 0 on the freshly loaded map when
-  HALO_H2_NET_PLAYERS machines are in, so no saved game is sent
+- The synchronous game starts at tick 0 when HALO_H2_NET_PLAYERS machines
+  are in, before the map loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later
-  is told the next tick but is out of step. The ticks carry no actions yet,
-  because player input isn't on the native path. A lost update stalls the
-  client until the channels, which resend, carry the updates.
+  is told the next tick but is out of step. Every machine builds the game's
+  roster (K network_session_build_game_roster) from the session's roster,
+  which the host sends before the start on the same channel; the Xbox's
+  host sends it in the session's parameters, not ported yet.
+- The ticks carry the players' actions as the Xbox's do: a client sends its
+  players' actions with each tick it applies (synchronous-actions), the
+  host keeps each machine's last ones (valid for two seconds) and puts every
+  player's in its tick, its own players' through the codec and back so
+  they are as precise as the sent ones, and every machine runs the host's.
+  The first tick gives the machines in the game, and a player is connected
+  while its machine is in it. The updates ride the
+  channel, so a lost packet only delays them.
 - VDP, the Xbox's game-data protocol, is plain UDP here, as on Kirk's PC
-  build. There is no XNet key exchange, so a retail Xbox can't join.
+  build. There is no XNet key exchange, so a retail Xbox can't join (S13c).
+- A stream's fragments keep their bytes in their slots, where the Xbox
+  takes blocks from its network heap.
 
 ## Build and test this piece alone
 
@@ -86,4 +122,8 @@ The test compiles this folder's units with a small harness and no other
 game code, and (when `kirk/` is found beside the game tree, or
 `HALO_H2_KIRK` names it) Kirk's encoders as the reference. With the build
 and the Xbox maps, it also runs two headless instances on Lockout as lab
-machines 1 and 2: one hosts, the other joins and leaves.
+machines 1 and 2: one hosts, the other joins, the two run the same ticks
+with the same state, and the joiner leaves; once on a clean wire and once
+with 15 percent of the packets lost. It runs them once more with a
+scripted player on each machine: both bipeds walk, and the two machines'
+states and the bipeds' places are the same tick for tick.

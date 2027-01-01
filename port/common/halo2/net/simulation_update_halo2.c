@@ -624,3 +624,18 @@ void simulation_halo2_register_messages(struct network_halo2_message_table *tabl
 }
 
 #endif
+
+/* K simulation_controller_set_action (@retail 0x847d0): a local player's
+action through the encoder and back, in a buffer the size of the record */
+void simulation_halo2_player_action_quantize(struct simulation_halo2_player_action *action)
+{
+	unsigned char buffer[sizeof(struct simulation_halo2_player_action)];
+	struct bitstream_halo2 stream;
+
+	bitstream_halo2_set_buffer(&stream, buffer, (int32_t)sizeof(buffer));
+	bitstream_halo2_begin_writing(&stream, 1);
+	simulation_halo2_player_action_encode(&stream, action);
+	bitstream_halo2_finish_writing(&stream);
+	bitstream_halo2_begin_reading(&stream);
+	simulation_halo2_player_action_decode(&stream, action);
+}

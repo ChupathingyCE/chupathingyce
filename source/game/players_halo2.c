@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "units/units_halo2.h"
+#include "items/weapons_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
@@ -141,6 +142,7 @@ struct players_halo2_input_line
 	real yaw, pitch, forward, left;
 	unsigned long buttons;
 	real fire;
+	unsigned long flags;             /* the interaction flags (use held ...) */
 };
 
 /* ---------- globals */
@@ -153,6 +155,16 @@ static struct
 	long line_tick;
 	boolean open;
 } players_halo2_input;
+
+/* the machines of the game's current tick (K the simulation world's
+machine list, which simulation_machine_is_ready reads); none given: the
+local machine alone (the headless run without a network) */
+static struct
+{
+	boolean valid;
+	unsigned long mask;
+	unsigned char machines[PLAYERS_HALO2_LIMIT][6];
+} players_halo2_ready_machines;
 
 /* ---------- private code */
 
@@ -182,6 +194,14 @@ struct player_halo2 *player_halo2_get(
 	if (!players || !players->valid || player_index == NONE)
 		return NULL;
 	return (struct player_halo2 *)data_halo2_datum_get(players, player_index);
+}
+
+long players_halo2_next_index(
+	long player_index)
+{
+	struct data_halo2_array *players = players_halo2_array();
+
+	return players && players->valid ? data_halo2_next_index(players, player_index) : NONE;
 }
 
 static struct main_halo2_current_game *players_halo2_game(
@@ -547,8 +567,34 @@ static void players_halo2_set_local_machine(
 		memset(globals->local_machine_address, 0, 6);
 }
 
+void players_halo2_set_ready_machines(
+	unsigned long machine_mask,
+	unsigned char const machines[PLAYERS_HALO2_LIMIT][6])
+{
+	players_halo2_ready_machines.valid = TRUE;
+	players_halo2_ready_machines.mask = machine_mask;
+	memcpy(players_halo2_ready_machines.machines, machines, sizeof(players_halo2_ready_machines.machines));
+}
+
+/* K simulation_machine_is_ready (@retail 0x686e0), on the machine list above */
+static boolean players_halo2_machine_is_ready(
+	unsigned char const address[6])
+{
+	struct players_halo2_globals const *globals = players_halo2_globals();
+	long i;
+
+	if (!players_halo2_ready_machines.valid)
+		return globals->local_machine_valid && !memcmp(address, globals->local_machine_address, 6);
+	for (i = 0; i < PLAYERS_HALO2_LIMIT; i++)
+	{
+		if (((players_halo2_ready_machines.mask >> i) & 1) && !memcmp(address, players_halo2_ready_machines.machines[i], 6))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* K players_update_connections (@retail 0x14d2a0): a player is connected
-while its machine is ready (ours: the local machine, the only one) */
+while its machine is ready */
 static void players_halo2_update_connections(
 	void)
 {
@@ -563,7 +609,7 @@ static void players_halo2_update_connections(
 
 		if ((player->flags >> _player_halo2_has_left_bit) & 1)
 			continue;
-		connected = globals->local_machine_valid && !memcmp(player->machine_address, globals->local_machine_address, 6);
+		connected = players_halo2_machine_is_ready(player->machine_address);
 		if (connected)
 			player->flags |= 1U << _player_halo2_connected_bit;
 		else
@@ -725,8 +771,195 @@ static boolean players_halo2_input_parse_line(
 	line->forward = (real)strtod(p, &end); p = end;
 	line->left = (real)strtod(p, &end); p = end;
 	line->buttons = strtoul(p, &end, 0); p = end;
-	line->fire = (real)strtod(p, &end);
+	line->fire = (real)strtod(p, &end); p = end;
+	line->flags = strtoul(p, &end, 0);
 	return TRUE;
+}
+
+/* K k_item_touch_distance (player_interaction.cpp) */
+#define PLAYER_HALO2_ITEM_TOUCH_DISTANCE 0.3f
+
+/* an object's bounding sphere (ours until K object_refresh_nodes_and_bounds:
+the definition's offset turned by the object's axes, its cull radius
+scaled) */
+static void player_halo2_object_bounds(
+	long object_index,
+	real_point3d *center,
+	real *radius)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	real_vector3d left;
+
+	object_halo2_world_position(object_index, center);
+	*radius = 0.0f;
+	if (!definition)
+		return;
+	left.i = object->up.j * object->forward.k - object->up.k * object->forward.j;
+	left.j = object->up.k * object->forward.i - object->up.i * object->forward.k;
+	left.k = object->up.i * object->forward.j - object->up.j * object->forward.i;
+	center->x += (object->forward.i * definition->bounding_offset.x + left.i * definition->bounding_offset.y +
+		object->up.i * definition->bounding_offset.z) * object->scale;
+	center->y += (object->forward.j * definition->bounding_offset.x + left.j * definition->bounding_offset.y +
+		object->up.j * definition->bounding_offset.z) * object->scale;
+	center->z += (object->forward.k * definition->bounding_offset.x + left.k * definition->bounding_offset.y +
+		object->up.k * definition->bounding_offset.z) * object->scale;
+	*radius = definition->cull_radius * object->scale;
+}
+
+/* is the loose object within the player's unit's reach (its bounds plus the
+touch distance: K player_touch_item's test) */
+static boolean player_halo2_within_reach(
+	long unit_index,
+	long object_index)
+{
+	real_point3d unit_center, center;
+	real unit_radius, radius, dx, dy, dz, reach;
+
+	player_halo2_object_bounds(unit_index, &unit_center, &unit_radius);
+	player_halo2_object_bounds(object_index, &center, &radius);
+	dx = center.x - unit_center.x;
+	dy = center.y - unit_center.y;
+	dz = center.z - unit_center.z;
+	reach = unit_radius + PLAYER_HALO2_ITEM_TOUCH_DISTANCE;
+	return dy * dy + dx * dx + dz * dz < reach * reach;
+}
+
+/* a loose weapon in reach that the player's unit could take, the nearest
+first (ours until K player_find_interaction_target @retail 0x151110 and
+its weapon candidates, player_interaction_consider_weapon @retail 0x151780,
+which score the aim too) */
+static long player_halo2_interaction_weapon(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	long index, best = NONE;
+	real best_distance = 0.0f;
+
+	if (!player || player->unit_index == NONE || !objects_halo2_globals.headers)
+		return NONE;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct weapon_halo2 const *weapon = weapon_halo2_get(index);
+		boolean options[UNIT_HALO2_PICKUP_OPTION_COUNT];
+		real_point3d a, b;
+		real distance;
+
+		if (!weapon || weapon->item.object.parent_index != NONE || weapon->item.item.unit_index != NONE ||
+			(object_halo2_header_get(index)->flags & OBJECT_HALO2_HEADER_PENDING_DELETION) ||
+			!player_halo2_within_reach(player->unit_index, index) ||
+			!unit_halo2_get_weapon_pickup_options(player->unit_index, index, options))
+		{
+			continue;
+		}
+		object_halo2_world_position(index, &a);
+		object_halo2_world_position(player->unit_index, &b);
+		distance = (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z);
+		if (best == NONE || distance < best_distance)
+		{
+			best = index;
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
+/* K player_interaction_pick_up_weapon (player_interaction.cpp @retail
+0x151940): a loose weapon added to or replacing the hand's, as the unit's
+pickup request does it (K unit_pickup_request's end, unit_give_weapon) */
+static boolean player_halo2_pick_up_weapon(
+	long player_index,
+	boolean primary,
+	long weapon_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	struct weapon_halo2 const *weapon = weapon_halo2_get(weapon_index);
+	boolean options[UNIT_HALO2_PICKUP_OPTION_COUNT];
+	short mode;
+
+	if (!player || !weapon || weapon->item.item.unit_index != NONE ||
+		!unit_halo2_get_weapon_pickup_options(player->unit_index, weapon_index, options))
+		return FALSE;
+	if (primary)
+	{
+		if (options[_unit_halo2_pickup_add_primary])
+			mode = _unit_halo2_give_weapon_primary;
+		else if (options[_unit_halo2_pickup_replace_primary])
+			mode = _unit_halo2_give_weapon_replace_primary;
+		else
+			return FALSE;
+	}
+	else
+	{
+		if (options[_unit_halo2_pickup_add_offhand])
+			mode = _unit_halo2_give_weapon_offhand;
+		else if (options[_unit_halo2_pickup_replace_offhand])
+			mode = _unit_halo2_give_weapon_replace_offhand;
+		else
+			return FALSE;
+	}
+	return unit_halo2_give_weapon(player->unit_index, weapon_index, mode);
+}
+
+/* K player_can_auto_pick_up_weapon (player_interaction.cpp @retail
+0x150dd0): a unit with no weapon; outside multiplayer one with a free slot
+too. (The campaign's free slot and dual wield test come with campaign) */
+static boolean player_halo2_can_auto_pick_up_weapon(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+
+	return unit_halo2_find_next_weapon_slot(player->unit_index, NONE, 0) == NONE;
+}
+
+/* K player_touch_item (player_interaction.cpp @retail 0x150e30), the parts
+that exist: an item in reach (not attached, not one the unit just
+dropped); the automatic pickup of a weapon as the primary when the unit
+carries none. (Taking ammunition from a weapon, grenades, power-ups, the
+HUD's messages and the game engine's cleanup timer come with their
+systems) */
+static void player_halo2_touch_item(
+	long player_index,
+	long object_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	struct item_halo2 const *item = item_halo2_get(object_index);
+	boolean options[UNIT_HALO2_PICKUP_OPTION_COUNT];
+
+	if (!player || player->unit_index == NONE || !item)
+		return;
+	if (item->object.parent_index != NONE || item->item.ignore_object_index == player->unit_index)
+		return;
+	if (!player_halo2_within_reach(player->unit_index, object_index))
+		return;
+	if (weapon_halo2_get(object_index) && unit_halo2_get_weapon_pickup_options(player->unit_index, object_index, options) &&
+		options[_unit_halo2_pickup_add_primary] && player_halo2_can_auto_pick_up_weapon(player_index))
+	{
+		unit_halo2_give_weapon(player->unit_index, object_index, _unit_halo2_give_weapon_primary);
+	}
+}
+
+/* K player_touch_nearby_items (player_interaction.cpp @retail 0x1508e0):
+the items in reach of a unit without a parent. (The search by radius
+through the partitions comes with them: every loose item is tried) */
+static void player_halo2_touch_nearby_items(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	long index;
+
+	if (!player || player->unit_index == NONE || object_halo2_get(player->unit_index)->parent_index != NONE ||
+		!objects_halo2_globals.headers)
+		return;
+	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+		index = data_halo2_next_index(objects_halo2_globals.headers, index))
+	{
+		struct object_halo2_header const *header = object_halo2_header_get(index);
+
+		if ((OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_ITEM_MASK) && !(header->flags & OBJECT_HALO2_HEADER_PENDING_DELETION))
+			player_halo2_touch_item(player_index, index);
+	}
 }
 
 /* ---------- public code */
@@ -759,6 +992,7 @@ void players_halo2_map_end(
 	struct players_halo2_globals *globals = players_halo2_globals();
 	struct data_halo2_array *players = players_halo2_array();
 
+	players_halo2_ready_machines.valid = FALSE;
 	if (!globals || !players)
 		return;
 	players->valid = FALSE;
@@ -820,6 +1054,22 @@ void players_halo2_options_add_local_player(
 	/* displayed and highest levels NONE (the settings' +0x7E, +0x7F) */
 	player->other_properties[1] = 0xFF;
 	player->other_properties[2] = 0xFF;
+}
+
+void players_halo2_options_set_players(
+	struct main_halo2_game_options *options,
+	unsigned long machine_mask,
+	unsigned char const machines[PLAYERS_HALO2_LIMIT][6],
+	unsigned char const local_machine[6],
+	struct session_player_halo2 const players[PLAYERS_HALO2_LIMIT])
+{
+	struct game_options_players_halo2 *view = (struct game_options_players_halo2 *)options;
+
+	view->machine_mask = (long)machine_mask;
+	memcpy(view->machines, machines, sizeof(view->machines));
+	view->local_machine_valid = TRUE;
+	memcpy(view->local_machine, local_machine, sizeof(view->local_machine));
+	memcpy(view->players, players, sizeof(view->players));
 }
 
 /* K game_add_players_from_options (game_players_setup.cpp @retail 0x137e40) */
@@ -963,6 +1213,8 @@ boolean player_halo2_spawn_unit(
 	if (unit_index == NONE)
 		return FALSE;
 	player_halo2_set_unit(player_index, unit_index);
+	if (game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		game_engine_items_halo2_give_starting_equipment(unit_index);
 	game_engine_items_halo2_player_spawned(player_index, location_index, unit_index);
 	memset(player->effect_timers, 0, sizeof(player->effect_timers));
 	player->sprint_ticks = 0;
@@ -1117,7 +1369,41 @@ void players_halo2_update_spawns_and_actions(
 		}
 		player_halo2_action_update_latches(index, &current);
 		player_halo2_apply_unit_controls(index, player->unit_index, &current);
+		/* K player_perform_action_requests (@retail 0x14f820), the pickups:
+		holding use takes a weapon as the primary, holding switch as the
+		offhand. (Flipping vehicles, using the target, the weapon view and
+		dropping the offhand on release come with their systems) */
+		if ((current.flags >> _player_halo2_interaction_use_held_bit) & 1)
+		{
+			long weapon_index = player_halo2_interaction_weapon(index);
+
+			if (weapon_index != NONE && player_halo2_pick_up_weapon(index, TRUE, weapon_index))
+				player->flags |= 1U << _player_halo2_use_consumed_bit;
+		}
+		if ((current.flags >> _player_halo2_interaction_switch_held_bit) & 1)
+		{
+			long weapon_index = player_halo2_interaction_weapon(index);
+
+			if (weapon_index != NONE && player_halo2_pick_up_weapon(index, FALSE, weapon_index))
+				player->flags |= 1U << _player_halo2_switch_consumed_bit;
+		}
 	}
+}
+
+/* K players_late_update (player_lifecycle.cpp @retail 0x14d8b0), the part
+that exists: each player's pickups by touch. (The timed effects, BSP
+switches, hints, the kill for a unit outside the world and teleporter
+blocking come with their systems) */
+void players_halo2_late_update(
+	void)
+{
+	struct data_halo2_array *players = players_halo2_array();
+	long index;
+
+	if (!players || !players->valid)
+		return;
+	for (index = data_halo2_next_index(players, NONE); index != NONE; index = data_halo2_next_index(players, index))
+		player_halo2_touch_nearby_items(index);
 }
 
 boolean players_halo2_input_open(
@@ -1178,18 +1464,13 @@ input's line (as K player_control_read_gamepad would fill it), the action
 built for each local player (K player_control_build_action), and the
 players updated with them (K players_update_spawns_and_actions, as the
 simulation hands them the tick's controls) */
-void players_halo2_tick(
+void players_halo2_input_update(
 	void)
 {
-	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
-	struct data_halo2_array *players = players_halo2_array();
 	struct players_halo2_globals *globals = players_halo2_globals();
-	unsigned long mask = 0;
-	long index;
 
-	if (!players || !players->valid || !globals)
+	if (!globals || !players_halo2_input.open || globals->players_by_user[0] == NONE)
 		return;
-	if (players_halo2_input.open && globals->players_by_user[0] != NONE)
 	{
 		struct player_control_halo2_state *state = player_control_halo2_state(0);
 
@@ -1203,6 +1484,7 @@ void players_halo2_tick(
 			state->movement_j = line->left;
 			state->action_buttons = line->buttons;
 			state->main_fire_pressure = line->fire;
+			state->interaction_flags = (short)line->flags;
 			if (++players_halo2_input.line_tick >= line->ticks)
 			{
 				players_halo2_input.line_tick = 0;
@@ -1214,18 +1496,101 @@ void players_halo2_tick(
 			state->movement_i = state->movement_j = 0.0f;
 			state->action_buttons = 0;
 			state->main_fire_pressure = 0.0f;
+			state->interaction_flags = 0;
 		}
 	}
+}
+
+unsigned long players_halo2_collect_actions(
+	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT],
+	players_halo2_remote_action_function remote)
+{
+	struct data_halo2_array *players = players_halo2_array();
+	unsigned long mask = 0;
+	long index;
+
+	if (!players || !players->valid || !players_halo2_globals())
+		return 0;
 	for (index = data_halo2_next_index(players, NONE); index != NONE; index = data_halo2_next_index(players, index))
 	{
 		struct player_halo2 const *player = player_halo2_get(index);
+		long slot = index & 0xFFFF;
 
 		if (player->user_index != NONE)
 		{
-			player_control_halo2_build_action(index, &actions[index & 0xFFFF]);
-			mask |= 1UL << (index & 0xFFFF);
+			player_control_halo2_build_action(index, &actions[slot]);
+			mask |= 1UL << slot;
+		}
+		else if (remote && !((player->flags >> _player_halo2_has_left_bit) & 1) &&
+			remote(player->machine_address, player->machine_user_index, &actions[slot]))
+		{
+			mask |= 1UL << slot;
 		}
 	}
+	return mask;
+}
+
+unsigned long players_halo2_local_user_actions(
+	struct player_action_halo2 actions[PLAYERS_HALO2_LOCAL_LIMIT])
+{
+	struct players_halo2_globals const *globals = players_halo2_globals();
+	unsigned long mask = 0;
+	long user;
+
+	if (!globals || !players_halo2_array() || !players_halo2_array()->valid)
+		return 0;
+	for (user = 0; user < PLAYERS_HALO2_LOCAL_LIMIT; user++)
+	{
+		long player_index = globals->players_by_user[user];
+
+		if (player_index != NONE && player_halo2_get(player_index))
+		{
+			player_control_halo2_build_action(player_index, &actions[user]);
+			mask |= 1UL << user;
+		}
+	}
+	return mask;
+}
+
+/* (the next tick's actions, from the network: used once) */
+static struct
+{
+	boolean valid;
+	unsigned long mask;
+	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
+} players_halo2_given_actions;
+
+void players_halo2_use_actions(
+	unsigned long player_mask,
+	struct player_action_halo2 const *actions)
+{
+	long slot;
+
+	players_halo2_given_actions.valid = TRUE;
+	players_halo2_given_actions.mask = player_mask;
+	for (slot = 0; slot < PLAYERS_HALO2_LIMIT; slot++)
+	{
+		if ((player_mask >> slot) & 1)
+			players_halo2_given_actions.actions[slot] = actions[slot];
+	}
+}
+
+void players_halo2_tick(
+	void)
+{
+	struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
+	unsigned long mask;
+
+	if (!players_halo2_array() || !players_halo2_array()->valid || !players_halo2_globals())
+		return;
+	if (players_halo2_given_actions.valid)
+	{
+		players_halo2_given_actions.valid = FALSE;
+		players_halo2_update_spawns_and_actions(players_halo2_given_actions.mask, players_halo2_given_actions.actions);
+		return;
+	}
+	players_halo2_input_update();
+	mask = players_halo2_collect_actions(actions, NULL);
 	players_halo2_update_spawns_and_actions(mask, actions);
 }
 
@@ -1271,6 +1636,29 @@ void players_halo2_describe(
 				biped->unit.object.linear_velocity.k, biped->unit.object.forward.i, biped->unit.object.forward.j,
 				(int)biped->physics_mode, ((biped->biped_flags >> 0) & 1) ? "airborne" : "grounded", (int)biped->airborne_ticks,
 				biped->walker.normal.i, biped->walker.normal.j, biped->walker.normal.k);
+		}
+		if (unit)
+		{
+			long slot;
+
+			print("halo2 engine: %s: player %08lx's weapons: %08lx %08lx %08lx %08lx, primary %d, desired %d, offhand %d, grenades %d %d",
+				when, (unsigned long)index, (unsigned long)unit->weapon_object_indices[0],
+				(unsigned long)unit->weapon_object_indices[1], (unsigned long)unit->weapon_object_indices[2],
+				(unsigned long)unit->weapon_object_indices[3], (int)unit->primary_weapon_slot, (int)unit->desired_primary_slot,
+				(int)unit->secondary_weapon_slot, (int)unit->grenade_counts[0], (int)unit->grenade_counts[1]);
+			for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT; slot++)
+			{
+				long weapon_index = unit->weapon_object_indices[slot];
+				short loaded = 0, unloaded = 0;
+
+				if (weapon_index == NONE)
+					continue;
+				weapon_halo2_rounds(weapon_index, 0, &loaded, &unloaded);
+				print("halo2 engine: %s: player %08lx's weapon %ld: %08lx tag %08lx, parent %08lx, rounds %d %d", when,
+					(unsigned long)index, slot, (unsigned long)weapon_index,
+					(unsigned long)object_halo2_get(weapon_index)->definition_index,
+					(unsigned long)object_halo2_get(weapon_index)->parent_index, (int)loaded, (int)unloaded);
+			}
 		}
 		if (control)
 		{

@@ -68,6 +68,9 @@ static struct
 	int started;
 	int lab_index; /* 0: no lab */
 	int lab_base;
+	int lab_loss; /* the lab's packets lost on the way in, in percent */
+	uint32_t lab_loss_state;
+	int32_t lab_dropped;
 } transport;
 
 /* ---------- the lab (ours) */
@@ -103,6 +106,16 @@ int network_transport_halo2_start(void)
 		}
 		platform_log("halo2 net: lab machine %d (192.0.2.%d), ports from %d on 127.0.0.1", transport.lab_index, transport.lab_index,
 			lab_port(transport.lab_index, NETWORK_HALO2_CONNECTION_PORT));
+		{
+			char const *loss = getenv("HALO_H2_NET_LAB_LOSS");
+
+			transport.lab_loss = loss && *loss ? atoi(loss) : 0;
+			if (transport.lab_loss < 0 || transport.lab_loss > 90)
+				transport.lab_loss = 0;
+			transport.lab_loss_state = 0x9E3779B9U * (uint32_t)transport.lab_index | 1;
+			if (transport.lab_loss)
+				platform_log("halo2 net: the lab loses %d%% of the packets that come in", transport.lab_loss);
+		}
 	}
 	transport.started = 1;
 	return 1;
@@ -116,6 +129,28 @@ void network_transport_halo2_stop(void)
 uint32_t network_transport_halo2_local_address(void)
 {
 	return transport.lab_index ? NETWORK_HALO2_LAB_FIRST_ADDRESS + (uint32_t)transport.lab_index : 0;
+}
+
+int32_t network_transport_halo2_lab_dropped(void)
+{
+	return transport.lab_dropped;
+}
+
+/* (ours) the lab's loss: the same packets lost each run (xorshift) */
+static int lab_loses_packet(void)
+{
+	uint32_t x = transport.lab_loss_state;
+
+	if (!transport.lab_loss)
+		return 0;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	transport.lab_loss_state = x;
+	if ((int)(x % 100) >= transport.lab_loss)
+		return 0;
+	transport.lab_dropped++;
+	return 1;
 }
 
 int network_transport_halo2_lab_index(void)
@@ -378,7 +413,7 @@ int16_t network_transport_halo2_endpoint_receive_from(struct network_halo2_endpo
 				continue;
 			return error == WINSOCK_WOULD_BLOCK ? _network_halo2_transport_result_would_block : _network_halo2_transport_result_error;
 		}
-		if (socket_address_to_address(&socket_address, socket_address_length, address))
+		if (socket_address_to_address(&socket_address, socket_address_length, address) && !lab_loses_packet())
 			return (int16_t)received;
 	}
 }

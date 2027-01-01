@@ -1,0 +1,93 @@
+/*
+ITEMS_HALO2.H
+
+Halo 2's items (kind 1, beside items.c): the part weapons, equipment and
+garbage share after the common object, and what a unit's inventory does
+with one (its owner, stowed or in a hand). Halo 1's items.c is untouched.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later): K/src/weapons/items.cpp.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __ITEMS_HALO2_H
+#define __ITEMS_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "objects/objects_halo2.h"
+
+/* ---------- constants */
+
+enum
+{
+	ITEM_HALO2_SIZE = 0x16C,
+
+	/* K s_item_data's flags */
+	_item_halo2_carried_bit = 0,
+	_item_halo2_stowed_bit = 1,
+	_item_halo2_was_picked_up_bit = 2,
+	_item_halo2_held_by_player_bit = 3,
+	_item_halo2_spinning_bit = 4,
+	_item_halo2_rests_on_structure_bit = 5,
+	_item_halo2_rests_on_object_bit = 6,
+	_item_halo2_ignores_impulses_bit = 7,
+};
+
+/* ---------- structures */
+
+/* K s_item_data (items.cpp): what every item keeps after the common
+object. A stowed item still belongs to its carrier */
+struct item_halo2_data
+{
+	unsigned short flags;            /* _item_halo2_*_bit */
+	short detonation_ticks;
+	unsigned char rest_surface[8];   /* K s_item_surface */
+	unsigned char unknown138[2];
+	unsigned char slow_impact_count;
+	unsigned char support_node_index;
+	long support_object_index;
+	real_point3d support_point;
+	long ignore_object_index;        /* the unit a dropped item passes through */
+	long cleanup_start_time;
+	long unit_index;                 /* the carrier, or NONE */
+	real_vector3d spin_axis;
+	real spin_sine;
+	real spin_cosine;
+};
+
+/* K s_item */
+struct item_halo2
+{
+	struct object_halo2 object;
+	struct item_halo2_data item;
+};
+
+/* ---------- prototypes/ITEMS_HALO2.C */
+
+/* the item of an object of an item type, or NULL */
+struct item_halo2 *item_halo2_get(long object_index);
+
+/* K item_create (@retail 0x10b2c0), the item's part of an item type's
+creation */
+boolean item_halo2_create(long item_index);
+/* K item_set_owner_unit (@retail 0x10ca80): carried by the unit, or
+dropped (NONE) */
+void item_halo2_set_owner_unit(long item_index, long unit_index);
+/* K item_put_in_inventory (@retail 0x10cd50) and item_take_out_of_inventory
+(@retail 0x10cdf0) */
+void item_halo2_put_in_inventory(long item_index);
+void item_halo2_take_out_of_inventory(long item_index);
+/* K item_attach_to_unit_marker (@retail 0x10cec0): out of the inventory and
+attached to the unit */
+void item_halo2_attach_to_unit(long item_index, long unit_index);
+/* K item_update_held_by_player (@retail 0x10ccc0) */
+void item_halo2_update_held_by_player(long item_index);
+
+#endif
+
+#endif
