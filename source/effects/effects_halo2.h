@@ -203,9 +203,12 @@ void effects_halo2_delete_all(void);
 object at its up and down markers and its model's; its index or NONE */
 long effects_halo2_new_on_object(long tag_index, struct effect_owner_halo2 const *owner, long object_index, real scale_a,
 	real scale_b);
-/* K effect_new_from_impact @retail 0x1765e0 (no fallback marker) */
-void effects_halo2_new_from_impact(real_point3d const *point, real_vector3d const *direction, real_vector3d const *normal,
-	long tag_index);
+/* K effect_new_from_impact @retail 0x1765e0 (no fallback marker) and the
+impact markers of effect_new_from_parameters: the owner may be NULL; force
+(K _effect_forces_creation_bit) lets a deterministic tag start; the
+effect's index or NONE */
+long effects_halo2_new_from_impact(real_point3d const *point, real_vector3d const *direction, real_vector3d const *normal,
+	long tag_index, real scale_a, real scale_b, struct effect_owner_halo2 const *owner, boolean force);
 /* K effect_restart_if_same_tag @retail 0x17b5d0 */
 boolean effects_halo2_restart_if_same_tag(long effect_index, long tag_index);
 
@@ -215,6 +218,19 @@ long effects_halo2_weapon_play(long weapon_index, long holder_index, long tag_in
 	real scale_b);
 
 struct effects_halo2_statistics const *effects_halo2_statistics(void);
+
+/* shared with particles_halo2.c: the records by index (NULL if free), and
+K particle_system_create @retail 0x173fd0, particle_system_link @retail
+0x175070, particle_system_unlink @retail 0x175100 and
+particle_system_destroy_tree @retail 0x174180 */
+struct effect_halo2 *effect_halo2_get(long effect_index);
+struct particle_system_halo2 *particle_system_halo2_get(long index);
+struct effect_particle_system_definition_halo2;
+long particle_system_halo2_create(struct effect_particle_system_definition_halo2 const *definition, long effect_index,
+	long source_tag_index, short definition_index, long event_index);
+void particle_system_halo2_link(long index, long *first_index, long *last_index);
+void particle_system_halo2_unlink(long index, long *first_index, long *last_index);
+void particle_system_halo2_destroy_tree(long index);
 
 /* HALO_H2_ENGINE_EFFECT_CHECK: every effe, prt3, PRTM, pmov and weat tag
 of the loaded map read with the definitions (their blocks in tag memory,

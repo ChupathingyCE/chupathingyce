@@ -17,7 +17,25 @@ first is the first person view's, which has no camera here); the effect
 finishes with the event and is released once its systems end. With the
 sound system on (HALO_H2_ENGINE_SOUND_WAV, as test_halo2_sound.py runs it)
 every shot's sound plays. Two runs give the same
-trace. Needs HALO_H2_XBOX_MAPS (and HALO_H2_MCC_MAPS for MCC) and a built
+trace.
+
+The particles (HALO_H2_ENGINE_PARTICLE_TRACE, source/effects/
+particles_halo2.c): each system's live particle count and first particle
+each tick. The counts match what the tags ask for, worked out here from
+the effect's records: an emitter's rate (particles per 1/30 s, times the
+distance fade, which is 1 this near) over the event's duration, one
+emission step an event; the emitter-space bursts sit at their emitter and
+the world-space smoke drifts off the muzzle. With the machine's seed fixed
+(HALO_H2_ENGINE_LOCAL_SEED) two runs give the same places.
+
+The impacts (source/effects/material_effects_halo2.c, the projectiles'
+resolve_collision): each SMG round that hits Lockout's floor plays the
+floor material's entry of the round's material effects ('foot') tag at
+the hit point, for the event of the round's response to that material.
+Both are worked out here from the tags: the response through the
+material's parents (K projectile_get_material_response), the event's
+entry the same way (K material_effects_find_inherited_entry), with the
+event's fallbacks (K material_effects_resolve_event). Needs HALO_H2_XBOX_MAPS (and HALO_H2_MCC_MAPS for MCC) and a built
 binary; skips without them. Isolated HOME, save and data folders; the maps
 are linked, never copied; no network.
 """
@@ -30,6 +48,8 @@ import pytest
 import test_halo2_engine_main as engine
 import test_halo2_engine_units as units
 import test_halo2_sound as sound
+import struct
+import math
 
 CHECK = re.compile(r"effect tags effects (\d+) particles (\d+) models (\d+) motion (\d+) weather (\d+) "
                    r"blocks (\d+) failures (\d+)")
@@ -68,8 +88,95 @@ def test_effect_tags_mcc(tmp_path):
 
 
 def fire(tmp_path):
-    output = units.lockout(tmp_path, 60, {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_EFFECT_TRACE": "1"})
+    # (the machine's seed fixed: the particles' lifetimes, drawn from it,
+    # decide when a system ends)
+    output = units.lockout(tmp_path, 60, {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_EFFECT_TRACE": "1",
+                                          "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"})
     return output, TRACE.findall(output)
+
+
+PARTICLES = re.compile(r"particles tick (\d+) system (\d+) (\S+)( \(child\))? count (\d+)(?: first (\S+) (\S+) (\S+) age (\S+))?")
+PARTICLE_STATS = re.compile(r"halo2 particles: (\d+) born \((\d+) failed\), (\d+) died, (\d+) live")
+FIRE_BULLET = "effects\\objects\\weapons\\rifle\\smg\\fire_bullet"
+
+
+def expected_births(game_map):
+    """per third-person system of the SMG's firing effect, the particles one
+    shot makes: each emitter's rate (a constant, particles per 1/30 s) times
+    the distance fade (1 at the muzzle: inside the definition's near and far
+    fades) over the event's one emission step, whole particles only (K
+    particle_emitter_update_emission: a remainder within 0.0001 of one
+    counts)"""
+    def u(fmt, address):
+        return struct.unpack_from("<" + fmt, game_map.tags, address - sound.BASE)
+
+    effect = game_map.instances[game_map.names.index(FIRE_BULLET)][2]
+    events, events_address = u("iI", effect + 0x14)
+    births = {}
+    for e in range(events):
+        event = events_address + e * 0x38
+        duration = u("f", event + 0x10)[0]
+        count, systems = u("iI", event + 0x30)
+        for s in range(count):
+            system = systems + s * 0x38
+            tag, location_mode = u("i", system + 4)[0], u("H", system + 0x12)[0]
+            near, near_range, _, far, far_range, _ = u("6f", system + 0x18)
+            emitters, emitters_address = u("iI", system + 0x30)
+            if location_mode == 1:  # first person: no first person view here
+                continue
+            assert near + near_range < 0.5 < far - far_range
+            total = 0
+            for j in range(emitters):
+                _, _, modifier, modifier_input, size, function = u("hhHhiI", emitters_address + j * 0xB8 + 8)
+                kind, flags = u("BB", function)
+                low, high = u("ff", function + 4)
+                assert kind == 1 and low == high and not flags & 0xF0  # a constant
+                rate = low * (1.0 if modifier_input in (-1, 7) or modifier == 0 else None)
+                accumulated = rate * 30.0 * duration
+                total += int(accumulated + 0.0001)
+            name = game_map.names[tag & 0xFFFF]
+            births[name] = births.get(name, 0) + total
+    return births
+
+
+def particle_fire(tmp_path):
+    output = units.lockout(tmp_path, 60, {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_PARTICLE_TRACE": "1",
+                                          "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"})
+    return output, [m.groups() for m in PARTICLES.finditer(output)]
+
+
+def test_smg_fire_particles(tmp_path):
+    output, lines = particle_fire(tmp_path / "first")
+    game_map = sound.XboxMap(str(engine.MAPS / "lockout.map"))
+    births = expected_births(game_map)
+    assert births == {"effects\\objects\\weapons\\rifle\\smg\\fire_burst_center": 2,
+                      "effects\\objects\\weapons\\rifle\\smg\\fire_burst_long": 1,
+                      "effects\\objects\\weapons\\rifle\\smg\\muzzle_smoke": 1}, births
+    # each firing system's count while it lives is what one shot makes
+    # (the rest are the impacts' systems)
+    fired = [line for line in lines if line[2] in births]
+    assert fired
+    for tick, system, name, child, count, *_ in fired:
+        assert not child and int(count) == births[name], (tick, system, name, count)
+    born, failed, died, live = map(int, PARTICLE_STATS.search(output).groups())
+    assert failed == 0 and born >= 16 * sum(births.values()) and died + live == born
+    lines = fired
+    # the bursts are in their emitter's space: at it, barely moving (0.001
+    # units a second); the smoke is in the world and leaves the muzzle
+    bursts = [line for line in lines if "fire_burst" in line[2]]
+    smoke = [line for line in lines if "muzzle_smoke" in line[2]]
+    assert bursts and all(abs(float(v)) < 0.01 for line in bursts for v in line[5:8])
+    first = {}
+    for tick, system, name, _, _, x, y, z, age in smoke:
+        first.setdefault(system, []).append((int(tick), float(x), float(y), float(z), float(age)))
+    for track in first.values():
+        if len(track) > 2:
+            (_, x0, y0, z0, a0), (_, x1, y1, z1, a1) = track[0], track[-1]
+            assert a1 > a0 and (x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2 > 0.001
+    _, again = particle_fire(tmp_path / "second")
+    assert lines == [line for line in again if line[2] in births]
+    _, all_lines = particle_fire(tmp_path / "third")
+    assert all_lines == again
 
 
 def test_smg_fire_effects(tmp_path):
@@ -89,9 +196,17 @@ def test_smg_fire_effects(tmp_path):
     systems = [line for line in lines if line.startswith(f"effect system tick {tick} effect {first} ")]
     assert len(systems) == 3 and " system 0 " not in "\n".join(systems), "\n".join(lines)
     stats = list(map(int, STATS.search(output).groups()))
-    assert stats[0] == 16 and stats[1] == 0 and stats[6] == 16 and stats[8] == 48
-    # every effect ends once its systems have (none left at the end)
-    assert stats[2] == 16 and stats[3] == 0 and stats[10] == 0
+    # the rounds' impact effects (the next test) are the rest
+    impacts = [line for line in trace if line.startswith("effect new") and "fire_bullet" not in line]
+    assert impacts and all("effects\\impact\\" in line for line in impacts), impacts
+    assert stats[0] == 16 + len(impacts) and stats[1] == 0 and stats[6] == 16
+    fired = {line.split()[5] for line in made}
+    fire_systems = [line for line in trace if line.startswith("effect system tick") and line.split()[5] in fired and
+                    "fire_bullet" not in line]
+    assert len([line for line in fire_systems if "rifle\\smg" in line]) == 48, fire_systems[:6]
+    # every firing effect ends once its systems have
+    released = {line.split()[5] for line in trace if line.startswith("effect release")}
+    assert fired <= released and stats[2] >= 16
     _, again = fire(tmp_path / "second")
     assert [line for line in trace] == [line for line in again]
 
@@ -102,3 +217,88 @@ def test_smg_fire_sounds_play(tmp_path):
                                           "HALO_H2_ENGINE_SOUND_WAV": "d:\\s8\\fire"})
     sounds = [line for line in TRACE.findall(output) if " sound sound\\weapons\\smg\\fire" in line]
     assert len(sounds) == 16 and not any("not played" in line for line in sounds), "\n".join(sounds)
+
+
+MATERIAL_EFFECT = re.compile(r"material effect tick (\d+) projectile (\S+) material (-?\d+) event (\d+) effect (\S+) at (\S+) (\S+) (\S+)")
+SMG_BULLET = "objects\\weapons\\rifle\\smg\\projectiles\\smg_bullet"
+# K e_projectile_response -> e_material_effect_event
+RESPONSE_EVENT = {0: 15, 1: 16, 2: 17, 3: 18, 4: 19, 5: 20, 6: 20}
+EVENT_FALLBACK = {16: 15, 17: 15, 19: 16, 20: 19, 13: 14}
+
+
+def material_effect_entries(game_map, material, event_index):
+    """the SMG round's response to a material and its parents, and the
+    entries (primary, secondary) its foot tag plays for an event"""
+    def u(fmt, address):
+        return struct.unpack_from("<" + fmt, game_map.tags, address - sound.BASE)
+
+    def name(index):
+        return game_map.names[index & 0xFFFF] if index != -1 else None
+
+    globals_address = [i for i in game_map.instances if i[0] == 0x6D617467][0][2]
+    material_count, materials = u("iI", globals_address + 0x150)
+
+    def parents(index):
+        while 0 <= index < material_count:
+            yield index
+            index = u("h", materials + index * 0xB4 + 8)[0]
+
+    projectile = game_map.instances[game_map.names.index(SMG_BULLET)][2]
+    foot = u("i", projectile + 0x58)[0]
+    count, responses = u("iI", projectile + 0x19C)
+    response = None
+    for index in parents(material):
+        for j in range(count):
+            if u("h", responses + j * 0x58 + 0x10)[0] == index:
+                response = responses + j * 0x58
+                break
+        if response:
+            break
+    main = u("h", response + 2)[0] if response else 0
+    alternate = u("h", response + 0x14)[0] if response else 0
+    chance = u("f", response + 0x18)[0] if response else 0.0
+    events, events_address = u("iI", game_map.instances[foot & 0xFFFF][2])
+    resolved = event_index
+    while resolved is not None:
+        if resolved < events and u("i", events_address + resolved * 0x18 + 0x10)[0] > 0:
+            break
+        resolved = EVENT_FALLBACK.get(resolved)
+    entry_count, entries = u("iI", events_address + resolved * 0x18 + 0x10)
+    for index in parents(material):
+        for j in range(entry_count):
+            entry = entries + j * 0x18
+            if u("h", entry + 0x14)[0] == index:
+                return name(foot), {RESPONSE_EVENT[main]} | ({RESPONSE_EVENT[alternate]} if chance > 0 else set()), \
+                    [n for n in (name(u("i", entry + 4)[0]), name(u("i", entry + 0xC)[0])) if n]
+    return name(foot), {RESPONSE_EVENT[main]}, []
+
+
+def test_smg_rounds_play_the_floors_impact_effect(tmp_path):
+    output = units.lockout(tmp_path, 60, {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_EFFECT_TRACE": "1",
+                                          "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"})
+    hits = [m.groups() for m in MATERIAL_EFFECT.finditer(output)]
+    level_hits = re.search(r"hits (\d+) on objects, (\d+) on the level", output)
+    assert level_hits and int(level_hits.group(2)) == 16, output[-2000:]
+    game_map = sound.XboxMap(str(engine.MAPS / "lockout.map"))
+    by_tick = {}
+    for tick, foot, material, event, effect, x, y, z in hits:
+        by_tick.setdefault(int(tick), []).append((foot, int(material), int(event), effect, (float(x), float(y), float(z))))
+    # every round played, each its tags' entry for the material it hit
+    assert len(by_tick) == 16, hits
+    floors = set()
+    for tick, effects in by_tick.items():
+        foot, material, event, _, point = effects[0]
+        expected_foot, events, expected = material_effect_entries(game_map, material, event)
+        assert foot == expected_foot and event in events, (tick, effects)
+        assert [e[3] for e in effects] == expected, (tick, effects, expected)
+        assert all(e[4] == point for e in effects)
+        floors.add((material, round(point[2], 3)))
+        # the impact effect starts at the point, right after
+        assert re.search(r"effect new tick %d effect \d+ %s object -1" % (tick, re.escape(expected[0])), output)
+    # Lockout's floor here: one material, one height; its entry names it
+    assert len(floors) == 1, floors
+    (material, height), = floors
+    assert expected[0].endswith("hard_terrain_concrete") and abs(height - -10.4) < 0.01, floors
+    # the aim is fixed, so the hits stay close together
+    points = [effects[0][4] for effects in by_tick.values()]
+    assert max(math.dist(points[0], p) for p in points) < 0.5, points
