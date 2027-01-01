@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "units/units_halo2.h"
+#include "units/bipeds_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
@@ -1259,6 +1260,17 @@ void players_halo2_describe(
 				when, (unsigned long)index, (unsigned long)unit->controlling_player, (int)unit->team,
 				(unsigned long)unit->state_flags, unit->facing_goal.i, unit->facing_goal.j, unit->facing_goal.k,
 				unit->throttle.i, unit->throttle.j);
+		}
+		if (unit && unit->object.object_type == 0)
+		{
+			struct biped_halo2 const *biped = biped_halo2_get(player->unit_index);
+
+			print("halo2 engine: %s: player %08lx's biped: at %.4f %.4f %.4f, velocity %.4f %.4f %.4f, forward %.4f %.4f, mode %d, %s %d, ground %.4f %.4f %.4f",
+				when, (unsigned long)index, biped->unit.object.position.x, biped->unit.object.position.y,
+				biped->unit.object.position.z, biped->unit.object.linear_velocity.i, biped->unit.object.linear_velocity.j,
+				biped->unit.object.linear_velocity.k, biped->unit.object.forward.i, biped->unit.object.forward.j,
+				(int)biped->physics_mode, ((biped->biped_flags >> 0) & 1) ? "airborne" : "grounded", (int)biped->airborne_ticks,
+				biped->walker.normal.i, biped->walker.normal.j, biped->walker.normal.k);
 		}
 		if (control)
 		{
