@@ -167,6 +167,24 @@ the environment, updates it before each tick and stops it at the end:
 - A stream's fragments keep their bytes in their slots, where the Xbox
   takes blocks from its network heap.
 
+## XNet and retail consoles
+
+Kirk's game code keeps its own registry of session keys and its own
+address lookups (K xnet_key_registry.cpp, the transport_security_*
+functions of network_session_codecs.cpp), and calls the Xbox's network
+library (XNet) under them: XNetCreateKey, XNetRegisterKey,
+XNetXnAddrToInAddr, XNetConnect and the rest. Retail System Link starts
+XNet with its security on and hosts with a real key (never the "local
+addresses" mode our machines use now), so what two consoles send each
+other is XNet's own protocol, with Halo 2's messages inside it. That
+protocol is the Xbox library's, not the game's, and is never ported here.
+
+So a computer can't join a retail console. The one way to retail is a
+build for the Xbox itself, where this code calls the real XNet, as
+Kirk's game does. Kirk's PC port doesn't use XNet's wire either. It has
+a protocol of its own, which would need porting for a game with his
+builds.
+
 ## Build and test this piece alone
 
     python3 -m pytest -q tools/test_halo2_net.py
