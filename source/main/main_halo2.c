@@ -44,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_engine_items_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "game/players_halo2.h"
+#include "items/weapons_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -723,6 +724,7 @@ void main_halo2_game_tick(
 	physlib_halo2_world_step();
 	objects_halo2_update_after_physics();
 	objects_halo2_finish_tick();
+	players_halo2_late_update();
 	cinematics_halo2_tick_update();
 	main_halo2_time->game_time++;
 }
@@ -1106,6 +1108,8 @@ boolean main_halo2_run_from_environment(
 			sound_halo2_impulse_play(impulse_tag, NONE, 1.0f, 0.0f, 0.0f, NONE);
 		if (tick == loop_tick && loop_tag != NONE)
 			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
+		if (tick == 1 && getenv("HALO_H2_ENGINE_TARGET"))
+			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
 		main_halo2_game_tick();
 		if (networked)
 			main_halo2_log("halo2 net: tick %ld, game time %ld, state %08lx", tick, main_halo2_time->game_time,
@@ -1165,6 +1169,8 @@ boolean main_halo2_run_from_environment(
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
 		main_halo2_log_items("end");
 	players_halo2_describe("end", main_halo2_log);
+	weapons_halo2_describe("end", main_halo2_log);
+	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,

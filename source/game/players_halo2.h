@@ -396,6 +396,9 @@ void players_halo2_input_close(void);
 /* the headless tick's players: the input into the control state, the
 action built and the players updated */
 void players_halo2_tick(void);
+/* K players_late_update (player_lifecycle.cpp @retail 0x14d8b0): after
+the objects, each player's pickups by touch */
+void players_halo2_late_update(void);
 
 /* (ours, for the logs and tests) a hash of every player record and the
 control state */
