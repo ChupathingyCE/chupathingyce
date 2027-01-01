@@ -73,7 +73,14 @@ struct main_halo2_game_options
 	unsigned char script_flag_570;
 	unsigned char unknown129;
 	short difficulty;
-	unsigned char rest[MAIN_HALO2_GAME_OPTIONS_SIZE - 0x12C];
+	unsigned char is_cooperative;
+	unsigned char is_solo_start;
+	unsigned char unknown12e[2];
+	long hopper_index;
+	/* K s_game_variant, the game's rules (game_variants_halo2.h); an
+	inactive engine (zero) for the campaign and the main menu */
+	unsigned char multiplayer_rules[0x130];
+	unsigned char rest[MAIN_HALO2_GAME_OPTIONS_SIZE - 0x264];
 };
 
 /* K s_current_game (g_current_game), in the game state: the options from

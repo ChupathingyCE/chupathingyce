@@ -81,12 +81,12 @@ static void ui_halo2_log_line(
 
 /* (ours) HALO_H2_ENGINE_MENU_INPUT="<frame>:<button>,...": a button pressed
 on controller 0 at that drawn frame (a, b, start, back, up, down, left,
-right); HALO_H2_ENGINE_MENU_LOG=<frame>: the windows' widgets logged then */
+right, x); HALO_H2_ENGINE_MENU_LOG=<frame>: the windows' widgets logged then */
 static void ui_halo2_scripted_input_open(
 	void)
 {
 	static char const *const names[NUMBER_OF_UI_HALO2_BUTTONS] =
-		{ "a", "b", "start", "back", "up", "down", "left", "right" };
+		{ "a", "b", "start", "back", "up", "down", "left", "right", "x" };
 	char const *text = getenv("HALO_H2_ENGINE_MENU_INPUT");
 	char const *log_text = getenv("HALO_H2_ENGINE_MENU_LOG");
 

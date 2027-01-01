@@ -21,6 +21,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+#include <stddef.h>
+
 struct font_header_halo2;
 struct D3DBaseTexture;
 struct font_character_header_halo2;
@@ -61,6 +63,7 @@ enum
 	_ui_halo2_button_down,
 	_ui_halo2_button_left,
 	_ui_halo2_button_right,
+	_ui_halo2_button_x,
 	NUMBER_OF_UI_HALO2_BUTTONS,
 
 	/* K glyph_cache.h */
@@ -121,6 +124,27 @@ boolean strings_halo2_list_has_string(long tag_index, long string_handle);
 /* K localized_text_copy: a string list's text for a string id, into
 LOCALIZED_TEXT_CAPACITY_HALO2 code units */
 void strings_halo2_copy(long tag_index, long string_handle, unsigned short *buffer);
+
+/* ---------- prototypes/LEVELS_HALO2.C */
+
+struct multiplayer_level_halo2;
+
+/* K level_find_multiplayer_map: the loaded map's globals' entry, or NULL */
+struct multiplayer_level_halo2 const *levels_halo2_find_multiplayer(long map_id);
+/* K level_get_scenario_path, multiplayer only (campaign_id NONE) */
+char const *levels_halo2_scenario_path(long campaign_id, long map_id);
+/* K level_get_multiplayer_name, and the description, in the game's language */
+unsigned short const *levels_halo2_multiplayer_name(struct multiplayer_level_halo2 const *level);
+unsigned short const *levels_halo2_multiplayer_description(struct multiplayer_level_halo2 const *level);
+/* K level_first_multiplayer_map, of the maps here (ours) */
+long levels_halo2_first_multiplayer_map(void);
+/* K level_build_multiplayer_list: the ids of the maps here, in display order */
+long levels_halo2_build_multiplayer_list(long *map_ids, long capacity);
+/* (ours) an entry's map file is here */
+boolean levels_halo2_multiplayer_present(struct multiplayer_level_halo2 const *level);
+/* (ours) the map file of a scenario path ("d:\maps_halo2_xbox\<name>.map",
+else MCC's folder); false when neither has it */
+boolean levels_halo2_map_file(char const *scenario_path, char *file, size_t size);
 
 /* ---------- prototypes/SCREENS_HALO2.C */
 

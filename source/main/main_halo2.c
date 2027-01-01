@@ -44,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_engine_items_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
+#include "../../port/common/halo2/ui/halo2_ui.h" /* port: levels_halo2_map_file, the session map's file */
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
 #include "items/projectiles_halo2.h"
@@ -70,6 +71,7 @@ void platform_log(char const *format, ...);
 typedef char main_halo2_options_size_check[sizeof(struct main_halo2_game_options) == MAIN_HALO2_GAME_OPTIONS_SIZE ? 1 : -1];
 typedef char main_halo2_options_path_check[offsetof(struct main_halo2_game_options, map_path) == 0x1C ? 1 : -1];
 typedef char main_halo2_options_difficulty_check[offsetof(struct main_halo2_game_options, difficulty) == 0x12A ? 1 : -1];
+typedef char main_halo2_options_rules_check[offsetof(struct main_halo2_game_options, multiplayer_rules) == 0x134 ? 1 : -1];
 typedef char main_halo2_game_size_check[sizeof(struct main_halo2_current_game) == MAIN_HALO2_CURRENT_GAME_SIZE ? 1 : -1];
 typedef char main_halo2_game_mode_check[offsetof(struct main_halo2_current_game, options) == 8 ? 1 : -1];
 typedef char main_halo2_game_path_check[offsetof(struct main_halo2_current_game, options.map_path) == 0x24 ? 1 : -1];
@@ -949,6 +951,10 @@ static void main_halo2_lobby_frame(
 		Sleep((unsigned long)(33 - elapsed));
 }
 
+/* (ours) the session's game type and its teams, from the game's roster (K game_options' variant) */
+static long main_halo2_session_engine_type = GAME_ENGINE_HALO2_TYPE_INACTIVE;
+static boolean main_halo2_session_variant_teams = FALSE;
+
 /* K player_name_choose_random for the session's host (network_lobby_halo2.h), from the lobby map's globals */
 static int main_halo2_random_player_name(
 	uint16_t *name,
@@ -1184,19 +1190,49 @@ boolean main_halo2_run_from_environment(
 			roster.local_machine.bytes, records);
 		/* K network_session_start_game: the session's seed in the game's options */
 		options.initial_random_state = (long)roster.initial_random_state;
+		/* K network_session_start_game: the session's map and rules (K game_options' scenario path and
+		variant). (Ours: the map's file by its scenario path, the Xbox set's or MCC's; a session without a
+		map, the lab's leader, plays the map HALO_H2_ENGINE names) */
+		if (roster.map_id != NONE && roster.scenario_path[0])
+		{
+			if (levels_halo2_map_file(roster.scenario_path, map_file, sizeof(map_file)))
+			{
+				memset(options.map_path, 0, sizeof(options.map_path));
+				strncpy(options.map_path, map_file, sizeof(options.map_path) - 1);
+				options.game_mode = _main_halo2_game_mode_multiplayer;
+				main_halo2_log("halo2 engine: the session's map %ld, %s: %s", (long)roster.map_id, roster.scenario_path, map_file);
+			}
+			else
+				main_halo2_log("halo2 engine: the session's map %ld (%s) isn't here; playing %s", (long)roster.map_id,
+					roster.scenario_path, map_file);
+		}
+		/* K game_options' multiplayer_rules: the session's variant */
+		memcpy(options.multiplayer_rules, &roster.multiplayer_rules, sizeof(options.multiplayer_rules));
+		if (roster.multiplayer_rules.engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE)
+		{
+			main_halo2_session_engine_type = roster.multiplayer_rules.engine_type;
+			main_halo2_session_variant_teams = (roster.multiplayer_rules.rule_flags & GAME_VARIANT_HALO2_TEAMS_FLAG) != 0;
+			main_halo2_log("halo2 engine: the session's game type %ld, teams %s", (long)main_halo2_session_engine_type,
+				main_halo2_session_variant_teams ? "on" : "off");
+		}
 		main_halo2_log("halo2 net: the game's seed %08lx", (unsigned long)(uint32_t)roster.initial_random_state);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
 	}
 	else
 	/* (the lobby's one local player, K game_add_players_from_options's
-	record; HALO_H2_ENGINE_INPUT names its scripted controls) */
+	record; HALO_H2_ENGINE_INPUT names its scripted controls). In a
+	multiplayer game its team is its roster index, 0, as the host gives a
+	player without the variant's teams (K network_session_interface_update_
+	player_properties @retail 0x65cb0, session_player_table_build_entry
+	@retail 0x6e910); the campaign's team comes with the campaign */
 	{
 		/* K player_profile_initialize (player_profile_storage.cpp @retail
 		0x1a07b0): a new profile's colors, the outer one (10) first and
 		last, the inner one (0) between */
 		static signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT] = { 10, 0, 0, 10 };
 
-		players_halo2_options_add_local_player(&options, NONE, colors);
+		players_halo2_options_add_local_player(&options, options.game_mode == _main_halo2_game_mode_multiplayer ? 0 : NONE,
+			colors);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
 	}
 	if (!main_halo2_map_load(&options, map_file))
@@ -1256,7 +1292,11 @@ boolean main_halo2_run_from_environment(
 	{
 		char const *type = getenv("HALO_H2_ENGINE_GAME_TYPE");
 
-		game_engine_items_halo2_start(type && *type ? (short)atoi(type) : GAME_ENGINE_HALO2_TYPE_SLAYER);
+		/* (the session's game type, when it has one) */
+		if (main_halo2_session_engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE)
+			game_engine_items_halo2_start((short)main_halo2_session_engine_type);
+		else
+			game_engine_items_halo2_start(type && *type ? (short)atoi(type) : GAME_ENGINE_HALO2_TYPE_SLAYER);
 	}
 	/* (HALO_H2_ENGINE_AI_PLACE=name[:team],...: squads placed at the start;
 	HALO_H2_ENGINE_AI_TRACE=<file>: the encounter's trace, a line per awake

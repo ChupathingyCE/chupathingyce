@@ -109,6 +109,8 @@ static struct
 	struct network_halo2_member_identity host_identity;
 	struct network_halo2_xuid local_player;
 	uint16_t local_name[NETWORK_HALO2_PLAYER_NAME_LENGTH];
+	/* K the player slot's team (s_player_slot_view::team, 0 after player_slot_reset, NONE for no team) */
+	int32_t local_team;
 	char outcome[32];
 	int32_t local_requests_time;
 	int32_t local_requests_version;
@@ -388,13 +390,15 @@ static void host_forget_machines(void)
 
 /* ---------- this machine in the session */
 
-/* the player's properties this machine asks for (K s_player_properties):
-its name, the rest the Xbox's defaults */
+/* the player's properties this machine asks for (K s_player_properties,
+K player_slot_get_session_record @retail 0x18fd94): its name, the slot's
+team (0 from K player_slot_reset, player_slot_state.cpp, or the lobby's team
+choice), the rest the Xbox's defaults */
 static void local_properties(struct network_halo2_player_properties *properties)
 {
 	memset(properties, 0, sizeof(*properties));
 	memcpy(properties->name, session.local_name, sizeof(properties->name));
-	properties->team = NONE;
+	properties->team = (int8_t)session.local_team;
 	properties->hopper_index = NONE;
 	properties->hopper_level = NONE;
 	properties->adjusted_level = NONE;
@@ -481,9 +485,10 @@ static int player_name_choose_unique(uint16_t *name, uint16_t const *requested, 
 
 /* K network_session_interface_update_player_properties (session_local_users.cpp @retail 0x65cb0), the host's: each
 player's assigned properties from what it asked for, where a player asking for a name before it has one gets a
-name no other player has (the names looked at as they are assigned), and an assigned name stays. (Ours: every
-other field as the player asked for it, where K starts from defaults and sets the team by the variant's rules; no
-cache of the variant and roster versions, so it runs every update) */
+name no other player has (the names looked at as they are assigned), and an assigned name stays. A party's team:
+a request for NONE keeps it; with the variant's teams the team asked for, from 0 to 7; without them each player
+is a team of its own, its player index. (Ours: every other field as the player asked for it, where K starts from
+defaults; no cache of the variant and roster versions, so it runs every update) */
 static void host_update_player_properties(struct network_halo2_game_session *game)
 {
 	struct network_halo2_session_membership const *roster = &game->membership;
@@ -501,6 +506,18 @@ static void host_update_player_properties(struct network_halo2_game_session *gam
 		if (!(roster->player_mask & (1U << i)) || player->controller_index == NONE)
 			continue;
 		properties = player->requested_properties;
+		if (properties.team != NONE)
+		{
+			if (game->parameters.multiplayer_rules.rule_flags & SESSION_VARIANT_TEAMS_FLAG)
+			{
+				if (properties.team < 0)
+					properties.team = 0;
+				else if (properties.team > NETWORK_HALO2_DESCRIPTION_MAXIMUM_TEAMS - 1)
+					properties.team = NETWORK_HALO2_DESCRIPTION_MAXIMUM_TEAMS - 1;
+			}
+			else
+				properties.team = (int8_t)i;
+		}
 		if (player->requested_properties.name[0] && !player->assigned_properties.name[0])
 			player_name_choose_unique(properties.name, player->requested_properties.name, name_count, assigned_names);
 		else
@@ -1945,6 +1962,99 @@ int network_halo2_lobby_get_variant_name(uint16_t *name)
 	return 1;
 }
 
+int network_halo2_lobby_get_map(int32_t *campaign_id, int32_t *map_id, char *path)
+{
+	struct network_halo2_parameters_snapshot const *parameters = &session.game.parameters;
+
+	/* K c_network_game_session::get_map_selection: a map id and a path */
+	if (!session_live() || parameters->map_id == NONE || !parameters->scenario_path[0])
+		return 0;
+	if (campaign_id)
+		*campaign_id = parameters->campaign_id;
+	if (map_id)
+		*map_id = parameters->map_id;
+	if (path)
+	{
+		memcpy(path, parameters->scenario_path, NETWORK_HALO2_LOBBY_SCENARIO_PATH_LENGTH);
+		path[NETWORK_HALO2_LOBBY_SCENARIO_PATH_LENGTH - 1] = 0;
+	}
+	return 1;
+}
+
+/* K network_session_parameters_set_map_selection (@retail 0x5b790), the host's part */
+int network_halo2_lobby_set_map(int32_t campaign_id, int32_t map_id, char const *path)
+{
+	struct network_halo2_parameters_snapshot *parameters = &session.game.parameters;
+
+	if (!network_halo2_lobby_local_is_lobby_leader() || !path)
+		return 0;
+	if (!network_halo2_session_is_host(&session.game))
+		return 0; /* (ours: a leader that isn't the host would send a parameters-request) */
+	parameters->campaign_id = campaign_id;
+	parameters->map_id = map_id;
+	strncpy(parameters->scenario_path, path, sizeof(parameters->scenario_path));
+	parameters->scenario_path[sizeof(parameters->scenario_path) - 1] = 0;
+	parameters->version++;
+	platform_log("halo2 net: the party's map is %ld (%s)", (long)map_id, parameters->scenario_path);
+	/* K: then the countdown's stop */
+	return network_halo2_session_request_countdown_change(&session.game, 0, 0, _network_halo2_countdown_delay_none, NULL) != 0;
+}
+
+/* K c_session_lobby_screen::set_team_choice_open's close: the slot's team
+kept (K player_slot_get_session_record: NONE, or clamped to 0..16) and the
+player's record sent (K player_slot_send_session_record @retail 0x18fe9e) */
+int network_halo2_lobby_set_local_team(int32_t team)
+{
+	struct network_halo2_player_properties properties;
+
+	if (team != NONE)
+		team = team < 0 ? 0 : team > NETWORK_HALO2_LOBBY_HIGHEST_REQUESTED_TEAM ? NETWORK_HALO2_LOBBY_HIGHEST_REQUESTED_TEAM : team;
+	session.local_team = team;
+	if (!session_live())
+		return 0;
+	local_properties(&properties);
+	platform_log("halo2 net: this machine's player asks for team %ld", (long)team);
+	return network_halo2_session_player_set_properties(&session.game, 0, &properties, 0, 0);
+}
+
+int32_t network_halo2_lobby_local_team(void)
+{
+	return session.local_team;
+}
+
+int network_halo2_lobby_get_variant(void *variant)
+{
+	if (!session_live())
+		return 0;
+	memcpy(variant, &session.game.parameters.multiplayer_rules, NETWORK_HALO2_LOBBY_VARIANT_SIZE);
+	return 1;
+}
+
+/* K network_session_parameters_set_game_variant (@retail 0x5b9d0) and
+_set_simulation_kind (@retail 0x5b8e0), the host's parts. (Ours: the
+simulation stays synchronous, where K's game_variant_get_simulation_kind
+gives the seven game types the distributed one; the game here runs only
+the synchronous simulation) */
+int network_halo2_lobby_set_variant(void const *variant)
+{
+	struct network_halo2_parameters_snapshot *parameters = &session.game.parameters;
+	struct network_halo2_game_variant rules;
+
+	memset(&rules, 0, sizeof(rules));
+	if (variant)
+		memcpy(&rules, variant, sizeof(rules));
+	if (rules.engine_type == _network_halo2_match_engine_inactive)
+		memset(&rules, 0, sizeof(rules));
+	if (!network_halo2_lobby_local_is_lobby_leader() || !network_halo2_session_is_host(&session.game))
+		return 0;
+	parameters->multiplayer_rules = rules;
+	parameters->simulation_kind = _network_halo2_session_simulation_synchronous;
+	parameters->version++;
+	platform_log("halo2 net: the party's game type is %ld, teams %s", (long)rules.engine_type,
+		rules.rule_flags & 1 ? "on" : "off");
+	return network_halo2_session_request_countdown_change(&session.game, 0, 0, _network_halo2_countdown_delay_none, NULL) != 0;
+}
+
 void network_halo2_lobby_set_local_name(uint16_t const *name)
 {
 	int32_t i;
@@ -2033,6 +2143,11 @@ static int build_game_roster(struct network_halo2_game_roster *roster)
 	}
 	/* K network_session_start_game (@retail 0x6ec80): the game starts with the session's seed */
 	roster->initial_random_state = parameters->initial_random_state;
+	roster->campaign_id = parameters->campaign_id;
+	roster->map_id = parameters->map_id;
+	memcpy(roster->scenario_path, parameters->scenario_path, sizeof(roster->scenario_path));
+	roster->scenario_path[sizeof(roster->scenario_path) - 1] = 0;
+	roster->multiplayer_rules = parameters->multiplayer_rules;
 	/* the game's machine order for the ticks: the roster's */
 	session.machine_list_mask = roster->machine_mask;
 	memcpy(session.machine_list, roster->machines, sizeof(session.machine_list));

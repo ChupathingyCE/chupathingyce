@@ -59,7 +59,6 @@ enum
 #define SESSION_DESCRIPTION_VERSION 2 /* K k_session_description_version */
 #define SESSION_GAME_BUILD_NUMBER 0x2651 /* K k_game_build_number */
 #define SESSION_PARTY_PURPOSE_OWN_GAME 1 /* K _party_purpose_own_game */
-#define SESSION_VARIANT_TEAMS_FLAG 0x1 /* K s_game_variant teams_enabled, the rule flags' first bit */
 
 /* K e_session_send_route */
 enum { SEND_ON_CHANNEL, SEND_TO_ADDRESS, SEND_BOTH_WAYS };
@@ -2988,6 +2987,42 @@ int network_halo2_session_player_add(struct network_halo2_game_session *session,
 		message.properties = *properties;
 		message.voice_flags = voice_flags;
 		session_send_to_host(session, _network_halo2_message_player_add, &message);
+	}
+	return 1;
+}
+
+/* K network_session_player_set_properties (@retail 0x5a9c0): a local
+player's request, the host's own at once (the assigned settings left to the
+host's update), a peer's sent to the host */
+int network_halo2_session_player_set_properties(struct network_halo2_game_session *session, int32_t slot,
+	struct network_halo2_player_properties const *properties, int32_t controller_index, int32_t voice_flags)
+{
+	if (!network_halo2_session_is_live(session) || slot < 0 || slot >= NETWORK_HALO2_MAXIMUM_PLAYERS_PER_MACHINE)
+		return 0;
+	if (network_halo2_session_is_host(session))
+	{
+		int32_t player_index = session->membership.members[session->local_member_index].player_indices[slot];
+		struct network_halo2_session_player *player;
+
+		if (player_index == NONE)
+			return 0;
+		player = &session->membership.players[player_index];
+		player->controller_index = controller_index;
+		player->requested_properties = *properties;
+		player->voice_flags = voice_flags;
+		session_roster_changed(session);
+	}
+	else
+	{
+		struct network_halo2_player_properties_message message;
+
+		memset(&message, 0, sizeof(message));
+		message.session_id = session->session_id;
+		message.slot = slot;
+		message.controller_index = controller_index;
+		message.voice_flags = voice_flags;
+		message.properties = *properties;
+		session_send_to_host(session, _network_halo2_message_player_properties, &message);
 	}
 	return 1;
 }

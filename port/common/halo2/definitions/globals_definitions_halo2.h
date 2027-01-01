@@ -52,6 +52,74 @@ HALO2_CHECK_OFFSET(struct globals_sound_halo2, sound_mix.index, 0x14);
 HALO2_CHECK_OFFSET(struct globals_sound_halo2, sound_globals_tag_index, 0x20);
 HALO2_CHECK_SIZE(struct globals_sound_halo2, 0x24);
 
+/* ---------- the menus' levels (K/include/maps/level_definitions.h, level_catalog.h) */
+
+enum
+{
+	LEVEL_HALO2_LANGUAGE_COUNT = 9, /* K k_language_count */
+	LEVEL_HALO2_NAME_LENGTH = 0x20, /* K k_level_name_length */
+	LEVEL_HALO2_DESCRIPTION_LENGTH = 0x80, /* K k_level_description_length */
+	LEVEL_HALO2_PATH_LENGTH = 0x100, /* K k_level_path_length */
+	LEVEL_HALO2_GAME_TYPE_LIMIT = 16, /* K k_level_game_type_limit */
+	LEVEL_HALO2_MULTIPLAYER_LIMIT = 50, /* K k_multiplayer_level_limit */
+	LEVEL_HALO2_IS_DOWNLOADED_FLAG = 1 << 0, /* K k_multiplayer_level_is_downloaded_flag */
+};
+
+/* K s_campaign_level_entry: a campaign level's menu entry */
+struct campaign_level_halo2
+{
+	long unknown00;
+	long map_id;
+	struct tag_reference_halo2 picture;
+	unsigned short names[LEVEL_HALO2_LANGUAGE_COUNT][LEVEL_HALO2_NAME_LENGTH];
+	unsigned short descriptions[LEVEL_HALO2_LANGUAGE_COUNT][LEVEL_HALO2_DESCRIPTION_LENGTH];
+};
+HALO2_CHECK_OFFSET(struct campaign_level_halo2, names, 0x10);
+HALO2_CHECK_OFFSET(struct campaign_level_halo2, descriptions, 0x250);
+HALO2_CHECK_SIZE(struct campaign_level_halo2, 0xB50);
+
+/* K s_multiplayer_level_entry: a multiplayer map's menu entry, its
+scenario's path, its place in the list and the teams each game type allows */
+struct multiplayer_level_halo2
+{
+	long map_id; /* NONE in a free slot */
+	struct tag_reference_halo2 picture;
+	unsigned short names[LEVEL_HALO2_LANGUAGE_COUNT][LEVEL_HALO2_NAME_LENGTH];
+	unsigned short descriptions[LEVEL_HALO2_LANGUAGE_COUNT][LEVEL_HALO2_DESCRIPTION_LENGTH];
+	char map_path[LEVEL_HALO2_PATH_LENGTH];
+	long display_order; /* lower first */
+	byte flags; /* LEVEL_HALO2_IS_DOWNLOADED_FLAG */
+	byte unknownc51[3];
+	byte maximum_teams[LEVEL_HALO2_GAME_TYPE_LIMIT]; /* by K e_match_engine; zero reads as one */
+};
+HALO2_CHECK_OFFSET(struct multiplayer_level_halo2, names, 0xC);
+HALO2_CHECK_OFFSET(struct multiplayer_level_halo2, descriptions, 0x24C);
+HALO2_CHECK_OFFSET(struct multiplayer_level_halo2, map_path, 0xB4C);
+HALO2_CHECK_OFFSET(struct multiplayer_level_halo2, display_order, 0xC4C);
+HALO2_CHECK_OFFSET(struct multiplayer_level_halo2, flags, 0xC50);
+HALO2_CHECK_SIZE(struct multiplayer_level_halo2, 0xC64);
+
+/* K s_campaign_path_entry (level_catalog.h) */
+struct campaign_path_halo2
+{
+	long campaign_id;
+	long map_id;
+	char map_path[LEVEL_HALO2_PATH_LENGTH];
+};
+HALO2_CHECK_SIZE(struct campaign_path_halo2, 0x108);
+
+/* K s_multiplayer_level_table (level_catalog.cpp): the level definitions'
+element, the campaign's entries and the multiplayer maps' */
+struct level_definitions_halo2
+{
+	byte unknown00[8];
+	struct tag_block_halo2 campaign_levels; /* campaign_level_halo2 */
+	struct tag_block_halo2 multiplayer_levels; /* multiplayer_level_halo2 */
+};
+HALO2_CHECK_OFFSET(struct level_definitions_halo2, campaign_levels, 0x8);
+HALO2_CHECK_OFFSET(struct level_definitions_halo2, multiplayer_levels, 0x10);
+HALO2_CHECK_SIZE(struct level_definitions_halo2, 0x18);
+
 /* the globals tag ('matg'; K s_tag_header_globals) */
 struct globals_halo2
 {
