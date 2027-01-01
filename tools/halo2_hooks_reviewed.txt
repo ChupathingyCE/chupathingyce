@@ -876,6 +876,7 @@ source/sound/sound_dsound_xbox.c 73ef3f604e7bbc2e
 source/sound/sound_dsound_xbox.c ad6952a78ae10e3e
 source/sound/sound_dsound_xbox.c cbb3877249740ab5
 source/sound/sound_dsound_xbox.c f1dee2d9e1acbff7
+source/sound/sound_halo2.c f1dee2d9e1acbff7
 source/sound/sound_manager.c 2686c44f87da6cbe
 source/sound/sound_manager.c 286c548450fb221f
 source/sound/sound_manager.c 4594c045d109a40c

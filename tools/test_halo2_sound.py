@@ -29,11 +29,15 @@ On Lockout a few sounds' levels (RMS of permutation 0) are checked against
 a decoder written here in Python from the same bytes, and against known
 values.
 
-The game's own run (HALO_H2_ENGINE with HALO_H2_ENGINE_SOUND) is in
-test_native_run below: the sound system over the mixer, the WMA sounds
-through our decoder, and a WAV of Lockout's ambience when asked
-(HALO_H2_SOUND_WAV). Nothing is written to the map files; no map is
-fetched from anywhere."""
+The game's own run is test_native_run: the built game (HALO_BINARY, or
+build/macos or build/linux) plays Lockout headless for four seconds with
+HALO_H2_ENGINE_SOUND_WAV, the sound system (source/sound/sound_halo2.c)
+over our mixer with SDL's dummy output, recorded by the mixer: the level's
+background sound starts both its tracks, chunks go to the device and come
+back, and the recording holds the ambience at its level with no gap.
+With S8_SHOWCASE_WAV set, the recording is copied there. Isolated HOME,
+save and data folders; the maps are linked, never copied; no network.
+Nothing is written to the map files; no map is fetched from anywhere."""
 import math
 import os
 import re
@@ -624,3 +628,86 @@ def test_sound_levels_on_lockout(binary):
         if name in KNOWN_LEVELS:
             known_frames, known_rms, known_peak = KNOWN_LEVELS[name]
             assert frames == known_frames and abs(rms - known_rms) < 0.01 and peak == known_peak, name
+
+
+def game_binary():
+    if os.environ.get("HALO_BINARY"):
+        return Path(os.environ["HALO_BINARY"])
+    name = "macos" if sys.platform == "darwin" else "linux"
+    return ROOT / "build" / name / "chupathingy"
+
+
+def read_float_wav(path):
+    """(channels, rate, samples) of a float32 WAV, the mixer's recording"""
+    data = path.read_bytes()
+    offset, channels, rate, samples = 12, 0, 0, None
+    while offset + 8 <= len(data):
+        chunk, size = data[offset:offset + 4], struct.unpack_from("<I", data, offset + 4)[0]
+        if chunk == b"fmt ":
+            tag, channels, rate = struct.unpack_from("<HHI", data, offset + 8)
+            assert tag == 3, tag
+        elif chunk == b"data":
+            samples = struct.unpack_from("<%df" % (size // 4), data, offset + 8)
+            break
+        offset += 8 + size
+    return channels, rate, samples
+
+
+def test_native_run(tmp_path):
+    maps = Path(maps_folder())
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
+    for folder in (home, saves, data, data / "s8"):
+        folder.mkdir(parents=True, exist_ok=True)
+    (data / "maps_halo2_xbox").symlink_to(maps, target_is_directory=True)
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(home),
+        "HALO_SAVE_ROOT": str(saves),
+        "HALO_DATA_ROOT": str(data),
+        "HALO_CONFIG_PATH": str(saves / "config.toml"),
+        "HALO_UPDATE_AUTO": "false",
+        "HALO_CRASH_REPORTS": "no",
+        "HALO_DISCORD_APPLICATION": "",
+        "HALO_NET_ONLINE": "false",
+        "HALO_NET_LIST_GAMES": "false",
+        "HALO_NET_REPORT_GAMES": "false",
+        "HALO_NET_BROWSER": "",
+        "HALO_NET_MAPS_URL": "",
+        "HALO_NET_ALLOW_UPNP": "false",
+        "HALO_DEDICATED_PUBLIC": "false",
+        "SDL_VIDEO_DRIVER": "dummy",
+        "SDL_AUDIO_DRIVER": "dummy",
+        "HALO_H2_ENGINE": "lockout",
+        "HALO_H2_ENGINE_TICKS": "120",
+        # (a game path, in the data folder, as the mixer's probe takes it)
+        "HALO_H2_ENGINE_SOUND_WAV": "d:\\s8\\lockout",
+    }
+    if "LD_LIBRARY_PATH" in os.environ:
+        env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    result = subprocess.run([str(game_binary())], env=env, capture_output=True, text=True, timeout=300)
+    text = "\n".join(line for line in (result.stdout + result.stderr).splitlines() if "halo2" in line or "probe" in line)
+    assert result.returncode == 0, text or result.stderr[-2000:]
+    assert "halo2 sound: background sound\\ambience\\lockout\\lockout\\lockout, 2 of 2 tracks" in text, text
+    played = re.search(r"sound: (\d+) voices, (\d+) packets played, (\d+) chunks back, cache (\d+) entries, "
+                       r"(\d+) pages, (\d+) reads, (\d+) misses", text)
+    assert played, text
+    voices, packets, back, entries, pages, reads, misses = map(int, played.groups())
+    assert voices == 2 and packets >= 4 and back >= 2 and misses == 0, text
+    assert entries <= 512 and pages <= 192, text
+    channels, rate, samples = read_float_wav(data / "s8" / "lockout-final.wav")
+    assert channels == 2 and rate == 48000
+    frames = len(samples) // channels
+    assert frames >= rate * 3, frames
+    # every tenth of a second after the first holds the ambience (no gap);
+    # the whole at the loops' level through the tracks' gains and the mix
+    window = rate // 10
+    for start in range(window, frames - window, window):
+        part = samples[start * channels:(start + window) * channels]
+        level = math.sqrt(sum(x * x for x in part) / len(part))
+        assert level > 0.001, (start / rate, level)
+    level = math.sqrt(sum(x * x for x in samples) / len(samples))
+    assert 0.002 < level < 0.02, level
+    if os.environ.get("S8_SHOWCASE_WAV"):
+        shutil.copyfile(data / "s8" / "lockout-final.wav", os.environ["S8_SHOWCASE_WAV"])

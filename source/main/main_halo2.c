@@ -26,6 +26,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "sound/sound_halo2.h"
+#include "sound/sound_cache_halo2.h"
+#include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -204,7 +207,8 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "placement_visible_nodes" },
 	{ "physics_initialize_medium_masses" },
 	{ "sound_class_fades_initialize", main_halo2_sound_class_fades_initialize },
-	{ "sound_system_initialize" },
+	{ "sound_system_initialize", sound_halo2_system_initialize, sound_halo2_system_dispose, sound_halo2_system_reset_for_map,
+		sound_halo2_system_fade_out_and_stop_all, sound_halo2_update_locations },
 	{ "sound_permutation_history_initialize", main_halo2_sound_permutation_history_initialize },
 	{ "object_looping_sounds_initialize", main_halo2_object_looping_sounds_initialize },
 	{ "sound_effect_tracks_allocate", main_halo2_sound_effect_tracks_allocate },
@@ -418,9 +422,9 @@ stage (physical_memory_halo2_reserve). The rows the Xbox runs before the
 game state: (comes with the fonts: fonts_initialize), (comes with the
 map cache's copies: cache_files_reset_and_open; ours read in place),
 (comes with the animation graphs: animation_cache_initialize, virtual
-memory, not the stages). After it: (render_device_initialize,
-input_open_devices, sound_system_initialize: with the renderer, input and
-sound slices) */
+memory, not the stages). After the game state: (render_device_initialize,
+input_open_devices: with the renderer and input), then
+sound_system_initialize, its cache's memory after the renderer's */
 boolean main_halo2_program_initialize(
 	void)
 {
@@ -430,6 +434,7 @@ boolean main_halo2_program_initialize(
 		return main_halo2_fail("Halo 2's memory isn't reserved");
 	if (!game_state_halo2_allocate_storage())
 		return main_halo2_fail("the game state has no room in Halo 2's memory");
+	sound_halo2_system_initialize();
 	/* K main_run_and_shut_down.cpp: the subsystems start before the loop */
 	if (!main_halo2_start_subsystems())
 		return FALSE;
@@ -443,6 +448,8 @@ void main_halo2_program_dispose(
 	if (!main_halo2_globals.program_initialized)
 		return;
 	main_halo2_dispose_subsystems();
+	/* K program_dispose (@retail 0x12080) */
+	sound_halo2_system_dispose();
 	main_halo2_globals.program_initialized = FALSE;
 }
 
@@ -572,6 +579,13 @@ boolean main_halo2_run_from_environment(
 	struct main_halo2_game_options options;
 	struct cache_file_halo2_header const *header;
 	long tick;
+	/* (HALO_H2_ENGINE_SOUND=1: the sound system with our mixer, the ticks
+	in real time as the main loop's frames are; HALO_H2_ENGINE_SOUND_WAV: the
+	mixer recorded to files of that prefix, -final.wav the output) */
+	char const *sound_text = getenv("HALO_H2_ENGINE_SOUND");
+	char const *sound_wav = getenv("HALO_H2_ENGINE_SOUND_WAV");
+	boolean sound = (sound_text && *sound_text && *sound_text != '0') || (sound_wav && *sound_wav);
+	boolean recording = FALSE;
 
 	if (!map_name || !*map_name)
 		return FALSE;
@@ -583,6 +597,7 @@ boolean main_halo2_run_from_environment(
 	else
 		snprintf(map_file, sizeof(map_file), "d:\\%s\\%s.map", MAIN_HALO2_XBOX_MAPS_FOLDER, map_name);
 	main_halo2_log("halo2 engine: %s, %ld ticks", map_file, ticks);
+	sound_halo2_set_hardware_available(sound);
 	if (!main_halo2_title_enter() || !main_halo2_program_initialize())
 	{
 		main_halo2_log("halo2 engine: FAILED: %s", main_halo2_error());
@@ -621,8 +636,37 @@ boolean main_halo2_run_from_environment(
 	main_halo2_log("halo2 engine: %s loaded (%s), mode %ld, %ld tags, section %d of %ld, tags at %08x", header->name,
 		header->scenario_name, main_halo2_game->options.game_mode, cache_files_halo2_tag_count(), (int)main_halo2_game->active_bsp_index,
 		cache_files_halo2_structure_count(), (unsigned int)CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS);
+	if (sound && sound_wav && *sound_wav)
+		recording = audio_capture_start(sound_wav) != 0;
 	for (tick = 0; tick < ticks; tick++)
+	{
+		unsigned long frame_start = system_milliseconds();
+
 		main_halo2_game_tick();
+		if (sound)
+		{
+			/* K main_loop_frame.cpp: the sound's update after the frame's
+			render, one a frame (ours: a frame a tick, at the tick rate) */
+			long milliseconds = 1000 / (main_halo2_time->ticks_per_second > 0 ? main_halo2_time->ticks_per_second : 30);
+			long elapsed;
+
+			sound_halo2_system_update();
+			if (recording)
+				audio_capture_update();
+			elapsed = (long)(system_milliseconds() - frame_start);
+			if (elapsed < milliseconds)
+				Sleep((unsigned long)(milliseconds - elapsed));
+		}
+	}
+	if (sound)
+		main_halo2_log("halo2 engine: sound: %ld voices, %ld packets played, %ld chunks back, cache %ld entries, %ld pages, %ld reads, %ld misses",
+			sound_halo2_voices_playing(), sound_halo2_packets_submitted(), sound_halo2_chunks_finished(), sound_cache_halo2_entry_count(),
+			sound_cache_halo2_used_pages(), sound_cache_halo2_reads(), sound_cache_halo2_misses());
+	if (recording)
+	{
+		main_halo2_log("halo2 engine: sound: recorded %lu frames at %lu", audio_capture_frames(), audio_capture_rate());
+		audio_capture_stop();
+	}
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
 		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;

@@ -131,15 +131,18 @@ struct page_cache_halo2 *page_cache_halo2_new(
 	{
 		return NULL;
 	}
-	cache = calloc(1, sizeof(*cache));
+	/* (malloc and free, the game's pair: cseries.h names both, not calloc) */
+	cache = malloc(sizeof(*cache));
 	if (!cache)
 		return NULL;
-	cache->blocks = calloc((size_t)maximum_count, sizeof(*cache->blocks));
+	memset(cache, 0, sizeof(*cache));
+	cache->blocks = malloc((size_t)maximum_count * sizeof(*cache->blocks));
 	if (!cache->blocks)
 	{
 		free(cache);
 		return NULL;
 	}
+	memset(cache->blocks, 0, (size_t)maximum_count * sizeof(*cache->blocks));
 	strncpy(cache->name, name, sizeof(cache->name));
 	cache->name[sizeof(cache->name) - 1] = 0;
 	cache->delete_proc = delete_proc;

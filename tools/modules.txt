@@ -1391,6 +1391,7 @@ source/sound/sound_classes.c                                        decomp      
 source/sound/sound_definitions.c                                    decomp            game
 source/sound/sound_dsound_xbox.c                                    decomp            game
 source/sound/sound_environment_definitions.c                        decomp            game
+source/sound/sound_halo2.c                                          halo2/sound       game
 source/sound/sound_import/sound_aiff.c                              decomp            game
 source/sound/sound_import/sound_import.c                            decomp            game
 source/sound/sound_import/sound_wave.c                              decomp            game

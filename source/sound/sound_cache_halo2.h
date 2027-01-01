@@ -14,8 +14,8 @@ The sample memory is the Xbox's: 192 pages of 16 KB from the top of Halo
 K sound_system_initialize takes it in K program_initialize. The entries are
 host memory, as the Xbox's are virtual memory.
 
-Reads are ours: the files are held in place (native_file_map), so a read
-finishes as it's asked for (K queues it on the async thread). The
+Reads are ours: each file is opened when first read and read with the C
+library, so a read finishes as it's asked for (K queues it on the async thread). The
 location's top two bits name the file (sound_definitions_halo2.h).
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
