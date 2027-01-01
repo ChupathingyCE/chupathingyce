@@ -28,8 +28,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "items/items_halo2.h"
+#include "items/weapons_halo2.h"
+#include "units/bipeds_halo2.h"
+#include "physics/physlib_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
+#include "../../port/common/halo2/physics/physics_halo2.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -84,6 +89,9 @@ enum
 	_unit_halo2_body_depleted_bit = 2,
 	/* K string ids: _animation_mode_default ("default") */
 	UNIT_HALO2_STANCE_DEFAULT = 0,
+	/* K k_unit_weapon_version_mask, player_interaction.cpp k_player_weapon_limit */
+	UNIT_HALO2_WEAPON_VERSION_MASK = 0xF,
+	UNIT_HALO2_PLAYER_WEAPON_LIMIT = 2,
 };
 
 /* K k_unit_aim_change_threshold */
@@ -259,13 +267,102 @@ static boolean unit_halo2_update_control_input(
 	return FALSE;
 }
 
-/* K unit_update_weapon_control (unit_object_type.cpp), the part that
-exists until the weapons: the fire blends counted down */
+/* K unit_weapon_set_advance (@retail 0xcea00): the four-bit inventory
+version moved on, so choices made for the old inventory are refused */
+static void unit_halo2_weapon_set_advance(
+	struct unit_halo2 *unit)
+{
+	short counter = (short)((unsigned char)(unit->weapon_set_version + 1) & UNIT_HALO2_WEAPON_VERSION_MASK);
+
+	unit->weapon_set_version = counter;
+	unit->weapon_selection_version = counter;
+}
+
+/* K unit_set_slot_weapon (@retail 0xcea70): a weapon put in the slot,
+owned and stowed; or the slot emptied, its weapon deleted or dropped */
+static void unit_halo2_set_slot_weapon(
+	long unit_index,
+	short slot,
+	long weapon_index,
+	boolean delete_old)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+
+	if (weapon_index != NONE)
+	{
+		item_halo2_set_owner_unit(weapon_index, unit_index);
+		item_halo2_put_in_inventory(weapon_index);
+		unit = unit_halo2_get(unit_index);
+		unit->weapon_object_indices[slot] = weapon_index;
+		unit->last_weapon_ready_time[slot] = 0;
+	}
+	else
+	{
+		long old_weapon_index = unit->weapon_object_indices[slot];
+
+		unit->weapon_object_indices[slot] = NONE;
+		if (old_weapon_index != NONE && delete_old)
+			object_halo2_request_deletion(old_weapon_index);
+	}
+	unit_halo2_weapon_set_advance(unit_halo2_get(unit_index));
+}
+
+/* K unit_action_holster_weapon (unit_actions.cpp @retail 0xe8510) and
+unit_action_draw_weapon (@retail 0xe8720), as an immediate switch does
+them: the hand's weapon stowed, the desired one attached to the hand,
+made current and drawn. (The holster and draw animations, the first
+person view and the zoom come with the unit's actions) */
+static void unit_halo2_switch_hand_weapon(
+	long unit_index,
+	long hand,
+	boolean silent)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	signed char *current = hand == _unit_halo2_hand_primary ? &unit->primary_weapon_slot : &unit->secondary_weapon_slot;
+	signed char desired = hand == _unit_halo2_hand_primary ? unit->desired_primary_slot : unit->desired_secondary_slot;
+	signed char other = hand == _unit_halo2_hand_primary ? unit->secondary_weapon_slot : unit->primary_weapon_slot;
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	long weapon_index;
+
+	if (*current != NONE)
+	{
+		weapon_index = unit->weapon_object_indices[*current];
+		if (weapon_index != NONE)
+			item_halo2_put_in_inventory(weapon_index);
+		unit = unit_halo2_get(unit_index);
+		current = hand == _unit_halo2_hand_primary ? &unit->primary_weapon_slot : &unit->secondary_weapon_slot;
+		*current = NONE;
+	}
+	if (desired == NONE || desired == other)
+		return;
+	weapon_index = unit->weapon_object_indices[desired];
+	if (weapon_index == NONE)
+		return;
+	item_halo2_attach_to_unit(weapon_index, unit_index);
+	unit = unit_halo2_get(unit_index);
+	if (hand == _unit_halo2_hand_primary)
+		unit->primary_weapon_slot = desired;
+	else
+		unit->secondary_weapon_slot = desired;
+	unit->last_weapon_ready_time[desired] = time ? time->game_time : 0;
+	weapon_halo2_begin_draw(weapon_index, silent, silent);
+}
+
+/* K unit_update_weapon_control (unit_object_type.cpp @retail 0xc58f0), the
+parts that exist: the fire blends counted down; for a living unit each
+hand's ready time and the switch to its desired weapon (immediate until
+the unit's actions, which animate it); then each hand's weapon given its
+commands from the input bits and its pull. (The weapon drop on death, the
+raised and lowered weapon, reloads, grenades and the zoom's sounds come
+with the unit's actions and animations; block-fire while an action plays
+with them too) */
 static boolean unit_halo2_update_weapon_control(
 	long unit_index)
 {
 	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct main_halo2_game_time const *time = main_halo2_game_time();
 	boolean changed = FALSE;
+	long hand;
 
 	if (unit->primary_fire_blend_ticks > 0)
 	{
@@ -276,6 +373,61 @@ static boolean unit_halo2_update_weapon_control(
 	{
 		unit->secondary_fire_blend_ticks--;
 		changed = TRUE;
+	}
+	if (!((unit->object.vitality_flags >> _unit_halo2_body_depleted_bit) & 1))
+	{
+		for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+		{
+			signed char current = hand == _unit_halo2_hand_primary ? unit->primary_weapon_slot : unit->secondary_weapon_slot;
+			signed char wanted = hand == _unit_halo2_hand_primary ? unit->desired_primary_slot : unit->desired_secondary_slot;
+
+			if (current != NONE && time)
+				unit->last_weapon_ready_time[current] = time->game_time;
+			if (wanted != current)
+			{
+				unit_halo2_switch_hand_weapon(unit_index, hand, FALSE);
+				unit = unit_halo2_get(unit_index);
+			}
+		}
+		unit->current_zoom_level = unit->desired_zoom_level;
+	}
+	for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+	{
+		signed char slot = hand == _unit_halo2_hand_primary ? unit->primary_weapon_slot : unit->secondary_weapon_slot;
+		unsigned long buttons = unit->input_buttons;
+		unsigned short flags = 0;
+		long weapon_index;
+		real pull;
+
+		if (slot == NONE || (weapon_index = unit->weapon_object_indices[slot]) == NONE)
+			continue;
+#define UNIT_HALO2_BUTTON(bit, flag) if ((buttons >> (bit)) & 1) flags |= (flag)
+		if (hand == _unit_halo2_hand_primary)
+		{
+			UNIT_HALO2_BUTTON(_unit_halo2_input_primary_trigger_bit, WEAPON_HALO2_CONTROL_PRIMARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_secondary_trigger_bit, WEAPON_HALO2_CONTROL_SECONDARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_main_replicated_primary_bit, WEAPON_HALO2_CONTROL_REPLICATED_PRIMARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_main_replicated_secondary_bit, WEAPON_HALO2_CONTROL_REPLICATED_SECONDARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_main_switch_bit, WEAPON_HALO2_CONTROL_SWITCH);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_main_dry_fire_bit, WEAPON_HALO2_CONTROL_DRY_FIRE);
+			memcpy(&pull, &unit->main_fire_pull, sizeof(pull));
+		}
+		else
+		{
+			UNIT_HALO2_BUTTON(_unit_halo2_input_offhand_primary_bit, WEAPON_HALO2_CONTROL_PRIMARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_offhand_secondary_bit, WEAPON_HALO2_CONTROL_SECONDARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_offhand_replicated_primary_bit, WEAPON_HALO2_CONTROL_REPLICATED_PRIMARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_offhand_replicated_secondary_bit, WEAPON_HALO2_CONTROL_REPLICATED_SECONDARY);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_offhand_switch_bit, WEAPON_HALO2_CONTROL_SWITCH);
+			UNIT_HALO2_BUTTON(_unit_halo2_input_offhand_dry_fire_bit, WEAPON_HALO2_CONTROL_DRY_FIRE);
+			memcpy(&pull, &unit->offhand_fire_pull, sizeof(pull));
+		}
+		UNIT_HALO2_BUTTON(_unit_halo2_input_third_trigger_bit, WEAPON_HALO2_CONTROL_THIRD);
+#undef UNIT_HALO2_BUTTON
+		if (unit->current_zoom_level != NONE)
+			flags |= WEAPON_HALO2_CONTROL_ZOOM;
+		weapon_halo2_set_control_input(weapon_index, flags, pull);
+		unit = unit_halo2_get(unit_index);
 	}
 	return changed;
 }
@@ -342,13 +494,14 @@ void unit_halo2_apply_control_state(
 	unit->aim_target = state->aim_target;
 }
 
-/* K unit_set_active (units.cpp @retail 0xcbf60). (The weapons' held-by-
-player flags and the vehicle's driver and gunner come with them) */
+/* K unit_set_active (units.cpp @retail 0xcbf60), with the weapons'
+held-by-player flags. (The vehicle's driver and gunner come with them) */
 void unit_halo2_set_active(
 	long unit_index,
 	boolean active)
 {
 	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	long slot;
 
 	if (!unit)
 		return;
@@ -360,6 +513,11 @@ void unit_halo2_set_active(
 		unit->state_flags |= (1UL << _unit_halo2_controlled_bit) | (1UL << _unit_halo2_active_bit);
 	else
 		unit->state_flags &= ~((1UL << _unit_halo2_controlled_bit) | (1UL << _unit_halo2_active_bit));
+	for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT; slot++)
+	{
+		if (unit->weapon_object_indices[slot] != NONE)
+			item_halo2_update_held_by_player(unit->weapon_object_indices[slot]);
+	}
 }
 
 /* K unit_on_creation (unit_object_type.cpp @retail 0xc4410): empty hands,
@@ -495,6 +653,566 @@ long unit_halo2_current_weapon(
 	if (!unit || unit->primary_weapon_slot == NONE)
 		return NONE;
 	return unit->weapon_object_indices[unit->primary_weapon_slot];
+}
+
+static struct weapon_definition_halo2 const *unit_halo2_weapon_definition(
+	long weapon_index)
+{
+	struct object_halo2 const *weapon = object_halo2_get(weapon_index);
+
+	return weapon ? tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->definition_index) : NULL;
+}
+
+static long unit_halo2_hand_weapon(
+	struct unit_halo2 const *unit,
+	long hand)
+{
+	signed char slot = hand == _unit_halo2_hand_primary ? unit->primary_weapon_slot : unit->secondary_weapon_slot;
+
+	return slot != NONE ? unit->weapon_object_indices[slot] : NONE;
+}
+
+static long unit_halo2_desired_hand_weapon(
+	struct unit_halo2 const *unit,
+	long hand)
+{
+	signed char slot = hand == _unit_halo2_hand_primary ? unit->desired_primary_slot : unit->desired_secondary_slot;
+
+	return slot != NONE ? unit->weapon_object_indices[slot] : NONE;
+}
+
+/* K player_restrict_weapon_pickup_options (player_interaction.cpp @retail
+0x1509e0): a player carries two weapons that count; an unstowable weapon
+in a hand, or a parent, blocks the hand */
+static void unit_halo2_restrict_player_pickup_options(
+	long unit_index,
+	long weapon_index,
+	boolean *options)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	long held[UNIT_HALO2_HAND_COUNT], pending[UNIT_HALO2_HAND_COUNT];
+	long hand, slot, counted = 0;
+
+	for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+	{
+		struct weapon_definition_halo2 const *definition;
+
+		held[hand] = unit_halo2_hand_weapon(unit, hand);
+		pending[hand] = unit_halo2_desired_hand_weapon(unit, hand);
+		definition = held[hand] != NONE ? unit_halo2_weapon_definition(held[hand]) : NULL;
+		if (definition && ((definition->flags >> _weapon_definition_halo2_cannot_be_stowed_bit) & 1))
+		{
+			options[hand] = FALSE;
+			options[hand + _unit_halo2_pickup_replace_primary] = FALSE;
+		}
+	}
+	if (unit->object.parent_index != NONE)
+	{
+		for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+		{
+			options[hand] = FALSE;
+			options[hand + _unit_halo2_pickup_replace_primary] = FALSE;
+		}
+	}
+	for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT; slot++)
+	{
+		long inventory_weapon = unit->weapon_object_indices[slot];
+		struct weapon_definition_halo2 const *definition = inventory_weapon != NONE ? unit_halo2_weapon_definition(inventory_weapon) : NULL;
+
+		if (definition && !((definition->flags >> _weapon_definition_halo2_exempt_from_weapon_limit_bit) & 1) &&
+			(!weapon_halo2_can_dual_wield(weapon_index) || inventory_weapon != held[_unit_halo2_hand_offhand] ||
+			 inventory_weapon != pending[_unit_halo2_hand_offhand]))
+		{
+			counted++;
+		}
+	}
+	if (counted >= UNIT_HALO2_PLAYER_WEAPON_LIMIT)
+	{
+		struct weapon_definition_halo2 const *pickup = unit_halo2_weapon_definition(weapon_index);
+		boolean pickup_exempt = pickup && ((pickup->flags >> _weapon_definition_halo2_exempt_from_weapon_limit_bit) & 1);
+
+		for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+		{
+			struct weapon_definition_halo2 const *definition = held[hand] != NONE ? unit_halo2_weapon_definition(held[hand]) : NULL;
+			boolean held_exempt = definition && ((definition->flags >> _weapon_definition_halo2_exempt_from_weapon_limit_bit) & 1);
+
+			if (hand == _unit_halo2_hand_offhand)
+			{
+				if (held[hand] != NONE && !held_exempt)
+					options[hand] = FALSE;
+			}
+			else if (!pickup_exempt)
+			{
+				options[hand] = FALSE;
+				if (held[hand] != NONE && held_exempt)
+					options[hand + _unit_halo2_pickup_replace_primary] = FALSE;
+			}
+		}
+	}
+}
+
+/* K unit_get_weapon_pickup_options (@retail 0xcd7b0), the parts that
+exist. (K unit_can_ready_weapon asks the animations, which every weapon
+passes until they come; the charging triggers, battery and objectives come
+with their systems) */
+boolean unit_halo2_get_weapon_pickup_options(
+	long unit_index,
+	long weapon_index,
+	boolean *options)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct weapon_halo2 const *weapon = weapon_halo2_get(weapon_index);
+	struct weapon_definition_halo2 const *definition = weapon ? unit_halo2_weapon_definition(weapon_index) : NULL;
+	boolean weapon_empty = FALSE, has_empty = FALSE, has_nonempty = FALSE, has_matching_rounds = FALSE;
+	boolean dual_wieldable, offhand_only, can_pair[UNIT_HALO2_HAND_COUNT];
+	long first_matching_slot = NONE, matching_rounds = 0, held[UNIT_HALO2_HAND_COUNT];
+	long i, hand, magazine_count;
+
+	if (!unit || !definition)
+		return FALSE;
+	magazine_count = definition->magazines.count < WEAPON_HALO2_MAGAZINE_SLOTS ? definition->magazines.count : WEAPON_HALO2_MAGAZINE_SLOTS;
+	for (i = 0; i < magazine_count; i++)
+	{
+		struct weapon_magazine_definition_halo2 const *magazine = TAG_BLOCK_HALO2_GET(&definition->magazines, i,
+			struct weapon_magazine_definition_halo2);
+
+		if (magazine->pickup_check > 0)
+		{
+			if (weapon->magazines[i].rounds_loaded == 0 && weapon->magazines[i].rounds_unloaded == 0)
+				has_empty = TRUE;
+			else
+				has_nonempty = TRUE;
+		}
+	}
+	weapon_empty = has_empty && !has_nonempty;
+	dual_wieldable = ((definition->flags >> _weapon_definition_halo2_can_dual_wield_bit) & 1) ||
+		((definition->flags >> _weapon_definition_halo2_is_offhand_only_bit) & 1);
+	offhand_only = (definition->flags >> _weapon_definition_halo2_is_offhand_only_bit) & 1;
+	for (i = 0; i < UNIT_HALO2_WEAPON_SLOT_COUNT; i++)
+	{
+		long carried = unit->weapon_object_indices[i];
+		long carried_definition = carried != NONE ? object_halo2_get(carried)->definition_index : NONE;
+
+		if (carried != NONE && (carried_definition == weapon->item.object.definition_index ||
+			carried_definition == definition->depleted_definition_index))
+		{
+			long m;
+
+			if (first_matching_slot == NONE)
+				first_matching_slot = i;
+			for (m = 0; m < magazine_count; m++)
+			{
+				short loaded, unloaded;
+
+				weapon_halo2_rounds(carried, (short)m, &loaded, &unloaded);
+				if (unloaded > 0)
+				{
+					has_matching_rounds = TRUE;
+					matching_rounds += unloaded;
+				}
+			}
+		}
+	}
+	memset(options, 0, UNIT_HALO2_PICKUP_OPTION_COUNT * sizeof(*options));
+	for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+	{
+		options[hand] = TRUE;
+		options[hand + UNIT_HALO2_HAND_COUNT] = TRUE;
+		held[hand] = unit_halo2_hand_weapon(unit, hand);
+		if (held[hand] != NONE)
+		{
+			struct weapon_definition_halo2 const *held_definition = unit_halo2_weapon_definition(held[hand]);
+
+			if (held_definition && ((held_definition->flags >> _weapon_definition_halo2_cannot_be_stowed_bit) & 1))
+				options[hand] = FALSE;
+		}
+		else
+		{
+			options[hand + UNIT_HALO2_HAND_COUNT] = FALSE;
+		}
+	}
+	can_pair[0] = can_pair[1] = FALSE;
+	if (dual_wieldable)
+	{
+		if (held[_unit_halo2_hand_primary] == NONE || !weapon_halo2_can_dual_wield(held[_unit_halo2_hand_primary]))
+		{
+			options[_unit_halo2_pickup_add_offhand] = FALSE;
+			options[_unit_halo2_pickup_replace_offhand] = FALSE;
+		}
+		if (offhand_only)
+		{
+			options[_unit_halo2_pickup_add_primary] = FALSE;
+			options[_unit_halo2_pickup_replace_primary] = FALSE;
+		}
+		can_pair[_unit_halo2_hand_primary] = held[_unit_halo2_hand_offhand] != NONE;
+		can_pair[_unit_halo2_hand_offhand] = held[_unit_halo2_hand_primary] != NONE;
+	}
+	else
+	{
+		options[_unit_halo2_pickup_add_offhand] = FALSE;
+		options[_unit_halo2_pickup_replace_offhand] = FALSE;
+	}
+	if (first_matching_slot != NONE)
+	{
+		/* a duplicate needs a partner in the other hand (a better battery
+		can justify a swap, which comes with the battery) */
+		for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+		{
+			if (!can_pair[hand])
+				options[hand] = FALSE;
+			if (options[hand + UNIT_HALO2_HAND_COUNT])
+			{
+				long held_definition = object_halo2_get(held[hand])->definition_index;
+
+				if (held_definition == weapon->item.object.definition_index ||
+					definition->depleted_definition_index == held_definition || !can_pair[hand])
+				{
+					options[hand + UNIT_HALO2_HAND_COUNT] = FALSE;
+					options[hand] = FALSE;
+				}
+			}
+		}
+	}
+	if (weapon_empty)
+	{
+		for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+		{
+			if (!has_matching_rounds)
+			{
+				can_pair[hand] = FALSE;
+			}
+			else if (can_pair[hand] && held[hand] != NONE &&
+				object_halo2_get(held[hand])->definition_index == weapon->item.object.definition_index)
+			{
+				short loaded, unloaded;
+
+				weapon_halo2_rounds(held[hand], 0, &loaded, &unloaded);
+				if (unloaded == matching_rounds)
+					can_pair[hand] = FALSE;
+			}
+			if (!can_pair[hand])
+			{
+				options[hand] = FALSE;
+				options[hand + UNIT_HALO2_HAND_COUNT] = FALSE;
+			}
+		}
+	}
+	if (unit->actor_index != NONE && weapon_empty)
+	{
+		for (i = 0; i < UNIT_HALO2_PICKUP_OPTION_COUNT; i++)
+			options[i] = FALSE;
+	}
+	if (unit->controlling_player != NONE)
+		unit_halo2_restrict_player_pickup_options(unit_index, weapon_index, options);
+	for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
+	{
+		if (options[hand] || options[hand + UNIT_HALO2_HAND_COUNT])
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* K unit_find_next_weapon_slot (@retail 0xcdeb0): from the slot after
+slot, the first usable weapon not in the offhand; an unstowable one wins;
+direction 0 keeps the most recently ready */
+short unit_halo2_find_next_weapon_slot(
+	long unit_index,
+	short slot,
+	short direction)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	short result = NONE, i;
+	boolean best_unstowable = FALSE;
+	long best_ready_time = 0;
+
+	slot = slot != NONE ? (short)((slot + direction + UNIT_HALO2_WEAPON_SLOT_COUNT) % UNIT_HALO2_WEAPON_SLOT_COUNT) : 0;
+	i = slot;
+	do
+	{
+		if (unit->weapon_object_indices[i] != NONE && i != unit->secondary_weapon_slot)
+		{
+			struct weapon_definition_halo2 const *definition = unit_halo2_weapon_definition(unit->weapon_object_indices[i]);
+			long time = unit->last_weapon_ready_time[i];
+			boolean unstowable = definition && ((definition->flags >> _weapon_definition_halo2_cannot_be_stowed_bit) & 1);
+			boolean better;
+
+			if (result == NONE)
+				better = TRUE;
+			else if (best_unstowable)
+				better = FALSE;
+			else if (unstowable)
+				better = TRUE;
+			else if (direction == 0)
+				better = time > best_ready_time;
+			else
+				better = FALSE;
+			if (better)
+			{
+				result = i;
+				best_ready_time = time;
+				best_unstowable = unstowable;
+			}
+		}
+		i = (short)(direction < 0 ? (i + UNIT_HALO2_WEAPON_SLOT_COUNT - 1) % UNIT_HALO2_WEAPON_SLOT_COUNT :
+			(i + 1) % UNIT_HALO2_WEAPON_SLOT_COUNT);
+	} while (i != slot);
+	return result;
+}
+
+/* the drop of a hand's weapon (ours until the unit's actions: K
+unit_drop_weapon's end, the weapon back in the world at the unit, passing
+through it until it hits something) */
+boolean unit_halo2_drop_hand_weapon(
+	long unit_index,
+	long hand)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	signed char slot;
+	long weapon_index;
+	struct item_halo2 *item;
+
+	if (!unit)
+		return FALSE;
+	slot = hand == _unit_halo2_hand_primary ? unit->primary_weapon_slot : unit->secondary_weapon_slot;
+	if (slot == NONE || (weapon_index = unit->weapon_object_indices[slot]) == NONE)
+		return FALSE;
+	if (hand == _unit_halo2_hand_primary)
+		unit->primary_weapon_slot = unit->desired_primary_slot = NONE;
+	else
+		unit->secondary_weapon_slot = unit->desired_secondary_slot = NONE;
+	unit_halo2_set_slot_weapon(unit_index, slot, NONE, FALSE);
+	object_halo2_detach(weapon_index);
+	item_halo2_take_out_of_inventory(weapon_index);
+	item_halo2_set_owner_unit(weapon_index, NONE);
+	item = item_halo2_get(weapon_index);
+	item->item.ignore_object_index = unit_index;
+	return TRUE;
+}
+
+/* K unit_give_weapon (unit_object_type.cpp @retail 0xcd0c0). The unit's
+requests it makes (the drops that free a hand, the weapon switch) are done
+at once until the unit's actions come; an offhand that can't pair with
+the new weapon is put away. (The pickup event for the network comes with
+the simulation) */
+boolean unit_halo2_give_weapon(
+	long unit_index,
+	long weapon_index,
+	short mode)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct item_halo2 const *weapon = item_halo2_get(weapon_index);
+	boolean options[UNIT_HALO2_PICKUP_OPTION_COUNT];
+	long hand;
+	short slot;
+
+	if (!unit || !weapon_halo2_get(weapon_index))
+		return FALSE;
+	if ((weapon->object.object_flags >> _object_halo2_removed_from_world_bit) & 1)
+		return FALSE;
+	if ((weapon->item.flags >> _item_halo2_carried_bit) & 1)
+		return FALSE;
+	if (mode == _unit_halo2_give_weapon_strip_inventory)
+	{
+		unit_halo2_strip_weapons(unit_index);
+	}
+	else if (mode == _unit_halo2_give_weapon_primary || mode == _unit_halo2_give_weapon_replace_primary)
+	{
+		long offhand = unit_halo2_hand_weapon(unit, _unit_halo2_hand_offhand);
+
+		if (offhand != NONE && (!weapon_halo2_can_dual_wield(weapon_index) || !weapon_halo2_can_dual_wield(offhand)))
+		{
+			unit->desired_secondary_slot = NONE;
+			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE);
+		}
+		if (mode == _unit_halo2_give_weapon_replace_primary)
+			unit_halo2_drop_hand_weapon(unit_index, _unit_halo2_hand_primary);
+	}
+	else if (mode == _unit_halo2_give_weapon_offhand || mode == _unit_halo2_give_weapon_replace_offhand ||
+		mode == _unit_halo2_give_weapon_offhand_immediate)
+	{
+		long primary = unit_halo2_hand_weapon(unit, _unit_halo2_hand_primary);
+
+		if (primary == NONE || !weapon_halo2_can_dual_wield(primary) || !weapon_halo2_can_dual_wield(weapon_index))
+			return FALSE;
+		if (mode == _unit_halo2_give_weapon_replace_offhand)
+			unit_halo2_drop_hand_weapon(unit_index, _unit_halo2_hand_offhand);
+	}
+	hand = mode == _unit_halo2_give_weapon_offhand || mode == _unit_halo2_give_weapon_replace_offhand ||
+		mode == _unit_halo2_give_weapon_offhand_immediate;
+	if (!unit_halo2_get_weapon_pickup_options(unit_index, weapon_index, options) || !options[hand])
+		return FALSE;
+	unit = unit_halo2_get(unit_index);
+	for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT && unit->weapon_object_indices[slot] != NONE; slot++)
+		;
+	if (slot == UNIT_HALO2_WEAPON_SLOT_COUNT)
+		return FALSE;
+	if (weapon->object.parent_index != NONE)
+		object_halo2_detach(weapon_index);
+	unit_halo2_set_slot_weapon(unit_index, slot, weapon_index, FALSE);
+	unit = unit_halo2_get(unit_index);
+	switch (mode)
+	{
+	case _unit_halo2_give_weapon_best:
+	case _unit_halo2_give_weapon_best_immediate:
+		unit->desired_primary_slot = (signed char)unit_halo2_find_next_weapon_slot(unit_index, NONE, 0);
+		if (mode == _unit_halo2_give_weapon_best_immediate && unit->desired_primary_slot == slot)
+			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_primary, TRUE);
+		break;
+	case _unit_halo2_give_weapon_strip_inventory:
+	case _unit_halo2_give_weapon_primary:
+	case _unit_halo2_give_weapon_replace_primary:
+		unit->desired_primary_slot = (signed char)slot;
+		break;
+	default:
+		unit->desired_secondary_slot = (signed char)slot;
+		if (mode == _unit_halo2_give_weapon_offhand_immediate)
+			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE);
+		break;
+	}
+	return TRUE;
+}
+
+/* K unit_strip_weapons (unit_object_type.cpp @retail) and
+unit_empty_weapon_slots (@retail 0xccf20): both hands emptied at once, the
+weapons deleted */
+void unit_halo2_strip_weapons(
+	long unit_index)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	short slot;
+
+	if (!unit)
+		return;
+	unit->desired_primary_slot = NONE;
+	if (unit->primary_weapon_slot != NONE)
+		unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_primary, TRUE);
+	unit = unit_halo2_get(unit_index);
+	unit->desired_secondary_slot = NONE;
+	if (unit->secondary_weapon_slot != NONE)
+		unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE);
+	for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT; slot++)
+	{
+		if (unit_halo2_get(unit_index)->weapon_object_indices[slot] != NONE)
+			unit_halo2_set_slot_weapon(unit_index, slot, NONE, TRUE);
+	}
+}
+
+/* K unit_has_weapon_definition */
+boolean unit_halo2_has_weapon_definition(
+	long unit_index,
+	long definition_index)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	long slot;
+
+	for (slot = 0; unit && slot < UNIT_HALO2_WEAPON_SLOT_COUNT; slot++)
+	{
+		long weapon_index = unit->weapon_object_indices[slot];
+
+		if (weapon_index != NONE && object_halo2_get(weapon_index)->definition_index == definition_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* K unit_get_eye_position (unit_eye_position.cpp @retail 0xcafc0), the
+parts that exist: a living biped without a parent looks from its camera
+height (standing to crouching), scaled; others from their position. (The
+pitch offset of the camera and the wall traces come with the camera; a
+level aim has no offset) */
+void unit_halo2_eye_position(
+	long unit_index,
+	real_point3d *position)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct object_halo2_header const *header = object_halo2_header_get(unit_index);
+
+	object_halo2_world_position(unit_index, position);
+	if (unit && header && header->type == _object_halo2_biped && unit->object.parent_index == NONE &&
+		!((unit->object.vitality_flags >> _unit_halo2_body_depleted_bit) & 1))
+	{
+		struct biped_definition_halo2 const *definition = tag_get(BIPED_DEFINITION_HALO2_GROUP_TAG, unit->object.definition_index);
+
+		if (definition)
+		{
+			real standing = (1.0f - unit->crouch) * definition->biped.standing_camera_height;
+			real crouching = definition->biped.crouching_camera_height * unit->crouch;
+
+			position->z += (standing + crouching) * unit->object.scale;
+		}
+	}
+}
+
+/* K unit_get_aim_origin (unit_object_type.cpp @retail 0xc8290): the aim,
+the point projected onto the aim line through the eyes, moved by the
+offsets forward, left and up along the aim, and the root's velocity.
+(Clipping the point back toward the eyes at a wall comes with the
+collision's point moves: the point starts at the eyes until the markers
+come, so there is nothing between) */
+void unit_halo2_aim_origin(
+	long unit_index,
+	real_point3d *point,
+	real_vector3d *aim,
+	real_vector3d *velocity,
+	real const *offsets,
+	boolean project,
+	boolean use_aim)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct object_halo2 const *root;
+	real_point3d eye;
+	long index;
+
+	unit_halo2_eye_position(unit_index, &eye);
+	if (use_aim)
+		*aim = unit->aim_direction;
+	if (project)
+	{
+		real along = aim->i * (point->x - eye.x) + aim->j * (point->y - eye.y) + aim->k * (point->z - eye.z);
+
+		point->x = eye.x + aim->i * along;
+		point->y = eye.y + aim->j * along;
+		point->z = eye.z + aim->k * along;
+	}
+	if (offsets)
+	{
+		real_vector3d left, up;
+		real length;
+
+		/* left = up x aim; near vertical, world left */
+		left.i = 0.0f * aim->k - 1.0f * aim->j;
+		left.j = 1.0f * aim->i - 0.0f * aim->k;
+		left.k = 0.0f * aim->j - 0.0f * aim->i;
+		length = (real)sqrt(left.i * left.i + left.j * left.j + left.k * left.k);
+		if (length == 0.0f)
+		{
+			left.i = 0.0f;
+			left.j = 1.0f;
+			left.k = 0.0f;
+		}
+		else
+		{
+			left.i /= length;
+			left.j /= length;
+			left.k /= length;
+		}
+		up.i = aim->j * left.k - aim->k * left.j;
+		up.j = aim->k * left.i - aim->i * left.k;
+		up.k = aim->i * left.j - aim->j * left.i;
+		length = (real)sqrt(up.i * up.i + up.j * up.j + up.k * up.k);
+		if (length > 0.0f)
+		{
+			up.i /= length;
+			up.j /= length;
+			up.k /= length;
+		}
+		point->x += aim->i * offsets[0] + left.i * offsets[1] + up.i * offsets[2];
+		point->y += aim->j * offsets[0] + left.j * offsets[1] + up.j * offsets[2];
+		point->z += aim->k * offsets[0] + left.k * offsets[1] + up.k * offsets[2];
+	}
+	for (index = unit_index, root = NULL; index != NONE; index = object_halo2_get(index)->parent_index)
+		root = object_halo2_get(index);
+	*velocity = root ? root->linear_velocity : unit->object.linear_velocity;
 }
 
 #endif

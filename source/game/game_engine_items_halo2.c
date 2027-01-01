@@ -28,10 +28,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "game/game_engine_items_halo2.h"
+#include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_placement_halo2.h"
 #include "main/main_halo2.h"
 #include "game/players_halo2.h"
+#include "units/units_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
@@ -75,6 +77,8 @@ enum
 #define GAME_ENGINE_HALO2_DEFAULT_RESPAWN_SECONDS 30.0f
 #define GAME_ENGINE_HALO2_ITEM_MOVED_DISTANCE_SQUARED 1.0f
 #define GAME_ENGINE_HALO2_SPAWN_SCORE_FLOOR -1000.0f
+/* K k_at_least_nine_players */
+#define GAME_ENGINE_HALO2_LARGE_GAME_PLAYERS 9
 #define GAME_ENGINE_HALO2_RANDOM_MULTIPLIER 0x19660DUL
 #define GAME_ENGINE_HALO2_RANDOM_INCREMENT 0x3C6EF35FUL
 #define GAME_ENGINE_HALO2_RANDOM_FRACTION_SCALE (1.0f / 65535.0f)
@@ -522,6 +526,131 @@ void game_engine_items_halo2_statistics(
 	}
 	*player_location_index = game_engine_items_halo2.started ? game_engine_items_halo2.player_location_index : NONE;
 	*player_unit_index = game_engine_items_halo2.started ? game_engine_items_halo2.player_unit_index : NONE;
+}
+
+/* K s_weapon_rule (multiplayer_starting_weapons.cpp): the game types it
+covers and the collections it draws from */
+struct game_engine_items_halo2_weapon_rule
+{
+	unsigned char flags;             /* bit 0 no grenades, bit 1 second grenades only */
+	unsigned char unknown01[3];
+	short types[MAP_ITEM_HALO2_GAME_TYPE_COUNT];
+	unsigned char unknown0c[0x40 - 0xC];
+	struct
+	{
+		long collection_index;       /* NONE leaves the choice out */
+		long unknown04;
+	} choices[5];
+	unsigned char unknown68[0x9C - 0x68];
+};
+typedef char game_engine_items_halo2_weapon_rule_check[sizeof(struct game_engine_items_halo2_weapon_rule) == 0x9C ? 1 : -1];
+
+/* K unit_give_starting_weapons (multiplayer_starting_weapons.cpp @retail
+0x19ef40): the first rule with the game type strips the unit, draws from
+its collections until two different weapons turn up, and gives each the
+unit doesn't have (model variant 0) in the best immediate mode; its
+grenade rules. (The options' starting weapon settings come with the
+variants: the map's weapons stand, as the default setting keeps them) */
+static void game_engine_items_halo2_give_starting_weapons(
+	long unit_index,
+	long *first_grenades,
+	long *second_grenades)
+{
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+	long i;
+
+	for (i = 0; scenario && i < scenario->starting_weapon_rules.count; i++)
+	{
+		struct game_engine_items_halo2_weapon_rule const *rule = TAG_BLOCK_HALO2_GET(&scenario->starting_weapon_rules, i,
+			struct game_engine_items_halo2_weapon_rule);
+		long weapons[2] = { NONE, NONE };
+		long j;
+
+		if (!game_engine_items_halo2_type_matches(game_engine_items_halo2.game_type, rule->types))
+			continue;
+		unit_halo2_strip_weapons(unit_index);
+		for (j = 0; j < 5; j++)
+		{
+			if (rule->choices[j].collection_index != NONE)
+			{
+				long variant;
+				long weapon_tag = game_engine_items_halo2_weighted_choice(ITEM_COLLECTION_HALO2_GROUP_TAG, rule->choices[j].collection_index, &variant);
+
+				if (weapon_tag != NONE)
+				{
+					if (weapons[0] == NONE)
+					{
+						weapons[0] = weapon_tag;
+					}
+					else if (weapon_tag != weapons[0])
+					{
+						weapons[1] = weapon_tag;
+						break;
+					}
+				}
+			}
+		}
+		for (j = 0; j < 2; j++)
+		{
+			if (weapons[j] != NONE)
+			{
+				struct object_halo2_placement creation;
+				long weapon_index;
+
+				object_halo2_placement_set_defaults(&creation, weapons[j]);
+				creation.model_variant_override = 0;
+				weapon_index = object_halo2_new(&creation);
+				if (weapon_index != NONE)
+				{
+					if (!unit_halo2_has_weapon_definition(unit_index, object_halo2_get(weapon_index)->definition_index))
+						unit_halo2_give_weapon(unit_index, weapon_index, _unit_halo2_give_weapon_best_immediate);
+					else
+						object_halo2_request_deletion(weapon_index);
+				}
+			}
+		}
+		if (rule->flags & 1)
+			*first_grenades = *second_grenades = 0;
+		if (rule->flags & 2)
+		{
+			*second_grenades += *first_grenades;
+			*first_grenades = 0;
+		}
+		break;
+	}
+}
+
+/* K game_engine_give_starting_equipment (game_engine_shared_rules.cpp
+@retail 0x15e970): the starting weapons, then two grenades of the first
+kind (one each with nine players or more), limited. (The variant's
+starting grenades flag and weapon set come with the variants: the
+defaults give grenades and all slots) */
+void game_engine_items_halo2_give_starting_equipment(
+	long unit_index)
+{
+	struct unit_halo2 *unit;
+	struct data_halo2_array *players = main_halo2_storage.players;
+	long player_count = 0, index, limit;
+	long first = 0, second = 0;
+
+	for (index = players && players->valid ? data_halo2_next_index(players, NONE) : NONE; index != NONE;
+		index = data_halo2_next_index(players, index))
+	{
+		player_count++;
+	}
+	limit = player_count >= GAME_ENGINE_HALO2_LARGE_GAME_PLAYERS ? 1 : 2;
+	first = limit;
+	game_engine_items_halo2_give_starting_weapons(unit_index, &first, &second);
+	if (first > limit)
+		first = limit;
+	if (second > limit)
+		second = limit;
+	unit = unit_halo2_get(unit_index);
+	if (unit)
+	{
+		unit->grenade_counts[0] = (signed char)first;
+		unit->grenade_counts[1] = (signed char)second;
+	}
 }
 
 #endif

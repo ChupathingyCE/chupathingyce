@@ -1203,11 +1203,14 @@ source/items/garbage.c                                              decomp      
 source/items/garbage_definitions.c                                  decomp            game
 source/items/item_definitions.c                                     decomp            game
 source/items/items.c                                                decomp            game
+source/items/items_halo2.c                                          halo2/items       game
 source/items/projectile_definitions.c                               decomp            game
 source/items/projectiles.c                                          decomp            game
+source/items/projectiles_halo2.c                                    halo2/items       game
 source/items/weapon_definitions.c                                   decomp            game
 source/items/weapon_interfaces.c                                    decomp            game
 source/items/weapons.c                                              decomp            game
+source/items/weapons_halo2.c                                        halo2/items       game
 source/main/console.c                                               decomp            game
 source/main/d3d_intimacy.cpp                                        decomp            game-cxx
 source/main/debug_keys.c                                            decomp            game
@@ -1296,6 +1299,7 @@ source/networking/opence_wire_game.c                                decomp      
 source/networking/telnet_console.c                                  decomp            game            variadic-prototypes
 source/objects/damage.c                                             decomp            game            console-hot-unit
 source/objects/damage_effect_definitions.c                          decomp            game
+source/objects/damage_halo2.c                                       halo2/objects     game
 source/objects/door_portals.c                                       decomp            game
 source/objects/light_definitions.c                                  decomp            game
 source/objects/object_definitions.c                                 decomp            game
@@ -1329,12 +1333,12 @@ source/physics/bsp2d.c                                              decomp      
 source/physics/bsp3d.c                                              decomp            game            console-hot-unit
 source/physics/collision_bsp.c                                      decomp            game            console-hot-unit
 source/physics/collision_bsp_definitions.c                          decomp            game
+source/physics/collision_bsp_halo2.c                                halo2/physics     game
 source/physics/collision_debug.c                                    decomp            game
 source/physics/collision_features.c                                 decomp            game
 source/physics/collision_model_definitions.c                        decomp            game
 source/physics/collision_models.c                                   decomp            game
 source/physics/collision_usage.c                                    decomp            game
-source/physics/collision_bsp_halo2.c                                halo2/physics     game
 source/physics/collisions.c                                         decomp            game
 source/physics/physics.c                                            decomp            game
 source/physics/physics_definitions.c                                decomp            game

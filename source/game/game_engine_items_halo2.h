@@ -53,6 +53,8 @@ short game_engine_items_halo2_choose_spawn_location(long player_index);
 /* (ours, for the log) player 0's last spawn */
 void game_engine_items_halo2_player_spawned(long player_index, short location_index, long unit_index);
 /* what the map items hold, for the headless log */
+/* K game_engine_give_starting_equipment (@retail 0x15e970) */
+void game_engine_items_halo2_give_starting_equipment(long unit_index);
 void game_engine_items_halo2_statistics(long *placements, long *matching, long *with_objects,
 	long by_type[OBJECT_HALO2_TYPE_COUNT], short *player_location_index, long *player_unit_index);
 
