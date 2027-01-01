@@ -118,11 +118,11 @@ the environment, updates it before each tick and stops it at the end:
   are in, before the map loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later
   stays in the session (in the roster, with its player) without a game,
-  and leaves when its wait (HALO_H2_NET_WAIT, milliseconds) ends. Every machine builds the game's
-  roster (K network_session_build_game_roster) from the session's roster,
-  which the host sends before the start on the same channel; the Xbox's
-  host sends it in the session's parameters (parameters-update), whose
-  codec is ported but not sent yet.
+  and leaves when its wait (HALO_H2_NET_WAIT, milliseconds) ends. The host
+  builds the game's roster (K network_session_build_game_roster) into the
+  session's parameters just before the start, and every machine plays the
+  roster it got there (the parameters-update goes before the join on each
+  channel).
 - The ticks carry the players' actions as the Xbox's do: a client sends its
   players' actions with each tick it applies (synchronous-actions), the
   host keeps each machine's last ones (valid for two seconds) and puts every

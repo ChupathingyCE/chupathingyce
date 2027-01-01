@@ -251,6 +251,8 @@ int network_halo2_session_host_set_player_properties(struct network_halo2_game_s
 	struct network_halo2_player_properties const *properties);
 /* K network_session_set_mode (@retail 0x5a220) and the settings the host sets */
 void network_halo2_session_set_mode(struct network_halo2_game_session *session, int32_t mode);
+/* K network_session_build_game_roster: the host's roster of the next game, in the parameters; true while hosting */
+int network_halo2_session_build_game_roster(struct network_halo2_game_session *session);
 /* K network_session_build_game_roster (@retail 0x6e720): the host's game roster in its settings */
 int network_halo2_session_build_game_roster(struct network_halo2_game_session *session);
 

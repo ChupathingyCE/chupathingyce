@@ -878,42 +878,44 @@ static int ready_member_count(void)
 	return count;
 }
 
-/* K network_session_build_game_roster (@retail 0x6e720) with K
-session_player_table_build_entry (@retail 0x6e910), without a game
-variant or a hopper: the members' machines and the session's players with
-their assigned properties. (Ours: every machine builds it from the roster
-it has; the Xbox's host builds it and sends it in the session's
-settings: S13d step 2. The session keeps no controller of its own: a
-player's controller is its slot on its machine) */
-static void build_game_roster(struct network_halo2_game_roster *roster)
+/* the game's roster from the host's, in the session's parameters (K
+network_session_build_game_roster, @retail 0x6e720, which the host runs
+before the start: network_session_game_halo2.c): the machines in the
+host's order and the players with their assigned properties; false if no
+roster came. (The session keeps no controller of its own: a player's
+controller is its slot on its machine) */
+static int build_game_roster(struct network_halo2_game_roster *roster)
 {
-	struct network_halo2_session_membership const *members = membership();
+	struct network_halo2_parameters_snapshot const *parameters = &session.game.parameters;
 	int32_t i;
 
 	memset(roster, 0, sizeof(*roster));
-	roster->machine_mask = member_count() ? (1U << member_count()) - 1 : 0;
-	for (i = 0; i < member_count(); i++)
-		roster->machines[i] = member_machine(i);
+	if (!session_live() || !parameters->has_game_roster)
+		return 0;
+	roster->machine_mask = parameters->game_machines.machine_mask;
+	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION && i < SIMULATION_HALO2_MACHINE_LIMIT; i++)
+		roster->machines[i] = parameters->game_machines.machines[i];
 	memcpy(roster->local_machine.bytes, session.local_identity.bytes + NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET,
 		sizeof(roster->local_machine.bytes));
 	for (i = 0; i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
 	{
-		struct network_halo2_session_player const *player = &members->players[i];
+		struct network_halo2_parameters_update_player player;
 		struct network_halo2_game_player *entry = &roster->players[i];
 
-		if (!session_live() || !(members->player_mask & (1U << i)) || player->controller_index == NONE ||
-			player->member_index < 0 || player->member_index >= member_count())
+		memcpy(&player, parameters->game_players[i], sizeof(player));
+		if (!player.is_present || player.has_left)
 			continue;
 		entry->active = 1;
-		entry->machine = roster->machines[player->member_index];
-		entry->machine_user_index = (int16_t)player->slot;
-		entry->controller = player->slot;
-		entry->id = player->identity;
-		entry->properties = player->assigned_properties;
+		entry->machine = player.address;
+		entry->machine_user_index = player.local_user_index;
+		entry->controller = player.local_user_index;
+		memcpy(&entry->id, player.user_identity, sizeof(entry->id));
+		entry->properties = player.player_properties;
 	}
 	/* the game's machine order for the ticks: the roster's */
 	session.machine_list_mask = roster->machine_mask;
 	memcpy(session.machine_list, roster->machines, sizeof(session.machine_list));
+	return 1;
 }
 
 int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
@@ -938,9 +940,12 @@ int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 			platform_log("halo2 net: FAILED: %d of %ld machines came", ready_member_count(), (long)session.players_to_start);
 			return 0;
 		}
+		/* the game's roster in the parameters, sent before the join on each channel, so every machine
+		builds the same game (K network_session_build_game_roster, then the parameters' update) */
+		network_halo2_session_build_game_roster(&session.game);
+		network_halo2_session_run_state(&session.game);
 		session.game_started = 1;
 		platform_log("halo2 net: the game starts at tick 0 with %d machines", member_count());
-		/* (the roster went before the join on each channel, so every machine builds the same game) */
 		host_start_members(0);
 		network_halo2_observer_update(&session.observer);
 		network_halo2_flush();
@@ -960,7 +965,11 @@ int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 	}
 	else
 		return 0;
-	build_game_roster(roster);
+	if (!build_game_roster(roster))
+	{
+		platform_log("halo2 net: FAILED: no game roster from the host");
+		return 0;
+	}
 	{
 		int32_t i;
 
