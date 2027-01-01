@@ -26,6 +26,7 @@ The layer's units are compiled with small harnesses and no other game code.
   tick for tick. Then the joiner leaves and the host sees it go. Nothing leaves 127.0.0.1, and
   both runs end on their tick counts (and a timeout). Needs the build and
   the Xbox maps (as test_halo2_engine_main.py); skips without them."""
+import json
 import math
 import os
 import re
@@ -895,3 +896,95 @@ def test_a_player_leaves_the_lobby_with_b_and_joins_again(tmp_path):
     assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
     for tick in range(MODES_HOST_TICKS):
         assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+
+
+# ---------- Kirk's PC wire (por2), on the loopback
+
+POR2_HOST_TICKS, POR2_PEER_TICKS = 160, 120
+POR2_PEER = Path(__file__).resolve().parent / "halo2_por2_peer.py"
+
+
+def por2_run(folder, base, link_bases, mode, ticks, name):
+    """a machine on Kirk's PC wire (HALO_H2_NET_WIRE=por2): 127.0.0.1 at its own port base, no lab"""
+    folder.mkdir(parents=True, exist_ok=True)
+    extra = {"HALO_H2_NET_LAB": "", "HALO_H2_NET_LAB_BASE": "", "HALO_H2_NET_WIRE": "por2",
+             "HALO_H2_POR2_ADDRESS": "127.0.0.1", "HALO_H2_POR2_PORT_BASE": str(base),
+             "HALO_H2_POR2_BROADCAST": "127.0.0.1", "HALO_H2_POR2_LINK_BASES": ",".join(str(b) for b in link_bases),
+             "HALO_H2_POR2_TRACE": str(folder.resolve() / "por2-trace.txt"), "HALO_H2_NET_NAME": name}
+    return lab_run(folder, 0, 0, mode, ticks, extra=extra)
+
+
+def test_a_session_over_kirks_pc_wire_with_a_loopback_por2_peer(tmp_path):
+    """Two machines of ours on por2 (port/common/halo2/net/por2), each at its
+    own port base on 127.0.0.1 as two copies of Kirk's PC build on one
+    computer would be, and a third copy: tools/halo2_por2_peer.py, OUR OWN
+    stand-in written from Kirk's notes on the protocol (NOT his build, which
+    is never built or run here). The host is found by the joiner's search
+    and by the stand-in's, which takes the session's key from the
+    description, opens a connection to the host with por2's probe and
+    measures eight round trips; the joiner joins, and 120 ticks run in
+    lockstep with the same state tick for tick. Every frame our machines
+    sent and took is then checked by the stand-in against the header's
+    rules. Nothing leaves 127.0.0.1."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    base = random.Random(os.getpid() ^ int(time.time())).randrange(20000, 57000, 300)
+    host_base, peer_base, stand_in_base = base, base + 100, base + 200
+    host, host_log = por2_run(tmp_path / "host", host_base, [peer_base, stand_in_base], "host", POR2_HOST_TICKS, "Host")
+    peer = stand_in = None
+    report_path = tmp_path / "stand-in.json"
+    try:
+        stand_in = subprocess.Popen([sys.executable, str(POR2_PEER), "client", "--base", str(stand_in_base),
+                                     "--link-bases", "%d,%d" % (host_base, peer_base), "--seconds", "45", "--report", str(report_path)],
+                                    stdout=open(tmp_path / "stand-in.log", "w"), stderr=subprocess.STDOUT)
+        time.sleep(1.0)
+        peer, peer_log = por2_run(tmp_path / "peer", peer_base, [host_base, stand_in_base], "join:127.0.0.1", POR2_PEER_TICKS, "Peer")
+        for process in (peer, host, stand_in):
+            process.wait(timeout=120)
+    finally:
+        for process in (host, peer, stand_in):
+            if process and process.poll() is None:
+                process.kill()
+                process.wait()
+    host_text, peer_text = host_log.read_text(errors="replace"), peer_log.read_text(errors="replace")
+    stand_in_text = (tmp_path / "stand-in.log").read_text(errors="replace")
+    report = "--- host\n%s\n--- peer\n%s\n--- stand-in\n%s" % (host_text[-3000:], peer_text[-3000:], stand_in_text[-2000:])
+    assert host.returncode == 0 and peer.returncode == 0, report
+    assert "halo2 por2: Kirk's PC wire (por2), 127.0.0.1, port base %d" % host_base in host_text, report
+    assert "halo2 por2: Kirk's PC wire (por2), 127.0.0.1, port base %d" % peer_base in peer_text, report
+    # found, joined and the player added, over secure addresses
+    assert re.search(r"halo2 net: found session [0-9a-f]{16} at 127\.0\.0\.1:1001, 1 players", peer_text), report
+    assert re.search(r"halo2 net: channel to 0\.0\.0\.\d+:\d+ open", peer_text), report
+    assert "halo2 net: joined session" in peer_text, report
+    assert re.search(r"halo2 net: membership \(\w+\): 2 members, 2 players", host_text), report
+    assert re.search(r'player 1 "Peer" on machine 1', host_text), report
+    # 120 ticks in lockstep
+    assert "halo2 net: the game starts at tick 0 with 2 machines" in host_text, report
+    assert "OUT OF SYNC" not in peer_text, report
+    states = {}
+    for text, side in ((host_text, "host"), (peer_text, "peer")):
+        for match in re.finditer(r"halo2 net: tick (\d+), game time (\d+), state ([0-9a-f]{8})", text):
+            states.setdefault(side, {})[int(match.group(1))] = (int(match.group(2)), match.group(3))
+    assert len(states.get("peer", {})) == POR2_PEER_TICKS, report
+    for tick in range(POR2_PEER_TICKS):
+        assert states["peer"][tick] == states["host"][tick], "tick %d: host %s, peer %s" % (tick, states["host"][tick], states["peer"][tick])
+    assert "halo2 net: ticks: 0 sent, %d applied, 0 dropped" % POR2_PEER_TICKS in peer_text, report
+    # the stand-in: the hellos, the search, the key from the description, the connection and the probes
+    assert stand_in.returncode == 0, report
+    result = json.loads(report_path.read_text())
+    assert result["problems"] == [] and result["finished"], report
+    assert result["hello_answers"] == sorted([host_base, peer_base]), result
+    assert result["found_session"] and result["host_base"] == host_base and result["answered_our_search"], result
+    assert result["connected"] and len(result["round_trips_ms"]) == 8, result
+    assert result["members_answered"] == [peer_base], result
+    assert 'speaks another version of the header ("por9")' in host_text, report
+    # every frame our two machines sent and took, by the stand-in's rules
+    check = subprocess.run([sys.executable, str(POR2_PEER), "check-trace", str(tmp_path / "host" / "por2-trace.txt"),
+                            str(tmp_path / "peer" / "por2-trace.txt")], capture_output=True, text=True, timeout=120)
+    assert check.returncode == 0, check.stdout + check.stderr
+    checked = json.loads(check.stdout)
+    assert checked["problem_count"] == 0 and checked["kinds"].get("secure", 0) > POR2_PEER_TICKS, checked
+    assert sorted(checked["copies"]) == [host_base, peer_base, stand_in_base], checked
+    assert re.search(r"halo2 por2: \d+ frames sent, \d+ taken, \d+ dropped, [1-9]\d* connections, [1-9]\d* probes answered", host_text), report
