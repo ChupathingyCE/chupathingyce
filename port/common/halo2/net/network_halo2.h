@@ -60,6 +60,7 @@ struct network_halo2_game_roster
 	struct network_halo2_machine_address machines[SIMULATION_HALO2_MACHINE_LIMIT];
 	struct network_halo2_machine_address local_machine;
 	struct network_halo2_game_player players[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
+	int32_t initial_random_state; /* the game's seed, from the host's start-game settings (K network_session_start_game) */
 };
 
 /* before the map loads: the game through the session's modes; the host's

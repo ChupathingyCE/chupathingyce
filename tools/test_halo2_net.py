@@ -613,6 +613,10 @@ def test_the_game_starts_and_ends_through_the_modes(tmp_path):
     # both play the same game (its id in the host's start-game settings)
     ids = [re.search(r"halo2 net: game ([0-9a-f]{16}) launched with 2 players", text) for text in (host, peer)]
     assert ids[0] and ids[1] and ids[0].group(1) == ids[1].group(1), report
+    # and with the same seed, the host's new one (K network_session_host_prepare_game), not the session's first
+    seeds = [re.search(r"halo2 net: the game's seed ([0-9a-f]{8})", text) for text in (host, peer)]
+    assert seeds[0] and seeds[1] and seeds[0].group(1) == seeds[1].group(1), report
+    assert seeds[0].group(1) != "deadbeef", report
     assert "OUT OF SYNC" not in peer, report
     hosts, peers = positions(host), positions(peer)
     assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
@@ -673,6 +677,8 @@ def test_the_lobbys_start_begins_the_countdown(tmp_path):
         "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
     ])
     assert missing is None, "peer: %s\n%s" % (missing, report)
+    seeds = [re.search(r"halo2 net: the game's seed ([0-9a-f]{8})", text) for text in (host, peer)]
+    assert seeds[0] and seeds[1] and seeds[0].group(1) == seeds[1].group(1), report
     assert "OUT OF SYNC" not in peer, report
     hosts, peers = positions(host), positions(peer)
     assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report

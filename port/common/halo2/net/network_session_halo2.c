@@ -1665,6 +1665,8 @@ static int build_game_roster(struct network_halo2_game_roster *roster)
 		memcpy(&entry->id, player.user_identity, sizeof(entry->id));
 		entry->properties = player.player_properties;
 	}
+	/* K network_session_start_game (@retail 0x6ec80): the game starts with the session's seed */
+	roster->initial_random_state = parameters->initial_random_state;
 	/* the game's machine order for the ticks: the roster's */
 	session.machine_list_mask = roster->machine_mask;
 	memcpy(session.machine_list, roster->machines, sizeof(session.machine_list));

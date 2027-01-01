@@ -307,7 +307,8 @@ static void main_halo2_dispose_subsystems(
 
 /* K game_map_begin (@retail 0x137ca0), with K game_options_apply
 (@retail 0x137dd0): the options copied in, the rows' map_begin in order.
-(The variant check and the random seed come with their systems) */
+The random numbers all machines share start from the options' seed. (The
+variant check comes with its system) */
 static void main_halo2_game_map_begin(
 	struct main_halo2_game_options const *options)
 {
@@ -316,6 +317,7 @@ static void main_halo2_game_map_begin(
 	main_halo2_game->is_initializing_map = TRUE;
 	main_halo2_game->options = *options;
 	main_halo2_game->options.unused_option_flag = FALSE;
+	*main_halo2_deterministic_seed() = (unsigned int)main_halo2_game->options.initial_random_state;
 	main_halo2_game->is_reverting = FALSE;
 	main_halo2_game->finish_countdown_started = FALSE;
 	main_halo2_game->focus_type = 0;
@@ -1122,6 +1124,9 @@ boolean main_halo2_run_from_environment(
 		}
 		players_halo2_options_set_players(&options, roster.machine_mask, (unsigned char const (*)[6])roster.machines,
 			roster.local_machine.bytes, records);
+		/* K network_session_start_game: the session's seed in the game's options */
+		options.initial_random_state = (long)roster.initial_random_state;
+		main_halo2_log("halo2 net: the game's seed %08lx", (unsigned long)(uint32_t)roster.initial_random_state);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
 	}
 	else

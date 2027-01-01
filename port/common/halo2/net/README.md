@@ -122,11 +122,12 @@ the environment, updates it before each tick and stops it at the end:
   no lobby screen. With HALO_H2_NET_LOBBY, the lobby's screen asks for it
   as the Xbox does: the leader's Start asks for ten seconds, and A during
   the countdown takes a second off, down to three (Kirk's session_lobby.cpp
-  through network_lobby_halo2.h, the one net header the screens include); the last tick is the game's end
-  (HALO_H2_NET_GAME_END=leave makes it the machine's own leaving instead);
-  the session's seed stays Kirk's first one (k_session_initial_random_seed),
-  as our game doesn't take its seed from the session yet;
-  and with no bandwidth estimates the host skips its search for a better
+  through network_lobby_halo2.h, the one net header the screens include).
+  The last tick is the game's end
+  (HALO_H2_NET_GAME_END=leave makes it the machine's own leaving instead).
+  The host gives each game a new seed as Kirk's does, and every machine's
+  game starts from it (the game's options, as K network_session_start_game
+  passes them). With no bandwidth estimates the host skips its search for a better
   host before the start. A synchronous game sends no game results (Kirk's
   only go with a distributed game's views).
 - A new host goes on with the synchronous game from the ticks it has run:
