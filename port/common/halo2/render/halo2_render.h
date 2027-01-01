@@ -92,8 +92,10 @@ queue (lower types draw first) */
 long shaders_halo2_sort_type(long shader_tag_index);
 /* the part's vertex program and streams (FALSE: it can't be drawn) */
 /* (ours) an MCC map's pass: our vertex program and MCC's streams */
+/* (ours, debug) a shader's template's name ("-": none) */
+char const *shaders_halo2_template_name(long shader_tag_index);
 boolean shaders_halo2_set_vertex_shader_mcc(long shader_tag_index, long stage, long pass_index, long variant_index,
-	struct draw_geometry_halo2 const *geometry);
+	long vertex_kind, struct draw_geometry_halo2 const *geometry);
 boolean shaders_halo2_set_vertex_shader(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,
 	unsigned short part_type, struct draw_geometry_halo2 const *geometry);
 boolean shaders_halo2_set_vertex_shader_lit(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,

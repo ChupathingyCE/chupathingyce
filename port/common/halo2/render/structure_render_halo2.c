@@ -126,12 +126,17 @@ static boolean structure_render_halo2_cluster_visible(
 		((visibility->cluster_bits[cluster_index >> 5] >> (cluster_index & 31)) & 1);
 }
 
-/* (ours) HALO_H2_ENGINE_OBJECTS=0: no objects, to compare */
+/* (ours) HALO_H2_ENGINE_OBJECTS=0: no objects, to compare. On an MCC map
+objects are off unless it's 1: their lightmap-mode passes (the dynamic
+variant, lit by the lighting record) have no program of ours yet, so
+they'd draw as black holes */
 static boolean structure_render_halo2_objects_on(
 	void)
 {
 	char const *value = getenv("HALO_H2_ENGINE_OBJECTS");
 
+	if (halo2_mcc_loaded())
+		return value && *value == '1';
 	return !value || *value != '0';
 }
 
@@ -374,8 +379,12 @@ static boolean structure_render_halo2_part_passes(
 
 		if (halo2_mcc_loaded())
 		{
-			/* (MCC's: our programs, shaders_halo2.c) */
-			if (!shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index, geometry))
+			/* (MCC's: our programs, shaders_halo2.c; they read the
+			compression rows, which a model drawn before may have left set:
+			the level's are identity) */
+			rasterizer_halo2_compression_set(NULL, 0);
+			if (!shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index,
+				(long)info->vertex_kind, geometry))
 				continue;
 		}
 		else if (!variant || variant->vertex_shader_tag == NONE ||
@@ -567,6 +576,10 @@ static void structure_render_halo2_section_parts(
 			continue;
 		if (!drawn)
 		{
+			if ((shaders_halo2_debug() & 32768) && mode == _render_mode_halo2_lightmap)
+				shaders_halo2_refused("not drawn: part %ld type %d material %d shader %s template %s", part_index, (int)part->type,
+					(int)part->material_index, shader_tag_index != NONE ? cache_files_halo2_tag_name(shader_tag_index) : "-",
+					shaders_halo2_template_name(shader_tag_index));
 			statistics->passes_missing++;
 			continue;
 		}
