@@ -746,6 +746,7 @@ source/physics/physics.c b7aab4a5ed9f59b0
 source/physics/physics.c ded64a4057e5c490
 source/physics/physics.c e0f6246e0648511c
 source/physics/physics.c f1dee2d9e1acbff7
+source/physics/physlib_halo2.c f1dee2d9e1acbff7
 source/physics/point_physics.c a41c4bd4916284f2
 source/rasterizer/rasterizer_lights.c 7dd8eb25e385b555
 source/rasterizer/rasterizer_lights.c babc4b945303b466

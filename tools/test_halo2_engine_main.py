@@ -38,7 +38,7 @@ def binary():
     return ROOT / "build" / name / "chupathingy"
 
 
-def run(tmp_path, name, ticks):
+def run(tmp_path, name, ticks, extra=None):
     home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
     for folder in (home, saves, data):
         folder.mkdir(parents=True, exist_ok=True)
@@ -68,6 +68,7 @@ def run(tmp_path, name, ticks):
     }
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    env.update(extra or {})
     return subprocess.run([str(binary())], env=env, capture_output=True, text=True, timeout=300)
 
 

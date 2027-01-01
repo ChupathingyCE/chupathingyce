@@ -52,6 +52,25 @@ Each type's own creation (its callbacks, variants, tints, bounds, clusters, phys
 
 The headless run logs what it placed, by type, against the scenario's placements. `tools/test_halo2_engine_objects.py` reads the same map file with no engine code and works out which placements the Xbox makes into objects. It checks Lockout (5 scenery, 4 sound scenery, 15 crates: its weapons and vehicles come from the game engine), the tutorial and the menu, with no creation failing.
 
+### Objects in the world and their physics
+
+While a section of the level is loaded, objects find their cluster through the section's tree (`objects_halo2_enter_structure_bsp`, K object_attachment.cpp). They become active when that cluster is active. Until players and their views come over, the headless run treats every cluster as active. The tick runs the objects' passes before and after physics (K object_lifecycle.cpp).
+
+`source/physics/physlib_halo2.c` is the game's physics layer over S6's seam (K/src/physics, never the library):
+- one world for each loaded section, with the level's collision BSP (row 59);
+- a component for each crate or machine, with its bodies from the physics model's spheres, pills, boxes, hulls and lists;
+- the step, and each object's motion copied back from its bodies.
+
+A crate placed at rest starts asleep, as on the Xbox. That's why the seam gained `halo2_physics_body_sleep`. The inner layout of a box or hull is the library's. The offsets used here were measured from the maps' own data, and the file's header lists them.
+
+`tools/test_halo2_engine_objects.py` runs Lockout's 15 crates (14 solid bodies; one is only phantoms). Left alone, they stay where they were placed. Lifted one world unit and woken (`HALO_H2_ENGINE_WAKE`, `HALO_H2_ENGINE_LIFT`), they fall back and settle, asleep. Both runs hash the same twice. Not yet ported:
+- phantoms;
+- joints and node groups;
+- the nodes' poses;
+- contacts and materials;
+- the cluster refresh after a move;
+- bipeds, vehicles and creatures.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):

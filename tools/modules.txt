@@ -1311,6 +1311,7 @@ source/physics/collisions.c                                         decomp      
 source/physics/physics.c                                            decomp            game
 source/physics/physics_definitions.c                                decomp            game
 source/physics/physics_variables.c                                  decomp            game
+source/physics/physlib_halo2.c                                      halo2/physics     game
 source/physics/point_leaf_cache.c                                   decomp            game
 source/physics/point_physics.c                                      decomp            game
 source/physics/terrain_definitions.c                                decomp            game
