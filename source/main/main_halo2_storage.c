@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "main/main_halo2.h"
+#include "structures/cluster_partitions_halo2.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -64,6 +65,26 @@ enum
 	MAIN_HALO2_DECAL_VERTEX_CACHE_SIZE = 0x74 + 0x4C + 1024 * 0x18 + (1024 / 32) * 4,
 	MAIN_HALO2_SOUND_CLASS_FADES_SIZE = 54 * 0x10,
 	MAIN_HALO2_SOUND_PERMUTATION_HISTORY_SIZE = 0x1880,
+	/* rows 46-66 (the same: looping sound globals, rumble, camera effects,
+	the joint states and joint command scripts from K's layouts) */
+	MAIN_HALO2_LOOPING_SOUND_GLOBALS_SIZE = 0x244,
+	MAIN_HALO2_RUMBLE_SIZE = 4 * 0x88 + 0xC,
+	MAIN_HALO2_CAMERA_EFFECTS_SIZE = 0x30 + 4 * 0xA0,
+	MAIN_HALO2_HUD_STATE_SIZE = 0x13A8,
+	MAIN_HALO2_MOTION_SENSOR_SIZE = 0xBC8,
+	MAIN_HALO2_NEW_HUD_SIZE = 0x1E4,
+	MAIN_HALO2_FIRST_PERSON_USER_SIZE = 0x20CC,
+	/* 4 users x 2 weapons x 2 poses x 64 nodes x 32 bytes */
+	MAIN_HALO2_FIRST_PERSON_POSES_SIZE = 4 * 2 * 2 * 64 * 32,
+	MAIN_HALO2_CUTSCENE_SIZE = 0x24,
+	/* K k_hs_engine_global_count */
+	MAIN_HALO2_HS_ENGINE_GLOBAL_COUNT = 0x41D,
+	MAIN_HALO2_AI_GLOBALS_SIZE = 0x374,
+	MAIN_HALO2_AI_PLAYER_COUNT = 2,
+	MAIN_HALO2_AI_PLAYER_SIZE = 0x1C,
+	/* K fixed_hash_table_allocate: 0x3C, 0x400 buckets, 0x100 nodes of 4 + 0xC */
+	MAIN_HALO2_AI_FIRING_POSITION_OWNERS_SIZE = 0x3C + 0x400 * 4 + 0x100 * (4 + 0xC),
+	MAIN_HALO2_INTERPOLATORS_SIZE = 0x204,
 	/* K random_numbers.cpp */
 	MAIN_HALO2_INITIAL_RANDOM_SEED = 0x78A8,
 };
@@ -338,6 +359,206 @@ void main_halo2_sound_permutation_history_initialize(
 {
 	main_halo2_storage.sound_permutation_history = game_state_halo2_reserve_block(NULL, NULL,
 		MAIN_HALO2_SOUND_PERMUTATION_HISTORY_SIZE);
+}
+
+/* K object_looping_sounds_initialize (object_looping_sound_lifecycle.cpp
+@retail 0x1887d0): the looping sounds, then their globals (0x244, filled at
+the map's start) */
+void main_halo2_object_looping_sounds_initialize(
+	void)
+{
+	main_halo2_storage.looping_sounds = data_halo2_new("object looping sounds", 1024, 0x18, 0);
+	main_halo2_storage.looping_sound_globals = game_state_halo2_reserve_block("object looping sounds", NULL,
+		MAIN_HALO2_LOOPING_SOUND_GLOBALS_SIZE);
+}
+
+/* K sound_effect_tracks_allocate (sound_effect_tracks.cpp @retail
+0x225a40): two tracks of 0x14 */
+void main_halo2_sound_effect_tracks_allocate(
+	void)
+{
+	main_halo2_storage.sound_effect_tracks = game_state_halo2_reserve_block("unknown", "unknown", 2 * 0x14);
+}
+
+/* K rumble_allocate_player_states (gamepad_rumble.cpp @retail 0x2229d0) */
+void main_halo2_rumble_allocate_player_states(
+	void)
+{
+	main_halo2_storage.rumble = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_RUMBLE_SIZE);
+}
+
+/* K camera_effects_allocate (camera_effects_memory.cpp @retail 0x153870) */
+void main_halo2_camera_effects_allocate(
+	void)
+{
+	main_halo2_storage.camera_effects = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_CAMERA_EFFECTS_SIZE);
+}
+
+/* K interface_start_parts (interface.cpp @retail 0x13e5c7): the HUD's
+flags (3 bytes), its state, the scripted waypoints, the motion sensor, the
+new HUD, the first-person users, their weapons' poses (aligned to 16) and
+the mission objectives. (K window_manager_initialize, the row before, takes
+only static memory) */
+void main_halo2_interface_start_parts(
+	void)
+{
+	main_halo2_storage.hud_flags = game_state_halo2_reserve_block("hud", NULL, 3);
+	main_halo2_storage.hud_state = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_HUD_STATE_SIZE);
+	main_halo2_storage.hud_waypoints = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_LOCAL_PLAYER_LIMIT * 4 * 0xC);
+	main_halo2_storage.motion_sensor = game_state_halo2_reserve_block("motion sensor", NULL, MAIN_HALO2_MOTION_SENSOR_SIZE);
+	main_halo2_storage.new_hud = game_state_halo2_reserve_block("new hud", NULL, MAIN_HALO2_NEW_HUD_SIZE);
+	main_halo2_storage.first_person_users = game_state_halo2_reserve_block("unknown", "unknown",
+		MAIN_HALO2_LOCAL_PLAYER_LIMIT * MAIN_HALO2_FIRST_PERSON_USER_SIZE);
+	main_halo2_storage.first_person_poses = game_state_halo2_malloc_aligned("unknown", "unknown",
+		MAIN_HALO2_FIRST_PERSON_POSES_SIZE, 4);
+	main_halo2_storage.mission_objectives = game_state_halo2_reserve_block("mission objectives", NULL, 5 * 4);
+}
+
+/* K cutscene_initialize (cutscene_state.cpp @retail 0x13bf00), cleared */
+void main_halo2_cutscene_initialize(
+	void)
+{
+	main_halo2_storage.cutscene = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_CUTSCENE_SIZE);
+	if (main_halo2_storage.cutscene)
+		memset(main_halo2_storage.cutscene, 0, MAIN_HALO2_CUTSCENE_SIZE);
+}
+
+/* K hs_init (hs_scheduler.cpp @retail 0x20a700): the script nodes' pool
+is virtual memory (its records are the scenario's). In the game state: the
+object lists (K object_list_storage.cpp @retail 0x1ded00) and their
+references, then the threads and the globals (K hs_scheduler_init @retail
+0x208ff0), the engine's 0x41D globals taken at their fixed indices. hs_init
+then runs K hs_map_begin (@retail 0x20a750): the lists and threads made
+valid, with no scenario yet */
+void main_halo2_hs_init(
+	void)
+{
+	long i;
+
+	main_halo2_storage.hs_object_lists = data_halo2_new("object list header", 0x30, 0xC, 0);
+	main_halo2_storage.hs_list_objects = reference_list_halo2_new("list object", 0, 0x80);
+	main_halo2_storage.hs_threads = data_halo2_new("hs thread", 0x140, 0x418, 0);
+	main_halo2_storage.hs_globals = data_halo2_new("hs globals", 0xC00, 8, 0);
+	if (main_halo2_storage.hs_threads && main_halo2_storage.hs_globals)
+	{
+		data_halo2_make_valid(main_halo2_storage.hs_globals);
+		for (i = 0; i < MAIN_HALO2_HS_ENGINE_GLOBAL_COUNT; i++)
+			data_halo2_datum_new_at_index(main_halo2_storage.hs_globals, i);
+	}
+	if (main_halo2_storage.hs_object_lists)
+		data_halo2_make_valid(main_halo2_storage.hs_object_lists);
+	if (main_halo2_storage.hs_list_objects)
+		data_halo2_make_valid(main_halo2_storage.hs_list_objects);
+	if (main_halo2_storage.hs_threads)
+		data_halo2_make_valid(main_halo2_storage.hs_threads);
+}
+
+/* K recorded_animation_allocate_pool (scenario_unit_playback.cpp @retail
+0x1fb2f0) */
+void main_halo2_recorded_animation_allocate_pool(
+	void)
+{
+	main_halo2_storage.recorded_animations = data_halo2_new("recorded animations", 1, 0xA0, 0);
+}
+
+/* K object_placement_allocate_globals (scenario_placement_setup.cpp
+@retail 0xd4de0) */
+void main_halo2_object_placement_allocate_globals(
+	void)
+{
+	main_halo2_storage.object_placement = game_state_halo2_reserve_block("object placement", NULL, 4);
+}
+
+/* K ai_allocate_game_state (ai.cpp @retail 0x1c7790), in its order: the
+AI's globals (cleared) and the Xbox's two AI players (K ai_players_reset
+@retail 0x1c7fe0: no player, no vehicle; K's PC port keeps two more outside
+the checksum, the Xbox has none), the actors (K actor_storage_initialize
+@retail 0x1dfae0) with their path bindings and firing-position owners (a
+fixed hash table: its header and links come with the AI), the swarms and
+their spawn slots (K swarm.cpp @retail 0x28d930), the props (K
+prop_pools_initialize @retail 0x25c170), the squads (K
+squad_storage_initialize @retail 0x200930), the trigger flags, clumps,
+joint states, dynamic firing points, command scripts (K command_scripts.cpp
+@retail 0x257d00), the vocalization queues (K vocalization_queue.cpp
+@retail 0x20b930), the scene flags, flocks and assault state */
+void main_halo2_ai_allocate_game_state(
+	void)
+{
+	unsigned char *players;
+	long i;
+
+	main_halo2_storage.ai_globals = game_state_halo2_reserve_block("ai globals", NULL, MAIN_HALO2_AI_GLOBALS_SIZE);
+	players = game_state_halo2_reserve_block("ai players", NULL, MAIN_HALO2_AI_PLAYER_COUNT * MAIN_HALO2_AI_PLAYER_SIZE);
+	main_halo2_storage.ai_players = players;
+	if (main_halo2_storage.ai_globals)
+		memset(main_halo2_storage.ai_globals, 0, MAIN_HALO2_AI_GLOBALS_SIZE);
+	for (i = 0; players && i < MAIN_HALO2_AI_PLAYER_COUNT; i++)
+	{
+		unsigned char *player = players + i * MAIN_HALO2_AI_PLAYER_SIZE;
+
+		*(long *)(player + 0x0) = NONE;
+		*(long *)(player + 0x4) = NONE;
+		*(short *)(player + 0xA) = 0;
+	}
+	main_halo2_storage.actors = data_halo2_new("actor", 0x100, 0x888, 0);
+	main_halo2_storage.ai_path_bindings = game_state_halo2_reserve_block(NULL, NULL, 100 * 0x10);
+	main_halo2_storage.ai_firing_position_owners = game_state_halo2_reserve_block("actor firing-position owners", NULL,
+		MAIN_HALO2_AI_FIRING_POSITION_OWNERS_SIZE);
+	main_halo2_storage.swarms = data_halo2_new("swarm", 32, 0x34, 0);
+	main_halo2_storage.swarm_spawn_slots = game_state_halo2_reserve_block(NULL, NULL, 5 * 0x50);
+	main_halo2_storage.props = data_halo2_new("prop", 0x100, 0xC4, 0);
+	main_halo2_storage.prop_refs = data_halo2_new("prop_ref", 0x400, 0x3C, 0);
+	main_halo2_storage.trackings = data_halo2_new("tracking", 0x64, 0x124, 0);
+	main_halo2_storage.squads = data_halo2_new("squad", 335, 0x98, 0);
+	main_halo2_storage.squad_groups = data_halo2_new("squad group", 100, 0x38, 0);
+	main_halo2_storage.ai_trigger_flags = game_state_halo2_reserve_block("ai 5044cc", NULL, 0x20);
+	main_halo2_storage.clumps = data_halo2_new("clump", 20, 0x50, 0);
+	main_halo2_storage.joint_states = data_halo2_new("joint state", 20, 0xBC, 0);
+	main_halo2_storage.dynamic_firing_points = data_halo2_new("dynamic firing points", 15, 0x484, 0);
+	main_halo2_storage.command_scripts = data_halo2_new("command scripts", 0x28, 0xD4, 0);
+	main_halo2_storage.joint_command_scripts = data_halo2_new("joint command scripts", 10, 0x8C, 0);
+	main_halo2_storage.vocalization_queues = game_state_halo2_reserve_block(NULL, NULL, 2 * 0x7DC);
+	main_halo2_storage.vocalization_records = data_halo2_new("vocalization records", 15, 0x54, 0);
+	main_halo2_storage.ai_scene_flags = game_state_halo2_reserve_block("ai 5044d0", NULL, 0x10);
+	main_halo2_storage.flocks = data_halo2_new("flocks", 10, 0x28, 0);
+	main_halo2_storage.ai_assault = game_state_halo2_reserve_block("ai 5047f4", NULL, 0x24);
+}
+
+/* K physlib_allocate_simulation_resources (physlib_world.cpp @retail
+0x1c25a0), the game's side: the word kept for the simulation (0), and the
+scenery map's 2000 words (K physlib_scenery_map_setup.cpp @retail 0x1edbc0,
+taken once). The rest is the physics library's, not the game state's
+(Rukus, through the physics seam) */
+void main_halo2_physics_allocate_simulation_resources(
+	void)
+{
+	main_halo2_storage.physics_word = game_state_halo2_reserve_block("havok", NULL, 4);
+	if (main_halo2_storage.physics_word)
+		*(long *)main_halo2_storage.physics_word = 0;
+	if (!main_halo2_storage.physics_scenery_map)
+		main_halo2_storage.physics_scenery_map = game_state_halo2_reserve_block("unknown", "unknown", 2000 * 4);
+}
+
+/* K machine_portals_initialize (machine_portal_storage.cpp @retail
+0x210db0): a bit for each of 512 portals */
+void main_halo2_machine_portals_initialize(
+	void)
+{
+	main_halo2_storage.machine_portals = game_state_halo2_reserve_block("unknown", "unknown", 512 / 8);
+}
+
+/* K interpolators_initialize (interpolator_globals.cpp @retail 0x134d90) */
+void main_halo2_interpolators_initialize(
+	void)
+{
+	main_halo2_storage.interpolators = game_state_halo2_reserve_block("unknown", "unknown", MAIN_HALO2_INTERPOLATORS_SIZE);
+}
+
+/* K checkpoint_sequence_allocate (checkpoint_sequence.cpp @retail 0x225f80) */
+void main_halo2_checkpoint_sequence_allocate(
+	void)
+{
+	main_halo2_storage.checkpoint_sequence = game_state_halo2_reserve_block("unknown", "unknown", 4);
 }
 
 /* (the rows' dispose: K clears its pointers; the memory is the state's) */

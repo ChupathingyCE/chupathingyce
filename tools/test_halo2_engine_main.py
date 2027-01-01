@@ -137,6 +137,31 @@ def blocks():
     take(data_array(0x80, 0x54), data_array(0x400, 0x40), data_array(0x100, 0x4C), data_array(0x100, 0x34))
     take(54 * 0x10)                      # 43: sound class fades
     take(0x1880)                         # 45: sound permutation history
+    take(data_array(1024, 0x18), 0x244)  # 46: object looping sounds, their globals
+    take(2 * 0x14)                       # 47: sound effect tracks
+    take(4 * 0x88 + 0xC)                 # 48: rumble
+    take(0x30 + 4 * 0xA0)                # 49: camera effects
+    # 51: the HUD's flags and state, waypoints, motion sensor, new HUD, the
+    # first-person users and their poses (aligned to 16), mission objectives
+    take(3, 0x13A8, 4 * 4 * 0xC, 0xBC8, 0x1E4, 4 * 0x20CC, 4 * 2 * 2 * 64 * 32 + 16, 5 * 4)
+    take(0x24)                           # 53: cutscene
+    # 54: scripts: object lists and their references, threads, globals
+    take(data_array(0x30, 0xC), data_array(0x80, 0xC), data_array(0x140, 0x418), data_array(0xC00, 8))
+    take(data_array(1, 0xA0))            # 55: recorded animations
+    take(4)                              # 57: object placement
+    # 58: AI (K ai_allocate_game_state)
+    take(0x374, 2 * 0x1C)
+    take(data_array(0x100, 0x888), 100 * 0x10, 0x3C + 0x400 * 4 + 0x100 * (4 + 0xC))
+    take(data_array(32, 0x34), 5 * 0x50)
+    take(data_array(0x100, 0xC4), data_array(0x400, 0x3C), data_array(0x64, 0x124))
+    take(data_array(335, 0x98), data_array(100, 0x38))
+    take(0x20, data_array(20, 0x50), data_array(20, 0xBC), data_array(15, 0x484))
+    take(data_array(0x28, 0xD4), data_array(10, 0x8C))
+    take(2 * 0x7DC, data_array(15, 0x54), 0x10, data_array(10, 0x28), 0x24)
+    take(4, 2000 * 4)                    # 59: the physics word, the scenery map
+    take(512 // 8)                       # 63: machine portals
+    take(0x204)                          # 64: interpolators
+    take(4)                              # 66: the checkpoint sequence
     return order
 
 

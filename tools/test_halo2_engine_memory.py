@@ -196,6 +196,25 @@ int main(void)
 			loop->size == 0x1000 && loop->free == 0x1000 && !loop->first && !loop->last && !loop->source);
 		CHECK("loop base", loop->base == ((xbox_address(loop) + 0x40 + 15) & ~15U) &&
 			loop->base + 0x1000 <= xbox_address(loop) + 0x1050);
+		{
+			/* the owners' slots live in the window, as an object header's does */
+			unsigned int *slots = game_state_halo2_reserve_block("test", "slots", 3 * 4);
+			unsigned char *moved;
+
+			CHECK("allocate", loop_allocator_halo2_allocate(loop, &slots[0], 0x20) &&
+				loop_allocator_halo2_allocate(loop, &slots[1], 0x31) && loop_allocator_halo2_allocate(loop, &slots[2], 0x10));
+			CHECK("blocks", slots[0] == loop->base + 0x10 && slots[1] == loop->base + 0x40 && slots[2] == loop->base + 0x90 &&
+				loop->free == 0x1000 - (0x30 + 0x50 + 0x20));
+			memset(xbox_pointer(slots[2]), 0x5A, 0x10);
+			loop_allocator_halo2_free(loop, &slots[1]);
+			CHECK("freed", loop->free == 0x1000 - 0x50);
+			loop_allocator_halo2_compact(loop);
+			moved = xbox_pointer(slots[2]);
+			CHECK("compacted", slots[2] == loop->base + 0x40 && moved[0] == 0x5A && moved[15] == 0x5A &&
+				loop->last == slots[2] - 0x10);
+			CHECK("no room", !loop_allocator_halo2_allocate(loop, &slots[1], 0x1000));
+			CHECK("grown in place", loop_allocator_halo2_reallocate(loop, &slots[2], 0x100) && slots[2] == loop->base + 0x40);
+		}
 	}
 
 	/* a cluster partition: the objects' (payload 0x14, links of 32 bytes) */
