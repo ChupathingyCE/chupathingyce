@@ -840,6 +840,31 @@ struct shader_combiner_block_halo2
 };
 HALO2_CHECK_SIZE(struct shader_combiner_block_halo2, 6);
 
+
+/* K e_shader_external_scalar (render_lights_shadows_sky.cpp), the ones
+read so far */
+enum
+{
+	_shader_scalar_halo2_one = 12,
+	_shader_scalar_halo2_primary_light_scale = 21,
+	_shader_scalar_halo2_second_one = 22,
+	_shader_scalar_halo2_object_brightness = 23,
+	_shader_scalar_halo2_hud_opacity = 40,
+};
+
+/* K e_shader_value_wave */
+enum
+{
+	_shader_wave_halo2_none = 0,
+	_shader_wave_halo2_inverted,
+	_shader_wave_halo2_cosine,
+	_shader_wave_halo2_inverted_cosine,
+	_shader_wave_halo2_sine,
+	_shader_wave_halo2_inverted_sine,
+};
+
+#define SHADER_PIXEL_CONSTANT_HALO2_SIGNED_FLAG 0x800
+
 #endif
 
 #endif
