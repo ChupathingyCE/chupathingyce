@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_nodes_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
@@ -456,9 +457,8 @@ static struct physics_model_halo2 const *physlib_halo2_object_physics_model(
 
 /* K physlib_component_build_from_model (physlib_component_model_bodies.cpp
 @retail 0x1d5940), the bodies of the model's default permutations each as
-its own body. (Node groups held together by links, their joints and the
-animated nodes' poses come with the animations: each body starts at its
-node in the default pose) */
+its own body, each starting at its node's matrix in the object's pose.
+(Node groups held together by links and their joints are not here yet) */
 static long physlib_halo2_build_from_model(
 	long component_index,
 	struct physlib_halo2_component *component,
@@ -505,18 +505,30 @@ static long physlib_halo2_build_from_model(
 		desc.parts = physlib_halo2.parts;
 		desc.part_count = (int)physlib_halo2.part_count;
 		/* K physlib_component_build_model_body (@retail 0x1d5bf0): the body
-		starts at its node's matrix, the object's own without a node. (The
-		node matrices are the default pose's until the animations give
-		objects theirs: the object's matrix times the node's default
-		transform, the inverse of the node's inverse) */
+		starts at its node's matrix (K s_physics_node_matrices.bone_transforms,
+		the object's node matrices: object_nodes_halo2.h's provider, which
+		the object built from its pose first), the object's own without a
+		node. An object without node matrices takes the node's default
+		place: the object's matrix times the inverse of the node's inverse */
 		{
 			real_matrix4x3 inverse, node, world, placed;
+			real_matrix4x3 const *node_matrices;
+			long node_matrix_count;
 
 			desc.position[0] = object->position.x;
 			desc.position[1] = object->position.y;
 			desc.position[2] = object->position.z;
 			memcpy(desc.rotation, rotation, sizeof(rotation));
-			if (physlib_halo2_node_inverse(object, rigid_body->node_index, &inverse))
+			node_matrices = object_halo2_node_matrices_get(component->object_index, &node_matrix_count);
+			if (rigid_body->node_index != NONE && node_matrices && rigid_body->node_index < node_matrix_count)
+			{
+				placed = node_matrices[rigid_body->node_index];
+				desc.position[0] = placed.position.x;
+				desc.position[1] = placed.position.y;
+				desc.position[2] = placed.position.z;
+				physlib_halo2_quaternion_from_axes(&placed.forward, &placed.up, desc.rotation);
+			}
+			else if (physlib_halo2_node_inverse(object, rigid_body->node_index, &inverse))
 			{
 				matrix4x3_inverse(&inverse, &node);
 				matrix4x3_from_point_and_vectors(&world, &object->position, &object->forward, &object->up);
