@@ -358,10 +358,42 @@ static void dot_input(struct xgpu_text *text, const DWORD *state, int stage)
 /* (xgpu.h) */
 BOOL nv2a_pixel_shader_lod_bias;
 
+#ifdef HALO_HALO2
+/* Halo 2's depth buffer read as a color texture (_xgpu_sampler_depth_color,
+d3d8_bgfx.inl's bg_depth_as_color): the texel Halo 2's
+_render_target_depth_as_color gives on the Xbox, its D24S8 W-buffer word
+read as A8R8G8B8. Ours is a Z buffer, so the depth is made the distance by
+the view's near and far planes (the sampler's texture_scale.z and the size
+of .w), then the Xbox's W, the distance over the far plane's in 24 bits:
+the high byte in alpha, the middle one in red, the low one in green. The
+stencil byte in blue: 255 where the depth is the farthest if .w is
+negative (where the sky was drawn: it writes 255 there), else 0 */
+static const char depth_as_color_function[] =
+	"vec4 xgpu_depth_as_color(sampler2D depth_texture, vec2 uv, vec2 planes)\n"
+	"{\n"
+	"\tfloat d = textureLod(depth_texture, uv, 0.0).r;\n"
+	"\tfloat far_distance = abs(planes.y);\n"
+	"\tfloat distance = planes.x * far_distance / max(far_distance - d * (far_distance - planes.x), 1e-6);\n"
+	"\tfloat w = clamp(floor(distance / far_distance * 16777215.0 + 0.5), 0.0, 16777215.0);\n"
+	"\tfloat high = floor(w / 65536.0);\n"
+	"\tfloat middle = floor((w - high * 65536.0) / 256.0);\n"
+	"\tfloat low = w - high * 65536.0 - middle * 256.0;\n"
+	"\tfloat stencil = planes.y < 0.0 && d >= 1.0 ? 255.0 : 0.0;\n"
+	"\treturn vec4(middle, low, stencil, high) * (1.0 / 255.0);\n"
+	"}\n";
+#endif
+
 static void sample(struct xgpu_text *text, const struct nv2a_pixel_shader_key *key, int stage, const char *coordinates)
 {
 	switch (key->sampler_type[stage])
 	{
+#ifdef HALO_HALO2
+	case _xgpu_sampler_depth_color:
+		/* (one level, unfiltered: no LOD bias) */
+		xgpu_text_append(text, "xgpu_depth_as_color(tex%d, (%s).xy * texture_scale[%d].xy, texture_scale[%d].zw)",
+			stage, coordinates, stage, stage);
+		return;
+#endif
 	case _xgpu_sampler_3d:
 		xgpu_text_append(text, "texture(tex%d, (%s).xyz" SAMPLE_BIAS, stage, coordinates
 #ifdef HALO_GL_ES
@@ -949,6 +981,16 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 #endif
 	for (stage = 0; stage < 4; stage++)
 		xgpu_text_append(&text, "uniform %s tex%d;\n", sampler_declaration(key->sampler_type[stage]), stage);
+#ifdef HALO_HALO2
+	for (stage = 0; stage < 4; stage++)
+	{
+		if (key->sampler_type[stage] == _xgpu_sampler_depth_color)
+		{
+			xgpu_text_append(&text, "%s", depth_as_color_function);
+			break;
+		}
+	}
+#endif
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	if (key->hdr > NUMBER_OF_XGPU_HDR_TAGS)
 		xgpu_text_append(&text, "%s", h3_sky_layer_functions);

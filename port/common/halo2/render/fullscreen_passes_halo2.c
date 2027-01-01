@@ -4,14 +4,19 @@ FULLSCREEN_PASSES_HALO2.C
 Halo 2's screen passes (halo2_render.h): the render targets read as
 textures, the screen quad (a rectangle in pixels with up to four textures,
 drawn as immediate vertices with the render globals' screen_filter vertex
-shader), and the filters drawn with it: the blur and the bloom.
+shader), and what is drawn with it: the fog's screen pass (the flat fog, the
+first layer's depth ramp over the depth buffer read as color) and the
+filters, the blur and the bloom.
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
 K/src/rendering/fullscreen_passes.cpp: screen_quad_draw (@retail 0x34420),
 screen_quad_set_target_states, screen_quad_draw_textures (@retail 0x34a90),
 screen_quad_default_vertex (@retail 0x254c0), render_target_copy
-(@retail 0x351a0);
+(@retail 0x351a0), fog_layers_draw (@retail 0x25d50), fog_flat_begin
+(@retail 0x26520), fog_layers_begin (@retail 0x25e50),
+depth_ramp_set_pixel_shader (@retail 0x3a5c0), fog_layers_vertex
+(@retail 0x26710);
 K/src/rendering/render_lights_shadows_sky.cpp:
 screen_quad_get_vertex_position (@retail 0x2ba30 area),
 screen_quad_get_vertex_attribute (@retail 0x34100);
@@ -82,11 +87,38 @@ enum
 	k_combiner_result_halved = 0x30000,
 
 	k_combiner_constants_per_stage = 0x1000 | 0x10000,
+	k_combiner_choose_by_high_bit = 0x100,
+	k_combiner_dot_product = 0x2000,
+	k_combiner_second_dot_product = 0x1000,
+	k_combiner_choose_product = 0x4000,
+	k_combiner_subtract_half = 0x80,
+	k_combiner_red_mask = 0xFF0000,
+	k_combiner_green_mask = 0xFF00,
+	k_combiner_alpha_shift = 24,
 
 	k_texture_modes_first_only = 1,
 	k_texture_modes_all_four = 1 | (1 << 5) | (1 << 10) | (1 << 15),
 };
 #define COMBINER_SUM_TO(destination) ((unsigned long)(destination) << 8)
+#define COMBINER_PRODUCT_TO(destination) ((unsigned long)(destination) << 4)
+#define COMBINER_SECOND_PRODUCT_TO(destination) ((unsigned long)(destination))
+
+/* K fullscreen_passes.cpp: a depth ramp maps a span of the scene's depths
+(in the W-buffer's units, the far plane's 1) to a fade from 0 to 1 */
+#define FULLSCREEN_HALO2_DEPTH_RAMP_UNITS 65536.0f
+#define FULLSCREEN_HALO2_DEPTH_RAMP_SLOPE_SCALE 256.0f
+#define FULLSCREEN_HALO2_DEPTH_RAMP_FOG_SLOPE_LIMIT 64.0f
+enum
+{
+	FULLSCREEN_HALO2_DEPTH_RAMP_FRACTION_BITS = 8,
+	FULLSCREEN_HALO2_DEPTH_RAMP_FRACTION_MASK = 0xFF,
+	FULLSCREEN_HALO2_DEPTH_RAMP_BYTE_MAXIMUM = 255,
+	/* K k_depth_ramp_one_alpha_step, k_depth_ramp_fraction_inputs,
+	k_depth_ramp_whole_inputs: the borrow between the two parts */
+	FULLSCREEN_HALO2_DEPTH_RAMP_ONE_ALPHA_STEP = 0x1000000,
+};
+#define FULLSCREEN_HALO2_DEPTH_RAMP_FRACTION_INPUTS 0xCC202D20UL
+#define FULLSCREEN_HALO2_DEPTH_RAMP_WHOLE_INPUTS 0xDD202DF1UL
 
 enum
 {
@@ -144,6 +176,9 @@ static struct
 	/* K g_frame_buffer_textures: a texture header over the back buffer's
 	memory, as Halo 1's render_primary (rasterizer_set_target_as_texture) */
 	D3DTexture frame_buffer_texture;
+	/* K g_render_targets[_render_target_depth_as_color]: a header over the
+	frame buffer's depth, read as color (D3DCOMMON_PORT_DEPTH_AS_COLOR) */
+	D3DTexture depth_texture;
 	/* K g_texture_stage_dimensions: each stage's render target's size */
 	long stage_widths[4];
 	long stage_heights[4];
@@ -152,6 +187,7 @@ static struct
 	boolean view_set;
 	boolean vertex_shader_failed;
 	boolean layers_logged;
+	boolean depth_logged;
 	long draws;
 } fullscreen_halo2_globals;
 
@@ -209,6 +245,7 @@ static boolean fullscreen_halo2_target_size(
 	switch (target)
 	{
 	case _render_target_halo2_frame_buffer:
+	case _render_target_halo2_depth_as_color:
 		rasterizer_halo2_screen_size(width, height);
 		return TRUE;
 	case _render_target_halo2_quarter_size_first:
@@ -351,6 +388,24 @@ void fullscreen_halo2_bind_target(
 	case _render_target_halo2_quarter_size_second:
 		if (fullscreen_halo2_quarter_targets())
 			texture = (struct D3DBaseTexture *)fullscreen_halo2_globals.quarter_textures[target - _render_target_halo2_quarter_size_first];
+		break;
+	case _render_target_halo2_depth_as_color:
+		{
+			D3DSurface *depth = rasterizer_halo2_frame_buffer_depth();
+
+			if (depth)
+			{
+				/* (ours: the device reads it as the Xbox's W-buffer bytes,
+				xdk_d3d8.h's D3DCOMMON_PORT_DEPTH_AS_COLOR, once
+				D3DDevice_PortDepthAsColorBegin said it can) */
+				fullscreen_halo2_globals.depth_texture.Common = 0x00040001UL | D3DCOMMON_PORT_DEPTH_AS_COLOR;
+				fullscreen_halo2_globals.depth_texture.Data = depth->Data;
+				fullscreen_halo2_globals.depth_texture.Lock = 0;
+				fullscreen_halo2_globals.depth_texture.Format = 0x00011229UL;
+				fullscreen_halo2_globals.depth_texture.Size = depth->Size;
+				texture = (struct D3DBaseTexture *)&fullscreen_halo2_globals.depth_texture;
+			}
+		}
 		break;
 	}
 	D3DDevice_SetTexture((DWORD)stage, (D3DBaseTexture *)texture);
@@ -1045,6 +1100,257 @@ static boolean fullscreen_halo2_fog_flat_begin(
 	return TRUE;
 }
 
+/* K pack_alpha (color_packing.cpp): the alpha byte alone */
+static unsigned long fullscreen_halo2_pack_alpha(
+	real alpha)
+{
+	return ((unsigned long)lrintf(alpha * 255.0f) & 0xFF) << 24;
+}
+
+/* K FILTER_QUANTIZED_BYTE: rounded down, 0 to 255 */
+static long fullscreen_halo2_quantized_byte(
+	real value)
+{
+	long result = (long)floor((double)value);
+
+	return result < 0 ? 0 : result > FULLSCREEN_HALO2_DEPTH_RAMP_BYTE_MAXIMUM ? FULLSCREEN_HALO2_DEPTH_RAMP_BYTE_MAXIMUM : result;
+}
+
+/* K filter_output_shift and filter_output_first_shift: a stage's output to
+temporary 1, doubled or quadrupled for one part of the slope */
+static unsigned long fullscreen_halo2_ramp_shift(
+	long exponent,
+	long threshold)
+{
+	return (exponent > threshold + 1 ? k_combiner_result_quadrupled : exponent > threshold ? k_combiner_result_doubled : 0) |
+		COMBINER_SUM_TO(_combiner_temporary1);
+}
+
+static unsigned long fullscreen_halo2_ramp_first_shift(
+	long exponent)
+{
+	return (exponent > 0 ? k_combiner_result_doubled : 0) | COMBINER_SUM_TO(_combiner_temporary1);
+}
+
+/* ours: the depth buffer as a color texture for this pass, if the device
+can give it now (the first frames can't: D3DDevice_PortDepthAsColorBegin) */
+static boolean fullscreen_halo2_depth_as_color_begin(
+	struct fog_state_halo2 const *fog)
+{
+	/* (the sky writes stencil 255 where it draws: K render_view_passes'
+	_stencil_mode_write_255) */
+	if (D3DDevice_PortDepthAsColorBegin(fullscreen_halo2_globals.view.near_distance, fullscreen_halo2_globals.view.far_distance,
+		fog->is_sky_visible != 0))
+	{
+		return TRUE;
+	}
+	if (!fullscreen_halo2_globals.depth_logged)
+	{
+		fullscreen_halo2_globals.depth_logged = TRUE;
+		platform_log("halo2 engine: the depth buffer can't be read as a color texture yet; no fog layers this frame");
+	}
+	return FALSE;
+}
+
+/* K depth_ramp_set_pixel_shader (fullscreen_passes.cpp @retail 0x3a5c0),
+its layered fog (_depth_ramp_layered_fog, not centered, shifted or clipped):
+the pixel shader that fades the first layer in from low to high (world
+distances) by the scene's depth, read from the depth buffer as color, the
+flat fog mixed in by the stencil (the sky's pixels). The scene's depth, two
+bytes of the W-buffer, less the start's in two parts with a borrow, times
+the slope in doublings. FALSE for a range it can't draw (empty, reversed
+or too steep); ours: *unreadable TRUE where the device can't read the
+depth yet. *depth_out: the start, at least the near plane (where the depth
+test is then off) */
+static boolean fullscreen_halo2_depth_ramp_layered_fog(
+	struct fog_state_halo2 const *fog,
+	real low,
+	real high,
+	real *depth_out,
+	boolean *unreadable)
+{
+	real offset = 0.0f;
+	real inverse_distance = 1.0f / fullscreen_halo2_globals.view.far_distance;
+	real inverse_span, slope, gain;
+	long fixed, whole, fraction, exponent, upper, lower;
+	unsigned long fraction_input = _combiner_vertex_color;
+	unsigned long whole_input = _combiner_texture0 | k_combiner_alpha;
+	D3DPIXELSHADERDEF program;
+
+	low *= inverse_distance;
+	high *= inverse_distance;
+	/* (layered fog: no magnified range near the camera) */
+	low = (real)(long)floor(low * FULLSCREEN_HALO2_DEPTH_RAMP_UNITS) * (1.0f / FULLSCREEN_HALO2_DEPTH_RAMP_UNITS);
+	high = (real)(long)floor(high * FULLSCREEN_HALO2_DEPTH_RAMP_UNITS) * (1.0f / FULLSCREEN_HALO2_DEPTH_RAMP_UNITS);
+	if (!(high > low))
+		return FALSE;
+	inverse_span = 1.0f / (high - low);
+	/* (too steep, and neither centered, shifted nor clipped) */
+	if (inverse_span > FULLSCREEN_HALO2_DEPTH_RAMP_FOG_SLOPE_LIMIT)
+		return FALSE;
+	slope = inverse_span;
+	/* layered fog keeps the fade already reached at zero depth */
+	if (low < 0.0f)
+	{
+		real unclamped_offset = 0.0f - slope * low;
+
+		offset = unclamped_offset < 0.0f ? 0.0f : unclamped_offset > 1.0f ? 1.0f : unclamped_offset;
+		low = 0.0f;
+	}
+	if (!fullscreen_halo2_depth_as_color_begin(fog))
+	{
+		*unreadable = TRUE;
+		return FALSE;
+	}
+	/* the depth buffer on stage 0, and the common states */
+	fullscreen_halo2_target_select(_render_target_halo2_frame_buffer, TRUE);
+	fullscreen_halo2_bind_target(0, _render_target_halo2_depth_as_color);
+	fullscreen_halo2_sampler_clamp(0, D3DTEXF_POINT);
+	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, FULLSCREEN_HALO2_COLOR_WRITE_ALL);
+	D3DDevice_SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+	D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	D3DDevice_SetRenderState(D3DRS_STENCILENABLE, FALSE);
+	/* (K also sets D3DRS_DEPTHCLIPCONTROL's clamp: our device has none) */
+	if (!shaders_halo2_global_vertex_shader_select(FULLSCREEN_HALO2_SCREEN_FILTER, 0, 0, NULL))
+	{
+		if (!fullscreen_halo2_globals.vertex_shader_failed)
+			platform_log("halo2 engine: the render globals' screen_filter vertex shader can't be made; no screen passes");
+		fullscreen_halo2_globals.vertex_shader_failed = TRUE;
+		return FALSE;
+	}
+	/* stages 0 to 3: the scene's depth unpacked, the start subtracted */
+	fixed = (long)floor(low * FULLSCREEN_HALO2_DEPTH_RAMP_UNITS);
+	whole = fixed >> FULLSCREEN_HALO2_DEPTH_RAMP_FRACTION_BITS;
+	fraction = fixed & FULLSCREEN_HALO2_DEPTH_RAMP_FRACTION_MASK;
+	if (whole > FULLSCREEN_HALO2_DEPTH_RAMP_BYTE_MAXIMUM)
+		fraction = whole = FULLSCREEN_HALO2_DEPTH_RAMP_BYTE_MAXIMUM;
+	memset(&program, 0, sizeof(program));
+	program.PSTextureModes = k_texture_modes_first_only;
+	program.PSCombinerCount = 8 | k_combiner_constants_per_stage | k_combiner_choose_by_high_bit;
+	program.PSConstant0[0] = k_combiner_red_mask;
+	program.PSConstant1[0] = k_combiner_green_mask;
+	program.PSRGBInputs[0] = PS_COMBINERINPUTS(_combiner_texture0, _combiner_constant0, _combiner_texture0, _combiner_constant1);
+	program.PSRGBOutputs[0] = COMBINER_PRODUCT_TO(_combiner_vertex_color) | COMBINER_SECOND_PRODUCT_TO(_combiner_second_vertex_color) |
+		k_combiner_dot_product | k_combiner_second_dot_product;
+	program.PSConstant0[1] = (unsigned long)fraction << k_combiner_alpha_shift;
+	program.PSRGBInputs[1] = PS_COMBINERINPUTS(fraction_input, _combiner_one, _combiner_constant0 | k_combiner_alpha, _combiner_minus_one);
+	program.PSRGBOutputs[1] = COMBINER_SUM_TO(_combiner_temporary0);
+	program.PSAlphaInputs[1] = PS_COMBINERINPUTS(fraction_input, _combiner_one,
+		_combiner_constant0 | k_combiner_alpha | k_combiner_subtract_half, _combiner_minus_one);
+	program.PSAlphaOutputs[1] = COMBINER_SUM_TO(_combiner_temporary0);
+	program.PSConstant0[2] = (unsigned long)whole << k_combiner_alpha_shift;
+	program.PSRGBInputs[2] = PS_COMBINERINPUTS(0, 0, _combiner_one, _combiner_one);
+	program.PSRGBOutputs[2] = COMBINER_SUM_TO(_combiner_temporary1) | k_combiner_choose_product;
+	program.PSAlphaInputs[2] = PS_COMBINERINPUTS(whole_input, _combiner_one, _combiner_constant0 | k_combiner_alpha, _combiner_minus_one);
+	program.PSAlphaOutputs[2] = COMBINER_SUM_TO(_combiner_temporary1);
+	program.PSConstant0[3] = FULLSCREEN_HALO2_DEPTH_RAMP_ONE_ALPHA_STEP;
+	program.PSRGBInputs[3] = FULLSCREEN_HALO2_DEPTH_RAMP_FRACTION_INPUTS;
+	program.PSRGBOutputs[3] = COMBINER_SUM_TO(_combiner_temporary0);
+	program.PSAlphaInputs[3] = FULLSCREEN_HALO2_DEPTH_RAMP_WHOLE_INPUTS;
+	program.PSAlphaOutputs[3] = COMBINER_SUM_TO(_combiner_temporary1);
+	/* the slope's doublings */
+	exponent = 0;
+	while (slope > (real)(1L << exponent))
+		exponent++;
+	/* the layered fog: stage 0 keeps the stencil (blue) as the flat fog's
+	weight; stages 4 to 6 finish the fade, 6 scaling the layer's color and
+	opacity by what the flat fog leaves; 7 adds the two opacities, the final
+	stage their colors */
+	{
+		real amount = FULLSCREEN_HALO2_PIN(fog->first_layer_amount, 0.0f, 1.0f);
+
+		D3DDevice_SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+		D3DDevice_SetRenderState(D3DRS_SRCBLEND, D3DBLEND_CONSTANTCOLOR);
+		D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+		D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		D3DDevice_SetRenderState(D3DRS_BLENDCOLOR, FULLSCREEN_HALO2_RGB_MASK);
+		/* (ours: our depth buffer is a Z buffer; K's D3DZB_USEW test is the
+		same comparison) */
+		D3DDevice_SetRenderState(D3DRS_ZENABLE, TRUE);
+		D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+		D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+		D3DDevice_SetRenderState(D3DRS_ZBIAS, 0);
+		program.PSAlphaInputs[0] = PS_COMBINERINPUTS(_combiner_texture0, _combiner_one, 0, 0);
+		program.PSAlphaOutputs[0] = COMBINER_PRODUCT_TO(_combiner_vertex_color);
+		program.PSAlphaInputs[4] = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_one,
+			_combiner_temporary1 | k_combiner_alpha, 0) | (exponent > 3 ? (unsigned long)_combiner_one : 0);
+		program.PSAlphaOutputs[4] = fullscreen_halo2_ramp_shift(exponent, 1);
+		gain = 1.0f / (exponent > 5 ? 4.0f : exponent > 4 ? 2.0f : 1.0f);
+		gain /= exponent > 0 ? 2.0f : 1.0f;
+		gain /= slope / (real)(1L << exponent);
+		program.PSConstant1[5] = fullscreen_halo2_pack_alpha(FULLSCREEN_HALO2_PIN(gain * offset, 0.0f, 1.0f));
+		program.PSAlphaInputs[5] = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_one,
+			_combiner_constant1 | k_combiner_alpha, _combiner_one);
+		program.PSAlphaOutputs[5] = fullscreen_halo2_ramp_shift(exponent, 4);
+		program.PSConstant0[6] = fullscreen_halo2_pack_color4f(amount,
+			FULLSCREEN_HALO2_PIN(fog->first_layer_color[0] * fog->first_layer_amount, 0.0f, 1.0f),
+			FULLSCREEN_HALO2_PIN(fog->first_layer_color[1] * fog->first_layer_amount, 0.0f, 1.0f),
+			FULLSCREEN_HALO2_PIN(fog->first_layer_color[2] * fog->first_layer_amount, 0.0f, 1.0f));
+		upper = fullscreen_halo2_quantized_byte(slope * FULLSCREEN_HALO2_DEPTH_RAMP_SLOPE_SCALE / (real)(1L << exponent));
+		lower = fullscreen_halo2_quantized_byte(slope * 0.5f);
+		program.PSConstant1[6] = ((unsigned long)upper << k_combiner_alpha_shift) | (unsigned long)lower;
+		program.PSRGBInputs[6] = PS_COMBINERINPUTS(_combiner_constant0, _combiner_vertex_color | k_combiner_alpha | k_combiner_inverted,
+			_combiner_constant0 | k_combiner_alpha, _combiner_vertex_color | k_combiner_alpha | k_combiner_inverted);
+		program.PSRGBOutputs[6] = COMBINER_PRODUCT_TO(_combiner_vertex_color) | COMBINER_SECOND_PRODUCT_TO(_combiner_second_vertex_color);
+		program.PSAlphaInputs[6] = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_constant1 | k_combiner_alpha,
+			_combiner_temporary0, _combiner_constant1);
+		program.PSAlphaOutputs[6] = fullscreen_halo2_ramp_first_shift(exponent);
+		program.PSConstant0[7] = fullscreen_halo2_pack_color4f(FULLSCREEN_HALO2_PIN(fog->flat_amount, 0.0f, 1.0f),
+			FULLSCREEN_HALO2_PIN(fog->flat_color[0], 0.0f, 1.0f), FULLSCREEN_HALO2_PIN(fog->flat_color[1], 0.0f, 1.0f),
+			FULLSCREEN_HALO2_PIN(fog->flat_color[2], 0.0f, 1.0f));
+		program.PSAlphaInputs[7] = PS_COMBINERINPUTS(_combiner_constant0 | k_combiner_alpha, _combiner_vertex_color | k_combiner_alpha,
+			_combiner_temporary1 | k_combiner_alpha, _combiner_second_vertex_color);
+		program.PSAlphaOutputs[7] = COMBINER_SUM_TO(_combiner_temporary0);
+		program.PSFinalCombinerConstant0 = program.PSConstant0[7];
+		program.PSFinalCombinerInputsABCD = PS_COMBINERINPUTS(_combiner_constant0, _combiner_vertex_color | k_combiner_alpha,
+			0, _combiner_product_ef);
+		program.PSFinalCombinerInputsEFG = PS_COMBINERINPUTS(_combiner_temporary1 | k_combiner_alpha, _combiner_vertex_color,
+			_combiner_temporary0 | k_combiner_alpha, 0);
+	}
+	D3DDevice_SetPixelShaderProgram(&program);
+	/* the start, at least the near plane (the depth test off there) */
+	{
+		real depth = fullscreen_halo2_globals.view.far_distance * low;
+
+		if (fullscreen_halo2_globals.view.near_distance >= depth)
+		{
+			D3DDevice_SetRenderState(D3DRS_ZENABLE, FALSE);
+			depth = fullscreen_halo2_globals.view.near_distance;
+		}
+		*depth_out = depth;
+	}
+	return TRUE;
+}
+
+/* K fog_layers_begin (fullscreen_passes.cpp @retail 0x25e50): the fog by
+depth. With no second layer, the one layer's depth ramp; else (or where the
+ramp can't be drawn) K's lookup through the render globals' depth bitmap,
+not drawn yet */
+static boolean fullscreen_halo2_fog_layers_begin(
+	void const *context)
+{
+	struct fog_state_halo2 const *fog = context;
+	boolean unreadable = FALSE;
+
+	if (fog->second_layer_amount == 0.0f)
+	{
+		if (fullscreen_halo2_depth_ramp_layered_fog(fog, fog->first_layer_start, fog->first_layer_end,
+			&fullscreen_halo2_fog_pass_depth, &unreadable))
+		{
+			fullscreen_halo2_fog_depth_apply();
+			return TRUE;
+		}
+	}
+	fullscreen_halo2_fog_pass_depth = FULLSCREEN_HALO2_MAXIMUM_DEPTH;
+	if (!unreadable && !fullscreen_halo2_globals.layers_logged)
+	{
+		fullscreen_halo2_globals.layers_logged = TRUE;
+		platform_log("halo2 engine: the fog's layers through the depth lookup bitmap (two layers, or a ramp too steep) "
+			"aren't drawn yet");
+	}
+	return FALSE;
+}
+
 /* K fog_layers_draw (fullscreen_passes.cpp @retail 0x25d50): the screen
 pass the view's fog asks for, before the fog mode: the layers by depth when
 its mode or the plane asks for them, else the flat fog's one color in the
@@ -1066,13 +1372,8 @@ long fullscreen_halo2_fog_layers_draw(
 		kept_render[i] = D3D__RenderState[fullscreen_halo2_fog_kept_states[i]];
 	if (pass == _fog_screen_pass_halo2_flat)
 		fullscreen_halo2_screen_quad_draw(fullscreen_halo2_fog_flat_begin, NULL, fullscreen_halo2_fog_layers_vertex, fog);
-	else if (!fullscreen_halo2_globals.layers_logged)
-	{
-		/* (the layers by depth read the depth buffer as a color texture:
-		not yet) */
-		fullscreen_halo2_globals.layers_logged = TRUE;
-		platform_log("halo2 engine: the fog's layers pass (K fog_layers_begin) isn't drawn yet");
-	}
+	else
+		fullscreen_halo2_screen_quad_draw(fullscreen_halo2_fog_layers_begin, NULL, fullscreen_halo2_fog_layers_vertex, fog);
 	/* (K resets D3DRS_DEPTHCLIPCONTROL here: our device has none; the
 frame buffer's whole depth range back) */
 	fullscreen_halo2_target_select(_render_target_halo2_frame_buffer, TRUE);

@@ -4909,6 +4909,102 @@ static void bg_apply_textures(void)
 		bgfx_set_texture((uint8_t)stage, bg.samplers[stage], bg_stage_textures[stage].handle, bg_stage_textures[stage].flags);
 }
 
+#if defined(HALO_HALO2)
+/* ---------- Halo 2's depth buffer as a color texture
+
+Halo 2's fog layers (and its sheets, sprites and weather: K
+depth_ramp_set_pixel_shader) read the screen's depth as a color texture
+(K _render_target_depth_as_color): the Xbox's D24S8 W-buffer word as
+A8R8G8B8. Its texture header is marked D3DCOMMON_PORT_DEPTH_AS_COLOR over
+the depth buffer's Data; a stage with one is _xgpu_sampler_depth_color, the
+depth buffer's bgfx texture unfiltered, which nv2a_psh.c's
+xgpu_depth_as_color turns into those bytes by the view's planes (in the
+stage's texture_scale .z and .w). The depth buffer is multisampled and
+write-only (bg_samples_flags): it is made readable as for OpenSauce's
+post-processing (bg_depth_readable), from the next frame on, and read as
+bgfx resolves it, when the render pass drawing into it ends: a view of the
+back buffer alone, with nothing drawn, comes first
+(D3DDevice_PortDepthAsColorBegin). A single-sampled one would be read
+while it is drawn with: not read. Halo 1 never makes such a header */
+static struct
+{
+	BOOL on;
+	float planes[2]; /* near, far (negative: the stencil 255 at the farthest) */
+} bg_depth_as_color;
+
+static void bg_glow_view(bgfx_frame_buffer_handle_t framebuffer, uint16_t x, uint16_t y, uint16_t width,
+	uint16_t height);
+
+static BOOL bg_depth_as_color_begin(float near_distance, float far_distance, BOOL sky_stencil)
+{
+	struct bg_target *depth, *back_buffer;
+
+	bg_depth_as_color.on = FALSE;
+	if (!bg.ready || !(near_distance > 0.0f) || !(far_distance > near_distance))
+		return FALSE;
+	depth = bg_target_get(&device.depth_buffer);
+	if (!depth || !depth->depth)
+		return FALSE;
+	if (depth->samples <= 1)
+	{
+		bg_log_once("Halo 2: a single-sampled depth buffer can't be read as a color texture while it is drawn with");
+		return FALSE;
+	}
+	if (!depth->readable)
+	{
+		if (!bg_depth_readable)
+		{
+			bg_depth_readable = TRUE;
+			platform_log("bgfx: Halo 2: the multisampled depth buffer is made readable for its screen passes "
+				"(%d samples), from the next frame", depth->samples);
+		}
+		return FALSE;
+	}
+	/* (the render pass drawing into it ends, so that bgfx resolves it: a
+	view of the back buffer without the depth, nothing drawn) */
+	back_buffer = bg_target_get(&device.back_buffer);
+	if (bg.view_used && bg.target_depth == depth && back_buffer)
+	{
+		bgfx_frame_buffer_handle_t framebuffer = bg_framebuffer_get(back_buffer, NULL);
+
+		if (!BGFX_HANDLE_IS_VALID(framebuffer) || bg.view + 2 >= BG_MAXIMUM_VIEWS)
+			return FALSE;
+		bg_glow_view(framebuffer, 0, 0, (uint16_t)back_buffer->pixel_width, (uint16_t)back_buffer->pixel_height);
+		bgfx_touch(bg.view);
+		bg.view_used = TRUE;
+	}
+	bg_depth_as_color.planes[0] = near_distance;
+	bg_depth_as_color.planes[1] = sky_stencil ? -far_distance : far_distance;
+	bg_depth_as_color.on = TRUE;
+	return TRUE;
+}
+
+/* a stage's depth-as-color texture: the depth buffer's texture, its
+coordinates in the screen's units, the planes for the sampler */
+static void bg_depth_as_color_bind(int stage, const D3DBaseTexture *texture, struct nv2a_pixel_shader_key *key,
+	float texture_scale[4][4])
+{
+	struct bg_target *depth = bg_depth_as_color.on && texture->Data == device.depth_buffer.Data ?
+		bg_target_get(&device.depth_buffer) : NULL;
+
+	key->sampler_type[stage] = _xgpu_sampler_depth_color;
+	bg_stage_textures[stage].handle = bg.blank;
+	bg_stage_textures[stage].flags = BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+	texture_scale[stage][2] = 1.0f;
+	texture_scale[stage][3] = 1.0f;
+	if (!depth || !depth->depth || !depth->readable)
+	{
+		bg_log_once("Halo 2: a depth-as-color texture not over the readable depth buffer: blank");
+		return;
+	}
+	bg_stage_textures[stage].handle = depth->texture;
+	texture_scale[stage][0] = 1.0f / (float)depth->width;
+	texture_scale[stage][1] = 1.0f / (float)depth->height;
+	texture_scale[stage][2] = bg_depth_as_color.planes[0];
+	texture_scale[stage][3] = bg_depth_as_color.planes[1];
+}
+#endif
+
 static void bg_bind_textures(struct nv2a_pixel_shader_key *key, float texture_scale[4][4])
 {
 	int stage;
@@ -4931,6 +5027,13 @@ static void bg_bind_textures(struct nv2a_pixel_shader_key *key, float texture_sc
 			bg_stage_textures[stage].flags = UINT32_MAX;
 			continue;
 		}
+#if defined(HALO_HALO2)
+		if (texture->Common & D3DCOMMON_PORT_DEPTH_AS_COLOR)
+		{
+			bg_depth_as_color_bind(stage, texture, key, texture_scale);
+			continue;
+		}
+#endif
 		xgpu_texture_describe(texture->Format, texture->Size, &description);
 		key->sampler_type[stage] = description.cube_map ? _xgpu_sampler_cube :
 			description.depth > 1 ? _xgpu_sampler_3d : _xgpu_sampler_2d;
