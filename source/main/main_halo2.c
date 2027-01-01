@@ -50,6 +50,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "ai/ai_halo2.h"
 #include "animations/animation_graph_halo2.h"
 #include "effects/effects_halo2.h"
+#include "effects/particles_halo2.h"
 #include "units/unit_animation_halo2.h"
 
 #include <stdarg.h>
@@ -1420,6 +1421,15 @@ boolean main_halo2_run_from_environment(
 			effects->effects_failed, effects->effects_released, effects->effects_live, effects->events_started,
 			effects->parts_started, effects->sounds_started, effects->parts_waiting, effects->particle_systems_created,
 			effects->particle_systems_deleted, effects->particle_systems_live, effects->emission_steps);
+		{
+			struct particles_halo2_statistics const *particles = particles_halo2_statistics();
+
+			main_halo2_log("halo2 particles: %ld born (%ld failed), %ld died, %ld live, %ld emitters, %ld locations, %ld child "
+				"systems, %ld collisions, %ld impact effects, %ld death effects", particles->particles_born,
+				particles->births_failed, particles->particles_died, particles->particles_live, particles->emitters_live,
+				particles->locations_live, particles->child_systems_created, particles->collisions, particles->impact_effects,
+				particles->death_effects);
+		}
 	}
 	vehicles_halo2_describe("end", main_halo2_log);
 	vehicle_halo2_describe_riders("end", main_halo2_log);

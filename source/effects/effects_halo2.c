@@ -15,8 +15,7 @@ Ours, where the engine has no piece yet (each marked where it is):
   has been drawn (K location_is_locally_visible reads the views' clusters);
 - parts: sounds start; lights, decals, objects, damage and the rest are
   counted and wait for their systems;
-- particles: a system is made, linked, timed and ended as Kirk's are; its
-  emitters and particles come with the particle step.
+- particles: particles_halo2.c (its own notice).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -26,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries.h"
 #include "math/real_math.h"
 #include "effects/effects_halo2.h"
+#include "effects/particles_halo2.h"
 #include "main/main_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
@@ -92,13 +92,13 @@ static long effects_halo2_tick(
 	return time ? time->game_time : 0;
 }
 
-static struct effect_halo2 *effect_halo2_get(
+struct effect_halo2 *effect_halo2_get(
 	long effect_index)
 {
 	return main_halo2_storage.effects ? data_halo2_datum_get(main_halo2_storage.effects, effect_index) : NULL;
 }
 
-static struct particle_system_halo2 *particle_system_halo2_get(
+struct particle_system_halo2 *particle_system_halo2_get(
 	long index)
 {
 	return main_halo2_storage.particle_systems ? data_halo2_datum_get(main_halo2_storage.particle_systems, index) : NULL;
@@ -465,7 +465,7 @@ static boolean effect_halo2_update_location(
 }
 
 /* K particle_system_link @retail 0x175070 */
-static void particle_system_halo2_link(
+void particle_system_halo2_link(
 	long index,
 	long *first_index,
 	long *last_index)
@@ -489,7 +489,7 @@ static void particle_system_halo2_link(
 }
 
 /* K particle_system_unlink @retail 0x175100 */
-static void particle_system_halo2_unlink(
+void particle_system_halo2_unlink(
 	long index,
 	long *first_index,
 	long *last_index)
@@ -530,7 +530,7 @@ static void effect_halo2_remove_slot(
 }
 
 /* K particle_system_destroy_tree @retail (particle_simulation_and_rendering.cpp) */
-static void particle_system_halo2_destroy_tree(
+void particle_system_halo2_destroy_tree(
 	long index)
 {
 	struct particle_system_halo2 *system = particle_system_halo2_get(index);
@@ -538,6 +538,7 @@ static void particle_system_halo2_destroy_tree(
 
 	if (!system)
 		return;
+	particle_system_halo2_clear_locations(system);
 	child = system->first_child_index;
 	while (child != NONE)
 	{
@@ -697,7 +698,7 @@ static boolean effect_halo2_biped_mode_allowed(
 }
 
 /* K particle_system_create @retail 0x173fd0 (the prt3 and PRTM tags) */
-static long particle_system_halo2_create(
+long particle_system_halo2_create(
 	struct effect_particle_system_definition_halo2 const *definition,
 	long effect_index,
 	long source_tag_index,
@@ -750,8 +751,10 @@ static long particle_system_halo2_create(
 	system->parent_particle_index = NONE;
 	system->color = EFFECTS_HALO2_DEFAULT_COLOR;
 	if (effect)
-	{
 		system->location = effect->location;
+	/* K: only the systems an effect's events define take a slot */
+	if (effect && cache_files_halo2_tag_is_group(source_tag_index, EFFECT_HALO2_GROUP_TAG))
+	{
 		for (i = 0; i < EFFECT_HALO2_PARTICLE_SYSTEM_SLOT_LIMIT; i++)
 		{
 			if (effect->particle_system_slots[i].particle_system_index == NONE && !effect->particle_system_slots[i].definition_address)
@@ -766,17 +769,45 @@ static long particle_system_halo2_create(
 	return index;
 }
 
-/* K effect_emit_particle_system: an emission step of a system at its
-locations (ours: the step is kept, the emitters come with the particle
-step) */
+/* K effect_location_get_matrix (effect_instances.cpp): a location's place
+in the world (ours: every location keeps its world matrix, no node is
+followed yet) */
+static struct transform_halo2 const *effect_halo2_location_matrix(
+	struct effect_location_halo2 const *location)
+{
+	return &location->matrix;
+}
+
+/* K effect_emit_particle_system @retail 0x178c80: one step of a system at
+each of its definition's locations (ours: no water yet, so above water is
+anywhere and under water nowhere) */
 static void effect_halo2_emit_particle_system(
+	struct effect_halo2 *effect,
 	struct particle_system_halo2 *system,
+	struct effect_particle_system_definition_halo2 const *definition,
 	real elapsed_seconds,
 	real step_seconds)
 {
-	(void)elapsed_seconds;
-	(void)step_seconds;
-	system->flags |= 1U << _particle_system_halo2_has_current_emission_bit;
+	long location_index = definition->location_index >= 0 && definition->location_index < EFFECT_HALO2_LOCATION_LIMIT ?
+		effect->location_indices[definition->location_index] : NONE;
+	struct particle_system_spawn_halo2 spawn;
+	struct effect_location_halo2 *location;
+
+	if (effect->location.cluster_index != NONE)
+		system->location = effect->location;
+	spawn.elapsed_seconds = elapsed_seconds;
+	spawn.step_seconds = step_seconds;
+	spawn.location_index = system->first_location_index;
+	particle_system_halo2_set_tint(system, effect->light_color, effect->surface_color);
+	while ((location = effect_halo2_location_next(&location_index, (short)definition->location_mode)) != NULL)
+	{
+		if (definition->placement == _effect_placement_halo2_anywhere ||
+			definition->placement == _effect_placement_halo2_above_water)
+		{
+			particle_system_halo2_emit_at_transform(system, &spawn, effect_halo2_location_matrix(location),
+				location->node_index != NONE && (location->node_index & EFFECTS_HALO2_NODE_IS_FIRST_PERSON));
+		}
+	}
 	effects_halo2_counts.emission_steps++;
 }
 
@@ -813,7 +844,7 @@ static struct particle_system_halo2 *effect_halo2_create_particle_system(
 	if (effects_halo2_tracing())
 		platform_log("effect system tick %ld effect %ld event %d system %ld %s", effects_halo2_tick(), effect_index & 0xFFFF,
 			effect->event_index, definition_index, cache_files_halo2_tag_name(definition->particle_tag_index));
-	effect_halo2_emit_particle_system(system, 0.0f, 0.0f);
+	effect_halo2_emit_particle_system(effect, system, definition, 0.0f, 0.0f);
 	return system;
 }
 
@@ -851,7 +882,7 @@ static void effect_halo2_emit_event_particles(
 		if (system || (system = effect_halo2_create_particle_system(effect_index, event, i)) != NULL)
 		{
 			if (system_definition->location_index != NONE)
-				effect_halo2_emit_particle_system(system, elapsed_seconds, step_seconds);
+				effect_halo2_emit_particle_system(effect, system, system_definition, elapsed_seconds, step_seconds);
 		}
 	}
 }
@@ -1263,20 +1294,42 @@ static long effect_halo2_new(
 	return effect_halo2_get(effect_index) ? effect_index : NONE;
 }
 
-/* K particle_system_advance_tree (particle_simulation_and_rendering.cpp;
-no particles or children yet): FALSE when the system is done */
-static boolean particle_system_halo2_advance(
-	struct particle_system_halo2 *system,
-	real dt)
+/* K effect_move_particle_system @retail 0x177040: a system in its
+emitter's space follows its effect's locations; the next system's index */
+static long effect_halo2_move_particle_system(
+	long particle_system_index,
+	struct effect_halo2 *effect)
 {
-	(void)dt;
-	if (system->flags & (1U << _particle_system_halo2_has_current_emission_bit))
-		system->flags |= 1U << _particle_system_halo2_has_previous_emission_bit;
-	else
-		system->flags &= (unsigned short)~(1U << _particle_system_halo2_has_previous_emission_bit);
-	system->flags &= (unsigned short)~(1U << _particle_system_halo2_has_current_emission_bit);
-	system->flags &= (unsigned short)~(1U << _particle_system_halo2_is_emitting_bit);
-	return system->first_child_index != NONE || (system->flags & (1U << _particle_system_halo2_has_previous_emission_bit));
+	struct particle_system_halo2 *system = particle_system_halo2_get(particle_system_index);
+	struct effect_particle_system_definition_halo2 *definition;
+	long next_index, location_index, particle_location_index;
+	struct effect_location_halo2 *location;
+
+	if (!system)
+		return NONE;
+	next_index = system->next_index;
+	definition = particle_system_halo2_find_definition(system);
+	if (!definition || definition->coordinate_system == _particle_halo2_world_space || definition->location_index < 0 ||
+		definition->location_index >= EFFECT_HALO2_LOCATION_LIMIT)
+	{
+		return next_index;
+	}
+	location_index = effect->location_indices[definition->location_index];
+	particle_location_index = system->first_location_index;
+	particle_system_halo2_set_tint(system, effect->light_color, effect->surface_color);
+	while ((location = effect_halo2_location_next(&location_index, (short)definition->location_mode)) != NULL)
+	{
+		if (particle_location_index != NONE)
+		{
+			struct particle_location_halo2 const *particle_location =
+				data_halo2_datum_get(main_halo2_storage.particle_locations, particle_location_index);
+
+			particle_location_halo2_move_emitters(particle_location_index, system, effect_halo2_location_matrix(location),
+				location->node_index != NONE && (location->node_index & EFFECTS_HALO2_NODE_IS_FIRST_PERSON));
+			particle_location_index = particle_location ? particle_location->next_index : NONE;
+		}
+	}
+	return next_index;
 }
 
 /* ---------- public code */
@@ -1323,27 +1376,33 @@ void effects_halo2_advance_tick(
 	}
 }
 
-/* K effects_advance_frame @retail 0x176f60 with
-particle_systems_advance_roots @retail 0x174990 (the systems follow
-nothing yet) */
+/* K effects_advance_frame @retail 0x176f60 (each effect's systems follow
+it) and particle_systems_advance_roots @retail 0x174990 */
 void effects_halo2_advance_frame(
 	real seconds)
 {
 	struct data_halo2_iterator iterator;
 	struct particle_system_halo2 *system;
+	struct effect_halo2 *effect;
 
-	if (!main_halo2_storage.particle_systems)
+	if (!main_halo2_storage.particle_systems || !main_halo2_storage.effects)
 		return;
+	data_halo2_iterator_new(&iterator, main_halo2_storage.effects);
+	while ((effect = data_halo2_iterator_next(&iterator)) != NULL)
+	{
+		long index = effect->first_particle_system_index;
+
+		while (index != NONE)
+			index = effect_halo2_move_particle_system(index, effect);
+	}
 	data_halo2_iterator_new(&iterator, main_halo2_storage.particle_systems);
 	while ((system = data_halo2_iterator_next(&iterator)) != NULL)
 	{
 		long index = iterator.datum_index;
 
-		system->normalized_age += seconds * system->inverse_lifetime;
-		if (system->parent_particle_index == NONE && !particle_system_halo2_advance(system, seconds))
+		if (system->parent_particle_index == NONE && !particle_system_halo2_advance_tree(system, seconds))
 		{
-			struct effect_halo2 *effect = system->effect_index != NONE ? effect_halo2_get(system->effect_index) : NULL;
-
+			effect = system->effect_index != NONE ? effect_halo2_get(system->effect_index) : NULL;
 			/* K effect_remove_particle_system @retail 0x17afd0 */
 			if (effect)
 				particle_system_halo2_unlink(index, &effect->first_particle_system_index, &effect->last_particle_system_index);
@@ -1355,6 +1414,7 @@ void effects_halo2_advance_frame(
 			particle_system_halo2_destroy_tree(index);
 		}
 	}
+	particles_halo2_trace_tick(effects_halo2_tick());
 }
 
 void effects_halo2_delete_all(
@@ -1395,11 +1455,13 @@ long effects_halo2_new_on_object(
 		EFFECTS_HALO2_VERTICAL_MARKER_COUNT, TRUE);
 }
 
-void effects_halo2_new_from_impact(
+long effects_halo2_new_from_impact(
 	real_point3d const *point,
 	real_vector3d const *direction,
 	real_vector3d const *normal,
-	long tag_index)
+	long tag_index,
+	real scale_a,
+	real scale_b)
 {
 	struct effect_marker_halo2 markers[EFFECTS_HALO2_IMPACT_MARKER_COUNT];
 	real twice;
@@ -1407,7 +1469,7 @@ void effects_halo2_new_from_impact(
 	long i;
 
 	if (tag_index == NONE || !point || !direction || !normal)
-		return;
+		return NONE;
 	/* K effect_markers_from_impact @retail 0x1763a0 */
 	for (i = 0; i < EFFECTS_HALO2_IMPACT_MARKER_COUNT; i++)
 		markers[i].position = *point;
@@ -1441,7 +1503,8 @@ void effects_halo2_new_from_impact(
 	markers[5].forward.k = 1.0f;
 	/* K effect_parameters_set_markers: not forced (the range test passes:
 	no distances yet) */
-	effect_halo2_new(tag_index, NULL, NONE, FALSE, 1.0f, 1.0f, markers, EFFECTS_HALO2_IMPACT_MARKER_COUNT, FALSE);
+	return effect_halo2_new(tag_index, NULL, NONE, FALSE, scale_a, scale_b, markers, EFFECTS_HALO2_IMPACT_MARKER_COUNT,
+		FALSE);
 }
 
 boolean effects_halo2_restart_if_same_tag(

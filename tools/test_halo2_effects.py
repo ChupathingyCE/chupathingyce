@@ -17,7 +17,16 @@ first is the first person view's, which has no camera here); the effect
 finishes with the event and is released once its systems end. With the
 sound system on (HALO_H2_ENGINE_SOUND_WAV, as test_halo2_sound.py runs it)
 every shot's sound plays. Two runs give the same
-trace. Needs HALO_H2_XBOX_MAPS (and HALO_H2_MCC_MAPS for MCC) and a built
+trace.
+
+The particles (HALO_H2_ENGINE_PARTICLE_TRACE, source/effects/
+particles_halo2.c): each system's live particle count and first particle
+each tick. The counts match what the tags ask for, worked out here from
+the effect's records: an emitter's rate (particles per 1/30 s, times the
+distance fade, which is 1 this near) over the event's duration, one
+emission step an event; the emitter-space bursts sit at their emitter and
+the world-space smoke drifts off the muzzle. With the machine's seed fixed
+(HALO_H2_ENGINE_LOCAL_SEED) two runs give the same places. Needs HALO_H2_XBOX_MAPS (and HALO_H2_MCC_MAPS for MCC) and a built
 binary; skips without them. Isolated HOME, save and data folders; the maps
 are linked, never copied; no network.
 """
@@ -30,6 +39,7 @@ import pytest
 import test_halo2_engine_main as engine
 import test_halo2_engine_units as units
 import test_halo2_sound as sound
+import struct
 
 CHECK = re.compile(r"effect tags effects (\d+) particles (\d+) models (\d+) motion (\d+) weather (\d+) "
                    r"blocks (\d+) failures (\d+)")
@@ -68,8 +78,89 @@ def test_effect_tags_mcc(tmp_path):
 
 
 def fire(tmp_path):
-    output = units.lockout(tmp_path, 60, {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_EFFECT_TRACE": "1"})
+    # (the machine's seed fixed: the particles' lifetimes, drawn from it,
+    # decide when a system ends)
+    output = units.lockout(tmp_path, 60, {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_EFFECT_TRACE": "1",
+                                          "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"})
     return output, TRACE.findall(output)
+
+
+PARTICLES = re.compile(r"particles tick (\d+) system (\d+) (\S+)( \(child\))? count (\d+)(?: first (\S+) (\S+) (\S+) age (\S+))?")
+PARTICLE_STATS = re.compile(r"halo2 particles: (\d+) born \((\d+) failed\), (\d+) died, (\d+) live")
+FIRE_BULLET = "effects\\objects\\weapons\\rifle\\smg\\fire_bullet"
+
+
+def expected_births(game_map):
+    """per third-person system of the SMG's firing effect, the particles one
+    shot makes: each emitter's rate (a constant, particles per 1/30 s) times
+    the distance fade (1 at the muzzle: inside the definition's near and far
+    fades) over the event's one emission step, whole particles only (K
+    particle_emitter_update_emission: a remainder within 0.0001 of one
+    counts)"""
+    def u(fmt, address):
+        return struct.unpack_from("<" + fmt, game_map.tags, address - sound.BASE)
+
+    effect = game_map.instances[game_map.names.index(FIRE_BULLET)][2]
+    events, events_address = u("iI", effect + 0x14)
+    births = {}
+    for e in range(events):
+        event = events_address + e * 0x38
+        duration = u("f", event + 0x10)[0]
+        count, systems = u("iI", event + 0x30)
+        for s in range(count):
+            system = systems + s * 0x38
+            tag, location_mode = u("i", system + 4)[0], u("H", system + 0x12)[0]
+            near, near_range, _, far, far_range, _ = u("6f", system + 0x18)
+            emitters, emitters_address = u("iI", system + 0x30)
+            if location_mode == 1:  # first person: no first person view here
+                continue
+            assert near + near_range < 0.5 < far - far_range
+            total = 0
+            for j in range(emitters):
+                _, _, modifier, modifier_input, size, function = u("hhHhiI", emitters_address + j * 0xB8 + 8)
+                kind, flags = u("BB", function)
+                low, high = u("ff", function + 4)
+                assert kind == 1 and low == high and not flags & 0xF0  # a constant
+                rate = low * (1.0 if modifier_input in (-1, 7) or modifier == 0 else None)
+                accumulated = rate * 30.0 * duration
+                total += int(accumulated + 0.0001)
+            name = game_map.names[tag & 0xFFFF]
+            births[name] = births.get(name, 0) + total
+    return births
+
+
+def particle_fire(tmp_path):
+    output = units.lockout(tmp_path, 60, {"HALO_H2_ENGINE_INPUT": FIRE, "HALO_H2_ENGINE_PARTICLE_TRACE": "1",
+                                          "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"})
+    return output, [m.groups() for m in PARTICLES.finditer(output)]
+
+
+def test_smg_fire_particles(tmp_path):
+    output, lines = particle_fire(tmp_path / "first")
+    game_map = sound.XboxMap(str(engine.MAPS / "lockout.map"))
+    births = expected_births(game_map)
+    assert births == {"effects\\objects\\weapons\\rifle\\smg\\fire_burst_center": 2,
+                      "effects\\objects\\weapons\\rifle\\smg\\fire_burst_long": 1,
+                      "effects\\objects\\weapons\\rifle\\smg\\muzzle_smoke": 1}, births
+    # each system's count while it lives is what one shot makes
+    for tick, system, name, child, count, *_ in lines:
+        assert not child and int(count) == births[name], (tick, system, name, count)
+    born, failed, died, live = map(int, PARTICLE_STATS.search(output).groups())
+    assert failed == 0 and born == 16 * sum(births.values()) and died == born and live == 0
+    # the bursts are in their emitter's space: at it, barely moving (0.001
+    # units a second); the smoke is in the world and leaves the muzzle
+    bursts = [line for line in lines if "fire_burst" in line[2]]
+    smoke = [line for line in lines if "muzzle_smoke" in line[2]]
+    assert bursts and all(abs(float(v)) < 0.01 for line in bursts for v in line[5:8])
+    first = {}
+    for tick, system, name, _, _, x, y, z, age in smoke:
+        first.setdefault(system, []).append((int(tick), float(x), float(y), float(z), float(age)))
+    for track in first.values():
+        if len(track) > 2:
+            (_, x0, y0, z0, a0), (_, x1, y1, z1, a1) = track[0], track[-1]
+            assert a1 > a0 and (x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2 > 0.001
+    _, again = particle_fire(tmp_path / "second")
+    assert lines == again
 
 
 def test_smg_fire_effects(tmp_path):
