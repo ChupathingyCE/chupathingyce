@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries_windows.h"
 #include "cache/cache_files_halo2.h"
 #include "../../port/common/native/game/native_tags.h"
+#include "../../port/common/halo2/mcc/halo2_mcc.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -59,6 +60,8 @@ enum
 	CACHE_FILE_HALO2_MAXIMUM_GROUPS = 0x1000,
 	/* the Xbox reads in whole sectors (K cache_file_sector_align) */
 	CACHE_FILE_HALO2_SECTOR_SIZE = 0x800,
+	/* (MCC) the scenario's structures whose tags are held back until loaded */
+	CACHE_FILE_HALO2_MAXIMUM_STRUCTURES = 0x40,
 };
 
 /* ---------- globals */
@@ -68,6 +71,15 @@ header and instances are window addresses, the file our map of it) */
 static struct
 {
 	boolean loaded;
+	/* (MCC's map: its tags where MCC's pointers put them, the index and the
+	copies in the slice at tag memory; port/common/halo2/mcc) */
+	boolean mcc;
+	struct
+	{
+		long tag_index;
+		XPTR(void) address;
+	} mcc_held[2 * CACHE_FILE_HALO2_MAXIMUM_STRUCTURES];
+	long mcc_held_count;
 	struct native_file_map file;
 	struct cache_file_halo2_header header;
 	void *tag_memory;
@@ -97,6 +109,16 @@ static boolean cache_file_halo2_in_tag_memory(
 	unsigned long long end = first + (unsigned long)cache_file_halo2_globals.header.tag_memory_size;
 
 	return address >= first && address <= end && size <= end - address;
+}
+
+/* whether [address, address + size) is tag data: in tag memory or (MCC) in
+a file's tags in the window */
+static boolean cache_file_halo2_in_tags(
+	unsigned long address,
+	unsigned long long size)
+{
+	return cache_file_halo2_in_tag_memory(address, size) ||
+		(cache_file_halo2_globals.mcc && halo2_mcc_contains(address, size));
 }
 
 /* whether [offset, offset + size) lies inside the file */
@@ -176,6 +198,8 @@ static char const *cache_file_halo2_name_at(
 	unsigned long long data = header->tag_name_data_offset;
 	long offset;
 
+	if (cache_file_halo2_globals.mcc)
+		return halo2_mcc_tag_name(absolute_index);
 	if (absolute_index < 0 || absolute_index >= header->tag_name_count ||
 		!cache_file_halo2_in_file(offsets + (unsigned long long)absolute_index * 4, 4) ||
 		!cache_file_halo2_in_file(data, (unsigned long)header->tag_name_data_size))
@@ -212,17 +236,14 @@ memory taken, the tag index read to its bottom and the trailing block to
 its top, and the index checked before it is published. Here the file is
 held in place and the blocks copied from it, and tag memory is the window's
 at the Xbox's own address, so the tags' pointers are right as they are */
-boolean cache_files_halo2_load_map(
+static boolean cache_file_halo2_xbox_load(
 	char const *path)
 {
 	struct native_file_map header_map;
 	struct cache_file_halo2_header const *header = &cache_file_halo2_globals.header;
 	struct cache_file_halo2_tags_header *tags;
 	unsigned long long tag_data_end;
-	long index;
 
-	cache_files_halo2_dispose_map();
-	cache_file_halo2_globals.error[0] = 0;
 	if (!native_file_map_open(&header_map, path, 0, CACHE_FILE_HALO2_HEADER_SIZE, FALSE))
 		return cache_file_halo2_fail("the file can't be read");
 	memcpy(&cache_file_halo2_globals.header, header_map.data, CACHE_FILE_HALO2_HEADER_SIZE);
@@ -280,14 +301,140 @@ boolean cache_files_halo2_load_map(
 	}
 	cache_file_halo2_globals.instances = xbox_pointer(tags->instances);
 	cache_file_halo2_globals.groups = tags->group_count ? xbox_pointer(tags->groups) : NULL;
-	/* (ours) a tag whose data isn't all in tag memory is no tag's: its
-	address is cleared, so tag_get gives it as empty. The structures' are
-	their blocks', given when one is loaded */
+	return TRUE;
+}
+
+static struct cache_file_halo2_structure_reference *cache_file_halo2_structures(long *count);
+
+/* (MCC) the slice taken at tag memory, the Xbox's place for the index
+(K: physical_memory_malloc_low, as the Xbox's) */
+static void *cache_file_halo2_slice_alloc(
+	unsigned long size)
+{
+	void *slice = XPhysicalAlloc(size, CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS & 0x7FFFFFFFUL, 0, PAGE_READWRITE);
+
+	if (slice && xbox_address(slice) != CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS)
+	{
+		XPhysicalFree(slice);
+		slice = NULL;
+	}
+	cache_file_halo2_globals.tag_memory = slice;
+	return slice;
+}
+
+/* (ours) an MCC map (version 13) read as MCC keeps it
+(port/common/halo2/mcc/halo2_mcc.h): its tags at their own addresses in the
+window, shared.map's beside them, and the index the game reads (the Xbox's
+layout, each tag's address its own or its Xbox-shaped copy's) in the slice
+at tag memory, where the Xbox's index is */
+static boolean cache_file_halo2_mcc_load(
+	char const *path)
+{
+	struct cache_file_halo2_header *header = &cache_file_halo2_globals.header;
+	struct cache_file_halo2_tags_header *tags;
+	void *slice;
+	unsigned long slice_size;
+	char why[160];
+
+	if (!halo2_mcc_load(path, cache_file_halo2_slice_alloc, header, &slice, &slice_size, why, sizeof(why)))
+	{
+		if (cache_file_halo2_globals.tag_memory)
+			XPhysicalFree(cache_file_halo2_globals.tag_memory);
+		cache_file_halo2_globals.tag_memory = NULL;
+		return cache_file_halo2_fail(why);
+	}
+	cache_file_halo2_globals.mcc = TRUE;
+	/* (tag memory is the slice: nothing of MCC's is read into it but the
+	index and the copies; no structure is read into it) */
+	header->tag_memory_size = (long)slice_size;
+	header->tag_data_size = slice_size;
+	header->trailing_tag_size = 0;
+	tags = (struct cache_file_halo2_tags_header *)slice;
+	cache_file_halo2_globals.tags = tags;
+	if (tags->signature != CACHE_FILE_HALO2_TAGS_SIGNATURE || tags->instance_count <= 0 ||
+		tags->instance_count > CACHE_FILE_HALO2_MAXIMUM_TAGS || tags->group_count < 0 ||
+		tags->group_count > CACHE_FILE_HALO2_MAXIMUM_GROUPS)
+	{
+		return cache_file_halo2_fail("its tag index doesn't check out");
+	}
+	cache_file_halo2_globals.instances = xbox_pointer(tags->instances);
+	cache_file_halo2_globals.groups = tags->group_count ? xbox_pointer(tags->groups) : NULL;
+	return TRUE;
+}
+
+/* (MCC) the scenario's structures' and lightmaps' tags held back, so they
+have no data until their structure is loaded, as on the Xbox (MCC keeps
+every structure as a tag with data) */
+static void cache_file_halo2_mcc_hold_structures(
+	void)
+{
+	long count, k;
+	struct cache_file_halo2_structure_reference *structures = cache_file_halo2_structures(&count);
+
+	cache_file_halo2_globals.mcc_held_count = 0;
+	for (k = 0; structures && k < count && k < CACHE_FILE_HALO2_MAXIMUM_STRUCTURES; k++)
+	{
+		long tags[2];
+		long t;
+
+		tags[0] = structures[k].bsp_tag_index;
+		tags[1] = structures[k].lightmap_tag_index;
+		for (t = 0; t < 2; t++)
+		{
+			struct cache_file_halo2_tag_instance *instance = tags[t] != NONE ? cache_file_halo2_instance_get(tags[t]) : NULL;
+			long held = cache_file_halo2_globals.mcc_held_count;
+
+			if (!instance || !instance->address)
+				continue;
+			cache_file_halo2_globals.mcc_held[held].tag_index = tags[t];
+			cache_file_halo2_globals.mcc_held[held].address = instance->address;
+			cache_file_halo2_globals.mcc_held_count = held + 1;
+			instance->address = XBOX_NULL;
+		}
+	}
+}
+
+/* (MCC) a held structure's or lightmap's address (XBOX_NULL: none) */
+static unsigned long cache_file_halo2_mcc_held(
+	long tag_index)
+{
+	long k;
+
+	for (k = 0; tag_index != NONE && k < cache_file_halo2_globals.mcc_held_count; k++)
+	{
+		if (cache_file_halo2_globals.mcc_held[k].tag_index == tag_index)
+			return cache_file_halo2_globals.mcc_held[k].address;
+	}
+	return XBOX_NULL;
+}
+
+boolean cache_files_halo2_load_map(
+	char const *path)
+{
+	struct cache_file_halo2_tags_header *tags;
+	long index;
+
+	cache_files_halo2_dispose_map();
+	cache_file_halo2_globals.error[0] = 0;
+	if (!(halo2_mcc_file_is_mcc(path) ? cache_file_halo2_mcc_load(path) : cache_file_halo2_xbox_load(path)))
+	{
+		char why[sizeof(cache_file_halo2_globals.error)];
+
+		memcpy(why, cache_file_halo2_globals.error, sizeof(why));
+		cache_files_halo2_dispose_map();
+		memcpy(cache_file_halo2_globals.error, why, sizeof(why));
+		return FALSE;
+	}
+	tags = cache_file_halo2_globals.tags;
+	/* (ours) a tag whose data isn't all in tag memory (or, MCC's, in its
+	file's tags in the window) is no tag's: its address is cleared, so
+	tag_get gives it as empty. The structures' are their blocks', given when
+	one is loaded */
 	for (index = 0; index < tags->instance_count; index++)
 	{
 		struct cache_file_halo2_tag_instance *instance = &cache_file_halo2_globals.instances[index];
 
-		if (instance->address && (instance->size < 0 || !cache_file_halo2_in_tag_memory(instance->address,
+		if (instance->address && (instance->size < 0 || !cache_file_halo2_in_tags(instance->address,
 			(unsigned long)instance->size)))
 		{
 			instance->address = XBOX_NULL;
@@ -300,6 +447,8 @@ boolean cache_files_halo2_load_map(
 		cache_files_halo2_dispose_map();
 		return cache_file_halo2_fail("its scenario isn't one of its tags");
 	}
+	if (cache_file_halo2_globals.mcc)
+		cache_file_halo2_mcc_hold_structures();
 	return TRUE;
 }
 
@@ -307,6 +456,8 @@ boolean cache_files_halo2_load_map(
 void cache_files_halo2_dispose_map(
 	void)
 {
+	if (cache_file_halo2_globals.mcc || halo2_mcc_loaded())
+		halo2_mcc_dispose();
 	if (cache_file_halo2_globals.tag_memory)
 		XPhysicalFree(cache_file_halo2_globals.tag_memory);
 	if (cache_file_halo2_globals.file.data)
@@ -353,7 +504,7 @@ static struct cache_file_halo2_structure_reference *cache_file_halo2_structures(
 	memcpy(&structure_count, scenario + CACHE_FILE_HALO2_SCENARIO_STRUCTURES_OFFSET, 4);
 	memcpy(&first, scenario + CACHE_FILE_HALO2_SCENARIO_STRUCTURES_OFFSET + 4, 4);
 	if (structure_count <= 0 || structure_count > 0x40 ||
-		!cache_file_halo2_in_tag_memory(first, (unsigned long long)structure_count * CACHE_FILE_HALO2_STRUCTURE_REFERENCE_SIZE))
+		!cache_file_halo2_in_tags(first, (unsigned long long)structure_count * CACHE_FILE_HALO2_STRUCTURE_REFERENCE_SIZE))
 	{
 		return NULL;
 	}
@@ -388,6 +539,32 @@ boolean cache_files_halo2_load_structure_bsp(
 	if (!structures || structure_index < 0 || structure_index >= count)
 		return cache_file_halo2_fail("no such structure");
 	reference = &structures[structure_index];
+	/* (ours) MCC's structures are tags with data, in its file's tags: the
+	structure's and its lightmap's given back, and the header the Xbox reads
+	at the block's start written in the slice */
+	if (cache_file_halo2_globals.mcc)
+	{
+		unsigned long structure_address = cache_file_halo2_mcc_held(reference->bsp_tag_index);
+
+		if (!structure_address)
+			return cache_file_halo2_fail("the structure has no data");
+		cache_files_halo2_unload_structure_bsp();
+		bsp = (struct cache_file_halo2_bsp_header *)((unsigned char *)cache_file_halo2_globals.tag_memory + HALO2_MCC_SLICE_BSP_HEADER);
+		memset(bsp, 0, sizeof(*bsp));
+		bsp->bsp_address = structure_address;
+		bsp->lightmap_address = cache_file_halo2_mcc_held(reference->lightmap_tag_index);
+		bsp->signature = CACHE_FILE_HALO2_BSP_SIGNATURE;
+		cache_file_halo2_globals.bsp = bsp;
+		cache_file_halo2_globals.structure_index = structure_index;
+		if ((instance = cache_file_halo2_instance_get(reference->bsp_tag_index)) != NULL)
+			instance->address = bsp->bsp_address;
+		if (reference->lightmap_tag_index != NONE && bsp->lightmap_address &&
+			(instance = cache_file_halo2_instance_get(reference->lightmap_tag_index)) != NULL)
+		{
+			instance->address = bsp->lightmap_address;
+		}
+		return TRUE;
+	}
 	if (reference->size <= 0)
 		return cache_file_halo2_fail("the structure is empty");
 	size = ((unsigned long long)reference->size + CACHE_FILE_HALO2_SECTOR_SIZE - 1) & ~(unsigned long long)(CACHE_FILE_HALO2_SECTOR_SIZE - 1);
