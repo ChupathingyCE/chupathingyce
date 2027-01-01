@@ -960,6 +960,10 @@ def test_a_session_over_kirks_pc_wire_with_a_loopback_por2_peer(tmp_path):
     assert "halo2 net: joined session" in peer_text, report
     assert re.search(r"halo2 net: membership \(\w+\): 2 members, 2 players", host_text), report
     assert re.search(r'player 1 "Peer" on machine 1', host_text), report
+    # Kirk's machines play as Legacy machines play Halo 1: no Delta extras
+    assert "joins as machine 1 (Kirk's PC wire: no Delta extras)" in host_text, report
+    for text in (host_text, peer_text):
+        assert "no Delta extras (no verified names, nameplates or badges)" in text, report
     # 120 ticks in lockstep
     assert "halo2 net: the game starts at tick 0 with 2 machines" in host_text, report
     assert "OUT OF SYNC" not in peer_text, report

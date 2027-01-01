@@ -296,7 +296,8 @@ static void log_membership(void)
 					break;
 			if (j == session.logged_members && session.logged_members > 0 && i != session.game.local_member_index)
 			{
-				platform_log("halo2 net: %s joins as machine %d", identity_text(&roster->members[i].identity), i);
+				platform_log("halo2 net: %s joins as machine %d%s", identity_text(&roster->members[i].identity), i,
+					network_transport_halo2_uses_por2() && !network_halo2_machine_has_delta_extras(i) ? " (Kirk's PC wire: no Delta extras)" : "");
 				session.joins++;
 				why = "join";
 			}
@@ -649,6 +650,25 @@ static void make_identity(struct network_halo2_member_identity *identity, uint32
 	bytes[NETWORK_HALO2_MEMBER_IDENTITY_MACHINE_OFFSET + 5] = (unsigned char)address;
 }
 
+char const *network_halo2_wire_name(void)
+{
+	if (network_transport_halo2_uses_por2())
+		return "por2";
+	return network_transport_halo2_lab_index() ? "lab" : "plain";
+}
+
+/* (ours) Delta's extras, machine by machine (network_halo2.h): a session on
+Kirk's PC wire gets none, as Halo 1's Legacy machines get none
+(delta_peer_game_machine_lacks); elsewhere none yet either, until Halo 2's
+machines tell each other they speak Delta (S15) */
+int network_halo2_machine_has_delta_extras(int32_t member_index)
+{
+	(void)member_index;
+	if (network_transport_halo2_uses_por2())
+		return 0; /* (Kirk's PC wire: never) */
+	return 0; /* (no Delta between Halo 2's machines yet: S15 answers here) */
+}
+
 /* the message codecs' clocks: the session's time, from its clock offset
 (K network_session_time_since_start, @retail 0x758c0) */
 static uint32_t clock_local_milliseconds(void)
@@ -737,7 +757,11 @@ int network_halo2_start_from_environment(void)
 	if (!network_transport_halo2_start())
 		return 0;
 	if (network_transport_halo2_uses_por2())
+	{
 		now ^= por2_halo2_random_word(); /* (the player's and the search's ids: see session_host_new) */
+		platform_log("halo2 net: on Kirk's PC wire its machines play as Legacy machines play Halo 1: the game whole, "
+			"no Delta extras (no verified names, nameplates or badges)");
+	}
 	network_messages_halo2_register(&session.table);
 	network_messages_halo2_set_clocks(&session_clocks);
 	network_link_halo2_initialize(&session.link);
