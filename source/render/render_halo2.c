@@ -95,6 +95,7 @@ void render_halo2_map_end(
 	bitmaps_halo2_dispose_from_old_map();
 	geometry_cache_halo2_dispose_from_old_map();
 	shaders_halo2_dispose();
+	visibility_halo2_dispose();
 	rasterizer_halo2_dispose();
 	render_halo2_globals.map_begun = FALSE;
 }
@@ -113,6 +114,8 @@ void render_halo2_frame(
 	if (render_halo2_globals.map_begun)
 	{
 		rasterizer_halo2_view_begin(camera);
+		/* K visibility_build_for_camera: the view's query before its passes */
+		visibility_halo2_camera_run(camera);
 		memset(&structure, 0, sizeof(structure));
 		/* (debug 2048: the sky alone) */
 		if (!(shaders_halo2_debug() & 2048))

@@ -13,10 +13,17 @@
   - has power-of-two sides if it has mipmaps, as the swizzled header's
     base-2 sides (K texture_cache_level_build_texture) need;
   - is no smaller than its levels' pixels add up to.
+- The camera's visibility (visibility_halo2.c, K visibility_query_run): from
+  fixed cameras on Lockout and Ascension, the built game's headless query
+  (HALO_H2_ENGINE_VISIBILITY_CAMERAS) finds the same camera cluster and the
+  same clusters, in the same order, as an independent Python walk of the
+  portals (tools/halo2_visibility_reference.py).
 Skipped without the folder. Nothing is written to the map files."""
 import os
 import re
 import struct
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -142,3 +149,63 @@ def test_bitmaps_load(name):
                                        mipmap_count(width, height, max(depth, 1), format, flags & LINEAR_FLAG, mipmaps),
                                        faces), f"{where}: {size} bytes for {width}x{height}x{depth} format {format}, {mipmaps} mipmaps"
     assert cached > 0, f"{name}: no bitmap the cache loads"
+
+
+# (map, position, forward, up, horizontal field of view): the Ark-vs-Native
+# pairs' cameras (s7 cam1, cam2, cam3) and the same places turned around
+CAMERAS = [
+    ("lockout", (-8.992137, 1.025707, -9.580014), (0.695921, 0.718118, 0.0), (0.0, 0.0, 1.0), 1.22173),
+    ("lockout", (-8.992137, 1.025707, -9.580014), (-0.718118, 0.695921, -0.15), (0.0, 0.0, 1.0), 1.22173),
+    ("lockout", (-8.992137, 1.025707, -9.580014), (-0.695921, -0.718118, 0.0), (0.0, 0.0, 1.0), 1.22173),
+    ("lockout", (-1.448, 0.0163, -9.6), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 1.22173),
+    ("ascension", (10.757103, -3.29073, -0.980154), (-0.999991, -0.00433, 0.0), (0.0, 0.0, 1.0), 1.22173),
+    ("ascension", (10.757103, -3.29073, -0.980154), (0.999991, 0.00433, 0.0), (0.0, 0.0, 1.0), 1.22173),
+]
+
+
+def engine_binary():
+    if os.environ.get("HALO_BINARY"):
+        return Path(os.environ["HALO_BINARY"])
+    return ROOT / "build" / ("macos" if sys.platform == "darwin" else "linux") / "chupathingy"
+
+
+@pytest.mark.parametrize("name", sorted({camera[0] for camera in CAMERAS}))
+def test_visibility_matches_reference(tmp_path, name):
+    folder = maps_folder()
+    if not folder or not (folder / f"{name}.map").exists():
+        pytest.skip("no Xbox Halo 2 maps (HALO_H2_XBOX_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import halo2_visibility_reference as reference
+
+    cameras = [camera for camera in CAMERAS if camera[0] == name]
+    files = []
+    for number, (_, position, forward, up, fov) in enumerate(cameras):
+        path = tmp_path / f"camera{number}.txt"
+        path.write_text("\n".join(" ".join("%f" % v for v in row) for row in (position, forward, up, (fov,))) + "\n")
+        files.append(str(path))
+    home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
+    for place in (home, saves, data):
+        place.mkdir()
+    (data / "maps_halo2_xbox").symlink_to(folder, target_is_directory=True)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+           "HALO_DATA_ROOT": str(data), "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false",
+           "HALO_CRASH_REPORTS": "no", "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false",
+           "HALO_NET_LIST_GAMES": "false", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "",
+           "HALO_NET_MAPS_URL": "", "HALO_NET_ALLOW_UPNP": "false", "HALO_DEDICATED_PUBLIC": "false",
+           "SDL_VIDEO_DRIVER": "dummy", "SDL_AUDIO_DRIVER": "dummy", "HALO_H2_ENGINE": name,
+           "HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_VISIBILITY_CAMERAS": ";".join(files)}
+    result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=300)
+    found = {}
+    for line in (result.stdout + result.stderr).splitlines():
+        match = re.search(r"visibility (\S+): view (\d+)x(\d+), camera cluster (-?\d+)[^,]*, \d+ clusters \(([\d ]*)\)", line)
+        if match:
+            found[match.group(1)] = (int(match.group(2)), int(match.group(3)), int(match.group(4)),
+                                     [int(v) for v in match.group(5).split()])
+    assert len(found) == len(cameras), (result.stdout + result.stderr)[-2000:]
+    for path, (_, position, forward, up, fov) in zip(files, cameras):
+        width, height, cluster, clusters = found[path]
+        expected_cluster, expected, _ = reference.run(folder / f"{name}.map", position, forward, up, fov, width, height)
+        assert cluster != -1 and expected_cluster == cluster, path
+        assert clusters == expected, path

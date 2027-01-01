@@ -86,6 +86,33 @@ pass current */
 void shaders_halo2_reset(void);
 void shaders_halo2_dispose(void);
 
+/* ---------- prototypes/VISIBILITY_HALO2.C */
+
+struct rasterizer_halo2_camera;
+
+enum
+{
+	VISIBILITY_HALO2_VISIBLE_CLUSTER_LIMIT = 128, /* K k_visible_cluster_limit */
+};
+
+/* what the camera's query found (K s_visibility_query's found clusters) */
+struct visibility_halo2_result
+{
+	short camera_cluster; /* NONE: none found yet */
+	boolean camera_outside; /* this frame's camera outside the level (its last cluster kept) */
+	boolean complete; /* FALSE: the search ran out of room */
+	short cluster_count;
+	short clusters[VISIBILITY_HALO2_VISIBLE_CLUSTER_LIMIT]; /* in the order found */
+	unsigned long cluster_bits[512 / 32];
+	long windows;
+};
+
+/* K visibility_query_run for the camera's view: its cluster and the
+clusters it sees through the portals */
+struct visibility_halo2_result const *visibility_halo2_camera_run(struct rasterizer_halo2_camera const *view);
+struct visibility_halo2_result const *visibility_halo2_camera_result(void);
+void visibility_halo2_dispose(void);
+
 /* ---------- prototypes/STRUCTURE_RENDER_HALO2.C */
 
 struct structure_render_halo2_statistics

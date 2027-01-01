@@ -12,8 +12,12 @@ stage: material_stage_choose_variant @retail 0x15d70,
 geometry_part_set_vertex_shader, a level's parts drawn as lists),
 K/src/rendering/render_device.cpp (material_pass_select @retail 0x4b2d0).
 
-Not yet Kirk's: which clusters are drawn (every cluster here; K
-visibility_query_run walks the portals from the camera's), the queue's
+The clusters drawn are those the camera's query found
+(visibility_halo2.c, K visibility_gather_clusters_and_instances
+@retail 0x134390: a found cluster with geometry). HALO_H2_ENGINE_VISIBILITY=0
+draws every cluster, to compare.
+
+Not yet Kirk's: the parts' tests against the view volumes, the queue's
 sort by shader, the passes after the lightmap stage.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
@@ -74,6 +78,29 @@ static boolean structure_render_halo2_lightmaps_on(
 	char const *value = getenv("HALO_H2_ENGINE_LIGHTMAPS");
 
 	return !value || *value != '0';
+}
+
+/* (ours) HALO_H2_ENGINE_VISIBILITY=0: every cluster drawn */
+static boolean structure_render_halo2_visibility_on(
+	void)
+{
+	char const *value = getenv("HALO_H2_ENGINE_VISIBILITY");
+
+	return !value || *value != '0';
+}
+
+/* K visibility_gather_clusters_and_instances: the found clusters with
+geometry go in the cluster list (a cluster's instances come with them) */
+static boolean structure_render_halo2_cluster_visible(
+	long cluster_index,
+	struct level_cluster_halo2 const *cluster)
+{
+	struct visibility_halo2_result const *visibility = visibility_halo2_camera_result();
+
+	if (!structure_render_halo2_visibility_on())
+		return TRUE;
+	return cluster->section.info.subpart_count > 0 && cluster_index < 512 &&
+		((visibility->cluster_bits[cluster_index >> 5] >> (cluster_index & 31)) & 1);
 }
 
 static boolean structure_render_halo2_flat(
@@ -198,8 +225,11 @@ static void structure_render_halo2_parts(
 		boolean lightmapped;
 		long part_index;
 
-		if (!cluster || !geometry_cache_halo2_block_acquire(&cluster->section.block) || !cluster->section.geometry)
+		if (!cluster || !structure_render_halo2_cluster_visible(cluster_index, cluster) ||
+			!geometry_cache_halo2_block_acquire(&cluster->section.block) || !cluster->section.geometry)
+		{
 			continue;
+		}
 		if (counted)
 			statistics->clusters_linked++;
 		geometry = xbox_pointer(cluster->section.geometry);

@@ -21,8 +21,9 @@ K/src/rendering/render_model_matrices.cpp
 (render_model_get_shown_sections @retail 0x3e420),
 K/src/maps/structure_cluster_portals.cpp (cluster_get_sky).
 
-Ours, for now: the sky is the first cluster's with one (K: the camera's
-cluster's); a model's blends are left out (the sky's sections have none).
+The sky is the camera's cluster's (K cluster_get_sky, with the cluster
+the camera's visibility query found). Ours, for now: a model's blends are
+left out (the sky's sections have none).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -328,26 +329,25 @@ long render_model_halo2_draw_with_nodes(
 	return parts_drawn;
 }
 
-/* K cluster_get_sky: a cluster's sky, else the scenario's first with its
-flag (ours: the first cluster that has one, for the camera's cluster) */
+/* K cluster_get_sky (structure_cluster_portals.cpp @retail 0x14b360): the
+camera's cluster's sky, else the scenario's first with its flag; none
+without a cluster */
 static struct sky_halo2 const *sky_halo2_current(
 	void)
 {
 	struct scenario_halo2 const *scenario = scenario_halo2_get();
 	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
+	struct level_cluster_halo2 const *cluster;
 	struct tag_reference_halo2 const *reference;
-	long sky_index = NONE;
-	long index;
+	long cluster_index = visibility_halo2_camera_result()->camera_cluster;
+	long sky_index;
 
-	if (!scenario || scenario->skies.count <= 0)
-		return NULL;
-	for (index = 0; bsp && index < bsp->clusters.count && sky_index == NONE; index++)
+	if (!scenario || scenario->skies.count <= 0 || !bsp || cluster_index == NONE ||
+		!(cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, cluster_index, struct level_cluster_halo2)))
 	{
-		struct level_cluster_halo2 const *cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, index, struct level_cluster_halo2);
-
-		if (cluster && cluster->sky_index != NONE)
-			sky_index = cluster->sky_index;
+		return NULL;
 	}
+	sky_index = cluster->sky_index;
 	if (sky_index == NONE && (scenario->flags & SCENARIO_HALO2_FIRST_SKY_IS_DEFAULT_FLAG))
 		sky_index = 0;
 	if (sky_index < 0 || sky_index >= scenario->skies.count ||

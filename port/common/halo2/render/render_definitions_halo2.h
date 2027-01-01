@@ -401,10 +401,29 @@ struct material_shader_reference_halo2
 HALO2_CHECK_SIZE(struct material_shader_reference_halo2, 0x20);
 HALO2_CHECK_OFFSET(struct material_shader_reference_halo2, shader_tag_index, 0xC);
 
+/* K s_structure_portal (structure_geometry.h): an opening between two
+clusters, its vertices around it */
+struct structure_portal_halo2
+{
+	short back_cluster_index;
+	short front_cluster_index;
+	long plane_index; /* in the collision BSP's planes */
+	real center[3];
+	real radius;
+	long flags;
+	struct tag_block_halo2 vertices; /* 3 reals each */
+};
+HALO2_CHECK_SIZE(struct structure_portal_halo2, 0x24);
+HALO2_CHECK_OFFSET(struct structure_portal_halo2, flags, 0x18);
+
 /* K s_structure_bsp_tag (the renderer's fields so far) */
 struct structure_bsp_render_halo2
 {
-	unsigned char unknown00[0x9C];
+	unsigned char unknown00[0x14];
+	struct tag_block_halo2 collision_bsp; /* one collision_bsp_halo2 (K bsp) */
+	unsigned char unknown1c[0x5C - 0x1C];
+	struct tag_block_halo2 portals; /* structure_portal_halo2 */
+	unsigned char unknown64[0x9C - 0x64];
 	struct tag_block_halo2 clusters; /* level_cluster_halo2 */
 	struct tag_block_halo2 materials; /* material_shader_reference_halo2 */
 	struct tag_block_halo2 sky_clusters;
@@ -413,6 +432,8 @@ struct structure_bsp_render_halo2
 	struct tag_block_halo2 instance_definitions;
 	struct tag_block_halo2 instances;
 };
+HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, collision_bsp, 0x14);
+HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, portals, 0x5C);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, clusters, 0x9C);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, materials, 0xA4);
 HALO2_CHECK_OFFSET(struct structure_bsp_render_halo2, instance_definitions, 0x138);

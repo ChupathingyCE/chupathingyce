@@ -13,7 +13,9 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `bitmaps_halo2.c` | a bitmap's pixels read, and the device's texture header built over them | K/src/rendering/texture_cache_bitmaps.cpp, texture_creation.cpp, bitmap_layout.cpp |
 | `shaders_halo2.c` | a material's pass for a stage, its fixed values and textures, and the vertex program with its streams | K/src/rendering/render_device.cpp, shader_pass_parameters.cpp, render_filters_and_visibility.cpp |
 | `vertex_layouts_halo2.inc` | the stream layout table | K/src/rendering/render_device.cpp g_vertex_stream_descriptor_table |
-| `structure_render_halo2.c` | the structure's clusters drawn | K/src/rendering/render_queue.cpp |
+| `structure_render_halo2.c` | the structure's clusters drawn (those the camera's query found) | K/src/rendering/render_queue.cpp |
+| `visibility_halo2.c` | the camera's cluster and the clusters it sees through the portals | K/src/rendering/visibility_query.cpp, K/src/cameras/camera_observer_motion.cpp, K/src/base/math/polygon2d_geometry.cpp, polygon_clip_and_projection.cpp |
+| `render_model_halo2.c` | a render model drawn without an object (the sky) | K/src/rendering/render_device.cpp, render_lights_shadows_sky.cpp, K/src/objects/render_model_nodes_and_permutations.cpp |
 
 Kirk's game code is the only source. Each file cites the functions it comes from.
 
@@ -31,11 +33,12 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 
 - The lightmaps. They are palette bitmaps on stage 3.
 - The passes after the lightmap stage.
-- Visibility (portals).
-- Sky, objects and transparents.
+- The view volumes a portal search builds (K frustum_build_from_camera), so a found cluster's parts aren't tested against them, and the machines' doors.
+- Objects and transparents.
 - The page cache. Kirk's geometry and texture caches use the one in source/cache/page_cache_halo2.c.
 
 ## Tests
 
-- `tools/test_halo2_render.py` checks the layout table and every Xbox map's bitmaps: each bitmap's format, where its pixels are and its size.
+- `tools/test_halo2_render.py` checks the layout table and every Xbox map's bitmaps: each bitmap's format, where its pixels are and its size. It also checks the camera's visibility: from fixed cameras on Lockout and Ascension, the game's headless query (`HALO_H2_ENGINE_VISIBILITY_CAMERAS=<file>;<file>`) finds the same clusters as `tools/halo2_visibility_reference.py`, a separate walk of the portals in Python.
+- `HALO_H2_ENGINE_VISIBILITY=0` draws every cluster, to compare.
 - The frame itself is checked against today's Halo 2 mode from the same camera: the Ark vs Native pairs.
