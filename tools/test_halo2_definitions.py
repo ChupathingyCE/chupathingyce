@@ -13,7 +13,7 @@ each of the twelve multiplayer maps the Xbox shipped with is loaded into
 the window and every tag of these groups is read through tag_get with the
 new records:
 - globals (matg), scenario (scnr), object (obje: every object tag), item,
-  unit, biped, weapon, physics model (phmo), and each structure's collision
+  unit, biped, vehicle (vehi), weapon, physics model (phmo), and each structure's collision
   BSP (sbsp +0x14);
 - each tag is at least its record's size;
 - every block in them, and in the records they lead to, lies wholly in the
@@ -22,7 +22,8 @@ new records:
 - known fields: the object type matches the tag's group, the scenario is a
   multiplayer map with the structures the reader found and players' starts,
   palettes name tags of their own group, a biped's stored cosine and sines
-  are those of its slope angles, a weapon's triggers and barrels name
+  are those of its slope angles, a vehicle's physics type, steering mode,
+  gears (reverse first, negative) and points are in range, a weapon's triggers and barrels name
   barrels and magazines it has, a physics model's bodies name shapes it
   has, and a collision BSP's surfaces, edges and vertices name each other
   in range.
@@ -242,7 +243,7 @@ static long object_type_of(unsigned long group)
 	return NONE;
 }
 
-static long globals_count, scenario_count, object_count, item_count, unit_count, biped_count, weapon_count,
+static long globals_count, scenario_count, object_count, item_count, unit_count, biped_count, vehicle_count, weapon_count,
 	physics_count, collision_count;
 
 static void check_globals(void)
@@ -556,6 +557,73 @@ static void check_biped(long tag_index)
 		struct physics_model_pill_halo2 const *pill = TAG_BLOCK_HALO2_GET(&physics->pill_shapes, 0, struct physics_model_pill_halo2);
 
 		CHECK("its pill", pill && pill->radius > 0.0f && close_to(pill->radius, physics->radius));
+	}
+}
+
+static void check_vehicle(long tag_index)
+{
+	struct vehicle_definition_halo2 *vehicle = tag_get(VEHICLE_DEFINITION_HALO2_GROUP_TAG, tag_index);
+	struct vehicle_physics_definition_halo2 const *physics;
+	long k;
+
+	current_tag = cache_files_halo2_tag_name(tag_index);
+	CHECK("a vehicle through tag_get", vehicle != NULL);
+	if (!vehicle)
+		return;
+	vehicle_count++;
+	physics = &vehicle->physics;
+	CHECK("its size", tag_size(tag_index) >= (long)sizeof(struct vehicle_definition_halo2));
+	CHECK("a vehicle's type", vehicle->object.object_type == _object_type_halo2_vehicle);
+	CHECK("its physics type", vehicle->type == _vehicle_halo2_differential_drive ||
+		vehicle->type == _vehicle_halo2_wheel_drive || vehicle->type == _vehicle_halo2_hover ||
+		vehicle->type == _vehicle_halo2_skating || vehicle->type == _vehicle_halo2_flight ||
+		vehicle->type == _vehicle_halo2_no_drive);
+	CHECK("its steering mode", vehicle->steering_mode == _vehicle_halo2_steer_toward_heading ||
+		vehicle->steering_mode == _vehicle_halo2_steer_direct);
+	CHECK("its speeds", vehicle->speed.maximum >= 0.0f && vehicle->speed.negative_limit >= 0.0f &&
+		vehicle->speed.acceleration >= 0.0f && vehicle->speed.deceleration >= 0.0f);
+	CHECK("its steering limits (upper first)", vehicle->steering_angles.lower >= vehicle->steering_angles.upper);
+	BLOCK("gears", &vehicle->gears, (long)sizeof(struct vehicle_gear_halo2));
+	BLOCK("hover points", &physics->hover_points, (long)sizeof(struct hover_point_definition_halo2));
+	BLOCK("friction points", &physics->friction_points, (long)sizeof(struct friction_point_definition_halo2));
+	BLOCK("contact geometry", &physics->geometry, VEHICLE_CONTACT_GEOMETRY_HALO2_ELEMENT_SIZE);
+	CHECK("its point counts", physics->hover_points.count <= VEHICLE_HALO2_HOVER_POINT_CAPACITY &&
+		physics->friction_points.count <= VEHICLE_HALO2_CONTACT_CAPACITY);
+	CHECK("wheels and tracks have gears", (vehicle->type != _vehicle_halo2_wheel_drive &&
+		vehicle->type != _vehicle_halo2_differential_drive) || (vehicle->gears.count > 0 && physics->friction_points.count > 0));
+	CHECK("skating has hover points", vehicle->type != _vehicle_halo2_skating || physics->hover_points.count > 0);
+	check_index("its suspension sound", vehicle->suspension_sound_index, 'snd!');
+	check_index("its engine wash", vehicle->engine_wash_effect_index, 'effe');
+	for (k = 0; k < vehicle->gears.count; k++)
+	{
+		struct vehicle_gear_halo2 const *gear = TAG_BLOCK_HALO2_GET(&vehicle->gears, k, struct vehicle_gear_halo2);
+
+		CHECK("a gear (reverse is negative)", gear && gear->gear_ratio != 0.0f && (k == 0 || gear->gear_ratio > 0.0f));
+	}
+	for (k = 0; k < physics->friction_points.count; k++)
+	{
+		struct friction_point_definition_halo2 const *point =
+			TAG_BLOCK_HALO2_GET(&physics->friction_points, k, struct friction_point_definition_halo2);
+
+		CHECK("a friction point", point && point->radius > 0.0f && point->mass_fraction >= 0.0f);
+	}
+	for (k = 0; k < physics->hover_points.count; k++)
+	{
+		struct hover_point_definition_halo2 const *point =
+			TAG_BLOCK_HALO2_GET(&physics->hover_points, k, struct hover_point_definition_halo2);
+
+		CHECK("a hover point", point && point->height > 0.0f && point->radius >= 0.0f);
+	}
+	for (k = 0; k < physics->geometry.count; k++)
+	{
+		struct vehicle_contact_geometry_halo2 const *geometry = tag_block_halo2_element(&physics->geometry, k,
+			VEHICLE_CONTACT_GEOMETRY_HALO2_ELEMENT_SIZE);
+
+		CHECK("a contact geometry", geometry && geometry->sphere_set_count >= 0 &&
+			geometry->sphere_set_count <= VEHICLE_CONTACT_GEOMETRY_HALO2_CHILDREN);
+		if (geometry && (geometry->flags & VEHICLE_CONTACT_GEOMETRY_HALO2_HAS_QUERY_BOUNDS))
+			CHECK("its query bounds", geometry->bounds.x.lower <= geometry->bounds.x.upper &&
+				geometry->bounds.z.lower <= geometry->bounds.z.upper);
 	}
 }
 
@@ -896,6 +964,8 @@ int main(int argc, char **argv)
 		check_unit(tag_index);
 	for (at = 0; (tag_index = cache_files_halo2_tag_iterator_next(&at, 'bipd')) != NONE;)
 		check_biped(tag_index);
+	for (at = 0; (tag_index = cache_files_halo2_tag_iterator_next(&at, VEHICLE_DEFINITION_HALO2_GROUP_TAG)) != NONE;)
+		check_vehicle(tag_index);
 	for (at = 0; (tag_index = cache_files_halo2_tag_iterator_next(&at, 'weap')) != NONE;)
 		check_weapon(tag_index);
 	for (at = 0; (tag_index = cache_files_halo2_tag_iterator_next(&at, PHYSICS_MODEL_HALO2_GROUP_TAG)) != NONE;)
@@ -906,9 +976,9 @@ int main(int argc, char **argv)
 	CHECK("disposed: no scenario", scenario_halo2_get() == NULL);
 	physical_memory_halo2_end_nested_heap();
 	physical_memory_halo2_release();
-	printf("definitions globals %ld scenario %ld objects %ld items %ld units %ld bipeds %ld weapons %ld physics %ld "
+	printf("definitions globals %ld scenario %ld objects %ld items %ld units %ld bipeds %ld vehicles %ld weapons %ld physics %ld "
 		"collision %ld blocks %ld fields %ld failures %d\n", globals_count, scenario_count, object_count, item_count,
-		unit_count, biped_count, weapon_count, physics_count, collision_count, checked_blocks, checked_fields, failures);
+		unit_count, biped_count, vehicle_count, weapon_count, physics_count, collision_count, checked_blocks, checked_fields, failures);
 	return failures ? 1 : 0;
 }
 """
@@ -982,6 +1052,6 @@ def test_definitions_on_a_map(binary, name):
     words = line.split()
     values = dict(zip(words[1::2], words[2::2]))
     assert values["globals"] == "1" and values["scenario"] == "1"
-    for group in ("objects", "items", "units", "bipeds", "weapons", "physics", "collision"):
+    for group in ("objects", "items", "units", "bipeds", "vehicles", "weapons", "physics", "collision"):
         assert int(values[group]) > 0, group
     assert values["failures"] == "0"

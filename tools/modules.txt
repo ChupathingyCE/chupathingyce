@@ -1340,6 +1340,7 @@ source/objects/object_lights.c                                      decomp      
 source/objects/object_shadows.c                                     decomp            game
 source/objects/object_types.c                                       decomp            game            console-hot-unit
 source/objects/objects.c                                            decomp            game            console-hot-unit
+source/objects/object_markers_halo2.c                               halo2/objects     game
 source/objects/objects_halo2.c                                      halo2/objects     game
 source/objects/placeholder_definitions.c                            decomp            game
 source/objects/scenery.c                                            decomp            game
@@ -1501,6 +1502,9 @@ source/units/biped_limp_noodle.c                                    decomp      
 source/units/bipeds.c                                               decomp            game
 source/units/bipeds_halo2.c                                         halo2/units       game
 source/units/unit_animation_halo2.c                                 halo2/units       game
+source/units/vehicle_seats_halo2.c                                   halo2/units       game
+source/units/vehicle_drive_halo2.c                                   halo2/units       game
+source/units/vehicles_halo2.c                                        halo2/units       game
 source/units/dialogue_definitions.c                                 decomp            game
 source/units/unit_definitions.c                                     decomp            game
 source/units/unit_dialogue.c                                        decomp            game

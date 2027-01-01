@@ -45,6 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
+#include "units/vehicles_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "ai/ai_halo2.h"
 #include "animations/animation_graph_halo2.h"
@@ -1261,6 +1262,7 @@ boolean main_halo2_run_from_environment(
 			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
 		if (tick == 1 && getenv("HALO_H2_ENGINE_TARGET"))
 			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
+		vehicle_halo2_seat_test_update(main_halo2_log);
 		main_halo2_game_tick();
 		if (networked)
 		{
@@ -1326,6 +1328,8 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log_items("end");
 	players_halo2_describe("end", main_halo2_log);
 	weapons_halo2_describe("end", main_halo2_log);
+	vehicles_halo2_describe("end", main_halo2_log);
+	vehicle_halo2_describe_riders("end", main_halo2_log);
 	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
