@@ -130,6 +130,7 @@ symbols in this file:
 #include "cache_files.h"
 #ifdef HALO_HALO2
 #include "cache_files_halo2.h"
+#include "physical_memory_map_halo2.h"
 #endif
 #include "physical_memory_map.h"
 #include "sound_cache.h"

@@ -1,0 +1,630 @@
+/*
+MAIN_HALO2.C
+
+Halo 2's program and main loop (main_halo2.h). Each function cites its
+original in Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit
+3768648, GPL-3.0-or-later).
+
+What the Xbox's program does that isn't here yet, in its place in the
+order, is said where it goes ("(comes with ...)"), so each system that
+comes over knows its slot.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "cseries.h"
+
+#ifdef HALO_HALO2
+
+#include "cseries_windows.h"
+#include "cache/physical_memory_map.h"
+#include "cache/physical_memory_map_halo2.h"
+#include "cache/cache_files_halo2.h"
+#include "saved games/game_state_halo2.h"
+#include "main/main_halo2.h"
+
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void platform_log(char const *format, ...);
+
+/* ---------- constants */
+
+/* (K's CHECK_SIZE/CHECK_OFFSET, the same in every build) */
+typedef char main_halo2_options_size_check[sizeof(struct main_halo2_game_options) == MAIN_HALO2_GAME_OPTIONS_SIZE ? 1 : -1];
+typedef char main_halo2_options_path_check[offsetof(struct main_halo2_game_options, map_path) == 0x1C ? 1 : -1];
+typedef char main_halo2_options_difficulty_check[offsetof(struct main_halo2_game_options, difficulty) == 0x12A ? 1 : -1];
+typedef char main_halo2_game_size_check[sizeof(struct main_halo2_current_game) == MAIN_HALO2_CURRENT_GAME_SIZE ? 1 : -1];
+typedef char main_halo2_game_mode_check[offsetof(struct main_halo2_current_game, options) == 8 ? 1 : -1];
+typedef char main_halo2_game_path_check[offsetof(struct main_halo2_current_game, options.map_path) == 0x24 ? 1 : -1];
+typedef char main_halo2_game_bsp_check[offsetof(struct main_halo2_current_game, options.starting_bsp_index) == 0x128 ? 1 : -1];
+typedef char main_halo2_game_running_check[offsetof(struct main_halo2_current_game, is_running) == 0x1120 ? 1 : -1];
+typedef char main_halo2_game_clusters_check[offsetof(struct main_halo2_current_game, visible_clusters) == 0x1138 ? 1 : -1];
+typedef char main_halo2_time_size_check[sizeof(struct main_halo2_game_time) == MAIN_HALO2_GAME_TIME_SIZE ? 1 : -1];
+
+enum
+{
+	/* K game_options_defaults.cpp */
+	MAIN_HALO2_REFRESHES_PER_GAME_TICK = 2,
+	MAIN_HALO2_DEFAULT_REFRESH_RATE = 60,
+	MAIN_HALO2_INITIAL_RANDOM_SEED = 0x78A8,
+	MAIN_HALO2_DIFFICULTY_NORMAL = 1,
+	MAIN_HALO2_DEFAULT_TICKS = 900,
+};
+
+/* the Xbox set's folder in the data folder (the map folder layout) */
+#define MAIN_HALO2_XBOX_MAPS_FOLDER "maps_halo2_xbox"
+
+/* ---------- globals */
+
+static struct
+{
+	boolean title_entered;
+	boolean program_initialized;
+	boolean subsystems_started;
+	boolean map_loaded;
+	boolean stage_begun;
+	char error[256];
+} main_halo2_globals;
+
+/* K g_current_game, g_game_time_globals */
+static struct main_halo2_current_game *main_halo2_game;
+static struct main_halo2_game_time *main_halo2_time;
+
+/* ---------- private code */
+
+static boolean main_halo2_fail(
+	char const *what)
+{
+	snprintf(main_halo2_globals.error, sizeof(main_halo2_globals.error), "%s", what);
+	return FALSE;
+}
+
+/* K game_state_allocate_storage's row: the storage is already there
+(game_start_subsystems takes it first) */
+static void main_halo2_game_state_initialize(
+	void)
+{
+	game_state_halo2_allocate_storage();
+}
+
+/* K game_state_map_begin (@retail, game_state_lifecycle.cpp): the header
+written for the map (the session options with the game options) */
+static void main_halo2_game_state_map_begin(
+	void)
+{
+	struct cache_file_halo2_header const *header = cache_files_halo2_header();
+	struct game_state_halo2_header *saved = game_state_halo2_header();
+
+	if (!saved || !header)
+		return;
+	memset(saved, 0, sizeof(*saved));
+	game_state_halo2_header_stamp(header->scenario_name, header->build_version, header->map_identifier);
+	memcpy(saved->options, &main_halo2_game->options, sizeof(saved->options));
+}
+
+/* K game_state_bsp_begin (game_state_lifecycle.cpp) */
+static void main_halo2_game_state_bsp_begin(
+	void)
+{
+	struct game_state_halo2_header *saved = game_state_halo2_header();
+
+	if (saved)
+		saved->loaded_level_part = cache_files_halo2_loaded_structure_index();
+}
+
+/* K game_time_globals_allocate (@retail 0x146550) */
+static void main_halo2_game_time_allocate(
+	void)
+{
+	main_halo2_time = game_state_halo2_reserve_block("game time", "game time", sizeof(struct main_halo2_game_time));
+	if (main_halo2_time)
+		memset(main_halo2_time, 0, sizeof(*main_halo2_time));
+}
+
+/* K game_time_globals_initialize (@retail 0x1465b0) */
+static void main_halo2_game_time_initialize(
+	void)
+{
+	short ticks = main_halo2_game->options.ticks_per_second;
+
+	memset(main_halo2_time, 0, sizeof(*main_halo2_time));
+	main_halo2_time->ticks_per_second = ticks;
+	main_halo2_time->seconds_per_tick = 1.0f / (float)ticks;
+	main_halo2_time->scale = 1.0f;
+	main_halo2_time->active = TRUE;
+}
+
+/* K game_time_stop (@retail 0x146610) */
+static void main_halo2_game_time_stop(
+	void)
+{
+	if (main_halo2_time && main_halo2_time->active)
+		main_halo2_time->active = FALSE;
+}
+
+/* K g_game_subsystem_callback_table (K/src/main/game_subsystem_callbacks.cpp):
+the Xbox's 68 rows in its order, named by each row's first function. The
+order fixes a saved game's layout (each row's initialize reserves its
+pieces of the game state), so a row stays where it is; an empty one waits
+for its system */
+static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_SUBSYSTEM_COUNT] =
+{
+	{ "transport_layer_create" },
+	{ "(empty)" },
+	{ "static_memory_pool" },
+	{ "random_initialize" },
+	{ "network_create_subsystems" },
+	{ "(empty)" },
+	{ "(empty)" },
+	{ "(empty)" },
+	{ "(empty)" },
+	{ "saved_game_storage_initialize" },
+	{ "input_gamepad_state_initialize" },
+	{ "bink_playback_register_memory_callbacks" },
+	{ "(empty)" },
+	{ "level_handle_tables_initialize" },
+	{ "visibility_allocate_queries" },
+	{ "player_betrayal_timers_initialize" },
+	{ "game_state_allocate_storage", main_halo2_game_state_initialize, game_state_halo2_release_storage,
+		main_halo2_game_state_map_begin, NULL, main_halo2_game_state_bsp_begin },
+	{ "game_time_globals_allocate", main_halo2_game_time_allocate, NULL,
+		main_halo2_game_time_initialize, main_halo2_game_time_stop },
+	{ "game_allegiance_globals_allocate" },
+	{ "players_allocate_state" },
+	{ "player_control_allocate_globals" },
+	{ "player_hint_state_initialize" },
+	{ "game_engine_state_allocate" },
+	{ "simulation_initialize" },
+	{ "level_wind" },
+	{ "physics_globals_initialize" },
+	{ "(empty)" },
+	{ "objects_system_create" },
+	{ "object_carrier_list_initialize" },
+	{ "object_interpolated_values_initialize" },
+	{ "kill_volumes_initialize" },
+	{ "render_device_initialize" },
+	{ "render_globals_setup" },
+	{ "(empty)" },
+	{ "breakable_surface_initialize" },
+	{ "camera_initialize" },
+	{ "camera_observer_initialize" },
+	{ "decals_allocate_pool" },
+	{ "(empty)" },
+	{ "contrails_pools_allocate" },
+	{ "effects_pools_allocate" },
+	{ "placement_visible_nodes" },
+	{ "physics_initialize_medium_masses" },
+	{ "sound_class_fades_initialize" },
+	{ "sound_system_initialize" },
+	{ "sound_permutation_history_initialize" },
+	{ "object_looping_sounds_initialize" },
+	{ "sound_effect_tracks_allocate" },
+	{ "rumble_allocate_player_states" },
+	{ "camera_effects_allocate" },
+	{ "window_manager_initialize" },
+	{ "interface_start_parts" },
+	{ "(empty)" },
+	{ "cutscene_initialize" },
+	{ "hs_init" },
+	{ "recorded_animation_allocate_pool" },
+	{ "(empty)" },
+	{ "object_placement_allocate_globals" },
+	{ "ai_allocate_game_state" },
+	/* (the Xbox's Havok rows: Rukus's, through the physics seam) */
+	{ "physlib_allocate_simulation_resources" },
+	{ "players_relocate_after_bsp_load" },
+	{ "(empty)" },
+	{ "(empty)" },
+	{ "machine_portals_initialize" },
+	{ "interpolators_initialize" },
+	{ "(empty)" },
+	{ "checkpoint_sequence_allocate" },
+	{ "(empty)" },
+};
+
+/* K game_start_subsystems (@retail 0x137c20): the storage, the game's
+globals first in it, then the rows in order */
+static boolean main_halo2_start_subsystems(
+	void)
+{
+	long i;
+
+	if (!game_state_halo2_allocate_storage())
+		return main_halo2_fail("the game state has no room in Halo 2's memory");
+	main_halo2_game = game_state_halo2_reserve_block("current game", "globals", sizeof(struct main_halo2_current_game));
+	if (!main_halo2_game)
+		return main_halo2_fail("the game state has no room for the game's globals");
+	memset(main_halo2_game, 0, sizeof(*main_halo2_game));
+	main_halo2_game->active_bsp_index = NONE;
+	for (i = 0; i < MAIN_HALO2_SUBSYSTEM_COUNT; i++)
+	{
+		if (main_halo2_subsystem_table[i].initialize)
+			main_halo2_subsystem_table[i].initialize();
+	}
+	main_halo2_globals.subsystems_started = TRUE;
+	return TRUE;
+}
+
+/* K game_dispose_subsystems (main_run_and_shut_down.cpp): the rows in
+reverse */
+static void main_halo2_dispose_subsystems(
+	void)
+{
+	long i;
+
+	if (!main_halo2_globals.subsystems_started)
+		return;
+	for (i = MAIN_HALO2_SUBSYSTEM_COUNT - 1; i >= 0; i--)
+	{
+		if (main_halo2_subsystem_table[i].dispose)
+			main_halo2_subsystem_table[i].dispose();
+	}
+	main_halo2_game = NULL;
+	main_halo2_time = NULL;
+	main_halo2_globals.subsystems_started = FALSE;
+}
+
+/* K game_map_begin (@retail 0x137ca0), with K game_options_apply
+(@retail 0x137dd0): the options copied in, the rows' map_begin in order.
+(The variant check and the random seed come with their systems) */
+static void main_halo2_game_map_begin(
+	struct main_halo2_game_options const *options)
+{
+	long i;
+
+	main_halo2_game->is_initializing_map = TRUE;
+	main_halo2_game->options = *options;
+	main_halo2_game->options.unused_option_flag = FALSE;
+	main_halo2_game->is_reverting = FALSE;
+	main_halo2_game->finish_countdown_started = FALSE;
+	main_halo2_game->focus_type = 0;
+	main_halo2_game->active_ragdoll_count = 0;
+	for (i = 0; i < MAIN_HALO2_SUBSYSTEM_COUNT; i++)
+	{
+		if (main_halo2_subsystem_table[i].map_begin)
+			main_halo2_subsystem_table[i].map_begin();
+	}
+	main_halo2_game->is_initializing_map = FALSE;
+	main_halo2_game->map_active = TRUE;
+}
+
+/* K game_map_end (@retail 0x137d00) */
+static void main_halo2_game_map_end(
+	void)
+{
+	long i;
+
+	main_halo2_game->is_running = FALSE;
+	for (i = MAIN_HALO2_SUBSYSTEM_COUNT - 1; i >= 0; i--)
+	{
+		if (main_halo2_subsystem_table[i].map_end)
+			main_halo2_subsystem_table[i].map_end();
+	}
+	main_halo2_game->map_active = FALSE;
+}
+
+/* K game_bsp_begin (@retail 0x137d40) */
+static void main_halo2_game_bsp_begin(
+	void)
+{
+	long i;
+
+	memset(main_halo2_game->visible_clusters, 0, sizeof(main_halo2_game->visible_clusters));
+	memset(main_halo2_game->locally_visible_clusters, 0, sizeof(main_halo2_game->locally_visible_clusters));
+	memset(main_halo2_game->active_clusters, 0, sizeof(main_halo2_game->active_clusters));
+	main_halo2_game->active_bsp_index = cache_files_halo2_loaded_structure_index();
+	for (i = 0; i < MAIN_HALO2_SUBSYSTEM_COUNT; i++)
+	{
+		if (main_halo2_subsystem_table[i].bsp_begin)
+			main_halo2_subsystem_table[i].bsp_begin();
+	}
+}
+
+/* K game_bsp_end (@retail 0x137da0) */
+static void main_halo2_game_bsp_end(
+	void)
+{
+	long i;
+
+	for (i = MAIN_HALO2_SUBSYSTEM_COUNT - 1; i >= 0; i--)
+	{
+		if (main_halo2_subsystem_table[i].bsp_end)
+			main_halo2_subsystem_table[i].bsp_end();
+	}
+	main_halo2_game->active_bsp_index = NONE;
+}
+
+/* K structure_change (scenario_structure_change.cpp), the parts that
+exist: the section left, the new one loaded, its start told. NONE leaves
+the current one */
+static boolean main_halo2_structure_change(
+	short structure_index)
+{
+	long i;
+
+	if (main_halo2_game->active_bsp_index != NONE)
+	{
+		for (i = 0; i < MAIN_HALO2_SUBSYSTEM_COUNT; i++)
+		{
+			if (main_halo2_subsystem_table[i].before_bsp_change)
+				main_halo2_subsystem_table[i].before_bsp_change(structure_index);
+		}
+		main_halo2_game_bsp_end();
+		cache_files_halo2_unload_structure_bsp();
+	}
+	if (structure_index == NONE)
+		return TRUE;
+	if (!cache_files_halo2_load_structure_bsp(structure_index))
+		return main_halo2_fail("the starting section of the level doesn't load");
+	main_halo2_game_bsp_begin();
+	return TRUE;
+}
+
+/* (the headless run's lines, in the game's log) */
+static void main_halo2_log(
+	char const *format,
+	...)
+{
+	char line[512];
+	va_list arguments;
+
+	va_start(arguments, format);
+	vsnprintf(line, sizeof(line), format, arguments);
+	va_end(arguments);
+	platform_log("%s", line);
+}
+
+/* ---------- public code */
+
+/* the title switch (ours: the Xbox runs one title per boot) */
+boolean main_halo2_title_enter(
+	void)
+{
+	if (main_halo2_globals.title_entered)
+		return TRUE;
+	physical_memory_free();
+	if (!physical_memory_halo2_reserve())
+	{
+		physical_memory_allocate();
+		return main_halo2_fail("Halo 2's memory range (0x80061000 up) can't be reserved");
+	}
+	main_halo2_globals.title_entered = TRUE;
+	return TRUE;
+}
+
+void main_halo2_title_leave(
+	void)
+{
+	if (!main_halo2_globals.title_entered)
+		return;
+	main_halo2_map_unload();
+	main_halo2_program_dispose();
+	physical_memory_halo2_release();
+	physical_memory_allocate();
+	main_halo2_globals.title_entered = FALSE;
+}
+
+/* K program_initialize (@retail 0x12000), after program_run's first
+stage (physical_memory_halo2_reserve). The rows the Xbox runs before the
+game state: (comes with the fonts: fonts_initialize), (comes with the
+map cache's copies: cache_files_reset_and_open; ours read in place),
+(comes with the animation graphs: animation_cache_initialize, virtual
+memory, not the stages). After it: (render_device_initialize,
+input_open_devices, sound_system_initialize: with the renderer, input and
+sound slices) */
+boolean main_halo2_program_initialize(
+	void)
+{
+	if (main_halo2_globals.program_initialized)
+		return TRUE;
+	if (!physical_memory_halo2_reserved())
+		return main_halo2_fail("Halo 2's memory isn't reserved");
+	if (!game_state_halo2_allocate_storage())
+		return main_halo2_fail("the game state has no room in Halo 2's memory");
+	/* K main_run_and_shut_down.cpp: the subsystems start before the loop */
+	if (!main_halo2_start_subsystems())
+		return FALSE;
+	main_halo2_globals.program_initialized = TRUE;
+	return TRUE;
+}
+
+void main_halo2_program_dispose(
+	void)
+{
+	if (!main_halo2_globals.program_initialized)
+		return;
+	main_halo2_dispose_subsystems();
+	main_halo2_globals.program_initialized = FALSE;
+}
+
+/* K game_options_set_defaults (@retail 0x138110): the tick rate half the
+display's refresh (30 at 60 Hz, 25 at 50 Hz). (The game's id comes from
+the transport's random bytes with the network) */
+void main_halo2_game_options_set_defaults(
+	struct main_halo2_game_options *options,
+	long refresh_rate)
+{
+	memset(options, 0, sizeof(*options));
+	options->game_mode = _main_halo2_game_mode_campaign_level;
+	options->simulation_mode = _main_halo2_simulation_local;
+	if (refresh_rate <= 0)
+		refresh_rate = MAIN_HALO2_DEFAULT_REFRESH_RATE;
+	options->difficulty = MAIN_HALO2_DIFFICULTY_NORMAL;
+	options->ticks_per_second = (short)(refresh_rate / MAIN_HALO2_REFRESHES_PER_GAME_TICK);
+	options->campaign_id = NONE;
+	options->map_id = NONE;
+	options->initial_random_state = MAIN_HALO2_INITIAL_RANDOM_SEED;
+}
+
+/* K main_load_from_options (map_resource_startup.cpp) and K
+main_start_loaded_map (@retail 0x18f000): the map's stage begun (K
+main_map_enter_loading_state @retail 0x18ec20), its tags loaded, the game
+begun on it and its starting section loaded. (Object placement, lights,
+players, the game engine and squads come with their systems) */
+boolean main_halo2_map_load(
+	struct main_halo2_game_options const *options,
+	char const *map_file)
+{
+	if (!main_halo2_globals.program_initialized)
+		return main_halo2_fail("Halo 2's program isn't started");
+	main_halo2_map_unload();
+	if (!physical_memory_halo2_begin_nested_heap())
+		return main_halo2_fail("Halo 2's memory has no stage left for the map");
+	main_halo2_globals.stage_begun = TRUE;
+	if (!cache_files_halo2_load_map(map_file))
+	{
+		snprintf(main_halo2_globals.error, sizeof(main_halo2_globals.error), "the map doesn't load: %s",
+			cache_files_halo2_error());
+		physical_memory_halo2_end_nested_heap();
+		main_halo2_globals.stage_begun = FALSE;
+		return FALSE;
+	}
+	main_halo2_globals.map_loaded = TRUE;
+	main_halo2_game_map_begin(options);
+	if (!main_halo2_structure_change(options->starting_bsp_index))
+	{
+		char reason[sizeof(main_halo2_globals.error)];
+
+		memcpy(reason, main_halo2_globals.error, sizeof(reason));
+		main_halo2_game_map_end();
+		main_halo2_map_unload();
+		memcpy(main_halo2_globals.error, reason, sizeof(reason));
+		return FALSE;
+	}
+	main_halo2_game->is_running = TRUE;
+	return TRUE;
+}
+
+/* K main_unload_current_map (@retail 0x18eb80): the section left, the game
+ended, the map disposed and its stage given back with everything in it */
+void main_halo2_map_unload(
+	void)
+{
+	if (main_halo2_game && main_halo2_game->is_running)
+	{
+		main_halo2_structure_change(NONE);
+		main_halo2_game_map_end();
+	}
+	if (main_halo2_globals.map_loaded)
+		cache_files_halo2_dispose_map();
+	main_halo2_globals.map_loaded = FALSE;
+	if (main_halo2_globals.stage_begun)
+		physical_memory_halo2_end_nested_heap();
+	main_halo2_globals.stage_begun = FALSE;
+}
+
+/* K game_loop_tick (@retail 0x137fe0): a local game's update always runs.
+(The simulation's update, and K game_loop_tick_update's systems in its
+order: players, the seed, AI, recorded animation, sound cooldowns, the
+game engine, results, scripts, clusters, objects, physics, impacts,
+effects, lights, rounds, countdowns, checkpoints, cutscenes, the animation
+cache, betrayal, first person, camera effects, the HUD, resource waits,
+the scripted camera: each with its system) */
+void main_halo2_game_tick(
+	void)
+{
+	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
+		return;
+	main_halo2_time->game_time++;
+}
+
+struct main_halo2_current_game *main_halo2_current_game(
+	void)
+{
+	return main_halo2_game;
+}
+
+struct main_halo2_game_time *main_halo2_game_time(
+	void)
+{
+	return main_halo2_time;
+}
+
+struct main_halo2_subsystem const *main_halo2_subsystems(
+	void)
+{
+	return main_halo2_subsystem_table;
+}
+
+char const *main_halo2_error(
+	void)
+{
+	return main_halo2_globals.error;
+}
+
+/* (ours) the native engine headless, from the program's start */
+boolean main_halo2_run_from_environment(
+	int *result)
+{
+	char const *map_name = getenv("HALO_H2_ENGINE");
+	char map_file[MAIN_HALO2_MAP_PATH_SIZE];
+	char const *ticks_text = getenv("HALO_H2_ENGINE_TICKS");
+	long ticks = ticks_text && *ticks_text ? strtol(ticks_text, NULL, 10) : MAIN_HALO2_DEFAULT_TICKS;
+	struct main_halo2_game_options options;
+	struct cache_file_halo2_header const *header;
+	long tick;
+
+	if (!map_name || !*map_name)
+		return FALSE;
+	*result = 1;
+	/* (a map's name: the Xbox set's, in the data folder's
+	maps_halo2_xbox, as the map folders are laid out; or an Xbox path, d:\...) */
+	if (strchr(map_name, '\\'))
+		snprintf(map_file, sizeof(map_file), "%s", map_name);
+	else
+		snprintf(map_file, sizeof(map_file), "d:\\%s\\%s.map", MAIN_HALO2_XBOX_MAPS_FOLDER, map_name);
+	main_halo2_log("halo2 engine: %s, %ld ticks", map_file, ticks);
+	if (!main_halo2_title_enter() || !main_halo2_program_initialize())
+	{
+		main_halo2_log("halo2 engine: FAILED: %s", main_halo2_error());
+		main_halo2_title_leave();
+		return TRUE;
+	}
+	main_halo2_log("halo2 engine: game state at %08x, the game's globals at %08x, checksum %08lx",
+		xbox_address(game_state_halo2_base()), xbox_address(main_halo2_game), (unsigned long)game_state_halo2_checksum());
+	main_halo2_game_options_set_defaults(&options, MAIN_HALO2_DEFAULT_REFRESH_RATE);
+	strncpy(options.map_path, map_file, sizeof(options.map_path) - 1);
+	/* (the mode from the map's type, K e_map_type, as the Xbox's menus pick
+	it: a multiplayer map plays multiplayer, a menu map the menu) */
+	{
+		FILE *file = fopen(map_file, "rb");
+		short type = NONE;
+
+		if (file)
+		{
+			if (fseek(file, offsetof(struct cache_file_halo2_header, type), SEEK_SET) || fread(&type, sizeof(type), 1, file) != 1)
+				type = NONE;
+			fclose(file);
+		}
+		if (type == 1)
+			options.game_mode = _main_halo2_game_mode_multiplayer;
+		else if (type == 2)
+			options.game_mode = _main_halo2_game_mode_main_menu;
+	}
+	if (!main_halo2_map_load(&options, map_file))
+	{
+		main_halo2_log("halo2 engine: FAILED: %s", main_halo2_error());
+		main_halo2_title_leave();
+		return TRUE;
+	}
+	header = cache_files_halo2_header();
+	main_halo2_log("halo2 engine: %s loaded (%s), mode %ld, %ld tags, section %d of %ld, tags at %08x", header->name,
+		header->scenario_name, main_halo2_game->options.game_mode, cache_files_halo2_tag_count(), (int)main_halo2_game->active_bsp_index,
+		cache_files_halo2_structure_count(), (unsigned int)CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS);
+	for (tick = 0; tick < ticks; tick++)
+		main_halo2_game_tick();
+	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
+		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
+	*result = main_halo2_time->game_time == ticks ? 0 : 1;
+	main_halo2_title_leave();
+	main_halo2_log("halo2 engine: done, Halo 1's memory taken again");
+	return TRUE;
+}
+
+#endif

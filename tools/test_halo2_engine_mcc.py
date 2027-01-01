@@ -84,12 +84,14 @@ CSERIES_WINDOWS = r"""
 #define PAGE_READWRITE 0x04
 void *XPhysicalAlloc(unsigned int size, unsigned int physical_address, unsigned int alignment, unsigned int protect);
 void XPhysicalFree(void *address);
+void XPhysicalProtect(void *address, unsigned int size, unsigned int protect);
 """
 
 HARNESS = r"""
 #include "cseries.h"
 #include "cseries_windows.h"
 #include "cache/cache_files_halo2.h"
+#include "cache/physical_memory_map_halo2.h"
 #include "h2_tags.h"
 #include "halo2_mcc.h"
 #include <sys/mman.h>
@@ -145,6 +147,7 @@ void XPhysicalFree(void *address)
 		}
 	}
 }
+void XPhysicalProtect(void *address, unsigned int size, unsigned int protect) { (void)address; (void)size; (void)protect; }
 static long reserved_blocks;
 void *halo2_mcc_memory_reserve(unsigned int address, unsigned int size)
 {
@@ -360,13 +363,20 @@ int main(int argc, char **argv)
 		return 4;
 	}
 	table = h2_tags_table(tags);
+	/* (Halo 2 runs: its memory reserved, and the map's stage begun, as
+	K program_run and main_map_resources do) */
+	if (!physical_memory_halo2_reserve() || !physical_memory_halo2_begin_nested_heap())
+	{
+		printf("Halo 2's memory can't be reserved\n");
+		return 6;
+	}
 	if (!cache_files_halo2_load_map(path))
 	{
 		printf("the window reader can't load it: %s\n", cache_files_halo2_error());
 		return 5;
 	}
 	halo2_mcc_placement(&placement);
-	CHECK("active", halo2_engine_active());
+	CHECK("active", halo2_engine_active() && cache_files_halo2_loaded());
 	CHECK("the map's tags from 0x03200000", placement.first[0] > 0x03200000UL && placement.end[0] < 0x04000000UL);
 	CHECK("shared.map's tags low", placement.first[1] >= 0x10000UL && placement.end[1] <= placement.first[0]);
 	CHECK("the slice at tag memory", placement.slice_address == 0x80061000UL);
@@ -589,7 +599,10 @@ int main(int argc, char **argv)
 		h2_tags_close(xbox);
 	}
 	cache_files_halo2_dispose_map();
-	CHECK("disposed", !halo2_engine_active() && reserved_blocks == 0);
+	physical_memory_halo2_end_nested_heap();
+	CHECK("disposed", !cache_files_halo2_loaded() && halo2_engine_active() && reserved_blocks == 0);
+	physical_memory_halo2_release();
+	CHECK("released", !halo2_engine_active());
 	printf("window tags %ld with_data %ld equal %ld in_shared %ld normalized %ld copy_words %ld copy_equal %ld "
 		"element_words %ld element_equal %ld weapons %ld objects %ld structures %ld collision %ld "
 		"xbox_tags %ld xbox_found %ld xbox_words %ld xbox_equal %ld xbox_counts %ld xbox_counts_equal %ld "
@@ -626,14 +639,14 @@ def binary(tmp_path_factory):
         for path in sorted(folder.iterdir()):
             if path.suffix in (".c", ".h", ".inc"):
                 rewrite(path, copy / path.relative_to(ROOT))
-    for name in ("cache_files_halo2.c", "cache_files_halo2.h"):
+    for name in ("cache_files_halo2.c", "cache_files_halo2.h", "physical_memory_map_halo2.c", "physical_memory_map_halo2.h"):
         rewrite(CACHE / name, copy / "source/cache" / name)
     (copy / "port/third_party").symlink_to(ROOT / "port/third_party", target_is_directory=True)
     (directory / "cseries.h").write_text(CSERIES)
     (directory / "cseries_windows.h").write_text(CSERIES_WINDOWS)
     harness = copy / "harness.c"
     rewrite(Path("/dev/stdin"), harness, HARNESS)
-    sources = [harness, copy / "source/cache/cache_files_halo2.c", copy / "port/linux/game/halo2/h2_tags.c",
+    sources = [harness, copy / "source/cache/cache_files_halo2.c", copy / "source/cache/physical_memory_map_halo2.c", copy / "port/linux/game/halo2/h2_tags.c",
                copy / "port/common/native/game/native_tags.c", copy / "port/common/native/game/native_pages.c",
                copy / "port/common/halo2/mcc/halo2_mcc_map.c", copy / "port/common/halo2/mcc/halo2_mcc_layouts.c",
                *sorted(ZLIB.glob("*.c"))]

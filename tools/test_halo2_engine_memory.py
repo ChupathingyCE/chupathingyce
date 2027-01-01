@@ -1,0 +1,212 @@
+"""Halo 2's physical memory and game state (source/cache/physical_memory_map_halo2.c,
+source/saved games/game_state_halo2.c; docs/halo2-engine.md).
+
+The two units and the checksum they use (source/memory/crc.c) are compiled
+as the 64-bit builds compile them (tools/lp64_rewrite.py), with stand-ins for
+the game's headers and the platform's window (a 4 GB range reserved, Xbox
+address X at its base + X). Needs no maps. It checks:
+- the stages start as the Xbox's program does (K physical_memory_reserve_game_range,
+  program_run): 0x61000 to 0x3145000, the first stage begun inside the root;
+- the game state lands at the Xbox's address, the top of the range less its
+  0x3FE000 bytes (0x82D47000), its header and allocator first, and the
+  checksum of their sizes is the CRC-32 the Xbox's is (from -1, not inverted);
+- a map stage takes its tags from its bottom at 0x80061000, and leaving the
+  stage gives it back;
+- a checkpoint copied out and back restores the state byte for byte; one
+  with another checksum or base address is refused;
+- the stages refuse what doesn't fit (no room, a sixth stage)."""
+import shutil
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+UNITS = ["source/cache/physical_memory_map_halo2.c", "source/cache/physical_memory_map_halo2.h",
+         "source/saved games/game_state_halo2.c", "source/saved games/game_state_halo2.h",
+         "source/memory/crc.c", "source/memory/crc.h"]
+
+CSERIES = r"""
+#ifndef STAND_IN_CSERIES
+#define STAND_IN_CSERIES
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef unsigned char boolean;
+typedef unsigned char byte;
+#define TRUE 1
+#define FALSE 0
+#define NONE -1
+#define match_assert(file, line, condition) ((void)0)
+extern unsigned long long test_window_base;
+#define XPTR(type) unsigned int
+#define XBOX_NULL 0
+static __inline__ void *xbox_pointer(unsigned int address)
+{
+	return address ? (void *)(test_window_base + address) : (void *)0;
+}
+static __inline__ unsigned int xbox_address(void const *pointer)
+{
+	return pointer ? (unsigned int)((unsigned long long)pointer - test_window_base) : 0;
+}
+#endif
+"""
+
+CSERIES_WINDOWS = r"""
+#define PAGE_READWRITE 0x04
+void *XPhysicalAlloc(unsigned int size, unsigned int physical_address, unsigned int alignment, unsigned int protect);
+void XPhysicalFree(void *address);
+void XPhysicalProtect(void *address, unsigned int size, unsigned int protect);
+"""
+
+HARNESS = r"""
+#include "cseries.h"
+#include "cseries_windows.h"
+#include "cache/physical_memory_map_halo2.h"
+#include "saved games/game_state_halo2.h"
+#include <sys/mman.h>
+#include <unistd.h>
+
+unsigned long long test_window_base;
+static void *taken;
+static unsigned long taken_size;
+
+void *XPhysicalAlloc(unsigned int size, unsigned int physical_address, unsigned int alignment, unsigned int protect)
+{
+	unsigned long long page = (unsigned long long)getpagesize();
+	void *at = (void *)(test_window_base + 0x80000000ULL + physical_address);
+	unsigned long long first = (unsigned long long)at & ~(page - 1);
+	unsigned long long end = ((unsigned long long)at + size + page - 1) & ~(page - 1);
+
+	(void)alignment; (void)protect;
+	if (taken || mmap((void *)first, end - first, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) !=
+		(void *)first)
+	{
+		return NULL;
+	}
+	taken = at;
+	taken_size = size;
+	return at;
+}
+void XPhysicalFree(void *address)
+{
+	if (address == taken)
+		taken = NULL;
+}
+void XPhysicalProtect(void *address, unsigned int size, unsigned int protect) { (void)address; (void)size; (void)protect; }
+
+static int failures;
+#define CHECK(what, ok) do { if (!(ok)) { failures++; printf("FAIL %s\n", what); } } while (0)
+
+int main(void)
+{
+	struct physical_memory_halo2_globals const *stages = physical_memory_halo2_globals();
+	static unsigned char saved[GAME_STATE_HALO2_SIZE];
+	unsigned char *base, *block, *video, *tags;
+	long k;
+	void *reserved = mmap(NULL, 0x100000000ULL, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
+	test_window_base = (unsigned long long)reserved;
+	CHECK("not yet", !halo2_engine_active());
+	CHECK("reserve", physical_memory_halo2_reserve());
+	CHECK("active", halo2_engine_active());
+	CHECK("root stage", stages->stage_bottoms[0] == 0x61000 && stages->stage_tops[0] == 0x3145000 &&
+		stages->base_address == 0x61000 && stages->memory_limit == 0x3145000);
+	CHECK("first stage", stages->heap_depth == 1 && stages->stage_bottoms[1] == 0x61000 && stages->stage_tops[1] == 0x3145000);
+
+	CHECK("game state", game_state_halo2_allocate_storage());
+	base = game_state_halo2_base();
+	printf("game state at %08x\n", xbox_address(base));
+	CHECK("its address", xbox_address(base) == 0x82D47000U);
+	CHECK("the stage's top", stages->stage_tops[1] == 0x2D47000);
+	CHECK("its header first", (void *)game_state_halo2_header() == (void *)base);
+	CHECK("header and allocator", game_state_halo2_cpu_used() == 0x1288 + 4);
+	CHECK("retail's allocator table", game_state_halo2_allocator_word() == 0x453498 &&
+		*(unsigned int *)(base + 0x1288) == 0x453498);
+	printf("checksum %08lx\n", (unsigned long)game_state_halo2_checksum());
+
+	block = game_state_halo2_reserve_block("test", "block", 6);
+	CHECK("a block after them", block == base + 0x128C && game_state_halo2_cpu_used() == 0x128C + 8);
+	video = game_state_halo2_gpu_reserve_block("test", "video", 0x100);
+	CHECK("video from the top", video == base + GAME_STATE_HALO2_SIZE - 0x100);
+	block = game_state_halo2_malloc_aligned("test", "aligned", 0x40, 8);
+	CHECK("aligned", !(xbox_address(block) & 0xFF));
+	CHECK("too big", !game_state_halo2_reserve_block("test", "huge", GAME_STATE_HALO2_CPU_SIZE));
+
+	/* a checkpoint out and back */
+	game_state_halo2_header_stamp("scenarios\\multi\\lockout\\lockout", "11081.07.04.30.0934.main", 0x1234);
+	for (k = 0; k < 0x1000; k++)
+		base[0x2000 + k] = (unsigned char)k;
+	game_state_halo2_copy_out(saved);
+	memset(base + 0x2000, 0xEE, 0x1000);
+	CHECK("copy in", game_state_halo2_copy_in(saved));
+	CHECK("restored", !memcmp(base, saved, GAME_STATE_HALO2_SIZE));
+	*(unsigned int *)(saved + 0x1288) = 0x12345678;
+	CHECK("copy in, another allocator word", game_state_halo2_copy_in(saved));
+	CHECK("the word set again", game_state_halo2_allocator_word() == 0x453498);
+	*(unsigned int *)(saved + 0x1288) = 0x453498;
+	((struct game_state_halo2_header *)saved)->checksum ^= 1;
+	CHECK("another checksum refused", !game_state_halo2_copy_in(saved));
+	((struct game_state_halo2_header *)saved)->checksum ^= 1;
+	((struct game_state_halo2_header *)saved)->base_address += 0x1000;
+	CHECK("another base refused", !game_state_halo2_copy_in(saved));
+
+	/* a map's stage: tags from its bottom, given back on leaving it */
+	CHECK("map stage", physical_memory_halo2_begin_nested_heap());
+	tags = physical_memory_halo2_malloc_low(0x1A00000, PAGE_READWRITE);
+	CHECK("tags at 0x80061000", xbox_address(tags) == 0x80061000U);
+	CHECK("caches from the top", xbox_address(physical_memory_halo2_malloc_fixed(0x100000, PAGE_READWRITE)) == 0x82C47000U);
+	CHECK("no room", !physical_memory_halo2_malloc_fixed(0x10000000, PAGE_READWRITE));
+	physical_memory_halo2_end_nested_heap();
+	CHECK("given back", stages->heap_depth == 1 && stages->stage_bottoms[1] == 0x61000 && stages->stage_tops[1] == 0x2D47000);
+	CHECK("stage 2", physical_memory_halo2_begin_nested_heap());
+	CHECK("stage 3", physical_memory_halo2_begin_nested_heap());
+	CHECK("stage 4", physical_memory_halo2_begin_nested_heap());
+	CHECK("no sixth", !physical_memory_halo2_begin_nested_heap());
+
+	game_state_halo2_release_storage();
+	physical_memory_halo2_release();
+	CHECK("released", !halo2_engine_active() && !game_state_halo2_initialized());
+	printf("memory failures %d\n", failures);
+	return failures ? 1 : 0;
+}
+"""
+
+
+def rewrite(source, out, text=None):
+    out.parent.mkdir(parents=True, exist_ok=True)
+    command = [sys.executable, str(ROOT / "tools/lp64_rewrite.py"), "--output", str(out), str(source)]
+    subprocess.run(command, input=text, text=True, check=True)
+
+
+@pytest.fixture(scope="module")
+def binary(tmp_path_factory):
+    cc = shutil.which("clang") or shutil.which("cc")
+    if not cc:
+        pytest.skip("no C compiler")
+    directory = tmp_path_factory.mktemp("halo2_engine_memory")
+    copy = directory / "lp64"
+    for unit in UNITS:
+        rewrite(ROOT / unit, copy / unit)
+    (directory / "cseries.h").write_text(CSERIES)
+    (directory / "cseries_windows.h").write_text(CSERIES_WINDOWS)
+    harness = copy / "harness.c"
+    rewrite("/dev/stdin", harness, HARNESS)
+    sources = [harness, *(copy / unit for unit in UNITS if unit.endswith(".c"))]
+    out = directory / "harness"
+    subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DHALO_HALO2", "-DHALO_64BIT", "-I", str(directory),
+                    "-I", str(copy / "source"), "-o", str(out), *(str(s) for s in sources)], check=True)
+    return out
+
+
+def test_memory(binary):
+    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
+    # (the Xbox's checksum of the header's and the allocator's sizes: CRC-32
+    # from -1, not inverted, over the two little-endian longs)
+    sizes = (0x1288).to_bytes(4, "little") + (4).to_bytes(4, "little")
+    expected = ~zlib.crc32(sizes, 0) & 0xFFFFFFFF
+    assert f"checksum {expected:08x}" in result.stdout, result.stdout
+    assert "game state at 82d47000" in result.stdout

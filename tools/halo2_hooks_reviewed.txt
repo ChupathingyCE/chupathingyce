@@ -100,6 +100,7 @@ source/cache/cache_files.c fa03950a21e49170
 source/cache/cache_files_halo2.c f1dee2d9e1acbff7
 source/cache/cache_files_windows.c 5834d0ba5eb629e7
 source/cache/cache_files_windows.c f1dee2d9e1acbff7
+source/cache/physical_memory_map_halo2.c f1dee2d9e1acbff7
 source/cache/xbox_sound_cache.c 709f9706ad0f947a
 source/cache/xbox_sound_cache.c 7555a619c9c535fc
 source/cache/xbox_sound_cache.c b54ecb5a60942f90
@@ -600,6 +601,7 @@ source/main/main.c edea363a9156cfce
 source/main/main.c f1dee2d9e1acbff7
 source/main/main.c f47f4b0cf93c0fec
 source/main/main.c fdaa6eb06519ea12
+source/main/main_halo2.c f1dee2d9e1acbff7
 source/models/model_animations.c 843a19cde9367992
 source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087
@@ -836,6 +838,8 @@ source/saved games/game_state.c 6d63297efb8d653a
 source/saved games/game_state.c b708f6046e27493d
 source/saved games/game_state.c cd4099de53dea21a
 source/saved games/game_state.c eb5edc8a2b51ad03
+source/saved games/game_state.c f1dee2d9e1acbff7
+source/saved games/game_state_halo2.c f1dee2d9e1acbff7
 source/saved games/game_state_xbox.c 1d9fa8f9dc8776a7
 source/saved games/game_state_xbox.c ddf4dcc8ca7385ae
 source/saved games/playlist_profile.c 34e2751ecee1c439
@@ -853,6 +857,7 @@ source/scenario/scenario.c 9da5ca7bc3c9fe86
 source/scenario/scenario.c a9bed94dd8c8d6aa
 source/scenario/scenario.c b453232403731a8e
 source/scenario/scenario.c f1dee2d9e1acbff7
+source/shell/shell_xbox.c f1dee2d9e1acbff7
 source/sound/game_sound.c 0140f87b918fac18
 source/sound/game_sound.c 55de4d4baf2fe8c8
 source/sound/game_sound.c 89db03f705a49bdf
