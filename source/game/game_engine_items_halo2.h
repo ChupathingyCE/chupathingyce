@@ -38,8 +38,9 @@ boolean game_engine_items_halo2_started(void);
 variant of a player's model */
 void game_engine_items_halo2_player_representation(long model, long *unit_tag_index, long *model_variant);
 /* K player_choose_spawn_location (@retail 0x14ef00), deterministic: the
-start, or NONE; the player's spawn count advances */
-short game_engine_items_halo2_choose_spawn_location(long player_index);
+start with room for the biped tag_index names, or NONE; the player's spawn
+count advances */
+short game_engine_items_halo2_choose_spawn_location(long player_index, long tag_index);
 /* (ours, for the log) player 0's last spawn */
 void game_engine_items_halo2_player_spawned(long player_index, short location_index, long unit_index);
 /* what the map items hold, for the headless log */

@@ -1161,7 +1161,9 @@ source/game/game_engine.c                                           decomp      
 source/game/game_engine_bomb.c                                      decomp            game
 source/game/game_engine_ctf.c                                       decomp            game
 source/game/game_engine_defend.c                                    decomp            game
+source/game/game_engine_halo2.c                                     halo2/game        game
 source/game/game_engine_items_halo2.c                               halo2/game        game
+source/game/player_spawn_influences_halo2.c                         halo2/game        game
 source/game/game_variants_halo2.c                                   halo2/game        game
 source/game/players_halo2.c                                         halo2/game        game
 source/game/game_engine_king.c                                      decomp            game
@@ -1508,6 +1510,7 @@ source/units/biped_definitions.c                                    decomp      
 source/units/biped_limp_noodle.c                                    decomp            game
 source/units/bipeds.c                                               decomp            game
 source/units/bipeds_halo2.c                                         halo2/units       game
+source/units/unit_damage_halo2.c                                    halo2/units       game
 source/units/unit_animation_halo2.c                                 halo2/units       game
 source/units/vehicle_seats_halo2.c                                   halo2/units       game
 source/units/vehicle_drive_halo2.c                                   halo2/units       game

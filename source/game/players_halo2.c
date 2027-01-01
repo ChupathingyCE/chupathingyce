@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "game/players_halo2.h"
 #include "game/game_engine_items_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "units/units_halo2.h"
 #include "items/weapons_halo2.h"
 #include "units/vehicles_halo2.h"
@@ -93,6 +94,8 @@ enum
 {
 	/* K players_allocate_state: the pool's alignment */
 	PLAYERS_HALO2_ALIGNMENT_BITS = 0,
+	/* K game_loop.h _simulation_distributed_client */
+	PLAYERS_HALO2_SIMULATION_DISTRIBUTED_CLIENT = 4,
 	/* K player_lifecycle.cpp */
 	PLAYER_HALO2_MAXIMUM_HANDICAP = 3,
 	_player_halo2_campaign_standard_hud = 0,
@@ -146,6 +149,7 @@ struct players_halo2_input_line
 	unsigned long buttons;
 	real fire;
 	unsigned long flags;             /* the interaction flags (use held ...) */
+	short aim_at;                    /* (a lab aid) "enemy" or "other" for the yaw and pitch: 1, 2 */
 };
 
 /* ---------- globals */
@@ -590,6 +594,8 @@ static long player_halo2_create(
 		player_halo2_get(player_index)->spawn_count = 0;
 		if (!record->has_left_game)
 			players_halo2_globals()->player_count++;
+		/* K player_create: the game engine told (K game_engine_on_player_joined) */
+		game_engine_halo2_on_player_joined(player_index);
 	}
 	return player_index;
 }
@@ -830,8 +836,18 @@ static boolean players_halo2_input_parse_line(
 	if (end == p || line->ticks <= 0)
 		return FALSE;
 	p = end;
-	line->yaw = (real)strtod(p, &end); p = end;
-	line->pitch = (real)strtod(p, &end); p = end;
+	while (*p && isspace((unsigned char)*p))
+		p++;
+	if (!strncmp(p, "enemy", 5) || !strncmp(p, "other", 5))
+	{
+		line->aim_at = *p == 'e' ? 1 : 2;
+		p += 5;
+	}
+	else
+	{
+		line->yaw = (real)strtod(p, &end); p = end;
+		line->pitch = (real)strtod(p, &end); p = end;
+	}
 	line->forward = (real)strtod(p, &end); p = end;
 	line->left = (real)strtod(p, &end); p = end;
 	line->buttons = strtoul(p, &end, 0); p = end;
@@ -869,6 +885,15 @@ static void player_halo2_object_bounds(
 	center->z += (object->forward.k * definition->bounding_offset.x + left.k * definition->bounding_offset.y +
 		object->up.k * definition->bounding_offset.z) * object->scale;
 	*radius = definition->cull_radius * object->scale;
+}
+
+void player_halo2_object_bounds_center(
+	long object_index,
+	real_point3d *center)
+{
+	real radius;
+
+	player_halo2_object_bounds(object_index, center, &radius);
 }
 
 /* is the loose object within the player's unit's reach (its bounds plus the
@@ -1252,7 +1277,7 @@ boolean player_halo2_spawn_unit(
 	if (!player || !game || !scenario)
 		return FALSE;
 	game_engine_items_halo2_player_representation(player->settings.appearance.model, &tag_index, &model_variant);
-	location_index = game_engine_items_halo2_choose_spawn_location(player_index);
+	location_index = game_engine_items_halo2_choose_spawn_location(player_index, tag_index);
 	if (location_index == NONE || tag_index == NONE)
 		return FALSE;
 	location = TAG_BLOCK_HALO2_GET(&scenario->starting_locations, location_index, struct scenario_starting_location_halo2);
@@ -1280,6 +1305,7 @@ boolean player_halo2_spawn_unit(
 	if (game->options.game_mode == _main_halo2_game_mode_multiplayer)
 		game_engine_items_halo2_give_starting_equipment(unit_index);
 	game_engine_items_halo2_player_spawned(player_index, location_index, unit_index);
+	game_engine_halo2_note_spawn(player_index, location_index);
 	memset(player->effect_timers, 0, sizeof(player->effect_timers));
 	player->sprint_ticks = 0;
 	player->sprint_rest_ticks = 0;
@@ -1369,11 +1395,14 @@ void players_halo2_update_spawns_and_actions(
 	struct data_halo2_array *players = players_halo2_array();
 	struct players_halo2_globals *globals = players_halo2_globals();
 	struct main_halo2_current_game *game = players_halo2_game();
+	long pending[PLAYERS_HALO2_LIMIT], pending_count = 0;
 	long index;
 
 	if (!players || !players->valid || !globals || !game)
 		return;
 	players_halo2_update_connections();
+	/* multiplayer spawns queued (the game engine's respawn countdown, K
+	game_engine_update_player_respawn), campaign starts tried */
 	for (index = data_halo2_next_index(players, NONE); index != NONE; index = data_halo2_next_index(players, index))
 	{
 		struct player_halo2 *player = player_halo2_get(index);
@@ -1383,12 +1412,47 @@ void players_halo2_update_spawns_and_actions(
 		{
 			continue;
 		}
-		if ((game->options.game_mode == _main_halo2_game_mode_multiplayer && game_engine_items_halo2_started()) ||
-			(game->options.game_mode == _main_halo2_game_mode_campaign_level &&
-				((player->flags >> _player_halo2_initial_spawn_bit) & 1)))
+		if (game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		{
+			/* (K player_predict_spawn_resources, when it waits, comes with the resources) */
+			if (game->options.simulation_mode != PLAYERS_HALO2_SIMULATION_DISTRIBUTED_CLIENT &&
+				game_engine_halo2_update_player_respawn(index) && pending_count < PLAYERS_HALO2_LIMIT)
+			{
+				pending[pending_count++] = index;
+			}
+		}
+		else if (game->options.game_mode == _main_halo2_game_mode_campaign_level &&
+			((player->flags >> _player_halo2_initial_spawn_bit) & 1))
 		{
 			player_halo2_spawn_unit(index);
 		}
+	}
+	/* the queued players spawned in a random order (the shared seed); each
+	spawn can change who may come back next */
+	while (pending_count > 0)
+	{
+		long selected = 0;
+
+		if (pending_count > 1)
+			selected = (long)(main_halo2_random(main_halo2_deterministic_seed()) % (unsigned int)pending_count);
+		index = pending[selected];
+		if (game_engine_halo2_update_player_respawn(index))
+		{
+			player_halo2_spawn_unit(index);
+			game_engine_halo2_update_respawn_holds();
+		}
+		else
+		{
+			struct player_halo2 *player = player_halo2_get(index);
+			struct main_halo2_game_time const *time = main_halo2_game_time();
+			struct game_variant_halo2 const *variant = (struct game_variant_halo2 const *)game->options.multiplayer_rules;
+
+			if (((player->flags >> _player_halo2_initial_spawn_bit) & 1) && time)
+				player->respawn_ticks = (long)lrintf((real)variant->respawn_time * (real)time->ticks_per_second);
+		}
+		if (selected != pending_count - 1)
+			pending[selected] = pending[pending_count - 1];
+		pending_count--;
 	}
 	for (index = data_halo2_next_index(players, NONE); index != NONE; index = data_halo2_next_index(players, index))
 	{
@@ -1527,6 +1591,48 @@ void players_halo2_input_close(
 	players_halo2_input.open = FALSE;
 }
 
+/* (ours, a lab aid for the headless input's "enemy" and "other") the yaw
+and pitch from local player 0's eye to the body's center of the nearest
+other living player (with enemies_only, on another team); kept without one */
+static void players_halo2_input_aim_at(
+	boolean enemies_only,
+	real *yaw,
+	real *pitch)
+{
+	struct players_halo2_globals *globals = players_halo2_globals();
+	struct player_halo2 const *shooter = player_halo2_get(globals->players_by_user[0]);
+	real best = -1.0f;
+	real_point3d eye;
+	long index;
+
+	if (!shooter || shooter->unit_index == NONE)
+		return;
+	unit_halo2_eye_position(shooter->unit_index, &eye);
+	for (index = players_halo2_next_index(NONE); index != NONE; index = players_halo2_next_index(index))
+	{
+		struct player_halo2 const *other = player_halo2_get(index);
+		real_point3d center;
+		real radius, dx, dy, dz, distance;
+
+		if (other == shooter || other->unit_index == NONE ||
+			(enemies_only && other->settings.team_index == shooter->settings.team_index))
+		{
+			continue;
+		}
+		player_halo2_object_bounds(other->unit_index, &center, &radius);
+		dx = center.x - eye.x;
+		dy = center.y - eye.y;
+		dz = center.z - eye.z;
+		distance = dx * dx + dy * dy + dz * dz;
+		if (best < 0.0f || distance < best)
+		{
+			best = distance;
+			*yaw = (real)atan2(dy, dx);
+			*pitch = (real)atan2(dz, sqrt(dx * dx + dy * dy));
+		}
+	}
+}
+
 /* the headless tick's players: local player 0's control state from the
 input's line (as K player_control_read_gamepad would fill it), the action
 built for each local player (K player_control_build_action), and the
@@ -1548,6 +1654,8 @@ void players_halo2_input_update(
 
 			state->facing_yaw = line->yaw;
 			state->facing_pitch = line->pitch;
+			if (line->aim_at)
+				players_halo2_input_aim_at(line->aim_at == 1, &state->facing_yaw, &state->facing_pitch);
 			state->movement_i = line->forward;
 			state->movement_j = line->left;
 			state->action_buttons = line->buttons;

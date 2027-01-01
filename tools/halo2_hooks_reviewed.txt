@@ -258,6 +258,7 @@ source/game/game_engine_ctf.c b9cb5c91d1462af8
 source/game/game_engine_ctf.c c6c2d2f3c70403ac
 source/game/game_engine_ctf.c c9f1c57e506f711a
 source/game/game_engine_ctf.c d883c83ff7fd2699
+source/game/game_engine_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_items_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_king.c 09e0b84da202440b
 source/game/game_engine_king.c 3b3b1da2372acbae
@@ -316,6 +317,7 @@ source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
 source/game/player_control.c fa3c63d2b2622d47
 source/game/player_queues_new.c f1dee2d9e1acbff7
+source/game/player_spawn_influences_halo2.c f1dee2d9e1acbff7
 source/game/players.c 01678a2928f56084
 source/game/players.c 0e35da8875e7453c
 source/game/players.c 115dc372066479f0
@@ -982,6 +984,7 @@ source/units/bipeds.c f7ee6396f8be3eba
 source/units/bipeds.c fc378ddb84186f89
 source/units/bipeds_halo2.c f1dee2d9e1acbff7
 source/units/unit_animation_halo2.c f1dee2d9e1acbff7
+source/units/unit_damage_halo2.c f1dee2d9e1acbff7
 source/units/unit_dialogue.c 1be8313e722cc814
 source/units/unit_dialogue.c 1f9ba2ba44f8fca0
 source/units/unit_dialogue.c afde73b875998c2a

@@ -769,6 +769,32 @@ boolean biped_halo2_character_shape(
 	return TRUE;
 }
 
+/* a biped tag's pill (K s_physics_capsule_element: 0 standing, 1
+crouched): its ends in the biped's frame and its radius; FALSE without one
+(K spawn_point_has_room reads the first) */
+boolean biped_halo2_definition_pill(
+	long tag_index,
+	long index,
+	float a[3],
+	float b[3],
+	float *radius)
+{
+	struct biped_definition_halo2 const *definition = tag_get(0x62697064UL /* 'bipd' */, tag_index);
+	unsigned char const *pill;
+	boolean mcc = halo2_mcc_loaded();
+
+	if (!definition || index < 0 || index >= definition->biped.physics.pill_shapes.count)
+		return FALSE;
+	pill = tag_block_halo2_element(&definition->biped.physics.pill_shapes, index,
+		mcc ? BIPED_HALO2_MCC_PILL_SIZE : BIPED_PHYSICS_HALO2_PILL_SIZE);
+	if (!pill)
+		return FALSE;
+	memcpy(radius, pill + (mcc ? BIPED_HALO2_MCC_PILL_RADIUS_OFFSET : BIPED_HALO2_PILL_RADIUS_OFFSET), sizeof(*radius));
+	memcpy(a, pill + (mcc ? BIPED_HALO2_MCC_PILL_ENDS_OFFSET : BIPED_HALO2_PILL_ENDS_OFFSET), 3 * sizeof(float));
+	memcpy(b, pill + (mcc ? BIPED_HALO2_MCC_PILL_ENDS_OFFSET : BIPED_HALO2_PILL_ENDS_OFFSET) + 0x10, 3 * sizeof(float));
+	return TRUE;
+}
+
 /* K biped_tick_movement_and_animation (bipeds.cpp @retail 0xdd360), a
 walker's: the unit's update first, the level facing goal, small controls
 dropped, the airborne count, the turn, then the velocity to the body. (The

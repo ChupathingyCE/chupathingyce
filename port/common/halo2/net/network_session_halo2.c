@@ -765,6 +765,9 @@ int network_halo2_start_from_environment(void)
 	word_string_from(session.local_name, NETWORK_HALO2_PLAYER_NAME_LENGTH, name && *name ? name : default_name);
 	strcpy(session.outcome, "none");
 	session.debug = getenv("HALO_H2_NET_DEBUG") && *getenv("HALO_H2_NET_DEBUG");
+	/* (ours, a lab aid: HALO_H2_NET_TEAM, the local player's requested team) */
+	if (getenv("HALO_H2_NET_TEAM") && *getenv("HALO_H2_NET_TEAM"))
+		session.local_team = (int32_t)atol(getenv("HALO_H2_NET_TEAM"));
 	if (session.role == _session_role_host)
 		session_host_new();
 	else if (session.role == _session_role_idle)
@@ -2035,6 +2038,21 @@ _set_simulation_kind (@retail 0x5b8e0), the host's parts. (Ours: the
 simulation stays synchronous, where K's game_variant_get_simulation_kind
 gives the seven game types the distributed one; the game here runs only
 the synchronous simulation) */
+/* (ours, a lab aid) the variant the headless leader sets before its
+countdown (network_halo2.h) */
+static struct
+{
+	int pending;
+	unsigned char variant[NETWORK_HALO2_LOBBY_VARIANT_SIZE];
+} lab_variant;
+
+void network_halo2_set_lab_variant(void const *variant)
+{
+	lab_variant.pending = variant != NULL;
+	if (variant)
+		memcpy(lab_variant.variant, variant, sizeof(lab_variant.variant));
+}
+
 int network_halo2_lobby_set_variant(void const *variant)
 {
 	struct network_halo2_parameters_snapshot *parameters = &session.game.parameters;
@@ -2200,6 +2218,10 @@ again:
 		ask it) */
 		while (!manager.launched && session.game.state != _network_halo2_session_state_none && system_milliseconds() - start < wait)
 		{
+			/* (ours, the lab's leader: its variant, once, before the countdown) */
+			if (!frame && lab_variant.pending && session.game.parameters.mode == _network_halo2_session_mode_lobby &&
+				manager_local_is_leader() && network_halo2_lobby_set_variant(lab_variant.variant))
+				lab_variant.pending = 0;
 			if (!frame && session.game.parameters.mode == _network_halo2_session_mode_lobby && manager_local_is_leader() &&
 				network_halo2_session_countdown(&session.game) == NONE && ready_member_count() >= session.players_to_start)
 				network_halo2_session_request_countdown_change(&session.game, 1, countdown, _network_halo2_countdown_delay_none, NULL);

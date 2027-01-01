@@ -1,0 +1,205 @@
+"""Halo 2's multiplayer game engine (source/game/game_engine_halo2.c): the
+match state, Slayer's scoring, the respawns and the game's end, as Kirk's
+decomp runs them (kirklandsig/halo2-decompiled, commit 3768648,
+K/src/game_rules).
+
+Each test plays Lockout on two lab machines (test_halo2_net.lab_run: each
+in its own folder, machine 1 hosting and machine 2 joining it on ports of
+127.0.0.1 alone). The host's leader sets the lab's variant
+(main_halo2_lab_variant: Slayer's defaults with HALO_H2_ENGINE_SCORE_LIMIT
+and the others over them) before the countdown, so both machines play the
+session's variant. The scripted input's "enemy" (a lab aid in
+players_halo2.c) aims local player 0 at the nearest other living player on
+another team: the host's player fires the starting weapon at the joiner's
+player, who walks at the host's. The kill goes through the real damage
+path (damage_halo2.c's aftermath, K game_engine_score_unit_death) and the
+score, the respawn and the game's end are the engine's. Both machines run
+the host's ticks, so every line the engine logs (the scores with their
+tick, the spawns and their starting locations, the game's end) must be the
+same on both. Needs the build and the Xbox maps; skips without them."""
+import os
+import random
+import re
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_halo2_engine_main as engine  # noqa: E402
+import test_halo2_net as net  # noqa: E402
+
+# the host's player waits while the joiner's walks over, then fires until the magazine is empty
+HOST_INPUT = "150 enemy 0 0 0 0;800 enemy 0 0 0x10000 1"
+PEER_INPUT = "1100 enemy 1 0 0 0"
+ENGINE_LINE = re.compile(r"halo2 game engine: (tick \d+, .*|the game is over .*|end: .*)")
+SCORES = re.compile(r"halo2 game engine: tick (\d+), game time (\d+), round state (\d), scores \(player:score/kills/deaths/suicides\)(.*)")
+SPAWN = re.compile(r"halo2 game engine: tick (\d+), game time (\d+), player (\d+) spawned at start (\d+): (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)")
+OVER = re.compile(r"halo2 game engine: the game is over at tick (\d+), game time (\d+)")
+
+
+def play(tmp_path, ticks, variant, host_extra=None, peer_extra=None):
+    """the two machines' logs after a game of ticks ticks at most"""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    base = random.Random(os.getpid() ^ int(time.time() * 1000)).randrange(20000, 60000, 256)
+    host_env = dict(variant, HALO_H2_ENGINE_INPUT=HOST_INPUT)
+    host_env.update(host_extra or {})
+    peer_env = dict(variant, HALO_H2_ENGINE_INPUT=PEER_INPUT)
+    peer_env.update(peer_extra or {})
+    host, host_log = net.lab_run(tmp_path / "host", 1, base, "host", ticks, extra=host_env)
+    peer = None
+    try:
+        time.sleep(1.0)
+        peer, peer_log = net.lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", ticks, extra=peer_env)
+        for process in (peer, host):
+            process.wait(timeout=ticks / 30 + 120)
+    finally:
+        for process in (host, peer):
+            if process and process.poll() is None:
+                process.kill()
+                process.wait()
+    host_text, peer_text = host_log.read_text(errors="replace"), peer_log.read_text(errors="replace")
+    report = "--- host\n%s\n--- peer\n%s" % (host_text[-3000:], peer_text[-3000:])
+    assert host.returncode == 0 and peer.returncode == 0, report
+    assert "OUT OF SYNC" not in peer_text, report
+    # every line of the engine's the same on both machines (the peer's leave at its end aside)
+    host_lines = [m.group(1) for m in ENGINE_LINE.finditer(host_text)]
+    peer_lines = [m.group(1) for m in ENGINE_LINE.finditer(peer_text)]
+    assert host_lines and host_lines == peer_lines, report
+    return host_text, report
+
+
+def scores(text):
+    """each score line: (tick, round state, {player: (score, kills, deaths, suicides)})"""
+    lines = []
+    for match in SCORES.finditer(text):
+        players = {int(p): tuple(map(int, rest.split("/"))) for p, rest in re.findall(r" (\d+):([\d/-]+)", match.group(4).split(",")[0])}
+        lines.append((int(match.group(1)), int(match.group(3)), players))
+    return lines
+
+
+def test_slayer_kill_to_the_score_limit(tmp_path):
+    """Slayer to one: the host's player kills the joiner's, scores its point on
+    both machines at the same tick, the round ends there (K
+    game_engine_add_player_score's win at the score to win) and the game is
+    over once the finish countdown's seven seconds run out (K
+    game_finish_countdown_start: 7 s of ticks), when both runs end."""
+    text, report = play(tmp_path, 900, {"HALO_H2_ENGINE_SCORE_LIMIT": "1"})
+    assert "halo2 game engine: start: type 2, teams off, round 0 state 1 (requested 1)" in text, report
+    lines = scores(text)
+    assert lines[0][2] == {0: (0, 0, 0, 0), 1: (0, 0, 0, 0)}, report
+    killed = [line for line in lines if line[2][0][1] == 1]
+    assert killed, report
+    tick, state, players = killed[0]
+    # the kill: a point for the killer, a death for the victim, the round ended (2) with it
+    assert players == {0: (1, 1, 0, 0), 1: (0, 0, 1, 0)} and state == 2, report
+    over = OVER.search(text)
+    assert over, report
+    # (the countdown's first tick is the kill's own)
+    assert int(over.group(1)) == tick + 7 * 30 - 1, report
+    assert "halo2 engine: ran %d ticks" % (int(over.group(1)) + 1) in text, report
+    assert re.search(r"halo2 game engine: end: type 2, teams off, round 0 state 2 \(requested 2\), round time \d+, finish started, done, "
+                     r"finished", text), report
+    assert "player 0 team 0: score 1 total 1 kills 1 deaths 0" in text, report
+    assert "player 1 team 1: score 0 total 0 kills 0 deaths 1" in text, report
+
+
+def test_slayer_respawn_and_time_limit(tmp_path):
+    """Slayer to five in twenty seconds: after the kill the victim waits
+    Slayer's five seconds (K game_engine_player_death: the respawn time in
+    ticks) and comes back on the tick of its slot's stagger (K
+    game_engine_update_player_respawn: one tick in 32 per slot), at the
+    starting location the spawn influences choose (K
+    player_choose_spawn_location), on both machines; at twenty seconds the
+    round clock ends the round for its sole leader (K
+    game_engine_update_round_clock) and the game is over seven seconds on."""
+    text, report = play(tmp_path, 1100, {"HALO_H2_ENGINE_SCORE_LIMIT": "5", "HALO_H2_ENGINE_TIME_LIMIT": "20"})
+    spawns = [(int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))) for m in SPAWN.finditer(text)]
+    # both players at the round's start
+    assert [s[2] for s in spawns[:2]] == [0, 1] and spawns[0][0] == spawns[1][0] == 0, report
+    lines = scores(text)
+    killed = [line for line in lines if line[2][1][2] == 1]
+    assert killed and killed[0][2][0][:2] == (1, 1) and killed[0][1] == 1, report
+    death_tick = killed[0][0]
+    respawns = [s for s in spawns[2:] if s[2] == 1]
+    assert respawns, report
+    tick, game_time, _, location = respawns[0]
+    # five seconds of countdown after the death, then the next tick of slot 1's stagger
+    assert tick >= death_tick + 5 * 30 and tick - (death_tick + 5 * 30) <= 32, report
+    # (the line's game time is the tick's end: the spawn ran at one less)
+    assert (game_time - 1) % 32 == 1, report
+    assert location != spawns[1][3], report
+    # the round clock: the round ends at twenty seconds with the score still short of the limit
+    ended = [line for line in lines if line[1] == 2]
+    assert ended and ended[0][0] == 20 * 30, report
+    over = OVER.search(text)
+    assert over and int(over.group(1)) == 20 * 30 + 7 * 30 - 1, report
+    assert "player 0 team 0: score 1 total 1 kills 1 deaths 0" in text, report
+    # the HUD's score bars: against the leading opponent, with the round
+    # clock in minutes and seconds (K game_engine_format_time: a space for
+    # no minutes)
+    assert re.search(r'score display: player 0: free for all, score "1" of 5, leading, rival yes "0", timer yes " :1\d"', text), report
+    assert re.search(r'score display: player 1: free for all, score "0" of 5, not leading, rival yes "1", timer yes " :1\d"', text), report
+
+
+TEAM_SCORES = re.compile(r", teams((?: \d+:-?\d+)+)")
+
+
+def team_scores(text):
+    """each score line's teams: [(tick, {team: score})]"""
+    lines = []
+    for match in SCORES.finditer(text):
+        teams = TEAM_SCORES.search(match.group(4))
+        if teams:
+            lines.append((int(match.group(1)), {int(t): int(v) for t, v in re.findall(r"(\d+):(-?\d+)", teams.group(1))}))
+    return lines
+
+
+def test_team_slayer_kill(tmp_path):
+    """Team Slayer to one with the joiner on the other team (its requested
+    team, HALO_H2_NET_TEAM, the session's record): each team gets a base (K
+    game_engine_assign_team_designators), the kill's point goes to the
+    killer and to its team (K game_engine_add_team_score), and the team's
+    score to win ends the game, the same on both machines."""
+    text, report = play(tmp_path, 900, {"HALO_H2_ENGINE_SCORE_LIMIT": "1", "HALO_H2_ENGINE_TEAMS": "1"},
+                        {"HALO_H2_NET_TEAM": "0"}, {"HALO_H2_NET_TEAM": "1"})
+    assert "halo2 game engine: start: type 2, teams on, round 0 state 1 (requested 1)" in text, report
+    assert re.search(r"halo2 game engine: start: teams: team 0 \(base \d\): score 0 total 0 kills 0 betrayals 0; team 1 \(base \d\): "
+                     r"score 0", text), report
+    teams = team_scores(text)
+    assert teams[0][1] == {0: 0, 1: 0}, report
+    scored = [line for line in teams if line[1][0] == 1]
+    assert scored and scored[0][1] == {0: 1, 1: 0}, report
+    assert "player 0 team 0: score 1 total 1 kills 1 deaths 0" in text, report
+    assert "player 1 team 1: score 0 total 0 kills 0 deaths 1" in text, report
+    assert re.search(r"team 0 \(base \d\): score 1 total 1 kills 1 betrayals 0; team 1 \(base \d\): score 0 total 0 kills 0", text), report
+    # the HUD's score bars (K game_engine_build_score_display): the team's
+    # score against the leading rival team, in the teams' colors
+    assert re.search(r'score display: player 0: teams, score "1" of 1, leading, rival yes "0", timer yes "7:5\d"', text), report
+    assert re.search(r'score display: player 1: teams, score "0" of 1, not leading, rival yes "1", timer yes "7:5\d"', text), report
+    assert OVER.search(text), report
+
+
+def test_team_slayer_betrayal(tmp_path):
+    """Both players on team 0 with friendly fire: the host's player kills its
+    teammate. The kill isn't credited (K game_engine_score_unit_death: not
+    hostile), so Slayer takes a point from the killer and from its team (K
+    c_kill_scoring_engine::on_player_kill), and the betrayal and the death
+    are counted (K game_engine_record_death); the game ends on the clock."""
+    text, report = play(tmp_path, 1000,
+                        {"HALO_H2_ENGINE_SCORE_LIMIT": "5", "HALO_H2_ENGINE_TEAMS": "1", "HALO_H2_ENGINE_FRIENDLY_FIRE": "1",
+                         "HALO_H2_ENGINE_TIME_LIMIT": "15", "HALO_H2_NET_TEAM": "0"},
+                        {"HALO_H2_ENGINE_INPUT": HOST_INPUT.replace("enemy", "other")},
+                        {"HALO_H2_ENGINE_INPUT": PEER_INPUT.replace("enemy", "other")})
+    assert "teams on" in text, report
+    lines = scores(text)
+    betrayed = [line for line in lines if line[2][1][2] == 1]
+    assert betrayed and betrayed[0][2][0] == (-1, 0, 0, 0), report
+    assert "player 0 team 0: score -1 total -1 kills 0 deaths 0 suicides 0 betrayals 1" in text, report
+    assert "player 1 team 0: score 0 total 0 kills 0 deaths 1 suicides 0 betrayals 0" in text, report
+    assert re.search(r"team 0 \(base \d\): score -1 total -1 kills 0 betrayals 1", text), report
+    assert OVER.search(text), report
