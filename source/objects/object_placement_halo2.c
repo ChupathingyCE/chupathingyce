@@ -27,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/loop_allocator_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_placement_halo2.h"
+#include "objects/object_types_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
@@ -355,8 +356,7 @@ static boolean object_placement_halo2_build(
 
 /* K object_create_from_scenario (object_attachment.cpp @retail 0xbf0f0).
 A game here is always local, so K simulation_object_can_create_here's
-distributed-client test passes. (K object_dispatch_place and the
-simulation's entities come with their systems) */
+distributed-client test passes. (The simulation's entities come with it) */
 static long object_placement_halo2_create(
 	struct scenario_object_placement_halo2 const *record,
 	long type,
@@ -380,6 +380,8 @@ static long object_placement_halo2_create(
 	result = object_halo2_new(&placement);
 	if (result == NONE)
 		object_placement_halo2_failures++;
+	if (result != NONE)
+		object_halo2_dispatch_place(result, record);
 	if (result != NONE && record->name_index != NONE)
 		object_halo2_claim_scenario_name(result, record->name_index);
 	return result;

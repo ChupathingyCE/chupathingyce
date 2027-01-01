@@ -214,3 +214,18 @@ def test_crates_settle(tmp_path):
             back += 1
     # most fall back onto the spot they were placed on (a few roll off a ledge)
     assert back >= 11, back
+
+
+def test_type_callbacks(tmp_path):
+    """the types' own creation and placement (object_types_halo2.c): Lockout's
+    5 scenery enter the physics scenery map and, by their policies, skip being
+    pathfinding obstacles; its 4 sound scenery have no shadow; the 14 crates
+    whose bodies are all of level 1 or 2 skip damage traces"""
+    path = engine.MAPS / "lockout.map"
+    if not path.exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    result = engine.run(tmp_path, "lockout", 1)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output[-2000:]
+    assert ("halo2 engine: start: types: 5 scenery mapped, 5 scenery not obstacles, "
+            "4 sound scenery without shadows, 14 crates skip damage") in output

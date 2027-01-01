@@ -71,6 +71,13 @@ A crate placed at rest starts asleep, as on the Xbox. That's why the seam gained
 - the cluster refresh after a move;
 - bipeds, vehicles and creatures.
 
+Each type's own creation, placement and update run through `source/objects/object_types_halo2.c` (K object_dispatch.cpp and the types' files):
+- scenery (scenery.cpp): the physics scenery map and the pathfinding policy;
+- crates (crates.cpp): skipping damage traces, and staying awake while they move;
+- sound scenery (sound_emitter.cpp): no shadow, and the placement's sound settings.
+
+The other types come with their systems.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):

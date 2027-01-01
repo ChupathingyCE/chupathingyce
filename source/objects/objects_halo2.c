@@ -24,6 +24,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/physics/physics_halo2.h"
 #include "physics/physlib_halo2.h"
+#include "objects/object_types_halo2.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -472,6 +473,13 @@ long object_halo2_new(
 		memset((unsigned char *)object + object->attachments.offset, 0xFF,
 			(object->attachments.size / OBJECT_HALO2_ATTACHMENT_SIZE) * OBJECT_HALO2_ATTACHMENT_SIZE);
 	}
+	/* the type's own creation; a type that refuses deletes the object */
+	if (!object_halo2_dispatch_create(result, placement))
+	{
+		object_halo2_free(result);
+		return NONE;
+	}
+	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;
 	/* K object_physics_add_to_world (object_transforms.cpp @retail 0xb8890):
 	the flag, and the component's bodies if it has one; then, with a
@@ -689,15 +697,6 @@ void objects_halo2_leave_structure_bsp(
 		object->cluster_index = NONE;
 	}
 	objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET] = 0;
-}
-
-/* K object_dispatch_update (object_dispatch.cpp): the type's update, TRUE to
-stay awake. (The types' own updates come with them) */
-static boolean object_halo2_dispatch_update(
-	long object_index)
-{
-	(void)object_index;
-	return FALSE;
 }
 
 /* K object_wake_with_parents (simulation_entity_create.cpp) */

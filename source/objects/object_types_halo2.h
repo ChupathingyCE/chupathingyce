@@ -1,0 +1,37 @@
+/*
+OBJECT_TYPES_HALO2.H
+
+Halo 2's object types' callbacks and their dispatch (object_types_halo2.c).
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later): K/src/objects/object_dispatch.cpp and each type's file.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __OBJECT_TYPES_HALO2_H
+#define __OBJECT_TYPES_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "objects/objects_halo2.h"
+
+/* ---------- prototypes/OBJECT_TYPES_HALO2.C */
+
+/* K object_dispatch_create: FALSE when the type refuses the object */
+boolean object_halo2_dispatch_create(long object_index, struct object_halo2_placement const *placement);
+/* K object_dispatch_place: the type reads its scenario placement */
+void object_halo2_dispatch_place(long object_index, void const *placement_record);
+/* K object_dispatch_update: TRUE to stay awake */
+boolean object_halo2_dispatch_update(long object_index);
+/* what the types set, for the headless log */
+void object_types_halo2_statistics(long *scenery_mapped, long *scenery_skipping_obstacle,
+	long *sound_scenery_shadowless, long *crates_skipping_damage);
+/* K physlib_scenery_map_clear (row 59's map begin) */
+void physlib_halo2_scenery_map_clear(void);
+
+#endif
+
+#endif

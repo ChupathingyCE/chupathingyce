@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "objects/object_placement_halo2.h"
 #include "physics/physlib_halo2.h"
+#include "objects/object_types_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -225,7 +226,8 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 		object_placement_halo2_before_bsp_change },
 	{ "ai_allocate_game_state", main_halo2_ai_allocate_game_state },
 	/* (the Xbox's Havok rows: Rukus's, through the physics seam) */
-	{ "physlib_allocate_simulation_resources", main_halo2_physics_allocate_simulation_resources, NULL, NULL, NULL,
+	{ "physlib_allocate_simulation_resources", main_halo2_physics_allocate_simulation_resources, NULL,
+		physlib_halo2_scenery_map_clear, NULL,
 		physlib_halo2_start_structure_simulation, physlib_halo2_stop_structure_simulation },
 	{ "players_relocate_after_bsp_load" },
 	{ "(empty)" },
@@ -415,6 +417,13 @@ static void main_halo2_log_physics(
 			main_halo2_log("halo2 engine: %s: crate %ld at %.4f %.4f %.4f%s", when, index & 0xFFFF, object->position.x,
 				object->position.y, object->position.z, header->cluster_index == NONE ? " (outside)" : "");
 		}
+	}
+	{
+		long mapped, skipping, shadowless, skipping_damage;
+
+		object_types_halo2_statistics(&mapped, &skipping, &shadowless, &skipping_damage);
+		main_halo2_log("halo2 engine: %s: types: %ld scenery mapped, %ld scenery not obstacles, %ld sound scenery without shadows, %ld crates skip damage",
+			when, mapped, skipping, shadowless, skipping_damage);
 	}
 	main_halo2_log("halo2 engine: %s: physics: %ld components, %ld bodies (%ld moving, %ld awake), hash %08lx; crates: %ld of %ld resting",
 		when, components, bodies, moving, awake, hash, resting, crates);
