@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_allegiances_halo2.h"
 #include "ai/ai_halo2.h"
 #include "animations/animation_graph_halo2.h"
+#include "units/unit_animation_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -743,6 +744,9 @@ void main_halo2_game_tick(
 	objects_halo2_finish_tick();
 	players_halo2_late_update();
 	cinematics_halo2_tick_update();
+	/* K animation_cache_update (game_loop.cpp:201, after cutscene_update) */
+	animation_cache_halo2_update();
+	unit_animation_halo2_trace_tick();
 	main_halo2_time->game_time++;
 }
 
@@ -1131,6 +1135,11 @@ boolean main_halo2_run_from_environment(
 			ai_actors_halo2_trace_open(getenv("HALO_H2_ENGINE_AI_TRACE")) ? "" : " (can't write it)");
 	else
 		ai_actors_halo2_trace_open(NULL);
+	/* (HALO_H2_ENGINE_ANIMATION_TRACE=<file>: every biped's base animation
+	each tick; unit_animation_halo2.h) */
+	unit_animation_halo2_trace_open();
+	if (getenv("HALO_H2_ENGINE_ANIMATION_TRACE"))
+		main_halo2_log("halo2 animation: trace to %s", getenv("HALO_H2_ENGINE_ANIMATION_TRACE"));
 	if (getenv("HALO_H2_ENGINE_AI_SQUADS"))
 		ai_squads_halo2_describe(main_halo2_log);
 	if (getenv("HALO_H2_ENGINE_AI_PLACE"))
@@ -1322,6 +1331,14 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log("halo2 ai: trace %ld lines, hash %08lx", trace_lines, trace_hash);
 	}
 	ai_actors_halo2_trace_close();
+	{
+		long trace_lines;
+		unsigned long trace_hash = unit_animation_halo2_trace_digest(&trace_lines);
+
+		if (getenv("HALO_H2_ENGINE_ANIMATION_TRACE"))
+			main_halo2_log("halo2 animation: trace %ld lines, hash %08lx", trace_lines, trace_hash);
+	}
+	unit_animation_halo2_trace_close();
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;
 	main_halo2_title_leave();
 	main_halo2_log("halo2 engine: done, Halo 1's memory taken again");

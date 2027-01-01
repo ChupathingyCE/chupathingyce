@@ -97,6 +97,7 @@ source/ai/path_structure_bsp.c b66448cb806a1b51
 source/ai/path_structure_bsp.c e9be767ebd0cdc6f
 source/animations/animation_cache_halo2.c f1dee2d9e1acbff7
 source/animations/animation_graph_halo2.c f1dee2d9e1acbff7
+source/animations/animation_state_halo2.c f1dee2d9e1acbff7
 source/cache/cache_files.c 5834d0ba5eb629e7
 source/cache/cache_files.c 97f5b4fe3c71dffe
 source/cache/cache_files.c a688af74ad0ec532
@@ -974,6 +975,7 @@ source/units/bipeds.c f76ac109e61a4571
 source/units/bipeds.c f7ee6396f8be3eba
 source/units/bipeds.c fc378ddb84186f89
 source/units/bipeds_halo2.c f1dee2d9e1acbff7
+source/units/unit_animation_halo2.c f1dee2d9e1acbff7
 source/units/unit_dialogue.c 1be8313e722cc814
 source/units/unit_dialogue.c 1f9ba2ba44f8fca0
 source/units/unit_dialogue.c afde73b875998c2a
