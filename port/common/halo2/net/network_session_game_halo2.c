@@ -59,7 +59,6 @@ enum
 #define SESSION_DESCRIPTION_VERSION 2 /* K k_session_description_version */
 #define SESSION_GAME_BUILD_NUMBER 0x2651 /* K k_game_build_number */
 #define SESSION_PARTY_PURPOSE_OWN_GAME 1 /* K _party_purpose_own_game */
-#define SESSION_VARIANT_TEAMS_FLAG 0x1 /* K s_game_variant teams_enabled, the rule flags' first bit */
 
 /* K e_session_send_route */
 enum { SEND_ON_CHANNEL, SEND_TO_ADDRESS, SEND_BOTH_WAYS };

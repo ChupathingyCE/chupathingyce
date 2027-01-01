@@ -1214,11 +1214,16 @@ boolean main_halo2_run_from_environment(
 	}
 	else
 	/* (the lobby's one local player, K game_add_players_from_options's
-	record; HALO_H2_ENGINE_INPUT names its scripted controls) */
+	record; HALO_H2_ENGINE_INPUT names its scripted controls). In a
+	multiplayer game its team is its roster index, 0, as the host gives a
+	player without the variant's teams (K network_session_interface_update_
+	player_properties @retail 0x65cb0, session_player_table_build_entry
+	@retail 0x6e910); the campaign's team comes with the campaign */
 	{
 		static signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT] = { 0, 0, 0, 0 };
 
-		players_halo2_options_add_local_player(&options, NONE, colors);
+		players_halo2_options_add_local_player(&options, options.game_mode == _main_halo2_game_mode_multiplayer ? 0 : NONE,
+			colors);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
 	}
 	if (!main_halo2_map_load(&options, map_file))

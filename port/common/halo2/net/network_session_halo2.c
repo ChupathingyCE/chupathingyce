@@ -388,13 +388,15 @@ static void host_forget_machines(void)
 
 /* ---------- this machine in the session */
 
-/* the player's properties this machine asks for (K s_player_properties):
-its name, the rest the Xbox's defaults */
+/* the player's properties this machine asks for (K s_player_properties,
+K player_slot_get_session_record @retail 0x18fd94): its name, the slot's
+team (0 from K player_slot_reset, player_slot_state.cpp; the lobby's team
+choice waits), the rest the Xbox's defaults */
 static void local_properties(struct network_halo2_player_properties *properties)
 {
 	memset(properties, 0, sizeof(*properties));
 	memcpy(properties->name, session.local_name, sizeof(properties->name));
-	properties->team = NONE;
+	properties->team = 0;
 	properties->hopper_index = NONE;
 	properties->hopper_level = NONE;
 	properties->adjusted_level = NONE;
@@ -481,9 +483,10 @@ static int player_name_choose_unique(uint16_t *name, uint16_t const *requested, 
 
 /* K network_session_interface_update_player_properties (session_local_users.cpp @retail 0x65cb0), the host's: each
 player's assigned properties from what it asked for, where a player asking for a name before it has one gets a
-name no other player has (the names looked at as they are assigned), and an assigned name stays. (Ours: every
-other field as the player asked for it, where K starts from defaults and sets the team by the variant's rules; no
-cache of the variant and roster versions, so it runs every update) */
+name no other player has (the names looked at as they are assigned), and an assigned name stays. A party's team:
+a request for NONE keeps it; with the variant's teams the team asked for, from 0 to 7; without them each player
+is a team of its own, its player index. (Ours: every other field as the player asked for it, where K starts from
+defaults; no cache of the variant and roster versions, so it runs every update) */
 static void host_update_player_properties(struct network_halo2_game_session *game)
 {
 	struct network_halo2_session_membership const *roster = &game->membership;
@@ -501,6 +504,18 @@ static void host_update_player_properties(struct network_halo2_game_session *gam
 		if (!(roster->player_mask & (1U << i)) || player->controller_index == NONE)
 			continue;
 		properties = player->requested_properties;
+		if (properties.team != NONE)
+		{
+			if (game->parameters.multiplayer_rules.rule_flags & SESSION_VARIANT_TEAMS_FLAG)
+			{
+				if (properties.team < 0)
+					properties.team = 0;
+				else if (properties.team > NETWORK_HALO2_DESCRIPTION_MAXIMUM_TEAMS - 1)
+					properties.team = NETWORK_HALO2_DESCRIPTION_MAXIMUM_TEAMS - 1;
+			}
+			else
+				properties.team = (int8_t)i;
+		}
 		if (player->requested_properties.name[0] && !player->assigned_properties.name[0])
 			player_name_choose_unique(properties.name, player->requested_properties.name, name_count, assigned_names);
 		else
