@@ -187,24 +187,24 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "physics_globals_initialize", main_halo2_physics_globals_initialize },
 	{ "(empty)" },
 	{ "objects_system_create", objects_halo2_system_create, objects_halo2_system_dispose },
-	{ "object_carrier_list_initialize" },
-	{ "object_interpolated_values_initialize" },
-	{ "kill_volumes_initialize" },
-	{ "render_device_initialize" },
-	{ "render_globals_setup" },
+	{ "object_carrier_list_initialize", main_halo2_object_carrier_list_initialize },
+	{ "object_interpolated_values_initialize", main_halo2_object_interpolated_values_initialize },
+	{ "kill_volumes_initialize", main_halo2_kill_volumes_initialize },
+	{ "render_device_initialize", main_halo2_render_device_initialize },
+	{ "render_globals_setup", main_halo2_render_globals_setup },
 	{ "(empty)" },
-	{ "breakable_surface_initialize" },
-	{ "camera_initialize" },
-	{ "camera_observer_initialize" },
-	{ "decals_allocate_pool" },
+	{ "breakable_surface_initialize", main_halo2_breakable_surface_initialize },
+	{ "camera_initialize", main_halo2_camera_initialize },
+	{ "camera_observer_initialize", main_halo2_camera_observer_initialize },
+	{ "decals_allocate_pool", main_halo2_decals_allocate_pool },
 	{ "(empty)" },
-	{ "contrails_pools_allocate" },
-	{ "effects_pools_allocate" },
+	{ "contrails_pools_allocate", main_halo2_contrails_pools_allocate },
+	{ "effects_pools_allocate", main_halo2_effects_pools_allocate },
 	{ "placement_visible_nodes" },
 	{ "physics_initialize_medium_masses" },
-	{ "sound_class_fades_initialize" },
+	{ "sound_class_fades_initialize", main_halo2_sound_class_fades_initialize },
 	{ "sound_system_initialize" },
-	{ "sound_permutation_history_initialize" },
+	{ "sound_permutation_history_initialize", main_halo2_sound_permutation_history_initialize },
 	{ "object_looping_sounds_initialize" },
 	{ "sound_effect_tracks_allocate" },
 	{ "rumble_allocate_player_states" },
@@ -588,9 +588,9 @@ boolean main_halo2_run_from_environment(
 		main_halo2_title_leave();
 		return TRUE;
 	}
-	main_halo2_log("halo2 engine: game state at %08x, the game's globals at %08x, checksum %08lx, %ld bytes taken",
+	main_halo2_log("halo2 engine: game state at %08x, the game's globals at %08x, checksum %08lx, %ld bytes taken, %ld of video",
 		xbox_address(game_state_halo2_base()), xbox_address(main_halo2_game), (unsigned long)game_state_halo2_checksum(),
-		game_state_halo2_cpu_used());
+		game_state_halo2_cpu_used(), game_state_halo2_gpu_used());
 	main_halo2_game_options_set_defaults(&options, MAIN_HALO2_DEFAULT_REFRESH_RATE);
 	strncpy(options.map_path, map_file, sizeof(options.map_path) - 1);
 	/* (the mode from the map's type, K e_map_type, as the Xbox's menus pick
