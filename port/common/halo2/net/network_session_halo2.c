@@ -38,6 +38,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
@@ -120,8 +121,21 @@ static struct
 	int logged_players;
 	int32_t logged_version;
 	int32_t joins;
+	/* (the synchronous game) */
+	int32_t players_to_start; /* the host's: members before the first tick (HALO_H2_NET_PLAYERS) */
+	unsigned char game_started;
+	unsigned char member_in_game[SESSION_MAXIMUM_MEMBERS]; /* the host's: sent the synchronous join */
+	int32_t member_acknowledged[SESSION_MAXIMUM_MEMBERS]; /* the host's: the last tick each applied */
+	int32_t next_update; /* the peer's: the tick it takes next */
+	int32_t queue_first, queue_count;
+	int32_t action_sequence;
+	int32_t updates_sent, updates_applied, updates_dropped;
 	int32_t leaves;
 } session;
+
+/* the peer's queue of the host's ticks, oldest first (K s_simulation_block) */
+enum { SESSION_TICK_QUEUE = 32 };
+static struct simulation_halo2_block tick_queue[SESSION_TICK_QUEUE];
 
 /* ---------- helpers */
 
@@ -368,6 +382,7 @@ static void host_remove_member(int member_index)
 		if (session.players[i].valid && session.players[i].member_index == member_index)
 			memset(&session.players[i], 0, sizeof(session.players[i]));
 	memset(&session.members[member_index], 0, sizeof(session.members[member_index]));
+	session.member_in_game[member_index] = 0;
 	session.update_version++;
 }
 
@@ -506,6 +521,16 @@ static void host_dispatch(struct network_halo2_address const *address, int32_t t
 		log_membership("leave");
 		break;
 	}
+	case _network_halo2_message_synchronous_actions:
+	{
+		/* K the host's simulation: a client's actions and the last tick it applied (the actions come into the
+		tick with the players' input; here the acknowledgment alone) */
+		struct simulation_halo2_synchronous_actions const *actions = message;
+
+		if (member_index != NONE && session.member_in_game[member_index] && actions->acknowledged_update > session.member_acknowledged[member_index])
+			session.member_acknowledged[member_index] = actions->acknowledged_update;
+		break;
+	}
 	case _network_halo2_message_ping:
 	{
 		struct network_halo2_echo_request const *ping = message;
@@ -624,6 +649,34 @@ static void peer_dispatch(struct network_halo2_address const *address, int32_t t
 			memset(session.players, 0, sizeof(session.players));
 		}
 		break;
+	case _network_halo2_message_synchronous_join:
+	{
+		struct simulation_halo2_synchronous_join const *join = message;
+
+		if (session.state == _session_state_joined && !session.game_started)
+		{
+			session.game_started = 1;
+			session.next_update = join->starting_update_number;
+			platform_log("halo2 net: the game starts at tick %ld", (long)join->starting_update_number);
+		}
+		break;
+	}
+	case _network_halo2_message_synchronous_update:
+	{
+		/* K the synchronous client's queue: the ticks in order (a lost one stalls the game until the channels,
+		which resend, carry the updates) */
+		struct simulation_halo2_block const *block = message;
+
+		if (!session.game_started || block->tick_sequence != session.next_update + session.queue_count ||
+			session.queue_count >= SESSION_TICK_QUEUE)
+		{
+			session.updates_dropped++;
+			break;
+		}
+		tick_queue[(session.queue_first + session.queue_count) % SESSION_TICK_QUEUE] = *block;
+		session.queue_count++;
+		break;
+	}
 	case _network_halo2_message_session_disband:
 		if (session_id_is(message))
 		{
@@ -687,7 +740,8 @@ int network_halo2_start_from_environment(void)
 {
 	char const *mode = getenv("HALO_H2_NET");
 	char const *name = getenv("HALO_H2_NET_NAME");
-	unsigned long now = system_milliseconds();
+	/* (the clock since the start and the time of day: two runs' ids and identities differ) */
+	unsigned long now = system_milliseconds() ^ ((unsigned long)time(NULL) * 2246822519UL);
 	char default_name[NETWORK_HALO2_PLAYER_NAME_LENGTH];
 
 	memset(&session, 0, sizeof(session));
@@ -810,6 +864,17 @@ void network_halo2_stop(void)
 				send_message(&session.members[i].address, _network_halo2_message_session_disband, &session.session_id);
 		network_message_gateway_halo2_send_pending(&session.gateway);
 	}
+	if (session.updates_sent || session.updates_applied)
+	{
+		int i;
+		long acknowledged = NONE;
+
+		for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+			if (session.member_acknowledged[i] > acknowledged)
+				acknowledged = session.member_acknowledged[i];
+		platform_log("halo2 net: ticks: %ld sent, %ld applied, %ld dropped, the peers' last acknowledged %ld", (long)session.updates_sent,
+			(long)session.updates_applied, (long)session.updates_dropped, session.role == _session_role_host ? acknowledged : (long)NONE);
+	}
 	platform_log("halo2 net: %s, %d member%s, %d player%s; %ld joined, %ld left; packets %ld sent, %ld read, %ld refused",
 		session_state_names[session.state], member_count(), member_count() == 1 ? "" : "s", player_count(),
 		player_count() == 1 ? "" : "s", (long)session.joins, (long)session.leaves, (long)session.gateway.packets_sent,
@@ -827,6 +892,128 @@ int network_halo2_session_members(void)
 int network_halo2_session_players(void)
 {
 	return player_count();
+}
+
+/* ---------- the synchronous game (K simulation_world_and_updates.cpp, the
+synchronous parts): the host sends each tick it runs; a client runs a tick
+only when the host's has come, so both run the same ticks. What is ours for
+now: the game starts when HALO_H2_NET_PLAYERS machines are in the session,
+at tick 0 on the freshly loaded map, so the host sends no saved game
+(synchronous-gamestate) */
+
+enum
+{
+	SESSION_START_MILLISECONDS = 60000,
+	SESSION_TICK_WAIT_MILLISECONDS = 10000,
+};
+
+/* the machines not yet in the game told which tick comes next (a machine
+that comes late is out of step: the saved game that would bring it to that
+tick is not sent yet) */
+static void host_start_members(int32_t tick)
+{
+	struct simulation_halo2_synchronous_join join;
+	int i;
+
+	join.starting_update_number = tick;
+	for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+	{
+		if (session.members[i].valid && i != session.local_member_index && !session.member_in_game[i])
+		{
+			session.member_in_game[i] = 1;
+			session.member_acknowledged[i] = NONE;
+			send_message(&session.members[i].address, _network_halo2_message_synchronous_join, &join);
+		}
+	}
+}
+
+int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_seed, struct simulation_halo2_block *applied)
+{
+	unsigned long start = system_milliseconds();
+
+	if (session.role == _session_role_host)
+	{
+		static struct simulation_halo2_block block;
+		int i;
+
+		if (!session.game_started)
+		{
+			char const *players = getenv("HALO_H2_NET_PLAYERS");
+
+			session.players_to_start = players && *players ? atoi(players) : 1;
+			while (member_count() < session.players_to_start && system_milliseconds() - start < SESSION_START_MILLISECONDS)
+			{
+				network_halo2_update();
+				Sleep(5);
+			}
+			if (member_count() < session.players_to_start)
+			{
+				platform_log("halo2 net: FAILED: %d of %ld machines came", member_count(), (long)session.players_to_start);
+				return 0;
+			}
+			session.game_started = 1;
+			platform_log("halo2 net: the game starts at tick %ld with %d machines", (long)tick, member_count());
+		}
+		host_start_members(tick);
+		/* K the host's tick: its sequence, the game time at its start, the seed (no input yet: no actions) */
+		memset(&block, 0, sizeof(block));
+		block.tick_sequence = tick;
+		block.game_time = game_time;
+		block.random_seed = random_seed;
+		for (i = 0; i < SESSION_MAXIMUM_MEMBERS; i++)
+			if (session.members[i].valid && session.member_in_game[i])
+				send_message(&session.members[i].address, _network_halo2_message_synchronous_update, &block);
+		session.updates_sent++;
+		network_message_gateway_halo2_send_pending(&session.gateway);
+		if (applied)
+			*applied = block;
+		return 1;
+	}
+	if (session.role != _session_role_peer)
+		return 1;
+	/* the peer: the host's tick, in order */
+	while (session.queue_count == 0 && (session.state == _session_state_connecting || session.state == _session_state_joining ||
+			session.state == _session_state_joined) &&
+		system_milliseconds() - start < (session.game_started ? SESSION_TICK_WAIT_MILLISECONDS : SESSION_START_MILLISECONDS))
+	{
+		network_halo2_update();
+		if (session.queue_count == 0)
+			Sleep(1);
+	}
+	if (session.queue_count == 0)
+	{
+		platform_log("halo2 net: no tick from the host after tick %ld (%s)", (long)session.next_update - 1,
+			session_state_names[session.state]);
+		return 0;
+	}
+	{
+		struct simulation_halo2_block const *block = &tick_queue[session.queue_first];
+		struct simulation_halo2_synchronous_actions actions;
+
+		/* K: a synchronous client checks the tick's number, game time and seed before it applies it */
+		if (block->tick_sequence != tick || block->game_time != game_time || block->random_seed != random_seed)
+			platform_log("halo2 net: OUT OF SYNC at tick %ld: the host's tick %ld, game time %ld, seed %08lx; ours %ld, %08lx",
+				(long)tick, (long)block->tick_sequence, (long)block->game_time, (unsigned long)block->random_seed, (long)game_time,
+				(unsigned long)random_seed);
+		if (applied)
+			*applied = *block;
+		session.queue_first = (session.queue_first + 1) % SESSION_TICK_QUEUE;
+		session.queue_count--;
+		session.next_update++;
+		session.updates_applied++;
+		/* K message_synchronous_actions: this machine's actions (none yet) and the tick it applied */
+		memset(&actions, 0, sizeof(actions));
+		actions.action_sequence = session.action_sequence++;
+		actions.acknowledged_update = tick;
+		send_message(&session.host_address, _network_halo2_message_synchronous_actions, &actions);
+		network_message_gateway_halo2_send_pending(&session.gateway);
+	}
+	return 1;
+}
+
+int network_halo2_synchronous_client(void)
+{
+	return session.role == _session_role_peer;
 }
 
 #endif

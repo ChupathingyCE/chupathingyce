@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "network_messages_halo2.h"
+#include "simulation_update_halo2.h"
 
 #include <string.h>
 
@@ -178,10 +179,20 @@ void network_messages_halo2_encode(
 	int32_t type,
 	void const *message)
 {
+	network_messages_halo2_encode_sized(table, stream, type, table->types[type].maximum_size, message);
+}
+
+void network_messages_halo2_encode_sized(
+	struct network_halo2_message_table const *table,
+	stream_t *stream,
+	int32_t type,
+	int32_t size,
+	void const *message)
+{
 	struct network_halo2_message_type const *definition = &table->types[type];
 
-	network_messages_halo2_write_header(stream, type, definition->maximum_size);
-	definition->encode(stream, definition->maximum_size, message);
+	network_messages_halo2_write_header(stream, type, size);
+	definition->encode(stream, size, message);
 }
 
 int network_messages_halo2_decode(
@@ -1317,32 +1328,36 @@ static int test_decode(stream_t *stream, int32_t size, void *data)
 
 /* ---------- the table */
 
-static void define(
+void network_messages_halo2_define(
 	struct network_halo2_message_table *table,
 	int32_t type,
 	char const *name,
-	int32_t size,
+	int32_t flags,
+	int32_t minimum_size,
+	int32_t maximum_size,
 	network_halo2_message_encode encode,
 	network_halo2_message_decode decode)
 {
 	struct network_halo2_message_type *definition = &table->types[type];
 
 	definition->name = name;
-	definition->flags = 0;
-	definition->minimum_size = size;
-	definition->maximum_size = size;
+	definition->flags = flags;
+	definition->minimum_size = minimum_size;
+	definition->maximum_size = maximum_size;
 	definition->encode = encode;
 	definition->decode = decode;
 	definition->initialized = 1;
 }
 
 #define DEFINE(type, name, record, codec) \
-	define(table, _network_halo2_message_##type, name, (int32_t)sizeof(struct record), codec##_encode, codec##_decode)
+	network_messages_halo2_define(table, _network_halo2_message_##type, name, 0, (int32_t)sizeof(struct record), \
+		(int32_t)sizeof(struct record), codec##_encode, codec##_decode)
 
 /* K network_message_types_register_discovery (@retail 0xac800), _connection
 (@retail 0xacb10), _join_and_host (@retail 0xadab0), _session_membership
 (@retail 0xaf680), _view_establishment (@retail 0xb2680), _test (@retail
-0xb2de0), in the Xbox's order */
+0xb2de0), in the Xbox's order, and the synchronous game's
+(simulation_update_halo2.c) */
 void network_messages_halo2_register(
 	struct network_halo2_message_table *table)
 {
@@ -1382,6 +1397,7 @@ void network_messages_halo2_register(
 	DEFINE(view_establishment, "view-establishment", network_halo2_view_establishment, view_establishment);
 	DEFINE(player_acknowledge, "player-acknowledge", network_halo2_player_acknowledge, player_acknowledge);
 	DEFINE(test, "test", network_halo2_test, test);
+	simulation_halo2_register_messages(table);
 }
 
 void network_messages_halo2_set_clocks(

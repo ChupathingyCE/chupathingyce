@@ -630,9 +630,17 @@ void network_messages_halo2_write_header(struct bitstream_halo2 *stream, int32_t
 int network_messages_halo2_read_header(struct bitstream_halo2 *stream, int32_t *type,
 	struct network_halo2_message_table const *table, int32_t *size);
 
-/* the header and the body (what the gateway and the streams write for each message) */
+/* the header and the body (what the gateway and the streams write for each
+message): a fixed-size type's size is its record's; a variable one's (K
+k_variable_size_message: the saved game's pieces) is the size given */
 void network_messages_halo2_encode(struct network_halo2_message_table const *table, struct bitstream_halo2 *stream,
 	int32_t type, void const *message);
+void network_messages_halo2_encode_sized(struct network_halo2_message_table const *table, struct bitstream_halo2 *stream,
+	int32_t type, int32_t size, void const *message);
+
+/* K c_network_message_type_table::network_message_set_definition */
+void network_messages_halo2_define(struct network_halo2_message_table *table, int32_t type, char const *name, int32_t flags,
+	int32_t minimum_size, int32_t maximum_size, network_halo2_message_encode encode, network_halo2_message_decode decode);
 /* the header and the body read into message (the largest record's bytes);
 the type found; false for a bad header or a body its decoder refuses */
 int network_messages_halo2_decode(struct network_halo2_message_table const *table, struct bitstream_halo2 *stream,
@@ -644,7 +652,8 @@ void network_messages_halo2_player_properties_encode(struct bitstream_halo2 *str
 int network_messages_halo2_player_properties_decode(struct bitstream_halo2 *stream,
 	struct network_halo2_player_properties *properties);
 
-/* the largest decoded record (K's gateway decodes into 64 KiB) */
-enum { NETWORK_HALO2_MESSAGE_MAXIMUM_SIZE = 0x489C };
+/* the largest decoded record (K's gateway decodes into 64 KiB: a size
+field's largest) */
+enum { NETWORK_HALO2_MESSAGE_MAXIMUM_SIZE = 0xFFFF };
 
 #endif

@@ -13,6 +13,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "bitstream_halo2.h"
 #include "network_messages_halo2.h"
+#include "simulation_update_halo2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,14 +32,30 @@ static uint32_t next(void)
 enum { CAPACITY = 0x10000 };
 static unsigned char record[CAPACITY], decoded[CAPACITY], first[CAPACITY], second[CAPACITY];
 
-static int encode(struct network_halo2_message_table const *table, int type, void const *message, unsigned char *bytes)
+static int32_t object_count(void) { return 2048; }
+static int player_identifier(int32_t slot, int16_t *identifier)
+{
+	*identifier = (int16_t)(0x8000 + slot * 3);
+	return 1;
+}
+
+static int encode(struct network_halo2_message_table const *table, int type, void *message, unsigned char *bytes)
 {
 	struct bitstream_halo2 stream;
+	int32_t size = table->types[type].maximum_size;
 
 	memset(bytes, 0, CAPACITY);
 	bitstream_halo2_set_buffer(&stream, bytes, CAPACITY);
 	bitstream_halo2_begin_writing(&stream, 1);
-	network_messages_halo2_encode(table, &stream, type, message);
+	/* (a variable-size message: its header and its payload, a payload of under 300 bytes) */
+	if (table->types[type].flags)
+	{
+		struct simulation_halo2_synchronous_gamestate *piece = (void *)message;
+
+		piece->size = (int32_t)((uint32_t)piece->size % 300);
+		size = SIMULATION_HALO2_GAMESTATE_HEADER_SIZE + piece->size;
+	}
+	network_messages_halo2_encode_sized(table, &stream, type, size, message);
 	return bitstream_halo2_has_failed(&stream) ? -1 : stream.bit_position;
 }
 
@@ -65,6 +82,11 @@ int main(int argc, char **argv)
 
 	network_messages_halo2_register(&table);
 	network_messages_halo2_set_clocks(&clocks);
+	{
+		struct simulation_halo2_game game = { object_count, player_identifier };
+
+		simulation_halo2_set_game(&game);
+	}
 	for (type = 0; type < NETWORK_HALO2_MESSAGE_TYPE_COUNT; type++)
 	{
 		struct network_halo2_message_type const *entry = &table.types[type];

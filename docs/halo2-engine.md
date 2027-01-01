@@ -147,9 +147,9 @@ The test, `tools/test_halo2_physics.py`, builds the seam with Rukus alone. With 
 
 ## Network (kind 3: port/common/halo2/net)
 
-Halo 2's System Link network runs beside Halo 1's, never inside it. Halo 1's netcode and its Legacy wire don't change. It has the bit stream and the message codecs, ported from Kirk's decomp with the Xbox's record layouts. The transport endpoints run over the platform's sockets (`port/linux/src/posix.h`), with the packet link and its message gateway on top. A first cut of the session covers host, join and leave. The headless run drives it: `HALO_H2_NET=host` or `join:<address>`. For tests, `HALO_H2_NET_LAB=N` with `HALO_H2_NET_LAB_BASE` makes an instance lab machine 192.0.2.N, on ports of 127.0.0.1 only. The area's README says what is ours until the rest of Kirk's session comes over.
+Halo 2's System Link network runs beside Halo 1's, never inside it. Halo 1's netcode and its Legacy wire don't change. It has the bit stream and the message codecs, ported from Kirk's decomp with the Xbox's record layouts. The transport endpoints run over the platform's sockets (`port/linux/src/posix.h`), with the packet link and its message gateway on top. A first cut of the session covers host, join and leave, and the synchronous game: the host sends each tick it runs, and a joined machine runs only the host's ticks. The headless run drives it: `HALO_H2_NET=host` or `join:<address>`. For tests, `HALO_H2_NET_LAB=N` with `HALO_H2_NET_LAB_BASE` makes an instance lab machine 192.0.2.N, on ports of 127.0.0.1 only. The area's README says what is ours until the rest of Kirk's session comes over.
 
-The test, `tools/test_halo2_net.py`, round-trips every message type. It compiles Kirk's own encoders beside ours and compares the bytes. It also runs two headless instances on Lockout as lab machines: one hosts, the other joins and leaves.
+The test, `tools/test_halo2_net.py`, round-trips every message type. It compiles Kirk's own encoders beside ours and compares the bytes. It also runs two headless instances on Lockout as lab machines. One hosts and the other joins, the two run the same ticks with the same state hash tick for tick, and the joiner leaves.
 
 ## Sound (kind 1)
 
