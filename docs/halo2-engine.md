@@ -44,6 +44,14 @@ Every row of the subsystem table now takes its game-state blocks in the Xbox's o
 
 `tools/test_halo2_engine_main.py` lists the Xbox's blocks in order and checks the bytes taken, the video part and the checksum against that list. Some sizes come from the layout of Kirk's structs because he has no size check for them: the carrier list, kill volumes, bloom settings and overrides, the decal cache's table, looping sound globals, rumble, camera effects, the AI's joint states and joint command scripts.
 
+### Placing the map's objects
+
+When a map starts, the engine makes the scenario's placements into objects the way the Xbox does (`source/objects/object_placement_halo2.c`, from K/src/maps/scenario_object_placement.cpp). The first pass, at the map's start, places the named and persistent placements and those not tied to one section. The second, when a section of the level loads, places the rest of that section's placements. Each object gets its memory in the objects' loop allocator, with its blocks sized as the Xbox sizes them (`object_halo2_new` in objects_halo2.c, from K object_new_from_placement): attachments, damage regions, tints, node matrices, region permutations, orientations and the animation state. The object reads its definitions through S3's definitions (port/common/halo2/definitions, with the model tag in `model_definitions_halo2.h`).
+
+Each type's own creation (its callbacks, variants, tints, bounds, clusters, physics bodies, widgets and effects) comes with its system. Until then an object holds its identity, its transform, its flags and its empty blocks. The physics check during creation only counts objects against the Xbox's 512 components while the level's physics world isn't running (physics_halo2.h, S6's seam). Hiding and restoring objects on a section change comes with object activation.
+
+The headless run logs what it placed, by type, against the scenario's placements. `tools/test_halo2_engine_objects.py` reads the same map file with no engine code and works out which placements the Xbox makes into objects. It checks Lockout (5 scenery, 4 sound scenery, 15 crates: its weapons and vehicles come from the game engine), the tutorial and the menu, with no creation failing.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):

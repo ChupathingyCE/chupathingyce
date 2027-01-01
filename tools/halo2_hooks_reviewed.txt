@@ -686,6 +686,7 @@ source/objects/object_lights.c 89f5f1ba88462a81
 source/objects/object_lights.c 994269f062abafa5
 source/objects/object_lights.c a425b01fac291af0
 source/objects/object_lights.c f1dee2d9e1acbff7
+source/objects/object_placement_halo2.c f1dee2d9e1acbff7
 source/objects/object_types.c 1155885a44b5cb38
 source/objects/object_types.c 2dde6874ae73656c
 source/objects/object_types.c 433d0d864cfdf5e7

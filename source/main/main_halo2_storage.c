@@ -461,14 +461,6 @@ void main_halo2_recorded_animation_allocate_pool(
 	main_halo2_storage.recorded_animations = data_halo2_new("recorded animations", 1, 0xA0, 0);
 }
 
-/* K object_placement_allocate_globals (scenario_placement_setup.cpp
-@retail 0xd4de0) */
-void main_halo2_object_placement_allocate_globals(
-	void)
-{
-	main_halo2_storage.object_placement = game_state_halo2_reserve_block("object placement", NULL, 4);
-}
-
 /* K ai_allocate_game_state (ai.cpp @retail 0x1c7790), in its order: the
 AI's globals (cleared) and the Xbox's two AI players (K ai_players_reset
 @retail 0x1c7fe0: no player, no vehicle; K's PC port keeps two more outside

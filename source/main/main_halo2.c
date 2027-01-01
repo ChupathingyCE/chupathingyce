@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_placement_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -217,7 +218,9 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "hs_init", main_halo2_hs_init },
 	{ "recorded_animation_allocate_pool", main_halo2_recorded_animation_allocate_pool },
 	{ "(empty)" },
-	{ "object_placement_allocate_globals", main_halo2_object_placement_allocate_globals },
+	{ "object_placement_allocate_globals", object_placement_halo2_allocate_globals, NULL,
+		object_placement_halo2_map_begin, NULL, object_placement_halo2_bsp_begin, NULL,
+		object_placement_halo2_before_bsp_change },
 	{ "ai_allocate_game_state", main_halo2_ai_allocate_game_state },
 	/* (the Xbox's Havok rows: Rukus's, through the physics seam) */
 	{ "physlib_allocate_simulation_resources", main_halo2_physics_allocate_simulation_resources },
@@ -383,6 +386,37 @@ static void main_halo2_log(
 	platform_log("%s", line);
 }
 
+/* the objects placed, by type, against the scenario's placements: "objects
+placed: scenery 12 of 14, ..." (the Lockout test reads it) */
+static void main_halo2_log_objects(
+	void)
+{
+	static char const *const names[OBJECT_HALO2_TYPE_COUNT] =
+	{
+		"biped", "vehicle", "weapon", "equipment", "garbage", "projectile", "scenery", "machine", "control",
+		"light_fixture", "sound_scenery", "crate", "creature"
+	};
+	long placed[OBJECT_HALO2_TYPE_COUNT], placements[OBJECT_HALO2_TYPE_COUNT];
+	char line[512];
+	long type, used = 0, total = 0;
+
+	objects_halo2_count_by_type(placed);
+	object_placement_halo2_counts(placements);
+	line[0] = 0;
+	for (type = 0; type < OBJECT_HALO2_TYPE_COUNT; type++)
+	{
+		total += placed[type];
+		if (!placed[type] && !placements[type])
+			continue;
+		used += snprintf(line + used, sizeof(line) - used, "%s%s %ld of %ld", used ? ", " : "", names[type],
+			placed[type], placements[type]);
+		if (used >= (long)sizeof(line))
+			break;
+	}
+	main_halo2_log("halo2 engine: %ld objects placed, %ld failed: %s", total, object_placement_halo2_failure_count(),
+		total ? line : "none");
+}
+
 /* ---------- public code */
 
 /* the title switch (ours: the Xbox runs one title per boot) */
@@ -490,6 +524,7 @@ boolean main_halo2_map_load(
 	}
 	main_halo2_globals.map_loaded = TRUE;
 	main_halo2_game_map_begin(options);
+	object_placement_halo2_spawn_map_objects(FALSE);
 	if (!main_halo2_structure_change(options->starting_bsp_index))
 	{
 		char reason[sizeof(main_halo2_globals.error)];
@@ -621,6 +656,7 @@ boolean main_halo2_run_from_environment(
 	main_halo2_log("halo2 engine: %s loaded (%s), mode %ld, %ld tags, section %d of %ld, tags at %08x", header->name,
 		header->scenario_name, main_halo2_game->options.game_mode, cache_files_halo2_tag_count(), (int)main_halo2_game->active_bsp_index,
 		cache_files_halo2_structure_count(), (unsigned int)CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS);
+	main_halo2_log_objects();
 	for (tick = 0; tick < ticks; tick++)
 		main_halo2_game_tick();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
