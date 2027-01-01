@@ -797,6 +797,56 @@ static long main_halo2_render_frames(
 	return frames;
 }
 
+/* (ours) the game's random seed (K the first of the random block's two) */
+static unsigned long main_halo2_random_seed(
+	void)
+{
+	unsigned int const *seeds = main_halo2_storage.random;
+
+	return seeds ? seeds[0] : 0;
+}
+
+/* (ours) a hash of the game's state for the network's tests: the game time,
+the seed, the physics world's moving bodies and every object's type, place,
+facing and motion (FNV-1a) */
+static unsigned long main_halo2_state_hash(
+	void)
+{
+	unsigned long hash = 2166136261UL;
+	long components, bodies, moving, awake, index;
+	unsigned long physics_hash;
+	unsigned int words[4];
+	int i;
+
+#define MAIN_HALO2_HASH(data, count) \
+	for (i = 0; i < (int)(count); i++) \
+		hash = ((hash ^ ((unsigned char const *)(data))[i]) * 16777619UL) & 0xFFFFFFFFUL
+	physlib_halo2_statistics(&components, &bodies, &moving, &awake, &physics_hash);
+	words[0] = (unsigned int)main_halo2_time->game_time;
+	words[1] = (unsigned int)main_halo2_random_seed();
+	words[2] = (unsigned int)physics_hash;
+	words[3] = (unsigned int)moving;
+	MAIN_HALO2_HASH(words, sizeof(words));
+	if (objects_halo2_globals.headers && objects_halo2_globals.headers->valid)
+	{
+		for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+			index = data_halo2_next_index(objects_halo2_globals.headers, index))
+		{
+			struct object_halo2_header const *header = object_halo2_header_get(index);
+			struct object_halo2 const *object = object_halo2_get(index);
+
+			words[0] = (unsigned int)index;
+			words[1] = (unsigned int)header->type;
+			MAIN_HALO2_HASH(words, 2 * sizeof(words[0]));
+			MAIN_HALO2_HASH(&object->position, sizeof(object->position));
+			MAIN_HALO2_HASH(&object->forward, sizeof(object->forward));
+			MAIN_HALO2_HASH(&object->linear_velocity, sizeof(object->linear_velocity));
+		}
+	}
+#undef MAIN_HALO2_HASH
+	return hash;
+}
+
 /* (ours) the native engine headless, from the program's start */
 boolean main_halo2_run_from_environment(
 	int *result)
@@ -922,11 +972,20 @@ boolean main_halo2_run_from_environment(
 	{
 		unsigned long frame_start = system_milliseconds();
 
-		/* K main_loop_frame.cpp: the network's update before the game's tick (network_update_services) */
+		/* K main_loop_frame.cpp: the network's update before the game's tick
+		(network_update_services); in a synchronous game the host's tick
+		first (a client runs it when it comes) */
 		if (networked)
+		{
 			network_halo2_update();
+			if (!network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(), NULL))
+				break;
+		}
 		main_halo2_game_tick();
-		if (networked && !sound)
+		if (networked)
+			main_halo2_log("halo2 net: tick %ld, game time %ld, state %08lx", tick, main_halo2_time->game_time,
+				main_halo2_state_hash());
+		if (networked && !sound && !network_halo2_synchronous_client())
 		{
 			long milliseconds = 1000 / (main_halo2_time->ticks_per_second > 0 ? main_halo2_time->ticks_per_second : 30);
 			long elapsed = (long)(system_milliseconds() - frame_start);

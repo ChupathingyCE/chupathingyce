@@ -18,8 +18,12 @@ The layer's units are compiled with small harnesses and no other game code.
   each in its folder (HOME, the save root, the data root, the Xbox maps
   linked read-only), as lab machines 1 and 2 (192.0.2.1 and .2 on ports of
   127.0.0.1 alone, network_transport_halo2.h). Machine 1 hosts, machine 2
-  joins it: both must see the session with 2 members and 2 players, the
-  joiner must leave and the host see it go. Nothing leaves 127.0.0.1, and
+  joins it: both must see the session with 2 members and 2 players. The
+  game starts when both are in: the host sends each tick it runs and the
+  joiner runs only the host's ticks, so both game times advance together
+  and the state hashes (the game time, the seed, the physics world and
+  every object's place and motion, the player's biped among them) agree
+  tick for tick. Then the joiner leaves and the host sees it go. Nothing leaves 127.0.0.1, and
   both runs end on their tick counts (and a timeout). Needs the build and
   the Xbox maps (as test_halo2_engine_main.py); skips without them."""
 import os
@@ -37,7 +41,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 NET = ROOT / "port/common/halo2/net"
 REFERENCE = Path(__file__).resolve().parent / "halo2_net_reference"
-UNITS = [NET / "bitstream_halo2.c", NET / "network_messages_halo2.c"]
+UNITS = [NET / "bitstream_halo2.c", NET / "network_messages_halo2.c", NET / "simulation_update_halo2.c"]
 ITERATIONS = "300"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -86,7 +90,7 @@ def test_every_message_type_round_trips(work):
     run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-DHALO_HALO2", "-I", str(NET),
          str(REFERENCE / "round_trip.c"), *map(str, UNITS), "-o", str(binary)])
     output = run([str(binary), ITERATIONS])
-    assert "35 types, 0 failures" in output, output
+    assert "39 types, 0 failures" in output, output
     for line in output.splitlines():
         if line.startswith("type "):
             assert " 0 round trips" not in line, line
@@ -117,8 +121,11 @@ def test_encoding_is_kirks_byte_for_byte(work):
     binary = work / "kirk_reference"
     run([cxx, *map(str, objects), "-o", str(binary)])
     output = run([str(binary), ITERATIONS])
-    assert "35 types, 0 failures" in output, output
+    assert "39 types, 0 failures" in output, output
     assert "raw stream: 3000 rounds" in output, output
+
+
+HOST_TICKS, PEER_TICKS = 300, 240
 
 
 def lab_run(folder, machine, base, mode, ticks):
@@ -150,6 +157,7 @@ def lab_run(folder, machine, base, mode, ticks):
         "HALO_H2_NET_LAB": str(machine),
         "HALO_H2_NET_LAB_BASE": str(base),
         "HALO_H2_NET_NAME": "Lab %d" % machine,
+        "HALO_H2_NET_PLAYERS": "2",
     }
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
@@ -163,11 +171,11 @@ def test_lockout_session_on_the_lab(tmp_path):
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
     base = random.Random(os.getpid() ^ int(time.time())).randrange(20000, 60000, 256)
-    host, host_log = lab_run(tmp_path / "host", 1, base, "host", 450)
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS)
     peer = None
     try:
         time.sleep(1.0)
-        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", 210)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS)
         for process in (peer, host):
             process.wait(timeout=120)
     finally:
@@ -192,4 +200,21 @@ def test_lockout_session_on_the_lab(tmp_path):
     assert "halo2 net: left, 0 members, 0 players" in peer_text, report
     assert "halo2 net: machine 1 (192.0.2.2:1001) leaves" in host_text, report
     assert re.search(r"halo2 net: membership \(leave\): 1 member, 1 player", host_text), report
-    assert "halo2 engine: ran 450 ticks" in host_text and "halo2 engine: ran 210 ticks" in peer_text, report
+    assert "halo2 engine: ran %d ticks" % HOST_TICKS in host_text, report
+    assert "halo2 engine: ran %d ticks" % PEER_TICKS in peer_text, report
+    # the synchronous game: both start at tick 0, the peer runs the host's ticks, and the state is the same tick for tick
+    assert "halo2 net: the game starts at tick 0 with 2 machines" in host_text, report
+    assert "halo2 net: the game starts at tick 0" in peer_text, report
+    assert "OUT OF SYNC" not in peer_text, report
+    states = {}
+    for text, side in ((host_text, "host"), (peer_text, "peer")):
+        for match in re.finditer(r"halo2 net: tick (\d+), game time (\d+), state ([0-9a-f]{8})", text):
+            states.setdefault(side, {})[int(match.group(1))] = (int(match.group(2)), match.group(3))
+    assert len(states.get("peer", {})) == PEER_TICKS and len(states.get("host", {})) == HOST_TICKS, report
+    for tick in range(PEER_TICKS):
+        assert states["peer"][tick] == states["host"][tick], "tick %d: host %s, peer %s" % (tick, states["host"][tick], states["peer"][tick])
+        assert states["peer"][tick][0] == tick + 1
+    assert len({state for _, state in states["host"].values()}) > 1, "the state never changed"
+    assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged %d" % (HOST_TICKS, PEER_TICKS - 1),
+                     host_text), report
+    assert "halo2 net: ticks: 0 sent, %d applied, 0 dropped" % PEER_TICKS in peer_text, report

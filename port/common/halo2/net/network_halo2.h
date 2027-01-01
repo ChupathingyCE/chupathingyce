@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "network_messages_halo2.h"
 #include "network_transport_halo2.h"
 #include "network_link_halo2.h"
+#include "simulation_update_halo2.h"
 
 /* ---------- the session (network_session_halo2.c) */
 
@@ -33,5 +34,16 @@ void network_halo2_update(void);
 void network_halo2_stop(void);
 int network_halo2_session_members(void);
 int network_halo2_session_players(void);
+
+/* ---------- the synchronous game */
+
+/* before each tick: the host waits for HALO_H2_NET_PLAYERS machines (the
+first tick) and sends the tick to them; a peer waits for the host's tick
+and checks it against its own (the tick, the game time, the seed). The
+tick run (its actions) in applied; false: no tick (the session is gone, or
+nothing came in time) */
+int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_seed, struct simulation_halo2_block *applied);
+/* a peer runs its ticks on the host's (no pacing of its own) */
+int network_halo2_synchronous_client(void);
 
 #endif

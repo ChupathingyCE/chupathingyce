@@ -8,6 +8,9 @@ same bytes by both, then decoded by both, and random streams decoded by both. */
 #include "bitstream_reading_and_writing.h"
 #include "network_message_types.h"
 #include "message_type_and_size.h"
+#include "data_array.h"
+#include "globals.h"
+#include "player_datum.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +19,7 @@ same bytes by both, then decoded by both, and random streams decoded by both. */
 extern "C" {
 #include "bitstream_halo2.h"
 #include "network_messages_halo2.h"
+#include "simulation_update_halo2.h"
 }
 
 byte g_network_empty_identifier[12];
@@ -86,6 +90,19 @@ static void sanitize(int type)
 	case _network_halo2_message_time_synchronize:
 		put16(0x18, (int)(next() % 2));
 		break;
+	case _network_halo2_message_synchronous_update:
+		/* (the roster's changes: a count the encoders loop on) */
+		put32(0xE38, (int)(next() % 4));
+		BOOL01(0xDD0); BOOL01(0x403C);
+		for (i = 0; i < 4; i++)
+			BOOL01(0xE3C + i * 0xC8 + 0x24);
+		break;
+	case _network_halo2_message_synchronous_actions:
+		BOOL01(8);
+		break;
+	case _network_halo2_message_synchronous_gamestate:
+		put32(4, (int)(next() % 300));
+		break;
 	case _network_halo2_message_view_establishment:
 		if (next() % 2)
 			put32(4, -1);
@@ -94,6 +111,13 @@ static void sanitize(int type)
 }
 
 static int failures;
+
+static int32_t object_count(void) { return 2048; }
+static int player_identifier(int32_t slot, int16_t *identifier)
+{
+	*identifier = (int16_t)(0x8000 + slot * 3);
+	return 1;
+}
 
 int main(int argc, char **argv)
 {
@@ -110,6 +134,23 @@ int main(int argc, char **argv)
 	network_message_types_register_session_membership(&kirk);
 	network_message_types_register_view_establishment(&kirk);
 	network_message_types_register_test(&kirk);
+	network_message_types_register_synchronous(&kirk);
+	/* the tables the action decoder reads: 2048 objects, and players whose identifiers are 0x8000 and up */
+	{
+		static s_record_pool objects, players;
+		static byte player_data[16 * sizeof(s_player_datum)];
+		struct simulation_halo2_game game = { object_count, player_identifier };
+
+		objects.maximum_count = 2048;
+		players.maximum_count = 16;
+		players.size = sizeof(s_player_datum);
+		players.data = player_data;
+		for (int slot = 0; slot < 16; slot++)
+			((s_player_datum *)(player_data + slot * sizeof(s_player_datum)))->identifier = (short)(0x8000 + slot * 3);
+		g_object_headers = &objects;
+		g_player_records = &players;
+		simulation_halo2_set_game(&game);
+	}
 	network_messages_halo2_register(&ours);
 	network_messages_halo2_set_clocks(&clocks);
 
@@ -148,6 +189,14 @@ int main(int argc, char **argv)
 				for (j = 0; j < size; j++)
 					record[j] = (next() % 4 == 0) ? 0xFF : (next() % 2 ? 0 : record[j] & 3);
 			sanitize(type);
+			/* (a variable-size message's size: its header and what follows) */
+			if (mine->flags)
+			{
+				int32_t payload;
+
+				memcpy(&payload, record + 4, 4);
+				size = SIMULATION_HALO2_GAMESTATE_HEADER_SIZE + payload;
+			}
 
 			/* encode: Kirk's header and body, ours */
 			memset(&k, 0, sizeof(k));
@@ -160,7 +209,7 @@ int main(int argc, char **argv)
 			memset(&o, 0, sizeof(o));
 			bitstream_halo2_set_buffer(&o, our_bytes, CAPACITY);
 			bitstream_halo2_begin_writing(&o, 1);
-			network_messages_halo2_encode(&ours, &o, type, record);
+			network_messages_halo2_encode_sized(&ours, &o, type, size, record);
 			if (k.bit_position != o.bit_position || memcmp(kirk_bytes, our_bytes, CAPACITY))
 			{
 				printf("FAIL %s: encoding %d differs (%ld bits against Kirk's %ld)\n", mine->name, i, (long)o.bit_position, (long)k.bit_position);
