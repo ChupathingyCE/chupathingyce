@@ -38,6 +38,14 @@ enum
 	GAME_STATE_HALO2_ALIGNMENT_MASK = 3,
 };
 
+/* the word that holds c_game_state_allocator's table of functions on the
+Xbox: retail's table is at 0x453498 (Kirk's docs/PROGRESS.md #1837), and
+Kirk's builds write it again after every load (K
+game_state_allocator_after_load @retail 0x124750). Ours writes the same
+number, so a state saved here reads there, and never calls through it:
+it is a number from another program (docs/halo2-engine.md) */
+#define GAME_STATE_HALO2_ALLOCATOR_TABLE 0x453498UL
+
 /* ---------- globals */
 
 /* K s_game_state_globals g_game_state_globals (the fields the memory uses;
@@ -74,16 +82,33 @@ boolean game_state_halo2_allocate_storage(
 	game_state_halo2_globals.header = game_state_halo2_reserve_block("game state header", "header",
 		sizeof(struct game_state_halo2_header));
 	game_state_halo2_globals.initialized = TRUE;
-	/* (K: a c_game_state_allocator made in place, its vtable's address the
-	block's only word. Ours is no C++ object: the word stays 0, and data
-	arrays take their pieces through game_state_halo2_reserve_block) */
+	/* (K: a c_game_state_allocator made in place, its table of functions'
+	address the block's only word. Ours is no C++ object: the word holds
+	retail's number, and data arrays take their pieces through
+	game_state_halo2_reserve_block) */
 	game_state_halo2_globals.allocator = game_state_halo2_reserve_block("game state allocator", "allocator",
 		GAME_STATE_HALO2_ALLOCATOR_SIZE);
+	game_state_halo2_allocator_after_load();
 	return TRUE;
 }
 
 /* K game_state_release_storage (@retail 0x123bf0): the memory itself stays
 the stage's */
+/* K game_state_allocator_after_load (@retail 0x124750): the word set again
+after a load overwrote it. Nothing here reads it */
+void game_state_halo2_allocator_after_load(
+	void)
+{
+	if (game_state_halo2_globals.allocator)
+		*(unsigned int *)game_state_halo2_globals.allocator = (unsigned int)GAME_STATE_HALO2_ALLOCATOR_TABLE;
+}
+
+unsigned long game_state_halo2_allocator_word(
+	void)
+{
+	return game_state_halo2_globals.allocator ? *(unsigned int const *)game_state_halo2_globals.allocator : 0;
+}
+
 void game_state_halo2_release_storage(
 	void)
 {
@@ -227,6 +252,7 @@ boolean game_state_halo2_copy_in(
 	if (!game_state_halo2_header_fits((struct game_state_halo2_header const *)buffer))
 		return FALSE;
 	memcpy(game_state_halo2_globals.base_address, buffer, GAME_STATE_HALO2_SIZE);
+	game_state_halo2_allocator_after_load();
 	return TRUE;
 }
 

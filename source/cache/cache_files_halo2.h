@@ -68,14 +68,20 @@ struct cache_file_halo2_header
 	char map_file_path[0x100];
 	char build_version[0x20];
 	short type;
-	unsigned char unknown142[0x164 - 0x142];
+	unsigned char unknown142[2];
+	/* (K s_current_map: the identifier and the full name go into a saved
+	game's header) */
+	unsigned long map_identifier;
+	unsigned char unknown148[0x164 - 0x148];
 	long string_id_count;
 	long string_id_data_size;
 	unsigned long string_id_offsets_offset;
 	unsigned long string_id_data_offset;
 	unsigned char unknown174[0x198 - 0x174];
 	char name[0x20];
-	unsigned char unknown1b8[0x2C0 - 0x1B8];
+	unsigned char unknown1b8[4];
+	char scenario_name[0x100];         /* the scenario's full tag path */
+	unsigned char unknown2bc[0x2C0 - 0x2BC];
 	long tag_name_count;
 	unsigned long tag_name_data_offset;
 	long tag_name_data_size;

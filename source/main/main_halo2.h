@@ -1,0 +1,183 @@
+/*
+MAIN_HALO2.H
+
+Halo 2's program and main loop (docs/halo2-engine.md): the title switch
+(Halo 1's physical memory given back, Halo 2's reserved, and the reverse),
+the program's start in the Xbox's order, the subsystem table, a map's load
+and start, and the game's ticks.
+
+The subsystem table has the Xbox's 68 slots in the Xbox's order. A slot
+with no Halo 2 system here yet is empty; each system that comes over fills
+its own slot (main_halo2.c lists them all by the Xbox's names).
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors): K/src/main/program_lifecycle.cpp,
+K/src/main/game_subsystem_callbacks.cpp, game_startup.cpp, game_map_begin.cpp,
+game_map_end.cpp, game_bsp_begin.cpp, game_bsp_end.cpp, game_loop.cpp,
+game_time.cpp, game_options_defaults.cpp, K/src/maps/map_resource_startup.cpp,
+main_map_transitions.cpp, main_map_resources.cpp, game_map_shutdown.cpp,
+K/src/saves/game_state_lifecycle.cpp; K/include/main/globals.h.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __MAIN_HALO2_H
+#define __MAIN_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+/* ---------- constants */
+
+enum
+{
+	MAIN_HALO2_SUBSYSTEM_COUNT = 68,
+	MAIN_HALO2_CURRENT_GAME_SIZE = 0x1200,
+	MAIN_HALO2_GAME_OPTIONS_SIZE = 0x1118,
+	MAIN_HALO2_GAME_TIME_SIZE = 0x24,
+	MAIN_HALO2_MAP_PATH_SIZE = 0x104,
+	MAIN_HALO2_CLUSTER_MASK_WORDS = 16,
+};
+
+/* K e_game_mode, e_simulation_mode (the local one) */
+enum
+{
+	_main_halo2_game_mode_campaign_level = 1,
+	_main_halo2_game_mode_multiplayer = 2,
+	_main_halo2_game_mode_main_menu = 3,
+	_main_halo2_simulation_local = 1,
+};
+
+/* ---------- structures */
+
+/* K s_game_options: what a game starts with. Its fields past the
+difficulty (the players, the multiplayer rules) stay the Xbox's bytes
+until their systems come over */
+struct main_halo2_game_options
+{
+	long game_mode;
+	char simulation_mode;
+	unsigned char network_session_type_plus_one;
+	short ticks_per_second;
+	long game_id[2];
+	long initial_random_state;
+	long campaign_id;
+	long map_id;
+	char map_path[MAIN_HALO2_MAP_PATH_SIZE];
+	short starting_bsp_index;
+	unsigned char pad122[2];
+	unsigned char unused_option_flag;
+	unsigned char pad125[3];
+	unsigned char script_flag_570;
+	unsigned char unknown129;
+	short difficulty;
+	unsigned char rest[MAIN_HALO2_GAME_OPTIONS_SIZE - 0x12C];
+};
+
+/* K s_current_game (g_current_game), in the game state: the options from
+its 8th byte, then the game's state */
+struct main_halo2_current_game
+{
+	unsigned char is_initializing_map;
+	unsigned char map_active;
+	short active_bsp_index;
+	unsigned char unknown04[4];
+	struct main_halo2_game_options options;
+	unsigned char is_running;
+	unsigned char is_reverting;
+	unsigned char unknown1122[2];
+	long revert_ticks_left;
+	unsigned char finish_countdown_started;
+	unsigned char finish_sound_faded;
+	unsigned char unknown112a[2];
+	long finish_ticks_left;
+	long active_ragdoll_count;
+	unsigned char unknown1134[4];
+	unsigned long visible_clusters[MAIN_HALO2_CLUSTER_MASK_WORDS];
+	unsigned long locally_visible_clusters[MAIN_HALO2_CLUSTER_MASK_WORDS];
+	unsigned long active_clusters[MAIN_HALO2_CLUSTER_MASK_WORDS];
+	unsigned char includes_camera_visibility;
+	unsigned char unknown11f9;
+	short focus_type;
+	long focus_object_index;
+};
+
+/* K s_game_time_globals (g_game_time_globals), in the game state */
+struct main_halo2_game_time
+{
+	unsigned char active;
+	unsigned char is_paused;
+	short ticks_per_second;
+	float seconds_per_tick;
+	long game_time;
+	float scale;
+	float leftover_ticks;
+	float speed_timer;
+	float speed_duration;
+	float speed_initial;
+	float speed_final;
+};
+
+/* K s_subsystem_callbacks: one slot's entries; the Xbox's table never has
+a null initialize or dispose (callback_empty), ours may */
+typedef void (*main_halo2_callback)(void);
+typedef void (*main_halo2_bsp_change_callback)(short next_bsp_index);
+typedef void (*main_halo2_cluster_callback)(unsigned long const *old_mask, unsigned long const *new_mask, long cluster_count);
+struct main_halo2_subsystem
+{
+	char const *name;
+	main_halo2_callback initialize;
+	main_halo2_callback dispose;
+	main_halo2_callback map_begin;
+	main_halo2_callback map_end;
+	main_halo2_callback bsp_begin;
+	main_halo2_callback bsp_end;
+	main_halo2_bsp_change_callback before_bsp_change;
+	main_halo2_cluster_callback visible_clusters_changed;
+	main_halo2_cluster_callback active_clusters_changed;
+};
+
+/* ---------- prototypes/MAIN_HALO2.C */
+
+/* the title switch: Halo 1's physical memory given back and Halo 2's
+reserved (FALSE, and Halo 1's taken again, if it can't be); and back */
+boolean main_halo2_title_enter(void);
+void main_halo2_title_leave(void);
+
+/* K program_initialize (@retail 0x12000): what Halo 2's program starts
+before the main loop, in the Xbox's order, then the subsystems started
+(K game_start_subsystems); and the reverse */
+boolean main_halo2_program_initialize(void);
+void main_halo2_program_dispose(void);
+
+/* K game_options_set_defaults (@retail 0x138110) */
+void main_halo2_game_options_set_defaults(struct main_halo2_game_options *options, long refresh_rate);
+
+/* a map loaded into its stage and started with the options (K
+main_load_from_options, main_start_loaded_map); FALSE, with
+main_halo2_error() saying why, if it can't */
+boolean main_halo2_map_load(struct main_halo2_game_options const *options, char const *map_file);
+/* the game ended and the map's stage given back (K main_unload_current_map) */
+void main_halo2_map_unload(void);
+
+/* one tick of the game (K game_loop_tick @retail 0x137fe0); the systems
+that come over fill K game_loop_tick_update's list */
+void main_halo2_game_tick(void);
+
+struct main_halo2_current_game *main_halo2_current_game(void);
+struct main_halo2_game_time *main_halo2_game_time(void);
+struct main_halo2_subsystem const *main_halo2_subsystems(void);
+char const *main_halo2_error(void);
+
+/* the native engine run headless: HALO_H2_ENGINE names a Halo 2 Xbox map
+(lockout: the data folder's maps_halo2_xbox/lockout.map; or an Xbox path),
+HALO_H2_ENGINE_TICKS the ticks (900 unset). From the start of the
+program (shell_xbox.c), Halo 1's memory already taken; FALSE if the
+variable is unset. *result is the process's exit code */
+boolean main_halo2_run_from_environment(int *result);
+
+#endif
+
+#endif

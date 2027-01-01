@@ -35,6 +35,9 @@ symbols in this file:
 #include "shell.h"
 #include "physical_memory_map.h"
 #include "main.h"
+#ifdef HALO_HALO2
+#include "main/main_halo2.h" /* port: Halo 2's native engine (docs/halo2-engine.md) */
+#endif
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
@@ -145,6 +148,17 @@ int main(
 	fuck_code_in_the_eye();
 	rasterizer_preinitialize__fill_you_up_with_the_devils_cock();
 	physical_memory_allocate();
+#ifdef HALO_HALO2
+	/* port: Halo 2's native engine run headless (HALO_H2_ENGINE names a
+	map): its title switch gives back the memory just taken, and takes it
+	again after (source/main/main_halo2.c) */
+	{
+		int halo2_result;
+
+		if (main_halo2_run_from_environment(&halo2_result))
+			return halo2_result;
+	}
+#endif
 	/* port: Stubbs mode's, SPV3 mode's and Shadowrun mode's profiles and
 	saved games in a folder of their own, before the game opens any of its
 	files (port/linux/game/stubbs_campaign.c, spv3_mode.c, shadowrun_mode.c) */

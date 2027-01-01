@@ -240,6 +240,12 @@ void physical_memory_free(
 		XPhysicalFree(physical_memory_map_globals.texture_cache_base_address);
 	if (physical_memory_map_globals.sound_cache_base_address)
 		SOUND_CACHE_FREE(physical_memory_map_globals.sound_cache_base_address);
+	/* port: freed once, and taken again after (the title switch:
+	source/main/main_halo2.c) */
+	physical_memory_map_globals.game_state_base_address = NULL;
+	physical_memory_map_globals.tag_cache_base_address = NULL;
+	physical_memory_map_globals.texture_cache_base_address = NULL;
+	physical_memory_map_globals.sound_cache_base_address = NULL;
 
 	return;
 }
