@@ -43,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo2_render.h"
 #include "../mcc/halo2_mcc.h"
 #include "shader_animations_halo2.h"
+#include "rasterizer/rasterizer_halo2.h"
 #include <xdk_d3d8.h>
 
 #include <math.h>
@@ -180,6 +181,7 @@ enum
 	SHADER_MCC_HALO2_REGISTER_TANGENT = 5,
 	SHADER_MCC_HALO2_REGISTER_INCIDENT = 6,
 	SHADER_MCC_HALO2_TAG = -2,
+	SHADER_MCC_HALO2_COMPRESSED = 0x10,
 };
 
 /* a variant of the pass's block: MCC's are 0x184 bytes, the Xbox's to
@@ -200,6 +202,7 @@ static boolean shaders_mcc_halo2_layout(
 	signed char const **elements)
 {
 	static signed char const position[] = { SHADER_MCC_HALO2_REGISTER_POSITION, 0x32, 0, 0 };
+	static signed char const position_node[] = { SHADER_MCC_HALO2_REGISTER_POSITION, 0x32, -1, 4, 0, 0 };
 	static signed char const texcoord[] = { SHADER_MCC_HALO2_REGISTER_TEXCOORD, 0x22, 0, 0 };
 	static signed char const frame[] = { SHADER_MCC_HALO2_REGISTER_NORMAL, 0x32, SHADER_MCC_HALO2_REGISTER_BINORMAL, 0x32,
 		SHADER_MCC_HALO2_REGISTER_TANGENT, 0x32, 0, 0 };
@@ -209,6 +212,7 @@ static boolean shaders_mcc_halo2_layout(
 	switch (layout)
 	{
 	case 1: *elements = position; return TRUE; /* real3 position */
+	case 2: *elements = position_node; return TRUE; /* real3 position, then 4 bytes (a rigid section's node) */
 	case 23: *elements = texcoord; return TRUE; /* real2 texcoord */
 	case 25: *elements = frame; return TRUE; /* real3 normal, binormal, tangent */
 	case 29: *elements = lightmap; return TRUE; /* real2 lightmap texcoord */
@@ -322,10 +326,16 @@ static DWORD shaders_mcc_halo2_handle(
 {
 	static struct shader_mcc_halo2_operand const v0 = { 2, 0, MCC_XYZW }, r12 = { 1, 12, MCC_XYZW }, r12w = { 1, 12, MCC_WWWW };
 	static struct shader_mcc_halo2_operand const r1w = { 1, 1, MCC_WWWW }, r2 = { 1, 2, MCC_XYZW }, none = { 0, 0, 0 };
-	static struct shader_mcc_halo2_operand const r3 = { 1, 3, MCC_XYZW }, r0 = { 1, 0, MCC_XYZW };
+	static struct shader_mcc_halo2_operand const r3 = { 1, 3, MCC_XYZW }, r0 = { 1, 0, MCC_XYZW }, r9 = { 1, 9, MCC_XYZW };
+	static struct shader_mcc_halo2_operand const r8 = { 1, 8, MCC_XYZW };
 	struct shader_mcc_halo2_operand constant_xy = { 3, 0, MCC_XYYY }, constant_zw = { 3, 0, MCC_ZWWW };
 	struct shader_mcc_halo2_operand constant = { 3, 0, MCC_XYZW }, input = { 2, 0, MCC_XYZW };
 	long key = sources[0] | (sources[1] << 2) | (sources[2] << 4) | (sources[3] << 6) | (vertex_kind << 8);
+	/* (a model's section: SHADER_MCC_HALO2_COMPRESSED in the kind, its
+	position and coordinates out of the compression rows; the level's
+	programs keep their position's instructions exactly, so the depth pass
+	and the equal-depth passes after it meet) */
+	boolean compressed = (vertex_kind & SHADER_MCC_HALO2_COMPRESSED) != 0;
 	DWORD declaration[VERTEX_DECLARATION_HALO2_MAXIMUM];
 	DWORD function[1 + 4 * 40];
 	DWORD *at = function + 1;
@@ -373,14 +383,29 @@ static DWORD shaders_mcc_halo2_handle(
 		}
 	}
 	declaration[count++] = D3DVSD_END();
+	/* the position out of its compression (K vertex_compression_set_constants'
+	rows, RASTERIZER_HALO2_CONSTANT_COMPRESSION: identity where the section
+	has none): r9.xyz = v0 * c[74] + c[75], r9.w = v0.w (one constant an
+	instruction) */
+	if (compressed)
+	{
+		shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, v0, constant, none, SHADER_MCC_HALO2_REGISTER_POSITION,
+			RASTERIZER_HALO2_CONSTANT_COMPRESSION, 0xE, 9, 0, 0, 0, FALSE);
+		at += 4;
+		shaders_mcc_halo2_instruction(at, 3 /* add */, 0, r9, none, constant, 0, RASTERIZER_HALO2_CONSTANT_COMPRESSION + 1, 0xE, 9, 0,
+			0, 0, FALSE);
+		at += 4;
+	}
 	/* a vertex that follows one node (an instance, a rigid section): r0.xyz
 	= the node's rows (K VERTEX_CONSTANT_HALO2_NODES, three) dph the position */
+	vertex_kind &= ~(long)SHADER_MCC_HALO2_COMPRESSED;
 	if (vertex_kind == _vertex_kind_halo2_follows_one_node)
 	{
 		for (index = 0; index < 3; index++)
 		{
-			shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, v0, constant, none, SHADER_MCC_HALO2_REGISTER_POSITION,
-				VERTEX_CONSTANT_HALO2_NODES + index, 8 >> index, 0, 0, 0, 0, FALSE);
+			shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, compressed ? r9 : v0, constant, none, SHADER_MCC_HALO2_REGISTER_POSITION,
+				VERTEX_CONSTANT_HALO2_NODES + index, 8 >> index,
+				0, 0, 0, 0, FALSE);
 			at += 4;
 		}
 	}
@@ -388,14 +413,23 @@ static DWORD shaders_mcc_halo2_handle(
 	for (index = 0; index < 4; index++)
 	{
 		constant.index = 0;
-		shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, vertex_kind == _vertex_kind_halo2_follows_one_node ? r0 : v0, constant,
+		shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, vertex_kind == _vertex_kind_halo2_follows_one_node ? r0 : compressed ? r9 : v0, constant,
 			none, SHADER_MCC_HALO2_REGISTER_POSITION, -96 + index, 0, 7, 0, 8 >> index, 0, FALSE);
 		at += 4;
 	}
 	/* stage 0's coordinate (r2) from the vertex and the pass's slot 0 */
 	input.index = 0;
-	shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, input, constant_xy, constant_zw, SHADER_MCC_HALO2_REGISTER_TEXCOORD,
-		-78, 0xC, 2, 0, 0, 0, FALSE);
+	if (compressed && getenv("HALO_H2_ENGINE_MCC_TEXCOORD_COMPRESSED"))
+	{
+		/* (out of its compression first: r8.xy = v1 * c[76].xy + c[76].zw) */
+		shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, input, constant_xy, constant_zw, SHADER_MCC_HALO2_REGISTER_TEXCOORD,
+			RASTERIZER_HALO2_CONSTANT_COMPRESSION + 2, 0xC, 8, 0, 0, 0, FALSE);
+		at += 4;
+		shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r8, constant_xy, constant_zw, 0, -78, 0xC, 2, 0, 0, 0, FALSE);
+	}
+	else
+		shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, input, constant_xy, constant_zw, SHADER_MCC_HALO2_REGISTER_TEXCOORD,
+			-78, 0xC, 2, 0, 0, 0, FALSE);
 	at += 4;
 	for (index = 0; index < 4; index++)
 	{
