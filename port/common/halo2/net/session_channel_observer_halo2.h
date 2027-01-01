@@ -187,5 +187,10 @@ int32_t network_halo2_security_get_connect_status(struct network_halo2_address c
 /* (ours) a machine's identity learned: its IPv4 address the first word */
 void network_halo2_security_remember(struct network_halo2_member_identity const *identity);
 void network_halo2_security_forget_all(void);
+/* K transport_security_register_key / unregister (as the session sets and
+releases its key) and transport_security_connect (@retail 0x7acc0) */
+void network_halo2_security_set_key(int32_t key_index, struct network_halo2_session_id const *id);
+void network_halo2_security_release_key(int32_t key_index);
+void network_halo2_security_connect(struct network_halo2_address const *address);
 
 #endif

@@ -185,6 +185,7 @@ port/common/halo2/net/network_session_halo2.c                       halo2/net   
 port/common/halo2/net/network_session_parameters_halo2.c            halo2/net         game
 port/common/halo2/net/network_streams_halo2.c                       halo2/net         game
 port/common/halo2/net/network_transport_halo2.c                     halo2/net         game
+port/common/halo2/net/por2/por2_halo2.c                             halo2/net         game
 port/common/halo2/net/session_channel_observer_halo2.c              halo2/net         game
 port/common/halo2/net/session_message_dispatch_halo2.c              halo2/net         game
 port/common/halo2/net/simulation_update_halo2.c                     halo2/net         game
