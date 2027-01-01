@@ -184,7 +184,7 @@ on; the bytes used after it in *next */
 static boolean layout_copy(
 	struct h2x_struct const *table,
 	unsigned char const *mcc,
-	unsigned char *xbox,
+	unsigned char *xbox_bytes,
 	unsigned char **next,
 	long depth)
 {
@@ -198,7 +198,7 @@ static boolean layout_copy(
 
 		if ((unsigned long)span->mcc + span->bytes > table->mcc_size || (unsigned long)span->xb + span->bytes > table->xb_size)
 			return FALSE;
-		memcpy(xbox + span->xb, mcc + span->mcc, span->bytes);
+		memcpy(xbox_bytes + span->xb, mcc + span->mcc, span->bytes);
 	}
 	for (k = 0; k < table->block_count; k++)
 	{
@@ -208,8 +208,8 @@ static boolean layout_copy(
 		unsigned char const *elements = layout_block_elements(block, mcc, &count);
 		unsigned char *copies = *next;
 
-		le32_set(xbox + block->xb, (unsigned long)count);
-		le32_set(xbox + block->xb + 4, count ? xbox_address(copies) : 0);
+		le32_set(xbox_bytes + block->xb, (unsigned long)count);
+		le32_set(xbox_bytes + block->xb + 4, count ? xbox_address(copies) : 0);
 		if (!count)
 			continue;
 		/* (the elements side by side, the Xbox's size apart; then each one's
@@ -270,15 +270,15 @@ boolean halo2_mcc_layout_copy(
 	unsigned long xbox_address)
 {
 	struct h2x_struct const *table = layout_root(group_tag);
-	unsigned char *xbox = xbox_pointer(xbox_address);
+	unsigned char *xbox_bytes = xbox_pointer(xbox_address);
 	unsigned char *next;
 	unsigned long size = halo2_mcc_layout_size(group_tag, mcc_address);
 
-	if (!table || !size || !xbox)
+	if (!table || !size || !xbox_bytes)
 		return FALSE;
-	memset(xbox, 0, size);
-	next = xbox + layout_align(table->xb_size);
-	return layout_copy(table, xbox_pointer(mcc_address), xbox, &next, 0) && next <= xbox + size;
+	memset(xbox_bytes, 0, size);
+	next = xbox_bytes + layout_align(table->xb_size);
+	return layout_copy(table, xbox_pointer(mcc_address), xbox_bytes, &next, 0) && next <= xbox_bytes + size;
 }
 
 #endif

@@ -333,29 +333,29 @@ static boolean name_is_shared(
 /* the Xbox header's layout (cache_files_halo2.h's struct, K s_cache_header)
 filled from MCC's: the offsets of names and string ids are the image's */
 static void header_normalize(
-	unsigned char *xbox,
+	unsigned char *xbox_bytes,
 	unsigned char const *mcc,
 	unsigned long long file_size)
 {
-	memset(xbox, 0, HALO2_XBOX_HEADER_SIZE);
-	le32_set(xbox + 0x000, HALO2_MCC_HEAD);
-	le32_set(xbox + 0x004, HALO2_MCC_VERSION);
-	le32_set(xbox + 0x008, (unsigned long)file_size);
-	le32_set(xbox + 0x010, le32(mcc + 0x10));
-	le32_set(xbox + 0x014, le32(mcc + 0x14));
+	memset(xbox_bytes, 0, HALO2_XBOX_HEADER_SIZE);
+	le32_set(xbox_bytes + 0x000, HALO2_MCC_HEAD);
+	le32_set(xbox_bytes + 0x004, HALO2_MCC_VERSION);
+	le32_set(xbox_bytes + 0x008, (unsigned long)file_size);
+	le32_set(xbox_bytes + 0x010, le32(mcc + 0x10));
+	le32_set(xbox_bytes + 0x014, le32(mcc + 0x14));
 	/* (map_file_path: MCC's header has none; the scenario's path at 0x1BC) */
-	memcpy(xbox + 0x140, mcc + 0x18, 2);
-	le32_set(xbox + 0x164, le32(mcc + 0x30));
-	le32_set(xbox + 0x168, le32(mcc + 0x38));
-	le32_set(xbox + 0x16C, le32(mcc + 0x3C));
-	le32_set(xbox + 0x170, le32(mcc + 0x34));
-	memcpy(xbox + 0x198, mcc + 0xB0, 0x1F);
-	memcpy(xbox + 0x1BC, mcc + 0xD0, 0xFF);
-	le32_set(xbox + 0x2C0, le32(mcc + 0x20));
-	le32_set(xbox + 0x2C4, le32(mcc + 0x24));
-	le32_set(xbox + 0x2C8, le32(mcc + 0x28));
-	le32_set(xbox + 0x2CC, le32(mcc + 0x2C));
-	le32_set(xbox + 0x7FC, HALO2_MCC_FOOT);
+	memcpy(xbox_bytes + 0x140, mcc + 0x18, 2);
+	le32_set(xbox_bytes + 0x164, le32(mcc + 0x30));
+	le32_set(xbox_bytes + 0x168, le32(mcc + 0x38));
+	le32_set(xbox_bytes + 0x16C, le32(mcc + 0x3C));
+	le32_set(xbox_bytes + 0x170, le32(mcc + 0x34));
+	memcpy(xbox_bytes + 0x198, mcc + 0xB0, 0x1F);
+	memcpy(xbox_bytes + 0x1BC, mcc + 0xD0, 0xFF);
+	le32_set(xbox_bytes + 0x2C0, le32(mcc + 0x20));
+	le32_set(xbox_bytes + 0x2C4, le32(mcc + 0x24));
+	le32_set(xbox_bytes + 0x2C8, le32(mcc + 0x28));
+	le32_set(xbox_bytes + 0x2CC, le32(mcc + 0x2C));
+	le32_set(xbox_bytes + 0x7FC, HALO2_MCC_FOOT);
 }
 
 /* ---------- public code */
