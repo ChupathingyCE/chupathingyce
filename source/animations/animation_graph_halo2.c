@@ -133,6 +133,23 @@ void animation_graph_halo2_resolve_clip(
 	*animation = animation_id.index == NONE ? NULL : animation_graph_halo2_animation(*clip_graph, animation_id.index);
 }
 
+/* K animation_graph_get_aiming_screen (@retail 0x1daf30). (Kirk's requests
+the clip's variants first: ours reads a clip when its bytes are wanted) */
+struct animation_blend_screen_halo2 const *animation_graph_halo2_get_aiming_screen(
+	struct animation_graph_halo2 *graph,
+	struct animation_in_graph_halo2 animation_id)
+{
+	struct animation_graph_halo2 *clip_graph;
+	struct animation_halo2 *animation;
+
+	if (!graph || animation_id.index == NONE)
+		return NULL;
+	animation_graph_halo2_resolve_clip(graph, animation_id, &clip_graph, &animation);
+	if (!clip_graph || !animation || animation->blend_screen == NONE)
+		return NULL;
+	return TAG_BLOCK_HALO2_GET(&clip_graph->blend_screens, animation->blend_screen, struct animation_blend_screen_halo2);
+}
+
 /* K sorted_array_find_by_key (sorted_array.cpp @retail 0x1dd560) */
 void *animation_halo2_sorted_find(
 	struct tag_block_halo2 const *block,

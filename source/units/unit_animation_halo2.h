@@ -46,7 +46,29 @@ enum
 	UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT = 3,
 	UNIT_ANIMATION_HALO2_FADE_COUNT = 5,
 	/* K k_stance_preload_requests */
-	UNIT_ANIMATION_HALO2_STANCE_PRELOAD_REQUESTS = 4
+	UNIT_ANIMATION_HALO2_STANCE_PRELOAD_REQUESTS = 4,
+	/* K s_unit_animation_control flags: the aim and look limits are set */
+	UNIT_ANIMATION_HALO2_AIM_LIMITS_FLAG = 0x20,
+	UNIT_ANIMATION_HALO2_LOOK_LIMITS_FLAG = 0x40,
+	/* K s_unit_animation_control's cached poses, in order */
+	_unit_animation_halo2_raised_aim = 0,
+	_unit_animation_halo2_lowered_aim,
+	_unit_animation_halo2_primary_dual,
+	_unit_animation_halo2_secondary_dual,
+	_unit_animation_halo2_primary_grip,
+	_unit_animation_halo2_secondary_grip,
+	_unit_animation_halo2_look,
+	/* K unit_animation_control.h: the fades, in order */
+	_unit_animation_halo2_fade_weapon_grip = 0,
+	_unit_animation_halo2_fade_parent_hold,
+	_unit_animation_halo2_fade_weapon_lowering,
+	_unit_animation_halo2_fade_look,
+	_unit_animation_halo2_fade_aim,
+	/* K _aim_limit_*: right and down negative */
+	_unit_animation_halo2_aim_limit_right = 0,
+	_unit_animation_halo2_aim_limit_left,
+	_unit_animation_halo2_aim_limit_down,
+	_unit_animation_halo2_aim_limit_up
 };
 
 /* ---------- structures */
@@ -70,7 +92,7 @@ struct unit_animation_control_halo2
 	long saved_primary_weapon_class;
 	long offhand_weapon_type;
 	struct animation_channel_halo2 channels[UNIT_ANIMATION_HALO2_OVERLAY_CHANNEL_COUNT]; /* action, offhand, flinch */
-	struct animation_in_graph_halo2 cached_animations[UNIT_ANIMATION_HALO2_CACHED_POSE_COUNT];
+	struct animation_in_graph_halo2 cached_animations[UNIT_ANIMATION_HALO2_CACHED_POSE_COUNT]; /* _unit_animation_halo2_raised_aim.. */
 	struct animation_in_graph_halo2 ride_overlays[UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT];
 };
 HALO2_CHECK_OFFSET(struct unit_animation_control_halo2, attached_object_index, 0x28);
@@ -111,6 +133,17 @@ boolean unit_animation_halo2_set_weapon(long unit_index, long weapon_type, long 
 /* K unit_animation_advance_channels (@retail 0x111650): TRUE while any
 animation runs */
 boolean unit_animation_halo2_advance_channels(long unit_index, struct unit_animation_request_halo2 const *request);
+
+/* K unit_animation_find_overlays (@retail 0x113410): the aim, look, grip and
+weapon poses for the unit's set and weapons. (The default overlay and the
+ride overlays are not here: with the overlay channels) */
+void unit_animation_halo2_find_overlays(long unit_index);
+/* K unit_adjust_node_orientations (@retail 0x112070), the unit type's
+callback: the aim and look over the pose. (The action, flinch and default
+overlays, the dual weapon poses, the ride overlays and the grips are not
+here: with the overlay channels) */
+void unit_animation_halo2_adjust_node_orientations(long unit_index, unsigned long const *node_mask, long node_count,
+	struct animation_orientation_halo2 *orientations);
 
 /* (ours) HALO_H2_ENGINE_ANIMATION_TRACE=<file>: a line per biped per tick
 with its base channel (graph, clip, its name, frame, rate), the state's

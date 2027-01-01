@@ -1249,6 +1249,282 @@ void animation_state_halo2_sample(
 	}
 }
 
+/* K c_animation_channel::sample_aiming (animation_playback_sampling.cpp
+@retail 0x1c7100): the grid's pose for the yaw and pitch where the mask and
+the channel's arm allow it; a clip without a grid leaves the pose alone */
+void animation_channel_halo2_sample_aiming(
+	struct animation_channel_halo2 const *channel,
+	real yaw,
+	real pitch,
+	real weight,
+	unsigned long const *node_mask,
+	long node_count,
+	struct animation_orientation_halo2 *transforms)
+{
+	struct animation_graph_halo2 *graph;
+	struct animation_blend_screen_halo2 const *screen;
+	unsigned long const *graph_mask = NULL, *mask = NULL;
+	struct animation_graph_inheritance_halo2 *inheritance = NULL;
+
+	if (channel->animation_id.index == NONE || !(graph = animation_graph_halo2_get(channel->graph_tag_index)))
+		return;
+	if (!(screen = animation_graph_halo2_get_aiming_screen(graph, channel->animation_id)))
+		return;
+	if (channel->flags & ANIMATION_CHANNEL_HALO2_LEFT_ARM_ONLY_FLAG)
+		graph_mask = graph->left_arm_node_mask;
+	else if (channel->flags & ANIMATION_CHANNEL_HALO2_RIGHT_ARM_ONLY_FLAG)
+		graph_mask = graph->right_arm_node_mask;
+	if (graph_mask || node_mask)
+		mask = animation_halo2_node_masks_combine(graph_mask, node_mask);
+	if (channel->animation_id.graph_index != NONE)
+		inheritance = animation_graph_halo2_resolve_node_mapping(graph, channel->animation_id);
+	animation_halo2_sample_aiming_screen(screen, graph, channel->animation_id, node_count, yaw, pitch, weight, inheritance,
+		mask, transforms);
+}
+
+/* K s_animation_state::channel_play (@retail 0x1cb490): no set or source
+kept */
+boolean animation_state_halo2_channel_play(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel,
+	struct animation_in_graph_halo2 animation_id,
+	unsigned long channel_flags)
+{
+	return animation_state_halo2_channel_start(state, channel, animation_id, NONE, NONE, NONE, NONE, channel_flags);
+}
+
+/* K s_animation_state::overlay_play_for_class (@retail 0x1cb520) */
+static boolean animation_state_halo2_overlay_play_for_class(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel,
+	unsigned long channel_flags,
+	long weapon_class,
+	long weapon_type,
+	long set)
+{
+	long const current = ANIMATION_HALO2_ID(_string_id_current);
+	struct animation_in_graph_halo2 animation_id;
+
+	if (weapon_class == current || weapon_class == NONE)
+		weapon_class = state->current.weapon_class;
+	if (weapon_type == current || weapon_type == NONE)
+		weapon_type = state->current.weapon_type;
+	if (state->graph_tag_index == NONE)
+		return FALSE;
+	animation_id = animation_graph_halo2_overlay_get(animation_graph_halo2_get(state->graph_tag_index), state->current.mode,
+		weapon_class, weapon_type, set, NULL, NULL, NULL);
+	if (animation_id.index == NONE)
+		return FALSE;
+	return animation_state_halo2_channel_start(state, channel, animation_id, set, NONE, NONE,
+		_animation_channel_halo2_source_overlay, channel_flags);
+}
+
+struct animation_in_graph_halo2 animation_state_halo2_overlay_or_animation_get(
+	struct animation_state_halo2 *state,
+	long weapon_class,
+	long set,
+	long weapon_type)
+{
+	long const current = ANIMATION_HALO2_ID(_string_id_current);
+	struct animation_in_graph_halo2 animation_id = animation_state_halo2_none();
+
+	if (weapon_class == current || weapon_class == NONE)
+		weapon_class = state->current.weapon_class;
+	if (weapon_type == current || weapon_type == NONE)
+		weapon_type = state->current.weapon_type;
+	/* K s_animation_state::overlay_find_for_class (@retail 0x1cb9d0): a
+	channel of its own tries the start */
+	if (state->graph_tag_index != NONE)
+	{
+		struct animation_channel_halo2 channel;
+
+		animation_channel_halo2_reset(&channel);
+		if (animation_state_halo2_overlay_play_for_class(state, &channel, 0, weapon_class, weapon_type, set))
+			animation_id = channel.animation_id;
+	}
+	if (animation_id.index == NONE)
+		animation_id = animation_state_halo2_animation_get(state, set, weapon_class, weapon_type);
+	return animation_id;
+}
+
+/* ---------- public code: the blend counters (K animation_blend_counter.cpp) */
+
+void animation_blend_counter_halo2_set(
+	struct animation_blend_counter_halo2 *counter,
+	boolean counts_up,
+	real duration)
+{
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	long tick_count;
+
+	/* rounded as the Xbox's fistp rounds, to the nearest (even) */
+	duration = (real)(time ? time->ticks_per_second : 30) * duration;
+	tick_count = lrintf(duration);
+	if (tick_count < 1)
+		tick_count = 1;
+	else if (tick_count > ANIMATION_BLEND_COUNTER_HALO2_TICK_LIMIT)
+		tick_count = ANIMATION_BLEND_COUNTER_HALO2_TICK_LIMIT;
+	tick_count--;
+	if (tick_count > 0)
+	{
+		long progress_after;
+
+		if (counter->duration_ticks)
+		{
+			boolean was_counting_up = (counter->blend_flags & ANIMATION_BLEND_COUNTER_HALO2_COUNTS_UP_FLAG) != 0;
+
+			if ((counts_up != 0) == was_counting_up && tick_count == (signed char)counter->duration_ticks)
+				return;
+		}
+		if (counter->duration_ticks)
+		{
+			/* the old fraction over one less than the new stored duration,
+			truncated */
+			real denominator = (real)(signed char)counter->duration_ticks;
+
+			if (!(denominator > 1.0f))
+				denominator = 1.0f;
+			progress_after = (long)(((real)(signed char)counter->progress_ticks / denominator) * (real)(tick_count - 1));
+		}
+		else
+		{
+			progress_after = counts_up ? 1 : tick_count - 1;
+		}
+		counter->duration_ticks = (unsigned char)tick_count;
+		counter->progress_ticks = (unsigned char)progress_after;
+		counter->blend_flags = counts_up ? ANIMATION_BLEND_COUNTER_HALO2_COUNTS_UP_FLAG : 0;
+	}
+	else
+	{
+		counter->duration_ticks = 0;
+		counter->progress_ticks = 0;
+		counter->blend_flags = 0;
+	}
+}
+
+boolean animation_blend_counter_halo2_advance(
+	struct animation_blend_counter_halo2 *counter)
+{
+	signed char progress, duration;
+
+	if (!counter->duration_ticks || (counter->blend_flags & ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG))
+		return FALSE;
+	/* Kirk's reads the ticks as signed bytes */
+	progress = (signed char)counter->progress_ticks;
+	duration = (signed char)counter->duration_ticks;
+	if (counter->blend_flags & ANIMATION_BLEND_COUNTER_HALO2_COUNTS_UP_FLAG)
+	{
+		progress++;
+		if (progress >= duration)
+		{
+			counter->blend_flags |= ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG;
+			progress = duration;
+		}
+	}
+	else
+	{
+		progress--;
+		if (progress <= 0)
+		{
+			counter->blend_flags |= ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG;
+			progress = 0;
+		}
+	}
+	counter->progress_ticks = (unsigned char)progress;
+	return TRUE;
+}
+
+real animation_blend_counter_halo2_get_weight(
+	struct animation_blend_counter_halo2 const *counter)
+{
+	real result, count;
+
+	if (!counter->duration_ticks)
+		return 0.0f;
+	count = (real)(signed char)counter->duration_ticks;
+	if (!(count > 1.0f))
+		count = 1.0f;
+	result = (real)(signed char)counter->progress_ticks / count;
+	switch (counter->curve_type)
+	{
+	case _animation_blend_halo2_smoothstep:
+		/* K smoothstep (unit_animation_layers.cpp @retail 0x10e8e0) */
+		result = animation_halo2_pin(result * result * 3.0f - result * result * result * 2.0f, 0.0f, 1.0f);
+		break;
+	case _animation_blend_halo2_quintic:
+	{
+		/* K animation_blend_quintic_curve (@retail 0x1d9670) */
+		real cube = result * result * result;
+		real fourth_power = cube * result;
+
+		result = animation_halo2_pin(fourth_power * result * 6.0f - fourth_power * 15.0f + cube * 10.0f, 0.0f, 1.0f);
+		break;
+	}
+	case _animation_blend_halo2_quadratic_out:
+		result -= 1.0f;
+		result = 1.0f - result * result;
+		break;
+	case _animation_blend_halo2_cubic_out:
+		result = 1.0f - (1.0f - result) * (1.0f - result) * (1.0f - result);
+		break;
+	}
+	return animation_halo2_pin(result, 0.0f, 1.0f);
+}
+
+void animation_blend_halo2_node_orientations(
+	struct animation_blend_counter_halo2 const *counter,
+	long node_count,
+	unsigned long const *node_mask,
+	struct animation_orientation_halo2 const *previous,
+	struct animation_orientation_halo2 *orientations)
+{
+	real blend;
+	long node;
+
+	if (!counter->duration_ticks)
+		return;
+	blend = animation_blend_counter_halo2_get_weight(counter);
+	for (node = 0; node < node_count; node++, previous++, orientations++)
+	{
+		real dot, rotation_weight = blend, previous_weight = 1.0f - blend, length_squared;
+
+		if (node_mask && !(node_mask[node >> 5] & (1UL << (node & 31))))
+			continue;
+		dot = orientations->rotation.i * previous->rotation.i + previous->rotation.j * orientations->rotation.j +
+			previous->rotation.k * orientations->rotation.k + orientations->rotation.w * previous->rotation.w;
+		/* the sign that takes the shorter way */
+		if (0.0f > dot)
+			rotation_weight = 0.0f - blend;
+		orientations->rotation.i = previous->rotation.i * previous_weight + orientations->rotation.i * rotation_weight;
+		orientations->rotation.j = orientations->rotation.j * rotation_weight + previous_weight * previous->rotation.j;
+		orientations->rotation.k = orientations->rotation.k * rotation_weight + previous_weight * previous->rotation.k;
+		orientations->rotation.w = previous->rotation.w * previous_weight + orientations->rotation.w * rotation_weight;
+		length_squared = orientations->rotation.i * orientations->rotation.i + orientations->rotation.j * orientations->rotation.j +
+			orientations->rotation.k * orientations->rotation.k + orientations->rotation.w * orientations->rotation.w;
+		if (length_squared > 0.0f)
+		{
+			real inverse = (real)(1.0f / sqrt(length_squared));
+
+			orientations->rotation.i *= inverse;
+			orientations->rotation.j *= inverse;
+			orientations->rotation.k *= inverse;
+			orientations->rotation.w *= inverse;
+		}
+		else
+		{
+			orientations->rotation.i = 0.0f;
+			orientations->rotation.j = 0.0f;
+			orientations->rotation.k = 0.0f;
+			orientations->rotation.w = 1.0f;
+		}
+		/* translation and scale by the blend itself */
+		orientations->position.x = (orientations->position.x - previous->position.x) * blend + previous->position.x;
+		orientations->position.y = (orientations->position.y - previous->position.y) * blend + previous->position.y;
+		orientations->position.z = (orientations->position.z - previous->position.z) * blend + previous->position.z;
+		orientations->scale = (orientations->scale - previous->scale) * blend + previous->scale;
+	}
+}
+
 struct animation_state_halo2 *animation_state_halo2_get(
 	long object_index)
 {

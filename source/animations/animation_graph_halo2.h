@@ -86,6 +86,11 @@ and its entry, both NULL for none */
 void animation_graph_halo2_resolve_clip(struct animation_graph_halo2 *graph, struct animation_in_graph_halo2 animation_id,
 	struct animation_graph_halo2 **clip_graph, struct animation_halo2 **animation);
 
+/* K animation_graph_get_aiming_screen (@retail 0x1daf30): the clip's aiming
+grid (Kirk's points past its name), NULL for none */
+struct animation_blend_screen_halo2 const *animation_graph_halo2_get_aiming_screen(struct animation_graph_halo2 *graph,
+	struct animation_in_graph_halo2 animation_id);
+
 /* K sorted_array_find_by_key (sorted_array.cpp @retail 0x1dd560): the
 element of a block sorted by its first long, NULL none */
 void *animation_halo2_sorted_find(struct tag_block_halo2 const *block, long key, long element_size);

@@ -118,8 +118,17 @@ enum
 	ANIMATION_SET_HALO2_WITHOUT_TRANSITION_FLAG = 0x200,
 	ANIMATION_SET_HALO2_MAY_WAIT_FLAG = 0x400,
 
-	/* K e_animation_blend_curve _animation_blend_smoothstep */
-	_animation_blend_halo2_smoothstep = 1,
+	/* K e_animation_blend_curve */
+	_animation_blend_halo2_linear = 0,
+	_animation_blend_halo2_smoothstep,
+	_animation_blend_halo2_quintic,
+	_animation_blend_halo2_quadratic_out,
+	_animation_blend_halo2_cubic_out,
+
+	/* K s_blend_counter blend_flags (animation_state.h), k_blend_tick_limit */
+	ANIMATION_BLEND_COUNTER_HALO2_COUNTS_UP_FLAG = 0x1,
+	ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG = 0x2,
+	ANIMATION_BLEND_COUNTER_HALO2_TICK_LIMIT = 0x7F,
 
 	/* K s_animation.playback_flags bits */
 	ANIMATION_HALO2_DISABLES_BLEND_IN_FLAG = 0x1,
@@ -260,6 +269,34 @@ void animation_channel_halo2_sample(struct animation_channel_halo2 const *channe
 	unsigned long const *node_mask, long node_count, struct animation_orientation_halo2 *transforms);
 void animation_state_halo2_sample(struct animation_state_halo2 const *state, real weight,
 	unsigned long const *node_mask, long node_count, struct animation_orientation_halo2 *transforms);
+
+/* K c_animation_channel::sample_aiming (@retail 0x1c7100): an aiming grid's
+pose for a yaw (negative right) and pitch (negative down) in radians */
+void animation_channel_halo2_sample_aiming(struct animation_channel_halo2 const *channel, real yaw, real pitch,
+	real weight, unsigned long const *node_mask, long node_count, struct animation_orientation_halo2 *transforms);
+/* K s_animation_state::channel_play (@retail 0x1cb490) */
+boolean animation_state_halo2_channel_play(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
+	struct animation_in_graph_halo2 animation_id, unsigned long channel_flags);
+/* K s_animation_state::overlay_or_animation_get (@retail 0x1cbad0): the
+set's overlay, else its base clip; NONE or current names the state's
+weapon */
+struct animation_in_graph_halo2 animation_state_halo2_overlay_or_animation_get(struct animation_state_halo2 *state,
+	long weapon_class, long set, long weapon_type);
+
+/* K animation_blend_counter_set (animation_blend_counter.cpp @retail
+0x1d9240): seconds rounded to ticks (1 to 127, one less stored; one tick
+or less disables it), a new blend one tick along, a changed one rescaled */
+void animation_blend_counter_halo2_set(struct animation_blend_counter_halo2 *counter, boolean counts_up, real duration);
+/* K animation_blend_counter_advance (@retail 0x1d9320): TRUE for a tick of
+an enabled, unfinished blend */
+boolean animation_blend_counter_halo2_advance(struct animation_blend_counter_halo2 *counter);
+/* K animation_blend_get_weight (@retail 0x1d9370): 0 to 1 by the curve */
+real animation_blend_counter_halo2_get_weight(struct animation_blend_counter_halo2 const *counter);
+/* K animation_blend_node_orientations (@retail 0x1d9470): previous toward
+orientations by the counter's weight, in place */
+void animation_blend_halo2_node_orientations(struct animation_blend_counter_halo2 const *counter, long node_count,
+	unsigned long const *node_mask, struct animation_orientation_halo2 const *previous,
+	struct animation_orientation_halo2 *orientations);
 
 /* (ours) an object's animation state, NULL without one */
 struct animation_state_halo2 *animation_state_halo2_get(long object_index);

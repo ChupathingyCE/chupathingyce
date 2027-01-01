@@ -8,8 +8,7 @@ its original in Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit
 Not here yet, each labeled where Kirk calls it: the nodes physics places
 (K physlib_component_update_node_matrices: the bodies follow the nodes
 here, physlib_halo2.c), ragdolls, the function animations (K
-object_apply_function_animations), the types' orientation and root
-adjustments (K object_dispatch_adjust_node_orientations,
+object_apply_function_animations), the types' root adjustments (K
 object_dispatch_adjust_root_matrix), the pose blend from the previous
 pose, the network's smoothed position, and the unit overlays and eyes of
 K object_nodes_complete_for_rendering.
@@ -28,6 +27,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_nodes_halo2.h"
+#include "objects/object_types_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "animations/animation_codecs_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -245,9 +245,10 @@ static long object_nodes_halo2_highest_set_bit(
 
 /* K object_sample_animation_pose (object_transforms.cpp @retail 0xbdb60):
 the object's animation into the orientations of the nodes the mask
-selects (NULL all). (The function animations, the types' adjustments and
-the pose blend are not here: see the file's notice) */
+selects (NULL all), then each type's adjustment. (The function animations
+and the pose blend are not here: see the file's notice) */
 static void object_nodes_halo2_sample_animation_pose(
+	long object_index,
 	struct animation_state_halo2 const *state,
 	unsigned long const *node_mask,
 	long node_count,
@@ -262,8 +263,13 @@ static void object_nodes_halo2_sample_animation_pose(
 		if (highest >= 0 && highest + 1 < node_count)
 			node_count = highest + 1;
 	}
-	if (node_count && state->graph_tag_index != NONE && channel->graph_tag_index != NONE && channel->animation_id.index != NONE)
+	if (!node_count)
+		return;
+	if (state->graph_tag_index != NONE && channel->graph_tag_index != NONE && channel->animation_id.index != NONE)
 		animation_state_halo2_sample(state, 1.0f, node_mask, node_count, orientations);
+	/* (K object_apply_function_animations @retail 0xbd970 goes here: see
+	the file's notice) */
+	object_halo2_dispatch_adjust_node_orientations(object_index, node_mask, node_count, orientations);
 }
 
 static void object_nodes_halo2_model_deferred_mask(
@@ -407,7 +413,7 @@ void object_halo2_nodes_build_from_pose(
 						mask = sample_mask;
 					}
 				}
-				object_nodes_halo2_sample_animation_pose(state, mask, render_count, orientations);
+				object_nodes_halo2_sample_animation_pose(object_index, state, mask, render_count, orientations);
 				if (mask)
 					object->object_flags |= 1UL << _object_nodes_halo2_has_deferred_nodes_bit;
 				/* the base clip alone says whether the root is absolute */
@@ -519,7 +525,7 @@ void object_halo2_nodes_complete_for_rendering(
 		node_count = render_model->nodes.count;
 	object->object_flags &= ~(1UL << _object_nodes_halo2_has_deferred_nodes_bit);
 	object_nodes_halo2_model_deferred_mask(model, mask);
-	object_nodes_halo2_sample_animation_pose(state, mask, node_count, orientations);
+	object_nodes_halo2_sample_animation_pose(object_index, state, mask, node_count, orientations);
 	for (node = 1; node < node_count; node++)
 	{
 		struct render_model_node_halo2 const *render_node;

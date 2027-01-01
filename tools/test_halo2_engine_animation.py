@@ -134,6 +134,8 @@ NODE_HEAD = re.compile(r"(\d+) biped (\d+) nodes (\d+) awake (\d+) model (.+) re
 NODE_BASE = re.compile(r"base (-?\d+) (-?\d+) flags ([0-9a-f]+) rate (\S+) frame (\S+) slow (-?\d+) (-?\d+) flags ([0-9a-f]+) "
                        r"rate (\S+) frame (\S+) blend (\S+)")
 NODE_AT = re.compile(r"at (\S+) (\S+) (\S+) forward (\S+) (\S+) (\S+) up (\S+) (\S+) (\S+) scale (\S+) flags ([0-9a-f]+)")
+NODE_AIM = re.compile(r"aim (\S+) (\S+) (\S+) look (\S+) (\S+) (\S+) raised (-?\d+) (-?\d+) lowered (-?\d+) (-?\d+) "
+                      r"looking (-?\d+) (-?\d+) fades ((?:\d+ ){11}\d+) weapon (-?\d+) player ([0-9a-f]+)")
 
 
 def node_trace(tmp_path, name, ticks, extra=None):
@@ -147,9 +149,11 @@ def node_trace(tmp_path, name, ticks, extra=None):
     rows, at = [], 0
     while lines[at] != "end":
         head, base, where = NODE_HEAD.fullmatch(lines[at]), NODE_BASE.fullmatch(lines[at + 1]), NODE_AT.fullmatch(lines[at + 2])
-        assert head and base and where, lines[at:at + 3]
+        aim = NODE_AIM.fullmatch(lines[at + 3])
+        assert head and base and where and aim, lines[at:at + 4]
         count = int(head[3])
-        matrices = [[float.fromhex(v) for v in line.split()] for line in lines[at + 3:at + 3 + count]]
+        matrices = [[float.fromhex(v) for v in line.split()] for line in lines[at + 4:at + 4 + count]]
+        fades = [int(v) for v in aim[13].split()]
         assert all(len(m) == 13 for m in matrices)
         rows.append({"tick": int(head[1]), "biped": int(head[2]), "awake": int(head[4]), "model": head[5],
                      "render": head[6], "graph": head[7],
@@ -158,15 +162,84 @@ def node_trace(tmp_path, name, ticks, extra=None):
                      "at": [float.fromhex(where[i]) for i in (1, 2, 3)],
                      "forward": [float.fromhex(where[i]) for i in (4, 5, 6)],
                      "up": [float.fromhex(where[i]) for i in (7, 8, 9)], "scale": float.fromhex(where[10]),
+                     "aim": [float.fromhex(aim[i]) for i in (1, 2, 3)], "look": [float.fromhex(aim[i]) for i in (4, 5, 6)],
+                     "raised": (int(aim[7]), int(aim[8])), "lowered": (int(aim[9]), int(aim[10])),
+                     "looking": (int(aim[11]), int(aim[12])),
+                     "fade_aim": tuple(fades[0:4]), "fade_look": tuple(fades[4:8]), "fade_lowering": tuple(fades[8:12]),
+                     "weapon": int(aim[14]), "player": int(aim[15], 16),
                      "matrices": matrices})
-        at += 3 + count
+        at += 4 + count
     return rows, text
 
 
-def expected_matrices(src, folder, row, clip, posed=True):
+def blend_screens(src, graph):
+    """a graph's aiming grids (K s_blend_screen after its name)"""
+    import struct as st
+    s, address = src.tags[("jmad", graph)]
+    count, at = st.unpack_from("<iI", s.read(address, 0x2C), 0x24)
+    return [st.unpack_from("<2f2h2f2h", s.read(at + 0x1C * n, 0x1C), 4) for n in range(count)]
+
+
+def unit_angles(direction, forward, up):
+    """K vector_to_unit_space and vector3f_get_yaw_and_pitch: a world direction's yaw and pitch for the unit"""
+    import math
+    left = [up[1] * forward[2] - up[2] * forward[1], up[2] * forward[0] - up[0] * forward[2],
+            up[0] * forward[1] - up[1] * forward[0]]
+    local = [sum(axis[i] * direction[i] for i in range(3)) for axis in (forward, left, up)]
+    return math.atan2(local[1], local[0]), math.atan2(local[2], math.sqrt(local[1] ** 2 + local[0] ** 2))
+
+
+def aim_overlays(row, clips, screens):
+    """What K unit_adjust_node_orientations lays over the pose for the row, from the traced aim and look
+    directions and fades: [(clip, screen, yaw, pitch, weight)]"""
+    import halo2_animation_reference as ref
+    out = []
+    epsilon, full = 0.0001, 0.9999
+    yaw, pitch = 0.0, 0.0
+    raised, lowered = clips.get(row["raised"][1]), clips.get(row["lowered"][1])
+
+    def grid(c):
+        index = c[2][0x12] - 256 if c and c[2][0x12] > 127 else (c[2][0x12] if c else -1)
+        return screens[index] if index >= 0 else None
+
+    raised_screen, lowered_screen = grid(raised), grid(lowered)
+    if raised_screen or lowered_screen:
+        yaw, pitch = unit_angles(row["aim"], row["forward"], row["up"])
+        centered = abs(yaw) < epsilon and abs(pitch) < epsilon
+        weight = ref.blend_weight(*row["fade_aim"][:3])
+        blend = ref.blend_weight(*row["fade_lowering"][:3])
+        if row["fade_aim"][1] and weight > epsilon:
+            if raised_screen and lowered_screen:
+                raised_weight, lowered_weight = (1.0 - blend) * weight, blend * weight
+                if epsilon > raised_weight:
+                    lowered_weight = 1.0
+                else:
+                    if epsilon > lowered_weight:
+                        raised_weight, lowered_weight = 1.0, 0.0
+                    if raised_weight > epsilon and (raised_weight < full or not centered):
+                        out.append((raised, raised_screen, yaw, pitch, raised_weight))
+                if lowered_weight > epsilon:
+                    out.append((lowered, lowered_screen, yaw, pitch, lowered_weight))
+            elif raised_screen:
+                if weight < full or not centered:
+                    out.append((raised, raised_screen, yaw, pitch, weight))
+            else:
+                out.append((lowered, lowered_screen, yaw, pitch, weight))
+    looking = clips.get(row["looking"][1])
+    if (row["weapon"] != -1 or row["player"] != 0xFFFFFFFF) and looking and grid(looking):
+        look_yaw, look_pitch = unit_angles(row["look"], row["forward"], row["up"])
+        look_yaw, look_pitch = look_yaw - yaw, look_pitch - pitch
+        weight = ref.blend_weight(*row["fade_look"][:3])
+        if row["fade_look"][1] and weight > epsilon and (weight < full or not (abs(look_yaw) < epsilon and abs(look_pitch) < epsilon)):
+            out.append((looking, grid(looking), look_yaw, look_pitch, weight))
+    return out
+
+
+def expected_matrices(src, folder, row, clip, posed=True, overlays=()):
     """The node matrices Kirk's math gives (K object_nodes_build_from_pose over
     object_sample_animation_pose) for a biped standing in its base clip, or its
-    default pose (posed False), from the map's tags by the reference."""
+    default pose (posed False), from the map's tags by the reference; then
+    the unit's aim and look overlays (aim_overlays)."""
     import halo2_animation_reference as ref
     import struct as st
     s, address = src.tags[("mode", row["render"])]
@@ -192,6 +265,9 @@ def expected_matrices(src, folder, row, clip, posed=True):
         head = pose[:limit]
         ref.sample_clip(data, sizes, clip_type, clip_nodes, frame_count, row["frame"], interpolate, head,
                         graph_nodes, parents, mask)
+        for (_, _, e2, sizes2, data2, _, _), screen, yaw, pitch, weight in overlays:
+            ref.sample_aiming(data2, sizes2, e2[0x13], st.unpack_from("<h", e2, 0x14)[0], screen, yaw, pitch, weight,
+                              head, mask)
         pose[:limit] = head
     out = [ref.multiply(ref.root_matrix(row["at"], row["forward"], row["up"]), ref.matrix(pose[0]))]
     for n in range(1, count):
@@ -210,13 +286,14 @@ def test_lockout_biped_node_matrices(tmp_path):
     folder = str(engine.MAPS) + "/"
     src = H2Xbox(folder, "lockout")
     row = rows[0]
-    wanted = {row["base"][1]}
+    wanted = {row["base"][1], row["raised"][1], row["lowered"][1], row["looking"][1]}
     clips = {c[1]: c for c in clips_reader.clips(src, folder, True, "lockout") if c[0] == row["graph"] and c[1] in wanted}
+    screens = blend_screens(src, row["graph"])
     compared = 0
     for row in rows:
         assert row["awake"] == 0 and row["base"][0] == -1 and row["slow"] == -1 and row["blend"] == 0.0
         assert row["base"][1] in clips
-        expected = expected_matrices(src, folder, row, clips[row["base"][1]])
+        expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=aim_overlays(row, clips, screens))
         assert len(expected) == len(row["matrices"])
         for n, (have, want) in enumerate(zip(row["matrices"], expected)):
             assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], n, have, want)
@@ -234,3 +311,67 @@ def test_lockout_biped_node_matrices(tmp_path):
                   if max(abs(a - b) for a, b in zip(rows[0]["matrices"][n], rows[-1]["matrices"][n])) > 1e-4)
     assert changed >= 5, changed
     assert compared == 60 * len(rows[0]["matrices"])
+
+
+# ---------- aim and look (source/units/unit_animation_halo2.c)
+
+# stand, aim up, aim down (the controls' pitch in radians)
+AIM_UP_DOWN = "10 0 0 0 0;20 0 0.9 0 0;20 0 -0.9 0 0"
+HEAD, RIGHT_HAND = 15, 20  # masterchief's render model nodes
+
+
+def test_lockout_player_aims(tmp_path):
+    """Lockout's player aims up, then down: K unit_adjust_node_orientations lays
+    the rifle's aiming grid over the idle, so the head and the gun's hand
+    follow the aim; every tick is the reference's rebuild from the map's tags
+    and the traced aim, the fades count as K's blend counters, and two runs
+    are the same."""
+    import halo2_animation_reference as ref
+    import test_halo2_animation as clips_reader
+    from tag_diff import H2Xbox
+    (rows, first), (_, second) = [node_trace(tmp_path / str(run), "lockout", 50, {"HALO_H2_ENGINE_INPUT": AIM_UP_DOWN})
+                                  for run in range(2)]
+    assert first == second
+    assert len(rows) == 50 and len({row["biped"] for row in rows}) == 1
+    folder = str(engine.MAPS) + "/"
+    src = H2Xbox(folder, "lockout")
+    strings = xbox_strings()
+    row = rows[0]
+    wanted = {row["base"][1], row["raised"][1], row["lowered"][1], row["looking"][1]}
+    clips = {c[1]: c for c in clips_reader.clips(src, folder, True, "lockout") if c[0] == row["graph"] and c[1] in wanted}
+    import struct as st
+    names = {i: strings.string(st.unpack_from("<I", c[2], 0)[0]) for i, c in clips.items()}
+    # K unit_animation_find_overlays: the idle's raised and lowered grids and the look
+    assert names[row["raised"][1]] == "combat:rifle:aim_still_up"
+    assert names[row["lowered"][1]] == "combat:rifle:any:aim_still_down"
+    assert names[row["looking"][1]] == "combat:look"
+    screens = blend_screens(src, row["graph"])
+    aimed = {"up": 0, "down": 0}
+    for n, row in enumerate(rows):
+        # the fades: K's counter, a tick a build, 0.267 s in (7 stored ticks)
+        if n:
+            assert row["fade_aim"] == ref.blend_advance(rows[n - 1]["fade_aim"])
+            assert row["fade_look"] == ref.blend_advance(rows[n - 1]["fade_look"])
+        assert row["fade_aim"][1] == 7 and row["fade_aim"][3] & 1
+        overlays = aim_overlays(row, clips, screens)
+        expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays)
+        for node, (have, want) in enumerate(zip(row["matrices"], expected)):
+            assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
+        raised = [o for o in overlays if o[0][1] == row["raised"][1]]
+        if raised and raised[0][3] > 0.5:
+            aimed["up"] += 1
+        elif raised and raised[0][3] < -0.5:
+            aimed["down"] += 1
+    assert aimed["up"] >= 15 and aimed["down"] >= 15, aimed
+
+    def at(tick):
+        return next(row for row in rows if row["tick"] == tick)
+    still, up, down = at(rows[0]["tick"] + 8), at(rows[0]["tick"] + 28), at(rows[0]["tick"] + 48)
+    # aiming up tilts the head and the gun hand up, aiming down tilts them down
+    # (the world z of the node's forward axis, the pitch it points at)
+    for node in (HEAD, RIGHT_HAND):
+        tilt = [row["matrices"][node][3] for row in (still, up, down)]
+        assert tilt[1] > tilt[0] + 0.05 and tilt[2] < tilt[0] - 0.05, (node, tilt)
+    # the overlay did it: the same tick without the aim grid is not the traced pose
+    bare = expected_matrices(src, folder, up, clips[up["base"][1]])
+    assert max(abs(h - w) for h, w in zip(up["matrices"][HEAD], bare[HEAD])) > 0.05
