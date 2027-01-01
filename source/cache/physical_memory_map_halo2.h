@@ -42,6 +42,25 @@ enum
 	PHYSICAL_MEMORY_HALO2_PAGE_SIZE = 0x1000,
 };
 
+/* (ours, a desktop limit: "no Xbox limits on desktop") the range reserved
+on the desktop grows by this much above the Xbox's limit. The Xbox's range
+and its stages are untouched: the stages still start at 0x61000 and
+0x3145000, so everything they hand out (tags from the bottom, game state and
+the caches from the top) has the Xbox's address, and a saved game state reads
+in Kirk's builds and ours alike. The extension sits above 0x3145000 and only
+physical_memory_halo2_malloc_extension hands it out: MCC's texture cache,
+whose bitmaps are 32-bit where the Xbox's are DXT or P8. 01b's first hall on
+MCC asks for more than the 31 MB the stage has left after the map's tags
+and the fixed caches (about 740 bitmaps a frame had no room), so the cache
+takes its full 64 MB here. The consoles keep the Xbox's range alone (their
+window is a development kit's 128 MB, and the 64 MB goal) */
+#if defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE) || defined(HALO_CONSOLE_LIMITS) || \
+	defined(HALO_WINDOW_TRANSLATED) || defined(HALO_IOS) || defined(HALO_TVOS)
+#define PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE 0L
+#else
+#define PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE 0x4000000L
+#endif
+
 /* (set in an address through which the processor reaches physical memory) */
 #define PHYSICAL_MEMORY_HALO2_ADDRESS_FLAG 0x80000000UL
 
@@ -83,6 +102,12 @@ void *physical_memory_halo2_malloc_fixed(long size, unsigned long protect);
 took given back) */
 boolean physical_memory_halo2_begin_nested_heap(void);
 void physical_memory_halo2_end_nested_heap(void);
+
+/* (ours) size bytes, whole pages, from the desktop's extension above the
+Xbox's range (PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE), for the current stage:
+given back when that stage is left. NULL where there is no extension or no
+room in it */
+void *physical_memory_halo2_malloc_extension(long size, unsigned long protect);
 
 #endif
 

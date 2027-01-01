@@ -324,14 +324,22 @@ boolean bitmaps_halo2_initialize_for_new_map(
 	long bytes = small && *small == '1' ? 2 * 1024 * 1024 : BITMAPS_HALO2_MEMORY_SIZE;
 
 	bitmaps_halo2_dispose_from_old_map();
-	/* (ours) MCC's maps: BITMAPS_HALO2_MCC_MEMORY_SIZE, as the stage allows */
+	/* (ours) MCC's maps: BITMAPS_HALO2_MCC_MEMORY_SIZE from the desktop's
+	extension above the Xbox's range (physical_memory_map_halo2.h); where
+	there is none (the consoles), as the stage allows */
 	if (halo2_mcc_loaded() && bytes == BITMAPS_HALO2_MEMORY_SIZE)
+	{
 		bytes = BITMAPS_HALO2_MCC_MEMORY_SIZE;
-	if (bytes > available)
-		bytes = available;
-	bytes &= ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);
-	if (bytes <= 0 || !(bitmaps_halo2_globals.memory = physical_memory_halo2_malloc_fixed(bytes, PAGE_READWRITE)))
-		return FALSE;
+		bitmaps_halo2_globals.memory = physical_memory_halo2_malloc_extension(bytes, PAGE_READWRITE);
+	}
+	if (!bitmaps_halo2_globals.memory)
+	{
+		if (bytes > available)
+			bytes = available;
+		bytes &= ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);
+		if (bytes <= 0 || !(bitmaps_halo2_globals.memory = physical_memory_halo2_malloc_fixed(bytes, PAGE_READWRITE)))
+			return FALSE;
+	}
 	bitmaps_halo2_globals.pages = page_cache_halo2_new("xbox texture cache", bytes >> BITMAPS_HALO2_PAGE_SHIFT,
 		BITMAPS_HALO2_PAGE_SHIFT, BITMAPS_HALO2_TEXTURE_LIMIT, bitmaps_halo2_block_delete, NULL);
 	if (!bitmaps_halo2_globals.pages)
