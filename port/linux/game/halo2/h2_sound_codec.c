@@ -1292,6 +1292,8 @@ enum h2_sound_codec_status h2_sound_codec_transcode_from(
 struct decode_context
 {
 	h2_sound_codec_frame_proc give;
+	/* (h2_sound_codec_decode_frames: both channels as they are) */
+	h2_sound_codec_stereo_frame_proc give_stereo;
 	void *context;
 	uint32_t count;
 	uint32_t limit;
@@ -1302,7 +1304,12 @@ static void decode_give(void *context, int left, int right)
 	struct decode_context *decode = (struct decode_context *)context;
 
 	if (decode->count < decode->limit)
-		decode->give(decode->context, (left + right) / 2);
+	{
+		if (decode->give_stereo)
+			decode->give_stereo(decode->context, left, right);
+		else
+			decode->give(decode->context, (left + right) / 2);
+	}
 	decode->count++;
 }
 
@@ -1313,13 +1320,14 @@ static int decode_done(void *context)
 	return decode->count >= decode->limit;
 }
 
-enum h2_sound_codec_status h2_sound_codec_decode(
+static enum h2_sound_codec_status decode_stream(
 	struct h2_sound_codec_stream const *stream,
 	h2_sound_codec_read_proc read,
 	void *read_context,
 	void *work_memory,
 	size_t work_bytes,
 	h2_sound_codec_frame_proc give,
+	h2_sound_codec_stereo_frame_proc give_stereo,
 	void *give_context,
 	uint32_t *count)
 {
@@ -1330,7 +1338,7 @@ enum h2_sound_codec_status h2_sound_codec_decode(
 	enum h2_sound_codec_status status;
 
 	*count = 0;
-	if (!stream || !read || !give || !work || work_bytes < sizeof(struct work) || ((uintptr_t)work & 15) ||
+	if (!stream || !read || (!give && !give_stereo) || !work || work_bytes < sizeof(struct work) || ((uintptr_t)work & 15) ||
 		stream->channels < 1 || stream->channels > 2 || stream->chunk_count > H2_SOUND_CODEC_MAXIMUM_CHUNKS ||
 		(stream->chunk_count && !stream->chunks))
 	{
@@ -1346,6 +1354,7 @@ enum h2_sound_codec_status h2_sound_codec_decode(
 	reader.window_bytes = 0;
 	reader.failed = 0;
 	decode.give = give;
+	decode.give_stereo = give_stereo;
 	decode.context = give_context;
 	decode.count = 0;
 	decode.limit = stream->frames;
@@ -1358,6 +1367,32 @@ enum h2_sound_codec_status h2_sound_codec_decode(
 		adpcm_stream(stream, &reader, &frames_out);
 	*count = decode.count < decode.limit ? decode.count : decode.limit;
 	return status;
+}
+
+enum h2_sound_codec_status h2_sound_codec_decode(
+	struct h2_sound_codec_stream const *stream,
+	h2_sound_codec_read_proc read,
+	void *read_context,
+	void *work_memory,
+	size_t work_bytes,
+	h2_sound_codec_frame_proc give,
+	void *give_context,
+	uint32_t *count)
+{
+	return decode_stream(stream, read, read_context, work_memory, work_bytes, give, NULL, give_context, count);
+}
+
+enum h2_sound_codec_status h2_sound_codec_decode_frames(
+	struct h2_sound_codec_stream const *stream,
+	h2_sound_codec_read_proc read,
+	void *read_context,
+	void *work_memory,
+	size_t work_bytes,
+	h2_sound_codec_stereo_frame_proc give,
+	void *give_context,
+	uint32_t *count)
+{
+	return decode_stream(stream, read, read_context, work_memory, work_bytes, NULL, give, give_context, count);
 }
 
 char const *h2_sound_codec_status_describe(

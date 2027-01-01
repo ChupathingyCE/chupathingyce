@@ -35,7 +35,11 @@ HALO_H2_ENGINE_SOUND_WAV, the sound system (source/sound/sound_halo2.c)
 over our mixer with SDL's dummy output, recorded by the mixer: the level's
 background sound starts both its tracks, chunks go to the device and come
 back, and the recording holds the ambience at its level with no gap.
-With S8_SHOWCASE_WAV set, the recording is copied there. Isolated HOME,
+test_native_run_mcc (with HALO_H2_MCC_MAPS) plays MCC's Lockout the same
+way. Its sounds are read as MCC keeps them and decoded to PCM
+(source/sound/sound_mcc_halo2.c). Before the ticks, every permutation of
+every sound is decoded and its frames are checked against its tag's.
+With S8_SHOWCASE_WAV (S8_SHOWCASE_MCC_WAV) set, the recording is copied there. Isolated HOME,
 save and data folders; the maps are linked, never copied; no network.
 Nothing is written to the map files; no map is fetched from anywhere."""
 import math
@@ -653,14 +657,12 @@ def read_float_wav(path):
     return channels, rate, samples
 
 
-def test_native_run(tmp_path):
-    maps = Path(maps_folder())
-    if not game_binary().is_file():
-        pytest.skip("no build")
+def native_run(tmp_path, maps, folder, map_name, extra=None):
+    """the built game headless on a map, with sound, recorded: (log lines, recording)"""
     home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
-    for folder in (home, saves, data, data / "s8"):
-        folder.mkdir(parents=True, exist_ok=True)
-    (data / "maps_halo2_xbox").symlink_to(maps, target_is_directory=True)
+    for directory in (home, saves, data, data / "s8"):
+        directory.mkdir(parents=True, exist_ok=True)
+    (data / folder).symlink_to(maps, target_is_directory=True)
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(home),
@@ -679,16 +681,23 @@ def test_native_run(tmp_path):
         "HALO_DEDICATED_PUBLIC": "false",
         "SDL_VIDEO_DRIVER": "dummy",
         "SDL_AUDIO_DRIVER": "dummy",
-        "HALO_H2_ENGINE": "lockout",
+        "HALO_H2_ENGINE": "d:\\%s\\%s.map" % (folder, map_name),
         "HALO_H2_ENGINE_TICKS": "120",
         # (a game path, in the data folder, as the mixer's probe takes it)
-        "HALO_H2_ENGINE_SOUND_WAV": "d:\\s8\\lockout",
+        "HALO_H2_ENGINE_SOUND_WAV": "d:\\s8\\" + map_name,
     }
+    env.update(extra or {})
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
-    result = subprocess.run([str(game_binary())], env=env, capture_output=True, text=True, timeout=300)
+    result = subprocess.run([str(game_binary())], env=env, capture_output=True, text=True, timeout=600)
     text = "\n".join(line for line in (result.stdout + result.stderr).splitlines() if "halo2" in line or "probe" in line)
     assert result.returncode == 0, text or result.stderr[-2000:]
+    return text, data / "s8" / (map_name + "-final.wav")
+
+
+def check_ambience(text, recording):
+    """Lockout's background sound: both tracks, fed and given back, and
+    the recording holding it with no gap"""
     assert "halo2 sound: background sound\\ambience\\lockout\\lockout\\lockout, 2 of 2 tracks" in text, text
     played = re.search(r"sound: (\d+) voices, (\d+) packets played, (\d+) chunks back, cache (\d+) entries, "
                        r"(\d+) pages, (\d+) reads, (\d+) misses", text)
@@ -696,7 +705,7 @@ def test_native_run(tmp_path):
     voices, packets, back, entries, pages, reads, misses = map(int, played.groups())
     assert voices == 2 and packets >= 4 and back >= 2 and misses == 0, text
     assert entries <= 512 and pages <= 192, text
-    channels, rate, samples = read_float_wav(data / "s8" / "lockout-final.wav")
+    channels, rate, samples = read_float_wav(recording)
     assert channels == 2 and rate == 48000
     frames = len(samples) // channels
     assert frames >= rate * 3, frames
@@ -709,5 +718,38 @@ def test_native_run(tmp_path):
         assert level > 0.001, (start / rate, level)
     level = math.sqrt(sum(x * x for x in samples) / len(samples))
     assert 0.002 < level < 0.02, level
+
+
+def test_native_run(tmp_path):
+    maps = Path(maps_folder())
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    text, recording = native_run(tmp_path, maps, "maps_halo2_xbox", "lockout")
+    check_ambience(text, recording)
     if os.environ.get("S8_SHOWCASE_WAV"):
-        shutil.copyfile(data / "s8" / "lockout-final.wav", os.environ["S8_SHOWCASE_WAV"])
+        shutil.copyfile(recording, os.environ["S8_SHOWCASE_WAV"])
+
+
+def test_native_run_mcc(tmp_path):
+    """MCC's Lockout: its sounds read as MCC keeps them and decoded straight
+    to PCM (source/sound/sound_mcc_halo2.c): every permutation of every
+    sound decoded and its frames against the tag's, then the ambience"""
+    maps = os.environ.get("HALO_H2_MCC_MAPS")
+    if not maps or not (Path(maps) / "lockout.map").is_file():
+        pytest.skip("HALO_H2_MCC_MAPS is not set (MCC's Halo 2 maps, with the sounds_*.dat beside them)")
+    if not game_binary().is_file():
+        pytest.skip("no build")
+    text, recording = native_run(tmp_path, Path(maps), "maps_halo2_mcc", "lockout", {"HALO_H2_ENGINE_SOUND_CHECK": "1"})
+    checked = re.search(r"mcc sounds (\d+) \((\d+) unread, (\d+) no codec; opus (\d+), adpcm (\d+), wma (\d+)\), "
+                        r"permutations (\d+), decoded (\d+), failed (\d+), exact (\d+)", text)
+    assert checked, text
+    sounds, unread, no_codec, opus, adpcm, wma, permutations, decoded, failed, exact = map(int, checked.groups())
+    # (found on Lockout: 2162 sounds, 20 of a codec not known here, 7646
+    # permutations, 2 of them empty; every other decodes, and all but 4 to
+    # the frames their tags say)
+    assert unread == 0 and sounds > 2000 and opus > 1000 and adpcm > 500, text
+    assert no_codec * 50 < sounds, text
+    assert failed * 1000 < permutations and exact * 1000 >= decoded * 998, text
+    check_ambience(text, recording)
+    if os.environ.get("S8_SHOWCASE_MCC_WAV"):
+        shutil.copyfile(recording, os.environ["S8_SHOWCASE_MCC_WAV"])

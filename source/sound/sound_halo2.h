@@ -9,7 +9,9 @@ DirectSound streams the Xbox's driver fed).
 What is here: K sound_system_initialize, dispose, reset_for_map,
 fade_out_and_stop_all and update, the sound cache's frame, the ADPCM
 stream codec (packets straight from the cache) and the looping sound's
-tracks a level's background sound starts. What comes with its system is
+tracks a level's background sound starts. On an MCC map a voice's source
+is MCC's own sound decoded to PCM (sound_mcc_halo2.h) on a PCM stream of
+the same mixer. What comes with its system is
 said where it goes.
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,

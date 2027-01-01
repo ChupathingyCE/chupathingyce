@@ -1411,6 +1411,7 @@ source/sound/sound_import/sound_aiff.c                              decomp      
 source/sound/sound_import/sound_import.c                            decomp            game
 source/sound/sound_import/sound_wave.c                              decomp            game
 source/sound/sound_manager.c                                        decomp            game
+source/sound/sound_mcc_halo2.c                                      halo2/sound       game
 source/sound/sound_preferences.c                                    decomp            game
 source/sound/sound_scenery.c                                        decomp            game
 source/sound/sound_scenery_group.c                                  decomp            game

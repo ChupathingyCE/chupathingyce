@@ -29,6 +29,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_placement_halo2.h"
 #include "sound/sound_halo2.h"
 #include "sound/sound_cache_halo2.h"
+#include "sound/sound_mcc_halo2.h"
+#include <math.h>
 #include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
 #include "render/render_halo2.h"
 #include "hs/hs_runtime_halo2.h"
@@ -851,6 +853,23 @@ boolean main_halo2_run_from_environment(
 		header->scenario_name, main_halo2_game->options.game_mode, cache_files_halo2_tag_count(), (int)main_halo2_game->active_bsp_index,
 		cache_files_halo2_structure_count(), (unsigned int)CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS);
 	main_halo2_log_objects();
+	/* (HALO_H2_ENGINE_SOUND_CHECK=1 on an MCC map: every sound decoded and
+	measured against its tag, sound_mcc_halo2.c) */
+	if (getenv("HALO_H2_ENGINE_SOUND_CHECK") && sound_mcc_halo2_active())
+	{
+		struct sound_mcc_halo2_check check;
+
+		sound_mcc_halo2_set_map(options.map_path);
+		sound_mcc_halo2_check(&check);
+		main_halo2_log("halo2 engine: mcc sounds %ld (%ld unread, %ld no codec; opus %ld, adpcm %ld, wma %ld), permutations %ld, "
+			"decoded %ld, failed %ld, exact %ld, frames %llu, rms %.4f", check.sounds, check.unread, check.unplayable,
+			check.kinds[1], check.kinds[2], check.kinds[3], check.permutations, check.permutations - check.failed, check.failed,
+			check.exact, check.frames, check.samples ? sqrt(check.sum_of_squares / (double)check.samples) : 0.0);
+		main_halo2_log("halo2 engine: mcc sounds failed: opus %ld, adpcm %ld, wma %ld; unread %ld, not started %ld, ok-but-empty %ld, "
+			"read failed %ld, bad stream %ld, unsupported %ld, bad arguments %ld", check.kinds_failed[1], check.kinds_failed[2],
+			check.kinds_failed[3], check.statuses[0], check.statuses[1], check.statuses[2], check.statuses[3], check.statuses[4],
+			check.statuses[5], check.statuses[6]);
+	}
 	if (sound && sound_wav && *sound_wav)
 		recording = audio_capture_start(sound_wav) != 0;
 	main_halo2_log_physics("start");

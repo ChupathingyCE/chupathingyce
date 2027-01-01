@@ -55,8 +55,8 @@ Found, not read into copies yet. Their tags read as MCC has them until the slice
 | spas | S7 render | its passes' implementations, 0x134 and 0x184 |
 | vrtx | S7 render | the root, 0xC and 0x24: MCC's vertex shaders, not the Xbox's |
 | jmad | S7 render | the root, 0xBC and 0xAC (its animation resources' words at 0xAC..0xBC), and its animations (0x2C) |
-| snd! | S8 sound | the root, 0x14 and 0x1C: alike to 0x14, but its indices name MCC's sound gestalt |
-| ugh! | S8 sound | the root, 0x58 and 0x78: MCC's sound gestalt |
+| snd! | S8 sound: read as it is (source/sound/sound_mcc_halo2.c), no copy | the root, 0x14 and 0x1C: alike to 0x14, but its indices name MCC's sound gestalt |
+| ugh! | S8 sound: read as it is (source/sound/sound_mcc_halo2.c), no copy | the root, 0x58 and 0x78: MCC's sound gestalt |
 
 Some roots are the Xbox's with more on the end, with the Xbox's fields at the same offsets: DECR, PRTM, wgit, shad, bitm, snd! and char. Where a value differs there, it's MCC's content (the title update's values, MCC's own resources), not its layout.
 
@@ -68,7 +68,7 @@ MCC keeps resources where the Xbox doesn't, so each one is read where it is:
 |---|---|---|---|
 | Raw pages (geometry, animations, the structure BSP's render data) | the encoded reference (map in the top two bits: this map, mainmenu, shared, single_player_shared) to a place in that file | the same reference, to a place in that file's inflated image | `halo2_mcc_resource_read`: done (mainmenu.map and single_player_shared.map open when first read) |
 | Bitmaps' pixels | raw pages, as above | textures.dat entries (chunk count, chunk sizes, zlib chunks), named by the MCC bitmap data's fields | for S7: the reader exists in our H2 mode (`h2_cache.c` texture_read); it needs the bitm data table first |
-| Sounds | raw pages of Xbox ADPCM, through the Xbox's gestalt | MCC's ugh! and sounds_*.dat (WMA) | for S8: our H2 mode's decoders (`h2_sound.c`, `h2_gestalt.c`) |
+| Sounds | raw pages of Xbox ADPCM, through the Xbox's gestalt | MCC's ugh! and sounds_*.dat (Opus, Xbox ADPCM, WMA; the remastered sounds in sounds_remastered.dat) | `source/sound/sound_mcc_halo2.c`: done; decoded to PCM by `h2_sound_codec.c` for the mixer |
 | String ids and tag names | the file | the image | `halo2_mcc_string`, `halo2_mcc_tag_name`: done |
 
 ## Not yet
