@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "animations/animation_state_halo2.h"
+#include "animations/animation_codecs_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <float.h>
@@ -1173,6 +1174,79 @@ boolean animation_state_halo2_blend_by_input(
 	if (!is_blended)
 		state->movement_blend = 0.0f;
 	return is_blended;
+}
+
+/* K c_animation_channel::sample (animation_playback_sampling.cpp @retail
+0x1c6f60): the clip's pose where the mask and the channel's arm allow it.
+(Kirk's asks the cache for the clip's variants during a start delay: ours
+reads a clip when its bytes are wanted) */
+void animation_channel_halo2_sample(
+	struct animation_channel_halo2 const *channel,
+	real weight,
+	unsigned long const *node_mask,
+	long node_count,
+	struct animation_orientation_halo2 *transforms)
+{
+	struct animation_halo2 *animation = animation_channel_halo2_get_clip(channel);
+	struct animation_graph_halo2 *graph = animation_graph_halo2_get(channel->graph_tag_index);
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	unsigned long const *graph_mask = NULL, *mask = NULL;
+	struct animation_graph_inheritance_halo2 *inheritance = NULL;
+	boolean interpolate;
+
+	if (!animation || !graph)
+		return;
+	if (channel->delay_ticks && animation->type != _animation_halo2_type_base)
+		return;
+	interpolate = (channel->flags & ANIMATION_CHANNEL_HALO2_INTERPOLATES_FLAG) != 0;
+	if ((channel->flags & ANIMATION_CHANNEL_HALO2_PLAYS_FLAG) && channel->rate != 0.0f &&
+		(channel->rate != 1.0f || (time ? time->ticks_per_second : 30) != ANIMATION_CHANNEL_HALO2_NORMAL_TICKS_PER_SECOND))
+	{
+		interpolate = TRUE;
+	}
+	if (channel->flags & ANIMATION_CHANNEL_HALO2_LEFT_ARM_ONLY_FLAG)
+		graph_mask = graph->left_arm_node_mask;
+	else if (channel->flags & ANIMATION_CHANNEL_HALO2_RIGHT_ARM_ONLY_FLAG)
+		graph_mask = graph->right_arm_node_mask;
+	if (graph_mask || node_mask)
+		mask = animation_halo2_node_masks_combine(graph_mask, node_mask);
+	if (channel->animation_id.index != NONE && channel->animation_id.graph_index != NONE)
+		inheritance = animation_graph_halo2_resolve_node_mapping(graph, channel->animation_id);
+	animation_graph_halo2_sample_frame(graph, channel->animation_id, node_count, channel->frame_position, weight,
+		inheritance, mask, transforms, interpolate);
+}
+
+/* K s_animation_state::sample (@retail 0x1cd590): the base clip, the slow
+stride blended over it, or the slow stride alone. (Kirk's samples the
+transition first when one plays: transitions don't start here, see the
+header) */
+void animation_state_halo2_sample(
+	struct animation_state_halo2 const *state,
+	real weight,
+	unsigned long const *node_mask,
+	long node_count,
+	struct animation_orientation_halo2 *transforms)
+{
+	struct animation_channel_halo2 const *base = &state->channels[_animation_state_halo2_channel_base];
+	struct animation_channel_halo2 const *slow = &state->channels[_animation_state_halo2_channel_slow_movement];
+
+	if (animation_halo2_movement_blend_enabled && animation_channel_halo2_valid(slow) &&
+		state->movement_blend >= ANIMATION_STATE_HALO2_MOVEMENT_BLEND_FULL)
+	{
+		animation_channel_halo2_sample(slow, weight, node_mask, node_count, transforms);
+	}
+	else if (animation_halo2_movement_blend_enabled && animation_channel_halo2_valid(slow) &&
+		!(ANIMATION_HALO2_EPSILON >= state->movement_blend || state->movement_blend >= ANIMATION_STATE_HALO2_MOVEMENT_BLEND_FULL))
+	{
+		real fraction = animation_state_halo2_blend_fraction(state->movement_blend);
+
+		animation_channel_halo2_sample(base, weight, node_mask, node_count, transforms);
+		animation_channel_halo2_sample(slow, fraction * weight, node_mask, node_count, transforms);
+	}
+	else
+	{
+		animation_channel_halo2_sample(base, weight, node_mask, node_count, transforms);
+	}
 }
 
 struct animation_state_halo2 *animation_state_halo2_get(

@@ -33,6 +33,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapons_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_nodes_halo2.h"
+#include "cache/cache_files_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <stdio.h>
@@ -808,9 +810,51 @@ boolean unit_animation_halo2_advance_channels(
 static struct
 {
 	FILE *file;
+	FILE *nodes; /* HALO_H2_ENGINE_NODE_TRACE */
 	unsigned long hash;
 	long lines;
 } unit_animation_halo2_trace;
+
+/* (HALO_H2_ENGINE_NODE_TRACE=<file>: every biped's node matrices each tick,
+with what built them: its tags, its base and slow channels and its
+placement. Reals in C's %a, exact) */
+static void unit_animation_halo2_trace_nodes(
+	long game_time,
+	long index,
+	struct object_halo2 const *object,
+	struct animation_state_halo2 const *state)
+{
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	struct model_definition_halo2 const *model = definition && definition->model.index != NONE ?
+		tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index) : NULL;
+	struct animation_channel_halo2 const *base = &state->channels[_animation_state_halo2_channel_base];
+	struct animation_channel_halo2 const *slow = &state->channels[_animation_state_halo2_channel_slow_movement];
+	real_matrix4x3 const *matrices;
+	long count, n;
+
+	matrices = object_halo2_node_matrices_get(index, &count);
+	if (!model || !matrices)
+		return;
+	fprintf(unit_animation_halo2_trace.nodes, "%ld biped %ld nodes %ld awake %d model %s render %s graph %s\n", game_time,
+		index & 0xFFFF, count, (int)object->awake_ticks, cache_files_halo2_tag_name(definition->model.index),
+		model->render_model_index == NONE ? "-" : cache_files_halo2_tag_name(model->render_model_index),
+		state->graph_tag_index == NONE ? "-" : cache_files_halo2_tag_name(state->graph_tag_index));
+	fprintf(unit_animation_halo2_trace.nodes, "base %d %d flags %x rate %a frame %a slow %d %d flags %x rate %a frame %a blend %a\n",
+		(int)base->animation_id.graph_index, (int)base->animation_id.index, (unsigned)base->flags, base->rate,
+		base->frame_position, (int)slow->animation_id.graph_index, (int)slow->animation_id.index, (unsigned)slow->flags,
+		slow->rate, slow->frame_position, state->movement_blend);
+	fprintf(unit_animation_halo2_trace.nodes, "at %a %a %a forward %a %a %a up %a %a %a scale %a flags %lx\n",
+		object->position.x, object->position.y, object->position.z, object->forward.i, object->forward.j, object->forward.k,
+		object->up.i, object->up.j, object->up.k, object->scale, (unsigned long)object->object_flags);
+	for (n = 0; n < count; n++)
+	{
+		real_matrix4x3 const *m = &matrices[n];
+
+		fprintf(unit_animation_halo2_trace.nodes, "%a %a %a %a %a %a %a %a %a %a %a %a %a\n", m->scale, m->forward.i,
+			m->forward.j, m->forward.k, m->left.i, m->left.j, m->left.k, m->up.i, m->up.j, m->up.k, m->position.x,
+			m->position.y, m->position.z);
+	}
+}
 
 static void unit_animation_halo2_trace_line(
 	char const *line)
@@ -837,6 +881,9 @@ void unit_animation_halo2_trace_open(
 	unit_animation_halo2_trace.lines = 0;
 	if (path && *path)
 		unit_animation_halo2_trace.file = platform_host_fopen(path, "w");
+	path = getenv("HALO_H2_ENGINE_NODE_TRACE");
+	if (path && *path)
+		unit_animation_halo2_trace.nodes = platform_host_fopen(path, "w");
 }
 
 void unit_animation_halo2_trace_tick(
@@ -846,7 +893,7 @@ void unit_animation_halo2_trace_tick(
 	struct main_halo2_game_time const *time = main_halo2_game_time();
 	long index;
 
-	if (!unit_animation_halo2_trace.file || !headers || !headers->valid || !time)
+	if ((!unit_animation_halo2_trace.file && !unit_animation_halo2_trace.nodes) || !headers || !headers->valid || !time)
 		return;
 	for (index = data_halo2_next_index(headers, NONE); index != NONE; index = data_halo2_next_index(headers, index))
 	{
@@ -862,6 +909,10 @@ void unit_animation_halo2_trace_tick(
 		{
 			continue;
 		}
+		if (unit_animation_halo2_trace.nodes)
+			unit_animation_halo2_trace_nodes((long)time->game_time, index, object, state);
+		if (!unit_animation_halo2_trace.file)
+			continue;
 		base = &state->channels[_animation_state_halo2_channel_base];
 		animation = animation_channel_halo2_get_clip(base);
 		snprintf(line, sizeof(line), "%ld biped %ld graph %ld clip %d %d name %lx frame %.3f rate %.3f mode %lx set %lx "
@@ -892,6 +943,12 @@ void unit_animation_halo2_trace_close(
 			unit_animation_halo2_trace.hash);
 		fclose(unit_animation_halo2_trace.file);
 		unit_animation_halo2_trace.file = NULL;
+	}
+	if (unit_animation_halo2_trace.nodes)
+	{
+		fputs("end\n", unit_animation_halo2_trace.nodes);
+		fclose(unit_animation_halo2_trace.nodes);
+		unit_animation_halo2_trace.nodes = NULL;
 	}
 }
 

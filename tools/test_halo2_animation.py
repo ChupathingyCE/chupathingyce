@@ -67,10 +67,51 @@ assert MCC_RESERVE in PRELUDE
 HARNESS = PRELUDE + r"""
 #include "main/main_halo2.h"
 #include "animations/animation_graph_halo2.h"
+#include "animations/animation_codecs_halo2.h"
 
 static unsigned int test_seed = 1;
 unsigned int *main_halo2_deterministic_seed(void) { return &test_seed; }
 unsigned int main_halo2_random(unsigned int *seed) { *seed = *seed * 1664525u + 1013904223u; return *seed >> 16; }
+
+/* the clip at the reference's sample frames (tools/halo2_animation_reference.py
+samples), from an identity pose, as frame, interpolate, node count and
+eight reals a node */
+static void write_poses(FILE *file, struct animation_graph_halo2 *graph, struct animation_halo2 *animation,
+	struct animation_data_halo2 *clip, long clip_index)
+{
+	struct animation_orientation_halo2 pose[ANIMATION_HALO2_NODE_LIMIT];
+	long last = animation->frame_count - 1, count = animation->node_count, s, n;
+	real frames[5];
+	int interpolate[5], samples = 3;
+
+	frames[0] = 0.0f; interpolate[0] = 0;
+	frames[1] = (real)(last / 2); interpolate[1] = 0;
+	frames[2] = (real)last; interpolate[2] = 0;
+	if (last > 0)
+	{
+		frames[3] = (real)((double)last * 0.37 + 0.01); interpolate[3] = 1;
+		frames[4] = (real)(last - 0.5 > 0.0 ? last - 0.5 : 0.0); interpolate[4] = 1;
+		samples = 5;
+	}
+	for (s = 0; s < samples; s++)
+	{
+		int header[3];
+
+		for (n = 0; n < count; n++)
+		{
+			memset(&pose[n], 0, sizeof(pose[n]));
+			pose[n].rotation.w = 1.0f;
+			pose[n].scale = 1.0f;
+		}
+		animation_halo2_sample_clip_nodes(clip, frames[s], 1.0f, graph, animation, count, NULL, NULL, pose,
+			interpolate[s] != 0, FALSE, 0.0f, 0.0f);
+		memcpy(&header[0], &frames[s], 4);
+		header[1] = (int)(interpolate[s] | (clip_index << 8));
+		header[2] = (int)count;
+		fwrite(header, 4, 3, file);
+		fwrite(pose, sizeof(pose[0]), count, file);
+	}
+}
 
 int main(int argc, char **argv)
 {
@@ -78,8 +119,12 @@ int main(int argc, char **argv)
 	long at, tag_index, graphs = 0;
 	void *reserved;
 
-	if (argc != 3)
+	FILE *poses = NULL;
+
+	if (argc != 3 && argc != 4)
 		return 2;
+	if (argc == 4 && !(poses = fopen(argv[3], "wb")))
+		return 4;
 	reserved = mmap(NULL, 0x100000000ULL, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (reserved == MAP_FAILED)
 		return 3;
@@ -110,6 +155,17 @@ int main(int argc, char **argv)
 		}
 		graphs++;
 		CHECK("its clips' block", tag_block_halo2_valid(&graph->animations, sizeof(struct animation_halo2)));
+		if (poses)
+		{
+			/* a graph's poses follow NONE and its name */
+			char const *name = cache_files_halo2_tag_name(tag_index);
+			int length = -1;
+
+			fwrite(&length, 4, 1, poses);
+			length = (int)strlen(name);
+			fwrite(&length, 4, 1, poses);
+			fwrite(name, 1, length, poses);
+		}
 		for (i = 0; i < graph->animations.count; i++)
 		{
 			struct animation_halo2 *animation = animation_graph_halo2_animation(graph, i);
@@ -133,6 +189,8 @@ int main(int argc, char **argv)
 				whole++;
 				animation_data_halo2_average_movement(&clip, &average, &turn);
 				movement += fabs(average.i) + fabs(average.j) + fabs(average.k) + fabs(turn);
+				if (poses)
+					write_poses(poses, graph, animation, &clip, i);
 			}
 		}
 		printf("graph %s nodes %ld clips %ld modes %ld frames %ld read %ld whole %ld movement %.6f\n",
@@ -149,6 +207,8 @@ int main(int argc, char **argv)
 	cache_files_halo2_dispose_map();
 	physical_memory_halo2_end_nested_heap();
 	physical_memory_halo2_release();
+	if (poses)
+		fclose(poses);
 	printf("animation graphs %ld failures %d\n", graphs, failures);
 	return failures ? 1 : 0;
 }
@@ -189,6 +249,7 @@ def binary(tmp_path_factory):
                copy / "source/cache/cache_files_halo2.c", copy / "source/cache/physical_memory_map_halo2.c",
                copy / "source/cache/page_cache_halo2.c",
                copy / "source/animations/animation_graph_halo2.c", copy / "source/animations/animation_cache_halo2.c",
+               copy / "source/animations/animation_codecs_halo2.c",
                copy / "port/common/native/game/native_tags.c", copy / "port/common/native/game/native_pages.c",
                copy / "port/common/halo2/mcc/halo2_mcc_map.c", copy / "port/common/halo2/mcc/halo2_mcc_layouts.c",
                *sorted(definitions.ZLIB.glob("*.c"))]
@@ -358,3 +419,111 @@ def test_mcc_sorted_by_its_own_ids(name):
         pytest.skip("HALO_H2_MCC_MAPS is not set")
     from tag_diff import H2Mcc
     assert sorted_blocks_bad(H2Mcc(MCC, name), False) == []
+
+
+def clips(src, folder, xbox, name):
+    """Every graph's clips as the map stores them: (graph, index, entry, sizes, data, graph nodes)."""
+    files = {}
+
+    def resource_bytes(location, size):
+        which = location >> 30
+        file = [name, "mainmenu", "shared", "single_player_shared"][which]
+        if file not in files:
+            files[file] = Path(folder, file + ".map").read_bytes()
+        offset = location & 0x3FFFFFFF
+        return files[file][offset:offset + size]
+
+    root_size, stride = (0xBC, 0x6C) if xbox else (0xAC, 0x60)
+    for (group, tag), (s, address) in sorted(src.tags.items()):
+        if group != "jmad" or not address:
+            continue
+        root = s.read(address, root_size)
+        nodes = []
+        for n in range(u32(root, 0x0C)):
+            node = s.read(u32(root, 0x10) + 0x20 * n, 0x20)
+            nodes.append(struct.unpack_from("<3h", node, 4))
+        count, clips_at = u32(root, 0x2C), u32(root, 0x30)
+        for i in range(count):
+            e = s.read(clips_at + stride * i, stride)
+            sizes = e[0x3C:0x4C] if xbox else e[0x30:0x40]
+            need = data_size(sizes)
+            if xbox and e[0x16] & 0x10:
+                index, offset = i32(e, 0x24), i32(e, 0x28)
+                r = s.read(u32(root, 0xB0) + 0x14 * index, 0x14)
+                data = resource_bytes(u32(r, 8), i32(r, 4))[offset:offset + need]
+            else:
+                pointer = u32(e, 0x38) if xbox else u32(e, 0x2C)
+                data = s.read(pointer, need) if need else b""
+            at = 0x64 if xbox else 0x58
+            parents = []
+            for p in range(u32(e, at)):
+                raw = s.read(u32(e, at + 4) + 0x1C * p, 0x1C)
+                node, flags, a, b, c, d, x, y, z, scale = struct.unpack("<hH4h4f", raw)
+                parents.append((node, flags, (a, b, c, d), (x, y, z), scale))
+            yield tag, i, e, struct.unpack("<bbhhhii", sizes), data, nodes, parents
+
+
+def read_poses(path):
+    """The harness's poses: {graph: {clip: [(frame, interpolate, [8 reals a node])]}}"""
+    out, graph = {}, None
+    raw = Path(path).read_bytes()
+    at = 0
+    while at < len(raw):
+        head = struct.unpack_from("<i", raw, at)[0]
+        if head == -1:
+            length = struct.unpack_from("<i", raw, at + 4)[0]
+            graph = raw[at + 8:at + 8 + length].decode()
+            out[graph] = {}
+            at += 8 + length
+            continue
+        frame = struct.unpack_from("<f", raw, at)[0]
+        flags, count = struct.unpack_from("<ii", raw, at + 4)
+        values = struct.unpack_from("<%df" % (8 * count), raw, at + 12)
+        out[graph].setdefault(flags >> 8, []).append((frame, bool(flags & 1), values))
+        at += 12 + 32 * count
+    return out
+
+
+def close(a, b):
+    return abs(a - b) <= 2e-4 + 2e-5 * abs(b)
+
+
+@pytest.mark.parametrize("kind,name", CASES)
+def test_every_clip_decodes(binary, tmp_path, kind, name):
+    """Every clip's pose at five frames (whole and between) against the reference's decoders."""
+    import halo2_animation_reference as reference_poses
+    folder = XBOX if kind == "xbox" else MCC
+    if not folder:
+        pytest.skip(f"HALO_H2_{kind.upper()}_MAPS is not set")
+    folder = str(Path(folder)) + "/"
+    if not os.path.exists(folder + name + ".map"):
+        pytest.skip(f"no {name}.map")
+    from tag_diff import H2Mcc, H2Xbox
+    src = H2Xbox(folder, name) if kind == "xbox" else H2Mcc(folder, name)
+    out = tmp_path / "poses.bin"
+    result = subprocess.run([str(binary), folder, name, str(out)], capture_output=True, text=True, timeout=900)
+    assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-2000:]
+    got = read_poses(out)
+    codecs, compared, past, bad = set(), 0, 0, []
+    for tag, i, e, sizes, data, nodes, parents in clips(src, folder, kind == "xbox", name):
+        samples = got[tag][i]
+        clip_type, clip_nodes, frame_count = e[0x10], e[0x13], struct.unpack_from("<h", e, 0x14)[0]
+        if sizes[4]:
+            codecs.add(data[0])
+        if sizes[6]:
+            codecs.add(data[sizes[4]])
+        assert len(samples) == len(reference_poses.samples(frame_count)), (tag, i)
+        for frame, interpolate, values in samples:
+            pose = reference_poses.identity(clip_nodes)
+            past += reference_poses.sample_clip(data, sizes, clip_type, clip_nodes, frame_count, frame, interpolate, pose,
+                                                nodes, parents)
+            for n in range(clip_nodes):
+                want = pose[n][0] + pose[n][1] + [pose[n][2]]
+                have = values[8 * n:8 * n + 8]
+                compared += 8
+                if not all(close(h, w) for h, w in zip(have, want)):
+                    bad.append((tag, i, frame, interpolate, n, have, want))
+    assert not bad, f"{len(bad)} nodes differ, first {bad[:3]}"
+    assert past == 0  # no whole frame past a rotation channel's last key (Kirk's decoder reads on there)
+    assert compared > 1_000_000
+    assert {1, 3, 4, 6, 8} <= codecs  # static, quantized, byte keyframes (both ways), blend screens
