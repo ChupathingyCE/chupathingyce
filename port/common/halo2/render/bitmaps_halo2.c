@@ -364,6 +364,22 @@ void bitmaps_halo2_new_frame(
 		page_cache_halo2_new_frame(bitmaps_halo2_globals.pages);
 }
 
+boolean bitmaps_halo2_is_cube_map(
+	long bitmap_tag_index,
+	long bitmap_index)
+{
+	struct bitmap_tag_halo2 const *definition;
+	struct bitmap_element_halo2 const *bitmap;
+
+	if (bitmap_tag_index == NONE || !(definition = tag_get(BITMAP_TAG_HALO2, bitmap_tag_index)) ||
+		definition->bitmaps.count <= 0)
+	{
+		return FALSE;
+	}
+	bitmap = bitmaps_halo2_element(definition, bitmap_index % definition->bitmaps.count);
+	return bitmap && bitmap->type == _bitmap_type_halo2_cube_map;
+}
+
 /* a bitmap tag's element at index: the Xbox's 0x74-byte one, or MCC's
 0xA8-byte one (its fields to 0x1C the same; the rest by
 bitmaps_halo2_block_index and the MCC struct); NULL outside the block */
@@ -439,6 +455,8 @@ struct D3DBaseTexture *bitmaps_halo2_texture(
 	{
 		/* (no room this frame: tried again on the next) */
 		bitmaps_halo2_globals.failures++;
+		if (shaders_halo2_debug() & 256)
+			shaders_halo2_refused("bitmaps: no room for %ld bytes (%ldx%ld)", read_size, (long)bitmap->width, (long)bitmap->height);
 		return NULL;
 	}
 	pixels = bitmaps_halo2_globals.memory + ((unsigned long)block->offset << BITMAPS_HALO2_PAGE_SHIFT);
@@ -759,7 +777,8 @@ void bitmaps_halo2_statistics(
 		page_cache_halo2_used_pages(bitmaps_halo2_globals.pages, PAGE_CACHE_HALO2_MAXIMUM_TIME) << BITMAPS_HALO2_PAGE_SHIFT : 0;
 	*failures = bitmaps_halo2_globals.failures;
 	if (shaders_halo2_debug() & 256)
-		shaders_halo2_refused("bitmaps: %ld freed by the page cache", bitmaps_halo2_globals.evictions);
+		shaders_halo2_refused("bitmaps: %ld freed by the page cache, %ld pages of %ld bytes", bitmaps_halo2_globals.evictions,
+			bitmaps_halo2_globals.pages ? bitmaps_halo2_globals.pages->page_count : 0L, (long)BITMAPS_HALO2_PAGE_SIZE);
 }
 
 /* ---------- public code: a check of every bitmap */

@@ -27,7 +27,8 @@ Not yet Kirk's:
   read;
 - the pose: the provider's node matrices (object_nodes_halo2.h), the
   model's default pose placed by the object where it has none;
-- the permutations: each region's first (no variants);
+- the permutations: the object's current ones (K reads its drawing
+  cache's copy, made per view);
 - an object is found by its own cluster (K walks the cluster partitions
   and tests its sphere against the view volumes);
 - the previous frame's detail level (K keeps it in the drawing cache).
@@ -51,6 +52,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shader_animations_halo2.h"
 #include "objects/objects_halo2.h"
 #include "memory/data_halo2.h"
+#include "objects/object_variants_halo2.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -220,6 +222,8 @@ void object_render_halo2_draw(
 		long node_count;
 		long level;
 		long drawn;
+		signed char const *permutations;
+		long permutation_count;
 
 		if (!object || !object_render_halo2_visible(header) ||
 			!(definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index)) ||
@@ -252,7 +256,9 @@ void object_render_halo2_draw(
 		shaders_halo2_lighting_set(&lighting);
 		object_render_halo2_input_context(iterator.datum_index, object, definition, &input_context);
 		shaders_halo2_input_context_set(&input_context);
-		drawn = render_model_halo2_draw_parts(model->render_model_index, nodes, node_count, level, depth, mode, variant_index);
+		permutations = object_halo2_region_permutations(iterator.datum_index, &permutation_count);
+		drawn = render_model_halo2_draw_parts(model->render_model_index, nodes, node_count, level, depth, mode, variant_index,
+			permutations, permutation_count);
 		if (counted)
 		{
 			statistics->objects++;

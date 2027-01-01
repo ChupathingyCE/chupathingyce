@@ -434,6 +434,7 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 	/* the Light effects' point lights (plasma_model_shader.c): a model
 	lighting program with two point lights */
 	struct nv2a_vertex_lighting plasma_lighting;
+	BOOL point_size_written = FALSE;
 #ifdef HALO_HALO2
 	BOOL world_written = FALSE;
 #endif
@@ -650,7 +651,11 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 
 			write_mask(output_mask, mask);
 			if (output_is_register)
+			{
 				xgpu_text_append(&text, "\t%s.%s = %s.%s;\n", output_name(output_address), mask, source, mask);
+				if (output_address == 6)
+					point_size_written = TRUE;
+			}
 			/* writes to constant memory are not used by Halo's shaders */
 		}
 		if (field(instruction, 3, 0, 1))
@@ -728,8 +733,16 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 			"\tgl_Position.y = -gl_Position.y;\n"
 			"\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n");
 	}
+	/* a point size the program writes (Halo 2's weather: size over the
+	depth) is at least a pixel, Direct3D's D3DRS_POINTSIZE_MIN of 1 by
+	default: OpenGL's aliased points are, but Metal leaves a point smaller
+	than a pixel out where it covers no pixel's center. A program that
+	writes none keeps its text (and its hash) as it was */
+	if (point_size_written)
+		xgpu_text_append(&text, "\tgl_PointSize = max(oPts.x, 1.0);\n");
+	else
+		xgpu_text_append(&text, "\tgl_PointSize = oPts.x;\n");
 	xgpu_text_append(&text,
-		"\tgl_PointSize = oPts.x;\n"
 		/* (no color, coordinate or fog not a number: nv2a_finite). The
 		colors are clamped after it; the texture coordinates and fog are not,
 		so an infinite one goes on as it is, as it did before */

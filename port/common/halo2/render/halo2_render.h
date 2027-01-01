@@ -52,9 +52,12 @@ long render_model_halo2_object_nodes(long object_index, long render_model_index,
 	real_matrix4x3 *nodes);
 /* K the view queue's model entries: the parts of a model's shown sections
 at a detail level drawn with their passes for mode and variant (depth: no
-color, the first pass's program); the parts drawn */
+color, the first pass's program); each region's section by permutations
+(the object's current looks, NONE hiding a region; NULL: each region's
+first, K render_model_get_shown_sections); the parts drawn */
 long render_model_halo2_draw_parts(long render_model_index, real_matrix4x3 const *nodes, long node_count,
-	long detail_level, boolean depth, long mode, long variant_index);
+	long detail_level, boolean depth, long mode, long variant_index, signed char const *permutations,
+	long permutation_count);
 /* K sky_model_render: the view's sky model behind the structure (the
 parts drawn) */
 long sky_halo2_draw(real const *camera_position, real far_distance);
@@ -70,6 +73,9 @@ void bitmaps_halo2_dispose_from_old_map(void);
 struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
 /* a bitmap tag's element at index, the Xbox's or MCC's (their fields to 0x1C alike) */
 struct bitmap_element_halo2 *bitmaps_halo2_element(struct bitmap_tag_halo2 const *definition, long index);
+/* whether a bitmap tag's element at index (its frame, as
+bitmaps_halo2_texture takes it) is a cube map */
+boolean bitmaps_halo2_is_cube_map(long bitmap_tag_index, long bitmap_index);
 /* the texture cache's clock a frame on (K physical_memory_new_frame) */
 void bitmaps_halo2_new_frame(void);
 /* K bitmap_sample_color at full size: a r g b, or a palette index for the
@@ -292,6 +298,24 @@ void fullscreen_halo2_bloom_draw(real strength, real threshold);
 /* K fog_layers_draw: the view's fog's screen pass (before the fog mode);
 the screen quads it drew */
 long fullscreen_halo2_fog_layers_draw(struct fog_state_halo2 const *fog);
+/* K weather_layer_draw's values (render_device.cpp @retail 0x37a60): a fog
+bank's three bitmaps (tag indices), their coordinates' extents across the
+view and drift, their strengths, the final color and the fade's range */
+struct fullscreen_halo2_weather_layer
+{
+	boolean use_texture_alpha; /* the layers' cover from their alpha (TRUE) or color */
+	long bitmaps[3];
+	real extents[3];
+	real offsets[3][2];
+	real strengths[3];
+	real final_color[3];
+	real ramp_start;
+	real ramp_end;
+};
+/* K weather_layer_draw: the bank over the view, faded in by the scene's
+depth (K depth_ramp_set_pixel_shader's _depth_ramp_weather); FALSE where
+the ramp can't be drawn or the depth can't be read */
+boolean fullscreen_halo2_weather_layer_draw(struct fullscreen_halo2_weather_layer const *layer);
 /* the screen quads drawn so far (for the logs) */
 long fullscreen_halo2_draw_count(void);
 void fullscreen_halo2_dispose(void);
@@ -322,7 +346,8 @@ struct weather_halo2_statistics
 	long volumes_drawn;
 	long volumes_missing; /* their block not read, or no program */
 	long particles;
-	long fog_banks_skipped; /* (ours: not drawn yet) */
+	long fog_banks_drawn;
+	long fog_banks_skipped; /* no range the ramp can draw, or no depth as a texture */
 };
 
 /* K weather_update_and_render: the weathers of the clusters the view sees,

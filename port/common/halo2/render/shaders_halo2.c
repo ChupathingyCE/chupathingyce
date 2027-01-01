@@ -2446,14 +2446,17 @@ static boolean shaders_halo2_pass_apply_data(
 		unsigned char sources[4];
 
 		shaders_mcc_halo2_sources(contents, variant, variant_index, sources);
-		/* (a slot the material leaves empty: nothing to sample) */
+		/* (a slot the material leaves empty: nothing to sample; (ours) a
+		slot holding a cube map is the environment's, not drawn yet, never
+		an albedo: tex_bump_env_combined's stage 1) */
 		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
 		{
 			struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
 				SHADER_RANGE_HALO2_FIRST(variant->texture_range) + index, struct shader_texture_binding_halo2);
 
 			if (binding && binding->stage < 4 && sources[binding->stage] == SHADER_MCC_HALO2_SOURCE_TEXCOORD &&
-				binding->texture < 8 && slots[binding->texture].bitmap_tag == NONE)
+				binding->texture < 8 && (slots[binding->texture].bitmap_tag == NONE ||
+				bitmaps_halo2_is_cube_map(slots[binding->texture].bitmap_tag, slots[binding->texture].frame)))
 			{
 				sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_NONE;
 			}
