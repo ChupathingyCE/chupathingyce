@@ -42,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stddef.h>
 #include "cache/cache_files_halo2.h"
 #include "physics/collision_bsp_halo2.h"
+#include "objects/objects_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <math.h>
@@ -68,6 +69,8 @@ enum
 	COLLISION_BSP2D_HALO2_INDEX_MASK = 0x7FFF,
 
 	/* K s_structure_bsp_tag (globals.h) */
+	STRUCTURE_HALO2_COLLISION_MATERIAL_COUNT_OFFSET = 0xC,
+	STRUCTURE_HALO2_COLLISION_MATERIALS_OFFSET = 0x10,
 	STRUCTURE_HALO2_COLLISION_BSP_OFFSET = 0x18,
 	STRUCTURE_HALO2_LEAF_COUNT_OFFSET = 0x2C,
 	STRUCTURE_HALO2_LEAVES_OFFSET = 0x30,
@@ -76,6 +79,10 @@ enum
 	STRUCTURE_HALO2_INSTANCE_DEFINITIONS_OFFSET = 0x138,
 	STRUCTURE_HALO2_INSTANCES_OFFSET = 0x140,
 	STRUCTURE_HALO2_LEAF_SIZE = 8,
+	/* K s_collision_material_entry: bsp_material_index, the global
+	material, at +8 */
+	STRUCTURE_HALO2_COLLISION_MATERIAL_SIZE = 0x14,
+	STRUCTURE_HALO2_COLLISION_MATERIAL_TYPE_OFFSET = 8,
 	/* K s_level_cluster: its instances' indices (shorts) */
 	STRUCTURE_HALO2_CLUSTER_SIZE = 0xB0,
 	STRUCTURE_HALO2_CLUSTER_INSTANCES_OFFSET = 0x98,
@@ -93,6 +100,10 @@ enum
 	_collision_bsp_halo2_leaf_two_sided,
 	_collision_bsp_halo2_leaf_outside,
 };
+
+/* K k_collision_hit_point_nudge_distance, k_collision_hit_point_parallel_step */
+#define COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE 0.00024414062f
+#define COLLISION_HALO2_HIT_POINT_PARALLEL_STEP 0.03125f
 
 /* ---------- structures */
 
@@ -640,6 +651,7 @@ boolean collision_halo2_trace_line(
 	result->geometry_instance_index = NONE;
 	result->struck_object_index = NONE;
 	result->bsp_material_index = NONE;
+	result->material_type = NONE;
 	result->start_leaf_index = NONE;
 	result->end_leaf_index = NONE;
 	if (!structure || *(long const *)(structure + 0x14) <= 0)
@@ -729,6 +741,59 @@ boolean collision_halo2_trace_line(
 	result->point.x = point->x + vector->i * result->t;
 	result->point.y = point->y + vector->j * result->t;
 	result->point.z = point->z + vector->k * result->t;
+	/* K collision_test_line's k_collision_adjust_hit_point_flag: rounding
+	can put the point behind the surface; a point out of the last leaf moves
+	1/4096 along the normal, then back along the line until it is in a leaf
+	(ours: the level's tree only, no instance's own) */
+	if (found && (flags & COLLISION_HALO2_ADJUST_HIT_POINT_FLAG))
+	{
+		long leaf_index;
+		short cluster_index;
+
+		object_halo2_location_for_point(&result->point, &leaf_index, &cluster_index);
+		if (result->end_leaf_index != NONE && leaf_index != result->end_leaf_index)
+		{
+			result->point.x += result->plane.n.i * COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE;
+			result->point.y += result->plane.n.j * COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE;
+			result->point.z += result->plane.n.k * COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE;
+			object_halo2_location_for_point(&result->point, &leaf_index, &cluster_index);
+			result->end_leaf_index = leaf_index;
+			if (leaf_index == NONE)
+			{
+				real normal_displacement = result->plane.n.k * vector->k;
+				real step;
+
+				normal_displacement += result->plane.n.j * vector->j;
+				normal_displacement += vector->i * result->plane.n.i;
+				step = normal_displacement != 0.0f ? COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE / (real)fabs(normal_displacement) :
+					COLLISION_HALO2_HIT_POINT_PARALLEL_STEP;
+				do
+				{
+					real previous = result->t - step;
+
+					result->t = previous > 0.0f ? previous : 0.0f;
+					result->point.x = point->x + vector->i * result->t;
+					result->point.y = point->y + vector->j * result->t;
+					result->point.z = point->z + vector->k * result->t;
+					object_halo2_location_for_point(&result->point, &leaf_index, &cluster_index);
+					result->end_leaf_index = leaf_index;
+				}
+				while (!(result->t <= 0.0f) && leaf_index == NONE);
+			}
+		}
+	}
+	/* K collision_test_line: the hit surface's global material, from the
+	level section's collision materials (the entry's +8) */
+	if (found && result->bsp_material_index != NONE)
+	{
+		long material_count = *(long const *)(structure + STRUCTURE_HALO2_COLLISION_MATERIAL_COUNT_OFFSET);
+		unsigned char const *materials =
+			xbox_pointer(*(unsigned long const *)(structure + STRUCTURE_HALO2_COLLISION_MATERIALS_OFFSET));
+
+		if (materials && result->bsp_material_index >= 0 && result->bsp_material_index < material_count)
+			result->material_type = *(short const *)(materials + result->bsp_material_index *
+				STRUCTURE_HALO2_COLLISION_MATERIAL_SIZE + STRUCTURE_HALO2_COLLISION_MATERIAL_TYPE_OFFSET);
+	}
 	return found;
 }
 

@@ -157,6 +157,9 @@ first user's view: ours, the render's camera when a frame is drawn, else
 the first local player's eyes) */
 void particles_halo2_view_set(real const *position, real const *forward, real const *up, real field_of_view_ratio);
 /* K g_render_frame_number: the renderer advances it once a frame */
+/* K camera_observer_is_near_point (unscaled): a local camera within
+radius of the point (ours: particles_halo2.c's camera) */
+boolean particles_halo2_camera_is_near_point(real_point3d const *point, real radius);
 void particles_halo2_frame_advance(void);
 unsigned long particles_halo2_frame_number(void);
 

@@ -1461,7 +1461,9 @@ long effects_halo2_new_from_impact(
 	real_vector3d const *normal,
 	long tag_index,
 	real scale_a,
-	real scale_b)
+	real scale_b,
+	struct effect_owner_halo2 const *owner,
+	boolean force)
 {
 	struct effect_marker_halo2 markers[EFFECTS_HALO2_IMPACT_MARKER_COUNT];
 	real twice;
@@ -1503,8 +1505,8 @@ long effects_halo2_new_from_impact(
 	markers[5].forward.k = 1.0f;
 	/* K effect_parameters_set_markers: not forced (the range test passes:
 	no distances yet) */
-	return effect_halo2_new(tag_index, NULL, NONE, FALSE, scale_a, scale_b, markers, EFFECTS_HALO2_IMPACT_MARKER_COUNT,
-		FALSE);
+	return effect_halo2_new(tag_index, owner, NONE, FALSE, scale_a, scale_b, markers, EFFECTS_HALO2_IMPACT_MARKER_COUNT,
+		force);
 }
 
 boolean effects_halo2_restart_if_same_tag(

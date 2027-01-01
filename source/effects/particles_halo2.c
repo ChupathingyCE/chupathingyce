@@ -29,8 +29,6 @@ Ours, where the engine has no piece yet (each marked where it is):
   effects' visibility does;
 - the wind rule's level wind (K level_wind_sample_cell) is zero until the
   level's wind comes; its gust still turns the particles;
-- a material effects ('foot') impact or death waits for the material
-  effects (effects_halo2.c's notice).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -44,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "math/real_math.h"
 #include "effects/effects_halo2.h"
 #include "effects/particles_halo2.h"
+#include "effects/material_effects_halo2.h"
 #include "main/main_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
@@ -1466,6 +1465,7 @@ static real particle_halo2_effect_scale(
 particle_play_material_effects @retail 0x247070 */
 static void particle_halo2_trigger_effect(
 	struct particle_halo2 const *particle,
+	long particle_tag_index,
 	unsigned long group,
 	long tag_index,
 	struct particle_impact_halo2 const *impact)
@@ -1483,14 +1483,15 @@ static void particle_halo2_trigger_effect(
 
 		if (impact)
 		{
-			effects_halo2_new_from_impact(&impact->position, &impact->direction, &impact->normal, tag_index, scale, scale);
+			effects_halo2_new_from_impact(&impact->position, &impact->direction, &impact->normal, tag_index, scale, scale, NULL,
+				FALSE);
 		}
 		else
 		{
 			real_vector3d direction = particle->velocity;
 
 			particles_halo2_normalize_or_default(&direction, &down);
-			effects_halo2_new_from_impact(&particle->position, &direction, &up, tag_index, scale, scale);
+			effects_halo2_new_from_impact(&particle->position, &direction, &up, tag_index, scale, scale, NULL, FALSE);
 		}
 		break;
 	}
@@ -1502,7 +1503,17 @@ static void particle_halo2_trigger_effect(
 		break;
 	}
 	case MATERIAL_EFFECTS_HALO2_GROUP_TAG:
-		/* (waiting: the material effects, with the impacts) */
+		/* K particle_play_material_effects @retail 0x247070: a hit's
+		response, always the smallest of the hits' sizes */
+		if (impact)
+		{
+			struct particle_tag_halo2 tag;
+			long variant = particle_tag_halo2_read(particle_tag_index, &tag) &&
+				particle_tag_halo2_test(&tag, _particle_halo2_uses_first_material_variant_bit) ? 0 : NONE;
+
+			material_effects_halo2_play(tag_index, NONE, _material_effect_halo2_impact_size_0, variant, impact->material_index,
+				&impact->position, &impact->normal, &impact->direction, particle_halo2_effect_scale(particle));
+		}
 		break;
 	}
 }
@@ -1519,7 +1530,8 @@ static void particle_halo2_on_death(
 	if (definition && particle_tag_halo2_read(definition->particle_tag_index, &tag) && tag.death_effect.index != NONE)
 	{
 		particles_halo2_globals.counts.death_effects++;
-		particle_halo2_trigger_effect(particle, tag.death_effect.group_tag, tag.death_effect.index, NULL);
+		particle_halo2_trigger_effect(particle, definition->particle_tag_index, tag.death_effect.group_tag,
+			tag.death_effect.index, NULL);
 	}
 	particle->next_index = NONE;
 	emitter->particle_count--;
@@ -1776,7 +1788,7 @@ static void particle_halo2_resolve_collisions(
 					{
 						static real_vector3d const down = { { 0.0f, 0.0f, -1.0f } };
 
-						impact.material_index = collision.bsp_material_index;
+						impact.material_index = collision.material_type;
 						impact.position = particle->position;
 						impact.direction = particle->velocity;
 						particles_halo2_normalize_or_default(&impact.direction, &down);
@@ -1792,7 +1804,8 @@ static void particle_halo2_resolve_collisions(
 						if (definition->location_mode != _effect_location_halo2_first_person && tag.impact_effect.index != NONE)
 						{
 							particles_halo2_globals.counts.impact_effects++;
-							particle_halo2_trigger_effect(particle, tag.impact_effect.group_tag, tag.impact_effect.index, &impact);
+							particle_halo2_trigger_effect(particle, definition->particle_tag_index, tag.impact_effect.group_tag,
+								tag.impact_effect.index, &impact);
 						}
 						particle->flags |= PARTICLE_HALO2_TOUCHES_SURFACE_FLAG;
 					}
@@ -2475,6 +2488,23 @@ void particles_halo2_view_set(
 	particles_halo2_globals.camera_up.j = up[1];
 	particles_halo2_globals.camera_up.k = up[2];
 	particles_halo2_globals.field_of_view_ratio = field_of_view_ratio;
+}
+
+boolean particles_halo2_camera_is_near_point(
+	real_point3d const *point,
+	real radius)
+{
+	real_point3d camera;
+	real ratio, dx, dy, dz;
+
+	/* K camera_observer_is_near_point with _camera_distance_unscaled (ours:
+	the one camera of particles_halo2_camera) */
+	if (!particles_halo2_camera(&camera, &ratio))
+		return FALSE;
+	dx = point->x - camera.x;
+	dy = point->y - camera.y;
+	dz = point->z - camera.z;
+	return dx * dx + dy * dy + dz * dz < radius * radius;
 }
 
 void particles_halo2_frame_advance(

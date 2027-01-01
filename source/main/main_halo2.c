@@ -45,12 +45,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
+#include "items/projectiles_halo2.h"
 #include "units/vehicles_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "ai/ai_halo2.h"
 #include "animations/animation_graph_halo2.h"
 #include "effects/effects_halo2.h"
 #include "effects/particles_halo2.h"
+#include "effects/material_effects_halo2.h"
 #include "units/unit_animation_halo2.h"
 
 #include <stdarg.h>
@@ -1431,6 +1433,15 @@ boolean main_halo2_run_from_environment(
 				particles->births_failed, particles->particles_died, particles->particles_live, particles->emitters_live,
 				particles->locations_live, particles->child_systems_created, particles->collisions, particles->impact_effects,
 				particles->death_effects);
+		}
+		{
+			struct material_effects_halo2_statistics const *materials = material_effects_halo2_statistics();
+			long impact_effects, impact_sounds;
+
+			projectiles_halo2_impact_counts(&impact_effects, &impact_sounds);
+			main_halo2_log("halo2 material effects: %ld selections, %ld effects, %ld sounds; shots' impacts: %ld effects, %ld "
+				"sounds", materials->selections, materials->effects_started, materials->sounds_started, impact_effects,
+				impact_sounds);
 		}
 	}
 	weapons_halo2_describe_test_target("end", main_halo2_log);

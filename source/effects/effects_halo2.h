@@ -203,10 +203,12 @@ void effects_halo2_delete_all(void);
 object at its up and down markers and its model's; its index or NONE */
 long effects_halo2_new_on_object(long tag_index, struct effect_owner_halo2 const *owner, long object_index, real scale_a,
 	real scale_b);
-/* K effect_new_from_impact @retail 0x1765e0 (no fallback marker): the
+/* K effect_new_from_impact @retail 0x1765e0 (no fallback marker) and the
+impact markers of effect_new_from_parameters: the owner may be NULL; force
+(K _effect_forces_creation_bit) lets a deterministic tag start; the
 effect's index or NONE */
 long effects_halo2_new_from_impact(real_point3d const *point, real_vector3d const *direction, real_vector3d const *normal,
-	long tag_index, real scale_a, real scale_b);
+	long tag_index, real scale_a, real scale_b, struct effect_owner_halo2 const *owner, boolean force);
 /* K effect_restart_if_same_tag @retail 0x17b5d0 */
 boolean effects_halo2_restart_if_same_tag(long effect_index, long tag_index);
 
