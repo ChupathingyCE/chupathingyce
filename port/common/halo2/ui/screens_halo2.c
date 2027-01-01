@@ -194,6 +194,24 @@ enum
 	/* K network_session_screens.cpp: the lobby's two buttons */
 	UI_LOBBY_BUTTON_START_HALO2 = 0,
 	UI_LOBBY_BUTTON_SETTINGS_HALO2 = 1,
+	/* K session_lobby_screen.h and network_session_screens.cpp: the
+	lobby's labels and images by their places among the screen's (the
+	title and subtitle first), in the custom game's pane */
+	UI_LOBBY_LABEL_HELP_HALO2 = 1,
+	UI_LOBBY_LABEL_STATUS_HALO2 = 2,
+	UI_LOBBY_FIRST_SLOT_NAME_LABEL_HALO2 = 13,
+	UI_LOBBY_FIRST_SLOT_TEAM_LABEL_HALO2 = 29,
+	UI_LOBBY_FIRST_SLOT_IMAGE_HALO2 = 5,
+	UI_LOBBY_FIRST_SLOT_VOICE_IMAGE_HALO2 = 21,
+	UI_LOBBY_LABEL_WAIT_FOR_LEADER_HALO2 = 45,
+	UI_LOBBY_LABEL_LAST_RESULTS_HALO2 = 47,
+	UI_LOBBY_LABEL_ALONE_HALO2 = 48,
+	UI_LOBBY_SLOT_COUNT_HALO2 = 16, /* K MAXIMUM_PLAYERS_PER_SESSION */
+	UI_VOICE_ICON_CANNOT_SPEAK_HALO2 = 2, /* K _voice_icon_cannot_speak */
+	/* K item groups: the first 16 a screen fills (widget_populate_item_groups) */
+	UI_ITEM_GROUP_LIMIT_HALO2 = 16,
+	/* K e_widget_grid_order */
+	UI_GRID_BY_COLUMNS_HALO2 = 1,
 
 	/* K screen_ids.h */
 	_screen_halo2_profile_mode = 0xA,
@@ -270,7 +288,29 @@ enum
 	/* K user_interface_text_parser.h _text_token_build_number */
 	UI_TEXT_TOKEN_BUILD_NUMBER_HALO2 = 0xE415,
 	/* K ui_definition_lookups.cpp k_ui_subtitle_count */
-	UI_SUBTITLE_COUNT_HALO2 = 25
+	UI_SUBTITLE_COUNT_HALO2 = 25,
+	/* K widget_groups.cpp e_widget_role: what a group's picture or text shows of its item */
+	UI_WIDGET_ROLE_ITEM_TEXT_HALO2 = 0x0B000698,
+	UI_WIDGET_ROLE_PLACEHOLDER_HALO2 = 0x0E00069B,
+	UI_WIDGET_ROLE_COLOR_ICON_HALO2 = 0x1400069A,
+	UI_WIDGET_ROLE_RANGE_ICON_HALO2 = 0x0900069C,
+	/* K session_lobby_screen.cpp: the lobby's help at its foot */
+	UI_TEXT_LOBBY_HELP_LEADER_HALO2 = 0x26000216,
+	UI_TEXT_LOBBY_HELP_LEADER_WITH_TEAMS_HALO2 = 0x25000217,
+	UI_TEXT_LOBBY_HELP_MEMBER_HALO2 = 0x1E000218,
+	UI_TEXT_LOBBY_HELP_MEMBER_WITH_TEAMS_HALO2 = 0x1D000219,
+	UI_TEXT_LOBBY_HELP_MEMBER_STARTING_HALO2 = 0x2000021A,
+	UI_TEXT_LOBBY_HELP_LEADER_STARTING_HALO2 = 0x2700021B,
+	/* K session_lobby_screen.cpp and session_lobby.cpp: the lobby's status */
+	UI_TEXT_LOBBY_WAITING_FOR_LEADER_HALO2 = 0x100001ED,
+	UI_TEXT_LOBBY_STARTING_FOR_LEADER_HALO2 = 0x200001F0,
+	UI_TEXT_LOBBY_STARTING_FOR_MEMBER_HALO2 = 0x2B00020B,
+	UI_TEXT_LOBBY_LOADING_MAP_HALO2 = 0x0A000208,
+	UI_TEXT_LOBBY_NO_PARTY_HALO2 = 0x0A0001E3,
+	UI_TEXT_LOBBY_NOT_IN_LOBBY_HALO2 = 0x0B0001E4,
+	UI_TEXT_LOBBY_MAP_FAILED_ELSEWHERE_HALO2 = 0x11000209,
+	UI_TEXT_LOBBY_MAP_FAILED_HERE_HALO2 = 0x190007BB,
+	UI_TEXT_LOBBY_READY_HALO2 = 0x240001EF
 };
 
 /* K c_squad_browser_list::bind_item_row (@retail 0x252c6a): the state label
@@ -381,6 +421,10 @@ struct ui_screen_halo2
 	struct ui_widget_halo2 *list; /* the profile screen's, the main menu's, the browser's */
 	struct ui_widget_halo2 *settings_button; /* the lobby's (its start button is button) */
 	long countdown_seconds; /* the lobby's (K c_session_lobby_screen::countdown_seconds) */
+	/* (ours) what the lobby last showed, for the log: its players (their names' sum), status and help */
+	long lobby_shown_players;
+	long lobby_status_text;
+	long lobby_help_text;
 	boolean has_requested_search; /* the browser's (K c_network_squad_browser_screen::has_requested_search) */
 };
 
@@ -1408,8 +1452,50 @@ static void screens_halo2_list_layout_items(
 	list->bounds.bottom = (short)(i * height + y);
 }
 
-/* K screen_build_pane_widgets (@retail 0x22fc08): the pane's pictures, then
-its labels; (ours) emblems, grids and models wait */
+/* K c_widget_group::place (@retail 0x2afdbc) with screen_add_widget_group
+(@retail 0x22fa7d): one cell of a grid, a group that builds its
+definition's pictures and texts at the cell's place and starts hidden (K
+c_widget_group::initialize @retail 0x2afea0) until an item fills it. The
+definition has a list skin's layout (K s_widget_group_definition). (Ours:
+the group's emblems and nested grids wait, and its bounds stay empty) */
+static struct ui_widget_halo2 *screens_halo2_add_widget_group(
+	struct ui_widget_halo2 *parent,
+	long cell_index,
+	struct widget_grid_block_halo2 const *grid)
+{
+	struct ui_widget_halo2 *group = screens_halo2_widget_new(_ui_widget_halo2_group, parent->screen);
+	struct list_skin_halo2 const *definition;
+	long rows, columns, row, column;
+
+	if (!group)
+		return NULL;
+	screens_halo2_add_child(parent, group);
+	group->datum_index = cell_index;
+	group->is_visible = FALSE;
+	definition = grid->group.index != NONE ?
+		(struct list_skin_halo2 const *)cache_files_halo2_tag_get(grid->group.group_tag, grid->group.index) : NULL;
+	if (!definition)
+		return group;
+	rows = grid->rows > 1 ? grid->rows : 1;
+	columns = grid->columns > 1 ? grid->columns : 1;
+	if (grid->order == UI_GRID_BY_COLUMNS_HALO2)
+	{
+		column = cell_index / rows;
+		row = cell_index % rows;
+	}
+	else
+	{
+		row = cell_index / columns;
+		column = cell_index % columns;
+	}
+	if (column < columns && row < rows)
+		screens_halo2_row_build_children(group, definition, (short)(grid->x + grid->x_step * column),
+			(short)(grid->y + grid->y_step * row));
+	return group;
+}
+
+/* K screen_build_pane_widgets (@retail 0x22fc08): the pane's pictures, its
+grids of groups, then its labels; (ours) emblems and models wait */
 static void screens_halo2_build_pane_widgets(
 	struct ui_screen_halo2 *screen)
 {
@@ -1425,6 +1511,21 @@ static void screens_halo2_build_pane_widgets(
 
 		if (bitmap)
 			bitmap->definition_index = (short)i;
+	}
+	/* each cell its own group; all of a grid's keep the grid's index */
+	for (i = 0; i < pane->widget_grids.count; i++)
+	{
+		struct widget_grid_block_halo2 const *grid =
+			TAG_BLOCK_HALO2_GET(&pane->widget_grids, i, struct widget_grid_block_halo2 const);
+		long cell;
+
+		for (cell = 0; grid && cell < grid->count; cell++)
+		{
+			struct ui_widget_halo2 *group = screens_halo2_add_widget_group(screen->root, cell, grid);
+
+			if (group)
+				group->definition_index = (short)i;
+		}
 	}
 	for (i = 0; i < pane->texts.count; i++)
 	{
@@ -2083,6 +2184,9 @@ static void screens_halo2_screen_load(
 		buttons[0] = screen->button;
 		buttons[1] = screen->settings_button;
 		screen->countdown_seconds = NONE;
+		screen->lobby_shown_players = NONE;
+		screen->lobby_status_text = NONE;
+		screen->lobby_help_text = NONE;
 		screens_halo2_build(screen, buttons, 2, NULL);
 		if (screen->button && screen->button->parent == screen->root)
 			screens_halo2_set_focus(screen->button);
@@ -2625,12 +2729,40 @@ static void screens_halo2_lobby_handle_choice(
 	}
 }
 
+/* K session_lobby_back_pressed (@retail 0x2511b6) for the machine's one
+signed-in player, not a guest: alone, it leaves (K
+session_lobby_remove_controller @retail 0x251242 and
+session_lobby_begin_leave); with other machines, the leader's
+confirmation (K session_lobby_leader_ask_to_leave @retail 0x2512f8, then
+session_lobby_leader_leave_confirmed @retail 0x251345) or a member's (K
+session_lobby_ask_to_leave @retail 0x251284, then
+session_lobby_leave_confirmed @retail 0x25132e) leaves after asking to
+stop the countdown. (Ours: the dialogs are not here yet, so the choice
+stands confirmed; K's leader hands the party to the first other player,
+and the session has no handing over yet, so the party ends; the leave
+task's screen waits) */
+static void screens_halo2_lobby_back_pressed(
+	void)
+{
+	long machine_count = network_halo2_lobby_machine_count();
+
+	if (machine_count > 1)
+	{
+		platform_log("halo2 engine: lobby: leave (%s, %ld machines)",
+			network_halo2_lobby_is_leader() ? "the leader" : "a member", machine_count);
+		screens_halo2_lobby_stop_or_restart_countdown();
+	}
+	else
+		platform_log("halo2 engine: lobby: leave (alone)");
+	network_halo2_lobby_leave();
+}
+
 /* K c_session_lobby_screen::on_event (@retail 0x250b1e), then the base
 screen's for the focused button (K c_menu_push_button::on_event @retail
 0x2540e8: A chooses it). A or Start during the countdown asks for a second
-less; B or Back: the leader stops a countdown. (Ours: no team selector,
-no results, no leaving the lobby from here yet; the party's free slots
-and a second player's sign-in wait for the player slots) */
+less; B or Back: the leader stops a countdown, or the player leaves.
+(Ours: no team selector, no results; the party's free slots and a second
+player's sign-in wait for the player slots) */
 static boolean screens_halo2_lobby_on_event(
 	struct ui_widget_halo2 *focus,
 	long button)
@@ -2651,6 +2783,8 @@ static boolean screens_halo2_lobby_on_event(
 	case _ui_halo2_button_back:
 		if (network_halo2_lobby_is_leader() && network_halo2_lobby_is_counting_down_starting_or_playing())
 			screens_halo2_lobby_stop_or_restart_countdown();
+		else
+			screens_halo2_lobby_back_pressed();
 		return TRUE;
 	}
 	/* the base screen: the focused button */
@@ -2662,12 +2796,306 @@ static boolean screens_halo2_lobby_on_event(
 	return button == _ui_halo2_button_start;
 }
 
-/* K c_session_lobby_screen::update_countdown (@retail 0x250a8b): the count
-the lobby shows; the leader stops the timer when the lobby can't start.
-(Ours: the count logged where K plays the countdown sound) */
+/* K c_ui_widget::find_child (@retail 0x22edb8), not recursive: the child
+with this index among the children of this type */
+static struct ui_widget_halo2 *screens_halo2_find_child(
+	struct ui_widget_halo2 *widget,
+	short type,
+	long index)
+{
+	struct ui_widget_halo2 *child;
+
+	if (index < 0)
+		return NULL;
+	for (child = widget ? widget->child : NULL; child; child = child->next)
+	{
+		if (child->type == type && index-- == 0)
+			return child;
+	}
+	return NULL;
+}
+
+/* K widget_group_apply_item (@retail 0x2afeae) for an item with a text
+and nothing else: the item text shows it; the placeholder, the color icon
+(no appearance and no team) and the range icon (no range) hide. (Ours:
+without the player's appearance the text keeps its definition's color,
+where K takes the hue of the appearance's first color, and the team's
+color waits for the multiplayer globals' team colors) */
+static void screens_halo2_group_apply_item(
+	struct ui_widget_halo2 *group,
+	unsigned short const *text)
+{
+	struct widget_grid_block_halo2 const *grid = NULL;
+	struct list_skin_halo2 const *definition = NULL;
+	struct screen_pane_halo2 const *pane = screens_halo2_pane(group->screen, group->screen->current_pane_index);
+	struct ui_widget_halo2 *child;
+
+	if (pane && group->definition_index >= 0 && group->definition_index < pane->widget_grids.count)
+		grid = TAG_BLOCK_HALO2_GET(&pane->widget_grids, group->definition_index, struct widget_grid_block_halo2 const);
+	if (grid && grid->group.index != NONE)
+		definition = (struct list_skin_halo2 const *)cache_files_halo2_tag_get(grid->group.group_tag, grid->group.index);
+	if (!definition)
+		return;
+	for (child = group->child; child; child = child->next)
+	{
+		long role;
+
+		if (child->definition_index == NONE)
+			continue;
+		switch (child->type)
+		{
+		case _ui_widget_halo2_image:
+		{
+			struct bitmap_block_halo2 const *bitmap =
+				TAG_BLOCK_HALO2_GET(&definition->bitmaps, child->definition_index, struct bitmap_block_halo2 const);
+
+			role = bitmap ? bitmap->role : NONE;
+			if (role == UI_WIDGET_ROLE_COLOR_ICON_HALO2 || role == UI_WIDGET_ROLE_RANGE_ICON_HALO2 ||
+				role == UI_WIDGET_ROLE_PLACEHOLDER_HALO2)
+				child->is_visible = FALSE;
+			break;
+		}
+		case _ui_widget_halo2_label:
+		{
+			struct text_block_halo2 const *label =
+				TAG_BLOCK_HALO2_GET(&definition->texts, child->definition_index, struct text_block_halo2 const);
+
+			role = label ? label->string_handle : NONE;
+			if (role == UI_WIDGET_ROLE_PLACEHOLDER_HALO2)
+				child->is_visible = FALSE;
+			else if (role == UI_WIDGET_ROLE_ITEM_TEXT_HALO2)
+			{
+				screens_halo2_text_set(&child->text, text);
+				child->is_visible = TRUE;
+			}
+			break;
+		}
+		}
+	}
+}
+
+/* K widget_populate_item_groups (@retail 0x22f042): item i in the
+widget's group i, shown; the rest of the first 16 hidden */
+static void screens_halo2_populate_item_groups(
+	struct ui_widget_halo2 *widget,
+	unsigned short const (*texts)[NETWORK_HALO2_LOBBY_NAME_LENGTH],
+	long count)
+{
+	long i;
+
+	for (i = 0; i < count; i++)
+	{
+		struct ui_widget_halo2 *group = screens_halo2_find_child(widget, _ui_widget_halo2_group, i);
+
+		if (group)
+		{
+			screens_halo2_group_apply_item(group, texts[i]);
+			group->is_visible = TRUE;
+		}
+	}
+	for (i = count; i < UI_ITEM_GROUP_LIMIT_HALO2; i++)
+	{
+		struct ui_widget_halo2 *group = screens_halo2_find_child(widget, _ui_widget_halo2_group, i);
+
+		if (group)
+			group->is_visible = FALSE;
+	}
+}
+
+static void screens_halo2_set_child_visible(
+	struct ui_widget_halo2 *widget,
+	short type,
+	long index,
+	boolean visible)
+{
+	struct ui_widget_halo2 *child = screens_halo2_find_child(widget, type, index);
+
+	if (child)
+		child->is_visible = visible;
+}
+
+/* K session_lobby_screen_update_player_list (@retail 0x25042d) in the
+custom game's pane: each player of the party in the roster's order, its
+name in its group; of a slot's own widgets only the voice icon shows, and
+a slot without a player shows none. (Ours: the party's players as the
+session lists them, without K's sort by team, which waits for the
+variant's team rules; no appearance, level or access level yet; no voice,
+so the icon says the player cannot speak) */
+static void screens_halo2_lobby_update_player_list(
+	struct ui_screen_halo2 *screen)
+{
+	unsigned short names[UI_LOBBY_SLOT_COUNT_HALO2][NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	long count = network_halo2_lobby_menu_state() != _network_halo2_session_menu_none ?
+		network_halo2_lobby_player_count() : 0;
+	long shown = 0;
+	unsigned long signature;
+	long i;
+
+	if (count > UI_LOBBY_SLOT_COUNT_HALO2)
+		count = UI_LOBBY_SLOT_COUNT_HALO2;
+	for (i = 0; i < count; i++)
+	{
+		if (network_halo2_lobby_get_player((int32_t)i, names[shown], NULL, NULL))
+			shown++;
+	}
+	screens_halo2_populate_item_groups(screen->root, (unsigned short const (*)[NETWORK_HALO2_LOBBY_NAME_LENGTH])names,
+		shown);
+	for (i = 0; i < UI_LOBBY_SLOT_COUNT_HALO2; i++)
+	{
+		struct ui_widget_halo2 *voice;
+
+		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_label, UI_LOBBY_FIRST_SLOT_TEAM_LABEL_HALO2 + i, FALSE);
+		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_label, UI_LOBBY_FIRST_SLOT_NAME_LABEL_HALO2 + i, FALSE);
+		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_image, UI_LOBBY_FIRST_SLOT_IMAGE_HALO2 + i, FALSE);
+		voice = screens_halo2_find_child(screen->root, _ui_widget_halo2_image, UI_LOBBY_FIRST_SLOT_VOICE_IMAGE_HALO2 + i);
+		if (!voice)
+			continue;
+		voice->is_visible = i < shown;
+		/* K bitmap_widget_set_frame: a frame the bitmap has */
+		if (i < shown && voice->bitmap &&
+			UI_VOICE_ICON_CANNOT_SPEAK_HALO2 < screens_halo2_bitmap_count(voice->bitmap->bitmap.index))
+			voice->frame_index = UI_VOICE_ICON_CANNOT_SPEAK_HALO2;
+	}
+	/* (ours) the log's line when the players or their names change */
+	signature = (unsigned long)shown;
+	for (i = 0; i < shown; i++)
+	{
+		long c;
+
+		for (c = 0; c < NETWORK_HALO2_LOBBY_NAME_LENGTH && names[i][c]; c++)
+			signature = signature * 31UL + names[i][c];
+		signature = signature * 31UL + 1UL;
+	}
+	signature &= 0x7FFFFFFFUL;
+	if ((long)signature != screen->lobby_shown_players)
+	{
+		char line[512];
+		long length = snprintf(line, sizeof(line), "halo2 engine: the lobby lists %ld player%s", shown, shown == 1 ? "" : "s");
+
+		for (i = 0; i < shown && length < (long)sizeof(line) - 40; i++)
+		{
+			long c;
+
+			length += snprintf(line + length, sizeof(line) - (size_t)length, "%s", i ? ", " : ": ");
+			for (c = 0; names[i][c] && c < NETWORK_HALO2_LOBBY_NAME_LENGTH && length < (long)sizeof(line) - 2; c++)
+				line[length++] = names[i][c] >= 0x20 && names[i][c] < 0x7F ? (char)names[i][c] : '?';
+			line[length] = 0;
+		}
+		platform_log("%s", line);
+		screen->lobby_shown_players = (long)signature;
+	}
+}
+
+/* a screen's label from the screen's strings, logged when it changes */
+static void screens_halo2_lobby_set_label(
+	struct ui_screen_halo2 *screen,
+	short label_index,
+	long string_handle,
+	long *shown,
+	char const *what)
+{
+	struct ui_widget_halo2 *text = screens_halo2_find_label(screen->root, label_index);
+	unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+
+	if (!text)
+		return;
+	screens_halo2_screen_get_string(screen, string_handle, buffer);
+	screens_halo2_text_set(&text->text, buffer);
+	if (string_handle != *shown)
+	{
+		char line[160];
+		long length = snprintf(line, sizeof(line), "halo2 engine: the lobby's %s: ", what);
+		long c;
+
+		for (c = 0; buffer[c] && length < (long)sizeof(line) - 2; c++)
+			line[length++] = buffer[c] >= 0x20 && buffer[c] < 0x7F ? (char)buffer[c] : '?';
+		line[length] = 0;
+		platform_log("%s", line);
+		*shown = string_handle;
+	}
+}
+
+/* K session_lobby_screen_update_help_text (@retail 0x24ff61): the prompt
+at the lobby's foot, the leader's or a member's, for the countdown or
+before it. (Ours: no team game yet, so never the prompts with teams) */
+static void screens_halo2_lobby_update_help_text(
+	struct ui_screen_halo2 *screen,
+	boolean leads_party)
+{
+	long string_handle;
+
+	if (network_halo2_lobby_is_counting_down_starting_or_playing())
+		string_handle = leads_party ? UI_TEXT_LOBBY_HELP_LEADER_STARTING_HALO2 : UI_TEXT_LOBBY_HELP_MEMBER_STARTING_HALO2;
+	else
+		string_handle = leads_party ? UI_TEXT_LOBBY_HELP_LEADER_HALO2 : UI_TEXT_LOBBY_HELP_MEMBER_HALO2;
+	screens_halo2_lobby_set_label(screen, UI_LOBBY_LABEL_HELP_HALO2, string_handle, &screen->lobby_help_text, "help");
+}
+
+/* K session_lobby_screen_update_status_text (@retail 0x24ffc9) with
+session_lobby_status_string (@retail 0x19a50f) and
+session_lobby_status_is_pulsing (@retail 0x251188): what the lobby waits
+for, pulsing for the failures. (Ours: no player delays the start yet, no
+squad settings screen for the leader to be in, and no team limits, which
+the session never reports) */
+static void screens_halo2_lobby_update_status_text(
+	struct ui_screen_halo2 *screen,
+	boolean leads_party)
+{
+	struct ui_widget_halo2 *text = screens_halo2_find_label(screen->root, UI_LOBBY_LABEL_STATUS_HALO2);
+	long status = network_halo2_lobby_status();
+	long string_handle;
+
+	switch (status)
+	{
+	case _network_halo2_lobby_status_counting_down:
+		string_handle = leads_party ? UI_TEXT_LOBBY_STARTING_FOR_LEADER_HALO2 : UI_TEXT_LOBBY_STARTING_FOR_MEMBER_HALO2;
+		break;
+	case _network_halo2_lobby_status_waiting_for_leader:
+		string_handle = UI_TEXT_LOBBY_WAITING_FOR_LEADER_HALO2;
+		break;
+	case _network_halo2_lobby_status_no_party:
+		string_handle = UI_TEXT_LOBBY_NO_PARTY_HALO2;
+		break;
+	case _network_halo2_lobby_status_not_in_lobby:
+		string_handle = UI_TEXT_LOBBY_NOT_IN_LOBBY_HALO2;
+		break;
+	case _network_halo2_lobby_status_map_failed_elsewhere:
+		string_handle = UI_TEXT_LOBBY_MAP_FAILED_ELSEWHERE_HALO2;
+		break;
+	case _network_halo2_lobby_status_map_failed_here:
+		string_handle = UI_TEXT_LOBBY_MAP_FAILED_HERE_HALO2;
+		break;
+	case _network_halo2_lobby_status_loading_map:
+		string_handle = UI_TEXT_LOBBY_LOADING_MAP_HALO2;
+		break;
+	case _network_halo2_lobby_status_ready:
+		string_handle = UI_TEXT_LOBBY_READY_HALO2;
+		break;
+	default:
+		string_handle = 0;
+		break;
+	}
+	screens_halo2_lobby_set_label(screen, UI_LOBBY_LABEL_STATUS_HALO2, string_handle, &screen->lobby_status_text, "status");
+	if (text)
+	{
+		if (status == _network_halo2_lobby_status_map_failed_elsewhere || status == _network_halo2_lobby_status_map_failed_here ||
+			status == _network_halo2_lobby_status_wrong_players_or_teams)
+			text->text.flags |= UI_TEXT_HALO2_PULSES_FLAG;
+		else
+			text->text.flags &= ~UI_TEXT_HALO2_PULSES_FLAG;
+	}
+}
+
+/* K c_session_lobby_screen::update_tree (@retail 0x24fd74) with
+update_countdown (@retail 0x250a8b): the count the lobby shows, the
+leader stopping the timer when the lobby can't start, then the help, the
+status and the player list. (Ours: the count logged where K plays the
+countdown sound; one pane, the custom game's; the variant's, map's and
+privacy's texts wait) */
 static void screens_halo2_lobby_update(
 	struct ui_screen_halo2 *screen)
 {
+	boolean leads_party = network_halo2_lobby_is_leader() != 0;
 	long status;
 
 	if (network_halo2_lobby_is_counting_down_starting_or_playing())
@@ -2687,14 +3115,37 @@ static void screens_halo2_lobby_update(
 			status > _network_halo2_lobby_status_counting_down))
 			screens_halo2_lobby_stop_or_restart_countdown();
 	}
+	if (network_halo2_lobby_menu_state() != _network_halo2_session_menu_none)
+	{
+		/* K session_lobby_screen_update_leader_buttons (@retail 0x250dae):
+		the leader sees Start and Settings, the others the leader's name.
+		(Ours: the focus stays where it is when the leader changes) */
+		if (screen->button)
+			screen->button->is_visible = leads_party;
+		if (screen->settings_button)
+			screen->settings_button->is_visible = leads_party;
+		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_label, UI_LOBBY_LABEL_WAIT_FOR_LEADER_HALO2,
+			!leads_party);
+		screens_halo2_lobby_update_help_text(screen, leads_party);
+		screens_halo2_lobby_update_status_text(screen, leads_party);
+		/* K session_lobby_screen_update_variant_info (@retail 0x2501c0):
+		the prior stats' prompt only with saved results, none yet; K
+		c_session_lobby_screen::update_alone_hint_text (@retail 0x2508a8):
+		the hint only on Xbox Live, never System Link */
+		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_label, UI_LOBBY_LABEL_LAST_RESULTS_HALO2, FALSE);
+		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_label, UI_LOBBY_LABEL_ALONE_HALO2, FALSE);
+	}
+	screens_halo2_lobby_update_player_list(screen);
 }
 
 /* K session_lobby_update_screen (@retail 0x199b08) and
 session_lobby_sync_menu, the lobby's part: a party in its lobby opens the
 lobby's screen in the menu window for every controller, from any menu
-outside the lobby and the game. (Ours: the session's one local player
-counts as a local player; the path through the main menu, System Link and
-the squad browser is not here yet, so the lobby opens over Press Start) */
+outside the lobby and the game; once the party is gone, a System Link
+lobby goes back to the squad browser (K show_system_link_browser, the
+browser opened to start over, where K first looks for it in the menus'
+history). (Ours: the session's one local player counts as a local
+player; no history, so the browser always opens anew) */
 static void screens_halo2_session_lobby_update_screen(
 	void)
 {
@@ -2711,6 +3162,13 @@ static void screens_halo2_session_lobby_update_screen(
 			screens_halo2_set_next(screen, FALSE);
 			platform_log("halo2 engine: the lobby opens");
 		}
+	}
+	else if (network_halo2_lobby_menu_state() == _network_halo2_session_menu_none && !window->next &&
+		window->current && window->current->kind == _screen_kind_halo2_lobby)
+	{
+		if (screens_halo2_open_screen(_screen_kind_halo2_squad_browser, _screen_halo2_find_party, _ui_window_halo2_menu,
+			screens_halo2_signed_in_mask(), FALSE))
+			platform_log("halo2 engine: no party: the lobby goes back to the squad browser");
 	}
 	if (window->current && window->current->kind == _screen_kind_halo2_lobby)
 		screens_halo2_lobby_update(window->current);
@@ -3375,7 +3833,7 @@ void screens_halo2_log_tree(
 	for (w = 0; w < NUMBER_OF_UI_WINDOWS_HALO2; w++)
 	{
 		struct ui_screen_halo2 const *screen = screens_halo2_globals.windows[w].current;
-		struct ui_widget_halo2 const *stack[64];
+		struct ui_widget_halo2 const *stack[UI_WIDGET_HALO2_LIMIT];
 		long count = 0;
 		char line[256];
 
@@ -3406,7 +3864,7 @@ void screens_halo2_log_tree(
 				widget->type, widget->layer, widget->bounds.top, widget->bounds.left, widget->bounds.bottom,
 				widget->bounds.right, widget->animation.opacity, widget->is_visible ? "" : " hidden", i ? " text " : "", text);
 			log_line(line);
-			for (child = widget->child; child && count < 64; child = child->next)
+			for (child = widget->child; child && count < UI_WIDGET_HALO2_LIMIT; child = child->next)
 				stack[count++] = child;
 		}
 	}

@@ -125,5 +125,7 @@ void network_halo2_lobby_set_local_name(uint16_t const *name);
 the number, and one's name, team (NONE: none) and whether it is this machine's */
 int32_t network_halo2_lobby_player_count(void);
 int network_halo2_lobby_get_player(int32_t index, uint16_t *name, int32_t *team, int *is_local);
+/* K session_party_machine_count: the machines in the party, this one with them */
+int32_t network_halo2_lobby_machine_count(void);
 
 #endif

@@ -1817,6 +1817,11 @@ void network_halo2_lobby_leave(void)
 	}
 }
 
+int32_t network_halo2_lobby_machine_count(void)
+{
+	return member_count();
+}
+
 void network_halo2_lobby_set_local_name(uint16_t const *name)
 {
 	int32_t i;
