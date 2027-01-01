@@ -1179,11 +1179,14 @@ source/items/garbage.c                                              decomp      
 source/items/garbage_definitions.c                                  decomp            game
 source/items/item_definitions.c                                     decomp            game
 source/items/items.c                                                decomp            game
+source/items/items_halo2.c                                          halo2/items       game
 source/items/projectile_definitions.c                               decomp            game
 source/items/projectiles.c                                          decomp            game
+source/items/projectiles_halo2.c                                    halo2/items       game
 source/items/weapon_definitions.c                                   decomp            game
 source/items/weapon_interfaces.c                                    decomp            game
 source/items/weapons.c                                              decomp            game
+source/items/weapons_halo2.c                                        halo2/items       game
 source/main/console.c                                               decomp            game
 source/main/d3d_intimacy.cpp                                        decomp            game-cxx
 source/main/debug_keys.c                                            decomp            game

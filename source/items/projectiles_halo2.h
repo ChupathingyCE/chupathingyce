@@ -1,0 +1,38 @@
+/*
+PROJECTILES_HALO2.H
+
+Halo 2's projectiles (kind 1, beside projectiles.c): the shots a weapon's
+barrel makes, the projectile object and its flight. Halo 1's
+projectiles.c is untouched.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later): K/src/weapons/weapons.cpp
+(weapon_barrel_create_projectiles), K/src/weapons/projectiles.cpp.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __PROJECTILES_HALO2_H
+#define __PROJECTILES_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "objects/objects_halo2.h"
+
+/* ---------- prototypes/PROJECTILES_HALO2.C */
+
+/* K weapon_barrel_create_projectiles (weapons.cpp @retail 0x104150): the
+barrel's queued shot made into projectiles; barrel_blend is the weight of
+the alternate spread and damage */
+void projectile_halo2_create_from_barrel(long weapon_index, short barrel_index, real barrel_blend);
+
+/* how many shots were made and how many waited for a system that isn't
+here (ours, for the headless log and the tests) */
+void projectiles_halo2_statistics(long *shots, long *waiting);
+
+#endif
+
+#endif

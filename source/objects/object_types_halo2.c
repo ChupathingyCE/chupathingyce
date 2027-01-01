@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "objects/object_types_halo2.h"
 #include "units/bipeds_halo2.h"
+#include "items/weapons_halo2.h"
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
 #include "tag_files/tag_groups.h"
@@ -326,7 +327,7 @@ static struct
 {
 	{ biped_halo2_create, NULL, biped_halo2_update },
 	{ NULL, NULL, NULL }, /* vehicle */
-	{ NULL, NULL, NULL }, /* weapon */
+	{ weapon_halo2_create, weapon_halo2_place, weapon_halo2_update },
 	{ NULL, NULL, NULL }, /* equipment */
 	{ NULL, NULL, NULL }, /* garbage */
 	{ NULL, NULL, NULL }, /* projectile */

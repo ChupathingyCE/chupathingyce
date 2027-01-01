@@ -121,14 +121,19 @@ enum
 	OBJECT_HALO2_HEADER_DEFERRED = 8,
 	OBJECT_HALO2_HEADER_PENDING_DELETION = 0x10,
 	OBJECT_HALO2_HEADER_IN_CLUSTERS = 0x40,
+	OBJECT_HALO2_HEADER_HAS_PARENT = 0x80,
+	_object_halo2_hidden_bit = 0,
+	_object_halo2_removed_from_world_bit = 7,
 	_object_halo2_always_active_bit = 1,
 	_object_halo2_in_clusters_bit = 8,
-	_object_halo2_outside_structure_bit = 7,
+	_object_halo2_outside_structure_bit = 18,
 	_object_halo2_physics_active_bit = 6,
 	_object_halo2_collidable_bit = 9,
 	_object_halo2_mirrored_bit = 10,
 	_object_halo2_shadow_disabled_bit = 16,
 	_object_halo2_physics_at_rest_bit = 8,
+	/* K s_object_common_datum vitality_flags */
+	_object_halo2_body_depleted_bit = 2,
 	OBJECT_HALO2_DATUM_SIZE = 0x12C,
 	/* K placement_identifier.h */
 	_object_halo2_source_with_origin_bsp = 0,
@@ -315,6 +320,21 @@ void object_halo2_add_to_clusters(long object_index);
 /* K object_make_active (@retail, object_attachment.cpp) and its reverse */
 void object_halo2_make_active(long object_index);
 void object_halo2_make_inactive(long object_index);
+/* K object_remove_from_clusters (object_attachment.cpp): out of the
+section's clusters and inactive */
+void object_halo2_remove_from_clusters(long object_index);
+/* K object_link_to_parent_node (@retail 0xb93b0) at the parent's root, and
+K object_detach_from_parent (@retail 0xb9a90): the child out of the world
+and into the parent's children, or back */
+void object_halo2_attach(long parent_index, long child_index);
+void object_halo2_detach(long object_index);
+/* K object_request_deletion (object_deletion.cpp @retail 0xb8540): freed
+with its children at the end of the tick */
+void object_halo2_request_deletion(long object_index);
+/* the object's position in the world: a child's is its root's (ours until
+the node matrices come: K object_get_world_position) */
+void object_halo2_world_position(long object_index, real_point3d *position);
+
 /* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */
 void objects_halo2_enter_structure_bsp(void);
 void objects_halo2_leave_structure_bsp(void);

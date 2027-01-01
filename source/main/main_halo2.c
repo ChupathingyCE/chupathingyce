@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "game/players_halo2.h"
+#include "items/weapons_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -695,6 +696,7 @@ void main_halo2_game_tick(
 	physlib_halo2_world_step();
 	objects_halo2_update_after_physics();
 	objects_halo2_finish_tick();
+	players_halo2_late_update();
 	main_halo2_time->game_time++;
 }
 
@@ -812,6 +814,7 @@ boolean main_halo2_run_from_environment(
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
 		main_halo2_log_items("end");
 	players_halo2_describe("end", main_halo2_log);
+	weapons_halo2_describe("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,

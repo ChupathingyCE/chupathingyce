@@ -95,6 +95,23 @@ struct main_halo2_storage main_halo2_storage;
 
 /* ---------- public code */
 
+unsigned int *main_halo2_deterministic_seed(
+	void)
+{
+	static unsigned int none = 0;
+
+	return main_halo2_storage.random ? (unsigned int *)main_halo2_storage.random : &none;
+}
+
+/* K _random (real_math_types.h): k_random_multiplier 1664525,
+k_random_increment 1013904223, k_random_result_shift 16 */
+unsigned int main_halo2_random(
+	unsigned int *seed)
+{
+	*seed = *seed * 1664525U + 1013904223U;
+	return *seed >> 16;
+}
+
 /* K random_initialize (random_numbers.cpp): the shared seed, and the
 machine's own from the clock */
 void main_halo2_random_initialize(

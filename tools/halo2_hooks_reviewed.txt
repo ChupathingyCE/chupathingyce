@@ -496,6 +496,7 @@ source/items/items.c bd6732dfdc56603f
 source/items/items.c d3fd2880db3d6311
 source/items/items.c f1dee2d9e1acbff7
 source/items/items.c f5008fb59409ec18
+source/items/items_halo2.c f1dee2d9e1acbff7
 source/items/projectiles.c 05be322bdf49d09b
 source/items/projectiles.c 0736cc41ec2f7762
 source/items/projectiles.c 153bdcab98b8167c
@@ -529,6 +530,7 @@ source/items/projectiles.c efc3b22fa9d8da46
 source/items/projectiles.c f1dee2d9e1acbff7
 source/items/projectiles.c f4363694e692165e
 source/items/projectiles.c fdc2a147f9ddddc9
+source/items/projectiles_halo2.c f1dee2d9e1acbff7
 source/items/weapons.c 00b9bb7417afcbb0
 source/items/weapons.c 10a3aeb770a4c748
 source/items/weapons.c 12c8540e082186b0
@@ -570,6 +572,7 @@ source/items/weapons.c f11a26511951c3af
 source/items/weapons.c f1dee2d9e1acbff7
 source/items/weapons.c f6dd2574f45bb3f5
 source/items/weapons.c f9bbc73cdef33700
+source/items/weapons_halo2.c f1dee2d9e1acbff7
 source/main/main.c 0c46ec70021cc57f
 source/main/main.c 0de6ed87c8f0ca47
 source/main/main.c 109e73f526910e6c
