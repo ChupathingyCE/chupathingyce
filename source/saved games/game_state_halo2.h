@@ -68,6 +68,10 @@ struct game_state_halo2_header
 cleared, and its header and allocator reserved; FALSE if there is no room */
 boolean game_state_halo2_allocate_storage(void);
 void game_state_halo2_release_storage(void);
+/* the allocator's word (retail's table of functions, 0x453498) written
+again, as after every load; and read, for the tests. Never called through */
+void game_state_halo2_allocator_after_load(void);
+unsigned long game_state_halo2_allocator_word(void);
 boolean game_state_halo2_initialized(void);
 
 /* the block, its header, and what is taken of it */

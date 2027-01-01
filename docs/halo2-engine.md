@@ -21,6 +21,17 @@ Halo 2 grew out of Halo 1's code, so each system is one of three kinds:
 
 Grep `halo2_engine_active` to find every Halo 2 branch in shared code. It's true while Halo 2 runs, meaning its physical memory is reserved (source/cache/physical_memory_map_halo2.c).
 
+## The program and the main loop (kind 1)
+
+`source/main/main_halo2.c` is Halo 2's program, from K/src/main and K/src/maps:
+- **The title switch.** `main_halo2_title_enter` gives back Halo 1's physical memory (`physical_memory_free`) and reserves Halo 2's. `main_halo2_title_leave` does the reverse.
+- **Startup.** The program starts in the Xbox's order (K program_initialize). Then the subsystems start: the game's globals (K s_current_game, 0x1200 bytes) come first in the game state, then each row of the subsystem table.
+- **The subsystem table.** It has the Xbox's 68 rows in the Xbox's order, each named after its first function. A row with no system yet is empty. Each Halo 2 system that comes over fills its own row. The row order decides a saved game's layout, so rows never move.
+- **A map.** It loads in its own stage (K main_load_from_options, main_start_loaded_map). The options are applied, every row's map_begin runs, and the starting section loads. Unloading reverses this and gives the stage back.
+- **A tick** (K game_loop_tick). For now it only counts game time. K game_loop_tick_update's systems join in its order as they come over.
+
+Run it headless with `HALO_H2_ENGINE=lockout` (a map in the data folder's maps_halo2_xbox, or an Xbox path) and `HALO_H2_ENGINE_TICKS=900`. It runs before Halo 1's shell starts and exits when done. `tools/test_halo2_engine_main.py` runs Lockout, the tutorial and the main menu this way.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):
@@ -28,7 +39,7 @@ Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range 
 - Leaving a stage gives both back.
 - One title's physical memory is released before the other's is reserved.
 
-The game state (`source/saved games/game_state_halo2.c`) is one 0x3FE000-byte block from the top of the first stage, at 0x82D47000 as on the Xbox. `game_state_malloc` and `game_state_gpu_malloc` in game_state.c take the Halo 2 branch. The sizes of the pieces go into the same CRC-32 the Xbox uses (ours, memory/crc.c). A saved state loads only where its checksum and base address match, because it holds pointers into itself. That's what keeps checkpoints compatible with Kirk's builds.
+The game state (`source/saved games/game_state_halo2.c`) is one 0x3FE000-byte block from the top of the first stage, at 0x82D47000 as on the Xbox. `game_state_malloc` and `game_state_gpu_malloc` in game_state.c take the Halo 2 branch. The allocator's word holds retail's table address, 0x453498, and is written again after every load, as in Kirk's builds. Nothing calls through it. The sizes of the pieces go into the same CRC-32 the Xbox uses (ours, memory/crc.c). A saved state loads only where its checksum and base address match, because it holds pointers into itself. That's what keeps checkpoints compatible with Kirk's builds.
 
 `tools/test_halo2_engine_memory.py` checks the stages, the game state's address and checksum, and a checkpoint round trip (no maps needed).
 

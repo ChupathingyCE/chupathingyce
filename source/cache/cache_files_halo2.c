@@ -41,6 +41,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 typedef char cache_file_halo2_header_size_check[sizeof(struct cache_file_halo2_header) == CACHE_FILE_HALO2_HEADER_SIZE ? 1 : -1];
 typedef char cache_file_halo2_checksum_check[offsetof(struct cache_file_halo2_header, checksum) == 0x2D0 ? 1 : -1];
 typedef char cache_file_halo2_name_check[offsetof(struct cache_file_halo2_header, name) == 0x198 ? 1 : -1];
+typedef char cache_file_halo2_identifier_check[offsetof(struct cache_file_halo2_header, map_identifier) == 0x144 ? 1 : -1];
+typedef char cache_file_halo2_scenario_name_check[offsetof(struct cache_file_halo2_header, scenario_name) == 0x1BC ? 1 : -1];
 typedef char cache_file_halo2_instance_size_check[sizeof(struct cache_file_halo2_tag_instance) == 0x10 ? 1 : -1];
 typedef char cache_file_halo2_group_size_check[sizeof(struct cache_file_halo2_tag_group) == 0xC ? 1 : -1];
 typedef char cache_file_halo2_tags_header_size_check[sizeof(struct cache_file_halo2_tags_header) == 0x20 ? 1 : -1];

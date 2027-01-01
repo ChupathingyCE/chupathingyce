@@ -1174,6 +1174,7 @@ source/main/d3d_intimacy.cpp                                        decomp      
 source/main/debug_keys.c                                            decomp            game
 source/main/halt_facts.c                                            decomp            game
 source/main/main.c                                                  decomp            game
+source/main/main_halo2.c                                            halo2/main        game
 source/main/restricted_beta.c                                       decomp            game
 source/math/geometry.c                                              decomp            game
 source/math/integer_math.c                                          decomp            game

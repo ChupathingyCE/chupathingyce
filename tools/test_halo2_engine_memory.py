@@ -123,6 +123,8 @@ int main(void)
 	CHECK("the stage's top", stages->stage_tops[1] == 0x2D47000);
 	CHECK("its header first", (void *)game_state_halo2_header() == (void *)base);
 	CHECK("header and allocator", game_state_halo2_cpu_used() == 0x1288 + 4);
+	CHECK("retail's allocator table", game_state_halo2_allocator_word() == 0x453498 &&
+		*(unsigned int *)(base + 0x1288) == 0x453498);
 	printf("checksum %08lx\n", (unsigned long)game_state_halo2_checksum());
 
 	block = game_state_halo2_reserve_block("test", "block", 6);
@@ -141,6 +143,10 @@ int main(void)
 	memset(base + 0x2000, 0xEE, 0x1000);
 	CHECK("copy in", game_state_halo2_copy_in(saved));
 	CHECK("restored", !memcmp(base, saved, GAME_STATE_HALO2_SIZE));
+	*(unsigned int *)(saved + 0x1288) = 0x12345678;
+	CHECK("copy in, another allocator word", game_state_halo2_copy_in(saved));
+	CHECK("the word set again", game_state_halo2_allocator_word() == 0x453498);
+	*(unsigned int *)(saved + 0x1288) = 0x453498;
 	((struct game_state_halo2_header *)saved)->checksum ^= 1;
 	CHECK("another checksum refused", !game_state_halo2_copy_in(saved));
 	((struct game_state_halo2_header *)saved)->checksum ^= 1;
