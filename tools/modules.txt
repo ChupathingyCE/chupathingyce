@@ -93,6 +93,9 @@ port/common/content/host/port_assets.c                              content     
 port/common/content/host/port_mods.c                                content           platform
 port/common/content/host/xiso.c                                     content           platform
 
+# port/common/halo2/definitions
+port/common/halo2/definitions/definitions_halo2.c                   halo2/definitions game
+
 # port/common/input/game
 port/common/input/game/touch_game.c                                 input             port-game
 
