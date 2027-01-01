@@ -629,11 +629,12 @@ def test_the_lobbys_start_begins_the_countdown(tmp_path):
     window: the lobby's screen opens once the party is in its lobby, and the
     leader's A on its Start button asks for Kirk's countdown (ten seconds);
     A during the countdown takes a second off. At zero the game starts through
-    the session's modes on Lockout, and the peer (headless, no lab leader on
-    either side) plays the host's ticks."""
+    the session's modes on the lobby's default game (Kirk's first multiplayer
+    map, Ivory Tower, and Slayer), and the peer (headless, no lab leader on
+    either side) plays the host's ticks there."""
     if not engine.binary().is_file():
         pytest.skip("no build")
-    if not (engine.MAPS / "lockout.map").is_file() or not (engine.MAPS / "mainmenu.map").is_file():
+    if not all((engine.MAPS / name).is_file() for name in ("lockout.map", "mainmenu.map", "cyclotron.map")):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
@@ -661,9 +662,11 @@ def test_the_lobbys_start_begins_the_countdown(tmp_path):
         "halo2 net: session manager start-game -> in-game",
         "halo2 net: the game starts at tick 0 with 2 machines",
         "halo2 engine: left the lobby after ",
-        "halo2 engine: lockout loaded",
+        "halo2 engine: the session's map 10, scenarios\\multi\\cyclotron\\cyclotron: d:\\maps_halo2_xbox\\cyclotron.map",
+        "halo2 engine: cyclotron loaded",
     ])
     assert missing is None, "host: %s\n%s" % (missing, report)
+    assert "halo2 engine: the session's map 10" in peer and "halo2 engine: cyclotron loaded" in peer, report
     # the lobby's screen (14) in the menu window, with its two buttons from the definition
     assert "halo2 engine: menus at frame 140: screen 14, submenu -1" in host, report
     assert "text START GAME" in host and "text GAME SETUP" in host, report
@@ -705,13 +708,15 @@ MENU_PEER_PRESSES = MENU_PATH_PRESSES + ",540:down,560:a"
 def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
     """Both machines go from Press Start through the profile, the main menu,
     System Link and its sign-in to the squad browser (Kirk's screens, in a
-    window each). The host creates a new game and its lobby opens; the
-    peer's browser lists the host's game, the peer joins it from there and
-    its lobby opens too. The host's Start then counts down and the game
-    starts through the session's modes, every tick the same on both."""
+    window each). The host creates a new game and its lobby opens with
+    Kirk's default game (the first multiplayer map here, Ivory Tower, and
+    Slayer's defaults); the peer's browser lists the host's game, the peer
+    joins it from there and its lobby opens too, showing the same game. The
+    host's Start then counts down and the game starts through the session's
+    modes on that map, every tick the same on both."""
     if not engine.binary().is_file():
         pytest.skip("no build")
-    if not (engine.MAPS / "lockout.map").is_file() or not (engine.MAPS / "mainmenu.map").is_file():
+    if not all((engine.MAPS / name).is_file() for name in ("lockout.map", "mainmenu.map", "cyclotron.map")):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
@@ -744,12 +749,18 @@ def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
         "halo2 net: hosting session",
         "halo2 net: session manager none -> pre-game",
         "halo2 engine: screen 14 opens in window 1",
+        # the lobby's default game (K session_lobby_restore_custom_game): the first multiplayer map and Slayer
+        "halo2 net: the party's map is 10 (scenarios\\multi\\cyclotron\\cyclotron)",
+        "halo2 net: the party's game type is 2, teams off",
+        "halo2 engine: the lobby's game: Slayer on Ivory Tower",
         "halo2 engine: lobby start: the countdown asked for",
         "halo2 net: the game starts in 10",
         "halo2 net: session manager start-game -> in-game",
         "halo2 net: the game starts at tick 0 with 2 machines",
         "halo2 engine: left the lobby after ",
-        "halo2 engine: lockout loaded",
+        "halo2 engine: the session's map 10, scenarios\\multi\\cyclotron\\cyclotron: d:\\maps_halo2_xbox\\cyclotron.map",
+        "halo2 engine: the session's game type 2, teams off",
+        "halo2 engine: cyclotron loaded",
     ])
     assert missing is None, "host: %s\n%s" % (missing, report)
     missing = in_order(peer, path + [
@@ -757,8 +768,12 @@ def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
         "halo2 net: joining the session the browser chose, 1 players",
         "halo2 engine: screen 14 opens in window 1",
         "halo2 net: joined session",
+        # a member sees the leader's game
+        "halo2 engine: the lobby's game: Slayer on Ivory Tower",
         "halo2 net: the game starts in 10",
         "halo2 net: session manager start-game -> in-game",
+        "halo2 engine: the session's map 10, scenarios\\multi\\cyclotron\\cyclotron: d:\\maps_halo2_xbox\\cyclotron.map",
+        "halo2 engine: cyclotron loaded",
         "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
     ])
     assert missing is None, "peer: %s\n%s" % (missing, report)
@@ -799,7 +814,7 @@ def test_a_player_leaves_the_lobby_with_b_and_joins_again(tmp_path):
     again from there, and the game the host starts plays on both machines."""
     if not engine.binary().is_file():
         pytest.skip("no build")
-    if not (engine.MAPS / "lockout.map").is_file() or not (engine.MAPS / "mainmenu.map").is_file():
+    if not all((engine.MAPS / name).is_file() for name in ("lockout.map", "mainmenu.map", "cyclotron.map")):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")

@@ -109,6 +109,16 @@ the environment, updates it before each tick and stops it at the end:
   the lobby map's multiplayer globals (K player_name_choose_unique, with
   the game's K player_name_choose_random through
   network_halo2_lobby_set_random_name_proc).
+- The party's game: the lobby's leader sets the map (campaign id, map id,
+  scenario path) and the variant (Kirk's s_game_variant, 0x130 bytes) in
+  the session's parameters (K network_session_interface_set_map_selection_
+  and_stop_countdown, _set_variant); every machine reads them back, and the
+  game's roster carries them to the game, which loads the map's file by its
+  scenario path (the Xbox set's folder, then MCC's) and plays its game
+  type. A session without a map (the lab's leader) plays the map
+  HALO_H2_ENGINE names. Ours: the leader must be the host (a leader's
+  parameters-request isn't handled yet), and the simulation stays
+  synchronous where Kirk's game types ask for the distributed one.
 - `HALO_H2_NET_PLAYERS=N`: without the lobby's screen (headless), the lab's
   leader starts the countdown once N machines are in (ours, for tests only).
 

@@ -112,6 +112,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../render/render_definitions_halo2.h"
 #include "../render/halo2_render.h"
 #include "cache/cache_files_halo2.h"
+#include "game/game_variants_halo2.h"
 #include "halo2_ui.h"
 
 #include <math.h>
@@ -206,6 +207,12 @@ enum
 	UI_LOBBY_LABEL_WAIT_FOR_LEADER_HALO2 = 45,
 	UI_LOBBY_LABEL_LAST_RESULTS_HALO2 = 47,
 	UI_LOBBY_LABEL_ALONE_HALO2 = 48,
+	/* K session_lobby_screen.h: the game type's title and the variant's caption */
+	UI_LOBBY_LABEL_GAME_TYPE_HALO2 = 3,
+	UI_LOBBY_LABEL_VARIANT_HALO2 = 4,
+	UI_LOBBY_LABEL_MAP_LINE_HALO2 = 5, /* (ours) the definition's "on" the map */
+	/* K network_session_screens.cpp _text_variant_name: the variant on the map */
+	UI_TEXT_LOBBY_VARIANT_NAME_HALO2 = 0x0F0001DF,
 	UI_LOBBY_SLOT_COUNT_HALO2 = 16, /* K MAXIMUM_PLAYERS_PER_SESSION */
 	UI_VOICE_ICON_CANNOT_SPEAK_HALO2 = 2, /* K _voice_icon_cannot_speak */
 	/* K item groups: the first 16 a screen fills (widget_populate_item_groups) */
@@ -434,7 +441,9 @@ struct ui_screen_halo2
 	long lobby_shown_players;
 	long lobby_status_text;
 	long lobby_help_text;
+	unsigned long lobby_shown_game; /* the game's caption (a sum of its text), for the log */
 	boolean has_requested_search; /* the browser's (K c_network_squad_browser_screen::has_requested_search) */
+	boolean settings_invalid; /* the lobby's (K c_session_lobby_screen::settings_invalid) */
 };
 
 /* K c_channel_window */
@@ -733,11 +742,27 @@ static boolean screens_halo2_parse_token(
 		return TRUE;
 	case UI_TEXT_TOKEN_MAP_NAME_HALO2:
 		/* K parse_mapname (@retail 0x22d5a7): the session's map by the map
-		list, else the menus' campaign level, else the last name. (Ours: the
-		lobby's map stays NONE until K session_lobby_restore_custom_game's
-		default map comes, so the last name, empty) */
+		list, else the menus' campaign level, else the last name. (Ours: no
+		campaign levels yet) */
+	{
+		int32_t campaign_id, map_id;
+
+		if (network_halo2_lobby_get_map(&campaign_id, &map_id, NULL) && campaign_id == NONE)
+		{
+			unsigned short const *level_name = levels_halo2_multiplayer_name(levels_halo2_find_multiplayer(map_id));
+
+			if (level_name)
+			{
+				long i;
+
+				for (i = 0; i < NETWORK_HALO2_LOBBY_NAME_LENGTH - 1 && level_name[i]; i++)
+					screens_halo2_parse_last.map_name[i] = level_name[i];
+				screens_halo2_parse_last.map_name[i] = 0;
+			}
+		}
 		memcpy(buffer, screens_halo2_parse_last.map_name, sizeof(screens_halo2_parse_last.map_name));
 		return TRUE;
+	}
 	case UI_TEXT_TOKEN_VARIANT_NAME_HALO2:
 		/* K parse_variant (@retail 0x22d503): the session's variant's name */
 		if (network_halo2_lobby_get_variant_name(name))
@@ -2192,6 +2217,8 @@ static void screens_halo2_browser_rebuild_items(
 	}
 }
 
+static boolean screens_halo2_session_lobby_has_valid_game(void);
+
 /* the screen's own load (K c_press_start_screen::load @retail 0x22f1f7,
 c_menu_background_screen::load @retail 0x2b7289, c_screen_with_menu::load,
 the profile list's rows) */
@@ -2293,6 +2320,10 @@ static void screens_halo2_screen_load(
 		screens_halo2_build(screen, buttons, 2, NULL);
 		if (screen->button && screen->button->parent == screen->root)
 			screens_halo2_set_focus(screen->button);
+		/* K session_lobby_screen_enter (@retail 0x24fbea): outside
+		matchmaking, a game that isn't valid is repaired at the next update */
+		if (!screens_halo2_session_lobby_has_valid_game())
+			screen->settings_invalid = TRUE;
 		break;
 	}
 	case _screen_kind_halo2_main_menu:
@@ -3189,6 +3220,144 @@ static void screens_halo2_lobby_update_status_text(
 	}
 }
 
+/* K session_lobby_screen_update_variant_info (@retail 0x2501c0), the
+custom game's pane: with a variant, the game type's title shows and the
+caption is the variant on the map (the screen's text, its tokens filled
+when it draws). (Ours: the game type's icon and the five settings' lines
+wait for the variant settings' texts; the caption logged when it changes) */
+static void screens_halo2_lobby_update_variant_info(
+	struct ui_screen_halo2 *screen,
+	struct game_variant_halo2 const *variant)
+{
+	struct ui_widget_halo2 *title = screens_halo2_find_label(screen->root, UI_LOBBY_LABEL_GAME_TYPE_HALO2);
+	struct ui_widget_halo2 *caption = screens_halo2_find_label(screen->root, UI_LOBBY_LABEL_VARIANT_HALO2);
+	unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+	unsigned long sum = 0;
+	long c;
+
+	if (!variant)
+		return;
+	if (title)
+		title->is_visible = TRUE;
+	if (!caption)
+		return;
+	screens_halo2_screen_get_string(screen, UI_TEXT_LOBBY_VARIANT_NAME_HALO2, buffer);
+	screens_halo2_text_set(&caption->text, buffer);
+	screens_halo2_parse_text_substitutions(buffer);
+	/* (ours, for the log: the definition's map line after it, "on" the map) */
+	{
+		struct ui_widget_halo2 *map_line = screens_halo2_find_label(screen->root, UI_LOBBY_LABEL_MAP_LINE_HALO2);
+		long length;
+
+		for (length = 0; buffer[length]; length++);
+		if (map_line && length < UI_TEXT_HALO2_CAPACITY - 2)
+		{
+			unsigned short line[UI_TEXT_HALO2_CAPACITY];
+
+			memcpy(line, map_line->text.characters, sizeof(line));
+			line[UI_TEXT_HALO2_CAPACITY - 1] = 0;
+			screens_halo2_parse_text_substitutions(line);
+			buffer[length++] = ' ';
+			for (c = 0; line[c] && length < UI_TEXT_HALO2_CAPACITY - 1; c++)
+				buffer[length++] = line[c];
+			buffer[length] = 0;
+		}
+	}
+	for (c = 0; buffer[c]; c++)
+		sum = sum * 31 + buffer[c];
+	if (sum != screen->lobby_shown_game)
+	{
+		char line[160];
+		long length = snprintf(line, sizeof(line), "halo2 engine: the lobby's game: ");
+
+		for (c = 0; buffer[c] && length < (long)sizeof(line) - 2; c++)
+			line[length++] = buffer[c] >= 0x20 && buffer[c] < 0x7F ? (char)buffer[c] : '?';
+		line[length] = 0;
+		platform_log("%s", line);
+		screen->lobby_shown_game = sum;
+	}
+}
+
+/* K session_lobby_get_map (@retail 0x19a84e) */
+static boolean screens_halo2_session_lobby_get_map(
+	long *campaign_id,
+	long *map_id)
+{
+	int32_t campaign, map;
+
+	if (!network_halo2_lobby_get_map(&campaign, &map, NULL))
+		return FALSE;
+	*campaign_id = campaign;
+	*map_id = map;
+	return TRUE;
+}
+
+/* K session_lobby_has_valid_game (@retail 0x2510e1): a map and a variant
+with a campaign or a game type from 1 to 9 */
+static boolean screens_halo2_session_lobby_has_valid_game(
+	void)
+{
+	struct game_variant_halo2 variant;
+	long campaign_id, map_id;
+
+	if (!screens_halo2_session_lobby_get_map(&campaign_id, &map_id) || !network_halo2_lobby_get_variant(&variant))
+		return FALSE;
+	if (campaign_id != NONE)
+		return TRUE;
+	return variant.engine_type >= GAME_ENGINE_HALO2_TYPE_CAPTURE_THE_FLAG && variant.engine_type <= GAME_ENGINE_HALO2_TYPE_ASSAULT;
+}
+
+/* K session_lobby_set_map (@retail 0x19a6f2): the leader asks for the
+map by its scenario path. (Ours: no saved preferences, so the map isn't
+kept as the last one) */
+static boolean screens_halo2_session_lobby_set_map(
+	long campaign_id,
+	long map_id)
+{
+	char const *path = levels_halo2_scenario_path(campaign_id, map_id);
+
+	return path && network_halo2_lobby_set_map((int32_t)campaign_id, (int32_t)map_id, path);
+}
+
+/* K session_lobby_set_variant (@retail 0x19a728): the leader asks for a
+valid variant (or none). (Ours: no campaign difficulty to clear, no saved
+preferences for its name) */
+static boolean screens_halo2_session_lobby_set_variant(
+	struct game_variant_halo2 const *variant)
+{
+	if (variant && variant->engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE && !game_variant_halo2_is_valid(variant))
+		return FALSE;
+	return network_halo2_lobby_set_variant(variant) != 0;
+}
+
+/* K session_lobby_restore_custom_game (@retail 0x19a864): the last map
+and variant, else the first multiplayer map and Slayer's defaults. (Ours:
+no saved preferences, so always the first map and Slayer) */
+static void screens_halo2_session_lobby_restore_custom_game(
+	void)
+{
+	struct game_variant_halo2 variant;
+	long map_id = NONE;
+
+	if (map_id == NONE || !screens_halo2_session_lobby_set_map(NONE, map_id))
+	{
+		map_id = levels_halo2_first_multiplayer_map();
+		screens_halo2_session_lobby_set_map(NONE, map_id);
+	}
+	game_variant_halo2_initialize_defaults(&variant, _game_variant_defaults_halo2_slayer);
+	screens_halo2_session_lobby_set_variant(&variant);
+}
+
+/* K session_lobby_repair_custom_game (@retail 0x251121): a custom game's
+lobby restores its game; always true. (Ours: a System Link party is always
+a custom game's) */
+static boolean screens_halo2_session_lobby_repair_custom_game(
+	void)
+{
+	screens_halo2_session_lobby_restore_custom_game();
+	return TRUE;
+}
+
 /* K c_session_lobby_screen::update_tree (@retail 0x24fd74) with
 update_countdown (@retail 0x250a8b): the count the lobby shows, the
 leader stopping the timer when the lobby can't start, then the help, the
@@ -3200,6 +3369,11 @@ static void screens_halo2_lobby_update(
 {
 	boolean leads_party = network_halo2_lobby_is_leader() != 0;
 	long status;
+
+	/* K c_session_lobby_screen::update_tree (@retail 0x24fd74): settings the
+	lobby found invalid are repaired first */
+	if (screen->settings_invalid && screens_halo2_session_lobby_repair_custom_game())
+		screen->settings_invalid = FALSE;
 
 	if (network_halo2_lobby_is_counting_down_starting_or_playing())
 	{
@@ -3237,6 +3411,13 @@ static void screens_halo2_lobby_update(
 		the hint only on Xbox Live, never System Link */
 		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_label, UI_LOBBY_LABEL_LAST_RESULTS_HALO2, FALSE);
 		screens_halo2_set_child_visible(screen->root, _ui_widget_halo2_label, UI_LOBBY_LABEL_ALONE_HALO2, FALSE);
+		{
+			struct game_variant_halo2 variant;
+
+			/* K update_tree: an inactive engine is no variant */
+			if (network_halo2_lobby_get_variant(&variant) && variant.engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE)
+				screens_halo2_lobby_update_variant_info(screen, &variant);
+		}
 	}
 	screens_halo2_lobby_update_player_list(screen);
 }

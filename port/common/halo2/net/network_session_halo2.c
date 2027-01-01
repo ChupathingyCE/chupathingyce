@@ -1945,6 +1945,77 @@ int network_halo2_lobby_get_variant_name(uint16_t *name)
 	return 1;
 }
 
+int network_halo2_lobby_get_map(int32_t *campaign_id, int32_t *map_id, char *path)
+{
+	struct network_halo2_parameters_snapshot const *parameters = &session.game.parameters;
+
+	/* K c_network_game_session::get_map_selection: a map id and a path */
+	if (!session_live() || parameters->map_id == NONE || !parameters->scenario_path[0])
+		return 0;
+	if (campaign_id)
+		*campaign_id = parameters->campaign_id;
+	if (map_id)
+		*map_id = parameters->map_id;
+	if (path)
+	{
+		memcpy(path, parameters->scenario_path, NETWORK_HALO2_LOBBY_SCENARIO_PATH_LENGTH);
+		path[NETWORK_HALO2_LOBBY_SCENARIO_PATH_LENGTH - 1] = 0;
+	}
+	return 1;
+}
+
+/* K network_session_parameters_set_map_selection (@retail 0x5b790), the host's part */
+int network_halo2_lobby_set_map(int32_t campaign_id, int32_t map_id, char const *path)
+{
+	struct network_halo2_parameters_snapshot *parameters = &session.game.parameters;
+
+	if (!network_halo2_lobby_local_is_lobby_leader() || !path)
+		return 0;
+	if (!network_halo2_session_is_host(&session.game))
+		return 0; /* (ours: a leader that isn't the host would send a parameters-request) */
+	parameters->campaign_id = campaign_id;
+	parameters->map_id = map_id;
+	strncpy(parameters->scenario_path, path, sizeof(parameters->scenario_path));
+	parameters->scenario_path[sizeof(parameters->scenario_path) - 1] = 0;
+	parameters->version++;
+	platform_log("halo2 net: the party's map is %ld (%s)", (long)map_id, parameters->scenario_path);
+	/* K: then the countdown's stop */
+	return network_halo2_session_request_countdown_change(&session.game, 0, 0, _network_halo2_countdown_delay_none, NULL) != 0;
+}
+
+int network_halo2_lobby_get_variant(void *variant)
+{
+	if (!session_live())
+		return 0;
+	memcpy(variant, &session.game.parameters.multiplayer_rules, NETWORK_HALO2_LOBBY_VARIANT_SIZE);
+	return 1;
+}
+
+/* K network_session_parameters_set_game_variant (@retail 0x5b9d0) and
+_set_simulation_kind (@retail 0x5b8e0), the host's parts. (Ours: the
+simulation stays synchronous, where K's game_variant_get_simulation_kind
+gives the seven game types the distributed one; the game here runs only
+the synchronous simulation) */
+int network_halo2_lobby_set_variant(void const *variant)
+{
+	struct network_halo2_parameters_snapshot *parameters = &session.game.parameters;
+	struct network_halo2_game_variant rules;
+
+	memset(&rules, 0, sizeof(rules));
+	if (variant)
+		memcpy(&rules, variant, sizeof(rules));
+	if (rules.engine_type == _network_halo2_match_engine_inactive)
+		memset(&rules, 0, sizeof(rules));
+	if (!network_halo2_lobby_local_is_lobby_leader() || !network_halo2_session_is_host(&session.game))
+		return 0;
+	parameters->multiplayer_rules = rules;
+	parameters->simulation_kind = _network_halo2_session_simulation_synchronous;
+	parameters->version++;
+	platform_log("halo2 net: the party's game type is %ld, teams %s", (long)rules.engine_type,
+		rules.rule_flags & 1 ? "on" : "off");
+	return network_halo2_session_request_countdown_change(&session.game, 0, 0, _network_halo2_countdown_delay_none, NULL) != 0;
+}
+
 void network_halo2_lobby_set_local_name(uint16_t const *name)
 {
 	int32_t i;
@@ -2033,6 +2104,11 @@ static int build_game_roster(struct network_halo2_game_roster *roster)
 	}
 	/* K network_session_start_game (@retail 0x6ec80): the game starts with the session's seed */
 	roster->initial_random_state = parameters->initial_random_state;
+	roster->campaign_id = parameters->campaign_id;
+	roster->map_id = parameters->map_id;
+	memcpy(roster->scenario_path, parameters->scenario_path, sizeof(roster->scenario_path));
+	roster->scenario_path[sizeof(roster->scenario_path) - 1] = 0;
+	roster->multiplayer_rules = parameters->multiplayer_rules;
 	/* the game's machine order for the ticks: the roster's */
 	session.machine_list_mask = roster->machine_mask;
 	memcpy(session.machine_list, roster->machines, sizeof(session.machine_list));

@@ -291,6 +291,7 @@ source/game/game_time.c 1583f9b38aa84108
 source/game/game_time.c 1c9baac7599b0f16
 source/game/game_time.c e910392571b33818
 source/game/game_time.c fb580b54a05eefe3
+source/game/game_variants_halo2.c f1dee2d9e1acbff7
 source/game/player_control.c 1887a3dd86a85753
 source/game/player_control.c 21df4e57a20bea85
 source/game/player_control.c 33f5a28cd59be83f

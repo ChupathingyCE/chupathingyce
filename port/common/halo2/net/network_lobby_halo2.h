@@ -140,4 +140,34 @@ game is Slayer with an empty name until the defaults come, K
 session_lobby_restore_custom_game) */
 int network_halo2_lobby_get_variant_name(uint16_t *name);
 
+/* ---------- the party's game: its map and variant (K session_lobby.cpp,
+session_local_users.cpp, network_session_host_and_peers.cpp) */
+
+enum
+{
+	NETWORK_HALO2_LOBBY_VARIANT_SIZE = 0x130, /* K sizeof(s_game_variant) */
+	NETWORK_HALO2_LOBBY_SCENARIO_PATH_LENGTH = 0x80, /* the parameters' path */
+};
+
+/* K network_session_interface_get_map_selection (@retail 0x64970): the
+live session's campaign id (NONE: multiplayer), map id and scenario path
+(path may be NULL); false without a map */
+int network_halo2_lobby_get_map(int32_t *campaign_id, int32_t *map_id, char *path);
+/* K network_session_interface_set_map_selection_and_stop_countdown
+(@retail 0x63ff0) with K network_session_parameters_set_map_selection
+(@retail 0x5b790): the lobby's leader asks for a map and the countdown's
+stop; true if both were asked. (Ours: the leader is the host; a leader
+that isn't asks nothing yet, the parameters-request isn't handled) */
+int network_halo2_lobby_set_map(int32_t campaign_id, int32_t map_id, char const *path);
+/* K network_session_interface_get_game_variant (@retail 0x649c0): the
+live session's rules (K s_game_variant, NETWORK_HALO2_LOBBY_VARIANT_SIZE
+bytes) into variant; false outside a live session */
+int network_halo2_lobby_get_variant(void *variant);
+/* K network_session_interface_set_variant (@retail 0x64060) with K
+network_session_parameters_set_game_variant (@retail 0x5b9d0) and
+_set_simulation_kind (@retail 0x5b8e0): the leader's rules (NULL or an
+inactive engine: none), the synchronous simulation and the countdown's
+stop; true if all three were asked */
+int network_halo2_lobby_set_variant(void const *variant);
+
 #endif
