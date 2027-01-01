@@ -1069,3 +1069,4 @@ source/units/vehicles.c a20e9ad329647eb4
 source/units/vehicles.c cc114c16335afda1
 source/units/vehicles.c deabfa9bff41880a
 source/units/vehicles.c fb78d3fd62711d1b
+source/units/vehicles_halo2.c f1dee2d9e1acbff7

@@ -36,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/physics/physics_halo2.h"
 #include "units/bipeds_halo2.h"
+#include "units/vehicles_halo2.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -570,7 +571,11 @@ static void physlib_halo2_build_character_body(
 /* K physlib_component_build_for_object (physlib_components.cpp @retail
 0x1cf120): crates (K physlib_component_build_crate_bodies @retail
 0x1d56a0) and machines (keyframed) from their models, a living biped's
-character body. (Vehicles and creatures come with them) */
+character body, a vehicle's model bodies (K
+physlib_component_build_vehicle_bodies, physlib_component_query_volumes.cpp
+@retail 0x1d56f0: fixed with fixed motion). (The vehicle's two contact
+query volumes are the library's; its ground contacts are found by seam
+rays instead, vehicles_halo2.c. Creatures come with them) */
 static void physlib_halo2_build_for_object(
 	long component_index)
 {
@@ -587,6 +592,10 @@ static void physlib_halo2_build_for_object(
 		break;
 	case _object_halo2_biped:
 		physlib_halo2_build_character_body(component_index, component);
+		break;
+	case _object_halo2_vehicle:
+		component->maximum_body_level = physlib_halo2_build_from_model(component_index, component,
+			vehicle_halo2_has_fixed_motion(component->object_index), FALSE);
 		break;
 	default:
 		break;
@@ -905,6 +914,62 @@ int physlib_halo2_object_main_body(
 	if (!component || component->main_body == NONE || component->main_body >= component->body_count)
 		return -1;
 	return component->bodies[component->main_body];
+}
+
+/* K object_get_center_of_mass (unit_eye_position.cpp @retail 0xb9ef0): the
+main body's center of mass of the object's topmost parent, in the world;
+the object's own position without one */
+void physlib_halo2_object_center_of_mass(
+	long object_index,
+	real_point3d *center)
+{
+	long root_index = physlib_halo2_object_root(object_index);
+	struct object_halo2 const *root = object_halo2_get(root_index);
+	struct physlib_halo2_component const *component = root ? physlib_halo2_component_get(root->physics_component_index) : NULL;
+	struct physics_model_rigid_body_halo2 const *rigid_body = physlib_halo2_object_rigid_body(root_index, NULL);
+
+	if (component && component->main_body != NONE && component->main_body < component->body_count)
+	{
+		float position[3], rotation[4], local[3] = { 0.0f, 0.0f, 0.0f }, turned[3];
+
+		if (rigid_body)
+		{
+			local[0] = rigid_body->center_of_mass.i;
+			local[1] = rigid_body->center_of_mass.j;
+			local[2] = rigid_body->center_of_mass.k;
+		}
+		halo2_physics_body_get(component->bodies[component->main_body], position, rotation);
+		physlib_halo2_rotate(rotation, local, turned);
+		center->x = position[0] + turned[0];
+		center->y = position[1] + turned[1];
+		center->z = position[2] + turned[2];
+		return;
+	}
+	object_halo2_world_position(object_index, center);
+}
+
+struct physics_model_rigid_body_halo2 const *physlib_halo2_object_rigid_body(
+	long object_index,
+	int *body)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct physlib_halo2_component const *component = object ? physlib_halo2_component_get(object->physics_component_index) : NULL;
+	struct physics_model_halo2 const *model;
+
+	if (body)
+		*body = -1;
+	if (!component || component->main_body == NONE || component->main_body >= component->body_count ||
+		component->model_bodies[component->main_body] == NONE)
+	{
+		return NULL;
+	}
+	model = physlib_halo2_object_physics_model(object);
+	if (!model)
+		return NULL;
+	if (body)
+		*body = component->bodies[component->main_body];
+	return TAG_BLOCK_HALO2_GET(&model->rigid_bodies, component->model_bodies[component->main_body],
+		struct physics_model_rigid_body_halo2);
 }
 
 /* K physlib_world_step (@retail 0x1c3d30): one tick, then a late update
