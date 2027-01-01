@@ -133,11 +133,15 @@ void render_halo2_frame(
 	rasterizer_halo2_frame_end();
 }
 
+FILE *platform_host_fopen(char const *path, char const *mode);
+
 boolean render_halo2_camera_load(
 	char const *path,
 	struct rasterizer_halo2_camera *camera)
 {
-	FILE *file = fopen(path, "r");
+	/* (a host path, not the Xbox's: the platform layer's fopen would
+	translate it into the data root) */
+	FILE *file = platform_host_fopen(path, "r");
 	boolean read;
 
 	if (!file)
