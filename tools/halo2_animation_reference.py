@@ -222,12 +222,13 @@ def _flags(data, at, count):
 
 
 def sample_clip(data, sizes, clip_type, clip_nodes, frame_count, frame, interpolate, pose, graph_nodes=None,
-                parents=()):
+                parents=(), mask=None):
     """A base clip at full weight (write) or an overlay at full weight, own nodes, no mask, onto pose.
 
     sizes: (static_flags, animated_flags, movement, position, static_size, additional, animated_size).
     graph_nodes: [(next_sibling, first_child, parent)] for the parent corrections; parents: the clip's
-    object-space parent nodes [(node, flags, quantized rotation, translation, scale)].
+    object-space parent nodes [(node, flags, quantized rotation, translation, scale)]; mask: a bool per pose node
+    to write (None all).
     Returns the count of whole-frame rotation reads past a channel's last key."""
     static_flags, _, _, _, static_size, _, animated_size = sizes
     node_count = len(pose)
@@ -262,6 +263,9 @@ def sample_clip(data, sizes, clip_type, clip_nodes, frame_count, frame, interpol
             channel = 0
             for node in range(n):
                 if not bits[node]:
+                    continue
+                if mask is not None and not mask[node]:
+                    channel += 1
                     continue
                 if component == 0:
                     value = s.rotation(channel, interp)
@@ -324,3 +328,41 @@ def samples(frame_count):
         out.append((struct.unpack("<f", struct.pack("<f", last * 0.37 + 0.01))[0], True))
         out.append((struct.unpack("<f", struct.pack("<f", max(last - 0.5, 0.0)))[0], True))
     return out
+
+
+def matrix(orientation):
+    """A node orientation as [scale, forward(3), left(3), up(3), position(3)], Kirk's way
+    (K matrix4x3_from_rigid_transform)."""
+    q, p, scale = orientation
+    n = sum(c * c for c in q)
+    if n > 0.0001:
+        s = 2.0 / n
+        xs, ys, zs = q[0] * s, q[1] * s, q[2] * s
+        wx, wy, wz = q[3] * xs, q[3] * ys, q[3] * zs
+        xx, xy, xz = q[0] * xs, q[0] * ys, q[0] * zs
+        yy, yz, zz = q[1] * ys, q[1] * zs, q[2] * zs
+        forward = [1 - (yy + zz), xy + wz, xz - wy]
+        left = [xy - wz, 1 - (xx + zz), yz + wx]
+        up = [xz + wy, yz - wx, 1 - (xx + yy)]
+    else:
+        forward, left, up = [1, 0, 0], [0, 1, 0], [0, 0, 1]
+    return [scale] + forward + left + up + list(p)
+
+
+def multiply(a, b):
+    """a after b, as source/math/matrix_math.c's matrix4x3_multiply"""
+    out = [a[0] * b[0]]
+    for row in range(4):
+        for column in range(3):
+            v = b[1 + row * 3] * a[1 + column] + b[2 + row * 3] * a[4 + column] + b[3 + row * 3] * a[7 + column]
+            if row == 3:
+                v = v * a[0] + a[10 + column]
+            out.append(v)
+    return out
+
+
+def root_matrix(position, forward, up):
+    """K object_build_root_matrix at scale 1, unmirrored, without a parent"""
+    left = [up[1] * forward[2] - forward[1] * up[2], forward[0] * up[2] - up[0] * forward[2],
+            forward[1] * up[0] - forward[0] * up[1]]
+    return [1.0] + list(forward) + left + list(up) + list(position)

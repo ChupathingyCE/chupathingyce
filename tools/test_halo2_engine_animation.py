@@ -126,3 +126,106 @@ def test_spacestation_bipeds_animate(tmp_path):
     # the awake ones play: a frame a tick
     advancing = {row["biped"] for row in rows if row["tick"] == 59 and row["frame"] > 0.0}
     assert len(advancing) >= 5
+
+
+# ---------- node matrices (source/objects/object_nodes_halo2.c)
+
+NODE_HEAD = re.compile(r"(\d+) biped (\d+) nodes (\d+) awake (\d+) model (.+) render (.+) graph (.+)")
+NODE_BASE = re.compile(r"base (-?\d+) (-?\d+) flags ([0-9a-f]+) rate (\S+) frame (\S+) slow (-?\d+) (-?\d+) flags ([0-9a-f]+) "
+                       r"rate (\S+) frame (\S+) blend (\S+)")
+NODE_AT = re.compile(r"at (\S+) (\S+) (\S+) forward (\S+) (\S+) (\S+) up (\S+) (\S+) (\S+) scale (\S+) flags ([0-9a-f]+)")
+
+
+def node_trace(tmp_path, name, ticks, extra=None):
+    path = tmp_path / "nodes.txt"
+    env = {"HALO_H2_ENGINE_NODE_TRACE": str(path)}
+    env.update(extra or {})
+    ai.run(tmp_path, name, ticks, env)
+    text = path.read_text()
+    lines = text.splitlines()
+    assert lines[-1] == "end"
+    rows, at = [], 0
+    while lines[at] != "end":
+        head, base, where = NODE_HEAD.fullmatch(lines[at]), NODE_BASE.fullmatch(lines[at + 1]), NODE_AT.fullmatch(lines[at + 2])
+        assert head and base and where, lines[at:at + 3]
+        count = int(head[3])
+        matrices = [[float.fromhex(v) for v in line.split()] for line in lines[at + 3:at + 3 + count]]
+        assert all(len(m) == 13 for m in matrices)
+        rows.append({"tick": int(head[1]), "biped": int(head[2]), "awake": int(head[4]), "model": head[5],
+                     "render": head[6], "graph": head[7],
+                     "base": (int(base[1]), int(base[2])), "flags": int(base[3], 16), "rate": float.fromhex(base[4]),
+                     "frame": float.fromhex(base[5]), "slow": int(base[7]), "blend": float.fromhex(base[11]),
+                     "at": [float.fromhex(where[i]) for i in (1, 2, 3)],
+                     "forward": [float.fromhex(where[i]) for i in (4, 5, 6)],
+                     "up": [float.fromhex(where[i]) for i in (7, 8, 9)], "scale": float.fromhex(where[10]),
+                     "matrices": matrices})
+        at += 3 + count
+    return rows, text
+
+
+def expected_matrices(src, folder, row, clip, posed=True):
+    """The node matrices Kirk's math gives (K object_nodes_build_from_pose over
+    object_sample_animation_pose) for a biped standing in its base clip, or its
+    default pose (posed False), from the map's tags by the reference."""
+    import halo2_animation_reference as ref
+    import struct as st
+    s, address = src.tags[("mode", row["render"])]
+    root = s.read(address, 0x84)
+    count, nodes_at = st.unpack_from("<iI", root, 0x48)
+    nodes = []
+    for n in range(count):
+        node = s.read(nodes_at + 0x60 * n, 0x60)
+        parent, = st.unpack_from("<h", node, 4)
+        nodes.append((parent, list(st.unpack_from("<3f", node, 0xC)), list(st.unpack_from("<4f", node, 0x18))))
+    pose = [[rotation, translation, 1.0] for _, translation, rotation in nodes]
+    if posed:
+        s, address = src.tags[("hlmt", row["model"])]
+        words = st.unpack("<8I", s.read(address + 0xA4, 32))
+        deferred = [bool(words[n >> 5] >> (n & 31) & 1) for n in range(count)]
+        mask = [not d for d in deferred] if any(deferred) else None
+        limit = count
+        if mask is not None:
+            limit = max(n for n in range(count) if mask[n]) + 1
+        tag, index, e, sizes, data, graph_nodes, parents = clip
+        clip_type, clip_nodes, frame_count = e[0x10], e[0x13], st.unpack_from("<h", e, 0x14)[0]
+        interpolate = bool(row["flags"] & 0x40) or (bool(row["flags"] & 1) and row["rate"] not in (0.0, 1.0))
+        head = pose[:limit]
+        ref.sample_clip(data, sizes, clip_type, clip_nodes, frame_count, row["frame"], interpolate, head,
+                        graph_nodes, parents, mask)
+        pose[:limit] = head
+    out = [ref.multiply(ref.root_matrix(row["at"], row["forward"], row["up"]), ref.matrix(pose[0]))]
+    for n in range(1, count):
+        out.append(ref.multiply(out[nodes[n][0]], ref.matrix(pose[n])))
+    return out
+
+
+def test_lockout_biped_node_matrices(tmp_path):
+    """Lockout's player over 60 ticks: the same node matrices twice, posed by
+    its idle as Kirk's math poses it, and not the default pose."""
+    (rows, first), (_, second) = [node_trace(tmp_path / str(run), "lockout", 60) for run in range(2)]
+    assert first == second
+    assert len(rows) == 60 and len({row["biped"] for row in rows}) == 1
+    import test_halo2_animation as clips_reader
+    from tag_diff import H2Xbox
+    folder = str(engine.MAPS) + "/"
+    src = H2Xbox(folder, "lockout")
+    row = rows[0]
+    wanted = {row["base"][1]}
+    clips = {c[1]: c for c in clips_reader.clips(src, folder, True, "lockout") if c[0] == row["graph"] and c[1] in wanted}
+    compared = 0
+    for row in rows:
+        assert row["awake"] == 0 and row["base"][0] == -1 and row["slow"] == -1 and row["blend"] == 0.0
+        assert row["base"][1] in clips
+        expected = expected_matrices(src, folder, row, clips[row["base"][1]])
+        assert len(expected) == len(row["matrices"])
+        for n, (have, want) in enumerate(zip(row["matrices"], expected)):
+            assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], n, have, want)
+            compared += 1
+    # frame 0 of the idle: the clip plays a frame a tick from the first
+    assert rows[0]["frame"] == 1.0
+    # posed, not standing in the default pose
+    rest = expected_matrices(src, folder, rows[0], None, posed=False)
+    moved = sum(1 for have, want in zip(rows[0]["matrices"], rest)
+                if max(abs(h - w) for h, w in zip(have, want)) > 0.01)
+    assert moved >= 10, moved
+    assert compared == 60 * len(rows[0]["matrices"])
