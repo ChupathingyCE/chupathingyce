@@ -228,4 +228,9 @@ def test_lockout_biped_node_matrices(tmp_path):
     moved = sum(1 for have, want in zip(rows[0]["matrices"], rest)
                 if max(abs(h - w) for h, w in zip(have, want)) > 0.01)
     assert moved >= 10, moved
+    # and animated: the idle moves the nodes from tick to tick, the root's
+    # placement aside (the player stands still)
+    changed = sum(1 for n in range(1, len(rows[0]["matrices"]))
+                  if max(abs(a - b) for a, b in zip(rows[0]["matrices"][n], rows[-1]["matrices"][n])) > 1e-4)
+    assert changed >= 5, changed
     assert compared == 60 * len(rows[0]["matrices"])
