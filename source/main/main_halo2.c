@@ -47,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapons_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "ai/ai_halo2.h"
+#include "animations/animation_graph_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -631,6 +632,10 @@ boolean main_halo2_map_load(
 		return FALSE;
 	}
 	main_halo2_globals.map_loaded = TRUE;
+	/* K game_memory_stage_callbacks.cpp: the animation cache's memory in the
+	map's stage (K animation_cache_memory_initialize), before the game begins */
+	if (!animation_cache_halo2_initialize_for_new_map(options->game_mode == _main_halo2_game_mode_campaign_level))
+		main_halo2_log("halo2 engine: no room in the map's stage for the animation cache: clips in resources won't read");
 	main_halo2_game_map_begin(options);
 	object_placement_halo2_spawn_map_objects(FALSE);
 	players_halo2_add_from_options();
@@ -664,6 +669,7 @@ void main_halo2_map_unload(
 		main_halo2_structure_change(NONE);
 		main_halo2_game_map_end();
 	}
+	animation_cache_halo2_dispose_from_old_map();
 	if (main_halo2_globals.map_loaded)
 		cache_files_halo2_dispose_map();
 	main_halo2_globals.map_loaded = FALSE;
@@ -1207,11 +1213,16 @@ boolean main_halo2_run_from_environment(
 			struct player_action_halo2 actions[PLAYERS_HALO2_LIMIT];
 			struct player_action_halo2 local_actions[PLAYERS_HALO2_LOCAL_LIMIT];
 			unsigned long player_mask = 0, user_mask = 0;
+			int begun;
 
 			network_halo2_update();
 			/* the players' actions: the host's for every player (its own and the last each machine sent), a
-			client's for its own users, to send; both run the host's */
+			client's for its own users, to send; both run the host's. A client the session makes the host
+			gathers them again, as the host */
 			players_halo2_input_update();
+		gather_actions:
+			player_mask = 0;
+			user_mask = 0;
 			if (network_halo2_synchronous_client())
 				user_mask = players_halo2_local_user_actions(local_actions);
 			else
@@ -1224,12 +1235,13 @@ boolean main_halo2_run_from_environment(
 					if (player_halo2_get(index)->user_index != NONE && ((player_mask >> (index & 0xFFFF)) & 1))
 						simulation_halo2_player_action_quantize((struct simulation_halo2_player_action *)&actions[index & 0xFFFF]);
 			}
-			if (!network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(),
-					(uint32_t)player_mask, (struct simulation_halo2_player_action const *)actions, (uint32_t)user_mask,
-					(struct simulation_halo2_player_action const *)local_actions, &block))
-			{
+			begun = network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(),
+				(uint32_t)player_mask, (struct simulation_halo2_player_action const *)actions, (uint32_t)user_mask,
+				(struct simulation_halo2_player_action const *)local_actions, &block);
+			if (begun == NETWORK_HALO2_TICK_AS_HOST)
+				goto gather_actions;
+			if (!begun)
 				break;
-			}
 			if (block.has_machine_changes)
 				players_halo2_set_ready_machines(block.machine_list.mask, (unsigned char const (*)[6])block.machine_list.machines);
 			players_halo2_use_actions(block.player_mask, (struct player_action_halo2 const *)block.actions);

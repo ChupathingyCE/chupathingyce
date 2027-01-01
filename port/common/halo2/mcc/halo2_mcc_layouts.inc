@@ -83,6 +83,39 @@ static struct h2x_block const halo2_mcc_sncl_blocks[] =
 };
 static struct h2x_struct const halo2_mcc_sncl = H2X_STRUCT(0x08, 0x08, halo2_mcc_sncl_spans, halo2_mcc_sncl_blocks);
 
+/* ---------- jmad: the model animation graphs */
+
+/* a clip (the Xbox's 0x6C, K include/animation/animation_graph_lookups.h
+s_animation, the graph's animations at 0x2C; MCC's 0x60): alike to 0x20
+(name, type, movement, node and frame counts, flags, weight); MCC has no
+resource index or offset and no first frame (the Xbox's 0x20..0x2E: zero in
+the copy, and MCC's internal flags lack the in-resource bit, its data in
+the tag), then its loop frame and variants (MCC's 0x20..0x26), and from its
+data on alike (MCC's 0x28..0x60). The twelve maps' 723 graphs, their
+29,331 clips paired by name: all alike so, but the string ids' numbers
+(string_ids_halo2.h), the weights' last bits, the data size of a clip the
+Xbox keeps in a resource, and 144 clips whose events MCC changed */
+static struct h2x_span const halo2_mcc_jmad_animation_spans[] =
+{
+	{ 0x00, 0x00, 0x20 },
+	{ 0x20, 0x2E, 0x06 },
+	{ 0x28, 0x34, 0x38 },
+};
+static struct h2x_struct const halo2_mcc_jmad_animation = H2X_STRUCT_SPANS(0x60, 0x6C, halo2_mcc_jmad_animation_spans);
+
+/* the root (the Xbox's 0xBC, K s_graph_tag; MCC's 0xAC): alike to 0xAC;
+MCC's has no animation resources or first frames (the Xbox's 0xAC..0xBC:
+empty blocks in the copy) */
+static struct h2x_span const halo2_mcc_jmad_spans[] =
+{
+	{ 0x00, 0x00, 0xAC },
+};
+static struct h2x_block const halo2_mcc_jmad_blocks[] =
+{
+	{ 0x2C, 0x2C, &halo2_mcc_jmad_animation },
+};
+static struct h2x_struct const halo2_mcc_jmad = H2X_STRUCT(0xAC, 0xBC, halo2_mcc_jmad_spans, halo2_mcc_jmad_blocks);
+
 /* ---------- the groups (after h2_xbox_tags.inc's) */
 
 static struct h2x_group const halo2_mcc_groups[] =
@@ -90,6 +123,7 @@ static struct h2x_group const halo2_mcc_groups[] =
 	{ 'matg', &halo2_mcc_matg },
 	{ 'hudg', &halo2_mcc_hudg },
 	{ 'sncl', &halo2_mcc_sncl },
+	{ 'jmad', &halo2_mcc_jmad },
 };
 
 /* ---------- found, not yet read into copies (README.md): the slice that
@@ -111,7 +145,6 @@ static struct halo2_mcc_pending const halo2_mcc_pending_groups[] =
 	{ 'bitm', "S7 render", "its bitmaps' data (0x44) 0x74 -> 0xA8: the pixels in textures.dat" },
 	{ 'spas', "S7 render", "its passes' implementations (0x1C, 0x0) 0x134 -> 0x184: MCC's shaders" },
 	{ 'vrtx', "S7 render", "the root 0xC -> 0x24: MCC's vertex shaders (the Xbox's own are not in MCC's maps)" },
-	{ 'jmad', "S7 render", "the root 0xBC -> 0xAC (its animation resources' words at 0xAC..0xBC), its animations (0x2C)" },
 	{ 'snd!', "S8 sound", "the root 0x14 -> 0x1C (alike to 0x14, MCC's going on): its indices name MCC's ugh!" },
 	{ 'ugh!', "S8 sound", "the root 0x58 -> 0x78: MCC's sound gestalt and sounds_*.dat" },
 };

@@ -33,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "../definitions/definitions_halo2.h"
 #include "halo2_ui.h"
+#include "../render/shader_animations_halo2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -139,6 +140,7 @@ void ui_halo2_map_end(
 	void)
 {
 	screens_halo2_map_end();
+	hud_halo2_dispose();
 	if (ui_halo2_globals.strings)
 		strings_halo2_dispose();
 	if (ui_halo2_globals.quads)
@@ -171,6 +173,9 @@ void ui_halo2_render(
 		}
 	}
 	screens_halo2_update(UI_HALO2_FRAME_MILLISECONDS);
+	/* the shaders' time-driven curves read render's clock, set in
+	render_halo2_time_update (K draw_all_views @retail 0x2b5d0 sets it from
+	g_render_time for the frame the world and the HUD draw in) */
 	interface_quads_halo2_begin(width, height);
 	/* K render_player_view: hud_draw_for_current_player, then the window
 	manager's screens */
@@ -178,12 +183,15 @@ void ui_halo2_render(
 	screens_halo2_render(width, height);
 	if (ui_halo2_globals.frame == ui_halo2_globals.log_frame)
 	{
-		long menu, submenu, drawn, waiting;
+		long menu, submenu, drawn, waiting, shaded, unshaded;
 
 		screens_halo2_statistics(&menu, &submenu, &drawn, &waiting);
 		platform_log("halo2 engine: menus at frame %ld: screen %ld, submenu %ld, %ld widgets drawn, %ld waiting",
 			ui_halo2_globals.frame, menu, submenu, drawn, waiting);
 		screens_halo2_log_tree(ui_halo2_log_line);
+		hud_halo2_statistics(&drawn, &waiting, &shaded, &unshaded);
+		platform_log("halo2 engine: hud at frame %ld: %ld widgets drawn, bitmaps %ld through their shaders and %ld "
+			"through the stand-in quad, %ld waiting", ui_halo2_globals.frame, drawn, shaded, unshaded, waiting);
 	}
 	ui_halo2_globals.frame++;
 	/* (debug: HALO_H2_ENGINE_TEXT, a string in font 2 at the top left) */

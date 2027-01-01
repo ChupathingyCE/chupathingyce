@@ -197,8 +197,11 @@ boolean text_halo2_character_is_colored_icon(unsigned long character);
 /* K new_hud_status_draw: the local player's HUD over a view of width by
 height pixels, in the screen quads begun for it */
 void hud_halo2_render(long width, long height);
-/* the widgets drawn last frame, and those whose bitmap wasn't there yet */
-void hud_halo2_statistics(long *widgets_drawn, long *widgets_waiting);
+/* the widgets' vertex program, made at the first draw of a map */
+void hud_halo2_dispose(void);
+/* the widgets drawn last frame, those whose bitmap wasn't there yet, and
+the bitmaps drawn through their own shaders and through the stand-in quad */
+void hud_halo2_statistics(long *widgets_drawn, long *widgets_waiting, long *widgets_shaded, long *widgets_unshaded);
 
 /* ---------- prototypes/INTERFACE_QUADS_HALO2.C */
 
@@ -211,6 +214,8 @@ view_stack_activate_frame of a _view_mode_screen frame) */
 void interface_quads_halo2_begin(long width, long height);
 /* K text_draw_string: a string drawn in the text style (color, if not NULL,
 red, green, blue tints it); clip NULL for the screen */
+/* the screen transform the quads' and the HUD widgets' programs read */
+void interface_quads_halo2_set_screen_transform(void);
 void interface_quads_halo2_draw_string(struct short_rectangle_halo2 const *bounds, unsigned short const *string,
 	struct short_rectangle_halo2 const *clip, short *position, long line_gap, real scale, real const *color);
 /* K interface_render_textured_widget with the quad material: a bitmap's
