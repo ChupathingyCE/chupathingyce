@@ -28,6 +28,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 enum
 {
 	RASTERIZER_HALO2_CONSTANT_VIEW = -96, /* 12 rows, the projection first */
+	/* K k_fog_first_register, k_fog_register_count (fullscreen_passes.cpp) */
+	RASTERIZER_HALO2_CONSTANT_FOG = -84,
+	RASTERIZER_HALO2_FOG_REGISTER_COUNT = 6,
 	RASTERIZER_HALO2_CONSTANT_COMPRESSION = 74, /* 3 rows */
 };
 
@@ -54,6 +57,8 @@ boolean rasterizer_halo2_initialize(void);
 void rasterizer_halo2_dispose(void);
 /* the screen's size the device draws at (the Xbox's 480 lines) */
 void rasterizer_halo2_screen_size(long *width, long *height);
+/* K frame_apply_parameters' gamma ramp */
+void rasterizer_halo2_gamma_set(real gamma);
 /* a frame begun (the back buffer and depth cleared to color) and ended
 (presented) */
 void rasterizer_halo2_frame_begin(unsigned long clear_color);
