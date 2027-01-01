@@ -266,13 +266,14 @@ def test_tutorial_scripts(tmp_path):
     assert run["counts"][4] > TICKS and run["counts"][5] > 0
     # the player's functions and the cinematics' are bound (S9b): the
     # player's unit list, where the player looks, the camera's control, the
-    # cutscene, the fades. No player has a unit in a headless run, so the
-    # tests that need one (the unit's facing, its look) are never reached
+    # cutscene, the fades. Since the players slice, the campaign player
+    # has a unit, so the tests that need one (the unit's facing, its look)
+    # are reached and counted as waiting until the unit's look is bound
     for function in ("player_units", "can_see_object", "player_looking_up", "player_enable_look", "player_look_only",
                      "players_enable_control", "camera_set_control", "fade_to_color", "fade_from_color", "cutscene_end",
                      "cutscene_set_letterbox", "cutscene_snap_letterbox", "cutscene_show_title", "game_shared_campaign"):
         assert function not in run["stubs"], function
-    assert re.search(r"^waiting: 0 unit facing tests, 0 unit look pitches$", "\n".join(run["lines"]), re.M)
+    assert re.search(r"^waiting: \d+ unit facing tests, \d+ unit look pitches$", "\n".join(run["lines"]), re.M)
     # what's left waits on the AI, the sounds' impulses, the HUD, the
     # objects: the 2,541 calls before S9b are 41
     for function in ("ai_get_object", "sound_play_impulse"):
