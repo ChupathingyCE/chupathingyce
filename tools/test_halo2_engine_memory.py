@@ -14,7 +14,10 @@ address X at its base + X). Needs no maps. It checks:
   stage gives it back;
 - a checkpoint copied out and back restores the state byte for byte; one
   with another checksum or base address is refused;
-- the stages refuse what doesn't fit (no room, a sixth stage)."""
+- the stages refuse what doesn't fit (no room, a sixth stage);
+- a data array (source/memory/data_halo2.c) takes the Xbox's bytes of the
+  state, with its header's pointers as Xbox addresses, salts from its name,
+  and records found, missed (another salt), deleted and walked as K's."""
 import shutil
 import subprocess
 import sys
@@ -26,7 +29,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 UNITS = ["source/cache/physical_memory_map_halo2.c", "source/cache/physical_memory_map_halo2.h",
          "source/saved games/game_state_halo2.c", "source/saved games/game_state_halo2.h",
-         "source/memory/crc.c", "source/memory/crc.h"]
+         "source/memory/crc.c", "source/memory/crc.h",
+         "source/memory/data_halo2.c", "source/memory/data_halo2.h"]
 
 CSERIES = r"""
 #ifndef STAND_IN_CSERIES
@@ -66,6 +70,7 @@ HARNESS = r"""
 #include "cseries_windows.h"
 #include "cache/physical_memory_map_halo2.h"
 #include "saved games/game_state_halo2.h"
+#include "memory/data_halo2.h"
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -134,6 +139,41 @@ int main(void)
 	block = game_state_halo2_malloc_aligned("test", "aligned", 0x40, 8);
 	CHECK("aligned", !(xbox_address(block) & 0xFF));
 	CHECK("too big", !game_state_halo2_reserve_block("test", "huge", GAME_STATE_HALO2_CPU_SIZE));
+
+	/* a data array: the players' (K players_allocate_state) */
+	{
+		long before = game_state_halo2_cpu_used();
+		struct data_halo2_array *players = data_halo2_new("players", 16, 0x21C, 0);
+		struct data_halo2_iterator iterator;
+		long first, second, third, count = 0;
+
+		CHECK("array", players != NULL);
+		CHECK("its bytes", game_state_halo2_cpu_used() - before == ((0x4C + 16 * 0x21C + 4 + 0 + 3) & ~3));
+		CHECK("header", players->signature == 0x64407440UL && players->maximum_count == 16 && players->size == 0x21C &&
+			players->data == xbox_address(players) + 0x4C && players->bitmap == players->data + 16 * 0x21C &&
+			players->allocator == xbox_address(base) + 0x1288 && !players->valid);
+		data_halo2_make_valid(players);
+		CHECK("salt from the name", (unsigned short)players->next_salt == 0xEC70);
+		first = data_halo2_datum_new(players);
+		second = data_halo2_datum_new(players);
+		third = data_halo2_datum_new(players);
+		CHECK("indices", (unsigned long)first == 0xEC700000UL && (unsigned long)second == 0xEC710001UL &&
+			(third & 0xFFFF) == 2 && players->actual_count == 3 && players->high_water_index == 3);
+		CHECK("get", data_halo2_datum_get(players, second) == xbox_pointer(players->data + 0x21C));
+		CHECK("another salt misses", !data_halo2_datum_get(players, second ^ 0x10000));
+		data_halo2_datum_delete(players, second);
+		CHECK("deleted", !data_halo2_datum_get(players, second) && players->actual_count == 2 && players->free_search_start == 1);
+		data_halo2_datum_delete(players, third);
+		CHECK("high water drops past holes", players->high_water_index == 1);
+		CHECK("a hole reused", (data_halo2_datum_new(players) & 0xFFFF) == 1);
+		CHECK("with a salt", (unsigned long)data_halo2_datum_new_at_index_with_salt(players, 0x12340005) == 0x12340005UL &&
+			players->high_water_index == 6);
+		CHECK("taken", data_halo2_datum_new_at_index(players, 5) == NONE && data_halo2_datum_new_at_index(players, 16) == NONE);
+		data_halo2_iterator_new(&iterator, players);
+		while (data_halo2_iterator_next(&iterator))
+			count++;
+		CHECK("walked", count == 3 && data_halo2_next_index(players, NONE) == first);
+	}
 
 	/* a checkpoint out and back */
 	game_state_halo2_header_stamp("scenarios\\multi\\lockout\\lockout", "11081.07.04.30.0934.main", 0x1234);

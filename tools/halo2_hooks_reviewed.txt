@@ -602,6 +602,8 @@ source/main/main.c f1dee2d9e1acbff7
 source/main/main.c f47f4b0cf93c0fec
 source/main/main.c fdaa6eb06519ea12
 source/main/main_halo2.c f1dee2d9e1acbff7
+source/main/main_halo2_storage.c f1dee2d9e1acbff7
+source/memory/data_halo2.c f1dee2d9e1acbff7
 source/models/model_animations.c 843a19cde9367992
 source/models/models.c 03250ff11128798b
 source/models/models.c 1e9ed08c2a413087

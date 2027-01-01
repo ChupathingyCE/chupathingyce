@@ -32,6 +32,12 @@ Grep `halo2_engine_active` to find every Halo 2 branch in shared code. It's true
 
 Run it headless with `HALO_H2_ENGINE=lockout` (a map in the data folder's maps_halo2_xbox, or an Xbox path) and `HALO_H2_ENGINE_TICKS=900`. It runs before Halo 1's shell starts and exits when done. `tools/test_halo2_engine_main.py` runs Lockout, the tutorial and the main menu this way.
 
+## Data arrays and the rows' storage (kind 1)
+
+`source/memory/data_halo2.c` holds Halo 2's data arrays (K record pools). Each has a 0x4C-byte header whose pointers are Xbox addresses. Its records and used-bits sit in one block of the game state, and salts start from the first two letters of the array's name. Halo 1's arrays (`source/memory/data.c`) have another header and stay as they are.
+
+`source/main/main_halo2_storage.c` holds the rows whose systems aren't here yet but whose game-state blocks are. Each row takes the Xbox's block, of the Xbox's size, in the Xbox's order, and sets what the Xbox sets when it takes it. That keeps a saved game's layout and checksum converging on Kirk's. A system that comes over moves its row's function into its own file and keeps the block. The headless run logs the bytes taken, and `tools/test_halo2_engine_main.py` checks the sum.
+
 ## Memory and game state (kind 1)
 
 Halo 1 splits its physical memory into fixed regions. Halo 2 reserves one range instead, 0x61000 to 0x3145000 (Xbox addresses 0x80061000 up), and shares it out in nested stages (`source/cache/physical_memory_map_halo2.c`, from K/src/memory/physical_memory_stages.cpp):

@@ -139,6 +139,32 @@ struct main_halo2_subsystem
 	main_halo2_cluster_callback active_clusters_changed;
 };
 
+/* the blocks of the rows whose systems aren't here yet (main_halo2_storage.c) */
+struct main_halo2_storage
+{
+	void *random;
+	void *allegiance;
+	struct data_halo2_array *players;
+	void *players_globals;
+	void *player_control;
+	void *player_hints;
+	void *match;
+	void *physics;
+};
+
+extern struct main_halo2_storage main_halo2_storage;
+
+/* ---------- prototypes/MAIN_HALO2_STORAGE.C */
+
+void main_halo2_random_initialize(void);
+void main_halo2_game_allegiance_globals_allocate(void);
+void main_halo2_players_allocate_state(void);
+void main_halo2_player_control_allocate_globals(void);
+void main_halo2_player_hint_state_initialize(void);
+void main_halo2_game_engine_state_allocate(void);
+void main_halo2_physics_globals_initialize(void);
+void main_halo2_storage_dispose(void);
+
 /* ---------- prototypes/MAIN_HALO2.C */
 
 /* the title switch: Halo 1's physical memory given back and Halo 2's
