@@ -289,6 +289,19 @@ void animation_channel_halo2_sample_aiming(struct animation_channel_halo2 const 
 /* K s_animation_state::channel_play (@retail 0x1cb490) */
 boolean animation_state_halo2_channel_play(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
 	struct animation_in_graph_halo2 animation_id, unsigned long channel_flags);
+/* K s_animation_state::overlay_play (animation_state.h, inline over
+overlay_play_for_class @retail 0x1cb520): the set's overlay for the mode
+and weapon (NONE or current names the state's) onto the channel */
+boolean animation_state_halo2_overlay_play(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
+	unsigned long channel_flags, long set, long weapon_class, long weapon_type);
+/* K s_animation_state::channel_update (@retail 0x1cb5b0): one tick of a
+channel of the state's graph unless the state is frozen; FALSE without a
+graph or clip */
+boolean animation_state_halo2_channel_update(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel);
+/* K c_animation_channel::allows_blend_in (@retail 0x1c7300) and
+channel_allows_blend_out: TRUE without a clip */
+boolean animation_channel_halo2_allows_blend_in(struct animation_channel_halo2 const *channel);
+boolean animation_channel_halo2_allows_blend_out(struct animation_channel_halo2 const *channel);
 /* K s_animation_state::overlay_or_animation_get (@retail 0x1cbad0): the
 set's overlay, else its base clip; NONE or current names the state's
 weapon */

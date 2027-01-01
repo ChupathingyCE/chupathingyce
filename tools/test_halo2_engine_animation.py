@@ -141,11 +141,11 @@ NODE_AIM = re.compile(r"aim (\S+) (\S+) (\S+) look (\S+) (\S+) (\S+) raised (-?\
                       r"looking (-?\d+) (-?\d+) fades ((?:\d+ ){11}\d+) weapon (-?\d+) player ([0-9a-f]+)")
 
 
-def node_trace(tmp_path, name, ticks, extra=None):
+def node_trace(tmp_path, name, ticks, extra=None, mcc=False):
     path = tmp_path / "nodes.txt"
     env = {"HALO_H2_ENGINE_NODE_TRACE": str(path)}
     env.update(extra or {})
-    ai.run(tmp_path, name, ticks, env)
+    ai.run(tmp_path, name, ticks, env, mcc=mcc)
     text = path.read_text()
     lines = text.splitlines()
     assert lines[-1] == "end"
@@ -667,3 +667,55 @@ def test_lockout_player_grips_the_smg(tmp_path):
         if max(abs(h - w) for have, want in zip(row["matrices"], bare) for h, w in zip(have, want)) > 0.01:
             fingers += 1
     assert fingers == len(rows)
+
+
+# ---------- the action overlays (source/units/unit_animation_halo2.c, units_halo2.c)
+
+def test_spacestation_actors_fire_overlays(tmp_path):
+    """On MCC's 01b the atrium's marines and elites fight (as in
+    test_halo2_engine_ai): each shot's weapon state tells its holder (K
+    unit_on_weapon_state_changed), whose fire request (K
+    unit_action_play_weapon_animation) plays the graph's fire_1 overlay on
+    the first action channel (K unit_animation_play_name). The channel
+    starts late, then advances a frame a tick until the next shot restarts
+    it; the offhand channel stays empty (one weapon each), and so does the
+    flinch channel (no hit reactions yet). Two runs are the same."""
+    if not ai.MCC:
+        import pytest
+        pytest.skip("HALO_H2_MCC_MAPS is not set (MCC's Halo 2 maps folder)")
+    import struct as st
+    import test_halo2_animation as clips_reader
+    from tag_diff import H2Mcc
+    extra = {"HALO_H2_ENGINE_AI_PLACE": ai.FIGHT}
+    (rows, first), (_, second) = [node_trace(tmp_path / str(run), ai.SPACESTATION, 120, extra, mcc=True)
+                                  for run in range(2)]
+    assert first == second
+    folder = ai.MCC + "/"
+    src = H2Mcc(folder, "01b_spacestation")
+    playing = [row for row in rows if row["overlays"]["channels"][0][0] != -1 or row["overlays"]["channels"][0][1] != -1]
+    assert all(c[1] == -1 for row in rows for c in row["overlays"]["channels"][1:])
+    wanted = {(row["graph"], row["overlays"]["channels"][0][1]) for row in playing}
+    names = {(c[0], c[1]): (src.string(st.unpack_from("<I", c[2], 0)[0]), c[2][0x10], st.unpack_from("<h", c[2], 0x14)[0])
+             for c in clips_reader.clips(src, folder, False, "01b_spacestation") if (c[0], c[1]) in wanted}
+    graphs = {graph for graph, _ in wanted}
+    assert {"objects\\characters\\marine\\marine", "objects\\characters\\elite\\elite"} <= graphs, graphs
+    for key, (name, clip_type, frames) in names.items():
+        # the set's overlay for the actor's weapon class (and type)
+        assert name.startswith("combat:") and name.endswith(":fire_1") and clip_type == 1, (key, name)
+    # usual flags and starting late (K k_channel_usual_flags | k_channel_starts_late_flag)
+    assert all(row["overlays"]["channels"][0][2] == 0x803F and row["overlays"]["channels"][0][3] == 1.0 for row in playing)
+    # a biped's overlay frames: each tick the same, one on, or back to 0
+    # at a shot, within the clip
+    by_biped = {}
+    for row in playing:
+        by_biped.setdefault(row["biped"], []).append((row["tick"], row["overlays"]["channels"][0][4],
+                                                      names[(row["graph"], row["overlays"]["channels"][0][1])][2]))
+    advanced = 0
+    for biped, frames in by_biped.items():
+        for (t0, f0, n), (t1, f1, _) in zip(frames, frames[1:]):
+            assert 0.0 <= f1 <= n - 1
+            if t1 == t0 + 1 and f1 == f0 + 1.0:
+                advanced += 1
+            else:
+                assert t1 != t0 + 1 or f1 in (0.0, f0), (biped, t0, f0, f1)
+    assert advanced > 0

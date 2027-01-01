@@ -490,8 +490,7 @@ static boolean weapon_halo2_state_replaceable(
 state's set on the weapon's own graph (the dual class first while its
 unit wields two), the state taken only if a clip plays; any state falls
 back to idle's clip, and idle's request succeeds even when no names match.
-(The holder's notice, K unit_on_weapon_state_changed, comes with the
-unit's weapon requests) */
+The holder is told (K unit_on_weapon_state_changed) */
 boolean weapon_halo2_change_state_and_animation(
 	long weapon_index,
 	short state,
@@ -547,6 +546,10 @@ boolean weapon_halo2_change_state_and_animation(
 			weapon->state = state;
 		}
 	}
+	/* the holder hears of it even if no clip was found */
+	weapon = weapon_halo2_get(weapon_index);
+	if (weapon_halo2_owner_unit(weapon) != NONE)
+		unit_halo2_on_weapon_state_changed(weapon_halo2_owner_unit(weapon), weapon_index, state);
 	return TRUE;
 }
 

@@ -467,6 +467,27 @@ static void unit_animation_halo2_overlay_channels_reset(
 	control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_HAS_RIDE_OVERLAYS_FLAG;
 }
 
+/* K animation_channel_running (unit_animation_control.cpp): it plays and is
+neither paused nor ended */
+static boolean unit_animation_halo2_channel_running(
+	struct animation_channel_halo2 const *channel)
+{
+	return (channel->flags & ANIMATION_CHANNEL_HALO2_PLAYS_FLAG) &&
+		!(channel->status_flags & (ANIMATION_CHANNEL_HALO2_IS_PAUSED_FLAG | ANIMATION_CHANNEL_HALO2_HAS_ENDED_FLAG));
+}
+
+/* K unit_animation_keeps_overlays_at_end (@retail 0x110fc0): the first
+action overlay charges or overheats, which keeps either overlay at its end */
+static boolean unit_animation_halo2_keeps_overlays_at_end(
+	struct unit_animation_control_halo2 const *control)
+{
+	long set = control->channels[_unit_animation_halo2_action_channel].set_id;
+
+	return set == UNIT_ANIMATION_HALO2_ID(_animation_charge_0) || set == UNIT_ANIMATION_HALO2_ID(_animation_charge_1) ||
+		set == UNIT_ANIMATION_HALO2_ID(_animation_overheated) ||
+		set == UNIT_ANIMATION_HALO2_ID(_animation_offhand_overheated);
+}
+
 /* K unit_animation_allows_layer (@retail 0x111590): FALSE when the base clip
 or the action overlay disables the layer (bit of the playback flags, read
 as a word) */
@@ -1021,10 +1042,143 @@ boolean unit_animation_halo2_advance_channels(
 		if (state->graph_tag_index != NONE && animation_channel_halo2_valid(base) && !unit_animation_halo2_state_finished(state))
 			is_running = TRUE;
 	}
-	/* (otherwise K spreads resource requests over sixteen phases; the
-	flinch and action overlays, the lips and the 13 poses advance next:
-	with the overlays and layers) */
+	/* (otherwise K spreads resource requests over sixteen phases: the
+	animation cache reads what it's asked for) */
+	/* the flinch channel; a hit reaction's end clears it (K then restarts
+	the default overlay, unit_animation_start_default_overlay: with the
+	damage reactions) */
+	if (!(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG))
+	{
+		struct animation_channel_halo2 *flinch = &control->channels[_unit_animation_halo2_flinch_channel];
+
+		if (animation_channel_halo2_valid(flinch))
+		{
+			animation_state_halo2_channel_update(state, flinch);
+			if ((flinch->status_flags & ANIMATION_CHANNEL_HALO2_IS_AT_END_MASK) &&
+				(control->flags & UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG))
+			{
+				animation_channel_halo2_clear(flinch);
+				control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG;
+			}
+			if (animation_channel_halo2_valid(flinch) && unit_animation_halo2_channel_running(flinch))
+				is_running = TRUE;
+		}
+	}
+	/* the first action overlay: when it is about to end, ends or repeats,
+	it ends (a looping script's keeps going). (K ends its script,
+	unit_end_scripted_animation, and tells the unit's actions of its events
+	and end, unit_action_on_animation_event and _end, which may ask for
+	another cycle: with the actions) */
+	if (!(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG))
+	{
+		struct animation_channel_halo2 *first = &control->channels[_unit_animation_halo2_action_channel];
+
+		if (animation_channel_halo2_valid(first))
+		{
+			long first_name;
+
+			animation_state_halo2_channel_update(state, first);
+			first_name = first->set_id;
+			if (first->status_flags & (ANIMATION_CHANNEL_HALO2_IS_AT_END_MASK | ANIMATION_CHANNEL_HALO2_HAS_LOOPED_FLAG))
+			{
+				unsigned long channel_flags = first->flags;
+
+				if (!((channel_flags & ANIMATION_CHANNEL_HALO2_SCRIPTED_FLAG) && (channel_flags & ANIMATION_CHANNEL_HALO2_LOOPS_FLAG)))
+				{
+					if (first->set_id == first_name && !unit_animation_halo2_keeps_overlays_at_end(control))
+					{
+						animation_channel_halo2_clear(first);
+						if (unit->object.object_type != _object_halo2_vehicle)
+							object_halo2_blend_node_orientations(unit_index, UNIT_ANIMATION_HALO2_ACTION_BLEND_SECONDS);
+					}
+				}
+			}
+			if (animation_channel_halo2_valid(first) && unit_animation_halo2_channel_running(first))
+				is_running = TRUE;
+		}
+	}
+	/* the offhand's overlay, with a faster blend out except on vehicles */
+	if (!(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG))
+	{
+		struct animation_channel_halo2 *second = &control->channels[_unit_animation_halo2_secondary_action_channel];
+
+		if (animation_channel_halo2_valid(second))
+		{
+			long second_name;
+
+			animation_state_halo2_channel_update(state, second);
+			second_name = second->set_id;
+			if (second->status_flags & (ANIMATION_CHANNEL_HALO2_IS_AT_END_MASK | ANIMATION_CHANNEL_HALO2_HAS_LOOPED_FLAG))
+			{
+				if (second->set_id == second_name && !unit_animation_halo2_keeps_overlays_at_end(control))
+				{
+					animation_channel_halo2_clear(second);
+					if (unit->object.object_type != _object_halo2_vehicle)
+						object_halo2_blend_node_orientations(unit_index, UNIT_ANIMATION_HALO2_HALF_BLEND_SECONDS);
+				}
+			}
+			if (animation_channel_halo2_valid(second) && unit_animation_halo2_channel_running(second))
+				is_running = TRUE;
+		}
+	}
+	/* (K's periodic layer, the lips, and the 13 poses' blends advance next:
+	with the layers) */
 	return is_running;
+}
+
+boolean unit_animation_halo2_play_name(
+	long unit_index,
+	long name,
+	real blend,
+	struct animation_channel_halo2 **output,
+	long overlay_weapon_choice)
+{
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct animation_channel_halo2 *channel;
+	long const current = UNIT_ANIMATION_HALO2_ID(_string_id_current);
+	long weapon_class = current, weapon_type = current;
+	long current_mode, current_set;
+	boolean allows_blend_out;
+
+	if (!control || !state)
+		return FALSE;
+	channel = &control->channels[overlay_weapon_choice == _unit_animation_halo2_action_secondary ?
+		_unit_animation_halo2_secondary_action_channel : _unit_animation_halo2_action_channel];
+	if (overlay_weapon_choice == _unit_animation_halo2_action_use_offhand_weapon ||
+		overlay_weapon_choice == _unit_animation_halo2_action_secondary)
+	{
+		weapon_class = UNIT_ANIMATION_HALO2_ID(_animation_dual_weapon_class);
+		weapon_type = control->offhand_weapon_type;
+	}
+	else if (overlay_weapon_choice == _unit_animation_halo2_action_use_primary_weapon &&
+		state->current.weapon_class == UNIT_ANIMATION_HALO2_ID(_animation_dual_weapon_class))
+	{
+		weapon_class = control->saved_primary_weapon_class;
+	}
+	allows_blend_out = animation_channel_halo2_allows_blend_out(channel);
+	if (animation_state_halo2_overlay_play(state, channel,
+			ANIMATION_CHANNEL_HALO2_USUAL_FLAGS | ANIMATION_CHANNEL_HALO2_STARTS_LATE_FLAG, name, weapon_class, weapon_type))
+	{
+		if (blend > 0.0f && allows_blend_out && animation_channel_halo2_allows_blend_in(channel))
+			object_halo2_blend_node_orientations(unit_index, blend);
+		if (output)
+			*output = channel;
+		return TRUE;
+	}
+	if (unit_animation_halo2_get_current_names(unit_index, &current_mode, &current_set) && current_set == name)
+	{
+		if (output)
+			*output = &state->channels[_animation_state_halo2_channel_base];
+		return TRUE;
+	}
+	if (unit_animation_halo2_base_change(unit_index, current, current, current, name, blend, FALSE, 0))
+	{
+		if (output)
+			*output = &state->channels[_animation_state_halo2_channel_base];
+		return TRUE;
+	}
+	return FALSE;
 }
 
 void unit_animation_halo2_find_overlays(
