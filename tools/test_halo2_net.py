@@ -376,6 +376,55 @@ def test_two_players_walk_on_the_lab(tmp_path, loss):
     assert remote and int(remote.group(1)) > PEER_TICKS // 2, report
 
 
+HOST_FIRE = "40 1.5367 -0.6 0 0 0 0;60 1.5367 -0.6 0 0 0x10000 1;200 1.5367 -0.6 0 0 0 0"
+PARTICLES_BORN = re.compile(r"halo2 particles: (\d+) born")
+
+
+def test_particles_stay_off_the_synchronous_game(tmp_path):
+    """The host fires the SMG and both machines play the shots' effects. The
+    particles draw only from each machine's own seed (K g_random_seeds'
+    local seed; HALO_H2_ENGINE_LOCAL_SEED, a test-only fixed seed, gives the
+    two machines different ones), never from the shared seed, so the
+    particles differ between the machines while the game's state stays the
+    same tick for tick."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 0x5A).randrange(20000, 60000, 256)
+    trace = {"HALO_H2_ENGINE_PARTICLE_TRACE": "1"}
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, 0,
+                             dict(trace, HALO_H2_ENGINE_INPUT=HOST_FIRE, HALO_H2_ENGINE_LOCAL_SEED="0x1111"))
+    peer = None
+    try:
+        time.sleep(1.0)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS, 0,
+                                 dict(trace, HALO_H2_ENGINE_LOCAL_SEED="0x2222"))
+        for process in (peer, host):
+            process.wait(timeout=120)
+    finally:
+        for process in (host, peer):
+            if process and process.poll() is None:
+                process.kill()
+                process.wait()
+    host_text, peer_text = host_log.read_text(errors="replace"), peer_log.read_text(errors="replace")
+    report = "--- host\n%s\n--- peer\n%s" % (host_text[-3000:], peer_text[-3000:])
+    assert host.returncode == 0 and peer.returncode == 0, report
+    assert "OUT OF SYNC" not in peer_text, report
+    hosts, peers = positions(host_text), positions(peer_text)
+    assert len(hosts) == HOST_TICKS and len(peers) == PEER_TICKS, report
+    for tick in range(PEER_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+    # both machines made particles for the host's shots, and their own seeds
+    # put them in different places
+    for text in (host_text, peer_text):
+        born = PARTICLES_BORN.search(text)
+        assert born and int(born.group(1)) > 0, report
+    smoke = [[line.split("chupathingyce: ", 1)[-1] for line in text.splitlines() if "particles tick" in line and "muzzle_smoke" in line]
+             for text in (host_text, peer_text)]
+    assert smoke[0] and smoke[1] and smoke[0] != smoke[1], report
+
+
 def test_a_third_machine_joins_and_leaves_mid_game(tmp_path):
     """Two machines play; a third joins the session while the game runs,
     waits in it (a machine that comes late gets no saved game yet), and
@@ -689,3 +738,160 @@ def test_the_lobbys_start_begins_the_countdown(tmp_path):
 # the host's presses on controller 0 at drawn frames (33 ms each): A on the
 # lobby's Start button once the peer is in, then A twice during the countdown
 LOBBY_PRESSES = "150:a,200:a,230:a"
+
+
+# The way to the lobby through the menus (HALO_H2_NET=menu), on controller 0
+# at drawn frames: Start on Press Start, A on the profile screen's new
+# profile (Halo0001), down three times to System Link on the main menu and A,
+# A on the System Link sign-in; then on the squad browser the host chooses
+# Create New Game and the peer, once the host's game is listed under it, goes
+# down to it and joins. The host's A on the lobby's Start begins the countdown.
+MENU_PATH_PRESSES = "140:start,180:a,260:down,270:down,280:down,300:a,340:a"
+MENU_HOST_PRESSES = MENU_PATH_PRESSES + ",390:a,660:a"
+MENU_PEER_PRESSES = MENU_PATH_PRESSES + ",540:down,560:a"
+
+
+def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
+    """Both machines go from Press Start through the profile, the main menu,
+    System Link and its sign-in to the squad browser (Kirk's screens, in a
+    window each). The host creates a new game and its lobby opens; the
+    peer's browser lists the host's game, the peer joins it from there and
+    its lobby opens too. The host's Start then counts down and the game
+    starts through the session's modes, every tick the same on both."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file() or not (engine.MAPS / "mainmenu.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    if not halo1_maps().is_dir():
+        pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 29).randrange(20000, 60000, 256)
+    runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
+                            extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_HOST_PRESSES, "HALO_H2_ENGINE_MENU_LOG": "640",
+                                   "HALO_H2_NET_WAIT": "60000"})}
+    runs["peer"] = lab_run(tmp_path / "peer", 2, base, "menu", MODES_PEER_TICKS, window=True,
+                           extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_PEER_PRESSES, "HALO_H2_ENGINE_MENU_LOG": "530",
+                                  "HALO_H2_NET_WAIT": "60000"})
+    texts, report = lab_finish(runs, timeout=200)
+    host, peer = texts["host"], texts["peer"]
+    if "nothing to draw with" in host or "nothing to draw with" in peer:
+        pytest.skip("no device for the menus")
+    assert runs["host"][0].returncode == 0, report
+    path = [
+        "halo2 net: the network is up, no party yet",
+        "halo2 engine: the lobby on d:\\maps_halo2_xbox\\mainmenu.map",
+        "halo2 engine: screen 9 opens in window 1",
+        "halo2 engine: screen 10 opens in window 2",
+        "halo2 engine: profile Halo0001 made and signed in on controller 0",
+        "halo2 engine: screen 6 opens in window 1",
+        "halo2 engine: main menu: system link",
+        "halo2 engine: screen 30 opens in window 1",
+        "halo2 net: the browser's search is on",
+        "halo2 engine: screen 13 opens in window 1",
+    ]
+    missing = in_order(host, path + [
+        "halo2 engine: browser: create a new game",
+        "halo2 net: hosting session",
+        "halo2 net: session manager none -> pre-game",
+        "halo2 engine: screen 14 opens in window 1",
+        "halo2 engine: lobby start: the countdown asked for",
+        "halo2 net: the game starts in 10",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 net: the game starts at tick 0 with 2 machines",
+        "halo2 engine: left the lobby after ",
+        "halo2 engine: lockout loaded",
+    ])
+    assert missing is None, "host: %s\n%s" % (missing, report)
+    missing = in_order(peer, path + [
+        "halo2 engine: browser: join ",
+        "halo2 net: joining the session the browser chose, 1 players",
+        "halo2 engine: screen 14 opens in window 1",
+        "halo2 net: joined session",
+        "halo2 net: the game starts in 10",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
+    ])
+    assert missing is None, "peer: %s\n%s" % (missing, report)
+    # the peer's browser at frame 530: Create New Game, then the host's game under its profile's name
+    assert "halo2 engine: menus at frame 530: screen 13, submenu -1" in peer, report
+    browser = peer[peer.find("halo2 engine: menus at frame 530"):]
+    assert "text Create New Game" in browser and "text Halo0001" in browser, report
+    # the host's lobby at frame 640, before its Start: both players in its list
+    assert "halo2 engine: menus at frame 640: screen 14, submenu -1" in host, report
+    # the peer asked for Halo0001 too: the host gave it another name from the multiplayer globals' list
+    taken = re.search(r"halo2 net: player 1's name is taken: (\S.*) instead", host)
+    assert taken and taken.group(1) != "Halo0001", report
+    assert "halo2 engine: the lobby lists 2 players: Halo0001, %s" % taken.group(1) in host, report
+    assert "halo2 engine: the lobby lists 2 players: Halo0001, %s" % taken.group(1) in peer, report
+    assert "halo2 engine: the lobby's status: Waiting for you to start the game" in host, report
+    assert "halo2 engine: the lobby's help: " in peer, report
+    assert "text Halo0001" in host[host.find("halo2 engine: menus at frame 640"):], report
+    seeds = [re.search(r"halo2 net: the game's seed ([0-9a-f]{8})", text) for text in (host, peer)]
+    assert seeds[0] and seeds[1] and seeds[0].group(1) == seeds[1].group(1), report
+    assert "OUT OF SYNC" not in peer, report
+    hosts, peers = positions(host), positions(peer)
+    assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
+    for tick in range(MODES_HOST_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+
+
+# The peer joins, leaves from its lobby with B, goes back to its browser and
+# joins again before the host's Start.
+MENU_REJOIN_HOST_PRESSES = MENU_PATH_PRESSES + ",390:a,900:a"
+MENU_REJOIN_PEER_PRESSES = MENU_PATH_PRESSES + ",540:down,560:a,640:b,720:down,740:a"
+
+
+def test_a_player_leaves_the_lobby_with_b_and_joins_again(tmp_path):
+    """The peer joins the host's game from its browser, and both lobbies
+    list two players. B in the peer's lobby leaves the party (Kirk's
+    session_lobby_back_pressed): the host's list goes down to one player,
+    and the peer's lobby goes back to the squad browser. The peer joins
+    again from there, and the game the host starts plays on both machines."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not (engine.MAPS / "lockout.map").is_file() or not (engine.MAPS / "mainmenu.map").is_file():
+        pytest.skip("no Halo 2 Xbox maps")
+    if not halo1_maps().is_dir():
+        pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 31).randrange(20000, 60000, 256)
+    runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
+                            extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_REJOIN_HOST_PRESSES,
+                                   "HALO_H2_NET_WAIT": "60000"})}
+    runs["peer"] = lab_run(tmp_path / "peer", 2, base, "menu", MODES_PEER_TICKS, window=True,
+                           extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_REJOIN_PEER_PRESSES,
+                                  "HALO_H2_NET_WAIT": "60000"})
+    texts, report = lab_finish(runs, timeout=200)
+    host, peer = texts["host"], texts["peer"]
+    if "nothing to draw with" in host or "nothing to draw with" in peer:
+        pytest.skip("no device for the menus")
+    assert runs["host"][0].returncode == 0, report
+    missing = in_order(host, [
+        "halo2 engine: the lobby lists 1 player: Halo0001",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
+        "halo2 net: machine 1 (192.0.2.2:1001) leaves",
+        "halo2 engine: the lobby lists 1 player: Halo0001",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
+        "halo2 engine: lobby start: the countdown asked for",
+        "halo2 net: the game starts at tick 0 with 2 machines",
+    ])
+    assert missing is None, "host: %s\n%s" % (missing, report)
+    missing = in_order(peer, [
+        "halo2 engine: browser: join ",
+        "halo2 engine: screen 14 opens in window 1",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
+        "halo2 engine: lobby: leave (a member, 2 machines)",
+        "halo2 net: leaving the party from the lobby",
+        "halo2 engine: no party: the lobby goes back to the squad browser",
+        "halo2 net: no party: back in the menus (left)",
+        "halo2 engine: screen 13 opens in window 1",
+        "halo2 engine: browser: join ",
+        "halo2 engine: screen 14 opens in window 1",
+        "halo2 engine: the lobby lists 2 players: Halo0001, ",
+        "halo2 net: the game starts in 10",
+        "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
+    ])
+    assert missing is None, "peer: %s\n%s" % (missing, report)
+    assert "OUT OF SYNC" not in peer, report
+    hosts, peers = positions(host), positions(peer)
+    assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
+    for tick in range(MODES_HOST_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])

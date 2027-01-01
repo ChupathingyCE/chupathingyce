@@ -493,4 +493,11 @@ void tag_function_halo2_color(
 	rgb[2] = (real)(color & 0xFF) / 255.0f;
 }
 
+real curve_halo2_periodic(
+	short curve,
+	real input)
+{
+	return curve_halo2_evaluate_periodic(curve, input);
+}
+
 #endif

@@ -44,14 +44,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_variants_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
+#include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
+#include "items/projectiles_halo2.h"
 #include "units/vehicles_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "ai/ai_halo2.h"
 #include "animations/animation_graph_halo2.h"
-#include "units/unit_animation_halo2.h"
 #include "effects/effects_halo2.h"
+#include "effects/particles_halo2.h"
+#include "effects/material_effects_halo2.h"
+#include "units/unit_animation_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -913,16 +917,45 @@ struct main_halo2_lobby_frames
 static void main_halo2_lobby_frame(
 	void *context)
 {
+	extern char halo_screenshot_name[64];
 	struct main_halo2_lobby_frames *lobby = (struct main_halo2_lobby_frames *)context;
 	unsigned long start = system_milliseconds();
+	char const *shots = getenv("HALO_H2_ENGINE_LOBBY_SHOTS");
 	long elapsed;
 
+	/* (HALO_H2_ENGINE_LOBBY_SHOTS=<frame>:<name>,...: shots of the menus at those frames, in
+	debug.screenshot_directory) */
+	while (shots && *shots)
+	{
+		char const *end = strchr(shots, ',');
+		char const *colon = strchr(shots, ':');
+		size_t length = end ? (size_t)(end - shots) : strlen(shots);
+
+		if (colon && colon < shots + length && strtol(shots, NULL, 10) == lobby->frames)
+		{
+			size_t name_length = (size_t)(shots + length - (colon + 1));
+
+			if (name_length > 63)
+				name_length = 63;
+			memcpy(halo_screenshot_name, colon + 1, name_length);
+			halo_screenshot_name[name_length] = 0;
+		}
+		shots = end ? end + 1 : NULL;
+	}
 	render_halo2_frame(&lobby->camera, &lobby->statistics);
 	lobby->frames++;
 	/* the menus' clock steps 33 ms a frame (ui_halo2.c) */
 	elapsed = (long)(system_milliseconds() - start);
 	if (elapsed < 33)
 		Sleep((unsigned long)(33 - elapsed));
+}
+
+/* K player_name_choose_random for the session's host (network_lobby_halo2.h), from the lobby map's globals */
+static int main_halo2_random_player_name(
+	uint16_t *name,
+	int32_t capacity)
+{
+	return player_halo2_name_choose_random((unsigned short *)name, (long)capacity) ? 1 : 0;
 }
 
 static boolean main_halo2_wait_in_lobby(
@@ -953,7 +986,9 @@ static boolean main_halo2_wait_in_lobby(
 	memset(&lobby, 0, sizeof(lobby));
 	render_halo2_camera_default(&lobby.camera);
 	main_halo2_log("halo2 engine: the lobby on %s", lobby_file);
+	network_halo2_lobby_set_random_name_proc(main_halo2_random_player_name);
 	waited = network_halo2_wait_for_game_in_lobby(roster, main_halo2_lobby_frame, &lobby) != 0;
+	network_halo2_lobby_set_random_name_proc(NULL);
 	main_halo2_log("halo2 engine: left the lobby after %ld frames", lobby.frames);
 	render_halo2_map_end();
 	main_halo2_map_unload();
@@ -1119,6 +1154,11 @@ boolean main_halo2_run_from_environment(
 		long slot;
 
 		char const *lobby_map = getenv("HALO_H2_NET_LOBBY");
+		char const *net_mode = getenv("HALO_H2_NET");
+
+		/* (HALO_H2_NET=menu: the way to the lobby through the menus, on the main menu's map unless another is named) */
+		if ((!lobby_map || !*lobby_map) && net_mode && !strcmp(net_mode, "menu"))
+			lobby_map = "mainmenu";
 
 		if (lobby_map && *lobby_map ? !main_halo2_wait_in_lobby(lobby_map, &roster) : !network_halo2_wait_for_game(&roster))
 		{
@@ -1427,6 +1467,24 @@ boolean main_halo2_run_from_environment(
 			effects->effects_failed, effects->effects_released, effects->effects_live, effects->events_started,
 			effects->parts_started, effects->sounds_started, effects->parts_waiting, effects->particle_systems_created,
 			effects->particle_systems_deleted, effects->particle_systems_live, effects->emission_steps);
+		{
+			struct particles_halo2_statistics const *particles = particles_halo2_statistics();
+
+			main_halo2_log("halo2 particles: %ld born (%ld failed), %ld died, %ld live, %ld emitters, %ld locations, %ld child "
+				"systems, %ld collisions, %ld impact effects, %ld death effects", particles->particles_born,
+				particles->births_failed, particles->particles_died, particles->particles_live, particles->emitters_live,
+				particles->locations_live, particles->child_systems_created, particles->collisions, particles->impact_effects,
+				particles->death_effects);
+		}
+		{
+			struct material_effects_halo2_statistics const *materials = material_effects_halo2_statistics();
+			long impact_effects, impact_sounds;
+
+			projectiles_halo2_impact_counts(&impact_effects, &impact_sounds);
+			main_halo2_log("halo2 material effects: %ld selections, %ld effects, %ld sounds; shots' impacts: %ld effects, %ld "
+				"sounds", materials->selections, materials->effects_started, materials->sounds_started, impact_effects,
+				impact_sounds);
+		}
 	}
 	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
