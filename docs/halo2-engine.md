@@ -97,3 +97,18 @@ The test, `tools/test_halo2_definitions.py` (with `HALO_H2_XBOX_MAPS`), reads ev
 `port/common/halo2/physics/` is the seam between Halo 2's game code and Rukus. It answers what Bungie's code asks of its physics library: a world per structure BSP with the level as one fixed body, the game's collision filter, bodies from a physics model, queries, phantoms and joints. It's written from the game side of Kirk's decomp only (K/src/physics/ and the files that call the `physlib_*` functions). Its README says what it covers and what's still to come.
 
 The test, `tools/test_halo2_physics.py`, builds the seam with Rukus alone. With `HALO_H2_XBOX_MAPS`, it also casts rays against shipped levels' collision BSPs and checks them against a plain polygon test.
+
+## Sound (kind 1)
+
+Halo 2's sound plays through our mixer (`port/linux/src/dsound_sdl.c`), the same one Halo 1 uses, so there's one audio system. The mixer gives the Xbox's DirectSound streams, and a stream takes Xbox ADPCM packets, so a sound's samples go from the map to the mixer as the Xbox sent them.
+- `port/common/halo2/definitions/sound_definitions_halo2.h`: the sound tags (snd!, the sound globals ugh!, lsnd, sncl) and a structure's background sounds.
+- `source/cache/page_cache_halo2.c`: Kirk's page cache allocator, which the Xbox's caches share.
+- `source/sound/sound_cache_halo2.c`: the sound cache, 192 pages of 16 KB (3 MB) from the top of Halo 2's memory, taken in the program's start after the game state. It reads a chunk from the map or from mainmenu.map, shared.map or single_player_shared.map beside it. The top two bits of the chunk's location say which.
+- `source/sound/sound_tags_halo2.c`: a sound's pitch ranges, permutations and chunks, with bounds checks, and a permutation decoded through the cache.
+- `source/sound/sound_halo2.c`: the system in the Xbox's order. It starts in the program's start and in its row of the subsystem table (44), resets for each map and updates once a frame. The ADPCM codec gives the cache's chunks to a stream as they are. The level's first background sound plays its tracks' loops, with a new permutation each time one ends.
+
+Not here yet, each with its system: the listeners and the looping paths (the Xbox plays the listener's cluster's background sound), playbacks and their voices, the start, end and detail sounds of a looping sound, the classes' and the mix's levels, the effects, and WMA sounds (announcer lines and menu music, whole ASF files in their chunks). MCC's sounds (ugh! with the sounds_*.dat files) come after.
+
+The headless run plays sound with `HALO_H2_ENGINE_SOUND=1`. The ticks then run in real time, at a frame a tick. `HALO_H2_ENGINE_SOUND_WAV=d:\<path>` records the mixer to `<path>-final.wav` (and `-dry`, `-reverb`) in the data folder.
+
+The test, `tools/test_halo2_sound.py` (with `HALO_H2_XBOX_MAPS`), checks the sound records on the twelve multiplayer maps. It reads and decodes every packed sound through the cache and checks a few of Lockout's levels against a decoder written in Python. It also plays Lockout's ambience through the built game and checks the recording.
