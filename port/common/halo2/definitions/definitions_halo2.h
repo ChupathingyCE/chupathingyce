@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text_definitions_halo2.h"
 #include "string_ids_halo2.h"
 #include "animation_definitions_halo2.h"
+#include "effect_definitions_halo2.h"
 
 /* ---------- macros */
 
