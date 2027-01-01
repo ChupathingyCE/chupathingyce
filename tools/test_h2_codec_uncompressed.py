@@ -1,9 +1,9 @@
 """Halo 2 animations stored with codec 2 are decoded (#4827).
 
 Codec 2 is Halo 2's _uncompressed_animated_data_codec (Kirk's
-kirklandsig/halo2-decompiled 4efae55, src/animation_node_sampling.cpp:30 and
+kirklandsig/halo2-decompiled 3768648, src/animation/animation_node_sampling.cpp:30 and
 its codec table's entry at :44-47). Its decoders
-(src/animation_uncompressed_decoders.cpp:12-37, retail 0x2c4d60, 0x2c4da0
+(src/animation/animation_uncompressed_decoders.cpp:12-37, retail 0x2c4d60, 0x2c4da0
 and 0x2c4de0) read, for channel c and frame f of the block's header
 (include/animation_channel_decoders.h:33-46):
 
@@ -21,7 +21,7 @@ No shipped Halo 2 map stores an animation with codec 2 (the Xbox maps and
 their downloadable maps, all of MCC's, and MCC Workshop mods were read for
 this). Codec 8 (_blend_screen_codec) has the same layout, and its
 whole-frame decoders read the same places (Kirk's
-src/animation_channel_decoders.cpp:142-163, 0x28c710 and 0x28c750, and
+src/animation/animation_channel_decoders.cpp:142-163, 0x28c710 and 0x28c750, and
 uncompressed_scale_sample itself), so the map test takes a real codec 8
 block, marks it codec 2 in memory and checks the decode against the stored
 floats and a few values written down from Kirk's reading. It needs Lockout

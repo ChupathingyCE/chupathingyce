@@ -3,7 +3,7 @@ h2_particle_styles.c, h2_particle_draw.c).
 
 Halo 2 makes every attached system of a particle tag for each particle it
 spawns: particle_emitter_spawn_at_point in kirklandsig/halo2-decompiled
-4efae55, src/particle_spawning.cpp:93-117 (@0x247fd0), loops
+3768648, src/effects/particle_spawning.cpp:93-117 (@0x247fd0), loops
 particle_system_count(). The builder made only the first system's first
 emitter. Now each enabled system's emitters are made, up to
 H2_PARTICLE_CHILDREN_EACH a particle: the first kept in the parent's tag as

@@ -5073,8 +5073,8 @@ H2_ALIGN static void h2w_heat_read(struct h2_cache *cache, unsigned long address
 }
 
 /* its trigger's and barrels' timing values (weap @2C8, the first trigger;
-@2D0, the first two barrels), as kirklandsig/halo2-decompiled 4efae55's
-weapon update reads them (src/weapons.cpp weapon_update @0xfdfb0,
+@2D0, the first two barrels), as kirklandsig/halo2-decompiled 3768648's
+weapon update reads them (src/weapons/weapons.cpp weapon_tick @0xfdfb0,
 weapon_barrel_shot_is_due @0x102100, the recoveries @0x103e60 and
 @0x103f60): h2_burst.c runs Halo 2's trigger and barrels from them */
 H2_ALIGN static void h2w_timing_read(struct h2_cache *cache, unsigned long address, struct h2w_weapon *w)
@@ -9204,7 +9204,7 @@ H2_ALIGN static void h2w_trigger_values_write(struct region *r, unsigned long ro
 			w->rounds_between_tracers > 0 ? w->rounds_between_tracers : 0);
 		writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_distribution_angle)), w->distribution_angle);
 		/* (its spread mode Halo 2's, a fan or none - the stand-in's own stayed before; every stock Halo 2 weapon has none,
-		with a spacing of 0. Halo 2: kirklandsig/halo2-decompiled src/weapons.cpp weapon_projectile_spread_direction
+		with a spacing of 0. Halo 2: kirklandsig/halo2-decompiled src/weapons/weapons.cpp weapon_projectile_spread_direction
 		@0x1055b0, whose fan is this engine's projectile_distribute's) */
 		write16(region_at(r, triggers + offsetof(struct weapon_trigger_definition, projectile_distribution_function)),
 			w->spread_mode == 1 ? 1 : 0);

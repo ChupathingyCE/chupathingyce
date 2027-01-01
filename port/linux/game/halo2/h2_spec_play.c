@@ -1968,8 +1968,8 @@ static boolean spec_biped_airborne(struct unit_datum const *unit)
 
 /* ---------- a Halo 2 level's lunge
 
-Halo 2's own lunge, ported from Kirk's Halo 2 decompilation (kirklandsig/halo2-decompiled 4efae55, KirkLazarus and
-contributors, GPL-3.0), src/biped_lunge_and_ragdoll.cpp: biped_lunge_reset @0x1eb640, biped_lunge_update_velocity
+Halo 2's own lunge, ported from Kirk's Halo 2 decompilation (kirklandsig/halo2-decompiled 3768648, KirkLazarus and
+contributors, GPL-3.0), src/characters/biped_lunge_and_ragdoll.cpp: biped_lunge_reset @0x1eb640, biped_lunge_update_velocity
 @0x1eb6f0 (the target's speed held to 2.5 wu/s) and biped_lunge_step @0x1eb8a0. Each update: on the first, the way to
 the gap between the bodies, led by the target's speed toward the striker's facing; the step 0.375 of the way an update,
 at most 8 wu/s (12 for a fast lunge, the sword's); up to speed over five updates, then coasting until braking must

@@ -392,8 +392,8 @@ static void machine_collision_damage(
 				points[n].x, points[n].y, points[n].z);
 		}
 		/* (Halo 2 credits a machine's collision damage to object_get_damage_owner of the machine
-		(halo2-decompiled 4efae55, src/impact_damage_events.cpp:319, havok_collision_apply_transferred_damage
-		@retail 0x1da6d0; src/damage.cpp:643, object_get_damage_owner @retail 0xd66d0): a machine is no
+		(halo2-decompiled 3768648, src/weapons/impact_damage_events.cpp:319, havok_collision_apply_transferred_damage
+		@retail 0x1da6d0; src/weapons/damage.cpp:643, object_get_damage_owner @retail 0xd66d0): a machine is no
 		unit, so its own owner fields, NONE for a level's machine - no one's kill. damage_kill_object_for_player
 		takes NONE as that: #4868, it halted on player_get(NONE)) */
 		damage_kill_object_for_player(iterator.index, NONE);

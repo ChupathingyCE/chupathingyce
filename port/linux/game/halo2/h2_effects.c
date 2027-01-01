@@ -2704,7 +2704,7 @@ H2_ALIGN static boolean h2fx_emitter_make(struct build *build, struct h2fx_effec
 	the rest in the level's table for particles.c to emit from each
 	particle alive. Halo 2 makes every attached system for each particle
 	it spawns: particle_emitter_spawn_at_point, kirklandsig/halo2-decompiled
-	4efae55 src/particle_spawning.cpp:93-117 (@0x247fd0); 03a's sky flak and
+	3768648 src/effects/particle_spawning.cpp:93-117 (@0x247fd0); 03a's sky flak and
 	01b's fleet ships' debris have 2 to 5. At most H2_PARTICLE_CHILDREN_EACH.
 	One deep: a child's own are not made. HALO_H2_NO_ATTACHED_SYSTEMS: none;
 	HALO_H2_FIRST_ATTACHED_SYSTEM: the first alone, as before) */
@@ -3291,8 +3291,8 @@ H2_ALIGN static short h2fx_volumes_for(struct build *build, long tag, char const
 index (made a tag of this engine's, h2_effects_write - its values Halo 2's,
 h2w_damage_values_write); NONE if it cannot be. Halo 2 deals it as a blast
 at the part's place, effect_create_part's damage case -
-kirklandsig/halo2-decompiled 4efae55 src/effect_instances.cpp:2567-2583
-(@0x17a8a0), damage_apply_in_radius (src/damage.cpp:960, @0xd6c80): this
+kirklandsig/halo2-decompiled 3768648 src/effects/effect_instances.cpp:2567-2583
+(@0x17a8a0), damage_apply_in_radius (src/weapons/damage.cpp:960, @0xd6c80): this
 engine's effects do the same with a damage part (effects.c). What it deals
 on shipped maps: the plasma pistol's charge and the plasma weapons' and
 beam rifle's overheating, a camera shake of their holder; Waterworks'
@@ -3534,7 +3534,7 @@ H2_ALIGN static void h2fx_parts_read(struct build *build, struct h2fx_effect *e,
 			transition: effect_submit_flares_and_lights, the flare's scale
 			times 1 - curve_evaluate_transition(the event's elapsed fraction,
 			the lens flare's transition) - kirklandsig/halo2-decompiled
-			4efae55 src/effect_instances.cpp:2991, the transition at 0x3C
+			3768648 src/effects/effect_instances.cpp:2991, the transition at 0x3C
 			(include/lens_flares.h). This engine's light fades so over its
 			duration (object_lights.c), and the curves are the same table.
 			An event of no duration keeps the quarter second. The light is
@@ -3822,7 +3822,7 @@ H2_ALIGN static short h2fx_effect_for(struct build *build, long tag, long other)
 					/* (its accelerations, every one: Halo 2 pushes the effect's
 					object at each of them each update the event is on -
 					effect_apply_accelerations, kirklandsig/halo2-decompiled
-					4efae55 src/effect_instances.cpp:2404-2457 (@0x179fb0),
+					3768648 src/effects/effect_instances.cpp:2404-2457 (@0x179fb0),
 					called from the event's update, :2164. A location of none
 					is no push. The Banshee's death has three at once, the
 					Ghost's two; one before, the last's value) */

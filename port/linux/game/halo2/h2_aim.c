@@ -626,9 +626,9 @@ int h2_aim_find(struct aim_assist_parameters const *parameters, real_point3d con
 
 /* (h2_burst.c, a lock-on weapon's holder, each tick) the target a player's
 lock-on weapon can lock: Halo 2's unit_get_lock_on_target @0x1061c0 on the
-unit's aim target (kirklandsig/halo2-decompiled 4efae55,
-src/weapon_target_lock.cpp; the aim target player_find_aim_target @0x1a4900,
-src/aim_assist.cpp, with aim_assist_get_weapon_limits @0x1a50a0's lock-on
+unit's aim target (kirklandsig/halo2-decompiled 3768648,
+src/weapons/weapon_target_lock.cpp; the aim target player_find_aim_target @0x1a4900,
+src/players/aim_assist.cpp, with aim_assist_get_weapon_limits @0x1a50a0's lock-on
 modes). The aim's best candidate seen from the eye must be one of a
 model's targets that allows a lock (its flags' bit 0: "locked by human
 tracking") at the full first score - within half the weapon's autoaim

@@ -4,9 +4,9 @@ A machine with an "apply collision damage scale" (Waterworks' crusher,
 Triplicate's train, Terminal's trains) kills the units its moving collision
 meets (port/linux/game/halo2/h2_machine_riders.c, machine_collision_damage).
 Halo 2 credits that damage to the machine's own owner, which a level's
-machine does not have (halo2-decompiled 4efae55,
-src/impact_damage_events.cpp:319, havok_collision_apply_transferred_damage
-@retail 0x1da6d0; src/damage.cpp:643, object_get_damage_owner @retail
+machine does not have (halo2-decompiled 3768648,
+src/weapons/impact_damage_events.cpp:319, havok_collision_apply_transferred_damage
+@retail 0x1da6d0; src/weapons/damage.cpp:643, object_get_damage_owner @retail
 0xd66d0), so the kill is passed NONE for its player. player_get(NONE) halts
 the game: damage_kill_object_for_player must take NONE as no one's kill,
 and every caller that may hand it NONE must be one it takes.

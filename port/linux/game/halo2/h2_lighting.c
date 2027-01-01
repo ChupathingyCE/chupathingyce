@@ -1460,9 +1460,9 @@ boolean h2_lighting_object_terms(
 }
 
 /* the directions of an object's two lights, as Halo 2's record has them
-(kirklandsig/halo2-decompiled 4efae55, object_surface_lighting.cpp): the
+(kirklandsig/halo2-decompiled 3768648, src/rendering/object_surface_lighting.cpp): the
 sample's direction is the normal of the surface the ray hit
-(surface_lighting_sample_triangle, surface_interpolate_normal), not the
+(surface_lighting_sample_triangle, surface_interpolate_light_direction), not the
 lightmap's incident light; the primary light falls along it reversed, kept
 the entry's steepness limit from straight up or down
 (object_lighting_apply_parameters :806, vector3f_limit_steepness

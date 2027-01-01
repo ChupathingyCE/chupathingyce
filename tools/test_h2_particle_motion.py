@@ -1,6 +1,6 @@
 """Halo 2's particle motion rules (port/linux/game/halo2/h2_particle_styles.c,
 h2_particle_draw.c, h2_effects.c), as Halo 2's particle_apply_motion_rules has
-them (kirklandsig/halo2-decompiled 4efae55, src/particle_motion_rules.cpp):
+them (kirklandsig/halo2-decompiled 3768648, src/effects/particle_motion_rules.cpp):
 
 - gravity and drag (@0x2b8e10, :473): gravity times the rule's scale, then
   the velocity and the spin each lose drag times the step, held to 0..1, so
@@ -9,7 +9,7 @@ them (kirklandsig/halo2-decompiled 4efae55, src/particle_motion_rules.cpp):
   rule's constant mask says they are the same for every particle, else 0;
 - a property is its rule's by its place, a function of the particle's
   inputs (its age, its own randoms) like its other properties
-  (src/particle_properties.cpp:39), with its modifier added or multiplied.
+  (src/effects/particle_properties.cpp:39), with its modifier added or multiplied.
 
 The table's code is compiled from the source and run here. The rest is read:
 the builder reads the rules at the tag's 0x14 stride, binds each particle
