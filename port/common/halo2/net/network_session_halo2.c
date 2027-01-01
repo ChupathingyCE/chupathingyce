@@ -1822,6 +1822,36 @@ int32_t network_halo2_lobby_machine_count(void)
 	return member_count();
 }
 
+int network_halo2_lobby_get_leader_name(uint16_t *name)
+{
+	struct network_halo2_session_membership const *party;
+	int32_t player_index;
+
+	if (!session_live())
+		return 0;
+	party = membership();
+	if (party->leader_index < 0 || party->leader_index >= party->member_count)
+		return 0;
+	player_index = party->members[party->leader_index].player_indices[0];
+	if (player_index == NONE || !(party->player_mask & (1U << player_index)))
+		return 0;
+	memcpy(name, party->players[player_index].assigned_properties.name, NETWORK_HALO2_LOBBY_NAME_LENGTH * sizeof(uint16_t));
+	name[NETWORK_HALO2_LOBBY_NAME_LENGTH - 1] = 0;
+	return 1;
+}
+
+int network_halo2_lobby_get_variant_name(uint16_t *name)
+{
+	int32_t i;
+
+	if (!session_live())
+		return 0;
+	for (i = 0; i < NETWORK_HALO2_LOBBY_NAME_LENGTH - 1 && i < NETWORK_HALO2_VARIANT_NAME_CAPACITY; i++)
+		name[i] = session.game.parameters.multiplayer_rules.name[i];
+	name[i] = 0;
+	return 1;
+}
+
 void network_halo2_lobby_set_local_name(uint16_t const *name)
 {
 	int32_t i;

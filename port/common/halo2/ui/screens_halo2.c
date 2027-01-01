@@ -285,8 +285,17 @@ enum
 	UI_PROFILE_NAME_CAPACITY_HALO2 = 16,
 	/* K profile_select_screen.cpp _text_new_profile */
 	UI_TEXT_NEW_PROFILE_HALO2 = 0x12000195,
-	/* K user_interface_text_parser.h _text_token_build_number */
+	/* K user_interface_text_parser.h e_text_token */
+	UI_TEXT_TOKEN_MAP_NAME_HALO2 = 0xE408,
+	UI_TEXT_TOKEN_VARIANT_NAME_HALO2 = 0xE40A,
 	UI_TEXT_TOKEN_BUILD_NUMBER_HALO2 = 0xE415,
+	UI_TEXT_TOKEN_PARTY_LEADER_HALO2 = 0xE416,
+	UI_TEXT_TOKEN_MULTIPLAYER_PROTOCOL_HALO2 = 0xE41F,
+	UI_TEXT_TOKEN_GAME_PLAYER_COUNT_HALO2 = 0xE425,
+	/* K parse_active_multiplayer_protocol: System Link's custom game */
+	UI_TEXT_PROTOCOL_SYSTEM_LINK_CUSTOM_GAME_HALO2 = 0x120005C3,
+	/* K parse_game_player_count: the counts shown, up to 16 */
+	UI_SHOWN_PLAYER_LIMIT_HALO2 = 16,
 	/* K ui_definition_lookups.cpp k_ui_subtitle_count */
 	UI_SUBTITLE_COUNT_HALO2 = 25,
 	/* K widget_groups.cpp e_widget_role: what a group's picture or text shows of its item */
@@ -679,23 +688,117 @@ static void screens_halo2_text_setup(
 	text->justification = justification;
 }
 
+/* K user_interface_text_parser.cpp's last shown values: a token without a
+value now shows the one before (K g_parse_last_*) */
+static struct
+{
+	unsigned short map_name[NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	unsigned short variant_name[NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	unsigned short leader_name[NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	long protocol_name_id;
+	long player_count;
+} screens_halo2_parse_last;
+
+static void screens_halo2_ui_string(
+	long string_id,
+	unsigned short *buffer)
+{
+	struct ui_globals_definition_halo2 const *globals = screens_halo2_ui_globals();
+
+	buffer[0] = 0;
+	if (globals && string_id)
+		strings_halo2_copy(globals->string_list.index, string_id, buffer);
+}
+
+/* one token's text (K g_ui_text_substitutions_table's procedures); false
+for a character that is no token of ours */
+static boolean screens_halo2_parse_token(
+	unsigned short token,
+	unsigned short *buffer)
+{
+	/* K parse_game_player_count: the numbers 0 to 16 as the interface's strings */
+	static long const numbers[UI_SHOWN_PLAYER_LIMIT_HALO2 + 1] =
+	{
+		0x100030A, 0x100030B, 0x100030C, 0x100030D, 0x100030E, 0x100030F, 0x1000310, 0x1000311, 0x1000312,
+		0x1000313, 0x2000314, 0x2000315, 0x2000316, 0x2000317, 0x2000318, 0x2000319, 0x200031A
+	};
+	unsigned short name[NETWORK_HALO2_LOBBY_NAME_LENGTH];
+	long count;
+
+	buffer[0] = 0;
+	switch (token)
+	{
+	case UI_TEXT_TOKEN_BUILD_NUMBER_HALO2:
+		/* K: expands to nothing */
+		return TRUE;
+	case UI_TEXT_TOKEN_MAP_NAME_HALO2:
+		/* K parse_mapname (@retail 0x22d5a7): the session's map by the map
+		list, else the menus' campaign level, else the last name. (Ours: the
+		lobby's map stays NONE until K session_lobby_restore_custom_game's
+		default map comes, so the last name, empty) */
+		memcpy(buffer, screens_halo2_parse_last.map_name, sizeof(screens_halo2_parse_last.map_name));
+		return TRUE;
+	case UI_TEXT_TOKEN_VARIANT_NAME_HALO2:
+		/* K parse_variant (@retail 0x22d503): the session's variant's name */
+		if (network_halo2_lobby_get_variant_name(name))
+			memcpy(screens_halo2_parse_last.variant_name, name, sizeof(name));
+		memcpy(buffer, screens_halo2_parse_last.variant_name, sizeof(screens_halo2_parse_last.variant_name));
+		return TRUE;
+	case UI_TEXT_TOKEN_PARTY_LEADER_HALO2:
+		/* K parse_leader (@retail 0x22d82f) */
+		if (network_halo2_lobby_get_leader_name(name))
+			memcpy(screens_halo2_parse_last.leader_name, name, sizeof(name));
+		memcpy(buffer, screens_halo2_parse_last.leader_name, sizeof(screens_halo2_parse_last.leader_name));
+		return TRUE;
+	case UI_TEXT_TOKEN_MULTIPLAYER_PROTOCOL_HALO2:
+		/* K parse_active_multiplayer_protocol (@retail 0x22d93b): the
+		lobby's mode; (ours) a party is always System Link's custom game */
+		if (network_halo2_lobby_menu_state() != _network_halo2_session_menu_none)
+			screens_halo2_parse_last.protocol_name_id = UI_TEXT_PROTOCOL_SYSTEM_LINK_CUSTOM_GAME_HALO2;
+		screens_halo2_ui_string(screens_halo2_parse_last.protocol_name_id, buffer);
+		return TRUE;
+	case UI_TEXT_TOKEN_GAME_PLAYER_COUNT_HALO2:
+		/* K parse_game_player_count (@retail 0x22dad1): the party's players
+		(ours: no match count apart from it), up to 16; none keeps the last */
+		count = network_halo2_lobby_player_count();
+		if (count > UI_SHOWN_PLAYER_LIMIT_HALO2)
+			count = UI_SHOWN_PLAYER_LIMIT_HALO2;
+		if (count > 0)
+			screens_halo2_parse_last.player_count = count;
+		screens_halo2_ui_string(numbers[screens_halo2_parse_last.player_count], buffer);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /* K parse_text_substitutions (user_interface_text_parser.cpp @retail
 0x22d2ee): the tokens in the private use range replaced by their text in
-place; (ours) only the build number's (K _text_token_build_number, which
-expands to nothing) so far, the others are left for the font to draw */
+place, within the text's room; (ours) the map name, variant name, build
+number, party leader, protocol and player count so far, the others are
+left for the font to draw */
 static void screens_halo2_parse_text_substitutions(
 	unsigned short *string)
 {
-	unsigned short *read = string;
-	unsigned short *write = string;
+	unsigned short source[UI_TEXT_HALO2_CAPACITY];
+	unsigned short replacement[UI_TEXT_HALO2_CAPACITY];
+	long read, write = 0;
 
-	for (; *read; read++)
+	for (read = 0; read < UI_TEXT_HALO2_CAPACITY - 1 && string[read]; read++)
+		source[read] = string[read];
+	source[read] = 0;
+	for (read = 0; source[read] && write < UI_TEXT_HALO2_CAPACITY - 1; read++)
 	{
-		if (*read == UI_TEXT_TOKEN_BUILD_NUMBER_HALO2)
+		long i;
+
+		if (!screens_halo2_parse_token(source[read], replacement))
+		{
+			string[write++] = source[read];
 			continue;
-		*write++ = *read;
+		}
+		for (i = 0; replacement[i] && write < UI_TEXT_HALO2_CAPACITY - 1; i++)
+			string[write++] = replacement[i];
 	}
-	*write = 0;
+	string[write] = 0;
 }
 
 /* (ours) K unicode_string_upper, for the Basic Latin and Latin-1 letters */

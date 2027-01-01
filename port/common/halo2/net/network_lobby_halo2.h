@@ -127,5 +127,13 @@ int32_t network_halo2_lobby_player_count(void);
 int network_halo2_lobby_get_player(int32_t index, uint16_t *name, int32_t *team, int *is_local);
 /* K session_party_machine_count: the machines in the party, this one with them */
 int32_t network_halo2_lobby_machine_count(void);
+/* K session_party_get_leader's first player's name (the leader machine's
+first player, as K parse_leader shows it); false with no party */
+int network_halo2_lobby_get_leader_name(uint16_t *name);
+/* the session's game variant's name (K get_game_variant()->name, as K
+parse_variant shows it); false with no party. (Ours: the lobby's first
+game is Slayer with an empty name until the defaults come, K
+session_lobby_restore_custom_game) */
+int network_halo2_lobby_get_variant_name(uint16_t *name);
 
 #endif
