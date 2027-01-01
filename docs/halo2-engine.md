@@ -78,3 +78,8 @@ MCC's maps (cache version 13) come next. They'll be read into the same window, w
 `port/common/halo2/definitions/` holds the records of Halo 2's tags as the Xbox lays them out: the globals, scenario, object, item, unit, biped, creature and weapon tags, the physics model, and the collision BSP. They keep Kirk's layouts and checks, with `XPTR` pointers, so the engine reads them in place through `tag_get`. Blocks are read with bounds checks against tag memory. The folder's README says where each record comes from and how to test just this piece.
 
 The test, `tools/test_halo2_definitions.py` (with `HALO_H2_XBOX_MAPS`), reads every tag of these groups on the twelve shipped multiplayer maps. It checks their sizes, that every block and pointer stays in tag memory, and fields that have to agree.
+## Physics (kind 2)
+
+`port/common/halo2/physics/` is the seam between Halo 2's game code and Rukus. It answers what Bungie's code asks of its physics library: a world per structure BSP with the level as one fixed body, the game's collision filter, bodies from a physics model, queries, phantoms and joints. It's written from the game side of Kirk's decomp only (K/src/physics/ and the files that call the `physlib_*` functions). Its README says what it covers and what's still to come.
+
+The test, `tools/test_halo2_physics.py`, builds the seam with Rukus alone. With `HALO_H2_XBOX_MAPS`, it also casts rays against shipped levels' collision BSPs and checks them against a plain polygon test.

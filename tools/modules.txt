@@ -97,6 +97,10 @@ port/common/content/host/xiso.c                                     content     
 port/common/halo2/definitions/definitions_halo2.c                   halo2/definitions game
 
 # port/common/input/game
+port/common/halo2/physics/physics_halo2_bodies.cpp                  halo2/physics     halo2-jolt
+port/common/halo2/physics/physics_halo2_joints.cpp                  halo2/physics     halo2-jolt
+port/common/halo2/physics/physics_halo2_queries.cpp                 halo2/physics     halo2-jolt
+port/common/halo2/physics/physics_halo2_world.cpp                   halo2/physics     halo2-jolt
 port/common/input/game/touch_game.c                                 input             port-game
 
 # port/common/input/host
