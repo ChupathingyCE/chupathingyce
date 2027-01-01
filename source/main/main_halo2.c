@@ -1232,6 +1232,7 @@ boolean main_halo2_run_from_environment(
 			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
 		if (tick == 1 && getenv("HALO_H2_ENGINE_TARGET"))
 			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
+		vehicle_halo2_seat_test_update(main_halo2_log);
 		main_halo2_game_tick();
 		if (networked)
 		{
@@ -1298,6 +1299,7 @@ boolean main_halo2_run_from_environment(
 	players_halo2_describe("end", main_halo2_log);
 	weapons_halo2_describe("end", main_halo2_log);
 	vehicles_halo2_describe("end", main_halo2_log);
+	vehicle_halo2_describe_riders("end", main_halo2_log);
 	weapons_halo2_describe_test_target("end", main_halo2_log);
 	game_engine_items_halo2_stop();
 	players_halo2_input_close();

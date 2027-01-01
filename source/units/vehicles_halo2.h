@@ -134,6 +134,18 @@ boolean vehicle_halo2_update(long vehicle_index);
 vehicle has fixed motion */
 boolean vehicle_halo2_has_fixed_motion(long vehicle_index);
 
+/* ---------- prototypes/VEHICLE_SEATS_HALO2.C */
+
+/* K vehicle_update_driver_and_gunner (unit_object_type.cpp @retail 0xcc810) */
+void vehicle_halo2_update_driver_and_gunner(long vehicle_index);
+/* K player_interaction_consider_vehicle and the seat's entry: TRUE once the
+player's unit is seated */
+boolean vehicle_halo2_player_enter(long player_index);
+/* (ours, the headless seat test: HALO_H2_ENGINE_SEAT_TEST) */
+void vehicle_halo2_seat_test_update(void (*print)(char const *format, ...));
+/* (ours, for the headless log) the seated units */
+void vehicle_halo2_describe_riders(char const *when, void (*print)(char const *format, ...));
+
 /* (ours, for the headless log and tests) "vehicles: N (R resting, B with
 bodies)", then each vehicle's line */
 void vehicles_halo2_describe(char const *when, void (*print)(char const *format, ...));
