@@ -304,6 +304,32 @@ static void interface_quads_halo2_draw_corners(
 	interface_quads_halo2_globals.quads_drawn++;
 }
 
+/* the screen transform (K _vertex_constant_screen_transform's five rows,
+as K immediate_draw_begin_screen @retail 0x1eb00 sets them): from pixels
+to the view, and the texture coordinates' scale; the interface quads' and
+the HUD widgets' programs read it */
+void interface_quads_halo2_set_screen_transform(
+	void)
+{
+	real transform[20];
+	real width = (real)interface_quads_halo2_globals.width;
+	real height = (real)interface_quads_halo2_globals.height;
+	real inverse_x = 1.0f / width;
+	real inverse_y = 1.0f / height;
+
+	memset(transform, 0, sizeof(transform));
+	transform[0] = inverse_x * 2.0f;
+	transform[3] = -(inverse_x + 1.0f);
+	transform[5] = inverse_y * -2.0f;
+	transform[7] = inverse_y + 1.0f;
+	transform[11] = 0.5f;
+	transform[15] = 1.0f;
+	transform[16] = 1.0f;
+	transform[17] = 1.0f;
+	transform[19] = 1.0f;
+	D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_SCREEN_TRANSFORM, transform, 5);
+}
+
 /* K interface_quad_set_material (@retail 0x35b90), as text_draw_characters
 asks for it: one bitmap (a linear one takes texture coordinates in pixels),
 alpha blending, the first stage tinted by tint (red, green, blue, or white) */
@@ -313,12 +339,7 @@ static void interface_quads_halo2_set_material(
 {
 	static real const white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	D3DPIXELSHADERDEF program;
-	real transform[20];
 	real constants[24];
-	real width = (real)interface_quads_halo2_globals.width;
-	real height = (real)interface_quads_halo2_globals.height;
-	real inverse_x = 1.0f / width;
-	real inverse_y = 1.0f / height;
 	real colors[3][4];
 	long i;
 
@@ -340,17 +361,7 @@ static void interface_quads_halo2_set_material(
 		D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
 	}
 	D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
-	/* from pixels to the view (no offset), and the texture coordinates' scale */
-	memset(transform, 0, sizeof(transform));
-	transform[0] = inverse_x * 2.0f;
-	transform[3] = -(inverse_x + 1.0f);
-	transform[5] = inverse_y * -2.0f;
-	transform[7] = inverse_y + 1.0f;
-	transform[11] = 0.5f;
-	transform[15] = 1.0f;
-	transform[16] = 1.0f;
-	transform[17] = 1.0f;
-	transform[19] = 1.0f;
+	interface_quads_halo2_set_screen_transform();
 	/* the stages' weights (no flags: 0 and 1 each), the shader scales 1 */
 	memset(constants, 0, sizeof(constants));
 	constants[5] = 1.0f;
@@ -358,7 +369,6 @@ static void interface_quads_halo2_set_material(
 	constants[9] = 1.0f;
 	constants[16] = 1.0f;
 	constants[17] = 1.0f;
-	D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_SCREEN_TRANSFORM, transform, 5);
 	D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_INTERFACE_QUAD, constants, 6);
 	D3DDevice_SetTexture(0, texture);
 	for (i = 1; i < 4; i++)

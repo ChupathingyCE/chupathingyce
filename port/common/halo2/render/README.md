@@ -12,6 +12,8 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `geometry_cache_halo2.c` | a section's block read from the map and linked | K/src/rendering/geometry_fixups.cpp (fixup_group_apply @0x223c70), geometry_cache_memory.cpp, geometry_cache_blocks.cpp |
 | `bitmaps_halo2.c` | a bitmap's pixels read, and the device's texture header built over them | K/src/rendering/texture_cache_bitmaps.cpp, texture_creation.cpp, bitmap_layout.cpp |
 | `shaders_halo2.c` | a material's pass for a stage, its fixed values and textures, and the vertex program with its streams | K/src/rendering/render_device.cpp, shader_pass_parameters.cpp, render_filters_and_visibility.cpp |
+| `shader_animations_halo2.c` | the material's animated pixel colors, vertex values and render states for a pass, each curve driven by the time or by a value the drawing context reads by name (`shader_animations_halo2.h`; `shaders_halo2_input_context_set` sets the context) | K/src/rendering/shader_pass_parameters.cpp (shader_pass_apply_animations, shader_function_evaluate, shader_load_animated_pixel_colors, shader_load_animated_vertex_values, shader_apply_animated_render_states) |
+| `tag_functions_halo2.c` | the tag functions: a curve's fraction, its value between its bounds, its color (with `curve_tables_halo2.inc`, the periodic and transition curves) | K/src/maps/tag_function.cpp, K/src/base/math/curve_tables.cpp |
 | `vertex_layouts_halo2.inc` | the stream layout table | K/src/rendering/render_device.cpp g_vertex_stream_descriptor_table |
 | `structure_render_halo2.c` | the structure's clusters drawn (those the camera's query found), then their instances, each placed by its transform with its lightmap page or baked vertex colors | K/src/rendering/render_queue.cpp (visible_part_draw_record), render_device.cpp (visible_entry_set_transform), visibility_query.cpp (visibility_submit_instances) |
 | `visibility_halo2.c` | the camera's cluster and the clusters it sees through the portals | K/src/rendering/visibility_query.cpp, K/src/cameras/camera_observer_motion.cpp, K/src/base/math/polygon2d_geometry.cpp, polygon_clip_and_projection.cpp |
@@ -34,6 +36,7 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 ## What isn't done yet
 
 - The lightmaps. They are palette bitmaps on stage 3.
+- The textures' animations (frames, scales, offsets, rotation), the texture transforms a vertex value asks for, and the animated sampler states. Objects give their passes no context yet, so their named curves read 0; the time the curves read is the UI's clock until the frame keeps one.
 - The passes after the lightmap stage.
 - The view volumes a portal search builds (K frustum_build_from_camera), so a found cluster's parts aren't tested against them, and the machines' doors.
 - Objects' light: the rays don't meet objects yet (K's lightmap-model hits, light transfer), no sky sample for flying objects, no scripted light or baked records, and an object keeps its first sample (K samples again as it moves). Their animation, variants and baked vertex colors, and the transparent stage.

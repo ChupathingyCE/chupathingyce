@@ -884,13 +884,14 @@ def game_binary() -> Path:
     return ROOT / "build" / ("macos" if sys.platform == "darwin" else "linux") / "chupathingy"
 
 
-def run_main_menu(tmp_path: Path, frames: int, log_frame: int, menu_input: str = "") -> str:
+def run_main_menu(tmp_path: Path, frames: int, log_frame: int, menu_input: str = "", map_name: str = "mainmenu",
+                  extra: dict = None) -> str:
     maps = os.environ.get("HALO_H2_XBOX_MAPS")
     if not maps:
         pytest.skip("HALO_H2_XBOX_MAPS is not set (a folder of Halo 2 Xbox maps)")
     folder = Path(maps).expanduser()
-    if not (folder / "mainmenu.map").exists():
-        pytest.skip("no mainmenu.map")
+    if not (folder / f"{map_name}.map").exists():
+        pytest.skip(f"no {map_name}.map")
     if not game_binary().exists():
         pytest.skip("no built game")
     home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
@@ -908,9 +909,10 @@ def run_main_menu(tmp_path: Path, frames: int, log_frame: int, menu_input: str =
            "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false", "HALO_NET_LIST_GAMES": "false",
            "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "", "HALO_NET_MAPS_URL": "",
            "HALO_NET_ALLOW_UPNP": "false", "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9", "HALO_NO_AUDIO": "1",
-           "HALO_WINDOW_SIZE": "960x540", "HALO_EXIT_AFTER": "600", "HALO_H2_ENGINE": "mainmenu",
+           "HALO_WINDOW_SIZE": "960x540", "HALO_EXIT_AFTER": "600", "HALO_H2_ENGINE": map_name,
            "HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_FRAMES": str(frames), "HALO_H2_ENGINE_SHOT_FRAME": "-1",
            "HALO_H2_ENGINE_MENU_LOG": str(log_frame), "HALO_H2_ENGINE_MENU_INPUT": menu_input}
+    env.update(extra or {})
     result = subprocess.run([str(game_binary())], env=env, capture_output=True, text=True, timeout=300)
     output = result.stdout + result.stderr
     if "nothing to draw with" in output:
@@ -940,3 +942,17 @@ def test_back_closes_the_profile_screen(tmp_path):
     output = run_main_menu(tmp_path, 110, 100, "20:start,50:b")
     assert "menu press 1 at frame 50: taken" in output
     assert "menus at frame 100: screen 9, submenu -1" in output
+
+
+# On Lockout, once the player has spawned, every HUD widget drawn goes
+# through its own shader's widget pass (the meters' fill and the colors come
+# from the pass's animated values), none through the stand-in quad.
+
+
+def test_hud_widgets_draw_through_their_shaders(tmp_path):
+    output = run_main_menu(tmp_path, 40, 30, map_name="lockout", extra={"HALO_H2_ENGINE_TICKS_FIRST": "60"})
+    match = re.search(r"hud at frame 30: (\d+) widgets drawn, bitmaps (\d+) through their shaders and (\d+) through "
+                      r"the stand-in quad", output)
+    assert match, output[-3000:]
+    shaded, unshaded = int(match.group(2)), int(match.group(3))
+    assert shaded > 0 and unshaded == 0
