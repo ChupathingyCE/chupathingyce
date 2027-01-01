@@ -296,6 +296,13 @@ static long structure_render_halo2_instance_lightmap(
 				light->directions = &list[0];
 				light->directions_offset = first_vertex * 4;
 			}
+			/* (MCC's: the colors four bytes a vertex as the Xbox's
+			_vertex_layout_color, the directions real3, 12) */
+			if (halo2_mcc_loaded())
+			{
+				light->colors_offset = first_vertex * list[1].stride;
+				light->directions_offset = first_vertex * list[0].stride;
+			}
 		}
 	}
 	entry = (struct lightmap_bitmap_entry_halo2 const *)xbox_pointer(lighting->instance_bitmaps) + instance_index;
@@ -384,7 +391,8 @@ static boolean structure_render_halo2_part_passes(
 			the level's are identity) */
 			rasterizer_halo2_compression_set(NULL, 0);
 			if (!shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index,
-				(long)info->vertex_kind, geometry))
+				(long)info->vertex_kind, geometry, (light ? light : &no_light)->colors, (light ? light : &no_light)->colors_offset,
+				(light ? light : &no_light)->directions, (light ? light : &no_light)->directions_offset))
 				continue;
 		}
 		else if (!variant || variant->vertex_shader_tag == NONE ||

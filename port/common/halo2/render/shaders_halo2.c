@@ -128,6 +128,7 @@ static boolean shaders_halo2_debug_pass(
 }
 
 static boolean shaders_halo2_first_sight(unsigned long key);
+static void shaders_halo2_input_vector(struct material_shader_halo2 const *shader, long key, float *out);
 
 /* ---------- (ours) MCC's maps: what the Xbox engine has no data for
 
@@ -172,6 +173,12 @@ enum
 	SHADER_MCC_HALO2_SOURCE_LIGHTMAP,
 	SHADER_MCC_HALO2_SOURCE_SCREEN,
 	SHADER_MCC_HALO2_SOURCE_BUMP,
+	/* (a lightmap stage of an object's dynamic-light variant: nothing
+	sampled, the light from the lighting record, see below) */
+	SHADER_MCC_HALO2_SOURCE_DYNAMIC,
+	/* (a lightmap stage of an instance's vertex-color variant: the baked
+	color from the instance's color stream, see below) */
+	SHADER_MCC_HALO2_SOURCE_VERTEX_COLOR,
 	/* the registers our program reads its streams in */
 	SHADER_MCC_HALO2_REGISTER_POSITION = 0,
 	SHADER_MCC_HALO2_REGISTER_TEXCOORD = 1,
@@ -180,8 +187,14 @@ enum
 	SHADER_MCC_HALO2_REGISTER_BINORMAL = 4,
 	SHADER_MCC_HALO2_REGISTER_TANGENT = 5,
 	SHADER_MCC_HALO2_REGISTER_INCIDENT = 6,
+	SHADER_MCC_HALO2_REGISTER_COLOR = 7,
 	SHADER_MCC_HALO2_TAG = -2,
 	SHADER_MCC_HALO2_COMPRESSED = 0x10,
+	/* (ours) the rows our dynamic-light program reads: the primary and
+	secondary directions toward the light (rows no pass or view writes:
+	the view's are -96..-85, the fog's -84..-79, the pass's -78..-63, the
+	nodes' from -46) */
+	SHADER_MCC_HALO2_CONSTANT_LIGHT = -62,
 };
 
 /* a variant of the pass's block: MCC's are 0x184 bytes, the Xbox's to
@@ -191,7 +204,22 @@ static struct shader_pass_variant_halo2 const *shaders_halo2_variant(
 	long variant_index)
 {
 	if (halo2_mcc_loaded())
-		return tag_block_halo2_element(&contents->variants, variant_index, SHADER_MCC_HALO2_VARIANT_SIZE);
+	{
+		struct shader_pass_variant_halo2 const *variant = tag_block_halo2_element(&contents->variants, variant_index,
+			SHADER_MCC_HALO2_VARIANT_SIZE);
+
+		/* (ours) MCC's dynamic-light variant (an object's, 2) and
+		vertex-color variant (an instance's, 1) have no texture bindings:
+		their stages live in MCC's bytecode. So they draw with the bitmap
+		variant's bindings and values, the lightmap stage lit by our
+		program instead: from the lighting record
+		(SHADER_MCC_HALO2_SOURCE_DYNAMIC), or the instance's baked colors
+		(SHADER_MCC_HALO2_SOURCE_VERTEX_COLOR) */
+		if (variant && (variant_index == _lightmap_kind_halo2_object || variant_index == _lightmap_kind_halo2_vertex_colors) &&
+			!SHADER_RANGE_HALO2_COUNT(variant->texture_range))
+			variant = tag_block_halo2_element(&contents->variants, _lightmap_kind_halo2_bitmap, SHADER_MCC_HALO2_VARIANT_SIZE);
+		return variant;
+	}
 	return TAG_BLOCK_HALO2_GET(&contents->variants, variant_index, struct shader_pass_variant_halo2);
 }
 
@@ -208,6 +236,7 @@ static boolean shaders_mcc_halo2_layout(
 		SHADER_MCC_HALO2_REGISTER_TANGENT, 0x32, 0, 0 };
 	static signed char const lightmap[] = { SHADER_MCC_HALO2_REGISTER_LIGHTMAP, 0x22, 0, 0 };
 	static signed char const incident[] = { SHADER_MCC_HALO2_REGISTER_INCIDENT, 0x32, 0, 0 };
+	static signed char const color[] = { SHADER_MCC_HALO2_REGISTER_COLOR, 0x40, 0, 0 };
 
 	switch (layout)
 	{
@@ -216,7 +245,8 @@ static boolean shaders_mcc_halo2_layout(
 	case 23: *elements = texcoord; return TRUE; /* real2 texcoord */
 	case 25: *elements = frame; return TRUE; /* real3 normal, binormal, tangent */
 	case 29: *elements = lightmap; return TRUE; /* real2 lightmap texcoord */
-	case 47: *elements = incident; return TRUE; /* real3 incident direction */
+	case 46: *elements = color; return TRUE; /* D3DCOLOR (K _vertex_layout_color: an instance's baked color) */
+	case 47: *elements = incident; return TRUE; /* real3 incident direction (an instance's: its baked direction) */
 	default: return FALSE;
 	}
 }
@@ -262,6 +292,7 @@ static void shaders_mcc_halo2_instruction(
 static void shaders_mcc_halo2_sources(
 	struct shader_pass_contents_halo2 const *contents,
 	struct shader_pass_variant_halo2 const *variant,
+	long variant_index,
 	unsigned char sources[4])
 {
 	long index;
@@ -314,6 +345,16 @@ static void shaders_mcc_halo2_sources(
 			if (sources[index] == SHADER_MCC_HALO2_SOURCE_TEXCOORD)
 				sources[index] = SHADER_MCC_HALO2_SOURCE_NONE;
 		}
+	}	/* (ours) the dynamic-light variant: the lightmap stage is lit by the
+	lighting record (shaders_halo2_variant) */
+	if (variant_index == _lightmap_kind_halo2_object || variant_index == _lightmap_kind_halo2_vertex_colors)
+	{
+		for (index = 0; index < 4; index++)
+		{
+			if (sources[index] == SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
+				sources[index] = variant_index == _lightmap_kind_halo2_object ? SHADER_MCC_HALO2_SOURCE_DYNAMIC :
+					SHADER_MCC_HALO2_SOURCE_VERTEX_COLOR;
+		}
 	}
 }
 
@@ -330,14 +371,14 @@ static DWORD shaders_mcc_halo2_handle(
 	static struct shader_mcc_halo2_operand const r8 = { 1, 8, MCC_XYZW };
 	struct shader_mcc_halo2_operand constant_xy = { 3, 0, MCC_XYYY }, constant_zw = { 3, 0, MCC_ZWWW };
 	struct shader_mcc_halo2_operand constant = { 3, 0, MCC_XYZW }, input = { 2, 0, MCC_XYZW };
-	long key = sources[0] | (sources[1] << 2) | (sources[2] << 4) | (sources[3] << 6) | (vertex_kind << 8);
+	long key = sources[0] | (sources[1] << 3) | (sources[2] << 6) | (sources[3] << 9) | (vertex_kind << 12);
 	/* (a model's section: SHADER_MCC_HALO2_COMPRESSED in the kind, its
 	position and coordinates out of the compression rows; the level's
 	programs keep their position's instructions exactly, so the depth pass
 	and the equal-depth passes after it meet) */
 	boolean compressed = (vertex_kind & SHADER_MCC_HALO2_COMPRESSED) != 0;
 	DWORD declaration[VERTEX_DECLARATION_HALO2_MAXIMUM];
-	DWORD function[1 + 4 * 40];
+	DWORD function[1 + 4 * 64];
 	DWORD *at = function + 1;
 	struct vertex_shader_cache_entry_halo2 *cached;
 	DWORD handle = 0;
@@ -454,6 +495,20 @@ static DWORD shaders_mcc_halo2_handle(
 			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, r3, none, none, 0, 0, 0, 7, 0, 0xF, 9 + index, FALSE);
 			at += 4;
 		}
+		else if (sources[index] == SHADER_MCC_HALO2_SOURCE_VERTEX_COLOR)
+		{
+			/* (the instance's baked color into oD0; none: black) */
+			boolean has_color = FALSE;
+
+			for (stream = 0; stream < stream_count; stream++)
+				has_color |= formats[stream] == 46;
+			if (has_color)
+				shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, input, none, none, SHADER_MCC_HALO2_REGISTER_COLOR, 0, 0, 7, 0,
+					0xF, 3, FALSE);
+			else
+				shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, constant, none, none, 0, -91, 0, 7, 0, 0xF, 3, FALSE);
+			at += 4;
+		}
 		else if (sources[index] == SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
 		{
 			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, input, none, none, SHADER_MCC_HALO2_REGISTER_LIGHTMAP, 0, 0, 7, 0,
@@ -467,7 +522,7 @@ static DWORD shaders_mcc_halo2_handle(
 	Its length is the light's directionality, so nothing is normalized:
 	N.L - L.z by the pixel program is the Xbox's directionality *
 	(N.L - L.z) for a unit L. Without the stream, (0.5, 0.5, 0.5): no bump */
-	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4))
+	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4) && !memchr(sources, SHADER_MCC_HALO2_SOURCE_DYNAMIC, 4))
 	{
 		struct shader_mcc_halo2_operand incident = { 2, 0, MCC_XYZW }, axis = { 2, 0, MCC_XYZW };
 		struct shader_mcc_halo2_operand const r5 = { 1, 5, MCC_XYZW };
@@ -498,6 +553,51 @@ static DWORD shaders_mcc_halo2_handle(
 		}
 		else
 			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, half, none, none, 0, -91, 0, 7, 0, 0xE, 4, FALSE);
+		at += 4;
+	}
+	/* (ours) the dynamic light: the directions toward the primary and
+	secondary lights (SHADER_MCC_HALO2_CONSTANT_LIGHT, world space) in the
+	vertex's frame (tangent, binormal, normal; a vertex that follows one
+	node turned by its rows first), packed into oD0 and oD1 as x * 0.5 +
+	0.5 for the pixel program */
+	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_DYNAMIC, 4))
+	{
+		static struct shader_mcc_halo2_operand const r4 = { 1, 4, MCC_XYZW }, r7 = { 1, 7, MCC_XYZW };
+		static struct shader_mcc_halo2_operand const r10 = { 1, 10, MCC_XYZW };
+		static unsigned char const axes[3] = { SHADER_MCC_HALO2_REGISTER_TANGENT, SHADER_MCC_HALO2_REGISTER_BINORMAL,
+			SHADER_MCC_HALO2_REGISTER_NORMAL };
+		struct shader_mcc_halo2_operand axis = { 2, 0, MCC_XYZW };
+		struct shader_mcc_halo2_operand half = { 3, 0, MCC_WWWW };
+		long row;
+
+		for (index = 0; index < 3; index++)
+		{
+			/* r4 = the axis in the world */
+			if (vertex_kind == _vertex_kind_halo2_follows_one_node)
+			{
+				for (row = 0; row < 3; row++)
+				{
+					shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, axis, constant, none, axes[index], VERTEX_CONSTANT_HALO2_NODES + row,
+						8 >> row, 4, 0, 0, 0, FALSE);
+					at += 4;
+				}
+			}
+			else
+			{
+				shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, axis, none, none, axes[index], 0, 0xE, 4, 0, 0, 0, FALSE);
+				at += 4;
+			}
+			/* r7's and r10's component: the axis . each light's direction */
+			shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, r4, constant, none, 0, SHADER_MCC_HALO2_CONSTANT_LIGHT, 8 >> index, 7, 0,
+				0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, r4, constant, none, 0, SHADER_MCC_HALO2_CONSTANT_LIGHT + 1, 8 >> index, 10,
+				0, 0, 0, FALSE);
+			at += 4;
+		}
+		shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r7, half, half, 0, -91, 0, 7, 0, 0xE, 3, FALSE);
+		at += 4;
+		shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r10, half, half, 0, -91, 0, 7, 0, 0xE, 4, FALSE);
 		at += 4;
 	}
 	/* the screen conversion the Xbox's programs end with: oPos.xyz =
@@ -539,10 +639,13 @@ and 15: not drawn on MCC's maps yet).
   program). No specular, environment or self-illumination term yet */
 static boolean shaders_mcc_halo2_pixel_program(
 	unsigned char const sources[4],
+	unsigned long const light_colors[3],
 	D3DPIXELSHADERDEF *program)
 {
 	long first = NONE;
 	long lightmap = NONE;
+	long dynamic = NONE;
+	long vertex_color = NONE;
 	long bump = NONE;
 	long stages = 0;
 	long index;
@@ -555,6 +658,16 @@ static boolean shaders_mcc_halo2_pixel_program(
 	{
 		if (sources[index] == SHADER_MCC_HALO2_SOURCE_NONE)
 			continue;
+		if (sources[index] == SHADER_MCC_HALO2_SOURCE_DYNAMIC)
+		{
+			dynamic = index;
+			continue;
+		}
+		if (sources[index] == SHADER_MCC_HALO2_SOURCE_VERTEX_COLOR)
+		{
+			vertex_color = index;
+			continue;
+		}
 		program->PSTextureModes |= 1UL << (5 * index); /* project2d */
 		if (sources[index] == SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
 			lightmap = index;
@@ -606,9 +719,48 @@ static boolean shaders_mcc_halo2_pixel_program(
 			stages++;
 		}
 	}
-	if (lightmap != NONE)
+	if (dynamic != NONE)
 	{
-		unsigned long light = 8 + (unsigned long)lightmap;
+		/* (ours) the dynamic light: ambient + primary color * max(N.Lp, 0) +
+		secondary color * max(N.Ls, 0), N the bump map's normal (else the
+		frame's normal, c0 = (0.5, 0.5, 1)), Lp and Ls from oD0 and oD1;
+		the colors are the lighting record's (light_colors: boosted
+		ambient, primary, secondary), each stage's own constants */
+		unsigned long normal = bump != NONE ? 8 + (unsigned long)bump : 0x01;
+
+		if (bump == NONE)
+			program->PSConstant0[stages] = 0xFF8080FFUL;
+		/* r1 = expand(N) . expand(v0); v0 = expand(N) . expand(v1) */
+		program->PSRGBInputs[stages] = ((0x40 | normal) << 24) | (0x44UL << 16) | ((0x40 | normal) << 8) | 0x45UL;
+		program->PSRGBOutputs[stages] = (0x3UL << 12) | 0xD4;
+		stages++;
+		/* r1 = max(r1, 0) * primary + max(v0, 0) * secondary */
+		program->PSConstant0[stages] = light_colors[1];
+		program->PSConstant1[stages] = light_colors[2];
+		program->PSRGBInputs[stages] = (0x0DUL << 24) | (0x01UL << 16) | (0x04UL << 8) | 0x02UL;
+		program->PSRGBOutputs[stages] = 0xD00;
+		stages++;
+		/* r1 = r1 + ambient */
+		program->PSConstant0[stages] = light_colors[0];
+		program->PSRGBInputs[stages] = (0x0DUL << 24) | (0x20UL << 16) | (0x01UL << 8) | 0x20UL;
+		program->PSRGBOutputs[stages] = 0xD00;
+		stages++;
+		if (first == NONE)
+		{
+			program->PSRGBInputs[stages] = (0x0DUL << 24) | (0x20UL << 16);
+			program->PSAlphaInputs[stages] = (0x20UL << 24) | (0x30UL << 16);
+			program->PSAlphaOutputs[stages] = 0xC0;
+		}
+		else
+			program->PSRGBInputs[stages] = (0x0CUL << 24) | (0x0DUL << 16);
+		/* (times two, as the Xbox's dynamic passes) */
+		program->PSRGBOutputs[stages] = 0xC0 | (0x10UL << 12);
+		stages++;
+	}
+	if (lightmap != NONE || vertex_color != NONE)
+	{
+		/* (the lightmap's texel, or an instance's baked color in v0) */
+		unsigned long light = lightmap != NONE ? 8 + (unsigned long)lightmap : 0x04;
 
 		if (bump != NONE)
 		{
@@ -1242,9 +1394,15 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 	long pass_index,
 	long variant_index,
 	long vertex_kind,
-	struct draw_geometry_halo2 const *geometry)
+	struct draw_geometry_halo2 const *geometry,
+	struct geometry_stream_halo2 const *colors,
+	long colors_offset,
+	struct geometry_stream_halo2 const *directions,
+	long directions_offset)
 {
 	struct shader_pass_contents_halo2 const *contents;
+	struct geometry_stream_halo2 const *list[VERTEX_STREAMS_HALO2_MAXIMUM];
+	long offsets[VERTEX_STREAMS_HALO2_MAXIMUM];
 	struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(shader_tag_index, 0, stage, pass_index,
 		variant_index, &contents);
 	struct geometry_stream_halo2 const *streams;
@@ -1254,16 +1412,33 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 	long index;
 	DWORD handle;
 
-	if (!variant || !contents || stream_count <= 0 || stream_count > VERTEX_STREAMS_HALO2_MAXIMUM || !geometry->streams)
+	if (!variant || !contents || stream_count <= 0 || stream_count > VERTEX_STREAMS_HALO2_MAXIMUM - 2 || !geometry->streams)
 		return FALSE;
 	streams = xbox_pointer(geometry->streams);
 	for (index = 0; index < stream_count; index++)
 	{
 		if (!streams[index].buffer)
 			return FALSE;
+		list[index] = &streams[index];
+		offsets[index] = streams[index].offset;
 		formats[index] = streams[index].format;
 	}
-	shaders_mcc_halo2_sources(contents, variant, sources);
+	/* an instance's baked light (K visible_part_draw_record's extra
+	streams): its colors, and its directions as the incident direction
+	where the section has none of its own */
+	if (colors && colors->buffer)
+	{
+		list[stream_count] = colors;
+		offsets[stream_count] = colors_offset;
+		formats[stream_count++] = colors->format;
+	}
+	if (directions && directions->buffer && !memchr(formats, 47, (size_t)stream_count))
+	{
+		list[stream_count] = directions;
+		offsets[stream_count] = directions_offset;
+		formats[stream_count++] = directions->format;
+	}
+	shaders_mcc_halo2_sources(contents, variant, variant_index, sources);
 	/* (debug) HALO_H2_ENGINE_DEBUG 32768: each geometry's streams, once */
 	if ((shaders_halo2_debug() & 32768) && shaders_halo2_first_sight(0x47000000UL ^ (unsigned long)(size_t)geometry))
 	{
@@ -1283,15 +1458,25 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 		return FALSE;
 	}
 	D3DDevice_SetVertexShader(handle);
+	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_DYNAMIC, 4))
+	{
+		/* (ours) the dynamic light's directions toward the lights: K's
+		primary and secondary vectors (the record keeps them that way) */
+		float directions[2][4] = { { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+
+		shaders_halo2_input_vector(tag_get(SHADER_TAG_HALO2, shader_tag_index), _shader_vector_halo2_primary_direction, directions[0]);
+		shaders_halo2_input_vector(tag_get(SHADER_TAG_HALO2, shader_tag_index), _shader_vector_halo2_secondary_direction, directions[1]);
+		D3DDevice_SetVertexShaderConstant(SHADER_MCC_HALO2_CONSTANT_LIGHT, directions, 2);
+	}
 	for (index = 0; index < stream_count; index++)
 	{
-		struct fixup_trailer_halo2 const *trailer = xbox_pointer(streams[index].buffer);
+		struct fixup_trailer_halo2 const *trailer = xbox_pointer(list[index]->buffer);
 		D3DVertexBuffer *header = &shaders_halo2_globals.streams[index];
 
 		header->Common = trailer->common;
-		header->Data = trailer->physical_address + (unsigned long)streams[index].offset;
+		header->Data = trailer->physical_address + (unsigned long)offsets[index];
 		header->Lock = 0;
-		D3DDevice_SetStreamSource((UINT)index, header, streams[index].stride);
+		D3DDevice_SetStreamSource((UINT)index, header, list[index]->stride);
 	}
 	return TRUE;
 }
@@ -2131,7 +2316,7 @@ boolean shaders_halo2_pass_apply(
 	{
 		unsigned char sources[4];
 
-		shaders_mcc_halo2_sources(contents, variant, sources);
+		shaders_mcc_halo2_sources(contents, variant, variant_index, sources);
 		/* (a slot the material leaves empty: nothing to sample) */
 		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
 		{
@@ -2169,8 +2354,26 @@ boolean shaders_halo2_pass_apply(
 		if ((shaders_halo2_debug() & 8) && shaders_halo2_first_sight(0x4E000000UL ^ (unsigned long)pass->pass_tag))
 			shaders_halo2_refused("mcc: pass %08lx stage %ld sources %d %d %d %d", (unsigned long)pass->pass_tag, stage,
 				sources[0], sources[1], sources[2], sources[3]);
-		if (!shaders_mcc_halo2_pixel_program(sources, &program))
-			return FALSE;
+		{
+			/* (the dynamic light's colors: K's boosted ambient, primary and
+			secondary vectors, packed) */
+			static long const keys[3] = { _shader_vector_halo2_boosted_ambient_color, _shader_vector_halo2_primary_color,
+				_shader_vector_halo2_secondary_color };
+			unsigned long light_colors[3];
+
+			for (index = 0; index < 3; index++)
+			{
+				float color[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+				long j;
+
+				shaders_halo2_input_vector(shader, keys[index], color);
+				light_colors[index] = 0xFF000000UL;
+				for (j = 0; j < 3; j++)
+					light_colors[index] |= (unsigned long)lrintf(shaders_halo2_pin_unit(color[j]) * 255.0f) << (16 - 8 * j);
+			}
+			if (!shaders_mcc_halo2_pixel_program(sources, light_colors, &program))
+				return FALSE;
+		}
 	}
 	if (shaders_halo2_debug() & 2)
 		shaders_halo2_flat_program(&program, 0xFFC08040UL);

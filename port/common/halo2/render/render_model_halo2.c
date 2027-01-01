@@ -260,7 +260,7 @@ static boolean render_model_halo2_vertex_shader(
 			(long)section->info.vertex_kind;
 
 		return variant && shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index, kind | 0x10 /* compressed */,
-			&geometry->geometry);
+			&geometry->geometry, NULL, 0, NULL, 0);
 	}
 	return variant && variant->vertex_shader_tag != NONE &&
 		shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &section->info, part->type, &geometry->geometry);
