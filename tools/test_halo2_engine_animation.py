@@ -147,6 +147,11 @@ def node_trace(tmp_path, name, ticks, extra=None, mcc=False):
     env.update(extra or {})
     ai.run(tmp_path, name, ticks, env, mcc=mcc)
     text = path.read_text()
+    return parse_node_trace(text), text
+
+
+def parse_node_trace(text):
+    """HALO_H2_ENGINE_NODE_TRACE's rows"""
     lines = text.splitlines()
     assert lines[-1] == "end"
     rows, at = [], 0
@@ -184,6 +189,16 @@ def node_trace(tmp_path, name, ticks, extra=None, mcc=False):
                     "frame": float.fromhex(h[18]),
                     "matrices": [[float.fromhex(v) for v in line.split()] for line in lines[at + 1:at + 1 + n]]}
             at += 1 + n
+        ride = None
+        if lines[at].startswith("ride "):
+            v = lines[at].split()
+            assert v[2] == "seat" and v[4] == "nodes" and v[6] == "fade", lines[at]
+            n = int(v[5])
+            assert v[11] == "overlays", lines[at]
+            ride = {"vehicle": int(v[1]), "seat": int(v[3]), "fade": tuple(int(x) for x in v[7:11]),
+                    "overlays": [(int(v[12 + 2 * i]), int(v[13 + 2 * i])) for i in range(3)], "flags": int(v[18], 16),
+                    "matrices": [[float.fromhex(x) for x in line.split()] for line in lines[at + 1:at + 1 + n]]}
+            at += 1 + n
         saved = None
         if lines[at].startswith("saved "):
             n = int(lines[at].split()[1])
@@ -208,10 +223,10 @@ def node_trace(tmp_path, name, ticks, extra=None, mcc=False):
                      "looking": (int(aim[11]), int(aim[12])),
                      "fade_aim": tuple(fades[0:4]), "fade_look": tuple(fades[4:8]), "fade_lowering": tuple(fades[8:12]),
                      "weapon": int(aim[14]), "player": int(aim[15], 16),
-                     "saved": saved, "held": held, "tints": tints, "overlays": overlays,
+                     "saved": saved, "held": held, "ride": ride, "tints": tints, "overlays": overlays,
                      "matrices": matrices})
         at += count
-    return rows, text
+    return rows
 
 
 def blend_screens(src, graph):
@@ -800,6 +815,13 @@ def test_spacestation_actors_fire_overlays(tmp_path):
              for c in clips_reader.clips(src, folder, False, "01b_spacestation") if (c[0], c[1]) in wanted}
     graphs = {graph for graph, _ in wanted}
     assert {"objects\\characters\\marine\\marine", "objects\\characters\\elite\\elite"} <= graphs, graphs
+    # the flinch channel stays empty: K unit_animation_start_default_overlay
+    # (@retail 0x114330, from K unit_animation_find_overlays) finds no
+    # constant_overlay in these graphs (the map's are the cinematics')
+    every = {(c[0], src.string(st.unpack_from("<I", c[2], 0)[0]))
+             for c in clips_reader.clips(src, folder, False, "01b_spacestation")}
+    assert not [n for g, n in every if g in graphs and n.endswith(":constant_overlay")]
+    assert [n for g, n in every if n.endswith(":constant_overlay")]
     for key, (name, clip_type, frames) in names.items():
         # the set's overlay for the actor's weapon class (and type)
         assert name.startswith("combat:") and name.endswith(":fire_1") and clip_type == 1, (key, name)

@@ -89,6 +89,8 @@ static boolean unit_animation_halo2_is_seat_entry(
 	return FALSE;
 }
 
+static void unit_animation_halo2_start_default_overlay(long unit_index);
+
 /* K unit_animation_state_finished (unit_animation_access.cpp @retail 0x10ee20) */
 static boolean unit_animation_halo2_state_finished(
 	struct animation_state_halo2 const *state)
@@ -1047,9 +1049,8 @@ boolean unit_animation_halo2_advance_channels(
 	}
 	/* (otherwise K spreads resource requests over sixteen phases: the
 	animation cache reads what it's asked for) */
-	/* the flinch channel; a hit reaction's end clears it (K then restarts
-	the default overlay, unit_animation_start_default_overlay: with the
-	damage reactions) */
+	/* the flinch channel; a hit reaction's end clears it and restarts the
+	default overlay */
 	if (!(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG))
 	{
 		struct animation_channel_halo2 *flinch = &control->channels[_unit_animation_halo2_flinch_channel];
@@ -1062,6 +1063,7 @@ boolean unit_animation_halo2_advance_channels(
 			{
 				animation_channel_halo2_clear(flinch);
 				control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG;
+				unit_animation_halo2_start_default_overlay(unit_index);
 			}
 			if (animation_channel_halo2_valid(flinch) && unit_animation_halo2_channel_running(flinch))
 				is_running = TRUE;
@@ -1184,6 +1186,32 @@ boolean unit_animation_halo2_play_name(
 	return FALSE;
 }
 
+/* K unit_animation_start_default_overlay (unit_animation_control.cpp
+@retail 0x114330): the graph's constant overlay for the mode and weapon on
+the flinch channel, which ends a hit reaction playing there */
+static void unit_animation_halo2_start_default_overlay(
+	long unit_index)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	long const set = UNIT_ANIMATION_HALO2_ID(_animation_flinch_channel_overlay);
+
+	if (state->graph_tag_index != NONE)
+	{
+		struct animation_in_graph_halo2 animation_id = animation_graph_halo2_overlay_get(
+			animation_graph_halo2_get(state->graph_tag_index), state->current.mode, state->current.weapon_class,
+			state->current.weapon_type, set, NULL, NULL, NULL);
+
+		if (animation_id.index != NONE &&
+			animation_state_halo2_channel_start(state, &control->channels[_unit_animation_halo2_flinch_channel], animation_id,
+				set, NONE, NONE, _animation_channel_halo2_source_overlay,
+				ANIMATION_CHANNEL_HALO2_USUAL_FLAGS | ANIMATION_CHANNEL_HALO2_STARTS_LATE_FLAG))
+		{
+			control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG;
+		}
+	}
+}
+
 void unit_animation_halo2_find_overlays(
 	long unit_index)
 {
@@ -1274,9 +1302,31 @@ void unit_animation_halo2_find_overlays(
 		poses[_unit_animation_halo2_secondary_grip] = animation_state_halo2_overlay_or_animation_get(state, weapon_class,
 			UNIT_ANIMATION_HALO2_ID(_animation_grip), weapon_type);
 	}
-	/* (K starts the default overlay on the flinch channel here
-	(unit_animation_start_default_overlay @retail 0x114330), and finds the
-	ride overlays for each axis: with the overlay channels) */
+	unit_animation_halo2_start_default_overlay(unit_index);
+	/* a ride can have an overlay for each axis of acceleration (K
+	s_animation_state::acceleration_overlay_get @retail 0x1cc1a0) */
+	{
+		static long const sets[UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT] = {
+			_halo2_animation_overlay_forward_acceleration,
+			_halo2_animation_overlay_sideways_acceleration,
+			_halo2_animation_overlay_vertical_acceleration,
+		};
+		struct animation_graph_halo2 *graph = animation_graph_halo2_get(state->graph_tag_index);
+		boolean any_overlay = FALSE;
+		long i;
+
+		for (i = 0; i < UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT; i++)
+		{
+			control->ride_overlays[i] = animation_graph_halo2_overlay_get(graph, state->current.mode, state->current.weapon_class,
+				state->current.weapon_type, string_id_halo2_resolve(sets[i]), NULL, NULL, NULL);
+			if (control->ride_overlays[i].index != NONE)
+				any_overlay = TRUE;
+		}
+		if (any_overlay)
+			control->flags |= UNIT_ANIMATION_HALO2_HAS_RIDE_OVERLAYS_FLAG;
+		else
+			control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_HAS_RIDE_OVERLAYS_FLAG;
+	}
 }
 
 void unit_animation_halo2_adjust_node_orientations(
@@ -2122,6 +2172,30 @@ static void unit_animation_halo2_trace_nodes(
 						m->forward.i, m->forward.j, m->forward.k, m->left.i, m->left.j, m->left.k, m->up.i, m->up.j,
 						m->up.k, m->position.x, m->position.y, m->position.z);
 				}
+			}
+		}
+		/* the object it rides: its seat and its node matrices */
+		if (unit && object->parent_index != NONE)
+		{
+			real_matrix4x3 const *ride_matrices = object_halo2_node_matrices_get(object->parent_index, &count);
+
+			fprintf(unit_animation_halo2_trace.nodes, "ride %ld seat %d nodes %ld fade %u %u %u %u overlays %d %d %d %d %d %d %x\n",
+				object->parent_index & 0xFFFF, (int)unit->parent_seat_index, ride_matrices ? count : 0L,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].progress_ticks : 0U,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].duration_ticks : 0U,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].curve_type : 0U,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].blend_flags : 0U,
+				control ? (int)control->ride_overlays[0].graph_index : -1, control ? (int)control->ride_overlays[0].index : -1,
+				control ? (int)control->ride_overlays[1].graph_index : -1, control ? (int)control->ride_overlays[1].index : -1,
+				control ? (int)control->ride_overlays[2].graph_index : -1, control ? (int)control->ride_overlays[2].index : -1,
+				control ? (unsigned)control->flags : 0U);
+			for (n = 0; ride_matrices && n < count; n++)
+			{
+				real_matrix4x3 const *m = &ride_matrices[n];
+
+				fprintf(unit_animation_halo2_trace.nodes, "%a %a %a %a %a %a %a %a %a %a %a %a %a\n", m->scale,
+					m->forward.i, m->forward.j, m->forward.k, m->left.i, m->left.j, m->left.k, m->up.i, m->up.j,
+					m->up.k, m->position.x, m->position.y, m->position.z);
 			}
 		}
 		matrices = object_halo2_node_matrices_get(index, &count);

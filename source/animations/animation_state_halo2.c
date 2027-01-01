@@ -395,7 +395,7 @@ static void animation_state_halo2_update_blend_flags(
 }
 
 /* K s_animation_state::channel_start (@retail 0x1cb410) */
-static boolean animation_state_halo2_channel_start(
+boolean animation_state_halo2_channel_start(
 	struct animation_state_halo2 *state,
 	struct animation_channel_halo2 *channel,
 	struct animation_in_graph_halo2 animation_id,

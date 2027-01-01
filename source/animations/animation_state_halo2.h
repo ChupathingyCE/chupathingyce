@@ -292,6 +292,12 @@ boolean animation_state_halo2_channel_play(struct animation_state_halo2 *state, 
 /* K s_animation_state::overlay_play (animation_state.h, inline over
 overlay_play_for_class @retail 0x1cb520): the set's overlay for the mode
 and weapon (NONE or current names the state's) onto the channel */
+/* K s_animation_state::channel_start (channel_start_out_of_line.h): the
+clip on the channel, with how it was found (set, item and clip indices,
+source kind, NONE unused) */
+boolean animation_state_halo2_channel_start(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
+	struct animation_in_graph_halo2 animation_id, long set_id, signed char item_index, signed char animation_index,
+	signed char source_kind, unsigned long channel_flags);
 boolean animation_state_halo2_overlay_play(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
 	unsigned long channel_flags, long set, long weapon_class, long weapon_type);
 /* K s_animation_state::channel_update (@retail 0x1cb5b0): one tick of a
