@@ -5,10 +5,9 @@ Halo 2's object markers (kind 2): a named place on an object's model, in
 the world (K object_find_markers). Seats, wheels and hover points are found
 this way.
 
-Temporary (labeled): the object's node matrices come with the animations
-(S5f). Until they do, a marker is placed by its render model's default pose
-(as the renderer draws objects today, render_model_halo2.c) and the
-object's world matrix.
+A marker is placed on the object's node matrices (object_nodes_halo2.h,
+Kirk's pose); an object without them falls back to its render model's
+default pose and the object's world matrix.
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later): K/include/rendering/render_model_tag.h
