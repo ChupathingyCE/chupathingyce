@@ -35,3 +35,9 @@ While a Halo 2 map is loaded, these functions in `source/cache/cache_files.c` ta
 The test, `tools/test_halo2_engine_tags.py` (with `HALO_H2_XBOX_MAPS`), loads the twelve shipped multiplayer maps into a stand-in window. It checks every tag against the native tag core (docs/halo2-native.md) byte for byte. It also follows each structure's collision BSP through the window's own pointers.
 
 MCC's maps (cache version 13) come next. They'll be read into the same window, with only the three groups MCC lays out differently (phmo, lsnd, char) read field by field into Xbox-shaped copies.
+
+## Tag definitions (kind 2)
+
+`port/common/halo2/definitions/` holds the records of Halo 2's tags as the Xbox lays them out: the globals, scenario, object, item, unit, biped, creature and weapon tags, the physics model, and the collision BSP. They keep Kirk's layouts and checks, with `XPTR` pointers, so the engine reads them in place through `tag_get`. Blocks are read with bounds checks against tag memory. The folder's README says where each record comes from and how to test just this piece.
+
+The test, `tools/test_halo2_definitions.py` (with `HALO_H2_XBOX_MAPS`), reads every tag of these groups on the twelve shipped multiplayer maps. It checks their sizes, that every block and pointer stays in tag memory, and fields that have to agree.
