@@ -22,7 +22,11 @@ flight and the shot and hit totals; ending with "end N lines hash X".
 - on MCC's 01b_spacestation (with HALO_H2_MCC_MAPS) marines and Covenant
   on the atrium floor, armed from their characters, notice each other, go
   to combat and fire S5e's weapons; the trace has the projectiles in
-  flight and the shot and hit counts each tick, the same over two runs.
+  flight and the shot and hit counts each tick, the same over two runs;
+- with a Covenant squad out of range on the back balcony, an actor in the
+  ranged attack walks in: its biped moves by its move animation's frame
+  movement (K character_physics_initialize_movement_input), the same over
+  two runs.
 
 Needs HALO_H2_XBOX_MAPS (or ~/halo-maps/maps_halo2_xbox) and a built
 binary; skips without them.
@@ -56,6 +60,9 @@ SPACESTATION = "d:\\maps_halo2_mcc\\01b_spacestation.map"
 # the player's team and the humans allied (the level's scripts do it after
 # the opening cutscene), then marines and Covenant on the atrium's floor
 FIGHT = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt"
+# the marines, the elite behind the left stairs and the grunts on the back
+# balcony: a grunt is out of range of the marines and walks in
+WALK = "ally=1-2,atr2_hum_floor_mar,atr2_cov_lstair_rear_elt,atr2_cov_bbalcony_grt"
 
 
 def run(tmp_path, name, ticks, extra=None, mcc=False):
@@ -153,6 +160,30 @@ def test_spacestation_fight(tmp_path):
     assert int(shots[-1][2]) + int(shots[-1][3]) > 0
     _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     assert lines_again == lines
+
+
+def test_spacestation_actor_walks(tmp_path):
+    # a biped without player speeds moves by its base animation: the
+    # ranged attack's throttle asks for move_front, whose frames carry it
+    runs = [run(tmp_path / name, SPACESTATION, 300, {"HALO_H2_ENGINE_AI_PLACE": WALK}, mcc=True) for name in "ab"]
+    assert runs[0][1] == runs[1][1]
+    output, lines = runs[0]
+    rows, _, _ = check_trace(output, lines, 300)
+    tracks = {}
+    for row in rows:
+        tracks.setdefault(int(row[1]), []).append((int(row[5]), int(row[6]), float(row[11]), float(row[12])))
+    walked = []
+    for actor, track in tracks.items():
+        first, last = track[0], track[-1]
+        distance = ((last[2] - first[2]) ** 2 + (last[3] - first[3]) ** 2) ** 0.5
+        if distance > 1.0:
+            walked.append(actor)
+            # it walked in the ranged attack, each tick's step no longer
+            # than a run's
+            assert any(behavior == (COMBAT, RANGED) for behavior in ((t[0], t[1]) for t in track))
+            steps = [((b[2] - a[2]) ** 2 + (b[3] - a[3]) ** 2) ** 0.5 for a, b in zip(track, track[1:])]
+            assert max(steps) < 0.5
+    assert walked, tracks
 
 
 BIPED = re.compile(r"end: player [0-9a-f]{8}'s biped: at (\S+) (\S+) (\S+),")

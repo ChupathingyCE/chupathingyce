@@ -103,6 +103,16 @@ enum
 	BIPED_HALO2_MOVEMENT_DIRECTION_BACK = 5
 };
 
+/* K character_motion_and_contacts.cpp k_minimum_rotation_rate,
+k_facing_snap_cosine_limit, k_facing_near_aligned_cosine,
+k_unlimited_walking_acceleration */
+#define BIPED_HALO2_MINIMUM_ROTATION_RATE 0.0001f
+#define BIPED_HALO2_FACING_SNAP_COSINE_LIMIT 0.5f
+#define BIPED_HALO2_FACING_NEAR_ALIGNED_COSINE 0.99f
+#define BIPED_HALO2_UNLIMITED_WALKING_ACCELERATION 3.4028234663852886e+38f
+/* K bipeds.cpp _control_tight_turn_bit, in the control flags (0x148, our input_buttons) */
+#define BIPED_HALO2_CONTROL_TIGHT_TURN_BIT 3
+
 /* K bipeds.cpp k_movement_input_threshold */
 #define BIPED_HALO2_MOVEMENT_INPUT_THRESHOLD 0.1f
 /* K character_motion_and_contacts.cpp k_default_movement_acceleration */
@@ -338,6 +348,25 @@ static void biped_halo2_update_facing(
 	biped->unit.object.forward = turned;
 }
 
+/* K rotate_direction (biped_lunge_and_ragdoll.cpp): a vector turned about a
+unit axis by an angle's sine and cosine */
+static void biped_halo2_rotate_about(
+	real_vector3d *vector,
+	real_vector3d const *axis,
+	real sine,
+	real cosine)
+{
+	real dot = vector->i * axis->i + vector->j * axis->j + vector->k * axis->k;
+	real projected = dot * (1.0f - cosine);
+	real cross_i = vector->j * axis->k - vector->k * axis->j;
+	real cross_j = vector->k * axis->i - vector->i * axis->k;
+	real cross_k = vector->i * axis->j - vector->j * axis->i;
+
+	vector->i = vector->i * cosine + projected * axis->i - cross_i * sine;
+	vector->j = vector->j * cosine + projected * axis->j - cross_j * sine;
+	vector->k = vector->k * cosine + projected * axis->k - cross_k * sine;
+}
+
 /* K biped_build_movement_input (bipeds.cpp @retail 0xdc5c0) with K
 character_physics_initialize_movement_input (@retail 0x1e5bb0) and K
 character_physics_set_walking_input (@retail 0x1e6120): the player's
@@ -398,8 +427,78 @@ static void biped_halo2_build_movement_input(
 		input->velocity.j *= control.j;
 		input->direction = input->facing_goal;
 	}
-	/* (a biped without player speeds moves by its animation's rate, which
-	comes with the animations: it stands) */
+	else
+	{
+		/* K character_physics_initialize_movement_input (character_motion_and_contacts.cpp
+		@retail 0x1e5bb0, :576): a biped without player speeds moves by its
+		base animation's frame movement, scaled, and turns by its turn
+		rate about up, snapping to the facing goal in a turn animation
+		under a tight turn; then K character_physics_set_walking_input
+		(@retail 0x1e6120) walks along the turned forward, with no
+		acceleration limit on firm footing */
+		struct animation_state_halo2 *state = animation_state_halo2_get(biped_index);
+		struct unit_animation_control_halo2 const *control = unit_animation_halo2_control(biped_index);
+		boolean holds_death_pose = control && (control->flags & UNIT_ANIMATION_HALO2_HOLDS_DEATH_POSE_FLAG);
+
+		if (state && state->graph_tag_index != NONE &&
+			state->channels[_animation_state_halo2_channel_base].graph_tag_index != NONE &&
+			state->channels[_animation_state_halo2_channel_base].animation_id.index != NONE && !holds_death_pose)
+		{
+			real_vector3d movement;
+			real turn_rate;
+
+			animation_state_halo2_movement_rate_get(state, biped_index, &movement, &turn_rate);
+			input->velocity.i = movement.i * input->scale;
+			input->velocity.j = movement.j * input->scale;
+			input->velocity.k = movement.k * input->scale;
+			if (!(fabs(turn_rate) < BIPED_HALO2_MINIMUM_ROTATION_RATE))
+			{
+				struct main_halo2_game_time const *time = main_halo2_game_time();
+				long const current_set = string_id_halo2_to_kirk(state->current.set);
+				boolean turning = current_set == _halo2_animation_turn_left || current_set == _halo2_animation_turn_right;
+				boolean snap = (biped->unit.input_buttons >> BIPED_HALO2_CONTROL_TIGHT_TURN_BIT) & 1;
+				real rotation = turn_rate * (time ? time->seconds_per_tick : 1.0f / 30.0f);
+				real_vector3d rotated = input->direction;
+
+				biped_halo2_rotate_about(&rotated, &input->up, (real)sin(rotation), (real)cos(rotation));
+				if (snap && turning)
+				{
+					real_vector3d const *goal = &input->facing_goal, *forward = &input->direction;
+					real alignment = goal->i * forward->i + goal->j * forward->j + goal->k * forward->k;
+
+					if (alignment > BIPED_HALO2_FACING_SNAP_COSINE_LIMIT)
+					{
+						real_vector3d old_cross, new_cross;
+						boolean moved_away;
+
+						old_cross.i = goal->j * forward->k - goal->k * forward->j;
+						old_cross.j = goal->k * forward->i - goal->i * forward->k;
+						old_cross.k = goal->i * forward->j - goal->j * forward->i;
+						new_cross.i = goal->j * rotated.k - goal->k * rotated.j;
+						new_cross.j = goal->k * rotated.i - goal->i * rotated.k;
+						new_cross.k = goal->i * rotated.j - goal->j * rotated.i;
+						moved_away = alignment > BIPED_HALO2_FACING_NEAR_ALIGNED_COSINE &&
+							alignment > goal->i * rotated.i + goal->j * rotated.j + goal->k * rotated.k;
+						if ((input->up.i * old_cross.i + input->up.j * old_cross.j + input->up.k * old_cross.k) *
+							(input->up.i * new_cross.i + input->up.j * new_cross.j + input->up.k * new_cross.k) <= 0.0f ||
+							moved_away)
+						{
+							rotated = *goal;
+							input->facing_goal_reached = TRUE;
+							input->may_interrupt = TRUE;
+						}
+					}
+				}
+				/* (K's walker takes its forward from the input in
+				character_physics_orient_walker: the turned forward is the
+				biped's) */
+				input->direction = rotated;
+				biped->unit.object.forward = rotated;
+			}
+		}
+		if (!input->slipping && !input->airborne)
+			input->acceleration = BIPED_HALO2_UNLIMITED_WALKING_ACCELERATION;
+	}
 }
 
 /* K character_physics_compute_walking_velocity (character_physics_walking.cpp
