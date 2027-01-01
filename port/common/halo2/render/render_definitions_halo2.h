@@ -341,6 +341,65 @@ HALO2_CHECK_SIZE(struct structure_section_halo2, 0x54);
 HALO2_CHECK_OFFSET(struct structure_section_halo2, block, 0x28);
 HALO2_CHECK_OFFSET(struct structure_section_halo2, geometry, 0x50);
 
+/* K s_structure_instance_definition (structure_geometry.h: its section
+first; the collision bsp at 0x70, the leaves at 0xB8) */
+struct structure_instance_definition_halo2
+{
+	struct structure_section_halo2 section;
+	unsigned char unknown54[0xC8 - 0x54];
+};
+HALO2_CHECK_SIZE(struct structure_instance_definition_halo2, 0xC8);
+
+/* K s_structure_geometry_instance */
+struct structure_instance_halo2
+{
+	real_matrix4x3 transform;
+	short definition_index;
+	unsigned char unknown36[6];
+	real_point3d center;
+	real radius;
+	unsigned char unknown4c[0x56 - 0x4C];
+	short uses_vertex_lightmap; /* nonzero: baked vertex colors */
+};
+HALO2_CHECK_SIZE(struct structure_instance_halo2, 0x58);
+HALO2_CHECK_OFFSET(struct structure_instance_halo2, definition_index, 0x34);
+HALO2_CHECK_OFFSET(struct structure_instance_halo2, center, 0x3C);
+HALO2_CHECK_OFFSET(struct structure_instance_halo2, uses_vertex_lightmap, 0x56);
+
+/* K s_lightmap_vertex_run, s_lightmap_vertex_resource,
+s_lightmap_vertex_streams (lightmap_object_lookup.h) */
+enum
+{
+	LIGHTMAP_HALO2_HAS_VERTEX_DIRECTIONS_FLAG = 1,
+	LIGHTMAP_HALO2_HAS_VERTEX_COLORS_FLAG = 2,
+	VERTEX_LAYOUT_HALO2_COLOR = 46, /* K _vertex_layout_color */
+};
+
+struct lightmap_vertex_run_halo2
+{
+	unsigned short unknown00;
+	unsigned short resource_index;
+	unsigned char unknown04[4];
+	XPTR(unsigned short) first_vertices;
+};
+HALO2_CHECK_SIZE(struct lightmap_vertex_run_halo2, 0xC);
+
+struct lightmap_vertex_streams_halo2
+{
+	long count;
+	XPTR(struct geometry_stream_halo2) streams; /* 0 the directions, 1 the colors */
+};
+
+struct lightmap_vertex_resource_halo2
+{
+	unsigned char flags;
+	unsigned char unknown01[0xC - 1];
+	struct geometry_block_info_halo2 block;
+	unsigned char unknown30[4];
+	XPTR(struct lightmap_vertex_streams_halo2) runtime;
+};
+HALO2_CHECK_SIZE(struct lightmap_vertex_resource_halo2, 0x38);
+
 /* K s_level_cluster (the fields the renderer reads so far) */
 struct level_cluster_halo2
 {
@@ -820,9 +879,24 @@ struct level_lightmap_halo2
 	long bitmap_tag_index;
 	unsigned char unknown20[0xC];
 	XPTR(struct lightmap_bitmap_entry_halo2) cluster_bitmaps;
+	unsigned char unknown30[0x40 - 0x30];
+	long resource_count;
+	XPTR(void) resources; /* K s_lightmap_vertex_resource, 0x38 bytes each */
+	unsigned char unknown48[4];
+	XPTR(struct lightmap_bitmap_entry_halo2) instance_bitmaps;
+	unsigned char unknown50[4];
+	XPTR(void) instance_runs; /* K s_lightmap_vertex_run, 0xC bytes each */
+	long object_count;
+	XPTR(void) objects;
+	unsigned char unknown60[4];
+	XPTR(void) object_runs;
 };
 HALO2_CHECK_OFFSET(struct level_lightmap_halo2, bitmap_tag_index, 0x1C);
 HALO2_CHECK_OFFSET(struct level_lightmap_halo2, cluster_bitmaps, 0x2C);
+HALO2_CHECK_OFFSET(struct level_lightmap_halo2, resources, 0x44);
+HALO2_CHECK_OFFSET(struct level_lightmap_halo2, instance_bitmaps, 0x4C);
+HALO2_CHECK_OFFSET(struct level_lightmap_halo2, instance_runs, 0x54);
+HALO2_CHECK_SIZE(struct level_lightmap_halo2, 0x68);
 
 /* K s_lightmap_tag_view (globals.h): a structure's lightmap tag (ltmp) */
 struct lightmap_tag_halo2

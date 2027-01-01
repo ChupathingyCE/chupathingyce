@@ -64,6 +64,10 @@ void bitmaps_halo2_dispose_from_old_map(void);
 struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
 /* the texture cache's clock a frame on (K physical_memory_new_frame) */
 void bitmaps_halo2_new_frame(void);
+/* K bitmap_sample_color at full size: a r g b, or a palette index for the
+palette format (FALSE: the pixels can't be read) */
+boolean bitmaps_halo2_sample_color(long bitmap_tag_index, long bitmap_index, real u, real v, unsigned long *pixel,
+	short *format);
 void bitmaps_halo2_statistics(long *reads, long *bytes_used, long *failures);
 
 /* ---------- prototypes/SHADERS_HALO2.C */
@@ -77,6 +81,9 @@ long shaders_halo2_stage_pass_count(long shader_tag_index, long group, long stag
 /* the part's vertex program and streams (FALSE: it can't be drawn) */
 boolean shaders_halo2_set_vertex_shader(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,
 	unsigned short part_type, struct draw_geometry_halo2 const *geometry);
+boolean shaders_halo2_set_vertex_shader_lit(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,
+	unsigned short part_type, struct draw_geometry_halo2 const *geometry, struct geometry_stream_halo2 const *colors,
+	long colors_offset, struct geometry_stream_halo2 const *directions, long directions_offset);
 boolean shaders_halo2_pixel_program(struct shader_pass_variant_halo2 const *variant, struct _D3DPixelShaderDef *program);
 boolean shaders_halo2_pass_apply(long shader_tag_index, long group, long stage, long pass_index, long variant_index,
 	struct shader_pass_variant_halo2 const **variant);
@@ -93,6 +100,7 @@ the frame camera's forward, for the passes' vectors */
 void shaders_halo2_lighting_set(struct shader_lighting_halo2 const *lighting);
 void shaders_halo2_lighting_default(struct shader_lighting_halo2 *lighting);
 void shaders_halo2_camera_forward_set(real const *forward);
+real const *shaders_halo2_camera_forward_get(void);
 void shaders_halo2_statistics(long *programs, long *failures);
 /* K shader_state_reset: the current pass's closing render states, and no
 pass current */
@@ -141,11 +149,21 @@ struct structure_render_halo2_statistics
 	long objects; /* in the found clusters */
 	long objects_drawn;
 	long object_parts;
+	long instances; /* drawn, of the found clusters */
+	long instances_vertex_lit;
 };
 
 /* the loaded structure's clusters drawn (the view's constants set), and in
 each mode the objects after them */
 void structure_render_halo2_draw(real const *camera_position, struct structure_render_halo2_statistics *statistics);
+
+/* ---------- prototypes/OBJECT_LIGHTING_HALO2.C */
+
+/* K object_lighting_for_drawing: the light the object is drawn with,
+sampled from the level below it */
+void object_lighting_halo2_for_drawing(long object_index, struct shader_lighting_halo2 *record);
+void object_lighting_halo2_dispose(void);
+void object_lighting_halo2_statistics(long *taken, long *failed);
 
 /* ---------- prototypes/OBJECT_RENDER_HALO2.C */
 

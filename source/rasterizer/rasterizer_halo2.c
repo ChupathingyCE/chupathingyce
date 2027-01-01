@@ -165,6 +165,9 @@ void rasterizer_halo2_frame_end(
 
 /* the view's viewport, for a change of its depth range */
 static D3DVIEWPORT8 rasterizer_halo2_view_viewport;
+/* K s_view_projection_matrices::screen_scale_y: pixels per world unit one
+unit ahead */
+static real rasterizer_halo2_view_screen_scale_y;
 
 /* K view_compute_projection_matrices (@retail 0x2fd90): the camera's frame
 (right, up, backward) and the projection matrix, a point a row on the left;
@@ -205,6 +208,7 @@ void rasterizer_halo2_view_begin(
 	viewport.MaxZ = 1.0f;
 	D3DDevice_SetViewport(&viewport);
 	rasterizer_halo2_view_viewport = viewport;
+	rasterizer_halo2_view_screen_scale_y = height * scale_y * 0.5f;
 
 	rasterizer_halo2_cross(camera->forward, camera->up, right);
 	rasterizer_halo2_cross(right, camera->forward, up);
@@ -370,6 +374,12 @@ void rasterizer_halo2_depth_range_set(
 	viewport.MinZ = minimum;
 	viewport.MaxZ = maximum;
 	D3DDevice_SetViewport(&viewport);
+}
+
+real rasterizer_halo2_screen_scale_y(
+	void)
+{
+	return rasterizer_halo2_view_screen_scale_y;
 }
 
 #endif

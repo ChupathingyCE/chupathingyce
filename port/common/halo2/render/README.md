@@ -2,7 +2,7 @@
 
 This folder holds the parts of Halo 2's renderer that Halo 1 has no counterpart for: the geometry cache, the shaders (material, template and pass tags), bitmaps as the texture cache loads them, and the structure's draw. They draw through the same Direct3D 8 device Halo 1 uses (our layer over bgfx, `port/linux/src/d3d8_gl.c`). Their vertex programs are the map's own NV2A microcode, the same as on the Xbox.
 
-This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. It's title-gated, so everything compiles only with `--halo2` (`HALO_HALO2`). The frame, the view and the device are kind 1 and sit beside Halo 1's files: `source/render/render_halo2.c` and `source/rasterizer/rasterizer_halo2.c`.
+This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. It's title-gated, so everything compiles only with `--halo2` (`HALO_HALO2`). The ray traces for objects' light use `source/physics/collision_bsp_halo2.c` (K collision_bsp_trace_segment and collision_trace_line over the level and its instances). The frame, the view and the device are kind 1 and sit beside Halo 1's files: `source/render/render_halo2.c` and `source/rasterizer/rasterizer_halo2.c`.
 
 ## What's here
 
@@ -13,9 +13,10 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `bitmaps_halo2.c` | a bitmap's pixels read, and the device's texture header built over them | K/src/rendering/texture_cache_bitmaps.cpp, texture_creation.cpp, bitmap_layout.cpp |
 | `shaders_halo2.c` | a material's pass for a stage, its fixed values and textures, and the vertex program with its streams | K/src/rendering/render_device.cpp, shader_pass_parameters.cpp, render_filters_and_visibility.cpp |
 | `vertex_layouts_halo2.inc` | the stream layout table | K/src/rendering/render_device.cpp g_vertex_stream_descriptor_table |
-| `structure_render_halo2.c` | the structure's clusters drawn (those the camera's query found) | K/src/rendering/render_queue.cpp |
+| `structure_render_halo2.c` | the structure's clusters drawn (those the camera's query found), then their instances, each placed by its transform with its lightmap page or baked vertex colors | K/src/rendering/render_queue.cpp (visible_part_draw_record), render_device.cpp (visible_entry_set_transform), visibility_query.cpp (visibility_submit_instances) |
 | `visibility_halo2.c` | the camera's cluster and the clusters it sees through the portals | K/src/rendering/visibility_query.cpp, K/src/cameras/camera_observer_motion.cpp, K/src/base/math/polygon2d_geometry.cpp, polygon_clip_and_projection.cpp |
 | `object_render_halo2.c` | the objects in the found clusters, each at its detail level, after the structure in each mode | K/src/rendering/visibility_query.cpp, render_lights_shadows_sky.cpp (object_choose_detail_level), render_visibility_lists.cpp, fullscreen_passes.cpp (render_context_initialize) |
+| `object_lighting_halo2.c` | each object's light: rays from its center meet the level, the light baked there (lightmap page and palette, or an instance's vertex colors), the surface's color and the light's direction become its lighting record by the lighting tag | K/src/rendering/object_lighting_cache.cpp, object_surface_lighting.cpp, structures.cpp (lightmap_trace_triangle, structure_get_lightmap_triangle), K/src/maps/tag_function.cpp |
 | `render_model_halo2.c` | a render model drawn without an object (the sky) or placed by an object | K/src/rendering/render_device.cpp, render_lights_shadows_sky.cpp, K/src/objects/render_model_nodes_and_permutations.cpp |
 
 Kirk's game code is the only source. Each file cites the functions it comes from.
@@ -35,11 +36,12 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 - The lightmaps. They are palette bitmaps on stage 3.
 - The passes after the lightmap stage.
 - The view volumes a portal search builds (K frustum_build_from_camera), so a found cluster's parts aren't tested against them, and the machines' doors.
-- Objects' own light (K object_lighting_for_drawing samples it from the level; they're drawn with K's default lighting record, so they're dark), their animation, variants and baked vertex colors, and the transparent stage.
+- Objects' light: the rays don't meet objects yet (K's lightmap-model hits, light transfer), no sky sample for flying objects, no scripted light or baked records, and an object keeps its first sample (K samples again as it moves). Their animation, variants and baked vertex colors, and the transparent stage.
+- Instances: no view-volume test and no fade (an instance is drawn whole until K would fade it out fully).
 - The page cache. Kirk's geometry and texture caches use the one in source/cache/page_cache_halo2.c.
 
 ## Tests
 
 - `tools/test_halo2_render.py` checks the layout table and every Xbox map's bitmaps: each bitmap's format, where its pixels are and its size. It also checks the camera's visibility: from fixed cameras on Lockout and Ascension, the game's headless query (`HALO_H2_ENGINE_VISIBILITY_CAMERAS=<file>;<file>`) finds the same clusters as `tools/halo2_visibility_reference.py`, a separate walk of the portals in Python.
-- `HALO_H2_ENGINE_VISIBILITY=0` draws every cluster and `HALO_H2_ENGINE_OBJECTS=0` no objects, to compare. `HALO_H2_ENGINE_DEBUG` 4096 logs each model part drawn.
+- `HALO_H2_ENGINE_VISIBILITY=0` draws every cluster, `HALO_H2_ENGINE_OBJECTS=0` no objects, `HALO_H2_ENGINE_INSTANCES=0` no instances and `HALO_H2_ENGINE_OBJECT_LIGHT=0` the objects with K's default record, to compare. `HALO_H2_ENGINE_DEBUG` 4096 logs each model part drawn, 8192 each object's light sample and record.
 - The frame itself is checked against today's Halo 2 mode from the same camera: the Ark vs Native pairs.
