@@ -39,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files_halo2.h"
 #include "../definitions/definitions_halo2.h"
+#include "../definitions/globals_definitions_halo2.h"
 #include "halo2_render.h"
 #include <xdk_d3d8.h>
 
@@ -1561,6 +1562,54 @@ void shaders_halo2_lightmap_set(
 {
 	shaders_halo2_globals.engine_textures[_engine_texture_halo2_lightmap] = texture;
 	shaders_halo2_globals.lightmap_palette = palette;
+}
+
+/* K vertex_shader_select_global_variant (render_device.cpp @retail 0x1cbe0)
+and vertex_shader_load (@retail 0x1c590): one of the render globals'
+vertex shaders (render_globals_definition.h: vertex_shader_count at +0x58,
+the block of tag references at +0x5c), in the variant for mode, made the
+program for immediate vertices (no streams: SetVertexData's registers are
+its inputs). The tag index through tag_out; FALSE without one */
+boolean shaders_halo2_global_vertex_shader_select(
+	long slot,
+	long mode,
+	long variant_index,
+	long *tag_out)
+{
+	struct globals_halo2 const *globals = globals_halo2_get();
+	unsigned char const *settings;
+	long count;
+	unsigned long references;
+	long tag_index;
+	long entry;
+	DWORD handle;
+	unsigned char formats[1] = { 0 };
+
+	if (tag_out)
+		*tag_out = NONE;
+	if (!globals || globals->render_settings.count <= 0 ||
+		!(settings = tag_block_halo2_element(&globals->render_settings, 0, 0xD4)))
+	{
+		return FALSE;
+	}
+	memcpy(&count, settings + 0x58, sizeof(count));
+	memcpy(&references, settings + 0x5C, sizeof(references));
+	if (slot < 0 || slot >= count || !references)
+		return FALSE;
+	memcpy(&tag_index, (unsigned char const *)xbox_pointer(references) + slot * 8 + 4, sizeof(tag_index));
+	if (tag_index == NONE)
+		return FALSE;
+	entry = shaders_halo2_vertex_shader_variant(mode, variant_index, tag_index);
+	if (!(handle = vertex_shader_halo2_handle(tag_index, entry, formats, 0)))
+	{
+		shaders_halo2_refused("no program for the render globals' vertex shader %ld (vrtx %08lx entry %ld)", slot,
+			(unsigned long)tag_index, entry);
+		return FALSE;
+	}
+	D3DDevice_SetVertexShader(handle);
+	if (tag_out)
+		*tag_out = tag_index;
+	return TRUE;
 }
 
 /* K shader_state_reset (@retail 0x16b10): the current pass's closing
