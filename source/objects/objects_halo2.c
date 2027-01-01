@@ -32,6 +32,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/damage_halo2.h"
 #include "objects/object_markers_halo2.h"
 #include "items/items_halo2.h"
+#include "objects/object_functions_halo2.h"
+#include "devices/devices_halo2.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -1344,15 +1346,19 @@ void object_halo2_detach(
 }
 
 /* K object_request_deletion (object_deletion.cpp @retail 0xb8540): marked
-for the end of the tick. (The lights, scenario name, map item, garbage and
-carrier lists and the network entity come with them) */
+for the end of the tick, its scripts' named values cleared. (The lights,
+scenario name, map item, garbage and carrier lists and the network entity
+come with them) */
 void object_halo2_request_deletion(
 	long object_index)
 {
 	struct object_halo2_header *header = object_halo2_header_get(object_index);
 
 	if (header)
+	{
 		header->flags |= OBJECT_HALO2_HEADER_PENDING_DELETION;
+		object_halo2_interpolated_values_clear_all(object_index);
+	}
 }
 
 /* K object_get_world_position (simulation_entity_create.cpp @retail
@@ -1416,6 +1422,7 @@ static void object_halo2_free_with_children(
 	object = object_halo2_get(object_index);
 	if (object->physics_component_index != NONE)
 		physlib_halo2_object_detach(object_index);
+	object_halo2_dispatch_remove(object_index);
 	object_halo2_free(object_index);
 }
 
@@ -1769,6 +1776,7 @@ void objects_halo2_system_begin_map(
 	data_halo2_make_valid(globals->cloths);
 	data_halo2_make_valid(globals->liquids);
 	data_halo2_make_valid(globals->device_groups);
+	device_groups_halo2_create_from_scenario();
 	data_halo2_make_valid(globals->lights);
 	globals->light_globals->is_rendering_enabled = TRUE;
 	objects_halo2_partition_empty(&globals->light_partition);

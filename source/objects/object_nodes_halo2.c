@@ -7,8 +7,7 @@ its original in Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit
 
 Not here yet, each labeled where Kirk calls it: the nodes physics places
 (K physlib_component_update_node_matrices: the bodies follow the nodes
-here, physlib_halo2.c), ragdolls, the function animations (K
-object_apply_function_animations), the types' root adjustments (K
+here, physlib_halo2.c), ragdolls, the types' root adjustments (K
 object_dispatch_adjust_root_matrix), the network's smoothed position, and the unit overlays and eyes of
 K object_nodes_complete_for_rendering.
 
@@ -27,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "objects/object_nodes_halo2.h"
 #include "objects/object_types_halo2.h"
+#include "objects/object_functions_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "animations/animation_codecs_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -244,9 +244,9 @@ static long object_nodes_halo2_highest_set_bit(
 
 /* K object_sample_animation_pose (object_transforms.cpp @retail 0xbdb60):
 the object's animation into the orientations of the nodes the mask
-selects (NULL all), then each type's adjustment, then the pose blend from
-the saved pose. (The function animations are not here: see the file's
-notice) */
+selects (NULL all), the function animations
+(object_functions_halo2.c), then each type's adjustment, then the pose
+blend from the saved pose */
 static void object_nodes_halo2_sample_animation_pose(
 	long object_index,
 	struct animation_state_halo2 const *state,
@@ -267,8 +267,10 @@ static void object_nodes_halo2_sample_animation_pose(
 		return;
 	if (state->graph_tag_index != NONE && channel->graph_tag_index != NONE && channel->animation_id.index != NONE)
 		animation_state_halo2_sample(state, 1.0f, node_mask, node_count, orientations);
-	/* (K object_apply_function_animations @retail 0xbd970 goes here: see
-	the file's notice) */
+	/* (K's state is writable here: the function animations' channels
+	start from it) */
+	object_halo2_apply_function_animations(object_index, (struct animation_state_halo2 *)state, node_mask, node_count,
+		orientations);
 	object_halo2_dispatch_adjust_node_orientations(object_index, node_mask, node_count, orientations);
 	/* an active blend starts from the saved pose */
 	if (state->pose_blend.duration_ticks && !(state->pose_blend.blend_flags & ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG))

@@ -48,9 +48,11 @@ def test_player_record(tmp_path):
     index, user, controller, team = player[0], int(player[1]), int(player[2]), int(player[3])
     # slot 0 of the players' array (its salt in the top half), user 0 and
     # controller 0 (K player_set_local_user, player_update_controller_binding),
-    # no team in free for all; connected (bit 0) and its first spawn done
+    # in free for all a side of its own, its roster index (K
+    # session_player_table_build_entry @0x6e910); connected (bit 0) and its
+    # first spawn done
     assert int(index, 16) & 0xFFFF == 0
-    assert (user, controller, team) == (0, 0, -1)
+    assert (user, controller, team) == (0, 0, 0)
     assert int(player[8], 16) & 1
     assert int(player[9]) == 1
     # the player's unit is the spawned biped, controlled by the player and

@@ -35,6 +35,8 @@ void object_halo2_dispatch_adjust_node_matrices(long object_index, long node_cou
 /* K object_dispatch_adjust_node_orientations (object_dispatch.cpp @retail
 0x109050): each type of the object's hierarchy, base first, adjusts the
 sampled pose of the nodes the mask selects (NULL all) */
+/* K object_dispatch_remove_object, before the object is freed */
+void object_halo2_dispatch_remove(long object_index);
 void object_halo2_dispatch_adjust_node_orientations(long object_index, unsigned long const *node_mask, long node_count,
 	struct animation_orientation_halo2 *orientations);
 /* what the types set, for the headless log */

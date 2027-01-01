@@ -190,6 +190,10 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
 - Headhunter and other work by GuvenHuso and chester from OpenCE are used
   under GPL-3.0 with their permission.
 - Based on work by goatbutt and the OpenH1 team, used under GPL-3.0 with their permission.
+- Halo 2's PC wire, "por2", is [kirklandsig](https://github.com/kirklandsig)'s
+  protocol from the PC port of his
+  [Halo 2 decompilation](https://github.com/kirklandsig/halo2-decompiled),
+  used with credit (`port/common/halo2/net/por2`). Only the protocol is taken.
 - mOTA-lEV's [OpenCE-Faber](https://github.com/SutlabSol/OpenCE-Faber) work is used under GPL-3.0 with his permission.
 - High-res HUD art on the Xbox maps by Aerocatia and Jessie, from
   [Halo PC Restored](https://github.com/Aerocatia/halopc-restored), used with

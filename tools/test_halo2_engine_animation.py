@@ -665,10 +665,11 @@ def test_lockout_player_colors(tmp_path):
     game_engine_get_player_colors, player_get_appearance_colors, then K
     object_choose_tint_colors at creation): a new profile's colors (K
     player_profile_initialize: 10, 0, 0, 10) from the globals' player colors.
-    The headless player has no team (free for all), so the first two are
-    white, as Kirk's for a player without one; the last two are the
-    profile's. Base and current colors are the same every tick, and not
-    zero."""
+    In free for all each player is a side of its own (K
+    session_player_table_build_entry: the roster index as team), so
+    game_engine_get_player_colors keeps all four of the profile's colors:
+    palette 10, 0, 0, 10. Base and current colors are the same every tick,
+    and not zero."""
     import struct as st
     from tag_diff import H2Xbox
     rows, _ = node_trace(tmp_path, "lockout", 10)
@@ -677,7 +678,7 @@ def test_lockout_player_colors(tmp_path):
     count, at = st.unpack_from("<iI", s.read(address + 0x160, 8), 0)
     palette = [list(st.unpack_from("<3f", s.read(at + 0xC * n, 0xC), 0)) for n in range(count)]
     assert count > 10
-    want = [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], palette[0], palette[10]]
+    want = [palette[10], palette[0], palette[0], palette[10]]
     for row in rows:
         assert row["tints"] == want, (row["tick"], row["tints"], want)
     assert any(c > 0.0 for color in want for c in color)

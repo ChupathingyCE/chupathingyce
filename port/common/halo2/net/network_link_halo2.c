@@ -238,6 +238,7 @@ void network_link_halo2_receive(struct network_halo2_link *link)
 	unsigned char buffer[NETWORK_HALO2_PACKET_BUFFER_BYTES];
 	int received;
 
+	network_transport_halo2_update(); /* (K transport_update @retail 0x8d7e0 polls the link first: por2's probe port) */
 	do
 	{
 		struct network_halo2_address address;

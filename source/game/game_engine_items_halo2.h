@@ -18,21 +18,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "objects/objects_halo2.h"
+#include "game/game_variants_halo2.h"
 
 /* ---------- constants */
 
-/* K saved_game_variant_types.h e_match_engine */
-enum
-{
-	GAME_ENGINE_HALO2_TYPE_INACTIVE = 0,
-	GAME_ENGINE_HALO2_TYPE_CAPTURE_THE_FLAG = 1,
-	GAME_ENGINE_HALO2_TYPE_SLAYER = 2,
-	GAME_ENGINE_HALO2_TYPE_ODDBALL = 3,
-	GAME_ENGINE_HALO2_TYPE_KING_OF_THE_HILL = 4,
-	GAME_ENGINE_HALO2_TYPE_JUGGERNAUT = 7,
-	GAME_ENGINE_HALO2_TYPE_TERRITORIES = 8,
-	GAME_ENGINE_HALO2_TYPE_ASSAULT = 9,
-};
+/* the game types (K e_match_engine): game_variants_halo2.h */
 
 /* ---------- prototypes/GAME_ENGINE_ITEMS_HALO2.C */
 

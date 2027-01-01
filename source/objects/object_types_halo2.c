@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/unit_animation_halo2.h"
 #include "items/weapons_halo2.h"
 #include "items/projectiles_halo2.h"
+#include "devices/devices_halo2.h"
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
 #include "tag_files/tag_groups.h"
@@ -336,9 +337,9 @@ static struct
 	{ NULL, NULL, NULL }, /* garbage */
 	{ projectile_halo2_create, NULL, projectile_halo2_update },
 	{ scenery_halo2_create, scenery_halo2_place, scenery_halo2_update },
-	{ NULL, NULL, NULL }, /* machine */
-	{ NULL, NULL, NULL }, /* control */
-	{ NULL, NULL, NULL }, /* light fixture */
+	{ device_halo2_create, device_halo2_place, device_halo2_update },
+	{ device_halo2_create, device_halo2_place, device_halo2_update },
+	{ device_halo2_create, device_halo2_place, device_halo2_update },
 	{ sound_scenery_halo2_create, sound_scenery_halo2_place, NULL },
 	{ crate_halo2_create, NULL, crate_halo2_update },
 	{ NULL, NULL, NULL }, /* creature */
@@ -423,10 +424,23 @@ void object_halo2_dispatch_adjust_node_orientations(
 		return;
 	/* the unit's (K g_object_type_unit: unit_adjust_node_orientations
 	@retail 0x112070) for bipeds and vehicles; (the vehicle's own, K
-	vehicle_adjust_node_orientations, and the devices', K
-	device_adjust_node_orientations, are not here yet) */
+	vehicle_adjust_node_orientations, is not here yet); the devices' (K
+	g_object_type_device: device_adjust_node_orientations @retail 0x107000) */
 	if (header->type == _object_halo2_biped || header->type == _object_halo2_vehicle)
 		unit_animation_halo2_adjust_node_orientations(object_index, node_mask, node_count, orientations);
+	else if (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_DEVICE_MASK)
+		device_halo2_adjust_node_orientations(object_index, node_mask, node_count, orientations);
+}
+
+/* K object_dispatch_remove_object: the devices' (K device_on_removal
+@retail 0x106780), the only type's here */
+void object_halo2_dispatch_remove(
+	long object_index)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+
+	if (header && (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_DEVICE_MASK))
+		device_halo2_remove(object_index);
 }
 
 /* what the types set, for the headless log: scenery in the scenery map,
