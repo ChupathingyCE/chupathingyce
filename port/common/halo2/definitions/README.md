@@ -15,6 +15,7 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `globals_definitions_halo2.h` | matg | K/include/main/globals.h |
 | `physics_model_definitions_halo2.h` | phmo | K/include/physics/physics_model_blocks.h, physics_model_body_assembly.h, physlib_components.h, physics_part_tables.h, shape_child_list.h, tag_shape_tree.h, shape_contact_listener.h, physlib_component_constraints.h, K/src/physics/physics_model_shapes.cpp, physics_model_blocks.cpp |
 | `collision_bsp_definitions_halo2.h` | sbsp's collision BSP | K/include/maps/structure_geometry.h, K/include/physics/collision_shape_construction.h, collision_bsp_queries.h, collision_bsp2d.h |
+| `hs_definitions_halo2.h` | scnr's scripts, globals and expression nodes; the script types | K/include/scripts/hs.h, K/include/scripts/hs_scheduler.h |
 
 Each file cites its Kirk sources and keeps his comments and his size and offset checks. Kirk's game code is the only source. His physics library (`src/physics_library`, `include/physics_library`) is never read: where a shape's inner bytes are only that library's layout, they stay unnamed.
 
