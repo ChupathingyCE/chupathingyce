@@ -1365,6 +1365,16 @@ static void unit_animation_halo2_trace_nodes(
 		{
 			fputs("aim -\n", unit_animation_halo2_trace.nodes);
 		}
+		/* the change colors, current ones (K object_get_tint_color) */
+		{
+			real_rgb_color color;
+			long tint;
+
+			fputs("tints", unit_animation_halo2_trace.nodes);
+			for (tint = 0; object_halo2_get_tint_color(index, tint, &color); tint++)
+				fprintf(unit_animation_halo2_trace.nodes, " %a %a %a", color.red, color.green, color.blue);
+			fputs("\n", unit_animation_halo2_trace.nodes);
+		}
 		/* the weapon in the primary hand: its place on the parent's node and
 		its node matrices */
 		if (unit && unit->primary_weapon_slot != NONE && unit->weapon_object_indices[unit->primary_weapon_slot] != NONE)

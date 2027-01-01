@@ -156,6 +156,11 @@ def node_trace(tmp_path, name, ticks, extra=None):
         assert head and base and where and aim, lines[at:at + 4]
         count = int(head[3])
         at += 4
+        tints = None
+        if lines[at].startswith("tints"):
+            values = [float.fromhex(v) for v in lines[at].split()[1:]]
+            tints = [values[i:i + 3] for i in range(0, len(values), 3)]
+            at += 1
         held = None
         if lines[at].startswith("held "):
             h = NODE_HELD.fullmatch(lines[at])
@@ -192,7 +197,7 @@ def node_trace(tmp_path, name, ticks, extra=None):
                      "looking": (int(aim[11]), int(aim[12])),
                      "fade_aim": tuple(fades[0:4]), "fade_look": tuple(fades[4:8]), "fade_lowering": tuple(fades[8:12]),
                      "weapon": int(aim[14]), "player": int(aim[15], 16),
-                     "saved": saved, "held": held, "matrices": matrices})
+                     "saved": saved, "held": held, "tints": tints, "matrices": matrices})
         at += count
     return rows, text
 
@@ -568,3 +573,29 @@ def check_held(src, rows):
     pelvis = rows[0]["matrices"][0]
     hand = rows[0]["held"]["matrices"][0]
     assert sum((pelvis[10 + i] - hand[10 + i]) ** 2 for i in range(3)) ** 0.5 > 0.1
+
+
+# ---------- change colors (source/objects/objects_halo2.c, source/game/players_halo2.c)
+
+def test_lockout_player_colors(tmp_path):
+    """Lockout's player gets its colors at the spawn (K player_spawn_unit,
+    game_engine_get_player_colors, player_get_appearance_colors, then K
+    object_choose_tint_colors at creation): a new profile's colors (K
+    player_profile_initialize: 10, 0, 0, 10) from the globals' player colors.
+    The headless player has no team (free for all), so the first two are
+    white, as Kirk's for a player without one; the last two are the
+    profile's. Base and current colors are the same every tick, and not
+    zero."""
+    import struct as st
+    from tag_diff import H2Xbox
+    rows, _ = node_trace(tmp_path, "lockout", 10)
+    src = H2Xbox(str(engine.MAPS) + "/", "lockout")
+    [(s, address)] = [v for k, v in src.tags.items() if k[0] == "matg"]
+    count, at = st.unpack_from("<iI", s.read(address + 0x160, 8), 0)
+    palette = [list(st.unpack_from("<3f", s.read(at + 0xC * n, 0xC), 0)) for n in range(count)]
+    assert count > 10
+    want = [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0], palette[0], palette[10]]
+    for row in rows:
+        assert row["tints"] == want, (row["tick"], row["tints"], want)
+    assert any(c > 0.0 for color in want for c in color)
+    assert palette[10] != [1.0, 1.0, 1.0]

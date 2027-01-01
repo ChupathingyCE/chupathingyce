@@ -427,8 +427,17 @@ static void player_halo2_apply_object_appearance(
 	if (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK)
 		((struct unit_halo2 *)object)->team = player->settings.team_index;
 	memcpy(&object->emblem_settings, (unsigned char const *)player + 0x89, sizeof(object->emblem_settings));
-	/* (the object's change colors come with the tints) */
-	player_halo2_get_colors(&player->settings.appearance, player->settings.team_index, colors);
+	if (player_halo2_get_colors(&player->settings.appearance, player->settings.team_index, colors))
+	{
+		long i;
+
+		for (i = 0; i < PLAYER_HALO2_APPEARANCE_COLOR_COUNT; i++)
+			object_halo2_change_color_store(object_index, i, &colors[i]);
+	}
+	else
+	{
+		object_halo2_choose_tint_colors(object_index, 0, NULL);
+	}
 }
 
 /* K player_set_configuration (@retail 0x14be90) */

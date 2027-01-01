@@ -339,6 +339,14 @@ void object_halo2_attach_by_markers(long parent_index, long parent_marker_name, 
 /* K object_request_deletion (object_deletion.cpp @retail 0xb8540): freed
 with its children at the end of the tick */
 void object_halo2_request_deletion(long object_index);
+/* K object_choose_tint_colors (object_base_type.cpp @retail 0xbe240): the
+masked colors from colors, the others chosen from the definition's ranges */
+void object_halo2_choose_tint_colors(long object_index, unsigned long color_mask, real_rgb_color const *colors);
+/* K object_change_color_store (object_regions.cpp @retail 0xbacc0): the
+base and current change color of the index; FALSE without it */
+boolean object_halo2_change_color_store(long object_index, long tint_index, real_rgb_color const *color);
+/* K object_get_tint_color (@retail 0xbad50): the current change color */
+boolean object_halo2_get_tint_color(long object_index, long tint_index, real_rgb_color *color);
 /* K object_get_world_position (@retail 0xb9dd0): the object's position in
 the world, a child's through its parent's node */
 void object_halo2_world_position(long object_index, real_point3d *position);

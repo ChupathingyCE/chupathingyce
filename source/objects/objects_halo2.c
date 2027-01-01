@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_markers_halo2.h"
 #include "items/items_halo2.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -319,6 +320,258 @@ static boolean objects_halo2_physics_has_room(
 	return TRUE;
 }
 
+/* ---------- the change colors (K object_base_type.cpp, object_regions.cpp) */
+
+/* K s_tint_choice (object_base_type.cpp): a range a tint may be picked from;
+a required model variant of 0 allows every variant */
+struct object_halo2_tint_choice
+{
+	real weight;
+	real_rgb_color lower;
+	real_rgb_color upper;
+	long required_model_variant;
+};
+typedef char object_halo2_tint_choice_size_check[sizeof(struct object_halo2_tint_choice) == 0x20 ? 1 : -1];
+
+/* K s_tint_set: one change color's ranges and the functions that change it */
+struct object_halo2_tint_set
+{
+	struct tag_block_halo2 choices; /* object_halo2_tint_choice */
+	struct tag_block_halo2 functions; /* K s_tint_function, 0x28 bytes each */
+};
+typedef char object_halo2_tint_set_size_check[sizeof(struct object_halo2_tint_set) == 0x10 ? 1 : -1];
+
+/* K red_green_blue_to_hue (color_conversion.cpp @retail 0x1318d0): hue,
+saturation and value, each 0 to 1 */
+static void object_halo2_rgb_to_hsv(
+	real_rgb_color const *rgb,
+	real hsv[3])
+{
+	real max_value = rgb->red > rgb->green ? rgb->red : rgb->green;
+	real min_value = rgb->red < rgb->green ? rgb->red : rgb->green;
+	real delta;
+
+	max_value = max_value > rgb->blue ? max_value : rgb->blue;
+	min_value = min_value < rgb->blue ? min_value : rgb->blue;
+	delta = max_value - min_value;
+	hsv[2] = max_value;
+	hsv[1] = max_value == 0.0f ? 0.0f : delta / max_value;
+	if (hsv[1] == 0.0f)
+	{
+		hsv[0] = 0.0f;
+		return;
+	}
+	if (rgb->red == max_value)
+		hsv[0] = (rgb->green - rgb->blue) / delta;
+	else if (rgb->green == max_value)
+		hsv[0] = (rgb->blue - rgb->red) / delta + 2.0f;
+	else
+		hsv[0] = (rgb->red - rgb->green) / delta + 4.0f;
+	hsv[0] *= 1.0f / 6.0f;
+	if (hsv[0] < 0.0f)
+		hsv[0] += 1.0f;
+}
+
+/* K hue_to_red_green_blue (color_conversion.cpp @retail 0x131a00) */
+static void object_halo2_hsv_to_rgb(
+	real const hsv[3],
+	real_rgb_color *rgb)
+{
+	real scaled_hue = hsv[0] * 6.0f;
+	long sector;
+	real fraction, minimum, falling, rising;
+
+	if (hsv[1] == 0.0f)
+	{
+		rgb->red = rgb->green = rgb->blue = hsv[2];
+		return;
+	}
+	sector = (long)scaled_hue;
+	if ((real)sector > scaled_hue)
+		sector--;
+	fraction = scaled_hue - (real)sector;
+	minimum = (1.0f - hsv[1]) * hsv[2];
+	falling = (1.0f - hsv[1] * fraction) * hsv[2];
+	rising = (1.0f - (1.0f - fraction) * hsv[1]) * hsv[2];
+	switch (sector)
+	{
+	case 0: rgb->red = hsv[2]; rgb->green = rising; rgb->blue = minimum; break;
+	case 1: rgb->red = falling; rgb->green = hsv[2]; rgb->blue = minimum; break;
+	case 2: rgb->red = minimum; rgb->green = hsv[2]; rgb->blue = rising; break;
+	case 3: rgb->red = minimum; rgb->green = falling; rgb->blue = hsv[2]; break;
+	case 4: rgb->red = rising; rgb->green = minimum; rgb->blue = hsv[2]; break;
+	case 5: rgb->red = hsv[2]; rgb->green = minimum; rgb->blue = falling; break;
+	default: break; /* K has no sector for a hue of 1 */
+	}
+}
+
+/* K color_interpolate (color_interpolation.cpp @retail 0x131c20) by hue
+(flag bit 0), the short way round unless bit 1 */
+static void object_halo2_color_interpolate_hsv(
+	real_rgb_color *result,
+	real_rgb_color const *start_color,
+	real_rgb_color const *end_color,
+	unsigned long flags,
+	real fraction)
+{
+	real start_weight = 1.0f - fraction;
+	real start[3], end[3], blended[3];
+
+	object_halo2_rgb_to_hsv(start_color, start);
+	object_halo2_rgb_to_hsv(end_color, end);
+	if ((fabs(start[0] - end[0]) > 0.5f) != (boolean)((flags >> 1) & 1))
+	{
+		if (end[0] > start[0])
+			start[0] += 1.0f;
+		else
+			end[0] += 1.0f;
+	}
+	blended[0] = start[0] * start_weight + end[0] * fraction;
+	if (blended[0] > 1.0f)
+		blended[0] -= 1.0f;
+	blended[1] = start[1] * start_weight + end[1] * fraction;
+	blended[2] = start[2] * start_weight + end[2] * fraction;
+	object_halo2_hsv_to_rgb(blended, result);
+}
+
+/* the object's change colors: count base colors, then count current ones */
+static real_rgb_color *object_halo2_change_colors(
+	struct object_halo2 *object,
+	long *count)
+{
+	*count = (long)((unsigned short)object->change_colors.size / sizeof(real_rgb_color)) / 2;
+	return (real_rgb_color *)((unsigned char *)object + object->change_colors.offset);
+}
+
+/* K object_choose_tint_colors (object_base_type.cpp @retail 0xbe240): the
+colors the mask selects from colors; each other one a weighted choice among
+the ranges its model variant allows and a blend within it, both by the
+object's position and the color's index (white without ranges); clamped,
+and the current colors start at them. (K object_render_state_update_colors
+refreshes render's cache: our render reads the current colors each frame) */
+void object_halo2_choose_tint_colors(
+	long object_index,
+	unsigned long color_mask,
+	real_rgb_color const *colors)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	long count, i;
+	real_rgb_color *output = object_halo2_change_colors(object, &count);
+
+	for (i = 0; i < count; i++)
+	{
+		struct object_halo2_tint_set const *entry = TAG_BLOCK_HALO2_GET(&definition->tint_sets, i, struct object_halo2_tint_set);
+
+		if (color_mask & (1UL << i))
+		{
+			output[i] = colors[i];
+		}
+		else
+		{
+			output[i].red = output[i].green = output[i].blue = 1.0f;
+			if (entry && entry->choices.count > 0)
+			{
+				long choice_count = entry->choices.count, last = NONE, variant_name = 0, j;
+				unsigned long eligible = 0;
+				real total_weight = 0.0f, index = (real)i;
+				real selection = (real)fmod(fabs((object->position.z * 744.12415f + object->position.x * 315.89313f +
+					index * 431.12894f) + object->position.y * 587.12946f), 1.0f);
+				real blend = (real)fmod(fabs(index * 0.71211f + object->position.y), 1.0f);
+
+				if (object->variant_index != NONE && definition->model.index != NONE)
+				{
+					struct model_definition_halo2 const *model = tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index);
+					long const *variant = model ? tag_block_halo2_element(&model->variants, object->variant_index, 0x38) : NULL;
+
+					if (variant)
+						variant_name = *variant;
+				}
+				for (j = 0; j < choice_count; j++)
+				{
+					struct object_halo2_tint_choice const *choice = TAG_BLOCK_HALO2_GET(&entry->choices, j,
+						struct object_halo2_tint_choice);
+
+					if (choice && (!choice->required_model_variant || choice->required_model_variant == variant_name))
+					{
+						last = j;
+						total_weight += choice->weight;
+						eligible |= 1UL << j;
+					}
+				}
+				/* the last eligible choice takes the sum's rounding */
+				if (eligible && total_weight > 0.0f)
+				{
+					real cumulative = 0.0f, target = selection * total_weight;
+
+					for (j = 0; j < choice_count; j++)
+					{
+						struct object_halo2_tint_choice const *choice = TAG_BLOCK_HALO2_GET(&entry->choices, j,
+							struct object_halo2_tint_choice);
+
+						if (eligible & (1UL << j))
+						{
+							cumulative += choice->weight;
+							if (j == last || cumulative >= target)
+							{
+								object_halo2_color_interpolate_hsv(&output[i], &choice->lower, &choice->upper, 1, blend);
+								break;
+							}
+						}
+					}
+				}
+			}
+		}
+		output[i].red = output[i].red < 0.0f ? 0.0f : output[i].red > 1.0f ? 1.0f : output[i].red;
+		output[i].green = output[i].green < 0.0f ? 0.0f : output[i].green > 1.0f ? 1.0f : output[i].green;
+		output[i].blue = output[i].blue < 0.0f ? 0.0f : output[i].blue > 1.0f ? 1.0f : output[i].blue;
+		output[i + count] = output[i];
+	}
+}
+
+/* K object_change_color_store (object_regions.cpp @retail 0xbacc0): the base
+and current color; FALSE for an index the object has no color for. (K
+also refreshes render's cached colors, object_render_state_update_colors:
+our render reads the current colors each frame) */
+boolean object_halo2_change_color_store(
+	long object_index,
+	long tint_index,
+	real_rgb_color const *color)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	real_rgb_color *colors;
+	long count;
+
+	if (!object)
+		return FALSE;
+	colors = object_halo2_change_colors(object, &count);
+	if (tint_index < 0 || tint_index >= count)
+		return FALSE;
+	colors[tint_index] = *color;
+	colors[tint_index + count] = *color;
+	return TRUE;
+}
+
+/* K object_get_tint_color (object_regions.cpp @retail 0xbad50): the current
+color; FALSE for an index the object has no color for */
+boolean object_halo2_get_tint_color(
+	long object_index,
+	long tint_index,
+	real_rgb_color *color)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	real_rgb_color *colors;
+	long count;
+
+	if (!object)
+		return FALSE;
+	colors = object_halo2_change_colors(object, &count);
+	if (tint_index < 0 || tint_index >= count)
+		return FALSE;
+	*color = colors[count + tint_index];
+	return TRUE;
+}
+
 /* K object_new_from_placement (@retail 0xb7b40). What is here: the
 object's memory and its blocks sized as the Xbox sizes them, its identity,
 its transform and its starting values. Still to come, each with its system
@@ -505,7 +758,11 @@ long object_halo2_new(
 		object_halo2_free(result);
 		return NONE;
 	}
-	/* K object_set_vitality_limits, before the bounds */
+	/* K object_choose_tint_colors, then object_set_vitality_limits, before
+	the bounds. (K object_set_variant and object_choose_permutations come
+	with the model variants; object_update_tint_colors' functions with the
+	object functions) */
+	object_halo2_choose_tint_colors(result, (unsigned long)placement->tint_mask, placement->tint_colors);
 	damage_halo2_set_vitality_limits(result);
 	object = object_halo2_get(result);
 	object->emblem_settings = placement->emblem_settings;

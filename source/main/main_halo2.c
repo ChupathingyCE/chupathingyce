@@ -1151,7 +1151,10 @@ boolean main_halo2_run_from_environment(
 	/* (the lobby's one local player, K game_add_players_from_options's
 	record; HALO_H2_ENGINE_INPUT names its scripted controls) */
 	{
-		static signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT] = { 0, 0, 0, 0 };
+		/* K player_profile_initialize (player_profile_storage.cpp @retail
+		0x1a07b0): a new profile's colors, the outer one (10) first and
+		last, the inner one (0) between */
+		static signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT] = { 10, 0, 0, 10 };
 
 		players_halo2_options_add_local_player(&options, NONE, colors);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
