@@ -379,8 +379,11 @@ int network_halo2_session_dispatch_connection(struct network_halo2_game_session 
 	case _network_halo2_message_delegate_leader:
 	case _network_halo2_message_boot_machine:
 	case _network_halo2_message_parameters_request:
+		/* (the leader's requests: not yet) */
+		return 1;
 	case _network_halo2_message_countdown_timer:
-		/* (the change of host and the leader's requests: not yet) */
+		if ((found = find_session(session, message)) != NULL)
+			network_halo2_session_handle_countdown_timer(found, message, connection_index);
 		return 1;
 	default:
 		return 0;

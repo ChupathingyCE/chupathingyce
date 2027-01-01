@@ -15,7 +15,9 @@ and settings (membership-update, parameters-update) make it a member; it
 reports its machine (peer-properties) and asks for a place for its player
 (player-add). Leaving is leave-session, answered by leave-acknowledge; a
 host that goes hands the session to a peer first, and the peers of a lost
-host elect one; the new host goes on with the game. The observer keeps a channel to each other
+host elect one; the new host goes on with the game. The game starts and
+ends through the session's modes (the session's manager, below). The
+observer keeps a channel to each other
 member, tries again on the Xbox's schedule, and paces each connection's
 packets. The host puts the game's roster in the settings before the start
 and every machine plays that roster.
@@ -56,6 +58,7 @@ enum
 {
 	SESSION_MAXIMUM_MEMBERS = NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION,
 	SESSION_LEAVE_MILLISECONDS = 30000, /* K's handoff can take 25 seconds */
+	SESSION_END_MILLISECONDS = 3000, /* (ours) the host's wait for the post-game acknowledgements */
 	SESSION_LOCAL_RETRY_MILLISECONDS = 1000, /* K network_session_interface_add_user's retry */
 	SESSION_OWNER_INDEX = 0, /* K the party session's owner slot */
 };
@@ -136,6 +139,50 @@ static struct
 	unsigned char took_over; /* (a peer) the session made it the host, mid-game */
 	int32_t next_tick; /* (a host that took over) the game's next tick */
 } session;
+
+/* the session's manager (below) */
+enum
+{
+	_manager_state_none, /* K _session_manager_state_none */
+	_manager_state_pre_game,
+	_manager_state_start_game,
+	_manager_state_in_game,
+	_manager_state_post_game,
+	MANAGER_STATE_COUNT,
+};
+
+enum
+{
+	MANAGER_COUNTDOWN_LEAST_SECONDS = 3, /* K k_countdown_least_seconds (session_lobby.h) */
+	MANAGER_MILLISECONDS_PER_SECOND = 1000, /* K k_milliseconds_per_second */
+};
+
+static char const *const manager_state_names[MANAGER_STATE_COUNT] =
+{
+	"none", "pre-game", "start-game", "in-game", "post-game",
+};
+
+static char const *const session_mode_names[] =
+{
+	"none", "lobby", "start-game", "start-game (alternate)", "in-game", "post-game",
+};
+
+static struct
+{
+	int32_t state;
+	unsigned char change_pending;
+	int32_t requested_state;
+	/* pre-game (K c_session_state_pre_game) */
+	int32_t last_countdown_seconds;
+	int32_t countdown_tick_time;
+	/* start-game (K c_session_state_start_game) */
+	unsigned char has_attempted_handoff;
+	/* in-game (K c_session_state_in_game): the game it launched */
+	int32_t game_id_low, game_id_high;
+	unsigned char launched;
+	/* (the log's) */
+	int32_t logged_mode, logged_countdown, logged_acks;
+} manager;
 
 /* the peer's queue of the host's ticks, oldest first (K s_simulation_block) */
 enum { SESSION_TICK_QUEUE = 256 };
@@ -517,6 +564,10 @@ int network_halo2_start_from_environment(void)
 
 	memset(&session, 0, sizeof(session));
 	memset(tick_history_valid, 0, sizeof(tick_history_valid));
+	memset(&manager, 0, sizeof(manager));
+	manager.state = _manager_state_none;
+	manager.logged_mode = NONE;
+	manager.logged_countdown = NONE;
 	if (!mode || !*mode)
 		return 0;
 	if (!strcmp(mode, "host"))
@@ -654,7 +705,8 @@ static void session_take_over_game(void)
 	int32_t i, j;
 
 	if (session.role != _session_role_peer || !session.game_started || session.queue_count || !network_halo2_session_is_host(game) ||
-		game->state == _network_halo2_session_state_host_transition || network_halo2_session_has_begun_leaving(game))
+		game->state == _network_halo2_session_state_host_transition || network_halo2_session_has_begun_leaving(game) ||
+		game->parameters.mode != _network_halo2_session_mode_in_game)
 		return;
 	session.role = _session_role_host;
 	session.took_over = 1;
@@ -686,6 +738,315 @@ static void session_take_over_game(void)
 	}
 }
 
+/* ---------- the session's manager: the lobby, the start, the game and after it
+
+K s_session_owner and its states (session_state_machine.cpp,
+session_states.cpp) for a System Link party, which has no match session:
+each machine follows the session's mode, which its host sets (lobby,
+start-game, in-game, post-game), and each peer acknowledges every change
+(mode-acknowledge). In the lobby the leader counts down and the host
+starts the game when the count reaches zero with every machine's map
+ready; in start-game the host builds the game's roster, then sets in-game;
+in-game launches the game on each machine; post-game follows the game's
+end until the host sets the lobby again. */
+
+
+static char const *session_mode_name(int32_t mode)
+{
+	return mode >= 0 && mode < (int32_t)(sizeof(session_mode_names) / sizeof(session_mode_names[0])) ? session_mode_names[mode] : "other";
+}
+
+/* K session_owner_request_state (@retail 0x6df60): the change comes in the
+manager's next step and replaces one still pending */
+static void manager_request_state(int32_t state)
+{
+	manager.change_pending = 1;
+	manager.requested_state = state;
+}
+
+/* K network_session_local_is_leader (@retail 0x58d50) */
+static int manager_local_is_leader(void)
+{
+	return session_live() && session.game.local_member_index == session.game.membership.leader_index;
+}
+
+/* K c_session_state::leave_ended_sessions (@retail 0x6dfa0) for the party
+alone (System Link has no match): a disconnected party is left, and every
+state but none asks for none once the party closes or begins to leave */
+static int manager_leave_ended_sessions(void)
+{
+	struct network_halo2_game_session *party = &session.game;
+
+	if (party->state == _network_halo2_session_state_disconnected)
+		network_halo2_session_leave(party, 0);
+	if (manager.state != _manager_state_none && /* K exits_on_party_loss */
+		(party->state == _network_halo2_session_state_none || network_halo2_session_has_begun_leaving(party)))
+		manager_request_state(_manager_state_none);
+	return 0;
+}
+
+/* K network_session_members_ready (@retail 0x6e0f0): every member's map
+past _map_load_status_copying */
+static int manager_members_ready(void)
+{
+	int32_t i;
+
+	for (i = 0; i < member_count(); i++)
+		if (session.game.membership.members[i].properties.map_load_status <= _network_halo2_map_load_status_copying)
+			return 0;
+	return 1;
+}
+
+/* K c_session_state_pre_game::tick_start_countdown (@retail 0x6e360): the
+leader takes at most a second off the countdown each second */
+static void manager_tick_start_countdown(void)
+{
+	int32_t countdown = network_halo2_session_countdown(&session.game);
+
+	if (countdown != manager.last_countdown_seconds)
+	{
+		manager.countdown_tick_time = network_halo2_clock_now();
+		manager.last_countdown_seconds = countdown;
+	}
+	if (countdown >= 0 && network_halo2_clock_now() - manager.countdown_tick_time >= MANAGER_MILLISECONDS_PER_SECOND && countdown > 0)
+	{
+		manager.countdown_tick_time = network_halo2_clock_now();
+		manager.last_countdown_seconds = --countdown;
+		network_halo2_session_request_countdown_change(&session.game, 1, countdown, _network_halo2_countdown_delay_none, NULL);
+	}
+}
+
+/* K c_session_state_pre_game::start_when_countdown_ends (@retail 0x6e410):
+at zero the host sets start-game if every map is ready, else holds the
+count at a second (a delay by machines). (The party's own game only: no
+matchmaking on System Link) */
+static void manager_start_when_countdown_ends(void)
+{
+	struct network_halo2_game_session *party = &session.game;
+
+	if (network_halo2_session_countdown(party) != 0)
+		return;
+	if (manager_members_ready())
+		network_halo2_session_set_mode(party, _network_halo2_session_mode_start_game);
+	else
+		network_halo2_session_request_countdown_change(party, 1, 1, _network_halo2_countdown_delay_by_machines, NULL);
+}
+
+/* K network_session_host_settle_hosting (@retail 0x6e6b0): true when the
+host can start. (Ours: no bandwidth estimates, K's
+g_transport_and_bandwidth_globals.is_estimation_enabled off, so the host
+skips its one search for a better host) */
+static int manager_host_settle_hosting(void)
+{
+	if (!network_halo2_session_is_host(&session.game))
+	{
+		manager.has_attempted_handoff = 0;
+		return 0;
+	}
+	return 1;
+}
+
+/* K c_session_state::session_state_launch_game (@retail 0x6ec10) with
+network_session_start_game (@retail 0x6ec80): the game from the session's
+roster (a machine and a player at least). Ours: the map loads after this
+(main_halo2.c), so the launch starts the synchronous game on the roster: the host
+tells each machine its first tick (synchronous-join), a peer waits for it.
+A failed launch sends the host to the lobby and a peer out of the session */
+static void host_start_members(int32_t tick);
+
+static void manager_launch_game(void)
+{
+	struct network_halo2_game_session *party = &session.game;
+	struct network_halo2_parameters_snapshot const *parameters = &party->parameters;
+	int32_t i, players = 0;
+
+	for (i = 0; session_live() && parameters->has_game_roster && i < NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION; i++)
+	{
+		struct network_halo2_parameters_update_player player;
+
+		memcpy(&player, parameters->game_players[i], sizeof(player));
+		players += player.is_present && !player.has_left;
+	}
+	if (!session_live() || !parameters->has_game_roster || !parameters->game_machines.machine_mask || !players)
+	{
+		platform_log("halo2 net: the game could not start: no roster");
+		if (network_halo2_session_is_host(party))
+			network_halo2_session_set_mode(party, _network_halo2_session_mode_lobby);
+		else
+			network_halo2_session_leave(party, 0);
+		return;
+	}
+	manager.launched = 1;
+	manager.game_id_low = parameters->game_id_low;
+	manager.game_id_high = parameters->game_id_high;
+	platform_log("halo2 net: game %08lx%08lx launched with %ld players", (unsigned long)(uint32_t)manager.game_id_high,
+		(unsigned long)(uint32_t)manager.game_id_low, (long)players);
+	if (network_halo2_session_is_host(party) && !session.game_started)
+	{
+		session.game_started = 1;
+		platform_log("halo2 net: the game starts at tick 0 with %d machines", member_count());
+		host_start_members(0);
+	}
+}
+
+/* each state's enter (K c_session_state::enter @retail 0x6e1b0 leaves a
+match, which System Link has none of) */
+static void manager_enter(int32_t state)
+{
+	switch (state)
+	{
+	case _manager_state_pre_game: /* K c_session_state_pre_game::enter (@retail 0x6e310) */
+		manager.last_countdown_seconds = NONE;
+		manager.countdown_tick_time = 0;
+		break;
+	case _manager_state_start_game: /* K c_session_state_start_game::enter (@retail 0x6e5d0) */
+		network_halo2_session_host_prepare_game(&session.game);
+		manager.has_attempted_handoff = 0;
+		break;
+	case _manager_state_in_game: /* K c_session_state_in_game::enter (@retail 0x6eb90) */
+		manager_launch_game();
+		break;
+	default:
+		break;
+	}
+}
+
+/* each state's update: true asks for another step now */
+static int manager_state_update(void)
+{
+	struct network_halo2_game_session *party = &session.game;
+	int32_t mode = party->parameters.mode;
+	int result;
+
+	switch (manager.state)
+	{
+	case _manager_state_none: /* K c_session_state_none::update (@retail 0x6e130) */
+		if (party->state != _network_halo2_session_state_none && !network_halo2_session_has_begun_leaving(party))
+			manager_request_state(_manager_state_pre_game);
+		return 0;
+	case _manager_state_pre_game: /* K c_session_state_pre_game::update (@retail 0x6e1e0) */
+		result = manager_leave_ended_sessions();
+		if (result || manager.change_pending)
+			return result;
+		switch (mode)
+		{
+		case _network_halo2_session_mode_none:
+			if (party->state != _network_halo2_session_state_joining)
+				manager_request_state(_manager_state_none);
+			break;
+		case _network_halo2_session_mode_post_game:
+			manager_request_state(_manager_state_post_game);
+			break;
+		case _network_halo2_session_mode_start_game:
+		case _network_halo2_session_mode_start_game_alternate:
+		case _network_halo2_session_mode_in_game:
+		{
+			/* even a late machine waits for its own map */
+			int32_t status = party->membership.members[party->local_member_index].properties.map_load_status;
+
+			if (session_live() && (status == _network_halo2_map_load_status_ready || status == _network_halo2_map_load_status_in_game))
+				manager_request_state(_manager_state_start_game);
+			break;
+		}
+		case _network_halo2_session_mode_lobby:
+			/* the leader and the host can be different machines */
+			if (manager_local_is_leader())
+				manager_tick_start_countdown();
+			if (network_halo2_session_is_host(party))
+				manager_start_when_countdown_ends();
+			break;
+		default:
+			/* (the party's joins and matchmaking: not on System Link) */
+			break;
+		}
+		return result;
+	case _manager_state_start_game: /* K c_session_state_start_game::update (@retail 0x6e500) */
+		result = manager_leave_ended_sessions();
+		if (result || manager.change_pending || !session_live())
+			return result;
+		if (mode == _network_halo2_session_mode_in_game)
+			manager_request_state(_manager_state_in_game);
+		else if (mode == _network_halo2_session_mode_start_game)
+		{
+			if (network_halo2_session_is_host(party) && network_halo2_session_build_game_roster(party) && manager_host_settle_hosting())
+			{
+				network_halo2_session_stop_countdown(party);
+				network_halo2_session_set_mode(party, _network_halo2_session_mode_in_game);
+				result = 1;
+			}
+		}
+		else
+			manager_request_state(_manager_state_pre_game);
+		return result;
+	case _manager_state_in_game: /* K c_session_state_in_game::update (@retail 0x6ea20) */
+		result = manager_leave_ended_sessions();
+		if (result || manager.change_pending || !session_live())
+			return result;
+		/* (the host's finish, K game_finish_countdown_done: network_halo2_game_over; no other map to
+		follow to) */
+		if (mode == _network_halo2_session_mode_post_game)
+			manager_request_state(_manager_state_post_game);
+		else if (mode != _network_halo2_session_mode_in_game)
+			manager_request_state(_manager_state_pre_game);
+		return result;
+	case _manager_state_post_game: /* K c_session_state_post_game::update (@retail 0x6f050) */
+		result = manager_leave_ended_sessions();
+		if (!result && !manager.change_pending && mode != _network_halo2_session_mode_post_game)
+		{
+			manager_request_state(_manager_state_pre_game);
+			result = 1;
+		}
+		return result;
+	default:
+		return 0;
+	}
+}
+
+/* K session_owner_update (@retail 0x6dec0): the changes asked for, each
+state's leave and enter, then the current state until it asks for no
+more. (K c_session_state_in_game::leave halts the game it launched: ours
+goes on to its tick count) */
+static void manager_update(void)
+{
+	struct network_halo2_game_session const *party = &session.game;
+	int32_t steps;
+
+	for (steps = 0; steps < 16; steps++)
+	{
+		if (manager.change_pending)
+		{
+			int32_t next = manager.requested_state;
+
+			manager.change_pending = 0;
+			if (next != manager.state)
+			{
+				platform_log("halo2 net: session manager %s -> %s", manager_state_names[manager.state], manager_state_names[next]);
+				manager.state = next;
+				manager_enter(next);
+			}
+		}
+		else if (!manager_state_update() && !manager.change_pending)
+			break;
+	}
+	/* (the log's) the session's mode, the countdown and the acknowledgements */
+	if (session_live() && party->parameters.mode != manager.logged_mode)
+	{
+		platform_log("halo2 net: session mode %s", session_mode_name(party->parameters.mode));
+		manager.logged_mode = party->parameters.mode;
+	}
+	if (session_live() && network_halo2_session_countdown(party) != manager.logged_countdown)
+	{
+		manager.logged_countdown = network_halo2_session_countdown(party);
+		if (manager.logged_countdown != NONE)
+			platform_log("halo2 net: the game starts in %ld", (long)manager.logged_countdown);
+	}
+	if (party->mode_acks_completed != manager.logged_acks)
+	{
+		platform_log("halo2 net: every machine acknowledged mode %s", session_mode_name(party->parameters.mode));
+		manager.logged_acks = party->mode_acks_completed;
+	}
+}
+
 int network_halo2_active(void)
 {
 	return session.role != _session_role_none;
@@ -709,6 +1070,7 @@ void network_halo2_update(void)
 		session_search_update();
 	network_halo2_session_run_state(game);
 	session_local_requests();
+	manager_update();
 	network_halo2_observer_update(&session.observer);
 	log_session_state();
 	session_take_over_game();
@@ -808,6 +1170,15 @@ static void network_halo2_stop_channels(void)
 	network_halo2_clock_fix(0);
 }
 
+/* (the lab's) HALO_H2_NET_GAME_END=leave: this machine's last tick is its
+own leaving, and the game goes on; otherwise the last tick ends the game */
+static int game_end_leaves(void)
+{
+	char const *text = getenv("HALO_H2_NET_GAME_END");
+
+	return text && !strcmp(text, "leave");
+}
+
 /* this machine leaves (K c_network_game_session::leave): a peer waits for
 the host's answer a while; a host disbands; then the link closes */
 void network_halo2_stop(void)
@@ -817,6 +1188,21 @@ void network_halo2_stop(void)
 
 	if (session.role == _session_role_none)
 		return;
+	if (game->state != _network_halo2_session_state_none && network_halo2_session_is_host(game) &&
+		game->parameters.mode == _network_halo2_session_mode_in_game && !game_end_leaves())
+	{
+		unsigned long start = system_milliseconds();
+
+		/* the game's end (K c_session_state_in_game::update: the host sets post-game once
+		game_finish_countdown_done; ours, the last tick) and the peers' acknowledgements, a while */
+		network_halo2_session_set_mode(game, _network_halo2_session_mode_post_game);
+		while (game->is_awaiting_mode_acks && network_halo2_session_is_host(game) && system_milliseconds() - start < SESSION_END_MILLISECONDS)
+		{
+			network_halo2_update();
+			Sleep(10);
+		}
+		network_halo2_update();
+	}
 	if (game->state != _network_halo2_session_state_none)
 	{
 		unsigned long start = system_milliseconds();
@@ -1115,37 +1501,43 @@ int network_halo2_wait_for_game(struct network_halo2_game_roster *roster)
 	if (session.role == _session_role_host)
 	{
 		char const *players = getenv("HALO_H2_NET_PLAYERS");
+		char const *countdown_text = getenv("HALO_H2_NET_COUNTDOWN");
+		int32_t countdown;
 
 		session.players_to_start = players && *players ? atoi(players) : 1;
-		while (ready_member_count() < session.players_to_start && system_milliseconds() - start < wait)
+		countdown = countdown_text && *countdown_text && atol(countdown_text) >= 0 ? (int32_t)atol(countdown_text) :
+			MANAGER_COUNTDOWN_LEAST_SECONDS;
+		/* (ours, the lab's leader pressing start: the countdown once HALO_H2_NET_PLAYERS machines are ready, K
+		session_lobby_advance_countdown) */
+		while (!manager.launched && session.game.state != _network_halo2_session_state_none && system_milliseconds() - start < wait)
 		{
+			if (session.game.parameters.mode == _network_halo2_session_mode_lobby && manager_local_is_leader() &&
+				network_halo2_session_countdown(&session.game) == NONE && ready_member_count() >= session.players_to_start)
+				network_halo2_session_request_countdown_change(&session.game, 1, countdown, _network_halo2_countdown_delay_none, NULL);
 			network_halo2_update();
 			Sleep(5);
 		}
-		if (ready_member_count() < session.players_to_start)
+		if (!manager.launched)
 		{
-			platform_log("halo2 net: FAILED: %d of %ld machines came", ready_member_count(), (long)session.players_to_start);
+			if (ready_member_count() < session.players_to_start)
+				platform_log("halo2 net: FAILED: %d of %ld machines came", ready_member_count(), (long)session.players_to_start);
+			else
+				platform_log("halo2 net: FAILED: the game did not start (%s)", manager_state_names[manager.state]);
 			return 0;
 		}
-		/* the game's roster in the parameters, sent before the join on each channel, so every machine
-		builds the same game (K network_session_build_game_roster, then the parameters' update) */
-		network_halo2_session_build_game_roster(&session.game);
-		network_halo2_session_run_state(&session.game);
-		session.game_started = 1;
-		platform_log("halo2 net: the game starts at tick 0 with %d machines", member_count());
-		host_start_members(0);
 		network_halo2_observer_update(&session.observer);
 		network_halo2_flush();
 	}
 	else if (session.role == _session_role_peer)
 	{
-		while (!session.game_started && (session.searching || session.game.state != _network_halo2_session_state_none) &&
+		/* the game launched through the modes, and its first tick from the host (which can come first) */
+		while (!(session.game_started && manager.launched) && (session.searching || session.game.state != _network_halo2_session_state_none) &&
 			system_milliseconds() - start < wait)
 		{
 			network_halo2_update();
 			Sleep(5);
 		}
-		if (!session.game_started)
+		if (!(session.game_started && manager.launched))
 		{
 			platform_log("halo2 net: FAILED: the game did not start (%s)",
 				session.searching ? "no session found" : network_halo2_session_state_names[session.game.state]);
@@ -1322,9 +1714,17 @@ int network_halo2_begin_tick(int32_t tick, int32_t game_time, uint32_t random_se
 			if (session.game.state == _network_halo2_session_state_election || session.game.state == _network_halo2_session_state_host_handoff ||
 				session.game.state == _network_halo2_session_state_host_transition)
 				limit = SESSION_HOST_CHANGE_MILLISECONDS;
+			if (session.queue_count == 0 && manager.state == _manager_state_post_game)
+				break;
 			if (session.queue_count == 0)
 				Sleep(1);
 		}
+	}
+	if (session.queue_count == 0 && manager.state == _manager_state_post_game)
+	{
+		/* the host ended the game (post-game), after its last tick */
+		platform_log("halo2 net: the game ended after tick %ld", (long)session.next_update - 1);
+		return 0;
 	}
 	if (session.queue_count == 0)
 	{

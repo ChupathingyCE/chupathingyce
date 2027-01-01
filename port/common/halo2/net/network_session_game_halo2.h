@@ -223,6 +223,19 @@ struct network_halo2_session_election
 };
 
 /* K c_network_game_session (a host record: our own layout) */
+/* K s_network_session_reservation (network_session_records.h): the host
+holds a place for a player that is on its way */
+struct network_halo2_session_reservation
+{
+	unsigned char active;
+	unsigned char joined;
+	unsigned char party_session_id[8];
+	struct network_halo2_xuid identity;
+	int32_t hopper_level; /* NONE outside a playlist */
+	int32_t time; /* when it was made (ms) */
+	int32_t timeout; /* ms, or NONE: it never ends */
+};
+
 struct network_halo2_game_session
 {
 	struct network_halo2_message_gateway *out_of_band_sender;
@@ -263,6 +276,8 @@ struct network_halo2_game_session
 	unsigned char is_awaiting_mode_acks;
 	int32_t previous_mode;
 	int32_t mode_ack_start_time;
+	struct network_halo2_session_reservation reservations[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
+	int32_t mode_acks_completed; /* (ours, for the log) the mode changes every member acknowledged */
 	unsigned char has_clock_offset;
 	int32_t clock_offset_milliseconds;
 	int32_t creation_time;
@@ -301,6 +316,14 @@ int network_halo2_session_host_set_player_properties(struct network_halo2_game_s
 	struct network_halo2_player_properties const *properties);
 /* K network_session_set_mode (@retail 0x5a220) and the settings the host sets */
 void network_halo2_session_set_mode(struct network_halo2_game_session *session, int32_t mode);
+/* the lobby's countdown (K network_session_request_countdown_change,
+_stop_countdown, session_get_countdown: NONE unless it runs) and the host's
+next game (K network_session_host_prepare_game) */
+int network_halo2_session_request_countdown_change(struct network_halo2_game_session *session, int start, int32_t countdown,
+	int32_t mode, uint32_t const *delaying_player_id);
+int network_halo2_session_stop_countdown(struct network_halo2_game_session *session);
+int32_t network_halo2_session_countdown(struct network_halo2_game_session const *session);
+void network_halo2_session_host_prepare_game(struct network_halo2_game_session *session);
 /* K network_session_build_game_roster: the host's roster of the next game, in the parameters; true while hosting */
 int network_halo2_session_build_game_roster(struct network_halo2_game_session *session);
 /* K s_session_search_result: a session a search found */
@@ -392,6 +415,8 @@ int network_halo2_session_handle_election(struct network_halo2_game_session *ses
 	struct network_halo2_election const *message, int32_t *refusal_reason, int *has_host_identity,
 	struct network_halo2_member_identity *host_identity);
 int network_halo2_session_handle_election_refuse(struct network_halo2_game_session *session, struct network_halo2_address const *address);
+int network_halo2_session_handle_countdown_timer(struct network_halo2_game_session *session,
+	struct network_halo2_countdown_timer const *message, int32_t connection_index);
 int network_halo2_session_handle_mode_acknowledge(struct network_halo2_game_session *session,
 	struct network_halo2_mode_acknowledge const *message, int32_t connection_index);
 

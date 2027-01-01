@@ -62,9 +62,10 @@ struct network_halo2_game_roster
 	struct network_halo2_game_player players[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
 };
 
-/* before the map loads: the host waits for HALO_H2_NET_PLAYERS machines and
-starts the game (each is told tick 0 comes next); a peer waits until it is
-told. The game's roster out; false: no game */
+/* before the map loads: the game through the session's modes; the host's
+leader counts down once HALO_H2_NET_PLAYERS machines are ready and the host
+starts the game (each is told tick 0 comes next); a peer waits until its
+game launched and it is told. The game's roster out; false: no game */
 int network_halo2_wait_for_game(struct network_halo2_game_roster *roster);
 /* (the host's) a remote player's last action, if it is valid and recent */
 int network_halo2_remote_action(struct network_halo2_machine_address const *machine, int32_t user_index, int32_t game_time,
