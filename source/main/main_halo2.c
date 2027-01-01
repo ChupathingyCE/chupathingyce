@@ -27,6 +27,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_placement_halo2.h"
+#include "hs/hs_runtime_halo2.h"
+#include "hs/cinematics_halo2.h"
 #include "sound/sound_halo2.h"
 #include "sound/sound_cache_halo2.h"
 #include "sound/sound_mcc_halo2.h"
@@ -207,7 +209,8 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "render_globals_setup", main_halo2_render_globals_setup },
 	{ "(empty)" },
 	{ "breakable_surface_initialize", main_halo2_breakable_surface_initialize },
-	{ "camera_initialize", main_halo2_camera_initialize },
+	{ "camera_initialize", main_halo2_camera_initialize, NULL, cinematics_halo2_camera_modes_reset,
+		cinematics_halo2_camera_clear_map_state },
 	{ "camera_observer_initialize", main_halo2_camera_observer_initialize },
 	{ "decals_allocate_pool", main_halo2_decals_allocate_pool },
 	{ "(empty)" },
@@ -222,11 +225,12 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "object_looping_sounds_initialize", main_halo2_object_looping_sounds_initialize },
 	{ "sound_effect_tracks_allocate", main_halo2_sound_effect_tracks_allocate },
 	{ "rumble_allocate_player_states", main_halo2_rumble_allocate_player_states },
-	{ "camera_effects_allocate", main_halo2_camera_effects_allocate },
+	{ "camera_effects_allocate", main_halo2_camera_effects_allocate, NULL, cinematics_halo2_camera_effects_initialize },
 	{ "window_manager_initialize" },
 	{ "interface_start_parts", main_halo2_interface_start_parts },
 	{ "(empty)" },
-	{ "cutscene_initialize", main_halo2_cutscene_initialize },
+	{ "cutscene_initialize", main_halo2_cutscene_initialize, NULL, cinematics_halo2_cutscene_state_reset,
+		cinematics_halo2_cutscene_state_stop },
 	{ "hs_init", hs_halo2_initialize, hs_halo2_dispose, hs_halo2_map_begin, hs_halo2_map_end },
 	{ "recorded_animation_allocate_pool", main_halo2_recorded_animation_allocate_pool },
 	{ "(empty)" },
@@ -652,13 +656,15 @@ void main_halo2_map_unload(
 }
 
 /* K game_loop_tick (@retail 0x137fe0): a local game's update always runs.
-The scripts run in their place (K hs_scheduler_update). (The simulation's
-update, and the rest of K game_loop_tick_update's systems in its order:
-players, the seed, AI, recorded animation, sound cooldowns, the game
-engine, results, [scripts], clusters, objects, physics, impacts,
-effects, lights, rounds, countdowns, checkpoints, cutscenes, the animation
-cache, betrayal, first person, camera effects, the HUD, resource waits,
-the scripted camera: each with its system) */
+The scripts run in their place (K hs_scheduler_update), the cutscene and
+the scripted camera in theirs (K cutscene_update and the camera's count
+down: cinematics_halo2_tick_update). (The simulation's update, and the rest
+of K game_loop_tick_update's systems in its order: players, the seed, AI,
+recorded animation, sound cooldowns, the game engine, results, [scripts],
+clusters, objects, physics, impacts, effects, lights, rounds, countdowns,
+checkpoints, [cutscenes], the animation cache, betrayal, first person,
+camera effects, the HUD, resource waits, [the scripted camera]: each with
+its system) */
 /* K game_clusters_update (game_loop.cpp @retail), a stand-in until the
 players and their views come over: with no one to see from, every cluster
 of the loaded section is active (the headless run's camera sees it all).
@@ -705,6 +711,7 @@ void main_halo2_game_tick(
 	physlib_halo2_world_step();
 	objects_halo2_update_after_physics();
 	objects_halo2_finish_tick();
+	cinematics_halo2_tick_update();
 	main_halo2_time->game_time++;
 }
 

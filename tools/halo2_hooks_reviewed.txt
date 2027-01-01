@@ -339,12 +339,14 @@ source/game/players.c f13f610abb3f3b5a
 source/game/players.c f1dee2d9e1acbff7
 source/game/players.c f4a7c26fb3a1a616
 source/game/players.c f555df8f7b1e573f
+source/hs/cinematics_halo2.c f1dee2d9e1acbff7
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
 source/hs/hs.c 8aae152f6af870e5
 source/hs/hs.c e49e0a1d93fcbbda
 source/hs/hs.c f1dee2d9e1acbff7
 source/hs/hs_compile.c e5f7de89f05de32d
+source/hs/hs_functions_halo2.c f1dee2d9e1acbff7
 source/hs/hs_runtime.c 1a9cef1c0b79158c
 source/hs/hs_runtime.c f1dee2d9e1acbff7
 source/hs/hs_runtime_halo2.c f1dee2d9e1acbff7
