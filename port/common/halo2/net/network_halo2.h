@@ -2,8 +2,9 @@
 NETWORK_HALO2.H
 
 Halo 2's network layer (README.md): the only header the rest of the engine
-includes from here. Today that is the bit stream and the messages; the
-transport, the link and the session join it as they come over.
+includes from here: the bit stream, the messages, the transport, the
+link, the connections and their streams, the session and the synchronous
+game's updates.
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors).
@@ -20,6 +21,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "network_messages_halo2.h"
 #include "network_transport_halo2.h"
 #include "network_link_halo2.h"
+#include "network_streams_halo2.h"
+#include "link_connection_halo2.h"
 #include "simulation_update_halo2.h"
 
 /* ---------- the session (network_session_halo2.c) */
@@ -30,6 +33,8 @@ int network_halo2_start_from_environment(void);
 int network_halo2_active(void);
 /* once a frame: packets in, the session's sends, packets out */
 void network_halo2_update(void);
+/* the connections' packets and the gateway's out now */
+void network_halo2_flush(void);
 /* a peer leaves, a host disbands; the link closed */
 void network_halo2_stop(void);
 int network_halo2_session_members(void);

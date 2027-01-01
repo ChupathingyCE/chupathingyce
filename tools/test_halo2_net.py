@@ -42,6 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NET = ROOT / "port/common/halo2/net"
 REFERENCE = Path(__file__).resolve().parent / "halo2_net_reference"
 UNITS = [NET / "bitstream_halo2.c", NET / "network_messages_halo2.c", NET / "simulation_update_halo2.c"]
+STREAM_UNITS = [NET / "network_streams_halo2.c"]
 ITERATIONS = "300"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -79,7 +80,7 @@ def work():
 
 def test_units_compile_alone_and_warning_free(work):
     cc = compiler("cc")
-    for unit in UNITS:
+    for unit in UNITS + STREAM_UNITS + [NET / "link_connection_halo2.c"]:
         run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-DHALO_HALO2", "-c", str(unit),
              "-o", str(work / (unit.stem + ".o"))])
 
@@ -125,10 +126,73 @@ def test_encoding_is_kirks_byte_for_byte(work):
     assert "raw stream: 3000 rounds" in output, output
 
 
+STREAM_ROUNDS = "4000"
+
+
+def stream_lab_transcript(work, kirk, side):
+    """stream_lab with Kirk's streams (side "kirk") or ours, its transcript"""
+    cc, cxx = compiler("cc"), compiler("c++")
+    folder = work / ("stream_lab_" + side)
+    folder.mkdir()
+    objects = []
+    for unit in UNITS + (STREAM_UNITS if side == "ours" else []):
+        objects.append(folder / (unit.stem + ".o"))
+        run([cc, "-std=c11", "-O1", "-DHALO_HALO2", "-c", str(unit), "-o", str(objects[-1])])
+    objects.append(folder / "stream_lab.o")
+    run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-DHALO_HALO2", "-I", str(NET), "-c", str(REFERENCE / "stream_lab.c"),
+         "-o", str(objects[-1])])
+    if side == "ours":
+        objects.append(folder / "stream_lab_ours.o")
+        run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-DHALO_HALO2", "-I", str(NET), "-c",
+             str(REFERENCE / "stream_lab_ours.c"), "-o", str(objects[-1])])
+        linker = cc
+    else:
+        copy = folder / "kirk"
+        folders = run(["python3", str(REFERENCE / "prepare_kirk.py"), str(kirk), str(copy)]).split()
+        includes = ["-I" + str(REFERENCE / "shim")] + ["-I" + each for each in folders]
+        flags = ["-std=c++17", "-O1", "-w", "-fshort-wchar", "-fsigned-char", "-fms-extensions",
+                 "-include", str(REFERENCE / "shim/prefix.h")]
+        sources = sorted((copy / "src").glob("*.cpp")) + sorted((copy / "streams").glob("*.cpp")) + [REFERENCE / "stubs.cpp"]
+        for source in sources:
+            if source.name == "network_session_codecs.cpp":
+                continue
+            objects.append(folder / (source.stem + ".o"))
+            run([cxx, *flags, *includes, "-c", str(source), "-o", str(objects[-1])])
+        objects.append(folder / "stream_lab_kirk.o")
+        run([cxx, *flags, *includes, "-I", str(NET), "-I", str(REFERENCE), "-c", str(REFERENCE / "stream_lab_kirk.cpp"),
+             "-o", str(objects[-1])])
+        linker = cxx
+    binary = folder / "stream_lab"
+    run([linker, *map(str, objects), "-o", str(binary)])
+    return {loss: run([str(binary), STREAM_ROUNDS, str(loss)]) for loss in (0, 10, 30)}
+
+
+def test_streams_are_kirks_packet_for_packet(work):
+    """Both streams, Kirk's and ours, through the same lossy, reordering wire:
+    every packet's bytes, every delivery and loss, every message out the same."""
+    kirk = kirk_tree()
+    if kirk is None:
+        pytest.skip("Kirk's decomp not found (kirk/ beside the game tree, or HALO_H2_KIRK)")
+    theirs, ours = stream_lab_transcript(work, kirk, "kirk"), stream_lab_transcript(work, kirk, "ours")
+    for loss in theirs:
+        kirk_lines, our_lines = theirs[loss].splitlines(), ours[loss].splitlines()
+        for number, (kirk_line, our_line) in enumerate(zip(kirk_lines, our_lines)):
+            assert kirk_line == our_line, "loss %d%%, line %d: Kirk's %r, ours %r" % (loss, number + 1, kirk_line, our_line)
+        assert len(kirk_lines) == len(our_lines), "loss %d%%: %d lines against %d" % (loss, len(kirk_lines), len(our_lines))
+        summary = our_lines[-1]
+        queued = sum(1 for line in our_lines if line.startswith("  queue "))
+        delivered = sum(1 for line in our_lines if line.startswith("  message to "))
+        # every message queued came out at the other end, in order, whatever was lost
+        assert queued > 200 and delivered == queued, "loss %d%%: %d queued, %d out; %s" % (loss, queued, delivered, summary)
+        assert " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" not in ours[loss]
+        if loss:
+            assert not re.search(r"packets \d+ and \d+ sent, 0 lost", summary), summary
+
+
 HOST_TICKS, PEER_TICKS = 300, 240
 
 
-def lab_run(folder, machine, base, mode, ticks):
+def lab_run(folder, machine, base, mode, ticks, loss=0):
     home, saves, data = folder / "home", folder / "saves", folder / "data"
     for each in (home, saves, data):
         each.mkdir(parents=True, exist_ok=True)
@@ -158,6 +222,7 @@ def lab_run(folder, machine, base, mode, ticks):
         "HALO_H2_NET_LAB_BASE": str(base),
         "HALO_H2_NET_NAME": "Lab %d" % machine,
         "HALO_H2_NET_PLAYERS": "2",
+        "HALO_H2_NET_LAB_LOSS": str(loss),
     }
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
@@ -165,17 +230,21 @@ def lab_run(folder, machine, base, mode, ticks):
     return subprocess.Popen([str(engine.binary())], env=env, stdout=log, stderr=subprocess.STDOUT), folder / "run.log"
 
 
-def test_lockout_session_on_the_lab(tmp_path):
+@pytest.mark.parametrize("loss", [0, 15])
+def test_lockout_session_on_the_lab(tmp_path, loss):
+    """A host and a machine that joins it on the lab, the synchronous game's
+    ticks on the channel; with loss, the lab loses that share of the packets
+    that come in, and the channel's streams bring the messages all the same."""
     if not engine.binary().is_file():
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
     base = random.Random(os.getpid() ^ int(time.time())).randrange(20000, 60000, 256)
-    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS)
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, loss)
     peer = None
     try:
         time.sleep(1.0)
-        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS)
+        peer, peer_log = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", PEER_TICKS, loss)
         for process in (peer, host):
             process.wait(timeout=120)
     finally:
@@ -215,6 +284,12 @@ def test_lockout_session_on_the_lab(tmp_path):
         assert states["peer"][tick] == states["host"][tick], "tick %d: host %s, peer %s" % (tick, states["host"][tick], states["peer"][tick])
         assert states["peer"][tick][0] == tick + 1
     assert len({state for _, state in states["host"].values()}) > 1, "the state never changed"
-    assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged %d" % (HOST_TICKS, PEER_TICKS - 1),
-                     host_text), report
+    if loss:
+        # (the last acknowledgments can be lost with the leave that follows them)
+        assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged \d+" % HOST_TICKS, host_text), report
+        lost = [int(n) for n in re.findall(r"halo2 net: the lab lost (\d+) packets", host_text + peer_text)]
+        assert lost and sum(lost) > 0, report
+    else:
+        assert re.search(r"halo2 net: ticks: %d sent, 0 applied, 0 dropped, the peers' last acknowledged %d" % (HOST_TICKS, PEER_TICKS - 1),
+                         host_text), report
     assert "halo2 net: ticks: 0 sent, %d applied, 0 dropped" % PEER_TICKS in peer_text, report

@@ -12,4 +12,5 @@ typedef struct { BYTE ab[16]; } XNKEY;
 typedef struct { ULONGLONG qwUserID; DWORD dwUserFlags; } XUID;
 #pragma pack(pop)
 typedef unsigned int SOCKET;
+typedef struct XNQOS XNQOS; /* (opaque: the streams never read it) */
 DWORD GetTickCount(void);

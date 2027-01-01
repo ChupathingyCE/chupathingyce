@@ -17,7 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
-#include "network_link_halo2.h"
+#include "link_connection_halo2.h"
 
 #include <string.h>
 
@@ -130,8 +130,7 @@ int network_link_halo2_split_packet(int32_t size, unsigned char const *buffer, s
 }
 
 /* K network_link_send_to (@retail 0x93730): to the endpoint's own port on
-the other machine (the host-unreachable mark on a route comes with the
-routes) */
+the other machine; a host found unreachable marks its route */
 static void link_send_to(struct network_halo2_link *link, int32_t endpoint_index, struct network_halo2_address const *address,
 	int32_t size, unsigned char const *buffer)
 {
@@ -143,12 +142,24 @@ static void link_send_to(struct network_halo2_link *link, int32_t endpoint_index
 		return;
 	send_address.port = ports[endpoint_index];
 	if (link->endpoints[endpoint_index].socket != NONE)
-		network_transport_halo2_endpoint_send_to(&link->endpoints[endpoint_index], buffer, (int16_t)size, &send_address);
+	{
+		int16_t written = network_transport_halo2_endpoint_send_to(&link->endpoints[endpoint_index], buffer, (int16_t)size, &send_address);
+
+		if (written != size && written == _network_halo2_transport_result_host_unreachable)
+		{
+			int32_t route_index = network_link_halo2_find_route(link, endpoint_index, address);
+
+			if (route_index != NONE)
+				link->routes[route_index].host_unreachable = 1;
+		}
+	}
 }
+
+static int32_t link_packet_size(struct network_halo2_link_packet const *packet);
 
 /* K network_link_send_packet (@retail 0x932f0): nothing empty, nothing
 over the packet limit */
-static void link_send_packet(struct network_halo2_link *link, struct network_halo2_link_packet const *packet)
+int32_t network_link_halo2_send_packet(struct network_halo2_link *link, struct network_halo2_link_packet const *packet)
 {
 	unsigned char buffer[NETWORK_HALO2_PACKET_BUFFER_BYTES];
 	int32_t size;
@@ -156,6 +167,7 @@ static void link_send_packet(struct network_halo2_link *link, struct network_hal
 	network_link_halo2_flatten_packet(packet, &size, buffer);
 	if (size <= NETWORK_HALO2_MAXIMUM_PACKET_BYTES && size > 0)
 		link_send_to(link, packet->endpoint_index, &packet->address, size, buffer);
+	return link_packet_size(packet);
 }
 
 /* K network_link_packet_size (@retail 0x936c0) */
@@ -182,25 +194,39 @@ void network_link_halo2_send_out_of_band(struct network_halo2_link *link, struct
 	if (stream->size_in_bytes <= (int32_t)sizeof(packet.payload))
 	{
 		memcpy(packet.payload, stream->data, (size_t)stream->size_in_bytes);
-		link_send_packet(link, &packet);
-		result = link_packet_size(&packet);
+		result = network_link_halo2_send_packet(link, &packet);
 	}
 	if (size_out)
 		*size_out = result;
 }
 
-/* K network_link_receive_packet (@retail 0x933f0): a gateway packet to
-the gateway (a connection's has no route yet: dropped) */
+/* K network_link_receive_packet (@retail 0x933f0): a gateway packet to the
+gateway; a connection's to the connection its route names (none: dropped;
+voice is not carried yet) */
 static void link_receive_packet(struct network_halo2_link *link, struct network_halo2_link_packet const *packet)
 {
+	struct bitstream_halo2 stream;
+
+	stream.byte_alignment = 1;
+	bitstream_halo2_set_buffer(&stream, packet->payload, packet->payload_size);
 	if (packet->endpoint_index == _network_halo2_link_endpoint_out_of_band)
 	{
-		struct bitstream_halo2 stream;
-
-		stream.byte_alignment = 1;
-		bitstream_halo2_set_buffer(&stream, packet->payload, packet->payload_size);
 		if (link->out_of_band_consumer)
 			network_message_gateway_halo2_read_packet(link->out_of_band_consumer, &packet->address, &stream);
+	}
+	else
+	{
+		int32_t route_index = network_link_halo2_find_route(link, packet->endpoint_index, &packet->address);
+
+		if (route_index != NONE && link->routes[route_index].connection_index != NONE)
+		{
+			struct network_halo2_link_connection *connection = network_halo2_link_connection_get(link->routes[route_index].connection_index);
+
+			if (packet->payload_size > 0)
+				network_halo2_link_connection_read_packet(connection, &stream, link_packet_size(packet), 0);
+			if (packet->voice_size > 0)
+				network_halo2_link_connection_reset_timer(connection, _network_halo2_connection_timer_voice_received);
+		}
 	}
 }
 

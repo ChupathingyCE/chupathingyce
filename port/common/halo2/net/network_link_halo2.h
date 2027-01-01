@@ -11,7 +11,8 @@ messages for one address into one packet (a 1 bit before each message, a
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors): K/src/network/
-link_endpoints_and_routes.cpp, out_of_band_packets.cpp.
+link_endpoints_and_routes.cpp, out_of_band_packets.cpp. The routes and
+the connection packets are with the connections (link_connection_halo2.h).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -77,11 +78,26 @@ struct network_halo2_message_gateway
 	int32_t packets_refused;
 };
 
-/* K c_packet_link, the endpoints and the gateway as its out-of-band consumer */
+enum { NETWORK_HALO2_LINK_ROUTE_CAPACITY = 16 }; /* K k_link_route_capacity */
+
+/* K s_link_route: the packets from one address to their connection */
+struct network_halo2_link_route
+{
+	int32_t connection_index;
+	int32_t local_sequence;
+	unsigned char host_unreachable;
+	struct network_halo2_address address;
+};
+
+/* K c_packet_link: the endpoints, the routes, the next handshake's number,
+and the gateway as its out-of-band consumer */
 struct network_halo2_link
 {
 	unsigned char initialized;
 	unsigned char open;
+	int32_t sequence;
+	int32_t route_count;
+	struct network_halo2_link_route routes[NETWORK_HALO2_LINK_ROUTE_CAPACITY];
 	struct network_halo2_endpoint endpoints[NETWORK_HALO2_LINK_ENDPOINT_COUNT];
 	struct network_halo2_message_gateway *out_of_band_consumer;
 };
@@ -93,6 +109,9 @@ void network_link_halo2_close(struct network_halo2_link *link);
 /* K c_packet_link::flatten_link_packet (@retail 0x93590), split_link_packet (@retail 0x93610) */
 void network_link_halo2_flatten_packet(struct network_halo2_link_packet const *packet, int32_t *size, unsigned char *buffer);
 int network_link_halo2_split_packet(int32_t size, unsigned char const *buffer, struct network_halo2_link_packet *packet);
+/* K network_link_send_packet (@retail 0x932f0): the packet's estimated
+size on the wire (K network_link_packet_size, @retail 0x936c0) */
+int32_t network_link_halo2_send_packet(struct network_halo2_link *link, struct network_halo2_link_packet const *packet);
 /* K network_link_send_out_of_band (@retail 0x93100) */
 void network_link_halo2_send_out_of_band(struct network_halo2_link *link, struct bitstream_halo2 const *stream,
 	struct network_halo2_address const *address, int32_t *size_out);
