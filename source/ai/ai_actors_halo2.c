@@ -44,6 +44,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_markers_halo2.h"
+#include "sound/sound_halo2.h"
+#include "../../port/common/halo2/definitions/string_ids_halo2.h"
 #include "physics/collision_bsp_halo2.h"
 #include "units/units_halo2.h"
 #include "tag_files/tag_groups.h"
@@ -75,7 +78,6 @@ enum
 	AI_ACTORS_HALO2_REMEMBER_CHECKS = 150,
 };
 
-#define BIPED_HALO2_GROUP_TAG 0x62697064L /* 'bipd' */
 /* K actor_threat_assessment.cpp */
 #define AI_ACTORS_HALO2_SECONDARY_SIGHT_SCALE 0.7f
 #define AI_ACTORS_HALO2_SECONDARY_ANGLE_SCALE 0.8f
@@ -83,9 +85,39 @@ enum
 #define AI_ACTORS_HALO2_SIGHT_UP_LIMIT 0.5235988f
 #define AI_ACTORS_HALO2_QUARTER_PI 0.7853982f
 #define AI_ACTORS_HALO2_CLOSE_DETECTION_SQUARED 36.0f
-/* (ours) a unit's eyes without its head marker, and a range without weapon
-settings */
-#define AI_ACTORS_HALO2_DEFAULT_EYE_HEIGHT 0.6f
+/* K's sound types (actor_threat_assessment.cpp, ai_dialogue_requests.h):
+0 silent, 1 dialogue, 2 full, 3 and 4 the quieter ones */
+enum
+{
+	_ai_actors_halo2_sound_dialogue = 1,
+	_ai_actors_halo2_sound_70_percent_hearing = 3,
+	_ai_actors_halo2_sound_20_percent_hearing = 4,
+};
+/* K e_prop_event (props.h) and K _ai_stimulus_gunfire (ai_dialogue_requests.h) */
+enum
+{
+	_ai_actors_halo2_prop_event_fired = 1,
+	_ai_actors_halo2_prop_event_also_audible = 2,
+	_ai_actors_halo2_stimulus_gunfire = 1,
+};
+/* K ai_event_dispatch.cpp: how far an event reaches, K k_stimulus_radius
+and k_maximum_sound_path, and K k_clump_outer_radius (ai_clumps.h) */
+#define AI_ACTORS_HALO2_STIMULUS_RADIUS 40.0f
+#define AI_ACTORS_HALO2_MAXIMUM_SOUND_PATH 40.0f
+#define AI_ACTORS_HALO2_CLUMP_OUTER_RADIUS 6.0f
+/* K s_squad_datum is_deaf (squads.h: bit 1 of the flags, after is_blind) */
+#define AI_ACTORS_HALO2_SQUAD_DEAF_FLAG 0x2
+/* K actor_threat_assessment.cpp: the hearing range's scales */
+#define AI_ACTORS_HALO2_SOUND_BEHIND_SCALE 0.8f
+#define AI_ACTORS_HALO2_LOW_ACTIVITY_HEARING_SCALE 0.4f
+#define AI_ACTORS_HALO2_INTERMEDIATE_HEARING_SCALE 0.7f
+#define AI_ACTORS_HALO2_DIALOGUE_HEARING_SCALE 0.45f
+#define AI_ACTORS_HALO2_SOUND_REDUCED_HEARING_SCALE 0.7f
+#define AI_ACTORS_HALO2_SOUND_SHORT_HEARING_SCALE 0.2f
+#define AI_ACTORS_HALO2_POOR_VISIBILITY_HEARING_SCALE 0.25f
+#define AI_ACTORS_HALO2_RESTRICTED_HEARING_SCALE 0.7f
+#define AI_ACTORS_HALO2_SOUND_PATH_SCALE 1.3333334f
+/* (ours) a range without weapon settings */
 #define AI_ACTORS_HALO2_DEFAULT_FIRING_RANGE 12.0f
 #define AI_ACTORS_HALO2_APPROACH_FRACTION 0.8f
 
@@ -165,24 +197,40 @@ static long ai_actors_halo2_game_time(void)
 
 /* ---------- private code: the unit */
 
-/* the unit's eyes: its position and its biped's standing camera height
-(K uses the head marker: ours until the markers) */
+/* a unit's sight point: its head marker, else its first node (K
+actor_sample_object_motion @retail 0x1e3a00 for the actor's own unit and
+prop_sample_object_motion @retail 0x2640c0 for what it sees: both
+object_find_markers(_marker_head), which falls back to the first node) */
 static void ai_actors_halo2_unit_eye(
 	long unit_index,
 	real_point3d *eye)
 {
-	struct object_halo2 *object = object_halo2_get(unit_index);
-	struct biped_definition_halo2 *biped;
-	real height = AI_ACTORS_HALO2_DEFAULT_EYE_HEIGHT;
+	struct object_marker_halo2 marker;
 
-	if (!object)
+	if (!object_halo2_get(unit_index))
 		return;
-	biped = tag_get(BIPED_HALO2_GROUP_TAG, object->definition_index);
-	if (biped && biped->biped.standing_camera_height > 0.0f)
-		height = biped->biped.standing_camera_height;
-	eye->x = object->position.x + object->up.i * height;
-	eye->y = object->position.y + object->up.j * height;
-	eye->z = object->position.z + object->up.k * height;
+	object_halo2_find_markers(unit_index, string_id_halo2_resolve(_halo2_marker_head), &marker, 1);
+	*eye = marker.matrix.position;
+}
+
+/* the outermost parent (K object_get_root_inlined): its location is the
+object's for the AI */
+static long ai_actors_halo2_root_object(
+	long object_index)
+{
+	struct object_halo2 *object;
+
+	while ((object = object_halo2_get(object_index)) != NULL && object->parent_index != NONE)
+		object_index = object->parent_index;
+	return object_index;
+}
+
+static short ai_actors_halo2_object_cluster(
+	long object_index)
+{
+	struct object_halo2 *root = object_halo2_get(ai_actors_halo2_root_object(object_index));
+
+	return root ? root->cluster_index : NONE;
 }
 
 /* the next unit after object_index in the objects' headers (NONE first),
@@ -301,6 +349,9 @@ static long ai_actors_halo2_create_reference(
 	reference->type = _prop_halo2_enemy;
 	reference->object_index = object_index;
 	reference->state = _prop_halo2_unnoticed;
+	reference->recent_event_type = NONE;
+	reference->event_remaining_ticks = 0;
+	reference->remembered_checks = 0;
 	reference->next_for_prop = NONE;
 	reference->previous_for_prop = NONE;
 	reference->previous_index = NONE;
@@ -410,8 +461,13 @@ static short ai_actors_halo2_rate_visual_detection(
 	return _prop_halo2_detection_none;
 }
 
-/* the line of sight through the level's collision (K's sight checks also
-test objects: the trace has none yet) */
+/* the line of sight through the level's collision, K ai_rate_line_of_sight
+(ai_visibility_probes.cpp @retail 0x1c8df0) with the center probe, as K's
+props of non-players use, and K k_collision_ai_sight_mask: both crossing
+directions, shot-through surfaces skipped. (K's sight checks also test
+objects and fog planes, and skip the trace between clusters that can't see
+each other: the trace has no objects or fog yet, and the clusters' view
+comes with the visibility) */
 static boolean ai_actors_halo2_line_of_sight(
 	real_point3d const *from,
 	real_point3d const *to,
@@ -424,8 +480,96 @@ static boolean ai_actors_halo2_line_of_sight(
 	ai_actors_halo2_vector_between(from, to, &vector);
 	counts->sight_traces++;
 	memset(&result, 0, sizeof(result));
-	return !collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK, from, &vector,
-		ignore_object_index, &result);
+	return !collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK |
+		COLLISION_HALO2_LEAVING_SOLID_FLAG, from, &vector, ignore_object_index, &result);
+}
+
+/* K actor_rate_audibility (actor_threat_assessment.cpp @retail 0x263ed0):
+0 unheard, 2 heard, 3 heard well (a sound type of 3 or more). The hearing
+range shrinks behind the actor, at low or intermediate activity, for the
+quieter types, in a hard-to-see cluster at either end and without a clear
+view; both the straight line and the clusters' sound path (a third longer)
+must fit in it, and sound must pass between the clusters */
+static short ai_actors_halo2_rate_audibility(
+	struct actor_halo2 const *actor,
+	real_point3d const *point,
+	short sound_cluster,
+	short sound_type,
+	boolean clear_view)
+{
+	struct character_perception_halo2 *settings = ai_actors_halo2_perception(actor);
+	short listener_cluster = actor->object_location.cluster_index;
+	real_vector3d delta;
+	real range, distance_squared, distance, direct_distance;
+
+	if (!settings || !sound_type || listener_cluster == NONE || sound_cluster == NONE)
+		return _prop_halo2_detection_none;
+	ai_actors_halo2_vector_between(&actor->head_position, point, &delta);
+	range = settings->hearing_range;
+	distance_squared = ai_actors_halo2_dot(&delta, &delta);
+	if (ai_actors_halo2_dot(&actor->object_forward, &delta) < 0.0f)
+		range *= AI_ACTORS_HALO2_SOUND_BEHIND_SCALE;
+	if (actor->activity_mode == _actor_halo2_activity_intermediate)
+		range *= AI_ACTORS_HALO2_INTERMEDIATE_HEARING_SCALE;
+	else if (actor->activity_mode == _actor_halo2_activity_low)
+		range *= AI_ACTORS_HALO2_LOW_ACTIVITY_HEARING_SCALE;
+	if (sound_type == _ai_actors_halo2_sound_20_percent_hearing)
+		range *= AI_ACTORS_HALO2_SOUND_SHORT_HEARING_SCALE;
+	else if (sound_type == _ai_actors_halo2_sound_dialogue)
+		range *= AI_ACTORS_HALO2_DIALOGUE_HEARING_SCALE;
+	else if (sound_type == _ai_actors_halo2_sound_70_percent_hearing)
+		range *= AI_ACTORS_HALO2_SOUND_REDUCED_HEARING_SCALE;
+	if (sound_halo2_cluster_is_hard_to_see_in(listener_cluster) || sound_halo2_cluster_is_hard_to_see_in(sound_cluster))
+		range *= AI_ACTORS_HALO2_POOR_VISIBILITY_HEARING_SCALE;
+	if (!clear_view)
+		range *= AI_ACTORS_HALO2_RESTRICTED_HEARING_SCALE;
+	if (range * range <= distance_squared || sound_halo2_cluster_pair_is_blocked(sound_cluster, listener_cluster))
+		return _prop_halo2_detection_none;
+	distance = sound_halo2_cluster_pair_distance_loaded(sound_cluster, listener_cluster) * AI_ACTORS_HALO2_SOUND_PATH_SCALE;
+	direct_distance = (real)sqrt(distance_squared);
+	if (direct_distance > distance)
+		distance = direct_distance;
+	if (range <= distance)
+		return _prop_halo2_detection_none;
+	return sound_type >= _ai_actors_halo2_sound_70_percent_hearing ? _prop_halo2_detection_high : _prop_halo2_detection_clear;
+}
+
+/* K prop_rate_audibility (actor_props.cpp @retail 0x25cb60): a prop that
+just fired (or has the also-audible event) is heard well; otherwise a unit is heard by its definition's constant sound volume, a rider
+by its vehicle's. (Deaf squads hear nothing. K also silences an actor's
+mounted weapon, which comes with the turrets; the same-noise skull with the
+campaign modifiers) */
+static short ai_actors_halo2_rate_prop_audibility(
+	struct actor_halo2 const *actor,
+	long object_index,
+	short event_type,
+	real_point3d const *sound_point,
+	boolean clear_view)
+{
+	struct squad_halo2 *squad = actor->squad_index != NONE ? squad_halo2_get(actor->squad_index) : NULL;
+	struct object_halo2 *source = object_halo2_get(object_index);
+	struct unit_definition_halo2 *definition;
+	struct object_halo2_header *header;
+
+	if (squad && (squad->flags & AI_ACTORS_HALO2_SQUAD_DEAF_FLAG))
+		return _prop_halo2_detection_none;
+	if (event_type == _ai_actors_halo2_prop_event_fired || event_type == _ai_actors_halo2_prop_event_also_audible)
+		return _prop_halo2_detection_high;
+	if (source && source->parent_index != NONE)
+	{
+		header = object_halo2_header_get(source->parent_index);
+		if (header && header->type == _object_halo2_vehicle)
+			object_index = source->parent_index;
+	}
+	header = object_halo2_header_get(object_index);
+	source = object_halo2_get(object_index);
+	if (!header || !source || !(OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK))
+		return _prop_halo2_detection_none;
+	definition = tag_get(UNIT_DEFINITION_HALO2_GROUP_TAG, source->definition_index);
+	if (!definition)
+		return _prop_halo2_detection_none;
+	return ai_actors_halo2_rate_audibility(actor, sound_point, ai_actors_halo2_object_cluster(object_index),
+		definition->unit.constant_sound_volume, clear_view);
 }
 
 /* what the actor sees this check: each living unit of a hostile team in
@@ -453,26 +597,47 @@ static void ai_actors_halo2_refresh_sight(
 		if (!reference)
 			break;
 		reference->visual_detection_level = _prop_halo2_detection_none;
+		reference->detection_level = _prop_halo2_detection_none;
 		prop_ref_index = reference->next_index;
 	}
 	for (object_index = NONE; (object_index = ai_actors_halo2_next_unit(object_index)) != NONE;)
 	{
 		struct unit_halo2 *unit = unit_halo2_get(object_index);
 		real_point3d eye;
-		short detection;
+		short detection, visual_detection;
 
 		if (!unit || object_index == actor->unit_index || !ai_actors_halo2_unit_alive(object_index))
 			continue;
 		if (!game_allegiances_halo2_team_hostile(actor->team, unit->team))
 			continue;
-		if (!settings || blind)
+		if (!settings)
 			continue;
 		ai_actors_halo2_unit_eye(object_index, &eye);
-		detection = ai_actors_halo2_rate_visual_detection(actor, &actor->head_position, &eye);
-		if (detection != _prop_halo2_detection_none &&
-			!ai_actors_halo2_line_of_sight(&actor->head_position, &eye, actor->unit_index))
-			detection = _prop_halo2_detection_none;
+		/* K prop_refresh_perception (prop_tracking_and_hazards.cpp): the
+		view first, then what is heard at the object's position, the
+		strongest cue */
+		{
+			boolean clear_view = ai_actors_halo2_line_of_sight(&actor->head_position, &eye, actor->unit_index);
+			real_point3d sound_point;
+			short audibility;
+
+			object_halo2_world_position(object_index, &sound_point);
+			/* K prop_rate_visibility: a blind actor or squad sees nothing */
+			detection = clear_view && !blind ? ai_actors_halo2_rate_visual_detection(actor, &actor->head_position, &eye) :
+				_prop_halo2_detection_none;
+			prop_ref_index = ai_actors_halo2_find_reference(actor, object_index);
+			audibility = ai_actors_halo2_rate_prop_audibility(actor, object_index,
+				prop_ref_index != NONE ? ai_prop_reference_halo2_get(prop_ref_index)->recent_event_type : NONE,
+				&sound_point, clear_view);
+			visual_detection = detection;
+			if (audibility > detection)
+				detection = audibility;
+		}
 		prop_ref_index = ai_actors_halo2_find_reference(actor, object_index);
+		/* K: even faint counts as clear once the actor has noticed it */
+		if (prop_ref_index != NONE && detection == _prop_halo2_detection_faint &&
+			ai_prop_reference_halo2_get(prop_ref_index)->state >= _prop_halo2_perceived)
+			detection = _prop_halo2_detection_clear;
 		if (detection == _prop_halo2_detection_none)
 			continue;
 		if (prop_ref_index == NONE)
@@ -483,7 +648,7 @@ static void ai_actors_halo2_refresh_sight(
 			real duration = settings->notice_durations[detection - 1];
 			real_vector3d delta;
 
-			reference->visual_detection_level = (signed char)detection;
+			reference->visual_detection_level = (signed char)visual_detection;
 			reference->detection_level = (signed char)detection;
 			ai_actors_halo2_vector_between(&actor->head_position, &eye, &delta);
 			reference->distance = (real)sqrt(ai_actors_halo2_dot(&delta, &delta));
@@ -500,25 +665,25 @@ static void ai_actors_halo2_refresh_sight(
 						counts->notices++;
 					reference->state = _prop_halo2_perceived;
 				}
-				reference->event_remaining_ticks = 0;
+				reference->remembered_checks = 0;
 			}
 		}
 	}
-	/* what it no longer sees it loses, then remembers for a while */
+	/* what it no longer sees or hears it loses, then remembers for a while */
 	for (prop_ref_index = actor->first_prop_ref_index; prop_ref_index != NONE;)
 	{
 		struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
 
 		if (!reference)
 			break;
-		if (reference->visual_detection_level == _prop_halo2_detection_none)
+		if (reference->detection_level == _prop_halo2_detection_none)
 		{
 			if (reference->state == _prop_halo2_perceived)
 				reference->state = _prop_halo2_just_lost;
 			else if (reference->state == _prop_halo2_just_lost)
 				reference->state = _prop_halo2_remembered;
 			else if (reference->state == _prop_halo2_remembered &&
-				++reference->event_remaining_ticks > AI_ACTORS_HALO2_REMEMBER_CHECKS)
+				++reference->remembered_checks > AI_ACTORS_HALO2_REMEMBER_CHECKS)
 				reference->state = _prop_halo2_unnoticed;
 			if (reference->state == _prop_halo2_unnoticed && reference->notice_progress > 0.0f)
 				reference->notice_progress = 0.0f;
@@ -795,6 +960,25 @@ static void ai_actors_halo2_apply_unit_controls(
 	unit_halo2_apply_control_state(actor->unit_index, &state);
 }
 
+/* K prop_ref_tick_timers (actor_threat_assessment.cpp @retail 0x263670),
+the event's timer: at its end the event is forgotten */
+static void ai_actors_halo2_tick_reference_timers(
+	struct actor_halo2 const *actor)
+{
+	long prop_ref_index;
+
+	for (prop_ref_index = actor->first_prop_ref_index; prop_ref_index != NONE;)
+	{
+		struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
+
+		if (!reference)
+			break;
+		if (reference->event_remaining_ticks > 0 && --reference->event_remaining_ticks == 0)
+			reference->recent_event_type = NONE;
+		prop_ref_index = reference->next_index;
+	}
+}
+
 /* K actor_run_behavior_tick (actor_lifecycle.cpp @retail 0x1e34e0), the
 parts that exist: sight on its check, the target, the per-tick clear, the
 decision, the behavior and the controls */
@@ -806,6 +990,7 @@ static void ai_actors_halo2_run_behavior_tick(
 
 	if (!actor || !actor->can_update || actor->is_swarm || actor->unit_index == NONE)
 		return;
+	ai_actors_halo2_tick_reference_timers(actor);
 	if (actor->can_run_sight_check)
 		ai_actors_halo2_refresh_sight(actor_index, check_interval_ticks);
 	ai_actors_halo2_choose_target(actor);
@@ -922,6 +1107,137 @@ void ai_actors_halo2_refresh_movement_state(
 	if (actor->reference_facing.i == 1.0f && actor->reference_facing.j == 0.0f && actor->creation_time ==
 		ai_actors_halo2_game_time())
 		actor->reference_facing = object->forward;
+}
+
+/* K ai_event_actor_can_hear (ai_event_dispatch.cpp @retail 0x1fba10): an
+awake actor other than the source, in a cluster the sound reaches (K
+ai_event_get_audible_clusters @retail 0x1fb940: not blocked and under 40
+units of path), that hears it at full view */
+static boolean ai_actors_halo2_can_hear_event(
+	long actor_index,
+	long source_actor_index,
+	short source_cluster,
+	real_point3d const *point,
+	short sound_type)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	short listener_cluster;
+
+	if (!actor || actor_index == source_actor_index || !actor->is_awake)
+		return FALSE;
+	listener_cluster = actor->object_location.cluster_index;
+	if (listener_cluster == NONE)
+		return FALSE;
+	if (source_cluster != NONE && (sound_halo2_cluster_pair_is_blocked(source_cluster, listener_cluster) ||
+		sound_halo2_cluster_pair_distance_loaded(source_cluster, listener_cluster) >= AI_ACTORS_HALO2_MAXIMUM_SOUND_PATH))
+		return FALSE;
+	return ai_actors_halo2_rate_audibility(actor, point, source_cluster, sound_type, TRUE) >= _prop_halo2_detection_faint;
+}
+
+/* K ai_event_deliver_to_actor (@retail 0x1fbff0), the gunfire: the
+shooter's reference heard well and its fired event for a second. (K's
+actor_on_hearing_gunfire, the close approach's end, comes with the close
+approach) */
+static void ai_actors_halo2_hear_gunfire(
+	long actor_index,
+	long object_index)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct squad_halo2 *squad = actor->squad_index != NONE ? squad_halo2_get(actor->squad_index) : NULL;
+	struct unit_halo2 *unit = unit_halo2_get(object_index);
+	struct ai_prop_reference_halo2 *reference;
+	long prop_ref_index;
+
+	if (!actor->is_awake || (squad && (squad->flags & AI_ACTORS_HALO2_SQUAD_DEAF_FLAG)))
+		return;
+	prop_ref_index = ai_actors_halo2_find_reference(actor, object_index);
+	/* (ours, without the clump: K's clump holds a prop for each unit near
+	it; a hostile shooter's is made here) */
+	if (prop_ref_index == NONE && unit && game_allegiances_halo2_team_hostile(actor->team, unit->team))
+		prop_ref_index = ai_actors_halo2_create_reference(actor_index, object_index, unit->team);
+	if (prop_ref_index == NONE)
+		return;
+	reference = ai_prop_reference_halo2_get(prop_ref_index);
+	reference->detection_level = _prop_halo2_detection_high;
+	if (reference->recent_event_type == NONE || reference->recent_event_type <= _ai_actors_halo2_prop_event_fired)
+	{
+		reference->recent_event_type = _ai_actors_halo2_prop_event_fired;
+		reference->event_remaining_ticks = ai_actors_halo2_ticks_per_second();
+	}
+}
+
+/* K ai_event_dispatch (@retail 0x1fbe00) in its nearby-all mode with the
+hearing test, for gunfire: every awake actor near the source that hears
+it. (Ours without the clumps: K tests each clump's center against the
+stimulus radius plus the clump's outer radius; here each actor's place) */
+static void ai_actors_halo2_dispatch_gunfire(
+	long source_actor_index,
+	long source_object_index,
+	short sound_type)
+{
+	struct data_halo2_array *actors = main_halo2_storage.actors;
+	real_point3d position;
+	short cluster = ai_actors_halo2_object_cluster(source_object_index);
+	long index;
+
+	if (!actors || !actors->valid)
+		return;
+	object_halo2_world_position(source_object_index, &position);
+	for (index = data_halo2_next_index(actors, NONE); index != NONE; index = data_halo2_next_index(actors, index))
+	{
+		struct actor_halo2 *actor = actor_halo2_get(index);
+		real_vector3d delta;
+
+		if (!actor || !actor->is_awake)
+			continue;
+		ai_actors_halo2_vector_between(&position, &actor->position, &delta);
+		if (ai_actors_halo2_dot(&delta, &delta) >= (AI_ACTORS_HALO2_STIMULUS_RADIUS + AI_ACTORS_HALO2_CLUMP_OUTER_RADIUS) *
+			(AI_ACTORS_HALO2_STIMULUS_RADIUS + AI_ACTORS_HALO2_CLUMP_OUTER_RADIUS))
+			continue;
+		if (ai_actors_halo2_can_hear_event(index, source_actor_index, cluster, &position, sound_type))
+			ai_actors_halo2_hear_gunfire(index, source_object_index);
+	}
+}
+
+void ai_actors_halo2_report_weapon_noise(
+	long unit_index,
+	long priority,
+	long loudness)
+{
+	struct ai_globals_halo2 *globals = ai_actors_halo2_globals();
+	struct object_halo2_header *header;
+	struct unit_halo2 *source;
+	long current_time = ai_actors_halo2_game_time();
+
+	if (!globals || !globals->active || unit_index == NONE || loudness <= 0)
+		return;
+	header = object_halo2_header_get(unit_index);
+	source = unit_halo2_get(unit_index);
+	if (!header || !source || !(OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK))
+		return;
+	/* the same or a lower priority waits more than a second */
+	if (priority <= source->last_noise_priority && current_time <= source->last_noise_time + ai_actors_halo2_ticks_per_second())
+		return;
+	source->last_noise_time = current_time;
+	source->last_noise_priority = (short)priority;
+	if (priority != _ai_actors_halo2_stimulus_gunfire)
+		return; /* (the other stimuli come with their events) */
+	if (header->type == _object_halo2_vehicle)
+	{
+		long rider_index;
+
+		for (rider_index = source->object.first_child_index; rider_index != NONE;
+			rider_index = object_halo2_get(rider_index)->next_sibling_index)
+		{
+			struct object_halo2_header *rider_header = object_halo2_header_get(rider_index);
+			struct unit_halo2 *rider = unit_halo2_get(rider_index);
+
+			if (rider_header && rider_header->type == _object_halo2_biped && rider)
+				ai_actors_halo2_dispatch_gunfire(rider->actor_index, rider_index, (short)loudness);
+		}
+	}
+	else if (header->type == _object_halo2_biped)
+		ai_actors_halo2_dispatch_gunfire(source->actor_index, unit_index, (short)loudness);
 }
 
 /* K actor_update_all (actor_lifecycle.cpp @retail 0x1e2f50), the parts that

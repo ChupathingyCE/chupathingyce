@@ -131,6 +131,12 @@ void looping_sounds_halo2_start_by_tag(long tag_index, long object_index, real s
 void looping_sounds_halo2_stop_by_tag(long tag_index, boolean quickly);
 /* a class's fade now (decibels), for the tests */
 real sound_halo2_class_fade_current(long class_index);
+/* the loaded structure's cluster sound paths, for the AI's hearing:
+K sound_cluster_pair_is_blocked @retail 0x249c20, sound_cluster_pair_distance
+@retail 0x249d60 and location_is_hard_to_see_in @retail 0x11bf30 */
+boolean sound_halo2_cluster_pair_is_blocked(long cluster_a, long cluster_b);
+real sound_halo2_cluster_pair_distance_loaded(long cluster_a, long cluster_b);
+boolean sound_halo2_cluster_is_hard_to_see_in(long cluster_index);
 
 #endif
 

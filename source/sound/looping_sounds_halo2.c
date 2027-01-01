@@ -76,6 +76,8 @@ enum
 	/* K sound_cluster_audibility.cpp */
 	SOUND_HALO2_CLUSTER_OUT_OF_REACH = 0xFF,
 	SOUND_HALO2_PACKED_CLUSTER_BLOCKED = 0x80,
+	/* K _looping_sound_hard_to_see_flag (looping_sounds.h) */
+	SOUND_HALO2_LOOP_HARD_TO_SEE_FLAG = 0x1,
 };
 
 #define SOUND_HALO2_MILLISECONDS_PER_SECOND 1000.0f
@@ -668,6 +670,26 @@ static real sound_halo2_cluster_pair_distance(
 			return SOUND_HALO2_INITIAL_CLUSTER_DISTANCE;
 		return (real)(*packed & ~SOUND_HALO2_PACKED_CLUSTER_BLOCKED) * (SOUND_HALO2_OUT_OF_REACH_DISTANCE / SOUND_HALO2_PACKED_DISTANCE_MAXIMUM);
 	}
+}
+
+/* K sound_get_packed_cluster_audibility (@retail 0x249ed0): the pair's
+packed byte without an audibility table, the blocked bit on top; a cluster
+with itself is 0 */
+static unsigned char sound_halo2_packed_cluster_audibility(
+	unsigned char *structure,
+	long cluster_a,
+	long cluster_b)
+{
+	struct tag_block_halo2 *clusters = (struct tag_block_halo2 *)(structure + SOUND_HALO2_STRUCTURE_CLUSTERS);
+	unsigned char *packed;
+	long low = cluster_a < cluster_b ? cluster_a : cluster_b;
+	long high = cluster_a < cluster_b ? cluster_b : cluster_a;
+
+	if (cluster_a == cluster_b)
+		return 0;
+	packed = TAG_BLOCK_HALO2_GET((struct tag_block_halo2 *)(structure + SOUND_HALO2_STRUCTURE_CLUSTER_PAIRS),
+		(clusters->count - 1) * low - (low + 1) * low / 2 + high - 1, unsigned char);
+	return packed ? *packed : 0;
 }
 
 /* K structure_portal_distance_to_point @retail 0x14b240
@@ -1328,6 +1350,72 @@ void looping_sounds_halo2_statistics(
 	statistics->details_started = looping_sounds_halo2.details_started;
 	statistics->ambience_primary = looping_sounds_halo2.ambience_primary;
 	statistics->ambience_switches = looping_sounds_halo2.ambience_switches;
+}
+
+/* ---------- public code: the clusters' sound paths, for the AI's hearing */
+
+/* K sound_cluster_pair_is_blocked (sound_cluster_audibility.cpp @retail
+0x249c20): the audibility table's bit, else the packed byte's top bit */
+boolean sound_halo2_cluster_pair_is_blocked(
+	long cluster_a,
+	long cluster_b)
+{
+	unsigned char *structure = sound_halo2_structure();
+	struct tag_block_halo2 *clusters, *audibility_block;
+
+	if (!structure || cluster_a == cluster_b)
+		return FALSE;
+	clusters = (struct tag_block_halo2 *)(structure + SOUND_HALO2_STRUCTURE_CLUSTERS);
+	audibility_block = (struct tag_block_halo2 *)(structure + SOUND_HALO2_STRUCTURE_AUDIBILITY);
+	if (audibility_block->count > 0)
+	{
+		struct sound_halo2_structure_audibility *audibility = TAG_BLOCK_HALO2_GET(audibility_block, 0,
+			struct sound_halo2_structure_audibility);
+		long low = cluster_a < cluster_b ? cluster_a : cluster_b;
+		long high = cluster_a < cluster_b ? cluster_b : cluster_a;
+		long index = (clusters->count - 1) * low - (low + 1) * low / 2 + high - 1;
+		unsigned long *bits = audibility ?
+			TAG_BLOCK_HALO2_GET(&audibility->cluster_pair_bits, index >> 5, unsigned long) : NULL;
+
+		return bits && (*bits & (1UL << (index & 31))) ? TRUE : FALSE;
+	}
+	return (sound_halo2_packed_cluster_audibility(structure, cluster_a, cluster_b) & SOUND_HALO2_PACKED_CLUSTER_BLOCKED) ?
+		TRUE : FALSE;
+}
+
+/* K sound_cluster_pair_distance (@retail 0x249d60) for the loaded
+structure; 0 within a cluster */
+real sound_halo2_cluster_pair_distance_loaded(
+	long cluster_a,
+	long cluster_b)
+{
+	unsigned char *structure = sound_halo2_structure();
+
+	return structure ? sound_halo2_cluster_pair_distance(structure, cluster_a, cluster_b) :
+		(cluster_a != cluster_b ? SOUND_HALO2_INITIAL_CLUSTER_DISTANCE : 0.0f);
+}
+
+/* K location_is_hard_to_see_in (location_queries.cpp @retail 0x11bf30):
+the cluster's background loop has the hard-to-see flag (the lsnd's first
+byte, K _looping_sound_hard_to_see_flag) */
+boolean sound_halo2_cluster_is_hard_to_see_in(
+	long cluster_index)
+{
+	unsigned char *structure = sound_halo2_structure();
+	struct sound_halo2_level_cluster *cluster;
+	struct structure_background_sound_halo2 *entry;
+	unsigned char const *loop;
+
+	if (!structure || cluster_index == NONE)
+		return FALSE;
+	cluster = sound_halo2_structure_cluster(structure, cluster_index);
+	if (!cluster || cluster->sound_index == NONE)
+		return FALSE;
+	entry = sound_halo2_background_sound(structure, cluster->sound_index);
+	if (!entry || entry->tag == NONE)
+		return FALSE;
+	loop = (unsigned char const *)sound_halo2_looping_sound(entry->tag);
+	return loop && (loop[0] & SOUND_HALO2_LOOP_HARD_TO_SEE_FLAG) ? TRUE : FALSE;
 }
 
 #endif
