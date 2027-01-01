@@ -41,6 +41,13 @@ enum
 	CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS = 0x80061000UL,
 	/* (a structure's block in the scenario: K s_structure_bsp_reference) */
 	CACHE_FILE_HALO2_STRUCTURE_REFERENCE_SIZE = 0x44,
+	/* (K cache_file_reads.cpp) a location in a map file: the map in the top
+	two bits, the offset below; K e_map_dependency's three maps */
+	CACHE_FILE_HALO2_LOCATION_MAP_SHIFT = 30,
+	CACHE_FILE_HALO2_LOCATION_OFFSET_MASK = 0x3FFFFFFF,
+	CACHE_FILE_HALO2_DEPENDENCY_COUNT = 3,
+	/* (ours) a map's path, as the loader was given it */
+	CACHE_FILE_HALO2_PATH_SIZE = 0x104,
 	/* the scenario's structure block (its tag_block at +0x210) */
 	CACHE_FILE_HALO2_SCENARIO_STRUCTURES_OFFSET = 0x210,
 };
@@ -170,6 +177,9 @@ long cache_files_halo2_structure_count(void);
 boolean cache_files_halo2_load_structure_bsp(short structure_index);
 void cache_files_halo2_unload_structure_bsp(void);
 short cache_files_halo2_loaded_structure_index(void);
+/* the loaded structure's sbsp and ltmp data in the window (NULL: none) */
+void *cache_files_halo2_structure_bsp_data(void);
+void *cache_files_halo2_structure_lightmap_data(void);
 
 /* tag_get's branch: the tag's data if tag_index names a loaded tag of
 group_tag (or one under it), else NULL */
@@ -186,6 +196,8 @@ char const *cache_files_halo2_tag_name(long tag_index);
 unsigned long cache_files_halo2_tag_group(long tag_index);
 /* the tag of group_tag named name, or NONE */
 long cache_files_halo2_tag_loaded(unsigned long group_tag, char const *name);
+/* size bytes at a location of the map or the map it names, into out */
+boolean cache_files_halo2_location_read(unsigned long location, long size, void *out);
 
 #endif
 

@@ -192,6 +192,23 @@ enum h2_sound_codec_status h2_sound_codec_decode(
 	void *give_context,
 	uint32_t *count);
 
+/* a frame of the stream, both channels (a mono stream's the same twice),
+16-bit */
+typedef void (*h2_sound_codec_stereo_frame_proc)(void *context, int left, int right);
+
+/* As h2_sound_codec_decode, the channels kept (PCM for the mixer at the
+stream's own rate and channels: the native engine's MCC sounds,
+source/sound/sound_mcc_halo2.c - no rate converting, no re-encoding) */
+enum h2_sound_codec_status h2_sound_codec_decode_frames(
+	struct h2_sound_codec_stream const *stream,
+	h2_sound_codec_read_proc read,
+	void *read_context,
+	void *work,
+	size_t work_bytes,
+	h2_sound_codec_stereo_frame_proc give,
+	void *give_context,
+	uint32_t *count);
+
 char const *h2_sound_codec_status_describe(
 	enum h2_sound_codec_status status);
 

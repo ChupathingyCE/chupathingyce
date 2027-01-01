@@ -100,6 +100,7 @@ source/cache/cache_files.c fa03950a21e49170
 source/cache/cache_files_halo2.c f1dee2d9e1acbff7
 source/cache/cache_files_windows.c 5834d0ba5eb629e7
 source/cache/cache_files_windows.c f1dee2d9e1acbff7
+source/cache/page_cache_halo2.c f1dee2d9e1acbff7
 source/cache/physical_memory_map_halo2.c f1dee2d9e1acbff7
 source/cache/xbox_sound_cache.c 709f9706ad0f947a
 source/cache/xbox_sound_cache.c 7555a619c9c535fc
@@ -338,6 +339,7 @@ source/game/players.c f13f610abb3f3b5a
 source/game/players.c f1dee2d9e1acbff7
 source/game/players.c f4a7c26fb3a1a616
 source/game/players.c f555df8f7b1e573f
+source/hs/cinematics_halo2.c f1dee2d9e1acbff7
 source/game/players_halo2.c f1dee2d9e1acbff7
 source/hs/hs.c 5101b7723a5ee6e8
 source/hs/hs.c 5db24eeb8d9ef257
@@ -345,8 +347,11 @@ source/hs/hs.c 8aae152f6af870e5
 source/hs/hs.c e49e0a1d93fcbbda
 source/hs/hs.c f1dee2d9e1acbff7
 source/hs/hs_compile.c e5f7de89f05de32d
+source/hs/hs_functions_halo2.c f1dee2d9e1acbff7
 source/hs/hs_runtime.c 1a9cef1c0b79158c
 source/hs/hs_runtime.c f1dee2d9e1acbff7
+source/hs/hs_runtime_halo2.c f1dee2d9e1acbff7
+source/hs/hs_tables_halo2.c f1dee2d9e1acbff7
 source/hs/object_lists.c dd8d19512b4989b5
 source/input/input_abstraction.c 31214ea8510e7c67
 source/input/input_abstraction.c 854d4bd0fed2df0a
@@ -596,6 +601,7 @@ source/main/main.c aac1b9392f57987c
 source/main/main.c ac9a524e99a16c74
 source/main/main.c af629a500cb53b54
 source/main/main.c af78b13e28c5a5ca
+source/main/main.c b3e8d7e9edad3116
 source/main/main.c b6e509a956ae34fb
 source/main/main.c b9cedcfe5e4bc297
 source/main/main.c d83bbd1b6beb17fb
@@ -754,6 +760,7 @@ source/physics/physics.c e0f6246e0648511c
 source/physics/physics.c f1dee2d9e1acbff7
 source/physics/physlib_halo2.c f1dee2d9e1acbff7
 source/physics/point_physics.c a41c4bd4916284f2
+source/rasterizer/rasterizer_halo2.c f1dee2d9e1acbff7
 source/rasterizer/rasterizer_lights.c 7dd8eb25e385b555
 source/rasterizer/rasterizer_lights.c babc4b945303b466
 source/rasterizer/rasterizer_memory_pool.c c701cdbdda9a84b6
@@ -813,6 +820,7 @@ source/render/render.c d3acc263d53c904a
 source/render/render.c d3fdba5782b8781a
 source/render/render.c e4afb8b7ef324d29
 source/render/render_cameras.c d10b310a38e690df
+source/render/render_halo2.c f1dee2d9e1acbff7
 source/render/render_objects.c 59842f5d3e78df3a
 source/render/render_objects.c 71e299270478108e
 source/render/render_objects.c 841630c563e7d8ff
@@ -875,6 +883,8 @@ source/sound/game_sound.c 55de4d4baf2fe8c8
 source/sound/game_sound.c 89db03f705a49bdf
 source/sound/game_sound.c a238dda7764ba0ff
 source/sound/game_sound.c d32982ac4312fc57
+source/sound/looping_sounds_halo2.c f1dee2d9e1acbff7
+source/sound/sound_cache_halo2.c f1dee2d9e1acbff7
 source/sound/sound_dsound_xbox.c 16ba00977ced8984
 source/sound/sound_dsound_xbox.c 193fe299b6130015
 source/sound/sound_dsound_xbox.c 71e370ee46a292e0
@@ -882,6 +892,8 @@ source/sound/sound_dsound_xbox.c 73ef3f604e7bbc2e
 source/sound/sound_dsound_xbox.c ad6952a78ae10e3e
 source/sound/sound_dsound_xbox.c cbb3877249740ab5
 source/sound/sound_dsound_xbox.c f1dee2d9e1acbff7
+source/sound/sound_halo2.c f1dee2d9e1acbff7
+source/sound/sound_impulse_halo2.c f1dee2d9e1acbff7
 source/sound/sound_manager.c 2686c44f87da6cbe
 source/sound/sound_manager.c 286c548450fb221f
 source/sound/sound_manager.c 4594c045d109a40c
@@ -895,7 +907,11 @@ source/sound/sound_manager.c d2fa56191d6cdb40
 source/sound/sound_manager.c d7f0fa4ac325e61e
 source/sound/sound_manager.c f1dee2d9e1acbff7
 source/sound/sound_manager.c fb1a6ac53333e62f
+source/sound/sound_mcc_halo2.c f1dee2d9e1acbff7
+source/sound/sound_playback_halo2.c f1dee2d9e1acbff7
 source/sound/sound_preferences.c f1dee2d9e1acbff7
+source/sound/sound_tags_halo2.c f1dee2d9e1acbff7
+source/sound/sound_wma_halo2.c f1dee2d9e1acbff7
 source/structures/cluster_partitions_halo2.c f1dee2d9e1acbff7
 source/structures/structure_render.c 4013f6a28957daf1
 source/structures/structure_visibility.c 8ef5950766f73ec0

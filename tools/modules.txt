@@ -173,11 +173,29 @@ port/common/content/host/xiso.c                                     content     
 # port/common/halo2/definitions
 port/common/halo2/definitions/definitions_halo2.c                   halo2/definitions game
 
+# port/common/halo2/net
+port/common/halo2/net/bitstream_halo2.c                             halo2/net         game
+port/common/halo2/net/network_messages_halo2.c                      halo2/net         game
+port/common/halo2/net/network_link_halo2.c                          halo2/net         game
+port/common/halo2/net/network_session_halo2.c                       halo2/net         game
+port/common/halo2/net/network_transport_halo2.c                     halo2/net         game
+port/common/halo2/net/simulation_update_halo2.c                     halo2/net         game
+
+# port/common/halo2/render
+port/common/halo2/render/bitmaps_halo2.c                            halo2/render      game
+port/common/halo2/render/geometry_cache_halo2.c                     halo2/render      game
+port/common/halo2/render/object_render_halo2.c                      halo2/render      game
+port/common/halo2/render/shaders_halo2.c                            halo2/render      game
+port/common/halo2/render/render_model_halo2.c                       halo2/render      game
+port/common/halo2/render/structure_render_halo2.c                   halo2/render      game
+port/common/halo2/render/visibility_halo2.c                         halo2/render      game
+
 # port/common/input/game
 port/common/halo2/physics/physics_halo2_bodies.cpp                  halo2/physics     halo2-jolt
 port/common/halo2/physics/physics_halo2_joints.cpp                  halo2/physics     halo2-jolt
 port/common/halo2/physics/physics_halo2_queries.cpp                 halo2/physics     halo2-jolt
 port/common/halo2/physics/physics_halo2_world.cpp                   halo2/physics     halo2-jolt
+
 port/common/input/game/touch_game.c                                 input             port-game
 
 # port/common/input/host
@@ -1036,6 +1054,7 @@ source/cache/cache_files.c                                          decomp      
 source/cache/cache_files_halo2.c                                    halo2/cache       game
 source/cache/cache_files_decompress_windows.c                       decomp            game
 source/cache/cache_files_windows.c                                  decomp            game
+source/cache/page_cache_halo2.c                                     halo2/cache       game
 source/cache/physical_memory_map.c                                  decomp            game
 source/cache/physical_memory_map_halo2.c                            halo2/memory      game
 source/cache/predicted_resources.c                                  decomp            game
@@ -1130,12 +1149,16 @@ source/game/player_queues_new.c                                     decomp      
 source/game/player_rumble.c                                         decomp            game
 source/game/player_rumble_definition.c                              decomp            game
 source/game/players.c                                               decomp            game            variadic-prototypes
+source/hs/cinematics_halo2.c                                        halo2/scripts     game
 source/hs/hs.c                                                      decomp            game            variadic-prototypes
 source/hs/hs_compile.c                                              decomp            game
+source/hs/hs_functions_halo2.c                                      halo2/scripts     game
 source/hs/hs_globals_external.c                                     decomp            game
 source/hs/hs_library_external.c                                     decomp            game
 source/hs/hs_runtime.c                                              decomp            game
+source/hs/hs_runtime_halo2.c                                        halo2/scripts     game
 source/hs/hs_scenario_definitions.c                                 decomp            game
+source/hs/hs_tables_halo2.c                                         halo2/scripts     game
 source/hs/object_lists.c                                            decomp            game
 source/input/HaloAutoTest.c                                         decomp            game
 source/input/input_abstraction.c                                    decomp            game
@@ -1323,6 +1346,7 @@ source/physics/point_physics.c                                      decomp      
 source/physics/terrain_definitions.c                                decomp            game
 source/rasterizer/common/rasterizer_common.c                        decomp            game
 source/rasterizer/rasterizer.c                                      decomp            game
+source/rasterizer/rasterizer_halo2.c                                halo2/render      game
 source/rasterizer/rasterizer_cinematics.c                           decomp            game
 source/rasterizer/rasterizer_debug.c                                decomp            game
 source/rasterizer/rasterizer_frame_statistics.c                     decomp            game
@@ -1362,6 +1386,7 @@ source/rasterizer/xbox/rasterizer_xbox_widgets.c                    decomp      
 source/rasterizer/xbox/shader_transparent_chicago_preprocessor.c    decomp            game
 source/rasterizer/xbox/shader_transparent_generic_preprocessor.c    decomp            game
 source/render/render.c                                              decomp            game            variadic-prototypes
+source/render/render_halo2.c                                        halo2/render      game
 source/render/render_cameras.c                                      decomp            game
 source/render/render_contrails.c                                    decomp            game
 source/render/render_debug.c                                        decomp            game
@@ -1393,17 +1418,25 @@ source/shell/shell_windows.c                                        decomp      
 source/shell/shell_xbox.c                                           decomp            game
 source/sound/game_sound.c                                           decomp            game
 source/sound/ima_adpcm.c                                            decomp            game
+source/sound/looping_sounds_halo2.c                                 halo2/sound       game
+source/sound/sound_cache_halo2.c                                    halo2/sound       game
 source/sound/sound_classes.c                                        decomp            game
 source/sound/sound_definitions.c                                    decomp            game
 source/sound/sound_dsound_xbox.c                                    decomp            game
 source/sound/sound_environment_definitions.c                        decomp            game
+source/sound/sound_halo2.c                                          halo2/sound       game
 source/sound/sound_import/sound_aiff.c                              decomp            game
 source/sound/sound_import/sound_import.c                            decomp            game
 source/sound/sound_import/sound_wave.c                              decomp            game
+source/sound/sound_impulse_halo2.c                                  halo2/sound       game
 source/sound/sound_manager.c                                        decomp            game
+source/sound/sound_mcc_halo2.c                                      halo2/sound       game
+source/sound/sound_playback_halo2.c                                 halo2/sound       game
 source/sound/sound_preferences.c                                    decomp            game
 source/sound/sound_scenery.c                                        decomp            game
 source/sound/sound_scenery_group.c                                  decomp            game
+source/sound/sound_tags_halo2.c                                     halo2/sound       game
+source/sound/sound_wma_halo2.c                                      halo2/sound       game
 source/structures/cluster_partitions.c                              decomp            game            console-hot-unit
 source/structures/cluster_partitions_halo2.c                        halo2/objects     game
 source/structures/detail_object_definitions.c                       decomp            game
