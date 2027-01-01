@@ -68,6 +68,14 @@ static struct D3DBaseTexture *structure_render_halo2_globals_bitmap(
 	return bitmaps_halo2_texture(*(long const *)(settings + 0xC), 0);
 }
 
+static boolean structure_render_halo2_lightmaps_on(
+	void)
+{
+	char const *value = getenv("HALO_H2_ENGINE_LIGHTMAPS");
+
+	return value && *value == '1';
+}
+
 static boolean structure_render_halo2_flat(
 	void)
 {
@@ -84,10 +92,70 @@ part's lightmap kind, none for a part without one (and, until the
 lightmaps are bound, for every part); other stages' is 0 */
 static long structure_render_halo2_variant(
 	long mode,
-	struct geometry_part_range_halo2 const *part)
+	struct geometry_part_range_halo2 const *part,
+	boolean lightmapped)
 {
-	(void)part;
-	return mode == _render_mode_halo2_lightmap ? _lightmap_kind_halo2_none : 0;
+	if (mode != _render_mode_halo2_lightmap)
+		return 0;
+	return lightmapped && part->type >= _geometry_part_halo2_lightmapped_first &&
+		part->type <= _geometry_part_halo2_lightmapped_third ? _lightmap_kind_halo2_bitmap : _lightmap_kind_halo2_none;
+}
+
+/* K lightmap_palettes_load (@retail 0x15b70): the loaded structure's
+lightmap palettes as device palettes over the tag's colors */
+static struct
+{
+	D3DPalette palettes[LIGHTMAP_HALO2_PALETTE_LIMIT];
+	long palette_count;
+	struct level_lightmap_halo2 const *lighting;
+} structure_render_halo2_globals;
+
+static void structure_render_halo2_lightmap_palettes_load(
+	void)
+{
+	struct lightmap_tag_halo2 const *lightmap_tag = cache_files_halo2_structure_lightmap_data();
+	long index;
+
+	memset(&structure_render_halo2_globals, 0, sizeof(structure_render_halo2_globals));
+	if (!lightmap_tag || lightmap_tag->count <= 0 || !lightmap_tag->lighting)
+		return;
+	structure_render_halo2_globals.lighting = xbox_pointer(lightmap_tag->lighting);
+	for (index = 0; index < structure_render_halo2_globals.lighting->palette_count &&
+		index < LIGHTMAP_HALO2_PALETTE_LIMIT; index++)
+	{
+		D3DPalette *palette = &structure_render_halo2_globals.palettes[index];
+
+		/* K XGSetPaletteHeader(D3DPALETTE_256, ...): the colors where the
+		tag has them (K k_palette_device_address_mask) */
+		palette->Common = D3DCOMMON_TYPE_PALETTE | 1;
+		palette->Data = (structure_render_halo2_globals.lighting->palettes + (unsigned long)index * LIGHTMAP_HALO2_PALETTE_SIZE) &
+			0x7FFFFFFFUL;
+		palette->Lock = 0;
+	}
+	structure_render_halo2_globals.palette_count = index;
+}
+
+/* K render_queue.cpp's cluster lightmap: the cluster's page and palette
+(K s_level_lightmap::cluster_bitmaps); FALSE without one */
+static boolean structure_render_halo2_cluster_lightmap(
+	long cluster_index)
+{
+	struct level_lightmap_halo2 const *lighting = structure_render_halo2_globals.lighting;
+	struct lightmap_bitmap_entry_halo2 const *entry;
+	struct D3DBaseTexture *texture;
+
+	shaders_halo2_lightmap_set(NULL, NULL);
+	if (!lighting || lighting->bitmap_tag_index == NONE || !lighting->cluster_bitmaps)
+		return FALSE;
+	entry = (struct lightmap_bitmap_entry_halo2 const *)xbox_pointer(lighting->cluster_bitmaps) + cluster_index;
+	if (entry->bitmap_index == NONE || entry->palette_index < 0 ||
+		entry->palette_index >= structure_render_halo2_globals.palette_count ||
+		!(texture = bitmaps_halo2_texture(lighting->bitmap_tag_index, entry->bitmap_index)))
+	{
+		return FALSE;
+	}
+	shaders_halo2_lightmap_set(texture, &structure_render_halo2_globals.palettes[entry->palette_index]);
+	return TRUE;
 }
 
 /* the structure's parts in a mode: depth only (ours: every part's depth,
@@ -117,6 +185,7 @@ static void structure_render_halo2_parts(
 		struct draw_geometry_halo2 const *geometry;
 		struct geometry_part_range_halo2 const *parts;
 		unsigned short const *indices;
+		boolean lightmapped;
 		long part_index;
 
 		if (!cluster || !geometry_cache_halo2_block_acquire(&cluster->section.block) || !cluster->section.geometry)
@@ -128,12 +197,17 @@ static void structure_render_halo2_parts(
 			continue;
 		parts = xbox_pointer(geometry->parts);
 		indices = xbox_pointer(geometry->indices);
+		/* (the lightmaps wait on the shader inputs, K shader_inputs_refresh:
+		without them the lightmap passes come out too dark, so they are
+		drawn only with HALO_H2_ENGINE_LIGHTMAPS=1 for now) */
+		lightmapped = draw == _structure_draw_halo2_passes && mode == _render_mode_halo2_lightmap &&
+			structure_render_halo2_lightmaps_on() && structure_render_halo2_cluster_lightmap(cluster_index);
 		for (part_index = 0; part_index < geometry->part_count; part_index++)
 		{
 			struct geometry_part_range_halo2 const *part = &parts[part_index];
 			struct material_shader_reference_halo2 const *material;
 			long shader_tag_index = NONE;
-			long variant_index = structure_render_halo2_variant(mode, part);
+			long variant_index = structure_render_halo2_variant(mode, part, lightmapped);
 			long pass_count;
 			long pass_index;
 			boolean drawn = FALSE;
@@ -215,6 +289,8 @@ void structure_render_halo2_draw(
 		structure_render_halo2_parts(bsp, _structure_draw_halo2_flat, _render_mode_halo2_lightmap, statistics);
 		return;
 	}
+	if (!structure_render_halo2_globals.lighting)
+		structure_render_halo2_lightmap_palettes_load();
 	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, 0);
 	D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
 	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);

@@ -95,6 +95,7 @@ static struct
 	D3DVertexBuffer streams[VERTEX_STREAMS_HALO2_MAXIMUM];
 	/* what each engine texture binds this frame */
 	struct D3DBaseTexture *engine_textures[NUMBER_OF_ENGINE_TEXTURES_HALO2];
+	D3DPalette *lightmap_palette;
 } shaders_halo2_globals;
 
 /* ---------- private code */
@@ -501,6 +502,9 @@ boolean shaders_halo2_set_vertex_shader(
 		header->Lock = 0;
 		D3DDevice_SetStreamSource((UINT)index, header, streams[index].stride);
 	}
+	if (mask)
+		shaders_halo2_refused("vrtx %08lx entry %ld reads inputs %08lx no stream has", (unsigned long)vertex_shader_tag,
+			program_index, mask);
 	return mask == 0;
 }
 
@@ -516,6 +520,75 @@ boolean shaders_halo2_pixel_program(
 		return FALSE;
 	memcpy(program, variant->pixel_program, sizeof(*program));
 	return TRUE;
+}
+
+/* K shader_state_build_combiners (@retail 0x1ba00): a pixel program from
+its parts' blocks of stages, each part's block picked by its switch (ours:
+the first block until the inputs are read, K shader_inputs_refresh); a
+block's last stage can be the final combiner. part_first_stages gets each
+part's first stage */
+static void shaders_halo2_build_combiners(
+	struct shader_pass_contents_halo2 const *contents,
+	struct shader_pass_variant_halo2 const *variant,
+	D3DPIXELSHADERDEF *program,
+	unsigned char *part_first_stages)
+{
+	unsigned long program_stage = 0;
+	boolean has_final_stage = FALSE;
+	long index;
+
+	program->PSTextureModes = variant->texture_modes;
+	program->PSInputTexture = variant->input_texture;
+	program->PSDotMapping = variant->dot_mapping;
+	for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range) && index < 8; index++)
+	{
+		struct shader_combiner_part_halo2 const *part = TAG_BLOCK_HALO2_GET(&contents->combiner_parts,
+			SHADER_RANGE_HALO2_FIRST(variant->combiner_part_range) + index, struct shader_combiner_part_halo2);
+		struct shader_combiner_block_halo2 const *block;
+		long stage_index;
+
+		part_first_stages[index] = (unsigned char)program_stage;
+		if (!part || !(block = TAG_BLOCK_HALO2_GET(&contents->combiner_blocks, SHADER_RANGE_HALO2_FIRST(part->block_range),
+			struct shader_combiner_block_halo2)))
+		{
+			continue;
+		}
+		for (stage_index = 0; stage_index < (long)SHADER_RANGE_HALO2_COUNT(block->stage_range); stage_index++)
+		{
+			struct shader_combiner_stage_halo2 const *stage = TAG_BLOCK_HALO2_GET(&contents->combiner_stages,
+				SHADER_RANGE_HALO2_FIRST(block->stage_range) + stage_index, struct shader_combiner_stage_halo2);
+
+			if (!stage)
+				break;
+			if ((block->flags & 1) && stage_index + 1 == (long)SHADER_RANGE_HALO2_COUNT(block->stage_range))
+			{
+				program->PSFinalCombinerInputsABCD = stage->color_inputs;
+				program->PSFinalCombinerInputsEFG = stage->alpha_inputs;
+				program->PSFinalCombinerConstant0 = stage->constant0;
+				program->PSFinalCombinerConstant1 = stage->constant1;
+				has_final_stage = TRUE;
+				break;
+			}
+			if (program_stage >= 8)
+				break;
+			program->PSRGBInputs[program_stage] = stage->color_inputs;
+			program->PSRGBOutputs[program_stage] = stage->color_outputs;
+			program->PSAlphaInputs[program_stage] = stage->alpha_inputs;
+			program->PSAlphaOutputs[program_stage] = stage->alpha_outputs;
+			program->PSConstant0[program_stage] = stage->constant0;
+			program->PSConstant1[program_stage] = stage->constant1;
+			program_stage++;
+		}
+	}
+	if (!has_final_stage)
+	{
+		/* temporary 0's color, opaque (K PS_COMBINERINPUTS(0, 0, 0, r0),
+		(0, 0, one, 0)) */
+		program->PSFinalCombinerInputsABCD = 12;
+		program->PSFinalCombinerInputsEFG = 0x20 << 8;
+	}
+	/* K k_combiner_constants_per_stage | k_combiner_choose_by_high_bit */
+	program->PSCombinerCount = (program_stage < 1 ? 1 : program_stage) | 0x1000 | 0x10000 | 0x100;
 }
 
 /* K: a material's vertex value, four numbers */
@@ -562,6 +635,8 @@ boolean shaders_halo2_pass_apply(
 	D3DPIXELSHADERDEF program;
 	float constants[16][4];
 	unsigned long constants_changed = 0;
+	unsigned char part_first_stages[8];
+	long parts;
 	long index;
 
 	*variant_out = NULL;
@@ -584,8 +659,6 @@ boolean shaders_halo2_pass_apply(
 		return FALSE;
 	}
 	*variant_out = variant;
-	if (SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range))
-		return FALSE;
 	fixed = TAG_BLOCK_HALO2_GET(&tables->variants, SHADER_RANGE_HALO2_FIRST(pass->variant_range) + variant_index,
 		struct shader_fixed_value_ranges_halo2);
 
@@ -605,6 +678,9 @@ boolean shaders_halo2_pass_apply(
 	}
 
 	memcpy(&program, variant->pixel_program, sizeof(program));
+	parts = SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range);
+	if (parts)
+		shaders_halo2_build_combiners(contents, variant, &program, part_first_stages);
 	memset(constants, 0, sizeof(constants));
 	for (index = 0; index < 8; index++)
 	{
@@ -683,10 +759,24 @@ boolean shaders_halo2_pass_apply(
 			if (!target || !(value = TAG_BLOCK_HALO2_GET(&data->colors, target->source, unsigned long)))
 				continue;
 			mask = masks[target->channels & 7];
+			if (parts)
+			{
+				/* (a program from parts: the part's own switch value, 0
+				until the inputs are read, and its stages from its start) */
+				struct shader_combiner_part_halo2 const *part = TAG_BLOCK_HALO2_GET(&contents->combiner_parts,
+					SHADER_RANGE_HALO2_FIRST(variant->combiner_part_range) + (target->destination & 7),
+					struct shader_combiner_part_halo2);
+
+				if (!part || (part->switch_index != NONE && ((target->destination >> 3) & 7) != 0))
+					continue;
+			}
 			if ((target->destination & SHADER_PIXEL_CONSTANT_HALO2_STAGE_MASK) != SHADER_PIXEL_CONSTANT_HALO2_FINAL_STAGE)
 			{
 				long pixel_stage = (target->destination >> SHADER_PIXEL_CONSTANT_HALO2_STAGE_SHIFT) &
 					SHADER_PIXEL_CONSTANT_HALO2_STAGE_INDEX_MASK;
+
+				if (parts)
+					pixel_stage += part_first_stages[target->destination & 7];
 
 				if (pixel_stage >= 8)
 					continue;
@@ -730,6 +820,10 @@ boolean shaders_halo2_pass_apply(
 					binding->engine_texture == _engine_texture_halo2_offscreen_with_size;
 
 				D3DDevice_SetTexture((DWORD)binding->stage, shaders_halo2_globals.engine_textures[binding->engine_texture]);
+				/* K lightmap_palette_select: the lightmap's palette (on stage 3,
+				where the lightmap passes bind it) */
+				if (binding->engine_texture == _engine_texture_halo2_lightmap && shaders_halo2_globals.lightmap_palette)
+					D3DDevice_SetPalette((DWORD)binding->stage, shaders_halo2_globals.lightmap_palette);
 				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MINFILTER, target ? D3DTEXF_POINT : D3DTEXF_LINEAR);
 				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MAGFILTER, target ? D3DTEXF_POINT : D3DTEXF_LINEAR);
 				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MIPFILTER, target ? D3DTEXF_NONE : D3DTEXF_LINEAR);
@@ -788,6 +882,14 @@ void shaders_halo2_engine_texture_set(
 {
 	if (engine_texture >= 0 && engine_texture < NUMBER_OF_ENGINE_TEXTURES_HALO2)
 		shaders_halo2_globals.engine_textures[engine_texture] = texture;
+}
+
+void shaders_halo2_lightmap_set(
+	struct D3DBaseTexture *texture,
+	D3DPalette *palette)
+{
+	shaders_halo2_globals.engine_textures[_engine_texture_halo2_lightmap] = texture;
+	shaders_halo2_globals.lightmap_palette = palette;
 }
 
 void shaders_halo2_dispose(
