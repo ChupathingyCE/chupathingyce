@@ -42,6 +42,19 @@ GPL-3.0-or-later, by kirklandsig and contributors):
   `build_packet` (`network_observer_packet_pacing.cpp`) and
   `answer_connect_request` (`session_channel_observer.cpp`) that the
   session's channels use; `K/src/base/crc.cpp` for the messages' checksum;
+- the session's parameters (parameters-update, parameters-request,
+  countdown-timer, mode-acknowledge): `network_messages_parameters.cpp`,
+  with the game variant's codec of `network_session_codecs.cpp` and its
+  check (`K/src/game_rules/game_variant_validation.cpp`), the matchmaking
+  summary's codec of `network_session_membership.cpp` (the join
+  destination's is in `network_messages_parameters.cpp`);
+- the broadcast reply and the session description:
+  `network_session_description.cpp`, the UTF-8 conversions of
+  `K/src/base/unicode_strings.cpp`, and the matchmaking description
+  (`matchmaking_session_encode`/`_decode`/`_is_valid`) of
+  `network_session_codecs.cpp`;
+- the game results: `K/src/game_rules/game_results_record_and_updates.cpp`
+  and its registration in `network_startup_steps.cpp`;
 - the session: `network_session_host_and_peers.cpp`,
   `network_session_membership.cpp`.
 
@@ -76,9 +89,11 @@ the environment, updates it before each tick and stops it at the end:
 
 - Kirk's session object (c_network_game_session) isn't ported yet. A small
   state machine in network_session_halo2.c hosts, joins and leaves with
-  Kirk's messages and roster, in the Xbox's order. The parameters, the
-  election, the host handoff, matchmaking and the simulation's messages
-  come later.
+  Kirk's messages and roster, in the Xbox's order. All 45 message types'
+  codecs are here, but the session doesn't send the parameters,
+  countdown-timer, mode-acknowledge, broadcast reply or game results yet:
+  the session's parameters, the election, the host handoff, matchmaking
+  and the game results come with Kirk's session object.
 - The channels are Kirk's connections (both streams and the connection's
   own client), one to each other machine, and the messages go where the
   Xbox sends them: the handshake, the join and the leave through the
@@ -93,14 +108,16 @@ the environment, updates it before each tick and stops it at the end:
   fills); the bandwidth measurement and the probes come with the observer.
 - The joiner asks to join "the session at this address" (a zero session
   id) and keeps the id from the host's roster. The Xbox learns the id from
-  the host's broadcast reply, and its session description isn't ported yet.
+  the host's broadcast reply; its codec and the session description are
+  ported, the search that sends and reads them isn't.
 - The synchronous game starts at tick 0 when HALO_H2_NET_PLAYERS machines
   are in, before the map loads, so no saved game is sent
   (synchronous-gamestate is ported but unused). A machine that joins later
   is told the next tick but is out of step. Every machine builds the game's
   roster (K network_session_build_game_roster) from the session's roster,
   which the host sends before the start on the same channel; the Xbox's
-  host sends it in the session's parameters, not ported yet.
+  host sends it in the session's parameters (parameters-update), whose
+  codec is ported but not sent yet.
 - The ticks carry the players' actions as the Xbox's do: a client sends its
   players' actions with each tick it applies (synchronous-actions), the
   host keeps each machine's last ones (valid for two seconds) and puts every

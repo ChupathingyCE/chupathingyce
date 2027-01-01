@@ -177,6 +177,7 @@ port/common/halo2/definitions/definitions_halo2.c                   halo2/defini
 port/common/halo2/net/bitstream_halo2.c                             halo2/net         game
 port/common/halo2/net/link_connection_halo2.c                       halo2/net         game
 port/common/halo2/net/network_messages_halo2.c                      halo2/net         game
+port/common/halo2/net/network_messages_parameters_halo2.c           halo2/net         game
 port/common/halo2/net/network_link_halo2.c                          halo2/net         game
 port/common/halo2/net/network_session_halo2.c                       halo2/net         game
 port/common/halo2/net/network_streams_halo2.c                       halo2/net         game

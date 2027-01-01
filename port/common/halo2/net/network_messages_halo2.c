@@ -13,11 +13,9 @@ simulation_message_codecs.cpp; K/src/network/network_session_codecs.cpp
 (player_properties_*, player_appearance_*); K/src/players/
 player_configuration_checks.cpp (player_appearance_is_valid).
 
-Not yet here, so left unregistered (a header naming one is refused, as the
-Xbox refuses an unknown type): broadcast-reply (the session description),
-the parameters family (the game variant), the synchronous family (the
-tick's block) and game-results; they come with the session's settings and
-the simulation.
+The session's settings (the parameters family), the broadcast reply and
+game-results are in network_messages_parameters_halo2.c, the synchronous
+family in simulation_update_halo2.c.
 
 Ours: the join request's player count is checked against the arrays before
 they are read (the PC form of K's PORT_RETURN_IF; the Xbox reads up to 31);
@@ -716,7 +714,7 @@ static int player_appearance_is_valid(struct network_halo2_player_appearance con
 }
 
 /* K player_appearance_encode (@retail 0x7ee10): each color and the model one more than they are */
-static void player_appearance_encode(stream_t *stream, struct network_halo2_player_appearance const *appearance)
+void network_messages_halo2_player_appearance_encode(stream_t *stream, struct network_halo2_player_appearance const *appearance)
 {
 	write_checked(stream, (uint32_t)(appearance->colors[0] + 1), NETWORK_HALO2_APPEARANCE_COLOR_BITS);
 	write_checked(stream, (uint32_t)(appearance->colors[1] + 1), NETWORK_HALO2_APPEARANCE_COLOR_BITS);
@@ -729,7 +727,7 @@ static void player_appearance_encode(stream_t *stream, struct network_halo2_play
 }
 
 /* K player_appearance_decode (@retail 0x7efa0) */
-static int player_appearance_decode(stream_t *stream, struct network_halo2_player_appearance *appearance)
+int network_messages_halo2_player_appearance_decode(stream_t *stream, struct network_halo2_player_appearance *appearance)
 {
 	memset(appearance, 0, sizeof(*appearance));
 	appearance->colors[0] = (int8_t)(read_number(stream, NETWORK_HALO2_APPEARANCE_COLOR_BITS) - 1);
@@ -751,7 +749,7 @@ void network_messages_halo2_player_properties_encode(
 	int has_clan;
 
 	bitstream_halo2_write_word_string(stream, properties->name, NETWORK_HALO2_PLAYER_NAME_LENGTH);
-	player_appearance_encode(stream, &properties->appearance);
+	network_messages_halo2_player_appearance_encode(stream, &properties->appearance);
 	has_clan = memcmp(properties->clan_id, empty_identifier, sizeof(properties->clan_id)) != 0;
 	write_bit(stream, has_clan);
 	if (has_clan)
@@ -805,7 +803,7 @@ int network_messages_halo2_player_properties_decode(
 	int appearance_valid;
 
 	bitstream_halo2_read_word_string(stream, properties->name, NETWORK_HALO2_PLAYER_NAME_LENGTH);
-	appearance_valid = player_appearance_decode(stream, &properties->appearance);
+	appearance_valid = network_messages_halo2_player_appearance_decode(stream, &properties->appearance);
 	if (read_flag(stream))
 	{
 		read_buffer(stream, properties->clan_id, NETWORK_HALO2_USER_ID_BITS);
@@ -1356,8 +1354,9 @@ void network_messages_halo2_define(
 /* K network_message_types_register_discovery (@retail 0xac800), _connection
 (@retail 0xacb10), _join_and_host (@retail 0xadab0), _session_membership
 (@retail 0xaf680), _view_establishment (@retail 0xb2680), _test (@retail
-0xb2de0), in the Xbox's order, and the synchronous game's
-(simulation_update_halo2.c) */
+0xb2de0), in the Xbox's order, then the session's settings, the broadcast
+reply and game-results (network_messages_parameters_halo2.c) and the
+synchronous game's (simulation_update_halo2.c) */
 void network_messages_halo2_register(
 	struct network_halo2_message_table *table)
 {
@@ -1397,6 +1396,7 @@ void network_messages_halo2_register(
 	DEFINE(view_establishment, "view-establishment", network_halo2_view_establishment, view_establishment);
 	DEFINE(player_acknowledge, "player-acknowledge", network_halo2_player_acknowledge, player_acknowledge);
 	DEFINE(test, "test", network_halo2_test, test);
+	network_messages_halo2_register_parameters(table);
 	simulation_halo2_register_messages(table);
 }
 

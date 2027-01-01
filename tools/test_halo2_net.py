@@ -42,7 +42,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 NET = ROOT / "port/common/halo2/net"
 REFERENCE = Path(__file__).resolve().parent / "halo2_net_reference"
-UNITS = [NET / "bitstream_halo2.c", NET / "network_messages_halo2.c", NET / "simulation_update_halo2.c"]
+UNITS = [NET / "bitstream_halo2.c", NET / "network_messages_halo2.c", NET / "network_messages_parameters_halo2.c",
+         NET / "simulation_update_halo2.c"]
 STREAM_UNITS = [NET / "network_streams_halo2.c"]
 ITERATIONS = "300"
 
@@ -92,7 +93,7 @@ def test_every_message_type_round_trips(work):
     run([cc, "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror", "-DHALO_HALO2", "-I", str(NET),
          str(REFERENCE / "round_trip.c"), *map(str, UNITS), "-o", str(binary)])
     output = run([str(binary), ITERATIONS])
-    assert "39 types, 0 failures" in output, output
+    assert "45 types, 0 failures" in output, output
     for line in output.splitlines():
         if line.startswith("type "):
             assert " 0 round trips" not in line, line
@@ -123,7 +124,7 @@ def test_encoding_is_kirks_byte_for_byte(work):
     binary = work / "kirk_reference"
     run([cxx, *map(str, objects), "-o", str(binary)])
     output = run([str(binary), ITERATIONS])
-    assert "39 types, 0 failures" in output, output
+    assert "45 types, 0 failures" in output, output
     assert "raw stream: 3000 rounds" in output, output
 
 
