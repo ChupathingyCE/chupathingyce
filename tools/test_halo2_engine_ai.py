@@ -27,6 +27,8 @@ flight and the shot and hit totals; ending with "end N lines hash X".
   atrium's low walls block most sight lines, so the Covenant first hear the
   marines' shots), go to combat and fire S5e's weapons; the trace has the projectiles in
   flight and the shot and hit counts each tick, the same over two runs;
+- no actor is traced with its unit's body at zero: a unit that dies is let
+  go by its actor (K unit_on_death);
 - with a Covenant squad out of range on the back balcony, an actor in the
   ranged attack walks in: its biped moves by its move animation's frame
   movement (K character_physics_initialize_movement_input), the same over
@@ -154,6 +156,10 @@ def test_spacestation_fight(tmp_path):
     assert counts[6] > 0 and counts[9] > 0
     rows, projectiles, shots = check_trace(output, lines, 600)
     assert all(int(row[14]) != -1 for row in rows)
+    # a unit whose body reaches zero dies, and its actor lets go of it (K
+    # unit_on_death @retail 0xcaa60: actor_remove_and_adjust_drops): no
+    # actor acts through a dead body
+    assert all(float(row[17]) > 0.0 for row in rows)
     last = [row for row in rows if int(row[0]) == int(rows[-1][0])]
     fighting = [row for row in last if int(row[5]) == COMBAT and int(row[6]) == RANGED]
     assert fighting and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in fighting)

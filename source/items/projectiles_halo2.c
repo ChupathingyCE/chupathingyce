@@ -304,7 +304,7 @@ static void projectile_halo2_rotate(
 }
 
 /* K random_vector_in_cone (random_numbers.cpp @retail 0x146320) */
-static void projectile_halo2_random_vector_in_cone(
+void projectile_halo2_random_vector_in_cone(
 	unsigned int *seed,
 	real_vector3d *direction,
 	real minimum_angle,

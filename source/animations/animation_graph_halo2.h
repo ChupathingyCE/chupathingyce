@@ -144,6 +144,11 @@ struct animation_in_graph_halo2 animation_graph_halo2_animation_get(struct anima
 	long weapon_class, long weapon_type, long set, long *found_mode, long *found_weapon_class, long *found_weapon_type);
 struct animation_in_graph_halo2 animation_graph_halo2_overlay_get(struct animation_graph_halo2 *graph, long mode,
 	long weapon_class, long weapon_type, long set, long *found_mode, long *found_weapon_class, long *found_weapon_type);
+/* K s_graph_tag::animation_find (@retail 0x1dc790): a set's clip by item
+(a hit's side) and animation (its variant) index; index NONE none */
+struct animation_in_graph_halo2 animation_graph_halo2_animation_find(struct animation_graph_halo2 *graph, long mode,
+	long weapon_class, long weapon_type, long set, long item_index, long animation_index, long *found_mode,
+	long *found_weapon_class, long *found_weapon_type);
 /* K s_graph_tag::animation_by_name (@retail 0x1dd0b0): the graph's own
 clips, then its inherited graphs' in order */
 struct animation_in_graph_halo2 animation_graph_halo2_animation_by_name(struct animation_graph_halo2 *graph, long name);

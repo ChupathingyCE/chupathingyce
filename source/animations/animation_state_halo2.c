@@ -421,6 +421,135 @@ boolean animation_state_halo2_channel_start(
 	return TRUE;
 }
 
+/* K g_animation_index_fallback_table and g_animation_side_fallback_table
+(animation_state.cpp): the next hit variant, and the next side, to try
+when the graph has no clip for the current one */
+static short const animation_state_halo2_variant_fallback[ANIMATION_HALO2_HIT_VARIANT_COUNT] =
+{
+	2, 0, 1, 1, 3, 0, 5, 1, 7, 0, 9
+};
+static short const animation_state_halo2_side_fallback[ANIMATION_HALO2_HIT_SIDE_COUNT] =
+{
+	_animation_halo2_hit_positive_angle, _animation_halo2_hit_back, _animation_halo2_hit_front,
+	_animation_halo2_hit_negative_angle
+};
+
+/* K s_animation_state::channel_play_indexed (@retail 0x1cbb50): for each
+side (from the one asked), each variant in its fallback chain from the one
+asked, the first clip the graph has in the set under the state's names; a
+soft flinch starts late. The found side and variant are reported even if
+the start fails */
+boolean animation_state_halo2_channel_play_indexed(
+	struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel,
+	long set,
+	short hit_side,
+	short hit_variant,
+	short *found_hit_side,
+	short *found_hit_variant)
+{
+	struct animation_graph_halo2 *graph = animation_graph_halo2_get(state->graph_tag_index);
+	struct animation_in_graph_halo2 animation_id = animation_state_halo2_none();
+	short const first_hit_side = hit_side;
+	short const first_hit_variant = hit_variant;
+	boolean searching = TRUE;
+	long sides_tried = 0;
+
+	if (hit_side < 0 || hit_side >= ANIMATION_HALO2_HIT_SIDE_COUNT || hit_variant < 0 ||
+		hit_variant >= ANIMATION_HALO2_HIT_VARIANT_COUNT)
+	{
+		return FALSE;
+	}
+	while (searching && sides_tried < ANIMATION_HALO2_HIT_SIDE_COUNT)
+	{
+		long variants_tried = 0;
+
+		sides_tried++;
+		hit_variant = first_hit_variant;
+		do
+		{
+			if (variants_tried >= ANIMATION_HALO2_HIT_VARIANT_COUNT)
+				break;
+			variants_tried++;
+			animation_id = animation_graph_halo2_animation_find(graph, state->current.mode, state->current.weapon_class,
+				state->current.weapon_type, set, hit_side, hit_variant, NULL, NULL, NULL);
+			if (animation_id.index != NONE)
+			{
+				searching = FALSE;
+				break;
+			}
+			hit_variant = animation_state_halo2_variant_fallback[hit_variant];
+		} while (hit_variant != first_hit_variant);
+		if (animation_id.index == NONE)
+		{
+			hit_side = animation_state_halo2_side_fallback[hit_side];
+			if (hit_side == first_hit_side)
+				return FALSE;
+		}
+	}
+	if (animation_id.index != NONE)
+	{
+		unsigned long channel_flags = ANIMATION_CHANNEL_HALO2_USUAL_FLAGS;
+		boolean result;
+
+		if (set == ANIMATION_HALO2_ID(_animation_soft_flinch))
+			channel_flags |= ANIMATION_CHANNEL_HALO2_STARTS_LATE_FLAG;
+		result = animation_state_halo2_channel_start(state, channel, animation_id, set, (signed char)hit_side,
+			(signed char)hit_variant, _animation_channel_halo2_source_indexed, channel_flags);
+		if (found_hit_side)
+			*found_hit_side = hit_side;
+		if (found_hit_variant)
+			*found_hit_variant = hit_variant;
+		return result;
+	}
+	return FALSE;
+}
+
+/* K s_animation_state::play_indexed (@retail 0x1cbcb0): on the base
+channel; a start clears the slow stride and the transition (K
+secondary_channels_clear @retail 0x1ccc50) */
+boolean animation_state_halo2_play_indexed(
+	struct animation_state_halo2 *state,
+	long set,
+	short hit_side,
+	short hit_variant,
+	short *found_hit_side,
+	short *found_hit_variant)
+{
+	boolean result = animation_state_halo2_channel_play_indexed(state, &state->channels[_animation_state_halo2_channel_base],
+		set, hit_side, hit_variant, found_hit_side, found_hit_variant);
+
+	if (result)
+	{
+		long i;
+
+		for (i = _animation_state_halo2_channel_slow_movement; i < ANIMATION_STATE_HALO2_CHANNEL_COUNT; i++)
+			animation_channel_halo2_clear(&state->channels[i]);
+	}
+	return result;
+}
+
+/* K c_animation_channel::get_event_time (@retail 0x1c6ee0) over K
+animation_event_frame_get: the first primary event's frame in seconds, -1
+without one */
+real animation_channel_halo2_get_event_time(
+	struct animation_channel_halo2 const *channel)
+{
+	struct animation_halo2 *animation = channel->animation_id.index != NONE ? animation_channel_halo2_get_clip(channel) : NULL;
+	long i;
+
+	if (!animation)
+		return -1.0f;
+	for (i = 0; i < animation->events.count; i++)
+	{
+		struct animation_event_halo2 const *event = TAG_BLOCK_HALO2_GET(&animation->events, i, struct animation_event_halo2);
+
+		if (event && event->type == ANIMATION_HALO2_EVENT_PRIMARY)
+			return event->frame == NONE ? -1.0f : (real)event->frame * (1.0f / ANIMATION_CHANNEL_HALO2_NORMAL_TICKS_PER_SECOND);
+	}
+	return -1.0f;
+}
+
 /* K graph_weapon_type_get (animation_graph_lookups.cpp), as K
 animation_graph_find_weapon_type (@retail 0x1db120) gives it: the three
 names exactly */
