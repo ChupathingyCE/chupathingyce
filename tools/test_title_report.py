@@ -1,5 +1,5 @@
 """Tests a Halo 2 or Halo 3 report line's "carnage" member
-(port/linux/game/titles/title_report.c) through
+(port/common/ark/titles/title_report.c) through
 port/linux/tests/title_report_test.c: what the site's POST /v1/report and
 /v1/client_report take (the list server's title_reports.py): Halo 2's own
 24 medals by report keys, its best spree, head shots and seconds alive;
@@ -20,8 +20,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [ROOT / "port" / "linux" / "tests" / "title_report_test.c",
-           ROOT / "port" / "linux" / "game" / "titles" / "title_report.c",
-           ROOT / "port" / "linux" / "game" / "titles" / "h2_medals_protocol.c"]
+           ROOT / "port" / "common" / "ark" / "titles" / "title_report.c",
+           ROOT / "port" / "common" / "ark" / "titles" / "h2_medals_protocol.c"]
 # the site's rule for a medal's key (list_server.py MEDAL_KEY)
 KEY = re.compile(r"^[a-z][a-z0-9_]{0,31}\Z")
 

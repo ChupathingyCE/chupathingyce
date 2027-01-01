@@ -37,9 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent
 BURST = ROOT / "port" / "linux" / "game" / "halo2" / "h2_burst.c"
 WEAPONS = ROOT / "source" / "items" / "weapons.c"
 BIPEDS = ROOT / "source" / "units" / "bipeds.c"
-SPEC_PLAY = ROOT / "port" / "linux" / "game" / "halo2" / "h2_spec_play.c"
+SPEC_PLAY = ROOT / "port" / "common" / "ark" / "h2_spec_play.c"
 PROJECTILES = ROOT / "source" / "items" / "projectiles.c"
-H2_PROJECTILES = ROOT / "port" / "linux" / "game" / "halo2" / "h2_projectiles.c"
+H2_PROJECTILES = ROOT / "port" / "common" / "ark" / "h2_projectiles.c"
 
 
 def read(path):
@@ -117,7 +117,7 @@ def test_a_press_in_the_soft_recovery_is_kept():
 PROBE_LINE = re.compile(r"chupathingyce: probe (\d+):.*\| w\d+ ([a-z_]+) ld (-?\d+) tot (-?\d+) .*\| heat ([0-9.-]+) oh (-?\d+) age ([0-9.-]+)")
 
 
-SWORD = ROOT / "port" / "linux" / "game" / "halo2" / "h2_sword.c"
+SWORD = ROOT / "port" / "common" / "ark" / "h2_sword.c"
 
 
 def lunge_dash_ticks(distance, airborne=False):

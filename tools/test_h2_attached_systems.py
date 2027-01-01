@@ -29,8 +29,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
 EFFECTS = HALO2 / "h2_effects.c"
-STYLES = HALO2 / "h2_particle_styles.c"
-STYLES_H = HALO2 / "h2_particle_styles.h"
+STYLES = HALO2.parents[2] / "common" / "ark" / "h2_particle_styles.c"
+STYLES_H = HALO2.parents[2] / "common" / "ark" / "h2_particle_styles.h"
 DRAW = HALO2 / "h2_particle_draw.c"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 

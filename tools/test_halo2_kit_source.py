@@ -1,6 +1,6 @@
 """Halo 2 and Halo 3 modes' kit (h2kit.pack) is made from Halo 1's
 bloodgulch.map: the Xbox map first, else Halo Custom Edition's, else MCC's
-own Halo 1 map (port/linux/game/halo2/h2_level.c, kit_open). The Custom
+own Halo 1 map (port/common/ark/h2_level.c, kit_open). The Custom
 Edition and MCC maps go through the kit reader (scene_pack_ce.c) and the
 readers under it (h2_ce_map.c: a Custom Edition map's tags from the game's
 own check, ce_map_checks.c's ce_map_tags_read; MCC's from the game's MCC
@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
-LEVEL = HALO2 / "h2_level.c"
+LEVEL = HALO2.parents[2] / "common" / "ark" / "h2_level.c"
 FILES = ROOT / "port" / "linux" / "src" / "halo2_files.c"
 MODULES = ROOT / "tools" / "modules.txt"
 
@@ -48,15 +48,15 @@ def test_the_reader_is_built_in_for_the_halo2_build():
     listed = {line.split()[0]: line.split()[1:] for line in read(MODULES).splitlines()
               if line.strip() and not line.startswith("#")}
     for unit in READER_UNITS:
-        path = "port/linux/game/titles/" + unit
+        path = "port/common/ark/titles/" + unit
         assert path in listed, unit + " is not in tools/modules.txt"
-        assert "halo2" in listed[path], unit + " is not in the halo2 set"
-        assert (HALO2.parent / "titles" / unit).exists()
+        assert "ark" in listed[path], unit + " is not in the ark set"
+        assert (HALO2.parents[2] / "common" / "ark" / "titles" / unit).exists()
 
 
 def test_no_stub_stands_in_for_the_reader():
-    reader = read(HALO2.parent / "titles" / "scene_pack_ce.c")
-    for unit in sorted(p for d in ("halo2", "halo3", "titles") for p in (HALO2.parent / d).glob("*.c")):
+    reader = read(HALO2.parents[2] / "common" / "ark" / "titles" / "scene_pack_ce.c")
+    for unit in sorted(p for d in (HALO2, HALO2.parent / "halo3", HALO2.parents[2] / "common" / "ark", HALO2.parents[2] / "common" / "ark" / "titles") for p in d.glob("*.c")):
         if unit.name in READER_UNITS:
             continue
         text = read(unit)
@@ -67,7 +67,7 @@ def test_no_stub_stands_in_for_the_reader():
 
 
 def test_custom_edition_tags_come_from_the_games_own_check():
-    reader = read(HALO2.parent / "titles" / "h2_ce_map.c")
+    reader = read(HALO2.parents[2] / "common" / "ark" / "titles" / "h2_ce_map.c")
     assert "ce_map_tags_read(" in reader and "mcc_cache_load(" in reader
     checks = read(CHECKS)
     assert defines(checks, "ce_map_tags_read")
@@ -78,7 +78,7 @@ def test_custom_edition_tags_come_from_the_games_own_check():
 
 def test_the_old_loader_is_gone():
     assert not (HALO2 / "cache_file_formats.c").exists()
-    for unit in sorted(p for d in ("halo2", "halo3", "titles") for p in (HALO2.parent / d).glob("*.c")):
+    for unit in sorted(p for d in (HALO2, HALO2.parent / "halo3", HALO2.parents[2] / "common" / "ark", HALO2.parents[2] / "common" / "ark" / "titles") for p in d.glob("*.c")):
         text = read(unit)
         for name in ("loaded_block_get", "struct load_state", "custom_edition_cache_load_tags",
                      "custom_edition_cache_convert("):
@@ -89,7 +89,7 @@ def kit_open_folders():
     text = read(LEVEL)
     match = re.search(r"static char const \*const folders\[3\] = \{ NULL, \"([^\"]+)\", (\w+) \};", text)
     assert match, "kit_open's folders are not where this test reads them"
-    header = read(HALO2.parent / "titles" / "mcc_content.h")
+    header = read(HALO2.parents[2] / "common" / "ark" / "titles" / "mcc_content.h")
     mcc = re.search(r"#define " + match.group(2) + r" \"([^\"]+)\"", header)
     assert mcc
     # (NULL: the maps folder, the Xbox's)

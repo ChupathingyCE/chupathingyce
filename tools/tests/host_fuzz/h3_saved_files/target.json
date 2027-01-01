@@ -8,7 +8,8 @@
   "includes": [
     "port/linux/game/halo2",
     "port/linux/game/halo3",
-    "port/linux/game/titles"
+    "port/common/ark",
+    "port/common/ark/titles"
   ],
   "flags": [
     "-std=gnu11",

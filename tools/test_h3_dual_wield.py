@@ -1,4 +1,4 @@
-"""Dual wielding on a Halo 3 level (port/linux/game/halo2/h2_dual_wield.c): the
+"""Dual wielding on a Halo 3 level (port/common/ark/h2_dual_wield.c): the
 Halo 2 table and rules run there too, behind a run-time check of the level,
 and what is Halo 2's alone stays Halo 2's.
 
@@ -6,7 +6,7 @@ These read the source."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DUAL_WIELD = ROOT / "port" / "linux" / "game" / "halo2" / "h2_dual_wield.c"
+DUAL_WIELD = ROOT / "port" / "common" / "ark" / "h2_dual_wield.c"
 DUAL_FP = ROOT / "port" / "linux" / "game" / "halo2" / "h2_dual_fp.c"
 GAMEPLAY = ROOT / "port" / "linux" / "game" / "halo3" / "h3_gameplay.c"
 PLAYER_CONTROL = ROOT / "source" / "game" / "player_control.c"

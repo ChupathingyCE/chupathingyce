@@ -72,7 +72,7 @@ Halo CE engine. None of Halo 2's files ship: bring your own copy.
   `"gun_turret"` or `"custom"` with counts give those alone.
 - Players wear their Halo 2 emblem on their armour, the Spartan and the
   Elite, and in split screen each player has their own profile's model.
-- A level's loose objects move (`port/linux/game/halo2/ragdolls_props.c`):
+- A level's loose objects move (`port/common/ark/ragdolls_props.c`):
   its crates, drums, tires, pallets, fusion coils and power modules are
   rigid bodies with their physics models' shapes, masses and inertia, on
   Rukus, Chupathingy's physics module (`port/third_party/rukus`: Jolt
@@ -192,14 +192,16 @@ renderers, until they have been checked on phones.
   it at 0x84400000, both only with the mode on) and which games it joins
   and hosts.
 - `port/linux/src/halo2_files.c`: where the player's files are.
-- `port/linux/game/halo2/`: Halo 2's units (Project Ark's, and ours built on
+- `port/linux/game/halo2/`: Halo 2's own units (Project Ark's, and ours built on
   them), built only with `HALO_HALO2` (`configure.py --halo2`; off by default,
   and without it every unit of the game is as it was). The folders beside it:
-  `halo3/` (Halo 3's units, `h3_`), `titles/` (what Halo 2 and Halo 3 share,
-  and the title rules the game types read) and `reach/` (Reach's map reader).
-  `titles/h2_port.h` is force-included ahead of each Halo 2 unit and gives what
-  they took from Ark's engine; it routes what they write to
-  `titles/h2_memory_files.c`, which keeps it in memory.
+  `halo3/` (Halo 3's and ODST's units, `h3_`) and `reach/` (Reach's map
+  reader). What Halo 3 and ODST run on is in `port/common/ark/`
+  ([its README](../port/common/ark/README.md)): `titles/` (what Halo 2 and
+  Halo 3 share, and the title rules the game types read) and the Halo 2 files
+  Halo 3 calls. `port/common/ark/titles/h2_port.h` is force-included ahead of
+  each unit of the mode and gives what they took from Ark's engine; it routes
+  what they write to `titles/h2_memory_files.c`, which keeps it in memory.
 - The engine's calls into the mode are each behind `#ifdef HALO_HALO2`
   (`tools/test_halo2_mode.py`).
 - Switches for checking a rule against the one before it:

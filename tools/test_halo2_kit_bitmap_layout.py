@@ -1,5 +1,5 @@
 """Halo 2 kit reader: a bitmap's levels as Halo PC lays them out
-(port/linux/game/titles/scene_pack_ce.c, pc_level_offset) take as many bytes
+(port/common/ark/titles/scene_pack_ce.c, pc_level_offset) take as many bytes
 as the levels it then reads and copies (level_bytes). A compressed bitmap
 under 4 texels a side is still a whole block at every level: a 2x2 DXT1 is
 8 bytes, not 2, so a buffer sized by the layout never comes up short of
@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-READER = ROOT / "port" / "linux" / "game" / "titles" / "scene_pack_ce.c"
+READER = ROOT / "port" / "common" / "ark" / "titles" / "scene_pack_ce.c"
 
 
 def compiler():

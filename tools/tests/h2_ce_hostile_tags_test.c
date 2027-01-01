@@ -1,5 +1,5 @@
 /* tools/test_halo2_kit_hostile_tags.py's program: the Halo 2 kit reader's
-walks over a map's tags (port/linux/game/titles/h2_ce_hud.c, h2_ce_convert.c,
+walks over a map's tags (port/common/ark/titles/h2_ce_hud.c, h2_ce_convert.c,
 h2_ce_map.c) given tags made up to lie, each a tag whose block says it has
 one element at an address outside the tags (as an MCC map's HUD can and
 still pass its reader's checks). Each case prints its name and "ok" if the

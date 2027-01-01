@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port/linux/game/halo2"
 VEHICLES = (HALO2.parent / "halo3" / "h3_vehicles.c").read_text(encoding="latin-1")
-PHYSICS = (HALO2 / "h2_vehicle_physics.c").read_text(encoding="latin-1")
+PHYSICS = (HALO2.parents[2] / "common" / "ark" / "h2_vehicle_physics.c").read_text(encoding="latin-1")
 SPEC = (HALO2.parent / "halo3" / "h3_spec_vehicles.c").read_text(encoding="latin-1")
 
 
@@ -107,7 +107,7 @@ def test_the_fighters_rules_are_halo_3s():
 # trigger's, so a boost fired the bomb.
 
 H2VEHICLES = (HALO2 / "h2_vehicles.c").read_text(encoding="latin-1")
-BOOST = (HALO2 / "h2_vehicle_boost.c").read_text(encoding="latin-1")
+BOOST = (HALO2.parents[2] / "common" / "ark" / "h2_vehicle_boost.c").read_text(encoding="latin-1")
 WEAPONS3 = (HALO2.parent / "halo3" / "h3_weapons.c").read_text(encoding="latin-1")
 UNITS = (ROOT / "source/units/units.c").read_text(encoding="latin-1")
 

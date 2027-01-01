@@ -70,8 +70,9 @@ def test_h2_map_storage(tmp_path):
     build = subprocess.run(
         [cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_XOPEN_SOURCE=700", "-Wall", "-Wextra", "-Werror", "-O1",
          "-fsanitize=address,undefined", "-DZ_PREFIX", f"-I{ZLIB}",
+             f"-I{ROOT / 'port' / 'linux' / 'game' / 'halo2'}",
          str(ROOT / "port" / "linux" / "tests" / "h2_map_storage_test.c"),
-         str(ROOT / "port" / "linux" / "game" / "halo2" / "h2_workshop_maps.c"),
+         str(ROOT / "port" / "common" / "ark" / "h2_workshop_maps.c"),
          *(str(ZLIB / f"{name}.c") for name in ("adler32", "crc32", "inffast", "inflate", "inftrees", "zutil")),
          "-o", str(binary)],
         capture_output=True, text=True,

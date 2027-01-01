@@ -1,4 +1,4 @@
-"""Halo 2 mode's map loaders (port/linux/game/titles/map_loaders.c): a map's
+"""Halo 2 mode's map loaders (port/common/ark/titles/map_loaders.c): a map's
 format told from its header alone (content_map_kind_of,
 port/linux/game/content_map_header.h), and what its loader says it is.
 
@@ -147,13 +147,15 @@ def program(tmp_path_factory):
     if not compiler:
         pytest.skip("no C compiler")
     top = tmp_path_factory.mktemp("map_formats")
-    work = top / "halo2"
-    work.mkdir()
-    shutil.copy(HALO2.parent / "titles" / "map_loaders.c", work / "map_loaders.c")
-    shutil.copy(HALO2.parent / "titles" / "map_loaders.h", work / "map_loaders.h")
+    # (laid out as the tree is: map_loaders.c reaches the content header at ../../../linux/game)
+    work = top / "port" / "common" / "ark" / "titles"
+    work.mkdir(parents=True)
+    (top / "port" / "linux" / "game").mkdir(parents=True)
+    shutil.copy(HALO2.parents[2] / "common" / "ark" / "titles" / "map_loaders.c", work / "map_loaders.c")
+    shutil.copy(HALO2.parents[2] / "common" / "ark" / "titles" / "map_loaders.h", work / "map_loaders.h")
     shutil.copy(HALO2 / "h2_map_storage.h", work / "h2_map_storage.h")
-    shutil.copy(GAME / "content_map_header.h", top / "content_map_header.h")
-    shutil.copy(GAME / "content_bytes.h", top / "content_bytes.h")
+    shutil.copy(GAME / "content_map_header.h", top / "port" / "linux" / "game" / "content_map_header.h")
+    shutil.copy(GAME / "content_bytes.h", top / "port" / "linux" / "game" / "content_bytes.h")
     (work / "cseries.h").write_text(STUB_CSERIES)
     (work / "cseries_windows.h").write_text("")
     (work / "h2_level.h").write_text(STUB_LEVELS)

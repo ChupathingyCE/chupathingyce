@@ -1,6 +1,6 @@
 """Recent Players: join and looks (port/linux/src/delta_services/delta_social.c,
 port/linux/src/delta_profile.c, Halo 2's RECENT PLAYERS in
-port/linux/game/halo2/h2_menu.c):
+port/common/ark/h2_menu.c):
 
 - a recent player's "looks" (appearance sync's shape, {"2": {"appearance"}})
   is read, Halo 2's kept and every other title's passed over; a look that
@@ -135,7 +135,7 @@ def test_recent_players(tmp_path):
 
 
 def test_halo2_recent_players_options():
-    menu = (GAME / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
     choose = menu[menu.index("static boolean h2_menu_social_choose(char const *id)\n{"):]
     choose = choose[:choose.index("\n}\n")]
     recent = choose[choose.index("if (h2_menu_dialog == _h2_menu_dialog_recent)"):]

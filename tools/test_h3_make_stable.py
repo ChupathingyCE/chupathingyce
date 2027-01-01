@@ -169,7 +169,7 @@ def harness(tmp_path_factory):
     directory = tmp_path_factory.mktemp("h3_make_stable")
     (directory / "harness.c").write_text(HARNESS)
     out = directory / "harness"
-    subprocess.run([cc, "-std=gnu89", "-O2", "-ffp-contract=off", "-w", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"), str(directory / "harness.c"),
+    subprocess.run([cc, "-std=gnu89", "-O2", "-ffp-contract=off", "-w", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parents[2] / "common" / "ark"), "-I", str(HALO2.parents[2] / "common" / "ark" / "titles"), str(directory / "harness.c"),
                     "-o", str(out), "-lm"], check=True)
     return out
 

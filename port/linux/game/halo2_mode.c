@@ -2498,10 +2498,10 @@ static void halo2_mode_invite_join_update(void)
 #endif
 #endif
 
-/* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
+/* ---------- Halo 2's own front end (port/common/ark/h2_menu.c), the
 mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
 
-/* ---------- a Halo 2 level's objects' light (port/linux/game/halo2/h2_lighting.c),
+/* ---------- a Halo 2 level's objects' light (port/common/ark/h2_lighting.c),
 as Project Ark's object_lights.c asks for it */
 
 void halo2_mode_object_lightmap_color(float *color)
@@ -2593,7 +2593,7 @@ int halo2_mode_object_directions(float const *surface_normal, float *primary, fl
 #endif
 }
 
-/* ---------- a Halo 2 level's game rules (port/linux/game/halo2/h2_rules.c) */
+/* ---------- a Halo 2 level's game rules (port/common/ark/h2_rules.c) */
 
 /* a Halo 3 level's vehicles are made as placed, not remapped to the kit's
 multiplayer vehicles (game_engine_remap_vehicle made every one NONE: the

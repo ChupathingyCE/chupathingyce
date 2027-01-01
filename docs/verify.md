@@ -5,7 +5,7 @@ Test builds only; nothing here runs unless its environment variable is set.
 
 ## Per-tick state trace (`HALO_STATE_TRACE`)
 
-`port/linux/game/titles/h2_state_trace.c`, called at the end of every game tick (through `determinism_check.c`'s tick
+`port/common/ark/titles/h2_state_trace.c`, called at the end of every game tick (through `determinism_check.c`'s tick
 end, the place the determinism check hashes the state; Halo 2 mode builds only, so Halo CE's units are unchanged).
 
 | Variable | Meaning |

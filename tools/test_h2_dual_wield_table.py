@@ -1,4 +1,4 @@
-"""Halo 2 mode's dual wield table (port/linux/game/halo2/h2_dual_wield.c): the
+"""Halo 2 mode's dual wield table (port/common/ark/h2_dual_wield.c): the
 host's table of every unit's left weapon is one message, and a client takes
 each message as the whole table (a unit it does not list lets its left weapon
 go). So the distributed netcode never splits it across datagrams as it does
@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DISTRIBUTED = ROOT / "port" / "linux" / "game" / "network_distributed.c"
-DUAL_WIELD = ROOT / "port" / "linux" / "game" / "halo2" / "h2_dual_wield.c"
+DUAL_WIELD = ROOT / "port" / "common" / "ark" / "h2_dual_wield.c"
 
 
 def read(path):

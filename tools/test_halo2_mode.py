@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MODE = ROOT / "port" / "linux" / "game" / "halo2_mode.c"
-LEVEL_HEADER = ROOT / "port" / "linux" / "game" / "halo2" / "h2_level.h"
+LEVEL_HEADER = ROOT / "port" / "common" / "ark" / "h2_level.h"
 LAUNCHER = ROOT / "port" / "common" / "ui" / "host" / "launcher.c"
 SERVER = ROOT / "source" / "networking" / "network_server_manager.c"
 CLIENT = ROOT / "source" / "networking" / "network_client_manager.c"
@@ -120,15 +120,15 @@ def test_nothing_is_written():
     # (the levels are made as they load, not into files)
     assert re.search(r"H2_LEVEL_DIRECT_DEFAULT = 1,", read(LEVEL_HEADER))
     # (what the units write by an Xbox path is kept in memory)
-    port = read(halo2.parent / "titles" / "h2_port.h")
+    port = read(halo2.parents[2] / "common" / "ark" / "titles" / "h2_port.h")
     for name in ("fopen", "remove", "rename"):
         assert f"#define {name} h2_files_{name}" in port
-    memory = read(halo2.parent / "titles" / "h2_memory_files.c")
+    memory = read(halo2.parents[2] / "common" / "ark" / "titles" / "h2_memory_files.c")
     assert "memfd_create(" in memory
     writes = memory[memory.index("FILE *h2_files_fopen("):]
     writes = writes[:writes.index("\n}\n")]
     assert "!xbox_path(path)" in writes and "memory_open(path, mode)" in writes
-    level = read(halo2 / "h2_level.c")
+    level = read(halo2.parents[2] / "common" / "ark" / "h2_level.c")
     folder = level[level.index("void h2_level_folder_create(void)"):]
     folder = folder[:folder.index("\n}\n")]
     assert "CreateDirectoryA" not in folder
@@ -195,7 +195,7 @@ def test_the_hooks_are_nothing_without_the_mode():
 
 
 def test_halo2_opens_its_own_front_end():
-    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    menu = read(ROOT / "port" / "common" / "ark" / "h2_menu.c")
     wanted = menu[menu.index("boolean h2_menu_wanted(void)"):]
     wanted = wanted[:wanted.index("\n}\n")]
     assert "halo2_mode_active()" in wanted
@@ -239,7 +239,7 @@ def test_each_game_has_its_own_report():
     # next game with no frame of the report in between to close it: a report
     # not drawn for a while is the last game's, and is read again from this
     # one - the last game's rows and page were shown after every later game)
-    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    menu = read(ROOT / "port" / "common" / "ark" / "h2_menu.c")
     draw = menu[menu.index("static int h2_menu_postgame_draw_inner(void)\n{"):]
     draw = draw[:draw.index("\n}\n")]
     stale = draw.index("now - h2_pcr.drawn >= H2_PCR_STALE_MILLISECONDS")
@@ -293,7 +293,7 @@ def test_a_halo3_load_starts_its_make_at_once():
     assert "h3_level_direct_header(name, probe)" in load and "game_loading_screen_h3_begin(name);" in load
     # (the bar's frame before the first frame shown twice: bgfx shows a frame
     # as the next begins)
-    loading = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_loading.c")
+    loading = read(ROOT / "port" / "common" / "ark" / "h2_loading.c")
     shown = loading[loading.index("void h3_loading_first_frame_shown(void)\n{"):]
     shown = shown[:shown.index("\n}\n")]
     assert "for (k = 0; k < 2; k++)" in shown and "game_loading_screen_frame(h3_load_progress());" in shown
@@ -304,7 +304,7 @@ def test_quit_goes_back_to_the_game_picker():
     # again on the setup screen's PLAY, the game picker, as the Guide's SWITCH
     # does - quitting from there -, and quits only where that screen can't
     # open)
-    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    menu = read(ROOT / "port" / "common" / "ark" / "h2_menu.c")
     quit = menu[menu.index('if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "quit"))'):]
     quit = quit[:quit.index('h2_menu_leave_for_hub("quit");')]
     shell = quit[quit.index("if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())"):]

@@ -1,6 +1,6 @@
 """Halo 2 mode: a sound's promotion (how often it may start, in stages).
 
-promotion_check is taken from port/linux/game/halo2/h2_sound.c and compiled
+promotion_check is taken from port/common/ark/h2_sound.c and compiled
 with the stages Zanzibar's MCC files give the small rocks (stage 0: pitch
 range 2, count 10, threshold 2895, increment 297; stage 1: range 0, count 10,
 threshold 5820, increment 597; stage 2: range 1, no count, 2 s). The hooks'
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOUND = (ROOT / "port" / "linux" / "game" / "halo2" / "h2_sound.c").read_text(encoding="utf-8")
+SOUND = (ROOT / "port" / "common" / "ark" / "h2_sound.c").read_text(encoding="utf-8")
 GESTALT_H = (ROOT / "port" / "linux" / "game" / "halo2" / "h2_gestalt.h").read_text(encoding="utf-8")
 MANAGER = (ROOT / "source" / "sound" / "sound_manager.c").read_text(encoding="utf-8")
 

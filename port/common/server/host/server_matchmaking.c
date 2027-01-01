@@ -99,7 +99,7 @@ unsigned long system_milliseconds(void);
 #ifdef HALO_HALO2
 #include "halo2_mode.h"
 #include "../../../linux/src/halo2_files.h"
-/* (port/linux/game/titles/h2_match_loadout.c) the match's starting weapons
+/* (port/common/ark/titles/h2_match_loadout.c) the match's starting weapons
 on a Halo 2 or Halo 3 level ("br"; "" the game type's own) */
 void h2_match_loadout_set(char const *name);
 #endif

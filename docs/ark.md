@@ -2,8 +2,10 @@
 
 Project Ark is the name for Chupathingy's Halo 2 and Halo 3 compat layers.
 The code started as BirchWoodGod's and is relicensed to this project's license
-([permissions.md](permissions.md)). It lives in `port/linux/game/halo2` and
-`port/linux/game/halo2_mode.c`. It is built with `configure.py --halo2`: the
+([permissions.md](permissions.md)). Halo 2's own code lives in `port/linux/game/halo2`,
+Halo 3's and ODST's in `port/linux/game/halo3`, the layer they share in
+`port/common/ark` ([its README](../port/common/ark/README.md)), and the mode's
+switch in `port/linux/game/halo2_mode.c`. It is built with `configure.py --halo2`: the
 64-bit desktop builds, the Android app and the Halo 2 server.
 [halo2.md](halo2.md) covers playing it.
 
@@ -16,7 +18,7 @@ project-ark-dev than `halo2/` did. No release, CI job or console used it, and it
 was never playable, so it has been retired. `halo2/` is the one line. The parts
 of the old build still worth having moved into `halo2/`:
 
-- **The per-tick state trace** is `port/linux/game/titles/h2_state_trace.c`
+- **The per-tick state trace** is `port/common/ark/titles/h2_state_trace.c`
   (`HALO_STATE_TRACE=<file>`, off by default). Compare two runs with
   `python3 tools/state_trace_diff.py before.csv after.csv`.
 - **The Halo 3 map check** is `port/linux/game/halo3/h3_cache_check.c`. With
@@ -24,7 +26,7 @@ of the old build still worth having moved into `halo2/`:
   Halo 3 folder: its kind, its tags, its scenario, and how many of a few tag
   groups it holds. It is off by default.
 - **The worker threads' start under a lock**
-  (`port/linux/game/titles/mt_pool.c`, `tools/test_worker_pool_start.py`).
+  (`port/common/ark/titles/mt_pool.c`, `tools/test_worker_pool_start.py`).
 
 A `maps_ark` folder from the old build is left where it is.
 

@@ -29,9 +29,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
 EFFECTS = HALO2 / "h2_effects.c"
-STYLES = HALO2 / "h2_particle_styles.c"
-STYLES_H = HALO2 / "h2_particle_styles.h"
-PHYSICS = HALO2 / "h2_vehicle_physics.c"
+STYLES = HALO2.parents[2] / "common" / "ark" / "h2_particle_styles.c"
+STYLES_H = HALO2.parents[2] / "common" / "ark" / "h2_particle_styles.h"
+PHYSICS = HALO2.parents[2] / "common" / "ark" / "h2_vehicle_physics.c"
 WRECKS = HALO2 / "h2_vehicle_wrecks.c"
 ENGINE = ROOT / "source" / "effects" / "effects.c"
 sys.path.insert(0, str(Path(__file__).resolve().parent))

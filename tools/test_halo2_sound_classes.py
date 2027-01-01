@@ -5,7 +5,7 @@ tags, as this engine plays MCC's classic sounds; the whole mix is read."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOUND = (ROOT / "port" / "linux" / "game" / "halo2" / "h2_sound.c").read_text(encoding="utf-8")
+SOUND = (ROOT / "port" / "common" / "ark" / "h2_sound.c").read_text(encoding="utf-8")
 
 
 def body(name):

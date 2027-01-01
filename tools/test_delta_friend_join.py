@@ -290,7 +290,7 @@ def test_friend_titles_and_join(tmp_path):
 def test_halo2_friends_join_through_the_invite_join():
     # (A on a friend's row: the social service, then Halo 2 mode's invite
     # join, which checks the host's map files as for any invite)
-    menu = (GAME / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
     choose = menu[menu.index("static void h2_menu_friend_choose("):menu.index("static void h2_menu_choose(")]
     assert "ark_halo2_menu_join(" in choose
     assert "halo2_mode_join_invite(link, 0)" in choose

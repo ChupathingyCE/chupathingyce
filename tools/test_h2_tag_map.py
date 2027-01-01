@@ -1,4 +1,4 @@
-"""Halo 2 and Halo 3 modes' tags by name (port/linux/game/titles/h2_tag_map.c):
+"""Halo 2 and Halo 3 modes' tags by name (port/common/ark/titles/h2_tag_map.c):
 the messages that name tags carry each tag's key (its group and name) on the
 wire, turned into this machine's index as they come in, so that a Halo 2
 player on the Xbox's files plays with one on MCC's. A join across the sets
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "port" / "linux" / "game"
-TAG_MAP = GAME / "titles" / "h2_tag_map.c"
+TAG_MAP = GAME.parents[1] / "common" / "ark" / "titles" / "h2_tag_map.c"
 DISTRIBUTED = GAME / "network_distributed.c"
 HEADER = GAME / "network_distributed.h"
 
@@ -61,7 +61,7 @@ def test_the_kinds_that_name_tags_are_listed_and_their_offsets_checked():
                        (GAME / "network_damage.c", "H2_TAG_MAP_DAMAGE_EVENT_DEFINITION"),
                        (GAME / "network_damage.c", "H2_TAG_MAP_HIT_REPORT_DEFINITION"),
                        (DISTRIBUTED, "H2_TAG_MAP_PICKUP_DEFINITION"),
-                       (GAME / "halo2" / "ragdolls_props.c", "H2_TAG_MAP_PROPS_STATE_DEFINITION"),
+                       (GAME.parents[1] / "common" / "ark" / "ragdolls_props.c", "H2_TAG_MAP_PROPS_STATE_DEFINITION"),
                        (GAME / "network_actors.c", "H2_TAG_MAP_ACTOR_STATE_SPEECH")):
         assert f"== {name}" in read(path), (path.name, name)
 
@@ -74,7 +74,7 @@ def test_none_stays_none_and_an_unknown_key_is_none():
 
 
 def test_the_stamp_was_raised_and_carries_the_digest():
-    stamp = read(GAME / "titles" / "h2_net_stamp.c")
+    stamp = read(GAME.parents[1] / "common" / "ark" / "titles" / "h2_net_stamp.c")
     assert int(re.search(r"#define H2_NET_BUILD_STAMP (\d+)", stamp).group(1)) >= 3
     send = function(stamp, "void h2_net_stamp_send(long machine_index)")
     assert "h2_tag_map_digest()" in send and "message.entry[7]" in send
@@ -104,7 +104,7 @@ def test_a_join_across_sets_is_for_measured_maps_alone():
 
 
 def test_mcc_relic_takes_the_xboxs_teleporter_entrances():
-    rules = read(GAME / "halo2" / "h2_rules.c")
+    rules = read(GAME.parents[1] / "common" / "ark" / "h2_rules.c")
     places = function(rules, "static void h2_rules_xbox_places(")
     assert "h2_cache_is_mcc(cache)" in places and "h2_cache_is_workshop(cache)" in places and "HALO_H2_MCC_FLAGS" in places
     assert '"scenarios\\\\multi\\\\dune\\\\dune", _netgame_flag_teleporter_source' in rules

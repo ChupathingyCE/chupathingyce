@@ -1,5 +1,5 @@
 """Halo 2 and Halo 3 custom maps' identity
-(port/linux/game/titles/mcc_custom_map.c): a map is its package and its
+(port/common/ark/titles/mcc_custom_map.c): a map is its package and its
 file's stem, never its header's name or its scenario's path. Builds the
 unit with port/linux/tests/mcc_custom_map_test.c and runs it on a scratch
 folder laid out as Workshop items, the set folder's files links into them
@@ -89,7 +89,7 @@ def test_mcc_custom_map(tmp_path):
         [cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_XOPEN_SOURCE=700", "-Wall", "-Wextra", "-Werror", "-O1",
          "-fsanitize=address,undefined",
          str(ROOT / "port" / "linux" / "tests" / "mcc_custom_map_test.c"),
-         str(ROOT / "port" / "linux" / "game" / "titles" / "mcc_custom_map.c"),
+         str(ROOT / "port" / "common" / "ark" / "titles" / "mcc_custom_map.c"),
          str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c"),
          "-o", str(binary)],
         capture_output=True, text=True,

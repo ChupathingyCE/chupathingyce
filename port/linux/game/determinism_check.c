@@ -722,7 +722,7 @@ void determinism_check_tick_end(
 
 #ifdef HALO_HALO2
 	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
-	only, with or without the check - port/linux/game/titles/h2_state_trace.c) */
+	only, with or without the check - port/common/ark/titles/h2_state_trace.c) */
 	{ void h2_state_trace_tick(void); h2_state_trace_tick(); }
 	/* (a Halo 3 film's check of the tick: halo3/h3_film.c) */
 	{ void h3_film_tick_end(void); h3_film_tick_end(); }

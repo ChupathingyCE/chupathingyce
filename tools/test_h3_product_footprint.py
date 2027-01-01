@@ -92,7 +92,7 @@ def results(tmp_path_factory):
     work = tmp_path_factory.mktemp("product_footprint")
     (work / "harness.c").write_text(HARNESS)
     binary = work / "harness"
-    subprocess.run([compiler, "-std=gnu11", "-w", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"), "-o", str(binary), str(work / "harness.c"), "-lm"],
+    subprocess.run([compiler, "-std=gnu11", "-w", "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parents[2] / "common" / "ark"), "-I", str(HALO2.parents[2] / "common" / "ark" / "titles"), "-o", str(binary), str(work / "harness.c"), "-lm"],
                    check=True)
     out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout
     return {line.split(" ", 1)[0]: [float(v) for v in line.split()[1:]] for line in out.splitlines()}

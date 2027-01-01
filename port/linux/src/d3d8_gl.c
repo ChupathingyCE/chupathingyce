@@ -10463,7 +10463,7 @@ __attribute__((constructor)) static void halo2_bloom_install(void)
 }
 
 /* (port) Halo 2 mode: the Xbox's menus' blur - the screen a
-popup or a dialog is over, blurred under it (port/linux/game/halo2/h2_menu.c
+popup or a dialog is over, blurred under it (port/common/ark/h2_menu.c
 asks it once that screen is drawn). The frame so far at 480 lines (the four
 corner taps' mean), halved twice, blurred `passes` times with the bloom's
 widening taps, stretched back over the whole frame in its place */

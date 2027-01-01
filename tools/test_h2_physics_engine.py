@@ -1,5 +1,5 @@
 """Halo 2 mode's physics engine switch, halo2.physics_engine
-(port/linux/game/halo2/h2_jolt_hull.c): "classic", the default, plays the
+(port/common/ark/h2_jolt_hull.c): "classic", the default, plays the
 vehicles as before; "rukus" puts the Warthogs' and the Scorpion's hulls on
 Rukus. A joiner plays as its host does: the host says which in its build
 stamp's fifth byte (h2_net_stamp.c), which builds before it sent as 0.
@@ -11,8 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
-HULL = HALO2 / "h2_jolt_hull.c"
-STAMP = HALO2.parent / "titles" / "h2_net_stamp.c"
+HULL = HALO2.parents[2] / "common" / "ark" / "h2_jolt_hull.c"
+STAMP = HALO2.parents[2] / "common" / "ark" / "titles" / "h2_net_stamp.c"
 CONFIG = ROOT / "port" / "linux" / "src" / "port_config.c"
 
 
@@ -59,7 +59,7 @@ def test_the_host_tells_it_in_the_stamp():
     assert "message.entry[4] = h2_jolt_hull_engine_rukus() ? H2_NET_STAMP_PHYSICS_RUKUS : 0;" in send
     handle = function(text, "void h2_net_stamp_handle(")
     assert "h2_net_stamp.host_physics = (int)entry[4];" in handle
-    assert re.search(r"H2_NET_STAMP_PHYSICS_RUKUS = 1,", read(HALO2 / "h2_jolt_hull.h"))
+    assert re.search(r"H2_NET_STAMP_PHYSICS_RUKUS = 1,", read(HALO2.parents[2] / "common" / "ark" / "h2_jolt_hull.h"))
 
 
 def test_the_hull_keeps_the_classic_drag():
@@ -77,6 +77,6 @@ def test_the_hovering_vehicles_ride_it_and_turn_on_it():
     assert "!(d->type == 0 || d->type == 1 || d->type == 4)" in begin
     turn = function(hull, "void h2_jolt_hull_turn(long vehicle_index, real_vector3d const *angular_acceleration)\n{\n\tstruct")
     assert "angular_acceleration->i * H2JH_DT" in turn
-    physics = read(HALO2 / "h2_vehicle_physics.c")
+    physics = read(HALO2.parents[2] / "common" / "ark" / "h2_vehicle_physics.c")
     assert ("if (d->type == H2VP_VEHICLE_TYPE_SCOUT)\n\t\t\th2_jolt_hull_turn(vehicle_index, &step.angular_acceleration);"
             in physics)

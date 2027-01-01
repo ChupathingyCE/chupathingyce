@@ -445,7 +445,7 @@ def build(tmp_path_factory, flags=()):
     # (the units as the 64-bit builds compile them: rewritten so that `long`
     # keeps its 32 bits, tools/lp64_rewrite.py, in their own folders' places)
     copy = directory / "lp64"
-    for folder_path in (HALO2, HALO3, HALO2.parent / "titles", NATIVE):
+    for folder_path in (HALO2, HALO3, HALO2.parents[2] / "common" / "ark", HALO2.parents[2] / "common" / "ark" / "titles", NATIVE):
         for path in sorted(folder_path.iterdir()):
             if path.suffix in (".c", ".h", ".inc") and (path.name in REWRITTEN or folder_path.name not in ("halo2", "titles")):
                 out = copy / path.relative_to(ROOT)
@@ -464,7 +464,7 @@ def build(tmp_path_factory, flags=()):
     # rewritten folders; zlib's as it is)
     subprocess.run([cc, "-std=gnu11", "-O1", "-w", "-DZ_PREFIX", *flags, "-I", str(directory),
                     "-I", str(copy / HALO2.relative_to(ROOT)), "-I", str(copy / HALO3.relative_to(ROOT)),
-                    "-I", str(copy / HALO2.parent.relative_to(ROOT) / "titles"), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
+                    "-I", str(copy / "port/common/ark"), "-I", str(copy / "port/common/ark/titles"), "-I", str(ZLIB), "-o", str(out), *sources, "-lpthread"], check=True)
     return out
 
 

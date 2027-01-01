@@ -17,7 +17,7 @@ header (halo_linux_prefix.h).
 #include "halo2_prototypes.h"
 
 /* (main.c, each pass of the main loop) Halo 2's own front end: its main
-menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
+menu's level asked for, its lobby's state (port/common/ark/h2_menu.c) */
 #define HALO2_HOOK_MAIN_LOOP() \
 	{ extern void halo2_mode_menu_update(void); extern void halo2_test_commands_update(void); \
 	halo2_mode_menu_update(); halo2_test_commands_update(); }
@@ -30,7 +30,7 @@ menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
 	halo2_unit != NONE && !object_try_and_get(halo2_unit) ? " (no longer an object)" : ""); } }
 
 /* (players.c player_spawn) Halo 2 mode: the player's own species, Spartan or
-Elite, from its appearance (port/linux/game/titles/player_models.c; the host
+Elite, from its appearance (port/common/ark/titles/player_models.c; the host
 decides, every machine sees the unit it sent) */
 #define HALO2_HOOK_PLAYER_UNIT(player_index, unit_definition_index) \
 	{ extern long player_models_unit(long, long); (unit_definition_index) = player_models_unit((player_index), (unit_definition_index)); }
@@ -115,14 +115,14 @@ by name there, in place of this engine's postprocess */
 /* (rasterizer_xbox_environment.c, the diffuse texture pass) a Halo 2
 level's lightmap holds half its light: the texture pass doubles it, the
 source's colour times the destination's added to itself
-(port/linux/game/halo2/h2_lighting.c h2_lighting_overbright) */
+(port/common/ark/h2_lighting.c h2_lighting_overbright) */
 /* (the doubled blend doubles the alpha too - the specular mask the later passes read reaches 2 on a
 Halo 3 level, in step with the doubled diffuse; it rests on the frame being a float target there, h3_frame.c) */
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal) \
 	{ extern int halo2_mode_environment_overbright(void); \
 	if ((normal) && halo2_mode_environment_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }
 
-/* (hud.c) a Halo 2 level's own HUD (port/linux/game/halo2/h2_hud.c) drawn
+/* (hud.c) a Halo 2 level's own HUD (port/common/ark/h2_hud.c) drawn
 in place of this engine's weapon and unit HUD and its damage chevrons:
 whether it was, and whether the last one drawn was */
 #define HALO2_HUD_DRAWN(local_player_index, unit_index) \
@@ -147,7 +147,7 @@ not the kit's globals' multiplayer vehicles the remap knows */
 	halo2_mode_rules_starting_grenades((nine), (fragmentation), (plasma)); }
 
 /* (object_lights.c) a Halo 2 level's object lit as Halo 2 lights it
-(port/linux/game/halo2/h2_lighting.c): the lightmap under it at its full
+(port/common/ark/h2_lighting.c): the lightmap under it at its full
 light, its cluster sky's ambient (an indoor cluster's - marked 'h2in' at
 0x18 by h2_level.c - handed as -1: no sky's), and Halo 2's ambient, sun,
 bounce and shadow from that light */

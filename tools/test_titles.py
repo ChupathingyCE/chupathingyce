@@ -428,7 +428,7 @@ def test_listing_says_the_files():
     tags = source[source.index("const char *browser_files_tag("):source.index("static void announce(")]
     assert 'return "MCC";' in tags and 'return "Xbox";' in tags and 'return "360";' in tags
     # (the lists show the set as a tag alone; the join's own check says when it can't be joined)
-    stubs = (ROOT / "port/linux/game/titles/h2_port_stubs.c").read_text(encoding="utf-8")
+    stubs = (ROOT / "port/common/ark/titles/h2_port_stubs.c").read_text(encoding="utf-8")
     assert "browser_files_tag(game->files)" in stubs
     basic = (ROOT / "port/linux/game/halo3/h3_menu_basic.c").read_text(encoding="utf-8")
     assert "browser_files_tag(games[k].files)" in basic
@@ -523,7 +523,7 @@ def test_halo3_says_a_refused_join_in_its_own_dialog():
     joins = mode[mode.index("boolean halo2_mode_front_end_joins(void)\n{"):]
     assert "halo2_mode_game() == 3" in joins[:joins.index("\n}\n")]
     assert mode.count("if (!halo2_mode_join_message(message))\n") == 2
-    stamp = (ROOT / "port/linux/game/titles/h2_net_stamp.c").read_text(encoding="utf-8")
+    stamp = (ROOT / "port/common/ark/titles/h2_net_stamp.c").read_text(encoding="utf-8")
     assert "else if (!halo2_mode_join_message(text))\n\t\tplatform_show_message(JOIN_FAILED_TITLE, text);" in stamp
     client = (ROOT / "source/networking/network_client_manager.c").read_text(encoding="utf-8")
     shown = [line for line in client.splitlines() if "platform_show_message(JOIN_FAILED_TITLE" in line]
@@ -591,7 +591,7 @@ def test_each_title_lists_only_its_own_games():
     screen = (ROOT / "port/linux/game/browser_screen.c").read_text(encoding="utf-8")
     assert "halo2_mode_switch_to_title" not in screen and "game->title" not in screen
     # (and the System Link lists, each title's: network_client_manager.c)
-    for path in ("source/interface/ui_widget_game_data_input_functions.c", "port/linux/game/halo2/h2_menu.c",
+    for path in ("source/interface/ui_widget_game_data_input_functions.c", "port/common/ark/h2_menu.c",
                  "port/linux/game/halo3/h3_net.c"):
         assert "network_game_client_advertised_game_own_title(" in (ROOT / path).read_text(encoding="utf-8"), path
 

@@ -4190,7 +4190,7 @@ void network_test_update(
 #endif /* HALO_CONSOLE_NO_NETWORK_TEST */
 
 #ifdef HALO_HALO2
-/* ---------- Halo 2 mode's own front end (port/linux/game/halo2/h2_menu.c)
+/* ---------- Halo 2 mode's own front end (port/common/ark/h2_menu.c)
 
 Last in the file, so that a build without the mode compiles it line for
 line as before. Halo 2's menu starts its games through this test's host:

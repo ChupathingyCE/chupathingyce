@@ -31,8 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port/linux/game/halo2"
-PHYSICS = (HALO2 / "h2_vehicle_physics.c").read_text(encoding="latin-1")
-BOOST = (HALO2 / "h2_vehicle_boost.c").read_text(encoding="latin-1")
+PHYSICS = (HALO2.parents[2] / "common" / "ark" / "h2_vehicle_physics.c").read_text(encoding="latin-1")
+BOOST = (HALO2.parents[2] / "common" / "ark" / "h2_vehicle_boost.c").read_text(encoding="latin-1")
 QUEUES = (ROOT / "source/game/player_queues_new.c").read_text(encoding="latin-1")
 PAD = (ROOT / "port/common/input/host/xinput_sdl.c").read_text(encoding="latin-1")
 SDL = (ROOT / "port/linux/src/sdl_platform.c").read_text(encoding="latin-1")

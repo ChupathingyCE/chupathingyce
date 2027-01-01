@@ -1,7 +1,7 @@
 /*
 WORKSHOP_MAP_LIST_TEST.C
 
-Runs port/linux/game/titles/workshop_map_list.c over scratch Steam libraries
+Runs port/common/ark/titles/workshop_map_list.c over scratch Steam libraries
 (tools/test_workshop_map_list.py) and prints each row, one a line:
 level|campaign|refused|name|description|why|pictures that are there|item id.
 The item 2000 is opted out; the level broken@3000 is refused by the hooks.

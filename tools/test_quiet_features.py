@@ -184,8 +184,8 @@ FEEDS = {
         ("port/linux/game/game_stats.c", "game_stats_update", "game_events_update", []),
     ],
     "Halo 2's and Halo 3's results (POST /v1/title_results)": [
-        ("port/linux/game/titles/title_results_game.c", "finish", "event_upload_submit_title_results", []),
-        ("port/linux/game/titles/title_results_game.c", "title_results_update", "finish",
+        ("port/common/ark/titles/title_results_game.c", "finish", "event_upload_submit_title_results", []),
+        ("port/common/ark/titles/title_results_game.c", "title_results_update", "finish",
          ["!game_engine_can_score()"]),
         ("port/linux/game/game_events.c", "game_events_update", "title_results_update", None),
     ],
@@ -194,7 +194,7 @@ FEEDS = {
         ("source/main/main.c", "main_loop", "discord_game_update", ["!shell_application_is_paused()"]),
     ],
     "Halo 2's presence": [
-        ("port/linux/game/halo2/h2_menu.c", "h2_menu_presence_update", "browser_presence_activity", None),
+        ("port/common/ark/h2_menu.c", "h2_menu_presence_update", "browser_presence_activity", None),
     ],
     "Halo 3's presence": [
         ("port/linux/game/halo3/h3_online.c", "h3_online_update", "browser_presence_activity", None),
@@ -228,19 +228,19 @@ def test_each_sender_is_still_fed(feature):
 # behind the gates it has today. Nothing fails when one is dropped: the
 # sounds just stop.
 H2_HUD_SOUNDS = [
-    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_start",
+    ("port/common/ark/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_start",
      ["flags&state", "tag_index!=NONE", "sounds[i]==NONE"]),
-    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unspatialized_impulse_sound_new",
+    ("port/common/ark/h2_hud.c", "h2_hud_sounds_apply", "unspatialized_impulse_sound_new",
      ["flags&state", "tag_index!=NONE", "!looping", "sounds[i]==NONE||!(*playing&(1UL<<i))"]),
-    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_stop",
+    ("port/common/ark/h2_hud.c", "h2_hud_sounds_apply", "unattached_looping_sound_stop",
      ["sounds[i]!=NONE", "looping"]),
     # (each local player's flags, given to the starter every tick)
-    ("port/linux/game/halo2/h2_hud.c", "h2_hud_sounds_update", "h2_hud_sounds_flags", []),
+    ("port/common/ark/h2_hud.c", "h2_hud_sounds_update", "h2_hud_sounds_flags", []),
     ("source/interface/hud.c", "hud_update", "h2_hud_sounds_update", []),
     ("source/game/game.c", "game_tick", "hud_update", None),
     # (the level's sounds for them: the HUD globals' block read, its loops made the level's)
-    ("port/linux/game/halo2/h2_sound.c", "loop_plans_read", "loop_plan_read", None),
-    ("port/linux/game/halo2/h2_sound.c", "h2_sounds_map_loaded", "hud_sounds_resolve", None),
+    ("port/common/ark/h2_sound.c", "loop_plans_read", "loop_plan_read", None),
+    ("port/common/ark/h2_sound.c", "h2_sounds_map_loaded", "hud_sounds_resolve", None),
 ]
 
 
@@ -259,7 +259,7 @@ def test_halo2_hud_warning_sounds_flags():
     """The flags the HUD globals' sounds are latched to, as Halo 2 sets them
     (Kirk's new_hud_update_warning_sounds): each one set from the unit's
     state, and only a Halo 2 level's tick does anything"""
-    hud = read("port/linux/game/halo2/h2_hud.c")
+    hud = read("port/common/ark/h2_hud.c")
     for name, bit in (("SHIELD_RECHARGING", 0), ("SHIELD_FALLING", 1), ("SHIELD_LOW", 2), ("SHIELD_EMPTY", 3),
                       ("LOCKING_ON", 8), ("TARGET_LOCKED", 9)):
         assert re.search(r"\bH2_HUD_SOUND_" + name + r" = 1 << " + str(bit) + r",?\n", hud), name
@@ -302,10 +302,10 @@ H2_ANIMATION_SOUNDS = [
     ("source/interface/first_person_weapons.c", "first_person_weapons_update", "first_person_weapon_update", None),
     ("source/game/game.c", "game_tick", "first_person_weapons_update", None),
     # (the events read from the map, the sounds played on the object)
-    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events", "animation_events_read", None),
-    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events", "animation_sounds_play", None),
-    ("port/linux/game/halo2/h2_sound.c", "animation_sounds_play", "object_impulse_sound_new", ["!why"]),
-    ("port/linux/game/halo2/h2_sound.c", "h2_sounds_map_loaded", "animation_events_reset", None),
+    ("port/common/ark/h2_sound.c", "h2_sound_animation_events", "animation_events_read", None),
+    ("port/common/ark/h2_sound.c", "h2_sound_animation_events", "animation_sounds_play", None),
+    ("port/common/ark/h2_sound.c", "animation_sounds_play", "object_impulse_sound_new", ["!why"]),
+    ("port/common/ark/h2_sound.c", "h2_sounds_map_loaded", "animation_events_reset", None),
     # (a device's position animation (#4860): every path that moves its
     # position - its group's motion, a gear's turn, a script's animation -
     # hands the frames crossed to h2_device_animation_events. Its call, not
@@ -320,7 +320,7 @@ H2_ANIMATION_SOUNDS = [
     ("port/linux/game/halo2/h2_scripts.c", "h2_device_animation_events", "h2_sound_animation_events_moved", None),
     ("port/linux/game/halo2/h2_scripts.c", "h2_device_animation_events", "h2_sound_animation_effects_moved", None),
     ("port/linux/game/halo2/h2_scripts.c", "h2_device_animation_events", "animation_effect_play", None),
-    ("port/linux/game/halo2/h2_sound.c", "h2_sound_animation_events_moved", "animation_sounds_play", None),
+    ("port/common/ark/h2_sound.c", "h2_sound_animation_events_moved", "animation_sounds_play", None),
     # (the dual wielder's left weapon (#4861): each frame it leaves, the
     # offhand's events)
     ("port/linux/game/halo2/h2_dual_fp.c", "dual_fp_advance", "h2_sound_animation_events",
@@ -328,10 +328,10 @@ H2_ANIMATION_SOUNDS = [
     ("port/linux/game/halo2/h2_dual_fp.c", "h2_dual_fp_pose", "dual_fp_advance", None),
     # (a vehicle's hatch or canopy (#4861): its "combat:opening" and
     # "combat:closing" as it moves, from the vehicle's update)
-    ("port/linux/game/halo2/h2_vehicle_boost.c", "h2vb_hatch_update", "h2vb_hatch_events", None),
-    ("port/linux/game/halo2/h2_vehicle_boost.c", "h2vb_hatch_events", "h2_sound_source_events",
+    ("port/common/ark/h2_vehicle_boost.c", "h2vb_hatch_update", "h2vb_hatch_events", None),
+    ("port/common/ark/h2_vehicle_boost.c", "h2vb_hatch_events", "h2_sound_source_events",
      ["h2vb.hatches[slot].h2_playing!=NONE"]),
-    ("port/linux/game/halo2/h2_sound.c", "h2_sound_source_events", "animation_sounds_play", None),
+    ("port/common/ark/h2_sound.c", "h2_sound_source_events", "animation_sounds_play", None),
 ]
 
 
@@ -352,15 +352,15 @@ def test_halo2_animation_sources_are_where_the_player_reads_them():
     it back: a biped's in the unused rotation words, a first-person weapon's
     in the unused translation words, both 'h2' and the place in the second
     word; and the first-person hook's kind is the first-person one"""
-    graph = without_comments(read("port/linux/game/titles/h2_animation.c"))
+    graph = without_comments(read("port/common/ark/titles/h2_animation.c"))
     assert re.search(r"write32\(o \+ 0x74, \(unsigned long\)a->h2_jmad\);", graph)
     assert re.search(r"write32\(o \+ 0x78, 0x68320000UL \| \(\(unsigned long\)a->h2_index & 0xFFFF\)\);", graph)
     weapons = without_comments(read("port/linux/game/halo2/h2_weapons.c"))
     assert "offsetof(struct animation, unused_translation)), (unsigned long)a->h2_jmad);" in weapons
     assert "offsetof(struct animation, unused_translation) + 4), 0x68320000UL | ((unsigned long)a->h2_index & 0xFFFF));" in weapons
-    sound = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_sound.c"), "animation_source")))
+    sound = re.sub(r"\s+", "", without_comments(body_of(read("port/common/ark/h2_sound.c"), "animation_source")))
     assert "if(((unsignedlong)words[1]>>16)!=0x6832UL)returnFALSE;" in sound
-    header = read("port/linux/game/halo2/h2_sound.h")
+    header = read("port/common/ark/h2_sound.h")
     assert re.search(r"\bH2_SOUND_ANIMATION_FIRST_PERSON = 1,", header)
     hook = re.sub(r"\s+", "", without_comments(body_of(read("source/interface/first_person_weapons.c"), "first_person_weapon_update")))
     assert "h2_events_animation,h2_events_frame,1,&h2_events_tag)" in hook
@@ -385,14 +385,14 @@ def test_halo2_device_animation_events_cross_both_ways():
     entries not backwards, backwards-only not forwards), its position the
     ratio of its frames less one plus k_animation_epsilon
     (set_frame_ratio_and_advance)"""
-    sound = re.sub(r"\s+", "", without_comments(read("port/linux/game/halo2/h2_sound.c")))
-    crossed = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_sound.c"), "animation_event_crossed")))
+    sound = re.sub(r"\s+", "", without_comments(read("port/common/ark/h2_sound.c")))
+    crossed = re.sub(r"\s+", "", without_comments(body_of(read("port/common/ark/h2_sound.c"), "animation_event_crossed")))
     assert "if(!((real)frame>=lower&&upper>(real)frame))returnFALSE;" in crossed
     assert "(flags&GRAPH_ENTRY_PLAYS_ONLY_FORWARDS)&&frame_a>frame_b" in crossed
     assert "(flags&GRAPH_ENTRY_PLAYS_ONLY_BACKWARDS)&&frame_b>frame_a" in crossed
     assert "reallast_frame=(real)(h2_animation_events.entries[slot].frame_count-1)+0.0001f;" in sound
     # (a unit's and a first-person weapon's frame left: [frame, frame + 1))
-    events = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_sound.c"), "h2_sound_animation_events")))
+    events = re.sub(r"\s+", "", without_comments(body_of(read("port/common/ark/h2_sound.c"), "h2_sound_animation_events")))
     assert "(real)frame_index,(real)frame_index+1.0f,kind,sound_tag);" in events
     # (a gear passing 1 finishes its old turn first: machine_tick)
     device = re.sub(r"\s+", "", without_comments(body_of(read("port/linux/game/halo2/h2_scripts.c"), "h2_device_animation_events")))
@@ -402,7 +402,7 @@ def test_halo2_device_animation_events_cross_both_ways():
 def test_halo2_presence_is_called_each_frame_of_the_menus():
     """Halo 2's presence (the Guide's friends see it) is told from the
     menus' frame"""
-    menu = read("port/linux/game/halo2/h2_menu.c")
+    menu = read("port/common/ark/h2_menu.c")
     callers = [match.start() for match in re.finditer(r"\bh2_menu_presence_update\s*\(\s*\)\s*;", menu)]
     assert callers, "nothing tells Halo 2's presence"
 

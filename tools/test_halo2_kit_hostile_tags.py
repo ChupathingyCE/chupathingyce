@@ -31,9 +31,9 @@ def program(tmp_path_factory):
 	(folder / "cseries.h").write_text("#pragma once\n#include <stdint.h>\ntypedef int boolean;\n"
 		"#define TRUE 1\n#define FALSE 0\n#define NONE (-1)\n")
 	built = folder / "hostile_tags"
-	subprocess.run([compiler(), "-std=c99", "-Wall", "-I", str(folder), "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parent / "titles"),
-		str(ROOT / "tools/tests/h2_ce_hostile_tags_test.c"), str(HALO2.parent / "titles" / "h2_ce_hud.c"),
-		str(HALO2.parent / "titles" / "h2_ce_convert.c"), str(HALO2.parent / "titles" / "h2_ce_map.c"), "-o", str(built)], check=True)
+	subprocess.run([compiler(), "-std=c99", "-Wall", "-I", str(folder), "-I", str(HALO2), "-I", str(HALO2.parent / "halo3"), "-I", str(HALO2.parents[2] / "common" / "ark"), "-I", str(HALO2.parents[2] / "common" / "ark" / "titles"),
+		str(ROOT / "tools/tests/h2_ce_hostile_tags_test.c"), str(HALO2.parents[2] / "common" / "ark" / "titles" / "h2_ce_hud.c"),
+		str(HALO2.parents[2] / "common" / "ark" / "titles" / "h2_ce_convert.c"), str(HALO2.parents[2] / "common" / "ark" / "titles" / "h2_ce_map.c"), "-o", str(built)], check=True)
 	return built
 
 

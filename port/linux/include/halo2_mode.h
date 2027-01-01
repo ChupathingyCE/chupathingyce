@@ -108,7 +108,7 @@ boolean halo2_mode_multiplayer_map(char const *map_name);
 its title's stock maps: an MCC Workshop item's (its package beside it,
 links followed), or one whose file name is no stock map's. A map's identity
 is its package and its file's name, never its header's name or scenario
-path (port/linux/game/titles/mcc_custom_map.h). FALSE outside the modes */
+path (port/common/ark/titles/mcc_custom_map.h). FALSE outside the modes */
 boolean halo2_mode_map_custom(char const *map_name);
 /* the same for the level loaded now: the stock maps' own fixes and looks,
 keyed on their names, are for the stock maps alone */

@@ -557,7 +557,7 @@ static boolean local_parameters_queued_flag = FALSE;
 static short local_model_effect_type = 0;
 static boolean local_sky_flag = FALSE;
 #ifdef HALO_HALO2
-boolean h2_rules_sky_fogged(void);   /* (port/linux/game/halo2/h2_rules.c) */
+boolean h2_rules_sky_fogged(void);   /* (port/common/ark/h2_rules.c) */
 #endif
 static boolean local_planar_fog_flag = FALSE;
 static boolean local_environment_fog_screen_flag = FALSE;

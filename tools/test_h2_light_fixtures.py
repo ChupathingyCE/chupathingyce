@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def objects_gather():
-    text = (HALO2 / "h2_level.c").read_text(encoding="utf-8")
+    text = (HALO2.parents[2] / "common" / "ark" / "h2_level.c").read_text(encoding="utf-8")
     start = text.index("H2_ALIGN static void objects_gather(struct build *build)")
     return text[start:text.index("\n}\n", start) + 3]
 

@@ -1,4 +1,4 @@
-"""Halo 2's co-op sign-in (port/linux/game/halo2/h2_menu.c): the players a
+"""Halo 2's co-op sign-in (port/common/ark/h2_menu.c): the players a
 Cooperative campaign starts with are the controllers that joined on the
 sign-in screen, each on their own controller, in the controllers' order.
 Two play at the least, as the Xbox's co-op, and a controller that joined and
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = (ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
+SOURCE = (ROOT / "port" / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
 
 
 def function(name):

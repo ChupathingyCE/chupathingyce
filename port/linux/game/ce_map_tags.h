@@ -2,7 +2,7 @@
 CE_MAP_TAGS.H
 
 A Custom Edition map's tags for a reader of its own (Halo 2 and Halo 3
-modes' kit, port/linux/game/titles/scene_pack_ce.c), read off the game's
+modes' kit, port/common/ark/titles/scene_pack_ce.c), read off the game's
 thread by the game's own checks (ce_map_checks.c, ce_map_check): what the
 check copied into its image of the tag cache - the map's tags, then its
 resource maps' tags copied in after them and relocated, and what Halo PC

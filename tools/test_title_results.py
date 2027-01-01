@@ -1,5 +1,5 @@
 """Tests a Halo 2 or Halo 3 game's full results document
-(port/linux/game/titles/title_results.c, docs/delta/title-results.md)
+(port/common/ark/titles/title_results.c, docs/delta/title-results.md)
 through port/linux/tests/title_results_test.c: JSON that parses, with every
 part the services keep (the game, its variant, teams, machines, each
 player's statistics, medals, weapons and versus, the events with where they
@@ -23,7 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = [ROOT / "port" / "linux" / "tests" / "title_results_test.c",
-           ROOT / "port" / "linux" / "game" / "titles" / "title_results.c"]
+           ROOT / "port" / "common" / "ark" / "titles" / "title_results.c"]
 REGISTRY = ROOT / "docs" / "delta" / "registry.json"
 
 

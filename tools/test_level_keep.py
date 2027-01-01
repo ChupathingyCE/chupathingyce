@@ -1,4 +1,4 @@
-"""A dedicated server's kept levels (port/linux/game/titles/h2_level_keep.c):
+"""A dedicated server's kept levels (port/common/ark/titles/h2_level_keep.c):
 a Halo 2 or Halo 3 server makes each level once and keeps it, in memory and
 in <data>/level-keep. A kept level is used again only when its key is the
 same: the map's files, the builders' versions, the game's own build and the
@@ -15,7 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "port" / "linux" / "game"
-KEEP = GAME / "titles" / "h2_level_keep.c"
+KEEP = GAME.parents[1] / "common" / "ark" / "titles" / "h2_level_keep.c"
 MODE = GAME / "halo2_mode.c"
 
 HARNESS = r"""
@@ -151,7 +151,7 @@ def results(tmp_path_factory):
     work = tmp_path_factory.mktemp("level_keep")
     (work / "harness.c").write_text(HARNESS)
     binary = work / "harness"
-    subprocess.run([compiler, "-std=gnu11", "-w", "-DH2_LEVEL_KEEP_RECORD_ONLY", "-I", str(GAME / "halo2"), "-I", str(GAME / "halo3"), "-I", str(GAME / "titles"),
+    subprocess.run([compiler, "-std=gnu11", "-w", "-DH2_LEVEL_KEEP_RECORD_ONLY", "-I", str(GAME / "halo2"), "-I", str(GAME / "halo3"), "-I", str(GAME.parents[1] / "common" / "ark"), "-I", str(GAME.parents[1] / "common" / "ark" / "titles"),
                     "-I", str(GAME), "-o", str(binary), str(work / "harness.c"),
                     str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c")], check=True)
     out = subprocess.run([str(binary)], capture_output=True, text=True, check=True).stdout
@@ -184,8 +184,8 @@ def test_the_key_has_every_builder_version_and_the_build():
     text = KEEP.read_text()
     assert "/proc/self/exe" in text
     for word in ("shared.map", "single_player_shared.map", "h2kit.pack"):
-        assert word in text or word in (GAME / "halo2" / "h2_level.c").read_text()
-    h2 = (GAME / "halo2" / "h2_level.c").read_text()
+        assert word in text or word in (GAME.parents[1] / "common" / "ark" / "h2_level.c").read_text()
+    h2 = (GAME.parents[1] / "common" / "ark" / "h2_level.c").read_text()
     inputs = h2[h2.index("int h2_level_direct_keep_inputs("):]
     inputs = inputs[:inputs.index("\n}\n")]
     for word in ("H2_LEVEL_BUILDER_VERSION", "H2_WEAPONS_BUILDER_VERSION", "H2_OBJANIM_BUILDER_VERSION",

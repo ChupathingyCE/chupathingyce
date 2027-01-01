@@ -202,8 +202,8 @@ def test_the_browser_sends_messages_answers_by_id():
 
 
 def test_halo2_live_has_messages():
-    menu = (GAME / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
-    inbox = (GAME / "halo2" / "h2_menu_messages.inc").read_text(encoding="utf-8")
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
+    inbox = (GAME.parents[1] / "common" / "ark" / "h2_menu_messages.inc").read_text(encoding="utf-8")
     assert '#include "h2_menu_messages.inc"' in menu
     assert 'if (!strcmp(id, "ark_messages"))' in menu
     assert "h2_menu_messages_live_addition(&f->screens[H2_MENU_SCREEN_LIVE])" in menu

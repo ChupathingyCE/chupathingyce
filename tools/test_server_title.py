@@ -19,7 +19,7 @@ DEDICATED = (ROOT / "port" / "common" / "server" / "host" / "dedicated.c").read_
 P2P = (ROOT / "port" / "linux" / "src" / "p2p.c").read_text(encoding="utf-8")
 MIXER = (ROOT / "port" / "linux" / "src" / "dsound_sdl.c").read_text(encoding="utf-8")
 LIGHTS = (ROOT / "source" / "objects" / "object_lights.c").read_text(encoding="utf-8")
-HUD = (ROOT / "port" / "linux" / "game" / "halo2" / "h2_hud.c").read_text(encoding="utf-8")
+HUD = (ROOT / "port" / "common" / "ark" / "h2_hud.c").read_text(encoding="utf-8")
 QUICKSTART = (ROOT / "server" / "docs" / "quickstart.md").read_text(encoding="utf-8")
 
 
