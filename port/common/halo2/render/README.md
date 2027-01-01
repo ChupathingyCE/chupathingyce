@@ -25,7 +25,7 @@ Kirk's game code is the only source. Each file cites the functions it comes from
 
 - A run draws with `HALO_H2_ENGINE=<map>` and `HALO_H2_ENGINE_FRAMES=<n>`.
 - `HALO_H2_ENGINE_CAMERA=<file>` gives the camera, in the debug camera's file format.
-- The default look gives each material one flat color. `HALO_H2_ENGINE_LOOK=passes` draws the lightmap stage's passes with their own bitmaps and programs, after a depth pass. Until the offscreen stage is drawn, most walls are black.
+- The default look draws the offscreen and lightmap stages' passes, with the materials' own bitmaps and programs (no lightmaps yet). `HALO_H2_ENGINE_LOOK=flat` gives each material one flat color.
 
 ## What isn't done yet
 

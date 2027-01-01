@@ -61,6 +61,11 @@ void rasterizer_halo2_frame_end(void);
 /* K view_compute_projection_matrices with render_view_set_constants: the
 view's viewport and its 12 rows of constants */
 void rasterizer_halo2_view_begin(struct rasterizer_halo2_camera const *camera);
+/* K the offscreen mode's target: drawn into between begin and end, then
+read by later passes (K _engine_texture_offscreen) */
+boolean rasterizer_halo2_offscreen_begin(void);
+void rasterizer_halo2_offscreen_end(void);
+struct D3DBaseTexture *rasterizer_halo2_offscreen_texture(void);
 /* K vertex_compression_set_constants (@retail 0x1cdd0), bounds NULL for none */
 void rasterizer_halo2_compression_set(real const *bounds, long flags);
 

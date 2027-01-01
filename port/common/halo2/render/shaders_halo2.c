@@ -93,6 +93,8 @@ static struct
 	buffer and its offset; our SetStreamSource takes a header whose data is
 	the first vertex) */
 	D3DVertexBuffer streams[VERTEX_STREAMS_HALO2_MAXIMUM];
+	/* what each engine texture binds this frame */
+	struct D3DBaseTexture *engine_textures[NUMBER_OF_ENGINE_TEXTURES_HALO2];
 } shaders_halo2_globals;
 
 /* ---------- private code */
@@ -720,7 +722,22 @@ boolean shaders_halo2_pass_apply(
 		if (!binding || binding->stage >= 4 || binding->texture == SHADER_BINDING_HALO2_NO_TEXTURE ||
 			(signed char)binding->texture < 0 || binding->texture >= 8)
 		{
-			if (binding && (shaders_halo2_debug() & 8))
+			/* K texture_stage_set_engine_source (the ones bound so far) */
+			if (binding && binding->stage < 4 && binding->engine_texture < NUMBER_OF_ENGINE_TEXTURES_HALO2 &&
+				shaders_halo2_globals.engine_textures[binding->engine_texture])
+			{
+				boolean target = binding->engine_texture == _engine_texture_halo2_offscreen ||
+					binding->engine_texture == _engine_texture_halo2_offscreen_with_size;
+
+				D3DDevice_SetTexture((DWORD)binding->stage, shaders_halo2_globals.engine_textures[binding->engine_texture]);
+				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MINFILTER, target ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MAGFILTER, target ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MIPFILTER, target ? D3DTEXF_NONE : D3DTEXF_LINEAR);
+				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSU, target ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSV, target ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
+				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
+			}
+			else if (binding && (shaders_halo2_debug() & 8))
 				shaders_halo2_refused("shader %08lx pass %08lx: stage %d engine texture %d", (unsigned long)shader_tag_index,
 					(unsigned long)pass->pass_tag, (int)binding->stage, (int)binding->engine_texture);
 			continue;
@@ -763,6 +780,14 @@ void shaders_halo2_statistics(
 {
 	*programs = shaders_halo2_globals.programs_made;
 	*failures = shaders_halo2_globals.failures;
+}
+
+void shaders_halo2_engine_texture_set(
+	long engine_texture,
+	struct D3DBaseTexture *texture)
+{
+	if (engine_texture >= 0 && engine_texture < NUMBER_OF_ENGINE_TEXTURES_HALO2)
+		shaders_halo2_globals.engine_textures[engine_texture] = texture;
 }
 
 void shaders_halo2_dispose(

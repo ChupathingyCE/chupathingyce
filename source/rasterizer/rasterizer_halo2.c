@@ -50,6 +50,12 @@ static struct
 {
 	boolean initialized;
 	boolean device_ours;
+	/* K _render_target_offscreen: the screen's size, linear as the Xbox's
+	targets are */
+	D3DTexture *offscreen_texture;
+	D3DSurface *offscreen_surface;
+	D3DSurface *saved_target;
+	D3DSurface *saved_depth;
 } rasterizer_halo2_globals;
 
 /* ---------- private code */
@@ -116,6 +122,12 @@ boolean rasterizer_halo2_initialize(
 void rasterizer_halo2_dispose(
 	void)
 {
+	if (rasterizer_halo2_globals.offscreen_surface)
+		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.offscreen_surface);
+	if (rasterizer_halo2_globals.offscreen_texture)
+		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.offscreen_texture);
+	rasterizer_halo2_globals.offscreen_surface = NULL;
+	rasterizer_halo2_globals.offscreen_texture = NULL;
 	if (rasterizer_halo2_globals.device_ours && global_d3d_device)
 	{
 		IDirect3DDevice8_Release(global_d3d_device);
@@ -295,6 +307,50 @@ void rasterizer_halo2_compression_set(
 		constants[11] = (bounds[8] + bounds[9]) * 0.5f;
 	}
 	D3DDevice_SetVertexShaderConstant(RASTERIZER_HALO2_CONSTANT_COMPRESSION, constants, 3);
+}
+
+/* K the offscreen mode's target (g_render_mode_pass_table: cleared to
+black, the main depth kept; render_target_create_permanent at the
+screen's size): made on first use */
+boolean rasterizer_halo2_offscreen_begin(
+	void)
+{
+	if (!rasterizer_halo2_globals.offscreen_texture)
+	{
+		long width, height;
+
+		rasterizer_halo2_screen_size(&width, &height);
+		if (D3DDevice_CreateTexture((UINT)width, (UINT)height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_LIN_A8R8G8B8, D3DPOOL_DEFAULT,
+			&rasterizer_halo2_globals.offscreen_texture) < 0 || !rasterizer_halo2_globals.offscreen_texture ||
+			D3DTexture_GetSurfaceLevel(rasterizer_halo2_globals.offscreen_texture, 0,
+				&rasterizer_halo2_globals.offscreen_surface) < 0 || !rasterizer_halo2_globals.offscreen_surface)
+		{
+			return FALSE;
+		}
+	}
+	D3DDevice_GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &rasterizer_halo2_globals.saved_target);
+	D3DDevice_GetDepthStencilSurface(&rasterizer_halo2_globals.saved_depth);
+	D3DDevice_SetRenderTarget(rasterizer_halo2_globals.offscreen_surface, rasterizer_halo2_globals.saved_depth);
+	D3DDevice_Clear(0, NULL, D3DCLEAR_TARGET, 0, 1.0f, 0);
+	return TRUE;
+}
+
+void rasterizer_halo2_offscreen_end(
+	void)
+{
+	D3DDevice_SetRenderTarget(rasterizer_halo2_globals.saved_target, rasterizer_halo2_globals.saved_depth);
+	if (rasterizer_halo2_globals.saved_target)
+		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.saved_target);
+	if (rasterizer_halo2_globals.saved_depth)
+		D3DResource_Release((D3DResource *)rasterizer_halo2_globals.saved_depth);
+	rasterizer_halo2_globals.saved_target = NULL;
+	rasterizer_halo2_globals.saved_depth = NULL;
+}
+
+struct D3DBaseTexture *rasterizer_halo2_offscreen_texture(
+	void)
+{
+	return (struct D3DBaseTexture *)rasterizer_halo2_globals.offscreen_texture;
 }
 
 #endif

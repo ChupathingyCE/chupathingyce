@@ -154,7 +154,11 @@ and the count in the top seven */
 enum engine_texture_halo2
 {
 	_engine_texture_halo2_none = 0,
+	_engine_texture_halo2_globals_0c = 1,
+	_engine_texture_halo2_offscreen = 2,
+	_engine_texture_halo2_offscreen_with_size = 3,
 	_engine_texture_halo2_lightmap = 11,
+	NUMBER_OF_ENGINE_TEXTURES_HALO2 = 28,
 };
 #define SHADER_BINDING_HALO2_NO_TEXTURE 0xFF
 

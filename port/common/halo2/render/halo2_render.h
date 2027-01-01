@@ -58,6 +58,8 @@ boolean shaders_halo2_set_vertex_shader(long vertex_shader_tag, struct geometry_
 boolean shaders_halo2_pixel_program(struct shader_pass_variant_halo2 const *variant, struct _D3DPixelShaderDef *program);
 boolean shaders_halo2_pass_apply(long shader_tag_index, long group, long stage, long pass_index, long variant_index,
 	struct shader_pass_variant_halo2 const **variant);
+/* what an engine texture binds this frame (K texture_stage_set_engine_source) */
+void shaders_halo2_engine_texture_set(long engine_texture, struct D3DBaseTexture *texture);
 void shaders_halo2_flat_program(struct _D3DPixelShaderDef *program, unsigned long argb);
 void shaders_halo2_statistics(long *programs, long *failures);
 void shaders_halo2_dispose(void);
