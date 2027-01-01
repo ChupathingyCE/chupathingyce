@@ -76,6 +76,11 @@ enum
 	_saved_game_type_halo2_territories,
 	SAVED_GAME_TYPE_HALO2_FIRST_VARIANT = _saved_game_type_halo2_slayer,
 	SAVED_GAME_TYPE_HALO2_LAST_VARIANT = _saved_game_type_halo2_territories,
+
+	/* K saved_game_storage.h k_saved_game_builtin_file_count: the most built-ins the cache holds */
+	GAME_VARIANT_HALO2_BUILTIN_LIMIT = 101,
+	/* K game_variant_presets.h k_last_preset_text_index */
+	GAME_VARIANT_HALO2_LAST_PRESET_TEXT_INDEX = 100,
 };
 
 /* ---------- structures */
@@ -193,6 +198,19 @@ long game_variant_halo2_defaults_index(long file_type);
 long game_variant_halo2_file_type_from_variant(struct game_variant_halo2 const *variant);
 /* K teams_enabled */
 int game_variant_halo2_has_teams(struct game_variant_halo2 const *variant);
+/* K ui_game_variant_build_default (@retail 0x1489b5): a saved type's
+defaults with the game variant settings tag's settings for it (settings_tag
+may be NULL) */
+void game_variant_halo2_build_default(struct game_variant_halo2 *variant, long file_type, void const *settings_tag);
+/* K game_variant_settings_add_presets (@retail 0x149f88): the settings
+tag's presets as the built-in variants, each over its type's defaults, the
+valid ones kept (ours: the list starts over at each call) */
+void game_variant_halo2_add_presets(void const *settings_tag);
+/* K saved_game_list_by_type, the built-ins' part: the indices of a saved
+type's built-in variants in the order they were added; the count */
+long game_variant_halo2_builtins_by_type(long file_type, long *indices, long capacity);
+/* K game_variant_load of a built-in file: NULL for an index past the list */
+struct game_variant_halo2 const *game_variant_halo2_builtin_get(long index);
 
 #endif
 

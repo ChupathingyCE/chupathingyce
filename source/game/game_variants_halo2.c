@@ -31,9 +31,60 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stddef.h>
 #include <string.h>
 
+/* ---------- definitions */
+
+/* K s_game_variant_default_setting (game_variant_settings.h): a menu
+value for game_variant_set_setting */
+struct game_variant_default_setting_halo2
+{
+	long setting_index;
+	long value;
+};
+
+/* K s_game_engine_default_settings: the settings over the built-in
+defaults for one saved type */
+struct game_engine_default_settings_halo2
+{
+	byte unknown00[8];
+	struct tag_block_halo2 settings; /* game_variant_default_setting_halo2 */
+	byte unknown10[4];
+};
+
+/* K s_game_variant_preset (game_variant_presets.h) */
+struct game_variant_preset_halo2
+{
+	long name_string; /* in the settings tag's preset string list */
+	long defaults_index; /* K e_variant_defaults */
+	struct tag_block_halo2 settings; /* game_variant_default_setting_halo2 */
+	signed char text_index; /* only 0 to 100 pick a description */
+	byte unknown11[3];
+};
+
+/* K s_game_variant_settings: the ui shared globals' game variant settings
+tag. ui_game_variant_build_default indexes engines by saved type minus one */
+struct game_variant_settings_halo2
+{
+	byte unknown00[0x18];
+	struct tag_block_halo2 categories;
+	byte unknown20[4];
+	long preset_string_list_index;
+	struct tag_block_halo2 presets; /* game_variant_preset_halo2 */
+	struct game_engine_default_settings_halo2 engines[SAVED_GAME_TYPE_HALO2_LAST_VARIANT - SAVED_GAME_TYPE_HALO2_FIRST_VARIANT + 1];
+};
+
 /* ---------- constants */
 
 HALO2_CHECK_SIZE(struct game_variant_halo2, GAME_VARIANT_HALO2_SIZE);
+HALO2_CHECK_SIZE(struct game_variant_default_setting_halo2, 0x8);
+HALO2_CHECK_SIZE(struct game_engine_default_settings_halo2, 0x14);
+HALO2_CHECK_OFFSET(struct game_engine_default_settings_halo2, settings, 0x8);
+HALO2_CHECK_SIZE(struct game_variant_preset_halo2, 0x14);
+HALO2_CHECK_OFFSET(struct game_variant_preset_halo2, text_index, 0x10);
+HALO2_CHECK_OFFSET(struct game_variant_settings_halo2, categories, 0x18);
+HALO2_CHECK_OFFSET(struct game_variant_settings_halo2, preset_string_list_index, 0x24);
+HALO2_CHECK_OFFSET(struct game_variant_settings_halo2, presets, 0x28);
+HALO2_CHECK_OFFSET(struct game_variant_settings_halo2, engines, 0x30);
+HALO2_CHECK_SIZE(struct game_variant_settings_halo2, 0xE4);
 HALO2_CHECK_OFFSET(struct game_variant_halo2, engine_type, 0x44);
 HALO2_CHECK_OFFSET(struct game_variant_halo2, rule_flags, 0x48);
 HALO2_CHECK_OFFSET(struct game_variant_halo2, team_limit, 0xB4);
@@ -659,6 +710,106 @@ int game_variant_halo2_has_teams(
 	struct game_variant_halo2 const *variant)
 {
 	return variant && (variant->rule_flags & GAME_VARIANT_HALO2_TEAMS_FLAG) != 0;
+}
+
+/* K s_saved_game_storage_cache's built-in files, the variants' */
+static struct
+{
+	long count;
+	struct game_variant_halo2 variants[GAME_VARIANT_HALO2_BUILTIN_LIMIT];
+} game_variant_halo2_builtins;
+
+/* K ui_game_variant_build_default (@retail 0x1489b5) */
+void game_variant_halo2_build_default(
+	struct game_variant_halo2 *variant,
+	long file_type,
+	void const *settings_tag)
+{
+	struct game_variant_settings_halo2 const *settings = (struct game_variant_settings_halo2 const *)settings_tag;
+
+	game_variant_halo2_initialize_defaults(variant, game_variant_halo2_defaults_index(file_type));
+	if (settings && file_type >= SAVED_GAME_TYPE_HALO2_FIRST_VARIANT && file_type <= SAVED_GAME_TYPE_HALO2_LAST_VARIANT)
+	{
+		struct game_engine_default_settings_halo2 const *defaults =
+			&settings->engines[file_type - SAVED_GAME_TYPE_HALO2_FIRST_VARIANT];
+		long i;
+
+		for (i = 0; i < defaults->settings.count; i++)
+		{
+			struct game_variant_default_setting_halo2 const *setting =
+				TAG_BLOCK_HALO2_GET(&defaults->settings, i, struct game_variant_default_setting_halo2 const);
+
+			if (setting)
+				game_variant_halo2_set_setting(setting->setting_index, variant, setting->value);
+		}
+	}
+	game_variant_halo2_validate_or_reset(variant);
+}
+
+/* K game_variant_settings_add_presets (@retail 0x149f88) with
+saved_game_add_builtin_variant (@retail 0x217080) */
+void game_variant_halo2_add_presets(
+	void const *settings_tag)
+{
+	struct game_variant_settings_halo2 const *settings = (struct game_variant_settings_halo2 const *)settings_tag;
+	long index;
+
+	game_variant_halo2_builtins.count = 0;
+	if (!settings)
+		return;
+	for (index = 0; index < settings->presets.count; index++)
+	{
+		struct game_variant_preset_halo2 const *preset =
+			TAG_BLOCK_HALO2_GET(&settings->presets, index, struct game_variant_preset_halo2 const);
+		struct game_variant_halo2 variant;
+		unsigned short name[LOCALIZED_TEXT_CAPACITY_HALO2];
+		long setting, i;
+
+		if (!preset || preset->defaults_index < _game_variant_defaults_halo2_slayer ||
+			preset->defaults_index >= GAME_VARIANT_DEFAULTS_HALO2_COUNT)
+			continue;
+		game_variant_halo2_build_default(&variant, game_variant_halo2_file_type(preset->defaults_index), settings);
+		/* the translated name, and a description index the menu can show */
+		name[0] = 0;
+		strings_halo2_copy(settings->preset_string_list_index, preset->name_string, name);
+		for (i = 0; i < GAME_VARIANT_HALO2_NAME_LIMIT && name[i]; i++)
+			variant.name[i] = name[i];
+		variant.name[i] = 0;
+		if (preset->text_index >= 0 && preset->text_index <= GAME_VARIANT_HALO2_LAST_PRESET_TEXT_INDEX)
+			variant.preset_text_index = preset->text_index;
+		for (setting = 0; setting < preset->settings.count; setting++)
+		{
+			struct game_variant_default_setting_halo2 const *value =
+				TAG_BLOCK_HALO2_GET(&preset->settings, setting, struct game_variant_default_setting_halo2 const);
+
+			if (value)
+				game_variant_halo2_set_setting(value->setting_index, &variant, value->value);
+		}
+		if (game_variant_halo2_validate_or_reset(&variant) && game_variant_halo2_builtins.count < GAME_VARIANT_HALO2_BUILTIN_LIMIT)
+			game_variant_halo2_builtins.variants[game_variant_halo2_builtins.count++] = variant;
+	}
+}
+
+/* K saved_game_list_by_type (@retail 0x215900), the built-ins' part */
+long game_variant_halo2_builtins_by_type(
+	long file_type,
+	long *indices,
+	long capacity)
+{
+	long count = 0, i;
+
+	for (i = 0; i < game_variant_halo2_builtins.count && count < capacity; i++)
+	{
+		if (game_variant_halo2_file_type_from_variant(&game_variant_halo2_builtins.variants[i]) == file_type)
+			indices[count++] = i;
+	}
+	return count;
+}
+
+struct game_variant_halo2 const *game_variant_halo2_builtin_get(
+	long index)
+{
+	return index >= 0 && index < game_variant_halo2_builtins.count ? &game_variant_halo2_builtins.variants[index] : NULL;
 }
 
 #endif

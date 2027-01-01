@@ -800,6 +800,82 @@ def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
         assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
 
 
+# The host's Game Setup on controller 0: GAME SETUP (right of START), Change
+# Map, eight rows down to Coagulation and A; GAME SETUP again, Change Rules,
+# Slayer's variants, Team Slayer (the second) and A; then left to START.
+MENU_SETUP_HOST_PRESSES = MENU_PATH_PRESSES + (",390:a,450:right,470:a,520:a," +
+                                               ",".join("%d:down" % frame for frame in range(560, 640, 10)) +
+                                               ",660:a,720:a,770:down,780:a,830:a,880:down,900:a,960:left,980:a")
+
+
+def test_game_setup_changes_the_map_and_the_variant(tmp_path):
+    """The party's leader opens Game Setup from the lobby (Kirk's squad
+    settings in the submenu window), picks Coagulation from the map list and
+    Team Slayer from Slayer's built-in variants (the game variant settings
+    tag's presets). The member's lobby shows each change; both machines
+    launch Coagulation with the teams on, every tick the same."""
+    if not engine.binary().is_file():
+        pytest.skip("no build")
+    if not all((engine.MAPS / name).is_file() for name in ("lockout.map", "mainmenu.map", "coagulation.map")):
+        pytest.skip("no Halo 2 Xbox maps")
+    if not halo1_maps().is_dir():
+        pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
+    base = random.Random(os.getpid() ^ int(time.time()) ^ 61).randrange(20000, 60000, 256)
+    runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
+                            extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_SETUP_HOST_PRESSES, "HALO_H2_ENGINE_MENU_LOG": "650",
+                                   "HALO_H2_NET_WAIT": "60000"})}
+    runs["peer"] = lab_run(tmp_path / "peer", 2, base, "menu", MODES_PEER_TICKS, window=True,
+                           extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_PEER_PRESSES, "HALO_H2_NET_WAIT": "60000"})
+    texts, report = lab_finish(runs, timeout=240)
+    host, peer = texts["host"], texts["peer"]
+    if "nothing to draw with" in host or "nothing to draw with" in peer:
+        pytest.skip("no device for the menus")
+    assert runs["host"][0].returncode == 0, report
+    missing = in_order(host, [
+        "halo2 engine: the lobby's game: Slayer on Ivory Tower",
+        "halo2 engine: game setup opens",
+        "halo2 engine: game setup screen 23 lists 4: 0, 1, 4, 6",
+        "halo2 engine: screen 23 opens in window 2",
+        "halo2 engine: game setup screen 206 lists 11: Lockout, Ascension, Midship, Ivory Tower, Beaver Creek, "
+        "Burial Mounds, Colossus, Zanzibar, Coagulation, Headlong, Waterworks",
+        "halo2 engine: game setup screen 206 focus: Coagulation",
+        "halo2 net: the party's map is 110 (scenarios\\multi\\halo\\coagulation\\coagulation)",
+        "halo2 engine: game setup: map 110 asked for",
+        "halo2 engine: the lobby's game: Slayer on Coagulation",
+        "halo2 engine: game setup screen 207 lists 7: 0, 1, 3, 4, 6, 7, 8",
+        "halo2 engine: game setup screen 208 lists 9: Slayer ",
+        "halo2 engine: game setup screen 208 focus: Team Slayer ",
+        "halo2 net: the party's game type is 2, teams on",
+        "halo2 engine: game setup: variant asked for: Team Slayer ",
+        "halo2 engine: the lobby's game: Team Slayer ",
+        "halo2 engine: lobby start: the countdown asked for",
+        "halo2 net: the game starts at tick 0 with 2 machines",
+        "halo2 engine: the session's map 110, scenarios\\multi\\halo\\coagulation\\coagulation: "
+        "d:\\maps_halo2_xbox\\coagulation.map",
+        "halo2 engine: the session's game type 2, teams on",
+        "halo2 engine: coagulation loaded",
+    ])
+    assert missing is None, "host: %s\n%s" % (missing, report)
+    # the map list at frame 650: Coagulation's picture and description on the screen
+    assert "halo2 engine: menus at frame 650: screen 14, submenu 206" in host, report
+    missing = in_order(peer, [
+        "halo2 net: joined session",
+        "halo2 engine: the lobby's game: Slayer on Ivory Tower",
+        "halo2 engine: the lobby's game: Slayer on Coagulation",
+        "halo2 engine: the lobby's game: Team Slayer ",
+        "halo2 net: session manager start-game -> in-game",
+        "halo2 engine: the session's game type 2, teams on",
+        "halo2 engine: coagulation loaded",
+        "halo2 net: the game ended after tick %d" % (MODES_HOST_TICKS - 1),
+    ])
+    assert missing is None, "peer: %s\n%s" % (missing, report)
+    assert "OUT OF SYNC" not in peer, report
+    hosts, peers = positions(host), positions(peer)
+    assert len(hosts) == MODES_HOST_TICKS and len(peers) == MODES_HOST_TICKS, report
+    for tick in range(MODES_HOST_TICKS):
+        assert peers[tick] == hosts[tick], "tick %d: host %s, peer %s" % (tick, hosts[tick], peers[tick])
+
+
 # The peer joins, leaves from its lobby with B, goes back to its browser and
 # joins again before the host's Start.
 MENU_REJOIN_HOST_PRESSES = MENU_PATH_PRESSES + ",390:a,900:a"

@@ -191,6 +191,10 @@ enum
 	_screen_kind_halo2_main_menu,
 	_screen_kind_halo2_signin,
 	_screen_kind_halo2_squad_browser,
+	_screen_kind_halo2_squad_settings,
+	_screen_kind_halo2_custom_game_maps,
+	_screen_kind_halo2_game_types,
+	_screen_kind_halo2_variants,
 
 	/* K network_session_screens.cpp: the lobby's two buttons */
 	UI_LOBBY_BUTTON_START_HALO2 = 0,
@@ -211,6 +215,7 @@ enum
 	UI_LOBBY_LABEL_GAME_TYPE_HALO2 = 3,
 	UI_LOBBY_LABEL_VARIANT_HALO2 = 4,
 	UI_LOBBY_LABEL_MAP_LINE_HALO2 = 5, /* (ours) the definition's "on" the map */
+	UI_LOBBY_IMAGE_MAP_HALO2 = 2, /* K _lobby_image_map */
 	/* K network_session_screens.cpp _text_variant_name: the variant on the map */
 	UI_TEXT_LOBBY_VARIANT_NAME_HALO2 = 0x0F0001DF,
 	UI_LOBBY_SLOT_COUNT_HALO2 = 16, /* K MAXIMUM_PLAYERS_PER_SESSION */
@@ -226,6 +231,10 @@ enum
 	_screen_halo2_find_party = 0xD,
 	_screen_halo2_lobby = 0xE,
 	_screen_halo2_options_menu = 0x13,
+	_screen_halo2_party_options = 0x17,
+	_screen_halo2_maps_for_squad = 0xCE,
+	_screen_halo2_variant_engines_for_squad = 0xCF,
+	_screen_halo2_variants_for_squad = 0xD0,
 	_screen_halo2_signin = 0x1E,
 	_screen_halo2_xbox_live_menu = 0xBA,
 
@@ -266,6 +275,53 @@ enum
 	UI_PROFILE_MODE_ROW_COUNT_HALO2 = 4,
 	/* (ours) the rows a list lays out at most */
 	UI_LIST_ROW_LIMIT_HALO2 = 16,
+	/* (ours) the most records a screen's list holds past its rows (K's
+	pools: the maps' high water mark, the variants' k_listed_variant_limit) */
+	UI_LIST_RECORD_LIMIT_HALO2 = 128,
+
+	/* K squad_settings_screen.cpp e_squad_setting: what each row changes */
+	_squad_setting_halo2_map = 0,
+	_squad_setting_halo2_game_type = 1,
+	_squad_setting_halo2_level = 2,
+	_squad_setting_halo2_difficulty = 3,
+	_squad_setting_halo2_variant_rules = 4,
+	_squad_setting_halo2_switch_to_campaign = 6,
+	_squad_setting_halo2_switch_to_custom_game = 7,
+	_squad_setting_halo2_switch_to_matchmaking = 8,
+	_squad_setting_halo2_playlist = 9,
+	UI_SQUAD_SETTING_COUNT_HALO2 = 9, /* K k_squad_setting_count */
+	UI_SQUAD_VISIBLE_SETTING_COUNT_HALO2 = 7, /* K k_visible_squad_setting_count */
+	/* K squad_settings_screen.cpp: the screen's texts and picture */
+	UI_SQUAD_LABEL_BUTTONS_HALO2 = 1,
+	UI_SQUAD_LABEL_NAME_HALO2 = 2,
+	UI_SQUAD_LABEL_DESCRIPTION_HALO2 = 3,
+	UI_SQUAD_LABEL_LINE_HALO2 = 4,
+	UI_SQUAD_IMAGE_PICTURE_HALO2 = 4,
+	UI_SQUAD_PICTURE_VARIANT_RULES_HALO2 = 2, /* K _squad_picture_variant_rules */
+	UI_SQUAD_PICTURE_CAMPAIGN_HALO2 = 7, /* K _squad_picture_campaign */
+	UI_TEXT_SQUAD_BUTTONS_NETWORKED_HALO2 = 0x0A0005F8,
+	/* K custom game maps screen: the focused map's picture and description */
+	UI_MAPS_IMAGE_PICTURE_HALO2 = 1,
+	UI_MAPS_LABEL_DESCRIPTION_HALO2 = 2,
+	/* K settings_menu_rows.h: the game type rows' codes (the icons' frames) */
+	_game_type_row_halo2_slayer = 0,
+	_game_type_row_halo2_king_of_the_hill = 1,
+	_game_type_row_halo2_oddball = 3,
+	_game_type_row_halo2_juggernaut = 4,
+	_game_type_row_halo2_capture_the_flag = 6,
+	_game_type_row_halo2_assault = 7,
+	_game_type_row_halo2_territories = 8,
+	UI_GAME_TYPE_ROW_COUNT_HALO2 = 7,
+	/* K variant_selection_screens.cpp: the variant screen's labels and images */
+	UI_VARIANT_LABEL_GAME_TYPE_DESCRIPTION_HALO2 = 2,
+	UI_VARIANT_LABEL_NAME_HALO2 = 3,
+	UI_VARIANT_LABEL_DESCRIPTION_HALO2 = 4,
+	UI_VARIANT_LABEL_GAME_TYPE_NAME_HALO2 = 5,
+	UI_VARIANT_LABEL_BUILTIN_HALO2 = 6,
+	UI_VARIANT_IMAGE_HIDDEN_HALO2 = 2,
+	UI_VARIANT_IMAGE_GAME_TYPE_HALO2 = 4,
+	UI_VARIANT_ROW_ICON_HALO2 = 2,
+	UI_TEXT_NONE_HALO2 = 0x0400021C, /* K settings_menu_rows.h _text_none */
 	/* K e_main_menu_row (main_menu.cpp) and its labels (settings_menu_rows.h, main_menu.cpp) */
 	_main_menu_row_campaign_halo2 = 0,
 	_main_menu_row_xbox_live_halo2,
@@ -417,6 +473,9 @@ struct ui_widget_halo2
 	struct list_definition_halo2 const *list;
 	long datum_index;
 	boolean can_wrap_focus;
+	/* K bitmap_widget_set_bitmap: a bitmap tag in place of the definition's
+	(its first image), NONE for the definition's own */
+	long bitmap_override;
 };
 
 /* K c_ui_screen */
@@ -444,6 +503,12 @@ struct ui_screen_halo2
 	unsigned long lobby_shown_game; /* the game's caption (a sum of its text), for the log */
 	boolean has_requested_search; /* the browser's (K c_network_squad_browser_screen::has_requested_search) */
 	boolean settings_invalid; /* the lobby's (K c_session_lobby_screen::settings_invalid) */
+	/* the list's records in order, for lists with more than their rows (K
+	the list's record pool); none for the others */
+	long records[UI_LIST_RECORD_LIMIT_HALO2];
+	long record_count;
+	long game_type; /* the variant list's (K c_custom_game_profile_screen::game_type, a saved type) */
+	long shown_focus; /* (ours) the focused record last logged */
 };
 
 /* K c_channel_window */
@@ -863,6 +928,7 @@ static struct ui_widget_halo2 *screens_halo2_widget_new(
 		widget->definition_index = NONE;
 		widget->animation_index = NONE;
 		widget->datum_index = NONE;
+		widget->bitmap_override = NONE;
 		widget->animation.opacity = 1.0f;
 		widget->animation.direction = 1;
 		memcpy(widget->color, white, sizeof(white));
@@ -2022,16 +2088,84 @@ static void screens_halo2_row_set_label_text(
 {
 	struct ui_widget_halo2 *text = screens_halo2_find_label(row, label_index);
 
-	if (text)
+	if (text && string)
 		screens_halo2_text_set(&text->text, string);
 }
 
 static boolean screens_halo2_squad_get(
 	long index,
 	struct network_halo2_lobby_squad *squad);
+static struct ui_widget_halo2 *screens_halo2_find_child(
+	struct ui_widget_halo2 *widget,
+	short type,
+	long index);
 
-/* K c_main_menu_list::bind_item_row (@retail 0x2307c8) and
-c_squad_browser_list::bind_item_row (@retail 0x252c6a): each row's labels
+/* K c_squad_setting_list::bind_item_row (@retail 0x2bb74f): the
+setting's name by its code (list_item_set_table_text) */
+static long screens_halo2_squad_setting_text(
+	long setting)
+{
+	static long const texts[UI_SQUAD_SETTING_COUNT_HALO2][2] =
+	{
+		{ _squad_setting_halo2_map, 0x0A0005D3 },
+		{ _squad_setting_halo2_game_type, 0x0E0005D4 },
+		{ _squad_setting_halo2_level, 0x0C0005D5 },
+		{ _squad_setting_halo2_difficulty, 0x110005D6 },
+		{ _squad_setting_halo2_variant_rules, 0x0D00042A },
+		{ _squad_setting_halo2_switch_to_campaign, 0x0E0005DB },
+		{ _squad_setting_halo2_switch_to_custom_game, 0x120005DD },
+		{ _squad_setting_halo2_switch_to_matchmaking, 0x130005DC },
+		{ _squad_setting_halo2_playlist, 0x0D0005D8 },
+	};
+	long i;
+
+	for (i = 0; i < UI_SQUAD_SETTING_COUNT_HALO2; i++)
+	{
+		if (texts[i][0] == setting)
+			return texts[i][1];
+	}
+	return NONE;
+}
+
+/* K c_game_engine_variant_category_list::bind_item_row (@retail
+0x2c5823): the game type's name by the row's code, and (ours, for the
+variant list) the code's saved type */
+static long screens_halo2_game_type_text(
+	long code,
+	long *file_type)
+{
+	static long const texts[UI_GAME_TYPE_ROW_COUNT_HALO2][3] =
+	{
+		{ _game_type_row_halo2_slayer, 0x0600010F, _saved_game_type_halo2_slayer },
+		{ _game_type_row_halo2_king_of_the_hill, 0x04000237, _saved_game_type_halo2_king_of_the_hill },
+		{ _game_type_row_halo2_oddball, 0x07000110, _saved_game_type_halo2_oddball },
+		{ _game_type_row_halo2_juggernaut, 0x0A000113, _saved_game_type_halo2_juggernaut },
+		{ _game_type_row_halo2_capture_the_flag, 0x03000439, _saved_game_type_halo2_capture_the_flag },
+		{ _game_type_row_halo2_assault, 0x0700010E, _saved_game_type_halo2_assault },
+		{ _game_type_row_halo2_territories, 0x0B000115, _saved_game_type_halo2_territories },
+	};
+	long i;
+
+	for (i = 0; i < UI_GAME_TYPE_ROW_COUNT_HALO2; i++)
+	{
+		if (texts[i][0] == code)
+		{
+			if (file_type)
+				*file_type = texts[i][2];
+			return texts[i][1];
+		}
+	}
+	/* K: any other code reads as Territories */
+	if (file_type)
+		*file_type = _saved_game_type_halo2_territories;
+	return NONE;
+}
+
+/* K c_main_menu_list::bind_item_row (@retail 0x2307c8),
+c_squad_browser_list::bind_item_row (@retail 0x252c6a),
+c_squad_setting_list::bind_item_row, c_custom_game_maps_list::bind_item_row
+(@retail 0x2c9ac4), c_game_engine_variant_category_list::bind_item_row and
+c_saved_variant_menu::bind_item_row (@retail 0x2c9ff4): each row's labels
 from its record; (ours) a row without a record shows nothing */
 static void screens_halo2_list_bind_rows(
 	struct ui_screen_halo2 *screen)
@@ -2085,6 +2219,27 @@ static void screens_halo2_list_bind_rows(
 				}
 			}
 			break;
+		case _screen_kind_halo2_squad_settings:
+			screens_halo2_row_set_label_from_screen(row, 0, screens_halo2_squad_setting_text(row->datum_index));
+			break;
+		case _screen_kind_halo2_custom_game_maps:
+			screens_halo2_row_set_label_text(row, 0,
+				levels_halo2_multiplayer_name(levels_halo2_find_multiplayer(row->datum_index)));
+			break;
+		case _screen_kind_halo2_game_types:
+			screens_halo2_row_set_label_from_screen(row, 0, screens_halo2_game_type_text(row->datum_index, NULL));
+			break;
+		case _screen_kind_halo2_variants:
+		{
+			struct game_variant_halo2 const *variant = game_variant_halo2_builtin_get(row->datum_index);
+			struct ui_widget_halo2 *icon = screens_halo2_find_child(row, _ui_widget_halo2_image, UI_VARIANT_ROW_ICON_HALO2);
+
+			if (variant)
+				screens_halo2_row_set_label_text(row, 0, variant->name);
+			if (icon)
+				icon->is_visible = FALSE;
+			break;
+		}
 		}
 	}
 }
@@ -2111,17 +2266,51 @@ static struct ui_widget_halo2 *screens_halo2_row_previous(
 static void screens_halo2_set_focus(
 	struct ui_widget_halo2 *widget);
 
-/* K list_move_selection (@retail 0x24c1c5), over the rows alone (ours:
-no records past the rows, so no scrolling): the next or previous row; a
+/* (ours) a record's place in its screen's list, NONE if it isn't there */
+static long screens_halo2_list_record_position(
+	struct ui_screen_halo2 const *screen,
+	long datum)
+{
+	long i;
+
+	if (datum == NONE)
+		return NONE;
+	for (i = 0; i < screen->record_count; i++)
+	{
+		if (screen->records[i] == datum)
+			return i;
+	}
+	return NONE;
+}
+
+/* K list_assign_initial_records (@retail 0x24c0c4): the rows take the
+records in order, the rows past them none */
+static void screens_halo2_list_assign_initial_records(
+	struct ui_screen_halo2 *screen)
+{
+	struct ui_widget_halo2 *row;
+	long i;
+
+	for (i = 0, row = screen->list ? screen->list->child : NULL; row; row = row->next, i++)
+		row->datum_index = i < screen->record_count ? screen->records[i] : NONE;
+}
+
+/* K list_move_selection (@retail 0x24c1c5): the next or previous row; a
 row without a record blocks the move, and the list's ends wrap when its
-definition lets focus wrap. The rows' focus animations follow (K
-list_notify_focus @retail 0x24c610); (ours) the move's sound waits for the menus' sounds */
+definition lets focus wrap. A list with records past its rows scrolls them
+under the focused row at the rows' ends, and wraps to its first or last
+records. The rows' focus animations follow (K list_notify_focus @retail
+0x24c610). (Ours: a list without records, whose rows are all it has,
+wraps at its last row; the move's sound waits for the menus' sounds; no
+scroll arrows) */
 static void screens_halo2_list_move_selection(
 	struct ui_widget_halo2 *list,
 	struct ui_widget_halo2 *focused,
 	long step)
 {
-	struct ui_widget_halo2 *target = NULL;
+	struct ui_screen_halo2 *screen = list->screen;
+	struct ui_widget_halo2 *target = NULL, *row;
+	boolean records_moved = FALSE;
 
 	if (!focused || focused->parent != list)
 		return;
@@ -2129,8 +2318,38 @@ static void screens_halo2_list_move_selection(
 	{
 		struct ui_widget_halo2 *next = focused->next;
 
-		if (next && next->datum_index != NONE)
-			target = next;
+		if (next)
+		{
+			if (next->datum_index != NONE)
+				target = next;
+			else if (list->can_wrap_focus && list->child && list->child->datum_index != NONE)
+				target = list->child;
+		}
+		else if (screen->record_count > 0)
+		{
+			long position = screens_halo2_list_record_position(screen, focused->datum_index);
+
+			if (position != NONE && position + 1 >= screen->record_count)
+			{
+				if (list->can_wrap_focus && list->child)
+				{
+					target = list->child;
+					screens_halo2_list_assign_initial_records(screen);
+					records_moved = TRUE;
+				}
+			}
+			else if (position != NONE)
+			{
+				/* the records scroll up under the focus */
+				for (row = list->child; row; row = row->next)
+				{
+					long at = screens_halo2_list_record_position(screen, row->datum_index);
+
+					row->datum_index = at != NONE && at + 1 < screen->record_count ? screen->records[at + 1] : NONE;
+				}
+				records_moved = TRUE;
+			}
+		}
 		else if (list->can_wrap_focus && list->child && list->child->datum_index != NONE)
 			target = list->child;
 	}
@@ -2138,12 +2357,47 @@ static void screens_halo2_list_move_selection(
 	{
 		struct ui_widget_halo2 *previous = screens_halo2_row_previous(focused);
 
-		if (previous && previous->datum_index != NONE)
-			target = previous;
-		else if (!previous && list->can_wrap_focus)
+		if (previous)
 		{
-			struct ui_widget_halo2 *row;
+			if (previous->datum_index != NONE)
+				target = previous;
+		}
+		else if (screen->record_count > 0)
+		{
+			long position = screens_halo2_list_record_position(screen, focused->datum_index);
 
+			if (position == 0 && list->can_wrap_focus)
+			{
+				/* the focus on the last filled row, the records filled backward from the last */
+				long filled = 0, datum_position = screen->record_count - 1;
+
+				for (row = list->child; row; row = row->next)
+				{
+					if (row->datum_index != NONE)
+						filled++;
+				}
+				if (filled > 0)
+				{
+					target = screens_halo2_list_row(list, filled - 1);
+					for (row = target; row && datum_position >= 0; row = screens_halo2_row_previous(row))
+						row->datum_index = screen->records[datum_position--];
+					records_moved = TRUE;
+				}
+			}
+			else if (position != NONE && position > 0)
+			{
+				/* the records scroll down under the focus */
+				for (row = list->child; row; row = row->next)
+				{
+					long at = screens_halo2_list_record_position(screen, row->datum_index);
+
+					row->datum_index = at != NONE && at > 0 ? screen->records[at - 1] : NONE;
+				}
+				records_moved = TRUE;
+			}
+		}
+		else if (list->can_wrap_focus)
+		{
 			for (row = list->child; row; row = row->next)
 			{
 				if (row->datum_index != NONE)
@@ -2151,8 +2405,14 @@ static void screens_halo2_list_move_selection(
 			}
 		}
 	}
+	if (records_moved)
+		screens_halo2_list_bind_rows(screen);
 	if (!target || target == focused)
+	{
+		if (records_moved)
+			screens_halo2_start_animation(focused, _widget_animation_halo2_idle);
 		return;
+	}
 	screens_halo2_set_focus(target);
 	screens_halo2_start_animation(focused, _widget_animation_halo2_idle);
 	screens_halo2_start_animation(target, _widget_animation_halo2_idle);
@@ -2218,6 +2478,8 @@ static void screens_halo2_browser_rebuild_items(
 }
 
 static boolean screens_halo2_session_lobby_has_valid_game(void);
+static boolean screens_halo2_session_lobby_get_map(long *campaign_id, long *map_id);
+static void screens_halo2_game_setup_load(struct ui_screen_halo2 *screen);
 
 /* the screen's own load (K c_press_start_screen::load @retail 0x22f1f7,
 c_menu_background_screen::load @retail 0x2b7289, c_screen_with_menu::load,
@@ -2346,6 +2608,12 @@ static void screens_halo2_screen_load(
 			screens_halo2_set_focus(screen->list->child);
 		break;
 	}
+	case _screen_kind_halo2_squad_settings:
+	case _screen_kind_halo2_custom_game_maps:
+	case _screen_kind_halo2_game_types:
+	case _screen_kind_halo2_variants:
+		screens_halo2_game_setup_load(screen);
+		break;
 	case _screen_kind_halo2_signin:
 		/* K c_4way_signin_screen::load (@retail 0x2524f8): one pane, no
 		buttons or list */
@@ -2792,6 +3060,8 @@ static boolean screens_halo2_browser_on_event(
 /* K c_ui_item_list::on_event (@retail 0x24c024): up and down move the
 focus, A and Start choose the focused row (its record to the list's
 handler) */
+static void screens_halo2_game_setup_handle_item(struct ui_screen_halo2 *screen, long datum_index, long controller_index);
+
 static boolean screens_halo2_list_on_event(
 	struct ui_widget_halo2 *row,
 	long button,
@@ -2822,6 +3092,12 @@ static boolean screens_halo2_list_on_event(
 		case _screen_kind_halo2_squad_browser:
 			screens_halo2_browser_handle_item(row->datum_index);
 			break;
+		case _screen_kind_halo2_squad_settings:
+		case _screen_kind_halo2_custom_game_maps:
+		case _screen_kind_halo2_game_types:
+		case _screen_kind_halo2_variants:
+			screens_halo2_game_setup_handle_item(screen, row->datum_index, controller_index);
+			break;
 		}
 		return TRUE;
 	}
@@ -2838,9 +3114,8 @@ static void screens_halo2_lobby_stop_or_restart_countdown(
 
 /* K c_session_lobby_screen::handle_lobby_choice (@retail 0x250fb3): the
 leader's Start asks for the countdown when the party is ready; Settings
-asks to stop it. (Ours: controller 0 is the machine's signed-in player; the
-squad settings screen Settings opens, and the leader's editing mark, are not
-here yet) */
+asks to stop it and opens the squad settings (Game Setup) in the submenu
+window. (Ours: controller 0 is the machine's signed-in player) */
 static void screens_halo2_lobby_handle_choice(
 	long button_index)
 {
@@ -2858,7 +3133,12 @@ static void screens_halo2_lobby_handle_choice(
 		}
 		break;
 	case UI_LOBBY_BUTTON_SETTINGS_HALO2:
+		/* K squad_settings_screen_load in the submenu window. (Ours: no
+		leader's editing mark, session_leader_set_editing, yet) */
 		screens_halo2_lobby_stop_or_restart_countdown();
+		if (screens_halo2_open_screen(_screen_kind_halo2_squad_settings, _screen_halo2_party_options, _ui_window_halo2_submenu,
+			(unsigned short)(1 << 0), FALSE))
+			platform_log("halo2 engine: game setup opens");
 		break;
 	}
 }
@@ -2921,10 +3201,38 @@ static boolean screens_halo2_lobby_on_event(
 			screens_halo2_lobby_back_pressed();
 		return TRUE;
 	}
-	/* the base screen: the focused button */
+	/* the base screen: the focused button (K c_menu_push_button::on_event
+	@retail 0x2540e8): A chooses it, down or right moves the focus to the
+	next sibling that can take it, up or left to the previous, wrapping.
+	(Ours: no navigation block flags, no move sound yet) */
 	if (button == _ui_halo2_button_a && focus && focus->type == _ui_widget_halo2_button)
 	{
 		screens_halo2_lobby_handle_choice(focus->button_index);
+		return TRUE;
+	}
+	if (focus && focus->type == _ui_widget_halo2_button && focus->parent &&
+		(button == _ui_halo2_button_up || button == _ui_halo2_button_down ||
+		button == _ui_halo2_button_left || button == _ui_halo2_button_right))
+	{
+		boolean forward = button == _ui_halo2_button_down || button == _ui_halo2_button_right;
+		struct ui_widget_halo2 *buttons[UI_ITEM_GROUP_LIMIT_HALO2], *child;
+		long count = 0, at = NONE, i;
+
+		for (child = focus->parent->child; child && count < UI_ITEM_GROUP_LIMIT_HALO2; child = child->next)
+		{
+			if (child->type != _ui_widget_halo2_button || !(child->is_visible || child == focus))
+				continue;
+			if (child == focus)
+				at = count;
+			buttons[count++] = child;
+		}
+		if (at != NONE && count > 1)
+		{
+			i = forward ? (at + 1) % count : (at + count - 1) % count;
+			screens_halo2_set_focus(buttons[i]);
+			screens_halo2_start_animation(focus, _widget_animation_halo2_idle);
+			screens_halo2_start_animation(buttons[i], _widget_animation_halo2_idle);
+		}
 		return TRUE;
 	}
 	return button == _ui_halo2_button_start;
@@ -3278,6 +3586,23 @@ static void screens_halo2_lobby_update_variant_info(
 	}
 }
 
+/* K session_lobby_screen_update_map_image (@retail 0x250332), a custom
+game's: the session map's picture; no map or entry leaves it as it is */
+static void screens_halo2_lobby_update_map_image(
+	struct ui_screen_halo2 *screen)
+{
+	struct multiplayer_level_halo2 const *level;
+	struct ui_widget_halo2 *picture;
+	long campaign_id, map_id;
+
+	if (!screens_halo2_session_lobby_get_map(&campaign_id, &map_id) || campaign_id != NONE)
+		return;
+	level = levels_halo2_find_multiplayer(map_id);
+	picture = screens_halo2_find_child(screen->root, _ui_widget_halo2_image, UI_LOBBY_IMAGE_MAP_HALO2);
+	if (level && picture)
+		picture->bitmap_override = level->picture.index;
+}
+
 /* K session_lobby_get_map (@retail 0x19a84e) */
 static boolean screens_halo2_session_lobby_get_map(
 	long *campaign_id,
@@ -3418,8 +3743,395 @@ static void screens_halo2_lobby_update(
 			if (network_halo2_lobby_get_variant(&variant) && variant.engine_type != GAME_ENGINE_HALO2_TYPE_INACTIVE)
 				screens_halo2_lobby_update_variant_info(screen, &variant);
 		}
+		screens_halo2_lobby_update_map_image(screen);
 	}
 	screens_halo2_lobby_update_player_list(screen);
+}
+
+/* ---------- private code: Game Setup (the squad settings, the maps, the
+game types and the variants, in the submenu window) */
+
+/* (ours, for the logs) a line with a text in ASCII */
+static void screens_halo2_log_text(
+	char const *prefix,
+	unsigned short const *text)
+{
+	char line[192];
+	long length = snprintf(line, sizeof(line), "%s", prefix);
+	long c;
+
+	for (c = 0; text && text[c] && length < (long)sizeof(line) - 2; c++)
+		line[length++] = text[c] >= 0x20 && text[c] < 0x7F ? (char)text[c] : '?';
+	line[length] = 0;
+	platform_log("%s", line);
+}
+
+/* K c_label_widget_base::widget_text_set_from_screen on one of the
+screen's own labels */
+static void screens_halo2_screen_label_from_screen(
+	struct ui_screen_halo2 *screen,
+	short label_index,
+	long string_handle)
+{
+	struct ui_widget_halo2 *text = screens_halo2_find_label(screen->root, label_index);
+	unsigned short buffer[UI_TEXT_HALO2_CAPACITY];
+
+	if (!text)
+		return;
+	buffer[0] = 0;
+	if (string_handle && string_handle != NONE)
+		screens_halo2_screen_get_string(screen, string_handle, buffer);
+	screens_halo2_text_set(&text->text, buffer);
+}
+
+static void screens_halo2_screen_label_text(
+	struct ui_screen_halo2 *screen,
+	short label_index,
+	unsigned short const *string)
+{
+	struct ui_widget_halo2 *text = screens_halo2_find_label(screen->root, label_index);
+	static unsigned short const empty[1] = { 0 };
+
+	if (text)
+		screens_halo2_text_set(&text->text, string ? string : empty);
+}
+
+/* K string_get_number_handle (string_id_numbers.cpp): the string id of
+a number from 0 to 100, its digit count in the top byte over 0x30A plus
+the number (the table's rule), NONE past it */
+static long screens_halo2_number_handle(
+	long number)
+{
+	if (number < 0 || number > GAME_VARIANT_HALO2_LAST_PRESET_TEXT_INDEX)
+		return NONE;
+	return ((number < 10 ? 1L : number < 100 ? 2L : 3L) << 24) | (0x30A + number);
+}
+
+/* K c_custom_game_profile_screen::update_tree's game type texts and
+icon frame by saved type (race and headhunter as juggernaut) */
+static void screens_halo2_game_type_info(
+	long file_type,
+	long *name,
+	long *description,
+	long *frame)
+{
+	switch (file_type)
+	{
+	case _saved_game_type_halo2_assault:
+		*name = 0x110001D8, *description = 0x180001CE, *frame = _game_type_row_halo2_assault;
+		break;
+	case _saved_game_type_halo2_capture_the_flag:
+		*name = 0x1A0001D7, *description = 0x210001CD, *frame = _game_type_row_halo2_capture_the_flag;
+		break;
+	case _saved_game_type_halo2_slayer:
+		*name = 0x100001D1, *description = 0x170001C7, *frame = _game_type_row_halo2_slayer;
+		break;
+	case _saved_game_type_halo2_oddball:
+		*name = 0x110001D4, *description = 0x180001CA, *frame = _game_type_row_halo2_oddball;
+		break;
+	case _saved_game_type_halo2_king_of_the_hill:
+		*name = 0x1A0001D2, *description = 0x210001C8, *frame = _game_type_row_halo2_king_of_the_hill;
+		break;
+	case _saved_game_type_halo2_territories:
+		*name = 0x150001D9, *description = 0x1C0001CF, *frame = _game_type_row_halo2_territories;
+		break;
+	default:
+		*name = 0x140001D5, *description = 0x1B0001CB, *frame = _game_type_row_halo2_juggernaut;
+		break;
+	}
+}
+
+/* K c_screen_with_menu::load with each list's records: K
+c_squad_setting_list (@retail 0x2bb4d2, a System Link custom game's four
+settings, seven rows), c_custom_game_maps_list (@retail 0x2c9928),
+c_game_engine_variant_category_list (@retail 0x2c55f8, no online play so
+all seven) and c_saved_variant_menu::fill (@retail 0x2ca0d9); the focus on
+the first row (K fill_and_select_first). Then K c_squad_settings_screen::
+load (@retail 0x2bbb6d): the buttons' help, X for privacy as the lobby is
+networked. (Ours: no saved preferences, so no last map, game type or
+variant to focus; no saved variants, so the built-ins alone; a downloaded
+map needs the campaign finished, which no saved profile has yet, so those
+are left out) */
+static void screens_halo2_game_setup_load(
+	struct ui_screen_halo2 *screen)
+{
+	long row_count = NONE;
+	long i;
+
+	screen->record_count = 0;
+	screen->shown_focus = NONE - 1;
+	switch (screen->kind)
+	{
+	case _screen_kind_halo2_squad_settings:
+		screen->records[screen->record_count++] = _squad_setting_halo2_map;
+		screen->records[screen->record_count++] = _squad_setting_halo2_game_type;
+		screen->records[screen->record_count++] = _squad_setting_halo2_variant_rules;
+		screen->records[screen->record_count++] = _squad_setting_halo2_switch_to_campaign;
+		row_count = UI_SQUAD_VISIBLE_SETTING_COUNT_HALO2;
+		break;
+	case _screen_kind_halo2_custom_game_maps:
+	{
+		long map_ids[UI_LIST_RECORD_LIMIT_HALO2];
+		long count = levels_halo2_build_multiplayer_list(map_ids, UI_LIST_RECORD_LIMIT_HALO2);
+
+		for (i = 0; i < count; i++)
+		{
+			struct multiplayer_level_halo2 const *level = levels_halo2_find_multiplayer(map_ids[i]);
+
+			if (level && !(level->flags & LEVEL_HALO2_IS_DOWNLOADED_FLAG))
+				screen->records[screen->record_count++] = map_ids[i];
+		}
+		break;
+	}
+	case _screen_kind_halo2_game_types:
+	{
+		static long const codes[UI_GAME_TYPE_ROW_COUNT_HALO2] =
+		{
+			_game_type_row_halo2_slayer, _game_type_row_halo2_king_of_the_hill, _game_type_row_halo2_oddball,
+			_game_type_row_halo2_juggernaut, _game_type_row_halo2_capture_the_flag, _game_type_row_halo2_assault,
+			_game_type_row_halo2_territories
+		};
+
+		for (i = 0; i < UI_GAME_TYPE_ROW_COUNT_HALO2; i++)
+			screen->records[screen->record_count++] = codes[i];
+		break;
+	}
+	case _screen_kind_halo2_variants:
+		screen->record_count = game_variant_halo2_builtins_by_type(screen->game_type, screen->records,
+			UI_LIST_RECORD_LIMIT_HALO2);
+		break;
+	}
+	screen->list = screens_halo2_list_new(screen, row_count);
+	if (!screen->list)
+		return;
+	screens_halo2_build(screen, NULL, 0, screen->list);
+	screens_halo2_list_assign_initial_records(screen);
+	screens_halo2_list_bind_rows(screen);
+	if (screen->list->child)
+		screens_halo2_set_focus(screen->list->child);
+	if (screen->kind == _screen_kind_halo2_squad_settings)
+		screens_halo2_screen_label_from_screen(screen, UI_SQUAD_LABEL_BUTTONS_HALO2, UI_TEXT_SQUAD_BUTTONS_NETWORKED_HALO2);
+	/* (ours, for the logs) the records */
+	{
+		char line[512];
+		long length = snprintf(line, sizeof(line), "halo2 engine: game setup screen %ld lists %ld:", screen->screen_id,
+			screen->record_count);
+
+		for (i = 0; i < screen->record_count && length < (long)sizeof(line) - 48; i++)
+		{
+			unsigned short const *name = NULL;
+			long c;
+
+			if (screen->kind == _screen_kind_halo2_custom_game_maps)
+				name = levels_halo2_multiplayer_name(levels_halo2_find_multiplayer(screen->records[i]));
+			else if (screen->kind == _screen_kind_halo2_variants && game_variant_halo2_builtin_get(screen->records[i]))
+				name = game_variant_halo2_builtin_get(screen->records[i])->name;
+			length += snprintf(line + length, sizeof(line) - (size_t)length, "%s ", i ? "," : "");
+			if (name)
+			{
+				for (c = 0; name[c] && length < (long)sizeof(line) - 2; c++)
+					line[length++] = name[c] >= 0x20 && name[c] < 0x7F ? (char)name[c] : '?';
+				line[length] = 0;
+			}
+			else
+				length += snprintf(line + length, sizeof(line) - (size_t)length, "%ld", screen->records[i]);
+		}
+		platform_log("%s", line);
+	}
+}
+
+/* each frame: K c_squad_settings_screen::update_tree (@retail 0x2bbbf6),
+c_custom_game_maps_screen::update_tree (@retail 0x2c9b7c) and
+c_custom_game_profile_screen::update_tree (@retail 0x2cad45) with
+update_variant_info (@retail 0x2caf0f): the focused record's texts and
+picture. (Ours: the game type's icon on the squad settings, a frame of the
+screen's own bitmaps, waits) */
+static void screens_halo2_game_setup_update(
+	struct ui_screen_halo2 *screen)
+{
+	struct ui_widget_halo2 *row = screens_halo2_list_focused_row(screen);
+	long datum = row ? row->datum_index : NONE;
+
+	switch (screen->kind)
+	{
+	case _screen_kind_halo2_squad_settings:
+	{
+		struct ui_widget_halo2 *picture = screens_halo2_find_child(screen->root, _ui_widget_halo2_image,
+			UI_SQUAD_IMAGE_PICTURE_HALO2);
+		long name = 0, description = 0, line = 0, frame = 0;
+		long campaign_id, map_id;
+
+		if (picture)
+			picture->bitmap_override = NONE;
+		switch (datum)
+		{
+		case _squad_setting_halo2_map:
+			name = 0x0F0005E0, description = 0x0B0005EC, line = 0x030005F4;
+			if (picture && screens_halo2_session_lobby_get_map(&campaign_id, &map_id))
+			{
+				struct multiplayer_level_halo2 const *level = levels_halo2_find_multiplayer(map_id);
+
+				if (level && level->picture.index != NONE)
+					picture->bitmap_override = level->picture.index;
+			}
+			break;
+		case _squad_setting_halo2_game_type:
+			name = 0x130005E1, description = 0x0F0005ED, line = 0x0700055D;
+			break;
+		case _squad_setting_halo2_variant_rules:
+			name = 0x120005DF, description = 0x0F0005ED, line = 0x0700055D, frame = UI_SQUAD_PICTURE_VARIANT_RULES_HALO2;
+			break;
+		case _squad_setting_halo2_switch_to_campaign:
+			name = 0x130005E8, description = 0x0E0005DB, frame = UI_SQUAD_PICTURE_CAMPAIGN_HALO2;
+			break;
+		}
+		screens_halo2_screen_label_from_screen(screen, UI_SQUAD_LABEL_NAME_HALO2, name);
+		screens_halo2_screen_label_from_screen(screen, UI_SQUAD_LABEL_DESCRIPTION_HALO2, description);
+		screens_halo2_screen_label_from_screen(screen, UI_SQUAD_LABEL_LINE_HALO2, line);
+		if (picture && picture->bitmap && frame < screens_halo2_bitmap_count(picture->bitmap->bitmap.index))
+			picture->frame_index = (short)frame;
+		break;
+	}
+	case _screen_kind_halo2_custom_game_maps:
+	{
+		struct multiplayer_level_halo2 const *level = levels_halo2_find_multiplayer(datum);
+		struct ui_widget_halo2 *picture = screens_halo2_find_child(screen->root, _ui_widget_halo2_image,
+			UI_MAPS_IMAGE_PICTURE_HALO2);
+
+		if (level)
+		{
+			if (picture)
+				picture->bitmap_override = level->picture.index;
+			screens_halo2_screen_label_text(screen, UI_MAPS_LABEL_DESCRIPTION_HALO2, levels_halo2_multiplayer_description(level));
+		}
+		break;
+	}
+	case _screen_kind_halo2_variants:
+	{
+		struct game_variant_halo2 const *variant = game_variant_halo2_builtin_get(datum);
+		struct ui_widget_halo2 *type_image = screens_halo2_find_child(screen->root, _ui_widget_halo2_image,
+			UI_VARIANT_IMAGE_GAME_TYPE_HALO2);
+		struct ui_widget_halo2 *hidden = screens_halo2_find_child(screen->root, _ui_widget_halo2_image,
+			UI_VARIANT_IMAGE_HIDDEN_HALO2);
+		struct ui_widget_halo2 *builtin = screens_halo2_find_label(screen->root, UI_VARIANT_LABEL_BUILTIN_HALO2);
+		long name, description, frame;
+
+		screens_halo2_game_type_info(screen->game_type, &name, &description, &frame);
+		screens_halo2_screen_label_from_screen(screen, UI_VARIANT_LABEL_GAME_TYPE_DESCRIPTION_HALO2, description);
+		screens_halo2_screen_label_from_screen(screen, UI_VARIANT_LABEL_GAME_TYPE_NAME_HALO2, name);
+		if (type_image)
+		{
+			type_image->is_visible = TRUE;
+			if (type_image->bitmap && frame < screens_halo2_bitmap_count(type_image->bitmap->bitmap.index))
+				type_image->frame_index = (short)frame;
+		}
+		if (variant)
+		{
+			long text = screens_halo2_number_handle(variant->preset_text_index);
+
+			/* the built-ins' mark */
+			if (builtin)
+				builtin->is_visible = TRUE;
+			if (hidden)
+				hidden->is_visible = FALSE;
+			screens_halo2_screen_label_text(screen, UI_VARIANT_LABEL_NAME_HALO2, variant->name);
+			screens_halo2_screen_label_from_screen(screen, UI_VARIANT_LABEL_DESCRIPTION_HALO2,
+				text != NONE ? text : UI_TEXT_NONE_HALO2);
+		}
+		break;
+	}
+	case _screen_kind_halo2_game_types:
+		/* K c_variant_game_engine_type_screen: no update of its own */
+		break;
+	default:
+		return;
+	}
+	/* (ours, for the logs) the focus's moves */
+	if (datum != screen->shown_focus)
+	{
+		char prefix[96];
+		unsigned short const *name = NULL;
+		struct ui_widget_halo2 *label = row ? screens_halo2_find_label(row, 0) : NULL;
+
+		if (label)
+			name = label->text.characters;
+		snprintf(prefix, sizeof(prefix), "halo2 engine: game setup screen %ld focus: ", screen->screen_id);
+		screens_halo2_log_text(prefix, name);
+		screen->shown_focus = datum;
+	}
+}
+
+/* K the lists' handle_item: c_squad_setting_list (@retail 0x2bb801) opens
+the maps (K squad_settings_open_maps @retail 0x2bb8ac) or the game types
+(K squad_settings_open_game_types @retail 0x2bb8df) in the submenu
+window; c_custom_game_maps_list (@retail 0x2c9b17) asks for the map and
+closes; c_game_engine_variant_category_list (@retail 0x2c5897) opens the
+type's variants for the squad (K variant_<type>_screen_load_squad, a
+submenu); c_saved_variant_menu (@retail 0x2ca284) asks for the variant
+and closes. (Ours: the variant rules' pages and the campaign aren't here
+yet) */
+static void screens_halo2_game_setup_handle_item(
+	struct ui_screen_halo2 *screen,
+	long datum_index,
+	long controller_index)
+{
+	unsigned short user_flags = (unsigned short)(1 << controller_index);
+
+	if (datum_index == NONE)
+		return;
+	switch (screen->kind)
+	{
+	case _screen_kind_halo2_squad_settings:
+		switch (datum_index)
+		{
+		case _squad_setting_halo2_map:
+			screens_halo2_open_screen(_screen_kind_halo2_custom_game_maps, _screen_halo2_maps_for_squad,
+				_ui_window_halo2_submenu, user_flags, FALSE);
+			break;
+		case _squad_setting_halo2_game_type:
+			screens_halo2_open_screen(_screen_kind_halo2_game_types, _screen_halo2_variant_engines_for_squad,
+				_ui_window_halo2_submenu, user_flags, FALSE);
+			break;
+		default:
+			platform_log("halo2 engine: game setup: setting %ld is not here yet", datum_index);
+			break;
+		}
+		break;
+	case _screen_kind_halo2_custom_game_maps:
+	{
+		boolean made = screens_halo2_session_lobby_set_map(NONE, datum_index);
+
+		platform_log("halo2 engine: game setup: map %ld %s", datum_index, made ? "asked for" : "refused");
+		if (!(screen->root->animation.kind_flags & (1 << _animation_halo2_closing_bit)))
+			screens_halo2_start_animation(screen->root, _widget_animation_halo2_close);
+		screens_halo2_globals.windows[screen->window].focus = NULL;
+		break;
+	}
+	case _screen_kind_halo2_game_types:
+	{
+		long file_type;
+		struct ui_screen_halo2 *variants;
+
+		screens_halo2_game_type_text(datum_index, &file_type);
+		variants = screens_halo2_open_screen(_screen_kind_halo2_variants, _screen_halo2_variants_for_squad,
+			_ui_window_halo2_submenu, user_flags, FALSE);
+		if (variants)
+			variants->game_type = file_type;
+		break;
+	}
+	case _screen_kind_halo2_variants:
+	{
+		struct game_variant_halo2 const *variant = game_variant_halo2_builtin_get(datum_index);
+		boolean made = variant && screens_halo2_session_lobby_set_variant(variant);
+
+		if (variant)
+			screens_halo2_log_text(made ? "halo2 engine: game setup: variant asked for: " :
+				"halo2 engine: game setup: variant refused: ", variant->name);
+		screens_halo2_start_animation(screen->root, _widget_animation_halo2_close);
+		screens_halo2_globals.windows[screen->window].focus = NULL;
+		break;
+	}
+	}
 }
 
 /* K session_lobby_update_screen (@retail 0x199b08) and
@@ -3490,6 +4202,17 @@ static boolean screens_halo2_widget_on_event(
 			(button == _ui_halo2_button_a || button == _ui_halo2_button_start))
 		{
 			screens_halo2_press_start_handle_start(controller_index);
+			return TRUE;
+		}
+		/* K c_ui_screen::on_event: B or Back goes back (K window_manager_go_back),
+		in the submenu window the screen's close */
+		if (widget->type == _ui_widget_halo2_screen && (button == _ui_halo2_button_b || button == _ui_halo2_button_back) &&
+			(widget->screen->kind == _screen_kind_halo2_squad_settings ||
+			widget->screen->kind == _screen_kind_halo2_custom_game_maps ||
+			widget->screen->kind == _screen_kind_halo2_game_types || widget->screen->kind == _screen_kind_halo2_variants))
+		{
+			platform_log("halo2 engine: game setup: back");
+			screens_halo2_go_back(widget->screen);
 			return TRUE;
 		}
 		if (widget->type == _ui_widget_halo2_screen && (button == _ui_halo2_button_b || button == _ui_halo2_button_back) &&
@@ -3694,16 +4417,19 @@ static void screens_halo2_image_render(
 	struct bitmap_element_halo2 const *element;
 	real source[4], rectangle[4];
 	unsigned long color;
-	long mode;
+	long mode, bitmap_index;
+	short frame_index;
 
-	if (!definition || definition->bitmap.index == NONE ||
-		(definition->flags & FLAG(_bitmap_block_halo2_progress_bar_bit)))
-	{
+	if (!definition || (definition->flags & FLAG(_bitmap_block_halo2_progress_bar_bit)))
 		return;
-	}
-	element = screens_halo2_bitmap_element(definition->bitmap.index, widget->frame_index);
+	/* K bitmap_widget_set_bitmap: a bitmap set in place of the definition's draws its first image */
+	bitmap_index = widget->bitmap_override != NONE ? widget->bitmap_override : definition->bitmap.index;
+	frame_index = widget->bitmap_override != NONE ? 0 : widget->frame_index;
+	if (bitmap_index == NONE)
+		return;
+	element = screens_halo2_bitmap_element(bitmap_index, frame_index);
 	if (!element)
-		element = screens_halo2_bitmap_element(definition->bitmap.index, 0);
+		element = screens_halo2_bitmap_element(bitmap_index, 0);
 	if (!element)
 		return;
 	color = screens_halo2_pack_color(widget->animation.opacity, widget->color);
@@ -3714,9 +4440,9 @@ static void screens_halo2_image_render(
 	/* K: draw mode 1 multiplies, every other mode blends by alpha */
 	mode = definition->draw_mode == 1 ? _interface_blend_halo2_multiply : _interface_blend_halo2_alpha;
 	if (definition->scroll_speed_x == 0.0f && definition->scroll_speed_y == 0.0f)
-		screens_halo2_draw_sprite(definition->bitmap.index, widget->frame_index, element, source, rectangle, color, mode);
+		screens_halo2_draw_sprite(bitmap_index, frame_index, element, source, rectangle, color, mode);
 	else
-		screens_halo2_draw_scrolling_bitmap(definition->bitmap.index, widget->frame_index, element, rectangle,
+		screens_halo2_draw_scrolling_bitmap(bitmap_index, frame_index, element, rectangle,
 			widget->scroll_offset, color, mode);
 }
 
@@ -3970,6 +4696,25 @@ void screens_halo2_map_begin(
 	screens_halo2_globals.opening_fade_start_time = screens_halo2_globals.time_ms;
 	if (screens_halo2_globals.active)
 		screens_halo2_load_menu_background(&screens_halo2_globals.windows[_ui_window_halo2_background]);
+	/* K window_manager_initialize_for_map (@retail 0x14784e) on the main
+	menu: saved_game_initialize_for_menu's built-ins reset, then
+	game_variant_settings_add_presets with the shared globals' settings tag */
+	if (screens_halo2_globals.active && screens_halo2_globals.main_menu)
+	{
+		struct ui_shared_globals_halo2 const *shared = screens_halo2_shared_globals();
+		void const *settings = shared && shared->game_variant_settings.index != NONE ?
+			cache_files_halo2_tag_get(shared->game_variant_settings.group_tag, shared->game_variant_settings.index) : NULL;
+		long type, count = 0;
+
+		game_variant_halo2_add_presets(settings);
+		for (type = SAVED_GAME_TYPE_HALO2_FIRST_VARIANT; type <= SAVED_GAME_TYPE_HALO2_LAST_VARIANT; type++)
+		{
+			long indices[GAME_VARIANT_HALO2_BUILTIN_LIMIT];
+
+			count += game_variant_halo2_builtins_by_type(type, indices, GAME_VARIANT_HALO2_BUILTIN_LIMIT);
+		}
+		platform_log("halo2 engine: %ld built-in variants", count);
+	}
 }
 
 void screens_halo2_map_end(
@@ -4018,6 +4763,9 @@ void screens_halo2_update(
 			screens_halo2_press_start_update(current);
 		else if (current && current->kind == _screen_kind_halo2_squad_browser)
 			screens_halo2_browser_rebuild_items(current);
+		current = screens_halo2_globals.windows[_ui_window_halo2_submenu].current;
+		if (current)
+			screens_halo2_game_setup_update(current);
 	}
 	if (screens_halo2_globals.main_menu)
 		screens_halo2_session_lobby_update_screen();
