@@ -15,6 +15,7 @@ This is a kind-2 area (docs/halo2-engine.md): new in Halo 2, in its own folder. 
 | `globals_definitions_halo2.h` | matg | K/include/main/globals.h |
 | `physics_model_definitions_halo2.h` | phmo | K/include/physics/physics_model_blocks.h, physics_model_body_assembly.h, physlib_components.h, physics_part_tables.h, shape_child_list.h, tag_shape_tree.h, shape_contact_listener.h, physlib_component_constraints.h, K/src/physics/physics_model_shapes.cpp, physics_model_blocks.cpp |
 | `collision_bsp_definitions_halo2.h` | sbsp's collision BSP | K/include/maps/structure_geometry.h, K/include/physics/collision_shape_construction.h, collision_bsp_queries.h, collision_bsp2d.h |
+| `sound_definitions_halo2.h` | snd!, ugh! (the sound globals: pitch ranges, permutations, chunks), lsnd, sncl, sbsp's background sounds and sound environments | K/include/sound/sound_definition_records.h, sound_cache.h, sound_class_definitions.h, looping_sounds.h, sound_playback_lookup.h, sound_animation_data.h, sound_portal_paths.h, K/include/main/globals.h |
 
 Each file cites its Kirk sources and keeps his comments and his size and offset checks. Kirk's game code is the only source. His physics library (`src/physics_library`, `include/physics_library`) is never read: where a shape's inner bytes are only that library's layout, they stay unnamed.
 
@@ -45,6 +46,8 @@ struct weapon_barrel_definition_halo2 *barrel =
 ```sh
 python3 -m pytest tools/test_halo2_definitions.py
 HALO_H2_XBOX_MAPS=~/halo-maps/maps_halo2_xbox python3 -m pytest tools/test_halo2_definitions.py
+# the sound records, with the sound cache reading and decoding every sound:
+HALO_H2_XBOX_MAPS=~/halo-maps/maps_halo2_xbox python3 -m pytest tools/test_halo2_sound.py
 ```
 
 The test compiles this folder, the window reader and the native file layer alone, with small stand-ins for the engine's headers (as `tools/test_halo2_engine_tags.py` does). Compiling it checks every layout. With the maps folder, it loads each of the twelve shipped multiplayer maps. It reads every tag of these groups through `tag_get`, and checks:

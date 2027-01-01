@@ -1036,6 +1036,7 @@ source/cache/cache_files.c                                          decomp      
 source/cache/cache_files_halo2.c                                    halo2/cache       game
 source/cache/cache_files_decompress_windows.c                       decomp            game
 source/cache/cache_files_windows.c                                  decomp            game
+source/cache/page_cache_halo2.c                                     halo2/cache       game
 source/cache/physical_memory_map.c                                  decomp            game
 source/cache/physical_memory_map_halo2.c                            halo2/memory      game
 source/cache/predicted_resources.c                                  decomp            game
@@ -1385,6 +1386,7 @@ source/shell/shell_windows.c                                        decomp      
 source/shell/shell_xbox.c                                           decomp            game
 source/sound/game_sound.c                                           decomp            game
 source/sound/ima_adpcm.c                                            decomp            game
+source/sound/sound_cache_halo2.c                                    halo2/sound       game
 source/sound/sound_classes.c                                        decomp            game
 source/sound/sound_definitions.c                                    decomp            game
 source/sound/sound_dsound_xbox.c                                    decomp            game
@@ -1396,6 +1398,7 @@ source/sound/sound_manager.c                                        decomp      
 source/sound/sound_preferences.c                                    decomp            game
 source/sound/sound_scenery.c                                        decomp            game
 source/sound/sound_scenery_group.c                                  decomp            game
+source/sound/sound_tags_halo2.c                                     halo2/sound       game
 source/structures/cluster_partitions.c                              decomp            game            console-hot-unit
 source/structures/cluster_partitions_halo2.c                        halo2/objects     game
 source/structures/detail_object_definitions.c                       decomp            game
