@@ -47,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapons_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "ai/ai_halo2.h"
+#include "animations/animation_graph_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -631,6 +632,10 @@ boolean main_halo2_map_load(
 		return FALSE;
 	}
 	main_halo2_globals.map_loaded = TRUE;
+	/* K game_memory_stage_callbacks.cpp: the animation cache's memory in the
+	map's stage (K animation_cache_memory_initialize), before the game begins */
+	if (!animation_cache_halo2_initialize_for_new_map(options->game_mode == _main_halo2_game_mode_campaign_level))
+		main_halo2_log("halo2 engine: no room in the map's stage for the animation cache: clips in resources won't read");
 	main_halo2_game_map_begin(options);
 	object_placement_halo2_spawn_map_objects(FALSE);
 	players_halo2_add_from_options();
@@ -664,6 +669,7 @@ void main_halo2_map_unload(
 		main_halo2_structure_change(NONE);
 		main_halo2_game_map_end();
 	}
+	animation_cache_halo2_dispose_from_old_map();
 	if (main_halo2_globals.map_loaded)
 		cache_files_halo2_dispose_map();
 	main_halo2_globals.map_loaded = FALSE;

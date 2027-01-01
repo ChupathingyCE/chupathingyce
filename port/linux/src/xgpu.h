@@ -196,6 +196,11 @@ enum
 	_xgpu_sampler_2d,
 	_xgpu_sampler_3d,
 	_xgpu_sampler_cube,
+	/* Halo 2's depth buffer read as a color texture (d3d8_bgfx.inl's
+	bg_depth_as_color, D3DCOMMON_PORT_DEPTH_AS_COLOR): a sampler2D over the
+	depth, the texel the Xbox's W-buffer bytes (nv2a_psh.c's
+	xgpu_depth_as_color). Halo 1 never binds one */
+	_xgpu_sampler_depth_color,
 };
 
 /* everything a translated pixel shader depends on (nv2a_pixel_key.h) */

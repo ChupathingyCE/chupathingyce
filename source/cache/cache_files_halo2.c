@@ -494,9 +494,16 @@ static struct native_file_map const *cache_file_halo2_dependency(
 	{
 		char path[CACHE_FILE_HALO2_PATH_SIZE];
 		char const *slash = strrchr(cache_file_halo2_globals.path, '\\');
+		char const *host_slash = strrchr(cache_file_halo2_globals.path, '/');
 		struct native_file_map header_map;
 		struct cache_file_halo2_header header;
-		int folder = slash ? (int)(slash - cache_file_halo2_globals.path) + 1 : 0;
+		int folder;
+
+		/* (ours) the map's folder ends at its last separator, the Xbox's or a
+		host path's */
+		if (host_slash && (!slash || host_slash > slash))
+			slash = host_slash;
+		folder = slash ? (int)(slash - cache_file_halo2_globals.path) + 1 : 0;
 
 		cache_file_halo2_globals.dependency_tried[dependency] = TRUE;
 		snprintf(path, sizeof(path), "%.*s%s", folder, cache_file_halo2_globals.path, names[dependency]);

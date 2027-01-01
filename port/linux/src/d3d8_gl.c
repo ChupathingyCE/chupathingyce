@@ -5466,6 +5466,24 @@ void xgpu_opensauce_lightmap_draw(struct opensauce_model_draw const *draw)
 		xgpu_opensauce_lightmap.draw = *draw;
 }
 
+/* (xdk_d3d8.h) Halo 2's depth buffer as a color texture: bgfx only
+(d3d8_bgfx.inl's bg_depth_as_color_begin) */
+#if defined(HALO_BGFX) && defined(HALO_HALO2)
+static BOOL bg_depth_as_color_begin(float near_distance, float far_distance, BOOL sky_stencil);
+#endif
+
+BOOL D3DDevice_PortDepthAsColorBegin(float near_distance, float far_distance, BOOL sky_stencil)
+{
+#if defined(HALO_BGFX) && defined(HALO_HALO2)
+	if (xgpu_bgfx)
+		return bg_depth_as_color_begin(near_distance, far_distance, sky_stencil);
+#endif
+	(void)near_distance;
+	(void)far_distance;
+	(void)sky_stencil;
+	return FALSE;
+}
+
 int xgpu_opensauce_model_supported(void)
 {
 #ifdef HALO_BGFX

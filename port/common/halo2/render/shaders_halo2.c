@@ -109,6 +109,22 @@ static struct
 	struct shader_pass_variant_halo2 const *current_variant;
 } shaders_halo2_globals;
 
+/* (debug) HALO_H2_ENGINE_DEBUG_PASS="<pass tag in hex>" keeps the pass logs
+(debug 4, 8 and 64) to that one pass */
+static boolean shaders_halo2_debug_pass(
+	unsigned long pass_tag)
+{
+	static long focus = -2;
+
+	if (focus == -2)
+	{
+		char const *text = getenv("HALO_H2_ENGINE_DEBUG_PASS");
+
+		focus = text && *text ? (long)strtoul(text, NULL, 16) : NONE;
+	}
+	return focus == NONE || (unsigned long)focus == pass_tag;
+}
+
 /* K shader_state_apply_render_states (@retail 0x18900) */
 static void shaders_halo2_apply_render_states(
 	struct shader_pass_contents_halo2 const *contents,
@@ -125,7 +141,7 @@ static void shaders_halo2_apply_render_states(
 
 		if (state)
 		{
-			if (shaders_halo2_debug() & 4)
+			if ((shaders_halo2_debug() & 4) && shaders_halo2_debug_pass(pass_tag))
 				shaders_halo2_refused("pass %08lx variant %ld: state %d = %08lx", pass_tag, variant_index, (int)state->state,
 					(unsigned long)state->value);
 			D3DDevice_SetRenderStateNotInline((D3DRENDERSTATETYPE)state->state, state->value);
@@ -449,6 +465,49 @@ long shaders_halo2_stage_pass_count(
 		return 0;
 	}
 	return (long)SHADER_RANGE_HALO2_COUNT(*range);
+}
+
+/* K pass_tables_get_stage_mask (render_queue.cpp): the stages a shader's
+detail group draws in (bit n: stage n; 0 without one) */
+unsigned long shaders_halo2_stage_mask(
+	long shader_tag_index,
+	long group)
+{
+	struct material_shader_halo2 const *shader = tag_get(SHADER_TAG_HALO2, shader_tag_index);
+	struct material_shader_data_halo2 const *data;
+	struct material_shader_template_halo2 const *template_definition;
+	struct shader_pass_tables_halo2 const *tables;
+	struct shader_stage_group_halo2 const *stage_group;
+
+	if (!shader || !(data = tag_block_halo2_element((struct tag_block_halo2 const *)&shader->data_count, 0,
+		(long)sizeof(struct material_shader_data_halo2))) ||
+		!(template_definition = tag_get(TEMPLATE_TAG_HALO2, data->template_index)) ||
+		!(tables = tag_block_halo2_element((struct tag_block_halo2 const *)&template_definition->tables_count, 0,
+			(long)sizeof(struct shader_pass_tables_halo2))) ||
+		!(stage_group = TAG_BLOCK_HALO2_GET(&tables->groups, group, struct shader_stage_group_halo2)))
+	{
+		return 0;
+	}
+	return stage_group->stage_mask;
+}
+
+/* K render_sort_type_from_flags (render_sort_type.cpp @retail 0x40e10):
+a material's type in the transparent queue, from its two lowest flags (0
+with both, 1 the compound one only, 2 the second only, 3 neither; lower
+types draw first) */
+long shaders_halo2_sort_type(
+	long shader_tag_index)
+{
+	struct material_shader_halo2 const *shader = tag_get(SHADER_TAG_HALO2, shader_tag_index);
+	boolean is_compound = shader && (shader->flags & MATERIAL_SHADER_HALO2_IS_COMPOUND_FLAG) != 0;
+	boolean has_second_sort_flag = shader && (shader->flags & MATERIAL_SHADER_HALO2_SECOND_SORT_FLAG) != 0;
+	long result = 3;
+
+	if (is_compound)
+		result = has_second_sort_flag ? 0 : 1;
+	else if (has_second_sort_flag)
+		result = 2;
+	return result;
 }
 
 /* K geometry_part_set_vertex_shader (@retail 0x1caa0) with
@@ -1434,7 +1493,8 @@ boolean shaders_halo2_pass_apply(
 		program.PSFinalCombinerInputsABCD = 12;
 		program.PSFinalCombinerInputsEFG = 0x20 << 8;
 	}
-	if ((shaders_halo2_debug() & 64) && shaders_halo2_first_sight(pass->pass_tag ^ (variant_index << 24)))
+	if ((shaders_halo2_debug() & 64) && shaders_halo2_debug_pass((unsigned long)pass->pass_tag) &&
+		shaders_halo2_first_sight(pass->pass_tag ^ (variant_index << 24)))
 	{
 		long t;
 		shaders_halo2_refused("pass %08lx variant %ld: modes %08lx count %08lx final %08lx %08lx c %08lx %08lx",
@@ -1538,7 +1598,7 @@ boolean shaders_halo2_pass_apply(
 				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSV, target ? D3DTADDRESS_CLAMP : D3DTADDRESS_WRAP);
 				D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSW, D3DTADDRESS_WRAP);
 			}
-			if (binding && (shaders_halo2_debug() & 8) && shaders_halo2_first_sight(pass->pass_tag ^ ((unsigned long)variant_index << 24) ^
+			if (binding && (shaders_halo2_debug() & 8) && shaders_halo2_debug_pass((unsigned long)pass->pass_tag) && shaders_halo2_first_sight(pass->pass_tag ^ ((unsigned long)variant_index << 24) ^
 				((unsigned long)binding->stage << 28) ^ 0x800000UL))
 				shaders_halo2_refused("pass %08lx variant %ld: stage %d engine texture %d%s", (unsigned long)pass->pass_tag,
 					variant_index, (int)binding->stage, (int)binding->engine_texture,
@@ -1547,8 +1607,8 @@ boolean shaders_halo2_pass_apply(
 			continue;
 		}
 		texture = bitmaps_halo2_texture(slots[binding->texture].bitmap_tag, slots[binding->texture].frame);
-		if ((shaders_halo2_debug() & 8) && shaders_halo2_first_sight(pass->pass_tag ^ ((unsigned long)variant_index << 24) ^
-			((unsigned long)binding->stage << 28)))
+		if ((shaders_halo2_debug() & 8) && shaders_halo2_debug_pass((unsigned long)pass->pass_tag) &&
+			shaders_halo2_first_sight(pass->pass_tag ^ ((unsigned long)variant_index << 24) ^ ((unsigned long)binding->stage << 28)))
 			shaders_halo2_refused("shader %08lx pass %08lx: stage %d slot %d bitmap %08lx #%ld: %s (engine %d flags %d)",
 				(unsigned long)shader_tag_index, (unsigned long)pass->pass_tag, (int)binding->stage, (int)binding->texture,
 				(unsigned long)slots[binding->texture].bitmap_tag, slots[binding->texture].frame, texture ? "texture" : "none",
