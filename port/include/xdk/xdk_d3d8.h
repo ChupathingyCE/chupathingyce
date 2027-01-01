@@ -341,6 +341,11 @@ the viewport's own values, not the reserved c[-38] and c[-37], which Halo
 runs. Halo 1 never calls it */
 void D3DDevice_PortScreenRowsFromViewport(BOOL on);
 
+/* port: how many of the screen's pixels one of the back buffer's is, down
+its height (a point's size in the back buffer's pixels, times this, is its
+size on the screen). Halo 1 never calls it */
+float D3DDevice_PortScreenPixelScale(void);
+
 /* the January build's constant tables below: shared by every unit that
 includes this header (in C++, which gives a const object internal linkage
 by default, they must be declared extern to be shared) */

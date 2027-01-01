@@ -55,6 +55,7 @@ struct render_halo2_frame_statistics
 	long fog_quads; /* the screen quads the fog's screen pass drew (0: none) */
 	long transparent_items; /* the transparent queue's items drawn */
 	long particle_locations; /* the particles' locations queued */
+	long weather_particles; /* the weather's particles drawn */
 	long objects;
 	long objects_drawn;
 	long object_parts;

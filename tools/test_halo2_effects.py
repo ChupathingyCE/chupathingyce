@@ -337,3 +337,28 @@ def test_smg_fire_particles_drawn(tmp_path):
     assert missing == 0 and models == 0, frames
     output = drawn_run(tmp_path / "off", dict(base, HALO_H2_ENGINE_PARTICLES="0"))
     assert all(int(groups[0]) == 0 and int(groups[2]) == 0 for groups in SPRITES.findall(output)), output[-2000:]
+
+
+WEATHER = re.compile(r"halo2 engine: weather: (\d+) seen, (\d+) volumes drawn \((\d+) not read\), (\d+) particles")
+
+
+def test_lockout_weather_drawn(tmp_path):
+    # (the render: K weather_update_and_render, the structure's weather for
+    # the clusters the view sees, its particles moved and drawn,
+    # port/common/halo2/render/weather_halo2.c; the headless frames' time
+    # stands still, so HALO_H2_ENGINE_WEATHER_SECONDS moves it a tick a frame)
+    if not (engine.MAPS / "lockout.map").exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("-8.992137 1.025707 -9.580014 0.695921 0.718118 0.0 0.0 0.0 1.0 1.22173\n")
+    base = {"HALO_H2_ENGINE_FRAMES": "4", "HALO_H2_ENGINE_CAMERA": str(camera), "HALO_H2_ENGINE_DEBUG": "16384",
+            "HALO_H2_ENGINE_WEATHER_SECONDS": "0.0333333"}
+    result = engine.run(tmp_path / "on", "lockout", 2, base)
+    output = result.stdout + result.stderr
+    frames = [tuple(map(int, groups)) for groups in WEATHER.findall(output)]
+    assert len(frames) == 4, output[-3000:]
+    seen, drawn, missing, particles = frames[-1]
+    # (Lockout's snow: one weather, one volume of 1024 particles)
+    assert seen == 1 and drawn == 1 and missing == 0 and 900 < particles <= 1024, frames
+    result = engine.run(tmp_path / "off", "lockout", 2, dict(base, HALO_H2_ENGINE_WEATHER="0"))
+    assert all(int(groups[3]) == 0 for groups in WEATHER.findall(result.stdout + result.stderr))

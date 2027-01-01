@@ -314,6 +314,24 @@ transparent queue (the count queued) */
 long particle_render_halo2_queue_for_view(void);
 struct particle_render_halo2_statistics const *particle_render_halo2_statistics(void);
 void particle_render_halo2_dispose(void);
+/* ---------- prototypes/WEATHER_HALO2.C */
+
+struct weather_halo2_statistics
+{
+	long weathers; /* seen this view */
+	long volumes_drawn;
+	long volumes_missing; /* their block not read, or no program */
+	long particles;
+	long fog_banks_skipped; /* (ours: not drawn yet) */
+};
+
+/* K weather_update_and_render: the weathers of the clusters the view sees,
+moved on and drawn (time: the frame's, in seconds) */
+void weather_halo2_update_and_render(struct rasterizer_halo2_camera const *view,
+	struct visibility_halo2_result const *visibility, real time);
+struct weather_halo2_statistics const *weather_halo2_statistics(void);
+void weather_halo2_dispose(void);
+
 /* ---------- prototypes/OBJECT_LIGHTING_HALO2.C */
 
 /* K object_lighting_for_drawing: the light the object is drawn with,

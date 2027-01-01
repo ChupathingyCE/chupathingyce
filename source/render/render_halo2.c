@@ -167,6 +167,7 @@ void render_halo2_map_end(
 	visibility_halo2_dispose();
 	fog_halo2_dispose();
 	particle_render_halo2_dispose();
+	weather_halo2_dispose();
 	fullscreen_halo2_dispose();
 	rasterizer_halo2_dispose();
 	render_halo2_globals.map_begun = FALSE;
@@ -417,6 +418,13 @@ void render_halo2_frame(
 			transparent_queue_draw; HALO_H2_ENGINE_TRANSPARENT_QUEUE=0 draws
 			its parts in the mode, in the regular order, to compare) */
 			transparent_queue_halo2_begin(view.position, shaders_halo2_camera_forward_get());
+			/* K render_view_passes: the weather before the transparent mode
+			(HALO_H2_ENGINE_WEATHER=0 leaves it out, to compare) */
+			if (render_halo2_stage_enabled("HALO_H2_ENGINE_WEATHER"))
+			{
+				weather_halo2_update_and_render(&view, visibility_halo2_camera_result(), render_halo2_globals.time);
+				statistics->weather_particles = weather_halo2_statistics()->particles;
+			}
 			if (render_halo2_stage_enabled("HALO_H2_ENGINE_TRANSPARENT"))
 				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_transparent, &later);
 			statistics->transparent_parts = later.parts_drawn;
@@ -441,6 +449,10 @@ void render_halo2_frame(
 					"and %ld other stages not drawn", statistics->particle_locations, particle_render_halo2_statistics()->locations_drawn,
 					particle_render_halo2_statistics()->sprites, particle_render_halo2_statistics()->passes_missing,
 					particle_render_halo2_statistics()->models_skipped, particle_render_halo2_statistics()->material_skipped);
+				platform_log("halo2 engine: weather: %ld seen, %ld volumes drawn (%ld not read), %ld particles, %ld fog banks not drawn",
+					weather_halo2_statistics()->weathers, weather_halo2_statistics()->volumes_drawn,
+					weather_halo2_statistics()->volumes_missing, weather_halo2_statistics()->particles,
+					weather_halo2_statistics()->fog_banks_skipped);
 			}
 		}
 		/* K frame_apply_parameters' gamma, and screen_effects_draw's bloom */
