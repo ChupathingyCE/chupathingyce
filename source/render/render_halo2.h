@@ -35,6 +35,10 @@ struct render_halo2_frame_statistics
 	long triangles;
 	long passes_found;
 	long passes_missing;
+	long passes_textured;
+	long bitmap_reads;
+	long bitmap_bytes;
+	long bitmap_failures;
 	long programs;
 	long program_failures;
 	long geometry_reads;

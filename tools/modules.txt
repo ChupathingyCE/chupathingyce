@@ -174,6 +174,7 @@ port/common/content/host/xiso.c                                     content     
 port/common/halo2/definitions/definitions_halo2.c                   halo2/definitions game
 
 # port/common/halo2/render
+port/common/halo2/render/bitmaps_halo2.c                            halo2/render      game
 port/common/halo2/render/geometry_cache_halo2.c                     halo2/render      game
 port/common/halo2/render/shaders_halo2.c                            halo2/render      game
 port/common/halo2/render/structure_render_halo2.c                   halo2/render      game

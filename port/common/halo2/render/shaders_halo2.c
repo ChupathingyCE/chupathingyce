@@ -44,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void platform_log(char const *format, ...);
@@ -96,6 +97,23 @@ static struct
 
 /* ---------- private code */
 
+/* (ours) HALO_H2_ENGINE_DEBUG's bits, for finding what a pass breaks: 1
+leaves out its render states, 2 its pixel program, 4 logs the first
+passes' states */
+static long shaders_halo2_debug(
+	void)
+{
+	static long value = -1;
+
+	if (value < 0)
+	{
+		char const *text = getenv("HALO_H2_ENGINE_DEBUG");
+
+		value = text && *text ? strtol(text, NULL, 0) : 0;
+	}
+	return value;
+}
+
 /* (ours) the first few draws refused, and why, in the log */
 static void shaders_halo2_refused(
 	char const *format,
@@ -105,7 +123,7 @@ static void shaders_halo2_refused(
 	char line[256];
 	va_list arguments;
 
-	if (said >= 8)
+	if (said >= 40)
 		return;
 	said++;
 	va_start(arguments, format);
@@ -495,6 +513,231 @@ boolean shaders_halo2_pixel_program(
 	if (SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range))
 		return FALSE;
 	memcpy(program, variant->pixel_program, sizeof(*program));
+	return TRUE;
+}
+
+/* K: a material's vertex value, four numbers */
+typedef float shader_vertex_value_halo2[4];
+
+/* K s_shader_pass_state's material texture slots (the fixed bitmaps) */
+struct shader_texture_slot_halo2
+{
+	long bitmap_tag;
+	long frame;
+};
+
+/* K shader_pass_apply (@retail 0x16b90), the fixed parts: the variant's
+render states (K shader_state_apply_render_states @retail 0x18900), the
+material's fixed bitmaps into its texture slots (K
+shader_state_load_bitmaps @retail 0x16f60), its fixed vertex values (K
+shader_load_fixed_vertex_values @retail 0x17000) and pixel colors (K
+shader_load_fixed_pixel_colors), the pixel program, then the textures on
+their stages (K shader_load_textures @retail 0x18a90 with
+shader_state_bind_textures @retail 0x1b0a0). Not yet: the inputs (K
+shader_inputs_refresh), animations, the lightmap and other engine
+textures, the sampler states (linear filtering, wrapping, here). FALSE if
+the pass can't be drawn this way (a program built from parts) */
+boolean shaders_halo2_pass_apply(
+	long shader_tag_index,
+	long group,
+	long stage,
+	long pass_index,
+	long variant_index,
+	struct shader_pass_variant_halo2 const **variant_out)
+{
+	struct material_shader_halo2 const *shader = tag_get(SHADER_TAG_HALO2, shader_tag_index);
+	struct material_shader_data_halo2 const *data;
+	struct material_shader_template_halo2 const *template_definition;
+	struct shader_pass_tables_halo2 const *tables;
+	struct shader_stage_group_halo2 const *stage_group;
+	unsigned short const *range;
+	struct shader_pass_entry_halo2 const *pass;
+	struct shader_pass_tag_halo2 const *pass_tag;
+	struct shader_pass_contents_halo2 const *contents;
+	struct shader_pass_variant_halo2 const *variant;
+	struct shader_fixed_value_ranges_halo2 const *fixed;
+	struct shader_texture_slot_halo2 slots[8];
+	D3DPIXELSHADERDEF program;
+	float constants[16][4];
+	unsigned long constants_changed = 0;
+	long index;
+
+	*variant_out = NULL;
+	if (!shader || !(data = tag_block_halo2_element((struct tag_block_halo2 const *)&shader->data_count, 0,
+		(long)sizeof(struct material_shader_data_halo2))) ||
+		!(template_definition = tag_get(TEMPLATE_TAG_HALO2, data->template_index)) ||
+		!(tables = tag_block_halo2_element((struct tag_block_halo2 const *)&template_definition->tables_count, 0,
+			(long)sizeof(struct shader_pass_tables_halo2))) ||
+		!(stage_group = TAG_BLOCK_HALO2_GET(&tables->groups, group, struct shader_stage_group_halo2)) ||
+		!(range = TAG_BLOCK_HALO2_GET(&tables->stage_ranges, SHADER_RANGE_HALO2_FIRST(stage_group->stage_range) + stage,
+			unsigned short)) ||
+		pass_index >= (long)SHADER_RANGE_HALO2_COUNT(*range) ||
+		!(pass = TAG_BLOCK_HALO2_GET(&tables->passes, SHADER_RANGE_HALO2_FIRST(*range) + pass_index,
+			struct shader_pass_entry_halo2)) ||
+		!(pass_tag = tag_get(PASS_TAG_HALO2, pass->pass_tag)) ||
+		!(contents = tag_block_halo2_element((struct tag_block_halo2 const *)&pass_tag->definition_count, 0,
+			(long)sizeof(struct shader_pass_contents_halo2))) ||
+		!(variant = TAG_BLOCK_HALO2_GET(&contents->variants, variant_index, struct shader_pass_variant_halo2)))
+	{
+		return FALSE;
+	}
+	*variant_out = variant;
+	if (SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range))
+		return FALSE;
+	fixed = TAG_BLOCK_HALO2_GET(&tables->variants, SHADER_RANGE_HALO2_FIRST(pass->variant_range) + variant_index,
+		struct shader_fixed_value_ranges_halo2);
+
+	/* the render states */
+	for (index = 0; !(shaders_halo2_debug() & 1) && index < (long)SHADER_RANGE_HALO2_COUNT(variant->render_state_range); index++)
+	{
+		struct shader_render_state_halo2 const *state = TAG_BLOCK_HALO2_GET(&contents->render_states,
+			SHADER_RANGE_HALO2_FIRST(variant->render_state_range) + index, struct shader_render_state_halo2);
+
+		if (state)
+		{
+			if (shaders_halo2_debug() & 4)
+				shaders_halo2_refused("pass %08lx variant %ld: state %d = %08lx", (unsigned long)pass->pass_tag, variant_index,
+					(int)state->state, (unsigned long)state->value);
+			D3DDevice_SetRenderStateNotInline((D3DRENDERSTATETYPE)state->state, state->value);
+		}
+	}
+
+	memcpy(&program, variant->pixel_program, sizeof(program));
+	memset(constants, 0, sizeof(constants));
+	for (index = 0; index < 8; index++)
+	{
+		slots[index].bitmap_tag = NONE;
+		slots[index].frame = 0;
+	}
+	if (fixed)
+	{
+		/* K shader_state_load_bitmaps */
+		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(fixed->texture_range); index++)
+		{
+			struct shader_value_target_halo2 const *target = TAG_BLOCK_HALO2_GET(&tables->fixed_value_targets,
+				SHADER_RANGE_HALO2_FIRST(fixed->texture_range) + index, struct shader_value_target_halo2);
+			struct material_bitmap_halo2 const *bitmap;
+
+			if (!target || (target->destination & 0xFF) >= 8)
+				continue;
+			bitmap = TAG_BLOCK_HALO2_GET(&data->bitmaps, target->source, struct material_bitmap_halo2);
+			if (bitmap && bitmap->bitmap_tag_index != NONE)
+			{
+				slots[target->destination & 0xFF].bitmap_tag = bitmap->bitmap_tag_index;
+				slots[target->destination & 0xFF].frame = bitmap->bitmap_index & 0xFFFF;
+			}
+		}
+		/* K shader_load_fixed_vertex_values: the constants (attributes: K
+		D3DDevice_SetVertexData4f, the same way) */
+		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(fixed->vertex_value_range); index++)
+		{
+			struct shader_value_target_halo2 const *target = TAG_BLOCK_HALO2_GET(&tables->fixed_value_targets,
+				SHADER_RANGE_HALO2_FIRST(fixed->vertex_value_range) + index, struct shader_value_target_halo2);
+			float const *source;
+			float *out;
+			long slot;
+			long component;
+
+			if (!target || !(source = TAG_BLOCK_HALO2_GET(&data->vertex_values, target->source, shader_vertex_value_halo2)))
+				continue;
+			slot = target->destination & SHADER_VERTEX_VALUE_HALO2_INDEX_MASK;
+			component = (target->destination >> SHADER_VERTEX_VALUE_HALO2_COMPONENT_SHIFT) & SHADER_VERTEX_VALUE_HALO2_COMPONENT_MASK;
+			out = constants[slot];
+			switch (component)
+			{
+			case _shader_value_halo2_x: case _shader_value_halo2_scale_u_in_x: out[0] = source[0]; break;
+			case _shader_value_halo2_y: case _shader_value_halo2_scale_u_in_y: out[1] = source[1]; break;
+			case _shader_value_halo2_z: case _shader_value_halo2_scale_u_in_z: out[2] = source[2]; break;
+			case _shader_value_halo2_w: case _shader_value_halo2_scale_u_in_w: out[3] = source[3]; break;
+			case _shader_value_halo2_color: case _shader_value_halo2_scale_uvw: case _shader_value_halo2_offset_uvw:
+				out[0] = source[0]; out[1] = source[1]; out[2] = source[2]; break;
+			case _shader_value_halo2_scale_uv_in_xy: case _shader_value_halo2_offset_uv_in_xy:
+				out[0] = source[0]; out[1] = source[1]; break;
+			case _shader_value_halo2_scale_uv_in_zw: case _shader_value_halo2_offset_uv_in_zw:
+				out[2] = source[2]; out[3] = source[3]; break;
+			case _shader_value_halo2_row_u: case _shader_value_halo2_row_v:
+				out[0] = source[0]; out[1] = source[1]; out[3] = source[3]; break;
+			default:
+				out[0] = source[0]; out[1] = source[1]; out[2] = source[2]; out[3] = source[3]; break;
+			}
+			if ((target->destination >> SHADER_VERTEX_VALUE_HALO2_CONSTANT_BIT) & 1)
+				constants_changed |= 1UL << slot;
+			else
+				D3DDevice_SetVertexData4f((INT)slot, out[0], out[1], out[2], out[3]);
+		}
+		/* K shader_load_fixed_pixel_colors (a whole program) */
+		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(fixed->pixel_color_range); index++)
+		{
+			static unsigned long const masks[8] =
+			{
+				0x00FF0000UL, 0x0000FF00UL, 0x000000FFUL, 0xFF000000UL, 0x00FFFFFFUL, 0x00FF0000UL, 0x0000FF00UL, 0x000000FFUL
+			};
+			struct shader_value_target_halo2 const *target = TAG_BLOCK_HALO2_GET(&tables->fixed_value_targets,
+				SHADER_RANGE_HALO2_FIRST(fixed->pixel_color_range) + index, struct shader_value_target_halo2);
+			unsigned long const *value;
+			unsigned long mask;
+			unsigned long *out;
+
+			if (!target || !(value = TAG_BLOCK_HALO2_GET(&data->colors, target->source, unsigned long)))
+				continue;
+			mask = masks[target->channels & 7];
+			if ((target->destination & SHADER_PIXEL_CONSTANT_HALO2_STAGE_MASK) != SHADER_PIXEL_CONSTANT_HALO2_FINAL_STAGE)
+			{
+				long pixel_stage = (target->destination >> SHADER_PIXEL_CONSTANT_HALO2_STAGE_SHIFT) &
+					SHADER_PIXEL_CONSTANT_HALO2_STAGE_INDEX_MASK;
+
+				if (pixel_stage >= 8)
+					continue;
+				out = (target->destination & SHADER_PIXEL_CONSTANT_HALO2_SECOND_FLAG) ?
+					&program.PSConstant1[pixel_stage] : &program.PSConstant0[pixel_stage];
+			}
+			else
+			{
+				out = (target->destination & SHADER_PIXEL_CONSTANT_HALO2_SECOND_FLAG) ?
+					&program.PSFinalCombinerConstant1 : &program.PSFinalCombinerConstant0;
+			}
+			*out = (*out & ~mask) | (*value & mask);
+		}
+	}
+	for (index = 0; index < 16; index++)
+	{
+		if (constants_changed & (1UL << index))
+			D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_SHADER_PASS + (int)index, constants[index], 1);
+	}
+	if (shaders_halo2_debug() & 2)
+		shaders_halo2_flat_program(&program, 0xFFC08040UL);
+	D3DDevice_SetPixelShaderProgram(&program);
+
+	/* K shader_load_textures with shader_state_bind_textures */
+	for (index = 0; index < 4; index++)
+		D3DDevice_SetTexture((DWORD)index, NULL);
+	for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
+	{
+		struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
+			SHADER_RANGE_HALO2_FIRST(variant->texture_range) + index, struct shader_texture_binding_halo2);
+		struct D3DBaseTexture *texture;
+
+		if (!binding || binding->stage >= 4 || binding->texture == SHADER_BINDING_HALO2_NO_TEXTURE ||
+			(signed char)binding->texture < 0 || binding->texture >= 8)
+		{
+			if (binding && (shaders_halo2_debug() & 8))
+				shaders_halo2_refused("shader %08lx pass %08lx: stage %d engine texture %d", (unsigned long)shader_tag_index,
+					(unsigned long)pass->pass_tag, (int)binding->stage, (int)binding->engine_texture);
+			continue;
+		}
+		texture = bitmaps_halo2_texture(slots[binding->texture].bitmap_tag, slots[binding->texture].frame);
+		if (shaders_halo2_debug() & 8)
+			shaders_halo2_refused("shader %08lx pass %08lx: stage %d slot %d bitmap %08lx #%ld: %s (engine %d flags %d)",
+				(unsigned long)shader_tag_index, (unsigned long)pass->pass_tag, (int)binding->stage, (int)binding->texture,
+				(unsigned long)slots[binding->texture].bitmap_tag, slots[binding->texture].frame, texture ? "texture" : "none",
+				(int)binding->engine_texture, (int)binding->flags);
+		D3DDevice_SetTexture((DWORD)binding->stage, texture);
+		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
+		D3DDevice_SetTextureStageState((DWORD)binding->stage, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
+	}
 	return TRUE;
 }
 

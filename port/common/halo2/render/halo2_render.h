@@ -36,6 +36,14 @@ void geometry_cache_halo2_dispose_from_old_map(void);
 boolean geometry_cache_halo2_block_acquire(struct geometry_block_info_halo2 *block);
 void geometry_cache_halo2_statistics(long *reads, long *bytes_used, long *resets);
 
+/* ---------- prototypes/BITMAPS_HALO2.C */
+
+boolean bitmaps_halo2_initialize_for_new_map(void);
+void bitmaps_halo2_dispose_from_old_map(void);
+/* a bitmap of a bitmap tag as the device's texture (NULL: not yet) */
+struct D3DBaseTexture *bitmaps_halo2_texture(long bitmap_tag_index, long bitmap_index);
+void bitmaps_halo2_statistics(long *reads, long *bytes_used, long *failures);
+
 /* ---------- prototypes/SHADERS_HALO2.C */
 
 long shaders_halo2_vertex_shader_variant(long vertex_kind, long variant_index, long tag_index);
@@ -48,6 +56,8 @@ long shaders_halo2_stage_pass_count(long shader_tag_index, long group, long stag
 boolean shaders_halo2_set_vertex_shader(long vertex_shader_tag, struct geometry_part_summary_halo2 const *info,
 	unsigned short part_type, struct draw_geometry_halo2 const *geometry);
 boolean shaders_halo2_pixel_program(struct shader_pass_variant_halo2 const *variant, struct _D3DPixelShaderDef *program);
+boolean shaders_halo2_pass_apply(long shader_tag_index, long group, long stage, long pass_index, long variant_index,
+	struct shader_pass_variant_halo2 const **variant);
 void shaders_halo2_flat_program(struct _D3DPixelShaderDef *program, unsigned long argb);
 void shaders_halo2_statistics(long *programs, long *failures);
 void shaders_halo2_dispose(void);
@@ -63,6 +73,7 @@ struct structure_render_halo2_statistics
 	long triangles;
 	long passes_found;
 	long passes_missing;
+	long passes_textured;
 };
 
 /* the loaded structure's clusters drawn (the view's constants set) */

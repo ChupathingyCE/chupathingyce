@@ -55,22 +55,26 @@ static boolean structure_render_halo2_flat(
 {
 	char const *value = getenv("HALO_H2_ENGINE_LOOK");
 
-	return !value || !strcmp(value, "flat");
+	/* (the passes' look, HALO_H2_ENGINE_LOOK=passes, needs the offscreen
+	stage's target first: the default stays flat until then) */
+	return !value || strcmp(value, "passes") != 0;
 }
 
 /* ---------- public code */
 
-void structure_render_halo2_draw(
+/* the structure's parts, in one of two passes: depth only (every part's
+depth, for the lightmap stage's passes, which test for an equal depth and
+write none: on the Xbox the offscreen stage lays it, K
+render_lights_shadows_sky.cpp's order of modes; ours until that stage is
+drawn), or the lightmap stage's passes */
+static void structure_render_halo2_parts(
+	struct structure_bsp_render_halo2 const *bsp,
+	boolean depth_only,
+	boolean flat,
 	struct structure_render_halo2_statistics *statistics)
 {
-	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
-	boolean flat = structure_render_halo2_flat();
 	long cluster_index;
 
-	memset(statistics, 0, sizeof(*statistics));
-	if (!bsp)
-		return;
-	statistics->clusters = bsp->clusters.count;
 	for (cluster_index = 0; cluster_index < bsp->clusters.count; cluster_index++)
 	{
 		struct level_cluster_halo2 *cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, cluster_index, struct level_cluster_halo2);
@@ -81,7 +85,8 @@ void structure_render_halo2_draw(
 
 		if (!cluster || !geometry_cache_halo2_block_acquire(&cluster->section.block) || !cluster->section.geometry)
 			continue;
-		statistics->clusters_linked++;
+		if (!depth_only)
+			statistics->clusters_linked++;
 		geometry = xbox_pointer(cluster->section.geometry);
 		if (!geometry->parts || !geometry->indices)
 			continue;
@@ -95,7 +100,8 @@ void structure_render_halo2_draw(
 			D3DPIXELSHADERDEF program;
 			long shader_tag_index = NONE;
 
-			statistics->parts++;
+			if (!depth_only)
+				statistics->parts++;
 			if (part->type == _geometry_part_halo2_not_drawn || part->type == _geometry_part_halo2_not_drawn_without_lightmap ||
 				!part->count || (unsigned long)part->first + part->count > (unsigned long)geometry->index_count)
 			{
@@ -110,8 +116,8 @@ void structure_render_halo2_draw(
 			if (shader_tag_index != NONE)
 			{
 				variant = shaders_halo2_pass_variant(shader_tag_index, 0, _render_mode_halo2_lightmap, 0,
-					part->type == _geometry_part_halo2_without_lightmap ? _lightmap_kind_halo2_none : _lightmap_kind_halo2_bitmap,
-					NULL);
+					part->type == _geometry_part_halo2_without_lightmap || !flat ? _lightmap_kind_halo2_none :
+					_lightmap_kind_halo2_bitmap, NULL);
 				if (!variant)
 				{
 					variant = shaders_halo2_pass_variant(shader_tag_index, 0, _render_mode_halo2_lightmap, 0,
@@ -120,15 +126,32 @@ void structure_render_halo2_draw(
 			}
 			if (!variant || variant->vertex_shader_tag == NONE)
 			{
-				statistics->passes_missing++;
+				if (!depth_only)
+					statistics->passes_missing++;
+				continue;
+			}
+			if (!shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &cluster->section.info, part->type, geometry))
+				continue;
+			if (depth_only)
+			{
+				shaders_halo2_flat_program(&program, 0);
+				D3DDevice_SetPixelShaderProgram(&program);
+				D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLELIST, part->count, indices + part->first);
 				continue;
 			}
 			statistics->passes_found++;
-			if (!shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &cluster->section.info, part->type, geometry))
-				continue;
-			if (flat || !shaders_halo2_pixel_program(variant, &program))
+			/* the textured look: the pass's own program and bitmaps, without
+			the lightmap for now (its variant for no lightmap) */
+			if (flat || !shaders_halo2_pass_apply(shader_tag_index, 0, _render_mode_halo2_lightmap, 0,
+				_lightmap_kind_halo2_none, &variant))
+			{
 				shaders_halo2_flat_program(&program, structure_render_halo2_flat_color(part->material_index));
-			D3DDevice_SetPixelShaderProgram(&program);
+				D3DDevice_SetPixelShaderProgram(&program);
+			}
+			else
+			{
+				statistics->passes_textured++;
+			}
 			/* K render_queue.cpp: a level's parts are lists (only a model's
 			visible entries have strips) */
 			D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLELIST, part->count, indices + part->first);
@@ -136,6 +159,27 @@ void structure_render_halo2_draw(
 			statistics->triangles += part->count / 3;
 		}
 	}
+}
+
+void structure_render_halo2_draw(
+	struct structure_render_halo2_statistics *statistics)
+{
+	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
+	boolean flat = structure_render_halo2_flat();
+
+	memset(statistics, 0, sizeof(*statistics));
+	if (!bsp)
+		return;
+	statistics->clusters = bsp->clusters.count;
+	if (!flat)
+	{
+		D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+		D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+		D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+		structure_render_halo2_parts(bsp, TRUE, flat, statistics);
+		D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
+	}
+	structure_render_halo2_parts(bsp, FALSE, flat, statistics);
 }
 
 #endif

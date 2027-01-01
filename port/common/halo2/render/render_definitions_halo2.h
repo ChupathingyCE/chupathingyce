@@ -639,6 +639,141 @@ struct vertex_shader_tag_halo2
 };
 HALO2_CHECK_SIZE(struct vertex_shader_tag_halo2, 0xC);
 
+
+/* K s_shader_fixed_value_ranges (shader_pass_records.h): a pass variant's
+fixed bitmaps, colors and vertex values, as ranges of the template's
+fixed_value_targets */
+struct shader_fixed_value_ranges_halo2
+{
+	unsigned short texture_range;
+	unsigned short pixel_color_range;
+	unsigned short vertex_value_range;
+};
+HALO2_CHECK_SIZE(struct shader_fixed_value_ranges_halo2, 6);
+
+/* K s_shader_value_target: where a fixed value goes (destination: a
+material texture slot in its low byte, a vertex value's place, or a pixel
+constant's stage), the channels it fills and its source */
+struct shader_value_target_halo2
+{
+	unsigned short destination;
+	unsigned char channels;
+	unsigned char source;
+};
+HALO2_CHECK_SIZE(struct shader_value_target_halo2, 4);
+
+enum
+{
+	/* K shader_pass_records.h: a vertex value's destination */
+	SHADER_VERTEX_VALUE_HALO2_INDEX_MASK = 15,
+	SHADER_VERTEX_VALUE_HALO2_CONSTANT_BIT = 4,
+	SHADER_VERTEX_VALUE_HALO2_COMPONENT_SHIFT = 5,
+	SHADER_VERTEX_VALUE_HALO2_COMPONENT_MASK = 31,
+	/* a pixel constant's */
+	SHADER_PIXEL_CONSTANT_HALO2_STAGE_SHIFT = 6,
+	SHADER_PIXEL_CONSTANT_HALO2_STAGE_INDEX_MASK = 15,
+	SHADER_PIXEL_CONSTANT_HALO2_STAGE_MASK = 0x3C0,
+	SHADER_PIXEL_CONSTANT_HALO2_FINAL_STAGE = 0x200,
+	SHADER_PIXEL_CONSTANT_HALO2_SECOND_FLAG = 0x400,
+	/* K vertex_inputs.h: the pass's vertex constants, the four stages'
+	texture transforms first */
+	VERTEX_CONSTANT_HALO2_SHADER_PASS = -78,
+};
+
+/* K e_shader_value_component (shader_pass_records.h) */
+enum
+{
+	_shader_value_halo2_x,
+	_shader_value_halo2_y,
+	_shader_value_halo2_z,
+	_shader_value_halo2_w,
+	_shader_value_halo2_color,
+	_shader_value_halo2_scale_uv_in_xy,
+	_shader_value_halo2_scale_uv_in_zw,
+	_shader_value_halo2_offset_uv_in_xy,
+	_shader_value_halo2_offset_uv_in_zw,
+	_shader_value_halo2_scale_uvw,
+	_shader_value_halo2_offset_uvw,
+	_shader_value_halo2_scale_and_offset_uv,
+	_shader_value_halo2_row_u,
+	_shader_value_halo2_row_v,
+	_shader_value_halo2_volume_row_u,
+	_shader_value_halo2_volume_row_v,
+	_shader_value_halo2_volume_row_w,
+	_shader_value_halo2_scale_u_in_x,
+	_shader_value_halo2_scale_u_in_y,
+	_shader_value_halo2_scale_u_in_z,
+	_shader_value_halo2_scale_u_in_w,
+};
+
+/* K s_bitmap_element (bitmap_sequences.h): one bitmap of a bitmap tag, its
+pixels in the map at up to three sizes, and the header the cache builds */
+struct bitmap_element_halo2
+{
+	tag signature;
+	short width;
+	short height;
+	char depth;
+	unsigned char more_flags;
+	short type;
+	short format;
+	unsigned short flags;
+	short registration_point[2];
+	short mipmap_count;
+	unsigned char level_bias;
+	unsigned char cache_format;
+	unsigned char unknown18[4];
+	long data_locations[3];
+	long block_indices[3];
+	long level_sizes[3];
+	unsigned long level_addresses[4];
+	XPTR(void) texture;
+	XPTR(void) base_address;
+	real minimum_scale;
+	long hardware_common;
+	unsigned long hardware_data;
+	long hardware_lock;
+	unsigned long hardware_format;
+	unsigned long hardware_size;
+	long last_valid_frame;
+};
+HALO2_CHECK_SIZE(struct bitmap_element_halo2, 0x74);
+HALO2_CHECK_OFFSET(struct bitmap_element_halo2, data_locations, 0x1C);
+HALO2_CHECK_OFFSET(struct bitmap_element_halo2, level_sizes, 0x34);
+HALO2_CHECK_OFFSET(struct bitmap_element_halo2, texture, 0x50);
+HALO2_CHECK_OFFSET(struct bitmap_element_halo2, last_valid_frame, 0x70);
+
+/* K s_bitmap_tag: a bitmap tag (bitm) */
+struct bitmap_tag_halo2
+{
+	short kind;
+	unsigned char unknown02[0x38 - 2];
+	short sprite_border;
+	unsigned char unknown3a[2];
+	struct tag_block_halo2 sequences;
+	struct tag_block_halo2 bitmaps; /* bitmap_element_halo2 */
+};
+HALO2_CHECK_SIZE(struct bitmap_tag_halo2, 0x4C);
+HALO2_CHECK_OFFSET(struct bitmap_tag_halo2, bitmaps, 0x44);
+
+enum
+{
+	/* K bitmap_sequences.h: a bitmap's flags */
+	BITMAP_HALO2_LINEAR_FLAG = 0x10,
+	BITMAP_HALO2_HAS_OWN_COLOR_FORMAT_FLAG = 0x20,
+	BITMAP_HALO2_IS_CACHED_FLAG = 0x200,
+	/* K e_bitmap_type */
+	_bitmap_type_halo2_2d = 0,
+	_bitmap_type_halo2_volume = 1,
+	_bitmap_type_halo2_cube_map = 2,
+	/* K e_bitmap_format, those with names here */
+	_bitmap_format_halo2_color_8 = 10,
+	_bitmap_format_halo2_alpha_8_color_8 = 11,
+	_bitmap_format_halo2_dxt1 = 14,
+	_bitmap_format_halo2_dxt5 = 16,
+	NUMBER_OF_BITMAP_FORMATS_HALO2 = 24,
+};
+
 #endif
 
 #endif

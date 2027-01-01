@@ -80,6 +80,9 @@ boolean render_halo2_map_begin(
 		rasterizer_halo2_dispose();
 		return FALSE;
 	}
+	/* K texture_cache_initialize_for_new_map: the pages left (none: the
+	structure draws untextured) */
+	bitmaps_halo2_initialize_for_new_map();
 	render_halo2_globals.map_begun = TRUE;
 	return TRUE;
 }
@@ -89,6 +92,7 @@ void render_halo2_map_end(
 {
 	if (!render_halo2_globals.map_begun)
 		return;
+	bitmaps_halo2_dispose_from_old_map();
 	geometry_cache_halo2_dispose_from_old_map();
 	shaders_halo2_dispose();
 	rasterizer_halo2_dispose();
@@ -117,6 +121,8 @@ void render_halo2_frame(
 		statistics->triangles = structure.triangles;
 		statistics->passes_found = structure.passes_found;
 		statistics->passes_missing = structure.passes_missing;
+		statistics->passes_textured = structure.passes_textured;
+		bitmaps_halo2_statistics(&statistics->bitmap_reads, &statistics->bitmap_bytes, &statistics->bitmap_failures);
 		shaders_halo2_statistics(&statistics->programs, &statistics->program_failures);
 		{
 			long resets;
