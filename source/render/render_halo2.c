@@ -68,7 +68,12 @@ static struct
 	boolean map_begun;
 	struct fog_state_halo2 fog; /* K the view context's fog record */
 	real current_gamma; /* K g_render_current_gamma */
-	real time; /* K g_frame_parameters.time (ours: the frames drawn at 60 a second) */
+	real time; /* K g_frame_parameters.time: the frame's g_render_time */
+	/* K g_render_time (object_render_cache.cpp): the game's seconds since the
+	map began, added each frame (K game_loop_frame_update @retail 0x137ed0,
+	only while the simulation runs), and the game time it last added */
+	double render_time;
+	long render_game_time;
 } render_halo2_globals;
 
 /* ---------- private code */
@@ -138,7 +143,13 @@ boolean render_halo2_map_begin(
 		}
 	}
 	render_halo2_globals.current_gamma = 1.0f;
+	/* K render_reset_for_map (@retail 0x2b540): the clock from 0 */
 	render_halo2_globals.time = 0.0f;
+	render_halo2_globals.render_time = 0.0;
+	/* (the game time counts from 0 at the map's start, K
+	game_time_globals_initialize; ticks run before the first frame add their
+	seconds to it, as K's next frame update does) */
+	render_halo2_globals.render_game_time = 0;
 	render_halo2_globals.map_begun = TRUE;
 	return TRUE;
 }
@@ -265,6 +276,26 @@ static void render_halo2_bloom_settings(
 	}
 }
 
+/* K game_loop_frame_update (game_loop.cpp @retail 0x137ed0): the game's
+seconds since the last frame added to g_render_time (ours: the ticks run
+since, each its seconds_per_tick), then K draw_all_views (@retail 0x2b5d0)
+sets the frame's time from it */
+static void render_halo2_time_update(
+	void)
+{
+	struct main_halo2_game_time const *game_time = main_halo2_game_time();
+
+	if (game_time)
+	{
+		long ticks = game_time->game_time - render_halo2_globals.render_game_time;
+
+		if (ticks > 0)
+			render_halo2_globals.render_time += (double)((real)ticks * game_time->seconds_per_tick);
+		render_halo2_globals.render_game_time = game_time->game_time;
+	}
+	render_halo2_globals.time = (real)render_halo2_globals.render_time;
+}
+
 /* a stage on unless its variable is 0 (to compare) */
 static boolean render_halo2_stage_enabled(
 	char const *name)
@@ -288,6 +319,7 @@ void render_halo2_frame(
 	{
 		struct rasterizer_halo2_camera view = *camera;
 
+		render_halo2_time_update();
 		/* K visibility_build_for_camera: the view's query before its passes */
 		visibility_halo2_camera_run(&view);
 		shaders_halo2_camera_forward_set(view.forward);
@@ -329,6 +361,26 @@ void render_halo2_frame(
 		{
 			struct structure_render_halo2_statistics fog_statistics;
 
+			/* K fog_layers_draw (HALO_H2_ENGINE_FOG_PASS=0 leaves it out, to
+			compare) */
+			if (render_halo2_stage_enabled("HALO_H2_ENGINE_FOG_PASS"))
+			{
+				struct fog_state_halo2 pass_fog = render_halo2_globals.fog;
+				/* (debug, not Kirk's: HALO_H2_ENGINE_FOG_FLAT="amount red
+				green blue" draws the flat pass with that flat fog, to see it
+				on maps whose fog has none) */
+				char const *flat = getenv("HALO_H2_ENGINE_FOG_FLAT");
+
+				if (flat && *flat && sscanf(flat, "%f %f %f %f", &pass_fog.flat_amount, &pass_fog.flat_color[0],
+					&pass_fog.flat_color[1], &pass_fog.flat_color[2]) == 4)
+				{
+					pass_fog.fog_mode = _fog_mode_halo2_flat;
+					pass_fog.draws_layers_with_plane = FALSE;
+				}
+				statistics->fog_quads = fullscreen_halo2_fog_layers_draw(&pass_fog);
+			}
+			if (shaders_halo2_debug() & 16384)
+				platform_log("halo2 engine: fog screen pass: %ld screen quads", statistics->fog_quads);
 			memset(&fog_statistics, 0, sizeof(fog_statistics));
 			if (render_halo2_stage_enabled("HALO_H2_ENGINE_FOG_MODE"))
 				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_fog, &fog_statistics);
@@ -354,13 +406,25 @@ void render_halo2_frame(
 					later.parts_drawn, later.parts, later.passes_found, later.object_parts);
 			}
 			memset(&later, 0, sizeof(later));
+			/* the transparent mode fills the transparent queue (K
+			render_queue_add_visible_part), drawn after it (K
+			transparent_queue_draw; HALO_H2_ENGINE_TRANSPARENT_QUEUE=0 draws
+			its parts in the mode, in the regular order, to compare) */
+			transparent_queue_halo2_begin(view.position, shaders_halo2_camera_forward_get());
 			if (render_halo2_stage_enabled("HALO_H2_ENGINE_TRANSPARENT"))
 				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_transparent, &later);
 			statistics->transparent_parts = later.parts_drawn;
+			statistics->transparent_items = transparent_queue_halo2_draw();
+			shaders_halo2_reset();
 			if (shaders_halo2_debug() & 16384)
 			{
-				platform_log("halo2 engine: transparent mode: %ld of %ld parts, %ld passes, %ld objects' parts",
-					later.parts_drawn, later.parts, later.passes_found, later.object_parts);
+				long queued, dropped;
+
+				transparent_queue_halo2_statistics(&queued, &dropped);
+				platform_log("halo2 engine: transparent mode: %ld of %ld parts, %ld passes, %ld objects' parts; "
+					"transparent queue: %ld items drawn of %ld (%ld dropped)",
+					later.parts_drawn, later.parts, later.passes_found, later.object_parts, statistics->transparent_items,
+					queued, dropped);
 			}
 		}
 		/* K frame_apply_parameters' gamma, and screen_effects_draw's bloom */
@@ -392,7 +456,6 @@ void render_halo2_frame(
 					render_halo2_globals.current_gamma, bloom_strength, bloom_threshold, statistics->bloom_quads);
 			}
 		}
-		render_halo2_globals.time += 1.0f / 60.0f;
 		statistics->clusters = structure.clusters;
 		statistics->clusters_linked = structure.clusters_linked;
 		statistics->parts = structure.parts;

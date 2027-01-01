@@ -182,6 +182,14 @@ in red, green, blue and alpha, where the Xbox's model shaders read specular,
 self-illumination, color change and the auxiliary mask (ce_models.c,
 xbox_textures.c) */
 #define D3DCOMMON_PORT_PC_MULTIPURPOSE 0x10000000
+/* port: a texture header over the screen's depth buffer (its Data the
+depth surface's), read as a color texture the way Halo 2 reads its
+_render_target_depth_as_color: each texel the Xbox's D24S8 W-buffer word as
+A8R8G8B8 (the depth's high byte in alpha, the middle one in red, the low
+one in green, the stencil in blue). Only where
+D3DDevice_PortDepthAsColorBegin said it can be read (bgfx); Halo 1 never
+makes one (port/common/halo2/render/fullscreen_passes_halo2.c) */
+#define D3DCOMMON_PORT_DEPTH_AS_COLOR 0x08000000
 /* port: a texture format the NV2A has none of: BC7 (BPTC) blocks, a Custom
 Edition map's bitmap in MCC's high-quality compression, its 4x4 blocks 16
 bytes as DXT5's are (ce_repairs.c, xbox_texture_cache.c, xbox_textures.c) */
@@ -310,6 +318,16 @@ _rasterizer_environment_fog_screen_end (0x11004, 0x3089, 0x30ab). */
 #define PS_INPUTTEXTURE(t0, t1, t2, t3) (((DWORD)(t3) << 20) | ((DWORD)(t2) << 16) | (DWORD)(t1))
 
 /* ---------- functions */
+
+/* port: whether a draw can read the screen's depth buffer as a color
+texture (D3DCOMMON_PORT_DEPTH_AS_COLOR) now, for a view from near_distance
+to far_distance (the depth turned into the Xbox's W-buffer bytes by them);
+sky_stencil: the stencil byte 255 where the depth is the farthest (Halo 2's
+sky writes 255 there), else 0. FALSE where it can't (the OpenGL renderer; a
+single-sampled depth buffer; a multisampled one until it is made readable,
+from the next frame): nothing is to be drawn with it then. bgfx only
+(d3d8_bgfx.inl) */
+BOOL D3DDevice_PortDepthAsColorBegin(float near_distance, float far_distance, BOOL sky_stencil);
 
 /* the January build's constant tables below: shared by every unit that
 includes this header (in C++, which gives a const object internal linkage
