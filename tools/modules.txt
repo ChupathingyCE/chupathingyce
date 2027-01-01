@@ -1129,8 +1129,10 @@ source/game/player_queues_new.c                                     decomp      
 source/game/player_rumble.c                                         decomp            game
 source/game/player_rumble_definition.c                              decomp            game
 source/game/players.c                                               decomp            game            variadic-prototypes
+source/hs/cinematics_halo2.c                                        halo2/scripts     game
 source/hs/hs.c                                                      decomp            game            variadic-prototypes
 source/hs/hs_compile.c                                              decomp            game
+source/hs/hs_functions_halo2.c                                      halo2/scripts     game
 source/hs/hs_globals_external.c                                     decomp            game
 source/hs/hs_library_external.c                                     decomp            game
 source/hs/hs_runtime.c                                              decomp            game

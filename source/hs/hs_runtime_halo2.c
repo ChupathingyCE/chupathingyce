@@ -34,6 +34,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "structures/cluster_partitions_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "hs/hs_runtime_halo2.h"
+#include "hs/cinematics_halo2.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -132,8 +133,6 @@ struct hs_halo2_globals
 static void hs_halo2_thread_run(long thread_index);
 static void hs_halo2_global_refresh_external(short global_index);
 static void hs_halo2_global_commit_value(short global_index);
-static long hs_halo2_object_list_create(void);
-static void hs_halo2_object_list_prepend(long list_index, long object_index);
 
 /* ---------- globals */
 
@@ -550,7 +549,7 @@ static void hs_halo2_object_lists_garbage_collect(
 }
 
 /* K object_list_create (@retail 0x1ded40 area, object_list_creation.cpp) */
-static long hs_halo2_object_list_create(
+long hs_halo2_object_list_create(
 	void)
 {
 	struct data_halo2_array *lists = hs_halo2_globals.object_lists;
@@ -576,7 +575,7 @@ static long hs_halo2_object_list_create(
 
 /* K object_list_prepend (@retail 0x1dedb0): the count grows even with no
 reference left. (K's port, and ours: a NONE list is left alone) */
-static void hs_halo2_object_list_prepend(
+void hs_halo2_object_list_prepend(
 	long list_index,
 	long object_index)
 {
@@ -595,6 +594,35 @@ static void hs_halo2_object_list_prepend(
 		list->first_reference_index = reference_index;
 	}
 	list->count++;
+}
+
+/* K object_list_begin_walk (script_object_list.cpp): the list's first
+object, and where the walk is */
+long hs_halo2_object_list_first(
+	long list_index,
+	long *reference_index)
+{
+	struct hs_halo2_object_list *list = list_index != NONE ? hs_halo2_object_list_get(list_index) : NULL;
+
+	*reference_index = list ? list->first_reference_index : NONE;
+	return hs_halo2_object_list_next(reference_index);
+}
+
+/* K object_list_advance_reference: the walk's next object, or NONE at the
+end */
+long hs_halo2_object_list_next(
+	long *reference_index)
+{
+	struct cluster_partition_halo2_reference *reference = *reference_index != NONE ?
+		hs_halo2_list_reference_get(*reference_index) : NULL;
+
+	if (!reference)
+	{
+		*reference_index = NONE;
+		return NONE;
+	}
+	*reference_index = reference->next_reference_index;
+	return reference->data_index;
 }
 
 /* K object_list_get_element (script_object_list.cpp): the index-th object
@@ -1561,7 +1589,7 @@ static void hs_halo2_evaluate_script_call(
 /* ---------- private code: the built-ins whose systems are here (K
 hs_game_evaluators.cpp) */
 
-static union hs_halo2_value *hs_halo2_arguments(
+union hs_halo2_value *hs_halo2_arguments(
 	short function_index,
 	long thread_index,
 	boolean initialize)
@@ -1832,6 +1860,15 @@ static void hs_halo2_bind_functions(
 				break;
 			}
 		}
+		/* the game's functions (hs_functions_halo2.c) */
+		for (i = 0; i < hs_halo2_game_evaluator_count; i++)
+		{
+			if (!strcmp(name, hs_halo2_game_evaluators[i].kirk_evaluator))
+			{
+				hs_halo2_globals.evaluators[function_index] = hs_halo2_game_evaluators[i].evaluate;
+				break;
+			}
+		}
 	}
 	memset(hs_halo2_globals.engine_storage, 0, sizeof(hs_halo2_globals.engine_storage));
 	for (i = 0; i < (long)NUMBEROF(hs_halo2_engine_variables); i++)
@@ -2080,6 +2117,7 @@ void hs_halo2_map_begin(
 		data_halo2_make_valid(hs_halo2_globals.object_lists);
 	if (hs_halo2_globals.list_references)
 		data_halo2_make_valid(hs_halo2_globals.list_references);
+	hs_halo2_functions_reset();
 	hs_halo2_scheduler_map_begin();
 }
 
@@ -2230,6 +2268,9 @@ void hs_halo2_log_state(
 		shown[best] = TRUE;
 		log_line("halo2 scripts: stub %s %ld", hs_halo2_function_definitions[best].name, statistics->stub_calls_by_function[best]);
 	}
+	log_line("halo2 scripts: waiting: %ld unit facing tests, %ld unit look pitches",
+		hs_halo2_function_statistics()->units_facing_waiting, hs_halo2_function_statistics()->unit_look_waiting);
+	cinematics_halo2_log_state(log_line);
 }
 
 #endif
