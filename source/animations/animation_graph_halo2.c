@@ -721,4 +721,124 @@ long animation_data_halo2_size(
 		sizes->animated_node_flags_size + sizes->movement_data_size + sizes->position_data_size;
 }
 
+/* ---------- the marker pairs (K animation_graph_lookups.cpp) */
+
+enum
+{
+	/* K's pair search steps */
+	_animation_pair_halo2_exact = 0,
+	_animation_pair_halo2_mode_any_mode = 1,
+	ANIMATION_PAIR_HALO2_MODE_STEP_COUNT = 2,
+	_animation_pair_halo2_weapon_any_class = 1,
+	_animation_pair_halo2_weapon_any_mode = 2,
+	_animation_pair_halo2_weapon_any_mode_and_class = 3,
+	ANIMATION_PAIR_HALO2_WEAPON_STEP_COUNT = 4,
+};
+
+/* K animation_graph_mode_pairs: a pair of an entry's list (NULL past it) */
+static boolean animation_graph_halo2_pair_take(
+	struct animation_graph_mode_halo2 const *entry,
+	long index,
+	struct animation_pair_iterator_halo2 *iterator)
+{
+	long const *pair = (long const *)tag_block_halo2_element(&entry->pairs, index, 8);
+
+	if (!pair)
+		return FALSE;
+	iterator->marker_name = pair[0];
+	iterator->target_marker_name = pair[1];
+	iterator->index = (short)index;
+	return TRUE;
+}
+
+void animation_pair_iterator_halo2_reset(
+	struct animation_pair_iterator_halo2 *iterator)
+{
+	iterator->marker_name = NONE;
+	iterator->target_marker_name = NONE;
+	iterator->index = NONE;
+	iterator->step = _animation_pair_halo2_exact;
+	iterator->mode = NONE;
+	iterator->weapon_class = NONE;
+}
+
+/* A missing mode starts the fallback at zero; an exhausted list carries the
+next index into the fallback, skipping its earlier pairs (as K's) */
+boolean animation_graph_halo2_next_mode_pair(
+	struct animation_graph_halo2 *graph,
+	struct animation_pair_iterator_halo2 *iterator)
+{
+	long index = iterator->index + 1;
+
+	if (!graph)
+		return FALSE;
+	for (;;)
+	{
+		struct animation_graph_mode_halo2 *entry = NULL;
+
+		while (iterator->step < ANIMATION_PAIR_HALO2_MODE_STEP_COUNT && !entry)
+		{
+			short step = iterator->step;
+
+			entry = animation_halo2_sorted_find(&graph->modes, step == _animation_pair_halo2_exact ? iterator->mode :
+				string_id_halo2_resolve(_halo2_string_id_any), sizeof(struct animation_graph_mode_halo2));
+			if (!entry)
+			{
+				iterator->step = step + 1;
+				index = 0;
+			}
+		}
+		if (!entry)
+			return FALSE;
+		if (index >= entry->pairs.count)
+		{
+			iterator->step++;
+			continue;
+		}
+		return animation_graph_halo2_pair_take(entry, index, iterator);
+	}
+}
+
+boolean animation_graph_halo2_next_weapon_pair(
+	struct animation_graph_halo2 *graph,
+	struct animation_pair_iterator_halo2 *iterator)
+{
+	long index = iterator->index + 1;
+	long any = string_id_halo2_resolve(_halo2_string_id_any);
+
+	if (!graph)
+		return FALSE;
+	for (;;)
+	{
+		struct animation_graph_mode_halo2 *entry = NULL;
+
+		while (iterator->step < ANIMATION_PAIR_HALO2_WEAPON_STEP_COUNT && !entry)
+		{
+			short step = iterator->step;
+			boolean any_mode = step == _animation_pair_halo2_weapon_any_mode || step == _animation_pair_halo2_weapon_any_mode_and_class;
+			boolean any_class = step == _animation_pair_halo2_weapon_any_class || step == _animation_pair_halo2_weapon_any_mode_and_class;
+			struct animation_graph_mode_halo2 *mode_entry = animation_halo2_sorted_find(&graph->modes,
+				any_mode ? any : iterator->mode, sizeof(struct animation_graph_mode_halo2));
+
+			if (mode_entry)
+			{
+				entry = animation_halo2_sorted_find(&mode_entry->children, any_class ? any : iterator->weapon_class,
+					sizeof(struct animation_graph_mode_halo2));
+			}
+			/* a missing list restarts the search at the first pair */
+			if (!entry)
+			{
+				iterator->step = step + 1;
+				index = 0;
+			}
+		}
+		if (!entry)
+			return FALSE;
+		if (index < entry->pairs.count)
+			return animation_graph_halo2_pair_take(entry, index, iterator);
+		/* past the last pair: the same index in the next list */
+		iterator->step++;
+	}
+}
+
 #endif

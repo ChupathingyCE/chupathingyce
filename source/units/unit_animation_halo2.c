@@ -34,6 +34,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_nodes_halo2.h"
+#include "objects/object_markers_halo2.h"
+#include "animations/animation_graph_halo2.h"
+#include "../../port/common/halo2/render/render_definitions_halo2.h"
 #include "animations/animation_codecs_halo2.h"
 #include "cache/cache_files_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -55,6 +58,8 @@ k_animation_half_blend_seconds, k_full_aim_weight; K k_real_epsilon */
 #define UNIT_ANIMATION_HALO2_HALF_BLEND_SECONDS 0.1335f
 #define UNIT_ANIMATION_HALO2_FULL_AIM_WEIGHT 0.9999f
 #define UNIT_ANIMATION_HALO2_REAL_EPSILON 0.0001f
+/* K k_ride_overlay_midpoint (unit_animation_control.cpp) */
+#define UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT 0.5f
 
 enum
 {
@@ -85,6 +90,8 @@ static boolean unit_animation_halo2_is_seat_entry(
 	(void)unit_index;
 	return FALSE;
 }
+
+static void unit_animation_halo2_start_default_overlay(long unit_index);
 
 /* K unit_animation_state_finished (unit_animation_access.cpp @retail 0x10ee20) */
 static boolean unit_animation_halo2_state_finished(
@@ -807,6 +814,27 @@ boolean unit_animation_halo2_base_change(
 	return result;
 }
 
+/* K unit_animation_supports_weapon (unit_animation_access.cpp @retail
+0x10fcd0): the mode has an idle for the weapon's class and type */
+boolean unit_animation_halo2_supports_weapon(
+	long unit_index,
+	long mode,
+	long weapon_class,
+	long weapon_type)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct animation_names_halo2 names, found;
+	struct animation_in_graph_halo2 animation_id;
+
+	if (!state)
+		return FALSE;
+	animation_id.graph_index = NONE;
+	animation_id.index = NONE;
+	animation_state_halo2_animation_lookup(state, &names, &found, mode, weapon_class, weapon_type,
+		UNIT_ANIMATION_HALO2_ID(_animation_idle), ANIMATION_SET_HALO2_TRIES_DEFAULT_SET_FLAG, &animation_id);
+	return animation_id.index != NONE;
+}
+
 boolean unit_animation_halo2_set_weapon(
 	long unit_index,
 	long weapon_type,
@@ -1044,9 +1072,8 @@ boolean unit_animation_halo2_advance_channels(
 	}
 	/* (otherwise K spreads resource requests over sixteen phases: the
 	animation cache reads what it's asked for) */
-	/* the flinch channel; a hit reaction's end clears it (K then restarts
-	the default overlay, unit_animation_start_default_overlay: with the
-	damage reactions) */
+	/* the flinch channel; a hit reaction's end clears it and restarts the
+	default overlay */
 	if (!(state->flags & ANIMATION_STATE_HALO2_IS_FROZEN_FLAG))
 	{
 		struct animation_channel_halo2 *flinch = &control->channels[_unit_animation_halo2_flinch_channel];
@@ -1059,6 +1086,7 @@ boolean unit_animation_halo2_advance_channels(
 			{
 				animation_channel_halo2_clear(flinch);
 				control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG;
+				unit_animation_halo2_start_default_overlay(unit_index);
 			}
 			if (animation_channel_halo2_valid(flinch) && unit_animation_halo2_channel_running(flinch))
 				is_running = TRUE;
@@ -1181,6 +1209,32 @@ boolean unit_animation_halo2_play_name(
 	return FALSE;
 }
 
+/* K unit_animation_start_default_overlay (unit_animation_control.cpp
+@retail 0x114330): the graph's constant overlay for the mode and weapon on
+the flinch channel, which ends a hit reaction playing there */
+static void unit_animation_halo2_start_default_overlay(
+	long unit_index)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	long const set = UNIT_ANIMATION_HALO2_ID(_animation_flinch_channel_overlay);
+
+	if (state->graph_tag_index != NONE)
+	{
+		struct animation_in_graph_halo2 animation_id = animation_graph_halo2_overlay_get(
+			animation_graph_halo2_get(state->graph_tag_index), state->current.mode, state->current.weapon_class,
+			state->current.weapon_type, set, NULL, NULL, NULL);
+
+		if (animation_id.index != NONE &&
+			animation_state_halo2_channel_start(state, &control->channels[_unit_animation_halo2_flinch_channel], animation_id,
+				set, NONE, NONE, _animation_channel_halo2_source_overlay,
+				ANIMATION_CHANNEL_HALO2_USUAL_FLAGS | ANIMATION_CHANNEL_HALO2_STARTS_LATE_FLAG))
+		{
+			control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG;
+		}
+	}
+}
+
 void unit_animation_halo2_find_overlays(
 	long unit_index)
 {
@@ -1271,9 +1325,31 @@ void unit_animation_halo2_find_overlays(
 		poses[_unit_animation_halo2_secondary_grip] = animation_state_halo2_overlay_or_animation_get(state, weapon_class,
 			UNIT_ANIMATION_HALO2_ID(_animation_grip), weapon_type);
 	}
-	/* (K starts the default overlay on the flinch channel here
-	(unit_animation_start_default_overlay @retail 0x114330), and finds the
-	ride overlays for each axis: with the overlay channels) */
+	unit_animation_halo2_start_default_overlay(unit_index);
+	/* a ride can have an overlay for each axis of acceleration (K
+	s_animation_state::acceleration_overlay_get @retail 0x1cc1a0) */
+	{
+		static long const sets[UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT] = {
+			_halo2_animation_overlay_forward_acceleration,
+			_halo2_animation_overlay_sideways_acceleration,
+			_halo2_animation_overlay_vertical_acceleration,
+		};
+		struct animation_graph_halo2 *graph = animation_graph_halo2_get(state->graph_tag_index);
+		boolean any_overlay = FALSE;
+		long i;
+
+		for (i = 0; i < UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT; i++)
+		{
+			control->ride_overlays[i] = animation_graph_halo2_overlay_get(graph, state->current.mode, state->current.weapon_class,
+				state->current.weapon_type, string_id_halo2_resolve(sets[i]), NULL, NULL, NULL);
+			if (control->ride_overlays[i].index != NONE)
+				any_overlay = TRUE;
+		}
+		if (any_overlay)
+			control->flags |= UNIT_ANIMATION_HALO2_HAS_RIDE_OVERLAYS_FLAG;
+		else
+			control->flags &= (unsigned short)~UNIT_ANIMATION_HALO2_HAS_RIDE_OVERLAYS_FLAG;
+	}
 }
 
 void unit_animation_halo2_adjust_node_orientations(
@@ -1335,7 +1411,31 @@ void unit_animation_halo2_adjust_node_orientations(
 	without lip poses: with the lips) */
 	if (state->current.set == UNIT_ANIMATION_HALO2_ID(_animation_scripted))
 		goto grips;
-	/* (K's ride overlays go here: with the seats) */
+	/* the ride overlays: the smoothed acceleration from -1 to 1 spans each
+	clip, and near the middle none plays */
+	if (control->flags & UNIT_ANIMATION_HALO2_HAS_RIDE_OVERLAYS_FLAG)
+	{
+		struct unit_halo2 const *rider = unit_halo2_get(unit_index);
+		long i;
+
+		for (i = 0; i < UNIT_ANIMATION_HALO2_RIDE_OVERLAY_COUNT; i++)
+		{
+			struct animation_in_graph_halo2 id = control->ride_overlays[i];
+			real ratio;
+
+			if (id.index == NONE || id.graph_index == NONE)
+				continue;
+			ratio = (&rider->smoothed_ride_acceleration.i)[i] * UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT +
+				UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT;
+			ratio = PIN(ratio, 0.0f, 1.0f);
+			animation_channel_halo2_reset(&channel);
+			if (!unit_animation_halo2_near_zero(ratio - UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT) &&
+				animation_state_halo2_channel_play(state, &channel, id, 0))
+			{
+				animation_channel_halo2_sample_ratio(&channel, ratio, 1.0f, node_count, orientations, node_mask);
+			}
+		}
+	}
 	/* aim and look share a frame, so the head turns relative to the weapon */
 	if (!((definition->unit.flags >> _unit_animation_halo2_skip_aim_update_bit) & 1))
 	{
@@ -1520,6 +1620,458 @@ grips:
 	}
 }
 
+/* ---------- the hand's reach (K unit_adjust_node_matrices) */
+
+#define UNIT_ANIMATION_HALO2_QUARTER_BLEND_SECONDS 0.06675f /* K k_animation_quarter_blend_seconds */
+#define UNIT_ANIMATION_HALO2_TWO_BONE_REACH 0.98f /* K k_two_bone_maximum_reach_fraction */
+#define UNIT_ANIMATION_HALO2_RENDER_MODEL_GROUP_TAG 0x6D6F6465UL /* 'mode' */
+
+enum
+{
+	/* K animation_graph_lookups.h playback flags */
+	_unit_animation_halo2_disable_parent_hold_bit = 2,
+	_unit_animation_halo2_disable_weapon_grip_bit = 3,
+	UNIT_ANIMATION_HALO2_NODE_MASK_WORDS = 8,
+};
+
+static real unit_animation_halo2_distance_squared(
+	real_point3d const *a,
+	real_point3d const *b)
+{
+	real dx = a->x - b->x, dy = a->y - b->y, dz = a->z - b->z;
+
+	return dz * dz + dy * dy + dx * dx;
+}
+
+/* K cross3f_staged (vector_products.h): result may be either input */
+static void unit_animation_halo2_cross(
+	real_vector3d const *first,
+	real_vector3d const *second,
+	real_vector3d *result)
+{
+	real k = first->i * second->j - first->j * second->i;
+	real j = first->k * second->i - first->i * second->k;
+	real i = first->j * second->k - first->k * second->j;
+
+	result->i = i;
+	result->j = j;
+	result->k = k;
+}
+
+/* K vector3f_normalize_get_length: shorter than 0.0001 is kept */
+static void unit_animation_halo2_normalize(
+	real_vector3d *vector)
+{
+	real length = (real)sqrt(vector->i * vector->i + vector->j * vector->j + vector->k * vector->k);
+
+	if (length >= UNIT_ANIMATION_HALO2_REAL_EPSILON)
+	{
+		real scale = 1.0f / length;
+
+		vector->i *= scale;
+		vector->j *= scale;
+		vector->k *= scale;
+	}
+}
+
+/* K two_bone_chain_reach_target (two_bone_chain.cpp @retail 0x120220): both
+bones bent in the plane through the root, the old middle joint and the
+target, the target pulled in to 98% of their length; the end takes the
+target. Nothing changes for a bone or a reach of squared length 0.0001 or
+less */
+static void unit_animation_halo2_two_bone_reach(
+	real_matrix4x3 *target,
+	real_matrix4x3 *end,
+	real_matrix4x3 *root,
+	real_matrix4x3 *mid)
+{
+	real mid_root_squared = unit_animation_halo2_distance_squared(&mid->position, &root->position);
+	real end_mid_squared = unit_animation_halo2_distance_squared(&end->position, &mid->position);
+	real root_target_squared = unit_animation_halo2_distance_squared(&root->position, &target->position);
+	real mid_root, end_mid, root_target, inverse, limit, along, remaining, height_squared, height;
+	real_vector3d to_mid, target_direction, plane_normal, bend_direction;
+	real_point3d new_mid;
+
+	if (!(mid_root_squared > UNIT_ANIMATION_HALO2_REAL_EPSILON && end_mid_squared > UNIT_ANIMATION_HALO2_REAL_EPSILON &&
+		root_target_squared > UNIT_ANIMATION_HALO2_REAL_EPSILON))
+	{
+		return;
+	}
+	mid_root = (real)sqrt(mid_root_squared);
+	end_mid = (real)sqrt(end_mid_squared);
+	root_target = (real)sqrt(root_target_squared);
+	to_mid.i = mid->position.x - root->position.x;
+	to_mid.j = mid->position.y - root->position.y;
+	to_mid.k = mid->position.z - root->position.z;
+	inverse = 1.0f / root_target;
+	target_direction.i = (target->position.x - root->position.x) * inverse;
+	target_direction.j = (target->position.y - root->position.y) * inverse;
+	target_direction.k = (target->position.z - root->position.z) * inverse;
+	unit_animation_halo2_cross(&target_direction, &to_mid, &plane_normal);
+	unit_animation_halo2_normalize(&plane_normal);
+	unit_animation_halo2_cross(&plane_normal, &target_direction, &bend_direction);
+	limit = (end_mid + mid_root) * UNIT_ANIMATION_HALO2_TWO_BONE_REACH;
+	if (root_target > limit)
+	{
+		target->position.x = limit * target_direction.i + root->position.x;
+		target->position.y = limit * target_direction.j + root->position.y;
+		target->position.z = limit * target_direction.k + root->position.z;
+		root_target = limit;
+	}
+	along = (root_target * root_target + mid_root * mid_root - end_mid * end_mid) / (root_target * 2.0f);
+	remaining = root_target - along;
+	height_squared = mid_root * mid_root - along * along;
+	height = height_squared >= UNIT_ANIMATION_HALO2_REAL_EPSILON ? (real)sqrt(height_squared) : 0.0f;
+	/* the root bone at the solved middle joint */
+	root->forward.i = along * target_direction.i + bend_direction.i * height;
+	root->forward.j = along * target_direction.j + bend_direction.j * height;
+	root->forward.k = along * target_direction.k + bend_direction.k * height;
+	unit_animation_halo2_normalize(&root->forward);
+	unit_animation_halo2_cross(&root->forward, &root->left, &root->up);
+	unit_animation_halo2_normalize(&root->up);
+	unit_animation_halo2_cross(&root->up, &root->forward, &root->left);
+	new_mid.x = root->position.x;
+	new_mid.x += root->forward.i * mid_root;
+	new_mid.y = root->position.y;
+	new_mid.y += root->forward.j * mid_root;
+	new_mid.z = root->position.z;
+	new_mid.z += root->forward.k * mid_root;
+	/* the second bone from the new joint to the target */
+	mid->forward.i = remaining * target_direction.i - bend_direction.i * height;
+	mid->forward.j = remaining * target_direction.j - bend_direction.j * height;
+	mid->forward.k = remaining * target_direction.k - bend_direction.k * height;
+	unit_animation_halo2_normalize(&mid->forward);
+	unit_animation_halo2_cross(&mid->forward, &mid->left, &mid->up);
+	unit_animation_halo2_normalize(&mid->up);
+	unit_animation_halo2_cross(&mid->up, &mid->forward, &mid->left);
+	mid->position = new_mid;
+	*end = *target;
+}
+
+/* K render_model_build_child_node_matrices (render_model_nodes_and_permutations.cpp
+@retail 0x16d8d0): delta applied to every descendant of the node */
+static void unit_animation_halo2_build_child_node_matrices(
+	struct render_model_tag_halo2 const *definition,
+	real_matrix4x3 const *delta,
+	long node_index,
+	long node_count,
+	real_matrix4x3 *nodes)
+{
+	struct render_model_node_halo2 const *node = TAG_BLOCK_HALO2_GET(&definition->nodes, node_index, struct render_model_node_halo2);
+	long child_index = node ? node->first_child_node_index : NONE;
+
+	while (child_index >= 0 && child_index < definition->nodes.count && child_index < node_count)
+	{
+		struct render_model_node_halo2 const *child = TAG_BLOCK_HALO2_GET(&definition->nodes, child_index,
+			struct render_model_node_halo2);
+
+		matrix4x3_multiply(delta, &nodes[child_index], &nodes[child_index]);
+		if (child->first_child_node_index != NONE)
+			unit_animation_halo2_build_child_node_matrices(definition, delta, child_index, node_count, nodes);
+		child_index = child->next_sibling_node_index;
+	}
+}
+
+/* K render_model_reach_marker_target (render_model_attachment_transforms.cpp
+@retail 0x1d90e0): the node's grandparent and parent bent to bring its
+marker to the target; the weight blends the node's position only, the
+marker takes the target's rotation; the descendants follow the node */
+static void unit_animation_halo2_reach_marker_target(
+	long render_model_index,
+	long node_index,
+	real_matrix4x3 *nodes,
+	real_matrix4x3 const *marker_matrix,
+	real_matrix4x3 const *target_matrix,
+	real weight,
+	long node_count)
+{
+	struct render_model_tag_halo2 const *definition = tag_get(UNIT_ANIMATION_HALO2_RENDER_MODEL_GROUP_TAG, render_model_index);
+	struct render_model_node_halo2 const *node = definition ?
+		TAG_BLOCK_HALO2_GET(&definition->nodes, node_index, struct render_model_node_halo2) : NULL;
+	struct render_model_node_halo2 const *parent;
+	real_matrix4x3 target, node_inverse, delta;
+	short parent_node_index, grandparent_node_index;
+
+	if (!node || (parent_node_index = node->parent_node_index) == NONE)
+		return;
+	parent = TAG_BLOCK_HALO2_GET(&definition->nodes, parent_node_index, struct render_model_node_halo2);
+	if (!parent || (grandparent_node_index = parent->parent_node_index) == NONE)
+		return;
+	/* the marker's offset taken off: the target for the node itself */
+	matrix4x3_inverse(marker_matrix, &target);
+	matrix4x3_multiply(target_matrix, &target, &target);
+	matrix4x3_inverse(&nodes[node_index], &node_inverse);
+	if (!(fabs(weight - 1.0f) < UNIT_ANIMATION_HALO2_REAL_EPSILON))
+	{
+		target.position.x = nodes[node_index].position.x * (1.0f - weight) + target.position.x * weight;
+		target.position.y = nodes[node_index].position.y * (1.0f - weight) + target.position.y * weight;
+		target.position.z = nodes[node_index].position.z * (1.0f - weight) + target.position.z * weight;
+	}
+	unit_animation_halo2_two_bone_reach(&target, &nodes[node_index], &nodes[grandparent_node_index], &nodes[parent_node_index]);
+	matrix4x3_multiply(&nodes[node_index], &node_inverse, &delta);
+	unit_animation_halo2_build_child_node_matrices(definition, &delta, node_index, node_count, nodes);
+}
+
+/* K unit_animation_pull_limbs_to_object (unit_animation_control.cpp @retail
+0x113980): each pair of the graph's (the mode and weapon class for a
+weapon, the mode for a parent) whose limb marker is on the unit and whose
+target is on the object bends that limb; the first such pair claims the
+limb's node */
+static void unit_animation_halo2_pull_limbs_to_object(
+	long object_index,
+	long target_index,
+	boolean uses_weapon_class,
+	real weight,
+	struct animation_state_halo2 *state,
+	struct animation_pair_iterator_halo2 *iterator,
+	long node_count,
+	real_matrix4x3 *nodes)
+{
+	struct object_halo2 const *object;
+	struct object_definition_halo2 const *definition;
+	struct model_definition_halo2 const *model;
+	struct animation_graph_halo2 *graph;
+	unsigned long claimed[UNIT_ANIMATION_HALO2_NODE_MASK_WORDS];
+
+	if (object_index == NONE || target_index == NONE || !(weight > 0.0f) || !state || state->graph_tag_index == NONE)
+		return;
+	object = object_halo2_get(object_index);
+	definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	model = definition && definition->model.index != NONE ? tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index) : NULL;
+	graph = animation_graph_halo2_get(state->graph_tag_index);
+	if (!model || !graph)
+		return;
+	memset(claimed, 0, sizeof(claimed));
+	for (;;)
+	{
+		struct object_marker_halo2 marker, target;
+		boolean found;
+
+		iterator->mode = state->current.mode;
+		iterator->weapon_class = state->current.weapon_class;
+		found = uses_weapon_class ? animation_graph_halo2_next_weapon_pair(graph, iterator) :
+			animation_graph_halo2_next_mode_pair(graph, iterator);
+		if (!found)
+			break;
+		/* a missing target leaves the node for another pair */
+		if (iterator->target_marker_name == NONE || !iterator->target_marker_name ||
+			iterator->marker_name == NONE || !iterator->marker_name)
+		{
+			continue;
+		}
+		if (!object_halo2_find_markers(object_index, iterator->marker_name, &marker, 1) ||
+			marker.node_index < 0 || marker.node_index >= UNIT_ANIMATION_HALO2_NODE_MASK_WORDS * 32 ||
+			((claimed[marker.node_index >> 5] >> (marker.node_index & 31)) & 1))
+		{
+			continue;
+		}
+		if (object_halo2_find_markers(target_index, iterator->target_marker_name, &target, 1))
+		{
+			unit_animation_halo2_reach_marker_target(model->render_model_index, marker.node_index, nodes,
+				&marker.node_matrix, &target.matrix, weight, node_count);
+			claimed[marker.node_index >> 5] |= 1UL << (marker.node_index & 31);
+		}
+	}
+}
+
+/* K unit_animation_can_hold_parent (@retail 0x111490): a seated unit whose
+base set and clips allow it */
+static boolean unit_animation_halo2_can_hold_parent(
+	long unit_index)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	boolean result = FALSE;
+
+	if (unit->object.parent_index != NONE && unit->parent_seat_index != NONE)
+	{
+		result = TRUE;
+		if (unit_animation_halo2_is_seat_entry(unit_index))
+			result = FALSE;
+		else
+		{
+			switch (string_id_halo2_to_kirk(state->current.set))
+			{
+			case _halo2_animation_exit:
+			case _halo2_animation_gesture_immediate_8:
+			case _halo2_animation_gesture_directed_9:
+			case _halo2_animation_board:
+			case _halo2_animation_gesture_immediate_2:
+			case _halo2_animation_gesture_directed_5:
+			case _halo2_animation_gesture_directed_6:
+			case _halo2_animation_gesture_directed_7:
+			case _halo2_animation_hard_flinch:
+			case _halo2_animation_gesture_directed_10:
+			case _halo2_animation_eject:
+			case _halo2_animation_gesture_immediate_11:
+			case _halo2_animation_gesture_other:
+			case _halo2_animation_death_grounded:
+			case _halo2_animation_surprise_rear:
+			case _halo2_animation_death_airborne:
+			case _halo2_animation_surprise_front:
+			case _halo2_animation_revival_end_alternate:
+			/* (K's _animation_suppress_fall_dialogue: no map id, above) */
+			case _halo2_animation_revival_release:
+				result = FALSE;
+				break;
+			}
+		}
+		if (!unit_animation_halo2_allows_layer(unit_index, _unit_animation_halo2_disable_parent_hold_bit))
+			result = FALSE;
+	}
+	return result;
+}
+
+/* K unit_animation_can_hold_weapon (@retail 0x1112f0): the action overlay's
+set among the ones that keep the grip (or none), a base set that allows it,
+and neither clip disabling it */
+static boolean unit_animation_halo2_can_hold_weapon(
+	long unit_index)
+{
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	boolean result = TRUE;
+
+	if (control->channels[0].set_id != NONE)
+	{
+		switch (string_id_halo2_to_kirk(control->channels[0].set_id))
+		{
+		case _halo2_animation_melee:
+		case _halo2_animation_fire_0:
+		case _halo2_animation_fire_1:
+		case _halo2_animation_chamber_0:
+		case _halo2_animation_chamber_1:
+		case _halo2_animation_charge_0:
+		case _halo2_animation_charge_1:
+		case _halo2_animation_melee_rising:
+		case _halo2_animation_melee_variant_1:
+		case _halo2_animation_lunge:
+		case _halo2_animation_lunge_strike:
+		case _halo2_animation_melee_first:
+		case _halo2_animation_melee_second:
+		case _halo2_animation_melee_third:
+		case _halo2_animation_melee_flurry:
+		case _halo2_animation_melee_variant_3:
+		case _halo2_animation_melee_airborne:
+		case _halo2_animation_melee_random_0:
+		case _halo2_animation_melee_random_1:
+		case _halo2_animation_melee_random_2:
+		case _halo2_animation_melee_random_3:
+		case _halo2_animation_melee_variant_2:
+		case _halo2_animation_melee_after_first:
+		case _halo2_animation_melee_after_second:
+		case _halo2_animation_airborne_lunge:
+		case _halo2_animation_airborne_lunge_strike:
+			break;
+		default:
+			result = FALSE;
+			break;
+		}
+	}
+	if (unit_animation_halo2_is_seat_entry(unit_index))
+		result = FALSE;
+	else
+	{
+		switch (string_id_halo2_to_kirk(state->current.set))
+		{
+		case _halo2_animation_exit:
+		case _halo2_animation_hard_flinch:
+		case _halo2_animation_prepare_jump:
+		case _halo2_animation_aim_without_grip_1:
+		case _halo2_animation_aim_without_grip_2:
+		case _halo2_animation_death_grounded:
+		case _halo2_animation_aim_without_grip_0:
+		case _halo2_animation_aim_without_grip_3:
+		case _halo2_animation_rising:
+		case _halo2_animation_death_airborne:
+		case _halo2_animation_revival_end_alternate:
+		case _halo2_animation_scripted:
+		case _halo2_animation_revival_release:
+		case _halo2_animation_on_live_biped:
+			result = FALSE;
+			break;
+		}
+	}
+	if (!unit_animation_halo2_allows_layer(unit_index, _unit_animation_halo2_disable_weapon_grip_bit))
+		result = FALSE;
+	return result;
+}
+
+/* K unit_animation_hold_weapon (@retail 0x113ba0) and
+unit_animation_hold_parent (@retail 0x113c60): the limbs pulled to the
+object's markers by the fade's weight */
+static void unit_animation_halo2_hold(
+	long unit_index,
+	long target_index,
+	long fade,
+	boolean uses_weapon_class,
+	long node_count,
+	real_matrix4x3 *nodes)
+{
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct animation_pair_iterator_halo2 iterator;
+	real weight;
+
+	if (state->graph_tag_index == NONE || state->channels[_animation_state_halo2_channel_base].graph_tag_index == NONE ||
+		state->channels[_animation_state_halo2_channel_base].animation_id.index == NONE || target_index == NONE ||
+		!control->fades[fade].duration_ticks)
+	{
+		return;
+	}
+	weight = animation_blend_counter_halo2_get_weight(&control->fades[fade]);
+	if (fabs(weight) < UNIT_ANIMATION_HALO2_REAL_EPSILON)
+		return;
+	animation_pair_iterator_halo2_reset(&iterator);
+	unit_animation_halo2_pull_limbs_to_object(unit_index, target_index, uses_weapon_class, weight, state, &iterator,
+		node_count, nodes);
+}
+
+/* K unit_adjust_node_matrices (unit_animation_control.cpp @retail 0x1130f0):
+the parent hold's and the weapon grip's fades set (in over 0.267 seconds,
+out over a quarter of that; no grip with a weapon in each hand), then the
+limbs reach for the parent's markers and the primary weapon's */
+void unit_animation_halo2_adjust_node_matrices(
+	long unit_index,
+	long node_count,
+	real_matrix4x3 *nodes)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct unit_definition_halo2 const *definition;
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	boolean can_hold_parent, can_hold_weapon;
+
+	if (!unit || !control || !state)
+		return;
+	definition = tag_get(0x756E6974UL /* 'unit' */, unit->object.definition_index);
+	if (!definition || ((definition->unit.flags >> _unit_animation_halo2_skip_control_update_bit) & 1) || state->graph_tag_index == NONE ||
+		state->channels[_animation_state_halo2_channel_base].graph_tag_index == NONE ||
+		state->channels[_animation_state_halo2_channel_base].animation_id.index == NONE)
+	{
+		return;
+	}
+	can_hold_parent = unit_animation_halo2_can_hold_parent(unit_index);
+	can_hold_weapon = unit_animation_halo2_can_hold_weapon(unit_index);
+	/* K unit_is_dual_wielding (unit_dual_wielding.cpp @retail 0xcd660) */
+	if (unit->primary_weapon_slot != NONE && unit->secondary_weapon_slot != NONE)
+		can_hold_weapon = FALSE;
+	animation_blend_counter_halo2_set(&control->fades[_unit_animation_halo2_fade_parent_hold], can_hold_parent,
+		can_hold_parent ? UNIT_ANIMATION_HALO2_ACTION_BLEND_SECONDS : UNIT_ANIMATION_HALO2_QUARTER_BLEND_SECONDS);
+	animation_blend_counter_halo2_set(&control->fades[_unit_animation_halo2_fade_weapon_grip], can_hold_weapon,
+		can_hold_weapon ? UNIT_ANIMATION_HALO2_ACTION_BLEND_SECONDS : UNIT_ANIMATION_HALO2_QUARTER_BLEND_SECONDS);
+	unit_animation_halo2_hold(unit_index, unit->object.parent_index, _unit_animation_halo2_fade_parent_hold, FALSE,
+		node_count, nodes);
+	unit = unit_halo2_get(unit_index);
+	if (unit->primary_weapon_slot != NONE && state->current.weapon_class != NONE && state->current.weapon_type != NONE)
+	{
+		/* K unit_inventory_weapon_index */
+		unit_animation_halo2_hold(unit_index, unit->weapon_object_indices[unit->primary_weapon_slot],
+			_unit_animation_halo2_fade_weapon_grip, TRUE, node_count, nodes);
+		/* (K clears playing_impulse here, which nothing reads) */
+	}
+}
+
 /* ---------- public code: the trace (ours) */
 
 static struct
@@ -1616,7 +2168,7 @@ static void unit_animation_halo2_trace_nodes(
 					animation_channel_halo2_valid(overlay) ? (int)overlay->animation_id.index : -1, (unsigned)overlay->flags,
 					overlay->rate, overlay->frame_position);
 			}
-			fprintf(unit_animation_halo2_trace.nodes, " dual %d %d %d %d grip %d %d %d %d fade %u %u %u %u\n",
+			fprintf(unit_animation_halo2_trace.nodes, " dual %d %d %d %d grip %d %d %d %d fade %u %u %u %u mode %lx class %lx\n",
 				(int)poses[_unit_animation_halo2_primary_dual].graph_index, (int)poses[_unit_animation_halo2_primary_dual].index,
 				(int)poses[_unit_animation_halo2_secondary_dual].graph_index, (int)poses[_unit_animation_halo2_secondary_dual].index,
 				(int)poses[_unit_animation_halo2_primary_grip].graph_index, (int)poses[_unit_animation_halo2_primary_grip].index,
@@ -1624,7 +2176,8 @@ static void unit_animation_halo2_trace_nodes(
 				control->fades[_unit_animation_halo2_fade_weapon_grip].progress_ticks,
 				control->fades[_unit_animation_halo2_fade_weapon_grip].duration_ticks,
 				control->fades[_unit_animation_halo2_fade_weapon_grip].curve_type,
-				control->fades[_unit_animation_halo2_fade_weapon_grip].blend_flags);
+				control->fades[_unit_animation_halo2_fade_weapon_grip].blend_flags, (unsigned long)state->current.mode,
+				(unsigned long)state->current.weapon_class);
 		}
 		/* the change colors, current ones (K object_get_tint_color) */
 		{
@@ -1666,6 +2219,33 @@ static void unit_animation_halo2_trace_nodes(
 						m->forward.i, m->forward.j, m->forward.k, m->left.i, m->left.j, m->left.k, m->up.i, m->up.j,
 						m->up.k, m->position.x, m->position.y, m->position.z);
 				}
+			}
+		}
+		/* the object it rides: its seat and its node matrices */
+		if (unit && object->parent_index != NONE)
+		{
+			real_matrix4x3 const *ride_matrices = object_halo2_node_matrices_get(object->parent_index, &count);
+
+			fprintf(unit_animation_halo2_trace.nodes, "ride %ld seat %d nodes %ld fade %u %u %u %u overlays %d %d %d %d %d %d %x\n",
+				object->parent_index & 0xFFFF, (int)unit->parent_seat_index, ride_matrices ? count : 0L,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].progress_ticks : 0U,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].duration_ticks : 0U,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].curve_type : 0U,
+				control ? control->fades[_unit_animation_halo2_fade_parent_hold].blend_flags : 0U,
+				control ? (int)control->ride_overlays[0].graph_index : -1, control ? (int)control->ride_overlays[0].index : -1,
+				control ? (int)control->ride_overlays[1].graph_index : -1, control ? (int)control->ride_overlays[1].index : -1,
+				control ? (int)control->ride_overlays[2].graph_index : -1, control ? (int)control->ride_overlays[2].index : -1,
+				control ? (unsigned)control->flags : 0U);
+			fprintf(unit_animation_halo2_trace.nodes, "accel %a %a %a local %a %a %a\n",
+				unit->smoothed_ride_acceleration.i, unit->smoothed_ride_acceleration.j, unit->smoothed_ride_acceleration.k,
+				unit->local_ride_acceleration.i, unit->local_ride_acceleration.j, unit->local_ride_acceleration.k);
+			for (n = 0; ride_matrices && n < count; n++)
+			{
+				real_matrix4x3 const *m = &ride_matrices[n];
+
+				fprintf(unit_animation_halo2_trace.nodes, "%a %a %a %a %a %a %a %a %a %a %a %a %a\n", m->scale,
+					m->forward.i, m->forward.j, m->forward.k, m->left.i, m->left.j, m->left.k, m->up.i, m->up.j,
+					m->up.k, m->position.x, m->position.y, m->position.z);
 			}
 		}
 		matrices = object_halo2_node_matrices_get(index, &count);

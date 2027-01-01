@@ -38,6 +38,11 @@ void physlib_halo2_stop_structure_simulation(void);
 detach: an object's component made, or taken away with its bodies */
 void physlib_halo2_object_attach(long object_index);
 void physlib_halo2_object_detach(long object_index);
+/* K object_physics_remove_from_world (@retail 0xb8840) and
+object_physics_add_to_world (@retail 0xb8890): the component kept out of
+the world (its bodies released) and put back */
+void physlib_halo2_object_remove_from_world(long object_index);
+void physlib_halo2_object_add_to_world(long object_index);
 /* K physlib_object_on_activation (@retail 0x1c3850) */
 void physlib_halo2_object_on_activation(long object_index);
 

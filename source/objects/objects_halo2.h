@@ -360,6 +360,8 @@ void objects_halo2_leave_structure_bsp(void);
 void object_halo2_set_physics_at_rest(long object_index, boolean at_rest);
 /* K object_wake_with_parents (simulation_entity_create.cpp) */
 void object_halo2_wake(long object_index);
+/* K object_request_late_update (@retail 0xbba20) */
+void object_halo2_request_late_update(long object_index);
 /* the tick's object passes (K object_lifecycle.cpp): before physics (K
 objects_run_tick_updates @retail 0xb6f10), after it (K
 objects_update_after_physics), and the deferred ones (K objects_finish_tick
