@@ -423,7 +423,7 @@ FALSE if it could not be made */
 boolean tag_validate_other_tags_room(
 	boolean wanted);
 /* the same for tags of another layout (Halo 2 mode's kit from a Custom
-Edition map: port/linux/game/titles/h2_ce_check.c); the room is
+Edition map: port/common/ark/titles/h2_ce_check.c); the room is
 tag_validate_other_tags_room's when it was made, else this check's own */
 boolean tag_validate_other_tags_layout(
 	struct tag_schema_layout const *layout,

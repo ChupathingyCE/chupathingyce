@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # space-separated: CI's server job builds server-x64 alone; none, the
 # build's default targets)
 TARGETS = os.environ.get("HALO_H2_ALLOCATORS_TARGETS", "").split()
-UNITS = re.compile(r"(?:^|/)port/linux/game/halo2/[\w.-]+\.c$")
+UNITS = re.compile(r"(?:^|/)port/(?:linux/game/halo2|common/ark)/[\w.-]+\.c$")
 
 
 def unit_commands():

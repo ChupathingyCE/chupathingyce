@@ -1476,7 +1476,7 @@ static void render_player_frame(
 		_render_target_primary,
 		has_mirror);
 	/* port: Halo 2 mode's APPEARANCE screen's turning player model over the
-	frame (port/linux/game/halo2/h2_menu.c) */
+	frame (port/common/ark/h2_menu.c) */
 	HALO2(void h2_menu_model_render(struct render_camera const *camera); h2_menu_model_render(&window->rasterizer_camera);)
 
 	return;

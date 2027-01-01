@@ -316,9 +316,9 @@ void halo2_mode_log(
 
 #ifdef HALO_HALO2
 #include "halo2/h2_map_storage.h"
-#include "halo2/h2_workshop_maps.h"
-#include "titles/h2_workshop_join.h"
-#include "titles/map_loaders.h"
+#include "../../common/ark/h2_workshop_maps.h"
+#include "../../common/ark/titles/h2_workshop_join.h"
+#include "../../common/ark/titles/map_loaders.h"
 #include <pthread.h>
 
 #include "../include/halo_port_features.h"
@@ -695,9 +695,9 @@ static void halo2_mode_header_name(
 #endif
 
 #ifdef HALO_HALO2
-#include "titles/map_loaders.h"
-#include "titles/mcc_custom_map.h"
-#include "titles/lang.h"
+#include "../../common/ark/titles/map_loaders.h"
+#include "../../common/ark/titles/mcc_custom_map.h"
+#include "../../common/ark/titles/lang.h"
 #ifdef HALO_HALO2
 #include "halo3/h3_pause.h"
 #endif
@@ -749,7 +749,7 @@ boolean halo2_mode_map_path(
 }
 
 #ifdef HALO_HALO2
-#include "titles/h2_level_keep.h"
+#include "../../common/ark/titles/h2_level_keep.h"
 boolean h2_level_direct_header(char const *name, void *header);
 boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
 void h2_level_direct_unload_named(char const *name);
@@ -2074,7 +2074,7 @@ long halo2_mode_list_maps(
 }
 
 #ifdef HALO_HALO2
-#include "titles/workshop_map_list.h"
+#include "../../common/ark/titles/workshop_map_list.h"
 #if HALO_MCC
 int steam_workshop_content_folders(char (*folders)[512], int maximum);
 
@@ -2498,10 +2498,10 @@ static void halo2_mode_invite_join_update(void)
 #endif
 #endif
 
-/* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
+/* ---------- Halo 2's own front end (port/common/ark/h2_menu.c), the
 mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
 
-/* ---------- a Halo 2 level's objects' light (port/linux/game/halo2/h2_lighting.c),
+/* ---------- a Halo 2 level's objects' light (port/common/ark/h2_lighting.c),
 as Project Ark's object_lights.c asks for it */
 
 void halo2_mode_object_lightmap_color(float *color)
@@ -2593,7 +2593,7 @@ int halo2_mode_object_directions(float const *surface_normal, float *primary, fl
 #endif
 }
 
-/* ---------- a Halo 2 level's game rules (port/linux/game/halo2/h2_rules.c) */
+/* ---------- a Halo 2 level's game rules (port/common/ark/h2_rules.c) */
 
 /* a Halo 3 level's vehicles are made as placed, not remapped to the kit's
 multiplayer vehicles (game_engine_remap_vehicle made every one NONE: the

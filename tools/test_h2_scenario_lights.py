@@ -20,11 +20,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
+ARK = ROOT / "port" / "common" / "ark"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def source(name):
-    return (HALO2 / name).read_text(encoding="utf-8")
+    # (Halo 2's own files, or the shared layer's, port/common/ark)
+    return (HALO2 / name if (HALO2 / name).exists() else ARK / name).read_text(encoding="utf-8")
 
 
 def function(text, signature):

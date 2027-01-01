@@ -1,11 +1,11 @@
-"""Halo 2 mode's scoreboard (port/linux/game/halo2/h2_hud.c, h2_hud_draw_scores)
+"""Halo 2 mode's scoreboard (port/common/ark/h2_hud.c, h2_hud_draw_scores)
 as Halo 2 draws it: its cells, its colours, when it opens and the HUD it
 hides. These read the source."""
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HUD = ROOT / "port" / "linux" / "game" / "halo2" / "h2_hud.c"
+HUD = ROOT / "port" / "common" / "ark" / "h2_hud.c"
 ENGINE = ROOT / "source" / "game" / "game_engine.c"
 
 

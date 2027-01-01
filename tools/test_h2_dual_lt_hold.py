@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-DUAL = ROOT / "port" / "linux" / "game" / "halo2" / "h2_dual_wield.c"
+DUAL = ROOT / "port" / "common" / "ark" / "h2_dual_wield.c"
 
 
 def function(source, name):

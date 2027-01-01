@@ -220,8 +220,8 @@ def test_the_browser_sends_clan_changes():
 
 
 def test_halo2_live_has_its_clan():
-    menu = (GAME / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
-    clans = (GAME / "halo2" / "h2_menu_clans.inc").read_text(encoding="utf-8")
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
+    clans = (GAME.parents[1] / "common" / "ark" / "h2_menu_clans.inc").read_text(encoding="utf-8")
     assert '#include "h2_menu_clans.inc"' in menu
     assert 'if (!strcmp(id, "clan"))' in menu
     # (CLAN no longer greyed off XBOX LIVE)

@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC_PLAY = ROOT / "port" / "linux" / "game" / "halo2" / "h2_spec_play.c"
+SPEC_PLAY = ROOT / "port" / "common" / "ark" / "h2_spec_play.c"
 
 
 def function(source, name):

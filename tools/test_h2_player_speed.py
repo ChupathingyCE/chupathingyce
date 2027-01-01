@@ -28,7 +28,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SLAYER = ROOT / "source" / "game" / "game_engine_slayer.c"
-RULES = ROOT / "port" / "linux" / "game" / "halo2" / "h2_rules.c"
+RULES = ROOT / "port" / "common" / "ark" / "h2_rules.c"
 
 RUN_SPEED = 2.25
 GAME = os.environ.get("HALO_TEST_GAME", "")

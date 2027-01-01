@@ -26,7 +26,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
 CINEMATICS = (HALO2 / "h2_cinematics.c").read_text(encoding="utf-8")
-BIPED = (HALO2 / "h2_biped.c").read_text(encoding="utf-8")
+BIPED = (HALO2.parents[2] / "common" / "ark" / "h2_biped.c").read_text(encoding="utf-8")
 RENDER_OBJECTS = (ROOT / "source" / "render" / "render_objects.c").read_text(encoding="utf-8")
 
 

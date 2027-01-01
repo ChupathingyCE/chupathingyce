@@ -1,4 +1,4 @@
-"""Halo 2's particle motion rules (port/linux/game/halo2/h2_particle_styles.c,
+"""Halo 2's particle motion rules (port/common/ark/h2_particle_styles.c,
 h2_particle_draw.c, h2_effects.c), as Halo 2's particle_apply_motion_rules has
 them (kirklandsig/halo2-decompiled 3768648, src/effects/particle_motion_rules.cpp):
 
@@ -25,7 +25,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 HALO2 = ROOT / "port" / "linux" / "game" / "halo2"
-STYLES = HALO2 / "h2_particle_styles.c"
+STYLES = HALO2.parents[2] / "common" / "ark" / "h2_particle_styles.c"
 DRAW = HALO2 / "h2_particle_draw.c"
 EFFECTS = HALO2 / "h2_effects.c"
 PARTICLES = ROOT / "source" / "effects" / "particles.c"
@@ -174,7 +174,7 @@ def run(tmp_path_factory):
     folder = tmp_path_factory.mktemp("particle_motion")
     source = HARNESS.replace("@RANDOM@", function(text, "acceleration_random")).replace("@MOTION@", text[start:end])
     (folder / "test.c").write_text(source, encoding="utf-8")
-    subprocess.run([compiler, "-std=gnu99", "-Wall", "-Werror", "-Wno-unused-function", "-I", str(HALO2), "-o",
+    subprocess.run([compiler, "-std=gnu99", "-Wall", "-Werror", "-Wno-unused-function", "-I", str(HALO2.parents[2] / "common" / "ark"), "-o",
         str(folder / "test"), str(folder / "test.c"), "-lm"], check=True)
     out = subprocess.run([str(folder / "test")], check=True, capture_output=True, text=True).stdout
     return {line.split()[0]: line.split()[1:] for line in out.splitlines()}

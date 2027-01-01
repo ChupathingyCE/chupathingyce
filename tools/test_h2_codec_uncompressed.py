@@ -13,7 +13,7 @@ and 0x2c4de0) read, for channel c and frame f of the block's header
     scale        the float at scale_offset (0x10) + scale_stride (0x1C) x c + 4 f
 
 as they are: no normalizing, and the same decoders for a whole frame and
-between frames. Both of our decoders (port/linux/game/titles/h2_animation.c
+between frames. Both of our decoders (port/common/ark/titles/h2_animation.c
 codec_decode_port, and port/linux/game/halo2/h2_objanim.c codec_decode for
 the devices) are compiled here from the source and run on blocks.
 
@@ -40,7 +40,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-ANIMATION = ROOT / "port" / "linux" / "game" / "titles" / "h2_animation.c"
+ANIMATION = ROOT / "port" / "common" / "ark" / "titles" / "h2_animation.c"
 OBJANIM = ROOT / "port" / "linux" / "game" / "halo2" / "h2_objanim.c"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 

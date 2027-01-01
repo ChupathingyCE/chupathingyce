@@ -46,7 +46,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/delta_services/delta_appearance.h"
 #ifdef HALO_HALO2
 #include "halo3/h3_appearance.h"
-#include "titles/player_models.h"
+#include "../../common/ark/titles/player_models.h"
 #endif
 
 void platform_log(char const *format, ...);

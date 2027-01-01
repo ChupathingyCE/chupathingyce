@@ -3,7 +3,7 @@ sampler (the decompilation's animation_sample_clip_nodes) samples an
 animation's static data for a base animation only; an overlay - a face's
 phonemes, an emotion, an aiming or seat overlay - is its animated data over
 the pose under it. Our decode added the overlay's static data as a change
-too (port/linux/game/titles/h2_animation.c, static_data_used); both of its
+too (port/common/ark/titles/h2_animation.c, static_data_used); both of its
 decodes (decode and the cutscenes' windowed h2_animation_source_decode)
 now leave it out.
 
@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ANIMATION = (ROOT / "port" / "linux" / "game" / "titles" / "h2_animation.c").read_text(encoding="utf-8")
+ANIMATION = (ROOT / "port" / "common" / "ark" / "titles" / "h2_animation.c").read_text(encoding="utf-8")
 
 
 def function(signature):

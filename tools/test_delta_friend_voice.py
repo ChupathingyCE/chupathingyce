@@ -1,6 +1,6 @@
 """The voice flag on friend rows (port/linux/src/delta_services/delta_social.c
 and delta_presence.c, port/linux/src/delta_profile.c, Halo 2's FRIENDS in
-port/linux/game/halo2/h2_menu.c):
+port/common/ark/h2_menu.c):
 
 - a friend's "voice" in the friends state (newer sites') is read, and an
   online friend with it gets DELTA_FRIEND_VOICE, Halo 2's friend record's
@@ -121,7 +121,7 @@ def test_friend_voice(tmp_path):
 
 
 def test_halo2_says_and_shows_the_voice_flag():
-    menu = (GAME / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
     presence = menu[menu.index("static void h2_menu_presence_update(void)"):]
     presence = presence[:presence.index("\n}\n")]
     assert "browser_presence_voice(h2_voice_on());" in presence

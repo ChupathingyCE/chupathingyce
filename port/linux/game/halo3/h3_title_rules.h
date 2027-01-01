@@ -11,7 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef H3_TITLE_RULES_H
 #define H3_TITLE_RULES_H
 
-#include "../titles/title_rules.h"
+#include "../../../common/ark/titles/title_rules.h"
 
 extern struct title_rules const h3_title_rules;
 

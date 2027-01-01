@@ -1,6 +1,6 @@
 """Presence detail, as keys, for Halo 2 and on friends' rows
 (port/linux/src/delta_services/delta_presence.c and delta_social.c,
-port/linux/src/delta_profile.c, Halo 2's port/linux/game/halo2/h2_menu.c):
+port/linux/src/delta_profile.c, Halo 2's port/common/ark/h2_menu.c):
 
 - the detail goes as keys after the rest (delta_presence_detail_fields, as
   Halo 3's does): Halo 2's campaign difficulty ("heroic") and a playlist's
@@ -142,7 +142,7 @@ def test_presence_detail(tmp_path):
 
 
 def test_halo2_says_it_only_with_the_debug_setting():
-    menu = (GAME / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
     presence = menu[menu.index("static void h2_menu_presence_update(void)"):]
     presence = presence[:presence.index("\n}\n")]
     assert 'config_boolean("debug.presence_detail")' in presence

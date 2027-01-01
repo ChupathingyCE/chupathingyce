@@ -389,7 +389,7 @@ sent; none means any Delta session.
 
 ## Halo 2 and Halo 3 build stamp
 
-A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/linux/game/titles/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
+A Halo 2 or Halo 3 host tells each joiner its build stamp (`H2_NET_BUILD_STAMP`, `port/common/ark/titles/h2_net_stamp.c`). A joiner whose stamp is another leaves and says why. Raise it with any change to what the level builders make or to a Halo 2 or Halo 3 message kind's layout or meaning, and take the next number here first.
 
 | Stamp | Change |
 |---|---|

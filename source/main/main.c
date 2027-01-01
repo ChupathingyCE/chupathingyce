@@ -5256,7 +5256,7 @@ void main_loop(
 /* ---------- private code */
 
 #ifdef HALO_HALO2
-/* port: Halo 2 mode's own front end (port/linux/game/halo2/h2_menu.c) asks
+/* port: Halo 2 mode's own front end (port/common/ark/h2_menu.c) asks
 for a level - its main menu's, a campaign level - from this engine's main
 menu: the change made at the next pass of the loop, as this engine's
 menus' are once its main menu's game runs. Last in the file, so that a

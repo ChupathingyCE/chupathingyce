@@ -73,7 +73,7 @@ Called each frame from game_stats_update (main.c).
 #ifdef HALO_HALO2
 /* (a Halo 2 or Halo 3 game's full results: told every blow, shot and
 death too, whether Delta Stats records or not; Halo 1's games send none) */
-#include "titles/title_results.h"
+#include "../../common/ark/titles/title_results.h"
 #endif
 
 #include <math.h>

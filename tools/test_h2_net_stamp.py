@@ -1,4 +1,4 @@
-"""Halo 2 and Halo 3 modes' build stamp (port/linux/game/titles/h2_net_stamp.c):
+"""Halo 2 and Halo 3 modes' build stamp (port/common/ark/titles/h2_net_stamp.c):
 a host of those modes tells each machine that has loaded its stamp, one
 number for what the level builders make and for the modes' message layouts,
 and a joiner whose stamp is another leaves the game and says why. Additive: a
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GAME = ROOT / "port" / "linux" / "game"
-STAMP = GAME / "titles" / "h2_net_stamp.c"
+STAMP = GAME.parents[1] / "common" / "ark" / "titles" / "h2_net_stamp.c"
 DISTRIBUTED = GAME / "network_distributed.c"
 
 
@@ -40,7 +40,7 @@ def test_the_host_tells_a_machine_that_has_loaded():
 
 
 def test_it_is_a_kind_of_the_modes_alone():
-    kinds = function(read(GAME / "titles" / "h2_net_kinds.c"), "boolean h2_net_kind(int type)")
+    kinds = function(read(GAME.parents[1] / "common" / "ark" / "titles" / "h2_net_kinds.c"), "boolean h2_net_kind(int type)")
     assert "case _distributed_message_h2_build_stamp:" in kinds
     assert "_distributed_message_h2_build_stamp = 57," in read(GAME / "network_distributed.h")
 

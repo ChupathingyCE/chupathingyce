@@ -8,7 +8,7 @@ custom_edition_maps.c's and custom_edition_mods.c's (the level lists).
 */
 
 #include "mcc_content.h"
-#include "../content_map_header.h"
+#include "../../../linux/game/content_map_header.h"
 
 #include <stdio.h>
 #include <string.h>

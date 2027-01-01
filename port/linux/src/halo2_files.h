@@ -84,7 +84,7 @@ with their own set */
 #define HALO3_FILES_SET_CROSS "h3cross"
 
 /* the Halo CE map Halo 2 mode makes its kit of Halo 1 effects and sounds
-from (port/linux/game/halo2/h2_level.c's kit_open), Halo 3 mode's too, and
+from (port/common/ark/h2_level.c's kit_open), Halo 3 mode's too, and
 the sentences shown when it is not here (folder: where the Xbox maps go,
 game_assets.h's GAME_ASSETS_SHOWN_XBOX). Halo 3 mode needs no ui.map:
 without it its main menu's map is bloodgulch.map or one of Halo 3's own

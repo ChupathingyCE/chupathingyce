@@ -3448,7 +3448,7 @@ static void mpbots_prepare_ladders(struct collision_bsp const *bsp)
 
 #ifdef HALO_HALO2
 /* port: a Halo 3 level's lifts, among the teleporters as the ladders are: a
-column that carries a biped up (halo2/h2_phantoms.c: Blackout's, the only way
+column that carries a biped up (ark/h2_phantoms.c: Blackout's, the only way
 onto its north tower's floors, which the bots never came to). Its foot is the
 ground under the column; its landing the highest floor beside the column's top
 that nothing stands before (looked for round about it, nearer first). A bot

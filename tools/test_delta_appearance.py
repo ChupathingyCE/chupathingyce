@@ -132,7 +132,7 @@ def test_appearance(tmp_path):
 
 def test_the_fields_match_the_site_and_the_stores():
     # (the same fields titles.txt keeps: h2_port_stubs.c and h3_appearance.c)
-    stubs = (ROOT / "port" / "linux" / "game" / "titles" / "h2_port_stubs.c").read_text(encoding="utf-8")
+    stubs = (ROOT / "port" / "common" / "ark" / "titles" / "h2_port_stubs.c").read_text(encoding="utf-8")
     halo3 = (ROOT / "port" / "linux" / "game" / "halo3" / "h3_appearance.c").read_text(encoding="utf-8")
     assert 'TITLE_PROFILE_HALO2, "appearance"' in stubs
     for field in ("model", "armor", "colors", "emblem"):
@@ -163,7 +163,7 @@ def test_a_look_that_arrives_shows_in_the_open_menus():
     update = menu[menu.index("void h3_menu_update(void)\n{"):]
     update = update[:update.index("\n}\n")]
     assert "appearance_sync_taken() != seen" in update and "look_from_store();" in update
-    h2 = (halo2 / "h2_menu.c").read_text(encoding="utf-8")
+    h2 = (halo2.parents[2] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
     shown = h2[h2.index("static void h2_menu_appearance_shown("):]
     assert "h2_emblem_profile_get(player_models_first_profile(), emblem);" in shown[:shown.index("\n}\n")]
 

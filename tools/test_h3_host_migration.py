@@ -75,7 +75,7 @@ def test_every_way_in_asks_the_setting_or_the_mode():
 
 
 def test_it_is_a_kind_of_the_modes_alone():
-    kinds = function(read(GAME / "titles" / "h2_net_kinds.c"), "boolean h2_net_kind(int type)")
+    kinds = function(read(GAME.parents[1] / "common" / "ark" / "titles" / "h2_net_kinds.c"), "boolean h2_net_kind(int type)")
     assert "case _distributed_message_h3_host_migration:" in kinds
     assert "_distributed_message_h3_host_migration = 63," in read(GAME / "network_distributed.h")
 

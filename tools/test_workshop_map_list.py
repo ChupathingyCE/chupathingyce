@@ -1,5 +1,5 @@
 """Halo 2 and Halo 3 Workshop maps in the games' map pickers
-(port/linux/game/titles/workshop_map_list.c): which rows there are and in
+(port/common/ark/titles/workshop_map_list.c): which rows there are and in
 what order, an opted-out item's none, a refused map's kept with its line.
 Builds the unit with port/linux/tests/workshop_map_list_test.c and runs it
 on scratch Steam libraries laid out as Workshop items. No game assets.
@@ -72,8 +72,8 @@ def binary(tmp_path_factory):
         [cc, "-std=c11", "-D_DEFAULT_SOURCE", "-D_XOPEN_SOURCE=700", "-Wall", "-Wextra", "-Werror", "-O1",
          "-fsanitize=address,undefined",
          str(ROOT / "port" / "linux" / "tests" / "workshop_map_list_test.c"),
-         str(ROOT / "port" / "linux" / "game" / "titles" / "workshop_map_list.c"),
-         str(ROOT / "port" / "linux" / "game" / "titles" / "mcc_custom_map.c"),
+         str(ROOT / "port" / "common" / "ark" / "titles" / "workshop_map_list.c"),
+         str(ROOT / "port" / "common" / "ark" / "titles" / "mcc_custom_map.c"),
          str(ROOT / "port" / "common" / "content" / "game" / "content_sha256.c"),
          "-o", str(out)],
         capture_output=True, text=True,

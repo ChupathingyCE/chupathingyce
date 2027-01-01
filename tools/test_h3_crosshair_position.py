@@ -25,7 +25,7 @@ def test_halo3_keeps_its_own_reticle():
 
 HALO2 = ROOT / "port/linux/game/halo2"
 FRAME = (HALO2.parent / "halo3" / "h3_frame.c").read_text(encoding="latin-1")
-ZOOM = (HALO2.parent / "titles" / "hud1_zoom.c").read_text(encoding="latin-1")
+ZOOM = (HALO2.parents[2] / "common" / "ark" / "titles" / "hud1_zoom.c").read_text(encoding="latin-1")
 
 
 def test_halo3_zoom_keeps_the_unzoomed_aim():

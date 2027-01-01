@@ -4820,7 +4820,7 @@ word network_damage_wire_sample(
 #endif
 
 #ifdef HALO_HALO2
-/* ---------- Halo 2 mode: a dual wielder's left-hand weapon (port/linux/game/halo2/h2_dual_wield.c)
+/* ---------- Halo 2 mode: a dual wielder's left-hand weapon (port/common/ark/h2_dual_wield.c)
 
 Last in the file, so that a build without the mode compiles it line for
 line as before. The left weapon is in none of its unit's weapon slots, so

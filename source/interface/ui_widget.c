@@ -2736,7 +2736,7 @@ void display_error_when_main_menu_loaded(
 /* port: the error queued for the main menu, taken off it (NONE: none was):
 Halo 3 mode's host migration (port/linux/game/halo3/h3_host_migration.c: the
 game whose lost connection queued it goes on with another host), and a
-join left for its Workshop map (port/linux/game/titles/h2_workshop_join.c:
+join left for its Workshop map (port/common/ark/titles/h2_workshop_join.c:
 its front end's dialog says what happens instead) */
 short ui_widget_port_take_main_menu_error(
 	void)
@@ -13305,7 +13305,7 @@ boolean ui_widget_port_screen_press(
 
 #ifdef HALO_HALO2
 /* port: the screen open on the first stack, by its tag's name ("" for
-none): Halo 2 mode's front end (port/linux/game/halo2/h2_menu.c) draws its
+none): Halo 2 mode's front end (port/common/ark/h2_menu.c) draws its
 lobby over this engine's. Last in the file, so that a build without the
 mode compiles it line for line as before */
 char const *ui_widget_port_active_screen_name(

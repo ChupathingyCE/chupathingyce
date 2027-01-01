@@ -202,7 +202,7 @@ enum
 
 #ifdef HALO_HALO2
 boolean h2_rules_sky_layer_fog_at(void const *shader, float maximum_density, float const atmospheric[3], float *density,
-	float colour[3]);   /* (port/linux/game/halo2/h2_rules.c) */
+	float colour[3]);   /* (port/common/ark/h2_rules.c) */
 boolean halo2_glass_pass_set(void const *glass, float fade);   /* (port/linux/game/halo2/h2_bugfix1.c) */
 long halo2_glass_pass_illumination_map(void const *glass);
 void halo2_glass_pass_clear(void);

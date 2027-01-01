@@ -15,7 +15,7 @@ import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LIGHTING = ROOT / "port" / "linux" / "game" / "halo2" / "h2_lighting.c"
+LIGHTING = ROOT / "port" / "common" / "ark" / "h2_lighting.c"
 
 
 def directions_source():

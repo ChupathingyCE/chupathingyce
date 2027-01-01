@@ -222,7 +222,7 @@ def test_party(tmp_path):
 
 
 def test_halo2_menus_use_the_party():
-    menu = (HALO2 / "h2_menu.c").read_text(encoding="utf-8")
+    menu = (HALO2.parents[2] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
     party = (HALO2 / "h2_party.c").read_text(encoding="utf-8")
     # (FRIENDS' PARTY row, the dialog, the update each frame)
     assert '"party"' in menu and "_h2_menu_dialog_party" in menu

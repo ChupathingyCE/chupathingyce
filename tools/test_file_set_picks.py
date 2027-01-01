@@ -13,9 +13,9 @@ LAUNCHER = ROOT / "port/common/ui/host/launcher.c"
 MODE = ROOT / "port/linux/game/halo2_mode.c"
 BROWSER = ROOT / "port/linux/src/browser.c"
 ASSETS = ROOT / "port/linux/game/game_assets.h"
-STUBS = ROOT / "port/linux/game/titles/h2_port_stubs.c"
+STUBS = ROOT / "port/common/ark/titles/h2_port_stubs.c"
 H3_BASIC = ROOT / "port/linux/game/halo3/h3_menu_basic.c"
-H2_MENU = ROOT / "port/linux/game/halo2/h2_menu.c"
+H2_MENU = ROOT / "port/common/ark/h2_menu.c"
 
 
 def read(path):

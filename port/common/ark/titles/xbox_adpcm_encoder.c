@@ -16,7 +16,7 @@ their sound's.
 */
 
 #include "xbox_adpcm_encoder.h"
-#include "../content_audio.h"
+#include "../../../linux/game/content_audio.h"
 
 #include <string.h>
 

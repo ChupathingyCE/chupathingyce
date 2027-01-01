@@ -1,5 +1,5 @@
 """Appear Offline (port/linux/src/delta_services/delta_social.c, Halo 2's
-Edit Profile > Xbox Live row in port/linux/game/halo2/h2_menu.c):
+Edit Profile > Xbox Live row in port/common/ark/h2_menu.c):
 
 - the friends state's "you.appear_offline" is what the row says;
 - a choice goes to the profile's privacy ("appear_offline", the same
@@ -126,7 +126,7 @@ def test_appear_offline(tmp_path):
 
 
 def test_halo2_row_opens_appear_offline():
-    menu = (GAME / "halo2" / "h2_menu.c").read_text(encoding="utf-8")
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text(encoding="utf-8")
     # (the row is offered again, and opens the dialog)
     unavailable = menu[menu.index("static boolean h2_menu_item_unavailable("):]
     unavailable = unavailable[:unavailable.index("\n}\n")]

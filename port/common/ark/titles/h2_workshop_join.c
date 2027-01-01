@@ -13,14 +13,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cseries.h"
 #include "halo2_mode.h"
-#include "../../include/halo_port_features.h"
+#include "../../../linux/include/halo_port_features.h"
 #include "h2_workshop_join.h"
 #include "h2_workshop_maps.h"
-#include "../../src/workshop_browser.h"
-#include "../../src/delta_services/delta_content.h"
+#include "../../../linux/src/workshop_browser.h"
+#include "../../../linux/src/delta_services/delta_content.h"
 #if defined(HALO_GAME_BROWSER)
-#include "../direct_join.h"
-#include "../../src/p2p.h"
+#include "../../../linux/game/direct_join.h"
+#include "../../../linux/src/p2p.h"
 #endif
 
 #include <stdio.h>

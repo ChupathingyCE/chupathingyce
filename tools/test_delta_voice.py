@@ -289,7 +289,7 @@ def test_mutes_and_blocks():
     voice = (GAME / "halo2" / "h2_voice.c").read_text()
     assert "chat_local_mute(player->machine_index" in voice
     assert "voice_game_machine_talking(player->machine_index)" in voice
-    menu = (GAME / "halo2" / "h2_menu.c").read_text()
+    menu = (GAME.parents[1] / "common" / "ark" / "h2_menu.c").read_text()
     # (Voice Output opens VOICE; Voice Masking stays grayed)
     unavailable = menu[menu.index("static boolean h2_menu_item_unavailable(short screen, char const *id)\n{"):]
     unavailable = unavailable[:unavailable.index("};")]
