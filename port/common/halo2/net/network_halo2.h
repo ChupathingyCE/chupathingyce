@@ -60,6 +60,7 @@ struct network_halo2_game_roster
 	struct network_halo2_machine_address machines[SIMULATION_HALO2_MACHINE_LIMIT];
 	struct network_halo2_machine_address local_machine;
 	struct network_halo2_game_player players[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
+	int32_t initial_random_state; /* the game's seed, from the host's start-game settings (K network_session_start_game) */
 };
 
 /* before the map loads: the game through the session's modes; the host's
@@ -67,6 +68,11 @@ leader counts down once HALO_H2_NET_PLAYERS machines are ready and the host
 starts the game (each is told tick 0 comes next); a peer waits until its
 game launched and it is told. The game's roster out; false: no game */
 int network_halo2_wait_for_game(struct network_halo2_game_roster *roster);
+/* the same with the lobby's screen: frame(context) runs once a pass in place
+of the wait (the menus drawn and their input taken), and the countdown
+starts only when a player asks for it there (network_lobby_halo2.h); no lab
+leader */
+int network_halo2_wait_for_game_in_lobby(struct network_halo2_game_roster *roster, void (*frame)(void *context), void *context);
 /* (the host's) a remote player's last action, if it is valid and recent */
 int network_halo2_remote_action(struct network_halo2_machine_address const *machine, int32_t user_index, int32_t game_time,
 	float seconds_per_tick, struct simulation_halo2_player_action *action);

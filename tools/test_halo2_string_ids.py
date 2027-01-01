@@ -41,6 +41,29 @@ def rows():
     return out
 
 
+def other_rows():
+    """HALO2_STRING_ID_OTHER_LIST: Kirk's constants kept outside string_handles.h"""
+    out = []
+    for m in re.finditer(r'^\tOTHER\((\w+), (0x[0-9a-f]+), "([^"]*)", "([^"]+)"\)', INC.read_text(), re.M):
+        out.append((m.group(1), int(m.group(2), 16), m.group(3), m.group(4)))
+    return out
+
+
+def all_rows():
+    return rows() + [(n, v, t) for n, v, t, _ in other_rows()]
+
+
+def test_other_rows_are_kirks():
+    if not KIRK.exists():
+        pytest.skip("no Kirk decomp")
+    assert other_rows()
+    for name, value, _, file in other_rows():
+        kirk = re.findall(r'^\s*' + name + r'\s*=\s*(0x[0-9a-fA-F]+)', (KIRK / file).read_text(), re.M)
+        assert [int(v, 16) for v in kirk] == [value], name
+    # none of them repeats a number of the main list
+    assert not {v for _, v, _ in rows()} & {v for _, v, _, _ in other_rows()}
+
+
 def test_rows_are_kirks():
     header = KIRK / "include/base/string_handles.h"
     if not header.exists():
@@ -54,7 +77,7 @@ def test_text_is_the_xboxs():
         pytest.skip("HALO_H2_XBOX_MAPS not set")
     from tag_diff import H2Xbox
     x = H2Xbox(XBOX, "lockout")
-    for name, sid, text in rows():
+    for name, sid, text in all_rows():
         assert x.string(sid) == text, name
         assert sid >> 24 == len(text), name
 
@@ -137,12 +160,12 @@ def test_mcc_resolves(resolver, name):
         if t:
             first.setdefault(t, i)
     want = []
-    for _, sid, text in rows():
+    for _, sid, text in all_rows():
         i = first.get(text)
         want.append("ffffffff" if i is None else f"{(len(text) << 24) | i:x}")
-    out = subprocess.run([str(exe), str(tmp / f"{name}.txt")] + [f"{sid:x}" for _, sid, _ in rows()],
+    out = subprocess.run([str(exe), str(tmp / f"{name}.txt")] + [f"{sid:x}" for _, sid, _ in all_rows()],
                          check=True, capture_output=True, text=True, timeout=60).stdout.split("\n")
-    assert out[0].split() == [f"{sid:x}" for _, sid, _ in rows()]  # no MCC map: the constants themselves
+    assert out[0].split() == [f"{sid:x}" for _, sid, _ in all_rows()]  # no MCC map: the constants themselves
     assert out[1].split() == want
     # the finding the resolver exists for: walk_front is another number on MCC
     walk = [w for (n, _, _), w in zip(rows(), want) if n == "_animation_move_forward_slow"]
