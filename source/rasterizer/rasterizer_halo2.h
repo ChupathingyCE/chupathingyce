@@ -61,6 +61,9 @@ void rasterizer_halo2_frame_end(void);
 /* K view_compute_projection_matrices with render_view_set_constants: the
 view's viewport and its 12 rows of constants */
 void rasterizer_halo2_view_begin(struct rasterizer_halo2_camera const *camera);
+/* the view's pixels per world unit one unit ahead, up the screen (K
+s_view_projection_matrices::screen_scale_y) */
+real rasterizer_halo2_screen_scale_y(void);
 /* K the offscreen mode's target: drawn into between begin and end, then
 read by later passes (K _engine_texture_offscreen) */
 boolean rasterizer_halo2_offscreen_begin(void);
