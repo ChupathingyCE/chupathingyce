@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "cseries_windows.h"
 #include "cache/cache_files_halo2.h"
+#include "cache/physical_memory_map_halo2.h"
 #include "../../port/common/native/game/native_tags.h"
 
 #include <stddef.h>
@@ -195,7 +196,7 @@ static char const *cache_file_halo2_name_at(
 
 /* ---------- public code */
 
-boolean halo2_engine_active(
+boolean cache_files_halo2_loaded(
 	void)
 {
 	return cache_file_halo2_globals.loaded;
@@ -244,18 +245,18 @@ boolean cache_files_halo2_load_map(
 		return cache_file_halo2_fail("its tag data lies past the end of the file");
 	}
 
-	/* (K: physical_memory_malloc_low from the map's memory stage, which is
-	the Xbox's first free page above the kernel's: the same address) */
-	cache_file_halo2_globals.tag_memory = XPhysicalAlloc((unsigned long)header->tag_memory_size,
-		CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS & 0x7FFFFFFFUL, 0, PAGE_READWRITE);
+	/* K: physical_memory_malloc_low from the map's stage, whose bottom is
+	the range's first page: the tags' own address. The caller begins the
+	stage before and leaves it after (K main_map_resources.cpp); a stage that
+	has given its bottom away can't hold the tags where they point */
+	cache_file_halo2_globals.tag_memory = physical_memory_halo2_malloc_low(header->tag_memory_size, PAGE_READWRITE);
 	if (!cache_file_halo2_globals.tag_memory ||
 		xbox_address(cache_file_halo2_globals.tag_memory) != CACHE_FILE_HALO2_TAG_MEMORY_ADDRESS)
 	{
-		if (cache_file_halo2_globals.tag_memory)
-			XPhysicalFree(cache_file_halo2_globals.tag_memory);
 		cache_file_halo2_globals.tag_memory = NULL;
 		native_file_map_close(&cache_file_halo2_globals.file);
-		return cache_file_halo2_fail("tag memory is taken at 0x80061000");
+		return cache_file_halo2_fail(physical_memory_halo2_reserved() ?
+			"the stage's bottom isn't at 0x80061000, or it has no room" : "Halo 2's memory isn't reserved");
 	}
 	/* adjacent in the file, opposite ends of tag memory */
 	memcpy(cache_file_halo2_globals.tag_memory, cache_file_halo2_globals.file.data + header->tag_data_offset,
@@ -307,8 +308,7 @@ boolean cache_files_halo2_load_map(
 void cache_files_halo2_dispose_map(
 	void)
 {
-	if (cache_file_halo2_globals.tag_memory)
-		XPhysicalFree(cache_file_halo2_globals.tag_memory);
+	/* (the tag memory is the stage's: leaving the stage gives it back) */
 	if (cache_file_halo2_globals.file.data)
 		native_file_map_close(&cache_file_halo2_globals.file);
 	memset(&cache_file_halo2_globals, 0, offsetof(__typeof__(cache_file_halo2_globals), error));
