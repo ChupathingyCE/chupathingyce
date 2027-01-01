@@ -163,6 +163,9 @@ void rasterizer_halo2_frame_end(
 	D3DDevice_Present(NULL, NULL, NULL, NULL);
 }
 
+/* the view's viewport, for a change of its depth range */
+static D3DVIEWPORT8 rasterizer_halo2_view_viewport;
+
 /* K view_compute_projection_matrices (@retail 0x2fd90): the camera's frame
 (right, up, backward) and the projection matrix, a point a row on the left;
 K render_projection_set_constants (@retail 0x12d50): the world to clip
@@ -201,6 +204,7 @@ void rasterizer_halo2_view_begin(
 	viewport.MinZ = 0.0f;
 	viewport.MaxZ = 1.0f;
 	D3DDevice_SetViewport(&viewport);
+	rasterizer_halo2_view_viewport = viewport;
 
 	rasterizer_halo2_cross(camera->forward, camera->up, right);
 	rasterizer_halo2_cross(right, camera->forward, up);
@@ -351,6 +355,21 @@ struct D3DBaseTexture *rasterizer_halo2_offscreen_texture(
 	void)
 {
 	return (struct D3DBaseTexture *)rasterizer_halo2_globals.offscreen_texture;
+}
+
+/* (ours) the view's depth range: K's depth clip clamp
+(D3DRS_DEPTHCLIPCONTROL, k_depth_clip_control_clamp), which our device
+doesn't have, for a draw that writes no depth and lies behind the rest:
+all its depths at the range's one end */
+void rasterizer_halo2_depth_range_set(
+	real minimum,
+	real maximum)
+{
+	D3DVIEWPORT8 viewport = rasterizer_halo2_view_viewport;
+
+	viewport.MinZ = minimum;
+	viewport.MaxZ = maximum;
+	D3DDevice_SetViewport(&viewport);
 }
 
 #endif

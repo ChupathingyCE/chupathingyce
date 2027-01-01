@@ -113,7 +113,13 @@ void render_halo2_frame(
 	if (render_halo2_globals.map_begun)
 	{
 		rasterizer_halo2_view_begin(camera);
-		structure_render_halo2_draw(&structure);
+		memset(&structure, 0, sizeof(structure));
+		/* (debug 2048: the sky alone) */
+		if (!(shaders_halo2_debug() & 2048))
+			structure_render_halo2_draw(&structure);
+		/* K render_view_passes: the sky after the lightmap stage's modes,
+		where the structure left the depth at its farthest */
+		statistics->sky_parts = sky_halo2_draw(camera->position, camera->far_distance);
 		statistics->clusters = structure.clusters;
 		statistics->clusters_linked = structure.clusters_linked;
 		statistics->parts = structure.parts;

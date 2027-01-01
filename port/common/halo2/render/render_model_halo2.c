@@ -1,0 +1,479 @@
+/*
+RENDER_MODEL_HALO2.C
+
+Halo 2's render models drawn without an object, and the sky, which is one
+(halo2_render.h): a model's default pose, its node matrices for the vertex
+programs, and the parts of each region's first look at the second finest
+detail level, with their materials' transparent passes.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors):
+K/src/rendering/render_device.cpp (render_model_draw_with_nodes @retail
+0x4c690, vertex_constants_set_current_nodes),
+K/src/rendering/render_lights_shadows_sky.cpp (sky_model_render @retail
+0x3ede0, sky_model_build_nodes @retail 0x3ea60, sky_transform_matrices),
+K/src/objects/render_model_nodes_and_permutations.cpp
+(render_model_get_default_orientations @retail 0x16d940,
+render_model_build_node_matrices @retail 0x16d9c0),
+K/src/rendering/render_model_matrices.cpp
+(render_model_build_vertex_matrices), K/src/rendering/render_model_matrix_set.cpp
+(node_matrices_build), K/src/rendering/object_render_cache.cpp
+(render_model_get_shown_sections @retail 0x3e420),
+K/src/maps/structure_cluster_portals.cpp (cluster_get_sky).
+
+Ours, for now: the sky is the first cluster's with one (K: the camera's
+cluster's); a model's blends are left out (the sky's sections have none).
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "cseries.h"
+
+#ifdef HALO_HALO2
+
+#include "cseries_windows.h"
+#include "math/real_math.h"
+#include <stddef.h>
+#include "tag_files/tag_groups.h"
+#include "cache/cache_files_halo2.h"
+#include "../definitions/definitions_halo2.h"
+#include "../definitions/scenario_definitions_halo2.h"
+#include "halo2_render.h"
+#include "rasterizer/rasterizer_halo2.h"
+#include <xdk_d3d8.h>
+
+#include <math.h>
+#include <string.h>
+
+/* ---------- constants */
+
+#define RENDER_MODEL_TAG_HALO2 0x6D6F6465UL /* 'mode' */
+#define SKY_TAG_HALO2 0x736B7920UL /* 'sky ' */
+
+enum
+{
+	/* K k_scenario_first_sky_is_default_flag */
+	SCENARIO_HALO2_FIRST_SKY_IS_DEFAULT_FLAG = 1 << 1,
+};
+
+/* ---------- private code */
+
+/* a node matrix as the vertex programs read it: three rows of x, y, z and
+the position (K s_node_matrix) */
+struct node_matrix_halo2
+{
+	real rows[3][4];
+};
+
+static void render_model_halo2_matrix_from_kirk(
+	real const *kirk,
+	real_matrix4x3 *matrix)
+{
+	/* K transform4x3f and real_matrix4x3: scale, forward, left, up, position */
+	memcpy(matrix, kirk, sizeof(*matrix));
+}
+
+/* K render_model_get_default_orientations and render_model_build_node_matrices:
+the default pose, each node placed by its parent from the root at the
+origin, forward and up the world's */
+static long render_model_halo2_default_pose(
+	struct render_model_tag_halo2 const *model,
+	real_matrix4x3 *matrices)
+{
+	static real_vector3d const forward = { { 1.0f, 0.0f, 0.0f } };
+	static real_vector3d const up = { { 0.0f, 0.0f, 1.0f } };
+	static real_point3d const origin = { { 0.0f, 0.0f, 0.0f } };
+	long queue[RENDER_MODEL_HALO2_MAXIMUM_NODES];
+	long read_index = 0;
+	long write_index = 1;
+	real_matrix4x3 root;
+	long count = model->nodes.count;
+
+	if (count <= 0 || count > RENDER_MODEL_HALO2_MAXIMUM_NODES)
+		return 0;
+	matrix4x3_from_point_and_vectors(&root, &origin, &forward, &up);
+	queue[0] = 0;
+	while (read_index != write_index)
+	{
+		long node_index = queue[read_index++];
+		struct render_model_node_halo2 const *node = TAG_BLOCK_HALO2_GET(&model->nodes, node_index,
+			struct render_model_node_halo2);
+		real_orientation orientation;
+		real_matrix4x3 local;
+
+		if (!node)
+			break;
+		orientation.rotation.v.i = node->default_rotation[0];
+		orientation.rotation.v.j = node->default_rotation[1];
+		orientation.rotation.v.k = node->default_rotation[2];
+		orientation.rotation.w = node->default_rotation[3];
+		orientation.translation.x = node->default_translation[0];
+		orientation.translation.y = node->default_translation[1];
+		orientation.translation.z = node->default_translation[2];
+		orientation.scale = 1.0f;
+		matrix4x3_from_orientation(&local, &orientation);
+		matrix4x3_multiply(node_index == 0 || node->parent_node_index < 0 || node->parent_node_index >= count ?
+			&root : &matrices[node->parent_node_index], &local, &matrices[node_index]);
+		if (node->next_sibling_node_index != NONE && write_index < RENDER_MODEL_HALO2_MAXIMUM_NODES)
+			queue[write_index++] = node->next_sibling_node_index;
+		if (node->first_child_node_index != NONE && write_index < RENDER_MODEL_HALO2_MAXIMUM_NODES)
+			queue[write_index++] = node->first_child_node_index;
+	}
+	return count;
+}
+
+/* K render_model_build_vertex_matrices: each node's matrix times its
+inverse default pose, as rows, the scale in the axes */
+static void render_model_halo2_vertex_matrices(
+	struct render_model_tag_halo2 const *model,
+	real_matrix4x3 const *nodes,
+	long count,
+	struct node_matrix_halo2 *out)
+{
+	long index;
+
+	for (index = 0; index < count; index++)
+	{
+		struct render_model_node_halo2 const *node = TAG_BLOCK_HALO2_GET(&model->nodes, index,
+			struct render_model_node_halo2);
+		real_matrix4x3 inverse;
+		real_matrix4x3 matrix;
+
+		if (!node)
+			break;
+		render_model_halo2_matrix_from_kirk(node->inverse, &inverse);
+		matrix4x3_multiply(&nodes[index], &inverse, &matrix);
+		out[index].rows[0][0] = matrix.forward.i * matrix.scale;
+		out[index].rows[0][1] = matrix.left.i * matrix.scale;
+		out[index].rows[0][2] = matrix.up.i * matrix.scale;
+		out[index].rows[0][3] = matrix.position.x;
+		out[index].rows[1][0] = matrix.forward.j * matrix.scale;
+		out[index].rows[1][1] = matrix.left.j * matrix.scale;
+		out[index].rows[1][2] = matrix.up.j * matrix.scale;
+		out[index].rows[1][3] = matrix.position.y;
+		out[index].rows[2][0] = matrix.forward.k * matrix.scale;
+		out[index].rows[2][1] = matrix.left.k * matrix.scale;
+		out[index].rows[2][2] = matrix.up.k * matrix.scale;
+		out[index].rows[2][3] = matrix.position.z;
+	}
+}
+
+/* K vertex_constants_set_current_nodes and node_matrices_build's ranges: a
+section's own node, else its node map's matrices in order, else the
+model's first nodes */
+static void render_model_halo2_section_nodes(
+	struct render_model_tag_halo2 const *model,
+	struct model_section_record_halo2 const *section,
+	struct render_model_section_geometry_halo2 const *geometry,
+	struct node_matrix_halo2 const *matrices,
+	long matrix_count)
+{
+	struct node_matrix_halo2 mapped[RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES];
+	long count;
+	long index;
+
+	if (section->node_index != NONE)
+	{
+		if (section->node_index >= 0 && section->node_index < matrix_count)
+			D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_NODES, &matrices[section->node_index], 3);
+		return;
+	}
+	if (geometry->node_count > 0 && geometry->nodes)
+	{
+		unsigned char const *map = xbox_pointer(geometry->nodes);
+
+		count = geometry->node_count < (long)section->info.own_node_count ? geometry->node_count : section->info.own_node_count;
+		if (count > RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES)
+			count = RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES;
+		for (index = 0; index < count; index++)
+			mapped[index] = matrices[map[index] < matrix_count ? map[index] : 0];
+		if (count > 0)
+			D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_NODES, mapped, (DWORD)(count * 3));
+		return;
+	}
+	count = section->info.node_count ? section->info.node_count :
+		(model->nodes.count < RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES ? model->nodes.count : RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES);
+	if (count > matrix_count)
+		count = matrix_count;
+	if (count > 0)
+		D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_NODES, matrices, (DWORD)(count * 3));
+}
+
+/* ---------- public code */
+
+/* K render_model_draw_with_nodes (@retail 0x4c690): a model without an
+object, each region's first look at detail level 4, only the parts
+without a lightmap, with their materials' transparent passes (the first
+detail group, the first variant), both sides, as strips */
+long render_model_halo2_draw_with_nodes(
+	long render_model_index,
+	real_matrix4x3 const *nodes,
+	long node_count)
+{
+	struct render_model_tag_halo2 const *model = tag_get(RENDER_MODEL_TAG_HALO2, render_model_index);
+	static struct node_matrix_halo2 matrices[RENDER_MODEL_HALO2_MAXIMUM_NODES];
+	real const *bounds;
+	long region_index;
+	long parts_drawn = 0;
+
+	if (!model || node_count <= 0)
+		return 0;
+	render_model_halo2_vertex_matrices(model, nodes, node_count, matrices);
+	bounds = model->vertex_bounds.count > 0 ? xbox_pointer(model->vertex_bounds.address) : NULL;
+	for (region_index = 0; region_index < model->regions.count; region_index++)
+	{
+		struct render_model_region_halo2 const *region = TAG_BLOCK_HALO2_GET(&model->regions, region_index,
+			struct render_model_region_halo2);
+		struct render_model_permutation_halo2 const *permutation;
+		struct model_section_record_halo2 *section;
+		struct render_model_section_geometry_halo2 const *geometry;
+		struct geometry_part_range_halo2 const *parts;
+		unsigned short const *indices;
+		long section_index;
+		long part_index;
+
+		/* K render_model_get_shown_sections: the first look */
+		if (!region || region->permutations.count <= 0 ||
+			!(permutation = TAG_BLOCK_HALO2_GET(&region->permutations, 0, struct render_model_permutation_halo2)))
+		{
+			continue;
+		}
+		section_index = (unsigned char)permutation->section_indices[RENDER_MODEL_HALO2_WITHOUT_OBJECT_DETAIL_LEVEL];
+		if (section_index == RENDER_MODEL_HALO2_NO_SECTION ||
+			!(section = TAG_BLOCK_HALO2_GET(&model->sections, section_index, struct model_section_record_halo2)) ||
+			section->info.vertex_count <= 0 || section->info.triangle_count <= 0 || section->info.part_count <= 0 ||
+			!geometry_cache_halo2_block_acquire(&section->block) || !section->geometry)
+		{
+			continue;
+		}
+		geometry = xbox_pointer(section->geometry);
+		if (!geometry->geometry.parts || !geometry->geometry.indices)
+			continue;
+		render_model_halo2_section_nodes(model, section, geometry, matrices, node_count);
+		if (shaders_halo2_debug() & 512)
+		{
+			static long logged_sections = 0;
+
+			if (logged_sections++ < 4)
+			{
+				shaders_halo2_refused("model %08lx section %ld: kind %u, compression %x, node %d, %ld mapped, %u nodes, %u own, %ld parts, "
+					"%ld indices", (unsigned long)render_model_index, section_index, section->info.vertex_kind,
+					section->info.compression_flags, section->node_index, geometry->node_count, section->info.node_count,
+					section->info.own_node_count, (long)geometry->geometry.part_count, (long)geometry->geometry.index_count);
+				if (geometry->geometry.streams)
+				{
+					struct geometry_stream_halo2 const *streams = xbox_pointer(geometry->geometry.streams);
+					long stream;
+
+					for (stream = 0; stream < geometry->geometry.stream_count && stream < 4; stream++)
+						shaders_halo2_refused("stream %ld: layout %u, stride %u, %u vertices", stream, streams[stream].format,
+							streams[stream].stride, streams[stream].vertex_count);
+				}
+				shaders_halo2_refused("node matrix 0: %.2f %.2f %.2f %.2f / %.2f %.2f %.2f %.2f / %.2f %.2f %.2f %.2f",
+					matrices[0].rows[0][0], matrices[0].rows[0][1], matrices[0].rows[0][2], matrices[0].rows[0][3],
+					matrices[0].rows[1][0], matrices[0].rows[1][1], matrices[0].rows[1][2], matrices[0].rows[1][3],
+					matrices[0].rows[2][0], matrices[0].rows[2][1], matrices[0].rows[2][2], matrices[0].rows[2][3]);
+			}
+		}
+		parts = xbox_pointer(geometry->geometry.parts);
+		indices = xbox_pointer(geometry->geometry.indices);
+		for (part_index = 0; part_index < geometry->geometry.part_count; part_index++)
+		{
+			struct geometry_part_range_halo2 const *part = &parts[part_index];
+			struct material_shader_reference_halo2 const *material;
+			long pass_count;
+			long pass_index;
+
+			/* (K: only a part without a lightmap has a first variant to draw) */
+			if (part->material_index == NONE || part->type != _geometry_part_halo2_without_lightmap ||
+				!part->count || (unsigned long)part->first + part->count > (unsigned long)geometry->geometry.index_count ||
+				!(material = TAG_BLOCK_HALO2_GET(&model->materials, part->material_index, struct material_shader_reference_halo2)) ||
+				material->shader_tag_index == NONE)
+			{
+				continue;
+			}
+			pass_count = shaders_halo2_stage_pass_count(material->shader_tag_index, 0, _render_mode_halo2_transparent);
+			for (pass_index = 0; pass_index < pass_count; pass_index++)
+			{
+				struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(material->shader_tag_index, 0,
+					_render_mode_halo2_transparent, pass_index, 0, NULL);
+
+				if (!variant || variant->vertex_shader_tag == NONE ||
+					!shaders_halo2_set_vertex_shader(variant->vertex_shader_tag, &section->info, part->type, &geometry->geometry))
+				{
+					continue;
+				}
+				rasterizer_halo2_compression_set(bounds, bounds ? section->info.compression_flags : 0);
+				if ((shaders_halo2_debug() & 2) || !shaders_halo2_pass_apply(material->shader_tag_index, 0, _render_mode_halo2_transparent, pass_index, 0,
+					&variant))
+				{
+					D3DPIXELSHADERDEF program;
+
+					/* (the flat debug program in its place (as the structure's), or nothing) */
+					if (!(shaders_halo2_debug() & 2))
+						continue;
+					shaders_halo2_flat_program(&program, 0xFF40A0FFUL);
+					D3DDevice_SetPixelShaderProgram(&program);
+				}
+				D3DDevice_SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+				D3DDevice_DrawIndexedVertices(D3DPT_TRIANGLESTRIP, part->count, indices + part->first);
+				parts_drawn++;
+			}
+		}
+	}
+	shaders_halo2_reset();
+	rasterizer_halo2_compression_set(NULL, 0);
+	return parts_drawn;
+}
+
+/* K cluster_get_sky: a cluster's sky, else the scenario's first with its
+flag (ours: the first cluster that has one, for the camera's cluster) */
+static struct sky_halo2 const *sky_halo2_current(
+	void)
+{
+	struct scenario_halo2 const *scenario = scenario_halo2_get();
+	struct structure_bsp_render_halo2 const *bsp = cache_files_halo2_structure_bsp_data();
+	struct tag_reference_halo2 const *reference;
+	long sky_index = NONE;
+	long index;
+
+	if (!scenario || scenario->skies.count <= 0)
+		return NULL;
+	for (index = 0; bsp && index < bsp->clusters.count && sky_index == NONE; index++)
+	{
+		struct level_cluster_halo2 const *cluster = TAG_BLOCK_HALO2_GET(&bsp->clusters, index, struct level_cluster_halo2);
+
+		if (cluster && cluster->sky_index != NONE)
+			sky_index = cluster->sky_index;
+	}
+	if (sky_index == NONE && (scenario->flags & SCENARIO_HALO2_FIRST_SKY_IS_DEFAULT_FLAG))
+		sky_index = 0;
+	if (sky_index < 0 || sky_index >= scenario->skies.count ||
+		!(reference = TAG_BLOCK_HALO2_GET(&scenario->skies, sky_index, struct tag_reference_halo2)) || reference->index == NONE)
+	{
+		return NULL;
+	}
+	return tag_get(SKY_TAG_HALO2, reference->index);
+}
+
+/* (ours, for K's depth clip clamp) the sky drawn from the camera at a
+smaller size, all of it nearer than the far plane: the same picture, since
+a size about the eye doesn't change what the eye sees. K clamps the depths
+past the far plane instead; ours are all at the far end of the depth range
+(rasterizer_halo2_depth_range_set) */
+static void sky_halo2_fit_in_view(
+	struct render_model_tag_halo2 const *model,
+	real_matrix4x3 *matrices,
+	long count,
+	real const *camera_position,
+	real far_distance)
+{
+	real const *bounds = model->vertex_bounds.count > 0 ? xbox_pointer(model->vertex_bounds.address) : NULL;
+	real farthest = 0.0f;
+	real factor;
+	long index;
+
+	if (!bounds || count <= 0)
+		return;
+	/* the farthest corner of the model's bounds, as each node's vertex
+	matrix places it */
+	for (index = 0; index < count; index++)
+	{
+		struct render_model_node_halo2 const *node = TAG_BLOCK_HALO2_GET(&model->nodes, index, struct render_model_node_halo2);
+		real_matrix4x3 inverse;
+		real_matrix4x3 vertex_matrix;
+		long corner;
+
+		if (!node)
+			break;
+		render_model_halo2_matrix_from_kirk(node->inverse, &inverse);
+		matrix4x3_multiply(&matrices[index], &inverse, &vertex_matrix);
+
+		for (corner = 0; corner < 8; corner++)
+		{
+			real_point3d point;
+			real_point3d placed;
+			real distance;
+
+			point.x = bounds[(corner & 1) ? 1 : 0];
+			point.y = bounds[(corner & 2) ? 3 : 2];
+			point.z = bounds[(corner & 4) ? 5 : 4];
+			matrix4x3_transform_point(&vertex_matrix, &point, &placed);
+			distance = (real)sqrt((placed.x - camera_position[0]) * (placed.x - camera_position[0]) +
+				(placed.y - camera_position[1]) * (placed.y - camera_position[1]) +
+				(placed.z - camera_position[2]) * (placed.z - camera_position[2]));
+			if (distance > farthest)
+				farthest = distance;
+		}
+	}
+	if (farthest <= far_distance * 0.9f)
+		return;
+	factor = far_distance * 0.9f / farthest;
+	for (index = 0; index < count; index++)
+	{
+		matrices[index].scale *= factor;
+		matrices[index].position.x = camera_position[0] + (matrices[index].position.x - camera_position[0]) * factor;
+		matrices[index].position.y = camera_position[1] + (matrices[index].position.y - camera_position[1]) * factor;
+		matrices[index].position.z = camera_position[2] + (matrices[index].position.z - camera_position[2]) * factor;
+	}
+}
+
+/* K sky_model_build_nodes, sky_transform_matrices and sky_model_render: the
+sky model's default pose, turned by the sky's yaw, scaled, and moved with
+a part of the camera's movement, drawn behind the structure */
+long sky_halo2_draw(
+	real const *camera_position,
+	real far_distance)
+{
+	static real_matrix4x3 pose[RENDER_MODEL_HALO2_MAXIMUM_NODES];
+	static real_matrix4x3 placed[RENDER_MODEL_HALO2_MAXIMUM_NODES];
+	static boolean logged = FALSE;
+	struct sky_halo2 const *sky = sky_halo2_current();
+	struct render_model_tag_halo2 const *model;
+	real_matrix4x3 transform;
+	long count;
+	long index;
+	long drawn;
+
+	if (!sky || sky->render_model_index == NONE || !(model = tag_get(RENDER_MODEL_TAG_HALO2, sky->render_model_index)))
+		return 0;
+	count = render_model_halo2_default_pose(model, pose);
+	/* K sky_transform_matrices: forward from the yaw, left from forward and
+	up, the sky's scale, the camera's place times its share */
+	memset(&transform, 0, sizeof(transform));
+	transform.scale = sky->scale;
+	transform.forward.i = (real)cos(sky->yaw);
+	transform.forward.j = (real)sin(sky->yaw);
+	transform.forward.k = 0.0f;
+	transform.up.k = 1.0f;
+	transform.left.i = transform.forward.k * transform.up.j - transform.forward.j * transform.up.k;
+	transform.left.j = transform.forward.i * transform.up.k - transform.forward.k * transform.up.i;
+	transform.left.k = transform.forward.j * transform.up.i - transform.forward.i * transform.up.j;
+	transform.position.x = sky->camera_position_scale * camera_position[0];
+	transform.position.y = sky->camera_position_scale * camera_position[1];
+	transform.position.z = sky->camera_position_scale * camera_position[2];
+	for (index = 0; index < count; index++)
+		matrix4x3_multiply(&transform, &pose[index], &placed[index]);
+	sky_halo2_fit_in_view(model, placed, count, camera_position, far_distance);
+	if ((shaders_halo2_debug() & 512) && !logged)
+	{
+		logged = TRUE;
+		real const *bounds = model->vertex_bounds.count > 0 ? xbox_pointer(model->vertex_bounds.address) : NULL;
+
+		shaders_halo2_refused("sky: model %08lx, %ld nodes, %ld regions, %ld sections, scale %.3f, camera share %.3f, yaw %.3f, "
+			"node 0 at %.2f %.2f %.2f scale %.3f", (unsigned long)sky->render_model_index, model->nodes.count,
+			model->regions.count, model->sections.count, sky->scale, sky->camera_position_scale, sky->yaw,
+			placed[0].position.x, placed[0].position.y, placed[0].position.z, placed[0].scale);
+		if (bounds)
+			shaders_halo2_refused("sky: bounds x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f", bounds[0], bounds[1], bounds[2], bounds[3],
+				bounds[4], bounds[5]);
+	}
+	rasterizer_halo2_depth_range_set(1.0f, 1.0f);
+	drawn = render_model_halo2_draw_with_nodes(sky->render_model_index, placed, count);
+	rasterizer_halo2_depth_range_set(0.0f, 1.0f);
+	return drawn;
+}
+
+#endif

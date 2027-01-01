@@ -39,6 +39,15 @@ boolean geometry_cache_halo2_block_acquire(struct geometry_block_info_halo2 *blo
 void geometry_cache_halo2_new_frame(void);
 void geometry_cache_halo2_statistics(long *reads, long *bytes_used, long *resets);
 
+/* ---------- prototypes/RENDER_MODEL_HALO2.C */
+
+/* K render_model_draw_with_nodes: a model without an object from its node
+matrices (the parts drawn) */
+long render_model_halo2_draw_with_nodes(long render_model_index, real_matrix4x3 const *nodes, long node_count);
+/* K sky_model_render: the view's sky model behind the structure (the
+parts drawn) */
+long sky_halo2_draw(real const *camera_position, real far_distance);
+
 /* ---------- prototypes/BITMAPS_HALO2.C */
 
 boolean bitmaps_halo2_initialize_for_new_map(void);
@@ -72,6 +81,9 @@ void shaders_halo2_refused(char const *format, ...);
 void shaders_halo2_lightmap_set(struct D3DBaseTexture *texture, struct D3DPalette *palette);
 void shaders_halo2_flat_program(struct _D3DPixelShaderDef *program, unsigned long argb);
 void shaders_halo2_statistics(long *programs, long *failures);
+/* K shader_state_reset: the current pass's closing render states, and no
+pass current */
+void shaders_halo2_reset(void);
 void shaders_halo2_dispose(void);
 
 /* ---------- prototypes/STRUCTURE_RENDER_HALO2.C */

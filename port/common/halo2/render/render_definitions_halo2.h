@@ -865,6 +865,100 @@ enum
 
 #define SHADER_PIXEL_CONSTANT_HALO2_SIGNED_FLAG 0x800
 
+
+/* ---------- structures: render models and skies (K render_model_tag.h,
+render_lights_shadows_sky.h) */
+
+enum
+{
+	RENDER_MODEL_HALO2_LEVEL_COUNT = 6,
+	/* K k_model_without_object_detail_level: the second finest */
+	RENDER_MODEL_HALO2_WITHOUT_OBJECT_DETAIL_LEVEL = 4,
+	RENDER_MODEL_HALO2_NO_SECTION = 0xFF,
+	/* K k_maximum_model_nodes, k_model_region_limit */
+	RENDER_MODEL_HALO2_MAXIMUM_NODES = 255,
+	RENDER_MODEL_HALO2_MAXIMUM_REGIONS = 16,
+	/* K k_default_section_node_limit */
+	RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES = 40,
+	/* K vertex_inputs.h _vertex_constant_nodes: three rows a node */
+	VERTEX_CONSTANT_HALO2_NODES = -46,
+};
+
+/* K s_render_model_node: a node in the model's default pose */
+struct render_model_node_halo2
+{
+	long name;
+	short parent_node_index;
+	short first_child_node_index;
+	short next_sibling_node_index;
+	short unknown0a;
+	real default_translation[3];
+	real default_rotation[4]; /* i, j, k, w */
+	real inverse[13]; /* K transform4x3f: scale, forward, left, up, position */
+	unsigned char unknown5c[4];
+};
+HALO2_CHECK_SIZE(struct render_model_node_halo2, 0x60);
+HALO2_CHECK_OFFSET(struct render_model_node_halo2, default_rotation, 0x18);
+HALO2_CHECK_OFFSET(struct render_model_node_halo2, inverse, 0x28);
+
+/* K s_render_model_permutation_sections: a look, its section at each
+detail level (0 the farthest) */
+struct render_model_permutation_halo2
+{
+	long name;
+	short section_indices[RENDER_MODEL_HALO2_LEVEL_COUNT];
+};
+HALO2_CHECK_SIZE(struct render_model_permutation_halo2, 0x10);
+
+/* K s_render_model_region_sections */
+struct render_model_region_halo2
+{
+	unsigned char unknown00[8];
+	struct tag_block_halo2 permutations; /* render_model_permutation_halo2 */
+};
+HALO2_CHECK_SIZE(struct render_model_region_halo2, 0x10);
+
+/* K s_render_model_tag_view: a render model tag ('mode') */
+struct render_model_tag_halo2
+{
+	unsigned char unknown00[4];
+	unsigned char flags;
+	unsigned char unknown05[3];
+	long checksum;
+	unsigned char unknown0c[8];
+	struct tag_block_halo2 vertex_bounds; /* reals: x, y, z, u, v, a low and a high each */
+	struct tag_block_halo2 regions; /* render_model_region_halo2 */
+	struct tag_block_halo2 sections; /* model_section_record_halo2 */
+	unsigned char unknown2c[0x48 - 0x2C];
+	struct tag_block_halo2 nodes; /* render_model_node_halo2 */
+	unsigned char unknown50[0x60 - 0x50];
+	struct tag_block_halo2 materials; /* material_shader_reference_halo2 */
+	unsigned char unknown68[0x84 - 0x68];
+};
+HALO2_CHECK_SIZE(struct render_model_tag_halo2, 0x84);
+HALO2_CHECK_OFFSET(struct render_model_tag_halo2, vertex_bounds, 0x14);
+HALO2_CHECK_OFFSET(struct render_model_tag_halo2, regions, 0x1C);
+HALO2_CHECK_OFFSET(struct render_model_tag_halo2, sections, 0x24);
+HALO2_CHECK_OFFSET(struct render_model_tag_halo2, nodes, 0x48);
+HALO2_CHECK_OFFSET(struct render_model_tag_halo2, materials, 0x60);
+
+/* K s_sky_model_view: a sky tag ('sky ') */
+struct sky_halo2
+{
+	unsigned char unknown00[4];
+	long render_model_index;
+	unsigned char unknown08[8];
+	unsigned char flags;
+	unsigned char unknown11[3];
+	real scale;
+	real camera_position_scale; /* how much of the camera's movement the sky follows */
+	unsigned char unknown1c[0x80 - 0x1C];
+	real yaw; /* radians about the vertical */
+};
+HALO2_CHECK_SIZE(struct sky_halo2, 0x84);
+HALO2_CHECK_OFFSET(struct sky_halo2, scale, 0x14);
+HALO2_CHECK_OFFSET(struct sky_halo2, yaw, 0x80);
+
 #endif
 
 #endif

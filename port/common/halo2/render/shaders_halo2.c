@@ -100,7 +100,35 @@ static struct
 	/* K g_default_palette: the normals' palette, on every stage */
 	D3DPalette *default_palette;
 	boolean default_palette_failed;
+	/* K s_shader_pass_state's pass_definition and variant: the pass whose
+	closing render states undo its own when another takes over */
+	struct shader_pass_contents_halo2 const *current_contents;
+	struct shader_pass_variant_halo2 const *current_variant;
 } shaders_halo2_globals;
+
+/* K shader_state_apply_render_states (@retail 0x18900) */
+static void shaders_halo2_apply_render_states(
+	struct shader_pass_contents_halo2 const *contents,
+	unsigned short range,
+	unsigned long pass_tag,
+	long variant_index)
+{
+	long index;
+
+	for (index = 0; !(shaders_halo2_debug() & 1) && index < (long)SHADER_RANGE_HALO2_COUNT(range); index++)
+	{
+		struct shader_render_state_halo2 const *state = TAG_BLOCK_HALO2_GET(&contents->render_states,
+			SHADER_RANGE_HALO2_FIRST(range) + index, struct shader_render_state_halo2);
+
+		if (state)
+		{
+			if (shaders_halo2_debug() & 4)
+				shaders_halo2_refused("pass %08lx variant %ld: state %d = %08lx", pass_tag, variant_index, (int)state->state,
+					(unsigned long)state->value);
+			D3DDevice_SetRenderStateNotInline((D3DRENDERSTATETYPE)state->state, state->value);
+		}
+	}
+}
 
 static unsigned long const shaders_halo2_normal_palette[256] =
 {
@@ -113,7 +141,8 @@ static unsigned long const shaders_halo2_normal_palette[256] =
 leaves out its render states, 2 its pixel program, 4 logs the first
 passes' states, 8 their textures, 16 their inputs, 32 shows one texture
 stage alone (HALO_H2_ENGINE_DEBUG_STAGE), 64 logs each built program, 128
-the lightmap palettes, 256 what the page caches freed */
+the lightmap palettes, 256 what the page caches freed, 512 the sky and
+the models drawn without an object, 2048 the sky alone (no structure) */
 long shaders_halo2_debug(
 	void)
 {
@@ -868,20 +897,16 @@ boolean shaders_halo2_pass_apply(
 	fixed = TAG_BLOCK_HALO2_GET(&tables->variants, SHADER_RANGE_HALO2_FIRST(pass->variant_range) + variant_index,
 		struct shader_fixed_value_ranges_halo2);
 
-	/* the render states */
-	for (index = 0; !(shaders_halo2_debug() & 1) && index < (long)SHADER_RANGE_HALO2_COUNT(variant->render_state_range); index++)
+	/* the render states: K shader_pass_apply's change of variant, the old
+	one's closing states first (ours: the new one's each time) */
+	if (shaders_halo2_globals.current_variant && shaders_halo2_globals.current_variant != variant)
 	{
-		struct shader_render_state_halo2 const *state = TAG_BLOCK_HALO2_GET(&contents->render_states,
-			SHADER_RANGE_HALO2_FIRST(variant->render_state_range) + index, struct shader_render_state_halo2);
-
-		if (state)
-		{
-			if (shaders_halo2_debug() & 4)
-				shaders_halo2_refused("pass %08lx variant %ld: state %d = %08lx", (unsigned long)pass->pass_tag, variant_index,
-					(int)state->state, (unsigned long)state->value);
-			D3DDevice_SetRenderStateNotInline((D3DRENDERSTATETYPE)state->state, state->value);
-		}
+		shaders_halo2_apply_render_states(shaders_halo2_globals.current_contents,
+			shaders_halo2_globals.current_variant->closing_render_state_range, 0, NONE);
 	}
+	shaders_halo2_globals.current_contents = contents;
+	shaders_halo2_globals.current_variant = variant;
+	shaders_halo2_apply_render_states(contents, variant->render_state_range, (unsigned long)pass->pass_tag, variant_index);
 
 	memcpy(&program, variant->pixel_program, sizeof(program));
 	parts = SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range);
@@ -1262,6 +1287,20 @@ void shaders_halo2_lightmap_set(
 {
 	shaders_halo2_globals.engine_textures[_engine_texture_halo2_lightmap] = texture;
 	shaders_halo2_globals.lightmap_palette = palette;
+}
+
+/* K shader_state_reset (@retail 0x16b10): the current pass's closing
+render states, and no pass current */
+void shaders_halo2_reset(
+	void)
+{
+	if (shaders_halo2_globals.current_variant)
+	{
+		shaders_halo2_apply_render_states(shaders_halo2_globals.current_contents,
+			shaders_halo2_globals.current_variant->closing_render_state_range, 0, NONE);
+	}
+	shaders_halo2_globals.current_contents = NULL;
+	shaders_halo2_globals.current_variant = NULL;
 }
 
 void shaders_halo2_dispose(

@@ -307,12 +307,15 @@ void structure_render_halo2_draw(
 	if (rasterizer_halo2_offscreen_begin())
 	{
 		structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_offscreen, statistics);
+		shaders_halo2_reset();
 		rasterizer_halo2_offscreen_end();
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen, rasterizer_halo2_offscreen_texture());
 		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen_with_size, rasterizer_halo2_offscreen_texture());
 	}
 	shaders_halo2_engine_texture_set(_engine_texture_halo2_globals_0c, structure_render_halo2_globals_bitmap());
 	structure_render_halo2_parts(bsp, _structure_draw_halo2_passes, _render_mode_halo2_lightmap, statistics);
+	/* K shader_state_reset: the last pass's closing states */
+	shaders_halo2_reset();
 }
 
 #endif
