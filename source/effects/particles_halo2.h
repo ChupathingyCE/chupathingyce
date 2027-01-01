@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "effects/effects_halo2.h"
+#include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 struct effect_particle_system_definition_halo2;
 
@@ -125,6 +126,22 @@ struct particles_halo2_statistics
 	long collisions, impact_effects, death_effects;
 };
 
+/* K s_particle_input_cache: the inputs worked out so far (mask), for a
+system, location and particle (host pointers, never game state) */
+struct particle_input_cache_halo2
+{
+	real values[PARTICLE_INPUT_HALO2_COUNT];
+	unsigned long mask;
+	struct particle_system_halo2 *system;
+	struct particle_location_halo2 *location;
+	struct particle_halo2 *particle;
+};
+
+/* K t_particle_draw_callback: a particle in world space, its emitter's
+color (alpha, red, green, blue) and scale */
+typedef void (*particle_halo2_draw_callback)(struct particle_halo2 *particle, struct particle_input_cache_halo2 *inputs,
+	real_point3d const *position, real_vector3d const *velocity, real scale, real const *color, void *context);
+
 /* ---------- prototypes/PARTICLES_HALO2.C */
 
 /* K s_particle_system_datum::find_definition @retail 0x1751d0: the
@@ -162,6 +179,25 @@ radius of the point (ours: particles_halo2.c's camera) */
 boolean particles_halo2_camera_is_near_point(real_point3d const *point, real radius);
 void particles_halo2_frame_advance(void);
 unsigned long particles_halo2_frame_number(void);
+
+/* the renderer's reads (render/particle_render_halo2.c; read-only hooks:
+they change no record of the simulation) */
+struct particle_halo2 *particle_halo2_get(long index);
+struct particle_emitter_halo2 *particle_emitter_halo2_get(long index);
+struct particle_location_halo2 *particle_location_halo2_get(long index);
+long particle_systems_halo2_next_index(long index);
+/* K particle_evaluate_scalar_property @retail 0x246cd0 and
+particle_evaluate_color_property @retail 0x246d80 */
+real particle_property_halo2_scalar(struct particle_property_halo2 const *property, real const *values);
+void particle_property_halo2_color(struct particle_property_halo2 const *property, real const *values, real *rgb);
+void particle_input_cache_halo2_clear(struct particle_input_cache_halo2 *cache);
+/* K s_particle_input_cache::particle_inputs_ensure @retail 0x173c10 */
+void particle_input_cache_halo2_ensure(struct particle_input_cache_halo2 *cache, unsigned long mask);
+/* K particle_get_distance_fade @retail 0x249bb0 */
+real particle_system_halo2_distance_fade(struct effect_particle_system_definition_halo2 const *definition, real distance);
+/* K particle_location_visit_particles @retail 0x175610 */
+void particle_location_halo2_visit_particles(struct particle_input_cache_halo2 *cache, struct particle_system_halo2 *system,
+	struct particle_location_halo2 *location, particle_halo2_draw_callback callback, void *context);
 
 struct particles_halo2_statistics const *particles_halo2_statistics(void);
 /* HALO_H2_ENGINE_PARTICLE_TRACE: each live system's particle count and

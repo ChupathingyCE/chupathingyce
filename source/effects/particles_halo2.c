@@ -113,17 +113,6 @@ enum
 
 /* ---------- structures */
 
-/* K s_particle_input_cache: the inputs worked out so far (mask), for a
-system, location and particle (host pointers, never game state) */
-struct particle_input_cache_halo2
-{
-	real values[PARTICLE_INPUT_HALO2_COUNT];
-	unsigned long mask;
-	struct particle_system_halo2 *system;
-	struct particle_location_halo2 *location;
-	struct particle_halo2 *particle;
-};
-
 /* K c_particle_tag_interface: what the particle code reads of a prt3 or a
 PRTM */
 struct particle_tag_halo2
@@ -162,19 +151,19 @@ static struct
 
 /* ---------- private code: records and random numbers */
 
-static struct particle_halo2 *particle_halo2_get(
+struct particle_halo2 *particle_halo2_get(
 	long index)
 {
 	return main_halo2_storage.particles ? data_halo2_datum_get(main_halo2_storage.particles, index) : NULL;
 }
 
-static struct particle_emitter_halo2 *particle_emitter_halo2_get(
+struct particle_emitter_halo2 *particle_emitter_halo2_get(
 	long index)
 {
 	return main_halo2_storage.particle_emitters ? data_halo2_datum_get(main_halo2_storage.particle_emitters, index) : NULL;
 }
 
-static struct particle_location_halo2 *particle_location_halo2_get(
+struct particle_location_halo2 *particle_location_halo2_get(
 	long index)
 {
 	return main_halo2_storage.particle_locations ? data_halo2_datum_get(main_halo2_storage.particle_locations, index) :
@@ -480,7 +469,7 @@ static real particle_property_halo2_input(
 }
 
 /* K particle_evaluate_scalar_property @retail 0x246cd0 */
-static real particle_property_halo2_scalar(
+real particle_property_halo2_scalar(
 	struct particle_property_halo2 const *property,
 	real const *values)
 {
@@ -506,7 +495,7 @@ static real particle_property_halo2_scalar(
 }
 
 /* K particle_evaluate_color_property @retail 0x246d80 */
-static void particle_property_halo2_color(
+void particle_property_halo2_color(
 	struct particle_property_halo2 const *property,
 	real const *values,
 	real *rgb)
@@ -671,7 +660,7 @@ static void particle_inputs_halo2_evaluate(
 	}
 }
 
-static void particle_input_cache_halo2_clear(
+void particle_input_cache_halo2_clear(
 	struct particle_input_cache_halo2 *cache)
 {
 	memset(cache->values, 0, sizeof(cache->values));
@@ -682,7 +671,7 @@ static void particle_input_cache_halo2_clear(
 }
 
 /* K s_particle_input_cache::particle_inputs_ensure @retail 0x173c10 */
-static void particle_input_cache_halo2_ensure(
+void particle_input_cache_halo2_ensure(
 	struct particle_input_cache_halo2 *cache,
 	unsigned long mask)
 {
@@ -2505,6 +2494,133 @@ boolean particles_halo2_camera_is_near_point(
 	dy = point->y - camera.y;
 	dz = point->z - camera.z;
 	return dx * dx + dy * dy + dz * dz < radius * radius;
+}
+
+/* ---------- public code: what the renderer reads (read-only hooks for
+port/common/halo2/render/particle_render_halo2.c; nothing here changes the
+simulation's records) */
+
+/* K particle_get_distance_fade (particle_locations.cpp @retail 0x249bb0),
+without the cutscene's 1 (no cutscene draws particles here yet) */
+real particle_system_halo2_distance_fade(
+	struct effect_particle_system_definition_halo2 const *definition,
+	real distance)
+{
+	real result = 0.0f;
+
+	if (distance > definition->near_distance && definition->far_distance > distance)
+	{
+		if (definition->near_fade_range + definition->near_distance > distance)
+			result = (distance - definition->near_distance) * definition->near_fade_scale;
+		else if (distance > definition->far_distance - definition->far_fade_range)
+			result = (definition->far_distance - distance) * definition->far_fade_scale;
+		else
+			result = 1.0f;
+	}
+	return result;
+}
+
+/* K particle_location_visit_particles (particle_simulation_and_rendering.cpp
+@retail 0x175610): each particle of the location with its world position
+and velocity, its emitter's color (K color4f: alpha first, then red, green,
+blue) and its scale. Ours: the sky's scale is 1 (K sky_get_scale for a
+system in the sky) and first-person locations aren't turned by the camera
+(K particle_get_draw_transform's first-person branch: no first-person view
+yet) */
+void particle_location_halo2_visit_particles(
+	struct particle_input_cache_halo2 *cache,
+	struct particle_system_halo2 *system,
+	struct particle_location_halo2 *location,
+	particle_halo2_draw_callback callback,
+	void *context)
+{
+	struct effect_particle_system_definition_halo2 *definition = particle_system_halo2_find_definition(system);
+	long emitter_index = location->first_emitter_index;
+	long emitter_definition_index = 0;
+
+	if (!definition)
+		return;
+	if (system != cache->system)
+	{
+		cache->system = system;
+		cache->mask &= ~(unsigned long)PARTICLE_INPUTS_HALO2_OF_SYSTEM;
+	}
+	if (location != cache->location)
+	{
+		cache->location = location;
+		cache->mask &= ~(unsigned long)PARTICLE_INPUTS_HALO2_OF_LOCATION;
+	}
+	while (emitter_index != NONE)
+	{
+		struct particle_emitter_halo2 *emitter = particle_emitter_halo2_get(emitter_index);
+		struct particle_emitter_definition_halo2 *emitter_definition;
+		long particle_index;
+
+		if (!emitter)
+			break;
+		emitter_definition = particle_system_halo2_emitter_definition(definition, emitter_definition_index);
+		particle_index = emitter->first_particle_index;
+		if (particle_index != NONE && emitter_definition)
+		{
+			real scale = 1.0f;
+			real sky_scale = 1.0f;
+			real color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+			unsigned long emitter_mask = emitter_definition->input_mask;
+			unsigned long shared = emitter_definition->shared_flags;
+			unsigned long particle_mask = emitter_mask & PARTICLE_INPUTS_HALO2_OF_PARTICLE;
+
+			particle_input_cache_halo2_ensure(cache, emitter_mask & PARTICLE_INPUTS_HALO2_SHARED);
+			if ((shared >> _particle_emitter_halo2_alpha_is_shared_bit) & 1)
+				color[0] = particle_property_halo2_scalar(&emitter_definition->alpha, cache->values);
+			if ((shared >> _particle_emitter_halo2_color_is_shared_bit) & 1)
+				particle_property_halo2_color(&emitter_definition->color, cache->values, color + 1);
+			if ((shared >> _particle_emitter_halo2_scale_is_shared_bit) & 1)
+				scale = particle_property_halo2_scalar(&emitter_definition->scale, cache->values) * sky_scale;
+			while (particle_index != NONE)
+			{
+				struct particle_halo2 *particle = particle_halo2_get(particle_index);
+				real_point3d position;
+				real_vector3d velocity;
+
+				if (!particle)
+					break;
+				position = particle->position;
+				velocity = particle->velocity;
+				particle_input_cache_halo2_set_particle(cache, particle);
+				particle_input_cache_halo2_ensure(cache, particle_mask);
+				particle_index = particle->next_index;
+				if (!((shared >> _particle_emitter_halo2_alpha_is_shared_bit) & 1))
+					color[0] = particle_property_halo2_scalar(&emitter_definition->alpha, cache->values);
+				if (!((shared >> _particle_emitter_halo2_color_is_shared_bit) & 1))
+					particle_property_halo2_color(&emitter_definition->color, cache->values, color + 1);
+				if (!((shared >> _particle_emitter_halo2_scale_is_shared_bit) & 1))
+					scale = particle_property_halo2_scalar(&emitter_definition->scale, cache->values) * sky_scale;
+				if (definition->coordinate_system != _particle_halo2_world_space)
+				{
+					real_vector3d offset = { position.x, position.y, position.z };
+
+					/* K: the position turned as an offset from the emitter, then
+					moved; the velocity only turned */
+					rotation_halo2_apply(&emitter->rotation, &offset, &offset);
+					position.x = emitter->position.x + offset.i;
+					position.y = emitter->position.y + offset.j;
+					position.z = emitter->position.z + offset.k;
+					rotation_halo2_apply(&emitter->rotation, &velocity, &velocity);
+				}
+				callback(particle, cache, &position, &velocity, scale, color, context);
+			}
+		}
+		emitter_index = emitter->next_index;
+		emitter_definition_index++;
+	}
+}
+
+/* the next live particle system after index (NONE: the first), NONE after
+the last */
+long particle_systems_halo2_next_index(
+	long index)
+{
+	return main_halo2_storage.particle_systems ? data_halo2_next_index(main_halo2_storage.particle_systems, index) : NONE;
 }
 
 void particles_halo2_frame_advance(

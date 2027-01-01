@@ -5484,6 +5484,13 @@ BOOL D3DDevice_PortDepthAsColorBegin(float near_distance, float far_distance, BO
 	return FALSE;
 }
 
+/* port (xdk_d3d8.h): the screen's pixels to one of the back buffer's,
+down its height */
+float D3DDevice_PortScreenPixelScale(void)
+{
+	return screen_scale[1];
+}
+
 /* (xdk_d3d8.h) */
 void D3DDevice_PortScreenRowsFromViewport(BOOL on)
 {
