@@ -226,6 +226,9 @@ void hud_halo2_dispose(void);
 /* the widgets drawn last frame, those whose bitmap wasn't there yet, and
 the bitmaps drawn through their own shaders and through the stand-in quad */
 void hud_halo2_statistics(long *widgets_drawn, long *widgets_waiting, long *widgets_shaded, long *widgets_unshaded);
+/* the score display last frame: its layout (NONE: none), the frames it was
+drawn in, its widgets drawn last frame and the lead indicator's place */
+void hud_halo2_score_statistics(long *layout_index, long *frames, long *widgets_drawn, real *shown_lead);
 
 /* ---------- prototypes/INTERFACE_QUADS_HALO2.C */
 

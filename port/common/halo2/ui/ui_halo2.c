@@ -192,6 +192,17 @@ void ui_halo2_render(
 		hud_halo2_statistics(&drawn, &waiting, &shaded, &unshaded);
 		platform_log("halo2 engine: hud at frame %ld: %ld widgets drawn, bitmaps %ld through their shaders and %ld "
 			"through the stand-in quad, %ld waiting", ui_halo2_globals.frame, drawn, shaded, unshaded, waiting);
+		{
+			long layout_index, frames, score_widgets;
+			real shown_lead;
+
+			hud_halo2_score_statistics(&layout_index, &frames, &score_widgets, &shown_lead);
+			if (layout_index != NONE)
+			{
+				platform_log("halo2 engine: hud score at frame %ld: layout %08lx, drawn in %ld frames, %ld widgets, lead shown "
+					"at %.3f", ui_halo2_globals.frame, (unsigned long)layout_index, frames, score_widgets, shown_lead);
+			}
+		}
 	}
 	ui_halo2_globals.frame++;
 	/* (debug: HALO_H2_ENGINE_TEXT, a string in font 2 at the top left) */
