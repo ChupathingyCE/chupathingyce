@@ -1326,6 +1326,7 @@ source/networking/telnet_console.c                                  decomp      
 source/objects/damage.c                                             decomp            game            console-hot-unit
 source/objects/damage_effect_definitions.c                          decomp            game
 source/animations/animation_cache_halo2.c                           halo2/animations  game
+source/animations/animation_codecs_halo2.c                          halo2/animations  game
 source/animations/animation_graph_halo2.c                           halo2/animations  game
 source/animations/animation_state_halo2.c                           halo2/animations  game
 source/objects/damage_halo2.c                                       halo2/objects     game
