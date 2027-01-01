@@ -102,7 +102,9 @@ the environment, updates it before each tick and stops it at the end:
   another map): the squad browser's System Link search, Create New Game
   (this machine hosts) or a listed game (this machine joins it). A party
   left from the menus brings the machine back to them, the network still
-  up. The screens reach the session only through `network_lobby_halo2.h`;
+  up. The screens reach the session only through `network_lobby_halo2.h`:
+  the search, hosting, joining, leaving, the party's players in the
+  roster's order and its machine count (the lobby's list and B).
 - `HALO_H2_NET_PLAYERS=N`: without the lobby's screen (headless), the lab's
   leader starts the countdown once N machines are in (ours, for tests only).
 
