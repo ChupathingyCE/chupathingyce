@@ -22,6 +22,11 @@ K/src/scripts/hs_scheduler.cpp, hs_script_execution.cpp):
 - the stubbed functions are reported, each one a function the map's
   scripts call, and no cast is missing;
 - two runs give the same lines (the scripts run deterministically);
+- the player's and the cinematics' functions are bound (no longer stubs),
+  and the cinematic state ("halo2 cinematics:" lines) is what the scripts
+  leave: the tutorial's cutscene ended with the camera given back and the
+  screen faded from white; the introduction's cutscene still playing on
+  the scripted camera;
 - Lockout has no scripts and runs as before; 00a_introduction's startup
   script plays its cinematic through and ends.
 
@@ -175,6 +180,19 @@ def state(output):
             "stubbed": [int(x) for x in stubbed.groups()], "stubs": stubs, "not_yet": not_yet, "lines": lines}
 
 
+def cinematic_state(output):
+    """the run's "halo2 cinematics:" lines (cinematics_halo2_log_state)"""
+    text = "\n".join(line.split("halo2 cinematics: ", 1)[1] for line in output.splitlines() if "halo2 cinematics: " in line)
+    cutscene = re.search(r"^cutscene (\w+), letterbox (\w+) fade ([\d.]+),", text, re.M)
+    fade = re.search(r"^fade (\w+) (-?\d+) ticks from -?\d+, color ([\d.]+) ([\d.]+) ([\d.]+)", text, re.M)
+    camera = re.search(r"^camera (\S+), mode (\d+),", text, re.M)
+    counts = re.search(r"^(\d+) begun, (\d+) ended, (\d+) titles \((\d+) dropped\), (\d+) fades, (\d+) camera changes", text, re.M)
+    assert cutscene and fade and camera and counts, output[-3000:]
+    return {"cutscene": (cutscene.group(1), cutscene.group(2), float(cutscene.group(3))),
+            "fade": (fade.group(1), int(fade.group(2)), tuple(float(fade.group(i)) for i in (3, 4, 5))),
+            "camera": camera.group(1), "counts": tuple(int(x) for x in counts.groups())}
+
+
 def read_value(type_, text):
     if type_ == BOOLEAN:
         return text == "true"
@@ -246,9 +264,32 @@ def test_tutorial_scripts(tmp_path):
     # next test due at the next tick or later)
     assert threads["mission_01a"][1] >= TICKS and threads["icecream"][1] >= TICKS
     assert run["counts"][4] > TICKS and run["counts"][5] > 0
-    # what the mission waits on is the player and the AI: stubbed
-    for function in ("player_units", "can_see_object", "player_looking_up", "ai_get_object", "sound_play_impulse"):
+    # the player's functions and the cinematics' are bound (S9b): the
+    # player's unit list, where the player looks, the camera's control, the
+    # cutscene, the fades. Since the players slice, the campaign player
+    # has a unit, so the tests that need one (the unit's facing, its look)
+    # are reached and counted as waiting until the unit's look is bound
+    for function in ("player_units", "can_see_object", "player_looking_up", "player_enable_look", "player_look_only",
+                     "players_enable_control", "camera_set_control", "fade_to_color", "fade_from_color", "cutscene_end",
+                     "cutscene_set_letterbox", "cutscene_snap_letterbox", "cutscene_show_title", "game_shared_campaign",
+                     # the sounds' (S8b): played once, the classes' fades, the preloads
+                     "sound_play_impulse", "sound_class_gain", "sound_preload", "sound_permutation_time"):
+        assert function not in run["stubs"], function
+    assert re.search(r"^waiting: \d+ unit facing tests, \d+ unit look pitches$", "\n".join(run["lines"]), re.M)
+    # what's left waits on the AI, the HUD, the objects: the 2,541 calls
+    # before S9b are 41
+    for function in ("ai_get_object",):
         assert run["stubs"].get(function, 0) > 0, function
+    assert run["stubbed"][0] < 100
+    # the tutorial's cinematic state, as its scripts leave it: mission_01a's
+    # cinematic_fade_from_white_bars ends the cutscene, gives the camera
+    # back and fades from white over 15 thirtieths; training_fade then takes
+    # the bars off (their fade a second long, so gone)
+    cinematics = cinematic_state(output)
+    assert cinematics["cutscene"] == ("stopped", "off", 0.0)
+    assert cinematics["fade"] == ("from", 15, (1.0, 1.0, 1.0))
+    assert cinematics["camera"] == "players'"
+    assert cinematics["counts"][:2] == (0, 1)
     # the same again
     again = engine.run(tmp_path / "second", "01a_tutorial", TICKS)
     assert state(again.stdout + again.stderr)["lines"] == run["lines"]
@@ -267,6 +308,15 @@ def test_introduction_scripts(tmp_path):
     assert len(startup) == 1
     assert dict((n, sleep) for n, _, sleep in run["threads"])[startup[0]] == -1
     assert run["stubs"].get("game_finish") == 1
+    # the cinematic's state: the cutscene begun and still playing (the map
+    # finishes before it would end), the camera the script's, the bars up
+    for function in ("cutscene_begin", "camera_set_control", "camera_duration", "camera_view_angle", "fade_to_color",
+                     "cutscene_show_title", "cutscene_allow_revert", "cutscene_block_revert", "cutscene_revert_check"):
+        assert function not in run["stubs"], function
+    cinematics = cinematic_state(output)
+    assert cinematics["cutscene"][:2] == ("playing", "on")
+    assert cinematics["camera"] == "scripted"
+    assert cinematics["counts"][0] == 1 and cinematics["counts"][2] > 0
 
 
 def test_lockout_has_no_scripts(tmp_path):
@@ -281,3 +331,10 @@ def test_lockout_has_no_scripts(tmp_path):
     assert run["counts"][3:] == [1, 0, 0, 0]
     assert run["threads"] == [] and run["globals"] == {}
     assert run["stubbed"][:2] == [0, 0] and run["stubbed"][3] == 0
+    # no cutscene, no fade (a multiplayer map starts without one), the
+    # players' cameras
+    cinematics = cinematic_state(output)
+    assert cinematics["cutscene"] == ("stopped", "off", 0.0)
+    assert cinematics["fade"][1] == -1
+    assert cinematics["camera"] == "players'"
+    assert cinematics["counts"] == (0, 0, 0, 0, 0, 0)

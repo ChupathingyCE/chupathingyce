@@ -186,8 +186,11 @@ port/common/halo2/net/simulation_update_halo2.c                     halo2/net   
 # port/common/halo2/render
 port/common/halo2/render/bitmaps_halo2.c                            halo2/render      game
 port/common/halo2/render/geometry_cache_halo2.c                     halo2/render      game
+port/common/halo2/render/object_render_halo2.c                      halo2/render      game
 port/common/halo2/render/shaders_halo2.c                            halo2/render      game
+port/common/halo2/render/render_model_halo2.c                       halo2/render      game
 port/common/halo2/render/structure_render_halo2.c                   halo2/render      game
+port/common/halo2/render/visibility_halo2.c                         halo2/render      game
 
 # port/common/input/game
 port/common/halo2/physics/physics_halo2_bodies.cpp                  halo2/physics     halo2-jolt
@@ -1129,6 +1132,7 @@ source/game/game_engine_bomb.c                                      decomp      
 source/game/game_engine_ctf.c                                       decomp            game
 source/game/game_engine_defend.c                                    decomp            game
 source/game/game_engine_items_halo2.c                               halo2/game        game
+source/game/players_halo2.c                                         halo2/game        game
 source/game/game_engine_king.c                                      decomp            game
 source/game/game_engine_list.c                                      decomp            game
 source/game/game_engine_multiplayer_sounds.c                        decomp            game
@@ -1147,8 +1151,10 @@ source/game/player_queues_new.c                                     decomp      
 source/game/player_rumble.c                                         decomp            game
 source/game/player_rumble_definition.c                              decomp            game
 source/game/players.c                                               decomp            game            variadic-prototypes
+source/hs/cinematics_halo2.c                                        halo2/scripts     game
 source/hs/hs.c                                                      decomp            game            variadic-prototypes
 source/hs/hs_compile.c                                              decomp            game
+source/hs/hs_functions_halo2.c                                      halo2/scripts     game
 source/hs/hs_globals_external.c                                     decomp            game
 source/hs/hs_library_external.c                                     decomp            game
 source/hs/hs_runtime.c                                              decomp            game
@@ -1411,6 +1417,7 @@ source/shell/shell_windows.c                                        decomp      
 source/shell/shell_xbox.c                                           decomp            game
 source/sound/game_sound.c                                           decomp            game
 source/sound/ima_adpcm.c                                            decomp            game
+source/sound/looping_sounds_halo2.c                                 halo2/sound       game
 source/sound/sound_cache_halo2.c                                    halo2/sound       game
 source/sound/sound_classes.c                                        decomp            game
 source/sound/sound_definitions.c                                    decomp            game
@@ -1420,12 +1427,15 @@ source/sound/sound_halo2.c                                          halo2/sound 
 source/sound/sound_import/sound_aiff.c                              decomp            game
 source/sound/sound_import/sound_import.c                            decomp            game
 source/sound/sound_import/sound_wave.c                              decomp            game
+source/sound/sound_impulse_halo2.c                                  halo2/sound       game
 source/sound/sound_manager.c                                        decomp            game
 source/sound/sound_mcc_halo2.c                                      halo2/sound       game
+source/sound/sound_playback_halo2.c                                 halo2/sound       game
 source/sound/sound_preferences.c                                    decomp            game
 source/sound/sound_scenery.c                                        decomp            game
 source/sound/sound_scenery_group.c                                  decomp            game
 source/sound/sound_tags_halo2.c                                     halo2/sound       game
+source/sound/sound_wma_halo2.c                                      halo2/sound       game
 source/structures/cluster_partitions.c                              decomp            game            console-hot-unit
 source/structures/cluster_partitions_halo2.c                        halo2/objects     game
 source/structures/detail_object_definitions.c                       decomp            game
@@ -1455,10 +1465,12 @@ source/tool/error_geometry.c                                        decomp      
 source/units/biped_definitions.c                                    decomp            game
 source/units/biped_limp_noodle.c                                    decomp            game
 source/units/bipeds.c                                               decomp            game
+source/units/bipeds_halo2.c                                         halo2/units       game
 source/units/dialogue_definitions.c                                 decomp            game
 source/units/unit_definitions.c                                     decomp            game
 source/units/unit_dialogue.c                                        decomp            game
 source/units/unit_scripting_commands.c                              decomp            game
 source/units/units.c                                                decomp            game
+source/units/units_halo2.c                                          halo2/units       game
 source/units/vehicle_definitions.c                                  decomp            game
 source/units/vehicles.c                                             decomp            game

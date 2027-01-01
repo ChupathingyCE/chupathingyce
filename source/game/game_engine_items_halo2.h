@@ -42,8 +42,16 @@ void game_engine_items_halo2_start(short game_type);
 void game_engine_items_halo2_stop(void);
 /* K game_engine_update_map_items: once a tick */
 void game_engine_items_halo2_update(void);
-/* K player_spawn_unit for the one player: its unit, or NONE */
-long game_engine_items_halo2_spawn_player(void);
+/* the game type's items have started (the players may spawn) */
+boolean game_engine_items_halo2_started(void);
+/* K player_get_representation (@retail 0x14f040): the unit tag and model
+variant of a player's model */
+void game_engine_items_halo2_player_representation(long model, long *unit_tag_index, long *model_variant);
+/* K player_choose_spawn_location (@retail 0x14ef00), deterministic: the
+start, or NONE; the player's spawn count advances */
+short game_engine_items_halo2_choose_spawn_location(long player_index);
+/* (ours, for the log) player 0's last spawn */
+void game_engine_items_halo2_player_spawned(long player_index, short location_index, long unit_index);
 /* what the map items hold, for the headless log */
 void game_engine_items_halo2_statistics(long *placements, long *matching, long *with_objects,
 	long by_type[OBJECT_HALO2_TYPE_COUNT], short *player_location_index, long *player_unit_index);

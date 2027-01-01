@@ -8,8 +8,11 @@ DirectSound streams the Xbox's driver fed).
 
 What is here: K sound_system_initialize, dispose, reset_for_map,
 fade_out_and_stop_all and update, the sound cache's frame, the ADPCM
-stream codec (packets straight from the cache) and the looping sound's
-tracks a level's background sound starts. On an MCC map a voice's source
+stream codec (packets straight from the cache), the playing sounds and
+their voices (sound_playback_halo2.c), the impulses the scripts play, the
+permutation history and the class fades (sound_impulse_halo2.c), and the
+looping sounds with the listener's background sounds
+(looping_sounds_halo2.c). On an MCC map a voice's source
 is MCC's own sound decoded to PCM (sound_mcc_halo2.h) on a PCM stream of
 the same mixer. What comes with its system is
 said where it goes.
@@ -30,6 +33,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #ifdef HALO_HALO2
+
+#include "math/real_math.h"
 
 /* ---------- prototypes/SOUND_HALO2.C */
 
@@ -64,6 +69,64 @@ device and the chunks it gave back */
 long sound_halo2_voices_playing(void);
 long sound_halo2_packets_submitted(void);
 long sound_halo2_chunks_finished(void);
+
+/* what the system holds, for the tests and the log */
+enum
+{
+	SOUND_HALO2_STATISTICS_FAILURES = 6, /* K e_sound_start_failure */
+	SOUND_HALO2_STATISTICS_STOPS = 15, /* K e_sound_stop_reason */
+};
+struct sound_halo2_statistics
+{
+	long voices_playing, peak_voices, voices_bound, playbacks;
+	long starts, start_failures[SOUND_HALO2_STATISTICS_FAILURES], stops[SOUND_HALO2_STATISTICS_STOPS];
+	long impulses_played, impulses_failed, rate_limited, cooldown_steps;
+	long looping_sounds, loops_started, details_started;
+	long ambience_loops, ambience_primary, ambience_switches;
+	short listener_cluster;
+	real_point3d listener_position;
+	real ambience_gain;
+};
+struct sound_halo2_statistics const *sound_halo2_statistics(void);
+
+/* ---------- prototypes/SOUND_IMPULSE_HALO2.C */
+
+/* K sound_update_cooldowns @retail 0x20b660: once a tick, after the
+players' spawns and before the game engine's gameplay tick (K
+game_loop_tick_update) */
+void sound_halo2_update_cooldowns(void);
+/* K object_looping_sounds_initialize_for_new_map @retail 0x188870 and
+sound_class_fades_begin_map @retail 0x2218a0 */
+void sound_halo2_impulses_reset_for_map(void);
+
+/* the script functions' (hs_functions_halo2.c): K
+sound_definition_request_first_chunk @retail 0x125f10,
+sound_impulse_slot_play_permutation @retail 0x189cd0 (gains in decibels,
+ignored as K's are; label a string id or NONE), sound_impulse_tag_time_left
+@retail 0x18a1c0, sound_impulse_get_remaining_ticks @retail 0x18a2f0,
+sound_impulse_permutation_time_left @retail 0x18a240,
+sound_impulse_slot_fade_and_release @retail 0x18a380,
+sound_classes_fade_by_name @retail 0x221980 (seconds) and
+sound_classes_set_ducking @retail 0x221a20 */
+void sound_halo2_request_first_chunk(long definition_index);
+void sound_halo2_impulse_play(long definition_index, long object_index, real scale, real first_decibels,
+	real second_decibels, long label);
+long sound_halo2_impulse_tag_time_left(long definition_index);
+long sound_halo2_impulse_remaining_ticks(long definition_index, long duration_in_thirtieths);
+long sound_halo2_impulse_permutation_time_left(long definition_index);
+void sound_halo2_impulse_fade_and_release(long definition_index);
+/* K sound_gain_to_decibels @retail 0x2197f0: 20 log10, from -64 to 0 */
+real sound_halo2_gain_to_decibels(real gain);
+
+void sound_halo2_classes_fade_by_name(char const *name, real target_decibels, real seconds);
+void sound_halo2_classes_set_ducking(char const *name, boolean enable_ducking);
+/* the scripts' loops (hs looping_sound_start, _stop, _fadeout):
+K looping_sound_start_by_tag @retail 0x18a430, looping_sound_stop_by_tag
+@retail 0x18a4d0 and looping_sound_stop_tag_quickly @retail 0x18a530 */
+void looping_sounds_halo2_start_by_tag(long tag_index, long object_index, real scale);
+void looping_sounds_halo2_stop_by_tag(long tag_index, boolean quickly);
+/* a class's fade now (decibels), for the tests */
+real sound_halo2_class_fade_current(long class_index);
 
 #endif
 

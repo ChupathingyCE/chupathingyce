@@ -1,0 +1,243 @@
+/*
+UNITS_HALO2.H
+
+Halo 2's units (kind 1, beside units.c): what bipeds and vehicles share in
+the objects' memory (K s_unit_record), the controls a player or an actor
+gives a unit each tick (K s_unit_control_input), and the unit's creation,
+control, turning and inventory. Halo 1's units.c is untouched.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later): K/include/characters/unit_record.h,
+unit_control_input.h, unit_aim_target.h, unit_object_type.h;
+K/src/characters/unit_object_type.cpp, units.cpp, unit_weapon_queries.cpp.
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef __UNITS_HALO2_H
+#define __UNITS_HALO2_H
+#pragma once
+
+#ifdef HALO_HALO2
+
+#include "objects/objects_halo2.h"
+
+/* ---------- constants */
+
+enum
+{
+	/* K unit_object_type.h */
+	UNIT_HALO2_WEAPON_SLOT_COUNT = 4,
+	UNIT_HALO2_HAND_COUNT = 2,
+	UNIT_HALO2_GRENADE_TYPE_COUNT = 2,
+	UNIT_HALO2_DAMAGE_SOURCE_COUNT = 4,
+	UNIT_HALO2_RECORD_SIZE = 0x348,
+	UNIT_HALO2_CONTROL_INPUT_SIZE = 0x7C,
+	UNIT_HALO2_AIM_TARGET_SIZE = 0x24,
+};
+
+/* K unit_record.h state_flags */
+enum
+{
+	_unit_halo2_active_bit = 0,
+	_unit_halo2_controlled_bit = 1,
+	_unit_halo2_crouching_bit = 23,
+	_unit_halo2_shows_on_motion_sensor_bit = 30,
+};
+
+/* K unit_object_type.h: the unit's input buttons a weapon reads
+(the action's bits, player_control_gamepad_input.h) */
+enum
+{
+	_unit_halo2_input_crouch_bit = 0,
+	_unit_halo2_input_jump_bit = 1,
+	_unit_halo2_input_primary_trigger_bit = 16,
+	_unit_halo2_input_secondary_trigger_bit = 17,
+	_unit_halo2_input_reload_bit = 28,
+};
+
+/* ---------- structures */
+
+/* K s_unit_aim_target (unit_aim_target.h) */
+struct unit_halo2_aim_target
+{
+	long object_index;
+	long marker_index;
+	long player_index;
+	real_point3d point;
+	unsigned short flags;
+	unsigned char unknown1a[2];
+	real primary_score;
+	real secondary_score;
+};
+
+/* K s_unit_control_input: a unit's controls for one tick */
+struct unit_halo2_control_input
+{
+	long stance_name;
+	short aiming_mode;
+	short weapon_set_identifier;
+	signed char main_hand_slot;
+	signed char offhand_slot;
+	short grenade_index;
+	short magnification_step;
+	unsigned char unknown0e[2];
+	unsigned long buttons;
+	real_vector3d throttle;          /* forward, left, up */
+	long main_fire_pull;             /* the bits of a real */
+	long offhand_fire_pull;
+	real_vector3d desired_heading;
+	real_vector3d target_direction;
+	real_vector3d head_direction;
+	real_point3d eye_target_point;
+	struct unit_halo2_aim_target aim_target;
+};
+
+/* K s_unit_damage_source */
+struct unit_halo2_damage_source
+{
+	long time;
+	real amount;
+	long object_index;
+	long player_index;
+};
+
+/* K s_unit_record: a biped's or vehicle's shared part */
+struct unit_halo2
+{
+	struct object_halo2 object;
+	long actor_index;
+	long actor_slot_index;
+	unsigned long state_flags;       /* _unit_halo2_*_bit */
+	short team;
+	short last_noise_priority;
+	long controlling_player;
+	long previous_player_index;
+	long last_noise_time;
+	unsigned long input_buttons;
+	long stance_name;
+	real_vector3d facing_goal;
+	real_vector3d aim_goal;
+	real_vector3d aim_direction;
+	real_vector3d aim_angular_velocity;
+	real_vector3d look_goal;
+	real_vector3d look_direction;
+	real_vector3d look_angular_velocity;
+	real_point3d eye_target_point;
+	real_vector3d throttle;
+	signed char aiming_mode;
+	unsigned char unknown1bd[3];
+	long main_fire_pull;
+	long offhand_fire_pull;
+	struct unit_halo2_aim_target aim_target;
+	long forced_button_ticks;
+	long forced_buttons;
+	unsigned char death_delay_ticks;
+	signed char weapon_drop_ticks;
+	signed char first_eye_node_index;
+	signed char second_eye_node_index;
+	unsigned char horizontal_aim_speed_fraction;
+	unsigned char unknown1f9;
+	unsigned char primary_fire_blend_ticks;
+	unsigned char secondary_fire_blend_ticks;
+	short parent_seat_index;
+	unsigned char unknown1fe[0x208 - 0x1FE];
+	real default_overlay_weight;
+	unsigned char unknown20c[0x210 - 0x20C];
+	short weapon_set_version;
+	signed char primary_weapon_slot;
+	signed char secondary_weapon_slot;
+	short weapon_selection_version;
+	signed char desired_primary_slot;
+	signed char desired_secondary_slot;
+	long weapon_object_indices[UNIT_HALO2_WEAPON_SLOT_COUNT];
+	long last_weapon_ready_time[UNIT_HALO2_WEAPON_SLOT_COUNT];
+	long equipment_index;
+	signed char current_grenade_index;
+	signed char next_grenade_index;
+	signed char grenade_counts[UNIT_HALO2_GRENADE_TYPE_COUNT];
+	signed char current_zoom_level;
+	signed char desired_zoom_level;
+	unsigned char unknown242;
+	unsigned char aim_speed_fraction;
+	long last_weapon_input_time;
+	long driver_index;
+	long gunner_index;
+	long last_vehicle_index;
+	long last_vehicle_interaction_time;
+	signed char seat_impulse_ticks;
+	unsigned char unknown259;
+	short last_squad_index;
+	real seat_power[2];
+	real flashlight_brightness;
+	real flashlight_grace_time;
+	real zoom_transition;
+	real_point3d previous_ride_position;
+	real_vector3d previous_ride_velocity;
+	real_vector3d smoothed_ride_acceleration;
+	real_vector3d local_ride_acceleration;
+	long replicated_parent_index;
+	short replicated_seat_index;
+	unsigned char unknown2a6[2];
+	long replicated_player_index;
+	long replicated_actor_slot_index;
+	real camouflage_strength;
+	real extended_camouflage_fade;
+	real camouflage_fade_rate;
+	signed char camouflage_state;
+	unsigned char unknown2bd;
+	short camouflage_ticks;
+	unsigned char unknown2c0[0x2C4 - 0x2C0];
+	real crouch;
+	unsigned short pending_damage_category;
+	short damage_report_delay_ticks;
+	real peak_recent_damage;
+	long pending_attacker_index;
+	long unused2d4;
+	real wander_angle;
+	real wander_turn_rate;
+	long death_time;
+	real stun_strength;
+	short stun_ticks;
+	short recent_enemy_kill_count;
+	long last_enemy_kill_time;
+	struct unit_halo2_damage_source damage_sources[UNIT_HALO2_DAMAGE_SOURCE_COUNT];
+	unsigned char damage_codes[UNIT_HALO2_DAMAGE_SOURCE_COUNT];
+	real boost_cycle_time;
+	real boost_cooldown_time;
+	short animation_control_size;
+	short animation_control_offset;
+	short dialogue_size;
+	short dialogue_offset;
+	short actions_size;
+	short actions_offset;
+};
+
+/* ---------- prototypes/UNITS_HALO2.C */
+
+/* the unit of an object of a unit type, or NULL */
+struct unit_halo2 *unit_halo2_get(long object_index);
+
+/* K unit_control_state_set_defaults (@retail 0xc6ef0) */
+void unit_halo2_control_state_set_defaults(struct unit_halo2_control_input *state);
+/* K unit_apply_control_state (@retail 0xc6de0) */
+void unit_halo2_apply_control_state(long unit_index, struct unit_halo2_control_input const *state);
+/* K unit_set_active (units.cpp @retail 0xcbf60) */
+void unit_halo2_set_active(long unit_index, boolean active);
+
+/* K unit_on_create (unit_object_type.cpp): the unit's fields from its
+placement and definition; FALSE refuses the object */
+boolean unit_halo2_create(long unit_index, struct object_halo2_placement const *placement);
+/* K unit_on_update (@retail, unit_object_type.cpp), the parts that exist:
+the aim and look turned toward their goals, the controls reset for a unit
+no one controls, the weapons' triggers; TRUE to stay awake */
+boolean unit_halo2_update(long unit_index);
+
+/* K unit_get_current_weapon: the main hand's weapon, or NONE */
+long unit_halo2_current_weapon(long unit_index);
+
+#endif
+
+#endif

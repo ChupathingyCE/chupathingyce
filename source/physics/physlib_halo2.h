@@ -44,6 +44,8 @@ void physlib_halo2_world_step(void);
 /* K object_copy_physics_motion (object_attachment.cpp @retail 0xbc5e0): an
 object's pose, velocities and rest from its bodies */
 void physlib_halo2_copy_physics_motion(long object_index);
+/* the seam's body of an object's main rigid body, or -1 */
+int physlib_halo2_object_main_body(long object_index);
 
 /* (ours, for the headless log and tests) the bodies and the awake ones, and
 the world's state hash (0 without a world) */

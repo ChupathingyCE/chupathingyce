@@ -35,6 +35,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/physics/physics_halo2.h"
+#include "units/bipeds_halo2.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -63,6 +64,9 @@ enum
 	PHYSLIB_HALO2_COMPONENT_SINGLE_ROOT_BODY = 1 << 2,
 	PHYSLIB_HALO2_COMPONENT_USES_PHYSICS_MODEL = 1 << 3,
 	PHYSLIB_HALO2_COMPONENT_LATE_UPDATE = 1 << 4,
+	/* K k_physlib_component_rotation_locked_flag, _ignores_gravity_flag */
+	PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED = 1 << 5,
+	PHYSLIB_HALO2_COMPONENT_IGNORES_GRAVITY = 1 << 6,
 
 	/* the shape element offsets measured from the maps (see the top) */
 	PHYSLIB_HALO2_SHAPE_RADIUS_OFFSET = 0x2C,
@@ -74,6 +78,11 @@ enum
 	/* a transform shape's matrix (physics_model_transform_halo2.transform) */
 	PHYSLIB_HALO2_TRANSFORM_MATRIX_OFFSET = 0x10,
 };
+
+/* K physlib_component_body_creation.cpp: a character body's mean velocity
+motion (5); and (ours) the inertia that stands for none inverse */
+#define PHYSLIB_HALO2_CHARACTER_MOTION 5
+#define PHYSLIB_HALO2_CHARACTER_INERTIA 1.0e12f
 
 #define PHYSLIB_HALO2_ELIGIBLE_MASK ((1UL << _object_halo2_biped) | (1UL << _object_halo2_vehicle) | \
 	(1UL << _object_halo2_machine) | (1UL << _object_halo2_crate) | (1UL << _object_halo2_creature))
@@ -500,10 +509,68 @@ static long physlib_halo2_build_from_model(
 	return highest_level;
 }
 
+/* K physlib_component_add_character_body (physlib_component_body_creation.cpp
+@retail 0x1d6d00), a living biped's (K physlib_component_build_biped_bodies
+@retail 0x1d6b80): one pill at the object's position with world axes, no
+friction or restitution, the definition's mass, no turning, moving by mean
+velocities in the active set (fixed outside it), the seam's gravity left
+off (walking gives its own), in the living bipeds' layer. (The seam has no
+zero inverse inertia: a very large one, with the turn reset after each
+step. The ragdoll and the fallen sphere come with death) */
+static void physlib_halo2_build_character_body(
+	long component_index,
+	struct physlib_halo2_component *component)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(component->object_index);
+	struct object_halo2 const *object = object_halo2_get(component->object_index);
+	struct halo2_physics_part *part;
+	struct halo2_physics_body_desc desc;
+	float radius, mass;
+	int body;
+
+	physlib_halo2.part_count = 0;
+	part = physlib_halo2_part_new();
+	if (!part || !biped_halo2_character_shape(component->object_index, part->a, part->b, &radius, &mass))
+		return;
+	part->type = HALO2_PART_PILL;
+	part->radius = radius;
+	part->friction = 0.0f;
+	part->restitution = 0.0f;
+	halo2_physics_body_desc_init(&desc);
+	desc.parts = physlib_halo2.parts;
+	desc.part_count = 1;
+	desc.position[0] = object->position.x;
+	desc.position[1] = object->position.y;
+	desc.position[2] = object->position.z;
+	desc.rotation[0] = desc.rotation[1] = desc.rotation[2] = 0.0f;
+	desc.rotation[3] = 1.0f;
+	desc.motion = (header->flags & OBJECT_HALO2_HEADER_ACTIVE) ? PHYSLIB_HALO2_CHARACTER_MOTION : HALO2_MOTION_FIXED;
+	desc.layer = HALO2_LAYER_BIPED;
+	desc.object_index = (int)(component->object_index & 0xFFFF);
+	desc.mass = mass > 0.0f ? mass : 1.0f;
+	desc.inertia[0] = desc.inertia[4] = desc.inertia[8] = PHYSLIB_HALO2_CHARACTER_INERTIA;
+	desc.center_of_mass[0] = (part->a[0] + part->b[0]) * 0.5f;
+	desc.center_of_mass[1] = (part->a[1] + part->b[1]) * 0.5f;
+	desc.center_of_mass[2] = (part->a[2] + part->b[2]) * 0.5f;
+	desc.has_center_of_mass = 1;
+	desc.user = (unsigned int)component_index;
+	desc.no_gravity = 1;
+	body = halo2_physics_body_create(&desc);
+	if (body < 0)
+		return;
+	component->bodies[0] = body;
+	component->model_bodies[0] = NONE;
+	component->body_count = 1;
+	component->main_body = 0;
+	component->main_node = NONE;
+	component->flags |= PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED | PHYSLIB_HALO2_COMPONENT_IGNORES_GRAVITY |
+		PHYSLIB_HALO2_COMPONENT_SINGLE_ROOT_BODY;
+}
+
 /* K physlib_component_build_for_object (physlib_components.cpp @retail
 0x1cf120): crates (K physlib_component_build_crate_bodies @retail
-0x1d56a0) and machines (keyframed) from their models. (Bipeds, vehicles and
-creatures come with the units) */
+0x1d56a0) and machines (keyframed) from their models, a living biped's
+character body. (Vehicles and creatures come with them) */
 static void physlib_halo2_build_for_object(
 	long component_index)
 {
@@ -517,6 +584,9 @@ static void physlib_halo2_build_for_object(
 		break;
 	case _object_halo2_machine:
 		component->maximum_body_level = physlib_halo2_build_from_model(component_index, component, FALSE, TRUE);
+		break;
+	case _object_halo2_biped:
+		physlib_halo2_build_character_body(component_index, component);
 		break;
 	default:
 		break;
@@ -622,6 +692,21 @@ void physlib_halo2_copy_physics_motion(
 				object->position.x = position[0];
 				object->position.y = position[1];
 				object->position.z = position[2];
+				if (component->flags & PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED)
+				{
+					/* a character body doesn't turn: the object keeps its
+					axes (the walker turns them), the body its identity */
+					rotation[0] = rotation[1] = rotation[2] = 0.0f;
+					rotation[3] = 1.0f;
+					halo2_physics_body_set(main_body, position, rotation, 0);
+					halo2_physics_body_velocity(main_body, linear, angular);
+					angular[0] = angular[1] = angular[2] = 0.0f;
+					halo2_physics_body_set_velocity(main_body, linear, angular);
+					memcpy(object->linear_velocity.n, linear, sizeof(linear));
+					memset(&object->angular_velocity, 0, sizeof(object->angular_velocity));
+					at_rest = FALSE;
+					goto done;
+				}
 				axis[0] = 1.0f; axis[1] = 0.0f; axis[2] = 0.0f;
 				physlib_halo2_rotate(rotation, axis, turned);
 				object->forward.i = turned[0]; object->forward.j = turned[1]; object->forward.k = turned[2];
@@ -648,6 +733,7 @@ void physlib_halo2_copy_physics_motion(
 		}
 		at_rest = !active;
 	}
+done:
 	if (at_rest)
 		object->rigid_body_flags |= 1U << _object_halo2_physics_at_rest_bit;
 	else
@@ -808,6 +894,17 @@ void physlib_halo2_object_on_activation(
 	physlib_halo2_build_for_object(object->physics_component_index);
 	if ((object->rigid_body_flags >> _object_halo2_physics_active_bit) & 1)
 		physlib_halo2_component_add_to_world(component);
+}
+
+int physlib_halo2_object_main_body(
+	long object_index)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct physlib_halo2_component const *component = object ? physlib_halo2_component_get(object->physics_component_index) : NULL;
+
+	if (!component || component->main_body == NONE || component->main_body >= component->body_count)
+		return -1;
+	return component->bodies[component->main_body];
 }
 
 /* K physlib_world_step (@retail 0x1c3d30): one tick, then a late update
