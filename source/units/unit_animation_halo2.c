@@ -1365,6 +1365,39 @@ static void unit_animation_halo2_trace_nodes(
 		{
 			fputs("aim -\n", unit_animation_halo2_trace.nodes);
 		}
+		/* the weapon in the primary hand: its place on the parent's node and
+		its node matrices */
+		if (unit && unit->primary_weapon_slot != NONE && unit->weapon_object_indices[unit->primary_weapon_slot] != NONE)
+		{
+			long weapon_index = unit->weapon_object_indices[unit->primary_weapon_slot];
+			struct object_halo2 const *weapon = object_halo2_get(weapon_index);
+			real_matrix4x3 const *weapon_matrices = weapon ? object_halo2_node_matrices_get(weapon_index, &count) : NULL;
+
+			if (weapon)
+			{
+				struct animation_state_halo2 const *weapon_state = animation_state_halo2_get(weapon_index);
+				struct animation_channel_halo2 const *weapon_base = weapon_state ?
+					&weapon_state->channels[_animation_state_halo2_channel_base] : NULL;
+
+				fprintf(unit_animation_halo2_trace.nodes, "held %ld parent %ld node %d at %a %a %a forward %a %a %a up %a %a %a "
+					"nodes %ld base %d %d flags %x rate %a frame %a\n", weapon_index & 0xFFFF,
+					weapon->parent_index == NONE ? -1L : weapon->parent_index & 0xFFFF,
+					(int)weapon->attached_node_index, weapon->position.x, weapon->position.y, weapon->position.z,
+					weapon->forward.i, weapon->forward.j, weapon->forward.k, weapon->up.i, weapon->up.j, weapon->up.k,
+					weapon_matrices ? count : 0L, weapon_base ? (int)weapon_base->animation_id.graph_index : -1,
+					weapon_base ? (int)weapon_base->animation_id.index : -1, weapon_base ? (unsigned)weapon_base->flags : 0U,
+					weapon_base ? weapon_base->rate : 0.0f, weapon_base ? weapon_base->frame_position : 0.0f);
+				for (n = 0; weapon_matrices && n < count; n++)
+				{
+					real_matrix4x3 const *m = &weapon_matrices[n];
+
+					fprintf(unit_animation_halo2_trace.nodes, "%a %a %a %a %a %a %a %a %a %a %a %a %a\n", m->scale,
+						m->forward.i, m->forward.j, m->forward.k, m->left.i, m->left.j, m->left.k, m->up.i, m->up.j,
+						m->up.k, m->position.x, m->position.y, m->position.z);
+				}
+			}
+		}
+		matrices = object_halo2_node_matrices_get(index, &count);
 	}
 	/* the pose a blend started from, while it runs */
 	if (state->pose_blend.duration_ticks && !(state->pose_blend.blend_flags & ANIMATION_BLEND_COUNTER_HALO2_HAS_FINISHED_FLAG))

@@ -212,18 +212,21 @@ void item_halo2_take_out_of_inventory(
 	item->object.object_flags &= ~(1UL << _object_halo2_hidden_bit);
 }
 
-/* K item_attach_to_unit_marker (@retail 0x10cec0), at the unit's origin
-until the markers come: out of the inventory and the unit's child, hidden
-if the unit's tag hides attached items */
-void item_halo2_attach_to_unit(
+/* K item_attach_to_unit_marker (items.cpp @retail 0x10cec0): out of the
+inventory and attached with its marker (its origin for none) on the unit's
+(K object_attach_by_markers); hidden if the unit's tag hides attached
+items. (The lights' relink and the cluster record come with them) */
+void item_halo2_attach_to_unit_marker(
 	long item_index,
-	long unit_index)
+	long unit_index,
+	long parent_marker_name,
+	long marker_name)
 {
 	struct object_halo2 const *unit = object_halo2_get(unit_index);
 	struct unit_definition_halo2 const *definition = unit ? tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, unit->definition_index) : NULL;
 
 	item_halo2_take_out_of_inventory(item_index);
-	object_halo2_attach(unit_index, item_index);
+	object_halo2_attach_by_markers(unit_index, parent_marker_name, item_index, marker_name);
 	if (definition && ((definition->unit.flags >> _unit_definition_halo2_hides_attached_items_bit) & 1))
 		object_halo2_get(item_index)->object_flags |= 1UL << _object_halo2_hidden_bit;
 }

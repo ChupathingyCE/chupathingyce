@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_markers_halo2.h"
 #include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
 #include "units/bipeds_halo2.h"
@@ -309,6 +310,27 @@ static void unit_halo2_set_slot_weapon(
 	unit_halo2_weapon_set_advance(unit_halo2_get(unit_index));
 }
 
+/* K unit_attach_weapon_to_hand (unit_object_type.cpp @retail 0xd0870): the
+weapon at the unit's right hand marker, or its left for the secondary hand;
+on the weapon, the unit's preferred gun marker if the weapon has it, else
+the weapon's own hand marker (its origin for none) */
+static void unit_halo2_attach_weapon_to_hand(
+	long weapon_index,
+	long unit_index,
+	boolean secondary)
+{
+	struct unit_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG,
+		object_halo2_get(unit_index)->definition_index);
+	struct weapon_definition_halo2 const *weapon_definition = unit_halo2_weapon_definition(weapon_index);
+	struct object_marker_halo2 marker;
+	long parent_marker_name = secondary ? definition->unit.left_hand_marker_name : definition->unit.right_hand_marker_name;
+	long marker_name = definition->unit.preferred_gun_marker_name;
+
+	if (marker_name == NONE || marker_name == 0 || !object_halo2_find_markers(weapon_index, marker_name, &marker, 1))
+		marker_name = weapon_definition ? weapon_definition->hand_marker_name : 0;
+	item_halo2_attach_to_unit_marker(weapon_index, unit_index, parent_marker_name, marker_name);
+}
+
 /* K unit_action_holster_weapon (unit_actions.cpp @retail 0xe8510) and
 unit_action_draw_weapon (@retail 0xe8720), as an immediate switch does
 them: the hand's weapon stowed, the desired one attached to the hand,
@@ -340,7 +362,7 @@ static void unit_halo2_switch_hand_weapon(
 	weapon_index = unit->weapon_object_indices[desired];
 	if (weapon_index == NONE)
 		return;
-	item_halo2_attach_to_unit(weapon_index, unit_index);
+	unit_halo2_attach_weapon_to_hand(weapon_index, unit_index, hand != _unit_halo2_hand_primary);
 	unit = unit_halo2_get(unit_index);
 	if (hand == _unit_halo2_hand_primary)
 		unit->primary_weapon_slot = desired;

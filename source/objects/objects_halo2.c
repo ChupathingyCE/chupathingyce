@@ -29,6 +29,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_types_halo2.h"
 #include "items/weapons_halo2.h"
 #include "objects/damage_halo2.h"
+#include "objects/object_markers_halo2.h"
+#include "items/items_halo2.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -746,6 +748,250 @@ void object_halo2_attach(
 	object_halo2_wake(child_index);
 }
 
+/* K object_fix_orientation_vectors (object_attachment.cpp @retail 0xb91d0):
+forward and up made perpendicular unit vectors; a forward too short takes
+the object's own, an up with nothing perpendicular to forward is built
+from it (K vector3f_get_up_for_forward, vector_angle_and_perpendicular.cpp
+@retail 0x11d090) */
+static void object_halo2_fix_orientation_vectors(
+	long object_index,
+	real_vector3d *forward,
+	real_vector3d *up)
+{
+	real_vector3d left;
+
+	cross_product3d(forward, up, &left);
+	cross_product3d(&left, forward, up);
+	if (normalize3d(forward) > 0.0f)
+	{
+		if (!(normalize3d(up) > 0.0f))
+		{
+			real_vector3d right;
+			real length;
+
+			right.i = forward->j;
+			right.j = 0.0f - forward->i;
+			right.k = 0.0f;
+			length = normalize3d(&right);
+			if (length == 0.0f)
+			{
+				right.i = 1.0f;
+				right.j = right.k = 0.0f;
+			}
+			cross_product3d(&right, forward, up);
+		}
+	}
+	else
+	{
+		struct object_halo2 const *object = object_halo2_get(object_index);
+
+		*forward = object->forward;
+		*up = object->up;
+	}
+}
+
+/* K object_set_placement (object_set_placement.cpp @retail 0xb7430), as
+the attach calls it (update on, physics on, no force, the partition
+renewed): out of its clusters, the position (a root's within the world's
++-32768), the axes, the nodes refreshed, back in its clusters. (The bodies'
+sync, K physlib_object_sync_body_placement, and the network's changed
+flags come with their systems: an attached child has no bodies in the
+world) */
+static boolean object_halo2_set_placement(
+	long object_index,
+	real_point3d const *position,
+	real_vector3d const *forward,
+	real_vector3d const *up)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	boolean in_clusters = (object->object_flags >> _object_halo2_in_clusters_bit) & 1;
+	boolean result = TRUE;
+
+	if (in_clusters)
+		object_halo2_remove_from_clusters(object_index);
+	if (position)
+	{
+		if (object->parent_index == NONE &&
+			!(position->x >= -32768.0f && 32768.0f >= position->x && position->y >= -32768.0f && 32768.0f >= position->y &&
+				position->z >= -32768.0f && 32768.0f >= position->z))
+		{
+			result = FALSE;
+		}
+		else
+		{
+			object->position = *position;
+		}
+	}
+	if (forward)
+	{
+		object->forward = *forward;
+		object->up = *up;
+	}
+	object_halo2_refresh_nodes(object_index);
+	if (in_clusters)
+		object_halo2_add_to_clusters(object_index);
+	return result;
+}
+
+/* K object_move_by_marker (object_attachment.cpp @retail 0xb92d0): the
+object turned and moved so its marker lies on the target */
+static void object_halo2_move_by_marker(
+	long object_index,
+	struct object_marker_halo2 const *marker,
+	real_matrix4x3 const *target)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	real_matrix4x3 local, inverse, relative;
+	real_vector3d forward, up;
+
+	matrix4x3_from_point_and_vectors(&local, &object->position, &object->forward, &object->up);
+	/* the marker relative to the object, undone at the target */
+	matrix4x3_inverse(&local, &inverse);
+	matrix4x3_multiply(&inverse, &marker->matrix, &relative);
+	matrix4x3_inverse(&relative, &inverse);
+	matrix4x3_multiply(target, &inverse, &local);
+	forward = local.forward;
+	up = local.up;
+	object_halo2_fix_orientation_vectors(object_index, &forward, &up);
+	object_halo2_set_placement(object_index, &local.position, &forward, &up);
+}
+
+/* K object_link_to_parent_node (object_attachment.cpp @retail 0xb93b0):
+the child on the parent's node, keeping its pose in the world. Refused for
+a child with a parent or a sibling, an item another unit carries, or one
+that would be its own ancestor. Back in the world if it was out of it,
+inactive, out of its clusters and out of physics, at the head of the
+parent's children, its place and axes now relative to the node, at rest,
+its nodes refreshed, the root active if its cluster is, parent and child
+awake. (The attached lights, the late update's hand-over and the physics
+of the child's subtree, K physlib_object_attach_recursive, come with their
+systems) */
+void object_halo2_link_to_parent_node(
+	long parent_index,
+	long child_index,
+	short node_index)
+{
+	struct object_halo2_header *header = object_halo2_header_get(child_index);
+	struct object_halo2 *child = object_halo2_get(child_index);
+	struct object_halo2 *parent = object_halo2_get(parent_index);
+	struct item_halo2 const *item;
+	real_matrix4x3 const *matrices;
+	real_matrix4x3 inverse;
+	real_point3d position;
+	real_vector3d forward, up;
+	long ancestor, count = 0, root;
+
+	if (!header || !child || !parent)
+		return;
+	if (child->parent_index != NONE || child->next_sibling_index != NONE)
+		return;
+	item = item_halo2_get(child_index);
+	if (item && ((item->item.flags >> _item_halo2_carried_bit) & 1) && item->item.unit_index != parent_index)
+		return;
+	for (ancestor = parent_index; ancestor != NONE; ancestor = object_halo2_get(ancestor)->parent_index)
+	{
+		if (ancestor == child_index)
+			return;
+	}
+	if ((child->object_flags >> _object_halo2_removed_from_world_bit) & 1)
+	{
+		child->object_flags &= ~(1UL << _object_halo2_removed_from_world_bit);
+		if (!((child->object_flags >> _object_halo2_in_clusters_bit) & 1) &&
+			objects_halo2_globals.object_globals[OBJECTS_HALO2_STRUCTURE_LOADED_OFFSET])
+		{
+			object_halo2_add_to_clusters(child_index);
+		}
+	}
+	object_halo2_make_inactive(child_index);
+	if ((child->object_flags >> _object_halo2_in_clusters_bit) & 1)
+		object_halo2_remove_from_clusters(child_index);
+	if (((child->rigid_body_flags >> _object_halo2_physics_active_bit) & 1) &&
+		!(OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
+	{
+		if (child->physics_component_index != NONE)
+			physlib_halo2_object_detach(child_index);
+		child->rigid_body_flags &= ~(1U << _object_halo2_physics_active_bit);
+	}
+	matrices = object_halo2_node_matrices_get(parent_index, &count);
+	child->parent_index = parent_index;
+	child->attached_node_index = (signed char)node_index;
+	child->next_sibling_index = parent->first_child_index;
+	parent->first_child_index = child_index;
+	header->flags |= OBJECT_HALO2_HEADER_HAS_PARENT;
+	child->leaf_index = NONE;
+	child->cluster_index = NONE;
+	child->location_bsp_index = cache_files_halo2_loaded_structure_index();
+	/* the world pose relative to the chosen node */
+	if (matrices && node_index >= 0 && node_index < count)
+	{
+		matrix4x3_inverse(&matrices[node_index], &inverse);
+		matrix4x3_transform_point(&inverse, &child->position, &position);
+		matrix4x3_transform_vector(&inverse, &child->forward, &forward);
+		matrix4x3_transform_vector(&inverse, &child->up, &up);
+		object_halo2_fix_orientation_vectors(child_index, &forward, &up);
+		object_halo2_set_placement(child_index, &position, &forward, &up);
+	}
+	object_halo2_set_physics_at_rest(child_index, TRUE);
+	object_halo2_refresh_nodes(child_index);
+	/* an active root's cluster makes it active */
+	for (root = child_index; object_halo2_get(root)->parent_index != NONE; root = object_halo2_get(root)->parent_index)
+		;
+	{
+		struct object_halo2_header const *root_header = object_halo2_header_get(root);
+		struct main_halo2_current_game *game = main_halo2_current_game();
+
+		if (!(root_header->flags & OBJECT_HALO2_HEADER_ACTIVE) && root_header->cluster_index != NONE && game &&
+			objects_halo2_in_clusters(root, game->active_clusters))
+		{
+			object_halo2_make_active(root);
+		}
+	}
+	object_halo2_wake(parent_index);
+	object_halo2_wake(child_index);
+}
+
+/* K object_attach_by_markers (object_attachment.cpp @retail 0xb8ee0): the
+child moved so its marker (its origin for a name of zero or NONE) lies on
+the parent's, then linked to the parent marker's node. A failed link
+leaves the child moved, inactive and out of its clusters, as K's. (The
+parent's markers are found on the parent itself: K object_get_marker_source
+comes with the markers' parent sources) */
+void object_halo2_attach_by_markers(
+	long parent_index,
+	long parent_marker_name,
+	long child_index,
+	long child_marker_name)
+{
+	struct object_halo2 *child = object_halo2_get(child_index);
+	struct object_marker_halo2 parent_marker, attachment_marker;
+
+	if (!child || !object_halo2_get(parent_index))
+		return;
+	object_halo2_make_inactive(child_index);
+	if ((child->object_flags >> _object_halo2_in_clusters_bit) & 1)
+		object_halo2_remove_from_clusters(child_index);
+	object_halo2_find_markers(parent_index, parent_marker_name, &parent_marker, 1);
+	object_halo2_find_markers(child_index, child_marker_name, &attachment_marker, 1);
+	if (child_marker_name != NONE && child_marker_name != 0)
+	{
+		object_halo2_move_by_marker(child_index, &attachment_marker, &parent_marker.matrix);
+	}
+	else
+	{
+		real_matrix4x3 inverse;
+		real_point3d position;
+		real_vector3d forward, up;
+
+		matrix4x3_inverse(&attachment_marker.node_matrix, &inverse);
+		matrix4x3_transform_point(&inverse, &parent_marker.matrix.position, &position);
+		matrix4x3_transform_vector(&inverse, &parent_marker.matrix.forward, &forward);
+		matrix4x3_transform_vector(&inverse, &parent_marker.matrix.up, &up);
+		object_halo2_fix_orientation_vectors(child_index, &forward, &up);
+		object_halo2_set_placement(child_index, &position, &forward, &up);
+	}
+	object_halo2_link_to_parent_node(parent_index, child_index, parent_marker.node_index);
+}
+
 /* K object_unlink_from_parent (@retail 0xb9890) */
 static void object_halo2_unlink_from_parent(
 	long object_index)
@@ -772,8 +1018,10 @@ static void object_halo2_unlink_from_parent(
 }
 
 /* K object_detach_from_parent (object_attachment.cpp @retail 0xb9a90): at
-its parent's place in the world, back in its clusters and physics, with
-the parent's velocities, active and awake */
+its place in the world (its parent node's matrix times its place), back in
+its clusters and physics, with the parent's velocities, active and awake.
+(K's axes go through object_set_position_and_axes' callbacks; here they are
+normalized) */
 void object_halo2_detach(
 	long object_index)
 {
@@ -781,12 +1029,35 @@ void object_halo2_detach(
 	struct object_halo2 const *parent;
 	real_point3d position;
 
+	real_matrix4x3 const *matrices;
+	long count = 0;
+
 	if (!object || object->parent_index == NONE)
 		return;
-	object_halo2_world_position(object->parent_index, &position);
 	parent = object_halo2_get(object->parent_index);
-	object->forward = parent->forward;
-	object->up = parent->up;
+	matrices = object_halo2_node_matrices_get(object->parent_index, &count);
+	if (matrices && object->attached_node_index >= 0 && object->attached_node_index < count)
+	{
+		/* K object_place_relative_to_matrix (@retail, object_attachment.cpp):
+		the node's matrix times the child's place and axes */
+		real_matrix4x3 const *node = &matrices[object->attached_node_index];
+		real_vector3d forward, up;
+
+		matrix4x3_transform_point(node, &object->position, &position);
+		matrix4x3_transform_vector(node, &object->forward, &forward);
+		matrix4x3_transform_vector(node, &object->up, &up);
+		normalize3d(&forward);
+		normalize3d(&up);
+		object->forward = forward;
+		object->up = up;
+	}
+	else
+	{
+		/* a parent without node matrices: its place and axes (ours) */
+		object_halo2_world_position(object->parent_index, &position);
+		object->forward = parent->forward;
+		object->up = parent->up;
+	}
 	object->linear_velocity = parent->linear_velocity;
 	object->angular_velocity = parent->angular_velocity;
 	object_halo2_unlink_from_parent(object_index);
@@ -810,13 +1081,31 @@ void object_halo2_request_deletion(
 		header->flags |= OBJECT_HALO2_HEADER_PENDING_DELETION;
 }
 
-/* the root's position (K object_get_world_position, until the nodes) */
+/* K object_get_world_position (simulation_entity_create.cpp @retail
+0xb9dd0): a root's position; an attached object's through its parent's
+node (the parent's node matrices; a parent without them gives the root's
+position, as before the nodes came) */
 void object_halo2_world_position(
 	long object_index,
 	real_point3d *position)
 {
 	struct object_halo2 const *object = object_halo2_get(object_index);
+	real_matrix4x3 const *matrices;
+	long count = 0;
 
+	if (!object)
+		return;
+	if (object->parent_index == NONE)
+	{
+		*position = object->position;
+		return;
+	}
+	matrices = object_halo2_node_matrices_get(object->parent_index, &count);
+	if (matrices && object->attached_node_index >= 0 && object->attached_node_index < count)
+	{
+		matrix4x3_transform_point(&matrices[object->attached_node_index], &object->position, position);
+		return;
+	}
 	while (object && object->parent_index != NONE)
 		object = object_halo2_get(object->parent_index);
 	if (object)

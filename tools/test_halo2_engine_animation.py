@@ -134,6 +134,8 @@ NODE_HEAD = re.compile(r"(\d+) biped (\d+) nodes (\d+) awake (\d+) model (.+) re
 NODE_BASE = re.compile(r"base (-?\d+) (-?\d+) flags ([0-9a-f]+) rate (\S+) frame (\S+) slow (-?\d+) (-?\d+) flags ([0-9a-f]+) "
                        r"rate (\S+) frame (\S+) blend (\S+) transition (-?\d+) (-?\d+) frame (\S+) "
                        r"pose (\d+) (\d+) (\d+) (\d+)")
+NODE_HELD = re.compile(r"held (\d+) parent (-?\d+) node (-?\d+) at (\S+) (\S+) (\S+) forward (\S+) (\S+) (\S+) "
+                       r"up (\S+) (\S+) (\S+) nodes (\d+) base (-?\d+) (-?\d+) flags ([0-9a-f]+) rate (\S+) frame (\S+)")
 NODE_AT = re.compile(r"at (\S+) (\S+) (\S+) forward (\S+) (\S+) (\S+) up (\S+) (\S+) (\S+) scale (\S+) flags ([0-9a-f]+)")
 NODE_AIM = re.compile(r"aim (\S+) (\S+) (\S+) look (\S+) (\S+) (\S+) raised (-?\d+) (-?\d+) lowered (-?\d+) (-?\d+) "
                       r"looking (-?\d+) (-?\d+) fades ((?:\d+ ){11}\d+) weapon (-?\d+) player ([0-9a-f]+)")
@@ -154,6 +156,18 @@ def node_trace(tmp_path, name, ticks, extra=None):
         assert head and base and where and aim, lines[at:at + 4]
         count = int(head[3])
         at += 4
+        held = None
+        if lines[at].startswith("held "):
+            h = NODE_HELD.fullmatch(lines[at])
+            assert h, lines[at]
+            n = int(h[13])
+            held = {"weapon": int(h[1]), "parent": int(h[2]), "node": int(h[3]),
+                    "at": [float.fromhex(h[i]) for i in (4, 5, 6)], "forward": [float.fromhex(h[i]) for i in (7, 8, 9)],
+                    "up": [float.fromhex(h[i]) for i in (10, 11, 12)],
+                    "base": (int(h[14]), int(h[15])), "flags": int(h[16], 16), "rate": float.fromhex(h[17]),
+                    "frame": float.fromhex(h[18]),
+                    "matrices": [[float.fromhex(v) for v in line.split()] for line in lines[at + 1:at + 1 + n]]}
+            at += 1 + n
         saved = None
         if lines[at].startswith("saved "):
             n = int(lines[at].split()[1])
@@ -178,7 +192,7 @@ def node_trace(tmp_path, name, ticks, extra=None):
                      "looking": (int(aim[11]), int(aim[12])),
                      "fade_aim": tuple(fades[0:4]), "fade_look": tuple(fades[4:8]), "fade_lowering": tuple(fades[8:12]),
                      "weapon": int(aim[14]), "player": int(aim[15], 16),
-                     "saved": saved, "matrices": matrices})
+                     "saved": saved, "held": held, "matrices": matrices})
         at += count
     return rows, text
 
@@ -407,6 +421,7 @@ def test_lockout_player_aims(tmp_path):
         elif raised and raised[0][3] < -0.5:
             aimed["down"] += 1
     assert aimed["up"] >= 15 and aimed["down"] >= 15, aimed
+    check_held(src, rows)
 
     def at(tick):
         return next(row for row in rows if row["tick"] == tick)
@@ -480,8 +495,76 @@ def test_lockout_player_blends_into_walking(tmp_path):
             assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
             compared += 1
     assert compared == 60 * len(rows[0]["matrices"])
+    check_held(src, rows)
     # the blend did it: move_front's first tick without it is not the traced pose
     bare = expected_matrices(src, folder, dict(rows[cross], pose=(0, 0, 0, 0)), clips[rows[cross]["base"][1]],
                              overlays=aim_overlays(rows[cross], clips, screens), slow=clips.get(rows[cross]["slow"]))
     assert max(max(abs(h - w) for h, w in zip(have, want))
                for have, want in zip(rows[cross]["matrices"], bare)) > 0.01
+
+
+# ---------- the held weapon (source/units/units_halo2.c, source/objects/objects_halo2.c)
+
+def render_model_markers(src, render, name):
+    """a render model's markers of the name: [(node, translation, rotation)] (K s_render_model_marker_group)"""
+    import struct as st
+    s, address = src.tags[("mode", render)]
+    count, at = st.unpack_from("<iI", s.read(address, 0x84), 0x58)
+    for g in range(count):
+        group, markers, markers_at = st.unpack_from("<IiI", s.read(at + 0xC * g, 0xC), 0)
+        if src.string(group) == name:
+            out = []
+            for m in range(markers):
+                data = s.read(markers_at + 0x24 * m, 0x24)
+                out.append((data[2], list(st.unpack_from("<3f", data, 4)), list(st.unpack_from("<4f", data, 0x10))))
+            return out
+    return []
+
+
+def tag_render_model(src, group, name):
+    """an object tag's model and its render model's name"""
+    import struct as st
+    s, address = src.tags[(group, name)]
+    model_index, = st.unpack_from("<I", s.read(address + 0x34, 4), 0)
+    return model_index
+
+
+def check_held(src, rows):
+    """K unit_attach_weapon_to_hand over the traced ticks: the weapon in the
+    primary hand hangs from the right hand marker's node, and its origin is
+    the marker's place and axes in the world (the SMG names no hand marker,
+    and masterchief's preferred right_hand_mc isn't on it); its node
+    matrices are built under it. The marker is rebuilt here from the render
+    model's tag and the biped's traced node matrices."""
+    import halo2_animation_reference as ref
+    markers = render_model_markers(src, rows[0]["render"], "right_hand")
+    assert len(markers) == 1
+    node, translation, rotation = markers[0]
+    import test_halo2_animation as clips_reader
+    folder = str(engine.MAPS) + "/"
+    smg = "objects\\weapons\\rifle\\smg\\smg"
+    weapon_clips = {c[1]: c for c in clips_reader.clips(src, folder, True, "lockout") if c[0] == smg}
+    held = 0
+    for row in rows:
+        weapon = row["held"]
+        assert weapon is not None, row["tick"]
+        assert weapon["parent"] == row["biped"] and weapon["node"] == node
+        hand = ref.multiply(row["matrices"][node], ref.matrix([rotation, translation, 1.0]))
+        root = ref.multiply(row["matrices"][weapon["node"]], ref.root_matrix(weapon["at"], weapon["forward"], weapon["up"]))
+        assert all(abs(h - w) <= 1e-4 for h, w in zip(root[1:], hand[1:])), (row["tick"], root, hand)
+        # its own pose (K weapon_update, weapon_change_state_and_animation):
+        # the SMG's graph has only idles, so it holds any:idle's one frame;
+        # its nodes are that pose under the hand marker, rebuilt here
+        assert weapon["base"] == (-1, 1) and weapon["frame"] == 0.0, weapon["base"]
+        place = {"render": smg, "model": smg, "flags": weapon["flags"], "rate": weapon["rate"], "frame": weapon["frame"],
+                 "blend": 0.0, "at": hand[10:13], "forward": hand[1:4], "up": hand[7:10]}
+        expected = expected_matrices(src, folder, place, weapon_clips[weapon["base"][1]])
+        assert len(expected) == len(weapon["matrices"]) == 4
+        for n, (have, want) in enumerate(zip(weapon["matrices"], expected)):
+            assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], n, have, want)
+        held += 1
+    assert held == len(rows)
+    # the hand moves the weapon: it isn't at the pelvis (node 0)
+    pelvis = rows[0]["matrices"][0]
+    hand = rows[0]["held"]["matrices"][0]
+    assert sum((pelvis[10 + i] - hand[10 + i]) ** 2 for i in range(3)) ** 0.5 > 0.1

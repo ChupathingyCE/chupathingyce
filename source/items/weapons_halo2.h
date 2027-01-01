@@ -47,7 +47,20 @@ enum
 	_weapon_halo2_state_idle = 0,
 	_weapon_halo2_state_fire_0 = 1,
 	_weapon_halo2_state_fire_1 = 2,
+	_weapon_halo2_state_chamber_0 = 3,
+	_weapon_halo2_state_chamber_1 = 4,
+	_weapon_halo2_state_reload_0 = 5,
+	_weapon_halo2_state_reload_1 = 6,
+	_weapon_halo2_state_charged_0 = 7,
+	_weapon_halo2_state_charged_1 = 8,
 	_weapon_halo2_state_draw = 9,
+	_weapon_halo2_state_stowing = 10,
+
+	/* K weapons.cpp: the weapon's animation requests (0x80 is unnamed in
+	K, tries the default set 0x2) and the chambering event (K
+	_animation_event_primary) */
+	WEAPON_HALO2_ANIMATION_FLAGS = 0x80 | 0x2,
+	WEAPON_HALO2_CHAMBER_EVENT = 1 << 0,
 	_weapon_halo2_magazine_idle = 0,
 	_weapon_halo2_trigger_idle = 0,
 	_weapon_halo2_barrel_idle = 0,
@@ -186,6 +199,9 @@ trigger pull (0 to 1) */
 void weapon_halo2_set_control_input(long weapon_index, unsigned short commands, real trigger_pull);
 /* K weapon_begin_draw (unit_actions.cpp @retail 0xfff40) */
 void weapon_halo2_begin_draw(long weapon_index, boolean silent, boolean immediate);
+/* K weapon_change_state_and_animation (@retail 0x1058b0): the state and its
+clip on the weapon's own graph; FALSE if the current state won't give way */
+boolean weapon_halo2_change_state_and_animation(long weapon_index, short state, boolean force);
 /* K weapon_get_inventory_owner (weapon_holder.cpp @retail 0x101f20) and
 weapon_find_operating_unit (@retail 0x101fb0) */
 long weapon_halo2_inventory_owner(long weapon_index);
