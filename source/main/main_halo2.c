@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_halo2.h"
 #include "sound/sound_cache_halo2.h"
 #include "sound/sound_mcc_halo2.h"
+#include "sound/sound_wma_halo2.h"
 #include <math.h>
 #include "audio_probe.h" /* port: port/linux/game/audio_probe.h, the mixer's recording */
 #include "render/render_halo2.h"
@@ -41,6 +42,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "physics/physlib_halo2.h"
 #include "objects/object_types_halo2.h"
 #include "game/game_engine_items_halo2.h"
+#include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
+#include "game/players_halo2.h"
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -193,8 +196,10 @@ static struct main_halo2_subsystem const main_halo2_subsystem_table[MAIN_HALO2_S
 	{ "game_time_globals_allocate", main_halo2_game_time_allocate, NULL,
 		main_halo2_game_time_initialize, main_halo2_game_time_stop },
 	{ "game_allegiance_globals_allocate", main_halo2_game_allegiance_globals_allocate },
-	{ "players_allocate_state", main_halo2_players_allocate_state, main_halo2_storage_dispose },
-	{ "player_control_allocate_globals", main_halo2_player_control_allocate_globals },
+	{ "players_allocate_state", main_halo2_players_allocate_state, main_halo2_storage_dispose,
+		players_halo2_map_begin, players_halo2_map_end },
+	{ "player_control_allocate_globals", main_halo2_player_control_allocate_globals, NULL,
+		player_control_halo2_reset_users },
 	{ "player_hint_state_initialize", main_halo2_player_hint_state_initialize },
 	{ "game_engine_state_allocate", main_halo2_game_engine_state_allocate },
 	{ "simulation_initialize" },
@@ -625,6 +630,7 @@ boolean main_halo2_map_load(
 	main_halo2_globals.map_loaded = TRUE;
 	main_halo2_game_map_begin(options);
 	object_placement_halo2_spawn_map_objects(FALSE);
+	players_halo2_add_from_options();
 	if (!main_halo2_structure_change(options->starting_bsp_index))
 	{
 		char reason[sizeof(main_halo2_globals.error)];
@@ -695,7 +701,8 @@ static void main_halo2_game_clusters_update(
 }
 
 /* K game_loop_tick (@retail 0x137fe0) and game_loop_tick_update, the parts
-that exist: the player's spawn (K players_update_spawns_and_actions), the
+that exist: the players' spawns and actions (K
+players_update_spawns_and_actions), the
 map items (K game_engine_tick_gameplay), the clusters, the physics step and
 the objects' motion after it, the clock */
 void main_halo2_game_tick(
@@ -703,7 +710,10 @@ void main_halo2_game_tick(
 {
 	if (!main_halo2_game || !main_halo2_game->is_running || !main_halo2_time)
 		return;
-	game_engine_items_halo2_spawn_player();
+	players_halo2_tick();
+	/* K sound_update_cooldowns @retail 0x20b660 (after the players, in
+	K game_loop_tick_update's order) */
+	sound_halo2_update_cooldowns();
 	game_engine_items_halo2_update();
 	/* K game_loop_tick_update (game_loop.cpp): the scripts after the game
 	engine's gameplay tick and before the clusters and objects */
@@ -847,6 +857,56 @@ static long main_halo2_render_frames(
 	return frames;
 }
 
+/* (ours) the game's random seed (K the first of the random block's two) */
+static unsigned long main_halo2_random_seed(
+	void)
+{
+	unsigned int const *seeds = main_halo2_storage.random;
+
+	return seeds ? seeds[0] : 0;
+}
+
+/* (ours) a hash of the game's state for the network's tests: the game time,
+the seed, the physics world's moving bodies and every object's type, place,
+facing and motion (FNV-1a) */
+static unsigned long main_halo2_state_hash(
+	void)
+{
+	unsigned long hash = 2166136261UL;
+	long components, bodies, moving, awake, index;
+	unsigned long physics_hash;
+	unsigned int words[4];
+	int i;
+
+#define MAIN_HALO2_HASH(data, count) \
+	for (i = 0; i < (int)(count); i++) \
+		hash = ((hash ^ ((unsigned char const *)(data))[i]) * 16777619UL) & 0xFFFFFFFFUL
+	physlib_halo2_statistics(&components, &bodies, &moving, &awake, &physics_hash);
+	words[0] = (unsigned int)main_halo2_time->game_time;
+	words[1] = (unsigned int)main_halo2_random_seed();
+	words[2] = (unsigned int)physics_hash;
+	words[3] = (unsigned int)moving;
+	MAIN_HALO2_HASH(words, sizeof(words));
+	if (objects_halo2_globals.headers && objects_halo2_globals.headers->valid)
+	{
+		for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
+			index = data_halo2_next_index(objects_halo2_globals.headers, index))
+		{
+			struct object_halo2_header const *header = object_halo2_header_get(index);
+			struct object_halo2 const *object = object_halo2_get(index);
+
+			words[0] = (unsigned int)index;
+			words[1] = (unsigned int)header->type;
+			MAIN_HALO2_HASH(words, 2 * sizeof(words[0]));
+			MAIN_HALO2_HASH(&object->position, sizeof(object->position));
+			MAIN_HALO2_HASH(&object->forward, sizeof(object->forward));
+			MAIN_HALO2_HASH(&object->linear_velocity, sizeof(object->linear_velocity));
+		}
+	}
+#undef MAIN_HALO2_HASH
+	return hash;
+}
+
 /* (ours) the native engine headless, from the program's start */
 boolean main_halo2_run_from_environment(
 	int *result)
@@ -865,6 +925,9 @@ boolean main_halo2_run_from_environment(
 	char const *sound_wav = getenv("HALO_H2_ENGINE_SOUND_WAV");
 	boolean sound = (sound_text && *sound_text && *sound_text != '0') || (sound_wav && *sound_wav);
 	boolean recording = FALSE;
+	boolean networked;
+	char impulse_name[256];
+	long impulse_tick, impulse_tag, loop_tick, loop_tag;
 
 	if (!map_name || !*map_name)
 		return FALSE;
@@ -905,6 +968,14 @@ boolean main_halo2_run_from_environment(
 		else if (type == 2)
 			options.game_mode = _main_halo2_game_mode_main_menu;
 	}
+	/* (the lobby's one local player, K game_add_players_from_options's
+	record; HALO_H2_ENGINE_INPUT names its scripted controls) */
+	{
+		static signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT] = { 0, 0, 0, 0 };
+
+		players_halo2_options_add_local_player(&options, NONE, colors);
+		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
+	}
 	if (!main_halo2_map_load(&options, map_file))
 	{
 		main_halo2_log("halo2 engine: FAILED: %s", main_halo2_error());
@@ -933,6 +1004,21 @@ boolean main_halo2_run_from_environment(
 			check.kinds_failed[3], check.statuses[0], check.statuses[1], check.statuses[2], check.statuses[3], check.statuses[4],
 			check.statuses[5], check.statuses[6]);
 	}
+	/* (HALO_H2_ENGINE_SOUND_CHECK=1 on an Xbox map: every WMA permutation
+	decoded and its length held against its ASF header's and its tag's,
+	sound_wma_halo2.c) */
+	if (getenv("HALO_H2_ENGINE_SOUND_CHECK") && !sound_mcc_halo2_active())
+	{
+		struct sound_wma_halo2_check check;
+
+		sound_wma_halo2_check(&check);
+		main_halo2_log("halo2 engine: wma sounds %ld (%ld of another format), permutations %ld (%ld unread, %ld at another rate), "
+			"decoded %ld, failed %ld, header exact %ld, durations by bytes %ld, tag durations %.0f ms of %.0f ms decoded, "
+			"frames %llu, rms %.4f",
+			check.sounds, check.other_format, check.permutations, check.unread, check.other_rate, check.decoded, check.failed,
+			check.header_exact, check.duration_from_bytes, check.duration_milliseconds, check.decoded_milliseconds, check.frames,
+			check.samples ? sqrt(check.sum_of_squares / (double)check.samples) / 32768.0 : 0.0);
+	}
 	if (sound && sound_wav && *sound_wav)
 		recording = audio_capture_start(sound_wav) != 0;
 	main_halo2_log_physics("start");
@@ -958,11 +1044,72 @@ boolean main_halo2_run_from_environment(
 		if (frames_text && *frames_text && strtol(frames_text, NULL, 10) > 0)
 			main_halo2_render_frames(strtol(frames_text, NULL, 10));
 	}
+	/* (HALO_H2_NET=host or join:<address>: Halo 2's System Link session
+	beside the game, the ticks in real time; network_halo2.h) */
+	networked = network_halo2_start_from_environment() != 0;
+	/* (HALO_H2_ENGINE_SOUND_IMPULSE=<tag name>@<tick>: that sound played
+	once, with no object, as a script's sound_impulse_start calls it) */
+	{
+		char const *impulse_text = getenv("HALO_H2_ENGINE_SOUND_IMPULSE");
+		char const *at = impulse_text ? strrchr(impulse_text, '@') : NULL;
+
+		impulse_tick = at ? strtol(at + 1, NULL, 10) : NONE;
+		impulse_tag = NONE;
+		if (at && at > impulse_text && (size_t)(at - impulse_text) < sizeof(impulse_name))
+		{
+			memcpy(impulse_name, impulse_text, (size_t)(at - impulse_text));
+			impulse_name[at - impulse_text] = 0;
+			impulse_tag = cache_files_halo2_tag_loaded(0x736E6421UL /* snd! */, impulse_name);
+			main_halo2_log("halo2 engine: sound: impulse %s at tick %ld (%s)", impulse_name, impulse_tick,
+				impulse_tag != NONE ? "found" : "no such sound");
+		}
+	}
+	/* (HALO_H2_ENGINE_SOUND_LOOP=<tag name>@<tick>: that looping sound
+	begun, with no object, as a script's looping_sound_start begins it) */
+	{
+		char const *loop_text = getenv("HALO_H2_ENGINE_SOUND_LOOP");
+		char const *at = loop_text ? strrchr(loop_text, '@') : NULL;
+
+		loop_tick = at ? strtol(at + 1, NULL, 10) : NONE;
+		loop_tag = NONE;
+		if (at && at > loop_text && (size_t)(at - loop_text) < sizeof(impulse_name))
+		{
+			memcpy(impulse_name, loop_text, (size_t)(at - loop_text));
+			impulse_name[at - loop_text] = 0;
+			loop_tag = cache_files_halo2_tag_loaded(0x6C736E64UL /* lsnd */, impulse_name);
+			main_halo2_log("halo2 engine: sound: loop %s at tick %ld (%s)", impulse_name, loop_tick,
+				loop_tag != NONE ? "found" : "no such looping sound");
+		}
+	}
 	for (tick = 0; tick < ticks; tick++)
 	{
 		unsigned long frame_start = system_milliseconds();
 
+		/* K main_loop_frame.cpp: the network's update before the game's tick
+		(network_update_services); in a synchronous game the host's tick
+		first (a client runs it when it comes) */
+		if (networked)
+		{
+			network_halo2_update();
+			if (!network_halo2_begin_tick((int32_t)tick, (int32_t)main_halo2_time->game_time, main_halo2_random_seed(), NULL))
+				break;
+		}
+		if (tick == impulse_tick && impulse_tag != NONE)
+			sound_halo2_impulse_play(impulse_tag, NONE, 1.0f, 0.0f, 0.0f, NONE);
+		if (tick == loop_tick && loop_tag != NONE)
+			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
 		main_halo2_game_tick();
+		if (networked)
+			main_halo2_log("halo2 net: tick %ld, game time %ld, state %08lx", tick, main_halo2_time->game_time,
+				main_halo2_state_hash());
+		if (networked && !sound && !network_halo2_synchronous_client())
+		{
+			long milliseconds = 1000 / (main_halo2_time->ticks_per_second > 0 ? main_halo2_time->ticks_per_second : 30);
+			long elapsed = (long)(system_milliseconds() - frame_start);
+
+			if (elapsed < milliseconds)
+				Sleep((unsigned long)(milliseconds - elapsed));
+		}
 		if (sound)
 		{
 			/* K main_loop_frame.cpp: the sound's update after the frame's
@@ -982,15 +1129,36 @@ boolean main_halo2_run_from_environment(
 		main_halo2_log("halo2 engine: sound: %ld voices, %ld packets played, %ld chunks back, cache %ld entries, %ld pages, %ld reads, %ld misses",
 			sound_halo2_voices_playing(), sound_halo2_packets_submitted(), sound_halo2_chunks_finished(), sound_cache_halo2_entry_count(),
 			sound_cache_halo2_used_pages(), sound_cache_halo2_reads(), sound_cache_halo2_misses());
+	if (sound)
+	{
+		struct sound_halo2_statistics const *statistics = sound_halo2_statistics();
+
+		main_halo2_log("halo2 engine: sound: %ld starts, %ld failed (%ld skipped, %ld rate limited, %ld not made, %ld unheard, %ld unavailable), "
+			"peak %ld voices, %ld bound, impulses %ld played %ld failed, cooldown steps %ld",
+			statistics->starts, statistics->start_failures[0] + statistics->start_failures[1] + statistics->start_failures[2] +
+			statistics->start_failures[3] + statistics->start_failures[4] + statistics->start_failures[5],
+			statistics->start_failures[1], statistics->start_failures[2], statistics->start_failures[3], statistics->start_failures[4],
+			statistics->start_failures[5], statistics->peak_voices, statistics->voices_bound, statistics->impulses_played, statistics->impulses_failed,
+			statistics->cooldown_steps);
+		main_halo2_log("halo2 engine: sound: listener cluster %d at %.2f %.2f %.2f, %ld loops (%ld started, %ld details), "
+			"ambience %ld loops, primary %ld, %ld switches, gain %.3f",
+			(int)statistics->listener_cluster, statistics->listener_position.x, statistics->listener_position.y,
+			statistics->listener_position.z, statistics->looping_sounds, statistics->loops_started, statistics->details_started,
+			statistics->ambience_loops, statistics->ambience_primary, statistics->ambience_switches, statistics->ambience_gain);
+	}
 	if (recording)
 	{
 		main_halo2_log("halo2 engine: sound: recorded %lu frames at %lu", audio_capture_frames(), audio_capture_rate());
 		audio_capture_stop();
 	}
+	if (networked)
+		network_halo2_stop();
 	main_halo2_log_physics("end");
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
 		main_halo2_log_items("end");
+	players_halo2_describe("end", main_halo2_log);
 	game_engine_items_halo2_stop();
+	players_halo2_input_close();
 	main_halo2_log("halo2 engine: ran %ld ticks at %d a second, game time %ld", ticks,
 		(int)main_halo2_time->ticks_per_second, main_halo2_time->game_time);
 	hs_halo2_log_state(main_halo2_log);

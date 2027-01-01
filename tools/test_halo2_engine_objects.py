@@ -195,16 +195,16 @@ def lockout_physics(tmp_path, extra):
 def test_crates_at_rest(tmp_path):
     places, (components, bodies, moving, awake, _, resting, count) = lockout_physics(tmp_path, {})
     # 15 crates; one is only phantoms (volumes, which come later), 14 solid
-    # bodies, asleep as placed; and the player's biped, whose character
-    # bodies come with the bipeds
-    assert (components, bodies, moving, awake, resting, count) == (16, 14, 14, 0, 15, 15)
+    # bodies, asleep as placed; and the player's biped, whose one character
+    # body walking keeps awake
+    assert (components, bodies, moving, awake, resting, count) == (16, 15, 15, 1, 15, 15)
     assert places["start"] == places["end"]
 
 
 def test_crates_settle(tmp_path):
     places, (components, bodies, moving, awake, _, resting, count) = lockout_physics(
         tmp_path, {"HALO_H2_ENGINE_WAKE": "1", "HALO_H2_ENGINE_LIFT": "1.0"})
-    assert (bodies, awake, resting) == (14, 0, 15)
+    assert (bodies, awake, resting) == (15, 1, 15)
     back = 0
     for index, start in places["start"].items():
         end = places["end"][index]
