@@ -1020,6 +1020,7 @@ source/bungie_net/network/transport_dns_winsock.c                   decomp      
 source/bungie_net/network/transport_endpoint_set_winsock.c          decomp            game
 source/bungie_net/network/transport_endpoint_winsock.c              decomp            game
 source/cache/cache_files.c                                          decomp            game
+source/cache/cache_files_halo2.c                                    halo2/cache       game
 source/cache/cache_files_decompress_windows.c                       decomp            game
 source/cache/cache_files_windows.c                                  decomp            game
 source/cache/physical_memory_map.c                                  decomp            game
