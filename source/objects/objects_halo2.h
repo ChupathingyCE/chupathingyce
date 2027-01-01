@@ -115,6 +115,9 @@ void objects_halo2_system_create(void);
 /* K objects_system_shut_down: the pointers dropped (the memory is the
 game state's) */
 void objects_halo2_system_dispose(void);
+/* K objects_system_begin_map (@retail 0xb69d0) and end_map (@retail 0xb6ab0) */
+void objects_halo2_system_begin_map(void);
+void objects_halo2_system_end_map(void);
 
 #endif
 
