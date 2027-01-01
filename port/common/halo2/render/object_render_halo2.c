@@ -18,14 +18,13 @@ K/src/rendering/render_visibility_lists.cpp (visible_geometry_get_lightmap_kind
 kind when the level's lightmap matches its structure),
 K/src/rendering/render_queue.cpp (material_stage_choose_variant @retail 0x15d70),
 K/src/rendering/fullscreen_passes.cpp (render_context_initialize @retail
-0x2c3b0: the default lighting record).
+0x2c3b0: the default lighting record),
+K/src/rendering/object_lighting_cache.cpp (object_lighting_for_drawing
+@retail 0x3db00: each object's light, object_lighting_halo2.c).
 
 Not yet Kirk's:
-- the objects' own light: every object is drawn with the default lighting
-  record of K render_context_initialize, not the light K
-  object_lighting_for_drawing samples from the level
-  (object_surface_lighting.cpp), and scenery's baked vertex colors (the
-  lightmap's object entries) aren't read;
+- scenery's baked vertex colors (the lightmap's object entries) aren't
+  read;
 - the pose: the model's default pose placed by the object (no animation);
 - the permutations: each region's first (no variants);
 - an object is found by its own cluster (K walks the cluster partitions
@@ -52,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -124,6 +124,22 @@ static long object_render_halo2_lightmap_kind(
 		_lightmap_kind_halo2_object : _lightmap_kind_halo2_none;
 }
 
+/* (ours) HALO_H2_ENGINE_OBJECT_LIGHT=0 draws every object with the
+default record */
+static boolean object_render_halo2_own_light(
+	void)
+{
+	static long value = -1;
+
+	if (value < 0)
+	{
+		char const *text = getenv("HALO_H2_ENGINE_OBJECT_LIGHT");
+
+		value = text && *text == '0' ? 0 : 1;
+	}
+	return value != 0;
+}
+
 /* K visibility_gather_objects_and_lights: an object in a found cluster
 (ours: by its own cluster) */
 static boolean object_render_halo2_visible(
@@ -154,10 +170,6 @@ void object_render_halo2_draw(
 
 	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
 		return;
-	/* K render_context_initialize: the default light, until K
-	object_lighting_for_drawing comes */
-	shaders_halo2_lighting_default(&lighting);
-	shaders_halo2_lighting_set(&lighting);
 	data_halo2_iterator_new(&iterator, objects_halo2_globals.headers);
 	while ((header = data_halo2_iterator_next(&iterator)) != NULL)
 	{
@@ -191,6 +203,14 @@ void object_render_halo2_draw(
 			(struct object_render_halo2_distances const *)((unsigned char const *)model + OBJECT_RENDER_HALO2_MODEL_DISTANCES_OFFSET));
 		if (level > OBJECT_RENDER_HALO2_DETAIL_LEVEL_LIMIT)
 			level = OBJECT_RENDER_HALO2_DETAIL_LEVEL_LIMIT;
+		/* K render_visibility_lists.cpp: the batch's shader inputs take K
+		object_lighting_for_drawing's record (HALO_H2_ENGINE_OBJECT_LIGHT=0:
+		K render_context_initialize's default, to compare) */
+		if (object_render_halo2_own_light())
+			object_lighting_halo2_for_drawing(iterator.datum_index, &lighting);
+		else
+			shaders_halo2_lighting_default(&lighting);
+		shaders_halo2_lighting_set(&lighting);
 		drawn = render_model_halo2_draw_parts(model->render_model_index, nodes, node_count, level, depth, mode, variant_index);
 		if (counted)
 		{

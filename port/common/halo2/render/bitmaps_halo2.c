@@ -13,7 +13,14 @@ K/src/rendering/texture_cache_bitmaps.cpp (texture_cache_level_begin_load
 texture_cache_initialize_for_new_map @retail 0x12c1e0),
 K/src/rendering/texture_creation.cpp (g_texture_hardware_format_table),
 K/src/rendering/bitmap_layout.cpp (bitmap_get_mipmap_count @retail 0x359e0),
-K/include/rendering/bitmap_layout.h (the header's packing).
+K/include/rendering/bitmap_layout.h (the header's packing),
+K/src/rendering/bitmap_pixels.cpp (bitmap_sample_color @retail 0x1362b0,
+bitmap_read_pixel @retail 0x136140, bitmap_decode_pixel @retail 0x135ca0),
+K/src/rendering/bitmap_layout.cpp (bitmap_get_swizzled_offsets @retail
+0x358d0), K/src/rendering/s3tc.cpp (s3tc_decode_dxt1_pixel @retail
+0x223ed0, s3tc_decode_dxt3_pixel @retail 0x224040, s3tc_decode_dxt5_pixel
+@retail 0x224080), K/src/rendering/compressed_block_color.cpp
+(s3tc_expand_rgb565): a pixel read on the processor, for surface lighting.
 
 The pages are the page cache allocator's (source/cache/page_cache_halo2.c),
 which frees the oldest bitmaps, a page the measure, to make room, as K's
@@ -41,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo2_render.h"
 #include <xdk_d3d8.h>
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -103,6 +111,7 @@ static struct
 	struct page_cache_halo2 *pages;
 	/* each page cache block's texture and bitmap, by the block's slot */
 	D3DTexture textures[BITMAPS_HALO2_TEXTURE_LIMIT];
+	unsigned char *pixels[BITMAPS_HALO2_TEXTURE_LIMIT];
 	struct bitmap_element_halo2 *owners[BITMAPS_HALO2_TEXTURE_LIMIT];
 	long reads;
 	long failures;
@@ -349,8 +358,288 @@ struct D3DBaseTexture *bitmaps_halo2_texture(
 	}
 	bitmaps_halo2_globals.reads++;
 	bitmaps_halo2_globals.owners[handle & 0xFFFF] = bitmap;
+	bitmaps_halo2_globals.pixels[handle & 0xFFFF] = pixels;
 	bitmap->block_indices[0] = handle;
 	return (struct D3DBaseTexture *)texture;
+}
+
+/* ---------- private code: a pixel on the processor */
+
+/* K s3tc_expand_rgb565, into a b g r a byte order (K S3TC_COLOR) */
+static void bitmaps_halo2_expand_rgb565(
+	unsigned short packed,
+	unsigned char *out)
+{
+	unsigned char b = (unsigned char)(packed << 3);
+	unsigned char g = (unsigned char)((packed >> 5) << 2);
+	unsigned char r = (unsigned char)((packed >> 11) << 3);
+
+	out[0] = (unsigned char)(b | (b >> 5));
+	out[1] = (unsigned char)(g | (g >> 6));
+	out[2] = (unsigned char)(r | (r >> 5));
+}
+
+/* K s3tc_decode_dxt1_pixel (@retail 0x223ed0): the pixel as a r g b */
+static unsigned long bitmaps_halo2_dxt1_pixel(
+	unsigned char const *block,
+	short column,
+	short row)
+{
+	unsigned char colors[4][4];
+	unsigned short first = (unsigned short)(block[0] | (block[1] << 8));
+	unsigned short second = (unsigned short)(block[2] | (block[3] << 8));
+	unsigned long indices = (unsigned long)block[4] | ((unsigned long)block[5] << 8) |
+		((unsigned long)block[6] << 16) | ((unsigned long)block[7] << 24);
+	long channel;
+	unsigned char const *color;
+
+	bitmaps_halo2_expand_rgb565(first, colors[0]);
+	bitmaps_halo2_expand_rgb565(second, colors[1]);
+	colors[0][3] = colors[1][3] = colors[2][3] = 0xFF;
+	if (first > second)
+	{
+		for (channel = 0; channel < 3; channel++)
+		{
+			unsigned short a = colors[0][channel];
+			unsigned short b = colors[1][channel];
+
+			colors[2][channel] = (unsigned char)((2 * a + b + 1) / 3);
+			colors[3][channel] = (unsigned char)((a + 2 * b + 1) / 3);
+		}
+		colors[3][3] = 0xFF;
+	}
+	else
+	{
+		for (channel = 0; channel < 3; channel++)
+		{
+			colors[2][channel] = (unsigned char)((colors[0][channel] + colors[1][channel]) / 2);
+			colors[3][channel] = 0;
+		}
+		colors[3][3] = 0;
+	}
+	color = colors[(indices >> (2 * (column + 4 * row))) & 3];
+	return (unsigned long)color[0] | ((unsigned long)color[1] << 8) | ((unsigned long)color[2] << 16) |
+		((unsigned long)color[3] << 24);
+}
+
+/* K s3tc_decode_dxt3_pixel (@retail 0x224040) */
+static unsigned long bitmaps_halo2_dxt3_pixel(
+	unsigned char const *block,
+	short column,
+	short row)
+{
+	unsigned long pixel = bitmaps_halo2_dxt1_pixel(block + 8, column, row);
+	unsigned short alpha = (unsigned short)(block[row * 2] | (block[row * 2 + 1] << 8));
+
+	alpha = (unsigned short)((alpha >> (column * 4)) & 0xF);
+	return (pixel & 0x00FFFFFFUL) | ((unsigned long)((alpha << 4) | alpha) << 24);
+}
+
+/* K s3tc_decode_dxt5_pixel (@retail 0x224080) */
+static unsigned long bitmaps_halo2_dxt5_pixel(
+	unsigned char const *block,
+	short column,
+	short row)
+{
+	unsigned long pixel = bitmaps_halo2_dxt1_pixel(block + 8, column, row);
+	unsigned short alphas[8];
+	unsigned long packed;
+	long shift;
+
+	alphas[0] = block[0];
+	alphas[1] = block[1];
+	if (alphas[0] > alphas[1])
+	{
+		alphas[2] = (unsigned short)((6 * alphas[0] + 1 * alphas[1]) / 7);
+		alphas[3] = (unsigned short)((5 * alphas[0] + 2 * alphas[1]) / 7);
+		alphas[4] = (unsigned short)((4 * alphas[0] + 3 * alphas[1]) / 7);
+		alphas[5] = (unsigned short)((3 * alphas[0] + 4 * alphas[1]) / 7);
+		alphas[6] = (unsigned short)((2 * alphas[0] + 5 * alphas[1]) / 7);
+		alphas[7] = (unsigned short)((1 * alphas[0] + 6 * alphas[1]) / 7);
+	}
+	else
+	{
+		alphas[2] = (unsigned short)((4 * alphas[0] + 1 * alphas[1]) / 5);
+		alphas[3] = (unsigned short)((3 * alphas[0] + 2 * alphas[1]) / 5);
+		alphas[4] = (unsigned short)((2 * alphas[0] + 3 * alphas[1]) / 5);
+		alphas[5] = (unsigned short)((1 * alphas[0] + 4 * alphas[1]) / 5);
+		alphas[6] = 0;
+		alphas[7] = 0xFF;
+	}
+	if (row < 2)
+	{
+		packed = ((unsigned long)block[4] << 16) | ((unsigned long)block[3] << 8) | block[2];
+		shift = (column + 4 * row) * 3;
+	}
+	else
+	{
+		packed = ((unsigned long)block[7] << 16) | ((unsigned long)block[6] << 8) | block[5];
+		shift = (column + 4 * row - 8) * 3;
+	}
+	return (pixel & 0x00FFFFFFUL) | ((unsigned long)alphas[(packed >> shift) & 7] << 24);
+}
+
+/* K bitmap_get_swizzled_offsets (@retail 0x358d0), the two ORed: the
+column and row bits both dimensions have interleaved, the longer one's
+other bits above them */
+static long bitmaps_halo2_swizzled_index(
+	long width,
+	long height,
+	long column,
+	long row)
+{
+	long width_bits = bitmaps_halo2_log2_floor(width);
+	long height_bits = bitmaps_halo2_log2_floor(height);
+	long common_bits = width_bits > height_bits ? height_bits : width_bits;
+	unsigned long x_bits = 0;
+	unsigned long y_bits = 0;
+	long bit;
+
+	for (bit = 0; bit < common_bits; bit++)
+	{
+		x_bits |= (unsigned long)((column >> bit) & 1) << (2 * bit);
+		y_bits |= (unsigned long)((row >> bit) & 1) << (2 * bit);
+	}
+	y_bits <<= 1;
+	if (width_bits > common_bits)
+		x_bits |= (unsigned long)(column >> common_bits) << (common_bits * 2);
+	else if (height_bits > common_bits)
+		y_bits |= (unsigned long)(row >> common_bits) << (common_bits * 2);
+	return (long)(x_bits | y_bits);
+}
+
+/* K bitmap_decode_pixel (@retail 0x135ca0), the formats Halo 2's level
+and material bitmaps use; a palette index for the palette format, 0 for
+the rest */
+static unsigned long bitmaps_halo2_decode_pixel(
+	unsigned char const *pixels,
+	short format,
+	long index)
+{
+	switch (format)
+	{
+	case 0: /* alpha 8 */
+		return (unsigned long)pixels[index] << 24;
+	case 1: /* gray 8 */
+	{
+		unsigned long value = pixels[index];
+		return 0xFF000000UL | (value << 16) | (value << 8) | value;
+	}
+	case 2: /* alpha gray 8 */
+	{
+		unsigned long value = pixels[index];
+		return (value << 24) | (value << 16) | (value << 8) | value;
+	}
+	case 3: /* alpha 8 gray 8: gray low, alpha high */
+	{
+		unsigned long value = (unsigned long)(pixels[index * 2] | (pixels[index * 2 + 1] << 8));
+		unsigned long intensity = value & 0xFF;
+		return ((value >> 8) << 24) | (intensity << 16) | (intensity << 8) | intensity;
+	}
+	case 6: /* r5 g6 b5 */
+	{
+		unsigned long value = (unsigned long)(pixels[index * 2] | (pixels[index * 2 + 1] << 8));
+		unsigned long r = (value >> 11) & 0x1F, g = (value >> 5) & 0x3F, b = value & 0x1F;
+		return 0xFF000000UL | (((r << 3) | (r >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) | ((b << 3) | (b >> 2));
+	}
+	case 8: /* a1 r5 g5 b5 */
+	{
+		unsigned long value = (unsigned long)(pixels[index * 2] | (pixels[index * 2 + 1] << 8));
+		unsigned long r = (value >> 10) & 0x1F, g = (value >> 5) & 0x1F, b = value & 0x1F;
+		return ((value >> 15) ? 0xFF000000UL : 0) | (((r << 3) | (r >> 2)) << 16) | (((g << 3) | (g >> 2)) << 8) |
+			((b << 3) | (b >> 2));
+	}
+	case 9: /* a4 r4 g4 b4 */
+	{
+		unsigned long value = (unsigned long)(pixels[index * 2] | (pixels[index * 2 + 1] << 8));
+		unsigned long a = (value >> 12) & 0xF, r = (value >> 8) & 0xF, g = (value >> 4) & 0xF, b = value & 0xF;
+		return (((a << 4) | a) << 24) | (((r << 4) | r) << 16) | (((g << 4) | g) << 8) | ((b << 4) | b);
+	}
+	case 10: /* color 8 */
+	case 11: /* alpha 8 color 8 */
+		return (unsigned long)pixels[index * 4] | ((unsigned long)pixels[index * 4 + 1] << 8) |
+			((unsigned long)pixels[index * 4 + 2] << 16) | ((unsigned long)pixels[index * 4 + 3] << 24);
+	case 18: /* palette: the index */
+		return pixels[index];
+	case 22: /* r8 g8: red low, green high */
+	{
+		unsigned long value = (unsigned long)(pixels[index * 2] | (pixels[index * 2 + 1] << 8));
+		return 0xFF000000UL | ((value & 0xFF) << 16) | ((value >> 8) << 8);
+	}
+	case 23: /* g8 b8: blue low, green high */
+		return 0xFF000000UL | (unsigned long)(pixels[index * 2] | (pixels[index * 2 + 1] << 8));
+	default:
+		/* (ours: the normal palette and the float formats aren't read
+		here; surface lighting never samples them) */
+		return 0;
+	}
+}
+
+/* ---------- public code: a pixel on the processor */
+
+/* K bitmap_sample_color (@retail 0x1362b0) at full size (detail 1): the
+nearest pixel at wrapping coordinates, read from the texture cache's
+pixels (K reads the bitmap's own, at the same place), loading it if it
+isn't there; FALSE if it can't be read */
+boolean bitmaps_halo2_sample_color(
+	long bitmap_tag_index,
+	long bitmap_index,
+	real u,
+	real v,
+	unsigned long *pixel,
+	short *format)
+{
+	struct bitmap_tag_halo2 const *definition;
+	struct bitmap_element_halo2 const *bitmap;
+	unsigned char const *pixels;
+	long handle;
+	long width;
+	long height;
+	long x;
+	long y;
+
+	if (!bitmaps_halo2_texture(bitmap_tag_index, bitmap_index) ||
+		!(definition = tag_get(BITMAP_TAG_HALO2, bitmap_tag_index)) || definition->bitmaps.count <= 0 ||
+		!(bitmap = TAG_BLOCK_HALO2_GET(&definition->bitmaps, bitmap_index % definition->bitmaps.count, struct bitmap_element_halo2)))
+	{
+		return FALSE;
+	}
+	handle = bitmap->block_indices[0];
+	if (handle == NONE || handle == BITMAPS_HALO2_FAILED || !(pixels = bitmaps_halo2_globals.pixels[handle & 0xFFFF]))
+		return FALSE;
+	width = bitmap->width > 1 ? bitmap->width : 1;
+	height = bitmap->height > 1 ? bitmap->height : 1;
+	if (bitmap->format >= _bitmap_format_halo2_dxt1 && bitmap->format <= _bitmap_format_halo2_dxt5)
+	{
+		width += -width & 3;
+		height += -height & 3;
+	}
+	/* wrapping about the pixels' centers (K bitmap_round: to nearest) */
+	x = (long)lrintf(width * u - 0.5f);
+	y = (long)lrintf(height * v - 0.5f);
+	x = !(width & (width - 1)) ? x & (width - 1) : (x % width + width) % width;
+	y = !(height & (height - 1)) ? y & (height - 1) : (y % height + height) % height;
+	*format = bitmap->format;
+	if (bitmap->format >= _bitmap_format_halo2_dxt1 && bitmap->format <= _bitmap_format_halo2_dxt5)
+	{
+		/* K bitmap_read_pixel: compressed blocks in rows */
+		long block_bytes = bitmap->format == _bitmap_format_halo2_dxt1 ? 8 : 16;
+		unsigned char const *block = pixels + ((y / 4) * (width / 4) + (x / 4)) * block_bytes;
+
+		if (block < pixels || block + block_bytes > pixels + bitmap->level_sizes[0])
+		{
+			block = pixels;
+			x = y = 0;
+		}
+		*pixel = bitmap->format == _bitmap_format_halo2_dxt1 ? bitmaps_halo2_dxt1_pixel(block, (short)(x & 3), (short)(y & 3)) :
+			bitmap->format == 15 ? bitmaps_halo2_dxt3_pixel(block, (short)(x & 3), (short)(y & 3)) :
+			bitmaps_halo2_dxt5_pixel(block, (short)(x & 3), (short)(y & 3));
+		return TRUE;
+	}
+	/* K k_bitmap_is_swizzled_flag */
+	*pixel = bitmaps_halo2_decode_pixel(pixels, bitmap->format, (bitmap->flags & 8) ?
+		bitmaps_halo2_swizzled_index(width, height, x, y) : y * width + x);
+	return TRUE;
 }
 
 void bitmaps_halo2_statistics(

@@ -61,6 +61,7 @@ enum
 {
 	VERTEX_SHADER_CACHE_HALO2_SIZE = 256,
 	VERTEX_STREAMS_HALO2_MAXIMUM = 8, /* K k_maximum_vertex_streams */
+	VERTEX_LAYOUT_HALO2_PACKED_NORMAL = 48, /* K _vertex_layout_packed_normal */
 	VERTEX_DECLARATION_HALO2_MAXIMUM = 64,
 	VERTEX_PROGRAM_HALO2_MAXIMUM_INSTRUCTIONS = 136, /* K k_vertex_instruction_limit */
 	/* the stream token and the data token of a declaration (DirectX 8's) */
@@ -450,15 +451,23 @@ long shaders_halo2_stage_pass_count(
 
 /* K geometry_part_set_vertex_shader (@retail 0x1caa0) with
 vertex_streams_set_for_geometry (@retail 0x1c8c0): the section's program for
-the part's type, and its streams. FALSE if a stream or program is missing,
-or the streams don't supply every input the program reads */
-boolean shaders_halo2_set_vertex_shader(
+the part's type, and its streams, then the baked light's colors and
+directions where given (their first vertex at their offsets; the
+directions always as packed normals). FALSE if a stream or program is
+missing, or the streams don't supply every input the program reads */
+boolean shaders_halo2_set_vertex_shader_lit(
 	long vertex_shader_tag,
 	struct geometry_part_summary_halo2 const *info,
 	unsigned short part_type,
-	struct draw_geometry_halo2 const *geometry)
+	struct draw_geometry_halo2 const *geometry,
+	struct geometry_stream_halo2 const *colors,
+	long colors_offset,
+	struct geometry_stream_halo2 const *directions,
+	long directions_offset)
 {
 	struct geometry_stream_halo2 const *streams;
+	struct geometry_stream_halo2 const *list[VERTEX_STREAMS_HALO2_MAXIMUM];
+	long offsets[VERTEX_STREAMS_HALO2_MAXIMUM];
 	struct vertex_shader_entry_halo2 const *entry;
 	unsigned char formats[VERTEX_STREAMS_HALO2_MAXIMUM];
 	unsigned short const *inputs;
@@ -496,7 +505,7 @@ boolean shaders_halo2_set_vertex_shader(
 	for (index = 0; inputs && index < entry->input_count; index++)
 		mask |= 1UL << (inputs[index] & 31);
 	stream_count = geometry->stream_count;
-	if (stream_count <= 0 || stream_count > VERTEX_STREAMS_HALO2_MAXIMUM || !geometry->streams)
+	if (stream_count <= 0 || stream_count > VERTEX_STREAMS_HALO2_MAXIMUM - 2 || !geometry->streams)
 	{
 		shaders_halo2_refused("%ld streams at %08lx", stream_count, (unsigned long)geometry->streams);
 		return FALSE;
@@ -504,17 +513,36 @@ boolean shaders_halo2_set_vertex_shader(
 	streams = xbox_pointer(geometry->streams);
 	for (index = 0; index < stream_count; index++)
 	{
+		list[index] = &streams[index];
+		offsets[index] = streams[index].offset;
+		formats[index] = streams[index].format;
+	}
+	if (colors)
+	{
+		list[stream_count] = colors;
+		offsets[stream_count] = colors_offset;
+		formats[stream_count] = colors->format;
+		stream_count++;
+	}
+	if (directions)
+	{
+		list[stream_count] = directions;
+		offsets[stream_count] = directions_offset;
+		formats[stream_count] = VERTEX_LAYOUT_HALO2_PACKED_NORMAL;
+		stream_count++;
+	}
+	for (index = 0; index < stream_count; index++)
+	{
 		unsigned char const *layout;
 		long element;
 
-		formats[index] = streams[index].format;
-		if (streams[index].format >= VERTEX_LAYOUT_HALO2_COUNT || !streams[index].buffer)
+		if (formats[index] >= VERTEX_LAYOUT_HALO2_COUNT || !list[index]->buffer)
 		{
-			shaders_halo2_refused("stream %ld: layout %d, buffer %08lx", index, (int)streams[index].format,
-				(unsigned long)streams[index].buffer);
+			shaders_halo2_refused("stream %ld: layout %d, buffer %08lx", index, (int)formats[index],
+				(unsigned long)list[index]->buffer);
 			return FALSE;
 		}
-		layout = vertex_layouts_halo2[streams[index].format];
+		layout = vertex_layouts_halo2[formats[index]];
 		for (element = 0; element < VERTEX_LAYOUT_HALO2_ELEMENT_LIMIT; element++)
 		{
 			signed char type = (signed char)layout[1 + element * 2];
@@ -534,18 +562,27 @@ boolean shaders_halo2_set_vertex_shader(
 	D3DDevice_SetVertexShader(handle);
 	for (index = 0; index < stream_count; index++)
 	{
-		struct fixup_trailer_halo2 const *trailer = xbox_pointer(streams[index].buffer);
+		struct fixup_trailer_halo2 const *trailer = xbox_pointer(list[index]->buffer);
 		D3DVertexBuffer *header = &shaders_halo2_globals.streams[index];
 
 		header->Common = trailer->common;
-		header->Data = trailer->physical_address + (unsigned long)streams[index].offset;
+		header->Data = trailer->physical_address + (unsigned long)offsets[index];
 		header->Lock = 0;
-		D3DDevice_SetStreamSource((UINT)index, header, streams[index].stride);
+		D3DDevice_SetStreamSource((UINT)index, header, list[index]->stride);
 	}
 	if (mask)
 		shaders_halo2_refused("vrtx %08lx entry %ld reads inputs %08lx no stream has", (unsigned long)vertex_shader_tag,
 			program_index, mask);
 	return mask == 0;
+}
+
+boolean shaders_halo2_set_vertex_shader(
+	long vertex_shader_tag,
+	struct geometry_part_summary_halo2 const *info,
+	unsigned short part_type,
+	struct draw_geometry_halo2 const *geometry)
+{
+	return shaders_halo2_set_vertex_shader_lit(vertex_shader_tag, info, part_type, geometry, NULL, 0, NULL, 0);
 }
 
 /* (ours) the pixel program as the variant holds it whole: its words from
@@ -737,6 +774,12 @@ void shaders_halo2_camera_forward_set(
 	real const *forward)
 {
 	memcpy(shaders_halo2_context.camera_forward, forward, sizeof(shaders_halo2_context.camera_forward));
+}
+
+real const *shaders_halo2_camera_forward_get(
+	void)
+{
+	return shaders_halo2_context.camera_forward;
 }
 
 /* K render_context_initialize (fullscreen_passes.cpp @retail 0x2c3b0): the

@@ -729,6 +729,7 @@ source/objects/widgets/widgets.c 328adc66a2525f7a
 source/physics/breakable_surfaces.c cb6e235908e09d5b
 source/physics/breakable_surfaces.c cca3af9665ed4f5b
 source/physics/breakable_surfaces.c f615fe8388acdde7
+source/physics/collision_bsp_halo2.c f1dee2d9e1acbff7
 source/physics/collision_models.c 1de441a07acb4d7b
 source/physics/collision_models.c 24cd24804cea3d81
 source/physics/collision_models.c 471b2b4a9da07cec
