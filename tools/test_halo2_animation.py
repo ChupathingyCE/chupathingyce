@@ -71,6 +71,7 @@ HARNESS = PRELUDE + r"""
 
 static unsigned int test_seed = 1;
 unsigned int *main_halo2_deterministic_seed(void) { return &test_seed; }
+unsigned int *main_halo2_local_seed(void) { return &test_seed; }
 unsigned int main_halo2_random(unsigned int *seed) { *seed = *seed * 1664525u + 1013904223u; return *seed >> 16; }
 
 /* the clip at the reference's sample frames (tools/halo2_animation_reference.py

@@ -373,6 +373,13 @@ void object_lighting_halo2_statistics(long *taken, long *failed);
 /* the view's objects in one mode (depth: ours, no color) */
 void object_render_halo2_draw(real const *camera_position, long mode, boolean depth,
 	struct structure_render_halo2_statistics *statistics);
+/* K first_person_render_models_update: the view's unit and its
+first-person models, for a local user's view (NONE: none) */
+void object_render_halo2_first_person_update(long user_index, struct rasterizer_halo2_camera const *camera);
+long object_render_halo2_first_person_model_count(void);
+/* K first_person_geometry_draw: those models in a mode (depth: ours, no
+color); the parts drawn */
+long object_render_halo2_first_person_draw(long mode, boolean depth);
 
 #endif
 

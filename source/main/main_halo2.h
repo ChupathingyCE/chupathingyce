@@ -240,6 +240,8 @@ void main_halo2_random_initialize(void);
 /* K g_random_seeds->deterministic_seed (a seed that is never NULL), and K
 _random (real_math_types.h): the seed stepped, its high 16 bits */
 unsigned int *main_halo2_deterministic_seed(void);
+/* K g_random_seeds->local_seed: the machine's own seed (never NULL) */
+unsigned int *main_halo2_local_seed(void);
 unsigned int main_halo2_random(unsigned int *seed);
 void main_halo2_players_allocate_state(void);
 void main_halo2_player_control_allocate_globals(void);

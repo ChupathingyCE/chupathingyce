@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "saved games/game_state_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
+#include "units/first_person_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_placement_halo2.h"
 #include "hs/hs_runtime_halo2.h"
@@ -777,6 +778,9 @@ void main_halo2_game_tick(
 	cinematics_halo2_tick_update();
 	/* K animation_cache_update (game_loop.cpp:201, after cutscene_update) */
 	animation_cache_halo2_update();
+	/* K first_person_users_tick_all (game_loop.cpp:203, after the
+	animation cache) */
+	first_person_halo2_tick_all();
 	unit_animation_halo2_trace_tick();
 	object_functions_halo2_trace_tick();
 	devices_halo2_trace_tick();
@@ -1197,6 +1201,7 @@ struct main_halo2_frame_ticks
 	long look_at_player;
 	long look_at_object; /* object:<index> (its absolute index) */
 	long frames;
+	long first_person_user; /* NONE: the debug camera */
 	struct rasterizer_halo2_camera camera;
 	struct render_halo2_frame_statistics statistics;
 };
@@ -1216,6 +1221,7 @@ static void main_halo2_frame_ticks_open(
 	memset(frames, 0, sizeof(*frames));
 	frames->look_at_player = NONE;
 	frames->look_at_object = NONE;
+	frames->first_person_user = NONE;
 	if (look_at && strncmp(look_at, "object:", 7) == 0)
 		frames->look_at_object = strtol(look_at + 7, NULL, 0) & 0xFFFF;
 	else if (look_at && *look_at)
@@ -1251,6 +1257,19 @@ static void main_halo2_frame_ticks_open(
 	if (frames->count == 0)
 		return;
 	frames->active = TRUE;
+	/* (ours) HALO_H2_ENGINE_FIRST_PERSON=<local user>: the frames look
+	through that user's unit (K camera_apply_player_look) and draw its
+	first-person models, the users ticking from the start */
+	{
+		char const *first_person = getenv("HALO_H2_ENGINE_FIRST_PERSON");
+
+		if (first_person && *first_person)
+		{
+			frames->first_person_user = strtol(first_person, NULL, 10);
+			first_person_halo2_enable(TRUE);
+			render_halo2_first_person_user_set(frames->first_person_user);
+		}
+	}
 	frames->first_tick = from && *from ? strtol(from, NULL, 10) : frames->first_tick - MAIN_HALO2_FRAME_TICKS_WARM_UP;
 	if (frames->first_tick < 0)
 		frames->first_tick = 0;
@@ -1372,15 +1391,26 @@ static void main_halo2_frame_ticks_after_tick(
 	}
 	if (frames->look_at_player != NONE || frames->look_at_object != NONE)
 		main_halo2_frame_ticks_look_at(&frames->camera, frames->look_at_player, frames->look_at_object);
+	if (frames->first_person_user != NONE)
+	{
+		real field_of_view;
+
+		if (first_person_halo2_view(frames->first_person_user, frames->camera.position, frames->camera.forward,
+			frames->camera.up, &field_of_view))
+		{
+			frames->camera.horizontal_field_of_view = field_of_view;
+		}
+	}
 	render_halo2_frame(&frames->camera, &frames->statistics);
 	frames->frames++;
 	if (index < frames->count)
 	{
 		main_halo2_log("halo2 engine: frame tick %ld (%s): camera at %.3f %.3f %.3f looking %.3f %.3f %.3f, %ld of %ld parts, "
-			"%ld of %ld objects drawn", tick, frames->names[index], frames->camera.position[0], frames->camera.position[1],
+			"%ld of %ld objects drawn, %ld first-person models (%ld parts)", tick, frames->names[index],
+			frames->camera.position[0], frames->camera.position[1],
 			frames->camera.position[2], frames->camera.forward[0], frames->camera.forward[1], frames->camera.forward[2],
 			frames->statistics.parts_drawn, frames->statistics.parts, frames->statistics.objects_drawn,
-			frames->statistics.objects);
+			frames->statistics.objects, frames->statistics.first_person_models, frames->statistics.first_person_parts);
 	}
 }
 
@@ -1399,6 +1429,11 @@ static void main_halo2_frame_ticks_close(
 		for (still = 0; still < MAIN_HALO2_FRAME_TICKS_STILL_FRAMES; still++)
 			render_halo2_frame(&frames->camera, &frames->statistics);
 		render_halo2_map_end();
+	}
+	if (frames->first_person_user != NONE)
+	{
+		first_person_halo2_enable(FALSE);
+		render_halo2_first_person_user_set(NONE);
 	}
 	memset(frames, 0, sizeof(*frames));
 }
