@@ -264,6 +264,7 @@ source/game/game_engine_ctf.c c6c2d2f3c70403ac
 source/game/game_engine_ctf.c c9f1c57e506f711a
 source/game/game_engine_ctf.c d883c83ff7fd2699
 source/game/game_engine_ctf_halo2.c f1dee2d9e1acbff7
+source/game/game_engine_events_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_items_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_juggernaut_halo2.c f1dee2d9e1acbff7
@@ -297,6 +298,7 @@ source/game/game_engine_slayer.c dd01b995c6a17980
 source/game/game_engine_slayer.c ea75bc8e8abfdf64
 source/game/game_engine_territories_halo2.c f1dee2d9e1acbff7
 source/game/game_modes.c f1dee2d9e1acbff7
+source/game/game_results_halo2.c f1dee2d9e1acbff7
 source/game/game_statistics.c 241176cb21f5be4c
 source/game/game_statistics.c 36f9abb14051cd0d
 source/game/game_statistics.c 41d5356c6ff178eb
@@ -908,6 +910,7 @@ source/scenario/scenario.c a9bed94dd8c8d6aa
 source/scenario/scenario.c b453232403731a8e
 source/scenario/scenario.c f1dee2d9e1acbff7
 source/shell/shell_xbox.c f1dee2d9e1acbff7
+source/sound/game_event_sounds_halo2.c f1dee2d9e1acbff7
 source/sound/game_sound.c 0140f87b918fac18
 source/sound/game_sound.c 55de4d4baf2fe8c8
 source/sound/game_sound.c 89db03f705a49bdf

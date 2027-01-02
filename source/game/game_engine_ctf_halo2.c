@@ -16,11 +16,11 @@ K/src/game_rules/ctf_touch_return.cpp (on_player_at_objective),
 K/src/game_rules/ctf_goal_lookup.cpp, K/include/game_rules/
 ctf_assault.h and ctf_assault_engine.h; each function cites its original.
 
-What isn't here yet, each where Kirk has it: the events and their
-announcements (K game_engine_event_send: pickup, drop, returns, scores,
-the defender, refused actions; the refused-action timer is kept), the
-game results' statistics and medals (K game_results_add_statistic and
-game_results_add_medal, game_results_record_objective_holder), the
+The events and their announcements (pickup, drop, returns, scores,
+arming, the defender, refused actions) and the grab, score, plant and
+return statistics and medals go through game_engine_events_halo2.c and
+game_results_halo2.c. What isn't here yet, each where Kirk has it: the
+holder's record (K game_results_record_objective_holder), the
 planted bomb's detonation effect, return effect and blast damage (K
 ctf_return_objective_home: effect_new_at_markers, damage_apply_in_radius),
 the carrier's weakened camouflage (K player_weaken_camouflage), the HUD
@@ -37,8 +37,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+#include "game/game_engine_events_halo2.h"
 #include "game/game_engine_halo2.h"
 #include "game/game_engine_halo2_types.h"
+#include "game/game_results_halo2.h"
 #include "game/players_halo2.h"
 #include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
@@ -196,6 +198,35 @@ static boolean ctf_halo2_is_assault(
 	void)
 {
 	return game_engine_halo2_match_state()->engine_index == GAME_ENGINE_HALO2_TYPE_ASSAULT;
+}
+
+/* the event group: Assault's or CTF's */
+static long ctf_halo2_event_group(
+	void)
+{
+	return ctf_halo2_is_assault() ? _game_event_halo2_group_assault : _game_event_halo2_group_ctf;
+}
+
+/* K ctf_get_objective_team: the slot's team, NONE for the neutral slot */
+static long ctf_halo2_event_team(
+	long slot)
+{
+	return slot == CTF_HALO2_NEUTRAL_SLOT ? NONE : slot;
+}
+
+/* an event of the mode's group, the cause a player (NONE: no one) */
+static void ctf_halo2_send_event(
+	long subtype,
+	long cause_player_index,
+	long effect_team)
+{
+	struct game_engine_event_halo2 event;
+
+	game_engine_event_halo2_initialize(&event, ctf_halo2_event_group(), subtype);
+	if (cause_player_index != NONE)
+		game_engine_event_halo2_set_cause_player(&event, cause_player_index);
+	event.effect_team = effect_team;
+	game_engine_event_halo2_send(&event);
 }
 
 static long ctf_halo2_team_mode(
@@ -634,13 +665,24 @@ static long ctf_halo2_bomb_target_team(
 }
 
 /* K ctf_award_objective_point (@retail 0x242e00): a point for a capture or
-a detonation. (The statistic and the score event come with them) */
+a detonation, its statistic, and the score event (the effect the team
+scored on) */
 static void ctf_halo2_award_objective_point(
 	long player_index,
 	long team)
 {
-	(void)team;
-	game_engine_halo2_add_player_score(1, player_index);
+	struct game_engine_event_halo2 event;
+
+	if (game_engine_halo2_add_player_score(1, player_index))
+	{
+		game_results_halo2_add_statistic(player_index & 0xFFFF, ctf_halo2_player_team(player_index),
+			ctf_halo2_is_assault() ? _game_statistic_halo2_bomb_scores : _game_statistic_halo2_flag_scores, 1);
+	}
+	game_engine_event_halo2_initialize(&event, ctf_halo2_event_group(), _objective_event_halo2_scored);
+	event.cause_player_index = player_index;
+	event.cause_team = ctf_halo2_player_team(player_index);
+	event.effect_team = team;
+	game_engine_event_halo2_send(&event);
 }
 
 /* K ctf_return_objective_home (@retail 0x242660): a planted bomb
@@ -686,7 +728,7 @@ static void ctf_halo2_return_objective_home(
 
 /* K assault_plant_bomb (@retail 0x242ba0): the bomb moved to the goal, its
 planter kept and its fuse started (ten seconds by default), its owner
-cleared. (The plant statistic, medal and event come with them) */
+cleared; the plant statistic, medal and event */
 static void ctf_halo2_plant_bomb(
 	long marker_index,
 	long object_index,
@@ -697,7 +739,16 @@ static void ctf_halo2_plant_bomb(
 	real_point3d goal;
 	struct weapon_halo2 *weapon;
 
-	if (slot == NONE || !ctf_halo2_marker_position(marker_index, &goal))
+	if (slot == NONE)
+		return;
+	if (ctf_halo2_is_assault())
+	{
+		/* K: even without a goal marker */
+		game_results_halo2_add_statistic(player_index & 0xFFFF, ctf_halo2_player_team(player_index),
+			_game_statistic_halo2_bomb_plants, 1);
+		game_results_halo2_add_medal(player_index & 0xFFFF, _medal_halo2_assault_bomb_planted, 1);
+	}
+	if (!ctf_halo2_marker_position(marker_index, &goal))
 		return;
 	state->is_drop_event_suppressed |= CTF_HALO2_DROP_EVENT_SUPPRESSED;
 	game_engine_halo2_return_objective(&goal, object_index);
@@ -708,6 +759,15 @@ static void ctf_halo2_plant_bomb(
 		state->seconds_left[slot] = CTF_HALO2_DEFAULT_FUSE_SECONDS;
 	state->ticks_left_in_second[slot] = (short)game_engine_halo2_ticks_per_second();
 	state->flags[slot] |= CTF_HALO2_PLANTED_FLAG;
+	{
+		struct game_engine_event_halo2 event;
+
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_assault, _assault_event_halo2_bomb_planted);
+		event.cause_player_index = player_index;
+		event.cause_team = ctf_halo2_player_team(player_index);
+		event.effect_team = ctf_halo2_goal_get_team(marker_index);
+		game_engine_event_halo2_send(&event);
+	}
 	if ((weapon = weapon_halo2_get(object_index)) != NULL)
 	{
 		weapon->item.object.owner_object_index = NONE;
@@ -717,8 +777,7 @@ static void ctf_halo2_plant_bomb(
 }
 
 /* K ctf_warn_action_blocked (@retail 0x2430a0): a refused score or return,
-more than four seconds after the last for the player. (The warning event
-comes with them; its timer is here) */
+more than four seconds after the last for the player, is announced */
 static void ctf_halo2_warn_action_blocked(
 	long player_index,
 	boolean is_score_refused)
@@ -726,11 +785,17 @@ static void ctf_halo2_warn_action_blocked(
 	struct ctf_halo2_state *state = ctf_halo2_state();
 	long absolute_index = player_index & 0xFFFF;
 
-	(void)is_score_refused;
 	if (game_engine_halo2_distributed_client() || absolute_index >= CTF_HALO2_PLAYER_LIMIT)
 		return;
 	if (game_engine_halo2_game_time() > state->warning_ticks[absolute_index])
 	{
+		struct game_engine_event_halo2 event;
+
+		game_engine_event_halo2_initialize(&event, ctf_halo2_event_group(),
+			is_score_refused ? _ctf_event_halo2_score_refused : _objective_event_halo2_return_refused);
+		event.cause_player_index = player_index;
+		event.cause_team = ctf_halo2_player_team(player_index);
+		game_engine_event_halo2_send(&event);
 		state->warning_ticks[absolute_index] = game_engine_halo2_game_time() +
 			(long)((real)game_engine_halo2_ticks_per_second() * CTF_HALO2_WARNING_SECONDS);
 	}
@@ -768,9 +833,24 @@ static void ctf_halo2_update_overtime_eligibility(
 	}
 }
 
+/* K ctf_announce_defending_team (@retail 0x243250): the sole defender
+named, to one player or (NONE) to all */
+static void ctf_halo2_announce_defending_team(
+	long player_index)
+{
+	struct game_engine_event_halo2 event;
+
+	if (game_engine_halo2_distributed_client() || ctf_halo2_team_mode() != _ctf_halo2_one_team_objective)
+		return;
+	game_engine_event_halo2_initialize(&event, ctf_halo2_event_group(), _objective_event_halo2_defending_team);
+	event.cause_team = ctf_halo2_state()->defending_team;
+	event.recipient_player_index = player_index;
+	game_engine_event_halo2_send(&event);
+}
+
 /* K ctf_set_defending_team (@retail 0x2432e0): the items deleted, the new
 defender, the bases assigned again and the items made again; overtime
-cleared. (The defender's announcement comes with the events) */
+cleared; the defender announced */
 static void ctf_halo2_set_defending_team(
 	long team)
 {
@@ -790,6 +870,7 @@ static void ctf_halo2_set_defending_team(
 		}
 	}
 	state->overtime_ticks = 0;
+	ctf_halo2_announce_defending_team(NONE);
 }
 
 /* K ctf_slot_select_top_scorer (@retail 0x240740): the player with the
@@ -822,8 +903,8 @@ static void ctf_halo2_select_top_scorer(
 /* K ctf_objective_update (@retail 0x240820): an item's nearby players, its
 return timer or fuse (paused by a nearby player, but not on an armed
 bomb), its return when the time runs out or below the kill plane, and the
-top scorer. (The events, the holder's results and the local HUD warnings
-come with them) */
+top scorer, with the unattended and automatic return events. (The
+holder's results and the local HUD warnings come with them) */
 static void ctf_halo2_objective_update(
 	long object_index)
 {
@@ -832,6 +913,7 @@ static void ctf_halo2_objective_update(
 	unsigned long ceiling = (unsigned long)ctf_halo2_options()->reset_time;
 	struct game_engine_halo2_objective const *entry;
 	boolean carried, at_home, nearby = FALSE, armed;
+	long nearby_player_index = NONE;
 	long ticks_per_second = game_engine_halo2_ticks_per_second();
 	short seconds_left;
 
@@ -848,8 +930,15 @@ static void ctf_halo2_objective_update(
 	if ((carried || at_home) && state->seconds_left[slot] != NONE)
 		state->seconds_left[slot] = NONE;
 	/* K: a bomb at home skips the test and clears the bit */
-	if (!(ctf_halo2_is_assault() && at_home) && ctf_halo2_has_eligible_player_nearby(object_index, NULL))
+	if (!(ctf_halo2_is_assault() && at_home) && ctf_halo2_has_eligible_player_nearby(object_index, &nearby_player_index))
 	{
+		/* only a new arrival at an item left alone for a while is announced */
+		if (!(state->flags[slot] & CTF_HALO2_ELIGIBLE_PLAYER_NEARBY_FLAG) &&
+			state->unattended_ticks[slot] > CTF_HALO2_UNATTENDED_SECONDS * ticks_per_second)
+		{
+			ctf_halo2_send_event(ctf_halo2_is_assault() ? _assault_event_halo2_player_near_unattended :
+				_ctf_event_halo2_player_near_unattended, nearby_player_index, ctf_halo2_event_team(slot));
+		}
 		state->flags[slot] |= CTF_HALO2_ELIGIBLE_PLAYER_NEARBY_FLAG;
 		nearby = TRUE;
 		state->unattended_ticks[slot] = 0;
@@ -882,7 +971,15 @@ static void ctf_halo2_objective_update(
 				struct weapon_halo2 const *weapon = weapon_halo2_get(object_index);
 
 				if (!carried && weapon && ((weapon->item.object.object_flags >> _object_halo2_in_clusters_bit) & 1))
+				{
+					/* K: a fuse running out isn't announced as a return */
+					if (!(ctf_halo2_is_assault() && (state->flags[slot] & CTF_HALO2_PLANTED_FLAG)) &&
+						(state->flags[slot] & CTF_HALO2_AWAY_FROM_HOME_FLAG))
+					{
+						ctf_halo2_send_event(_objective_event_halo2_returned_automatically, NONE, ctf_halo2_event_team(slot));
+					}
 					ctf_halo2_return_objective_home(object_index, FALSE);
+				}
 				else
 					state->ticks_left_in_second[slot] = (short)ticks_per_second;
 			}
@@ -891,7 +988,10 @@ static void ctf_halo2_objective_update(
 		}
 	}
 	if (game_engine_halo2_item_is_below_kill_plane(object_index))
+	{
+		ctf_halo2_send_event(_objective_event_halo2_returned_automatically, NONE, ctf_halo2_event_team(slot));
 		ctf_halo2_return_objective_home(object_index, FALSE);
+	}
 	ctf_halo2_select_top_scorer(object_index);
 }
 
@@ -1204,41 +1304,59 @@ static void ctf_halo2_on_objective_registered(
 }
 
 /* K c_ctf_assault_engine::on_objective_picked_up (@retail 0x240ff0): away
-from home, not planted, no timer. (The grab statistic, medal and pickup
-event come with them) */
+from home, not planted, no timer; a grab from home counts (and for a flag
+earns the medal), and the pickup is announced */
 static void ctf_halo2_on_objective_picked_up(
 	long object_index,
 	long unit_index)
 {
 	struct ctf_halo2_state *state = ctf_halo2_state();
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	long player_index = unit ? unit->controlling_player : NONE;
 	long slot;
 
-	(void)unit_index;
 	if (game_engine_halo2_distributed_client() ||
 		game_engine_halo2_weapon_objective_type(object_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
 		(slot = ctf_halo2_item_slot(object_index)) == NONE || slot < 0 || slot >= CTF_HALO2_SLOT_COUNT)
 	{
 		return;
 	}
+	/* K: taking a dropped item earns no grab */
+	if (player_index != NONE && !(state->flags[slot] & CTF_HALO2_AWAY_FROM_HOME_FLAG))
+	{
+		if (!ctf_halo2_is_assault())
+		{
+			game_results_halo2_add_statistic(player_index & 0xFFFF, ctf_halo2_player_team(player_index),
+				_game_statistic_halo2_flags_grabbed, 1);
+			game_results_halo2_add_medal(player_index & 0xFFFF, _medal_halo2_ctf_flag_grab, 1);
+		}
+		else
+		{
+			game_results_halo2_add_statistic(player_index & 0xFFFF, ctf_halo2_player_team(player_index),
+				_game_statistic_halo2_bombs_grabbed, 1);
+		}
+	}
 	state->flags[slot] |= CTF_HALO2_AWAY_FROM_HOME_FLAG;
 	state->flags[slot] &= (unsigned char)~CTF_HALO2_PLANTED_FLAG;
 	state->seconds_left[slot] = NONE;
 	state->ticks_left_in_second[slot] = 0;
+	if (player_index != NONE)
+		ctf_halo2_send_event(_objective_event_halo2_picked_up, player_index, ctf_halo2_event_team(slot));
 }
 
 /* K c_ctf_assault_engine::on_objective_dropped (@retail 0x2411b0): away
 from home, the return timer starts (cleared at home); a bomb keeps its
-charge only away from home with retain charge. (The drop event comes with
-them) */
+charge only away from home with retain charge; the drop is announced,
+unless a plant or a return moved it */
 static void ctf_halo2_on_objective_dropped(
 	long object_index,
 	long unit_index)
 {
 	struct ctf_halo2_state *state = ctf_halo2_state();
 	struct game_variant_halo2_flag_settings const *options = ctf_halo2_options();
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
 	long slot;
 
-	(void)unit_index;
 	if (game_engine_halo2_distributed_client() ||
 		game_engine_halo2_weapon_objective_type(object_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
 		(slot = ctf_halo2_item_slot(object_index)) < 0 || slot >= CTF_HALO2_SLOT_COUNT)
@@ -1261,13 +1379,16 @@ static void ctf_halo2_on_objective_dropped(
 	{
 		state->charge_ticks[slot] = NONE;
 	}
+	if (unit && unit->controlling_player != NONE && !(state->is_drop_event_suppressed & CTF_HALO2_DROP_EVENT_SUPPRESSED))
+		ctf_halo2_send_event(_objective_event_halo2_dropped, unit->controlling_player, ctf_halo2_event_team(slot));
 }
 
 /* K c_ctf_assault_engine::update_player (ctf_carrier_scoring.cpp @retail
 0x2403b0): a carrier on foot charges a bomb in an arming zone (it loses
 charge outside), or at a goal scores the flag or plants the armed bomb;
 with the home-flag rule, a capture needs the carrier's own flag home.
-(The arming events and the weakened camouflage come with them) */
+The arming is announced as it starts and as the bomb is armed. (The
+weakened camouflage comes with the camouflage's rules) */
 static void ctf_halo2_update_player(
 	long player_index)
 {
@@ -1300,12 +1421,18 @@ static void ctf_halo2_update_player(
 		if (ctf_halo2_is_in_arming_zone(team, player->unit_index))
 		{
 			long required = (long)ctf_halo2_options()->bomb_arming_time * game_engine_halo2_ticks_per_second();
-			long ticks = state->charge_ticks[slot] + 1;
+			long ticks;
 
+			if (state->charge_ticks[slot] == NONE)
+				ctf_halo2_send_event(_assault_event_halo2_arming_started, player_index, NONE);
+			ticks = state->charge_ticks[slot] + 1;
 			ticks = ticks < required ? ticks : required;
 			state->charge_ticks[slot] = (short)ticks;
 			if ((short)ticks == required)
+			{
 				state->flags[slot] |= CTF_HALO2_FULLY_CHARGED_FLAG | CTF_HALO2_AWAY_FROM_HOME_FLAG;
+				ctf_halo2_send_event(_assault_event_halo2_bomb_armed, player_index, NONE);
+			}
 		}
 		else
 		{
@@ -1342,7 +1469,7 @@ static void ctf_halo2_update_player(
 /* K c_ctf_assault_engine::on_player_at_objective (ctf_touch_return.cpp
 @retail 0x241620): a player's own flag, or another team's bomb, away from
 home goes home at a touch with touch return; without it, a warning. (The
-return statistic, medal and event come with them) */
+return counts (a flag's earns the medal) and is announced */
 static void ctf_halo2_on_player_at_objective(
 	long player_index,
 	long object_index)
@@ -1360,12 +1487,44 @@ static void ctf_halo2_on_player_at_objective(
 			if (!game_engine_halo2_distributed_client() && !ctf_halo2_finish_countdown_started() &&
 				(state->flags[slot] & CTF_HALO2_AWAY_FROM_HOME_FLAG))
 			{
+				game_results_halo2_add_statistic(player_index & 0xFFFF, team, ctf_halo2_is_assault() ?
+					_game_statistic_halo2_bomb_returns : _game_statistic_halo2_flag_returns, 1);
+				if (!ctf_halo2_is_assault())
+					game_results_halo2_add_medal(player_index & 0xFFFF, _medal_halo2_ctf_flag_returned, 1);
+				ctf_halo2_send_event(_objective_event_halo2_returned_by_player, player_index, ctf_halo2_event_team(slot));
 				ctf_halo2_return_objective_home(object_index, FALSE);
 			}
 		}
 		else if (state->flags[slot] & CTF_HALO2_AWAY_FROM_HOME_FLAG)
 			ctf_halo2_warn_action_blocked(player_index, FALSE);
 	}
+}
+
+/* K c_ctf_assault_engine::get_kill_event (@retail 0x240f90): a credited
+kill of a carrier is announced as such */
+static long ctf_halo2_get_kill_event(
+	long killer,
+	long victim,
+	boolean kill_uncredited)
+{
+	if (killer != NONE && victim != NONE && !kill_uncredited &&
+		game_engine_halo2_player_find_unit_item_of_type(victim, _game_engine_halo2_weapon_objective_flag_or_bomb) != NONE)
+	{
+		return ctf_halo2_is_assault() ? _match_event_halo2_bomb_carrier_killed : _match_event_halo2_flag_carrier_killed;
+	}
+	return NONE;
+}
+
+/* K c_ctf_assault_engine::on_player_ready (@retail 0x240300): the opening
+announcement to a new player with a team, and the sole defender's name */
+static void ctf_halo2_on_player_ready(
+	long player_index)
+{
+	if (game_engine_halo2_distributed_client() || ctf_halo2_player_team(player_index) == NONE)
+		return;
+	game_engine_halo2_send_opening_event(ctf_halo2_event_group(), _objective_event_halo2_player_ready, player_index);
+	if (ctf_halo2_team_mode() == _ctf_halo2_one_team_objective)
+		ctf_halo2_announce_defending_team(player_index);
 }
 
 /* K c_ctf_assault_engine::update (@retail 0x240d70): in an active round,
@@ -1519,6 +1678,10 @@ boolean game_engine_halo2_ctf_goal_position(
 	ctf_halo2_on_player_at_objective, \
 	ctf_halo2_meets_objective_conditions, \
 	ctf_halo2_describe_map, \
+	NULL, \
+	NULL, \
+	ctf_halo2_get_kill_event, \
+	ctf_halo2_on_player_ready, \
 }
 
 /* K c_ctf_assault_engine (g_game_engine_table[_match_engine_capture_the_flag]

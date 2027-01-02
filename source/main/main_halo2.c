@@ -48,6 +48,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
 #include "../../port/common/halo2/ui/halo2_ui.h" /* port: levels_halo2_map_file, the session map's file */
+#include "game/game_engine_events_halo2.h"
+#include "sound/game_event_sounds_halo2.h"
 #include "game/players_halo2.h"
 #include "items/weapons_halo2.h"
 #include "items/projectiles_halo2.h"
@@ -779,6 +781,8 @@ void main_halo2_game_tick(
 	unit_animation_halo2_trace_tick();
 	object_functions_halo2_trace_tick();
 	devices_halo2_trace_tick();
+	/* K hud_tick_all_players (game_loop.cpp:205): the HUD's messages age */
+	hud_messages_halo2_tick();
 	main_halo2_time->game_time++;
 }
 
@@ -1894,6 +1898,17 @@ boolean main_halo2_run_from_environment(
 	vehicles_halo2_describe("end", main_halo2_log);
 	object_variants_halo2_describe("end", main_halo2_log);
 	vehicle_halo2_describe_riders("end", main_halo2_log);
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+	{
+		struct game_engine_events_halo2_statistics const *events = game_engine_events_halo2_statistics();
+		struct game_event_sounds_halo2_statistics const *sounds = game_event_sounds_halo2_statistics();
+
+		main_halo2_log("halo2 game events: %ld sent, %ld presented (%ld messages, %ld timed texts, %ld sounds asked); "
+			"announcer %ld asked, %ld queued, %ld played now, %ld from the queue, %ld failed, %ld held back", events->sent,
+			events->presented, events->messages, events->timed_texts, events->sounds_requested, sounds->requested,
+			sounds->queued, sounds->played_now, sounds->played_queued, sounds->failed, sounds->suppressed);
+		hud_messages_halo2_log(0, "end");
+	}
 	{
 		struct effects_halo2_statistics const *effects = effects_halo2_statistics();
 

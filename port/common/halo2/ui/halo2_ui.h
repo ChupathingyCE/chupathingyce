@@ -119,6 +119,9 @@ void ui_halo2_render(long width, long height);
 /* K string_table_load for the game's language, at the map's start */
 boolean strings_halo2_initialize(void);
 void strings_halo2_dispose(void);
+/* (ours) the table is loaded: a headless run loads it at the game
+engine's start, as K main_map_resources does for every map */
+boolean strings_halo2_loaded(void);
 /* K unicode_string_list_has_string */
 boolean strings_halo2_list_has_string(long tag_index, long string_handle);
 /* K localized_text_copy: a string list's text for a string id, into
@@ -229,6 +232,29 @@ void hud_halo2_statistics(long *widgets_drawn, long *widgets_waiting, long *widg
 /* the score display last frame: its layout (NONE: none), the frames it was
 drawn in, its widgets drawn last frame and the lead indicator's place */
 void hud_halo2_score_statistics(long *layout_index, long *frames, long *widgets_drawn, real *shown_lead);
+
+/* ---------- prototypes/HUD_MESSAGES_HALO2.C */
+
+/* K hud_reset_for_map's part: every local player's messages cleared */
+void hud_messages_halo2_reset(void);
+/* K hud_message_add_count (@retail 0x24caac): adds to a matching counting
+message or starts one; the plural above one */
+void hud_messages_halo2_add_count(long local_player_index, unsigned short const *text,
+	unsigned short const *plural_text, long count);
+/* K hud_message_queue_text (@retail 0x24cbee) */
+void hud_messages_halo2_queue_text(long local_player_index, unsigned short const *text);
+/* K hud_set_timed_event_text (@retail 0x24cc73): the event line, fading
+over duration_ticks */
+void hud_messages_halo2_set_timed_event_text(long local_player_index, unsigned short const *text, long duration_ticks);
+/* K hud_tick_all_players' messages (hud_messages_update @retail 0x24cdd8),
+once a tick */
+void hud_messages_halo2_tick(void);
+/* K hud_draw_player_messages (@retail 0x24cf66): the queue and the event
+line, in the HUD's screen scaled to the view (safe_area: left, top, right,
+bottom in the HUD's pixels) */
+void hud_messages_halo2_render(long local_player_index, real scale, real const *safe_area);
+/* (ours) the player's messages and event line in the log */
+void hud_messages_halo2_log(long local_player_index, char const *when);
 
 /* ---------- prototypes/INTERFACE_QUADS_HALO2.C */
 

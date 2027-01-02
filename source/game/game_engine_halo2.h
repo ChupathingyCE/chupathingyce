@@ -298,6 +298,16 @@ short game_engine_halo2_find_team_designator(long team);
 void game_engine_halo2_start_game(void);
 /* K game_engine_on_player_joined (@retail 0x157be0), from player_create */
 void game_engine_halo2_on_player_joined(long player_index);
+/* K c_game_engine_interface::on_player_ready, from players_update_connections
+(@retail 0x14d2a0) when a player's machine becomes ready */
+void game_engine_halo2_on_player_ready(long player_index);
+/* K game_engine_kill_player_changing_team (@retail 0x158090), before the
+settings change, and game_engine_on_player_team_changed (@retail
+0x1582d0), after: the team change's announcement and the game type's say */
+void game_engine_halo2_kill_player_changing_team(long player_index, short new_team);
+void game_engine_halo2_on_player_team_changed(long player_index);
+/* K game_engine_distributed_client: a distributed client's rules wait for the host's */
+boolean game_engine_halo2_distributed_client(void);
 /* K game_engine_tick_gameplay (@retail 0x15c150): before the objects' tick */
 void game_engine_halo2_tick_gameplay(void);
 /* K game_engine_update_round_transitions (@retail 0x15ca10): after the physics */

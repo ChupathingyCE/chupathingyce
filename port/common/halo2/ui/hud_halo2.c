@@ -1333,6 +1333,9 @@ void hud_halo2_render(
 	memset(&hud_halo2_globals.context, 0, sizeof(hud_halo2_globals.context));
 	hud_halo2_globals.context.object_index = NONE;
 	hud_halo2_globals.context.read_function_value = hud_halo2_function_value;
+	/* K hud_draw_for_current_player: the messages (hud_draw_player_messages)
+	before the new HUD (new_hud_render_current_view) */
+	hud_messages_halo2_render(0, hud_halo2_globals.scale, hud_halo2_globals.safe_area);
 	if (!hud_halo2_status_build(&status))
 		return;
 	hud_halo2_debug_status(&status);

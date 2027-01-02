@@ -10,12 +10,10 @@ K/src/game_rules/hill_game_engine.cpp, K/src/game_rules/hill_and_territories.cpp
 K/include/game_rules/hill_polygon_and_scoring.h; each function cites its
 original.
 
-What isn't here yet, each where Kirk has it: the events and their
-announcements (the opening, control and contest changes, the move:
-K game_engine_event_send, hill_announce_control_change), the game results'
-counters (K on_player_kill's kills of and from the hill,
-game_results_record_objective_holder) and the points-to-win announcement
-(K player_announce_points_to_win), the hill's HUD marker and its colors
+The events (the opening, control and contest changes, the move), the
+kills of and from the hill and the points-to-win announcement are here.
+What isn't here yet, each where Kirk has it: the holder's record (K
+game_results_record_objective_holder), the hill's HUD marker and its colors
 (K draw_player_hud, hill_marker, hill_color), the ring (K
 draw_objective_markers, hill_queue_ring, hill_on_ring_pass) and the
 distributed mode updates (K initialize_mode_state, build_mode_update,
@@ -31,7 +29,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+#include "game/game_engine_events_halo2.h"
 #include "game/game_engine_halo2_types.h"
+#include "game/game_results_halo2.h"
 #include "game/game_engine_halo2.h"
 #include "game/player_spawn_influences_halo2.h"
 #include "game/players_halo2.h"
@@ -452,6 +452,90 @@ static boolean hill_halo2_has_player_in_bounds(
 	return crossings & 1;
 }
 
+/* a point, and the points left to win if the score moved (K
+hill_update_scores) */
+static void hill_halo2_award_point(
+	long player_index)
+{
+	long score = game_engine_halo2_get_player_score(player_index);
+	long updated;
+
+	game_engine_halo2_add_player_score(1, player_index);
+	updated = game_engine_halo2_get_player_score(player_index);
+	if (score != updated)
+		game_engine_halo2_announce_points_to_win(player_index, updated);
+}
+
+/* the first occupant on one of the teams (K hill_announce_control_change) */
+static long hill_halo2_first_occupant_of(
+	unsigned long teams)
+{
+	long index;
+
+	for (index = hill_halo2_next_player_with_unit(NONE); index != NONE; index = hill_halo2_next_player_with_unit(index))
+	{
+		struct player_halo2 const *player = player_halo2_get(index);
+		short team = game_engine_halo2_player_team(player);
+
+		if (player->ticks_in_hill && team != NONE && (teams & (1UL << team)))
+			return index;
+	}
+	return NONE;
+}
+
+/* K hill_get_team_mask (hill_game_engine.cpp @retail 0x2bd330): the teams
+of the records in the mask, with a unit or not */
+static unsigned long hill_halo2_team_mask(
+	unsigned long players)
+{
+	unsigned long teams = 0;
+	long index;
+
+	for (index = game_engine_halo2_next_player(NONE, TRUE); index != NONE; index = game_engine_halo2_next_player(index, TRUE))
+	{
+		short team = game_engine_halo2_player_team(player_halo2_get(index));
+
+		if ((players & (1UL << (index & HILL_HALO2_PLAYER_SLOT_MASK))) && team != NONE)
+			teams |= 1UL << team;
+	}
+	return teams;
+}
+
+/* K hill_announce_control_change (hill_game_engine.cpp @retail 0x2bd460):
+sole control of the hill, or a change from sole control to a contest */
+static void hill_halo2_announce_control_change(
+	unsigned long before_players,
+	unsigned long after_players)
+{
+	unsigned long before_teams = hill_halo2_team_mask(before_players) & 0xFFFF;
+	unsigned long after_teams = hill_halo2_team_mask(after_players) & 0xFFFF;
+	struct game_engine_event_halo2 event;
+	long player_index;
+
+	if (before_teams == after_teams || !after_teams)
+		return;
+	if (!((after_teams - 1) & after_teams))
+	{
+		player_index = hill_halo2_first_occupant_of(after_teams);
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_king_of_the_hill,
+			hill_halo2_is_team_game() ? _hill_event_halo2_team_controlled : _hill_event_halo2_controlled);
+		if (player_index != NONE)
+			game_engine_event_halo2_set_cause_player(&event, player_index);
+		game_engine_event_halo2_send(&event);
+	}
+	/* a contest only when one team held it; a team that just left isn't named */
+	if (((after_teams - 1) & after_teams) && before_teams && !((before_teams - 1) & before_teams) &&
+		(before_teams ^ after_teams))
+	{
+		player_index = hill_halo2_first_occupant_of(before_teams ^ after_teams);
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_king_of_the_hill,
+			hill_halo2_is_team_game() ? _hill_event_halo2_team_contested : _hill_event_halo2_contested);
+		if (player_index != NONE)
+			game_engine_event_halo2_set_cause_player(&event, player_index);
+		game_engine_event_halo2_send(&event);
+	}
+}
+
 /* K hill_update_scores (@retail 0x2beee0): a point at each whole second
 of an occupant's timer (a team's, in team games); uncontested scoring holds
 an empty or contested hill */
@@ -533,8 +617,7 @@ static void hill_halo2_update_scores(
 				}
 				if (award)
 				{
-					/* (the points-to-win announcement comes with the events) */
-					game_engine_halo2_add_player_score(1, member);
+					hill_halo2_award_point(member);
 					last_selected = member;
 				}
 			}
@@ -549,10 +632,10 @@ static void hill_halo2_update_scores(
 		{
 			struct player_halo2 const *player = player_halo2_get(index);
 
-			/* (the game results' objective holder and the points-to-win
-			announcement come with them) */
+			/* (the game results' objective holder,
+			game_results_record_objective_holder, comes with the results' record) */
 			if (player->ticks_in_hill && player->ticks_in_hill % ticks_per_second == 0)
-				game_engine_halo2_add_player_score(1, index);
+				hill_halo2_award_point(index);
 		}
 	}
 }
@@ -649,8 +732,8 @@ static void hill_halo2_update(
 	}
 	if (occupants != state->occupant_mask)
 	{
-		/* (K hill_announce_control_change and the occupants' update flag
-		come with the events and the mode updates) */
+		/* (the occupants' update flag comes with the mode updates) */
+		hill_halo2_announce_control_change(state->occupant_mask, occupants);
 		state->occupant_mask = occupants;
 	}
 	/* the last tick before a move still counts for the old hill */
@@ -670,9 +753,16 @@ static void hill_halo2_update(
 				break;
 			next_hill = hill_halo2_choose_next(state->hill_index);
 		}
-		/* (the move event and the hill's update flag come with them) */
+		/* the move announced (the hill's update flag comes with the mode
+		updates) */
 		if (next_hill != NONE && state->hill_index != next_hill)
+		{
+			struct game_engine_event_halo2 event;
+
+			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_king_of_the_hill, _hill_event_halo2_moved);
+			game_engine_event_halo2_send(&event);
 			state->hill_index = next_hill;
+		}
 	}
 }
 
@@ -748,14 +838,41 @@ boolean game_engine_halo2_king_hill_center(
 	return TRUE;
 }
 
+/* K c_hill_game_engine::on_player_kill (hill_and_territories.cpp
+@retail 0x2bda60): kills of occupants and from the hill counted */
+static void hill_halo2_on_player_kill(
+	long killer,
+	long victim,
+	boolean kill_uncredited,
+	long kill_award)
+{
+	(void)kill_award;
+	if (killer == NONE || kill_uncredited || killer == victim)
+		return;
+	if (player_halo2_get(victim) && player_halo2_get(victim)->ticks_in_hill > 0)
+		game_engine_halo2_add_player_counter(killer, hill_halo2_is_team_game(), _game_statistic_halo2_kills_of_hill_occupants, 1);
+	if (player_halo2_get(killer) && player_halo2_get(killer)->ticks_in_hill > 0)
+		game_engine_halo2_add_player_counter(killer, hill_halo2_is_team_game(), _game_statistic_halo2_kills_from_the_hill, 1);
+}
+
+/* K c_hill_game_engine::on_player_ready (hill_game_engine.cpp @retail
+0x2bd260): the opening announcement to a newly ready player */
+static void hill_halo2_on_player_ready(
+	long player_index)
+{
+	struct game_engine_event_halo2 event;
+
+	game_engine_event_halo2_initialize(&event, _game_event_halo2_group_king_of_the_hill, _hill_event_halo2_opening);
+	event.recipient_player_index = player_index;
+	game_engine_event_halo2_send(&event);
+}
+
 /* K c_hill_game_engine (hill_game_engine.cpp): the methods that run so far */
 struct game_engine_halo2_type const game_engine_halo2_king = {
 	GAME_ENGINE_HALO2_TYPE_KING_OF_THE_HILL,
 	hill_halo2_set_up_for_map,
-	/* (K on_player_ready's opening event comes with the events) */
 	NULL,
-	/* (K on_player_kill: only the game results' counters) */
-	NULL,
+	hill_halo2_on_player_kill,
 	hill_halo2_update,
 	hill_halo2_update_player,
 	NULL,
@@ -768,6 +885,18 @@ struct game_engine_halo2_type const game_engine_halo2_king = {
 	hill_halo2_add_spawn_influences,
 	hill_halo2_prepare_round,
 	hill_halo2_describe_state,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	hill_halo2_on_player_ready,
 };
 
 #endif

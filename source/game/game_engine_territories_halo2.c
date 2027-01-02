@@ -14,14 +14,10 @@ GPL-3.0-or-later, by kirklandsig and contributors):
 K/src/game_rules/hill_and_territories.cpp (c_territories_game_engine, from
 line 902); each function cites its original.
 
-What isn't here yet, each where Kirk has it: the events and their
-announcements (the opening on_player_ready, captured and lost:
-K game_engine_event_send), the game results' counters (K
-game_results_add_player_counter: territories taken and lost) and the
-points-to-win announcement (K player_announce_points_to_win), a team
-change giving up the player's territories (K on_player_team_changed: our
-row has no team-change method yet), the territory names in event text
-(K get_event_token_text), the HUD markers and their colors (K
+The events (the opening, captured and lost, with the territory's name in
+their text), the taken and lost counters, the points-to-win announcement
+and a team change giving up the player's territories are here. What isn't
+here yet, each where Kirk has it: the HUD markers and their colors (K
 draw_player_hud, territory_marker_color), and the distributed mode updates
 (K initialize_mode_state, build_mode_update, apply_mode_update: a
 distributed client keeps its progress at zero and waits for the host's).
@@ -35,7 +31,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+#include "game/game_engine_events_halo2.h"
 #include "game/game_engine_halo2_types.h"
+#include "game/game_results_halo2.h"
 #include "game/game_engine_halo2.h"
 #include "game/player_spawn_influences_halo2.h"
 #include "game/players_halo2.h"
@@ -43,6 +41,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
+#include "../../port/common/halo2/definitions/definitions_halo2.h"
+#include "../../port/common/halo2/ui/halo2_ui.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -63,6 +63,10 @@ enum
 	TERRITORY_HALO2_ALL_TINT_COLORS = 15,   /* K k_all_tint_colors_mask */
 	TERRITORY_HALO2_PLAYER_SLOT_MASK = 0xFFFF, /* K k_record_pool_index_mask */
 
+	/* K _territory_name_0 to _7 (string ids in the scenario's territory
+	strings) */
+	TERRITORY_HALO2_FIRST_NAME = 0x1A0006C5,
+	TERRITORY_HALO2_NAME_COUNT = 8,
 	/* K e_scenario_marker_type */
 	_territory_halo2_marker = 10,
 	/* K player_spawn_influences.h e_spawn_influence_type */
@@ -227,23 +231,59 @@ static void territory_halo2_update_item_colors(
 }
 
 /* K territory_set_holder (@retail 0x2c0740): the new holder kept, the old
-flag removed, and a flag made for a holder. (The taken and lost counters
-and the captured and lost events, skipped when silent, come with the
-results and the events) */
+flag removed, and a flag made for a holder; unless silent, the taken and
+lost counters and the loss, then the capture, announced (both name the
+territory) */
 static void territory_halo2_set_holder(
 	long holder,
 	long territory,
 	boolean silent)
 {
 	struct territory_halo2_state *state = territory_halo2_state();
+	long previous = state->holder_indices[territory];
+	boolean teams = game_engine_halo2_is_team_variant();
+	struct game_engine_event_halo2 event;
 
-	(void)silent;
-	if (state->holder_indices[territory] != holder)
+	if (previous == holder)
+		return;
+	state->holder_indices[territory] = holder;
+	territory_halo2_drop_flag(territory);
+	/* only players who still have a record get the credit */
+	if (!silent)
 	{
-		state->holder_indices[territory] = holder;
-		territory_halo2_drop_flag(territory);
-		if (holder != NONE)
-			territory_halo2_create_item(holder, territory);
+		if (previous != NONE && player_halo2_get(previous))
+			game_engine_halo2_add_player_counter(previous, teams, _game_statistic_halo2_territories_lost, 1);
+		if (holder != NONE && player_halo2_get(holder))
+			game_engine_halo2_add_player_counter(holder, teams, _game_statistic_halo2_territories_taken, 1);
+	}
+	if (holder != NONE)
+		territory_halo2_create_item(holder, territory);
+	if (silent)
+		return;
+	if (previous != NONE && player_halo2_get(previous))
+	{
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_territories,
+			teams ? _territories_event_halo2_team_lost : _territories_event_halo2_lost);
+		event.cause_player_index = holder;
+		event.effect_player_index = previous;
+		if (teams)
+		{
+			if (holder != NONE)
+				event.cause_team = game_engine_halo2_player_team(player_halo2_get(holder));
+			event.effect_team = game_engine_halo2_player_team(player_halo2_get(previous));
+		}
+		event.territory_index = (short)territory;
+		game_engine_event_halo2_send(&event);
+	}
+	if (holder != NONE)
+	{
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_territories,
+			teams ? _territories_event_halo2_team_captured : _territories_event_halo2_captured);
+		event.cause_player_index = holder;
+		if (teams)
+			event.cause_team = game_engine_halo2_player_team(player_halo2_get(holder));
+		event.territory_index = (short)territory;
+		game_engine_event_halo2_send(&event);
 	}
 }
 
@@ -339,8 +379,8 @@ static void territory_halo2_update_players(
 }
 
 /* K territories_update_scores (@retail 0x2c0a90): on each whole second of
-an active round, a point to the holder of each held territory. (The
-points-to-win announcement comes with the events) */
+an active round, a point to the holder of each held territory, and the
+points left to win if the score moved */
 static void territory_halo2_update_scores(
 	void)
 {
@@ -358,7 +398,16 @@ static void territory_halo2_update_scores(
 	for (i = 0; i < (short)state->territory_count; i++)
 	{
 		if (territory_halo2_marker(i) != NONE && state->holder_indices[i] != NONE)
-			game_engine_halo2_add_player_score(1, state->holder_indices[i]);
+		{
+			long holder = state->holder_indices[i];
+			long old_score = game_engine_halo2_get_player_score(holder);
+			long score;
+
+			game_engine_halo2_add_player_score(1, holder);
+			score = game_engine_halo2_get_player_score(holder);
+			if (score != old_score)
+				game_engine_halo2_announce_points_to_win(holder, score);
+		}
 	}
 }
 
@@ -703,11 +752,70 @@ boolean game_engine_halo2_territory_to_take(
 	return best >= 0.0f;
 }
 
+/* K c_territories_game_engine::on_player_ready (@retail 0x2bf480): the
+opening message to the newly ready player */
+static void territory_halo2_on_player_ready(
+	long player_index)
+{
+	struct game_engine_event_halo2 event;
+
+	game_engine_event_halo2_initialize(&event, _game_event_halo2_group_territories, _territories_event_halo2_start);
+	event.recipient_player_index = player_index;
+	game_engine_event_halo2_send(&event);
+}
+
+/* K c_territories_game_engine::on_player_team_changed (@retail 0x2bf4e0):
+the player's territories given up and their flags removed */
+static void territory_halo2_on_player_team_changed(
+	long player_index)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+	long i;
+
+	if (game_engine_halo2_distributed_client())
+		return;
+	for (i = 0; i < (short)state->territory_count; i++)
+	{
+		if (territory_halo2_marker(i) != NONE && state->holder_indices[i] == player_index && state->holder_indices[i] != NONE)
+		{
+			state->holder_indices[i] = NONE;
+			territory_halo2_drop_flag(i);
+		}
+	}
+}
+
+/* K c_territories_game_engine::get_event_token_text (@retail 0x2c02f0):
+#territory_name, the scenario's name for territories 0 to 7 */
+static long territory_halo2_get_event_token_text(
+	unsigned short const *token,
+	long token_length,
+	struct game_engine_event_halo2 const *event,
+	unsigned short *destination,
+	long remaining)
+{
+	struct scenario_halo2 const *scenario = scenario_halo2_get();
+	unsigned short text[GAME_ENGINE_HALO2_TEXT_CAPACITY];
+	long result;
+
+	if (!game_engine_event_halo2_token_is("#territory_name", token, token_length) || !event ||
+		event->territory_index == NONE)
+	{
+		return 0;
+	}
+	/* K: 8 to 14 leave the handle unset */
+	if (event->territory_index < 0 || event->territory_index >= TERRITORY_HALO2_NAME_COUNT)
+		return 0;
+	text[0] = 0;
+	if (scenario && scenario->territory_string_list_index != NONE)
+		strings_halo2_copy(scenario->territory_string_list_index, TERRITORY_HALO2_FIRST_NAME + event->territory_index, text);
+	result = game_engine_event_halo2_put_text(destination, remaining, text);
+	return result < 0 ? remaining : result;
+}
+
 /* K c_territories_game_engine (hill_and_territories.cpp): the methods that run so far */
 struct game_engine_halo2_type const game_engine_halo2_territories = {
 	GAME_ENGINE_HALO2_TYPE_TERRITORIES,
 	territory_halo2_set_up_for_map,
-	/* (K on_player_ready's opening event comes with the events) */
 	NULL,
 	NULL,
 	territory_halo2_update,
@@ -731,6 +839,10 @@ struct game_engine_halo2_type const game_engine_halo2_territories = {
 	NULL,
 	NULL,
 	territory_halo2_describe_map,
+	territory_halo2_get_event_token_text,
+	territory_halo2_on_player_team_changed,
+	NULL,
+	territory_halo2_on_player_ready,
 };
 
 #endif

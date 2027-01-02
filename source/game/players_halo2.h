@@ -388,6 +388,9 @@ void players_halo2_add_from_options(void);
 
 /* K player_set_unit (@retail 0x14cad0) */
 void player_halo2_set_unit(long player_index, long unit_index);
+/* K player_set_configuration (@retail 0x14be90): the settings as given
+and verified; a team change tells the game engine */
+void player_halo2_set_configuration(long player_index, struct player_halo2_settings const *configuration);
 /* K player_spawn_unit (@retail 0x14f2e0): TRUE if the player has a unit */
 boolean player_halo2_spawn_unit(long player_index);
 /* an object's bounding sphere's center in the world (ours until K

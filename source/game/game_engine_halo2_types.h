@@ -47,6 +47,7 @@ enum
 };
 
 struct scenario_marker_halo2;
+struct game_engine_event_halo2;
 
 /* ---------- structures */
 
@@ -97,10 +98,25 @@ struct game_engine_halo2_type
 	boolean (*meets_objective_conditions)(long player_index, unsigned long objective_conditions);
 	/* (ours, for the log) the game type's map setup, at the start; NULL for none */
 	void (*describe_map)(void (*print)(char const *format, ...));
+	/* NULL: 0 (K c_game_engine::get_event_token_text @retail 0x241510): a
+	token of the game type's in event text, the characters written, 0 for
+	one it doesn't know */
+	long (*get_event_token_text)(unsigned short const *token, long token_length,
+		struct game_engine_event_halo2 const *event, unsigned short *destination, long remaining);
+	/* NULL: nothing (K c_game_engine::on_player_team_changed), after a
+	player's team changes */
+	void (*on_player_team_changed)(long player_index);
+	/* NULL: NONE, the usual announcement (K c_game_engine::get_kill_event
+	@retail 0x24dd90); else the general event that replaces it */
+	long (*get_kill_event)(long killer, long victim, boolean kill_uncredited);
+	/* NULL: nothing (K c_game_engine::on_player_ready), a player's machine ready */
+	void (*on_player_ready)(long player_index);
 };
 
 /* ---------- prototypes/GAME_ENGINE_HALO2.C (the shared rules) */
 
+/* K game_engine_get: the game type in play, NULL for none */
+struct game_engine_halo2_type const *game_engine_halo2_get(void);
 /* the match state (never NULL once a game type runs) and the variant in play */
 struct game_engine_halo2_globals *game_engine_halo2_match_state(void);
 struct game_variant_halo2 const *game_engine_halo2_variant(void);
@@ -123,6 +139,16 @@ boolean game_engine_halo2_add_player_score(long delta, long player_index);
 /* K c_game_engine::player_has_bonus (game_engine_defaults.cpp @retail
 0x24dda0): the variant gives each bonus to everyone or no one */
 boolean game_engine_halo2_default_player_has_bonus(long player_index, long bonus);
+
+/* the opening announcement to a newly ready player (the game types'
+on_player_ready) */
+void game_engine_halo2_send_opening_event(long type, long subtype, long player_index);
+/* K game_engine_get_player_score (@retail 0x19fc70) */
+long game_engine_halo2_get_player_score(long player_index);
+/* K player_announce_points_to_win (@retail 0x19f470) */
+void game_engine_halo2_announce_points_to_win(long player_index, long score);
+/* K game_results_add_player_counter (@retail 0x15b930) */
+void game_engine_halo2_add_player_counter(long player_index, boolean by_team, long counter, long delta);
 
 /* K game_engine_team_has_players (game_engine_team_lookup.cpp @retail 0x161e80) */
 boolean game_engine_halo2_team_has_players(long team);

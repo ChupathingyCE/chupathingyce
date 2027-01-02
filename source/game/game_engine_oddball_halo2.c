@@ -10,11 +10,10 @@ K/src/game_rules/game_engine_defaults.cpp (c_ball_possession_engine),
 K/src/game_rules/team_ball_scoring.cpp, K/include/game_rules/
 game_engine_defaults.h; each function cites its original.
 
-What isn't here yet, each where Kirk has it: the events and their
-announcements (the opening, spawn, pickup, drop, return and every fifth
-interval: K game_engine_event_send), the game results' counters and the
-points-to-win announcement (K on_player_kill, oddball_award_carrier_point),
-the status message, the ball's HUD markers (draw_player_hud,
+The events (the opening, spawn, pickup, drop, return and every fifth
+interval), the carrier counters and the points-to-win announcement are
+here. What isn't here yet, each where Kirk has it: the holder's record (K
+game_results_record_objective_holder), the status message, the ball's HUD markers (draw_player_hud,
 marker_build_for_item) and the carrier's weakened camouflage
 (update_player: K player_weaken_camouflage needs the power-ups).
 
@@ -27,7 +26,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+#include "game/game_engine_events_halo2.h"
 #include "game/game_engine_halo2_types.h"
+#include "game/game_results_halo2.h"
 #include "game/player_spawn_influences_halo2.h"
 #include "game/players_halo2.h"
 #include "items/items_halo2.h"
@@ -35,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "tag_files/tag_groups.h"
+#include "units/units_halo2.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
 #include "../../port/common/halo2/definitions/weapon_definitions_halo2.h"
 
@@ -47,6 +49,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 enum
 {
 	ODDBALL_HALO2_MAXIMUM_BALLS = 3,           /* K k_maximum_balls */
+	ODDBALL_HALO2_TALLY_ANNOUNCE_INTERVAL = 5, /* K k_ball_tally_announce_interval */
 	_oddball_halo2_marker_spawn = 4,           /* K _scenario_marker_oddball_spawn */
 	ODDBALL_HALO2_HOME_TEAM_DESIGNATOR = 8,    /* K k_oddball_home_team_designator */
 	ODDBALL_HALO2_RETURN_SECONDS = 40,         /* K k_ball_return_seconds */
@@ -163,7 +166,8 @@ static void oddball_halo2_return_ball_home(
 
 /* K oddball_spawn_ball (team_ball_scoring.cpp @retail 0x2bc1f0): the ball
 (the multiplayer globals' held item) at its home marker, registered as the
-slot's objective. (The spawn event and simulation entities come with them) */
+slot's objective, and announced. (The simulation entities come with the
+distributed game) */
 static void oddball_halo2_spawn_ball(
 	long ball_index)
 {
@@ -178,11 +182,29 @@ static void oddball_halo2_spawn_ball(
 		return;
 	object_index = object_halo2_new(&placement);
 	if (object_index != NONE)
+	{
+		struct game_engine_event_halo2 event;
+
 		game_engine_halo2_register_objective(object_index, (short)ball_index);
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_oddball, _oddball_event_halo2_spawned);
+		game_engine_event_halo2_send(&event);
+	}
 }
 
-/* K oddball_award_carrier_point (team_ball_scoring.cpp @retail 0x2bce70).
-(The results' counter and the points-to-win announcement come with them) */
+/* an Oddball event caused by a carrier */
+static void oddball_halo2_send_carrier_event(
+	long subtype,
+	long player_index)
+{
+	struct game_engine_event_halo2 event;
+
+	game_engine_event_halo2_initialize(&event, _game_event_halo2_group_oddball, subtype);
+	game_engine_event_halo2_set_cause_player(&event, player_index);
+	game_engine_event_halo2_send(&event);
+}
+
+/* K oddball_award_carrier_point (team_ball_scoring.cpp @retail 0x2bce70):
+the point, the time-with-ball counter, and the points left to win */
 static void oddball_halo2_award_carrier_point(
 	long player_index)
 {
@@ -191,14 +213,22 @@ static void oddball_halo2_award_carrier_point(
 	if (globals->round_state == _game_engine_halo2_round_active &&
 		(game_engine_halo2_distributed_client() || globals->requested_round_state == _game_engine_halo2_round_active))
 	{
-		game_engine_halo2_add_player_score(1, player_index);
+		long old_score = game_engine_halo2_get_player_score(player_index);
+		long score;
+
+		if (game_engine_halo2_add_player_score(1, player_index))
+			game_engine_halo2_add_player_counter(player_index, game_engine_halo2_is_team_variant(), _game_statistic_halo2_time_with_ball, 1);
+		score = game_engine_halo2_get_player_score(player_index);
+		if (old_score != score)
+			game_engine_halo2_announce_points_to_win(player_index, score);
 	}
 }
 
 /* K oddball_update_ball (team_ball_scoring.cpp @retail 0x2bc990): a loose
 ball's time away from home, its return home; the carrier's point each
-second. (The return and tally events and the results come with them; K's
-first position read, item_get_position_or_carrier_head, goes unused) */
+second and every fifth second announced. (K's first position read,
+item_get_position_or_carrier_head, goes unused; the holder's record,
+game_results_record_objective_holder, comes with the results' record) */
 static void oddball_halo2_update_ball(
 	long ball_index)
 {
@@ -231,6 +261,10 @@ static void oddball_halo2_update_ball(
 			weapon->item.object.parent_index == NONE &&
 			((weapon->item.object.object_flags >> _object_halo2_in_clusters_bit) & 1))
 		{
+			struct game_engine_event_halo2 event;
+
+			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_oddball, _oddball_event_halo2_returned);
+			game_engine_event_halo2_send(&event);
 			oddball_halo2_return_ball_home(ball_index);
 		}
 	}
@@ -244,6 +278,11 @@ static void oddball_halo2_update_ball(
 				oddball_halo2_award_carrier_point(entry->carrier_player_index);
 				state->next_point_ticks[ball_index] = (signed char)game_engine_halo2_ticks_per_second();
 				state->possession_intervals[ball_index]++;
+				/* K: the recorder can cap either change */
+				game_engine_halo2_add_player_counter(entry->carrier_player_index, game_engine_halo2_is_team_variant(),
+					_game_statistic_halo2_time_with_ball, 1);
+				if (state->possession_intervals[ball_index] % ODDBALL_HALO2_TALLY_ANNOUNCE_INTERVAL == 0)
+					oddball_halo2_send_carrier_event(_oddball_event_halo2_five_possession_intervals, entry->carrier_player_index);
 			}
 		}
 	}
@@ -285,29 +324,60 @@ static real oddball_halo2_get_player_speed_multiplier(
 }
 
 /* K c_ball_possession_engine::on_objective_picked_up (@retail 0x2bc420):
-the slot's one-second timer starts. (The pickup event comes with them) */
+the slot's one-second timer starts; a player's pickup is announced */
 static void oddball_halo2_on_objective_picked_up(
 	long item_index,
 	long unit_index)
 {
 	long ball_index = oddball_halo2_ball_index(item_index);
+	struct unit_halo2 const *unit = unit_index != NONE ? unit_halo2_get(unit_index) : NULL;
 
-	(void)unit_index;
-	if (ball_index != NONE)
-		oddball_halo2_state()->next_point_ticks[ball_index] = (signed char)game_engine_halo2_ticks_per_second();
+	if (ball_index == NONE)
+		return;
+	oddball_halo2_state()->next_point_ticks[ball_index] = (signed char)game_engine_halo2_ticks_per_second();
+	if (unit && unit->controlling_player != NONE)
+		oddball_halo2_send_carrier_event(_oddball_event_halo2_picked_up, unit->controlling_player);
 }
 
 /* K c_ball_possession_engine::on_objective_dropped (@retail 0x2bc4f0): the
-timer stops. (The drop event comes with them) */
+timer stops; a player's drop is announced */
 static void oddball_halo2_on_objective_dropped(
 	long item_index,
 	long unit_index)
 {
 	long ball_index = oddball_halo2_ball_index(item_index);
+	struct unit_halo2 const *unit = unit_index != NONE ? unit_halo2_get(unit_index) : NULL;
 
-	(void)unit_index;
-	if (ball_index != NONE)
-		oddball_halo2_state()->next_point_ticks[ball_index] = NONE;
+	if (ball_index == NONE)
+		return;
+	if (unit && unit->controlling_player != NONE)
+		oddball_halo2_send_carrier_event(_oddball_event_halo2_dropped, unit->controlling_player);
+	oddball_halo2_state()->next_point_ticks[ball_index] = NONE;
+}
+
+/* K c_ball_possession_engine::on_player_kill (team_ball_scoring.cpp
+@retail 0x2bcc10): the carrier kills and the kills by a carrier counted */
+static void oddball_halo2_on_player_kill(
+	long killer,
+	long victim,
+	boolean kill_uncredited,
+	long kill_award)
+{
+	(void)kill_award;
+	if (killer == NONE || kill_uncredited || killer == victim)
+		return;
+	if (game_engine_halo2_player_find_unit_item_of_type(victim, _game_engine_halo2_weapon_objective_ball) != NONE)
+		game_engine_halo2_add_player_counter(killer, game_engine_halo2_is_team_variant(), _game_statistic_halo2_ball_carriers_killed, 1);
+	if (game_engine_halo2_player_find_unit_item_of_type(killer, _game_engine_halo2_weapon_objective_ball) != NONE)
+		game_engine_halo2_add_player_counter(killer, game_engine_halo2_is_team_variant(), _game_statistic_halo2_kills_as_ball_carrier, 1);
+}
+
+/* K c_ball_possession_engine::on_player_ready (game_engine_defaults.cpp
+@retail 0x2bc370): the opening message to a newly ready player */
+static void oddball_halo2_on_player_ready(
+	long player_index)
+{
+	game_engine_halo2_send_opening_event(_game_event_halo2_group_oddball, _oddball_event_halo2_player_ready, player_index);
 }
 
 /* K c_ball_possession_engine::update (@retail 0x2bcbb0): each ball with a
@@ -415,9 +485,7 @@ struct game_engine_halo2_type const game_engine_halo2_oddball =
 	GAME_ENGINE_HALO2_TYPE_ODDBALL,
 	oddball_halo2_set_up_for_map,
 	NULL,
-	/* K on_player_kill (@retail 0x2bcc10) only counts carrier kills for the
-	game results, which aren't ported */
-	NULL,
+	oddball_halo2_on_player_kill,
 	oddball_halo2_update,
 	NULL,
 	NULL,
@@ -430,6 +498,18 @@ struct game_engine_halo2_type const game_engine_halo2_oddball =
 	oddball_halo2_add_spawn_influences,
 	NULL,
 	oddball_halo2_describe_state,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	oddball_halo2_on_player_ready,
 };
 
 #endif
