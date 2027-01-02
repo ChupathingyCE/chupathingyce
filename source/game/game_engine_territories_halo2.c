@@ -43,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/ui/halo2_ui.h"
+#include "../../port/common/halo2/render/halo2_render.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -813,6 +814,177 @@ static long territory_halo2_get_event_token_text(
 }
 
 /* K c_territories_game_engine (hill_and_territories.cpp): the methods that run so far */
+/* ---------- private code: the HUD */
+
+#define TERRITORY_HALO2_CLAIMED_MARKER_HEIGHT 0.4f /* K k_territory_claimed_marker_height */
+
+/* K territory_marker_color (hill_and_territories.cpp @retail 0x2bf8d0):
+gray without a viewer or a holder; the holder's team color in team games,
+else the viewer's marker color */
+static void territory_halo2_marker_color(
+	long player_index,
+	long territory,
+	real_rgb_color *color)
+{
+	long holder = territory_halo2_state()->holder_indices[territory];
+	struct player_halo2 const *player;
+
+	if (player_index != NONE && holder != NONE && (player = player_halo2_get(holder)) != NULL)
+	{
+		if (game_engine_halo2_is_team_variant())
+			player_halo2_team_color(game_engine_halo2_player_team(player), color);
+		else
+			hud_markers_halo2_local_color(color);
+	}
+	else
+		*color = hud_marker_halo2_gray;
+}
+
+/* K c_territories_game_engine::draw_player_hud (hill_and_territories.cpp
+@retail 0x2bf960): each territory's marker, raised for a held one (the
+flag there or not), and for a viewer with a unit the nonhostile players' */
+static void territory_halo2_draw_player_hud(
+	long local_user_index)
+{
+	struct territory_halo2_state const *state = territory_halo2_state();
+	long player_index = game_engine_halo2_local_user_player(local_user_index);
+	long territory;
+
+	for (territory = 0; territory < (short)state->territory_count; territory++)
+	{
+		struct scenario_marker_halo2 const *entry;
+		struct hud_marker_halo2 marker;
+		real_rgb_color color;
+
+		if ((short)state->marker_indices[territory] == NONE ||
+			!(entry = game_engine_halo2_marker_get((short)state->marker_indices[territory])))
+		{
+			continue;
+		}
+		territory_halo2_marker_color(player_index, territory, &color);
+		marker.never_fades = FALSE;
+		marker.has_border = FALSE;
+		marker.label_index = HUD_MARKER_HALO2_LABEL_INDEX;
+		marker.position = entry->position;
+		marker.base_height = state->holder_indices[territory] != NONE && player_halo2_get(state->holder_indices[territory]) ?
+			TERRITORY_HALO2_CLAIMED_MARKER_HEIGHT : 0.0f;
+		marker.maximum_lift = HUD_MARKER_HALO2_DEFAULT_MAXIMUM_LIFT;
+		marker.screen_height_offset = 0.0f;
+		marker.ignored_object_index = NONE;
+		marker.alpha = 1.0f;
+		marker.fill_fraction = 1.0f;
+		marker.icon_count = 1;
+		marker.icons[0].kind = _hud_marker_icon_halo2_territory;
+		marker.icons[0].primary_color = color;
+		marker.icons[0].secondary_color = color;
+		marker.icons[0].timer_fraction = 1.0f;
+		marker.icons[0].player_index = NONE;
+		marker.primary_color = color;
+		marker.secondary_color = color;
+		hud_markers_halo2_draw(&marker);
+	}
+	game_engine_halo2_draw_teammate_markers(player_index);
+}
+
+/* ---------- public code: the score display */
+
+#define TERRITORY_HALO2_PROGRESS_MAXIMUM 63.0f /* K k_zone_progress_maximum */
+
+/* K game_engine_build_score_display's Territories part (@retail 0x15f3a0,
+K s_score_zone_view over the territories' state): a bar for each
+territory with a marker. A held one shrinks, in the holder's team color
+(gray without a team), as the furthest player in it nears neutralizing it;
+a neutral one grows with the best capture in it (the lowest slot on a tie),
+in that player's team color, or stays clear */
+void game_engine_halo2_territories_score_zones(
+	struct game_engine_halo2_score_display *display)
+{
+	struct territory_halo2_state const *state = territory_halo2_state();
+	unsigned long present = 0;
+	long index, territory;
+
+	display->zone_count = 0;
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+		present |= 1UL << (short)index;
+	for (territory = 0; territory < (short)state->territory_count && display->zone_count < GAME_ENGINE_HALO2_HUD_ZONE_CAPACITY;
+		territory++)
+	{
+		long holder = state->holder_indices[territory];
+		unsigned char progress = 0;
+		long slot;
+
+		if ((short)state->marker_indices[territory] == NONE)
+			continue;
+		if (holder != NONE)
+		{
+			struct player_halo2 const *owner = player_halo2_get(holder);
+			real_rgb_color color = hud_marker_halo2_gray;
+
+			if (owner && game_engine_halo2_player_team(owner) != NONE)
+				player_halo2_team_color(game_engine_halo2_player_team(owner), &color);
+			for (slot = 0; slot < TERRITORY_HALO2_PLAYER_LIMIT; slot++)
+			{
+				struct territory_halo2_progress const *player = &state->player_progress[slot];
+
+				if (((unsigned short)present & (1 << slot)) && (signed char)player->current_territory == territory &&
+					progress <= player->hud_progress)
+				{
+					progress = player->hud_progress;
+				}
+			}
+			display->zone_colors[display->zone_count] = fog_halo2_pack_color3f(color.n);
+			display->zone_progress[display->zone_count] = 1.0f - (real)progress * (1.0f / TERRITORY_HALO2_PROGRESS_MAXIMUM);
+		}
+		else
+		{
+			long best = NONE;
+
+			for (slot = 0; slot < TERRITORY_HALO2_PLAYER_LIMIT; slot++)
+			{
+				struct territory_halo2_progress const *player = &state->player_progress[slot];
+
+				if (((unsigned short)present & (1 << slot)) && (signed char)player->current_territory == territory &&
+					player->hud_progress > progress)
+				{
+					best = slot;
+					progress = player->hud_progress;
+				}
+			}
+			if (best != NONE)
+			{
+				struct player_halo2 const *capturing = player_halo2_get_by_slot(best);
+				real_rgb_color color = hud_marker_halo2_gray;
+
+				if (capturing && game_engine_halo2_player_team(capturing) != NONE)
+					player_halo2_team_color(game_engine_halo2_player_team(capturing), &color);
+				display->zone_colors[display->zone_count] = fog_halo2_pack_color3f(color.n);
+				display->zone_progress[display->zone_count] = (real)progress * (1.0f / TERRITORY_HALO2_PROGRESS_MAXIMUM);
+			}
+			else
+			{
+				display->zone_colors[display->zone_count] = 0;
+				display->zone_progress[display->zone_count] = 0.0f;
+			}
+		}
+		display->zone_count++;
+	}
+}
+
+/* K game_engine_build_score_display's charge bar in Territories: the
+player's progress in the territory it's in, FALSE for none */
+boolean game_engine_halo2_territories_player_charge(
+	long player_index,
+	real *fraction)
+{
+	struct territory_halo2_progress const *progress =
+		&territory_halo2_state()->player_progress[(player_index & 0xFFFF) % TERRITORY_HALO2_PLAYER_LIMIT];
+
+	if (!progress->hud_progress || (signed char)progress->current_territory == NONE)
+		return FALSE;
+	*fraction = (real)progress->hud_progress * (1.0f / TERRITORY_HALO2_PROGRESS_MAXIMUM);
+	return TRUE;
+}
+
 struct game_engine_halo2_type const game_engine_halo2_territories = {
 	GAME_ENGINE_HALO2_TYPE_TERRITORIES,
 	territory_halo2_set_up_for_map,
@@ -843,6 +1015,8 @@ struct game_engine_halo2_type const game_engine_halo2_territories = {
 	territory_halo2_on_player_team_changed,
 	NULL,
 	territory_halo2_on_player_ready,
+	territory_halo2_draw_player_hud,
+	NULL,
 };
 
 #endif

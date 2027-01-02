@@ -317,6 +317,10 @@ path) for the native engine under the shell: the title switch, the
 program, one local player and the map started; FALSE, with
 main_halo2_error() saying why, if it can't. main_halo2_title_leave ends it */
 boolean main_halo2_local_game_start(char const *map_name);
+/* (ours, debug) TRUE while HALO_H2_ENGINE_MARKER_LOG lists a tick's markers */
+boolean main_halo2_debug_marker_log_active(void);
+/* (ours, debug) TRUE while a frame drawn after such a tick draws */
+boolean main_halo2_debug_marker_log_frame(void);
 
 #endif
 

@@ -382,6 +382,15 @@ void game_engine_halo2_log_score_changes(long tick, void (*print)(char const *fo
 /* K game_engine_build_score_display (@retail 0x15f3a0): the player's score
 bars, TRUE if the HUD can draw them */
 boolean game_engine_halo2_build_score_display(long player_index, struct game_engine_halo2_score_display *display);
+boolean game_engine_halo2_scores_changed(void);
+/* K game_engine_is_assault_bomb (@retail 0x162b10) and
+assault_bomb_get_arming_progress (@retail 0x162b70), in
+game_engine_ctf_halo2.c */
+boolean game_engine_halo2_is_assault_bomb(long object_index);
+real game_engine_halo2_assault_bomb_arming_progress(long object_index);
+/* the score display's Territories bars and charge (game_engine_territories_halo2.c) */
+void game_engine_halo2_territories_score_zones(struct game_engine_halo2_score_display *display);
+boolean game_engine_halo2_territories_player_charge(long player_index, real *fraction);
 /* K game_engine_score_to_text (@retail 0x159130) and
 game_engine_format_time (game_engine_round_clock.cpp @retail 0x161be0);
 capacity counts wide characters */
@@ -391,6 +400,21 @@ void game_engine_halo2_format_time(long seconds, unsigned short *text, long capa
 void game_engine_halo2_describe_score_display(long player_index, void (*print)(char const *format, ...));
 /* (ours, for the log) a player's spawn at the start */
 void game_engine_halo2_note_spawn(long player_index, short location_index);
+
+/* K game_engine_render_hud_for_player (@retail 0x15ea50): the game type's
+markers on the local user's HUD */
+void game_engine_halo2_render_hud_for_player(long local_user_index);
+/* K game_engine_render_world_for_player (@retail 0x1595d0): the game
+type's marks in the world for the view's local player (the rings) */
+void game_engine_halo2_render_world_for_player(void);
+/* K player_marker_set_activity (player_marker_activity.cpp @retail
+0x1628f0): an activity on the player's marker for half a second, or queued */
+void game_engine_halo2_player_marker_set_activity(long player_index, long activity);
+/* K g_multiplayer_match_state->players[slot]: the player's marker state
+(the HUD's player markers), NULL without a game type */
+struct game_engine_halo2_player_state const *game_engine_halo2_player_marker_state(long player_index);
+/* K game_engine_player_take_hit (@retail 0x15cbf0) */
+void game_engine_halo2_player_take_hit(long attacker_index, long victim_index, boolean nonhostile);
 
 #endif
 

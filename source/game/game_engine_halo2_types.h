@@ -111,6 +111,13 @@ struct game_engine_halo2_type
 	long (*get_kill_event)(long killer, long victim, boolean kill_uncredited);
 	/* NULL: nothing (K c_game_engine::on_player_ready), a player's machine ready */
 	void (*on_player_ready)(long player_index);
+	/* NULL: nothing (K c_game_engine::draw_player_hud): the game type's
+	markers on the local user's HUD (K game_engine_render_hud_for_player) */
+	void (*draw_player_hud)(long local_user_index);
+	/* NULL: nothing (K c_game_engine::draw_objective_markers): the game
+	type's marks in the world, the rings (K
+	game_engine_render_world_for_player) */
+	void (*draw_objective_markers)(long player_index);
 };
 
 /* ---------- prototypes/GAME_ENGINE_HALO2.C (the shared rules) */
@@ -177,6 +184,9 @@ boolean game_engine_halo2_item_is_below_kill_plane(long item_index);
 game_engine_delete_all_objectives (@retail 0x15e4d0) */
 void game_engine_halo2_unregister_objective(long object_index);
 void game_engine_halo2_delete_all_objectives(void);
+/* K player_weaken_camouflage (@retail 0x15fe70) */
+void game_engine_halo2_player_weaken_camouflage(long player_index);
+
 /* K player_find_unit_item_of_type (player_queries.cpp) */
 long game_engine_halo2_player_find_unit_item_of_type(long player_index, long objective_type);
 /* K weapon_get_special_kind: the weapon definition's objective type, 0
@@ -189,6 +199,34 @@ long game_engine_halo2_marker_find_matching(short marker_type, short team_design
 	long maximum_count, long *results);
 /* K g_scenario->marker_entries[marker_index], NULL out of range */
 struct scenario_marker_halo2 const *game_engine_halo2_marker_get(long marker_index);
+
+/* K c_kill_scoring_engine::draw_player_hud's loop (game_engine_teammate_markers.cpp
+@retail 0x24dc60), which King and Juggernaut write out the same: the
+markers of the other players the game type doesn't call enemies, for a
+viewer with a unit */
+void game_engine_halo2_draw_teammate_markers(long player_index);
+/* a hill's or bomb site's ring (game_engine_rings_halo2.c; K hill_ring_draw's arguments) */
+struct game_engine_ring_halo2
+{
+	long material_tag;
+	real_point3d position; /* where it sorts */
+	long count;
+	real_point2d vertices[32];
+	real_point3d center;
+	real radius;
+	real perimeter;
+	real_rgb_color color;
+	real height;
+};
+/* K multiplayer globals' constants, the ring material (NONE for none) */
+long game_engine_halo2_ring_material(void);
+/* K render_queue_add_surface's transparent item for the ring: FALSE if not queued */
+boolean game_engine_halo2_queue_ring(struct game_engine_ring_halo2 const *ring);
+void game_engine_halo2_rings_begin_frame(void);
+/* (ours, tests) the rings queued, the strips drawn and the passes that couldn't be */
+void game_engine_halo2_ring_statistics(long *queued, long *strips, long *passes_missing);
+/* the local user's player (K players_by_user), NONE for none */
+long game_engine_halo2_local_user_player(long local_user_index);
 
 /* ---------- the game types' rows (each in its own file) */
 

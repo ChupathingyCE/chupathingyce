@@ -33,6 +33,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "game/players_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "ai/ai_halo2.h"
@@ -482,9 +483,14 @@ void unit_damage_halo2_remember_attacker(
 	responsible->last_enemy_kill_time = now;
 }
 
+/* K k_real_epsilon */
+#define REAL_EPSILON_HALO2_DAMAGE 0.0001f
+
 /* K unit_on_damaged (@retail 0xca0b0), the parts that exist: the hit's
-reaction played, the attacker remembered, then a fatal hit's death. (K game_engine_player_take_hit, the
-players' damage matrix, comes with the game results) */
+reaction played, a hit between players reported (K
+game_engine_player_take_hit: the victim's marker shows the hit), the
+attacker remembered, then a fatal hit's death. (ours) Our report has no
+nonhostile flag yet: FALSE */
 void unit_damage_halo2_on_damaged(
 	long unit_index,
 	struct unit_damage_halo2_report const *report)
@@ -496,6 +502,13 @@ void unit_damage_halo2_on_damaged(
 	if (report->reaction_type > _unit_animation_halo2_reaction_none)
 		unit_damage_halo2_play_damage_reaction(unit_index, report->reaction_type, report->reaction_animation_index,
 			&report->direction);
+	/* K: a hit between players, before the credit */
+	{
+		long victim_player_index = unit_halo2_get(unit_index)->controlling_player;
+
+		if (report->owner.player_index != NONE && victim_player_index != NONE && total > REAL_EPSILON_HALO2_DAMAGE)
+			game_engine_halo2_player_take_hit(report->owner.player_index, victim_player_index, FALSE);
+	}
 	if (report->owner.player_index != NONE || report->owner.object_index != NONE)
 	{
 		unit_damage_halo2_remember_attacker(unit_index, total, report->damage_category, report->body_depleted,

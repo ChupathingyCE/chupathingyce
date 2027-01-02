@@ -12,10 +12,9 @@ game_engine_defaults.h; each function cites its original.
 
 The events (the opening, spawn, pickup, drop, return and every fifth
 interval), the carrier counters and the points-to-win announcement are
-here. What isn't here yet, each where Kirk has it: the holder's record (K
-game_results_record_objective_holder), the status message, the ball's HUD markers (draw_player_hud,
-marker_build_for_item) and the carrier's weakened camouflage
-(update_player: K player_weaken_camouflage needs the power-ups).
+here, with the holder's record, the ball's HUD markers and the carrier's
+weakened camouflage. What isn't here yet, where Kirk has it: the status
+message.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -38,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "units/units_halo2.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
+#include "../../port/common/halo2/ui/halo2_ui.h"
 #include "../../port/common/halo2/definitions/weapon_definitions_halo2.h"
 
 #include <stddef.h>
@@ -227,8 +227,7 @@ static void oddball_halo2_award_carrier_point(
 /* K oddball_update_ball (team_ball_scoring.cpp @retail 0x2bc990): a loose
 ball's time away from home, its return home; the carrier's point each
 second and every fifth second announced. (K's first position read,
-item_get_position_or_carrier_head, goes unused; the holder's record,
-game_results_record_objective_holder, comes with the results' record) */
+item_get_position_or_carrier_head, goes unused) */
 static void oddball_halo2_update_ball(
 	long ball_index)
 {
@@ -275,6 +274,9 @@ static void oddball_halo2_update_ball(
 			state->next_point_ticks[ball_index]--;
 			if (state->next_point_ticks[ball_index] <= 0)
 			{
+				/* K team_ball_scoring.cpp:258 */
+				game_results_halo2_record_objective_holder(entry->carrier_player_index, _game_results_halo2_objective_ball,
+					entry->slot);
 				oddball_halo2_award_carrier_point(entry->carrier_player_index);
 				state->next_point_ticks[ball_index] = (signed char)game_engine_halo2_ticks_per_second();
 				state->possession_intervals[ball_index]++;
@@ -480,6 +482,158 @@ static void oddball_halo2_describe_state(
 /* ---------- public code */
 
 /* K c_ball_possession_engine (g_game_engine_table[_match_engine_oddball]) */
+/* ---------- private code: the HUD (K game_engine_defaults.cpp) */
+
+#define ODDBALL_HALO2_MARKER_HEIGHT 0.1f /* K k_ball_marker_height */
+enum
+{
+	/* K e_ball_marker_mode */
+	_oddball_halo2_marker_loose_or_enemy = 0,
+	_oddball_halo2_marker_loose_only = 1,
+	_oddball_halo2_marker_teammates_only = 2,
+	_oddball_halo2_marker_hidden = 3
+};
+
+/* K marker_add_ball_icon (@retail 0x2bcf10): a ball's icon while there's room */
+static void oddball_halo2_marker_add_ball_icon(
+	struct hud_marker_halo2 *marker,
+	real_rgb_color const *color)
+{
+	struct hud_marker_icon_halo2 *icon;
+
+	if (marker->icon_count >= HUD_MARKER_HALO2_ICON_CAPACITY)
+		return;
+	marker->never_fades = TRUE;
+	icon = &marker->icons[marker->icon_count++];
+	icon->kind = _hud_marker_icon_halo2_ball;
+	icon->primary_color = *color;
+	icon->secondary_color = *color;
+	icon->timer_fraction = 0.0f;
+	icon->player_index = NONE;
+}
+
+/* K marker_build_for_item (@retail 0x2bcf90): over the item or its carrier's head */
+static void oddball_halo2_marker_build_for_item(
+	struct hud_marker_halo2 *marker,
+	real_rgb_color const *color,
+	long item_index)
+{
+	marker->never_fades = TRUE;
+	marker->has_border = FALSE;
+	marker->label_index = HUD_MARKER_HALO2_LABEL_INDEX;
+	item_halo2_get_position_or_carrier_head(item_index, &marker->position);
+	marker->base_height = ODDBALL_HALO2_MARKER_HEIGHT;
+	marker->maximum_lift = HUD_MARKER_HALO2_DEFAULT_MAXIMUM_LIFT;
+	marker->screen_height_offset = 0.0f;
+	marker->ignored_object_index = item_index;
+	marker->primary_color = *color;
+	marker->secondary_color = *color;
+	marker->alpha = 1.0f;
+	marker->fill_fraction = 1.0f;
+	marker->icon_count = 0;
+	oddball_halo2_marker_add_ball_icon(marker, color);
+}
+
+/* K ball_marker_color (@retail 0x2bc5c0): gray while no player carries it;
+the carrier's team color in team games, else the viewer's marker color */
+static void oddball_halo2_marker_color(
+	long ball_index,
+	real_rgb_color *color)
+{
+	struct game_engine_halo2_objective const *entry = game_engine_halo2_find_objective_entry((short)ball_index);
+
+	if (!entry)
+		return;
+	if (entry->carrier_player_index == NONE)
+		*color = hud_marker_halo2_gray;
+	else if (game_engine_halo2_is_team_variant())
+		player_halo2_team_color(game_engine_halo2_player_team(player_halo2_get(entry->carrier_player_index)), color);
+	else
+		hud_markers_halo2_local_color(color);
+}
+
+/* K c_ball_possession_engine::draw_player_hud (@retail 0x2bc6e0): the
+balls the marker setting picks (loose, or loose and enemy-held), and in
+team games the teammates', a carried ball as a second icon unless balls
+are hidden */
+static void oddball_halo2_draw_player_hud(
+	long local_user_index)
+{
+	long player_index = game_engine_halo2_local_user_player(local_user_index);
+	struct player_halo2 const *player = player_index != NONE ? player_halo2_get(player_index) : NULL;
+	long mode = game_engine_halo2_variant()->settings.ball.marker_mode;
+	long ball_index, count = oddball_halo2_ball_count(), index;
+	real_rgb_color color = hud_marker_halo2_gray;
+	struct hud_marker_halo2 marker;
+
+	/* (ours) K reads the viewer's record whatever it is */
+	if (!player)
+		return;
+	for (ball_index = 0; ball_index < count; ball_index++)
+	{
+		struct game_engine_halo2_objective const *entry = game_engine_halo2_find_objective_entry((short)ball_index);
+
+		oddball_halo2_marker_color(ball_index, &color);
+		if (!entry)
+			continue;
+		if (mode == _oddball_halo2_marker_loose_or_enemy)
+		{
+			if (entry->carrier_player_index != NONE && !game_engine_halo2_is_opposing_team(
+				game_engine_halo2_player_team(player_halo2_get(entry->carrier_player_index)), game_engine_halo2_player_team(player)))
+			{
+				continue;
+			}
+		}
+		else if (mode == _oddball_halo2_marker_loose_only)
+		{
+			if (entry->carrier_player_index != NONE)
+				continue;
+		}
+		else
+			continue;
+		oddball_halo2_marker_build_for_item(&marker, &color, entry->object_index);
+		hud_markers_halo2_draw(&marker);
+	}
+	if (!game_engine_halo2_is_team_variant() || player->unit_index == NONE)
+		return;
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		long ball;
+
+		if (index == player_index || game_engine_halo2_is_opposing_team(game_engine_halo2_player_team(player_halo2_get(index)),
+			game_engine_halo2_player_team(player)))
+		{
+			continue;
+		}
+		if (!hud_markers_halo2_build_player(index, &marker))
+			continue;
+		ball = game_engine_halo2_player_find_unit_item_of_type(index, _game_engine_halo2_weapon_objective_ball);
+		if (ball != NONE && mode != _oddball_halo2_marker_hidden)
+		{
+			oddball_halo2_marker_color(oddball_halo2_ball_index(ball), &color);
+			oddball_halo2_marker_add_ball_icon(&marker, &color);
+		}
+		hud_markers_halo2_draw(&marker);
+	}
+}
+
+/* K c_ball_possession_engine::update_player (team_ball_scoring.cpp
+@retail 0x2bc920): a ball carrier without the camouflage bonus keeps half
+camouflage at most; a distributed client leaves it to the host */
+static void oddball_halo2_update_player(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+
+	if (player && player->unit_index != NONE &&
+		game_engine_halo2_player_find_unit_item_of_type(player_index, _game_engine_halo2_weapon_objective_ball) != NONE &&
+		!game_engine_halo2_player_has_bonus(player_index, _game_engine_halo2_bonus_camouflage) &&
+		!game_engine_halo2_distributed_client())
+	{
+		game_engine_halo2_player_weaken_camouflage(player_index);
+	}
+}
+
 struct game_engine_halo2_type const game_engine_halo2_oddball =
 {
 	GAME_ENGINE_HALO2_TYPE_ODDBALL,
@@ -487,7 +641,7 @@ struct game_engine_halo2_type const game_engine_halo2_oddball =
 	NULL,
 	oddball_halo2_on_player_kill,
 	oddball_halo2_update,
-	NULL,
+	oddball_halo2_update_player,
 	NULL,
 	NULL,
 	oddball_halo2_get_player_speed_multiplier,
@@ -510,6 +664,8 @@ struct game_engine_halo2_type const game_engine_halo2_oddball =
 	NULL,
 	NULL,
 	oddball_halo2_on_player_ready,
+	oddball_halo2_draw_player_hud,
+	NULL,
 };
 
 #endif

@@ -40,6 +40,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "effects/effects_halo2.h"
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
+#include "game/game_engine_halo2.h"
+#include "../../port/common/halo2/ui/halo2_ui.h"
 #include "objects/objects_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "units/first_person_halo2.h"
@@ -731,6 +733,19 @@ static void weapon_halo2_barrel_take_shot(
 			barrel->shot_pulse = 1.0f;
 		if (barrel_definition->shot_output_setting > 0.0f)
 			barrel->shot_output = 1.0f;
+		/* K: in multiplayer, the shooter's marker shows the firing (a
+		distributed client ignores it) */
+		if (main_halo2_current_game() && main_halo2_current_game()->options.game_mode == _main_halo2_game_mode_multiplayer)
+		{
+			long controlling_unit_index = weapon_halo2_operating_unit(weapon_index);
+
+			if (controlling_unit_index != NONE && unit_halo2_get(controlling_unit_index)->controlling_player != NONE)
+			{
+				game_engine_halo2_player_marker_set_activity(unit_halo2_get(controlling_unit_index)->controlling_player,
+					_hud_marker_activity_halo2_firing);
+			}
+			weapon = weapon_halo2_get(weapon_index);
+		}
 		weapon->heat += barrel_definition->heat_per_shot;
 		if (!WEAPON_HALO2_TEST(weapon->item.item.flags, _item_halo2_held_by_player_bit) && weapon->heat > definition->overheat_threshold)
 			weapon->heat = definition->overheat_threshold;

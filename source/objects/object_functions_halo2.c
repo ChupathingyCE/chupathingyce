@@ -12,8 +12,7 @@ serves Xbox and MCC maps.
 Not here yet, each labeled where Kirk reads it: the vehicle's own values
 (K vehicle_query_function_value), the devices' (K device_export_function)
 and a machine's phantoms (K machine_query_function_value), the player
-emblem values (K object_query_emblem_function_value: the HUD's names), and
-the assault bomb's arming (K game_engine_is_assault_bomb). A name they
+emblem values (K object_query_emblem_function_value: the HUD's names). A name they
 answer in Kirk falls through here to the definition's functions.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
@@ -42,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/projectiles_halo2.h"
 #include "devices/devices_halo2.h"
 #include "hs/hs_runtime_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <math.h>
@@ -762,14 +762,28 @@ static boolean weapon_halo2_query_function_value(
 	case _halo2_unit_function_barrel_cycle:
 		result = (real)weapon->barrel_cycle * (1.0f / WEAPON_HALO2_BYTE_SCALE);
 		break;
-	/* (K: in multiplayer, an objective that is the assault bomb
-	(game_engine_is_assault_bomb, assault_bomb_get_arming_progress); the
-	assault game isn't here, so no weapon is its bomb and these stay 0) */
+	/* K: in multiplayer, an objective that is the assault bomb
+	(game_engine_is_assault_bomb, assault_bomb_get_arming_progress): three
+	indicators and the arming fraction */
 	case _halo2_weapon_function_bomb_armed:
 	case _halo2_weapon_function_bomb_arming:
 	case _halo2_weapon_function_bomb_unarmed:
 	case _halo2_weapon_function_bomb_arming_progress:
 		result = 0.0f;
+		if (main_halo2_current_game() && main_halo2_current_game()->options.game_mode == _main_halo2_game_mode_multiplayer &&
+			weapon->objective_index != NONE && game_engine_halo2_is_assault_bomb(weapon_index))
+		{
+			real progress = game_engine_halo2_assault_bomb_arming_progress(weapon_index);
+
+			if (kirk_name == _halo2_weapon_function_bomb_arming_progress)
+				result = progress;
+			else if (kirk_name == _halo2_weapon_function_bomb_unarmed)
+				result = progress == 0.0f ? 1.0f : 0.0f;
+			else if (kirk_name == _halo2_weapon_function_bomb_arming)
+				result = progress > 0.0f && progress < 1.0f ? 1.0f : 0.0f;
+			else
+				result = progress == 1.0f ? 1.0f : 0.0f;
+		}
 		break;
 	/* this barrel's level through the tick after the last shot */
 	case _halo2_weapon_function_recent_fire_0:

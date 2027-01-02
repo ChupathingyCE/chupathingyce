@@ -356,6 +356,7 @@ struct main_halo2_game_options;
 
 /* the game state's players (rows 19 and 20), or NULL */
 struct player_halo2 *player_halo2_get(long player_index);
+struct player_halo2 *player_halo2_get_by_slot(long slot);
 /* the player after player_index (NONE: the first), or NONE */
 long players_halo2_next_index(long player_index);
 struct players_halo2_globals *players_halo2_globals(void);

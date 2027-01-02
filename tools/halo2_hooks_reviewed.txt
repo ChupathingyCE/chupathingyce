@@ -294,6 +294,7 @@ source/game/game_engine_oddball.c 964e2dab1bac3557
 source/game/game_engine_oddball.c a1b6451da6ac5a37
 source/game/game_engine_oddball.c cdef2eb06e302aa0
 source/game/game_engine_oddball_halo2.c f1dee2d9e1acbff7
+source/game/game_engine_rings_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_slayer.c 19b71bad958898e1
 source/game/game_engine_slayer.c 34d9cde2acfbb0c0
 source/game/game_engine_slayer.c 40070d2f83cec1b7

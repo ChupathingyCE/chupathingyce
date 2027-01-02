@@ -211,6 +211,17 @@ struct player_halo2 *player_halo2_get(
 	return (struct player_halo2 *)data_halo2_datum_get(players, player_index);
 }
 
+/* a slot's record (K datum_get_absolute with the salt's check), NULL if free */
+struct player_halo2 *player_halo2_get_by_slot(
+	long slot)
+{
+	struct data_halo2_array *players = players_halo2_array();
+
+	if (!players || !players->valid || slot < 0 || slot >= players->high_water_index)
+		return NULL;
+	return (struct player_halo2 *)data_halo2_datum_get_absolute(players, slot);
+}
+
 long players_halo2_next_index(
 	long player_index)
 {
