@@ -872,10 +872,13 @@ void vehicle_halo2_describe_riders(
 		{
 			linked = linked || sibling == index;
 		}
-		print("halo2 engine: %s: seat: unit %08lx in vehicle %08lx seat %d (driver %08lx, gunner %08lx), %s, player %08lx",
+		print("halo2 engine: %s: seat: unit %08lx in vehicle %08lx seat %d (driver %08lx, gunner %08lx), %s, player %08lx, "
+			"power %.6f %.6f",
 			when, (unsigned long)index, (unsigned long)unit->object.parent_index, unit->parent_seat_index,
 			(unsigned long)(parent ? parent->driver_index : NONE), (unsigned long)(parent ? parent->gunner_index : NONE),
-			linked ? "linked" : "unlinked", (unsigned long)unit->controlling_player);
+			linked ? "linked" : "unlinked", (unsigned long)unit->controlling_player,
+			parent ? (double)parent->seat_power[_unit_halo2_driver_power] : 0.0,
+			parent ? (double)parent->seat_power[_unit_halo2_gunner_power] : 0.0);
 	}
 }
 

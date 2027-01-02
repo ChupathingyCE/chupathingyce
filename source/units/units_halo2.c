@@ -26,7 +26,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "units/units_halo2.h"
-#include "game/game_engine_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_markers_halo2.h"
@@ -930,21 +929,31 @@ static void unit_halo2_update_ride_acceleration(
 		unit->local_ride_acceleration.k * sample_weight;
 }
 
+HALO2_CHECK_SIZE(struct unit_powered_seat_halo2, 0x8);
+
 /* K unit_update_seats (unit_object_type.cpp @retail 0xc5eb0), the ride's
 part: the acceleration for a unit that updates its controls, then a ride
 rough enough to unseat the rider asks for its immediate exit (K
 unit_request_by_type(_unit_request_vehicle_exit_immediate); a distributed
-client leaves that to the host: the simulation here is the host's). (The
-network seat and the powered seats come with the vehicles: they are why K
-returns TRUE) */
+client leaves that to the host: the simulation here is the host's), and
+the powered seats: each of the definition's seat powers rises to 1 over its
+transition time while its seat is powered and falls to 0 otherwise or once
+the body is gone, and a power still moving keeps the unit awake (K returns
+TRUE). (K unit_follow_network_seat is a distributed client's: ours has none
+yet) */
 static boolean unit_halo2_update_seats(
 	long unit_index)
 {
 	struct unit_halo2 *unit = unit_halo2_get(unit_index);
 	struct unit_definition_halo2 const *definition = unit_halo2_definition(unit);
+	boolean result = FALSE;
 
 	if (definition && !((definition->unit.flags >> _unit_definition_halo2_skip_control_update_bit) & 1))
 	{
+		struct main_halo2_game_time const *time = main_halo2_game_time();
+		real const ticks_per_second = time ? (real)time->ticks_per_second : 30.0f;
+		long i;
+
 		unit_halo2_update_ride_acceleration(unit_index);
 		unit = unit_halo2_get(unit_index);
 		if (((unit->state_flags >> _unit_halo2_ride_unseats_rider_bit) & 1) && unit->object.parent_index != NONE &&
@@ -952,9 +961,46 @@ static boolean unit_halo2_update_seats(
 		{
 			unit->state_flags &= ~(1UL << _unit_halo2_ride_unseats_rider_bit);
 			unit_halo2_request_vehicle_exit_immediate(unit_index);
+			unit = unit_halo2_get(unit_index);
+		}
+		for (i = 0; i < definition->unit.powered_seats.count && i < UNIT_HALO2_POWERED_SEAT_COUNT; i++)
+		{
+			struct unit_powered_seat_halo2 const *power =
+				TAG_BLOCK_HALO2_GET(&definition->unit.powered_seats, i, struct unit_powered_seat_halo2);
+			boolean active = FALSE;
+
+			/* the gunner's seat needs someone other than the driver */
+			if (i == _unit_halo2_driver_power)
+				active = unit->driver_index != NONE || ((unit->state_flags >> _unit_halo2_controlled_bit) & 1);
+			else if (i == _unit_halo2_gunner_power)
+				active = unit->gunner_index != NONE && unit->gunner_index != unit->driver_index;
+			/* a destroyed vehicle loses power even with riders aboard */
+			if (!((unit->object.vitality_flags >> _object_halo2_body_depleted_bit) & 1) && active)
+			{
+				if (unit->seat_power[i] != 1.0f)
+				{
+					if (power->transition_seconds > 0.0f)
+						unit->seat_power[i] += 1.0f / (ticks_per_second * power->transition_seconds);
+					else
+						unit->seat_power[i] = 1.0f;
+					if (unit->seat_power[i] > 1.0f)
+						unit->seat_power[i] = 1.0f;
+					result = TRUE;
+				}
+			}
+			else if (unit->seat_power[i] != 0.0f)
+			{
+				if (power->transition_seconds > 0.0f)
+					unit->seat_power[i] -= 1.0f / (ticks_per_second * power->transition_seconds);
+				else
+					unit->seat_power[i] = 0.0f;
+				if (0.0f > unit->seat_power[i])
+					unit->seat_power[i] = 0.0f;
+				result = TRUE;
+			}
 		}
 	}
-	return FALSE;
+	return result;
 }
 
 /* K unit_reset_ride_acceleration (unit_object_type.cpp @retail 0xd1000) */
@@ -1279,8 +1325,8 @@ static void unit_halo2_restrict_player_pickup_options(
 
 /* K unit_get_weapon_pickup_options (@retail 0xcd7b0), the parts that
 exist. (K unit_can_ready_weapon asks the animations, which every weapon
-passes until they come; the charging triggers and battery come with
-their systems) */
+passes until they come; the charging triggers, battery and objectives come
+with their systems) */
 boolean unit_halo2_get_weapon_pickup_options(
 	long unit_index,
 	long weapon_index,
@@ -1433,12 +1479,7 @@ boolean unit_halo2_get_weapon_pickup_options(
 	for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
 	{
 		if (options[hand] || options[hand + UNIT_HALO2_HAND_COUNT])
-		{
-			/* a player's pickup: the game type's say (K can_pick_up_objective) */
-			if (unit->controlling_player != NONE && game_engine_halo2_is_active())
-				return game_engine_halo2_can_pick_up_objective(unit->controlling_player, weapon_index);
 			return TRUE;
-		}
 	}
 	return FALSE;
 }

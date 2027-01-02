@@ -38,6 +38,24 @@ enum
 	UNIT_HALO2_AIM_TARGET_SIZE = 0x24,
 };
 
+/* K unit_object_type.cpp: the seat powers, the driver's then the gunner's
+(the unit functions driver_power and gunner_power read them) */
+enum
+{
+	_unit_halo2_driver_power = 0,
+	_unit_halo2_gunner_power = 1,
+	UNIT_HALO2_POWERED_SEAT_COUNT = 2,
+};
+
+/* K unit_object_type.cpp s_powered_seat: an element of the unit
+definition's powered seats, the time its seat's power takes to rise or
+fall */
+struct unit_powered_seat_halo2
+{
+	real transition_seconds;
+	unsigned char unknown04[4];
+};
+
 /* K unit_record.h state_flags */
 enum
 {
@@ -209,7 +227,7 @@ struct unit_halo2
 	signed char seat_impulse_ticks;
 	unsigned char unknown259;
 	short last_squad_index;
-	real seat_power[2];
+	real seat_power[UNIT_HALO2_POWERED_SEAT_COUNT];
 	real flashlight_brightness;
 	real flashlight_grace_time;
 	real zoom_transition;
