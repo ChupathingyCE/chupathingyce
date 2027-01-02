@@ -71,14 +71,22 @@ TRACE_LOG = re.compile(r"halo2 ai: trace (\d+) lines, hash ([0-9a-f]{8})")
 LINE = re.compile(r"(\d+) actor (\d+) squad (\d+) team (-?\d+) behavior (-?\d+)/(-?\d+)/(-?\d+) target (-?\d+) (-?\d+) "
                   r"alert (\d+) fire (\d+) at (\S+) (\S+) (\S+) weapon (-?\d+) rounds (-?\d+) (-?\d+) "
                   r"vitality (\S+) (\S+) goal (\d+) claim (-?\d+) (-?\d+) route (\d+) to (\S+) (\S+) (\S+) "
-                  r"kind (-?\d+) look (\S+) (\S+) (\S+) facing (\S+) (\S+)")
+                  r"kind (-?\d+) look (\S+) (\S+) (\S+) facing (\S+) (\S+) threat (-?\d+) search (-?\d+) (-?\d+) "
+                  r"level3 (-?\d+)")
 PROJECTILE = re.compile(r"(\d+) projectile (\d+) at (\S+) (\S+) (\S+) velocity (\S+) (\S+) (\S+)")
 SHOTS = re.compile(r"(\d+) projectiles shots (\d+) hits (\d+) (\d+)")
 END = re.compile(r"end (\d+) lines hash ([0-9a-f]{8})")
 # K ai_behavior ids: _behavior_top, combat, ranged_attack, default, hold_position
 TOP, COMBAT, RANGED, DEFAULT, HOLD = 1, 0xE, 0xF, 0x68, 0x5
+# K _behavior_cover_group, _take_cover and _at_rest
+COVER_GROUP, TAKE_COVER, AT_REST = 0x2A, 0x2B, 0x2
 # K k_actor_combat_alertness
 COMBAT_ALERT = 7
+# K _behavior_target_search and _track_target, the remembered prop state
+# (props.h), K e_prop_threat_level, K _goal_point and _goal_prop
+TARGET_SEARCH, TRACK_TARGET, REMEMBERED = 0x22, 0x24, 3
+THREAT_SEARCH_COMPLETE, THREAT_RECENTLY_SEEN, THREAT_PERCEIVED = 2, 5, 6
+POINT_GOAL, PROP_GOAL = 2, 7
 MCC = os.environ.get("HALO_H2_MCC_MAPS")
 SPACESTATION = "d:\\maps_halo2_mcc\\01b_spacestation.map"
 # the player's team and the humans allied (the level's scripts do it after
@@ -87,6 +95,12 @@ SPACESTATION = "d:\\maps_halo2_mcc\\01b_spacestation.map"
 FIGHT = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt,atr2_cov_fbalcony_elt"
 # the floor alone: the walls hide them from each other
 FLOOR = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt"
+REPLANS = re.compile(r"halo2 ai: (\d+) incomplete routes, (\d+) replanned \((\d+) reached their last step first\), (\d+) failed; "
+                     r"replanned ways: (\d+) arrived, (\d+) new goals, (\d+) actors gone; before a replan: (\d+) new goals, "
+                     r"(\d+) actors gone; (\d+) open")
+COVER = re.compile(r"halo2 ai: (\d+) cover edge checks, (\d+) cover edges; cover triggers: (\d+) pressure, (\d+) outmatched, "
+                   r"(\d+) unreachable, (\d+) proximity; (\d+) cover groups, (\d+) takes of cover, (\d+) cover searches, "
+                   r"(\d+) cover positions, (\d+) reached, (\d+) left, (\d+) exposed, (\d+) moves refused")
 POSITIONS = re.compile(r"halo2 ai: (\d+) firing-position searches, (\d+) claims, (\d+) paths planned \((\d+) failed\)")
 PATHS = re.compile(r"halo2 ai: (\d+) sectors, (\d+) path bindings, (\d+) path searches \((\d+) found, (\d+) nodes\), "
                    r"(\d+) routes \((\d+) steps, (\d+) incomplete\)")
@@ -191,16 +205,54 @@ def test_spacestation_fight(tmp_path):
     # position takes over, walking to a squad-area position (K
     # actor_behavior_hold_position_move @retail 0x1b1f70); a target seen
     # again (high priority, K actor_behavior_ranged_attack_priority @retail
-    # 0x1aef40) interrupts hold position with a new ranged attack. So both
-    # sides still fight after thirteen seconds. (Not at the last tick: by
-    # then every target is remembered, not perceived, and the children
-    # that look for a remembered target, K joint_search and target_search
-    # @retail 0x1b5a20, need the props' tracking views, which we don't
-    # have yet; hold position's control lowers the weapon, K @retail
-    # 0x1b21f0)
-    fighting = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == RANGED]
-    assert fighting and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in fighting)
-    assert {int(row[3]) for row in fighting if int(row[0]) >= 400} == {2, 3}
+    # 0x1aef40) interrupts hold position with a new ranged attack. A target
+    # lost from sight is remembered in the actor's tracking view (K
+    # actor_remember_prop @retail 0x25c860) at its last known position, and
+    # the target search (K @retail 0x1b5a20) sends its tracker there (K
+    # actor_behavior_track_target_move @retail 0x1b2770). Pressure sends
+    # actors into cover (K actor_behavior_cover_pressure_trigger @retail
+    # 0x1b7210, the cover group @retail 0x1b7650, taking cover @retail
+    # 0x1ac430 and 0x1acda0, out when the time is over and the shields are
+    # back, @retail 0x1acfd0), so the old check that both teams were in a
+    # ranged attack at the last tick, from before the cover, is now: both
+    # teams still engaged at the last tick (combat or the cover group, at
+    # combat alert, with a target), and each team in a ranged attack or
+    # entering cover in the last 300 ticks (the window is ours)
+    final_tick = int(rows[-1][0])
+    last = [row for row in rows if int(row[0]) == final_tick]
+    engaged = [row for row in last if int(row[5]) in (COMBAT, COVER_GROUP)]
+    assert engaged and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in engaged)
+    assert {int(row[3]) for row in engaged} == {2, 3}
+    late = {}
+    previous = {}
+    for row in rows:
+        actor_key = int(row[1])
+        if int(row[5]) == COMBAT and int(row[6]) == RANGED:
+            late[int(row[3])] = int(row[0])
+        elif int(row[5]) == COVER_GROUP and previous.get(actor_key) != COVER_GROUP:
+            late[int(row[3])] = max(late.get(int(row[3]), -1), int(row[0]))
+        previous[actor_key] = int(row[5])
+    print(f"fight: last ranged attack or entry into cover by team {late}, engaged at tick {final_tick}: "
+          f"{sorted((int(row[1]), int(row[5]), int(row[6])) for row in engaged)}")
+    assert set(late) == {2, 3} and all(tick >= final_tick - 300 for tick in late.values())
+    fighting = [row for row in last if int(row[5]) == COMBAT and int(row[6]) == RANGED]
+    # the marines took cover and came out again
+    marines_covered = {int(row[1]) for row in rows if int(row[3]) == 2 and int(row[5]) == COVER_GROUP and
+                       int(row[6]) == TAKE_COVER}
+    assert marines_covered and any(int(row[1]) in marines_covered and int(row[5]) == COMBAT and
+                                   int(row[0]) > min(int(r[0]) for r in rows if int(r[1]) == int(row[1]) and
+                                                     int(r[5]) == COVER_GROUP) for row in rows)
+    groups, reached = (lambda c: (int(c[6]), int(c[10])))(COVER.search(output).groups())
+    assert groups > 0 and reached > 0
+    # a perceived target's threat is rated from its range and facing (K
+    # prop_update_threat_level @retail 0x267180: perceived and above), a
+    # remembered one's below (remembered, position checked, search over)
+    assert all(int(row[32]) >= THREAT_PERCEIVED for row in fighting)
+    searching = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == TARGET_SEARCH]
+    assert searching and all(int(row[8]) >= REMEMBERED for row in searching)
+    assert all(THREAT_SEARCH_COMPLETE <= int(row[32]) <= THREAT_RECENTLY_SEEN for row in searching)
+    tracking = [row for row in searching if int(row[35]) == TRACK_TARGET and int(row[33]) == 0]
+    assert tracking and {int(row[19]) for row in tracking} & {POINT_GOAL, PROP_GOAL}
     holding = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == HOLD]
     assert holding and any(row[20] != "-1" for row in holding)
     behaviors = {}
@@ -310,6 +362,14 @@ def test_spacestation_firing_positions(tmp_path):
 
 
 def test_spacestation_paths(tmp_path):
+    """01b FIGHT's routes. A route longer than the actor's steps or 20 units
+    is cut there and marked incomplete (K path_smooth_steps @retail
+    0x2c2060); the actor plans it again on the way, before its last step
+    (K actor_path_advance @retail 0x1f3100 sets the incomplete route status
+    only when the last step comes first). This replaces the old check that
+    no route was incomplete, which predates the tracking views: it held only
+    while no actor walked to a remembered target's last known position
+    across the atrium."""
     # the firing positions are ranked by the length of the way there: one
     # search over the level's sectors from the actor (K
     # firing_position_select_best_candidate, path_estimate_distance), which
@@ -329,7 +389,62 @@ def test_spacestation_paths(tmp_path):
     assert searches <= runs <= searches + planned and found == runs and nodes > 8 * runs
     # every route found, the way round corners in more than one step
     assert planned > 0 and failed == 0 and routes == planned
-    assert steps > routes and incomplete == 0
+    assert steps > routes
+    (incomplete_again, replanned, last_step_first, replan_failed, arrived, new_goals, gone, pending_new_goals,
+     pending_gone, still_open) = map(int, REPLANS.search(output).groups())
+    print(f"routes: {incomplete} incomplete, {replanned} replanned, {replan_failed} failed; replanned ways "
+          f"{arrived} arrived, {new_goals} new goals, {gone} actors gone; before a replan {pending_new_goals} "
+          f"new goals, {pending_gone} actors gone; {still_open} still going at the last tick")
+    assert incomplete_again == incomplete and replanned > 0
+    # every incomplete route is planned again before the actor reaches its
+    # last step, and none fails
+    assert last_step_first == 0 and replan_failed == 0
+    # each way ends in arrival or a new goal (K actor_set_goal's reset):
+    # one incomplete route starts each way, each replan continues one; at
+    # the last tick at most one way per actor is still being walked
+    ways = arrived + new_goals + gone + pending_new_goals + pending_gone + still_open
+    assert ways > 0 and gone == pending_gone == 0 and still_open <= 6
+    assert arrived + new_goals + pending_new_goals >= ways - still_open
+
+
+def test_spacestation_cover(tmp_path):
+    """01b FIGHT's cover. Pressure, the target's threat felt through the
+    globals' AI settings and smoothed (K actor_update_threat_and_friendly_fire
+    @retail 0x267c50), rolls the combat trigger (K
+    actor_behavior_cover_pressure_trigger @retail 0x1b7210); the cover group
+    takes combat's place (K actor_behavior_cover_group_start @retail
+    0x1b7650) and takes cover (K actor_behavior_cover_start @retail 0x1ac430)
+    at a position from the cover search (K actor_find_and_enter_cover
+    @retail 0x1acb50), crouched there (K actor_behavior_cover_face_and_take
+    @retail 0x1ad130) until the time is out and the shields are back (K
+    actor_behavior_cover_tick @retail 0x1acfd0); with no child left the
+    group rests and ends (K actor_behavior_cover_group_choose @retail
+    0x1b76d0, _evaluate @retail 0x1b75b0) and combat comes back."""
+    output, lines = run(tmp_path / "a", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    assert lines_again == lines
+    (checks, edges, pressure, outmatched, unreachable, proximity, groups, takes, searches, positions, reached, left,
+     exposed, refused) = map(int, COVER.search(output).groups())
+    print(f"cover: {checks} edge checks, {edges} edges, {pressure} pressure triggers, {groups} groups, {searches} "
+          f"searches, {positions} positions, {reached} reached, {left} left, {exposed} exposed")
+    # the firing positions marked for cover are traced toward the target (K
+    # firing_position_score_cover_edges @retail 0x25e430)
+    assert checks > 0 and edges <= checks
+    # each group comes from a trigger and takes cover once; every search
+    # claims a position; cover is reached, and left or exposed
+    assert groups == pressure + outmatched + unreachable + proximity and pressure > 0
+    assert takes == groups and searches >= takes and positions == searches and refused == 0
+    assert 0 < reached <= searches and left > 0 and exposed >= 0
+    rows, _, _ = check_trace(output, lines, 600)
+    covering = [row for row in rows if int(row[5]) == COVER_GROUP and int(row[6]) == TAKE_COVER]
+    resting = [row for row in rows if int(row[5]) == COVER_GROUP and int(row[6]) == AT_REST]
+    assert covering and resting
+    # a target in cover, and combat again after the group (the cooldown's
+    # timer is then set, K actor_behavior_cover_stop @retail 0x1ad400)
+    assert all(int(row[7]) != -1 and int(row[9]) == COMBAT_ALERT for row in covering)
+    after = {int(row[1]) for row in rows if int(row[5]) == COMBAT and
+             any(int(r[1]) == int(row[1]) and int(r[0]) < int(row[0]) for r in resting)}
+    assert after
 
 
 def test_tutorial_paths(tmp_path):

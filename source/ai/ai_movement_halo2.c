@@ -66,6 +66,8 @@ enum
 	/* K s_structure_bsp: the pathfinding block */
 };
 
+/* K actor_movement_goals.cpp k_goal_point_tolerance */
+#define AI_MOVEMENT_HALO2_GOAL_POINT_TOLERANCE 0.1f
 /* K actor_lifecycle.cpp */
 #define AI_MOVEMENT_HALO2_ARRIVAL_RADIUS 0.3f
 #define AI_MOVEMENT_HALO2_VEHICLE_ARRIVAL_RADIUS 0.5f
@@ -209,6 +211,73 @@ static boolean ai_movement_halo2_has_reached_destination(long actor_index, real 
 	return FALSE;
 }
 
+/* (ours) for the log and the tests: each actor's incomplete route waiting
+for its replan, and a replanned way waiting for its end */
+static unsigned char ai_movement_halo2_route_pending[AI_HALO2_MAXIMUM_ACTORS];
+static unsigned char ai_movement_halo2_route_replanned[AI_HALO2_MAXIMUM_ACTORS];
+
+static long ai_movement_halo2_route_slot(long actor_index)
+{
+	return (actor_index & 0xFFFF) % AI_HALO2_MAXIMUM_ACTORS;
+}
+
+/* (ours) an incomplete way given up for a new goal, or its actor gone */
+static void ai_movement_halo2_close_route(long actor_index, boolean actor_gone)
+{
+	long slot = ai_movement_halo2_route_slot(actor_index);
+	struct ai_halo2_statistics *counts = ai_halo2_statistics();
+
+	if (!ai_movement_halo2_route_pending[slot] && !ai_movement_halo2_route_replanned[slot])
+		return;
+	if (ai_movement_halo2_route_pending[slot])
+	{
+		if (actor_gone)
+			counts->routes_pending_actor_gone++;
+		else
+			counts->routes_pending_new_goal++;
+	}
+	else if (actor_gone)
+		counts->routes_replanned_actor_gone++;
+	else
+		counts->routes_replanned_new_goal++;
+	ai_movement_halo2_route_pending[slot] = FALSE;
+	ai_movement_halo2_route_replanned[slot] = FALSE;
+}
+
+void ai_movement_halo2_note_route(
+	long actor_index,
+	boolean complete)
+{
+	long slot = ai_movement_halo2_route_slot(actor_index);
+
+	if (ai_movement_halo2_route_pending[slot])
+	{
+		ai_halo2_statistics()->routes_replanned++;
+		ai_movement_halo2_route_pending[slot] = FALSE;
+		ai_movement_halo2_route_replanned[slot] = TRUE;
+	}
+	if (!complete)
+		ai_movement_halo2_route_pending[slot] = TRUE;
+}
+
+void ai_movement_halo2_forget_routes(
+	long actor_index)
+{
+	ai_movement_halo2_close_route(actor_index, TRUE);
+}
+
+void ai_movement_halo2_count_open_routes(
+	void)
+{
+	long slot;
+
+	for (slot = 0; slot < AI_HALO2_MAXIMUM_ACTORS; slot++)
+	{
+		if (ai_movement_halo2_route_pending[slot] || ai_movement_halo2_route_replanned[slot])
+			ai_halo2_statistics()->routes_open++;
+	}
+}
+
 /* K actor_record_path_failure (actor_path_planning.cpp @retail 0x1f8750) */
 static void ai_movement_halo2_record_path_failure(struct actor_halo2 *actor)
 {
@@ -225,6 +294,15 @@ static void ai_movement_halo2_on_path_arrival(long actor_index)
 
 	actor->has_valid_path = TRUE;
 	actor->route_status = _actor_halo2_route_arrived;
+	{
+		long slot = ai_movement_halo2_route_slot(actor_index);
+
+		if (ai_movement_halo2_route_replanned[slot] && !ai_movement_halo2_route_pending[slot])
+		{
+			ai_halo2_statistics()->routes_replanned_arrived++;
+			ai_movement_halo2_route_replanned[slot] = FALSE;
+		}
+	}
 	if (!actor->reached_firing_position_flag)
 	{
 		short goal = actor->goal_type;
@@ -312,6 +390,26 @@ static boolean ai_movement_halo2_plan_path(long actor_index, struct ai_path_halo
 			actor->destination_radius = 0.0f;
 			if (actor->goal_type == _actor_halo2_goal_direct_firing_position)
 				use_flight_route = TRUE;
+			break;
+		}
+		case _actor_halo2_goal_prop:
+		{
+			/* K: a prop is an object or swarm the actor knows about; the
+			sector route goes to its known ground point */
+			long prop_ref_index;
+			struct ai_observation_halo2 *state;
+
+			memcpy(&prop_ref_index, &actor->goal_target, sizeof(prop_ref_index));
+			ai_path_halo2_prop_update_location(prop_ref_index);
+			state = ai_actors_halo2_observe(prop_ref_index);
+			if (!state)
+			{
+				resolved = FALSE;
+				break;
+			}
+			actor->destination = state->path_position;
+			actor->destination_sector_index = state->sector_index;
+			actor->destination_radius = actor->prop_radius;
 			break;
 		}
 		default:
@@ -405,7 +503,10 @@ static boolean ai_movement_halo2_path_advance(long actor_index)
 	if (actor->is_path_complete)
 		ai_movement_halo2_on_path_arrival(actor_index);
 	else
+	{
 		actor->route_status = _actor_halo2_route_incomplete;
+		ai_halo2_statistics()->routes_end_before_replan++;
+	}
 	actor->moving_flag = FALSE;
 	return FALSE;
 }
@@ -662,6 +763,128 @@ boolean ai_movement_halo2_set_firing_position_goal(
 	return ai_movement_halo2_plan_path(actor_index, search);
 }
 
+/* K path_point_distance_squared (path_point_positions.cpp): between two
+path points, in the first one's frame */
+static real ai_movement_halo2_path_point_distance_squared(
+	struct path_node_position_halo2 const *first,
+	struct path_node_position_halo2 const *second)
+{
+	real_vector3d delta;
+
+	ai_path_halo2_points_vector(first, second, &delta);
+	return ai_movement_halo2_dot(&delta, &delta);
+}
+
+/* K actor_set_point_goal (actor_movement_goals.cpp @retail 0x1f4460): a
+ground actor needs the point's sector; the same point (within 0.1 in the
+same sector) keeps the old goal */
+boolean ai_movement_halo2_set_point_goal(
+	long actor_index,
+	struct path_node_position_halo2 const *point,
+	long sector_index,
+	long target_object_index,
+	boolean can_pass_through)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_reference_halo2 none;
+
+	if (!actor)
+		return FALSE;
+	if (!actor->flying && sector_index == NONE)
+	{
+		ai_movement_halo2_reset_goal(actor_index);
+		return FALSE;
+	}
+	none.entry_index = NONE;
+	none.block_or_type = NONE;
+	ai_firing_positions_halo2_claim(actor_index, none);
+	if (actor->goal_type == _actor_halo2_goal_point && actor->goal_sector_index == sector_index &&
+		!(ai_movement_halo2_path_point_distance_squared(point, &actor->goal_target) >
+			AI_MOVEMENT_HALO2_GOAL_POINT_TOLERANCE * AI_MOVEMENT_HALO2_GOAL_POINT_TOLERANCE))
+	{
+		if (actor->can_update_path && !actor->has_attempted_path_search)
+			return ai_movement_halo2_plan_path(actor_index, NULL);
+		return TRUE;
+	}
+	ai_movement_halo2_reset_goal(actor_index);
+	ai_movement_halo2_clear_goal_record(actor);
+	actor->goal_type = _actor_halo2_goal_point;
+	actor->can_pass_through = can_pass_through;
+	actor->goal_target = *point;
+	actor->goal_sector_index = sector_index;
+	actor->target_object_index = target_object_index;
+	/* (the flight's steering reset comes with flight) */
+	return ai_movement_halo2_plan_path(actor_index, NULL);
+}
+
+/* K actor_set_prop_goal (actor_movement_goals.cpp @retail 0x1f4810): the
+prop's known ground point, the goal rebuilt when the prop is farther than
+the radius from where the route leads; a tracked prop is marked
+unreachable on failure (K prop_mark_unreachable @retail 0x265c30, its
+score waiting with the scores). (Flyers measure to the torso: flight comes
+later) */
+boolean ai_movement_halo2_set_prop_goal(
+	long actor_index,
+	long prop_ref_index,
+	real goal_radius,
+	boolean can_pass_through)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_prop_reference_halo2 *node = ai_prop_reference_halo2_get(prop_ref_index);
+	struct ai_reference_halo2 none;
+	struct ai_prop_view_halo2 *view;
+	boolean reset = FALSE, result;
+	long goal_prop_ref_index;
+
+	if (!actor || !node)
+		return FALSE;
+	none.entry_index = NONE;
+	none.block_or_type = NONE;
+	ai_firing_positions_halo2_claim(actor_index, none);
+	actor->can_pass_through = can_pass_through;
+	/* K goal_prop_ref_index shares goal_target's first bytes */
+	memcpy(&goal_prop_ref_index, &actor->goal_target, sizeof(goal_prop_ref_index));
+	if (actor->goal_type == _actor_halo2_goal_prop && goal_prop_ref_index == prop_ref_index &&
+		actor->prop_radius == goal_radius)
+	{
+		struct ai_observation_halo2 *state;
+		real separation = 0.0f;
+
+		ai_path_halo2_prop_update_location(prop_ref_index);
+		state = ai_actors_halo2_observe(prop_ref_index);
+		if (state)
+		{
+			actor->destination = state->path_position;
+			if (actor->path_destination.binding_index == state->path_position.binding_index &&
+				actor->path_destination_sector_index == state->sector_index)
+				separation = (real)sqrt(ai_movement_halo2_path_point_distance_squared(&actor->path_destination,
+					&state->path_position));
+			else
+				reset = TRUE;
+		}
+		if (separation > goal_radius)
+			reset = TRUE;
+	}
+	else
+		reset = TRUE;
+	if (reset)
+	{
+		struct ai_observation_halo2 *state = ai_actors_halo2_observe(prop_ref_index);
+
+		ai_movement_halo2_reset_goal(actor_index);
+		ai_movement_halo2_clear_goal_record(actor);
+		actor->goal_type = _actor_halo2_goal_prop;
+		memcpy(&actor->goal_target, &prop_ref_index, sizeof(prop_ref_index));
+		actor->prop_radius = goal_radius;
+		actor->target_object_index = state && state->vehicle_index != NONE ? state->vehicle_index : node->object_index;
+	}
+	result = ai_movement_halo2_plan_path(actor_index, NULL);
+	view = ai_props_halo2_view(prop_ref_index);
+	if (view)
+		view->unreachable_time = !result ? main_halo2_game_time()->game_time : NONE;
+	return result;
+}
+
 boolean ai_movement_halo2_hold_position(
 	long actor_index)
 {
@@ -685,6 +908,7 @@ void ai_movement_halo2_reset_goal(
 
 	if (!actor)
 		return;
+	ai_movement_halo2_close_route(actor_index, FALSE);
 	actor->has_valid_path = FALSE;
 	actor->blocking_object_index = NONE;
 	actor->obstacle_action = NONE;
