@@ -8,10 +8,7 @@ sighting, the direction and distance categories, the threat level, the
 memory and the search); how a perceived prop is lost, remembered, found
 again and forgotten; and the threat a tracked prop poses.
 
-What is ours until Kirk's pieces come, each marked in the code: a tracking
-record is taken when an enemy is noticed (K actor_notice_prop), and K's
-periodic reselection by the clumps' shared priorities
-(actor_select_tracked_props @retail 0x263210) is not in yet; the hazards,
+What is ours until Kirk's pieces come, each marked in the code: the hazards,
 the player's gaze, the target and interest scores and the dialogue's
 announcements. The props themselves are the clumps' (ai_clumps_halo2.c).
 
@@ -960,6 +957,147 @@ void ai_props_halo2_refresh_memory(
 			ai_props_halo2_update_tracking(actor_index, prop_ref_index, origin, FALSE);
 		prop_ref_index = next;
 	}
+}
+
+/* K actor_select_tracked_props (prop_tracking_and_hazards.cpp @retail
+0x263210): the props the actor tracks, by their clump's shared
+priorities. A tracked prop stays with a positive priority; a noticed
+untracked one (even lost from sight) can come in at zero; the best eight
+keep or get a tracking record, sampled from the actor's head, and the rest
+are forgotten. (Ours: K reclaims sleeping actors' records when the pool is
+full, prop_tracking_reclaim_inactive @retail 0x25db60: it has room for
+every actor's eight here. K's qsort (with K prop_tracking_compare_priority
+@retail 0x2631f0, higher first) leaves the order of equal priorities to
+the Xbox's qsort; ours keeps them in the list's order) */
+struct ai_props_halo2_tracking_candidate
+{
+	long prop_ref_index;
+	short priority;
+};
+
+void ai_props_halo2_select_tracked_props(
+	long actor_index)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_props_halo2_tracking_candidate candidates[AI_HALO2_CLUMP_PROP_LIMIT];
+	short count = 0, active_count = 0, current = 0, i;
+	long prop_ref_index;
+
+	if (!actor)
+		return;
+	++object_search_marks_halo2.stamp;
+	object_search_marks_halo2.active = TRUE;
+	for (i = 0; i < AI_HALO2_TRACKED_PROP_LIMIT; i++)
+	{
+		long *tracked = &actor->tracked_prop_ref_indices[i];
+		struct ai_prop_reference_halo2 *reference;
+
+		if (*tracked == NONE)
+			continue;
+		reference = ai_prop_reference_halo2_get(*tracked);
+		if (reference && reference->tracking_index != NONE)
+		{
+			long slot = reference->object_index & 0xFFFF;
+			struct ai_prop_halo2 *prop = ai_prop_halo2_get(reference->prop_index);
+			short priority = prop ? prop->shared_priority : _prop_halo2_no_priority;
+
+			if (slot < AI_HALO2_OBJECT_CAPACITY)
+				object_search_marks_halo2.marks[slot] = object_search_marks_halo2.stamp;
+			reference->tracking_priority = priority;
+			if (priority > _prop_halo2_no_priority &&
+				ai_prop_types_halo2[reference->type].tracking_mode == _prop_halo2_track_by_priority &&
+				count < AI_HALO2_CLUMP_PROP_LIMIT)
+			{
+				candidates[count].prop_ref_index = *tracked;
+				candidates[count].priority = priority;
+				count++;
+			}
+			else
+				ai_props_halo2_tracking_release(actor_index, *tracked);
+		}
+		else
+			*tracked = NONE;
+	}
+	/* the new candidates have no record yet */
+	for (prop_ref_index = actor->first_prop_ref_index; prop_ref_index != NONE;)
+	{
+		struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
+
+		if (!reference)
+			break;
+		if (reference->state >= _prop_halo2_perceived)
+		{
+			long slot = reference->object_index & 0xFFFF;
+
+			if (slot < AI_HALO2_OBJECT_CAPACITY && object_search_marks_halo2.marks[slot] != object_search_marks_halo2.stamp)
+			{
+				struct ai_prop_halo2 *prop = ai_prop_halo2_get(reference->prop_index);
+				short priority = prop ? prop->shared_priority : _prop_halo2_no_priority;
+
+				object_search_marks_halo2.marks[slot] = object_search_marks_halo2.stamp;
+				reference->tracking_priority = priority;
+				if (ai_prop_types_halo2[reference->type].tracking_mode == _prop_halo2_track_by_priority &&
+					count < AI_HALO2_CLUMP_PROP_LIMIT)
+				{
+					candidates[count].prop_ref_index = prop_ref_index;
+					candidates[count].priority = priority;
+					count++;
+				}
+			}
+		}
+		prop_ref_index = reference->next_index;
+	}
+	object_search_marks_halo2.active = FALSE;
+	if (count > AI_HALO2_TRACKED_PROP_LIMIT)
+	{
+		/* higher first (a stable insertion sort: see above) */
+		for (i = 1; i < count; i++)
+		{
+			struct ai_props_halo2_tracking_candidate key = candidates[i];
+			short j = i - 1;
+
+			while (j >= 0 && candidates[j].priority < key.priority)
+			{
+				candidates[j + 1] = candidates[j];
+				j--;
+			}
+			candidates[j + 1] = key;
+		}
+	}
+	while (active_count < AI_HALO2_TRACKED_PROP_LIMIT && current < count)
+	{
+		long index = candidates[current].prop_ref_index;
+		struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(index);
+
+		if (reference->tracking_index == NONE)
+		{
+			reference->tracking_index = main_halo2_storage.trackings ? data_halo2_datum_new(main_halo2_storage.trackings) :
+				NONE;
+			if (reference->tracking_index != NONE)
+			{
+				struct ai_prop_tracking_halo2 *tracking = ai_props_halo2_tracking_get(reference->tracking_index);
+
+				ai_props_halo2_observation_initialize(&tracking->observation);
+				ai_props_halo2_view_initialize(&tracking->view);
+				ai_halo2_statistics()->trackings_allocated++;
+				/* (a swarm samples from its nearest creature: no swarms here) */
+				ai_props_halo2_update_tracking(actor_index, index, &actor->head_position, FALSE);
+			}
+		}
+		if (reference->tracking_index != NONE)
+			actor->tracked_prop_ref_indices[active_count++] = index;
+		current++;
+	}
+	for (; active_count < AI_HALO2_TRACKED_PROP_LIMIT; active_count++)
+		actor->tracked_prop_ref_indices[active_count] = NONE;
+	for (; current < count; current++)
+	{
+		long index = candidates[current].prop_ref_index;
+
+		if (ai_prop_reference_halo2_get(index)->tracking_index != NONE)
+			ai_props_halo2_forget(index, actor_index);
+	}
+	ai_halo2_statistics()->tracking_selections++;
 }
 
 /* K prop_update_threat_level (actor_threat_assessment.cpp @retail

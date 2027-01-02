@@ -618,11 +618,12 @@ void ai_halo2_log_state(
 		"%ld searches finished", counts->trackings_allocated, counts->props_remembered, counts->target_searches_started,
 		counts->track_targets_started, counts->searches_finished);
 	log_line("halo2 ai: clumps: %ld created, %ld released, %ld regroups, %ld updates, %ld merges, %ld props shared, "
-		"%ld released, %ld references, %ld first sightings; states entered: %ld idle, %ld postcombat, %ld alert, %ld combat",
+		"%ld released, %ld references, %ld first sightings; states entered: %ld idle, %ld postcombat, %ld alert, %ld combat; "
+		"%ld tracking selections",
 		counts->clumps_created, counts->clumps_released, counts->clump_regroups, counts->clump_updates, counts->clump_merges,
 		counts->clump_props_shared, counts->clump_props_released, counts->clump_references_created,
 		counts->clump_enemy_sightings, counts->clump_state_changes[0], counts->clump_state_changes[1],
-		counts->clump_state_changes[2], counts->clump_state_changes[3]);
+		counts->clump_state_changes[2], counts->clump_state_changes[3], counts->tracking_selections);
 	if (main_halo2_storage.clumps && main_halo2_storage.clumps->valid)
 	{
 		long clump_index;
