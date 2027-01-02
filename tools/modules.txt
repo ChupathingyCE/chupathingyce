@@ -1014,6 +1014,7 @@ source/ai/ai_communication.c                                        decomp      
 source/ai/ai_debug.c                                                decomp            game            variadic-prototypes
 source/ai/ai_firing_positions_halo2.c                               halo2/ai          game
 source/ai/ai_halo2.c                                                halo2/ai          game
+source/ai/ai_looking_halo2.c                                        halo2/ai          game
 source/ai/ai_movement_halo2.c                                       halo2/ai          game
 source/ai/ai_path_halo2.c                                           halo2/ai          game
 source/ai/ai_profile.c                                              decomp            game

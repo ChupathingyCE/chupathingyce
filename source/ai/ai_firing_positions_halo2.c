@@ -2406,6 +2406,21 @@ void ai_firing_positions_halo2_clear_history(
 		memcpy(actor->firing_position_history[i], &none, sizeof(none));
 }
 
+void ai_firing_positions_halo2_actor_predict_aim_origin(
+	long object_index,
+	short mode,
+	real_point3d const *reference,
+	real_point3d *position)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	struct object_halo2 const *object = object_halo2_get(object_index);
+
+	if (header && (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK))
+		ai_firing_positions_halo2_predict_aim_origin(object_index, mode, reference, NULL, NULL, position);
+	else if (object)
+		*position = object->bounds_center;
+}
+
 long ai_firing_positions_halo2_search_count(
 	void)
 {
