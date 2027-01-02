@@ -314,6 +314,11 @@ void object_halo2_claim_scenario_name(long object_index, short name_index);
 /* how many objects of each type there are (ours, for the tests and logs) */
 void objects_halo2_count_by_type(long counts[OBJECT_HALO2_TYPE_COUNT]);
 
+/* K bsp3d_find_leaf (structure_cluster_portals.cpp @retail 0x14a280): the
+leaf of a collision BSP (the level's or an instance's) holding the point,
+NONE in solid space */
+struct collision_bsp_halo2;
+long object_halo2_bsp3d_find_leaf(struct collision_bsp_halo2 const *bsp, real_point3d const *point);
 /* K location_find_for_position (structure_location.cpp): the point's leaf
 and cluster in the loaded section (NONE outside it, or with none loaded) */
 void object_halo2_location_for_point(real_point3d const *point, long *leaf_index, short *cluster_index);
@@ -356,6 +361,10 @@ void object_halo2_world_position(long object_index, real_point3d *position);
 /* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */
 void objects_halo2_enter_structure_bsp(void);
 void objects_halo2_leave_structure_bsp(void);
+/* K object_set_position_and_axes (object_transforms.cpp @retail 0xb75a0):
+moved and turned (NULL keeps either), the bodies following */
+void object_halo2_set_position_and_axes(long object_index, real_point3d const *position,
+	real_vector3d const *forward, real_vector3d const *up);
 /* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90) */
 void object_halo2_set_physics_at_rest(long object_index, boolean at_rest);
 /* K object_wake_with_parents (simulation_entity_create.cpp) */

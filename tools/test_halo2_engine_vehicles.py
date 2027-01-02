@@ -55,6 +55,11 @@ PHYSICS = re.compile(r"halo2 engine: end: physics: .* hash ([0-9a-f]{8})")
 VARIANT = re.compile(r"halo2 engine: end: variant: object ([0-9a-f]{8}) (\S+) variant (-?\d+) looks (\S+)")
 VARIANT_CHILD = re.compile(r"halo2 engine: end: variant child: ([0-9a-f]{8}) of ([0-9a-f]{8}) node (-?\d+) at (\S+) (\S+) (\S+) "
                            r"forward (\S+) (\S+) (\S+) up (\S+) (\S+) (\S+) node matrix ((?:\S+ ){12}\S+)")
+EXIT = re.compile(r"halo2 engine: (now|end): seat test: exit: unit ([0-9a-f]{8}) left vehicle ([0-9a-f]{8}) at (\S+) (\S+) (\S+), "
+                  r"vehicle at (\S+) (\S+) (\S+) forward (\S+) (\S+), parent ([0-9a-f]{8}), overlaps (\d+), "
+                  r"vehicle overlapped (\d)")
+BIPED = re.compile(r"halo2 engine: end: player \S+'s biped: at (\S+) (\S+) (\S+), .*?, (grounded|airborne) ")
+WEAPONS = re.compile(r"halo2 engine: end: player \S+'s weapons: .*?, primary (-?\d+),")
 MCC = os.environ.get("HALO_H2_MCC_MAPS")
 
 
@@ -143,6 +148,43 @@ def test_throttle_drives_warthog(tmp_path):
     moved = ((float(end[3]) - float(start[3])) ** 2 + (float(end[4]) - float(start[4])) ** 2) ** 0.5
     assert moved > 2.0, (start, end)
     assert vehicles(outputs[1]) == vehicles(outputs[0])
+
+
+def test_rider_exits_outside_the_warthog(tmp_path):
+    """Seated in a parked Warthog's driver seat, the player is asked to get
+    out at tick 150 (the seat test's HALO_H2_ENGINE_SEAT_EXIT, the immediate
+    exit request K's scripts and AI make: K unit_action_vehicle_exit_immediate
+    @0xeaea0). K unit_action_leave_vehicle_seat @0xea8e0 detaches the rider,
+    draws its stowed rifle and stands it up, then K
+    biped_place_after_vehicle_exit @0xe0070 moves it with K
+    object_move_to_clear_spot @0xc5460 over K
+    physlib_component_find_clear_position @0x1d48f0 (the seam's
+    clear-position queries, ours). At once and 70 ticks later the rider's
+    body overlaps no part of the Warthog, it is beside it (more than half a
+    world unit out to the side), not its child, holding its rifle, and it
+    has come down to the ground. The same twice."""
+    seat_test = {"HALO_H2_ENGINE_SEAT_TEST": "warthog"}
+    placed = SEAT_TEST.search(run(tmp_path / "place", "coagulation", 100, seat_test))
+    assert placed
+    unit, vehicle, seat, yaw, vehicle_yaw = placed.groups()
+    extra = dict(seat_test, HALO_H2_ENGINE_SEAT_EXIT="150",
+                 HALO_H2_ENGINE_INPUT=f"110 {yaw} 0 0 0 0 0 0;10 {yaw} 0 0 0 0 0 2;20 {vehicle_yaw} 0 0 0 0 0 0")
+    outputs = [run(tmp_path / str(k), "coagulation", 220, extra) for k in range(2)]
+    exits = [[m.groups() for m in EXIT.finditer(output)] for output in outputs]
+    assert exits[0] == exits[1]
+    assert [row[0] for row in exits[0]] == ["now", "end"], outputs[0][-3000:]
+    for when, rider, parent, x, y, z, vx, vy, vz, fi, fj, link, overlaps, overlapped in exits[0]:
+        assert (rider, parent, link, overlapped) == (unit, vehicle, "ffffffff", "0"), (when, exits[0])
+        # out to the Warthog's side: along its left axis (up cross forward, flat)
+        length = (float(fi) ** 2 + float(fj) ** 2) ** 0.5
+        side = abs((float(x) - float(vx)) * -float(fj) / length + (float(y) - float(vy)) * float(fi) / length)
+        assert side > 0.5, (when, side)
+    # seated, the rider stands at the seat; out, it fell to the ground beside it
+    end = BIPED.search(outputs[0])
+    assert end and end.group(4) == "grounded" and float(end.group(3)) < float(exits[0][0][5]) - 0.3, end
+    assert WEAPONS.search(outputs[0]).group(1) == "0"  # the rifle drawn again
+    assert not [m for m in SEAT.finditer(outputs[0]) if m.group(1) == unit]
+    assert PHYSICS.search(outputs[0]).group(1) == PHYSICS.search(outputs[1]).group(1)
 
 
 def test_warthog_chaingun_at_its_marker(tmp_path):

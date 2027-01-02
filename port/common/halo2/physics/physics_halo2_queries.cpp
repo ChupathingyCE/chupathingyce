@@ -79,6 +79,63 @@ extern "C" int halo2_physics_pill_overlaps(float const a[3], float const b[3], f
 	return count;
 }
 
+/* (ours) the clear-position query's two questions, which the game's
+physlib_component_find_clear_position (K physlib_components.cpp @retail
+0x1d48f0) asks its library with a shape volume and a bounds volume. What
+the seam guarantees:
+- halo2_physics_body_overlaps: the body's own shape (every part, as made)
+  placed at position and rotation, in place of where the body is, tested
+  against every body that layer's mask meets, leaving out
+  excluded_object's bodies (the body itself is one of them when it is that
+  object's). A count of 0 means the shape fits there. The test is Rukus's
+  rukus_world_overlap: touching counts as overlapping (no tolerance), so a
+  shape resting exactly on a floor does not fit; a spot a hair above it
+  does. The body is not moved and nothing wakes.
+- halo2_physics_ray_ignoring: halo2_physics_ray, also passing through one
+  body (ignored_body, -1 none), which is how a caller leaves out its own
+  body while excluded_object names another object. */
+extern "C" int halo2_physics_body_overlaps(int body, float const position[3], float const rotation[4], int layer,
+	int excluded_object, int *bodies, int most)
+{
+	struct halo2_body_note const *note = halo2_physics_note_get(body);
+	if (!note || !note->shape)
+		return 0;
+	float at[3];
+	halo2_to_metres(position, at, 3);
+	struct rukus_query_filter filter;
+	query_filter(&filter, layer, excluded_object);
+	int scratch[64];
+	return rukus_world_overlap(halo2_physics.world, note->shape, at, rotation, &filter,
+		bodies ? bodies : scratch, bodies ? most : 64);
+}
+
+extern "C" int halo2_physics_ray_ignoring(float const from[3], float const to[3], int layer, int excluded_object,
+	int ignored_body, struct halo2_physics_hit *hit)
+{
+	if (!halo2_physics.world)
+		return 0;
+	float origin[3], direction[3];
+	float along[3] = { to[0] - from[0], to[1] - from[1], to[2] - from[2] };
+	halo2_to_metres(from, origin, 3);
+	halo2_to_metres(along, direction, 3);
+	struct rukus_query_filter filter;
+	query_filter(&filter, layer, excluded_object);
+	filter.ignore_body = halo2_physics_note_get(ignored_body) ? ignored_body : -1;
+	struct rukus_hit found;
+	if (!rukus_world_ray_hit(halo2_physics.world, origin, direction, &filter, &found))
+		return 0;
+	if (hit)
+	{
+		hit->fraction = found.fraction;
+		halo2_to_units(found.point, hit->point, 3);
+		memcpy(hit->normal, found.normal, sizeof(hit->normal));
+		hit->body = found.body;
+		hit->user = found.user;
+		hit->surface = found.surface;
+	}
+	return 1;
+}
+
 /* physlib_wake_objects_in_bounds (K game_physlib_world.h): what rests on a
 surface that breaks falls */
 extern "C" int halo2_physics_wake_in_box(float const low[3], float const high[3])

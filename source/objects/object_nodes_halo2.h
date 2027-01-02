@@ -55,6 +55,12 @@ nodes' part: an object that left them out samples them now and rebuilds
 their matrices in place. For the renderer, before it reads the matrices */
 void object_halo2_nodes_complete_for_rendering(long object_index);
 
+/* K unit_action_align_to_root (@retail 0xee460), its nodes' part: the
+upright place and flat heading from the root node (FALSE without nodes),
+and the root's saved pose reset to the model's default */
+boolean object_halo2_root_alignment(long object_index, real_point3d *position, real_vector3d *forward);
+void object_halo2_reset_root_pose(long object_index);
+
 struct animation_orientation_halo2;
 /* K object_blend_node_orientations (@retail 0xba350): blend from the
 current pose over the seconds */

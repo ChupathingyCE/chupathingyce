@@ -149,6 +149,9 @@ struct unit_animation_control_halo2 *unit_animation_halo2_control(long unit_inde
 void unit_animation_halo2_reset(long unit_index);
 /* K unit_animation_get_current_names (unit_animation_layers.cpp @retail 0x10f630) */
 boolean unit_animation_halo2_get_current_names(long unit_index, long *mode, long *set);
+/* K unit_animation_mode_from_stance (@retail 0x10eef0): the mode the
+unit's stance asks for (no_request: without counting a change) */
+long unit_animation_halo2_mode_from_stance(long unit_index, boolean crouched, boolean no_request);
 /* K unit_animation_base_change (@retail 0x10f430) */
 boolean unit_animation_halo2_base_change(long unit_index, long mode, long weapon_class, long weapon_type, long set,
 	real blend, boolean force, long flags);

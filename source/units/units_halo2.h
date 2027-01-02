@@ -307,6 +307,24 @@ boolean unit_halo2_action_drop_weapon(long unit_index, long hand, boolean leave_
 /* the drop request (K _unit_request_drop_weapon, made at once until the
 unit's actions): the drop action with the next weapon picked */
 boolean unit_halo2_drop_hand_weapon(long unit_index, long hand);
+/* K unit_reset_ride_acceleration (@retail 0xd1000): the ride measured
+again from rest */
+void unit_halo2_reset_ride_acceleration(long unit_index);
+/* K unit_action_draw_weapon (unit_actions.cpp @retail 0xe8720), the main
+hand's desired weapon drawn at once if mode_name can ready it */
+void unit_halo2_draw_weapon(long unit_index, long mode_name);
+/* K object_move_to_clear_spot (unit_object_type.cpp @retail 0xc5460): the
+object moved to a spot near position (NULL: its own) where its body fits,
+TRUE if found (the place in result); a player leaving the root object
+ignore_index also needs a clear line from it */
+boolean object_halo2_move_to_clear_spot(long object_index, long ignore_index, real_point3d const *position,
+	real_point3d *result, real minimum_radius, real radius, boolean allow_downward);
+/* (vehicle_seats_halo2.c) K unit_request_by_type(_unit_request_vehicle_exit_immediate)
+over K unit_request_dispatch (@retail 0xe6900): the unit and its parents
+woken, then K unit_action_vehicle_exit_immediate (@retail 0xeaea0), which
+is K unit_action_leave_vehicle_seat (@retail 0xea8e0) unhurried; always TRUE */
+boolean unit_halo2_request_vehicle_exit_immediate(long unit_index);
+void unit_halo2_action_leave_vehicle_seat(long unit_index, boolean hurried);
 /* K unit_get_eye_position (unit_eye_position.cpp @retail 0xcafc0) and
 unit_get_aim_origin (unit_object_type.cpp @retail 0xc8290) */
 void unit_halo2_eye_position(long unit_index, real_point3d *position);

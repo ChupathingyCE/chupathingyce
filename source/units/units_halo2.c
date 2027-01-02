@@ -438,7 +438,8 @@ person view and the zoom come with the unit's actions) */
 static void unit_halo2_switch_hand_weapon(
 	long unit_index,
 	long hand,
-	boolean silent)
+	boolean silent,
+	long mode_name)
 {
 	struct unit_halo2 *unit = unit_halo2_get(unit_index);
 	signed char *current = hand == _unit_halo2_hand_primary ? &unit->primary_weapon_slot : &unit->secondary_weapon_slot;
@@ -451,7 +452,7 @@ static void unit_halo2_switch_hand_weapon(
 	unit can't ready (none in the slot, or no idle for it in the mode)
 	leaves the switch undone */
 	if (desired != NONE && (unit->weapon_object_indices[desired] == NONE ||
-		!unit_halo2_can_ready_weapon(unit_index, NONE, unit->weapon_object_indices[desired])))
+		!unit_halo2_can_ready_weapon(unit_index, mode_name, unit->weapon_object_indices[desired])))
 	{
 		return;
 	}
@@ -541,7 +542,7 @@ static boolean unit_halo2_update_weapon_control(
 				unit->last_weapon_ready_time[current] = time->game_time;
 			if (wanted != current)
 			{
-				unit_halo2_switch_hand_weapon(unit_index, hand, FALSE);
+				unit_halo2_switch_hand_weapon(unit_index, hand, FALSE, NONE);
 				unit = unit_halo2_get(unit_index);
 			}
 		}
@@ -804,6 +805,8 @@ boolean unit_halo2_create(
 }
 
 /* K k_ride_*_weight (unit_object_type.cpp) */
+/* K k_unit_clearance_attempts (unit_object_type.cpp) */
+#define UNIT_HALO2_CLEARANCE_ATTEMPTS 3
 #define UNIT_HALO2_RIDE_PREVIOUS_WEIGHT 0.7f
 #define UNIT_HALO2_RIDE_SAMPLE_WEIGHT 0.3f
 #define UNIT_HALO2_RIDE_SMOOTHED_PREVIOUS_WEIGHT 0.95f
@@ -928,18 +931,120 @@ static void unit_halo2_update_ride_acceleration(
 }
 
 /* K unit_update_seats (unit_object_type.cpp @retail 0xc5eb0), the ride's
-part: the acceleration for a unit that updates its controls. (The network
-seat, the forced exit on a rough ride, as K's
-_unit_request_vehicle_exit_immediate, and the powered seats come with the
-vehicles: they are why K returns TRUE) */
+part: the acceleration for a unit that updates its controls, then a ride
+rough enough to unseat the rider asks for its immediate exit (K
+unit_request_by_type(_unit_request_vehicle_exit_immediate); a distributed
+client leaves that to the host: the simulation here is the host's). (The
+network seat and the powered seats come with the vehicles: they are why K
+returns TRUE) */
 static boolean unit_halo2_update_seats(
 	long unit_index)
 {
-	struct unit_definition_halo2 const *definition = unit_halo2_definition(unit_halo2_get(unit_index));
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct unit_definition_halo2 const *definition = unit_halo2_definition(unit);
 
 	if (definition && !((definition->unit.flags >> _unit_definition_halo2_skip_control_update_bit) & 1))
+	{
 		unit_halo2_update_ride_acceleration(unit_index);
+		unit = unit_halo2_get(unit_index);
+		if (((unit->state_flags >> _unit_halo2_ride_unseats_rider_bit) & 1) && unit->object.parent_index != NONE &&
+			unit->parent_seat_index != NONE)
+		{
+			unit->state_flags &= ~(1UL << _unit_halo2_ride_unseats_rider_bit);
+			unit_halo2_request_vehicle_exit_immediate(unit_index);
+		}
+	}
 	return FALSE;
+}
+
+/* K unit_reset_ride_acceleration (unit_object_type.cpp @retail 0xd1000) */
+void unit_halo2_reset_ride_acceleration(
+	long unit_index)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct unit_seat_acceleration_halo2 settings;
+	real_matrix4x3 matrix;
+
+	if (unit_halo2_get_acceleration_frame(unit_index, &matrix, &settings))
+		unit->previous_ride_position = matrix.position;
+	unit->previous_ride_velocity.i = 0.0f;
+	unit->previous_ride_velocity.j = 0.0f;
+	unit->previous_ride_velocity.k = 0.0f;
+}
+
+/* K unit_action_draw_weapon (unit_actions.cpp @retail 0xe8720) for the main
+hand, not silent, as an immediate switch does it, readied in mode_name */
+void unit_halo2_draw_weapon(
+	long unit_index,
+	long mode_name)
+{
+	unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_primary, FALSE, mode_name);
+}
+
+/* K object_move_to_clear_spot (unit_object_type.cpp @retail 0xc5460): an
+unattached object with a main body searches near position (NULL: where it
+is) at up to K k_unit_clearance_attempts radii, doubling the radius after
+each miss (K physlib_component_find_clear_position, physlib_halo2.c), in
+the bipeds' layer for a biped and the vehicles' for the rest; the candidate
+point is tested with the object's center of mass offset. A player whose
+ignore_index is a root object also needs a clear line from that root's
+center of mass. Found: the object moved there and woken. (K makes a
+temporary component for an object outside every cluster that has none;
+every object that comes here has one. With physics off K moves straight
+to position: the seam is always on) */
+boolean object_halo2_move_to_clear_spot(
+	long object_index,
+	long ignore_index,
+	real_point3d const *position,
+	real_point3d *result,
+	real minimum_radius,
+	real radius,
+	boolean allow_downward)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	struct unit_halo2 const *unit = unit_halo2_get(object_index);
+	real_point3d world_position, center, target, root_center, *root_point = NULL;
+	real_vector3d offset;
+	long root_index = NONE;
+	long leaf_index;
+	short cluster_index;
+	short attempt;
+	boolean found = FALSE;
+
+	if (!header || unit->object.parent_index != NONE || physlib_halo2_object_main_body(object_index) < 0)
+		return FALSE;
+	object_halo2_world_position(object_index, &world_position);
+	physlib_halo2_object_center_of_mass(object_index, &center);
+	offset.i = center.x - world_position.x;
+	offset.j = center.y - world_position.y;
+	offset.k = center.z - world_position.z;
+	target = position ? *position : world_position;
+	/* (K reads controlling_player through the unit's layout for any kind) */
+	if (unit->controlling_player != NONE && ignore_index != NONE && object_halo2_get(ignore_index)->parent_index == NONE)
+	{
+		root_index = ignore_index;
+		physlib_halo2_object_center_of_mass(ignore_index, &root_center);
+		root_point = &root_center;
+	}
+	for (attempt = 0; attempt < UNIT_HALO2_CLEARANCE_ATTEMPTS; attempt++)
+	{
+		if (physlib_halo2_find_clear_position(object_index,
+			header->type != _object_halo2_biped ? HALO2_LAYER_VEHICLE : HALO2_LAYER_BIPED, &target, &offset,
+			minimum_radius, radius, allow_downward, root_point, root_index, &world_position, &leaf_index, &cluster_index))
+		{
+			if (result)
+				*result = world_position;
+			found = TRUE;
+			break;
+		}
+		radius *= 2.0f;
+	}
+	if (found)
+	{
+		object_halo2_set_position_and_axes(object_index, &world_position, NULL, NULL);
+		object_halo2_set_physics_at_rest(object_index, FALSE);
+	}
+	return found;
 }
 
 /* K unit_on_update (unit_object_type.cpp @retail 0xc6b30), the parts that
@@ -1724,7 +1829,7 @@ boolean unit_halo2_give_weapon(
 		if (offhand != NONE && (!weapon_halo2_can_dual_wield(weapon_index) || !weapon_halo2_can_dual_wield(offhand)))
 		{
 			unit->desired_secondary_slot = NONE;
-			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE);
+			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE, NONE);
 		}
 		if (mode == _unit_halo2_give_weapon_replace_primary)
 			unit_halo2_drop_hand_weapon(unit_index, _unit_halo2_hand_primary);
@@ -1758,7 +1863,7 @@ boolean unit_halo2_give_weapon(
 	case _unit_halo2_give_weapon_best_immediate:
 		unit->desired_primary_slot = (signed char)unit_halo2_find_next_weapon_slot(unit_index, NONE, 0);
 		if (mode == _unit_halo2_give_weapon_best_immediate && unit->desired_primary_slot == slot)
-			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_primary, TRUE);
+			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_primary, TRUE, NONE);
 		break;
 	case _unit_halo2_give_weapon_strip_inventory:
 	case _unit_halo2_give_weapon_primary:
@@ -1768,7 +1873,7 @@ boolean unit_halo2_give_weapon(
 	default:
 		unit->desired_secondary_slot = (signed char)slot;
 		if (mode == _unit_halo2_give_weapon_offhand_immediate)
-			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE);
+			unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE, NONE);
 		break;
 	}
 	return TRUE;
@@ -1787,11 +1892,11 @@ void unit_halo2_strip_weapons(
 		return;
 	unit->desired_primary_slot = NONE;
 	if (unit->primary_weapon_slot != NONE)
-		unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_primary, TRUE);
+		unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_primary, TRUE, NONE);
 	unit = unit_halo2_get(unit_index);
 	unit->desired_secondary_slot = NONE;
 	if (unit->secondary_weapon_slot != NONE)
-		unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE);
+		unit_halo2_switch_hand_weapon(unit_index, _unit_halo2_hand_offhand, TRUE, NONE);
 	for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT; slot++)
 	{
 		if (unit_halo2_get(unit_index)->weapon_object_indices[slot] != NONE)

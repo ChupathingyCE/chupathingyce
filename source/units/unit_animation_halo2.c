@@ -379,7 +379,7 @@ static boolean unit_animation_halo2_can_change_to(
 }
 
 /* K unit_animation_mode_from_stance (unit_animation_access.cpp @retail 0x10eef0) */
-static long unit_animation_halo2_mode_from_stance(
+long unit_animation_halo2_mode_from_stance(
 	long unit_index,
 	boolean crouched,
 	boolean no_request)

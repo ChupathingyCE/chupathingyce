@@ -835,7 +835,7 @@ long objects_halo2_structure_cluster_count(
 
 /* K bsp3d_find_leaf (structure_cluster_portals.cpp): down the tree by the
 planes' sides to a leaf; each child is 24 bits, signed, after the plane */
-static long objects_halo2_bsp3d_find_leaf(
+long object_halo2_bsp3d_find_leaf(
 	struct collision_bsp_halo2 const *bsp,
 	real_point3d const *point)
 {
@@ -872,7 +872,7 @@ void object_halo2_location_for_point(
 {
 	struct objects_halo2_structure_view const *structure = objects_halo2_structure();
 	struct collision_bsp_halo2 const *bsp = structure && structure->bsp ? xbox_pointer(structure->bsp) : NULL;
-	long leaf = bsp ? objects_halo2_bsp3d_find_leaf(bsp, point) : NONE;
+	long leaf = bsp ? object_halo2_bsp3d_find_leaf(bsp, point) : NONE;
 
 	*leaf_index = leaf;
 	*cluster_index = NONE;
@@ -1101,6 +1101,23 @@ static boolean object_halo2_set_placement(
 	if (in_clusters)
 		object_halo2_add_to_clusters(object_index);
 	return result;
+}
+
+/* K object_set_position_and_axes (object_transforms.cpp @retail 0xb75a0):
+object_set_placement with the bodies following (K
+physlib_object_sync_body_placement), then the object and its parents
+woken. (K's type callbacks that adjust the move, and the deletion of a
+root placed outside the world, come with their callers: a rejected place
+is left unmoved here) */
+void object_halo2_set_position_and_axes(
+	long object_index,
+	real_point3d const *position,
+	real_vector3d const *forward,
+	real_vector3d const *up)
+{
+	object_halo2_set_placement(object_index, position, forward, up);
+	physlib_halo2_object_sync_body_placement(object_index, position == NULL, FALSE);
+	object_halo2_wake(object_index);
 }
 
 /* K object_move_by_marker (object_attachment.cpp @retail 0xb92d0): the

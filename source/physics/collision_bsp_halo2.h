@@ -49,6 +49,11 @@ enum
 		COLLISION_HALO2_ENTERING_SOLID_FLAG,
 	COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK = COLLISION_HALO2_LEVEL_GEOMETRY_MASK |
 		COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG,
+	/* K k_collision_geometry_any_hit_mask, k_collision_clear_position_mask */
+	COLLISION_HALO2_GEOMETRY_ANY_HIT_MASK = COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK |
+		COLLISION_HALO2_ANY_HIT_FLAG,
+	COLLISION_HALO2_CLEAR_POSITION_MASK = COLLISION_HALO2_GEOMETRY_ANY_HIT_MASK | COLLISION_HALO2_WITH_OBJECTS_FLAG |
+		COLLISION_HALO2_SCENERY_FLAG,
 	COLLISION_HALO2_LIGHTMAP_SCENERY_MACHINES_MASK = COLLISION_HALO2_LEVEL_GEOMETRY_MASK |
 		COLLISION_HALO2_WITH_OBJECTS_FLAG | COLLISION_HALO2_SCENERY_FLAG | COLLISION_HALO2_MACHINE_FLAG |
 		COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG,
@@ -133,6 +138,14 @@ BSP and, with COLLISION_HALO2_INSTANCES_FLAG, its instances. Ours: no fog
 planes and no objects yet (a flag asking for them is read as not given) */
 boolean collision_halo2_trace_line(unsigned long flags, real_point3d const *point, real_vector3d const *vector,
 	long ignore_object_index, struct collision_halo2_result *result);
+
+/* K collision_point_is_inside_solid (collision_queries.cpp @retail
+0x168f40): outside the level's tree (no leaf) is solid; with
+COLLISION_HALO2_INSTANCES_FLAG, inside an instance of the point's cluster
+too. Ours: no fog planes and no objects yet (those flags are read as not
+given), so the two ignored objects aren't read */
+boolean collision_halo2_point_is_inside_solid(unsigned long flags, real_point3d const *point,
+	long ignore_object_index, long other_ignored_object_index);
 
 #endif
 

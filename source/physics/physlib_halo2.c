@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/render/render_definitions_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "units/vehicles_halo2.h"
+#include "physics/collision_bsp_halo2.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -90,6 +91,14 @@ motion (5); and (ours) the inertia that stands for none inverse */
 
 #define PHYSLIB_HALO2_ELIGIBLE_MASK ((1UL << _object_halo2_biped) | (1UL << _object_halo2_vehicle) | \
 	(1UL << _object_halo2_machine) | (1UL << _object_halo2_crate) | (1UL << _object_halo2_creature))
+
+/* K k_placement_direction_count and k_placement_downward_direction_count
+(physlib_components.cpp); (ours) the reach ray's steps past a surface
+seen from behind, and how far past it (of the ray) */
+#define PHYSLIB_HALO2_PLACEMENT_DIRECTION_COUNT 27
+#define PHYSLIB_HALO2_PLACEMENT_DOWNWARD_DIRECTION_COUNT 9
+#define PHYSLIB_HALO2_REACH_RAY_STEPS 8
+#define PHYSLIB_HALO2_REACH_RAY_STEP_PAST 1e-4f
 
 /* ---------- structures */
 
@@ -1124,6 +1133,242 @@ struct physics_model_rigid_body_halo2 const *physlib_halo2_object_rigid_body(
 		*body = component->bodies[component->main_body];
 	return TAG_BLOCK_HALO2_GET(&model->rigid_bodies, component->model_bodies[component->main_body],
 		struct physics_model_rigid_body_halo2);
+}
+
+/* K g_physlib_component_placement_direction_table (physlib_components.cpp):
+the directions the clear-position search steps in from its target, as
+the bits of three reals each: zero first (the target itself), the axes
+and diagonals, the nine downward ones last. 0x3f800000 is 1, 0x3f3504f3
+1/sqrt(2), 0x3f13cd3a 1/sqrt(3) */
+static unsigned long const physlib_halo2_placement_directions[PHYSLIB_HALO2_PLACEMENT_DIRECTION_COUNT * 3] =
+{
+	0x0, 0x0, 0x0, 0x3f800000, 0x0, 0x0, 0x0, 0x0, 0x3f800000,
+	0x3f3504f3, 0x0, 0x3f3504f3, 0x3f13cd3a, 0x3f13cd3a, 0x3f13cd3a, 0x3f13cd3a, 0xbf13cd3a, 0x3f13cd3a,
+	0x3f3504f3, 0x3f3504f3, 0x0, 0x3f3504f3, 0xbf3504f3, 0x0, 0x0, 0x3f3504f3, 0x3f3504f3,
+	0x0, 0xbf3504f3, 0x3f3504f3, 0xbf800000, 0x0, 0x0, 0x0, 0x3f800000, 0x0,
+	0x0, 0xbf800000, 0x0, 0xbf3504f3, 0xbf3504f3, 0x0, 0xbf3504f3, 0x3f3504f3, 0x0,
+	0xbf3504f3, 0x0, 0x3f3504f3, 0xbf13cd3a, 0xbf13cd3a, 0x3f13cd3a, 0xbf13cd3a, 0x3f13cd3a, 0x3f13cd3a,
+	0x0, 0x0, 0xbf800000, 0x3f3504f3, 0x0, 0xbf3504f3, 0xbf3504f3, 0x0, 0xbf3504f3,
+	0x0, 0x3f3504f3, 0xbf3504f3, 0x0, 0xbf3504f3, 0xbf3504f3, 0x3f13cd3a, 0x3f13cd3a, 0xbf13cd3a,
+	0x3f13cd3a, 0xbf13cd3a, 0xbf13cd3a, 0xbf13cd3a, 0xbf13cd3a, 0xbf13cd3a, 0xbf13cd3a, 0x3f13cd3a, 0xbf13cd3a
+};
+
+static real physlib_halo2_placement_direction(
+	long index,
+	long axis)
+{
+	union { unsigned int bits; float value; } word;
+
+	word.bits = (unsigned int)physlib_halo2_placement_directions[index * 3 + axis];
+	return word.value;
+}
+
+/* the clear-position search's ray from the root's center of mass (K's
+bounded ray, physlib_bounded_ray_find_nearest, as physlib_components.h
+describes it): only a hit before the end whose normal faces back along
+the ray blocks; the root's bodies and the object's own don't count. (ours)
+The seam gives the first hit; one that faces away is stepped past and the
+ray goes on, at most PHYSLIB_HALO2_REACH_RAY_STEPS times. K clamps the ray
+to a box around the search; every point tested lies in that box, so the
+whole segment is the box's */
+static boolean physlib_halo2_reach_blocked(
+	real_point3d const *root_point,
+	real_point3d const *end,
+	long collision_layer,
+	long root_object_index,
+	long object_index,
+	int own_body)
+{
+	float from[3], to[3], direction[3];
+	long step;
+
+	from[0] = root_point->x; from[1] = root_point->y; from[2] = root_point->z;
+	to[0] = end->x; to[1] = end->y; to[2] = end->z;
+	direction[0] = to[0] - from[0];
+	direction[1] = to[1] - from[1];
+	direction[2] = to[2] - from[2];
+	for (step = 0; step < PHYSLIB_HALO2_REACH_RAY_STEPS; step++)
+	{
+		struct halo2_physics_hit hit;
+		float along;
+
+		if (root_object_index != NONE)
+		{
+			if (!halo2_physics_ray_ignoring(from, to, (int)collision_layer, (int)(root_object_index & 0xFFFF), own_body, &hit))
+				return FALSE;
+		}
+		else if (!halo2_physics_ray(from, to, (int)collision_layer, (int)(object_index & 0xFFFF), &hit))
+		{
+			return FALSE;
+		}
+		if (hit.normal[0] * direction[0] + hit.normal[1] * direction[1] + hit.normal[2] * direction[2] < 0.0f)
+			return TRUE;
+		/* (a surface seen from behind: on past it) */
+		along = hit.fraction + PHYSLIB_HALO2_REACH_RAY_STEP_PAST;
+		if (along >= 1.0f)
+			return FALSE;
+		from[0] += (to[0] - from[0]) * along;
+		from[1] += (to[1] - from[1]) * along;
+		from[2] += (to[2] - from[2]) * along;
+	}
+	return FALSE;
+}
+
+/* K s_physlib_component::physlib_component_find_clear_position
+(physlib_components.cpp @retail 0x1d48f0), over the seam's queries (K asks
+its library with a shape volume and a bounds volume; the seam answers
+with halo2_physics_body_overlaps and halo2_physics_ray_ignoring, over
+Rukus). For each direction of the table (the nine downward ones only with
+allow_downward; a positive minimum_radius skips the vertical and zero ones
+and pushes each out by it along its heading), the candidate is target
+plus direction times radius. It must pass, in K's order:
+- the main body's own shape there (its turn kept) overlaps nothing the
+  layer meets, the object's own bodies left out;
+- the candidate plus offset (the object's center of mass from its origin)
+  is not inside solid (K collision_point_is_inside_solid with
+  k_collision_clear_position_mask; no objects are solid here yet);
+- with root_point, no surface facing the ray blocks the line from it to
+  the candidate plus offset, the root object's bodies left out;
+- the object's origin there (K physlib_component_body_to_object) lies in
+  a cluster.
+TRUE at the first that passes, its place in clear_position, its leaf and
+cluster in leaf_index and cluster_index. A failed test can still write
+them, as K's does. (K's swept shape gives way to its child: the seam's
+bodies have no swept shapes) */
+boolean physlib_halo2_find_clear_position(
+	long object_index,
+	long collision_layer,
+	real_point3d const *target,
+	real_vector3d const *offset,
+	real minimum_radius,
+	real radius,
+	boolean allow_downward,
+	real_point3d const *root_point,
+	long root_object_index,
+	real_point3d *clear_position,
+	long *leaf_index,
+	short *cluster_index)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct physlib_halo2_component const *component = object ? physlib_halo2_component_get(object->physics_component_index) : NULL;
+	struct object_halo2 const *root = root_object_index != NONE ? object_halo2_get(root_object_index) : NULL;
+	long const direction_count = PHYSLIB_HALO2_PLACEMENT_DIRECTION_COUNT -
+		(allow_downward ? 0 : PHYSLIB_HALO2_PLACEMENT_DOWNWARD_DIRECTION_COUNT);
+	long reach_root = NONE;
+	float body_position[3], body_rotation[4];
+	real_matrix4x3 inverse;
+	boolean on_node;
+	int body;
+	long direction_index;
+
+	*leaf_index = NONE;
+	*cluster_index = NONE;
+	if (!component || component->main_body == NONE || component->main_body >= component->body_count)
+		return FALSE;
+	body = component->bodies[component->main_body];
+	/* K's ray ignores the root's component only when it has one */
+	if (root && physlib_halo2_component_get(root->physics_component_index))
+		reach_root = root_object_index;
+	halo2_physics_body_get(body, body_position, body_rotation);
+	on_node = !(component->flags & PHYSLIB_HALO2_COMPONENT_SINGLE_ROOT_BODY) && component->main_node != NONE &&
+		physlib_halo2_node_inverse(object, component->main_node, &inverse);
+	for (direction_index = 0; direction_index < direction_count; direction_index++)
+	{
+		real_vector3d direction;
+		real_point3d offset_point;
+		float candidate[3];
+
+		direction.i = physlib_halo2_placement_direction(direction_index, 0);
+		direction.j = physlib_halo2_placement_direction(direction_index, 1);
+		direction.k = physlib_halo2_placement_direction(direction_index, 2);
+		if (minimum_radius > 0.0f)
+		{
+			real_vector3d flat = direction;
+			real shortening;
+
+			flat.k = 0.0f;
+			if (normalize3d(&flat) == 0.0f)
+				continue;
+			shortening = (radius - minimum_radius) / radius;
+			direction.i = direction.i * shortening + flat.i * minimum_radius;
+			direction.j = direction.j * shortening + flat.j * minimum_radius;
+			direction.k = direction.k * shortening + flat.k * minimum_radius;
+		}
+		clear_position->x = direction.i * radius + target->x;
+		clear_position->y = direction.j * radius + target->y;
+		clear_position->z = direction.k * radius + target->z;
+		candidate[0] = clear_position->x;
+		candidate[1] = clear_position->y;
+		candidate[2] = clear_position->z;
+		if (halo2_physics_body_overlaps(body, candidate, body_rotation, (int)collision_layer, (int)(object_index & 0xFFFF), NULL, 0))
+			continue;
+		offset_point.x = clear_position->x + offset->i;
+		offset_point.y = clear_position->y + offset->j;
+		offset_point.z = clear_position->z + offset->k;
+		if (collision_halo2_point_is_inside_solid(COLLISION_HALO2_CLEAR_POSITION_MASK, &offset_point, object_index, NONE))
+			continue;
+		if (root_point &&
+			physlib_halo2_reach_blocked(root_point, &offset_point, collision_layer, reach_root, object_index, body))
+		{
+			continue;
+		}
+		/* K physlib_component_body_to_object: the object's origin, which
+		for a main body on a node differs from the body's */
+		if (on_node)
+		{
+			real_matrix4x3 body_matrix, object_matrix;
+
+			physlib_halo2_body_matrix(candidate, body_rotation, &body_matrix);
+			matrix4x3_multiply(&body_matrix, &inverse, &object_matrix);
+			*clear_position = object_matrix.position;
+		}
+		object_halo2_location_for_point(clear_position, leaf_index, cluster_index);
+		if (*cluster_index != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* K physlib_object_sync_body_placement (physlib_object_transform.cpp
+@retail 0x1c4a80) over K physlib_component_reposition_bodies
+(physlib_component_reposition.cpp @retail 0x1d3fc0): the bodies to the
+object's placement. Locked rotation with no position given, and
+machines without force, leave them. A lone root body takes the object's
+place (ours: a character body keeps the identity turn, as
+physlib_halo2_copy_physics_motion keeps it; K's lunge offset comes with
+the lunge). (The other components' move by the object's change, and a
+component fixed to the world rebuilt, come when a caller moves them) */
+void physlib_halo2_object_sync_body_placement(
+	long object_index,
+	boolean position_omitted,
+	boolean force)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct physlib_halo2_component *component = object ? physlib_halo2_component_get(object->physics_component_index) : NULL;
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	float position[3], rotation[4];
+
+	if (!component || !component->body_count)
+		return;
+	if ((component->flags & PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED) && position_omitted)
+		return;
+	if (header->type == _object_halo2_machine && !force)
+		return;
+	if (!(component->flags & PHYSLIB_HALO2_COMPONENT_SINGLE_ROOT_BODY))
+		return;
+	position[0] = object->position.x;
+	position[1] = object->position.y;
+	position[2] = object->position.z;
+	if (component->flags & PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED)
+	{
+		rotation[0] = rotation[1] = rotation[2] = 0.0f;
+		rotation[3] = 1.0f;
+	}
+	else
+	{
+		physlib_halo2_quaternion_from_axes(&object->forward, &object->up, rotation);
+	}
+	halo2_physics_body_set(component->bodies[0], position, rotation, 0);
 }
 
 /* K physlib_world_step (@retail 0x1c3d30): one tick, then a late update
