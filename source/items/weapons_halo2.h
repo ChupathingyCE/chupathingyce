@@ -75,6 +75,8 @@ enum
 	_weapon_halo2_second_barrel_overheat_bit = 3,
 	_weapon_halo2_switch_effect_handled_bit = 4,
 	_weapon_halo2_draw_delay_elapsed_bit = 5,
+	_weapon_halo2_objective_bit = 6,          /* K is_objective */
+	_weapon_halo2_objective_has_carrier_bit = 7, /* K has_carrier (K k_objective_has_carrier) */
 
 	/* K s_weapon_barrel flags */
 	_weapon_halo2_barrel_fire_requested_bit = 0,

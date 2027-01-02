@@ -1168,6 +1168,7 @@ source/game/game_engine_ctf.c                                       decomp      
 source/game/game_engine_defend.c                                    decomp            game
 source/game/game_engine_halo2.c                                     halo2/game        game
 source/game/game_engine_juggernaut_halo2.c                          halo2/game        game
+source/game/game_engine_oddball_halo2.c                             halo2/game        game
 source/game/game_engine_items_halo2.c                               halo2/game        game
 source/game/player_spawn_influences_halo2.c                         halo2/game        game
 source/game/game_variants_halo2.c                                   halo2/game        game

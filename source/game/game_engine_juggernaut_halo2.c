@@ -328,6 +328,10 @@ struct game_engine_halo2_type const game_engine_halo2_juggernaut =
 	NULL,
 	juggernaut_halo2_get_player_speed_multiplier,
 	juggernaut_halo2_player_has_bonus,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
 	juggernaut_halo2_describe_state,
 };
 
