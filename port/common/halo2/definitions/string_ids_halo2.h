@@ -354,6 +354,10 @@ file each is in (@3768648) and the Xbox's text; the same checks */
 	OTHER(_animation_gesture_other, 0xa000767, "shake_fist", "src/characters/unit_animation_control.cpp") \
 	OTHER(_animation_smash_other, 0xd00022c, "smash_forward", "src/characters/unit_animation_control.cpp") \
 	OTHER(_animation_indexed_death, 0x600008d, "s_kill", "src/characters/unit_animation_control.cpp") \
+	OTHER(_marker_toss_default, 0x4000023, "drop", "src/characters/unit_object_type.cpp") \
+	OTHER(_marker_toss_fallback, 0xa000798, "right_hand", "src/characters/unit_object_type.cpp") \
+	OTHER(_marker_toss_dual_primary, 0xa0005ad, "drop_right", "src/characters/unit_object_type.cpp") \
+	OTHER(_marker_toss_offhand, 0x9000536, "drop_left", "src/characters/unit_object_type.cpp") \
 	OTHER(_animation_indexed_death_over_threshold, 0x600008e, "h_kill", "src/characters/unit_animation_control.cpp") \
 	OTHER(_animation_move_other_0, 0xb000018, "slide_front", "src/characters/unit_animation_control.cpp") \
 	OTHER(_animation_move_other_1, 0xa000019, "slide_back", "src/characters/unit_animation_control.cpp") \

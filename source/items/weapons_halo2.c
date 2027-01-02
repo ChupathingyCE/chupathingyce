@@ -1375,6 +1375,27 @@ boolean weapon_halo2_can_dual_wield(
 		WEAPON_HALO2_TEST(definition->flags, _weapon_definition_halo2_is_offhand_only_bit));
 }
 
+/* K weapon_has_ammunition (weapons.cpp): not with a spent battery, nor
+with an empty first magazine that holds rounds */
+boolean weapon_halo2_has_ammunition(
+	long weapon_index)
+{
+	struct weapon_halo2 const *weapon = weapon_halo2_get(weapon_index);
+	struct weapon_definition_halo2 const *definition = weapon ? weapon_halo2_definition(weapon) : NULL;
+	struct weapon_magazine_definition_halo2 const *magazine = definition ? weapon_halo2_magazine_definition(definition, 0) : NULL;
+
+	if (!weapon)
+		return FALSE;
+	if (weapon->battery_used_fraction >= 1.0f)
+		return FALSE;
+	if (magazine && magazine->rounds_loaded_maximum > 0 && weapon->magazines[0].rounds_loaded == 0 &&
+		weapon->magazines[0].rounds_unloaded == 0)
+	{
+		return FALSE;
+	}
+	return TRUE;
+}
+
 void weapon_halo2_rounds(
 	long weapon_index,
 	short magazine_index,

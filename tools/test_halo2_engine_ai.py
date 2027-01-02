@@ -36,7 +36,13 @@ flight and the shot and hit totals; ending with "end N lines hash X".
   squad's order areas (K actor_choose_firing_position), no two claim the
   same one, and an actor walks toward its position along its route (K
   actor_update_path_following, actor_update_movement), the same over two
-  runs.
+  runs;
+- no actor is traced with its unit's body at zero: a unit that dies is let
+  go by its actor (K unit_on_death);
+- with a Covenant squad out of range on the back balcony, an actor in the
+  ranged attack walks in: its biped moves by its move animation's frame
+  movement (K character_physics_initialize_movement_input), the same over
+  two runs.
 
 Needs HALO_H2_XBOX_MAPS (or ~/halo-maps/maps_halo2_xbox) and a built
 binary; skips without them.
@@ -164,6 +170,10 @@ def test_spacestation_fight(tmp_path):
     assert counts[6] > 0 and counts[9] > 0
     rows, projectiles, shots = check_trace(output, lines, 600)
     assert all(int(row[14]) != -1 for row in rows)
+    # a unit whose body reaches zero dies, and its actor lets go of it (K
+    # unit_on_death @retail 0xcaa60: actor_remove_and_adjust_drops): no
+    # actor acts through a dead body
+    assert all(float(row[17]) > 0.0 for row in rows)
     # both sides fight at ten seconds (by thirteen the Covenant have lost
     # the last marine: the routes round corners, and a goal drops when
     # the target isn't seen clearly, K actor_behavior_ranged_attack_move)
@@ -242,7 +252,11 @@ def test_spacestation_paths(tmp_path):
     # with sectors of their own are bound to their nodes (K
     # path_bind_objects_to_bsp, path_rebuild_node_bindings)
     assert sectors > 10000 and bindings == 16
-    assert runs == searches and found == runs and nodes > 8 * runs
+    # one search per selection, which the route reuses; a route being
+    # followed is planned again with a search of its own when the actor's
+    # path turn comes (K actor_update_path_following @retail 0x1f3190:
+    # actor_plan_path(actor_index, 0))
+    assert searches <= runs <= searches + planned and found == runs and nodes > 8 * runs
     # every route found, the way round corners in more than one step
     assert planned > 0 and failed == 0 and routes == planned
     assert steps > routes and incomplete == 0

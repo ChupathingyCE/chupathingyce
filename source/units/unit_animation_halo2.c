@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "units/unit_animation_halo2.h"
 #include "units/units_halo2.h"
+#include "units/bipeds_halo2.h"
 #include "items/weapons_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/objects_halo2.h"
@@ -1154,6 +1155,235 @@ boolean unit_animation_halo2_advance_channels(
 	return is_running;
 }
 
+/* the seat the unit rides in, NULL out of one (K unit_get_seat_definition) */
+static struct unit_seat_definition_halo2 const *unit_animation_halo2_seat(
+	long unit_index)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct unit_halo2 const *parent;
+	struct unit_definition_halo2 const *definition;
+
+	if (!unit || unit->object.parent_index == NONE || unit->parent_seat_index == NONE ||
+		!(parent = unit_halo2_get(unit->object.parent_index)) ||
+		!(definition = tag_get(0x756E6974UL /* 'unit' */, parent->object.definition_index)))
+	{
+		return NULL;
+	}
+	return TAG_BLOCK_HALO2_GET(&definition->unit.seats, unit->parent_seat_index, struct unit_seat_definition_halo2);
+}
+
+boolean unit_animation_halo2_is_playing_hit_reaction(
+	long unit_index)
+{
+	struct unit_animation_control_halo2 const *control = unit_animation_halo2_control(unit_index);
+	struct animation_channel_halo2 const *flinch;
+
+	if (!control)
+		return FALSE;
+	flinch = &control->channels[_unit_animation_halo2_flinch_channel];
+	return animation_channel_halo2_valid(flinch) && (flinch->flags & ANIMATION_CHANNEL_HALO2_PLAYS_FLAG) &&
+		!(flinch->status_flags & ANIMATION_CHANNEL_HALO2_STANDS_STILL_MASK) &&
+		(control->flags & UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG);
+}
+
+/* a channel's place in seconds, zero without a clip (K channel_elapsed_seconds_get) */
+static real unit_animation_halo2_channel_seconds(
+	struct animation_channel_halo2 const *channel)
+{
+	return animation_channel_halo2_valid(channel) ? channel->frame_position * (1.0f / ANIMATION_CHANNEL_HALO2_NORMAL_TICKS_PER_SECOND) :
+		0.0f;
+}
+
+real unit_animation_halo2_get_elapsed_time(
+	long unit_index,
+	real *duration)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct animation_channel_halo2 const *base;
+
+	if (duration)
+		*duration = 0.0f;
+	if (!state)
+		return 0.0f;
+	base = &state->channels[_animation_state_halo2_channel_base];
+	if (duration && animation_channel_halo2_valid(base))
+	{
+		struct animation_halo2 const *animation = animation_channel_halo2_get_clip(base);
+
+		*duration = animation ? (real)animation->frame_count * (1.0f / ANIMATION_CHANNEL_HALO2_NORMAL_TICKS_PER_SECOND) : 0.0f;
+	}
+	return unit_animation_halo2_channel_seconds(base);
+}
+
+real unit_animation_halo2_get_event_time(
+	long unit_index)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+
+	return state ? animation_channel_halo2_get_event_time(&state->channels[_animation_state_halo2_channel_base]) : -1.0f;
+}
+
+/* K g_unit_hit_animation_index_table, _set_table, _mode_table and
+g_unit_animation_hit_reaction_table (unit_animation_control.cpp): what each
+reaction plays, by _unit_animation_halo2_reaction_* */
+static long const unit_animation_halo2_hit_index_table[UNIT_ANIMATION_HALO2_REACTION_COUNT] =
+{
+	NONE, 0, 1, 2,
+	2, NONE, NONE, 3
+};
+
+static long unit_animation_halo2_hit_set(
+	long type)
+{
+	switch (type)
+	{
+	case _unit_animation_halo2_reaction_hard:
+		return UNIT_ANIMATION_HALO2_ID(_animation_hard_flinch);
+	case _unit_animation_halo2_death_grounded:
+	case 4:
+	case _unit_animation_halo2_death_strong:
+	case _unit_animation_halo2_death_over_threshold:
+		return UNIT_ANIMATION_HALO2_ID(_animation_death_grounded);
+	case _unit_animation_halo2_death_airborne:
+		return UNIT_ANIMATION_HALO2_ID(_animation_death_airborne);
+	}
+	return NONE;
+}
+
+static long unit_animation_halo2_indexed_hit_set(
+	long lookup)
+{
+	switch (lookup)
+	{
+	case 0:
+		return UNIT_ANIMATION_HALO2_ID(_animation_soft_flinch);
+	case 1:
+		return UNIT_ANIMATION_HALO2_ID(_animation_hard_flinch);
+	case 2:
+		return UNIT_ANIMATION_HALO2_ID(_animation_indexed_death);
+	case 3:
+		return UNIT_ANIMATION_HALO2_ID(_animation_indexed_death_over_threshold);
+	}
+	return NONE;
+}
+
+/* K unit_animation_play_hit_reaction (@retail 0x10ff40). (The actions'
+pose is none until the actions come, so only the seat, the set and the
+biped's air can force the overlay) */
+boolean unit_animation_halo2_play_hit_reaction(
+	long unit_index,
+	long type,
+	short side,
+	short variant,
+	boolean *played_indexed_animation,
+	short *side_out,
+	short *variant_out)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct unit_definition_halo2 const *definition;
+	struct animation_channel_halo2 *overlay = NULL;
+	long set, mode, lookup, indexed_set = NONE;
+	boolean force_overlay = FALSE, result = FALSE;
+
+	*played_indexed_animation = FALSE;
+	if (!unit || !control || !state || type < 0 || type >= UNIT_ANIMATION_HALO2_REACTION_COUNT ||
+		!(definition = tag_get(0x756E6974UL /* 'unit' */, unit->object.definition_index)))
+	{
+		return FALSE;
+	}
+	set = unit_animation_halo2_hit_set(type);
+	mode = type >= _unit_animation_halo2_death_grounded ? UNIT_ANIMATION_HALO2_ID(_animation_mode_default) : NONE;
+	lookup = unit_animation_halo2_hit_index_table[type];
+	if (lookup != NONE)
+		indexed_set = unit_animation_halo2_indexed_hit_set(lookup);
+	if (set != NONE)
+	{
+		/* a death, or a hard flinch over one past its interrupt time, skips
+		the seat, pose, air and set tests */
+		if (type < _unit_animation_halo2_death_grounded &&
+			(state->current.set != UNIT_ANIMATION_HALO2_ID(_animation_hard_flinch) ||
+				!(unit_animation_halo2_channel_seconds(&state->channels[_animation_state_halo2_channel_base]) >
+					definition->unit.hard_ping_interrupt_time)))
+		{
+			if (!unit_animation_halo2_can_change_to(unit_index, set, TRUE) || unit_animation_halo2_seat(unit_index))
+				force_overlay = TRUE;
+			else if (object_halo2_header_get(unit_index)->type == _object_halo2_biped && biped_halo2_is_airborne(unit_index))
+				force_overlay = TRUE;
+		}
+		if (indexed_set != NONE)
+		{
+			/* the side's hit tried on a copy of the base channel first */
+			struct animation_channel_halo2 copy = state->channels[_animation_state_halo2_channel_base];
+
+			if (!animation_state_halo2_channel_play_indexed(state, &copy, indexed_set, side, variant, NULL, NULL))
+				force_overlay = TRUE;
+		}
+		/* only hard flinches and deaths over the threshold fall back to
+		the flinch channel */
+		if (force_overlay)
+		{
+			if (indexed_set == UNIT_ANIMATION_HALO2_ID(_animation_hard_flinch))
+			{
+				indexed_set = UNIT_ANIMATION_HALO2_ID(_animation_soft_flinch);
+				set = NONE;
+			}
+			else if (indexed_set == UNIT_ANIMATION_HALO2_ID(_animation_indexed_death_over_threshold))
+			{
+				indexed_set = UNIT_ANIMATION_HALO2_ID(_animation_indexed_death);
+				set = NONE;
+			}
+			else
+			{
+				return result;
+			}
+		}
+	}
+	if (set == NONE)
+	{
+		overlay = &control->channels[_unit_animation_halo2_flinch_channel];
+		/* a hit reaction still before the soft interrupt time isn't cut */
+		if ((control->flags & UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG) && animation_channel_halo2_valid(overlay) &&
+			definition->unit.soft_ping_interrupt_time >= overlay->frame_position * (1.0f / ANIMATION_CHANNEL_HALO2_NORMAL_TICKS_PER_SECOND))
+		{
+			return result;
+		}
+	}
+	if (set != NONE)
+	{
+		long const current = UNIT_ANIMATION_HALO2_ID(_string_id_current);
+		long selected_mode = current;
+		long play_flags = ANIMATION_SET_HALO2_TRIES_DEFAULT_SET_FLAG;
+
+		if (indexed_set != NONE)
+			play_flags |= ANIMATION_SET_HALO2_ACCEPTS_NAMES_FLAG | ANIMATION_SET_HALO2_ONLY_LOOKS_UP_FLAG;
+		if ((unit->object.parent_index == NONE || unit->parent_seat_index == NONE) && mode != NONE)
+			selected_mode = mode;
+		result = unit_animation_halo2_base_change(unit_index, selected_mode, current, current, set, 0.0f, FALSE, play_flags);
+	}
+	if (indexed_set != NONE)
+	{
+		boolean animated;
+
+		state = unit_animation_halo2_state(unit_index);
+		if (overlay)
+		{
+			animated = animation_state_halo2_channel_play_indexed(state, overlay, indexed_set, side, variant, side_out,
+				variant_out);
+			if (animated)
+				control->flags |= UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG;
+		}
+		else
+		{
+			animated = animation_state_halo2_play_indexed(state, indexed_set, side, variant, side_out, variant_out);
+		}
+		if (animated)
+			*played_indexed_animation = result = TRUE;
+	}
+	return result;
+}
+
 boolean unit_animation_halo2_play_name(
 	long unit_index,
 	long name,
@@ -1370,16 +1600,25 @@ void unit_animation_halo2_adjust_node_orientations(
 		return;
 	definition = tag_get(0x756E6974UL /* 'unit' */, unit->object.definition_index);
 	/* both action channels give their poses even after playback stops,
-	then the flinch channel (K unit_channel_has_animation: a clip set).
-	(A hit reaction's seat flinch weight comes with the damage reactions:
-	the flinch channel samples at 1) */
+	then the flinch channel (K unit_channel_has_animation: a clip set), a
+	seated unit's hit reaction at the seat's flinch weight */
 	{
 		long i;
 
 		for (i = 0; i < UNIT_ANIMATION_HALO2_OVERLAY_CHANNEL_COUNT; i++)
 		{
-			if (animation_channel_halo2_valid(&control->channels[i]))
-				animation_channel_halo2_sample(&control->channels[i], 1.0f, node_mask, node_count, orientations);
+			real weight = 1.0f;
+
+			if (!animation_channel_halo2_valid(&control->channels[i]))
+				continue;
+			if (i == _unit_animation_halo2_flinch_channel && unit_animation_halo2_is_playing_hit_reaction(unit_index))
+			{
+				struct unit_seat_definition_halo2 const *seat = unit_animation_halo2_seat(unit_index);
+
+				if (seat && seat->flinch_weight > 0.0f)
+					weight = seat->flinch_weight;
+			}
+			animation_channel_halo2_sample(&control->channels[i], weight, node_mask, node_count, orientations);
 		}
 	}
 	/* each dual weapon pose moves only its own arm */

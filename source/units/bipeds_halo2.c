@@ -916,4 +916,20 @@ boolean biped_halo2_update(
 	return TRUE;
 }
 
+/* K biped_is_airborne (biped_airborne.cpp): moving, flagged airborne for
+K k_airborne_delay_seconds (0.18 s) of ticks, walking or fallen, and on no
+parent */
+boolean biped_halo2_is_airborne(
+	long biped_index)
+{
+	struct biped_halo2 const *biped = biped_halo2_get(biped_index);
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	long delay_ticks = (long)floorf((time ? (real)time->ticks_per_second : 30.0f) * 0.18f + 0.5f);
+
+	return biped && !((biped->unit.object.rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1) &&
+		((biped->biped_flags >> _biped_halo2_airborne_bit) & 1) && biped->airborne_ticks >= delay_ticks &&
+		(biped->physics_mode == _biped_halo2_physics_walking || biped->physics_mode == _biped_halo2_physics_fallen) &&
+		biped->unit.object.parent_index == NONE;
+}
+
 #endif
