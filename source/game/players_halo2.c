@@ -157,7 +157,7 @@ struct players_halo2_input_line
 	unsigned long buttons;
 	real fire;
 	unsigned long flags;             /* the interaction flags (use held ...) */
-	short aim_at;                    /* (a lab aid) "enemy", "other", "item" or "hill" for the yaw and pitch: 1 to 4 */
+	short aim_at;                    /* (a lab aid) "enemy", "other", "item", "hill" or "goal" for the yaw and pitch: 1 to 5 */
 };
 
 /* ---------- globals */
@@ -860,9 +860,9 @@ static boolean players_halo2_input_parse_line(
 		line->aim_at = *p == 'e' ? 1 : 2;
 		p += 5;
 	}
-	else if (!strncmp(p, "item", 4) || !strncmp(p, "hill", 4))
+	else if (!strncmp(p, "item", 4) || !strncmp(p, "hill", 4) || !strncmp(p, "goal", 4))
 	{
-		line->aim_at = *p == 'i' ? 3 : 4;
+		line->aim_at = *p == 'i' ? 3 : *p == 'h' ? 4 : 5;
 		p += 4;
 	}
 	else
@@ -1049,6 +1049,9 @@ static void player_halo2_touch_item(
 	{
 		unit_halo2_give_weapon(player->unit_index, object_index, _unit_halo2_give_weapon_primary);
 	}
+	/* K: even without a pickup, the game type hears of a touched objective,
+	and an ordinary weapon's cleanup timer starts again */
+	game_engine_halo2_on_player_at_weapon(object_index, player_index);
 }
 
 /* K player_touch_nearby_items (player_interaction.cpp @retail 0x1508e0):
@@ -1713,7 +1716,8 @@ static void players_halo2_input_aim_at(
 
 /* (ours, a lab aid for the headless input's "item") the yaw and pitch
 from local player 0's eye to the nearest objective item no unit carries
-(the game engine's objectives: a ball, a flag, a bomb); kept without one */
+and the game type lets the player take (the game engine's objectives: a
+ball, an enemy flag, a bomb); kept without one */
 static void players_halo2_input_aim_at_objective(
 	real *yaw,
 	real *pitch)
@@ -1734,8 +1738,11 @@ static void players_halo2_input_aim_at_objective(
 		real_point3d center;
 		real radius, dx, dy, dz, distance;
 
-		if (entry->object_index == NONE || entry->carrier_unit_index != NONE)
+		if (entry->object_index == NONE || entry->carrier_unit_index != NONE ||
+			!game_engine_halo2_can_pick_up_objective(globals->players_by_user[0], entry->object_index))
+		{
 			continue;
+		}
 		player_halo2_object_bounds(entry->object_index, &center, &radius);
 		dx = center.x - eye.x;
 		dy = center.y - eye.y;
@@ -1767,6 +1774,27 @@ static void players_halo2_input_aim_at_hill(
 	*pitch = 0.0f;
 }
 
+/* (ours, a lab aid for the headless input's "goal") local player 0's
+yaw toward the goal where its team scores in Capture the Flag or Assault,
+level; kept without one */
+static void players_halo2_input_aim_at_goal(
+	real *yaw,
+	real *pitch)
+{
+	struct players_halo2_globals *globals = players_halo2_globals();
+	struct player_halo2 const *player = player_halo2_get(globals->players_by_user[0]);
+	real_point3d goal, eye;
+
+	if (!player || player->unit_index == NONE ||
+		!game_engine_halo2_ctf_goal_position(player->settings.team_index, &goal))
+	{
+		return;
+	}
+	unit_halo2_eye_position(player->unit_index, &eye);
+	*yaw = (real)atan2(goal.y - eye.y, goal.x - eye.x);
+	*pitch = 0.0f;
+}
+
 /* the headless tick's players: local player 0's control state from the
 input's line (as K player_control_read_gamepad would fill it), the action
 built for each local player (K player_control_build_action), and the
@@ -1792,6 +1820,8 @@ void players_halo2_input_update(
 				players_halo2_input_aim_at_objective(&state->facing_yaw, &state->facing_pitch);
 			else if (line->aim_at == 4)
 				players_halo2_input_aim_at_hill(&state->facing_yaw, &state->facing_pitch);
+			else if (line->aim_at == 5)
+				players_halo2_input_aim_at_goal(&state->facing_yaw, &state->facing_pitch);
 			else if (line->aim_at)
 				players_halo2_input_aim_at(line->aim_at == 1, &state->facing_yaw, &state->facing_pitch);
 			state->movement_i = line->forward;

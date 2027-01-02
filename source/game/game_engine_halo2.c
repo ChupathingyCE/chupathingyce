@@ -233,6 +233,10 @@ enum
 
 	MULTIPLAYER_GLOBALS_HALO2_TAG = 0x6D756C67, /* 'mulg' */
 	GAME_ENGINE_HALO2_MULTIPLAYER_DATA_SIZE = 0x568, /* K s_multiplayer_globals_data */
+	/* K s_multiplayer_globals_data's constants block (its pointer at 0x534)
+	and K s_map_item_constants' size */
+	GAME_ENGINE_HALO2_MAP_ITEM_CONSTANTS_OFFSET = 0x530,
+	GAME_ENGINE_HALO2_MAP_ITEM_CONSTANTS_SIZE = 0xF4,
 	/* K s_game_options players (the starting roster, 0xE4 each) */
 	GAME_ENGINE_HALO2_OPTIONS_PLAYERS_OFFSET = 0x2D4,
 };
@@ -290,13 +294,13 @@ static struct game_engine_halo2_type const game_engine_halo2_slayer =
 };
 
 /* K globals.cpp g_game_engine_table: CTF (1) and Assault (9) share an
-engine, Slayer (2), Oddball (3), King of the Hill (4), Juggernaut (7),
-Territories (8); 0, 5, 6 and 10 none. (Ours: the other game types' rows
-come with their files; until then their maps run no game type) */
+engine (ours: a row each), Slayer (2), Oddball (3), King of the Hill (4),
+Juggernaut (7), Territories (8); 0, 5, 6 and 10 none. (Ours: Territories'
+row comes with its file; until then its maps run no game type) */
 static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_ENGINE_HALO2_TABLE_SIZE] =
 {
 	NULL,
-	NULL,
+	&game_engine_halo2_ctf,
 	&game_engine_halo2_slayer,
 	&game_engine_halo2_oddball,
 	&game_engine_halo2_king,
@@ -304,7 +308,7 @@ static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_E
 	NULL,
 	&game_engine_halo2_juggernaut,
 	NULL,
-	NULL,
+	&game_engine_halo2_assault,
 	NULL,
 };
 
@@ -444,11 +448,30 @@ static boolean game_engine_halo2_player_is_in_play(
 }
 
 /* K game_engine_team_has_players (game_engine_team_lookup.cpp @retail 0x161e80) */
-static boolean game_engine_halo2_team_has_players(
+boolean game_engine_halo2_team_has_players(
 	long team)
 {
 	return game_engine_halo2_is_team_variant() && team >= 0 && team < GAME_ENGINE_HALO2_TEAM_LIMIT &&
 		(game_engine_halo2_match->playing_teams & (1 << team)) != 0;
+}
+
+/* K game_engine_next_playing_team (game_engine_team_lookup.cpp @retail
+0x161eb0): the next of the seven teams after team (from team 0 for NONE)
+with players, wrapping from 7 to 0; NONE for none */
+long game_engine_halo2_next_playing_team(
+	long team)
+{
+	long i;
+
+	for (i = 0; i < GAME_ENGINE_HALO2_TEAM_LIMIT - 1; i++)
+	{
+		team++;
+		if (team == GAME_ENGINE_HALO2_TEAM_LIMIT)
+			team = 0;
+		if (game_engine_halo2_match->playing_teams & (1 << team))
+			return team;
+	}
+	return NONE;
 }
 
 /* K game_engine_team_is_eliminated (@retail 0x15db80) */
@@ -1088,18 +1111,20 @@ static void game_engine_halo2_update_teams_with_players(
 	}
 }
 
-/* K game_engine_find_supported_teams (@retail 0x157970). (No game type
-here refuses a base yet: K can_use_base's default) */
+/* K game_engine_find_supported_teams (@retail 0x157970): the bases the
+game type can use (K can_use_base; every base by default) */
 static void game_engine_halo2_find_supported_teams(
 	void)
 {
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
 	unsigned short present = 0;
 	long base;
 
 	if (!game_engine_halo2_is_team_variant())
 		return;
 	for (base = 0; base < GAME_ENGINE_HALO2_TEAM_LIMIT; base++)
-		present |= (unsigned short)(1 << base);
+		if (!engine || !engine->can_use_base || engine->can_use_base(base))
+			present |= (unsigned short)(1 << base);
 	game_engine_halo2_match->present_bases = present;
 }
 
@@ -1151,14 +1176,17 @@ static void game_engine_halo2_choose_teams(
 }
 
 /* K game_engine_assign_team_designators (@retail 0x157670): a free base
-for each chosen team, from the game type's first team (team zero for
-every game type so far). (K players_reapply_configurations comes with the
+for each chosen team, from the game type's first team (K get_first_team,
+team zero for NONE). (K players_reapply_configurations comes with the
 players' configurations) */
-static void game_engine_halo2_assign_team_designators(
+void game_engine_halo2_assign_team_designators(
 	void)
 {
 	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
-	long team = 0, count;
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	long team = engine && engine->get_first_team ? engine->get_first_team() : NONE, count;
+
+	team = team == NONE ? 0 : team;
 
 	globals->assigned_bases = 0;
 	globals->selectable_teams = 0;
@@ -1263,7 +1291,7 @@ static void game_engine_halo2_finish_game(
 
 /* K game_engine_win_round (@retail 0x15b3a0): the round's winner credited
 (NONE a draw); the round and win limits, or finish_game, end the game */
-static void game_engine_halo2_win_round(
+void game_engine_halo2_win_round(
 	long player_or_team,
 	boolean finish_game)
 {
@@ -1537,6 +1565,9 @@ static void game_engine_halo2_apply_round_state(
 		break;
 	}
 	game_engine_halo2_on_round_state_changed(globals->requested_round_state);
+	/* K: the game type sees the request before the new state is kept */
+	if (game_engine_halo2_get() && game_engine_halo2_get()->on_round_state_changed)
+		game_engine_halo2_get()->on_round_state_changed(globals->requested_round_state);
 	globals->round_state = (short)globals->requested_round_state;
 }
 
@@ -2186,6 +2217,9 @@ void game_engine_halo2_start_game(
 	globals->requested_round_state = _game_engine_halo2_round_active;
 	if (game_engine_halo2_distributed_client())
 		game_engine_halo2_on_round_state_changed(_game_engine_halo2_round_active);
+	/* (K's game type entities come with a distributed game) */
+	if (game_engine_halo2_get()->on_game_started)
+		game_engine_halo2_get()->on_game_started();
 	game_engine_halo2_set_player_count_flags();
 }
 
@@ -2857,8 +2891,108 @@ void game_engine_halo2_register_objective(
 	entry->object_index = object_index;
 	entry->carrier_unit_index = NONE;
 	entry->carrier_player_index = NONE;
+	if (engine->on_objective_registered)
+		engine->on_objective_registered(object_index);
 	if (weapon->item.item.unit_index != NONE)
 		game_engine_halo2_on_objective_picked_up(object_index, weapon->item.item.unit_index);
+}
+
+/* K game_engine_unregister_objective (@retail 0x15e130): off the list, a
+drop first if it has a carrier; the last entry moves into its place. (K
+on_objective_removed: no game type here has one) */
+void game_engine_halo2_unregister_objective(
+	long object_index)
+{
+	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
+	struct game_engine_halo2_objective *entry;
+	struct weapon_halo2 *weapon;
+	long index;
+
+	if (!game_engine_halo2_get() || !(entry = game_engine_halo2_object_entry(object_index)) ||
+		!(weapon = weapon_halo2_get(object_index)))
+	{
+		return;
+	}
+	if (entry->carrier_unit_index != NONE)
+		game_engine_halo2_on_objective_dropped(object_index, weapon->item.item.unit_index);
+	weapon = weapon_halo2_get(object_index);
+	weapon->status_flags &= (unsigned short)~(1U << _weapon_halo2_objective_bit);
+	weapon->objective_index = NONE;
+	index = (long)(entry - globals->objectives);
+	if (index < globals->objective_count - 1)
+		globals->objectives[index] = globals->objectives[globals->objective_count - 1];
+	globals->objective_count--;
+}
+
+/* K game_engine_delete_all_objectives (@retail 0x15e4d0): every objective
+off the list and its deletion asked, from a copy of the list */
+void game_engine_halo2_delete_all_objectives(
+	void)
+{
+	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
+	long objects[GAME_ENGINE_HALO2_OBJECTIVE_LIMIT];
+	long count = 0, i;
+
+	for (i = 0; i < globals->objective_count; i++)
+		objects[count++] = globals->objectives[i].object_index;
+	for (i = 0; i < count; i++)
+	{
+		game_engine_halo2_unregister_objective(objects[i]);
+		object_halo2_request_deletion(objects[i]);
+	}
+}
+
+/* K game_engine_on_player_at_weapon (game_engine_shared_rules.cpp @retail
+0x15e8e0): with a game type, a touched objective goes to the game type
+and an ordinary weapon's cleanup timer starts again */
+void game_engine_halo2_on_player_at_weapon(
+	long object_index,
+	long player_index)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	struct weapon_halo2 *weapon;
+	struct weapon_definition_halo2 const *definition;
+
+	if (!engine || !(weapon = weapon_halo2_get(object_index)))
+		return;
+	definition = tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->item.object.definition_index);
+	if (definition && definition->objective_type)
+	{
+		if (engine->on_player_at_objective)
+			engine->on_player_at_objective(player_index, object_index);
+	}
+	else
+		weapon->item.item.cleanup_start_time = game_engine_halo2_game_time();
+}
+
+/* K c_game_engine::meets_objective_conditions, through the game type: a
+spawn zone's objective conditions (TRUE by default) */
+boolean game_engine_halo2_meets_objective_conditions(
+	long player_index,
+	unsigned long objective_conditions)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+
+	return !engine || !engine->meets_objective_conditions || engine->meets_objective_conditions(player_index, objective_conditions);
+}
+
+/* K mp_globals_block()->constants (engine_object_definition.h,
+multiplayer_starting_weapons.h s_map_item_constants): the multiplayer
+globals' runtime block's item constants (the block at +0x530), NULL
+without them */
+unsigned char const *game_engine_halo2_map_item_constants(
+	void)
+{
+	struct globals_halo2 *tags = globals_halo2_get();
+	unsigned char const *multiplayer, *data;
+
+	if (!tags || tags->multiplayer_globals_tag_index == NONE)
+		return NULL;
+	multiplayer = tag_get(MULTIPLAYER_GLOBALS_HALO2_TAG, tags->multiplayer_globals_tag_index);
+	data = multiplayer ? tag_block_halo2_element((struct tag_block_halo2 const *)(multiplayer + 0x8), 0,
+		GAME_ENGINE_HALO2_MULTIPLAYER_DATA_SIZE) : NULL;
+	return data ? tag_block_halo2_element((struct tag_block_halo2 const *)(data + GAME_ENGINE_HALO2_MAP_ITEM_CONSTANTS_OFFSET), 0,
+		GAME_ENGINE_HALO2_MAP_ITEM_CONSTANTS_SIZE) : NULL;
 }
 
 /* K player_find_unit_item_of_type (player_queries.cpp): the first weapon of
@@ -3086,7 +3220,11 @@ void game_engine_halo2_describe(
 		game->finish_countdown_started ? "started" : "not started",
 		game_engine_halo2_finish_countdown_done() ? ", done" : "", globals->has_finished ? ", finished" : "");
 	if (!strcmp(when, "start"))
+	{
 		spawn_influences_halo2_describe(print);
+		if (game_engine_halo2_get()->describe_map)
+			game_engine_halo2_get()->describe_map(print);
+	}
 	if (game_engine_halo2_finish_started_time != NONE)
 		print("halo2 game engine: %s: the game ended at game time %ld", when, game_engine_halo2_finish_started_time);
 	for (index = game_engine_halo2_next_player(NONE, TRUE); index != NONE; index = game_engine_halo2_next_player(index, TRUE))

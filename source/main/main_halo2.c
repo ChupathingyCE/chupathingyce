@@ -1812,7 +1812,8 @@ boolean main_halo2_run_from_environment(
 		/* (HALO_H2_ENGINE_FRAME_TICKS: the frame after the tick, as the
 		windowed game draws one after its ticks) */
 		main_halo2_frame_ticks_after_tick(tick);
-		if (networked)
+		/* (ours, a lab aid) HALO_H2_ENGINE_POSITIONS: the line without a network too */
+		if (networked || getenv("HALO_H2_ENGINE_POSITIONS"))
 		{
 			char positions[512];
 
