@@ -60,6 +60,8 @@ struct render_halo2_frame_statistics
 	long objects;
 	long objects_drawn;
 	long object_parts;
+	long first_person_models; /* the view unit's first-person models (K g_first_person_render_models) */
+	long first_person_parts; /* their parts drawn in the lightmap mode */
 };
 
 /* ---------- prototypes/RENDER_HALO2.C */
@@ -68,6 +70,9 @@ struct render_halo2_frame_statistics
 table): the device, and the geometry cache in the map's stage */
 boolean render_halo2_map_begin(void);
 void render_halo2_map_end(void);
+/* (ours) the local user whose first-person view the frames draw (K
+g_render_view_storage.view_context.local_user), NONE for none */
+void render_halo2_first_person_user_set(long user_index);
 /* K render_draw_and_present_frame: one view from the camera, presented */
 void render_halo2_frame(struct rasterizer_halo2_camera const *camera, struct render_halo2_frame_statistics *statistics);
 /* (ours) a camera as the debug camera's file keeps it (position, forward,

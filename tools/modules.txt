@@ -1537,6 +1537,7 @@ source/units/biped_definitions.c                                    decomp      
 source/units/biped_limp_noodle.c                                    decomp            game
 source/units/bipeds.c                                               decomp            game
 source/units/bipeds_halo2.c                                         halo2/units       game
+source/units/first_person_halo2.c                                   halo2/units       game
 source/units/unit_damage_halo2.c                                    halo2/units       game
 source/units/unit_animation_halo2.c                                 halo2/units       game
 source/units/vehicle_seats_halo2.c                                   halo2/units       game

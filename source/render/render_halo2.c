@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/render/shader_animations_halo2.h"
 #include "../../port/common/halo2/ui/halo2_ui.h"
 #include "main/main_halo2.h"
+#include <xdk_d3d8.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -315,6 +316,48 @@ static boolean render_halo2_stage_enabled(
 /* K render_draw_and_present_frame (render_frame_views.cpp): the views, then
 the present. Here one view (K render_player_view, fullscreen_passes.cpp),
 its lightmap stage only */
+static long render_halo2_first_person_user = NONE;
+
+void render_halo2_first_person_user_set(
+	long user_index)
+{
+	render_halo2_first_person_user = user_index;
+}
+
+/* K render_view_passes: the first-person models after the view's
+transparent queue (K first_person_geometry_draw: the modes up to the
+lights, then K transparent_queue_draw_and_empty; ours: a depth pass of
+ours first as the structure's, and no lights yet); HALO_H2_ENGINE_FIRST_PERSON_MODELS=0 leaves
+them out, to compare */
+static void render_halo2_first_person_draw(
+	struct rasterizer_halo2_camera const *view,
+	struct render_halo2_frame_statistics *statistics)
+{
+	if (!object_render_halo2_first_person_model_count() || !render_halo2_stage_enabled("HALO_H2_ENGINE_FIRST_PERSON_MODELS"))
+		return;
+	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+	D3DDevice_SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+	D3DDevice_SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+	object_render_halo2_first_person_draw(_render_mode_halo2_lightmap, TRUE);
+	D3DDevice_SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALL);
+	/* the offscreen mode into its target again (the lightmap mode's
+	object passes read it at their own pixels) */
+	if (rasterizer_halo2_offscreen_begin())
+	{
+		object_render_halo2_first_person_draw(_render_mode_halo2_offscreen, FALSE);
+		rasterizer_halo2_offscreen_end();
+		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen, rasterizer_halo2_offscreen_texture());
+		shaders_halo2_engine_texture_set(_engine_texture_halo2_offscreen_with_size, rasterizer_halo2_offscreen_texture());
+	}
+	statistics->first_person_parts = object_render_halo2_first_person_draw(_render_mode_halo2_lightmap, FALSE);
+	if (render_halo2_stage_enabled("HALO_H2_ENGINE_ILLUM_MODE"))
+		object_render_halo2_first_person_draw(_render_mode_halo2_last_before_lights, FALSE);
+	transparent_queue_halo2_begin(view->position, shaders_halo2_camera_forward_get());
+	object_render_halo2_first_person_draw(_render_mode_halo2_transparent, FALSE);
+	transparent_queue_halo2_draw();
+	shaders_halo2_reset();
+}
+
 void render_halo2_frame(
 	struct rasterizer_halo2_camera const *camera,
 	struct render_halo2_frame_statistics *statistics)
@@ -330,6 +373,8 @@ void render_halo2_frame(
 		/* K visibility_build_for_camera: the view's query before its passes */
 		visibility_halo2_camera_run(&view);
 		shaders_halo2_camera_forward_set(view.forward);
+		object_render_halo2_first_person_update(render_halo2_first_person_user, &view);
+		statistics->first_person_models = object_render_halo2_first_person_model_count();
 		/* K render_player_view: the camera's sky, then the view's fog
 		(fog_state_compute_for_view), the sky's clear color as its
 		background */
@@ -452,6 +497,7 @@ void render_halo2_frame(
 				statistics->particle_locations = particle_render_halo2_queue_for_view();
 			statistics->transparent_items = transparent_queue_halo2_draw();
 			shaders_halo2_reset();
+			render_halo2_first_person_draw(&view, statistics);
 			if (shaders_halo2_debug() & 16384)
 			{
 				long queued, dropped;

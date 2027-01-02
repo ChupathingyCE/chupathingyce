@@ -700,6 +700,51 @@ def test_frame_ticks_leave_the_game_alone(tmp_path):
     assert runs["on"][1]["functions"] == runs["off"][1]["functions"] and runs["on"][1]["functions"]
 
 
+FIRST_PERSON = re.compile(r"halo2 engine: frame tick (\d+) \(([^)]*)\): camera at (\S+) (\S+) (\S+) looking .* "
+                          r"(\d+) first-person models \((\d+) parts\)")
+
+
+@pytest.mark.parametrize("name", ["lockout", "coagulation"])
+def test_first_person_view(tmp_path, name):
+    # (K first_person_users.cpp, first_person_weapons_get_models @retail
+    # 0x165f16; unit_cameras.cpp camera_apply_player_look @retail 0x23c110)
+    # HALO_H2_ENGINE_FIRST_PERSON=0: the frames look through local user 0's
+    # unit, and the view draws its first-person arms and SMG (2 models, each
+    # with parts), the unit's own model left out; the SMG's shots start its
+    # first-person firing clip. The shared simulation is the same frames'
+    # without it: the state hash each tick (its graphs' variants draw from
+    # the machine's own seed, as K's do), the animation and object-function
+    # traces
+    folder = maps_folder()
+    if not folder or not (folder / ("%s.map" % name)).exists():
+        pytest.skip("no Xbox Halo 2 maps (HALO_H2_XBOX_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    runs = {}
+    for run, extra in (("off", {}), ("on", {"HALO_H2_ENGINE_FIRST_PERSON": "0"})):
+        folder_run = tmp_path / run
+        traces = {kind: folder_run / ("%s.txt" % kind) for kind in ("state", "animation", "functions")}
+        folder_run.mkdir()
+        env = {"HALO_H2_ENGINE_TICKS": "50", "HALO_H2_ENGINE_INPUT": FRAME_TICKS_INPUT,
+               "HALO_H2_ENGINE_FRAME_TICKS": "8:idle,14:burst", "HALO_H2_ENGINE_FRAME_TICKS_FROM": "0",
+               "HALO_H2_ENGINE_STATE_TRACE": str(traces["state"]), "HALO_H2_ENGINE_ANIMATION_TRACE": str(traces["animation"]),
+               "HALO_H2_ENGINE_FUNCTION_TRACE": str(traces["functions"]), "HALO_H2_ENGINE_DEBUG": "16384"}
+        env.update(extra)
+        output = xbox_native_run(folder_run, folder, name, env)
+        runs[run] = (output, {kind: path.read_text() for kind, path in traces.items()})
+    output = runs["on"][0]
+    shots = [match.groups() for match in FIRST_PERSON.finditer(output)]
+    assert [shot[:2] for shot in shots] == [("8", "idle"), ("14", "burst")], output[-3000:]
+    assert all(int(shot[5]) == 2 and int(shot[6]) > 0 for shot in shots), shots
+    models = re.findall(r"first-person model \d+: (\S+) of object", output)
+    assert models == ["objects\\characters\\masterchief\\fp\\fp", "objects\\weapons\\rifle\\smg\\fp_smg\\fp_smg"], models
+    assert all(int(match) == 0 for match in re.findall(r"(\d+) first-person models", runs["off"][0])), runs["off"][0][-2000:]
+    state = {run: [line.split(" game state ")[0] for line in value[1]["state"].splitlines()] for run, value in runs.items()}
+    assert len(state["on"]) == 50 and state["on"] == state["off"]
+    for kind in ("animation", "functions"):
+        assert runs["on"][1][kind] == runs["off"][1][kind] and runs["on"][1][kind], kind
+
+
 def test_frames_same_under_load(tmp_path):
     # (ours) a drawn frame is the same every run, whatever the machine's
     # load: the native engine's frames wait for their shaders rather than

@@ -50,14 +50,15 @@ static struct animation_in_graph_halo2 animation_in_graph_halo2_none(
 	return none;
 }
 
-/* K _random's real (damage_halo2.c's scale): 0 to 1 from the seed. Ours:
-the game keeps no local seed yet, so both draws are the deterministic
-seed's */
+/* K _random's real (damage_halo2.c's scale): 0 to 1 from the seed; K
+animation_graph_choose_variant (animation_graph_lookups.cpp): a state
+without a fixed seed (the first-person weapons', first_person_halo2.c)
+draws from the machine's own seed */
 static real animation_halo2_random_real(
 	boolean use_deterministic_seed)
 {
-	(void)use_deterministic_seed;
-	return (real)main_halo2_random(main_halo2_deterministic_seed()) * (1.0f / 65535.0f);
+	return (real)main_halo2_random(use_deterministic_seed ? main_halo2_deterministic_seed() : main_halo2_local_seed()) *
+		(1.0f / 65535.0f);
 }
 
 /* the movement record's size for the clip's movement format, 0 none */

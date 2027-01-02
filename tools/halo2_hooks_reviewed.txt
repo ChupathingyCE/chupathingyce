@@ -1004,6 +1004,7 @@ source/units/bipeds.c f76ac109e61a4571
 source/units/bipeds.c f7ee6396f8be3eba
 source/units/bipeds.c fc378ddb84186f89
 source/units/bipeds_halo2.c f1dee2d9e1acbff7
+source/units/first_person_halo2.c f1dee2d9e1acbff7
 source/units/unit_animation_halo2.c f1dee2d9e1acbff7
 source/units/unit_damage_halo2.c f1dee2d9e1acbff7
 source/units/unit_dialogue.c 1be8313e722cc814
