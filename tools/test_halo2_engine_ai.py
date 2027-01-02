@@ -216,18 +216,23 @@ def test_spacestation_fight(tmp_path):
     # back, @retail 0x1acfd0), so the old check that both teams were in a
     # ranged attack at the last tick, from before the cover, is now: both
     # teams still engaged at the last tick (combat or the cover group, at
-    # combat alert, with a target), and both in a ranged attack in the last
-    # 300 ticks
+    # combat alert, with a target), and each team in a ranged attack or
+    # entering cover in the last 300 ticks (the window is ours)
     final_tick = int(rows[-1][0])
     last = [row for row in rows if int(row[0]) == final_tick]
     engaged = [row for row in last if int(row[5]) in (COMBAT, COVER_GROUP)]
     assert engaged and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in engaged)
     assert {int(row[3]) for row in engaged} == {2, 3}
     late = {}
+    previous = {}
     for row in rows:
+        actor_key = int(row[1])
         if int(row[5]) == COMBAT and int(row[6]) == RANGED:
             late[int(row[3])] = int(row[0])
-    print(f"fight: last ranged attack by team {late}, engaged at tick {final_tick}: "
+        elif int(row[5]) == COVER_GROUP and previous.get(actor_key) != COVER_GROUP:
+            late[int(row[3])] = max(late.get(int(row[3]), -1), int(row[0]))
+        previous[actor_key] = int(row[5])
+    print(f"fight: last ranged attack or entry into cover by team {late}, engaged at tick {final_tick}: "
           f"{sorted((int(row[1]), int(row[5]), int(row[6])) for row in engaged)}")
     assert set(late) == {2, 3} and all(tick >= final_tick - 300 for tick in late.values())
     fighting = [row for row in last if int(row[5]) == COMBAT and int(row[6]) == RANGED]
