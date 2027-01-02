@@ -1173,6 +1173,58 @@ static void main_halo2_player_positions(
 	}
 }
 
+/* (ours, debug) HALO_H2_ENGINE_MARKER_LOG=<tick>,...: the ticks whose
+markers the log lists; a frame drawn after one of those ticks lists them
+with their places on the screen */
+static long main_halo2_marker_log_current_tick = NONE;
+
+static boolean main_halo2_marker_log_wants(
+	long tick)
+{
+	char const *list = getenv("HALO_H2_ENGINE_MARKER_LOG");
+
+	while (list && *list)
+	{
+		char *end;
+		long value = strtol(list, &end, 10);
+
+		if (end == list)
+			break;
+		if (value == tick)
+			return TRUE;
+		list = *end == ',' ? end + 1 : NULL;
+	}
+	return FALSE;
+}
+
+boolean main_halo2_debug_marker_log_active(
+	void)
+{
+	return main_halo2_marker_log_current_tick != NONE;
+}
+
+static boolean main_halo2_marker_log_frame = FALSE;
+
+boolean main_halo2_debug_marker_log_frame(
+	void)
+{
+	return main_halo2_marker_log_frame;
+}
+
+static void main_halo2_marker_log_tick(
+	long tick)
+{
+	if (!main_halo2_marker_log_wants(tick))
+		return;
+	main_halo2_log("halo2 hud markers: tick %ld", tick);
+	main_halo2_marker_log_current_tick = tick;
+	hud_markers_halo2_begin_frame(TRUE);
+	game_engine_halo2_render_hud_for_player(hud_markers_halo2_local_user());
+	game_engine_halo2_render_world_for_player();
+	main_halo2_log("halo2 hud markers: tick %ld, %ld markers", tick, hud_markers_halo2_frame_count());
+	main_halo2_marker_log_current_tick = NONE;
+}
+
 /* (ours, debug) frames drawn while the game ticks:
 HALO_H2_ENGINE_FRAME_TICKS=<tick>[:<name>],... draws a frame after each of
 the game's ticks from HALO_H2_ENGINE_FRAME_TICKS_FROM (default 50 before the
@@ -1815,7 +1867,13 @@ boolean main_halo2_run_from_environment(
 		main_halo2_state_trace_tick(tick);
 		/* (HALO_H2_ENGINE_FRAME_TICKS: the frame after the tick, as the
 		windowed game draws one after its ticks) */
+		main_halo2_marker_log_frame = main_halo2_marker_log_wants(tick);
 		main_halo2_frame_ticks_after_tick(tick);
+		main_halo2_marker_log_frame = FALSE;
+		/* (ours, a lab aid) HALO_H2_ENGINE_MARKER_LOG=<tick>,...: at those
+		ticks the game type's markers for the local user, as the HUD would be
+		handed them (headless: not drawn) and its rings */
+		main_halo2_marker_log_tick(tick);
 		/* (ours, a lab aid) HALO_H2_ENGINE_POSITIONS: the line without a network too */
 		if (networked || getenv("HALO_H2_ENGINE_POSITIONS"))
 		{

@@ -310,6 +310,11 @@ program (shell_xbox.c), Halo 1's memory already taken; FALSE if the
 variable is unset. *result is the process's exit code */
 boolean main_halo2_run_from_environment(int *result);
 
+/* (ours, debug) TRUE while HALO_H2_ENGINE_MARKER_LOG lists a tick's markers */
+boolean main_halo2_debug_marker_log_active(void);
+/* (ours, debug) TRUE while a frame drawn after such a tick draws */
+boolean main_halo2_debug_marker_log_frame(void);
+
 #endif
 
 #endif

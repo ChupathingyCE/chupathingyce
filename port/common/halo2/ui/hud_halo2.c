@@ -66,6 +66,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players_halo2.h"
 #include "game/game_engine_halo2.h"
 #include "main/main_halo2.h"
+#include "rasterizer/rasterizer_halo2.h"
 #include "halo2_ui.h"
 #include <xdk_d3d8.h>
 
@@ -295,6 +296,15 @@ static struct
 	long score_layouts_drawn;
 	long score_layout_index;
 	long score_widgets_drawn;
+	/* K g_interface_draw_inputs' marker values (hud_halo2_draw_marker_quad) */
+	real marker_input;
+	real marker_opacity;
+	real icon_timer_fraction;
+	real marker_fill_fraction;
+	/* the view the markers project into, and whether a frame is drawing */
+	struct rasterizer_halo2_camera camera;
+	boolean has_camera;
+	boolean drawing;
 } hud_halo2_globals;
 
 /* ---------- private code */
@@ -705,9 +715,9 @@ static void hud_halo2_anchor_position(
 
 /* K new_hud_function_evaluate (@retail 0x22ace7): what a widget's shader
 asks for by name. (ours) The local user's style is the first one, the
-markers and timers give 0 until the HUD has them, and the appearance is a
-blank one (K player_appearance_get_function_value @retail 0x14ccf0); the
-other names give 1 */
+marker's values are the last marker draw's (K g_interface_draw_inputs), and
+the appearance is a blank one (K player_appearance_get_function_value
+@retail 0x14ccf0); the other names give 1 */
 static real hud_halo2_function_value(
 	long object_index,
 	long name)
@@ -719,11 +729,15 @@ static real hud_halo2_function_value(
 	switch (name)
 	{
 	case HUD_HALO2_FUNCTION_ALTERNATE_STYLE:
-	case HUD_HALO2_FUNCTION_MARKER_OPACITY:
-	case HUD_HALO2_FUNCTION_ICON_TIMER_FRACTION:
-	case HUD_HALO2_FUNCTION_MARKER_INPUT:
-	case HUD_HALO2_FUNCTION_MARKER_FILL_FRACTION:
 		return 0.0f;
+	case HUD_HALO2_FUNCTION_MARKER_OPACITY:
+		return hud_halo2_globals.marker_opacity;
+	case HUD_HALO2_FUNCTION_ICON_TIMER_FRACTION:
+		return hud_halo2_globals.icon_timer_fraction;
+	case HUD_HALO2_FUNCTION_MARKER_INPUT:
+		return hud_halo2_globals.marker_input;
+	case HUD_HALO2_FUNCTION_MARKER_FILL_FRACTION:
+		return hud_halo2_globals.marker_fill_fraction;
 	case HUD_HALO2_FUNCTION_LEVEL_RANGE_FRACTION:
 		/* K: no level range (NONE) over 64 */
 		return -1.0f / 64.0f;
@@ -1366,6 +1380,97 @@ void hud_halo2_render(
 			hud_halo2_globals.score_layouts_drawn++;
 	}
 	hud_halo2_layout_draw(status.unit_layout_index, &status, _hud_weapon_halo2_none);
+	/* K new_hud_render_current_view: after the layouts (and the motion
+	sensor, not yet), the game type's marks (K
+	game_engine_render_hud_for_player @retail 0x15ea50) */
+	hud_halo2_globals.drawing = TRUE;
+	hud_markers_halo2_begin_frame(FALSE);
+	game_engine_halo2_render_hud_for_player(hud_markers_halo2_local_user());
+	hud_halo2_globals.drawing = FALSE;
+}
+
+void hud_halo2_camera_set(
+	struct rasterizer_halo2_camera const *camera)
+{
+	hud_halo2_globals.has_camera = camera != NULL;
+	if (camera)
+		hud_halo2_globals.camera = *camera;
+}
+
+struct rasterizer_halo2_camera const *hud_halo2_camera_get(
+	void)
+{
+	return hud_halo2_globals.has_camera ? &hud_halo2_globals.camera : NULL;
+}
+
+boolean hud_halo2_marker_view(
+	struct rasterizer_halo2_camera const **camera,
+	real *width,
+	real *height,
+	real safe_area[4])
+{
+	if (!hud_halo2_globals.drawing || !hud_halo2_globals.has_camera || hud_halo2_globals.scale <= 0.0f)
+		return FALSE;
+	*camera = &hud_halo2_globals.camera;
+	*width = (real)floor((real)hud_halo2_globals.width / hud_halo2_globals.scale);
+	*height = HUD_HALO2_SCREEN_HEIGHT;
+	memcpy(safe_area, hud_halo2_globals.safe_area, 4 * sizeof(real));
+	return TRUE;
+}
+
+/* K interface_render_textured_widget (@retail 0x22a664) for a marker's
+pointer, icon or border piece, with K g_interface_draw_inputs' marker
+values. (ours) The player's colors for an icon with a player (K
+new_hud_set_colored_player) aren't set yet: the HUD's are white */
+boolean hud_halo2_draw_marker_quad(
+	real const corners[4][2],
+	real const bounds[4],
+	long bitmap_tag_index,
+	long bitmap_index,
+	long shader_tag_index,
+	struct hud_marker_draw_inputs_halo2 const *inputs)
+{
+	struct shader_input_context_halo2 *context = &hud_halo2_globals.context;
+	struct bitmap_tag_halo2 const *tag;
+	struct bitmap_element_halo2 const *bitmap;
+	struct D3DBaseTexture *texture;
+	real coordinates[4][2];
+	real texture_width, texture_height;
+	boolean drawn;
+
+	if (!hud_halo2_globals.drawing || !hud_halo2_tag_is(bitmap_tag_index, HUD_HALO2_BITMAP_GROUP_TAG))
+		return FALSE;
+	tag = (struct bitmap_tag_halo2 const *)cache_files_halo2_tag_get(HUD_HALO2_BITMAP_GROUP_TAG, bitmap_tag_index);
+	bitmap = tag ? bitmaps_halo2_element(tag, bitmap_index) : NULL;
+	if (!bitmap)
+		return FALSE;
+	/* K bitmap_predict_texture: nothing until the texture is there */
+	texture = bitmaps_halo2_texture(bitmap_tag_index, bitmap_index);
+	if (!texture)
+	{
+		hud_halo2_globals.widgets_waiting++;
+		return FALSE;
+	}
+	texture_width = (bitmap->flags & BITMAP_HALO2_LINEAR_FLAG) ? (real)bitmap->width : 1.0f;
+	texture_height = (bitmap->flags & BITMAP_HALO2_LINEAR_FLAG) ? (real)bitmap->height : 1.0f;
+	coordinates[0][0] = coordinates[3][0] = bounds[0] * texture_width;
+	coordinates[1][0] = coordinates[2][0] = bounds[1] * texture_width;
+	coordinates[0][1] = coordinates[1][1] = bounds[2] * texture_height;
+	coordinates[2][1] = coordinates[3][1] = bounds[3] * texture_height;
+	memcpy(context->marker_color, inputs->marker_color, sizeof(context->marker_color));
+	memcpy(context->secondary_marker_color, inputs->secondary_marker_color, sizeof(context->secondary_marker_color));
+	hud_halo2_globals.marker_input = inputs->marker_input;
+	hud_halo2_globals.marker_opacity = inputs->marker_opacity;
+	hud_halo2_globals.icon_timer_fraction = inputs->icon_timer_fraction;
+	hud_halo2_globals.marker_fill_fraction = inputs->marker_fill_fraction;
+	drawn = hud_halo2_render_textured_widget(corners, (real const (*)[2])coordinates, bitmap_tag_index, bitmap_index,
+		shader_tag_index, texture);
+	if (drawn)
+		hud_halo2_globals.widgets_shaded++;
+	else
+		hud_halo2_globals.widgets_unshaded++;
+	hud_halo2_globals.widgets_drawn++;
+	return drawn;
 }
 
 void hud_halo2_dispose(
@@ -1376,6 +1481,7 @@ void hud_halo2_dispose(
 	hud_halo2_globals.vertex_shader = 0;
 	hud_halo2_globals.vertex_shader_tag = NONE;
 	hud_halo2_globals.vertex_shader_failed = FALSE;
+	hud_halo2_globals.has_camera = FALSE;
 }
 
 void hud_halo2_statistics(

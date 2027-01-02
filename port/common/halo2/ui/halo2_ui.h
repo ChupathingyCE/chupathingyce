@@ -232,6 +232,119 @@ void hud_halo2_statistics(long *widgets_drawn, long *widgets_waiting, long *widg
 /* the score display last frame: its layout (NONE: none), the frames it was
 drawn in, its widgets drawn last frame and the lead indicator's place */
 void hud_halo2_score_statistics(long *layout_index, long *frames, long *widgets_drawn, real *shown_lead);
+/* the view the markers project into (render_halo2.c, before ui_halo2_render) */
+struct rasterizer_halo2_camera;
+void hud_halo2_camera_set(struct rasterizer_halo2_camera const *camera);
+/* the view's camera this frame, NULL before one (the rings' fade) */
+struct rasterizer_halo2_camera const *hud_halo2_camera_get(void);
+/* (for hud_markers_halo2.c) the HUD's view in its own pixels: the camera,
+the view's size (480 high) and the safe area (left, top, right, bottom);
+FALSE outside a drawn frame (a headless run) */
+boolean hud_halo2_marker_view(struct rasterizer_halo2_camera const **camera, real *width, real *height,
+	real safe_area[4]);
+/* K g_interface_draw_inputs' marker values, then K
+interface_render_textured_widget: the bitmap's region (bounds x0, x1, y0,
+y1) over four corners in the HUD's pixels, clockwise from the top left,
+through the shader's widget pass. FALSE: not drawn (no texture yet, or no
+pass) */
+struct hud_marker_draw_inputs_halo2
+{
+	real marker_color[3];
+	real secondary_marker_color[3];
+	real marker_input;
+	real marker_opacity;
+	real icon_timer_fraction;
+	real marker_fill_fraction;
+	long player_index; /* K new_hud_set_colored_player: NONE for none */
+};
+boolean hud_halo2_draw_marker_quad(real const corners[4][2], real const bounds[4], long bitmap_tag_index,
+	long bitmap_index, long shader_tag_index, struct hud_marker_draw_inputs_halo2 const *inputs);
+
+/* ---------- prototypes/HUD_MARKERS_HALO2.C */
+
+enum
+{
+	/* K hud_marker.h */
+	HUD_MARKER_HALO2_ICON_CAPACITY = 2,
+	HUD_MARKER_HALO2_LABEL_INDEX = 1, /* K k_hud_marker_label_index: every marker's pointer and border */
+	/* K e_hud_marker_style */
+	_hud_marker_style_halo2_default = 0,
+	_hud_marker_style_halo2_alternate,
+	/* K e_marker_icon_kind: the HUD globals' images the game types use
+	(ctf_assault.cpp, player_hud_markers.cpp, hill_and_territories.cpp,
+	game_engine_defaults.cpp, juggernaut.cpp) */
+	_hud_marker_icon_halo2_goal = 0,
+	_hud_marker_icon_halo2_flag = 1, /* K k_marker_icon_flag; the bomb's is the next */
+	_hud_marker_icon_halo2_bomb = 2,
+	_hud_marker_icon_halo2_player = 3,
+	_hud_marker_icon_halo2_death = 4,
+	_hud_marker_icon_halo2_ball = 5, /* K k_ball_marker_icon */
+	_hud_marker_icon_halo2_hill = 6,
+	_hud_marker_icon_halo2_territory = 7,
+	/* K e_marker_activity (player_hud_markers.h) */
+	_hud_marker_activity_halo2_none = 0,
+	_hud_marker_activity_halo2_firing,
+	_hud_marker_activity_halo2_white,
+	_hud_marker_activity_halo2_damaged,
+	_hud_marker_activity_halo2_lean_right,
+	_hud_marker_activity_halo2_lean_left,
+};
+#define HUD_MARKER_HALO2_DEFAULT_MAXIMUM_LIFT 0.1f /* K k_marker_default_maximum_lift */
+
+/* K s_marker_icon */
+struct hud_marker_icon_halo2
+{
+	long kind;
+	real_rgb_color primary_color;
+	real_rgb_color secondary_color;
+	real timer_fraction;
+	long player_index;
+};
+
+/* K s_hud_marker: a marker's place in the world, its colors and up to two
+icons (the game types and the players' markers fill it, hud_markers_halo2_draw
+draws it) */
+struct hud_marker_halo2
+{
+	boolean never_fades;
+	boolean has_border;
+	long label_index;
+	real_point3d position;
+	real base_height;
+	real maximum_lift;
+	real screen_height_offset;
+	long ignored_object_index;
+	real_rgb_color primary_color;
+	real_rgb_color secondary_color;
+	real alpha;
+	real fill_fraction;
+	long icon_count;
+	struct hud_marker_icon_halo2 icons[HUD_MARKER_HALO2_ICON_CAPACITY];
+};
+
+/* K g_color_opaque_gray, red, blue, yellow, white, black (globals.cpp) */
+extern real_rgb_color const hud_marker_halo2_gray;
+extern real_rgb_color const hud_marker_halo2_red;
+extern real_rgb_color const hud_marker_halo2_blue;
+extern real_rgb_color const hud_marker_halo2_yellow;
+extern real_rgb_color const hud_marker_halo2_white;
+extern real_rgb_color const hud_marker_halo2_black;
+
+/* (ours) the local user whose view the markers are for (K
+g_render_view_storage.view_context.local_user): 0 */
+long hud_markers_halo2_local_user(void);
+/* K player_get_marker_color (player_marker_color.cpp @retail 0x13927e),
+and the same choice inline (ctf_get_marker_color, hill's
+local_marker_color_inline): the local player's HUD style's color */
+void hud_markers_halo2_local_color(real_rgb_color *color);
+/* K player_marker_build (player_hud_markers.cpp @retail 0x162550) */
+boolean hud_markers_halo2_build_player(long player_index, struct hud_marker_halo2 *marker);
+/* K hud_marker_draw (hud_marker_projection.cpp @retail 0x24e59f) */
+void hud_markers_halo2_draw(struct hud_marker_halo2 const *marker);
+/* (ours) the frame's markers: counted and, with logging on, a line each
+(what the game handed the HUD, and where the HUD put it) */
+void hud_markers_halo2_begin_frame(boolean log);
+long hud_markers_halo2_frame_count(void);
 
 /* ---------- prototypes/HUD_MESSAGES_HALO2.C */
 

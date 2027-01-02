@@ -38,6 +38,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
+#include "../../port/common/halo2/ui/halo2_ui.h"
+
+/* K k_hill_ring_height (hill_and_territories.cpp) */
+#define HILL_HALO2_RING_HEIGHT 0.8f
 
 #include <math.h>
 #include <stddef.h>
@@ -867,6 +871,129 @@ static void hill_halo2_on_player_ready(
 	game_engine_event_halo2_send(&event);
 }
 
+/* K hill_color (hill_and_territories.cpp @retail 0x2be3b0): gray for an
+empty hill or one with both sides in it; else in team games the last
+occupant's team color; individual games and views without a player the
+local marker color */
+static void hill_halo2_color(
+	long player_index,
+	real_rgb_color *color)
+{
+	struct hill_halo2_state const *state = hill_halo2_state();
+	struct player_halo2 const *player;
+	boolean friendly = FALSE, enemy = FALSE;
+	long occupant = NONE, index;
+
+	if (player_index == NONE || !(player = player_halo2_get(player_index)))
+	{
+		hud_markers_halo2_local_color(color);
+		return;
+	}
+	for (index = hill_halo2_next_player_with_unit(NONE); index != NONE; index = hill_halo2_next_player_with_unit(index))
+	{
+		if ((1 << (unsigned char)index) & state->occupant_mask)
+		{
+			occupant = index;
+			if (game_engine_halo2_player_team(player_halo2_get(index)) == game_engine_halo2_player_team(player))
+				friendly = TRUE;
+			else
+				enemy = TRUE;
+		}
+	}
+	if (friendly == enemy)
+	{
+		*color = hud_marker_halo2_gray;
+		return;
+	}
+	if (hill_halo2_is_team_game())
+		player_halo2_team_color(game_engine_halo2_player_team(player_halo2_get(occupant)), color);
+	else
+		hud_markers_halo2_local_color(color);
+}
+
+/* K hill_marker (hill_and_territories.cpp @retail 0x2be6d0): the hill's
+center marker for a valid outline, fading in from one to two radii of the
+viewer's distance across the ground */
+static void hill_halo2_marker(
+	long local_user_index,
+	struct hill_halo2_polygon const *hill)
+{
+	struct hud_marker_halo2 marker;
+	real_rgb_color color;
+	real fade = 1.0f;
+	long player_index;
+
+	if (!hill_halo2_polygon_is_valid(hill))
+		return;
+	player_index = game_engine_halo2_local_user_player(local_user_index);
+	if (player_index != NONE && player_halo2_get(player_index)->unit_index != NONE)
+	{
+		real_point3d position;
+		real dx, dy, distance;
+
+		object_halo2_world_position(player_halo2_get(player_index)->unit_index, &position);
+		dx = hill->center.x - position.x;
+		dy = hill->center.y - position.y;
+		distance = (real)sqrt(dx * dx + dy * dy) / hill->radius - 1.0f;
+		fade = distance < 0.0f ? 0.0f : distance > 1.0f ? 1.0f : distance;
+	}
+	hill_halo2_color(player_index, &color);
+	marker.never_fades = TRUE;
+	marker.has_border = FALSE;
+	marker.label_index = HUD_MARKER_HALO2_LABEL_INDEX;
+	marker.position = hill->center;
+	marker.base_height = 0.0f;
+	marker.maximum_lift = HUD_MARKER_HALO2_DEFAULT_MAXIMUM_LIFT;
+	marker.screen_height_offset = 0.0f;
+	marker.ignored_object_index = NONE;
+	marker.primary_color = color;
+	marker.secondary_color = color;
+	marker.alpha = fade;
+	marker.fill_fraction = 1.0f;
+	marker.icon_count = 1;
+	marker.icons[0].kind = _hud_marker_icon_halo2_hill;
+	marker.icons[0].primary_color = color;
+	marker.icons[0].secondary_color = color;
+	marker.icons[0].timer_fraction = 1.0f;
+	marker.icons[0].player_index = NONE;
+	hud_markers_halo2_draw(&marker);
+}
+
+/* K c_hill_game_engine::draw_player_hud (hill_game_engine.cpp @retail
+0x2bd820): the hill's marker, and a viewer with a unit sees the
+nonhostile players' */
+static void hill_halo2_draw_player_hud(
+	long local_user_index)
+{
+	hill_halo2_marker(local_user_index, &hill_halo2_state()->polygon);
+	game_engine_halo2_draw_teammate_markers(game_engine_halo2_local_user_player(local_user_index));
+}
+
+/* K c_hill_game_engine::draw_objective_markers (hill_game_engine.cpp
+@retail 0x2bd240) with hill_queue_ring (hill_and_territories.cpp @retail
+0x2be670) and hill_on_ring_pass (@retail 0x2be5d0): the ring for a valid
+outline, in the viewer's hill color, K k_hill_ring_height high */
+static void hill_halo2_draw_objective_markers(
+	long player_index)
+{
+	struct hill_halo2_state const *state = hill_halo2_state();
+	struct game_engine_ring_halo2 ring;
+
+	if (!hill_halo2_polygon_is_valid(&state->polygon))
+		return;
+	ring.material_tag = game_engine_halo2_ring_material();
+	ring.position = state->polygon.center;
+	ring.count = HILL_HALO2_POLYGON_VERTEX_COUNT;
+	memcpy(ring.vertices, state->polygon.vertices, sizeof(ring.vertices));
+	ring.center = state->polygon.center;
+	ring.radius = state->polygon.radius;
+	ring.perimeter = state->polygon.perimeter;
+	/* K hill_on_ring_pass: the view's local player's color */
+	hill_halo2_color(player_index, &ring.color);
+	ring.height = HILL_HALO2_RING_HEIGHT;
+	game_engine_halo2_queue_ring(&ring);
+}
+
 /* K c_hill_game_engine (hill_game_engine.cpp): the methods that run so far */
 struct game_engine_halo2_type const game_engine_halo2_king = {
 	GAME_ENGINE_HALO2_TYPE_KING_OF_THE_HILL,
@@ -897,6 +1024,8 @@ struct game_engine_halo2_type const game_engine_halo2_king = {
 	NULL,
 	NULL,
 	hill_halo2_on_player_ready,
+	hill_halo2_draw_player_hud,
+	hill_halo2_draw_objective_markers,
 };
 
 #endif

@@ -29,6 +29,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/render/shader_animations_halo2.h"
 #include "../../port/common/halo2/ui/halo2_ui.h"
 #include "main/main_halo2.h"
+#include "game/game_engine_halo2.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -444,6 +445,11 @@ void render_halo2_frame(
 			if (render_halo2_stage_enabled("HALO_H2_ENGINE_TRANSPARENT"))
 				structure_render_halo2_draw_mode(view.position, _render_mode_halo2_transparent, &later);
 			statistics->transparent_parts = later.parts_drawn;
+			/* K render_view_passes: the game type's marks in the world (the
+			hill and bomb site rings) into the transparent queue, after the
+			transparent mode (K game_engine_render_world_for_player) */
+			hud_halo2_camera_set(&view);
+			game_engine_halo2_render_world_for_player();
 			/* K render_queues_build's particle_systems_queue_for_view: the
 			particles' locations into the same queue
 			(HALO_H2_ENGINE_PARTICLES=0 leaves them out, to compare) */

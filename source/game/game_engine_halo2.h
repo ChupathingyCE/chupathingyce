@@ -392,6 +392,21 @@ void game_engine_halo2_describe_score_display(long player_index, void (*print)(c
 /* (ours, for the log) a player's spawn at the start */
 void game_engine_halo2_note_spawn(long player_index, short location_index);
 
+/* K game_engine_render_hud_for_player (@retail 0x15ea50): the game type's
+markers on the local user's HUD */
+void game_engine_halo2_render_hud_for_player(long local_user_index);
+/* K game_engine_render_world_for_player (@retail 0x1595d0): the game
+type's marks in the world for the view's local player (the rings) */
+void game_engine_halo2_render_world_for_player(void);
+/* K player_marker_set_activity (player_marker_activity.cpp @retail
+0x1628f0): an activity on the player's marker for half a second, or queued */
+void game_engine_halo2_player_marker_set_activity(long player_index, long activity);
+/* K g_multiplayer_match_state->players[slot]: the player's marker state
+(the HUD's player markers), NULL without a game type */
+struct game_engine_halo2_player_state const *game_engine_halo2_player_marker_state(long player_index);
+/* K game_engine_player_take_hit (@retail 0x15cbf0) */
+void game_engine_halo2_player_take_hit(long attacker_index, long victim_index, boolean nonhostile);
+
 #endif
 
 #endif

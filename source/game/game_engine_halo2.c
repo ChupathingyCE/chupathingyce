@@ -308,6 +308,14 @@ static void game_engine_halo2_slayer_on_player_ready(
 	game_engine_halo2_send_opening_event(_game_event_halo2_group_slayer, _slayer_event_halo2_opening, player_index);
 }
 
+/* K c_kill_scoring_engine::draw_player_hud (game_engine_teammate_markers.cpp
+@retail 0x24dc60) */
+static void game_engine_halo2_slayer_draw_player_hud(
+	long local_user_index)
+{
+	game_engine_halo2_draw_teammate_markers(game_engine_halo2_local_user_player(local_user_index));
+}
+
 static struct game_engine_halo2_type const game_engine_halo2_slayer =
 {
 	GAME_ENGINE_HALO2_TYPE_SLAYER,
@@ -337,6 +345,8 @@ static struct game_engine_halo2_type const game_engine_halo2_slayer =
 	NULL,
 	NULL,
 	game_engine_halo2_slayer_on_player_ready,
+	game_engine_halo2_slayer_draw_player_hud,
+	NULL,
 };
 
 /* K globals.cpp g_game_engine_table: CTF (1) and Assault (9) share an
@@ -2711,6 +2721,180 @@ static void game_engine_halo2_update_player_speeds(
 	}
 }
 
+/* K k_marker_activity_seconds (player_marker_activity.cpp) */
+#define GAME_ENGINE_HALO2_MARKER_ACTIVITY_SECONDS 0.5f
+
+static unsigned char game_engine_halo2_marker_activity_ticks(
+	void)
+{
+	/* K real_to_long: to the nearest */
+	return (unsigned char)(long)floor((real)game_engine_halo2_ticks_per_second() * GAME_ENGINE_HALO2_MARKER_ACTIVITY_SECONDS + 0.5f);
+}
+
+/* K player_marker_update (player_marker_activity.cpp @retail 0x162a30):
+the activity counted down and the queued one shown, except on a
+distributed client (the host's comes in its updates); the death marker
+counted down on every machine. (ours) K marks the player's entity changed
+for the clients; the lab's machines run the same ticks */
+static void game_engine_halo2_player_marker_update(
+	long player_index)
+{
+	struct game_engine_halo2_player_state *state = &game_engine_halo2_match->players[player_index & 0xFFFF];
+
+	if (!game_engine_halo2_distributed_client())
+	{
+		if (state->activity_ticks_remaining != 0 && --state->activity_ticks_remaining == 0)
+		{
+			if (state->queued_activity != _hud_marker_activity_halo2_none)
+			{
+				state->marker_activity = (unsigned char)state->queued_activity;
+				state->activity_ticks_remaining = game_engine_halo2_marker_activity_ticks();
+				state->queued_activity = _hud_marker_activity_halo2_none;
+			}
+			else
+			{
+				state->marker_activity = _hud_marker_activity_halo2_none;
+				state->activity_ticks_remaining = 0;
+			}
+		}
+	}
+	if (state->death_marker_duration_ticks != 0)
+	{
+		long time = state->death_marker_remaining_ticks - 1;
+
+		time = time > 0 ? time : 0;
+		state->death_marker_remaining_ticks = (short)time;
+		if ((short)time == 0)
+		{
+			state->has_death_marker = FALSE;
+			state->death_marker_duration_ticks = 0;
+			state->death_marker_remaining_ticks = 0;
+		}
+	}
+}
+
+void game_engine_halo2_player_marker_set_activity(
+	long player_index,
+	long activity)
+{
+	struct game_engine_halo2_player_state *state;
+
+	if (!game_engine_halo2_get() || game_engine_halo2_distributed_client() || player_index == NONE)
+		return;
+	state = &game_engine_halo2_match->players[player_index & 0xFFFF];
+	/* K: clearing also cancels the waiting one */
+	if (activity == _hud_marker_activity_halo2_none)
+	{
+		state->marker_activity = _hud_marker_activity_halo2_none;
+		state->activity_ticks_remaining = 0;
+		state->queued_activity = _hud_marker_activity_halo2_none;
+	}
+	else if (state->marker_activity == _hud_marker_activity_halo2_none)
+	{
+		state->marker_activity = (unsigned char)activity;
+		state->activity_ticks_remaining = game_engine_halo2_marker_activity_ticks();
+	}
+	else if (activity != state->marker_activity)
+	{
+		if (activity != state->queued_activity)
+		{
+			if (state->queued_activity == _hud_marker_activity_halo2_none)
+			{
+				state->queued_activity = (signed char)activity;
+			}
+			else
+			{
+				/* K: a third advances the queue unless a hit is showing */
+				if (state->marker_activity != _hud_marker_activity_halo2_damaged)
+				{
+					state->marker_activity = (unsigned char)state->queued_activity;
+					state->activity_ticks_remaining = game_engine_halo2_marker_activity_ticks();
+				}
+				state->queued_activity = (signed char)activity;
+			}
+		}
+	}
+	/* K: a repeat extends it unless a hit waits */
+	else if (activity == _hud_marker_activity_halo2_damaged || state->queued_activity != _hud_marker_activity_halo2_damaged)
+	{
+		state->activity_ticks_remaining = game_engine_halo2_marker_activity_ticks();
+	}
+}
+
+/* K game_engine_player_take_hit (@retail 0x15cbf0): the victim's marker
+shows the hit. (ours) No game type has on_player_hit in our rows (K's are
+all c_game_engine's empty one) */
+void game_engine_halo2_player_take_hit(
+	long attacker_index,
+	long victim_index,
+	boolean nonhostile)
+{
+	(void)attacker_index;
+	(void)nonhostile;
+	if (victim_index != NONE && player_halo2_get(victim_index))
+		game_engine_halo2_player_marker_set_activity(victim_index, _hud_marker_activity_halo2_damaged);
+}
+
+struct game_engine_halo2_player_state const *game_engine_halo2_player_marker_state(
+	long player_index)
+{
+	if (!game_engine_halo2_get() || player_index == NONE)
+		return NULL;
+	return &game_engine_halo2_match->players[player_index & 0xFFFF];
+}
+
+long game_engine_halo2_local_user_player(
+	long local_user_index)
+{
+	struct players_halo2_globals *globals = players_halo2_globals();
+
+	if (!globals || local_user_index < 0 || local_user_index >= PLAYERS_HALO2_LOCAL_LIMIT)
+		return NONE;
+	return globals->players_by_user[local_user_index];
+}
+
+void game_engine_halo2_draw_teammate_markers(
+	long player_index)
+{
+	struct player_halo2 const *viewer;
+	long index;
+
+	if (player_index == NONE || !(viewer = player_halo2_get(player_index)) || viewer->unit_index == NONE)
+		return;
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		struct hud_marker_halo2 marker;
+
+		if (index == player_index || game_engine_halo2_is_opposing_team(game_engine_halo2_player_team(player_halo2_get(index)),
+			game_engine_halo2_player_team(viewer)))
+		{
+			continue;
+		}
+		if (hud_markers_halo2_build_player(index, &marker))
+			hud_markers_halo2_draw(&marker);
+	}
+}
+
+void game_engine_halo2_render_hud_for_player(
+	long local_user_index)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+
+	if (engine && local_user_index != NONE && engine->draw_player_hud)
+		engine->draw_player_hud(local_user_index);
+}
+
+void game_engine_halo2_render_world_for_player(
+	void)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	long player_index = game_engine_halo2_local_user_player(hud_markers_halo2_local_user());
+
+	game_engine_halo2_rings_begin_frame();
+	if (engine && player_index != NONE && engine->draw_objective_markers)
+		engine->draw_objective_markers(player_index);
+}
+
 /* K game_engine_tick_gameplay (multiplayer_match_transitions.cpp @retail
 0x15c150): the clock, the map's items, the shield rule and each player,
 the game type, the speeds, the survivors and leaders, the respawn holds */
@@ -2740,6 +2924,7 @@ void game_engine_halo2_tick_gameplay(
 		game_engine_halo2_update_player_timers(index);
 		if (engine->update_player)
 			engine->update_player(index);
+		game_engine_halo2_player_marker_update(index);
 	}
 	globals->cleanup_population = player_count > GAME_ENGINE_HALO2_SMALL_MATCH_PLAYER_LIMIT;
 	if (player_count > GAME_ENGINE_HALO2_SMALL_MATCH_PLAYER_LIMIT)
