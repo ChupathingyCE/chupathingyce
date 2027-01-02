@@ -35,6 +35,8 @@ enum
 	_spawn_influence_halo2_vehicle_with_enemy = 2,
 	_spawn_influence_halo2_vehicle_without_enemy = 3,
 	_spawn_influence_halo2_vehicle_without_bipeds = 4,
+	_spawn_influence_halo2_ball_added_second = 5, /* Oddball adds both at each ball, 6 before 5 */
+	_spawn_influence_halo2_ball_added_first = 6,
 	_spawn_influence_halo2_death_marker = 10,
 	SPAWN_INFLUENCE_HALO2_TYPE_COUNT = 12,
 };
@@ -68,6 +70,8 @@ weight from the multiplayer globals, then the scenario's overrides */
 void spawn_influences_halo2_initialize(void);
 /* K spawn_influences_collect (@retail 0x23bc40) */
 void spawn_influences_halo2_collect(long player_index, struct spawn_influence_halo2_list *list);
+/* K spawn_influence_add_by_type (@retail 0x23ba10): the type's radii and weight at the point */
+void spawn_influence_halo2_add_by_type(long type, real_point3d const *point, struct spawn_influence_halo2_list *list);
 /* K spawn_point_score (@retail 0x23ba90), deterministic: the influences'
 weight plus a share of the random weight, the seed stepped */
 real spawn_point_halo2_score(real_point3d const *point, struct spawn_influence_halo2_list *list, unsigned long *seed);

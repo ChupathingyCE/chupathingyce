@@ -273,3 +273,54 @@ def test_juggernaut(tmp_path):
     ended = [line for line in lines if line[1] == 2]
     assert ended and ended[0][0] == 30 * 30 and ended[0][2][1][0] == 0, report
     assert OVER.search(text), report
+
+
+ODDBALL = re.compile(r"halo2 game engine: tick (\d+), game time \d+, oddball homes (-?\d+) (-?\d+) (-?\d+); ball 0: object ([0-9a-f]{8}) "
+                     r"carrier (-?\d+) intervals (-?\d+)")
+
+
+def test_oddball(tmp_path):
+    """Oddball (K c_ball_possession_engine, game_engine_defaults.cpp and
+    team_ball_scoring.cpp) to five on Lockout, with the lab's game id and
+    seed fixed (HALO_H2_NET_LAB_GAME_ID=6, HALO_H2_NET_LAB_SEED=1, lab aids)
+    so the host's player starts on the ball's floor. The map's oddball
+    homes (K set_up_for_map: markers of type 4 at base 8) give the ball a
+    home; the first update makes it there from the multiplayer globals'
+    held item and registers it as objective 0 (K oddball_spawn_ball,
+    game_engine_register_objective). The host's player walks to it with
+    use held (the headless input's "item", a lab aid that aims at the
+    nearest loose objective) and takes it as a weapon (K
+    player_perform_action_requests, then item_set_owner_unit's
+    game_engine_on_objective_picked_up). The carrier scores a point each
+    second (K oddball_update_ball's one-second timer, from the pickup) and
+    wins at five; both machines log the same ticks."""
+    text, report = play(tmp_path, 800, {"HALO_H2_ENGINE_GAME_TYPE": "3", "HALO_H2_ENGINE_SCORE_LIMIT": "5",
+                                        "HALO_H2_ENGINE_TIME_LIMIT": "25", "HALO_H2_NET_LAB_GAME_ID": "6",
+                                        "HALO_H2_NET_LAB_SEED": "1"},
+                        {"HALO_H2_ENGINE_INPUT": "700 item 1 0 0 0 0x2"}, {"HALO_H2_ENGINE_INPUT": "800 0 0 0 0 0 0"})
+    assert "halo2 game engine: start: type 3, teams off" in text, report
+    states = [(int(m.group(1)), tuple(map(int, m.group(2, 3, 4))), m.group(5), int(m.group(6)), int(m.group(7)))
+              for m in ODDBALL.finditer(text)]
+    # three homes on Lockout, the ball made at tick 0 and loose
+    assert states and states[0][0] == 0 and all(home >= 0 for home in states[0][1]) and states[0][3] == -1, report
+    picked = [state for state in states if state[3] == 0]
+    assert picked, report
+    pickup_tick = picked[0][0]
+    # the same ball object all game
+    assert all(state[2] == states[0][2] for state in states), report
+    lines = scores(text)
+    points = [(tick, players[0][0]) for tick, state, players in lines if players[0][0] > 0]
+    first = {}
+    for tick, score in points:
+        first.setdefault(score, tick)
+    assert sorted(first) == [1, 2, 3, 4, 5], report
+    # the first point a second after the pickup (the timer runs from the
+    # pickup's tick), then one a second
+    assert 0 < first[1] - pickup_tick <= 30, report
+    assert [first[n + 1] - first[n] for n in range(1, 5)] == [30] * 4, report
+    # the fifth point is the score to win: the round ends on it
+    ended = [line for line in lines if line[1] == 2]
+    assert ended and ended[0][0] == first[5], report
+    assert OVER.search(text), report
+    # kills don't score in Oddball: nobody died
+    assert all(players[1][0] == 0 for _, _, players in lines), report
