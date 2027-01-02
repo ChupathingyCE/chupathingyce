@@ -55,6 +55,8 @@ enum
 	/* K k_character_variant_capacity (actor_unit_management.cpp): the
 	model variant indices counted */
 	AI_SQUADS_HALO2_CHARACTER_VARIANT_CAPACITY = 64,
+	/* K k_character_crouch_settings_size */
+	AI_SQUADS_HALO2_CROUCH_SETTINGS_SIZE = 0x10,
 };
 
 /* K k_random_multiplier, k_random_increment, k_random_result_shift */
@@ -698,7 +700,155 @@ static boolean ai_squads_halo2_in_group(
 	return FALSE;
 }
 
+/* K actor_apply_squad_orders (actor_state_and_controls.cpp @retail
+0x1e4570): the actor lets go of its firing position. (The order's
+camouflage, close approach, vehicle avoidance and alertness come with
+their systems) */
+static void ai_squads_halo2_apply_actor_orders(
+	long actor_index,
+	struct scenario_order_halo2 const *order)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_reference_halo2 none;
+
+	if (!actor)
+		return;
+	none.entry_index = NONE;
+	none.block_or_type = NONE;
+	ai_firing_positions_halo2_claim(actor_index, none);
+	actor->reached_firing_position_flag = FALSE;
+	(void)order;
+}
+
+/* K squad_set_orders (squad_management.cpp @retail 0x202e90). (The
+target-player orders' areas, the order's script and the clumps' alertness
+come with their systems) */
+static void ai_squads_halo2_set_orders(
+	long squad_index,
+	short order_index,
+	boolean is_own_order)
+{
+	struct squad_halo2 *squad = squad_halo2_get(squad_index);
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+	struct main_halo2_game_time *time = main_halo2_game_time();
+
+	if (!squad || !scenario)
+		return;
+	squad->order_start_time = time ? time->game_time : 0;
+	squad->pending_order_index = NONE;
+	squad->order_delay_ticks = NONE;
+	squad->uses_alternate_areas = FALSE;
+	if (squad->order_index != order_index ||
+		(boolean)((squad->flags >> _squad_halo2_own_order_bit) & 1) != is_own_order)
+	{
+		struct scenario_order_halo2 *order = order_index >= 0 && order_index < scenario->orders.count ?
+			TAG_BLOCK_HALO2_GET(&scenario->orders, order_index, struct scenario_order_halo2) : NULL;
+		long actor_index;
+
+		squad->order_index = order_index;
+		if (is_own_order)
+			squad->flags |= 1 << _squad_halo2_own_order_bit;
+		else
+			squad->flags &= ~(1 << _squad_halo2_own_order_bit);
+		squad->target_object_index = NONE;
+		for (actor_index = squad->first_actor_index; actor_index != NONE;)
+		{
+			struct actor_halo2 *actor = actor_halo2_get(actor_index);
+
+			if (!actor)
+				break;
+			ai_squads_halo2_apply_actor_orders(actor_index, order);
+			actor_index = actor->next_actor_index;
+		}
+		if (order)
+		{
+			if (order->style_index == NONE)
+				memset(squad->enabled_types, 0xFF, sizeof(squad->enabled_types));
+			else if (order->style_index >= 0 && order->style_index < scenario->styles.count)
+			{
+				struct tag_reference_halo2 *reference = TAG_BLOCK_HALO2_GET(&scenario->styles, order->style_index,
+					struct tag_reference_halo2);
+				struct ai_style_halo2 *style = reference && reference->index != NONE ?
+					tag_get(STYLE_HALO2_GROUP_TAG, reference->index) : NULL;
+
+				if (style)
+					memcpy(squad->enabled_types, style->allowed_behavior_bits, sizeof(squad->enabled_types));
+			}
+		}
+		/* (ours) without an order the mask stays: K's default set comes
+		with the behaviors' types */
+	}
+}
+
+/* K squad_initialize_orders_and_activity (squad_initialization.cpp
+@retail 0x2011f0), the squad's first order: its own. (The groups' orders,
+the structure binding, the statistics, the activation and the clumps come
+with their systems) */
+static void ai_squads_halo2_initialize_orders(
+	long squad_index)
+{
+	struct squad_halo2 *squad = squad_halo2_get(squad_index);
+	struct squad_definition_halo2 *definition = ai_squads_halo2_definition(squad_index);
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+
+	if (!squad || !definition || !scenario || ((squad->flags >> _squad_halo2_orders_initialized_bit) & 1))
+		return;
+	squad->flags |= 1 << _squad_halo2_orders_initialized_bit;
+	if (definition->order_index >= 0 && definition->order_index < scenario->orders.count)
+		ai_squads_halo2_set_orders(squad_index, definition->order_index, TRUE);
+}
+
 /* ---------- public code */
+
+struct scenario_order_halo2 *ai_squads_halo2_order(
+	struct squad_halo2 const *squad)
+{
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+
+	if (!squad || !scenario || squad->order_index == NONE)
+		return NULL;
+	return TAG_BLOCK_HALO2_GET(&scenario->orders, squad->order_index, struct scenario_order_halo2);
+}
+
+struct ai_style_halo2 *ai_squads_halo2_actor_style(
+	long actor_index)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+	struct scenario_order_halo2 *order;
+	struct tag_reference_halo2 *reference;
+
+	/* the command scripts' styles come with the scripts */
+	if (!actor || actor->squad_index == NONE || !scenario)
+		return NULL;
+	order = ai_squads_halo2_order(squad_halo2_get(actor->squad_index));
+	if (!order || order->style_index < 0 || order->style_index >= scenario->styles.count)
+		return NULL;
+	reference = TAG_BLOCK_HALO2_GET(&scenario->styles, order->style_index, struct tag_reference_halo2);
+	return reference && reference->index != NONE ? tag_get(STYLE_HALO2_GROUP_TAG, reference->index) : NULL;
+}
+
+unsigned long const *ai_squads_halo2_crouch_settings(
+	long actor_index)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_style_halo2 *style = ai_squads_halo2_actor_style(actor_index);
+	long block_offset = offsetof(struct character_definition_halo2, style_blocks) +
+		_character_halo2_style_crouch * sizeof(struct character_block_halo2);
+	short settings_index = 0;
+	void *result;
+
+	if (!actor)
+		return NULL;
+	if (style)
+		settings_index = style->block_indices[0] ? (short)(style->block_indices[0] - 1) : style->default_index;
+	/* K: an index past the block's end gives its first entry */
+	result = character_halo2_block(actor->character_index, block_offset, AI_SQUADS_HALO2_CROUCH_SETTINGS_SIZE,
+		settings_index);
+	if (!result)
+		result = character_halo2_block(actor->character_index, block_offset, AI_SQUADS_HALO2_CROUCH_SETTINGS_SIZE, 0);
+	return (unsigned long const *)result;
+}
 
 struct squad_definition_halo2 *ai_squads_halo2_definition(
 	long squad_index)
@@ -855,6 +1005,7 @@ void ai_squads_halo2_spawn(
 			ai_squads_halo2_spawn_actor_at_location(chosen, (short)squad_index) != NONE)
 			squad->spawn_count++;
 	}
+	ai_squads_halo2_initialize_orders(squad_index);
 }
 
 /* K squad_add_actor (@retail 0x203d70), the parts that exist: the actor at
@@ -1121,11 +1272,12 @@ void ai_squads_halo2_describe(
 			continue;
 		first = ai_squads_halo2_location(definition, 0);
 		log_line("halo2 ai: squad %ld %.32s team %d (%d) character %d counts %d %d locations %ld%s at %.2f %.2f %.2f "
-			"flags %08lx", index, definition->name, definition->team, squad ? squad->team : -1,
+			"flags %08lx zone %d order %d", index, definition->name, definition->team, squad ? squad->team : -1,
 			definition->character_type_index, definition->normal_count, definition->legendary_count,
 			definition->starting_locations.count, first && first->character_type_index != NONE ? " (own characters)" : "",
 			first ? first->position.point.x : 0.0f, first ? first->position.point.y : 0.0f,
-			first ? first->position.point.z : 0.0f, (unsigned long)definition->flags);
+			first ? first->position.point.z : 0.0f, (unsigned long)definition->flags, definition->starting_zone,
+			definition->order_index);
 	}
 }
 

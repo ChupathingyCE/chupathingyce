@@ -232,7 +232,10 @@ void ai_halo2_map_begin(
 	ai_halo2_globals_initialize_for_new_map();
 	ai_halo2_pool_reset(main_halo2_storage.actors);
 	if (main_halo2_storage.ai_firing_position_owners)
+	{
 		memset(main_halo2_storage.ai_firing_position_owners, 0, AI_HALO2_FIRING_POSITION_OWNERS_SIZE);
+		ai_firing_positions_halo2_initialize();
+	}
 	ai_halo2_pool_reset(main_halo2_storage.swarms);
 	ai_halo2_pool_reset(main_halo2_storage.props);
 	ai_halo2_pool_reset(main_halo2_storage.prop_refs);
@@ -550,6 +553,9 @@ void ai_halo2_log_state(
 		"%ld weapons", counts->squads_spawned, counts->actors_created, counts->actors_failed, counts->weapons_given,
 		counts->sight_checks, counts->sight_traces, counts->notices, counts->decisions, counts->behavior_changes,
 		counts->shots_requested, counts->vehicles_waiting, counts->swarms_waiting, counts->weapons_waiting);
+	log_line("halo2 ai: %ld firing-position searches, %ld claims, %ld paths planned (%ld failed), %ld ranged attacks "
+		"refused", ai_firing_positions_halo2_search_count(), counts->firing_positions_claimed, counts->paths_planned,
+		counts->path_failures, counts->ranged_attack_refusals);
 	{
 		char text[256];
 		long length = 0;
