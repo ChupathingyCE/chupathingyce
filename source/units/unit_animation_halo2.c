@@ -83,13 +83,66 @@ static struct animation_state_halo2 *unit_animation_halo2_state(
 	return animation_state_halo2_get(unit_index);
 }
 
-/* K unit_animation_is_seat_entry (unit_seat_entry_animation.cpp @retail):
-(the seats come with the vehicles' lane: no unit sits in one here) */
-static boolean unit_animation_halo2_is_seat_entry(
+/* K unit_animation_is_seat_entry (unit_seat_entry_animation.cpp @retail
+0xc7070): the current set is one of the seat entries (K
+g_unit_seat_entry_animation_table) */
+boolean unit_animation_halo2_is_seat_entry(
 	long unit_index)
 {
-	(void)unit_index;
+	struct animation_state_halo2 const *state = unit_animation_halo2_state(unit_index);
+	long i;
+
+	if (!state)
+		return FALSE;
+	for (i = 0; i < UNIT_ANIMATION_HALO2_SEAT_ENTRY_COUNT; i++)
+	{
+		if (unit_animation_halo2_seat_entry_name(i) == state->current.set)
+			return TRUE;
+	}
 	return FALSE;
+}
+
+long unit_animation_halo2_seat_entry_name(
+	long index)
+{
+	switch (index)
+	{
+	case 0: return UNIT_ANIMATION_HALO2_ID(_animation_enter);
+	case 1: return UNIT_ANIMATION_HALO2_ID(_animation_seat_entry_1);
+	case 2: return UNIT_ANIMATION_HALO2_ID(_animation_seat_entry_2);
+	case 3: return UNIT_ANIMATION_HALO2_ID(_animation_seat_entry_3);
+	case 4: return UNIT_ANIMATION_HALO2_ID(_animation_seat_entry_4);
+	}
+	return NONE;
+}
+
+/* K unit_animation_get_start_matrix (unit_animation_access.cpp @retail
+0x10f9b0): the root's matrix at the start of the mode and set's clip (the
+default weapon class with use_default_weapon_class, else the unit's;
+the default weapon type); FALSE without one */
+boolean unit_animation_halo2_get_start_matrix(
+	long unit_index,
+	long mode,
+	long set,
+	long lookup_flags,
+	real_matrix4x3 *matrix,
+	boolean use_default_weapon_class)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct animation_names_halo2 names, found;
+	struct animation_in_graph_halo2 animation_id;
+
+	if (!state)
+		return FALSE;
+	animation_id.graph_index = NONE;
+	animation_id.index = NONE;
+	animation_state_halo2_animation_lookup(state, &names, &found, mode,
+		use_default_weapon_class ? UNIT_ANIMATION_HALO2_ID(_string_id_default) : UNIT_ANIMATION_HALO2_ID(_string_id_current),
+		UNIT_ANIMATION_HALO2_ID(_string_id_default), set, lookup_flags, &animation_id);
+	if (animation_id.index == NONE)
+		return FALSE;
+	animation_state_halo2_animation_matrix_get(state, animation_id, 0.0f, matrix);
+	return TRUE;
 }
 
 static void unit_animation_halo2_start_default_overlay(long unit_index);
@@ -985,8 +1038,17 @@ boolean unit_animation_halo2_advance_channels(
 					}
 					else
 					{
-						/* (K unit_action_on_animation_end may choose the next
-						clip here: with the actions) */
+						/* an action can choose what follows without another
+						interrupt check (K unit_action_on_animation_end) */
+						long following_mode = current, following_set = current;
+
+						unit_halo2_action_on_animation_end(unit_index, playing_set, &following_mode, &following_set);
+						if (following_mode != current || following_set != current)
+						{
+							next_mode = following_mode;
+							next_set = following_set;
+							skip_interrupt_check = TRUE;
+						}
 						switch (string_id_halo2_to_kirk(playing_set))
 						{
 						case _halo2_animation_move_up:

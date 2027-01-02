@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_engine_items_halo2.h"
 #include "game/game_engine_halo2.h"
 #include "units/units_halo2.h"
+#include "units/unit_animation_halo2.h"
 #include "items/weapons_halo2.h"
 #include "units/vehicles_halo2.h"
 #include "units/bipeds_halo2.h"
@@ -127,6 +128,8 @@ enum
 
 /* K player_control_view.cpp k_view_pitch_limit: 85.5 degrees */
 #define PLAYER_CONTROL_HALO2_PITCH_LIMIT 1.4922565f
+/* K k_seat_exit_delay_seconds (player_lifecycle.cpp) */
+#define PLAYERS_HALO2_SEAT_EXIT_DELAY_SECONDS 1.0f
 
 /* ---------- structures */
 
@@ -1542,12 +1545,19 @@ void players_halo2_update_spawns_and_actions(
 		{
 			long weapon_index;
 
-			/* a vehicle's seat ranks above a weapon (K e_interaction_kind) */
+			/* a vehicle's seat ranks above a weapon (K e_interaction_kind);
+			a use that's taken is cleared (K clears k_use_held) */
 			if (vehicle_halo2_player_enter(index))
+			{
 				player->flags |= 1U << _player_halo2_use_consumed_bit;
+				current.flags &= ~(1U << _player_halo2_interaction_use_held_bit);
+			}
 			else if ((weapon_index = player_halo2_interaction_weapon(index)) != NONE &&
 				player_halo2_pick_up_weapon(index, TRUE, weapon_index))
+			{
 				player->flags |= 1U << _player_halo2_use_consumed_bit;
+				current.flags &= ~(1U << _player_halo2_interaction_use_held_bit);
+			}
 		}
 		if ((current.flags >> _player_halo2_interaction_switch_held_bit) & 1)
 		{
@@ -1555,6 +1565,21 @@ void players_halo2_update_spawns_and_actions(
 
 			if (weapon_index != NONE && player_halo2_pick_up_weapon(index, FALSE, weapon_index))
 				player->flags |= 1U << _player_halo2_switch_consumed_bit;
+		}
+		/* K player_perform_action_requests, the seated exit: use pressed or
+		held asks to get out, except in the first second of a seat entry (K
+		k_seat_exit_delay_seconds); the use is taken if the request is.
+		(A boarding seat's grenade throw and the distributed client's
+		request come with theirs) */
+		unit = unit_halo2_get(player->unit_index);
+		if (unit->object.parent_index != NONE && unit->parent_seat_index != NONE &&
+			(current.flags & ((1U << _player_halo2_interaction_use_held_bit) | (1U << _player_halo2_interaction_use_pressed_bit))) &&
+			(!unit_animation_halo2_is_seat_entry(player->unit_index) ||
+				!(unit_animation_halo2_get_elapsed_time(player->unit_index, NULL) < PLAYERS_HALO2_SEAT_EXIT_DELAY_SECONDS)) &&
+			unit_halo2_request_vehicle_exit(player->unit_index, FALSE))
+		{
+			player->flags |= 1U << _player_halo2_use_consumed_bit;
+			current.flags &= ~((1U << _player_halo2_interaction_use_held_bit) | (1U << _player_halo2_interaction_use_pressed_bit));
 		}
 		/* K player_perform_action_requests, the weapon that can't be put away:
 		with one hand's slot empty and a main weapon that can't be stowed (a

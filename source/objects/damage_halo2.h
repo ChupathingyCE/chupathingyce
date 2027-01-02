@@ -35,8 +35,17 @@ enum
 	_damage_halo2_shield_depleted_bit = 3,
 	_damage_halo2_shield_overcharging_bit = 4,
 	_damage_halo2_invulnerable_bit = 7,
+	_damage_halo2_defers_vehicle_death_bit = 12,
 	_damage_halo2_cannot_die_bit = 14,
+	/* K s_object_region_state (damage.h): 8 bytes, the damage level at 2 and
+	its ticks at 6 */
+	DAMAGE_HALO2_REGION_STATE_SIZE = 8,
+	DAMAGE_HALO2_REGION_STATE_LEVEL_OFFSET = 2,
+	DAMAGE_HALO2_REGION_STATE_LEVEL_TICKS_OFFSET = 6,
 };
+
+/* K k_vehicle_exit_minimum_vitality (damage.cpp) */
+#define DAMAGE_HALO2_VEHICLE_EXIT_MINIMUM_VITALITY 0.25f
 
 /* ---------- structures */
 
@@ -83,6 +92,8 @@ void damage_halo2_event_initialize(struct damage_halo2_event *event, long defini
 /* K damage_apply_to_object (@retail 0xd7b80) */
 void damage_halo2_apply_to_object(struct damage_halo2_event *event, long object_index, short node_index,
 	short region_index, short material_index);
+/* K damage_on_vehicle_exit (@retail 0xdb670) */
+void damage_halo2_on_vehicle_exit(long unit_index, long vehicle_index);
 /* the hits and deaths so far, and the hit that first emptied a body (0
 none), for the tests */
 void damage_halo2_statistics(long *hits, long *depleted, long *first_depleting_hit);

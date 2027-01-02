@@ -85,6 +85,7 @@ source/ai/ai_movement_halo2.c f1dee2d9e1acbff7
 source/ai/ai_path_halo2.c f1dee2d9e1acbff7
 source/ai/ai_scripts_halo2.c f1dee2d9e1acbff7
 source/ai/ai_squads_halo2.c f1dee2d9e1acbff7
+source/ai/ai_vehicle_events_halo2.c f1dee2d9e1acbff7
 source/ai/encounters.c 65a4a0d63a80176f
 source/ai/encounters.c 78fec6c4cd83150b
 source/ai/encounters.c 94760887ec0831c4

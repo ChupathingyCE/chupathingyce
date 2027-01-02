@@ -73,6 +73,9 @@ enum
 	/* K k_physlib_component_rotation_locked_flag, _ignores_gravity_flag */
 	PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED = 1 << 5,
 	PHYSLIB_HALO2_COMPONENT_IGNORES_GRAVITY = 1 << 6,
+	/* K k_component_normalize_axes (physlib_component_reposition.cpp):
+	set by a move of the bodies, cleared while one is awake */
+	PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES = 1 << 7,
 
 	/* the shape element offsets measured from the maps (see the top) */
 	PHYSLIB_HALO2_SHAPE_RADIUS_OFFSET = 0x2C,
@@ -1154,6 +1157,8 @@ void physlib_halo2_copy_physics_motion(
 		component = physlib_halo2_component_get(object->physics_component_index);
 		for (i = 0; component && i < component->body_count; i++)
 			active = active || halo2_physics_body_active(component->bodies[i]);
+		if (component && active)
+			component->flags &= ~PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES;
 		if (component && component->body_count > 0 &&
 			(active || ((object->rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1)))
 		{
@@ -1697,6 +1702,29 @@ boolean physlib_halo2_find_clear_position(
 	return FALSE;
 }
 
+/* K physlib_component_object_matrix_get (physlib_components.cpp @retail
+0x1d4360) over K physlib_component_body_to_object (@retail 0x1d43d0): the
+object's matrix as its main body places it (the main body's node's
+inverse default transform after it); FALSE without a main body */
+static boolean physlib_halo2_component_object_matrix(
+	struct object_halo2 const *object,
+	struct physlib_halo2_component const *component,
+	real_matrix4x3 *result)
+{
+	real_matrix4x3 body_matrix, inverse;
+	float position[3], rotation[4];
+
+	if (component->main_body == NONE || component->main_body >= component->body_count)
+		return FALSE;
+	halo2_physics_body_get(component->bodies[component->main_body], position, rotation);
+	physlib_halo2_body_matrix(position, rotation, &body_matrix);
+	if (component->main_node != NONE && physlib_halo2_node_inverse(object, component->main_node, &inverse))
+		matrix4x3_multiply(&body_matrix, &inverse, result);
+	else
+		*result = body_matrix;
+	return TRUE;
+}
+
 /* K physlib_object_sync_body_placement (physlib_object_transform.cpp
 @retail 0x1c4a80) over K physlib_component_reposition_bodies
 (physlib_component_reposition.cpp @retail 0x1d3fc0): the bodies to the
@@ -1704,8 +1732,13 @@ object's placement. Locked rotation with no position given, and
 machines without force, leave them. A lone root body takes the object's
 place (ours: a character body keeps the identity turn, as
 physlib_halo2_copy_physics_motion keeps it; K's lunge offset comes with
-the lunge). (The other components' move by the object's change, and a
-component fixed to the world rebuilt, come when a caller moves them) */
+the lunge). Otherwise every body moves by the object's change, from the
+place its main body gives it (K physlib_component_object_matrix_get
+@retail 0x1d4360 over physlib_component_body_to_object @retail 0x1d43d0)
+to its new one, so the bodies keep their poses to one another; after the
+first move since a body was awake, their axes are made square again (K
+k_component_normalize_axes). (A component fixed to the world by a joint
+is rebuilt in K: the seam's joints aren't on components yet) */
 void physlib_halo2_object_sync_body_placement(
 	long object_index,
 	boolean position_omitted,
@@ -1723,7 +1756,41 @@ void physlib_halo2_object_sync_body_placement(
 	if (header->type == _object_halo2_machine && !force)
 		return;
 	if (!(component->flags & PHYSLIB_HALO2_COMPONENT_SINGLE_ROOT_BODY))
+	{
+		real_matrix4x3 old_object, old_inverse, new_object, delta, old_body, new_body;
+		long i;
+
+		if (!physlib_halo2_component_object_matrix(object, component, &old_object))
+			return;
+		matrix4x3_from_point_and_vectors(&new_object, &object->position, &object->forward, &object->up);
+		matrix4x3_inverse(&old_object, &old_inverse);
+		matrix4x3_multiply(&new_object, &old_inverse, &delta);
+		for (i = 0; i < component->body_count; i++)
+		{
+			halo2_physics_body_get(component->bodies[i], position, rotation);
+			physlib_halo2_body_matrix(position, rotation, &old_body);
+			matrix4x3_multiply(&delta, &old_body, &new_body);
+			if (component->flags & PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES)
+			{
+				real projection;
+
+				normalize3d(&new_body.forward);
+				normalize3d(&new_body.up);
+				projection = dot_product3d(&new_body.forward, &new_body.up);
+				new_body.up.i -= new_body.forward.i * projection;
+				new_body.up.j -= new_body.forward.j * projection;
+				new_body.up.k -= new_body.forward.k * projection;
+				normalize3d(&new_body.up);
+			}
+			position[0] = new_body.position.x;
+			position[1] = new_body.position.y;
+			position[2] = new_body.position.z;
+			physlib_halo2_quaternion_from_axes(&new_body.forward, &new_body.up, rotation);
+			halo2_physics_body_set(component->bodies[i], position, rotation, 0);
+		}
+		component->flags |= PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES;
 		return;
+	}
 	position[0] = object->position.x;
 	position[1] = object->position.y;
 	position[2] = object->position.z;

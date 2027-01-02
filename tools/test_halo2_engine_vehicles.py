@@ -34,6 +34,16 @@ The drive test (vehicle_drive_halo2.c, K vehicles.cpp vehicle_update_wheel_drive
 throttle for 100 ticks; the Warthog moves more than two world units, the
 same twice.
 
+Getting in, driving and getting out (K unit_actions.cpp): held use by the
+Warthog asks for the seat with its entry animation (K unit_action_vehicle_entry
+@0xea830, unit_choose_seat_entry_animation @0xc7160), seated at the end of
+the clip (K unit_action_on_animation_end @0xe6b00, finalize_seat_occupancy
+@0xea6b0); after the first second, use asks to get out (K
+player_perform_action_requests, K unit_action_vehicle_exit @0xeab80): the
+exit animation plays, then the rider leaves with the clip's motion (K
+unit_action_complete_dismount @0xeae60, exit_with_velocity @0xeac90), out
+beside the still moving Warthog.
+
 Needs HALO_H2_XBOX_MAPS (or ~/halo-maps/maps_halo2_xbox) and a built binary;
 skips without them. MCC (HALO_H2_MCC_MAPS): 03a_oldmombasa's placed vehicles
 read as vehicles of their types.
@@ -64,6 +74,8 @@ EXIT = re.compile(r"halo2 engine: (now|end): seat test: exit: unit ([0-9a-f]{8})
                   r"vehicle at (\S+) (\S+) (\S+) forward (\S+) (\S+), parent ([0-9a-f]{8}), overlaps (\d+), "
                   r"vehicle overlapped (\d)")
 BIPED = re.compile(r"halo2 engine: end: player \S+'s biped: at (\S+) (\S+) (\S+), .*?, (grounded|airborne) ")
+SEAT_ANIMATION = re.compile(r"halo2 engine: end: seat animation: unit ([0-9a-f]{8}) mode \S* set (\S+), elapsed (\S+), "
+                            r"entry (\d), requests ([0-9a-f]{8}), (shown|hidden)")
 WEAPONS = re.compile(r"halo2 engine: end: player \S+'s weapons: .*?, primary (-?\d+),")
 MCC = os.environ.get("HALO_H2_MCC_MAPS")
 
@@ -287,3 +299,51 @@ def test_warthog_chaingun_at_its_marker(tmp_path):
     # the same run twice
     assert [m.groups() for m in VARIANT_CHILD.finditer(outputs[1])] == children
     assert {m[1]: m.groups()[1:] for m in VARIANT.finditer(outputs[1])} == rows
+
+
+def test_player_gets_in_drives_and_gets_out(tmp_path):
+    """The player stood by a parked Warthog taps use (down and held, ten
+    ticks): the seat is taken at once and the entry animation ("enter",
+    one of K's seat entries) plays with the entry request active; at its end
+    the request is done and the driver idles. Holding the throttle, the
+    Warthog drives; a tap of use at full speed starts the exit animation
+    while the Warthog still moves, and at the clip's end the rider is out:
+    not seated, the Warthog without a driver, the rider standing more than
+    half a world unit out to the Warthog's side (here on the Warthog's
+    raised side: it coasts up a rock and tips as the rider leaves). The
+    same twice."""
+    seat_test = {"HALO_H2_ENGINE_SEAT_TEST": "warthog"}
+    placed = SEAT_TEST.search(run(tmp_path / "place", "coagulation", 100, seat_test))
+    assert placed
+    unit, vehicle, seat, yaw, vehicle_yaw = placed.groups()
+    # stand (110), tap use (120), wait (170), throttle (270), throttle and tap use (275), coast
+    extra = dict(seat_test, HALO_H2_ENGINE_INPUT=f"110 {yaw} 0 0 0 0 0 0;10 {yaw} 0 0 0 0 0 3;50 {vehicle_yaw} 0 0 0 0 0 0;"
+                 f"100 {vehicle_yaw} 0 1 0 0 0 0;5 {vehicle_yaw} 0 1 0 0 0 3;125 {vehicle_yaw} 0 0 0 0 0 0")
+
+    def at(ticks, tag):
+        output = run(tmp_path / tag, "coagulation", ticks, extra)
+        rows = {row[0]: row for row in vehicles(output)[1]}
+        return output, [m.groups() for m in SEAT_ANIMATION.finditer(output)], rows[vehicle]
+
+    entering, animations, row = at(125, "entering")
+    assert [m.group(1) for m in SEAT.finditer(entering)] == [unit]
+    assert animations == [(unit, "enter", animations[0][2], "1", "10000000", "shown")], animations
+    driving, animations, row = at(200, "driving")
+    assert [(a[0], a[1], a[3], a[4]) for a in animations] == [(unit, "idle", "0", "00000000")], animations
+    assert row[13] == unit
+    leaving, animations, row = at(280, "leaving")
+    assert [(a[0], a[1], a[4]) for a in animations] == [(unit, "exit", "20000000")], animations
+    assert float(row[9]) > 3.0, row  # still moving as the rider gets out
+    outputs = [run(tmp_path / f"out{k}", "coagulation", 400, extra) for k in range(2)]
+    assert not [m for m in SEAT.finditer(outputs[0]) if m.group(1) == unit]
+    rows = {row[0]: row for row in vehicles(outputs[0])[1]}
+    end = BIPED.search(outputs[0])
+    assert end and end.group(4) == "grounded", end
+    vx, vy = float(rows[vehicle][3]), float(rows[vehicle][4])
+    assert rows[vehicle][13] == "ffffffff"
+    # out to the side of the Warthog (its forward is along the vehicle yaw)
+    fi, fj = __import__("math").cos(float(vehicle_yaw)), __import__("math").sin(float(vehicle_yaw))
+    side = abs((float(end.group(1)) - vx) * -fj + (float(end.group(2)) - vy) * fi)
+    assert 0.5 < side < 4.0, side
+    assert vehicles(outputs[1]) == vehicles(outputs[0])
+    assert PHYSICS.search(outputs[0]).group(1) == PHYSICS.search(outputs[1]).group(1)
