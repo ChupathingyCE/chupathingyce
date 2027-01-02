@@ -38,6 +38,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_markers_halo2.h"
 #include "objects/object_nodes_halo2.h"
 #include "units/unit_animation_halo2.h"
+#include "units/bipeds_halo2.h"
+#include "objects/object_nodes_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "physics/collision_bsp_halo2.h"
@@ -89,6 +91,11 @@ static struct
 	char const *kind;
 	boolean placed;
 	long vehicle_index;
+	/* HALO_H2_ENGINE_SEAT_EXIT: the game tick the seated player is asked
+	to get out at (-1 never), and whether it was */
+	long exit_time;
+	boolean exited;
+	long exit_unit_index, exit_vehicle_index;
 } vehicle_seats_halo2_test;
 
 /* ---------- private code */
@@ -506,6 +513,83 @@ static boolean vehicle_seats_halo2_attach(
 
 /* ---------- public code */
 
+/* K unit_action_leave_vehicle_seat (unit_actions.cpp @retail 0xea8e0): the
+rider out of its seat: the vehicle remembered as its last, detached (its
+bodies back in the world) and woken, shown; a rider that isn't a vehicle
+with an empty main hand draws its most recent weapon for the stance's mode,
+then stands up on its root (K unit_action_align_to_root @retail 0xee460:
+the airborne action, idle when hurried); the vehicle's driver and gunner
+chosen again; a biped placed clear of the vehicle (K
+biped_place_after_vehicle_exit); the nodes refreshed; the ride measured
+again. (Not here: the seat's opening animation, K
+vehicle_seat_request_opening, comes with the vehicles' animations; the
+network's changed flag with the replication; the AI's and the player's
+exit notices, K ai_actor_vehicle_exited and ai_player_vehicle_exited,
+with the AI's vehicles; K damage_on_vehicle_exit with the vehicles'
+damage) */
+void unit_halo2_action_leave_vehicle_seat(
+	long unit_index,
+	boolean hurried)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	boolean is_vehicle = object_halo2_header_get(unit_index)->type == _object_halo2_vehicle;
+	long vehicle_index = unit->object.parent_index;
+	long mode_name = NONE, action_name = NONE;
+
+	if (vehicle_index == NONE || unit->parent_seat_index == NONE)
+		return;
+	if (!is_vehicle)
+	{
+		mode_name = unit_animation_halo2_mode_from_stance(unit_index, FALSE, TRUE);
+		action_name = string_id_halo2_resolve(hurried ? _halo2_animation_idle : _halo2_animation_airborne);
+	}
+	unit->last_vehicle_index = vehicle_index;
+	unit->last_vehicle_interaction_time = time ? time->game_time : 0;
+	unit->parent_seat_index = NONE;
+	object_halo2_detach(unit_index);
+	object_halo2_set_physics_at_rest(unit_index, FALSE);
+	unit = unit_halo2_get(unit_index);
+	unit->object.object_flags &= ~(1UL << _object_halo2_hidden_bit);
+	if (!is_vehicle)
+	{
+		real_point3d position;
+		real_vector3d forward;
+		real_vector3d const up = { 0.0f, 0.0f, 1.0f };
+
+		if (unit->primary_weapon_slot == NONE || unit->weapon_object_indices[unit->primary_weapon_slot] == NONE)
+		{
+			unit->desired_primary_slot = (signed char)unit_halo2_find_next_weapon_slot(unit_index, NONE, 0);
+			unit_halo2_draw_weapon(unit_index, mode_name);
+		}
+		/* K unit_action_align_to_root */
+		if (object_halo2_root_alignment(unit_index, &position, &forward))
+			object_halo2_set_position_and_axes(unit_index, &position, &forward, &up);
+		if (mode_name != NONE && action_name != NONE)
+		{
+			long const current = string_id_halo2_resolve(_halo2_string_id_current);
+
+			unit_animation_halo2_base_change(unit_index, mode_name, current, current, action_name, 0.0f, FALSE,
+				ANIMATION_SET_HALO2_TRIES_DEFAULT_SET_FLAG);
+		}
+		object_halo2_reset_root_pose(unit_index);
+		object_halo2_refresh_nodes(unit_index);
+	}
+	vehicle_halo2_update_driver_and_gunner(vehicle_index);
+	if (!is_vehicle && object_halo2_header_get(unit_index)->type == _object_halo2_biped)
+		biped_halo2_place_after_vehicle_exit(unit_index, vehicle_index);
+	object_halo2_refresh_nodes(unit_index);
+	unit_halo2_reset_ride_acceleration(unit_index);
+}
+
+boolean unit_halo2_request_vehicle_exit_immediate(
+	long unit_index)
+{
+	object_halo2_wake(unit_index);
+	unit_halo2_action_leave_vehicle_seat(unit_index, FALSE);
+	return TRUE;
+}
+
 /* K vehicle_update_driver_and_gunner (unit_object_type.cpp @retail
 0xcc810): a parent unit as the gunner where the tag says so; then each
 seated child on the ordinary pass (boarders, whose pass needs the board
@@ -604,6 +688,65 @@ boolean vehicle_halo2_player_enter(
 	return vehicle_seats_halo2_attach(player->unit_index, best.vehicle_index, best.seat_index);
 }
 
+/* (ours, the seat test's exit, HALO_H2_ENGINE_SEAT_EXIT=<game tick>): at
+that tick a seated player's unit is asked to get out as K's scripts and
+AI ask (the immediate exit request), and the log says where it went:
+"now: seat test: exit: unit U left vehicle V at x y z, vehicle at x y z
+forward i j, parent P, overlaps N, vehicle overlapped 0|1" (what its
+body's shape overlaps where it stands: the vehicle's main body among them
+or not), and the same line at the end of the run ("end: ...") */
+static void vehicle_seats_halo2_test_describe_exit(
+	char const *when,
+	long unit_index,
+	long vehicle_index,
+	void (*print)(char const *format, ...))
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct object_halo2 const *vehicle = object_halo2_get(vehicle_index);
+	int overlapped[16];
+	int overlaps = 0, body = physlib_halo2_object_main_body(unit_index), vehicle_body = physlib_halo2_object_main_body(vehicle_index), i;
+	boolean vehicle_overlapped = FALSE;
+	float position[3], rotation[4];
+
+	if (!unit || !vehicle)
+		return;
+	if (body >= 0)
+	{
+		halo2_physics_body_get(body, position, rotation);
+		overlaps = halo2_physics_body_overlaps(body, position, rotation, HALO2_LAYER_BIPED, (int)(unit_index & 0xFFFF),
+			overlapped, 16);
+		for (i = 0; i < overlaps && i < 16; i++)
+			vehicle_overlapped = vehicle_overlapped || overlapped[i] == vehicle_body;
+	}
+	print("halo2 engine: %s: seat test: exit: unit %08lx left vehicle %08lx at %.4f %.4f %.4f, vehicle at %.4f %.4f %.4f "
+		"forward %.4f %.4f, parent %08lx, overlaps %d, vehicle overlapped %d",
+		when, (unsigned long)unit_index, (unsigned long)vehicle_index, unit->object.position.x, unit->object.position.y,
+		unit->object.position.z, vehicle->position.x, vehicle->position.y, vehicle->position.z, vehicle->forward.i,
+		vehicle->forward.j, (unsigned long)unit->object.parent_index, overlaps, vehicle_overlapped ? 1 : 0);
+}
+
+static void vehicle_seats_halo2_test_exit(
+	void (*print)(char const *format, ...))
+{
+	struct players_halo2_globals *globals = players_halo2_globals();
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	long player_index = globals ? globals->players_by_user[0] : NONE;
+	struct player_halo2 const *player = player_index != NONE ? player_halo2_get(player_index) : NULL;
+	long unit_index = player ? player->unit_index : NONE;
+	struct unit_halo2 const *unit = unit_index != NONE ? unit_halo2_get(unit_index) : NULL;
+
+	if (!time || time->game_time < vehicle_seats_halo2_test.exit_time || !unit || unit->object.parent_index == NONE ||
+		unit->parent_seat_index == NONE)
+	{
+		return;
+	}
+	vehicle_seats_halo2_test.exited = TRUE;
+	vehicle_seats_halo2_test.exit_unit_index = unit_index;
+	vehicle_seats_halo2_test.exit_vehicle_index = unit->object.parent_index;
+	unit_halo2_request_vehicle_exit_immediate(unit_index);
+	vehicle_seats_halo2_test_describe_exit("now", unit_index, vehicle_seats_halo2_test.exit_vehicle_index, print);
+}
+
 /* the headless seat test (ours, HALO_H2_ENGINE_SEAT_TEST=<part of a vehicle
 tag's name>): once such a vehicle rests, local player 0's unit is stood
 one world unit out along the driver seat's entry marker's forward, on the
@@ -621,7 +764,10 @@ void vehicle_halo2_seat_test_update(
 		vehicle_seats_halo2_test.checked = TRUE;
 		vehicle_seats_halo2_test.kind = getenv("HALO_H2_ENGINE_SEAT_TEST");
 		vehicle_seats_halo2_test.vehicle_index = NONE;
+		vehicle_seats_halo2_test.exit_time = getenv("HALO_H2_ENGINE_SEAT_EXIT") ? atol(getenv("HALO_H2_ENGINE_SEAT_EXIT")) : -1;
 	}
+	if (vehicle_seats_halo2_test.placed && vehicle_seats_halo2_test.exit_time >= 0 && !vehicle_seats_halo2_test.exited)
+		vehicle_seats_halo2_test_exit(print);
 	if (!vehicle_seats_halo2_test.kind || vehicle_seats_halo2_test.placed || !globals ||
 		!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
 	{
@@ -707,6 +853,9 @@ void vehicle_halo2_describe_riders(
 
 	if (!objects_halo2_globals.headers || !objects_halo2_globals.headers->valid)
 		return;
+	if (vehicle_seats_halo2_test.exited)
+		vehicle_seats_halo2_test_describe_exit(when, vehicle_seats_halo2_test.exit_unit_index,
+			vehicle_seats_halo2_test.exit_vehicle_index, print);
 	for (index = data_halo2_next_index(objects_halo2_globals.headers, NONE); index != NONE;
 		index = data_halo2_next_index(objects_halo2_globals.headers, index))
 	{
@@ -723,10 +872,13 @@ void vehicle_halo2_describe_riders(
 		{
 			linked = linked || sibling == index;
 		}
-		print("halo2 engine: %s: seat: unit %08lx in vehicle %08lx seat %d (driver %08lx, gunner %08lx), %s, player %08lx",
+		print("halo2 engine: %s: seat: unit %08lx in vehicle %08lx seat %d (driver %08lx, gunner %08lx), %s, player %08lx, "
+			"power %.6f %.6f",
 			when, (unsigned long)index, (unsigned long)unit->object.parent_index, unit->parent_seat_index,
 			(unsigned long)(parent ? parent->driver_index : NONE), (unsigned long)(parent ? parent->gunner_index : NONE),
-			linked ? "linked" : "unlinked", (unsigned long)unit->controlling_player);
+			linked ? "linked" : "unlinked", (unsigned long)unit->controlling_player,
+			parent ? (double)parent->seat_power[_unit_halo2_driver_power] : 0.0,
+			parent ? (double)parent->seat_power[_unit_halo2_gunner_power] : 0.0);
 	}
 }
 

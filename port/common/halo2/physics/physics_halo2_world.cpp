@@ -460,6 +460,11 @@ extern "C" void halo2_physics_world_dispose(void)
 {
 	if (halo2_physics.world)
 		rukus_world_destroy(halo2_physics.world);
+	for (int body = 0; body < halo2_physics.note_count; body++)
+	{
+		if (halo2_physics.notes[body].shape)
+			rukus_shape_release(halo2_physics.notes[body].shape);
+	}
 	free(halo2_physics.notes);
 	struct rukus_profile profile = halo2_physics.profile;
 	memset(&halo2_physics, 0, sizeof(halo2_physics));

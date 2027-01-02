@@ -123,6 +123,9 @@ struct biped_halo2
 
 /* ---------- prototypes/BIPEDS_HALO2.C */
 
+/* K biped_place_after_vehicle_exit (bipeds.cpp @retail 0xe0070): upright,
+airborne, and moved clear of the vehicle it left */
+void biped_halo2_place_after_vehicle_exit(long biped_index, long vehicle_index);
 /* K biped_is_airborne (biped_airborne.cpp) */
 boolean biped_halo2_is_airborne(long biped_index);
 /* the biped of a biped object, or NULL */

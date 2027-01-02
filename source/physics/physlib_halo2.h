@@ -56,6 +56,17 @@ void physlib_halo2_object_center_of_mass(long object_index, real_point3d *center
 /* the physics model's record of an object's main rigid body (its mass,
 inertia and center of mass) and its seam body; NULL and -1 for none */
 struct physics_model_rigid_body_halo2 const *physlib_halo2_object_rigid_body(long object_index, int *body);
+/* K physlib_component_find_clear_position (physlib_components.cpp @retail
+0x1d48f0), over the seam's clear-position queries (ours, see
+physlib_halo2.c): a place near target where the object's main body fits,
+its origin in a cluster; TRUE and the place, its leaf and cluster */
+boolean physlib_halo2_find_clear_position(long object_index, long collision_layer, real_point3d const *target,
+	real_vector3d const *offset, real minimum_radius, real radius, boolean allow_downward,
+	real_point3d const *root_point, long root_object_index, real_point3d *clear_position,
+	long *leaf_index, short *cluster_index);
+/* K physlib_object_sync_body_placement (@retail 0x1c4a80): the bodies
+moved to the object's placement (a lone root body's, here) */
+void physlib_halo2_object_sync_body_placement(long object_index, boolean position_omitted, boolean force);
 /* the seam's body of an object's main rigid body, or -1 */
 int physlib_halo2_object_main_body(long object_index);
 /* (the machines', devices_halo2.c) K machine_keyframe_rigid_bodies

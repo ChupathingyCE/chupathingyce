@@ -55,6 +55,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_variants_halo2.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -180,6 +181,55 @@ static void object_render_halo2_input_context(
 	}
 }
 
+/* (ours, debug) HALO_H2_ENGINE_OBJECT_TRACE=<host file>: a line per object
+per frame in the lightmap mode: why it drew or didn't (the cluster's bit,
+the model, the nodes, the parts at its level) and its first node's place */
+FILE *platform_host_fopen(char const *path, char const *mode); /* port: a host path, not the Xbox's */
+static FILE *object_render_halo2_trace_file(
+	void)
+{
+	static long opened = 0;
+	static FILE *file = NULL;
+
+	if (!opened)
+	{
+		char const *path = getenv("HALO_H2_ENGINE_OBJECT_TRACE");
+
+		opened = 1;
+		if (path && *path)
+			file = platform_host_fopen(path, "w");
+	}
+	return file;
+}
+
+static void object_render_halo2_trace(
+	long object_index,
+	struct object_halo2_header const *header,
+	struct object_halo2 const *object,
+	char const *state,
+	long node_count,
+	long level,
+	long drawn,
+	real_matrix4x3 const *root)
+{
+	static long frame = -1;
+	static long last_index = 0x7FFFFFFF;
+	FILE *file = object_render_halo2_trace_file();
+
+	if (!file)
+		return;
+	/* a new frame when the iterator starts over */
+	if ((object_index & 0xFFFF) <= last_index)
+		frame++;
+	last_index = object_index & 0xFFFF;
+	fprintf(file, "%ld object %08lx type %d cluster %d at %.3f %.3f %.3f %s nodes %ld level %ld parts %ld root %.3f %.3f %.3f %s\n",
+		frame, (unsigned long)object_index, header->type, header->cluster_index, object ? object->position.x : 0.0f,
+		object ? object->position.y : 0.0f, object ? object->position.z : 0.0f, state, node_count, level, drawn,
+		root ? root->position.x : 0.0f, root ? root->position.y : 0.0f, root ? root->position.z : 0.0f,
+		object ? tag_get_name(object->definition_index) : "-");
+	fflush(file);
+}
+
 /* K visibility_gather_objects_and_lights: an object in a found cluster
 (ours: by its own cluster) */
 static boolean object_render_halo2_visible(
@@ -230,13 +280,20 @@ void object_render_halo2_draw(
 			definition->model.index == NONE ||
 			!(model = tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index)) || model->render_model_index == NONE)
 		{
+			if (counted)
+				object_render_halo2_trace(iterator.datum_index, header, object,
+					!object ? "no-object" : !object_render_halo2_visible(header) ? "cluster-hidden" : "no-model", 0, 0, 0, NULL);
 			continue;
 		}
 		matrix4x3_from_point_and_vectors(&world, &object->position, &object->forward, &object->up);
 		if (object->scale > 0.0f)
 			world.scale = object->scale;
 		if ((node_count = render_model_halo2_object_nodes(iterator.datum_index, model->render_model_index, &world, nodes)) <= 0)
+		{
+			if (counted)
+				object_render_halo2_trace(iterator.datum_index, header, object, "no-nodes", node_count, 0, 0, NULL);
 			continue;
+		}
 		/* K object_render_batch_setup: the distance scaled by the view's
 		field of view ratio (1 for the default view), up to level 4 */
 		offset.i = object->position.x - camera_position[0];
@@ -261,6 +318,7 @@ void object_render_halo2_draw(
 			permutations, permutation_count);
 		if (counted)
 		{
+			object_render_halo2_trace(iterator.datum_index, header, object, "drawn", node_count, level, drawn, &nodes[0]);
 			statistics->objects++;
 			if (drawn > 0)
 				statistics->objects_drawn++;

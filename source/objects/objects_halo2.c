@@ -835,7 +835,7 @@ long objects_halo2_structure_cluster_count(
 
 /* K bsp3d_find_leaf (structure_cluster_portals.cpp): down the tree by the
 planes' sides to a leaf; each child is 24 bits, signed, after the plane */
-static long objects_halo2_bsp3d_find_leaf(
+long object_halo2_bsp3d_find_leaf(
 	struct collision_bsp_halo2 const *bsp,
 	real_point3d const *point)
 {
@@ -872,7 +872,7 @@ void object_halo2_location_for_point(
 {
 	struct objects_halo2_structure_view const *structure = objects_halo2_structure();
 	struct collision_bsp_halo2 const *bsp = structure && structure->bsp ? xbox_pointer(structure->bsp) : NULL;
-	long leaf = bsp ? objects_halo2_bsp3d_find_leaf(bsp, point) : NONE;
+	long leaf = bsp ? object_halo2_bsp3d_find_leaf(bsp, point) : NONE;
 
 	*leaf_index = leaf;
 	*cluster_index = NONE;
@@ -1108,9 +1108,8 @@ the object moved and turned (a NULL point keeps the place, a NULL forward
 both axes), through K object_set_placement; a place outside the world
 asks for the object's deletion, and the object and its parents wake. (The
 types' adjust_move callbacks, K object_dispatch_adjust_move, come with
-the devices, the one type here with one; the bodies' sync, K
-object_set_placement's physics, comes with it: a caller that moves an
-object with bodies rebuilds them, as object_halo2_reset_for_teleport does.
+the devices, the one type here with one. The bodies follow the move, K
+object_set_placement's physics.
 A distributed client's replicated objects come with the simulation: here
 every machine runs the game) */
 void object_halo2_set_position_and_axes(
@@ -1136,6 +1135,9 @@ void object_halo2_set_position_and_axes(
 	{
 		object_halo2_request_deletion(object_index);
 	}
+	/* K object_set_placement's physics: the bodies follow
+	(K physlib_object_sync_body_placement) */
+	physlib_halo2_object_sync_body_placement(object_index, point == NULL, FALSE);
 	object_halo2_wake(object_index);
 }
 
