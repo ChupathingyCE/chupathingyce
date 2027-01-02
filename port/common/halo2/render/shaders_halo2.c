@@ -127,9 +127,17 @@ static boolean shaders_halo2_debug_pass(
 	return focus == NONE || (unsigned long)focus == pass_tag;
 }
 
+/* a pass's material bitmap slots (K shader_state_load_bitmaps) */
+struct shader_texture_slot_halo2
+{
+	long bitmap_tag;
+	long frame;
+};
+
 static boolean shaders_halo2_first_sight(unsigned long key);
 static struct shader_pass_variant_halo2 const *shaders_halo2_pass_lookup(long shader_tag_index, long group, long stage,
-	long pass_index, long variant_index, struct shader_pass_contents_halo2 const **contents, long *pass_tag_index);
+	long pass_index, long variant_index, struct shader_pass_contents_halo2 const **contents, long *pass_tag_index,
+	struct shader_texture_slot_halo2 *slots);
 static void shaders_halo2_input_vector(struct material_shader_halo2 const *shader, long key, float *out);
 struct shader_inputs_halo2;
 static void shaders_halo2_input_components(struct shader_inputs_halo2 const *inputs, float *out, long key, long component,
@@ -220,6 +228,10 @@ enum
 	/* (a transparent-mode pass: each stage's coordinate by its own two
 	rows, as the Xbox's transparent_generic programs place them) */
 	SHADER_MCC_HALO2_TRANSPARENT = 0x20,
+	/* (a lightmap pass with the Xbox's specular: the eye and the light in
+	the vertex's frame into oD0 and oD1, as the environment's block gives
+	them, without its cube coordinate) */
+	SHADER_MCC_HALO2_EYE = 0x40,
 	/* K the render globals' vertex shader slot 12 (screen_filter) */
 	SHADER_MCC_HALO2_SCREEN_FILTER_SLOT = 12,
 	/* (ours) the rows our dynamic-light program reads: the primary and
@@ -451,6 +463,7 @@ static DWORD shaders_mcc_halo2_handle(
 	and the equal-depth passes after it meet) */
 	boolean compressed = (vertex_kind & SHADER_MCC_HALO2_COMPRESSED) != 0;
 	boolean transparent = (vertex_kind & SHADER_MCC_HALO2_TRANSPARENT) != 0;
+	boolean eye = (vertex_kind & SHADER_MCC_HALO2_EYE) != 0;
 	boolean sources_done[4] = { FALSE, FALSE, FALSE, FALSE };
 	DWORD declaration[VERTEX_DECLARATION_HALO2_MAXIMUM];
 	DWORD function[1 + 4 * (SHADER_MCC_HALO2_INSTRUCTION_LIMIT + 64)];
@@ -518,7 +531,7 @@ static DWORD shaders_mcc_halo2_handle(
 	/* a vertex that follows one node (an instance, a section with its
 	node): r0.xyz = the node's rows (K VERTEX_CONSTANT_HALO2_NODES, three)
 	dph the position */
-	vertex_kind &= ~(long)(SHADER_MCC_HALO2_COMPRESSED | SHADER_MCC_HALO2_TRANSPARENT);
+	vertex_kind &= ~(long)(SHADER_MCC_HALO2_COMPRESSED | SHADER_MCC_HALO2_TRANSPARENT | SHADER_MCC_HALO2_EYE);
 	if (compressed && vertex_kind != _vertex_kind_halo2_follows_one_node && shaders_mcc_halo2_skin_enabled())
 	{
 		for (stream = 0; stream < stream_count; stream++)
@@ -729,7 +742,7 @@ static DWORD shaders_mcc_halo2_handle(
 	N.L - L.z by the pixel program is the Xbox's directionality *
 	(N.L - L.z) for a unit L. Without the stream, (0.5, 0.5, 0.5): no bump */
 	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4) && !memchr(sources, SHADER_MCC_HALO2_SOURCE_DYNAMIC, 4) &&
-		!memchr(sources, SHADER_MCC_HALO2_SOURCE_ENVIRONMENT, 4) && !memchr(sources, SHADER_MCC_HALO2_SOURCE_CHANGE_COLOR, 4))
+		!memchr(sources, SHADER_MCC_HALO2_SOURCE_ENVIRONMENT, 4) && !memchr(sources, SHADER_MCC_HALO2_SOURCE_CHANGE_COLOR, 4) && !eye)
 	{
 		struct shader_mcc_halo2_operand incident = { 2, 0, MCC_XYZW }, axis = { 2, 0, MCC_XYZW };
 		struct shader_mcc_halo2_operand const r5 = { 1, 5, MCC_XYZW };
@@ -772,14 +785,16 @@ static DWORD shaders_mcc_halo2_handle(
 	- oD0.xyz = the camera's backward axis (c[-90]) in the same axes * 0.5 +
 	  0.5 (the Xbox's eye vector, one for the view);
 	- the cube stage's coordinate, the reflection: 2 (N.E) N - E (c[-90].w
-	  is Kirk's 2) */
+	  is Kirk's 2).
+	With SHADER_MCC_HALO2_EYE (a specular pass, no cube) the same oD0 and
+	oD1, without the coordinate */
 	{
 		long environment = NONE;
 
 		for (index = 0; index < 4; index++)
 			if (sources[index] == SHADER_MCC_HALO2_SOURCE_ENVIRONMENT)
 				environment = index;
-		if (environment != NONE)
+		if (environment != NONE || eye)
 		{
 			static unsigned char const axes[3] = { SHADER_MCC_HALO2_REGISTER_TANGENT, SHADER_MCC_HALO2_REGISTER_BINORMAL,
 				SHADER_MCC_HALO2_REGISTER_NORMAL };
@@ -832,12 +847,15 @@ static DWORD shaders_mcc_halo2_handle(
 				-89, 0xE, 11, 0, 0, 0, FALSE);
 			at += 4;
 			/* r7.w = N.E; r7.xyz = N * N.E; oT = r7 * 2 - E */
-			shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, r5, r11, none, 0, 0, 0x1, 7, 0, 0, 0, FALSE);
-			at += 4;
-			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, r5, r7w, none, 0, 0, 0xE, 7, 0, 0, 0, FALSE);
-			at += 4;
-			shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r7, two, r11_negated, 0, -90, 0, 7, 0, 0xE, 9 + environment, FALSE);
-			at += 4;
+			if (environment != NONE)
+			{
+				shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, r5, r11, none, 0, 0, 0x1, 7, 0, 0, 0, FALSE);
+				at += 4;
+				shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, r5, r7w, none, 0, 0, 0xE, 7, 0, 0, 0, FALSE);
+				at += 4;
+				shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r7, two, r11_negated, 0, -90, 0, 7, 0, 0xE, 9 + environment, FALSE);
+				at += 4;
+			}
 			/* oD0.xyz = (c[-90].T, c[-90].B, c[-90].N) * 0.5 + 0.5 */
 			for (index = 0; index < 3; index++)
 			{
@@ -1173,6 +1191,9 @@ struct shader_mcc_halo2_template_program
 	boolean (*build)(unsigned char const sources[4], D3DPIXELSHADERDEF *program);
 	long constant_count;
 	struct shader_mcc_halo2_template_constant constants[14];
+	/* (a program with a part the shader's switch picks: after build) */
+	void (*switched)(long const switches[8], D3DPIXELSHADERDEF *program);
+	boolean eye; /* the vertex program's SHADER_MCC_HALO2_EYE */
 };
 
 /* tex_bump_env_combined's lightmap pass (the Xbox's lightmap_perpixel_env
@@ -1189,17 +1210,21 @@ the vertex program; N = expand(t2), L = expand(v1), E = expand(v0):
 - stage 4: r1 = r0 . C1.a (C1.a the part's 0.75), v0 = v0 * t1 (the
   environment's color); v1.a = r1.a^2, t1.a = C0.a * t1.a;
 - stage 5: r0 = 2 r0 t0, t3 = 2 C0 t3 (the specular color); r1.a = v1.a^2;
-- stage 6: v1 = 0, r1.a = 0 (this template's specular is off);
+- stage 6: v1 = 0, r1.a = 0 (the specular off), or the part the
+  shader's switch 5 picks (shaders_mcc_halo2_specular_switched);
 - stage 7: v1 = 2 r1.a v1; v0.a = 2 r1.b t0.a (the environment's mask,
   by the light);
 - the final combiner: v0 * (v0.a r0.a) + v1 + r0, clamped; alpha 0.
-FALSE unless the stages are the template's (albedo, cube, bump, lightmap) */
+FALSE unless the stages are the template's (albedo, cube, bump, lightmap).
+The same words are the Xbox's lightmap_env pass (e1ba0045, tex_bump_env and
+tex_bump_env_illum's: Lockout's grav_pad), t0 the offscreen target there */
 static boolean shaders_mcc_halo2_environment_combined_program(
 	unsigned char const sources[4],
 	D3DPIXELSHADERDEF *program)
 {
-	if (sources[0] != SHADER_MCC_HALO2_SOURCE_TEXCOORD || sources[1] != SHADER_MCC_HALO2_SOURCE_ENVIRONMENT ||
-		sources[2] != SHADER_MCC_HALO2_SOURCE_BUMP || sources[3] != SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
+	if ((sources[0] != SHADER_MCC_HALO2_SOURCE_TEXCOORD && sources[0] != SHADER_MCC_HALO2_SOURCE_SCREEN) ||
+		sources[1] != SHADER_MCC_HALO2_SOURCE_ENVIRONMENT || sources[2] != SHADER_MCC_HALO2_SOURCE_BUMP ||
+		sources[3] != SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
 	{
 		return FALSE;
 	}
@@ -1548,6 +1573,88 @@ static boolean shaders_mcc_halo2_dashlight_generic_program(unsigned char const s
 	return TRUE;
 }
 
+/* lightmap_tex_detail's bitmap variant (the Xbox's pass e1b60041, the
+lightmap pass of tex_bump, tex_bump_illum and the other templates that
+share it; Ascension's floors and metal), t0 the albedo, t1 the detail, t2
+the bump map, t3 the lightmap, v0 the eye and v1 the light (its
+directionality in the alpha) from the vertex program (SHADER_MCC_HALO2_EYE).
+The Xbox pass builds it from three parts; their words, read off the Xbox
+map's pass:
+- stages 0 and 1 as tex_bump_env_combined's (N.L, N.E, L.E; the bump's
+  term into v1.a); t1.a = expand(v1.a) t0.a (the specular's mask);
+- stage 2: t0 = 2 t0 t1 (the detail); r1.a = 2 (N.L N.E - L.E / 2) (the
+  reflected light . E);
+- stage 3: r0 = lightmap + lightmap v1.a (the diffuse bump); t1.a = t1.a
+  t0.a;
+- stage 4: r1 = r0 . C1.a (the light's brightness, C1.a the part's 0.75);
+  v1.a = r1.a^2, t1.a = C0.a t1.a (C0.a the specular's strength, input 21);
+- stage 5: r0 = 2 r0 t0, t3 = 2 C0 t3 (C0 the specular color); r1.a =
+  v1.a^2;
+- stage 6, the part the shader's switch 5 picks (the specular's
+  exponent): none (v1 = 0), r1.a^2, v1.a, or 2 r1.a^2 - 1; v1 = 2 t3 t1.a
+  (the specular color by the lightmap and the mask);
+- stage 7: v1 = 2 r1.a v1; v0.a = 2 r1.b t0.a;
+- the final combiner: r0 + v1, alpha v0.a */
+static struct shader_mcc_halo2_words const shaders_mcc_halo2_tex_detail_words =
+{
+	1UL | (1UL << 5) | (1UL << 10) | (1UL << 15), 0x00011108UL,
+	{ 0x4A454A44UL, 0x45440000UL, 0x08090000UL, 0x0B200BD5UL, 0x0C120000UL, 0x0C08010BUL, 0x0B190000UL, 0x1D050000UL },
+	{ 0x000030CAUL, 0x000020D0UL, 0x00010080UL, 0x00000C00UL, 0x000020D0UL, 0x000100CBUL, 0x00010050UL, 0x00010050UL },
+	{ 0x45205518UL, 0x15CCF5DCUL, 0xCCCA80CDUL, 0x19180000UL, 0x1D1D1119UL, 0x15150000UL, 0x1D1D0000UL, 0x0D180000UL },
+	{ 0x000000C9UL, 0x00000500UL, 0x00010D00UL, 0x00000090UL, 0x00000059UL, 0x000000D0UL, 0x000000D0UL, 0x00010040UL },
+	{ 0 }, { 0, 0, 0, 0, 0xC0000000UL },
+	0x0C200005UL, 0x00001480UL,
+};
+
+static boolean shaders_mcc_halo2_tex_detail_program(unsigned char const sources[4], D3DPIXELSHADERDEF *program)
+{
+	if (sources[0] != SHADER_MCC_HALO2_SOURCE_TEXCOORD || sources[1] != SHADER_MCC_HALO2_SOURCE_TEXCOORD ||
+		sources[2] != SHADER_MCC_HALO2_SOURCE_BUMP || sources[3] != SHADER_MCC_HALO2_SOURCE_LIGHTMAP)
+	{
+		return FALSE;
+	}
+	shaders_mcc_halo2_words_program(&shaders_mcc_halo2_tex_detail_words, program);
+	return TRUE;
+}
+
+/* the specular's part, the Xbox passes' four blocks by the shader's switch
+5 (the same in lightmap_tex_detail, lightmap_env and lightmap_perpixel_env) */
+static void shaders_mcc_halo2_specular_switched(
+	long const switches[8],
+	D3DPIXELSHADERDEF *program)
+{
+	static unsigned long const blocks[4][4] =
+	{
+		{ 0xC0200000UL, 0x00000050UL, 0xC0200000UL, 0x000000D0UL },
+		{ 0x0B190000UL, 0x00010050UL, 0x1D1D0000UL, 0x000000D0UL },
+		{ 0x0B190000UL, 0x00010050UL, 0x15200000UL, 0x000000D0UL },
+		{ 0x0B190000UL, 0x00010050UL, 0x1D1D8020UL, 0x00010D00UL },
+	};
+	long block = switches[5] >= 0 && switches[5] < 4 ? switches[5] : 0;
+
+	program->PSRGBInputs[6] = blocks[block][0];
+	program->PSRGBOutputs[6] = blocks[block][1];
+	program->PSAlphaInputs[6] = blocks[block][2];
+	program->PSAlphaOutputs[6] = blocks[block][3];
+}
+
+/* (ours) programs by the pass, where several templates share it: the
+pass tag's name, the mode, the bitmap variant */
+static struct shader_mcc_halo2_template_program const shaders_mcc_halo2_pass_programs[] =
+{
+	/* the specular's strength (input 21, MCC's 1 alpha) to stage 4's C0
+	alpha, its color (MCC's 3) to stage 5's C0 */
+	{ "\\lightmap_tex_detail", _render_mode_halo2_lightmap, shaders_mcc_halo2_tex_detail_program, 2,
+		{ { 1, MCC_KIND_ALPHA, 4, 0, MCC_CHANNEL_ALPHA }, { 3, MCC_KIND_COLOR, 5, 0, MCC_CHANNEL_COLOR } },
+		shaders_mcc_halo2_specular_switched, TRUE },
+	/* tex_bump_env_combined's table (the same targets) */
+	{ "\\lightmap_env", _render_mode_halo2_lightmap, shaders_mcc_halo2_environment_combined_program, 6,
+		{ { 1, MCC_KIND_COLOR, 2, 0, MCC_CHANNEL_COLOR }, { 2, MCC_KIND_COLOR, 2, 1, MCC_CHANNEL_COLOR },
+		{ 3, MCC_KIND_ALPHA, 3, 0, MCC_CHANNEL_ALPHA }, { 4, MCC_KIND_ALPHA, 3, 1, MCC_CHANNEL_ALPHA },
+		{ 7, MCC_KIND_COLOR, 5, 0, MCC_CHANNEL_COLOR }, { 5, MCC_KIND_ALPHA, 4, 0, MCC_CHANNEL_ALPHA } },
+		shaders_mcc_halo2_specular_switched, FALSE },
+};
+
 /* the HUD's tables: an MCC constant is a stage's C0 or C1 (its color and
 its alpha), read off the same shader's targets on both map sets */
 #define MCC_HUD_COLOR(constant, stage, second) { constant, MCC_KIND_COLOR, stage, second, MCC_CHANNEL_COLOR }
@@ -1562,7 +1669,8 @@ static struct shader_mcc_halo2_template_program const shaders_mcc_halo2_template
 	{ "\\tex_bump_env_combined", _render_mode_halo2_lightmap, shaders_mcc_halo2_environment_combined_program, 6,
 		{ { 1, MCC_KIND_COLOR, 2, 0, MCC_CHANNEL_COLOR }, { 2, MCC_KIND_COLOR, 2, 1, MCC_CHANNEL_COLOR },
 		{ 3, MCC_KIND_ALPHA, 3, 0, MCC_CHANNEL_ALPHA }, { 4, MCC_KIND_ALPHA, 3, 1, MCC_CHANNEL_ALPHA },
-		{ 7, MCC_KIND_COLOR, 5, 0, MCC_CHANNEL_COLOR }, { 5, MCC_KIND_ALPHA, 4, 0, MCC_CHANNEL_ALPHA } } },
+		{ 7, MCC_KIND_COLOR, 5, 0, MCC_CHANNEL_COLOR }, { 5, MCC_KIND_ALPHA, 4, 0, MCC_CHANNEL_ALPHA } },
+		shaders_mcc_halo2_specular_switched, FALSE },
 	/* the color to stage 0's C0; MCC's constant 1 */
 	{ "\\tex_bump_illum", _render_mode_halo2_last_before_lights, shaders_mcc_halo2_illum_program, 1,
 		{ { 1, MCC_KIND_COLOR, 0, 0, MCC_CHANNEL_COLOR } } },
@@ -1684,6 +1792,42 @@ static void shaders_mcc_halo2_animated_record(
 		animated->values[animated->count] = value;
 		animated->count++;
 	}
+}
+
+/* the pass's program, where its tag has one (the bitmap variant), or NULL
+(debug: HALO_H2_ENGINE_MCC_SPECULAR=0 leaves these out) */
+static struct shader_mcc_halo2_template_program const *shaders_mcc_halo2_pass_program(
+	long shader_tag_index,
+	long mode,
+	long pass_index,
+	long variant_index)
+{
+	char const *value = getenv("HALO_H2_ENGINE_MCC_SPECULAR");
+	long pass_tag_index = NONE;
+	char const *name;
+	size_t length;
+	long index;
+
+	if ((value && value[0] == '0') || variant_index != _lightmap_kind_halo2_bitmap ||
+		!shaders_halo2_pass_lookup(shader_tag_index, 0, mode, pass_index, variant_index, NULL, &pass_tag_index, NULL) ||
+		pass_tag_index == NONE)
+	{
+		return NULL;
+	}
+	name = cache_files_halo2_tag_name(pass_tag_index);
+	length = strlen(name);
+	for (index = 0; index < (long)(sizeof(shaders_mcc_halo2_pass_programs) / sizeof(shaders_mcc_halo2_pass_programs[0])); index++)
+	{
+		char const *suffix = shaders_mcc_halo2_pass_programs[index].template_name;
+		size_t suffix_length = strlen(suffix);
+
+		if (shaders_mcc_halo2_pass_programs[index].mode == mode && length >= suffix_length &&
+			!strcmp(name + length - suffix_length, suffix))
+		{
+			return &shaders_mcc_halo2_pass_programs[index];
+		}
+	}
+	return NULL;
 }
 
 /* the program's constants from MCC's pass: each fixed value, input and
@@ -1830,7 +1974,7 @@ static long shaders_mcc_halo2_change_color_kind(
 		enabled = text && *text == '0' ? 0 : 1;
 	}
 	if (!enabled || !halo2_mcc_loaded() || mode != _render_mode_halo2_lightmap || variant_index != _lightmap_kind_halo2_object ||
-		!shaders_halo2_pass_lookup(shader_tag_index, 0, mode, pass_index, variant_index, NULL, &pass_tag_index) ||
+		!shaders_halo2_pass_lookup(shader_tag_index, 0, mode, pass_index, variant_index, NULL, &pass_tag_index, NULL) ||
 		pass_tag_index == NONE)
 	{
 		return 0;
@@ -2570,10 +2714,42 @@ struct shader_pass_variant_halo2 const *shaders_halo2_pass_variant(
 	long variant_index,
 	struct shader_pass_contents_halo2 const **contents)
 {
-	return shaders_halo2_pass_lookup(shader_tag_index, group, stage, pass_index, variant_index, contents, NULL);
+	return shaders_halo2_pass_lookup(shader_tag_index, group, stage, pass_index, variant_index, contents, NULL, NULL);
 }
 
-/* (the same, with the pass's tag) */
+/* K shader_state_load_bitmaps: the variant's fixed bitmap targets, each
+material bitmap into its slot (NONE where the material has none) */
+static void shaders_halo2_load_slots(
+	struct material_shader_data_halo2 const *data,
+	struct shader_pass_tables_halo2 const *tables,
+	struct shader_fixed_value_ranges_halo2 const *fixed,
+	struct shader_texture_slot_halo2 slots[8])
+{
+	long index;
+
+	for (index = 0; index < 8; index++)
+	{
+		slots[index].bitmap_tag = NONE;
+		slots[index].frame = 0;
+	}
+	for (index = 0; fixed && index < (long)SHADER_RANGE_HALO2_COUNT(fixed->texture_range); index++)
+	{
+		struct shader_value_target_halo2 const *target = TAG_BLOCK_HALO2_GET(&tables->fixed_value_targets,
+			SHADER_RANGE_HALO2_FIRST(fixed->texture_range) + index, struct shader_value_target_halo2);
+		struct material_bitmap_halo2 const *bitmap;
+
+		if (!target || (target->destination & 0xFF) >= 8)
+			continue;
+		bitmap = TAG_BLOCK_HALO2_GET(&data->bitmaps, target->source, struct material_bitmap_halo2);
+		if (bitmap && bitmap->bitmap_tag_index != NONE)
+		{
+			slots[target->destination & 0xFF].bitmap_tag = bitmap->bitmap_tag_index;
+			slots[target->destination & 0xFF].frame = bitmap->bitmap_index & 0xFFFF;
+		}
+	}
+}
+
+/* (the same, with the pass's tag and its material bitmap slots) */
 static struct shader_pass_variant_halo2 const *shaders_halo2_pass_lookup(
 	long shader_tag_index,
 	long group,
@@ -2581,7 +2757,8 @@ static struct shader_pass_variant_halo2 const *shaders_halo2_pass_lookup(
 	long pass_index,
 	long variant_index,
 	struct shader_pass_contents_halo2 const **contents,
-	long *pass_tag_index)
+	long *pass_tag_index,
+	struct shader_texture_slot_halo2 *slots)
 {
 	struct material_shader_halo2 const *shader = tag_get(SHADER_TAG_HALO2, shader_tag_index);
 	struct material_shader_data_halo2 const *data;
@@ -2619,6 +2796,9 @@ static struct shader_pass_variant_halo2 const *shaders_halo2_pass_lookup(
 		*contents = definition;
 	if (pass_tag_index)
 		*pass_tag_index = pass->pass_tag;
+	if (slots)
+		shaders_halo2_load_slots(data, tables, TAG_BLOCK_HALO2_GET(&tables->variants,
+			SHADER_RANGE_HALO2_FIRST(pass->variant_range) + variant_index, struct shader_fixed_value_ranges_halo2), slots);
 	return shaders_halo2_variant(definition, variant_index);
 }
 
@@ -2820,6 +3000,44 @@ boolean shaders_halo2_set_vertex_shader_lit(
 	return mask == 0;
 }
 
+/* (a slot the material leaves empty: nothing to sample; (ours) a slot
+holding a cube map is the environment's, never an albedo:
+tex_bump_env_combined's stage 1, drawn where the template has our
+environment program (shaders_mcc_halo2_template_programs), a lightmap pass
+of the bitmap variant with the bump map). The vertex program reads the
+same, so its environment block runs where the pixel program's does */
+static void shaders_mcc_halo2_slot_sources(
+	struct shader_pass_contents_halo2 const *contents,
+	struct shader_pass_variant_halo2 const *variant,
+	long variant_index,
+	long stage,
+	struct shader_texture_slot_halo2 const slots[8],
+	boolean template_program,
+	unsigned char sources[4])
+{
+	/* (with the offscreen target the material's other stages are left out,
+	shaders_mcc_halo2_sources: but its cube map is lightmap_env's) */
+	boolean screen = memchr(sources, SHADER_MCC_HALO2_SOURCE_SCREEN, 4) != NULL;
+	long index;
+
+	for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
+	{
+		struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
+			SHADER_RANGE_HALO2_FIRST(variant->texture_range) + index, struct shader_texture_binding_halo2);
+
+		if (binding && binding->stage < 4 && (sources[binding->stage] == SHADER_MCC_HALO2_SOURCE_TEXCOORD ||
+			(screen && sources[binding->stage] == SHADER_MCC_HALO2_SOURCE_NONE && binding->stage != 2)) &&
+			binding->texture < 8 && (slots[binding->texture].bitmap_tag == NONE ||
+			bitmaps_halo2_is_cube_map(slots[binding->texture].bitmap_tag, slots[binding->texture].frame)))
+		{
+			sources[binding->stage] = slots[binding->texture].bitmap_tag != NONE && template_program &&
+				stage == _render_mode_halo2_lightmap && variant_index == _lightmap_kind_halo2_bitmap &&
+				memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4) && memchr(sources, SHADER_MCC_HALO2_SOURCE_LIGHTMAP, 4) ?
+				SHADER_MCC_HALO2_SOURCE_ENVIRONMENT : SHADER_MCC_HALO2_SOURCE_NONE;
+		}
+	}
+}
+
 /* (ours) an MCC map's pass: our vertex program for its stages (see
 "MCC's maps" above) and the geometry's streams as MCC stores them. FALSE if
 the pass, a stream or its layout is missing */
@@ -2838,8 +3056,9 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 	struct shader_pass_contents_halo2 const *contents;
 	struct geometry_stream_halo2 const *list[VERTEX_STREAMS_HALO2_MAXIMUM];
 	long offsets[VERTEX_STREAMS_HALO2_MAXIMUM];
-	struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_variant(shader_tag_index, 0, stage, pass_index,
-		variant_index, &contents);
+	struct shader_texture_slot_halo2 slots[8];
+	struct shader_pass_variant_halo2 const *variant = shaders_halo2_pass_lookup(shader_tag_index, 0, stage, pass_index,
+		variant_index, &contents, NULL, slots);
 	struct geometry_stream_halo2 const *streams;
 	unsigned char formats[VERTEX_STREAMS_HALO2_MAXIMUM];
 	unsigned char sources[4];
@@ -2876,6 +3095,9 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 	shaders_mcc_halo2_sources(contents, variant, variant_index, stage, sources);
 	shaders_mcc_halo2_change_color_sources(shaders_mcc_halo2_change_color_kind(shader_tag_index, stage, pass_index, variant_index),
 		sources);
+	shaders_mcc_halo2_slot_sources(contents, variant, variant_index, stage, slots,
+		shaders_mcc_halo2_template_program(shader_tag_index, stage) ||
+		shaders_mcc_halo2_pass_program(shader_tag_index, stage, pass_index, variant_index), sources);
 	/* (debug) HALO_H2_ENGINE_DEBUG 32768: each geometry's streams, once */
 	if ((shaders_halo2_debug() & 32768) && shaders_halo2_first_sight(0x47000000UL ^ (unsigned long)(size_t)geometry))
 	{
@@ -2897,6 +3119,16 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 	}
 	if (stage == _render_mode_halo2_transparent)
 		vertex_kind |= SHADER_MCC_HALO2_TRANSPARENT;
+	/* (a pass program with the Xbox's specular: the eye and the light, where
+	the light's incident direction is there to give them) */
+	if (memchr(formats, 47, (size_t)stream_count))
+	{
+		struct shader_mcc_halo2_template_program const *pass_program = shaders_mcc_halo2_pass_program(shader_tag_index, stage,
+			pass_index, variant_index);
+
+		if (pass_program && pass_program->eye)
+			vertex_kind |= SHADER_MCC_HALO2_EYE;
+	}
 	if (!(handle = shaders_mcc_halo2_handle(sources, formats, stream_count, vertex_kind)))
 	{
 		shaders_halo2_refused("mcc: no program for layouts %d %d %d %d %d", (int)formats[0], stream_count > 1 ? (int)formats[1] : -1,
@@ -3463,12 +3695,6 @@ static void shaders_halo2_build_combiners(
 typedef float shader_vertex_value_halo2[4];
 
 /* K s_shader_pass_state's material texture slots (the fixed bitmaps) */
-struct shader_texture_slot_halo2
-{
-	long bitmap_tag;
-	long frame;
-};
-
 /* K shader_pass_apply (@retail 0x16b90), the fixed parts: the variant's
 render states (K shader_state_apply_render_states @retail 0x18900), the
 material's fixed bitmaps into its texture slots (K
@@ -3575,29 +3801,9 @@ static boolean shaders_halo2_pass_apply_data(
 	if (parts)
 		shaders_halo2_build_combiners(contents, variant, &program, part_first_stages, &inputs);
 	memset(constants, 0, sizeof(constants));
-	for (index = 0; index < 8; index++)
-	{
-		slots[index].bitmap_tag = NONE;
-		slots[index].frame = 0;
-	}
+	shaders_halo2_load_slots(data, tables, fixed, slots);
 	if (fixed)
 	{
-		/* K shader_state_load_bitmaps */
-		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(fixed->texture_range); index++)
-		{
-			struct shader_value_target_halo2 const *target = TAG_BLOCK_HALO2_GET(&tables->fixed_value_targets,
-				SHADER_RANGE_HALO2_FIRST(fixed->texture_range) + index, struct shader_value_target_halo2);
-			struct material_bitmap_halo2 const *bitmap;
-
-			if (!target || (target->destination & 0xFF) >= 8)
-				continue;
-			bitmap = TAG_BLOCK_HALO2_GET(&data->bitmaps, target->source, struct material_bitmap_halo2);
-			if (bitmap && bitmap->bitmap_tag_index != NONE)
-			{
-				slots[target->destination & 0xFF].bitmap_tag = bitmap->bitmap_tag_index;
-				slots[target->destination & 0xFF].frame = bitmap->bitmap_index & 0xFFFF;
-			}
-		}
 		/* K shader_load_fixed_vertex_values: the constants (attributes: K
 		D3DDevice_SetVertexData4f, the same way) */
 		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(fixed->vertex_value_range); index++)
@@ -3782,29 +3988,13 @@ static boolean shaders_halo2_pass_apply_data(
 		struct shader_mcc_halo2_template_program const *template_program = shaders_mcc_halo2_template_program(shader_tag_index,
 			stage);
 
+		if (!template_program)
+			template_program = shaders_mcc_halo2_pass_program(shader_tag_index, stage, pass_index, variant_index);
+
 		shaders_mcc_halo2_sources(contents, variant, variant_index, stage, sources);
 		change_color = shaders_mcc_halo2_change_color_sources(shaders_mcc_halo2_change_color_kind(shader_tag_index, stage,
 			pass_index, variant_index), sources);
-		/* (a slot the material leaves empty: nothing to sample; (ours) a
-		slot holding a cube map is the environment's, never an albedo:
-		tex_bump_env_combined's stage 1, drawn where the template has our
-		environment program (shaders_mcc_halo2_template_programs), a
-		lightmap pass of the bitmap variant with the bump map) */
-		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
-		{
-			struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
-				SHADER_RANGE_HALO2_FIRST(variant->texture_range) + index, struct shader_texture_binding_halo2);
-
-			if (binding && binding->stage < 4 && sources[binding->stage] == SHADER_MCC_HALO2_SOURCE_TEXCOORD &&
-				binding->texture < 8 && (slots[binding->texture].bitmap_tag == NONE ||
-				bitmaps_halo2_is_cube_map(slots[binding->texture].bitmap_tag, slots[binding->texture].frame)))
-			{
-				sources[binding->stage] = slots[binding->texture].bitmap_tag != NONE && template_program &&
-					stage == _render_mode_halo2_lightmap && variant_index == _lightmap_kind_halo2_bitmap &&
-					memchr(sources, SHADER_MCC_HALO2_SOURCE_BUMP, 4) && memchr(sources, SHADER_MCC_HALO2_SOURCE_LIGHTMAP, 4) ?
-					SHADER_MCC_HALO2_SOURCE_ENVIRONMENT : SHADER_MCC_HALO2_SOURCE_NONE;
-			}
-		}
+		shaders_mcc_halo2_slot_sources(contents, variant, variant_index, stage, slots, template_program != NULL, sources);
 		/* (debug) HALO_H2_ENGINE_DEBUG_SHADER=<part of a shader's name>: its passes' bindings and sources */
 		if (getenv("HALO_H2_ENGINE_DEBUG_SHADER") && strstr(cache_files_halo2_tag_name(shader_tag_index),
 			getenv("HALO_H2_ENGINE_DEBUG_SHADER")) && shaders_halo2_first_sight(0x4F000000UL ^ (unsigned long)pass->pass_tag ^
@@ -3865,8 +4055,12 @@ static boolean shaders_halo2_pass_apply_data(
 						&inputs, &animated, &program);
 			}
 			else if (template_program && template_program->build(sources, &program))
+			{
+				if (template_program->switched)
+					template_program->switched(inputs.switches, &program);
 				shaders_mcc_halo2_template_constants(template_program, tables, fixed, data, contents, variant, &inputs, &animated,
 					&program);
+			}
 			else if (!shaders_mcc_halo2_pixel_program(sources, stage == _render_mode_halo2_transparent ?
 				shaders_mcc_halo2_rule(shader_tag_index) : SHADER_MCC_HALO2_RULE_STAGES, light_colors, &program))
 				return FALSE;
@@ -4279,6 +4473,43 @@ static void shaders_halo2_dump_templates(
 						if (SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range))
 						{
 							shaders_halo2_build_combiners(contents, variant, &program, part_first_stages, &inputs);
+							{
+								long q;
+
+								/* each part's switch and its blocks' stages */
+								for (q = 0; q < (long)SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range); q++)
+								{
+									struct shader_combiner_part_halo2 const *part = TAG_BLOCK_HALO2_GET(&contents->combiner_parts,
+										SHADER_RANGE_HALO2_FIRST(variant->combiner_part_range) + q, struct shader_combiner_part_halo2);
+									long block_index, stage_index;
+
+									if (!part)
+										continue;
+									platform_log("halo2 render: dump:    part %ld switch %d (now %ld), %d blocks", q, (int)part->switch_index,
+										part->switch_index >= 0 && part->switch_index < 8 ? inputs.switches[part->switch_index] : -1L,
+										(int)SHADER_RANGE_HALO2_COUNT(part->block_range));
+									for (block_index = 0; block_index < (long)SHADER_RANGE_HALO2_COUNT(part->block_range); block_index++)
+									{
+										struct shader_combiner_block_halo2 const *block = TAG_BLOCK_HALO2_GET(&contents->combiner_blocks,
+											SHADER_RANGE_HALO2_FIRST(part->block_range) + block_index, struct shader_combiner_block_halo2);
+
+										for (stage_index = 0; block && stage_index < (long)SHADER_RANGE_HALO2_COUNT(block->stage_range);
+											stage_index++)
+										{
+											struct shader_combiner_stage_halo2 const *combiner = TAG_BLOCK_HALO2_GET(&contents->combiner_stages,
+												SHADER_RANGE_HALO2_FIRST(block->stage_range) + stage_index, struct shader_combiner_stage_halo2);
+
+											if (combiner)
+												platform_log("halo2 render: dump:     block %ld stage %ld%s rgb %08lx>%08lx a %08lx>%08lx c0 %08lx c1 %08lx",
+													block_index, stage_index, (block->flags & 1) &&
+													stage_index + 1 == (long)SHADER_RANGE_HALO2_COUNT(block->stage_range) ? " (final)" : "",
+													(unsigned long)combiner->color_inputs, (unsigned long)combiner->color_outputs,
+													(unsigned long)combiner->alpha_inputs, (unsigned long)combiner->alpha_outputs,
+													(unsigned long)combiner->constant0, (unsigned long)combiner->constant1);
+										}
+									}
+								}
+							}
 							platform_log("halo2 render: dump:    parts %d, first stages %d %d %d %d %d %d %d %d",
 								(int)SHADER_RANGE_HALO2_COUNT(variant->combiner_part_range), part_first_stages[0],
 								part_first_stages[1], part_first_stages[2], part_first_stages[3], part_first_stages[4],

@@ -603,6 +603,45 @@ def test_mcc_hud_programs(tmp_path):
     assert match and int(match.group(3)) > 0, output[-3000:]
 
 
+def test_mcc_specular_programs(tmp_path):
+    # (ours: the lightmap passes' specular on an MCC map, shaders_mcc_halo2_
+    # pass_programs) Ascension cam3's panel_railing, lightmap_tex_detail's
+    # bitmap variant: our program is the Xbox pass's, every stage's words
+    # and constants alike, the specular's part by the shader's switch 5; the
+    # vertex program gives the eye and light (SHADER_MCC_HALO2_EYE).
+    # HALO_H2_ENGINE_MCC_SPECULAR=0: the old program (no specular, 5 stages)
+    xbox = os.environ.get("HALO_H2_XBOX_MAPS")
+    mcc = os.environ.get("HALO_H2_MCC_MAPS")
+    xbox = Path(xbox).expanduser() if xbox else None
+    mcc = Path(mcc).expanduser() if mcc else None
+    if not xbox or not (xbox / "ascension.map").exists() or not mcc or not (mcc / "ascension.map").exists():
+        pytest.skip("no Xbox and MCC Ascension (HALO_H2_XBOX_MAPS, HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("10.757103 -3.290730 -0.980154 -0.999991 -0.004330 0.0 0.0 0.0 1.0 1.22173\n")
+    env = {"HALO_H2_ENGINE_TICKS": "2", "HALO_H2_ENGINE_FRAMES": "4", "HALO_H2_ENGINE_CAMERA": str(camera),
+           "HALO_H2_ENGINE_DEBUG": "0", "HALO_H2_ENGINE_DEBUG_SHADER": "metals\\panel_railing"}
+    header = re.compile(r"halo2 render: \S+panel_railing \S+ \S+lightmap_perpixel_tex_detail mode 3 pass \w+ variant 0: "
+                        r"modes (\w+) count (\w+) final (\w+) (\w+)")
+    stage = re.compile(r"halo2 render:   stage \d (rgb .*)")
+
+    def program(output):
+        lines = output.splitlines()
+        for at, line in enumerate(lines):
+            match = header.search(line)
+            if match:
+                return match.groups(), [m.group(1) for m in (stage.search(l) for l in lines[at + 1:at + 9]) if m]
+        return None
+
+    theirs = program(xbox_native_run(tmp_path / "xbox", xbox, "ascension", env))
+    ours = program(mcc_native_run(tmp_path / "mcc", mcc, "ascension", camera, env))
+    assert theirs and ours and len(ours[1]) == 8, (theirs, ours)
+    assert ours == theirs, (ours, theirs)
+    old = program(mcc_native_run(tmp_path / "off", mcc, "ascension", camera, dict(env, HALO_H2_ENGINE_MCC_SPECULAR="0")))
+    assert old and old[0][1] != "00011108", old
+
+
 # the FIRE input of test_halo2_effects.py: turn, then a burst of the SMG
 FRAME_TICKS_INPUT = "10 1.5367 -0.6 0 0 0 0;30 1.5367 -0.6 0 0 0x10000 1;20 1.5367 -0.6 0 0 0 0"
 FRAME_TICK = re.compile(r"halo2 engine: frame tick (\d+) \(([^)]*)\): camera at .*, (\d+) of (\d+) parts, (\d+) of (\d+) objects drawn")
