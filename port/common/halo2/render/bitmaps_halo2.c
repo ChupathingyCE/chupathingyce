@@ -74,8 +74,11 @@ enum
 	or DXT, and higher resolutions), so one frame's working set passes
 	20 MB: Lockout's cam1 with its sky reads 26.6 MB, and Kirk's cache
 	then fails the rest of the frame's bitmaps (it frees only bitmaps
-	older than the frame). 64 MB holds every camera checked with room */
-	BITMAPS_HALO2_MCC_MEMORY_SIZE = 64 * 1024 * 1024,
+	older than the frame). 01b's first hall reads about 80 MB; 128 MB, from
+	the desktop's extension above the Xbox's range (physical_memory_map_halo2.h),
+	holds every camera checked with room. Where there is no extension (the
+	consoles) the stage's room, as before */
+	BITMAPS_HALO2_MCC_MEMORY_SIZE = 128 * 1024 * 1024,
 	/* K k_texture_cache_entry_limit */
 	BITMAPS_HALO2_TEXTURE_LIMIT = 0x200,
 	/* K k_texture_cache_page_bits, k_cache_file_sector_size */
@@ -324,14 +327,22 @@ boolean bitmaps_halo2_initialize_for_new_map(
 	long bytes = small && *small == '1' ? 2 * 1024 * 1024 : BITMAPS_HALO2_MEMORY_SIZE;
 
 	bitmaps_halo2_dispose_from_old_map();
-	/* (ours) MCC's maps: BITMAPS_HALO2_MCC_MEMORY_SIZE, as the stage allows */
+	/* (ours) MCC's maps: BITMAPS_HALO2_MCC_MEMORY_SIZE from the desktop's
+	extension above the Xbox's range (physical_memory_map_halo2.h); where
+	there is none (the consoles), as the stage allows */
 	if (halo2_mcc_loaded() && bytes == BITMAPS_HALO2_MEMORY_SIZE)
+	{
 		bytes = BITMAPS_HALO2_MCC_MEMORY_SIZE;
-	if (bytes > available)
-		bytes = available;
-	bytes &= ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);
-	if (bytes <= 0 || !(bitmaps_halo2_globals.memory = physical_memory_halo2_malloc_fixed(bytes, PAGE_READWRITE)))
-		return FALSE;
+		bitmaps_halo2_globals.memory = physical_memory_halo2_malloc_extension(bytes, PAGE_READWRITE);
+	}
+	if (!bitmaps_halo2_globals.memory)
+	{
+		if (bytes > available)
+			bytes = available;
+		bytes &= ~(long)(BITMAPS_HALO2_PAGE_SIZE - 1);
+		if (bytes <= 0 || !(bitmaps_halo2_globals.memory = physical_memory_halo2_malloc_fixed(bytes, PAGE_READWRITE)))
+			return FALSE;
+	}
 	bitmaps_halo2_globals.pages = page_cache_halo2_new("xbox texture cache", bytes >> BITMAPS_HALO2_PAGE_SHIFT,
 		BITMAPS_HALO2_PAGE_SHIFT, BITMAPS_HALO2_TEXTURE_LIMIT, bitmaps_halo2_block_delete, NULL);
 	if (!bitmaps_halo2_globals.pages)
@@ -362,6 +373,22 @@ void bitmaps_halo2_new_frame(
 {
 	if (bitmaps_halo2_globals.pages)
 		page_cache_halo2_new_frame(bitmaps_halo2_globals.pages);
+}
+
+boolean bitmaps_halo2_is_cube_map(
+	long bitmap_tag_index,
+	long bitmap_index)
+{
+	struct bitmap_tag_halo2 const *definition;
+	struct bitmap_element_halo2 const *bitmap;
+
+	if (bitmap_tag_index == NONE || !(definition = tag_get(BITMAP_TAG_HALO2, bitmap_tag_index)) ||
+		definition->bitmaps.count <= 0)
+	{
+		return FALSE;
+	}
+	bitmap = bitmaps_halo2_element(definition, bitmap_index % definition->bitmaps.count);
+	return bitmap && bitmap->type == _bitmap_type_halo2_cube_map;
 }
 
 /* a bitmap tag's element at index: the Xbox's 0x74-byte one, or MCC's
@@ -439,6 +466,8 @@ struct D3DBaseTexture *bitmaps_halo2_texture(
 	{
 		/* (no room this frame: tried again on the next) */
 		bitmaps_halo2_globals.failures++;
+		if (shaders_halo2_debug() & 256)
+			shaders_halo2_refused("bitmaps: no room for %ld bytes (%ldx%ld)", read_size, (long)bitmap->width, (long)bitmap->height);
 		return NULL;
 	}
 	pixels = bitmaps_halo2_globals.memory + ((unsigned long)block->offset << BITMAPS_HALO2_PAGE_SHIFT);
@@ -759,7 +788,8 @@ void bitmaps_halo2_statistics(
 		page_cache_halo2_used_pages(bitmaps_halo2_globals.pages, PAGE_CACHE_HALO2_MAXIMUM_TIME) << BITMAPS_HALO2_PAGE_SHIFT : 0;
 	*failures = bitmaps_halo2_globals.failures;
 	if (shaders_halo2_debug() & 256)
-		shaders_halo2_refused("bitmaps: %ld freed by the page cache", bitmaps_halo2_globals.evictions);
+		shaders_halo2_refused("bitmaps: %ld freed by the page cache, %ld pages of %ld bytes", bitmaps_halo2_globals.evictions,
+			bitmaps_halo2_globals.pages ? bitmaps_halo2_globals.pages->page_count : 0L, (long)BITMAPS_HALO2_PAGE_SIZE);
 }
 
 /* ---------- public code: a check of every bitmap */

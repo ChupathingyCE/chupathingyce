@@ -129,6 +129,9 @@ static boolean shaders_halo2_debug_pass(
 
 static boolean shaders_halo2_first_sight(unsigned long key);
 static void shaders_halo2_input_vector(struct material_shader_halo2 const *shader, long key, float *out);
+struct shader_inputs_halo2;
+static void shaders_halo2_input_components(struct shader_inputs_halo2 const *inputs, float *out, long key, long component,
+	long wave);
 
 /* ---------- (ours) MCC's maps: what the Xbox engine has no data for
 
@@ -159,6 +162,10 @@ of a pass are ours, made from what the pass itself says:
   and that sum are read off the Xbox lightmap passes' combiners (the Xbox
   map's data); the program is ours. No environment, self-illumination or
   specular term yet;
+- a fog-mode pass (its stages over engine textures 14 and 15, the depth
+  lookup): the Xbox's fog_planar program, the coordinates from the fog's
+  rows and the combiners read as math (shaders_mcc_halo2_fog_planar_program),
+  its stage constants from MCC's pass inputs (shaders_mcc_halo2_fog_constants);
 - the streams as MCC stores them: its own layout numbers (below), read off
   the strides and the same sections' Xbox streams;
 - the render states: Direct3D 9's numbers and values, set as our device's;
@@ -179,6 +186,12 @@ enum
 	/* (a lightmap stage of an instance's vertex-color variant: the baked
 	color from the instance's color stream, see below) */
 	SHADER_MCC_HALO2_SOURCE_VERTEX_COLOR,
+	/* (a fog-mode pass's stage over engine texture 14, the depth lookup's
+	first bitmap: the two layers' depths, rows -84 and -80) */
+	SHADER_MCC_HALO2_SOURCE_FOG_LAYERS,
+	/* (over engine texture 15, the second: the fog plane's distance and
+	depth, rows -82 and -83) */
+	SHADER_MCC_HALO2_SOURCE_FOG_PLANE,
 	/* the registers our program reads its streams in */
 	SHADER_MCC_HALO2_REGISTER_POSITION = 0,
 	SHADER_MCC_HALO2_REGISTER_TEXCOORD = 1,
@@ -298,6 +311,7 @@ static void shaders_mcc_halo2_sources(
 	struct shader_pass_contents_halo2 const *contents,
 	struct shader_pass_variant_halo2 const *variant,
 	long variant_index,
+	long mode,
 	unsigned char sources[4])
 {
 	long index;
@@ -321,6 +335,10 @@ static void shaders_mcc_halo2_sources(
 		else if (binding->engine_texture == _engine_texture_halo2_offscreen ||
 			binding->engine_texture == _engine_texture_halo2_offscreen_with_size)
 			sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_SCREEN;
+		else if (mode == _render_mode_halo2_fog && binding->engine_texture == _engine_texture_halo2_depth_lookup_first)
+			sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_FOG_LAYERS;
+		else if (mode == _render_mode_halo2_fog && binding->engine_texture == _engine_texture_halo2_depth_lookup_second)
+			sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_FOG_PLANE;
 	}
 	/* (ours) a lightmap pass lays its stages out as the Xbox's
 	lightmap_perpixel passes do: the material's bump map on stage 2, the
@@ -376,7 +394,8 @@ static DWORD shaders_mcc_halo2_handle(
 	static struct shader_mcc_halo2_operand const r8 = { 1, 8, MCC_XYZW };
 	struct shader_mcc_halo2_operand constant_xy = { 3, 0, MCC_XYYY }, constant_zw = { 3, 0, MCC_ZWWW };
 	struct shader_mcc_halo2_operand constant = { 3, 0, MCC_XYZW }, input = { 2, 0, MCC_XYZW };
-	long key = sources[0] | (sources[1] << 3) | (sources[2] << 6) | (sources[3] << 9) | (vertex_kind << 12);
+	struct shader_mcc_halo2_operand world;
+	long key = sources[0] | (sources[1] << 4) | (sources[2] << 8) | (sources[3] << 12) | (vertex_kind << 16);
 	/* (a model's section: SHADER_MCC_HALO2_COMPRESSED in the kind, its
 	position and coordinates out of the compression rows; the level's
 	programs keep their position's instructions exactly, so the depth pass
@@ -458,10 +477,11 @@ static DWORD shaders_mcc_halo2_handle(
 		}
 	}
 	/* the position: dph with the view's rows (K RASTERIZER_HALO2_CONSTANT_VIEW) */
+	world = vertex_kind == _vertex_kind_halo2_follows_one_node ? r0 : compressed ? r9 : v0;
 	for (index = 0; index < 4; index++)
 	{
 		constant.index = 0;
-		shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, vertex_kind == _vertex_kind_halo2_follows_one_node ? r0 : compressed ? r9 : v0, constant,
+		shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, world, constant,
 			none, SHADER_MCC_HALO2_REGISTER_POSITION, -96 + index, 0, 7, 0, 8 >> index, 0, FALSE);
 		at += 4;
 	}
@@ -549,6 +569,25 @@ static DWORD shaders_mcc_halo2_handle(
 		{
 			shaders_mcc_halo2_instruction(at, 1 /* mov */, 0, input, none, none, SHADER_MCC_HALO2_REGISTER_LIGHTMAP, 0, 0, 7, 0,
 				0xC, 9 + index, FALSE);
+			at += 4;
+		}
+		else if (sources[index] == SHADER_MCC_HALO2_SOURCE_FOG_LAYERS || sources[index] == SHADER_MCC_HALO2_SOURCE_FOG_PLANE)
+		{
+			/* (ours, the Xbox's fog_planar program's coordinates, read off
+			the Xbox map's program) the world position dph two of the
+			fog's rows (K fog_set_shader_constants, from -84): the depth
+			lookup's first bitmap at (the first layer's depth -84, the
+			second layer's -80), its second at (the plane's distance -82,
+			its depth -83) */
+			long rows[2];
+
+			rows[0] = sources[index] == SHADER_MCC_HALO2_SOURCE_FOG_LAYERS ? RASTERIZER_HALO2_CONSTANT_FOG : RASTERIZER_HALO2_CONSTANT_FOG + 2;
+			rows[1] = sources[index] == SHADER_MCC_HALO2_SOURCE_FOG_LAYERS ? RASTERIZER_HALO2_CONSTANT_FOG + 4 : RASTERIZER_HALO2_CONSTANT_FOG + 1;
+			shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, world, constant, none, SHADER_MCC_HALO2_REGISTER_POSITION, rows[0], 0, 7, 0,
+				0x8, 9 + index, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, world, constant, none, SHADER_MCC_HALO2_REGISTER_POSITION, rows[1], 0, 7, 0,
+				0x4, 9 + index, FALSE);
 			at += 4;
 		}
 	}
@@ -709,9 +748,140 @@ static long shaders_mcc_halo2_rule(
 	return SHADER_MCC_HALO2_RULE_STAGES;
 }
 
+/* (ours) the fog mode's program, fog_planar: written from the Xbox map's
+fog_planar pass (its combiners, read as math; MCC's pass is Direct3D 11
+bytecode, never read) and Kirk's fog constants (fog_halo2.c). The layers'
+lookup t (engine texture 14) and the plane's u (15), then, with the stage
+constants the pass's inputs fill (shaders_mcc_halo2_fog_constants):
+- stage 0: r0 = c0 * t, r1 = c1 * t.a; r0.a = c0.a * t.a, r1.a = c1.a * t.b;
+- stage 1: r0 = r0 * (1 - r0.a) + r1 * (1 - r1.a); r0.a = c0.a * t.b,
+  r1.a = c1.a * t.a;
+- stage 2: v0 = (1 - r0.a) * (1 - r1.a); v0.a = u.a * c0.a + u.b * c1.a;
+- stage 3: r1 = c0 * v0.a, v0 = v0 * (1 - v0.a); r0.a = (1 - c0.a) * v0.a,
+  r1.a = c0.a * (1 - v0.b);
+- the final combiner: r0 * (1 - r0.a) + r1 * (1 - r1.a), alpha 1 - v0.b
+  (the sum clamped).
+Its stages read t on the layers' stage and u on the plane's (the Xbox pass
+binds them to 0 and 1); FALSE without both */
+enum
+{
+	MCC_PS_ZERO = 0x0,
+	MCC_PS_C0 = 0x1,
+	MCC_PS_C1 = 0x2,
+	MCC_PS_V0 = 0x4,
+	MCC_PS_R0 = 0xC,
+	MCC_PS_R1 = 0xD,
+	MCC_PS_EF = 0xF,
+	/* (in an input: the register's alpha; without it an alpha input reads blue) */
+	MCC_PS_ALPHA = 0x10,
+	/* (in an input: 1 - x) */
+	MCC_PS_INVERT = 0x20,
+};
+
+#define MCC_PS_INPUTS(a, b, c, d) (((unsigned long)(a) << 24) | ((unsigned long)(b) << 16) | ((unsigned long)(c) << 8) | (unsigned long)(d))
+#define MCC_PS_OUTPUTS(ab, cd, sum) (((unsigned long)(sum) << 8) | ((unsigned long)(ab) << 4) | (unsigned long)(cd))
+
+static boolean shaders_mcc_halo2_fog_planar_program(
+	unsigned char const sources[4],
+	D3DPIXELSHADERDEF *program)
+{
+	long layers = NONE;
+	long plane = NONE;
+	unsigned long t, u;
+	long index;
+
+	for (index = 0; index < 4; index++)
+	{
+		if (sources[index] == SHADER_MCC_HALO2_SOURCE_FOG_LAYERS)
+			layers = index;
+		else if (sources[index] == SHADER_MCC_HALO2_SOURCE_FOG_PLANE)
+			plane = index;
+	}
+	if (layers == NONE || plane == NONE)
+		return FALSE;
+	t = 8 + (unsigned long)layers;
+	u = 8 + (unsigned long)plane;
+	program->PSTextureModes = (1UL << (5 * layers)) | (1UL << (5 * plane)); /* project2d */
+	program->PSRGBInputs[0] = MCC_PS_INPUTS(MCC_PS_C0, t, MCC_PS_C1, t | MCC_PS_ALPHA);
+	program->PSRGBOutputs[0] = MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_R1, 0);
+	program->PSAlphaInputs[0] = MCC_PS_INPUTS(MCC_PS_C0 | MCC_PS_ALPHA, t | MCC_PS_ALPHA, MCC_PS_C1 | MCC_PS_ALPHA, t);
+	program->PSAlphaOutputs[0] = MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_R1, 0);
+	program->PSRGBInputs[1] = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_R0 | MCC_PS_ALPHA | MCC_PS_INVERT, MCC_PS_R1,
+		MCC_PS_R1 | MCC_PS_ALPHA | MCC_PS_INVERT);
+	program->PSRGBOutputs[1] = MCC_PS_OUTPUTS(0, 0, MCC_PS_R0);
+	program->PSAlphaInputs[1] = MCC_PS_INPUTS(MCC_PS_C0 | MCC_PS_ALPHA, t, MCC_PS_C1 | MCC_PS_ALPHA, t | MCC_PS_ALPHA);
+	program->PSAlphaOutputs[1] = MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_R1, 0);
+	program->PSRGBInputs[2] = MCC_PS_INPUTS(MCC_PS_R0 | MCC_PS_ALPHA | MCC_PS_INVERT, MCC_PS_R1 | MCC_PS_ALPHA | MCC_PS_INVERT,
+		MCC_PS_ZERO, MCC_PS_ZERO);
+	program->PSRGBOutputs[2] = MCC_PS_OUTPUTS(MCC_PS_V0, 0, 0);
+	program->PSAlphaInputs[2] = MCC_PS_INPUTS(u | MCC_PS_ALPHA, MCC_PS_C0 | MCC_PS_ALPHA, u, MCC_PS_C1 | MCC_PS_ALPHA);
+	program->PSAlphaOutputs[2] = MCC_PS_OUTPUTS(0, 0, MCC_PS_V0);
+	program->PSRGBInputs[3] = MCC_PS_INPUTS(MCC_PS_C0, MCC_PS_V0 | MCC_PS_ALPHA, MCC_PS_V0, MCC_PS_V0 | MCC_PS_ALPHA | MCC_PS_INVERT);
+	program->PSRGBOutputs[3] = MCC_PS_OUTPUTS(MCC_PS_R1, MCC_PS_V0, 0);
+	program->PSAlphaInputs[3] = MCC_PS_INPUTS(MCC_PS_C0 | MCC_PS_ALPHA | MCC_PS_INVERT, MCC_PS_V0 | MCC_PS_ALPHA, MCC_PS_C0 | MCC_PS_ALPHA,
+		MCC_PS_V0 | MCC_PS_INVERT);
+	program->PSAlphaOutputs[3] = MCC_PS_OUTPUTS(MCC_PS_R0, MCC_PS_R1, 0);
+	program->PSCombinerCount = 4 | 0x100 | 0x1000 | 0x10000;
+	program->PSFinalCombinerInputsABCD = MCC_PS_INPUTS(MCC_PS_R0, MCC_PS_R0 | MCC_PS_ALPHA | MCC_PS_INVERT, MCC_PS_ZERO, MCC_PS_EF);
+	/* (E, F, G, then the clamped sum) */
+	program->PSFinalCombinerInputsEFG = MCC_PS_INPUTS(MCC_PS_R1, MCC_PS_R1 | MCC_PS_ALPHA | MCC_PS_INVERT, MCC_PS_V0 | MCC_PS_INVERT, 0x80);
+	return TRUE;
+}
+
+/* (ours) the fog_planar program's stage constants from MCC's pass: its
+pixel inputs are the Xbox pass's (the same keys, in the same order), but
+each target names MCC's constant, not a combiner's. Read against the Xbox
+map's pass: MCC's constant n (the target's low four bits, from 1) is stage
+(n - 1) / 2's first constant when n is odd, its second when even, and the
+target's high four bits say what it fills: 6 the alpha (a scalar), 8 the
+color (a vector) */
+static void shaders_mcc_halo2_fog_constants(
+	struct shader_pass_contents_halo2 const *contents,
+	struct shader_pass_variant_halo2 const *variant,
+	struct shader_inputs_halo2 const *inputs,
+	D3DPIXELSHADERDEF *program)
+{
+	long index;
+
+	for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->input_pixel_color_range); index++)
+	{
+		struct shader_value_target_halo2 const *target = TAG_BLOCK_HALO2_GET(&contents->input_targets,
+			SHADER_RANGE_HALO2_FIRST(variant->input_pixel_color_range) + index, struct shader_value_target_halo2);
+		float values[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		long constant;
+		long kind;
+		long pixel_stage;
+		unsigned long value, mask;
+		unsigned long *out;
+		long j;
+
+		if (!target)
+			continue;
+		constant = (target->destination & 0xF) - 1;
+		kind = (target->destination >> 4) & 0xF;
+		pixel_stage = constant / 2;
+		if (constant < 0 || pixel_stage >= 4 || (kind != 6 && kind != 8))
+		{
+			if (shaders_halo2_first_sight(0x46000000UL ^ (unsigned long)target->destination))
+				shaders_halo2_refused("mcc: fog constant target %04x (not read)", (unsigned int)target->destination);
+			continue;
+		}
+		shaders_halo2_input_components(inputs, values, target->source, kind == 6 ? _shader_value_halo2_w : _shader_value_halo2_color,
+			_shader_wave_halo2_none);
+		for (j = 0; j < 4; j++)
+			values[j] = values[j] < 0.0f ? 0.0f : values[j] > 1.0f ? 1.0f : values[j];
+		/* (K pack_color4f, as the Xbox's inputs) */
+		value = ((unsigned long)lrintf(values[3] * 255.0f) << 24) | ((unsigned long)lrintf(values[0] * 255.0f) << 16) |
+			((unsigned long)lrintf(values[1] * 255.0f) << 8) | (unsigned long)lrintf(values[2] * 255.0f);
+		mask = kind == 6 ? 0xFF000000UL : 0x00FFFFFFUL;
+		out = constant & 1 ? &program->PSConstant1[pixel_stage] : &program->PSConstant0[pixel_stage];
+		*out = (*out & ~mask) | (value & mask);
+	}
+}
+
 /* our pixel program for the stages (see above); FALSE: the pass samples
-nothing we make a program for (the fog mode's, over engine textures 14
-and 15: not drawn on MCC's maps yet).
+nothing we make a program for (the fog mode's is
+shaders_mcc_halo2_fog_planar_program's).
 - the albedo into r0, by how many material (or offscreen target) stages
   the pass has, as the Xbox's passes of these templates combine them: one,
   its texel; two, t0 * t1 * 2 (alpha t0's * t1's); three, a detail blend,
@@ -739,6 +909,8 @@ static boolean shaders_mcc_halo2_pixel_program(
 	long material_count = 0;
 
 	memset(program, 0, sizeof(*program));
+	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_FOG_LAYERS, 4) || memchr(sources, SHADER_MCC_HALO2_SOURCE_FOG_PLANE, 4))
+		return shaders_mcc_halo2_fog_planar_program(sources, program);
 	for (index = 0; index < 4; index++)
 	{
 		if (sources[index] == SHADER_MCC_HALO2_SOURCE_NONE)
@@ -1566,7 +1738,7 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 		offsets[stream_count] = directions_offset;
 		formats[stream_count++] = directions->format;
 	}
-	shaders_mcc_halo2_sources(contents, variant, variant_index, sources);
+	shaders_mcc_halo2_sources(contents, variant, variant_index, stage, sources);
 	/* (debug) HALO_H2_ENGINE_DEBUG 32768: each geometry's streams, once */
 	if ((shaders_halo2_debug() & 32768) && shaders_halo2_first_sight(0x47000000UL ^ (unsigned long)(size_t)geometry))
 	{
@@ -2445,15 +2617,18 @@ static boolean shaders_halo2_pass_apply_data(
 	{
 		unsigned char sources[4];
 
-		shaders_mcc_halo2_sources(contents, variant, variant_index, sources);
-		/* (a slot the material leaves empty: nothing to sample) */
+		shaders_mcc_halo2_sources(contents, variant, variant_index, stage, sources);
+		/* (a slot the material leaves empty: nothing to sample; (ours) a
+		slot holding a cube map is the environment's, not drawn yet, never
+		an albedo: tex_bump_env_combined's stage 1) */
 		for (index = 0; index < (long)SHADER_RANGE_HALO2_COUNT(variant->texture_range); index++)
 		{
 			struct shader_texture_binding_halo2 const *binding = TAG_BLOCK_HALO2_GET(&contents->texture_bindings,
 				SHADER_RANGE_HALO2_FIRST(variant->texture_range) + index, struct shader_texture_binding_halo2);
 
 			if (binding && binding->stage < 4 && sources[binding->stage] == SHADER_MCC_HALO2_SOURCE_TEXCOORD &&
-				binding->texture < 8 && slots[binding->texture].bitmap_tag == NONE)
+				binding->texture < 8 && (slots[binding->texture].bitmap_tag == NONE ||
+				bitmaps_halo2_is_cube_map(slots[binding->texture].bitmap_tag, slots[binding->texture].frame)))
 			{
 				sources[binding->stage] = SHADER_MCC_HALO2_SOURCE_NONE;
 			}
@@ -2503,6 +2678,8 @@ static boolean shaders_halo2_pass_apply_data(
 			if (!shaders_mcc_halo2_pixel_program(sources, stage == _render_mode_halo2_transparent ?
 				shaders_mcc_halo2_rule(shader_tag_index) : SHADER_MCC_HALO2_RULE_STAGES, light_colors, &program))
 				return FALSE;
+			if (memchr(sources, SHADER_MCC_HALO2_SOURCE_FOG_LAYERS, 4))
+				shaders_mcc_halo2_fog_constants(contents, variant, &inputs, &program);
 		}
 	}
 	if (shaders_halo2_debug() & 2)

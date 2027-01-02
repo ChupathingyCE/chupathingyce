@@ -60,6 +60,7 @@ enum
 	AI_HALO2_CHILD_TIMER_COUNT = 14,
 	AI_HALO2_TRACKED_PROP_LIMIT = 8,
 	AI_HALO2_FIRING_POSITION_HISTORY_COUNT = 4,
+	AI_HALO2_ACTOR_PATH_STEP_COUNT = 4, /* K k_actor_path_step_count */
 	AI_HALO2_SQUAD_TARGET_AREA_COUNT = 10,
 	AI_HALO2_BEHAVIOR_TYPE_WORDS = 5, /* K s_squad_datum::enabled_types, 0x84-0x98 */
 	AI_HALO2_CHARACTER_TYPE_COUNT = 20,
@@ -73,6 +74,21 @@ enum
 	AI_HALO2_PROP_SIZE = 0xC4,
 	AI_HALO2_PROP_REFERENCE_SIZE = 0x3C,
 	AI_HALO2_TRACKING_SIZE = 0x124,
+
+	/* K actor_path_movement.h: goal_type and route_status */
+	_actor_halo2_goal_none = 0,
+	_actor_halo2_goal_hold_position,
+	_actor_halo2_goal_point,
+	_actor_halo2_goal_direct_point,
+	_actor_halo2_goal_firing_position,
+	_actor_halo2_goal_direct_firing_position,
+	_actor_halo2_goal_perch,
+	_actor_halo2_goal_prop,
+	_actor_halo2_route_none = 0,
+	_actor_halo2_route_following,
+	_actor_halo2_route_arrived,
+	_actor_halo2_route_failed,
+	_actor_halo2_route_incomplete,
 
 	/* K ai_team_sides.h */
 	_ai_halo2_team_default = 0,
@@ -176,6 +192,41 @@ struct ai_location_halo2
 	short cluster_index;
 	short bsp_index;
 };
+
+/* K s_actor_point_entry (path_point_positions.h): one step of an actor's
+route */
+struct actor_path_entry_halo2
+{
+	short type; /* NONE for walking and flight, else the link's type */
+	short unused_step_value;
+	long sector_index; /* NONE for a flight step */
+	short link_index;
+	unsigned char unknown0a[2];
+	struct path_node_position_halo2 point;
+};
+HALO2_CHECK_SIZE(struct actor_path_entry_halo2, 0x1C);
+
+/* K s_actor_firing_position_state (actor_firing_position_selection.h): the
+ranged attack's local variables in its slot */
+struct actor_firing_position_state_halo2
+{
+	short position_change_ticks; /* five seconds when the position changes; nothing reads it */
+	short dialogue_delay_ticks;
+	short movement_goal_reset_ticks;
+	unsigned char has_failed_search;
+	unsigned char needs_new_position;
+	unsigned char is_inside_minimum_range;
+	unsigned char suppresses_crouch;
+	unsigned char has_cover_goal;
+	unsigned char was_pose_requested;
+	struct path_node_position_halo2 point;
+	real_vector3d cover_facing;
+	signed char cover_pose_type;
+	unsigned char unknown29[3];
+};
+HALO2_CHECK_OFFSET(struct actor_firing_position_state_halo2, point, 0xC);
+HALO2_CHECK_OFFSET(struct actor_firing_position_state_halo2, cover_pose_type, 0x28);
+HALO2_CHECK_SIZE(struct actor_firing_position_state_halo2, 0x2C);
 
 /* K s_slot: one level of the actor's behavior stack */
 struct actor_slot_halo2
@@ -398,7 +449,17 @@ struct actor_halo2
 	unsigned char has_direct_movement;
 	unsigned char unknown457;
 	real_vector3d direct_movement_vector;
-	unsigned char movement_request_bytes[0x488 - 0x464]; /* jumps and steering overrides (K 0x464-0x488) */
+	unsigned char movement_request_bytes[0x478 - 0x464]; /* jumps (K 0x464-0x478) */
+	unsigned char ignores_obstacles;
+	unsigned char unknown479[3];
+	real turn_scale;
+	unsigned char should_stop_moving;
+	unsigned char should_weave;
+	unsigned char can_flight_boost;
+	unsigned char uses_half_throttle;
+	unsigned char allows_idle_animation;
+	unsigned char allows_moving_idle_animation;
+	unsigned char unknown486[2];
 	unsigned char wants_to_fire;
 	unsigned char firing_override_flags[3];
 	unsigned char has_point_target;
@@ -433,9 +494,21 @@ struct actor_halo2
 	real destination_radius;
 	short route_status;
 	unsigned char has_attempted_path_search;
-	unsigned char path_failure_data[0x50C - 0x507];
+	unsigned char unknown507;
+	short path_failure_count;
+	unsigned char unknown50a[2];
+	/* the route: its end, where it starts, and up to four steps */
 	unsigned char has_valid_path;
-	unsigned char path_bytes[0x5AC - 0x50D]; /* the route (K 0x50d-0x5ac) */
+	unsigned char unknown50d[3];
+	struct path_node_position_halo2 path_destination;
+	long path_destination_sector_index;
+	real path_destination_gap;
+	struct path_node_position_halo2 path_start;
+	unsigned char is_path_complete;
+	signed char path_count;
+	signed char path_index;
+	unsigned char unknown53b;
+	struct actor_path_entry_halo2 path[AI_HALO2_ACTOR_PATH_STEP_COUNT];
 	long blocking_object_index;
 	short obstacle_action;
 	unsigned char is_goal_obstructed[2];
@@ -617,6 +690,14 @@ HALO2_CHECK_OFFSET(struct actor_halo2, destination, 0x4EC);
 HALO2_CHECK_OFFSET(struct actor_halo2, destination_radius, 0x500);
 HALO2_CHECK_OFFSET(struct actor_halo2, has_attempted_path_search, 0x506);
 HALO2_CHECK_OFFSET(struct actor_halo2, has_valid_path, 0x50C);
+HALO2_CHECK_OFFSET(struct actor_halo2, path_failure_count, 0x508);
+HALO2_CHECK_OFFSET(struct actor_halo2, path_destination, 0x510);
+HALO2_CHECK_OFFSET(struct actor_halo2, path_start, 0x528);
+HALO2_CHECK_OFFSET(struct actor_halo2, is_path_complete, 0x538);
+HALO2_CHECK_OFFSET(struct actor_halo2, path_count, 0x539);
+HALO2_CHECK_OFFSET(struct actor_halo2, path, 0x53C);
+HALO2_CHECK_OFFSET(struct actor_halo2, should_stop_moving, 0x480);
+HALO2_CHECK_OFFSET(struct actor_halo2, uses_half_throttle, 0x483);
 HALO2_CHECK_OFFSET(struct actor_halo2, blocking_object_index, 0x5AC);
 HALO2_CHECK_OFFSET(struct actor_halo2, path_exclusion_mask, 0x5B4);
 HALO2_CHECK_OFFSET(struct actor_halo2, moving_flag, 0x5D0);
@@ -924,6 +1005,10 @@ struct ai_halo2_statistics
 	long shots_requested;
 	long decisions;
 	long behavior_changes;
+	long ranged_attack_refusals;
+	long firing_positions_claimed; /* claims of a position (not NONE) */
+	long paths_planned;
+	long path_failures;
 };
 
 /* ---------- prototypes/AI_HALO2.C */
@@ -992,8 +1077,80 @@ void ai_scripts_halo2_create_team_alliance(short team_a, short team_b);
 void ai_squads_halo2_describe(void (*log_line)(char const *format, ...));
 /* the squad and group definitions (NULL out of range) */
 struct squad_definition_halo2 *ai_squads_halo2_definition(long squad_index);
+/* K squad_get_order_definition (squad_management.cpp @retail) and K
+actor_find_style (actor_styles.cpp @retail 0x272a00), or NULL */
+struct scenario_order_halo2 *ai_squads_halo2_order(struct squad_halo2 const *squad);
+struct ai_style_halo2 *ai_squads_halo2_actor_style(long actor_index);
+/* K actor_get_character_crouch_settings (character_tag_accessors.cpp
+@retail 0x1e4be0): the style's entry, or NULL */
+unsigned long const *ai_squads_halo2_crouch_settings(long actor_index);
+
+/* ---------- prototypes/AI_FIRING_POSITIONS_HALO2.C */
+
+/* K ai_reset_map_state's hash_table_initialize (fixed_hash_table.cpp
+@retail 0x13e210) of the owners' table, after its header is written (K
+fixed_hash_table_allocate @retail 0x13e1a0) */
+void ai_firing_positions_halo2_initialize(void);
+/* K firing_position_resolve_reference (@retail 0x262b40): the position, or
+NULL */
+struct firing_position_halo2 *ai_firing_positions_halo2_resolve(struct ai_reference_halo2 reference);
+/* K actor_claim_firing_position (@retail 0x2628f0) and
+actor_remember_firing_position (@retail 0x262800) */
+void ai_firing_positions_halo2_claim(long actor_index, struct ai_reference_halo2 reference);
+void ai_firing_positions_halo2_remember(long actor_index, struct ai_reference_halo2 reference, boolean is_marked);
+/* K squad_has_firing_position (@retail 0x262590) */
+boolean ai_firing_positions_halo2_squad_has(long actor_index, struct ai_reference_halo2 reference, boolean exclude_default_areas);
+/* K actor_choose_firing_position (actor_firing_position_selection.cpp
+@retail 0x1af160) */
+boolean ai_firing_positions_halo2_choose(long actor_index, struct actor_firing_position_state_halo2 *state);
+/* K actor_behavior_ranged_attack_move (actor_firing_position_update.cpp
+@retail 0x1af810) */
+boolean ai_firing_positions_halo2_ranged_attack_move(long actor_index, struct actor_firing_position_state_halo2 *state);
+/* K actor_lookup_engagement_limits (actor_behavior_combat.cpp @retail
+0x1af530) */
+boolean ai_firing_positions_halo2_engagement_limits(long actor_index, real *minimum_range, real *maximum_range);
+/* the history's four references emptied (K actor_behavior_combat_start
+and firing_position_select_best_candidate) */
+void ai_firing_positions_halo2_clear_history(long actor_index);
+/* (ours) the searches so far, for the log and the tests */
+long ai_firing_positions_halo2_search_count(void);
+
+/* ---------- prototypes/AI_MOVEMENT_HALO2.C */
+
+/* the current structure's pathfinding data (K pathfinding_get_current_block,
+pathfinding_surfaces.cpp @retail), its sector count, or NULL/0 */
+void *ai_movement_halo2_pathfinding_data(void);
+long ai_movement_halo2_sector_count(void);
+/* K path_point_get_world_position */
+void ai_movement_halo2_path_point_world(struct path_node_position_halo2 const *point, real_point3d *world);
+/* K actor_set_firing_position_goal (actor_movement_goals.cpp @retail 0x1f46f0) */
+boolean ai_movement_halo2_set_firing_position_goal(long actor_index, short goal_type, struct ai_reference_halo2 reference,
+	boolean can_pass_through);
+/* K actor_hold_position, actor_reset_movement_goal (@retail 0x1f86a0),
+actor_is_following_path (@retail 0x1f8660),
+actor_get_remaining_path_length (@retail 0x1f8940), actor_get_arrival_radius
+(actor_lifecycle.cpp) */
+boolean ai_movement_halo2_hold_position(long actor_index);
+void ai_movement_halo2_reset_goal(long actor_index);
+boolean ai_movement_halo2_is_following_path(long actor_index);
+real ai_movement_halo2_remaining_path_length(long actor_index);
+real ai_movement_halo2_arrival_radius(long actor_index);
+/* K actor_update_path_following (actor_path_following.cpp @retail 0x1f3190)
+and actor_update_movement (actor_movement.cpp @retail 0x1f38c0) */
+void ai_movement_halo2_update_path_following(long actor_index);
+void ai_movement_halo2_update_movement(long actor_index);
+/* K actor_schedule_periodic_updates (actor_lifecycle.cpp @retail 0x1e3790) */
+void ai_movement_halo2_schedule_periodic_updates(long actor_index);
 
 /* ---------- prototypes/AI_ACTORS_HALO2.C */
+
+/* the character's settings for the unit's weapon (K
+actor_get_current_weapon_settings), or NULL */
+struct character_weapon_halo2 *ai_actors_halo2_weapon_settings(struct actor_halo2 const *actor);
+/* K prop_observation_update_from_object (actor_props.cpp @retail 0x25ccd0),
+the parts that exist, for the prop of a reference */
+struct ai_observation_halo2 *ai_actors_halo2_observe(long prop_ref_index);
+
 
 /* K actor_update_all (@retail 0x1e2f50) */
 void ai_actors_halo2_update_all(void);

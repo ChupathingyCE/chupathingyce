@@ -36,6 +36,13 @@ typedef char physical_memory_halo2_tops_check[offsetof(struct physical_memory_ha
 /* K g_physical_memory_stages */
 static struct physical_memory_halo2_globals physical_memory_halo2_stages;
 static void *physical_memory_halo2_block;
+/* (ours) the desktop extension's front (bytes handed out above the Xbox's
+limit) and the stage that took them */
+static struct
+{
+	long used;
+	long stage;
+} physical_memory_halo2_extension;
 
 /* ---------- public code */
 
@@ -47,10 +54,12 @@ boolean physical_memory_halo2_reserve(
 	if (physical_memory_halo2_block)
 		return TRUE;
 	memset(&physical_memory_halo2_stages, 0, sizeof(physical_memory_halo2_stages));
+	memset(&physical_memory_halo2_extension, 0, sizeof(physical_memory_halo2_extension));
 	/* (K: the reservation's result is not checked; ours is, and it must
-	be at the range's own address) */
-	physical_memory_halo2_block = XPhysicalAlloc(PHYSICAL_MEMORY_HALO2_LIMIT - PHYSICAL_MEMORY_HALO2_BASE,
-		PHYSICAL_MEMORY_HALO2_BASE, 0, PAGE_READWRITE);
+	be at the range's own address. Ours also takes the desktop's extension
+	above the Xbox's limit, physical_memory_map_halo2.h) */
+	physical_memory_halo2_block = XPhysicalAlloc(PHYSICAL_MEMORY_HALO2_LIMIT - PHYSICAL_MEMORY_HALO2_BASE +
+		PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE, PHYSICAL_MEMORY_HALO2_BASE, 0, PAGE_READWRITE);
 	if (!physical_memory_halo2_block ||
 		xbox_address(physical_memory_halo2_block) != (PHYSICAL_MEMORY_HALO2_BASE | PHYSICAL_MEMORY_HALO2_ADDRESS_FLAG))
 	{
@@ -73,6 +82,7 @@ void physical_memory_halo2_release(
 	void)
 {
 	memset(&physical_memory_halo2_stages, 0, sizeof(physical_memory_halo2_stages));
+	memset(&physical_memory_halo2_extension, 0, sizeof(physical_memory_halo2_extension));
 	if (physical_memory_halo2_block)
 		XPhysicalFree(physical_memory_halo2_block);
 	physical_memory_halo2_block = NULL;
@@ -169,6 +179,31 @@ void physical_memory_halo2_end_nested_heap(
 {
 	if (physical_memory_halo2_stages.heap_depth > 0)
 		physical_memory_halo2_stages.heap_depth--;
+	/* (ours) the extension goes back with the stage that took it */
+	if (physical_memory_halo2_extension.used && physical_memory_halo2_stages.heap_depth < physical_memory_halo2_extension.stage)
+		memset(&physical_memory_halo2_extension, 0, sizeof(physical_memory_halo2_extension));
+}
+
+/* (ours) the desktop's extension, a front from the Xbox's limit up */
+void *physical_memory_halo2_malloc_extension(
+	long size,
+	unsigned long protect)
+{
+	long aligned_size = (long)(((unsigned long)size + PHYSICAL_MEMORY_HALO2_PAGE_SIZE - 1) & ~(unsigned long)(PHYSICAL_MEMORY_HALO2_PAGE_SIZE - 1));
+	long address = PHYSICAL_MEMORY_HALO2_LIMIT + physical_memory_halo2_extension.used;
+	void *result;
+
+	if (!physical_memory_halo2_block || size <= 0 ||
+		aligned_size > PHYSICAL_MEMORY_HALO2_EXTENSION_SIZE - physical_memory_halo2_extension.used)
+	{
+		return NULL;
+	}
+	if (!physical_memory_halo2_extension.used)
+		physical_memory_halo2_extension.stage = physical_memory_halo2_stages.heap_depth;
+	physical_memory_halo2_extension.used += aligned_size;
+	result = xbox_pointer((unsigned long)address | PHYSICAL_MEMORY_HALO2_ADDRESS_FLAG);
+	XPhysicalProtect(result, (unsigned long)aligned_size, protect);
+	return result;
 }
 
 #endif

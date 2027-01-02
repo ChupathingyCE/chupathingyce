@@ -70,6 +70,11 @@ struct nv2a_pixel_shader_key
 	lightmaps (opensauce_shader_extensions.h): bit 4 for them, bit 0 bent by
 	the bump map (opensauce_lightmap) */
 	unsigned char opensauce_lightmap;
+	/* a point list drawn with D3DRS_POINTSPRITEENABLE (Halo 2's weather,
+	K weather_particles_render): texture 3's coordinates are the place in
+	the point, gl_PointCoord, where the Xbox makes them for that stage (K
+	binds the point's bitmap there: texture_stage_bind_tag_bitmap(.., 3)) */
+	unsigned char point_sprite;
 };
 
 #endif

@@ -449,10 +449,10 @@ void render_halo2_frame(
 					"and %ld other stages not drawn", statistics->particle_locations, particle_render_halo2_statistics()->locations_drawn,
 					particle_render_halo2_statistics()->sprites, particle_render_halo2_statistics()->passes_missing,
 					particle_render_halo2_statistics()->models_skipped, particle_render_halo2_statistics()->material_skipped);
-				platform_log("halo2 engine: weather: %ld seen, %ld volumes drawn (%ld not read), %ld particles, %ld fog banks not drawn",
-					weather_halo2_statistics()->weathers, weather_halo2_statistics()->volumes_drawn,
+				platform_log("halo2 engine: weather: %ld seen, %ld volumes drawn (%ld not read), %ld particles, %ld fog banks drawn, "
+					"%ld not", weather_halo2_statistics()->weathers, weather_halo2_statistics()->volumes_drawn,
 					weather_halo2_statistics()->volumes_missing, weather_halo2_statistics()->particles,
-					weather_halo2_statistics()->fog_banks_skipped);
+					weather_halo2_statistics()->fog_banks_drawn, weather_halo2_statistics()->fog_banks_skipped);
 			}
 		}
 		/* K frame_apply_parameters' gamma, and screen_effects_draw's bloom */

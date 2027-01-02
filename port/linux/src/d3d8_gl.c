@@ -5519,7 +5519,7 @@ static unsigned long model_light_register(int light)
 	return (unsigned long)(XGPU_VERTEX_CONSTANT_BIAS + (light ? -80 + light : -82));
 }
 
-static struct program_entry *prepare_draw(BOOL immediate)
+static struct program_entry *prepare_draw(BOOL immediate, D3DPRIMITIVETYPE type)
 {
 	struct vertex_shader_object *program = current_program();
 	struct nv2a_pixel_shader_key key;
@@ -5594,6 +5594,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 		D3D__RenderState[D3DRS_DESTBLEND] == D3DBLEND_SRCALPHA;
 	key.point_threshold = key.point_threshold && key.coverage_alpha;
 	key.alpha_test_function = D3D__RenderState[D3DRS_ALPHATESTENABLE] ? D3D__RenderState[D3DRS_ALPHAFUNC] : 0;
+	key.point_sprite = type == D3DPT_POINTLIST && D3D__RenderState[D3DRS_POINTSPRITEENABLE];
 #ifndef HALO_GL_ES
 	/* (gl_SampleMask: ES has it only from 3.2) */
 	if (target_samples > 1 && key.alpha_test_function && !D3D__RenderState[D3DRS_ALPHABLENDENABLE] &&
@@ -7461,7 +7462,7 @@ static void draw_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT start_ve
 		return;
 	}
 #endif
-	if (!vertex_count || !prepare_draw(FALSE))
+	if (!vertex_count || !prepare_draw(FALSE, primitive_type))
 		return;
 	trace_draw("draw", primitive_type, vertex_count, NULL);
 	setup_streams(start_vertex, vertex_count);
@@ -7529,7 +7530,7 @@ static void draw_indexed_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT 
 		return;
 	}
 #endif
-	if (!vertex_count || !index_data || !prepare_draw(FALSE))
+	if (!vertex_count || !index_data || !prepare_draw(FALSE, primitive_type))
 		return;
 	/* quads are drawn as triangles, from indices made for the draw */
 	mirrored = primitive_type != D3DPT_QUADLIST &&
@@ -7722,7 +7723,7 @@ static void end_untimed(void)
 	if (count && visibility_run_draw(type, count, stride))
 		return;
 #endif
-	if (!count || !prepare_draw(TRUE))
+	if (!count || !prepare_draw(TRUE, type))
 		return;
 	trace_draw("immediate", type, count, device.immediate_vertices);
 	offset = stream_upload(device.immediate_vertices, count * stride);

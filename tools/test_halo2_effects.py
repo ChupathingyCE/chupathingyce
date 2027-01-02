@@ -339,6 +339,7 @@ def test_smg_fire_particles_drawn(tmp_path):
     assert all(int(groups[0]) == 0 and int(groups[2]) == 0 for groups in SPRITES.findall(output)), output[-2000:]
 
 
+FOG_BANKS = re.compile(r"halo2 engine: weather: \d+ seen, .* particles, (\d+) fog banks drawn, (\d+) not")
 WEATHER = re.compile(r"halo2 engine: weather: (\d+) seen, (\d+) volumes drawn \((\d+) not read\), (\d+) particles")
 
 
@@ -360,5 +361,9 @@ def test_lockout_weather_drawn(tmp_path):
     seen, drawn, missing, particles = frames[-1]
     # (Lockout's snow: one weather, one volume of 1024 particles)
     assert seen == 1 and drawn == 1 and missing == 0 and 900 < particles <= 1024, frames
+    # (its one fog bank, K weather_layer_draw: drawn where the device reads the
+    # depth as a color texture, bgfx in a window; headless here, counted)
+    banks = [tuple(map(int, groups)) for groups in FOG_BANKS.findall(output)]
+    assert len(banks) == 4 and all(drawn + skipped == 1 for drawn, skipped in banks), banks
     result = engine.run(tmp_path / "off", "lockout", 2, dict(base, HALO_H2_ENGINE_WEATHER="0"))
     assert all(int(groups[3]) == 0 for groups in WEATHER.findall(result.stdout + result.stderr))

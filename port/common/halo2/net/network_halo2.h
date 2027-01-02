@@ -71,6 +71,9 @@ struct network_halo2_game_roster
 	struct network_halo2_machine_address local_machine;
 	struct network_halo2_game_player players[NETWORK_HALO2_MAXIMUM_PLAYERS_PER_SESSION];
 	int32_t initial_random_state; /* the game's seed, from the host's start-game settings (K network_session_start_game) */
+	/* the game's id, the session's (K network_session_start_game: session->get_game_id() into the options' game_id) */
+	int32_t game_id_low;
+	int32_t game_id_high;
 	/* the game's map and rules, the session's (K network_session_start_game's options) */
 	int32_t campaign_id; /* NONE: multiplayer */
 	int32_t map_id;

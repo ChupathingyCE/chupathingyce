@@ -74,6 +74,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo2_render.h"
 #include "objects/objects_halo2.h"
 #include "physics/collision_bsp_halo2.h"
+#include "../mcc/halo2_mcc.h"
 
 #include <math.h>
 #include <string.h>
@@ -125,6 +126,12 @@ enum
 	_vertex_layout_halo2_packed_lightmap_coordinates = 31,
 	_vertex_layout_halo2_packed_color = 47,
 	_vertex_layout_halo2_packed_normal = 48,
+	/* (ours) MCC's layouts for the same streams (shaders_halo2.c's
+	shaders_mcc_halo2_layout): real2 texcoords, real2 lightmap texcoords,
+	real3 baked light directions; MCC has no packed forms */
+	OBJECT_LIGHTING_HALO2_MCC_TEXTURE_COORDINATES = 23,
+	OBJECT_LIGHTING_HALO2_MCC_LIGHTMAP_COORDINATES = 29,
+	OBJECT_LIGHTING_HALO2_MCC_LIGHT_DIRECTION = 47,
 	/* K s_structure_bsp_tag */
 	STRUCTURE_LIGHTING_HALO2_CHECKSUM_OFFSET = 0x8,
 	STRUCTURE_LIGHTING_HALO2_LEAF_COUNT_OFFSET = 0x2C,
@@ -625,15 +632,16 @@ static void object_lighting_halo2_lightmap_uv(
 	boolean packed = FALSE;
 	long corners[3];
 	real a[2], b[2], c[2];
+	boolean mcc = halo2_mcc_loaded();
 
 	if (geometry->stream_count <= i)
 		return;
 	do
 	{
 		found = object_lighting_halo2_stream(geometry, i);
-		if (found->format == _vertex_layout_halo2_lightmap_coordinates)
+		if (found->format == (mcc ? OBJECT_LIGHTING_HALO2_MCC_LIGHTMAP_COORDINATES : _vertex_layout_halo2_lightmap_coordinates))
 			break;
-		if (found->format == _vertex_layout_halo2_packed_lightmap_coordinates)
+		if (!mcc && found->format == _vertex_layout_halo2_packed_lightmap_coordinates)
 		{
 			packed = TRUE;
 			break;
@@ -677,7 +685,7 @@ static void object_lighting_halo2_base_uv(
 	real a[2], b[2], c[2];
 
 	object_lighting_halo2_corners(geometry, triangle_index, corners);
-	if (stream->format == _vertex_layout_halo2_texture_coordinates)
+	if (stream->format == (halo2_mcc_loaded() ? OBJECT_LIGHTING_HALO2_MCC_TEXTURE_COORDINATES : _vertex_layout_halo2_texture_coordinates))
 	{
 		real const *points = (real const *)data;
 
@@ -729,16 +737,32 @@ static boolean object_lighting_halo2_light_direction(
 	do
 	{
 		found = object_lighting_halo2_stream(geometry, i);
-		if (found->format == _vertex_layout_halo2_packed_normal)
+		if (found->format == (halo2_mcc_loaded() ? OBJECT_LIGHTING_HALO2_MCC_LIGHT_DIRECTION : _vertex_layout_halo2_packed_normal))
 			break;
 		i++;
 	}
 	while (i < geometry->stream_count);
 	object_lighting_halo2_corners(geometry, triangle_index, corners);
 	data = xbox_pointer(found->data);
-	object_lighting_halo2_unpack_normal(data[corners[0]], a);
-	object_lighting_halo2_unpack_normal(data[corners[1]], b);
-	object_lighting_halo2_unpack_normal(data[corners[2]], c);
+	if (halo2_mcc_loaded() && found->format == OBJECT_LIGHTING_HALO2_MCC_LIGHT_DIRECTION)
+	{
+		/* (ours) MCC's directions as real3s */
+		real const *points = (real const *)data;
+		long k;
+
+		for (k = 0; k < 3; k++)
+		{
+			a[k] = points[corners[0] * 3 + k];
+			b[k] = points[corners[1] * 3 + k];
+			c[k] = points[corners[2] * 3 + k];
+		}
+	}
+	else
+	{
+		object_lighting_halo2_unpack_normal(data[corners[0]], a);
+		object_lighting_halo2_unpack_normal(data[corners[1]], b);
+		object_lighting_halo2_unpack_normal(data[corners[2]], c);
+	}
 	out->i = (b[0] - a[0]) * u + (c[0] - a[0]) * v + a[0];
 	out->j = (b[1] - a[1]) * u + (c[1] - a[1]) * v + a[1];
 	out->k = (b[2] - a[2]) * u + (c[2] - a[2]) * v + a[2];

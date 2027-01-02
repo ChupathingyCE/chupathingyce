@@ -852,6 +852,7 @@ static boolean players_halo2_input_parse_line(
 		line->aim_at = *p == 'e' ? 1 : 2;
 		p += 5;
 	}
+
 	else
 	{
 		line->yaw = (real)strtod(p, &end); p = end;
@@ -1319,6 +1320,9 @@ boolean player_halo2_spawn_unit(
 	player->sprint_ticks = 0;
 	player->sprint_rest_ticks = 0;
 	player->spawn_protection_ticks = main_halo2_game_time() ? main_halo2_game_time()->ticks_per_second : 0;
+	/* K player_spawn_unit: the game type's shield limit (K game_engine_get_maximum_shield) */
+	if (game_engine_halo2_is_active())
+		object_halo2_get(unit_index)->shield_vitality = game_engine_halo2_get_maximum_shield(player_index);
 	players_halo2_update_dead_flags();
 	player->flags &= ~(1U << _player_halo2_initial_spawn_bit);
 	return TRUE;
