@@ -639,3 +639,78 @@ def test_assault_bomb_planted(tmp_path):
     assert "player 0 team 1: score 1" in text and "player 1 team 0: score 0" in text, report
     home = [state for state in states if state[0] == scored[0][0]]
     assert home and home[0][2][1][:4] == (start[1][0], -1, 0, -1) and home[0][2][1][4] == start[1][1], report
+
+
+TERRITORY = re.compile(r"halo2 game engine: start: territory (\d): marker (\d+) at (\S+) (\S+) ([^,\s]+), radius ([^,\s]+), "
+                       r"below ([^,\s]+), above (\S+)")
+TERRITORIES_STATE = re.compile(r"halo2 game engine: tick (\d+), game time \d+, territories:(.*)$", re.M)
+TERRITORY_HOLDER = re.compile(r" (\d) holder ([0-9a-f]+) flag ([0-9a-f]+);")
+TERRITORY_PROGRESS = re.compile(r" player (\d+): in (-?\d+) last (-?\d+) capture (\d+) neutralize (\d+) hud (\d+);")
+
+
+def territories_states(text):
+    """each state line: (tick, {territory: (holder slot or None, flag or None)}, {player: (in, capture, neutralize)})"""
+    states = []
+    for match in TERRITORIES_STATE.finditer(text):
+        holders = {}
+        for holder in TERRITORY_HOLDER.finditer(match.group(2)):
+            slot = None if holder.group(2) == "ffffffff" else int(holder.group(2), 16) & 0xFFFF
+            holders[int(holder.group(1))] = (slot, None if holder.group(3) == "ffffffff" else holder.group(3))
+        players = {int(p.group(1)): (int(p.group(2)), int(p.group(4)), int(p.group(5)))
+                   for p in TERRITORY_PROGRESS.finditer(match.group(2))}
+        states.append((int(match.group(1)), holders, players))
+    return states
+
+
+def test_territories_capture_and_neutralize(tmp_path):
+    """Territories (K c_territories_game_engine, hill_and_territories.cpp)
+    on Midship, the host's player on team 0 and the joiner's on team 1.
+    The game's start builds each territory's cylinder from its markers (K
+    on_game_started). The host's player walks into territory 0 (the
+    headless input's "hill": the nearest territory its team doesn't hold)
+    and captures it in the variant's 5 seconds (K territories_update_players,
+    territories_update_holders). The capture makes a flag at the territory
+    (K territory_set_holder, territory_create_item) and clears everyone
+    inside; the holder scores a point a second (K territories_update_scores).
+    The joiner walks in too, but with the holder inside its progress stays
+    at 0. When the host's player walks out, the joiner's player neutralizes
+    the territory in 5 seconds (no holder, no flag), then captures it in 5
+    more, with a new flag. Both machines log the same ticks."""
+    text, report = play(tmp_path, 1000, {"HALO_H2_ENGINE": "midship", "HALO_H2_ENGINE_GAME_TYPE": "8", "HALO_H2_ENGINE_TEAMS": "1",
+                                         "HALO_H2_ENGINE_SCORE_LIMIT": "100", "HALO_H2_ENGINE_TIME_LIMIT": "120",
+                                         "HALO_H2_NET_LAB_GAME_ID": "0", "HALO_H2_NET_LAB_SEED": "1"},
+                        {"HALO_H2_ENGINE_INPUT": "60 hill 1 0 0 0 0;540 0 0 0 0 0 0;60 1.571 0 1 0 0 0;1000 0 0 0 0 0 0",
+                         "HALO_H2_NET_TEAM": "0"},
+                        {"HALO_H2_ENGINE_INPUT": "175 -0.137 0 1 0 0 0;1500 0 0 0 0 0 0", "HALO_H2_NET_TEAM": "1"})
+    assert "halo2 game engine: start: type 8, teams on" in text, report
+    assert "start: territories count 3, capture ticks 150, neutralization ticks 150" in text, report
+    territories = {int(m.group(1)): tuple(map(float, m.group(3, 4, 5, 6))) for m in TERRITORY.finditer(text)}
+    assert sorted(territories) == [0, 1, 2] and all(radius >= 1.0 for *_, radius in territories.values()), report
+    states = territories_states(text)
+    assert states and states[0][0] == 0 and all(holder == (None, None) for holder in states[0][1].values()), report
+    # the host's capture: 150 ticks inside, then its flag
+    started = next(state for state in states if state[2].get(0, (-1, 0, 0))[1] == 1)
+    captured = next(state for state in states if state[1][0][0] == 0)
+    assert captured[0] - started[0] == 149 and captured[1][0][1], report
+    # everyone inside starts over on a change of hands
+    assert all(progress[1:] == (0, 0) for progress in captured[2].values()), report
+    left = next(state for state in states if state[0] > captured[0] and state[2][0][0] == -1)
+    # with the holder inside, the joiner's player gains nothing
+    held = [state for state in states if captured[0] <= state[0] < left[0]]
+    assert any(state[2][1][0] == 0 for state in held), report
+    assert all(state[2][1][1:] == (0, 0) and state[1][0] == captured[1][0] for state in held), report
+    # the holder away: neutralized in 150 ticks, then captured in 150 more with a new flag
+    assert left[2][1] == (0, 0, 1), report
+    neutral = next(state for state in states if state[0] > left[0] and state[1][0][0] is None)
+    assert neutral[0] - left[0] == 149 and neutral[1][0] == (None, None), report
+    taken = next(state for state in states if state[0] > neutral[0] and state[1][0][0] == 1)
+    assert taken[0] - neutral[0] == 150 and taken[1][0][1] not in (None, captured[1][0][1]), report
+    # a point a second to the holder: team 0's while it held, team 1's after
+    lines = team_scores(text)
+    gains = [(tick, team) for (tick, scores), (_, before) in zip(lines[1:], lines) for team in scores
+             if scores[team] != before.get(team, 0)]
+    assert gains and all(team == 0 and captured[0] < tick <= neutral[0] for tick, team in gains if tick <= neutral[0]), report
+    assert all(team == 1 and tick > taken[0] for tick, team in gains if tick > neutral[0]), report
+    team0 = [tick for tick, team in gains if team == 0]
+    assert all(b - a == 30 for a, b in zip(team0, team0[1:])) and abs(len(team0) - (neutral[0] - captured[0]) / 30) <= 1, report
+    assert any(team == 1 for _, team in gains), report

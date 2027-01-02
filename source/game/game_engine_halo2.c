@@ -295,8 +295,7 @@ static struct game_engine_halo2_type const game_engine_halo2_slayer =
 
 /* K globals.cpp g_game_engine_table: CTF (1) and Assault (9) share an
 engine (ours: a row each), Slayer (2), Oddball (3), King of the Hill (4),
-Juggernaut (7), Territories (8); 0, 5, 6 and 10 none. (Ours: Territories'
-row comes with its file; until then its maps run no game type) */
+Juggernaut (7), Territories (8); 0, 5, 6 and 10 none */
 static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_ENGINE_HALO2_TABLE_SIZE] =
 {
 	NULL,
@@ -307,7 +306,7 @@ static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_E
 	NULL,
 	NULL,
 	&game_engine_halo2_juggernaut,
-	NULL,
+	&game_engine_halo2_territories,
 	&game_engine_halo2_assault,
 	NULL,
 };
@@ -2940,6 +2939,18 @@ void game_engine_halo2_delete_all_objectives(
 		game_engine_halo2_unregister_objective(objects[i]);
 		object_halo2_request_deletion(objects[i]);
 	}
+}
+
+/* K weapon_get_special_kind: the weapon definition's objective type, 0
+for none or not a weapon */
+short game_engine_halo2_weapon_objective_type(
+	long object_index)
+{
+	struct weapon_halo2 const *weapon = weapon_halo2_get(object_index);
+	struct weapon_definition_halo2 const *definition = weapon ?
+		tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->item.object.definition_index) : NULL;
+
+	return definition ? definition->objective_type : 0;
 }
 
 /* K game_engine_on_player_at_weapon (game_engine_shared_rules.cpp @retail

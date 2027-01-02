@@ -1,0 +1,736 @@
+/*
+GAME_ENGINE_TERRITORIES_HALO2.C
+
+Halo 2's Territories (game_engine_halo2_types.h): up to eight territories,
+each a cylinder around the map's territory markers. A player standing in a
+neutral one captures it, in the variant's capture time; an enemy standing
+in a held one while its holder is away neutralizes it, in the variant's
+neutralization time. A territory belongs to one player, even in a team
+game, and its holder scores a point each second. A held territory shows a
+flag in its holder's colors, which nobody can carry off.
+
+From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
+GPL-3.0-or-later, by kirklandsig and contributors):
+K/src/game_rules/hill_and_territories.cpp (c_territories_game_engine, from
+line 902); each function cites its original.
+
+What isn't here yet, each where Kirk has it: the events and their
+announcements (the opening on_player_ready, captured and lost:
+K game_engine_event_send), the game results' counters (K
+game_results_add_player_counter: territories taken and lost) and the
+points-to-win announcement (K player_announce_points_to_win), a team
+change giving up the player's territories (K on_player_team_changed: our
+row has no team-change method yet), the territory names in event text
+(K get_event_token_text), the HUD markers and their colors (K
+draw_player_hud, territory_marker_color), and the distributed mode updates
+(K initialize_mode_state, build_mode_update, apply_mode_update: a
+distributed client keeps its progress at zero and waits for the host's).
+
+SPDX-FileCopyrightText: 2027 The Chupathingy contributors
+SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "cseries.h"
+
+#ifdef HALO_HALO2
+
+#include "game/game_engine_halo2_types.h"
+#include "game/game_engine_halo2.h"
+#include "game/player_spawn_influences_halo2.h"
+#include "game/players_halo2.h"
+#include "items/weapons_halo2.h"
+#include "main/main_halo2.h"
+#include "objects/objects_halo2.h"
+#include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
+
+#include <math.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+/* ---------- constants */
+
+enum
+{
+	TERRITORY_HALO2_COUNT = 8,              /* K k_maximum_territories */
+	TERRITORY_HALO2_MAXIMUM_MARKERS = 8,    /* K k_territory_maximum_markers */
+	TERRITORY_HALO2_NONE = 0xFF,            /* K k_territory_none */
+	TERRITORY_HALO2_MINIMUM_SECONDS = 1,    /* K k_territory_minimum_seconds */
+	TERRITORY_HALO2_PLAYER_LIMIT = 16,      /* K k_variant_player_limit */
+	TERRITORY_HALO2_DECAY_TICKS = 3,        /* K k_territory_decay_ticks */
+	TERRITORY_HALO2_HUD_PROGRESS_MAX = 63,  /* K k_territory_hud_progress_max */
+	TERRITORY_HALO2_ALL_TINT_COLORS = 15,   /* K k_all_tint_colors_mask */
+	TERRITORY_HALO2_PLAYER_SLOT_MASK = 0xFFFF, /* K k_record_pool_index_mask */
+
+	/* K e_scenario_marker_type */
+	_territory_halo2_marker = 10,
+	/* K player_spawn_influences.h e_spawn_influence_type */
+	_territory_halo2_spawn_friendly = 11,
+};
+
+#define TERRITORY_HALO2_HEIGHT_ABOVE_PADDING 0.8f  /* K k_territory_height_above_padding */
+#define TERRITORY_HALO2_MINIMUM_RADIUS 1.0f        /* K k_territory_minimum_radius */
+#define TERRITORY_HALO2_MINIMUM_DEPTH_BELOW 0.1f   /* K k_territory_minimum_depth_below */
+#define TERRITORY_HALO2_MINIMUM_HEIGHT_ABOVE 0.9f  /* K k_territory_minimum_height_above */
+
+/* ---------- structures */
+
+/* K s_territories_state (hill_and_territories.cpp), in the match state's
+game type state. In player_progress the two timers are one player's
+progress; the two of the same names at the end are the ticks needed */
+struct territory_halo2_progress
+{
+	short neutralization_ticks;
+	short capture_ticks;
+	unsigned char previous_territory;
+	unsigned char current_territory;
+	unsigned char hud_progress;
+	unsigned char unknown7;
+};
+
+struct territory_halo2_state
+{
+	real radii[TERRITORY_HALO2_COUNT];
+	real depths_below_center[TERRITORY_HALO2_COUNT];
+	real heights_above_center[TERRITORY_HALO2_COUNT];
+	unsigned short marker_indices[TERRITORY_HALO2_COUNT]; /* read as a short, 0xFFFF is NONE */
+	long holder_indices[TERRITORY_HALO2_COUNT];           /* a player, NONE for neutral */
+	struct territory_halo2_progress player_progress[TERRITORY_HALO2_PLAYER_LIMIT];
+	unsigned short neutralization_ticks;
+	unsigned short capture_ticks;
+	unsigned short territory_count;
+	unsigned char unknown116[2];
+};
+typedef char territory_halo2_state_check[sizeof(struct territory_halo2_state) == 0x118 &&
+	offsetof(struct territory_halo2_state, marker_indices) == 0x60 &&
+	offsetof(struct territory_halo2_state, neutralization_ticks) == 0x110 ? 1 : -1];
+typedef char territory_halo2_state_fits[sizeof(struct territory_halo2_state) <=
+	sizeof(((struct game_engine_halo2_globals *)0)->game_type_state) ? 1 : -1];
+
+/* ---------- private code */
+
+static struct territory_halo2_state *territory_halo2_state(
+	void)
+{
+	return (struct territory_halo2_state *)game_engine_halo2_match_state()->game_type_state;
+}
+
+static boolean territory_halo2_finish_countdown_started(
+	void)
+{
+	struct main_halo2_current_game const *game = main_halo2_current_game();
+
+	return game && game->finish_countdown_started;
+}
+
+/* the territory's center marker, NONE for an inactive territory */
+static short territory_halo2_marker(
+	long territory)
+{
+	return (short)territory_halo2_state()->marker_indices[territory];
+}
+
+static boolean territory_halo2_center(
+	long territory,
+	real_point3d *center)
+{
+	struct scenario_marker_halo2 const *marker = game_engine_halo2_marker_get(territory_halo2_marker(territory));
+
+	if (!marker)
+		return FALSE;
+	*center = marker->position;
+	return TRUE;
+}
+
+static struct territory_halo2_progress *territory_halo2_progress(
+	long player_index)
+{
+	return &territory_halo2_state()->player_progress[(player_index & TERRITORY_HALO2_PLAYER_SLOT_MASK) % TERRITORY_HALO2_PLAYER_LIMIT];
+}
+
+static void territory_halo2_clear_progress(
+	struct territory_halo2_progress *progress)
+{
+	progress->neutralization_ticks = 0;
+	progress->capture_ticks = 0;
+	progress->hud_progress = 0;
+}
+
+/* K territory_drop_flag (hill_and_territories.cpp): the territory's flag
+off the objective list and deleted */
+static void territory_halo2_drop_flag(
+	long territory)
+{
+	struct game_engine_halo2_objective *entry = game_engine_halo2_find_objective_entry((short)territory);
+
+	if (entry && entry->object_index != NONE)
+	{
+		long item_index = entry->object_index;
+
+		game_engine_halo2_unregister_objective(item_index);
+		object_halo2_request_deletion(item_index);
+	}
+}
+
+/* K territory_create_item (@retail 0x2c0980): a flag at the territory's
+center in the holder's colors (the team color first in team games) with
+its emblem, registered in the territory's slot. (K's simulation entities
+come with a distributed game) */
+static long territory_halo2_create_item(
+	long player_index,
+	long territory)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	struct object_halo2_placement placement;
+	long tag_index, result;
+
+	if (territory_halo2_marker(territory) == NONE || !player)
+		return NONE;
+	tag_index = game_engine_halo2_engine_object_definition(_game_engine_halo2_engine_object_flag);
+	if (tag_index == NONE)
+		return NONE;
+	object_halo2_placement_set_defaults(&placement, tag_index);
+	territory_halo2_center(territory, &placement.position);
+	placement.tint_mask |= TERRITORY_HALO2_ALL_TINT_COLORS;
+	/* K fills the colors whether or not they apply */
+	player_halo2_get_colors(&player->settings.appearance, player->settings.team_index, placement.tint_colors);
+	/* the player's emblem (K s_player_datum emblem at 0x89, as
+	player_halo2_set_unit_configuration reads it) */
+	memcpy(&placement.emblem_settings, (unsigned char const *)player + 0x89, sizeof(placement.emblem_settings));
+	result = object_halo2_new(&placement);
+	if (result != NONE)
+		game_engine_halo2_register_objective(result, (short)territory);
+	return result;
+}
+
+/* K territory_update_item_colors (@retail 0x2c0b70): the flag in its
+holder's colors; kept without a holder */
+static void territory_halo2_update_item_colors(
+	long object_index)
+{
+	struct weapon_halo2 const *weapon = weapon_halo2_get(object_index);
+	struct territory_halo2_state const *state = territory_halo2_state();
+	long territory = weapon ? weapon->objective_index : NONE;
+	real_rgb_color colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT];
+
+	if (territory >= 0 && territory < (short)state->territory_count && state->holder_indices[territory] != NONE)
+	{
+		struct player_halo2 const *player = player_halo2_get(state->holder_indices[territory]);
+
+		if (player)
+		{
+			player_halo2_get_colors(&player->settings.appearance, player->settings.team_index, colors);
+			object_halo2_choose_tint_colors(object_index, TERRITORY_HALO2_ALL_TINT_COLORS, colors);
+		}
+	}
+}
+
+/* K territory_set_holder (@retail 0x2c0740): the new holder kept, the old
+flag removed, and a flag made for a holder. (The taken and lost counters
+and the captured and lost events, skipped when silent, come with the
+results and the events) */
+static void territory_halo2_set_holder(
+	long holder,
+	long territory,
+	boolean silent)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+
+	(void)silent;
+	if (state->holder_indices[territory] != holder)
+	{
+		state->holder_indices[territory] = holder;
+		territory_halo2_drop_flag(territory);
+		if (holder != NONE)
+			territory_halo2_create_item(holder, territory);
+	}
+}
+
+/* K territories_update_players (@retail 0x2bfc40): each player's territory.
+Outside all of them a player with a unit loses up to three ticks of
+progress a tick; without a unit, the player forgets the last territory and
+loses all progress only if still in one. Going back into the last
+territory alone keeps the progress; in overlaps the last one wins */
+static void territory_halo2_update_players(
+	void)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+	long index;
+
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		struct player_halo2 const *player = player_halo2_get(index);
+		struct territory_halo2_progress *progress = territory_halo2_progress(index);
+
+		if (player->unit_index != NONE)
+		{
+			real_point3d position;
+			boolean inside = FALSE;
+			long i;
+
+			object_halo2_world_position(player->unit_index, &position);
+			for (i = 0; i < (short)state->territory_count; i++)
+			{
+				real_point3d center;
+
+				if (territory_halo2_center(i, &center))
+				{
+					real dx = position.x - center.x;
+					real dy = position.y - center.y;
+					real distance_squared = dy * dy + dx * dx;
+
+					if (distance_squared < state->radii[i] * state->radii[i] &&
+						state->heights_above_center[i] > position.z - center.z &&
+						state->depths_below_center[i] > center.z - position.z)
+					{
+						inside = TRUE;
+						if ((signed char)progress->current_territory != i)
+						{
+							progress->current_territory = (unsigned char)i;
+							if ((signed char)progress->previous_territory != i)
+								territory_halo2_clear_progress(progress);
+							progress->previous_territory = TERRITORY_HALO2_NONE;
+						}
+					}
+				}
+			}
+			if (!inside)
+			{
+				long remaining;
+
+				if (progress->current_territory != TERRITORY_HALO2_NONE)
+				{
+					progress->previous_territory = progress->current_territory;
+					progress->current_territory = TERRITORY_HALO2_NONE;
+				}
+				if (progress->neutralization_ticks > 0)
+				{
+					remaining = progress->neutralization_ticks - TERRITORY_HALO2_DECAY_TICKS;
+					if (remaining < 0)
+						remaining = 0;
+					progress->capture_ticks = 0;
+					progress->neutralization_ticks = (short)remaining;
+					progress->hud_progress = (unsigned char)((short)remaining * TERRITORY_HALO2_HUD_PROGRESS_MAX /
+						(short)state->neutralization_ticks);
+				}
+				else if (progress->capture_ticks > 0)
+				{
+					remaining = progress->capture_ticks - TERRITORY_HALO2_DECAY_TICKS;
+					if (remaining < 0)
+						remaining = 0;
+					progress->neutralization_ticks = 0;
+					progress->capture_ticks = (short)remaining;
+					progress->hud_progress = (unsigned char)((short)remaining * TERRITORY_HALO2_HUD_PROGRESS_MAX /
+						(short)state->capture_ticks);
+				}
+			}
+		}
+		else
+		{
+			progress->previous_territory = TERRITORY_HALO2_NONE;
+			if (progress->current_territory != TERRITORY_HALO2_NONE)
+			{
+				progress->current_territory = TERRITORY_HALO2_NONE;
+				territory_halo2_clear_progress(progress);
+			}
+		}
+	}
+}
+
+/* K territories_update_scores (@retail 0x2c0a90): on each whole second of
+an active round, a point to the holder of each held territory. (The
+points-to-win announcement comes with the events) */
+static void territory_halo2_update_scores(
+	void)
+{
+	struct game_engine_halo2_globals const *globals = game_engine_halo2_match_state();
+	struct territory_halo2_state *state = territory_halo2_state();
+	boolean on_whole_second = game_engine_halo2_game_time() % game_engine_halo2_ticks_per_second() == 0;
+	long i;
+
+	if (globals->round_state != _game_engine_halo2_round_active ||
+		(!game_engine_halo2_distributed_client() && globals->requested_round_state != _game_engine_halo2_round_active) ||
+		!on_whole_second)
+	{
+		return;
+	}
+	for (i = 0; i < (short)state->territory_count; i++)
+	{
+		if (territory_halo2_marker(i) != NONE && state->holder_indices[i] != NONE)
+			game_engine_halo2_add_player_score(1, state->holder_indices[i]);
+	}
+}
+
+/* K territories_update_holders (@retail 0x2bff80): on neutral ground each
+occupant's capture timer runs; on held ground only an enemy's
+neutralization timer runs, and only while the holder is away (a holder
+inside clears the enemy's progress). A finished timer changes the holder
+at once; then everyone still inside a territory that changed hands starts
+over */
+static void territory_halo2_update_holders(
+	void)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+	unsigned long changed = 0;
+	long index;
+
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		struct player_halo2 const *player = player_halo2_get(index);
+		struct territory_halo2_progress *progress = territory_halo2_progress(index);
+		long territory = (signed char)progress->current_territory;
+
+		if (territory == NONE || player->unit_index == NONE)
+			continue;
+		if (state->holder_indices[territory] != NONE)
+		{
+			/* only the slot picks the holder's timer */
+			long holder_slot = state->holder_indices[territory] & TERRITORY_HALO2_PLAYER_SLOT_MASK;
+
+			if (holder_slot != (index & TERRITORY_HALO2_PLAYER_SLOT_MASK))
+			{
+				struct player_halo2 const *holder = player_halo2_get(state->holder_indices[territory]);
+				short holder_team = holder ? holder->settings.team_index : NONE;
+
+				if (game_engine_halo2_is_opposing_team(holder_team, player->settings.team_index))
+				{
+					if ((signed char)territory_halo2_progress(holder_slot)->current_territory == territory)
+					{
+						territory_halo2_clear_progress(progress);
+					}
+					else
+					{
+						progress->capture_ticks = 0;
+						progress->neutralization_ticks++;
+						if (progress->neutralization_ticks < (short)state->neutralization_ticks)
+						{
+							progress->hud_progress = (unsigned char)(progress->neutralization_ticks *
+								TERRITORY_HALO2_HUD_PROGRESS_MAX / (short)state->neutralization_ticks);
+						}
+						else
+						{
+							territory_halo2_set_holder(NONE, territory, FALSE);
+							changed |= 1UL << territory;
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			progress->neutralization_ticks = 0;
+			progress->capture_ticks++;
+			if (progress->capture_ticks < (short)state->capture_ticks)
+			{
+				progress->hud_progress = (unsigned char)(progress->capture_ticks * TERRITORY_HALO2_HUD_PROGRESS_MAX /
+					(short)state->capture_ticks);
+			}
+			else
+			{
+				territory_halo2_set_holder(index, territory, FALSE);
+				changed |= 1UL << territory;
+			}
+		}
+	}
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		struct territory_halo2_progress *progress = territory_halo2_progress(index);
+		long territory = (signed char)progress->current_territory;
+
+		if (territory != NONE && player_halo2_get(index)->unit_index != NONE && (changed & (1UL << territory)))
+			territory_halo2_clear_progress(progress);
+	}
+}
+
+/* K c_territories_game_engine::set_up_for_map (@retail 0x2bf310): the
+state cleared, no markers or holders, the variant's times in ticks (at
+least a second each) */
+static boolean territory_halo2_set_up_for_map(
+	void)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+	struct game_variant_halo2_territories_settings const *settings = &game_engine_halo2_variant()->settings.territories;
+	long ticks_per_second = game_engine_halo2_ticks_per_second();
+	long i;
+
+	memset(state, 0, sizeof(*state));
+	for (i = 0; i < TERRITORY_HALO2_COUNT; i++)
+	{
+		state->marker_indices[i] = (unsigned short)NONE;
+		state->holder_indices[i] = NONE;
+	}
+	state->neutralization_ticks = (unsigned short)(ticks_per_second *
+		(settings->neutralization_time < TERRITORY_HALO2_MINIMUM_SECONDS ? TERRITORY_HALO2_MINIMUM_SECONDS : settings->neutralization_time));
+	state->capture_ticks = (unsigned short)(ticks_per_second *
+		(settings->capture_time < TERRITORY_HALO2_MINIMUM_SECONDS ? TERRITORY_HALO2_MINIMUM_SECONDS : settings->capture_time));
+	state->territory_count = (unsigned short)settings->territory_count;
+	return TRUE;
+}
+
+/* K c_territories_game_engine::prepare_round (@retail 0x2bf3d0): held
+territories neutral again, their flags removed */
+static void territory_halo2_prepare_round(
+	void)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+	long i;
+
+	for (i = 0; i < (short)state->territory_count; i++)
+	{
+		if (territory_halo2_marker(i) != NONE && state->holder_indices[i] != NONE)
+		{
+			state->holder_indices[i] = NONE;
+			territory_halo2_drop_flag(i);
+		}
+	}
+}
+
+/* K c_territories_game_engine::add_spawn_influences (@retail 0x2bf740):
+the friendly-territory influence at each territory the player or a
+teammate holds */
+static void territory_halo2_add_spawn_influences(
+	long player_index,
+	struct spawn_influence_halo2_list *list)
+{
+	struct territory_halo2_state const *state = territory_halo2_state();
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	long i;
+
+	for (i = 0; i < (short)state->territory_count; i++)
+	{
+		struct player_halo2 const *holder;
+		real_point3d center;
+
+		if (!territory_halo2_center(i, &center))
+			continue;
+		holder = state->holder_indices[i] != NONE ? player_halo2_get(state->holder_indices[i]) : NULL;
+		if (state->holder_indices[i] == player_index ||
+			(holder && player && holder->settings.team_index == player->settings.team_index))
+		{
+			spawn_influence_halo2_add_by_type(_territory_halo2_spawn_friendly, &center, list);
+		}
+	}
+}
+
+/* K c_territories_game_engine::on_game_started (@retail 0x2bf5b0): each
+territory's cylinder from its markers: the first with its number is the
+center, up to seven more widen the radius and the heights. A count of 0
+searches all eight but leaves none in play */
+static void territory_halo2_on_game_started(
+	void)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+	short configured_count = game_engine_halo2_variant()->settings.territories.territory_count;
+	long i;
+
+	for (i = 0; i < TERRITORY_HALO2_COUNT; i++)
+	{
+		long ids[TERRITORY_HALO2_MAXIMUM_MARKERS];
+		long count, j;
+		real_point3d center;
+
+		if (configured_count != 0 && configured_count <= i)
+			continue;
+		count = game_engine_halo2_marker_find_matching(_territory_halo2_marker, NONE, (short)i,
+			TERRITORY_HALO2_MAXIMUM_MARKERS, ids);
+		if (count < 1)
+			continue;
+		state->marker_indices[i] = (unsigned short)ids[0];
+		center = game_engine_halo2_marker_get(ids[0])->position;
+		state->radii[i] = TERRITORY_HALO2_MINIMUM_RADIUS;
+		state->depths_below_center[i] = TERRITORY_HALO2_MINIMUM_DEPTH_BELOW;
+		state->heights_above_center[i] = TERRITORY_HALO2_MINIMUM_HEIGHT_ABOVE;
+		for (j = 1; j < count; j++)
+		{
+			/* K territory_marker_extents_include */
+			real_point3d point = game_engine_halo2_marker_get(ids[j])->position;
+			real dx = point.x - center.x, dy = point.y - center.y;
+			real distance = (real)sqrt(dy * dy + dx * dx);
+			real below = center.z - point.z;
+			real above = point.z - center.z + TERRITORY_HALO2_HEIGHT_ABOVE_PADDING;
+
+			if (distance > state->radii[i])
+				state->radii[i] = distance;
+			if (below > state->depths_below_center[i])
+				state->depths_below_center[i] = below;
+			if (above > state->heights_above_center[i])
+				state->heights_above_center[i] = above;
+		}
+	}
+}
+
+/* K c_territories_game_engine::can_pick_up_objective (@retail 0x2bfbe0):
+never a flag or bomb, so nobody carries off a territory's flag */
+static boolean territory_halo2_can_pick_up_objective(
+	long player_index,
+	long object_index)
+{
+	(void)player_index;
+	return game_engine_halo2_weapon_objective_type(object_index) != _game_engine_halo2_weapon_objective_flag_or_bomb;
+}
+
+/* K c_territories_game_engine::update (@retail 0x2c0230): but on a
+distributed client or in the finish countdown, the occupants, the
+territories of holders gone or left made neutral, the holders, the scores */
+static void territory_halo2_update(
+	void)
+{
+	struct territory_halo2_state *state = territory_halo2_state();
+	long i;
+
+	if (game_engine_halo2_distributed_client() || territory_halo2_finish_countdown_started())
+		return;
+	territory_halo2_update_players();
+	for (i = 0; i < (short)state->territory_count; i++)
+	{
+		if (territory_halo2_marker(i) != NONE && state->holder_indices[i] != NONE)
+		{
+			struct player_halo2 const *player = player_halo2_get(state->holder_indices[i]);
+
+			if (!player || game_engine_halo2_player_flag(player, _player_halo2_has_left_bit))
+				territory_halo2_set_holder(NONE, i, FALSE);
+		}
+	}
+	territory_halo2_update_holders();
+	territory_halo2_update_scores();
+}
+
+/* K c_territories_game_engine::on_objective_registered (@retail 0x2c0400) */
+static void territory_halo2_on_objective_registered(
+	long object_index)
+{
+	territory_halo2_update_item_colors(object_index);
+}
+
+/* (ours, for the log) the held territories and each player's progress */
+static void territory_halo2_describe_state(
+	char *line,
+	long size)
+{
+	struct territory_halo2_state const *state = territory_halo2_state();
+	long used = 0, i;
+
+	used += snprintf(line + used, (size_t)(size - used), "territories:");
+	for (i = 0; i < (short)state->territory_count && used < size; i++)
+	{
+		struct game_engine_halo2_objective const *entry;
+
+		if (territory_halo2_marker(i) == NONE)
+			continue;
+		entry = game_engine_halo2_find_objective_entry((short)i);
+		used += snprintf(line + used, (size_t)(size - used), " %ld holder %lx flag %lx;", i,
+			(unsigned long)state->holder_indices[i], (unsigned long)(entry ? entry->object_index : NONE));
+	}
+	for (i = 0; i < TERRITORY_HALO2_PLAYER_LIMIT && used < size; i++)
+	{
+		struct territory_halo2_progress const *progress = &state->player_progress[i];
+
+		if (progress->current_territory == 0 && progress->previous_territory == 0 && !progress->capture_ticks &&
+			!progress->neutralization_ticks)
+		{
+			continue;
+		}
+		used += snprintf(line + used, (size_t)(size - used), " player %ld: in %d last %d capture %d neutralize %d hud %d;", i,
+			(signed char)progress->current_territory, (signed char)progress->previous_territory, progress->capture_ticks,
+			progress->neutralization_ticks, progress->hud_progress);
+	}
+}
+
+/* (ours, for the log) the times and each territory's cylinder, at the start */
+static void territory_halo2_describe_map(
+	void (*print)(char const *format, ...))
+{
+	struct territory_halo2_state const *state = territory_halo2_state();
+	long i;
+
+	print("halo2 game engine: start: territories count %d, capture ticks %d, neutralization ticks %d", state->territory_count,
+		state->capture_ticks, state->neutralization_ticks);
+	for (i = 0; i < TERRITORY_HALO2_COUNT; i++)
+	{
+		real_point3d center;
+
+		if (territory_halo2_center(i, &center))
+		{
+			print("halo2 game engine: start: territory %ld: marker %d at %.2f %.2f %.2f, radius %.2f, below %.2f, above %.2f", i,
+				territory_halo2_marker(i), center.x, center.y, center.z, state->radii[i], state->depths_below_center[i],
+				state->heights_above_center[i]);
+		}
+	}
+}
+
+/* ---------- public code */
+
+/* (ours, a lab aid for the headless input) the nearest territory in play
+to the point that the player's team doesn't hold */
+boolean game_engine_halo2_territory_to_take(
+	long player_index,
+	real_point3d const *from,
+	real_point3d *center)
+{
+	struct game_variant_halo2 const *variant;
+	struct territory_halo2_state const *state;
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	real best = -1.0f;
+	long i;
+
+	if (!player || !game_engine_halo2_is_active() || !(variant = game_engine_halo2_variant()) ||
+		variant->engine_type != GAME_ENGINE_HALO2_TYPE_TERRITORIES)
+	{
+		return FALSE;
+	}
+	state = territory_halo2_state();
+	for (i = 0; i < (short)state->territory_count; i++)
+	{
+		struct player_halo2 const *holder = state->holder_indices[i] != NONE ? player_halo2_get(state->holder_indices[i]) : NULL;
+		real_point3d point;
+		real dx, dy, distance;
+
+		if (!territory_halo2_center(i, &point) || state->holder_indices[i] == player_index ||
+			(holder && game_engine_halo2_is_team_game() && holder->settings.team_index == player->settings.team_index))
+		{
+			continue;
+		}
+		dx = point.x - from->x;
+		dy = point.y - from->y;
+		distance = dx * dx + dy * dy;
+		if (best < 0.0f || distance < best)
+		{
+			best = distance;
+			*center = point;
+		}
+	}
+	return best >= 0.0f;
+}
+
+/* K c_territories_game_engine (hill_and_territories.cpp): the methods that run so far */
+struct game_engine_halo2_type const game_engine_halo2_territories = {
+	GAME_ENGINE_HALO2_TYPE_TERRITORIES,
+	territory_halo2_set_up_for_map,
+	/* (K on_player_ready's opening event comes with the events) */
+	NULL,
+	NULL,
+	territory_halo2_update,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	/* K player_has_bonus (@retail 0x2c02e0): c_game_engine's */
+	NULL,
+	territory_halo2_can_pick_up_objective,
+	NULL,
+	NULL,
+	territory_halo2_add_spawn_influences,
+	territory_halo2_prepare_round,
+	territory_halo2_describe_state,
+	NULL,
+	NULL,
+	territory_halo2_on_game_started,
+	NULL,
+	territory_halo2_on_objective_registered,
+	NULL,
+	NULL,
+	territory_halo2_describe_map,
+};
+
+#endif

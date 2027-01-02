@@ -224,17 +224,6 @@ static long ctf_halo2_item_slot(
 	return weapon ? weapon->objective_index : NONE;
 }
 
-/* K weapon_get_special_kind: the weapon definition's objective type */
-static short ctf_halo2_weapon_kind(
-	long object_index)
-{
-	struct weapon_halo2 const *weapon = weapon_halo2_get(object_index);
-	struct weapon_definition_halo2 const *definition = weapon ?
-		tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->item.object.definition_index) : NULL;
-
-	return definition ? definition->objective_type : 0;
-}
-
 static boolean ctf_halo2_is_carrier(
 	long player_index)
 {
@@ -1228,7 +1217,7 @@ static boolean ctf_halo2_can_pick_up_objective(
 	if (player_index == NONE || object_index == NONE)
 		return TRUE;
 	slot = ctf_halo2_item_slot(object_index);
-	if (ctf_halo2_weapon_kind(object_index) == _game_engine_halo2_weapon_objective_flag_or_bomb && slot != NONE)
+	if (game_engine_halo2_weapon_objective_type(object_index) == _game_engine_halo2_weapon_objective_flag_or_bomb && slot != NONE)
 	{
 		long team = ctf_halo2_player_team(player_index);
 
@@ -1259,7 +1248,7 @@ static void ctf_halo2_on_objective_picked_up(
 
 	(void)unit_index;
 	if (game_engine_halo2_distributed_client() ||
-		ctf_halo2_weapon_kind(object_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
+		game_engine_halo2_weapon_objective_type(object_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
 		(slot = ctf_halo2_item_slot(object_index)) == NONE || slot < 0 || slot >= CTF_HALO2_SLOT_COUNT)
 	{
 		return;
@@ -1284,7 +1273,7 @@ static void ctf_halo2_on_objective_dropped(
 
 	(void)unit_index;
 	if (game_engine_halo2_distributed_client() ||
-		ctf_halo2_weapon_kind(object_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
+		game_engine_halo2_weapon_objective_type(object_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
 		(slot = ctf_halo2_item_slot(object_index)) < 0 || slot >= CTF_HALO2_SLOT_COUNT)
 	{
 		return;
@@ -1329,7 +1318,7 @@ static void ctf_halo2_update_player(
 	}
 	weapon_index = unit->primary_weapon_slot >= 0 ? unit->weapon_object_indices[unit->primary_weapon_slot] : NONE;
 	if (unit->parent_seat_index != NONE || weapon_index == NONE ||
-		ctf_halo2_weapon_kind(weapon_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
+		game_engine_halo2_weapon_objective_type(weapon_index) != _game_engine_halo2_weapon_objective_flag_or_bomb ||
 		ctf_halo2_finish_countdown_started())
 	{
 		return;
