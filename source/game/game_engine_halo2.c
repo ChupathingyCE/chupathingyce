@@ -2013,6 +2013,15 @@ boolean game_engine_halo2_is_round_active(
 		(game_engine_halo2_distributed_client() || globals->requested_round_state == _game_engine_halo2_round_active);
 }
 
+boolean game_engine_halo2_carrier_can_use_vehicles(
+	void)
+{
+	/* (K game_engine_carrier_barred_from_vehicles: _match_engine_capture_the_flag
+	1 and _assault 9 read flag_and_bomb_rules, _oddball 3 its own rules;
+	every other engine bars nothing) */
+	return TRUE;
+}
+
 boolean game_engine_halo2_is_team_game(
 	void)
 {

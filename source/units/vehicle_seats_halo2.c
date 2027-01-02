@@ -43,6 +43,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "physics/collision_bsp_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "game/players_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "cache/cache_files_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -449,11 +450,14 @@ static boolean vehicle_seats_halo2_attach(
 		long const current = string_id_halo2_resolve(_halo2_string_id_current);
 		long weapon_index = unit->primary_weapon_slot != NONE ? unit->weapon_object_indices[unit->primary_weapon_slot] : NONE;
 
-		/* a primary weapon the seat's mode can't ready is stowed, then the
-		hand takes its default names. (K drops one that can't be stowed
-		unless multiplayer lets the carrier drive; the drop action isn't
-		here, so such a weapon stays in the hand. K's offhand drop request
-		comes with the unit's actions too) */
+		/* the offhand's weapon dropped (K's request again), then a primary
+		the seat's mode can't ready: dropped with the hand left empty if
+		it can't be stowed, unless multiplayer lets a carrier drive, else
+		stowed; then the hand takes its default names (K unit_actions.cpp's
+		unit_action_attach_to_seat) */
+		unit_halo2_drop_hand_weapon(unit_index, _unit_halo2_hand_offhand);
+		unit = unit_halo2_get(unit_index);
+		weapon_index = unit->primary_weapon_slot != NONE ? unit->weapon_object_indices[unit->primary_weapon_slot] : NONE;
 		if (weapon_index == NONE)
 			unit_halo2_reset_weapon_animations(unit_index, TRUE);
 		else if (!unit_halo2_can_ready_weapon(unit_index, NONE, weapon_index))
@@ -461,9 +465,18 @@ static boolean vehicle_seats_halo2_attach(
 			struct object_halo2 const *weapon = object_halo2_get(weapon_index);
 			struct weapon_definition_halo2 const *definition = weapon ?
 				tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->definition_index) : NULL;
+			struct main_halo2_current_game const *game = main_halo2_current_game();
 
-			if (!definition || !((definition->flags >> _weapon_definition_halo2_cannot_be_stowed_bit) & 1))
+			if (definition && ((definition->flags >> _weapon_definition_halo2_cannot_be_stowed_bit) & 1) &&
+				!(game && game->options.game_mode == _main_halo2_game_mode_multiplayer &&
+					game_engine_halo2_carrier_can_use_vehicles()))
+			{
+				unit_halo2_action_drop_weapon(unit_index, _unit_halo2_hand_primary, TRUE);
+			}
+			else
+			{
 				unit_halo2_stow_weapon(unit_index, TRUE);
+			}
 			unit_halo2_reset_weapon_animations(unit_index, TRUE);
 		}
 		unit = unit_halo2_get(unit_index);
