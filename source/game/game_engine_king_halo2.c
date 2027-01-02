@@ -636,10 +636,13 @@ static void hill_halo2_update_scores(
 		{
 			struct player_halo2 const *player = player_halo2_get(index);
 
-			/* (the game results' objective holder,
-			game_results_record_objective_holder, comes with the results' record) */
+			/* K hill_and_territories.cpp:2098: the holder in the game results
+			(only here, in a free-for-all hill) */
 			if (player->ticks_in_hill && player->ticks_in_hill % ticks_per_second == 0)
+			{
+				game_results_halo2_record_objective_holder(index, _game_results_halo2_objective_hill, NONE);
 				hill_halo2_award_point(index);
+			}
 		}
 	}
 }

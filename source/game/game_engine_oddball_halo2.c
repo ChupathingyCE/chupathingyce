@@ -228,8 +228,7 @@ static void oddball_halo2_award_carrier_point(
 /* K oddball_update_ball (team_ball_scoring.cpp @retail 0x2bc990): a loose
 ball's time away from home, its return home; the carrier's point each
 second and every fifth second announced. (K's first position read,
-item_get_position_or_carrier_head, goes unused; the holder's record,
-game_results_record_objective_holder, comes with the results' record) */
+item_get_position_or_carrier_head, goes unused) */
 static void oddball_halo2_update_ball(
 	long ball_index)
 {
@@ -276,6 +275,9 @@ static void oddball_halo2_update_ball(
 			state->next_point_ticks[ball_index]--;
 			if (state->next_point_ticks[ball_index] <= 0)
 			{
+				/* K team_ball_scoring.cpp:258 */
+				game_results_halo2_record_objective_holder(entry->carrier_player_index, _game_results_halo2_objective_ball,
+					entry->slot);
 				oddball_halo2_award_carrier_point(entry->carrier_player_index);
 				state->next_point_ticks[ball_index] = (signed char)game_engine_halo2_ticks_per_second();
 				state->possession_intervals[ball_index]++;

@@ -45,6 +45,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_engine_items_halo2.h"
 #include "game/game_engine_halo2.h"
 #include "game/game_engine_halo2_types.h"
+#include "game/game_results_halo2.h"
 #include "game/game_variants_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
@@ -674,7 +675,11 @@ boolean main_halo2_map_load(
 	/* K main_start_loaded_map: the game engine's start after the section
 	(K game_engine_start_game @retail 0x158530), before the squads */
 	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+	{
 		game_engine_halo2_start_game();
+		/* K simulation_world's start: the game results' record */
+		game_results_halo2_start();
+	}
 	/* K main_start_loaded_map: the squads that start on the map, after the
 	section (K squad_spawn_on_map_start @retail 0x200d80; a distributed
 	client's come with the network's) */
@@ -760,6 +765,8 @@ void main_halo2_game_tick(
 	sound_halo2_update_cooldowns();
 	/* K game_engine_tick_gameplay @retail 0x15c150 (the map's items in it) */
 	game_engine_halo2_tick_gameplay();
+	/* K game_loop_tick_update: the game results after the game engine */
+	game_results_halo2_update(game_engine_halo2_scores_changed());
 	/* K game_loop_tick_update (game_loop.cpp): the scripts after the game
 	engine's gameplay tick and before the clusters and objects */
 	hs_halo2_scheduler_update();

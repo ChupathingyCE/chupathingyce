@@ -110,6 +110,8 @@ enum
 
 	/* K game_engine_shared_rules.h */
 	GAME_ENGINE_HALO2_SCORES_CHANGED = 0x20,      /* k_scores_changed */
+	GAME_ENGINE_HALO2_DAMAGE_MODIFIER_MASK = 0xC0, /* K k_damage_modifier_mask */
+	GAME_ENGINE_HALO2_HEADSHOT_MODIFIER = 0x40,    /* K k_headshot_modifier */
 	GAME_ENGINE_HALO2_AT_LEAST_SEVEN = 2,         /* k_at_least_seven_players */
 	GAME_ENGINE_HALO2_AT_LEAST_FIVE = 4,
 	GAME_ENGINE_HALO2_AT_LEAST_NINE = 8,
@@ -574,17 +576,22 @@ static void game_engine_halo2_add_team_statistic(
 	long team,
 	struct statborg_halo2 *statborg,
 	long column,
+	long counter,
 	short delta)
 {
 	short *entry = &((short *)&statborg->teams[team])[column];
 
 	*entry = game_engine_halo2_clamp_statistic(*entry + delta);
+	/* K: the game results' counter (NONE: none) takes the new total */
+	if (counter != NONE)
+		game_results_halo2_set_statistic(NONE, team, counter, *entry);
 }
 
 /* K game_engine_add_player_statistic (@retail 0x1e9ce0), and with by_team
 the player's team's row too */
 static void game_engine_halo2_add_player_statistic(
 	long player_index,
+	long counter,
 	struct statborg_halo2 *statborg,
 	long column,
 	long delta,
@@ -593,12 +600,14 @@ static void game_engine_halo2_add_player_statistic(
 	short *entry = game_engine_halo2_player_column(statborg, player_index, column);
 
 	*entry = game_engine_halo2_clamp_statistic(*entry + (short)delta);
+	if (counter != NONE)
+		game_results_halo2_set_statistic(player_index & 0xFFFF, NONE, counter, *entry);
 	if (by_team && game_engine_halo2_is_team_variant())
 	{
 		struct player_halo2 const *player = data_halo2_datum_get_absolute(main_halo2_storage.players, player_index & 0xFFFF);
 
 		if (player && game_engine_halo2_player_team(player) != NONE)
-			game_engine_halo2_add_team_statistic(game_engine_halo2_player_team(player), statborg, column, (short)delta);
+			game_engine_halo2_add_team_statistic(game_engine_halo2_player_team(player), statborg, column, counter, (short)delta);
 	}
 }
 
@@ -657,10 +666,11 @@ static void game_engine_halo2_record_betrayer(
 		victim->betrayer_player_index = player_index;
 }
 
-/* K game_engine_record_death (@retail 0x1ea770). (The game results'
-categories and the local player's betrayal count, K
-player_betrayal_record_kill, come with them) */
+/* K game_engine_record_death (@retail 0x1ea770), with the game results'
+damage categories. (The local player's betrayal count, K
+player_betrayal_record_kill, comes with it) */
 static void game_engine_halo2_record_death(
+	long damage_code,
 	long victim_index,
 	struct statborg_halo2 *statborg,
 	long killer_index,
@@ -668,13 +678,24 @@ static void game_engine_halo2_record_death(
 	boolean betrayal)
 {
 	struct statborg_halo2_player *row = &statborg->players[victim_index & 0xFFFF];
+	long damage_category = game_results_halo2_category_from_damage_type(damage_code);
 
-	game_engine_halo2_add_player_statistic(victim_index, statborg, _game_engine_halo2_deaths_field, 1, TRUE);
+	game_engine_halo2_add_player_statistic(victim_index, _game_statistic_halo2_deaths, statborg, _game_engine_halo2_deaths_field, 1,
+		TRUE);
+	game_results_halo2_add_category_statistic(victim_index & 0xFFFF, _game_category_statistic_halo2_deaths, damage_category, 1);
 	if (suicide)
-		game_engine_halo2_add_player_statistic(victim_index, statborg, _game_engine_halo2_suicides_field, 1, TRUE);
+	{
+		game_engine_halo2_add_player_statistic(victim_index, _game_statistic_halo2_suicides, statborg,
+			_game_engine_halo2_suicides_field, 1, TRUE);
+		game_results_halo2_add_category_statistic(victim_index & 0xFFFF, _game_category_statistic_halo2_suicides, damage_category,
+			1);
+	}
 	else if (betrayal && killer_index != NONE)
 	{
-		game_engine_halo2_add_player_statistic(killer_index, statborg, _game_engine_halo2_betrayals_field, 1, TRUE);
+		game_engine_halo2_add_player_statistic(killer_index, _game_statistic_halo2_betrayals, statborg,
+			_game_engine_halo2_betrayals_field, 1, TRUE);
+		game_results_halo2_add_category_statistic(killer_index & 0xFFFF, _game_category_statistic_halo2_betrayals, damage_category,
+			1);
 		game_engine_halo2_record_betrayer(victim_index, killer_index);
 	}
 	row->kills_this_life = 0;
@@ -683,17 +704,36 @@ static void game_engine_halo2_record_death(
 	game_engine_halo2_match->flags |= GAME_ENGINE_HALO2_SCORES_CHANGED;
 }
 
-/* K game_engine_record_kill (@retail 0x1ea5b0): the kill, the streak and
-the chain. (The longest streaks go to the game results) */
+/* K game_engine_record_kill (@retail 0x1ea5b0): the kill (in the game
+results by its damage's category, a headshot also as one), the streak
+(the player's and the team's longest in the results) and the chain */
 static void game_engine_halo2_record_kill(
 	long player_index,
 	struct statborg_halo2 *statborg,
-	long chain_cutoff)
+	long chain_cutoff,
+	long damage_code)
 {
 	struct statborg_halo2_player *row = &statborg->players[player_index & 0xFFFF];
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	long damage_category = game_results_halo2_category_from_damage_type(damage_code);
+	long slot = player_index & 0xFFFF, best;
 
-	game_engine_halo2_add_player_statistic(player_index, statborg, _game_engine_halo2_kills_field, 1, TRUE);
+	game_engine_halo2_add_player_statistic(player_index, _game_statistic_halo2_kills, statborg, _game_engine_halo2_kills_field, 1,
+		TRUE);
+	game_results_halo2_add_category_statistic(slot, _game_category_statistic_halo2_kills, damage_category, 1);
+	if ((damage_code & GAME_ENGINE_HALO2_DAMAGE_MODIFIER_MASK) == GAME_ENGINE_HALO2_HEADSHOT_MODIFIER)
+		game_results_halo2_add_category_statistic(slot, _game_category_statistic_halo2_headshots, damage_category, 1);
+	best = game_results_halo2_peek_statistic(slot, _game_statistic_halo2_longest_kill_streak, NONE);
 	row->kills_this_life++;
+	if ((short)best < row->kills_this_life)
+		game_results_halo2_set_statistic(slot, NONE, _game_statistic_halo2_longest_kill_streak, row->kills_this_life);
+	if (game_engine_halo2_is_team_variant() && player && game_engine_halo2_player_team(player) != NONE)
+	{
+		short team = game_engine_halo2_player_team(player);
+
+		if ((short)game_results_halo2_peek_statistic(NONE, _game_statistic_halo2_longest_kill_streak, team) < row->kills_this_life)
+			game_results_halo2_set_statistic(NONE, team, _game_statistic_halo2_longest_kill_streak, row->kills_this_life);
+	}
 	if (row->last_kill_time >= chain_cutoff)
 		row->rapid_kill_chain++;
 	else
@@ -1247,8 +1287,8 @@ static void game_engine_halo2_refresh_round_leaders(
 
 /* ---------- private code: teams */
 
-/* K game_engine_update_teams_with_players (@retail 0x158140). (The game
-results' active teams come with the results) */
+/* K game_engine_update_teams_with_players (@retail 0x158140), with the
+game results' active teams */
 static void game_engine_halo2_update_teams_with_players(
 	void)
 {
@@ -1272,6 +1312,7 @@ static void game_engine_halo2_update_teams_with_players(
 	{
 		globals->playing_teams = (unsigned short)playing;
 		globals->participating_teams |= (unsigned short)with_records;
+		game_results_halo2_mark_active_teams();
 	}
 }
 
@@ -1482,7 +1523,8 @@ void game_engine_halo2_win_round(
 		{
 			long index;
 
-			game_engine_halo2_add_team_statistic(player_or_team, &globals->statborg, _game_engine_halo2_rounds_won_field, 1);
+			game_engine_halo2_add_team_statistic(player_or_team, &globals->statborg, _game_engine_halo2_rounds_won_field,
+				_game_statistic_halo2_rounds_won, 1);
 			for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
 			{
 				if (game_engine_halo2_player_team(player_halo2_get(index)) == player_or_team)
@@ -1490,13 +1532,16 @@ void game_engine_halo2_win_round(
 					short *rounds_won = &globals->statborg.players[index & 0xFFFF].rounds_won;
 
 					*rounds_won = game_engine_halo2_clamp_statistic(*rounds_won + 1);
+					/* K game_results_set_player_counter */
+					game_results_halo2_set_statistic(index & 0xFFFF, NONE, _game_statistic_halo2_rounds_won, *rounds_won);
 				}
 			}
 			wins = globals->statborg.teams[player_or_team].rounds_won;
 		}
 		else if (player_halo2_get(player_or_team))
 		{
-			game_engine_halo2_add_player_statistic(player_or_team, &globals->statborg, _game_engine_halo2_rounds_won_field, 1, FALSE);
+			game_engine_halo2_add_player_statistic(player_or_team, _game_statistic_halo2_rounds_won, &globals->statborg,
+				_game_engine_halo2_rounds_won_field, 1, FALSE);
 			wins = globals->statborg.players[player_or_team & 0xFFFF].rounds_won;
 		}
 	}
@@ -1524,8 +1569,8 @@ void game_engine_halo2_win_round(
 }
 
 /* K game_engine_add_team_score (@retail 0x15b650): add, or the team's
-lowest or highest player; a rise to the score to win wins the round. (The
-flag, ball and bomb results counters come with the results) */
+lowest or highest player, with the change in the game results' flag,
+ball or bomb counter; a rise to the score to win wins the round */
 static void game_engine_halo2_add_team_score(
 	long team,
 	long delta)
@@ -1565,7 +1610,23 @@ static void game_engine_halo2_add_team_score(
 			return;
 	}
 	if (score != old_score)
-		game_engine_halo2_add_team_statistic(team, statborg, _game_engine_halo2_round_score_field, (short)(score - old_score));
+	{
+		game_engine_halo2_add_team_statistic(team, statborg, _game_engine_halo2_round_score_field, NONE, (short)(score - old_score));
+		/* K: the change, uncapped, to the flag, ball or bomb counter in the
+		game results (K k_flag_points_stat, k_ball_points_stat, k_assault_points_stat) */
+		switch (game_engine_halo2_match->engine_index)
+		{
+		case GAME_ENGINE_HALO2_TYPE_CAPTURE_THE_FLAG:
+			game_results_halo2_add_statistic(NONE, team, _game_statistic_halo2_flag_scores, score - old_score);
+			break;
+		case GAME_ENGINE_HALO2_TYPE_ODDBALL:
+			game_results_halo2_add_statistic(NONE, team, _game_statistic_halo2_time_with_ball, score - old_score);
+			break;
+		case GAME_ENGINE_HALO2_TYPE_ASSAULT:
+			game_results_halo2_add_statistic(NONE, team, _game_statistic_halo2_bomb_scores, score - old_score);
+			break;
+		}
+	}
 	if (score > old_score && variant->score_limit && score >= variant->score_limit)
 		game_engine_halo2_win_round(team, FALSE);
 }
@@ -2314,6 +2375,8 @@ after its map yet) */
 void game_engine_halo2_close_for_map(
 	void)
 {
+	/* K simulation_map_dispose: unfinished results close as incomplete */
+	game_results_halo2_finish_incomplete();
 	if (game_engine_halo2_get())
 		game_engine_halo2_match->engine_index = NONE;
 	game_engine_items_halo2_stop();
@@ -2516,8 +2579,9 @@ void game_engine_halo2_start_game(
 }
 
 /* K game_engine_on_player_joined (@retail 0x157be0), with the join's
-announcement after the first second. (The game results' roster comes
-with the results' record) */
+announcement after the first second. (The game results' roster: K
+game_results_rearrange_players moves records for a new machine's
+players, ours marks a joined player active in game_results_halo2_update) */
 void game_engine_halo2_on_player_joined(
 	long player_index)
 {
@@ -2615,6 +2679,87 @@ void game_engine_halo2_announce_points_to_win(
 				game_engine_halo2_is_team_variant() ? warnings[i].team_subtype : warnings[i].subtype);
 			game_engine_event_halo2_set_cause_player(&event, player_index);
 			game_engine_event_halo2_send(&event);
+		}
+	}
+}
+
+/* K game_loop_tick_update's game_results_update reads the flag */
+boolean game_engine_halo2_scores_changed(
+	void)
+{
+	return game_engine_halo2_match && (game_engine_halo2_match->flags & GAME_ENGINE_HALO2_SCORES_CHANGED) != 0;
+}
+
+/* K game_engine_teams_are_all_tied (game_engine_shared_rules.cpp @retail
+0x158eb0): every team that took part ranks first */
+static boolean game_engine_halo2_teams_are_all_tied(
+	long mode)
+{
+	long team;
+
+	for (team = 0; team < GAME_ENGINE_HALO2_TEAM_LIMIT; team++)
+		if (game_engine_halo2_team_has_participated(team) && game_engine_halo2_get_team_rank(team, mode) / 2 > 0)
+			return FALSE;
+	return TRUE;
+}
+
+/* K game_engine_players_are_all_tied (@retail 0x158f50): every remaining
+player ranks first; one player alone isn't a tie */
+static boolean game_engine_halo2_players_are_all_tied(
+	long mode)
+{
+	long index, count = 0;
+
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		count++;
+		if (game_engine_halo2_get_player_rank(index, NONE, mode) / 2 > 0)
+			return FALSE;
+	}
+	return count != 1;
+}
+
+/* K game_engine_record_final_scores (multiplayer_match_transitions.cpp
+@retail 0x15c6f0): each player's total score and standing in the results
+(those who left too), games completed for those still here and games won
+for first place (a tie for first counts unless everyone ties); in a team
+game each team's once */
+static void game_engine_halo2_record_final_scores(
+	void)
+{
+	struct statborg_halo2 const *statborg = &game_engine_halo2_match->statborg;
+	struct main_halo2_current_game const *game = game_engine_halo2_game();
+	long mode = game && game->finish_countdown_started ? _game_engine_halo2_rank_whole_game : _game_engine_halo2_rank_current_round;
+	boolean teams = game_engine_halo2_is_team_variant();
+	boolean all_tied = teams ? game_engine_halo2_teams_are_all_tied(mode) : game_engine_halo2_players_are_all_tied(mode);
+	unsigned long recorded_teams = 0;
+	long slot;
+
+	for (slot = 0; slot < GAME_RESULTS_HALO2_PLAYER_COUNT; slot++)
+	{
+		struct player_halo2 const *player = player_halo2_get_by_slot(slot);
+		short team;
+		long player_index;
+
+		if (!player || (team = game_engine_halo2_player_team(player)) == NONE)
+			continue;
+		player_index = data_halo2_index_to_datum_index(main_halo2_storage.players, slot);
+		game_results_halo2_set_player_score(slot, statborg->players[slot].total_score,
+			(short)(game_engine_halo2_get_player_rank(player_index, NONE, mode) / 2));
+		if (!game_engine_halo2_player_flag(player, _player_halo2_has_left_bit))
+		{
+			game_results_halo2_set_statistic(slot, teams ? team : NONE, _game_statistic_halo2_games_completed, 1);
+			if (!all_tied && (teams ? game_engine_halo2_get_team_rank(team, mode) / 2 == 0 :
+				game_engine_halo2_get_player_rank(player_index, NONE, mode) / 2 == 0))
+			{
+				game_results_halo2_set_statistic(slot, teams ? team : NONE, _game_statistic_halo2_games_won, 1);
+			}
+		}
+		if (teams && !(recorded_teams & (1UL << team)))
+		{
+			game_results_halo2_set_team_score(team, statborg->teams[team].total_score,
+				(char)(game_engine_halo2_get_team_rank(team, mode) / 2));
+			recorded_teams |= 1UL << team;
 		}
 	}
 }
@@ -2989,14 +3134,20 @@ void game_engine_halo2_update_round_transitions(
 			if (globals->requested_round_state != _game_engine_halo2_round_active)
 				game_engine_halo2_apply_round_state();
 		}
-		/* the game over event once (K multiplayer_match_transitions.cpp:305);
-		the results' final record in game_results_halo2_finish */
+		/* the game over event once (K multiplayer_match_transitions.cpp:305),
+		then the results' final record */
 		game_engine_halo2_bank_round_scores();
 		{
 			struct game_engine_event_halo2 event;
 
 			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, _match_event_halo2_game_over);
 			game_engine_event_halo2_send(&event);
+		}
+		/* K: the results unlocked for the standings and the end time, then final */
+		if (game_results_halo2_is_open())
+		{
+			game_engine_halo2_record_final_scores();
+			game_results_halo2_finish();
 		}
 	}
 }
@@ -3128,8 +3279,8 @@ static boolean game_engine_halo2_list_contains(
 
 /* K game_engine_score_unit_death (@retail 0x1e9fa0): the killer from the
 report and the unit's recent damage, the kill or the uncredited kill, the
-assists, the death with its respawn and the game type's scoring. (The game
-results' versus counts and kills come with the results) */
+assists, the death with its respawn and the game type's scoring, with
+the game results' kill event and versus counts */
 void game_engine_halo2_score_unit_death(
 	long object_index,
 	long reported_player,
@@ -3209,7 +3360,10 @@ void game_engine_halo2_score_unit_death(
 
 		killer_team = game_engine_halo2_player_team(player);
 		if (game_allegiances_halo2_team_hostile((short)victim_team, (short)killer_team) && victim != NONE)
-			game_engine_halo2_record_kill(killer, statistics, chain_cutoff);
+		{
+			game_results_halo2_record_kill(killer, victim, damage_code);
+			game_engine_halo2_record_kill(killer, statistics, chain_cutoff, damage_code);
+		}
 		else
 		{
 			player->uncredited_kills++;
@@ -3261,12 +3415,20 @@ void game_engine_halo2_score_unit_death(
 		}
 	}
 	if (victim != NONE)
+	{
 		game_engine_halo2_player_death(killer, victim, kill_uncredited, damage_code);
+		if (killer != NONE)
+		{
+			game_results_halo2_add_versus_statistic(killer & 0xFFFF, _versus_statistic_halo2_kills, victim & 0xFFFF, 1);
+			game_results_halo2_add_versus_statistic(victim & 0xFFFF, _versus_statistic_halo2_deaths, killer & 0xFFFF, 1);
+		}
+	}
 	for (i = 0; i < assist_count; i++)
 	{
 		if (!game_engine_halo2_list_contains(assists, i, assists[i]))
 		{
-			game_engine_halo2_add_player_statistic(assists[i], statistics, _game_engine_halo2_assists_field, 1, TRUE);
+			game_engine_halo2_add_player_statistic(assists[i], _game_statistic_halo2_assists, statistics, _game_engine_halo2_assists_field,
+				1, TRUE);
 			game_engine_halo2_match->flags |= GAME_ENGINE_HALO2_SCORES_CHANGED;
 		}
 	}
@@ -3278,7 +3440,7 @@ void game_engine_halo2_score_unit_death(
 		boolean suicide = reported_player == victim;
 		boolean betrayal = game_engine_halo2_is_team_game() && victim_team != NONE && killer_team != NONE && victim_team == killer_team;
 
-		game_engine_halo2_record_death(victim, statistics, killer, suicide, betrayal);
+		game_engine_halo2_record_death(damage_code, victim, statistics, killer, suicide, betrayal);
 	}
 }
 

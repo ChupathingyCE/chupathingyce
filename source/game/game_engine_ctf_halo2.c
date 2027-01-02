@@ -928,6 +928,11 @@ static void ctf_halo2_objective_update(
 	carried = entry->carrier_player_index != NONE;
 	at_home = !(state->flags[slot] & CTF_HALO2_AWAY_FROM_HOME_FLAG);
 	armed = ctf_halo2_is_assault() && (state->flags[slot] & CTF_HALO2_FULLY_CHARGED_FLAG) != 0;
+	/* K ctf_assault.cpp:2154: the carrier's place in the game results (a
+	bomb's type follows a flag's) */
+	if (carried)
+		game_results_halo2_record_objective_holder(entry->carrier_player_index,
+			_game_results_halo2_objective_flag + ctf_halo2_is_assault(), entry->slot);
 	if ((carried || at_home) && state->seconds_left[slot] != NONE)
 		state->seconds_left[slot] = NONE;
 	/* K: a bomb at home skips the test and clears the bit */
@@ -1462,6 +1467,8 @@ static void ctf_halo2_update_player(
 		ctf_halo2_plant_bomb(goal, weapon_index, player_index);
 	else
 	{
+		/* K ctf_carrier_scoring.cpp:142 */
+		game_results_halo2_record_flag_score(player_index, _game_results_halo2_objective_flag, slot);
 		ctf_halo2_award_objective_point(player_index, ctf_halo2_slot_team(slot));
 		ctf_halo2_return_objective_home(weapon_index, FALSE);
 	}

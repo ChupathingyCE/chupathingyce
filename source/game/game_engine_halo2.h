@@ -382,6 +382,7 @@ void game_engine_halo2_log_score_changes(long tick, void (*print)(char const *fo
 /* K game_engine_build_score_display (@retail 0x15f3a0): the player's score
 bars, TRUE if the HUD can draw them */
 boolean game_engine_halo2_build_score_display(long player_index, struct game_engine_halo2_score_display *display);
+boolean game_engine_halo2_scores_changed(void);
 /* K game_engine_is_assault_bomb (@retail 0x162b10) and
 assault_bomb_get_arming_progress (@retail 0x162b70), in
 game_engine_ctf_halo2.c */
