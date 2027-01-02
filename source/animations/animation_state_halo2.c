@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_nodes_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "animations/animation_codecs_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -707,6 +708,56 @@ static void animation_state_halo2_transform_get(
 	if (animation_id.index != NONE && animation_id.graph_index != NONE)
 		inheritance = animation_graph_halo2_resolve_node_mapping(graph, animation_id);
 	animation_graph_halo2_sample_frame(graph, animation_id, 1, frame, 1.0f, inheritance, NULL, transform, TRUE);
+}
+
+/* K s_animation_state::animation_matrix_get (@retail 0x1cbf50): the root at
+a time in seconds as a matrix, with a scale of 1 */
+void animation_state_halo2_animation_matrix_get(
+	struct animation_state_halo2 const *state,
+	struct animation_in_graph_halo2 animation_id,
+	real seconds,
+	real_matrix4x3 *matrix)
+{
+	struct animation_orientation_halo2 transform;
+	real rotation[4];
+
+	memset(&transform, 0, sizeof(transform));
+	transform.rotation.w = 1.0f;
+	transform.scale = 1.0f;
+	animation_state_halo2_transform_get(state, animation_id, seconds, &transform);
+	rotation[0] = transform.rotation.i;
+	rotation[1] = transform.rotation.j;
+	rotation[2] = transform.rotation.k;
+	rotation[3] = transform.rotation.w;
+	object_halo2_matrix_from_orientation(matrix, rotation, &transform.position, 1.0f);
+}
+
+/* K s_animation_state::animation_velocity_get (@retail 0x1cbfd0): the root's
+velocity in units a second at the rate, over the frame ending at seconds
+(the first frame for earlier times) */
+void animation_state_halo2_animation_velocity_get(
+	struct animation_state_halo2 const *state,
+	struct animation_in_graph_halo2 animation_id,
+	real seconds,
+	real rate,
+	real_vector3d *velocity)
+{
+	struct animation_orientation_halo2 previous, current;
+	real const frame = 1.0f / ANIMATION_HALO2_FRAMES_PER_SECOND;
+	real scale;
+
+	if (!(seconds > frame))
+		seconds = frame;
+	memset(&previous, 0, sizeof(previous));
+	previous.rotation.w = 1.0f;
+	previous.scale = 1.0f;
+	current = previous;
+	animation_state_halo2_transform_get(state, animation_id, seconds - frame, &previous);
+	animation_state_halo2_transform_get(state, animation_id, seconds, &current);
+	scale = rate * ANIMATION_HALO2_FRAMES_PER_SECOND;
+	velocity->i = (current.position.x - previous.position.x) * scale;
+	velocity->j = (current.position.y - previous.position.y) * scale;
+	velocity->k = (current.position.z - previous.position.z) * scale;
 }
 
 /* K s_animation_state::transition_offset_compute (@retail 0x1ce010): the

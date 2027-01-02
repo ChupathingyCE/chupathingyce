@@ -244,6 +244,13 @@ void animation_state_halo2_channels_clear(struct animation_state_halo2 *state);
 /* K s_animation_state::names_resolve (@retail 0x1cc2f0) */
 void animation_state_halo2_names_resolve(struct animation_state_halo2 *state, struct animation_names_halo2 *names,
 	long mode, long weapon_class, long weapon_type, long set);
+/* K s_animation_state::animation_matrix_get (@retail 0x1cbf50) and
+animation_velocity_get (@retail 0x1cbfd0): the root's matrix at a time, and
+its velocity over the frame ending then */
+void animation_state_halo2_animation_matrix_get(struct animation_state_halo2 const *state,
+	struct animation_in_graph_halo2 animation_id, real seconds, real_matrix4x3 *matrix);
+void animation_state_halo2_animation_velocity_get(struct animation_state_halo2 const *state,
+	struct animation_in_graph_halo2 animation_id, real seconds, real rate, real_vector3d *velocity);
 /* K s_animation_state::animation_lookup (@retail 0x1cc3f0) */
 boolean animation_state_halo2_animation_lookup(struct animation_state_halo2 *state, struct animation_names_halo2 *names,
 	struct animation_names_halo2 *found, long mode, long weapon_class, long weapon_type, long set, long lookup_flags,

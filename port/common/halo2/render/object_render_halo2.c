@@ -236,7 +236,19 @@ static boolean object_render_halo2_visible(
 	struct object_halo2_header const *header)
 {
 	struct visibility_halo2_result const *visibility = visibility_halo2_camera_result();
-	long cluster = header->cluster_index;
+	struct object_halo2 const *object = header->object ? xbox_pointer(header->object) : NULL;
+	long cluster;
+
+	/* (ours) an attached object, out of the clusters (a seated rider), is
+	seen where its root is: K draws the children with their parents */
+	while (object && object->parent_index != NONE)
+	{
+		header = object_halo2_header_get(object->parent_index);
+		object = header && header->object ? xbox_pointer(header->object) : NULL;
+	}
+	if (!header)
+		return FALSE;
+	cluster = header->cluster_index;
 
 	return cluster >= 0 && cluster < 512 && ((visibility->cluster_bits[cluster >> 5] >> (cluster & 31)) & 1);
 }

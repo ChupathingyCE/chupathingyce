@@ -148,6 +148,35 @@ enum
 	_prop_halo2_detection_faint,
 	_prop_halo2_detection_clear,
 	_prop_halo2_detection_high,
+	/* K e_perception_visibility: a blocked view */
+	_prop_halo2_perception_blocked = 4,
+	/* K e_search_mode, e_search_finish_reason (props.h) */
+	_prop_halo2_search_last_known_position = 0,
+	_prop_halo2_search_investigation_point,
+	_prop_halo2_search_finish_silently = 0,
+	_prop_halo2_search_timeout,
+	_prop_halo2_search_exhausted,
+	_prop_halo2_search_unreachable,
+	/* K e_prop_threat_level (actor_threat_assessment.h) */
+	_prop_halo2_threat_none = 0,
+	_prop_halo2_threat_dead,
+	_prop_halo2_threat_search_complete,
+	_prop_halo2_threat_position_checked,
+	_prop_halo2_threat_remembered,
+	_prop_halo2_threat_recently_seen,
+	_prop_halo2_threat_perceived,
+	_prop_halo2_threat_nearby,
+	_prop_halo2_threat_facing,
+	_prop_halo2_threat_off_axis_fire,
+	_prop_halo2_threat_aimed_fire,
+	_prop_halo2_threat_point_blank,
+	_prop_halo2_threat_recent_hit,
+	/* K's facing categories (prop_classify_facing) */
+	_prop_halo2_facing_directly = 0,
+	_prop_halo2_facing_closely,
+	_prop_halo2_facing_toward,
+	_prop_halo2_facing_sideways,
+	_prop_halo2_facing_away,
 
 	/* K actor_behavior.h: the behavior types this engine runs (the rest
 	wait, docs/halo2-engine.md) */
@@ -156,6 +185,15 @@ enum
 	_behavior_halo2_hold_position = 0x5,
 	_behavior_halo2_combat = 0xE,
 	_behavior_halo2_ranged_attack = 0xF,
+	_behavior_halo2_target_search = 0x22,
+	_behavior_halo2_track_target = 0x24,
+	_behavior_halo2_after_search = 0x27,
+	_behavior_halo2_cover_group = 0x2A,
+	_behavior_halo2_take_cover = 0x2B,
+	_behavior_halo2_cover_pressure = 0x30,
+	_behavior_halo2_cover_proximity = 0x33,
+	_behavior_halo2_cover_unreachable = 0x34,
+	_behavior_halo2_cover_outmatched = 0x35,
 	_behavior_halo2_default = 0x68, /* K _behavior_default */
 	/* s_slot::state */
 	_slot_halo2_running = 0,
@@ -248,6 +286,76 @@ HALO2_CHECK_OFFSET(struct actor_hold_position_state_halo2, preferred_position_fl
 HALO2_CHECK_OFFSET(struct actor_hold_position_state_halo2, ends_on_arrival, 0x6);
 HALO2_CHECK_OFFSET(struct actor_hold_position_state_halo2, reference, 0x8);
 HALO2_CHECK_SIZE(struct actor_hold_position_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
+
+/* K s_target_search_slot (actor_behavior.h), after the slot's header: the
+search group's timers */
+struct actor_target_search_state_halo2
+{
+	unsigned char unused_search_flag;
+	unsigned char unknown0d;
+	short duration_ticks;
+	short callout_delay_ticks; /* from the start, NONE without a sighting */
+	unsigned char unknown12[2];
+	long start_time;
+	long prop_ref_index;
+	unsigned char unknown1c[AI_HALO2_SLOT_LOCAL_BYTES - 0x10];
+};
+HALO2_CHECK_OFFSET(struct actor_target_search_state_halo2, start_time, 0x8);
+HALO2_CHECK_OFFSET(struct actor_target_search_state_halo2, prop_ref_index, 0xC);
+HALO2_CHECK_SIZE(struct actor_target_search_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
+
+/* K s_target_tracking_state (actor_behavior_track_target.cpp) */
+struct actor_track_target_state_halo2
+{
+	unsigned char is_finished;
+	unsigned char unused_tracking_flag;
+	unsigned char unused_before_tracking_value[6];
+	short unused_tracking_value;
+	short remaining_ticks;
+	short duration_ticks;
+	unsigned char unused_slot_tail[AI_HALO2_SLOT_LOCAL_BYTES - 0xE];
+};
+HALO2_CHECK_OFFSET(struct actor_track_target_state_halo2, remaining_ticks, 0xA);
+HALO2_CHECK_SIZE(struct actor_track_target_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
+
+/* K s_actor_cover_state (actor_behavior_take_cover.h): taking cover's
+state, which K's peek shares */
+struct actor_cover_state_halo2
+{
+	unsigned char is_initialized;
+	unsigned char needs_position;
+	short remaining_ticks;
+	unsigned char is_in_cover;
+	unsigned char unknown05;
+	unsigned char is_ready_to_leave;
+	unsigned char has_facing;
+	real_vector3d facing;
+	short dialogue_delay_ticks;
+	short exposure_grace_ticks;
+	unsigned char waits_indefinitely;
+	unsigned char has_pose;
+	unsigned char unknown1a[2];
+	struct path_node_position_halo2 point;
+	signed char pose_type; /* K e_cover_side */
+	unsigned char should_keep_pose;
+	unsigned char was_pose_accepted;
+	unsigned char has_requested_reload;
+	unsigned char unknown30[AI_HALO2_SLOT_LOCAL_BYTES - 0x30];
+};
+HALO2_CHECK_OFFSET(struct actor_cover_state_halo2, is_in_cover, 0x4);
+HALO2_CHECK_OFFSET(struct actor_cover_state_halo2, point, 0x1C);
+HALO2_CHECK_OFFSET(struct actor_cover_state_halo2, pose_type, 0x2C);
+HALO2_CHECK_SIZE(struct actor_cover_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
+
+/* K s_cover_group_slot (actor_behavior_cover_triggers.cpp) after the
+slot's header */
+struct actor_cover_group_state_halo2
+{
+	unsigned char has_entered_cover_group;
+	unsigned char is_ready_to_regroup;
+	unsigned char unknown02[AI_HALO2_SLOT_LOCAL_BYTES - 0x2];
+};
+HALO2_CHECK_SIZE(struct actor_cover_group_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
 
 /* K s_slot: one level of the actor's behavior stack */
 struct actor_slot_halo2
@@ -342,7 +450,7 @@ struct actor_halo2
 	unsigned char unknown052[2];
 	long character_index;
 	long first_prop_ref_index;
-	short tracked_prop_ref_indices[2 * AI_HALO2_TRACKED_PROP_LIMIT]; /* K's 0x20 bytes, cleared a short at a time */
+	long tracked_prop_ref_indices[AI_HALO2_TRACKED_PROP_LIMIT]; /* K's tracking slots (actor_select_tracked_props) */
 	long clump_index;
 	long next_clump_actor_index;
 	short activity_mode; /* _actor_halo2_activity_* */
@@ -356,7 +464,7 @@ struct actor_halo2
 	struct actor_joint_invitation_halo2 joint_invitations[AI_HALO2_JOINT_INVITATION_COUNT];
 	struct actor_behavior_request_halo2 behavior_requests[AI_HALO2_SLOT_REQUEST_COUNT];
 	long times[AI_HALO2_CHILD_TIMER_COUNT];
-	unsigned char searching_flag;
+	unsigned char searching_flag; /* K is_searching */
 	unsigned char can_share_sightings;
 	unsigned char is_retreat_blocked;
 	unsigned char is_close_approach_enabled;
@@ -882,13 +990,108 @@ struct ai_observation_halo2
 	unsigned char is_path_location_valid;
 	unsigned char unknown59[3];
 	short depleted_body_ticks;
-	unsigned char flags[0xC]; /* depleted body through submerged (K 0x5e-0x6a) */
+	unsigned char has_depleted_body;
+	unsigned char has_just_died;
+	unsigned char is_below_combat_stance;
+	unsigned char is_engaged_in_combat;
+	unsigned char has_combat_behavior;
+	unsigned char has_fired_recently;
+	unsigned char is_flying;
+	unsigned char is_vehicle_gunner;
+	unsigned char drives_collision_hazard;
+	unsigned char has_target_priority_bonus;
+	unsigned char has_perception_update;
+	unsigned char is_submerged;
 	unsigned char unknown6a[2];
 };
 HALO2_CHECK_OFFSET(struct ai_observation_halo2, location, 0x28);
 HALO2_CHECK_OFFSET(struct ai_observation_halo2, sight_point, 0x30);
 HALO2_CHECK_OFFSET(struct ai_observation_halo2, path_position, 0x48);
+HALO2_CHECK_OFFSET(struct ai_observation_halo2, has_depleted_body, 0x5E);
+HALO2_CHECK_OFFSET(struct ai_observation_halo2, has_fired_recently, 0x63);
 HALO2_CHECK_SIZE(struct ai_observation_halo2, 0x6C);
+
+/* K s_prop_tracking_view (props.h): what one actor keeps of a prop it
+tracks, its sightings, memory and search */
+struct ai_prop_view_halo2
+{
+	short threat_level; /* K e_prop_threat_level, _prop_halo2_threat_* */
+	short auditory_detection_level;
+	short event_detection_level;
+	short visibility;
+	short visible_ticks;
+	unsigned char unknown0a[2];
+	long last_detection_time;
+	long last_seen_time;
+	long first_seen_time;
+	struct path_node_position_halo2 last_seen_position;
+	short attacker_age_ticks;
+	unsigned char is_recent_attacker;
+	unsigned char unknown2b;
+	real_vector3d direction_to_object;
+	signed char distance_category;
+	signed char facing_category;
+	signed char speed_category;
+	unsigned char approach_category;
+	real target_score;
+	real interest;
+	unsigned char unknown44[8];
+	unsigned char has_search_failed;
+	unsigned char unknown4d[3];
+	long unreachable_time;
+	real enemy_attention;
+	real weighted_damage_from_prop;
+	real unused_tracking_value;
+	real strength_advantage;
+	unsigned char is_approaching;
+	unsigned char unknown65;
+	short approach_ticks;
+	unsigned char is_joint_search_complete;
+	unsigned char is_search_complete;
+	unsigned char unknown6a[2];
+	unsigned char needs_search_restart;
+	unsigned char needs_joint_search_restart;
+	unsigned char unknown6e[2];
+	short search_mode; /* _prop_halo2_search_* */
+	short investigation_cluster_index;
+	long investigation_sector_index;
+	struct path_node_position_halo2 investigation_destination;
+	unsigned char is_last_position_checked;
+	unsigned char unknown89;
+	short last_position_detection;
+	short last_position_visibility;
+	short memory_remaining_ticks;
+	short position_check_ticks;
+	unsigned char unknown92[2];
+	real_vector3d search_direction;
+	short lost_sight_grace_ticks;
+	unsigned char has_remembered_position;
+	unsigned char unknowna3;
+	real_point3d remembered_position;
+	long contact_lost_time;
+};
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, last_seen_position, 0x18);
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, attacker_age_ticks, 0x28);
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, direction_to_object, 0x2C);
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, target_score, 0x3C);
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, enemy_attention, 0x54);
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, investigation_cluster_index, 0x72);
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, investigation_destination, 0x78);
+HALO2_CHECK_OFFSET(struct ai_prop_view_halo2, search_direction, 0x94);
+HALO2_CHECK_SIZE(struct ai_prop_view_halo2, 0xB4);
+
+/* K s_prop_tracking: one of the 100 tracking records, an actor's own
+observation of a prop and its view */
+struct ai_prop_tracking_halo2
+{
+	short salt;
+	unsigned char unknown02[2];
+	struct ai_observation_halo2 observation;
+	struct ai_prop_view_halo2 view;
+};
+HALO2_CHECK_OFFSET(struct ai_prop_tracking_halo2, observation, 0x4);
+HALO2_CHECK_OFFSET(struct ai_prop_tracking_halo2, view, 0x70);
+HALO2_CHECK_SIZE(struct ai_prop_tracking_halo2, AI_HALO2_TRACKING_SIZE);
 
 /* K s_ai_prop: an observation shared by a clump (ours until the clumps
 come: an actor's own) */
@@ -1053,9 +1256,34 @@ struct ai_halo2_statistics
 	long path_routes; /* routes finalized, and their steps */
 	long path_route_steps;
 	long path_routes_incomplete;
+	long cover_edge_checks; /* candidates marked for cover traced toward the target */
+	long cover_edges_found; /* candidates with a usable cover corner (K firing_position_score_cover_edges) */
+	long cover_triggers[4]; /* the combat triggers that sent an actor to cover: pressure, outmatched, unreachable, proximity */
+	long cover_groups_started;
+	long takes_cover_started;
+	long cover_searches; /* K actor_find_and_enter_cover */
+	long cover_positions_claimed;
+	long cover_reached; /* is_in_cover set on arrival */
+	long cover_left; /* ready to leave: the time out and the shields back */
+	long cover_exposed; /* a new position sought from cover (K actor_cover_is_exposed) */
+	long cover_moves_refused; /* K actor_behavior_cover_move said no: no position found or none claimed */
+	long routes_replanned; /* incomplete routes planned again (K actor_update_path_following) */
+	long routes_end_before_replan; /* incomplete routes whose last step came first (K actor_path_advance) */
+	long routes_replanned_arrived; /* a replanned way's end: arrival, a new goal, its actor gone, or still going */
+	long routes_replanned_new_goal;
+	long routes_replanned_actor_gone;
+	long routes_pending_new_goal; /* an incomplete route given up before its replan */
+	long routes_pending_actor_gone;
+	long routes_open;
 	long ranged_attacks_started; /* the combat's children started (K's chooser) */
 	long hold_positions_started;
 	long combat_children_ended; /* a running child's evaluate gave NONE */
+	long trackings_allocated; /* K prop_tracking_allocate, and the props remembered (K actor_remember_prop) */
+	long props_remembered;
+	long target_searches_started; /* K's search group, its tracking child, and the searches finished */
+	long track_targets_started;
+	long searches_finished;
+	long after_searches_started;
 };
 
 /* ---------- prototypes/AI_HALO2.C */
@@ -1092,6 +1320,13 @@ struct character_general_halo2 *character_halo2_general_settings(long character_
 /* the statistics, and the AI's state in the log ("halo2 ai:" lines) */
 struct ai_halo2_statistics *ai_halo2_statistics(void);
 void ai_halo2_log_state(void (*log_line)(char const *format, ...));
+
+/* ---------- prototypes/AI_VEHICLE_EVENTS_HALO2.C */
+
+/* K ai_player_vehicle_exited (@retail 0x1bbcc0) and ai_actor_vehicle_exited
+(@retail 0x1bba70) */
+void ai_halo2_player_vehicle_exited(long player_index, long vehicle_index, long seat_index);
+void ai_halo2_actor_vehicle_exited(long actor_index, long vehicle_index, long seat_index);
 
 /* ---------- prototypes/AI_SQUADS_HALO2.C */
 
@@ -1169,6 +1404,55 @@ where a unit would aim from standing at reference (mode 1: standing, 2:
 crouching, K aim_origin_modes.h); other objects give their bounds center */
 void ai_firing_positions_halo2_actor_predict_aim_origin(long object_index, short mode, real_point3d const *reference,
 	real_point3d *position);
+
+/* K squad_has_nearby_firing_position (firing_position_search.cpp @retail
+0x2601f0): a squad position strictly inside the radius of the point (a
+positive path distance also needs a shorter route from it) */
+/* K actor_find_and_enter_cover (actor_behavior_take_cover.cpp @retail
+0x1acb50) with K actor_move_to_cover_position (@retail 0x1ac9e0) */
+boolean ai_firing_positions_halo2_find_cover(long actor_index, struct actor_cover_state_halo2 *state);
+/* K firing_position_is_suitable (firing_position_search.cpp @retail
+0x2613d0) for the claimed position with the cover request, as K
+actor_behavior_cover_move asks on the way */
+boolean ai_firing_positions_halo2_claimed_cover_is_suitable(long actor_index);
+boolean ai_firing_positions_halo2_squad_has_nearby(long actor_index, struct path_node_position_halo2 const *point,
+	long sector_index, real radius, real path_distance);
+
+/* ---------- prototypes/AI_PROPS_HALO2.C */
+
+/* the tracking records (K tracking_get), a prop's view and its actor's own
+observation (NULL when it isn't tracked) */
+struct ai_prop_tracking_halo2 *ai_props_halo2_tracking_get(long tracking_index);
+struct ai_prop_view_halo2 *ai_props_halo2_view(long prop_ref_index);
+struct ai_observation_halo2 *ai_props_halo2_tracked_observation(long prop_ref_index);
+/* K prop_search_reset (@retail 0x25c4e0), prop_tracking_allocate
+(@retail 0x25c570), prop_tracking_release (@retail 0x25c780),
+actor_forget_prop (@retail 0x25c820), actor_remember_prop (@retail
+0x25c860), prop_ref_can_be_remembered (@retail 0x25da40) and
+prop_search_finish (@retail 0x25d420), actor_props.cpp */
+void ai_props_halo2_search_reset(long prop_ref_index);
+long ai_props_halo2_tracking_allocate(long actor_index, long prop_ref_index, short priority);
+void ai_props_halo2_tracking_release(long actor_index, long prop_ref_index);
+void ai_props_halo2_forget(long prop_ref_index, long actor_index);
+void ai_props_halo2_remember(long prop_ref_index);
+boolean ai_props_halo2_can_be_remembered(struct ai_prop_reference_halo2 const *prop_ref);
+void ai_props_halo2_search_finish(long prop_ref_index, short reason, long actor_index);
+/* K actor_notice_prop (@retail 0x25c230) */
+void ai_props_halo2_notice(long actor_index, long prop_ref_index, short priority, real_point3d const *origin);
+/* K prop_classify_facing (@retail 0x264260) */
+short ai_props_halo2_classify_facing(real_vector3d const *direction, real_vector3d const *facing, real distance);
+/* K prop_ref_update_tracking (@retail 0x264330), from the actor's eye */
+void ai_props_halo2_update_tracking(long actor_index, long prop_ref_index, real_point3d const *origin, boolean force);
+/* K prop_ref_update_awareness (@retail 0x264b50): the view's sightings */
+void ai_props_halo2_record_awareness(long prop_ref_index);
+/* K prop_ref_tick_timers (@retail 0x263670) */
+void ai_props_halo2_tick_timers(long prop_ref_index);
+/* K actor_refresh_sight_and_memory (@retail 0x262ba0): each prop's memory */
+void ai_props_halo2_refresh_memory(long actor_index, real_point3d const *origin);
+/* K prop_update_threat_level (@retail 0x267180) and
+actor_get_target_threat_level (@retail 0x2684f0) */
+short ai_props_halo2_update_threat_level(long prop_ref_index);
+short ai_props_halo2_target_threat_level(struct actor_halo2 const *actor);
 
 /* ---------- the path search's types (K path.h) */
 
@@ -1291,6 +1575,18 @@ boolean ai_path_halo2_node_vector(short binding_index, real_vector3d const *in, 
 sector and no exclusions: whether the way is blocked, and how far it got */
 boolean ai_path_halo2_trace_along_sectors(long sector_index, real_point3d const *origin, real_vector3d const *direction,
 	real distance, real *distance_out);
+/* the same, with the sector where the trace ended (K s_path_trace_result
+sector_index) */
+boolean ai_path_halo2_trace_to_sector(long sector_index, real_point3d const *origin, real_vector3d const *direction,
+	real distance, real *distance_out, long *sector_out);
+/* the cover edge behind a firing position: K firing_position_score_cover_edges'
+trace (@retail 0x25e430) and K firing_position_find_cover_corner
+(@retail 0x29d7b0). The position, point and normal are in the binding's
+coordinates, the direction in the world's; the side is K e_cover_side */
+boolean ai_path_halo2_find_cover_corner(long sector_index, short binding_index, real_point3d const *position,
+	real_vector3d const *direction, real_point3d *point, real_vector3d *normal, short *side);
+/* K path_find_root_ground_point (ai_path_locations.cpp @retail 0x26bfa0) */
+void ai_path_halo2_find_root_ground_point(long object_index, long *sector_out, struct path_node_position_halo2 *location);
 void ai_path_halo2_rebuild_node_bindings(void);
 long ai_path_halo2_binding_count(void);
 
@@ -1320,6 +1616,16 @@ actor_is_following_path (@retail 0x1f8660),
 actor_get_remaining_path_length (@retail 0x1f8940), actor_get_arrival_radius
 (actor_lifecycle.cpp) */
 boolean ai_movement_halo2_hold_position(long actor_index);
+/* (ours) the routes' log: a route finalized, complete or not; an actor gone;
+the ways still open at the end */
+void ai_movement_halo2_note_route(long actor_index, boolean complete);
+void ai_movement_halo2_forget_routes(long actor_index);
+void ai_movement_halo2_count_open_routes(void);
+/* K actor_set_point_goal (actor_movement_goals.cpp @retail 0x1f4460) and
+actor_set_prop_goal (@retail 0x1f4810) */
+boolean ai_movement_halo2_set_point_goal(long actor_index, struct path_node_position_halo2 const *point, long sector_index,
+	long target_object_index, boolean can_pass_through);
+boolean ai_movement_halo2_set_prop_goal(long actor_index, long prop_ref_index, real goal_radius, boolean can_pass_through);
 void ai_movement_halo2_reset_goal(long actor_index);
 boolean ai_movement_halo2_is_following_path(long actor_index);
 real ai_movement_halo2_remaining_path_length(long actor_index);
@@ -1339,6 +1645,10 @@ struct character_weapon_halo2 *ai_actors_halo2_weapon_settings(struct actor_halo
 /* K prop_observation_update_from_object (actor_props.cpp @retail 0x25ccd0),
 the parts that exist, for the prop of a reference */
 struct ai_observation_halo2 *ai_actors_halo2_observe(long prop_ref_index);
+/* K prop_observation_update_from_object's parts (the event: whether it just fired) */
+void ai_actors_halo2_sample_object(long object_index, struct ai_observation_halo2 *state, short event_type);
+/* a unit alive (not dead, not gone) */
+boolean ai_actors_halo2_unit_is_alive(long unit_index);
 
 
 /* K actor_update_all (@retail 0x1e2f50) */

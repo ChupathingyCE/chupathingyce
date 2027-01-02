@@ -147,6 +147,14 @@ struct unit_animation_control_halo2 *unit_animation_halo2_control(long unit_inde
 
 /* K unit_animation_reset (unit_animation_control.cpp @retail 0x10f260) */
 void unit_animation_halo2_reset(long unit_index);
+/* K unit_animation_is_seat_entry (@retail 0xc7070), the entries' names in
+K's table order (UNIT_ANIMATION_HALO2_SEAT_ENTRY_COUNT), and K
+unit_animation_get_start_matrix (@retail 0x10f9b0) */
+enum { UNIT_ANIMATION_HALO2_SEAT_ENTRY_COUNT = 5 };
+boolean unit_animation_halo2_is_seat_entry(long unit_index);
+long unit_animation_halo2_seat_entry_name(long index);
+boolean unit_animation_halo2_get_start_matrix(long unit_index, long mode, long set, long lookup_flags,
+	real_matrix4x3 *matrix, boolean use_default_weapon_class);
 /* K unit_animation_get_current_names (unit_animation_layers.cpp @retail 0x10f630) */
 boolean unit_animation_halo2_get_current_names(long unit_index, long *mode, long *set);
 /* K unit_animation_mode_from_stance (@retail 0x10eef0): the mode the

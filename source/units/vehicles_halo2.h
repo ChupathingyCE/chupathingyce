@@ -118,6 +118,18 @@ struct vehicle_halo2
 	short acceleration_overlays[3][VEHICLE_HALO2_OVERLAY_INDICES];
 };
 
+/* K s_object_child_iterator (unit_accessors.h): the walk over a unit's
+riders */
+struct unit_halo2_rider_iterator
+{
+	long root;
+	long current; /* the root, or the variant child whose children are walked */
+	long next; /* the next sibling to test, or NONE */
+	long parent_index;
+	long child_index;
+	short parent_seat_index; /* NONE for a unit attached outside a seat */
+};
+
 /* ---------- prototypes/VEHICLES_HALO2.C */
 
 /* the vehicle of a vehicle object, or NULL */
@@ -141,6 +153,12 @@ void vehicle_halo2_update_driver_and_gunner(long vehicle_index);
 /* K player_interaction_consider_vehicle and the seat's entry: TRUE once the
 player's unit is seated */
 boolean vehicle_halo2_player_enter(long player_index);
+/* K unit_rider_iterator_begin (@retail 0xd0620) and unit_rider_iterator_next
+(@retail 0xd0690) */
+void unit_halo2_rider_iterator_begin(struct unit_halo2_rider_iterator *iterator, long object_index);
+boolean unit_halo2_rider_iterator_next(struct unit_halo2_rider_iterator *iterator);
+/* K vehicle_is_overturned (@retail 0xf5dc0) */
+boolean vehicle_halo2_is_overturned(long object_index);
 /* (ours, the headless seat test: HALO_H2_ENGINE_SEAT_TEST) */
 void vehicle_halo2_seat_test_update(void (*print)(char const *format, ...));
 /* (ours, for the headless log) the seated units */
