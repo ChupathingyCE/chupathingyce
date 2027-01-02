@@ -210,6 +210,7 @@ static void object_render_halo2_trace(
 	long node_count,
 	long level,
 	long drawn,
+	real distance,
 	real_matrix4x3 const *root)
 {
 	static long frame = -1;
@@ -222,33 +223,61 @@ static void object_render_halo2_trace(
 	if ((object_index & 0xFFFF) <= last_index)
 		frame++;
 	last_index = object_index & 0xFFFF;
-	fprintf(file, "%ld object %08lx type %d cluster %d at %.3f %.3f %.3f %s nodes %ld level %ld parts %ld root %.3f %.3f %.3f %s\n",
+	fprintf(file, "%ld object %08lx type %d cluster %d at %.3f %.3f %.3f %s nodes %ld level %ld distance %.3f parts %ld root %.3f %.3f %.3f %s\n",
 		frame, (unsigned long)object_index, header->type, header->cluster_index, object ? object->position.x : 0.0f,
-		object ? object->position.y : 0.0f, object ? object->position.z : 0.0f, state, node_count, level, drawn,
+		object ? object->position.y : 0.0f, object ? object->position.z : 0.0f, state, node_count, level, distance, drawn,
 		root ? root->position.x : 0.0f, root ? root->position.y : 0.0f, root ? root->position.z : 0.0f,
 		object ? tag_get_name(object->definition_index) : "-");
 	fflush(file);
 }
 
-/* K visibility_gather_objects_and_lights: an object in a found cluster
-(ours: by its own cluster) */
+/* the unit whose first-person models the view draws (K
+g_first_person_render_models.object_index); ours: NONE, no first-person
+view is drawn yet */
+static long object_render_halo2_first_person_unit(
+	void)
+{
+	return NONE;
+}
+
+/* K visibility_submit_object (visible_object_submit.cpp @retail 0x133790)
+and submit_object_with_children (@retail 0x133ab0): only a root object is
+gathered from the clusters; its attachments (a seated rider, a held
+weapon) are drawn with it. The root of an object, or NONE if a parent
+along the way draws its first-person models (K: those batches skip their
+attachments) or is missing */
+static long object_render_halo2_root(
+	long object_index,
+	struct object_halo2_header const **root_header)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	struct object_halo2 const *object = header && header->object ? xbox_pointer(header->object) : NULL;
+	long root = object_index;
+
+	*root_header = NULL;
+	while (object && object->parent_index != NONE)
+	{
+		root = object->parent_index;
+		/* (ours: no first-person models are drawn yet, so no view's unit
+		is K's g_first_person_render_models.object_index) */
+		if (root == object_render_halo2_first_person_unit())
+			return NONE;
+		header = object_halo2_header_get(root);
+		object = header && header->object ? xbox_pointer(header->object) : NULL;
+	}
+	if (!object)
+		return NONE;
+	*root_header = header;
+	return root;
+}
+
+/* K visibility_gather_objects_and_lights: a root object in a found
+cluster (ours: by its own cluster; an attachment by its root's) */
 static boolean object_render_halo2_visible(
 	struct object_halo2_header const *header)
 {
 	struct visibility_halo2_result const *visibility = visibility_halo2_camera_result();
-	struct object_halo2 const *object = header->object ? xbox_pointer(header->object) : NULL;
-	long cluster;
-
-	/* (ours) an attached object, out of the clusters (a seated rider), is
-	seen where its root is: K draws the children with their parents */
-	while (object && object->parent_index != NONE)
-	{
-		header = object_halo2_header_get(object->parent_index);
-		object = header && header->object ? xbox_pointer(header->object) : NULL;
-	}
-	if (!header)
-		return FALSE;
-	cluster = header->cluster_index;
+	long cluster = header ? header->cluster_index : NONE;
 
 	return cluster >= 0 && cluster < 512 && ((visibility->cluster_bits[cluster >> 5] >> (cluster & 31)) & 1);
 }
@@ -284,17 +313,24 @@ void object_render_halo2_draw(
 		long node_count;
 		long level;
 		long drawn;
+		real distance;
 		signed char const *permutations;
 		long permutation_count;
 
-		if (!object || !object_render_halo2_visible(header) ||
+		struct object_halo2_header const *root_header = NULL;
+		struct object_halo2 const *root;
+
+		if (object && object_render_halo2_root(iterator.datum_index, &root_header) == NONE)
+			root_header = NULL;
+		root = root_header ? xbox_pointer(root_header->object) : NULL;
+		if (!object || !object_render_halo2_visible(root_header) ||
 			!(definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index)) ||
 			definition->model.index == NONE ||
 			!(model = tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index)) || model->render_model_index == NONE)
 		{
 			if (counted)
 				object_render_halo2_trace(iterator.datum_index, header, object,
-					!object ? "no-object" : !object_render_halo2_visible(header) ? "cluster-hidden" : "no-model", 0, 0, 0, NULL);
+					!object ? "no-object" : !object_render_halo2_visible(root_header) ? "cluster-hidden" : "no-model", 0, 0, 0, 0.0f, NULL);
 			continue;
 		}
 		matrix4x3_from_point_and_vectors(&world, &object->position, &object->forward, &object->up);
@@ -303,15 +339,19 @@ void object_render_halo2_draw(
 		if ((node_count = render_model_halo2_object_nodes(iterator.datum_index, model->render_model_index, &world, nodes)) <= 0)
 		{
 			if (counted)
-				object_render_halo2_trace(iterator.datum_index, header, object, "no-nodes", node_count, 0, 0, NULL);
+				object_render_halo2_trace(iterator.datum_index, header, object, "no-nodes", node_count, 0, 0, 0.0f, NULL);
 			continue;
 		}
 		/* K object_render_batch_setup: the distance scaled by the view's
-		field of view ratio (1 for the default view), up to level 4 */
-		offset.i = object->position.x - camera_position[0];
-		offset.j = object->position.y - camera_position[1];
-		offset.k = object->position.z - camera_position[2];
-		level = object_render_halo2_detail_level((real)sqrt(offset.i * offset.i + offset.j * offset.j + offset.k * offset.k),
+		field of view ratio (1 for the default view), up to level 4; K
+		submit_object_with_children: an attachment's is its root's (a child
+		copies its parent's request). (Ours: the object's place; K takes
+		its bounds' center, which the objects don't set yet) */
+		offset.i = root->position.x - camera_position[0];
+		offset.j = root->position.y - camera_position[1];
+		offset.k = root->position.z - camera_position[2];
+		distance = (real)sqrt(offset.i * offset.i + offset.j * offset.j + offset.k * offset.k);
+		level = object_render_halo2_detail_level(distance,
 			(struct object_render_halo2_distances const *)((unsigned char const *)model + OBJECT_RENDER_HALO2_MODEL_DISTANCES_OFFSET));
 		if (level > OBJECT_RENDER_HALO2_DETAIL_LEVEL_LIMIT)
 			level = OBJECT_RENDER_HALO2_DETAIL_LEVEL_LIMIT;
@@ -330,7 +370,7 @@ void object_render_halo2_draw(
 			permutations, permutation_count);
 		if (counted)
 		{
-			object_render_halo2_trace(iterator.datum_index, header, object, "drawn", node_count, level, drawn, &nodes[0]);
+			object_render_halo2_trace(iterator.datum_index, header, object, "drawn", node_count, level, drawn, distance, &nodes[0]);
 			statistics->objects++;
 			if (drawn > 0)
 				statistics->objects_drawn++;

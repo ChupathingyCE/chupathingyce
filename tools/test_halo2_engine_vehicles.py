@@ -347,3 +347,35 @@ def test_player_gets_in_drives_and_gets_out(tmp_path):
     assert 0.5 < side < 4.0, side
     assert vehicles(outputs[1]) == vehicles(outputs[0])
     assert PHYSICS.search(outputs[0]).group(1) == PHYSICS.search(outputs[1]).group(1)
+
+
+def test_seated_rider_drawn_with_its_vehicle(tmp_path):
+    """A rider seated in the Warthog is drawn with it, its detail level
+    picked by the vehicle's distance (K submit_object_with_children @retail 0x133ab0: only a
+    root object is gathered from the clusters; an attachment copies its
+    parent's request, its distance among it; object_render_halo2.c). The
+    frame at tick 150 looks at the seated player from 4 units away
+    (HALO_H2_ENGINE_OBJECT_TRACE)."""
+    seat_test = {"HALO_H2_ENGINE_SEAT_TEST": "warthog"}
+    placed = SEAT_TEST.search(run(tmp_path / "place", "coagulation", 100, seat_test))
+    assert placed
+    unit, vehicle, seat, yaw, vehicle_yaw = placed.groups()
+    at = [float(v) for v in re.search(r"seat (\d+) at (\S+) (\S+) (\S+),", placed.group(0)).groups()[1:]]
+    camera = tmp_path / "camera.txt"
+    camera.write_text("%f %f %f\n1 0 0\n0 0 1\n1.22173\n" % (at[0] + 3.0, at[1] + 3.0, at[2] + 1.5))
+    trace = tmp_path / "objects.txt"
+    extra = dict(seat_test, HALO_H2_ENGINE_INPUT=f"110 {yaw} 0 0 0 0 0 0;40 {yaw} 0 0 0 0 0 2",
+                 HALO_H2_ENGINE_FRAME_TICKS="150:ride", HALO_H2_ENGINE_FRAME_TICKS_FROM="149",
+                 HALO_H2_ENGINE_CAMERA=str(camera), HALO_H2_ENGINE_CAMERA_LOOK_AT="0",
+                 HALO_H2_ENGINE_OBJECT_TRACE=str(trace))
+    output = run(tmp_path / "ride", "coagulation", 151, extra)
+    seats = [match.groups() for match in SEAT.finditer(output)]
+    assert seats and seats[0][:2] == (unit, vehicle), output[-2000:]
+    lines = [line.split() for line in trace.read_text().splitlines()]
+    last = max(int(words[0]) for words in lines)
+    rows = {words[2]: words for words in lines if int(words[0]) == last}
+    assert unit in rows and vehicle in rows, sorted(rows)
+    assert rows[vehicle][11] == "drawn" and rows[unit][11] == "drawn", (rows[vehicle], rows[unit])
+    # (the distance its detail level is picked by: "level L distance D";
+    # the level itself is by each model's own distances)
+    assert rows[unit][17] == rows[vehicle][17], (rows[vehicle], rows[unit])
