@@ -382,6 +382,14 @@ void game_engine_halo2_log_score_changes(long tick, void (*print)(char const *fo
 /* K game_engine_build_score_display (@retail 0x15f3a0): the player's score
 bars, TRUE if the HUD can draw them */
 boolean game_engine_halo2_build_score_display(long player_index, struct game_engine_halo2_score_display *display);
+/* K game_engine_is_assault_bomb (@retail 0x162b10) and
+assault_bomb_get_arming_progress (@retail 0x162b70), in
+game_engine_ctf_halo2.c */
+boolean game_engine_halo2_is_assault_bomb(long object_index);
+real game_engine_halo2_assault_bomb_arming_progress(long object_index);
+/* the score display's Territories bars and charge (game_engine_territories_halo2.c) */
+void game_engine_halo2_territories_score_zones(struct game_engine_halo2_score_display *display);
+boolean game_engine_halo2_territories_player_charge(long player_index, real *fraction);
 /* K game_engine_score_to_text (@retail 0x159130) and
 game_engine_format_time (game_engine_round_clock.cpp @retail 0x161be0);
 capacity counts wide characters */

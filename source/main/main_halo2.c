@@ -44,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_variants_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "game/game_engine_halo2.h"
+#include "game/game_engine_halo2_types.h"
 #include "game/game_variants_halo2.h"
 #include "../../port/common/halo2/net/network_halo2.h" /* port: Halo 2's System Link session */
 #include "../../port/common/halo2/net/network_lobby_halo2.h" /* port: the lobby's names */
@@ -1223,6 +1224,9 @@ static void main_halo2_marker_log_tick(
 	game_engine_halo2_render_world_for_player();
 	main_halo2_log("halo2 hud markers: tick %ld, %ld markers", tick, hud_markers_halo2_frame_count());
 	main_halo2_marker_log_current_tick = NONE;
+	/* and the score bars the HUD draws with them */
+	if (game_engine_halo2_local_user_player(hud_markers_halo2_local_user()) != NONE)
+		game_engine_halo2_describe_score_display(game_engine_halo2_local_user_player(hud_markers_halo2_local_user()), main_halo2_log);
 }
 
 /* (ours, debug) frames drawn while the game ticks:

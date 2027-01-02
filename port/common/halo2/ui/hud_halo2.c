@@ -37,7 +37,7 @@ animated colors fill the meters and flash them), in a 480-high screen
 scaled to the view, inside K's safe area.
 
 Not yet (README.md): the widget transforms, overlays, the motion tracker's
-blips, the score layout and the rival's and zones' colors, the shield's
+blips, the appearance's palette for the player's and rival's colors, the shield's
 drain fade, the HUD's fade, the text widgets' shaders (they draw in the
 quad material), and the weapon's rounds (the native weapon has no magazine
 state yet: the numbers are the definition's starting rounds).
@@ -268,6 +268,9 @@ struct hud_status_halo2
 	unsigned short rival_text[GAME_ENGINE_HALO2_HUD_SCORE_TEXT_CAPACITY];
 	unsigned short timer_text[GAME_ENGINE_HALO2_HUD_SCORE_TEXT_CAPACITY];
 	unsigned short variant_name[GAME_ENGINE_HALO2_HUD_VARIANT_NAME_CAPACITY];
+	long zone_count;
+	unsigned long zone_colors[GAME_ENGINE_HALO2_HUD_ZONE_CAPACITY];
+	real zone_progress[GAME_ENGINE_HALO2_HUD_ZONE_CAPACITY];
 };
 
 /* ---------- globals */
@@ -356,6 +359,9 @@ static void hud_halo2_status_build_score(
 	status->has_rival = display.rival;
 	status->show_charge = display.charge;
 	status->charge_fraction = display.charge_fraction;
+	status->zone_count = display.zone_count;
+	memcpy(status->zone_colors, display.zone_colors, sizeof(status->zone_colors));
+	memcpy(status->zone_progress, display.zone_progress, sizeof(status->zone_progress));
 	memcpy(status->variant_name, display.name, sizeof(status->variant_name));
 	status->color = display.color;
 	status->player_index = display.player_index;
@@ -1131,9 +1137,33 @@ static void hud_halo2_draw_bitmap_widget(
 		break;
 	}
 	case _hud_color_halo2_zones:
-		/* (ours) no zones without the game's score display */
+	{
+		/* K: a row of the image centered on it, a territory each, each in
+		its bar's color (black second) with its progress as input 0 */
+		long zone;
+
 		skip_standard_draw = TRUE;
+		if (status->zone_count <= 0)
+			break;
+		coordinates[0][0] = coordinates[3][0] = bounds[0] * texture_width;
+		coordinates[1][0] = coordinates[2][0] = bounds[1] * texture_width;
+		coordinates[0][1] = coordinates[1][1] = bounds[2] * texture_height;
+		coordinates[2][1] = coordinates[3][1] = bounds[3] * texture_height;
+		memcpy(drawn, corners, sizeof(drawn));
+		for (i = 0; i < 4; i++)
+			drawn[i][0] -= (real)(status->zone_count - 1) * ((real)(width + 1) * 0.5f);
+		context->secondary_bitmap_color[0] = context->secondary_bitmap_color[1] = context->secondary_bitmap_color[2] = 0.0f;
+		for (zone = 0; zone < status->zone_count; zone++)
+		{
+			hud_halo2_unpack_color(status->zone_colors[zone], context->primary_bitmap_color);
+			hud_halo2_globals.widget_inputs[0] = status->zone_progress[zone];
+			hud_halo2_draw_widget_quad(widget, (real const (*)[2])drawn, (real const (*)[2])coordinates, bitmap_index,
+				texture);
+			for (i = 0; i < 4; i++)
+				drawn[i][0] += (real)(width + 1);
+		}
 		break;
+	}
 	default:
 		break;
 	}

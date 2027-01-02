@@ -4242,10 +4242,32 @@ boolean game_engine_halo2_build_score_display(
 		if (display->limit < 1)
 			display->limit = 1;
 	}
-	/* (not yet) K's Territories zone bars and the charge bar (the Assault
-	bomb's charge, a territory's progress): neither game type is in the
-	table yet, so both stay clear */
+	/* K: Territories' bars, a territory with a marker each */
 	display->zone_count = 0;
+	if (globals->engine_index == GAME_ENGINE_HALO2_TYPE_TERRITORIES)
+		game_engine_halo2_territories_score_zones(display);
+	/* K: the charge bar, the bomb in hand's arming or the territory's
+	progress; (ours) K fills it also when the display can't be drawn */
+	if (player->unit_index != NONE)
+	{
+		long weapon = unit_halo2_current_weapon(player->unit_index);
+
+		if (game_engine_halo2_is_assault_bomb(weapon))
+		{
+			real charge = game_engine_halo2_assault_bomb_arming_progress(weapon);
+
+			if (charge > 0.0f)
+			{
+				display->charge = TRUE;
+				display->charge_fraction = charge;
+			}
+		}
+		else if (globals->engine_index == GAME_ENGINE_HALO2_TYPE_TERRITORIES &&
+			game_engine_halo2_territories_player_charge(player_index, &display->charge_fraction))
+		{
+			display->charge = TRUE;
+		}
+	}
 	return TRUE;
 }
 
@@ -4271,11 +4293,20 @@ void game_engine_halo2_describe_score_display(
 		timer_text[i] = (char)display.timer_text[i];
 	}
 	score_text[i - 1] = rival_text[i - 1] = timer_text[i - 1] = 0;
-	print("halo2 game engine: score display: player %ld: %s, score \"%s\" of %ld, %s, rival %s \"%s\", timer %s \"%s\", "
-		"color %.3f %.3f %.3f",
-		player_index & 0xFFFF, display.teams ? "teams" : "free for all", score_text, display.limit,
-		display.leading ? "leading" : "not leading", display.rival ? "yes" : "no", rival_text,
-		display.timer ? "yes" : "no", timer_text, display.color.red, display.color.green, display.color.blue);
+	{
+		char zones[GAME_ENGINE_HALO2_HUD_ZONE_CAPACITY * 24] = "";
+		long used = 0;
+
+		for (i = 0; i < display.zone_count && used < (long)sizeof(zones) - 1; i++)
+			used += snprintf(zones + used, sizeof(zones) - (size_t)used, " %06lx:%.3f", display.zone_colors[i] & 0xFFFFFF,
+				display.zone_progress[i]);
+		print("halo2 game engine: score display: player %ld: %s, score \"%s\" of %ld, %s, rival %s \"%s\", timer %s \"%s\", "
+			"color %.3f %.3f %.3f, charge %s %.3f, zones %ld%s",
+			player_index & 0xFFFF, display.teams ? "teams" : "free for all", score_text, display.limit,
+			display.leading ? "leading" : "not leading", display.rival ? "yes" : "no", rival_text,
+			display.timer ? "yes" : "no", timer_text, display.color.red, display.color.green, display.color.blue,
+			display.charge ? "yes" : "no", display.charge_fraction, display.zone_count, zones);
+	}
 }
 
 #endif

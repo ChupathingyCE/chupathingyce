@@ -23,6 +23,8 @@ FRAME = re.compile(r"halo2 hud markers: tick (\d+)\n(.*?)halo2 hud markers: tick
 MARKER = re.compile(r"halo2 hud marker: at (\S+) (\S+) (\S+), height (\S+) lift (\S+), color (\S+) (\S+) (\S+) / \S+ \S+ \S+, "
                     r"alpha (\S+) fill (\S+), never fades (\d), border (\d), icons (\d)((?: \[[^\]]*\])*)")
 ICON = re.compile(r"\[kind (\d) color (\S+) (\S+) (\S+) timer (\S+) player (-?\d+)\]")
+DISPLAY = re.compile(r"halo2 hud markers: tick (\d+), \d+ markers\n(?:chupathingyce: )?halo2 game engine: score display: player \d+: .*?, "
+                     r"charge (yes|no) (\S+), zones (\d+)((?: [0-9a-f]{6}:\S+)*)")
 RING = re.compile(r"halo2 ring: material ([0-9a-f]{8}) at (\S+) (\S+) (\S+), radius (\S+), perimeter (\S+), "
                   r"color (\S+) (\S+) (\S+), (queued|not queued)")
 
@@ -50,6 +52,14 @@ def frames(text):
         assert int(match.group(3)) == len(markers)
         result[int(match.group(1))] = (markers, rings)
     return result
+
+
+def displays(text):
+    """{tick: (charge shown, charge, [(color, progress)])}: the local
+    player's score bars logged after each tick's markers"""
+    return {int(m.group(1)): (m.group(2) == "yes", float(m.group(3)),
+                              [(c, float(p)) for c, p in re.findall(r" ([0-9a-f]{6}):(\S+)", m.group(5))])
+            for m in DISPLAY.finditer(text)}
 
 
 def kinds(markers):
@@ -181,13 +191,17 @@ def test_territories_markers(tmp_path):
     with a territory icon that fades with distance (K draw_player_hud:
     never_fades off), gray while nobody holds it (K territory_marker_color);
     the held one is raised 0.4 (K k_territory_claimed_marker_height) in the
-    holder's team color."""
+    holder's team color. The score display (K game_engine_build_score_display)
+    has a bar for each territory: clear while none is held or being taken;
+    while the host captures, its bar grows in the host's team color and the
+    charge bar shows the same progress (of 63); held, the bar is full (no
+    one neutralizing it) and the charge is gone."""
     text, report = game.play(tmp_path, 700, {"HALO_H2_ENGINE": "midship", "HALO_H2_ENGINE_GAME_TYPE": "8",
                                              "HALO_H2_ENGINE_TEAMS": "1", "HALO_H2_ENGINE_SCORE_LIMIT": "100",
                                              "HALO_H2_ENGINE_TIME_LIMIT": "120", "HALO_H2_NET_LAB_GAME_ID": "0",
                                              "HALO_H2_NET_LAB_SEED": "1"},
                              {"HALO_H2_ENGINE_INPUT": "60 hill 1 0 0 0 0;540 0 0 0 0 0 0;60 1.571 0 1 0 0 0;1000 0 0 0 0 0 0",
-                              "HALO_H2_NET_TEAM": "0", "HALO_H2_ENGINE_MARKER_LOG": "30,600"},
+                              "HALO_H2_NET_TEAM": "0", "HALO_H2_ENGINE_MARKER_LOG": "30,150,600"},
                              {"HALO_H2_ENGINE_INPUT": "175 -0.137 0 1 0 0 0;1500 0 0 0 0 0 0", "HALO_H2_NET_TEAM": "1"})
     territories = [tuple(map(float, m.group(3, 4, 5))) for m in game.TERRITORY.finditer(text)]
     shown = frames(text)
@@ -198,3 +212,13 @@ def test_territories_markers(tmp_path):
     held = [m for m in markers if m[1] == 0.4]
     assert len(held) == 1 and held[0][2] not in (GRAY, DEFAULT_STYLE), report
     assert all(m[2] == GRAY for m in markers if m[1] == 0.0), report
+    bars = displays(text)
+    assert sorted(bars) == [30, 150, 600], report
+    assert bars[30] == (False, 0.0, [("000000", 0.0)] * len(territories)), report
+    charge_shown, charge, zones = bars[150]
+    taking = [zone for zone in zones if zone[1] > 0.0]
+    assert charge_shown and 0.0 < charge < 1.0 and len(taking) == 1 and taking[0][1] == charge, report
+    # its value a step of the 63 (K k_zone_progress_maximum; the log has three decimals)
+    assert abs(charge * 63 - round(charge * 63)) < 0.0005 * 63, report
+    charge_shown, charge, zones = bars[600]
+    assert not charge_shown and [zone for zone in zones if zone[1] > 0.0] == [(taking[0][0], 1.0)], report

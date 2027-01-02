@@ -2000,6 +2000,49 @@ static void ctf_halo2_draw_objective_markers(
 
 /* ---------- public code */
 
+/* K assault_bomb_charge_fraction (@retail 0x242140): the part of the
+arming time the bomb has charged, 1 once armed, 0 without a slot; no
+arming time counts as a second */
+static real ctf_halo2_bomb_charge_fraction(
+	long object_index)
+{
+	struct ctf_halo2_state const *state = ctf_halo2_state();
+	long slot = ctf_halo2_item_slot(object_index);
+	short arming_seconds = ctf_halo2_options()->bomb_arming_time;
+	real arming_duration = (real)(arming_seconds == 0 ? 1 : arming_seconds);
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	real seconds_per_tick = time && time->seconds_per_tick > 0.0f ? time->seconds_per_tick : 1.0f / 30.0f;
+
+	if (slot == NONE || slot < 0 || slot >= CTF_HALO2_SLOT_COUNT)
+		return 0.0f;
+	if (state->flags[slot] & CTF_HALO2_FULLY_CHARGED_FLAG)
+		return 1.0f;
+	return seconds_per_tick / arming_duration * (real)(state->charge_ticks[slot] > 0 ? state->charge_ticks[slot] : 0);
+}
+
+/* K game_engine_is_assault_bomb (@retail 0x162b10): a flag-or-bomb weapon in Assault */
+boolean game_engine_halo2_is_assault_bomb(
+	long object_index)
+{
+	struct weapon_halo2 const *weapon;
+	struct weapon_definition_halo2 const *definition;
+
+	if (object_index == NONE || !game_engine_halo2_is_active() || !ctf_halo2_is_assault() ||
+		!(weapon = weapon_halo2_get(object_index)))
+	{
+		return FALSE;
+	}
+	definition = tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->item.object.definition_index);
+	return definition && definition->objective_type == _game_engine_halo2_weapon_objective_flag_or_bomb;
+}
+
+/* K assault_bomb_get_arming_progress (@retail 0x162b70): 0 to 1, 0 outside Assault */
+real game_engine_halo2_assault_bomb_arming_progress(
+	long object_index)
+{
+	return game_engine_halo2_is_active() && ctf_halo2_is_assault() ? ctf_halo2_bomb_charge_fraction(object_index) : 0.0f;
+}
+
 /* (ours, a lab aid for the headless input) the first goal where the
 team's carrier scores: its own in Capture the Flag, the first other team's
 with players in Assault */
