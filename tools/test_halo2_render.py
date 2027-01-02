@@ -443,11 +443,12 @@ def test_mcc_illum_mode_drawn(tmp_path):
 
 def test_mcc_skinned_bipeds_drawn(tmp_path):
     # (MCC's model streams, shaders_mcc_halo2_handle: the skinned layouts,
-    # 4 and 6, position, 4 node bytes and 4 weights, and 2, a node per
+    # 4, 6 and 8, position, 4 node bytes and 4 weights, and 2, a node per
     # vertex, through our skinning program; the section's node map at MCC's
     # offset, render_model_halo2_section_node_map) 01b's atrium marines and
     # Covenant draw their parts at their level, each model layout with a
-    # program (before, "no program for layouts 6 23 25" and "4 23 25")
+    # program (before, "no program for layouts 6 23 25" and "4 23 25"; and
+    # "8 23 25", the marines' bodies, seen from the atrium's k2 camera)
     folder = os.environ.get("HALO_H2_MCC_MAPS")
     folder = Path(folder).expanduser() if folder else None
     if not folder or not (folder / "01b_spacestation.map").exists():
@@ -471,7 +472,12 @@ def test_mcc_skinned_bipeds_drawn(tmp_path):
             parts[character] = max(parts.get(character, 0), int(words[words.index("parts") + 1]))
     assert all(parts.get(character, 0) > 0 for character in ("marine", "elite", "grunt")), parts
     layouts = set(re.findall(r"mcc: no program for layouts ([\d -]+)", output))
-    assert not [layout for layout in layouts if layout.split()[0] in ("2", "4", "6")], layouts
+    assert not [layout for layout in layouts if layout.split()[0] in ("2", "4", "6", "8")], layouts
+    camera.write_text("54.0 -31.5 5.0 0.8016 0.5726 -0.1718 0.1398 0.0998 0.9851 1.22173\n")
+    output = mcc_native_run(tmp_path / "k2", folder, "01b_spacestation", camera,
+                            {key: value for key, value in env.items() if key != "HALO_H2_ENGINE_OBJECT_TRACE"})
+    assert "frame tick 30 (skin)" in output, output[-3000:]
+    assert "mcc: no program for layouts 8 " not in output
 
 
 
@@ -597,6 +603,45 @@ def test_mcc_hud_programs(tmp_path):
     assert match and int(match.group(3)) > 0, output[-3000:]
 
 
+def test_mcc_specular_programs(tmp_path):
+    # (ours: the lightmap passes' specular on an MCC map, shaders_mcc_halo2_
+    # pass_programs) Ascension cam3's panel_railing, lightmap_tex_detail's
+    # bitmap variant: our program is the Xbox pass's, every stage's words
+    # and constants alike, the specular's part by the shader's switch 5; the
+    # vertex program gives the eye and light (SHADER_MCC_HALO2_EYE).
+    # HALO_H2_ENGINE_MCC_SPECULAR=0: the old program (no specular, 5 stages)
+    xbox = os.environ.get("HALO_H2_XBOX_MAPS")
+    mcc = os.environ.get("HALO_H2_MCC_MAPS")
+    xbox = Path(xbox).expanduser() if xbox else None
+    mcc = Path(mcc).expanduser() if mcc else None
+    if not xbox or not (xbox / "ascension.map").exists() or not mcc or not (mcc / "ascension.map").exists():
+        pytest.skip("no Xbox and MCC Ascension (HALO_H2_XBOX_MAPS, HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("10.757103 -3.290730 -0.980154 -0.999991 -0.004330 0.0 0.0 0.0 1.0 1.22173\n")
+    env = {"HALO_H2_ENGINE_TICKS": "2", "HALO_H2_ENGINE_FRAMES": "4", "HALO_H2_ENGINE_CAMERA": str(camera),
+           "HALO_H2_ENGINE_DEBUG": "0", "HALO_H2_ENGINE_DEBUG_SHADER": "metals\\panel_railing"}
+    header = re.compile(r"halo2 render: \S+panel_railing \S+ \S+lightmap_perpixel_tex_detail mode 3 pass \w+ variant 0: "
+                        r"modes (\w+) count (\w+) final (\w+) (\w+)")
+    stage = re.compile(r"halo2 render:   stage \d (rgb .*)")
+
+    def program(output):
+        lines = output.splitlines()
+        for at, line in enumerate(lines):
+            match = header.search(line)
+            if match:
+                return match.groups(), [m.group(1) for m in (stage.search(l) for l in lines[at + 1:at + 9]) if m]
+        return None
+
+    theirs = program(xbox_native_run(tmp_path / "xbox", xbox, "ascension", env))
+    ours = program(mcc_native_run(tmp_path / "mcc", mcc, "ascension", camera, env))
+    assert theirs and ours and len(ours[1]) == 8, (theirs, ours)
+    assert ours == theirs, (ours, theirs)
+    old = program(mcc_native_run(tmp_path / "off", mcc, "ascension", camera, dict(env, HALO_H2_ENGINE_MCC_SPECULAR="0")))
+    assert old and old[0][1] != "00011108", old
+
+
 # the FIRE input of test_halo2_effects.py: turn, then a burst of the SMG
 FRAME_TICKS_INPUT = "10 1.5367 -0.6 0 0 0 0;30 1.5367 -0.6 0 0 0x10000 1;20 1.5367 -0.6 0 0 0 0"
 FRAME_TICK = re.compile(r"halo2 engine: frame tick (\d+) \(([^)]*)\): camera at .*, (\d+) of (\d+) parts, (\d+) of (\d+) objects drawn")
@@ -653,3 +698,93 @@ def test_frame_ticks_leave_the_game_alone(tmp_path):
     assert len(state["on"]) == 80 and state["on"] == state["off"]
     assert runs["on"][1]["animation"] == runs["off"][1]["animation"] and runs["on"][1]["animation"]
     assert runs["on"][1]["functions"] == runs["off"][1]["functions"] and runs["on"][1]["functions"]
+
+
+def test_frames_same_under_load(tmp_path):
+    # (ours) a drawn frame is the same every run, whatever the machine's
+    # load: the native engine's frames wait for their shaders rather than
+    # leave their draws out while the compiler threads make them
+    # (d3d8_bgfx.inl bg_shaders_wait). Before, 3 to 4 of 10 Lockout cam1
+    # frames run at once differed (the fog gone, a window's inside, a black
+    # frame). It needs a window (the dummy video driver draws nothing), so it
+    # runs only with HALO_H2_WINDOW_TESTS=1: four runs at once, the same bytes
+    if os.environ.get("HALO_H2_WINDOW_TESTS") != "1":
+        pytest.skip("needs a window (HALO_H2_WINDOW_TESTS=1)")
+    folder = maps_folder()
+    if not folder or not (folder / "lockout.map").exists():
+        pytest.skip("no Xbox Halo 2 maps (HALO_H2_XBOX_MAPS)")
+    halo1 = Path(os.environ.get("HALO_H1_MAPS", "~/halo-maps/maps")).expanduser()
+    if not (halo1 / "ui.map").exists():
+        pytest.skip("no Halo 1 Xbox maps (HALO_H1_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text('-8.992137 1.025707 -9.580014\n0.695921 0.718118 0.000000\n-0.000000 0.000000 1.000000\n1.221730\n')
+    runs = []
+    for number in range(4):
+        run = tmp_path / ("run%d" % number)
+        home, saves, data, shots = run / "home", run / "saves", run / "data", run / "shots"
+        for place in (home, saves, data, shots):
+            place.mkdir(parents=True)
+        (data / "maps_halo2_xbox").symlink_to(folder, target_is_directory=True)
+        # (a windowed start checks Halo 1's Xbox maps too)
+        (data / "maps").symlink_to(halo1, target_is_directory=True)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+               "HALO_DATA_ROOT": str(data), "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false",
+               "HALO_CRASH_REPORTS": "no", "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false",
+               "HALO_NET_LIST_GAMES": "false", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "",
+               "HALO_NET_MAPS_URL": "", "HALO_NET_ALLOW_UPNP": "false", "HALO_DEDICATED_PUBLIC": "false",
+               "HALO_NO_AUDIO": "1", "HALO_WINDOW_SIZE": "1280x720", "HALO_SCREENSHOT_DIR": str(shots),
+               "HALO_LOG_ROOT": str(run / "logs"), "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9",
+               "HALO_NET_REPORT_HOSTED": "false", "HALO_NET_REPORT_EVENTS": "false", "HALO_EXIT_AFTER": "600",
+               "HALO_H2_ENGINE": "lockout", "HALO_H2_ENGINE_TICKS": "2", "HALO_H2_ENGINE_LOCAL_SEED": "0x5151",
+               "HALO_H2_ENGINE_FRAMES": "20", "HALO_H2_ENGINE_SHOT_FRAME": "10", "HALO_H2_ENGINE_CAMERA": str(camera)}
+        runs.append((shots, subprocess.Popen([str(engine_binary())], env=env, stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT, text=True)))
+    frames = []
+    for shots, process in runs:
+        output = process.communicate(timeout=400)[0]
+        assert "draws wait for their shaders" in output, output[-3000:]
+        pictures = sorted(shots.glob("*.bmp"))
+        assert len(pictures) == 1, output[-3000:]
+        frames.append(pictures[0].read_bytes())
+    assert all(frame == frames[0] for frame in frames)
+
+
+def test_mcc_weather_fog_bank_drawn(tmp_path):
+    # (ours) MCC Lockout's weather fog bank (K weather_layer_draw) draws
+    # through our copy of the Xbox's weather-layer vertex program (render
+    # globals slot 21, shaders_halo2_global_vertex_shader_select); before,
+    # MCC maps skipped the weather, and the haze over the mountains was gone.
+    # Needs a window (the fog bank reads the depth buffer): HALO_H2_WINDOW_TESTS=1
+    if os.environ.get("HALO_H2_WINDOW_TESTS") != "1":
+        pytest.skip("needs a window (HALO_H2_WINDOW_TESTS=1)")
+    mcc = os.environ.get("HALO_H2_MCC_MAPS")
+    mcc = Path(mcc).expanduser() if mcc else None
+    if not mcc or not (mcc / "lockout.map").exists():
+        pytest.skip("no MCC Lockout (HALO_H2_MCC_MAPS)")
+    halo1 = Path(os.environ.get("HALO_H1_MAPS", "~/halo-maps/maps")).expanduser()
+    if not (halo1 / "ui.map").exists():
+        pytest.skip("no Halo 1 Xbox maps (HALO_H1_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text('-8.992137 1.025707 -9.580014\n0.695921 0.718118 0.000000\n-0.000000 0.000000 1.000000\n1.221730\n')
+    home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
+    for place in (home, saves, data):
+        place.mkdir()
+    (data / "maps_halo2_mcc").symlink_to(mcc, target_is_directory=True)
+    (data / "maps").symlink_to(halo1, target_is_directory=True)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+           "HALO_DATA_ROOT": str(data), "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false",
+           "HALO_CRASH_REPORTS": "no", "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false",
+           "HALO_NET_LIST_GAMES": "false", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "",
+           "HALO_NET_MAPS_URL": "", "HALO_NET_ALLOW_UPNP": "false", "HALO_DEDICATED_PUBLIC": "false",
+           "HALO_NO_AUDIO": "1", "HALO_WINDOW_SIZE": "1280x720", "HALO_LOG_ROOT": str(tmp_path / "logs"),
+           "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9", "HALO_NET_REPORT_HOSTED": "false",
+           "HALO_NET_REPORT_EVENTS": "false", "HALO_EXIT_AFTER": "600",
+           "HALO_H2_ENGINE": "d:\\maps_halo2_mcc\\lockout.map", "HALO_H2_ENGINE_TICKS": "2",
+           "HALO_H2_ENGINE_LOCAL_SEED": "0x5151", "HALO_H2_ENGINE_FRAMES": "20", "HALO_H2_ENGINE_CAMERA": str(camera)}
+    result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=400)
+    output = result.stdout + result.stderr
+    assert "1 fog banks drawn, 0 not" in output, output[-3000:]

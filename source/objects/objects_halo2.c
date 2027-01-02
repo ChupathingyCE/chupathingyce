@@ -1536,9 +1536,10 @@ void objects_halo2_leave_structure_bsp(
 }
 
 /* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90):
-units, machines, crates and creatures with bodies leave rest to them.
-(Waking their bodies, and the host's note for the simulation, come with
-the seam's activation and the simulation) */
+units, machines, crates and creatures with active physics and a component
+leave rest to their bodies; a wake request wakes those bodies (K
+physlib_component_rigid_bodies_activate) and the object with its parents.
+(The host's note for the simulation comes with the simulation) */
 void object_halo2_set_physics_at_rest(
 	long object_index,
 	boolean at_rest)
@@ -1548,9 +1549,11 @@ void object_halo2_set_physics_at_rest(
 	unsigned long const with_bodies = (1UL << _object_halo2_biped) | (1UL << _object_halo2_vehicle) |
 		(1UL << _object_halo2_machine) | (1UL << _object_halo2_crate) | (1UL << _object_halo2_creature);
 
-	if (((1UL << header->type) & with_bodies) && ((object->object_flags >> _object_halo2_physics_active_bit) & 1) &&
+	if (((1UL << header->type) & with_bodies) && ((object->rigid_body_flags >> _object_halo2_physics_active_bit) & 1) &&
 		object->physics_component_index != NONE)
 	{
+		if (!at_rest)
+			physlib_halo2_component_rigid_bodies_activate(object->physics_component_index);
 	}
 	else if (at_rest)
 	{

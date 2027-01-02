@@ -42,6 +42,7 @@ enum
 	_game_engine_halo2_engine_object_held_item = 2, /* the ball */
 
 	/* K weapon objective types (weapon_objective_type.h, game_engine_defaults.h) */
+	_game_engine_halo2_weapon_objective_flag_or_bomb = 1,
 	_game_engine_halo2_weapon_objective_ball = 2,
 };
 
@@ -77,6 +78,25 @@ struct game_engine_halo2_type
 	/* (ours, for the log) the game type's own state in a line, "" for none;
 	the log writes it whenever it changes */
 	void (*describe_state)(char *line, long size);
+	/* NULL: every base (K c_game_engine::can_use_base) */
+	boolean (*can_use_base)(long base_index);
+	/* NULL: team 0 (K c_game_engine::get_first_team, NONE) */
+	long (*get_first_team)(void);
+	/* NULL: nothing (K c_game_engine::on_game_started), after the game's start */
+	void (*on_game_started)(void);
+	/* NULL: nothing (K c_game_engine::on_round_state_changed @retail
+	0x72c70), before the new round state is kept */
+	void (*on_round_state_changed)(long round_state);
+	/* NULL: nothing (K c_game_engine::on_objective_registered) */
+	void (*on_objective_registered)(long object_index);
+	/* NULL: nothing (K c_game_engine::on_player_at_objective), a player
+	touching an objective item */
+	void (*on_player_at_objective)(long player_index, long object_index);
+	/* NULL: TRUE (K c_game_engine::meets_objective_conditions), a spawn
+	zone's objective conditions */
+	boolean (*meets_objective_conditions)(long player_index, unsigned long objective_conditions);
+	/* (ours, for the log) the game type's map setup, at the start; NULL for none */
+	void (*describe_map)(void (*print)(char const *format, ...));
 };
 
 /* ---------- prototypes/GAME_ENGINE_HALO2.C (the shared rules) */
@@ -104,6 +124,19 @@ boolean game_engine_halo2_add_player_score(long delta, long player_index);
 0x24dda0): the variant gives each bonus to everyone or no one */
 boolean game_engine_halo2_default_player_has_bonus(long player_index, long bonus);
 
+/* K game_engine_team_has_players (game_engine_team_lookup.cpp @retail 0x161e80) */
+boolean game_engine_halo2_team_has_players(long team);
+/* K game_engine_next_playing_team (game_engine_team_lookup.cpp @retail
+0x161eb0): the next of the seven teams after team with players, NONE */
+long game_engine_halo2_next_playing_team(long team);
+/* K game_engine_assign_team_designators (@retail 0x157670) */
+void game_engine_halo2_assign_team_designators(void);
+/* K game_engine_win_round (@retail 0x15b3a0) */
+void game_engine_halo2_win_round(long player_or_team, boolean finish_game);
+/* K mp_globals_block()->constants (multiplayer_starting_weapons.h
+s_map_item_constants), NULL without them */
+unsigned char const *game_engine_halo2_map_item_constants(void);
+
 /* K game_engine_find_objective_entry (game_engine_team_lookup.cpp): the
 first entry in the slot, NULL for none or without a game type */
 struct game_engine_halo2_objective *game_engine_halo2_find_objective_entry(short objective_slot);
@@ -114,8 +147,15 @@ dropped by its carrier and moved to the point */
 void game_engine_halo2_return_objective(real_point3d const *point, long object_index);
 /* K item_is_below_kill_plane (item_abandonment_tests.cpp @retail 0x162b90) */
 boolean game_engine_halo2_item_is_below_kill_plane(long item_index);
+/* K game_engine_unregister_objective (@retail 0x15e130) and
+game_engine_delete_all_objectives (@retail 0x15e4d0) */
+void game_engine_halo2_unregister_objective(long object_index);
+void game_engine_halo2_delete_all_objectives(void);
 /* K player_find_unit_item_of_type (player_queries.cpp) */
 long game_engine_halo2_player_find_unit_item_of_type(long player_index, long objective_type);
+/* K weapon_get_special_kind: the weapon definition's objective type, 0
+for none or not a weapon */
+short game_engine_halo2_weapon_objective_type(long object_index);
 /* K engine_object_definition (engine_object_definition.h) */
 long game_engine_halo2_engine_object_definition(long engine_object);
 /* K marker_find_matching (marker_search.cpp @retail 0x19ec40), without a point */
@@ -133,10 +173,15 @@ slot is a juggernaut */
 boolean game_engine_halo2_juggernaut_is(short player_slot);
 /* K c_ball_possession_engine (game_engine_defaults.cpp, team_ball_scoring.cpp):
 game_engine_oddball_halo2.c */
+extern struct game_engine_halo2_type const game_engine_halo2_ctf;
+extern struct game_engine_halo2_type const game_engine_halo2_assault;
 extern struct game_engine_halo2_type const game_engine_halo2_oddball;
 /* K c_hill_game_engine (hill_game_engine.cpp, hill_and_territories.cpp):
 game_engine_king_halo2.c */
 extern struct game_engine_halo2_type const game_engine_halo2_king;
+/* K c_territories_game_engine (hill_and_territories.cpp):
+game_engine_territories_halo2.c */
+extern struct game_engine_halo2_type const game_engine_halo2_territories;
 
 #endif
 

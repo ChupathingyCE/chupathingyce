@@ -65,6 +65,9 @@ typedef char unit_halo2_death_check[offsetof(struct unit_halo2, death_time) == 0
 typedef char unit_halo2_sources_check[offsetof(struct unit_halo2, damage_sources) == 0x2F0 ? 1 : -1];
 typedef char unit_halo2_blocks_check[offsetof(struct unit_halo2, animation_control_offset) == 0x33E ? 1 : -1];
 typedef char unit_halo2_actions_check[offsetof(struct unit_halo2, actions_offset) == 0x346 ? 1 : -1];
+typedef char unit_halo2_actions_size_check[sizeof(struct unit_actions_halo2) == 0x44 ? 1 : -1];
+typedef char unit_halo2_actions_melee_check[offsetof(struct unit_actions_halo2, melee_name) == 0x2C ? 1 : -1];
+typedef char unit_halo2_actions_pose_check[offsetof(struct unit_actions_halo2, pose_mode) == 0x36 ? 1 : -1];
 typedef char unit_halo2_control_input_size_check[sizeof(struct unit_halo2_control_input) == UNIT_HALO2_CONTROL_INPUT_SIZE ? 1 : -1];
 typedef char unit_halo2_control_input_buttons_check[offsetof(struct unit_halo2_control_input, buttons) == 0x10 ? 1 : -1];
 typedef char unit_halo2_control_input_heading_check[offsetof(struct unit_halo2_control_input, desired_heading) == 0x28 ? 1 : -1];
@@ -77,7 +80,7 @@ enum
 	s_unit_actions */
 	UNIT_HALO2_ANIMATION_CONTROL_SIZE = 0x124,
 	UNIT_HALO2_DIALOGUE_SIZE = 0x58,
-	UNIT_HALO2_ACTIONS_SIZE = 0x44,
+	UNIT_HALO2_ACTIONS_SIZE = sizeof(struct unit_actions_halo2),
 	/* K s_unit_animation_control next_mode (unit_animation_access.h,
 	CHECK_OFFSET 0x2c), s_unit_actions fields */
 	UNIT_HALO2_ANIMATION_NEXT_MODE_OFFSET = 0x2C,
@@ -765,21 +768,20 @@ boolean unit_halo2_create(
 	}
 	unit = unit_halo2_get(unit_index);
 	{
-		unsigned char *actions = (unsigned char *)unit + unit->actions_offset;
+		struct unit_actions_halo2 *actions = (struct unit_actions_halo2 *)((unsigned char *)unit + unit->actions_offset);
 		unsigned char *dialogue = (unsigned char *)unit + unit->dialogue_offset;
 		long none = NONE;
 
-		/* K s_unit_actions: the grenade projectile, grenade type, smash
-		target, melee name */
-		memcpy(actions + 0x00, &none, sizeof(none));
-		*(short *)(actions + 0x04) = NONE;
-		memcpy(actions + 0x08, &none, sizeof(none));
-		memcpy(actions + 0x0C, &none, sizeof(none));
+		/* K unit_new's s_unit_actions: the grenade projectile and type, the
+		smash target and the melee name */
+		actions->grenade_projectile_index = NONE;
+		actions->grenade_type = NONE;
+		actions->smash_target_index = NONE;
+		actions->melee_name = NONE;
 		memcpy((unsigned char *)unit + unit->animation_control_offset + UNIT_HALO2_ANIMATION_NEXT_MODE_OFFSET, &none, sizeof(none));
 		/* K unit_animation_reset (unit_object_type.cpp:5401) */
 		unit_animation_halo2_reset(unit_index);
 		unit = unit_halo2_get(unit_index);
-		actions = (unsigned char *)unit + unit->actions_offset;
 		dialogue = (unsigned char *)unit + unit->dialogue_offset;
 		memcpy(dialogue + UNIT_HALO2_DIALOGUE_TAG_OFFSET, &none, sizeof(none));
 		memcpy(dialogue + UNIT_HALO2_DIALOGUE_UNUSED_OFFSET, &none, sizeof(none));
@@ -1207,6 +1209,16 @@ static boolean unit_halo2_request_weapon_animation(
 	}
 	object_halo2_wake(unit_index);
 	return unit_animation_halo2_play_name(unit_index, name, blend, NULL, channel);
+}
+
+struct unit_actions_halo2 *unit_halo2_actions_get(
+	long unit_index)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+
+	if (!unit || unit->actions_offset == NONE || unit->actions_size < (short)sizeof(struct unit_actions_halo2))
+		return NULL;
+	return (struct unit_actions_halo2 *)((unsigned char *)unit + unit->actions_offset);
 }
 
 void unit_halo2_on_weapon_state_changed(

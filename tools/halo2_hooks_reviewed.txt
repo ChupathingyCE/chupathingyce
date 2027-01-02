@@ -87,6 +87,7 @@ source/ai/ai_path_halo2.c f1dee2d9e1acbff7
 source/ai/ai_props_halo2.c f1dee2d9e1acbff7
 source/ai/ai_scripts_halo2.c f1dee2d9e1acbff7
 source/ai/ai_squads_halo2.c f1dee2d9e1acbff7
+source/ai/ai_vehicle_events_halo2.c f1dee2d9e1acbff7
 source/ai/encounters.c 65a4a0d63a80176f
 source/ai/encounters.c 78fec6c4cd83150b
 source/ai/encounters.c 94760887ec0831c4
@@ -265,6 +266,7 @@ source/game/game_engine_ctf.c b9cb5c91d1462af8
 source/game/game_engine_ctf.c c6c2d2f3c70403ac
 source/game/game_engine_ctf.c c9f1c57e506f711a
 source/game/game_engine_ctf.c d883c83ff7fd2699
+source/game/game_engine_ctf_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_items_halo2.c f1dee2d9e1acbff7
 source/game/game_engine_juggernaut_halo2.c f1dee2d9e1acbff7
@@ -296,6 +298,7 @@ source/game/game_engine_slayer.c 40070d2f83cec1b7
 source/game/game_engine_slayer.c 42ef08847aa93988
 source/game/game_engine_slayer.c dd01b995c6a17980
 source/game/game_engine_slayer.c ea75bc8e8abfdf64
+source/game/game_engine_territories_halo2.c f1dee2d9e1acbff7
 source/game/game_modes.c f1dee2d9e1acbff7
 source/game/game_statistics.c 241176cb21f5be4c
 source/game/game_statistics.c 36f9abb14051cd0d

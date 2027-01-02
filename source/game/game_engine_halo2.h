@@ -336,12 +336,25 @@ void game_engine_halo2_update_objective_holder(long object_index);
 void game_engine_halo2_on_objective_picked_up(long object_index, long unit_index);
 void game_engine_halo2_on_objective_dropped(long object_index, long unit_index);
 boolean game_engine_halo2_can_pick_up_objective(long player_index, long object_index);
+/* K game_engine_on_player_at_weapon (@retail 0x15e8e0): a player touching
+a weapon (K player_touch_item's end) */
+void game_engine_halo2_on_player_at_weapon(long object_index, long player_index);
+/* K meets_objective_conditions: a spawn zone's objective conditions */
+boolean game_engine_halo2_meets_objective_conditions(long player_index, unsigned long objective_conditions);
 struct spawn_influence_halo2_list;
 void game_engine_halo2_add_spawn_influences(long player_index, struct spawn_influence_halo2_list *list);
 
 /* (ours, a lab aid for the headless input) King of the Hill's hill
 center, FALSE without a valid hill (game_engine_king_halo2.c) */
 boolean game_engine_halo2_king_hill_center(real_point3d *center);
+/* (ours, a lab aid for the headless input) the first goal where the
+team's carrier scores in Capture the Flag (its own) or Assault (another
+team's), FALSE without one (game_engine_ctf_halo2.c) */
+boolean game_engine_halo2_ctf_goal_position(long team, real_point3d *position);
+/* (ours, a lab aid for the headless input) the nearest territory in play
+to the point that the player's team doesn't hold, FALSE without one
+(game_engine_territories_halo2.c) */
+boolean game_engine_halo2_territory_to_take(long player_index, real_point3d const *from, real_point3d *center);
 
 /* K game_finish_countdown_start (game_loop.cpp @retail 0x1389c0),
 game_finish_countdown_done (@retail 0x138a10) and

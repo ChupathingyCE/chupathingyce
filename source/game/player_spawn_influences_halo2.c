@@ -245,9 +245,8 @@ static void spawn_zone_halo2_get_height_limits(
 }
 
 /* K spawn_influences_collect_zones (@retail 0x23b170): the zones for the
-player's team and the game type, the first spawn's list or the respawns'.
-(K meets_objective_conditions comes with CTF and Assault; every zone meets
-the other game types') */
+player's team, the game type and its objective conditions (K
+meets_objective_conditions), the first spawn's list or the respawns' */
 static void spawn_influences_halo2_collect_zones(
 	long player_index,
 	struct spawn_influence_halo2_list *list)
@@ -314,6 +313,9 @@ static void spawn_influences_halo2_collect_zones(
 			if (!((zone->modes >> bit) & 1))
 				continue;
 		}
+		/* K: Capture the Flag and Assault can also ask for the flag or bomb home or away */
+		if (!game_engine_halo2_meets_objective_conditions(player_index, zone->objective_conditions))
+			continue;
 		spawn_zone_halo2_get_height_limits(zone, &upper_height, &lower_height);
 		spawn_influence_halo2_add(list, &zone->position, zone->inner_radius, zone->outer_radius, upper_height, lower_height,
 			zone->weight);

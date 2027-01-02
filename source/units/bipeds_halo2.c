@@ -850,6 +850,9 @@ boolean biped_halo2_update(
 			biped->unit.object.last_active_time = time ? time->game_time : 0;
 			object_halo2_request_late_update(biped_index);
 		}
+		/* the unit's active requests before the channels (K
+		unit_action_advance_active_requests) */
+		unit_halo2_action_advance_active_requests(biped_index);
 		return unit_animation_halo2_advance_channels(biped_index, &request) | TRUE;
 	}
 	body = physlib_halo2_object_main_body(biped_index);
@@ -912,9 +915,10 @@ boolean biped_halo2_update(
 	halo2_physics_body_wake(body);
 	biped->unit.object.last_active_time = time ? time->game_time : 0;
 	object_halo2_header_get(biped_index)->flags |= OBJECT_HALO2_HEADER_LATE_UPDATE;
-	/* K: the crouched byte, then (after the unit's active actions: with
-	the actions) the animation channels */
+	/* K: the crouched byte, then the unit's active requests (K
+	unit_action_advance_active_requests), then the animation channels */
 	request.crouched = (biped->unit.state_flags >> _unit_halo2_crouching_bit) & 1;
+	unit_halo2_action_advance_active_requests(biped_index);
 	unit_animation_halo2_advance_channels(biped_index, &request);
 	return TRUE;
 }
