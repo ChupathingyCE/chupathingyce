@@ -204,6 +204,10 @@ enum
 	SHADER_MCC_HALO2_REGISTER_TANGENT = 5,
 	SHADER_MCC_HALO2_REGISTER_INCIDENT = 6,
 	SHADER_MCC_HALO2_REGISTER_COLOR = 7,
+	/* (a model's vertex: its nodes, four bytes of the section's node
+	map, and their weights, four bytes, both read as fractions of 255) */
+	SHADER_MCC_HALO2_REGISTER_NODES = 8,
+	SHADER_MCC_HALO2_REGISTER_WEIGHTS = 9,
 	SHADER_MCC_HALO2_TAG = -2,
 	SHADER_MCC_HALO2_COMPRESSED = 0x10,
 	/* (a transparent-mode pass: each stage's coordinate by its own two
@@ -216,6 +220,12 @@ enum
 	the view's are -96..-85, the fog's -84..-79, the pass's -78..-63, the
 	nodes' from -46) */
 	SHADER_MCC_HALO2_CONSTANT_LIGHT = -62,
+	/* (ours) the row our skinning reads: x = 765, a node byte read as a
+	fraction of 255 made into its first row's offset (three rows a node,
+	K's node rows from VERTEX_CONSTANT_HALO2_NODES); y = 1 */
+	SHADER_MCC_HALO2_CONSTANT_SKIN = -60,
+	/* the NV2A's longest program */
+	SHADER_MCC_HALO2_INSTRUCTION_LIMIT = 136,
 };
 
 /* a variant of the pass's block: MCC's are 0x184 bytes, the Xbox's to
@@ -251,7 +261,10 @@ static boolean shaders_mcc_halo2_layout(
 	signed char const **elements)
 {
 	static signed char const position[] = { SHADER_MCC_HALO2_REGISTER_POSITION, 0x32, 0, 0 };
-	static signed char const position_node[] = { SHADER_MCC_HALO2_REGISTER_POSITION, 0x32, -1, 4, 0, 0 };
+	static signed char const position_node[] = { SHADER_MCC_HALO2_REGISTER_POSITION, 0x32, SHADER_MCC_HALO2_REGISTER_NODES, 0x44,
+		0, 0 };
+	static signed char const position_nodes[] = { SHADER_MCC_HALO2_REGISTER_POSITION, 0x32, SHADER_MCC_HALO2_REGISTER_NODES, 0x44,
+		SHADER_MCC_HALO2_REGISTER_WEIGHTS, 0x44, 0, 0 };
 	static signed char const texcoord[] = { SHADER_MCC_HALO2_REGISTER_TEXCOORD, 0x22, 0, 0 };
 	static signed char const frame[] = { SHADER_MCC_HALO2_REGISTER_NORMAL, 0x32, SHADER_MCC_HALO2_REGISTER_BINORMAL, 0x32,
 		SHADER_MCC_HALO2_REGISTER_TANGENT, 0x32, 0, 0 };
@@ -262,7 +275,11 @@ static boolean shaders_mcc_halo2_layout(
 	switch (layout)
 	{
 	case 1: *elements = position; return TRUE; /* real3 position */
-	case 2: *elements = position_node; return TRUE; /* real3 position, then 4 bytes (a rigid section's node) */
+	case 2: *elements = position_node; return TRUE; /* real3 position, then 4 bytes (a rigid section's node, the first) */
+	/* real3 position, four node bytes, four weight bytes (a skinned
+	section's, read off the streams: stride 20, the weights' bytes summing
+	to about 255, as 80 80 or ff) */
+	case 4: case 6: *elements = position_nodes; return TRUE;
 	case 23: *elements = texcoord; return TRUE; /* real2 texcoord */
 	case 25: *elements = frame; return TRUE; /* real3 normal, binormal, tangent */
 	case 29: *elements = lightmap; return TRUE; /* real2 lightmap texcoord */
@@ -387,6 +404,22 @@ static void shaders_mcc_halo2_sources(
 	}
 }
 
+/* (ours, debug) HALO_H2_ENGINE_MCC_SKIN=0: a model's vertices placed by
+the section's first node alone, as before MCC's node bytes were read */
+static boolean shaders_mcc_halo2_skin_enabled(
+	void)
+{
+	static long value = -1;
+
+	if (value < 0)
+	{
+		char const *text = getenv("HALO_H2_ENGINE_MCC_SKIN");
+
+		value = text && *text == '0' ? 0 : 1;
+	}
+	return value != 0;
+}
+
 /* our vertex program for these stages and streams, made once */
 static DWORD shaders_mcc_halo2_handle(
 	unsigned char const sources[4],
@@ -410,7 +443,10 @@ static DWORD shaders_mcc_halo2_handle(
 	boolean transparent = (vertex_kind & SHADER_MCC_HALO2_TRANSPARENT) != 0;
 	boolean sources_done[4] = { FALSE, FALSE, FALSE, FALSE };
 	DWORD declaration[VERTEX_DECLARATION_HALO2_MAXIMUM];
-	DWORD function[1 + 4 * 64];
+	DWORD function[1 + 4 * (SHADER_MCC_HALO2_INSTRUCTION_LIMIT + 64)];
+	/* (ours) a model's vertex placed by its own nodes: the node byte(s) of
+	MCC's layout 2 (rigid: one node) or 4 and 6 (skinned: four, weighted) */
+	long node_weights = 0;
 	DWORD *at = function + 1;
 	struct vertex_shader_cache_entry_halo2 *cached;
 	DWORD handle = 0;
@@ -469,10 +505,88 @@ static DWORD shaders_mcc_halo2_handle(
 			0, 0, FALSE);
 		at += 4;
 	}
-	/* a vertex that follows one node (an instance, a rigid section): r0.xyz
-	= the node's rows (K VERTEX_CONSTANT_HALO2_NODES, three) dph the position */
+	/* a vertex that follows one node (an instance, a section with its
+	node): r0.xyz = the node's rows (K VERTEX_CONSTANT_HALO2_NODES, three)
+	dph the position */
 	vertex_kind &= ~(long)(SHADER_MCC_HALO2_COMPRESSED | SHADER_MCC_HALO2_TRANSPARENT);
-	if (vertex_kind == _vertex_kind_halo2_follows_one_node)
+	if (compressed && vertex_kind != _vertex_kind_halo2_follows_one_node && shaders_mcc_halo2_skin_enabled())
+	{
+		for (stream = 0; stream < stream_count; stream++)
+		{
+			if (formats[stream] == 2)
+				node_weights = 1;
+			else if (formats[stream] == 4 || formats[stream] == 6)
+				node_weights = 4;
+		}
+	}
+	/* (as before) a model's rigid section without node bytes follows the
+	rows set (the level's rigid parts stay in the world's space) */
+	if (compressed && vertex_kind == _vertex_kind_halo2_rigid && !node_weights)
+		vertex_kind = _vertex_kind_halo2_follows_one_node;
+	if (node_weights)
+	{
+		/* (ours) each weighted node: r10.x = its byte * 765, a0.x = that
+		(its first row's offset), r11.xyz = its rows (relative to a0)
+		dph the position, r0.xyz = the sum of r11 * its weight (one
+		node: r0 itself). Then a0.x back to the first node, whose rows
+		turn the vertex's axes below */
+		static unsigned char const broadcast[4] = { 0x00, 0x55, 0xAA, 0xFF };
+		struct shader_mcc_halo2_operand node = { 2, 0, 0 }, weight = { 2, 0, 0 };
+		struct shader_mcc_halo2_operand const r10x = { 1, 10, 0x00 }, r11 = { 1, 11, MCC_XYZW };
+		struct shader_mcc_halo2_operand const skin = { 3, 0, 0x00 };
+		long k;
+
+		for (k = 0; k < node_weights; k++)
+		{
+			node.swizzle = broadcast[k];
+			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, node, skin, none, SHADER_MCC_HALO2_REGISTER_NODES,
+				SHADER_MCC_HALO2_CONSTANT_SKIN, 0x8, 10, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 13 /* arl */, 0, r10x, none, none, 0, 0, 0, 7, 0, 0, 0, FALSE);
+			at += 4;
+			for (index = 0; index < 3; index++)
+			{
+				shaders_mcc_halo2_instruction(at, 6 /* dph */, 0, compressed ? r9 : v0, constant, none, SHADER_MCC_HALO2_REGISTER_POSITION,
+					VERTEX_CONSTANT_HALO2_NODES + index, 8 >> index, node_weights == 1 ? 0 : 11, 0, 0, 0, FALSE);
+				at[3] |= 2; /* the constant relative to a0 */
+				at += 4;
+			}
+			if (node_weights == 1)
+				continue;
+			weight.swizzle = broadcast[k];
+			if (k == 0)
+				shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, r11, weight, none, SHADER_MCC_HALO2_REGISTER_WEIGHTS, 0, 0xE, 0, 0, 0,
+					0, FALSE);
+			else
+				shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r11, weight, r0, SHADER_MCC_HALO2_REGISTER_WEIGHTS, 0, 0xE, 0, 0, 0, 0,
+					FALSE);
+			at += 4;
+		}
+		if (node_weights > 1)
+		{
+			/* the weights' bytes sum to 254..256, not 255: r0 / their sum
+			(r10.y = v9 . (1,1,1,1), r10.w = 1 / r10.y), else a vertex
+			tens of units from the world's origin is off by a few
+			tenths */
+			struct shader_mcc_halo2_operand const ones = { 3, 0, 0x55 }, r10y = { 1, 10, 0x55 }, r10w = { 1, 10, MCC_WWWW };
+
+			weight.swizzle = MCC_XYZW;
+			shaders_mcc_halo2_instruction(at, 7 /* dp4 */, 0, weight, ones, none, SHADER_MCC_HALO2_REGISTER_WEIGHTS,
+				SHADER_MCC_HALO2_CONSTANT_SKIN, 0x4, 10, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 0, 2 /* rcp */, none, none, r10y, 0, 0, 0, 10, 0x1, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, r0, r10w, none, 0, 0, 0xE, 0, 0, 0, 0, FALSE);
+			at += 4;
+			node.swizzle = broadcast[0];
+			shaders_mcc_halo2_instruction(at, 2 /* mul */, 0, node, skin, none, SHADER_MCC_HALO2_REGISTER_NODES,
+				SHADER_MCC_HALO2_CONSTANT_SKIN, 0x8, 10, 0, 0, 0, FALSE);
+			at += 4;
+			shaders_mcc_halo2_instruction(at, 13 /* arl */, 0, r10x, none, none, 0, 0, 0, 7, 0, 0, 0, FALSE);
+			at += 4;
+		}
+	}
+	else if (vertex_kind == _vertex_kind_halo2_follows_one_node)
 	{
 		for (index = 0; index < 3; index++)
 		{
@@ -483,7 +597,7 @@ static DWORD shaders_mcc_halo2_handle(
 		}
 	}
 	/* the position: dph with the view's rows (K RASTERIZER_HALO2_CONSTANT_VIEW) */
-	world = vertex_kind == _vertex_kind_halo2_follows_one_node ? r0 : compressed ? r9 : v0;
+	world = vertex_kind == _vertex_kind_halo2_follows_one_node || node_weights ? r0 : compressed ? r9 : v0;
 	for (index = 0; index < 4; index++)
 	{
 		constant.index = 0;
@@ -684,12 +798,14 @@ static DWORD shaders_mcc_halo2_handle(
 			for (index = 0; index < 3; index++)
 			{
 				axis.index = 0;
-				if (vertex_kind == _vertex_kind_halo2_follows_one_node)
+				if (vertex_kind == _vertex_kind_halo2_follows_one_node || node_weights)
 				{
 					for (row = 0; row < 3; row++)
 					{
 						shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, axis, constant, none, axes[index], VERTEX_CONSTANT_HALO2_NODES + row,
 							8 >> row, world_axes[index], 0, 0, 0, FALSE);
+						if (node_weights)
+							at[3] |= 2; /* the first node's rows */
 						at += 4;
 					}
 				}
@@ -749,12 +865,14 @@ static DWORD shaders_mcc_halo2_handle(
 		for (index = 0; index < 3; index++)
 		{
 			/* r4 = the axis in the world */
-			if (vertex_kind == _vertex_kind_halo2_follows_one_node)
+			if (vertex_kind == _vertex_kind_halo2_follows_one_node || node_weights)
 			{
 				for (row = 0; row < 3; row++)
 				{
 					shaders_mcc_halo2_instruction(at, 5 /* dp3 */, 0, axis, constant, none, axes[index], VERTEX_CONSTANT_HALO2_NODES + row,
 						8 >> row, 4, 0, 0, 0, FALSE);
+					if (node_weights)
+						at[3] |= 2; /* the first node's rows */
 					at += 4;
 				}
 			}
@@ -782,6 +900,8 @@ static DWORD shaders_mcc_halo2_handle(
 	at += 4;
 	shaders_mcc_halo2_instruction(at, 4 /* mad */, 0, r12, r1w, constant, 0, -85, 0, 7, 0, 0xE, 0, TRUE);
 	at += 4;
+	if ((at - function - 1) / 4 > SHADER_MCC_HALO2_INSTRUCTION_LIMIT)
+		return 0;
 	function[0] = ((DWORD)((at - function - 1) / 4) << 16) | 0x2078;
 	if (D3DDevice_CreateVertexShader(declaration, function, &handle, 0) < 0 || !handle)
 	{
@@ -2220,10 +2340,17 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 		for (index = 0; index < stream_count; index++)
 		{
 			real const *p = xbox_pointer(streams[index].data + (unsigned long)streams[index].offset);
+			unsigned char const *b = (unsigned char const *)p;
+			char hex[3 * 3 * 32 + 1];
+			long at, used = 0;
 
-			shaders_halo2_refused("mcc geometry %p: parts %ld indices %ld stream %ld layout %d stride %d vertices %d offset %ld: %g %g %g %g",
+			/* the first three vertices' bytes (up to 32 each) */
+			for (at = 0; at < 3 * streams[index].stride && at < 3 * 32 && at < (long)sizeof(hex) / 3; at++)
+				used += snprintf(hex + used, sizeof(hex) - (size_t)used, "%s%02x", at % streams[index].stride ? "" : " ", b[at]);
+			hex[used] = 0;
+			shaders_halo2_refused("mcc geometry %p: parts %ld indices %ld stream %ld layout %d stride %d vertices %d offset %ld: %g %g %g %g:%s",
 				(void const *)geometry, geometry->part_count, geometry->index_count, index, (int)streams[index].format,
-				(int)streams[index].stride, (int)streams[index].vertex_count, (long)streams[index].offset, p[0], p[1], p[2], p[3]);
+				(int)streams[index].stride, (int)streams[index].vertex_count, (long)streams[index].offset, p[0], p[1], p[2], p[3], hex);
 		}
 	}
 	if (stage == _render_mode_halo2_transparent)
@@ -2235,6 +2362,13 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 		return FALSE;
 	}
 	D3DDevice_SetVertexShader(handle);
+	if ((vertex_kind & SHADER_MCC_HALO2_COMPRESSED) && shaders_mcc_halo2_skin_enabled() &&
+		(memchr(formats, 2, (size_t)stream_count) || memchr(formats, 4, (size_t)stream_count) || memchr(formats, 6, (size_t)stream_count)))
+	{
+		static float const skin[4] = { 765.0f, 1.0f, 0.0f, 0.0f };
+
+		D3DDevice_SetVertexShaderConstant(SHADER_MCC_HALO2_CONSTANT_SKIN, skin, 1);
+	}
 	if (memchr(sources, SHADER_MCC_HALO2_SOURCE_DYNAMIC, 4))
 	{
 		/* (ours) the dynamic light's directions toward the lights: K's

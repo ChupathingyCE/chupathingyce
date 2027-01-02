@@ -438,6 +438,39 @@ def test_mcc_illum_mode_drawn(tmp_path):
     assert not ILLUM_MODE.findall(output)
 
 
+def test_mcc_skinned_bipeds_drawn(tmp_path):
+    # (MCC's model streams, shaders_mcc_halo2_handle: the skinned layouts,
+    # 4 and 6, position, 4 node bytes and 4 weights, and 2, a node per
+    # vertex, through our skinning program; the section's node map at MCC's
+    # offset, render_model_halo2_section_node_map) 01b's atrium marines and
+    # Covenant draw their parts at their level, each model layout with a
+    # program (before, "no program for layouts 6 23 25" and "4 23 25")
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / "01b_spacestation.map").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("65.5 -23.0 4.3 -0.7333 -0.6667 -0.1333 -0.0987 -0.0897 0.9911 1.22173\n")
+    trace = tmp_path / "objects.txt"
+    env = {"HALO_H2_ENGINE_TICKS": "31", "HALO_H2_ENGINE_FRAMES": "", "HALO_H2_ENGINE_LOCAL_SEED": "0x5151",
+           "HALO_H2_ENGINE_FRAME_TICKS": "30:skin", "HALO_H2_ENGINE_FRAME_TICKS_FROM": "29",
+           "HALO_H2_ENGINE_AI_PLACE": "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt",
+           "HALO_H2_ENGINE_OBJECT_TRACE": str(trace)}
+    output = mcc_native_run(tmp_path, folder, "01b_spacestation", camera, env)
+    assert "frame tick 30 (skin)" in output, output[-3000:]
+    parts = {}
+    for line in trace.read_text().splitlines():
+        words = line.split()
+        if " drawn " in line and words[-1].startswith("objects\\characters\\"):
+            character = words[-1].split("\\")[-1]
+            parts[character] = max(parts.get(character, 0), int(words[words.index("parts") + 1]))
+    assert all(parts.get(character, 0) > 0 for character in ("marine", "elite", "grunt")), parts
+    layouts = set(re.findall(r"mcc: no program for layouts ([\d -]+)", output))
+    assert not [layout for layout in layouts if layout.split()[0] in ("2", "4", "6")], layouts
+
+
 # the FIRE input of test_halo2_effects.py: turn, then a burst of the SMG
 FRAME_TICKS_INPUT = "10 1.5367 -0.6 0 0 0 0;30 1.5367 -0.6 0 0 0x10000 1;20 1.5367 -0.6 0 0 0 0"
 FRAME_TICK = re.compile(r"halo2 engine: frame tick (\d+) \(([^)]*)\): camera at .*, (\d+) of (\d+) parts, (\d+) of (\d+) objects drawn")
