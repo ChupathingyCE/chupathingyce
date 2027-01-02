@@ -103,6 +103,8 @@ def test_native_pick_runs_under_the_shell(tmp_path):
     assert result.returncode == 0, output[-3000:]
     assert "titles: Halo 2 (native) runs its own loop under the shell" in output
     assert "halo2 shell: the native engine under the shell, lockout" in output
+    # (the end as Halo 1's quits end: platform_quit_game)
+    assert "titles: the title's loop ended" in output
     assert "halt" not in debug, debug[-3000:]
     frames = re.search(r"halo2 shell: (\d+) frames, (\d+) ticks", output)
     assert frames, output[-3000:]

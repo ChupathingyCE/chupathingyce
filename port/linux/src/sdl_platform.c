@@ -4174,11 +4174,21 @@ void platform_release_window(void)
 
 void platform_exit_window_closed(void)
 {
+	platform_quit_game("window closed");
+}
+
+/* the program's end as every quit of the game ends it (the game's main
+loop never returns on these builds): the window let go and exit's
+handlers run (atexit: the game list's withdrawal, UPnP, the lobby).
+config.toml is written as each setting changes, the saves as the game
+saves them, so nothing waits for the end */
+void platform_quit_game(const char *why)
+{
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 	/* (a quit under way: the watchdog leaves it to finish) */
 	quit_watchdog_stand_down();
 #endif
-	platform_log("window closed");
+	platform_log("%s", why);
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
 		xgpu_bgfx_closing();

@@ -20,6 +20,9 @@ void platform_log(char const *format, ...);
 int halo2_mode_game(void); /* port/linux/game/halo2_mode.c */
 unsigned char main_halo2_shell_run(void); /* source/main/main_halo2_shell.c */
 #endif
+#if !defined(HALO_SERVER)
+void platform_quit_game(const char *why); /* sdl_platform.c */
+#endif
 
 /* ---------- private code */
 
@@ -94,5 +97,15 @@ int title_extensions_run(void)
 	if (!extension->run)
 		return 0;
 	platform_log("titles: %s runs its own loop under the shell", extension->name);
-	return extension->run();
+	if (!extension->run())
+		return 0;
+#if !defined(HALO_SERVER)
+	/* the end, as Halo 1's quits end. (Not Halo 1's shell_dispose: no
+	quit of Halo 1's reaches it either, and it halts on its own, with no
+	other title run, freeing the sound cache's block array: measured 01-02.
+	The title switch gives Halo 1's ranges back empty, which only it would
+	notice) */
+	platform_quit_game("titles: the title's loop ended");
+#endif
+	return 1;
 }

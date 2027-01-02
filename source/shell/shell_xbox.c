@@ -182,11 +182,10 @@ int main(
 #if defined(HALO_HALO2) && !defined(HALO_XBOX_CONSOLE)
 			/* port: the title table's pick (port/common/titles/title_extensions.c):
 			a title with its own loop (the native Halo 2 engine) runs it here,
-			under the shell, and the run ends after it. Halo 1's shell_dispose
-			is not run then: the title switch took Halo 1's caches' memory and
-			gave it back empty, so freeing them would free what isn't there
-			(the window closes with the process, as a closed window's quit
-			does). Halo 1 and Project Ark's modes play in main_loop */
+			under the shell, and ends the program after it as every quit of
+			Halo 1's ends it (platform_quit_game: the game's main_loop never
+			returns here, so shell_dispose below is reached by neither). Halo
+			1 and Project Ark's modes play in main_loop */
 			if (!title_extensions_run())
 #endif
 			{
