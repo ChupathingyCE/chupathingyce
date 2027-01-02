@@ -120,6 +120,35 @@ HALO2_CHECK_OFFSET(struct level_definitions_halo2, campaign_levels, 0x8);
 HALO2_CHECK_OFFSET(struct level_definitions_halo2, multiplayer_levels, 0x10);
 HALO2_CHECK_SIZE(struct level_definitions_halo2, 0x18);
 
+/* K s_unit_action_grenade (unit_request_ticks.h): an element of the
+globals' grenades, by grenade type */
+struct unit_action_grenade_halo2
+{
+	short maximum_count;
+	byte unknown02[6];
+	long throw_effect_index; /* the tag reference's index */
+	byte unknown0c[0x20 - 0xC];
+	long pickup_tag_index; /* the item a dropped grenade becomes */
+	byte unknown24[4];
+	long projectile_tag_index; /* the grenade a throw puts in the unit's hand */
+};
+HALO2_CHECK_OFFSET(struct unit_action_grenade_halo2, throw_effect_index, 0x8);
+HALO2_CHECK_OFFSET(struct unit_action_grenade_halo2, pickup_tag_index, 0x20);
+HALO2_CHECK_OFFSET(struct unit_action_grenade_halo2, projectile_tag_index, 0x28);
+HALO2_CHECK_SIZE(struct unit_action_grenade_halo2, 0x2C);
+
+/* K s_unit_player_settings (unit_view_scaling.h), the part the throw
+reads: the release point's offsets along the three aiming axes */
+struct unit_player_settings_halo2
+{
+	byte unknown00[0x60];
+	real grenade_forward_offset;
+	real grenade_left_offset;
+	real grenade_up_offset;
+};
+HALO2_CHECK_OFFSET(struct unit_player_settings_halo2, grenade_forward_offset, 0x60);
+HALO2_CHECK_OFFSET(struct unit_player_settings_halo2, grenade_up_offset, 0x68);
+
 /* the globals tag ('matg'; K s_tag_header_globals) */
 struct globals_halo2
 {

@@ -1962,6 +1962,29 @@ boolean main_halo2_run_from_environment(
 	hs_halo2_log_state(main_halo2_log);
 	ai_halo2_log_state(main_halo2_log);
 	{
+		struct unit_halo2_grenade_statistics grenades;
+		long bounces, timers, detonations, blasts;
+
+		unit_halo2_grenade_counts(&grenades);
+		projectiles_halo2_grenade_counts(&bounces, &timers, &detonations, &blasts);
+		main_halo2_log("halo2 grenades: %ld requests, %ld started, %ld created, %ld thrown, refused %ld empty %ld animation; "
+			"projectiles: %ld bounces, %ld fuses, %ld detonations (%ld effects), %ld blasts", grenades.requests, grenades.started,
+			grenades.created, grenades.thrown, grenades.refused_empty, grenades.refused_animation, bounces, timers,
+			detonations, projectiles_halo2_detonation_effect_count(), blasts);
+		if (grenades.thrown > 0)
+		{
+			long detonation_time;
+			real_point3d detonation;
+
+			projectiles_halo2_last_detonation(&detonation_time, &detonation);
+			main_halo2_log("halo2 grenades: last thrown (object %08lx) at game time %ld from %.3f %.3f %.3f at %.3f %.3f %.3f; last "
+				"detonation at game time %ld at %.3f %.3f %.3f", (unsigned long)grenades.last_throw_object_index, grenades.last_throw_time, grenades.last_throw_position.x,
+				grenades.last_throw_position.y, grenades.last_throw_position.z, grenades.last_throw_velocity.i,
+				grenades.last_throw_velocity.j, grenades.last_throw_velocity.k, detonation_time, detonation.x, detonation.y,
+				detonation.z);
+		}
+	}
+	{
 		long trace_lines;
 		unsigned long trace_hash = ai_actors_halo2_trace_digest(&trace_lines);
 

@@ -1429,6 +1429,20 @@ void effects_halo2_delete_all(
 		effect_halo2_release(iterator.datum_index);
 }
 
+long effects_halo2_new_from_markers(
+	long tag_index,
+	struct effect_owner_halo2 const *owner,
+	real scale_a,
+	real scale_b,
+	struct effect_marker_halo2 const *markers,
+	long marker_count,
+	boolean force)
+{
+	if (tag_index == NONE)
+		return NONE;
+	return effect_halo2_new(tag_index, owner, NONE, FALSE, scale_a, scale_b, markers, marker_count, force);
+}
+
 long effects_halo2_new_on_object(
 	long tag_index,
 	struct effect_owner_halo2 const *owner,

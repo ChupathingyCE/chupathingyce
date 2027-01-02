@@ -117,6 +117,8 @@ enum
 	AI_ACTORS_HALO2_COVER_PRESSURE_TIMER = 9,
 	AI_ACTORS_HALO2_COVER_PRESSURE_STATES = 0x7E0,
 	AI_ACTORS_HALO2_ANY_ALERT_ON_FOOT_STATES = 0x7FF,
+	/* K k_alert_on_foot_mask: alert states 1 to 9 on foot */
+	AI_ACTORS_HALO2_ALERT_ON_FOOT_STATES = 0x7FE,
 	AI_ACTORS_HALO2_COVER_GROUP_STATES = 0x1FFC,
 	AI_ACTORS_HALO2_TAKE_COVER_STATES = 0xFFC,
 };
@@ -2117,6 +2119,9 @@ static short ai_actors_halo2_combat_trigger(
 	case _behavior_halo2_cover_unreachable:
 		mask = 0xFFFFFFFFUL;
 		break;
+	case _behavior_halo2_infantry_grenade:
+		mask = AI_ACTORS_HALO2_ALERT_ON_FOOT_STATES;
+		break;
 	default:
 		return NONE;
 	}
@@ -2124,6 +2129,11 @@ static short ai_actors_halo2_combat_trigger(
 		return _ai_actors_halo2_priority_none;
 	switch (type)
 	{
+	case _behavior_halo2_infantry_grenade:
+		/* K actor_behavior_infantry_grenade_trigger (@retail 0x1ae680)
+		plans a throw and never starts a behavior */
+		ai_halo2_actor_infantry_grenade_trigger(actor_index);
+		return _ai_actors_halo2_priority_none;
 	case _behavior_halo2_cover_pressure:
 		result = ai_actors_halo2_cover_pressure_trigger(actor_index, actor);
 		break;
@@ -2169,18 +2179,19 @@ static void ai_actors_halo2_start_cover_group(
 0x1aec30) through K actor_behavior_choose_prioritized (actor_behavior_choice.cpp
 @retail 0x1a79e0) and actor_behavior_choose_best_child, over the children
 this engine has, in K's table order (g_actor_behavior_combat_child_table):
-the ranged attack, the target search, then hold position. The running
+the cover triggers, the infantry grenade trigger, the ranged attack, the
+target search, then hold position. The running
 child is asked first; a child before it takes over only with more than the
 minimum priority; when the running child ends, the best child with any
 priority starts (the first above the minimum, else the highest). (The
-cover, grenade, melee, joint search and vehicle children come with their
-behaviors) */
+melee, joint search and vehicle children come with their behaviors) */
 static void ai_actors_halo2_combat_choose(
 	long actor_index,
 	struct actor_halo2 *actor)
 {
 	static short const children[] = { _behavior_halo2_cover_pressure, _behavior_halo2_cover_outmatched,
-		_behavior_halo2_cover_unreachable, _behavior_halo2_cover_proximity, _behavior_halo2_ranged_attack,
+		_behavior_halo2_cover_unreachable, _behavior_halo2_cover_proximity, _behavior_halo2_infantry_grenade,
+		_behavior_halo2_ranged_attack,
 		_behavior_halo2_target_search, _behavior_halo2_hold_position };
 	short running = actor->slots[2].type;
 	short running_index = NONE, i, last, best_index = NONE, best_score = _ai_actors_halo2_priority_none;
@@ -2333,8 +2344,16 @@ static void ai_actors_halo2_update_weapon_fire(
 	real_point3d origin;
 	real_vector3d direction;
 	real distance, range;
-	boolean aimed;
+	boolean aimed, throwing = FALSE;
 
+	/* K actor_update_weapon_fire's grenade attempt: while it lasts the
+	weapon doesn't fire (ours: the burst's timers wait with it) */
+	if (actor->grenade_attempt_ticks > 0)
+	{
+		ai_halo2_actor_update_grenade_attempt(actor_index);
+		actor = actor_halo2_get(actor_index);
+		throwing = TRUE;
+	}
 	if (!(actor->aiming_mode >= _ai_actors_halo2_aim_requested && actor->aiming_direction_type == _actor_halo2_direction_target) ||
 		!(reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index)) ||
 		!(state = ai_actors_halo2_observe(actor->current_target_prop_ref_index)))
@@ -2357,6 +2376,8 @@ static void ai_actors_halo2_update_weapon_fire(
 		AI_ACTORS_HALO2_DEFAULT_FIRING_RANGE;
 	aimed = actor->aiming && ai_looking_halo2_is_aiming_at_target(actor_index) &&
 		ai_looking_halo2_is_looking_at_target(actor_index);
+	if (throwing)
+		return;
 	if (actor->firing_delay_ticks > 0)
 		actor->firing_delay_ticks--;
 	switch (actor->firing_state)

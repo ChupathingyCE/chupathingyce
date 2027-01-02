@@ -56,7 +56,35 @@ boolean projectile_halo2_is_ai_hazard(long projectile_index);
 /* the hits so far on objects and on the level (ours, for the tests) */
 void projectiles_halo2_hit_counts(long *object_hits, long *level_hits);
 /* the impact effects and sounds the shots' hits started, for the tests */
+/* (ours) the bounces, the fuses started, the detonations and their blasts */
+void projectiles_halo2_grenade_counts(long *bounces, long *timers_started, long *detonations, long *area_damages);
+/* (ours) the detonation effects started */
+long projectiles_halo2_detonation_effect_count(void);
+/* (ours) the last detonation's game time and place */
+void projectiles_halo2_last_detonation(long *game_time, real_point3d *position);
 void projectiles_halo2_impact_counts(long *effects, long *sounds);
+
+/* K projectile_solve_ballistic_arc (projectiles.cpp @retail 0xfa1a0) and
+projectile_solve_launch_trajectory (@retail 0xfa6a0): the launch
+direction from origin to target (the arc for a kind that aims with
+gravity, else straight), TRUE for a working arc or straight aim; only
+direction is required */
+boolean projectile_halo2_solve_ballistic_arc(real speed, real gravity_scale, real_point3d const *origin,
+	real_point3d const *target, real *minimum_speed, real const *time_scale, real const *forced_speed, boolean high_arc,
+	real_vector3d *direction, real *speed_out, real *time_out, real *distance, real *vertical_speed, real *horizontal_speed);
+boolean projectile_halo2_solve_launch_trajectory(long definition_index, real const *speed_override,
+	real_point3d const *origin, real_point3d const *target, real *minimum_speed, real const *time_scale,
+	real const *forced_speed, boolean high_arc, real_vector3d *direction, real *speed_out, real *time, real *distance,
+	boolean *linear);
+/* K projectile_get_gravity (@retail 0xfa170): the kind's downward acceleration,
+negative */
+real projectile_halo2_get_gravity(long definition_index);
+/* K vector3f_get_any_perpendicular (@retail 0x11d000), normalized (K
+vector3f_normalize_get_length) */
+void projectile_halo2_perpendicular(real_vector3d const *vector, real_vector3d *perpendicular);
+/* K projectile_on_parent_destroyed (@retail 0xfd3c0): armed, its fuse
+spent, let go */
+boolean projectile_halo2_on_parent_destroyed(long projectile_index);
 
 #endif
 

@@ -315,6 +315,37 @@ enum
 	UNIT_ACTIONS_HALO2_EXIT_HURRIED_FLAG = 1,
 };
 
+/* K e_unit_request_type's throw, and K e_grenade_throw_state
+(unit_request_ticks.h): idle, waiting to make the grenade, in hand,
+released (a failed creation counts as released) */
+enum
+{
+	_unit_halo2_request_throw_grenade = 22,
+
+	_unit_halo2_grenade_idle = 0,
+	_unit_halo2_grenade_waiting,
+	_unit_halo2_grenade_in_hand,
+	_unit_halo2_grenade_released,
+};
+
+/* the throws so far (ours, for the log and the tests) */
+struct unit_halo2_grenade_statistics
+{
+	long requests;
+	long started;
+	long created;
+	long thrown;
+	long refused_empty;
+	long refused_animation;
+	/* the last throw's game time, place and launch velocity */
+	long last_throw_time;
+	long last_throw_object_index;
+	real_point3d last_throw_position;
+	real_vector3d last_throw_velocity;
+};
+
+struct unit_action_grenade_halo2;
+
 /* ---------- prototypes/UNITS_HALO2.C */
 
 /* the unit of an object of a unit type, or NULL */
@@ -413,6 +444,28 @@ unit_get_aim_origin (unit_object_type.cpp @retail 0xc8290) */
 void unit_halo2_eye_position(long unit_index, real_point3d *position);
 void unit_halo2_aim_origin(long unit_index, real_point3d *point, real_vector3d *aim, real_vector3d *velocity,
 	real const *offsets, boolean project, boolean use_aim);
+
+/* K unit_grenades_left_of_type (unit_object_type.cpp @retail 0xcdff0),
+zero for NONE, and K unit_give_grenades (@retail 0xcccd0): the count
+changed, the type selected, the new count */
+short unit_halo2_grenades_left_of_type(long unit_index, short grenade_type);
+short unit_halo2_give_grenades(long unit_index, short grenade_type, short delta);
+/* the globals' grenade of a type, NULL for none */
+struct unit_action_grenade_halo2 const *unit_halo2_grenade_definition(short grenade_type);
+/* K unit_request_dispatch (@retail 0xe6900) of _unit_request_throw_grenade
+to K unit_grenade_begin_throw (unit_actions.cpp @retail 0xe7fb0): TRUE if a
+timed throw started; an immediate throw (origin and direction, or NULL for
+the eyes and aim) lets go at once and gives FALSE */
+boolean unit_halo2_request_throw_grenade(long unit_index, boolean immediate, real_point3d const *origin,
+	real_vector3d const *direction);
+/* K unit_action_advance_active_requests (@retail 0xe6830) for the throw:
+K unit_action_throw_grenade_update (@retail 0xe8380), the request cleared
+when it ends; TRUE while it updates */
+boolean unit_halo2_advance_grenade_request(long unit_index);
+/* K unit_action_get_grenade_state (unit_grenade_state.cpp @retail 0xe70e0) */
+long unit_halo2_action_get_grenade_state(long unit_index);
+/* the throws so far (ours) */
+void unit_halo2_grenade_counts(struct unit_halo2_grenade_statistics *counts);
 
 #endif
 

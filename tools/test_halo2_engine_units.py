@@ -163,3 +163,52 @@ def test_biped_walks_a_path(tmp_path):
     assert math.isclose(start[2], state["at"][2], abs_tol=1e-6)
     # facing the last line's yaw
     assert math.isclose(state["forward"][0], -1.0, abs_tol=1e-3)
+
+
+GRENADES = re.compile(r"halo2 grenades: (\d+) requests, (\d+) started, (\d+) created, (\d+) thrown, refused (\d+) empty "
+                      r"(\d+) animation; projectiles: (\d+) bounces, (\d+) fuses, (\d+) detonations \((\d+) effects\), "
+                      r"(\d+) blasts")
+THROWN = re.compile(r"halo2 grenades: last thrown \(object [0-9a-f]{8}\) at game time (\d+) from (\S+) (\S+) (\S+) at "
+                    r"(\S+) (\S+) (\S+); last detonation at game time (\d+) at (\S+) (\S+) (\S+)")
+INVENTORY = re.compile(r"end: player \S+'s weapons: .*, grenades (\d+) (\d+)")
+# the multiplayer Master Chief's unit grenade velocity (K unit_action_release_grenade: a player's
+# throw leaves along the aim at the unit's grenade_velocity)
+CHIEF_GRENADE_SPEED = 10.0
+
+
+@pytest.mark.parametrize("name", ["lockout", "coagulation"])
+def test_player_throws_a_grenade(tmp_path, name):
+    """The grenade button asks the unit for a throw (K player_perform_action_requests:
+    _unit_request_throw_grenade); the unit plays the throw, makes the grenade in its hand on the
+    second tick and lets it go at the release event (K unit_action_throw_grenade_update, @retail
+    0xe8380), taking one of its two starting frags. The frag leaves along the aim at the unit's
+    grenade speed, bounces (K projectile material responses), starts its fuse on the floor and
+    detonates: its effect and its blast (K projectile_trigger_explosion @retail 0xfc330). The same
+    over two runs, on two Xbox maps."""
+    if not (engine.MAPS / f"{name}.map").exists() or not engine.binary().exists():
+        pytest.skip("needs the Xbox maps and a built binary")
+    yaw, pitch = (1.5708 if name == "lockout" else 0.0), 0.3
+    script = f"30 {yaw} 0 0 0;1 {yaw} {pitch} 0 0 0x4000000;209 {yaw} {pitch} 0 0"
+    runs = []
+    for run in range(2):
+        result = engine.run(tmp_path / str(run), name, 240, {"HALO_H2_ENGINE_INPUT": script})
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output[-2000:]
+        runs.append(output)
+    counts = [int(v) for v in GRENADES.search(runs[0]).groups()]
+    requests, started, created, thrown, empty, animation, bounces, fuses, detonations, effects, blasts = counts
+    # a button held for one tick: one request, one throw
+    assert (requests, started, created, thrown, empty, animation) == (1, 1, 1, 1, 0, 0), counts
+    assert bounces >= 1 and fuses == 1 and detonations == 1 and effects == 1 and blasts == 1, counts
+    assert INVENTORY.search(runs[0]).groups() == ("1", "0")
+    thrown_line = [float(v) for v in THROWN.search(runs[0]).groups()]
+    velocity = thrown_line[4:7]
+    speed = math.sqrt(sum(v * v for v in velocity))
+    assert math.isclose(speed, CHIEF_GRENADE_SPEED, abs_tol=1e-3), thrown_line
+    assert math.isclose(velocity[2] / speed, math.sin(pitch), abs_tol=1e-3), thrown_line
+    assert math.isclose(math.atan2(velocity[1], velocity[0]), yaw, abs_tol=1e-3), thrown_line
+    # released before it went off, and it went off where it came down
+    assert thrown_line[0] < thrown_line[7]
+    # the same twice
+    assert GRENADES.search(runs[1]).groups() == GRENADES.search(runs[0]).groups()
+    assert THROWN.search(runs[1]).groups() == THROWN.search(runs[0]).groups()

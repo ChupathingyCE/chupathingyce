@@ -366,8 +366,7 @@ static long ai_squads_halo2_new_weapon(
 }
 
 /* K actor_initialize_unit_loadout (actor_lifecycle.cpp @retail 0x1e04a0):
-the vitality limits by difficulty, then the weapons. (The grenade counts
-wait on the unit's grenades) */
+the vitality limits by difficulty, the weapons, then the grenades */
 static void ai_squads_halo2_initialize_unit_loadout(
 	long primary_tag,
 	long character_index,
@@ -455,8 +454,21 @@ static void ai_squads_halo2_initialize_unit_loadout(
 			}
 		}
 	}
-	/* (the grenade counts wait on the unit's grenades) */
-	(void)grenade_type;
+	/* both ends of the count range are possible */
+	if (grenade_type != NONE)
+	{
+		struct character_grenade_halo2 *settings = ai_halo2_character_grenade_settings(character_index, grenade_type);
+
+		if (settings)
+		{
+			short lower = settings->minimum_count;
+			short upper = (short)(settings->maximum_count + 1);
+			long count = (long)((main_halo2_random(main_halo2_deterministic_seed()) * (unsigned long)(upper - lower)) >> 16) + lower;
+
+			unit_halo2_give_grenades(unit_index, grenade_type, (short)count);
+			ai_halo2_statistics()->grenades_given += count;
+		}
+	}
 }
 
 /* K actor_initialize_unit_controller (actor_unit_management.cpp @retail
@@ -630,6 +642,11 @@ static long ai_squads_halo2_create_actor_from_placement(
 			grenade = (short)(placement->grenade_type - 1);
 		else if (squad && squad->grenade_type - 1 != NONE)
 			grenade = (short)(squad->grenade_type - 1);
+		/* (ours) HALO_H2_ENGINE_AI_GRENADE_TYPE: a test's grenade type (0
+		human, 1 plasma) for the placements and squads that give none (a
+		test's encounter on a map whose squads near each other have none) */
+		if (grenade == NONE && getenv("HALO_H2_ENGINE_AI_GRENADE_TYPE"))
+			grenade = (short)atoi(getenv("HALO_H2_ENGINE_AI_GRENADE_TYPE"));
 		ai_squads_halo2_initialize_unit_loadout(primary, character_index, unit_index, secondary, grenade);
 		actor_index = ai_squads_halo2_initialize_unit_controller(character_index, squad_index, unit_index, start_inactive);
 	}

@@ -1012,6 +1012,7 @@ source/ai/ai.c                                                      decomp      
 source/ai/ai_actors_halo2.c                                         halo2/ai          game
 source/ai/ai_communication.c                                        decomp            game
 source/ai/ai_clumps_halo2.c                                         halo2/ai          game
+source/ai/ai_grenades_halo2.c                                       halo2/ai          game
 source/ai/ai_debug.c                                                decomp            game            variadic-prototypes
 source/ai/ai_firing_positions_halo2.c                               halo2/ai          game
 source/ai/ai_halo2.c                                                halo2/ai          game
