@@ -788,3 +788,42 @@ def test_mcc_weather_fog_bank_drawn(tmp_path):
     result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=400)
     output = result.stdout + result.stderr
     assert "1 fog banks drawn, 0 not" in output, output[-3000:]
+
+
+def test_mcc_weather_particles_program(tmp_path):
+    # (ours) MCC Lockout's snow (K weather_particles_render @retail 0x391f0)
+    # draws through our copy of the Xbox's weather-particle vertex program
+    # (render globals slot 22, K _global_vertex_shader_weather_particles):
+    # its 9 instructions' words are the Xbox map's, word for word. Before,
+    # MCC maps left the particles out. HALO_H2_ENGINE_MCC_WEATHER=0 still does
+    xbox = os.environ.get("HALO_H2_XBOX_MAPS")
+    mcc = os.environ.get("HALO_H2_MCC_MAPS")
+    xbox = Path(xbox).expanduser() if xbox else None
+    mcc = Path(mcc).expanduser() if mcc else None
+    if not xbox or not (xbox / "lockout.map").exists() or not mcc or not (mcc / "lockout.map").exists():
+        pytest.skip("no Xbox and MCC Lockout (HALO_H2_XBOX_MAPS, HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text('-8.992137 1.025707 -9.580014\n0.695921 0.718118 0.000000\n-0.000000 0.000000 1.000000\n1.221730\n')
+    env = {"HALO_H2_ENGINE_TICKS": "2", "HALO_H2_ENGINE_FRAMES": "4", "HALO_H2_ENGINE_CAMERA": str(camera),
+           "HALO_H2_ENGINE_DEBUG": "0", "HALO_H2_ENGINE_LOCAL_SEED": "0x5151",
+           "HALO_H2_ENGINE_WEATHER_SECONDS": "0.0333333", "HALO_H2_ENGINE_DUMP_GLOBAL_VS": "22"}
+    words = re.compile(r"halo2 render: dump:   ((?:[0-9a-f]{8} ?){4}|tail [0-9a-f]{8})$")
+
+    def program(output):
+        lines = output.splitlines()
+        for at, line in enumerate(lines):
+            if "dump: global vs slot 22 " in line:
+                return line.split(" entry ")[1], [m.group(1) for m in (words.search(l) for l in lines[at + 1:at + 11]) if m]
+        return None
+
+    theirs_output = xbox_native_run(tmp_path / "xbox", xbox, "lockout", env)
+    ours_output = mcc_native_run(tmp_path / "mcc", mcc, "lockout", camera, env)
+    theirs, ours = program(theirs_output), program(ours_output)
+    assert theirs and ours and len(ours[1]) == 10 and theirs[0] == "0: 148 bytes", (theirs, ours)
+    assert ours == theirs, (ours, theirs)
+    assert "(ours, MCC)" in ours_output
+    assert "1 volumes drawn (0 not read)" in ours_output, ours_output[-3000:]
+    off = mcc_native_run(tmp_path / "off", mcc, "lockout", camera, dict(env, HALO_H2_ENGINE_MCC_WEATHER="0"))
+    assert "0 volumes drawn (1 not read)" in off, off[-3000:]

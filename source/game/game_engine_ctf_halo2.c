@@ -19,12 +19,10 @@ ctf_assault.h and ctf_assault_engine.h; each function cites its original.
 The events and their announcements (pickup, drop, returns, scores,
 arming, the defender, refused actions) and the grab, score, plant and
 return statistics and medals go through game_engine_events_halo2.c and
-game_results_halo2.c. What isn't here yet, each where Kirk has it: the
-holder's record (K game_results_record_objective_holder), the
-planted bomb's detonation effect, return effect and blast damage (K
-ctf_return_objective_home: effect_new_at_markers, damage_apply_in_radius),
-the carrier's weakened camouflage (K player_weaken_camouflage), the
-warning icons, the update
+game_results_halo2.c. The bomb's blast goes through damage_apply_in_radius
+(damage_halo2.c). What isn't here yet, each where Kirk has it: the
+planted bomb's detonation and return effects (K ctf_return_objective_home:
+effect_new_at_markers), the warning icons, the update
 the host sends (build_mode_update, apply_mode_update) and the status
 message.
 
@@ -46,6 +44,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapons_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/damage_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "units/units_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -118,6 +117,8 @@ enum
 
 	/* K s_map_item_constants::pickup_radius */
 	CTF_HALO2_PICKUP_RADIUS_OFFSET = 0xD8,
+	/* K s_map_item_constants::detonation_damage_index */
+	CTF_HALO2_DETONATION_DAMAGE_OFFSET = 0xE8,
 };
 
 #define CTF_HALO2_SLOW_CARRIER 0.75f            /* K k_carrier_speed_slow_multiplier */
@@ -689,8 +690,9 @@ static void ctf_halo2_award_objective_point(
 /* K ctf_return_objective_home (@retail 0x242660): a planted bomb
 detonates first (unless skips_detonation or the game is finishing), which
 can score for its planter; the timers and charge reset; with a spawn
-marker the item is home again. (The detonation and return effects and the
-blast damage come with the effects; the detonation's point is here) */
+marker the item is home again. A detonation's blast hurts what is near
+(K damage_apply_in_radius). (The detonation and return effects come with
+the effects) */
 static void ctf_halo2_return_objective_home(
 	long object_index,
 	boolean skips_detonation)
@@ -711,6 +713,35 @@ static void ctf_halo2_return_objective_home(
 		{
 			ctf_halo2_award_objective_point(planter_index, target_team);
 			state->bomb_planters[slot] = NONE;
+		}
+		/* the blast, with or without an effect, at the bomb for its owner
+		(K damage_apply_in_radius) */
+		{
+			unsigned char const *constants = game_engine_halo2_map_item_constants();
+			long damage_index = NONE;
+
+			if (constants)
+				memcpy(&damage_index, constants + CTF_HALO2_DETONATION_DAMAGE_OFFSET, sizeof(damage_index));
+			if (damage_index != NONE)
+			{
+				struct object_halo2 const *bomb = object_halo2_get(object_index);
+				struct damage_halo2_event damage;
+				real_point3d position;
+
+				object_halo2_world_position(object_index, &position);
+				damage_halo2_event_initialize(&damage, damage_index);
+				damage.owner.object_index = bomb->owner_object_index;
+				damage.owner.player_index = bomb->credited_player_index;
+				damage.owner.team = bomb->owner_team;
+				damage.scale = 1.0f;
+				damage.origin = position;
+				damage.position = position;
+				damage.direction.i = 0.0f;
+				damage.direction.j = 0.0f;
+				damage.direction.k = 1.0f;
+				damage.damage_kind = _damage_halo2_bomb_blast;
+				damage_halo2_apply_in_radius(&damage, NONE);
+			}
 		}
 	}
 	state->seconds_left[slot] = NONE;

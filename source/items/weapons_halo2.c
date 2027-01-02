@@ -964,7 +964,8 @@ void weapon_halo2_place(
 		weapon->item.object.position.z += WEAPON_HALO2_PLACEMENT_LIFT;
 }
 
-/* K weapon_tick (@retail 0xfdfb0): the draw delay, the switch, heat and
+/* K weapon_tick (@retail 0xfdfb0), after the item's own update (K
+g_object_type_weapon's hierarchy: item_advance_tick first): the draw delay, the switch, heat and
 overheating, the magazines, the triggers and then the barrels, so a
 trigger can request a shot and its barrel take it on the same tick; the
 firing level, barrel cycle, spread and kick. TRUE to stay awake */
@@ -982,6 +983,8 @@ boolean weapon_halo2_update(
 
 	if (!definition)
 		return FALSE;
+	keep_awake = item_halo2_advance_tick(weapon_index);
+	weapon = weapon_halo2_get(weapon_index);
 	unit_index = weapon_halo2_owner_unit(weapon);
 	barrel_blend = weapon_halo2_barrel_blend(unit_index, weapon_index);
 	if (WEAPON_HALO2_TEST(definition->flags, _weapon_definition_halo2_uses_dual_wield_spread_bit))

@@ -1394,6 +1394,7 @@ struct ai_halo2_statistics
 	long clump_references_created;
 	long clump_enemy_sightings; /* K clump_record_enemy_sighting's first sightings */
 	long clump_state_changes[4]; /* entries into idle, postcombat, alert and combat */
+	long tracking_selections; /* K actor_select_tracked_props */
 };
 
 /* ---------- prototypes/AI_HALO2.C */
@@ -1564,6 +1565,8 @@ void ai_props_halo2_record_awareness(long prop_ref_index);
 void ai_props_halo2_tick_timers(long prop_ref_index);
 /* K actor_refresh_sight_and_memory (@retail 0x262ba0): each prop's memory */
 void ai_props_halo2_refresh_memory(long actor_index, real_point3d const *origin);
+/* K actor_select_tracked_props (@retail 0x263210) */
+void ai_props_halo2_select_tracked_props(long actor_index);
 /* K prop_update_threat_level (@retail 0x267180) and
 actor_get_target_threat_level (@retail 0x2684f0) */
 short ai_props_halo2_update_threat_level(long prop_ref_index);

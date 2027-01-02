@@ -908,7 +908,7 @@ static boolean players_halo2_input_parse_line(
 /* an object's bounding sphere (ours until K object_refresh_nodes_and_bounds:
 the definition's offset turned by the object's axes, its cull radius
 scaled) */
-static void player_halo2_object_bounds(
+void player_halo2_object_bounds(
 	long object_index,
 	real_point3d *center,
 	real *radius)

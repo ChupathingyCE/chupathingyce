@@ -2449,13 +2449,17 @@ static void ai_actors_halo2_run_behavior_tick(
 
 	if (!actor || !actor->can_update || actor->is_swarm || actor->unit_index == NONE)
 		return;
+	/* K: the path and tracking turns first, then the sight and memory,
+	which start by picking the tracked props on a tracking turn */
+	ai_movement_halo2_schedule_periodic_updates(actor_index);
 	ai_actors_halo2_tick_reference_timers(actor);
+	if (actor->is_tracking_update_due)
+		ai_props_halo2_select_tracked_props(actor_index);
 	if (actor->can_run_sight_check)
 		ai_actors_halo2_refresh_sight(actor_index, check_interval_ticks);
 	ai_props_halo2_refresh_memory(actor_index, &actor->head_position);
 	ai_actors_halo2_choose_target(actor);
 	ai_actors_halo2_update_threat(actor_index, actor);
-	ai_movement_halo2_schedule_periodic_updates(actor_index);
 	/* K clears from the aiming mode to the goal each tick */
 	memset(&actor->aiming_mode, 0, offsetof(struct actor_halo2, goal_type) - offsetof(struct actor_halo2, aiming_mode));
 	actor->requested_animation_mode = (unsigned long)NONE;

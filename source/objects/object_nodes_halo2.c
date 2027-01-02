@@ -32,6 +32,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/render/render_definitions_halo2.h"
 
+#include <math.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -296,6 +297,59 @@ static void object_nodes_halo2_model_deferred_mask(
 	memcpy(raw, (unsigned char const *)model + OBJECT_NODES_HALO2_MODEL_DEFERRED_MASK_OFFSET, sizeof(raw));
 	for (i = 0; i < ANIMATION_HALO2_NODE_MASK_WORDS; i++)
 		mask[i] = raw[i];
+}
+
+/* K quaternion_from_matrix3x3 (matrix4x3.cpp @retail 0x141f60): the axes'
+rotation, w not negative; near a half turn from the largest diagonal */
+static void object_nodes_halo2_quaternion_from_axes(
+	real_matrix4x3 const *matrix,
+	struct animation_orientation_halo2 *out)
+{
+	real elements[9];
+	real quaternion[3];
+	real trace = matrix->left.j + matrix->forward.i + matrix->up.k;
+
+	elements[0] = matrix->forward.i; elements[1] = matrix->forward.j; elements[2] = matrix->forward.k;
+	elements[3] = matrix->left.i; elements[4] = matrix->left.j; elements[5] = matrix->left.k;
+	elements[6] = matrix->up.i; elements[7] = matrix->up.j; elements[8] = matrix->up.k;
+	if (trace > 0.0f)
+	{
+		real root = (real)(sqrt(trace + 1.0f) * 0.5f);
+		real inverse = 0.25f / root;
+
+		out->rotation.w = root;
+		out->rotation.i = (matrix->left.k - matrix->up.j) * inverse;
+		out->rotation.j = (matrix->up.i - matrix->forward.k) * inverse;
+		out->rotation.k = (matrix->forward.j - matrix->left.i) * inverse;
+	}
+	else
+	{
+		long major = 0, next, third;
+		real root, inverse;
+
+		if (matrix->left.j > matrix->forward.i)
+			major = 1;
+		if (matrix->up.k > elements[major * 4])
+			major = 2;
+		next = (major + 1) % 3;
+		third = (major + 2) % 3;
+		root = (real)(sqrt(elements[major * 4] - elements[next * 4] - elements[third * 4] + 1.0f) * 0.5f);
+		inverse = 0.25f / root;
+		quaternion[major] = root;
+		out->rotation.w = (elements[next * 3 + third] - elements[third * 3 + next]) * inverse;
+		quaternion[next] = (elements[major * 3 + next] + elements[next * 3 + major]) * inverse;
+		quaternion[third] = (elements[major * 3 + third] + elements[third * 3 + major]) * inverse;
+		out->rotation.i = quaternion[0];
+		out->rotation.j = quaternion[1];
+		out->rotation.k = quaternion[2];
+	}
+	if (out->rotation.w < 0.0f)
+	{
+		out->rotation.w = 0.0f - out->rotation.w;
+		out->rotation.i = 0.0f - out->rotation.i;
+		out->rotation.j = 0.0f - out->rotation.j;
+		out->rotation.k = 0.0f - out->rotation.k;
+	}
 }
 
 /* ---------- public code */
@@ -699,6 +753,102 @@ void object_halo2_nodes_complete_for_rendering(
 		object_nodes_halo2_orientation_matrix(&local, &orientations[node]);
 		matrix4x3_multiply(&matrices[render_node->parent_node_index], &local, &matrices[node]);
 	}
+}
+
+
+/* K object_orientations_from_matrices (object_transforms.cpp @retail
+0xbfa40): each node's orientation from the node matrices, relative to its
+parent node or, for a root, to the object's root matrix, so animation can
+go on where physics left the nodes. node_mask NULL: every node */
+void object_halo2_orientations_from_matrices(
+	long object_index,
+	unsigned long const *node_mask)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct model_definition_halo2 const *model;
+	struct render_model_tag_halo2 const *render_model;
+	struct animation_orientation_halo2 *orientations;
+	real_matrix4x3 *matrices;
+	real_matrix4x3 const *parent;
+	real_matrix4x3 root, inverse_root, inverse_parent, relative;
+	boolean parent_mirrored;
+	long count, matrix_count, i;
+
+	if (!object || object->orientations.offset == NONE)
+		return;
+	model = object_nodes_halo2_model(object);
+	render_model = object_nodes_halo2_render_model(model);
+	if (!render_model)
+		return;
+	orientations = object_nodes_halo2_orientations(object, &count);
+	matrices = object_nodes_halo2_matrices(object, &matrix_count);
+	if (!orientations || !matrices)
+		return;
+	/* K's port: no more than the model's nodes (and, ours, the matrices) */
+	if (count > render_model->nodes.count)
+		count = render_model->nodes.count;
+	if (count > matrix_count)
+		count = matrix_count;
+	parent = object_nodes_halo2_parent_matrix(object, &parent_mirrored);
+	object_nodes_halo2_build_root_matrix(&object->position, &object->forward, &object->up, object->scale,
+		(object->object_flags >> _object_halo2_mirrored_bit) & 1, parent, parent_mirrored, &root);
+	matrix4x3_inverse(&root, &inverse_root);
+	for (i = 0; i < count; i++)
+	{
+		struct render_model_node_halo2 const *node;
+
+		if (node_mask && !(node_mask[i >> 5] & (1UL << (i & 31))))
+			continue;
+		node = TAG_BLOCK_HALO2_GET(&render_model->nodes, i, struct render_model_node_halo2);
+		if (!node)
+			break;
+		if (node->parent_node_index != NONE && node->parent_node_index >= 0 && node->parent_node_index < count)
+		{
+			matrix4x3_inverse(&matrices[node->parent_node_index], &inverse_parent);
+			matrix4x3_multiply(&inverse_parent, &matrices[i], &relative);
+		}
+		else
+		{
+			matrix4x3_multiply(&inverse_root, &matrices[i], &relative);
+		}
+		object_nodes_halo2_quaternion_from_axes(&relative, &orientations[i]);
+		orientations[i].position = relative.position;
+		orientations[i].scale = relative.scale;
+	}
+}
+
+/* K item_set_preserve_node_orientations (items.cpp, inline): whether the
+object keeps its node orientations as physics leaves them instead of
+having them animated. Clearing a set flag first rebuilds the orientations
+from the matrices. Nothing for an object without stored orientations */
+void object_halo2_set_keeps_node_orientations(
+	long object_index,
+	boolean keep)
+{
+	struct object_halo2 *object = object_index == NONE ? NULL : object_halo2_get(object_index);
+
+	if (!object || object->orientations.offset == NONE)
+		return;
+	if (keep)
+	{
+		object->object_flags |= 1UL << _object_nodes_halo2_keeps_node_orientations_bit;
+	}
+	else
+	{
+		if ((object->object_flags >> _object_nodes_halo2_keeps_node_orientations_bit) & 1)
+			object_halo2_orientations_from_matrices(object_index, NULL);
+		object->object_flags &= ~(1UL << _object_nodes_halo2_keeps_node_orientations_bit);
+	}
+}
+
+/* whether the object keeps its node orientations (K object_datum.h
+_object_keeps_node_orientations_bit) */
+boolean object_halo2_keeps_node_orientations(
+	long object_index)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+
+	return object && ((object->object_flags >> _object_nodes_halo2_keeps_node_orientations_bit) & 1);
 }
 
 #endif

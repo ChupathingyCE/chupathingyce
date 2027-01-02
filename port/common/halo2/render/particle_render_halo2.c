@@ -758,7 +758,10 @@ long particle_render_halo2_queue_for_view(
 	if (halo2_mcc_loaded())
 	{
 		/* (the sprite's vertex program is MCC's bytecode: no program of ours
-		yet) */
+		yet. Every sprite goes through one vrtx, particle, at the quad
+		entries 7 and 8 (K particle_sprite_bind_shader_pass); the Xbox's are
+		51 and 63 instructions. With this skip lifted, every location fails
+		there, as a pass missing) */
 		if (!particle_render_halo2_globals.logged_mcc)
 		{
 			particle_render_halo2_globals.logged_mcc = TRUE;
