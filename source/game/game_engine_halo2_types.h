@@ -71,6 +71,9 @@ struct game_engine_halo2_type
 	void (*on_objective_picked_up)(long object_index, long unit_index);
 	void (*on_objective_dropped)(long object_index, long unit_index);
 	void (*add_spawn_influences)(long player_index, struct spawn_influence_halo2_list *list);
+	/* NULL: nothing (K c_game_engine::prepare_round); called by
+	game_engine_prepare_round and, for King of the Hill, at the round's start */
+	void (*prepare_round)(void);
 	/* (ours, for the log) the game type's own state in a line, "" for none;
 	the log writes it whenever it changes */
 	void (*describe_state)(char *line, long size);
@@ -106,6 +109,11 @@ first entry in the slot, NULL for none or without a game type */
 struct game_engine_halo2_objective *game_engine_halo2_find_objective_entry(short objective_slot);
 /* K game_engine_register_objective (@retail 0x15e050) */
 void game_engine_halo2_register_objective(long object_index, short objective_slot);
+/* K game_engine_return_objective (@retail 0x15e360): the objective item
+dropped by its carrier and moved to the point */
+void game_engine_halo2_return_objective(real_point3d const *point, long object_index);
+/* K item_is_below_kill_plane (item_abandonment_tests.cpp @retail 0x162b90) */
+boolean game_engine_halo2_item_is_below_kill_plane(long item_index);
 /* K player_find_unit_item_of_type (player_queries.cpp) */
 long game_engine_halo2_player_find_unit_item_of_type(long player_index, long objective_type);
 /* K engine_object_definition (engine_object_definition.h) */
@@ -126,6 +134,9 @@ boolean game_engine_halo2_juggernaut_is(short player_slot);
 /* K c_ball_possession_engine (game_engine_defaults.cpp, team_ball_scoring.cpp):
 game_engine_oddball_halo2.c */
 extern struct game_engine_halo2_type const game_engine_halo2_oddball;
+/* K c_hill_game_engine (hill_game_engine.cpp, hill_and_territories.cpp):
+game_engine_king_halo2.c */
+extern struct game_engine_halo2_type const game_engine_halo2_king;
 
 #endif
 

@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
+#include "../../port/common/halo2/definitions/weapon_definitions_halo2.h"
 #include "../../port/common/halo2/ui/halo2_ui.h" /* port: strings_halo2_copy (K localized_text_copy) */
 
 #include <ctype.h>
@@ -104,6 +105,10 @@ enum
 	_player_halo2_multiplayer_alternate_hud = 3,
 	PLAYER_HALO2_USE_FLAGS = 0xF,
 	PLAYER_HALO2_SWITCH_FLAGS = 0xF0,
+	/* K k_drop_unstowable_weapon_buttons (player_lifecycle.cpp): primary
+	fire held (K _input_primary_fire_held_bit, 16) and the grenade (K
+	_input_throw_grenade_bit, 26) */
+	PLAYERS_HALO2_DROP_UNSTOWABLE_WEAPON_BUTTONS = (1 << 16) | (1 << 26),
 	/* K k_use_player_colors_flag */
 	PLAYER_HALO2_USE_PLAYER_COLORS_FLAG = 8,
 	/* K k_variant_team_limit */
@@ -149,7 +154,7 @@ struct players_halo2_input_line
 	unsigned long buttons;
 	real fire;
 	unsigned long flags;             /* the interaction flags (use held ...) */
-	short aim_at;                    /* (a lab aid) "enemy", "other" or "item" for the yaw and pitch: 1, 2, 3 */
+	short aim_at;                    /* (a lab aid) "enemy", "other", "item" or "hill" for the yaw and pitch: 1 to 4 */
 };
 
 /* ---------- globals */
@@ -852,9 +857,9 @@ static boolean players_halo2_input_parse_line(
 		line->aim_at = *p == 'e' ? 1 : 2;
 		p += 5;
 	}
-	else if (!strncmp(p, "item", 4))
+	else if (!strncmp(p, "item", 4) || !strncmp(p, "hill", 4))
 	{
-		line->aim_at = 3;
+		line->aim_at = *p == 'i' ? 3 : 4;
 		p += 4;
 	}
 	else
@@ -1399,6 +1404,21 @@ void player_control_halo2_build_action(
 	action->secondary_score = state->aim_secondary_score;
 }
 
+/* K player_drop_hand_weapon (player_interaction.cpp @retail 0x151b80): the
+hand's weapon dropped, if the player has a unit and the hand a weapon
+(K's drop request: unit_halo2_drop_hand_weapon until the unit's actions;
+a distributed client's request to the host comes with the simulation) */
+static boolean player_halo2_drop_hand_weapon(
+	long player_index,
+	boolean primary)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+
+	if (!player || player->unit_index == NONE)
+		return FALSE;
+	return unit_halo2_drop_hand_weapon(player->unit_index, primary ? _unit_halo2_hand_primary : _unit_halo2_hand_offhand);
+}
+
 /* K players_update_spawns_and_actions (@retail 0x14d3a0): the
 connections, the spawns (a multiplayer player with no unit spawns on its
 first try; the respawn countdown comes with the game engine's rules), each
@@ -1535,6 +1555,22 @@ void players_halo2_update_spawns_and_actions(
 
 			if (weapon_index != NONE && player_halo2_pick_up_weapon(index, FALSE, weapon_index))
 				player->flags |= 1U << _player_halo2_switch_consumed_bit;
+		}
+		/* K player_perform_action_requests, the weapon that can't be put away:
+		with one hand's slot empty and a main weapon that can't be stowed (a
+		ball, a flag, a bomb), primary fire held or a grenade drops it (K
+		k_drop_unstowable_weapon_buttons). (K's desired weapons from the unit
+		come with the weapon switch) */
+		unit = unit_halo2_get(player->unit_index);
+		if (!(unit->primary_weapon_slot != NONE && unit->secondary_weapon_slot != NONE) && unit->primary_weapon_slot != NONE &&
+			(current.buttons & PLAYERS_HALO2_DROP_UNSTOWABLE_WEAPON_BUTTONS))
+		{
+			long weapon_index = unit->weapon_object_indices[unit->primary_weapon_slot];
+			struct weapon_definition_halo2 const *definition = weapon_index != NONE ?
+				tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, object_halo2_get(weapon_index)->definition_index) : NULL;
+
+			if (definition && ((definition->flags >> _weapon_definition_halo2_cannot_be_stowed_bit) & 1))
+				player_halo2_drop_hand_weapon(index, TRUE);
 		}
 	}
 }
@@ -1689,6 +1725,23 @@ static void players_halo2_input_aim_at_objective(
 	}
 }
 
+/* (ours, a lab aid for the headless input's "hill") local player 0's
+yaw toward King of the Hill's hill, level; kept without one */
+static void players_halo2_input_aim_at_hill(
+	real *yaw,
+	real *pitch)
+{
+	struct players_halo2_globals *globals = players_halo2_globals();
+	struct player_halo2 const *player = player_halo2_get(globals->players_by_user[0]);
+	real_point3d center, eye;
+
+	if (!player || player->unit_index == NONE || !game_engine_halo2_king_hill_center(&center))
+		return;
+	unit_halo2_eye_position(player->unit_index, &eye);
+	*yaw = (real)atan2(center.y - eye.y, center.x - eye.x);
+	*pitch = 0.0f;
+}
+
 /* the headless tick's players: local player 0's control state from the
 input's line (as K player_control_read_gamepad would fill it), the action
 built for each local player (K player_control_build_action), and the
@@ -1712,6 +1765,8 @@ void players_halo2_input_update(
 			state->facing_pitch = line->pitch;
 			if (line->aim_at == 3)
 				players_halo2_input_aim_at_objective(&state->facing_yaw, &state->facing_pitch);
+			else if (line->aim_at == 4)
+				players_halo2_input_aim_at_hill(&state->facing_yaw, &state->facing_pitch);
 			else if (line->aim_at)
 				players_halo2_input_aim_at(line->aim_at == 1, &state->facing_yaw, &state->facing_pitch);
 			state->movement_i = line->forward;

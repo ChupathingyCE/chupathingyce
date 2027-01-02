@@ -408,3 +408,89 @@ def test_mcc_texture_cache_room(tmp_path):
     read, size, failed = map(int, found.groups())
     assert read > 200 and size > 64 * 1024 * 1024 and failed == 0, found.group(0)
     assert "game state at 82d47000" in output
+
+
+ILLUM_MODE = re.compile(r"halo2 engine: last mode before the lights: (\d+) of (\d+) parts, (\d+) passes")
+
+
+def test_mcc_illum_mode_drawn(tmp_path):
+    # (K render_view_passes draws _render_mode_last_before_lights, the
+    # self-illumination, after the lightmap; MCC's passes there go through
+    # our programs for each template, shaders_mcc_halo2_template_programs.
+    # Ascension's cam3 draws the same parts as the Xbox map, 23 of 101, each
+    # constant target read but MCC's three extra ones of the 3-channel
+    # template, and none with HALO_H2_ENGINE_ILLUM_MODE=0)
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / "ascension.map").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("10.757103 -3.290730 -0.980154 -0.999991 -0.004330 0.0 0.0 0.0 1.0 1.22173\n")
+    output = mcc_native_run(tmp_path / "on", folder, "ascension", camera, {})
+    frames = [tuple(map(int, groups)) for groups in ILLUM_MODE.findall(output)]
+    assert len(frames) == 2, output[-3000:]
+    assert all(frame == (23, 101, 23) for frame in frames), frames
+    unread = sorted(set(re.findall(r"mcc: (\\\S+): constant target (\w+) \(not read\)", output)))
+    assert unread == [("\\tex_bump_illum_3_channel", target) for target in ("0088", "008a", "008b")], unread
+    output = mcc_native_run(tmp_path / "off", folder, "ascension", camera, {"HALO_H2_ENGINE_ILLUM_MODE": "0"})
+    assert not ILLUM_MODE.findall(output)
+
+
+# the FIRE input of test_halo2_effects.py: turn, then a burst of the SMG
+FRAME_TICKS_INPUT = "10 1.5367 -0.6 0 0 0 0;30 1.5367 -0.6 0 0 0x10000 1;20 1.5367 -0.6 0 0 0 0"
+FRAME_TICK = re.compile(r"halo2 engine: frame tick (\d+) \(([^)]*)\): camera at .*, (\d+) of (\d+) parts, (\d+) of (\d+) objects drawn")
+
+
+def xbox_native_run(tmp_path, folder, name, extra):
+    home, saves, data = tmp_path / "home", tmp_path / "saves", tmp_path / "data"
+    for place in (home, saves, data):
+        place.mkdir(parents=True, exist_ok=True)
+    link = data / "maps_halo2_xbox"
+    if not link.exists():
+        link.symlink_to(folder, target_is_directory=True)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+           "HALO_DATA_ROOT": str(data), "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false",
+           "HALO_CRASH_REPORTS": "no", "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false",
+           "HALO_NET_LIST_GAMES": "false", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "",
+           "HALO_NET_MAPS_URL": "", "HALO_NET_ALLOW_UPNP": "false", "HALO_DEDICATED_PUBLIC": "false",
+           "SDL_VIDEO_DRIVER": "dummy", "SDL_AUDIO_DRIVER": "dummy", "HALO_H2_ENGINE": name,
+           "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"}
+    env.update(extra)
+    result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=400)
+    return result.stdout + result.stderr
+
+
+def test_frame_ticks_leave_the_game_alone(tmp_path):
+    # (ours, debug: HALO_H2_ENGINE_FRAME_TICKS, main_halo2.c) frames drawn
+    # while Lockout ticks, through render_halo2_frame, change nothing the
+    # game simulates: the same state hash each tick (HALO_H2_ENGINE_STATE_TRACE),
+    # the same animation and object-function traces, with the SMG firing
+    # through the frames
+    folder = maps_folder()
+    if not folder or not (folder / "lockout.map").exists():
+        pytest.skip("no Xbox Halo 2 maps (HALO_H2_XBOX_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    runs = {}
+    for name, extra in (("off", {}), ("on", {"HALO_H2_ENGINE_FRAME_TICKS": "45:burst,70", "HALO_H2_ENGINE_FRAME_TICKS_FROM": "20"})):
+        folder_run = tmp_path / name
+        traces = {kind: folder_run / ("%s.txt" % kind) for kind in ("state", "animation", "functions")}
+        folder_run.mkdir()
+        env = {"HALO_H2_ENGINE_TICKS": "80", "HALO_H2_ENGINE_INPUT": FRAME_TICKS_INPUT,
+               "HALO_H2_ENGINE_STATE_TRACE": str(traces["state"]), "HALO_H2_ENGINE_ANIMATION_TRACE": str(traces["animation"]),
+               "HALO_H2_ENGINE_FUNCTION_TRACE": str(traces["functions"])}
+        env.update(extra)
+        output = xbox_native_run(folder_run, folder, "lockout", env)
+        runs[name] = (output, {kind: path.read_text() for kind, path in traces.items()})
+    output = runs["on"][0]
+    shots = [(int(m.group(1)), m.group(2), int(m.group(3)), int(m.group(5))) for m in FRAME_TICK.finditer(output)]
+    assert [shot[:2] for shot in shots] == [(45, "burst"), (70, "native-tick70")], output[-3000:]
+    assert all(parts > 0 and objects > 0 for _, _, parts, objects in shots), shots
+    assert "halo2 engine: frame ticks: drew 51 frames" in output, output[-3000:]
+    assert "frame tick" not in runs["off"][0]
+    state = {name: [line.split(" game state ")[0] for line in run[1]["state"].splitlines()] for name, run in runs.items()}
+    assert len(state["on"]) == 80 and state["on"] == state["off"]
+    assert runs["on"][1]["animation"] == runs["off"][1]["animation"] and runs["on"][1]["animation"]
+    assert runs["on"][1]["functions"] == runs["off"][1]["functions"] and runs["on"][1]["functions"]

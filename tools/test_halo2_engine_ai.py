@@ -48,6 +48,7 @@ Needs HALO_H2_XBOX_MAPS (or ~/halo-maps/maps_halo2_xbox) and a built
 binary; skips without them.
 """
 
+import math
 import os
 import re
 from pathlib import Path
@@ -63,7 +64,8 @@ COUNTS = re.compile(r"halo2 ai: (\d+) squads spawned, (\d+) actors created \((\d
 TRACE_LOG = re.compile(r"halo2 ai: trace (\d+) lines, hash ([0-9a-f]{8})")
 LINE = re.compile(r"(\d+) actor (\d+) squad (\d+) team (-?\d+) behavior (-?\d+)/(-?\d+)/(-?\d+) target (-?\d+) (-?\d+) "
                   r"alert (\d+) fire (\d+) at (\S+) (\S+) (\S+) weapon (-?\d+) rounds (-?\d+) (-?\d+) "
-                  r"vitality (\S+) (\S+) goal (\d+) claim (-?\d+) (-?\d+) route (\d+) to (\S+) (\S+) (\S+)")
+                  r"vitality (\S+) (\S+) goal (\d+) claim (-?\d+) (-?\d+) route (\d+) to (\S+) (\S+) (\S+) "
+                  r"kind (-?\d+) look (\S+) (\S+) (\S+) facing (\S+) (\S+)")
 PROJECTILE = re.compile(r"(\d+) projectile (\d+) at (\S+) (\S+) (\S+) velocity (\S+) (\S+) (\S+)")
 SHOTS = re.compile(r"(\d+) projectiles shots (\d+) hits (\d+) (\d+)")
 END = re.compile(r"end (\d+) lines hash ([0-9a-f]{8})")
@@ -82,6 +84,8 @@ FLOOR = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt"
 POSITIONS = re.compile(r"halo2 ai: (\d+) firing-position searches, (\d+) claims, (\d+) paths planned \((\d+) failed\)")
 PATHS = re.compile(r"halo2 ai: (\d+) sectors, (\d+) path bindings, (\d+) path searches \((\d+) found, (\d+) nodes\), "
                    r"(\d+) routes \((\d+) steps, (\d+) incomplete\)")
+# K object kinds (object_kinds.h)
+KIND_BIPED, KIND_VEHICLE = 0, 1
 # K _goal_firing_position, k_route_following, the atrium's zone
 FIRING_POSITION_GOAL, FOLLOWING, ATRIUM_ZONE = 4, 1, 1
 
@@ -193,10 +197,51 @@ def test_spacestation_empty_turret_is_no_target(tmp_path):
     output, lines = run(tmp_path, SPACESTATION, 300, {"HALO_H2_ENGINE_AI_PLACE": FLOOR}, mcc=True)
     counts = list(map(int, COUNTS.search(output).groups()))
     assert counts[0] == 3 and counts[1] > 0
-    # no one notices anything, so no one fights or shoots
-    assert counts[6] == 0 and counts[9] == 0
     rows, _, _ = check_trace(output, lines, 300)
-    assert all(int(row[7]) == -1 for row in rows)
+    # the unmanned turret on the floor is never a target (K
+    # clump_score_prop_candidate: a vehicle without an actor is no enemy);
+    # the floor's actors glance round (K actor_update_looking) and find
+    # each other's units over the low walls instead
+    assert all(int(row[26]) != KIND_VEHICLE for row in rows if int(row[7]) != -1)
+    assert counts[6] > 0 and {int(row[26]) for row in rows if int(row[7]) != -1} == {KIND_BIPED}
+
+
+def test_spacestation_gaze(tmp_path):
+    # K actor_update_looking (actor_aim_and_gaze.cpp @retail 0x298370):
+    # with nothing to aim at, an actor's aim and gaze idle (K
+    # actor_update_idle_direction @retail 0x2980d0, actor_choose_idle_direction
+    # @retail 0x297660) along clear rays, each held for the character's
+    # idle times, so an idle actor's look turns from its facing; once it
+    # has a target its aim and gaze follow the target and the unit turns
+    # to face it, far from where it started
+    runs = [run(tmp_path / name, SPACESTATION, 300, {"HALO_H2_ENGINE_AI_PLACE": FLOOR}, mcc=True) for name in "ab"]
+    assert runs[0][1] == runs[1][1]
+    output, lines = runs[0]
+    rows, _, _ = check_trace(output, lines, 300)
+    tracks = {}
+    for row in rows:
+        tracks.setdefault(int(row[1]), []).append(row)
+    def look(row):
+        return float(row[27]), float(row[28])
+    def facing(row):
+        return float(row[30]), float(row[31])
+    def angle(a, b):
+        la, lb = math.hypot(*a), math.hypot(*b)
+        if la == 0.0 or lb == 0.0:
+            return 0.0
+        return math.degrees(math.acos(max(-1.0, min(1.0, (a[0] * b[0] + a[1] * b[1]) / (la * lb)))))
+    glanced, turned = [], []
+    for actor, track in tracks.items():
+        idle = [row for row in track if int(row[7]) == -1]
+        # an idle gaze takes more than one direction, and leaves the facing
+        if len({(round(look(row)[0], 2), round(look(row)[1], 2)) for row in idle}) > 2 and \
+                max(angle(look(row), facing(row)) for row in idle) > 2.0:
+            glanced.append(actor)
+        start = facing(track[0])
+        if any(int(row[7]) != -1 for row in track) and max(angle(start, facing(row)) for row in track) > 60.0:
+            turned.append(actor)
+    assert glanced, {actor: len(track) for actor, track in tracks.items()}
+    assert turned
 
 
 def test_spacestation_firing_positions(tmp_path):

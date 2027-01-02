@@ -339,6 +339,10 @@ boolean game_engine_halo2_can_pick_up_objective(long player_index, long object_i
 struct spawn_influence_halo2_list;
 void game_engine_halo2_add_spawn_influences(long player_index, struct spawn_influence_halo2_list *list);
 
+/* (ours, a lab aid for the headless input) King of the Hill's hill
+center, FALSE without a valid hill (game_engine_king_halo2.c) */
+boolean game_engine_halo2_king_hill_center(real_point3d *center);
+
 /* K game_finish_countdown_start (game_loop.cpp @retail 0x1389c0),
 game_finish_countdown_done (@retail 0x138a10) and
 game_finish_countdown_update (@retail 0x138eb0) */

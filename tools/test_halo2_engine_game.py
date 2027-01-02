@@ -17,8 +17,6 @@ score, the respawn and the game's end are the engine's. Both machines run
 the host's ticks, so every line the engine logs (the scores with their
 tick, the spawns and their starting locations, the game's end) must be the
 same on both. Needs the build and the Xbox maps; skips without them."""
-import os
-import random
 import re
 import sys
 import time
@@ -45,7 +43,7 @@ def play(tmp_path, ticks, variant, host_extra=None, peer_extra=None):
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
-    base = random.Random(os.getpid() ^ int(time.time() * 1000)).randrange(20000, 60000, 256)
+    base = net.lab_base()
     # the game's id seeds the spawns (K player_choose_spawn_location): the
     # host's lab leader fixes it (HALO_H2_NET_LAB_GAME_ID, a lab aid) so the
     # players meet the same way on every run; a test can name its own
@@ -324,3 +322,104 @@ def test_oddball(tmp_path):
     assert OVER.search(text), report
     # kills don't score in Oddball: nobody died
     assert all(players[1][0] == 0 for _, _, players in lines), report
+
+
+ODDBALL_LOOSE = re.compile(r"halo2 game engine: tick (\d+), game time \d+, oddball homes [-\d ]+; ball 0: object ([0-9a-f]{8}) "
+                           r"carrier (-?\d+) intervals -?\d+, (away|home or carried)(?:, loose at (\S+) (\S+) (\S+))?")
+
+
+def test_oddball_return_home(tmp_path):
+    """Oddball's return home (K oddball_update_ball, team_ball_scoring.cpp
+    @retail 0x2bc990): the host's player takes the ball as in test_oddball,
+    walks off with it and holds primary fire, which drops a weapon that
+    can't be put away (K player_perform_action_requests'
+    k_drop_unstowable_weapon_buttons, player_drop_hand_weapon). The loose
+    ball counts its ticks away from home (more than half a unit from its
+    marker) and on the 1200th (K k_ball_return_seconds, 40 s of 30 ticks)
+    goes back to its home marker (K oddball_return_ball_home,
+    game_engine_return_objective: object_set_position_and_axes and
+    object_reset_for_teleport). Both machines log the same ticks."""
+    text, report = play(tmp_path, 1600, {"HALO_H2_ENGINE_GAME_TYPE": "3", "HALO_H2_ENGINE_SCORE_LIMIT": "50",
+                                         "HALO_H2_ENGINE_TIME_LIMIT": "120", "HALO_H2_NET_LAB_GAME_ID": "6",
+                                         "HALO_H2_NET_LAB_SEED": "1"},
+                        {"HALO_H2_ENGINE_INPUT": "200 item 1 0 0 0 0x2;10 0 0 0 0 0x10000 1 0;1500 0 0 0 0 0 0 0"},
+                        {"HALO_H2_ENGINE_INPUT": "1700 0 0 0 0 0 0 0"})
+    states = [(int(m.group(1)), m.group(2), int(m.group(3)), m.group(4),
+               tuple(map(float, m.group(5, 6, 7))) if m.group(5) else None) for m in ODDBALL_LOOSE.finditer(text)]
+    assert states and states[0][0] == 0 and states[0][2] == -1 and states[0][3] == "home or carried", report
+    home = states[0][4]
+    # the same ball all game
+    assert all(state[1] == states[0][1] for state in states), report
+    picked = [state for state in states if state[2] == 0]
+    assert picked, report
+    # the drop: loose and away, more than half a unit from home
+    dropped = [state for state in states if state[0] > picked[0][0] and state[2] == -1]
+    assert dropped and dropped[0][3] == "away", report
+    drop_tick, _, _, _, place = dropped[0]
+    assert sum((a - b) ** 2 for a, b in zip(place, home)) > 0.25, report
+    # the 1200th tick away (the drop's tick the first) puts it home
+    returned = [state for state in states if state[0] > drop_tick and state[4] == home]
+    assert returned and returned[0][0] == drop_tick + 1199 and returned[0][3] == "away", report
+    after = [state for state in states if state[0] > returned[0][0]]
+    assert after and after[0][0] == returned[0][0] + 1 and after[0][3] == "home or carried" and after[0][4] == home, report
+    # nothing moves it between the drop and the return
+    assert all(state[4] == place for state in states if drop_tick <= state[0] < returned[0][0]), report
+
+
+HILL = re.compile(r"halo2 game engine: tick (\d+), game time \d+, hill (-?\d+): markers (\d+), center (\S+) (\S+) (\S+), "
+                  r"radius (\S+), heights \S+ to \S+, occupants ([0-9a-f]{4})")
+
+
+def test_king_of_the_hill(tmp_path):
+    """King of the Hill (K c_hill_game_engine, hill_game_engine.cpp and
+    hill_and_territories.cpp) on Lockout for twenty seconds, the hill moving
+    every eight (HALO_H2_ENGINE_MODE_PARAMETER, a lab aid), with the lab's
+    game id and seed fixed (HALO_H2_NET_LAB_GAME_ID=6, HALO_H2_NET_LAB_SEED=1,
+    lab aids) so the host's player starts on the first hill's floor. The
+    round's start sets hill 0 from its marker pairs (K prepare_round,
+    hill_set, hill_build_polygon: the spline's 32 points, the markers' mean
+    as the center). The host's player walks at the hill (the headless
+    input's "hill", a lab aid); inside the outline (K
+    hill_has_player_in_bounds) its time on the hill counts (K update_player)
+    and each whole second of it scores a point (K hill_update_scores). At
+    eight seconds the hill moves to another of the map's hills (K update,
+    hill_choose_next from the shared seed); off the new hill the player
+    scores no more, and the round ends on the clock. Both machines log the
+    same ticks."""
+    text, report = play(tmp_path, 700, {"HALO_H2_ENGINE_GAME_TYPE": "4", "HALO_H2_ENGINE_SCORE_LIMIT": "50",
+                                        "HALO_H2_ENGINE_TIME_LIMIT": "20", "HALO_H2_NET_LAB_GAME_ID": "6",
+                                        "HALO_H2_NET_LAB_SEED": "1", "HALO_H2_ENGINE_MODE_PARAMETER": "8"},
+                        {"HALO_H2_ENGINE_INPUT": "700 hill 1 0 0 0"}, {"HALO_H2_ENGINE_INPUT": "700 0 0 0 0 0 0"})
+    assert "halo2 game engine: start: type 4, teams off" in text, report
+    hills = [(int(m.group(1)), int(m.group(2)), int(m.group(3)), float(m.group(7)), int(m.group(8), 16))
+             for m in HILL.finditer(text)]
+    # (the hills the shared seed chose, so a change that moves them shows)
+    print("test_king_of_the_hill: hills %s" % [(tick, index) for tick, index, _, _, _ in hills])
+    # hill 0 at the round's start: an even count of four to sixteen markers
+    assert hills and hills[0][:2] == (0, 0) and hills[0][4] == 0, report
+    assert all(4 <= count <= 16 and count % 2 == 0 and radius > 0 for _, _, count, radius, _ in hills), report
+    entered = [hill for hill in hills if hill[1] == 0 and hill[4] == 0x1]
+    assert entered, report
+    enter_tick = entered[0][0]
+    # a move every eight seconds (240 ticks, the timer from the round's
+    # start), each to another hill
+    moves = []
+    for previous, hill in zip(hills, hills[1:]):
+        if hill[1] != previous[1]:
+            moves.append((hill[0], previous[1], hill[1]))
+    assert [tick for tick, _, _ in moves] == [239, 479], report
+    assert all(before != after for _, before, after in moves), report
+    # a point at each whole second on the hill, until it moves away
+    lines = scores(text)
+    first = {}
+    for tick, state, players in lines:
+        if players[0][0] > 0:
+            first.setdefault(players[0][0], tick)
+    expected = list(range(enter_tick + 29, moves[0][0] + 1, 30))
+    assert expected and [first[n] for n in sorted(first)] == expected, report
+    # the last tick before the move still counts for the old hill; the
+    # tick after, the player isn't on the new one
+    assert any(hill[0] == moves[0][0] + 1 and hill[4] == 0 for hill in hills), report
+    # nobody else scored; the round ends on the clock
+    ended = [line for line in lines if line[1] == 2]
+    assert ended and ended[0][0] == 20 * 30 and ended[0][2][0][0] == len(expected) and ended[0][2][1][0] == 0, report

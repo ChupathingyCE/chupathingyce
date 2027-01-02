@@ -15,12 +15,8 @@ announcements (the opening, spawn, pickup, drop, return and every fifth
 interval: K game_engine_event_send), the game results' counters and the
 points-to-win announcement (K on_player_kill, oddball_award_carrier_point),
 the status message, the ball's HUD markers (draw_player_hud,
-marker_build_for_item), the carrier's weakened camouflage (update_player:
-K player_weaken_camouflage needs the power-ups), and the ball's return home
-(K oddball_update_ball's return after 40 seconds away or under the kill
-plane: K game_engine_return_objective needs object_set_position_and_axes,
-unit_drop_weapon and object_reset_for_teleport, not ported; the time away
-is counted as K counts it, and nothing returns the ball yet).
+marker_build_for_item) and the carrier's weakened camouflage
+(update_player: K player_weaken_camouflage needs the power-ups).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -38,7 +34,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapons_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
+#include "../../port/common/halo2/definitions/weapon_definitions_halo2.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -147,6 +145,22 @@ static boolean oddball_halo2_ball_is_away_from_home(
 	return dk * dk + di * di + dj * dj > ODDBALL_HALO2_HOME_RADIUS_SQUARED;
 }
 
+/* K oddball_return_ball_home (team_ball_scoring.cpp @retail 0x2bc340): the
+ball moved back to its home marker */
+static void oddball_halo2_return_ball_home(
+	long ball_index)
+{
+	struct game_engine_halo2_objective const *entry = game_engine_halo2_find_objective_entry((short)ball_index);
+	real_point3d position;
+
+	if (entry)
+	{
+		/* (ours: only with a home; K ignores the lookup's result, but a ball is made only at its home) */
+		if (oddball_halo2_get_home_position(&position, ball_index))
+			game_engine_halo2_return_objective(&position, entry->object_index);
+	}
+}
+
 /* K oddball_spawn_ball (team_ball_scoring.cpp @retail 0x2bc1f0): the ball
 (the multiplayer globals' held item) at its home marker, registered as the
 slot's objective. (The spawn event and simulation entities come with them) */
@@ -182,8 +196,9 @@ static void oddball_halo2_award_carrier_point(
 }
 
 /* K oddball_update_ball (team_ball_scoring.cpp @retail 0x2bc990): a loose
-ball's time away from home; the carrier's point each second. (The return
-home, the return and tally events and the results come with them) */
+ball's time away from home, its return home; the carrier's point each
+second. (The return and tally events and the results come with them; K's
+first position read, item_get_position_or_carrier_head, goes unused) */
 static void oddball_halo2_update_ball(
 	long ball_index)
 {
@@ -203,8 +218,22 @@ static void oddball_halo2_update_ball(
 	}
 	else
 		state->ticks_away[ball_index] = 0;
-	/* (K returns a loose ball home here after maximum_away_ticks or below
-	the kill plane: not ported, see the file's note) */
+	/* a loose ball home after its time away or below the kill plane, with no
+	parent and in the level's clusters */
+	{
+		struct weapon_halo2 const *weapon = weapon_halo2_get(entry->object_index);
+		struct weapon_definition_halo2 const *definition =
+			tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, weapon->item.object.definition_index);
+
+		if (definition && definition->objective_type == _game_engine_halo2_weapon_objective_ball &&
+			!((weapon->item.item.flags >> _item_halo2_carried_bit) & 1) &&
+			(state->ticks_away[ball_index] >= maximum_away_ticks || game_engine_halo2_item_is_below_kill_plane(entry->object_index)) &&
+			weapon->item.object.parent_index == NONE &&
+			((weapon->item.object.object_flags >> _object_halo2_in_clusters_bit) & 1))
+		{
+			oddball_halo2_return_ball_home(ball_index);
+		}
+	}
 	if (entry->carrier_player_index != NONE)
 	{
 		if (state->next_point_ticks[ball_index] != NONE)
@@ -362,11 +391,19 @@ static void oddball_halo2_describe_state(
 	{
 		struct game_engine_halo2_objective const *entry = game_engine_halo2_find_objective_entry((short)i);
 
-		/* (the timers that change every tick stay out, so a line means a change) */
+		/* (the timers that change every tick stay out, so a line means a change; a loose ball's place,
+		which changes only while it falls) */
 		used += snprintf(line + used, (size_t)(size - used), "; ball %ld: object %08lx carrier %ld intervals %d, %s", i,
 			entry ? (unsigned long)entry->object_index : 0xFFFFFFFFUL,
 			entry && entry->carrier_player_index != NONE ? entry->carrier_player_index & 0xFFFF : NONE,
 			(int)state->possession_intervals[i], state->ticks_away[i] ? "away" : "home or carried");
+		if (entry && entry->object_index != NONE && entry->carrier_unit_index == NONE && used < size - 1)
+		{
+			real_point3d position;
+
+			object_halo2_world_position(entry->object_index, &position);
+			used += snprintf(line + used, (size_t)(size - used), ", loose at %.2f %.2f %.2f", position.x, position.y, position.z);
+		}
 	}
 }
 
@@ -391,6 +428,7 @@ struct game_engine_halo2_type const game_engine_halo2_oddball =
 	oddball_halo2_on_objective_picked_up,
 	oddball_halo2_on_objective_dropped,
 	oddball_halo2_add_spawn_influences,
+	NULL,
 	oddball_halo2_describe_state,
 };
 

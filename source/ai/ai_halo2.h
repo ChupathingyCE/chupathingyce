@@ -259,6 +259,23 @@ struct actor_behavior_request_halo2
 	short priority;
 };
 
+/* K s_actor_direction_specification (actor_aim_and_gaze.cpp): a direction
+type (_actor_halo2_direction_*) and its index, point or vector. The actor's
+aim, gaze, override and idle directions are laid out this way from their
+type fields */
+struct ai_direction_halo2
+{
+	short type;
+	short unused;
+	union
+	{
+		long index;
+		real_point3d point;
+		real_vector3d vector;
+	} target;
+};
+HALO2_CHECK_SIZE(struct ai_direction_halo2, 0x10);
+
 /* K s_actor_view: one entry of the actors' array. The fields this engine
 names are Kirk's at his offsets; the others keep their place as bytes */
 struct actor_halo2
@@ -1120,6 +1137,11 @@ and firing_position_select_best_candidate) */
 void ai_firing_positions_halo2_clear_history(long actor_index);
 /* (ours) the searches so far, for the log and the tests */
 long ai_firing_positions_halo2_search_count(void);
+/* K actor_predict_aim_origin (actor_unit_management.cpp @retail 0x1e3b00):
+where a unit would aim from standing at reference (mode 1: standing, 2:
+crouching, K aim_origin_modes.h); other objects give their bounds center */
+void ai_firing_positions_halo2_actor_predict_aim_origin(long object_index, short mode, real_point3d const *reference,
+	real_point3d *position);
 
 /* ---------- the path search's types (K path.h) */
 
@@ -1233,8 +1255,33 @@ void ai_path_halo2_initialize_actor_source(long actor_index, struct ai_path_halo
 /* K path_bind_objects_to_bsp (@retail 0x295e60), path_rebuild_node_bindings
 (@retail 0x210280); (ours) the bound count */
 void ai_path_halo2_bind_objects_to_bsp(short bsp_index);
+/* K path_point_vector_between (@retail 0x210be0), K path_node_vector_to_world
+(@retail 0x2105b0) and path_node_vector_from_world (@retail 0x210770) */
+void ai_path_halo2_points_vector(struct path_node_position_halo2 const *first,
+	struct path_node_position_halo2 const *second, real_vector3d *out);
+boolean ai_path_halo2_node_vector(short binding_index, real_vector3d const *in, boolean to_world, real_vector3d *out);
+/* K path_trace_sectors (@retail 0x26c590) from a sector with no target
+sector and no exclusions: whether the way is blocked, and how far it got */
+boolean ai_path_halo2_trace_along_sectors(long sector_index, real_point3d const *origin, real_vector3d const *direction,
+	real distance, real *distance_out);
 void ai_path_halo2_rebuild_node_bindings(void);
 long ai_path_halo2_binding_count(void);
+
+/* ---------- prototypes/AI_LOOKING_HALO2.C */
+
+/* K actor_resolve_direction (actor_aim_and_gaze.cpp @retail 0x2967b0) */
+boolean ai_looking_halo2_resolve_direction(long actor_index, struct ai_direction_halo2 const *specification, boolean aiming,
+	real_vector3d *direction, boolean *has_target_point, real_point3d *aim_position);
+/* K actor_update_movement_aim (@retail 0x296580) */
+void ai_looking_halo2_update_movement_aim(long actor_index);
+/* K actor_update_looking (@retail 0x298370) */
+void ai_looking_halo2_update(long actor_index);
+/* K actor_is_aiming_at_target (@retail 0x298b60), actor_is_looking_at_target
+(@retail 0x298bc0) */
+boolean ai_looking_halo2_is_aiming_at_target(long actor_index);
+boolean ai_looking_halo2_is_looking_at_target(long actor_index);
+/* K actor_get_aim_origin (@retail 0x1fc710) */
+void ai_looking_halo2_aim_origin(long actor_index, real_point3d *position);
 
 /* ---------- prototypes/AI_MOVEMENT_HALO2.C */
 

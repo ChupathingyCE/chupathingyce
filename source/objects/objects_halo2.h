@@ -343,6 +343,14 @@ void object_halo2_link_to_parent_node(long parent_index, long child_index, short
 origin for a name of zero or NONE) on the parent's, on the parent marker's
 node */
 void object_halo2_attach_by_markers(long parent_index, long parent_marker_name, long child_index, long child_marker_name);
+/* K object_set_position_and_axes (object_transforms.cpp @retail 0xb75a0):
+moved and turned (NULL keeps the point, or both axes), the bodies
+following, woken */
+void object_halo2_set_position_and_axes(long object_index, real_point3d const *point, real_vector3d const *forward,
+	real_vector3d const *up);
+/* K object_reset_for_teleport (object_attachment.cpp @retail 0xb73b0):
+stopped, woken, its physics made again at its place */
+void object_halo2_reset_for_teleport(long object_index);
 /* K object_request_deletion (object_deletion.cpp @retail 0xb8540): freed
 with its children at the end of the tick */
 void object_halo2_request_deletion(long object_index);
@@ -361,10 +369,6 @@ void object_halo2_world_position(long object_index, real_point3d *position);
 /* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */
 void objects_halo2_enter_structure_bsp(void);
 void objects_halo2_leave_structure_bsp(void);
-/* K object_set_position_and_axes (object_transforms.cpp @retail 0xb75a0):
-moved and turned (NULL keeps either), the bodies following */
-void object_halo2_set_position_and_axes(long object_index, real_point3d const *position,
-	real_vector3d const *forward, real_vector3d const *up);
 /* K object_set_physics_at_rest (object_attachment.cpp @retail 0xb9b90) */
 void object_halo2_set_physics_at_rest(long object_index, boolean at_rest);
 /* K object_wake_with_parents (simulation_entity_create.cpp) */
