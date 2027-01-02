@@ -582,6 +582,23 @@ static boolean collision_halo2_trace_instance(
 	if (!instance)
 		return FALSE;
 	transform = (real_matrix4x3 const *)instance;
+	/* (the rest of K collision_instance_passes_filter, collision_queries.cpp
+	@retail 0x1689b0: the surface test is collision_halo2_instance's) */
+	if (flags & COLLISION_HALO2_REQUIRE_PATHFINDING_FLAG)
+	{
+		struct tag_block_halo2 const *pathfinding = (struct tag_block_halo2 const *)(structure + STRUCTURE_BSP_HALO2_PATHFINDING_OFFSET);
+
+		if (pathfinding->count > 0 && pathfinding->address)
+		{
+			/* an instance can lack an entry; an entry's first short is its
+			owner, or NONE */
+			struct pathfinding_data_halo2 const *block = xbox_pointer(pathfinding->address);
+			short const *owners = block->instance_owners.address ? xbox_pointer(block->instance_owners.address) : NULL;
+
+			if (instance_index >= block->instance_owners.count || !owners || owners[instance_index * 2] == NONE)
+				return FALSE;
+		}
+	}
 	if (!collision_halo2_segment_meets_sphere(point, vector, (real_point3d const *)(instance + 0x3C), *(real const *)(instance + 0x48)))
 		return FALSE;
 	collision_halo2_unapply(transform, &point->x, TRUE, &local_point.x);

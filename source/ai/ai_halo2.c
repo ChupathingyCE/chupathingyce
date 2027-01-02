@@ -21,6 +21,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifdef HALO_HALO2
 
+#include "cache/cache_files_halo2.h"
 #include "ai/ai_halo2.h"
 #include "game/game_allegiances_halo2.h"
 #include "memory/data_halo2.h"
@@ -215,6 +216,12 @@ void ai_halo2_allocate_game_state(
 multiplayer. The firing-position owners' table, the vocalization queues,
 the flocks' map storage and the assault come with their systems: their
 blocks are cleared */
+/* (ours) the structure BSP the path bindings were built for: Kirk builds
+them as a BSP starts (K ai_initialize_for_new_structure_bsp,
+ai_bsp_initialization.cpp), here on the AI's first tick in it, once its
+objects are placed */
+static long ai_halo2_bindings_bsp_index = NONE;
+
 void ai_halo2_map_begin(
 	void)
 {
@@ -222,6 +229,7 @@ void ai_halo2_map_begin(
 	struct ai_globals_halo2 *globals = ai_halo2_globals();
 
 	memset(&ai_halo2_counts, 0, sizeof(ai_halo2_counts));
+	ai_halo2_bindings_bsp_index = NONE;
 	if (!game || !globals)
 		return;
 	if (game->options.game_mode == _main_halo2_game_mode_multiplayer)
@@ -298,6 +306,16 @@ void ai_halo2_run_tick(
 
 	if (!globals || !globals->active)
 		return;
+	{
+		long bsp_index = cache_files_halo2_loaded_structure_index();
+
+		if (bsp_index != ai_halo2_bindings_bsp_index)
+		{
+			ai_path_halo2_bind_objects_to_bsp((short)bsp_index);
+			ai_path_halo2_rebuild_node_bindings();
+			ai_halo2_bindings_bsp_index = bsp_index;
+		}
+	}
 	if (globals->enabled)
 	{
 		if (globals->vocalization_silence_ticks > 0)
@@ -556,6 +574,10 @@ void ai_halo2_log_state(
 	log_line("halo2 ai: %ld firing-position searches, %ld claims, %ld paths planned (%ld failed), %ld ranged attacks "
 		"refused", ai_firing_positions_halo2_search_count(), counts->firing_positions_claimed, counts->paths_planned,
 		counts->path_failures, counts->ranged_attack_refusals);
+	log_line("halo2 ai: %ld sectors, %ld path bindings, %ld path searches (%ld found, %ld nodes), %ld routes (%ld steps, "
+		"%ld incomplete)", ai_path_halo2_sector_count(), ai_path_halo2_binding_count(), counts->path_searches,
+		counts->path_searches_found, counts->path_search_nodes, counts->path_routes, counts->path_route_steps,
+		counts->path_routes_incomplete);
 	{
 		char text[256];
 		long length = 0;

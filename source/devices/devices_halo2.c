@@ -1527,37 +1527,21 @@ boolean device_halo2_create(
 	return TRUE;
 }
 
-/* K machine_place (machine_object_type.cpp @retail 0x115020). (Binding
-the machine's own pathfinding sectors to its nodes, K
-path_bind_object_nodes, comes with the pathfinding; the cluster record is
-refreshed when objects enter the partitions) */
-static void machine_halo2_place(
-	long machine_index,
-	struct machine_placement_halo2 const *placement)
+/* the owner of sectors a machine is in one BSP, and whether paths go
+around it (K path_bind_objects_to_bsp, pathfinding_object_owners.cpp
+@retail 0x295e60, the machines' part; K machine_place does the same for
+the loaded BSP). A skip flag set before survives */
+static void machine_halo2_bind_pathfinding_owner(
+	struct machine_halo2 *machine,
+	struct machine_placement_halo2 const *placement,
+	short bsp_index)
 {
-	struct machine_halo2 *machine = machine_halo2_get(machine_index);
 	struct machine_definition_halo2 const *definition;
 	short policy = _machine_halo2_pathfinding_default;
-	short loaded = cache_files_halo2_loaded_structure_index();
-	unsigned long *object_flags;
+	unsigned long *object_flags = &machine->device.object.object_flags;
 
-	if (!machine)
-		return;
-	object_flags = &machine->device.object.object_flags;
-	if (placement->flags & SCENARIO_MACHINE_HALO2_NOT_AUTOMATIC_FLAG)
-		machine->flags |= MACHINE_HALO2_NOT_AUTOMATIC_FLAG;
-	if (placement->flags & SCENARIO_MACHINE_HALO2_DISABLE_AUTOMATIC_CLOSING_FLAG)
-		machine->flags |= MACHINE_HALO2_NEVER_CLOSES_FLAG;
-	if (placement->flags & SCENARIO_MACHINE_HALO2_ONE_SIDED_FLAG)
-		machine->flags |= MACHINE_HALO2_ONE_SIDED_FLAG;
-	if (placement->flags & SCENARIO_MACHINE_HALO2_ONE_SIDED_FOR_PLAYER_FLAG)
-		machine->flags |= MACHINE_HALO2_ONE_SIDED_FOR_PLAYER_FLAG;
-	if (placement->flags & SCENARIO_MACHINE_HALO2_LOCK_OVERRIDE_FLAG)
-		machine->flags |= MACHINE_HALO2_LOCK_OVERRIDE_FLAG;
-	if (placement->flags & SCENARIO_MACHINE_HALO2_OPEN_ON_MELEE_FLAG)
-		machine->flags |= MACHINE_HALO2_OPEN_ON_MELEE_FLAG;
 	machine->pathfinding_index = NONE;
-	*object_flags &= ~((1UL << OBJECT_HALO2_HAS_PATHFINDING_BIT) | (1UL << OBJECT_HALO2_SKIP_PATHFINDING_OBSTACLE_BIT));
+	*object_flags &= ~(1UL << OBJECT_HALO2_HAS_PATHFINDING_BIT);
 	definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, machine->device.object.definition_index);
 	if (definition)
 	{
@@ -1580,9 +1564,9 @@ static void machine_halo2_place(
 	switch (policy)
 	{
 	case _machine_halo2_pathfinding_object:
-		if (loaded >= 0 && loaded < placement->bsp_entries.count)
+		if (bsp_index >= 0 && bsp_index < placement->bsp_entries.count)
 		{
-			short const *entry = tag_block_halo2_element(&placement->bsp_entries, loaded, 4);
+			short const *entry = tag_block_halo2_element(&placement->bsp_entries, bsp_index, 4);
 
 			if (entry)
 			{
@@ -1598,6 +1582,61 @@ static void machine_halo2_place(
 		break;
 	default:
 		break;
+	}
+}
+
+/* K machine_place (machine_object_type.cpp @retail 0x115020). (Binding
+the machine's own pathfinding sectors to its nodes, K
+path_bind_object_nodes, comes with the pathfinding; the cluster record is
+refreshed when objects enter the partitions) */
+static void machine_halo2_place(
+	long machine_index,
+	struct machine_placement_halo2 const *placement)
+{
+	struct machine_halo2 *machine = machine_halo2_get(machine_index);
+	short loaded = cache_files_halo2_loaded_structure_index();
+	unsigned long *object_flags;
+
+	if (!machine)
+		return;
+	object_flags = &machine->device.object.object_flags;
+	if (placement->flags & SCENARIO_MACHINE_HALO2_NOT_AUTOMATIC_FLAG)
+		machine->flags |= MACHINE_HALO2_NOT_AUTOMATIC_FLAG;
+	if (placement->flags & SCENARIO_MACHINE_HALO2_DISABLE_AUTOMATIC_CLOSING_FLAG)
+		machine->flags |= MACHINE_HALO2_NEVER_CLOSES_FLAG;
+	if (placement->flags & SCENARIO_MACHINE_HALO2_ONE_SIDED_FLAG)
+		machine->flags |= MACHINE_HALO2_ONE_SIDED_FLAG;
+	if (placement->flags & SCENARIO_MACHINE_HALO2_ONE_SIDED_FOR_PLAYER_FLAG)
+		machine->flags |= MACHINE_HALO2_ONE_SIDED_FOR_PLAYER_FLAG;
+	if (placement->flags & SCENARIO_MACHINE_HALO2_LOCK_OVERRIDE_FLAG)
+		machine->flags |= MACHINE_HALO2_LOCK_OVERRIDE_FLAG;
+	if (placement->flags & SCENARIO_MACHINE_HALO2_OPEN_ON_MELEE_FLAG)
+		machine->flags |= MACHINE_HALO2_OPEN_ON_MELEE_FLAG;
+	*object_flags &= ~(1UL << OBJECT_HALO2_SKIP_PATHFINDING_OBSTACLE_BIT);
+	machine_halo2_bind_pathfinding_owner(machine, placement, loaded);
+}
+
+void machine_halo2_bind_to_bsp(
+	long machine_index,
+	short bsp_index)
+{
+	struct machine_halo2 *machine = machine_halo2_get(machine_index);
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+	struct machine_placement_halo2 const *placement = NULL;
+
+	if (!machine)
+		return;
+	/* (ours) the object's placement by its index, where K looks it up by
+	its identifier (scenario_find_placed_object) */
+	if (scenario && machine->device.object.scenario_placement_index != NONE)
+		placement = TAG_BLOCK_HALO2_GET(&scenario->machine_placements, machine->device.object.scenario_placement_index,
+			struct machine_placement_halo2);
+	if (placement)
+		machine_halo2_bind_pathfinding_owner(machine, placement, bsp_index);
+	else
+	{
+		machine->pathfinding_index = NONE;
+		machine->device.object.object_flags &= ~(1UL << OBJECT_HALO2_HAS_PATHFINDING_BIT);
 	}
 }
 
