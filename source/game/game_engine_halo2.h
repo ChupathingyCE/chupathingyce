@@ -324,6 +324,16 @@ boolean game_engine_halo2_player_has_shields(long player_index);
 as a multiple of the usual shield */
 real game_engine_halo2_get_maximum_shield(long player_index);
 
+/* the objective items (K game_engine_shared_rules.cpp): an item's holder,
+its pickup and drop (items_halo2.c), the game type's say on a pickup
+(units_halo2.c) and its spawn influences (player_spawn_influences_halo2.c) */
+void game_engine_halo2_update_objective_holder(long object_index);
+void game_engine_halo2_on_objective_picked_up(long object_index, long unit_index);
+void game_engine_halo2_on_objective_dropped(long object_index, long unit_index);
+boolean game_engine_halo2_can_pick_up_objective(long player_index, long object_index);
+struct spawn_influence_halo2_list;
+void game_engine_halo2_add_spawn_influences(long player_index, struct spawn_influence_halo2_list *list);
+
 /* K game_finish_countdown_start (game_loop.cpp @retail 0x1389c0),
 game_finish_countdown_done (@retail 0x138a10) and
 game_finish_countdown_update (@retail 0x138eb0) */

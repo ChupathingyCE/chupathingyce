@@ -176,7 +176,7 @@ static void spawn_influence_halo2_add(
 }
 
 /* K spawn_influence_add_by_type (@retail 0x23ba10) */
-static void spawn_influence_halo2_add_by_type(
+void spawn_influence_halo2_add_by_type(
 	long type,
 	real_point3d const *point,
 	struct spawn_influence_halo2_list *list)
@@ -414,6 +414,7 @@ void spawn_influences_halo2_collect(
 		return;
 	spawn_influences_halo2_collect_zones(player_index, list);
 	spawn_influences_halo2_collect_players(player_index, list);
+	game_engine_halo2_add_spawn_influences(player_index, list);
 }
 
 real spawn_point_halo2_score(

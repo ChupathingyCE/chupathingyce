@@ -149,7 +149,7 @@ struct players_halo2_input_line
 	unsigned long buttons;
 	real fire;
 	unsigned long flags;             /* the interaction flags (use held ...) */
-	short aim_at;                    /* (a lab aid) "enemy" or "other" for the yaw and pitch: 1, 2 */
+	short aim_at;                    /* (a lab aid) "enemy", "other" or "item" for the yaw and pitch: 1, 2, 3 */
 };
 
 /* ---------- globals */
@@ -852,7 +852,11 @@ static boolean players_halo2_input_parse_line(
 		line->aim_at = *p == 'e' ? 1 : 2;
 		p += 5;
 	}
-
+	else if (!strncmp(p, "item", 4))
+	{
+		line->aim_at = 3;
+		p += 4;
+	}
 	else
 	{
 		line->yaw = (real)strtod(p, &end); p = end;
@@ -1646,6 +1650,45 @@ static void players_halo2_input_aim_at(
 	}
 }
 
+/* (ours, a lab aid for the headless input's "item") the yaw and pitch
+from local player 0's eye to the nearest objective item no unit carries
+(the game engine's objectives: a ball, a flag, a bomb); kept without one */
+static void players_halo2_input_aim_at_objective(
+	real *yaw,
+	real *pitch)
+{
+	struct players_halo2_globals *globals = players_halo2_globals();
+	struct player_halo2 const *shooter = player_halo2_get(globals->players_by_user[0]);
+	struct game_engine_halo2_globals const *match = game_engine_halo2_globals();
+	real best = -1.0f;
+	real_point3d eye;
+	long i;
+
+	if (!shooter || shooter->unit_index == NONE || !match || !game_engine_halo2_is_active())
+		return;
+	unit_halo2_eye_position(shooter->unit_index, &eye);
+	for (i = 0; i < match->objective_count; i++)
+	{
+		struct game_engine_halo2_objective const *entry = &match->objectives[i];
+		real_point3d center;
+		real radius, dx, dy, dz, distance;
+
+		if (entry->object_index == NONE || entry->carrier_unit_index != NONE)
+			continue;
+		player_halo2_object_bounds(entry->object_index, &center, &radius);
+		dx = center.x - eye.x;
+		dy = center.y - eye.y;
+		dz = center.z - eye.z;
+		distance = dx * dx + dy * dy + dz * dz;
+		if (best < 0.0f || distance < best)
+		{
+			best = distance;
+			*yaw = (real)atan2(dy, dx);
+			*pitch = (real)atan2(dz, sqrt(dx * dx + dy * dy));
+		}
+	}
+}
+
 /* the headless tick's players: local player 0's control state from the
 input's line (as K player_control_read_gamepad would fill it), the action
 built for each local player (K player_control_build_action), and the
@@ -1667,7 +1710,9 @@ void players_halo2_input_update(
 
 			state->facing_yaw = line->yaw;
 			state->facing_pitch = line->pitch;
-			if (line->aim_at)
+			if (line->aim_at == 3)
+				players_halo2_input_aim_at_objective(&state->facing_yaw, &state->facing_pitch);
+			else if (line->aim_at)
 				players_halo2_input_aim_at(line->aim_at == 1, &state->facing_yaw, &state->facing_pitch);
 			state->movement_i = line->forward;
 			state->movement_j = line->left;
