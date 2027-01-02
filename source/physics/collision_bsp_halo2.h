@@ -32,9 +32,29 @@ enum
 	COLLISION_HALO2_FOG_PLANES_FLAG = 1 << 1,
 	COLLISION_HALO2_INSTANCES_FLAG = 1 << 2,
 	COLLISION_HALO2_WITH_OBJECTS_FLAG = 1 << 3,
+	/* the object types, bit 4 on in the types' order (K k_collision_biped_bit) */
+	COLLISION_HALO2_FIRST_OBJECT_TYPE_BIT = 4,
+	COLLISION_HALO2_BIPED_FLAG = 1 << 4,
+	COLLISION_HALO2_VEHICLE_FLAG = 1 << 5,
+	COLLISION_HALO2_WEAPON_FLAG = 1 << 6,
+	COLLISION_HALO2_EQUIPMENT_FLAG = 1 << 7,
+	COLLISION_HALO2_GARBAGE_FLAG = 1 << 8,
+	COLLISION_HALO2_PROJECTILE_FLAG = 1 << 9,
 	COLLISION_HALO2_SCENERY_FLAG = 1 << 10,
 	COLLISION_HALO2_MACHINE_FLAG = 1 << 11,
+	COLLISION_HALO2_CONTROL_FLAG = 1 << 12,
+	COLLISION_HALO2_LIGHT_FIXTURE_FLAG = 1 << 13,
+	COLLISION_HALO2_SOUND_SCENERY_FLAG = 1 << 14,
+	COLLISION_HALO2_CRATE_FLAG = 1 << 15,
+	COLLISION_HALO2_CREATURE_FLAG = 1 << 16,
+	/* K k_collision_object_types_mask: the 13 types' bits */
+	COLLISION_HALO2_OBJECT_TYPES_MASK = 0x1FFF0,
+	COLLISION_HALO2_SKIP_CHILDREN_FLAG = 1 << 17,
 	COLLISION_HALO2_REQUIRE_PATHFINDING_FLAG = 1 << 18,
+	COLLISION_HALO2_SKIP_EXCLUDED_FLAG = 1 << 19,
+	COLLISION_HALO2_SKIP_DEPLETED_BIPEDS_FLAG = 1 << 20,
+	COLLISION_HALO2_SKIP_CRATES_EXCLUDED_FROM_DAMAGE_FLAG = 1 << 21,
+	COLLISION_HALO2_SKIP_BIPEDS_WITH_DEFINITION_BIT_SET_FLAG = 1 << 22,
 	COLLISION_HALO2_ENTERING_SOLID_FLAG = 1 << 23,
 	COLLISION_HALO2_LEAVING_SOLID_FLAG = 1 << 24,
 	COLLISION_HALO2_SKIP_TWO_SIDED_FLAG = 1 << 25,
@@ -59,6 +79,22 @@ enum
 		COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG,
 	COLLISION_HALO2_LIGHTMAP_OBJECTS_MASK = COLLISION_HALO2_LEVEL_GEOMETRY_MASK | COLLISION_HALO2_WITH_OBJECTS_FLAG |
 		COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG | COLLISION_HALO2_REQUIRE_LIGHTMAP_FLAG,
+	/* K collision_flags.h: the masks of the queries over objects */
+	COLLISION_HALO2_GEOMETRY_AND_OBJECTS_MASK = COLLISION_HALO2_LEVEL_GEOMETRY_MASK | COLLISION_HALO2_WITH_OBJECTS_FLAG,
+	COLLISION_HALO2_SCENERY_MACHINES_CRATES_MASK = COLLISION_HALO2_SCENERY_FLAG | COLLISION_HALO2_MACHINE_FLAG |
+		COLLISION_HALO2_CRATE_FLAG,
+	COLLISION_HALO2_CAMERA_OBSTRUCTION_MASK = COLLISION_HALO2_GEOMETRY_AND_OBJECTS_MASK |
+		COLLISION_HALO2_SCENERY_MACHINES_CRATES_MASK,
+	COLLISION_HALO2_EYE_POSITION_MASK = COLLISION_HALO2_CAMERA_OBSTRUCTION_MASK | COLLISION_HALO2_VEHICLE_FLAG |
+		COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG,
+	COLLISION_HALO2_SHOT_MASK = COLLISION_HALO2_GEOMETRY_AND_OBJECTS_MASK | COLLISION_HALO2_FOG_PLANES_FLAG |
+		COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG | COLLISION_HALO2_ADJUST_HIT_POINT_FLAG,
+	COLLISION_HALO2_ITEM_PLACEMENT_MASK = COLLISION_HALO2_CAMERA_OBSTRUCTION_MASK | COLLISION_HALO2_CONTROL_FLAG |
+		COLLISION_HALO2_SKIP_DEPLETED_BIPEDS_FLAG | COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG |
+		COLLISION_HALO2_ADJUST_HIT_POINT_FLAG,
+	COLLISION_HALO2_DAMAGE_MASK = COLLISION_HALO2_EYE_POSITION_MASK | COLLISION_HALO2_SKIP_CRATES_EXCLUDED_FROM_DAMAGE_FLAG,
+	COLLISION_HALO2_PROJECTILE_OBJECTS_MASK = COLLISION_HALO2_WITH_OBJECTS_FLAG | COLLISION_HALO2_ENTERING_SOLID_FLAG |
+		COLLISION_HALO2_SKIP_SHOT_PASS_THROUGH_FLAG,
 };
 
 /* K e_collision_hit_type */
@@ -66,7 +102,9 @@ enum
 {
 	_collision_halo2_hit_nothing = 0,
 	_collision_halo2_hit_level = 1,
+	_collision_halo2_hit_fog_plane = 2,
 	_collision_halo2_hit_instance = 3,
+	_collision_halo2_hit_object = 4,
 };
 
 /* K collision_flags.h: a surface's flags */
@@ -123,6 +161,11 @@ struct collision_halo2_result
 	long struck_object_index;
 	long start_leaf_index;
 	long end_leaf_index;
+	/* an object hit's model BSP (K bsp_key: node, BSP, permutation and
+	region from the low byte up), its node and region */
+	unsigned long bsp_key;
+	short node_index;
+	short region_index;
 };
 
 /* ---------- prototypes/COLLISION_BSP_HALO2.C */
@@ -134,16 +177,20 @@ boolean collision_bsp_halo2_trace_segment(unsigned long test_flags, struct colli
 	struct collision_bsp_halo2_trace *result, real maximum_fraction, real_point3d const *start, real_vector3d const *offset);
 
 /* K collision_trace_line (@retail 0x1697c0) through the loaded structure's
-BSP and, with COLLISION_HALO2_INSTANCES_FLAG, its instances. Ours: no fog
-planes and no objects yet (a flag asking for them is read as not given) */
+BSP, with COLLISION_HALO2_INSTANCES_FLAG its instances, and with
+COLLISION_HALO2_WITH_OBJECTS_FLAG the objects of the clusters it crosses
+(their collision models; no types named: every type). Ours: no fog planes
+yet (the flag is read as not given). The first form ignores one object */
 boolean collision_halo2_trace_line(unsigned long flags, real_point3d const *point, real_vector3d const *vector,
 	long ignore_object_index, struct collision_halo2_result *result);
+boolean collision_halo2_trace_line_ignoring(unsigned long flags, real_point3d const *point, real_vector3d const *vector,
+	long ignore_object_index, long other_ignored_object_index, struct collision_halo2_result *result);
 
 /* K collision_point_is_inside_solid (collision_queries.cpp @retail
 0x168f40): outside the level's tree (no leaf) is solid; with
 COLLISION_HALO2_INSTANCES_FLAG, inside an instance of the point's cluster
-too. Ours: no fog planes and no objects yet (those flags are read as not
-given), so the two ignored objects aren't read */
+too, and with COLLISION_HALO2_WITH_OBJECTS_FLAG inside an object of the
+types named (an empty mask is none). Ours: no fog planes yet */
 boolean collision_halo2_point_is_inside_solid(unsigned long flags, real_point3d const *point,
 	long ignore_object_index, long other_ignored_object_index);
 

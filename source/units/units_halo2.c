@@ -1638,12 +1638,11 @@ static boolean unit_halo2_move_out_of_wall(
 	long leaf_index;
 	short cluster_index;
 
-	(void)ignore_unit_index; /* (the trace meets no objects yet) */
 	displacement.i = object->position.x - point->x;
 	displacement.j = object->position.y - point->y;
 	displacement.k = object->position.z - point->z;
-	if (!collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_MASK | COLLISION_HALO2_ADJUST_HIT_POINT_FLAG, point,
-		&displacement, object_index, &collision))
+	if (!collision_halo2_trace_line_ignoring(COLLISION_HALO2_LEVEL_GEOMETRY_MASK | COLLISION_HALO2_ADJUST_HIT_POINT_FLAG,
+		point, &displacement, object_index, ignore_unit_index, &collision))
 	{
 		return object->cluster_index != NONE;
 	}

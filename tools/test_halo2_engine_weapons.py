@@ -195,9 +195,13 @@ def test_target_dies(tmp_path):
     game_map = objects.Map(engine.MAPS / "lockout.map")
     # the target is the player's kind of biped, the SMG the Lockout start
     expected, amount, body_max, shield_max = shots_to_kill(game_map, int(carried[0][1], 16), int(target[0], 16))
-    # 31 shots in 61 ticks of trigger, every one a hit at a metre
-    assert shots == 31 and hits == shots
-    assert int(COUNTS.search(output).group(6)) == shots
+    # 31 shots in 61 ticks of trigger, a hit at a metre until the biped
+    # dies. The shots meet its collision model at its nodes (K
+    # projectile_path_has_collision @retail 0xfc030, k_collision_shot_mask;
+    # K collision_trace_object_chain @retail 0x169510), so once the body
+    # drops in its death a spread shot can pass it to the level
+    assert shots == 31 and killing_hit < hits <= shots and hits >= shots - 3
+    assert int(COUNTS.search(output).group(6)) == hits and int(COUNTS.search(output).group(7)) == shots - hits
     # the shield goes first, then the body; the bullet that empties the
     # body is the reference's, and the biped is dead (body and shield
     # depleted: K object_mark_body_depleted)

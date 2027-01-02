@@ -183,7 +183,11 @@ def test_tutorial_placed_encounter_is_stable(tmp_path):
 
 
 def test_spacestation_fight(tmp_path):
-    output, lines = run(tmp_path / "a", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    # 900 ticks (the length is ours): since the shots meet the objects'
+    # collision models (K projectile_path_has_collision @retail 0xfc030), a
+    # crate or a wall the marines hide behind stops the Covenant's fire, so
+    # they take cover later and stay longer; they come out by tick 750
+    output, lines = run(tmp_path / "a", SPACESTATION, 900, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     squads = int(STATE.search(output).group(1))
     counts = list(map(int, COUNTS.search(output).groups()))
     assert squads == 117
@@ -192,7 +196,7 @@ def test_spacestation_fight(tmp_path):
     # actor_initialize_unit_loadout); they see each other and shoot
     assert counts[0] == 4 and counts[2] == 0 and counts[3] == counts[1]
     assert counts[6] > 0 and counts[9] > 0
-    rows, projectiles, shots = check_trace(output, lines, 600)
+    rows, projectiles, shots = check_trace(output, lines, 900)
     assert all(int(row[14]) != -1 for row in rows)
     # a unit whose body reaches zero dies, and its actor lets go of it (K
     # unit_on_death @retail 0xcaa60: actor_remove_and_adjust_drops): no
@@ -266,7 +270,7 @@ def test_spacestation_fight(tmp_path):
     # actor's rounds: the magazines stay full)
     assert projectiles and int(shots[-1][1]) > 0
     assert int(shots[-1][2]) + int(shots[-1][3]) > 0
-    _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    _, lines_again = run(tmp_path / "b", SPACESTATION, 900, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     assert lines_again == lines
 
 
@@ -399,12 +403,15 @@ def test_spacestation_paths(tmp_path):
     # every incomplete route is planned again before the actor reaches its
     # last step, and none fails
     assert last_step_first == 0 and replan_failed == 0
-    # each way ends in arrival or a new goal (K actor_set_goal's reset):
-    # one incomplete route starts each way, each replan continues one; at
-    # the last tick at most one way per actor is still being walked
+    # each way of a living actor ends in arrival or a new goal (K
+    # actor_set_goal's reset): one incomplete route starts each way, each
+    # replan continues one; at the last tick at most one way per actor is
+    # still being walked. An actor that dies on the way takes its route with
+    # it (K actor_release_and_unlink @retail 0x1e1a00 frees the actor and
+    # its path state), so a way can also end with its actor gone
     ways = arrived + new_goals + gone + pending_new_goals + pending_gone + still_open
-    assert ways > 0 and gone == pending_gone == 0 and still_open <= 6
-    assert arrived + new_goals + pending_new_goals >= ways - still_open
+    assert ways > 0 and still_open <= 6
+    assert arrived + new_goals + pending_new_goals == ways - still_open - gone - pending_gone
 
 
 def test_spacestation_cover(tmp_path):
@@ -420,8 +427,12 @@ def test_spacestation_cover(tmp_path):
     actor_behavior_cover_tick @retail 0x1acfd0); with no child left the
     group rests and ends (K actor_behavior_cover_group_choose @retail
     0x1b76d0, _evaluate @retail 0x1b75b0) and combat comes back."""
-    output, lines = run(tmp_path / "a", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
-    _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    # 900 ticks (the length is ours): since the shots meet the objects'
+    # collision models (K projectile_path_has_collision @retail 0xfc030), a
+    # crate or a wall the marines hide behind stops the Covenant's fire, so
+    # they take cover later and stay longer; they come out by tick 750
+    output, lines = run(tmp_path / "a", SPACESTATION, 900, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    _, lines_again = run(tmp_path / "b", SPACESTATION, 900, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     assert lines_again == lines
     (checks, edges, pressure, outmatched, unreachable, proximity, groups, takes, searches, positions, reached, left,
      exposed, refused) = map(int, COVER.search(output).groups())
@@ -435,7 +446,7 @@ def test_spacestation_cover(tmp_path):
     assert groups == pressure + outmatched + unreachable + proximity and pressure > 0
     assert takes == groups and searches >= takes and positions == searches and refused == 0
     assert 0 < reached <= searches and left > 0 and exposed >= 0
-    rows, _, _ = check_trace(output, lines, 600)
+    rows, _, _ = check_trace(output, lines, 900)
     covering = [row for row in rows if int(row[5]) == COVER_GROUP and int(row[6]) == TAKE_COVER]
     resting = [row for row in rows if int(row[5]) == COVER_GROUP and int(row[6]) == AT_REST]
     assert covering and resting

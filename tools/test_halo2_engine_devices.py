@@ -117,8 +117,14 @@ def test_door_opens_on_mcc_01b(tmp_path):
     first = door[0]
     # placed closed in a private group, forced to update once
     assert first["tick"] == 0 and first["position_flags"] & GROUP_PRIVATE
-    # asked open by a unit: the group is at 1 with its changed flag
-    assert all(row["position_value"] == 1.0 and row["position_flags"] & GROUP_CHANGED for row in door)
+    # asked open by a unit: the group is at 1 with its changed flag. The
+    # doors' checks are staggered over four ticks by the machine's index
+    # (K machine_tick @retail 0x1152e0: (game_time + machine_index) & 3), so
+    # the first request comes in one of the first four ticks; before it the
+    # door is closed
+    asked = next(i for i, row in enumerate(door) if row["position_value"] == 1.0)
+    assert door[asked]["tick"] < 4 and all(row["position_value"] == 0.0 for row in door[:asked])
+    assert all(row["position_value"] == 1.0 and row["position_flags"] & GROUP_CHANGED for row in door[asked:])
     assert door[-1]["by"] is not None and door[-1]["by"] >= 0
     # the motion: equal velocity steps up to a cap, slowing in, exactly 1 at rest
     velocities = [row["position_velocity"] for row in door if 0.0 < row["position"] < 1.0]

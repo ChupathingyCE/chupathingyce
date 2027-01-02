@@ -578,6 +578,7 @@ void damage_halo2_event_initialize(
 	event->shot_identifier = NONE;
 	event->ignored_object_index = NONE;
 	event->feedback_scale = 1.0f;
+	event->cluster_index = NONE;
 }
 
 /* K damage_apply_aftermath's impulse (@retail 0xd9640): a direct target
@@ -878,46 +879,6 @@ static boolean damage_halo2_can_affect_object(
 		game_allegiances_halo2_team_hostile(((struct unit_halo2 const *)object)->team, event->owner.team);
 }
 
-/* K objects_search_by_radius (object_transforms.cpp @retail 0xbb050): the
-objects of the types (0: all) whose bounds touch the sphere, up to the
-most. K walks the clusters the sphere floods to in both partitions; the
-partitions' links aren't kept yet, so this walks the objects in the world
-(in clusters) in the objects' order (ours) */
-static long damage_halo2_objects_by_radius(
-	unsigned long type_mask,
-	real_point3d const *position,
-	real radius,
-	long *objects,
-	long maximum_count)
-{
-	struct data_halo2_array *headers = objects_halo2_globals.headers;
-	long count = 0, index;
-
-	if (!type_mask)
-		type_mask = 0xFFFFFFFFUL;
-	for (index = data_halo2_next_index(headers, NONE); index != NONE; index = data_halo2_next_index(headers, index))
-	{
-		struct object_halo2_header const *header = object_halo2_header_get(index);
-		real_point3d center;
-		real object_radius, combined, dx, dy, dz;
-
-		if (!header || !(type_mask & OBJECT_HALO2_TYPE_BIT(header->type)) || !(header->flags & OBJECT_HALO2_HEADER_IN_CLUSTERS))
-			continue;
-		player_halo2_object_bounds(index, &center, &object_radius);
-		combined = object_radius + radius;
-		dx = center.x - position->x;
-		dy = center.y - position->y;
-		dz = center.z - position->z;
-		if (dz * dz + dy * dy + dx * dx <= combined * combined)
-		{
-			if (count >= maximum_count)
-				break;
-			objects[count++] = index;
-		}
-	}
-	return count;
-}
-
 static long damage_halo2_object_root(
 	long object_index)
 {
@@ -948,8 +909,8 @@ static real damage_halo2_normalize(
 /* K damage_path_is_blocked (damage.cpp @retail 0xd6f90): cover between
 the blast and the target's point; for a unit with a ray spread, four rays
 from around the origin (each first stopped at cover) must all be blocked.
-(Ours: the level and its instances; the objects' cover comes with the
-object traces) */
+Cover is K k_collision_damage_mask's: the level, its instances, and
+scenery, machines, crates (not those kept out of damage) and vehicles */
 static boolean damage_halo2_path_is_blocked(
 	long object_index,
 	real_point3d const *point,
@@ -1009,28 +970,24 @@ static boolean damage_halo2_path_is_blocked(
 			offset.i = axis->i * spread;
 			offset.j = axis->j * spread;
 			offset.k = axis->k * spread;
-			if (collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK, &event->origin, &offset,
-				root, &collision))
-			{
-				start = collision.point;
-			}
-			else
-			{
-				start.x = event->origin.x + offset.i;
-				start.y = event->origin.y + offset.j;
-				start.z = event->origin.z + offset.k;
-			}
+			/* stopped at cover, so a ray can't start behind it (a miss
+			ends at the offset) */
+			collision_halo2_trace_line_ignoring(COLLISION_HALO2_DAMAGE_MASK, &event->origin, &offset, root,
+				event->ignored_object_index, &collision);
+			start = collision.point;
 			to_point.i = point->x - start.x;
 			to_point.j = point->y - start.y;
 			to_point.k = point->z - start.z;
-			result = collision_halo2_trace_line(COLLISION_HALO2_GEOMETRY_ANY_HIT_MASK, &start, &to_point, root, &collision);
+			result = collision_halo2_trace_line_ignoring(COLLISION_HALO2_DAMAGE_MASK | COLLISION_HALO2_ANY_HIT_FLAG, &start,
+				&to_point, root, event->ignored_object_index, &collision);
 		}
 		return result;
 	}
 	offset.i = point->x - event->origin.x;
 	offset.j = point->y - event->origin.y;
 	offset.k = point->z - event->origin.z;
-	return collision_halo2_trace_line(COLLISION_HALO2_GEOMETRY_ANY_HIT_MASK, &event->origin, &offset, root, &collision);
+	return collision_halo2_trace_line_ignoring(COLLISION_HALO2_DAMAGE_MASK | COLLISION_HALO2_ANY_HIT_FLAG, &event->origin,
+		&offset, root, event->ignored_object_index, &collision);
 }
 
 /* K damage_apply_area_to_object (damage.cpp @retail 0xd74e0): the blast
@@ -1200,6 +1157,7 @@ long damage_halo2_apply_in_radius(
 	struct damage_halo2_effect const *effect = tag_get(DAMAGE_EFFECT_HALO2_GROUP_TAG, event->definition_index);
 	long objects[DAMAGE_HALO2_MAXIMUM_AREA_OBJECTS];
 	long object_count, i, last_object_index = NONE, preferred_unit_index = NONE;
+	short cluster_index;
 	real radius;
 
 	if (!effect)
@@ -1207,8 +1165,19 @@ long damage_halo2_apply_in_radius(
 	radius = effect->maximum_radius;
 	if (effect->ai_impulse_radius > radius || effect->shield_bypass_radius > radius)
 		radius = effect->ai_impulse_radius > effect->shield_bypass_radius ? effect->ai_impulse_radius : effect->shield_bypass_radius;
-	object_count = damage_halo2_objects_by_radius((effect->area_flags & DAMAGE_HALO2_AREA_PLAYERS_ONLY) ? OBJECT_HALO2_UNIT_MASK : 0,
-		&event->position, radius, objects, DAMAGE_HALO2_MAXIMUM_AREA_OBJECTS);
+	/* K objects_search_by_radius (object_transforms.cpp @retail 0xbb050):
+	both partitions (0), every type (0) or the units, from the event's
+	cluster. (Ours: an event without a location, the tests' blast, takes
+	its position's) */
+	cluster_index = event->cluster_index;
+	if (cluster_index == NONE)
+	{
+		long leaf_index;
+
+		object_halo2_location_for_point(&event->position, &leaf_index, &cluster_index);
+	}
+	object_count = objects_halo2_search_by_radius(0, (effect->area_flags & DAMAGE_HALO2_AREA_PLAYERS_ONLY) ? OBJECT_HALO2_UNIT_MASK : 0,
+		cluster_index, &event->position, radius, objects, DAMAGE_HALO2_MAXIMUM_AREA_OBJECTS);
 	event->flags |= DAMAGE_HALO2_EVENT_BLAST;
 	if (effect->player_radius > radius && main_halo2_storage.players)
 	{
