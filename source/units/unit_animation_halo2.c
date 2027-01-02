@@ -379,7 +379,7 @@ static boolean unit_animation_halo2_can_change_to(
 }
 
 /* K unit_animation_mode_from_stance (unit_animation_access.cpp @retail 0x10eef0) */
-static long unit_animation_halo2_mode_from_stance(
+long unit_animation_halo2_mode_from_stance(
 	long unit_index,
 	boolean crouched,
 	boolean no_request)
@@ -1662,7 +1662,9 @@ void unit_animation_halo2_adjust_node_orientations(
 			struct animation_in_graph_halo2 id = control->ride_overlays[i];
 			real ratio;
 
-			if (id.index == NONE || id.graph_index == NONE)
+			/* (K c_animation_in_graph::valid: the index alone; a graph
+			index of NONE is the unit's own graph) */
+			if (id.index == NONE)
 				continue;
 			ratio = (&rider->smoothed_ride_acceleration.i)[i] * UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT +
 				UNIT_ANIMATION_HALO2_RIDE_OVERLAY_MIDPOINT;

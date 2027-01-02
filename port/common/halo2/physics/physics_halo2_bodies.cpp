@@ -193,12 +193,15 @@ extern "C" int halo2_physics_body_create(struct halo2_physics_body_desc const *d
 			body.inertia[k] = desc->inertia[k] * square;
 	}
 	int id = rukus_body_create(halo2_physics.world, &body);
-	rukus_shape_release(shape);
 	if (id < 0)
+	{
+		rukus_shape_release(shape);
 		return -1;
+	}
 	struct halo2_body_note *note = halo2_physics_note(id);
 	if (!note)
 	{
+		rukus_shape_release(shape);
 		rukus_body_destroy(halo2_physics.world, id);
 		return -1;
 	}
@@ -206,6 +209,9 @@ extern "C" int halo2_physics_body_create(struct halo2_physics_body_desc const *d
 	note->moving = body.motion == RUKUS_DYNAMIC;
 	note->no_gravity = desc->no_gravity != 0;
 	note->phantom = 0;
+	/* (the body holds the shape too; this reference is the seam's, for
+	halo2_physics_body_overlaps, and is let go with the body) */
+	note->shape = shape;
 	return id;
 }
 
@@ -215,6 +221,8 @@ extern "C" void halo2_physics_body_destroy(int body)
 	if (!note)
 		return;
 	rukus_body_destroy(halo2_physics.world, body);
+	if (note->shape)
+		rukus_shape_release(note->shape);
 	memset(note, 0, sizeof(*note));
 }
 

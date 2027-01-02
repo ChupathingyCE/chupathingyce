@@ -24,6 +24,9 @@ struct halo2_body_note
 	unsigned char moving;
 	unsigned char no_gravity;
 	unsigned char phantom;
+	/* the body's shape, a reference of the seam's own (NULL for the level
+	and phantoms): the clear-position query places it elsewhere (ours) */
+	rukus_shape *shape;
 };
 
 struct halo2_physics_state

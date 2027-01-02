@@ -109,6 +109,11 @@ first entry in the slot, NULL for none or without a game type */
 struct game_engine_halo2_objective *game_engine_halo2_find_objective_entry(short objective_slot);
 /* K game_engine_register_objective (@retail 0x15e050) */
 void game_engine_halo2_register_objective(long object_index, short objective_slot);
+/* K game_engine_return_objective (@retail 0x15e360): the objective item
+dropped by its carrier and moved to the point */
+void game_engine_halo2_return_objective(real_point3d const *point, long object_index);
+/* K item_is_below_kill_plane (item_abandonment_tests.cpp @retail 0x162b90) */
+boolean game_engine_halo2_item_is_below_kill_plane(long item_index);
 /* K player_find_unit_item_of_type (player_queries.cpp) */
 long game_engine_halo2_player_find_unit_item_of_type(long player_index, long objective_type);
 /* K engine_object_definition (engine_object_definition.h) */

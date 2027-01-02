@@ -309,6 +309,15 @@ physlib_shape_has_contact): the count, the bodies into bodies (NULL: not
 given) */
 int halo2_physics_pill_overlaps(float const a[3], float const b[3], float radius, int layer, int excluded_object,
 	int *bodies, int most);
+/* (ours) the clear-position query's questions (the guarantees are in
+physics_halo2_queries.cpp): how many bodies a layer meets, not of
+excluded_object, that body's own shape overlaps when placed at position
+and rotation (0: it fits there; touching counts); and the segment's first
+hit, as halo2_physics_ray, passing through ignored_body too (-1 none) */
+int halo2_physics_body_overlaps(int body, float const position[3], float const rotation[4], int layer,
+	int excluded_object, int *bodies, int most);
+int halo2_physics_ray_ignoring(float const from[3], float const to[3], int layer, int excluded_object,
+	int ignored_body, struct halo2_physics_hit *hit);
 /* the moving bodies in the box low..high woken (a surface broke there:
 physlib_wake_objects_in_bounds): how many */
 int halo2_physics_wake_in_box(float const low[3], float const high[3]);

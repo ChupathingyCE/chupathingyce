@@ -51,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "saved games/game_state_halo2.h"
 #include "memory/data_halo2.h"
 #include "units/units_halo2.h"
+#include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
 #include "../../port/common/halo2/definitions/weapon_definitions_halo2.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
@@ -97,6 +98,10 @@ enum
 	GAME_ENGINE_HALO2_SIMULATION_DISTRIBUTED_CLIENT = 4,
 	/* K e_match_engine: the table's size (K globals.cpp g_game_engine_table) */
 	GAME_ENGINE_HALO2_TABLE_SIZE = 11,
+	/* K s_spawn_influence_settings (player_spawn_influences.h): its size
+	and its kill_plane_height */
+	GAME_ENGINE_HALO2_SPAWN_SETTINGS_SIZE = 0x60,
+	GAME_ENGINE_HALO2_KILL_PLANE_OFFSET = 0x8,
 
 	/* K game_engine_shared_rules.h */
 	GAME_ENGINE_HALO2_SCORES_CHANGED = 0x20,      /* k_scores_changed */
@@ -2780,6 +2785,56 @@ void game_engine_halo2_on_objective_dropped(
 	entry->carrier_player_index = NONE;
 	if (engine->on_objective_dropped)
 		engine->on_objective_dropped(object_index, unit_index);
+}
+
+/* K item_is_below_kill_plane (item_abandonment_tests.cpp @retail
+0x162b90): the item (or its carrier's head) below the kill plane of the
+scenario's first spawn settings (K s_spawn_influence_settings
+kill_plane_height, +0x8); a height of zero turns the test off, and an
+item index of zero is never below */
+boolean game_engine_halo2_item_is_below_kill_plane(
+	long item_index)
+{
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+	unsigned char const *settings;
+	real height;
+	real_point3d position;
+
+	if (!scenario || scenario->spawn_settings.count <= 0 ||
+		!(settings = tag_block_halo2_element(&scenario->spawn_settings, 0, GAME_ENGINE_HALO2_SPAWN_SETTINGS_SIZE)))
+	{
+		return FALSE;
+	}
+	memcpy(&height, settings + GAME_ENGINE_HALO2_KILL_PLANE_OFFSET, sizeof(height));
+	if (height == 0.0f || !item_index)
+		return FALSE;
+	item_halo2_get_position_or_carrier_head(item_index, &position);
+	return height > position.z;
+}
+
+/* K game_engine_return_objective (game_engine_shared_rules.cpp @retail
+0x15e360): with a game type, the objective item moved to the point, facing
+K's forward and up; a carrier drops it first (K unit_drop_weapon, the next
+weapon selected), and it moves even if the drop fails. Stopped and its
+physics made again there (K object_reset_for_teleport), its loose time and
+its ignored unit cleared. (K's lighting cache entry, has_light, comes with
+the objects' lighting cache) */
+void game_engine_halo2_return_objective(
+	real_point3d const *point,
+	long object_index)
+{
+	static real_vector3d const forward = { 1.0f, 0.0f, 0.0f }, up = { 0.0f, 0.0f, 1.0f };
+	struct weapon_halo2 *weapon;
+
+	if (!game_engine_halo2_get() || !(weapon = weapon_halo2_get(object_index)))
+		return;
+	if ((weapon->status_flags >> _weapon_halo2_objective_has_carrier_bit) & 1)
+		unit_halo2_drop_weapon(weapon->item.item.unit_index, object_index, TRUE);
+	object_halo2_set_position_and_axes(object_index, point, &forward, &up);
+	object_halo2_reset_for_teleport(object_index);
+	weapon = weapon_halo2_get(object_index);
+	weapon->item.item.cleanup_start_time = NONE;
+	weapon->item.item.ignore_object_index = NONE;
 }
 
 /* K game_engine_register_objective (@retail 0x15e050): one of the eight

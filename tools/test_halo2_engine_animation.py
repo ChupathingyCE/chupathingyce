@@ -249,11 +249,24 @@ def unit_angles(direction, forward, up):
     return math.atan2(local[1], local[0]), math.atan2(local[2], math.sqrt(local[1] ** 2 + local[0] ** 2))
 
 
-def aim_overlays(row, clips, screens):
+def facing_in_world(row, parent_node=None):
+    """The unit's forward and up in the world (K object_get_facing_in_world @0xb9fc0): an attached
+    unit's traced axes are its parent node's, turned by that node's matrix"""
+    if parent_node is None:
+        return row["forward"], row["up"]
+
+    def turn(v):
+        return [parent_node[7 + i] * v[2] + parent_node[4 + i] * v[1] + parent_node[1 + i] * v[0] for i in range(3)]
+    return turn(row["forward"]), turn(row["up"])
+
+
+def aim_overlays(row, clips, screens, parent_node=None):
     """What K unit_adjust_node_orientations lays over the pose for the row, from the traced aim and look
-    directions and fades: [(clip, screen, yaw, pitch, weight)]"""
+    directions and fades: [(clip, screen, yaw, pitch, weight)]. The angles are from the unit's facing in
+    the world (an attached unit's through parent_node, its parent node's matrix)."""
     import halo2_animation_reference as ref
     out = []
+    forward, up = facing_in_world(row, parent_node)
     epsilon, full = 0.0001, 0.9999
     yaw, pitch = 0.0, 0.0
     raised, lowered = clips.get(row["raised"][1]), clips.get(row["lowered"][1])
@@ -264,7 +277,7 @@ def aim_overlays(row, clips, screens):
 
     raised_screen, lowered_screen = grid(raised), grid(lowered)
     if raised_screen or lowered_screen:
-        yaw, pitch = unit_angles(row["aim"], row["forward"], row["up"])
+        yaw, pitch = unit_angles(row["aim"], forward, up)
         centered = abs(yaw) < epsilon and abs(pitch) < epsilon
         weight = ref.blend_weight(*row["fade_aim"][:3])
         blend = ref.blend_weight(*row["fade_lowering"][:3])
@@ -287,7 +300,7 @@ def aim_overlays(row, clips, screens):
                 out.append((lowered, lowered_screen, yaw, pitch, weight))
     looking = clips.get(row["looking"][1])
     if (row["weapon"] != -1 or row["player"] != 0xFFFFFFFF) and looking and grid(looking):
-        look_yaw, look_pitch = unit_angles(row["look"], row["forward"], row["up"])
+        look_yaw, look_pitch = unit_angles(row["look"], forward, up)
         look_yaw, look_pitch = look_yaw - yaw, look_pitch - pitch
         weight = ref.blend_weight(*row["fade_look"][:3])
         if row["fade_look"][1] and weight > epsilon and (weight < full or not (abs(look_yaw) < epsilon and abs(look_pitch) < epsilon)):
@@ -296,7 +309,7 @@ def aim_overlays(row, clips, screens):
 
 
 def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None, previous=None, keep=None,
-                      grips=(), rendered=False, reach=True):
+                      grips=(), rendered=False, reach=True, ride=(), parent_hold=None, parent_node=None):
     """The node matrices Kirk's math gives (K object_nodes_build_from_pose over
     object_sample_animation_pose) for a biped in its base clip, or its
     default pose (posed False), from the map's tags by the reference; with
@@ -308,7 +321,12 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
     (fingers) keep the default pose unless rendered, when they are sampled
     the same way over the rest (K object_nodes_complete_for_rendering).
     keep, a list, receives the pose. With a held weapon the hand reaches
-    for it (hand_reach, K unit_adjust_node_matrices) unless reach is False."""
+    for it (hand_reach, K unit_adjust_node_matrices) unless reach is False.
+    ride: a rider's ride overlays, [(clip, ratio)], laid over the base
+    before the aim (K unit_adjust_node_orientations, animation_sample_by_ratio);
+    parent_hold(out, parents): a rider's hands pulled to its vehicle (K
+    unit_animation_hold_parent) over the built nodes. parent_node: an
+    attached object's parent node matrix, under its place."""
     import halo2_animation_reference as ref
     import struct as st
     s, address = src.tags[("mode", row["render"])]
@@ -352,6 +370,11 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
                 else:
                     fraction = min(max(min(max(row["blend"] + epsilon, 0.0), full) * 1.0002, 0.0), 1.0)
                     ref.sample_blended(*slow_args, fraction, head, mask)
+            # K animation_sample_by_ratio: the ratio's frame of the whole clip, at full weight
+            for (_, _, e2, sizes2, data2, _, _), ratio in ride:
+                frames = st.unpack_from("<h", e2, 0x14)[0]
+                last = (frames - 1) + epsilon
+                ref.sample_overlay(data2, sizes2, e2[0x13], frames, min(max(last * ratio, 0.0), last), 1.0, head, mask)
             for (_, _, e2, sizes2, data2, _, _), screen, yaw, pitch, weight in overlays:
                 ref.sample_aiming(data2, sizes2, e2[0x13], st.unpack_from("<h", e2, 0x14)[0], screen, yaw, pitch, weight,
                                   head, mask)
@@ -372,9 +395,14 @@ def expected_matrices(src, folder, row, clip, posed=True, overlays=(), slow=None
         keep[:] = [[list(n[0]), list(n[1]), n[2]] for n in pose]
     if not posed or not reach or not row.get("overlays") or not row.get("held"):
         built = pose
-    out = [ref.multiply(ref.root_matrix(row["at"], row["forward"], row["up"]), ref.matrix(built[0]))]
+    root = ref.root_matrix(row["at"], row["forward"], row["up"])
+    if parent_node is not None:
+        root = ref.multiply(parent_node, root)
+    out = [ref.multiply(root, ref.matrix(built[0]))]
     for n in range(1, count):
         out.append(ref.multiply(out[nodes[n][0]], ref.matrix(built[n])))
+    if parent_hold is not None and posed:
+        parent_hold(out, [parent for parent, _, _ in nodes])
     if built is not pose:
         # the hand's reach for the held weapon (K unit_adjust_node_matrices),
         # over the nodes built with the deferred ones in their default pose;
@@ -917,6 +945,80 @@ def test_coagulation_driver_holds_the_wheel(tmp_path):
     assert held == 2 * len(rides[7:])
     # the rider's nodes move with the Warthog once it drives
     assert len({tuple(row["matrices"][0]) for row in rides}) > 50
+    check_ride_nodes(src, rides, warthog)
+
+
+def check_ride_nodes(src, rides, vehicle_render):
+    """Every node of every seated tick rebuilt by the reference (K
+    unit_adjust_node_orientations then unit_adjust_node_matrices): the
+    base clip; each ride overlay at the frame its smoothed acceleration
+    picks (ratio 0.5 + a/2 pinned to 0..1, none within 0.0001 of the
+    middle: K animation_sample_by_ratio; the clip's graph index is NONE, the
+    rider's own graph, which K's c_animation_in_graph::valid allows); the aim
+    and look overlays, their angles from the rider's facing in the world
+    (its seat node's turn on its axes, K object_get_facing_in_world); then
+    the parent hold, by its fade's weight: warthog_d's mode pairs (K
+    animation_graph_next_mode_pair) whose marker is on the rider and whose
+    target is on the Warthog bend each limb to its grip (K
+    unit_animation_pull_limbs_to_object, render_model_reach_marker_target).
+    Driving makes the overlays move the pose: without them the rider's
+    nodes would differ."""
+    import halo2_animation_reference as ref
+    import test_halo2_animation as clips_reader
+    folder = str(engine.MAPS) + "/"
+    graph = rides[0]["graph"]
+    wanted = {r["base"][1] for r in rides} | {i for _, i in rides[0]["ride"]["overlays"]}
+    wanted |= {r["raised"][1] for r in rides} | {r["lowered"][1] for r in rides} | {r["looking"][1] for r in rides}
+    clips = {c[1]: c for c in clips_reader.clips(src, folder, True, "coagulation") if c[0] == graph and c[1] in wanted}
+    screens = blend_screens(src, graph)
+    epsilon = 0.0001
+    moved = 0
+    seat_node = None
+    for row in rides:
+        ride = []
+        for axis, (_, index) in enumerate(row["ride"]["overlays"]):
+            ratio = min(max(row["ride"]["smoothed"][axis] * 0.5 + 0.5, 0.0), 1.0)
+            if index != -1 and not abs(ratio - 0.5) < epsilon:
+                ride.append((clips[index], ratio))
+        weight = ref.blend_weight(*row["ride"]["fade"][:3])
+
+        def hold(out, parents, row=row, weight=weight):
+            if not row["ride"]["fade"][1] or not weight > 0.0:
+                return
+            claimed = set()
+            for marker_name, target_name in ref.graph_pairs(src, graph, row["overlays"]["mode"]):
+                if marker_name in (0, 0xFFFFFFFF) or target_name in (0, 0xFFFFFFFF):
+                    continue
+                markers = render_model_markers(src, row["render"], src.string(marker_name))
+                targets = render_model_markers(src, vehicle_render, src.string(target_name))
+                if not markers or markers[0][0] in claimed or not targets:
+                    continue
+                (node, at, rotation), (target_node, target_at, target_rotation) = markers[0], targets[0]
+                target = ref.multiply(row["ride"]["matrices"][target_node], ref.matrix([target_rotation, target_at, 1.0]))
+                ref.reach_marker_target(out, parents, node, ref.matrix([rotation, at, 1.0]), target, weight)
+                claimed.add(node)
+        # the rider's place is on its seat marker's node of the Warthog: the one node that gives its root
+        if seat_node is None:
+            candidates = []
+            for n, m in enumerate(row["ride"]["matrices"]):
+                e = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=aim_overlays(row, clips, screens, m),
+                                      ride=ride, parent_node=m)
+                if all(abs(h - w) <= 1e-4 for h, w in zip(row["matrices"][0], e[0])):
+                    candidates.append(n)
+            assert len(candidates) == 1, candidates
+            seat_node = candidates[0]
+        # the aim and look are from the rider's facing in the world (K object_get_facing_in_world)
+        overlays = aim_overlays(row, clips, screens, row["ride"]["matrices"][seat_node])
+        expected = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays, ride=ride,
+                                     parent_hold=hold, parent_node=row["ride"]["matrices"][seat_node])
+        for node, (have, want) in enumerate(zip(row["matrices"], expected)):
+            assert all(abs(h - w) <= 2e-4 + 2e-5 * abs(w) for h, w in zip(have, want)), (row["tick"], node, have, want)
+        if ride:
+            bare = expected_matrices(src, folder, row, clips[row["base"][1]], overlays=overlays, parent_hold=hold,
+                                     parent_node=row["ride"]["matrices"][seat_node])
+            if max(abs(h - w) for have, want in zip(row["matrices"], bare) for h, w in zip(have, want)) > 1e-3:
+                moved += 1
+    assert moved > 20, moved
 
 
 def graph_clip_names(src, graph):
