@@ -1393,8 +1393,8 @@ static void ctf_halo2_on_objective_dropped(
 0x2403b0): a carrier on foot charges a bomb in an arming zone (it loses
 charge outside), or at a goal scores the flag or plants the armed bomb;
 with the home-flag rule, a capture needs the carrier's own flag home.
-The arming is announced as it starts and as the bomb is armed. (The
-weakened camouflage comes with the camouflage's rules) */
+The arming is announced as it starts and as the bomb is armed; a
+carrier without the camouflage bonus keeps half camouflage at most */
 static void ctf_halo2_update_player(
 	long player_index)
 {
@@ -1419,6 +1419,9 @@ static void ctf_halo2_update_player(
 	}
 	if ((slot = ctf_halo2_item_slot(weapon_index)) == NONE)
 		return;
+	/* K: without the carrier's camouflage bonus, half camouflage at most */
+	if (!game_engine_halo2_player_has_bonus(player_index, _game_engine_halo2_bonus_camouflage))
+		game_engine_halo2_player_weaken_camouflage(player_index);
 	team = game_engine_halo2_player_team(player);
 	if (ctf_halo2_is_assault() && !(state->flags[slot] & CTF_HALO2_FULLY_CHARGED_FLAG))
 	{

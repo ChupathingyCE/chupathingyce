@@ -61,6 +61,10 @@ enum
 {
 	_unit_halo2_active_bit = 0,
 	_unit_halo2_controlled_bit = 1,
+	/* K s_engine_unit_effect (game_engine_shared_rules.cpp): the power-up's
+	camouflage, and its extension */
+	_unit_halo2_active_camouflage_bit = 3,
+	_unit_halo2_extended_camouflage_bit = 4,
 	_unit_halo2_crouching_bit = 23,
 	/* K unit_record.h: the ride too rough for actions, rough enough to
 	unseat the rider; the ride smoothed more for one tick */

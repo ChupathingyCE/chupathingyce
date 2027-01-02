@@ -48,6 +48,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 /* (K's CHECK_SIZEs and CHECK_OFFSETs) */
 typedef char unit_halo2_size_check[sizeof(struct unit_halo2) == UNIT_HALO2_RECORD_SIZE ? 1 : -1];
+typedef char unit_halo2_state_flags_check[offsetof(struct unit_halo2, state_flags) == 0x134 ? 1 : -1];
 typedef char unit_halo2_controlling_check[offsetof(struct unit_halo2, controlling_player) == 0x13C ? 1 : -1];
 typedef char unit_halo2_facing_check[offsetof(struct unit_halo2, facing_goal) == 0x150 ? 1 : -1];
 typedef char unit_halo2_look_check[offsetof(struct unit_halo2, look_direction) == 0x18C ? 1 : -1];

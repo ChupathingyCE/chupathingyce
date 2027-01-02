@@ -12,10 +12,9 @@ game_engine_defaults.h; each function cites its original.
 
 The events (the opening, spawn, pickup, drop, return and every fifth
 interval), the carrier counters and the points-to-win announcement are
-here. What isn't here yet, each where Kirk has it: the holder's record (K
-game_results_record_objective_holder), the status message, the ball's HUD markers (draw_player_hud,
-marker_build_for_item) and the carrier's weakened camouflage
-(update_player: K player_weaken_camouflage needs the power-ups).
+here, with the holder's record, the ball's HUD markers and the carrier's
+weakened camouflage. What isn't here yet, where Kirk has it: the status
+message.
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
 SPDX-FileCopyrightText: 2027 Milenko x Horrible Dev
@@ -618,6 +617,23 @@ static void oddball_halo2_draw_player_hud(
 	}
 }
 
+/* K c_ball_possession_engine::update_player (team_ball_scoring.cpp
+@retail 0x2bc920): a ball carrier without the camouflage bonus keeps half
+camouflage at most; a distributed client leaves it to the host */
+static void oddball_halo2_update_player(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+
+	if (player && player->unit_index != NONE &&
+		game_engine_halo2_player_find_unit_item_of_type(player_index, _game_engine_halo2_weapon_objective_ball) != NONE &&
+		!game_engine_halo2_player_has_bonus(player_index, _game_engine_halo2_bonus_camouflage) &&
+		!game_engine_halo2_distributed_client())
+	{
+		game_engine_halo2_player_weaken_camouflage(player_index);
+	}
+}
+
 struct game_engine_halo2_type const game_engine_halo2_oddball =
 {
 	GAME_ENGINE_HALO2_TYPE_ODDBALL,
@@ -625,7 +641,7 @@ struct game_engine_halo2_type const game_engine_halo2_oddball =
 	NULL,
 	oddball_halo2_on_player_kill,
 	oddball_halo2_update,
-	NULL,
+	oddball_halo2_update_player,
 	NULL,
 	NULL,
 	oddball_halo2_get_player_speed_multiplier,

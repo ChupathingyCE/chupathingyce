@@ -184,6 +184,9 @@ boolean game_engine_halo2_item_is_below_kill_plane(long item_index);
 game_engine_delete_all_objectives (@retail 0x15e4d0) */
 void game_engine_halo2_unregister_objective(long object_index);
 void game_engine_halo2_delete_all_objectives(void);
+/* K player_weaken_camouflage (@retail 0x15fe70) */
+void game_engine_halo2_player_weaken_camouflage(long player_index);
+
 /* K player_find_unit_item_of_type (player_queries.cpp) */
 long game_engine_halo2_player_find_unit_item_of_type(long player_index, long objective_type);
 /* K weapon_get_special_kind: the weapon definition's objective type, 0

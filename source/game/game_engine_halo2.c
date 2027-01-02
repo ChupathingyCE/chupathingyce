@@ -270,6 +270,9 @@ enum
 	GAME_ENGINE_HALO2_OPTIONS_PLAYERS_OFFSET = 0x2D4,
 };
 
+/* K k_camouflage_strength_cap */
+#define GAME_ENGINE_HALO2_CAMOUFLAGE_STRENGTH_CAP 0.5f
+
 /* K game_engine_shared_rules.cpp, multiplayer_score_tracking.cpp, game_loop.h */
 #define GAME_ENGINE_HALO2_MINIMUM_RESPAWN_SECONDS 1.0f
 #define GAME_ENGINE_HALO2_KILL_CHAIN_SECONDS 4.0f
@@ -2680,6 +2683,26 @@ void game_engine_halo2_announce_points_to_win(
 			game_engine_event_halo2_set_cause_player(&event, player_index);
 			game_engine_event_halo2_send(&event);
 		}
+	}
+}
+
+/* K player_weaken_camouflage (game_engine_shared_rules.cpp @retail
+0x15fe70): an objective's carrier without the camouflage bonus keeps at
+most half of an active camouflage (K k_camouflage_strength_cap). (The
+power-ups that turn camouflage on, K player_powerup_effect_begin
+@retail 0x152240, aren't here yet, so no unit has it) */
+void game_engine_halo2_player_weaken_camouflage(
+	long player_index)
+{
+	struct player_halo2 const *player = player_index != NONE ? player_halo2_get(player_index) : NULL;
+	struct unit_halo2 *unit;
+
+	if (!player || player->unit_index == NONE || !(unit = unit_halo2_get(player->unit_index)))
+		return;
+	if ((unit->state_flags >> _unit_halo2_active_camouflage_bit) & 1)
+	{
+		if (unit->camouflage_strength > GAME_ENGINE_HALO2_CAMOUFLAGE_STRENGTH_CAP)
+			unit->camouflage_strength = GAME_ENGINE_HALO2_CAMOUFLAGE_STRENGTH_CAP;
 	}
 }
 
