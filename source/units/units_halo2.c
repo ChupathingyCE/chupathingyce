@@ -1691,6 +1691,36 @@ boolean unit_halo2_drop_hand_weapon(
 	return unit_halo2_action_drop_weapon(unit_index, hand, FALSE);
 }
 
+/* K unit_drop_weapon (unit_object_type.cpp @retail 0xce520): a weapon in
+one of the unit's slots dropped: a hand's through the drop request (K's
+perform, unit_action_drop_weapon, with leave_hand_empty !select_next; the
+request history a player's hints keep comes with the hints), a stowed one
+out of its slot (K unit_remove_weapon_from_slot, the default drop) */
+void unit_halo2_drop_weapon(
+	long unit_index,
+	long weapon_index,
+	boolean select_next)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	short slot;
+
+	if (!unit || weapon_index == NONE)
+		return;
+	for (slot = 0; slot < UNIT_HALO2_WEAPON_SLOT_COUNT && unit->weapon_object_indices[slot] != weapon_index; slot++)
+		;
+	if (slot == UNIT_HALO2_WEAPON_SLOT_COUNT)
+		return; /* (ours: K's caller always gives one of the unit's weapons) */
+	if (slot == unit->primary_weapon_slot)
+	{
+		object_halo2_wake(unit_index);
+		unit_halo2_action_drop_weapon(unit_index, _unit_halo2_hand_primary, !select_next);
+	}
+	else if (slot == unit->secondary_weapon_slot)
+		unit_halo2_action_drop_weapon(unit_index, _unit_halo2_hand_offhand, !select_next);
+	else
+		unit_halo2_remove_weapon_from_slot(unit_index, slot, _unit_halo2_drop_default, select_next);
+}
+
 /* K unit_give_weapon (unit_object_type.cpp @retail 0xcd0c0). The unit's
 requests it makes (the drops that free a hand, the weapon switch) are done
 at once until the unit's actions come; an offhand that can't pair with

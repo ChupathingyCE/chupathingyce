@@ -1103,6 +1103,62 @@ static boolean object_halo2_set_placement(
 	return result;
 }
 
+/* K object_set_position_and_axes (object_transforms.cpp @retail 0xb75a0):
+the object moved and turned (a NULL point keeps the place, a NULL forward
+both axes), through K object_set_placement; a place outside the world
+asks for the object's deletion, and the object and its parents wake. (The
+types' adjust_move callbacks, K object_dispatch_adjust_move, come with
+the devices, the one type here with one; the bodies' sync, K
+object_set_placement's physics, comes with it: a caller that moves an
+object with bodies rebuilds them, as object_halo2_reset_for_teleport does.
+A distributed client's replicated objects come with the simulation: here
+every machine runs the game) */
+void object_halo2_set_position_and_axes(
+	long object_index,
+	real_point3d const *point,
+	real_vector3d const *forward,
+	real_vector3d const *up)
+{
+	real_point3d saved_point;
+	real_vector3d saved_forward, saved_up;
+
+	if (!object_halo2_get(object_index))
+		return;
+	if (point)
+		saved_point = *point;
+	if (forward)
+	{
+		saved_forward = *forward;
+		saved_up = *up;
+	}
+	if (!object_halo2_set_placement(object_index, point ? &saved_point : NULL, forward ? &saved_forward : NULL,
+			forward ? &saved_up : NULL))
+	{
+		object_halo2_request_deletion(object_index);
+	}
+	object_halo2_wake(object_index);
+}
+
+/* K object_reset_for_teleport (object_attachment.cpp @retail 0xb73b0):
+stopped (K object_change_velocities_and_wake with zero velocities, @retail
+0xb77d0, which wakes nothing at zero), out of rest and woken, its physics
+taken away and made again at its place. (K's physics memory pressure
+calls have nothing to relieve here; K object_dispatch_physics_detached's
+biped and vehicle callbacks come with them) */
+void object_halo2_reset_for_teleport(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+
+	if (!object)
+		return;
+	object->linear_velocity.i = object->linear_velocity.j = object->linear_velocity.k = 0.0f;
+	object->angular_velocity.i = object->angular_velocity.j = object->angular_velocity.k = 0.0f;
+	object_halo2_set_physics_at_rest(object_index, FALSE);
+	physlib_halo2_object_detach(object_index);
+	physlib_halo2_object_attach(object_index);
+}
+
 /* K object_move_by_marker (object_attachment.cpp @retail 0xb92d0): the
 object turned and moved so its marker lies on the target */
 static void object_halo2_move_by_marker(

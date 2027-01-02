@@ -324,6 +324,48 @@ def test_oddball(tmp_path):
     assert all(players[1][0] == 0 for _, _, players in lines), report
 
 
+ODDBALL_LOOSE = re.compile(r"halo2 game engine: tick (\d+), game time \d+, oddball homes [-\d ]+; ball 0: object ([0-9a-f]{8}) "
+                           r"carrier (-?\d+) intervals -?\d+, (away|home or carried)(?:, loose at (\S+) (\S+) (\S+))?")
+
+
+def test_oddball_return_home(tmp_path):
+    """Oddball's return home (K oddball_update_ball, team_ball_scoring.cpp
+    @retail 0x2bc990): the host's player takes the ball as in test_oddball,
+    walks off with it and holds primary fire, which drops a weapon that
+    can't be put away (K player_perform_action_requests'
+    k_drop_unstowable_weapon_buttons, player_drop_hand_weapon). The loose
+    ball counts its ticks away from home (more than half a unit from its
+    marker) and on the 1200th (K k_ball_return_seconds, 40 s of 30 ticks)
+    goes back to its home marker (K oddball_return_ball_home,
+    game_engine_return_objective: object_set_position_and_axes and
+    object_reset_for_teleport). Both machines log the same ticks."""
+    text, report = play(tmp_path, 1600, {"HALO_H2_ENGINE_GAME_TYPE": "3", "HALO_H2_ENGINE_SCORE_LIMIT": "50",
+                                         "HALO_H2_ENGINE_TIME_LIMIT": "120", "HALO_H2_NET_LAB_GAME_ID": "6",
+                                         "HALO_H2_NET_LAB_SEED": "1"},
+                        {"HALO_H2_ENGINE_INPUT": "200 item 1 0 0 0 0x2;10 0 0 0 0 0x10000 1 0;1500 0 0 0 0 0 0 0"},
+                        {"HALO_H2_ENGINE_INPUT": "1700 0 0 0 0 0 0 0"})
+    states = [(int(m.group(1)), m.group(2), int(m.group(3)), m.group(4),
+               tuple(map(float, m.group(5, 6, 7))) if m.group(5) else None) for m in ODDBALL_LOOSE.finditer(text)]
+    assert states and states[0][0] == 0 and states[0][2] == -1 and states[0][3] == "home or carried", report
+    home = states[0][4]
+    # the same ball all game
+    assert all(state[1] == states[0][1] for state in states), report
+    picked = [state for state in states if state[2] == 0]
+    assert picked, report
+    # the drop: loose and away, more than half a unit from home
+    dropped = [state for state in states if state[0] > picked[0][0] and state[2] == -1]
+    assert dropped and dropped[0][3] == "away", report
+    drop_tick, _, _, _, place = dropped[0]
+    assert sum((a - b) ** 2 for a, b in zip(place, home)) > 0.25, report
+    # the 1200th tick away (the drop's tick the first) puts it home
+    returned = [state for state in states if state[0] > drop_tick and state[4] == home]
+    assert returned and returned[0][0] == drop_tick + 1199 and returned[0][3] == "away", report
+    after = [state for state in states if state[0] > returned[0][0]]
+    assert after and after[0][0] == returned[0][0] + 1 and after[0][3] == "home or carried" and after[0][4] == home, report
+    # nothing moves it between the drop and the return
+    assert all(state[4] == place for state in states if drop_tick <= state[0] < returned[0][0]), report
+
+
 HILL = re.compile(r"halo2 game engine: tick (\d+), game time \d+, hill (-?\d+): markers (\d+), center (\S+) (\S+) (\S+), "
                   r"radius (\S+), heights \S+ to \S+, occupants ([0-9a-f]{4})")
 

@@ -307,6 +307,9 @@ boolean unit_halo2_action_drop_weapon(long unit_index, long hand, boolean leave_
 /* the drop request (K _unit_request_drop_weapon, made at once until the
 unit's actions): the drop action with the next weapon picked */
 boolean unit_halo2_drop_hand_weapon(long unit_index, long hand);
+/* K unit_drop_weapon (unit_object_type.cpp @retail 0xce520): the weapon,
+in one of the unit's slots, dropped (a hand's, or a stowed one) */
+void unit_halo2_drop_weapon(long unit_index, long weapon_index, boolean select_next);
 /* K unit_get_eye_position (unit_eye_position.cpp @retail 0xcafc0) and
 unit_get_aim_origin (unit_object_type.cpp @retail 0xc8290) */
 void unit_halo2_eye_position(long unit_index, real_point3d *position);

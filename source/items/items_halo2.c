@@ -29,6 +29,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/object_markers_halo2.h"
+#include "../../port/common/halo2/definitions/string_ids_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
@@ -150,6 +152,26 @@ void item_halo2_update_held_by_player(
 	item_halo2_set_flag(item, _item_halo2_held_by_player_bit, held);
 	if (item_halo2_is_objective(item_index))
 		game_engine_halo2_update_objective_holder(item_index);
+}
+
+/* K item_get_position_or_carrier_head (items.cpp @retail 0x10da60): a
+loose item's place in the world, or a carried one's carrier's head marker
+(K object_find_markers' fallback: the carrier's first node) */
+void item_halo2_get_position_or_carrier_head(
+	long item_index,
+	real_point3d *position)
+{
+	struct item_halo2 const *item = item_halo2_get(item_index);
+
+	if (item && ((item->item.flags >> _item_halo2_carried_bit) & 1))
+	{
+		struct object_marker_halo2 marker;
+
+		object_halo2_find_markers(item->item.unit_index, string_id_halo2_resolve(_halo2_marker_head), &marker, 1);
+		*position = marker.matrix.position;
+	}
+	else
+		object_halo2_world_position(item_index, position);
 }
 
 /* K item_set_owner_unit (@retail 0x10ca80): a new owner carries the item,
