@@ -234,6 +234,11 @@ enum
 	SHADER_MCC_HALO2_EYE = 0x40,
 	/* K the render globals' vertex shader slot 12 (screen_filter) */
 	SHADER_MCC_HALO2_SCREEN_FILTER_SLOT = 12,
+	/* K the render globals' vertex shader slot 21 (the weather's fog
+	banks, K weather_layer_draw), and its offsets' rows (K
+	_vertex_constant_weather_offsets) */
+	SHADER_MCC_HALO2_WEATHER_LAYER_SLOT = 21,
+	SHADER_MCC_HALO2_WEATHER_OFFSETS = -75,
 	/* (ours) the rows our dynamic-light program reads: the primary and
 	secondary directions toward the light (rows no pass or view writes:
 	the view's are -96..-85, the fog's -84..-79, the pass's -78..-63, the
@@ -4738,6 +4743,39 @@ boolean shaders_halo2_global_vertex_shader_select(
 				shaders_mcc_halo2_instruction(function + 1 + 4 * index, 1 /* mov */, 0, input, none, none, index, 0, 0, 7, 0, 0xF,
 					outputs[index], index == 6);
 			function[0] = (7UL << 16) | 0x2078;
+			if (D3DDevice_CreateVertexShader(declaration, function, &mcc_handle, 0) < 0)
+				mcc_handle = 0;
+		}
+		if (!mcc_handle)
+			return FALSE;
+		D3DDevice_SetVertexShader(mcc_handle);
+		return TRUE;
+	}
+	/* (ours) the weather's fog banks' program on an MCC map, what the
+	Xbox's is (its 5 instructions, read off the Xbox map, the same words):
+	oPos = v0, oT0 = v1 (the scene's depth), oT1..oT3.xy = v2..v4 plus
+	the three layers' offsets */
+	if (halo2_mcc_loaded() && slot == SHADER_MCC_HALO2_WEATHER_LAYER_SLOT)
+	{
+		static DWORD mcc_handle = 0;
+
+		if (!mcc_handle)
+		{
+			static unsigned char const outputs[5] = { 0, 9, 10, 11, 12 };
+			struct shader_mcc_halo2_operand input = { 2, 0, MCC_XYZW }, constant = { 3, 0, MCC_XYZW };
+			DWORD declaration[1] = { D3DVSD_END() };
+			DWORD function[1 + 4 * 5];
+			long index;
+
+			for (index = 0; index < 5; index++)
+			{
+				boolean moved = index < 2;
+
+				shaders_mcc_halo2_instruction(function + 1 + 4 * index, moved ? 1 /* mov */ : 3 /* add */, 0, input, input,
+					moved ? input : constant, index, moved ? -96 : SHADER_MCC_HALO2_WEATHER_OFFSETS + index - 2, 0, 7, 0,
+					moved ? 0xF : 0xC, outputs[index], index == 4);
+			}
+			function[0] = (5UL << 16) | 0x2078;
 			if (D3DDevice_CreateVertexShader(declaration, function, &mcc_handle, 0) < 0)
 				mcc_handle = 0;
 		}
