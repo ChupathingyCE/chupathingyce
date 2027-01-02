@@ -267,6 +267,22 @@ static void shader_animations_halo2_pixel_colors(
 		/* K pack_color4f: rounded, alpha on top */
 		value = ((unsigned long)lrintf(values[3] * 255.0f) << 24) | ((unsigned long)lrintf(values[0] * 255.0f) << 16) |
 			((unsigned long)lrintf(values[1] * 255.0f) << 8) | (unsigned long)lrintf(values[2] * 255.0f);
+		if (pass->pixel_color)
+		{
+			/* (ours) an MCC target says no channel: the curve's color in
+			the RGB and its value (with the target's wave) in the alpha,
+			for the template's table to pick from */
+			real rgb[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+			shader_animations_halo2_parameter_evaluate(parameter, _shader_value_halo2_color, 0, rgb);
+			shader_animations_halo2_parameter_evaluate(parameter, 3, (target->channels >> 3) & 7, rgb);
+			for (j = 0; j < 4; j++)
+				rgb[j] = shader_animations_halo2_pin(rgb[j]);
+			value = ((unsigned long)lrintf(rgb[3] * 255.0f) << 24) | ((unsigned long)lrintf(rgb[0] * 255.0f) << 16) |
+				((unsigned long)lrintf(rgb[1] * 255.0f) << 8) | (unsigned long)lrintf(rgb[2] * 255.0f);
+			pass->pixel_color(pass->pixel_color_context, target->destination, target->channels, value);
+			continue;
+		}
 		if (!shader_animations_halo2_part_selected(pass, target->destination))
 			continue;
 		mask = shader_animations_halo2_channel_masks[target->channels & 7];
@@ -460,6 +476,8 @@ void shader_animations_halo2_apply(
 	if (!ranges)
 		return;
 	shader_animations_halo2_pixel_colors(data, ranges->pixel_color_range, pass);
+	if (pass->pixel_colors_only)
+		return;
 	shader_animations_halo2_vertex_values(data, ranges->vertex_value_range, pass);
 	shader_animations_halo2_apply_render_states(data, ranges->render_state_range);
 }

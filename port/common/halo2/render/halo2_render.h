@@ -134,6 +134,9 @@ void shaders_halo2_statistics(long *programs, long *failures);
 /* K vertex_shader_select_global_variant: one of the render globals' vertex
 shaders (e_global_vertex_shader) for immediate vertices; its tag index */
 boolean shaders_halo2_global_vertex_shader_select(long slot, long mode, long variant_index, long *tag_out);
+/* (ours) the screen quads' vertex program on an MCC map, into function (17
+DWORDs: a header word and 4 NV2A instructions); its instruction count */
+long shaders_mcc_halo2_screen_quad_program(void *function);
 /* K shader_state_reset: the current pass's closing render states, and no
 pass current */
 void shaders_halo2_reset(void);
