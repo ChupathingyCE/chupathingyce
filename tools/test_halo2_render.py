@@ -698,3 +698,54 @@ def test_frame_ticks_leave_the_game_alone(tmp_path):
     assert len(state["on"]) == 80 and state["on"] == state["off"]
     assert runs["on"][1]["animation"] == runs["off"][1]["animation"] and runs["on"][1]["animation"]
     assert runs["on"][1]["functions"] == runs["off"][1]["functions"] and runs["on"][1]["functions"]
+
+
+def test_frames_same_under_load(tmp_path):
+    # (ours) a drawn frame is the same every run, whatever the machine's
+    # load: the native engine's frames wait for their shaders rather than
+    # leave their draws out while the compiler threads make them
+    # (d3d8_bgfx.inl bg_shaders_wait). Before, 3 to 4 of 10 Lockout cam1
+    # frames run at once differed (the fog gone, a window's inside, a black
+    # frame). It needs a window (the dummy video driver draws nothing), so it
+    # runs only with HALO_H2_WINDOW_TESTS=1: four runs at once, the same bytes
+    if os.environ.get("HALO_H2_WINDOW_TESTS") != "1":
+        pytest.skip("needs a window (HALO_H2_WINDOW_TESTS=1)")
+    folder = maps_folder()
+    if not folder or not (folder / "lockout.map").exists():
+        pytest.skip("no Xbox Halo 2 maps (HALO_H2_XBOX_MAPS)")
+    halo1 = Path(os.environ.get("HALO_H1_MAPS", "~/halo-maps/maps")).expanduser()
+    if not (halo1 / "ui.map").exists():
+        pytest.skip("no Halo 1 Xbox maps (HALO_H1_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text('-8.992137 1.025707 -9.580014\n0.695921 0.718118 0.000000\n-0.000000 0.000000 1.000000\n1.221730\n')
+    runs = []
+    for number in range(4):
+        run = tmp_path / ("run%d" % number)
+        home, saves, data, shots = run / "home", run / "saves", run / "data", run / "shots"
+        for place in (home, saves, data, shots):
+            place.mkdir(parents=True)
+        (data / "maps_halo2_xbox").symlink_to(folder, target_is_directory=True)
+        # (a windowed start checks Halo 1's Xbox maps too)
+        (data / "maps").symlink_to(halo1, target_is_directory=True)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "HALO_SAVE_ROOT": str(saves),
+               "HALO_DATA_ROOT": str(data), "HALO_CONFIG_PATH": str(saves / "config.toml"), "HALO_UPDATE_AUTO": "false",
+               "HALO_CRASH_REPORTS": "no", "HALO_DISCORD_APPLICATION": "", "HALO_NET_ONLINE": "false",
+               "HALO_NET_LIST_GAMES": "false", "HALO_NET_REPORT_GAMES": "false", "HALO_NET_BROWSER": "",
+               "HALO_NET_MAPS_URL": "", "HALO_NET_ALLOW_UPNP": "false", "HALO_DEDICATED_PUBLIC": "false",
+               "HALO_NO_AUDIO": "1", "HALO_WINDOW_SIZE": "1280x720", "HALO_SCREENSHOT_DIR": str(shots),
+               "HALO_LOG_ROOT": str(run / "logs"), "HALO_MAP_REPOSITORIES": "http://127.0.0.1:9",
+               "HALO_NET_REPORT_HOSTED": "false", "HALO_NET_REPORT_EVENTS": "false", "HALO_EXIT_AFTER": "600",
+               "HALO_H2_ENGINE": "lockout", "HALO_H2_ENGINE_TICKS": "2", "HALO_H2_ENGINE_LOCAL_SEED": "0x5151",
+               "HALO_H2_ENGINE_FRAMES": "20", "HALO_H2_ENGINE_SHOT_FRAME": "10", "HALO_H2_ENGINE_CAMERA": str(camera)}
+        runs.append((shots, subprocess.Popen([str(engine_binary())], env=env, stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT, text=True)))
+    frames = []
+    for shots, process in runs:
+        output = process.communicate(timeout=400)[0]
+        assert "draws wait for their shaders" in output, output[-3000:]
+        pictures = sorted(shots.glob("*.bmp"))
+        assert len(pictures) == 1, output[-3000:]
+        frames.append(pictures[0].read_bytes())
+    assert all(frame == frames[0] for frame in frames)

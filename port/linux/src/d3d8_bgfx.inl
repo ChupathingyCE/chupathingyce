@@ -2641,7 +2641,39 @@ static void bg_shader_finish(struct bg_shader *shader, char *msl, unsigned long 
 		bg_shader_failed(shader, what, "bgfx refused it");
 }
 
-/* whether the shader is made, finishing it if its thread is done */
+static void bg_shader_hurry(struct bg_shader *shader);
+
+/* (ours) whether a draw waits for its shaders rather than being left out
+while a compiler thread makes them: for frames that must be the same every
+run whatever the machine's load (the native Halo 2 engine's drawn frames and
+shots: HALO_H2_ENGINE_FRAMES, _SHOT_FRAME, _FRAME_TICKS, _LOBBY_SHOTS; or
+HALO_BGFX_SHADERS_WAIT=1, =0 never). The game itself keeps drawing without
+them for the frame or two a compile takes */
+static BOOL bg_shaders_wait(void)
+{
+	static int wait = -1;
+
+	if (wait < 0)
+	{
+		const char *setting = getenv("HALO_BGFX_SHADERS_WAIT");
+		const char *frames = getenv("HALO_H2_ENGINE_FRAMES");
+		const char *shot = getenv("HALO_H2_ENGINE_SHOT_FRAME");
+		const char *ticks = getenv("HALO_H2_ENGINE_FRAME_TICKS");
+		const char *lobby = getenv("HALO_H2_ENGINE_LOBBY_SHOTS");
+
+		if (setting && *setting)
+			wait = strcmp(setting, "0") != 0;
+		else
+			wait = (frames && *frames && strcmp(frames, "0") != 0) || (shot && *shot) || (ticks && *ticks) ||
+				(lobby && *lobby);
+		if (wait)
+			platform_log("bgfx: draws wait for their shaders (frames the same every run)");
+	}
+	return wait != 0;
+}
+
+/* whether the shader is made, finishing it if its thread is done (waited
+for if bg_shaders_wait) */
 static BOOL bg_shader_ready(struct bg_shader *shader)
 {
 	char *msl, *error;
@@ -2654,6 +2686,14 @@ static BOOL bg_shader_ready(struct bg_shader *shader)
 		return TRUE;
 	if (!shader->job)
 		return FALSE;
+	if (bg_shaders_wait())
+	{
+		bg_shader_hurry(shader);
+		pthread_mutex_lock(&bg_jobs.lock);
+		while (!shader->done)
+			pthread_cond_wait(&bg_jobs.finished, &bg_jobs.lock);
+		pthread_mutex_unlock(&bg_jobs.lock);
+	}
 	pthread_mutex_lock(&bg_jobs.lock);
 	if (!shader->done)
 	{
