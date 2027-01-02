@@ -17,8 +17,6 @@ score, the respawn and the game's end are the engine's. Both machines run
 the host's ticks, so every line the engine logs (the scores with their
 tick, the spawns and their starting locations, the game's end) must be the
 same on both. Needs the build and the Xbox maps; skips without them."""
-import os
-import random
 import re
 import sys
 import time
@@ -45,7 +43,7 @@ def play(tmp_path, ticks, variant, host_extra=None, peer_extra=None):
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
-    base = random.Random(os.getpid() ^ int(time.time() * 1000)).randrange(20000, 60000, 256)
+    base = net.lab_base()
     # the game's id seeds the spawns (K player_choose_spawn_location): the
     # host's lab leader fixes it (HALO_H2_NET_LAB_GAME_ID, a lab aid) so the
     # players meet the same way on every run; a test can name its own

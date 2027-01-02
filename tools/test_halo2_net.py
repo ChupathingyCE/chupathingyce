@@ -34,6 +34,7 @@ import random
 import sys
 import time
 import shutil
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -200,6 +201,32 @@ def halo1_maps():
     return Path(os.environ.get("HALO_H1_MAPS", str(Path.home() / "halo-maps" / "maps"))).expanduser()
 
 
+LAB_PORTS = 16 * 8  # NETWORK_HALO2_LAB_MACHINE_COUNT machines of NETWORK_HALO2_LAB_PORTS_PER_MACHINE ports
+
+
+def lab_base(salt=0):
+    """a lab's first port: a random one of 20000 to 60000 in steps of 256
+    whose whole window of UDP ports on 127.0.0.1 is free now. Other lab
+    runs (other tests, other worktrees' suites) pick theirs the same way,
+    and a window already taken made a machine fail to bind and play alone"""
+    rng = random.Random(os.getpid() ^ time.time_ns() ^ salt)
+    for _ in range(64):
+        base = rng.randrange(20000, 60000, 256)
+        sockets = []
+        try:
+            for port in range(base, base + LAB_PORTS):
+                each = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                sockets.append(each)
+                each.bind(("127.0.0.1", port))
+            return base
+        except OSError:
+            continue
+        finally:
+            for each in sockets:
+                each.close()
+    raise RuntimeError("no free lab window of %d ports" % LAB_PORTS)
+
+
 def lab_run(folder, machine, base, mode, ticks, loss=0, extra=None, window=False):
     """a lab machine; headless, or with window=True in a window of its own (a device for the menus)"""
     home, saves, data = folder / "home", folder / "saves", folder / "data"
@@ -257,7 +284,7 @@ def test_lockout_session_on_the_lab(tmp_path, loss):
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
-    base = random.Random(os.getpid() ^ int(time.time())).randrange(20000, 60000, 256)
+    base = lab_base()
     host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, loss)
     peer = None
     try:
@@ -339,8 +366,15 @@ def test_two_players_walk_on_the_lab(tmp_path, loss):
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ loss).randrange(20000, 60000, 256)
-    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, loss, {"HALO_H2_ENGINE_INPUT": HOST_PATH})
+    base = lab_base(loss)
+    # the game's id and seed choose the starting locations (K
+    # player_choose_spawn_location); a session's are new each run, and from
+    # some of Lockout's starts the scripted walk runs into a wall (with game
+    # id 0xa the joiner's player moved 0.74 of the 1.0 below). The host's lab
+    # leader fixes both (HALO_H2_NET_LAB_GAME_ID, HALO_H2_NET_LAB_SEED, lab
+    # aids) at starts with room: the players walk about 8.6 and 3.4
+    host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, loss,
+                             {"HALO_H2_ENGINE_INPUT": HOST_PATH, "HALO_H2_NET_LAB_GAME_ID": "0", "HALO_H2_NET_LAB_SEED": "1"})
     peer = None
     try:
         time.sleep(1.0)
@@ -392,7 +426,7 @@ def test_particles_stay_off_the_synchronous_game(tmp_path):
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 0x5A).randrange(20000, 60000, 256)
+    base = lab_base(0x5A)
     trace = {"HALO_H2_ENGINE_PARTICLE_TRACE": "1"}
     host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS, 0,
                              dict(trace, HALO_H2_ENGINE_INPUT=HOST_FIRE, HALO_H2_ENGINE_LOCAL_SEED="0x1111"))
@@ -436,7 +470,7 @@ def test_a_third_machine_joins_and_leaves_mid_game(tmp_path):
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 3).randrange(20000, 60000, 256)
+    base = lab_base(3)
     host, host_log = lab_run(tmp_path / "host", 1, base, "host", HOST_TICKS)
     peer = third = None
     try:
@@ -486,7 +520,7 @@ THREE_HOST_TICKS, THREE_PEER_TICKS = 150, 300
 
 def lab_three(tmp_path, seed, host_extra=None):
     """a host and two machines that join it, all three in the game (the host's run shorter)"""
-    base = random.Random(os.getpid() ^ int(time.time()) ^ seed).randrange(20000, 60000, 256)
+    base = lab_base(seed)
     three = {"HALO_H2_NET_PLAYERS": "3"}
     runs = {}
     runs["host"] = lab_run(tmp_path / "host", 1, base, "host", THREE_HOST_TICKS,
@@ -628,7 +662,7 @@ def test_the_game_starts_and_ends_through_the_modes(tmp_path):
         pytest.skip("no build")
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 11).randrange(20000, 60000, 256)
+    base = lab_base(11)
     runs = {"host": lab_run(tmp_path / "host", 1, base, "host", MODES_HOST_TICKS)}
     time.sleep(1.0)
     runs["peer"] = lab_run(tmp_path / "peer", 2, base, "join:192.0.2.1", MODES_PEER_TICKS)
@@ -688,7 +722,7 @@ def test_the_lobbys_start_begins_the_countdown(tmp_path):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 23).randrange(20000, 60000, 256)
+    base = lab_base(23)
     runs = {"host": lab_run(tmp_path / "host", 1, base, "host", MODES_HOST_TICKS, window=True,
                             extra={"HALO_H2_NET_LOBBY": "mainmenu", "HALO_H2_ENGINE_MENU_INPUT": LOBBY_PRESSES,
                                    "HALO_H2_ENGINE_MENU_LOG": "140"})}
@@ -770,7 +804,7 @@ def test_the_menus_reach_the_lobby_and_a_second_machine_joins(tmp_path):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 29).randrange(20000, 60000, 256)
+    base = lab_base(29)
     runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
                             extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_HOST_PRESSES, "HALO_H2_ENGINE_MENU_LOG": "640",
                                    "HALO_H2_NET_WAIT": "60000"})}
@@ -870,7 +904,7 @@ def test_game_setup_changes_the_map_and_the_variant(tmp_path):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 61).randrange(20000, 60000, 256)
+    base = lab_base(61)
     runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
                             extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_SETUP_HOST_PRESSES, "HALO_H2_ENGINE_MENU_LOG": "650",
                                    "HALO_H2_NET_WAIT": "60000"})}
@@ -945,7 +979,7 @@ def test_lobby_teams_carry_into_team_slayer(tmp_path):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 67).randrange(20000, 60000, 256)
+    base = lab_base(67)
     runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
                             extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_TEAMS_HOST_PRESSES, "HALO_H2_NET_WAIT": "60000"})}
     runs["peer"] = lab_run(tmp_path / "peer", 2, base, "menu", MODES_PEER_TICKS, window=True,
@@ -1006,7 +1040,7 @@ def test_a_player_leaves_the_lobby_with_b_and_joins_again(tmp_path):
         pytest.skip("no Halo 2 Xbox maps")
     if not halo1_maps().is_dir():
         pytest.skip("no Halo 1 maps folder (HALO_H1_MAPS)")
-    base = random.Random(os.getpid() ^ int(time.time()) ^ 31).randrange(20000, 60000, 256)
+    base = lab_base(31)
     runs = {"host": lab_run(tmp_path / "host", 1, base, "menu", MODES_HOST_TICKS, window=True,
                             extra={"HALO_H2_ENGINE_MENU_INPUT": MENU_REJOIN_HOST_PRESSES,
                                    "HALO_H2_NET_WAIT": "60000"})}
