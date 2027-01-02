@@ -53,6 +53,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "memory/data_halo2.h"
 #include "objects/object_variants_halo2.h"
+#include "units/first_person_halo2.h"
+#include "rasterizer/rasterizer_halo2.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -72,6 +74,9 @@ enum
 };
 
 #define OBJECT_RENDER_HALO2_MAXIMUM_DETAIL_FRACTION 0.9999f /* K k_maximum_detail_fraction */
+/* K k_first_person_depth_scale (render_device.cpp) */
+#define OBJECT_RENDER_HALO2_FIRST_PERSON_DEPTH_SCALE 0.15f
+#define OBJECT_RENDER_HALO2_RENDER_MODEL_GROUP_TAG 0x6D6F6465UL /* 'mode' */
 
 /* ---------- structures */
 
@@ -231,13 +236,20 @@ static void object_render_halo2_trace(
 	fflush(file);
 }
 
-/* the unit whose first-person models the view draws (K
-g_first_person_render_models.object_index); ours: NONE, no first-person
-view is drawn yet */
+/* K g_first_person_render_models: the unit whose first-person models the
+view draws, and the models (first_person_render_models_update,
+object_lighting_cache.cpp @retail 0x3d2c0) */
+static struct
+{
+	long object_index;
+	long model_count;
+	struct first_person_halo2_model models[FIRST_PERSON_HALO2_MODEL_LIMIT];
+} object_render_halo2_first_person = { NONE, 0 };
+
 static long object_render_halo2_first_person_unit(
 	void)
 {
-	return NONE;
+	return object_render_halo2_first_person.object_index;
 }
 
 /* K visibility_submit_object (visible_object_submit.cpp @retail 0x133790)
@@ -258,8 +270,6 @@ static long object_render_halo2_root(
 	while (object && object->parent_index != NONE)
 	{
 		root = object->parent_index;
-		/* (ours: no first-person models are drawn yet, so no view's unit
-		is K's g_first_person_render_models.object_index) */
 		if (root == object_render_halo2_first_person_unit())
 			return NONE;
 		header = object_halo2_header_get(root);
@@ -322,6 +332,13 @@ void object_render_halo2_draw(
 
 		if (object && object_render_halo2_root(iterator.datum_index, &root_header) == NONE)
 			root_header = NULL;
+		/* K object_render_batch_setup: the view's unit draws its
+		first-person models in their place (object_render_halo2_first_person_draw) */
+		if (object && iterator.datum_index == object_render_halo2_first_person_unit() &&
+			object_render_halo2_first_person.model_count > 0)
+		{
+			continue;
+		}
 		root = root_header ? xbox_pointer(root_header->object) : NULL;
 		if (!object || !object_render_halo2_visible(root_header) ||
 			!(definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index)) ||
@@ -380,6 +397,116 @@ void object_render_halo2_draw(
 	shaders_halo2_reset();
 	shaders_halo2_lighting_set(NULL);
 	shaders_halo2_input_context_set(NULL);
+}
+
+
+/* K first_person_render_models_update (object_lighting_cache.cpp @retail
+0x3d2c0): the view's unit and its first-person models (NONE and none
+without a first-person view: ours, while first_person_halo2 is enabled) */
+void object_render_halo2_first_person_update(
+	long user_index,
+	struct rasterizer_halo2_camera const *camera)
+{
+	object_render_halo2_first_person.object_index = NONE;
+	object_render_halo2_first_person.model_count = 0;
+	if (!first_person_halo2_enabled() || user_index == NONE)
+		return;
+	object_render_halo2_first_person.object_index = first_person_halo2_user_unit(user_index);
+	object_render_halo2_first_person.model_count = first_person_halo2_get_models(user_index,
+		object_render_halo2_first_person.object_index, camera->position, camera->forward, camera->up,
+		FIRST_PERSON_HALO2_MODEL_LIMIT, object_render_halo2_first_person.models);
+	/* (debug) HALO_H2_ENGINE_DEBUG & 16384: the models, once */
+	if ((shaders_halo2_debug() & 16384) && object_render_halo2_first_person.model_count > 0)
+	{
+		static long said = 0;
+		long index;
+
+		for (index = 0; !said && index < object_render_halo2_first_person.model_count; index++)
+		{
+			struct first_person_halo2_model const *model = &object_render_halo2_first_person.models[index];
+
+			platform_log("halo2 engine: first-person model %ld: %s of object %08lx, flags %ld, node 0 at %.3f %.3f %.3f", index,
+				model->render_model_index != NONE ? tag_get_name(model->render_model_index) : "(none)",
+				(unsigned long)model->object_index, model->render_flags, model->nodes[0].position.x, model->nodes[0].position.y,
+				model->nodes[0].position.z);
+		}
+		said = 1;
+	}
+}
+
+long object_render_halo2_first_person_model_count(
+	void)
+{
+	return object_render_halo2_first_person.model_count;
+}
+
+/* K first_person_geometry_draw (render_first_person_geometry.cpp @retail
+0x3fdf0): the view unit's first-person models in a mode at K's
+k_first_person_detail_level, each lit as its object (K
+object_lighting_for_drawing); a foreground model (K
+k_arms_and_weapon_render_flags) with its depth scaled (K
+render_projection_set_constants' k_first_person_depth_scale; ours: our
+depth buffer is a Z buffer, not the Xbox's W buffer, so the viewport's
+depth range is scaled instead, which keeps the models in front of all but
+the nearest walls as K's does); the parts drawn */
+long object_render_halo2_first_person_draw(
+	long mode,
+	boolean depth)
+{
+	enum { FIRST_PERSON_DETAIL_LEVEL = 4 };
+	long index, drawn = 0;
+	long variant_index = mode == _render_mode_halo2_lightmap ? object_render_halo2_lightmap_kind() : 0;
+	struct shader_lighting_halo2 lighting;
+	struct shader_input_context_halo2 input_context;
+
+	for (index = 0; index < object_render_halo2_first_person.model_count; index++)
+	{
+		struct first_person_halo2_model const *model = &object_render_halo2_first_person.models[index];
+		struct object_halo2 const *object = model->object_index != NONE ? object_halo2_get(model->object_index) : NULL;
+		struct object_definition_halo2 const *definition =
+			object ? tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index) : NULL;
+		struct render_model_tag_halo2 const *render_model = model->render_model_index != NONE ?
+			tag_get(OBJECT_RENDER_HALO2_RENDER_MODEL_GROUP_TAG, model->render_model_index) : NULL;
+		long node_count;
+
+		if (!object || !definition || !render_model)
+			continue;
+		node_count = render_model->nodes.count < FIRST_PERSON_HALO2_NODE_LIMIT ? render_model->nodes.count :
+			FIRST_PERSON_HALO2_NODE_LIMIT;
+		if (object_render_halo2_own_light())
+			object_lighting_halo2_for_drawing(model->object_index, &lighting);
+		else
+			shaders_halo2_lighting_default(&lighting);
+		shaders_halo2_lighting_set(&lighting);
+		object_render_halo2_input_context(model->object_index, object, definition, &input_context);
+		shaders_halo2_input_context_set(&input_context);
+		if (model->render_flags & FIRST_PERSON_HALO2_FOREGROUND_FLAGS)
+			rasterizer_halo2_depth_range_set(0.0f, OBJECT_RENDER_HALO2_FIRST_PERSON_DEPTH_SCALE);
+		{
+			long parts = render_model_halo2_draw_parts(model->render_model_index, model->nodes, node_count,
+				FIRST_PERSON_DETAIL_LEVEL, depth, mode, variant_index, NULL, 0);
+
+			/* (debug) HALO_H2_ENGINE_DEBUG & 16384: each model's parts in each mode, once */
+			if ((shaders_halo2_debug() & 16384) && !depth)
+			{
+				static unsigned long said[FIRST_PERSON_HALO2_MODEL_LIMIT];
+
+				if (mode < 32 && !((said[index] >> mode) & 1))
+				{
+					said[index] |= 1UL << mode;
+					platform_log("halo2 engine: first-person model %ld in mode %ld (variant %ld): %ld parts", index, mode,
+						variant_index, parts);
+				}
+			}
+			drawn += parts;
+		}
+		if (model->render_flags & FIRST_PERSON_HALO2_FOREGROUND_FLAGS)
+			rasterizer_halo2_depth_range_set(0.0f, 1.0f);
+	}
+	shaders_halo2_reset();
+	shaders_halo2_lighting_set(NULL);
+	shaders_halo2_input_context_set(NULL);
+	return drawn;
 }
 
 #endif

@@ -42,6 +42,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "animations/animation_state_halo2.h"
+#include "units/first_person_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
@@ -723,6 +724,9 @@ static void weapon_halo2_barrel_take_shot(
 		barrel->extra_shots = (short)extra_shot_count;
 		++barrel->marker_counter;
 		weapon->last_shot_time = time->game_time;
+		/* K weapon_notify_player_view (no battery failure yet) */
+		first_person_halo2_weapon_state(weapon_index, barrel_index ? _first_person_halo2_state_fire_1 :
+			_first_person_halo2_state_fire_0);
 		if (barrel_definition->shot_pulse_setting > 0.0f && !WEAPON_HALO2_TEST(barrel_definition->flags, _weapon_barrel_halo2_pulses_on_chambering_bit))
 			barrel->shot_pulse = 1.0f;
 		if (barrel_definition->shot_output_setting > 0.0f)

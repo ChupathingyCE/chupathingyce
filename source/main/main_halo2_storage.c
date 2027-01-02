@@ -93,6 +93,14 @@ unsigned int *main_halo2_deterministic_seed(
 	return main_halo2_storage.random ? (unsigned int *)main_halo2_storage.random : &none;
 }
 
+unsigned int *main_halo2_local_seed(
+	void)
+{
+	static unsigned int none = 0;
+
+	return main_halo2_storage.random ? (unsigned int *)main_halo2_storage.random + 1 : &none;
+}
+
 /* K _random (real_math_types.h): k_random_multiplier 1664525,
 k_random_increment 1013904223, k_random_result_shift 16 */
 unsigned int main_halo2_random(
