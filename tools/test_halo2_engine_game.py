@@ -46,7 +46,10 @@ def play(tmp_path, ticks, variant, host_extra=None, peer_extra=None):
     if not (engine.MAPS / "lockout.map").is_file():
         pytest.skip("no Halo 2 Xbox maps")
     base = random.Random(os.getpid() ^ int(time.time() * 1000)).randrange(20000, 60000, 256)
-    host_env = dict(variant, HALO_H2_ENGINE_INPUT=HOST_INPUT)
+    # the game's id seeds the spawns (K player_choose_spawn_location): the
+    # host's lab leader fixes it (HALO_H2_NET_LAB_GAME_ID, a lab aid) so the
+    # players meet the same way on every run; a test can name its own
+    host_env = dict(variant, HALO_H2_ENGINE_INPUT=HOST_INPUT, HALO_H2_NET_LAB_GAME_ID=variant.get("HALO_H2_NET_LAB_GAME_ID", "0"))
     host_env.update(host_extra or {})
     peer_env = dict(variant, HALO_H2_ENGINE_INPUT=PEER_INPUT)
     peer_env.update(peer_extra or {})
@@ -202,4 +205,71 @@ def test_team_slayer_betrayal(tmp_path):
     assert "player 0 team 0: score -1 total -1 kills 0 deaths 0 suicides 0 betrayals 1" in text, report
     assert "player 1 team 0: score 0 total 0 kills 0 deaths 1 suicides 0 betrayals 0" in text, report
     assert re.search(r"team 0 \(base \d\): score -1 total -1 kills 0 betrayals 1", text), report
+    assert OVER.search(text), report
+
+
+JUGGERNAUT = re.compile(r"halo2 game engine: tick (\d+), game time \d+, juggernaut players ([0-9a-f]{4}) teams ([0-9a-f]{4})")
+
+
+def juggernauts(text):
+    """each change of the juggernaut: (tick, players mask, teams mask)"""
+    return [(int(m.group(1)), int(m.group(2), 16), int(m.group(3), 16)) for m in JUGGERNAUT.finditer(text)]
+
+
+def juggernaut_game(folder, host_extra=None, peer_extra=None):
+    """a Juggernaut game to one in thirty seconds with the lab's seed fixed
+    (HALO_H2_NET_LAB_SEED=1, a lab aid): (text, report, the juggernaut
+    changes)"""
+    text, report = play(folder, 1200, {"HALO_H2_ENGINE_GAME_TYPE": "7", "HALO_H2_ENGINE_SCORE_LIMIT": "1",
+                                       "HALO_H2_ENGINE_TIME_LIMIT": "30", "HALO_H2_NET_LAB_SEED": "1"},
+                        host_extra, peer_extra)
+    assert "halo2 game engine: start: type 7, teams off" in text, report
+    changes = juggernauts(text)
+    # (which player the first choice took, so a change that moves it shows)
+    print("test_juggernaut: seed 1, first juggernaut mask %s" % (changes[0][1] if changes else None))
+    # the first update chooses one at tick 0: on this seed, the host's
+    # player (eight seeds all chose it after the 01-01 merges)
+    assert changes and changes[0] == (0, 0x1, 0x1), report
+    return text, report, changes
+
+
+def test_juggernaut(tmp_path):
+    """Juggernaut (K c_juggernaut_engine, juggernaut.cpp) to one in thirty
+    seconds, twice. The host's first update makes its player the
+    juggernaut (K update: nobody holds the role, juggernaut_choose_random).
+    First game: the host's player fires at the joiner's, and the
+    juggernaut's kill scores the point and wins (K on_player_kill: the
+    juggernaut's kill of another). Second game, the inputs swapped: the
+    joiner's player kills the juggernaut, takes the role (the killer becomes
+    the juggernaut, no point), and the round runs out on the clock. The
+    juggernaut has Juggernaut's default triple shields (K
+    game_engine_get_maximum_shield at the spawn, the variant's extra
+    shields), so the same shots take longer to kill it. Each role change is
+    logged by both machines at the same tick."""
+    text, report, changes = juggernaut_game(tmp_path / "juggernaut_kills")
+    killed = [line for line in scores(text) if line[2][1][2] == 1]
+    assert killed, report
+    juggernaut_kill_tick, state, players = killed[0]
+    # the juggernaut's kill: a point and the round (the score to win is one)
+    assert players == {0: (1, 1, 0, 0), 1: (0, 0, 1, 0)} and state == 2, report
+    # the role stays with the host's player
+    assert all(change[1] == 0x1 for change in changes), report
+    assert OVER.search(text), report
+
+    text, report, changes = juggernaut_game(tmp_path / "juggernaut_killed", {"HALO_H2_ENGINE_INPUT": PEER_INPUT},
+                                            {"HALO_H2_ENGINE_INPUT": HOST_INPUT})
+    lines = scores(text)
+    killed = [line for line in lines if line[2][0][2] == 1]
+    assert killed, report
+    kill_tick, state, players = killed[0]
+    # killing the juggernaut: a kill but no point, and the round goes on
+    assert players == {0: (0, 0, 1, 0), 1: (0, 1, 0, 0)} and state == 1, report
+    # the role passes to the killer, slot 1, at the kill's tick
+    assert (kill_tick, 0x2, 0x2) in changes, report
+    # the triple shields: the same aim and weapon need more shots than on
+    # the first game's ordinary victim
+    assert kill_tick > juggernaut_kill_tick, report
+    # nobody scores, so the round ends on the clock
+    ended = [line for line in lines if line[1] == 2]
+    assert ended and ended[0][0] == 30 * 30 and ended[0][2][1][0] == 0, report
     assert OVER.search(text), report

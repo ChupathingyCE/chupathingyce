@@ -1510,6 +1510,9 @@ boolean main_halo2_run_from_environment(
 			roster.local_machine.bytes, records);
 		/* K network_session_start_game: the session's seed in the game's options */
 		options.initial_random_state = (long)roster.initial_random_state;
+		/* K network_session_start_game (@retail 0x6ec80): the session's game id, low half first */
+		options.game_id[0] = (long)roster.game_id_low;
+		options.game_id[1] = (long)roster.game_id_high;
 		/* K network_session_start_game: the session's map and rules (K game_options' scenario path and
 		variant). (Ours: the map's file by its scenario path, the Xbox set's or MCC's; a session without a
 		map, the lab's leader, plays the map HALO_H2_ENGINE names) */
@@ -1536,6 +1539,8 @@ boolean main_halo2_run_from_environment(
 				main_halo2_session_variant_teams ? "on" : "off");
 		}
 		main_halo2_log("halo2 net: the game's seed %08lx", (unsigned long)(uint32_t)roster.initial_random_state);
+		main_halo2_log("halo2 net: the game's id %08lx%08lx", (unsigned long)(uint32_t)roster.game_id_high,
+			(unsigned long)(uint32_t)roster.game_id_low);
 		players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
 	}
 	else

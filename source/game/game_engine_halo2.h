@@ -313,6 +313,17 @@ damage's multiplier from one player to another (either NONE); 1 without a
 game type */
 real game_engine_halo2_damage_scale_between_players(long attacker_index, long victim_index);
 
+/* K game_engine_player_has_bonus (@retail 0x15ff50): the game type's
+bonus (camouflage 1, extra damage 2, damage resistance 3); FALSE without
+a game type */
+boolean game_engine_halo2_player_has_bonus(long player_index, long bonus);
+/* K game_engine_player_has_shields (@retail 0x15eb20): TRUE without a game
+type or a player */
+boolean game_engine_halo2_player_has_shields(long player_index);
+/* K game_engine_get_maximum_shield (@retail 0x1588b0), the player's limit
+as a multiple of the usual shield */
+real game_engine_halo2_get_maximum_shield(long player_index);
+
 /* K game_finish_countdown_start (game_loop.cpp @retail 0x1389c0),
 game_finish_countdown_done (@retail 0x138a10) and
 game_finish_countdown_update (@retail 0x138eb0) */

@@ -2198,6 +2198,8 @@ static int build_game_roster(struct network_halo2_game_roster *roster)
 	}
 	/* K network_session_start_game (@retail 0x6ec80): the game starts with the session's seed */
 	roster->initial_random_state = parameters->initial_random_state;
+	roster->game_id_low = parameters->game_id_low;
+	roster->game_id_high = parameters->game_id_high;
 	roster->campaign_id = parameters->campaign_id;
 	roster->map_id = parameters->map_id;
 	memcpy(roster->scenario_path, parameters->scenario_path, sizeof(roster->scenario_path));

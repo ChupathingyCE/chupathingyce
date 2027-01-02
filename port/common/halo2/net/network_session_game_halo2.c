@@ -22,6 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "network_session_game_halo2.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -2923,8 +2924,31 @@ void network_halo2_session_host_prepare_game(struct network_halo2_game_session *
 	high = ((uint32_t)parameters->game_id_high * 2246822519u) ^ (uint32_t)session->session_id.low;
 	parameters->game_id_low = (int32_t)low;
 	parameters->game_id_high = (int32_t)high;
+	/* (ours, a lab aid: HALO_H2_NET_LAB_GAME_ID=<16 hex digits, high half
+	first> fixes the game's id, so a lab test's spawns, which the id seeds,
+	are the same from run to run) */
+	{
+		char const *fixed = getenv("HALO_H2_NET_LAB_GAME_ID");
+
+		if (fixed && *fixed)
+		{
+			unsigned long fixed_high = 0, fixed_low = 0;
+
+			/* (16 digits: the high half, then the low; fewer: the high half alone) */
+			sscanf(fixed, "%8lx%8lx", &fixed_high, &fixed_low);
+			parameters->game_id_low = (int32_t)(uint32_t)fixed_low;
+			parameters->game_id_high = (int32_t)(uint32_t)fixed_high;
+		}
+	}
 	parameters->version++;
 	parameters->initial_random_state = (int32_t)((uint32_t)rand() ^ (uint32_t)session_time_now() ^ (uint32_t)time(NULL));
+	/* (ours, a lab aid: HALO_H2_NET_LAB_SEED=<hex> fixes the game's seed the same way) */
+	{
+		char const *fixed = getenv("HALO_H2_NET_LAB_SEED");
+
+		if (fixed && *fixed)
+			parameters->initial_random_state = (int32_t)(uint32_t)strtoul(fixed, NULL, 16);
+	}
 	parameters->version++;
 	parameters->is_end_requested = 0;
 	parameters->version++;
