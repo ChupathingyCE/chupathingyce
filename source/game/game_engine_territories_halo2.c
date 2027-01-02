@@ -813,6 +813,78 @@ static long territory_halo2_get_event_token_text(
 }
 
 /* K c_territories_game_engine (hill_and_territories.cpp): the methods that run so far */
+/* ---------- private code: the HUD */
+
+#define TERRITORY_HALO2_CLAIMED_MARKER_HEIGHT 0.4f /* K k_territory_claimed_marker_height */
+
+/* K territory_marker_color (hill_and_territories.cpp @retail 0x2bf8d0):
+gray without a viewer or a holder; the holder's team color in team games,
+else the viewer's marker color */
+static void territory_halo2_marker_color(
+	long player_index,
+	long territory,
+	real_rgb_color *color)
+{
+	long holder = territory_halo2_state()->holder_indices[territory];
+	struct player_halo2 const *player;
+
+	if (player_index != NONE && holder != NONE && (player = player_halo2_get(holder)) != NULL)
+	{
+		if (game_engine_halo2_is_team_variant())
+			player_halo2_team_color(game_engine_halo2_player_team(player), color);
+		else
+			hud_markers_halo2_local_color(color);
+	}
+	else
+		*color = hud_marker_halo2_gray;
+}
+
+/* K c_territories_game_engine::draw_player_hud (hill_and_territories.cpp
+@retail 0x2bf960): each territory's marker, raised for a held one (the
+flag there or not), and for a viewer with a unit the nonhostile players' */
+static void territory_halo2_draw_player_hud(
+	long local_user_index)
+{
+	struct territory_halo2_state const *state = territory_halo2_state();
+	long player_index = game_engine_halo2_local_user_player(local_user_index);
+	long territory;
+
+	for (territory = 0; territory < (short)state->territory_count; territory++)
+	{
+		struct scenario_marker_halo2 const *entry;
+		struct hud_marker_halo2 marker;
+		real_rgb_color color;
+
+		if ((short)state->marker_indices[territory] == NONE ||
+			!(entry = game_engine_halo2_marker_get((short)state->marker_indices[territory])))
+		{
+			continue;
+		}
+		territory_halo2_marker_color(player_index, territory, &color);
+		marker.never_fades = FALSE;
+		marker.has_border = FALSE;
+		marker.label_index = HUD_MARKER_HALO2_LABEL_INDEX;
+		marker.position = entry->position;
+		marker.base_height = state->holder_indices[territory] != NONE && player_halo2_get(state->holder_indices[territory]) ?
+			TERRITORY_HALO2_CLAIMED_MARKER_HEIGHT : 0.0f;
+		marker.maximum_lift = HUD_MARKER_HALO2_DEFAULT_MAXIMUM_LIFT;
+		marker.screen_height_offset = 0.0f;
+		marker.ignored_object_index = NONE;
+		marker.alpha = 1.0f;
+		marker.fill_fraction = 1.0f;
+		marker.icon_count = 1;
+		marker.icons[0].kind = _hud_marker_icon_halo2_territory;
+		marker.icons[0].primary_color = color;
+		marker.icons[0].secondary_color = color;
+		marker.icons[0].timer_fraction = 1.0f;
+		marker.icons[0].player_index = NONE;
+		marker.primary_color = color;
+		marker.secondary_color = color;
+		hud_markers_halo2_draw(&marker);
+	}
+	game_engine_halo2_draw_teammate_markers(player_index);
+}
+
 struct game_engine_halo2_type const game_engine_halo2_territories = {
 	GAME_ENGINE_HALO2_TYPE_TERRITORIES,
 	territory_halo2_set_up_for_map,
@@ -843,6 +915,8 @@ struct game_engine_halo2_type const game_engine_halo2_territories = {
 	territory_halo2_on_player_team_changed,
 	NULL,
 	territory_halo2_on_player_ready,
+	territory_halo2_draw_player_hud,
+	NULL,
 };
 
 #endif

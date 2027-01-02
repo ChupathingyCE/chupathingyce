@@ -23,8 +23,8 @@ game_results_halo2.c. What isn't here yet, each where Kirk has it: the
 holder's record (K game_results_record_objective_holder), the
 planted bomb's detonation effect, return effect and blast damage (K
 ctf_return_objective_home: effect_new_at_markers, damage_apply_in_radius),
-the carrier's weakened camouflage (K player_weaken_camouflage), the HUD
-(draw_player_hud, draw_objective_markers, the warning icons), the update
+the carrier's weakened camouflage (K player_weaken_camouflage), the
+warning icons, the update
 the host sends (build_mode_update, apply_mode_update) and the status
 message.
 
@@ -51,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
 #include "../../port/common/halo2/definitions/weapon_definitions_halo2.h"
+#include "../../port/common/halo2/ui/halo2_ui.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -1621,6 +1622,382 @@ static void ctf_halo2_describe_state(
 	}
 }
 
+/* ---------- private code: the HUD */
+
+/* K ctf_assault.cpp */
+#define CTF_HALO2_BOMB_MARKER_BASE_HEIGHT 0.1f /* K k_bomb_marker_base_height */
+#define CTF_HALO2_FLAG_MARKER_BASE_HEIGHT 0.8f /* K k_flag_marker_base_height */
+#define CTF_HALO2_SITE_RING_HEIGHT 0.4f        /* K k_site_ring_height */
+#define CTF_HALO2_SITE_RING_ANGLE_STEP 0.19634955f /* K k_site_ring_angle_step */
+enum
+{
+	CTF_HALO2_MARKER_FUSE_SECONDS = 5, /* K k_marker_default_fuse_seconds */
+	CTF_HALO2_SITE_RING_QUADRANT_STEPS = 8,
+	/* K e_objective_marker_mode */
+	_ctf_halo2_marker_dropped_only = 0,
+	_ctf_halo2_marker_always = 1,
+	_ctf_halo2_marker_away_from_home = 2,
+	_assault_halo2_marker_always = 0,
+	_assault_halo2_marker_dropped = 1,
+	_assault_halo2_marker_armed = 2,
+	_ctf_halo2_objective_marker_none = 3
+};
+
+static void ctf_halo2_marker_begin(
+	struct hud_marker_halo2 *marker,
+	real_rgb_color const *color)
+{
+	marker->never_fades = TRUE;
+	marker->has_border = FALSE;
+	marker->label_index = HUD_MARKER_HALO2_LABEL_INDEX;
+	marker->base_height = 0.0f;
+	marker->maximum_lift = HUD_MARKER_HALO2_DEFAULT_MAXIMUM_LIFT;
+	marker->screen_height_offset = 0.0f;
+	marker->ignored_object_index = NONE;
+	marker->primary_color = *color;
+	marker->secondary_color = *color;
+	marker->alpha = 1.0f;
+	marker->fill_fraction = 1.0f;
+	marker->icon_count = 0;
+}
+
+/* K ctf_build_goal_marker (@retail 0x243ed0): the goal's marker, one full
+icon in the viewer's marker color */
+static void ctf_halo2_build_goal_marker(
+	struct hud_marker_halo2 *marker,
+	real_point3d const *position)
+{
+	real_rgb_color color;
+
+	hud_markers_halo2_local_color(&color);
+	ctf_halo2_marker_begin(marker, &color);
+	marker->position = *position;
+	marker->icon_count = 1;
+	marker->icons[0].kind = _hud_marker_icon_halo2_goal;
+	marker->icons[0].primary_color = color;
+	marker->icons[0].secondary_color = color;
+	marker->icons[0].timer_fraction = 1.0f;
+	marker->icons[0].player_index = NONE;
+}
+
+/* K ctf_marker_add_item_icon (@retail 0x2440a0): a flag's or bomb's icon
+for an item with a slot, while the marker has room; the timer is the
+seconds left over the return time (one second for none), or for a planted
+bomb over the fuse (five for none), zero while idle */
+static void ctf_halo2_marker_add_item_icon(
+	struct hud_marker_halo2 *marker,
+	long object_index,
+	real_rgb_color const *color)
+{
+	struct ctf_halo2_state const *state = ctf_halo2_state();
+	struct hud_marker_icon_halo2 *icon;
+	long slot = ctf_halo2_item_slot(object_index);
+	long return_seconds = ctf_halo2_options()->reset_time ? ctf_halo2_options()->reset_time : 1;
+	long fuse_seconds = ctf_halo2_options()->bomb_fuse_time ? ctf_halo2_options()->bomb_fuse_time :
+		CTF_HALO2_MARKER_FUSE_SECONDS;
+	long remaining = NONE;
+
+	if (marker->icon_count >= HUD_MARKER_HALO2_ICON_CAPACITY || slot == NONE)
+		return;
+	icon = &marker->icons[marker->icon_count];
+	icon->primary_color = *color;
+	icon->secondary_color = *color;
+	icon->kind = ctf_halo2_is_assault() ? _hud_marker_icon_halo2_bomb : _hud_marker_icon_halo2_flag;
+	icon->player_index = NONE;
+	if (slot >= 0 && slot < CTF_HALO2_SLOT_COUNT)
+		remaining = state->seconds_left[slot];
+	if (ctf_halo2_is_assault() && slot >= 0 && slot < CTF_HALO2_SLOT_COUNT && (state->flags[slot] & CTF_HALO2_PLANTED_FLAG))
+		icon->timer_fraction = remaining == NONE ? 0.0f : (real)remaining / (real)fuse_seconds;
+	else
+		icon->timer_fraction = remaining == NONE ? 0.0f : (real)remaining / (real)return_seconds;
+	marker->never_fades = TRUE;
+	marker->icon_count++;
+}
+
+/* K ctf_build_objective_marker (@retail 0x244240): over the item, or its
+carrier's head */
+static void ctf_halo2_build_objective_marker(
+	struct hud_marker_halo2 *marker,
+	long object_index,
+	real_rgb_color const *color)
+{
+	ctf_halo2_marker_begin(marker, color);
+	item_halo2_get_position_or_carrier_head(object_index, &marker->position);
+	marker->base_height = ctf_halo2_is_assault() ? CTF_HALO2_BOMB_MARKER_BASE_HEIGHT : CTF_HALO2_FLAG_MARKER_BASE_HEIGHT;
+	marker->ignored_object_index = object_index;
+	ctf_halo2_marker_add_item_icon(marker, object_index, color);
+}
+
+/* K object_get_root: up the parents to the top */
+static long ctf_halo2_object_root(
+	long object_index)
+{
+	while (object_halo2_get(object_index)->parent_index != NONE)
+		object_index = object_halo2_get(object_index)->parent_index;
+	return object_index;
+}
+
+/* K ctf_is_riding_with_carrier (@retail 0x241900): the player's unit has a
+parent and shares its root with a teammate carrying a flag or bomb (one
+who left counts while the unit stays) */
+static boolean ctf_halo2_is_riding_with_carrier(
+	long player_index)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	long root, index;
+	boolean result = FALSE;
+
+	if (!player || player->unit_index == NONE)
+		return FALSE;
+	root = ctf_halo2_object_root(player->unit_index);
+	if (root == player->unit_index)
+		return FALSE;
+	for (index = game_engine_halo2_next_player(NONE, TRUE); index != NONE; index = game_engine_halo2_next_player(index, TRUE))
+	{
+		struct player_halo2 const *other = player_halo2_get(index);
+
+		if (other->unit_index == NONE || index == player_index)
+			continue;
+		if (game_engine_halo2_player_team(other) == game_engine_halo2_player_team(player) && ctf_halo2_is_carrier(index) &&
+			ctf_halo2_object_root(other->unit_index) == root)
+		{
+			result = TRUE;
+		}
+	}
+	return result;
+}
+
+/* the neutral item's marker (K draw_player_hud's first part): an
+uncarried neutral item shows unless markers are off; carried by an enemy,
+by the marker setting; gray even on an enemy carrier */
+static void ctf_halo2_draw_neutral_marker(
+	short own_team)
+{
+	struct ctf_halo2_state const *state = ctf_halo2_state();
+	struct game_engine_halo2_objective const *entry = game_engine_halo2_find_objective_entry(CTF_HALO2_NEUTRAL_SLOT);
+	long mode = ctf_halo2_options()->marker_mode;
+	boolean at_home, carried, uncarried_away, carrier_is_friend = FALSE, armed, shows = FALSE;
+	struct hud_marker_halo2 marker;
+
+	if (!entry)
+		return;
+	at_home = !(state->flags[CTF_HALO2_NEUTRAL_SLOT] & CTF_HALO2_AWAY_FROM_HOME_FLAG);
+	carried = entry->carrier_player_index != NONE;
+	uncarried_away = !at_home && !carried;
+	if (carried && ctf_halo2_player_team(entry->carrier_player_index) == own_team)
+		carrier_is_friend = TRUE;
+	armed = ctf_halo2_is_assault() && (state->flags[CTF_HALO2_NEUTRAL_SLOT] & CTF_HALO2_FULLY_CHARGED_FLAG);
+	if (carried && carrier_is_friend)
+		return;
+	if (at_home || uncarried_away)
+		shows = mode != _ctf_halo2_objective_marker_none;
+	else if (ctf_halo2_is_assault())
+		shows = mode == _assault_halo2_marker_always || (mode == _assault_halo2_marker_armed && armed);
+	else
+		shows = mode == _ctf_halo2_marker_always || mode == _ctf_halo2_marker_away_from_home;
+	if (!shows)
+		return;
+	ctf_halo2_build_objective_marker(&marker, entry->object_index, &hud_marker_halo2_gray);
+	hud_markers_halo2_draw(&marker);
+}
+
+/* K c_ctf_assault_engine::draw_player_hud (@retail 0x2419c0): the goals
+a carrier (or a teammate riding with one) heads for; each team's item
+unless a teammate carries it, enemy flags and the team's own bomb
+whatever the marker setting; and the nonhostile players', a carried flag
+or bomb as a second icon */
+static void ctf_halo2_draw_player_hud(
+	long local_user_index)
+{
+	struct ctf_halo2_state const *state = ctf_halo2_state();
+	long player_index = game_engine_halo2_local_user_player(local_user_index);
+	long mode = ctf_halo2_options()->marker_mode;
+	struct player_halo2 const *own;
+	boolean shows_own_goals = FALSE, shows_enemy_goals = FALSE, shows_defending_goal = FALSE, heads_out;
+	short own_team;
+	long team, index;
+
+	/* (ours) K reads the viewer's record whatever it is */
+	if (player_index == NONE || !(own = player_halo2_get(player_index)))
+		return;
+	own_team = game_engine_halo2_player_team(own);
+	heads_out = ctf_halo2_is_carrier(player_index) || ctf_halo2_is_riding_with_carrier(player_index);
+	if (heads_out && ctf_halo2_is_assault())
+	{
+		if (ctf_halo2_team_mode() == _ctf_halo2_one_team_objective)
+			shows_defending_goal = TRUE;
+		else
+			shows_enemy_goals = TRUE;
+	}
+	else if (heads_out)
+		shows_own_goals = TRUE;
+	if (ctf_halo2_team_mode() == _ctf_halo2_neutral_objective)
+		ctf_halo2_draw_neutral_marker(own_team);
+	for (team = 0; team < GAME_ENGINE_HALO2_TEAM_LIMIT; team++)
+	{
+		struct game_engine_halo2_objective const *entry;
+		struct hud_marker_halo2 marker;
+
+		if (!game_engine_halo2_team_has_players(team))
+			continue;
+		entry = game_engine_halo2_find_objective_entry((short)team);
+		if ((team == own_team && shows_own_goals) || (team != own_team && shows_enemy_goals) ||
+			(team == state->defending_team && shows_defending_goal))
+		{
+			long base = game_engine_halo2_find_team_designator(team), goal_index;
+
+			for (goal_index = 0; base != NONE && goal_index < CTF_HALO2_GOAL_COUNT; goal_index++)
+			{
+				real_point3d position;
+
+				if (ctf_halo2_marker_position(ctf_halo2_goal_marker(state, base, goal_index), &position))
+				{
+					ctf_halo2_build_goal_marker(&marker, &position);
+					hud_markers_halo2_draw(&marker);
+				}
+			}
+		}
+		if (entry)
+		{
+			boolean at_home = !(state->flags[team] & CTF_HALO2_AWAY_FROM_HOME_FLAG);
+			boolean carried = entry->carrier_player_index != NONE;
+			boolean uncarried_away = !at_home && !carried;
+			boolean armed = ctf_halo2_is_assault() && (state->flags[team] & CTF_HALO2_FULLY_CHARGED_FLAG);
+			boolean shows = FALSE;
+			real_rgb_color color;
+
+			player_halo2_team_color((short)team, &color);
+			if (carried && ctf_halo2_player_team(entry->carrier_player_index) == own_team)
+				continue;
+			if (ctf_halo2_is_assault())
+			{
+				if (team == own_team)
+					shows = TRUE;
+				else
+					shows = mode == _assault_halo2_marker_always || (mode == _assault_halo2_marker_dropped && uncarried_away) ||
+						(mode == _assault_halo2_marker_armed && armed);
+			}
+			else if (team != own_team)
+				shows = TRUE;
+			else
+				shows = (mode == _ctf_halo2_marker_dropped_only && uncarried_away) || mode == _ctf_halo2_marker_always ||
+					(mode == _ctf_halo2_marker_away_from_home && !at_home);
+			if (shows)
+			{
+				ctf_halo2_build_objective_marker(&marker, entry->object_index, &color);
+				hud_markers_halo2_draw(&marker);
+			}
+		}
+	}
+	if (own->unit_index == NONE)
+		return;
+	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
+	{
+		struct hud_marker_halo2 marker;
+		long item;
+
+		if (index == player_index || game_engine_halo2_is_opposing_team(game_engine_halo2_player_team(player_halo2_get(index)), own_team))
+			continue;
+		if (!hud_markers_halo2_build_player(index, &marker))
+			continue;
+		item = game_engine_halo2_player_find_unit_item_of_type(index, _game_engine_halo2_weapon_objective_flag_or_bomb);
+		if (item != NONE)
+		{
+			long slot = ctf_halo2_item_slot(item);
+
+			if (slot != NONE)
+			{
+				real_rgb_color color;
+
+				if (slot == CTF_HALO2_NEUTRAL_SLOT)
+					color = hud_marker_halo2_gray;
+				else
+					player_halo2_team_color((short)slot, &color);
+				ctf_halo2_marker_add_item_icon(&marker, item, &color);
+			}
+		}
+		hud_markers_halo2_draw(&marker);
+	}
+}
+
+/* K assault_draw_site_ring (@retail 0x244470) and assault_queue_site_ring
+(@retail 0x244630): a white ring of 32 points around the goal, eight to a
+quadrant, its perimeter a side's length times 32 */
+static void ctf_halo2_queue_site_ring(
+	long base,
+	long goal_index)
+{
+	struct ctf_halo2_state const *state = ctf_halo2_state();
+	struct game_engine_ring_halo2 ring;
+	long step;
+	real side_x, side_y;
+
+	if (!ctf_halo2_marker_position(ctf_halo2_goal_marker(state, base, goal_index), &ring.center))
+		return;
+	ring.material_tag = game_engine_halo2_ring_material();
+	ring.position = ring.center;
+	ring.radius = state->bounds[goal_index][base].radius;
+	ring.count = 4 * CTF_HALO2_SITE_RING_QUADRANT_STEPS;
+	for (step = 0; step < CTF_HALO2_SITE_RING_QUADRANT_STEPS; step++)
+	{
+		real angle = (real)step * CTF_HALO2_SITE_RING_ANGLE_STEP;
+		real sine = (real)sin(angle), cosine = (real)cos(angle);
+
+		ring.vertices[step].x = ring.center.x + sine * ring.radius;
+		ring.vertices[step].y = ring.center.y + cosine * ring.radius;
+		ring.vertices[step + 8].x = ring.center.x + cosine * ring.radius;
+		ring.vertices[step + 8].y = ring.center.y - sine * ring.radius;
+		ring.vertices[step + 16].x = ring.center.x - sine * ring.radius;
+		ring.vertices[step + 16].y = ring.center.y - cosine * ring.radius;
+		ring.vertices[step + 24].x = ring.center.x - cosine * ring.radius;
+		ring.vertices[step + 24].y = ring.center.y + sine * ring.radius;
+	}
+	side_x = ring.vertices[1].x - ring.vertices[0].x;
+	side_y = ring.vertices[1].y - ring.vertices[0].y;
+	ring.perimeter = (real)sqrt(side_x * side_x + side_y * side_y) * (real)ring.count;
+	ring.color = hud_marker_halo2_white;
+	ring.height = CTF_HALO2_SITE_RING_HEIGHT;
+	game_engine_halo2_queue_ring(&ring);
+}
+
+/* K c_ctf_assault_engine::draw_objective_markers (@retail 0x2417a0): in
+Assault, rings around the goals of the other teams with players; outside
+neutral mode the viewer's team needs a registered bomb */
+static void ctf_halo2_draw_objective_markers(
+	long player_index)
+{
+	struct ctf_halo2_state const *state = ctf_halo2_state();
+	struct game_engine_halo2_globals const *globals = game_engine_halo2_match_state();
+	struct player_halo2 const *player;
+	short team;
+	long base;
+
+	if (!ctf_halo2_is_assault() || !(player = player_halo2_get(player_index)))
+		return;
+	team = game_engine_halo2_player_team(player);
+	if (ctf_halo2_team_mode() != _ctf_halo2_neutral_objective)
+	{
+		struct game_engine_halo2_objective const *entry;
+
+		if (team == NONE)
+			return;
+		entry = game_engine_halo2_find_objective_entry(team);
+		if (!entry || entry->object_index == NONE)
+			return;
+	}
+	for (base = 0; base < CTF_HALO2_BASE_COUNT; base++)
+	{
+		short base_team = globals->team_designators[base];
+
+		if (base_team == NONE || base_team == team || !game_engine_halo2_team_has_players(base_team))
+			continue;
+		if (state->first_goal_markers[base] != NONE)
+			ctf_halo2_queue_site_ring(base, 0);
+		if (state->second_goal_markers[base] != NONE)
+			ctf_halo2_queue_site_ring(base, 1);
+	}
+}
+
 /* ---------- public code */
 
 /* (ours, a lab aid for the headless input) the first goal where the
@@ -1682,6 +2059,8 @@ boolean game_engine_halo2_ctf_goal_position(
 	NULL, \
 	ctf_halo2_get_kill_event, \
 	ctf_halo2_on_player_ready, \
+	ctf_halo2_draw_player_hud, \
+	ctf_halo2_draw_objective_markers, \
 }
 
 /* K c_ctf_assault_engine (g_game_engine_table[_match_engine_capture_the_flag]

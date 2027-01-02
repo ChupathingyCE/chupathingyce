@@ -355,6 +355,19 @@ static void juggernaut_halo2_on_player_ready(
 }
 
 /* K c_juggernaut_engine (g_game_engine_table[_match_engine_juggernaut]) */
+/* K c_juggernaut_engine::draw_player_hud (juggernaut.cpp @retail
+0x192780): the nonhostile players' markers, for those who hunt the
+juggernaut only */
+static void juggernaut_halo2_draw_player_hud(
+	long local_user_index)
+{
+	long player_index = game_engine_halo2_local_user_player(local_user_index);
+
+	if (player_index == NONE || (juggernaut_halo2_globals()->players & (1 << (player_index & 0xFFFF))))
+		return;
+	game_engine_halo2_draw_teammate_markers(player_index);
+}
+
 struct game_engine_halo2_type const game_engine_halo2_juggernaut =
 {
 	GAME_ENGINE_HALO2_TYPE_JUGGERNAUT,
@@ -385,6 +398,8 @@ struct game_engine_halo2_type const game_engine_halo2_juggernaut =
 	NULL,
 	NULL,
 	juggernaut_halo2_on_player_ready,
+	juggernaut_halo2_draw_player_hud,
+	NULL,
 };
 
 #endif
