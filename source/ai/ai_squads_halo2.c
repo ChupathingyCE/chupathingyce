@@ -781,9 +781,9 @@ static void ai_squads_halo2_set_orders(
 }
 
 /* K squad_initialize_orders_and_activity (squad_initialization.cpp
-@retail 0x2011f0), the squad's first order: its own. (The groups' orders,
-the structure binding, the statistics, the activation and the clumps come
-with their systems) */
+@retail 0x2011f0), the squad's first order (its own), then the clumps
+regrouped. (The groups' orders, the structure binding, the statistics and
+the activation come with their systems) */
 static void ai_squads_halo2_initialize_orders(
 	long squad_index)
 {
@@ -791,11 +791,15 @@ static void ai_squads_halo2_initialize_orders(
 	struct squad_definition_halo2 *definition = ai_squads_halo2_definition(squad_index);
 	struct scenario_halo2 *scenario = scenario_halo2_get();
 
-	if (!squad || !definition || !scenario || ((squad->flags >> _squad_halo2_orders_initialized_bit) & 1))
+	if (!squad || !definition || !scenario)
 		return;
-	squad->flags |= 1 << _squad_halo2_orders_initialized_bit;
-	if (definition->order_index >= 0 && definition->order_index < scenario->orders.count)
-		ai_squads_halo2_set_orders(squad_index, definition->order_index, TRUE);
+	if (!((squad->flags >> _squad_halo2_orders_initialized_bit) & 1))
+	{
+		squad->flags |= 1 << _squad_halo2_orders_initialized_bit;
+		if (definition->order_index >= 0 && definition->order_index < scenario->orders.count)
+			ai_squads_halo2_set_orders(squad_index, definition->order_index, TRUE);
+	}
+	ai_clumps_halo2_regroup_all();
 }
 
 /* ---------- public code */

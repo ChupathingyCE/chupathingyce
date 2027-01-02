@@ -8,12 +8,12 @@ sighting, the direction and distance categories, the threat level, the
 memory and the search); how a perceived prop is lost, remembered, found
 again and forgotten; and the threat a tracked prop poses.
 
-What is ours until Kirk's pieces come, each marked in the code: the clumps
-(K ai_clumps.cpp) that share props and give them their shared priorities,
-so a tracking record is taken when an enemy is noticed (K actor_notice_prop)
-and K's periodic reselection by those priorities (actor_select_tracked_props
-@retail 0x263210) waits for them; the hazards, the player's gaze, the
-target and interest scores and the dialogue's announcements.
+What is ours until Kirk's pieces come, each marked in the code: a tracking
+record is taken when an enemy is noticed (K actor_notice_prop), and K's
+periodic reselection by the clumps' shared priorities
+(actor_select_tracked_props @retail 0x263210) is not in yet; the hazards,
+the player's gaze, the target and interest scores and the dialogue's
+announcements. The props themselves are the clumps' (ai_clumps_halo2.c).
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors): K/src/ai/actor_props.cpp,
@@ -138,8 +138,26 @@ static long ai_props_halo2_real_to_long(real value)
 	return lrintf(value);
 }
 
+/* K g_ai_prop_types_table (actor_props.cpp): a type's sight priority
+increment, sharing, observation and tracking */
+struct ai_prop_type_halo2 const ai_prop_types_halo2[PROP_HALO2_TYPE_COUNT] =
+{
+	{ 0, 0, NONE, NONE, NONE },
+	{ _prop_halo2_enemy, 5, _prop_halo2_individual_notice, _prop_halo2_private_observation, _prop_halo2_track_by_priority },
+	{ _prop_halo2_ally, 2, _prop_halo2_individual_notice, _prop_halo2_observation_each_tick, _prop_halo2_optional_tracking },
+	{ _prop_halo2_projectile, 5, _prop_halo2_individual_notice, _prop_halo2_observation_each_tick,
+		_prop_halo2_optional_tracking },
+	{ _prop_halo2_vehicle_without_actor, 1, _prop_halo2_share_on_notice, _prop_halo2_shared_observation,
+		_prop_halo2_optional_tracking },
+	{ _prop_halo2_body_timing, 1, _prop_halo2_share_on_notice, _prop_halo2_shared_observation, _prop_halo2_optional_tracking },
+	{ _prop_halo2_enemy_body, 1, _prop_halo2_share_on_notice, _prop_halo2_shared_observation, _prop_halo2_optional_tracking },
+	{ _prop_halo2_ally_body, 1, _prop_halo2_share_on_notice, _prop_halo2_shared_observation, _prop_halo2_optional_tracking },
+	{ _prop_halo2_immediate_notice, 1, _prop_halo2_share_on_notice, _prop_halo2_shared_observation,
+		_prop_halo2_optional_tracking },
+};
+
 /* K prop_observation_initialize (actor_props.cpp @retail 0x25c3e0) */
-static void ai_props_halo2_observation_initialize(
+void ai_props_halo2_observation_initialize(
 	struct ai_observation_halo2 *observation)
 {
 	observation->excluded_object_index = NONE;
@@ -211,7 +229,7 @@ static struct ai_prop_view_halo2 *ai_props_halo2_view_from_reference(
 0x1e2150), the uses this engine has: the target, the threats and a prop
 goal. (The hazard, the surprise, the grenade target and the direction
 overrides come with their systems) */
-static void ai_props_halo2_on_reference_removed(
+void ai_props_halo2_on_reference_removed(
 	long actor_index,
 	long prop_ref_index)
 {
@@ -371,9 +389,7 @@ void ai_props_halo2_tracking_release(
 			break;
 		}
 	}
-	/* K g_ai_prop_types_table: enemies are tracked by priority, the
-	others optionally */
-	if (prop_ref->type == _prop_halo2_enemy)
+	if (ai_prop_types_halo2[prop_ref->type].tracking_mode == _prop_halo2_track_by_priority)
 		prop_ref->state = _prop_halo2_unnoticed;
 	else if (prop_ref->state >= _prop_halo2_remembered || prop_ref->state == _prop_halo2_just_lost)
 		prop_ref->state = _prop_halo2_perceived;
@@ -669,8 +685,10 @@ void ai_props_halo2_update_tracking(
 /* K actor_notice_prop (actor_props.cpp @retail 0x25c230): perceived, with
 the highest of the old, shared and given priorities; an enemy gets a
 tracking record; on a first notice or a remembered prop found again, the
-prop is sampled. (K's reaction, actor_on_prop_noticed, is our combat
-alert in ai_actors_halo2.c; the shared awareness comes with the clumps) */
+prop is sampled, and a type shared on notice makes the clump aware. (K's
+reaction, actor_on_prop_noticed, is our combat alert in ai_actors_halo2.c;
+its sighting record, K clump_record_enemy_sighting, comes with K
+actor_on_prop_sighted and the dialogue) */
 void ai_props_halo2_notice(
 	long actor_index,
 	long prop_ref_index,
@@ -689,7 +707,8 @@ void ai_props_halo2_notice(
 	prop_ref->tracking_priority = priority > highest ? priority : highest;
 	was_perceived = prop_ref->state >= _prop_halo2_perceived && prop_ref->state <= _prop_halo2_just_lost;
 	prop_ref->state = _prop_halo2_perceived;
-	if (prop_ref->type == _prop_halo2_enemy && prop_ref->tracking_index == NONE)
+	if (ai_prop_types_halo2[prop_ref->type].tracking_mode == _prop_halo2_track_by_priority &&
+		prop_ref->tracking_index == NONE)
 		ai_props_halo2_tracking_allocate(actor_index, prop_ref_index, prop_ref->tracking_priority);
 	if (!was_perceived)
 	{
@@ -697,6 +716,13 @@ void ai_props_halo2_notice(
 
 		if (observation)
 			observation->has_perception_update = 1;
+		/* a type shared on notice: the clump's awareness and observation */
+		if (prop->awareness_state <= _prop_halo2_unnoticed &&
+			ai_prop_types_halo2[prop->type].awareness_sharing_mode == _prop_halo2_share_on_notice)
+		{
+			prop->awareness_state = _prop_halo2_perceived;
+			ai_actors_halo2_sample_object(prop->object_index, &prop->observation, NONE);
+		}
 		ai_props_halo2_update_tracking(actor_index, prop_ref_index, origin, FALSE);
 	}
 }

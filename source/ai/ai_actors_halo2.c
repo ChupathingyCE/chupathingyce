@@ -10,8 +10,8 @@ with its ranged attack, the default with its rest), and the controls it
 gives its unit. The encounter trace is ours.
 
 What is ours until Kirk's pieces come (docs/halo2-engine.md "The AI"):
-each actor keeps its own props (K shares them in a clump), only enemies
-are tracked, the target is the nearest noticed enemy, and a burst is a
+the props are the clumps' (ai_clumps_halo2.c), but only enemies are rated
+on the sight checks, the target is the nearest noticed enemy, and a burst is a
 second of fire with a second between (K's firing update and patterns
 wait). The aim and gaze are K's (ai_looking_halo2.c), as are the firing
 positions and the walk to them (ai_firing_positions_halo2.c,
@@ -308,25 +308,6 @@ static short ai_actors_halo2_object_cluster(
 	return root ? root->cluster_index : NONE;
 }
 
-/* the next unit after object_index in the objects' headers (NONE first),
-or NONE */
-static long ai_actors_halo2_next_unit(
-	long object_index)
-{
-	struct data_halo2_array *headers = objects_halo2_globals.headers;
-
-	if (!headers || !headers->valid)
-		return NONE;
-	while ((object_index = data_halo2_next_index(headers, object_index)) != NONE)
-	{
-		struct object_halo2_header *header = object_halo2_header_get(object_index);
-
-		if (header && (OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK))
-			return object_index;
-	}
-	return NONE;
-}
-
 static boolean ai_actors_halo2_unit_alive(
 	long unit_index)
 {
@@ -472,112 +453,6 @@ void ai_actors_halo2_sample_object(
 	state->path_position.point = state->position;
 	state->path_position.binding_index = NONE;
 	state->is_path_location_valid = FALSE;
-}
-
-static long ai_actors_halo2_find_reference(
-	struct actor_halo2 const *actor,
-	long object_index)
-{
-	long prop_ref_index;
-
-	for (prop_ref_index = actor->first_prop_ref_index; prop_ref_index != NONE;)
-	{
-		struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
-
-		if (!reference)
-			break;
-		if (reference->object_index == object_index)
-			return prop_ref_index;
-		prop_ref_index = reference->next_index;
-	}
-	return NONE;
-}
-
-/* K clump_score_prop_candidate (ai_clumps.cpp @retail 0x269e60), its type
-switch for a unit: a vehicle no actor drives is a vehicle without actor
-(never an enemy, whatever its tag's team); a biped or a driven vehicle
-takes its actor's team, else its player's, else its own, and is an enemy
-if that team is hostile to the observer's (the clump's team, the actor's
-here). Returns whether it is an enemy and gives the team. (The bodies'
-types come with the dead: a dead unit is skipped by the callers) */
-static boolean ai_actors_halo2_unit_is_enemy(
-	struct actor_halo2 const *actor,
-	long object_index,
-	short *team_out)
-{
-	struct object_halo2_header const *header = object_halo2_header_get(object_index);
-	struct unit_halo2 *unit = unit_halo2_get(object_index);
-	short team;
-
-	if (!header || !unit)
-		return FALSE;
-	if (header->type == _object_halo2_vehicle && unit->actor_index == NONE)
-		return FALSE;
-	if (unit->actor_index != NONE && actor_halo2_get(unit->actor_index))
-		team = actor_halo2_get(unit->actor_index)->team;
-	else if (unit->controlling_player != NONE && player_halo2_get(unit->controlling_player))
-		team = player_halo2_get(unit->controlling_player)->settings.team_index;
-	else
-		team = unit->team;
-	if (team_out)
-		*team_out = team;
-	return team != actor->team && game_allegiances_halo2_team_hostile(team, actor->team);
-}
-
-/* a prop and the actor's reference to it, for an enemy's unit (K
-prop_create and prop_ref_create, without the clump) */
-static long ai_actors_halo2_create_reference(
-	long actor_index,
-	long object_index,
-	short team)
-{
-	struct actor_halo2 *actor = actor_halo2_get(actor_index);
-	long prop_index = data_halo2_datum_new(main_halo2_storage.props);
-	struct ai_prop_halo2 *prop = ai_prop_halo2_get(prop_index);
-	long prop_ref_index;
-	struct ai_prop_reference_halo2 *reference;
-	struct unit_halo2 *unit = unit_halo2_get(object_index);
-
-	if (!prop)
-		return NONE;
-	prop_ref_index = data_halo2_datum_new(main_halo2_storage.prop_refs);
-	reference = ai_prop_reference_halo2_get(prop_ref_index);
-	if (!reference)
-	{
-		data_halo2_datum_delete(main_halo2_storage.props, prop_index);
-		return NONE;
-	}
-	prop->type = _prop_halo2_enemy;
-	prop->object_index = object_index;
-	prop->next_index = NONE;
-	prop->first_ref_index = prop_ref_index;
-	prop->actor_index = unit ? unit->actor_index : NONE;
-	prop->team = team;
-	prop->is_hostile = TRUE;
-	prop->is_player_controlled = unit && unit->controlling_player != NONE;
-	reference->actor_index = actor_index;
-	reference->prop_index = prop_index;
-	reference->notice_progress = 0.0f;
-	reference->tracking_index = NONE;
-	reference->type = _prop_halo2_enemy;
-	reference->object_index = object_index;
-	reference->state = _prop_halo2_unnoticed;
-	reference->recent_event_type = NONE;
-	reference->event_remaining_ticks = 0;
-	reference->remembered_checks = 0;
-	reference->next_for_prop = NONE;
-	reference->previous_for_prop = NONE;
-	reference->previous_index = NONE;
-	reference->next_index = actor->first_prop_ref_index;
-	if (actor->first_prop_ref_index != NONE)
-	{
-		struct ai_prop_reference_halo2 *first = ai_prop_reference_halo2_get(actor->first_prop_ref_index);
-
-		if (first)
-			first->previous_index = prop_ref_index;
-	}
-	actor->first_prop_ref_index = prop_ref_index;
-	return prop_ref_index;
 }
 
 /* K actor_interpolate_sight_ranges (@retail 0x263d70) */
@@ -785,9 +660,10 @@ static short ai_actors_halo2_rate_prop_audibility(
 		definition->unit.constant_sound_volume, clear_view);
 }
 
-/* what the actor sees this check: each living unit of a hostile team in
-its range rated and traced, its reference's notice advanced (K
-actor_refresh_sight_and_memory, ours without the clump) */
+/* what the actor sees this check: each of its clump's enemies rated and
+traced, its reference's notice advanced (K actor_refresh_sight_and_memory;
+ours: every enemy on the actor's sight check, K one prop a tick by the
+props' sight priorities) */
 static void ai_actors_halo2_refresh_sight(
 	long actor_index,
 	long check_interval_ticks)
@@ -797,7 +673,7 @@ static void ai_actors_halo2_refresh_sight(
 	struct ai_halo2_statistics *counts = ai_halo2_statistics();
 	struct squad_halo2 *squad = actor->squad_index != NONE ? squad_halo2_get(actor->squad_index) : NULL;
 	short ticks_per_second = ai_actors_halo2_ticks_per_second();
-	long prop_ref_index;
+	long prop_ref_index, next_index;
 	long object_index;
 	boolean blind = actor->blind_flag || (squad && (squad->flags & 1));
 
@@ -813,19 +689,28 @@ static void ai_actors_halo2_refresh_sight(
 		reference->detection_level = _prop_halo2_detection_none;
 		prop_ref_index = reference->next_index;
 	}
-	for (object_index = NONE; (object_index = ai_actors_halo2_next_unit(object_index)) != NONE;)
+	/* the actor's references, its clump's props (K's loop over the
+	actor's props; ours: only the enemies' living units are rated, K rates
+	every prop type) */
+	for (next_index = actor->first_prop_ref_index; (prop_ref_index = next_index) != NONE;)
 	{
-		struct unit_halo2 *unit = unit_halo2_get(object_index);
+		struct ai_prop_reference_halo2 *listed = ai_prop_reference_halo2_get(prop_ref_index);
+		struct ai_prop_halo2 *prop = listed ? ai_prop_halo2_get(listed->prop_index) : NULL;
+		struct unit_halo2 *unit;
 		real_point3d eye;
 		short detection, visual_detection;
 		boolean clear_view;
-		short team;
 
-		if (!unit || object_index == actor->unit_index || !ai_actors_halo2_unit_alive(object_index))
+		if (!listed)
+			break;
+		next_index = listed->next_index;
+		object_index = listed->object_index;
+		unit = unit_halo2_get(object_index);
+		if (!prop || listed->type != _prop_halo2_enemy || !unit || object_index == actor->unit_index ||
+			!ai_actors_halo2_unit_alive(object_index))
 			continue;
-		if (!ai_actors_halo2_unit_is_enemy(actor, object_index, &team))
-			continue;
-		if (!settings)
+		/* K prop_ref_update_awareness: an ignored prop is sensed by nobody */
+		if (!settings || prop->is_ignored)
 			continue;
 		ai_actors_halo2_unit_eye(object_index, &eye);
 		/* K prop_refresh_perception (prop_tracking_and_hazards.cpp): the
@@ -840,24 +725,17 @@ static void ai_actors_halo2_refresh_sight(
 			/* K prop_rate_visibility: a blind actor or squad sees nothing */
 			detection = clear_view && !blind ? ai_actors_halo2_rate_visual_detection(actor, &actor->head_position, &eye) :
 				_prop_halo2_detection_none;
-			prop_ref_index = ai_actors_halo2_find_reference(actor, object_index);
-			audibility = ai_actors_halo2_rate_prop_audibility(actor, object_index,
-				prop_ref_index != NONE ? ai_prop_reference_halo2_get(prop_ref_index)->recent_event_type : NONE,
+			audibility = ai_actors_halo2_rate_prop_audibility(actor, object_index, listed->recent_event_type,
 				&sound_point, clear_view);
 			visual_detection = detection;
 			if (audibility > detection)
 				detection = audibility;
 		}
-		prop_ref_index = ai_actors_halo2_find_reference(actor, object_index);
 		/* K: even faint counts as clear once the actor has noticed it */
-		if (prop_ref_index != NONE && detection == _prop_halo2_detection_faint &&
-			ai_prop_reference_halo2_get(prop_ref_index)->state >= _prop_halo2_perceived)
+		if (detection == _prop_halo2_detection_faint && listed->state >= _prop_halo2_perceived)
 			detection = _prop_halo2_detection_clear;
 		if (detection == _prop_halo2_detection_none)
 			continue;
-		if (prop_ref_index == NONE)
-			prop_ref_index = ai_actors_halo2_create_reference(actor_index, object_index, team);
-		if (prop_ref_index != NONE)
 		{
 			struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
 			struct ai_prop_view_halo2 *view = ai_props_halo2_view(prop_ref_index);
@@ -2769,74 +2647,143 @@ static boolean ai_actors_halo2_can_hear_event(
 	return ai_actors_halo2_rate_audibility(actor, point, source_cluster, sound_type, TRUE) >= _prop_halo2_detection_faint;
 }
 
-/* K ai_event_deliver_to_actor (@retail 0x1fbff0), the gunfire: the
-shooter's reference heard well and its fired event for a second. (K's
-actor_on_hearing_gunfire, the close approach's end, comes with the close
-approach) */
+/* K ai_event_deliver_to_actor (@retail 0x1fbff0), the gunfire: an awake
+actor whose squad isn't deaf hears the shooter's
+reference well, its observation fired and updated, its fired event for a
+second. (K's actor_on_hearing_gunfire, the close approach's end, comes
+with the close approach) */
 static void ai_actors_halo2_hear_gunfire(
 	long actor_index,
-	long object_index)
+	long prop_ref_index)
 {
 	struct actor_halo2 *actor = actor_halo2_get(actor_index);
 	struct squad_halo2 *squad = actor->squad_index != NONE ? squad_halo2_get(actor->squad_index) : NULL;
-	struct unit_halo2 *unit = unit_halo2_get(object_index);
-	struct ai_prop_reference_halo2 *reference;
-	long prop_ref_index;
+	struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
 
+	/* (K also asks for the actor's structure to be the loaded one: it
+	comes with the structure switches' AI, one structure per run here) */
 	if (!actor->is_awake || (squad && (squad->flags & AI_ACTORS_HALO2_SQUAD_DEAF_FLAG)))
 		return;
-	prop_ref_index = ai_actors_halo2_find_reference(actor, object_index);
-	/* (ours, without the clump: K's clump holds a prop for each unit near
-	it; a hostile shooter's is made here) */
-	if (prop_ref_index == NONE && unit)
+	if (reference)
 	{
-		short team;
+		struct ai_observation_halo2 *observation = ai_actors_halo2_observe(prop_ref_index);
+		struct ai_prop_view_halo2 *view = ai_props_halo2_view(prop_ref_index);
 
-		if (ai_actors_halo2_unit_is_enemy(actor, object_index, &team))
-			prop_ref_index = ai_actors_halo2_create_reference(actor_index, object_index, team);
-	}
-	if (prop_ref_index == NONE)
-		return;
-	reference = ai_prop_reference_halo2_get(prop_ref_index);
-	reference->detection_level = _prop_halo2_detection_high;
-	if (reference->recent_event_type == NONE || reference->recent_event_type <= _ai_actors_halo2_prop_event_fired)
-	{
-		reference->recent_event_type = _ai_actors_halo2_prop_event_fired;
-		reference->event_remaining_ticks = ai_actors_halo2_ticks_per_second();
+		reference->detection_level = _prop_halo2_detection_high;
+		if (observation)
+		{
+			observation->has_fired_recently = TRUE;
+			observation->has_perception_update = TRUE;
+		}
+		if (view)
+			view->auditory_detection_level = _prop_halo2_detection_high;
+		if (reference->recent_event_type == NONE || reference->recent_event_type <= _ai_actors_halo2_prop_event_fired)
+		{
+			reference->recent_event_type = _ai_actors_halo2_prop_event_fired;
+			reference->event_remaining_ticks = ai_actors_halo2_ticks_per_second();
+		}
 	}
 }
 
-/* K ai_event_dispatch (@retail 0x1fbe00) in its nearby-all mode with the
-hearing test, for gunfire: every awake actor near the source that hears
-it. (Ours without the clumps: K tests each clump's center against the
-stimulus radius plus the clump's outer radius; here each actor's place) */
+/* K ai_event_notify_clump (@retail 0x1fbe00), for gunfire: with a prop of
+the shooter, its observers (none if it is ignored), else the clump's
+members; each awake one that hears it */
+static void ai_actors_halo2_notify_clump_of_gunfire(
+	long clump_index,
+	long source_actor_index,
+	long object_index,
+	short cluster,
+	real_point3d const *position,
+	short sound_type)
+{
+	struct ai_clump_halo2 *clump = ai_clump_halo2_get(clump_index);
+	long prop_index = ai_clumps_halo2_find_object_prop(clump_index, object_index);
+
+	if (prop_index != NONE)
+	{
+		struct ai_prop_halo2 *prop = ai_prop_halo2_get(prop_index);
+
+		if (prop && !prop->is_ignored)
+		{
+			long node_index = prop->first_ref_index;
+
+			while (node_index != NONE)
+			{
+				struct ai_prop_reference_halo2 *node = ai_prop_reference_halo2_get(node_index);
+				struct actor_halo2 *actor;
+
+				if (!node)
+					break;
+				actor = actor_halo2_get(node->actor_index);
+				if (actor && actor->is_awake &&
+					ai_actors_halo2_can_hear_event(node->actor_index, source_actor_index, cluster, position, sound_type))
+					ai_actors_halo2_hear_gunfire(node->actor_index, node_index);
+				node_index = node->next_for_prop;
+			}
+		}
+	}
+	else if (clump)
+	{
+		long actor_index = clump->first_actor_index;
+
+		while (actor_index != NONE)
+		{
+			struct actor_halo2 *actor = actor_halo2_get(actor_index);
+
+			if (!actor)
+				break;
+			if (actor->is_awake && ai_actors_halo2_can_hear_event(actor_index, source_actor_index, cluster, position, sound_type))
+				ai_actors_halo2_hear_gunfire(actor_index, NONE);
+			actor_index = actor->next_clump_actor_index;
+		}
+	}
+}
+
+/* K ai_event_dispatch (@retail 0x1fbac0) in its nearby-all mode with the
+hearing test, for gunfire: each clump whose center is within the stimulus
+radius plus the clump's outer radius of the source; a player's shot marks
+its AI player's and the AI's last shot time */
 static void ai_actors_halo2_dispatch_gunfire(
 	long source_actor_index,
 	long source_object_index,
 	short sound_type)
 {
-	struct data_halo2_array *actors = main_halo2_storage.actors;
+	struct unit_halo2 *source = unit_halo2_get(source_object_index);
+	struct ai_globals_halo2 *globals = ai_actors_halo2_globals();
 	real_point3d position;
 	short cluster = ai_actors_halo2_object_cluster(source_object_index);
-	long index;
+	long clump_index;
 
-	if (!actors || !actors->valid)
-		return;
 	object_halo2_world_position(source_object_index, &position);
-	for (index = data_halo2_next_index(actors, NONE); index != NONE; index = data_halo2_next_index(actors, index))
+	if (source && source->controlling_player != NONE && object_halo2_header_get(source_object_index)->type == _object_halo2_biped)
 	{
-		struct actor_halo2 *actor = actor_halo2_get(index);
-		real_vector3d delta;
+		struct ai_player_halo2 *players = (struct ai_player_halo2 *)main_halo2_storage.ai_players;
+		long i;
 
-		if (!actor || !actor->is_awake)
-			continue;
-		ai_actors_halo2_vector_between(&position, &actor->position, &delta);
-		if (ai_actors_halo2_dot(&delta, &delta) >= (AI_ACTORS_HALO2_STIMULUS_RADIUS + AI_ACTORS_HALO2_CLUMP_OUTER_RADIUS) *
-			(AI_ACTORS_HALO2_STIMULUS_RADIUS + AI_ACTORS_HALO2_CLUMP_OUTER_RADIUS))
-			continue;
-		if (ai_actors_halo2_can_hear_event(index, source_actor_index, cluster, &position, sound_type))
-			ai_actors_halo2_hear_gunfire(index, source_object_index);
+		for (i = 0; players && i < AI_HALO2_PLAYER_COUNT; i++)
+		{
+			if (players[i].player_index == source->controlling_player)
+			{
+				players[i].last_shot_time = ai_actors_halo2_game_time();
+				break;
+			}
+		}
 	}
+	for (clump_index = main_halo2_storage.clumps && main_halo2_storage.clumps->valid ?
+		data_halo2_next_index(main_halo2_storage.clumps, NONE) : NONE; clump_index != NONE;
+		clump_index = data_halo2_next_index(main_halo2_storage.clumps, clump_index))
+	{
+		struct ai_clump_halo2 *clump = ai_clump_halo2_get(clump_index);
+		real dx = position.x - clump->center.x;
+		real dy = position.y - clump->center.y;
+		real dz = position.z - clump->center.z;
+
+		if (sqrt(dx * dx + dy * dy + dz * dz) < AI_ACTORS_HALO2_STIMULUS_RADIUS + AI_ACTORS_HALO2_CLUMP_OUTER_RADIUS)
+			ai_actors_halo2_notify_clump_of_gunfire(clump_index, source_actor_index, source_object_index, cluster, &position,
+				sound_type);
+	}
+	if (globals && source && source->controlling_player != NONE)
+		globals->last_player_shot_time = ai_actors_halo2_game_time();
 }
 
 void ai_actors_halo2_report_weapon_noise(

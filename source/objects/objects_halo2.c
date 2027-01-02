@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "memory/loop_allocator_halo2.h"
 #include "objects/object_nodes_halo2.h"
+#include "ai/ai_halo2.h"
 #include "objects/objects_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "saved games/game_state_halo2.h"
@@ -1463,6 +1464,11 @@ static void object_halo2_free_with_children(
 
 	if (!object)
 		return;
+	/* K object_prepare_for_freeing (object_attachment.cpp @retail 0xb83b0)
+	tells the AI (the deletion callbacks, game_engine_shared_rules.cpp),
+	the object before its children (ours: here, as the marked object is
+	freed at the tick's end) */
+	ai_halo2_on_object_deleted(object_index);
 	if (detach)
 	{
 		if (object->parent_index != NONE)
