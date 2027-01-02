@@ -123,6 +123,8 @@ struct biped_halo2
 
 /* ---------- prototypes/BIPEDS_HALO2.C */
 
+/* K biped_is_airborne (biped_airborne.cpp) */
+boolean biped_halo2_is_airborne(long biped_index);
 /* the biped of a biped object, or NULL */
 struct biped_halo2 *biped_halo2_get(long object_index);
 

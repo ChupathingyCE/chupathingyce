@@ -502,6 +502,58 @@ struct animation_in_graph_halo2 animation_graph_halo2_overlay_get(
 		found_weapon_class, found_weapon_type);
 }
 
+/* K s_graph_tag::animation_find (@retail 0x1dc790): the clip at the item
+and animation indices of a set (a hit reaction's side and variant), the
+weapon types in their fallback order; an index past the set's items or
+their clips is an empty id here (K requires both in range) */
+struct animation_in_graph_halo2 animation_graph_halo2_animation_find(
+	struct animation_graph_halo2 *graph,
+	long mode,
+	long weapon_class,
+	long weapon_type,
+	long set,
+	long item_index,
+	long animation_index,
+	long *found_mode,
+	long *found_weapon_class,
+	long *found_weapon_type)
+{
+	struct animation_in_graph_halo2 result = animation_in_graph_halo2_none();
+
+	if (graph && weapon_class != NONE)
+	{
+		struct animation_weapon_type_iterator_halo2 iterator;
+		long iterator_mode = NONE, iterator_weapon_class = NONE, iterator_weapon_type = NONE;
+		struct animation_weapon_type_halo2 *entry;
+
+		animation_weapon_type_iterator_halo2_new(&iterator, graph, mode, weapon_class, weapon_type);
+		entry = animation_weapon_type_iterator_halo2_next(&iterator, &iterator_mode, &iterator_weapon_class,
+			&iterator_weapon_type);
+		while (entry)
+		{
+			struct animation_set_halo2 *set_entry = (struct animation_set_halo2 *)animation_halo2_sorted_find(
+				&entry->sets, set, (long)sizeof(struct animation_set_halo2));
+			struct animation_set_item_halo2 *item = set_entry ?
+				TAG_BLOCK_HALO2_GET(&set_entry->items, item_index, struct animation_set_item_halo2) : NULL;
+			struct animation_in_graph_halo2 *clip = item ?
+				TAG_BLOCK_HALO2_GET(&item->animations, animation_index, struct animation_in_graph_halo2) : NULL;
+
+			result = clip ? *clip : animation_in_graph_halo2_none();
+			if (result.index != NONE)
+				break;
+			entry = animation_weapon_type_iterator_halo2_next(&iterator, &iterator_mode, &iterator_weapon_class,
+				&iterator_weapon_type);
+		}
+		if (found_mode)
+			*found_mode = iterator_mode;
+		if (found_weapon_class)
+			*found_weapon_class = iterator_weapon_class;
+		if (found_weapon_type)
+			*found_weapon_type = iterator_weapon_type;
+	}
+	return result;
+}
+
 /* K s_graph_tag::animation_by_name (@retail 0x1dd0b0): the first clip of
 the name, the graph's own, then each inherited graph's; a missing graph
 ends the search */

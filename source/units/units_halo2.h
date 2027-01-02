@@ -299,8 +299,13 @@ short unit_halo2_find_next_weapon_slot(long unit_index, short slot, short direct
 a held weapon that fires, chambers or charges asks for the unit's overlay
 (and its gunner's) for that hand */
 void unit_halo2_on_weapon_state_changed(long unit_index, long weapon_index, long weapon_state);
-/* the drop of a hand's weapon into the world (ours until the unit's
-actions: K _unit_request_drop_weapon's end) */
+/* K unit_action_drop_weapon (unit_actions.cpp @retail 0xe8de0): the
+hand's weapon stowed, taken from its slot and tossed (K
+unit_remove_weapon_from_slot, unit_discard_object, unit_toss_object); TRUE
+if the hand held one */
+boolean unit_halo2_action_drop_weapon(long unit_index, long hand, boolean leave_hand_empty);
+/* the drop request (K _unit_request_drop_weapon, made at once until the
+unit's actions): the drop action with the next weapon picked */
 boolean unit_halo2_drop_hand_weapon(long unit_index, long hand);
 /* K unit_get_eye_position (unit_eye_position.cpp @retail 0xcafc0) and
 unit_get_aim_origin (unit_object_type.cpp @retail 0xc8290) */

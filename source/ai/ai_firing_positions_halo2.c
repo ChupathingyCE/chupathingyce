@@ -8,9 +8,8 @@ ranged attack's search for one: the candidates from the squad's order or
 starting zone, the rules that score them, the ranking, the view from each
 to the target in rank order, and the winner claimed and set as the
 actor's movement goal.
-What is ours until Kirk's pieces come (docs/halo2-engine.md "The AI"): a
-route's length is the straight line from the actor (step 2's path search
-measures it), the clusters' visibility isn't tested before a trace, the
+What is ours until Kirk's pieces come (docs/halo2-engine.md "The AI"): the
+clusters' visibility isn't tested before a trace, the
 traces have no objects or fog (collision_bsp_halo2.h), and the rules that
 need the sector traces (cover edges), the clumps' firing lines, the
 dynamic firing points, flight and the cover pose wait with their systems.
@@ -63,6 +62,8 @@ enum
 	AI_FIRING_POSITIONS_HALO2_OWNER_NODES = AI_HALO2_MAXIMUM_ACTORS,
 	/* K actor_firing_position_request.h */
 	AI_FIRING_POSITIONS_HALO2_MAXIMUM_CANDIDATES = 0x200,
+	/* K k_isolated_search_minimum_nodes (firing_position_selection.cpp) */
+	AI_FIRING_POSITIONS_HALO2_ISOLATED_SEARCH_MINIMUM_NODES = 8,
 	/* K e_firing_position_search_type */
 	_firing_position_halo2_search_combat = 0,
 	_firing_position_halo2_search_retreat,
@@ -133,6 +134,10 @@ enum
 	AI_FIRING_POSITIONS_HALO2_STYLE_WEAPON_RANGE_BLOCK = 9,
 };
 
+/* K k_target_path_distance_limit (firing_position_selection.cpp) and
+k_real_epsilon */
+#define AI_FIRING_POSITIONS_HALO2_TARGET_PATH_DISTANCE_LIMIT 20.0f
+#define AI_FIRING_POSITIONS_HALO2_REAL_EPSILON 0.0001f
 /* K firing_position_search.cpp */
 #define AI_FIRING_POSITIONS_HALO2_CLAIM_TAKEOVER_MINIMUM_DISTANCE 1.0f
 #define AI_FIRING_POSITIONS_HALO2_CLAIM_TAKEOVER_DISTANCE_RATIO 2.0f
@@ -937,7 +942,7 @@ static boolean ai_firing_positions_halo2_candidate_initialize(
 	candidate->target_path_distance = FLT_MAX;
 	candidate->path_clearance = FLT_MAX;
 	candidate->is_valid = TRUE;
-	ai_movement_halo2_path_point_world((struct path_node_position_halo2 const *)definition, &candidate->position);
+	ai_path_halo2_world_position((struct path_node_position_halo2 const *)definition, &candidate->position);
 	return TRUE;
 }
 
@@ -976,7 +981,7 @@ static boolean ai_firing_positions_halo2_is_eligible(
 
 		if (!claimant || claimant->team != actor->team)
 			return FALSE;
-		ai_movement_halo2_path_point_world((struct path_node_position_halo2 const *)definition, &point);
+		ai_path_halo2_world_position((struct path_node_position_halo2 const *)definition, &point);
 		distance = ai_firing_positions_halo2_distance(&claimant->position, &point);
 		if (distance < AI_FIRING_POSITIONS_HALO2_CLAIM_TAKEOVER_MINIMUM_DISTANCE ||
 			ai_firing_positions_halo2_distance(&actor->position, &point) * AI_FIRING_POSITIONS_HALO2_CLAIM_TAKEOVER_DISTANCE_RATIO >
@@ -1195,6 +1200,7 @@ static void ai_firing_positions_halo2_search_prepare(
 			struct character_vitality_halo2 *vitality;
 			long root;
 
+			ai_path_halo2_prop_update_location(prop_ref_index);
 			request->has_point = TRUE;
 			request->point = state->position;
 			request->target_path_point = state->path_position;
@@ -1650,7 +1656,7 @@ static boolean ai_firing_positions_halo2_evaluate_fallback(
 	struct ai_firing_position_request_halo2 *request,
 	struct ai_firing_position_candidate_halo2 *position)
 {
-	long sector_count = ai_movement_halo2_sector_count();
+	long sector_count = ai_path_halo2_sector_count();
 
 	position->score = 0.0f;
 	position->score_before_finalization = 0.0f;
@@ -1676,11 +1682,50 @@ static boolean ai_firing_positions_halo2_evaluate_fallback(
 	return position->is_valid;
 }
 
+/* K firing_position_measure_target_offset (firing_position_search.cpp) */
+static void ai_firing_positions_halo2_measure_target_offset(struct ai_firing_position_candidate_halo2 *entry,
+	struct ai_firing_position_request_halo2 const *request)
+{
+	real_vector3d delta;
+
+	ai_firing_positions_halo2_between(&request->point, &entry->position, &delta);
+	if (ai_firing_positions_halo2_dot(&delta, &delta) < AI_FIRING_POSITIONS_HALO2_TARGET_PATH_DISTANCE_LIMIT *
+		AI_FIRING_POSITIONS_HALO2_TARGET_PATH_DISTANCE_LIMIT)
+	{
+		entry->target_path_distance = ai_firing_positions_halo2_normalize(&delta);
+		if (request->needs_target_path_direction)
+			entry->target_path_direction = delta;
+	}
+}
+
+/* K point_to_segment_distance_squared (quaternion_and_segment_math.cpp
+@retail 0x11e000) */
+static real ai_firing_positions_halo2_point_to_segment_distance_squared(real_point3d const *point,
+	real_point3d const *segment_start, real_vector3d const *displacement)
+{
+	real length_squared = ai_firing_positions_halo2_dot(displacement, displacement);
+	real_vector3d start_to_point;
+
+	if (length_squared > AI_FIRING_POSITIONS_HALO2_REAL_EPSILON)
+	{
+		real fraction;
+		real_vector3d offset;
+
+		ai_firing_positions_halo2_between(segment_start, point, &start_to_point);
+		fraction = ai_firing_positions_halo2_dot(&start_to_point, displacement) / length_squared;
+		fraction = -(fraction < 0.0f ? 0.0f : (fraction > 1.0f ? 1.0f : fraction));
+		offset.i = start_to_point.i + displacement->i * fraction;
+		offset.j = start_to_point.j + displacement->j * fraction;
+		offset.k = start_to_point.k + displacement->k * fraction;
+		return ai_firing_positions_halo2_dot(&offset, &offset);
+	}
+	ai_firing_positions_halo2_between(point, segment_start, &start_to_point);
+	return ai_firing_positions_halo2_dot(&start_to_point, &start_to_point);
+}
+
 /* K firing_position_select_best_candidate (firing_position_selection.cpp
-@retail 0x260670). (Ours until step 2's path search: an approach is the
-straight line from the actor, so there is no reusable path; the routes
-from the target, the repellers and flight wait with the path search and
-flight) */
+@retail 0x260670). (Ours until they come: the target repeller, which only
+inspection, cover and retreat ask for, and the hazards' repeller) */
 static struct ai_reference_halo2 ai_firing_positions_halo2_select_best_candidate(
 	long actor_index,
 	struct ai_firing_position_request_halo2 *request,
@@ -1688,6 +1733,7 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_select_best_candidate
 	short count,
 	struct ai_firing_position_candidate_halo2 *reported_entry,
 	long *reported_owner,
+	struct ai_path_halo2_search *scratch,
 	boolean *has_reusable_path_data)
 {
 	struct actor_halo2 *actor = actor_halo2_get(actor_index);
@@ -1707,7 +1753,47 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_select_best_candidate
 		ai_firing_positions_halo2_clear_history(actor_index);
 		return result;
 	}
-	if (!(request->has_point && request->needs_target_path) && request->needs_target_path_direction)
+	if (request->has_point && request->needs_target_path)
+	{
+		if (request->uses_flight_paths)
+		{
+			for (index = 0; index < count; index++)
+				ai_firing_positions_halo2_measure_target_offset(&entries[index], request);
+		}
+		else if (request->target_sector_index != NONE)
+		{
+			struct ai_path_halo2_source source;
+			struct ai_path_halo2_settings settings;
+			struct character_movement_halo2 *movement = character_halo2_block(actor->character_index,
+				offsetof(struct character_definition_halo2, movement_settings), sizeof(struct character_movement_halo2), 0);
+			struct ai_path_halo2_search *target_path = ai_path_halo2_scratch_get();
+
+			ai_path_halo2_source_initialize(&source, movement ? movement->radius : 0.0f, actor->can_cross_broken_surfaces[0],
+				NONE, 0.0f);
+			ai_path_halo2_source_assign_origin(&source, &request->target_path_point, request->target_sector_index);
+			source.distance_limit_valid = TRUE;
+			source.distance_limit = AI_FIRING_POSITIONS_HALO2_TARGET_PATH_DISTANCE_LIMIT;
+			ai_path_halo2_build_settings(actor_index, &settings);
+			if (target_path)
+			{
+				ai_path_halo2_search_initialize(target_path, NULL, &settings, &source);
+				ai_path_halo2_search_run(target_path);
+				for (index = 0; index < count; index++)
+				{
+					struct ai_firing_position_candidate_halo2 *entry = &entries[index];
+
+					if ((entry->is_perch && request->checks_perch_flight) || (entry->skips_landing && request->can_fly_without_landing))
+						ai_firing_positions_halo2_measure_target_offset(entry, request);
+					else
+						ai_path_halo2_estimate_distance(target_path, entry->definition->sector_index,
+							(struct path_node_position_halo2 const *)entry->definition, &entry->target_path_distance, NULL,
+							request->needs_target_path_direction ? &entry->target_path_direction : NULL);
+				}
+				ai_path_halo2_scratch_release(target_path);
+			}
+		}
+	}
+	else if (request->needs_target_path_direction)
 	{
 		for (index = 0; index < count; index++)
 		{
@@ -1722,6 +1808,19 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_select_best_candidate
 			ai_firing_positions_halo2_between(&request->point, &entries[index].position, &entries[index].direct_target_direction);
 			ai_firing_positions_halo2_normalize(&entries[index].direct_target_direction);
 		}
+	}
+	if (!request->uses_flight_paths && scratch)
+	{
+		struct ai_path_halo2_source source;
+		struct ai_path_halo2_settings settings;
+
+		ai_path_halo2_initialize_actor_source(actor_index, &source);
+		source.distance_limit_valid = TRUE;
+		source.distance_limit = request->maximum_distance;
+		ai_path_halo2_build_settings(actor_index, &settings);
+		ai_path_halo2_search_initialize(scratch, NULL, &settings, &source);
+		if (ai_path_halo2_search_run(scratch))
+			*has_reusable_path_data = TRUE;
 	}
 	for (index = 0; index < count; index++)
 	{
@@ -1738,11 +1837,22 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_select_best_candidate
 		ai_firing_positions_halo2_between(&actor->position, &entry->position, &delta);
 		if (ai_firing_positions_halo2_dot(&delta, &delta) < request->maximum_distance * request->maximum_distance)
 		{
-			/* (ours) the straight approach, until step 2's path_estimate_distance */
-			entry->approach_length = ai_firing_positions_halo2_normalize(&delta);
-			entry->path_clearance = FLT_MAX;
-			if (request->checks_hazard_clearance)
-				entry->initial_travel_direction = delta;
+			if (!request->uses_flight_paths && !(entry->is_perch && request->checks_perch_flight) &&
+				!(entry->skips_landing && request->can_fly_without_landing))
+			{
+				if (scratch)
+					ai_path_halo2_estimate_distance(scratch, entry->definition->sector_index,
+						(struct path_node_position_halo2 const *)entry->definition, &entry->approach_length, &entry->path_clearance,
+						request->checks_hazard_clearance ? &entry->initial_travel_direction : NULL);
+			}
+			else
+			{
+				entry->path_clearance = (real)sqrt(ai_firing_positions_halo2_point_to_segment_distance_squared(&request->point,
+					&actor->position, &delta));
+				entry->approach_length = ai_firing_positions_halo2_normalize(&delta);
+				if (request->checks_hazard_clearance)
+					entry->initial_travel_direction = delta;
+			}
 		}
 		if (request->maximum_distance > entry->approach_length)
 			has_candidate_in_range = TRUE;
@@ -1754,7 +1864,8 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_select_best_candidate
 		}
 	}
 	if (!has_candidate_in_range && !has_route_at_or_beyond_limit && !request->uses_flight_paths && !actor->is_airborne &&
-		actor->path_location_sector_index == NONE)
+		(actor->path_location_sector_index == NONE || (*has_reusable_path_data && count > 0 &&
+			ai_path_halo2_search_node_count(scratch) < AI_FIRING_POSITIONS_HALO2_ISOLATED_SEARCH_MINIMUM_NODES)))
 		actor->isolated_search_count++;
 	else
 		actor->isolated_search_count = 0;
@@ -1819,6 +1930,7 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_find(
 	struct ai_firing_position_request_halo2 *request,
 	struct ai_firing_position_candidate_halo2 *reported_entry,
 	long *reported_owner,
+	struct ai_path_halo2_search *scratch,
 	boolean *path_found)
 {
 	struct actor_halo2 *actor = actor_halo2_get(actor_index);
@@ -1832,7 +1944,7 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_find(
 	count = ai_firing_positions_halo2_collect_candidates(actor_index, ai_firing_positions_halo2_candidates,
 		AI_FIRING_POSITIONS_HALO2_MAXIMUM_CANDIDATES, request);
 	return ai_firing_positions_halo2_select_best_candidate(actor_index, request, ai_firing_positions_halo2_candidates,
-		count, reported_entry, reported_owner, path_found);
+		count, reported_entry, reported_owner, scratch, path_found);
 }
 
 /* K firing_position_search_with_fallback (firing_position_search.cpp
@@ -1842,6 +1954,7 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_search_with_fallback(
 	long actor_index,
 	struct ai_firing_position_candidate_halo2 *entry,
 	long *other_claimant_index_out,
+	struct ai_path_halo2_search *scratch,
 	boolean *has_valid_search_path_out)
 {
 	struct actor_halo2 *actor = actor_halo2_get(actor_index);
@@ -1850,7 +1963,7 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_search_with_fallback(
 	boolean has_claim = !ai_firing_positions_halo2_reference_equal(actor->claimed_firing_position, none);
 
 	request->allows_random_fallback = !(has_claim && actor->can_reuse_firing_position);
-	reference = ai_firing_positions_halo2_find(actor_index, request, entry, other_claimant_index_out,
+	reference = ai_firing_positions_halo2_find(actor_index, request, entry, other_claimant_index_out, scratch,
 		has_valid_search_path_out);
 	if (ai_firing_positions_halo2_reference_equal(reference, none) && has_claim && actor->can_reuse_firing_position)
 	{
@@ -1874,11 +1987,12 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_search_with_fallback(
 }
 
 /* K actor_adopt_firing_position (firing_position_ownership.cpp @retail
-0x2626b0). (Step 2's path search leaves no reusable search here) */
+0x2626b0) */
 static struct ai_reference_halo2 ai_firing_positions_halo2_adopt(
 	long actor_index,
 	struct ai_reference_halo2 reference,
 	long other_actor_index,
+	struct ai_path_halo2_search *scratch,
 	boolean has_reusable_path_data,
 	boolean set_movement_goal)
 {
@@ -1914,13 +2028,14 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_adopt(
 			boolean started;
 
 			if (definition->flags & AI_FIRING_POSITIONS_HALO2_PERCH_FLAG)
-				started = ai_movement_halo2_set_firing_position_goal(actor_index, _actor_halo2_goal_perch, reference, FALSE);
+				started = ai_movement_halo2_set_firing_position_goal(actor_index, _actor_halo2_goal_perch, reference,
+					has_reusable_path_data ? scratch : NULL, FALSE);
 			else if (!(definition->flags & AI_FIRING_POSITIONS_HALO2_STANDING_FLAG))
 				started = ai_movement_halo2_set_firing_position_goal(actor_index, _actor_halo2_goal_direct_firing_position,
-					reference, TRUE);
+					reference, has_reusable_path_data ? scratch : NULL, TRUE);
 			else
 				started = ai_movement_halo2_set_firing_position_goal(actor_index, _actor_halo2_goal_firing_position,
-					reference, FALSE);
+					reference, has_reusable_path_data ? scratch : NULL, FALSE);
 			if (started)
 				return actor->claimed_firing_position;
 		}
@@ -2115,9 +2230,11 @@ boolean ai_firing_positions_halo2_choose(
 	long previous_owner = NONE;
 	boolean path_found = FALSE;
 	boolean result = TRUE;
+	struct ai_path_halo2_search *scratch;
 
 	if (!prop || !target_state)
 		return TRUE;
+	scratch = ai_path_halo2_scratch_get();
 	state->needs_new_position = FALSE;
 	state->has_cover_goal = FALSE;
 	state->was_pose_requested = FALSE;
@@ -2135,7 +2252,7 @@ boolean ai_firing_positions_halo2_choose(
 	search.prop_ref_index = NONE;
 	search.target_path_point.binding_index = NONE;
 	chosen_position = ai_firing_positions_halo2_search_with_fallback(&search, actor_index, &candidate, &previous_owner,
-		&path_found);
+		scratch, &path_found);
 	if (ai_firing_positions_halo2_reference_equal(chosen_position, none))
 	{
 		if (!actor->reached_firing_position_flag)
@@ -2154,7 +2271,8 @@ boolean ai_firing_positions_halo2_choose(
 		struct firing_position_halo2 *position_definition = ai_firing_positions_halo2_resolve(chosen_position);
 
 		/* the cover pose comes with cover */
-		chosen_position = ai_firing_positions_halo2_adopt(actor_index, chosen_position, previous_owner, path_found, TRUE);
+		chosen_position = ai_firing_positions_halo2_adopt(actor_index, chosen_position, previous_owner, scratch, path_found,
+			TRUE);
 		if (!ai_firing_positions_halo2_reference_equal(chosen_position, previous_position))
 			state->position_change_ticks = (short)lrintf(ai_firing_positions_halo2_random_between(
 				AI_FIRING_POSITIONS_HALO2_POSITION_CHANGE_SECONDS, AI_FIRING_POSITIONS_HALO2_POSITION_CHANGE_SECONDS) *
@@ -2166,7 +2284,7 @@ boolean ai_firing_positions_halo2_choose(
 
 			state->movement_goal_reset_ticks = 0;
 			actor->can_pass_through = TRUE;
-			ai_movement_halo2_path_point_world((struct path_node_position_halo2 const *)position_definition, &point);
+			ai_path_halo2_world_position((struct path_node_position_halo2 const *)position_definition, &point);
 			if (ai_firing_positions_halo2_engagement_limits(actor_index, &minimum_range, &maximum_range) &&
 				minimum_range > ai_firing_positions_halo2_distance(&point, &target_state->position))
 				state->is_inside_minimum_range = TRUE;
@@ -2174,6 +2292,7 @@ boolean ai_firing_positions_halo2_choose(
 		/* K prop_mark_unreachable (the weapon's reach against the target)
 		comes with the target's scoring, which is all that reads it */
 	}
+	ai_path_halo2_scratch_release(scratch);
 	return result;
 }
 
@@ -2226,7 +2345,7 @@ boolean ai_firing_positions_halo2_ranged_attack_move(
 				{
 					real_point3d destination;
 
-					ai_movement_halo2_path_point_world(&actor->destination, &destination);
+					ai_path_halo2_world_position(&actor->destination, &destination);
 					destination_distance = ai_firing_positions_halo2_distance(&destination, &target_state->position);
 					has_destination = TRUE;
 				}
@@ -2249,9 +2368,19 @@ boolean ai_firing_positions_halo2_ranged_attack_move(
 					}
 				}
 			}
-			/* K actor_has_obstructed_fire and the bindings' test come with
-			the firing line's checks and the path bindings: the actor and
-			the target are both unbound */
+			/* (ours until the firing line's checks come: K
+			actor_has_obstructed_fire) then K's bindings test: search again
+			if the actor and the target stand on different bindings */
+			if (!should_reposition)
+			{
+				struct ai_observation_halo2 *updated_state;
+
+				ai_path_halo2_update_actor_location(actor_index);
+				ai_path_halo2_prop_update_location(actor->current_target_prop_ref_index);
+				updated_state = ai_actors_halo2_observe(actor->current_target_prop_ref_index);
+				should_reposition = updated_state && actor->path_location_point.binding_index !=
+					updated_state->path_position.binding_index;
+			}
 		}
 	}
 	if (!actor->reached_firing_position_flag && prop->visual_detection_level < _ai_halo2_detection_clear)

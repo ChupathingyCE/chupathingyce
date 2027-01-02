@@ -190,25 +190,23 @@ static short scenery_halo2_pathfinding_policy(
 	return _scenery_halo2_pathfinding_default;
 }
 
-/* K scenery_apply_scenario_placement (@retail 0x10a0f0). (The clusters'
-record of the object is refreshed when objects enter the partitions) */
-static void scenery_halo2_place(
-	long object_index,
-	void const *placement_record)
+/* the owner of sectors a scenery object is in one BSP, and whether paths
+go around it (K path_bind_objects_to_bsp, pathfinding_object_owners.cpp
+@retail 0x295e60, the scenery's part; K scenery_apply_scenario_placement
+does the same for the loaded BSP). A skip flag set before survives */
+static void scenery_halo2_bind_pathfinding_owner(
+	struct scenery_halo2 *scenery,
+	struct scenario_scenery_placement_halo2 const *placement,
+	short bsp_index)
 {
-	struct scenery_halo2 *scenery = (struct scenery_halo2 *)object_halo2_get(object_index);
-	struct scenario_scenery_placement_halo2 const *placement = placement_record;
-	short loaded = cache_files_halo2_loaded_structure_index();
-
 	scenery->pathfinding_owner_index = NONE;
-	scenery->object.object_flags &= ~((1UL << _object_halo2_has_pathfinding_bit) | (1UL << _object_halo2_skip_pathfinding_obstacle_bit));
-	scenery->pathfinding_policy = scenery_halo2_pathfinding_policy(scenery->object.definition_index, placement);
+	scenery->object.object_flags &= ~(1UL << _object_halo2_has_pathfinding_bit);
 	switch (scenery->pathfinding_policy)
 	{
 	case _scenery_halo2_pathfinding_bsp_owner:
-		if (loaded >= 0 && loaded < placement->bsp_entries.count)
+		if (bsp_index >= 0 && bsp_index < placement->bsp_entries.count)
 		{
-			short const *entry = tag_block_halo2_element(&placement->bsp_entries, loaded, 4);
+			short const *entry = tag_block_halo2_element(&placement->bsp_entries, bsp_index, 4);
 
 			if (entry)
 			{
@@ -224,6 +222,47 @@ static void scenery_halo2_place(
 		break;
 	default:
 		break;
+	}
+}
+
+/* K scenery_apply_scenario_placement (@retail 0x10a0f0). (The clusters'
+record of the object is refreshed when objects enter the partitions) */
+static void scenery_halo2_place(
+	long object_index,
+	void const *placement_record)
+{
+	struct scenery_halo2 *scenery = (struct scenery_halo2 *)object_halo2_get(object_index);
+	struct scenario_scenery_placement_halo2 const *placement = placement_record;
+
+	scenery->object.object_flags &= ~(1UL << _object_halo2_skip_pathfinding_obstacle_bit);
+	scenery->pathfinding_policy = scenery_halo2_pathfinding_policy(scenery->object.definition_index, placement);
+	scenery_halo2_bind_pathfinding_owner(scenery, placement, cache_files_halo2_loaded_structure_index());
+}
+
+void scenery_halo2_bind_to_bsp(
+	long object_index,
+	short bsp_index)
+{
+	struct scenery_halo2 *scenery = (struct scenery_halo2 *)object_halo2_get(object_index);
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+	struct scenario_scenery_placement_halo2 const *placement = NULL;
+
+	if (!scenery)
+		return;
+	/* (ours) the object's placement by its index, where K looks it up by
+	its identifier (scenario_find_placed_object) */
+	if (scenario && scenery->object.scenario_placement_index != NONE)
+		placement = TAG_BLOCK_HALO2_GET(&scenario->scenery_placements, scenery->object.scenario_placement_index,
+			struct scenario_scenery_placement_halo2);
+	if (placement)
+	{
+		scenery->pathfinding_policy = scenery_halo2_pathfinding_policy(scenery->object.definition_index, placement);
+		scenery_halo2_bind_pathfinding_owner(scenery, placement, bsp_index);
+	}
+	else
+	{
+		scenery->pathfinding_owner_index = NONE;
+		scenery->object.object_flags &= ~(1UL << _object_halo2_has_pathfinding_bit);
 	}
 }
 

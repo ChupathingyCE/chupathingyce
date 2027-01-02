@@ -25,6 +25,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "game/game_engine_halo2.h"
+#include "game/player_spawn_influences_halo2.h"
 
 /* ---------- constants */
 
@@ -34,7 +35,17 @@ enum
 	_game_engine_halo2_bonus_camouflage = 1,
 	_game_engine_halo2_bonus_extra_damage = 2,
 	_game_engine_halo2_bonus_damage_resistance = 3,
+
+	/* K e_engine_object (engine_object_definition.h) */
+	_game_engine_halo2_engine_object_flag = 0,
+	_game_engine_halo2_engine_object_bomb = 1,
+	_game_engine_halo2_engine_object_held_item = 2, /* the ball */
+
+	/* K weapon objective types (weapon_objective_type.h, game_engine_defaults.h) */
+	_game_engine_halo2_weapon_objective_ball = 2,
 };
+
+struct scenario_marker_halo2;
 
 /* ---------- structures */
 
@@ -55,6 +66,11 @@ struct game_engine_halo2_type
 	real (*get_player_speed_multiplier)(long player_index);
 	/* NULL: K c_game_engine::player_has_bonus (@retail 0x24dda0), the variant's */
 	boolean (*player_has_bonus)(long player_index, long bonus);
+	/* NULL: TRUE (K c_game_engine::can_pick_up_objective) */
+	boolean (*can_pick_up_objective)(long player_index, long object_index);
+	void (*on_objective_picked_up)(long object_index, long unit_index);
+	void (*on_objective_dropped)(long object_index, long unit_index);
+	void (*add_spawn_influences)(long player_index, struct spawn_influence_halo2_list *list);
 	/* (ours, for the log) the game type's own state in a line, "" for none;
 	the log writes it whenever it changes */
 	void (*describe_state)(char *line, long size);
@@ -85,6 +101,21 @@ boolean game_engine_halo2_add_player_score(long delta, long player_index);
 0x24dda0): the variant gives each bonus to everyone or no one */
 boolean game_engine_halo2_default_player_has_bonus(long player_index, long bonus);
 
+/* K game_engine_find_objective_entry (game_engine_team_lookup.cpp): the
+first entry in the slot, NULL for none or without a game type */
+struct game_engine_halo2_objective *game_engine_halo2_find_objective_entry(short objective_slot);
+/* K game_engine_register_objective (@retail 0x15e050) */
+void game_engine_halo2_register_objective(long object_index, short objective_slot);
+/* K player_find_unit_item_of_type (player_queries.cpp) */
+long game_engine_halo2_player_find_unit_item_of_type(long player_index, long objective_type);
+/* K engine_object_definition (engine_object_definition.h) */
+long game_engine_halo2_engine_object_definition(long engine_object);
+/* K marker_find_matching (marker_search.cpp @retail 0x19ec40), without a point */
+long game_engine_halo2_marker_find_matching(short marker_type, short team_designator, short marker_number,
+	long maximum_count, long *results);
+/* K g_scenario->marker_entries[marker_index], NULL out of range */
+struct scenario_marker_halo2 const *game_engine_halo2_marker_get(long marker_index);
+
 /* ---------- the game types' rows (each in its own file) */
 
 /* K c_juggernaut_engine (juggernaut.cpp): game_engine_juggernaut_halo2.c */
@@ -92,6 +123,9 @@ extern struct game_engine_halo2_type const game_engine_halo2_juggernaut;
 /* K juggernaut_is (juggernaut.cpp @retail 0x192950): the player in this
 slot is a juggernaut */
 boolean game_engine_halo2_juggernaut_is(short player_slot);
+/* K c_ball_possession_engine (game_engine_defaults.cpp, team_ball_scoring.cpp):
+game_engine_oddball_halo2.c */
+extern struct game_engine_halo2_type const game_engine_halo2_oddball;
 
 #endif
 

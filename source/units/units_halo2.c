@@ -26,11 +26,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_HALO2
 
 #include "units/units_halo2.h"
+#include "game/game_engine_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
 #include "objects/object_markers_halo2.h"
 #include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
+#include "items/projectiles_halo2.h"
+#include "physics/collision_bsp_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "units/unit_animation_halo2.h"
 #include "physics/physlib_halo2.h"
@@ -491,10 +494,11 @@ static void unit_halo2_switch_hand_weapon(
 }
 
 /* K unit_update_weapon_control (unit_object_type.cpp @retail 0xc58f0), the
-parts that exist: the fire blends counted down; for a living unit each
+parts that exist: a death's delayed weapon drop; the fire blends counted
+down; for a living unit each
 hand's ready time and the switch to its desired weapon (immediate until
 the unit's actions, which animate it); then each hand's weapon given its
-commands from the input bits and its pull. (The weapon drop on death, the
+commands from the input bits and its pull. (The
 raised and lowered weapon, reloads, grenades and the zoom's sounds come
 with the unit's actions and animations; block-fire while an action plays
 with them too) */
@@ -506,6 +510,16 @@ static boolean unit_halo2_update_weapon_control(
 	boolean changed = FALSE;
 	long hand;
 
+	/* a death animation delays the weapon drop */
+	if ((signed char)unit->weapon_drop_ticks > 0)
+	{
+		if (--unit->weapon_drop_ticks == 0)
+		{
+			unit_halo2_drop_hand_weapon(unit_index, _unit_halo2_hand_offhand);
+			unit_halo2_drop_hand_weapon(unit_index, _unit_halo2_hand_primary);
+		}
+		changed = TRUE;
+	}
 	if (unit->primary_fire_blend_ticks > 0)
 	{
 		unit->primary_fire_blend_ticks--;
@@ -1160,8 +1174,8 @@ static void unit_halo2_restrict_player_pickup_options(
 
 /* K unit_get_weapon_pickup_options (@retail 0xcd7b0), the parts that
 exist. (K unit_can_ready_weapon asks the animations, which every weapon
-passes until they come; the charging triggers, battery and objectives come
-with their systems) */
+passes until they come; the charging triggers and battery come with
+their systems) */
 boolean unit_halo2_get_weapon_pickup_options(
 	long unit_index,
 	long weapon_index,
@@ -1314,7 +1328,12 @@ boolean unit_halo2_get_weapon_pickup_options(
 	for (hand = 0; hand < UNIT_HALO2_HAND_COUNT; hand++)
 	{
 		if (options[hand] || options[hand + UNIT_HALO2_HAND_COUNT])
+		{
+			/* a player's pickup: the game type's say (K can_pick_up_objective) */
+			if (unit->controlling_player != NONE && game_engine_halo2_is_active())
+				return game_engine_halo2_can_pick_up_objective(unit->controlling_player, weapon_index);
 			return TRUE;
+		}
 	}
 	return FALSE;
 }
@@ -1366,34 +1385,310 @@ short unit_halo2_find_next_weapon_slot(
 	return result;
 }
 
-/* the drop of a hand's weapon (ours until the unit's actions: K
-unit_drop_weapon's end, the weapon back in the world at the unit, passing
-through it until it hits something) */
+/* K k_minimum_toss_speed, k_maximum_toss_speed, k_toss_speed_limit,
+k_unit_toss_cone (unit_object_type.cpp) */
+#define UNIT_HALO2_MINIMUM_TOSS_SPEED 0.8f
+#define UNIT_HALO2_MAXIMUM_TOSS_SPEED 1.2f
+#define UNIT_HALO2_TOSS_SPEED_LIMIT 4.0f
+#define UNIT_HALO2_TOSS_CONE 0.3926991f
+
+/* K's drop modes (unit_object_type.h); K game_loop.h
+_simulation_distributed_client */
+enum
+{
+	UNIT_HALO2_SIMULATION_DISTRIBUTED_CLIENT = 4,
+	_unit_halo2_drop_default = 0,
+	_unit_halo2_drop_delete,
+	_unit_halo2_drop_offhand,
+	_unit_halo2_drop_dual_primary,
+};
+
+/* K item_stand_upright (items.cpp @retail 0x10b360): a loose item in the
+world whose tag says upright (bit 0 of its flags) stood up, keeping its
+heading, or world forward without one. (The axes are set in place: K's
+object_set_position_and_axes callbacks come with the items' physics) */
+static void unit_halo2_item_stand_upright(
+	long item_index)
+{
+	struct item_halo2 *item = item_halo2_get(item_index);
+	struct item_definition_halo2 const *definition = item ?
+		tag_get(0x6974656DUL /* 'item' */, item->object.definition_index) : NULL;
+	real_vector3d side, forward;
+	real length;
+
+	if (!item || !definition || item->object.parent_index != NONE ||
+		((item->object.object_flags >> _object_halo2_removed_from_world_bit) & 1) || !(definition->flags & 1) ||
+		fabsf(item->object.up.k - 1.0f) < 0.0001f)
+	{
+		return;
+	}
+	item->object.up.i = 0.0f;
+	item->object.up.j = 0.0f;
+	item->object.up.k = 1.0f;
+	side.i = item->object.up.j * item->object.forward.k - item->object.up.k * item->object.forward.j;
+	side.j = item->object.up.k * item->object.forward.i - item->object.up.i * item->object.forward.k;
+	side.k = item->object.up.i * item->object.forward.j - item->object.up.j * item->object.forward.i;
+	forward.i = side.j * item->object.up.k - side.k * item->object.up.j;
+	forward.j = side.k * item->object.up.i - side.i * item->object.up.k;
+	forward.k = side.i * item->object.up.j - side.j * item->object.up.i;
+	length = (real)sqrt(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
+	if (length < 0.0001f)
+	{
+		forward.i = 1.0f;
+		forward.j = 0.0f;
+		forward.k = 0.0f;
+	}
+	else
+	{
+		forward.i /= length;
+		forward.j /= length;
+		forward.k /= length;
+	}
+	item->object.forward = forward;
+}
+
+/* K object_root_read_velocities (object_queries.cpp @retail 0xba1d0): the
+outermost parent's velocity, zero at rest. (The root's own velocity, which
+the physics copies from its main body each tick) */
+static void unit_halo2_root_velocity(
+	long object_index,
+	real_vector3d *velocity)
+{
+	struct object_halo2 const *root = object_halo2_get(object_index);
+
+	while (root && root->parent_index != NONE)
+		root = object_halo2_get(root->parent_index);
+	if (!root || ((root->rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1))
+	{
+		velocity->i = velocity->j = velocity->k = 0.0f;
+		return;
+	}
+	*velocity = root->linear_velocity;
+}
+
+/* K object_move_out_of_wall (object_attachment.cpp @retail 0xbc1d0): a
+clear line from the point to an object in a cluster leaves it; otherwise
+it goes to where the line meets the level, if that point is in a cluster */
+static boolean unit_halo2_move_out_of_wall(
+	long object_index,
+	real_point3d const *point,
+	long ignore_unit_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct collision_halo2_result collision;
+	real_vector3d displacement;
+	long leaf_index;
+	short cluster_index;
+
+	(void)ignore_unit_index; /* (the trace meets no objects yet) */
+	displacement.i = object->position.x - point->x;
+	displacement.j = object->position.y - point->y;
+	displacement.k = object->position.z - point->z;
+	if (!collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_MASK | COLLISION_HALO2_ADJUST_HIT_POINT_FLAG, point,
+		&displacement, object_index, &collision))
+	{
+		return object->cluster_index != NONE;
+	}
+	object_halo2_location_for_point(&collision.point, &leaf_index, &cluster_index);
+	if (cluster_index == NONE)
+		return FALSE;
+	if ((object->object_flags >> _object_halo2_in_clusters_bit) & 1)
+		object_halo2_remove_from_clusters(object_index);
+	object = object_halo2_get(object_index);
+	object->position = collision.point;
+	object_halo2_add_to_clusters(object_index);
+	return TRUE;
+}
+
+/* K unit_toss_object (unit_object_type.cpp @retail 0xce6b0): the item on
+the toss marker (the unit's "drop", else "right_hand"), let go there, stood
+up, and thrown along the aim within 22.5 degrees at 0.8 to 1.2 world units
+a second plus the unit's ride, at most 4; it passes through the unit while
+it leaves and is moved out of a wall. (K item_apply_impulse's spin and the
+item's wake from rest come with the items' physics: the velocity is set on
+the item; campaign's deletion of an item stuck in a wall comes with the
+campaign's rules) */
+static void unit_halo2_toss_object(
+	long unit_index,
+	long marker_name,
+	long object_index,
+	real scale)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	struct item_halo2 *item;
+	unsigned int *seed = main_halo2_deterministic_seed();
+	real_vector3d velocity, root_velocity;
+	real_point3d center;
+	real speed, length_squared;
+
+	if (marker_name == NONE || marker_name == 0)
+	{
+		struct object_marker_halo2 marker;
+		long const drop = string_id_halo2_resolve(_halo2_marker_toss_default);
+
+		marker_name = object_halo2_find_markers(unit_index, drop, &marker, 1) ? drop :
+			string_id_halo2_resolve(_halo2_marker_toss_fallback);
+	}
+	object_halo2_attach_by_markers(unit_index, marker_name, object_index, 0);
+	object_halo2_detach(object_index);
+	unit_halo2_item_stand_upright(object_index);
+	speed = UNIT_HALO2_MINIMUM_TOSS_SPEED + (UNIT_HALO2_MAXIMUM_TOSS_SPEED - UNIT_HALO2_MINIMUM_TOSS_SPEED) *
+		((real)main_halo2_random(seed) * (1.0f / 65535.0f));
+	item = item_halo2_get(object_index);
+	memset(&item->object.linear_velocity, 0, sizeof(item->object.linear_velocity));
+	memset(&item->object.angular_velocity, 0, sizeof(item->object.angular_velocity));
+	unit = unit_halo2_get(unit_index);
+	velocity = unit->aim_direction;
+	projectile_halo2_random_vector_in_cone(seed, &velocity, 0.0f, scale * UNIT_HALO2_TOSS_CONE);
+	speed *= scale;
+	velocity.i *= speed;
+	velocity.j *= speed;
+	velocity.k *= speed;
+	unit_halo2_root_velocity(unit_index, &root_velocity);
+	velocity.i = root_velocity.i + velocity.i;
+	velocity.j = root_velocity.j + velocity.j;
+	velocity.k = root_velocity.k + velocity.k;
+	/* (K's uncapped toss bit in the unit's rigid body flags isn't set by
+	anything here) */
+	length_squared = velocity.j * velocity.j;
+	length_squared += velocity.k * velocity.k;
+	length_squared += velocity.i * velocity.i;
+	if (length_squared > UNIT_HALO2_TOSS_SPEED_LIMIT * UNIT_HALO2_TOSS_SPEED_LIMIT)
+	{
+		real factor = UNIT_HALO2_TOSS_SPEED_LIMIT / (real)sqrt(length_squared);
+
+		velocity.i *= factor;
+		velocity.j *= factor;
+		velocity.k *= factor;
+	}
+	item = item_halo2_get(object_index);
+	item->item.ignore_object_index = unit_index;
+	if (!((item->item.flags >> _item_halo2_ignores_impulses_bit) & 1) && item->object.parent_index == NONE &&
+		!((item->item.flags >> _item_halo2_carried_bit) & 1))
+	{
+		item->object.linear_velocity.i += velocity.i;
+		item->object.linear_velocity.j += velocity.j;
+		item->object.linear_velocity.k += velocity.k;
+		object_halo2_wake(object_index);
+	}
+	physlib_halo2_object_center_of_mass(unit_index, &center);
+	unit_halo2_move_out_of_wall(object_index, &center, unit_index);
+}
+
+/* K unit_discard_object (unit_object_type.cpp @retail 0xce470): out of the
+inventory and no one's, then deleted (an item without a model, or the
+delete mode) or tossed from the hand's marker. (The unit's delete-drops
+state bit is set by nothing here) */
+static void unit_halo2_discard_object(
+	long unit_index,
+	long object_index,
+	long mode)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct object_definition_halo2 const *definition = object ?
+		tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index) : NULL;
+	long marker_name = 0;
+
+	if (!definition || definition->model.index == NONE)
+		mode = _unit_halo2_drop_delete;
+	item_halo2_take_out_of_inventory(object_index);
+	item_halo2_set_owner_unit(object_index, NONE);
+	if (mode == _unit_halo2_drop_delete)
+	{
+		object_halo2_request_deletion(object_index);
+		return;
+	}
+	if (mode == _unit_halo2_drop_dual_primary)
+		marker_name = string_id_halo2_resolve(_halo2_marker_toss_dual_primary);
+	else if (mode == _unit_halo2_drop_offhand)
+		marker_name = string_id_halo2_resolve(_halo2_marker_toss_offhand);
+	unit_halo2_toss_object(unit_index, marker_name, object_index, 1.0f);
+}
+
+/* K unit_remove_weapon_from_slot (unit_object_type.cpp @retail 0xce920):
+deleted instead on a distributed client, with a spent battery, or in
+multiplayer when it has no rounds and can't be dual wielded; the slot
+emptied (K unit_set_slot_weapon), and a hand that wanted it wants the next
+weapon (select_next) or none */
+static void unit_halo2_remove_weapon_from_slot(
+	long unit_index,
+	short slot,
+	long mode,
+	boolean select_next)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct main_halo2_current_game const *game = main_halo2_current_game();
+	struct weapon_halo2 const *weapon;
+	long weapon_index = unit->weapon_object_indices[slot];
+
+	if (weapon_index == NONE)
+		return;
+	weapon = weapon_halo2_get(weapon_index);
+	if ((game && game->options.simulation_mode == UNIT_HALO2_SIMULATION_DISTRIBUTED_CLIENT) ||
+		(weapon && weapon->battery_used_fraction >= 1.0f) ||
+		(game && game->options.game_mode == _main_halo2_game_mode_multiplayer && !weapon_halo2_has_ammunition(weapon_index) &&
+			!weapon_halo2_can_dual_wield(weapon_index)))
+	{
+		mode = _unit_halo2_drop_delete;
+	}
+	unit->weapon_object_indices[slot] = NONE;
+	unit_halo2_discard_object(unit_index, weapon_index, mode);
+	unit = unit_halo2_get(unit_index);
+	unit_halo2_weapon_set_advance(unit);
+	if (unit->desired_primary_slot == slot)
+		unit->desired_primary_slot = select_next ? (signed char)unit_halo2_find_next_weapon_slot(unit_index, NONE, 0) : NONE;
+	if (unit->desired_secondary_slot == slot)
+		unit->desired_secondary_slot = select_next ? (signed char)unit_halo2_find_next_weapon_slot(unit_index, NONE, 0) : NONE;
+}
+
+/* K unit_action_drop_weapon (unit_actions.cpp @retail 0xe8de0): a hand's
+weapon dropped. A matching weapon in the other hand would keep the better
+battery (K weapon_merge_ammunition: with the ammunition's sharing); the
+weapon stowed, then taken from its slot and tossed from the hand's marker
+(an offhand from "drop_left", a dual primary from "drop_right"); only a
+primary drop that doesn't leave the hand empty picks the next weapon.
+(The interrupted actions, the draw of the next weapon, which the weapon
+control does on the unit's next tick, and the HUD's pickup count come with
+the unit's actions and the HUD) */
+boolean unit_halo2_action_drop_weapon(
+	long unit_index,
+	long hand,
+	boolean leave_hand_empty)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	boolean primary = hand == _unit_halo2_hand_primary;
+	signed char slot;
+	long mode;
+	boolean select_next;
+
+	if (!unit)
+		return FALSE;
+	slot = primary ? unit->primary_weapon_slot : unit->secondary_weapon_slot;
+	if (slot == NONE || unit->weapon_object_indices[slot] == NONE)
+		return FALSE;
+	if (!primary)
+	{
+		mode = _unit_halo2_drop_offhand;
+		select_next = FALSE;
+	}
+	else
+	{
+		mode = unit_halo2_hand_weapon(unit, _unit_halo2_hand_offhand) != NONE ? _unit_halo2_drop_dual_primary :
+			_unit_halo2_drop_default;
+		select_next = !leave_hand_empty;
+	}
+	unit_halo2_stow_weapon(unit_index, primary);
+	unit_halo2_remove_weapon_from_slot(unit_index, slot, mode, select_next);
+	return TRUE;
+}
+
+/* the drop request (K _unit_request_drop_weapon and
+_unit_request_offhand_drop_weapon, made at once until the unit's actions) */
 boolean unit_halo2_drop_hand_weapon(
 	long unit_index,
 	long hand)
 {
-	struct unit_halo2 *unit = unit_halo2_get(unit_index);
-	signed char slot;
-	long weapon_index;
-	struct item_halo2 *item;
-
-	if (!unit)
-		return FALSE;
-	slot = hand == _unit_halo2_hand_primary ? unit->primary_weapon_slot : unit->secondary_weapon_slot;
-	if (slot == NONE || (weapon_index = unit->weapon_object_indices[slot]) == NONE)
-		return FALSE;
-	if (hand == _unit_halo2_hand_primary)
-		unit->primary_weapon_slot = unit->desired_primary_slot = NONE;
-	else
-		unit->secondary_weapon_slot = unit->desired_secondary_slot = NONE;
-	unit_halo2_set_slot_weapon(unit_index, slot, NONE, FALSE);
-	object_halo2_detach(weapon_index);
-	item_halo2_take_out_of_inventory(weapon_index);
-	item_halo2_set_owner_unit(weapon_index, NONE);
-	item = item_halo2_get(weapon_index);
-	item->item.ignore_object_index = unit_index;
-	return TRUE;
+	return unit_halo2_action_drop_weapon(unit_index, hand, FALSE);
 }
 
 /* K unit_give_weapon (unit_object_type.cpp @retail 0xcd0c0). The unit's

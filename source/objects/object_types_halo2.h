@@ -44,6 +44,9 @@ void object_types_halo2_statistics(long *scenery_mapped, long *scenery_skipping_
 	long *sound_scenery_shadowless, long *crates_skipping_damage);
 /* K physlib_scenery_map_clear (row 59's map begin) */
 void physlib_halo2_scenery_map_clear(void);
+/* the scenery's owner of sectors in a BSP as it starts (K
+path_bind_objects_to_bsp, pathfinding_object_owners.cpp @retail 0x295e60) */
+void scenery_halo2_bind_to_bsp(long object_index, short bsp_index);
 
 #endif
 

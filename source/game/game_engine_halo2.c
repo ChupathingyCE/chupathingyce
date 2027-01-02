@@ -51,6 +51,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "saved games/game_state_halo2.h"
 #include "memory/data_halo2.h"
 #include "units/units_halo2.h"
+#include "items/weapons_halo2.h"
+#include "../../port/common/halo2/definitions/weapon_definitions_halo2.h"
+#include "../../port/common/halo2/definitions/scenario_definitions_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/definitions/string_ids_halo2.h"
@@ -224,6 +227,7 @@ enum
 	GAME_ENGINE_HALO2_SORT_STACK_SIZE = 32,
 
 	MULTIPLAYER_GLOBALS_HALO2_TAG = 0x6D756C67, /* 'mulg' */
+	GAME_ENGINE_HALO2_MULTIPLAYER_DATA_SIZE = 0x568, /* K s_multiplayer_globals_data */
 	/* K s_game_options players (the starting roster, 0xE4 each) */
 	GAME_ENGINE_HALO2_OPTIONS_PLAYERS_OFFSET = 0x2D4,
 };
@@ -273,6 +277,10 @@ static struct game_engine_halo2_type const game_engine_halo2_slayer =
 	NULL,
 	NULL,
 	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
 };
 
 /* K globals.cpp g_game_engine_table: CTF (1) and Assault (9) share an
@@ -284,7 +292,7 @@ static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_E
 	NULL,
 	NULL,
 	&game_engine_halo2_slayer,
-	NULL,
+	&game_engine_halo2_oddball,
 	NULL,
 	NULL,
 	NULL,
@@ -2674,6 +2682,231 @@ real game_engine_halo2_get_maximum_shield(
 		break;
 	}
 	return result;
+}
+
+/* ---------- public code: the objective items */
+
+/* K game_engine_object_entry (game_engine_shared_rules.cpp, inline): the
+last entry for the item, NULL for none */
+static struct game_engine_halo2_objective *game_engine_halo2_object_entry(
+	long object_index)
+{
+	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
+	struct game_engine_halo2_objective *result = NULL;
+	long i;
+
+	for (i = 0; i < globals->objective_count; i++)
+	{
+		if (globals->objectives[i].object_index == object_index)
+			result = &globals->objectives[i];
+	}
+	return result;
+}
+
+/* K game_engine_find_objective_entry (game_engine_team_lookup.cpp) */
+struct game_engine_halo2_objective *game_engine_halo2_find_objective_entry(
+	short objective_slot)
+{
+	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
+	long i;
+
+	if (!game_engine_halo2_get())
+		return NULL;
+	for (i = 0; i < globals->objective_count; i++)
+	{
+		if (globals->objectives[i].slot == objective_slot)
+			return &globals->objectives[i];
+	}
+	return NULL;
+}
+
+/* K game_engine_update_objective_holder (@retail 0x15e300) */
+void game_engine_halo2_update_objective_holder(
+	long object_index)
+{
+	struct game_engine_halo2_objective *entry;
+
+	if (!game_engine_halo2_get())
+		return;
+	entry = game_engine_halo2_object_entry(object_index);
+	if (entry && entry->carrier_unit_index != NONE)
+		entry->carrier_player_index = unit_halo2_get(entry->carrier_unit_index)->controlling_player;
+}
+
+/* K game_engine_on_objective_picked_up (@retail 0x15e250) */
+void game_engine_halo2_on_objective_picked_up(
+	long object_index,
+	long unit_index)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	struct game_engine_halo2_objective *entry;
+
+	if (!engine)
+		return;
+	entry = game_engine_halo2_object_entry(object_index);
+	entry->carrier_unit_index = unit_index;
+	entry->carrier_player_index = unit_halo2_get(unit_index)->controlling_player;
+	weapon_halo2_get(object_index)->status_flags |= 1U << _weapon_halo2_objective_has_carrier_bit;
+	if (engine->on_objective_picked_up)
+		engine->on_objective_picked_up(object_index, unit_index);
+}
+
+/* K game_engine_on_objective_dropped (@retail 0x15e460) */
+void game_engine_halo2_on_objective_dropped(
+	long object_index,
+	long unit_index)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	struct game_engine_halo2_objective *entry = game_engine_halo2_object_entry(object_index);
+
+	weapon_halo2_get(object_index)->status_flags &= (unsigned short)~(1U << _weapon_halo2_objective_has_carrier_bit);
+	entry->carrier_unit_index = NONE;
+	entry->carrier_player_index = NONE;
+	if (engine->on_objective_dropped)
+		engine->on_objective_dropped(object_index, unit_index);
+}
+
+/* K game_engine_register_objective (@retail 0x15e050): one of the eight
+entries, and the pickup if a unit holds it already */
+void game_engine_halo2_register_objective(
+	long object_index,
+	short objective_slot)
+{
+	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	struct weapon_halo2 *weapon = weapon_halo2_get(object_index);
+	struct game_engine_halo2_objective *entry;
+
+	if (!engine || !weapon || globals->objective_count >= GAME_ENGINE_HALO2_OBJECTIVE_LIMIT)
+		return;
+	entry = &globals->objectives[globals->objective_count++];
+	weapon->status_flags |= 1U << _weapon_halo2_objective_bit;
+	weapon->objective_index = objective_slot;
+	entry->slot = objective_slot;
+	entry->object_index = object_index;
+	entry->carrier_unit_index = NONE;
+	entry->carrier_player_index = NONE;
+	if (weapon->item.item.unit_index != NONE)
+		game_engine_halo2_on_objective_picked_up(object_index, weapon->item.item.unit_index);
+}
+
+/* K player_find_unit_item_of_type (player_queries.cpp): the first weapon of
+the player's unit with this objective type, NONE for none */
+long game_engine_halo2_player_find_unit_item_of_type(
+	long player_index,
+	long objective_type)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+	struct unit_halo2 const *unit;
+	long i;
+
+	if (!player || player->unit_index == NONE || !(unit = unit_halo2_get(player->unit_index)))
+		return NONE;
+	for (i = 0; i < UNIT_HALO2_WEAPON_SLOT_COUNT; i++)
+	{
+		long item_index = unit->weapon_object_indices[i];
+
+		if (item_index != NONE)
+		{
+			struct weapon_definition_halo2 const *definition =
+				tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG, object_halo2_get(item_index)->definition_index);
+
+			if (definition && definition->objective_type == objective_type)
+				return item_index;
+		}
+	}
+	return NONE;
+}
+
+/* K game_engine_can_pick_up_objective (through the unit's pickup options,
+K unit_get_weapon_pickup_options): the game type's say, TRUE by default */
+boolean game_engine_halo2_can_pick_up_objective(
+	long player_index,
+	long object_index)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+
+	return !engine || !engine->can_pick_up_objective || engine->can_pick_up_objective(player_index, object_index);
+}
+
+/* K game_engine_get()->add_spawn_influences, from spawn_influences_collect */
+void game_engine_halo2_add_spawn_influences(
+	long player_index,
+	struct spawn_influence_halo2_list *list)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+
+	if (engine && engine->add_spawn_influences)
+		engine->add_spawn_influences(player_index, list);
+}
+
+/* K engine_object_definition (engine_object_definition.h): the flag's,
+bomb's or ball's tag in the multiplayer globals' runtime block, NONE
+without a game type */
+long game_engine_halo2_engine_object_definition(
+	long engine_object)
+{
+	struct globals_halo2 *tags = globals_halo2_get();
+	unsigned char const *multiplayer, *data;
+	long offset, tag_index;
+
+	if (!game_engine_halo2_get() || !tags || tags->multiplayer_globals_tag_index == NONE)
+		return NONE;
+	multiplayer = tag_get(MULTIPLAYER_GLOBALS_HALO2_TAG, tags->multiplayer_globals_tag_index);
+	data = multiplayer ? tag_block_halo2_element((struct tag_block_halo2 const *)(multiplayer + 0x8), 0,
+		GAME_ENGINE_HALO2_MULTIPLAYER_DATA_SIZE) : NULL;
+	switch (engine_object)
+	{
+	case _game_engine_halo2_engine_object_flag: offset = 0x4; break;
+	case _game_engine_halo2_engine_object_bomb: offset = 0x3C; break;
+	case _game_engine_halo2_engine_object_held_item: offset = 0xC; break;
+	default: return NONE;
+	}
+	if (!data)
+		return NONE;
+	memcpy(&tag_index, data + offset, sizeof(tag_index));
+	return tag_index;
+}
+
+/* K marker_find_matching (marker_search.cpp @retail 0x19ec40), without a
+point (every caller so far passes none): the scenario's markers by type,
+base and number (NONE: any), up to maximum_count */
+long game_engine_halo2_marker_find_matching(
+	short marker_type,
+	short team_designator,
+	short marker_number,
+	long maximum_count,
+	long *results)
+{
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+	long count = 0;
+	short marker_index;
+
+	if (!scenario)
+		return 0;
+	for (marker_index = 0; marker_index < scenario->markers.count; marker_index++)
+	{
+		struct scenario_marker_halo2 const *entry = TAG_BLOCK_HALO2_GET(&scenario->markers, marker_index, struct scenario_marker_halo2);
+
+		if ((marker_type == NONE || marker_type == entry->marker_type) &&
+			(team_designator == NONE || team_designator == entry->team_designator) &&
+			(marker_number == NONE || marker_number == entry->marker_number) && count < maximum_count)
+		{
+			results[count++] = marker_index;
+		}
+	}
+	return count;
+}
+
+/* K g_scenario->marker_entries[marker_index] */
+struct scenario_marker_halo2 const *game_engine_halo2_marker_get(
+	long marker_index)
+{
+	struct scenario_halo2 *scenario = scenario_halo2_get();
+
+	if (!scenario || marker_index < 0 || marker_index >= scenario->markers.count)
+		return NULL;
+	return TAG_BLOCK_HALO2_GET(&scenario->markers, marker_index, struct scenario_marker_halo2);
 }
 
 /* K game_engine_damage_scale_between_players (game_engine_shared_rules.cpp

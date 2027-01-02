@@ -789,6 +789,63 @@ def test_lockout_player_grips_the_smg(tmp_path):
     assert fingers == len(rows) and reached >= len(rows) - 8
 
 
+# ---------- hit reactions (source/units/unit_damage_halo2.c, unit_animation_halo2.c)
+
+def test_lockout_shot_player_flinches_and_dies(tmp_path):
+    """S9b's Slayer lab game (test_halo2_engine_game.play: two lab
+    machines on loopback, the host's player firing the SMG at the joiner's),
+    traced on the host. Each hit's report picks a reaction (K
+    unit_set_reaction_to_damage @retail 0xc9e70, unit_choose_damage_reaction
+    @retail 0xc9770): a player's is a soft flinch at most, played on the
+    flinch channel from the front, the gut's clips (K
+    unit_play_damage_reaction @retail 0xc98a0,
+    unit_animation_play_hit_reaction @retail 0x10ff40,
+    s_animation_state::channel_play_indexed @retail 0x1cbb50, the any:any:any
+    set's s_ping items), and one still before its interrupt time isn't cut.
+    The killing hit is a grounded death: the base plays s_kill from the
+    front from frame 0, and the weapon waits for the clip's primary event
+    (K weapon_drop_ticks, counted down in unit_update_weapon_control
+    @retail 0xc58f0) before it leaves the hand. The killer never flinches."""
+    import struct as st
+    import test_halo2_engine_game as game
+    from tag_diff import H2Xbox
+    trace = tmp_path / "nodes.txt"
+    text, report = game.play(tmp_path, 900, {"HALO_H2_ENGINE_SCORE_LIMIT": "1"},
+                             host_extra={"HALO_H2_ENGINE_NODE_TRACE": str(trace)})
+    rows = parse_node_trace(trace.read_text())
+    src = H2Xbox(str(engine.MAPS) + "/", "lockout")
+    names = graph_clip_names(src, rows[0]["graph"])
+    dead = next(r for r in rows if r["player"] == 0xFFFFFFFF)
+    victim = [r for r in rows if r["biped"] == dead["biped"]]
+    killer = [r for r in rows if r["biped"] != dead["biped"]]
+    alive = [r for r in victim if r["tick"] < dead["tick"]]
+
+    def flinch(row):
+        index = row["overlays"]["channels"][2][1] if row["overlays"] else -1
+        return names[index] if index >= 0 else None
+    assert not any(flinch(r) for r in killer), report
+    flinches = [(r["tick"], flinch(r)) for r in alive if flinch(r)]
+    # the host fires from tick 150; every flinch is a soft one from the front, at the gut
+    assert flinches and flinches[0][0] >= 150, flinches
+    assert all(name.startswith("s_ping:front:gut:") for _, name in flinches), flinches
+    # several flinches, each a new start (K's variants of the clip)
+    starts = [b["tick"] for a, b in zip(alive, alive[1:]) if flinch(b) and (flinch(a) != flinch(b) or
+                                                                             b["overlays"]["channels"][2][3] < a["overlays"]["channels"][2][3])]
+    assert len(starts) >= 2, flinches
+    # the death: s_kill from the front, from its first frame
+    death = names[dead["base"][1]]
+    assert death.startswith("s_kill:front:") and dead["frame"] == 0.0, (death, dead["frame"])
+    # the weapon leaves the hand at the clip's primary event (K's event type 0)
+    s, address = src.tags[("jmad", rows[0]["graph"])]
+    _, at = st.unpack_from("<iI", s.read(address + 0x2C, 8))
+    entry = s.read(at + 0x6C * dead["base"][1], 0x6C)
+    count, events = st.unpack_from("<iI", entry, 0x4C)
+    primary = next(frame for kind, frame in (st.unpack_from("<hh", s.read(events + 4 * i, 4)) for i in range(count))
+                   if kind == 0)
+    held = [r["tick"] for r in victim if r["tick"] >= dead["tick"] and r["weapon"] != -1]
+    assert alive[-1]["weapon"] != -1 and held == list(range(dead["tick"], dead["tick"] + max(primary, 1))), (held, primary)
+
+
 # ---------- the action overlays (source/units/unit_animation_halo2.c, units_halo2.c)
 
 def test_coagulation_driver_holds_the_wheel(tmp_path):
@@ -878,8 +935,10 @@ def test_spacestation_actors_fire_overlays(tmp_path):
     unit_action_play_weapon_animation) plays the graph's fire_1 overlay on
     the first action channel (K unit_animation_play_name). The channel
     starts late, then advances a frame a tick until the next shot restarts
-    it; the offhand channel stays empty (one weapon each), and so does the
-    flinch channel (no hit reactions yet). Two runs are the same."""
+    it; the offhand channel stays empty (one weapon each), and the flinch
+    channel holds only soft flinches from hits (K unit_play_damage_reaction
+    @retail 0xc98a0, unit_animation_play_hit_reaction @retail 0x10ff40:
+    s_ping on the flinch channel). Two runs are the same."""
     if not ai.MCC:
         import pytest
         pytest.skip("HALO_H2_MCC_MAPS is not set (MCC's Halo 2 maps folder)")
@@ -893,7 +952,8 @@ def test_spacestation_actors_fire_overlays(tmp_path):
     folder = ai.MCC + "/"
     src = H2Mcc(folder, "01b_spacestation")
     playing = [row for row in rows if row["overlays"]["channels"][0][0] != -1 or row["overlays"]["channels"][0][1] != -1]
-    assert all(c[1] == -1 for row in rows for c in row["overlays"]["channels"][1:])
+    assert all(row["overlays"]["channels"][1][1] == -1 for row in rows)
+    flinched = {(row["graph"], row["overlays"]["channels"][2][1]) for row in rows if row["overlays"]["channels"][2][1] != -1}
     wanted = {(row["graph"], row["overlays"]["channels"][0][1]) for row in playing}
     names = {(c[0], c[1]): (src.string(st.unpack_from("<I", c[2], 0)[0]), c[2][0x10], st.unpack_from("<h", c[2], 0x14)[0])
              for c in clips_reader.clips(src, folder, False, "01b_spacestation") if (c[0], c[1]) in wanted}
@@ -906,6 +966,12 @@ def test_spacestation_actors_fire_overlays(tmp_path):
              for c in clips_reader.clips(src, folder, False, "01b_spacestation")}
     assert not [n for g, n in every if g in graphs and n.endswith(":constant_overlay")]
     assert [n for g, n in every if n.endswith(":constant_overlay")]
+    # a hit's soft flinch (K unit_animation_play_hit_reaction: s_ping on the
+    # flinch channel; the hard ones and deaths play on the base)
+    flinch_names = {(c[0], c[1]): src.string(st.unpack_from("<I", c[2], 0)[0])
+                    for c in clips_reader.clips(src, folder, False, "01b_spacestation") if (c[0], c[1]) in flinched}
+    assert len(flinch_names) == len(flinched)
+    assert all(name.startswith("s_ping:") for name in flinch_names.values()), flinch_names
     for key, (name, clip_type, frames) in names.items():
         # the set's overlay for the actor's weapon class (and type)
         assert name.startswith("combat:") and name.endswith(":fire_1") and clip_type == 1, (key, name)
