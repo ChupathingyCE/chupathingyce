@@ -182,7 +182,12 @@ struct player_halo2
 	unsigned char unknown1ae[2];
 	long betrayer_player_index;
 	long death_round_ticks;
-	long game_type_state;            /* the game type's (Slayer's target) */
+	/* the game type's (K: Slayer's target, King of the Hill's ticks_in_hill) */
+	union
+	{
+		long game_type_state;
+		short ticks_in_hill;
+	};
 	unsigned char unknown1bc[0x1C4 - 0x1BC];
 	short uncredited_kills;
 	unsigned char unknown1c6[0x1D8 - 0x1C6];

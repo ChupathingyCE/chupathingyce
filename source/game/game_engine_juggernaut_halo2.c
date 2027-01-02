@@ -332,6 +332,7 @@ struct game_engine_halo2_type const game_engine_halo2_juggernaut =
 	NULL,
 	NULL,
 	NULL,
+	NULL,
 	juggernaut_halo2_describe_state,
 };
 
