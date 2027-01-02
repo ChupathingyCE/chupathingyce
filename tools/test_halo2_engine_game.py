@@ -423,3 +423,202 @@ def test_king_of_the_hill(tmp_path):
     # nobody else scored; the round ends on the clock
     ended = [line for line in lines if line[1] == 2]
     assert ended and ended[0][0] == 20 * 30 and ended[0][2][0][0] == len(expected) and ended[0][2][1][0] == 0, report
+
+
+CTF_BASE = re.compile(r"halo2 game engine: start: (?:ctf|assault) base (\d): spawn (-?\d+) at (\S+) (\S+) (\S+), goals (-?\d+) (-?\d+), "
+                      r"the first at (\S+) (\S+) (\S+)")
+CTF_STATE = re.compile(r"halo2 game engine: tick (\d+), game time \d+, (?:ctf|assault) defender (-?\d+)((?:; slot .*?)*)$", re.M)
+CTF_SLOT = re.compile(r"slot (\d): object ([0-9a-f]{8}) carrier (-?\d+) flags ([0-9a-f]+) seconds (-?\d+) charge (-?\d+)"
+                      r"(?: at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+))?")
+# the host's player on team 1, from its base's room (x 15) out the front
+# (x 9.5, y 0), across the creek, into team 0's base by its north corridor
+# (y 3.4) and to team 0's flag, with use held (the headless input's
+# "item" aims at it); the times are Beaver Creek's walls, found by walking
+CTF_TO_THE_FLAG = ("110 -1.571 0 1 0 0 0;160 3.14 0 1 0 0 0;45 1.571 0 1 0 0 0;300 3.14 0 1 0 0 0;70 1.571 0 1 0 0 0;"
+                   "70 3.14 0 1 0 0 0;60 item 1 0 0 0 0x2")
+# back out, across, and into its base by the south corridor (y -3.5) to
+# its goal (the headless input's "goal", a lab aid)
+CTF_HOME = ("70 1.571 0 1 0 0 0;120 0 0 1 0 0 0;46 -1.571 0 1 0 0 0;400 0 0 1 0 0 0;70 -1.571 0 1 0 0 0;"
+            "110 0 0 1 0 0 0;300 goal 1 0 0 0 0")
+
+
+def ctf_game(tmp_path, ticks, host_input):
+    return play(tmp_path, ticks, {"HALO_H2_ENGINE": "beavercreek", "HALO_H2_ENGINE_GAME_TYPE": "1", "HALO_H2_ENGINE_TEAMS": "1",
+                                  "HALO_H2_ENGINE_SCORE_LIMIT": "3", "HALO_H2_ENGINE_TIME_LIMIT": "120",
+                                  "HALO_H2_NET_LAB_GAME_ID": "0", "HALO_H2_NET_LAB_SEED": "1"},
+                {"HALO_H2_ENGINE_INPUT": host_input, "HALO_H2_NET_TEAM": "1"},
+                {"HALO_H2_ENGINE_INPUT": "60 0 0 0 0 0 0", "HALO_H2_NET_TEAM": "0"})
+
+
+def ctf_states(text):
+    """each state line: (tick, defender, {slot: (object, carrier, flags, seconds, place or None, charge)})"""
+    states = []
+    for match in CTF_STATE.finditer(text):
+        slots = {}
+        for slot in CTF_SLOT.finditer(match.group(3)):
+            place = tuple(map(float, slot.group(7, 8, 9))) if slot.group(7) else None
+            slots[int(slot.group(1))] = (slot.group(2), int(slot.group(3)), int(slot.group(4), 16), int(slot.group(5)), place,
+                                         int(slot.group(6)))
+        states.append((int(match.group(1)), int(match.group(2)), slots))
+    return states
+
+
+def ctf_start(text, report):
+    """the two bases' flags at home at tick 0: {slot: (object, home)}"""
+    bases = {int(m.group(1)): (tuple(map(float, m.group(3, 4, 5))), tuple(map(float, m.group(8, 9, 10))))
+             for m in CTF_BASE.finditer(text)}
+    # Beaver Creek's two bases, each with a flag spawn and a goal at the same place
+    assert sorted(bases) == [0, 1], report
+    assert all(max(abs(a - b) for a, b in zip(spawn, goal)) < 0.02 for spawn, goal in bases.values()), report
+    states = ctf_states(text)
+    assert states and states[0][0] == 0, report
+    first = states[0][2]
+    # a flag for each team with players, at its base's spawn, at home
+    assert sorted(first) == [0, 1], report
+    for slot, (obj, carrier, flags, seconds, place, charge) in first.items():
+        assert carrier == -1 and flags == 0 and seconds == -1, report
+        assert max(abs(a - b) for a, b in zip(place, bases[slot][0])) < 0.01, report
+    return states, {slot: (first[slot][0], first[slot][4]) for slot in first}
+
+
+def test_ctf_capture(tmp_path):
+    """Capture the Flag (K c_ctf_assault_engine, ctf_assault.cpp,
+    ctf_carrier_scoring.cpp) on Beaver Creek, the host's player on team 1
+    and the joiner's on team 0. set_up_for_map finds each base's flag
+    spawn and goal (K ctf_find_scenario_markers, markers of types 0 and 1
+    for the variant's team mode), the game's start makes each team's flag
+    at its base (K on_game_started, ctf_slot_spawn_objective) and
+    registers it in its team's slot. The host's player walks to team 0's
+    flag and takes it with use held (K can_pick_up_objective allows only
+    another team's flag; K on_objective_picked_up: away from home), walks
+    it home, and at its own goal (under a unit from the marker: K
+    update_player, ctf_find_nearby_goal) scores: a point for the player
+    and team 1 (K ctf_award_objective_point), and the flag goes back to
+    its spawn (K ctf_return_objective_home, game_engine_return_objective)
+    as the same object, at home again. Both machines log the same ticks."""
+    text, report = ctf_game(tmp_path, 2000, CTF_TO_THE_FLAG + ";" + CTF_HOME)
+    assert "halo2 game engine: start: type 1, teams on" in text, report
+    states, start = ctf_start(text, report)
+    taken = [state for state in states if state[2][0][1] == 0]
+    assert taken and taken[0][2][0][2] & 1 and taken[0][2][0][0] == start[0][0], report
+    # team 1's own flag stays home all game
+    assert all(state[2][1][:4] == (start[1][0], -1, 0, -1) for state in states), report
+    lines = team_scores(text)
+    scored = [line for line in lines if line[1].get(1) == 1]
+    assert scored, report
+    score_tick = scored[0][0]
+    assert score_tick > taken[0][0], report
+    assert "player 0 team 1: score 1" in text and "player 1 team 0: score 0" in text, report
+    # on the scoring tick the flag is home again: no carrier, not away, at its spawn, the same object
+    home = [state for state in states if state[0] == score_tick]
+    assert home and home[0][2][0][:4] == (start[0][0], -1, 0, -1), report
+    assert home[0][2][0][4] == start[0][1], report
+    # carried from the pickup to the score
+    assert all(state[2][0][1] == 0 for state in states if taken[0][0] <= state[0] < score_tick), report
+
+
+def test_ctf_flag_returns(tmp_path):
+    """Capture the Flag's dropped flag (K on_objective_dropped,
+    ctf_objective_update, ctf_assault.cpp): the host's player takes team 0's
+    flag as in test_ctf_capture, drops it with primary fire (a weapon that
+    can't be put away: K player_perform_action_requests) and walks out of
+    the pickup radius (the multiplayer globals' 6 units) to its base's
+    door.
+    The drop starts the variant's reset time (30 seconds by default) a
+    second at a time; a player who may carry the flag within the pickup
+    radius pauses it (K ctf_has_eligible_player_nearby). When it runs out
+    the flag goes back to its spawn, at home again (K
+    ctf_return_objective_home). Both machines log the same ticks."""
+    text, report = ctf_game(tmp_path, 2100, CTF_TO_THE_FLAG + ";10 0 0 0 0 0x10000 1 0;90 1.571 0 1 0 0 0;120 0 0 1 0 0 0;1000 0 0 0 0 0 0")
+    states, start = ctf_start(text, report)
+    taken = [state for state in states if state[2][0][1] == 0]
+    assert taken, report
+    dropped = [state for state in states if state[0] > taken[0][0] and state[2][0][1] == -1]
+    assert dropped, report
+    drop = dropped[0]
+    # loose and away, the countdown from the reset time, off its spawn
+    assert drop[2][0][2] & 1 and drop[2][0][3] == 30 and drop[2][0][4] != start[0][1], report
+    # the seconds count down one at a time, never up, to the return (a
+    # falling flag's place adds lines of the same second)
+    seconds = []
+    for state in states:
+        if state[0] >= drop[0] and state[2][0][2] & 1 and (not seconds or seconds[-1] != state[2][0][3]):
+            seconds.append(state[2][0][3])
+    assert seconds == list(range(30, 0, -1)), report
+    ticks = {}
+    for state in states:
+        if state[0] >= drop[0] and state[2][0][2] & 1:
+            ticks.setdefault(state[2][0][3], state[0])
+    # paused while the dropping player stood within the radius, then a second each 30 ticks
+    assert ticks[29] - drop[0] > 60, report
+    assert [ticks[n] - ticks[n + 1] for n in range(1, 29)] == [30] * 28, report
+    returned = [state for state in states if state[0] > drop[0] and not state[2][0][2] & 1]
+    assert returned, report
+    back = returned[0]
+    assert back[0] - ticks[1] == 30, report
+    # at least the 30 seconds after the drop; home at its spawn as the same object, no timer
+    assert back[0] - drop[0] >= 29 * 30, report
+    assert back[2][0][:4] == (start[0][0], -1, 0, -1) and back[2][0][4] == start[0][1], report
+    # it came to rest within the first second and nothing moved it after
+    lying = [state[2][0][4] for state in states if drop[0] + 30 <= state[0] < back[0]]
+    assert lying and all(place == lying[0] for place in lying), report
+    assert not any(line[1].get(1) for line in team_scores(text)), report
+
+
+# Assault: the host's player (team 1, attacking) takes its own base's bomb
+# with use held, then walks CTF_TO_THE_FLAG's way to team 0's base and
+# stands on its goal (the headless input's "goal": the goal where its team
+# scores)
+ASSAULT_TO_THE_GOAL = ("30 -1.571 0 1 0 0 0;60 0 0 1 0 0 0;90 item 1 0 0 0 0x2;80 -1.571 0 1 0 0 0;160 3.14 0 1 0 0 0;"
+                       "46 1.571 0 1 0 0 0;330 3.14 0 1 0 0 0;70 1.571 0 1 0 0 0;70 3.14 0 1 0 0 0;600 goal 1 0 0 0 0")
+
+
+def test_assault_bomb_planted(tmp_path):
+    """Assault (K c_ctf_assault_engine, ctf_assault.cpp) on Beaver Creek,
+    team 0 defending (K get_first_team). The game's start makes a bomb at
+    each base (K on_game_started, ctf_slot_spawn_objective). The host's
+    player (team 1) takes its own base's bomb (K can_pick_up_objective: the
+    attackers' bomb) and carries it to team 0's goal. There it charges a
+    tick at a time for the variant's arming time, 5 seconds (K
+    ctf_objective_update, ctf_is_in_arming_zone), then is planted (K
+    ctf_plant_bomb: no carrier, planted and charged) and its fuse, 3
+    seconds, counts down. When the fuse runs out it scores for team 1 and
+    the player (K ctf_award_objective_point) and the bomb goes back to its
+    spawn (K ctf_return_objective_home). The defenders' bomb stays home.
+    Both machines log the same ticks."""
+    text, report = play(tmp_path, 1300, {"HALO_H2_ENGINE": "beavercreek", "HALO_H2_ENGINE_GAME_TYPE": "9", "HALO_H2_ENGINE_TEAMS": "1",
+                                         "HALO_H2_ENGINE_SCORE_LIMIT": "3", "HALO_H2_ENGINE_TIME_LIMIT": "120",
+                                         "HALO_H2_NET_LAB_GAME_ID": "0", "HALO_H2_NET_LAB_SEED": "1"},
+                        {"HALO_H2_ENGINE_INPUT": ASSAULT_TO_THE_GOAL, "HALO_H2_NET_TEAM": "1"},
+                        {"HALO_H2_ENGINE_INPUT": "60 0 0 0 0 0 0", "HALO_H2_NET_TEAM": "0"})
+    assert "halo2 game engine: start: type 9, teams on" in text, report
+    assert "start: assault pickup radius 6.000, reset time 30" in text, report
+    states, start = ctf_start(text, report)
+    goal = tuple(map(float, CTF_BASE.search(text).group(8, 9, 10)))
+    assert all(state[1] == 0 for state in states), report
+    # the defenders' bomb stays home all game
+    assert all(state[2][0][:4] == (start[0][0], -1, 0, -1) for state in states), report
+    taken = [state for state in states if state[2][1][1] == 0]
+    assert taken and taken[0][2][1][0] == start[1][0] and taken[0][2][1][2] & 1, report
+    # charged a tick at a time, on consecutive ticks, to 150 (5 seconds)
+    charging = [(state[0], state[2][1][5]) for state in states if state[2][1][1] == 0 and state[2][1][5] >= 0]
+    assert [charge for _, charge in charging] == list(range(151)), report
+    assert [tick for tick, _ in charging] == list(range(charging[0][0], charging[0][0] + 151)), report
+    # planted the next tick: no carrier, away, planted and charged, the fuse at 3, on team 0's goal
+    planted = [state for state in states if state[0] > charging[-1][0] and state[2][1][2] & 2]
+    assert planted and planted[0][0] == charging[-1][0] + 1, report
+    plant = planted[0][2][1]
+    assert plant[1] == -1 and plant[2] == 0xb and plant[3] == 3, report
+    assert max(abs(a - b) for a, b in zip(plant[4], goal)) < 0.01, report
+    fuse = {}
+    for state in planted:
+        if state[2][1][2] & 2:
+            fuse.setdefault(state[2][1][3], state[0])
+    assert sorted(fuse) == [1, 2, 3] and fuse[1] - fuse[2] == 30, report
+    # on the tick the fuse runs out: a point for team 1 and the player, the bomb home as the same object
+    lines = team_scores(text)
+    scored = [line for line in lines if line[1].get(1) == 1]
+    assert scored and scored[0][0] == fuse[1] + 30, report
+    assert "player 0 team 1: score 1" in text and "player 1 team 0: score 0" in text, report
+    home = [state for state in states if state[0] == scored[0][0]]
+    assert home and home[0][2][1][:4] == (start[1][0], -1, 0, -1) and home[0][2][1][4] == start[1][1], report
