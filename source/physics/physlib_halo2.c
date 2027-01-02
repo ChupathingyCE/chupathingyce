@@ -31,6 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/objects_halo2.h"
 #include "objects/object_nodes_halo2.h"
 #include "objects/object_markers_halo2.h"
+#include "objects/object_variants_halo2.h"
 #include "physics/physlib_halo2.h"
 #include "main/main_halo2.h"
 #include "cache/cache_files_halo2.h"
@@ -72,6 +73,9 @@ enum
 	/* K k_physlib_component_rotation_locked_flag, _ignores_gravity_flag */
 	PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED = 1 << 5,
 	PHYSLIB_HALO2_COMPONENT_IGNORES_GRAVITY = 1 << 6,
+	/* K k_component_normalize_axes (physlib_component_reposition.cpp):
+	set by a move of the bodies, cleared while one is awake */
+	PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES = 1 << 7,
 
 	/* the shape element offsets measured from the maps (see the top) */
 	PHYSLIB_HALO2_SHAPE_RADIUS_OFFSET = 0x2C,
@@ -467,10 +471,360 @@ static struct physics_model_halo2 const *physlib_halo2_object_physics_model(
 	return tag_get(PHYSICS_MODEL_HALO2_GROUP_TAG, model->physics_model_index);
 }
 
+/* the limits of K's tables (physlib_component_model_bodies.cpp: 64 bodies,
+256 nodes) */
+#define PHYSLIB_HALO2_MODEL_BODY_LIMIT 64
+#define PHYSLIB_HALO2_MODEL_NODE_LIMIT 256
+
+/* one build's view of the model (K s_physics_node_matrices with its
+s_physics_node_body_lists, the parts the walk reads) */
+struct physlib_halo2_model_build
+{
+	struct object_halo2 const *object;
+	struct physics_model_halo2 const *model;
+	/* each model body's motion (K motion_kinds); and whether the object
+	uses it (its region's active permutation) */
+	signed char motions[PHYSLIB_HALO2_MODEL_BODY_LIMIT];
+	boolean active[PHYSLIB_HALO2_MODEL_BODY_LIMIT];
+	unsigned long visited[PHYSLIB_HALO2_MODEL_NODE_LIMIT / 32];
+	unsigned long links[PHYSLIB_HALO2_MODEL_NODE_LIMIT * 4 / 32];
+};
+
+/* K object_model_find_active_permutation (physics_model_body_groups.cpp
+@retail 0x181cf0): TRUE when the object shows the physics permutation in
+its region: the first model region mapped to the physics region, and the
+object's permutation there mapped to the physics permutation */
+static boolean physlib_halo2_body_permutation_active(
+	long object_index,
+	struct physics_model_rigid_body_halo2 const *rigid_body)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+	struct model_definition_halo2 const *model = definition && definition->model.index != NONE ?
+		tag_get(MODEL_DEFINITION_HALO2_GROUP_TAG, definition->model.index) : NULL;
+	signed char const *permutations;
+	long region, count;
+
+	if (!model)
+		return FALSE;
+	permutations = object_halo2_region_permutations(object_index, &count);
+	for (region = 0; region < model->regions.count; region++)
+	{
+		struct model_region_halo2 const *entry = TAG_BLOCK_HALO2_GET(&model->regions, region, struct model_region_halo2);
+		struct model_permutation_halo2 const *permutation;
+
+		if (!entry || entry->physics_index != rigid_body->region)
+			continue;
+		if (!permutations || region >= count || (unsigned char)permutations[region] == 0xFF)
+			return FALSE;
+		permutation = TAG_BLOCK_HALO2_GET(&entry->permutations, permutations[region], struct model_permutation_halo2);
+		return permutation && permutation->physics_index == rigid_body->permutation;
+	}
+	return FALSE;
+}
+
+/* K physics_model_build_node_body_lists (physics_model_body_groups.cpp
+@retail 0x181a80), one node's list: the active bodies on it, in order */
+static long physlib_halo2_node_bodies(
+	struct physlib_halo2_model_build const *build,
+	long node_index,
+	long bodies[PHYSLIB_HALO2_MODEL_BODY_LIMIT])
+{
+	long i, count = 0;
+
+	for (i = 0; i < build->model->rigid_bodies.count && i < PHYSLIB_HALO2_MODEL_BODY_LIMIT; i++)
+	{
+		struct physics_model_rigid_body_halo2 const *rigid_body = TAG_BLOCK_HALO2_GET(&build->model->rigid_bodies, i,
+			struct physics_model_rigid_body_halo2);
+
+		if (rigid_body && build->active[i] && rigid_body->node_index == node_index)
+			bodies[count++] = i;
+	}
+	return count;
+}
+
+/* K physics_model_build_link_mask (physics_model_body_assembly.cpp @retail
+0x1d6560): a link without constraints, or with one that holds its nodes
+in one body. (Damage loosens none yet) */
+static void physlib_halo2_build_link_mask(
+	struct physlib_halo2_model_build *build)
+{
+	long i, j;
+
+	memset(build->links, 0, sizeof(build->links));
+	for (i = 0; i < build->model->node_edges.count && i < PHYSLIB_HALO2_MODEL_NODE_LIMIT * 4; i++)
+	{
+		struct physics_model_link_halo2 const *link = TAG_BLOCK_HALO2_GET(&build->model->node_edges, i,
+			struct physics_model_link_halo2);
+
+		if (!link)
+			continue;
+		if (!link->constraints.count)
+			build->links[i >> 5] |= 1UL << (i & 31);
+		for (j = 0; j < link->constraints.count; j++)
+		{
+			struct physics_model_link_constraint_halo2 const *constraint = TAG_BLOCK_HALO2_GET(&link->constraints, j,
+				struct physics_model_link_constraint_halo2);
+
+			if (constraint && (constraint->flags >> _physics_model_link_constraint_halo2_holds_body_bit) & 1)
+			{
+				build->links[i >> 5] |= 1UL << (i & 31);
+				break;
+			}
+		}
+	}
+}
+
+/* K physics_model_collect_linked_bodies (physics_model_body_assembly.cpp
+@retail 0x1d6630): the node's bodies, then through the masked links to
+unvisited nodes whose first body isn't keyframed. A link with constraints
+needs an intact one (damage breaks none yet: any); one without can't join
+a fixed first body; a link to the world anchors the group. (Replacement
+bodies come with phantoms) */
+static void physlib_halo2_collect_linked_bodies(
+	struct physlib_halo2_model_build *build,
+	long current,
+	long *output,
+	long *output_count,
+	boolean *anchored)
+{
+	long here[PHYSLIB_HALO2_MODEL_BODY_LIMIT], next_bodies[PHYSLIB_HALO2_MODEL_BODY_LIMIT];
+	long here_count = physlib_halo2_node_bodies(build, current, here), i;
+
+	if (!here_count)
+		return;
+	for (i = 0; i < here_count && *output_count < PHYSLIB_HALO2_MODEL_BODY_LIMIT; i++)
+		output[(*output_count)++] = here[i];
+	if (current != NONE && current < PHYSLIB_HALO2_MODEL_NODE_LIMIT)
+		build->visited[current >> 5] |= 1UL << (current & 31);
+	for (i = 0; i < build->model->node_edges.count && i < PHYSLIB_HALO2_MODEL_NODE_LIMIT * 4; i++)
+	{
+		struct physics_model_link_halo2 const *link = TAG_BLOCK_HALO2_GET(&build->model->node_edges, i,
+			struct physics_model_link_halo2);
+		long next, next_count = 0, first_body = NONE;
+		boolean joined = TRUE;
+
+		if (!link || !((build->links[i >> 5] >> (i & 31)) & 1))
+			continue;
+		if (link->nodes[0] != current && link->nodes[1] != current)
+			continue;
+		next = link->nodes[0] == current ? link->nodes[1] : link->nodes[0];
+		if (next != NONE && (next < 0 || next >= PHYSLIB_HALO2_MODEL_NODE_LIMIT))
+			continue;
+		if (next != NONE)
+			next_count = physlib_halo2_node_bodies(build, next, next_bodies);
+		if (next_count)
+			first_body = next_bodies[0];
+		if (first_body != NONE && (build->motions[first_body] == HALO2_MOTION_KEYFRAMED ||
+			((build->visited[next >> 5] >> (next & 31)) & 1)))
+		{
+			continue;
+		}
+		if (next == NONE)
+			joined = link->constraints.count > 0;
+		else if (next_count)
+		{
+			if (!link->constraints.count)
+				joined = build->motions[here[0]] != HALO2_MOTION_FIXED && build->motions[first_body] != HALO2_MOTION_FIXED;
+			else
+				joined = TRUE;
+		}
+		if (joined)
+		{
+			if (next == NONE)
+				*anchored = TRUE;
+			else if (first_body != NONE)
+				physlib_halo2_collect_linked_bodies(build, next, output, output_count, anchored);
+		}
+	}
+}
+
+/* a part moved into another frame (K's child transform on a group's
+shape: the relative matrix with the part's own placement) */
+static void physlib_halo2_part_transform(
+	struct halo2_physics_part *part,
+	real_matrix4x3 const *relative)
+{
+	real_point3d point, moved;
+	float turn[4], own[4];
+	long i;
+
+	point.x = part->a[0]; point.y = part->a[1]; point.z = part->a[2];
+	matrix4x3_transform_point(relative, &point, &moved);
+	part->a[0] = moved.x; part->a[1] = moved.y; part->a[2] = moved.z;
+	point.x = part->b[0]; point.y = part->b[1]; point.z = part->b[2];
+	matrix4x3_transform_point(relative, &point, &moved);
+	part->b[0] = moved.x; part->b[1] = moved.y; part->b[2] = moved.z;
+	point.x = part->position[0]; point.y = part->position[1]; point.z = part->position[2];
+	matrix4x3_transform_point(relative, &point, &moved);
+	part->position[0] = moved.x; part->position[1] = moved.y; part->position[2] = moved.z;
+	/* the turn: relative's, then the part's own (quaternion product) */
+	physlib_halo2_quaternion_from_axes(&relative->forward, &relative->up, turn);
+	memcpy(own, part->rotation, sizeof(own));
+	part->rotation[0] = turn[3] * own[0] + turn[0] * own[3] + turn[1] * own[2] - turn[2] * own[1];
+	part->rotation[1] = turn[3] * own[1] - turn[0] * own[2] + turn[1] * own[3] + turn[2] * own[0];
+	part->rotation[2] = turn[3] * own[2] + turn[0] * own[1] - turn[1] * own[0] + turn[2] * own[3];
+	part->rotation[3] = turn[3] * own[3] - turn[0] * own[0] - turn[1] * own[1] - turn[2] * own[2];
+	if (part->type == HALO2_PART_HULL && part->points)
+	{
+		for (i = 0; i < part->point_count; i++)
+		{
+			float *p = (float *)&part->points[i * 3];
+
+			point.x = p[0]; point.y = p[1]; point.z = p[2];
+			matrix4x3_transform_point(relative, &point, &moved);
+			p[0] = moved.x; p[1] = moved.y; p[2] = moved.z;
+		}
+	}
+}
+
+/* K physics_model_build_group_shape (physics_model_body_assembly.cpp
+@retail 0x1d5ec0): the linked bodies' parts in the first body's frame (its
+node's, the model's without one), and their mass. One body keeps its own
+mass, center and inertia. For several, the sum (K's call into the physics
+library; ours: the parallel axis sum of each body's mass, center and
+inertia, turned and moved into the first body's frame). FALSE for an empty
+group */
+static boolean physlib_halo2_build_group_shape(
+	struct physlib_halo2_model_build *build,
+	long node_index,
+	long *bodies,
+	long *body_count,
+	boolean *anchored,
+	long *highest_level,
+	float *mass,
+	float center[3],
+	float inertia[9])
+{
+	struct physics_model_rigid_body_halo2 const *first;
+	real_matrix4x3 root, node_to_model, relative;
+	double total = 0.0, sum[3] = { 0.0, 0.0, 0.0 }, tensor[9];
+	float centers[PHYSLIB_HALO2_MODEL_BODY_LIMIT][3];
+	long i, r, c, k;
+
+	*body_count = 0;
+	*anchored = FALSE;
+	physlib_halo2_build_link_mask(build);
+	physlib_halo2_collect_linked_bodies(build, node_index, bodies, body_count, anchored);
+	if (!*body_count)
+		return FALSE;
+	physlib_halo2.part_count = 0;
+	physlib_halo2.point_count = 0;
+	first = TAG_BLOCK_HALO2_GET(&build->model->rigid_bodies, bodies[0], struct physics_model_rigid_body_halo2);
+	*highest_level = first->level;
+	if (first->node_index == NONE || !physlib_halo2_node_inverse(build->object, first->node_index, &root))
+		matrix4x3_identity(&root);
+	memset(tensor, 0, sizeof(tensor));
+	for (i = 0; i < *body_count; i++)
+	{
+		struct physics_model_rigid_body_halo2 const *rigid_body = TAG_BLOCK_HALO2_GET(&build->model->rigid_bodies, bodies[i],
+			struct physics_model_rigid_body_halo2);
+		long parts_before = physlib_halo2.part_count, points_before = physlib_halo2.point_count;
+		boolean transformed = i > 0 && rigid_body->node_index != first->node_index;
+
+		if (*highest_level < rigid_body->level)
+			*highest_level = rigid_body->level;
+		matrix4x3_identity(&relative);
+		if (transformed && physlib_halo2_node_inverse(build->object, rigid_body->node_index, &node_to_model))
+		{
+			real_matrix4x3 inverse = node_to_model;
+
+			matrix4x3_inverse(&inverse, &node_to_model);
+			matrix4x3_multiply(&root, &node_to_model, &relative);
+		}
+		if (!physlib_halo2_add_shape(build->model, rigid_body->shape, 0))
+		{
+			physlib_halo2.part_count = parts_before;
+			physlib_halo2.point_count = points_before;
+		}
+		else if (transformed)
+		{
+			for (k = parts_before; k < physlib_halo2.part_count; k++)
+				physlib_halo2_part_transform(&physlib_halo2.parts[k], &relative);
+		}
+		/* the body's center in the first body's frame */
+		{
+			real_point3d point, moved;
+
+			point.x = rigid_body->center_of_mass.i;
+			point.y = rigid_body->center_of_mass.j;
+			point.z = rigid_body->center_of_mass.k;
+			matrix4x3_transform_point(&relative, &point, &moved);
+			centers[i][0] = moved.x; centers[i][1] = moved.y; centers[i][2] = moved.z;
+		}
+		if (*body_count == 1)
+		{
+			*mass = rigid_body->mass;
+			memcpy(center, centers[0], sizeof(centers[0]));
+			for (k = 0; k < 3; k++)
+			{
+				inertia[k * 3 + 0] = (&rigid_body->inertia.columns[k].i)[0];
+				inertia[k * 3 + 1] = (&rigid_body->inertia.columns[k].i)[1];
+				inertia[k * 3 + 2] = (&rigid_body->inertia.columns[k].i)[2];
+			}
+			return physlib_halo2.part_count > 0;
+		}
+		/* (ours) the turned inertia about its own center: R I R^T, with
+		R's columns the relative frame's axes */
+		{
+			float const *axes[3];
+
+			axes[0] = &relative.forward.i;
+			axes[1] = &relative.left.i;
+			axes[2] = &relative.up.i;
+			for (r = 0; r < 3; r++)
+			{
+				for (c = 0; c < 3; c++)
+				{
+					double value = 0.0;
+					long a, b;
+
+					for (a = 0; a < 3; a++)
+						for (b = 0; b < 3; b++)
+							value += axes[a][r] * (&rigid_body->inertia.columns[b].i)[a] * axes[b][c];
+					tensor[r * 3 + c] += value;
+				}
+			}
+		}
+		total += rigid_body->mass;
+		for (k = 0; k < 3; k++)
+			sum[k] += rigid_body->mass * centers[i][k];
+	}
+	/* (ours) a nonpositive total leaves the sum zero, as K's does */
+	if (total <= 0.0)
+	{
+		*mass = 0.0f;
+		memset(center, 0, sizeof(float) * 3);
+		memset(inertia, 0, sizeof(float) * 9);
+		return physlib_halo2.part_count > 0;
+	}
+	for (k = 0; k < 3; k++)
+		center[k] = (float)(sum[k] / total);
+	for (i = 0; i < *body_count; i++)
+	{
+		struct physics_model_rigid_body_halo2 const *rigid_body = TAG_BLOCK_HALO2_GET(&build->model->rigid_bodies, bodies[i],
+			struct physics_model_rigid_body_halo2);
+		double d[3], length;
+
+		for (k = 0; k < 3; k++)
+			d[k] = centers[i][k] - center[k];
+		length = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+		for (r = 0; r < 3; r++)
+			for (c = 0; c < 3; c++)
+				tensor[r * 3 + c] += rigid_body->mass * ((r == c ? length : 0.0) - d[r] * d[c]);
+	}
+	*mass = (float)total;
+	for (k = 0; k < 9; k++)
+		inertia[k] = (float)tensor[k];
+	return physlib_halo2.part_count > 0;
+}
+
 /* K physlib_component_build_from_model (physlib_component_model_bodies.cpp
-@retail 0x1d5940), the bodies of the model's default permutations each as
-its own body, each starting at its node's matrix in the object's pose.
-(Node groups held together by links and their joints are not here yet) */
+@retail 0x1d5940): the active bodies grouped by their links (K
+physlib_component_build_model_body @0x1d5bf0 for each group: those
+without a node first, then each node no group reached), each group one
+body starting at its first body's node matrix in the object's pose. (The
+links' joints come with the seam's joints) */
 static long physlib_halo2_build_from_model(
 	long component_index,
 	struct physlib_halo2_component *component,
@@ -480,23 +834,28 @@ static long physlib_halo2_build_from_model(
 	struct object_halo2_header const *header = object_halo2_header_get(component->object_index);
 	struct object_halo2 const *object = object_halo2_get(component->object_index);
 	struct physics_model_halo2 const *model = physlib_halo2_object_physics_model(object);
-	long highest_level = 0, i, lowest_node = 0x7FFFFFFF;
+	static struct physlib_halo2_model_build build;
+	long highest_level = 0, i, node, lowest_node = 0x7FFFFFFF;
 	float rotation[4];
 
 	if (!model)
 		return 0;
+	/* K: an object past the tables' limits is treated as one without a model */
+	if (model->rigid_bodies.count > PHYSLIB_HALO2_MODEL_BODY_LIMIT || model->nodes.count > PHYSLIB_HALO2_MODEL_NODE_LIMIT)
+		return 0;
 	/* outside the active set only machines keep bodies that move */
 	if (!(header->flags & OBJECT_HALO2_HEADER_ACTIVE) && header->type != _object_halo2_machine)
 		all_fixed = TRUE;
-	physlib_halo2_quaternion_from_axes(&object->forward, &object->up, rotation);
-	for (i = 0; i < model->rigid_bodies.count && component->body_count < PHYSLIB_HALO2_COMPONENT_BODY_LIMIT; i++)
+	memset(&build, 0, sizeof(build));
+	build.object = object;
+	build.model = model;
+	for (i = 0; i < model->rigid_bodies.count; i++)
 	{
 		struct physics_model_rigid_body_halo2 const *rigid_body = TAG_BLOCK_HALO2_GET(&model->rigid_bodies, i,
 			struct physics_model_rigid_body_halo2);
-		struct halo2_physics_body_desc desc;
-		long motion, k, body;
+		long motion;
 
-		if (!rigid_body || rigid_body->permutation > 0)
+		if (!rigid_body)
 			continue;
 		switch (rigid_body->motion_type)
 		{
@@ -507,23 +866,45 @@ static long physlib_halo2_build_from_model(
 		if (all_fixed)
 			motion = HALO2_MOTION_FIXED;
 		if (all_keyframed && motion != HALO2_MOTION_FIXED)
-			motion = HALO2_MOTION_KEYFRAMED;
+		{
+			struct physics_model_node_halo2 const *model_node = rigid_body->node_index != NONE ?
+				TAG_BLOCK_HALO2_GET(&model->nodes, rigid_body->node_index, struct physics_model_node_halo2) : NULL;
 
-		physlib_halo2.part_count = 0;
-		physlib_halo2.point_count = 0;
-		if (!physlib_halo2_add_shape(model, rigid_body->shape, 0) || !physlib_halo2.part_count)
+			if (!model_node || !((model_node->flags >> _physics_model_node_halo2_keeps_motion_bit) & 1))
+				motion = HALO2_MOTION_KEYFRAMED;
+		}
+		build.motions[i] = (signed char)motion;
+		build.active[i] = physlib_halo2_body_permutation_active(component->object_index, rigid_body);
+	}
+	physlib_halo2_quaternion_from_axes(&object->forward, &object->up, rotation);
+	for (node = NONE; node < model->nodes.count && component->body_count < PHYSLIB_HALO2_COMPONENT_BODY_LIMIT; node++)
+	{
+		struct physics_model_rigid_body_halo2 const *rigid_body;
+		struct halo2_physics_body_desc desc;
+		long bodies[PHYSLIB_HALO2_MODEL_BODY_LIMIT], body_count, body_level = 0, motion, body;
+		boolean anchored;
+
+		if (node != NONE && ((build.visited[node >> 5] >> (node & 31)) & 1))
 			continue;
 		halo2_physics_body_desc_init(&desc);
+		if (!physlib_halo2_build_group_shape(&build, node, bodies, &body_count, &anchored, &body_level,
+				&desc.mass, desc.center_of_mass, desc.inertia))
+		{
+			continue;
+		}
+		rigid_body = TAG_BLOCK_HALO2_GET(&model->rigid_bodies, bodies[0], struct physics_model_rigid_body_halo2);
+		motion = anchored ? HALO2_MOTION_FIXED : build.motions[bodies[0]];
 		desc.parts = physlib_halo2.parts;
 		desc.part_count = (int)physlib_halo2.part_count;
 		/* K physlib_component_build_model_body (@retail 0x1d5bf0): the body
-		starts at its node's matrix (K s_physics_node_matrices.bone_transforms,
-		the object's node matrices: object_nodes_halo2.h's provider, which
-		the object built from its pose first), the object's own without a
-		node. An object without node matrices takes the node's default
-		place: the object's matrix times the inverse of the node's inverse */
+		starts at its first model body's node matrix (K
+		s_physics_node_matrices.bone_transforms, the object's node matrices:
+		object_nodes_halo2.h's provider, which the object built from its
+		pose first), the object's own without a node. An object without
+		node matrices takes the node's default place: the object's matrix
+		times the inverse of the node's inverse */
 		{
-			real_matrix4x3 inverse, node, world, placed;
+			real_matrix4x3 inverse, node_matrix, world, placed;
 			real_matrix4x3 const *node_matrices;
 			long node_matrix_count;
 
@@ -542,9 +923,9 @@ static long physlib_halo2_build_from_model(
 			}
 			else if (physlib_halo2_node_inverse(object, rigid_body->node_index, &inverse))
 			{
-				matrix4x3_inverse(&inverse, &node);
+				matrix4x3_inverse(&inverse, &node_matrix);
 				matrix4x3_from_point_and_vectors(&world, &object->position, &object->forward, &object->up);
-				matrix4x3_multiply(&world, &node, &placed);
+				matrix4x3_multiply(&world, &node_matrix, &placed);
 				desc.position[0] = placed.position.x;
 				desc.position[1] = placed.position.y;
 				desc.position[2] = placed.position.z;
@@ -552,18 +933,8 @@ static long physlib_halo2_build_from_model(
 			}
 		}
 		desc.motion = (int)motion;
-		desc.layer = halo2_physics_select_layer(header->type, (int)motion, rigid_body->level, rigid_body->flags, 0);
+		desc.layer = halo2_physics_select_layer(header->type, (int)motion, body_level, rigid_body->flags, 0);
 		desc.object_index = (int)(component->object_index & 0xFFFF);
-		desc.mass = rigid_body->mass;
-		for (k = 0; k < 3; k++)
-		{
-			desc.inertia[k * 3 + 0] = (&rigid_body->inertia.columns[k].i)[0];
-			desc.inertia[k * 3 + 1] = (&rigid_body->inertia.columns[k].i)[1];
-			desc.inertia[k * 3 + 2] = (&rigid_body->inertia.columns[k].i)[2];
-		}
-		desc.center_of_mass[0] = rigid_body->center_of_mass.i;
-		desc.center_of_mass[1] = rigid_body->center_of_mass.j;
-		desc.center_of_mass[2] = rigid_body->center_of_mass.k;
 		desc.has_center_of_mass = 1;
 		desc.linear_drag = rigid_body->linear_drag;
 		desc.angular_drag = rigid_body->angular_drag;
@@ -573,12 +944,12 @@ static long physlib_halo2_build_from_model(
 		if (body < 0)
 			continue;
 		component->bodies[component->body_count] = (int)body;
-		component->model_bodies[component->body_count] = (short)i;
+		component->model_bodies[component->body_count] = (short)bodies[0];
 		component->motions[component->body_count] = (signed char)motion;
 		memcpy(component->centers[component->body_count], desc.center_of_mass, sizeof(desc.center_of_mass));
 		component->body_count++;
-		if (highest_level < rigid_body->level)
-			highest_level = rigid_body->level;
+		if (highest_level < body_level)
+			highest_level = body_level;
 	}
 
 	/* K physlib_component_select_main_body (@retail 0x1d6ad0) */
@@ -786,6 +1157,8 @@ void physlib_halo2_copy_physics_motion(
 		component = physlib_halo2_component_get(object->physics_component_index);
 		for (i = 0; component && i < component->body_count; i++)
 			active = active || halo2_physics_body_active(component->bodies[i]);
+		if (component && active)
+			component->flags &= ~PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES;
 		if (component && component->body_count > 0 &&
 			(active || ((object->rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1)))
 		{
@@ -1329,6 +1702,29 @@ boolean physlib_halo2_find_clear_position(
 	return FALSE;
 }
 
+/* K physlib_component_object_matrix_get (physlib_components.cpp @retail
+0x1d4360) over K physlib_component_body_to_object (@retail 0x1d43d0): the
+object's matrix as its main body places it (the main body's node's
+inverse default transform after it); FALSE without a main body */
+static boolean physlib_halo2_component_object_matrix(
+	struct object_halo2 const *object,
+	struct physlib_halo2_component const *component,
+	real_matrix4x3 *result)
+{
+	real_matrix4x3 body_matrix, inverse;
+	float position[3], rotation[4];
+
+	if (component->main_body == NONE || component->main_body >= component->body_count)
+		return FALSE;
+	halo2_physics_body_get(component->bodies[component->main_body], position, rotation);
+	physlib_halo2_body_matrix(position, rotation, &body_matrix);
+	if (component->main_node != NONE && physlib_halo2_node_inverse(object, component->main_node, &inverse))
+		matrix4x3_multiply(&body_matrix, &inverse, result);
+	else
+		*result = body_matrix;
+	return TRUE;
+}
+
 /* K physlib_object_sync_body_placement (physlib_object_transform.cpp
 @retail 0x1c4a80) over K physlib_component_reposition_bodies
 (physlib_component_reposition.cpp @retail 0x1d3fc0): the bodies to the
@@ -1336,8 +1732,13 @@ object's placement. Locked rotation with no position given, and
 machines without force, leave them. A lone root body takes the object's
 place (ours: a character body keeps the identity turn, as
 physlib_halo2_copy_physics_motion keeps it; K's lunge offset comes with
-the lunge). (The other components' move by the object's change, and a
-component fixed to the world rebuilt, come when a caller moves them) */
+the lunge). Otherwise every body moves by the object's change, from the
+place its main body gives it (K physlib_component_object_matrix_get
+@retail 0x1d4360 over physlib_component_body_to_object @retail 0x1d43d0)
+to its new one, so the bodies keep their poses to one another; after the
+first move since a body was awake, their axes are made square again (K
+k_component_normalize_axes). (A component fixed to the world by a joint
+is rebuilt in K: the seam's joints aren't on components yet) */
 void physlib_halo2_object_sync_body_placement(
 	long object_index,
 	boolean position_omitted,
@@ -1355,7 +1756,41 @@ void physlib_halo2_object_sync_body_placement(
 	if (header->type == _object_halo2_machine && !force)
 		return;
 	if (!(component->flags & PHYSLIB_HALO2_COMPONENT_SINGLE_ROOT_BODY))
+	{
+		real_matrix4x3 old_object, old_inverse, new_object, delta, old_body, new_body;
+		long i;
+
+		if (!physlib_halo2_component_object_matrix(object, component, &old_object))
+			return;
+		matrix4x3_from_point_and_vectors(&new_object, &object->position, &object->forward, &object->up);
+		matrix4x3_inverse(&old_object, &old_inverse);
+		matrix4x3_multiply(&new_object, &old_inverse, &delta);
+		for (i = 0; i < component->body_count; i++)
+		{
+			halo2_physics_body_get(component->bodies[i], position, rotation);
+			physlib_halo2_body_matrix(position, rotation, &old_body);
+			matrix4x3_multiply(&delta, &old_body, &new_body);
+			if (component->flags & PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES)
+			{
+				real projection;
+
+				normalize3d(&new_body.forward);
+				normalize3d(&new_body.up);
+				projection = dot_product3d(&new_body.forward, &new_body.up);
+				new_body.up.i -= new_body.forward.i * projection;
+				new_body.up.j -= new_body.forward.j * projection;
+				new_body.up.k -= new_body.forward.k * projection;
+				normalize3d(&new_body.up);
+			}
+			position[0] = new_body.position.x;
+			position[1] = new_body.position.y;
+			position[2] = new_body.position.z;
+			physlib_halo2_quaternion_from_axes(&new_body.forward, &new_body.up, rotation);
+			halo2_physics_body_set(component->bodies[i], position, rotation, 0);
+		}
+		component->flags |= PHYSLIB_HALO2_COMPONENT_NORMALIZE_AXES;
 		return;
+	}
 	position[0] = object->position.x;
 	position[1] = object->position.y;
 	position[2] = object->position.z;
@@ -1432,6 +1867,27 @@ void physlib_halo2_statistics(
 		}
 	}
 	*hash = physlib_halo2.world ? halo2_physics_state_hash() : 0;
+}
+
+/* K physlib_component_rigid_bodies_activate (physlib_components.cpp
+@retail 0x1d1c60): a component in the world has its bodies woken (the
+seam keeps no bodies outside its world, and waking a fixed one does
+nothing). (ours) Only sleeping bodies: the seam's wake also starts an awake
+body's count to sleep again, so a vehicle whose drive wakes it every tick
+(K object_change_velocities_and_wake) would never sleep */
+void physlib_halo2_component_rigid_bodies_activate(
+	long component_index)
+{
+	struct physlib_halo2_component const *component = physlib_halo2_component_get(component_index);
+	long i;
+
+	if (!component || !physlib_halo2.world)
+		return;
+	for (i = 0; i < component->body_count; i++)
+	{
+		if (!halo2_physics_body_active(component->bodies[i]))
+			halo2_physics_body_wake(component->bodies[i]);
+	}
 }
 
 void physlib_halo2_wake_all(

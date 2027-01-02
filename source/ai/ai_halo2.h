@@ -1321,6 +1321,13 @@ struct character_general_halo2 *character_halo2_general_settings(long character_
 struct ai_halo2_statistics *ai_halo2_statistics(void);
 void ai_halo2_log_state(void (*log_line)(char const *format, ...));
 
+/* ---------- prototypes/AI_VEHICLE_EVENTS_HALO2.C */
+
+/* K ai_player_vehicle_exited (@retail 0x1bbcc0) and ai_actor_vehicle_exited
+(@retail 0x1bba70) */
+void ai_halo2_player_vehicle_exited(long player_index, long vehicle_index, long seat_index);
+void ai_halo2_actor_vehicle_exited(long actor_index, long vehicle_index, long seat_index);
+
 /* ---------- prototypes/AI_SQUADS_HALO2.C */
 
 /* K squad_load_scenario_definitions (@retail 0x200b30) */

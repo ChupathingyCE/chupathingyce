@@ -80,6 +80,8 @@ the world's state hash (0 without a world) */
 void physlib_halo2_statistics(long *components, long *bodies, long *moving, long *awake, unsigned long *hash);
 /* (ours, a headless option) every moving body raised by lift (world units)
 and woken */
+/* K physlib_component_rigid_bodies_activate (@retail 0x1d1c60) */
+void physlib_halo2_component_rigid_bodies_activate(long component_index);
 void physlib_halo2_wake_all(float lift);
 /* the object of a hit body's user (struct halo2_physics_hit), NONE for the level */
 long physlib_halo2_component_object(unsigned int user);
