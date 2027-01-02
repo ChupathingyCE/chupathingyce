@@ -1194,6 +1194,7 @@ struct main_halo2_frame_ticks
 	long first_tick;
 	long last_tick;
 	long look_at_player;
+	long look_at_object; /* object:<index> (its absolute index) */
 	long frames;
 	struct rasterizer_halo2_camera camera;
 	struct render_halo2_frame_statistics statistics;
@@ -1212,7 +1213,12 @@ static void main_halo2_frame_ticks_open(
 	long index;
 
 	memset(frames, 0, sizeof(*frames));
-	frames->look_at_player = look_at && *look_at ? strtol(look_at, NULL, 10) : NONE;
+	frames->look_at_player = NONE;
+	frames->look_at_object = NONE;
+	if (look_at && strncmp(look_at, "object:", 7) == 0)
+		frames->look_at_object = strtol(look_at + 7, NULL, 0) & 0xFFFF;
+	else if (look_at && *look_at)
+		frames->look_at_player = strtol(look_at, NULL, 10);
 	while (list && *list && frames->count < MAIN_HALO2_FRAME_TICKS_LIMIT)
 	{
 		char const *end = strchr(list, ',');
@@ -1257,25 +1263,15 @@ static void main_halo2_frame_ticks_open(
 		frames->first_tick, frames->last_tick);
 }
 
-/* (ours) the camera turned toward the player's unit, a little above its
-origin (its chest) */
-static void main_halo2_frame_ticks_look_at(
+/* (ours) the camera turned toward an object, a little above its origin
+(a unit's chest) */
+static void main_halo2_frame_ticks_look_at_object(
 	struct rasterizer_halo2_camera *camera,
-	long player_number)
+	struct object_halo2 const *object)
 {
-	long index;
-
-	for (index = players_halo2_next_index(NONE); index != NONE; index = players_halo2_next_index(index))
 	{
-		struct player_halo2 const *player = player_halo2_get(index);
-		struct object_halo2 const *object;
 		real direction[3], length, side[3], up[3];
 
-		if ((index & 0xFFFF) != player_number || !player || player->unit_index == NONE ||
-			!(object = object_halo2_get(player->unit_index)))
-		{
-			continue;
-		}
 		direction[0] = object->position.x - camera->position[0];
 		direction[1] = object->position.y - camera->position[1];
 		direction[2] = object->position.z + 0.5f - camera->position[2];
@@ -1299,6 +1295,47 @@ static void main_halo2_frame_ticks_look_at(
 		camera->up[0] = up[0] / length;
 		camera->up[1] = up[1] / length;
 		camera->up[2] = up[2] / length;
+	}
+}
+
+/* (ours) the camera turned toward the player's unit, or an object by its
+absolute index */
+static void main_halo2_frame_ticks_look_at(
+	struct rasterizer_halo2_camera *camera,
+	long player_number,
+	long object_number)
+{
+	long index;
+
+	if (object_number != NONE)
+	{
+		struct data_halo2_iterator iterator;
+		struct object_halo2_header *entry;
+
+		if (!objects_halo2_globals.headers)
+			return;
+		data_halo2_iterator_new(&iterator, objects_halo2_globals.headers);
+		while ((entry = data_halo2_iterator_next(&iterator)) != NULL)
+		{
+			if ((iterator.datum_index & 0xFFFF) == object_number && entry->object)
+			{
+				main_halo2_frame_ticks_look_at_object(camera, xbox_pointer(entry->object));
+				return;
+			}
+		}
+		return;
+	}
+	for (index = players_halo2_next_index(NONE); index != NONE; index = players_halo2_next_index(index))
+	{
+		struct player_halo2 const *player = player_halo2_get(index);
+		struct object_halo2 const *object;
+
+		if ((index & 0xFFFF) != player_number || !player || player->unit_index == NONE ||
+			!(object = object_halo2_get(player->unit_index)))
+		{
+			continue;
+		}
+		main_halo2_frame_ticks_look_at_object(camera, object);
 		return;
 	}
 }
@@ -1332,8 +1369,8 @@ static void main_halo2_frame_ticks_after_tick(
 			break;
 		}
 	}
-	if (frames->look_at_player != NONE)
-		main_halo2_frame_ticks_look_at(&frames->camera, frames->look_at_player);
+	if (frames->look_at_player != NONE || frames->look_at_object != NONE)
+		main_halo2_frame_ticks_look_at(&frames->camera, frames->look_at_player, frames->look_at_object);
 	render_halo2_frame(&frames->camera, &frames->statistics);
 	frames->frames++;
 	if (index < frames->count)
