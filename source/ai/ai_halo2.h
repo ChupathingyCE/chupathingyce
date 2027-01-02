@@ -188,6 +188,12 @@ enum
 	_behavior_halo2_target_search = 0x22,
 	_behavior_halo2_track_target = 0x24,
 	_behavior_halo2_after_search = 0x27,
+	_behavior_halo2_cover_group = 0x2A,
+	_behavior_halo2_take_cover = 0x2B,
+	_behavior_halo2_cover_pressure = 0x30,
+	_behavior_halo2_cover_proximity = 0x33,
+	_behavior_halo2_cover_unreachable = 0x34,
+	_behavior_halo2_cover_outmatched = 0x35,
 	_behavior_halo2_default = 0x68, /* K _behavior_default */
 	/* s_slot::state */
 	_slot_halo2_running = 0,
@@ -311,6 +317,45 @@ struct actor_track_target_state_halo2
 };
 HALO2_CHECK_OFFSET(struct actor_track_target_state_halo2, remaining_ticks, 0xA);
 HALO2_CHECK_SIZE(struct actor_track_target_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
+
+/* K s_actor_cover_state (actor_behavior_take_cover.h): taking cover's
+state, which K's peek shares */
+struct actor_cover_state_halo2
+{
+	unsigned char is_initialized;
+	unsigned char needs_position;
+	short remaining_ticks;
+	unsigned char is_in_cover;
+	unsigned char unknown05;
+	unsigned char is_ready_to_leave;
+	unsigned char has_facing;
+	real_vector3d facing;
+	short dialogue_delay_ticks;
+	short exposure_grace_ticks;
+	unsigned char waits_indefinitely;
+	unsigned char has_pose;
+	unsigned char unknown1a[2];
+	struct path_node_position_halo2 point;
+	signed char pose_type; /* K e_cover_side */
+	unsigned char should_keep_pose;
+	unsigned char was_pose_accepted;
+	unsigned char has_requested_reload;
+	unsigned char unknown30[AI_HALO2_SLOT_LOCAL_BYTES - 0x30];
+};
+HALO2_CHECK_OFFSET(struct actor_cover_state_halo2, is_in_cover, 0x4);
+HALO2_CHECK_OFFSET(struct actor_cover_state_halo2, point, 0x1C);
+HALO2_CHECK_OFFSET(struct actor_cover_state_halo2, pose_type, 0x2C);
+HALO2_CHECK_SIZE(struct actor_cover_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
+
+/* K s_cover_group_slot (actor_behavior_cover_triggers.cpp) after the
+slot's header */
+struct actor_cover_group_state_halo2
+{
+	unsigned char has_entered_cover_group;
+	unsigned char is_ready_to_regroup;
+	unsigned char unknown02[AI_HALO2_SLOT_LOCAL_BYTES - 0x2];
+};
+HALO2_CHECK_SIZE(struct actor_cover_group_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
 
 /* K s_slot: one level of the actor's behavior stack */
 struct actor_slot_halo2
@@ -1211,6 +1256,17 @@ struct ai_halo2_statistics
 	long path_routes; /* routes finalized, and their steps */
 	long path_route_steps;
 	long path_routes_incomplete;
+	long cover_edge_checks; /* candidates marked for cover traced toward the target */
+	long cover_edges_found; /* candidates with a usable cover corner (K firing_position_score_cover_edges) */
+	long cover_triggers[4]; /* the combat triggers that sent an actor to cover: pressure, outmatched, unreachable, proximity */
+	long cover_groups_started;
+	long takes_cover_started;
+	long cover_searches; /* K actor_find_and_enter_cover */
+	long cover_positions_claimed;
+	long cover_reached; /* is_in_cover set on arrival */
+	long cover_left; /* ready to leave: the time out and the shields back */
+	long cover_exposed; /* a new position sought from cover (K actor_cover_is_exposed) */
+	long cover_moves_refused; /* K actor_behavior_cover_move said no: no position found or none claimed */
 	long routes_replanned; /* incomplete routes planned again (K actor_update_path_following) */
 	long routes_end_before_replan; /* incomplete routes whose last step came first (K actor_path_advance) */
 	long routes_replanned_arrived; /* a replanned way's end: arrival, a new goal, its actor gone, or still going */
@@ -1345,6 +1401,13 @@ void ai_firing_positions_halo2_actor_predict_aim_origin(long object_index, short
 /* K squad_has_nearby_firing_position (firing_position_search.cpp @retail
 0x2601f0): a squad position strictly inside the radius of the point (a
 positive path distance also needs a shorter route from it) */
+/* K actor_find_and_enter_cover (actor_behavior_take_cover.cpp @retail
+0x1acb50) with K actor_move_to_cover_position (@retail 0x1ac9e0) */
+boolean ai_firing_positions_halo2_find_cover(long actor_index, struct actor_cover_state_halo2 *state);
+/* K firing_position_is_suitable (firing_position_search.cpp @retail
+0x2613d0) for the claimed position with the cover request, as K
+actor_behavior_cover_move asks on the way */
+boolean ai_firing_positions_halo2_claimed_cover_is_suitable(long actor_index);
 boolean ai_firing_positions_halo2_squad_has_nearby(long actor_index, struct path_node_position_halo2 const *point,
 	long sector_index, real radius, real path_distance);
 
@@ -1509,6 +1572,12 @@ boolean ai_path_halo2_trace_along_sectors(long sector_index, real_point3d const 
 sector_index) */
 boolean ai_path_halo2_trace_to_sector(long sector_index, real_point3d const *origin, real_vector3d const *direction,
 	real distance, real *distance_out, long *sector_out);
+/* the cover edge behind a firing position: K firing_position_score_cover_edges'
+trace (@retail 0x25e430) and K firing_position_find_cover_corner
+(@retail 0x29d7b0). The position, point and normal are in the binding's
+coordinates, the direction in the world's; the side is K e_cover_side */
+boolean ai_path_halo2_find_cover_corner(long sector_index, short binding_index, real_point3d const *position,
+	real_vector3d const *direction, real_point3d *point, real_vector3d *normal, short *side);
 /* K path_find_root_ground_point (ai_path_locations.cpp @retail 0x26bfa0) */
 void ai_path_halo2_find_root_ground_point(long object_index, long *sector_out, struct path_node_position_halo2 *location);
 void ai_path_halo2_rebuild_node_bindings(void);

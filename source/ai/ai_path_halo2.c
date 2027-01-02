@@ -152,6 +152,19 @@ enum
 #define AI_PATH_HALO2_MINIMUM_LENGTH 0.0001f
 /* K path_obstacles_and_smoothing.cpp */
 #define AI_PATH_HALO2_MAXIMUM_SMOOTH_DISTANCE_SQUARED 400.0f
+/* K k_cover_trace_distance (firing_position_scoring.cpp), K
+k_pathfinding_edge_cover_flag (bit 3 of the edge flags' high byte), K
+k_edge_corner_start_flag, k_edge_corner_end_flag and
+k_cover_corner_distance_limit (firing_position_geometry.cpp), K
+e_cover_side's right (the start) and left (the end) */
+#define AI_PATH_HALO2_COVER_TRACE_DISTANCE 0.35f
+#define AI_PATH_HALO2_EDGE_COVER_FLAG 0x8
+#define AI_PATH_HALO2_EDGE_CORNER_START_FLAG 0x10
+#define AI_PATH_HALO2_EDGE_CORNER_END_FLAG 0x20
+#define AI_PATH_HALO2_COVER_CORNER_DISTANCE_LIMIT 0.4f
+#define AI_PATH_HALO2_COVER_SIDE_NONE 0
+#define AI_PATH_HALO2_COVER_SIDE_START 1
+#define AI_PATH_HALO2_COVER_SIDE_END 2
 #define AI_PATH_HALO2_CORNER_CROSS_TOLERANCE 0.0001f
 #define AI_PATH_HALO2_CORNER_SIDE_TOLERANCE 0.001f
 #define AI_PATH_HALO2_CORNER_CLEARANCE 0.05f
@@ -3425,6 +3438,103 @@ boolean ai_path_halo2_trace_to_sector(
 	*distance_out = trace.distance;
 	*sector_out = trace.sector_index;
 	return trace.blocked;
+}
+
+/* K pathfinding_get_edge_normal (firing_position_geometry.cpp @retail
+0x29d740) */
+static boolean ai_path_halo2_edge_normal(struct ai_path_halo2_data const *pathfinding, long edge_index,
+	real_vector3d *normal)
+{
+	struct pathfinding_edge_halo2 const *edge = &pathfinding->edges[edge_index];
+	real_point3d const *end = &pathfinding->vertices[edge->vertices[1]];
+	real_point3d const *start = &pathfinding->vertices[edge->vertices[0]];
+
+	normal->i = end->y - start->y;
+	normal->j = 0.0f - (end->x - start->x);
+	normal->k = 0.0f;
+	return ai_path_halo2_normalize3(normal) > 0.0f;
+}
+
+boolean ai_path_halo2_find_cover_corner(
+	long sector_index,
+	short binding_index,
+	real_point3d const *position,
+	real_vector3d const *direction,
+	real_point3d *point,
+	real_vector3d *normal,
+	short *side)
+{
+	/* the 0.35-unit trace of K firing_position_score_cover_edges
+	(firing_position_scoring.cpp @retail 0x25e430), which must end on a
+	cover edge, then K firing_position_find_cover_corner
+	(firing_position_geometry.cpp @retail 0x29d7b0) */
+	struct ai_path_halo2_data const *pathfinding = ai_path_halo2_get_current();
+	struct ai_path_halo2_trace trace;
+	struct pathfinding_edge_halo2 const *edge;
+	real_vector3d edge_normal, local_direction, delta, offset, toward_start;
+	real_point3d const *first;
+	real length, distance_along_edge;
+	boolean result = FALSE, check_start, check_end;
+
+	*side = AI_PATH_HALO2_COVER_SIDE_NONE;
+	if (!pathfinding)
+		return FALSE;
+	if (!ai_path_halo2_trace_sectors(pathfinding, position, sector_index, NONE, direction,
+			AI_PATH_HALO2_COVER_TRACE_DISTANCE, NULL, &trace) ||
+		!trace.blocked || trace.edge_index < 0 || trace.edge_index >= pathfinding->edge_count ||
+		!((pathfinding->edges[trace.edge_index].flags >> 8) & AI_PATH_HALO2_EDGE_COVER_FLAG))
+		return FALSE;
+	if (!ai_path_halo2_edge_normal(pathfinding, trace.edge_index, &edge_normal))
+		return FALSE;
+	ai_path_halo2_node_from_world(binding_index, (real_point3d const *)direction, FALSE, (real_point3d *)&local_direction);
+	if (0.0f > edge_normal.i * local_direction.i + edge_normal.j * local_direction.j + edge_normal.k * local_direction.k)
+		return FALSE;
+	*normal = edge_normal;
+	edge = &pathfinding->edges[trace.edge_index];
+	first = &pathfinding->vertices[edge->vertices[0]];
+	delta.i = pathfinding->vertices[edge->vertices[1]].x - first->x;
+	delta.j = pathfinding->vertices[edge->vertices[1]].y - first->y;
+	delta.k = pathfinding->vertices[edge->vertices[1]].z - first->z;
+	length = ai_path_halo2_normalize3(&delta);
+	if (!(length > 0.0f))
+		return FALSE;
+	offset.i = position->x - first->x;
+	offset.j = position->y - first->y;
+	offset.k = position->z - first->z;
+	distance_along_edge = offset.i * delta.i + offset.j * delta.j + offset.k * delta.k;
+	if (0.0f > distance_along_edge)
+		distance_along_edge = 0.0f;
+	else if (distance_along_edge > length)
+		distance_along_edge = length;
+	/* the horizontal tangent points back toward the first vertex */
+	toward_start.i = edge_normal.j;
+	toward_start.j = 0.0f - edge_normal.i;
+	toward_start.k = edge_normal.k;
+	check_start = toward_start.i * local_direction.i + toward_start.j * local_direction.j +
+		toward_start.k * local_direction.k > 0.0f;
+	check_end = !check_start;
+	if (check_start && AI_PATH_HALO2_COVER_CORNER_DISTANCE_LIMIT > distance_along_edge &&
+		((edge->flags >> 8) & AI_PATH_HALO2_EDGE_CORNER_START_FLAG))
+	{
+		result = TRUE;
+		distance_along_edge = 0.0f;
+		*side = AI_PATH_HALO2_COVER_SIDE_START;
+	}
+	if (check_end)
+	{
+		if (AI_PATH_HALO2_COVER_CORNER_DISTANCE_LIMIT > length - distance_along_edge &&
+			((edge->flags >> 8) & AI_PATH_HALO2_EDGE_CORNER_END_FLAG))
+		{
+			result = TRUE;
+			distance_along_edge = length;
+		}
+		if (result)
+			*side = AI_PATH_HALO2_COVER_SIDE_END;
+	}
+	point->x = delta.i * distance_along_edge + first->x;
+	point->y = delta.j * distance_along_edge + first->y;
+	point->z = delta.k * distance_along_edge + first->z;
+	return result;
 }
 
 long ai_path_halo2_binding_count(

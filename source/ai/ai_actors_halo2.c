@@ -107,9 +107,31 @@ enum
 	AI_ACTORS_HALO2_TRACKING_CROUCH_FLAG = 1,
 	AI_ACTORS_HALO2_TRACKING_HALF_THROTTLE_FLAG = 2,
 	AI_ACTORS_HALO2_ALERT_FAST_NOTICE = 3,
-	/* K _style_block_index_tracking (character_tag_accessors.cpp) */
+	/* K _style_block_index_tracking and _cover (character_tag_accessors.cpp) */
 	AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_TRACKING = 3,
+	AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_COVER = 2,
+	/* K k_cover_pressure_timer (actor_datum.h); the masks of K
+	k_cover_pressure_states (alert 5 to 9 on foot), k_any_alert_on_foot_mask,
+	k_alert_states_2_to_9 (the cover group, any seat) and
+	k_cover_on_foot_or_driver_mask (taking cover) */
+	AI_ACTORS_HALO2_COVER_PRESSURE_TIMER = 9,
+	AI_ACTORS_HALO2_COVER_PRESSURE_STATES = 0x7E0,
+	AI_ACTORS_HALO2_ANY_ALERT_ON_FOOT_STATES = 0x7FF,
+	AI_ACTORS_HALO2_COVER_GROUP_STATES = 0x1FFC,
+	AI_ACTORS_HALO2_TAKE_COVER_STATES = 0xFFC,
 };
+/* K actor_threat_assessment.cpp: k_default_heavy_damage,
+k_negative_log_two, k_threat_rise_half_life_seconds */
+#define AI_ACTORS_HALO2_DEFAULT_HEAVY_DAMAGE 0.25f
+#define AI_ACTORS_HALO2_NEGATIVE_LOG_TWO -0.6931472f
+#define AI_ACTORS_HALO2_THREAT_RISE_HALF_LIFE_SECONDS 0.25f
+/* K actor_behavior_take_cover.cpp and actor_behavior_cover_triggers.cpp */
+#define AI_ACTORS_HALO2_COVER_EXPOSURE_GRACE_SECONDS 0.5f
+#define AI_ACTORS_HALO2_COVER_LINE_MINIMUM_SECONDS 1.0f
+#define AI_ACTORS_HALO2_COVER_LINE_DELAY_SPAN 2.0f
+#define AI_ACTORS_HALO2_COVER_LINE_MAXIMUM_SECONDS 3.0f
+#define AI_ACTORS_HALO2_COVER_FIRE_AFTER_SIGHTING_SECONDS 1.0f
+#define AI_ACTORS_HALO2_OUTMATCHED_ATTENTION_THRESHOLD 0.8f
 /* K actor_behavior_track_target.cpp, actor_behavior_target_search.cpp and
 actor_behavior.h */
 #define AI_ACTORS_HALO2_SEARCH_TRACE_DISTANCE 1.8f
@@ -327,30 +349,50 @@ static real ai_actors_halo2_random_between(real lower, real upper)
 	return lower + (upper - lower) * fraction;
 }
 
-/* K actor_get_character_tracking_settings (character_tag_accessors.cpp
-@retail 0x1e4db0): the entry the actor's style picks of the character's
-(or its nearest parent's) tracking block; an index past its end gives the
-first */
-static struct character_tracking_halo2 *ai_actors_halo2_tracking_settings(
-	long actor_index)
+/* the entry the actor's style picks of one of the character's (or its
+nearest parent's) style blocks; an index past its end gives the first (K
+actor_get_character_cover_settings, actor_get_character_tracking_settings,
+character_tag_accessors.cpp) */
+static void *ai_actors_halo2_style_settings(
+	long actor_index,
+	short character_block,
+	short style_block_index,
+	long size)
 {
 	struct actor_halo2 *actor = actor_halo2_get(actor_index);
 	struct ai_style_halo2 *style = ai_squads_halo2_actor_style(actor_index);
 	long block_offset = offsetof(struct character_definition_halo2, style_blocks) +
-		_character_halo2_style_tracking * sizeof(struct character_block_halo2);
+		character_block * sizeof(struct character_block_halo2);
 	short settings_index = 0;
 	void *result;
 
 	if (!actor)
 		return NULL;
 	if (style)
-		settings_index = style->block_indices[AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_TRACKING] ?
-			(short)(style->block_indices[AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_TRACKING] - 1) : style->default_index;
-	result = character_halo2_block(actor->character_index, block_offset, sizeof(struct character_tracking_halo2),
-		settings_index);
+		settings_index = style->block_indices[style_block_index] ?
+			(short)(style->block_indices[style_block_index] - 1) : style->default_index;
+	result = character_halo2_block(actor->character_index, block_offset, size, settings_index);
 	if (!result)
-		result = character_halo2_block(actor->character_index, block_offset, sizeof(struct character_tracking_halo2), 0);
-	return (struct character_tracking_halo2 *)result;
+		result = character_halo2_block(actor->character_index, block_offset, size, 0);
+	return result;
+}
+
+/* K actor_get_character_tracking_settings (character_tag_accessors.cpp
+@retail 0x1e4db0) */
+static struct character_tracking_halo2 *ai_actors_halo2_tracking_settings(
+	long actor_index)
+{
+	return (struct character_tracking_halo2 *)ai_actors_halo2_style_settings(actor_index, _character_halo2_style_tracking,
+		AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_TRACKING, sizeof(struct character_tracking_halo2));
+}
+
+/* K actor_get_character_cover_settings (character_tag_accessors.cpp
+@retail 0x1e4d10) */
+static struct character_cover_halo2 *ai_actors_halo2_cover_settings(
+	long actor_index)
+{
+	return (struct character_cover_halo2 *)ai_actors_halo2_style_settings(actor_index, _character_halo2_style_cover,
+		AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_COVER, sizeof(struct character_cover_halo2));
 }
 
 static struct character_perception_halo2 *ai_actors_halo2_perception(
@@ -1600,6 +1642,521 @@ static void ai_actors_halo2_target_search_choose(
 	ai_props_halo2_search_finish(actor->current_target_prop_ref_index, _prop_halo2_search_finish_silently, actor_index);
 }
 
+/* K actor_update_threat_and_friendly_fire (actor_threat_assessment.cpp
+@retail 0x267c50), its threat: the target's threat level felt through the
+globals tag's AI settings, and the pressure (smoothed_threat) that rises
+with a quarter second's half-life and falls with a second's. (Ours until
+they come: the recent damage, which reads zero until the actors' damage
+handling, and the friendly fire check after it) */
+static void ai_actors_halo2_update_threat(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct globals_halo2 *globals = globals_halo2_get();
+	struct ai_globals_definition_halo2 const *ai_globals = globals && globals->ai_globals.count > 0 ?
+		tag_block_halo2_element(&globals->ai_globals, 0, sizeof(struct ai_globals_definition_halo2)) : NULL;
+	short level = actor->threat_level;
+	short ticks_per_second = ai_actors_halo2_ticks_per_second();
+	real decay;
+
+	(void)actor_index;
+	actor->felt_threat = 0.0f;
+	if (ai_globals)
+	{
+		if (level >= _prop_halo2_threat_recent_hit)
+		{
+			real body_threshold = AI_ACTORS_HALO2_DEFAULT_HEAVY_DAMAGE, shield_threshold = AI_ACTORS_HALO2_DEFAULT_HEAVY_DAMAGE;
+			struct character_vitality_halo2 *settings = character_halo2_block(actor->character_index,
+				offsetof(struct character_definition_halo2, vitality_settings), sizeof(struct character_vitality_halo2), 0);
+
+			if (settings)
+			{
+				if (settings->heavy_body_damage_threshold > 0.0f)
+					body_threshold = settings->heavy_body_damage_threshold;
+				if (settings->heavy_shield_damage_threshold > 0.0f)
+					shield_threshold = settings->heavy_shield_damage_threshold;
+			}
+			if (actor->recent_body_damage > body_threshold)
+				actor->felt_threat = ai_globals->heavy_body_damage_threat;
+			else if (actor->recent_body_damage > 0.0f)
+				actor->felt_threat = ai_globals->light_body_damage_threat;
+			else if (actor->recent_shield_damage > shield_threshold)
+				actor->felt_threat = ai_globals->heavy_shield_damage_threat;
+			else
+				actor->felt_threat = ai_globals->recent_hit_threat;
+		}
+		else if (level >= _prop_halo2_threat_point_blank)
+			actor->felt_threat = ai_globals->point_blank_threat;
+		else if (level >= _prop_halo2_threat_aimed_fire)
+			actor->felt_threat = ai_globals->aimed_fire_threat;
+		else if (level >= _prop_halo2_threat_off_axis_fire)
+			actor->felt_threat = ai_globals->off_axis_fire_threat;
+		else if (level >= _prop_halo2_threat_facing)
+			actor->felt_threat = ai_globals->facing_enemy_threat;
+	}
+	if (actor->felt_threat > actor->smoothed_threat)
+		decay = expf(AI_ACTORS_HALO2_NEGATIVE_LOG_TWO /
+			(real)lrintf((real)ticks_per_second * AI_ACTORS_HALO2_THREAT_RISE_HALF_LIFE_SECONDS));
+	else
+		decay = expf(AI_ACTORS_HALO2_NEGATIVE_LOG_TWO / (real)lrintf((real)ticks_per_second));
+	actor->smoothed_threat += (actor->felt_threat - actor->smoothed_threat) * (1.0f - decay);
+}
+
+/* K ai_probability_per_tick (ai.cpp @retail 0x1c9ee0) */
+static real ai_actors_halo2_probability_per_tick(
+	real fraction)
+{
+	if (fraction < 0.0f)
+		fraction = 0.0f;
+	else if (fraction > 1.0f)
+		fraction = 1.0f;
+	return 1.0f - (real)pow(1.0f - fraction, main_halo2_game_time()->seconds_per_tick);
+}
+
+/* the cover group can start this decision (K BEHAVIOR_HANDLER_ENABLED,
+actor_behavior_choice.cpp: not refused this decision, its mask and the
+style) */
+static boolean ai_actors_halo2_cover_group_enabled(
+	struct actor_halo2 const *actor)
+{
+	return ai_actors_halo2_behavior_eligible(actor, _behavior_halo2_cover_group, AI_ACTORS_HALO2_COVER_GROUP_STATES);
+}
+
+/* K actor_behavior_cover_pressure_trigger (actor_behavior_cover_triggers.cpp
+@retail 0x1b7210): by chance, with enough pressure, the body and shields
+low enough, past the cooldown and no visible target too near; the chance
+a second runs from the low to the high between the two pressures */
+static short ai_actors_halo2_cover_pressure_trigger(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct character_cover_halo2 *character;
+	struct ai_prop_reference_halo2 *node;
+	long now = ai_actors_halo2_game_time();
+	long last;
+
+	if (actor->current_target_prop_ref_index == NONE || actor->is_pursuing_aggressively)
+		return _ai_actors_halo2_result_none;
+	character = ai_actors_halo2_cover_settings(actor_index);
+	if (!character)
+		return _ai_actors_halo2_result_none;
+	last = actor->times[AI_ACTORS_HALO2_COVER_PRESSURE_TIMER];
+	if (!((last == NONE || (real)(now - last) * main_halo2_game_time()->seconds_per_tick > character->cooldown_time) &&
+		actor->smoothed_threat >= character->minimum_pressure &&
+		character->health_limit >= actor->body_vitality &&
+		character->shield_limit >= actor->shield_vitality))
+		return _ai_actors_halo2_result_none;
+	node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+	if (node && character->minimum_visible_distance > node->distance &&
+		node->visual_detection_level >= _prop_halo2_detection_faint)
+		return _ai_actors_halo2_result_none;
+	if (ai_actors_halo2_cover_group_enabled(actor))
+	{
+		real pressure_fraction;
+
+		if (actor->smoothed_threat > character->upper_pressure_limit)
+			pressure_fraction = 1.0f;
+		else
+		{
+			real range = character->upper_pressure_limit - character->minimum_pressure;
+
+			pressure_fraction = 0.0f;
+			if (!(0.0f >= range))
+				pressure_fraction = (actor->smoothed_threat - character->minimum_pressure) / range;
+		}
+		if (ai_actors_halo2_probability_per_tick(character->low_pressure_chance +
+				(character->high_pressure_chance - character->low_pressure_chance) * pressure_fraction) >
+			ai_actors_halo2_random_between(0.0f, 1.0f))
+		{
+			actor->times[AI_ACTORS_HALO2_COVER_PRESSURE_TIMER] = now;
+			return _behavior_halo2_cover_group;
+		}
+	}
+	return _ai_actors_halo2_result_none;
+}
+
+/* K actor_behavior_cover_outmatched_trigger (@retail 0x1b6ef0): a stronger
+target paying attention. (Its attention and strength come with K
+actor_assess_combat_situation's prop_update_enemy_attention and
+prop_update_strength_advantage; until then they read zero) */
+static short ai_actors_halo2_cover_outmatched_trigger(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct ai_prop_view_halo2 *view;
+	struct character_cover_halo2 *character;
+
+	if (actor->current_target_prop_ref_index == NONE || actor->is_pursuing_aggressively)
+		return _ai_actors_halo2_result_none;
+	view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	if (!view || !(view->enemy_attention >= AI_ACTORS_HALO2_OUTMATCHED_ATTENTION_THRESHOLD))
+		return _ai_actors_halo2_result_none;
+	character = ai_actors_halo2_cover_settings(actor_index);
+	if (character && character->enemy_strength_advantage > 0.0f &&
+		view->strength_advantage >= character->enemy_strength_advantage)
+		return _behavior_halo2_cover_group;
+	return _ai_actors_halo2_result_none;
+}
+
+/* K actor_behavior_cover_unreachable_trigger (@retail 0x1b6f80): a target
+marked unreachable (K prop_is_marked_unreachable @retail 0x25d9b0) and
+pressure at the character's limit */
+static short ai_actors_halo2_cover_unreachable_trigger(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct character_cover_halo2 *character;
+	struct ai_prop_view_halo2 *view;
+
+	if (actor->current_target_prop_ref_index == NONE)
+		return _ai_actors_halo2_result_none;
+	character = ai_actors_halo2_cover_settings(actor_index);
+	view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	if (character && view && view->unreachable_time != NONE &&
+		actor->smoothed_threat >= character->unreachable_pressure_limit)
+		return _behavior_halo2_cover_group;
+	return _ai_actors_halo2_result_none;
+}
+
+/* K actor_behavior_cover_proximity_trigger (@retail 0x1b70f0): a target
+perceived or just lost inside the character's proximity distance */
+static short ai_actors_halo2_cover_proximity_trigger(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct character_cover_halo2 *character;
+	struct ai_prop_reference_halo2 *node;
+
+	if (actor->current_target_prop_ref_index == NONE || actor->is_close_approach_enabled || actor->is_pursuing_aggressively)
+		return _ai_actors_halo2_result_none;
+	character = ai_actors_halo2_cover_settings(actor_index);
+	node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+	if (character && node && node->state >= _prop_halo2_perceived && node->state <= _prop_halo2_just_lost &&
+		character->proximity_distance > node->distance)
+		return _behavior_halo2_cover_group;
+	return _ai_actors_halo2_result_none;
+}
+
+/* K actor_behavior_cover_group_start (@retail 0x1b7650): out of the
+search, alert, the four remembered positions cleared */
+static boolean ai_actors_halo2_cover_group_start(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_cover_group_state_halo2 *state)
+{
+	if (actor->is_pursuing_aggressively)
+		return FALSE;
+	actor->searching_flag = FALSE;
+	actor->activity_mode = _actor_halo2_activity_alert;
+	state->has_entered_cover_group = TRUE;
+	ai_firing_positions_halo2_clear_history(actor_index);
+	return TRUE;
+}
+
+/* K actor_behavior_cover_group_evaluate (@retail 0x1b75b0): on while the
+target is an enemy; once ready to regroup, the regroup if it can run,
+else the group ends. (The regroup, K actor_behavior_cover_regroup, comes
+with the joint behaviors: ours, it never can) */
+static short ai_actors_halo2_cover_group_evaluate(
+	struct actor_halo2 const *actor,
+	struct actor_cover_group_state_halo2 const *state)
+{
+	struct ai_prop_reference_halo2 *node;
+
+	if (actor->current_target_prop_ref_index == NONE || actor->is_pursuing_aggressively)
+		return _ai_actors_halo2_result_none;
+	if (state->is_ready_to_regroup)
+		return _ai_actors_halo2_result_none;
+	node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+	return node && node->type == _prop_halo2_enemy ? _ai_actors_halo2_result_continue : _ai_actors_halo2_result_none;
+}
+
+/* K actor_behavior_cover_priority (actor_behavior_take_cover.cpp @retail
+0x1ac3f0) */
+static short ai_actors_halo2_take_cover_priority(
+	struct actor_halo2 const *actor)
+{
+	return actor->current_target_prop_ref_index != NONE && !actor->is_swarm ? _ai_actors_halo2_priority_high :
+		_ai_actors_halo2_priority_none;
+}
+
+/* K actor_behavior_cover_start (@retail 0x1ac430): a fresh start draws the
+time in cover (a negative draw: no end) and the call on the way */
+static boolean ai_actors_halo2_take_cover_start(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_cover_state_halo2 *state)
+{
+	struct character_cover_halo2 *thresholds = ai_actors_halo2_cover_settings(actor_index);
+	short ticks_per_second = ai_actors_halo2_ticks_per_second();
+
+	(void)actor;
+	if (!state->is_initialized)
+	{
+		real delay = thresholds ? ai_actors_halo2_random_between(thresholds->minimum_seconds, thresholds->maximum_seconds) : 0.0f;
+		real random = ai_actors_halo2_random_between(0.0f, 1.0f);
+		real line_delay = AI_ACTORS_HALO2_COVER_LINE_MINIMUM_SECONDS + AI_ACTORS_HALO2_COVER_LINE_DELAY_SPAN * random;
+
+		state->needs_position = TRUE;
+		state->is_ready_to_leave = FALSE;
+		state->is_in_cover = FALSE;
+		state->has_pose = FALSE;
+		state->was_pose_accepted = FALSE;
+		state->is_initialized = TRUE;
+		state->exposure_grace_ticks = 0;
+		state->has_requested_reload = FALSE;
+		state->dialogue_delay_ticks = (short)lrintf((real)ticks_per_second * line_delay);
+		state->has_facing = FALSE;
+		ai_movement_halo2_reset_goal(actor_index);
+		if (0.0f > delay)
+			state->waits_indefinitely = TRUE;
+		else
+		{
+			state->remaining_ticks = (short)lrintf((real)ticks_per_second * delay);
+			state->waits_indefinitely = FALSE;
+		}
+	}
+	state->should_keep_pose = FALSE;
+	ai_halo2_statistics()->takes_cover_started++;
+	return TRUE;
+}
+
+/* K actor_behavior_cover_evaluate (@retail 0x1ac570): on until ready to
+leave; then taking cover is refused for this decision and, in cover with
+a pose, a peek is offered. (The peek comes with the units' poses: ours,
+there is no pose) */
+static short ai_actors_halo2_take_cover_evaluate(
+	struct actor_cover_state_halo2 *state)
+{
+	if (!state->is_ready_to_leave)
+		return _ai_actors_halo2_result_continue;
+	state->should_keep_pose = FALSE;
+	return _ai_actors_halo2_result_none;
+}
+
+/* K actor_cover_is_exposed (@retail 0x1acd30). (The perch pose comes with
+the units' poses) */
+static boolean ai_actors_halo2_cover_is_exposed(
+	struct actor_halo2 const *actor,
+	struct ai_prop_reference_halo2 const *node)
+{
+	if (actor->threat_level >= _prop_halo2_threat_recent_hit)
+		return TRUE;
+	return node->visual_detection_level >= _prop_halo2_detection_faint;
+}
+
+/* K actor_behavior_cover_tick (@retail 0x1acfd0): in cover the actor is
+ready to leave once the time is out and its shields are back (or when it
+pursues aggressively); an unreachable target or no end keeps it there; no
+target, and it is ready. (The calls come with the dialogue) */
+static void ai_actors_halo2_take_cover_tick(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_cover_state_halo2 *state)
+{
+	struct character_cover_halo2 *thresholds = ai_actors_halo2_cover_settings(actor_index);
+
+	if (actor->current_target_prop_ref_index == NONE)
+	{
+		state->is_ready_to_leave = TRUE;
+		return;
+	}
+	if (state->exposure_grace_ticks > 0)
+		state->exposure_grace_ticks--;
+	if (state->is_in_cover)
+	{
+		real line_delay = ai_actors_halo2_random_between(AI_ACTORS_HALO2_COVER_LINE_MINIMUM_SECONDS,
+			AI_ACTORS_HALO2_COVER_LINE_MAXIMUM_SECONDS);
+		boolean was_ready = state->is_ready_to_leave;
+
+		if (state->waits_indefinitely)
+			state->is_ready_to_leave = FALSE;
+		else
+		{
+			struct ai_prop_view_halo2 *view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+			short remaining = --state->remaining_ticks;
+
+			if (view && view->unreachable_time != NONE)
+				state->is_ready_to_leave = FALSE;
+			else
+				state->is_ready_to_leave = actor->is_pursuing_aggressively ||
+					(thresholds && actor->shield_vitality >= thresholds->exit_shield_threshold && remaining <= 0);
+		}
+		if (state->is_ready_to_leave && !was_ready)
+			ai_halo2_statistics()->cover_left++;
+		state->dialogue_delay_ticks = (short)lrintf((real)ai_actors_halo2_ticks_per_second() * line_delay);
+	}
+	else if (state->dialogue_delay_ticks > 0)
+		--state->dialogue_delay_ticks;
+}
+
+/* K actor_behavior_cover_move (@retail 0x1acda0): a new position when the
+claim is gone or the cover is exposed after the grace; on arrival in
+cover, the reload asked once; the search waits for the actor's turn to plan,
+and on the way the claim is checked again (K firing_position_is_suitable).
+(The recent attackers' flags and the calls come with the damage handling
+and the dialogue) */
+static boolean ai_actors_halo2_take_cover_move(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_cover_state_halo2 *state)
+{
+	struct ai_prop_reference_halo2 *node = NULL;
+	struct ai_reference_halo2 none;
+
+	if (actor->is_swarm || state->is_ready_to_leave)
+		return FALSE;
+	memset(&none, 0xFF, sizeof(none));
+	if (actor->current_target_prop_ref_index != NONE)
+		node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+	if (!memcmp(&actor->claimed_firing_position, &none, sizeof(none)) ||
+		(state->is_in_cover && node && state->exposure_grace_ticks == 0 && ai_actors_halo2_cover_is_exposed(actor, node)))
+	{
+		if (state->is_in_cover)
+			ai_halo2_statistics()->cover_exposed++;
+		state->needs_position = TRUE;
+		state->is_in_cover = FALSE;
+	}
+	if (!state->needs_position)
+	{
+		boolean has_arrived = actor->route_status == _actor_halo2_route_arrived;
+
+		if (has_arrived)
+		{
+			if (!state->is_in_cover && (!state->has_pose || state->was_pose_accepted))
+			{
+				/* (the reload, K unit_request_by_type _unit_request_reload_0,
+				comes with the units' requests) */
+				if (!state->has_requested_reload)
+					state->has_requested_reload = TRUE;
+				state->is_in_cover = TRUE;
+				ai_halo2_statistics()->cover_reached++;
+			}
+		}
+		else
+			state->is_in_cover = FALSE;
+	}
+	if (actor->can_update_path)
+	{
+		if (state->needs_position)
+			return ai_firing_positions_halo2_find_cover(actor_index, state);
+		if (ai_movement_halo2_is_following_path(actor_index) &&
+			memcmp(&actor->claimed_firing_position, &none, sizeof(none)) &&
+			!ai_firing_positions_halo2_claimed_cover_is_suitable(actor_index))
+			state->needs_position = TRUE;
+	}
+	return TRUE;
+}
+
+/* K actor_behavior_cover_face_and_take (@retail 0x1ad130): on arrival the
+pose, or without one a crouch at rest; the aim at the target, firing when
+it is seen or was within a second, else at its last position or along the
+cover's facing */
+static void ai_actors_halo2_take_cover_control(
+	struct actor_halo2 *actor,
+	struct actor_cover_state_halo2 const *state)
+{
+	long now = ai_actors_halo2_game_time();
+
+	if (actor->route_status == _actor_halo2_route_arrived && !state->has_pose)
+		actor->should_crouch_at_rest = TRUE;
+	if (actor->current_target_prop_ref_index != NONE)
+	{
+		struct ai_prop_reference_halo2 *node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+		struct ai_prop_view_halo2 *view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+
+		actor->wants_weapon_raised = TRUE;
+		if (view && node)
+		{
+			if (actor->route_status == _actor_halo2_route_arrived && state->has_facing && state->has_pose)
+			{
+				actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+				actor->aiming_direction_type = _actor_halo2_direction_vector;
+				memcpy(&actor->aiming_target, &state->facing, sizeof(state->facing));
+				actor->requests_precise_facing = TRUE;
+			}
+			else if (node->visual_detection_level >= _prop_halo2_detection_faint ||
+				AI_ACTORS_HALO2_COVER_FIRE_AFTER_SIGHTING_SECONDS >
+					(real)(now - view->last_seen_time) * main_halo2_game_time()->seconds_per_tick)
+			{
+				actor->wants_to_fire = TRUE;
+				actor->aiming_mode = _ai_actors_halo2_aim_to_fire;
+				actor->aiming_direction_type = _actor_halo2_direction_target;
+			}
+			else if (!view->is_last_position_checked && view->last_position_visibility <= _ai_actors_halo2_perception_full)
+			{
+				actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+				actor->aiming_direction_type = _actor_halo2_direction_target;
+			}
+			else if (actor->route_status == _actor_halo2_route_arrived && state->has_facing)
+			{
+				actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+				actor->aiming_direction_type = _actor_halo2_direction_vector;
+				memcpy(&actor->aiming_target, &state->facing, sizeof(state->facing));
+			}
+			else
+			{
+				actor->aiming_mode = _ai_actors_halo2_aim_requested;
+				actor->aiming_direction_type = _actor_halo2_direction_target;
+			}
+		}
+		else
+		{
+			actor->aiming_mode = _ai_actors_halo2_aim_requested;
+			actor->aiming_direction_type = _actor_halo2_direction_target;
+		}
+	}
+}
+
+/* K actor_behavior_cover_stop (@retail 0x1ad400): the cooldown from now.
+(The pose's exit and the dynamic firing points come with them) */
+static void ai_actors_halo2_take_cover_stop(
+	struct actor_halo2 *actor)
+{
+	actor->times[AI_ACTORS_HALO2_COVER_PRESSURE_TIMER] = ai_actors_halo2_game_time();
+}
+
+/* K actor_behavior_cover_group_choose (@retail 0x1b76d0) through K
+actor_behavior_choose_prioritized over the children this engine has of
+g_actor_behavior_cover_group_child_table: taking cover (the melee, the
+crouch and evasion triggers and the vehicle children come with their
+behaviors). With no child the group is ready to regroup and rests */
+static void ai_actors_halo2_cover_group_choose(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct actor_cover_group_state_halo2 *group = (struct actor_cover_group_state_halo2 *)actor->slots[1].local_variables;
+	short result = _ai_actors_halo2_result_none;
+
+	if (actor->is_pursuing_aggressively)
+		return;
+	if (actor->slots[2].type == _behavior_halo2_take_cover)
+	{
+		struct actor_cover_state_halo2 *state = (struct actor_cover_state_halo2 *)actor->slots[2].local_variables;
+
+		result = ai_actors_halo2_take_cover_evaluate(state);
+		if (result == _ai_actors_halo2_result_continue)
+			return;
+		/* refused for this decision: the group finds no child */
+		ai_actors_halo2_take_cover_stop(actor);
+	}
+	else if (actor->slots[2].type != _behavior_halo2_at_rest &&
+		ai_actors_halo2_behavior_eligible(actor, _behavior_halo2_take_cover, AI_ACTORS_HALO2_TAKE_COVER_STATES) &&
+		ai_actors_halo2_take_cover_priority(actor) > _ai_actors_halo2_priority_none)
+	{
+		ai_actors_halo2_start_behavior(actor, 2, _behavior_halo2_take_cover);
+		actor->slots[1].child_index = _behavior_halo2_take_cover;
+		ai_actors_halo2_take_cover_start(actor_index, actor, (struct actor_cover_state_halo2 *)actor->slots[2].local_variables);
+		return;
+	}
+	if (actor->slots[2].type != _behavior_halo2_at_rest)
+	{
+		group->is_ready_to_regroup = TRUE;
+		ai_actors_halo2_start_behavior(actor, 2, _behavior_halo2_at_rest);
+		actor->slots[1].child_index = _behavior_halo2_at_rest;
+	}
+}
+
 /* the combat child at level 2 started (K actor_behavior_start_at_level and
 the child's start); a search replaced is stopped (K's stop) */
 static void ai_actors_halo2_start_combat_child(
@@ -1655,6 +2212,81 @@ static short ai_actors_halo2_combat_child_priority(
 	}
 }
 
+/* a combat trigger's answer (K actor_behavior_get_child_priority,
+actor_behavior_choice.cpp: a trigger that fits the actor's state and
+style names the behavior it would start, at high priority, if that
+behavior can start): NONE for the children that aren't triggers. The
+cover triggers' masks are K's: pressure alert 5 to 9 on foot, outmatched
+and proximity any alert on foot, unreachable every state */
+static short ai_actors_halo2_combat_trigger(
+	long actor_index,
+	struct actor_halo2 *actor,
+	short type,
+	short *out_type)
+{
+	unsigned long mask;
+	short result;
+
+	switch (type)
+	{
+	case _behavior_halo2_cover_pressure:
+		mask = AI_ACTORS_HALO2_COVER_PRESSURE_STATES;
+		break;
+	case _behavior_halo2_cover_outmatched:
+	case _behavior_halo2_cover_proximity:
+		mask = AI_ACTORS_HALO2_ANY_ALERT_ON_FOOT_STATES;
+		break;
+	case _behavior_halo2_cover_unreachable:
+		mask = 0xFFFFFFFFUL;
+		break;
+	default:
+		return NONE;
+	}
+	if (!ai_actors_halo2_behavior_eligible(actor, type, mask))
+		return _ai_actors_halo2_priority_none;
+	switch (type)
+	{
+	case _behavior_halo2_cover_pressure:
+		result = ai_actors_halo2_cover_pressure_trigger(actor_index, actor);
+		break;
+	case _behavior_halo2_cover_outmatched:
+		result = ai_actors_halo2_cover_outmatched_trigger(actor_index, actor);
+		break;
+	case _behavior_halo2_cover_unreachable:
+		result = ai_actors_halo2_cover_unreachable_trigger(actor_index, actor);
+		break;
+	default:
+		result = ai_actors_halo2_cover_proximity_trigger(actor_index, actor);
+		break;
+	}
+	if (result == _behavior_halo2_cover_group && ai_actors_halo2_cover_group_enabled(actor))
+	{
+		*out_type = result;
+		return _ai_actors_halo2_priority_high;
+	}
+	return _ai_actors_halo2_priority_none;
+}
+
+/* the cover group started at level 1 in combat's place (K
+actor_behavior_get_insert_level: its parent is the root), the search
+replaced stopped */
+static void ai_actors_halo2_start_cover_group(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	/* K's start refuses an actor in aggressive pursuit before anything
+	stops */
+	if (actor->is_pursuing_aggressively)
+		return;
+	if (actor->slots[2].type == _behavior_halo2_target_search)
+		ai_actors_halo2_target_search_stop(actor);
+	ai_actors_halo2_start_behavior(actor, 1, _behavior_halo2_cover_group);
+	actor->slots[0].child_index = _behavior_halo2_cover_group;
+	ai_actors_halo2_cover_group_start(actor_index, actor, (struct actor_cover_group_state_halo2 *)actor->slots[1].local_variables);
+	ai_halo2_statistics()->cover_groups_started++;
+	ai_actors_halo2_cover_group_choose(actor_index, actor);
+}
+
 /* K actor_behavior_combat_choose (actor_behavior_combat.cpp @retail
 0x1aec30) through K actor_behavior_choose_prioritized (actor_behavior_choice.cpp
 @retail 0x1a79e0) and actor_behavior_choose_best_child, over the children
@@ -1669,10 +2301,12 @@ static void ai_actors_halo2_combat_choose(
 	long actor_index,
 	struct actor_halo2 *actor)
 {
-	static short const children[] = { _behavior_halo2_ranged_attack, _behavior_halo2_target_search,
-		_behavior_halo2_hold_position };
+	static short const children[] = { _behavior_halo2_cover_pressure, _behavior_halo2_cover_outmatched,
+		_behavior_halo2_cover_unreachable, _behavior_halo2_cover_proximity, _behavior_halo2_ranged_attack,
+		_behavior_halo2_target_search, _behavior_halo2_hold_position };
 	short running = actor->slots[2].type;
 	short running_index = NONE, i, last, best_index = NONE, best_score = _ai_actors_halo2_priority_none;
+	short best_type = NONE;
 	short result = _ai_actors_halo2_result_none;
 	struct actor_hold_position_state_halo2 prepared;
 	boolean has_prepared = FALSE;
@@ -1701,12 +2335,16 @@ static void ai_actors_halo2_combat_choose(
 	last = result == _ai_actors_halo2_result_continue && running_index != NONE ? running_index : (short)NUMBEROF(children);
 	for (i = 0; i < last; i++)
 	{
-		short score = ai_actors_halo2_combat_child_priority(actor, children[i]);
+		short type = children[i];
+		short score = ai_actors_halo2_combat_trigger(actor_index, actor, children[i], &type);
 
+		if (score == NONE)
+			score = ai_actors_halo2_combat_child_priority(actor, children[i]);
 		if (score > best_score)
 		{
 			best_score = score;
 			best_index = i;
+			best_type = type;
 			if (score > _ai_actors_halo2_priority_minimum)
 				break;
 		}
@@ -1716,12 +2354,21 @@ static void ai_actors_halo2_combat_choose(
 	{
 		if (result == _ai_actors_halo2_result_none && running != NONE && running != _behavior_halo2_at_rest)
 			ai_halo2_statistics()->combat_children_ended++;
-		ai_actors_halo2_start_combat_child(actor_index, actor, children[best_index], NULL);
+		if (best_type == _behavior_halo2_cover_group)
+		{
+			ai_halo2_statistics()->cover_triggers[best_index]++;
+			ai_actors_halo2_start_cover_group(actor_index, actor);
+		}
+		else
+			ai_actors_halo2_start_combat_child(actor_index, actor, children[best_index], NULL);
 	}
 }
 
-/* K behavior_run_decision_step at the root (actor_behavior_choose_prioritized):
-combat over the default; in combat its children (K actor_behavior_combat_choose) */
+/* K behavior_run_decision_step at the root (actor_behavior_choose_prioritized
+over g_actor_behavior_root_child_table): the cover group while it runs (a
+combat trigger starts it; its priority is zero), then combat over the
+default; in combat its children (K actor_behavior_combat_choose), in the
+cover group its (K actor_behavior_cover_group_choose) */
 static void ai_actors_halo2_decide(
 	long actor_index,
 	struct actor_halo2 *actor)
@@ -1732,6 +2379,24 @@ static void ai_actors_halo2_decide(
 	ai_halo2_statistics()->decisions++;
 	if (actor->slots[0].type != _behavior_halo2_top)
 		ai_actors_halo2_start_behavior(actor, 0, _behavior_halo2_top);
+	if (actor->slots[1].type == _behavior_halo2_cover_group)
+	{
+		if (ai_actors_halo2_cover_group_evaluate(actor,
+				(struct actor_cover_group_state_halo2 const *)actor->slots[1].local_variables) ==
+			_ai_actors_halo2_result_continue)
+		{
+			ai_actors_halo2_cover_group_choose(actor_index, actor);
+			if (actor->slots[2].type == _behavior_halo2_take_cover &&
+				!ai_actors_halo2_take_cover_move(actor_index, actor,
+					(struct actor_cover_state_halo2 *)actor->slots[2].local_variables))
+				ai_halo2_statistics()->cover_moves_refused++;
+			return;
+		}
+		if (actor->slots[2].type == _behavior_halo2_take_cover)
+			ai_actors_halo2_take_cover_stop(actor);
+		/* the group over, the root chooses again */
+		actor->slots[1].type = NONE;
+	}
 	if (actor->slots[1].type != wanted)
 	{
 		if (actor->slots[2].type == _behavior_halo2_target_search)
@@ -1911,6 +2576,7 @@ static void ai_actors_halo2_run_behavior_tick(
 		ai_actors_halo2_refresh_sight(actor_index, check_interval_ticks);
 	ai_props_halo2_refresh_memory(actor_index, &actor->head_position);
 	ai_actors_halo2_choose_target(actor);
+	ai_actors_halo2_update_threat(actor_index, actor);
 	ai_movement_halo2_schedule_periodic_updates(actor_index);
 	/* K clears from the aiming mode to the goal each tick */
 	memset(&actor->aiming_mode, 0, offsetof(struct actor_halo2, goal_type) - offsetof(struct actor_halo2, aiming_mode));
@@ -1938,6 +2604,14 @@ static void ai_actors_halo2_run_behavior_tick(
 	case _behavior_halo2_hold_position:
 		ai_actors_halo2_hold_position_control(actor);
 		break;
+	case _behavior_halo2_take_cover:
+	{
+		struct actor_cover_state_halo2 *state = (struct actor_cover_state_halo2 *)actor->slots[2].local_variables;
+
+		ai_actors_halo2_take_cover_tick(actor_index, actor, state);
+		ai_actors_halo2_take_cover_control(actor, state);
+		break;
+	}
 	case _behavior_halo2_target_search:
 		if (actor->slots[3].type == _behavior_halo2_track_target)
 			ai_actors_halo2_track_target_control(actor_index, actor,
