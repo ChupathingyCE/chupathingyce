@@ -1169,6 +1169,231 @@ static void main_halo2_player_positions(
 	}
 }
 
+/* (ours, debug) frames drawn while the game ticks:
+HALO_H2_ENGINE_FRAME_TICKS=<tick>[:<name>],... draws a frame after each of
+the game's ticks from HALO_H2_ENGINE_FRAME_TICKS_FROM (default 50 before the
+first listed tick, so the device's shader compiles are done by the first
+shot) to the last listed one, through render_halo2_frame as the windowed
+game does, and saves the frame after each listed tick as <name> (default
+native-tick<tick>) in debug.screenshot_directory. The camera is
+HALO_H2_ENGINE_CAMERA's (else the default); HALO_H2_ENGINE_CAMERA_LOOK_AT=
+<player index> turns it each frame toward that player's unit (a lab aid, not
+Kirk's: his director comes later). The frames only read the game: the
+ticks, their traces and the state's hashes are the same without them
+(HALO_H2_ENGINE_STATE_TRACE checks it) */
+#define MAIN_HALO2_FRAME_TICKS_LIMIT 32
+#define MAIN_HALO2_FRAME_TICKS_WARM_UP 50
+#define MAIN_HALO2_FRAME_TICKS_STILL_FRAMES 4
+struct main_halo2_frame_ticks
+{
+	boolean active;
+	boolean begun;
+	long count;
+	long ticks[MAIN_HALO2_FRAME_TICKS_LIMIT];
+	char names[MAIN_HALO2_FRAME_TICKS_LIMIT][64];
+	long first_tick;
+	long last_tick;
+	long look_at_player;
+	long frames;
+	struct rasterizer_halo2_camera camera;
+	struct render_halo2_frame_statistics statistics;
+};
+
+static struct main_halo2_frame_ticks main_halo2_frame_ticks;
+
+static void main_halo2_frame_ticks_open(
+	void)
+{
+	struct main_halo2_frame_ticks *frames = &main_halo2_frame_ticks;
+	char const *list = getenv("HALO_H2_ENGINE_FRAME_TICKS");
+	char const *from = getenv("HALO_H2_ENGINE_FRAME_TICKS_FROM");
+	char const *look_at = getenv("HALO_H2_ENGINE_CAMERA_LOOK_AT");
+	char const *camera_file = getenv("HALO_H2_ENGINE_CAMERA");
+	long index;
+
+	memset(frames, 0, sizeof(*frames));
+	frames->look_at_player = look_at && *look_at ? strtol(look_at, NULL, 10) : NONE;
+	while (list && *list && frames->count < MAIN_HALO2_FRAME_TICKS_LIMIT)
+	{
+		char const *end = strchr(list, ',');
+		size_t length = end ? (size_t)(end - list) : strlen(list);
+		char const *colon = memchr(list, ':', length);
+		long tick = strtol(list, NULL, 10);
+
+		index = frames->count++;
+		frames->ticks[index] = tick;
+		if (colon && (size_t)(list + length - (colon + 1)) > 0)
+		{
+			size_t name_length = (size_t)(list + length - (colon + 1));
+
+			if (name_length > sizeof(frames->names[0]) - 1)
+				name_length = sizeof(frames->names[0]) - 1;
+			memcpy(frames->names[index], colon + 1, name_length);
+			frames->names[index][name_length] = 0;
+		}
+		else
+		{
+			snprintf(frames->names[index], sizeof(frames->names[index]), "native-tick%ld", tick);
+		}
+		if (index == 0 || tick < frames->first_tick)
+			frames->first_tick = tick;
+		if (index == 0 || tick > frames->last_tick)
+			frames->last_tick = tick;
+		list = end ? end + 1 : NULL;
+	}
+	if (frames->count == 0)
+		return;
+	frames->active = TRUE;
+	frames->first_tick = from && *from ? strtol(from, NULL, 10) : frames->first_tick - MAIN_HALO2_FRAME_TICKS_WARM_UP;
+	if (frames->first_tick < 0)
+		frames->first_tick = 0;
+	if (!camera_file || !*camera_file || !render_halo2_camera_load(camera_file, &frames->camera))
+	{
+		if (camera_file && *camera_file)
+			main_halo2_log("halo2 engine: the camera file %s can't be read: the default camera", camera_file);
+		render_halo2_camera_default(&frames->camera);
+	}
+	main_halo2_log("halo2 engine: frame ticks: %ld shots, a frame after each tick from %ld to %ld", frames->count,
+		frames->first_tick, frames->last_tick);
+}
+
+/* (ours) the camera turned toward the player's unit, a little above its
+origin (its chest) */
+static void main_halo2_frame_ticks_look_at(
+	struct rasterizer_halo2_camera *camera,
+	long player_number)
+{
+	long index;
+
+	for (index = players_halo2_next_index(NONE); index != NONE; index = players_halo2_next_index(index))
+	{
+		struct player_halo2 const *player = player_halo2_get(index);
+		struct object_halo2 const *object;
+		real direction[3], length, side[3], up[3];
+
+		if ((index & 0xFFFF) != player_number || !player || player->unit_index == NONE ||
+			!(object = object_halo2_get(player->unit_index)))
+		{
+			continue;
+		}
+		direction[0] = object->position.x - camera->position[0];
+		direction[1] = object->position.y - camera->position[1];
+		direction[2] = object->position.z + 0.5f - camera->position[2];
+		length = (real)sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+		if (length < 0.001f)
+			return;
+		direction[0] /= length;
+		direction[1] /= length;
+		direction[2] /= length;
+		/* up: world up made square to the forward */
+		side[0] = direction[1];
+		side[1] = -direction[0];
+		side[2] = 0.0f;
+		up[0] = side[1] * direction[2] - side[2] * direction[1];
+		up[1] = side[2] * direction[0] - side[0] * direction[2];
+		up[2] = side[0] * direction[1] - side[1] * direction[0];
+		length = (real)sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+		if (length < 0.001f)
+			return;
+		memcpy(camera->forward, direction, sizeof(direction));
+		camera->up[0] = up[0] / length;
+		camera->up[1] = up[1] / length;
+		camera->up[2] = up[2] / length;
+		return;
+	}
+}
+
+/* after the game's tick: that tick's frame, if it has one */
+static void main_halo2_frame_ticks_after_tick(
+	long tick)
+{
+	extern char halo_screenshot_name[64];
+	struct main_halo2_frame_ticks *frames = &main_halo2_frame_ticks;
+	long index;
+
+	if (!frames->active || tick < frames->first_tick || tick > frames->last_tick)
+		return;
+	if (!frames->begun)
+	{
+		if (!render_halo2_map_begin())
+		{
+			main_halo2_log("halo2 engine: nothing to draw with (render_halo2_map_begin: the device, or %ld bytes of the "
+				"map's memory left for the geometry cache)", physical_memory_halo2_available());
+			frames->active = FALSE;
+			return;
+		}
+		frames->begun = TRUE;
+	}
+	for (index = 0; index < frames->count; index++)
+	{
+		if (frames->ticks[index] == tick)
+		{
+			snprintf(halo_screenshot_name, 64, "%s", frames->names[index]);
+			break;
+		}
+	}
+	if (frames->look_at_player != NONE)
+		main_halo2_frame_ticks_look_at(&frames->camera, frames->look_at_player);
+	render_halo2_frame(&frames->camera, &frames->statistics);
+	frames->frames++;
+	if (index < frames->count)
+	{
+		main_halo2_log("halo2 engine: frame tick %ld (%s): camera at %.3f %.3f %.3f looking %.3f %.3f %.3f, %ld of %ld parts, "
+			"%ld of %ld objects drawn", tick, frames->names[index], frames->camera.position[0], frames->camera.position[1],
+			frames->camera.position[2], frames->camera.forward[0], frames->camera.forward[1], frames->camera.forward[2],
+			frames->statistics.parts_drawn, frames->statistics.parts, frames->statistics.objects_drawn,
+			frames->statistics.objects);
+	}
+}
+
+static void main_halo2_frame_ticks_close(
+	void)
+{
+	struct main_halo2_frame_ticks *frames = &main_halo2_frame_ticks;
+
+	if (frames->begun)
+	{
+		long still;
+
+		main_halo2_log("halo2 engine: frame ticks: drew %ld frames", frames->frames);
+		/* the device reads a shot back over the frames after it: a few more
+		(the game's time stands still in them) so the last one is saved */
+		for (still = 0; still < MAIN_HALO2_FRAME_TICKS_STILL_FRAMES; still++)
+			render_halo2_frame(&frames->camera, &frames->statistics);
+		render_halo2_map_end();
+	}
+	memset(frames, 0, sizeof(*frames));
+}
+
+/* (ours, debug) HALO_H2_ENGINE_STATE_TRACE=<host file>: a line a tick, the
+state hash the network's tests use and an FNV-1a of the game state's
+every allocated byte, to show that a change leaves the game alone. A
+drawn frame changes the second as Kirk's frame does on the Xbox: K
+render_map_begin's bloom fades, K object_nodes_complete_for_rendering's
+deferred nodes, and the cosmetic effects it feeds (the particle locations'
+last_visible_frame, so the local seed, the effect and particle arrays and
+a weapon's effect index); the machines' shared simulation, the first
+hash, never */
+FILE *platform_host_fopen(char const *path, char const *mode); /* port: a host path, not the Xbox's */
+static FILE *main_halo2_state_trace;
+
+static void main_halo2_state_trace_tick(
+	long tick)
+{
+	unsigned char const *bytes;
+	unsigned long hash = 2166136261UL;
+	long count, i;
+
+	if (!main_halo2_state_trace)
+		return;
+	bytes = (unsigned char const *)game_state_halo2_base();
+	count = bytes ? game_state_halo2_cpu_used() : 0;
+	for (i = 0; i < count; i++)
+		hash = ((hash ^ bytes[i]) * 16777619UL) & 0xFFFFFFFFUL;
+	fprintf(main_halo2_state_trace, "tick %ld game time %ld state %08lx game state %08lx (%ld bytes)\n", tick,
+		main_halo2_time->game_time, main_halo2_state_hash(), hash, count);
+}
+
 /* (ours) the native engine headless, from the program's start */
 boolean main_halo2_run_from_environment(
 	int *result)
@@ -1431,6 +1656,12 @@ boolean main_halo2_run_from_environment(
 	if (getenv("HALO_H2_ENGINE_VISIBILITY_CAMERAS"))
 		main_halo2_visibility_cameras(getenv("HALO_H2_ENGINE_VISIBILITY_CAMERAS"));
 	{
+		char const *state_trace = getenv("HALO_H2_ENGINE_STATE_TRACE");
+
+		main_halo2_state_trace = state_trace && *state_trace ? platform_host_fopen(state_trace, "w") : NULL;
+	}
+	main_halo2_frame_ticks_open();
+	{
 		char const *frames_text = getenv("HALO_H2_ENGINE_FRAMES");
 		/* (HALO_H2_ENGINE_TICKS_FIRST: that many of the ticks run before the
 		frames, so the players have spawned for the HUD) */
@@ -1540,6 +1771,10 @@ boolean main_halo2_run_from_environment(
 		/* K game_loop_frame_update follows a frame's ticks: run headless, a
 		frame of one tick's seconds (the effects' particle systems) */
 		effects_halo2_advance_frame(main_halo2_time->seconds_per_tick);
+		main_halo2_state_trace_tick(tick);
+		/* (HALO_H2_ENGINE_FRAME_TICKS: the frame after the tick, as the
+		windowed game draws one after its ticks) */
+		main_halo2_frame_ticks_after_tick(tick);
 		if (networked)
 		{
 			char positions[512];
@@ -1604,6 +1839,12 @@ boolean main_halo2_run_from_environment(
 	{
 		main_halo2_log("halo2 engine: sound: recorded %lu frames at %lu", audio_capture_frames(), audio_capture_rate());
 		audio_capture_stop();
+	}
+	main_halo2_frame_ticks_close();
+	if (main_halo2_state_trace)
+	{
+		fclose(main_halo2_state_trace);
+		main_halo2_state_trace = NULL;
 	}
 	if (networked)
 		network_halo2_stop();

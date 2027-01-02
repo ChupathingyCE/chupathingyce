@@ -131,6 +131,7 @@ enum render_mode_halo2
 	_render_mode_halo2_lightmap = 3,
 	_render_mode_halo2_light_transfer = 5,
 	_render_mode_halo2_water = 6,
+	_render_mode_halo2_last_before_lights = 7,
 	_render_mode_halo2_transparent = 15,
 	_render_mode_halo2_fog = 16,
 	NUMBER_OF_RENDER_MODES_HALO2 = 25

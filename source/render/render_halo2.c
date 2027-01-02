@@ -360,6 +360,22 @@ void render_halo2_frame(
 		/* (debug 2048: the sky alone) */
 		if (!(shaders_halo2_debug() & 2048))
 			structure_render_halo2_draw(view.position, &structure);
+		/* K render_view_passes: the last mode before the lights, the
+		self-illumination (HALO_H2_ENGINE_ILLUM_MODE=0 leaves it out, to
+		compare); no lights are drawn yet, so it follows the lightmap mode */
+		if (!(shaders_halo2_debug() & 2048) && render_halo2_stage_enabled("HALO_H2_ENGINE_ILLUM_MODE"))
+		{
+			struct structure_render_halo2_statistics illum;
+
+			memset(&illum, 0, sizeof(illum));
+			structure_render_halo2_draw_mode(view.position, _render_mode_halo2_last_before_lights, &illum);
+			statistics->illum_parts = illum.parts_drawn;
+			if (shaders_halo2_debug() & 16384)
+			{
+				platform_log("halo2 engine: last mode before the lights: %ld of %ld parts, %ld passes, %ld objects' parts",
+					illum.parts_drawn, illum.parts, illum.passes_found, illum.object_parts);
+			}
+		}
 		/* K render_view_passes: the sky after the lightmap stage's modes,
 		where the structure left the depth at its farthest */
 		if (render_halo2_globals.fog.is_sky_visible)
