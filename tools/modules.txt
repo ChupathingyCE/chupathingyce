@@ -1391,6 +1391,7 @@ source/physics/bsp3d.c                                              decomp      
 source/physics/collision_bsp.c                                      decomp            game            console-hot-unit
 source/physics/collision_bsp_definitions.c                          decomp            game
 source/physics/collision_bsp_halo2.c                                halo2/physics     game
+source/physics/collision_objects_halo2.c                            halo2/physics     game
 source/physics/collision_debug.c                                    decomp            game
 source/physics/collision_features.c                                 decomp            game
 source/physics/collision_model_definitions.c                        decomp            game
@@ -1498,6 +1499,7 @@ source/sound/sound_scenery_group.c                                  decomp      
 source/sound/sound_tags_halo2.c                                     halo2/sound       game
 source/sound/sound_wma_halo2.c                                      halo2/sound       game
 source/structures/cluster_partitions.c                              decomp            game            console-hot-unit
+source/structures/cluster_partition_insertion_halo2.c                 halo2/objects     game
 source/structures/cluster_partitions_halo2.c                        halo2/objects     game
 source/structures/detail_object_definitions.c                       decomp            game
 source/structures/leaf_map.c                                        decomp            game
@@ -1505,6 +1507,7 @@ source/structures/radiosity/intermediate_radiosity.c                decomp      
 source/structures/radiosity/radiosity.c                             decomp            game
 source/structures/radiosity/radiosity_io.c                          decomp            game
 source/structures/structure_bsp_definitions.c                       decomp            game
+source/structures/structure_cluster_portals_halo2.c                 halo2/objects     game
 source/structures/structure_detail_objects.c                        decomp            game
 source/structures/structure_lens_flares.c                           decomp            game
 source/structures/structure_render.c                                decomp            game            console-hot-unit

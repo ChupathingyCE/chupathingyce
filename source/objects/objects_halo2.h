@@ -127,6 +127,9 @@ enum
 	_object_halo2_always_active_bit = 1,
 	_object_halo2_in_clusters_bit = 8,
 	_object_halo2_outside_structure_bit = 18,
+	_object_halo2_collision_exclusion_bit = 20, /* K object_datum.h */
+	_object_halo2_all_clusters_bit = 21,
+	_object_halo2_has_lightmap_models_bit = 31, /* K object_creation.cpp */
 	_object_halo2_physics_active_bit = 6,
 	_object_halo2_collidable_bit = 9,
 	_object_halo2_mirrored_bit = 10,
@@ -232,6 +235,47 @@ struct object_halo2
 	struct object_halo2_block animation_state;
 };
 
+/* what each link from a cluster to an object stores: the type, the
+collision flags (K collision_object_flags; 0 in the noncolliding
+partition) and the world bounding sphere (K s_object_cluster_record) */
+struct object_halo2_cluster_record
+{
+	short type;
+	unsigned short flags;
+	real_point3d center;
+	real radius;
+};
+
+/* a walk over the objects of one cluster (K s_object_cluster_iterator) */
+struct object_halo2_cluster_iterator
+{
+	long next;
+};
+
+/* a walk over the clusters of an object's root (K s_object_link_iterator) */
+struct object_halo2_link_iterator
+{
+	struct cluster_partition_halo2 *owner;
+	long index;
+};
+
+/* K s_object_search_marks (object_search_marks.h): a mark per object slot
+(host memory in K too) */
+struct objects_halo2_search_marks
+{
+	boolean active;
+	unsigned char unknown_1[3];
+	long stamp;
+	long marks[OBJECTS_HALO2_CAPACITY];
+};
+
+enum
+{
+	/* K k_search_collidable_objects_flag, k_search_noncollidable_objects_flag */
+	OBJECTS_HALO2_SEARCH_COLLIDABLE_FLAG = 1,
+	OBJECTS_HALO2_SEARCH_NONCOLLIDABLE_FLAG = 2,
+};
+
 /* what creating an object is given (K s_object_placement_data): ours is
 host memory, never saved, so only the fields creation reads are kept */
 struct object_halo2_placement
@@ -285,6 +329,8 @@ struct objects_halo2_globals
 };
 
 extern struct objects_halo2_globals objects_halo2_globals;
+/* K g_object_search_marks */
+extern struct objects_halo2_search_marks objects_halo2_search_marks;
 
 /* ---------- prototypes/OBJECTS_HALO2.C */
 
@@ -323,13 +369,47 @@ long object_halo2_bsp3d_find_leaf(struct collision_bsp_halo2 const *bsp, real_po
 and cluster in the loaded section (NONE outside it, or with none loaded) */
 void object_halo2_location_for_point(real_point3d const *point, long *leaf_index, short *cluster_index);
 /* K object_add_to_clusters (object_attachment.cpp @retail 0xb8600): the
-object located and made active or not by the active clusters */
+object located by its bounding sphere's centre (else its origin), linked to
+the clusters the sphere reaches (every cluster with the all-clusters bit)
+in its partition, and made active or not by the active clusters */
 void object_halo2_add_to_clusters(long object_index);
+/* K object_build_cluster_record (object_transforms.cpp @retail 0xb88e0) */
+void object_halo2_build_cluster_record(long object_index, struct object_halo2_cluster_record *record);
+/* K object_refresh_cluster_record (@retail 0xb8b70): a collidable
+object's record in each of its clusters brought up to date */
+void object_halo2_refresh_cluster_record(long object_index);
+/* K object_update_bounding_sphere (object_attachment.cpp @retail 0xbdef0):
+the bounds and the light sphere; a move of the cluster sphere past 0.1 or
+any change of its radius renews the clusters. TRUE if that sphere changed */
+boolean object_halo2_update_bounding_sphere(long object_index);
+/* K cluster_first_collidable_object (@retail 0xb8940),
+cluster_next_collidable_object (@retail 0xb89b0) and
+cluster_first_noncollidable_object (@retail 0xb8a10): the objects of a
+cluster and the records kept for them there; NONE at the end */
+long object_halo2_cluster_first_collidable(long cluster_index, struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator);
+long object_halo2_cluster_next_collidable(struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator);
+long object_halo2_cluster_first_noncollidable(long cluster_index, struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator);
+long object_halo2_cluster_next_noncollidable(struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator);
+/* K object_cluster_walk_begin (object_cluster_walk.cpp @retail 0xb8a80)
+and object_cluster_walk_advance (object_transforms.cpp @retail 0xb8b20):
+the clusters of the object's root; NONE at the end */
+short object_halo2_cluster_walk_begin(long object_index, struct object_halo2_link_iterator *iterator);
+short object_halo2_cluster_walk_advance(struct object_halo2_link_iterator *iterator);
+/* K objects_search_by_radius (object_transforms.cpp @retail 0xbb050): the
+distinct objects of the partitions (OBJECTS_HALO2_SEARCH_*; 0: both) and
+types (0: all) whose bounds touch the sphere, in the clusters it reaches
+from location_cluster_index; the first past maximum_count ends it */
+short objects_halo2_search_by_radius(long partition_mask, unsigned long type_mask, short location_cluster_index,
+	real_point3d const *position, real radius, long *objects, short maximum_count);
 /* K object_make_active (@retail, object_attachment.cpp) and its reverse */
 void object_halo2_make_active(long object_index);
 void object_halo2_make_inactive(long object_index);
-/* K object_remove_from_clusters (object_attachment.cpp): out of the
-section's clusters and inactive */
+/* K object_remove_from_clusters (object_attachment.cpp @retail 0xb87b0):
+out of its partition's clusters (the callers make it inactive, as K's) */
 void object_halo2_remove_from_clusters(long object_index);
 /* K object_link_to_parent_node (@retail 0xb93b0) at the parent's root, and
 K object_detach_from_parent (@retail 0xb9a90): the child out of the world
@@ -370,6 +450,10 @@ boolean object_halo2_get_tint_color(long object_index, long tint_index, real_rgb
 /* K object_get_world_position (@retail 0xb9dd0): the object's position in
 the world, a child's through its parent's node */
 void object_halo2_world_position(long object_index, real_point3d *position);
+
+/* K object_get_root_location (object_queries.cpp @retail 0xba300): the
+cluster of the object's root */
+short object_halo2_root_cluster_index(long object_index);
 
 /* K objects_enter_structure_bsp (@retail 0xb6bb0) and the leaving */
 void objects_halo2_enter_structure_bsp(void);

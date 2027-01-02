@@ -695,6 +695,8 @@ static void ctf_halo2_return_objective_home(
 				damage.scale = 1.0f;
 				damage.origin = position;
 				damage.position = position;
+				/* K object_get_root_location (@retail 0xba300) */
+				damage.cluster_index = object_halo2_root_cluster_index(object_index);
 				damage.direction.i = 0.0f;
 				damage.direction.j = 0.0f;
 				damage.direction.k = 1.0f;

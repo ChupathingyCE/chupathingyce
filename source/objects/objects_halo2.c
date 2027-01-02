@@ -34,6 +34,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/items_halo2.h"
 #include "objects/object_functions_halo2.h"
 #include "devices/devices_halo2.h"
+#include "physics/collision_objects_halo2.h"
+#include "structures/cluster_partition_insertion_halo2.h"
+#include "structures/structure_cluster_portals_halo2.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -115,7 +118,13 @@ static short const objects_halo2_datum_sizes[OBJECT_HALO2_TYPE_COUNT] =
 	0x464, 0x428, 0x25C, 0x184, 0x170, 0x1AC, 0x13C, 0x1E0, 0x1D4, 0x1E4, 0x148, 0x130, 0x208
 };
 
+/* K k_cluster_move_threshold (object_attachment.cpp): how far the bounding
+sphere moves before the clusters are looked up anew */
+#define OBJECTS_HALO2_CLUSTER_MOVE_THRESHOLD 0.1f
+
 /* ---------- globals */
+
+struct objects_halo2_search_marks objects_halo2_search_marks;
 
 struct objects_halo2_globals objects_halo2_globals;
 
@@ -917,25 +926,34 @@ void object_halo2_make_inactive(
 		header->flags &= ~OBJECT_HALO2_HEADER_ACTIVE;
 }
 
-/* K object_add_to_clusters (@retail 0xb8600): the location (the bounding
-sphere's centre first in K; the object's position here until bounds come
-over), the header's cluster, the activity; a newly placed object gets its
-physics. (Its links in the cluster partition and its lights come with
-them) */
+/* K object_add_to_clusters (object_attachment.cpp @retail 0xb8600): the
+location (the bounding sphere's centre first, then the origin if the centre
+is outside the level), the header's cluster, the links in the partition
+(every cluster with the all-clusters bit, the partition taking the first
+256), the activity; a newly placed object gets its physics. (A supplied
+location, the attached lights and a client copy's deletion come with their
+systems: no caller here supplies one) */
 void object_halo2_add_to_clusters(
 	long object_index)
 {
 	struct object_halo2_header *header = object_halo2_header_get(object_index);
 	struct object_halo2 *object = object_halo2_get(object_index);
 	struct main_halo2_current_game *game = main_halo2_current_game();
+	struct object_halo2_cluster_record record;
+	struct cluster_partition_halo2 *partition;
+	unsigned long cluster_bits[STRUCTURE_HALO2_MAXIMUM_CLUSTERS / 32];
+	unsigned long *bits = NULL;
 	boolean unplaced;
+	boolean overflow;
 	long leaf_index;
 	short cluster_index;
 
 	if (!header || !object)
 		return;
 	unplaced = header->cluster_index == NONE;
-	object_halo2_location_for_point(&object->position, &leaf_index, &cluster_index);
+	object_halo2_location_for_point(&object->world_bounding_sphere_center, &leaf_index, &cluster_index);
+	if (cluster_index == NONE)
+		object_halo2_location_for_point(&object->position, &leaf_index, &cluster_index);
 	if (cluster_index != NONE)
 	{
 		object->leaf_index = leaf_index;
@@ -948,6 +966,20 @@ void object_halo2_add_to_clusters(
 	{
 		object->object_flags |= 1UL << _object_halo2_outside_structure_bit;
 	}
+	/* a full mask selects every cluster, a bit each, in whole words */
+	if ((object->object_flags >> _object_halo2_all_clusters_bit) & 1)
+	{
+		long word_count = (structure_halo2_cluster_count() + 31) >> 5;
+
+		memset(cluster_bits, 0xFF, word_count * sizeof(unsigned long));
+		bits = cluster_bits;
+	}
+	object_halo2_build_cluster_record(object_index, &record);
+	partition = ((object->object_flags >> _object_halo2_collidable_bit) & 1) ?
+		&objects_halo2_globals.colliding_partition : &objects_halo2_globals.noncolliding_partition;
+	cluster_partition_halo2_add(bits, partition, object_index, &object->cluster_partition_index,
+		&object->world_bounding_sphere_center, object->world_bounding_sphere_radius, object->cluster_index,
+		sizeof(record), &record, &overflow);
 	object->object_flags |= 1UL << _object_halo2_in_clusters_bit;
 	header->flags |= OBJECT_HALO2_HEADER_IN_CLUSTERS;
 	if (game && objects_halo2_in_clusters(object_index, game->active_clusters))
@@ -958,20 +990,326 @@ void object_halo2_add_to_clusters(
 		physlib_halo2_object_attach(object_index);
 }
 
-/* K object_remove_from_clusters (object_attachment.cpp): the object
-inactive and out of its clusters; the header keeps its cluster, so a root
-can become active again (the partitions' links come with them) */
+/* K object_remove_from_clusters (object_attachment.cpp @retail 0xb87b0):
+out of its partition's clusters; the header keeps its cluster, so a root
+can become active again. (The attached lights come with them) */
 void object_halo2_remove_from_clusters(
 	long object_index)
 {
 	struct object_halo2_header *header = object_halo2_header_get(object_index);
 	struct object_halo2 *object = object_halo2_get(object_index);
+	struct cluster_partition_halo2 *partition;
 
 	if (!header || !object)
 		return;
-	object_halo2_make_inactive(object_index);
+	partition = ((object->object_flags >> _object_halo2_collidable_bit) & 1) ?
+		&objects_halo2_globals.colliding_partition : &objects_halo2_globals.noncolliding_partition;
+	cluster_partition_halo2_remove(partition, object_index, &object->cluster_partition_index);
 	object->object_flags &= ~(1UL << _object_halo2_in_clusters_bit);
 	header->flags &= ~OBJECT_HALO2_HEADER_IN_CLUSTERS;
+}
+
+/* K object_build_cluster_record (object_transforms.cpp @retail 0xb88e0) */
+void object_halo2_build_cluster_record(
+	long object_index,
+	struct object_halo2_cluster_record *record)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	unsigned short flags = 0;
+
+	if ((object->object_flags >> _object_halo2_collidable_bit) & 1)
+		flags = collision_halo2_object_flags(object_index);
+	record->type = (short)(signed char)object->object_type;
+	record->flags = flags;
+	record->center = object->world_bounding_sphere_center;
+	record->radius = object->world_bounding_sphere_radius;
+}
+
+/* K object_refresh_cluster_record (object_transforms.cpp @retail 0xb8b70) */
+void object_halo2_refresh_cluster_record(
+	long object_index)
+{
+	struct object_halo2_header const *header = object_halo2_header_get(object_index);
+	struct object_halo2 const *object = object_halo2_get(object_index);
+
+	if (header && object && (header->flags & OBJECT_HALO2_HEADER_IN_CLUSTERS) &&
+		((object->object_flags >> _object_halo2_collidable_bit) & 1))
+	{
+		struct object_halo2_cluster_record record;
+
+		object_halo2_build_cluster_record(object_index, &record);
+		cluster_partition_halo2_update_payload(&objects_halo2_globals.colliding_partition, object->cluster_partition_index,
+			object_index, sizeof(record), &record);
+	}
+}
+
+/* K object_cluster_walk_next (object_transforms.cpp): the link's object
+and its record, the walk moved on; NONE at the end, the record untouched */
+static long object_halo2_cluster_walk_next(
+	struct data_halo2_array *pool,
+	struct object_halo2_cluster_iterator *iterator,
+	struct object_halo2_cluster_record const **record)
+{
+	struct cluster_partition_halo2_reference *link;
+
+	if (iterator->next == NONE)
+		return NONE;
+	link = cluster_partition_halo2_datum(pool, iterator->next);
+	*record = (struct object_halo2_cluster_record const *)(link + 1);
+	iterator->next = link->next_reference_index;
+	return link->data_index;
+}
+
+/* K cluster_first_collidable_object (@retail 0xb8940) */
+long object_halo2_cluster_first_collidable(
+	long cluster_index,
+	struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator)
+{
+	iterator->next = objects_halo2_globals.colliding_partition.cluster_first_data_references[(short)cluster_index];
+	return object_halo2_cluster_walk_next(objects_halo2_globals.colliding_partition.data_references, iterator, record);
+}
+
+/* K cluster_next_collidable_object (@retail 0xb89b0) */
+long object_halo2_cluster_next_collidable(
+	struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator)
+{
+	return object_halo2_cluster_walk_next(objects_halo2_globals.colliding_partition.data_references, iterator, record);
+}
+
+/* K cluster_first_noncollidable_object (@retail 0xb8a10) */
+long object_halo2_cluster_first_noncollidable(
+	long cluster_index,
+	struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator)
+{
+	iterator->next = objects_halo2_globals.noncolliding_partition.cluster_first_data_references[(short)cluster_index];
+	return object_halo2_cluster_walk_next(objects_halo2_globals.noncolliding_partition.data_references, iterator, record);
+}
+
+/* K object_cluster_walk_next over the noncolliding partition (K
+objects_search_by_radius inlines it) */
+long object_halo2_cluster_next_noncollidable(
+	struct object_halo2_cluster_record const **record,
+	struct object_halo2_cluster_iterator *iterator)
+{
+	return object_halo2_cluster_walk_next(objects_halo2_globals.noncolliding_partition.data_references, iterator, record);
+}
+
+/* K object_cluster_walk_begin (object_cluster_walk.cpp @retail 0xb8a80):
+only the root is in clusters, in one of the two partitions */
+short object_halo2_cluster_walk_begin(
+	long object_index,
+	struct object_halo2_link_iterator *iterator)
+{
+	long root_index = NONE;
+	struct object_halo2 const *object;
+
+	while (object_index != NONE)
+	{
+		root_index = object_index;
+		object_index = object_halo2_get(object_index)->parent_index;
+	}
+	object = object_halo2_get(root_index);
+	iterator->owner = ((object->object_flags >> _object_halo2_collidable_bit) & 1) ?
+		&objects_halo2_globals.colliding_partition : &objects_halo2_globals.noncolliding_partition;
+	iterator->index = object->cluster_partition_index;
+	return object_halo2_cluster_walk_advance(iterator);
+}
+
+/* K object_cluster_walk_advance (object_transforms.cpp @retail 0xb8b20) */
+short object_halo2_cluster_walk_advance(
+	struct object_halo2_link_iterator *iterator)
+{
+	struct cluster_partition_halo2_reference *entry;
+
+	if (iterator->index == NONE)
+		return NONE;
+	entry = cluster_partition_halo2_datum(iterator->owner->cluster_references, iterator->index);
+	iterator->index = entry->next_reference_index;
+	return (short)entry->data_index;
+}
+
+/* K objects_search_by_radius (object_transforms.cpp @retail 0xbb050). The
+search stamp keeps an object from being tested twice; an object's centre
+can lie outside the search sphere */
+short objects_halo2_search_by_radius(
+	long partition_mask,
+	unsigned long type_mask,
+	short location_cluster_index,
+	real_point3d const *position,
+	real radius,
+	long *objects,
+	short maximum_count)
+{
+	short clusters[STRUCTURE_HALO2_MAXIMUM_CLUSTERS];
+	short cluster_count = 0;
+	short count = 0;
+	short i;
+
+	if (!type_mask)
+		type_mask = 0xFFFFFFFFUL;
+	if (!partition_mask)
+		partition_mask = NONE;
+	if (location_cluster_index != NONE)
+	{
+		if (radius > 0.0f)
+		{
+			structure_halo2_cluster_marks.current_cluster_stamp++;
+			structure_halo2_cluster_marks.is_cluster_walk_active = TRUE;
+			cluster_count = structure_halo2_flood_from_sphere(location_cluster_index, position, radius,
+				STRUCTURE_HALO2_MAXIMUM_CLUSTERS, clusters);
+			structure_halo2_cluster_marks.is_cluster_walk_active = FALSE;
+		}
+		else
+		{
+			cluster_count = 1;
+			clusters[0] = location_cluster_index;
+		}
+	}
+	if (cluster_count > STRUCTURE_HALO2_MAXIMUM_CLUSTERS)
+		cluster_count = STRUCTURE_HALO2_MAXIMUM_CLUSTERS;
+	objects_halo2_search_marks.stamp++;
+	objects_halo2_search_marks.active = TRUE;
+	for (i = 0; i < cluster_count; i++)
+	{
+		long pass;
+
+		/* the collidable objects, then those that can't collide */
+		for (pass = 0; pass < 2; pass++)
+		{
+			struct object_halo2_cluster_record const *record = NULL;
+			struct object_halo2_cluster_iterator iterator;
+			long object_index;
+
+			if (!(partition_mask & (pass == 0 ? OBJECTS_HALO2_SEARCH_COLLIDABLE_FLAG : OBJECTS_HALO2_SEARCH_NONCOLLIDABLE_FLAG)))
+				continue;
+			for (object_index = pass == 0 ? object_halo2_cluster_first_collidable(clusters[i], &record, &iterator) :
+					object_halo2_cluster_first_noncollidable(clusters[i], &record, &iterator);
+				object_index != NONE;
+				object_index = pass == 0 ? object_halo2_cluster_next_collidable(&record, &iterator) :
+					object_halo2_cluster_next_noncollidable(&record, &iterator))
+			{
+				long slot = object_index & 0xFFFF;
+				real combined, dx, dy, dz;
+
+				/* the walks read the type's low byte */
+				if (!(type_mask & (1UL << (unsigned char)record->type)))
+					continue;
+				if (objects_halo2_search_marks.marks[slot] == objects_halo2_search_marks.stamp)
+					continue;
+				objects_halo2_search_marks.marks[slot] = objects_halo2_search_marks.stamp;
+				combined = record->radius + radius;
+				dx = record->center.x - position->x;
+				dy = record->center.y - position->y;
+				dz = record->center.z - position->z;
+				if (dz * dz + dy * dy + dx * dx <= combined * combined)
+				{
+					if (count >= maximum_count)
+					{
+						objects_halo2_search_marks.active = FALSE;
+						return count;
+					}
+					objects[count++] = object_index;
+				}
+			}
+		}
+	}
+	objects_halo2_search_marks.active = FALSE;
+	return count;
+}
+
+/* K object_update_bounding_sphere (object_attachment.cpp @retail 0xbdef0).
+(Ours: a crate's bounds come from its first node as any object's; K takes
+its bodies' combined boxes, physlib_component_bounding_sphere_get @retail
+0x1d44f0, which the physics seam has no query for yet) */
+boolean object_halo2_update_bounding_sphere(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct object_definition_halo2 const *definition =
+		object ? tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index) : NULL;
+	boolean in_clusters;
+	real_matrix4x3 const *matrices;
+	real_matrix4x3 world;
+	real_matrix4x3 const *matrix;
+	real_point3d offset, center;
+	real radius;
+	long count = 0;
+	boolean moved = TRUE;
+
+	if (!definition)
+		return FALSE;
+	in_clusters = (object->object_flags >> _object_halo2_in_clusters_bit) & 1;
+	/* the definition's offset through the first node */
+	matrices = object_halo2_node_matrices_get(object_index, &count);
+	if (matrices && count > 0)
+	{
+		matrix = &matrices[0];
+	}
+	else
+	{
+		object_halo2_world_matrix(object_index, &world);
+		matrix = &world;
+	}
+	offset = definition->bounding_offset;
+	if (matrix->scale != 1.0f)
+	{
+		offset.x *= matrix->scale;
+		offset.y *= matrix->scale;
+		offset.z *= matrix->scale;
+	}
+	object->bounds_center.x = matrix->up.i * offset.z + matrix->left.i * offset.y + matrix->forward.i * offset.x + matrix->position.x;
+	object->bounds_center.y = matrix->up.j * offset.z + matrix->left.j * offset.y + matrix->forward.j * offset.x + matrix->position.y;
+	object->bounds_center.z = matrix->up.k * offset.z + matrix->left.k * offset.y + matrix->forward.k * offset.x + matrix->position.z;
+	object->bounds_radius = object->scale * definition->cull_radius;
+	/* without a light sphere of its own, lights use the bounds */
+	if (definition->dynamic_light_sphere_radius > 0.0f)
+	{
+		object->dynamic_light_sphere_center.x = object->bounds_center.x + definition->dynamic_light_sphere_offset.x;
+		object->dynamic_light_sphere_center.y = object->bounds_center.y + definition->dynamic_light_sphere_offset.y;
+		object->dynamic_light_sphere_center.z = object->bounds_center.z + definition->dynamic_light_sphere_offset.z;
+		object->dynamic_light_sphere_radius = object->scale * definition->dynamic_light_sphere_radius;
+	}
+	else
+	{
+		object->dynamic_light_sphere_center = object->bounds_center;
+		object->dynamic_light_sphere_radius = object->bounds_radius;
+	}
+	/* the sphere the clusters go by */
+	if ((definition->flags >> _object_definition_halo2_use_light_sphere_bit) & 1)
+	{
+		center = object->dynamic_light_sphere_center;
+		radius = object->dynamic_light_sphere_radius;
+	}
+	else
+	{
+		center = object->bounds_center;
+		radius = object->bounds_radius;
+	}
+	/* small shifts with the same radius keep the clusters */
+	if (in_clusters)
+	{
+		real_vector3d delta;
+
+		delta.i = center.x - object->world_bounding_sphere_center.x;
+		delta.j = center.y - object->world_bounding_sphere_center.y;
+		delta.k = center.z - object->world_bounding_sphere_center.z;
+		moved = (delta.k * delta.k + delta.i * delta.i) + delta.j * delta.j >
+				OBJECTS_HALO2_CLUSTER_MOVE_THRESHOLD * OBJECTS_HALO2_CLUSTER_MOVE_THRESHOLD ||
+			object->world_bounding_sphere_radius != radius;
+	}
+	if (!moved)
+		return FALSE;
+	if (in_clusters)
+		object_halo2_remove_from_clusters(object_index);
+	object = object_halo2_get(object_index);
+	object->world_bounding_sphere_center = center;
+	object->world_bounding_sphere_radius = radius;
+	if (in_clusters)
+		object_halo2_add_to_clusters(object_index);
+	return TRUE;
 }
 
 /* K object_link_to_parent_node (object_attachment.cpp @retail 0xb93b0) at
@@ -997,7 +1335,10 @@ void object_halo2_attach(
 			return;
 	}
 	child->object_flags &= ~(1UL << _object_halo2_removed_from_world_bit);
-	object_halo2_remove_from_clusters(child_index);
+	/* K: the root supplies the clusters; the child inactive first */
+	object_halo2_make_inactive(child_index);
+	if ((child->object_flags >> _object_halo2_in_clusters_bit) & 1)
+		object_halo2_remove_from_clusters(child_index);
 	/* K object_physics_remove_from_world: the component stays the child's */
 	physlib_halo2_object_remove_from_world(child_index);
 	child->parent_index = parent_index;
@@ -1450,6 +1791,20 @@ void object_halo2_world_position(
 		*position = object->position;
 }
 
+/* K object_get_root_location (object_queries.cpp @retail 0xba300) */
+short object_halo2_root_cluster_index(
+	long object_index)
+{
+	long root_index = NONE;
+
+	while (object_index != NONE)
+	{
+		root_index = object_index;
+		object_index = object_halo2_get(object_index)->parent_index;
+	}
+	return root_index != NONE ? object_halo2_get(root_index)->cluster_index : NONE;
+}
+
 /* K object_free_with_children (object_attachment.cpp @retail 0xb8460):
 unlinked and out of the world, its children first, its physics, then the
 type's removal and the free. (Widgets, attachments and the type's remove
@@ -1467,7 +1822,9 @@ static void object_halo2_free_with_children(
 	{
 		if (object->parent_index != NONE)
 			object_halo2_unlink_from_parent(object_index);
-		object_halo2_remove_from_clusters(object_index);
+		object_halo2_make_inactive(object_index);
+		if ((object->object_flags >> _object_halo2_in_clusters_bit) & 1)
+			object_halo2_remove_from_clusters(object_index);
 	}
 	child = object->first_child_index;
 	while (child != NONE)
@@ -1504,8 +1861,8 @@ void objects_halo2_enter_structure_bsp(
 	}
 }
 
-/* K objects_leave_structure_bsp (object_attachment.cpp): every object out
-of the section's clusters and inactive */
+/* K objects_leave_structure_bsp (object_attachment.cpp @retail 0xb6c50):
+every object inactive and out of the section's clusters */
 void objects_halo2_leave_structure_bsp(
 	void)
 {
@@ -1520,8 +1877,8 @@ void objects_halo2_leave_structure_bsp(
 		struct object_halo2 *object = object_halo2_get(index);
 
 		object_halo2_make_inactive(index);
-		header->flags &= ~OBJECT_HALO2_HEADER_IN_CLUSTERS;
-		object->object_flags &= ~(1UL << _object_halo2_in_clusters_bit);
+		if ((object->object_flags >> _object_halo2_in_clusters_bit) & 1)
+			object_halo2_remove_from_clusters(index);
 		header->cluster_index = NONE;
 		object->leaf_index = NONE;
 		object->cluster_index = NONE;
@@ -1692,8 +2049,9 @@ void objects_halo2_run_tick_updates(
 	objects_halo2_globals.object_globals[3] = 0;
 }
 
-/* K object_update_after_physics (object_memory_and_update.cpp @retail), the
-parts that exist: the motion from the bodies, the nodes, then the children */
+/* K object_update_after_physics (object_memory_and_update.cpp @retail
+0xbc820), the parts that exist: the motion from the bodies, the nodes, the
+bounds, then the children */
 static void object_halo2_update_after_physics(
 	long object_index)
 {
@@ -1705,6 +2063,10 @@ static void object_halo2_update_after_physics(
 	/* the nodes from the pose; a machine's come from its bodies (K), not here yet */
 	if (!(OBJECT_HALO2_TYPE_BIT(object_halo2_header_get(object_index)->type) & OBJECT_HALO2_TYPE_BIT(_object_halo2_machine)))
 		object_halo2_nodes_build_from_pose(object_index);
+	/* K: the bounds (which can renew the clusters; the attached lights'
+	relink comes with them) */
+	object_halo2_update_bounding_sphere(object_index);
+	object = object_halo2_get(object_index);
 	for (child = object->first_child_index; child != NONE; child = object_halo2_get(child)->next_sibling_index)
 		object_halo2_update_after_physics(child);
 	/* K: after the children, the types adjust the built matrices */

@@ -372,11 +372,9 @@ static void projectile_halo2_request_end_action(
 
 /* K projectile_path_has_collision (@retail 0xfc030): the shot's line
 (K collision_trace_line with k_collision_shot_mask) leaving out the object
-it ignores: the level and its instances through the collision BSP
-(collision_bsp_halo2), the objects through the physics seam's bodies until
-the objects' collision models come, the nearer hit first. (Fog planes, and
-the side lines of a player's shot with a collision radius, come with the
-objects' query) */
+it ignores and itself: the level, its instances and the objects'
+collision models, the nearest hit. (Fog planes, and the side lines of a
+player's shot with a collision radius, come with the fog's collision) */
 static boolean projectile_halo2_path_hit(
 	long projectile_index,
 	real_point3d const *point,
@@ -385,53 +383,28 @@ static boolean projectile_halo2_path_hit(
 	short *material_type)
 {
 	struct projectile_halo2 const *projectile = projectile_halo2_get(projectile_index);
-	struct collision_halo2_result level;
-	struct halo2_physics_hit body;
+	struct collision_halo2_result collision;
 	real_vector3d vector;
-	float from[3], to[3];
-	int excluded = projectile->ignore_object_index != NONE ? (int)(projectile->ignore_object_index & 0xFFFF) : -1;
-	boolean level_hit, body_hit = FALSE;
-	long body_object = NONE;
 
 	vector.i = point->x - projectile->object.position.x;
 	vector.j = point->y - projectile->object.position.y;
 	vector.k = point->z - projectile->object.position.z;
-	level_hit = collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK |
-		COLLISION_HALO2_ADJUST_HIT_POINT_FLAG,
-		&projectile->object.position, &vector, projectile->ignore_object_index, &level);
-	from[0] = projectile->object.position.x;
-	from[1] = projectile->object.position.y;
-	from[2] = projectile->object.position.z;
-	to[0] = point->x;
-	to[1] = point->y;
-	to[2] = point->z;
-	if (halo2_physics_ray(from, to, -1, excluded, &body))
+	if (!collision_halo2_trace_line_ignoring(COLLISION_HALO2_SHOT_MASK, &projectile->object.position, &vector,
+		projectile->ignore_object_index, projectile_index, &collision))
 	{
-		body_object = physlib_halo2_component_object(body.user);
-		body_hit = body_object != NONE && (!level_hit || body.fraction < level.t);
-	}
-	/* (ours: an object's surface material comes with the objects' collision
-	models; the damage's material stands in below) */
-	*material_type = NONE;
-	if (body_hit)
-	{
-		*hit = body;
-		*hit_object = body_object;
-		return TRUE;
-	}
-	if (!level_hit)
 		return FALSE;
+	}
 	memset(hit, 0, sizeof(*hit));
-	hit->fraction = level.t;
-	hit->point[0] = level.point.x;
-	hit->point[1] = level.point.y;
-	hit->point[2] = level.point.z;
-	hit->normal[0] = level.plane.n.i;
-	hit->normal[1] = level.plane.n.j;
-	hit->normal[2] = level.plane.n.k;
+	hit->fraction = collision.t;
+	hit->point[0] = collision.point.x;
+	hit->point[1] = collision.point.y;
+	hit->point[2] = collision.point.z;
+	hit->normal[0] = collision.plane.n.i;
+	hit->normal[1] = collision.plane.n.j;
+	hit->normal[2] = collision.plane.n.k;
 	hit->user = 0xFFFFFFFFU;
-	*hit_object = NONE;
-	*material_type = level.material_type;
+	*hit_object = collision.type == _collision_halo2_hit_object ? collision.struck_object_index : NONE;
+	*material_type = collision.material_type;
 	return TRUE;
 }
 
@@ -892,6 +865,8 @@ static void projectile_halo2_trigger_explosion(
 		damage.scale = projectile->damage_scale;
 		damage.origin = position;
 		damage.position = position;
+		/* K object_get_root_location (@retail 0xba300) */
+		damage.cluster_index = object_halo2_root_cluster_index(projectile_index);
 		damage.direction = projectile->object.forward;
 		damage.shot_identifier = projectile->shot_id;
 		damage_halo2_apply_in_radius(&damage, NONE);

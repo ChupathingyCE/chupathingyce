@@ -88,8 +88,6 @@ enum
 #define ITEM_HALO2_RANDOM_SCALE (1.0f / 65535.0f)
 /* (ours) the seam's gravity without the physics globals, as the projectiles' */
 #define ITEM_HALO2_DEFAULT_GRAVITY 4.1712594f
-/* (ours) how many bodies of types items pass through one trace steps past */
-#define ITEM_HALO2_BODY_TRACE_STEPS 4
 
 enum
 {
@@ -105,13 +103,6 @@ enum
 	/* K e_collision_hit's object */
 	_item_halo2_hit_object = 4,
 };
-
-/* the object types K k_collision_item_placement_mask meets: scenery,
-machines, controls and crates (K k_collision_camera_obstruction_mask and
-k_collision_control_flag); bipeds, vehicles and items pass through */
-#define ITEM_HALO2_PLACEMENT_OBJECT_MASK (OBJECT_HALO2_TYPE_BIT(_object_halo2_scenery) | \
-	OBJECT_HALO2_TYPE_BIT(_object_halo2_machine) | OBJECT_HALO2_TYPE_BIT(_object_halo2_control) | \
-	OBJECT_HALO2_TYPE_BIT(_object_halo2_crate))
 
 /* ---------- structures */
 
@@ -425,12 +416,11 @@ static void item_halo2_play_impact_effects(
 		sound_halo2_play_at_position(definition->impact_sound.index, NONE, sound_position, &impact->normal, scale);
 }
 
-/* K collision_test_points with k_collision_item_placement_mask (items.cpp
-item_update_motion): the level and its instances through the collision
-BSP, the objects (ours) through the physics seam's bodies until the
-objects' collision models come, the nearer hit first. Only scenery,
-machines, controls and crates stop an item; a body of another type is
-stepped past */
+/* K collision_test_points (collision_test_points.h) with
+k_collision_item_placement_mask (items.cpp item_update_motion): the level,
+its instances and the objects of the types the mask names (scenery,
+machines, controls and crates; bipeds, vehicles and items pass through),
+the nearest hit */
 static boolean item_halo2_trace(
 	long item_index,
 	real_point3d const *start,
@@ -438,82 +428,35 @@ static boolean item_halo2_trace(
 	long ignore_object_index,
 	struct item_halo2_impact *impact)
 {
-	struct collision_halo2_result level;
+	struct collision_halo2_result collision;
 	real_vector3d vector;
-	boolean level_hit;
-	float from[3], to[3];
-	long step;
 
 	(void)item_index;
 	vector.i = end->x - start->x;
 	vector.j = end->y - start->y;
 	vector.k = end->z - start->z;
-	level_hit = collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK |
-		COLLISION_HALO2_ADJUST_HIT_POINT_FLAG, start, &vector, ignore_object_index, &level);
 	memset(impact, 0, sizeof(*impact));
 	impact->material_type = NONE;
 	impact->geometry_instance_index = NONE;
 	impact->struck_object_index = NONE;
 	impact->node_index = NONE;
 	impact->surface_index = NONE;
-	from[0] = start->x; from[1] = start->y; from[2] = start->z;
-	to[0] = end->x; to[1] = end->y; to[2] = end->z;
-	for (step = 0; step < ITEM_HALO2_BODY_TRACE_STEPS; step++)
+	if (!collision_halo2_trace_line_ignoring(COLLISION_HALO2_ITEM_PLACEMENT_MASK, start, &vector, ignore_object_index, NONE,
+		&collision))
 	{
-		struct halo2_physics_hit body;
-		long object_index;
-		struct object_halo2_header const *header;
-		real t;
-
-		if (!halo2_physics_ray(from, to, -1,
-			ignore_object_index != NONE ? (int)(ignore_object_index & 0xFFFF) : -1, &body))
-		{
-			break;
-		}
-		/* the fraction of the whole line */
-		t = ((body.point[0] - start->x) * vector.i + (body.point[1] - start->y) * vector.j +
-			(body.point[2] - start->z) * vector.k);
-		{
-			real length_squared = item_halo2_dot(&vector, &vector);
-
-			t = length_squared > 0.0f ? t / length_squared : 0.0f;
-		}
-		if (level_hit && t >= level.t)
-			break;
-		object_index = physlib_halo2_component_object(body.user);
-		header = object_index != NONE ? object_halo2_header_get(object_index) : NULL;
-		if (header && object_index != item_index && (OBJECT_HALO2_TYPE_BIT(header->type) & ITEM_HALO2_PLACEMENT_OBJECT_MASK))
-		{
-			impact->type = _item_halo2_hit_object;
-			impact->t = t;
-			impact->point.x = body.point[0];
-			impact->point.y = body.point[1];
-			impact->point.z = body.point[2];
-			impact->normal.i = body.normal[0];
-			impact->normal.j = body.normal[1];
-			impact->normal.k = body.normal[2];
-			impact->struck_object_index = object_index;
-			/* (ours) the seam's bodies are grouped on the object's root:
-			the contact point follows node 0 */
-			impact->node_index = 0;
-			return TRUE;
-		}
-		/* step past a body the item passes through */
-		from[0] = body.point[0] + (to[0] - from[0]) * 0.001f;
-		from[1] = body.point[1] + (to[1] - from[1]) * 0.001f;
-		from[2] = body.point[2] + (to[2] - from[2]) * 0.001f;
-	}
-	if (!level_hit)
 		return FALSE;
-	impact->type = level.type;
-	impact->t = level.t;
-	impact->point = level.point;
-	impact->normal = level.plane.n;
-	impact->material_type = level.material_type;
-	impact->geometry_instance_index = level.geometry_instance_index;
-	impact->surface_index = level.surface_index;
-	impact->surface_flags = level.surface_flags;
-	impact->breakable_index = level.breakable_index;
+	}
+	impact->type = collision.type;
+	impact->t = collision.t;
+	impact->point = collision.point;
+	impact->normal = collision.plane.n;
+	impact->material_type = collision.material_type;
+	impact->geometry_instance_index = collision.geometry_instance_index;
+	impact->struck_object_index = collision.struck_object_index;
+	impact->node_index = collision.node_index;
+	impact->surface_index = collision.surface_index;
+	impact->surface_flags = collision.surface_flags;
+	impact->breakable_index = collision.breakable_index;
 	return TRUE;
 }
 
@@ -691,13 +634,13 @@ static void item_halo2_update_motion(
 				end_point = collision.point;
 				/* a hit inside solid geometry steps out along the normal,
 				else back to the previous place */
-				if (collision_halo2_point_is_inside_solid(COLLISION_HALO2_LEVEL_GEOMETRY_MASK, &end_point, item_index, NONE))
+				if (collision_halo2_point_is_inside_solid(COLLISION_HALO2_ITEM_PLACEMENT_MASK, &end_point, item_index, NONE))
 				{
 					end_point.x = collision.point.x + collision.normal.i * ITEM_HALO2_SURFACE_CLEARANCE;
 					end_point.y = collision.point.y + collision.normal.j * ITEM_HALO2_SURFACE_CLEARANCE;
 					end_point.z = collision.point.z + collision.normal.k * ITEM_HALO2_SURFACE_CLEARANCE;
 				}
-				if (collision_halo2_point_is_inside_solid(COLLISION_HALO2_LEVEL_GEOMETRY_MASK, &end_point, item_index, NONE))
+				if (collision_halo2_point_is_inside_solid(COLLISION_HALO2_ITEM_PLACEMENT_MASK, &end_point, item_index, NONE))
 					end_point = item->object.position;
 			}
 			item->item.ignore_object_index = NONE;
@@ -1145,6 +1088,8 @@ static void item_halo2_detonate(
 		blast.scale = 1.0f;
 		blast.origin = position;
 		blast.position = position;
+		/* K object_get_root_location (@retail 0xba300) */
+		blast.cluster_index = object_halo2_root_cluster_index(item_index);
 		damage_halo2_apply_in_radius(&blast, NONE);
 		item = item_halo2_get(item_index);
 	}

@@ -77,6 +77,7 @@ enum
 	_object_definition_halo2_carries_objects_bit = 6, /* can carry other objects */
 	_object_definition_halo2_rotates_riders_bit = 7, /* riders can turn with the platform */
 	/* in large matches its effects create no objects */
+	_object_definition_halo2_use_light_sphere_bit = 12, /* the light sphere places it in clusters (K object_attachment.cpp) */
 	_object_definition_halo2_suppresses_effect_objects_bit = 13
 };
 

@@ -25,7 +25,7 @@ Ours:
   (K walks the cluster's instance tree, the physics library's search code,
   which only skips instances the line can't reach; the nearest hit is the
   same);
-- no fog planes and no objects yet;
+- no fog planes yet (the objects are collision_objects_halo2.c's);
 - every breakable surface counts as intact (no breakage state yet).
 
 SPDX-FileCopyrightText: 2027 The Chupathingy contributors
@@ -43,6 +43,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/cache_files_halo2.h"
 #include "physics/collision_bsp_halo2.h"
 #include "objects/objects_halo2.h"
+#include "physics/collision_objects_halo2.h"
+#include "structures/structure_cluster_portals_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
 #include <math.h>
@@ -672,8 +674,6 @@ boolean collision_halo2_point_is_inside_solid(
 	long leaf_index;
 	short cluster_index;
 
-	(void)ignore_object_index;
-	(void)other_ignored_object_index;
 	object_halo2_location_for_point(point, &leaf_index, &cluster_index);
 	if (leaf_index == NONE)
 		return TRUE;
@@ -697,8 +697,39 @@ boolean collision_halo2_point_is_inside_solid(
 				return TRUE;
 		}
 	}
-	/* (K's objects, k_collision_with_objects_flag, come with the objects'
-	collision models: no object is solid here yet) */
+	/* K: the objects of the point's cluster, the types asked for by name
+	(an empty mask is none here); an entry's type, flags and bounds are its
+	own, the following siblings skip them */
+	if ((flags & COLLISION_HALO2_WITH_OBJECTS_FLAG) && cluster_index != NONE)
+	{
+		struct object_halo2_cluster_record const *reference = NULL;
+		unsigned short object_flags = collision_halo2_flags_to_object_flags(flags);
+		unsigned short types = (unsigned short)((flags >> COLLISION_HALO2_FIRST_OBJECT_TYPE_BIT) & 0x1FFF);
+		struct object_halo2_cluster_iterator iterator;
+		long object_index;
+
+		for (object_index = object_halo2_cluster_first_collidable(cluster_index, &reference, &iterator); object_index != NONE;
+			object_index = object_halo2_cluster_next_collidable(&reference, &iterator))
+		{
+			if ((types & (1 << (unsigned char)reference->type)) && !(reference->flags & object_flags))
+			{
+				real x = reference->center.x - point->x;
+				real y = reference->center.y - point->y;
+				real z = reference->center.z - point->z;
+				real distance_squared = x * x;
+
+				distance_squared += y * y;
+				distance_squared += z * z;
+				if (distance_squared <= reference->radius * reference->radius &&
+					object_index != ignore_object_index && object_index != other_ignored_object_index &&
+					collision_halo2_point_inside_objects(object_index, TRUE, flags, point, ignore_object_index,
+						other_ignored_object_index))
+				{
+					return TRUE;
+				}
+			}
+		}
+	}
 	return FALSE;
 }
 
@@ -736,13 +767,42 @@ boolean collision_halo2_trace_line(
 	long ignore_object_index,
 	struct collision_halo2_result *result)
 {
+	return collision_halo2_trace_line_ignoring(flags, point, vector, ignore_object_index, NONE, result);
+}
+
+/* the surface's own tree for the hit point's test: an instance's
+definition or an object's model BSP (K collision_reference_get_data
+@retail 0x168ce0); NULL for the level */
+static struct collision_bsp_halo2 const *collision_halo2_hit_bsp(
+	unsigned char const *structure,
+	struct collision_halo2_result const *result)
+{
+	struct collision_bsp_halo2 const *bsp = NULL;
+
+	if (result->type == _collision_halo2_hit_instance)
+	{
+		collision_halo2_instance(structure, result->geometry_instance_index, &bsp);
+		return bsp;
+	}
+	if (result->type == _collision_halo2_hit_object)
+		return collision_halo2_object_hit_bsp(result->struck_object_index, result->bsp_key);
+	return NULL;
+}
+
+boolean collision_halo2_trace_line_ignoring(
+	unsigned long flags,
+	real_point3d const *point,
+	real_vector3d const *vector,
+	long ignore_object_index,
+	long other_ignored_object_index,
+	struct collision_halo2_result *result)
+{
 	static struct collision_bsp_halo2_trace trace;
 	unsigned char const *structure = cache_files_halo2_structure_bsp_data();
 	struct collision_bsp_halo2 const *bsp;
 	unsigned long test_flags;
 	boolean found = FALSE;
 
-	(void)ignore_object_index;
 	if (!(flags & (COLLISION_HALO2_ENTERING_SOLID_FLAG | COLLISION_HALO2_LEAVING_SOLID_FLAG)))
 		flags |= COLLISION_HALO2_ENTERING_SOLID_FLAG | COLLISION_HALO2_LEAVING_SOLID_FLAG;
 	memset(result, 0, sizeof(*result));
@@ -756,6 +816,9 @@ boolean collision_halo2_trace_line(
 	result->material_type = NONE;
 	result->start_leaf_index = NONE;
 	result->end_leaf_index = NONE;
+	result->bsp_key = (unsigned long)NONE;
+	result->node_index = NONE;
+	result->region_index = NONE;
 	if (!structure || *(long const *)(structure + 0x14) <= 0)
 		return FALSE;
 	bsp = xbox_pointer(*(unsigned long const *)(structure + STRUCTURE_HALO2_COLLISION_BSP_OFFSET));
@@ -784,11 +847,12 @@ boolean collision_halo2_trace_line(
 	{
 		result->start_leaf_index = trace.leaf_indices[0];
 		result->end_leaf_index = trace.leaf_indices[trace.leaf_count - 1];
-		/* each open leaf's cluster once: its instances (ours: no fog or
-		objects yet) */
-		if ((flags & COLLISION_HALO2_INSTANCES_FLAG) && (!found || !(flags & COLLISION_HALO2_ANY_HIT_FLAG)))
+		/* each open leaf's cluster once: its instances, then its objects
+		(ours: no fog planes yet). The cluster and object marks keep a
+		cluster and an object entry from counting twice */
+		if ((flags & (COLLISION_HALO2_INSTANCES_FLAG | COLLISION_HALO2_WITH_OBJECTS_FLAG)) &&
+			(!found || !(flags & COLLISION_HALO2_ANY_HIT_FLAG)))
 		{
-			static unsigned char cluster_seen[512];
 			static unsigned char instance_seen[1024];
 			long leaf_count = *(long const *)(structure + STRUCTURE_HALO2_LEAF_COUNT_OFFSET);
 			unsigned char const *leaves = xbox_pointer(*(unsigned long const *)(structure + STRUCTURE_HALO2_LEAVES_OFFSET));
@@ -796,71 +860,121 @@ boolean collision_halo2_trace_line(
 			unsigned char const *clusters = xbox_pointer(*(unsigned long const *)(structure + STRUCTURE_HALO2_CLUSTERS_OFFSET));
 			long leaf;
 
-			memset(cluster_seen, 0, sizeof(cluster_seen));
-			memset(instance_seen, 0, sizeof(instance_seen));
+			structure_halo2_cluster_marks.current_cluster_stamp++;
+			structure_halo2_cluster_marks.is_cluster_walk_active = TRUE;
+			if (flags & COLLISION_HALO2_INSTANCES_FLAG)
+				memset(instance_seen, 0, sizeof(instance_seen));
+			if (flags & COLLISION_HALO2_WITH_OBJECTS_FLAG)
+			{
+				objects_halo2_search_marks.stamp++;
+				objects_halo2_search_marks.active = TRUE;
+				if (!(flags & COLLISION_HALO2_OBJECT_TYPES_MASK))
+					flags |= COLLISION_HALO2_OBJECT_TYPES_MASK;
+			}
 			for (leaf = 0; leaf < trace.leaf_count && leaves && clusters; leaf++)
 			{
 				long leaf_index = trace.leaf_indices[leaf];
 				short cluster_index;
-				struct tag_block_halo2 const *indices;
-				short const *list;
-				long i;
 
 				if (leaf_index < 0 || leaf_index >= leaf_count)
 					continue;
 				cluster_index = *(short const *)(leaves + leaf_index * STRUCTURE_HALO2_LEAF_SIZE);
-				if (cluster_index < 0 || cluster_index >= cluster_count || cluster_index >= (long)sizeof(cluster_seen) ||
-					cluster_seen[cluster_index])
+				if (cluster_index < 0 || cluster_index >= cluster_count || cluster_index >= STRUCTURE_HALO2_MAXIMUM_CLUSTERS ||
+					structure_halo2_cluster_marks.cluster_visit_stamps[cluster_index] ==
+						structure_halo2_cluster_marks.current_cluster_stamp)
 				{
 					continue;
 				}
-				cluster_seen[cluster_index] = 1;
-				indices = (struct tag_block_halo2 const *)(clusters + cluster_index * STRUCTURE_HALO2_CLUSTER_SIZE +
-					STRUCTURE_HALO2_CLUSTER_INSTANCES_OFFSET);
-				if (indices->count <= 0 || !indices->address)
-					continue;
-				list = xbox_pointer(indices->address);
-				for (i = 0; i < indices->count; i++)
+				structure_halo2_cluster_marks.cluster_visit_stamps[cluster_index] = structure_halo2_cluster_marks.current_cluster_stamp;
+				if (flags & COLLISION_HALO2_INSTANCES_FLAG)
 				{
-					long instance_index = list[i];
+					struct tag_block_halo2 const *indices = (struct tag_block_halo2 const *)(clusters +
+						cluster_index * STRUCTURE_HALO2_CLUSTER_SIZE + STRUCTURE_HALO2_CLUSTER_INSTANCES_OFFSET);
+					short const *list = indices->count > 0 && indices->address ? xbox_pointer(indices->address) : NULL;
+					long i;
 
-					if (instance_index < 0 || instance_index >= (long)sizeof(instance_seen) || instance_seen[instance_index])
-						continue;
-					instance_seen[instance_index] = 1;
-					if (collision_halo2_trace_instance(structure, instance_index, flags, test_flags, point, vector, result))
+					for (i = 0; list && i < indices->count; i++)
 					{
-						found = TRUE;
-						if (flags & COLLISION_HALO2_ANY_HIT_FLAG)
+						long instance_index = list[i];
+
+						if (instance_index < 0 || instance_index >= (long)sizeof(instance_seen) || instance_seen[instance_index])
+							continue;
+						instance_seen[instance_index] = 1;
+						if (collision_halo2_trace_instance(structure, instance_index, flags, test_flags, point, vector, result))
+						{
+							found = TRUE;
+							if (flags & COLLISION_HALO2_ANY_HIT_FLAG)
+								break;
+						}
+					}
+					if (found && (flags & COLLISION_HALO2_ANY_HIT_FLAG))
+						break;
+				}
+				if (flags & COLLISION_HALO2_WITH_OBJECTS_FLAG)
+				{
+					/* K: the checks cover the cluster's entry; the chain tests the
+					following siblings without their types, exclusions or
+					bounds, and its walks don't check the marks */
+					struct object_halo2_cluster_record const *reference = NULL;
+					unsigned short object_flags = collision_halo2_flags_to_object_flags(flags);
+					unsigned short type_mask = (unsigned short)((flags >> COLLISION_HALO2_FIRST_OBJECT_TYPE_BIT) & 0x1FFF);
+					struct object_halo2_cluster_iterator iterator;
+					long object_index;
+
+					for (object_index = object_halo2_cluster_first_collidable(cluster_index, &reference, &iterator);
+						object_index != NONE; object_index = object_halo2_cluster_next_collidable(&reference, &iterator))
+					{
+						long mark = object_index & 0xFFFF;
+
+						if (objects_halo2_search_marks.marks[mark] == objects_halo2_search_marks.stamp)
+							continue;
+						objects_halo2_search_marks.marks[mark] = objects_halo2_search_marks.stamp;
+						if ((type_mask & (1 << (unsigned char)reference->type)) && !(reference->flags & object_flags) &&
+							collision_halo2_segment_meets_sphere(point, vector, &reference->center, reference->radius) &&
+							object_index != ignore_object_index && object_index != other_ignored_object_index &&
+							collision_halo2_trace_object_chain(object_index, TRUE, flags, test_flags, point, vector,
+								ignore_object_index, other_ignored_object_index, result))
+						{
+							found = TRUE;
+						}
+						if (found && (flags & COLLISION_HALO2_ANY_HIT_FLAG))
 							break;
 					}
+					if (found && (flags & COLLISION_HALO2_ANY_HIT_FLAG))
+						break;
 				}
-				if (found && (flags & COLLISION_HALO2_ANY_HIT_FLAG))
-					break;
 			}
+			if (flags & COLLISION_HALO2_WITH_OBJECTS_FLAG)
+				objects_halo2_search_marks.active = FALSE;
+			structure_halo2_cluster_marks.is_cluster_walk_active = FALSE;
 		}
 	}
 	/* a miss leaves the point at the end of the line */
 	result->point.x = point->x + vector->i * result->t;
 	result->point.y = point->y + vector->j * result->t;
 	result->point.z = point->z + vector->k * result->t;
-	/* K collision_test_line's k_collision_adjust_hit_point_flag: rounding
-	can put the point behind the surface; a point out of the last leaf moves
-	1/4096 along the normal, then back along the line until it is in a leaf
-	(ours: the level's tree only, no instance's own) */
+	/* K collision_trace_line's k_collision_adjust_hit_point_flag: rounding
+	can put the point behind the surface or in another leaf. The level's
+	last leaf and, for an instance or an object, the surface's own tree's
+	leaf (K gives that tree the world point, untransformed) are compared; a
+	mismatch moves the point 1/4096 along the normal, and if either tree
+	then has no leaf there, back along the line until both do */
 	if (found && (flags & COLLISION_HALO2_ADJUST_HIT_POINT_FLAG))
 	{
+		struct collision_bsp_halo2 const *surface_bsp = collision_halo2_hit_bsp(structure, result);
 		long leaf_index;
 		short cluster_index;
 
 		object_halo2_location_for_point(&result->point, &leaf_index, &cluster_index);
-		if (result->end_leaf_index != NONE && leaf_index != result->end_leaf_index)
+		if ((result->end_leaf_index != NONE && leaf_index != result->end_leaf_index) ||
+			(surface_bsp && result->leaf_index != NONE && object_halo2_bsp3d_find_leaf(surface_bsp, &result->point) != result->leaf_index))
 		{
 			result->point.x += result->plane.n.i * COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE;
 			result->point.y += result->plane.n.j * COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE;
 			result->point.z += result->plane.n.k * COLLISION_HALO2_HIT_POINT_NUDGE_DISTANCE;
 			object_halo2_location_for_point(&result->point, &leaf_index, &cluster_index);
 			result->end_leaf_index = leaf_index;
-			if (leaf_index == NONE)
+			if (leaf_index == NONE || (surface_bsp && object_halo2_bsp3d_find_leaf(surface_bsp, &result->point) == NONE))
 			{
 				real normal_displacement = result->plane.n.k * vector->k;
 				real step;
@@ -880,13 +994,15 @@ boolean collision_halo2_trace_line(
 					object_halo2_location_for_point(&result->point, &leaf_index, &cluster_index);
 					result->end_leaf_index = leaf_index;
 				}
-				while (!(result->t <= 0.0f) && leaf_index == NONE);
+				while (!(result->t <= 0.0f) &&
+					(leaf_index == NONE || (surface_bsp && object_halo2_bsp3d_find_leaf(surface_bsp, &result->point) == NONE)));
 			}
 		}
 	}
-	/* K collision_test_line: the hit surface's global material, from the
-	level section's collision materials (the entry's +8) */
-	if (found && result->bsp_material_index != NONE)
+	/* K collision_test_line: a level or instance hit's global material,
+	from the level section's collision materials (the entry's +8); an
+	object's came from its model */
+	if (found && result->type != _collision_halo2_hit_object && result->bsp_material_index != NONE)
 	{
 		long material_count = *(long const *)(structure + STRUCTURE_HALO2_COLLISION_MATERIAL_COUNT_OFFSET);
 		unsigned char const *materials =
@@ -898,7 +1014,6 @@ boolean collision_halo2_trace_line(
 	}
 	return found;
 }
-
 
 /* K bsp3d_get_plane (structure_cluster_portals.cpp @retail 0x14a300) of a
 surface, for K item_get_support_plane (items.cpp): the structure's own

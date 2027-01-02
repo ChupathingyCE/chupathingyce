@@ -768,6 +768,7 @@ source/physics/collision_bsp_halo2.c f1dee2d9e1acbff7
 source/physics/collision_models.c 1de441a07acb4d7b
 source/physics/collision_models.c 24cd24804cea3d81
 source/physics/collision_models.c 471b2b4a9da07cec
+source/physics/collision_objects_halo2.c f1dee2d9e1acbff7
 source/physics/collisions.c 1f64e49ccfbd03dc
 source/physics/collisions.c 27679112c678dcca
 source/physics/collisions.c 562495b56559ae8c
@@ -944,7 +945,9 @@ source/sound/sound_playback_halo2.c f1dee2d9e1acbff7
 source/sound/sound_preferences.c f1dee2d9e1acbff7
 source/sound/sound_tags_halo2.c f1dee2d9e1acbff7
 source/sound/sound_wma_halo2.c f1dee2d9e1acbff7
+source/structures/cluster_partition_insertion_halo2.c f1dee2d9e1acbff7
 source/structures/cluster_partitions_halo2.c f1dee2d9e1acbff7
+source/structures/structure_cluster_portals_halo2.c f1dee2d9e1acbff7
 source/structures/structure_render.c 4013f6a28957daf1
 source/structures/structure_visibility.c 8ef5950766f73ec0
 source/structures/structure_visibility.c f1dee2d9e1acbff7

@@ -802,8 +802,8 @@ static boolean ai_firing_positions_halo2_trace(
 }
 
 /* K ai_rate_line_of_sight (ai_visibility_probes.cpp @retail 0x1c8df0).
-(Ours: the clusters' visibility isn't tested before the traces, and there
-is no blocker to report without objects in the trace) */
+(Ours: the clusters' visibility isn't tested before the traces. The
+traces meet scenery and machines; the blocking object isn't reported yet) */
 static short ai_firing_positions_halo2_rate_line_of_sight(
 	real_point3d const *source,
 	real_point3d const *target,

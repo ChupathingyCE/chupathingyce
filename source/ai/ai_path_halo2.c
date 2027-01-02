@@ -27,8 +27,8 @@ What is ours until Kirk's pieces come (docs/halo2-engine.md "The AI"):
 - a biped's ground: our bipeds keep no collision surface (their contacts
   are the physics layer's), so K biped_find_support_surface's probe runs
   whenever an actor's location is refreshed, not once per tick;
-- object hits: the collision trace has no objects yet, so only the level
-  and its instances give sectors.
+- object hits come from the objects' collision models
+  (collision_objects_halo2.c), with their BSP keys.
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
@@ -946,9 +946,9 @@ static long ai_path_halo2_probe_ground_along_axis(real_vector3d const *up, real_
 	hit.material_type = NONE;
 	if (collision_halo2_trace_line(AI_PATH_HALO2_COLLISION_PATHFINDING_MASK, &start, &direction, NONE, &hit))
 	{
-		/* (the trace gives no objects yet: no BSP key) */
+		/* the whole BSP key picks the part of an object's model hit */
 		sector_index = ai_path_halo2_find_contact_sector(hit.type == _collision_halo2_hit_instance ? hit.geometry_instance_index : NONE,
-			hit.surface_index, hit.struck_object_index, NONE, &start);
+			hit.surface_index, hit.struck_object_index, (long)hit.bsp_key, &start);
 		if (ground_point_out)
 		{
 			if (hit.struck_object_index == NONE)
@@ -958,7 +958,7 @@ static long ai_path_halo2_probe_ground_along_axis(real_vector3d const *up, real_
 			}
 			else
 			{
-				short binding_index = ai_path_halo2_object_node_binding_index(hit.struck_object_index, NONE);
+				short binding_index = ai_path_halo2_object_node_binding_index(hit.struck_object_index, (long)hit.bsp_key);
 
 				if (binding_index != NONE && ai_path_halo2_node_from_world(binding_index, &hit.point, TRUE, &ground_point_out->point))
 					ground_point_out->binding_index = binding_index;
@@ -1006,7 +1006,7 @@ static long ai_path_halo2_biped_ground_location(long biped_index, real_point3d *
 		return NONE;
 	*point = hit.point;
 	return ai_path_halo2_find_contact_sector(hit.type == _collision_halo2_hit_instance ? hit.geometry_instance_index : NONE,
-		hit.surface_index, hit.struck_object_index, NONE, &hit.point);
+		hit.surface_index, hit.struck_object_index, (long)hit.bsp_key, &hit.point);
 }
 
 /* K path_find_root_ground_point (ai_path_locations.cpp @retail 0x26bfa0).

@@ -1086,45 +1086,6 @@ static boolean device_halo2_object_bounds(
 	return TRUE;
 }
 
-/* K objects_search_by_radius (object_transforms.cpp @retail 0xbb050) for
-the doors: the units whose bounds touch the sphere, up to the most. K
-walks the clusters the sphere floods to in the colliding partition; the
-partitions' links aren't kept yet, so this walks the units in the world
-(in clusters) in the objects' order */
-static long device_halo2_units_by_radius(
-	real_point3d const *position,
-	real radius,
-	long *objects,
-	long maximum_count)
-{
-	struct data_halo2_array *headers = objects_halo2_globals.headers;
-	long count = 0;
-	long index;
-
-	for (index = data_halo2_next_index(headers, NONE); index != NONE; index = data_halo2_next_index(headers, index))
-	{
-		struct object_halo2_header const *header = object_halo2_header_get(index);
-		real_point3d center;
-		real unit_radius, combined, dx, dy, dz;
-
-		if (!(OBJECT_HALO2_TYPE_BIT(header->type) & OBJECT_HALO2_UNIT_MASK) || !(header->flags & OBJECT_HALO2_HEADER_IN_CLUSTERS))
-			continue;
-		if (!device_halo2_object_bounds(index, &center, &unit_radius))
-			continue;
-		combined = unit_radius + radius;
-		dx = center.x - position->x;
-		dy = center.y - position->y;
-		dz = center.z - position->z;
-		if (dz * dz + dy * dy + dx * dx <= combined * combined)
-		{
-			if (count >= maximum_count)
-				break;
-			objects[count++] = index;
-		}
-	}
-	return count;
-}
-
 /* K machine_tick (machine_object_type.cpp @retail 0x1152e0). (The
 phantoms, which push with the machine's power, come with them in the
 physics library; the portals' open bits and sound obstruction come with
@@ -1201,7 +1162,10 @@ static boolean machine_halo2_tick(
 			{
 				radius = DEVICE_HALO2_EPSILON > definition->automatic_activation_radius ? bounds_radius :
 					definition->automatic_activation_radius;
-				object_count = device_halo2_units_by_radius(&bounds_center, radius, object_indices,
+				/* K objects_search_by_radius (object_transforms.cpp @retail
+				0xbb050): the collidable units from the machine's cluster */
+				object_count = objects_halo2_search_by_radius(OBJECTS_HALO2_SEARCH_COLLIDABLE_FLAG, OBJECT_HALO2_UNIT_MASK,
+					object_halo2_get(machine_index)->cluster_index, &bounds_center, radius, object_indices,
 					MACHINE_HALO2_MAXIMUM_NEARBY_UNITS);
 			}
 			for (i = 0; i < object_count; i++)

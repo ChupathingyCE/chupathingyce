@@ -83,6 +83,9 @@ struct damage_halo2_event
 	real_vector3d cone_direction;
 	real distance_scale;
 	real feedback_scale;
+	/* where the blast is (K s_damage_event's location: its cluster; NONE
+	until a caller gives one) */
+	short cluster_index;
 };
 
 /* K damage.h e_damage_reporting_type */

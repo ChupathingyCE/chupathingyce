@@ -693,6 +693,7 @@ void object_halo2_refresh_nodes(
 	if (!object)
 		return;
 	object_halo2_nodes_build_from_pose(object_index);
+	object_halo2_update_bounding_sphere(object_index);
 	for (child = object_halo2_get(object_index)->first_child_index; child != NONE;)
 	{
 		struct object_halo2 *child_object = object_halo2_get(child);
