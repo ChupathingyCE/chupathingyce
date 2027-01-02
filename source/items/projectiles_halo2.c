@@ -61,6 +61,7 @@ enum
 	_projectile_halo2_timer_started_bit = 5,
 	_projectile_halo2_speed_override_bit = 8,
 	_projectile_halo2_hit_bit = 11,
+	_projectile_halo2_detonated_bit = 12,
 	_projectile_halo2_resting_on_platform_bit = 14,
 
 	/* K e_projectile_action */
@@ -112,6 +113,10 @@ enum
 #define PROJECTILE_HALO2_FLOOR_NORMAL 0.3f       /* K k_floor_normal_threshold */
 #define PROJECTILE_HALO2_EPSILON 0.0001f
 #define PROJECTILE_HALO2_RANDOM_SCALE (1.0f / 65535.0f)
+/* K k_half_pi */
+#define PROJECTILE_HALO2_HALF_PI 1.5707964f
+/* K game_loop.h _simulation_distributed_client */
+#define PROJECTILE_HALO2_SIMULATION_DISTRIBUTED_CLIENT 4
 
 /* ---------- structures */
 
@@ -167,7 +172,9 @@ struct projectile_definition_halo2
 	real maximum_fuse_time;
 	real minimum_speed;
 	real maximum_range;
-	byte unknowne4[0x128 - 0xE4];
+	byte unknowne4[0x104 - 0xE4];
+	long detonation_area_damage_index;
+	byte unknown108[0x128 - 0x108];
 	byte damage_reporting_type;
 	byte unknown129[0x144 - 0x129];
 	long material_effect_index;
@@ -192,6 +199,9 @@ struct projectile_definition_halo2
 };
 typedef char projectile_definition_halo2_check[offsetof(struct projectile_definition_halo2, material_responses) == 0x19C ? 1 : -1];
 typedef char projectile_definition_halo2_damage_check[offsetof(struct projectile_definition_halo2, impact_damage_index) == 0x14C ? 1 : -1];
+typedef char projectile_definition_halo2_area_check[offsetof(struct projectile_definition_halo2, detonation_area_damage_index) == 0x104 ? 1 : -1];
+
+static void projectile_halo2_trigger_explosion(long projectile_index);
 
 /* K s_projectile_material_response (projectile_impact_rules.h) */
 struct projectile_material_response_halo2
@@ -259,7 +269,7 @@ static real projectile_halo2_random_real(
 }
 
 /* K random_unit_vector (random_numbers.cpp @retail 0x1462e0) */
-static void projectile_halo2_random_unit_vector(
+void projectile_halo2_random_unit_vector(
 	unsigned int *seed,
 	real_vector3d *result)
 {
@@ -837,16 +847,80 @@ static void projectile_halo2_advance_flight(
 				object_halo2_wake(projectile_index);
 		}
 	}
-	/* a shot that goes off waits for arming (the detonation's effects and
-	area damage come with the effects) */
+	/* a shot that goes off waits for arming, then detonates (K
+	projectile_trigger_explosion) */
 	if (projectile->action == _projectile_halo2_go_off &&
 		(projectile->arming_step == 0.0f || projectile->arming_fraction >= 1.0f))
 	{
+		projectile_halo2_trigger_explosion(projectile_index);
 		object_halo2_request_deletion(projectile_index);
 	}
 	else if (projectile->action == _projectile_halo2_remove)
 	{
 		object_halo2_request_deletion(projectile_index);
+	}
+}
+
+/* K projectile_trigger_explosion (projectiles.cpp @retail 0xfc330), the
+parts that exist: once only; on a machine that runs the game, the
+detonation's area damage at the shot's place along its facing, for its
+owner (K damage_apply_in_radius). (Combined and seat-grenade blasts, the
+direct damage to a parent, the airburst probe, the sound, the effects, the
+contrail, the widgets and the AI's stimulus come with them) */
+static void projectile_halo2_trigger_explosion(
+	long projectile_index)
+{
+	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
+	struct projectile_definition_halo2 const *definition = projectile ? projectile_halo2_definition(projectile) : NULL;
+	struct main_halo2_current_game *game = main_halo2_current_game();
+
+	if (!definition || ((projectile->flags >> _projectile_halo2_detonated_bit) & 1))
+		return;
+	projectile->flags |= 1U << _projectile_halo2_detonated_bit;
+	if (!(game && game->options.simulation_mode == PROJECTILE_HALO2_SIMULATION_DISTRIBUTED_CLIENT) &&
+		definition->detonation_area_damage_index != NONE)
+	{
+		struct damage_halo2_event damage;
+		real_point3d position;
+
+		object_halo2_world_position(projectile_index, &position);
+		damage_halo2_event_initialize(&damage, definition->detonation_area_damage_index);
+		damage.damage_kind = definition->damage_reporting_type;
+		damage.owner.object_index = projectile->object.owner_object_index;
+		damage.owner.player_index = projectile->object.credited_player_index;
+		damage.owner.team = projectile->object.owner_team;
+		damage.scale = projectile->damage_scale;
+		damage.origin = position;
+		damage.position = position;
+		damage.direction = projectile->object.forward;
+		damage.shot_identifier = projectile->shot_id;
+		damage_halo2_apply_in_radius(&damage, NONE);
+	}
+}
+
+/* K projectile_update_spin (projectiles.cpp @retail 0xfbd40): one tick's
+turn from the angular velocity, or none */
+static void projectile_halo2_update_spin(
+	struct projectile_halo2 *projectile)
+{
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	real_vector3d axis = projectile->object.angular_velocity;
+	real speed = projectile_halo2_normalize(&axis);
+
+	if (speed > PROJECTILE_HALO2_EPSILON)
+	{
+		real angle = speed * (time ? time->seconds_per_tick : 1.0f / 30.0f);
+
+		projectile->flags |= 1U << _projectile_halo2_rotating_bit;
+		projectile->rotation_axis = axis;
+		projectile->rotation_sine = (real)sin(angle);
+		projectile->rotation_cosine = (real)cos(angle);
+	}
+	else
+	{
+		projectile->flags &= ~(1U << _projectile_halo2_rotating_bit);
+		projectile->rotation_sine = 0.0f;
+		projectile->rotation_cosine = 1.0f;
 	}
 }
 
@@ -1190,6 +1264,33 @@ boolean projectile_halo2_query_function_value(
 	*value = output;
 	*active = output > 0.0f;
 	return TRUE;
+}
+
+/* K projectile_apply_impulse (projectiles.cpp @retail 0xfa820): a loose
+shot takes the push and a random spin about a random axis, up to a
+quarter turn per unit of push, and leaves rest */
+void projectile_halo2_apply_impulse(
+	long projectile_index,
+	real_vector3d const *impulse)
+{
+	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
+	unsigned int *seed = main_halo2_deterministic_seed();
+	real_vector3d axis;
+	real spin;
+
+	if (!projectile || projectile->object.parent_index != NONE)
+		return;
+	projectile->object.linear_velocity.i += impulse->i;
+	projectile->object.linear_velocity.j += impulse->j;
+	projectile->object.linear_velocity.k += impulse->k;
+	projectile_halo2_random_unit_vector(seed, &axis);
+	spin = (real)main_halo2_random(seed) * PROJECTILE_HALO2_RANDOM_SCALE;
+	spin *= (real)sqrt(impulse->i * impulse->i + impulse->j * impulse->j + impulse->k * impulse->k);
+	projectile->object.angular_velocity.i += axis.i * spin * PROJECTILE_HALO2_HALF_PI;
+	projectile->object.angular_velocity.j += axis.j * spin * PROJECTILE_HALO2_HALF_PI;
+	projectile->object.angular_velocity.k += axis.k * spin * PROJECTILE_HALO2_HALF_PI;
+	projectile_halo2_update_spin(projectile);
+	object_halo2_set_physics_at_rest(projectile_index, FALSE);
 }
 
 #endif

@@ -65,6 +65,8 @@ enum
 	VEHICLE_DRIVE_HALO2_CONTACTS = 16,
 };
 
+/* K k_object_wake_speed_squared (object_velocity_change.cpp) */
+#define VEHICLE_DRIVE_HALO2_OBJECT_WAKE_SPEED_SQUARED 0.0001f
 #define VEHICLE_DRIVE_HALO2_RADIANS_PER_DEGREE 0.017453292f /* K angles.h */
 #define VEHICLE_DRIVE_HALO2_HALF_TURN 3.1415927f
 #define VEHICLE_DRIVE_HALO2_EPSILON 0.0001f /* K k_real_epsilon */
@@ -778,13 +780,24 @@ static void vehicle_drive_halo2_physics_step(
 		vehicle_drive_halo2_add_scaled(&linear_velocity, &linear_brake, dt);
 		vehicle_drive_halo2_add_scaled(&angular_velocity, &angular_brake, dt);
 	}
-	/* K object_change_velocities_and_wake */
+	/* K object_change_velocities_and_wake (object_velocity_change.cpp
+	@retail 0xb77d0): the velocities kept and given to the body; only a
+	speed above 0.01 takes the vehicle off rest, wakes it with its parents
+	and asks for its late update */
+	vehicle->unit.object.linear_velocity = linear_velocity;
+	vehicle->unit.object.angular_velocity = angular_velocity;
 	l[0] = linear_velocity.i, l[1] = linear_velocity.j, l[2] = linear_velocity.k;
 	a[0] = angular_velocity.i, a[1] = angular_velocity.j, a[2] = angular_velocity.k;
 	halo2_physics_body_set_velocity(state->body, l, a);
-	vehicle->unit.object.linear_velocity = linear_velocity;
-	vehicle->unit.object.angular_velocity = angular_velocity;
-	object_halo2_set_physics_at_rest(state->object_index, FALSE);
+	if (linear_velocity.i * linear_velocity.i + linear_velocity.j * linear_velocity.j + linear_velocity.k * linear_velocity.k >
+			VEHICLE_DRIVE_HALO2_OBJECT_WAKE_SPEED_SQUARED ||
+		angular_velocity.i * angular_velocity.i + angular_velocity.j * angular_velocity.j + angular_velocity.k * angular_velocity.k >
+			VEHICLE_DRIVE_HALO2_OBJECT_WAKE_SPEED_SQUARED)
+	{
+		object_halo2_set_physics_at_rest(state->object_index, FALSE);
+		object_halo2_wake(state->object_index);
+		object_halo2_request_late_update(state->object_index);
+	}
 	vehicle->contact_flags = 0;
 	for (i = 0; i < state->definition->friction_points.count && i < VEHICLE_DRIVE_HALO2_CONTACTS; i++)
 	{
