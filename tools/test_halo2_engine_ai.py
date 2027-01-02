@@ -449,7 +449,7 @@ def test_spacestation_cover(tmp_path):
 
 CLUMPS = re.compile(r"halo2 ai: clumps: (\d+) created, (\d+) released, (\d+) regroups, (\d+) updates, (\d+) merges, "
                     r"(\d+) props shared, (\d+) released, (\d+) references, (\d+) first sightings; states entered: "
-                    r"(\d+) idle, (\d+) postcombat, (\d+) alert, (\d+) combat")
+                    r"(\d+) idle, (\d+) postcombat, (\d+) alert, (\d+) combat; (\d+) tracking selections")
 CLUMP = re.compile(r"halo2 ai: clump (\d+) team (-?\d+) members (\d+) state (\d+) active (\d+) props: (\d+) enemies, "
                    r"(\d+) allies, (\d+) projectiles, (\d+) vehicles, (\d+) enemy bodies, (\d+) ally bodies; "
                    r"(\d+) references")
@@ -471,7 +471,7 @@ def test_spacestation_clumps(tmp_path):
     _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
     assert lines_again == lines
     (created, released, regroups, updates, merges, shared, props_released, references, sightings, idle, postcombat,
-     alert, combat) = map(int, CLUMPS.search(output).groups())
+     alert, combat, selections) = map(int, CLUMPS.search(output).groups())
     clumps = [tuple(map(int, match.groups())) for match in CLUMP.finditer(output)]
     print(f"clumps: {created} created, {released} released, {regroups} regroups, {updates} updates, {shared} shared; "
           f"live {clumps}")
@@ -479,6 +479,10 @@ def test_spacestation_clumps(tmp_path):
     # on the tenth-second ticks between
     assert regroups >= 20 and updates > 0
     assert created - released == len(clumps) and shared > 0 and references >= shared
+    # the tracked props are picked on the actors' tracking turns (K
+    # actor_select_tracked_props @retail 0x263210, on K
+    # actor_schedule_periodic_updates's turn, one actor a tick)
+    assert 0 < selections <= 600
     rows, _, _ = check_trace(output, lines, 600)
     final_tick = max(int(row[0]) for row in rows)
     living = {}
