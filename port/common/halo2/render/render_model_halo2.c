@@ -59,6 +59,8 @@ enum
 {
 	/* K k_scenario_first_sky_is_default_flag */
 	SCENARIO_HALO2_FIRST_SKY_IS_DEFAULT_FLAG = 1 << 1,
+	/* (ours) MCC's section node map, see render_model_halo2_section_node_map */
+	RENDER_MODEL_HALO2_MCC_NODE_MAP_OFFSET = 0x68,
 };
 
 /* ---------- private code */
@@ -191,6 +193,28 @@ static void render_model_halo2_vertex_matrices(
 /* K vertex_constants_set_current_nodes and node_matrices_build's ranges: a
 section's own node, else its node map's matrices in order, else the
 model's first nodes */
+/* a section's node map (K s_render_model_section_geometry's nodes): at
+0x64 on the Xbox; MCC's section record is 4 bytes longer there (0x78
+against 0x70), its map's fixup targets 0x68 (read off the sections' fixup
+entries, ours) */
+static void render_model_halo2_section_node_map(
+	struct render_model_section_geometry_halo2 const *geometry,
+	long *count,
+	XPTR(unsigned char) *address)
+{
+	if (halo2_mcc_loaded())
+	{
+		struct fixup_pointer_halo2 const *map = (struct fixup_pointer_halo2 const *)((unsigned char const *)geometry +
+			RENDER_MODEL_HALO2_MCC_NODE_MAP_OFFSET);
+
+		*count = map->count;
+		*address = map->pointer;
+		return;
+	}
+	*count = geometry->node_count;
+	*address = geometry->nodes;
+}
+
 static void render_model_halo2_section_nodes(
 	struct render_model_tag_halo2 const *model,
 	struct model_section_record_halo2 const *section,
@@ -201,6 +225,8 @@ static void render_model_halo2_section_nodes(
 	struct node_matrix_halo2 mapped[RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES];
 	long count;
 	long index;
+	long map_count;
+	XPTR(unsigned char) map_address;
 
 	if (section->node_index != NONE)
 	{
@@ -208,11 +234,12 @@ static void render_model_halo2_section_nodes(
 			D3DDevice_SetVertexShaderConstant(VERTEX_CONSTANT_HALO2_NODES, &matrices[section->node_index], 3);
 		return;
 	}
-	if (geometry->node_count > 0 && geometry->nodes)
+	render_model_halo2_section_node_map(geometry, &map_count, &map_address);
+	if (map_count > 0 && map_address)
 	{
-		unsigned char const *map = xbox_pointer(geometry->nodes);
+		unsigned char const *map = xbox_pointer(map_address);
 
-		count = geometry->node_count < (long)section->info.own_node_count ? geometry->node_count : section->info.own_node_count;
+		count = map_count < (long)section->info.own_node_count ? map_count : section->info.own_node_count;
 		if (count > RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES)
 			count = RENDER_MODEL_HALO2_DEFAULT_SECTION_NODES;
 		for (index = 0; index < count; index++)
@@ -241,9 +268,10 @@ static D3DPRIMITIVETYPE render_model_halo2_primitive(
 }
 
 /* a part's vertex program: the pass's own (the Xbox's NV2A microcode), or
-on an MCC map ours (shaders_halo2_set_vertex_shader_mcc), where a rigid
-section follows its node as an instance does (its matrix set by
-render_model_halo2_section_nodes). FALSE: not drawn */
+on an MCC map ours (shaders_halo2_set_vertex_shader_mcc), where a section
+with its node follows it as an instance does, and the others' vertices
+take their nodes' rows (set by render_model_halo2_section_nodes). FALSE:
+not drawn */
 static boolean render_model_halo2_vertex_shader(
 	long shader_tag_index,
 	long mode,
@@ -256,8 +284,9 @@ static boolean render_model_halo2_vertex_shader(
 {
 	if (halo2_mcc_loaded())
 	{
-		long kind = section->info.vertex_kind == _vertex_kind_halo2_rigid ? _vertex_kind_halo2_follows_one_node :
-			(long)section->info.vertex_kind;
+		/* a section with its own node follows it; a rigid section's
+		vertices otherwise carry their node (MCC's layout 2) */
+		long kind = section->node_index != NONE ? _vertex_kind_halo2_follows_one_node : (long)section->info.vertex_kind;
 
 		return variant && shaders_halo2_set_vertex_shader_mcc(shader_tag_index, mode, pass_index, variant_index, kind | 0x10 /* compressed */,
 			&geometry->geometry, NULL, 0, NULL, 0);
@@ -325,7 +354,8 @@ long render_model_halo2_draw_with_nodes(
 			{
 				shaders_halo2_refused("model %08lx section %ld: kind %u, compression %x, node %d, %ld mapped, %u nodes, %u own, %ld parts, "
 					"%ld indices", (unsigned long)render_model_index, section_index, section->info.vertex_kind,
-					section->info.compression_flags, section->node_index, geometry->node_count, section->info.node_count,
+					section->info.compression_flags, section->node_index, halo2_mcc_loaded() ? ((struct fixup_pointer_halo2 const *)
+					((unsigned char const *)geometry + RENDER_MODEL_HALO2_MCC_NODE_MAP_OFFSET))->count : geometry->node_count, section->info.node_count,
 					section->info.own_node_count, (long)geometry->geometry.part_count, (long)geometry->geometry.index_count);
 				if (geometry->geometry.streams)
 				{
