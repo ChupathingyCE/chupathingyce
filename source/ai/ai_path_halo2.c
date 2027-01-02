@@ -999,7 +999,7 @@ static long ai_path_halo2_biped_ground_location(long biped_index, real_point3d *
 /* K path_find_root_ground_point (ai_path_locations.cpp @retail 0x26bfa0).
 (Vehicles: their ground location comes with the AI's drivers; they take
 the default probe here) */
-static void ai_path_halo2_find_root_ground_point(long object_index, long *sector_out, struct path_node_position_halo2 *location)
+void ai_path_halo2_find_root_ground_point(long object_index, long *sector_out, struct path_node_position_halo2 *location)
 {
 	long root_index = NONE;
 	struct object_halo2_header *header;
@@ -3114,6 +3114,7 @@ boolean ai_path_halo2_finalize_actor_route(
 		ai_halo2_statistics()->path_route_steps += actor->path_count;
 		if (!actor->is_path_complete)
 			ai_halo2_statistics()->path_routes_incomplete++;
+		ai_movement_halo2_note_route(actor_index, actor->is_path_complete);
 	}
 	return actor->has_valid_path;
 }
@@ -3407,6 +3408,22 @@ boolean ai_path_halo2_trace_along_sectors(
 
 	ai_path_halo2_trace_sectors(ai_path_halo2_get_current(), origin, sector_index, NONE, direction, distance, NULL, &trace);
 	*distance_out = trace.distance;
+	return trace.blocked;
+}
+
+boolean ai_path_halo2_trace_to_sector(
+	long sector_index,
+	real_point3d const *origin,
+	real_vector3d const *direction,
+	real distance,
+	real *distance_out,
+	long *sector_out)
+{
+	struct ai_path_halo2_trace trace;
+
+	ai_path_halo2_trace_sectors(ai_path_halo2_get_current(), origin, sector_index, NONE, direction, distance, NULL, &trace);
+	*distance_out = trace.distance;
+	*sector_out = trace.sector_index;
 	return trace.blocked;
 }
 

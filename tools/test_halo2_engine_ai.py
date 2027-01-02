@@ -71,7 +71,8 @@ TRACE_LOG = re.compile(r"halo2 ai: trace (\d+) lines, hash ([0-9a-f]{8})")
 LINE = re.compile(r"(\d+) actor (\d+) squad (\d+) team (-?\d+) behavior (-?\d+)/(-?\d+)/(-?\d+) target (-?\d+) (-?\d+) "
                   r"alert (\d+) fire (\d+) at (\S+) (\S+) (\S+) weapon (-?\d+) rounds (-?\d+) (-?\d+) "
                   r"vitality (\S+) (\S+) goal (\d+) claim (-?\d+) (-?\d+) route (\d+) to (\S+) (\S+) (\S+) "
-                  r"kind (-?\d+) look (\S+) (\S+) (\S+) facing (\S+) (\S+)")
+                  r"kind (-?\d+) look (\S+) (\S+) (\S+) facing (\S+) (\S+) threat (-?\d+) search (-?\d+) (-?\d+) "
+                  r"level3 (-?\d+)")
 PROJECTILE = re.compile(r"(\d+) projectile (\d+) at (\S+) (\S+) (\S+) velocity (\S+) (\S+) (\S+)")
 SHOTS = re.compile(r"(\d+) projectiles shots (\d+) hits (\d+) (\d+)")
 END = re.compile(r"end (\d+) lines hash ([0-9a-f]{8})")
@@ -79,6 +80,11 @@ END = re.compile(r"end (\d+) lines hash ([0-9a-f]{8})")
 TOP, COMBAT, RANGED, DEFAULT, HOLD = 1, 0xE, 0xF, 0x68, 0x5
 # K k_actor_combat_alertness
 COMBAT_ALERT = 7
+# K _behavior_target_search and _track_target, the remembered prop state
+# (props.h), K e_prop_threat_level, K _goal_point and _goal_prop
+TARGET_SEARCH, TRACK_TARGET, REMEMBERED = 0x22, 0x24, 3
+THREAT_SEARCH_COMPLETE, THREAT_RECENTLY_SEEN, THREAT_PERCEIVED = 2, 5, 6
+POINT_GOAL, PROP_GOAL = 2, 7
 MCC = os.environ.get("HALO_H2_MCC_MAPS")
 SPACESTATION = "d:\\maps_halo2_mcc\\01b_spacestation.map"
 # the player's team and the humans allied (the level's scripts do it after
@@ -87,6 +93,9 @@ SPACESTATION = "d:\\maps_halo2_mcc\\01b_spacestation.map"
 FIGHT = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt,atr2_cov_fbalcony_elt"
 # the floor alone: the walls hide them from each other
 FLOOR = "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt"
+REPLANS = re.compile(r"halo2 ai: (\d+) incomplete routes, (\d+) replanned \((\d+) reached their last step first\), (\d+) failed; "
+                     r"replanned ways: (\d+) arrived, (\d+) new goals, (\d+) actors gone; before a replan: (\d+) new goals, "
+                     r"(\d+) actors gone; (\d+) open")
 POSITIONS = re.compile(r"halo2 ai: (\d+) firing-position searches, (\d+) claims, (\d+) paths planned \((\d+) failed\)")
 PATHS = re.compile(r"halo2 ai: (\d+) sectors, (\d+) path bindings, (\d+) path searches \((\d+) found, (\d+) nodes\), "
                    r"(\d+) routes \((\d+) steps, (\d+) incomplete\)")
@@ -191,16 +200,25 @@ def test_spacestation_fight(tmp_path):
     # position takes over, walking to a squad-area position (K
     # actor_behavior_hold_position_move @retail 0x1b1f70); a target seen
     # again (high priority, K actor_behavior_ranged_attack_priority @retail
-    # 0x1aef40) interrupts hold position with a new ranged attack. So both
-    # sides still fight after thirteen seconds. (Not at the last tick: by
-    # then every target is remembered, not perceived, and the children
-    # that look for a remembered target, K joint_search and target_search
-    # @retail 0x1b5a20, need the props' tracking views, which we don't
-    # have yet; hold position's control lowers the weapon, K @retail
-    # 0x1b21f0)
-    fighting = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == RANGED]
+    # 0x1aef40) interrupts hold position with a new ranged attack. A target
+    # lost from sight is remembered in the actor's tracking view (K
+    # actor_remember_prop @retail 0x25c860) at its last known position, and
+    # the target search (K @retail 0x1b5a20) sends its tracker there (K
+    # actor_behavior_track_target_move @retail 0x1b2770), so both sides
+    # still fight at the last tick
+    last = [row for row in rows if int(row[0]) == int(rows[-1][0])]
+    fighting = [row for row in last if int(row[5]) == COMBAT and int(row[6]) == RANGED]
     assert fighting and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in fighting)
-    assert {int(row[3]) for row in fighting if int(row[0]) >= 400} == {2, 3}
+    assert {int(row[3]) for row in fighting} == {2, 3}
+    # a perceived target's threat is rated from its range and facing (K
+    # prop_update_threat_level @retail 0x267180: perceived and above), a
+    # remembered one's below (remembered, position checked, search over)
+    assert all(int(row[32]) >= THREAT_PERCEIVED for row in fighting)
+    searching = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == TARGET_SEARCH]
+    assert searching and all(int(row[8]) >= REMEMBERED for row in searching)
+    assert all(THREAT_SEARCH_COMPLETE <= int(row[32]) <= THREAT_RECENTLY_SEEN for row in searching)
+    tracking = [row for row in searching if int(row[35]) == TRACK_TARGET and int(row[33]) == 0]
+    assert tracking and {int(row[19]) for row in tracking} & {POINT_GOAL, PROP_GOAL}
     holding = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == HOLD]
     assert holding and any(row[20] != "-1" for row in holding)
     behaviors = {}
@@ -310,6 +328,14 @@ def test_spacestation_firing_positions(tmp_path):
 
 
 def test_spacestation_paths(tmp_path):
+    """01b FIGHT's routes. A route longer than the actor's steps or 20 units
+    is cut there and marked incomplete (K path_smooth_steps @retail
+    0x2c2060); the actor plans it again on the way, before its last step
+    (K actor_path_advance @retail 0x1f3100 sets the incomplete route status
+    only when the last step comes first). This replaces the old check that
+    no route was incomplete, which predates the tracking views: it held only
+    while no actor walked to a remembered target's last known position
+    across the atrium."""
     # the firing positions are ranked by the length of the way there: one
     # search over the level's sectors from the actor (K
     # firing_position_select_best_candidate, path_estimate_distance), which
@@ -329,7 +355,22 @@ def test_spacestation_paths(tmp_path):
     assert searches <= runs <= searches + planned and found == runs and nodes > 8 * runs
     # every route found, the way round corners in more than one step
     assert planned > 0 and failed == 0 and routes == planned
-    assert steps > routes and incomplete == 0
+    assert steps > routes
+    (incomplete_again, replanned, last_step_first, replan_failed, arrived, new_goals, gone, pending_new_goals,
+     pending_gone, still_open) = map(int, REPLANS.search(output).groups())
+    print(f"routes: {incomplete} incomplete, {replanned} replanned, {replan_failed} failed; replanned ways "
+          f"{arrived} arrived, {new_goals} new goals, {gone} actors gone; before a replan {pending_new_goals} "
+          f"new goals, {pending_gone} actors gone; {still_open} still going at the last tick")
+    assert incomplete_again == incomplete and replanned > 0
+    # every incomplete route is planned again before the actor reaches its
+    # last step, and none fails
+    assert last_step_first == 0 and replan_failed == 0
+    # each way ends in arrival or a new goal (K actor_set_goal's reset):
+    # one incomplete route starts each way, each replan continues one; at
+    # the last tick at most one way per actor is still being walked
+    ways = arrived + new_goals + gone + pending_new_goals + pending_gone + still_open
+    assert ways > 0 and gone == pending_gone == 0 and still_open <= 6
+    assert arrived + new_goals + pending_new_goals >= ways - still_open
 
 
 def test_tutorial_paths(tmp_path):

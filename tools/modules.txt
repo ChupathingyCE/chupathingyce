@@ -1018,6 +1018,7 @@ source/ai/ai_looking_halo2.c                                        halo2/ai    
 source/ai/ai_movement_halo2.c                                       halo2/ai          game
 source/ai/ai_path_halo2.c                                           halo2/ai          game
 source/ai/ai_profile.c                                              decomp            game
+source/ai/ai_props_halo2.c                                          halo2/ai          game
 source/ai/ai_scenario_definitions.c                                 decomp            game
 source/ai/ai_script.c                                               decomp            game
 source/ai/ai_scripts_halo2.c                                        halo2/ai          game

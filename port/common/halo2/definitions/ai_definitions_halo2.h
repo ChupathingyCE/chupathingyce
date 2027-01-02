@@ -259,6 +259,19 @@ struct character_combat_ramp_halo2
 };
 HALO2_CHECK_SIZE(struct character_combat_ramp_halo2, 0xC);
 
+/* K s_character_tracking_settings (character_tag_accessors.h): one entry
+of the character's tracking style block, how long a search lasts and how
+the actor moves while it tracks */
+struct character_tracking_halo2
+{
+	unsigned long flags; /* bit 0 crouch, bit 1 half throttle */
+	real minimum_time;
+	real maximum_time;
+	real minimum_inspection_distance;
+	real full_score_distance;
+};
+HALO2_CHECK_SIZE(struct character_tracking_halo2, 0x14);
+
 /* K s_character_weapon_settings: the character's ranges, aim and
 ammunition for one weapon */
 struct character_weapon_halo2

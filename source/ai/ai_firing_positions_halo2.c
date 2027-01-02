@@ -100,6 +100,8 @@ enum
 	AI_FIRING_POSITIONS_HALO2_AREA_DEFAULT_FLAG = 1 << _firing_positions_halo2_area_default,
 	AI_FIRING_POSITIONS_HALO2_AREA_SEARCH_FLAG = 1 << _firing_positions_halo2_area_search,
 	AI_FIRING_POSITIONS_HALO2_AREA_PREFERRED_FLAG = 1 << _firing_positions_halo2_area_preferred,
+	/* K firing_position_search.cpp k_all_area_types_mask */
+	AI_FIRING_POSITIONS_HALO2_ALL_AREA_TYPES = 15,
 	/* K squad_management.cpp, firing_position_search.cpp: an area's flags */
 	AI_FIRING_POSITIONS_HALO2_AREA_VEHICLE_FLAG = 1,
 	AI_FIRING_POSITIONS_HALO2_AREA_PERCH_BIT = 1,
@@ -2239,6 +2241,107 @@ boolean ai_firing_positions_halo2_squad_has(
 			return TRUE;
 	}
 	return FALSE;
+}
+
+boolean ai_firing_positions_halo2_squad_has_nearby(
+	long actor_index,
+	struct path_node_position_halo2 const *point,
+	long sector_index,
+	real radius,
+	real path_distance)
+{
+	/* K squad_has_nearby_firing_position (firing_position_search.cpp
+	@retail 0x2601f0), on the ground. (The flyers' straight-line access
+	test comes with flight) */
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_firing_positions_halo2_area_search iterator;
+	struct ai_path_halo2_search *buffer = NULL;
+	boolean result = FALSE;
+
+	if (!actor || actor->squad_index == NONE || actor->flying || sector_index < 0 ||
+		sector_index >= ai_path_halo2_sector_count())
+		return FALSE;
+	/* with a path limit, one search out of the point */
+	if (path_distance > 0.0f && (buffer = ai_path_halo2_scratch_get()) != NULL)
+	{
+		struct ai_path_halo2_source source;
+		struct ai_path_halo2_settings settings;
+		struct character_movement_halo2 *movement = character_halo2_block(actor->character_index,
+			offsetof(struct character_definition_halo2, movement_settings), sizeof(struct character_movement_halo2), 0);
+
+		ai_path_halo2_source_initialize(&source, movement ? movement->radius : 0.0f, TRUE, NONE, 0.0f);
+		ai_path_halo2_source_assign_origin(&source, point, sector_index);
+		source.distance_limit_valid = TRUE;
+		source.distance_limit = path_distance;
+		ai_path_halo2_build_settings(actor_index, &settings);
+		ai_path_halo2_search_initialize(buffer, NULL, &settings, &source);
+		ai_path_halo2_search_run(buffer);
+	}
+	ai_firing_positions_halo2_begin_area_search(&iterator, (short)actor->squad_index, AI_FIRING_POSITIONS_HALO2_ALL_AREA_TYPES,
+		actor->vehicle_index != NONE);
+	while (!result && ai_firing_positions_halo2_next_area(&iterator) != NONE)
+	{
+		struct firing_area_halo2 *area = ai_firing_positions_halo2_area(iterator.zone_index, iterator.current);
+		short index;
+
+		if (!area)
+			continue;
+		for (index = area->first; index < area->first + area->count; index++)
+		{
+			struct ai_reference_halo2 reference;
+			struct firing_position_halo2 *candidate;
+			struct path_node_position_halo2 const *candidate_point;
+			real distance_squared;
+
+			reference.entry_index = index;
+			reference.block_or_type = iterator.zone_index;
+			candidate = ai_firing_positions_halo2_resolve(reference);
+			if (!candidate)
+				continue;
+			candidate_point = (struct path_node_position_halo2 const *)candidate;
+			if (point->binding_index == candidate_point->binding_index)
+			{
+				real_vector3d delta;
+
+				delta.i = candidate_point->point.x - point->point.x;
+				delta.j = candidate_point->point.y - point->point.y;
+				delta.k = candidate_point->point.z - point->point.z;
+				distance_squared = (delta.j * delta.j + delta.k * delta.k) + delta.i * delta.i;
+			}
+			else
+			{
+				real_point3d start, end;
+
+				ai_path_halo2_world_position(point, &start);
+				ai_path_halo2_world_position(candidate_point, &end);
+				distance_squared = (end.y - start.y) * (end.y - start.y) + (end.z - start.z) * (end.z - start.z) +
+					(end.x - start.x) * (end.x - start.x);
+			}
+			/* only positions strictly inside the radius */
+			if (distance_squared < radius * radius)
+			{
+				if (path_distance > 0.0f)
+				{
+					real distance = 0.0f;
+
+					if (buffer && ai_path_halo2_estimate_distance(buffer, candidate->sector_index, candidate_point,
+						&distance, NULL, NULL) && path_distance > distance)
+					{
+						result = TRUE;
+						break;
+					}
+				}
+				else
+				{
+					result = TRUE;
+					break;
+				}
+			}
+		}
+	}
+	if (buffer)
+		ai_path_halo2_scratch_release(buffer);
+	return result;
 }
 
 boolean ai_firing_positions_halo2_engagement_limits(

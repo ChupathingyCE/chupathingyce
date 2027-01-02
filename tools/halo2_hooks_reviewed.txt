@@ -83,6 +83,7 @@ source/ai/ai_halo2.c f1dee2d9e1acbff7
 source/ai/ai_looking_halo2.c f1dee2d9e1acbff7
 source/ai/ai_movement_halo2.c f1dee2d9e1acbff7
 source/ai/ai_path_halo2.c f1dee2d9e1acbff7
+source/ai/ai_props_halo2.c f1dee2d9e1acbff7
 source/ai/ai_scripts_halo2.c f1dee2d9e1acbff7
 source/ai/ai_squads_halo2.c f1dee2d9e1acbff7
 source/ai/encounters.c 65a4a0d63a80176f

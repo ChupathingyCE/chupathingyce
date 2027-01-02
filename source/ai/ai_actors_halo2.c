@@ -71,14 +71,12 @@ enum
 	_ai_actors_halo2_priority_minimum = 1, /* K k_actor_priority_minimum */
 	_ai_actors_halo2_priority_high = 3,
 	/* K e_activity_mode used by combat_start */
-	/* K e_perception_mode */
+	/* K e_perception_mode, and K's _perception_full visibility */
 	_ai_actors_halo2_perception_full = 0,
 	/* (ours) the burst and its pause in ticks at 30 a second, until the
 	firing patterns */
 	AI_ACTORS_HALO2_BURST_SECONDS_TIMES_TEN = 10,
 	AI_ACTORS_HALO2_BURST_PAUSE_SECONDS_TIMES_TEN = 10,
-	/* (ours) how many checks a remembered enemy is kept */
-	AI_ACTORS_HALO2_REMEMBER_CHECKS = 150,
 	/* K e_actor_aim_mode (actor_behavior.h), K e_actor_direction_type
 	(actor_datum.h), K e_detection_level (props.h) */
 	_ai_actors_halo2_aim_requested = 2,
@@ -94,7 +92,39 @@ enum
 	/* K actor_behavior_hold_position.h */
 	_ai_actors_halo2_hold_default_mode = 3,
 	_ai_actors_halo2_hold_alert_flags = 2,
+	/* K actor_behavior_choice.cpp: the state mask's seat bits, and K
+	k_target_search_states (actor_behavior.h): alert states 2 to 9 on foot
+	or driving */
+	AI_ACTORS_HALO2_STATE_ON_FOOT_SHIFT = 10,
+	AI_ACTORS_HALO2_STATE_DRIVER_SHIFT = 11,
+	AI_ACTORS_HALO2_STATE_PASSENGER_SHIFT = 12,
+	AI_ACTORS_HALO2_TARGET_SEARCH_STATES = 0xFFC,
+	/* track target's index in K g_actor_behavior_target_search_child_table */
+	AI_ACTORS_HALO2_SEARCH_CHILD_TRACK_TARGET = 2,
+	/* K actor_behavior_track_target.cpp, path.h, character_tag_accessors.h, actor_datum.h */
+	AI_ACTORS_HALO2_TRACKING_VEHICLE_EXCLUSION_LIMIT = 3,
+	AI_ACTORS_HALO2_LAST_PATH_EXCLUSION_MASK = 32,
+	AI_ACTORS_HALO2_TRACKING_CROUCH_FLAG = 1,
+	AI_ACTORS_HALO2_TRACKING_HALF_THROTTLE_FLAG = 2,
+	AI_ACTORS_HALO2_ALERT_FAST_NOTICE = 3,
+	/* K _style_block_index_tracking (character_tag_accessors.cpp) */
+	AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_TRACKING = 3,
 };
+/* K actor_behavior_track_target.cpp, actor_behavior_target_search.cpp and
+actor_behavior.h */
+#define AI_ACTORS_HALO2_SEARCH_TRACE_DISTANCE 1.8f
+#define AI_ACTORS_HALO2_SEARCH_CLEARANCE 0.3f
+#define AI_ACTORS_HALO2_SEARCH_DISTANCE_LIMIT_BEFORE_CLEARANCE 1.5f
+#define AI_ACTORS_HALO2_TRACKING_ARRIVAL_RADIUS 0.7f
+#define AI_ACTORS_HALO2_TRACKING_STOP_DISTANCE_SQUARED 1.0f
+#define AI_ACTORS_HALO2_TRACKING_MINIMUM_AIM_SECONDS 3.0f
+#define AI_ACTORS_HALO2_TRACKING_DURATION_SECONDS 3.0f
+#define AI_ACTORS_HALO2_TRACKING_FOOT_RADIUS 3.0f
+#define AI_ACTORS_HALO2_TRACKING_VEHICLE_RADIUS 6.0f
+#define AI_ACTORS_HALO2_INVESTIGATION_FOOT_RADIUS 2.0f
+#define AI_ACTORS_HALO2_INVESTIGATION_VEHICLE_RADIUS 5.0f
+#define AI_ACTORS_HALO2_DEFAULT_INVESTIGATION_SECONDS 8.0f
+#define AI_ACTORS_HALO2_MINIMUM_SEARCH_CALLOUT_SECONDS 2.0f
 /* K actor_behavior_combat.cpp */
 #define AI_ACTORS_HALO2_MOVEMENT_GOAL_RESET_SECONDS 0.2f
 #define AI_ACTORS_HALO2_ATTACK_CALLOUT_MINIMUM_SECONDS 3.0f
@@ -283,6 +313,46 @@ static boolean ai_actors_halo2_unit_alive(
 	return unit && unit->death_time == NONE;
 }
 
+boolean ai_actors_halo2_unit_is_alive(
+	long unit_index)
+{
+	return ai_actors_halo2_unit_alive(unit_index);
+}
+
+/* K random_real_between on the deterministic seed */
+static real ai_actors_halo2_random_between(real lower, real upper)
+{
+	real fraction = (real)main_halo2_random(main_halo2_deterministic_seed()) * (1.0f / 65535.0f);
+
+	return lower + (upper - lower) * fraction;
+}
+
+/* K actor_get_character_tracking_settings (character_tag_accessors.cpp
+@retail 0x1e4db0): the entry the actor's style picks of the character's
+(or its nearest parent's) tracking block; an index past its end gives the
+first */
+static struct character_tracking_halo2 *ai_actors_halo2_tracking_settings(
+	long actor_index)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_style_halo2 *style = ai_squads_halo2_actor_style(actor_index);
+	long block_offset = offsetof(struct character_definition_halo2, style_blocks) +
+		_character_halo2_style_tracking * sizeof(struct character_block_halo2);
+	short settings_index = 0;
+	void *result;
+
+	if (!actor)
+		return NULL;
+	if (style)
+		settings_index = style->block_indices[AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_TRACKING] ?
+			(short)(style->block_indices[AI_ACTORS_HALO2_STYLE_BLOCK_INDEX_TRACKING] - 1) : style->default_index;
+	result = character_halo2_block(actor->character_index, block_offset, sizeof(struct character_tracking_halo2),
+		settings_index);
+	if (!result)
+		result = character_halo2_block(actor->character_index, block_offset, sizeof(struct character_tracking_halo2), 0);
+	return (struct character_tracking_halo2 *)result;
+}
+
 static struct character_perception_halo2 *ai_actors_halo2_perception(
 	struct actor_halo2 const *actor)
 {
@@ -318,11 +388,13 @@ struct character_weapon_halo2 *ai_actors_halo2_weapon_settings(
 /* K prop_sample_object_motion (actor_props.cpp @retail 0x2640c0) and the
 parts of K prop_observation_update_from_object (@retail 0x25ccd0) that
 exist: where the object is, how its root moves and where it is in the
-structure, its head and its body. (The sector and the path position wait
-for K prop_update_path_location, ai_path_halo2.c) */
-static void ai_actors_halo2_sample_object(
+structure, its head and its body, and whether it just fired (the event).
+(The sector and the path position wait for K prop_update_path_location,
+ai_path_halo2.c) */
+void ai_actors_halo2_sample_object(
 	long object_index,
-	struct ai_observation_halo2 *state)
+	struct ai_observation_halo2 *state,
+	short event_type)
 {
 	struct object_halo2 *object = object_halo2_get(object_index);
 	struct object_halo2 *root = object_halo2_get(ai_actors_halo2_root_object(object_index));
@@ -331,6 +403,7 @@ static void ai_actors_halo2_sample_object(
 	if (!object || !root || !header)
 		return;
 	state->sample_ticks = ai_actors_halo2_game_time();
+	state->has_fired_recently = event_type == _ai_actors_halo2_prop_event_fired;
 	object_halo2_world_position(object_index, &state->position);
 	state->velocity = root->linear_velocity;
 	state->location.leaf_index = root->leaf_index;
@@ -703,7 +776,7 @@ static void ai_actors_halo2_refresh_sight(
 		struct unit_halo2 *unit = unit_halo2_get(object_index);
 		real_point3d eye;
 		short detection, visual_detection;
-
+		boolean clear_view;
 		short team;
 
 		if (!unit || object_index == actor->unit_index || !ai_actors_halo2_unit_alive(object_index))
@@ -717,7 +790,7 @@ static void ai_actors_halo2_refresh_sight(
 		view first, then what is heard at the object's position, the
 		strongest cue */
 		{
-			boolean clear_view = ai_actors_halo2_line_of_sight(&actor->head_position, &eye, actor->unit_index);
+			clear_view = ai_actors_halo2_line_of_sight(&actor->head_position, &eye, actor->unit_index);
 			real_point3d sound_point;
 			short audibility;
 
@@ -745,61 +818,94 @@ static void ai_actors_halo2_refresh_sight(
 		if (prop_ref_index != NONE)
 		{
 			struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
+			struct ai_prop_view_halo2 *view = ai_props_halo2_view(prop_ref_index);
 			real duration = settings->notice_durations[detection - 1];
 			real_vector3d delta;
 
 			reference->visual_detection_level = (signed char)visual_detection;
 			reference->detection_level = (signed char)detection;
-			ai_actors_halo2_vector_between(&actor->head_position, &eye, &delta);
-			reference->distance = (real)sqrt(ai_actors_halo2_dot(&delta, &delta));
-			if (duration <= 0.0f)
-				reference->notice_progress = 1.0f;
-			else
-				reference->notice_progress += (real)check_interval_ticks / (duration * ticks_per_second);
-			if (reference->notice_progress >= 1.0f)
+			/* K prop_ref_update_awareness: the view's visibility (ours:
+			clear or blocked, K's levels come with its sight probes) */
+			if (view)
+				view->visibility = clear_view ? _ai_actors_halo2_perception_full : _prop_halo2_perception_blocked;
+			if (reference->tracking_index == NONE)
 			{
-				reference->notice_progress = 1.0f;
-				if (reference->state != _prop_halo2_perceived)
-				{
-					if (reference->state == _prop_halo2_unnoticed)
-						counts->notices++;
-					reference->state = _prop_halo2_perceived;
-				}
-				reference->remembered_checks = 0;
+				ai_actors_halo2_vector_between(&actor->head_position, &eye, &delta);
+				reference->distance = (real)sqrt(ai_actors_halo2_dot(&delta, &delta));
 			}
+			/* K actor_refresh_sight_and_memory: an unnoticed prop's notice
+			and a remembered one found again (ours: on the sight checks,
+			by the check's interval) */
+			if (reference->state == _prop_halo2_unnoticed || reference->state == _prop_halo2_being_reacquired)
+			{
+				boolean first = reference->state == _prop_halo2_unnoticed;
+
+				if (duration <= 0.0f)
+					reference->notice_progress = 1.0f;
+				else
+					reference->notice_progress += (real)check_interval_ticks / (duration * ticks_per_second);
+				if (reference->notice_progress >= 1.0f)
+				{
+					if (first)
+						counts->notices++;
+					ai_props_halo2_notice(actor_index, prop_ref_index, first ? 0 : NONE, &actor->head_position);
+					if (first && reference->visual_detection_level < _prop_halo2_detection_faint &&
+						ai_props_halo2_can_be_remembered(reference))
+						ai_props_halo2_remember(prop_ref_index);
+					reference->notice_progress = 1.0f;
+				}
+			}
+			ai_props_halo2_record_awareness(prop_ref_index);
+			/* K's sampled prop is tracked after its awareness */
+			ai_props_halo2_update_tracking(actor_index, prop_ref_index, &actor->head_position, FALSE);
 		}
 	}
-	/* what it no longer sees or hears it loses, then remembers for a while */
+	/* K prop_ref_update_awareness for each tracked prop, seen or not: an
+	unseen one's view is blocked, and a remembered prop's last known position
+	is checked from here (ours: every tracked prop on the actor's sight
+	check, K one prop a check) */
 	for (prop_ref_index = actor->first_prop_ref_index; prop_ref_index != NONE;)
 	{
 		struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
+		struct ai_prop_view_halo2 *view;
 
 		if (!reference)
 			break;
-		if (reference->detection_level == _prop_halo2_detection_none)
+		view = ai_props_halo2_view(prop_ref_index);
+		if (view && reference->detection_level == _prop_halo2_detection_none)
+			view->visibility = _prop_halo2_perception_blocked;
+		if (view && reference->state >= _prop_halo2_remembered)
 		{
-			if (reference->state == _prop_halo2_perceived)
-				reference->state = _prop_halo2_just_lost;
-			else if (reference->state == _prop_halo2_just_lost)
-				reference->state = _prop_halo2_remembered;
-			else if (reference->state == _prop_halo2_remembered &&
-				++reference->remembered_checks > AI_ACTORS_HALO2_REMEMBER_CHECKS)
-				reference->state = _prop_halo2_unnoticed;
-			if (reference->state == _prop_halo2_unnoticed && reference->notice_progress > 0.0f)
-				reference->notice_progress = 0.0f;
+			struct ai_observation_halo2 *state = ai_actors_halo2_observe(prop_ref_index);
+
+			if (!view->is_last_position_checked && state)
+			{
+				boolean last_clear = !blind &&
+					ai_actors_halo2_line_of_sight(&actor->head_position, &state->sight_point, actor->unit_index);
+
+				view->last_position_visibility = last_clear ? _ai_actors_halo2_perception_full :
+					_prop_halo2_perception_blocked;
+				view->last_position_detection = last_clear ?
+					ai_actors_halo2_rate_visual_detection(actor, &actor->head_position, &state->sight_point) :
+					_prop_halo2_detection_none;
+			}
+			else if (view->is_last_position_checked)
+				view->last_position_detection = _prop_halo2_detection_high;
 		}
 		prop_ref_index = reference->next_index;
 	}
 }
 
 /* the target: the nearest noticed living enemy (K
-actor_assess_combat_situation scores them; ours takes the nearest) */
+actor_assess_combat_situation @retail 0x266640 scores them; ours takes
+the nearest), and K's threat pass: each noticed prop's threat level (K
+prop_update_threat_level), the highest the actor's */
 static void ai_actors_halo2_choose_target(
 	struct actor_halo2 *actor)
 {
-	long prop_ref_index, best = NONE;
+	long prop_ref_index, best = NONE, most_threatening = NONE;
 	real best_distance = 0.0f;
-	short hostile = 0, detected = 0;
+	short hostile = 0, detected = 0, highest_threat = _prop_halo2_threat_none;
 
 	for (prop_ref_index = actor->first_prop_ref_index; prop_ref_index != NONE;)
 	{
@@ -810,6 +916,13 @@ static void ai_actors_halo2_choose_target(
 		if (reference->type == _prop_halo2_enemy && reference->state != _prop_halo2_unnoticed &&
 			ai_actors_halo2_unit_alive(reference->object_index))
 		{
+			short level = ai_props_halo2_update_threat_level(prop_ref_index);
+
+			if (level > highest_threat)
+			{
+				highest_threat = level;
+				most_threatening = prop_ref_index;
+			}
 			hostile++;
 			if (reference->state == _prop_halo2_perceived)
 				detected++;
@@ -824,7 +937,8 @@ static void ai_actors_halo2_choose_target(
 	actor->hostile_prop_count = (signed char)hostile;
 	actor->detected_hostile_count = (signed char)detected;
 	actor->current_target_prop_ref_index = best;
-	actor->threat_level = best != NONE ? 1 : 0;
+	actor->threat_level = highest_threat;
+	actor->highest_threat_prop_ref_index = most_threatening;
 	if (best != NONE && actor->alert_state < _actor_halo2_alert_combat)
 	{
 		actor->alert_state = _actor_halo2_alert_combat;
@@ -1048,28 +1162,446 @@ static short ai_actors_halo2_hold_position_evaluate(
 	return _ai_actors_halo2_result_continue;
 }
 
-/* K actor_behavior_hold_position_control (@retail 0x1b21f0). (Without the
-props' tracking records, K's aim at a recently seen or searched-for target
-with the weapon lowered waits: the weapon is lowered) */
+/* K actor_behavior_hold_position_control (@retail 0x1b21f0): a perceived
+target is fired at; a remembered one recently seen, or whose search failed,
+is aimed at with the weapon lowered */
 static void ai_actors_halo2_hold_position_control(
 	struct actor_halo2 *actor)
 {
 	struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
 
-	if (actor->alert_state > _actor_halo2_alert_baseline && reference && reference->state >= _prop_halo2_perceived &&
-		reference->state <= _prop_halo2_just_lost)
+	if (actor->alert_state > _actor_halo2_alert_baseline && reference)
 	{
-		actor->aiming_direction_type = _actor_halo2_direction_target;
-		actor->wants_to_fire = TRUE;
-		actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+		struct ai_prop_view_halo2 *view;
+
+		if (reference->state >= _prop_halo2_perceived && reference->state <= _prop_halo2_just_lost)
+		{
+			actor->aiming_direction_type = _actor_halo2_direction_target;
+			actor->wants_to_fire = TRUE;
+			actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+			return;
+		}
+		view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+		if (view)
+		{
+			if (view->threat_level >= _prop_halo2_threat_recently_seen)
+			{
+				actor->aiming_mode = _ai_actors_halo2_aim_requested;
+				actor->aiming_direction_type = _actor_halo2_direction_target;
+			}
+			else if (view->is_search_complete && view->has_search_failed)
+			{
+				actor->aiming_mode = _ai_actors_halo2_aim_requested;
+				actor->aiming_direction_type = _actor_halo2_direction_target;
+			}
+		}
+		actor->allows_idle_animation = TRUE;
+		actor->wants_weapon_lowered = TRUE;
 		return;
 	}
 	actor->allows_idle_animation = TRUE;
 	actor->wants_weapon_lowered = TRUE;
 }
 
+/* K actor_behavior_get_state_mask (actor_behavior_choice.cpp @retail
+0x1a7ad0) against a handler's mask, and the squad's allowed types (K
+actor_behavior_get_allowed_types @retail 0x1a7b30: the squad's style, else
+all; the command scripts' and vehicles' styles come with them) */
+static boolean ai_actors_halo2_behavior_eligible(
+	struct actor_halo2 const *actor,
+	short type,
+	unsigned long handler_mask)
+{
+	long seat_shift = actor->is_passenger ? AI_ACTORS_HALO2_STATE_PASSENGER_SHIFT :
+		actor->is_driver ? AI_ACTORS_HALO2_STATE_DRIVER_SHIFT : AI_ACTORS_HALO2_STATE_ON_FOOT_SHIFT;
+	unsigned long state_mask = (1UL << (actor->alert_state & 0xFF)) | (1UL << seat_shift);
+	struct squad_halo2 *squad = actor->squad_index != NONE ? squad_halo2_get(actor->squad_index) : NULL;
+
+	if ((state_mask & handler_mask) != state_mask)
+		return FALSE;
+	if (squad && !((squad->enabled_types[type >> 5] >> (type & 31)) & 1))
+		return FALSE;
+	return TRUE;
+}
+
+/* K actor_behavior_track_target_priority (actor_behavior_track_target.cpp
+@retail 0x1b2340): high with a tracked target remembered or being found
+again */
+static short ai_actors_halo2_track_target_priority(
+	struct actor_halo2 const *actor)
+{
+	struct ai_prop_reference_halo2 *node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+
+	if (actor->is_swarm || !node)
+		return _ai_actors_halo2_priority_none;
+	if (ai_props_halo2_view(actor->current_target_prop_ref_index) && node->state >= _prop_halo2_remembered)
+		return _ai_actors_halo2_priority_high;
+	return _ai_actors_halo2_priority_none;
+}
+
+/* K actor_behavior_track_target_start (@retail 0x1b23c0): the target has a
+view and a squad position lies near the place to search, else the whole
+search ends (a last known position) or this try does (an investigation
+point). (The search's callouts come with the dialogue) */
+static boolean ai_actors_halo2_track_target_start(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_track_target_state_halo2 *state)
+{
+	struct ai_observation_halo2 *target_observation = ai_actors_halo2_observe(actor->current_target_prop_ref_index);
+	struct ai_prop_view_halo2 *view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	real duration;
+	long ticks;
+
+	if (!view || !target_observation)
+		return FALSE;
+	if (view->search_mode == _prop_halo2_search_last_known_position)
+	{
+		duration = AI_ACTORS_HALO2_TRACKING_DURATION_SECONDS;
+		ai_path_halo2_prop_update_location(actor->current_target_prop_ref_index);
+		if (target_observation->sector_index == NONE ||
+			!ai_firing_positions_halo2_squad_has_nearby(actor_index, &target_observation->path_position,
+				target_observation->sector_index, actor->vehicle_index != NONE ? AI_ACTORS_HALO2_TRACKING_VEHICLE_RADIUS :
+				AI_ACTORS_HALO2_TRACKING_FOOT_RADIUS, 0.0f))
+		{
+			ai_props_halo2_search_finish(actor->current_target_prop_ref_index, _prop_halo2_search_unreachable, actor_index);
+			return FALSE;
+		}
+	}
+	else
+	{
+		struct character_tracking_halo2 *settings = ai_actors_halo2_tracking_settings(actor_index);
+
+		duration = settings ? ai_actors_halo2_random_between(settings->minimum_time, settings->maximum_time) :
+			AI_ACTORS_HALO2_DEFAULT_INVESTIGATION_SECONDS;
+		if (!ai_firing_positions_halo2_squad_has_nearby(actor_index, &view->investigation_destination,
+			view->investigation_sector_index, actor->vehicle_index == NONE ? AI_ACTORS_HALO2_INVESTIGATION_FOOT_RADIUS :
+			AI_ACTORS_HALO2_INVESTIGATION_VEHICLE_RADIUS, 0.0f))
+			return FALSE;
+	}
+	ticks = lrintf((real)ai_actors_halo2_ticks_per_second() * duration);
+	/* as K's, the remaining ticks never count down */
+	state->remaining_ticks = (short)ticks;
+	state->duration_ticks = (short)ticks;
+	state->unused_tracking_value = 0;
+	state->is_finished = FALSE;
+	state->unused_tracking_flag = FALSE;
+	ai_movement_halo2_reset_goal(actor_index);
+	ai_halo2_statistics()->track_targets_started++;
+	return TRUE;
+}
+
+/* K actor_behavior_track_target_evaluate (@retail 0x1b2630): ends when the
+move finishes or the target or its view is gone. (The lines for a checked
+position come with the dialogue) */
+static short ai_actors_halo2_track_target_evaluate(
+	struct actor_halo2 const *actor,
+	struct actor_track_target_state_halo2 const *state)
+{
+	if (state->is_finished)
+		return _ai_actors_halo2_result_none;
+	if (actor->current_target_prop_ref_index == NONE || !ai_props_halo2_view(actor->current_target_prop_ref_index))
+		return _ai_actors_halo2_result_none;
+	return _ai_actors_halo2_result_continue;
+}
+
+/* K actor_behavior_track_target_move (@retail 0x1b2770): to the last known
+position and up to 1.2 past it along the search direction over the sectors,
+else to the prop; a failed goal near the point, or after the route's
+exclusions run out, ends the tracking (and an unreachable last known
+position ends the search). (The investigation point's arrival test comes
+with the sightings that set it: this engine's searches are all of a last
+known position) */
+static void ai_actors_halo2_track_target_move(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_track_target_state_halo2 *state)
+{
+	struct ai_prop_view_halo2 *view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	struct path_node_position_halo2 target;
+	boolean result;
+
+	if (actor->route_status == _actor_halo2_route_arrived)
+	{
+		state->is_finished = TRUE;
+		return;
+	}
+	if (!actor->can_update_path || !view)
+		return;
+	state->is_finished = FALSE;
+	if (view->search_mode == _prop_halo2_search_last_known_position)
+	{
+		real_vector3d *direction = &view->search_direction;
+		struct ai_observation_halo2 *observation;
+		real distance = 0.0f;
+		long sector_index = NONE;
+		boolean blocked = TRUE;
+
+		ai_path_halo2_prop_update_location(actor->current_target_prop_ref_index);
+		observation = ai_actors_halo2_observe(actor->current_target_prop_ref_index);
+		if (!observation)
+			return;
+		if ((real)sqrt(direction->i * direction->i + direction->j * direction->j + direction->k * direction->k) > 0.0f)
+			blocked = ai_path_halo2_trace_to_sector(observation->sector_index, &observation->path_position.point, direction,
+				AI_ACTORS_HALO2_SEARCH_TRACE_DISTANCE, &distance, &sector_index);
+		if ((real)sqrt(direction->i * direction->i + direction->j * direction->j + direction->k * direction->k) > 0.0f &&
+			(!blocked || distance > AI_ACTORS_HALO2_SEARCH_CLEARANCE))
+		{
+			real_point3d const *origin = &observation->path_position.point;
+
+			/* even a clear trace advances at most 1.2 */
+			if (distance > AI_ACTORS_HALO2_SEARCH_DISTANCE_LIMIT_BEFORE_CLEARANCE)
+				distance = AI_ACTORS_HALO2_SEARCH_DISTANCE_LIMIT_BEFORE_CLEARANCE;
+			distance -= AI_ACTORS_HALO2_SEARCH_CLEARANCE;
+			target.point.x = direction->i * distance + origin->x;
+			target.point.y = direction->j * distance + origin->y;
+			target.point.z = direction->k * distance + origin->z;
+			target.binding_index = observation->path_position.binding_index;
+			result = ai_movement_halo2_set_point_goal(actor_index, &target, sector_index, NONE, FALSE);
+		}
+		else
+		{
+			result = ai_movement_halo2_set_prop_goal(actor_index, actor->current_target_prop_ref_index,
+				AI_ACTORS_HALO2_TRACKING_ARRIVAL_RADIUS, FALSE);
+			target = observation->path_position;
+		}
+		actor->arrival_radius_override = AI_ACTORS_HALO2_TRACKING_ARRIVAL_RADIUS;
+	}
+	else
+	{
+		ai_movement_halo2_hold_position(actor_index);
+		result = TRUE;
+	}
+	if (!result)
+	{
+		real_point3d point;
+		real_vector3d offset;
+
+		ai_path_halo2_world_position(&target, &point);
+		ai_actors_halo2_vector_between(&actor->position, &point, &offset);
+		if ((offset.j * offset.j + offset.k * offset.k) + offset.i * offset.i < AI_ACTORS_HALO2_TRACKING_STOP_DISTANCE_SQUARED)
+		{
+			ai_movement_halo2_hold_position(actor_index);
+			state->is_finished = TRUE;
+		}
+		else if (actor->flying || actor->path_exclusion_mask >= (actor->vehicle_index == NONE ?
+			AI_ACTORS_HALO2_LAST_PATH_EXCLUSION_MASK : AI_ACTORS_HALO2_TRACKING_VEHICLE_EXCLUSION_LIMIT))
+		{
+			if (view->search_mode == _prop_halo2_search_last_known_position)
+				ai_props_halo2_search_finish(actor->current_target_prop_ref_index, _prop_halo2_search_unreachable,
+					actor_index);
+			state->is_finished = TRUE;
+		}
+	}
+}
+
+/* K actor_behavior_track_target_trail_aim (@retail 0x1b2bb0): the weapon
+raised, the aim along the path while moving, else at the target; fire at a
+target still rated recently seen; the character's crouch or half throttle */
+static void ai_actors_halo2_track_target_control(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_track_target_state_halo2 const *state)
+{
+	struct ai_prop_view_halo2 *view;
+	struct character_tracking_halo2 *settings;
+	long minimum_aim_ticks;
+
+	if (actor->current_target_prop_ref_index == NONE)
+		return;
+	view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	actor->wants_weapon_raised = TRUE;
+	minimum_aim_ticks = lrintf((real)ai_actors_halo2_ticks_per_second() * AI_ACTORS_HALO2_TRACKING_MINIMUM_AIM_SECONDS);
+	if (actor->moving_flag)
+	{
+		actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+		actor->aiming_direction_type = _actor_halo2_direction_path;
+	}
+	/* as K's, remaining_ticks never counts down, so this always passes */
+	else if (state->duration_ticks - state->remaining_ticks <
+		(state->duration_ticks / 3 > minimum_aim_ticks ? state->duration_ticks / 3 : minimum_aim_ticks))
+	{
+		if (view)
+		{
+			if (view->search_mode == _prop_halo2_search_last_known_position)
+			{
+				actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+				actor->aiming_direction_type = _actor_halo2_direction_target;
+			}
+			else
+			{
+				ai_path_halo2_world_position(&view->investigation_destination, &actor->aiming_target);
+				actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+				actor->aiming_direction_type = _actor_halo2_direction_point;
+			}
+		}
+	}
+	if (view && view->search_mode == _prop_halo2_search_last_known_position)
+		actor->wants_to_fire = ai_props_halo2_target_threat_level(actor) >= _prop_halo2_threat_recently_seen;
+	settings = ai_actors_halo2_tracking_settings(actor_index);
+	if (settings)
+	{
+		if (settings->flags & AI_ACTORS_HALO2_TRACKING_CROUCH_FLAG)
+		{
+			actor->should_crouch_while_moving = TRUE;
+			actor->should_crouch_at_rest = TRUE;
+		}
+		else if ((settings->flags & AI_ACTORS_HALO2_TRACKING_HALF_THROTTLE_FLAG) && view &&
+			actor->alert_state <= AI_ACTORS_HALO2_ALERT_FAST_NOTICE)
+			actor->uses_half_throttle = TRUE;
+	}
+}
+
+/* K actor_behavior_target_search_priority (actor_behavior_target_search.cpp
+@retail 0x1b5a20): high with a tracked target remembered or being found
+again whose search isn't over */
+static short ai_actors_halo2_target_search_priority(
+	struct actor_halo2 const *actor)
+{
+	struct ai_prop_reference_halo2 *node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+	struct ai_prop_view_halo2 *view = node ? ai_props_halo2_view(actor->current_target_prop_ref_index) : NULL;
+
+	if (view && node->state >= _prop_halo2_remembered && !view->is_search_complete)
+		return _ai_actors_halo2_priority_high;
+	return _ai_actors_halo2_priority_none;
+}
+
+/* K actor_behavior_target_search_start (@retail 0x1b5c00): the search's
+duration from the character's tracking settings. (The callout's delay is
+drawn as K's; its line comes with the dialogue and the clumps) */
+static void ai_actors_halo2_target_search_start(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_target_search_state_halo2 *state)
+{
+	real duration_seconds = AI_ACTORS_HALO2_DEFAULT_INVESTIGATION_SECONDS;
+	struct character_tracking_halo2 *settings = ai_actors_halo2_tracking_settings(actor_index);
+	struct ai_prop_view_halo2 *view;
+
+	if (settings)
+		duration_seconds = ai_actors_halo2_random_between(settings->minimum_time, settings->maximum_time);
+	state->duration_ticks = (short)lrintf((real)ai_actors_halo2_ticks_per_second() * duration_seconds);
+	state->start_time = ai_actors_halo2_game_time();
+	state->unused_search_flag = FALSE;
+	state->prop_ref_index = NONE;
+	actor->searching_flag = TRUE;
+	/* (K slot_type_enabled(_behavior_share_sightings): the sightings come
+	with the joint behaviors) */
+	actor->can_share_sightings = FALSE;
+	state->callout_delay_ticks = NONE;
+	actor->is_retreat_blocked = FALSE;
+	view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	if (view && view->last_seen_time >= 0)
+	{
+		real draw = (real)main_halo2_random(main_halo2_deterministic_seed()) * (1.0f / 65535.0f);
+
+		state->callout_delay_ticks = (short)lrintf((AI_ACTORS_HALO2_MINIMUM_SEARCH_CALLOUT_SECONDS + (draw + draw)) *
+			ai_actors_halo2_ticks_per_second());
+	}
+	ai_halo2_statistics()->target_searches_started++;
+}
+
+/* K actor_behavior_target_search_stop (@retail 0x1b5dd0) */
+static void ai_actors_halo2_target_search_stop(
+	struct actor_halo2 *actor)
+{
+	actor->searching_flag = FALSE;
+	actor->can_share_sightings = FALSE;
+}
+
+/* K actor_behavior_target_search_evaluate (@retail 0x1b5aa0): the search
+goes on until its time runs out (or a child finishes it). (K then returns
+to a firing position, _behavior_after_search, whose states are the alert
+states 0 to 6 on foot, K k_after_search_states 0x47f: this engine's
+fighters stay at the combat alert, 7, so the search ends; the callout comes
+with the dialogue) */
+static short ai_actors_halo2_target_search_evaluate(
+	long actor_index,
+	struct actor_halo2 const *actor,
+	struct actor_target_search_state_halo2 const *state)
+{
+	struct ai_prop_reference_halo2 *node = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+	struct ai_prop_view_halo2 *view;
+
+	if (!node || node->state < _prop_halo2_remembered)
+		return _ai_actors_halo2_result_none;
+	view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	if (view && !view->is_search_complete)
+	{
+		if (state->start_time + state->duration_ticks < ai_actors_halo2_game_time())
+			ai_props_halo2_search_finish(actor->current_target_prop_ref_index, _prop_halo2_search_timeout, actor_index);
+		else
+			return _ai_actors_halo2_result_continue;
+	}
+	return _ai_actors_halo2_result_none;
+}
+
+/* the search's child at level 3 started (K actor_behavior_start_at_level) */
+static boolean ai_actors_halo2_start_search_child(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct actor_track_target_state_halo2 *state;
+
+	ai_actors_halo2_start_behavior(actor, 3, _behavior_halo2_track_target);
+	state = (struct actor_track_target_state_halo2 *)actor->slots[3].local_variables;
+	if (!ai_actors_halo2_track_target_start(actor_index, actor, state))
+	{
+		/* K: a refused start bars the behavior for this decision */
+		actor->slots[3].type = NONE;
+		actor->slots[3].state = _slot_halo2_failed;
+		actor->deepest_slot_index = 2;
+		return FALSE;
+	}
+	actor->slots[2].child_index = AI_ACTORS_HALO2_SEARCH_CHILD_TRACK_TARGET;
+	return TRUE;
+}
+
+/* K actor_behavior_target_search_choose (@retail 0x1b5e00) through K
+actor_behavior_choose_looping (actor_behavior_choice.cpp @retail 0x1a78a0)
+over the children this engine has of g_actor_behavior_target_search_child_table:
+track target (K's third; inspect, the support request, the shared sightings
+and the area search come with their behaviors). A new target or a restart
+starts the cycle over; when no child can run the search ends quietly */
+static void ai_actors_halo2_target_search_choose(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	struct actor_target_search_state_halo2 *state = (struct actor_target_search_state_halo2 *)actor->slots[2].local_variables;
+	struct ai_prop_view_halo2 *view = ai_props_halo2_view(actor->current_target_prop_ref_index);
+	short result = _ai_actors_halo2_result_none;
+
+	if (!view || view->is_search_complete)
+		return;
+	if (state->prop_ref_index != actor->current_target_prop_ref_index)
+	{
+		state->prop_ref_index = actor->current_target_prop_ref_index;
+		actor->slots[2].child_index = NONE;
+	}
+	if (view->needs_search_restart)
+	{
+		view->needs_search_restart = FALSE;
+		actor->slots[2].child_index = NONE;
+	}
+	/* the running child speaks first */
+	if (actor->slots[3].type == _behavior_halo2_track_target && actor->slots[2].child_index != NONE)
+		result = ai_actors_halo2_track_target_evaluate(actor,
+			(struct actor_track_target_state_halo2 const *)actor->slots[3].local_variables);
+	if (result == _ai_actors_halo2_result_continue)
+		return;
+	/* the children after the current, then those before it: with only
+	track target, it starts when the cycle is new */
+	if (actor->slots[2].child_index == NONE &&
+		ai_actors_halo2_behavior_eligible(actor, _behavior_halo2_track_target, AI_ACTORS_HALO2_TARGET_SEARCH_STATES) &&
+		ai_actors_halo2_track_target_priority(actor) > _ai_actors_halo2_priority_none &&
+		ai_actors_halo2_start_search_child(actor_index, actor))
+		return;
+	actor->slots[3].type = NONE;
+	ai_props_halo2_search_finish(actor->current_target_prop_ref_index, _prop_halo2_search_finish_silently, actor_index);
+}
+
 /* the combat child at level 2 started (K actor_behavior_start_at_level and
-the child's start) */
+the child's start); a search replaced is stopped (K's stop) */
 static void ai_actors_halo2_start_combat_child(
 	long actor_index,
 	struct actor_halo2 *actor,
@@ -1078,6 +1610,8 @@ static void ai_actors_halo2_start_combat_child(
 {
 	struct ai_halo2_statistics *counts = ai_halo2_statistics();
 
+	if (actor->slots[2].type == _behavior_halo2_target_search)
+		ai_actors_halo2_target_search_stop(actor);
 	ai_actors_halo2_start_behavior(actor, 2, type);
 	actor->slots[1].child_index = type;
 	if (type == _behavior_halo2_ranged_attack)
@@ -1086,6 +1620,9 @@ static void ai_actors_halo2_start_combat_child(
 		ai_actors_halo2_ranged_attack_start(actor,
 			(struct actor_firing_position_state_halo2 *)actor->slots[2].local_variables);
 	}
+	else if (type == _behavior_halo2_target_search)
+		ai_actors_halo2_target_search_start(actor_index, actor,
+			(struct actor_target_search_state_halo2 *)actor->slots[2].local_variables);
 	else
 	{
 		struct actor_hold_position_state_halo2 *state = (struct actor_hold_position_state_halo2 *)actor->slots[2].local_variables;
@@ -1097,55 +1634,90 @@ static void ai_actors_halo2_start_combat_child(
 	}
 }
 
+/* a combat child's priority, in K's table order (ours: the children this
+engine has) */
+static short ai_actors_halo2_combat_child_priority(
+	struct actor_halo2 const *actor,
+	short type)
+{
+	switch (type)
+	{
+	case _behavior_halo2_ranged_attack:
+		return ai_actors_halo2_ranged_attack_priority(actor);
+	case _behavior_halo2_target_search:
+		return ai_actors_halo2_behavior_eligible(actor, _behavior_halo2_target_search, AI_ACTORS_HALO2_TARGET_SEARCH_STATES) ?
+			ai_actors_halo2_target_search_priority(actor) : _ai_actors_halo2_priority_none;
+	case _behavior_halo2_hold_position:
+		/* K actor_behavior_priority_minimum */
+		return _ai_actors_halo2_priority_minimum;
+	default:
+		return _ai_actors_halo2_priority_none;
+	}
+}
+
 /* K actor_behavior_combat_choose (actor_behavior_combat.cpp @retail
 0x1aec30) through K actor_behavior_choose_prioritized (actor_behavior_choice.cpp
-@retail 0x1a79e0), over the children this engine has, in K's table order
-(g_actor_behavior_combat_child_table): the ranged attack, then hold
-position (its priority K actor_behavior_priority_minimum). The running
+@retail 0x1a79e0) and actor_behavior_choose_best_child, over the children
+this engine has, in K's table order (g_actor_behavior_combat_child_table):
+the ranged attack, the target search, then hold position. The running
 child is asked first; a child before it takes over only with more than the
 minimum priority; when the running child ends, the best child with any
-priority starts. (The cover, grenade, melee, search and vehicle children
-come with their behaviors) */
+priority starts (the first above the minimum, else the highest). (The
+cover, grenade, melee, joint search and vehicle children come with their
+behaviors) */
 static void ai_actors_halo2_combat_choose(
 	long actor_index,
 	struct actor_halo2 *actor)
 {
+	static short const children[] = { _behavior_halo2_ranged_attack, _behavior_halo2_target_search,
+		_behavior_halo2_hold_position };
 	short running = actor->slots[2].type;
+	short running_index = NONE, i, last, best_index = NONE, best_score = _ai_actors_halo2_priority_none;
 	short result = _ai_actors_halo2_result_none;
-	short ranged_priority = ai_actors_halo2_ranged_attack_priority(actor);
 	struct actor_hold_position_state_halo2 prepared;
 	boolean has_prepared = FALSE;
 
+	for (i = 0; i < (short)NUMBEROF(children); i++)
+		if (children[i] == running)
+			running_index = i;
 	if (running == _behavior_halo2_ranged_attack)
 	{
 		result = ai_actors_halo2_ranged_attack_evaluate(actor_index, actor,
 			(struct actor_firing_position_state_halo2 const *)actor->slots[2].local_variables, &prepared);
 		has_prepared = result == _behavior_halo2_hold_position;
 	}
+	else if (running == _behavior_halo2_target_search)
+		result = ai_actors_halo2_target_search_evaluate(actor_index, actor,
+			(struct actor_target_search_state_halo2 const *)actor->slots[2].local_variables);
 	else if (running == _behavior_halo2_hold_position)
-	{
 		result = ai_actors_halo2_hold_position_evaluate(actor,
 			(struct actor_hold_position_state_halo2 const *)actor->slots[2].local_variables);
-		/* the ranged attack stands before hold position and interrupts it
-		with more than the minimum priority */
-		if (ranged_priority > _ai_actors_halo2_priority_minimum)
-		{
-			ai_actors_halo2_start_combat_child(actor_index, actor, _behavior_halo2_ranged_attack, NULL);
-			return;
-		}
-	}
-	if (result == _ai_actors_halo2_result_continue)
-		return;
 	if (result == _behavior_halo2_hold_position)
 	{
 		ai_actors_halo2_start_combat_child(actor_index, actor, _behavior_halo2_hold_position, has_prepared ? &prepared : NULL);
 		return;
 	}
-	if (running != NONE && running != _behavior_halo2_at_rest)
-		ai_halo2_statistics()->combat_children_ended++;
-	/* the best child with any priority: the ranged attack, else hold position */
-	ai_actors_halo2_start_combat_child(actor_index, actor, ranged_priority > _ai_actors_halo2_priority_none ?
-		_behavior_halo2_ranged_attack : _behavior_halo2_hold_position, NULL);
+	/* a running child is interrupted only by those before it */
+	last = result == _ai_actors_halo2_result_continue && running_index != NONE ? running_index : (short)NUMBEROF(children);
+	for (i = 0; i < last; i++)
+	{
+		short score = ai_actors_halo2_combat_child_priority(actor, children[i]);
+
+		if (score > best_score)
+		{
+			best_score = score;
+			best_index = i;
+			if (score > _ai_actors_halo2_priority_minimum)
+				break;
+		}
+	}
+	if ((result == _ai_actors_halo2_result_none && best_score > _ai_actors_halo2_priority_none) ||
+		best_score > _ai_actors_halo2_priority_minimum)
+	{
+		if (result == _ai_actors_halo2_result_none && running != NONE && running != _behavior_halo2_at_rest)
+			ai_halo2_statistics()->combat_children_ended++;
+		ai_actors_halo2_start_combat_child(actor_index, actor, children[best_index], NULL);
+	}
 }
 
 /* K behavior_run_decision_step at the root (actor_behavior_choose_prioritized):
@@ -1162,6 +1734,8 @@ static void ai_actors_halo2_decide(
 		ai_actors_halo2_start_behavior(actor, 0, _behavior_halo2_top);
 	if (actor->slots[1].type != wanted)
 	{
+		if (actor->slots[2].type == _behavior_halo2_target_search)
+			ai_actors_halo2_target_search_stop(actor);
 		ai_actors_halo2_start_behavior(actor, 1, wanted);
 		actor->slots[0].child_index = wanted;
 		if (wanted == _behavior_halo2_combat)
@@ -1181,10 +1755,15 @@ static void ai_actors_halo2_decide(
 	its move): the ranged attack's is K actor_behavior_ranged_attack_move,
 	hold position's K actor_behavior_hold_position_move. (Ours: a refusal
 	fails the slot and the attack runs on) */
+	if (actor->slots[2].type == _behavior_halo2_target_search)
+		ai_actors_halo2_target_search_choose(actor_index, actor);
 	if (actor->slots[2].type == _behavior_halo2_ranged_attack &&
 		!ai_firing_positions_halo2_ranged_attack_move(actor_index,
 			(struct actor_firing_position_state_halo2 *)actor->slots[2].local_variables))
 		ai_halo2_statistics()->ranged_attack_refusals++;
+	else if (actor->slots[2].type == _behavior_halo2_target_search && actor->slots[3].type == _behavior_halo2_track_target)
+		ai_actors_halo2_track_target_move(actor_index, actor,
+			(struct actor_track_target_state_halo2 *)actor->slots[3].local_variables);
 	else if (actor->slots[2].type == _behavior_halo2_hold_position)
 		ai_firing_positions_halo2_hold_position_move(actor_index,
 			(struct actor_hold_position_state_halo2 *)actor->slots[2].local_variables);
@@ -1298,8 +1877,8 @@ static void ai_actors_halo2_apply_unit_controls(
 	unit_halo2_apply_control_state(actor->unit_index, &state);
 }
 
-/* K prop_ref_tick_timers (actor_threat_assessment.cpp @retail 0x263670),
-the event's timer: at its end the event is forgotten */
+/* K prop_ref_tick_timers (actor_threat_assessment.cpp @retail 0x263670)
+for each of the actor's props, first in K actor_refresh_sight_and_memory */
 static void ai_actors_halo2_tick_reference_timers(
 	struct actor_halo2 const *actor)
 {
@@ -1311,8 +1890,7 @@ static void ai_actors_halo2_tick_reference_timers(
 
 		if (!reference)
 			break;
-		if (reference->event_remaining_ticks > 0 && --reference->event_remaining_ticks == 0)
-			reference->recent_event_type = NONE;
+		ai_props_halo2_tick_timers(prop_ref_index);
 		prop_ref_index = reference->next_index;
 	}
 }
@@ -1331,6 +1909,7 @@ static void ai_actors_halo2_run_behavior_tick(
 	ai_actors_halo2_tick_reference_timers(actor);
 	if (actor->can_run_sight_check)
 		ai_actors_halo2_refresh_sight(actor_index, check_interval_ticks);
+	ai_props_halo2_refresh_memory(actor_index, &actor->head_position);
 	ai_actors_halo2_choose_target(actor);
 	ai_movement_halo2_schedule_periodic_updates(actor_index);
 	/* K clears from the aiming mode to the goal each tick */
@@ -1359,6 +1938,11 @@ static void ai_actors_halo2_run_behavior_tick(
 	case _behavior_halo2_hold_position:
 		ai_actors_halo2_hold_position_control(actor);
 		break;
+	case _behavior_halo2_target_search:
+		if (actor->slots[3].type == _behavior_halo2_track_target)
+			ai_actors_halo2_track_target_control(actor_index, actor,
+				(struct actor_track_target_state_halo2 const *)actor->slots[3].local_variables);
+		break;
 	default:
 		/* at rest (the default's child) asks for nothing: the gaze idles */
 		break;
@@ -1382,8 +1966,12 @@ struct ai_observation_halo2 *ai_actors_halo2_observe(
 
 	if (!prop || prop->object_index == NONE)
 		return NULL;
+	/* K prop_observation_get_from_ref: a tracked prop's is the actor's own,
+	refreshed only while it is perceived (K prop_ref_update_tracking) */
+	if (reference->tracking_index != NONE && ai_props_halo2_tracked_observation(prop_ref_index))
+		return ai_props_halo2_tracked_observation(prop_ref_index);
 	if (prop->observation.sample_ticks != ai_actors_halo2_game_time() || prop->observation.sample_ticks == 0)
-		ai_actors_halo2_sample_object(prop->object_index, &prop->observation);
+		ai_actors_halo2_sample_object(prop->object_index, &prop->observation, reference->recent_event_type);
 	return &prop->observation;
 }
 
@@ -1800,11 +2388,13 @@ void ai_actors_halo2_trace_tick(
 		struct unit_halo2 *unit;
 		long weapon_index;
 		short loaded, unloaded;
-		char line[512];
+		struct ai_prop_view_halo2 *view;
+		char line[600];
 
 		if (!actor || !actor->is_awake)
 			continue;
 		reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+		view = reference ? ai_props_halo2_view(actor->current_target_prop_ref_index) : NULL;
 		target_header = reference ? object_halo2_header_get(reference->object_index) : NULL;
 		unit = actor->unit_index != NONE ? unit_halo2_get(actor->unit_index) : NULL;
 		weapon_index = unit ? unit_halo2_current_weapon(actor->unit_index) : NONE;
@@ -1812,7 +2402,8 @@ void ai_actors_halo2_trace_tick(
 		if (weapon_index != NONE)
 			weapon_halo2_rounds(weapon_index, 0, &loaded, &unloaded);
 		snprintf(line, sizeof(line), "%ld actor %ld squad %ld team %d behavior %d/%d/%d target %ld %d alert %d fire %d "
-			"at %.3f %.3f %.3f weapon %ld rounds %d %d vitality %g %g goal %d claim %d %d route %d to %.3f %.3f %.3f kind %d look %.3f %.3f %.3f facing %.3f %.3f\n",
+			"at %.3f %.3f %.3f weapon %ld rounds %d %d vitality %g %g goal %d claim %d %d route %d to %.3f %.3f %.3f kind %d look %.3f %.3f %.3f facing %.3f %.3f "
+			"threat %d search %d %d level3 %d\n",
 			game_time, index,
 			actor->squad_index == NONE ? -1L : (actor->squad_index & 0xFFFF), actor->team, actor->slots[0].type,
 			actor->slots[1].type, actor->slots[2].type, reference ? (reference->object_index & 0xFFFF) : -1L,
@@ -1822,7 +2413,8 @@ void ai_actors_halo2_trace_tick(
 			actor->claimed_firing_position.block_or_type, actor->claimed_firing_position.entry_index, actor->route_status,
 			actor->destination.point.x, actor->destination.point.y, actor->destination.point.z,
 			target_header ? (int)target_header->type : -1, actor->look_direction.i, actor->look_direction.j,
-			actor->look_direction.k, actor->forward.i, actor->forward.j);
+			actor->look_direction.k, actor->forward.i, actor->forward.j, view ? view->threat_level : -1,
+			view ? view->is_search_complete : -1, view ? view->has_search_failed : -1, actor->slots[3].type);
 		ai_actors_halo2_trace_line(line);
 		awake++;
 	}
