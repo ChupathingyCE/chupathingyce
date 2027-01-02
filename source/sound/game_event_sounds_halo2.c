@@ -26,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_halo2.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 void platform_log(char const *format, ...);
@@ -156,6 +157,17 @@ void game_event_sounds_halo2_request(
 	long slot;
 
 	game_event_sounds_halo2_counts.requested++;
+	/* (ours, a test aid) HALO_H2_ENGINE_ANNOUNCER=0 holds the announcer
+	back, for the tests that measure the map's own sound */
+	{
+		char const *announcer = getenv("HALO_H2_ENGINE_ANNOUNCER");
+
+		if (announcer && announcer[0] == '0')
+		{
+			game_event_sounds_halo2_counts.suppressed++;
+			return;
+		}
+	}
 	for (slot = 0; slot < GAME_EVENT_SOUNDS_HALO2_PER_EVENT; slot++)
 	{
 		if (entry->sound_indices[slot] == sound_index)
