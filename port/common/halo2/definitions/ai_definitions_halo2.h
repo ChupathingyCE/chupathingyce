@@ -201,6 +201,33 @@ HALO2_CHECK_OFFSET(struct character_perception_halo2, hearing_range, 0x18);
 HALO2_CHECK_OFFSET(struct character_perception_halo2, notice_durations, 0x24);
 HALO2_CHECK_OFFSET(struct character_perception_halo2, surprise_distance, 0x30);
 
+/* K s_actor_looking_properties (actor_aim_and_gaze.cpp): one entry of the
+looking block. The limits of aim and gaze (yaw from the actor's facing,
+pitch from the horizontal) and their cosines, how far an idle direction
+may turn from the aim (right, left; idle and alert), and how long an idle
+direction is held, in seconds. Radians */
+struct character_looking_halo2
+{
+	real aiming_yaw;
+	real aiming_pitch;
+	real looking_yaw;
+	real looking_pitch;
+	real aiming_cosine;
+	unsigned char unknown14[4];
+	real looking_cosine;
+	unsigned char unknown1c[4];
+	real idle_yaw_limits[2];
+	real alert_yaw_limits[2];
+	struct real_bounds_halo2 idle_looking_time;
+	struct real_bounds_halo2 idle_aiming_time;
+	struct real_bounds_halo2 alert_idle_looking_time;
+	struct real_bounds_halo2 alert_idle_aiming_time;
+};
+HALO2_CHECK_SIZE(struct character_looking_halo2, 0x50);
+HALO2_CHECK_OFFSET(struct character_looking_halo2, idle_yaw_limits, 0x20);
+HALO2_CHECK_OFFSET(struct character_looking_halo2, alert_yaw_limits, 0x28);
+HALO2_CHECK_OFFSET(struct character_looking_halo2, idle_looking_time, 0x30);
+
 /* K s_character_movement_view */
 struct character_movement_halo2
 {

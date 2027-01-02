@@ -54,8 +54,6 @@ enum
 	_ai_movement_halo2_facing_backward,
 	_ai_movement_halo2_facing_left,
 	_ai_movement_halo2_facing_right,
-	/* K e_actor_aim_mode: while moving and above give a movement aim */
-	_ai_movement_halo2_aim_while_moving = 3,
 	/* K actor_movement.cpp */
 	AI_MOVEMENT_HALO2_LAST_PATH_EXCLUSION_MASK = 0x1F,
 	AI_MOVEMENT_HALO2_ISOLATED_SEARCH_LIMIT = 5,
@@ -789,16 +787,7 @@ void ai_movement_halo2_update_movement(
 
 	if (!actor)
 		return;
-	/* K actor_update_movement_aim (actor_aim_and_gaze.cpp @retail
-	0x296580): (ours) the aim's direction is the one the behavior's
-	control wrote, until actor_resolve_direction comes with the gaze */
-	if (actor->aiming_mode >= _ai_movement_halo2_aim_while_moving)
-	{
-		actor->movement_aiming_direction = actor->aiming_direction;
-		actor->movement_aiming_valid = TRUE;
-	}
-	else
-		actor->movement_aiming_valid = FALSE;
+	ai_looking_halo2_update_movement_aim(actor_index);
 	actor->reference_facing = actor->forward;
 	actor->requires_precise_facing = FALSE;
 	actor->can_turn_freely = TRUE;
