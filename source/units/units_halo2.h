@@ -343,6 +343,9 @@ woken, then K unit_action_vehicle_exit_immediate (@retail 0xeaea0), which
 is K unit_action_leave_vehicle_seat (@retail 0xea8e0) unhurried; always TRUE */
 boolean unit_halo2_request_vehicle_exit_immediate(long unit_index);
 void unit_halo2_action_leave_vehicle_seat(long unit_index, boolean hurried);
+/* K unit_drop_weapon (unit_object_type.cpp @retail 0xce520): the weapon,
+in one of the unit's slots, dropped (a hand's, or a stowed one) */
+void unit_halo2_drop_weapon(long unit_index, long weapon_index, boolean select_next);
 /* K unit_get_eye_position (unit_eye_position.cpp @retail 0xcafc0) and
 unit_get_aim_origin (unit_object_type.cpp @retail 0xc8290) */
 void unit_halo2_eye_position(long unit_index, real_point3d *position);

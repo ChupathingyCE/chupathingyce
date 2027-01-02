@@ -78,6 +78,9 @@ boolean item_halo2_create(long item_index);
 /* K item_set_owner_unit (@retail 0x10ca80): carried by the unit, or
 dropped (NONE) */
 void item_halo2_set_owner_unit(long item_index, long unit_index);
+/* K item_get_position_or_carrier_head (items.cpp @retail 0x10da60): a
+loose item's place, or its carrier's head */
+void item_halo2_get_position_or_carrier_head(long item_index, real_point3d *position);
 /* K item_put_in_inventory (@retail 0x10cd50) and item_take_out_of_inventory
 (@retail 0x10cdf0) */
 void item_halo2_put_in_inventory(long item_index);
