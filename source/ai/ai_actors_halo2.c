@@ -11,10 +11,11 @@ gives its unit. The encounter trace is ours.
 
 What is ours until Kirk's pieces come (docs/halo2-engine.md "The AI"):
 each actor keeps its own props (K shares them in a clump), only enemies
-are tracked, the target is the nearest noticed enemy, the ranged attack
-walks straight at its target until it is in range (K's firing positions,
-paths and the rest of the behaviors wait), and a burst is a second of
-fire with a second between (K's firing patterns wait).
+are tracked, the target is the nearest noticed enemy, and a burst is a
+second of fire with a second between (K's firing update and patterns
+wait). The aim and gaze are K's (ai_looking_halo2.c), as are the firing
+positions and the walk to them (ai_firing_positions_halo2.c,
+ai_movement_halo2.c, ai_path_halo2.c).
 
 From Kirk's Halo 2 decomp (kirklandsig/halo2-decompiled, commit 3768648,
 GPL-3.0-or-later, by kirklandsig and contributors):
@@ -996,52 +997,57 @@ static void ai_actors_halo2_decide(
 		ai_halo2_statistics()->ranged_attack_refusals++;
 }
 
-/* (ours until the aim and the firing patterns: K actor_update_looking
-and the firing update) the ranged attack's aim at the target's eyes, and
-bursts while it is seen. The walk to a firing position is K's (the
-attack's move, the path following and the steering) */
-static void ai_actors_halo2_ranged_attack(
+/* (ours until the firing update and the firing patterns: K
+actor_update_weapon_fire, actor_firing_update.cpp) the ranged attack's
+fire, after the gaze as K's: the target taken from the attack, the firing
+direction the straight line from the aim origin to its body (K aims the
+barrel at the prop's aim point), and bursts of a second with a second
+between while it is seen and in range. As K's fire test, a burst needs
+the aim (K actor->aiming) and the aim and gaze on the target (K
+actor_is_aiming_at_target, actor_is_looking_at_target) */
+static void ai_actors_halo2_update_weapon_fire(
 	long actor_index,
 	struct actor_halo2 *actor)
 {
-	struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+	struct ai_prop_reference_halo2 *reference;
+	struct ai_observation_halo2 *state;
 	struct character_weapon_halo2 *weapon = ai_actors_halo2_weapon_settings(actor);
 	struct ai_halo2_statistics *counts = ai_halo2_statistics();
 	short ticks_per_second = ai_actors_halo2_ticks_per_second();
-	real_point3d eye;
-	real_vector3d direction, flat;
+	real_point3d origin;
+	real_vector3d direction;
 	real distance, range;
+	boolean aimed;
 
-	if (!reference)
+	if (actor->slots[2].type != _behavior_halo2_ranged_attack ||
+		!(reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index)) ||
+		!(state = ai_actors_halo2_observe(actor->current_target_prop_ref_index)))
+	{
+		actor->target_type = _actor_halo2_target_none;
+		actor->target_prop_ref_index = NONE;
+		actor->firing_state = _actor_halo2_firing_initial_delay;
 		return;
-	ai_actors_halo2_unit_eye(reference->object_index, &eye);
-	ai_actors_halo2_vector_between(&actor->head_position, &eye, &direction);
-	distance = ai_actors_halo2_normalize(&direction);
-	flat = direction;
-	flat.k = 0.0f;
-	if (ai_actors_halo2_normalize(&flat) <= 0.0f)
-		flat = actor->forward;
+	}
 	actor->target_type = _actor_halo2_target_prop;
 	actor->target_prop_ref_index = actor->current_target_prop_ref_index;
 	actor->target_ticks++;
-	actor->output_facing = flat;
-	actor->output_aiming = direction;
-	actor->output_looking = direction;
-	actor->output_point = eye;
-	actor->aim_point = eye;
-	actor->aiming_direction = direction;
-	actor->looking_direction = direction;
-	actor->output_aiming_mode = 1;
+	ai_looking_halo2_aim_origin(actor_index, &origin);
+	ai_actors_halo2_vector_between(&origin, &state->torso_marker_point, &direction);
+	distance = ai_actors_halo2_normalize(&direction);
+	if (distance > 0.0f)
+		actor->combat_direction = direction;
+	actor->aim_point = state->torso_marker_point;
 	range = weapon && weapon->maximum_firing_range > 0.0f ? weapon->maximum_firing_range :
 		AI_ACTORS_HALO2_DEFAULT_FIRING_RANGE;
-	/* fire while it is seen and in range */
+	aimed = actor->aiming && ai_looking_halo2_is_aiming_at_target(actor_index) &&
+		ai_looking_halo2_is_looking_at_target(actor_index);
 	if (actor->firing_delay_ticks > 0)
 		actor->firing_delay_ticks--;
 	switch (actor->firing_state)
 	{
 	case _actor_halo2_firing_initial_delay:
 	case _actor_halo2_firing_burst_delay:
-		if (actor->firing_delay_ticks <= 0 && reference->state == _prop_halo2_perceived && distance <= range)
+		if (actor->firing_delay_ticks <= 0 && aimed && reference->state == _prop_halo2_perceived && distance <= range)
 		{
 			actor->firing_state = _actor_halo2_firing_burst;
 			actor->firing_state_ticks = (short)(AI_ACTORS_HALO2_BURST_SECONDS_TIMES_TEN * ticks_per_second / 10);
@@ -1050,7 +1056,7 @@ static void ai_actors_halo2_ranged_attack(
 		}
 		break;
 	case _actor_halo2_firing_burst:
-		if (--actor->firing_state_ticks <= 0 || reference->state != _prop_halo2_perceived)
+		if (--actor->firing_state_ticks <= 0 || !aimed || reference->state != _prop_halo2_perceived)
 		{
 			actor->firing_state = _actor_halo2_firing_burst_delay;
 			actor->firing_delay_ticks = (short)(AI_ACTORS_HALO2_BURST_PAUSE_SECONDS_TIMES_TEN * ticks_per_second / 10);
@@ -1067,20 +1073,6 @@ static void ai_actors_halo2_ranged_attack(
 		actor->firing_state = _actor_halo2_firing_burst_delay;
 		break;
 	}
-	(void)actor_index;
-}
-
-/* at rest (the default's child): facing where it faces, nothing held */
-static void ai_actors_halo2_at_rest(
-	struct actor_halo2 *actor)
-{
-	actor->target_type = _actor_halo2_target_none;
-	actor->target_prop_ref_index = NONE;
-	actor->output_facing = actor->reference_facing;
-	actor->output_aiming = actor->reference_facing;
-	actor->output_looking = actor->reference_facing;
-	actor->output_aiming_mode = 0;
-	actor->firing_state = _actor_halo2_firing_initial_delay;
 }
 
 /* K actor_apply_unit_controls (actor_lifecycle.cpp @retail 0x1e4390): the
@@ -1168,21 +1160,18 @@ static void ai_actors_halo2_run_behavior_tick(
 
 		ai_actors_halo2_ranged_attack_tick(actor_index, actor, state);
 		ai_actors_halo2_ranged_attack_control(actor_index, actor, state);
-		ai_actors_halo2_ranged_attack(actor_index, actor);
 		break;
 	}
 	default:
-		ai_actors_halo2_at_rest(actor);
+		/* at rest (the default's child) asks for nothing: the gaze idles */
 		break;
 	}
-	/* K: the path following and the movement after the control */
+	/* K: the path following, the movement, the gaze and the fire after the
+	control */
 	ai_movement_halo2_update_path_following(actor_index);
 	ai_movement_halo2_update_movement(actor_index);
-	/* (ours until K actor_update_looking, the idle gaze's step) a moving
-	actor faces where its steering turns it; at rest the behavior's facing
-	stands */
-	if (actor->moving_flag)
-		actor->output_facing = actor->reference_facing;
+	ai_looking_halo2_update(actor_index);
+	ai_actors_halo2_update_weapon_fire(actor_index, actor);
 	ai_actors_halo2_apply_unit_controls(actor);
 }
 
@@ -1610,21 +1599,23 @@ void ai_actors_halo2_trace_tick(
 	{
 		struct actor_halo2 *actor = data_halo2_datum_get_absolute(actors, index);
 		struct ai_prop_reference_halo2 *reference;
+		struct object_halo2_header const *target_header;
 		struct unit_halo2 *unit;
 		long weapon_index;
 		short loaded, unloaded;
-		char line[384];
+		char line[512];
 
 		if (!actor || !actor->is_awake)
 			continue;
 		reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+		target_header = reference ? object_halo2_header_get(reference->object_index) : NULL;
 		unit = actor->unit_index != NONE ? unit_halo2_get(actor->unit_index) : NULL;
 		weapon_index = unit ? unit_halo2_current_weapon(actor->unit_index) : NONE;
 		loaded = unloaded = -1;
 		if (weapon_index != NONE)
 			weapon_halo2_rounds(weapon_index, 0, &loaded, &unloaded);
 		snprintf(line, sizeof(line), "%ld actor %ld squad %ld team %d behavior %d/%d/%d target %ld %d alert %d fire %d "
-			"at %.3f %.3f %.3f weapon %ld rounds %d %d vitality %.3f %.3f goal %d claim %d %d route %d to %.3f %.3f %.3f\n",
+			"at %.3f %.3f %.3f weapon %ld rounds %d %d vitality %g %g goal %d claim %d %d route %d to %.3f %.3f %.3f kind %d look %.3f %.3f %.3f facing %.3f %.3f\n",
 			game_time, index,
 			actor->squad_index == NONE ? -1L : (actor->squad_index & 0xFFFF), actor->team, actor->slots[0].type,
 			actor->slots[1].type, actor->slots[2].type, reference ? (reference->object_index & 0xFFFF) : -1L,
@@ -1632,7 +1623,9 @@ void ai_actors_halo2_trace_tick(
 			actor->position.y, actor->position.z, weapon_index == NONE ? -1L : (weapon_index & 0xFFFF), loaded, unloaded,
 			unit ? unit->object.body_vitality : 0.0f, unit ? unit->object.shield_vitality : 0.0f, actor->goal_type,
 			actor->claimed_firing_position.block_or_type, actor->claimed_firing_position.entry_index, actor->route_status,
-			actor->destination.point.x, actor->destination.point.y, actor->destination.point.z);
+			actor->destination.point.x, actor->destination.point.y, actor->destination.point.z,
+			target_header ? (int)target_header->type : -1, actor->look_direction.i, actor->look_direction.j,
+			actor->look_direction.k, actor->forward.i, actor->forward.j);
 		ai_actors_halo2_trace_line(line);
 		awake++;
 	}

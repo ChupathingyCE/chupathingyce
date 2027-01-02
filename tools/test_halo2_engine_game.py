@@ -324,3 +324,62 @@ def test_oddball(tmp_path):
     assert OVER.search(text), report
     # kills don't score in Oddball: nobody died
     assert all(players[1][0] == 0 for _, _, players in lines), report
+
+
+HILL = re.compile(r"halo2 game engine: tick (\d+), game time \d+, hill (-?\d+): markers (\d+), center (\S+) (\S+) (\S+), "
+                  r"radius (\S+), heights \S+ to \S+, occupants ([0-9a-f]{4})")
+
+
+def test_king_of_the_hill(tmp_path):
+    """King of the Hill (K c_hill_game_engine, hill_game_engine.cpp and
+    hill_and_territories.cpp) on Lockout for twenty seconds, the hill moving
+    every eight (HALO_H2_ENGINE_MODE_PARAMETER, a lab aid), with the lab's
+    game id and seed fixed (HALO_H2_NET_LAB_GAME_ID=6, HALO_H2_NET_LAB_SEED=1,
+    lab aids) so the host's player starts on the first hill's floor. The
+    round's start sets hill 0 from its marker pairs (K prepare_round,
+    hill_set, hill_build_polygon: the spline's 32 points, the markers' mean
+    as the center). The host's player walks at the hill (the headless
+    input's "hill", a lab aid); inside the outline (K
+    hill_has_player_in_bounds) its time on the hill counts (K update_player)
+    and each whole second of it scores a point (K hill_update_scores). At
+    eight seconds the hill moves to another of the map's hills (K update,
+    hill_choose_next from the shared seed); off the new hill the player
+    scores no more, and the round ends on the clock. Both machines log the
+    same ticks."""
+    text, report = play(tmp_path, 700, {"HALO_H2_ENGINE_GAME_TYPE": "4", "HALO_H2_ENGINE_SCORE_LIMIT": "50",
+                                        "HALO_H2_ENGINE_TIME_LIMIT": "20", "HALO_H2_NET_LAB_GAME_ID": "6",
+                                        "HALO_H2_NET_LAB_SEED": "1", "HALO_H2_ENGINE_MODE_PARAMETER": "8"},
+                        {"HALO_H2_ENGINE_INPUT": "700 hill 1 0 0 0"}, {"HALO_H2_ENGINE_INPUT": "700 0 0 0 0 0 0"})
+    assert "halo2 game engine: start: type 4, teams off" in text, report
+    hills = [(int(m.group(1)), int(m.group(2)), int(m.group(3)), float(m.group(7)), int(m.group(8), 16))
+             for m in HILL.finditer(text)]
+    # (the hills the shared seed chose, so a change that moves them shows)
+    print("test_king_of_the_hill: hills %s" % [(tick, index) for tick, index, _, _, _ in hills])
+    # hill 0 at the round's start: an even count of four to sixteen markers
+    assert hills and hills[0][:2] == (0, 0) and hills[0][4] == 0, report
+    assert all(4 <= count <= 16 and count % 2 == 0 and radius > 0 for _, _, count, radius, _ in hills), report
+    entered = [hill for hill in hills if hill[1] == 0 and hill[4] == 0x1]
+    assert entered, report
+    enter_tick = entered[0][0]
+    # a move every eight seconds (240 ticks, the timer from the round's
+    # start), each to another hill
+    moves = []
+    for previous, hill in zip(hills, hills[1:]):
+        if hill[1] != previous[1]:
+            moves.append((hill[0], previous[1], hill[1]))
+    assert [tick for tick, _, _ in moves] == [239, 479], report
+    assert all(before != after for _, before, after in moves), report
+    # a point at each whole second on the hill, until it moves away
+    lines = scores(text)
+    first = {}
+    for tick, state, players in lines:
+        if players[0][0] > 0:
+            first.setdefault(players[0][0], tick)
+    expected = list(range(enter_tick + 29, moves[0][0] + 1, 30))
+    assert expected and [first[n] for n in sorted(first)] == expected, report
+    # the last tick before the move still counts for the old hill; the
+    # tick after, the player isn't on the new one
+    assert any(hill[0] == moves[0][0] + 1 and hill[4] == 0 for hill in hills), report
+    # nobody else scored; the round ends on the clock
+    ended = [line for line in lines if line[1] == 2]
+    assert ended and ended[0][0] == 20 * 30 and ended[0][2][0][0] == len(expected) and ended[0][2][1][0] == 0, report

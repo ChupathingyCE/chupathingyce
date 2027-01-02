@@ -3372,6 +3372,44 @@ void ai_path_halo2_rebuild_node_bindings(
 	}
 }
 
+void ai_path_halo2_points_vector(
+	struct path_node_position_halo2 const *first,
+	struct path_node_position_halo2 const *second,
+	real_vector3d *out)
+{
+	ai_path_halo2_point_vector_between(first, second, out);
+}
+
+boolean ai_path_halo2_node_vector(
+	short binding_index,
+	real_vector3d const *in,
+	boolean to_world,
+	real_vector3d *out)
+{
+	real_point3d vector = { in->i, in->j, in->k };
+	boolean result = to_world ? ai_path_halo2_node_to_world(binding_index, &vector, FALSE, &vector) :
+		ai_path_halo2_node_from_world(binding_index, &vector, FALSE, &vector);
+
+	out->i = vector.x;
+	out->j = vector.y;
+	out->k = vector.z;
+	return result;
+}
+
+boolean ai_path_halo2_trace_along_sectors(
+	long sector_index,
+	real_point3d const *origin,
+	real_vector3d const *direction,
+	real distance,
+	real *distance_out)
+{
+	struct ai_path_halo2_trace trace;
+
+	ai_path_halo2_trace_sectors(ai_path_halo2_get_current(), origin, sector_index, NONE, direction, distance, NULL, &trace);
+	*distance_out = trace.distance;
+	return trace.blocked;
+}
+
 long ai_path_halo2_binding_count(
 	void)
 {

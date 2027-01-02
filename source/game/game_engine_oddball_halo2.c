@@ -391,6 +391,7 @@ struct game_engine_halo2_type const game_engine_halo2_oddball =
 	oddball_halo2_on_objective_picked_up,
 	oddball_halo2_on_objective_dropped,
 	oddball_halo2_add_spawn_influences,
+	NULL,
 	oddball_halo2_describe_state,
 };
 
