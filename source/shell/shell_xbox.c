@@ -37,6 +37,9 @@ symbols in this file:
 #include "main.h"
 #ifdef HALO_HALO2
 #include "main/main_halo2.h" /* port: Halo 2's native engine (docs/halo2-engine.md) */
+#if defined(HALO_HALO2) && !defined(HALO_XBOX_CONSOLE)
+int title_extensions_run(void); /* port: the title table, port/common/titles/title_extensions.c */
+#endif
 #endif
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
@@ -176,8 +179,20 @@ int main(
 			xbox_boot_log("started: %lu KB free at the main loop", xbox_memory_free() >> 10);
 			xbox_memory_log_point("the main loop");
 #endif
-			main_loop();
-			shell_dispose();
+#if defined(HALO_HALO2) && !defined(HALO_XBOX_CONSOLE)
+			/* port: the title table's pick (port/common/titles/title_extensions.c):
+			a title with its own loop (the native Halo 2 engine) runs it here,
+			under the shell, and the run ends after it. Halo 1's shell_dispose
+			is not run then: the title switch took Halo 1's caches' memory and
+			gave it back empty, so freeing them would free what isn't there
+			(the window closes with the process, as a closed window's quit
+			does). Halo 1 and Project Ark's modes play in main_loop */
+			if (!title_extensions_run())
+#endif
+			{
+				main_loop();
+				shell_dispose();
+			}
 #ifdef HALO_CONSOLE_LOG_BUFFER
 			error_log_flush();
 #endif

@@ -1436,6 +1436,51 @@ static void main_halo2_state_trace_tick(
 		main_halo2_time->game_time, main_halo2_state_hash(), hash, count);
 }
 
+/* a map's file by its name: the Xbox set's, in the data folder's
+maps_halo2_xbox, as the map folders are laid out; or an Xbox path, d:\\... */
+static void main_halo2_map_file_of(
+	char const *map_name,
+	char *map_file,
+	size_t size)
+{
+	if (strchr(map_name, '\\'))
+		snprintf(map_file, size, "%s", map_name);
+	else
+		snprintf(map_file, size, "d:\\%s\\%s.map", MAIN_HALO2_XBOX_MAPS_FOLDER, map_name);
+}
+
+/* the mode from the map's type, K e_map_type, as the Xbox's menus pick it:
+a multiplayer map plays multiplayer, a menu map the menu */
+static void main_halo2_options_mode_from_map(
+	struct main_halo2_game_options *options,
+	char const *map_file)
+{
+	FILE *file = fopen(map_file, "rb");
+	short type = NONE;
+
+	if (file)
+	{
+		long version = 0;
+
+		/* (an MCC map's header, version 13, has its type at +0x18: halo2_mcc_map.c) */
+		if (fseek(file, offsetof(struct cache_file_halo2_header, version), SEEK_SET) ||
+			fread(&version, sizeof(version), 1, file) != 1)
+		{
+			version = 0;
+		}
+		if (fseek(file, version == MAIN_HALO2_MCC_MAP_VERSION ? MAIN_HALO2_MCC_MAP_TYPE_OFFSET :
+			(long)offsetof(struct cache_file_halo2_header, type), SEEK_SET) || fread(&type, sizeof(type), 1, file) != 1)
+		{
+			type = NONE;
+		}
+		fclose(file);
+	}
+	if (type == 1)
+		options->game_mode = _main_halo2_game_mode_multiplayer;
+	else if (type == 2)
+		options->game_mode = _main_halo2_game_mode_main_menu;
+}
+
 /* (ours) the native engine headless, from the program's start */
 boolean main_halo2_run_from_environment(
 	int *result)
@@ -1461,12 +1506,7 @@ boolean main_halo2_run_from_environment(
 	if (!map_name || !*map_name)
 		return FALSE;
 	*result = 1;
-	/* (a map's name: the Xbox set's, in the data folder's
-	maps_halo2_xbox, as the map folders are laid out; or an Xbox path, d:\...) */
-	if (strchr(map_name, '\\'))
-		snprintf(map_file, sizeof(map_file), "%s", map_name);
-	else
-		snprintf(map_file, sizeof(map_file), "d:\\%s\\%s.map", MAIN_HALO2_XBOX_MAPS_FOLDER, map_name);
+	main_halo2_map_file_of(map_name, map_file, sizeof(map_file));
 	main_halo2_log("halo2 engine: %s, %ld ticks", map_file, ticks);
 	sound_halo2_set_hardware_available(sound);
 	if (!main_halo2_title_enter() || !main_halo2_program_initialize())
@@ -1480,34 +1520,7 @@ boolean main_halo2_run_from_environment(
 		game_state_halo2_cpu_used(), game_state_halo2_gpu_used());
 	main_halo2_game_options_set_defaults(&options, MAIN_HALO2_DEFAULT_REFRESH_RATE);
 	strncpy(options.map_path, map_file, sizeof(options.map_path) - 1);
-	/* (the mode from the map's type, K e_map_type, as the Xbox's menus pick
-	it: a multiplayer map plays multiplayer, a menu map the menu) */
-	{
-		FILE *file = fopen(map_file, "rb");
-		short type = NONE;
-
-		if (file)
-		{
-			long version = 0;
-
-			/* (an MCC map's header, version 13, has its type at +0x18: halo2_mcc_map.c) */
-			if (fseek(file, offsetof(struct cache_file_halo2_header, version), SEEK_SET) ||
-				fread(&version, sizeof(version), 1, file) != 1)
-			{
-				version = 0;
-			}
-			if (fseek(file, version == MAIN_HALO2_MCC_MAP_VERSION ? MAIN_HALO2_MCC_MAP_TYPE_OFFSET :
-				(long)offsetof(struct cache_file_halo2_header, type), SEEK_SET) || fread(&type, sizeof(type), 1, file) != 1)
-			{
-				type = NONE;
-			}
-			fclose(file);
-		}
-		if (type == 1)
-			options.game_mode = _main_halo2_game_mode_multiplayer;
-		else if (type == 2)
-			options.game_mode = _main_halo2_game_mode_main_menu;
-	}
+	main_halo2_options_mode_from_map(&options, map_file);
 	/* (HALO_H2_NET=host or join:<address>: Halo 2's System Link session
 	beside the game, the ticks in real time; network_halo2.h. The game's
 	machines and players come from the session, before the map loads) */
@@ -2012,6 +2025,40 @@ boolean main_halo2_run_from_environment(
 	*result = main_halo2_time->game_time == ticks ? 0 : 1;
 	main_halo2_title_leave();
 	main_halo2_log("halo2 engine: done, Halo 1's memory taken again");
+	return TRUE;
+}
+
+/* (ours) a local game on a map, for the native engine under the shell
+(main_halo2_shell.c): the title switch, the program, the options as the
+headless run builds them without a network (one local player, the lab's
+variant on a multiplayer map: Slayer unless HALO_H2_ENGINE_GAME_TYPE says
+another) and the map loaded and started */
+boolean main_halo2_local_game_start(
+	char const *map_name)
+{
+	char map_file[MAIN_HALO2_MAP_PATH_SIZE];
+	struct main_halo2_game_options options;
+	/* K player_profile_initialize (player_profile_storage.cpp @retail
+	0x1a07b0): a new profile's colors, as the headless run gives them */
+	static signed char const colors[PLAYER_HALO2_APPEARANCE_COLOR_COUNT] = { 10, 0, 0, 10 };
+
+	main_halo2_map_file_of(map_name, map_file, sizeof(map_file));
+	main_halo2_log("halo2 engine: %s under the shell", map_file);
+	if (!main_halo2_title_enter() || !main_halo2_program_initialize())
+		return FALSE;
+	main_halo2_game_options_set_defaults(&options, MAIN_HALO2_DEFAULT_REFRESH_RATE);
+	strncpy(options.map_path, map_file, sizeof(options.map_path) - 1);
+	main_halo2_options_mode_from_map(&options, map_file);
+	players_halo2_options_add_local_player(&options, options.game_mode == _main_halo2_game_mode_multiplayer ? 0 : NONE,
+		colors);
+	if (options.game_mode == _main_halo2_game_mode_multiplayer)
+		main_halo2_lab_variant((struct game_variant_halo2 *)options.multiplayer_rules);
+	players_halo2_input_open(getenv("HALO_H2_ENGINE_INPUT"));
+	if (!main_halo2_map_load(&options, map_file))
+		return FALSE;
+	main_halo2_log_objects();
+	if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)
+		game_engine_halo2_describe("start", main_halo2_log);
 	return TRUE;
 }
 

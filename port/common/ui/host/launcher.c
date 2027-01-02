@@ -780,6 +780,7 @@ struct xbox_mod_map
 
 #include "../../../linux/game/xbox_mod_maps.h"
 #include "../../../linux/src/halo2_files.h"
+#include "../../titles/title_extensions.h"
 #ifdef HALO_HALO2
 #include "../../../linux/src/steam_client_bridge.h"
 #include "../../../linux/src/steam_workshop.h"
@@ -1787,6 +1788,12 @@ static void modes_find(void)
 			title = &launcher_titles[index];
 		mode_add(title->id, title->game, title->tag, title->set_folder,
 			halo2_files_set_folder(title->delta_title, title->set, NULL, 1024));
+		/* (the native Halo 2 engine, a testing row under Halo 2's: Kirk's
+		game code under the shell, title_extensions.h. It plays the Xbox
+		maps; Halo 2's own row stays the one picked by default) */
+		if (launcher_titles[index].delta_title == 2)
+			mode_add(TITLE_EXTENSIONS_HALO2_NATIVE_ID, "Halo 2 (native, testing)", "H2N", HALO2_FILES_FOLDER_XBOX,
+				halo2_files_set_folder(2, HALO2_FILES_SET_XBOX, NULL, 1024));
 	}
 	/* (Halo 3: ODST, an Alpha: Halo 3 mode on ODST's maps, offline,
 	halo2_mode.c. Listed only with the player's own ODST files here, in
