@@ -436,6 +436,9 @@ port/common/ui/host/posix_ui_font.c                                 ui          
 port/common/ui/host/title_tool.c                                    ui                platform
 port/common/ui/host/ui_overlay_style.c                              ui                platform
 
+# port/common/titles
+port/common/titles/title_extensions.c                               titles            port-game
+
 # port/common/halo2/mcc
 port/common/halo2/mcc/halo2_mcc_layouts.c                           halo2/mcc         halo2
 port/common/halo2/mcc/halo2_mcc_map.c                               halo2/mcc         halo2
@@ -1184,6 +1187,7 @@ source/game/game_engine_items_halo2.c                               halo2/game  
 source/game/player_spawn_influences_halo2.c                         halo2/game        game
 source/game/game_results_halo2.c                                    halo2/game        game
 source/game/game_variants_halo2.c                                   halo2/game        game
+source/game/player_control_input_halo2.c                            halo2/game        game
 source/game/players_halo2.c                                         halo2/game        game
 source/game/game_engine_king.c                                      decomp            game
 source/game/game_engine_list.c                                      decomp            game
@@ -1270,6 +1274,7 @@ source/main/debug_keys.c                                            decomp      
 source/main/halt_facts.c                                            decomp            game
 source/main/main.c                                                  decomp            game
 source/main/main_halo2.c                                            halo2/main        game
+source/main/main_halo2_shell.c                                      halo2/main        game
 source/main/main_halo2_storage.c                                    halo2/main        game
 source/main/restricted_beta.c                                       decomp            game
 source/math/geometry.c                                              decomp            game

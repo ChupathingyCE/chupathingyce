@@ -332,6 +332,7 @@ source/game/player_control.c d3362753f31afe2e
 source/game/player_control.c ed9b5a7567003059
 source/game/player_control.c f1dee2d9e1acbff7
 source/game/player_control.c fa3c63d2b2622d47
+source/game/player_control_input_halo2.c f1dee2d9e1acbff7
 source/game/player_queues_new.c f1dee2d9e1acbff7
 source/game/player_spawn_influences_halo2.c f1dee2d9e1acbff7
 source/game/players.c 01678a2928f56084
@@ -643,6 +644,7 @@ source/main/main.c f1dee2d9e1acbff7
 source/main/main.c f47f4b0cf93c0fec
 source/main/main.c fdaa6eb06519ea12
 source/main/main_halo2.c f1dee2d9e1acbff7
+source/main/main_halo2_shell.c f1dee2d9e1acbff7
 source/main/main_halo2_storage.c f1dee2d9e1acbff7
 source/memory/data_halo2.c f1dee2d9e1acbff7
 source/memory/loop_allocator_halo2.c f1dee2d9e1acbff7
@@ -914,6 +916,7 @@ source/scenario/scenario.c 9da5ca7bc3c9fe86
 source/scenario/scenario.c a9bed94dd8c8d6aa
 source/scenario/scenario.c b453232403731a8e
 source/scenario/scenario.c f1dee2d9e1acbff7
+source/shell/shell_xbox.c b4b71eaf34782974
 source/shell/shell_xbox.c f1dee2d9e1acbff7
 source/sound/game_event_sounds_halo2.c f1dee2d9e1acbff7
 source/sound/game_sound.c 0140f87b918fac18

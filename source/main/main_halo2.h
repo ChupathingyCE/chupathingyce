@@ -312,6 +312,12 @@ program (shell_xbox.c), Halo 1's memory already taken; FALSE if the
 variable is unset. *result is the process's exit code */
 boolean main_halo2_run_from_environment(int *result);
 
+/* (ours) a local game on a map (a name of the Xbox set's, or an Xbox
+path) for the native engine under the shell: the title switch, the
+program, one local player and the map started; FALSE, with
+main_halo2_error() saying why, if it can't. main_halo2_title_leave ends it */
+boolean main_halo2_local_game_start(char const *map_name);
+
 #endif
 
 #endif

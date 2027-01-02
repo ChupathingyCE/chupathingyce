@@ -20,6 +20,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "delta.h"
 #include "titles.h"
 #include "halo_map_families.h"
+#include "../../common/titles/title_extensions.h"
 
 /* (what titles.h says of the Shadowrun prototype is the game's) */
 typedef char titles_shadowrun_engine_check[TITLES_SHADOWRUN_ENGINE == game_engine_shadowrun ? 1 : -1];
@@ -28,6 +29,11 @@ typedef char titles_shadowrun_capability_check[TITLES_SHADOWRUN_CAPABILITY_BIT =
 int title_current(
 	void)
 {
+#ifdef HALO_HALO2
+	/* (the native Halo 2 engine's pick: title_extensions.h) */
+	if (title_extensions_halo2_native())
+		return TITLE_HALO2;
+#endif
 	/* (Project Ark's Halo 2 mode, the desktop builds' --halo2: Halo 2's or
 	Halo 3's) */
 	switch (halo2_mode_game())

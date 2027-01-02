@@ -21,6 +21,8 @@ starts the game again (as platform_exit_window_closed does): an overlay
 hooked into OpenGL (MangoHud) crashed on a context still current as the
 process went down */
 void platform_release_window(void);
+/* the program ended as a closed window ends it, why in the log (sdl_platform.c) */
+void platform_quit_game(const char *why);
 
 struct platform_input_state
 {
