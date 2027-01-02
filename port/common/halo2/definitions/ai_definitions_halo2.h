@@ -259,6 +259,46 @@ struct character_combat_ramp_halo2
 };
 HALO2_CHECK_SIZE(struct character_combat_ramp_halo2, 0xC);
 
+/* K s_character_tracking_settings (character_tag_accessors.h): one entry
+of the character's tracking style block, how long a search lasts and how
+the actor moves while it tracks */
+struct character_tracking_halo2
+{
+	unsigned long flags; /* bit 0 crouch, bit 1 half throttle */
+	real minimum_time;
+	real maximum_time;
+	real minimum_inspection_distance;
+	real full_score_distance;
+};
+HALO2_CHECK_SIZE(struct character_tracking_halo2, 0x14);
+
+/* K s_character_cover_thresholds (actor_behavior_cover_triggers.h): the
+character's cover style block, when pressure sends the actor to cover
+and when it comes out */
+struct character_cover_halo2
+{
+	unsigned char unknown00[4];
+	real minimum_seconds; /* a negative draw means cover with no end */
+	real maximum_seconds;
+	real health_limit;
+	real shield_limit;
+	real cooldown_time;
+	real exit_shield_threshold;
+	real minimum_pressure;
+	real upper_pressure_limit;
+	real low_pressure_chance; /* a second's chance at the minimum pressure */
+	real high_pressure_chance; /* and at the upper limit */
+	real proximity_distance;
+	real minimum_visible_distance;
+	real melee_range;
+	real unreachable_pressure_limit;
+	real enemy_strength_advantage;
+};
+HALO2_CHECK_SIZE(struct character_cover_halo2, 0x40);
+HALO2_CHECK_OFFSET(struct character_cover_halo2, exit_shield_threshold, 0x18);
+HALO2_CHECK_OFFSET(struct character_cover_halo2, proximity_distance, 0x2C);
+HALO2_CHECK_OFFSET(struct character_cover_halo2, enemy_strength_advantage, 0x3C);
+
 /* K s_character_weapon_settings: the character's ranges, aim and
 ammunition for one weapon */
 struct character_weapon_halo2

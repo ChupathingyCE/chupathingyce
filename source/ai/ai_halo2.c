@@ -483,6 +483,7 @@ void actor_halo2_release(
 
 	if (!actor)
 		return;
+	ai_movement_halo2_forget_routes(actor_index);
 	if (actor->squad_index != NONE)
 		ai_squads_halo2_remove_actor(actor_index);
 	else
@@ -506,6 +507,9 @@ void actor_halo2_release(
 		if (!reference)
 			break;
 		next = reference->next_index;
+		/* its tracking record freed (K prop_tracking_release) */
+		if (reference->tracking_index != NONE && ai_props_halo2_tracking_get(reference->tracking_index))
+			data_halo2_datum_delete(main_halo2_storage.trackings, reference->tracking_index);
 		if (reference->prop_index != NONE && ai_prop_halo2_get(reference->prop_index))
 			data_halo2_datum_delete(main_halo2_storage.props, reference->prop_index);
 		data_halo2_datum_delete(main_halo2_storage.prop_refs, prop_ref_index);
@@ -580,6 +584,21 @@ void ai_halo2_log_state(
 		counts->path_routes_incomplete);
 	log_line("halo2 ai: %ld ranged attacks started, %ld hold positions started, %ld combat children ended",
 		counts->ranged_attacks_started, counts->hold_positions_started, counts->combat_children_ended);
+	ai_movement_halo2_count_open_routes();
+	log_line("halo2 ai: %ld incomplete routes, %ld replanned (%ld reached their last step first), %ld failed; replanned "
+		"ways: %ld arrived, %ld new goals, %ld actors gone; before a replan: %ld new goals, %ld actors gone; %ld open",
+		counts->path_routes_incomplete, counts->routes_replanned, counts->routes_end_before_replan, counts->path_failures,
+		counts->routes_replanned_arrived, counts->routes_replanned_new_goal, counts->routes_replanned_actor_gone,
+		counts->routes_pending_new_goal, counts->routes_pending_actor_gone, counts->routes_open);
+	log_line("halo2 ai: %ld cover edge checks, %ld cover edges; cover triggers: %ld pressure, %ld outmatched, %ld unreachable, %ld proximity; "
+		"%ld cover groups, %ld takes of cover, %ld cover searches, %ld cover positions, %ld reached, %ld left, %ld exposed, "
+		"%ld moves refused", counts->cover_edge_checks, counts->cover_edges_found, counts->cover_triggers[0], counts->cover_triggers[1],
+		counts->cover_triggers[2], counts->cover_triggers[3], counts->cover_groups_started, counts->takes_cover_started,
+		counts->cover_searches, counts->cover_positions_claimed, counts->cover_reached, counts->cover_left,
+		counts->cover_exposed, counts->cover_moves_refused);
+	log_line("halo2 ai: %ld trackings, %ld remembered, %ld target searches started, %ld track targets started, "
+		"%ld searches finished", counts->trackings_allocated, counts->props_remembered, counts->target_searches_started,
+		counts->track_targets_started, counts->searches_finished);
 	{
 		char text[256];
 		long length = 0;

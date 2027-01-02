@@ -100,6 +100,8 @@ enum
 	AI_FIRING_POSITIONS_HALO2_AREA_DEFAULT_FLAG = 1 << _firing_positions_halo2_area_default,
 	AI_FIRING_POSITIONS_HALO2_AREA_SEARCH_FLAG = 1 << _firing_positions_halo2_area_search,
 	AI_FIRING_POSITIONS_HALO2_AREA_PREFERRED_FLAG = 1 << _firing_positions_halo2_area_preferred,
+	/* K firing_position_search.cpp k_all_area_types_mask */
+	AI_FIRING_POSITIONS_HALO2_ALL_AREA_TYPES = 15,
 	/* K squad_management.cpp, firing_position_search.cpp: an area's flags */
 	AI_FIRING_POSITIONS_HALO2_AREA_VEHICLE_FLAG = 1,
 	AI_FIRING_POSITIONS_HALO2_AREA_PERCH_BIT = 1,
@@ -178,6 +180,13 @@ k_real_epsilon */
 #define AI_FIRING_POSITIONS_HALO2_OPTIONAL_PARTIAL_VIEW_BONUS 2.5f
 #define AI_FIRING_POSITIONS_HALO2_FLIGHT_ACCESS_BONUS 15.0f
 #define AI_FIRING_POSITIONS_HALO2_CENTER_COVER_AIM_DROP 0.1f
+/* K k_usable_cover_bonus, k_cover_peek_setback and k_cover_peek_side_offset
+(firing_position_scoring.cpp), K e_cover_side */
+#define AI_FIRING_POSITIONS_HALO2_USABLE_COVER_BONUS 4.0f
+#define AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SETBACK 0.15f
+#define AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SIDE_OFFSET 0.25f
+#define AI_FIRING_POSITIONS_HALO2_COVER_SIDE_RIGHT 1
+#define AI_FIRING_POSITIONS_HALO2_COVER_SIDE_LEFT 2
 /* K ai_visibility_probes.cpp */
 #define AI_FIRING_POSITIONS_HALO2_SOURCE_PROBE_SPACING 0.25f
 #define AI_FIRING_POSITIONS_HALO2_TARGET_PROBE_SPACING 0.1f
@@ -1496,10 +1505,81 @@ static void ai_firing_positions_halo2_score_area_proximity(
 	}
 }
 
+/* K firing_position_score_cover_edges (firing_position_scoring.cpp
+@retail 0x25e430): a scenario position marked for cover whose short trace
+toward the target ends on a cover edge's corner earns 4 and keeps the
+corner; in combat and inspection a right or left corner moves the
+position to its peek point. (The dynamic markers' sides come with the
+dynamic firing points) */
+static void ai_firing_positions_halo2_score_cover_edges(
+	long actor_index,
+	struct ai_firing_position_request_halo2 *request,
+	short count,
+	struct ai_firing_position_candidate_halo2 *positions)
+{
+	short i;
+
+	(void)actor_index;
+	if (!request->needs_direct_target_direction)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		struct ai_firing_position_candidate_halo2 *position = &positions[i];
+		real_vector3d direction;
+		real_point3d point;
+		real_vector3d normal;
+		short side;
+
+		if (!position->is_valid || !(position->definition->flags & AI_FIRING_POSITIONS_HALO2_COVER_FLAG))
+			continue;
+		if (position->reference.block_or_type & AI_FIRING_POSITIONS_HALO2_DYNAMIC_FLAG)
+			continue;
+		ai_halo2_statistics()->cover_edge_checks++;
+		direction.i = position->direct_target_direction.i * -1.0f;
+		direction.j = position->direct_target_direction.j * -1.0f;
+		direction.k = position->direct_target_direction.k * -1.0f;
+		if (!ai_path_halo2_find_cover_corner(position->definition->sector_index, position->definition->binding_index,
+				&position->definition->position, &direction, &point, &normal, &side) || !side)
+			continue;
+		position->cover_side = side;
+		position->cover_point = point;
+		position->cover_normal = normal;
+		position->score += AI_FIRING_POSITIONS_HALO2_USABLE_COVER_BONUS;
+		if (request->has_point &&
+			(request->type == _firing_position_halo2_search_combat || request->type == _firing_position_halo2_search_inspection) &&
+			(side == AI_FIRING_POSITIONS_HALO2_COVER_SIDE_RIGHT || side == AI_FIRING_POSITIONS_HALO2_COVER_SIDE_LEFT))
+		{
+			struct path_node_position_halo2 peek;
+			real_vector3d perpendicular;
+
+			perpendicular.i = 0.0f - normal.j;
+			perpendicular.j = normal.i;
+			perpendicular.k = 0.0f;
+			peek.point.x = point.x - normal.i * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SETBACK;
+			peek.point.y = point.y - normal.j * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SETBACK;
+			peek.point.z = point.z - normal.k * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SETBACK;
+			if (side == AI_FIRING_POSITIONS_HALO2_COVER_SIDE_RIGHT)
+			{
+				peek.point.x -= perpendicular.i * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SIDE_OFFSET;
+				peek.point.y -= perpendicular.j * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SIDE_OFFSET;
+				peek.point.z -= perpendicular.k * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SIDE_OFFSET;
+			}
+			else
+			{
+				peek.point.x += perpendicular.i * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SIDE_OFFSET;
+				peek.point.y += perpendicular.j * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SIDE_OFFSET;
+				peek.point.z += perpendicular.k * AI_FIRING_POSITIONS_HALO2_COVER_PEEK_SIDE_OFFSET;
+			}
+			peek.binding_index = position->definition->binding_index;
+			ai_path_halo2_world_position(&peek, &position->position);
+		}
+		ai_halo2_statistics()->cover_edges_found++;
+	}
+}
+
 /* K firing_position_score_candidates (@retail 0x260060) over the first
-table: the combat search's rules and the squad area's. (Cover edges wait
-with the sector traces; the other searches' rules come with their
-behaviors) */
+table: the combat search's rules, the squad area's and the cover edges.
+(The other searches' rules come with their behaviors) */
 static void ai_firing_positions_halo2_score_candidates(
 	long actor_index,
 	short count,
@@ -1516,6 +1596,9 @@ static void ai_firing_positions_halo2_score_candidates(
 		ai_firing_positions_halo2_weight_alignment(actor_index, request, count, positions);
 	if (request->type == _firing_position_halo2_search_squad_area)
 		ai_firing_positions_halo2_score_area_proximity(request, count, positions);
+	if (request->type == _firing_position_halo2_search_combat || request->type == _firing_position_halo2_search_cover ||
+		request->type == _firing_position_halo2_search_inspection)
+		ai_firing_positions_halo2_score_cover_edges(actor_index, request, count, positions);
 }
 
 /* K firing_position_score_combat_visibility (@retail 0x25ff90) */
@@ -2105,7 +2188,157 @@ static struct ai_reference_halo2 ai_firing_positions_halo2_adopt(
 	return actor->claimed_firing_position;
 }
 
+/* K firing_position_is_suitable (firing_position_search.cpp @retail
+0x2613d0): the position, alone as a candidate, survives the filters and
+the selection */
+static boolean ai_firing_positions_halo2_is_suitable(
+	long actor_index,
+	struct ai_reference_halo2 reference,
+	struct ai_firing_position_request_halo2 *request)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct firing_position_halo2 *definition = ai_firing_positions_halo2_resolve(reference);
+	struct ai_firing_position_candidate_halo2 entry, output;
+	struct ai_path_halo2_search *scratch;
+	struct ai_reference_halo2 selected;
+	long reported_owner = NONE;
+	boolean has_reusable_path_data = FALSE;
+	boolean result = FALSE;
+
+	if (!definition)
+		return FALSE;
+	ai_firing_positions_halo2_search_prepare(actor_index, request);
+	if (!ai_firing_positions_halo2_is_eligible(request, actor_index, actor, reference) ||
+		!ai_firing_positions_halo2_candidate_initialize(reference, &entry))
+		return FALSE;
+	/* the dynamic sets' cover sides come with the dynamic firing points */
+	if (!(reference.block_or_type & AI_FIRING_POSITIONS_HALO2_DYNAMIC_FLAG))
+	{
+		unsigned long flags = (unsigned long)(long)(short)definition->flags;
+
+		entry.has_on_foot_bonus = TRUE;
+		entry.is_perch = (boolean)((flags >> AI_FIRING_POSITIONS_HALO2_PERCH_BIT) & 1);
+		entry.skips_landing = (boolean)(~(flags >> AI_FIRING_POSITIONS_HALO2_STANDING_BIT) & 1);
+	}
+	scratch = ai_path_halo2_scratch_get();
+	selected = ai_firing_positions_halo2_select_best_candidate(actor_index, request, &entry, 1, &output, &reported_owner,
+		scratch, &has_reusable_path_data);
+	if (ai_firing_positions_halo2_reference_equal(selected, reference))
+		result = TRUE;
+	ai_path_halo2_scratch_release(scratch);
+	return result;
+}
+
+/* the request K actor_find_and_enter_cover and actor_behavior_cover_move
+make. (Ours until it comes: the target repeller, weight 10 and radius 3,
+see select_best_candidate) */
+static void ai_firing_positions_halo2_cover_request(
+	struct ai_firing_position_request_halo2 *request)
+{
+	memset(request, 0, sizeof(*request));
+	request->type = _firing_position_halo2_search_cover;
+	request->allows_random_fallback = TRUE;
+	request->allows_perches = TRUE;
+	request->target_root_index = NONE;
+	request->target_sector_index = NONE;
+	request->prop_ref_index = NONE;
+	request->target_path_point.binding_index = NONE;
+}
+
+/* K actor_move_to_cover_position (actor_behavior_take_cover.cpp @retail
+0x1ac9e0): a position with a cover side asks for the pose's goal (K
+actor_set_cover_pose_goal @retail 0x1f4a20); without a usable pose the
+actor claims the position itself and faces back along its last step.
+(Ours until the units' cover poses come: no pose is available, so the
+position itself is claimed, as K does when the pose can't be had) */
+static boolean ai_firing_positions_halo2_move_to_cover(
+	long actor_index,
+	struct ai_reference_halo2 reference,
+	struct ai_firing_position_candidate_halo2 const *candidate,
+	struct ai_path_halo2_search *scratch,
+	boolean has_reusable_path_data,
+	long other_claimant_index,
+	struct actor_cover_state_halo2 *state)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_reference_halo2 adopted;
+
+	(void)candidate;
+	state->has_facing = FALSE;
+	adopted = ai_firing_positions_halo2_adopt(actor_index, reference, other_claimant_index, scratch, has_reusable_path_data,
+		TRUE);
+	state->needs_position = FALSE;
+	if (ai_firing_positions_halo2_reference_equal(adopted, ai_firing_positions_halo2_none()))
+	{
+		actor_halo2_get(actor_index)->can_update_path = FALSE;
+		return FALSE;
+	}
+	state->has_pose = FALSE;
+	ai_halo2_statistics()->cover_positions_claimed++;
+	if (actor->path_count > 0)
+	{
+		struct path_node_position_halo2 const *path_end, *previous_point;
+
+		ai_path_halo2_update_actor_location(actor_index);
+		path_end = &actor->path[actor->path_count - 1].point;
+		previous_point = actor->path_count > 1 ? &actor->path[actor->path_count - 2].point : &actor->path_location_point;
+		ai_path_halo2_points_vector(path_end, previous_point, &state->facing);
+		state->facing.k = 0.0f;
+		state->has_facing = ai_firing_positions_halo2_normalize(&state->facing) > 0.0f;
+	}
+	return TRUE;
+}
+
 /* ---------- public code */
+
+boolean ai_firing_positions_halo2_find_cover(
+	long actor_index,
+	struct actor_cover_state_halo2 *state)
+{
+	/* K actor_find_and_enter_cover (actor_behavior_take_cover.cpp @retail
+	0x1acb50). (Ours until they come: the objects' cover markers, K
+	actor_collect_object_cover_positions with the dynamic firing points,
+	and the units' poses) */
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_firing_position_request_halo2 request;
+	struct ai_firing_position_candidate_halo2 candidate;
+	struct ai_path_halo2_search *scratch;
+	struct ai_reference_halo2 reference;
+	long other_claimant_index = NONE;
+	boolean has_reusable_path_data = FALSE;
+	boolean result;
+
+	ai_halo2_statistics()->cover_searches++;
+	state->is_in_cover = FALSE;
+	state->has_pose = FALSE;
+	if (!ai_firing_positions_halo2_reference_equal(actor->claimed_firing_position, ai_firing_positions_halo2_none()))
+		ai_firing_positions_halo2_remember(actor_index, actor->claimed_firing_position, FALSE);
+	ai_firing_positions_halo2_cover_request(&request);
+	memset(&candidate, 0, sizeof(candidate));
+	scratch = ai_path_halo2_scratch_get();
+	reference = ai_firing_positions_halo2_find(actor_index, &request, &candidate, &other_claimant_index, scratch,
+		&has_reusable_path_data);
+	if (ai_firing_positions_halo2_reference_equal(reference, ai_firing_positions_halo2_none()))
+	{
+		result = FALSE;
+		actor_halo2_get(actor_index)->can_update_path = FALSE;
+	}
+	else
+		result = ai_firing_positions_halo2_move_to_cover(actor_index, reference, &candidate, scratch, has_reusable_path_data,
+			other_claimant_index, state);
+	ai_path_halo2_scratch_release(scratch);
+	return result;
+}
+
+boolean ai_firing_positions_halo2_claimed_cover_is_suitable(
+	long actor_index)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_firing_position_request_halo2 request;
+
+	ai_firing_positions_halo2_cover_request(&request);
+	return ai_firing_positions_halo2_is_suitable(actor_index, actor->claimed_firing_position, &request);
+}
 
 void ai_firing_positions_halo2_initialize(
 	void)
@@ -2239,6 +2472,107 @@ boolean ai_firing_positions_halo2_squad_has(
 			return TRUE;
 	}
 	return FALSE;
+}
+
+boolean ai_firing_positions_halo2_squad_has_nearby(
+	long actor_index,
+	struct path_node_position_halo2 const *point,
+	long sector_index,
+	real radius,
+	real path_distance)
+{
+	/* K squad_has_nearby_firing_position (firing_position_search.cpp
+	@retail 0x2601f0), on the ground. (The flyers' straight-line access
+	test comes with flight) */
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_firing_positions_halo2_area_search iterator;
+	struct ai_path_halo2_search *buffer = NULL;
+	boolean result = FALSE;
+
+	if (!actor || actor->squad_index == NONE || actor->flying || sector_index < 0 ||
+		sector_index >= ai_path_halo2_sector_count())
+		return FALSE;
+	/* with a path limit, one search out of the point */
+	if (path_distance > 0.0f && (buffer = ai_path_halo2_scratch_get()) != NULL)
+	{
+		struct ai_path_halo2_source source;
+		struct ai_path_halo2_settings settings;
+		struct character_movement_halo2 *movement = character_halo2_block(actor->character_index,
+			offsetof(struct character_definition_halo2, movement_settings), sizeof(struct character_movement_halo2), 0);
+
+		ai_path_halo2_source_initialize(&source, movement ? movement->radius : 0.0f, TRUE, NONE, 0.0f);
+		ai_path_halo2_source_assign_origin(&source, point, sector_index);
+		source.distance_limit_valid = TRUE;
+		source.distance_limit = path_distance;
+		ai_path_halo2_build_settings(actor_index, &settings);
+		ai_path_halo2_search_initialize(buffer, NULL, &settings, &source);
+		ai_path_halo2_search_run(buffer);
+	}
+	ai_firing_positions_halo2_begin_area_search(&iterator, (short)actor->squad_index, AI_FIRING_POSITIONS_HALO2_ALL_AREA_TYPES,
+		actor->vehicle_index != NONE);
+	while (!result && ai_firing_positions_halo2_next_area(&iterator) != NONE)
+	{
+		struct firing_area_halo2 *area = ai_firing_positions_halo2_area(iterator.zone_index, iterator.current);
+		short index;
+
+		if (!area)
+			continue;
+		for (index = area->first; index < area->first + area->count; index++)
+		{
+			struct ai_reference_halo2 reference;
+			struct firing_position_halo2 *candidate;
+			struct path_node_position_halo2 const *candidate_point;
+			real distance_squared;
+
+			reference.entry_index = index;
+			reference.block_or_type = iterator.zone_index;
+			candidate = ai_firing_positions_halo2_resolve(reference);
+			if (!candidate)
+				continue;
+			candidate_point = (struct path_node_position_halo2 const *)candidate;
+			if (point->binding_index == candidate_point->binding_index)
+			{
+				real_vector3d delta;
+
+				delta.i = candidate_point->point.x - point->point.x;
+				delta.j = candidate_point->point.y - point->point.y;
+				delta.k = candidate_point->point.z - point->point.z;
+				distance_squared = (delta.j * delta.j + delta.k * delta.k) + delta.i * delta.i;
+			}
+			else
+			{
+				real_point3d start, end;
+
+				ai_path_halo2_world_position(point, &start);
+				ai_path_halo2_world_position(candidate_point, &end);
+				distance_squared = (end.y - start.y) * (end.y - start.y) + (end.z - start.z) * (end.z - start.z) +
+					(end.x - start.x) * (end.x - start.x);
+			}
+			/* only positions strictly inside the radius */
+			if (distance_squared < radius * radius)
+			{
+				if (path_distance > 0.0f)
+				{
+					real distance = 0.0f;
+
+					if (buffer && ai_path_halo2_estimate_distance(buffer, candidate->sector_index, candidate_point,
+						&distance, NULL, NULL) && path_distance > distance)
+					{
+						result = TRUE;
+						break;
+					}
+				}
+				else
+				{
+					result = TRUE;
+					break;
+				}
+			}
+		}
+	}
+	if (buffer)
+		ai_path_halo2_scratch_release(buffer);
+	return result;
 }
 
 boolean ai_firing_positions_halo2_engagement_limits(
