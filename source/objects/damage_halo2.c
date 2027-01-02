@@ -44,6 +44,7 @@ enum
 	/* K damage.h: the event's flags, the effect's hit rules */
 	DAMAGE_HALO2_EVENT_BLAST = 0x1,
 	DAMAGE_HALO2_EVENT_KILL_OUTRIGHT = 0x4,
+	DAMAGE_HALO2_EVENT_NO_REACTION = 0x10,
 	DAMAGE_HALO2_EVENT_SKIP_SHIELD = 0x20,
 	DAMAGE_HALO2_EVENT_UNSCORED = 0x80,
 	DAMAGE_HALO2_EVENT_PASSED_TO_RIDER = 0x200,
@@ -105,7 +106,9 @@ struct damage_halo2_effect
 	real minimum_damage;
 	real damage_lower;
 	real damage_upper;
-	byte unknown28[0x50 - 0x28];
+	byte unknown28[0x40 - 0x28];
+	real impulse;                    /* K s_damage_effect_definition at 0x30 */
+	byte unknown44[0x50 - 0x44];
 	long damage_group;               /* string ids for the armor table */
 	long damage_group_b;
 };
@@ -118,8 +121,17 @@ struct damage_halo2_result
 	real shield_damage;
 	real body_damage;
 	struct damage_halo2_info const *info;
+	short reaction_animation_index; /* the hit node's, NONE none */
 	boolean body_depleted;
 };
+
+/* K s_damage_node (damage.cpp), 0x10: a node's reaction animation */
+struct damage_halo2_node
+{
+	short reaction_animation_index;
+	byte unknown02[0x10 - 2];
+};
+typedef char damage_halo2_node_check[sizeof(struct damage_halo2_node) == 0x10 ? 1 : -1];
 
 /* ---------- globals */
 
@@ -547,6 +559,19 @@ static void damage_halo2_apply_aftermath(
 	report.damage_category = effect->category;
 	report.damage_kind = event->damage_kind;
 	report.body_depleted = result->body_depleted && !distributed_client;
+	/* K damage_build_object_report's reaction parts: the node's variant,
+	the blow's direction, the suppression, then the unit's choice (K
+	unit_set_reaction_to_damage). (A blast's node direction comes with the
+	area damage) */
+	report.reaction_animation_index = result->reaction_animation_index;
+	report.direction = event->direction;
+	report.no_reaction = (event->flags & DAMAGE_HALO2_EVENT_NO_REACTION) != 0;
+	report.force_reaction = FALSE;
+	report.effect_flags = effect->flags;
+	report.side_effect = effect->side_effect;
+	report.impulse = effect->impulse;
+	report.reaction_type = 0;
+	unit_damage_halo2_set_reaction_to_damage(object_index, &report);
 	if (!distributed_client && !(event->flags & DAMAGE_HALO2_EVENT_UNSCORED) && report.body_depleted)
 		game_engine_halo2_score_unit_death(object_index, event->owner.player_index, event->owner.team, event->damage_kind);
 	unit_damage_halo2_on_damaged(object_index, &report);
@@ -571,7 +596,6 @@ void damage_halo2_apply_to_object(
 	boolean allow_parent_body = TRUE, allow_parent_shield = TRUE, recorded = FALSE;
 	real amount, damage;
 
-	(void)node_index;
 	(void)region_index;
 	if (!effect || !object_halo2_get(object_index))
 		return;
@@ -608,11 +632,17 @@ void damage_halo2_apply_to_object(
 		memset(&result, 0, sizeof(result));
 		result.base_damage = amount;
 		result.damage = damage;
+		result.reaction_animation_index = NONE;
 		if (info)
 		{
 			boolean unshielded_region = FALSE;
+			struct damage_halo2_node const *node = node_index >= 0 ?
+				TAG_BLOCK_HALO2_GET(&info->node_reactions, node_index, struct damage_halo2_node) : NULL;
 
 			result.info = info;
+			/* each carrier tries the target's node for a reaction */
+			if (node)
+				result.reaction_animation_index = node->reaction_animation_index;
 			if (current_index == object_index)
 				event->material_index = material_index == NONE ? info->default_material_index : material_index;
 			else if (event->flags & DAMAGE_HALO2_EVENT_BLAST)

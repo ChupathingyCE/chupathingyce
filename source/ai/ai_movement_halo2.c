@@ -6,10 +6,8 @@ Halo 2's actor movement (ai_halo2.h): the movement goal a behavior sets
 step, and the steering that turns the next step into the unit's facing
 and throttle, as a player's stick would.
 What is ours until Kirk's pieces come (docs/halo2-engine.md "The AI"): the
-route is one straight step to the goal in its sector (step 2's sector
-search over the structure's pathfinding data builds the real one), points
-on a path binding are read in the world (the bindings come with the
-devices), and the steering is the walking biped's: flight, vehicles,
+route comes from the path search (ai_path_halo2.c) without the obstacle
+detours, and the steering is the walking biped's: flight, vehicles,
 poses, perches, links, weaving, jumps and the sector probes before a step
 come with their systems.
 
@@ -68,7 +66,6 @@ enum
 	/* K k_requires_stationary_fire_flag */
 	AI_MOVEMENT_HALO2_STATIONARY_FIRE_FLAG = 1,
 	/* K s_structure_bsp: the pathfinding block */
-	AI_MOVEMENT_HALO2_SBSP_PATHFINDING_OFFSET = 0xC4,
 };
 
 /* K actor_lifecycle.cpp */
@@ -170,7 +167,7 @@ static boolean ai_movement_halo2_has_reached_destination(long actor_index, real 
 	real_vector3d delta;
 	real distance_squared;
 
-	ai_movement_halo2_path_point_world(&actor->destination, &target);
+	ai_path_halo2_world_position(&actor->destination, &target);
 	delta.i = actor->position.x - target.x;
 	delta.j = actor->position.y - target.y;
 	delta.k = actor->position.z - target.z;
@@ -182,7 +179,7 @@ static boolean ai_movement_halo2_has_reached_destination(long actor_index, real 
 			real_point3d from;
 			real_vector3d segment, offset;
 
-			ai_movement_halo2_path_point_world(actor->path_index - 1 >= 0 ? &actor->path[actor->path_index - 1].point :
+			ai_path_halo2_world_position(actor->path_index - 1 >= 0 ? &actor->path[actor->path_index - 1].point :
 				&actor->path_start, &from);
 			segment.i = target.x - from.x;
 			segment.j = target.y - from.y;
@@ -245,7 +242,7 @@ static void ai_movement_halo2_on_path_arrival(long actor_index)
 
 			if (position)
 			{
-				ai_movement_halo2_path_point_world((struct path_node_position_halo2 const *)position, &spot);
+				ai_path_halo2_world_position((struct path_node_position_halo2 const *)position, &spot);
 				delta.i = spot.x - actor->position.x;
 				delta.j = spot.y - actor->position.y;
 				delta.k = spot.z - actor->position.z;
@@ -259,36 +256,11 @@ static void ai_movement_halo2_on_path_arrival(long actor_index)
 	}
 }
 
-/* (ours until step 2's path search: K path_search_run and
-path_finalize_actor_route) the route as one straight step to the
-destination in its sector: complete, starting where the actor stands */
-static boolean ai_movement_halo2_build_straight_route(struct actor_halo2 *actor)
-{
-	struct actor_path_entry_halo2 *step = &actor->path[0];
-
-	actor->has_valid_path = FALSE;
-	memset(step, 0, sizeof(*step));
-	step->type = NONE;
-	step->sector_index = actor->destination_sector_index;
-	step->link_index = NONE;
-	step->point = actor->destination;
-	actor->path_start = actor->path_location_point;
-	actor->path_start.point = actor->position;
-	actor->path_start.binding_index = NONE;
-	actor->path_count = 1;
-	actor->path_index = 0;
-	actor->is_path_complete = TRUE;
-	actor->path_destination = actor->destination;
-	actor->path_destination_sector_index = actor->destination_sector_index;
-	actor->path_destination_gap = 0.0f;
-	actor->has_valid_path = TRUE;
-	return TRUE;
-}
-
 /* K actor_plan_path (actor_path_planning.cpp @retail 0x1f8a70), the goals
-that exist (points and firing positions on the ground). (Flight, perches,
-props and the sector search come with their systems) */
-static boolean ai_movement_halo2_plan_path(long actor_index)
+that exist (points and firing positions on the ground), with a search
+the firing-position selection left or a new one. (Flight, perches, props
+and the hazards' repeller come with their systems) */
+static boolean ai_movement_halo2_plan_path(long actor_index, struct ai_path_halo2_search *search)
 {
 	struct actor_halo2 *actor = actor_halo2_get(actor_index);
 	boolean route_found = FALSE;
@@ -350,7 +322,43 @@ static boolean ai_movement_halo2_plan_path(long actor_index)
 		}
 		/* the flight routes come with flight: a direct goal fails here */
 		if (resolved && !use_flight_route && (actor->destination_radius != 0.0f || actor->destination_sector_index != NONE))
-			route_found = ai_movement_halo2_build_straight_route(actor);
+		{
+			if (search)
+			{
+				ai_path_halo2_set_destination(search, &actor->destination, actor->destination_sector_index,
+					actor->destination_radius);
+				route_found = ai_path_halo2_finalize_actor_route(actor_index, search);
+			}
+			else
+			{
+				struct ai_path_halo2_source source;
+				struct ai_path_halo2_settings settings;
+				struct ai_path_halo2_search *state;
+
+				ai_path_halo2_initialize_actor_source(actor_index, &source);
+				if (actor->target_object_index != NONE)
+					source.ignored_object_index = actor->target_object_index;
+				ai_path_halo2_build_settings(actor_index, &settings);
+				state = ai_path_halo2_scratch_get();
+				if (state)
+				{
+					ai_path_halo2_search_initialize(state, (struct ai_path_halo2_link_exclusions const *)&actor->path_exclusion_mask,
+						&settings, &source);
+					ai_path_halo2_set_destination(state, &actor->destination, actor->destination_sector_index,
+						actor->destination_radius);
+					if (ai_path_halo2_search_run(state))
+					{
+						route_found = ai_path_halo2_finalize_actor_route(actor_index, state);
+						if (!route_found && actor->is_goal_obstructed[0] && actor->goal_type == _actor_halo2_goal_firing_position)
+							ai_firing_positions_halo2_remember(actor_index, ai_movement_halo2_goal_reference(actor), FALSE);
+					}
+					else
+						memcpy(&actor->path_exclusion_mask, ai_path_halo2_search_exclusions(state),
+							sizeof(struct ai_path_halo2_link_exclusions));
+					ai_path_halo2_scratch_release(state);
+				}
+			}
+		}
 		if (resolved)
 			actor->has_attempted_path_search = TRUE;
 	}
@@ -377,7 +385,7 @@ static void ai_movement_halo2_path_update_direction(struct actor_halo2 *actor)
 	actor->moving_flag = TRUE;
 	if (actor->flying)
 		object_halo2_world_position(actor->vehicle_index != NONE ? actor->vehicle_index : actor->unit_index, &position);
-	ai_movement_halo2_path_point_world(&actor->path[actor->path_index].point, &world);
+	ai_path_halo2_world_position(&actor->path[actor->path_index].point, &world);
 	actor->path_direction.i = world.x - position.x;
 	actor->path_direction.j = world.y - position.y;
 	actor->path_direction.k = world.z - position.z;
@@ -619,38 +627,11 @@ static void ai_movement_halo2_update_biped_movement(
 
 /* ---------- public code */
 
-void *ai_movement_halo2_pathfinding_data(
-	void)
-{
-	unsigned char *structure = (unsigned char *)cache_files_halo2_structure_bsp_data();
-
-	if (!structure)
-		return NULL;
-	return tag_block_halo2_element((struct tag_block_halo2 const *)(structure + AI_MOVEMENT_HALO2_SBSP_PATHFINDING_OFFSET),
-		0, 1);
-}
-
-long ai_movement_halo2_sector_count(
-	void)
-{
-	struct tag_block_halo2 const *sectors = (struct tag_block_halo2 const *)ai_movement_halo2_pathfinding_data();
-
-	return sectors ? sectors->count : 0;
-}
-
-void ai_movement_halo2_path_point_world(
-	struct path_node_position_halo2 const *point,
-	real_point3d *world)
-{
-	/* (ours) a point on a path binding is read in the world until the
-	bindings (K path_node_point_to_world) come with the devices */
-	*world = point->point;
-}
-
 boolean ai_movement_halo2_set_firing_position_goal(
 	long actor_index,
 	short goal_type,
 	struct ai_reference_halo2 reference,
+	struct ai_path_halo2_search *search,
 	boolean can_pass_through)
 {
 	struct actor_halo2 *actor = actor_halo2_get(actor_index);
@@ -663,10 +644,16 @@ boolean ai_movement_halo2_set_firing_position_goal(
 		current.block_or_type == reference.block_or_type)
 	{
 		if (actor->can_update_path && !actor->has_attempted_path_search)
-			return ai_movement_halo2_plan_path(actor_index);
+		{
+			if (actor->path_exclusion_mask > 0)
+				search = NULL;
+			return ai_movement_halo2_plan_path(actor_index, search);
+		}
 		return TRUE;
 	}
 	ai_movement_halo2_reset_goal(actor_index);
+	if (search)
+		memcpy(&actor->path_exclusion_mask, ai_path_halo2_search_exclusions(search), sizeof(struct ai_path_halo2_link_exclusions));
 	ai_movement_halo2_clear_goal_record(actor);
 	actor->goal_type = goal_type;
 	ai_movement_halo2_set_goal_reference(actor, reference);
@@ -674,7 +661,7 @@ boolean ai_movement_halo2_set_firing_position_goal(
 	((unsigned char *)&actor->goal_target)[sizeof(struct ai_reference_halo2)] = FALSE;
 	actor->has_evaded = FALSE;
 	actor->can_pass_through = can_pass_through;
-	return ai_movement_halo2_plan_path(actor_index);
+	return ai_movement_halo2_plan_path(actor_index, search);
 }
 
 boolean ai_movement_halo2_hold_position(
@@ -690,7 +677,7 @@ boolean ai_movement_halo2_hold_position(
 	none.block_or_type = NONE;
 	ai_firing_positions_halo2_claim(actor_index, none);
 	actor->goal_type = _actor_halo2_goal_hold_position;
-	return ai_movement_halo2_plan_path(actor_index);
+	return ai_movement_halo2_plan_path(actor_index, NULL);
 }
 
 void ai_movement_halo2_reset_goal(
@@ -733,7 +720,7 @@ real ai_movement_halo2_remaining_path_length(
 		real_point3d position;
 		real_vector3d offset;
 
-		ai_movement_halo2_path_point_world(&actor->path[step].point, &position);
+		ai_path_halo2_world_position(&actor->path[step].point, &position);
 		offset.i = previous.x - position.x;
 		offset.j = previous.y - position.y;
 		offset.k = previous.z - position.z;
@@ -779,7 +766,7 @@ void ai_movement_halo2_update_path_following(
 		return;
 	if (actor->can_update_path && !actor->has_attempted_path_search &&
 		(ai_movement_halo2_is_following_path(actor_index) || actor->route_status == _actor_halo2_route_failed))
-		ai_movement_halo2_plan_path(actor_index);
+		ai_movement_halo2_plan_path(actor_index, NULL);
 	ai_movement_halo2_finish_on_arrival(actor_index);
 	if (actor->has_valid_path && actor->route_status == _actor_halo2_route_following)
 		ai_movement_halo2_path_update_direction(actor);
@@ -917,9 +904,7 @@ void ai_movement_halo2_schedule_periodic_updates(
 		return;
 	actor->path_update_ticks++;
 	actor->tracking_update_ticks++;
-	/* K actor_can_update_path_location: a walking biped on the ground, or
-	anything else (ours: the actor's airborne flag stands for the biped's) */
-	if (actor->flying || actor->vehicle_index != NONE || !actor->is_airborne)
+	if (ai_path_halo2_actor_can_update_location(actor_index))
 	{
 		if (!globals->path_update_used && actor->path_update_ticks > globals->path_wait_threshold &&
 			(real)actor->path_update_ticks * seconds_per_tick > AI_MOVEMENT_HALO2_PERIODIC_UPDATE_INTERVAL)

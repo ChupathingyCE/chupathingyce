@@ -34,6 +34,12 @@ barrel's queued shot made into projectiles; barrel_blend is the weight of
 the alternate spread and damage */
 void projectile_halo2_create_from_barrel(long weapon_index, short barrel_index, real barrel_blend);
 
+/* K random_vector_in_cone (random_numbers.cpp @retail 0x146320): the
+direction turned a random angle between the two (radians) about a random
+axis across it, from the seed */
+void projectile_halo2_random_vector_in_cone(unsigned int *seed, real_vector3d *direction, real minimum_angle,
+	real maximum_angle);
+
 /* how many shots were made and how many waited for a system that isn't
 here (ours, for the headless log and the tests) */
 void projectiles_halo2_statistics(long *shots, long *waiting);

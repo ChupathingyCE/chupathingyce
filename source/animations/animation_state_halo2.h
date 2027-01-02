@@ -90,6 +90,17 @@ enum
 	_animation_channel_halo2_source_suspension,
 	_animation_channel_halo2_source_function,
 
+	/* K k_hit_variant_count, k_hit_side_count (animation_state.cpp) */
+	ANIMATION_HALO2_HIT_VARIANT_COUNT = 11,
+	ANIMATION_HALO2_HIT_SIDE_COUNT = 4,
+	/* K's hit sides (animation_state.h): a hit reaction's item in its set */
+	_animation_halo2_hit_front = 0,
+	_animation_halo2_hit_positive_angle,
+	_animation_halo2_hit_negative_angle,
+	_animation_halo2_hit_back,
+	/* K _animation_event_primary (animation_graph_lookups.h) */
+	ANIMATION_HALO2_EVENT_PRIMARY = 0,
+
 	/* K the channels of an s_animation_state */
 	_animation_state_halo2_channel_base = 0,
 	_animation_state_halo2_channel_slow_movement,
@@ -298,6 +309,18 @@ source kind, NONE unused) */
 boolean animation_state_halo2_channel_start(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
 	struct animation_in_graph_halo2 animation_id, long set_id, signed char item_index, signed char animation_index,
 	signed char source_kind, unsigned long channel_flags);
+/* K s_animation_state::channel_play_indexed (@retail 0x1cbb50) and
+play_indexed (@retail 0x1cbcb0): a hit reaction's clip of the set by side
+and variant, with their fallbacks, onto the channel or the base channel;
+the found side and variant to the outputs (each may be NULL) */
+boolean animation_state_halo2_channel_play_indexed(struct animation_state_halo2 *state,
+	struct animation_channel_halo2 *channel, long set, short hit_side, short hit_variant, short *found_hit_side,
+	short *found_hit_variant);
+boolean animation_state_halo2_play_indexed(struct animation_state_halo2 *state, long set, short hit_side,
+	short hit_variant, short *found_hit_side, short *found_hit_variant);
+/* K c_animation_channel::get_event_time (@retail 0x1c6ee0): seconds to the
+clip's first primary event, -1 without one */
+real animation_channel_halo2_get_event_time(struct animation_channel_halo2 const *channel);
 boolean animation_state_halo2_overlay_play(struct animation_state_halo2 *state, struct animation_channel_halo2 *channel,
 	unsigned long channel_flags, long set, long weapon_class, long weapon_type);
 /* K s_animation_state::channel_update (@retail 0x1cb5b0): one tick of a
