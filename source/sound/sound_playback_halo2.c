@@ -37,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "sound/sound_tags_halo2.h"
 #include "sound/sound_halo2.h"
 #include "sound/sound_mcc_halo2.h"
+#include "sound/game_event_sounds_halo2.h"
 #include "sound/sound_halo2_private.h"
 #include "sound/sound_wma_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
@@ -1051,6 +1052,9 @@ void sound_halo2_playback_stop(
 		looping_sounds_halo2_sound_stopped(sound_index);
 	if (sound->impulse_slot != NONE)
 		sound_halo2_impulse_sound_stopped(sound_index);
+	/* K game_event_sound_on_stop @retail 0x23f120, the event callbacks' stop */
+	if (sound->event_queue)
+		game_event_sounds_halo2_on_stop(sound_index);
 	for (i = 0; i < SOUND_HALO2_VOICE_COUNT; i++)
 	{
 		if (sound_halo2_system.voices[i].sound_index == sound_index)
@@ -1237,6 +1241,7 @@ static long sound_halo2_playback_new(
 	if (sound_halo2_definition_flags(definition_index) & (1 << _sound_definition_halo2_ambient_bit))
 		sound->location.flags |= 1 << _sound_location_halo2_is_ambient_bit;
 	sound->impulse_slot = state->impulse_slot;
+	sound->event_queue = state->event_queue;
 	if (state->flags & _sound_halo2_play_state_has_permutation_flag)
 		sound_halo2_playback_set_chunk(sound_index, definition_index, state->pitch_range_index, state->permutation_index, 0);
 	else

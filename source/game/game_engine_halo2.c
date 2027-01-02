@@ -41,12 +41,17 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "game/game_engine_halo2.h"
 #include "game/game_engine_halo2_types.h"
+#include "game/game_engine_events_halo2.h"
+#include "game/game_results_halo2.h"
+#include "sound/game_event_sounds_halo2.h"
+#include "../../port/common/halo2/ui/halo2_ui.h"
 #include "game/game_allegiances_halo2.h"
 #include "game/game_engine_items_halo2.h"
 #include "game/player_spawn_influences_halo2.h"
 #include "game/players_halo2.h"
 #include "main/main_halo2.h"
 #include "objects/objects_halo2.h"
+#include "objects/damage_halo2.h"
 #include "objects/object_markers_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "memory/data_halo2.h"
@@ -113,6 +118,11 @@ enum
 	/* K game_engine_shared_rules.cpp */
 	GAME_ENGINE_HALO2_RESPAWN_FIRST_NOTICE_SECONDS = 3,
 	GAME_ENGINE_HALO2_RESPAWN_SECOND_NOTICE_SECONDS = 2,
+	/* K k_team_change_respawn_seconds, k_silent_team_change_through_tick */
+	GAME_ENGINE_HALO2_TEAM_CHANGE_RESPAWN_SECONDS = 2,
+	GAME_ENGINE_HALO2_SILENT_TEAM_CHANGE_THROUGH_TICK = 1,
+	/* K k_join_notice_delay_seconds */
+	GAME_ENGINE_HALO2_JOIN_NOTICE_SECONDS = 1,
 	GAME_ENGINE_HALO2_MAXIMUM_RESPAWN_SECONDS = 0x3FF,
 	GAME_ENGINE_HALO2_RESPAWN_STAGGER_TICKS = 32,
 	GAME_ENGINE_HALO2_LAST_UNSTAGGERED_SPAWN_TICK = 3,
@@ -172,6 +182,23 @@ enum
 	_game_engine_halo2_damage_melee_18 = 0x18,
 	_game_engine_halo2_damage_melee_1a = 0x1A,
 	_game_engine_halo2_damage_blocked_teleporter = 0x29,
+	_game_engine_halo2_damage_sniper_medal_first = 0xD,
+	_game_engine_halo2_damage_sniper_medal_second = 0xE,
+	_game_engine_halo2_damage_bomb_blast = 0x19,
+
+	/* K's kill bonus subtypes (game_engine_shared_rules.cpp) */
+	_game_engine_halo2_bonus_chain_2 = 0,
+	_game_engine_halo2_bonus_chain_3 = 1,
+	_game_engine_halo2_bonus_chain_4 = 2,
+	_game_engine_halo2_bonus_streak_5 = 3,
+	_game_engine_halo2_bonus_streak_10 = 4,
+	_game_engine_halo2_bonus_end_streak = 6,
+	_game_engine_halo2_bonus_chain_5 = 7,
+	_game_engine_halo2_bonus_chain_6 = 8,
+	_game_engine_halo2_bonus_chain_7 = 9,
+	_game_engine_halo2_bonus_streak_15 = 10,
+	_game_engine_halo2_bonus_streak_20 = 11,
+	_game_engine_halo2_bonus_extended_streak = 12,
 	_game_engine_halo2_modifier_headshot = 1,
 	_game_engine_halo2_modifier_stealth_or_stuck = 2,
 	_game_engine_halo2_modifier_collision = 3,
@@ -273,6 +300,14 @@ static void game_engine_halo2_slayer_on_player_joined(long player_index);
 static void game_engine_halo2_slayer_on_player_kill(long killer, long victim, boolean kill_uncredited, long kill_award);
 
 /* K c_kill_scoring_engine (game_engine_defaults.cpp, slayer_player_targets.cpp) */
+/* K c_kill_scoring_engine::on_player_ready (slayer_player_targets.cpp
+@retail 0x2bbfa0): the opening announcement to the newly ready player */
+static void game_engine_halo2_slayer_on_player_ready(
+	long player_index)
+{
+	game_engine_halo2_send_opening_event(_game_event_halo2_group_slayer, _slayer_event_halo2_opening, player_index);
+}
+
 static struct game_engine_halo2_type const game_engine_halo2_slayer =
 {
 	GAME_ENGINE_HALO2_TYPE_SLAYER,
@@ -290,7 +325,18 @@ static struct game_engine_halo2_type const game_engine_halo2_slayer =
 	NULL,
 	NULL,
 	NULL,
+	NULL,	NULL,
 	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	NULL,
+	game_engine_halo2_slayer_on_player_ready,
 };
 
 /* K globals.cpp g_game_engine_table: CTF (1) and Assault (9) share an
@@ -313,7 +359,7 @@ static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_E
 
 /* K game_engine_get (game_engine_shared_rules.h): the current game type,
 NULL for none (an index of NONE selects nothing) */
-static struct game_engine_halo2_type const *game_engine_halo2_get(
+struct game_engine_halo2_type const *game_engine_halo2_get(
 	void)
 {
 	struct game_engine_halo2_globals *globals = game_engine_halo2_match;
@@ -1064,8 +1110,115 @@ static long game_engine_halo2_get_sole_leader(
 	return NONE;
 }
 
-/* K game_engine_refresh_round_leaders (@retail 0x23f6e0). (The lead
-events, K game_engine_send_lead_events, come with the events) */
+/* K score_player_rank and score_team_rank (game_engine_standings.cpp):
+the rank of a player or team in the standings, NONE if missing */
+static long game_engine_halo2_standings_rank(
+	struct game_engine_halo2_standings const *standings,
+	boolean teams,
+	long identifier)
+{
+	long i;
+
+	if (teams)
+	{
+		for (i = 0; i < GAME_ENGINE_HALO2_TEAM_LIMIT; i++)
+		{
+			if (identifier == standings->teams[i])
+				return standings->team_ranks[i];
+		}
+	}
+	else
+	{
+		for (i = 0; i < PLAYERS_HALO2_LIMIT; i++)
+		{
+			if (identifier == standings->players[i])
+				return standings->player_ranks[i];
+		}
+	}
+	return NONE;
+}
+
+static void game_engine_halo2_send_lead_event(
+	long event_code,
+	boolean teams,
+	long identifier)
+{
+	struct game_engine_event_halo2 event;
+
+	game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, event_code);
+	if (teams)
+		event.cause_team = identifier;
+	else
+		event.cause_player_index = identifier;
+	game_engine_event_halo2_send(&event);
+}
+
+/* K game_engine_send_lead_events (game_engine_standings.cpp @retail
+0x23fdd0): the leaders who lose or take the lead alone, then those who
+come up from below first place (a rank over two is the place, the low bit
+a tie); games scored in seconds don't announce a tie */
+static void game_engine_halo2_send_lead_events(
+	struct game_engine_halo2_standings const *previous,
+	struct game_engine_halo2_standings const *current)
+{
+	enum { k_rank_tie_flag = 1, k_second_place_rank = 2 };
+	boolean teams = game_engine_halo2_is_team_variant();
+	long previous_count = teams ? previous->team_count : previous->player_count;
+	long current_count = teams ? current->team_count : current->player_count;
+	long engine_index = game_engine_halo2_match->engine_index;
+	long i;
+
+	for (i = 0; i < previous_count; i++)
+	{
+		long previous_rank = teams ? previous->team_ranks[i] : previous->player_ranks[i];
+		long identifier = teams ? previous->teams[i] : previous->players[i];
+		long current_rank, event_code = NONE;
+
+		if (previous_rank / 2 > 0)
+			break;
+		current_rank = game_engine_halo2_standings_rank(current, teams, identifier);
+		if (current_rank != NONE)
+		{
+			boolean current_top = current_rank < k_second_place_rank;
+
+			if (current_top)
+			{
+				if ((previous_rank & k_rank_tie_flag) && current_rank != k_rank_tie_flag)
+					event_code = teams ? _match_event_halo2_team_took_lead : _match_event_halo2_player_took_lead;
+			}
+			else
+				event_code = teams ? _match_event_halo2_team_lost_lead : _match_event_halo2_player_lost_lead;
+		}
+		if (event_code != NONE)
+			game_engine_halo2_send_lead_event(event_code, teams, identifier);
+	}
+	for (i = 0; i < current_count; i++)
+	{
+		long current_rank = teams ? current->team_ranks[i] : current->player_ranks[i];
+		long identifier = teams ? current->teams[i] : current->players[i];
+		long previous_rank, event_code = NONE;
+
+		if (current_rank >= k_second_place_rank)
+			break;
+		previous_rank = game_engine_halo2_standings_rank(previous, teams, identifier);
+		if (previous_rank != NONE && previous_rank >= k_second_place_rank)
+		{
+			if (current_rank == k_rank_tie_flag)
+			{
+				if (engine_index != GAME_ENGINE_HALO2_TYPE_ODDBALL && engine_index != GAME_ENGINE_HALO2_TYPE_KING_OF_THE_HILL &&
+					engine_index != GAME_ENGINE_HALO2_TYPE_TERRITORIES)
+					event_code = teams ? _match_event_halo2_team_tied_lead : _match_event_halo2_player_tied_lead;
+			}
+			else
+				event_code = teams ? _match_event_halo2_team_took_lead : _match_event_halo2_player_took_lead;
+		}
+		if (event_code != NONE)
+			game_engine_halo2_send_lead_event(event_code, teams, identifier);
+	}
+}
+
+/* K game_engine_refresh_round_leaders (@retail 0x23f6e0): the standings
+rebuilt after a score change and the changes in the lead announced */
 static void game_engine_halo2_refresh_round_leaders(
 	void)
 {
@@ -1075,6 +1228,8 @@ static void game_engine_halo2_refresh_round_leaders(
 	if (game_engine_halo2_is_round_active() && (globals->flags & GAME_ENGINE_HALO2_SCORES_CHANGED))
 	{
 		game_engine_halo2_build_standings(&standings, _game_engine_halo2_rank_current_round, FALSE);
+		if (!game_engine_halo2_distributed_client())
+			game_engine_halo2_send_lead_events(&globals->previous_standings, &standings);
 		memcpy(&globals->previous_standings, &standings, sizeof(standings));
 		globals->flags &= ~GAME_ENGINE_HALO2_SCORES_CHANGED;
 	}
@@ -1269,13 +1424,24 @@ static void game_engine_halo2_request_round_state(
 		game_engine_halo2_match->requested_round_state = round_state;
 }
 
-/* K game_engine_request_round_end (@retail 0x15b980). (The round's end
-event comes with the events) */
+/* K game_engine_request_round_end (@retail 0x15b980): announced unless
+the whole game is ending (K's skip_event is always false from its one
+caller, game_engine_win_round) */
 static void game_engine_halo2_request_round_end(
 	void)
 {
-	if (!game_engine_halo2_distributed_client())
-		game_engine_halo2_match->requested_round_state = _game_engine_halo2_round_ended;
+	struct main_halo2_current_game *game = game_engine_halo2_game();
+
+	if (game_engine_halo2_distributed_client())
+		return;
+	game_engine_halo2_match->requested_round_state = _game_engine_halo2_round_ended;
+	if (!game->finish_countdown_started)
+	{
+		struct game_engine_event_halo2 event;
+
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, _match_event_halo2_round_end);
+		game_engine_event_halo2_send(&event);
+	}
 }
 
 /* K game_engine_finish_game (@retail 0x15ba00) */
@@ -1423,7 +1589,7 @@ boolean game_engine_halo2_add_player_score(
 }
 
 /* K game_engine_round_ticks_remaining (game_engine_round_clock.cpp
-@retail 0x162470). (The overtime's event comes with the events) */
+@retail 0x162470), with the overtime's announcement */
 static long game_engine_halo2_round_ticks_remaining(
 	boolean announce_changes)
 {
@@ -1441,13 +1607,28 @@ static long game_engine_halo2_round_ticks_remaining(
 	if (engine && engine->get_round_ticks_remaining)
 		time_left = engine->get_round_ticks_remaining(time_left, announce_changes, TRUE);
 	if (announce_changes)
-		game_engine_halo2_clock_change_announced = time_left != unadjusted;
+	{
+		/* the clock's change (overtime) announced once */
+		if (time_left != unadjusted)
+		{
+			if (!game_engine_halo2_clock_change_announced)
+			{
+				struct game_engine_event_halo2 event;
+
+				game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, _match_event_halo2_round_clock_adjusted);
+				game_engine_event_halo2_send(&event);
+				game_engine_halo2_clock_change_announced = TRUE;
+			}
+		}
+		else
+			game_engine_halo2_clock_change_announced = FALSE;
+	}
 	return time_left;
 }
 
 /* K game_engine_update_round_clock (@retail 0x15be20): a timed round's
-seconds left, its end at zero; an untimed round's seconds played. (The
-warnings and the time up event come with the events) */
+seconds left, with the warnings at 30, 15 and 5 minutes, a minute, 30 and
+10 seconds, and its end at zero; an untimed round's seconds played */
 static void game_engine_halo2_update_round_clock(
 	void)
 {
@@ -1462,9 +1643,35 @@ static void game_engine_halo2_update_round_clock(
 		long seconds = (long)((real)ticks * game_engine_halo2_seconds_per_tick());
 
 		if (seconds != globals->round_time)
+		{
+			long subtype = NONE;
+
 			globals->round_time = (short)seconds;
+			switch (seconds)
+			{
+			case 1800: subtype = _match_event_halo2_thirty_minutes; break;
+			case 900: subtype = _match_event_halo2_fifteen_minutes; break;
+			case 300: subtype = _match_event_halo2_five_minutes; break;
+			case 60: subtype = _match_event_halo2_one_minute; break;
+			case 30: subtype = _match_event_halo2_thirty_seconds; break;
+			case 10: subtype = _match_event_halo2_ten_seconds; break;
+			}
+			if (subtype != NONE)
+			{
+				struct game_engine_event_halo2 event;
+
+				game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, subtype);
+				game_engine_event_halo2_send(&event);
+			}
+		}
 		if (ticks <= 0)
+		{
+			struct game_engine_event_halo2 event;
+
+			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, _match_event_halo2_time_up);
+			game_engine_event_halo2_send(&event);
 			game_engine_halo2_win_round(game_engine_halo2_get_sole_leader(), FALSE);
+		}
 	}
 	else
 	{
@@ -1760,8 +1967,7 @@ static void game_engine_halo2_player_join_team_respawn(
 
 /* K game_engine_player_death (@retail 0x15ce70): the respawn countdown,
 the lives, the death marker, the kill's award, then the game type's
-scoring. (The death's announcement and the medals come with the events
-and the results) */
+scoring, with the death's announcement, the kill bonus's and the medals */
 static void game_engine_halo2_player_death(
 	long attacker_index,
 	long victim_index,
@@ -1775,6 +1981,7 @@ static void game_engine_halo2_player_death(
 	struct player_halo2 *victim;
 	struct game_engine_halo2_player_state *marker_state;
 	long kill_award = NONE, damage_type, damage_modifier, interval, minimum, penalty, delay, total, mode, now;
+	long subtype = NONE;
 	boolean melee;
 
 	if (!engine)
@@ -1848,46 +2055,112 @@ static void game_engine_halo2_player_death(
 	}
 	marker_state->death_marker_duration_ticks = (short)victim->respawn_ticks;
 	marker_state->death_marker_remaining_ticks = (short)victim->respawn_ticks;
-	/* the kill's award for the game type (K's announcement's subtypes with it) */
-	if (damage_type != _game_engine_halo2_damage_blocked_teleporter && attacker_index != NONE && attacker_index != victim_index &&
-		!kill_uncredited && !game_engine_halo2_player_flag(victim, _player_halo2_has_left_bit))
+	/* the general announcement and the game type's award */
+	if (damage_type != _game_engine_halo2_damage_blocked_teleporter)
 	{
-		if (melee)
-			kill_award = _game_engine_halo2_kill_award_melee;
-		else if (damage_type == _game_engine_halo2_damage_collision || damage_modifier == _game_engine_halo2_modifier_collision)
-			kill_award = _game_engine_halo2_kill_award_collision;
-		else if (damage_type == _game_engine_halo2_damage_sticky && damage_modifier == _game_engine_halo2_modifier_stealth_or_stuck)
-			kill_award = _game_engine_halo2_kill_award_stuck;
-		if (damage_modifier == _game_engine_halo2_modifier_headshot)
-			kill_award = _game_engine_halo2_kill_award_headshot;
+		if (game_engine_halo2_player_flag(victim, _player_halo2_has_left_bit))
+			subtype = _match_event_halo2_left;
+		else if (attacker_index == NONE)
+		{
+			if (damage_type == _game_engine_halo2_damage_fatal_fall)
+				subtype = _match_event_halo2_fatal_fall;
+			else if (damage_type != _game_engine_halo2_damage_bomb_blast)
+				subtype = _match_event_halo2_no_attacker;
+		}
+		else if (attacker_index == victim_index)
+			subtype = damage_type == _game_engine_halo2_damage_fatal_fall ? _match_event_halo2_fatal_fall :
+				_match_event_halo2_suicide;
+		else if (kill_uncredited)
+			subtype = _match_event_halo2_betrayal;
+		else
+		{
+			if (melee)
+			{
+				kill_award = _game_engine_halo2_kill_award_melee;
+				subtype = damage_modifier == _game_engine_halo2_modifier_stealth_or_stuck ? _match_event_halo2_stealth :
+					_match_event_halo2_melee;
+			}
+			else if (damage_type == _game_engine_halo2_damage_collision || damage_modifier == _game_engine_halo2_modifier_collision)
+			{
+				subtype = _match_event_halo2_collision;
+				kill_award = _game_engine_halo2_kill_award_collision;
+			}
+			else if (damage_type == _game_engine_halo2_damage_sticky && damage_modifier == _game_engine_halo2_modifier_stealth_or_stuck)
+			{
+				subtype = _match_event_halo2_stuck;
+				kill_award = _game_engine_halo2_kill_award_stuck;
+			}
+			else
+				subtype = damage_type == _game_engine_halo2_damage_sniper_medal_first ||
+					damage_type == _game_engine_halo2_damage_sniper_medal_second ? _match_event_halo2_sniper_kill :
+					_match_event_halo2_kill;
+			if (damage_modifier == _game_engine_halo2_modifier_headshot)
+				kill_award = _game_engine_halo2_kill_award_headshot;
+		}
+	}
+	/* the game type may replace it (K c_game_engine::get_kill_event @retail 0x24dd90: NONE) */
+	if (engine->get_kill_event)
+	{
+		long override_subtype = engine->get_kill_event(attacker_index, victim_index, kill_uncredited);
+
+		if (override_subtype != NONE)
+			subtype = override_subtype;
+	}
+	if (subtype != NONE)
+	{
+		struct game_engine_event_halo2 event;
+
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, subtype);
+		if (attacker_index != NONE)
+			game_engine_event_halo2_set_cause_player(&event, attacker_index);
+		game_engine_event_halo2_set_effect_player(&event, victim_index);
+		game_engine_event_halo2_send(&event);
 	}
 	if (attacker_index != NONE && attacker_index != victim_index && !kill_uncredited)
 	{
-		long chain = globals->statborg.players[attacker_index & 0xFFFF].rapid_kill_chain;
-		long streak = globals->statborg.players[attacker_index & 0xFFFF].kills_this_life;
+		long attacker_slot = attacker_index & 0xFFFF;
+		long chain = globals->statborg.players[attacker_slot].rapid_kill_chain;
+		long streak = globals->statborg.players[attacker_slot].kills_this_life;
+		long victim_streak = globals->statborg.players[victim_index & 0xFFFF].kills_this_life;
+		long bonus_message = NONE;
 
+		/* the medals for rapid kills, kills in one life and the way of the kill */
+		game_results_halo2_kill_medals(attacker_slot, chain, streak, damage_type, damage_modifier, melee);
+		/* a chain before a streak for the extra announcement */
 		if (chain >= 7)
-			kill_award = _game_engine_halo2_kill_award_chain_7;
+			bonus_message = _game_engine_halo2_bonus_chain_7, kill_award = _game_engine_halo2_kill_award_chain_7;
 		else if (chain == 6)
-			kill_award = _game_engine_halo2_kill_award_chain_6;
+			bonus_message = _game_engine_halo2_bonus_chain_6, kill_award = _game_engine_halo2_kill_award_chain_6;
 		else if (chain == 5)
-			kill_award = _game_engine_halo2_kill_award_chain_5;
+			bonus_message = _game_engine_halo2_bonus_chain_5, kill_award = _game_engine_halo2_kill_award_chain_5;
 		else if (chain == 4)
-			kill_award = _game_engine_halo2_kill_award_chain_4;
+			bonus_message = _game_engine_halo2_bonus_chain_4, kill_award = _game_engine_halo2_kill_award_chain_4;
 		else if (chain == 3)
-			kill_award = _game_engine_halo2_kill_award_chain_3;
+			bonus_message = _game_engine_halo2_bonus_chain_3, kill_award = _game_engine_halo2_kill_award_chain_3;
 		else if (chain == 2)
-			kill_award = _game_engine_halo2_kill_award_chain_2;
+			bonus_message = _game_engine_halo2_bonus_chain_2, kill_award = _game_engine_halo2_kill_award_chain_2;
 		else if (streak == 5)
-			kill_award = _game_engine_halo2_kill_award_streak_5;
+			bonus_message = _game_engine_halo2_bonus_streak_5, kill_award = _game_engine_halo2_kill_award_streak_5;
 		else if (streak == 10)
-			kill_award = _game_engine_halo2_kill_award_streak_10;
+			bonus_message = _game_engine_halo2_bonus_streak_10, kill_award = _game_engine_halo2_kill_award_streak_10;
 		else if (streak == 15)
-			kill_award = _game_engine_halo2_kill_award_streak_15;
+			bonus_message = _game_engine_halo2_bonus_streak_15, kill_award = _game_engine_halo2_kill_award_streak_15;
 		else if (streak == 20)
-			kill_award = _game_engine_halo2_kill_award_streak_20;
+			bonus_message = _game_engine_halo2_bonus_streak_20, kill_award = _game_engine_halo2_kill_award_streak_20;
 		else if (streak > 20 && streak % 5 == 0)
-			kill_award = _game_engine_halo2_kill_award_extended_streak;
+			bonus_message = _game_engine_halo2_bonus_extended_streak, kill_award = _game_engine_halo2_kill_award_extended_streak;
+		/* ending a streak of five or more, with no award */
+		else if (victim_streak >= 5)
+			bonus_message = _game_engine_halo2_bonus_end_streak;
+		if (bonus_message != NONE)
+		{
+			struct game_engine_event_halo2 event;
+
+			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_kill_bonus, bonus_message);
+			game_engine_event_halo2_set_cause_player(&event, attacker_index);
+			game_engine_event_halo2_set_effect_player(&event, victim_index);
+			game_engine_event_halo2_send(&event);
+		}
 	}
 	if (engine->on_player_kill)
 		engine->on_player_kill(attacker_index, victim_index, kill_uncredited, kill_award);
@@ -1971,8 +2244,8 @@ void game_engine_halo2_state_allocate(
 	}
 }
 
-/* K game_engine_set_up_for_map (@retail 0x1574c0). (The teleporters,
-event sounds and local notices come with them) */
+/* K game_engine_set_up_for_map (@retail 0x1574c0), with the event sounds'
+queue (the teleporters come with them) */
 void game_engine_halo2_set_up_for_map(
 	void)
 {
@@ -2002,10 +2275,20 @@ void game_engine_halo2_set_up_for_map(
 		if (!multiplayer || !((struct tag_block_halo2 const *)(multiplayer + 0x8))->count)
 			globals->engine_index = GAME_ENGINE_HALO2_TYPE_INACTIVE;
 	}
+	/* (ours) the events' counts and the HUD's messages (K hud_reset_for_map,
+	its own row) from zero */
+	game_engine_events_halo2_reset();
+	game_results_halo2_reset();
+	hud_messages_halo2_reset();
+	/* K string_table_load (main_map_resources.cpp) runs for every map; the
+	interface loads it with a device, a headless run here (ours) */
+	if (!strings_halo2_loaded())
+		strings_halo2_initialize();
 	engine = game_engine_halo2_get();
 	if (engine)
 	{
 		spawn_influences_halo2_initialize();
+		game_event_sounds_halo2_initialize();
 		for (i = 0; i < GAME_ENGINE_HALO2_NETGAME_ENTRY_COUNT; i++)
 			globals->netgame_entries[i].index = NONE;
 		if (engine->set_up_for_map && !engine->set_up_for_map())
@@ -2222,8 +2505,9 @@ void game_engine_halo2_start_game(
 	game_engine_halo2_set_player_count_flags();
 }
 
-/* K game_engine_on_player_joined (@retail 0x157be0). (The join event and
-the game results' roster come with them) */
+/* K game_engine_on_player_joined (@retail 0x157be0), with the join's
+announcement after the first second. (The game results' roster comes
+with the results' record) */
 void game_engine_halo2_on_player_joined(
 	long player_index)
 {
@@ -2237,9 +2521,157 @@ void game_engine_halo2_on_player_joined(
 	if (engine->on_player_joined)
 		engine->on_player_joined(player_index);
 	if (!game_engine_halo2_distributed_client())
-	{
 		game_engine_halo2_reset_player_statistics(player_index, &game_engine_halo2_match->statborg);
+	/* a join after the first second is announced (dispatched only, as K) */
+	if ((real)game_engine_halo2_game_time() * game_engine_halo2_seconds_per_tick() > GAME_ENGINE_HALO2_JOIN_NOTICE_SECONDS)
+	{
+		struct game_engine_event_halo2 event;
+
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, _match_event_halo2_joined);
+		event.cause_player_index = player_index;
+		event.cause_team = game_engine_halo2_player_team(player_halo2_get(player_index));
+		game_engine_event_halo2_dispatch(&event);
+	}
+	if (!game_engine_halo2_distributed_client())
 		player_halo2_get(player_index)->remaining_life_count = (short)(variant->starting_lives ? variant->starting_lives : NONE);
+}
+
+void game_engine_halo2_on_player_ready(
+	long player_index)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+
+	if (engine && engine->on_player_ready)
+		engine->on_player_ready(player_index);
+}
+
+/* the game types' opening announcement to a newly ready player (K
+c_kill_scoring_engine::on_player_ready @retail 0x2bbfa0 and the others'):
+a distributed client waits for the host's */
+void game_engine_halo2_send_opening_event(
+	long type,
+	long subtype,
+	long player_index)
+{
+	struct game_engine_event_halo2 event;
+
+	if (game_engine_halo2_distributed_client())
+		return;
+	game_engine_event_halo2_initialize(&event, type, subtype);
+	event.recipient_player_index = player_index;
+	game_engine_event_halo2_send(&event);
+}
+
+/* K game_engine_get_player_score (game_engine_points.cpp @retail
+0x19fc70): a player's score, the team's in a team game (0 without one) */
+long game_engine_halo2_get_player_score(
+	long player_index)
+{
+	struct statborg_halo2 *statborg = game_engine_halo2_get_statborg();
+	struct player_halo2 const *player = player_halo2_get(player_index);
+
+	if (!statborg || !player)
+		return 0;
+	if (game_engine_halo2_is_team_variant())
+	{
+		long team = game_engine_halo2_player_team(player);
+
+		return team != NONE ? statborg->teams[team].round_score : 0;
+	}
+	return statborg->players[player_index & 0xFFFF].round_score;
+}
+
+/* K player_announce_points_to_win (player_queries.cpp @retail 0x19f470):
+exactly 10, 30 or 60 points left to win announced, naming the scorer */
+void game_engine_halo2_announce_points_to_win(
+	long player_index,
+	long score)
+{
+	static struct { long left, subtype, team_subtype; } const warnings[] = {
+		{ 10, _match_event_halo2_ten_points_left, _match_event_halo2_team_ten_points_left },
+		{ 30, _match_event_halo2_thirty_points_left, _match_event_halo2_team_thirty_points_left },
+		{ 60, _match_event_halo2_sixty_points_left, _match_event_halo2_team_sixty_points_left },
+	};
+	long left = game_engine_halo2_variant()->score_limit - score;
+	long i;
+
+	for (i = 0; i < (long)(sizeof(warnings) / sizeof(warnings[0])); i++)
+	{
+		if (left == warnings[i].left)
+		{
+			struct game_engine_event_halo2 event;
+
+			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general,
+				game_engine_halo2_is_team_variant() ? warnings[i].team_subtype : warnings[i].subtype);
+			game_engine_event_halo2_set_cause_player(&event, player_index);
+			game_engine_event_halo2_send(&event);
+		}
+	}
+}
+
+/* K game_results_add_player_counter (game_engine_shared_rules.cpp @retail
+0x15b930): the player's counter, and the team's if asked */
+void game_engine_halo2_add_player_counter(
+	long player_index,
+	boolean by_team,
+	long counter,
+	long delta)
+{
+	struct player_halo2 const *player = player_halo2_get(player_index);
+
+	game_results_halo2_add_statistic(player_index & 0xFFFF, by_team && player ? (long)game_engine_halo2_player_team(player) :
+		NONE, counter, delta);
+}
+
+/* K game_engine_kill_player_changing_team (@retail 0x158090): an unscored
+kill before a team change in a team game, the unit let go and two seconds
+to the respawn. (Ours: the unit is made inactive as K
+damage_apply_default_kill's depleted body would, until it is ported) */
+void game_engine_halo2_kill_player_changing_team(
+	long player_index,
+	short new_team)
+{
+	struct player_halo2 *player = player_halo2_get(player_index);
+
+	if (!game_engine_halo2_is_team_variant() || game_engine_halo2_distributed_client() || !player)
+		return;
+	if (new_team != game_engine_halo2_player_team(player) && player->unit_index != NONE)
+	{
+		damage_halo2_mark_body_depleted(player->unit_index);
+		if (player->unit_index != NONE)
+		{
+			player_halo2_set_unit(player_index, NONE);
+			player->respawn_ticks = GAME_ENGINE_HALO2_TEAM_CHANGE_RESPAWN_SECONDS * game_engine_halo2_ticks_per_second();
+		}
+	}
+}
+
+/* K game_engine_on_player_team_changed (@retail 0x1582d0): in a team game
+the round score cleared, the game type told, the teams updated, and after
+tick 1 the change announced (the new team in both fields, as K) */
+void game_engine_halo2_on_player_team_changed(
+	long player_index)
+{
+	struct game_engine_halo2_type const *engine = game_engine_halo2_get();
+	struct player_halo2 *player = player_halo2_get(player_index);
+
+	if (!engine || !player || !game_engine_halo2_is_team_variant())
+		return;
+	if (!game_engine_halo2_distributed_client())
+		game_engine_halo2_match->statborg.players[player_index & 0xFFFF].round_score = 0;
+	if (engine->on_player_team_changed)
+		engine->on_player_team_changed(player_index);
+	if (!game_engine_halo2_distributed_client())
+		game_engine_halo2_update_teams_with_players();
+	if (game_engine_halo2_game_time() > GAME_ENGINE_HALO2_SILENT_TEAM_CHANGE_THROUGH_TICK)
+	{
+		struct game_engine_event_halo2 event;
+
+		game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, _match_event_halo2_changed_team);
+		event.cause_player_index = player_index;
+		event.cause_team = game_engine_halo2_player_team(player);
+		event.effect_team = game_engine_halo2_player_team(player);
+		game_engine_event_halo2_send(&event);
 	}
 }
 
@@ -2292,6 +2724,7 @@ void game_engine_halo2_tick_gameplay(
 	if (!engine)
 		return;
 	game_engine_halo2_update_round_clock();
+	game_event_sounds_halo2_queue_update();
 	game_engine_items_halo2_update();
 	for (index = game_engine_halo2_next_player(NONE, FALSE); index != NONE; index = game_engine_halo2_next_player(index, FALSE))
 	{
@@ -2329,8 +2762,7 @@ void game_engine_halo2_tick_gameplay(
 }
 
 /* K game_engine_update_round_transitions (multiplayer_match_transitions.cpp
-@retail 0x15ca10). (The game over event and the final standings in the
-game results come with them) */
+@retail 0x15ca10), with the game over event once the game finishes */
 void game_engine_halo2_update_round_transitions(
 	void)
 {
@@ -2372,12 +2804,20 @@ void game_engine_halo2_update_round_transitions(
 			if (globals->requested_round_state != _game_engine_halo2_round_active)
 				game_engine_halo2_apply_round_state();
 		}
+		/* the game over event once (K multiplayer_match_transitions.cpp:305);
+		the results' final record in game_results_halo2_finish */
 		game_engine_halo2_bank_round_scores();
+		{
+			struct game_engine_event_halo2 event;
+
+			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, _match_event_halo2_game_over);
+			game_engine_event_halo2_send(&event);
+		}
 	}
 }
 
-/* K game_engine_update_player_respawn (@retail 0x15dd40). (The countdown's
-events come with the events) */
+/* K game_engine_update_player_respawn (@retail 0x15dd40), with the
+countdown's events at three, two and one seconds and the respawn */
 boolean game_engine_halo2_update_player_respawn(
 	long player_index)
 {
@@ -2391,6 +2831,21 @@ boolean game_engine_halo2_update_player_respawn(
 		return FALSE;
 	if (player->respawn_ticks > 0)
 	{
+		long ticks = game_engine_halo2_ticks_per_second();
+
+		/* the countdown's notices at three and two seconds and one, then the respawn's */
+		if (player->respawn_ticks == ticks * GAME_ENGINE_HALO2_RESPAWN_FIRST_NOTICE_SECONDS ||
+			player->respawn_ticks == ticks * GAME_ENGINE_HALO2_RESPAWN_SECOND_NOTICE_SECONDS || player->respawn_ticks == ticks ||
+			player->respawn_ticks == 1)
+		{
+			struct game_engine_event_halo2 event;
+
+			game_engine_event_halo2_initialize(&event, _game_event_halo2_group_general, player->respawn_ticks == 1 ?
+				_match_event_halo2_respawning : _match_event_halo2_respawn_countdown);
+			event.cause_player_index = player_index;
+			event.recipient_player_index = player_index;
+			game_engine_event_halo2_send(&event);
+		}
 		player->respawn_ticks--;
 		player->respawn_seconds = player->respawn_ticks / game_engine_halo2_ticks_per_second();
 		if (player->respawn_seconds < 0)

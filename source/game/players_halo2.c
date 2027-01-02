@@ -516,17 +516,22 @@ static void player_halo2_apply_object_appearance(
 }
 
 /* K player_set_configuration (@retail 0x14be90) */
-static void player_halo2_set_configuration(
+void player_halo2_set_configuration(
 	long player_index,
 	struct player_halo2_settings const *configuration)
 {
 	struct player_halo2 *player = player_halo2_get(player_index);
 	struct player_halo2_settings verified = *configuration;
+	signed char previous_team = player->settings.team_index;
 
 	player->submitted_settings = *configuration;
 	player_halo2_configuration_verify(&verified);
+	game_engine_halo2_kill_player_changing_team(player_index, verified.team_index);
 	player->settings = verified;
-	/* (the game engine's team and handicap notices come with the engines) */
+	/* the game engine's team notice (K's handicap notice,
+	game_engine_on_player_handicap_changed, comes with the shields' rules) */
+	if (previous_team != player->settings.team_index)
+		game_engine_halo2_on_player_team_changed(player_index);
 	if (player->unit_index != NONE)
 		player_halo2_apply_object_appearance(player_index, player->unit_index);
 }
@@ -681,7 +686,9 @@ static boolean players_halo2_machine_is_ready(
 }
 
 /* K players_update_connections (@retail 0x14d2a0): a player is connected
-while its machine is ready */
+while its machine is ready; a new connection tells the game type
+(on_player_ready: the opening announcement). Distributed clients leave it
+to the host */
 static void players_halo2_update_connections(
 	void)
 {
@@ -697,6 +704,12 @@ static void players_halo2_update_connections(
 		if ((player->flags >> _player_halo2_has_left_bit) & 1)
 			continue;
 		connected = players_halo2_machine_is_ready(player->machine_address);
+		if (((player->flags >> _player_halo2_connected_bit) & 1) != (unsigned)connected && connected &&
+			!game_engine_halo2_distributed_client())
+		{
+			player->flags |= 1U << _player_halo2_connected_bit;
+			game_engine_halo2_on_player_ready(index);
+		}
 		if (connected)
 			player->flags |= 1U << _player_halo2_connected_bit;
 		else

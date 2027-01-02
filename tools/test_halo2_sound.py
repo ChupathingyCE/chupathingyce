@@ -685,6 +685,11 @@ def native_run(tmp_path, maps, folder, map_name, extra=None):
         "HALO_H2_ENGINE_TICKS": "150",
         # (a game path, in the data folder, as the mixer's probe takes it)
         "HALO_H2_ENGINE_SOUND_WAV": "d:\\s8\\" + map_name,
+        # (the game type's opening announcement, K c_kill_scoring_engine::
+        # on_player_ready @0x2bbfa0, plays two seconds in through the event
+        # sounds' queue, K game_event_sounds_initialize @0x23f0a0: held
+        # back here, where the map's own sound is measured)
+        "HALO_H2_ENGINE_ANNOUNCER": "0",
     }
     env.update(extra or {})
     if "LD_LIBRARY_PATH" in os.environ:

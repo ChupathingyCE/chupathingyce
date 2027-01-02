@@ -581,6 +581,24 @@ long sound_halo2_play_at_position(
 	return sound_index;
 }
 
+/* K sound_play_nonspatial @retail 0x1896c0 and sound_play_queued_event
+@retail 0x189710 (sound_play_requests.cpp): a sound with no place in the
+world; a queued event's is told to the events' queue when it stops (K
+g_sound_source_event_callback_table) */
+long sound_halo2_play_nonspatial(
+	long definition_index,
+	real scale,
+	boolean queued_event)
+{
+	struct sound_halo2_play_state state;
+
+	if (definition_index == NONE)
+		return NONE;
+	sound_halo2_play_state_clear(&state, _sound_halo2_spatialization_none, scale, NULL);
+	state.event_queue = queued_event;
+	return sound_halo2_play_request(definition_index, &state);
+}
+
 /* K sound_impulse_slot_release_on_completion @retail 0x18c910 */
 void sound_halo2_impulse_sound_stopped(
 	long sound_index)

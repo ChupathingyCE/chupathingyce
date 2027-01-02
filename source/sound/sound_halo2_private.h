@@ -263,6 +263,9 @@ struct sound_halo2_playback
 	long impulse_slot;
 	/* (ours) an MCC loop's next permutation chosen, not yet decoded */
 	boolean transition_pending_mcc;
+	/* (ours) K g_sound_source_event_callback_table: a sound of the game
+	events' queue, told when it stops (game_event_sounds_halo2.c) */
+	boolean event_queue;
 };
 
 /* K s_sound_play_state's flags */
@@ -288,6 +291,8 @@ struct sound_halo2_play_state
 	real gain; /* decibels */
 	/* (ours) an impulse's slot, NONE for another */
 	long impulse_slot;
+	/* (ours) a sound of the game events' queue (K sound_play_queued_event) */
+	boolean event_queue;
 };
 
 /* K s_sound_stream, the fields the ADPCM codec uses, over our mixer's

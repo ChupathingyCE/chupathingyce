@@ -113,6 +113,9 @@ void sound_halo2_request_first_chunk(long definition_index);
 sound_play_on_node @retail 0x189060: the sound's index or NONE */
 long sound_halo2_play_at_position(long definition_index, long object_index, real_point3d const *position,
 	real_vector3d const *forward, real scale);
+/* K sound_play_nonspatial @retail 0x1896c0, and with queued_event
+K sound_play_queued_event @retail 0x189710: the sound's index or NONE */
+long sound_halo2_play_nonspatial(long definition_index, real scale, boolean queued_event);
 void sound_halo2_impulse_play(long definition_index, long object_index, real scale, real first_decibels,
 	real second_decibels, long label);
 long sound_halo2_impulse_tag_time_left(long definition_index);

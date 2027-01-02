@@ -179,6 +179,12 @@ boolean strings_halo2_initialize(
 	return TRUE;
 }
 
+boolean strings_halo2_loaded(
+	void)
+{
+	return strings_halo2_globals.loaded;
+}
+
 void strings_halo2_dispose(
 	void)
 {

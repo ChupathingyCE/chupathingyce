@@ -210,6 +210,7 @@ port/common/halo2/render/visibility_halo2.c                         halo2/render
 # port/common/halo2/ui
 port/common/halo2/ui/fonts_halo2.c                                  halo2/ui          game
 port/common/halo2/ui/hud_halo2.c                                    halo2/ui          game
+port/common/halo2/ui/hud_messages_halo2.c                           halo2/ui          game
 port/common/halo2/ui/interface_quads_halo2.c                        halo2/ui          game
 port/common/halo2/ui/levels_halo2.c                                 halo2/ui          game
 port/common/halo2/ui/screens_halo2.c                                halo2/ui          game
@@ -1172,6 +1173,7 @@ source/game/game_engine_bomb.c                                      decomp      
 source/game/game_engine_ctf.c                                       decomp            game
 source/game/game_engine_defend.c                                    decomp            game
 source/game/game_engine_ctf_halo2.c                                 halo2/game        game
+source/game/game_engine_events_halo2.c                              halo2/game        game
 source/game/game_engine_territories_halo2.c                                 halo2/game        game
 source/game/game_engine_halo2.c                                     halo2/game        game
 source/game/game_engine_juggernaut_halo2.c                          halo2/game        game
@@ -1179,6 +1181,7 @@ source/game/game_engine_king_halo2.c                                halo2/game  
 source/game/game_engine_oddball_halo2.c                             halo2/game        game
 source/game/game_engine_items_halo2.c                               halo2/game        game
 source/game/player_spawn_influences_halo2.c                         halo2/game        game
+source/game/game_results_halo2.c                                    halo2/game        game
 source/game/game_variants_halo2.c                                   halo2/game        game
 source/game/players_halo2.c                                         halo2/game        game
 source/game/game_engine_king.c                                      decomp            game
@@ -1479,6 +1482,7 @@ source/shell/shell_windows.c                                        decomp      
 source/shell/shell_xbox.c                                           decomp            game
 source/sound/game_sound.c                                           decomp            game
 source/sound/ima_adpcm.c                                            decomp            game
+source/sound/game_event_sounds_halo2.c                              halo2/sound       game
 source/sound/looping_sounds_halo2.c                                 halo2/sound       game
 source/sound/sound_cache_halo2.c                                    halo2/sound       game
 source/sound/sound_classes.c                                        decomp            game
