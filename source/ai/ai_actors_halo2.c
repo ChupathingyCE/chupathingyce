@@ -68,6 +68,7 @@ enum
 	/* K e_behavior_priority */
 	_ai_actors_halo2_priority_none = 0,
 	_ai_actors_halo2_priority_low = 1,
+	_ai_actors_halo2_priority_minimum = 1, /* K k_actor_priority_minimum */
 	_ai_actors_halo2_priority_high = 3,
 	/* K e_activity_mode used by combat_start */
 	/* K e_perception_mode */
@@ -81,9 +82,18 @@ enum
 	/* K e_actor_aim_mode (actor_behavior.h), K e_actor_direction_type
 	(actor_datum.h), K e_detection_level (props.h) */
 	_ai_actors_halo2_aim_requested = 2,
+	_ai_actors_halo2_aim_while_moving = 3,
 	_ai_actors_halo2_aim_to_fire = 4,
 	_ai_actors_halo2_direction_target = 2,
 	_ai_actors_halo2_detection_faint = 1,
+	_ai_actors_halo2_detection_clear = 2,
+	/* K g_actor_behavior_result_continue and _none (slot_handler.h): a
+	child's evaluate keeps it, ends it, or names the next type */
+	_ai_actors_halo2_result_continue = -2,
+	_ai_actors_halo2_result_none = NONE,
+	/* K actor_behavior_hold_position.h */
+	_ai_actors_halo2_hold_default_mode = 3,
+	_ai_actors_halo2_hold_alert_flags = 2,
 };
 /* K actor_behavior_combat.cpp */
 #define AI_ACTORS_HALO2_MOVEMENT_GOAL_RESET_SECONDS 0.2f
@@ -960,8 +970,186 @@ static void ai_actors_halo2_ranged_attack_control(
 		actor->should_crouch_at_rest = FALSE;
 }
 
+/* K actor_can_fire (actor_unit_management.cpp @retail 0x1e2030): an active
+weapon. (The melee weapons' flag and the units' combat restrictions come
+with melee and the scripts) */
+static boolean ai_actors_halo2_can_fire(
+	struct actor_halo2 const *actor)
+{
+	return actor->unit_index != NONE && unit_halo2_current_weapon(actor->unit_index) != NONE;
+}
+
+/* K actor_behavior_ranged_attack_priority (actor_behavior_combat.cpp
+@retail 0x1aef40): high with a perceived or just-lost target seen at least
+faintly */
+static short ai_actors_halo2_ranged_attack_priority(
+	struct actor_halo2 const *actor)
+{
+	struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+
+	if (ai_actors_halo2_can_fire(actor) && reference && reference->state >= _prop_halo2_perceived &&
+		reference->state <= _prop_halo2_just_lost && reference->visual_detection_level >= _ai_actors_halo2_detection_faint)
+		return _ai_actors_halo2_priority_high;
+	return _ai_actors_halo2_priority_none;
+}
+
+/* K actor_behavior_ranged_attack_evaluate (@retail 0x1af0a0): no target
+ends it; an empty search before the first arrival proposes hold position
+(its slot prepared in next); otherwise a target seen less than clearly
+ends it unless the actor follows a path to its claimed position */
+static short ai_actors_halo2_ranged_attack_evaluate(
+	long actor_index,
+	struct actor_halo2 const *actor,
+	struct actor_firing_position_state_halo2 const *state,
+	struct actor_hold_position_state_halo2 *next)
+{
+	struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+
+	if (!reference)
+		return _ai_actors_halo2_result_none;
+	if (state->has_failed_search)
+	{
+		memset(next, 0, sizeof(*next));
+		next->position_mode = _ai_actors_halo2_hold_default_mode;
+		next->preferred_position_flags = _ai_actors_halo2_hold_alert_flags;
+		next->has_custom_settings = TRUE;
+		next->ends_on_arrival = TRUE;
+		next->needs_new_position = TRUE;
+		return _behavior_halo2_hold_position;
+	}
+	if (reference->visual_detection_level < _ai_actors_halo2_detection_clear &&
+		((actor->claimed_firing_position.entry_index == NONE && actor->claimed_firing_position.block_or_type == NONE) ||
+		!ai_movement_halo2_is_following_path(actor_index) || state->needs_new_position))
+		return _ai_actors_halo2_result_none;
+	return _ai_actors_halo2_result_continue;
+}
+
+/* K actor_behavior_hold_position_start (actor_behavior_hold_position.cpp
+@retail 0x1b1eb0): the claim saved, the movement reset */
+static void ai_actors_halo2_hold_position_start(
+	long actor_index,
+	struct actor_halo2 *actor,
+	struct actor_hold_position_state_halo2 *state)
+{
+	if (!state->has_custom_settings)
+		state->position_mode = _ai_actors_halo2_hold_default_mode;
+	state->reference = actor->claimed_firing_position;
+	actor->uses_search_areas = FALSE;
+	ai_movement_halo2_reset_goal(actor_index);
+}
+
+/* K actor_behavior_hold_position_evaluate (@retail 0x1b1f30) */
+static short ai_actors_halo2_hold_position_evaluate(
+	struct actor_halo2 const *actor,
+	struct actor_hold_position_state_halo2 const *state)
+{
+	if (state->ends_on_arrival && actor->route_status == _actor_halo2_route_arrived)
+		return _ai_actors_halo2_result_none;
+	return _ai_actors_halo2_result_continue;
+}
+
+/* K actor_behavior_hold_position_control (@retail 0x1b21f0). (Without the
+props' tracking records, K's aim at a recently seen or searched-for target
+with the weapon lowered waits: the weapon is lowered) */
+static void ai_actors_halo2_hold_position_control(
+	struct actor_halo2 *actor)
+{
+	struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index);
+
+	if (actor->alert_state > _actor_halo2_alert_baseline && reference && reference->state >= _prop_halo2_perceived &&
+		reference->state <= _prop_halo2_just_lost)
+	{
+		actor->aiming_direction_type = _actor_halo2_direction_target;
+		actor->wants_to_fire = TRUE;
+		actor->aiming_mode = _ai_actors_halo2_aim_while_moving;
+		return;
+	}
+	actor->allows_idle_animation = TRUE;
+	actor->wants_weapon_lowered = TRUE;
+}
+
+/* the combat child at level 2 started (K actor_behavior_start_at_level and
+the child's start) */
+static void ai_actors_halo2_start_combat_child(
+	long actor_index,
+	struct actor_halo2 *actor,
+	short type,
+	struct actor_hold_position_state_halo2 const *prepared)
+{
+	struct ai_halo2_statistics *counts = ai_halo2_statistics();
+
+	ai_actors_halo2_start_behavior(actor, 2, type);
+	actor->slots[1].child_index = type;
+	if (type == _behavior_halo2_ranged_attack)
+	{
+		counts->ranged_attacks_started++;
+		ai_actors_halo2_ranged_attack_start(actor,
+			(struct actor_firing_position_state_halo2 *)actor->slots[2].local_variables);
+	}
+	else
+	{
+		struct actor_hold_position_state_halo2 *state = (struct actor_hold_position_state_halo2 *)actor->slots[2].local_variables;
+
+		counts->hold_positions_started++;
+		if (prepared)
+			*state = *prepared;
+		ai_actors_halo2_hold_position_start(actor_index, actor, state);
+	}
+}
+
+/* K actor_behavior_combat_choose (actor_behavior_combat.cpp @retail
+0x1aec30) through K actor_behavior_choose_prioritized (actor_behavior_choice.cpp
+@retail 0x1a79e0), over the children this engine has, in K's table order
+(g_actor_behavior_combat_child_table): the ranged attack, then hold
+position (its priority K actor_behavior_priority_minimum). The running
+child is asked first; a child before it takes over only with more than the
+minimum priority; when the running child ends, the best child with any
+priority starts. (The cover, grenade, melee, search and vehicle children
+come with their behaviors) */
+static void ai_actors_halo2_combat_choose(
+	long actor_index,
+	struct actor_halo2 *actor)
+{
+	short running = actor->slots[2].type;
+	short result = _ai_actors_halo2_result_none;
+	short ranged_priority = ai_actors_halo2_ranged_attack_priority(actor);
+	struct actor_hold_position_state_halo2 prepared;
+	boolean has_prepared = FALSE;
+
+	if (running == _behavior_halo2_ranged_attack)
+	{
+		result = ai_actors_halo2_ranged_attack_evaluate(actor_index, actor,
+			(struct actor_firing_position_state_halo2 const *)actor->slots[2].local_variables, &prepared);
+		has_prepared = result == _behavior_halo2_hold_position;
+	}
+	else if (running == _behavior_halo2_hold_position)
+	{
+		result = ai_actors_halo2_hold_position_evaluate(actor,
+			(struct actor_hold_position_state_halo2 const *)actor->slots[2].local_variables);
+		/* the ranged attack stands before hold position and interrupts it
+		with more than the minimum priority */
+		if (ranged_priority > _ai_actors_halo2_priority_minimum)
+		{
+			ai_actors_halo2_start_combat_child(actor_index, actor, _behavior_halo2_ranged_attack, NULL);
+			return;
+		}
+	}
+	if (result == _ai_actors_halo2_result_continue)
+		return;
+	if (result == _behavior_halo2_hold_position)
+	{
+		ai_actors_halo2_start_combat_child(actor_index, actor, _behavior_halo2_hold_position, has_prepared ? &prepared : NULL);
+		return;
+	}
+	if (running != NONE && running != _behavior_halo2_at_rest)
+		ai_halo2_statistics()->combat_children_ended++;
+	/* the best child with any priority: the ranged attack, else hold position */
+	ai_actors_halo2_start_combat_child(actor_index, actor, ranged_priority > _ai_actors_halo2_priority_none ?
+		_behavior_halo2_ranged_attack : _behavior_halo2_hold_position, NULL);
+}
+
 /* K behavior_run_decision_step at the root (actor_behavior_choose_prioritized):
-combat over the default */
+combat over the default; in combat its children (K actor_behavior_combat_choose) */
 static void ai_actors_halo2_decide(
 	long actor_index,
 	struct actor_halo2 *actor)
@@ -979,27 +1167,33 @@ static void ai_actors_halo2_decide(
 		if (wanted == _behavior_halo2_combat)
 		{
 			ai_actors_halo2_combat_start(actor_index, actor);
-			ai_actors_halo2_start_behavior(actor, 2, _behavior_halo2_ranged_attack);
-			ai_actors_halo2_ranged_attack_start(actor,
-				(struct actor_firing_position_state_halo2 *)actor->slots[2].local_variables);
+			actor->slots[2].type = NONE;
 		}
 		else
+		{
 			ai_actors_halo2_start_behavior(actor, 2, _behavior_halo2_at_rest);
-		actor->slots[1].child_index = actor->slots[2].type;
+			actor->slots[1].child_index = actor->slots[2].type;
+		}
 	}
-	/* K's decision step asks the running action every tick (on_decision):
-	the ranged attack's is K actor_behavior_ranged_attack_move. (Ours: a
-	refusal fails the slot and, with no other child of combat yet, the
-	attack runs on) */
+	if (wanted == _behavior_halo2_combat)
+		ai_actors_halo2_combat_choose(actor_index, actor);
+	/* K's decision step asks the running action every tick (on_decision,
+	its move): the ranged attack's is K actor_behavior_ranged_attack_move,
+	hold position's K actor_behavior_hold_position_move. (Ours: a refusal
+	fails the slot and the attack runs on) */
 	if (actor->slots[2].type == _behavior_halo2_ranged_attack &&
 		!ai_firing_positions_halo2_ranged_attack_move(actor_index,
 			(struct actor_firing_position_state_halo2 *)actor->slots[2].local_variables))
 		ai_halo2_statistics()->ranged_attack_refusals++;
+	else if (actor->slots[2].type == _behavior_halo2_hold_position)
+		ai_firing_positions_halo2_hold_position_move(actor_index,
+			(struct actor_hold_position_state_halo2 *)actor->slots[2].local_variables);
 }
 
 /* (ours until the firing update and the firing patterns: K
-actor_update_weapon_fire, actor_firing_update.cpp) the ranged attack's
-fire, after the gaze as K's: the target taken from the attack, the firing
+actor_update_weapon_fire, actor_firing_update.cpp) the fire, after the
+gaze as K's: the target taken when the behavior aims at it (the ranged
+attack, hold position), the firing
 direction the straight line from the aim origin to its body (K aims the
 barrel at the prop's aim point), and bursts of a second with a second
 between while it is seen and in range. As K's fire test, a burst needs
@@ -1019,7 +1213,7 @@ static void ai_actors_halo2_update_weapon_fire(
 	real distance, range;
 	boolean aimed;
 
-	if (actor->slots[2].type != _behavior_halo2_ranged_attack ||
+	if (!(actor->aiming_mode >= _ai_actors_halo2_aim_requested && actor->aiming_direction_type == _actor_halo2_direction_target) ||
 		!(reference = ai_prop_reference_halo2_get(actor->current_target_prop_ref_index)) ||
 		!(state = ai_actors_halo2_observe(actor->current_target_prop_ref_index)))
 	{
@@ -1162,6 +1356,9 @@ static void ai_actors_halo2_run_behavior_tick(
 		ai_actors_halo2_ranged_attack_control(actor_index, actor, state);
 		break;
 	}
+	case _behavior_halo2_hold_position:
+		ai_actors_halo2_hold_position_control(actor);
+		break;
 	default:
 		/* at rest (the default's child) asks for nothing: the gaze idles */
 		break;

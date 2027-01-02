@@ -62,6 +62,16 @@ enum
 	AI_FIRING_POSITIONS_HALO2_OWNER_NODES = AI_HALO2_MAXIMUM_ACTORS,
 	/* K actor_firing_position_request.h */
 	AI_FIRING_POSITIONS_HALO2_MAXIMUM_CANDIDATES = 0x200,
+	/* K actor_behavior_hold_position.h, K e_prop_threat_level, K actor_datum.h
+	k_alert_hazard, K k_last_path_exclusion_mask (actor_movement.cpp) */
+	AI_FIRING_POSITIONS_HALO2_HOLD_SWARM_MODE = 1,
+	AI_FIRING_POSITIONS_HALO2_HOLD_DEFAULT_MODE = 3,
+	AI_FIRING_POSITIONS_HALO2_HOLD_ALERT_FLAGS = 2,
+	AI_FIRING_POSITIONS_HALO2_HOLD_QUIET_FLAGS = 0xFF,
+	AI_FIRING_POSITIONS_HALO2_THREAT_SEARCH_COMPLETE = 2,
+	AI_FIRING_POSITIONS_HALO2_ALERT_HAZARD = 2,
+	AI_FIRING_POSITIONS_HALO2_LAST_PATH_EXCLUSION_MASK = 32,
+	AI_FIRING_POSITIONS_HALO2_STEER_FORWARD_FLIGHT = 4, /* K e_actor_steering_mode */
 	/* K k_isolated_search_minimum_nodes (firing_position_selection.cpp) */
 	AI_FIRING_POSITIONS_HALO2_ISOLATED_SEARCH_MINIMUM_NODES = 8,
 	/* K e_firing_position_search_type */
@@ -134,6 +144,10 @@ enum
 	AI_FIRING_POSITIONS_HALO2_STYLE_WEAPON_RANGE_BLOCK = 9,
 };
 
+/* K k_area_approach_bonus (firing_position_scoring.cpp) */
+#define AI_FIRING_POSITIONS_HALO2_AREA_APPROACH_BONUS 8.0f
+/* K k_hold_position_radius_scale (actor_behavior_hold_position.cpp) */
+#define AI_FIRING_POSITIONS_HALO2_HOLD_RADIUS_SCALE 2.0f
 /* K k_target_path_distance_limit (firing_position_selection.cpp) and
 k_real_epsilon */
 #define AI_FIRING_POSITIONS_HALO2_TARGET_PATH_DISTANCE_LIMIT 20.0f
@@ -1438,9 +1452,54 @@ static void ai_firing_positions_halo2_weight_alignment(
 	}
 }
 
+/* K firing_position_score_area_proximity (firing_position_scoring.cpp
+@retail 0x25ec90): a squad-area search scores a short approach, up to 8
+points, falling to zero at travel_score_range; an area restriction flags
+dynamic positions and fixed ones outside the area */
+static void ai_firing_positions_halo2_score_area_proximity(
+	struct ai_firing_position_request_halo2 *request,
+	short count,
+	struct ai_firing_position_candidate_halo2 *positions)
+{
+	short i;
+
+	if (request->travel_score_range > 0.0f)
+	{
+		for (i = 0; i < count; i++)
+		{
+			if (positions[i].is_valid)
+			{
+				real bonus = (1.0f - positions[i].approach_length / request->travel_score_range) *
+					AI_FIRING_POSITIONS_HALO2_AREA_APPROACH_BONUS;
+
+				if (0.0f > bonus)
+					bonus = 0.0f;
+				positions[i].score += bonus;
+			}
+		}
+	}
+	if (request->restricts_to_area)
+	{
+		for (i = 0; i < count; i++)
+		{
+			struct ai_firing_position_candidate_halo2 *position = &positions[i];
+
+			if (position->is_valid && ((position->reference.block_or_type & AI_FIRING_POSITIONS_HALO2_DYNAMIC_FLAG) ||
+				position->reference.block_or_type != request->required_zone_index ||
+				position->definition->area_index != request->required_area_index))
+			{
+				position->is_flagged = TRUE;
+				if (!request->allows_flagged_positions)
+					position->is_valid = FALSE;
+			}
+		}
+	}
+}
+
 /* K firing_position_score_candidates (@retail 0x260060) over the first
-table, the combat search's rules. (Cover edges wait with the sector
-traces; the other searches' rules come with their behaviors) */
+table: the combat search's rules and the squad area's. (Cover edges wait
+with the sector traces; the other searches' rules come with their
+behaviors) */
 static void ai_firing_positions_halo2_score_candidates(
 	long actor_index,
 	short count,
@@ -1455,6 +1514,8 @@ static void ai_firing_positions_halo2_score_candidates(
 		ai_firing_positions_halo2_score_squad_spacing(actor_index, request, count, positions);
 	if (request->type == _firing_position_halo2_search_combat)
 		ai_firing_positions_halo2_weight_alignment(actor_index, request, count, positions);
+	if (request->type == _firing_position_halo2_search_squad_area)
+		ai_firing_positions_halo2_score_area_proximity(request, count, positions);
 }
 
 /* K firing_position_score_combat_visibility (@retail 0x25ff90) */
@@ -2389,6 +2450,107 @@ boolean ai_firing_positions_halo2_ranged_attack_move(
 		return ai_firing_positions_halo2_choose(actor_index, attack_state);
 	/* the destination's line of fire and the crouch at rest come with K
 	actor_rate_line_of_fire */
+	return TRUE;
+}
+
+boolean ai_firing_positions_halo2_hold_position_move(
+	long actor_index,
+	struct actor_hold_position_state_halo2 *state)
+{
+	struct actor_halo2 *actor = actor_halo2_get(actor_index);
+	struct ai_reference_halo2 none = ai_firing_positions_halo2_none();
+	boolean restrict_default_areas;
+
+	if (!actor)
+		return TRUE;
+	if (actor->is_swarm)
+	{
+		state->position_mode = AI_FIRING_POSITIONS_HALO2_HOLD_SWARM_MODE;
+		return TRUE;
+	}
+	if (actor->is_passenger)
+		return TRUE;
+	/* does the squad still offer the post? Once the search for a threat
+	is over, skip the default areas if the orders have preferred ones */
+	restrict_default_areas = actor->threat_level <= AI_FIRING_POSITIONS_HALO2_THREAT_SEARCH_COMPLETE;
+	if (!state->needs_new_position && state->position_mode == AI_FIRING_POSITIONS_HALO2_HOLD_DEFAULT_MODE)
+	{
+		if (!ai_firing_positions_halo2_reference_equal(actor->claimed_firing_position, none))
+			state->needs_new_position = !ai_firing_positions_halo2_squad_has(actor_index, actor->claimed_firing_position,
+				restrict_default_areas);
+		else
+			state->needs_new_position = TRUE;
+	}
+	/* a forward flyer without a path always needs another post; a strayed
+	actor does: K compares the squared distance with twice the unsquared
+	arrival radius */
+	if (actor->steering_mode == AI_FIRING_POSITIONS_HALO2_STEER_FORWARD_FLIGHT &&
+		!ai_movement_halo2_is_following_path(actor_index))
+		state->needs_new_position = TRUE;
+	else if (!state->needs_new_position && !ai_movement_halo2_is_following_path(actor_index) &&
+		state->position_mode == AI_FIRING_POSITIONS_HALO2_HOLD_DEFAULT_MODE &&
+		!ai_firing_positions_halo2_reference_equal(actor->claimed_firing_position, none))
+	{
+		struct firing_position_halo2 *target = ai_firing_positions_halo2_resolve(actor->claimed_firing_position);
+
+		if (target)
+		{
+			real_point3d point;
+			real distance;
+
+			ai_path_halo2_world_position((struct path_node_position_halo2 const *)target, &point);
+			distance = ai_firing_positions_halo2_distance(&point, &actor->position);
+			if (distance * distance > AI_FIRING_POSITIONS_HALO2_HOLD_RADIUS_SCALE * ai_movement_halo2_arrival_radius(actor_index))
+				state->needs_new_position = TRUE;
+		}
+	}
+	if (actor->can_update_path && (state->needs_new_position || !actor->reached_firing_position_flag))
+	{
+		struct ai_firing_position_request_halo2 request;
+		struct ai_reference_halo2 selected;
+		struct ai_path_halo2_search *scratch;
+		long displaced_actor_index = NONE;
+		boolean has_valid_search_path = FALSE;
+
+		if (!state->has_custom_settings)
+			state->preferred_position_flags = actor->alert_state >= AI_FIRING_POSITIONS_HALO2_ALERT_HAZARD ?
+				AI_FIRING_POSITIONS_HALO2_HOLD_ALERT_FLAGS : AI_FIRING_POSITIONS_HALO2_HOLD_QUIET_FLAGS;
+		memset(&request, 0, sizeof(request));
+		request.type = _firing_position_halo2_search_squad_area;
+		request.allows_random_fallback = TRUE;
+		request.preferred_flags = state->preferred_position_flags;
+		request.uses_flag_bonus = TRUE;
+		request.restricts_default_areas = restrict_default_areas;
+		request.allows_perches = TRUE;
+		/* (a squad-area search has no point: K's memset leaves the target's fields unread) */
+		scratch = ai_path_halo2_scratch_get();
+		/* keep the saved position only if it is allowed and not in the recent history */
+		if (state->needs_new_position)
+		{
+			selected = ai_firing_positions_halo2_find(actor_index, &request, NULL, &displaced_actor_index, scratch,
+				&has_valid_search_path);
+			if (!has_valid_search_path)
+			{
+				if (!ai_firing_positions_halo2_reference_equal(state->reference, none) &&
+					ai_firing_positions_halo2_squad_has(actor_index, state->reference, restrict_default_areas) &&
+					!ai_firing_positions_halo2_in_history(actor_index, state->reference))
+					selected = state->reference;
+				else
+					state->reference = selected;
+			}
+		}
+		else
+			selected = actor->claimed_firing_position;
+		/* forget the saved position if the move to it fails and the path's
+		exclusion mask is at its last value */
+		if (!ai_firing_positions_halo2_reference_equal(ai_firing_positions_halo2_adopt(actor_index, selected,
+			displaced_actor_index, scratch, has_valid_search_path, TRUE), none))
+			state->needs_new_position = FALSE;
+		else if (actor->path_exclusion_mask >= AI_FIRING_POSITIONS_HALO2_LAST_PATH_EXCLUSION_MASK &&
+			ai_firing_positions_halo2_reference_equal(selected, state->reference))
+			state->reference = none;
+		ai_path_halo2_scratch_release(scratch);
+	}
 	return TRUE;
 }
 
