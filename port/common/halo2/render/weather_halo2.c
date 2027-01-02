@@ -906,7 +906,9 @@ static void weather_halo2_particles_render(
 	real point_size_scale;
 	long i;
 
-	if (!vertices || !motions)
+	/* (MCC maps: the particles' vertex program is MCC's bytecode, not drawn
+	yet; the fog banks are the depth ramp's, drawn) */
+	if (!vertices || !motions || halo2_mcc_loaded())
 	{
 		weather_halo2_globals.statistics.volumes_missing++;
 		return;
@@ -1023,8 +1025,7 @@ void weather_halo2_update_and_render(
 	long i;
 
 	memset(&weather_halo2_globals.statistics, 0, sizeof(weather_halo2_globals.statistics));
-	/* (MCC maps: the particles' vertex program is MCC's bytecode) */
-	if (!bsp || !visibility || halo2_mcc_loaded())
+	if (!bsp || !visibility)
 		return;
 	/* K render_bsp_begin: the structure's weather reset when it loads */
 	if (weather_halo2_globals.structure != bsp)
