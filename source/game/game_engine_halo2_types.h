@@ -153,6 +153,9 @@ void game_engine_halo2_unregister_objective(long object_index);
 void game_engine_halo2_delete_all_objectives(void);
 /* K player_find_unit_item_of_type (player_queries.cpp) */
 long game_engine_halo2_player_find_unit_item_of_type(long player_index, long objective_type);
+/* K weapon_get_special_kind: the weapon definition's objective type, 0
+for none or not a weapon */
+short game_engine_halo2_weapon_objective_type(long object_index);
 /* K engine_object_definition (engine_object_definition.h) */
 long game_engine_halo2_engine_object_definition(long engine_object);
 /* K marker_find_matching (marker_search.cpp @retail 0x19ec40), without a point */
@@ -176,6 +179,9 @@ extern struct game_engine_halo2_type const game_engine_halo2_oddball;
 /* K c_hill_game_engine (hill_game_engine.cpp, hill_and_territories.cpp):
 game_engine_king_halo2.c */
 extern struct game_engine_halo2_type const game_engine_halo2_king;
+/* K c_territories_game_engine (hill_and_territories.cpp):
+game_engine_territories_halo2.c */
+extern struct game_engine_halo2_type const game_engine_halo2_territories;
 
 #endif
 

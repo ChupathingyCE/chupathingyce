@@ -351,6 +351,10 @@ boolean game_engine_halo2_king_hill_center(real_point3d *center);
 team's carrier scores in Capture the Flag (its own) or Assault (another
 team's), FALSE without one (game_engine_ctf_halo2.c) */
 boolean game_engine_halo2_ctf_goal_position(long team, real_point3d *position);
+/* (ours, a lab aid for the headless input) the nearest territory in play
+to the point that the player's team doesn't hold, FALSE without one
+(game_engine_territories_halo2.c) */
+boolean game_engine_halo2_territory_to_take(long player_index, real_point3d const *from, real_point3d *center);
 
 /* K game_finish_countdown_start (game_loop.cpp @retail 0x1389c0),
 game_finish_countdown_done (@retail 0x138a10) and
