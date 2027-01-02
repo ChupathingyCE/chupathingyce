@@ -131,6 +131,12 @@ struct shader_animation_pass_halo2
 	struct _D3DPixelShaderDef *program;
 	float (*constants)[4]; /* 16 */
 	unsigned long *constants_changed;
+	/* (ours) NULL: the pixel colors go to the program by the Xbox's
+	destinations; else each goes here (an MCC map's pass, whose
+	destinations are MCC's constants) */
+	void (*pixel_color)(void *context, unsigned short destination, unsigned char channels, unsigned long value);
+	void *pixel_color_context;
+	boolean pixel_colors_only; /* (debug, ours) no vertex values or states */
 };
 
 /* ---------- prototypes/SHADERS_HALO2.C */

@@ -153,6 +153,7 @@ enum
 	wait, docs/halo2-engine.md) */
 	_behavior_halo2_top = 0x1,
 	_behavior_halo2_at_rest = 0x2,
+	_behavior_halo2_hold_position = 0x5,
 	_behavior_halo2_combat = 0xE,
 	_behavior_halo2_ranged_attack = 0xF,
 	_behavior_halo2_default = 0x68, /* K _behavior_default */
@@ -227,6 +228,26 @@ struct actor_firing_position_state_halo2
 HALO2_CHECK_OFFSET(struct actor_firing_position_state_halo2, point, 0xC);
 HALO2_CHECK_OFFSET(struct actor_firing_position_state_halo2, cover_pose_type, 0x28);
 HALO2_CHECK_SIZE(struct actor_firing_position_state_halo2, 0x2C);
+
+/* K s_hold_position_state (actor_behavior_hold_position.h): hold
+position's local variables in its slot. Combat can supply the search
+settings (has_custom_settings); reference is the saved claim to try when
+the search finds no path */
+struct actor_hold_position_state_halo2
+{
+	unsigned char needs_new_position;
+	unsigned char has_custom_settings;
+	short preferred_position_flags;
+	short position_mode; /* K _hold_position_swarm_mode 1, _default_mode 3 */
+	unsigned char ends_on_arrival;
+	unsigned char unknown07;
+	struct ai_reference_halo2 reference;
+	unsigned char unknown0c[AI_HALO2_SLOT_LOCAL_BYTES - 0xC];
+};
+HALO2_CHECK_OFFSET(struct actor_hold_position_state_halo2, preferred_position_flags, 0x2);
+HALO2_CHECK_OFFSET(struct actor_hold_position_state_halo2, ends_on_arrival, 0x6);
+HALO2_CHECK_OFFSET(struct actor_hold_position_state_halo2, reference, 0x8);
+HALO2_CHECK_SIZE(struct actor_hold_position_state_halo2, AI_HALO2_SLOT_LOCAL_BYTES);
 
 /* K s_slot: one level of the actor's behavior stack */
 struct actor_slot_halo2
@@ -1032,6 +1053,9 @@ struct ai_halo2_statistics
 	long path_routes; /* routes finalized, and their steps */
 	long path_route_steps;
 	long path_routes_incomplete;
+	long ranged_attacks_started; /* the combat's children started (K's chooser) */
+	long hold_positions_started;
+	long combat_children_ended; /* a running child's evaluate gave NONE */
 };
 
 /* ---------- prototypes/AI_HALO2.C */
@@ -1139,6 +1163,9 @@ boolean ai_firing_positions_halo2_ranged_attack_move(long actor_index, struct ac
 /* K actor_lookup_engagement_limits (actor_behavior_combat.cpp @retail
 0x1af530) */
 boolean ai_firing_positions_halo2_engagement_limits(long actor_index, real *minimum_range, real *maximum_range);
+/* K actor_behavior_hold_position_move (actor_behavior_hold_position.cpp
+@retail 0x1b1f70) */
+boolean ai_firing_positions_halo2_hold_position_move(long actor_index, struct actor_hold_position_state_halo2 *state);
 /* the history's four references emptied (K actor_behavior_combat_start
 and firing_position_select_best_candidate) */
 void ai_firing_positions_halo2_clear_history(long actor_index);

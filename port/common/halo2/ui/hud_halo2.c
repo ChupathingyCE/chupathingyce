@@ -59,6 +59,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "../render/render_definitions_halo2.h"
 #include "../render/halo2_render.h"
 #include "../render/shader_animations_halo2.h"
+#include "../mcc/halo2_mcc.h"
 #include "cache/cache_files_halo2.h"
 #include "objects/objects_halo2.h"
 #include "units/units_halo2.h"
@@ -773,32 +774,41 @@ static DWORD hud_halo2_vertex_shader(
 	hud_halo2_globals.vertex_shader_failed = TRUE;
 	/* K s_render_globals_definition: vertex_shaders at 0x58 */
 	globals = globals_halo2_get();
-	render_globals = globals ? TAG_BLOCK_HALO2_GET(&globals->render_settings, 0, unsigned char const) : NULL;
-	if (!render_globals)
-		return 0;
-	slots = (struct tag_block_halo2 const *)(render_globals + 0x58);
-	slot = TAG_BLOCK_HALO2_GET(slots, HUD_HALO2_BITMAP_QUAD_VERTEX_SHADER, struct tag_reference_halo2 const);
-	if (!slot || slot->index == NONE)
-		return 0;
-	definition = (struct vertex_shader_tag_halo2 const *)cache_files_halo2_tag_get(0x76727478UL /* 'vrtx' */, slot->index);
-	entry = definition ? TAG_BLOCK_HALO2_GET((struct tag_block_halo2 const *)&definition->entry_count, 0,
-		struct vertex_shader_entry_halo2 const) : NULL;
-	if (!entry || !entry->program)
-		return 0;
-	/* K vertex_shader_get_program: 16 bytes an instruction; our device
-	takes the Xbox's program header in front */
-	program = xbox_pointer(entry->program);
-	instructions = entry->byte_count >> 4;
-	if (instructions <= 0 || instructions > HUD_HALO2_VERTEX_PROGRAM_MAXIMUM_INSTRUCTIONS)
-		return 0;
-	if ((long)(program[0] >> 16) == instructions && (entry->byte_count & 15) == 4)
+	slot = NULL;
+	if (halo2_mcc_loaded())
 	{
-		memcpy(function, program, (size_t)(1 + 4 * instructions) * sizeof(DWORD));
+		/* (ours) MCC's screen program is its bytecode: ours in its place */
+		instructions = shaders_mcc_halo2_screen_quad_program(function);
 	}
 	else
 	{
-		function[0] = ((DWORD)instructions << 16) | 0x2078;
-		memcpy(function + 1, program, (size_t)(4 * instructions) * sizeof(DWORD));
+		render_globals = globals ? TAG_BLOCK_HALO2_GET(&globals->render_settings, 0, unsigned char const) : NULL;
+		if (!render_globals)
+			return 0;
+		slots = (struct tag_block_halo2 const *)(render_globals + 0x58);
+		slot = TAG_BLOCK_HALO2_GET(slots, HUD_HALO2_BITMAP_QUAD_VERTEX_SHADER, struct tag_reference_halo2 const);
+		if (!slot || slot->index == NONE)
+			return 0;
+		definition = (struct vertex_shader_tag_halo2 const *)cache_files_halo2_tag_get(0x76727478UL /* 'vrtx' */, slot->index);
+		entry = definition ? TAG_BLOCK_HALO2_GET((struct tag_block_halo2 const *)&definition->entry_count, 0,
+			struct vertex_shader_entry_halo2 const) : NULL;
+		if (!entry || !entry->program)
+			return 0;
+		/* K vertex_shader_get_program: 16 bytes an instruction; our device
+		takes the Xbox's program header in front */
+		program = xbox_pointer(entry->program);
+		instructions = entry->byte_count >> 4;
+		if (instructions <= 0 || instructions > HUD_HALO2_VERTEX_PROGRAM_MAXIMUM_INSTRUCTIONS)
+			return 0;
+		if ((long)(program[0] >> 16) == instructions && (entry->byte_count & 15) == 4)
+		{
+			memcpy(function, program, (size_t)(1 + 4 * instructions) * sizeof(DWORD));
+		}
+		else
+		{
+			function[0] = ((DWORD)instructions << 16) | 0x2078;
+			memcpy(function + 1, program, (size_t)(4 * instructions) * sizeof(DWORD));
+		}
 	}
 	declaration[0] = (1UL << D3DVSD_TOKENTYPESHIFT) | 0;
 	declaration[1] = (2UL << D3DVSD_TOKENTYPESHIFT) | ((DWORD)D3DVSDT_FLOAT4 << D3DVSD_DATATYPESHIFT) | HUD_HALO2_VERTEX_POSITION;
@@ -808,7 +818,7 @@ static DWORD hud_halo2_vertex_shader(
 	declaration[4] = D3DVSD_END();
 	if (D3DDevice_CreateVertexShader(declaration, function, &hud_halo2_globals.vertex_shader, 0) < 0)
 		hud_halo2_globals.vertex_shader = 0;
-	hud_halo2_globals.vertex_shader_tag = slot->index;
+	hud_halo2_globals.vertex_shader_tag = slot ? slot->index : NONE;
 	hud_halo2_globals.vertex_shader_failed = hud_halo2_globals.vertex_shader == 0;
 	return hud_halo2_globals.vertex_shader;
 }

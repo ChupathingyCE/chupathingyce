@@ -364,6 +364,9 @@ def mcc_native_run(tmp_path, folder, name, camera, extra):
            "SDL_VIDEO_DRIVER": "dummy", "SDL_AUDIO_DRIVER": "dummy", "HALO_H2_ENGINE": "d:\\maps_halo2_mcc\\%s.map" % name,
            "HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_FRAMES": "2", "HALO_H2_ENGINE_CAMERA": str(camera),
            "HALO_H2_ENGINE_DEBUG": "16384"}
+    if camera is None:
+        # (the player's own view, with the HUD)
+        del env["HALO_H2_ENGINE_CAMERA"]
     env.update(extra)
     result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=400)
     return result.stdout + result.stderr
@@ -436,6 +439,162 @@ def test_mcc_illum_mode_drawn(tmp_path):
     assert unread == [("\\tex_bump_illum_3_channel", target) for target in ("0088", "008a", "008b")], unread
     output = mcc_native_run(tmp_path / "off", folder, "ascension", camera, {"HALO_H2_ENGINE_ILLUM_MODE": "0"})
     assert not ILLUM_MODE.findall(output)
+
+
+def test_mcc_skinned_bipeds_drawn(tmp_path):
+    # (MCC's model streams, shaders_mcc_halo2_handle: the skinned layouts,
+    # 4 and 6, position, 4 node bytes and 4 weights, and 2, a node per
+    # vertex, through our skinning program; the section's node map at MCC's
+    # offset, render_model_halo2_section_node_map) 01b's atrium marines and
+    # Covenant draw their parts at their level, each model layout with a
+    # program (before, "no program for layouts 6 23 25" and "4 23 25")
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / "01b_spacestation.map").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("65.5 -23.0 4.3 -0.7333 -0.6667 -0.1333 -0.0987 -0.0897 0.9911 1.22173\n")
+    trace = tmp_path / "objects.txt"
+    env = {"HALO_H2_ENGINE_TICKS": "31", "HALO_H2_ENGINE_FRAMES": "", "HALO_H2_ENGINE_LOCAL_SEED": "0x5151",
+           "HALO_H2_ENGINE_FRAME_TICKS": "30:skin", "HALO_H2_ENGINE_FRAME_TICKS_FROM": "29",
+           "HALO_H2_ENGINE_AI_PLACE": "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt",
+           "HALO_H2_ENGINE_OBJECT_TRACE": str(trace)}
+    output = mcc_native_run(tmp_path, folder, "01b_spacestation", camera, env)
+    assert "frame tick 30 (skin)" in output, output[-3000:]
+    parts = {}
+    for line in trace.read_text().splitlines():
+        words = line.split()
+        if " drawn " in line and words[-1].startswith("objects\\characters\\"):
+            character = words[-1].split("\\")[-1]
+            parts[character] = max(parts.get(character, 0), int(words[words.index("parts") + 1]))
+    assert all(parts.get(character, 0) > 0 for character in ("marine", "elite", "grunt")), parts
+    layouts = set(re.findall(r"mcc: no program for layouts ([\d -]+)", output))
+    assert not [layout for layout in layouts if layout.split()[0] in ("2", "4", "6")], layouts
+
+
+
+def test_mcc_change_color_drawn(tmp_path):
+    # (ours: MCC's change-color passes on an object,
+    # shaders_mcc_halo2_change_color_program) 01b's atrium grunts' arms, the
+    # one-color pass, whose MCC variants bind nothing: the Xbox pass's slots
+    # and its five stages, the change color (K's input 3) on stage 2; the
+    # elite's four-color pass: eight stages, the first two change colors on
+    # stage 3. HALO_H2_ENGINE_MCC_CHANGE_COLOR=0 leaves the arms' pass
+    # undrawn again (no bindings, nothing to sample)
+    folder = os.environ.get("HALO_H2_MCC_MAPS")
+    folder = Path(folder).expanduser() if folder else None
+    if not folder or not (folder / "01b_spacestation.map").exists():
+        pytest.skip("no MCC Halo 2 maps (HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    camera = tmp_path / "camera.txt"
+    camera.write_text("55.5 -29.5 4.0 0.5953 0.7584 -0.2654 0.1639 0.2088 0.9641 0.8\n")
+    env = {"HALO_H2_ENGINE_TICKS": "31", "HALO_H2_ENGINE_FRAMES": "", "HALO_H2_ENGINE_LOCAL_SEED": "0x5151",
+           "HALO_H2_ENGINE_FRAME_TICKS": "30:tint", "HALO_H2_ENGINE_FRAME_TICKS_FROM": "29",
+           "HALO_H2_ENGINE_AI_PLACE": "ally=1-2,atr2_hum_floor_mar,atr2_cov_floor_elt,atr2_cov_floor_grt",
+           "HALO_H2_ENGINE_DEBUG_SHADER": "grunt_arms"}
+    program = re.compile(r"halo2 render: objects\\characters\\(\w+)\\shaders\\(\w+) \S+ \S+ mode 3 pass \w+ variant 2: "
+                         r"modes (\w+) count (\w+)")
+    stage = re.compile(r"halo2 render:   stage (\d) rgb (\w+)>(\w+) a \w+>\w+ c0 (\w+) c1 (\w+)")
+
+    def programs(output):
+        found = {}
+        lines = output.splitlines()
+        for at, line in enumerate(lines):
+            match = program.search(line)
+            if match:
+                stages = [stage.search(following) for following in lines[at + 1:at + 9]]
+                found[(match.group(1), match.group(2))] = (match.group(4), [m.groups() for m in stages if m])
+        return found
+
+    output = mcc_native_run(tmp_path / "on", folder, "01b_spacestation", camera, env)
+    assert "frame tick 30 (tint)" in output, output[-3000:]
+    count, stages = programs(output)[("grunt", "grunt_arms")]
+    assert count == "00011105", stages
+    assert stages[2][1:3] == ("29200901", "00000900") and stages[2][3] not in ("00000000", "ff000000"), stages
+    elite = tmp_path / "elite.txt"
+    elite.write_text("59.0000 -30.0000 4.2000 0.8787 -0.4027 -0.2563 0.2330 -0.1068 0.9666 0.80000\n")
+    output = mcc_native_run(tmp_path / "elite", folder, "01b_spacestation", elite,
+                            dict(env, HALO_H2_ENGINE_DEBUG_SHADER="elite\\shaders\\head"))
+    count, stages = programs(output)[("elite", "head")]
+    assert count == "00011108", stages
+    assert stages[3][1] == "04210522" and stages[3][3] != "00000000", stages
+    output = mcc_native_run(tmp_path / "off", folder, "01b_spacestation", camera,
+                            dict(env, HALO_H2_ENGINE_MCC_CHANGE_COLOR="0"))
+    assert "frame tick 30 (tint)" in output, output[-3000:]
+    assert ("grunt", "grunt_arms") not in programs(output)
+
+HUD_DUMP_HEADER = re.compile(r"halo2 render: dump: \S+ \(shaders\\shader_templates\\hud\\(\w+)\):")
+HUD_DUMP_PROGRAM = re.compile(r"halo2 render: dump:    (?:ours: )?modes (\w+) count (\w+) final (\w+) (\w+)")
+HUD_DUMP_STAGE = re.compile(r"halo2 render: dump:    stage \d rgb (\w+)>(\w+) a (\w+)>(\w+) c0 (\w+) c1 (\w+)")
+
+
+def hud_dump_programs(output):
+    """Each HUD template's program in a dump (HALO_H2_ENGINE_DUMP_TEMPLATE):
+    the Xbox pass's, or on an MCC map ours."""
+    found, template, program = {}, None, None
+    for line in output.splitlines():
+        header = HUD_DUMP_HEADER.search(line)
+        if header:
+            template, program = header.group(1), None
+            continue
+        match = HUD_DUMP_PROGRAM.search(line)
+        if match and template:
+            program = [match.groups()]
+            found[template] = program
+            continue
+        match = HUD_DUMP_STAGE.search(line)
+        if match and program is not None:
+            program.append(match.groups())
+    return found
+
+
+def test_mcc_hud_programs(tmp_path):
+    # (ours: the HUD widgets' programs on an MCC map, shaders_mcc_halo2_
+    # template_programs) each is the Xbox pass's, word for word: MCC's
+    # ammo_meter template (no Xbox pass) the Xbox's legacy meter, and
+    # shield_test's stage 5 alpha ours (MCC's pass blends by the inverse
+    # alpha). On MCC's Lockout every HUD bitmap then goes through its
+    # shader, none through the stand-in quad (HALO_H2_ENGINE_MCC_HUD=0: all
+    # of them, the raw bitmaps, green)
+    xbox = os.environ.get("HALO_H2_XBOX_MAPS")
+    mcc = os.environ.get("HALO_H2_MCC_MAPS")
+    xbox = Path(xbox).expanduser() if xbox else None
+    mcc = Path(mcc).expanduser() if mcc else None
+    if not xbox or not (xbox / "lockout.map").exists() or not mcc or not (mcc / "lockout.map").exists():
+        pytest.skip("no Xbox and MCC Lockout (HALO_H2_XBOX_MAPS, HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    dump = {"HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_FRAMES": "2",
+            "HALO_H2_ENGINE_DUMP_TEMPLATE": "templates\\hud\\"}
+    theirs = hud_dump_programs(xbox_native_run(tmp_path / "xbox", xbox, "lockout", dump))
+    ours = hud_dump_programs(mcc_native_run(tmp_path / "mcc", mcc, "lockout", None, dict(dump, HALO_H2_ENGINE_DEBUG="0")))
+    pairs = [(name, name) for name in ("widget_simple_flash", "widget_simple_custom", "widget_gradient_flash",
+                                       "widget_legacy_meter", "widget_meter_custom", "dashlight_generic", "shield_test")]
+    pairs.append(("ammo_meter", "widget_legacy_meter"))
+    for name, xbox_name in pairs:
+        assert name in ours and xbox_name in theirs, (name, sorted(ours), sorted(theirs))
+        mine, expected = [list(row) for row in ours[name]], [list(row) for row in theirs[xbox_name]]
+        if name == "shield_test":
+            assert mine[6][2] == "181c0000" and expected[6][2] == "3c200000", (mine, expected)
+            mine[6][2] = expected[6][2]
+        assert mine == expected, (name, mine, expected)
+    frames = {"HALO_H2_ENGINE_TICKS": "91", "HALO_H2_ENGINE_FRAMES": "", "HALO_H2_ENGINE_FRAME_TICKS": "90:h",
+              "HALO_H2_ENGINE_FRAME_TICKS_FROM": "85", "HALO_H2_ENGINE_MENU_LOG": "1", "HALO_H2_ENGINE_DEBUG": "0",
+              "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"}
+    counts = re.compile(r"hud at frame 1: (\d+) widgets drawn, bitmaps (\d+) through their shaders and (\d+) through")
+    for run in ("on", "off"):
+        # (the HUD's fonts are the Xbox maps' fonts folder, ui_halo2.c)
+        (tmp_path / run / "data").mkdir(parents=True)
+        (tmp_path / run / "data" / "maps_halo2_xbox").symlink_to(xbox, target_is_directory=True)
+    output = mcc_native_run(tmp_path / "on", mcc, "lockout", None, frames)
+    match = counts.search(output)
+    assert match and int(match.group(2)) > 0 and int(match.group(3)) == 0, output[-3000:]
+    output = mcc_native_run(tmp_path / "off", mcc, "lockout", None, dict(frames, HALO_H2_ENGINE_MCC_HUD="0"))
+    match = counts.search(output)
+    assert match and int(match.group(3)) > 0, output[-3000:]
 
 
 # the FIRE input of test_halo2_effects.py: turn, then a burst of the SMG
