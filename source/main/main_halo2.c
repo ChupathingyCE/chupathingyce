@@ -975,8 +975,10 @@ the defaults of the game type HALO_H2_ENGINE_GAME_TYPE names (an engine
 number, Slayer's 2 by default; K game_variant_initialize_defaults) with
 HALO_H2_ENGINE_TEAMS (1 on, 0 off), HALO_H2_ENGINE_SCORE_LIMIT,
 HALO_H2_ENGINE_TIME_LIMIT (seconds), HALO_H2_ENGINE_RESPAWN_TIME (seconds)
-HALO_H2_ENGINE_ROUNDS (the round limit's choice) and
-HALO_H2_ENGINE_FRIENDLY_FIRE (1 on, 0 off) set over them */
+HALO_H2_ENGINE_ROUNDS (the round limit's choice),
+HALO_H2_ENGINE_FRIENDLY_FIRE (1 on, 0 off) and HALO_H2_ENGINE_MODE_PARAMETER
+(the game type's one setting: King of the Hill's seconds to a move) set
+over them */
 #define MAIN_HALO2_LAB_FRIENDLY_FIRE_FLAG 0x80 /* K _variant_friendly_fire_bit 7 */
 #define MAIN_HALO2_MCC_MAP_VERSION 13      /* HALO2_MCC_VERSION */
 #define MAIN_HALO2_MCC_MAP_TYPE_OFFSET 0x18
@@ -990,6 +992,7 @@ static void main_halo2_lab_variant(
 	char const *respawn = getenv("HALO_H2_ENGINE_RESPAWN_TIME");
 	char const *rounds = getenv("HALO_H2_ENGINE_ROUNDS");
 	char const *friendly_fire = getenv("HALO_H2_ENGINE_FRIENDLY_FIRE");
+	char const *mode_parameter = getenv("HALO_H2_ENGINE_MODE_PARAMETER");
 	long engine = type && *type ? atol(type) : GAME_ENGINE_HALO2_TYPE_SLAYER;
 	long defaults_index;
 
@@ -1026,6 +1029,8 @@ static void main_halo2_lab_variant(
 		else
 			variant->rule_flags &= ~(uint32_t)MAIN_HALO2_LAB_FRIENDLY_FIRE_FLAG;
 	}
+	if (mode_parameter && *mode_parameter)
+		variant->settings.king.mode_parameter = (int16_t)atol(mode_parameter);
 }
 
 /* (ours) the session's game type and its teams, from the game's roster (K game_options' variant) */
