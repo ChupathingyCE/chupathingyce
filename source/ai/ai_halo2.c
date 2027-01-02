@@ -578,6 +578,8 @@ void ai_halo2_log_state(
 		"%ld incomplete)", ai_path_halo2_sector_count(), ai_path_halo2_binding_count(), counts->path_searches,
 		counts->path_searches_found, counts->path_search_nodes, counts->path_routes, counts->path_route_steps,
 		counts->path_routes_incomplete);
+	log_line("halo2 ai: %ld ranged attacks started, %ld hold positions started, %ld combat children ended",
+		counts->ranged_attacks_started, counts->hold_positions_started, counts->combat_children_ended);
 	{
 		char text[256];
 		long length = 0;
