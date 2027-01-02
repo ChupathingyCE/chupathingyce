@@ -8,7 +8,7 @@ K/src/ai) is the map: the scenario's squads are placed (K squad_spawn,
 ai_place), each actor gets its unit as a biped, and each tick the actors
 look and listen (K actor_perception: sight from the head marker through
 the level's collision, the units' constant sounds and heard gunfire), pick
-a target and run the behavior root (idle, combat, the ranged attack). The
+a target and run the behavior root (idle, combat, the ranged attack, hold position). The
 squads' units take their characters' model variants (K
 actor_choose_character_variant), else the model's default.
 
@@ -17,7 +17,8 @@ an override to make an encounter where the map has none), and
 HALO_H2_ENGINE_AI_TRACE writes a line per awake actor per tick: the
 actor, its squad and team, its behavior stack, target, alertness, fire
 state, position, weapon, rounds and vitality, its movement goal, claimed
-firing position, route status and destination; then each projectile in
+firing position, route status and destination, the target's object kind,
+the look direction and the facing; then each projectile in
 flight and the shot and hit totals; ending with "end N lines hash X".
 "ally=A-B" in the list makes the alliance a script's ai_allegiance would. The checks:
 
@@ -29,9 +30,14 @@ flight and the shot and hit totals; ending with "end N lines hash X".
   balcony sees the marines first), go to combat and fire S5e's weapons;
   the trace has the projectiles in flight and the shot and hit counts each
   tick, the same over two runs;
-- without that elite nobody sees anyone: the unmanned turret on the floor
-  is no one's enemy (K clump_score_prop_candidate: a vehicle without an
-  actor is never a target);
+- without that elite the floor's actors still find each other as their
+  gaze glances round (K actor_update_looking), but the unmanned turret on
+  the floor is no one's enemy (K clump_score_prop_candidate: a vehicle
+  without an actor is never a target); an idle gaze turns from the facing
+  and a unit turns to its target;
+- a ranged attack whose target isn't seen clearly gives way to hold
+  position (K actor_behavior_combat_choose), which walks to a squad-area
+  position; a target seen again starts a new ranged attack;
 - in the ranged attack the actors choose firing positions from their
   squad's order areas (K actor_choose_firing_position), no two claim the
   same one, and an actor walks toward its position along its route (K
@@ -69,8 +75,8 @@ LINE = re.compile(r"(\d+) actor (\d+) squad (\d+) team (-?\d+) behavior (-?\d+)/
 PROJECTILE = re.compile(r"(\d+) projectile (\d+) at (\S+) (\S+) (\S+) velocity (\S+) (\S+) (\S+)")
 SHOTS = re.compile(r"(\d+) projectiles shots (\d+) hits (\d+) (\d+)")
 END = re.compile(r"end (\d+) lines hash ([0-9a-f]{8})")
-# K ai_behavior ids: _behavior_top, combat, ranged_attack, default
-TOP, COMBAT, RANGED, DEFAULT = 1, 0xE, 0xF, 0x68
+# K ai_behavior ids: _behavior_top, combat, ranged_attack, default, hold_position
+TOP, COMBAT, RANGED, DEFAULT, HOLD = 1, 0xE, 0xF, 0x68, 0x5
 # K k_actor_combat_alertness
 COMBAT_ALERT = 7
 MCC = os.environ.get("HALO_H2_MCC_MAPS")
@@ -178,13 +184,32 @@ def test_spacestation_fight(tmp_path):
     # unit_on_death @retail 0xcaa60: actor_remove_and_adjust_drops): no
     # actor acts through a dead body
     assert all(float(row[17]) > 0.0 for row in rows)
-    # both sides fight at ten seconds (by thirteen the Covenant have lost
-    # the last marine: the routes round corners, and a goal drops when
-    # the target isn't seen clearly, K actor_behavior_ranged_attack_move)
-    middle = [row for row in rows if int(row[0]) == 300]
-    fighting = [row for row in middle if int(row[5]) == COMBAT and int(row[6]) == RANGED]
+    # combat's children (K actor_behavior_choose_prioritized @retail
+    # 0x1a79e0 over g_actor_behavior_combat_child_table): a ranged attack
+    # whose target isn't seen clearly ends (K
+    # actor_behavior_ranged_attack_evaluate @retail 0x1af0a0) and hold
+    # position takes over, walking to a squad-area position (K
+    # actor_behavior_hold_position_move @retail 0x1b1f70); a target seen
+    # again (high priority, K actor_behavior_ranged_attack_priority @retail
+    # 0x1aef40) interrupts hold position with a new ranged attack. So both
+    # sides still fight after thirteen seconds. (Not at the last tick: by
+    # then every target is remembered, not perceived, and the children
+    # that look for a remembered target, K joint_search and target_search
+    # @retail 0x1b5a20, need the props' tracking views, which we don't
+    # have yet; hold position's control lowers the weapon, K @retail
+    # 0x1b21f0)
+    fighting = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == RANGED]
     assert fighting and all(int(row[9]) == COMBAT_ALERT and int(row[7]) != -1 for row in fighting)
-    assert {int(row[3]) for row in fighting} == {2, 3}
+    assert {int(row[3]) for row in fighting if int(row[0]) >= 400} == {2, 3}
+    holding = [row for row in rows if int(row[5]) == COMBAT and int(row[6]) == HOLD]
+    assert holding and any(row[20] != "-1" for row in holding)
+    behaviors = {}
+    interrupted = set()
+    for row in rows:
+        if behaviors.get(row[1]) == HOLD and int(row[6]) == RANGED:
+            interrupted.add(int(row[3]))
+        behaviors[row[1]] = int(row[6])
+    assert interrupted == {2, 3}
     # projectiles from S5e's weapons fly and hit (K weapons don't spend an
     # actor's rounds: the magazines stay full)
     assert projectiles and int(shots[-1][1]) > 0
