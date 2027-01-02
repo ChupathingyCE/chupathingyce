@@ -287,6 +287,9 @@ static boolean shaders_mcc_halo2_layout(
 	section's, read off the streams: stride 20, the weights' bytes summing
 	to about 255, as 80 80 or ff) */
 	case 4: case 6: *elements = position_nodes; return TRUE;
+	/* (the same 20 bytes, the marines' bodies: 01b's atrium marines, a node
+	byte and a weight of ff each vertex read) */
+	case 8: *elements = position_nodes; return TRUE;
 	case 23: *elements = texcoord; return TRUE; /* real2 texcoord */
 	case 25: *elements = frame; return TRUE; /* real3 normal, binormal, tangent */
 	case 29: *elements = lightmap; return TRUE; /* real2 lightmap texcoord */
@@ -452,7 +455,7 @@ static DWORD shaders_mcc_halo2_handle(
 	DWORD declaration[VERTEX_DECLARATION_HALO2_MAXIMUM];
 	DWORD function[1 + 4 * (SHADER_MCC_HALO2_INSTRUCTION_LIMIT + 64)];
 	/* (ours) a model's vertex placed by its own nodes: the node byte(s) of
-	MCC's layout 2 (rigid: one node) or 4 and 6 (skinned: four, weighted) */
+	MCC's layout 2 (rigid: one node) or 4, 6 and 8 (skinned: four, weighted) */
 	long node_weights = 0;
 	DWORD *at = function + 1;
 	struct vertex_shader_cache_entry_halo2 *cached;
@@ -522,7 +525,7 @@ static DWORD shaders_mcc_halo2_handle(
 		{
 			if (formats[stream] == 2)
 				node_weights = 1;
-			else if (formats[stream] == 4 || formats[stream] == 6)
+			else if (formats[stream] == 4 || formats[stream] == 6 || formats[stream] == 8)
 				node_weights = 4;
 		}
 	}
@@ -2902,7 +2905,8 @@ boolean shaders_halo2_set_vertex_shader_mcc(
 	}
 	D3DDevice_SetVertexShader(handle);
 	if ((vertex_kind & SHADER_MCC_HALO2_COMPRESSED) && shaders_mcc_halo2_skin_enabled() &&
-		(memchr(formats, 2, (size_t)stream_count) || memchr(formats, 4, (size_t)stream_count) || memchr(formats, 6, (size_t)stream_count)))
+		(memchr(formats, 2, (size_t)stream_count) || memchr(formats, 4, (size_t)stream_count) || memchr(formats, 6, (size_t)stream_count) ||
+		memchr(formats, 8, (size_t)stream_count)))
 	{
 		static float const skin[4] = { 765.0f, 1.0f, 0.0f, 0.0f };
 

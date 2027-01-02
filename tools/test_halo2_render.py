@@ -443,11 +443,12 @@ def test_mcc_illum_mode_drawn(tmp_path):
 
 def test_mcc_skinned_bipeds_drawn(tmp_path):
     # (MCC's model streams, shaders_mcc_halo2_handle: the skinned layouts,
-    # 4 and 6, position, 4 node bytes and 4 weights, and 2, a node per
+    # 4, 6 and 8, position, 4 node bytes and 4 weights, and 2, a node per
     # vertex, through our skinning program; the section's node map at MCC's
     # offset, render_model_halo2_section_node_map) 01b's atrium marines and
     # Covenant draw their parts at their level, each model layout with a
-    # program (before, "no program for layouts 6 23 25" and "4 23 25")
+    # program (before, "no program for layouts 6 23 25" and "4 23 25"; and
+    # "8 23 25", the marines' bodies, seen from the atrium's k2 camera)
     folder = os.environ.get("HALO_H2_MCC_MAPS")
     folder = Path(folder).expanduser() if folder else None
     if not folder or not (folder / "01b_spacestation.map").exists():
@@ -471,7 +472,12 @@ def test_mcc_skinned_bipeds_drawn(tmp_path):
             parts[character] = max(parts.get(character, 0), int(words[words.index("parts") + 1]))
     assert all(parts.get(character, 0) > 0 for character in ("marine", "elite", "grunt")), parts
     layouts = set(re.findall(r"mcc: no program for layouts ([\d -]+)", output))
-    assert not [layout for layout in layouts if layout.split()[0] in ("2", "4", "6")], layouts
+    assert not [layout for layout in layouts if layout.split()[0] in ("2", "4", "6", "8")], layouts
+    camera.write_text("54.0 -31.5 5.0 0.8016 0.5726 -0.1718 0.1398 0.0998 0.9851 1.22173\n")
+    output = mcc_native_run(tmp_path / "k2", folder, "01b_spacestation", camera,
+                            {key: value for key, value in env.items() if key != "HALO_H2_ENGINE_OBJECT_TRACE"})
+    assert "frame tick 30 (skin)" in output, output[-3000:]
+    assert "mcc: no program for layouts 8 " not in output
 
 
 
