@@ -22,6 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cache/physical_memory_map.h"
 #include "cache/physical_memory_map_halo2.h"
 #include "cache/cache_files_halo2.h"
+#include "objects/damage_halo2.h"
 #include "saved games/game_state_halo2.h"
 #include "memory/data_halo2.h"
 #include "main/main_halo2.h"
@@ -1801,6 +1802,36 @@ boolean main_halo2_run_from_environment(
 			looping_sounds_halo2_start_by_tag(loop_tag, NONE, 1.0f);
 		if (tick == 1 && getenv("HALO_H2_ENGINE_TARGET"))
 			weapons_halo2_place_test_target((real)atof(getenv("HALO_H2_ENGINE_TARGET")));
+		/* (ours, for the tests) HALO_H2_ENGINE_BLAST "tick x y z damage tag":
+		a blast there for no one (K damage_apply_in_radius) */
+		if (getenv("HALO_H2_ENGINE_BLAST"))
+		{
+			long blast_tick = 0;
+			float x = 0.0f, y = 0.0f, z = 0.0f;
+			char name[256];
+
+			if (sscanf(getenv("HALO_H2_ENGINE_BLAST"), "%ld %f %f %f %255[^\n]", &blast_tick, &x, &y, &z, name) == 5 &&
+				tick == blast_tick)
+			{
+				long damage_index = cache_files_halo2_tag_loaded(DAMAGE_EFFECT_HALO2_GROUP_TAG, name);
+				struct damage_halo2_event blast;
+
+				if (damage_index != NONE)
+				{
+					damage_halo2_event_initialize(&blast, damage_index);
+					blast.position.x = x;
+					blast.position.y = y;
+					blast.position.z = z;
+					blast.origin = blast.position;
+					main_halo2_log("halo2 engine: blast at %.4f %.4f %.4f: preferred %lx", x, y, z,
+						damage_halo2_apply_in_radius(&blast, NONE));
+				}
+				else
+				{
+					main_halo2_log("halo2 engine: blast: no damage tag %s", name);
+				}
+			}
+		}
 		vehicle_halo2_seat_test_update(main_halo2_log);
 		main_halo2_game_tick();
 		if (main_halo2_game->options.game_mode == _main_halo2_game_mode_multiplayer)

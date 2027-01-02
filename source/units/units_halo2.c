@@ -1561,50 +1561,6 @@ enum
 	_unit_halo2_drop_dual_primary,
 };
 
-/* K item_stand_upright (items.cpp @retail 0x10b360): a loose item in the
-world whose tag says upright (bit 0 of its flags) stood up, keeping its
-heading, or world forward without one. (The axes are set in place: K's
-object_set_position_and_axes callbacks come with the items' physics) */
-static void unit_halo2_item_stand_upright(
-	long item_index)
-{
-	struct item_halo2 *item = item_halo2_get(item_index);
-	struct item_definition_halo2 const *definition = item ?
-		tag_get(0x6974656DUL /* 'item' */, item->object.definition_index) : NULL;
-	real_vector3d side, forward;
-	real length;
-
-	if (!item || !definition || item->object.parent_index != NONE ||
-		((item->object.object_flags >> _object_halo2_removed_from_world_bit) & 1) || !(definition->flags & 1) ||
-		fabsf(item->object.up.k - 1.0f) < 0.0001f)
-	{
-		return;
-	}
-	item->object.up.i = 0.0f;
-	item->object.up.j = 0.0f;
-	item->object.up.k = 1.0f;
-	side.i = item->object.up.j * item->object.forward.k - item->object.up.k * item->object.forward.j;
-	side.j = item->object.up.k * item->object.forward.i - item->object.up.i * item->object.forward.k;
-	side.k = item->object.up.i * item->object.forward.j - item->object.up.j * item->object.forward.i;
-	forward.i = side.j * item->object.up.k - side.k * item->object.up.j;
-	forward.j = side.k * item->object.up.i - side.i * item->object.up.k;
-	forward.k = side.i * item->object.up.j - side.j * item->object.up.i;
-	length = (real)sqrt(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
-	if (length < 0.0001f)
-	{
-		forward.i = 1.0f;
-		forward.j = 0.0f;
-		forward.k = 0.0f;
-	}
-	else
-	{
-		forward.i /= length;
-		forward.j /= length;
-		forward.k /= length;
-	}
-	item->object.forward = forward;
-}
-
 /* K object_root_read_velocities (object_queries.cpp @retail 0xba1d0): the
 outermost parent's velocity, zero at rest. (The root's own velocity, which
 the physics copies from its main body each tick) */
@@ -1662,10 +1618,9 @@ static boolean unit_halo2_move_out_of_wall(
 the toss marker (the unit's "drop", else "right_hand"), let go there, stood
 up, and thrown along the aim within 22.5 degrees at 0.8 to 1.2 world units
 a second plus the unit's ride, at most 4; it passes through the unit while
-it leaves and is moved out of a wall. (K item_apply_impulse's spin and the
-item's wake from rest come with the items' physics: the velocity is set on
-the item; campaign's deletion of an item stuck in a wall comes with the
-campaign's rules) */
+it leaves (K item_apply_impulse gives it the push and a spin) and is
+moved out of a wall. (Campaign's deletion of an item stuck in a wall comes
+with the campaign's rules) */
 static void unit_halo2_toss_object(
 	long unit_index,
 	long marker_name,
@@ -1689,7 +1644,7 @@ static void unit_halo2_toss_object(
 	}
 	object_halo2_attach_by_markers(unit_index, marker_name, object_index, 0);
 	object_halo2_detach(object_index);
-	unit_halo2_item_stand_upright(object_index);
+	item_halo2_stand_upright(object_index);
 	speed = UNIT_HALO2_MINIMUM_TOSS_SPEED + (UNIT_HALO2_MAXIMUM_TOSS_SPEED - UNIT_HALO2_MINIMUM_TOSS_SPEED) *
 		((real)main_halo2_random(seed) * (1.0f / 65535.0f));
 	item = item_halo2_get(object_index);
@@ -1721,14 +1676,7 @@ static void unit_halo2_toss_object(
 	}
 	item = item_halo2_get(object_index);
 	item->item.ignore_object_index = unit_index;
-	if (!((item->item.flags >> _item_halo2_ignores_impulses_bit) & 1) && item->object.parent_index == NONE &&
-		!((item->item.flags >> _item_halo2_carried_bit) & 1))
-	{
-		item->object.linear_velocity.i += velocity.i;
-		item->object.linear_velocity.j += velocity.j;
-		item->object.linear_velocity.k += velocity.k;
-		object_halo2_wake(object_index);
-	}
+	item_halo2_apply_impulse(&velocity, object_index, FALSE);
 	physlib_halo2_object_center_of_mass(unit_index, &center);
 	unit_halo2_move_out_of_wall(object_index, &center, unit_index);
 }

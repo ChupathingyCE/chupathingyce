@@ -37,6 +37,11 @@ void projectile_halo2_create_from_barrel(long weapon_index, short barrel_index, 
 /* K random_vector_in_cone (random_numbers.cpp @retail 0x146320): the
 direction turned a random angle between the two (radians) about a random
 axis across it, from the seed */
+/* K random_unit_vector (random_numbers.cpp @retail 0x1462e0): one of the
+table's unit vectors, by the seed */
+void projectile_halo2_random_unit_vector(unsigned int *seed, real_vector3d *result);
+/* K projectile_apply_impulse (@retail 0xfa820) */
+void projectile_halo2_apply_impulse(long projectile_index, real_vector3d const *impulse);
 void projectile_halo2_random_vector_in_cone(unsigned int *seed, real_vector3d *direction, real minimum_angle,
 	real maximum_angle);
 

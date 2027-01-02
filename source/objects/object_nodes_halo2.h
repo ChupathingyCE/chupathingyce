@@ -54,6 +54,14 @@ void object_halo2_refresh_nodes(long object_index);
 nodes' part: an object that left them out samples them now and rebuilds
 their matrices in place. For the renderer, before it reads the matrices */
 void object_halo2_nodes_complete_for_rendering(long object_index);
+/* K object_orientations_from_matrices (object_transforms.cpp @retail
+0xbfa40): the node orientations rebuilt from the node matrices (node_mask
+NULL: every node) */
+void object_halo2_orientations_from_matrices(long object_index, unsigned long const *node_mask);
+/* K item_set_preserve_node_orientations (items.cpp): keep the node
+orientations as physics leaves them, or give them back to animation */
+void object_halo2_set_keeps_node_orientations(long object_index, boolean keep);
+boolean object_halo2_keeps_node_orientations(long object_index);
 
 /* K unit_action_align_to_root (@retail 0xee460), its nodes' part: the
 upright place and flat heading from the root node (FALSE without nodes),

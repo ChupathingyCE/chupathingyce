@@ -231,6 +231,30 @@ def test_crates_settle(tmp_path):
     assert back >= 11, back
 
 
+def test_blast_pushes_crates(tmp_path):
+    """A frag grenade's blast beside Lockout's three stacked crates (K
+    damage_apply_in_radius, damage.cpp @retail 0xd6c80, through
+    damage_apply_area_to_object and damage_apply_aftermath's impulse): each
+    crate in reach is pushed away from it (K object_apply_impulse over
+    physlib_object_apply_impulse) and comes to rest again; the rest don't
+    move. HALO_H2_ENGINE_BLAST is ours, for the test"""
+    blast = (-6.2, -3.2, -6.0)
+    places, (components, bodies, moving, awake, _, resting, count) = lockout_physics(
+        tmp_path, {"HALO_H2_ENGINE_BLAST": "100 %g %g %g objects\\weapons\\grenade\\frag_grenade\\damage_effects\\"
+                   "frag_grenade_explosion" % blast})
+    assert (bodies, resting, count) == (15, 15, 15)
+    pushed = []
+    for index, start in places["start"].items():
+        end = places["end"][index]
+        moved = sum((a - b) ** 2 for a, b in zip(start, end)) ** 0.5
+        if moved < 1e-4:
+            continue
+        pushed.append(index)
+        away = sum((e - s) * (s - b) for s, e, b in zip(start[:2], end[:2], blast[:2]))
+        assert away > 0.0, (index, start, end)
+    assert sorted(pushed) == [12, 13, 14], pushed
+
+
 def test_type_callbacks(tmp_path):
     """the types' own creation and placement (object_types_halo2.c): Lockout's
     5 scenery enter the physics scenery map and, by their policies, skip being
