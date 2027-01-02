@@ -527,6 +527,39 @@ static void collision_halo2_unapply(
 	out[2] = matrix->up.i * x + matrix->up.j * y + matrix->up.k * z;
 }
 
+/* a geometry instance (K s_structure_geometry_instance: its transform at
+0, its definition at +0x34, its world sphere at +0x3C and +0x48) and its
+definition's collision BSP, if K collision_instance_passes_filter
+(@retail 0x1689b0) lets it take part (no pathfinding query here): the last
+surface of its tree collidable. NULL otherwise */
+static unsigned char const *collision_halo2_instance(
+	unsigned char const *structure,
+	long instance_index,
+	struct collision_bsp_halo2 const **bsp)
+{
+	struct tag_block_halo2 const *instances = (struct tag_block_halo2 const *)(structure + STRUCTURE_HALO2_INSTANCES_OFFSET);
+	struct tag_block_halo2 const *definitions = (struct tag_block_halo2 const *)(structure + STRUCTURE_HALO2_INSTANCE_DEFINITIONS_OFFSET);
+	unsigned char const *instance;
+	unsigned char const *definition;
+	short definition_index;
+	struct collision_bsp_surface_halo2 const *surfaces;
+
+	if (instance_index < 0 || instance_index >= instances->count || !instances->address)
+		return NULL;
+	instance = (unsigned char const *)xbox_pointer(instances->address) + instance_index * STRUCTURE_HALO2_INSTANCE_SIZE;
+	definition_index = *(short const *)(instance + 0x34);
+	if (definition_index < 0 || definition_index >= definitions->count || !definitions->address)
+		return NULL;
+	definition = (unsigned char const *)xbox_pointer(definitions->address) + definition_index * STRUCTURE_HALO2_INSTANCE_DEFINITION_SIZE;
+	*bsp = (struct collision_bsp_halo2 const *)(definition + STRUCTURE_HALO2_INSTANCE_DEFINITION_BSP_OFFSET);
+	if ((*bsp)->surfaces.count <= 0 || !(*bsp)->surfaces.address)
+		return NULL;
+	surfaces = xbox_pointer((*bsp)->surfaces.address);
+	if (surfaces[(*bsp)->surfaces.count - 1].flags & COLLISION_SURFACE_HALO2_EXCLUDED_FLAG)
+		return NULL;
+	return instance;
+}
+
 /* K collision_trace_instance with K collision_instance_passes_filter and
 collision_result_set_surface */
 static boolean collision_halo2_trace_instance(
@@ -538,34 +571,19 @@ static boolean collision_halo2_trace_instance(
 	real_vector3d const *vector,
 	struct collision_halo2_result *result)
 {
-	struct tag_block_halo2 const *instances = (struct tag_block_halo2 const *)(structure + STRUCTURE_HALO2_INSTANCES_OFFSET);
-	struct tag_block_halo2 const *definitions = (struct tag_block_halo2 const *)(structure + STRUCTURE_HALO2_INSTANCE_DEFINITIONS_OFFSET);
 	unsigned char const *instance;
-	unsigned char const *definition;
-	struct collision_bsp_halo2 const *bsp;
+	struct collision_bsp_halo2 const *bsp = NULL;
 	real_matrix4x3 const *transform;
-	short definition_index;
 	real_point3d local_point;
 	real_vector3d local_vector;
 	static struct collision_bsp_halo2_trace hit;
-	struct collision_bsp_surface_halo2 const *surfaces;
 
-	if (instance_index < 0 || instance_index >= instances->count || !instances->address)
+	instance = collision_halo2_instance(structure, instance_index, &bsp);
+	if (!instance)
 		return FALSE;
-	instance = (unsigned char const *)xbox_pointer(instances->address) + instance_index * STRUCTURE_HALO2_INSTANCE_SIZE;
 	transform = (real_matrix4x3 const *)instance;
-	definition_index = *(short const *)(instance + 0x34);
-	if (definition_index < 0 || definition_index >= definitions->count || !definitions->address)
-		return FALSE;
-	definition = (unsigned char const *)xbox_pointer(definitions->address) + definition_index * STRUCTURE_HALO2_INSTANCE_DEFINITION_SIZE;
-	bsp = (struct collision_bsp_halo2 const *)(definition + STRUCTURE_HALO2_INSTANCE_DEFINITION_BSP_OFFSET);
-	/* K collision_instance_passes_filter (collision_queries.cpp @retail
-	0x1689b0) */
-	if (bsp->surfaces.count <= 0 || !bsp->surfaces.address)
-		return FALSE;
-	surfaces = xbox_pointer(bsp->surfaces.address);
-	if (surfaces[bsp->surfaces.count - 1].flags & COLLISION_SURFACE_HALO2_EXCLUDED_FLAG)
-		return FALSE;
+	/* (the rest of K collision_instance_passes_filter, collision_queries.cpp
+	@retail 0x1689b0: the surface test is collision_halo2_instance's) */
 	if (flags & COLLISION_HALO2_REQUIRE_PATHFINDING_FLAG)
 	{
 		struct tag_block_halo2 const *pathfinding = (struct tag_block_halo2 const *)(structure + STRUCTURE_BSP_HALO2_PATHFINDING_OFFSET);
@@ -614,7 +632,75 @@ static boolean collision_halo2_trace_instance(
 	return TRUE;
 }
 
+/* K collision_point_inside_instance (collision_queries.cpp @retail
+0x168d60): an instance that passes the filter, within its world sphere,
+whose own tree has no leaf at the point */
+static boolean collision_halo2_point_inside_instance(
+	unsigned char const *structure,
+	long instance_index,
+	real_point3d const *point)
+{
+	struct collision_bsp_halo2 const *bsp = NULL;
+	unsigned char const *instance = collision_halo2_instance(structure, instance_index, &bsp);
+	real_point3d const *center;
+	real radius;
+	real_vector3d delta;
+	real_point3d local_point;
+
+	if (!instance)
+		return FALSE;
+	center = (real_point3d const *)(instance + 0x3C);
+	radius = *(real const *)(instance + 0x48);
+	delta.i = center->x - point->x;
+	delta.j = center->y - point->y;
+	delta.k = center->z - point->z;
+	if (delta.j * delta.j + delta.k * delta.k + delta.i * delta.i > radius * radius)
+		return FALSE;
+	collision_halo2_unapply((real_matrix4x3 const *)instance, &point->x, TRUE, &local_point.x);
+	return object_halo2_bsp3d_find_leaf(bsp, &local_point) == NONE;
+}
+
 /* ---------- public code */
+
+boolean collision_halo2_point_is_inside_solid(
+	unsigned long flags,
+	real_point3d const *point,
+	long ignore_object_index,
+	long other_ignored_object_index)
+{
+	unsigned char const *structure = cache_files_halo2_structure_bsp_data();
+	long leaf_index;
+	short cluster_index;
+
+	(void)ignore_object_index;
+	(void)other_ignored_object_index;
+	object_halo2_location_for_point(point, &leaf_index, &cluster_index);
+	if (leaf_index == NONE)
+		return TRUE;
+	/* (K's fog planes with a material come with the fog's collision) */
+	if ((flags & COLLISION_HALO2_INSTANCES_FLAG) && structure && cluster_index != NONE)
+	{
+		long cluster_count = *(long const *)(structure + STRUCTURE_HALO2_CLUSTER_COUNT_OFFSET);
+		unsigned char const *clusters = xbox_pointer(*(unsigned long const *)(structure + STRUCTURE_HALO2_CLUSTERS_OFFSET));
+		struct tag_block_halo2 const *indices;
+		short const *list;
+		long i;
+
+		if (!clusters || cluster_index >= cluster_count)
+			return FALSE;
+		indices = (struct tag_block_halo2 const *)(clusters + cluster_index * STRUCTURE_HALO2_CLUSTER_SIZE +
+			STRUCTURE_HALO2_CLUSTER_INSTANCES_OFFSET);
+		list = indices->count > 0 && indices->address ? xbox_pointer(indices->address) : NULL;
+		for (i = 0; list && i < indices->count; i++)
+		{
+			if (collision_halo2_point_inside_instance(structure, list[i], point))
+				return TRUE;
+		}
+	}
+	/* (K's objects, k_collision_with_objects_flag, come with the objects'
+	collision models: no object is solid here yet) */
+	return FALSE;
+}
 
 boolean collision_bsp_halo2_trace_segment(
 	unsigned long test_flags,

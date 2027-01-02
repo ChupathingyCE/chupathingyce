@@ -126,6 +126,9 @@ k_unlimited_walking_acceleration */
 /* (ours) how far above the pill's foot the ground ray starts, so a foot
 pressed a little into the floor still finds it */
 #define BIPED_HALO2_PROBE_LEAD 0.25f
+/* K k_airborne_delay_seconds (biped_airborne.cpp), k_exit_placement_attempts (bipeds.cpp) */
+#define BIPED_HALO2_AIRBORNE_DELAY_SECONDS 0.18f
+#define BIPED_HALO2_EXIT_PLACEMENT_ATTEMPTS 2
 /* (ours) the seam has no zero inverse inertia: an inertia this large, and
 the turn reset each tick, keep the character body upright */
 #define BIPED_HALO2_LOCKED_INERTIA 1.0e12f
@@ -916,6 +919,65 @@ boolean biped_halo2_update(
 	return TRUE;
 }
 
+/* K biped_place_after_vehicle_exit (bipeds.cpp @retail 0xe0070): the
+biped stood upright (its facing flattened, world up), marked airborne (K
+biped_mark_airborne @retail 0xe57e0: the airborne delay's ticks given at
+once, woken), then a clear spot near itself at twice its capsule's radius,
+else near the vehicle's bounds at their radius; both searches may go
+downward, and only the first pass needs a player's clear line from the
+vehicle (the vehicle is the controlling parent: the first up the chain
+that its parent's variant didn't make) */
+void biped_halo2_place_after_vehicle_exit(
+	long biped_index,
+	long vehicle_index)
+{
+	struct biped_halo2 *biped = biped_halo2_get(biped_index);
+	struct biped_definition_halo2 const *definition = biped_halo2_definition(biped);
+	struct main_halo2_game_time const *time = main_halo2_game_time();
+	long controlling_parent_index = vehicle_index;
+	long attempt;
+	boolean success = FALSE;
+
+	while (controlling_parent_index != NONE &&
+		((object_halo2_get(controlling_parent_index)->object_flags >> _object_halo2_variant_child_bit) & 1))
+	{
+		controlling_parent_index = object_halo2_get(controlling_parent_index)->parent_index;
+	}
+	if (controlling_parent_index != NONE && object_halo2_header_get(controlling_parent_index)->type == _object_halo2_vehicle)
+		vehicle_index = controlling_parent_index;
+	biped->unit.object.forward.k = 0.0f;
+	if (normalize3d(&biped->unit.object.forward) == 0.0f)
+	{
+		biped->unit.object.forward.i = 1.0f;
+		biped->unit.object.forward.j = 0.0f;
+		biped->unit.object.forward.k = 0.0f;
+	}
+	biped->unit.object.up.i = 0.0f;
+	biped->unit.object.up.j = 0.0f;
+	biped->unit.object.up.k = 1.0f;
+	/* K biped_mark_airborne (biped_airborne_and_motion.cpp) */
+	biped->biped_flags |= 1U << _biped_halo2_airborne_bit;
+	biped->airborne_ticks = (signed char)(long)floorf((time ? (real)time->ticks_per_second : 30.0f) *
+		BIPED_HALO2_AIRBORNE_DELAY_SECONDS + 0.5f);
+	object_halo2_set_physics_at_rest(biped_index, FALSE);
+	for (attempt = vehicle_index == NONE; !success && attempt < BIPED_HALO2_EXIT_PLACEMENT_ATTEMPTS; attempt++)
+	{
+		long path_source_index = attempt == 0 ? vehicle_index : NONE;
+		/* K biped_get_collision_capsule (@retail 0xdf5f0): only its radius is read */
+		real radius = definition ? definition->biped.physics.radius : 0.0f;
+
+		success = object_halo2_move_to_clear_spot(biped_index, path_source_index, NULL, NULL, 0.0f, radius * 2.0f, TRUE);
+		if (!success)
+		{
+			struct object_halo2 const *vehicle = object_halo2_get(vehicle_index);
+			real_point3d point = vehicle->bounds_center;
+
+			success = object_halo2_move_to_clear_spot(biped_index, path_source_index, &point, NULL, 0.0f,
+				vehicle->bounds_radius, TRUE);
+		}
+	}
+}
+
 /* K biped_is_airborne (biped_airborne.cpp): moving, flagged airborne for
 K k_airborne_delay_seconds (0.18 s) of ticks, walking or fallen, and on no
 parent */
@@ -924,7 +986,7 @@ boolean biped_halo2_is_airborne(
 {
 	struct biped_halo2 const *biped = biped_halo2_get(biped_index);
 	struct main_halo2_game_time const *time = main_halo2_game_time();
-	long delay_ticks = (long)floorf((time ? (real)time->ticks_per_second : 30.0f) * 0.18f + 0.5f);
+	long delay_ticks = (long)floorf((time ? (real)time->ticks_per_second : 30.0f) * BIPED_HALO2_AIRBORNE_DELAY_SECONDS + 0.5f);
 
 	return biped && !((biped->unit.object.rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1) &&
 		((biped->biped_flags >> _biped_halo2_airborne_bit) & 1) && biped->airborne_ticks >= delay_ticks &&

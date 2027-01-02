@@ -572,6 +572,62 @@ struct animation_orientation_halo2 *object_halo2_pose_orientations_get(
 	return orientations;
 }
 
+/* K unit_action_align_to_root (unit_actions.cpp @retail 0xee460), the
+nodes' part: the place and heading that stand the object upright on its
+root node (the root's place less its default height; the root's turn
+with the model's own root turn removed, flattened, world forward if
+none), and then the root's saved pose put back to its default */
+boolean object_halo2_root_alignment(
+	long object_index,
+	real_point3d *position,
+	real_vector3d *forward)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct render_model_tag_halo2 const *render_model = object ? object_nodes_halo2_render_model(object_nodes_halo2_model(object)) : NULL;
+	struct render_model_node_halo2 const *root = render_model ?
+		TAG_BLOCK_HALO2_GET(&render_model->nodes, 0, struct render_model_node_halo2) : NULL;
+	real_matrix4x3 const *matrices;
+	real_matrix4x3 inverse, matrix;
+	long count = 0;
+
+	if (!root || !(matrices = object_nodes_halo2_matrices(object, &count)) || count <= 0)
+		return FALSE;
+	memcpy(&inverse, root->inverse, sizeof(inverse));
+	*position = matrices[0].position;
+	position->z = position->z - root->default_translation[2];
+	matrix4x3_multiply(&matrices[0], &inverse, &matrix);
+	*forward = matrix.forward;
+	forward->k = 0.0f;
+	if (normalize3d(forward) == 0.0f)
+	{
+		forward->i = 1.0f;
+		forward->j = 0.0f;
+		forward->k = 0.0f;
+	}
+	return TRUE;
+}
+
+void object_halo2_reset_root_pose(
+	long object_index)
+{
+	struct object_halo2 *object = object_halo2_get(object_index);
+	struct render_model_tag_halo2 const *render_model = object ? object_nodes_halo2_render_model(object_nodes_halo2_model(object)) : NULL;
+	struct render_model_node_halo2 const *root = render_model ?
+		TAG_BLOCK_HALO2_GET(&render_model->nodes, 0, struct render_model_node_halo2) : NULL;
+	struct animation_orientation_halo2 *pose;
+
+	if (!root || object->previous_orientations.offset == NONE)
+		return;
+	pose = (struct animation_orientation_halo2 *)((unsigned char *)object + object->previous_orientations.offset);
+	pose->position.x = root->default_translation[0];
+	pose->position.y = root->default_translation[1];
+	pose->position.z = root->default_translation[2];
+	pose->rotation.i = root->default_rotation[0];
+	pose->rotation.j = root->default_rotation[1];
+	pose->rotation.k = root->default_rotation[2];
+	pose->rotation.w = root->default_rotation[3];
+}
+
 /* K object_refresh_nodes_and_bounds (object_memory_and_update.cpp @retail
 0xbd020) */
 void object_halo2_refresh_nodes(
