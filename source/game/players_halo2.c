@@ -1733,7 +1733,8 @@ static void players_halo2_input_aim_at_objective(
 }
 
 /* (ours, a lab aid for the headless input's "hill") local player 0's
-yaw toward King of the Hill's hill, level; kept without one */
+yaw toward King of the Hill's hill, or in Territories the nearest
+territory its team doesn't hold, level; kept without one */
 static void players_halo2_input_aim_at_hill(
 	real *yaw,
 	real *pitch)
@@ -1742,9 +1743,14 @@ static void players_halo2_input_aim_at_hill(
 	struct player_halo2 const *player = player_halo2_get(globals->players_by_user[0]);
 	real_point3d center, eye;
 
-	if (!player || player->unit_index == NONE || !game_engine_halo2_king_hill_center(&center))
+	if (!player || player->unit_index == NONE)
 		return;
 	unit_halo2_eye_position(player->unit_index, &eye);
+	if (!game_engine_halo2_king_hill_center(&center) &&
+		!game_engine_halo2_territory_to_take(globals->players_by_user[0], &eye, &center))
+	{
+		return;
+	}
 	*yaw = (real)atan2(center.y - eye.y, center.x - eye.x);
 	*pitch = 0.0f;
 }
