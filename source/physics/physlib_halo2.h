@@ -82,6 +82,13 @@ void physlib_halo2_statistics(long *components, long *bodies, long *moving, long
 and woken */
 /* K physlib_component_rigid_bodies_activate (@retail 0x1d1c60) */
 void physlib_halo2_component_rigid_bodies_activate(long component_index);
+/* K physlib_object_apply_impulse (physlib_world.cpp @retail 0x1c4c50): the
+velocity change at point (NULL: at the centre) and the spin to the movable
+bodies of the object's root, one body if a node on the root picks it;
+TRUE if the main body took it, with its owner and velocities */
+boolean physlib_halo2_object_apply_impulse(long object_index, long node_index, real_point3d const *point,
+	real_vector3d const *velocity_change, real_vector3d const *spin, long *owner_index,
+	real_vector3d *linear_velocity, real_vector3d *angular_velocity);
 void physlib_halo2_wake_all(float lift);
 /* the object of a hit body's user (struct halo2_physics_hit), NONE for the level */
 long physlib_halo2_component_object(unsigned int user);

@@ -133,6 +133,16 @@ pressed a little into the floor still finds it */
 the turn reset each tick, keep the character body upright */
 #define BIPED_HALO2_LOCKED_INERTIA 1.0e12f
 
+/* K bipeds.cpp: _unit_definition_block_impulses_and_idle_turns_bit,
+_biped_align_to_surface_bit, k_strong_damage_impulse, k_impulse_spin_angle,
+k_biped_random_fraction; K biped_airborne.h k_airborne_delay_seconds */
+#define BIPED_HALO2_BLOCK_IMPULSES_BIT 20
+#define BIPED_HALO2_ALIGN_TO_SURFACE_BIT 3
+#define BIPED_HALO2_STRONG_DAMAGE_IMPULSE 1.4f
+#define BIPED_HALO2_IMPULSE_SPIN_ANGLE 1.5707964f
+#define BIPED_HALO2_RANDOM_FRACTION 1.5259022e-05f
+#define BIPED_HALO2_AIRBORNE_DELAY_SECONDS 0.18f
+
 /* ---------- structures */
 
 /* what the walking code reads (K s_biped_movement_input, its parts) */
@@ -770,6 +780,78 @@ boolean biped_halo2_character_shape(
 	memcpy(b, pill + ends_offset + 0x10, 3 * sizeof(float));
 	*mass = physics->mass;
 	return TRUE;
+}
+
+/* K biped_apply_damage_impulse (bipeds.cpp @retail 0xde620): unless the
+unit's definition blocks impulses, the push (halved for a living biped)
+makes it slip; a dead, surface-aligned or flying biped is also spun about
+the horizontal axis across the push, by a random share of the push; a
+strong push marks it airborne (K biped_mark_airborne @retail 0xe57e0: the
+flag, the airborne delay's ticks, off rest); then the push and the spin go
+to its body (K object_apply_impulse). (The fallen body's platform and
+ragdoll, and the strong push turning a loose non-player biped, come with
+ragdolls and the AI) */
+void biped_halo2_apply_damage_impulse(
+	long biped_index,
+	real_vector3d const *impulse)
+{
+	struct biped_halo2 *biped = biped_halo2_get(biped_index);
+	struct biped_definition_halo2 const *definition = biped ? biped_halo2_definition(biped) : NULL;
+	boolean strong, request_spin = FALSE, request_push, dead;
+	real_vector3d velocity, spin = { 0.0f, 0.0f, 0.0f };
+	real_point3d position;
+
+	if (!definition || ((definition->unit.flags >> BIPED_HALO2_BLOCK_IMPULSES_BIT) & 1))
+		return;
+	strong = impulse->i * impulse->i + impulse->j * impulse->j + impulse->k * impulse->k >
+		BIPED_HALO2_STRONG_DAMAGE_IMPULSE * BIPED_HALO2_STRONG_DAMAGE_IMPULSE;
+	dead = (biped->unit.object.vitality_flags >> _object_halo2_body_depleted_bit) & 1;
+	velocity = *impulse;
+	if (!dead)
+	{
+		velocity.i *= 0.5f;
+		velocity.j *= 0.5f;
+		velocity.k *= 0.5f;
+	}
+	biped->biped_flags |= 1U << _biped_halo2_slipping_bit;
+	if (dead || ((definition->biped.physics.flags >> BIPED_HALO2_ALIGN_TO_SURFACE_BIT) & 1) ||
+		biped->physics_mode == _biped_halo2_physics_flying)
+	{
+		real_vector3d axis;
+		real length, magnitude, angle;
+
+		/* up x velocity */
+		axis.i = -velocity.j;
+		axis.j = velocity.i;
+		axis.k = 0.0f;
+		length = (real)sqrt(axis.i * axis.i + axis.j * axis.j + axis.k * axis.k);
+		if (length > 0.0f)
+		{
+			axis.i /= length;
+			axis.j /= length;
+		}
+		magnitude = (real)sqrt(velocity.i * velocity.i + velocity.k * velocity.k + velocity.j * velocity.j);
+		angle = (real)main_halo2_random(main_halo2_deterministic_seed()) * BIPED_HALO2_RANDOM_FRACTION * magnitude *
+			BIPED_HALO2_IMPULSE_SPIN_ANGLE;
+		spin.i = axis.i * angle;
+		spin.j = axis.j * angle;
+		spin.k = axis.k * angle;
+		request_spin = strong || !dead;
+	}
+	if (strong)
+	{
+		struct main_halo2_game_time const *time = main_halo2_game_time();
+
+		biped->biped_flags |= 1U << _biped_halo2_airborne_bit;
+		biped->airborne_ticks = (signed char)lroundf((time ? time->ticks_per_second : 30) * BIPED_HALO2_AIRBORNE_DELAY_SECONDS);
+		object_halo2_set_physics_at_rest(biped_index, FALSE);
+	}
+	request_push = biped->physics_mode != _biped_halo2_physics_fallen || strong;
+	if (request_push || request_spin)
+	{
+		object_halo2_world_position(biped_index, &position);
+		object_halo2_apply_impulse(biped_index, NONE, &position, request_push ? &velocity : NULL, request_spin ? &spin : NULL);
+	}
 }
 
 /* a biped tag's pill (K s_physics_capsule_element: 0 standing, 1

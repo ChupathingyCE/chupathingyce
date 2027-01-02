@@ -447,6 +447,57 @@ def test_spacestation_cover(tmp_path):
     assert after
 
 
+CLUMPS = re.compile(r"halo2 ai: clumps: (\d+) created, (\d+) released, (\d+) regroups, (\d+) updates, (\d+) merges, "
+                    r"(\d+) props shared, (\d+) released, (\d+) references, (\d+) first sightings; states entered: "
+                    r"(\d+) idle, (\d+) postcombat, (\d+) alert, (\d+) combat")
+CLUMP = re.compile(r"halo2 ai: clump (\d+) team (-?\d+) members (\d+) state (\d+) active (\d+) props: (\d+) enemies, "
+                   r"(\d+) allies, (\d+) projectiles, (\d+) vehicles, (\d+) enemy bodies, (\d+) ally bodies; "
+                   r"(\d+) references")
+# K e_clump_phase
+CLUMP_COMBAT = 3
+
+
+def test_spacestation_clumps(tmp_path):
+    """01b FIGHT's clumps (K ai_clumps.cpp). The actors of each team form a
+    clump when their squads spawn and once a second after (K
+    clump_regroup_all @retail 0x268840, clump_assign_awake_actors @retail
+    0x2689d0: a nonempty clump fits within 6 units of its center); on the
+    tenth-second slices a clump lists the objects near it in the clusters
+    its members see, by priority (K clump_update_prop_list @retail
+    0x269870), and shares each prop with its members (K
+    clump_share_object_with_members @retail 0x26a960); its state follows its
+    members' threat levels (K clump_evaluate_alertness @retail 0x26b290)."""
+    output, lines = run(tmp_path / "a", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    _, lines_again = run(tmp_path / "b", SPACESTATION, 600, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    assert lines_again == lines
+    (created, released, regroups, updates, merges, shared, props_released, references, sightings, idle, postcombat,
+     alert, combat) = map(int, CLUMPS.search(output).groups())
+    clumps = [tuple(map(int, match.groups())) for match in CLUMP.finditer(output)]
+    print(f"clumps: {created} created, {released} released, {regroups} regroups, {updates} updates, {shared} shared; "
+          f"live {clumps}")
+    # a regroup at each spawn and each second; a slice's update for a clump
+    # on the tenth-second ticks between
+    assert regroups >= 20 and updates > 0
+    assert created - released == len(clumps) and shared > 0 and references >= shared
+    rows, _, _ = check_trace(output, lines, 600)
+    final_tick = max(int(row[0]) for row in rows)
+    living = {}
+    for row in rows:
+        if int(row[0]) == final_tick:
+            living[int(row[3])] = living.get(int(row[3]), 0) + 1
+    # one clump per team, holding its living actors, each with the other
+    # side's units among its props
+    assert {clump[1]: clump[2] for clump in clumps} == living
+    assert all(clump[5] > 0 for clump in clumps)
+    # both clumps went to combat (a member's threat recently seen or more)
+    # and are in it at the end
+    assert combat >= 2 and all(clump[3] == CLUMP_COMBAT for clump in clumps)
+    # the marine who died is a body to the Covenant's clump
+    if len(living) == 2 and living[2] < 2:
+        covenant = next(clump for clump in clumps if clump[1] == 3)
+        assert covenant[9] >= 1
+
+
 def test_tutorial_paths(tmp_path):
     # the Xbox map's pathfinding reads the same way (sbsp +0xC4)
     output, _ = run(tmp_path, "01a_tutorial", 30)

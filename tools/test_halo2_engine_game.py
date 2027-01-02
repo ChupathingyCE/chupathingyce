@@ -338,11 +338,16 @@ def test_oddball_return_home(tmp_path):
     marker) and on the 1200th (K k_ball_return_seconds, 40 s of 30 ticks)
     goes back to its home marker (K oddball_return_ball_home,
     game_engine_return_objective: object_set_position_and_axes and
-    object_reset_for_teleport). Both machines log the same ticks."""
+    object_reset_for_teleport). Both machines log the same ticks.
+    The drop comes 19 ticks after the pickup, while the player still stands
+    on the center's floor: the loose ball falls, bounces and comes to rest
+    there (K item_update_motion, items.cpp @retail 0x10b850). Later, past the
+    floor's edge, it would fall below the kill plane and go home at once
+    (K oddball_update_ball's game_engine_item_is_below_kill_plane)."""
     text, report = play(tmp_path, 1600, {"HALO_H2_ENGINE_GAME_TYPE": "3", "HALO_H2_ENGINE_SCORE_LIMIT": "50",
                                          "HALO_H2_ENGINE_TIME_LIMIT": "120", "HALO_H2_NET_LAB_GAME_ID": "6",
                                          "HALO_H2_NET_LAB_SEED": "1"},
-                        {"HALO_H2_ENGINE_INPUT": "200 item 1 0 0 0 0x2;10 0 0 0 0 0x10000 1 0;1500 0 0 0 0 0 0 0"},
+                        {"HALO_H2_ENGINE_INPUT": "160 item 1 0 0 0 0x2;10 0 0 0 0 0x10000 1 0;1500 0 0 0 0 0 0 0"},
                         {"HALO_H2_ENGINE_INPUT": "1700 0 0 0 0 0 0 0"})
     states = [(int(m.group(1)), m.group(2), int(m.group(3)), m.group(4),
                tuple(map(float, m.group(5, 6, 7))) if m.group(5) else None) for m in ODDBALL_LOOSE.finditer(text)]
@@ -361,9 +366,21 @@ def test_oddball_return_home(tmp_path):
     returned = [state for state in states if state[0] > drop_tick and state[4] == home]
     assert returned and returned[0][0] == drop_tick + 1199 and returned[0][3] == "away", report
     after = [state for state in states if state[0] > returned[0][0]]
-    assert after and after[0][0] == returned[0][0] + 1 and after[0][3] == "home or carried" and after[0][4] == home, report
-    # nothing moves it between the drop and the return
-    assert all(state[4] == place for state in states if drop_tick <= state[0] < returned[0][0]), report
+    assert after and after[0][0] == returned[0][0] + 1 and after[0][3] == "home or carried", report
+    # set on its marker and woken (K object_reset_for_teleport), it falls
+    # onto the floor and rests where it rested at the start, its ground
+    # point on the floor (K item_align_to_surface)
+    first_rest = [state[4] for state in states if state[0] < picked[0][0]][-1]
+    # (the log has a line only when the state changes: the last one is
+    # where it lies)
+    settled = [state for state in states if state[0] > returned[0][0]]
+    assert settled[-1][0] < returned[0][0] + 30 and settled[-1][4] == first_rest and abs(first_rest[2] - home[2]) < 0.2, report
+    # it comes to rest within the first second (K item_update_motion) and
+    # nothing moves it after, until the return
+    # (a line only when the state changes: none between the rest and the return)
+    moving = [state for state in states if drop_tick <= state[0] < returned[0][0]]
+    assert moving[-1][0] < drop_tick + 30, report
+    assert sum((a - b) ** 2 for a, b in zip(moving[-1][4], home)) > 0.25, report
 
 
 HILL = re.compile(r"halo2 game engine: tick (\d+), game time \d+, hill (-?\d+): markers (\d+), center (\S+) (\S+) (\S+), "

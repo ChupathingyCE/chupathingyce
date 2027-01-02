@@ -46,7 +46,13 @@ struct item_halo2_data
 {
 	unsigned short flags;            /* _item_halo2_*_bit */
 	short detonation_ticks;
-	unsigned char rest_surface[8];   /* K s_item_surface */
+	/* K s_item_surface: what a resting item lies on in the level (the
+	instance NONE for the structure itself) */
+	short rest_bsp_index;
+	short rest_instance_index;
+	short rest_surface_index;
+	unsigned char rest_surface_flags;
+	unsigned char rest_breakable_index;
 	unsigned char unknown138[2];
 	unsigned char slow_impact_count;
 	unsigned char support_node_index;
@@ -90,6 +96,20 @@ attached with its marker on the unit's */
 void item_halo2_attach_to_unit_marker(long item_index, long unit_index, long parent_marker_name, long marker_name);
 /* K item_update_held_by_player (@retail 0x10ccc0) */
 void item_halo2_update_held_by_player(long item_index);
+/* K item_stand_upright (@retail 0x10b360): a loose item whose tag says
+upright stood up */
+void item_halo2_stand_upright(long item_index);
+/* K item_wake_from_rest (@retail 0x10c850) */
+void item_halo2_wake_from_rest(long item_index);
+/* K item_apply_impulse (@retail 0x10cf80): velocity and a random spin
+added to a loose item; can_start_countdown lets an item that detonates on
+impulse start its countdown outside multiplayer */
+void item_halo2_apply_impulse(real_vector3d const *impulse, long item_index, boolean can_start_countdown);
+/* K item_start_detonation (@retail 0x10d4e0) */
+void item_halo2_start_detonation(long item_index);
+/* K item_advance_tick (@retail 0x10b4d0), the item type's update: TRUE to
+stay awake */
+boolean item_halo2_advance_tick(long item_index);
 
 #endif
 

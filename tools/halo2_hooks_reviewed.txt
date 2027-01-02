@@ -77,6 +77,7 @@ source/ai/actors.c d2a438dc3fb12325
 source/ai/ai.c c872d7c046f1a5be
 source/ai/ai.c f1dee2d9e1acbff7
 source/ai/ai_actors_halo2.c f1dee2d9e1acbff7
+source/ai/ai_clumps_halo2.c f1dee2d9e1acbff7
 source/ai/ai_communication.c 870f41a0537b8c7e
 source/ai/ai_firing_positions_halo2.c f1dee2d9e1acbff7
 source/ai/ai_halo2.c f1dee2d9e1acbff7

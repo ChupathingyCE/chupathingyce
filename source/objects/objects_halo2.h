@@ -348,6 +348,11 @@ moved and turned (NULL keeps the point, or both axes), the bodies
 following, woken */
 void object_halo2_set_position_and_axes(long object_index, real_point3d const *point, real_vector3d const *forward,
 	real_vector3d const *up);
+/* K object_move_by_marker (object_attachment.cpp @retail 0xb92d0): the
+object turned and moved so its marker (a K s_object_marker) lies on the
+target */
+struct object_marker_halo2;
+void object_halo2_move_by_marker(long object_index, struct object_marker_halo2 const *marker, real_matrix4x3 const *target);
 /* K object_reset_for_teleport (object_attachment.cpp @retail 0xb73b0):
 stopped, woken, its physics made again at its place */
 void object_halo2_reset_for_teleport(long object_index);
@@ -375,6 +380,9 @@ void object_halo2_set_physics_at_rest(long object_index, boolean at_rest);
 void object_halo2_wake(long object_index);
 /* K object_request_late_update (@retail 0xbba20) */
 void object_halo2_request_late_update(long object_index);
+/* K object_apply_impulse (@retail 0xb7880) */
+void object_halo2_apply_impulse(long object_index, long node_index, real_point3d const *point,
+	real_vector3d const *velocity_change, real_vector3d const *spin);
 /* the tick's object passes (K object_lifecycle.cpp): before physics (K
 objects_run_tick_updates @retail 0xb6f10), after it (K
 objects_update_after_physics), and the deferred ones (K objects_finish_tick

@@ -147,6 +147,9 @@ boolean biped_halo2_character_shape(long biped_index, float a[3], float b[3], fl
 and its radius, FALSE without one */
 boolean biped_halo2_definition_pill(long tag_index, long index, float a[3], float b[3], float *radius);
 
+/* K biped_apply_damage_impulse (bipeds.cpp @retail 0xde620) */
+void biped_halo2_apply_damage_impulse(long biped_index, real_vector3d const *impulse);
+
 #endif
 
 #endif

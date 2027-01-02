@@ -147,6 +147,10 @@ given), so the two ignored objects aren't read */
 boolean collision_halo2_point_is_inside_solid(unsigned long flags, real_point3d const *point,
 	long ignore_object_index, long other_ignored_object_index);
 
+/* K bsp3d_get_plane of a surface of the loaded structure (instance NONE) or
+of one of its instances, in the world (K item_get_support_plane) */
+boolean collision_halo2_surface_plane(long instance_index, long surface_index, real_plane3d *plane);
+
 #endif
 
 #endif

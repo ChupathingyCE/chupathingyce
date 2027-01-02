@@ -28,6 +28,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/bipeds_halo2.h"
 #include "units/vehicles_halo2.h"
 #include "units/unit_animation_halo2.h"
+#include "items/items_halo2.h"
 #include "items/weapons_halo2.h"
 #include "items/projectiles_halo2.h"
 #include "devices/devices_halo2.h"
@@ -336,6 +337,56 @@ static boolean crate_halo2_update(
 	return FALSE;
 }
 
+/* ---------- private code: equipment and garbage */
+
+/* the item's creation (K g_object_type_item: item_create, items.cpp
+@retail 0x10b2c0); equipment has none of its own */
+static boolean equipment_halo2_create(
+	long object_index,
+	struct object_halo2_placement const *placement)
+{
+	(void)placement;
+	return item_halo2_create(object_index);
+}
+
+/* K equipment_apply_scenario_placement (equipment.cpp @retail 0xf8090):
+at rest as placed, exempt from cleanup, no shadow, impulses only if it
+accelerates, lifted 0.05 if placed awake */
+static void equipment_halo2_place(
+	long object_index,
+	void const *placement_record)
+{
+	unsigned long flags = *(unsigned long const *)((unsigned char const *)placement_record + 0x34);
+	struct item_halo2 *equipment;
+
+	object_halo2_set_physics_at_rest(object_index, (flags & 1) != 0);
+	equipment = item_halo2_get(object_index);
+	/* K k_object_cannot_be_garbage_flag */
+	equipment->object.object_flags |= 0x8000UL;
+	equipment->object.object_flags |= 1UL << _object_halo2_shadow_disabled_bit;
+	if (!(flags & 4))
+		equipment->item.flags |= 1U << _item_halo2_ignores_impulses_bit;
+	else
+		equipment->item.flags &= (unsigned short)~(1U << _item_halo2_ignores_impulses_bit);
+	if (!(flags & 1))
+		equipment->object.position.z += 0.05f;
+}
+
+/* the item's creation, then garbage's own (K garbage_create, garbage.cpp
+@retail 0x11bb40), its shadow's part. (The garbage list, the delete on
+deactivation and the expiry's random draw come with the garbage
+collection) */
+static boolean garbage_halo2_create(
+	long object_index,
+	struct object_halo2_placement const *placement)
+{
+	(void)placement;
+	if (!item_halo2_create(object_index))
+		return FALSE;
+	object_halo2_get(object_index)->object_flags |= 1UL << _object_halo2_shadow_disabled_bit;
+	return TRUE;
+}
+
 /* ---------- private code: sound scenery */
 
 /* K sound_emitter_create (sound_emitter.cpp @retail 0x207b90) */
@@ -372,8 +423,8 @@ static struct
 	{ biped_halo2_create, NULL, biped_halo2_update },
 	{ vehicle_halo2_create, vehicle_halo2_place, vehicle_halo2_update },
 	{ weapon_halo2_create, weapon_halo2_place, weapon_halo2_update },
-	{ NULL, NULL, NULL }, /* equipment */
-	{ NULL, NULL, NULL }, /* garbage */
+	{ equipment_halo2_create, equipment_halo2_place, item_halo2_advance_tick },
+	{ garbage_halo2_create, NULL, item_halo2_advance_tick },
 	{ projectile_halo2_create, NULL, projectile_halo2_update },
 	{ scenery_halo2_create, scenery_halo2_place, scenery_halo2_update },
 	{ device_halo2_create, device_halo2_place, device_halo2_update },

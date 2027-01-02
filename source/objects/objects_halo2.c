@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "memory/data_halo2.h"
 #include "memory/loop_allocator_halo2.h"
 #include "objects/object_nodes_halo2.h"
+#include "ai/ai_halo2.h"
 #include "objects/objects_halo2.h"
 #include "animations/animation_state_halo2.h"
 #include "saved games/game_state_halo2.h"
@@ -1163,7 +1164,7 @@ void object_halo2_reset_for_teleport(
 
 /* K object_move_by_marker (object_attachment.cpp @retail 0xb92d0): the
 object turned and moved so its marker lies on the target */
-static void object_halo2_move_by_marker(
+void object_halo2_move_by_marker(
 	long object_index,
 	struct object_marker_halo2 const *marker,
 	real_matrix4x3 const *target)
@@ -1463,6 +1464,11 @@ static void object_halo2_free_with_children(
 
 	if (!object)
 		return;
+	/* K object_prepare_for_freeing (object_attachment.cpp @retail 0xb83b0)
+	tells the AI (the deletion callbacks, game_engine_shared_rules.cpp),
+	the object before its children (ours: here, as the marked object is
+	freed at the tick's end) */
+	ai_halo2_on_object_deleted(object_index);
 	if (detach)
 	{
 		if (object->parent_index != NONE)
@@ -1557,6 +1563,35 @@ void object_halo2_set_physics_at_rest(
 	{
 		object->rigid_body_flags &= ~(1U << _object_halo2_physics_at_rest_bit);
 		object_halo2_wake(object_index);
+	}
+}
+
+/* K object_apply_impulse (object_transforms.cpp @retail 0xb7880): the push
+to the bodies of the object's root (K physlib_object_apply_impulse); a hit
+on the main body takes its owner off rest, wakes it and its parents, asks
+for its late update and keeps both velocities */
+void object_halo2_apply_impulse(
+	long object_index,
+	long node_index,
+	real_point3d const *point,
+	real_vector3d const *velocity_change,
+	real_vector3d const *spin)
+{
+	long owner_index = NONE;
+	real_vector3d linear, angular;
+
+	if (physlib_halo2_object_apply_impulse(object_index, node_index, point, velocity_change, spin, &owner_index,
+		&linear, &angular))
+	{
+		struct object_halo2 *owner = object_halo2_get(owner_index);
+
+		if (!owner)
+			return;
+		owner->rigid_body_flags &= ~(1u << _object_halo2_physics_at_rest_bit);
+		object_halo2_wake(owner_index);
+		object_halo2_request_late_update(owner_index);
+		owner->linear_velocity = linear;
+		owner->angular_velocity = angular;
 	}
 }
 

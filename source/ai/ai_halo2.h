@@ -74,6 +74,10 @@ enum
 	AI_HALO2_PROP_SIZE = 0xC4,
 	AI_HALO2_PROP_REFERENCE_SIZE = 0x3C,
 	AI_HALO2_TRACKING_SIZE = 0x124,
+	AI_HALO2_CLUMP_SIZE = 0x50,
+	AI_HALO2_MAXIMUM_CLUMPS = 20, /* K ai.cpp's "clump" pool */
+	AI_HALO2_CLUMP_PROP_LIMIT = 50, /* K k_clump_prop_limit (props.h) */
+	AI_HALO2_OBJECT_CAPACITY = 0x800, /* K k_object_capacity */
 
 	/* K actor_path_movement.h: goal_type and route_status */
 	_actor_halo2_goal_none = 0,
@@ -135,8 +139,42 @@ enum
 	_actor_halo2_direction_object,
 
 	/* K props.h: s_prop_ref::type */
+	_prop_halo2_none = 0,
 	_prop_halo2_enemy = 1,
 	_prop_halo2_ally = 2,
+	_prop_halo2_projectile = 3,
+	_prop_halo2_vehicle_without_actor = 4,
+	_prop_halo2_body_timing = 5,
+	_prop_halo2_enemy_body = 6,
+	_prop_halo2_ally_body = 7,
+	_prop_halo2_immediate_notice = 8,
+	PROP_HALO2_TYPE_COUNT,
+	/* K props.h: the shared priorities */
+	_prop_halo2_no_priority = 0,
+	_prop_halo2_default_priority = 1,
+	_prop_halo2_high_priority = 3,
+	/* K g_ai_prop_types_table's modes (props.h, actor_props.cpp) */
+	_prop_halo2_share_immediately = 0,
+	_prop_halo2_share_on_notice,
+	_prop_halo2_individual_notice,
+	_prop_halo2_shared_observation = 0,
+	_prop_halo2_observation_each_tick,
+	_prop_halo2_private_observation,
+	_prop_halo2_optional_tracking = 0,
+	_prop_halo2_track_by_priority = 2,
+	/* K e_clump_phase, e_clump_side_losses (ai_clumps.h) */
+	_ai_clump_halo2_idle = 0,
+	_ai_clump_halo2_postcombat,
+	_ai_clump_halo2_alert,
+	_ai_clump_halo2_combat,
+	AI_CLUMP_HALO2_STATE_COUNT,
+	_ai_clump_halo2_moderate_losses = 0,
+	_ai_clump_halo2_light_losses,
+	_ai_clump_halo2_heavy_losses,
+	/* K ai_team_sides.h */
+	AI_HALO2_PLAYER_TEAM = 1,
+	_ai_halo2_side_player = 0,
+	_ai_halo2_side_other,
 	/* s_prop_ref::state */
 	_prop_halo2_unnoticed = 0,
 	_prop_halo2_perceived,
@@ -1093,8 +1131,7 @@ HALO2_CHECK_OFFSET(struct ai_prop_tracking_halo2, observation, 0x4);
 HALO2_CHECK_OFFSET(struct ai_prop_tracking_halo2, view, 0x70);
 HALO2_CHECK_SIZE(struct ai_prop_tracking_halo2, AI_HALO2_TRACKING_SIZE);
 
-/* K s_ai_prop: an observation shared by a clump (ours until the clumps
-come: an actor's own) */
+/* K s_ai_prop: a clump's shared record of one object (ai_clumps_halo2.c) */
 struct ai_prop_halo2
 {
 	short salt;
@@ -1117,7 +1154,14 @@ struct ai_prop_halo2
 	unsigned char unknown27;
 	real damage_from_clump;
 	real damage_to_clump;
-	unsigned char announcements[8];
+	unsigned char was_enemy_seen;
+	unsigned char was_gaze_acknowledged;
+	unsigned char was_search_start_announced;
+	unsigned char was_report_announced;
+	unsigned char was_search_outcome_announced;
+	unsigned char was_attacker_callout_requested;
+	unsigned char is_body_claimed;
+	unsigned char unknown37;
 	long last_attack_callout_time;
 	unsigned char is_allegiance_announcement_pending;
 	unsigned char unknown3d;
@@ -1134,6 +1178,62 @@ HALO2_CHECK_OFFSET(struct ai_prop_halo2, damage_from_clump, 0x28);
 HALO2_CHECK_OFFSET(struct ai_prop_halo2, last_attack_callout_time, 0x38);
 HALO2_CHECK_OFFSET(struct ai_prop_halo2, observation, 0x58);
 HALO2_CHECK_SIZE(struct ai_prop_halo2, AI_HALO2_PROP_SIZE);
+
+/* K s_prop_type_entry: how a prop type is noticed, observed and tracked
+(g_ai_prop_types_table, actor_props.cpp) */
+struct ai_prop_type_halo2
+{
+	short type;
+	short sight_priority_increment;
+	short awareness_sharing_mode;
+	short observation_mode;
+	short tracking_mode;
+};
+
+/* K s_clump (ai_clumps.h): nearby actors of a team, who share their props
+(ai_clumps_halo2.c) */
+struct ai_clump_halo2
+{
+	short salt;
+	unsigned char unknown02[2];
+	real_point3d center;
+	short member_count;
+	short team;
+	long first_prop; /* the head in the props, or NONE */
+	long first_actor_index; /* the head in the actors, or NONE */
+	unsigned char active;
+	unsigned char unknown1d;
+	short update_wait_count;
+	long active_time;
+	short minimum_prop_priority;
+	short state; /* _ai_clump_halo2_idle ... */
+	long state_time;
+	real prop_priority_range;
+	unsigned char has_seen_enemy;
+	unsigned char unknown31[3];
+	long last_enemy_sighting_time;
+	long last_player_contact_time;
+	unsigned char has_marked_actors;
+	unsigned char unknown3d;
+	short casualty_count;
+	long last_grenade_throw_time;
+	unsigned char unknown44[8];
+	long last_provocation_time;
+};
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, member_count, 0x10);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, team, 0x12);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, first_actor_index, 0x18);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, active, 0x1C);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, update_wait_count, 0x1E);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, state, 0x26);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, prop_priority_range, 0x2C);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, has_seen_enemy, 0x30);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, last_enemy_sighting_time, 0x34);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, last_player_contact_time, 0x38);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, has_marked_actors, 0x3C);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, casualty_count, 0x3E);
+HALO2_CHECK_OFFSET(struct ai_clump_halo2, last_provocation_time, 0x4C);
+HALO2_CHECK_SIZE(struct ai_clump_halo2, AI_HALO2_CLUMP_SIZE);
 
 /* K s_prop_ref: one actor's reference to a prop */
 struct ai_prop_reference_halo2
@@ -1284,6 +1384,16 @@ struct ai_halo2_statistics
 	long track_targets_started;
 	long searches_finished;
 	long after_searches_started;
+	long clumps_created; /* K clump_create, clump_release_group */
+	long clumps_released;
+	long clump_regroups; /* K clump_regroup_all, and the slices' prop updates */
+	long clump_updates;
+	long clump_merges; /* K clump_merge_knowledge */
+	long clump_props_shared; /* K clump_share_object_with_members, clump_release_prop */
+	long clump_props_released;
+	long clump_references_created;
+	long clump_enemy_sightings; /* K clump_record_enemy_sighting's first sightings */
+	long clump_state_changes[4]; /* entries into idle, postcombat, alert and combat */
 };
 
 /* ---------- prototypes/AI_HALO2.C */
@@ -1425,6 +1535,11 @@ observation (NULL when it isn't tracked) */
 struct ai_prop_tracking_halo2 *ai_props_halo2_tracking_get(long tracking_index);
 struct ai_prop_view_halo2 *ai_props_halo2_view(long prop_ref_index);
 struct ai_observation_halo2 *ai_props_halo2_tracked_observation(long prop_ref_index);
+/* K prop_observation_initialize (@retail 0x25c3e0) and
+actor_on_prop_reference_removed (actor_unit_management.cpp @retail
+0x1e2150) */
+void ai_props_halo2_observation_initialize(struct ai_observation_halo2 *observation);
+void ai_props_halo2_on_reference_removed(long actor_index, long prop_ref_index);
 /* K prop_search_reset (@retail 0x25c4e0), prop_tracking_allocate
 (@retail 0x25c570), prop_tracking_release (@retail 0x25c780),
 actor_forget_prop (@retail 0x25c820), actor_remember_prop (@retail
@@ -1453,6 +1568,58 @@ void ai_props_halo2_refresh_memory(long actor_index, real_point3d const *origin)
 actor_get_target_threat_level (@retail 0x2684f0) */
 short ai_props_halo2_update_threat_level(long prop_ref_index);
 short ai_props_halo2_target_threat_level(struct actor_halo2 const *actor);
+
+/* K g_ai_prop_types_table (actor_props.cpp), by prop type */
+extern struct ai_prop_type_halo2 const ai_prop_types_halo2[PROP_HALO2_TYPE_COUNT];
+
+/* ---------- prototypes/AI_CLUMPS_HALO2.C */
+
+/* K s_object_search_marks (object_search_marks.h): a search's visited
+objects, a mark per object slot matching the stamp */
+struct object_search_marks_halo2
+{
+	unsigned char active;
+	long stamp;
+	long marks[AI_HALO2_OBJECT_CAPACITY];
+};
+extern struct object_search_marks_halo2 object_search_marks_halo2;
+
+struct ai_clump_halo2 *ai_clump_halo2_get(long clump_index);
+/* K ai_team_get_side (ai_team_sides.cpp @retail 0x20f040) */
+short ai_halo2_team_get_side(short team);
+/* K clump_update_all (ai_clumps.cpp @retail 0x268510), clump_regroup_all
+(@retail 0x268840) */
+void ai_clumps_halo2_update_all(void);
+void ai_clumps_halo2_regroup_all(void);
+/* K clump_find_object_prop (@retail 0x26b230) */
+long ai_clumps_halo2_find_object_prop(long clump_index, long object_index);
+/* K clump_evaluate_alertness (@retail 0x26b290), clump_wake (@retail
+0x268810), clump_record_player_contact (@retail 0x268c60),
+clump_record_grenade_throw (@retail 0x26b770) */
+void ai_clumps_halo2_evaluate_alertness(long clump_index);
+void ai_clumps_halo2_wake(long clump_index);
+void ai_clumps_halo2_record_player_contact(long clump_index);
+void ai_clumps_halo2_record_grenade_throw(long clump_index);
+/* K clump_can_announce_search (@retail 0x26ba60),
+clump_can_announce_reacquisition (@retail 0x26ba40) */
+boolean ai_clumps_halo2_can_announce_search(long prop_index, long actor_index, long clump_index);
+boolean ai_clumps_halo2_can_announce_reacquisition(long clump_index, long actor_index, long prop_index);
+/* K clump_detach_member (@retail 0x2694d0), clump_enroll_member (@retail
+0x269250) */
+void ai_clumps_halo2_detach_member(long clump_index, long actor_index);
+void ai_clumps_halo2_enroll_member(long clump_index, long actor_index);
+/* K clump_record_enemy_sighting (@retail 0x26b7a0) */
+void ai_clumps_halo2_record_enemy_sighting(long prop_index, long clump_index, boolean immediate, boolean *is_enemy,
+	boolean *first_enemy, boolean *should_announce);
+/* K clump_classify_side_losses (@retail 0x26bc60) */
+short ai_clumps_halo2_classify_side_losses(long clump_index);
+/* K clump_ensure_actor_prop_reference (@retail 0x26ace0) */
+long ai_clumps_halo2_ensure_actor_prop_reference(long object_index, long actor_index, short priority);
+/* K clump_on_object_deleted (@retail 0x26ae30) */
+void ai_clumps_halo2_on_object_deleted(long object_index);
+/* K ai_on_object_deleted (ai_object_deletion.cpp @retail 0x1c9f30), the
+parts that exist: the clumps and the tracking records' vehicles */
+void ai_halo2_on_object_deleted(long object_index);
 
 /* ---------- the path search's types (K path.h) */
 
