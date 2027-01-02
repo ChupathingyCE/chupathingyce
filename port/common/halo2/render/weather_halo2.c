@@ -906,9 +906,11 @@ static void weather_halo2_particles_render(
 	real point_size_scale;
 	long i;
 
-	/* (MCC maps: the particles' vertex program is MCC's bytecode, not drawn
-	yet; the fog banks are the depth ramp's, drawn) */
-	if (!vertices || !motions || halo2_mcc_loaded())
+	/* (MCC maps: the particles' program is our copy of the Xbox's, in
+	shaders_halo2_global_vertex_shader_select; HALO_H2_ENGINE_MCC_WEATHER=0
+	leaves them out there, to compare) */
+	if (!vertices || !motions || (halo2_mcc_loaded() && getenv("HALO_H2_ENGINE_MCC_WEATHER") &&
+		!strcmp(getenv("HALO_H2_ENGINE_MCC_WEATHER"), "0")))
 	{
 		weather_halo2_globals.statistics.volumes_missing++;
 		return;

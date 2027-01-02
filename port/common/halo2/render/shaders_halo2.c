@@ -239,6 +239,9 @@ enum
 	_vertex_constant_weather_offsets) */
 	SHADER_MCC_HALO2_WEATHER_LAYER_SLOT = 21,
 	SHADER_MCC_HALO2_WEATHER_OFFSETS = -75,
+	/* K the render globals' vertex shader slot 22 (K
+	_global_vertex_shader_weather_particles, weather_particles_render) */
+	SHADER_MCC_HALO2_WEATHER_PARTICLE_SLOT = 22,
 	/* (ours) the rows our dynamic-light program reads: the primary and
 	secondary directions toward the light (rows no pass or view writes:
 	the view's are -96..-85, the fog's -84..-79, the pass's -78..-63, the
@@ -4784,6 +4787,56 @@ boolean shaders_halo2_global_vertex_shader_select(
 		D3DDevice_SetVertexShader(mcc_handle);
 		return TRUE;
 	}
+	/* (ours) the weather particles' program on an MCC map: the Xbox's
+	weather_particle (its 9 instructions, the words read off the Xbox map,
+	copied as they are):
+	1-4: dph oPos.x/y/z/w, v0, c[-96..-93] (the view's rows), w also to r10.x;
+	5:   mul oPos.xyz, r12 (oPos read back), c[-86] (the viewport's scale);
+	6:   mov oD0, v1 (the color); rcp r1.x, r10.x (1 / w);
+	7:   rcc r11.w, r12.w;
+	8:   mul oPts.x, r1.x, v0.w (K's size times 2^24 - 1, over w);
+	9:   mad oPos.xyz, r12, r11.w, c[-85] (the viewport's offset), the end */
+	if (halo2_mcc_loaded() && slot == SHADER_MCC_HALO2_WEATHER_PARTICLE_SLOT)
+	{
+		static DWORD const function[1 + 4 * 9] =
+		{
+			0x00092078UL,
+			0x00000000UL, 0x00C0001BUL, 0x08361800UL, 0x20B08800UL,
+			0x00000000UL, 0x00C0201BUL, 0x08363800UL, 0x20B04800UL,
+			0x00000000UL, 0x00C0401BUL, 0x08365800UL, 0x20B02800UL,
+			0x00000000UL, 0x00C0601BUL, 0x08367800UL, 0x28A01800UL,
+			0x00000000UL, 0x0041401AUL, 0xC4355800UL, 0x2090E800UL,
+			0x00000000UL, 0x0420021BUL, 0x18001002UL, 0x90A8F818UL,
+			0x00000000UL, 0x06000000UL, 0x080013FFUL, 0x10B10000UL,
+			0x00000000UL, 0x00400000UL, 0x15FE1000UL, 0x20A08830UL,
+			0x00000000UL, 0x0081601AUL, 0xC5FF686AUL, 0xF0B0E801UL,
+		};
+		static DWORD mcc_handle = 0;
+
+		if (!mcc_handle)
+		{
+			DWORD declaration[1] = { D3DVSD_END() };
+
+			if (D3DDevice_CreateVertexShader(declaration, function, &mcc_handle, 0) < 0)
+				mcc_handle = 0;
+		}
+		/* (debug) the same dump as the Xbox map's, to compare the words */
+		if (getenv("HALO_H2_ENGINE_DUMP_GLOBAL_VS") && atol(getenv("HALO_H2_ENGINE_DUMP_GLOBAL_VS")) == slot &&
+			shaders_halo2_first_sight(0x56530000UL ^ (unsigned long)slot))
+		{
+			long word;
+
+			platform_log("halo2 render: dump: global vs slot %ld (ours, MCC) entry 0: %ld bytes", slot, (long)sizeof(function));
+			for (word = 0; word + 3 < (long)(sizeof(function) / sizeof(function[0])); word += 4)
+				platform_log("halo2 render: dump:   %08lx %08lx %08lx %08lx", (unsigned long)function[word],
+					(unsigned long)function[word + 1], (unsigned long)function[word + 2], (unsigned long)function[word + 3]);
+			platform_log("halo2 render: dump:   tail %08lx", (unsigned long)function[sizeof(function) / sizeof(function[0]) - 1]);
+		}
+		if (!mcc_handle)
+			return FALSE;
+		D3DDevice_SetVertexShader(mcc_handle);
+		return TRUE;
+	}
 	if (!globals || globals->render_settings.count <= 0 ||
 		!(settings = tag_block_halo2_element(&globals->render_settings, 0, 0xD4)))
 	{
@@ -4797,6 +4850,23 @@ boolean shaders_halo2_global_vertex_shader_select(
 	if (tag_index == NONE)
 		return FALSE;
 	entry = shaders_halo2_vertex_shader_variant(mode, variant_index, tag_index);
+	/* (ours, debug) HALO_H2_ENGINE_DUMP_GLOBAL_VS=slot logs that slot's
+	program words once, to compare our MCC copies with the Xbox's */
+	if (getenv("HALO_H2_ENGINE_DUMP_GLOBAL_VS") && atol(getenv("HALO_H2_ENGINE_DUMP_GLOBAL_VS")) == slot &&
+		shaders_halo2_first_sight(0x56530000UL ^ (unsigned long)slot))
+	{
+		struct vertex_shader_entry_halo2 const *dumped = vertex_shader_halo2_entry(tag_index, entry);
+		unsigned long const *words = dumped && dumped->program ? xbox_pointer(dumped->program) : NULL;
+		long word;
+
+		platform_log("halo2 render: dump: global vs slot %ld (%s) entry %ld: %ld bytes", slot,
+			cache_files_halo2_tag_name(tag_index), entry, dumped ? (long)dumped->byte_count : -1L);
+		for (word = 0; words && word + 3 < (long)(dumped->byte_count >> 2); word += 4)
+			platform_log("halo2 render: dump:   %08lx %08lx %08lx %08lx", words[word], words[word + 1], words[word + 2],
+				words[word + 3]);
+		if (words && (dumped->byte_count & 15))
+			platform_log("halo2 render: dump:   tail %08lx", words[(dumped->byte_count >> 2) - 1]);
+	}
 	if (!(handle = vertex_shader_halo2_handle(tag_index, entry, formats, 0)))
 	{
 		shaders_halo2_refused("no program for the render globals' vertex shader %ld (vrtx %08lx entry %ld)", slot,
