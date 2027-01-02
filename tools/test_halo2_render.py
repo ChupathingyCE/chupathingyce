@@ -364,6 +364,9 @@ def mcc_native_run(tmp_path, folder, name, camera, extra):
            "SDL_VIDEO_DRIVER": "dummy", "SDL_AUDIO_DRIVER": "dummy", "HALO_H2_ENGINE": "d:\\maps_halo2_mcc\\%s.map" % name,
            "HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_FRAMES": "2", "HALO_H2_ENGINE_CAMERA": str(camera),
            "HALO_H2_ENGINE_DEBUG": "16384"}
+    if camera is None:
+        # (the player's own view, with the HUD)
+        del env["HALO_H2_ENGINE_CAMERA"]
     env.update(extra)
     result = subprocess.run([str(engine_binary())], env=env, capture_output=True, text=True, timeout=400)
     return result.stdout + result.stderr
@@ -522,6 +525,77 @@ def test_mcc_change_color_drawn(tmp_path):
                             dict(env, HALO_H2_ENGINE_MCC_CHANGE_COLOR="0"))
     assert "frame tick 30 (tint)" in output, output[-3000:]
     assert ("grunt", "grunt_arms") not in programs(output)
+
+HUD_DUMP_HEADER = re.compile(r"halo2 render: dump: \S+ \(shaders\\shader_templates\\hud\\(\w+)\):")
+HUD_DUMP_PROGRAM = re.compile(r"halo2 render: dump:    (?:ours: )?modes (\w+) count (\w+) final (\w+) (\w+)")
+HUD_DUMP_STAGE = re.compile(r"halo2 render: dump:    stage \d rgb (\w+)>(\w+) a (\w+)>(\w+) c0 (\w+) c1 (\w+)")
+
+
+def hud_dump_programs(output):
+    """Each HUD template's program in a dump (HALO_H2_ENGINE_DUMP_TEMPLATE):
+    the Xbox pass's, or on an MCC map ours."""
+    found, template, program = {}, None, None
+    for line in output.splitlines():
+        header = HUD_DUMP_HEADER.search(line)
+        if header:
+            template, program = header.group(1), None
+            continue
+        match = HUD_DUMP_PROGRAM.search(line)
+        if match and template:
+            program = [match.groups()]
+            found[template] = program
+            continue
+        match = HUD_DUMP_STAGE.search(line)
+        if match and program is not None:
+            program.append(match.groups())
+    return found
+
+
+def test_mcc_hud_programs(tmp_path):
+    # (ours: the HUD widgets' programs on an MCC map, shaders_mcc_halo2_
+    # template_programs) each is the Xbox pass's, word for word: MCC's
+    # ammo_meter template (no Xbox pass) the Xbox's legacy meter, and
+    # shield_test's stage 5 alpha ours (MCC's pass blends by the inverse
+    # alpha). On MCC's Lockout every HUD bitmap then goes through its
+    # shader, none through the stand-in quad (HALO_H2_ENGINE_MCC_HUD=0: all
+    # of them, the raw bitmaps, green)
+    xbox = os.environ.get("HALO_H2_XBOX_MAPS")
+    mcc = os.environ.get("HALO_H2_MCC_MAPS")
+    xbox = Path(xbox).expanduser() if xbox else None
+    mcc = Path(mcc).expanduser() if mcc else None
+    if not xbox or not (xbox / "lockout.map").exists() or not mcc or not (mcc / "lockout.map").exists():
+        pytest.skip("no Xbox and MCC Lockout (HALO_H2_XBOX_MAPS, HALO_H2_MCC_MAPS)")
+    if not engine_binary().exists():
+        pytest.skip("no built game")
+    dump = {"HALO_H2_ENGINE_TICKS": "1", "HALO_H2_ENGINE_FRAMES": "2",
+            "HALO_H2_ENGINE_DUMP_TEMPLATE": "templates\\hud\\"}
+    theirs = hud_dump_programs(xbox_native_run(tmp_path / "xbox", xbox, "lockout", dump))
+    ours = hud_dump_programs(mcc_native_run(tmp_path / "mcc", mcc, "lockout", None, dict(dump, HALO_H2_ENGINE_DEBUG="0")))
+    pairs = [(name, name) for name in ("widget_simple_flash", "widget_simple_custom", "widget_gradient_flash",
+                                       "widget_legacy_meter", "widget_meter_custom", "dashlight_generic", "shield_test")]
+    pairs.append(("ammo_meter", "widget_legacy_meter"))
+    for name, xbox_name in pairs:
+        assert name in ours and xbox_name in theirs, (name, sorted(ours), sorted(theirs))
+        mine, expected = [list(row) for row in ours[name]], [list(row) for row in theirs[xbox_name]]
+        if name == "shield_test":
+            assert mine[6][2] == "181c0000" and expected[6][2] == "3c200000", (mine, expected)
+            mine[6][2] = expected[6][2]
+        assert mine == expected, (name, mine, expected)
+    frames = {"HALO_H2_ENGINE_TICKS": "91", "HALO_H2_ENGINE_FRAMES": "", "HALO_H2_ENGINE_FRAME_TICKS": "90:h",
+              "HALO_H2_ENGINE_FRAME_TICKS_FROM": "85", "HALO_H2_ENGINE_MENU_LOG": "1", "HALO_H2_ENGINE_DEBUG": "0",
+              "HALO_H2_ENGINE_LOCAL_SEED": "0x5151"}
+    counts = re.compile(r"hud at frame 1: (\d+) widgets drawn, bitmaps (\d+) through their shaders and (\d+) through")
+    for run in ("on", "off"):
+        # (the HUD's fonts are the Xbox maps' fonts folder, ui_halo2.c)
+        (tmp_path / run / "data").mkdir(parents=True)
+        (tmp_path / run / "data" / "maps_halo2_xbox").symlink_to(xbox, target_is_directory=True)
+    output = mcc_native_run(tmp_path / "on", mcc, "lockout", None, frames)
+    match = counts.search(output)
+    assert match and int(match.group(2)) > 0 and int(match.group(3)) == 0, output[-3000:]
+    output = mcc_native_run(tmp_path / "off", mcc, "lockout", None, dict(frames, HALO_H2_ENGINE_MCC_HUD="0"))
+    match = counts.search(output)
+    assert match and int(match.group(3)) > 0, output[-3000:]
+
 
 # the FIRE input of test_halo2_effects.py: turn, then a burst of the SMG
 FRAME_TICKS_INPUT = "10 1.5367 -0.6 0 0 0 0;30 1.5367 -0.6 0 0 0x10000 1;20 1.5367 -0.6 0 0 0 0"

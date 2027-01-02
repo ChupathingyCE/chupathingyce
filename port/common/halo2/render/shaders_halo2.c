@@ -1134,11 +1134,13 @@ enum
 	/* a target's channels (K's: red, green, blue, alpha, the color) */
 	MCC_CHANNEL_RED = 0,
 	MCC_CHANNEL_GREEN = 1,
+	MCC_CHANNEL_BLUE = 2,
 	MCC_CHANNEL_ALPHA = 3,
 	MCC_CHANNEL_COLOR = 4,
 	/* MCC's kinds (a target's high four bits) */
 	MCC_KIND_X = 0,
 	MCC_KIND_Z = 2,
+	MCC_KIND_BLUE = 4, /* (dashlight_generic's one-channel target) */
 	MCC_KIND_ALPHA = 6,
 	MCC_KIND_COLOR = 8,
 };
@@ -1152,13 +1154,22 @@ struct shader_mcc_halo2_template_constant
 	unsigned char channel;
 };
 
+#define SHADER_MCC_HALO2_ANIMATED_MAXIMUM 16
+
+struct shader_mcc_halo2_animated
+{
+	long count;
+	unsigned short destinations[SHADER_MCC_HALO2_ANIMATED_MAXIMUM];
+	unsigned long values[SHADER_MCC_HALO2_ANIMATED_MAXIMUM];
+};
+
 struct shader_mcc_halo2_template_program
 {
 	char const *template_name;
 	long mode;
 	boolean (*build)(unsigned char const sources[4], D3DPIXELSHADERDEF *program);
 	long constant_count;
-	struct shader_mcc_halo2_template_constant constants[10];
+	struct shader_mcc_halo2_template_constant constants[14];
 };
 
 /* tex_bump_env_combined's lightmap pass (the Xbox's lightmap_perpixel_env
@@ -1337,6 +1348,208 @@ static boolean shaders_mcc_halo2_illum_3_channel_occlusion_program(
 	return TRUE;
 }
 
+
+/* ---------- (ours) the HUD widgets' programs on an MCC map
+
+The HUD widgets' passes (hud_halo2.c: group 0, stage 1, the interface
+bitmap on stage 0) hold no program on an MCC map. Each program here is the
+Xbox pass's own, its combiner words read off the Xbox maps' passes (Lockout,
+00a_introduction) word for word (test_halo2_render.py compares them), and
+the table under it puts MCC's constants where the Xbox's targets go. The
+interface bitmaps pack masks in their channels (green the fill, blue the
+meter's ramp), so a widget drawn without its program shows its bitmap's
+green. */
+
+#define SHADER_MCC_HALO2_HUD_MODE 1 /* the widgets' stage (hud_halo2.c) */
+
+struct shader_mcc_halo2_words
+{
+	unsigned long texture_modes;
+	unsigned long combiner_count;
+	unsigned long rgb_inputs[8];
+	unsigned long rgb_outputs[8];
+	unsigned long alpha_inputs[8];
+	unsigned long alpha_outputs[8];
+	unsigned long constants0[8];
+	unsigned long constants1[8];
+	unsigned long final_abcd;
+	unsigned long final_efg;
+};
+
+static void shaders_mcc_halo2_words_program(
+	struct shader_mcc_halo2_words const *words,
+	D3DPIXELSHADERDEF *program)
+{
+	long stage;
+
+	program->PSTextureModes = words->texture_modes;
+	program->PSCombinerCount = words->combiner_count;
+	for (stage = 0; stage < 8; stage++)
+	{
+		program->PSRGBInputs[stage] = words->rgb_inputs[stage];
+		program->PSRGBOutputs[stage] = words->rgb_outputs[stage];
+		program->PSAlphaInputs[stage] = words->alpha_inputs[stage];
+		program->PSAlphaOutputs[stage] = words->alpha_outputs[stage];
+		program->PSConstant0[stage] = words->constants0[stage];
+		program->PSConstant1[stage] = words->constants1[stage];
+	}
+	program->PSFinalCombinerInputsABCD = words->final_abcd;
+	program->PSFinalCombinerInputsEFG = words->final_efg;
+}
+
+/* widget_simple_flash (pass e2a2012d) and widget_simple_custom (f2d91154),
+one stage, t0 the bitmap:
+- simple_flash: r0 = C0 (1 - C0.a) + C1 C0.a (the color and the flash's,
+  by the flash's amount); t0.a = t0.a C1.a (the opacity, input 40);
+- simple_custom: r0 = C0 (input 36); t0.a = t0.a C0.a (input 40);
+- the final combiner: r0, alpha t0.a */
+static struct shader_mcc_halo2_words const shaders_mcc_halo2_widget_simple_flash_words =
+{
+	1, 0x00011101UL,
+	{ 0x01310211UL }, { 0x00000C00UL }, { 0x18120000UL }, { 0x00000080UL }, { 0 }, { 0 },
+	0x0000000CUL, 0x00001880UL,
+};
+
+static struct shader_mcc_halo2_words const shaders_mcc_halo2_widget_simple_custom_words =
+{
+	1, 0x00011101UL,
+	{ 0x01200000UL }, { 0x000000C0UL }, { 0x18110000UL }, { 0x00000080UL }, { 0 }, { 0 },
+	0x0000000CUL, 0x00001880UL,
+};
+
+/* widget_gradient_flash (pass e29c0127), t0 the bitmap:
+- stage 0: t1 = t0.g (C0 the green mask), t1.a = t0.b, t2.a = C0.a (the
+  flash's amount);
+- stages 1 and 2: t2 = lerp(C1, C0, t1), t3 = lerp(C1, C0, t1) (the
+  gradient's two ends, then the flash's);
+- stage 3: t2 = lerp(t2, t3, t2.a) (by the flash);
+- stage 4: r1 = lerp(C0, C1, t2.a); t0.a = t0.a C0.a (the opacity);
+- the final combiner: lerp(t2, r1, t1.a), alpha t0.a */
+static struct shader_mcc_halo2_words const shaders_mcc_halo2_widget_gradient_flash_words =
+{
+	1, 0x00011105UL,
+	{ 0x08010000UL, 0x01090229UL, 0x01090229UL, 0x0B1A0A3AUL, 0x021A013AUL },
+	{ 0x00002090UL, 0x00000A00UL, 0x00000B00UL, 0x00000A00UL, 0x00000D00UL },
+	{ 0x08201120UL, 0, 0, 0, 0x18110000UL },
+	{ 0x0000009AUL, 0, 0, 0, 0x00000080UL },
+	{ 0x0000FF00UL }, { 0 },
+	0x190D0A00UL, 0x00001880UL,
+};
+
+/* widget_legacy_meter (pass e2970122) and widget_meter_custom (f2d51150),
+the same words, t0 the bitmap (its green the widget, its blue the meter's
+ramp):
+- stage 0: t2 = t0.g (C0 the green mask); r1.a = t0.b;
+- stage 1: r0.a = C0.a - (t0.b - 1/2) (the meter's fill against the ramp);
+- stage 2: r0 = lerp(C0, C1, r0... ) = C1 r1.a + C0 (1 - r1.a) (the empty and
+  full colors by the ramp);
+- stage 3: t1 = r0.a's high bit ? C0 : r0, t1.a = C0.a or C1.a (past the
+  fill: the flash color);
+- stage 4: t0.a = t0.a + t1.a t2.b; stage 5: t0.a = t0.a C0.a (the
+  opacity);
+- the final combiner: t1, alpha t0.a */
+static struct shader_mcc_halo2_words const shaders_mcc_halo2_widget_legacy_meter_words =
+{
+	1, 0x00011106UL,
+	{ 0x01080000UL, 0, 0x021D013DUL, 0x01200C20UL, 0, 0 },
+	{ 0x000020A0UL, 0, 0x00000C00UL, 0x00004900UL, 0, 0 },
+	{ 0x08200000UL, 0x1120A820UL, 0, 0x11201220UL, 0x1820190AUL, 0x18110000UL },
+	{ 0x000000D0UL, 0x00000C00UL, 0, 0x00004900UL, 0x00000800UL, 0x00000080UL },
+	{ 0x0000FF00UL }, { 0, 0, 0, 0xFFFFFFFFUL },
+	0x00000009UL, 0x00001880UL,
+};
+
+/* shield_test (pass e9d2084d), t0 the bitmap:
+- stage 0: r0 = 4 (C0.a - t0) (C0.a the shield's level), r0.a = 8 t0.b;
+- stage 1: r0 = lerp(C0, C1, r0.a); r0.a = 1 - 2 r0.b;
+- stage 2: r0 = r0 + r0.a C1; r0.a = t0.b + 1/2 - C1.a;
+- stage 3: r0 = r0.a's high bit ? C0 : r0, r0.a = C0.a or C1.a;
+- stage 4: r0 = r0 C0.a, r0.a = (1 - r0.a) C0.a (the opacity);
+- stage 5: r0.a = 1 - r0.a;
+- the final combiner: r0 t0.a, alpha r0.a */
+static struct shader_mcc_halo2_words const shaders_mcc_halo2_shield_test_words =
+{
+	1, 0x00011106UL,
+	{ 0x1120E820UL, 0x3C011C02UL, 0x0C201C02UL, 0x0C200120UL, 0x0C110000UL, 0 },
+	{ 0x00020C00UL, 0x00000C00UL, 0x00000C00UL, 0x00004C00UL, 0x000000C0UL, 0 },
+	{ 0x12081208UL, 0x6C200000UL, 0x0820B220UL, 0x12201120UL, 0x3C110000UL, 0x3C200000UL },
+	{ 0x00020C00UL, 0x000000C0UL, 0x00000C00UL, 0x00004C00UL, 0x000000C0UL, 0x000000C0UL },
+	{ 0, 0, 0, 0xFF000000UL }, { 0xFF000000UL },
+	0x0C180000UL, 0x00001C80UL,
+};
+
+/* dashlight_generic (pass e7fc0677), t0 the bitmap (its channels three
+masks):
+- stage 0: t1 = t0.r, t2 = t0.g (C0 and C1 the masks); r0.a = C0.a t0.a;
+- stage 1: t3 = t0 . C0 (C0 the blue mask, a color's blue), t1 = t1 C1;
+- stage 2: t1 = t1 + C0 t2;
+- stage 3: r0 = lerp(t1, C0, t3);
+- the final combiner: r0, alpha r0.a */
+static struct shader_mcc_halo2_words const shaders_mcc_halo2_dashlight_generic_words =
+{
+	1, 0x00011104UL,
+	{ 0x08010802UL, 0x08010902UL, 0x0920010AUL, 0x2B090B01UL },
+	{ 0x0000309AUL, 0x000020B9UL, 0x00000900UL, 0x00000C00UL },
+	{ 0x11180000UL }, { 0x000000C0UL },
+	{ 0x00FF0000UL }, { 0x0000FF00UL },
+	0x0000000CUL, 0x00001C80UL,
+};
+
+static boolean shaders_mcc_halo2_widget_simple_flash_program(unsigned char const sources[4], D3DPIXELSHADERDEF *program)
+{
+	(void)sources;
+	shaders_mcc_halo2_words_program(&shaders_mcc_halo2_widget_simple_flash_words, program);
+	return TRUE;
+}
+
+static boolean shaders_mcc_halo2_widget_simple_custom_program(unsigned char const sources[4], D3DPIXELSHADERDEF *program)
+{
+	(void)sources;
+	shaders_mcc_halo2_words_program(&shaders_mcc_halo2_widget_simple_custom_words, program);
+	return TRUE;
+}
+
+static boolean shaders_mcc_halo2_widget_gradient_flash_program(unsigned char const sources[4], D3DPIXELSHADERDEF *program)
+{
+	(void)sources;
+	shaders_mcc_halo2_words_program(&shaders_mcc_halo2_widget_gradient_flash_words, program);
+	return TRUE;
+}
+
+static boolean shaders_mcc_halo2_widget_legacy_meter_program(unsigned char const sources[4], D3DPIXELSHADERDEF *program)
+{
+	(void)sources;
+	shaders_mcc_halo2_words_program(&shaders_mcc_halo2_widget_legacy_meter_words, program);
+	return TRUE;
+}
+
+/* (ours) MCC's shield_test pass blends the destination by the inverse of
+the source's alpha (Direct3D 9's INVSRCALPHA, where the Xbox's pass takes
+SRCALPHA; the other widgets' passes blend alike on both), and MCC's bitmap
+is its own (past the meter's shape its blue is high, where the Xbox's
+bitmap's is not): so stage 5 gives out the darkening itself, t0.a times
+stage 4's r0.a, in place of the Xbox's 1 - r0.a. Inside the shape (t0.a 1)
+the destination is darkened as the Xbox's is, past it (t0.a 0) it is left */
+static boolean shaders_mcc_halo2_shield_test_program(unsigned char const sources[4], D3DPIXELSHADERDEF *program)
+{
+	(void)sources;
+	shaders_mcc_halo2_words_program(&shaders_mcc_halo2_shield_test_words, program);
+	program->PSAlphaInputs[5] = MCC_PS_INPUTS(MCC_PS_ALPHA | MCC_PS_T(0), MCC_PS_ALPHA | MCC_PS_R0, MCC_PS_ZERO, MCC_PS_ZERO);
+	return TRUE;
+}
+
+static boolean shaders_mcc_halo2_dashlight_generic_program(unsigned char const sources[4], D3DPIXELSHADERDEF *program)
+{
+	(void)sources;
+	shaders_mcc_halo2_words_program(&shaders_mcc_halo2_dashlight_generic_words, program);
+	return TRUE;
+}
+
+/* the HUD's tables: an MCC constant is a stage's C0 or C1 (its color and
+its alpha), read off the same shader's targets on both map sets */
+#define MCC_HUD_COLOR(constant, stage, second) { constant, MCC_KIND_COLOR, stage, second, MCC_CHANNEL_COLOR }
+#define MCC_HUD_ALPHA(constant, stage, second) { constant, MCC_KIND_ALPHA, stage, second, MCC_CHANNEL_ALPHA }
+
 static struct shader_mcc_halo2_template_program const shaders_mcc_halo2_template_programs[] =
 {
 	/* the Xbox's fixed colors 1 and 2 (perpendicular and parallel) to stage
@@ -1369,14 +1582,58 @@ static struct shader_mcc_halo2_template_program const shaders_mcc_halo2_template
 		{ 4, MCC_KIND_COLOR, 1, 1, MCC_CHANNEL_COLOR }, { 5, MCC_KIND_COLOR, 2, 0, MCC_CHANNEL_COLOR },
 		{ 8, MCC_KIND_COLOR, 4, 0, MCC_CHANNEL_COLOR }, { 10, MCC_KIND_COLOR, 5, 0, MCC_CHANNEL_COLOR },
 		{ 11, MCC_KIND_COLOR, 6, 0, MCC_CHANNEL_COLOR } } },
+	/* the HUD: widget_simple_flash's color and flash amount (MCC's 1) to
+	stage 0's C0, the flash color and opacity (2) to its C1 */
+	{ "\\widget_simple_flash", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_widget_simple_flash_program, 4,
+		{ MCC_HUD_COLOR(1, 0, 0), MCC_HUD_ALPHA(1, 0, 0), MCC_HUD_COLOR(2, 0, 1), MCC_HUD_ALPHA(2, 0, 1) } },
+	/* the color (input 36) and opacity (40), MCC's 1, to stage 0's C0 */
+	{ "\\widget_simple_custom", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_widget_simple_custom_program, 2,
+		{ MCC_HUD_COLOR(1, 0, 0), MCC_HUD_ALPHA(1, 0, 0) } },
+	/* the flash's amount (MCC's 1 alpha) to stage 0's C0 alpha, the
+	gradients' ends (2 to 5) to stages 1 and 2, the flash's colors and the
+	opacity (6, 7) to stage 4 */
+	{ "\\widget_gradient_flash", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_widget_gradient_flash_program, 8,
+		{ MCC_HUD_ALPHA(1, 0, 0), MCC_HUD_COLOR(2, 1, 0), MCC_HUD_COLOR(3, 1, 1), MCC_HUD_COLOR(4, 2, 0),
+		MCC_HUD_COLOR(5, 2, 1), MCC_HUD_COLOR(6, 4, 0), MCC_HUD_ALPHA(6, 4, 0), MCC_HUD_COLOR(7, 4, 1) } },
+	/* the fill (MCC's 2 alpha) to stage 1's C0 alpha, the empty and full
+	colors (4, 5) to stage 2, the flash color (6) to stage 3's C0, the
+	opacity (8 alpha) to stage 5's C0 alpha; (ours) MCC's ammo_meter
+	template, which has no Xbox pass, has the legacy meter's targets
+	exactly, so it draws with the legacy meter's program */
+	{ "\\widget_legacy_meter", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_widget_legacy_meter_program, 5,
+		{ MCC_HUD_ALPHA(2, 1, 0), MCC_HUD_COLOR(4, 2, 0), MCC_HUD_COLOR(5, 2, 1), MCC_HUD_COLOR(6, 3, 0),
+		MCC_HUD_ALPHA(8, 5, 0) } },
+	{ "\\widget_meter_custom", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_widget_legacy_meter_program, 5,
+		{ MCC_HUD_ALPHA(2, 1, 0), MCC_HUD_COLOR(4, 2, 0), MCC_HUD_COLOR(5, 2, 1), MCC_HUD_COLOR(6, 3, 0),
+		MCC_HUD_ALPHA(8, 5, 0) } },
+	{ "\\ammo_meter", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_widget_legacy_meter_program, 5,
+		{ MCC_HUD_ALPHA(2, 1, 0), MCC_HUD_COLOR(4, 2, 0), MCC_HUD_COLOR(5, 2, 1), MCC_HUD_COLOR(6, 3, 0),
+		MCC_HUD_ALPHA(8, 5, 0) } },
+	/* the level and its color (MCC's 1) to stages 0 to 2's C0, the two
+	colors (2, 3) to stage 0 and 1's C1, the recharge color and its
+	alpha (4) to stage 2's C1, the flash color (5) to stage 3's C0, its
+	alpha (6) to stage 3's C1 alpha, the opacity (7 alpha) to stage 4's C0
+	alpha */
+	{ "\\shield_test", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_shield_test_program, 13,
+		{ MCC_HUD_COLOR(1, 0, 0), MCC_HUD_ALPHA(1, 0, 0), MCC_HUD_COLOR(1, 1, 0), MCC_HUD_ALPHA(1, 1, 0),
+		MCC_HUD_COLOR(1, 2, 0), MCC_HUD_ALPHA(1, 2, 0), MCC_HUD_COLOR(2, 0, 1), MCC_HUD_COLOR(3, 1, 1),
+		MCC_HUD_COLOR(4, 2, 1), MCC_HUD_ALPHA(4, 2, 1), MCC_HUD_COLOR(5, 3, 0), MCC_HUD_ALPHA(6, 3, 1),
+		MCC_HUD_ALPHA(7, 4, 0) } },
+	/* the dashlight's alpha (MCC's 1) to stage 0's C0 alpha, its blue mask
+	(3's blue) to stage 1's C0, the colors (4, 5, 6) to stage 1's C1 and
+	stages 2 and 3's C0 */
+	{ "\\dashlight_generic", SHADER_MCC_HALO2_HUD_MODE, shaders_mcc_halo2_dashlight_generic_program, 5,
+		{ MCC_HUD_ALPHA(1, 0, 0), { 3, MCC_KIND_BLUE, 1, 0, MCC_CHANNEL_BLUE }, MCC_HUD_COLOR(4, 1, 1),
+		MCC_HUD_COLOR(5, 2, 0), MCC_HUD_COLOR(6, 3, 0) } },
 };
 
-/* (debug, ours: HALO_H2_ENGINE_MCC_ENVIRONMENT=0 and
-HALO_H2_ENGINE_MCC_ILLUM=0 leave these programs out, to compare) */
+/* (debug, ours: HALO_H2_ENGINE_MCC_ENVIRONMENT=0, HALO_H2_ENGINE_MCC_ILLUM=0
+and HALO_H2_ENGINE_MCC_HUD=0 leave these programs out, to compare) */
 static boolean shaders_mcc_halo2_template_programs_enabled(
 	long mode)
 {
-	char const *value = getenv(mode == _render_mode_halo2_lightmap ? "HALO_H2_ENGINE_MCC_ENVIRONMENT" : "HALO_H2_ENGINE_MCC_ILLUM");
+	char const *value = getenv(mode == _render_mode_halo2_lightmap ? "HALO_H2_ENGINE_MCC_ENVIRONMENT" :
+		mode == SHADER_MCC_HALO2_HUD_MODE ? "HALO_H2_ENGINE_MCC_HUD" : "HALO_H2_ENGINE_MCC_ILLUM");
 
 	return !value || value[0] != '0';
 }
@@ -1407,8 +1664,27 @@ static struct shader_mcc_halo2_template_program const *shaders_mcc_halo2_templat
 	return NULL;
 }
 
-/* the program's constants from MCC's pass: each fixed value and input
-target's MCC constant, by the template's table */
+/* (ours) the animated pixel colors of an MCC map's pass, by MCC's
+destinations (shader_animations_halo2_apply's hook) */
+static void shaders_mcc_halo2_animated_record(
+	void *context,
+	unsigned short destination,
+	unsigned char channels,
+	unsigned long value)
+{
+	struct shader_mcc_halo2_animated *animated = context;
+
+	(void)channels;
+	if (animated->count < SHADER_MCC_HALO2_ANIMATED_MAXIMUM)
+	{
+		animated->destinations[animated->count] = destination;
+		animated->values[animated->count] = value;
+		animated->count++;
+	}
+}
+
+/* the program's constants from MCC's pass: each fixed value, input and
+animated target's MCC constant, by the template's table */
 static void shaders_mcc_halo2_template_constants(
 	struct shader_mcc_halo2_template_program const *template_program,
 	struct shader_pass_tables_halo2 const *tables,
@@ -1417,38 +1693,50 @@ static void shaders_mcc_halo2_template_constants(
 	struct shader_pass_contents_halo2 const *contents,
 	struct shader_pass_variant_halo2 const *variant,
 	struct shader_inputs_halo2 const *inputs,
+	struct shader_mcc_halo2_animated const *animated,
 	D3DPIXELSHADERDEF *program)
 {
 	static unsigned long const masks[5] = { 0x00FF0000UL, 0x0000FF00UL, 0x000000FFUL, 0xFF000000UL, 0x00FFFFFFUL };
 	long pass;
 
-	for (pass = 0; pass < 2; pass++)
+	/* the fixed colors, the inputs, then the animated colors (K
+	shader_pass_apply's order: the animations can replace the others) */
+	for (pass = 0; pass < 3; pass++)
 	{
 		long count = pass == 0 ? (fixed ? (long)SHADER_RANGE_HALO2_COUNT(fixed->pixel_color_range) : 0) :
-			(long)SHADER_RANGE_HALO2_COUNT(variant->input_pixel_color_range);
+			pass == 1 ? (long)SHADER_RANGE_HALO2_COUNT(variant->input_pixel_color_range) : (animated ? animated->count : 0);
 		long index;
 
 		for (index = 0; index < count; index++)
 		{
 			struct shader_value_target_halo2 const *target = pass == 0 ?
 				TAG_BLOCK_HALO2_GET(&tables->fixed_value_targets, SHADER_RANGE_HALO2_FIRST(fixed->pixel_color_range) + index,
-					struct shader_value_target_halo2) :
+					struct shader_value_target_halo2) : pass == 1 ?
 				TAG_BLOCK_HALO2_GET(&contents->input_targets, SHADER_RANGE_HALO2_FIRST(variant->input_pixel_color_range) + index,
-					struct shader_value_target_halo2);
+					struct shader_value_target_halo2) : NULL;
+			unsigned short destination = target ? target->destination : animated->destinations[index];
 			unsigned long value = 0;
 			boolean have_value = FALSE;
 			long j, k;
 
-			if (!target)
+			if (!target && pass != 2)
 				continue;
 			for (j = 0; j < template_program->constant_count; j++)
 			{
 				struct shader_mcc_halo2_template_constant const *entry = &template_program->constants[j];
 				unsigned long *out;
 
-				if (entry->mcc_constant != (target->destination & 0xF) || entry->mcc_kind != ((target->destination >> 4) & 0xF))
+				if (entry->mcc_constant != (destination & 0xF) || entry->mcc_kind != ((destination >> 4) & 0xF))
 					continue;
-				if (!have_value && pass == 0)
+				if (pass == 2)
+				{
+					/* (a one-channel target takes the curve's value, the
+					alpha the recorder keeps it in, as the Xbox's does) */
+					value = animated->values[index];
+					if (entry->channel < MCC_CHANNEL_ALPHA)
+						value = (value >> 24) * 0x01010101UL;
+				}
+				else if (!have_value && pass == 0)
 				{
 					unsigned long const *color = TAG_BLOCK_HALO2_GET(&data->colors, target->source, unsigned long);
 
@@ -1475,9 +1763,9 @@ static void shaders_mcc_halo2_template_constants(
 					out = entry->second ? &program->PSConstant1[entry->stage] : &program->PSConstant0[entry->stage];
 				*out = (*out & ~masks[entry->channel]) | (value & masks[entry->channel]);
 			}
-			if (!have_value && shaders_halo2_first_sight(0x45000000UL ^ (unsigned long)target->destination ^ ((unsigned long)pass << 16)))
-				shaders_halo2_refused("mcc: %s: constant target %04x (not read)", template_program->template_name,
-					(unsigned int)target->destination);
+			if (!have_value && shaders_halo2_first_sight(0x45000000UL ^ (unsigned long)destination ^ ((unsigned long)pass << 16)))
+				shaders_halo2_refused("mcc: %s: %s target %04x (not read)", template_program->template_name,
+					pass == 2 ? "animated" : "constant", (unsigned int)destination);
 		}
 	}
 }
@@ -3214,11 +3502,13 @@ static boolean shaders_halo2_pass_apply_data(
 	unsigned char part_first_stages[8];
 	struct shader_inputs_halo2 inputs;
 	unsigned long sampled;
+	struct shader_mcc_halo2_animated animated;
 	long change_color = 0;
 	long parts;
 	long index;
 
 	*variant_out = NULL;
+	animated.count = 0;
 	if (!shader || !data ||
 		!(template_definition = tag_get(TEMPLATE_TAG_HALO2, data->template_index)) ||
 		!(tables = tag_block_halo2_element((struct tag_block_halo2 const *)&template_definition->tables_count, 0,
@@ -3457,6 +3747,14 @@ static boolean shaders_halo2_pass_apply_data(
 	{
 		struct shader_animation_pass_halo2 animation;
 
+		memset(&animation, 0, sizeof(animation));
+		/* (ours) on an MCC map the targets are MCC's constants: kept for
+		the template's table (shaders_mcc_halo2_template_constants) */
+		if (halo2_mcc_loaded())
+		{
+			animation.pixel_color = shaders_mcc_halo2_animated_record;
+			animation.pixel_color_context = &animated;
+		}
 		animation.contents = contents;
 		animation.variant = variant;
 		animation.switches = inputs.switches;
@@ -3560,10 +3858,11 @@ static boolean shaders_halo2_pass_apply_data(
 			{
 				if (change_color != 1)
 					shaders_mcc_halo2_template_constants(&shaders_mcc_halo2_change_color_constants, tables, fixed, data, contents, variant,
-						&inputs, &program);
+						&inputs, &animated, &program);
 			}
 			else if (template_program && template_program->build(sources, &program))
-				shaders_mcc_halo2_template_constants(template_program, tables, fixed, data, contents, variant, &inputs, &program);
+				shaders_mcc_halo2_template_constants(template_program, tables, fixed, data, contents, variant, &inputs, &animated,
+					&program);
 			else if (!shaders_mcc_halo2_pixel_program(sources, stage == _render_mode_halo2_transparent ?
 				shaders_mcc_halo2_rule(shader_tag_index) : SHADER_MCC_HALO2_RULE_STAGES, light_colors, &program))
 				return FALSE;
@@ -3775,6 +4074,18 @@ once, for the first shader of each such template, each mode's passes and
 variants: the bindings, the fixed and input pixel color targets, and the
 pass's own program (the Xbox's combiner, with its parts built; an MCC
 map's variants hold no program) */
+/* (debug, ours) an animated pixel color's target, as the dump lists them */
+static void shaders_halo2_dump_animated_color(
+	void *context,
+	unsigned short destination,
+	unsigned char channels,
+	unsigned long value)
+{
+	(void)context;
+	platform_log("halo2 render: dump:    animated color -> %04x ch %02x (now %08lx)", (unsigned int)destination,
+		(unsigned int)channels, value);
+}
+
 static void shaders_halo2_dump_templates(
 	void)
 {
@@ -3914,7 +4225,46 @@ static void shaders_halo2_dump_templates(
 							platform_log("halo2 render: dump:    input %d -> %04x ch %02x", target->source, target->destination,
 								target->channels);
 					}
-					if (!halo2_mcc_loaded())
+					{
+						struct shader_animation_pass_halo2 animation;
+						D3DPIXELSHADERDEF scratch;
+						float constants[16][4];
+						unsigned long changed = 0;
+
+						memset(&animation, 0, sizeof(animation));
+						memset(&scratch, 0, sizeof(scratch));
+						animation.contents = contents;
+						animation.variant = variant;
+						animation.program = &scratch;
+						animation.constants = constants;
+						animation.constants_changed = &changed;
+						animation.pixel_color = shaders_halo2_dump_animated_color;
+						animation.pixel_colors_only = TRUE;
+						shader_animations_halo2_apply(data, 0, stage, pass_index, variant_index, &animation);
+					}
+					if (halo2_mcc_loaded())
+					{
+						/* (an MCC map: our template program for the mode, if
+						there is one, without its constants) */
+						struct shader_mcc_halo2_template_program const *template_program =
+							shaders_mcc_halo2_template_program(tag_index, stage);
+						unsigned char sources[4];
+						D3DPIXELSHADERDEF program;
+
+						memset(&program, 0, sizeof(program));
+						shaders_mcc_halo2_sources(contents, variant, variant_index, stage, sources);
+						if (template_program && template_program->build(sources, &program))
+						{
+							platform_log("halo2 render: dump:    ours: modes %08lx count %08lx final %08lx %08lx",
+								program.PSTextureModes, program.PSCombinerCount, program.PSFinalCombinerInputsABCD,
+								program.PSFinalCombinerInputsEFG);
+							for (t = 0; t < (long)(program.PSCombinerCount & 0xF) && t < 8; t++)
+								platform_log("halo2 render: dump:    stage %ld rgb %08lx>%08lx a %08lx>%08lx c0 %08lx c1 %08lx", t,
+									program.PSRGBInputs[t], program.PSRGBOutputs[t], program.PSAlphaInputs[t], program.PSAlphaOutputs[t],
+									program.PSConstant0[t], program.PSConstant1[t]);
+						}
+					}
+					else
 					{
 						D3DPIXELSHADERDEF program;
 						unsigned char part_first_stages[8];
@@ -4096,6 +4446,26 @@ vertex shaders (render_globals_definition.h: vertex_shader_count at +0x58,
 the block of tag references at +0x5c), in the variant for mode, made the
 program for immediate vertices (no streams: SetVertexData's registers are
 its inputs). The tag index through tag_out; FALSE without one */
+/* (ours) the screen quads' vertex program on an MCC map, where the render
+globals' is MCC's bytecode: the Xbox's screen program (its 4 instructions,
+read off the Xbox map: oPos = v0, oT0 = oT1 = v3, oD0 = v9, the quad's
+immediate attributes), into function (a header word and 4 instructions) */
+long shaders_mcc_halo2_screen_quad_program(
+	void *function_out)
+{
+	DWORD *function = function_out;
+	static unsigned char const inputs[4] = { 0, 3, 3, 9 };
+	static unsigned char const outputs[4] = { 0, 9, 10, 3 };
+	struct shader_mcc_halo2_operand input = { 2, 0, MCC_XYZW }, none = { 0, 0, 0 };
+	long index;
+
+	for (index = 0; index < 4; index++)
+		shaders_mcc_halo2_instruction(function + 1 + 4 * index, 1 /* mov */, 0, input, none, none, inputs[index], 0, 0, 7, 0, 0xF,
+			outputs[index], index == 3);
+	function[0] = (4UL << 16) | 0x2078;
+	return 4;
+}
+
 boolean shaders_halo2_global_vertex_shader_select(
 	long slot,
 	long mode,
