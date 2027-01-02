@@ -12,10 +12,9 @@ input (player_control_input_halo2.c) and a first-person view.
 Kirk's frame (K main_loop_frame.cpp, game_loop.cpp): the input read each
 frame, the game's ticks for the real time gone by at its tick rate
 (half the refresh: 30 a second), the frame drawn and presented, the
-sound's update after it. The view is a stand-in until the camera
-director comes over (the render lane's first_person_halo2_view): the
-unit's eyes (K unit_get_eye_position) looking along the control state's
-facing, at display.field_of_view.
+sound's update after it. The view is the first-person user's
+(first_person_halo2_view, K camera_apply_player_look), the player's own
+body hidden and the arms and weapon drawn, as Kirk's view draws them.
 
 Lab aids, for the tests: HALO_H2_NATIVE_FRAMES ends the run after that
 many frames (0 or unset: until the window closes), HALO_H2_NATIVE_SHOT_FRAME
@@ -38,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/player_control_input_halo2.h"
 #include "game/game_engine_halo2.h"
 #include "units/units_halo2.h"
+#include "units/first_person_halo2.h"
 #include "objects/objects_halo2.h"
 #include "effects/effects_halo2.h"
 #include "sound/sound_halo2.h"
@@ -61,7 +61,6 @@ double config_real(const char *name); /* port: port_config.c */
 catch it up, as K main_loop_frame clamps its elapsed time) */
 #define MAIN_HALO2_SHELL_LONGEST_FRAME 0.25f
 #define MAIN_HALO2_SHELL_LOG_FRAMES 300
-#define MAIN_HALO2_SHELL_RADIANS_PER_DEGREE 0.017453292f
 
 /* ---------- globals */
 
@@ -77,36 +76,22 @@ static struct
 
 /* ---------- private code */
 
-/* the view from local user 0's unit: its eyes, the control state's facing
-(a stand-in for K's director until the render lane's lands) */
+/* the view from local user 0's unit: K camera_apply_player_look through
+the first-person users (first_person_halo2_view: its eyes, its view
+angles, the unit's field of view), the player's own body left out and
+the arms and weapon drawn in its place (render_halo2_first_person_user_set).
+(Ours) the field of view scaled by display.field_of_view, whose 70 is
+the game's own; without a unit (dead, respawning) the last view stays */
 static void main_halo2_shell_player_view(
 	struct rasterizer_halo2_camera *camera)
 {
-	struct players_halo2_globals const *globals = players_halo2_globals();
-	struct player_control_halo2_globals const *control = player_control_halo2_globals();
-	struct player_halo2 const *player;
 	real degrees = (real)config_real("display.field_of_view");
-	real_point3d eye;
-	real yaw, pitch;
+	real field_of_view;
 
-	camera->horizontal_field_of_view = PIN(degrees > 0.0f ? degrees : 70.0f, 50.0f, 120.0f) * MAIN_HALO2_SHELL_RADIANS_PER_DEGREE;
-	if (!globals || !control || globals->players_by_user[0] == NONE)
+	if (!first_person_halo2_view(0, camera->position, camera->forward, camera->up, &field_of_view))
 		return;
-	player = player_halo2_get(globals->players_by_user[0]);
-	if (!player || player->unit_index == NONE || !object_halo2_get(player->unit_index))
-		return;
-	unit_halo2_eye_position(player->unit_index, &eye);
-	yaw = control->entries[0].facing_yaw;
-	pitch = control->entries[0].facing_pitch;
-	camera->position[0] = eye.x;
-	camera->position[1] = eye.y;
-	camera->position[2] = eye.z;
-	camera->forward[0] = (real)(cos(yaw) * cos(pitch));
-	camera->forward[1] = (real)(sin(yaw) * cos(pitch));
-	camera->forward[2] = (real)sin(pitch);
-	camera->up[0] = (real)(-cos(yaw) * sin(pitch));
-	camera->up[1] = (real)(-sin(yaw) * sin(pitch));
-	camera->up[2] = (real)cos(pitch);
+	degrees = degrees > 0.0f ? PIN(degrees, 50.0f, 120.0f) : 70.0f;
+	camera->horizontal_field_of_view = field_of_view * (degrees / 70.0f);
 }
 
 static void main_halo2_shell_log_player(
@@ -171,6 +156,8 @@ boolean main_halo2_shell_run(
 		return TRUE;
 	}
 	render_halo2_camera_default(&main_halo2_shell.camera);
+	first_person_halo2_enable(TRUE);
+	render_halo2_first_person_user_set(0);
 	main_halo2_shell.running = TRUE;
 	main_halo2_shell.scripted = getenv("HALO_H2_ENGINE_INPUT") && *getenv("HALO_H2_ENGINE_INPUT");
 	platform_mouse_capture(TRUE);
@@ -249,6 +236,8 @@ boolean main_halo2_shell_run(
 	main_halo2_shell_log_player("end");
 	platform_log("halo2 shell: %ld frames, %ld ticks", main_halo2_shell.frames, main_halo2_shell.ticks);
 	platform_mouse_capture(FALSE);
+	render_halo2_first_person_user_set(NONE);
+	first_person_halo2_enable(FALSE);
 	render_halo2_map_end();
 	main_halo2_title_leave();
 	return TRUE;
