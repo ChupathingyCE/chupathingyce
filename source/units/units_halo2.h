@@ -272,6 +272,49 @@ struct unit_halo2
 	short actions_offset;
 };
 
+/* K s_unit_actions (unit_request_ticks.h, 0x44 bytes): the unit's actions,
+in its object memory (actions_offset) */
+struct unit_actions_halo2
+{
+	long flags; /* UNIT_ACTIONS_HALO2_EXIT_HURRIED_FLAG */
+	unsigned long active[2]; /* a bit for each request type (_unit_halo2_request_*) */
+	char grenade_state;
+	unsigned char grenade_is_only_shown;
+	char grenade_elapsed_ticks;
+	char grenade_release_ticks;
+	long grenade_projectile_index; /* 0x10 */
+	short grenade_type; /* 0x14 */
+	char smash_direction;
+	unsigned char unknown17;
+	long smash_target_index; /* 0x18 */
+	short smash_ticks;
+	short revival_hold_ticks;
+	real_vector3d leap_target;
+	long melee_name; /* 0x2C */
+	unsigned char suppress_melee_hit_damage;
+	char melee_damage_scale;
+	char melee_elapsed_ticks;
+	char melee_damage_ticks;
+	char melee_next_attack_ticks;
+	char melee_duration_ticks;
+	short pose_mode; /* 0x36, K e_unit_pose (0 none) */
+	short squad_spawn_ticks;
+	short squad_index;
+	short squad_starting_location_index;
+	short flinch_ticks;
+	unsigned char weapon_deployment_attempted;
+	unsigned char pad43;
+};
+
+/* K e_unit_request_type (unit_request_dispatch.h), the seat requests, and
+unit_actions.cpp's k_exit_hurried */
+enum
+{
+	_unit_halo2_request_vehicle_entry = 28,
+	_unit_halo2_request_vehicle_exit = 29,
+	UNIT_ACTIONS_HALO2_EXIT_HURRIED_FLAG = 1,
+};
+
 /* ---------- prototypes/UNITS_HALO2.C */
 
 /* the unit of an object of a unit type, or NULL */
@@ -337,6 +380,25 @@ TRUE if found (the place in result); a player leaving the root object
 ignore_index also needs a clear line from it */
 boolean object_halo2_move_to_clear_spot(long object_index, long ignore_index, real_point3d const *position,
 	real_point3d *result, real minimum_radius, real radius, boolean allow_downward);
+/* the unit's actions (K UNIT_ACTIONS_GET), NULL without them */
+struct unit_actions_halo2 *unit_halo2_actions_get(long unit_index);
+/* (vehicle_seats_halo2.c) K unit_action_vehicle_entry (unit_actions.cpp
+@retail 0xea830) through K unit_request_dispatch (the unit and its parents
+woken): the seat taken, its entry animation played unless skipped; TRUE if
+the seat setup took */
+boolean unit_halo2_request_vehicle_entry(long unit_index, long vehicle_index, short seat_index,
+	boolean skips_entry_animation);
+/* K unit_action_vehicle_exit (@retail 0xeab80) through K
+unit_request_dispatch: the dismount started (its exit animation, the seat
+opened); TRUE if the exit request became active */
+boolean unit_halo2_request_vehicle_exit(long unit_index, boolean hurried);
+/* K unit_action_advance_active_requests (@retail 0xe6830), for the seat
+requests here: TRUE while one still updates */
+boolean unit_halo2_action_advance_active_requests(long unit_index);
+/* K unit_action_on_animation_end (@retail 0xe6b00), the seat entry and the
+exit: the action whose base animation ended finished, and the mode and
+set to follow it (K's string ids, resolved) */
+void unit_halo2_action_on_animation_end(long unit_index, long animation_name, long *mode_name, long *action_name);
 /* (vehicle_seats_halo2.c) K unit_request_by_type(_unit_request_vehicle_exit_immediate)
 over K unit_request_dispatch (@retail 0xe6900): the unit and its parents
 woken, then K unit_action_vehicle_exit_immediate (@retail 0xeaea0), which

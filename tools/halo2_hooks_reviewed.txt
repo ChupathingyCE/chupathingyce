@@ -77,14 +77,17 @@ source/ai/actors.c d2a438dc3fb12325
 source/ai/ai.c c872d7c046f1a5be
 source/ai/ai.c f1dee2d9e1acbff7
 source/ai/ai_actors_halo2.c f1dee2d9e1acbff7
+source/ai/ai_clumps_halo2.c f1dee2d9e1acbff7
 source/ai/ai_communication.c 870f41a0537b8c7e
 source/ai/ai_firing_positions_halo2.c f1dee2d9e1acbff7
 source/ai/ai_halo2.c f1dee2d9e1acbff7
 source/ai/ai_looking_halo2.c f1dee2d9e1acbff7
 source/ai/ai_movement_halo2.c f1dee2d9e1acbff7
 source/ai/ai_path_halo2.c f1dee2d9e1acbff7
+source/ai/ai_props_halo2.c f1dee2d9e1acbff7
 source/ai/ai_scripts_halo2.c f1dee2d9e1acbff7
 source/ai/ai_squads_halo2.c f1dee2d9e1acbff7
+source/ai/ai_vehicle_events_halo2.c f1dee2d9e1acbff7
 source/ai/encounters.c 65a4a0d63a80176f
 source/ai/encounters.c 78fec6c4cd83150b
 source/ai/encounters.c 94760887ec0831c4

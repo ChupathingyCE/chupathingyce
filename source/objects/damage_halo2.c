@@ -26,6 +26,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 
+#include "units/vehicles_halo2.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -688,6 +690,48 @@ void damage_halo2_apply_to_object(
 		}
 		damage_halo2_apply_aftermath(event, effect, &result, current_index);
 		damage = result.damage;
+	}
+}
+
+/* K damage_on_vehicle_exit (damage.cpp @retail 0xdb670): once a living unit
+has left and no biped rides the vehicle any more (K's rider walk, over
+the vehicle's variant children too), the vehicle's deferred death is
+cancelled, its body vitality raised to at least a quarter, and the unit's
+partly damaged regions cleared */
+void damage_halo2_on_vehicle_exit(
+	long unit_index,
+	long vehicle_index)
+{
+	struct object_halo2 *unit = object_halo2_get(unit_index);
+	struct object_halo2 *vehicle = object_halo2_get(vehicle_index);
+	struct unit_halo2_rider_iterator iterator;
+	boolean no_bipeds = TRUE;
+
+	if (!unit || !vehicle || ((unit->vitality_flags >> _object_halo2_body_depleted_bit) & 1))
+		return;
+	unit_halo2_rider_iterator_begin(&iterator, vehicle_index);
+	while (unit_halo2_rider_iterator_next(&iterator))
+	{
+		if (object_halo2_header_get(iterator.child_index)->type == _object_halo2_biped)
+			no_bipeds = FALSE;
+	}
+	if (no_bipeds)
+	{
+		long i, count = unit->region_states.size / DAMAGE_HALO2_REGION_STATE_SIZE;
+		unsigned char *state = (unsigned char *)unit + unit->region_states.offset;
+
+		vehicle = object_halo2_get(vehicle_index);
+		vehicle->vitality_flags &= (unsigned short)~(1U << _damage_halo2_defers_vehicle_death_bit);
+		if (vehicle->body_vitality < DAMAGE_HALO2_VEHICLE_EXIT_MINIMUM_VITALITY)
+			vehicle->body_vitality = DAMAGE_HALO2_VEHICLE_EXIT_MINIMUM_VITALITY;
+		for (i = 0; unit->region_states.offset != NONE && i < count; i++, state += DAMAGE_HALO2_REGION_STATE_SIZE)
+		{
+			if (state[DAMAGE_HALO2_REGION_STATE_LEVEL_OFFSET] > 0)
+			{
+				state[DAMAGE_HALO2_REGION_STATE_LEVEL_OFFSET] = 0;
+				*(short *)(state + DAMAGE_HALO2_REGION_STATE_LEVEL_TICKS_OFFSET) = 0;
+			}
+		}
 	}
 }
 

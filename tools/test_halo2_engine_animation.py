@@ -882,7 +882,9 @@ def test_coagulation_driver_holds_the_wheel(tmp_path):
     stows the rifle, which warthog_d can't ready (K unit_can_ready_weapon
     @0xcd6a0: no warthog_d:rifle idle), takes the default weapon names (K
     unit_action_reset_weapon_animations @0xe8620), and changes the base to
-    the seat label's mode. The rider keeps its physics component out of
+    the seat label's mode, with the seat's entry clip first (K
+    unit_choose_seat_entry_animation @0xc7160) and the parent hold from its
+    end. The rider keeps its physics component out of
     the world (K object_physics_remove_from_world @0xb8840), so its biped
     tick runs (K biped_tick_movement_and_animation @0xdd360): the base
     frame and the fades advance, and its root, the Warthog, gets the update
@@ -908,9 +910,15 @@ def test_coagulation_driver_holds_the_wheel(tmp_path):
     assert all(row["ride"]["seat"] == 0 and row["weapon"] == -1 and row["held"] is None for row in rides)
     assert all((src.string(row["overlays"]["mode"]), src.string(row["overlays"]["class"])) == ("warthog_d", "unarmed")
                for row in rides)
-    # the base clip plays a frame a tick (looping), one clip throughout
-    assert len({row["base"] for row in rides}) == 1
-    assert all(b["frame"] == a["frame"] + 1.0 or b["frame"] < a["frame"] for a, b in zip(rides, rides[1:]))
+    # the base: the seat's entry clip (K unit_action_vehicle_entry @0xea830,
+    # warthog_d:enter), then from its end the seated idle, each a frame a
+    # tick (the idle looping)
+    names = graph_clip_names(src, rides[0]["graph"])
+    bases = [row["base"] for row in rides]
+    switch = next(i for i, base in enumerate(bases) if base != bases[0])
+    assert names[bases[0][1]].endswith(":enter") and set(bases[switch:]) == {bases[switch]}, (names[bases[0][1]], set(bases))
+    assert all(b["frame"] == a["frame"] + 1.0 or b["frame"] < a["frame"] for a, b in zip(rides[switch:], rides[switch + 1:]))
+    assert all(b["frame"] == a["frame"] + 1.0 for a, b in zip(rides[:switch], rides[1:switch]))
     # the ride overlays: warthog_d's acc_front_back, acc_left_right, acc_up_down
     names = graph_clip_names(src, rides[0]["graph"])
     assert [names[i] for _, i in rides[0]["ride"]["overlays"]] == [
@@ -928,21 +936,25 @@ def test_coagulation_driver_holds_the_wheel(tmp_path):
         for i in range(3):
             smoothed = a["ride"]["smoothed"][i] * 0.7 + b["ride"]["local"][i] * 0.3
             assert abs(b["ride"]["smoothed"][i] - smoothed) <= 1e-4 * max(1.0, abs(smoothed)), (b["tick"], i)
-    # the parent hold's fade counts up from the seating to full
+    # the parent hold's fade: none during the entry (K
+    # unit_animation_can_hold_parent @0x111490 refuses a seat entry), then
+    # from the seated idle it counts up to full
     fades = [row["ride"]["fade"] for row in rides]
-    assert fades[0] == (0, 7, 1, 1) and fades[7] == (7, 7, 1, 3), fades[:8]
+    assert len(set(fades[:switch])) == 1, fades[:switch]
+    fades = fades[switch:]
+    assert fades[0] == (0, 7, 1, 1) and fades[7] == (7, 7, 1, 3), (fades[:8], switch)
     assert all(b == ref.blend_advance(a) for a, b in zip(fades, fades[1:]))
     warthog = "objects\\vehicles\\warthog\\warthog"
     held = 0
     for hand in ("right_hand", "left_hand"):
         (node, at, rotation), = render_model_markers(src, rows[0]["render"], hand)
         (target_node, target_at, target_rotation), = render_model_markers(src, warthog, hand + "_wheel_grip_mc")
-        for row in rides[7:]:
+        for row in rides[switch + 7:]:
             placed_hand = ref.multiply(row["matrices"][node], ref.matrix([rotation, at, 1.0]))
             target = ref.multiply(row["ride"]["matrices"][target_node], ref.matrix([target_rotation, target_at, 1.0]))
             assert all(abs(h - w) <= 1e-4 for h, w in zip(placed_hand[1:], target[1:])), (hand, row["tick"])
             held += 1
-    assert held == 2 * len(rides[7:])
+    assert held == 2 * len(rides[switch + 7:])
     # the rider's nodes move with the Warthog once it drives
     assert len({tuple(row["matrices"][0]) for row in rides}) > 50
     check_ride_nodes(src, rides, warthog)

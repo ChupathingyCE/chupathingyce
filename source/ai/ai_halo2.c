@@ -295,7 +295,7 @@ void ai_halo2_map_end(
 }
 
 /* K ai_run_tick (ai_tick.cpp @retail 0x1c83c0), the parts that exist: the
-squads, then the actors. (The players' vehicles, clumps, speech and
+squads, the clumps, then the actors. (The players' vehicles, speech and
 flocks come with their systems; a distributed client's AI comes with the
 network's) */
 void ai_halo2_run_tick(
@@ -321,6 +321,7 @@ void ai_halo2_run_tick(
 		if (globals->vocalization_silence_ticks > 0)
 			globals->vocalization_silence_ticks--;
 		ai_squads_halo2_update_all();
+		ai_clumps_halo2_update_all();
 		ai_actors_halo2_update_all();
 		globals->was_enabled = TRUE;
 	}
@@ -483,6 +484,7 @@ void actor_halo2_release(
 
 	if (!actor)
 		return;
+	ai_movement_halo2_forget_routes(actor_index);
 	if (actor->squad_index != NONE)
 		ai_squads_halo2_remove_actor(actor_index);
 	else
@@ -498,6 +500,11 @@ void actor_halo2_release(
 		}
 		actor->unit_index = NONE;
 	}
+	/* K actor_delete (actor_unit_management.cpp): out of its clump, its
+	references and their tracking records freed, and the shared props no
+	longer name it */
+	if (actor->clump_index != NONE)
+		ai_clumps_halo2_detach_member(actor->clump_index, actor_index);
 	for (prop_ref_index = actor->first_prop_ref_index; prop_ref_index != NONE;)
 	{
 		struct ai_prop_reference_halo2 *reference = ai_prop_reference_halo2_get(prop_ref_index);
@@ -506,10 +513,25 @@ void actor_halo2_release(
 		if (!reference)
 			break;
 		next = reference->next_index;
-		if (reference->prop_index != NONE && ai_prop_halo2_get(reference->prop_index))
-			data_halo2_datum_delete(main_halo2_storage.props, reference->prop_index);
+		ai_props_halo2_on_reference_removed(actor_index, prop_ref_index);
+		if (reference->tracking_index != NONE && ai_props_halo2_tracking_get(reference->tracking_index))
+			data_halo2_datum_delete(main_halo2_storage.trackings, reference->tracking_index);
 		data_halo2_datum_delete(main_halo2_storage.prop_refs, prop_ref_index);
 		prop_ref_index = next;
+	}
+	actor->first_prop_ref_index = NONE;
+	if (main_halo2_storage.props && main_halo2_storage.props->valid)
+	{
+		long prop_index;
+
+		for (prop_index = data_halo2_next_index(main_halo2_storage.props, NONE); prop_index != NONE;
+			prop_index = data_halo2_next_index(main_halo2_storage.props, prop_index))
+		{
+			struct ai_prop_halo2 *prop = ai_prop_halo2_get(prop_index);
+
+			if (prop->actor_index == actor_index)
+				prop->actor_index = NONE;
+		}
 	}
 	data_halo2_datum_delete(main_halo2_storage.actors, actor_index);
 }
@@ -580,6 +602,59 @@ void ai_halo2_log_state(
 		counts->path_routes_incomplete);
 	log_line("halo2 ai: %ld ranged attacks started, %ld hold positions started, %ld combat children ended",
 		counts->ranged_attacks_started, counts->hold_positions_started, counts->combat_children_ended);
+	ai_movement_halo2_count_open_routes();
+	log_line("halo2 ai: %ld incomplete routes, %ld replanned (%ld reached their last step first), %ld failed; replanned "
+		"ways: %ld arrived, %ld new goals, %ld actors gone; before a replan: %ld new goals, %ld actors gone; %ld open",
+		counts->path_routes_incomplete, counts->routes_replanned, counts->routes_end_before_replan, counts->path_failures,
+		counts->routes_replanned_arrived, counts->routes_replanned_new_goal, counts->routes_replanned_actor_gone,
+		counts->routes_pending_new_goal, counts->routes_pending_actor_gone, counts->routes_open);
+	log_line("halo2 ai: %ld cover edge checks, %ld cover edges; cover triggers: %ld pressure, %ld outmatched, %ld unreachable, %ld proximity; "
+		"%ld cover groups, %ld takes of cover, %ld cover searches, %ld cover positions, %ld reached, %ld left, %ld exposed, "
+		"%ld moves refused", counts->cover_edge_checks, counts->cover_edges_found, counts->cover_triggers[0], counts->cover_triggers[1],
+		counts->cover_triggers[2], counts->cover_triggers[3], counts->cover_groups_started, counts->takes_cover_started,
+		counts->cover_searches, counts->cover_positions_claimed, counts->cover_reached, counts->cover_left,
+		counts->cover_exposed, counts->cover_moves_refused);
+	log_line("halo2 ai: %ld trackings, %ld remembered, %ld target searches started, %ld track targets started, "
+		"%ld searches finished", counts->trackings_allocated, counts->props_remembered, counts->target_searches_started,
+		counts->track_targets_started, counts->searches_finished);
+	log_line("halo2 ai: clumps: %ld created, %ld released, %ld regroups, %ld updates, %ld merges, %ld props shared, "
+		"%ld released, %ld references, %ld first sightings; states entered: %ld idle, %ld postcombat, %ld alert, %ld combat",
+		counts->clumps_created, counts->clumps_released, counts->clump_regroups, counts->clump_updates, counts->clump_merges,
+		counts->clump_props_shared, counts->clump_props_released, counts->clump_references_created,
+		counts->clump_enemy_sightings, counts->clump_state_changes[0], counts->clump_state_changes[1],
+		counts->clump_state_changes[2], counts->clump_state_changes[3]);
+	if (main_halo2_storage.clumps && main_halo2_storage.clumps->valid)
+	{
+		long clump_index;
+
+		for (clump_index = data_halo2_next_index(main_halo2_storage.clumps, NONE); clump_index != NONE;
+			clump_index = data_halo2_next_index(main_halo2_storage.clumps, clump_index))
+		{
+			struct ai_clump_halo2 *clump = ai_clump_halo2_get(clump_index);
+			long by_type[PROP_HALO2_TYPE_COUNT] = { 0 };
+			long prop_index, references = 0;
+
+			for (prop_index = clump->first_prop; prop_index != NONE;)
+			{
+				struct ai_prop_halo2 *prop = ai_prop_halo2_get(prop_index);
+				long node_index;
+
+				if (!prop)
+					break;
+				if (prop->type >= 0 && prop->type < PROP_HALO2_TYPE_COUNT)
+					by_type[prop->type]++;
+				for (node_index = prop->first_ref_index; node_index != NONE;
+					node_index = ai_prop_reference_halo2_get(node_index)->next_for_prop)
+					references++;
+				prop_index = prop->next_index;
+			}
+			log_line("halo2 ai: clump %ld team %d members %d state %d active %d props: %ld enemies, %ld allies, "
+				"%ld projectiles, %ld vehicles, %ld enemy bodies, %ld ally bodies; %ld references", clump_index & 0xFFFF,
+				clump->team, clump->member_count, clump->state, clump->active, by_type[_prop_halo2_enemy],
+				by_type[_prop_halo2_ally], by_type[_prop_halo2_projectile], by_type[_prop_halo2_vehicle_without_actor],
+				by_type[_prop_halo2_enemy_body], by_type[_prop_halo2_ally_body], references);
+		}
+	}
 	{
 		char text[256];
 		long length = 0;
