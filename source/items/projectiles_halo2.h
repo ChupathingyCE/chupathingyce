@@ -46,6 +46,8 @@ void projectiles_halo2_statistics(long *shots, long *waiting);
 /* K projectile_get_function_value (@retail 0xfbe70), the projectile's
 named values (object_functions_halo2.c) */
 boolean projectile_halo2_query_function_value(long projectile_index, long name, real *value, boolean *active);
+/* the AI's test of a projectile as a hazard (K clump_score_prop_candidate) */
+boolean projectile_halo2_is_ai_hazard(long projectile_index);
 /* the hits so far on objects and on the level (ours, for the tests) */
 void projectiles_halo2_hit_counts(long *object_hits, long *level_hits);
 /* the impact effects and sounds the shots' hits started, for the tests */

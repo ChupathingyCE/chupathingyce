@@ -1130,6 +1130,19 @@ void projectiles_halo2_impact_counts(
 	*sounds = projectiles_halo2.impact_sounds;
 }
 
+/* K clump_score_prop_candidate (ai_clumps.cpp @retail 0x269e60), its
+projectile case: a hazard to the AI has a hazard radius and is loose or
+has its timer started */
+boolean projectile_halo2_is_ai_hazard(
+	long projectile_index)
+{
+	struct projectile_halo2 const *projectile = projectile_halo2_get(projectile_index);
+	struct projectile_definition_halo2 const *definition = projectile ? projectile_halo2_definition(projectile) : NULL;
+
+	return definition && definition->hazard_radius > 0.0f && (projectile->object.parent_index == NONE ||
+		((projectile->flags >> _projectile_halo2_timer_started_bit) & 1));
+}
+
 /* K projectile_get_function_value (projectiles.cpp @retail 0xfbe70): the
 shot's lifetime, tracer, range, acceleration and attachment by name, on
 above zero (not clamped); FALSE leaves both alone */
