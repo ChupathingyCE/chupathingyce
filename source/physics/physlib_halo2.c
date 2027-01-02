@@ -103,6 +103,8 @@ seen from behind, and how far past it (of the ray) */
 #define PHYSLIB_HALO2_PLACEMENT_DOWNWARD_DIRECTION_COUNT 9
 #define PHYSLIB_HALO2_REACH_RAY_STEPS 8
 #define PHYSLIB_HALO2_REACH_RAY_STEP_PAST 1e-4f
+/* K k_physlib_minimum_acceleration_scale (physlib_world.cpp) */
+#define PHYSLIB_HALO2_MINIMUM_ACCELERATION_SCALE 0.001f
 
 /* ---------- structures */
 
@@ -1888,6 +1890,164 @@ void physlib_halo2_component_rigid_bodies_activate(
 		if (!halo2_physics_body_active(component->bodies[i]))
 			halo2_physics_body_wake(component->bodies[i]);
 	}
+}
+
+/* K physlib_component_find_node_body (physlib_component_node_body.cpp
+@retail 0x183c60): the component body a hit on a node pushes, the highest
+node with a body at or below the node (the first found kept even above
+it); NONE without. (Each of our component bodies keeps one model body:
+the first of a group) */
+static long physlib_halo2_component_find_node_body(
+	struct object_halo2 const *object,
+	struct physlib_halo2_component const *component,
+	long maximum_node_index)
+{
+	struct physics_model_halo2 const *model = physlib_halo2_object_physics_model(object);
+	long i, best_node_index = NONE, best_body_index = NONE;
+
+	if (maximum_node_index == NONE || !model)
+		return NONE;
+	for (i = 0; i < component->body_count; i++)
+	{
+		struct physics_model_rigid_body_halo2 const *rigid_body = TAG_BLOCK_HALO2_GET(&model->rigid_bodies,
+			component->model_bodies[i], struct physics_model_rigid_body_halo2);
+
+		if (rigid_body && rigid_body->node_index != NONE &&
+			(best_node_index == NONE || (rigid_body->node_index <= maximum_node_index && rigid_body->node_index > best_node_index)))
+		{
+			best_node_index = rigid_body->node_index;
+			best_body_index = i;
+		}
+	}
+	return best_body_index;
+}
+
+boolean physlib_halo2_object_apply_impulse(
+	long object_index,
+	long node_index,
+	real_point3d const *point,
+	real_vector3d const *velocity_change,
+	real_vector3d const *spin,
+	long *owner_index,
+	real_vector3d *linear_velocity,
+	real_vector3d *angular_velocity)
+{
+	struct object_halo2 const *object = object_halo2_get(object_index);
+	long root_index, i, count, indices[PHYSLIB_HALO2_COMPONENT_BODY_LIMIT];
+	struct object_halo2 const *root;
+	struct physlib_halo2_component *component;
+	float change[3] = { 0.0f, 0.0f, 0.0f }, torque[3] = { 0.0f, 0.0f, 0.0f };
+	boolean result = FALSE;
+
+	if (!object || object->physics_component_index == NONE || !physlib_halo2.world)
+		return FALSE;
+	root_index = physlib_halo2_object_root(object_index);
+	root = object_halo2_get(root_index);
+	if (!root || !(component = physlib_halo2_component_get(root->physics_component_index)))
+		return FALSE;
+	if (velocity_change)
+	{
+		change[0] = velocity_change->i;
+		change[1] = velocity_change->j;
+		change[2] = velocity_change->k;
+	}
+	if (spin)
+	{
+		torque[0] = spin->i;
+		torque[1] = spin->j;
+		torque[2] = spin->k;
+	}
+	/* an attached object's changes scaled by the root's acceleration scale
+	over its own (none at 0.001 or less) */
+	if (root_index != object_index)
+	{
+		struct object_definition_halo2 const *definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, object->definition_index);
+		struct object_definition_halo2 const *root_definition = tag_get(OBJECT_DEFINITION_HALO2_GROUP_TAG, root->definition_index);
+
+		if (definition && root_definition && definition->acceleration_scale > PHYSLIB_HALO2_MINIMUM_ACCELERATION_SCALE)
+		{
+			real scale = root_definition->acceleration_scale / definition->acceleration_scale;
+
+			for (i = 0; i < 3; i++)
+			{
+				change[i] *= scale;
+				torque[i] *= scale;
+			}
+		}
+	}
+	/* the sleeping component's bodies woken */
+	for (i = 0; i < component->body_count; i++)
+	{
+		if (halo2_physics_body_active(component->bodies[i]))
+			break;
+	}
+	if (i == component->body_count)
+		physlib_halo2_component_rigid_bodies_activate(root->physics_component_index);
+	count = 0;
+	if (node_index != NONE && root_index == object_index)
+	{
+		long index = physlib_halo2_component_find_node_body(root, component, node_index);
+
+		if (index != NONE)
+			indices[count++] = index;
+	}
+	if (!count)
+	{
+		for (i = 0; i < component->body_count; i++)
+			indices[count++] = i;
+	}
+	for (i = 0; i < count; i++)
+	{
+		long index = indices[i];
+		int body = component->bodies[index];
+
+		if (component->motions[index] == HALO2_MOTION_FIXED || component->motions[index] == HALO2_MOTION_KEYFRAMED)
+			continue;
+		/* an off-center push can turn the body too; a rotation lock keeps
+		only the linear push and no spin */
+		if (velocity_change)
+		{
+			float at[3];
+
+			if (point && !(component->flags & PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED))
+			{
+				at[0] = point->x;
+				at[1] = point->y;
+				at[2] = point->z;
+				halo2_physics_body_push(body, change, at);
+			}
+			else
+			{
+				halo2_physics_body_push(body, change, NULL);
+			}
+		}
+		if (spin && !(component->flags & PHYSLIB_HALO2_COMPONENT_ROTATION_LOCKED))
+		{
+			float linear[3], angular[3];
+
+			/* (K's torque add: here the spin joins the angular velocity) */
+			halo2_physics_body_velocity(body, linear, angular);
+			angular[0] += torque[0];
+			angular[1] += torque[1];
+			angular[2] += torque[2];
+			halo2_physics_body_set_velocity(body, linear, angular);
+		}
+		if (index == component->main_body)
+		{
+			float linear[3], angular[3];
+
+			halo2_physics_body_velocity(body, linear, angular);
+			*owner_index = component->object_index;
+			linear_velocity->i = linear[0];
+			linear_velocity->j = linear[1];
+			linear_velocity->k = linear[2];
+			angular_velocity->i = angular[0];
+			angular_velocity->j = angular[1];
+			angular_velocity->k = angular[2];
+			result = TRUE;
+		}
+	}
+	return result;
 }
 
 void physlib_halo2_wake_all(

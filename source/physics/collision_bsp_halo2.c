@@ -899,4 +899,61 @@ boolean collision_halo2_trace_line(
 	return found;
 }
 
+
+/* K bsp3d_get_plane (structure_cluster_portals.cpp @retail 0x14a300) of a
+surface, for K item_get_support_plane (items.cpp): the structure's own
+surface (instance NONE) or an instance's, turned, scaled and moved into the
+world. FALSE without the surface */
+boolean collision_halo2_surface_plane(
+	long instance_index,
+	long surface_index,
+	real_plane3d *plane)
+{
+	unsigned char const *structure = cache_files_halo2_structure_bsp_data();
+	struct collision_bsp_halo2 const *bsp = NULL;
+	struct collision_bsp_surface_halo2 const *surfaces;
+	struct collision_bsp_plane_halo2 const *planes;
+	unsigned char const *instance = NULL;
+	long plane_index;
+
+	if (!structure)
+		return FALSE;
+	if (instance_index == NONE)
+		bsp = xbox_pointer(*(unsigned long const *)(structure + STRUCTURE_HALO2_COLLISION_BSP_OFFSET));
+	else if (!(instance = collision_halo2_instance(structure, instance_index, &bsp)))
+		return FALSE;
+	if (!bsp || surface_index < 0 || surface_index >= bsp->surfaces.count)
+		return FALSE;
+	surfaces = collision_bsp_halo2_array(&bsp->surfaces);
+	planes = collision_bsp_halo2_array(&bsp->planes);
+	if (!surfaces || !planes)
+		return FALSE;
+	plane_index = surfaces[surface_index].plane_index;
+	if ((plane_index & COLLISION_BSP_HALO2_PLANE_INDEX_MASK) >= bsp->planes.count)
+		return FALSE;
+	*plane = planes[plane_index & COLLISION_BSP_HALO2_PLANE_INDEX_MASK].plane;
+	if (plane_index & COLLISION_BSP_HALO2_PLANE_REVERSED_FLAG)
+	{
+		plane->n.i = 0.0f - plane->n.i;
+		plane->n.j = 0.0f - plane->n.j;
+		plane->n.k = 0.0f - plane->n.k;
+		plane->d = 0.0f - plane->d;
+	}
+	if (instance)
+	{
+		real_matrix4x3 const *transform = (real_matrix4x3 const *)instance;
+		real_vector3d normal;
+
+		/* K matrix_transform_vector, then the translation along the normal
+		added to the scaled distance */
+		normal.i = transform->up.i * plane->n.k + transform->left.i * plane->n.j + transform->forward.i * plane->n.i;
+		normal.j = transform->up.j * plane->n.k + transform->left.j * plane->n.j + transform->forward.j * plane->n.i;
+		normal.k = transform->up.k * plane->n.k + transform->left.k * plane->n.j + transform->forward.k * plane->n.i;
+		plane->n = normal;
+		plane->d = transform->position.x * normal.i + transform->position.y * normal.j + transform->position.z * normal.k +
+			transform->scale * plane->d;
+	}
+	return TRUE;
+}
+
 #endif

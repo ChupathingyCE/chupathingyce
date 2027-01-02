@@ -784,11 +784,14 @@ def test_native_impulse(tmp_path):
     text, recording = native_run(tmp_path, maps, "maps_halo2_xbox", "lockout",
                                  {"HALO_H2_ENGINE_SOUND_IMPULSE": "sound\\ui\\flag_fail@90"})
     assert "sound: impulse sound\\ui\\flag_fail at tick 90 (found)" in text, text
-    counts = re.search(r"sound: (\d+) starts, (\d+) failed .*?, peak (\d+) voices, (\d+) bound, impulses (\d+) played (\d+) failed",
-                       text)
+    counts = re.search(r"sound: (\d+) starts, (\d+) failed \(.*?(\d+) unheard.*?\), peak (\d+) voices, (\d+) bound, "
+                       r"impulses (\d+) played (\d+) failed", text)
     assert counts, text
-    starts, failed, peak, bound, played, impulse_failed = map(int, counts.groups())
-    assert starts == 1 and failed == 0 and played == 1 and impulse_failed == 0 and peak == 3, text
+    starts, failed, unheard, peak, bound, played, impulse_failed = map(int, counts.groups())
+    # the weapons placed on Lockout fall onto their spawns and play their
+    # impact sounds (K item_update_motion, items.cpp @retail 0x10b850, and
+    # item_play_impact_effects @retail 0x10c880), too far off to be heard
+    assert starts == 1 and failed == unheard and played == 1 and impulse_failed == 0 and peak == 3, text
     level = levels(recording)
     # (tick 90 is 3 s in; the mixer's latency after it)
     loud = max(level[28:40])

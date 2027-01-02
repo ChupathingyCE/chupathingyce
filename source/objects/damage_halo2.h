@@ -73,6 +73,23 @@ struct damage_halo2_event
 	short material_index;
 	short shot_identifier;
 	unsigned char damage_kind;
+	/* the blast's parts (K s_damage_event): an object kept out of the
+	cover tests, the distance to the target's surface, the direction to
+	its center, the cone's direction (zero: no cone), the falloff and the
+	players' feedback scale */
+	long ignored_object_index;
+	real distance;
+	real_vector3d node_direction;
+	real_vector3d cone_direction;
+	real distance_scale;
+	real feedback_scale;
+};
+
+/* K damage.h e_damage_reporting_type */
+enum
+{
+	_damage_halo2_item_detonation = 4,
+	_damage_halo2_bomb_blast = 0x19,
 };
 
 /* ---------- prototypes/DAMAGE_HALO2.C */
@@ -92,6 +109,10 @@ void damage_halo2_event_initialize(struct damage_halo2_event *event, long defini
 /* K damage_apply_to_object (@retail 0xd7b80) */
 void damage_halo2_apply_to_object(struct damage_halo2_event *event, long object_index, short node_index,
 	short region_index, short material_index);
+/* K damage_apply_in_radius (@retail 0xd6c80): the blast to the objects
+around the event's position; the preferred one hit (a player's unit
+first), NONE if none */
+long damage_halo2_apply_in_radius(struct damage_halo2_event *event, long ignore_object_index);
 /* K damage_on_vehicle_exit (@retail 0xdb670) */
 void damage_halo2_on_vehicle_exit(long unit_index, long vehicle_index);
 /* the hits and deaths so far, and the hit that first emptied a body (0
