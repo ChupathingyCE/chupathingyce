@@ -39,6 +39,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_markers_halo2.h"
 #include "physics/collision_bsp_halo2.h"
 #include "units/units_halo2.h"
+#include "units/unit_animation_halo2.h"
 #include "units/bipeds_halo2.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/definitions/string_ids_halo2.h"
@@ -244,12 +245,10 @@ static boolean ai_looking_halo2_is_player_unit(long object_index)
 	return unit && unit->controlling_player != NONE;
 }
 
-/* (ours until the unit's action blocking, K unit_animation_blocks_new_action
-@retail 0x110ab0) no animation blocks a new action */
+/* K unit_animation_blocks_new_action (@retail 0x110ab0) */
 static boolean ai_looking_halo2_animation_blocks_new_action(long unit_index)
 {
-	(void)unit_index;
-	return FALSE;
+	return unit_animation_halo2_blocks_new_action(unit_index);
 }
 
 /* ---------- private code: the idle directions */

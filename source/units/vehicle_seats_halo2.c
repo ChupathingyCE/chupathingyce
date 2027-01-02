@@ -1169,6 +1169,10 @@ boolean unit_halo2_action_advance_active_requests(
 	if (!unit || !unit_halo2_actions_get(unit_index))
 		return FALSE;
 	biped = object_halo2_header_get(unit_index)->type == _object_halo2_biped;
+	/* the requests in K's type order: the grenade throw (22) first */
+	if (unit_halo2_advance_grenade_request(unit_index))
+		still_updating = TRUE;
+	unit = unit_halo2_get(unit_index);
 	for (type = _unit_halo2_request_vehicle_entry; type <= _unit_halo2_request_vehicle_exit; type++)
 	{
 		if (!vehicle_seats_halo2_action_active(unit_index, type))

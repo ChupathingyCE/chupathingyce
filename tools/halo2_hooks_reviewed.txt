@@ -80,6 +80,7 @@ source/ai/ai_actors_halo2.c f1dee2d9e1acbff7
 source/ai/ai_clumps_halo2.c f1dee2d9e1acbff7
 source/ai/ai_communication.c 870f41a0537b8c7e
 source/ai/ai_firing_positions_halo2.c f1dee2d9e1acbff7
+source/ai/ai_grenades_halo2.c f1dee2d9e1acbff7
 source/ai/ai_halo2.c f1dee2d9e1acbff7
 source/ai/ai_looking_halo2.c f1dee2d9e1acbff7
 source/ai/ai_movement_halo2.c f1dee2d9e1acbff7

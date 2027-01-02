@@ -2676,4 +2676,195 @@ void unit_animation_halo2_trace_close(
 	}
 }
 
+/* K unit_animation_is_changing_seat (unit_object_type.cpp @retail): a
+seat entry, or the base set an eject, exit or board */
+static boolean unit_animation_halo2_is_changing_seat(
+	long unit_index)
+{
+	struct animation_state_halo2 const *state = unit_animation_halo2_state(unit_index);
+	long name;
+
+	if (unit_animation_halo2_is_seat_entry(unit_index))
+		return TRUE;
+	name = state ? string_id_halo2_to_kirk(state->current.set) : NONE;
+	return name == _halo2_animation_eject || name == _halo2_animation_exit || name == _halo2_animation_board;
+}
+
+boolean unit_animation_halo2_has_action(
+	long unit_index,
+	long mode,
+	long set)
+{
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	struct animation_names_halo2 names, found;
+	struct animation_in_graph_halo2 animation_id;
+	long const current = UNIT_ANIMATION_HALO2_ID(_string_id_current);
+
+	if (!state || state->graph_tag_index == NONE)
+		return FALSE;
+	animation_id.index = NONE;
+	animation_state_halo2_animation_lookup(state, &names, &found, mode, current, current, set, 0, &animation_id);
+	return animation_id.index != NONE;
+}
+
+boolean unit_animation_halo2_has_throw_animation(
+	long unit_index)
+{
+	struct animation_state_halo2 *state = unit_index != NONE ? unit_animation_halo2_state(unit_index) : NULL;
+	struct animation_graph_halo2 *graph;
+	long const set = UNIT_ANIMATION_HALO2_ID(_animation_throw_grenade);
+	long mode;
+
+	if (!state || state->graph_tag_index == NONE || !(graph = animation_graph_halo2_get(state->graph_tag_index)))
+		return FALSE;
+	mode = state->current.mode;
+	if (mode == NONE)
+		mode = UNIT_ANIMATION_HALO2_ID(_animation_mode_default);
+	if (animation_graph_halo2_overlay_get(graph, mode, state->current.weapon_class, state->current.weapon_type, set,
+			NULL, NULL, NULL).index != NONE)
+		return TRUE;
+	return unit_animation_halo2_has_action(unit_index, UNIT_ANIMATION_HALO2_ID(_string_id_current), set);
+}
+
+boolean unit_animation_halo2_blocks_new_action(
+	long unit_index)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct unit_animation_control_halo2 *control = unit_animation_halo2_control(unit_index);
+	struct animation_state_halo2 *state = unit_animation_halo2_state(unit_index);
+	boolean result = FALSE, weapons_ready = FALSE, interruptible = FALSE;
+
+	if (!unit || !control || !state)
+		return FALSE;
+	/* only a player can start early, by a weapon timer or the interrupt
+	event */
+	if (unit->controlling_player != NONE)
+	{
+		long primary = unit->primary_weapon_slot == NONE ? NONE : unit->weapon_object_indices[unit->primary_weapon_slot];
+		long offhand = unit->secondary_weapon_slot == NONE ? NONE : unit->weapon_object_indices[unit->secondary_weapon_slot];
+		struct weapon_halo2 *weapon;
+
+		if (primary != NONE && (weapon = weapon_halo2_get(primary)) != NULL)
+			weapons_ready = weapon->state_ticks <= 0;
+		if (offhand != NONE && (weapon = weapon_halo2_get(offhand)) != NULL && weapon->state_ticks > 0)
+			weapons_ready = FALSE;
+		if (state->channels[_animation_state_halo2_channel_base].triggered_events & UNIT_ANIMATION_HALO2_INTERRUPT_EVENT)
+			interruptible = TRUE;
+	}
+	if (unit_animation_halo2_is_changing_seat(unit_index))
+	{
+		result = TRUE;
+	}
+	else
+	{
+		switch (string_id_halo2_to_kirk(state->current.set))
+		{
+		/* (K's list also has _animation_suppress_fall_dialogue, 0xe0000c3,
+		which names no string of its length in the Xbox maps: left out) */
+		case _halo2_animation_exit:
+		case _halo2_animation_gesture_immediate_8:
+		case _halo2_animation_gesture_directed_9:
+		case _halo2_animation_board:
+		case _halo2_animation_gesture_immediate_2:
+		case _halo2_animation_gesture_directed_5:
+		case _halo2_animation_gesture_directed_6:
+		case _halo2_animation_gesture_directed_7:
+		case _halo2_animation_random_idle:
+		case _halo2_animation_hard_flinch:
+		case _halo2_animation_enter_vertical:
+		case _halo2_animation_exit_vertical:
+		case _halo2_animation_plant_weapon:
+		case _halo2_animation_flinch:
+		case _halo2_animation_takeoff:
+		case _halo2_animation_gesture_directed_10:
+		case _halo2_animation_eject:
+		case _halo2_animation_gesture_immediate_11:
+		case _halo2_animation_dive_back:
+		case _halo2_animation_dive_left:
+		case _halo2_animation_dive_forward:
+		case _halo2_animation_dive_right:
+		case _halo2_animation_evade_left:
+		case _halo2_animation_prepare_jump:
+		case _halo2_animation_smash_ahead_or_left:
+		case _halo2_animation_gesture_other:
+		case _halo2_animation_evade_right:
+		case _halo2_animation_smash_right:
+		case _halo2_animation_revival_hold_1:
+		case _halo2_animation_death_grounded:
+		case _halo2_animation_revival_hold_0:
+		case _halo2_animation_surprise_rear:
+		case _halo2_animation_death_airborne:
+		case _halo2_animation_smash_other:
+		case _halo2_animation_surprise_front:
+		case _halo2_animation_revival_end_alternate:
+		case _halo2_animation_revival_release:
+		case _halo2_animation_on_live_biped:
+			result = !interruptible;
+			break;
+		case _halo2_animation_melee:
+		case _halo2_animation_draw:
+		case _halo2_animation_melee_rising:
+		case _halo2_animation_melee_variant_1:
+		case _halo2_animation_lunge_strike:
+		case _halo2_animation_melee_first:
+		case _halo2_animation_melee_second:
+		case _halo2_animation_melee_third:
+		case _halo2_animation_melee_flurry:
+		case _halo2_animation_melee_variant_3:
+		case _halo2_animation_throw_grenade:
+		case _halo2_animation_melee_airborne:
+		case _halo2_animation_melee_variant_2:
+		case _halo2_animation_throw_grenade_alternate:
+		case _halo2_animation_melee_after_first:
+		case _halo2_animation_melee_after_second:
+		case _halo2_animation_airborne_lunge_strike:
+			result = !weapons_ready;
+			break;
+		}
+	}
+	/* an overlay can override even a seat animation */
+	switch (string_id_halo2_to_kirk(control->channels[_unit_animation_halo2_action_channel].set_id))
+	{
+	case _halo2_animation_smash_ahead_or_left:
+	case _halo2_animation_smash_right:
+	case _halo2_animation_smash_other:
+		result = !interruptible;
+		break;
+	case _halo2_animation_melee:
+	case _halo2_animation_melee_rising:
+	case _halo2_animation_melee_variant_1:
+	case _halo2_animation_lunge_strike:
+	case _halo2_animation_melee_first:
+	case _halo2_animation_melee_second:
+	case _halo2_animation_melee_third:
+	case _halo2_animation_melee_flurry:
+	case _halo2_animation_melee_variant_3:
+	case _halo2_animation_throw_grenade:
+	case _halo2_animation_melee_airborne:
+	case _halo2_animation_melee_variant_2:
+	case _halo2_animation_throw_grenade_alternate:
+	case _halo2_animation_melee_after_first:
+	case _halo2_animation_melee_after_second:
+	case _halo2_animation_airborne_lunge_strike:
+		result = !weapons_ready;
+		break;
+	}
+	return result;
+}
+
+boolean unit_animation_halo2_is_playing_name(
+	long unit_index,
+	long name)
+{
+	struct unit_animation_control_halo2 const *control = unit_animation_halo2_control(unit_index);
+	long mode = NONE, set = NONE;
+
+	if (!control)
+		return FALSE;
+	if (control->channels[_unit_animation_halo2_action_channel].set_id == name ||
+		control->channels[_unit_animation_halo2_secondary_action_channel].set_id == name)
+		return TRUE;
+	return unit_animation_halo2_get_current_names(unit_index, &mode, &set) && set == name;
+}
+
 #endif

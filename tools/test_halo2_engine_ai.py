@@ -521,3 +521,43 @@ def test_spacestation_bipeds_have_bodies(tmp_path):
     x, y, _ = map(float, start.groups())
     # the player's start on 01b is 60.49 -9.18; forward for ten seconds
     assert ((x - 60.49) ** 2 + (y + 9.18) ** 2) ** 0.5 > 5.0
+
+
+AI_GRENADES = re.compile(r"halo2 ai: grenades: (\d+) given, (\d+) trigger draws, (\d+) plans \((\d+) friends near, (\d+) no arc, "
+                         r"(\d+) blocked; (\d+) traces, (\d+) friendly-fire blocks\), (\d+) planned, (\d+) requested, "
+                         r"(\d+) released")
+UNIT_GRENADES = re.compile(r"halo2 grenades: (\d+) requests, (\d+) started, (\d+) created, (\d+) thrown, refused (\d+) empty "
+                           r"(\d+) animation; projectiles: \d+ bounces, \d+ fuses, \d+ detonations \((\d+) effects\), (\d+) blasts")
+
+
+def test_spacestation_grenades(tmp_path):
+    """The AI throws grenades (K actor_grenade_preparation.cpp): combat's infantry grenade
+    trigger (@retail 0x1ae680) rolls its chance per tick after the cooldown and plans a throw (K
+    actor_plan_grenade_throw @retail 0x255b10: a throw animation, a target in range, no friend
+    near the point, a clear arc from the head, K ai_projectile_path_is_clear @retail 0x1c9290);
+    the weapon fire's grenade attempt asks the unit for it (K actor_request_grenade_throw), and
+    the unit's release asks the actor for the launch (K actor_get_grenade_launch_velocity
+    @retail 0x1ff360). The floor's squads give no grenade type (K actor_initialize_unit_loadout:
+    no grenades), so the run names frags for them (HALO_H2_ENGINE_AI_GRENADE_TYPE, a test aid);
+    without it nobody has any. The same over two runs."""
+    output, _ = run(tmp_path / "none", SPACESTATION, 300, {"HALO_H2_ENGINE_AI_PLACE": FIGHT}, mcc=True)
+    assert AI_GRENADES.search(output).group(1) == "0"
+    assert UNIT_GRENADES.search(output).group(1) == "0"
+    runs = []
+    for name in "ab":
+        output, lines = run(tmp_path / name, SPACESTATION, 900,
+                            {"HALO_H2_ENGINE_AI_PLACE": FIGHT, "HALO_H2_ENGINE_AI_GRENADE_TYPE": "0"}, mcc=True)
+        runs.append((AI_GRENADES.search(output).groups(), UNIT_GRENADES.search(output).groups(), lines))
+    assert runs[0] == runs[1]
+    ai, unit, lines = runs[0]
+    given, draws, plans, friends, no_arc, blocked, traces, friendly, planned, requested, released = map(int, ai)
+    requests, started, created, thrown, empty, animation, effects, blasts = map(int, unit)
+    # each actor gets its character's count of frags (K: minimum to maximum)
+    assert given > 0
+    assert draws > 0 and plans > 0 and traces > 0 and planned > 0
+    # every plan that doesn't fail on a friend, the arc or the path is saved
+    assert plans >= friends + no_arc + blocked + planned
+    # the units take every request the actors make and throw each
+    assert requested > 0 and requests == started == created == thrown == requested
+    assert released > 0 and released <= thrown
+    assert effects >= thrown and blasts >= thrown

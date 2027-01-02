@@ -199,6 +199,10 @@ void effects_halo2_advance_frame(real seconds);
 /* K effects_delete_all @retail 0x175d70 */
 void effects_halo2_delete_all(void);
 
+/* K effect_new_from_parameters @retail 0x175fa0 with the caller's markers
+in the world (no object); its index or NONE */
+long effects_halo2_new_from_markers(long tag_index, struct effect_owner_halo2 const *owner, real scale_a, real scale_b,
+	struct effect_marker_halo2 const *markers, long marker_count, boolean force);
 /* K effect_start_at_object_position @retail 0x176780: an effect on an
 object at its up and down markers and its model's; its index or NONE */
 long effects_halo2_new_on_object(long tag_index, struct effect_owner_halo2 const *owner, long object_index, real scale_a,

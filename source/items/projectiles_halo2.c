@@ -75,6 +75,7 @@ enum
 	_projectile_halo2_timer_on_any_hit,
 
 	/* K s_projectile_definition's flags */
+	_projectile_definition_halo2_aims_with_gravity_bit = 1,
 	_projectile_definition_halo2_scale_damage_by_distance_bit = 4,
 	_projectile_definition_halo2_flies_at_launch_bit = 5,
 	_projectile_definition_halo2_difficulty_scaled_bit = 10,
@@ -117,6 +118,9 @@ enum
 #define PROJECTILE_HALO2_HALF_PI 1.5707964f
 /* K game_loop.h _simulation_distributed_client */
 #define PROJECTILE_HALO2_SIMULATION_DISTRIBUTED_CLIENT 4
+#define PROJECTILE_HALO2_STOP_SPEED_SQUARED 0.09f       /* K k_stop_speed_squared */
+#define PROJECTILE_HALO2_MINIMUM_SCALED_ARC_TIME 0.001f /* K k_minimum_scaled_arc_time */
+#define PROJECTILE_HALO2_GRAVITY 4.1712594f             /* the physics globals' gravity */
 
 /* ---------- structures */
 
@@ -172,11 +176,17 @@ struct projectile_definition_halo2
 	real maximum_fuse_time;
 	real minimum_speed;
 	real maximum_range;
-	byte unknowne4[0x104 - 0xE4];
+	byte unknowne4[0xF4 - 0xE4];
+	long airburst_effect_index;
+	byte unknownf8[4];
+	long detonation_effect_index;
+	byte unknown100[4];
 	long detonation_area_damage_index;
 	byte unknown108[0x128 - 0x108];
 	byte damage_reporting_type;
-	byte unknown129[0x144 - 0x129];
+	byte unknown129[0x134 - 0x129];
+	real airburst_probe_length; /* zero skips the search for a surface below */
+	byte unknown138[0x144 - 0x138];
 	long material_effect_index;
 	byte unknown148[4];
 	long impact_damage_index;
@@ -199,6 +209,9 @@ struct projectile_definition_halo2
 };
 typedef char projectile_definition_halo2_check[offsetof(struct projectile_definition_halo2, material_responses) == 0x19C ? 1 : -1];
 typedef char projectile_definition_halo2_damage_check[offsetof(struct projectile_definition_halo2, impact_damage_index) == 0x14C ? 1 : -1];
+typedef char projectile_definition_halo2_effect_check[offsetof(struct projectile_definition_halo2, detonation_effect_index) == 0xFC &&
+	offsetof(struct projectile_definition_halo2, airburst_effect_index) == 0xF4 &&
+	offsetof(struct projectile_definition_halo2, airburst_probe_length) == 0x134 ? 1 : -1];
 typedef char projectile_definition_halo2_area_check[offsetof(struct projectile_definition_halo2, detonation_area_damage_index) == 0x104 ? 1 : -1];
 
 static void projectile_halo2_trigger_explosion(long projectile_index);
@@ -242,6 +255,14 @@ static struct
 	long level_hits;
 	long impact_effects;
 	long impact_sounds;
+	/* (ours) the log's grenade counts */
+	long bounces;
+	long timers_started;
+	long detonations;
+	long area_damages;
+	long detonation_effects;
+	long last_detonation_time;
+	real_point3d last_detonation_position;
 } projectiles_halo2;
 
 /* ---------- private code */
@@ -360,6 +381,15 @@ static void projectile_halo2_any_perpendicular(
 		result->j = vector->i;
 		result->k = 0.0f;
 	}
+}
+
+/* K g_physics_globals->gravity (physics_gravity_get) */
+static real projectile_halo2_gravity_constant(
+	void)
+{
+	float const *physics = main_halo2_storage.physics;
+
+	return physics ? physics[0] : PROJECTILE_HALO2_GRAVITY;
 }
 
 static void projectile_halo2_request_end_action(
@@ -499,7 +529,8 @@ static void projectile_halo2_resolve_collision(
 	struct halo2_physics_hit const *hit,
 	long hit_object,
 	short material_type,
-	real_point3d *end_point)
+	real_point3d *end_point,
+	real_vector3d *bounce_velocity)
 {
 	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
 	struct projectile_definition_halo2 const *definition = projectile_halo2_definition(projectile);
@@ -635,6 +666,101 @@ static void projectile_halo2_resolve_collision(
 		material_effects_halo2_select_tags(definition->object.footstep_effects.index, FALSE, &point, NONE, material_index,
 			effect_slot, PROJECTILE_HALO2_MATERIAL_VARIANT, sounds, effects);
 	*end_point = point;
+	/* K: a pass-through goes on through an object, slowed by the
+	response's friction and ignoring it until the next hit; at any other
+	surface it sticks with a fuse, else detonates. (Fog planes come with
+	the water) */
+	if (response_type == _projectile_response_halo2_pass_through)
+	{
+		if (hit_object != NONE)
+		{
+			real scale = 1.0f - response->initial_friction;
+
+			velocity->i *= scale;
+			velocity->j *= scale;
+			velocity->k *= scale;
+			projectile->ignore_object_index = hit_object;
+		}
+		else if (definition->maximum_fuse_time != 0.0f)
+		{
+			projectile->flags |= (1UL << _projectile_halo2_hit_floor_bit) | (1UL << _projectile_halo2_hit_bit) |
+				(1UL << _projectile_halo2_near_rest_bit);
+			response_type = _projectile_response_halo2_attach;
+		}
+		else
+		{
+			response_type = _projectile_response_halo2_detonate;
+		}
+	}
+	/* K: later hits take the minimum damage */
+	if (response_type == _projectile_response_halo2_bounce_with_minimum_damage)
+		projectile->damage_scale = 0.0f;
+	if (response_type == _projectile_response_halo2_bounce || response_type == _projectile_response_halo2_bounce_with_minimum_damage)
+	{
+		projectiles_halo2.bounces++;
+		/* K vector3f_split_by_normal: the tick's starting velocity reflected,
+		each part slowed by its friction, and only the change added, so
+		gravity and guidance don't reflect */
+		real distance = bounce_velocity->i * normal.i + bounce_velocity->j * normal.j + bounce_velocity->k * normal.k;
+		real parallel_scale = 1.0f - response->parallel_friction;
+		real perpendicular_scale = 1.0f - response->perpendicular_friction;
+		real_vector3d perpendicular, parallel, reflected;
+
+		perpendicular.i = distance * normal.i;
+		perpendicular.j = distance * normal.j;
+		perpendicular.k = distance * normal.k;
+		parallel.i = bounce_velocity->i - perpendicular.i;
+		parallel.j = bounce_velocity->j - perpendicular.j;
+		parallel.k = bounce_velocity->k - perpendicular.k;
+		reflected.i = parallel.i * parallel_scale - perpendicular.i * perpendicular_scale;
+		reflected.j = parallel.j * parallel_scale - perpendicular.j * perpendicular_scale;
+		reflected.k = parallel.k * parallel_scale - perpendicular.k * perpendicular_scale;
+		velocity->i = velocity->i + (reflected.i - bounce_velocity->i);
+		velocity->j = velocity->j + (reflected.j - bounce_velocity->j);
+		velocity->k = velocity->k + (reflected.k - bounce_velocity->k);
+		*bounce_velocity = reflected;
+	}
+	else if (response_type != _projectile_response_halo2_pass_through)
+	{
+		velocity->i = velocity->j = velocity->k = 0.0f;
+	}
+	/* K: the outgoing velocity's noise before the stop test */
+	if (response->angular_noise > 0.0f)
+		projectile_halo2_random_vector_in_cone(seed, velocity, 0.0f, response->angular_noise);
+	if (response->velocity_noise != 0.0f)
+	{
+		real_vector3d unit = *velocity;
+		real length = projectile_halo2_normalize(&unit);
+
+		if (length != 0.0f)
+		{
+			real scaled = length + projectile_halo2_random_real(seed, -response->velocity_noise, response->velocity_noise);
+
+			velocity->i = unit.i * scaled;
+			velocity->j = unit.j * scaled;
+			velocity->k = unit.k * scaled;
+		}
+	}
+	{
+		real speed_squared = velocity->i * velocity->i + velocity->j * velocity->j + velocity->k * velocity->k;
+
+		if (response_type != _projectile_response_halo2_attach &&
+			speed_squared < definition->minimum_speed * definition->minimum_speed)
+			projectile_halo2_request_end_action(projectile, _projectile_halo2_go_off);
+		/* K: below 0.3 a second the shot can stop on a floor (platforms
+		come with them: an object hit is never the platform here) */
+		if (speed_squared < PROJECTILE_HALO2_STOP_SPEED_SQUARED)
+		{
+			projectile->flags |= 1UL << _projectile_halo2_near_rest_bit;
+			if (normal.k > PROJECTILE_HALO2_FLOOR_NORMAL && hit_object == NONE)
+			{
+				velocity->i = velocity->j = velocity->k = 0.0f;
+				object_halo2_set_physics_at_rest(projectile_index, TRUE);
+				if (definition->maximum_fuse_time == 0.0f)
+					projectile_halo2_request_end_action(projectile, _projectile_halo2_go_off);
+			}
+		}
+	}
 	if (response->scale_effects_by == PROJECTILE_HALO2_SCALE_EFFECTS_BY_ANGLE)
 		effect_strength = angle * PROJECTILE_HALO2_INVERSE_RIGHT_ANGLE;
 	else if (response->scale_effects_by == PROJECTILE_HALO2_SCALE_EFFECTS_BY_DAMAGE)
@@ -679,7 +805,6 @@ static void projectile_halo2_resolve_collision(
 			}
 		}
 	}
-	velocity->i = velocity->j = velocity->k = 0.0f;
 	switch (response_type)
 	{
 	case _projectile_response_halo2_vanish:
@@ -689,11 +814,12 @@ static void projectile_halo2_resolve_collision(
 	case _projectile_response_halo2_detonate:
 		projectile_halo2_request_end_action(projectile, _projectile_halo2_go_off);
 		break;
-	default:
-		if (definition->minimum_speed > 0.0f || definition->maximum_fuse_time == 0.0f)
-			projectile_halo2_request_end_action(projectile, _projectile_halo2_go_off);
-		else
-			projectile_halo2_request_end_action(projectile, _projectile_halo2_remove);
+	case _projectile_response_halo2_attach:
+		/* (ours until K projectile_attach_at_impact: the shot stays where
+		it hit, attached, which starts its fuse; it doesn't ride an object
+		it hit) */
+		projectile->flags |= 1UL << _projectile_halo2_attached_bit;
+		object_halo2_set_physics_at_rest(projectile_index, TRUE);
 		break;
 	}
 }
@@ -704,14 +830,14 @@ traced path and its hits (up to ten a tick), the move; at the end a shot
 that goes off or is removed is deleted. (Guidance, spin, contrails, the
 flyby sound and the detonation's effects and area damage come with them) */
 static void projectile_halo2_advance_flight(
-	long projectile_index)
+	long projectile_index,
+	real_vector3d *bounce_velocity)
 {
 	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
 	struct projectile_definition_halo2 const *definition = projectile_halo2_definition(projectile);
 	struct main_halo2_game_time const *time = main_halo2_game_time();
 	real remaining = time->seconds_per_tick;
-	float const *physics = main_halo2_storage.physics;
-	real gravity_constant = physics ? physics[0] : 4.1712594f;
+	real gravity_constant = projectile_halo2_gravity_constant();
 	short collision_count = 0;
 	boolean start_timer;
 
@@ -735,6 +861,8 @@ static void projectile_halo2_advance_flight(
 	if (((projectile->flags >> _projectile_halo2_timer_started_bit) & 1) ||
 		((projectile->flags >> _projectile_halo2_attached_bit) & 1) || start_timer)
 	{
+		if (!((projectile->flags >> _projectile_halo2_timer_started_bit) & 1))
+			projectiles_halo2.timers_started++;
 		projectile->flags |= 1UL << _projectile_halo2_timer_started_bit;
 		projectile->lifetime_fraction += projectile->lifetime_step;
 		if (projectile->lifetime_fraction >= 1.0f)
@@ -823,7 +951,7 @@ static void projectile_halo2_advance_flight(
 					projectile->ignore_object_index = NONE;
 					collision_count++;
 					projectile_halo2_resolve_collision(projectile_index, &velocity, &collision, hit_object, material_type,
-						&end_point);
+						&end_point, bounce_velocity);
 					projectile = projectile_halo2_get(projectile_index);
 				}
 			}
@@ -841,7 +969,10 @@ static void projectile_halo2_advance_flight(
 			real dz = end_point.z - projectile->object.position.z;
 
 			projectile->distance_traveled += (real)sqrt(dx * dx + dy * dy + dz * dz);
-			projectile->object.position = end_point;
+			/* K object_set_position_and_axes: the nodes, the clusters and
+			the bodies follow the shot */
+			object_halo2_set_position_and_axes(projectile_index, &end_point, NULL, NULL);
+			projectile = projectile_halo2_get(projectile_index);
 			projectile->object.linear_velocity = velocity;
 			if (velocity.i * velocity.i + velocity.j * velocity.j + velocity.k * velocity.k > PROJECTILE_HALO2_EPSILON)
 				object_halo2_wake(projectile_index);
@@ -861,12 +992,78 @@ static void projectile_halo2_advance_flight(
 	}
 }
 
+/* the detonation's effect in K projectile_trigger_explosion (projectiles.cpp
+@retail 0xfc330): a loose shot not at rest with a probe length that finds
+no surface straight below (K g_projectile_detonation_probe_table) bursts in
+the air; K projectile_spawn_detonation_effect (@retail 0xfcbc0) then
+starts the airburst or the ordinary detonation effect at the shot with its
+forward, down, up and reverse markers, forced. (The probe meets the level
+only until the object traces; the combined blast and the material effects
+of the surface found come with them) */
+static void projectile_halo2_spawn_detonation_effect(
+	long projectile_index,
+	struct projectile_definition_halo2 const *definition)
+{
+	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
+	struct effect_marker_halo2 markers[4];
+	struct effect_owner_halo2 owner;
+	real_point3d position;
+	real_vector3d forward = projectile->object.forward;
+	boolean airburst = TRUE;
+	long effect_index, i;
+
+	object_halo2_world_position(projectile_index, &position);
+	if (definition->airburst_probe_length == 0.0f || projectile->object.parent_index != NONE ||
+		((projectile->object.rigid_body_flags >> _object_halo2_physics_at_rest_bit) & 1))
+	{
+		airburst = FALSE;
+	}
+	else
+	{
+		struct collision_halo2_result collision;
+		real_vector3d vector;
+
+		vector.i = 0.0f;
+		vector.j = 0.0f;
+		vector.k = -definition->airburst_probe_length;
+		memset(&collision, 0, sizeof(collision));
+		if (collision_halo2_trace_line(COLLISION_HALO2_LEVEL_GEOMETRY_SKIP_SHOT_PASS_THROUGH_MASK, &position, &vector,
+				projectile_index, &collision))
+			airburst = FALSE;
+	}
+	effect_index = airburst ? definition->airburst_effect_index : definition->detonation_effect_index;
+	if (effect_index == NONE)
+		return;
+	for (i = 0; i < 4; i++)
+		markers[i].position = position;
+	markers[0].name = string_id_halo2_resolve(_halo2_marker_effect_direction);
+	markers[0].forward = forward;
+	markers[1].name = string_id_halo2_resolve(_halo2_marker_effect_down);
+	markers[1].forward.i = 0.0f;
+	markers[1].forward.j = 0.0f;
+	markers[1].forward.k = -1.0f;
+	markers[2].name = string_id_halo2_resolve(_halo2_marker_effect_up);
+	markers[2].forward.i = 0.0f;
+	markers[2].forward.j = 0.0f;
+	markers[2].forward.k = 1.0f;
+	markers[3].name = string_id_halo2_resolve(_halo2_marker_effect_reverse);
+	markers[3].forward.i = -forward.i;
+	markers[3].forward.j = -forward.j;
+	markers[3].forward.k = -forward.k;
+	owner.object_index = projectile->object.owner_object_index;
+	owner.player_index = projectile->object.credited_player_index;
+	owner.team = projectile->object.owner_team;
+	if (effects_halo2_new_from_markers(effect_index, &owner, 1.0f, 1.0f, markers, 4, TRUE) != NONE)
+		projectiles_halo2.detonation_effects++;
+}
+
 /* K projectile_trigger_explosion (projectiles.cpp @retail 0xfc330), the
-parts that exist: once only; on a machine that runs the game, the
-detonation's area damage at the shot's place along its facing, for its
-owner (K damage_apply_in_radius). (Combined and seat-grenade blasts, the
-direct damage to a parent, the airburst probe, the sound, the effects, the
-contrail, the widgets and the AI's stimulus come with them) */
+parts that exist: once only; the detonation's effect (or the airburst's);
+on a machine that runs the game, the detonation's area damage at the
+shot's place along its facing, for its owner (K damage_apply_in_radius).
+(Combined and seat-grenade blasts, the direct damage to a parent, the
+sound, the surface's material effects, the contrail, the widgets and the
+AI's stimulus come with them) */
 static void projectile_halo2_trigger_explosion(
 	long projectile_index)
 {
@@ -877,6 +1074,10 @@ static void projectile_halo2_trigger_explosion(
 	if (!definition || ((projectile->flags >> _projectile_halo2_detonated_bit) & 1))
 		return;
 	projectile->flags |= 1U << _projectile_halo2_detonated_bit;
+	projectiles_halo2.detonations++;
+	projectiles_halo2.last_detonation_time = main_halo2_game_time() ? main_halo2_game_time()->game_time : 0;
+	object_halo2_world_position(projectile_index, &projectiles_halo2.last_detonation_position);
+	projectile_halo2_spawn_detonation_effect(projectile_index, definition);
 	if (!(game && game->options.simulation_mode == PROJECTILE_HALO2_SIMULATION_DISTRIBUTED_CLIENT) &&
 		definition->detonation_area_damage_index != NONE)
 	{
@@ -895,6 +1096,7 @@ static void projectile_halo2_trigger_explosion(
 		damage.direction = projectile->object.forward;
 		damage.shot_identifier = projectile->shot_id;
 		damage_halo2_apply_in_radius(&damage, NONE);
+		projectiles_halo2.area_damages++;
 	}
 }
 
@@ -1000,9 +1202,14 @@ awake. (Platforms come with them) */
 boolean projectile_halo2_update(
 	long projectile_index)
 {
-	if (!projectile_halo2_get(projectile_index))
+	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
+	real_vector3d bounce_velocity;
+
+	if (!projectile)
 		return FALSE;
-	projectile_halo2_advance_flight(projectile_index);
+	/* K: bounces reflect the tick's starting velocity */
+	bounce_velocity = projectile->object.linear_velocity;
+	projectile_halo2_advance_flight(projectile_index, &bounce_velocity);
 	return TRUE;
 }
 
@@ -1172,8 +1379,13 @@ void projectile_halo2_create_from_barrel(
 				projectile->flags &= ~(1UL << _projectile_halo2_tracer_bit);
 			projectile->weapon_definition_index = weapon->item.object.definition_index;
 			projectiles_halo2.shots++;
+			/* K projectile_run_launch_tick (@retail 0xfa100) */
 			if ((projectile_definition->flags >> _projectile_definition_halo2_flies_at_launch_bit) & 1)
-				projectile_halo2_advance_flight(projectile_index);
+			{
+				real_vector3d bounce_velocity = projectile->object.linear_velocity;
+
+				projectile_halo2_advance_flight(projectile_index, &bounce_velocity);
+			}
 		}
 		weapon = weapon_halo2_get(weapon_index);
 		barrel = &weapon->barrels[barrel_index];
@@ -1194,6 +1406,31 @@ void projectiles_halo2_hit_counts(
 {
 	*object_hits = projectiles_halo2.hits;
 	*level_hits = projectiles_halo2.level_hits;
+}
+
+void projectiles_halo2_grenade_counts(
+	long *bounces,
+	long *timers_started,
+	long *detonations,
+	long *area_damages)
+{
+	*bounces = projectiles_halo2.bounces;
+	*timers_started = projectiles_halo2.timers_started;
+	*detonations = projectiles_halo2.detonations;
+	*area_damages = projectiles_halo2.area_damages;
+}
+
+long projectiles_halo2_detonation_effect_count(void)
+{
+	return projectiles_halo2.detonation_effects;
+}
+
+void projectiles_halo2_last_detonation(
+	long *game_time,
+	real_point3d *position)
+{
+	*game_time = projectiles_halo2.last_detonation_time;
+	*position = projectiles_halo2.last_detonation_position;
 }
 
 void projectiles_halo2_impact_counts(
@@ -1291,6 +1528,255 @@ void projectile_halo2_apply_impulse(
 	projectile->object.angular_velocity.k += axis.k * spin * PROJECTILE_HALO2_HALF_PI;
 	projectile_halo2_update_spin(projectile);
 	object_halo2_set_physics_at_rest(projectile_index, FALSE);
+}
+
+/* K projectile_aim_straight (projectiles.cpp @retail 0xfa580): straight at
+the target, always TRUE; a target closer than 0.0001 points up with no
+distance, and a speed at or below 0.0001 gives no flight time */
+static boolean projectile_halo2_aim_straight(
+	real speed,
+	real_point3d const *origin,
+	real_point3d const *target,
+	real_vector3d *direction,
+	real *distance,
+	real *speed_out,
+	real *time)
+{
+	real_vector3d vector;
+	real length, seconds = 0.0f;
+
+	vector.i = target->x - origin->x;
+	vector.j = target->y - origin->y;
+	vector.k = target->z - origin->z;
+	length = projectile_halo2_normalize(&vector);
+	if (length == 0.0f)
+	{
+		vector.i = 0.0f;
+		vector.j = 0.0f;
+		vector.k = 1.0f;
+	}
+	if (speed > PROJECTILE_HALO2_EPSILON)
+		seconds = length / speed;
+	*direction = vector;
+	if (distance)
+		*distance = length;
+	if (speed_out)
+		*speed_out = speed;
+	if (time)
+		*time = seconds;
+	return TRUE;
+}
+
+/* K vector3f_normalize_get_length: length one and the old length, a
+vector shorter than 0.0001 left alone with zero */
+static real projectile_halo2_normalize_get_length(
+	real_vector3d *vector)
+{
+	real length = (real)sqrt(vector->i * vector->i + vector->j * vector->j + vector->k * vector->k);
+
+	if (fabs(length) < PROJECTILE_HALO2_EPSILON)
+		return 0.0f;
+	vector->i /= length;
+	vector->j /= length;
+	vector->k /= length;
+	return length;
+}
+
+/* K projectile_solve_ballistic_arc (projectiles.cpp @retail 0xfa1a0): the
+launch direction for an arc at the chosen speed (the longer flight for the
+high arc), TRUE if it works; else FALSE with the minimum-speed arc. With
+no gravity, or a target within 0.0001 across and up, straight aim */
+boolean projectile_halo2_solve_ballistic_arc(
+	real speed,
+	real gravity_scale,
+	real_point3d const *origin,
+	real_point3d const *target,
+	real *minimum_speed,
+	real const *time_scale,
+	real const *forced_speed,
+	boolean high_arc,
+	real_vector3d *direction,
+	real *speed_out,
+	real *time_out,
+	real *distance,
+	real *vertical_speed,
+	real *horizontal_speed)
+{
+	real gravity_constant = projectile_halo2_gravity_constant();
+	real_vector3d delta;
+	real horizontal_squared, horizontal;
+	boolean result = TRUE, has_gravity;
+
+	delta.i = target->x - origin->x;
+	delta.j = target->y - origin->y;
+	horizontal_squared = delta.j * delta.j + delta.i * delta.i;
+	horizontal = (real)sqrt(horizontal_squared);
+	delta.k = target->z - origin->z;
+	has_gravity = !(0.0f > gravity_constant * gravity_scale) && gravity_constant * gravity_scale > 0.0f;
+	if (has_gravity && (horizontal > PROJECTILE_HALO2_EPSILON || delta.k > PROJECTILE_HALO2_EPSILON))
+	{
+		/* K: with gravity g, speed v, straight distance d and height h, the
+		flight time t solves (g*g/4) t^4 + (g*h - v*v) t^2 + d*d = 0 */
+		real gravity = gravity_constant * gravity_scale;
+		real gravity_term = gravity * gravity * 0.25f;
+		real distance_squared = delta.k * delta.k + horizontal_squared;
+		real discriminant_base = distance_squared * gravity_term * 4.0f;
+		real negative_root = -(real)sqrt(discriminant_base);
+		real minimum_speed_time = (real)sqrt(negative_root * (-1.0f / (2.0f * gravity_term)));
+		real height_term = gravity * delta.k;
+		real minimum_speed_squared = height_term - negative_root;
+		real minimum_speed_value = 0.0f > minimum_speed_squared ? 0.0f : (real)sqrt(minimum_speed_squared);
+		real chosen_speed, time = 0.0f, horizontal_speed_value, vertical, launch_speed_times_time;
+		real_vector3d velocity;
+		boolean found = FALSE;
+
+		if (minimum_speed)
+			*minimum_speed = minimum_speed_value;
+		if (forced_speed)
+		{
+			chosen_speed = *forced_speed;
+		}
+		else
+		{
+			chosen_speed = speed;
+			if (time_scale && *time_scale > 0.0f)
+			{
+				real scaled_time = *time_scale * minimum_speed_time;
+				real negative_speed_term, scaled_time_speed;
+
+				if (PROJECTILE_HALO2_MINIMUM_SCALED_ARC_TIME > scaled_time)
+					scaled_time = PROJECTILE_HALO2_MINIMUM_SCALED_ARC_TIME;
+				else if (scaled_time > minimum_speed_time)
+					scaled_time = minimum_speed_time;
+				negative_speed_term = -(distance_squared / (scaled_time * scaled_time) + scaled_time * scaled_time * gravity_term);
+				scaled_time_speed = (real)sqrt(height_term - negative_speed_term);
+				if (speed > scaled_time_speed)
+					chosen_speed = scaled_time_speed;
+			}
+		}
+		if (chosen_speed >= minimum_speed_value)
+		{
+			real time_coefficient = height_term - chosen_speed * chosen_speed;
+			real discriminant = time_coefficient * time_coefficient - discriminant_base;
+
+			if (0.0f > time_coefficient && discriminant >= 0.0f)
+			{
+				real time_squared = ((real)sqrt(discriminant) * (high_arc ? 1 : -1) - time_coefficient) / (2.0f * gravity_term);
+
+				if (time_squared > 0.0f)
+				{
+					time = (real)sqrt(time_squared);
+					found = TRUE;
+				}
+			}
+		}
+		if (!found)
+		{
+			result = FALSE;
+			time = minimum_speed_time;
+			chosen_speed = minimum_speed_value;
+		}
+		/* K: the vertical speed gravity takes over half the flight added back */
+		velocity.i = delta.i * (1.0f / time);
+		velocity.j = delta.j * (1.0f / time);
+		velocity.k = delta.k * (1.0f / time);
+		velocity.k += time * gravity * 0.5f;
+		horizontal_speed_value = (real)sqrt(velocity.i * velocity.i + velocity.j * velocity.j);
+		vertical = velocity.k;
+		launch_speed_times_time = time * chosen_speed;
+		if (projectile_halo2_normalize_get_length(&velocity) == 0.0f)
+		{
+			result = FALSE;
+			velocity = delta;
+			if (projectile_halo2_normalize_get_length(&velocity) == 0.0f)
+			{
+				velocity.i = 0.0f;
+				velocity.j = 0.0f;
+				velocity.k = 1.0f;
+			}
+		}
+		*direction = velocity;
+		if (distance)
+			*distance = launch_speed_times_time;
+		if (speed_out)
+			*speed_out = chosen_speed;
+		if (vertical_speed)
+			*vertical_speed = vertical;
+		if (horizontal_speed)
+			*horizontal_speed = horizontal_speed_value;
+		if (time_out)
+			*time_out = time;
+		return result;
+	}
+	return projectile_halo2_aim_straight(speed, origin, target, direction, distance, speed_out, time_out);
+}
+
+boolean projectile_halo2_solve_launch_trajectory(
+	long definition_index,
+	real const *speed_override,
+	real_point3d const *origin,
+	real_point3d const *target,
+	real *minimum_speed,
+	real const *time_scale,
+	real const *forced_speed,
+	boolean high_arc,
+	real_vector3d *direction,
+	real *speed_out,
+	real *time,
+	real *distance,
+	boolean *linear)
+{
+	struct projectile_definition_halo2 const *definition = tag_get(PROJECTILE_DEFINITION_HALO2_GROUP_TAG, definition_index);
+	real speed;
+	boolean result;
+
+	if (!definition)
+		return FALSE;
+	/* (K's difficulty-scaled shots take the difficulty table's speed row,
+	which comes with the difficulty table: 1 until then, as at creation) */
+	speed = speed_override ? *speed_override : definition->launch_speed;
+	if (((definition->flags >> _projectile_definition_halo2_aims_with_gravity_bit) & 1) && definition->gravity_scale > 0.0f)
+	{
+		result = projectile_halo2_solve_ballistic_arc(speed, definition->gravity_scale, origin, target, minimum_speed,
+			time_scale, forced_speed, high_arc, direction, speed_out, time, distance, NULL, NULL);
+		if (linear)
+			*linear = FALSE;
+		return result;
+	}
+	result = projectile_halo2_aim_straight(speed, origin, target, direction, distance, speed_out, time);
+	if (linear)
+		*linear = TRUE;
+	return result;
+}
+
+real projectile_halo2_get_gravity(
+	long definition_index)
+{
+	struct projectile_definition_halo2 const *definition = tag_get(PROJECTILE_DEFINITION_HALO2_GROUP_TAG, definition_index);
+
+	return definition ? 0.0f - definition->gravity_scale * projectile_halo2_gravity_constant() : 0.0f;
+}
+
+void projectile_halo2_perpendicular(
+	real_vector3d const *vector,
+	real_vector3d *perpendicular)
+{
+	projectile_halo2_any_perpendicular(vector, perpendicular);
+	projectile_halo2_normalize_get_length(perpendicular);
+}
+
+boolean projectile_halo2_on_parent_destroyed(
+	long projectile_index)
+{
+	struct projectile_halo2 *projectile = projectile_halo2_get(projectile_index);
+
+	if (!projectile)
+		return FALSE;
+	projectile->arming_fraction = 1.0f;
+	projectile->lifetime_fraction = 1.0f;
+	projectile->flags &= ~(1UL << _projectile_halo2_attached_bit);
+	object_halo2_detach(projectile_index);
+	return TRUE;
 }
 
 #endif

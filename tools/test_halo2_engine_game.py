@@ -714,3 +714,21 @@ def test_territories_capture_and_neutralize(tmp_path):
     team0 = [tick for tick, team in gains if team == 0]
     assert all(b - a == 30 for a, b in zip(team0, team0[1:])) and abs(len(team0) - (neutral[0] - captured[0]) / 30) <= 1, report
     assert any(team == 1 for _, team in gains), report
+
+
+GRENADE_LINES = re.compile(r"halo2 grenades: .*")
+
+
+def test_grenade_throw_the_same_on_both_machines(tmp_path):
+    """The host's player throws a frag at the joiner's (the grenade button for a tick, K
+    player_perform_action_requests: _unit_request_throw_grenade): on both machines the throw, its
+    release (game time, place and launch), its bounces, fuse, detonation and blast are the same, and
+    the peer stays in sync."""
+    throw = "150 enemy 0 0 0 0;1 enemy 0 0 0x4000000 0;249 enemy 0 0 0 0"
+    text, report = play(tmp_path, 400, {}, host_extra={"HALO_H2_ENGINE_INPUT": throw})
+    host_text = (tmp_path / "host" / "run.log").read_text(errors="replace")
+    peer_text = (tmp_path / "peer" / "run.log").read_text(errors="replace")
+    host_lines = GRENADE_LINES.findall(host_text)
+    assert host_lines and host_lines == GRENADE_LINES.findall(peer_text), report
+    assert "1 requests, 1 started, 1 created, 1 thrown" in host_lines[0], report
+    assert "1 detonations (1 effects), 1 blasts" in host_lines[0], report

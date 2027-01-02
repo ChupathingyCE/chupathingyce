@@ -36,6 +36,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/bipeds_halo2.h"
 #include "units/unit_animation_halo2.h"
 #include "physics/physlib_halo2.h"
+#include "ai/ai_halo2.h"
+#include "effects/effects_halo2.h"
+#include "animations/animation_state_halo2.h"
 #include "tag_files/tag_groups.h"
 #include "../../port/common/halo2/definitions/definitions_halo2.h"
 #include "../../port/common/halo2/physics/physics_halo2.h"
@@ -496,13 +499,44 @@ static void unit_halo2_switch_hand_weapon(
 	weapon_halo2_begin_draw(weapon_index, silent, silent);
 }
 
+/* K unit_find_next_grenade_type (unit_object_type.cpp @retail 0xcbec0):
+the next type the unit has, from the given one (type 0 for NONE), back for
+a negative direction, else forward; direction 0 takes the given type first;
+NONE without grenades */
+static short unit_halo2_find_next_grenade_type(
+	long unit_index,
+	short grenade_type,
+	short direction)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	short result = NONE, type;
+
+	if (grenade_type == NONE)
+		grenade_type = 0;
+	type = grenade_type;
+	do
+	{
+		if (unit->grenade_counts[type] > 0)
+		{
+			result = type;
+			if (type != grenade_type || direction == 0)
+				break;
+		}
+		if (direction < 0)
+			type = type == 0 ? UNIT_HALO2_GRENADE_TYPE_COUNT - 1 : type - 1;
+		else
+			type = type == UNIT_HALO2_GRENADE_TYPE_COUNT - 1 ? 0 : type + 1;
+	} while (type != grenade_type);
+	return result;
+}
+
 /* K unit_update_weapon_control (unit_object_type.cpp @retail 0xc58f0), the
 parts that exist: a death's delayed weapon drop; the fire blends counted
 down; for a living unit each
 hand's ready time and the switch to its desired weapon (immediate until
 the unit's actions, which animate it); then each hand's weapon given its
-commands from the input bits and its pull. (The
-raised and lowered weapon, reloads, grenades and the zoom's sounds come
+commands from the input bits and its pull, and the grenade type chosen.
+(The raised and lowered weapon, reloads and the zoom's sounds come
 with the unit's actions and animations; block-fire while an action plays
 with them too) */
 static boolean unit_halo2_update_weapon_control(
@@ -547,6 +581,16 @@ static boolean unit_halo2_update_weapon_control(
 				unit_halo2_switch_hand_weapon(unit_index, hand, FALSE, NONE);
 				unit = unit_halo2_get(unit_index);
 			}
+		}
+		/* (the reload requests come with the reloads) the grenade type
+		chosen, the requested one first */
+		if (unit->next_grenade_index != unit->current_grenade_index && !unit_animation_halo2_blocks_new_action(unit_index))
+		{
+			short grenade_type = unit_halo2_find_next_grenade_type(unit_index, unit->next_grenade_index, 0);
+
+			unit = unit_halo2_get(unit_index);
+			if (grenade_type != NONE)
+				unit->current_grenade_index = (signed char)grenade_type;
 		}
 		unit->current_zoom_level = unit->desired_zoom_level;
 	}
@@ -2051,6 +2095,548 @@ void unit_halo2_aim_origin(
 	for (index = unit_index, root = NULL; index != NONE; index = object_halo2_get(index)->parent_index)
 		root = object_halo2_get(index);
 	*velocity = root ? root->linear_velocity : unit->object.linear_velocity;
+}
+
+/* ---------- grenades (K unit_actions.cpp, unit_object_type.cpp) */
+
+static struct unit_halo2_grenade_statistics unit_halo2_grenade_statistics;
+
+/* K k_grenade_creation_tick, k_grenade_blend_seconds,
+k_interrupted_throw_min_speed and _max_speed (unit_actions.cpp) */
+#define UNIT_HALO2_GRENADE_CREATION_TICK 2
+#define UNIT_HALO2_GRENADE_BLEND_SECONDS 0.1335f
+#define UNIT_HALO2_INTERRUPTED_THROW_MINIMUM_SPEED 0.6f
+#define UNIT_HALO2_INTERRUPTED_THROW_MAXIMUM_SPEED 1.4f
+/* K k_placement_allow_no_cluster_flag (object_placement_data.h): a grenade
+placed in a hand can start outside the clusters */
+#define UNIT_HALO2_PLACEMENT_ALLOW_NO_CLUSTER_FLAG (1UL << 2)
+
+/* K e_unit_request_type: the requests a throw breaks off or makes */
+enum
+{
+	_unit_halo2_request_reload_0 = 0,
+	_unit_halo2_request_weapon_switch = 8,
+	_unit_halo2_request_offhand_reload_0 = 10,
+	_unit_halo2_request_offhand_weapon_switch = 18,
+	_unit_halo2_request_offhand_drop_weapon = 19,
+	_unit_halo2_request_melee_attack = 27,
+};
+
+/* the globals' grenade of a type (K unit_action_grenade_get and
+grenade_type_entry_get): NULL for an empty table */
+static struct unit_action_grenade_halo2 const *unit_halo2_grenade_type(
+	short grenade_type)
+{
+	struct globals_halo2 *globals = globals_halo2_get();
+
+	if (!globals || !globals->grenades.count || grenade_type < 0 || grenade_type >= globals->grenades.count)
+		return NULL;
+	return TAG_BLOCK_HALO2_GET(&globals->grenades, grenade_type, struct unit_action_grenade_halo2);
+}
+
+struct unit_action_grenade_halo2 const *unit_halo2_grenade_definition(
+	short grenade_type)
+{
+	return unit_halo2_grenade_type(grenade_type);
+}
+
+short unit_halo2_grenades_left_of_type(
+	long unit_index,
+	short grenade_type)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+
+	if (!unit || grenade_type == NONE || grenade_type < 0 || grenade_type >= UNIT_HALO2_GRENADE_TYPE_COUNT)
+		return 0;
+	return unit->grenade_counts[grenade_type];
+}
+
+short unit_halo2_give_grenades(
+	long unit_index,
+	short grenade_type,
+	short delta)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+
+	if (!unit || grenade_type < 0 || grenade_type >= UNIT_HALO2_GRENADE_TYPE_COUNT)
+		return 0;
+	unit->grenade_counts[grenade_type] = (signed char)(unit->grenade_counts[grenade_type] + delta);
+	unit->next_grenade_index = (signed char)grenade_type;
+	unit->current_grenade_index = (signed char)grenade_type;
+	return unit->grenade_counts[grenade_type];
+}
+
+/* K weapon_blocks_grenades (weapons.cpp @retail 0x101440): its definition
+or its state (reloading through stowing) stops a throw */
+static boolean unit_halo2_weapon_blocks_grenades(
+	long weapon_index)
+{
+	struct weapon_halo2 const *weapon = weapon_index != NONE ? weapon_halo2_get(weapon_index) : NULL;
+	struct weapon_definition_halo2 const *definition = weapon ? unit_halo2_weapon_definition(weapon_index) : NULL;
+
+	if (!weapon || !definition)
+		return FALSE;
+	if ((definition->flags >> _weapon_definition_halo2_prevents_grenade_throwing_bit) & 1)
+		return TRUE;
+	return weapon->state >= _weapon_halo2_state_reload_0 && weapon->state <= _weapon_halo2_state_stowing;
+}
+
+/* K unit_weapon_is_awaiting_recovery (unit_weapon_queries.cpp @retail
+0xee8a0): overheated and its recovery not begun */
+static boolean unit_halo2_weapon_is_awaiting_recovery(
+	long unit_index,
+	long hand)
+{
+	struct unit_halo2 const *unit = unit_halo2_get(unit_index);
+	long weapon_index = unit ? unit_halo2_hand_weapon(unit, hand) : NONE;
+	struct weapon_halo2 const *weapon = weapon_index != NONE ? weapon_halo2_get(weapon_index) : NULL;
+
+	return weapon && ((weapon->status_flags >> _weapon_halo2_overheated_bit) & 1) &&
+		!((weapon->status_flags >> _weapon_halo2_started_recovery_bit) & 1);
+}
+
+/* K unit_action_face_aim (unit_actions.cpp @retail 0xedff0) and
+unit_action_set_horizontal_facing: an unattached unit stood up and turned
+to its aim's horizontal part */
+static void unit_halo2_action_face_aim(
+	long unit_index)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	real x = unit->aim_direction.i, y = unit->aim_direction.j;
+	real length = (real)sqrt(x * x + y * y);
+
+	if (length < 0.0001f || unit->object.parent_index != NONE)
+		return;
+	unit->object.forward.i = x / length;
+	unit->object.forward.j = y / length;
+	unit->object.forward.k = 0.0f;
+	unit->object.up.i = 0.0f;
+	unit->object.up.j = 0.0f;
+	unit->object.up.k = 1.0f;
+}
+
+/* K unit_action_create_held_grenade (unit_actions.cpp @retail 0xe7730): a
+unit without an actor spends one (the AI's come from its character); the
+grenade is made at the hand's marker (or the first node), along the aim,
+and linked to that node. A failure counts as released. (K's network mark
+of the changed count comes with the entities) */
+static void unit_halo2_action_create_held_grenade(
+	long unit_index)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct unit_actions_halo2 *actions = unit_halo2_actions_get(unit_index);
+
+	if (unit->current_grenade_index != NONE)
+	{
+		struct unit_action_grenade_halo2 const *grenade = unit_halo2_grenade_type(unit->current_grenade_index);
+		boolean has_grenade = TRUE;
+
+		/* a failed placement gives no refund */
+		if (unit->actor_index == NONE && !actions->grenade_is_only_shown)
+		{
+			if (unit->grenade_counts[unit->current_grenade_index] > 0)
+				unit->grenade_counts[unit->current_grenade_index]--;
+			else
+				has_grenade = FALSE;
+		}
+		if (grenade && has_grenade && grenade->projectile_tag_index != NONE)
+		{
+			struct object_marker_halo2 marker;
+			struct object_halo2_placement placement;
+			long projectile_index;
+
+			memset(&marker, 0, sizeof(marker));
+			object_halo2_find_markers(unit_index, string_id_halo2_resolve(_halo2_marker_grenade), &marker, 1);
+			unit = unit_halo2_get(unit_index);
+			object_halo2_placement_set_defaults(&placement, grenade->projectile_tag_index);
+			placement.owner_player_index = unit->controlling_player;
+			placement.owner_object_index = unit_index;
+			placement.owner_team = unit->team;
+			placement.flags |= UNIT_HALO2_PLACEMENT_ALLOW_NO_CLUSTER_FLAG;
+			placement.forward = unit->aim_direction;
+			projectile_halo2_perpendicular(&placement.forward, &placement.up);
+			placement.position = marker.matrix.position;
+			projectile_index = object_halo2_new(&placement);
+			actions = unit_halo2_actions_get(unit_index);
+			if (projectile_index != NONE)
+			{
+				object_halo2_link_to_parent_node(unit_index, projectile_index, marker.node_index);
+				actions = unit_halo2_actions_get(unit_index);
+				actions->grenade_projectile_index = projectile_index;
+				actions->grenade_type = unit_halo2_get(unit_index)->current_grenade_index;
+				actions->grenade_state = _unit_halo2_grenade_in_hand;
+				unit_halo2_grenade_statistics.created++;
+				return;
+			}
+		}
+	}
+	actions->grenade_state = _unit_halo2_grenade_released;
+}
+
+/* K unit_action_release_grenade (unit_actions.cpp @retail 0xe7900): the
+held grenade let go and thrown: an actor's along its planned launch (K
+actor_get_grenade_launch_velocity), a player's from its eyes' offsets at
+the unit's grenade speed (the overrides replace the eyes and aim); an
+early interruption mixes in a toss along the aim; the impulse is the
+change in velocity; a grenade that can't leave the wall is deleted.
+(Boarding seats' grenades, the distributed client's request, the ride's
+velocity, the entity and the camouflage come with their systems) */
+static void unit_halo2_action_release_grenade(
+	long unit_index,
+	boolean interrupted,
+	real_point3d const *origin_override,
+	real_vector3d const *direction_override)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct unit_actions_halo2 *actions = unit_halo2_actions_get(unit_index);
+	struct unit_definition_halo2 const *unit_tag = unit_halo2_definition(unit);
+	long projectile_index = actions->grenade_projectile_index;
+	struct object_halo2 *projectile;
+	real_vector3d velocity;
+	real_point3d eye;
+
+	if (projectile_index == NONE || !(projectile = object_halo2_get(projectile_index)))
+	{
+		actions->grenade_state = _unit_halo2_grenade_released;
+		return;
+	}
+	actions->grenade_projectile_index = NONE;
+	actions->grenade_type = NONE;
+	/* (K keeps deactivation from deleting it while it lets go) */
+	object_halo2_detach(projectile_index);
+	unit = unit_halo2_get(unit_index);
+	actions = unit_halo2_actions_get(unit_index);
+	if (!actions->grenade_is_only_shown)
+	{
+		if (unit->actor_index != NONE)
+		{
+			real_point3d position;
+
+			object_halo2_world_position(projectile_index, &position);
+			ai_halo2_actor_grenade_launch_velocity(unit->actor_index, &position, &velocity);
+		}
+		else
+		{
+			real_point3d origin;
+			real_vector3d direction;
+
+			if (origin_override && direction_override)
+			{
+				origin = *origin_override;
+				direction = *direction_override;
+			}
+			else
+			{
+				unit_halo2_eye_position(unit_index, &origin);
+				direction = unit_halo2_get(unit_index)->aim_direction;
+			}
+			unit = unit_halo2_get(unit_index);
+			/* a player's release point is offset, and keeps its full speed */
+			if (unit->controlling_player != NONE)
+			{
+				struct globals_halo2 *globals = globals_halo2_get();
+				struct unit_player_settings_halo2 const *settings = globals && globals->player_information ?
+					(struct unit_player_settings_halo2 const *)xbox_pointer(globals->player_information) : NULL;
+				real_vector3d left, up;
+				real_point3d position;
+				real length;
+
+				/* K cross3f(up, forward, left) */
+				left.i = 0.0f * direction.k - 1.0f * direction.j;
+				left.j = 1.0f * direction.i - 0.0f * direction.k;
+				left.k = 0.0f * direction.j - 0.0f * direction.i;
+				length = (real)sqrt(left.i * left.i + left.j * left.j + left.k * left.k);
+				if (length < 0.0001f)
+				{
+					left.i = 0.0f;
+					left.j = 0.0f;
+					left.k = 1.0f;
+				}
+				else
+				{
+					left.i /= length;
+					left.j /= length;
+					left.k /= length;
+				}
+				up.i = direction.j * left.k - direction.k * left.j;
+				up.j = direction.k * left.i - direction.i * left.k;
+				up.k = direction.i * left.j - direction.j * left.i;
+				length = (real)sqrt(up.i * up.i + up.j * up.j + up.k * up.k);
+				if (length >= 0.0001f)
+				{
+					up.i /= length;
+					up.j /= length;
+					up.k /= length;
+				}
+				position = origin;
+				if (settings)
+				{
+					position.x += direction.i * settings->grenade_forward_offset;
+					position.y += direction.j * settings->grenade_forward_offset;
+					position.z += direction.k * settings->grenade_forward_offset;
+					position.x += left.i * settings->grenade_left_offset;
+					position.y += left.j * settings->grenade_left_offset;
+					position.z += left.k * settings->grenade_left_offset;
+					position.x += up.i * settings->grenade_up_offset;
+					position.y += up.j * settings->grenade_up_offset;
+					position.z += up.k * settings->grenade_up_offset;
+				}
+				object_halo2_set_position_and_axes(projectile_index, &position, NULL, NULL);
+				interrupted = FALSE;
+			}
+			velocity.i = direction.i * (unit_tag ? unit_tag->unit.grenade_velocity : 0.0f);
+			velocity.j = direction.j * (unit_tag ? unit_tag->unit.grenade_velocity : 0.0f);
+			velocity.k = direction.k * (unit_tag ? unit_tag->unit.grenade_velocity : 0.0f);
+		}
+		unit = unit_halo2_get(unit_index);
+		actions = unit_halo2_actions_get(unit_index);
+		/* an earlier interruption weighs a random-speed toss along the aim more */
+		if (interrupted && actions->grenade_release_ticks > 0)
+		{
+			real ratio = (real)actions->grenade_elapsed_ticks / (real)actions->grenade_release_ticks;
+
+			if (1.0f > ratio)
+			{
+				unsigned int *seed = main_halo2_deterministic_seed();
+				real speed = UNIT_HALO2_INTERRUPTED_THROW_MINIMUM_SPEED + (UNIT_HALO2_INTERRUPTED_THROW_MAXIMUM_SPEED -
+					UNIT_HALO2_INTERRUPTED_THROW_MINIMUM_SPEED) * ((real)main_halo2_random(seed) * (1.0f / 65535.0f));
+				real aim_weight = 1.0f - ratio;
+
+				velocity.i = unit->aim_direction.i * speed * aim_weight + velocity.i * ratio;
+				velocity.j = unit->aim_direction.j * speed * aim_weight + velocity.j * ratio;
+				velocity.k = unit->aim_direction.k * speed * aim_weight + velocity.k * ratio;
+			}
+		}
+		projectile = object_halo2_get(projectile_index);
+		velocity.i -= projectile->linear_velocity.i;
+		velocity.j -= projectile->linear_velocity.j;
+		velocity.k -= projectile->linear_velocity.k;
+		projectile_halo2_apply_impulse(projectile_index, &velocity);
+		unit_halo2_eye_position(unit_index, &eye);
+		if (unit_halo2_move_out_of_wall(projectile_index, &eye, unit_index))
+		{
+			struct main_halo2_game_time const *time = main_halo2_game_time();
+
+			unit_halo2_grenade_statistics.thrown++;
+			unit_halo2_grenade_statistics.last_throw_time = time ? time->game_time : 0;
+			unit_halo2_grenade_statistics.last_throw_object_index = projectile_index;
+			object_halo2_world_position(projectile_index, &unit_halo2_grenade_statistics.last_throw_position);
+			unit_halo2_grenade_statistics.last_throw_velocity = object_halo2_get(projectile_index)->linear_velocity;
+			unit_halo2_actions_get(unit_index)->grenade_state = _unit_halo2_grenade_released;
+			return;
+		}
+	}
+	object_halo2_request_deletion(projectile_index);
+	unit_halo2_actions_get(unit_index)->grenade_state = _unit_halo2_grenade_released;
+}
+
+/* K unit_action_throw_grenade_update (unit_actions.cpp @retail 0xe8380):
+the grenade made on the second tick, let go at the release event's tick,
+and the request over once both throw names are gone */
+static boolean unit_halo2_action_throw_grenade_update(
+	long unit_index)
+{
+	struct unit_actions_halo2 *actions = unit_halo2_actions_get(unit_index);
+	boolean result = TRUE;
+	char count = ++actions->grenade_elapsed_ticks;
+
+	switch (actions->grenade_state)
+	{
+	case _unit_halo2_grenade_waiting:
+		if (count >= UNIT_HALO2_GRENADE_CREATION_TICK)
+			unit_halo2_action_create_held_grenade(unit_index);
+		break;
+	case _unit_halo2_grenade_in_hand:
+		if (count >= actions->grenade_release_ticks)
+			unit_halo2_action_release_grenade(unit_index, FALSE, NULL, NULL);
+		break;
+	case _unit_halo2_grenade_released:
+		if (!unit_animation_halo2_is_playing_name(unit_index, string_id_halo2_resolve(_halo2_animation_throw_grenade)) &&
+			!unit_animation_halo2_is_playing_name(unit_index, string_id_halo2_resolve(_halo2_animation_throw_grenade_alternate)))
+		{
+			actions->grenade_state = _unit_halo2_grenade_idle;
+			result = FALSE;
+		}
+		break;
+	}
+	return result;
+}
+
+/* K unit_action_throw_grenade_interrupted (@retail 0xe8420) */
+static void unit_halo2_action_throw_grenade_interrupted(
+	long unit_index)
+{
+	unit_halo2_action_release_grenade(unit_index, TRUE, NULL, NULL);
+	unit_halo2_actions_get(unit_index)->grenade_state = _unit_halo2_grenade_idle;
+}
+
+/* K unit_action_interrupt (unit_actions.cpp @retail 0xe69c0), for the
+requests a throw breaks off: the throw's own handler runs; the others'
+(reloads, switches, the melee attack) come with those requests. The bit
+is cleared either way */
+static void unit_halo2_action_interrupt(
+	long unit_index,
+	long request_type)
+{
+	struct unit_actions_halo2 *actions;
+
+	if (request_type == _unit_halo2_request_throw_grenade)
+		unit_halo2_action_throw_grenade_interrupted(unit_index);
+	actions = unit_halo2_actions_get(unit_index);
+	actions->active[request_type >> 5] &= ~(1UL << (request_type & 31));
+}
+
+/* K unit_grenade_begin_throw (unit_actions.cpp @retail 0xe7fb0): a
+biped's throw, TRUE only if a timed throw starts. The weapon, the
+animation, the ride and the seat can block it; with none left nothing
+happens (the HUD's warning comes with the HUD); otherwise the other
+actions are broken off, the offhand's weapon dropped, and the throw
+animation played (the alternate for an overheated weapon), its first
+event the release. An immediate throw makes and lets go of the grenade at
+once and returns FALSE. (The first-person state, the zoom's cancel, the
+pickup's load and the network event come with their systems) */
+static boolean unit_halo2_grenade_begin_throw(
+	long unit_index,
+	boolean immediate,
+	boolean is_only_shown,
+	real_point3d const *origin,
+	real_vector3d const *direction)
+{
+	struct unit_halo2 *unit = unit_halo2_get(unit_index);
+	struct unit_actions_halo2 *actions = unit_halo2_actions_get(unit_index);
+	struct unit_action_grenade_halo2 const *grenade = NULL;
+	struct animation_channel_halo2 *channel = NULL;
+	boolean alternate;
+	real event_time;
+
+	if (!unit || !actions)
+		return FALSE;
+	if (unit->current_grenade_index != NONE)
+		grenade = unit_halo2_grenade_type(unit->current_grenade_index);
+	if (object_halo2_header_get(unit_index)->type != _object_halo2_biped ||
+		unit_halo2_weapon_blocks_grenades(unit_halo2_hand_weapon(unit, _unit_halo2_hand_primary)))
+		return FALSE;
+	if ((unit_animation_halo2_blocks_new_action(unit_index) ||
+		((unit_halo2_get(unit_index)->state_flags >> _unit_halo2_ride_blocks_actions_bit) & 1)) && !immediate)
+		return FALSE;
+	unit = unit_halo2_get(unit_index);
+	if (unit->object.parent_index != NONE && unit->parent_seat_index != NONE)
+	{
+		struct unit_halo2 const *parent = unit_halo2_get(unit->object.parent_index);
+		struct unit_definition_halo2 const *definition = parent ? unit_halo2_definition(parent) : NULL;
+		struct unit_seat_definition_halo2 const *seat = definition ?
+			TAG_BLOCK_HALO2_GET(&definition->unit.seats, unit->parent_seat_index, struct unit_seat_definition_halo2) : NULL;
+
+		if (seat && ((seat->flags >> _unit_seat_halo2_is_boarding_seat_bit) & 1))
+		{
+			struct object_marker_halo2 marker;
+
+			/* (ours until the boarding seat's grenade: refused) */
+			if (!seat->grenade_marker_name ||
+				object_halo2_find_markers(unit->object.parent_index, seat->grenade_marker_name, &marker, 1) != 1)
+				return FALSE;
+			return FALSE;
+		}
+	}
+	if (!grenade || unit_halo2_grenades_left_of_type(unit_index, unit_halo2_get(unit_index)->current_grenade_index) <= 0)
+	{
+		unit_halo2_grenade_statistics.refused_empty++;
+		return FALSE;
+	}
+	actions = unit_halo2_actions_get(unit_index);
+	if (!immediate && ((actions->active[_unit_halo2_request_throw_grenade >> 5] >> (_unit_halo2_request_throw_grenade & 31)) & 1))
+		return FALSE;
+	alternate = unit_halo2_weapon_is_awaiting_recovery(unit_index, _unit_halo2_hand_primary);
+	unit_halo2_action_interrupt(unit_index, _unit_halo2_request_throw_grenade);
+	unit_halo2_action_interrupt(unit_index, _unit_halo2_request_weapon_switch);
+	unit_halo2_action_interrupt(unit_index, _unit_halo2_request_offhand_weapon_switch);
+	unit_halo2_action_interrupt(unit_index, _unit_halo2_request_reload_0);
+	unit_halo2_action_interrupt(unit_index, _unit_halo2_request_offhand_reload_0);
+	unit_halo2_action_interrupt(unit_index, _unit_halo2_request_melee_attack);
+	/* K unit_request_by_type(_unit_request_offhand_drop_weapon) */
+	unit_halo2_drop_hand_weapon(unit_index, _unit_halo2_hand_offhand);
+	actions = unit_halo2_actions_get(unit_index);
+	if (immediate)
+	{
+		actions->grenade_state = _unit_halo2_grenade_waiting;
+		actions->grenade_elapsed_ticks = 0;
+		actions->grenade_is_only_shown = FALSE;
+		unit_halo2_action_create_held_grenade(unit_index);
+		unit_halo2_action_release_grenade(unit_index, FALSE, origin, direction);
+		return FALSE;
+	}
+	if (!(alternate && unit_animation_halo2_play_name(unit_index, string_id_halo2_resolve(_halo2_animation_throw_grenade_alternate),
+			UNIT_HALO2_GRENADE_BLEND_SECONDS, &channel, _unit_animation_halo2_action_default)) &&
+		!unit_animation_halo2_play_name(unit_index, string_id_halo2_resolve(_halo2_animation_throw_grenade),
+			UNIT_HALO2_GRENADE_BLEND_SECONDS, &channel, _unit_animation_halo2_action_default))
+	{
+		unit_halo2_grenade_statistics.refused_animation++;
+		return FALSE;
+	}
+	actions = unit_halo2_actions_get(unit_index);
+	actions->grenade_state = _unit_halo2_grenade_waiting;
+	actions->grenade_elapsed_ticks = 0;
+	actions->grenade_release_ticks = 0;
+	actions->grenade_is_only_shown = (unsigned char)is_only_shown;
+	event_time = channel ? animation_channel_halo2_get_event_time(channel) : -1.0f;
+	if (event_time >= 0.0f)
+	{
+		struct main_halo2_game_time const *time = main_halo2_game_time();
+
+		/* K game_time_seconds_to_ticks: rounded */
+		actions->grenade_release_ticks = (char)lrintf(event_time * (time ? (real)time->ticks_per_second : 30.0f));
+	}
+	if (unit_halo2_get(unit_index)->object.parent_index == NONE)
+		unit_halo2_action_face_aim(unit_index);
+	if (grenade->throw_effect_index != NONE)
+		effects_halo2_new_on_object(grenade->throw_effect_index, NULL, unit_index, 0.0f, 0.0f);
+	actions = unit_halo2_actions_get(unit_index);
+	actions->active[_unit_halo2_request_throw_grenade >> 5] |= 1UL << (_unit_halo2_request_throw_grenade & 31);
+	unit_halo2_grenade_statistics.started++;
+	return TRUE;
+}
+
+boolean unit_halo2_request_throw_grenade(
+	long unit_index,
+	boolean immediate,
+	real_point3d const *origin,
+	real_vector3d const *direction)
+{
+	/* K unit_request_dispatch (@retail 0xe6900): the unit and its parents woken */
+	long current;
+
+	for (current = unit_index; current != NONE; current = object_halo2_get(current)->parent_index)
+		object_halo2_wake(current);
+	unit_halo2_grenade_statistics.requests++;
+	return unit_halo2_grenade_begin_throw(unit_index, immediate, FALSE, origin, direction);
+}
+
+boolean unit_halo2_advance_grenade_request(
+	long unit_index)
+{
+	struct unit_actions_halo2 *actions = unit_halo2_actions_get(unit_index);
+
+	if (!actions || !((actions->active[_unit_halo2_request_throw_grenade >> 5] >> (_unit_halo2_request_throw_grenade & 31)) & 1))
+		return FALSE;
+	if (unit_halo2_action_throw_grenade_update(unit_index))
+		return TRUE;
+	actions = unit_halo2_actions_get(unit_index);
+	actions->active[_unit_halo2_request_throw_grenade >> 5] &= ~(1UL << (_unit_halo2_request_throw_grenade & 31));
+	return FALSE;
+}
+
+long unit_halo2_action_get_grenade_state(
+	long unit_index)
+{
+	struct unit_actions_halo2 const *actions = unit_halo2_actions_get(unit_index);
+
+	return actions ? actions->grenade_state : _unit_halo2_grenade_idle;
+}
+
+void unit_halo2_grenade_counts(
+	struct unit_halo2_grenade_statistics *counts)
+{
+	*counts = unit_halo2_grenade_statistics;
 }
 
 #endif

@@ -208,6 +208,20 @@ seats) */
 void unit_animation_halo2_adjust_node_orientations(long unit_index, unsigned long const *node_mask, long node_count,
 	struct animation_orientation_halo2 *orientations);
 
+/* K unit_animation_blocks_new_action (unit_animation_control.cpp @retail
+0x110ab0): a new action must wait for the base set or overlay playing
+(a player can start early by the interrupt event or ready weapons) */
+boolean unit_animation_halo2_blocks_new_action(long unit_index);
+/* K unit_animation_is_playing_name (@retail 0x114040): either action
+overlay's set, or the base set, is the name (the map's id) */
+boolean unit_animation_halo2_is_playing_name(long unit_index, long name);
+/* K unit_animation_has_action (unit_animation_access.cpp @retail 0x10f340):
+the graph has a base clip of the set (the map's id) in the mode with the
+unit's weapon */
+boolean unit_animation_halo2_has_action(long unit_index, long mode, long set);
+/* the test at the head of K actor_plan_grenade_throw (actor_grenade_preparation.cpp
+@retail 0x255b10): a throw overlay for the stored names, or a throw action */
+boolean unit_animation_halo2_has_throw_animation(long unit_index);
 /* (ours) HALO_H2_ENGINE_ANIMATION_TRACE=<file>: a line per biped per tick
 with its base channel (graph, clip, its name, frame, rate), the state's
 mode and set, the slow stride's weight and the position; "end N lines hash

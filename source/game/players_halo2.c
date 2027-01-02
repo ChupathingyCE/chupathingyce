@@ -1375,8 +1375,8 @@ void player_action_halo2_initialize(
 
 /* K player_control_build_action (player_control_action_builder.cpp
 @retail 0x186ab0), the parts that exist: the unit's new weapon choice
-taken, then the action from the control state. (The gamepad's sample, the
-weapon and grenade cycling, zoom, recentering, the lowered weapon and the
+taken and the grenade type kept to one the unit has, then the action from
+the control state. (The gamepad's sample, the weapon and grenade cycling, zoom, recentering, the lowered weapon and the
 interaction search come with their systems; the headless input wrote the
 state) */
 void player_control_halo2_build_action(
@@ -1398,6 +1398,29 @@ void player_control_halo2_build_action(
 			state->weapon_set_identifier = unit->weapon_selection_version;
 			state->main_hand_slot = unit->desired_primary_slot;
 			state->offhand_slot = unit->desired_secondary_slot;
+		}
+		/* the unit's grenade choice when ours ran out, then the first type
+		with grenades from it (the press that cycles comes with the
+		gamepad's sample) */
+		if (unit && !unit_halo2_grenades_left_of_type(state->unit_index, state->next_grenade_index))
+			state->next_grenade_index = unit->next_grenade_index;
+		if (unit && (state->next_grenade_index == NONE ||
+			!unit_halo2_grenades_left_of_type(state->unit_index, state->next_grenade_index)))
+		{
+			short start = state->next_grenade_index == NONE ? 0 : state->next_grenade_index;
+			short type = start, available_type = NONE;
+
+			do
+			{
+				if (unit->grenade_counts[type] > 0)
+				{
+					available_type = type;
+					if (type != start)
+						break;
+				}
+				type = type == UNIT_HALO2_GRENADE_TYPE_COUNT - 1 ? 0 : (short)(type + 1);
+			} while (type != start);
+			state->next_grenade_index = available_type;
 		}
 	}
 	action->facing_yaw = state->facing_yaw;
@@ -1597,6 +1620,21 @@ void players_halo2_update_spawns_and_actions(
 			player->flags |= 1U << _player_halo2_use_consumed_bit;
 			current.flags &= ~((1U << _player_halo2_interaction_use_held_bit) | (1U << _player_halo2_interaction_use_pressed_bit));
 		}
+		/* K player_perform_action_requests, the grenade: a main weapon that
+		blocks grenade input clears the button, else the button asks the
+		unit for a throw (K unit_request_dispatch, _unit_request_throw_grenade).
+		(The boarding seat's grenade press comes with the boarding) */
+		unit = unit_halo2_get(player->unit_index);
+		if (unit->primary_weapon_slot != NONE && unit->weapon_object_indices[unit->primary_weapon_slot] != NONE)
+		{
+			struct weapon_definition_halo2 const *definition = tag_get(WEAPON_DEFINITION_HALO2_GROUP_TAG,
+				object_halo2_get(unit->weapon_object_indices[unit->primary_weapon_slot])->definition_index);
+
+			if (definition && ((definition->flags >> _weapon_definition_halo2_blocks_grenade_input_bit) & 1))
+				current.buttons &= ~(1UL << _player_halo2_input_throw_grenade_bit);
+		}
+		if ((current.buttons >> _player_halo2_input_throw_grenade_bit) & 1)
+			unit_halo2_request_throw_grenade(player->unit_index, FALSE, NULL, NULL);
 		/* K player_perform_action_requests, the weapon that can't be put away:
 		with one hand's slot empty and a main weapon that can't be stowed (a
 		ball, a flag, a bomb), primary fire held or a grenade drops it (K

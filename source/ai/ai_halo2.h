@@ -223,6 +223,7 @@ enum
 	_behavior_halo2_hold_position = 0x5,
 	_behavior_halo2_combat = 0xE,
 	_behavior_halo2_ranged_attack = 0xF,
+	_behavior_halo2_infantry_grenade = 0x13,
 	_behavior_halo2_target_search = 0x22,
 	_behavior_halo2_track_target = 0x24,
 	_behavior_halo2_after_search = 0x27,
@@ -1395,6 +1396,18 @@ struct ai_halo2_statistics
 	long clump_enemy_sightings; /* K clump_record_enemy_sighting's first sightings */
 	long clump_state_changes[4]; /* entries into idle, postcombat, alert and combat */
 	long tracking_selections; /* K actor_select_tracked_props */
+	/* the grenades (ai_grenades_halo2.c) */
+	long grenades_given; /* K actor_initialize_unit_loadout's grenades */
+	long grenade_trigger_rolls; /* K actor_behavior_infantry_grenade_trigger's draws */
+	long grenade_plans; /* K actor_plan_grenade_throw */
+	long grenade_friends_near;
+	long grenade_trajectories_failed;
+	long grenade_paths_blocked;
+	long grenade_path_traces;
+	long grenade_friendly_fire_blocks;
+	long grenade_throws_planned; /* K actor_prepare_grenade_throw's saves */
+	long grenade_throws_requested; /* accepted by the unit */
+	long grenade_releases; /* K actor_get_grenade_launch_velocity */
 };
 
 /* ---------- prototypes/AI_HALO2.C */
@@ -1691,6 +1704,27 @@ struct ai_path_halo2_link_exclusions
 
 /* (ours) the search state, in a scratch buffer as Kirk's */
 struct ai_path_halo2_search;
+
+/* ---------- prototypes/AI_GRENADES_HALO2.C */
+
+struct character_grenade_halo2;
+
+/* K actor_get_grenade_launch_velocity (actor_targeting.cpp @retail
+0x1ff360): the unit's release asks for the launch; the target object, or
+NONE */
+long ai_halo2_actor_grenade_launch_velocity(long actor_index, real_point3d const *release_origin, real_vector3d *velocity);
+/* the grenade attempt at the head of K actor_update_weapon_fire
+(actor_firing_update.cpp): while the attempt's second lasts, the throw
+planned again and asked of the unit; TRUE when the unit took it (the
+weapon doesn't fire this tick) */
+boolean ai_halo2_actor_update_grenade_attempt(long actor_index);
+/* K actor_behavior_infantry_grenade_trigger (actor_behavior_rally.cpp
+@retail 0x1ae680): combat's _behavior_infantry_grenade child, which only
+plans; it never starts */
+short ai_halo2_actor_infantry_grenade_trigger(long actor_index);
+/* K character_grenade_settings_get (character_tag_accessors.cpp @retail
+0x1e53e0) */
+struct character_grenade_halo2 *ai_halo2_character_grenade_settings(long character_index, short grenade_type);
 
 /* ---------- prototypes/AI_PATH_HALO2.C */
 

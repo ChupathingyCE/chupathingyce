@@ -624,6 +624,11 @@ void ai_halo2_log_state(
 		counts->clump_props_shared, counts->clump_props_released, counts->clump_references_created,
 		counts->clump_enemy_sightings, counts->clump_state_changes[0], counts->clump_state_changes[1],
 		counts->clump_state_changes[2], counts->clump_state_changes[3], counts->tracking_selections);
+	log_line("halo2 ai: grenades: %ld given, %ld trigger draws, %ld plans (%ld friends near, %ld no arc, %ld blocked; %ld traces, "
+		"%ld friendly-fire blocks), %ld planned, %ld requested, %ld released", counts->grenades_given, counts->grenade_trigger_rolls,
+		counts->grenade_plans, counts->grenade_friends_near, counts->grenade_trajectories_failed, counts->grenade_paths_blocked,
+		counts->grenade_path_traces, counts->grenade_friendly_fire_blocks, counts->grenade_throws_planned,
+		counts->grenade_throws_requested, counts->grenade_releases);
 	if (main_halo2_storage.clumps && main_halo2_storage.clumps->valid)
 	{
 		long clump_index;
