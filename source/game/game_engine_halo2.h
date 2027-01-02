@@ -265,6 +265,11 @@ struct game_engine_halo2_globals *game_engine_halo2_globals(void);
 boolean game_engine_halo2_is_active(void);
 /* K game_engine_is_round_active (@retail 0x15b2f0) */
 boolean game_engine_halo2_is_round_active(void);
+/* K game_engine_carrier_can_use_vehicles (game_engine_shared_rules.cpp
+@retail 0x159d80): the rules waive a carried objective's seat limits.
+Only capture the flag, assault and oddball bar the carrier, by their
+rules; those engines and their rules aren't here, so it is TRUE */
+boolean game_engine_halo2_carrier_can_use_vehicles(void);
 /* K game_engine_is_team_game (@retail 0x15eaf0) */
 boolean game_engine_halo2_is_team_game(void);
 /* K game_engine_is_opposing_team (game_allegiances.cpp): the game type's
@@ -333,6 +338,10 @@ void game_engine_halo2_on_objective_dropped(long object_index, long unit_index);
 boolean game_engine_halo2_can_pick_up_objective(long player_index, long object_index);
 struct spawn_influence_halo2_list;
 void game_engine_halo2_add_spawn_influences(long player_index, struct spawn_influence_halo2_list *list);
+
+/* (ours, a lab aid for the headless input) King of the Hill's hill
+center, FALSE without a valid hill (game_engine_king_halo2.c) */
+boolean game_engine_halo2_king_hill_center(real_point3d *center);
 
 /* K game_finish_countdown_start (game_loop.cpp @retail 0x1389c0),
 game_finish_countdown_done (@retail 0x138a10) and

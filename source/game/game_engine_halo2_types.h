@@ -71,6 +71,9 @@ struct game_engine_halo2_type
 	void (*on_objective_picked_up)(long object_index, long unit_index);
 	void (*on_objective_dropped)(long object_index, long unit_index);
 	void (*add_spawn_influences)(long player_index, struct spawn_influence_halo2_list *list);
+	/* NULL: nothing (K c_game_engine::prepare_round); called by
+	game_engine_prepare_round and, for King of the Hill, at the round's start */
+	void (*prepare_round)(void);
 	/* (ours, for the log) the game type's own state in a line, "" for none;
 	the log writes it whenever it changes */
 	void (*describe_state)(char *line, long size);
@@ -126,6 +129,9 @@ boolean game_engine_halo2_juggernaut_is(short player_slot);
 /* K c_ball_possession_engine (game_engine_defaults.cpp, team_ball_scoring.cpp):
 game_engine_oddball_halo2.c */
 extern struct game_engine_halo2_type const game_engine_halo2_oddball;
+/* K c_hill_game_engine (hill_game_engine.cpp, hill_and_territories.cpp):
+game_engine_king_halo2.c */
+extern struct game_engine_halo2_type const game_engine_halo2_king;
 
 #endif
 

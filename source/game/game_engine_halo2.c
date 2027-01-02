@@ -281,6 +281,7 @@ static struct game_engine_halo2_type const game_engine_halo2_slayer =
 	NULL,
 	NULL,
 	NULL,
+	NULL,
 };
 
 /* K globals.cpp g_game_engine_table: CTF (1) and Assault (9) share an
@@ -293,7 +294,7 @@ static struct game_engine_halo2_type const *const game_engine_halo2_table[GAME_E
 	NULL,
 	&game_engine_halo2_slayer,
 	&game_engine_halo2_oddball,
-	NULL,
+	&game_engine_halo2_king,
 	NULL,
 	NULL,
 	&game_engine_halo2_juggernaut,
@@ -1469,12 +1470,13 @@ static void game_engine_halo2_prepare_round(
 		globals->flags |= GAME_ENGINE_HALO2_SCORES_CHANGED;
 	}
 	game_engine_halo2_reset_player_life_timers();
-	/* (K c_game_engine::prepare_round: true, nothing changed) */
+	if (game_engine_halo2_get()->prepare_round)
+		game_engine_halo2_get()->prepare_round();
 }
 
-/* K game_engine_on_round_state_changed (@retail 0x15cba0). (King of the
-Hill's round comes with King of the Hill; the map's cleanup on waiting
-with the cleanup) */
+/* K game_engine_on_round_state_changed (@retail 0x15cba0): King of the
+Hill prepares its round again at the start. (The map's cleanup on waiting
+comes with the cleanup) */
 static void game_engine_halo2_on_round_state_changed(
 	long round_state)
 {
@@ -1482,6 +1484,11 @@ static void game_engine_halo2_on_round_state_changed(
 	{
 		game_engine_halo2_match->round_start_time = game_engine_halo2_game_time();
 		game_engine_halo2_reset_player_life_timers();
+		if (game_engine_halo2_get() && game_engine_halo2_get()->type == GAME_ENGINE_HALO2_TYPE_KING_OF_THE_HILL &&
+			game_engine_halo2_get()->prepare_round)
+		{
+			game_engine_halo2_get()->prepare_round();
+		}
 	}
 }
 
@@ -2004,6 +2011,15 @@ boolean game_engine_halo2_is_round_active(
 
 	return game_engine_halo2_get() && globals->round_state == _game_engine_halo2_round_active &&
 		(game_engine_halo2_distributed_client() || globals->requested_round_state == _game_engine_halo2_round_active);
+}
+
+boolean game_engine_halo2_carrier_can_use_vehicles(
+	void)
+{
+	/* (K game_engine_carrier_barred_from_vehicles: _match_engine_capture_the_flag
+	1 and _assault 9 read flag_and_bomb_rules, _oddball 3 its own rules;
+	every other engine bars nothing) */
+	return TRUE;
 }
 
 boolean game_engine_halo2_is_team_game(

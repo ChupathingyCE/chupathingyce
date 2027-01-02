@@ -149,7 +149,7 @@ struct players_halo2_input_line
 	unsigned long buttons;
 	real fire;
 	unsigned long flags;             /* the interaction flags (use held ...) */
-	short aim_at;                    /* (a lab aid) "enemy", "other" or "item" for the yaw and pitch: 1, 2, 3 */
+	short aim_at;                    /* (a lab aid) "enemy", "other", "item" or "hill" for the yaw and pitch: 1 to 4 */
 };
 
 /* ---------- globals */
@@ -852,9 +852,9 @@ static boolean players_halo2_input_parse_line(
 		line->aim_at = *p == 'e' ? 1 : 2;
 		p += 5;
 	}
-	else if (!strncmp(p, "item", 4))
+	else if (!strncmp(p, "item", 4) || !strncmp(p, "hill", 4))
 	{
-		line->aim_at = 3;
+		line->aim_at = *p == 'i' ? 3 : 4;
 		p += 4;
 	}
 	else
@@ -1689,6 +1689,23 @@ static void players_halo2_input_aim_at_objective(
 	}
 }
 
+/* (ours, a lab aid for the headless input's "hill") local player 0's
+yaw toward King of the Hill's hill, level; kept without one */
+static void players_halo2_input_aim_at_hill(
+	real *yaw,
+	real *pitch)
+{
+	struct players_halo2_globals *globals = players_halo2_globals();
+	struct player_halo2 const *player = player_halo2_get(globals->players_by_user[0]);
+	real_point3d center, eye;
+
+	if (!player || player->unit_index == NONE || !game_engine_halo2_king_hill_center(&center))
+		return;
+	unit_halo2_eye_position(player->unit_index, &eye);
+	*yaw = (real)atan2(center.y - eye.y, center.x - eye.x);
+	*pitch = 0.0f;
+}
+
 /* the headless tick's players: local player 0's control state from the
 input's line (as K player_control_read_gamepad would fill it), the action
 built for each local player (K player_control_build_action), and the
@@ -1712,6 +1729,8 @@ void players_halo2_input_update(
 			state->facing_pitch = line->pitch;
 			if (line->aim_at == 3)
 				players_halo2_input_aim_at_objective(&state->facing_yaw, &state->facing_pitch);
+			else if (line->aim_at == 4)
+				players_halo2_input_aim_at_hill(&state->facing_yaw, &state->facing_pitch);
 			else if (line->aim_at)
 				players_halo2_input_aim_at(line->aim_at == 1, &state->facing_yaw, &state->facing_pitch);
 			state->movement_i = line->forward;
