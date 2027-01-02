@@ -47,6 +47,19 @@ enum
 	UNIT_ANIMATION_HALO2_FADE_COUNT = 5,
 	/* K k_stance_preload_requests */
 	UNIT_ANIMATION_HALO2_STANCE_PRELOAD_REQUESTS = 4,
+	/* K s_unit_animation_control flags: a hit's blend plays (playing_impulse),
+	the death's hit came from behind (_unit_hit_from_behind_bit) */
+	UNIT_ANIMATION_HALO2_PLAYING_IMPULSE_FLAG = 0x1,
+	UNIT_ANIMATION_HALO2_HIT_FROM_BEHIND_FLAG = 0x8,
+	/* K's reactions to a hit (damage_report.h), in order; 4 is never chosen */
+	_unit_animation_halo2_reaction_none = 0,
+	_unit_animation_halo2_reaction_soft = 1,
+	_unit_animation_halo2_reaction_hard = 2,
+	_unit_animation_halo2_death_grounded = 3,
+	_unit_animation_halo2_death_airborne = 5,
+	_unit_animation_halo2_death_strong = 6,
+	_unit_animation_halo2_death_over_threshold = 7,
+	UNIT_ANIMATION_HALO2_REACTION_COUNT = 8,
 	/* K s_unit_animation_control flags: a hit reaction plays on the flinch channel */
 	UNIT_ANIMATION_HALO2_IS_PLAYING_HIT_REACTION_FLAG = 0x80,
 	/* K's overlay channels, in order */
@@ -153,6 +166,21 @@ as the base set; blend in seconds. TRUE if the overlay starts, the base
 already has that set or the base change works; output gets the channel */
 boolean unit_animation_halo2_play_name(long unit_index, long name, real blend, struct animation_channel_halo2 **output,
 	long overlay_weapon_choice);
+
+/* K unit_animation_play_hit_reaction (@retail 0x10ff40): the flinch or
+death for a hit (type _unit_animation_halo2_reaction_*) from the side (K's
+hit sides, animation_state_halo2.h) with the variant; TRUE if an indexed
+clip starts or the base set is taken. played_indexed_animation is TRUE
+only for an indexed clip; the found side and variant go to the outputs */
+boolean unit_animation_halo2_play_hit_reaction(long unit_index, long type, short side, short variant,
+	boolean *played_indexed_animation, short *side_out, short *variant_out);
+/* K unit_is_playing_hit_reaction (unit_animation_access.cpp @retail 0x10f890) */
+boolean unit_animation_halo2_is_playing_hit_reaction(long unit_index);
+/* K unit_animation_get_elapsed_time (@retail 0x10f690) and
+unit_animation_get_event_time (@retail 0x10f7f0): the base clip's place
+(and length) in seconds; its first primary event's, -1 without one */
+real unit_animation_halo2_get_elapsed_time(long unit_index, real *duration);
+real unit_animation_halo2_get_event_time(long unit_index);
 
 /* K unit_animation_find_overlays (@retail 0x113410): the aim, look, grip and
 weapon poses for the unit's set and weapons. (The default overlay and the

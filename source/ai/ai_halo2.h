@@ -1009,6 +1009,12 @@ struct ai_halo2_statistics
 	long firing_positions_claimed; /* claims of a position (not NONE) */
 	long paths_planned;
 	long path_failures;
+	long path_searches; /* K path_search_run calls, and how many reached the goal */
+	long path_searches_found;
+	long path_search_nodes; /* the nodes they opened */
+	long path_routes; /* routes finalized, and their steps */
+	long path_route_steps;
+	long path_routes_incomplete;
 };
 
 /* ---------- prototypes/AI_HALO2.C */
@@ -1115,17 +1121,126 @@ void ai_firing_positions_halo2_clear_history(long actor_index);
 /* (ours) the searches so far, for the log and the tests */
 long ai_firing_positions_halo2_search_count(void);
 
+/* ---------- the path search's types (K path.h) */
+
+enum
+{
+	AI_PATH_HALO2_SEARCH_MAXIMUM_NODES = 1024, /* K k_path_search_maximum_nodes */
+	AI_PATH_HALO2_SAVED_LINK_COUNT = 3, /* K k_path_saved_link_count */
+};
+
+/* K s_path_settings: what links and obstacles one search may use */
+struct ai_path_halo2_settings
+{
+	long flags; /* bit n allows links of type n */
+	long marker_flags;
+	long jump_type_mask;
+	unsigned char skips_jump_mask_overlap_test;
+	unsigned char unknown0d;
+	short max_ignore_priority;
+	short max_smash_priority;
+	short min_jump_priority;
+	short max_jump_priority;
+	unsigned char unknown16[2];
+	long transition_object_index;
+};
+
+/* K s_path_source: where a search starts and what it costs */
+struct ai_path_halo2_source
+{
+	real radius;
+	unsigned char can_cross_broken_surfaces;
+	unsigned char unknown05[3];
+	long object_index;
+	long ignored_object_index;
+	unsigned char has_point;
+	unsigned char unknown11[3];
+	struct path_node_position_halo2 point;
+	long start_sector_index;
+	unsigned char repeller_valid;
+	unsigned char unknown29[3];
+	real_point3d repeller_point;
+	long repeller_object_index;
+	real repeller_radius;
+	real repeller_weight;
+	unsigned char avoids_repeller;
+	unsigned char distance_limit_valid;
+	unsigned char unknown46[2];
+	real distance_limit;
+	real link_penalty;
+};
+
+/* K s_path_link_target: an edge (type NONE) or a special link */
+struct ai_path_halo2_link_target
+{
+	short type;
+	short unknown02;
+	long index;
+};
+
+/* K s_path_link_exclusions, as the actor keeps it at path_exclusion_mask */
+struct ai_path_halo2_link_exclusions
+{
+	short exclusion_mask;
+	short saved_link_count;
+	struct ai_path_halo2_link_target saved_links[AI_PATH_HALO2_SAVED_LINK_COUNT];
+};
+
+/* (ours) the search state, in a scratch buffer as Kirk's */
+struct ai_path_halo2_search;
+
+/* ---------- prototypes/AI_PATH_HALO2.C */
+
+/* K path_point_get_world_position (@retail 0x210850) */
+void ai_path_halo2_world_position(struct path_node_position_halo2 const *point, real_point3d *out);
+long ai_path_halo2_sector_count(void);
+/* K ai_scratch_buffer_get: one of two searches, or NULL; give it back */
+struct ai_path_halo2_search *ai_path_halo2_scratch_get(void);
+void ai_path_halo2_scratch_release(struct ai_path_halo2_search *search);
+short ai_path_halo2_search_node_count(struct ai_path_halo2_search const *search);
+/* K path_source_initialize, path_source_assign_origin (@retail 0x270590),
+path_source_set_repeller (@retail 0x2705c0) */
+void ai_path_halo2_source_initialize(struct ai_path_halo2_source *source, real radius, boolean can_cross_broken_surfaces,
+	long object_index, real link_penalty);
+void ai_path_halo2_source_assign_origin(struct ai_path_halo2_source *source, struct path_node_position_halo2 const *point,
+	long sector_index);
+void ai_path_halo2_source_set_repeller(struct ai_path_halo2_source *source, real_point3d const *point, real radius,
+	long object_index, real weight, boolean avoids_repeller);
+/* K path_search_initialize (@retail 0x271300), path_set_destination
+(@retail 0x2713c0), path_search_run (@retail 0x2715a0) */
+void ai_path_halo2_search_initialize(struct ai_path_halo2_search *state, struct ai_path_halo2_link_exclusions const *link_exclusions,
+	struct ai_path_halo2_settings const *settings, struct ai_path_halo2_source const *source);
+void ai_path_halo2_set_destination(struct ai_path_halo2_search *state, struct path_node_position_halo2 const *point,
+	long sector_index, real radius);
+boolean ai_path_halo2_search_run(struct ai_path_halo2_search *state);
+struct ai_path_halo2_link_exclusions const *ai_path_halo2_search_exclusions(struct ai_path_halo2_search const *state);
+/* K path_estimate_distance (@retail 0x270750) */
+boolean ai_path_halo2_estimate_distance(struct ai_path_halo2_search *state, long sector_index,
+	struct path_node_position_halo2 const *target, real *distance, real *repeller_distance, real_vector3d *direction);
+/* K path_finalize_actor_route (@retail 0x270930) */
+boolean ai_path_halo2_finalize_actor_route(long actor_index, struct ai_path_halo2_search *state);
+/* K actor_update_path_location (@retail 0x26c180), actor_can_update_path_location
+(@retail 0x26c120), path_get_target_location (@retail 0x26c240),
+prop_update_path_location (@retail 0x26c2d0) */
+void ai_path_halo2_update_actor_location(long actor_index);
+boolean ai_path_halo2_actor_can_update_location(long actor_index);
+void ai_path_halo2_target_location(long object_index, struct ai_observation_halo2 *observation);
+void ai_path_halo2_prop_update_location(long prop_ref_index);
+/* K actor_build_path_settings (@retail 0x1f9240), actor_initialize_path_source
+(@retail 0x1f90f0) */
+void ai_path_halo2_build_settings(long actor_index, struct ai_path_halo2_settings *settings);
+void ai_path_halo2_initialize_actor_source(long actor_index, struct ai_path_halo2_source *source);
+/* K path_bind_objects_to_bsp (@retail 0x295e60), path_rebuild_node_bindings
+(@retail 0x210280); (ours) the bound count */
+void ai_path_halo2_bind_objects_to_bsp(short bsp_index);
+void ai_path_halo2_rebuild_node_bindings(void);
+long ai_path_halo2_binding_count(void);
+
 /* ---------- prototypes/AI_MOVEMENT_HALO2.C */
 
-/* the current structure's pathfinding data (K pathfinding_get_current_block,
-pathfinding_surfaces.cpp @retail), its sector count, or NULL/0 */
-void *ai_movement_halo2_pathfinding_data(void);
-long ai_movement_halo2_sector_count(void);
-/* K path_point_get_world_position */
-void ai_movement_halo2_path_point_world(struct path_node_position_halo2 const *point, real_point3d *world);
 /* K actor_set_firing_position_goal (actor_movement_goals.cpp @retail 0x1f46f0) */
 boolean ai_movement_halo2_set_firing_position_goal(long actor_index, short goal_type, struct ai_reference_halo2 reference,
-	boolean can_pass_through);
+	struct ai_path_halo2_search *search, boolean can_pass_through);
 /* K actor_hold_position, actor_reset_movement_goal (@retail 0x1f86a0),
 actor_is_following_path (@retail 0x1f8660),
 actor_get_remaining_path_length (@retail 0x1f8940), actor_get_arrival_radius
